@@ -45,6 +45,14 @@ x-logging-journald: &journald-logging
   driver: journald
   options: { tag: "{{.Name}}" }
 
+# S-WEST-GROUND (ADR-147; BlackMage F19, Architect A10, A11). Every container
+# gets a pid ceiling (the default was systemd's 17,320, and seven of those
+# pass the kernel's thread limit) and runs under unheaded-env.slice. The
+# slice carries no weight or limit: plan 8 measures them (decision 13).
+x-ground: &ground
+  pids_limit: 512
+  cgroup_parent: unheaded-env.slice
+
 networks:
   # Control plane network — service discovery, config, health
   control:
@@ -179,6 +187,7 @@ services:
   # TIER 0: GATEWAY (Shield / Edge Defense)
   # =========================================================================
   traefik:
+    <<: *ground
     logging:
       # ADR-092: the cap lives here, not in an untracked host daemon.json.
       # 3x10MB is the only copy: container stdout does not ship (ADR-092 step 8).
@@ -267,6 +276,7 @@ services:
   # owned by its service, and exits. Root, but only CAP_CHOWN and
   # CAP_DAC_READ_SEARCH (to walk the old owner's dirs), no network, read-only.
   volume-init:
+    <<: *ground
     logging:
       driver: "json-file"
       options: { max-size: "10m", max-file: "3" }
@@ -308,6 +318,7 @@ services:
       - vector-data:/volumes/vector
 
   victoria:
+    <<: *ground
     logging:
       # ADR-092: the cap lives here, not in an untracked host daemon.json.
       # 3x10MB is the only copy: container stdout does not ship (ADR-092 step 8).
@@ -389,6 +400,7 @@ services:
 
   # --- The Well: PostgreSQL (Kingdom Persistent Memory) ---
   postgres:
+    <<: *ground
     logging:
       # ADR-092: the cap lives here, not in an untracked host daemon.json.
       # 3x10MB is the only copy: container stdout does not ship (ADR-092 step 8).
@@ -466,6 +478,8 @@ services:
 
   # --- Logging: ClickHouse (fast ingest, SQL queries) ---
   clickhouse:
+    <<: *ground
+    pids_limit: 2048   # 739 threads at idle (2026-11-15)
     logging:
       # ADR-092: the cap lives here, not in an untracked host daemon.json.
       # 3x10MB is the only copy: container stdout does not ship (ADR-092 step 8).
@@ -525,6 +539,7 @@ services:
   # existing clickhouse-data volume gets new tables too; an initdb script
   # would only ever run on an empty one.
   clickhouse-schema:
+    <<: *ground
     logging:
       driver: "json-file"
       options: { max-size: "1m", max-file: "1" }
@@ -560,6 +575,7 @@ services:
   # Debian/Ubuntu; west and east checked 2026-10-19). The cursor lives on
   # vector-data so a restart resumes instead of re-reading the journal.
   vector:
+    <<: *ground
     logging:
       driver: "json-file"
       options: { max-size: "10m", max-file: "3" }
@@ -612,6 +628,7 @@ services:
 
   # --- Grafana: the Kingdom's only one (ADR-117). Supplements the custom dashboards. ---
   grafana:
+    <<: *ground
     logging:
       # ADR-092: the cap lives here, not in an untracked host daemon.json.
       # 3x10MB is the only copy: container stdout does not ship (ADR-092 step 8).
@@ -671,6 +688,7 @@ services:
   # TIER 3: DNS (Helm) — Dev CoreDNS for service discovery
   # =========================================================================
   coredns:
+    <<: *ground
     logging:
       # ADR-092: the cap lives here, not in an untracked host daemon.json.
       # 3x10MB is the only copy: container stdout does not ship (ADR-092 step 8).
@@ -717,6 +735,7 @@ services:
 
   # --- Wotan: Message Bus (Fae Chamber) ---
   wotan:
+    <<: *ground
     logging: *journald-logging
     build:
       context: .
@@ -801,6 +820,7 @@ services:
 
   # --- Timeguru: Timeline Service (Oracle's Antre) ---
   timeguru:
+    <<: *ground
     logging: *journald-logging
     build:
       context: .
@@ -876,6 +896,7 @@ services:
 
   # --- Captain: Strategy Service (Commander's Quarters) ---
   captain:
+    <<: *ground
     logging: *journald-logging
     build:
       context: .
@@ -940,6 +961,7 @@ services:
 
   # --- Architect: ADR Service (Sage's Lair) ---
   architect:
+    <<: *ground
     logging: *journald-logging
     build:
       context: .
@@ -1004,6 +1026,7 @@ services:
 
   # --- Micromanager: Task Execution (War Room) ---
   micromanager:
+    <<: *ground
     logging: *journald-logging
     environment:
       # S-IRON-GATE Phase 8 (FND-017): TLS 1.3, Strict hybrid ML-KEM, on every
@@ -1075,6 +1098,7 @@ services:
   # Detection only: no --remediate here (remediation would need the Docker
   # socket, and a failing service should stay visibly down while building).
   akira:
+    <<: *ground
     logging: *journald-logging
     build:
       context: .
@@ -1157,6 +1181,7 @@ services:
 
   # --- Monad: Unified State Management ---
   monad:
+    <<: *ground
     logging: *journald-logging
     build:
       context: .
@@ -1220,6 +1245,7 @@ services:
 
   # --- Sophia: Knowledge Graph ---
   sophia:
+    <<: *ground
     logging: *journald-logging
     build:
       context: .
@@ -1283,6 +1309,7 @@ services:
 
   # --- Dashboard Backend: The Visor (Observability Dashboard) ---
   dashboard-backend:
+    <<: *ground
     logging: *journald-logging
     build:
       context: .
@@ -1309,6 +1336,7 @@ services:
       UNHEADED_TLS_KEY_FILE: /etc/unheaded/tls/dashboard-backend-key.pem
       UNHEADED_TLS_MTLS_ENABLED: "false"
       AUTH_KEY_FILE: /run/secrets/svc_key_dashboard-backend   # ADR-103
+      AUTH_ANONYMOUS_FROM: "${AUTH_ANONYMOUS_FROM:-127.0.0.0/8,::1/128,172.16.0.0/12,192.168.13.0/30,fd00:dead:beef::/48,fd00:d0c0::/32}"   # ADR-147 decision 16: /metrics and the task list need a credential from anywhere else
       # S-IRON-GATE Phase 6: the browser's backend-for-frontend (pkg/bff).
       # People log in at /auth/login against the issuer and hold only an
       # HttpOnly, Secure session cookie; every /api/ call and WebSocket
@@ -1394,6 +1422,7 @@ services:
 
   # --- Kanban App: The Meta Moment (Self-Hosting Proof) ---
   kanban-app:
+    <<: *ground
     logging: *journald-logging
     build:
       context: .
@@ -1419,6 +1448,7 @@ services:
       UNHEADED_TLS_KEY_FILE: /etc/unheaded/tls/kanban-app-key.pem
       UNHEADED_TLS_MTLS_ENABLED: "false"
       AUTH_KEY_FILE: /run/secrets/svc_key_kanban-app   # ADR-103; also mints its tokens for Timeguru
+      AUTH_ANONYMOUS_FROM: "${AUTH_ANONYMOUS_FROM:-127.0.0.0/8,::1/128,172.16.0.0/12,192.168.13.0/30,fd00:dead:beef::/48,fd00:d0c0::/32}"   # ADR-147 decision 16: /metrics and the task list need a credential from anywhere else
       # S-IRON-GATE Phase 6: reads stay open (The Meta Moment); a write needs
       # an operator login on the board (pkg/bff: /auth/login against the
       # issuer, HttpOnly, Secure session cookie) or a token from these
@@ -1479,6 +1509,7 @@ services:
 
   # --- Cuirass: Control Plane Daemon ---
   cuirass:
+    <<: *ground
     logging: *journald-logging
     build:
       context: .
@@ -1552,6 +1583,7 @@ services:
   # scripts/gen-dev-keys.sh (gitignored; run it with sudo so uid 16735 can
   # read both). Reload users: docker compose kill -s HUP auth.
   auth:
+    <<: *ground
     logging: *journald-logging
     build:
       context: .
@@ -1621,6 +1653,7 @@ services:
   # The Well on data. Off switch: remove Vector's well_logs sink, then
   # `docker compose stop logstore-writer`.
   logstore-writer:
+    <<: *ground
     logging: *journald-logging
     build:
       context: .
@@ -1686,6 +1719,7 @@ services:
   # is not in the repo, and it refuses to start without one. A deploy
   # window starts it by name: docker compose up -d sword.
   sword:
+    <<: *ground
     logging: *journald-logging
     profiles: ["deploy"]
     build:

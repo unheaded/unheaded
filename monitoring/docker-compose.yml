@@ -34,11 +34,20 @@ volumes:
   alertmanager_data:
   alert_mailer_data:
 
+# S-WEST-GROUND (ADR-147; BlackMage F19, Architect A10, A11). Every container
+# gets a pid ceiling (the default was systemd's 17,320, and seven of those
+# pass the kernel's thread limit) and runs under unheaded-env.slice. The
+# slice carries no weight or limit: plan 8 measures them (decision 13).
+x-ground: &ground
+  pids_limit: 512
+  cgroup_parent: unheaded-env.slice
+
 services:
   # One-shot: hands each named volume to its service's uid (pkg/uids). A
   # fresh volume inherits the image's owner (nobody), and a volume
   # from before 2026-10-20 is owned by those; chown only when it differs.
   volume-init:
+    <<: *ground
     image: alpine:3.24@sha256:3f4d6b32e26703c6082839234f43769d5046b3ac7c910033911d1e71d8cd630a
     user: "0:0"
     network_mode: none
@@ -61,6 +70,7 @@ services:
         own 16710:16710 /volumes/alert-mailer
 
   prometheus:
+    <<: *ground
     image: prom/prometheus:v3.15.1@sha256:fa3302279710be2f21a8301ec17a8b4f2301fd829bd113839b3b6b02b6f191a2
     container_name: unheaded-prometheus
     restart: unless-stopped
@@ -103,6 +113,7 @@ services:
       - no-new-privileges:true
 
   alertmanager:
+    <<: *ground
     image: prom/alertmanager:v0.34.1@sha256:e9733bafb1bdef9b00e25a21f8f99dc26a22224bf16641ad754d1649f4c3357a
     container_name: unheaded-alertmanager
     restart: unless-stopped
@@ -156,6 +167,7 @@ services:
   # the P2P link; set that only while the link is configured at boot, since
   # docker will not start a container whose published address is missing.
   alert-mailer:
+    <<: *ground
     build:
       context: ..
       dockerfile: docker/alert-mailer/Dockerfile
