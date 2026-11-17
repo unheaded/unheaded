@@ -49,9 +49,16 @@ x-logging-journald: &journald-logging
 # gets a pid ceiling (the default was systemd's 17,320, and seven of those
 # pass the kernel's thread limit) and runs under unheaded-env.slice. The
 # slice carries no weight or limit: plan 8 measures them (decision 13).
+#
+# The numbers and the slice are west's (2026-11-15), so each is a variable
+# (.env; db/.env.example lists them): UNHEADED_PIDS_LIMIT for every service,
+# UNHEADED_CH_PIDS_LIMIT for ClickHouse, UNHEADED_CGROUP_PARENT for the slice,
+# which must exist on the host (deploy/systemd) before a container starts.
+# monitoring/docker-compose.yml reads the same names from monitoring/.env.
+# scripts/check-compose-pids.sh holds the sum against the host's thread limit.
 x-ground: &ground
-  pids_limit: 512
-  cgroup_parent: unheaded-env.slice
+  pids_limit: ${UNHEADED_PIDS_LIMIT:-512}
+  cgroup_parent: ${UNHEADED_CGROUP_PARENT:-unheaded-env.slice}
 
 networks:
   # Control plane network — service discovery, config, health
@@ -479,7 +486,7 @@ services:
   # --- Logging: ClickHouse (fast ingest, SQL queries) ---
   clickhouse:
     <<: *ground
-    pids_limit: 2048   # 739 threads at idle (2026-11-15)
+    pids_limit: ${UNHEADED_CH_PIDS_LIMIT:-2048}   # 739 threads at idle on west (2026-11-15)
     logging:
       # ADR-092: the cap lives here, not in an untracked host daemon.json.
       # 3x10MB is the only copy: container stdout does not ship (ADR-092 step 8).
@@ -1336,7 +1343,14 @@ services:
       UNHEADED_TLS_KEY_FILE: /etc/unheaded/tls/dashboard-backend-key.pem
       UNHEADED_TLS_MTLS_ENABLED: "false"
       AUTH_KEY_FILE: /run/secrets/svc_key_dashboard-backend   # ADR-103
-      AUTH_ANONYMOUS_FROM: "${AUTH_ANONYMOUS_FROM:-127.0.0.0/8,::1/128,172.16.0.0/12,192.168.13.0/30,fd00:dead:beef::/48,fd00:d0c0::/32}"   # ADR-147 decision 16: /metrics and the task list need a credential from anywhere else
+      # ADR-147 decision 16: /metrics and the task list need a credential from
+      # anywhere outside these networks. The default is loopback and Docker's
+      # own ranges, nothing of one deployment. A deployment that trusts more
+      # (a link to a peer host, an overlay) sets AUTH_ANONYMOUS_FROM in .env to
+      # the whole list: the value replaces the default, it does not add to it.
+      # Example, this default plus west's link to east and the overlay:
+      #   AUTH_ANONYMOUS_FROM=127.0.0.0/8,::1/128,172.16.0.0/12,fd00:d0c0::/32,192.168.13.0/30,fd00:dead:beef::/48
+      AUTH_ANONYMOUS_FROM: "${AUTH_ANONYMOUS_FROM:-127.0.0.0/8,::1/128,172.16.0.0/12,fd00:d0c0::/32}"
       # S-IRON-GATE Phase 6: the browser's backend-for-frontend (pkg/bff).
       # People log in at /auth/login against the issuer and hold only an
       # HttpOnly, Secure session cookie; every /api/ call and WebSocket
@@ -1448,7 +1462,7 @@ services:
       UNHEADED_TLS_KEY_FILE: /etc/unheaded/tls/kanban-app-key.pem
       UNHEADED_TLS_MTLS_ENABLED: "false"
       AUTH_KEY_FILE: /run/secrets/svc_key_kanban-app   # ADR-103; also mints its tokens for Timeguru
-      AUTH_ANONYMOUS_FROM: "${AUTH_ANONYMOUS_FROM:-127.0.0.0/8,::1/128,172.16.0.0/12,192.168.13.0/30,fd00:dead:beef::/48,fd00:d0c0::/32}"   # ADR-147 decision 16: /metrics and the task list need a credential from anywhere else
+      AUTH_ANONYMOUS_FROM: "${AUTH_ANONYMOUS_FROM:-127.0.0.0/8,::1/128,172.16.0.0/12,fd00:d0c0::/32}"   # ADR-147 decision 16; a deployment's own networks come from .env, see dashboard-backend
       # S-IRON-GATE Phase 6: reads stay open (The Meta Moment); a write needs
       # an operator login on the board (pkg/bff: /auth/login against the
       # issuer, HttpOnly, Secure session cookie) or a token from these

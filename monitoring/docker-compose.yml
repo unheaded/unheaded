@@ -38,9 +38,13 @@ volumes:
 # gets a pid ceiling (the default was systemd's 17,320, and seven of those
 # pass the kernel's thread limit) and runs under unheaded-env.slice. The
 # slice carries no weight or limit: plan 8 measures them (decision 13).
+#
+# Both are variables, as in the main file (see x-ground there and
+# db/.env.example). This file reads monitoring/.env, not the main stack's
+# .env: a host that changes one sets it in both.
 x-ground: &ground
-  pids_limit: 512
-  cgroup_parent: unheaded-env.slice
+  pids_limit: ${UNHEADED_PIDS_LIMIT:-512}
+  cgroup_parent: ${UNHEADED_CGROUP_PARENT:-unheaded-env.slice}
 
 services:
   # One-shot: hands each named volume to its service's uid (pkg/uids). A

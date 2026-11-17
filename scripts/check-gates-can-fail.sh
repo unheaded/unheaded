@@ -258,10 +258,11 @@ PROBE
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_compose_pids() {
     # Contract (S-WEST-GROUND, ADR-147; BlackMage F19): every container has a
-    # pid ceiling. Drop it from the ground anchor every service merges.
+    # pid ceiling. Drop it from the ground anchor every service merges (the
+    # anchor's is the only pids_limit at two spaces; whatever its value is).
     local f="docker-compose.yml"
     backup "${f}"
-    sed -i '/^  pids_limit: 512$/d' "${REPO_ROOT}/${f}"
+    sed -i '/^  pids_limit: /d' "${REPO_ROOT}/${f}"
     cmp -s "${REPO_ROOT}/${f}" "${BACKUP_DIR}/$(echo "${f}" | tr '/' '_')" && { echo "provocation changed nothing in ${f}" >&2; return 1; }
     return 0
 }
