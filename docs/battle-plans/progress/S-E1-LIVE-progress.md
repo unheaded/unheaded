@@ -168,6 +168,75 @@ print(14 * med * pay_lo / 60e6, 14 * med * pay_hi / 20e6)          # dump, 9 to 
 - **2026-11-15, not log store components:** trace-collector restarted 01:37:39Z (S-WATCH-TRUE, new binary and probe); `unheaded-victoria` and `unheaded-prometheus` restarted 01:39:26Z (S-WATCH-TRUE Step 154, scrape jobs removed). ClickHouse and the Well were not touched. **Vector restarted twice, 02:01:09Z and 02:11:17Z** (S-WATCH-TRUE Step 205, the host-events transform and its fix); it resumes from `vector-data`. Wotan recreated 02:00:35Z (Step 138). Reading of 01:50Z: pass.
 
 - **2026-11-15, a disturbance in the log store week, 17:04 to 17:10Z.** The ADR-147 analysis is read only, but one of its readers walked west's `/var` with `du` twice. `/var` is the spinning disk that holds ClickHouse, the Well and Vector's buffer. I/O pressure on west (`rate(node_pressure_io_waiting_seconds_total[2m])`) went from about 6% to **39% at 17:06Z, 28% at 17:08Z, 12% at 17:10Z**, then back. Nothing was restarted and nothing was written. Any latency or stall figure of the week that covers those six minutes is tainted and should be left out. A smaller peak at 16:04Z (12.7%) is before the analysis began and is not explained here.
+- **2026-11-16, a small disturbance in the log store week, from the coordinator, about 05:34 to 05:36Z.** A `check-gates-can-fail.sh --quick` run on `integrate/adr147` reached the one "fast" row whose gate, `check-prometheus-rules`, runs promtool in a throwaway container (`prom/prometheus:v3.15.1`, `--network none`); it was stopped about two minutes in (`docker stop`, the run killed; the tree restored clean). The run also wrote a few KB of gate logs under `/var/tmp/unheaded-gate-logs.*`. West's I/O pressure (`rate(node_pressure_io_waiting_seconds_total[2m])`, instance `[fd00:dead:beef::1]:9100`): 5-6% before, 10% and 12% at 05:32-05:33Z (the earlier fast rows), 7%, 9%, 11% at 05:34-05:36Z, 6% at 05:37Z. Nothing in the stack restarted. Afterwards every remaining fast row ran one at a time behind a shim that refuses `docker run/build/create/exec` and `sudo`, with its logs in `~/.cache`.
+- **2026-11-15, two more disturbances in the log store week, from the ADR-147 execution lanes.** (1) About 21:47 to 21:49Z: a lane ran `find /`, which walked `/var`; west's I/O pressure reached 54 to 71% and was back to 7% by 21:51Z. Leave 21:45 to 21:52Z out of the week's latency and stall figures. (2) Earlier the same evening (time not recorded, under 2 minutes): a lane started the `check-prometheus-rules.sh` container once by mistake and stopped it. Nothing was restarted on the stack and nothing was written to the stores.
+
+### Step 284, prepared for Stevie: the week against the bar (2026-11-17, after the reading of 00:13Z)
+
+Step 284 is Stevie's. This is the reckoning ready for it, from the eleven readings in `~/.local/state/unheaded/S-E1-LIVE-logstore.tsv` (collected data, on the host). The week ends 18:34Z today; one more reading after that closes it and should not move any row. The bar is (A), as he chose 2026-11-10.
+
+- **Answer.** Under bar (A) ClickHouse stays, on four of the five tests. Postgres wins one query outright and loses the other two by two to three orders of magnitude.
+
+| Test (bar) | ClickHouse | Postgres copy | Verdict |
+|---|---|---|---|
+| Disk, same rows (within 2x) | 64 to 72 bytes a row | 1,454 to 1,464 bytes a row; 2.19 GB for 1,498,575 rows on day 6 | **20x to 23x: fails** |
+| q1, last hour by host, p95 (within 2x) | 7 to 30 ms | 0.7 to 0.9 ms | **Postgres faster, 8x to 40x: passes** |
+| q2, text match over 24 h, p95 (within 2x) | 20 to 33 ms | 4.3 to 16.1 s | **177x to 619x: fails** |
+| q3, 7-day count by unit, p95 (within 2x) | 13 to 23 ms | 5.1 to 31.0 s, growing with the table | **391x to 1,833x: fails** |
+| The Well's own latency (moves under 10%) | | Kanban read p95 0.178 ms before, 0.197 to 0.289 ms in ten readings since (+11% to +62%, median +25%) | **fails as written; see the caution** |
+| Backup (moves under 10%) | | 1.5 s and 0.35 MB before; 57 to 72 s and 80 to 102 MB by days 5 and 6 | **fails** |
+| Vector stalls on the record sink (zero) | | one send over 1 s and 263 rows dropped at the Well sink, both in the 11-12 06:10Z reading; 0 in every other | **one, with a cause on record; see below** |
+
+- **Cautions, each of which weakens one row and none of which changes the verdict.**
+  - The Well's latency row rests on a single reading before the week (0.178 ms) and moves by tenths of a millisecond. The second measure, mean time per statement for everything that does not touch `log_events`, ran 0.19 to 0.26 ms a call in the first day and 0.32 to 0.40 ms from 11-12 on; the round table found Postgres re-reading 35 GB inside its 256 MiB limit over the same days (ADR-147), so the copy is the likely cause but this file cannot separate it from the limit.
+  - On 11-16 the q3 run did not finish: twenty runs did not fit the script's 600 s, so that reading holds `NA` and the script exited 1. That is a mean above 30 s a run, not a broken reading; the 11-17 run finished at p50 21.2 s, p95 25.1 s.
+  - The one stall and the 263 dropped rows sit in the reading taken 30 minutes before the password pass restarted the Well (06:40Z 11-12), after the host's power-off and boot (00:50Z to 03:40Z). Vector's counters start again at each Vector start (11-12, twice on 11-15), so "0" in later readings covers only the time since.
+  - Seven days, eleven readings, two days with none (11-13, 11-14: no session ran). Disturbances on record above: the `du` walk 11-15 17:04 to 17:10Z, the `find /` 21:47 to 21:49Z, two short promtool containers, the planned Well restart 11-12, the power-off.
+  - ClickHouse ran with one-second inserts and Postgres inside 256 MiB for the whole week. Decision 5 of ADR-147 already answers that: this week stands as the record of the two defects, and a second, fair week (S-LOG-WEEK-2) runs after both are fixed, before the log store is chosen.
+- **What keeps running after 18:34Z until someone turns it off.** The copy grows about 361 MB a day and reaches the writer's 4 GiB ceiling about 2026-11-22 20Z; the writer then answers 503 and Vector drops at that sink only (the record sink is unaffected). Every nightly backup and its copy on east carries the copy: 102 MB and 57 s last night. The off switch is in the Step 281 entry (remove the `well_logs` sink and `well_rows` through a worktree, `compose up -d vector`, stop `logstore-writer`; `DROP TABLE` after). It restarts Vector, so it is Stevie's word, and S-WASTE-OUT's Vector batching fix wants the same restart.
+- **For Stevie at Step 284:** (1) the verdict above, or one more week as the step allows for a broken reading (not recommended: no row is close); (2) when the copy is switched off, given the 11-22 ceiling and the nightly backup carrying it; (3) whether S-LOG-WEEK-2 keeps the three queries as they are: q2 and q3 have no index that serves them on the Postgres side (a trigram index for the text match, a covering index or a rollup for the unit count), and a fair second week should say beforehand whether Postgres gets them.
+
+```python
+# every figure above, from the readings file; numbers only
+import collections, csv, os
+d = collections.defaultdict(dict)
+for t, m, v in (r for r in csv.reader(open(os.path.expanduser("~/.local/state/unheaded/S-E1-LIVE-logstore.tsv")), delimiter="\t") if len(r) == 3 and r[0] != "reading_utc"):
+    d[m][t] = None if v == "NA" else float(v)
+week = sorted(t for t in d["pg_rows"] if t > "2026-11-11T12")          # the copy holds a full day from here
+for t in week:
+    ch, pg = d["ch_bytes"][t] / d["ch_rows"][t], d["pg_bytes"][t] / d["pg_rows"][t]
+    print(t, round(ch, 1), round(pg, 1), round(pg / ch, 1))             # bytes a row, ratio
+for q in ("q1_last_hour", "q2_text_24h", "q3_units_7d"):
+    print(q, [(d[f"ch_{q}_p95_ms"][t], d[f"pg_{q}_p95_ms"][t]) for t in week])
+a, b = week[0], week[-1]                                                # growth, then days to 4 GiB
+rate = (d["pg_bytes"][b] - d["pg_bytes"][a]) / 5.08                     # days between the two readings
+print(round(rate / 1e6), round((4 * 2**30 - d["pg_bytes"][b]) / rate, 1))   # 361 MB a day, 5.8 days
+```
+
+### The closing reading (2026-11-17 18:57Z; the week ended 18:34Z)
+
+The twelfth reading, 23 minutes after the week ended, exit 0. No row of the table above changes its verdict.
+
+| Test (bar) | ClickHouse | Postgres copy | Against the bar |
+|---|---|---|---|
+| Disk, same rows (within 2x) | 72.4 bytes a row | 1,462 bytes a row; 2.25 GiB for 1,648,948 rows | 20.2x: fails |
+| q1, p95 (within 2x) | 6.0 ms | 0.94 ms | Postgres 6.4x faster: passes |
+| q2, p95 (within 2x) | 42 ms | 5.77 s | 137x: fails |
+| q3, p95 (within 2x) | 41 ms | 23.3 s | 569x: fails |
+| The Well's own latency (moves under 10%) | | p95 0.241 ms against 0.178 ms before | +35%: fails as written, with the caution above |
+| Backup (moves under 10%) | | 64 s and 124 MB against 1.5 s and 0.35 MB before | fails |
+| Vector stalls on the record sink (zero) | | 0 sends over 1 s, 0 rows dropped since Vector's last start | none in this reading |
+
+Yesterday's rows match in both stores (295,591 each). Step 284 is still Stevie's: the verdict, when the copy is switched off, and whether the second week keeps the three queries as they are (he ruled plan 5's LW2 = C on 2026-11-17: the week runs without indexes, then a one-day rider adds them).
+
+### Step 284: Stevie's verdict (2026-11-18, about 00:30Z)
+
+**The week is closed. ClickHouse stays.** Stevie, asked with the closing reading's figures in front of him: "keep clickhouse for now but create ADR to remove reliance from it --- maybe we have a couple configure-able packages to support the alternatives rather than being fully dependant on it so user could chose whatever solution they want. should be configurable by a configuration file".
+
+- This entry is the record that S-SEE-AND-SURVIVE Step 247, S-WASTE-OUT Step 305 and S-ZHEN-SWITCH Step 238 open on.
+- The ADR he asked for is `docs/adr/ADR-151-the-log-store-is-a-setting.md`, Proposed and parked: it builds nothing.
+- The Postgres copy: "Leave it running". Nothing on west changes for it now; it stops itself at the writer's 4 GiB ceiling about 2026-11-22, and plan 5 (S-LOG-WEEK-2) empties it when the second week starts (his LW3 = A).
+- Steps 285 to 288 (the off switch for the loser, the ADR-117 amendment, the exit gate and the merge) run in S-LOG-WEEK-2 Phase 7, after the fair week, as that plan says.
 
 ## Evening 14: the drafts (2026-11-10)
 
@@ -182,3 +251,26 @@ print(14 * med * pay_lo / 60e6, 14 * med * pay_hi / 20e6)          # dump, 9 to 
 - Step 260, applied: `eb6013d8` (shim, mbc-isa, sophia-dictionary, wotan-memory) and `07cd3dd3` (pqc-authentication, protocol-foundation), both signed. The 20-octet v0x01 wire format is unchanged. `make -C ietf-submission validate`: all eight drafts clean; the new warnings are over-wide artwork of the same kind as before. Each `-01` carries a "Changes from -00" appendix listing every change.
 - Judgment calls made while applying, for Stevie to confirm before Step 261: (1) foundation's "IPv6 Hop-by-Hop Option Type, IETF Review" row left the registration list with the Next Header row, since ruling 44 requests no option type; (2) foundation's "12 IANA registries" count, already wrong, became "its registries" with no number; (3) **ruling 37 moves SeqNum into the Sophia signature entry, so the replay check (`entry.seq_num <= last_seen_seq`, DROP) is now per signature, not per packet: as the relocated text reads, every packet after the first with the same SigRef compares equal.** The text was moved faithfully and not redesigned; it needs a ruling (per-packet replay protection by another field, or accept per-signature); (4) pqc's "Monad Flags Registry Update" is now a "Note" that adds no bit; (5) stale "Section 5.2"-style numbers in foundation were left.
 - Steps 261 (upload each `.xml`, approve the confirmation mail) and 263 (record URLs, date and the Track call) stay Stevie's; the tool reopens after 2026-11-14 23:59 PST.
+
+### 2026-11-18: the five calls ruled
+
+- **Ruled.** Stevie, on the five judgment calls of the second sitting: "Accept all five" (row 37 of `docs/battle-plans/DECISION-PACK-2026-11-18.md`), each as the analysis of the day recommends (`~/tmp/pending-2026-11-18/drafts-01-five-calls-analysis.md`, outside the repo).
+  1. Option-type row: confirmed as applied. No edit.
+  2. Registry count: confirmed, no number. No draft states a count that fails to match; foundation's change log now records that the "12" of `-00` is gone. Lining up the registration guide's list (11 rows) with the 13 registries the IANA Considerations create waits for `-02`.
+  3. Ruling 37: the 20-octet Monad is not changed. The signature authenticates a flow, not a packet, and the text now says so. The comparison is fixed (drop when the entry's SeqNum is less than `last_seen_seq`, pass when equal; as drafted, the second packet on a signature was dropped as a replay). A maximum signature age is required. A per-packet authenticator in its own TLV is named as work for `-02`. No unauthenticated field, such as a 16-bit counter in the Monad, is used as replay input.
+  4. Flags note: confirmed as applied. No edit.
+  5. The seven stale references in foundation are fixed, the flags field's "offset 0x0B" among them (0x07).
+- **Edited, `.xml` only (the upload source); revisions stay `-01`.**
+  - `draft-bellis-unheaded-pqc-authentication-01.xml`: section 18.2 rewritten as "Replay and the Scope of the Signature"; `>` to `>=` in the fast path (8.1 step 3(c)) and `<=` to `<` in 12.2; the 64-packet sliding-window sentence removed; the SeqNum wording in the Terminology, section 5 and the pseudo-header; key rotation step 4 MAY to MUST (11.2); an informative reference to RFC 4303; one entry in "Changes from -00".
+  - `draft-bellis-unheaded-protocol-foundation-01.xml`: six section references now `<xref>` to anchors that exist (flags to the Flags Bitfield section twice, checksum to Checksum Field, the parser mitigation to Monad Register File, PQC identity binding to PQC Authentication Value Format, Kingdom Mode Extended Registers to Extended Register Option); "offset 0x0B" to 0x07 in the Flags Bitfield section; the SeqNum description in the PQC Authentication Value Format; three entries in "Changes from -00".
+  - The two `.md` twins carry a note at the top: stale, the `.xml` is authoritative. Their text was not brought up to date.
+  - The other four `-01` drafts are untouched. `<date/>` is empty in all six, so xml2rfc stamps the day of the build.
+- **The maximum signature age** is a policy value with RECOMMENDED default 300 seconds, the figure the analysis proposed. The analysis calls the number a proposal that is Stevie's to set (it sets a signing cost per live flow); it is the one value in today's text he has not named himself.
+- **Wire format.** No byte layout, registry value or flag bit changes. The 0x0B correction fixes a sentence about the frozen format; the register file table, the Monad Flags registry and the code already said 0x07.
+- **Checks.** `make -C ietf-submission validate`: Clean on all eight, warning counts unchanged (foundation 173, pqc 21). `make -C ietf-submission all`: `=== Build complete ===`, txt and html OK for all eight (outputs removed again with `make clean`). idnits is not installed on west and was not run. No test that compiles was run (a measurement was running): `go test ./pkg/protocol/errors/ ./pkg/wotanerr/ ./services/wotan/internal/topicpattern/` and the `monad-common` host test are left for later; none reads a file changed today.
+- **Not changed, on purpose.** Code still implements the `-00` replay model and is called only from tests. That and the other disagreements between drafts and code (Flow Label, hop_count direction, CRC over 18 against 20 octets, and more) are listed for findings in `~/tmp/pending-2026-11-18/drafts-vs-code-findings.md`: 11 rows of draft against code, 8 text items for `-02`. One of the text items is a byte count: pqc section 7 says the pseudo-header is 52 bytes and its own diagram adds up to 44.
+- **Still Stevie's.** Step 261 (upload each `.xml`, approve the confirmation mail) and Step 263 (URLs, date and the Track call). Nothing is committed: the edits are in the working tree on `develop`.
+
+### 2026-11-18, 20:07Z: ClickHouse recreated (S-SEE-AND-SURVIVE Step 276)
+
+ClickHouse recreated 2026-11-18 20:07:30Z to 20:07:52Z, S-SEE-AND-SURVIVE Step 276; the log store week had ended (Step 284 above, about 00:30Z). Same image and data volume; the only change is the `/backups` mount (`/srv/backups/unheaded-clickhouse`) and `config.d/backups.xml`. Healthy 25 s after the start. Vector retried through the gap and discarded nothing; its send rate to ClickHouse five minutes later was 7.66 events/s (5.32 before). A planned-stop mark (`all`) covered 20:07:25Z to 20:12:48Z. Record: `docs/battle-plans/progress/S-SEE-AND-SURVIVE-progress.md`, "Block D, 2026-11-18".

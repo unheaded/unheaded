@@ -42,7 +42,7 @@ sudo docker exec -it unheaded-postgres psql -U unheaded -d unheaded_app
 | Role | Database | Permissions | Used By |
 |------|----------|-------------|---------|
 | `app_kanban` | unheaded_app | CRUD on kanban_tasks; SELECT on others | kanban-app service |
-| `app_timeguru` | unheaded_app | CRUD on timeline_milestones; SELECT on others | timeguru service |
+| `app_timeguru` | unheaded_app | CRUD on timeline_milestones (migration 050: one row per milestone of `references/timeline.md`); SELECT on others | timeguru service |
 | `app_zhen` | unheaded_app | CRUD on zhen_* tables; SELECT on others | Zhen AI champion |
 | `ops_writer` | unheaded_ops | CRUD on all ops tables | dashboard-backend, health checkers |
 | `ops_reader` | unheaded_ops | SELECT only | dashboard read-only views |
@@ -62,7 +62,7 @@ sudo docker exec -it unheaded-postgres psql -U unheaded -d unheaded_app
 
 **unheaded_app:**
 - `kanban_tasks` -- task board with status, priority, tags, assignee
-- `timeline_milestones` -- sprint tracking with progress percentage
+- `timeline_milestones` -- timeguru's milestones, one row per milestone of `references/timeline.md` (migration 050; the 003 sprint shape was never written)
 - `zhen_conversations` -- AI chat history with full-text search (tsvector)
 - `zhen_memories`, `zhen_actions`, `zhen_action_snapshots` -- Zhen champion memory and action log
 
@@ -160,6 +160,7 @@ renew with `--renew`).
 | Client | Role | Pool |
 |---|---|---|
 | kanban-app (`pkg/database`) | app_kanban | 10 |
+| timeguru (`pkg/database`, capped in `connectWell`; migration 050) | app_timeguru | 2 |
 | dashboard-backend (`pkg/database`) | ops_writer | 10 |
 | zhen-agentd (kanban + action stores) | `WELL_DSN` | 2 x 5 |
 | Huginn (one per database) | huginn_reader | 3 (role limit 3) |
@@ -167,10 +168,32 @@ renew with `--renew`).
 | well-migrate | superuser | 2 |
 | well-retention (weekly; one per database) | retention_runner | 2 (role limit 4) |
 | compliance-evidence, zhen python, psql | various | ~4 |
-| **Total** | | **44 of 47** |
+| **Total** | | **46 of 47** |
 
 A new pooled client means a new row here first; PgBouncer only when the
 sum no longer fits.
+
+**Not in the total, and they do not fit it (2026-11-21).** A login front
+that runs with `AUTH_SESSION_STORE=well` (ADR-114 N5; nothing shipped sets
+it) opens a pool of its own for sessions:
+
+| Client | Role | Pool |
+|---|---|---|
+| dashboard-backend sessions (`pkg/bff/sessions`) | bff_dashboard_backend | 2 (role limit 3) |
+| kanban-app sessions | bff_kanban_app | 2 (role limit 3) |
+| wiki-server sessions | bff_wiki_server | 2 (role limit 3) |
+
+All three on would make the sum 52 of 47. Before the first is switched
+on, make room: kanban-app's and dashboard-backend's pools of 10 are
+ceilings far above what they use, and lowering each to 7 fits all three; or
+raise `max_connections` in `db/postgresql.conf` (a restart of the Well).
+Which is not decided here.
+
+The role limits in this table are the ledger's defaults. A deployment
+changes one with `<ROLE>_CONNECTION_LIMIT` and
+`scripts/well/set-role-limits.sh` (for example `APP_ZHEN_CONNECTION_LIMIT`
+for `app_zhen`, 20 by default since migration 051), not by editing a
+migration; the sum must still fit `max_connections`.
 
 ---
 
@@ -226,7 +249,7 @@ After restoring a set for real, set role passwords again
 ## Resource Limits
 
 From `docker-compose.yml`:
-- **Memory:** 256MB (`shared_buffers` 64MB, `work_mem` 2MB, see `db/postgresql.conf`)
+- **Memory:** 2GB, 1.0 CPU (`shared_buffers` 512MB, `effective_cache_size` 1536MB, `work_mem` 2MB, see `db/postgresql.conf`; ADR-147 D8, 2026-11-21: the 256MB limit had been hit 52,740 times)
 - **CPU:** 0.5 cores
 - **Health check:** `pg_isready -U unheaded -d postgres`, every 10s, 5 retries
 

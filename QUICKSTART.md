@@ -7,27 +7,35 @@
 
 ## Prerequisites
 
-### Full Lab Server Setup (Fresh Ubuntu 25.x)
+### Fresh Ubuntu Host (24.04 or later)
 
-If starting from a bare Ubuntu install, run the bootstrap script first — it installs **everything** (16 phases: drivers, toolchains, containers, eBPF, monitoring, LLM inference):
+On a bare Ubuntu install, the prerequisites script installs what sections 1 to 10 need: the build packages, Docker Engine with the compose plugin, the Go release `go.mod` names and `rustup`. Look first, then install:
 
 ```bash
-sudo ./scripts/bootstrap-llm-lab.sh        # installs all prerequisites + more
-sudo reboot                                 # AMD GPU driver needs reboot
+./scripts/install-prerequisites.sh --dry-run   # prints each step, changes nothing
+sudo ./scripts/install-prerequisites.sh        # installs; starts no part of the stack; no reboot
 ```
 
+It takes packages from Ubuntu's own repositories, checks the sha256 of what it downloads, and leaves alone anything already on the host that differs (reported as `kept`). The only thing running afterwards that was not before is the Docker daemon, which Ubuntu's package starts. A second run changes nothing. It prints the two steps that belong to your own user: `rustup default stable` (cargo, for `make build`) and a new login shell so `go` is on `PATH`. Docker needs root: prefix the `docker compose` commands below with `sudo` (the script adds nobody to the `docker` group, which is root-equivalent).
+
+Optional parts, off unless asked for: `--with ebpf` (bpftool), `--with node-exporter` (the host metrics exporter and its unit, not started), `--with sysctl` (this host's file from `deploy/sysctl.d/`). `--help` lists every part and every value that can be changed. It does not install GPU drivers, LXD, Nix or the tools in the last two tables below.
+
 ### Minimum Requirements (Dev Only)
+
+The script above installs every row but Claude Code. By hand:
 
 | Tool | Version | Install | Check |
 |------|---------|---------|-------|
 | Go | 1.26+ (go.mod toolchain go1.27.4) | [go.dev/dl](https://go.dev/dl/) | `go version` |
-| Rust | nightly | `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \| sh` | `rustc --version` |
-| Docker + Compose | 24+ | [docs.docker.com](https://docs.docker.com/engine/install/) | `docker compose version` |
+| Rust | stable (`make build`); nightly with `rust-src` (`make ebpf`) | `apt install rustup`, then `rustup default stable` | `rustc --version` |
+| Docker + Compose | 24+ | `apt install docker.io docker-compose-v2 docker-buildx`, or [docs.docker.com](https://docs.docker.com/engine/install/) | `docker compose version` |
 | Claude Code | latest | `curl -fsSL https://claude.ai/install.sh \| bash` (native installer; no Node or npm, ADR-006) | `claude --version` |
-| curl | any | pre-installed | `curl --version` |
-| Git + LFS | any | `apt install git git-lfs` | `git --version` |
+| curl, make, gcc, python3, jq | any | `apt install curl make gcc libc6-dev python3 jq` | `curl --version` |
+| Git | any | `apt install git` | `git --version` |
 
 ### Additional Tools (eBPF / Production)
+
+Not installed by the script, except bpftool (`--with ebpf`). The eBPF programs are Rust (Aya): building them needs the nightly toolchain and `bpf-linker`, as your own user: `rustup toolchain install nightly --component rust-src && cargo install bpf-linker@0.10.2 --locked`.
 
 | Tool | Version | Install | Check |
 |------|---------|---------|-------|
@@ -39,6 +47,8 @@ sudo reboot                                 # AMD GPU driver needs reboot
 | LXD/Incus | latest | `snap install lxd` | `lxd --version` |
 
 ### LLM Lab Server Tools (GPU Inference)
+
+Not installed by the script and not needed for sections 1 to 10.
 
 | Tool | Purpose | Install | Check |
 |------|---------|---------|-------|
@@ -75,10 +85,10 @@ go test ./... -count=1
 go test ./... -race -count=1
 
 # Single service only
-go test ./services/captain/... -v
+go test ./services/timeguru/... -v
 
 # With coverage
-go test -cover ./services/architect/...
+go test -cover ./services/wotan/...
 ```
 
 ---
@@ -110,11 +120,6 @@ docker compose logs -f
 |---------|-----------|------|-------------|------|
 | Wotan | unheaded-wotan | 18000 (HTTP), 18001 (gRPC) | `localhost:18000/health` | Message bus |
 | Timeguru | unheaded-timeguru | 19000 | `localhost:19000/health` | Timeline tracking |
-| Captain | unheaded-captain | 19002 | `localhost:19002/health` | Strategy & vision |
-| Architect | unheaded-architect | 19001 | `localhost:19001/health` | Infrastructure design |
-| Micromanager | unheaded-micromanager | 19003 | `localhost:19003/health` | Task execution |
-| Monad | unheaded-monad | 19004 | `localhost:19004/health` | State management |
-| Sophia | unheaded-sophia | 19005 | `localhost:19005/health` | Knowledge graph |
 | Cuirass | unheaded-cuirass | 19006 | `localhost:19006/health` | Control plane |
 | Dashboard | unheaded-dashboard | 20000 | `localhost:20000/health` | Metrics + WebSocket |
 | Kanban | unheaded-kanban | 20001 | `localhost:20001/health` | Self-hosting proof |
@@ -146,7 +151,7 @@ Every port except Traefik's 80 and 443 binds `127.0.0.1`. To serve another host,
 
 ```bash
 # Quick health check across all services (Doom Range ports)
-for port in 18000 19000 19001 19002 19003 19004 19005 19006 20000 20001; do
+for port in 18000 19000 19006 20000 20001; do
   printf "localhost:%-5s → " "$port"
   curl -sf "http://localhost:$port/health" && echo "" || echo "UNREACHABLE"
 done
@@ -349,10 +354,7 @@ go run ./services/wotan/cmd/wotan/...
 WOTAN_ADDR=localhost:18000 go run ./services/timeguru/cmd/timeguru/...
 # Default: :19000
 
-# Terminal 3: Captain
-WOTAN_ADDR=localhost:18000 HTTP_ADDR=:19002 go run ./services/captain/cmd/captain/...
-
-# Terminal 4: Kanban App (needs Timeguru + Wotan)
+# Terminal 3: Kanban App (needs Timeguru + Wotan)
 TIMEGURU_ADDR=localhost:19000 WOTAN_ADDR=localhost:18000 \
   go run ./cmd/kanban-app/...
 ```
@@ -369,11 +371,6 @@ Default ports — "The Doom Range" (16666-26666):
 | Wotan HTTP | 18000 | `--http-port` flag |
 | Wotan gRPC | 18001 | `--grpc-port` flag |
 | Timeguru | 19000 | `PORT` env |
-| Architect | 19001 | `-addr` flag |
-| Captain | 19002 | `HTTP_ADDR` env |
-| Micromanager | 19003 | `-port` flag |
-| Monad | 19004 | `MONAD_PORT` env |
-| Sophia | 19005 | `SOPHIA_LISTEN_ADDR` env |
 | Cuirass | 17000 | `HTTP_ADDR` env |
 | Dashboard | 20000 | `-listen` flag |
 | Kanban App | 20001 | `PORT` env |
@@ -388,14 +385,11 @@ Default ports — "The Doom Range" (16666-26666):
 LXD deployment — **requires a Linux host**.
 
 ```bash
-# Option A: Full LLM lab server bootstrap (Ubuntu 25.x, AMD GPU, everything)
-sudo ./scripts/bootstrap-llm-lab.sh
-sudo reboot
-
-# Option B: Minimal host setup (LXD, Nix, networking only)
+# 1. Toolchains and Docker (Prerequisites, above), then the host setup for
+#    LXD (LXD, Nix, networking, service accounts)
+sudo ./scripts/install-prerequisites.sh
 sudo ./scripts/setup-host.sh
 
-# Then for both options:
 # 2. (Optional) Build the NixOS container images (nixosConfigurations in
 #    nix/flake.nix). deploy-alpha.sh below does not use them.
 make containers
@@ -416,11 +410,6 @@ uses its own IPs and ports, listed in `SERVICES` at the top of the script):
 | Cuirass (control plane) | 10.10.10.5 | 19006 |
 | Wotan (message bus) | 10.10.10.10 | 18000, 18001 |
 | Timeguru | 10.10.10.20 | 19000 |
-| Captain | 10.10.10.21 | 19002 |
-| Micromanager | 10.10.10.22 | 19003 |
-| Architect | 10.10.10.23 | 19001 |
-| Sophia | 10.10.10.26 | 19005 |
-| Monad | 10.10.10.27 | 19004 |
 | Gateway (public) | 10.10.10.100 | 80, 443 |
 | Kanban | 10.10.10.200 | 20001 |
 | Dashboard | 10.10.10.201 | 20000 |

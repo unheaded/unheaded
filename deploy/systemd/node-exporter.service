@@ -1,9 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Prometheus node_exporter (third-party, /usr/local/bin/node_exporter from the
-# upstream release tarball; scripts/bootstrap-llm-lab.sh installs it).
-# Install (account first: deploy/sysusers.d/unheaded.conf):
+# upstream release tarball). scripts/install-prerequisites.sh --with
+# node-exporter installs the binary (sha256 checked; it refuses without one),
+# the account and this unit, and starts nothing. By hand (account first:
+# deploy/sysusers.d/unheaded.conf):
 #   sudo cp deploy/systemd/node-exporter.service /etc/systemd/system/
-#   sudo systemctl daemon-reload && sudo systemctl enable --now node-exporter
+#   sudo systemctl daemon-reload
+# Then, either way:
+#   sudo systemctl enable --now node-exporter
 #
 # Its own account, not `nobody`: a shared account lets any service running as
 # it read and rewrite the others' state.
@@ -13,6 +17,12 @@ Description=Prometheus Node Exporter
 Documentation=https://github.com/prometheus/node_exporter
 After=network-online.target
 Wants=network-online.target
+# ADR-147 (SS3): it keeps restarting through the 15-minute boot window
+# (180 starts x RestartSec 5s), then stays failed and UnitFailed mails,
+# instead of restarting for ever (review 2026-11-15: 10 starts gave up
+# after 50 s).
+StartLimitIntervalSec=30min
+StartLimitBurst=180
 
 [Service]
 Type=simple

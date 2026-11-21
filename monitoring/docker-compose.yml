@@ -89,14 +89,22 @@ services:
       # The dev CA, for the https scrape targets (west's TLS services). Not
       # under /etc/prometheus: that mount is read-only.
       - ../configs/certs/dev/ca.pem:/etc/prometheus-tls/ca.pem:ro
+      - /run/unheaded/modules:/etc/unheaded-modules:ro   # modules' rules and scrape jobs while their switch is on (ADR-149)
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
       - '--storage.tsdb.path=/prometheus'
       # 30d: the SLOs' error budgets are over 28 days (observability/alerting/policy.yaml).
+      # Of only the series the rules read (prometheus.yml's rule-series keep,
+      # scripts/gen-prom-keep-list.py); everything else is VictoriaMetrics'
+      # alone (ADR-147 decisions 9, 10).
       - '--storage.tsdb.retention.time=30d'
       # No --web.enable-admin-api / --web.enable-lifecycle: 9090 is published
       # and those APIs have no auth (delete series, snapshots, /-/quit). Reload
-      # rules with `docker kill -s HUP unheaded-prometheus`.
+      # rules with `docker kill -s HUP unheaded-prometheus`; module files are
+      # picked up within 30 s on their own (ADR-149: the config and every file
+      # it names, globs included, are re-read when their checksum changes).
+      - '--config.auto-reload'
+      - '--config.auto-reload-interval=30s'
     extra_hosts:
       - "host.docker.internal:host-gateway"
     networks: [monitoring]
@@ -118,7 +126,7 @@ services:
 
   alertmanager:
     <<: *ground
-    image: prom/alertmanager:v0.34.1@sha256:e9733bafb1bdef9b00e25a21f8f99dc26a22224bf16641ad754d1649f4c3357a
+    image: prom/alertmanager:v0.34.2@sha256:39d8bb3966c694a124428a3a88fbcffd40bd069129ecd47c059f8a3f17c55f3b
     container_name: unheaded-alertmanager
     restart: unless-stopped
     user: "16709:16709"
@@ -170,6 +178,10 @@ services:
   # It stays on loopback until HEARTBEAT_LISTEN=192.168.13.2 publishes it on
   # the P2P link; set that only while the link is configured at boot, since
   # docker will not start a container whose published address is missing.
+  #
+  # alerts.critical on Wotan (ADR-147 Phase 8): off unless
+  # ALERT_MAILER_WOTAN_ADDR is set; the keys it needs sit in the same
+  # directory (see environment below).
   alert-mailer:
     <<: *ground
     build:
@@ -192,10 +204,57 @@ services:
       ALERT_MAIL_TO: ${ALERT_MAIL_TO:-}
       HEARTBEAT_HOSTS: ${HEARTBEAT_HOSTS:-}
       HEARTBEAT_TOKEN_FILE: /run/secrets/alert-mailer/heartbeat-token
+      # alerts.critical on Wotan (ADR-147 Phase 8): off until
+      # monitoring/.env sets ALERT_MAILER_WOTAN_ADDR, the host address Wotan's
+      # HTTP port is published on for this network (the overlay bind on
+      # wotan in docker-compose.yml), e.g. https://[fd00:dead:beef::1]:18000;
+      # gRPC is the same host on 18001 unless ALERT_MAILER_WOTAN_GRPC_ADDR
+      # says otherwise. The steps: wiki/Wotan-Topic-Signing.md.
+      WOTAN_ADDR: ${ALERT_MAILER_WOTAN_ADDR:-}
+      WOTAN_GRPC_ADDR: ${ALERT_MAILER_WOTAN_GRPC_ADDR:-}
+      # The two keys sit beside smtp-password in ALERT_MAILER_SECRETS_DIR,
+      # each 0400 and owned by uid 16710: alert-mailer.key is the Ed25519
+      # service key of identity alert-mailer (unheaded-keygen; its .pub goes
+      # in Wotan's trust directory), alerts-critical.key the ML-DSA-65 seed
+      # (unheaded-keygen -algo mldsa65; its public half is enrolled under
+      # alerts.critical. in Wotan's topic config). Without the first Wotan
+      # answers 401; without the second alerts.critical is refused, never
+      # sent unsigned. Neither is read while ALERT_MAILER_WOTAN_ADDR is unset.
+      AUTH_KEY_FILE: /run/secrets/alert-mailer/alert-mailer.key
+      ALERTS_SIGNING_KEY_FILE: /run/secrets/alert-mailer/alerts-critical.key
+      # TLS for the Wotan client only (this container's own listeners are
+      # plain HTTP whatever this says: it has no certificate). Wotan's ports
+      # are TLS 1.3 and a plaintext client withholds its token off loopback,
+      # so it is on unless ALERT_MAILER_WOTAN_TLS says otherwise. The CA is
+      # the read-only file mount below (ALERT_MAILER_WOTAN_CA_FILE, default
+      # the dev CA Prometheus also mounts). Wotan's certificate does not
+      # name the host address dialled, so it is verified against
+      # ALERT_MAILER_WOTAN_TLS_SERVER_NAME, a name it does carry (default
+      # wotan, the compose service name every Wotan certificate has).
+      UNHEADED_TLS_ENABLED: ${ALERT_MAILER_WOTAN_TLS:-true}
+      UNHEADED_TLS_CA_CERT: /run/host/tls/wotan-ca.pem
+      WOTAN_TLS_SERVER_NAME: ${ALERT_MAILER_WOTAN_TLS_SERVER_NAME:-wotan}
+      # A boot of the host in the digest (cmd/alert-mailer/boot.go, decision
+      # pack 2026-11-18 row 22): the record unheaded-boot-event.service keeps
+      # and host_state.prom, both read through the two read-only mounts
+      # below. Off until monitoring/.env names the host's directories:
+      #   ALERT_MAILER_BOOT_DIR=/var/lib/unheaded/boot-event
+      #   ALERT_MAILER_TEXTFILE_DIR=/var/lib/unheaded/textfile
+      # Unset, both mounts are an empty directory of this repository and the
+      # digest carries no boot line.
+      BOOT_EVENTS_FILE: /run/host/boot-event/boots.jsonl
+      HOST_STATE_FILE: /run/host/textfile/host_state.prom
+      GOMEMLIMIT: "54MiB"
     volumes:
       - ../observability/alerting/policy.yaml:/etc/alert-mailer/policy.yaml:ro
       - alert_mailer_data:/var/lib/alert-mailer
       - ${ALERT_MAILER_SECRETS_DIR:-./alert-mailer/no-secrets}:/run/secrets/alert-mailer:ro
+      - ${ALERT_MAILER_BOOT_DIR:-./alert-mailer/no-host-files}:/run/host/boot-event:ro
+      - ${ALERT_MAILER_TEXTFILE_DIR:-./alert-mailer/no-host-files}:/run/host/textfile:ro
+      # The CA that signed Wotan's certificate (public; UNHEADED_TLS_CA_CERT
+      # above). One file, so a replaced CA is seen after the container is
+      # recreated.
+      - ${ALERT_MAILER_WOTAN_CA_FILE:-../configs/certs/dev/ca.pem}:/run/host/tls/wotan-ca.pem:ro
     networks: [monitoring]
     depends_on:
       volume-init:

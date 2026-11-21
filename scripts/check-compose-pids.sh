@@ -9,9 +9,9 @@
 # seven of those pass west's kernel.threads-max (115,473): a fork storm in one
 # container then leaves sshd unable to fork (the user slice did this on
 # 2026-11-04). The arithmetic the default limits answer to: 512 per service and
-# 2,048 for ClickHouse (739 threads at idle on 2026-11-15) is 13,312 for the
-# main file's 23 services and 2,048 for monitoring's four, 15,360 in all, 13.3%
-# of west's threads-max. cgroup_parent puts every container under
+# 2,048 for ClickHouse (739 threads at idle on 2026-11-15) is 10,752 for the
+# main file's 18 services and 2,048 for monitoring's four, 12,800 in all, 11.1%
+# of west's threads-max (23 services and 15,360 before ADR-147 removed five). cgroup_parent puts every container under
 # unheaded-env.slice, which carries no weight or limit until plan 8 measures
 # them (decision 13).
 #

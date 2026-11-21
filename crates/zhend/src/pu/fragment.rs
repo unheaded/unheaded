@@ -95,7 +95,8 @@ pub struct Fragment {
 
     /// Number of hops this fragment has traveled via gossip (Qi).
     /// Incremented at each peer. Not a TTL — fragments never die.
-    /// Used for Li (topology observation) only.
+    /// Written by gossip; nothing in this crate reads it since the Li
+    /// topology observer was archived (ADR-152).
     pub hop_count: u32,
 
     /// Optional sealed (PQ-encrypted) payload envelope.
@@ -108,7 +109,9 @@ pub struct Fragment {
     /// envelope. Content identity transcends encryption.
     ///
     /// Sacred Law: "That which remembers forever must be armored against forever."
-    /// Classical-only encryption is FORBIDDEN. See crypto::envelope.
+    /// Classical-only encryption is FORBIDDEN. Nothing in zhend fills this
+    /// field: the envelope code that would have had no callers and was
+    /// deleted on 2026-11-18.
     pub sealed_payload: Option<Vec<u8>>,
 }
 

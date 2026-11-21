@@ -13,7 +13,7 @@
   "components": [
     {
       "type": "cryptographic-asset",
-      "bom-ref": "cmd/alert-mailer/smtp.go:99:tls-config",
+      "bom-ref": "cmd/alert-mailer/smtp.go:101:tls-config",
       "name": "TLS client config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -49,7 +49,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "cmd/alert-mailer/smtp.go:99"
+          "value": "cmd/alert-mailer/smtp.go:101"
         }
       ]
     },
@@ -940,7 +940,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "cmd/zhen-ui-front/main.go:246:tls-config",
+      "bom-ref": "cmd/zhen-ui-front/main.go:256:tls-config",
       "name": "TLS server config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -980,7 +980,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "cmd/zhen-ui-front/main.go:246"
+          "value": "cmd/zhen-ui-front/main.go:256"
         }
       ]
     },
@@ -1368,90 +1368,6 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "crates/zhend/Cargo.lock:0:kem-import",
-      "name": "ML-KEM (pqcrypto-mlkem 0.1.1)",
-      "cryptoProperties": {
-        "assetType": "algorithm",
-        "algorithmProperties": {
-          "primitive": "kem",
-          "parameterSetIdentifier": "ML-KEM"
-        }
-      },
-      "properties": [
-        {
-          "name": "unheaded:cnsa2",
-          "value": "no"
-        },
-        {
-          "name": "unheaded:detail",
-          "value": "KEM implementation in the lockfile; how it is combined is not visible here"
-        },
-        {
-          "name": "unheaded:link-state",
-          "value": "enabled"
-        },
-        {
-          "name": "unheaded:owner",
-          "value": "first-party"
-        },
-        {
-          "name": "unheaded:pq-status",
-          "value": "n/a"
-        },
-        {
-          "name": "unheaded:scanner",
-          "value": "rust"
-        },
-        {
-          "name": "unheaded:source",
-          "value": "crates/zhend/Cargo.lock"
-        }
-      ]
-    },
-    {
-      "type": "cryptographic-asset",
-      "bom-ref": "crates/zhend/Cargo.lock:0:rust-lock",
-      "name": "rustls 0.23.46",
-      "cryptoProperties": {
-        "assetType": "protocol",
-        "protocolProperties": {
-          "type": "tls",
-          "version": "1.2-1.3"
-        }
-      },
-      "properties": [
-        {
-          "name": "unheaded:cnsa2",
-          "value": "no"
-        },
-        {
-          "name": "unheaded:detail",
-          "value": "providers compiled: aws-lc-rs, ring; aws-lc-rs default_provider offers X25519MLKEM768 first at this version; the provider call sites decide"
-        },
-        {
-          "name": "unheaded:link-state",
-          "value": "enabled"
-        },
-        {
-          "name": "unheaded:owner",
-          "value": "first-party"
-        },
-        {
-          "name": "unheaded:pq-status",
-          "value": "n/a"
-        },
-        {
-          "name": "unheaded:scanner",
-          "value": "rust"
-        },
-        {
-          "name": "unheaded:source",
-          "value": "crates/zhend/Cargo.lock"
-        }
-      ]
-    },
-    {
-      "type": "cryptographic-asset",
       "bom-ref": "crates/zhend/Cargo.toml:14:rust-crypto-dep",
       "name": "BLAKE3 (blake3)",
       "cryptoProperties": {
@@ -1485,298 +1401,6 @@
         {
           "name": "unheaded:source",
           "value": "crates/zhend/Cargo.toml:14"
-        }
-      ]
-    },
-    {
-      "type": "cryptographic-asset",
-      "bom-ref": "crates/zhend/Cargo.toml:39:rust-tls-dep",
-      "name": "rustls dependency",
-      "cryptoProperties": {
-        "assetType": "protocol",
-        "protocolProperties": {
-          "type": "tls"
-        }
-      },
-      "properties": [
-        {
-          "name": "unheaded:cnsa2",
-          "value": "no"
-        },
-        {
-          "name": "unheaded:detail",
-          "value": "aws-lc-rs provider: X25519MLKEM768 first by default (features: aws_lc_rs, prefer-post-quantum, std, logging; default-features = false); zhend's main never spawns the QUIC server; zhend is single-node gRPC-only (DP-209)"
-        },
-        {
-          "name": "unheaded:link-state",
-          "value": "not-spawned"
-        },
-        {
-          "name": "unheaded:owner",
-          "value": "first-party"
-        },
-        {
-          "name": "unheaded:pq-status",
-          "value": "hybrid"
-        },
-        {
-          "name": "unheaded:scanner",
-          "value": "rust"
-        },
-        {
-          "name": "unheaded:source",
-          "value": "crates/zhend/Cargo.toml:39"
-        }
-      ]
-    },
-    {
-      "type": "cryptographic-asset",
-      "bom-ref": "crates/zhend/Cargo.toml:76:rust-crypto-dep",
-      "name": "X25519 (x25519-dalek)",
-      "cryptoProperties": {
-        "assetType": "algorithm",
-        "algorithmProperties": {
-          "primitive": "key-agree",
-          "parameterSetIdentifier": "X25519",
-          "nistQuantumSecurityLevel": 0
-        }
-      },
-      "properties": [
-        {
-          "name": "unheaded:cnsa2",
-          "value": "no"
-        },
-        {
-          "name": "unheaded:detail",
-          "value": "classical key agreement (RFC 7748); optional dependency, compiled only with the feature that names it"
-        },
-        {
-          "name": "unheaded:link-state",
-          "value": "enabled"
-        },
-        {
-          "name": "unheaded:owner",
-          "value": "first-party"
-        },
-        {
-          "name": "unheaded:pq-status",
-          "value": "classical"
-        },
-        {
-          "name": "unheaded:scanner",
-          "value": "rust"
-        },
-        {
-          "name": "unheaded:source",
-          "value": "crates/zhend/Cargo.toml:76"
-        }
-      ]
-    },
-    {
-      "type": "cryptographic-asset",
-      "bom-ref": "crates/zhend/Cargo.toml:77:rust-crypto-dep",
-      "name": "AES-GCM (aes-gcm)",
-      "cryptoProperties": {
-        "assetType": "algorithm",
-        "algorithmProperties": {
-          "primitive": "ae",
-          "parameterSetIdentifier": "AES-GCM"
-        }
-      },
-      "properties": [
-        {
-          "name": "unheaded:cnsa2",
-          "value": "no"
-        },
-        {
-          "name": "unheaded:detail",
-          "value": "FIPS 197 with SP 800-38D; optional dependency, compiled only with the feature that names it"
-        },
-        {
-          "name": "unheaded:link-state",
-          "value": "enabled"
-        },
-        {
-          "name": "unheaded:owner",
-          "value": "first-party"
-        },
-        {
-          "name": "unheaded:pq-status",
-          "value": "n/a"
-        },
-        {
-          "name": "unheaded:scanner",
-          "value": "rust"
-        },
-        {
-          "name": "unheaded:source",
-          "value": "crates/zhend/Cargo.toml:77"
-        }
-      ]
-    },
-    {
-      "type": "cryptographic-asset",
-      "bom-ref": "crates/zhend/Cargo.toml:78:rust-crypto-dep",
-      "name": "HKDF (hkdf)",
-      "cryptoProperties": {
-        "assetType": "algorithm",
-        "algorithmProperties": {
-          "primitive": "kdf",
-          "parameterSetIdentifier": "HKDF"
-        }
-      },
-      "properties": [
-        {
-          "name": "unheaded:cnsa2",
-          "value": "no"
-        },
-        {
-          "name": "unheaded:detail",
-          "value": "RFC 5869; the hash is another crate; optional dependency, compiled only with the feature that names it"
-        },
-        {
-          "name": "unheaded:link-state",
-          "value": "enabled"
-        },
-        {
-          "name": "unheaded:owner",
-          "value": "first-party"
-        },
-        {
-          "name": "unheaded:pq-status",
-          "value": "n/a"
-        },
-        {
-          "name": "unheaded:scanner",
-          "value": "rust"
-        },
-        {
-          "name": "unheaded:source",
-          "value": "crates/zhend/Cargo.toml:78"
-        }
-      ]
-    },
-    {
-      "type": "cryptographic-asset",
-      "bom-ref": "crates/zhend/Cargo.toml:79:rust-crypto-dep",
-      "name": "SHA-2 (sha2)",
-      "cryptoProperties": {
-        "assetType": "algorithm",
-        "algorithmProperties": {
-          "primitive": "hash",
-          "parameterSetIdentifier": "SHA-2"
-        }
-      },
-      "properties": [
-        {
-          "name": "unheaded:cnsa2",
-          "value": "no"
-        },
-        {
-          "name": "unheaded:detail",
-          "value": "FIPS 180-4; optional dependency, compiled only with the feature that names it"
-        },
-        {
-          "name": "unheaded:link-state",
-          "value": "enabled"
-        },
-        {
-          "name": "unheaded:owner",
-          "value": "first-party"
-        },
-        {
-          "name": "unheaded:pq-status",
-          "value": "n/a"
-        },
-        {
-          "name": "unheaded:scanner",
-          "value": "rust"
-        },
-        {
-          "name": "unheaded:source",
-          "value": "crates/zhend/Cargo.toml:79"
-        }
-      ]
-    },
-    {
-      "type": "cryptographic-asset",
-      "bom-ref": "crates/zhend/src/api/quic.rs:417:rust-provider",
-      "name": "rustls aws-lc-rs provider",
-      "cryptoProperties": {
-        "assetType": "protocol",
-        "protocolProperties": {
-          "type": "tls"
-        }
-      },
-      "properties": [
-        {
-          "name": "unheaded:cnsa2",
-          "value": "no"
-        },
-        {
-          "name": "unheaded:detail",
-          "value": "aws-lc-rs provider: X25519MLKEM768 first by default; zhend's main never spawns the QUIC server; zhend is single-node gRPC-only (DP-209)"
-        },
-        {
-          "name": "unheaded:link-state",
-          "value": "not-spawned"
-        },
-        {
-          "name": "unheaded:owner",
-          "value": "first-party"
-        },
-        {
-          "name": "unheaded:pq-status",
-          "value": "hybrid"
-        },
-        {
-          "name": "unheaded:scanner",
-          "value": "rust"
-        },
-        {
-          "name": "unheaded:source",
-          "value": "crates/zhend/src/api/quic.rs:417"
-        }
-      ]
-    },
-    {
-      "type": "cryptographic-asset",
-      "bom-ref": "crates/zhend/src/api/quic.rs:736:rust-provider",
-      "name": "rustls aws-lc-rs provider",
-      "cryptoProperties": {
-        "assetType": "protocol",
-        "protocolProperties": {
-          "type": "tls"
-        }
-      },
-      "properties": [
-        {
-          "name": "unheaded:cnsa2",
-          "value": "no"
-        },
-        {
-          "name": "unheaded:detail",
-          "value": "aws-lc-rs provider: X25519MLKEM768 first by default; zhend's main never spawns the QUIC server; zhend is single-node gRPC-only (DP-209)"
-        },
-        {
-          "name": "unheaded:link-state",
-          "value": "not-spawned"
-        },
-        {
-          "name": "unheaded:owner",
-          "value": "first-party"
-        },
-        {
-          "name": "unheaded:pq-status",
-          "value": "hybrid"
-        },
-        {
-          "name": "unheaded:scanner",
-          "value": "rust"
-        },
-        {
-          "name": "unheaded:source",
-          "value": "crates/zhend/src/api/quic.rs:736"
         }
       ]
     },
@@ -1870,8 +1494,8 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "docker-compose.yml:187:proxy-image",
-      "name": "Traefik edge (traefik:v3.3.7@sha256:2cd5cc75530c8d07ae0587c743d23eb30cae2436d07017a5ff78498b1a43d09f)",
+      "bom-ref": "docker-compose.yml:173:proxy-image",
+      "name": "Traefik edge (traefik:v3.7.19@sha256:aa942a00bce033c909bf1f7e861d93761be4b31a035f10d2410d33e38a8f41cf)",
       "cryptoProperties": {
         "assetType": "protocol",
         "protocolProperties": {
@@ -1905,13 +1529,13 @@
         },
         {
           "name": "unheaded:source",
-          "value": "docker-compose.yml:187"
+          "value": "docker-compose.yml:173"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "docker-compose.yml:397:postgres-image",
+      "bom-ref": "docker-compose.yml:385:postgres-image",
       "name": "PostgreSQL (postgres:16.15-alpine)",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -1951,7 +1575,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "docker-compose.yml:397"
+          "value": "docker-compose.yml:385"
         }
       ]
     },
@@ -3311,49 +2935,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/secrets/encryption/age.go:10:hash-import",
-      "name": "SHA-3 (crypto/sha3)",
-      "cryptoProperties": {
-        "assetType": "algorithm",
-        "algorithmProperties": {
-          "primitive": "hash",
-          "parameterSetIdentifier": "SHA-3"
-        }
-      },
-      "properties": [
-        {
-          "name": "unheaded:cnsa2",
-          "value": "no"
-        },
-        {
-          "name": "unheaded:detail",
-          "value": "FIPS 202 (SHA3 and SHAKE)"
-        },
-        {
-          "name": "unheaded:link-state",
-          "value": "enabled"
-        },
-        {
-          "name": "unheaded:owner",
-          "value": "first-party"
-        },
-        {
-          "name": "unheaded:pq-status",
-          "value": "n/a"
-        },
-        {
-          "name": "unheaded:scanner",
-          "value": "go"
-        },
-        {
-          "name": "unheaded:source",
-          "value": "pkg/secrets/encryption/age.go:10"
-        }
-      ]
-    },
-    {
-      "type": "cryptographic-asset",
-      "bom-ref": "pkg/secrets/encryption/age.go:18:aead-import",
+      "bom-ref": "pkg/secrets/encryption/encryptor.go:15:aead-import",
       "name": "ChaCha20-Poly1305 / XChaCha20-Poly1305 (golang.org/x/crypto/chacha20poly1305)",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -3389,56 +2971,13 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/secrets/encryption/age.go:18"
+          "value": "pkg/secrets/encryption/encryptor.go:15"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/secrets/encryption/age.go:19:kex-import",
-      "name": "X25519 (golang.org/x/crypto/curve25519)",
-      "cryptoProperties": {
-        "assetType": "algorithm",
-        "algorithmProperties": {
-          "primitive": "key-agree",
-          "parameterSetIdentifier": "X25519",
-          "nistQuantumSecurityLevel": 0
-        }
-      },
-      "properties": [
-        {
-          "name": "unheaded:cnsa2",
-          "value": "no"
-        },
-        {
-          "name": "unheaded:detail",
-          "value": "classical key agreement"
-        },
-        {
-          "name": "unheaded:link-state",
-          "value": "enabled"
-        },
-        {
-          "name": "unheaded:owner",
-          "value": "first-party"
-        },
-        {
-          "name": "unheaded:pq-status",
-          "value": "classical"
-        },
-        {
-          "name": "unheaded:scanner",
-          "value": "go"
-        },
-        {
-          "name": "unheaded:source",
-          "value": "pkg/secrets/encryption/age.go:19"
-        }
-      ]
-    },
-    {
-      "type": "cryptographic-asset",
-      "bom-ref": "pkg/secrets/encryption/age.go:20:kdf-import",
+      "bom-ref": "pkg/secrets/encryption/encryptor.go:16:kdf-import",
       "name": "HKDF (golang.org/x/crypto/hkdf)",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -3474,7 +3013,49 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/secrets/encryption/age.go:20"
+          "value": "pkg/secrets/encryption/encryptor.go:16"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "pkg/secrets/encryption/encryptor.go:9:hash-import",
+      "name": "SHA-3 (crypto/sha3)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "parameterSetIdentifier": "SHA-3"
+        }
+      },
+      "properties": [
+        {
+          "name": "unheaded:cnsa2",
+          "value": "no"
+        },
+        {
+          "name": "unheaded:detail",
+          "value": "FIPS 202 (SHA3 and SHAKE)"
+        },
+        {
+          "name": "unheaded:link-state",
+          "value": "enabled"
+        },
+        {
+          "name": "unheaded:owner",
+          "value": "first-party"
+        },
+        {
+          "name": "unheaded:pq-status",
+          "value": "n/a"
+        },
+        {
+          "name": "unheaded:scanner",
+          "value": "go"
+        },
+        {
+          "name": "unheaded:source",
+          "value": "pkg/secrets/encryption/encryptor.go:9"
         }
       ]
     },
@@ -4205,7 +3786,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/wotan-client/grpc_client.go:68:tls-config",
+      "bom-ref": "pkg/wotan-client/grpc_client.go:74:tls-config",
       "name": "TLS config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -4245,7 +3826,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/wotan-client/grpc_client.go:68"
+          "value": "pkg/wotan-client/grpc_client.go:74"
         }
       ]
     },
@@ -4664,48 +4245,6 @@
         {
           "name": "unheaded:source",
           "value": "services/shield/pqc_security.go:14"
-        }
-      ]
-    },
-    {
-      "type": "cryptographic-asset",
-      "bom-ref": "services/sophia/hkdf_derive.go:28:own-primitive",
-      "name": "HKDF-SHA-256 (hand-written on crypto/hmac, RFC 5869)",
-      "cryptoProperties": {
-        "assetType": "algorithm",
-        "algorithmProperties": {
-          "primitive": "kdf",
-          "parameterSetIdentifier": "HKDF-SHA-256"
-        }
-      },
-      "properties": [
-        {
-          "name": "unheaded:cnsa2",
-          "value": "no"
-        },
-        {
-          "name": "unheaded:detail",
-          "value": "extract and expand written here on the standard library's HMAC"
-        },
-        {
-          "name": "unheaded:link-state",
-          "value": "enabled"
-        },
-        {
-          "name": "unheaded:owner",
-          "value": "first-party"
-        },
-        {
-          "name": "unheaded:pq-status",
-          "value": "n/a"
-        },
-        {
-          "name": "unheaded:scanner",
-          "value": "source"
-        },
-        {
-          "name": "unheaded:source",
-          "value": "services/sophia/hkdf_derive.go:28"
         }
       ]
     },
