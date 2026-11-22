@@ -12,6 +12,11 @@
 //! 4. Enforce hop limit (emit ANOMALY, pass — routing is broken, not our call)
 //!    4b. ADR-125 hop checks: off unless CONFIG key 4 says observe or enforce;
 //!    enforce drops only in a `hop-enforce` build, else it runs as observe
+//!
+//!    On an enforcing hop (key 4 = 2 in a `hop-enforce` build) steps 2, 3 and
+//!    4 drop instead of passing, and so does a packet whose deploy ring has no
+//!    validator (ADR-125, scope ruling 2026-11-21, FND-033). Off, observe and
+//!    every packaged object are as described above.
 //! 5. Increment Hop Count (saturating)
 //! 6. Sophia dictionary lookups for QoS, circuit state, service routing
 //! 7. Circuit breaker enforcement via CIRCUIT_ERRORS map
@@ -37,9 +42,10 @@ use aya_ebpf::{
     programs::XdpContext,
 };
 use monad_common::{
-    circuit_state as cs, flags, flow_action as fa, AnamnesisEvent, EventType, Monad, SophiaEntry,
-    HBH_TOTAL_LEN, IPV6_FIXED_HDR_LEN, IPV6_NEXTHDR_HBH, MONAD_OPT_DATA_LEN, MONAD_OPT_TYPE,
-    MONAD_SIZE,
+    circuit_state as cs, flags, flow_action as fa,
+    hop::{scope_verdict, ScopeVerdict, Unchecked, CHECK_MODE_ENFORCE, CHECK_MODE_OBSERVE},
+    AnamnesisEvent, EventType, Monad, SophiaEntry, HBH_TOTAL_LEN, IPV6_FIXED_HDR_LEN,
+    IPV6_NEXTHDR_HBH, MONAD_OPT_DATA_LEN, MONAD_OPT_TYPE, MONAD_SIZE,
 };
 
 // ── BPF Maps ─────────────────────────────────────────────────────────────────
@@ -189,6 +195,10 @@ const STAT_FLOW_CONTROL: u32 = 23;
 const STAT_FLOW_DATA: u32 = 24;
 const STAT_FLOW_BULK: u32 = 25;
 const STAT_FLOW_UNKNOWN: u32 = 26;
+/// Packets an enforcing hop dropped because their deploy ring has no
+/// validator (FND-033). Also counted in STAT_CHECKS_ENFORCED, as every
+/// enforce drop is.
+const STAT_ENFORCE_NO_VALIDATOR: u32 = 27;
 
 // ── Config keys ───────────────────────────────────────────────────────────────
 const CFG_HOP_ID: u32 = 0;
@@ -198,9 +208,8 @@ const CFG_MAX_HOPS: u32 = 3;
 const CFG_CHECK_MODE: u32 = 4;
 
 // ── Hop check modes (ADR-125) ─────────────────────────────────────────────────
-// Anything else, 0 included, is off.
-const CHECK_MODE_OBSERVE: u64 = 1;
-const CHECK_MODE_ENFORCE: u64 = 2;
+// CHECK_MODE_OBSERVE (1) and CHECK_MODE_ENFORCE (2) come from
+// monad_common::hop. Anything else, 0 included, is off.
 // run_checks counts a refused enforce as `mode >> 1`.
 const _: () = assert!(CHECK_MODE_OBSERVE >> 1 == 0 && CHECK_MODE_ENFORCE >> 1 == 1);
 
@@ -326,7 +335,8 @@ fn try_hop_xdp(ctx: &XdpContext) -> Result<u32, ()> {
         let hop_id = cfg(CFG_HOP_ID) as u8;
         emit_event(EventType::Anomaly as u8, hop_id, flow_label, &monad);
         // Fail-open: pass the packet, let upper layers deal with corruption.
-        return Ok(xdp_action::XDP_PASS);
+        // An enforcing hop drops it instead (FND-033).
+        return Ok(unchecked_verdict(Unchecked::BadCrc));
     }
 
     // ── Chaos Guard ───────────────────────────────────────────────────────────
@@ -334,6 +344,14 @@ fn try_hop_xdp(ctx: &XdpContext) -> Result<u32, ()> {
     // Hop processing would overwrite its intentional corruption — skip.
     if monad.has_flag(flags::CHAOS) {
         increment_stat(STAT_CHAOS_SKIPPED);
+        // An enforcing hop drops it instead, and says so with an ANOMALY: a
+        // packet_chaos experiment and an enforcing hop do not share a path
+        // (FND-033).
+        if enforce_drops_unchecked(Unchecked::Chaos) {
+            let hop_id = cfg(CFG_HOP_ID) as u8;
+            emit_event(EventType::Anomaly as u8, hop_id, flow_label, &monad);
+            return Ok(xdp_action::XDP_DROP);
+        }
         return Ok(xdp_action::XDP_PASS);
     }
 
@@ -557,6 +575,15 @@ fn run_checks(monad: &Monad, src: &[u8; 16], flow_label: u32) -> bool {
     let hop_id = cfg(CFG_HOP_ID);
     let key = make_validator_key(hop_id as u32, monad.deploy_ring);
     let Some(validator) = (unsafe { HOP_VALIDATORS.get(&key) }) else {
+        // No rule for this ring. Off, observe and every packaged object run no
+        // check; an enforcing hop drops the ring (FND-033): a rules file must
+        // name every ring the hop is meant to carry before the mode is set.
+        if let ScopeVerdict::Drop = scope_verdict(Unchecked::NoValidator, mode, ENFORCE_BUILT) {
+            increment_stat(STAT_ENFORCE_NO_VALIDATOR);
+            increment_stat(STAT_CHECKS_ENFORCED);
+            emit_event(EventType::Anomaly as u8, hop_id as u8, flow_label, monad);
+            return true;
+        }
         return false;
     };
     increment_stat(STAT_CHECKS_RUN);
@@ -578,6 +605,35 @@ fn run_checks(monad: &Monad, src: &[u8; 16], flow_label: u32) -> bool {
     }
     increment_stat(STAT_CHECKS_ENFORCED);
     true
+}
+
+/// Whether this hop drops a packet of `class`, one of the three that leave
+/// before the checks. Counts the drop. In an object built without
+/// `hop-enforce` this is a constant `false` and compiles to nothing: the
+/// packaged object's early exits are what they were.
+#[inline(always)]
+fn enforce_drops_unchecked(class: Unchecked) -> bool {
+    if !ENFORCE_BUILT {
+        return false;
+    }
+    match scope_verdict(class, cfg(CFG_CHECK_MODE), ENFORCE_BUILT) {
+        ScopeVerdict::Drop => {
+            increment_stat(STAT_CHECKS_ENFORCED);
+            true
+        }
+        ScopeVerdict::AsBefore => false,
+    }
+}
+
+/// The XDP verdict for a packet of `class` whose own counter and ANOMALY are
+/// already out: drop on an enforcing hop, pass anywhere else.
+#[inline(always)]
+fn unchecked_verdict(class: Unchecked) -> u32 {
+    if enforce_drops_unchecked(class) {
+        xdp_action::XDP_DROP
+    } else {
+        xdp_action::XDP_PASS
+    }
 }
 
 /// Evaluate one validator, in ADR-125's order.
