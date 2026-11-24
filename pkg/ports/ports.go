@@ -66,6 +66,9 @@ const (
 	// Log store (19140-19149)
 	LogstoreWriter = 19140 // logstore-writer: Vector's second sink, journal rows into the Well (S-E1-LIVE Evening 16)
 
+	// Tripwire (19150-19159)
+	HoneypotMetrics = 19150 // honeypot /metrics, on the overlay address only (ADR-153)
+
 	// Applications (20000-20999)
 	DashboardBackend = 20000
 	KanbanApp        = 20001
