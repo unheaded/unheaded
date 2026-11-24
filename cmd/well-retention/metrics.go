@@ -41,6 +41,13 @@ func metricsText(now time.Time, dryRun bool, results []result) string {
 			fmt.Fprintf(&b, "unheaded_well_retention_rows_deleted{class=%q} %d\n", r.Class, r.Deleted)
 		}
 	}
+	fmt.Fprintln(&b, "# HELP unheaded_well_retention_rows_blanked Rows whose payload the last run emptied, per class; the rows stay.")
+	fmt.Fprintln(&b, "# TYPE unheaded_well_retention_rows_blanked gauge")
+	for _, r := range results {
+		if r.Action == actionBlankFunction {
+			fmt.Fprintf(&b, "unheaded_well_retention_rows_blanked{class=%q} %d\n", r.Class, r.Blanked)
+		}
+	}
 	fmt.Fprintln(&b, "# HELP unheaded_well_retention_partition_due 1 when ERDA 5.4's partition trigger has fired for the table.")
 	fmt.Fprintln(&b, "# TYPE unheaded_well_retention_partition_due gauge")
 	for _, r := range results {

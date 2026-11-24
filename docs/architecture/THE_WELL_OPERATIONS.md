@@ -50,7 +50,7 @@ sudo docker exec -it unheaded-postgres psql -U unheaded -d unheaded_app
 | `config_reader` | unheaded_config | SELECT only | all services (read config) |
 | `huginn_reader` | all three | `pg_monitor`, 3 connections | Huginn's Postgres metrics |
 | `well_backup` | all | `pg_read_all_data`, 3 connections | db-backup.sh, restore drill |
-| `retention_runner` | unheaded_app, unheaded_ops | DELETE on zhen_conversations, kanban_tasks, retention_archive; `zhen_captures_purge()`; age columns of append-only tables; INSERT retention_runs; 4 connections (042/043) | well-retention (weekly timer) |
+| `retention_runner` | unheaded_app, unheaded_ops | DELETE on zhen_conversations, kanban_tasks, retention_archive; `zhen_captures_purge()`; `zhen_confirm_blank()` (057); age columns of append-only tables; INSERT retention_runs; 4 connections (042/043) | well-retention (weekly timer) |
 | `well_{app,ops,config}_owner` | its database | owns it; NOLOGIN | migrations `SET ROLE` to it |
 | `unheaded` | all | superuser; TLS from the host only | well-migrate, operators |
 

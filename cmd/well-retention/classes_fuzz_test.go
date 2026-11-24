@@ -13,8 +13,8 @@ import (
 // FuzzClassesYAML feeds parseClasses arbitrary input, seeded with the repo's
 // classes file. Invariants: no panic, and whatever it accepts is policy a
 // purge can run on safely: known tables only, each once, an allowed action,
-// a deleting action with an age inside bounds, the database's own age where
-// it sets one, hold only on a deleting class.
+// a destroying action with an age inside bounds, the database's own age where
+// it sets one, hold only on a destroying class.
 // S-WELL-SPRING Step 286: go test ./cmd/well-retention/ -run '^$' -fuzz=FuzzClassesYAML -fuzztime=60s
 func FuzzClassesYAML(f *testing.F) {
 	if b, err := os.ReadFile(filepath.Join("..", "..", "compliance", "retention", "classes.yaml")); err == nil {
@@ -41,14 +41,14 @@ func FuzzClassesYAML(f *testing.F) {
 				t.Fatalf("accepted class %+v", c)
 			}
 			seen[c.Table] = true
-			if c.OnlineDays < 0 || c.OnlineDays > maxOnlineDays || (deletes(c.Action) && c.OnlineDays == 0) {
+			if c.OnlineDays < 0 || c.OnlineDays > maxOnlineDays || (destroys(c.Action) && c.OnlineDays == 0) {
 				t.Fatalf("accepted age %d for %+v", c.OnlineDays, c)
 			}
 			if tg.fixedDays != 0 && c.OnlineDays != tg.fixedDays {
 				t.Fatalf("accepted %d days for %s, the database says %d", c.OnlineDays, c.Table, tg.fixedDays)
 			}
-			if c.Hold && !deletes(c.Action) {
-				t.Fatalf("accepted hold on a class that does not delete: %+v", c)
+			if c.Hold && !destroys(c.Action) {
+				t.Fatalf("accepted hold on a class that destroys nothing: %+v", c)
 			}
 		}
 	})

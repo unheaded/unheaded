@@ -86,6 +86,10 @@ unheaded_app     054_app_ledger_read_timeguru.sql superuser
 # AUTH_SESSION_STORE=well.
 postgres         055_bff_session_roles.sql
 unheaded_app     056_app_bff_sessions.sql
+# M-218.4: a decided confirmation's call text can be blanked (057), and
+# retention_runs can say so (058).
+unheaded_zhen    057_zhen_confirm_blank.sql
+unheaded_ops     058_ops_retention_blanked.sql
 
 # The pre-split single-database schema, superseded by 003/004/005: applying
 # it would put a fourth copy of kanban_tasks, timeline_milestones and

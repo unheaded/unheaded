@@ -168,6 +168,15 @@ counts() {
 GENESIS="$(sq unheaded_app "SELECT count(*) FROM kanban_tasks WHERE id NOT LIKE 'card-%'")"
 eq "seeded conversations/cards/captures" "$(counts)" "5/5/2"
 
+# A decided confirmation past 7 days, one under, and a pending one (the
+# triggers forbid editing decided_at, so seed past them).
+sq unheaded_zhen "SET session_replication_role = replica;
+INSERT INTO zhen_pending_confirmations (id, created_at, expires_at, source_service, emitted_by, project_root, tool, call, call_sha256, summary, status, decided_at) VALUES
+  ('c000000000000001', now() - interval '30 days', now() - interval '29 days', 'zhen-claude', 'm', '/x', 'write_file', '{\"content\":\"queued-body-1\"}', repeat('a', 64), 's', 'executed', now() - interval '8 days'),
+  ('c000000000000002', now() - interval '30 days', now() - interval '29 days', 'zhen-claude', 'm', '/x', 'write_file', '{\"content\":\"queued-body-2\"}', repeat('a', 64), 's', 'denied', now() - interval '6 days'),
+  ('c000000000000003', now() - interval '30 days', now() - interval '29 days', 'zhen-claude', 'm', '/x', 'write_file', '{\"content\":\"queued-body-3\"}', repeat('a', 64), 's', 'pending', NULL)" >/dev/null
+bodies() { sq unheaded_zhen "SELECT string_agg(coalesce(call->>'content', 'blank'), ',' ORDER BY id) FROM zhen_pending_confirmations"; }
+
 # 4. Dry run with the repo's file.
 CLASSES="$R/compliance/retention/classes.yaml"
 NCLASSES="$(grep -c '^  - name: ' "$CLASSES")"
@@ -176,9 +185,11 @@ grep -q 'class=zhen-conversations .* eligible=3 deleted=0' "$TMP/dry" && pass "d
 grep -q 'class=kanban-soft-deleted .* eligible=1 deleted=0 archived=0 held=1' "$TMP/dry" && pass "dry run: 1 card eligible, 1 held by its run" ||
 	fail "dry kanban: $(grep kanban "$TMP/dry")"
 grep -q 'class=zhen-captures .* eligible=1 deleted=0' "$TMP/dry" && pass "dry run: 1 capture eligible" || fail "dry captures: $(grep captures "$TMP/dry")"
+grep -q 'class=zhen-confirmations .* eligible=1 deleted=0 .* blanked=0' "$TMP/dry" && pass "dry run: 1 confirmation eligible" || fail "dry confirmations: $(grep confirmations "$TMP/dry")"
+eq "dry run blanked nothing" "$(bodies)" "queued-body-1,queued-body-2,queued-body-3"
 eq "dry run deleted nothing" "$(counts)" "5/5/2"
 eq "one dry_run row per class" "$(sq unheaded_ops "SELECT count(*) FROM retention_runs WHERE dry_run AND host = 'qa' AND error = ''")" "$NCLASSES"
-if grep -qE 'pasted|jane@|sk-ant' "$TMP/dry"; then fail "dry-run output carries row contents"; else pass "job output carries counts, never contents"; fi
+if grep -qE 'pasted|jane@|sk-ant|queued-body' "$TMP/dry"; then fail "dry-run output carries row contents"; else pass "job output carries counts, never contents"; fi
 
 # 5. A live run of an unratified file is refused.
 set +e; job -classes "$CLASSES" >"$TMP/out" 2>&1; rc=$?; set -e
@@ -203,6 +214,9 @@ eq "archive row redaction count" "$(sq unheaded_ops "SELECT redactions FROM rete
 eq "live run rows: deleted per class" \
 	"$(sq unheaded_ops "SELECT string_agg(class || '=' || deleted || '/' || archived || '/' || held, ',' ORDER BY class) FROM retention_runs WHERE NOT dry_run AND class IN ('zhen-conversations', 'kanban-soft-deleted', 'zhen-captures')")" \
 	"kanban-soft-deleted=1/1/1,zhen-captures=1/0/0,zhen-conversations=3/0/0"
+eq "the old decided confirmation is blanked, the row kept" "$(bodies)" "blank,queued-body-2,queued-body-3"
+eq "live run row: blanked, not deleted" \
+	"$(sq unheaded_ops "SELECT action, eligible, deleted, blanked FROM retention_runs WHERE NOT dry_run AND class = 'zhen-confirmations'")" "blank-function|1|0|1"
 eq "service-health-transitions is due for partitions" \
 	"$(sq unheaded_ops "SELECT detail->'partition'->>'due' FROM retention_runs WHERE NOT dry_run AND class = 'service-health-transitions'")" true
 eq "audit-events (empty) is not due" \
@@ -210,6 +224,7 @@ eq "audit-events (empty) is not due" \
 M="$TMP/metrics/well_retention.prom"
 grep -q '^unheaded_well_retention_last_success_timestamp_seconds ' "$M" && grep -q 'rows_deleted{class="zhen-conversations"} 3' "$M" &&
 	grep -q 'partition_due{class="service-health-transitions",table="service_health_transitions"} 1' "$M" &&
+	grep -q 'rows_blanked{class="zhen-confirmations"} 1' "$M" &&
 	pass "metrics textfile written" || fail "metrics: $(cat "$M" 2>/dev/null | head -5)"
 
 # 7. Idempotent.
@@ -227,6 +242,13 @@ if job -classes "$TMP/hold.yaml" -class zhen-conversations >"$TMP/hold" 2>&1; th
 eq "a held class deletes nothing" "$(sq unheaded_zhen "SELECT count(*) FROM zhen_conversations WHERE content = 'on hold'")" 1
 eq "the held run is recorded as held" \
 	"$(sq unheaded_ops "SELECT action, held, deleted FROM retention_runs WHERE class = 'zhen-conversations' ORDER BY id DESC LIMIT 1")" "held|1|0"
+
+sq unheaded_zhen "SET session_replication_role = replica; UPDATE zhen_pending_confirmations SET decided_at = now() - interval '9 days' WHERE id = 'c000000000000002'" >/dev/null
+awk '{print} /^  - name: zhen-confirmations$/ {print "    hold: true"}' "$TMP/ratified.yaml" >"$TMP/hold2.yaml"
+if job -classes "$TMP/hold2.yaml" -class zhen-confirmations >"$TMP/hold" 2>&1; then pass "held blank run exits 0"; else fail "held blank run"; sed 's/^/    /' "$TMP/hold" | tail -4; fi
+eq "a held class blanks nothing" "$(bodies)" "blank,queued-body-2,queued-body-3"
+refused "a dry run that says it blanked" rr unheaded_ops "INSERT INTO retention_runs (run_id, class, action, dry_run, host, started_at, finished_at, blanked)
+	VALUES ('00000000000000ff', 'x', 'blank-function', true, 'qa', now(), now(), 1)"
 
 # 9. Append-only runs; the reader.
 refused "owner UPDATE retention_runs" sq unheaded_ops "SET ROLE well_ops_owner; UPDATE retention_runs SET error = 'x'"

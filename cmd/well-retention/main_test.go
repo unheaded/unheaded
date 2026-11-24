@@ -101,6 +101,89 @@ func TestParseClassesRefuses(t *testing.T) {
 	}
 }
 
+// Zhen's decided confirmations: the row stays, its call text goes after
+// online_days (Stevie's ruling 2026-11-24, ask 27; 031's promise). The class
+// destroys content, so it needs an age and takes a hold, but it deletes no row.
+func TestBlankClass(t *testing.T) {
+	const blank = goodClasses + "  - name: zhen-confirmations\n    table: zhen_pending_confirmations\n    action: blank-function\n    online_days: 7\n"
+	f, err := parseClasses(strings.NewReader(blank))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := f.Classes[5]; c.Action != actionBlankFunction || c.OnlineDays != 7 {
+		t.Fatalf("%+v", c)
+	}
+	if deletes(actionBlankFunction) || !destroys(actionBlankFunction) || destroys(actionPartitionCheck) || !destroys(actionPurge) {
+		t.Fatal("a blank destroys content and deletes no row")
+	}
+	if _, err := parseClasses(strings.NewReader(blank + "    hold: true\n")); err != nil {
+		t.Fatalf("a legal hold must apply to a class that destroys content: %v", err)
+	}
+	for name, src := range map[string]string{
+		"no age":                              strings.Replace(blank, "online_days: 7\n", "online_days: 0\n", 1),
+		"purge of the queue":                  strings.Replace(blank, "blank-function", "purge", 1),
+		"archive of the queue":                strings.Replace(blank, "blank-function", "archive-purge", 1),
+		"blank of a table without a function": strings.Replace(goodClasses, "action: purge\n", "action: blank-function\n", 1),
+	} {
+		if src == blank || src == goodClasses {
+			t.Fatalf("%s: case did not change the fixture", name)
+		}
+		if _, err := parseClasses(strings.NewReader(src)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	tg := targets["zhen_pending_confirmations"]
+	if tg.db != dbZhen || tg.purge != "" || tg.archive != "" || tg.purgeFn != "" || tg.blankFn == "" {
+		t.Fatalf("target: %+v", tg)
+	}
+	if strings.Contains(tg.count+tg.blankFn, "call ") || strings.Contains(tg.count, "'pending'") == false {
+		t.Fatalf("the count must skip pending rows and read no payload: %s", tg.count)
+	}
+}
+
+// Every target's every action has the SQL it runs.
+func TestTargetsHaveTheirSQL(t *testing.T) {
+	for name, tg := range targets {
+		for _, a := range tg.actions {
+			var q string
+			switch a {
+			case actionPurge:
+				q = tg.purge
+			case actionPurgeFunction:
+				q = tg.purgeFn
+			case actionArchivePurge:
+				q = tg.archive
+			case actionBlankFunction:
+				q = tg.blankFn
+			case actionPartitionCheck:
+				q = tg.oldest
+			default:
+				t.Errorf("%s: unknown action %q", name, a)
+			}
+			if q == "" {
+				t.Errorf("%s: action %s has no SQL", name, a)
+			}
+			if a != actionPartitionCheck && tg.count == "" {
+				t.Errorf("%s: action %s has no dry-run count", name, a)
+			}
+		}
+	}
+}
+
+func TestBlankIsReportedAsBlanked(t *testing.T) {
+	res := result{Class: "zhen-confirmations", Table: "zhen_pending_confirmations", Action: actionBlankFunction, Eligible: 4, Blanked: 3}
+	if l := describe(res); !strings.Contains(l, "deleted=0") || !strings.Contains(l, "blanked=3") {
+		t.Fatal(l)
+	}
+	if l := describe(result{Action: actionPurge}); strings.Contains(l, "blanked") {
+		t.Fatal(l)
+	}
+	txt := metricsText(time.Unix(1_800_000_000, 0), false, []result{res})
+	if !strings.Contains(txt, `unheaded_well_retention_rows_blanked{class="zhen-confirmations"} 3`) || strings.Contains(txt, "rows_deleted{class=\"zhen-confirmations\"}") {
+		t.Fatal(txt)
+	}
+}
+
 func TestSelectClasses(t *testing.T) {
 	f, err := parseClasses(strings.NewReader(goodClasses))
 	if err != nil {

@@ -44,7 +44,7 @@ Each database has its own `well_schema_migrations` ledger. Migrations 030-046 ar
 | `config_admin`, `config_reader` | `unheaded_config` | unheaded-daemon, services |
 | `huginn_reader` | all three, `pg_monitor`, 3 conns | Huginn |
 | `well_backup` | all, `pg_read_all_data`, 3 conns | backups, restore drill |
-| `retention_runner` | `unheaded_app`, `unheaded_zhen` (since 2026-11-22, migration 052) and `unheaded_ops`, 4 conns: DELETE on `zhen_conversations` (in `unheaded_zhen`), `kanban_tasks`, `retention_archive` only; `zhen_captures_purge()`; age columns of the append-only tables; INSERT on `retention_runs`; password `RETENTION_RUNNER_PASSWORD` (migrations 042/043) | `well-retention` (`unheaded-well-retention.timer`) |
+| `retention_runner` | `unheaded_app`, `unheaded_zhen` (since 2026-11-22, migration 052) and `unheaded_ops`, 4 conns: DELETE on `zhen_conversations` (in `unheaded_zhen`), `kanban_tasks`, `retention_archive` only; `zhen_captures_purge()`; `zhen_confirm_blank()` and three state columns of `zhen_pending_confirmations` (057, not applied on west yet); age columns of the append-only tables; INSERT on `retention_runs`; password `RETENTION_RUNNER_PASSWORD` (migrations 042/043) | `well-retention` (`unheaded-well-retention.timer`) |
 | `unheaded` | superuser, TLS from the host only | well-migrate, operators |
 
 PUBLIC has no CONNECT or TEMP anywhere: a role reaches only the databases it is granted.
@@ -57,17 +57,19 @@ One job, `well-retention` (`cmd/well-retention`, package `unheaded-well-retentio
 |---|---|---|---|
 | zhen-conversations | `zhen_conversations` | 90 d | purged in batches; no archive (operator text) |
 | zhen-captures | `zhen_captures` | 180 d (033's trigger) | `zhen_captures_purge()`; promoted ones stay, quarantined go at once |
+| zhen-confirmations | `zhen_pending_confirmations`, decided | 7 d after the decision (ruled 2026-11-24) | the row stays; its `call` text becomes `{}` through `zhen_confirm_blank()` (migration 057), which also refuses a pending row and a decision under a day old |
 | kanban-soft-deleted | `kanban_tasks`, `deleted_at` set | 90 d | redacted copy into `retention_archive`, then deleted; a card any `zhen_agent_runs` row names is kept (held) |
 | retention-archive | `retention_archive` | 365 d | purged |
 | llm-requests, service-health-transitions, audit-events, compliance-findings-history, deploy-history, chaos-journal, zhen-agent-runs | append-only history | 90-365 d | **never deleted**: partition check only (ERDA 5.4: due at 1 M rows, 1 GB, or 90 days before the oldest row reaches its age); the partition migration is a reviewed change |
 
 - **Audit rows are never deleted** by this job; `retention_runner` cannot (permission denied, proved by `scripts/well/test-retention.sh`).
-- **Every run is recorded**: one `unheaded_ops.retention_runs` row per class (dry runs too): cutoff, eligible, deleted, archived, held, partition verdict in `detail`. Read: `SELECT class, action, dry_run, eligible, deleted, held, detail FROM retention_runs ORDER BY id DESC LIMIT 20` (as `ops_reader`).
+- **Every run is recorded**: one `unheaded_ops.retention_runs` row per class (dry runs too): cutoff, eligible, deleted, archived, held, blanked (058), partition verdict in `detail`. Read: `SELECT class, action, dry_run, eligible, deleted, held, detail FROM retention_runs ORDER BY id DESC LIMIT 20` (as `ops_reader`).
 - **Dry run**: `sudo systemd-run --wait --pipe --uid=unheaded-well-retention -p LoadCredential=well-password:/etc/unheaded/well/retention.password /opt/unheaded/bin/well-retention -classes /etc/unheaded/well/retention-classes.yaml -dry-run`. Counts only.
 - **Password**: root's 0400 `/etc/unheaded/well/retention.password`, handed to the unit as the credential `well-password`; same value as `RETENTION_RUNNER_PASSWORD` in `.env`.
 - **PII**: archived rows pass the shared redactor (`pkg/zhencapture/redact_patterns.json`, emails included) first; the Zhen web UI redacts conversation rows the same way before they are written. The job logs counts, never contents.
-- **Legal hold**: `hold: true` on a class stops its deletes (recorded as `held`).
-- **Metrics**: `/var/lib/unheaded/textfile/well_retention.prom` (`unheaded_well_retention_last_success_timestamp_seconds`, `_rows_deleted`, `_partition_due`, `_class_failed`).
+- **Legal hold**: `hold: true` on a class stops its deletes or blanks (recorded as `held`).
+- **Metrics**: `/var/lib/unheaded/textfile/well_retention.prom` (`unheaded_well_retention_last_success_timestamp_seconds`, `_rows_deleted`, `_rows_blanked`, `_partition_due`, `_class_failed`).
+- **Blanked is not erased at once**: the old text stays in the dead tuple until vacuum, and in backups until they age out. The job is weekly, so text can live up to 14 days after its decision. A pending confirmation nobody decides keeps its text: nothing moves it to expired.
 - First live run (counted read-only 2026-10-27): 126 of 226 conversations are past 90 days; `service_health_transitions` is due for partitions under 90 d.
 
 ## Connecting

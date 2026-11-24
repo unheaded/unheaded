@@ -47,3 +47,12 @@ index|idx_zhen_actions_trace
 grant|zhen_conversations app_zhen UPDATE
 grant|zhen_conversations app_zhen DELETE
 grant|zhen_conversations app_kanban SELECT
+# 057 (M-218.4): a decided confirmation's call text can be blanked.
+column|zhen_pending_confirmations.call_blanked_at
+constraint|zhen_pending_confirmations.zhen_pending_confirmations_blanked_check
+function|zhen_confirm_transition()
+function|zhen_confirm_blank(timestamp with time zone,integer)
+function-grant|zhen_confirm_blank(timestamp with time zone,integer) retention_runner
+column-grant|zhen_pending_confirmations.call_blanked_at retention_runner SELECT
+column-grant|zhen_pending_confirmations.decided_at retention_runner SELECT
+column-grant|zhen_pending_confirmations.status retention_runner SELECT

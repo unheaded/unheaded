@@ -43,6 +43,7 @@ type result struct {
 	Deleted              int64
 	Archived             int64
 	Held                 int64
+	Blanked              int64
 	Redactions           int
 	Verdict              *verdict
 	Err                  string
@@ -266,6 +267,8 @@ func (r *runner) do(ctx context.Context, c Class, res *result) error {
 		return r.inTx(ctx, db, func(tx *sql.Tx) error {
 			return tx.QueryRowContext(ctx, tg.purgeFn).Scan(&res.Deleted)
 		})
+	case actionBlankFunction:
+		return r.blank(ctx, db, tg, cut, res)
 	case actionArchivePurge:
 		return r.archivePurge(ctx, db, c, tg, cut, held, res)
 	}
@@ -333,6 +336,24 @@ func (r *runner) purge(ctx context.Context, db *sql.DB, tg target, cut time.Time
 			return fmt.Errorf("purge after %d rows: %w", res.Deleted, err)
 		}
 		res.Deleted += n
+		if n < int64(r.batch) {
+			return nil
+		}
+	}
+}
+
+// blank calls the table's blank function in batches, one transaction each,
+// until a batch is short.
+func (r *runner) blank(ctx context.Context, db *sql.DB, tg target, cut time.Time, res *result) error {
+	for {
+		var n int64
+		err := r.inTx(ctx, db, func(tx *sql.Tx) error {
+			return tx.QueryRowContext(ctx, tg.blankFn, cut, r.batch).Scan(&n)
+		})
+		if err != nil {
+			return fmt.Errorf("blank after %d rows: %w", res.Blanked, err)
+		}
+		res.Blanked += n
 		if n < int64(r.batch) {
 			return nil
 		}
@@ -447,10 +468,10 @@ func (r *runner) record(ctx context.Context, res result) error {
 		cut = *res.Cutoff
 	}
 	_, err = r.ops.ExecContext(ctx, `INSERT INTO retention_runs
-		(run_id, class, action, dry_run, host, started_at, finished_at, cutoff, eligible, deleted, archived, held, detail, error)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14)`,
+		(run_id, class, action, dry_run, host, started_at, finished_at, cutoff, eligible, deleted, archived, held, blanked, detail, error)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb, $15)`,
 		r.runID, res.Class, res.Action, r.dryRun, r.host, res.Started, res.Finished, cut,
-		res.Eligible, res.Deleted, res.Archived, res.Held, string(d), res.Err)
+		res.Eligible, res.Deleted, res.Archived, res.Held, res.Blanked, string(d), res.Err)
 	return err
 }
 

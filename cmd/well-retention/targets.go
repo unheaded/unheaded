@@ -14,7 +14,7 @@ const (
 // target is everything well-retention may do to one table, as fixed SQL.
 // classes.yaml picks a target and an age; it never supplies SQL or a
 // name that reaches a query. Each statement here matches a grant in
-// migrations 042/043, and nothing else is granted.
+// migrations 042/043, 052 and 057, and nothing else is granted.
 //
 // Placeholders: $1 the cutoff (rows older than it are eligible), $2 the
 // batch size.
@@ -36,6 +36,9 @@ type target struct {
 	archive string
 	// purge-function: returns the number of rows deleted.
 	purgeFn string
+	// blank-function: blanks one batch ($1 the cutoff, $2 the batch size)
+	// and returns the number of rows blanked.
+	blankFn string
 	// heldCards: count and held take the cards a Zhen run names as $2, the
 	// archive batch as $3 (read from unheaded_zhen first, heldCards in
 	// run.go): one database per statement (ADR-149).
@@ -87,6 +90,17 @@ var targets = map[string]target{
 		                 AND NOT (k.id = ANY($3::text[]))
 		               ORDER BY k.deleted_at LIMIT $2)
 		          RETURNING t.id, to_jsonb(t)`,
+	},
+	// Zhen's confirmation queue: the row is the record of what was approved
+	// and stays (031's triggers refuse a delete); a decided row's call text
+	// goes. 057's trigger holds what may be blanked: decided at least a day
+	// ago, never pending, nothing else on the row changed.
+	"zhen_pending_confirmations": {
+		db:      dbZhen,
+		actions: []string{actionBlankFunction},
+		count: `SELECT count(*) FROM zhen_pending_confirmations
+		         WHERE call_blanked_at IS NULL AND status <> 'pending' AND decided_at < $1`,
+		blankFn: `SELECT zhen_confirm_blank($1, $2)`,
 	},
 	// The archive's own age (policy §3.4: one year).
 	"retention_archive": {
