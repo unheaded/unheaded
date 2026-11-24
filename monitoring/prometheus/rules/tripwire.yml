@@ -1,0 +1,85 @@
+# Prometheus alert rules - the tripwire (ADR-153, wiki/Tripwire.md)
+# Unheaded Kingdom infrastructure
+# License: GPL-3.0-or-later, Copyright (c) 2024-2026 Stevie Bellis
+#
+# A counter that rises, or a series that appears already above 0: the first
+# touch can fall between a start and the first scrape, and increase() sees
+# nothing in a series whose first sample is 1 (ADR-153 R4). Labels carry the
+# decoy or the class, never an address or anything a stranger sent.
+
+groups:
+  - name: tripwire
+    interval: 15s
+    rules:
+      - alert: HoneypotTouched
+        expr: |
+          increase(unheaded_honeypot_connections_total[2m]) > 0
+            or (unheaded_honeypot_connections_total > 0 unless unheaded_honeypot_connections_total offset 2m)
+        labels:
+          severity: critical
+          urgency: none
+        annotations:
+          summary: "Honeypot on {{ $labels.host }}: decoy {{ $labels.decoy }} was touched"
+          description: "Nothing legitimate connects to a decoy. Who: journalctl -u unheaded-honeypot on {{ $labels.host }}."
+          runbook_url: "wiki/Tripwire.md"
+
+      - alert: HoneypotCredentialTried
+        expr: |
+          increase(unheaded_honeypot_auth_attempts_total[2m]) > 0
+            or (unheaded_honeypot_auth_attempts_total > 0 unless unheaded_honeypot_auth_attempts_total offset 2m)
+        labels:
+          severity: critical
+          urgency: none
+        annotations:
+          summary: "Honeypot on {{ $labels.host }}: a {{ $labels.method }} login was tried at decoy {{ $labels.decoy }}"
+          description: "It was refused. Who, and the HMAC of what they typed: journalctl -u unheaded-honeypot on {{ $labels.host }}."
+          runbook_url: "wiki/Tripwire.md"
+
+      - alert: EastTrafficUnexpected
+        expr: |
+          (
+            increase(unheaded_watch_packets_total{class=~"unexpected_in|unexpected_out|probe_in"}[2m]) > 0
+              or (unheaded_watch_packets_total{class=~"unexpected_in|unexpected_out|probe_in"} > 0
+                    unless unheaded_watch_packets_total{class=~"unexpected_in|unexpected_out|probe_in"} offset 2m)
+          )
+          and on(host) unheaded_watch_mode{mode="alert"} == 1
+        labels:
+          severity: critical
+          urgency: none
+        annotations:
+          summary: "{{ $labels.host }}: traffic nothing allows ({{ $labels.class }})"
+          description: "No peer, profile or open window covers it. Which: journalctl -k -g 'unheaded-watch: ' on {{ $labels.host }}."
+          runbook_url: "wiki/Tripwire.md"
+
+      - alert: TrafficWatchBlind
+        expr: unheaded_watch_table_present == 0
+        for: 1m
+        labels:
+          severity: critical
+          urgency: none
+        annotations:
+          summary: "{{ $labels.host }}: the traffic watch's nft table is gone"
+          description: "It was loaded and is not. Someone with CAP_NET_ADMIN removed it, or the loader unit was stopped."
+          runbook_url: "wiki/Tripwire.md"
+
+      - alert: HoneypotDown
+        expr: up{job="honeypot"} == 0
+        for: 5m
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "The honeypot on {{ $labels.host }} has not answered for 5 minutes"
+          description: "systemctl status unheaded-honeypot on {{ $labels.host }}."
+          runbook_url: "wiki/Tripwire.md"
+
+      - alert: TrafficWatchStale
+        expr: time() - huginn_textfile_mtime_seconds{file="watch.prom"} > 60
+        for: 5m
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "The traffic watch on {{ $labels.host }} has written nothing for over a minute"
+          description: "systemctl status unheaded-watch-sample on {{ $labels.host }}."
+          runbook_url: "wiki/Tripwire.md"
