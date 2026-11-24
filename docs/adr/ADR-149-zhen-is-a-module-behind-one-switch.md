@@ -4,7 +4,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 -->
 # ADR-149: Zhen is a module behind one switch
 
-**Status:** Proposed. Implements ADR-147 decision 15. Coded on branch `sprint/s-zhen-switch` (plan `docs/battle-plans/S-ZHEN-SWITCH-battle-plan.md`); decisions D1-D6 of that plan were taken on its recommendations and wait for Stevie's confirmation.
+**Status:** Accepted (Stevie, 2026-11-24), as built. Implements ADR-147 decision 15; the switch is live on west since 2026-11-21. Previously: Proposed, coded on `sprint/s-zhen-switch` with decisions D1-D6 on the plan's recommendations.
 **Date:** 2026-11-15
 **Related:** ADR-147 (every service earns its place; decision 15, Stevie's words there), ADR-138 (the Zhen UI's TLS front), ADR-100 (alerts and textfiles), ADR-029 (health consensus), ADR-103 (service identities).
 

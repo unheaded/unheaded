@@ -4,7 +4,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 -->
 # ADR-147: Every service earns its place: use, cost, reliability and scale, measured
 
-**Status:** Proposed. The round table reported 2026-11-15 ("The table's answers" below). No plan yet: it waits on Stevie's decisions. No load run, nothing stopped, no host changed.
+**Status:** Accepted (Stevie, 2026-11-24). Plans 1 to 3 of its series are closed and live on west; the rest run in the order of `docs/battle-plans/SPRINT-SERIES-2026-11-15-ADR-147.md`. Previously: Proposed, from the round table of 2026-11-15.
 **Date:** 2026-11-15
 **Related:** ADR-144 (footprint: what each part costs; this ADR continues it), ADR-142 (Wotan speed), ADR-117 (one Grafana), ADR-100 (SLOs), ADR-116 (monitor the monitors), ADR-112 (plan freeze), FND-044, `docs/battle-plans/progress/S-WATCH-TRUE-progress.md`.
 
