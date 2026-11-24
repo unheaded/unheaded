@@ -12,8 +12,11 @@
 -- ML-DSA-65 under a key only the approver holds (pkg/zhenapproval); this
 -- file stores it and keeps it from moving.
 --
---   approval_sig, approval_signed_at   set together, once, in the pending ->
---                                      approved step and never after
+--   approval_sig, approval_device_sig, approval_signed_at
+--                                      set together, once, in the pending ->
+--                                      approved step and never after. The
+--                                      second is a FIDO2 security key's
+--                                      (answers 2026-11-24c, 10a)
 --   exec_claimed_at                    set once, on a signed, approved row,
 --                                      with nothing else; the server's time.
 --                                      A claimed call is never run again: a
@@ -24,7 +27,7 @@
 -- A row without a signature behaves as before. Verification is the
 -- executor's: the Well does not know the key.
 --
--- Writer: app_zhen, three more columns. Access path: the executor reads
+-- Writer: app_zhen, four more columns. Access path: the executor reads
 -- signed, unclaimed rows by status; the table is small (057): no index.
 --
 -- Lock plan: ADD COLUMN without a default is a catalog update; the CHECK is
@@ -36,10 +39,13 @@
 SET lock_timeout = '5s';
 
 ALTER TABLE zhen_pending_confirmations ADD COLUMN approval_sig BYTEA;
+ALTER TABLE zhen_pending_confirmations ADD COLUMN approval_device_sig BYTEA;
 ALTER TABLE zhen_pending_confirmations ADD COLUMN approval_signed_at TIMESTAMPTZ;
 ALTER TABLE zhen_pending_confirmations ADD COLUMN exec_claimed_at TIMESTAMPTZ;
 ALTER TABLE zhen_pending_confirmations ADD CONSTRAINT zhen_pending_confirmations_signed_check
     CHECK ((approval_sig IS NULL) = (approval_signed_at IS NULL)
+           AND (approval_sig IS NULL) = (approval_device_sig IS NULL)
+           AND (approval_device_sig IS NULL OR octet_length(approval_device_sig) BETWEEN 64 AND 1024)
            AND (approval_sig IS NULL OR (octet_length(approval_sig) = 3309 AND status NOT IN ('pending', 'denied', 'expired')))
            AND (exec_claimed_at IS NULL OR approval_sig IS NOT NULL)) NOT VALID;
 ALTER TABLE zhen_pending_confirmations VALIDATE CONSTRAINT zhen_pending_confirmations_signed_check;
@@ -83,7 +89,8 @@ BEGIN
        OR NEW.exec_claimed_at IS DISTINCT FROM OLD.exec_claimed_at THEN
         RAISE EXCEPTION 'zhen_pending_confirmations: the call is immutable';
     END IF;
-    IF (NEW.approval_sig IS DISTINCT FROM OLD.approval_sig OR NEW.approval_signed_at IS DISTINCT FROM OLD.approval_signed_at)
+    IF (NEW.approval_sig IS DISTINCT FROM OLD.approval_sig OR NEW.approval_device_sig IS DISTINCT FROM OLD.approval_device_sig
+        OR NEW.approval_signed_at IS DISTINCT FROM OLD.approval_signed_at)
        AND NOT (OLD.status = 'pending' AND NEW.status = 'approved') THEN
         RAISE EXCEPTION 'zhen_pending_confirmations: a signature is set when the call is approved and never after';
     END IF;
@@ -99,4 +106,4 @@ BEGIN
     RETURN NEW;
 END $$ LANGUAGE plpgsql;
 
-GRANT UPDATE (approval_sig, approval_signed_at, exec_claimed_at) ON zhen_pending_confirmations TO app_zhen;
+GRANT UPDATE (approval_sig, approval_device_sig, approval_signed_at, exec_claimed_at) ON zhen_pending_confirmations TO app_zhen;

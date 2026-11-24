@@ -6,13 +6,13 @@ Copyright (c) 2026 Stevie Bellis.
 
 **Status:** built 2026-11-24 (M-218.5, Stevie's answer 28), off by default, on nowhere. It is not switched on before someone other than its author has reviewed it.
 
-**What it does:** `wiki/Zhen-Agents.md`, "Signed approvals". Code: `pkg/zhenapproval`, `cmd/zhen-agentd/executor.go`, `confirmApproveSigned` in `cmd/zhen-claude/confirm_cmd.go`, `pkg/claudebridge/confirm_sql.go`, migration 062.
+**What it does:** `wiki/Zhen-Agents.md`, "Signed approvals". Code: `pkg/zhenapproval` (`device.go` for the second signature), `cmd/zhen-agentd/executor.go`, `confirmApproveSigned` in `cmd/zhen-claude/confirm_cmd.go` and `confirm_device.go`, `pkg/claudebridge/confirm_sql.go`, migration 062.
 
 ## What it must hold
 
 | # | Claim | Where it is tested |
 |---|---|---|
-| 1 | No write runs without the approver's signature over that row, whatever `app_zhen` writes | `TestExecutorRefuses`, `TestEveryFieldIsBound`, the forged row in `executor_well_integration_test.go` |
+| 1 | No write runs without the approver's two signatures over that row (ML-DSA-65, and a security key's with PIN and touch), whatever `app_zhen` writes | `TestExecutorRefuses`, `TestEveryFieldIsBound`, `TestVerifyDevice`, `TestApproverNeedsBoth`, the forged row in `executor_well_integration_test.go` |
 | 2 | The process cannot replace the key it trusts | `TestLoadApproverKey` |
 | 3 | A call runs at most once | `TestExecutorClaimFirst`, `TestExecutorTwoAtOnce`, migration 062's claim rules (`scripts/well/test-zhen-confirm.sh` section 9) |
 | 4 | A signature is good for minutes and for one row | `TestFreshness`, "signature of another row" |
@@ -21,11 +21,11 @@ Copyright (c) 2026 Stevie Bellis.
 | 7 | The person sees what they sign, and the call cannot redraw their terminal | `TestConfirmCmd_ForDaemonSigns` |
 | 8 | Off unless asked for, and then whole or not at all | `TestExecutorConfig` |
 
-Mutations that turned a test red: no signature check, no hash check, no expiry, no claim, no recover, a root others can write.
+Mutations that turned a test red: no signature check, no hash check, no expiry, no claim, no recover, a root others can write; for the second signature: no PIN check, no namespace, any key, either signature ignored, application, options, number of keys, version, console, remote, seat, SSH environment, local check, handle. Two survive because another check covers them: the key-type check and the format comparison (an ordinary key's signature has no flags octet).
 
 ## Known limits, for the reviewer to weigh
 
-1. **Where the approver's key lives decides everything.** On west any process of the account `govan` can use passwordless sudo, Claude Code sessions included. A key that account or root can read without a person can be used by them, and the typed code does not help: they can call the library. A passphrase or hardware-held key is not built. Until that is settled, claim 1 reads "without the key file".
+1. **The ML-DSA key is a file** that the approver's account, root, and so any process of `govan` on west (passwordless sudo) can copy. Claim 1 rests on the second signature, a security key's, with PIN and touch for each row (`ZHEN-APPROVER-KEY-DESIGN-2026-11-24.md`). The device has no screen: root on that host can show one call and have another signed, one for each touch. Nothing was tried with a real device.
 2. A process that already runs as `zhen-agentd` can write its own root without any of this.
 3. The person sees the call, not a diff: they cannot read the daemon's root. A `patch_file` is approved against contents they have not seen.
 4. `AllowedPaths` of the executor's Champion has no test of its own: removing it survived, because the default allowlist also refuses the test's paths.

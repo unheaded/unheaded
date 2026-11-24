@@ -153,15 +153,16 @@ func scanQueued(r rowScanner) (QueuedCall, error) {
 type SignedCall struct {
 	QueuedCall
 	ApprovalSig []byte
+	DeviceSig   []byte // the approver's security key's
 	SignedAt    time.Time
 }
 
-// ApproveSigned moves a pending row to approved with the approver's
-// signature over it. It changes exactly one row or returns ErrNotPending.
-func (q SQLConfirmQueue) ApproveSigned(ctx context.Context, id, by string, sig []byte, signedAt time.Time) error {
+// ApproveSigned moves a pending row to approved with the approver's two
+// signatures over it. It changes exactly one row or returns ErrNotPending.
+func (q SQLConfirmQueue) ApproveSigned(ctx context.Context, id, by string, sig, deviceSig []byte, signedAt time.Time) error {
 	res, err := q.DB.ExecContext(ctx, `UPDATE zhen_pending_confirmations
-		SET status = 'approved', decided_at = now(), decided_by = $2, approval_sig = $3, approval_signed_at = $4
-		WHERE id = $1 AND status = 'pending'`, id, by, sig, signedAt)
+		SET status = 'approved', decided_at = now(), decided_by = $2, approval_sig = $3, approval_signed_at = $4, approval_device_sig = $5
+		WHERE id = $1 AND status = 'pending'`, id, by, sig, signedAt, deviceSig)
 	if err != nil {
 		return err
 	}
@@ -171,7 +172,7 @@ func (q SQLConfirmQueue) ApproveSigned(ctx context.Context, id, by string, sig [
 // SignedApprovals returns signed, approved, unclaimed rows of source for one
 // project root, oldest first. The signature is not checked here.
 func (q SQLConfirmQueue) SignedApprovals(ctx context.Context, source, root string, limit int) ([]SignedCall, error) {
-	rows, err := q.DB.QueryContext(ctx, `SELECT `+queueColumns+`, approval_sig, approval_signed_at FROM zhen_pending_confirmations
+	rows, err := q.DB.QueryContext(ctx, `SELECT `+queueColumns+`, approval_sig, approval_device_sig, approval_signed_at FROM zhen_pending_confirmations
 		WHERE status = 'approved' AND source_service = $1 AND project_root = $2
 		  AND approval_sig IS NOT NULL AND exec_claimed_at IS NULL AND call_blanked_at IS NULL
 		ORDER BY decided_at LIMIT $3`, source, root, limit)
@@ -182,7 +183,7 @@ func (q SQLConfirmQueue) SignedApprovals(ctx context.Context, source, root strin
 	var out []SignedCall
 	for rows.Next() {
 		var s SignedCall
-		c, err := scanQueued(plus{rows, []any{&s.ApprovalSig, &s.SignedAt}})
+		c, err := scanQueued(plus{rows, []any{&s.ApprovalSig, &s.DeviceSig, &s.SignedAt}})
 		if err != nil {
 			return nil, err
 		}

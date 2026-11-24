@@ -162,11 +162,11 @@ func TestRefuses(t *testing.T) {
 func TestLoadApproverKey(t *testing.T) {
 	_, pub := keypair(t, 1)
 	dir := t.TempDir()
-	if err := os.Chmod(dir, 0o755); err != nil { // #nosec G302 -- as /etc/unheaded/zhen is
+	if err := os.Chmod(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	p := filepath.Join(dir, "approver.pub")
-	if err := os.WriteFile(p, pub.Bytes(), 0o444); err != nil { // #nosec G306 -- a public key
+	if err := os.WriteFile(p, pub.Bytes(), 0o444); err != nil {
 		t.Fatal(err)
 	}
 	uid := os.Getuid()
@@ -188,21 +188,21 @@ func TestLoadApproverKey(t *testing.T) {
 			t.Errorf("writable by %s", name)
 		}
 	}
-	_ = os.Chmod(p, 0o444) // #nosec G302 -- a public key
+	_ = os.Chmod(p, 0o444)
 	if err := os.Symlink(p, filepath.Join(dir, "link")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := loadApproverKey(filepath.Join(dir, "link"), uid, uid+1); err == nil {
 		t.Error("a symlink")
 	}
-	if err := os.Chmod(dir, 0o777); err != nil { // #nosec G302 -- the refusal under test
+	if err := os.Chmod(dir, 0o777); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := loadApproverKey(p, uid, uid+1); err == nil {
 		t.Error("in a directory others can write")
 	}
-	_ = os.Chmod(dir, 0o755)                                                              // #nosec G302 -- restored
-	if err := os.WriteFile(filepath.Join(dir, "short"), []byte("x"), 0o444); err != nil { // #nosec G306 -- not a key
+	_ = os.Chmod(dir, 0o755)
+	if err := os.WriteFile(filepath.Join(dir, "short"), []byte("x"), 0o444); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := loadApproverKey(filepath.Join(dir, "short"), uid, uid+1); err == nil {

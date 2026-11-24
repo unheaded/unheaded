@@ -125,10 +125,27 @@ func Verify(pub *mldsa65.PublicKey, a Approval, sig []byte, now time.Time, maxAg
 // able to replace what it trusts: the file and its directory are root's,
 // writable by nobody else, and the process is not root.
 func LoadApproverKey(path string) (*mldsa65.PublicKey, error) {
-	return loadApproverKey(path, 0, os.Geteuid())
+	return loadApproverKey(path, 0, geteuid())
 }
 
+func geteuid() int { return os.Geteuid() }
+
 func loadApproverKey(path string, owner, self int) (*mldsa65.PublicKey, error) {
+	b, err := readTrusted(path, owner, self, mldsa65.PublicKeySize)
+	if err != nil {
+		return nil, err
+	}
+	var pub mldsa65.PublicKey
+	if err := pub.UnmarshalBinary(b); err != nil {
+		return nil, fmt.Errorf("approver key: %s: %w", path, err)
+	}
+	return &pub, nil
+}
+
+// readTrusted reads a file of owner's, in a directory of owner's, that nobody
+// else can write, for a process that is not owner. It returns at most one
+// octet more than max, for the caller to refuse.
+func readTrusted(path string, owner, self, max int) ([]byte, error) {
 	if self == owner {
 		return nil, errors.New("approver key: this process owns it and could replace it")
 	}
@@ -142,7 +159,7 @@ func loadApproverKey(path string, owner, self int) (*mldsa65.PublicKey, error) {
 	defer func() { _ = f.Close() }() // read-only
 	fi, err := f.Stat()
 	if err != nil {
-		return nil, fmt.Errorf("approver key: %w", err)
+		return nil, err
 	}
 	if err := ownedBy(path, fi, owner); err != nil {
 		return nil, err
@@ -150,15 +167,11 @@ func loadApproverKey(path string, owner, self int) (*mldsa65.PublicKey, error) {
 	if !fi.Mode().IsRegular() {
 		return nil, fmt.Errorf("approver key: %s is not a regular file", path)
 	}
-	b, err := io.ReadAll(io.LimitReader(f, mldsa65.PublicKeySize+1))
+	b, err := io.ReadAll(io.LimitReader(f, int64(max)+1))
 	if err != nil {
 		return nil, fmt.Errorf("approver key: %w", err)
 	}
-	var pub mldsa65.PublicKey
-	if err := pub.UnmarshalBinary(b); err != nil {
-		return nil, fmt.Errorf("approver key: %s: %w", path, err)
-	}
-	return &pub, nil
+	return b, nil
 }
 
 func trusted(path string, owner int, dir bool) error {

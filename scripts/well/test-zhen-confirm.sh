@@ -215,19 +215,26 @@ refused "an expired row is approved" zh "$(setst e000000000000001 approved)"
 
 # 9. Signed approvals (062).
 SIG="decode(repeat('ab', 3309), 'hex')"
-appr() { echo "UPDATE zhen_pending_confirmations SET status = 'approved', decided_at = now(), decided_by = 'stevie@west', approval_sig = ${2:-$SIG}, approval_signed_at = ${3:-now()} WHERE id = '$1'"; }
+DEV="decode(repeat('ef', 200), 'hex')"
+appr() { echo "UPDATE zhen_pending_confirmations SET status = 'approved', decided_at = now(), decided_by = 'stevie@west', approval_sig = ${2:-$SIG}, approval_signed_at = ${3:-now()}, approval_device_sig = ${4:-$DEV} WHERE id = '$1'"; }
 claim() { echo "UPDATE zhen_pending_confirmations SET exec_claimed_at = now()${2:-} WHERE id = '$1'"; }
 F=f00000000000000
 for n in 1 2 3 4; do zh "$(row ${F}$n)" >/dev/null; done
-refused "a row born signed" zh "INSERT INTO zhen_pending_confirmations (id, expires_at, source_service, emitted_by, project_root, tool, call, call_sha256, summary, approval_sig, approval_signed_at)
-	VALUES ('${F}9', now() + interval '1 hour', 'zhen-claude', 'm', '/x', 'write_file', '{}', '$H64', 's', $SIG, now())"
+refused "a row born signed" zh "INSERT INTO zhen_pending_confirmations (id, expires_at, source_service, emitted_by, project_root, tool, call, call_sha256, summary, approval_sig, approval_signed_at, approval_device_sig)
+	VALUES ('${F}9', now() + interval '1 hour', 'zhen-claude', 'm', '/x', 'write_file', '{}', '$H64', 's', $SIG, now(), $DEV)"
 refused "a short signature" zh "$(appr ${F}1 "'\\x00'")"
 refused "a signature without its time" zh "$(appr ${F}1 "$SIG" NULL)"
-refused "a signature on a pending row" zh "UPDATE zhen_pending_confirmations SET approval_sig = $SIG, approval_signed_at = now() WHERE id = '${F}1'"
-refused "a signed denial" zh "UPDATE zhen_pending_confirmations SET status = 'denied', decided_at = now(), approval_sig = $SIG, approval_signed_at = now() WHERE id = '${F}1'"
+refused "a signature without the device's" zh "$(appr ${F}1 "$SIG" 'now()' NULL)"
+refused "the device's signature alone" zh "$(appr ${F}1 NULL NULL "$DEV")"
+refused "a device signature too short" zh "$(appr ${F}1 "$SIG" 'now()' "'\\x00'")"
+refused "a device signature too long" zh "$(appr ${F}1 "$SIG" 'now()' "decode(repeat('ef', 1025), 'hex')")"
+refused "a signature on a pending row" zh "UPDATE zhen_pending_confirmations SET approval_sig = $SIG, approval_signed_at = now(), approval_device_sig = $DEV WHERE id = '${F}1'"
+refused "a signed denial" zh "UPDATE zhen_pending_confirmations SET status = 'denied', decided_at = now(), approval_sig = $SIG, approval_signed_at = now(), approval_device_sig = $DEV WHERE id = '${F}1'"
 refused "a claim of a pending row" zh "$(claim ${F}1)"
 ok "a signed approval" zh "$(appr ${F}1)"
 refused "another signature on it" zh "UPDATE zhen_pending_confirmations SET approval_sig = decode(repeat('cd', 3309), 'hex') WHERE id = '${F}1'"
+refused "another device signature on it" zh "UPDATE zhen_pending_confirmations SET approval_device_sig = decode(repeat('cd', 200), 'hex') WHERE id = '${F}1'"
+refused "another device signature with its outcome" zh "UPDATE zhen_pending_confirmations SET status = 'failed', approval_device_sig = decode(repeat('cd', 200), 'hex') WHERE id = '${F}1'"
 refused "another signature with its outcome" zh "UPDATE zhen_pending_confirmations SET status = 'failed', approval_sig = decode(repeat('cd', 3309), 'hex') WHERE id = '${F}1'"
 refused "a claim that also finishes" zh "$(claim ${F}1 ", status = 'executed'")"
 refused "owner: a claim that also swaps the call" own "$(claim ${F}1 ", call = '{\"path\":\"/etc/passwd\"}'")"
@@ -238,7 +245,7 @@ ok "claimed -> executed" zh "UPDATE zhen_pending_confirmations SET status = 'exe
 refused "a claim after the end" zh "$(claim ${F}1)"
 ok "an unsigned approval still works" zh "$(setst ${F}2 approved)"
 refused "a claim of an unsigned approval" zh "$(claim ${F}2)"
-refused "a signature added later" zh "UPDATE zhen_pending_confirmations SET approval_sig = $SIG, approval_signed_at = now() WHERE id = '${F}2'"
+refused "a signature added later" zh "UPDATE zhen_pending_confirmations SET approval_sig = $SIG, approval_signed_at = now(), approval_device_sig = $DEV WHERE id = '${F}2'"
 ok "a second signed approval" zh "$(appr ${F}3)"
 ok "signed, unclaimed -> failed" zh "UPDATE zhen_pending_confirmations SET status = 'failed' WHERE id = '${F}3'"
 

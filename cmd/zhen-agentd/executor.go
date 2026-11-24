@@ -16,8 +16,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
-
 	"unheaded/pkg/champion"
 	"unheaded/pkg/claudebridge"
 	"unheaded/pkg/zhenapproval"
@@ -27,9 +25,10 @@ import (
 // own project root, which the person's account cannot open. Off unless
 // -confirm-execute is given. It believes nothing the Well says about who
 // approved what, because every app_zhen login can write that: a call runs
-// only with the approver's signature over its row (pkg/zhenapproval), checked
-// against a key this process cannot replace, not older than -confirm-max-age,
-// for write_file or patch_file, in this one root. It is claimed before it
+// only with the approver's two signatures over its row (pkg/zhenapproval:
+// ML-DSA-65, and a security key's with PIN and touch), checked against keys
+// this process cannot replace, not older than -confirm-max-age, for write_file
+// or patch_file, in this one root. It is claimed before it
 // runs and is never run again, so a crash costs a call and repeats none.
 
 const (
@@ -41,16 +40,22 @@ const (
 // DefaultApproverKey is the approver's public key, root's.
 const DefaultApproverKey = "/etc/unheaded/zhen/approver.pub"
 
+// DefaultDeviceKeys are the public keys of the approver's security keys,
+// root's.
+const DefaultDeviceKeys = "/etc/unheaded/zhen/approver-devices.pub"
+
 type executorFlags struct {
-	on     bool
-	key    string
-	poll   time.Duration
-	maxAge time.Duration
+	on      bool
+	key     string
+	devices string
+	poll    time.Duration
+	maxAge  time.Duration
 }
 
 func registerExecutorFlags(fs *flag.FlagSet, f *executorFlags) {
 	fs.BoolVar(&f.on, "confirm-execute", false, "run file writes in -project-root that a person approved and signed (zhen-claude confirm -for-daemon approve); needs -confirm-queue and migration 062; off by default")
 	fs.StringVar(&f.key, "confirm-approver-key", DefaultApproverKey, "with -confirm-execute: the approver's ML-DSA-65 public key; it and its directory must be root's and writable by nobody else")
+	fs.StringVar(&f.devices, "confirm-device-keys", DefaultDeviceKeys, "with -confirm-execute: the public keys of the approver's security keys, one to a line; root's, as the approver key")
 	fs.DurationVar(&f.poll, "confirm-execute-poll", 10*time.Second, "with -confirm-execute: how often to look (1s..10m)")
 	fs.DurationVar(&f.maxAge, "confirm-max-age", 10*time.Minute, "with -confirm-execute: the oldest signature accepted (10s..1h)")
 }
@@ -63,7 +68,7 @@ type executorStore interface {
 
 type executor struct {
 	store       executorStore
-	key         *mldsa65.PublicKey
+	approver    *zhenapproval.Approver
 	root        string
 	maxAge      time.Duration
 	poll        time.Duration
@@ -95,7 +100,11 @@ func buildExecutor(f executorFlags, queue claudebridge.ConfirmQueue, root string
 	if err != nil {
 		return nil, err
 	}
-	return &executor{store: store, key: key, root: root, maxAge: f.maxAge, poll: f.poll, now: time.Now, log: log,
+	devices, err := zhenapproval.LoadDeviceKeys(f.devices)
+	if err != nil {
+		return nil, err
+	}
+	return &executor{store: store, approver: &zhenapproval.Approver{Key: key, Devices: devices}, root: root, maxAge: f.maxAge, poll: f.poll, now: time.Now, log: log,
 		newChampion: execChampion(root, actions)}, nil
 }
 
@@ -171,7 +180,7 @@ func approvalOf(r claudebridge.SignedCall) zhenapproval.Approval {
 		Tool: r.Tool, CallSHA256: r.CallSHA256, ApprovedBy: r.DecidedBy, SignedAt: r.SignedAt}
 }
 
-// verify decides from the row and the key alone.
+// verify decides from the row and the keys alone.
 func (x *executor) verify(r claudebridge.SignedCall) (champion.PendingCall, error) {
 	var p champion.PendingCall
 	if r.SourceService != executorSource || r.ProjectRoot != x.root {
@@ -180,7 +189,7 @@ func (x *executor) verify(r claudebridge.SignedCall) (champion.PendingCall, erro
 	if !x.now().Before(r.ExpiresAt) {
 		return p, errors.New("the row expired")
 	}
-	if err := zhenapproval.Verify(x.key, approvalOf(r), r.ApprovalSig, x.now(), x.maxAge); err != nil {
+	if err := x.approver.Verify(approvalOf(r), r.ApprovalSig, r.DeviceSig, x.now(), x.maxAge); err != nil {
 		return p, err
 	}
 	var args map[string]any

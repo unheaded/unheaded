@@ -86,7 +86,7 @@ func runConfirmCmd(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("zhen-claude confirm", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	roots := fs.String("allowed-roots", "", "comma-separated project roots an approval may run in (default: the current directory)")
-	forDaemon := fs.Bool("for-daemon", false, "with approve: sign the approval and leave the call to zhen-agentd (-confirm-execute), which can open its own root and you cannot; needs the approver's key in "+envApproverKey+" and a terminal")
+	forDaemon := fs.Bool("for-daemon", false, "with approve: sign the approval and leave the call to zhen-agentd (-confirm-execute), which can open its own root and you cannot; needs the approver's key in "+envApproverKey+", a security key's handle in "+envDeviceKey+" and a terminal at this host's console")
 	fs.Usage = func() {
 		_, _ = fmt.Fprintln(stderr, "usage: zhen-claude confirm [-allowed-roots a,b] [-for-daemon] list | show <id> | approve <id> | deny <id>")
 		fs.PrintDefaults()
@@ -337,7 +337,7 @@ const envApproverKey = "ZHEN_APPROVER_KEY"
 
 // signedStore is a queue that keeps an approval's signature (migration 062).
 type signedStore interface {
-	ApproveSigned(ctx context.Context, id, by string, sig []byte, signedAt time.Time) error
+	ApproveSigned(ctx context.Context, id, by string, sig, deviceSig []byte, signedAt time.Time) error
 }
 
 // confirmApproveSigned approves a write zhen-agentd queued in its own root
@@ -389,6 +389,17 @@ func confirmApproveSigned(ctx context.Context, store confirmStore, id string, st
 	if err != nil {
 		return refuse("%v", err)
 	}
+	dpath := strings.TrimSpace(os.Getenv(envDeviceKey))
+	if dpath == "" {
+		return refuse("%s is not set; the row stays pending", envDeviceKey)
+	}
+	device, err := loadDevice(dpath)
+	if err != nil {
+		return refuse("%s: %v", envDeviceKey, err)
+	}
+	if err := atConsole(ctx); err != nil {
+		return refuse("the security key is used at the console only; the row stays pending: %v", err)
+	}
 	tty, err := openTTY()
 	if err != nil {
 		return refuse("signing needs a terminal; the row stays pending: %v", err)
@@ -401,12 +412,18 @@ func confirmApproveSigned(ctx context.Context, store confirmStore, id string, st
 	}
 	by := confirmedBy()
 	at := time.Now().UTC().Truncate(time.Microsecond)
-	sig, err := zhenapproval.Sign(signer, zhenapproval.Approval{ID: r.ID, SourceService: r.SourceService, EmittedBy: r.EmittedBy,
-		ProjectRoot: r.ProjectRoot, Tool: r.Tool, CallSHA256: r.CallSHA256, ApprovedBy: by, SignedAt: at})
+	a := zhenapproval.Approval{ID: r.ID, SourceService: r.SourceService, EmittedBy: r.EmittedBy,
+		ProjectRoot: r.ProjectRoot, Tool: r.Tool, CallSHA256: r.CallSHA256, ApprovedBy: by, SignedAt: at}
+	_, _ = io.WriteString(tty, "now the security key: its PIN, then a touch\n")
+	dsig, err := signWithDevice(ctx, dpath, device, a, stderr)
+	if err != nil {
+		return refuse("the security key did not sign, the row stays pending: %v", err)
+	}
+	sig, err := zhenapproval.Sign(signer, a)
 	if err != nil {
 		return refuse("%v", err)
 	}
-	if err := ss.ApproveSigned(ctx, id, by, sig, at); err != nil {
+	if err := ss.ApproveSigned(ctx, id, by, sig, dsig, at); err != nil {
 		return refuse("%v", err)
 	}
 	_, _ = fmt.Fprintf(stdout, "%s approved and signed by %s; zhen-agentd runs it within minutes or not at all (zhen-claude confirm show %s)\n", id, by, id)

@@ -7,9 +7,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -18,18 +20,20 @@ import (
 	"time"
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"golang.org/x/crypto/ssh"
 
 	"unheaded/pkg/champion"
 	"unheaded/pkg/claudebridge"
 	"unheaded/pkg/zhenapproval"
+	"unheaded/pkg/zhenapproval/approvaltest"
 )
 
 // memStore is an in-memory confirmStore with the table's one-way rules.
 type memStore struct {
-	mu   sync.Mutex
-	rows map[string]*claudebridge.QueuedCall
-	sigs map[string][]byte
-	at   time.Time
+	mu          sync.Mutex
+	rows        map[string]*claudebridge.QueuedCall
+	sigs, dsigs map[string][]byte
+	at          time.Time
 }
 
 func (m *memStore) List(context.Context, int) ([]claudebridge.QueuedCall, error) {
@@ -80,16 +84,16 @@ func (m *memStore) Finish(_ context.Context, id, status string) error {
 }
 
 // ApproveSigned keeps the signature, as migration 062's columns do.
-func (m *memStore) ApproveSigned(ctx context.Context, id, by string, sig []byte, at time.Time) error {
+func (m *memStore) ApproveSigned(ctx context.Context, id, by string, sig, dsig []byte, at time.Time) error {
 	if err := m.Decide(ctx, id, "approved", by); err != nil {
 		return err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.sigs == nil {
-		m.sigs = map[string][]byte{}
+		m.sigs, m.dsigs = map[string][]byte{}, map[string][]byte{}
 	}
-	m.sigs[id], m.at = sig, at
+	m.sigs[id], m.dsigs[id], m.at = sig, dsig, at
 	return nil
 }
 
@@ -588,6 +592,75 @@ func approverKey(t *testing.T) (string, *mldsa65.PublicKey) {
 	return p, pub
 }
 
+func withSession(t *testing.T, id, props string, err error) {
+	t.Helper()
+	for _, k := range []string{"SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"} {
+		if os.Getenv(k) != "" {
+			t.Setenv(k, "")
+		}
+	}
+	pid, pp := sessionID, sessionProps
+	sessionID = func() (string, error) { return id, nil }
+	sessionProps = func(context.Context, string) (string, error) { return props, err }
+	t.Cleanup(func() { sessionID, sessionProps = pid, pp })
+}
+
+func withSign(t *testing.T, out []byte, err error) {
+	t.Helper()
+	prev := deviceSign
+	deviceSign = func(context.Context, string, []byte, io.Writer) ([]byte, error) { return out, err }
+	t.Cleanup(func() { deviceSign = prev })
+}
+
+// withDevice is a person at the console with a security key.
+func withDevice(t *testing.T, flags byte) *approvaltest.Device {
+	t.Helper()
+	d := approvaltest.New(t, ssh.KeyAlgoSKECDSA256, zhenapproval.DeviceApplication)
+	h := filepath.Join(t.TempDir(), "handle")
+	if err := os.WriteFile(h, []byte("not a real handle"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(h+".pub", ssh.MarshalAuthorizedKey(d.Public), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(envDeviceKey, h)
+	withSession(t, "7", "Remote=no\nSeat=seat0\n", nil)
+	prev := deviceSign
+	deviceSign = func(_ context.Context, path string, msg []byte, _ io.Writer) ([]byte, error) {
+		if path != h {
+			t.Errorf("asked for %s", path)
+		}
+		return pem.EncodeToMemory(&pem.Block{Type: "SSH SIGNATURE", Bytes: d.Sign(msg, zhenapproval.Purpose, flags)}), nil
+	}
+	t.Cleanup(func() { deviceSign = prev })
+	return d
+}
+
+// The real ssh-keygen, with a key that has no device: what it writes is read,
+// and refused.
+func TestDeviceSignRunsSSHKeygen(t *testing.T) {
+	if _, err := os.Stat(sshKeygen); err != nil {
+		t.Skip("ssh-keygen not installed")
+	}
+	key := filepath.Join(t.TempDir(), "k")
+	if out, err := exec.Command(sshKeygen, "-q", "-t", "ed25519", "-N", "", "-f", key).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	if _, err := loadDevice(key); err == nil {
+		t.Error("a key without a device was loaded")
+	}
+	out, err := deviceSign(context.Background(), key, []byte("m"), io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := zhenapproval.ParseArmored(out); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := deviceSign(context.Background(), key+"-absent", []byte("m"), io.Discard); err == nil {
+		t.Error("an absent key signed")
+	}
+}
+
 // A signed approval runs nothing here, and what it signs is the row.
 func TestConfirmCmd_ForDaemonSigns(t *testing.T) {
 	root := t.TempDir()
@@ -596,6 +669,7 @@ func TestConfirmCmd_ForDaemonSigns(t *testing.T) {
 	st := withStore(t, r)
 	key, pub := approverKey(t)
 	t.Setenv(envApproverKey, key)
+	dev := withDevice(t, approvaltest.Touch|approvaltest.PIN)
 	tty := &signTTY{answer: true}
 	withTTY(t, tty)
 	code, out, errs := confirmRun("-for-daemon", "approve", testID)
@@ -610,8 +684,12 @@ func TestConfirmCmd_ForDaemonSigns(t *testing.T) {
 	}
 	a := zhenapproval.Approval{ID: testID, SourceService: "zhen-agentd", EmittedBy: r.EmittedBy, ProjectRoot: root, Tool: "write_file",
 		CallSHA256: r.CallSHA256, ApprovedBy: "stevie@test", SignedAt: st.at}
-	if err := zhenapproval.Verify(pub, a, st.sigs[testID], time.Now(), time.Minute); err != nil {
+	ap := &zhenapproval.Approver{Key: pub, Devices: zhenapproval.DeviceKeys{dev.Public}}
+	if err := ap.Verify(a, st.sigs[testID], st.dsigs[testID], time.Now(), time.Minute); err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(tty.shown.String(), "now the security key") {
+		t.Error("the person is not told to touch the key")
 	}
 	// The person saw all of it, and none of it could redraw the terminal.
 	for _, want := range []string{"line one", `\x1b[2Jtwo\u202e`, r.CallSHA256, root} {
@@ -630,6 +708,8 @@ func TestConfirmCmd_ForDaemonRefuses(t *testing.T) {
 		tty   io.ReadWriteCloser
 		noKey bool
 		mode  os.FileMode
+		// prep changes the device's part after everything is in place.
+		prep func(t *testing.T)
 	}{
 		"not typed":     {tty: &signTTY{}},
 		"no terminal":   {},
@@ -641,6 +721,25 @@ func TestConfirmCmd_ForDaemonRefuses(t *testing.T) {
 		"tampered":      {tty: &signTTY{answer: true}, edit: func(r *claudebridge.QueuedCall) { r.Call = json.RawMessage(`{"path":"/etc/passwd","content":"x"}`) }},
 		"expired":       {tty: &signTTY{answer: true}, edit: func(r *claudebridge.QueuedCall) { r.ExpiresAt = time.Now().Add(-time.Second) }},
 		"decided":       {tty: &signTTY{answer: true}, edit: func(r *claudebridge.QueuedCall) { r.Status = "denied" }},
+		"no device":     {tty: &signTTY{answer: true}, prep: func(t *testing.T) { t.Setenv(envDeviceKey, "") }},
+		"a device that is not there": {tty: &signTTY{answer: true}, prep: func(t *testing.T) {
+			t.Setenv(envDeviceKey, filepath.Join(t.TempDir(), "absent"))
+		}},
+		"a relative handle": {tty: &signTTY{answer: true}, prep: func(t *testing.T) {
+			h := os.Getenv(envDeviceKey)
+			t.Chdir(filepath.Dir(h))
+			t.Setenv(envDeviceKey, filepath.Base(h))
+		}},
+		"a handle others read":   {tty: &signTTY{answer: true}, prep: func(t *testing.T) { _ = os.Chmod(os.Getenv(envDeviceKey), 0o644) }},
+		"touched, no PIN":        {tty: &signTTY{answer: true}, prep: func(t *testing.T) { withDevice(t, approvaltest.Touch) }},
+		"not touched":            {tty: &signTTY{answer: true}, prep: func(t *testing.T) { withSign(t, nil, errors.New("exit status 255")) }},
+		"not a signature":        {tty: &signTTY{answer: true}, prep: func(t *testing.T) { withSign(t, []byte("hello"), nil) }},
+		"over SSH":               {tty: &signTTY{answer: true}, prep: func(t *testing.T) { t.Setenv("SSH_CONNECTION", "a b c d") }},
+		"a remote session":       {tty: &signTTY{answer: true}, prep: func(t *testing.T) { withSession(t, "7", "Remote=yes\nSeat=\n", nil) }},
+		"a remote one on a seat": {tty: &signTTY{answer: true}, prep: func(t *testing.T) { withSession(t, "7", "Remote=yes\nSeat=seat0\n", nil) }},
+		"a local one, no seat":   {tty: &signTTY{answer: true}, prep: func(t *testing.T) { withSession(t, "7", "Remote=no\nSeat=\n", nil) }},
+		"logind says nothing":    {tty: &signTTY{answer: true}, prep: func(t *testing.T) { withSession(t, "7", "", nil) }},
+		"logind does not answer": {tty: &signTTY{answer: true}, prep: func(t *testing.T) { withSession(t, "7", "", errors.New("no")) }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := queued(t, t.TempDir(), "a.txt", "x", time.Hour)
@@ -659,6 +758,10 @@ func TestConfirmCmd_ForDaemonRefuses(t *testing.T) {
 				key = ""
 			}
 			t.Setenv(envApproverKey, key)
+			withDevice(t, approvaltest.Touch|approvaltest.PIN)
+			if c.prep != nil {
+				c.prep(t)
+			}
 			withTTY(t, c.tty)
 			code, _, errs := confirmRun("-for-daemon", "approve", testID)
 			if code == 0 || len(st.sigs) != 0 || r.Status == "approved" || !strings.Contains(errs, "refused") {

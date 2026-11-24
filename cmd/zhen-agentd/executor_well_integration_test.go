@@ -22,6 +22,7 @@ import (
 	"unheaded/pkg/champion"
 	"unheaded/pkg/claudebridge"
 	"unheaded/pkg/zhenapproval"
+	"unheaded/pkg/zhenapproval/approvaltest"
 )
 
 func TestWellConfirmExecutor_RoundTrip(t *testing.T) {
@@ -69,7 +70,7 @@ func TestWellConfirmExecutor_RoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := q.ApproveSigned(ctx, row.ID, "stevie@test", sig, at); err != nil {
+	if err := q.ApproveSigned(ctx, row.ID, "stevie@test", sig, r.touch(sc, approvaltest.Touch|approvaltest.PIN), at); err != nil {
 		t.Fatal(err)
 	}
 	r.x.tick(ctx)
@@ -84,7 +85,7 @@ func TestWellConfirmExecutor_RoundTrip(t *testing.T) {
 	}
 	// What a stolen app_zhen login can do: approve with a signature it made up.
 	forged := queue("b.txt")
-	if err := q.ApproveSigned(ctx, forged.ID, "stevie@test", sig, at); err != nil {
+	if err := q.ApproveSigned(ctx, forged.ID, "stevie@test", sig, r.touch(sc, approvaltest.Touch|approvaltest.PIN), at); err != nil {
 		t.Fatal(err)
 	}
 	r.x.tick(ctx)

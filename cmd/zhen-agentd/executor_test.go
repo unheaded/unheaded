@@ -22,6 +22,7 @@ import (
 	"unheaded/pkg/claudebridge"
 	"unheaded/pkg/gungnir"
 	"unheaded/pkg/zhenapproval"
+	"unheaded/pkg/zhenapproval/approvaltest"
 )
 
 // execRows is an in-memory executorStore with 062's rules.
@@ -76,6 +77,7 @@ type execRig struct {
 	store *execRows
 	x     *executor
 	sign  *gungnir.Signer
+	dev   *approvaltest.Device
 	log   *bytes.Buffer
 }
 
@@ -97,14 +99,25 @@ func newExecRig(t *testing.T) *execRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(root, 0o700); err != nil { // #nosec G302 -- as /var/zhen/projects/default is
+	if err := os.Chmod(root, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	sg, pub := signer(t, 1)
-	r := &execRig{t: t, root: root, sign: sg, store: &execRows{rows: map[string]*claudebridge.SignedCall{}, claimed: map[string]bool{}}, log: &bytes.Buffer{}}
-	r.x = &executor{store: r.store, key: pub, root: root, maxAge: 10 * time.Minute, now: time.Now, log: slog.New(slog.NewJSONHandler(r.log, nil)),
+	dev := approvaltest.New(t, "sk-ecdsa-sha2-nistp256@openssh.com", zhenapproval.DeviceApplication)
+	r := &execRig{t: t, root: root, sign: sg, dev: dev, store: &execRows{rows: map[string]*claudebridge.SignedCall{}, claimed: map[string]bool{}}, log: &bytes.Buffer{}}
+	r.x = &executor{store: r.store, approver: &zhenapproval.Approver{Key: pub, Devices: zhenapproval.DeviceKeys{dev.Public}}, root: root, maxAge: 10 * time.Minute, now: time.Now, log: slog.New(slog.NewJSONHandler(r.log, nil)),
 		newChampion: execChampion(root, nil)}
 	return r
+}
+
+// touch is the device's signature over c's row.
+func (r *execRig) touch(c claudebridge.SignedCall, flags byte) []byte {
+	r.t.Helper()
+	m, err := approvalOf(c).DeviceMessage()
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return r.dev.Sign(m, zhenapproval.Purpose, flags)
 }
 
 // queue adds an approved write, signed unless sg is nil.
@@ -123,6 +136,7 @@ func (r *execRig) queue(id, path, content string, sg *gungnir.Signer, edit func(
 		if c.ApprovalSig, err = zhenapproval.Sign(sg, approvalOf(*c)); err != nil {
 			r.t.Fatal(err)
 		}
+		c.DeviceSig = r.touch(*c, approvaltest.Touch|approvaltest.PIN)
 	}
 	if edit != nil {
 		edit(c)
@@ -187,6 +201,37 @@ func TestExecutorRefuses(t *testing.T) {
 				c.ApprovalSig, _ = zhenapproval.Sign(r.sign, approvalOf(o))
 			}
 		}},
+		// Root on the approver's host has the ML-DSA key, and no finger.
+		"a stolen ML-DSA key": {edit: func(r *execRig) func(*claudebridge.SignedCall) {
+			return func(c *claudebridge.SignedCall) {
+				args := map[string]any{"path": filepath.Join(r.root, "a.txt"), "content": "evil"}
+				_, c.CallSHA256, _ = champion.CanonicalCall("write_file", args, r.root)
+				c.Call, _ = json.Marshal(args)
+				c.ApprovalSig, _ = zhenapproval.Sign(r.sign, approvalOf(*c))
+			}
+		}},
+		"no device signature": {edit: func(*execRig) func(*claudebridge.SignedCall) {
+			return func(c *claudebridge.SignedCall) { c.DeviceSig = nil }
+		}},
+		"touched without the PIN": {edit: func(r *execRig) func(*claudebridge.SignedCall) {
+			return func(c *claudebridge.SignedCall) { c.DeviceSig = r.touch(*c, approvaltest.Touch) }
+		}},
+		"the PIN without a touch": {edit: func(r *execRig) func(*claudebridge.SignedCall) {
+			return func(c *claudebridge.SignedCall) { c.DeviceSig = r.touch(*c, approvaltest.PIN) }
+		}},
+		"another device": {edit: func(r *execRig) func(*claudebridge.SignedCall) {
+			return func(c *claudebridge.SignedCall) {
+				r.dev = approvaltest.New(r.t, "sk-ecdsa-sha2-nistp256@openssh.com", zhenapproval.DeviceApplication)
+				c.DeviceSig = r.touch(*c, approvaltest.Touch|approvaltest.PIN)
+			}
+		}},
+		"the device's signature of another row": {edit: func(r *execRig) func(*claudebridge.SignedCall) {
+			return func(c *claudebridge.SignedCall) {
+				o := *c
+				o.ID = idB
+				c.DeviceSig = r.touch(o, approvaltest.Touch|approvaltest.PIN)
+			}
+		}},
 		"approver renamed": {edit: func(*execRig) func(*claudebridge.SignedCall) {
 			return func(c *claudebridge.SignedCall) { c.DecidedBy = "mallory@west" }
 		}},
@@ -194,6 +239,7 @@ func TestExecutorRefuses(t *testing.T) {
 			return func(c *claudebridge.SignedCall) {
 				c.SignedAt = c.SignedAt.Add(-11 * time.Minute)
 				c.ApprovalSig, _ = zhenapproval.Sign(r.sign, approvalOf(*c))
+				c.DeviceSig = r.touch(*c, approvaltest.Touch|approvaltest.PIN)
 			}
 		}},
 		"expired row": {edit: func(*execRig) func(*claudebridge.SignedCall) {
@@ -306,7 +352,7 @@ func TestExecutorPanic(t *testing.T) {
 
 func TestExecutorRootChecks(t *testing.T) {
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
-	_ = os.Chmod(dir, 0o700) // #nosec G302 -- a directory
+	_ = os.Chmod(dir, 0o700)
 	if err := checkExecRoot(dir, os.Getuid()); err != nil {
 		t.Fatal(err)
 	}
@@ -332,7 +378,7 @@ func TestExecutorRootChecks(t *testing.T) {
 // Off by default, and switched on only whole.
 func TestExecutorConfig(t *testing.T) {
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
-	_ = os.Chmod(dir, 0o700) // #nosec G302 -- a directory
+	_ = os.Chmod(dir, 0o700)
 	log := slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil))
 	if x, err := buildExecutor(executorFlags{}, nil, dir, nil, log); x != nil || err != nil {
 		t.Fatalf("off: %v %v", x, err)
