@@ -61,7 +61,7 @@ Top-level layout of the monorepo (`develop`). Binaries: [[Microservices]]. Rust 
 | `man/` | One man page per Go binary, generated from each binary's `--man` by `scripts/gen-man.sh --write` (`make man`); `scripts/gen-man.sh` alone fails when they are stale. Do not edit them |
 | `security/` | `cve-fixes-2026-05-11.md`, a dated log of the gosec fixes from one 2026-05 lint drain. Current security docs are under `docs/security/` ([[Security]]) |
 | `.github/` | CI workflows (`workflows/`, every action pinned to a SHA), Dependabot config, the CI Python lock (`ci-python/`), `BRANCH_PROTECTION.md` ([[Developer-Guide]]) |
-| `.claude/` | Claude Code project settings (`settings.local.json`, `launch.json`) |
+| `.claude/` | Claude Code project settings (`launch.json`; `settings.local.json` is local, not tracked) |
 
 Root files: `README.md`, `QUICKSTART.md`, `VISION.md`, `CHANGELOG.md`, `CONTRIBUTING.md` and `CONTRIBUTOR-GUIDE.md`, `CODE_OF_CONDUCT.md`, `CLA.md`, `SECURITY.md` (reporting), `LICENSE` (GPL-3.0) and `LICENSE-PROTOCOLS`, `THIRD_PARTY.md`, `CLAUDE.md` (the development guide), `Makefile`, `Dockerfile` (multi-stage: one builder, one stage per first-party service image, and the dev-only all-in-one stage), `docker-compose.yml` (the dev stack), `services.yaml` (the bundled service manifest `pkg/discovery` falls back to), `flake.nix` (the Nix flake), `go.mod`/`go.sum`.
 
