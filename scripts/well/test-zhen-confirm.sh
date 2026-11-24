@@ -193,6 +193,22 @@ refused "owner re-dates a blank" own "UPDATE zhen_pending_confirmations SET call
 refused "a blanked approval becomes executed" zh "UPDATE zhen_pending_confirmations SET status = 'executed' WHERE id = '${D}5'"
 ok "a blanked approval becomes failed" zh "UPDATE zhen_pending_confirmations SET status = 'failed' WHERE id = '${D}5'"
 
+# 8b. Lapsing (060).
+refused "app_zhen expires by function" zh "SELECT zhen_confirm_expire(10)"
+refused "retention_runner expires by UPDATE" rr "UPDATE zhen_pending_confirmations SET status = 'expired', decided_at = now() WHERE id = 'c000000000000001'"
+[[ "$(rr "SELECT zhen_confirm_expire(NULL)")/$(rr "SELECT zhen_confirm_expire(-1)")" == 0/0 ]] &&
+	pass "a NULL and a negative limit expire nothing" || fail "NULL or negative limit expired rows"
+sq "SET session_replication_role = replica;
+    INSERT INTO zhen_pending_confirmations (id, created_at, expires_at, source_service, emitted_by, project_root, tool, call, call_sha256, summary)
+    VALUES ('e000000000000001', now() - interval '30 days', now() - interval '29 days', 'zhen-claude', 'claude-api/m', '/home/x/repo', 'write_file', '{\"content\":\"b\"}', '$H64', 'write a')" >/dev/null
+BEFORE="$(sq "SELECT count(*) FROM zhen_pending_confirmations WHERE status = 'pending' AND expires_at > now()")"
+[[ "$(rr "SELECT zhen_confirm_expire(100)")" == 1 ]] && pass "one lapsed row expired" || fail "zhen_confirm_expire"
+[[ "$(sq "SELECT status || '/' || (decided_at = expires_at) || '/' || decided_by || '/' || (call->>'content') FROM zhen_pending_confirmations WHERE id = 'e000000000000001'")" == expired/true/retention/b ]] &&
+	pass "dated at expires_at, its call untouched" || fail "the expired row"
+[[ "$(sq "SELECT count(*) FROM zhen_pending_confirmations WHERE status = 'pending' AND expires_at > now()")" == "$BEFORE" ]] &&
+	pass "rows not yet lapsed stay pending" || fail "a live pending row was expired"
+refused "an expired row is approved" zh "$(setst e000000000000001 approved)"
+
 # 9. The Go queue store against this server.
 if ((GO)); then
 	export WELL_TEST_ZHEN_DSN="postgres://app_zhen:$ZPW@127.0.0.1:$PORT/unheaded_zhen?sslmode=disable"

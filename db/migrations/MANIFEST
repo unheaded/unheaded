@@ -90,6 +90,8 @@ unheaded_app     056_app_bff_sessions.sql
 # retention_runs can say so (058).
 unheaded_zhen    057_zhen_confirm_blank.sql
 unheaded_ops     058_ops_retention_blanked.sql
+# A confirmation nobody decided lapses (059 is on the executor branch).
+unheaded_zhen    060_zhen_confirm_expire.sql
 
 # The pre-split single-database schema, superseded by 003/004/005: applying
 # it would put a fourth copy of kanban_tasks, timeline_milestones and

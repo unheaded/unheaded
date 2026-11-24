@@ -133,10 +133,11 @@ func TestBlankClass(t *testing.T) {
 		}
 	}
 	tg := targets["zhen_pending_confirmations"]
-	if tg.db != dbZhen || tg.purge != "" || tg.archive != "" || tg.purgeFn != "" || tg.blankFn == "" {
+	if tg.db != dbZhen || tg.purge != "" || tg.archive != "" || tg.purgeFn != "" || tg.blankFn == "" ||
+		(tg.expireFn == "") != (tg.expireCount == "") || tg.expireFn == "" {
 		t.Fatalf("target: %+v", tg)
 	}
-	if strings.Contains(tg.count+tg.blankFn, "call ") || strings.Contains(tg.count, "'pending'") == false {
+	if strings.Contains(tg.expireCount+tg.expireFn+tg.count+tg.blankFn, "call ") || strings.Contains(tg.count, "'pending'") == false {
 		t.Fatalf("the count must skip pending rows and read no payload: %s", tg.count)
 	}
 }
@@ -171,8 +172,8 @@ func TestTargetsHaveTheirSQL(t *testing.T) {
 }
 
 func TestBlankIsReportedAsBlanked(t *testing.T) {
-	res := result{Class: "zhen-confirmations", Table: "zhen_pending_confirmations", Action: actionBlankFunction, Eligible: 4, Blanked: 3}
-	if l := describe(res); !strings.Contains(l, "deleted=0") || !strings.Contains(l, "blanked=3") {
+	res := result{Class: "zhen-confirmations", Table: "zhen_pending_confirmations", Action: actionBlankFunction, Eligible: 4, Blanked: 3, Lapsed: 2}
+	if l := describe(res); !strings.Contains(l, "deleted=0") || !strings.Contains(l, "blanked=3") || !strings.Contains(l, "lapsed=2") {
 		t.Fatal(l)
 	}
 	if l := describe(result{Action: actionPurge}); strings.Contains(l, "blanked") {

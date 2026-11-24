@@ -239,7 +239,7 @@ func describe(r result) string {
 	if r.Verdict == nil {
 		fmt.Fprintf(&b, " eligible=%d deleted=%d archived=%d held=%d", r.Eligible, r.Deleted, r.Archived, r.Held)
 		if r.Action == actionBlankFunction {
-			fmt.Fprintf(&b, " blanked=%d", r.Blanked)
+			fmt.Fprintf(&b, " blanked=%d lapsed=%d", r.Blanked, r.Lapsed)
 		}
 	} else {
 		v := r.Verdict

@@ -56,3 +56,7 @@ function-grant|zhen_confirm_blank(timestamp with time zone,integer) retention_ru
 column-grant|zhen_pending_confirmations.call_blanked_at retention_runner SELECT
 column-grant|zhen_pending_confirmations.decided_at retention_runner SELECT
 column-grant|zhen_pending_confirmations.status retention_runner SELECT
+# 060: a confirmation nobody decided lapses at expires_at.
+function|zhen_confirm_expire(integer)
+function-grant|zhen_confirm_expire(integer) retention_runner
+column-grant|zhen_pending_confirmations.expires_at retention_runner SELECT

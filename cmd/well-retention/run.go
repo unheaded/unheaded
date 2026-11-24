@@ -44,6 +44,7 @@ type result struct {
 	Archived             int64
 	Held                 int64
 	Blanked              int64
+	Lapsed               int64 // pending rows past expires_at: expired by this run, or waiting (dry run, hold)
 	Redactions           int
 	Verdict              *verdict
 	Err                  string
@@ -252,6 +253,11 @@ func (r *runner) do(ctx context.Context, c Class, res *result) error {
 			return fmt.Errorf("count held: %w", err)
 		}
 	}
+	if tg.expireCount != "" {
+		if err := db.QueryRowContext(ctx, tg.expireCount).Scan(&res.Lapsed); err != nil {
+			return fmt.Errorf("count lapsed: %w", err)
+		}
+	}
 	if c.Hold {
 		res.Action = actionHeld
 		res.Held += res.Eligible
@@ -268,6 +274,12 @@ func (r *runner) do(ctx context.Context, c Class, res *result) error {
 			return tx.QueryRowContext(ctx, tg.purgeFn).Scan(&res.Deleted)
 		})
 	case actionBlankFunction:
+		if tg.expireFn != "" {
+			res.Lapsed = 0
+			if err := r.expire(ctx, db, tg, res); err != nil {
+				return err
+			}
+		}
 		return r.blank(ctx, db, tg, cut, res)
 	case actionArchivePurge:
 		return r.archivePurge(ctx, db, c, tg, cut, held, res)
@@ -336,6 +348,23 @@ func (r *runner) purge(ctx context.Context, db *sql.DB, tg target, cut time.Time
 			return fmt.Errorf("purge after %d rows: %w", res.Deleted, err)
 		}
 		res.Deleted += n
+		if n < int64(r.batch) {
+			return nil
+		}
+	}
+}
+
+// expire marks lapsed rows decided, in batches, until a batch is short.
+func (r *runner) expire(ctx context.Context, db *sql.DB, tg target, res *result) error {
+	for {
+		var n int64
+		err := r.inTx(ctx, db, func(tx *sql.Tx) error {
+			return tx.QueryRowContext(ctx, tg.expireFn, r.batch).Scan(&n)
+		})
+		if err != nil {
+			return fmt.Errorf("expire after %d rows: %w", res.Lapsed, err)
+		}
+		res.Lapsed += n
 		if n < int64(r.batch) {
 			return nil
 		}
@@ -455,6 +484,9 @@ func (r *runner) record(ctx context.Context, res result) error {
 	detail := map[string]any{}
 	if res.Verdict != nil {
 		detail["partition"] = res.Verdict
+	}
+	if res.Lapsed > 0 {
+		detail["lapsed"] = res.Lapsed
 	}
 	if res.Redactions > 0 {
 		detail["redactions"] = res.Redactions

@@ -185,7 +185,7 @@ grep -q 'class=zhen-conversations .* eligible=3 deleted=0' "$TMP/dry" && pass "d
 grep -q 'class=kanban-soft-deleted .* eligible=1 deleted=0 archived=0 held=1' "$TMP/dry" && pass "dry run: 1 card eligible, 1 held by its run" ||
 	fail "dry kanban: $(grep kanban "$TMP/dry")"
 grep -q 'class=zhen-captures .* eligible=1 deleted=0' "$TMP/dry" && pass "dry run: 1 capture eligible" || fail "dry captures: $(grep captures "$TMP/dry")"
-grep -q 'class=zhen-confirmations .* eligible=1 deleted=0 .* blanked=0' "$TMP/dry" && pass "dry run: 1 confirmation eligible" || fail "dry confirmations: $(grep confirmations "$TMP/dry")"
+grep -q 'class=zhen-confirmations .* eligible=2 deleted=0 .* blanked=0 lapsed=1' "$TMP/dry" && pass "dry run: 2 confirmations eligible, 1 of them lapsed" || fail "dry confirmations: $(grep confirmations "$TMP/dry")"
 eq "dry run blanked nothing" "$(bodies)" "queued-body-1,queued-body-2,queued-body-3"
 eq "dry run deleted nothing" "$(counts)" "5/5/2"
 eq "one dry_run row per class" "$(sq unheaded_ops "SELECT count(*) FROM retention_runs WHERE dry_run AND host = 'qa' AND error = ''")" "$NCLASSES"
@@ -214,9 +214,12 @@ eq "archive row redaction count" "$(sq unheaded_ops "SELECT redactions FROM rete
 eq "live run rows: deleted per class" \
 	"$(sq unheaded_ops "SELECT string_agg(class || '=' || deleted || '/' || archived || '/' || held, ',' ORDER BY class) FROM retention_runs WHERE NOT dry_run AND class IN ('zhen-conversations', 'kanban-soft-deleted', 'zhen-captures')")" \
 	"kanban-soft-deleted=1/1/1,zhen-captures=1/0/0,zhen-conversations=3/0/0"
-eq "the old decided confirmation is blanked, the row kept" "$(bodies)" "blank,queued-body-2,queued-body-3"
+eq "the old decided and the lapsed confirmation are blanked, the rows kept" "$(bodies)" "blank,queued-body-2,blank"
+eq "the lapsed row is expired, dated at expires_at" \
+	"$(sq unheaded_zhen "SELECT status, decided_at = expires_at, decided_by FROM zhen_pending_confirmations WHERE id = 'c000000000000003'")" "expired|t|retention"
+eq "the run records the lapse" "$(sq unheaded_ops "SELECT detail->>'lapsed' FROM retention_runs WHERE NOT dry_run AND class = 'zhen-confirmations'")" 1
 eq "live run row: blanked, not deleted" \
-	"$(sq unheaded_ops "SELECT action, eligible, deleted, blanked FROM retention_runs WHERE NOT dry_run AND class = 'zhen-confirmations'")" "blank-function|1|0|1"
+	"$(sq unheaded_ops "SELECT action, eligible, deleted, blanked FROM retention_runs WHERE NOT dry_run AND class = 'zhen-confirmations'")" "blank-function|2|0|2"
 eq "service-health-transitions is due for partitions" \
 	"$(sq unheaded_ops "SELECT detail->'partition'->>'due' FROM retention_runs WHERE NOT dry_run AND class = 'service-health-transitions'")" true
 eq "audit-events (empty) is not due" \
@@ -224,7 +227,7 @@ eq "audit-events (empty) is not due" \
 M="$TMP/metrics/well_retention.prom"
 grep -q '^unheaded_well_retention_last_success_timestamp_seconds ' "$M" && grep -q 'rows_deleted{class="zhen-conversations"} 3' "$M" &&
 	grep -q 'partition_due{class="service-health-transitions",table="service_health_transitions"} 1' "$M" &&
-	grep -q 'rows_blanked{class="zhen-confirmations"} 1' "$M" &&
+	grep -q 'rows_blanked{class="zhen-confirmations"} 2' "$M" &&
 	pass "metrics textfile written" || fail "metrics: $(cat "$M" 2>/dev/null | head -5)"
 
 # 7. Idempotent.
@@ -246,7 +249,7 @@ eq "the held run is recorded as held" \
 sq unheaded_zhen "SET session_replication_role = replica; UPDATE zhen_pending_confirmations SET decided_at = now() - interval '9 days' WHERE id = 'c000000000000002'" >/dev/null
 awk '{print} /^  - name: zhen-confirmations$/ {print "    hold: true"}' "$TMP/ratified.yaml" >"$TMP/hold2.yaml"
 if job -classes "$TMP/hold2.yaml" -class zhen-confirmations >"$TMP/hold" 2>&1; then pass "held blank run exits 0"; else fail "held blank run"; sed 's/^/    /' "$TMP/hold" | tail -4; fi
-eq "a held class blanks nothing" "$(bodies)" "blank,queued-body-2,queued-body-3"
+eq "a held class blanks nothing" "$(bodies)" "blank,queued-body-2,blank"
 refused "a dry run that says it blanked" rr unheaded_ops "INSERT INTO retention_runs (run_id, class, action, dry_run, host, started_at, finished_at, blanked)
 	VALUES ('00000000000000ff', 'x', 'blank-function', true, 'qa', now(), now(), 1)"
 

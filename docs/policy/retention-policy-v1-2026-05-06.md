@@ -934,7 +934,7 @@ ratified, and the job refuses a live run while that file says
 |---|---|---|---|---|---|
 | `zhen-conversations` | `zhen_conversations` (app) | 90 d | none: operator-typed text | purge | §3.9 of this policy. The sprint plan drafted 180 d. |
 | `zhen-captures` | `zhen_captures` + labels (app) | 180 d unless promoted; quarantined at once | none | purge through `zhen_captures_purge()` | Migration 033's insert trigger fixes 180 d; a different age is a migration first. The plan drafted 365 d. |
-| `zhen-confirmations` | `zhen_pending_confirmations`, decided rows (zhen) | 7 d after `decided_at` | none | blank: the row, its summary and its hash stay, the `call` text goes, through `zhen_confirm_blank()` (057); never a pending row, never a decision under one day old | Migration 031's promise; Stevie's ruling 2026-11-24. |
+| `zhen-confirmations` | `zhen_pending_confirmations`, decided rows (zhen) | 7 d after `decided_at` | none | first a pending row past `expires_at` lapses to `expired`, dated at `expires_at` (060); then blank: the row, its summary and its hash stay, the `call` text goes, through `zhen_confirm_blank()` (057); never a pending row, never a decision under one day old | Migration 031's promise; Stevie's rulings 2026-11-24. |
 | `kanban-soft-deleted` | `kanban_tasks` with `deleted_at` set (app) | 90 d after `deleted_at` | `retention_archive`, redacted | archive, then purge; a card any `zhen_agent_runs` row names is kept and counted as held | ADR-011 Q4 amendment (Step 40). |
 | `retention-archive` | `retention_archive` (ops) | 365 d | none | purge | §3.4's "1 year archive". |
 | `llm-requests` | `llm_requests` (ops) | 90 d | 1 y | partition check: rows are never deleted (030's trigger) | Plan draft. |

@@ -39,6 +39,10 @@ type target struct {
 	// blank-function: blanks one batch ($1 the cutoff, $2 the batch size)
 	// and returns the number of rows blanked.
 	blankFn string
+	// blank-function: marks lapsed rows decided ($1 the batch size) before the
+	// blank, and the count of rows waiting for it. A dry run only counts.
+	expireFn    string
+	expireCount string
 	// heldCards: count and held take the cards a Zhen run names as $2, the
 	// archive batch as $3 (read from unheaded_zhen first, heldCards in
 	// run.go): one database per statement (ADR-149).
@@ -98,9 +102,13 @@ var targets = map[string]target{
 	"zhen_pending_confirmations": {
 		db:      dbZhen,
 		actions: []string{actionBlankFunction},
+		// A pending row past expires_at counts from that moment (060).
 		count: `SELECT count(*) FROM zhen_pending_confirmations
-		         WHERE call_blanked_at IS NULL AND status <> 'pending' AND decided_at < $1`,
-		blankFn: `SELECT zhen_confirm_blank($1, $2)`,
+		         WHERE call_blanked_at IS NULL
+		           AND ((status <> 'pending' AND decided_at < $1) OR (status = 'pending' AND expires_at < $1))`,
+		expireCount: `SELECT count(*) FROM zhen_pending_confirmations WHERE status = 'pending' AND expires_at <= now()`,
+		expireFn:    `SELECT zhen_confirm_expire($1)`,
+		blankFn:     `SELECT zhen_confirm_blank($1, $2)`,
 	},
 	// The archive's own age (policy §3.4: one year).
 	"retention_archive": {
