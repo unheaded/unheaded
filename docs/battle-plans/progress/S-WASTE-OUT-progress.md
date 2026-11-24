@@ -412,3 +412,4 @@ No row is worse than its before because of a change this plan made; nothing is r
 - **W-03, W-06 and W-12:** closed as recorded above, missed with their causes. No rework.
 - **W-17:** closed. Akira goes from 0.1 to 0.25 CPU and from 64 to 96 MiB (`GOMEMLIMIT` 54 to 81 MiB); recreated on west 2026-11-24 about 04:59Z, same image. No reading after it yet.
 - **W-30:** cache hits are judged by the hour (1.000, met). I/O pressure (20.9%) is to be read again on a quiet hour.
+- **W-30, the quiet hour (2026-11-24 06:43Z to 07:43Z, load average 0.5 at the end):** Postgres `io.pressure` some 7.53 s in 3,600 s = 19.4% of 38.8 s an hour. Bar 20%: **met, by 0.6 points** (20.9% before). One reading; the two are within a second of each other, so the figure sits on its bar rather than clear of it.
