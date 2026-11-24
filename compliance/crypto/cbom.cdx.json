@@ -4371,6 +4371,47 @@
     },
     {
       "type": "cryptographic-asset",
+      "bom-ref": "services/shield/pqc_verify.go:14:sig-import",
+      "name": "PQC helpers (unheaded/pkg/crypto/pqc)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature"
+        }
+      },
+      "properties": [
+        {
+          "name": "unheaded:cnsa2",
+          "value": "no"
+        },
+        {
+          "name": "unheaded:detail",
+          "value": "no ML-DSA/ML-KEM/SLH-DSA operation referenced here"
+        },
+        {
+          "name": "unheaded:link-state",
+          "value": "enabled"
+        },
+        {
+          "name": "unheaded:owner",
+          "value": "first-party"
+        },
+        {
+          "name": "unheaded:pq-status",
+          "value": "n/a"
+        },
+        {
+          "name": "unheaded:scanner",
+          "value": "go"
+        },
+        {
+          "name": "unheaded:source",
+          "value": "services/shield/pqc_verify.go:14"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
       "bom-ref": "services/wotan/cmd/wotan/tls.go:17:tls-config",
       "name": "TLS config",
       "cryptoProperties": {

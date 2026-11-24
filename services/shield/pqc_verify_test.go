@@ -7,6 +7,8 @@ import (
 	"crypto/sha256"
 	"testing"
 	"time"
+
+	"unheaded/pkg/crypto/pqc"
 )
 
 func newTestVerifier() *PQCVerifier {
@@ -261,5 +263,61 @@ func TestVerificationStepString(t *testing.T) {
 		if got := tt.step.String(); got != tt.want {
 			t.Errorf("Step(%d).String() = %q, want %q", tt.step, got, tt.want)
 		}
+	}
+}
+
+// TestStep4KeyAndSignatureAlgorithm: the key entry must name the signature's
+// algorithm and parameter set; the verify function never sees a mix.
+func TestStep4KeyAndSignatureAlgorithm(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		algo, set uint8
+	}{
+		{"another algorithm", 0x01, 0x01},
+		{"another parameter set", 0x02, 0x02},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v := NewPQCVerifier()
+			called := false
+			v.SetCryptoVerify(func(uint8, []byte, []byte, []byte) (bool, error) { called = true; return true, nil })
+			sig, key := loadTestData(v)
+			key.AlgoID, key.ParamSet = tc.algo, tc.set
+			r := v.Verify(makePacket(sig))
+			if r.Passed || r.FailStep != StepAlgoCompliance || called {
+				t.Fatalf("passed %v at %s, verify called %v", r.Passed, r.FailStep, called)
+			}
+		})
+	}
+}
+
+// TestNoVerifyFunctionIsNotAPass: without SetCryptoVerify the signature is
+// really verified, under the packet context.
+func TestNoVerifyFunctionIsNotAPass(t *testing.T) {
+	v := NewPQCVerifier()
+	sig, key := loadTestData(v)
+	if r := v.Verify(makePacket(sig)); r.Passed || r.FailStep != StepCryptoVerify {
+		t.Fatalf("a made-up signature: passed %v at %s", r.Passed, r.FailStep)
+	}
+	_, signer, err := pqc.GenerateMLDSAKeyPair(pqc.MLDSA65)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkt := makePacket(sig)
+	sig.ParamSet, key.ParamSet = uint8(pqc.MLDSA65), uint8(pqc.MLDSA65)
+	key.PublicKey = signer.PublicKey()
+	if sig.Signature, err = pqc.SignPacket(signer, pkt.PseudoHeader); err != nil {
+		t.Fatal(err)
+	}
+	pkt.HashPfx = pqc.HashPrefix(sig.Signature)
+	if r := v.Verify(pkt); !r.Passed {
+		t.Fatalf("a real signature fails at %s: %s", r.FailStep, r.FailMsg)
+	}
+	// The same key, without the packet context.
+	if sig.Signature, err = signer.Sign(pkt.PseudoHeader); err != nil {
+		t.Fatal(err)
+	}
+	pkt.HashPfx, pkt.SeqNum = pqc.HashPrefix(sig.Signature), pkt.SeqNum+1
+	if r := v.Verify(pkt); r.Passed || r.FailStep != StepCryptoVerify {
+		t.Fatalf("a signature of another purpose: passed %v at %s", r.Passed, r.FailStep)
 	}
 }

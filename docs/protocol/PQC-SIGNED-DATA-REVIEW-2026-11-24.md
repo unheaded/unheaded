@@ -48,3 +48,18 @@ The draft's signature is verified once per flow (§8.1), and later packets use t
 ## Not checked
 
 The other draft's use of the maps, the Wotan state keys, KEM sections, and any third-party implementation. The FIPS 206 text was not read.
+
+## Correction, 2026-11-24 (after the ruling)
+
+The text above was read from `draft-bellis-unheaded-pqc-authentication-01.md`. That file says at its top that it is stale and that the `.xml` beside it is authoritative. I missed it, and Stevie ruled "as the review says" (third list, 5) on two points that the `.xml` does not bear out:
+
+| Point | What I wrote | The `.xml` |
+|---|---|---|
+| Layout of the value | the draft has 24/24/16/32 bits in 12 octets | one field on the wire: a 32-bit SigRef in Monad 0x0E-0x11. KeyRef (32 bits), HashPfx (16) and SeqNum (32) are fields of the Sophia signature entry, in no packet. The Monad has four scratch octets, so twelve do not fit |
+| Replay sentence | `-02` must correct it | already corrected on 2026-11-18: the signature authenticates a flow, SeqNum numbers signatures, and there is no per-packet replay protection |
+
+What holds against the `.xml`: the 44 octets (its text says 52, its fields add up to 44), `algo_id` through the context string, and the comparison of the two `algo_id`s. Those are built: `pkg/crypto/pqc/packet.go`, `services/shield/pqc_verify.go`.
+
+Not built, for a new ruling: the code's `PQCValue` (Go `pkg/monad/pqc_value.go`, Rust `ebpf/pqc-common`) has no counterpart in the draft, and the verifier's sliding replay window treats SeqNum as a packet number, where the draft passes any value that is not below the flow's last.
+
+Found while building: the verifier passed step 5 when no verify function was set. It now verifies for real in that case.

@@ -33,8 +33,8 @@ var ErrFlowLabel = errors.New("monad: flow label does not fit 20 bits")
 //	Octet 38-39: destination port (0 when the transport has none)
 //	Octet 40-43: SeqNum
 //
-// Not covered: the PQC value and the algorithm's identifier. Whether -02
-// covers them is open (Stevie, 2026-11-24: review first).
+// The algorithm's identifier is bound through the signature's context string
+// (pqc.SignPacket, Stevie 2026-11-24). SigRef and KeyRef are not covered.
 type PseudoHeader struct {
 	SrcIP     [16]byte
 	DstIP     [16]byte
