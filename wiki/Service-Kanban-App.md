@@ -45,6 +45,19 @@ A fresh Well gets the 65 Genesis cards (milestones, armor, services, tech debt, 
 
 kanban-app itself carries no cards (until 2026-10-23 it seeded an empty store from a hardcoded list and invented the dates at startup). Without the Well it waits, read-only: the task routes answer 503 `{"error":"the Well is unavailable"}`, `/health` says `"well":"waiting"`, and it retries every 1 s, doubling to 30 s; the cards load when the Well answers. A card that arrives on Wotan meanwhile is not shown: it waits in a queue of at most 256 (`/health` `well_queued`) and goes on the board once the Well has saved it; past 256 it is refused. One Well gate per process: when Wotan is late at start the standalone fallback keeps it. A Well that answers without kanban's migrations stops it, as before. The SQLite fallback of 2026-10-28 is gone (ADR-147 Phase 16): it split the board into a second copy whenever the Well was slow at start. `KANBAN_GENESIS_FILE` now seeds only the tests' SQLite fixture.
 
+## Behind a path
+
+A proxy may serve the board under a path and strip it (Traefik's `stripPrefix`). Set `KANBAN_BASE_PATH` to that path, for example `/kanban`: a leading slash, no trailing one; anything else and the board does not start. Empty, the default, is the root.
+
+The page's URLs are all relative to its `<base>`. It is the configured path when the proxy names exactly that path in `X-Forwarded-Prefix`, and `/` otherwise, so the board works at its own port as well. `auth.js` (`pkg/bff`) calls the login routes under the path it was loaded from.
+
+Before you publish such a route:
+
+- **Serve it over TLS.** Over plain HTTP the login form sends the password in the clear, and the browser refuses the `__Host-` session cookie.
+- **The proxy becomes every caller's address.** The board reads the peer address only. With `AUTH_ANONYMOUS_FROM` set, a proxy inside those networks opens `/api` and `/metrics` to everyone it serves. The request limit and the login limits are then shared by all of its users.
+
+In this repository's compose file Traefik does not strip `/kanban`, and its `web` entry is plain HTTP: the route answers 404.
+
 ## Hardening
 
 Per-IP token bucket (120 req/min, burst 30), 1 MB request limit, strict field validation, restrictive CORS, CSP and frame headers, `X-Request-ID` on every request. Code: `main.go` (handlers), `runbooks.go` (runbooks, progress, agent runs), `middleware.go`, `pgstore.go` (The Well), `well_wait.go` (waiting for it), `store.go` (the store interface), `timeline.go`, `wotan.go`; front end in `static/` (embedded in the binary; `kanban/` at the repo root is an older scaffold).

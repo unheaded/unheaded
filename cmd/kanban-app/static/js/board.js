@@ -151,7 +151,7 @@ const Board = (function() {
             let source = 'tasks';
 
             try {
-                const timelineResponse = await fetch('/api/v1/timeline/cards');
+                const timelineResponse = await fetch('api/v1/timeline/cards');
                 if (timelineResponse.ok) {
                     const timelineData = await timelineResponse.json();
                     if (timelineData.tasks && timelineData.tasks.length > 0) {
