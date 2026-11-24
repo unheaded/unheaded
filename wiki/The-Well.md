@@ -51,7 +51,7 @@ PUBLIC has no CONNECT or TEMP anywhere: a role reaches only the databases it is 
 
 ## Retention
 
-One job, `well-retention` (`cmd/well-retention`, package `unheaded-well-retention`, unit + weekly timer Sunday 04:10 as account `unheaded-well-retention`), logs in as `retention_runner` and applies `compliance/retention/classes.yaml` (installed as the conffile `/etc/unheaded/well/retention-classes.yaml`). The ages are a proposal until Stevie ratifies them (E-C): policy table in `docs/policy/retention-policy-v1-2026-05-06.md` §11. Until then the file says `ratified: false`, a live run exits 2, and the timer is not enabled.
+One job, `well-retention` (`cmd/well-retention`, package `unheaded-well-retention`, unit + weekly timer Sunday 04:10 as account `unheaded-well-retention`), logs in as `retention_runner` and applies `compliance/retention/classes.yaml` (installed as the conffile `/etc/unheaded/well/retention-classes.yaml`). The ages are in the policy table in `docs/policy/retention-policy-v1-2026-05-06.md` §11. The file ships with `ratified: false`: a live run then exits 2, and the timer is not enabled until a deployment ratifies its ages (on west: 2026-11-24). `service_health_transitions` is partitioned by month (061): the job names a month that is past its age, and a person detaches and archives it.
 
 | Class | Table | Age | What happens |
 |---|---|---|---|

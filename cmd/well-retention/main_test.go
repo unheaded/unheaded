@@ -254,6 +254,57 @@ func TestPartitionVerdict(t *testing.T) {
 	}
 }
 
+func TestPartitionedVerdict(t *testing.T) {
+	now := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
+	months := func(first string, n int) []partition {
+		from, err := time.Parse("2006-01", first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ps []partition
+		for range n {
+			to := from.AddDate(0, 1, 0)
+			ps = append(ps, partition{Name: "t_p" + from.Format("200601"), To: to})
+			from = to
+		}
+		return ps
+	}
+	cases := []struct {
+		name     string
+		parts    []partition
+		stray    bool
+		rows     int64
+		days     int
+		due      bool
+		contains string
+	}{
+		{"months ahead, none past", months("2026-10", 15), false, 144, 90, false, ""},
+		{"size does not matter once partitioned", months("2026-10", 15), false, 2_000_000, 90, false, ""},
+		{"89 days ahead", []partition{{"t_p202601", now.Add(89 * day)}}, false, 1, 90, true, "t_p202601"},
+		{"exactly 90 days ahead", []partition{{"t_p202601", now.Add(90 * day)}}, false, 1, 90, false, ""},
+		{"a row in the default partition", months("2026-10", 15), true, 1, 90, true, "default"},
+		{"a month wholly past the age", months("2026-07", 18), false, 1, 90, true, "t_p202607"},
+		{"the month not wholly past", months("2026-09", 16), false, 1, 90, false, ""},
+		{"no age: nothing is past", months("2020-01", 96), false, 1, 0, false, ""},
+		{"no partitions at all", nil, false, 0, 90, true, "no partitions"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			v := partitionedVerdict(now, c.rows, 1<<40, nil, c.days, c.parts, c.stray)
+			if v.Due != c.due || !strings.Contains(v.Reason, c.contains) {
+				t.Fatalf("due = %v (%s), want %v naming %q", v.Due, v.Reason, c.due, c.contains)
+			}
+			if !v.Partitioned || v.PartitionBy != nil {
+				t.Fatalf("verdict %+v", v)
+			}
+		})
+	}
+	v := partitionedVerdict(now, 1, 1, nil, 90, months("2026-06", 18), false)
+	if len(v.Past) != 2 || v.Past[0] != "t_p202606" || v.Past[1] != "t_p202607" {
+		t.Fatalf("past = %v", v.Past)
+	}
+}
+
 func TestRedactRow(t *testing.T) {
 	key := "sk-ant-" + strings.Repeat("a1", 12)
 	row := map[string]any{

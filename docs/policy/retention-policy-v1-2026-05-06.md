@@ -938,7 +938,7 @@ ratified, and the job refuses a live run while that file says
 | `kanban-soft-deleted` | `kanban_tasks` with `deleted_at` set (app) | 90 d after `deleted_at` | `retention_archive`, redacted | archive, then purge; a card any `zhen_agent_runs` row names is kept and counted as held | ADR-011 Q4 amendment (Step 40). |
 | `retention-archive` | `retention_archive` (ops) | 365 d | none | purge | §3.4's "1 year archive". |
 | `llm-requests` | `llm_requests` (ops) | 90 d | 1 y | partition check: rows are never deleted (030's trigger) | Plan draft. |
-| `service-health-transitions` | `service_health_transitions` (ops) | 90 d | 1 y | partition check (015's trigger) | §3.8.2. The plan drafted 365 d. |
+| `service-health-transitions` | `service_health_transitions` (ops) | 90 d; by month since 061, so a row stays 90 to 121 days | 1 y | partition check (015's trigger); a whole month past the age is named for a person to detach and archive | §3.8.2. The plan drafted 365 d. |
 | `audit-events` | `audit_events` (ops) | 90 d | 1 y | partition check; this job never deletes audit rows | §3.4, §3.8.2. |
 | `compliance-findings-history` | `compliance_findings_history` (ops) | 365 d | permanent | partition check | Proposed here: no earlier row. |
 | `deploy-history` | `deploy_history_transitions` (ops) | 365 d | permanent | partition check (039) | Proposed here. |
@@ -975,6 +975,11 @@ its purge; the run is recorded with action `held`.
 **Ratify by** answering E-C: the ages as drafted, or which to change. Then
 `ratified: true` in `classes.yaml` (same commit as any age change), and
 `systemctl enable --now unheaded-well-retention.timer`.
+
+**Ratified 2026-11-24 (Stevie):** the Well's ages above as they stand, on
+west: `/etc/unheaded/well/retention-classes.yaml` there says `ratified: true`
+and the timer is on. The repository's file keeps `false`: each deployment
+ratifies its own.
 
 ---
 

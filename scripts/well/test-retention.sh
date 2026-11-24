@@ -26,8 +26,8 @@
 #      kept; the card is in retention_archive with the email and key
 #      redacted, then deleted; the card a run names, the recent, live and
 #      archived cards, 034's Genesis cards and the run itself remain; the
-#      expired capture is gone; service-health-transitions is due for
-#      partitions; metrics written;
+#      expired capture is gone; service-health-transitions, by month since
+#      061, is not due; metrics written;
 #   7. a second live run deletes nothing;
 #   8. a class on hold (legal hold) deletes nothing and records `held`;
 #   9. retention_runs is append-only for the owner; ops_reader reads the
@@ -220,13 +220,13 @@ eq "the lapsed row is expired, dated at expires_at" \
 eq "the run records the lapse" "$(sq unheaded_ops "SELECT detail->>'lapsed' FROM retention_runs WHERE NOT dry_run AND class = 'zhen-confirmations'")" 1
 eq "live run row: blanked, not deleted" \
 	"$(sq unheaded_ops "SELECT action, eligible, deleted, blanked FROM retention_runs WHERE NOT dry_run AND class = 'zhen-confirmations'")" "blank-function|2|0|2"
-eq "service-health-transitions is due for partitions" \
-	"$(sq unheaded_ops "SELECT detail->'partition'->>'due' FROM retention_runs WHERE NOT dry_run AND class = 'service-health-transitions'")" true
+eq "service-health-transitions has partitions (061) and is not due" \
+	"$(sq unheaded_ops "SELECT detail->'partition'->>'due' FROM retention_runs WHERE NOT dry_run AND class = 'service-health-transitions'")" false
 eq "audit-events (empty) is not due" \
 	"$(sq unheaded_ops "SELECT detail->'partition'->>'due' FROM retention_runs WHERE NOT dry_run AND class = 'audit-events'")" false
 M="$TMP/metrics/well_retention.prom"
 grep -q '^unheaded_well_retention_last_success_timestamp_seconds ' "$M" && grep -q 'rows_deleted{class="zhen-conversations"} 3' "$M" &&
-	grep -q 'partition_due{class="service-health-transitions",table="service_health_transitions"} 1' "$M" &&
+	grep -q 'partition_due{class="service-health-transitions",table="service_health_transitions"} 0' "$M" &&
 	grep -q 'rows_blanked{class="zhen-confirmations"} 2' "$M" &&
 	pass "metrics textfile written" || fail "metrics: $(cat "$M" 2>/dev/null | head -5)"
 
