@@ -447,3 +447,31 @@ func TestTLSServerName_HTTPSWithSystemRoots(t *testing.T) {
 		t.Fatalf("key exchange groups %v, want the Strict profile's %v", cfg.CurvePreferences, pqtls.StrictKEX())
 	}
 }
+
+// certIP accepts exactly the addresses net.ParseIP did: no zone (a
+// certificate carries none, and TLS would verify a name with one against
+// nothing), no port, no brackets; an IPv4-mapped address counts as IPv4.
+func TestCertIP(t *testing.T) {
+	for name, want := range map[string]struct{ ok, v6 bool }{
+		"10.0.0.1":          {true, false},
+		"fd00:dead:beef::1": {true, true},
+		"::1":               {true, true},
+		"::ffff:10.0.0.1":   {true, false},
+		"fe80::1%eth0":      {false, false},
+		"[::1]":             {false, false},
+		"::1:80:":           {false, false},
+		"10.0.0.1:80":       {false, false},
+		"010.0.0.1":         {false, false},
+		"10.0.0":            {false, false},
+		"wotan":             {false, false},
+		"":                  {false, false},
+	} {
+		v6, ok := certIP(name)
+		if ok != want.ok || v6 != want.v6 {
+			t.Errorf("certIP(%q) = v6 %v, ok %v; want %v, %v", name, v6, ok, want.v6, want.ok)
+		}
+		if ip := net.ParseIP(name); (ip != nil) != ok || ok && (ip.To4() == nil) != v6 {
+			t.Errorf("certIP(%q) disagrees with net.ParseIP (%v)", name, ip)
+		}
+	}
+}
