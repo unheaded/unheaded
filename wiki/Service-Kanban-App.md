@@ -56,7 +56,7 @@ Before you publish such a route:
 - **Serve it over TLS.** Over plain HTTP the login form sends the password in the clear, and the browser refuses the `__Host-` session cookie.
 - **The proxy becomes every caller's address.** The board reads the peer address only. With `AUTH_ANONYMOUS_FROM` set, a proxy inside those networks opens `/api` and `/metrics` to everyone it serves. The request limit and the login limits are then shared by all of its users.
 
-In this repository's compose file Traefik does not strip `/kanban`, and its `web` entry is plain HTTP: the route answers 404.
+This repository's Traefik has no route to the board: its `web` entry is plain HTTP. The board is on its own port, 20001.
 
 ## Hardening
 
