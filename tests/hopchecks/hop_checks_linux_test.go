@@ -44,7 +44,9 @@ const (
 
 	// CONFIG and STATS keys, from ADR-125 and the plan's Appendix E.
 	cfgHopID         = 0
+	cfgMaxHops       = 3
 	cfgCheckMode     = 4
+	statHopLimit     = 5
 	statChecksRun    = 15
 	statChecksFailed = 16
 	statChecksEnf    = 17
@@ -476,5 +478,48 @@ func TestDefaultObjectRefusesEnforce(t *testing.T) {
 	}
 	if n == 0 {
 		t.Fatal("no enforce rows to run on the default object")
+	}
+}
+
+// TestHopLimitDrops: CONFIG key 3 set, a packet at or above the limit is
+// dropped with one ANOMALY, on the default object too; unset, nothing is
+// (Stevie's ruling 2026-11-24).
+func TestHopLimitDrops(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		limit   uint64
+		hops    byte
+		verdict uint32
+		counted uint64
+	}{
+		{"below", 3, 2, xdpPass, 0},
+		{"at", 3, 3, xdpDrop, 1},
+		{"above", 3, 200, xdpDrop, 1},
+		{"unset", 0, 255, xdpPass, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l := newLab(t, objPath())
+			if c.limit > 0 {
+				l.config(cfgMaxHops, c.limit)
+			}
+			in := frame(t, 0, map[int]byte{offHopCount: c.hops})
+			out := make([]byte, len(in))
+			verdict, err := l.coll.Programs["hop_xdp"].Run(&ebpf.RunOptions{Data: in, DataOut: out})
+			if err != nil {
+				t.Fatalf("test run: %v", err)
+			}
+			if verdict != c.verdict {
+				t.Errorf("verdict = %d, want %d", verdict, c.verdict)
+			}
+			if got := l.stat(statHopLimit); got != c.counted {
+				t.Errorf("hop_limit_exceeded = %d, want %d", got, c.counted)
+			}
+			if c.verdict != xdpDrop {
+				return
+			}
+			if evs := l.events(); !bytes.Equal(evs, []byte{eventAnomaly}) {
+				t.Errorf("events = %v, want one ANOMALY", evs)
+			}
+		})
 	}
 }

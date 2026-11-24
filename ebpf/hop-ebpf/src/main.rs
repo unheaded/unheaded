@@ -72,7 +72,7 @@ static CIRCUIT_ERRORS: HashMap<u16, u32> = HashMap::with_max_entries(65_536, 0);
 /// | 0   | hop_id (this node's identifier)    | 0       |
 /// | 1   | sample_divisor (flow_label % N)    | 0 = all |
 /// | 2   | circuit_threshold (errors→OPEN)    | 0 = off |
-/// | 3   | max_hops (reject above this)       | 0 = off |
+/// | 3   | max_hops (drop at or above this)    | 0 = off |
 /// | 4   | check mode (ADR-125): 1 observe, 2 enforce | 0 = off |
 #[map]
 static CONFIG: HashMap<u32, u64> = HashMap::with_max_entries(16, 0);
@@ -343,7 +343,9 @@ fn try_hop_xdp(ctx: &XdpContext) -> Result<u32, ()> {
         increment_stat(STAT_HOP_LIMIT_EXCEEDED);
         let hop_id = cfg(CFG_HOP_ID) as u8;
         emit_event(EventType::Anomaly as u8, hop_id, flow_label, &monad);
-        return Ok(xdp_action::XDP_PASS);
+        // A configured limit ends a loop here (Stevie's ruling 2026-11-24);
+        // unset (0) it stops nothing, which is the default.
+        return Ok(xdp_action::XDP_DROP);
     }
 
     // ── Hop Checks (ADR-125) ──────────────────────────────────────────────────
