@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The honeypot (ADR-153, wiki/Tripwire.md). No capability: ports below 1024
+# reach it by the redirects of unheaded-nft-table@honeypot, which also drops
+# every connection this account would start.
+# Install: wiki/Tripwire.md (users first: deploy/sysusers.d/unheaded.conf).
+
+[Unit]
+Description=Unheaded honeypot (decoy ports)
+Documentation=https://github.com/unheaded/unheaded/blob/develop/docs/adr/ADR-153-east-tripwire-honeypot-and-traffic-watch.md
+After=network.target unheaded-nft-table@honeypot.service
+Requires=unheaded-nft-table@honeypot.service
+ConditionPathExists=/etc/unheaded/honeypot.yaml
+# ADR-147 (SS3): keep restarting through the 15-minute boot window, then stay failed.
+StartLimitIntervalSec=30min
+StartLimitBurst=90
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/honeypot serve -config /etc/unheaded/honeypot.yaml
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=15s
+
+User=unheaded-honeypot
+Group=unheaded-honeypot
+UMask=0077
+StateDirectory=unheaded/honeypot
+StateDirectoryMode=0700
+Slice=unheaded-host.slice
+
+# What a stranger can make it use, whatever its own limits say.
+MemoryHigh=112M
+MemoryMax=128M
+MemorySwapMax=0
+Environment=GOMEMLIMIT=96MiB
+TasksMax=64
+LimitNOFILE=1024
+CPUQuota=50%
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+# It runs no program, ever.
+NoExecPaths=/
+ExecPaths=/usr/local/sbin/honeypot
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @reboot @module @swap
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

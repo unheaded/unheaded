@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The honeypot's defaults (ADR-153, wiki/Tripwire.md). Every key is optional:
+# an empty file gives exactly these values. `honeypot check` says what a file
+# means before it is used.
+
+# Addresses the decoys listen on. [] is every address. They need not exist
+# yet when the honeypot starts.
+listen: ["192.168.13.1", "fd00:dead:beef::2"]
+
+# /metrics, and nothing else. "" turns it off.
+metrics_listen: "[fd00:dead:beef::2]:19150"
+
+# The honeypot has no capability, so it cannot hold a port below 1024: it
+# serves port p on internal_port_base + p and its nft table redirects.
+internal_port_base: 42000
+
+limits:
+  max_conns: 64              # open at once, all decoys together
+  max_conns_per_source: 4    # open at once from one address
+  new_conns_per_second: 20   # per address, held by the nft table
+  read_timeout: 10s          # the whole life of a connection
+  read_bytes: 4096           # read at most this much
+  log_bytes: 256             # log at most this much of it, escaped
+
+# The SSH decoy's host key and the key of the password HMACs, both made at
+# the first start, 0600.
+state_dir: /var/lib/unheaded/honeypot
+
+# kind: ssh (a real handshake that never lets anyone in), banner (sends the
+# banner, then reads), http (one fixed 401), silent (accepts and reads).
+# enabled: false switches a decoy off; port: moves it. Names and ports are
+# unique. A port something real already holds is reported and never taken.
+decoys:
+  - {name: ssh,      kind: ssh,    port: 2222, banner: "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.5"}
+  - {name: telnet,   kind: banner, port: 23,   banner: "\r\nUbuntu 24.04 LTS\r\nlogin: "}
+  - {name: http,     kind: http,   port: 80}
+  - {name: http-alt, kind: http,   port: 8080}
+  - {name: smb,      kind: silent, port: 445}
+  - {name: rdp,      kind: silent, port: 3389}
+  - {name: postgres, kind: silent, port: 5432}
+  - {name: redis,    kind: banner, port: 6379, banner: "-NOAUTH Authentication required.\r\n"}

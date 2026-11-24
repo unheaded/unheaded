@@ -1,0 +1,39 @@
+# Made by `honeypot render-nft` (ADR-153). Do not edit.
+table inet unheaded_honeypot
+delete table inet unheaded_honeypot
+table inet unheaded_honeypot {
+	set decoy_ports {
+		type inet_service
+		elements = { 2222, 3389, 5432, 6379, 8080, 42023, 42080, 42445 }
+	}
+	set rate4 {
+		type ipv4_addr
+		size 4096
+		flags dynamic,timeout
+		timeout 1m
+	}
+	set rate6 {
+		type ipv6_addr
+		size 4096
+		flags dynamic,timeout
+		timeout 1m
+	}
+	chain prerouting {
+		type nat hook prerouting priority dstnat; policy accept;
+		ip daddr { 192.168.13.1 } tcp dport 23 redirect to :42023
+		ip daddr { 192.168.13.1 } tcp dport 80 redirect to :42080
+		ip daddr { 192.168.13.1 } tcp dport 445 redirect to :42445
+		ip6 daddr { fd00:dead:beef::2 } tcp dport 23 redirect to :42023
+		ip6 daddr { fd00:dead:beef::2 } tcp dport 80 redirect to :42080
+		ip6 daddr { fd00:dead:beef::2 } tcp dport 445 redirect to :42445
+	}
+	chain input {
+		type filter hook input priority filter; policy accept;
+		tcp dport @decoy_ports ct state new update @rate4 { ip saddr limit rate over 20/second burst 20 packets } counter drop
+		tcp dport @decoy_ports ct state new update @rate6 { ip6 saddr limit rate over 20/second burst 20 packets } counter drop
+	}
+	chain output {
+		type filter hook output priority filter; policy accept;
+		meta skuid "unheaded-honeypot" ct state new counter drop
+	}
+}

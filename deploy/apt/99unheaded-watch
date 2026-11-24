@@ -1,0 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// apt opens the traffic watch's apt window before it fetches (ADR-153).
+// "|| true": the watch must never break apt.
+APT::Update::Pre-Invoke { "/usr/local/sbin/unheaded-watch open apt >/dev/null 2>&1 || true"; };
+DPkg::Pre-Invoke { "/usr/local/sbin/unheaded-watch open apt >/dev/null 2>&1 || true"; };

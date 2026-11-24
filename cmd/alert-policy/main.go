@@ -17,6 +17,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"flag"
 	"fmt"
@@ -25,6 +26,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -69,6 +71,11 @@ type Policy struct {
 		// once anyway. The mailer alone acts on them.
 		Delivery  string   `yaml:"delivery,omitempty"`
 		Immediate []string `yaml:"immediate,omitempty"`
+		// ImmediateGroupWait and ImmediateGroupInterval shape the route the
+		// immediate pages share (ADR-153 R5): how long a burst gathers into
+		// one mail, and how long until the next. Defaults 10s and 1m.
+		ImmediateGroupWait     string `yaml:"immediate_group_wait,omitempty"`
+		ImmediateGroupInterval string `yaml:"immediate_group_interval,omitempty"`
 	} `yaml:"mailer"`
 	Page struct {
 		GroupWait      string `yaml:"group_wait"`
@@ -225,6 +232,14 @@ func (p *Policy) validate() []error {
 		}
 		if !paged {
 			bad("mailer.immediate: %s is not promoted with urgency page, so it never reaches the mailer as one (add it under promote: first)", n)
+		}
+	}
+	for _, w := range []struct{ key, v string }{{"immediate_group_wait", p.Mailer.ImmediateGroupWait}, {"immediate_group_interval", p.Mailer.ImmediateGroupInterval}} {
+		if w.v == "" {
+			continue
+		}
+		if d, err := time.ParseDuration(w.v); err != nil || d < time.Second || d > 10*time.Minute {
+			bad("mailer.%s %q: want 1s to 10m", w.key, w.v)
 		}
 	}
 	if !clockRE.MatchString(p.Mailer.DigestAt) {
@@ -463,7 +478,26 @@ func renderAlertmanager(p *Policy) ([]byte, error) {
 	var intervals []amTimeInterval
 	promos := append([]Promotion(nil), p.Promote...)
 	sort.Slice(promos, func(i, j int) bool { return promos[i].Alert < promos[j].Alert })
+	// The immediate pages share one route, ahead of the others: one mail per
+	// burst, without the page route's wait. A snoozed one keeps its own,
+	// muted route.
+	var immediate []string
 	for _, pr := range promos {
+		if pr.Urgency == "page" && pr.SnoozeUntil == "" && slices.Contains(p.Mailer.Immediate, pr.Alert) {
+			immediate = append(immediate, pr.Alert)
+		}
+	}
+	if len(immediate) > 0 {
+		r := page
+		r.Matchers = []string{fmt.Sprintf("alertname=~%q", strings.Join(immediate, "|")), `urgency="none"`}
+		r.GroupWait = cmp.Or(p.Mailer.ImmediateGroupWait, "10s")
+		r.GroupInterval = cmp.Or(p.Mailer.ImmediateGroupInterval, "1m")
+		routes = append(routes, r)
+	}
+	for _, pr := range promos {
+		if slices.Contains(immediate, pr.Alert) {
+			continue
+		}
 		r := ticket
 		if pr.Urgency == "page" {
 			r = page
