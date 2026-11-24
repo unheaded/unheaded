@@ -159,21 +159,21 @@ renew with `--renew`).
 
 | Client | Role | Pool |
 |---|---|---|
-| kanban-app (`pkg/database`) | app_kanban | 10 |
+| kanban-app (`pkg/database`, `WELL_MAX_OPEN_CONNS`) | app_kanban | 7 |
 | timeguru (`pkg/database`, capped in `connectWell`; migration 050) | app_timeguru | 2 |
-| dashboard-backend (`pkg/database`) | ops_writer | 10 |
+| dashboard-backend (`pkg/database`, `WELL_MAX_OPEN_CONNS`) | ops_writer | 7 |
 | zhen-agentd (kanban + action stores) | `WELL_DSN` | 2 x 5 |
 | Huginn (one per database) | huginn_reader | 3 (role limit 3) |
 | db-backup.sh / restore drill | well_backup | 3 (role limit 3) |
 | well-migrate | superuser | 2 |
 | well-retention (weekly; one per database) | retention_runner | 2 (role limit 4) |
 | compliance-evidence, zhen python, psql | various | ~4 |
-| **Total** | | **46 of 47** |
+| **Total** | | **40 of 47** |
 
 A new pooled client means a new row here first; PgBouncer only when the
 sum no longer fits.
 
-**Not in the total, and they do not fit it (2026-11-21).** A login front
+**Not in the total; they fit it.** A login front
 that runs with `AUTH_SESSION_STORE=well` (ADR-114 N5; nothing shipped sets
 it) opens a pool of its own for sessions:
 
@@ -183,11 +183,13 @@ it) opens a pool of its own for sessions:
 | kanban-app sessions | bff_kanban_app | 2 (role limit 3) |
 | wiki-server sessions | bff_wiki_server | 2 (role limit 3) |
 
-All three on would make the sum 52 of 47. Before the first is switched
-on, make room: kanban-app's and dashboard-backend's pools of 10 are
-ceilings far above what they use, and lowering each to 7 fits all three; or
-raise `max_connections` in `db/postgresql.conf` (a restart of the Well).
-Which is not decided here.
+All three on make the sum 46 of 47. Until 2026-11-24 kanban-app's and
+dashboard-backend's pools were 10 each and the sum was 52; Stevie lowered
+both to 7. `pkg/database` reads `WELL_MAX_OPEN_CONNS` (1 to 100, 10 when
+unset; anything else stops the service at start). Compose sets 7 for these
+two, as `KANBAN_WELL_MAX_OPEN_CONNS` and `DASHBOARD_WELL_MAX_OPEN_CONNS` in
+the environment file. `max_connections` itself is in `db/postgresql.conf` (a
+restart of the Well).
 
 The role limits in this table are the ledger's defaults. A deployment
 changes one with `<ROLE>_CONNECTION_LIMIT` and

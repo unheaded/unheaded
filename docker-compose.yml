@@ -1028,6 +1028,7 @@ services:
       WELL_PASSWORD: "${OPS_WRITER_PASSWORD:?set OPS_WRITER_PASSWORD in .env (credentials are not stored in this repo)}"
       WELL_DB: "unheaded_ops"
       WELL_SSLMODE: "${WELL_SSLMODE:-require}"   # pg_hba accepts TLS only (ERDA 4.2); verify-full needs the CA below
+      WELL_MAX_OPEN_CONNS: "${DASHBOARD_WELL_MAX_OPEN_CONNS:-7}"   # this pool's share of max_connections (THE_WELL_OPERATIONS.md)
       WELL_SSLROOTCERT: "${WELL_SSLROOTCERT:-}"   # /etc/unheaded/well-tls/ca.crt, mounted below
       # The compliance page reads The Well, not the fallback files (FND-007,
       # A-27): unheaded_ops as ops_reader and unheaded_config as config_reader,
@@ -1137,6 +1138,7 @@ services:
       WELL_DB: "unheaded_app"
       WELL_ZHEN_DB: "unheaded_zhen"   # Zhen's runs, read only while the module is on (ADR-149)
       WELL_SSLMODE: "${WELL_SSLMODE:-require}"   # pg_hba accepts TLS only (ERDA 4.2); verify-full needs the CA below
+      WELL_MAX_OPEN_CONNS: "${KANBAN_WELL_MAX_OPEN_CONNS:-7}"   # this pool's share of max_connections (THE_WELL_OPERATIONS.md)
       WELL_SSLROOTCERT: "${WELL_SSLROOTCERT:-}"   # /etc/unheaded/well-tls/ca.crt, mounted below
     volumes:
       - ./configs/certs/dev/kanban-app:/etc/unheaded/tls:ro   # Phase 8: this service's cert, key and the CA

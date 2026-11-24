@@ -77,7 +77,7 @@ One job, `well-retention` (`cmd/well-retention`, package `unheaded-well-retentio
 - From containers: host `postgres:5432` on the `data` network (`172.28.1.0/24`).
 - From west itself: `127.0.0.1:5432` (published to localhost only).
 - `docker exec` over the socket needs no password (root on the host already).
-- Budget: `max_connections` 50, 44 of 47 allotted. A new pooled client gets a row in the operations guide first.
+- Budget: `max_connections` 50, 40 of 47 allotted (46 with every login front's sessions on). A pool's size is `WELL_MAX_OPEN_CONNS` (10 when unset; 7 for kanban and the dashboard). A new pooled client gets a row in the operations guide first.
 
 ## Rules
 
