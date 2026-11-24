@@ -52,7 +52,7 @@ func TestRenderGolden(t *testing.T) {
 	got := rendered(t)
 	const golden = "testdata/watch.nft.golden"
 	if *update {
-		if err := os.WriteFile(golden, []byte(got), 0o644); err != nil { // #nosec G306 -- a test fixture
+		if err := os.WriteFile(golden, []byte(got), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}

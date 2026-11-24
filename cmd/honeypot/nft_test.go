@@ -21,7 +21,7 @@ func TestNftGolden(t *testing.T) {
 	got := renderNft(c)
 	const golden = "testdata/honeypot.nft.golden"
 	if *update {
-		if err := os.WriteFile(golden, []byte(got), 0o644); err != nil { // #nosec G306 -- a test fixture
+		if err := os.WriteFile(golden, []byte(got), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
