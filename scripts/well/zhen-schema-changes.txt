@@ -56,3 +56,11 @@ function-grant|zhen_confirm_blank(timestamp with time zone,integer) retention_ru
 column-grant|zhen_pending_confirmations.call_blanked_at retention_runner SELECT
 column-grant|zhen_pending_confirmations.decided_at retention_runner SELECT
 column-grant|zhen_pending_confirmations.status retention_runner SELECT
+# 059 (M-218.5): a signed approval, claimed once.
+column|zhen_pending_confirmations.approval_sig
+column|zhen_pending_confirmations.approval_signed_at
+column|zhen_pending_confirmations.exec_claimed_at
+constraint|zhen_pending_confirmations.zhen_pending_confirmations_signed_check
+column-grant|zhen_pending_confirmations.approval_sig app_zhen UPDATE
+column-grant|zhen_pending_confirmations.approval_signed_at app_zhen UPDATE
+column-grant|zhen_pending_confirmations.exec_claimed_at app_zhen UPDATE

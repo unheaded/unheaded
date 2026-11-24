@@ -24,7 +24,11 @@
 #      batches (a same-day cutoff included: the day's floor holds), keeps
 #      every other column, and reads no payload; a blanked row stays blanked
 #      and can become failed but not executed.
-#   9. pkg/claudebridge's queue store (build tag wellint) against the same
+#   9. signed approvals (059): a signature goes in with the approval only, is
+#      3309 bytes, and never changes; a claim needs a signed, approved,
+#      unblanked row, changes nothing else, and happens once; a claimed row
+#      can still become executed or failed.
+#  10. pkg/claudebridge's queue store (build tag wellint) against the same
 #      server as app_zhen on unheaded_zhen (WELL_TEST_ZHEN_DSN), and a
 #      teach_write row from the
 #      queue through zhen-claude confirm approve to a file.
@@ -193,13 +197,49 @@ refused "owner re-dates a blank" own "UPDATE zhen_pending_confirmations SET call
 refused "a blanked approval becomes executed" zh "UPDATE zhen_pending_confirmations SET status = 'executed' WHERE id = '${D}5'"
 ok "a blanked approval becomes failed" zh "UPDATE zhen_pending_confirmations SET status = 'failed' WHERE id = '${D}5'"
 
-# 9. The Go queue store against this server.
+# 9. Signed approvals (059).
+SIG="decode(repeat('ab', 3309), 'hex')"
+appr() { echo "UPDATE zhen_pending_confirmations SET status = 'approved', decided_at = now(), decided_by = 'stevie@west', approval_sig = ${2:-$SIG}, approval_signed_at = ${3:-now()} WHERE id = '$1'"; }
+claim() { echo "UPDATE zhen_pending_confirmations SET exec_claimed_at = now()${2:-} WHERE id = '$1'"; }
+F=f00000000000000
+for n in 1 2 3 4; do zh "$(row ${F}$n)" >/dev/null; done
+refused "a row born signed" zh "INSERT INTO zhen_pending_confirmations (id, expires_at, source_service, emitted_by, project_root, tool, call, call_sha256, summary, approval_sig, approval_signed_at)
+	VALUES ('${F}9', now() + interval '1 hour', 'zhen-claude', 'm', '/x', 'write_file', '{}', '$H64', 's', $SIG, now())"
+refused "a short signature" zh "$(appr ${F}1 "'\\x00'")"
+refused "a signature without its time" zh "$(appr ${F}1 "$SIG" NULL)"
+refused "a signature on a pending row" zh "UPDATE zhen_pending_confirmations SET approval_sig = $SIG, approval_signed_at = now() WHERE id = '${F}1'"
+refused "a signed denial" zh "UPDATE zhen_pending_confirmations SET status = 'denied', decided_at = now(), approval_sig = $SIG, approval_signed_at = now() WHERE id = '${F}1'"
+refused "a claim of a pending row" zh "$(claim ${F}1)"
+ok "a signed approval" zh "$(appr ${F}1)"
+refused "another signature on it" zh "UPDATE zhen_pending_confirmations SET approval_sig = decode(repeat('cd', 3309), 'hex') WHERE id = '${F}1'"
+refused "another signature with its outcome" zh "UPDATE zhen_pending_confirmations SET status = 'failed', approval_sig = decode(repeat('cd', 3309), 'hex') WHERE id = '${F}1'"
+refused "a claim that also finishes" zh "$(claim ${F}1 ", status = 'executed'")"
+refused "owner: a claim that also swaps the call" own "$(claim ${F}1 ", call = '{\"path\":\"/etc/passwd\"}'")"
+ok "a claim" zh "$(claim ${F}1)"
+refused "a second claim" zh "$(claim ${F}1)"
+refused "a claim undone" zh "UPDATE zhen_pending_confirmations SET exec_claimed_at = NULL WHERE id = '${F}1'"
+ok "claimed -> executed" zh "UPDATE zhen_pending_confirmations SET status = 'executed' WHERE id = '${F}1'"
+refused "a claim after the end" zh "$(claim ${F}1)"
+ok "an unsigned approval still works" zh "$(setst ${F}2 approved)"
+refused "a claim of an unsigned approval" zh "$(claim ${F}2)"
+refused "a signature added later" zh "UPDATE zhen_pending_confirmations SET approval_sig = $SIG, approval_signed_at = now() WHERE id = '${F}2'"
+ok "a second signed approval" zh "$(appr ${F}3)"
+ok "signed, unclaimed -> failed" zh "UPDATE zhen_pending_confirmations SET status = 'failed' WHERE id = '${F}3'"
+
+# 10. The Go queue store against this server.
 if ((GO)); then
 	export WELL_TEST_ZHEN_DSN="postgres://app_zhen:$ZPW@127.0.0.1:$PORT/unheaded_zhen?sslmode=disable"
 	if (cd "$R" && go test -count=1 -tags wellint ./pkg/claudebridge/ -run WellConfirm -v >"$TMP/go.out" 2>&1) && ! grep -q -- '--- SKIP' "$TMP/go.out"; then
 		pass "go test -tags wellint ./pkg/claudebridge -run WellConfirm"
 	else
 		fail "go queue-store test"; tail -25 "$TMP/go.out" | sed 's/^/    /'
+	fi
+	# Section 7 filled zhen-agentd's queue to its cap.
+	zh "UPDATE zhen_pending_confirmations SET status = 'denied', decided_at = now(), decided_by = 'stevie@west' WHERE status = 'pending' AND source_service = 'zhen-agentd'" >/dev/null
+	if (cd "$R" && go test -count=1 -tags wellint ./cmd/zhen-agentd/ -run WellConfirm -v >"$TMP/go3.out" 2>&1) && ! grep -q -- '--- SKIP' "$TMP/go3.out" && grep -q -- '--- PASS' "$TMP/go3.out"; then
+		pass "go test -tags wellint ./cmd/zhen-agentd -run WellConfirm (the executor)"
+	else
+		fail "the executor against the Well"; tail -25 "$TMP/go3.out" | sed 's/^/    /'
 	fi
 	if (cd "$R" && go test -count=1 -tags wellint ./cmd/zhen-claude/ -run TestAdv_QueueRoundTrip -v >"$TMP/go2.out" 2>&1) && ! grep -q -- '--- SKIP' "$TMP/go2.out"; then
 		pass "go test -tags wellint ./cmd/zhen-claude -run TestAdv_QueueRoundTrip"

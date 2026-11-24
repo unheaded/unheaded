@@ -79,6 +79,15 @@ var (
 		},
 	)
 
+	executorCalls = auto.NewCounterVec(
+		prom.CounterOpts{
+			Namespace: "zhen_agentd",
+			Name:      "confirm_executed_total",
+			Help:      "Signed approvals the executor handled (-confirm-execute), by outcome (executed, failed, refused).",
+		},
+		[]string{"outcome"},
+	)
+
 	confirmTokensRedeemed = auto.NewCounterVec(
 		prom.CounterOpts{
 			Namespace: "zhen_agentd",

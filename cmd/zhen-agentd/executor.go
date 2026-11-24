@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Stevie Bellis.
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"regexp"
+	"syscall"
+	"time"
+
+	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+
+	"unheaded/pkg/champion"
+	"unheaded/pkg/claudebridge"
+	"unheaded/pkg/zhenapproval"
+)
+
+// The executor (M-218.5) runs writes a person approved inside this daemon's
+// own project root, which the person's account cannot open. Off unless
+// -confirm-execute is given. It believes nothing the Well says about who
+// approved what, because every app_zhen login can write that: a call runs
+// only with the approver's signature over its row (pkg/zhenapproval), checked
+// against a key this process cannot replace, not older than -confirm-max-age,
+// for write_file or patch_file, in this one root. It is claimed before it
+// runs and is never run again, so a crash costs a call and repeats none.
+
+const (
+	executorBatch   = 5
+	executorTimeout = 30 * time.Second
+	executorSource  = "zhen-agentd"
+)
+
+// DefaultApproverKey is the approver's public key, root's.
+const DefaultApproverKey = "/etc/unheaded/zhen/approver.pub"
+
+type executorFlags struct {
+	on     bool
+	key    string
+	poll   time.Duration
+	maxAge time.Duration
+}
+
+func registerExecutorFlags(fs *flag.FlagSet, f *executorFlags) {
+	fs.BoolVar(&f.on, "confirm-execute", false, "run file writes in -project-root that a person approved and signed (zhen-claude confirm -for-daemon approve); needs -confirm-queue and migration 059; off by default")
+	fs.StringVar(&f.key, "confirm-approver-key", DefaultApproverKey, "with -confirm-execute: the approver's ML-DSA-65 public key; it and its directory must be root's and writable by nobody else")
+	fs.DurationVar(&f.poll, "confirm-execute-poll", 10*time.Second, "with -confirm-execute: how often to look (1s..10m)")
+	fs.DurationVar(&f.maxAge, "confirm-max-age", 10*time.Minute, "with -confirm-execute: the oldest signature accepted (10s..1h)")
+}
+
+type executorStore interface {
+	SignedApprovals(ctx context.Context, source, root string, limit int) ([]claudebridge.SignedCall, error)
+	Claim(ctx context.Context, id string) error
+	Finish(ctx context.Context, id, status string) error
+}
+
+type executor struct {
+	store       executorStore
+	key         *mldsa65.PublicKey
+	root        string
+	maxAge      time.Duration
+	poll        time.Duration
+	now         func() time.Time
+	log         *slog.Logger
+	newChampion func(id string) (*champion.Champion, error)
+}
+
+// buildExecutor returns nil when the executor is off, and an error rather
+// than a weaker executor when anything it stands on is missing.
+func buildExecutor(f executorFlags, queue claudebridge.ConfirmQueue, root string, actions champion.ActionStore, log *slog.Logger) (*executor, error) {
+	if !f.on {
+		return nil, nil
+	}
+	store, ok := queue.(executorStore)
+	if !ok {
+		return nil, errors.New("-confirm-execute needs -confirm-queue")
+	}
+	if f.poll < time.Second || f.poll > 10*time.Minute {
+		return nil, fmt.Errorf("-confirm-execute-poll %v is outside 1s..10m", f.poll)
+	}
+	if f.maxAge < 10*time.Second || f.maxAge > time.Hour {
+		return nil, fmt.Errorf("-confirm-max-age %v is outside 10s..1h", f.maxAge)
+	}
+	if err := checkExecRoot(root, os.Geteuid()); err != nil {
+		return nil, err
+	}
+	key, err := zhenapproval.LoadApproverKey(f.key)
+	if err != nil {
+		return nil, err
+	}
+	return &executor{store: store, key: key, root: root, maxAge: f.maxAge, poll: f.poll, now: time.Now, log: log,
+		newChampion: execChampion(root, actions)}, nil
+}
+
+// execChampion makes a Champion that can reach root and nothing else (its
+// default allowlist is wider).
+func execChampion(root string, actions champion.ActionStore) func(string) (*champion.Champion, error) {
+	return func(id string) (*champion.Champion, error) {
+		return champion.New(champion.Config{ProjectRoot: root, AllowedPaths: []string{root}, SessionID: "exec-" + id}, actions)
+	}
+}
+
+// checkExecRoot: the root is a real directory of this account's, and nobody
+// else can change what is in it.
+func checkExecRoot(root string, uid int) error {
+	if !filepath.IsAbs(root) || root == "/" || filepath.Clean(root) != root {
+		return fmt.Errorf("-confirm-execute: project root %q is not a clean absolute path", root)
+	}
+	real, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return fmt.Errorf("-confirm-execute: %w", err)
+	}
+	if real != root {
+		return fmt.Errorf("-confirm-execute: project root %s goes through a symlink", root)
+	}
+	fi, err := os.Lstat(root)
+	if err != nil {
+		return fmt.Errorf("-confirm-execute: %w", err)
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok || !fi.IsDir() || int(st.Uid) != uid || fi.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("-confirm-execute: project root %s must be a directory of this account's that nobody else can write", root)
+	}
+	return nil
+}
+
+func (x *executor) run(ctx context.Context) {
+	t := time.NewTicker(x.poll)
+	defer t.Stop()
+	for {
+		x.tick(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// dsnUser is a URL's user part, which a driver's error can carry.
+var dsnUser = regexp.MustCompile(`(://)[^/@\s]*@`)
+
+func clean(err error) string { return dsnUser.ReplaceAllString(err.Error(), "${1}[redacted]@") }
+
+func (x *executor) tick(ctx context.Context) {
+	rows, err := x.store.SignedApprovals(ctx, executorSource, x.root, executorBatch)
+	if err != nil {
+		if ctx.Err() == nil {
+			x.log.Error("executor: list", "error", clean(err))
+		}
+		return
+	}
+	for _, r := range rows {
+		if ctx.Err() != nil {
+			return
+		}
+		x.one(ctx, r)
+	}
+}
+
+// approvalOf is what the approver of r must have signed.
+func approvalOf(r claudebridge.SignedCall) zhenapproval.Approval {
+	return zhenapproval.Approval{ID: r.ID, SourceService: r.SourceService, EmittedBy: r.EmittedBy, ProjectRoot: r.ProjectRoot,
+		Tool: r.Tool, CallSHA256: r.CallSHA256, ApprovedBy: r.DecidedBy, SignedAt: r.SignedAt}
+}
+
+// verify decides from the row and the key alone.
+func (x *executor) verify(r claudebridge.SignedCall) (champion.PendingCall, error) {
+	var p champion.PendingCall
+	if r.SourceService != executorSource || r.ProjectRoot != x.root {
+		return p, errors.New("not this daemon's row")
+	}
+	if !x.now().Before(r.ExpiresAt) {
+		return p, errors.New("the row expired")
+	}
+	if err := zhenapproval.Verify(x.key, approvalOf(r), r.ApprovalSig, x.now(), x.maxAge); err != nil {
+		return p, err
+	}
+	var args map[string]any
+	if err := json.Unmarshal(r.Call, &args); err != nil || args == nil {
+		return p, errors.New("the stored call is not a JSON object")
+	}
+	if _, sum, err := champion.CanonicalCall(r.Tool, args, x.root); err != nil || sum != r.CallSHA256 {
+		return p, errors.New("the stored call no longer matches its hash")
+	}
+	return champion.PendingCall{Tool: r.Tool, Args: args, ProjectRoot: x.root, EmittedBy: r.EmittedBy, ExpiresAt: r.ExpiresAt}, nil
+}
+
+func (x *executor) one(ctx context.Context, r claudebridge.SignedCall) {
+	log := x.log.With("id", r.ID, "tool", r.Tool, "sha256", r.CallSHA256, "approved_by", r.DecidedBy)
+	p, err := x.verify(r)
+	if err != nil {
+		log.Warn("executor: refused", "error", err.Error())
+		executorCalls.WithLabelValues("refused").Inc()
+		x.finish(ctx, log, r.ID, "failed")
+		return
+	}
+	// Claim before anything happens: from here the call is spent.
+	if err := x.store.Claim(ctx, r.ID); err != nil {
+		if !errors.Is(err, claudebridge.ErrNotPending) {
+			log.Error("executor: claim", "error", clean(err))
+		}
+		return
+	}
+	if err := x.execute(ctx, p, r); err != nil {
+		log.Error("executor: failed", "error", err.Error())
+		executorCalls.WithLabelValues("failed").Inc()
+		x.finish(ctx, log, r.ID, "failed")
+		return
+	}
+	log.Info("executor: executed")
+	executorCalls.WithLabelValues("executed").Inc()
+	x.finish(ctx, log, r.ID, "executed")
+}
+
+func (x *executor) execute(ctx context.Context, p champion.PendingCall, r claudebridge.SignedCall) (err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			err = fmt.Errorf("panic: %v", v)
+		}
+	}()
+	c, err := x.newChampion(r.ID)
+	if err != nil {
+		return err
+	}
+	cctx, cancel := context.WithTimeout(ctx, executorTimeout)
+	defer cancel()
+	// The Champion's own gate runs again: path allowlist with symlinks
+	// resolved, destructive verbs, the hash.
+	_, err = c.ConfirmCall(cctx, p, r.CallSHA256, champion.QueuePrincipal)
+	return err
+}
+
+// finish records the outcome even when the daemon is being stopped.
+func (x *executor) finish(ctx context.Context, log *slog.Logger, id, status string) {
+	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := x.store.Finish(fctx, id, status); err != nil {
+		log.Error("executor: record", "status", status, "error", clean(err))
+	}
+}

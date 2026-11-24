@@ -81,6 +81,17 @@ Stop the process (SIGTERM: the card in flight is cancelled, nothing partial is c
 
 A confirmation token is bound to the principal that asked for the write: only the same principal (or `queue:stevie` through `zhen-claude confirm approve`) can redeem it, and a `-no-auth` agentd cannot redeem any (403). With the Zhen UI's single API key, all UI users share one principal; per-owner `uhk_` keys separate them.
 
+### Signed approvals (M-218.5, built, off)
+
+zhen-agentd queues writes inside its own root, which only its account can open, so `zhen-claude confirm approve` cannot run them. With `-confirm-execute` the daemon runs such a write itself:
+
+1. `ZHEN_APPROVER_KEY=... zhen-claude confirm -for-daemon approve <id>` shows the whole call escaped, asks for a typed code on the terminal, and signs the row (ML-DSA-65). It runs nothing.
+2. The daemon (poll `-confirm-execute-poll`, 10s) runs it only if the signature verifies under `-confirm-approver-key` (`/etc/unheaded/zhen/approver.pub`, root's, writable by nobody else), is no older than `-confirm-max-age` (10m), and covers this id, root, tool, hash, emitter and approver. Only `write_file` and `patch_file`, only in `-project-root`, which must be this account's and closed to writes by others. The Champion's gate runs again.
+3. The call is claimed first (migration 059) and never run twice. A crash after the claim leaves the row approved and claimed, for a person to look at.
+
+The status alone is not trusted: every service of Zhen's logs in as `app_zhen`, and `app_zhen` may set it. Metric: `zhen_agentd_confirm_executed_total{outcome}`. **Off until an independent security review** (Stevie, 2026-11-24): `docs/security/zhen-executor-review-brief.md`.
+
+
 `zhen-agentd -scheduler` runs approved runbooks (status approved, or no status) on the cadences in `/etc/unheaded/zhen/schedules.yaml` (`configs/zhen-schedules.yaml`): each run goes through the Champion gate, makes one `scheduled-run` Kanban card and one `zhen_agent_runs` row (mode `scheduled`), and a failed run (including a failed `verification:` section) sends its card to review. Jobs change through `/api/v1/scheduler/{add,remove,pause,list}` (mutating tool `schedule_update`); the heartbeat gauge feeds `ZhenSchedulerStalled`. The Python scheduler is retired (ADR-028 superseded).
 
 ## Overnight mode

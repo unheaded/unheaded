@@ -12,11 +12,15 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"unheaded/pkg/champion"
 	"unheaded/pkg/claudebridge"
+	"unheaded/pkg/gungnir"
+	"unheaded/pkg/zhenapproval"
 )
 
 // `zhen-claude confirm list|show <id>|approve <id>|deny <id>` decides
@@ -82,8 +86,9 @@ func runConfirmCmd(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("zhen-claude confirm", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	roots := fs.String("allowed-roots", "", "comma-separated project roots an approval may run in (default: the current directory)")
+	forDaemon := fs.Bool("for-daemon", false, "with approve: sign the approval and leave the call to zhen-agentd (-confirm-execute), which can open its own root and you cannot; needs the approver's key in "+envApproverKey+" and a terminal")
 	fs.Usage = func() {
-		_, _ = fmt.Fprintln(stderr, "usage: zhen-claude confirm [-allowed-roots a,b] list | show <id> | approve <id> | deny <id>")
+		_, _ = fmt.Fprintln(stderr, "usage: zhen-claude confirm [-allowed-roots a,b] [-for-daemon] list | show <id> | approve <id> | deny <id>")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -142,6 +147,9 @@ func runConfirmCmd(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stdout, "%s denied\n", id)
 		return 0
 	default:
+		if *forDaemon {
+			return confirmApproveSigned(ctx, store, id, stdout, stderr)
+		}
 		return confirmApprove(ctx, store, id, allowed, stdout, stderr)
 	}
 }
@@ -320,6 +328,115 @@ func approveChampion(root, id, taught string) (*champion.Champion, error) {
 		return nil, err
 	}
 	return champ.WithTaughtDir(taught), nil
+}
+
+// envApproverKey names the approver's private key: the 32-byte ML-DSA-65
+// seed unheaded-keygen writes, 0400. It is the person's: no service of Zhen's
+// may be able to read it.
+const envApproverKey = "ZHEN_APPROVER_KEY"
+
+// signedStore is a queue that keeps an approval's signature (migration 059).
+type signedStore interface {
+	ApproveSigned(ctx context.Context, id, by string, sig []byte, signedAt time.Time) error
+}
+
+// confirmApproveSigned approves a write zhen-agentd queued in its own root
+// and signs the approval; the daemon runs it (M-218.5). The person sees the
+// whole call and types a code on the terminal first. Nothing runs here, so
+// no project root is opened and -allowed-roots does not apply.
+func confirmApproveSigned(ctx context.Context, store confirmStore, id string, stdout, stderr io.Writer) int {
+	refuse := func(format string, a ...any) int {
+		_, _ = fmt.Fprintf(stderr, "zhen-claude confirm: approve %s refused: %s\n", id, fmt.Sprintf(format, a...))
+		return 1
+	}
+	ss, ok := store.(signedStore)
+	if !ok {
+		return refuse("this queue keeps no signatures")
+	}
+	r, err := store.Get(ctx, id)
+	if err != nil {
+		return refuse("%v", err)
+	}
+	if r.Status != "pending" {
+		return refuse("it is %s, not pending", r.Status)
+	}
+	if !time.Now().Before(r.ExpiresAt) {
+		_ = store.Decide(ctx, id, "expired", "system")
+		return refuse("it expired at %s", r.ExpiresAt.Format(time.RFC3339))
+	}
+	if r.SourceService != "zhen-agentd" {
+		return refuse("%s queued it, and only zhen-agentd runs signed approvals", r.SourceService)
+	}
+	if !zhenapproval.Tools[r.Tool] {
+		return refuse("zhen-agentd does not run %s from an approval; approve it without -for-daemon", r.Tool)
+	}
+	p, err := pendingFromRow(r)
+	if err != nil {
+		return refuse("%v", err)
+	}
+	if _, sum, err := champion.CanonicalCall(p.Tool, p.Args, r.ProjectRoot); err != nil || sum != r.CallSHA256 {
+		return refuse("the stored call no longer matches its hash")
+	}
+	path := strings.TrimSpace(os.Getenv(envApproverKey))
+	if path == "" {
+		return refuse("%s is not set; the row stays pending", envApproverKey)
+	}
+	priv, err := gungnir.LoadSeedFile(path)
+	if err != nil {
+		return refuse("%s: %v", envApproverKey, err)
+	}
+	signer, err := gungnir.NewSignerWithID(priv)
+	if err != nil {
+		return refuse("%v", err)
+	}
+	tty, err := openTTY()
+	if err != nil {
+		return refuse("signing needs a terminal; the row stays pending: %v", err)
+	}
+	defer func() { _ = tty.Close() }()
+	// The root is the daemon's, so there is no diff to show: the call whole.
+	_, _ = io.WriteString(tty, describeSigned(r, p))
+	if err := claudebridge.TypedApproval(ctx, tty, champion.PendingConfirmTTL); err != nil {
+		return refuse("not approved, the row stays pending: %v", err)
+	}
+	by := confirmedBy()
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	sig, err := zhenapproval.Sign(signer, zhenapproval.Approval{ID: r.ID, SourceService: r.SourceService, EmittedBy: r.EmittedBy,
+		ProjectRoot: r.ProjectRoot, Tool: r.Tool, CallSHA256: r.CallSHA256, ApprovedBy: by, SignedAt: at})
+	if err != nil {
+		return refuse("%v", err)
+	}
+	if err := ss.ApproveSigned(ctx, id, by, sig, at); err != nil {
+		return refuse("%v", err)
+	}
+	_, _ = fmt.Fprintf(stdout, "%s approved and signed by %s; zhen-agentd runs it within minutes or not at all (zhen-claude confirm show %s)\n", id, by, id)
+	return 0
+}
+
+// describeSigned shows everything the signature covers. Every byte that is
+// not printable is escaped, so nothing in the call can redraw the terminal.
+func describeSigned(r claudebridge.QueuedCall, p champion.PendingCall) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "id:       %s\ntool:     %s\nroot:     %s\nasked by: %s\nexpires:  %s\nsha256:   %s\n",
+		r.ID, r.Tool, strconv.QuoteToASCII(r.ProjectRoot), strconv.QuoteToASCII(r.EmittedBy), r.ExpiresAt.Format(time.RFC3339), r.CallSHA256)
+	keys := make([]string, 0, len(p.Args))
+	for k := range p.Args {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		fmt.Fprintf(&b, "%s:\n", strconv.QuoteToASCII(k))
+		v, ok := p.Args[k].(string)
+		if !ok {
+			raw, _ := json.Marshal(p.Args[k])
+			v = string(raw)
+		}
+		for _, line := range strings.Split(v, "\n") {
+			q := strconv.QuoteToASCII(line)
+			fmt.Fprintf(&b, "  | %s\n", q[1:len(q)-1])
+		}
+	}
+	return b.String()
 }
 
 func oneLine(s string) string {

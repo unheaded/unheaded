@@ -98,6 +98,8 @@ func main() {
 	)
 	var wf workerFlags
 	registerWorkerFlags(flag.CommandLine, &wf)
+	var xf executorFlags
+	registerExecutorFlags(flag.CommandLine, &xf)
 	cmdline.Parse(cmdline.Spec{
 		Name:     "zhen-agentd",
 		Purpose:  "Serve the Zhenai agent runtime over HTTP for multi-request use.",
@@ -230,6 +232,19 @@ func main() {
 		fatal("confirm-queue init: %v", err)
 	}
 	defer closeQueue()
+
+	executorDone := make(chan struct{})
+	execCtx, stopExecutor := context.WithCancel(context.Background())
+	defer stopExecutor()
+	xlog := slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("service", "zhen-agentd")
+	if x, err := buildExecutor(xf, queue, rootAbs, pool.store, xlog); err != nil {
+		fatal("confirm-execute: %v", err)
+	} else if x != nil {
+		xlog.Warn("executor: on", "root", rootAbs, "approver_key", xf.key, "max_age", xf.maxAge.String())
+		go func() { defer close(executorDone); x.run(execCtx) }()
+	} else {
+		close(executorDone)
+	}
 
 	workerCtx, stopWorker := context.WithCancel(context.Background())
 	defer stopWorker()
@@ -410,9 +425,10 @@ func main() {
 
 	// Graceful shutdown: the worker first (a card in flight is cancelled,
 	// nothing partial is committed), then the listener.
+	stopExecutor() // a claimed call in flight is cancelled and recorded failed
 	stopWorker()
 	stopSched() // a runbook in flight is cancelled; its run is recorded failed
-	for name, done := range map[string]chan struct{}{"worker": workerDone, "scheduler": schedDone} {
+	for name, done := range map[string]chan struct{}{"worker": workerDone, "scheduler": schedDone, "executor": executorDone} {
 		select {
 		case <-done:
 		case <-time.After(shutdownTimeout):

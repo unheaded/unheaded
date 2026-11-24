@@ -17,14 +17,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+
 	"unheaded/pkg/champion"
 	"unheaded/pkg/claudebridge"
+	"unheaded/pkg/zhenapproval"
 )
 
 // memStore is an in-memory confirmStore with the table's one-way rules.
 type memStore struct {
 	mu   sync.Mutex
 	rows map[string]*claudebridge.QueuedCall
+	sigs map[string][]byte
+	at   time.Time
 }
 
 func (m *memStore) List(context.Context, int) ([]claudebridge.QueuedCall, error) {
@@ -71,6 +76,20 @@ func (m *memStore) Finish(_ context.Context, id, status string) error {
 		return claudebridge.ErrNotPending
 	}
 	r.Status = status
+	return nil
+}
+
+// ApproveSigned keeps the signature, as migration 059's columns do.
+func (m *memStore) ApproveSigned(ctx context.Context, id, by string, sig []byte, at time.Time) error {
+	if err := m.Decide(ctx, id, "approved", by); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.sigs == nil {
+		m.sigs = map[string][]byte{}
+	}
+	m.sigs[id], m.at = sig, at
 	return nil
 }
 
@@ -516,5 +535,135 @@ func TestConfirmApprove_PathOutsideItsRootRefused(t *testing.T) {
 func TestConfirmCmd_DeadlineOutlastsTheCodePrompt(t *testing.T) {
 	if confirmCmdTimeout <= champion.PendingConfirmTTL {
 		t.Fatalf("command deadline %v, code prompt %v", confirmCmdTimeout, champion.PendingConfirmTTL)
+	}
+}
+
+// signTTY answers the typed code, or does not, and keeps what was shown.
+type signTTY struct {
+	shown  bytes.Buffer
+	answer bool
+	in     *strings.Reader
+}
+
+func (t *signTTY) Write(b []byte) (int, error) {
+	t.shown.Write(b)
+	if m := regexp.MustCompile(`type (\S+) to approve`).FindSubmatch(b); m != nil {
+		a := "no\n"
+		if t.answer {
+			a = string(m[1]) + "\n"
+		}
+		t.in = strings.NewReader(a)
+	}
+	return len(b), nil
+}
+func (t *signTTY) Read(b []byte) (int, error) {
+	if t.in == nil {
+		return 0, io.EOF
+	}
+	return t.in.Read(b)
+}
+func (t *signTTY) Close() error { return nil }
+
+func withTTY(t *testing.T, tty io.ReadWriteCloser) {
+	t.Helper()
+	prev := openTTY
+	openTTY = func() (io.ReadWriteCloser, error) {
+		if tty == nil {
+			return nil, errors.New("no terminal")
+		}
+		return tty, nil
+	}
+	t.Cleanup(func() { openTTY = prev })
+}
+
+func approverKey(t *testing.T) (string, *mldsa65.PublicKey) {
+	t.Helper()
+	var seed [mldsa65.SeedSize]byte
+	seed[0] = 9
+	p := filepath.Join(t.TempDir(), "approver.key")
+	if err := os.WriteFile(p, seed[:], 0o400); err != nil {
+		t.Fatal(err)
+	}
+	pub, _ := mldsa65.NewKeyFromSeed(&seed)
+	return p, pub
+}
+
+// A signed approval runs nothing here, and what it signs is the row.
+func TestConfirmCmd_ForDaemonSigns(t *testing.T) {
+	root := t.TempDir()
+	r := queued(t, root, "a.txt", "line one\n\x1b[2Jtwo\u202e", time.Hour)
+	r.SourceService = "zhen-agentd"
+	st := withStore(t, r)
+	key, pub := approverKey(t)
+	t.Setenv(envApproverKey, key)
+	tty := &signTTY{answer: true}
+	withTTY(t, tty)
+	code, out, errs := confirmRun("-for-daemon", "approve", testID)
+	if code != 0 || !strings.Contains(out, "signed by stevie@test") {
+		t.Fatalf("%d %s %s", code, out, errs)
+	}
+	if _, err := os.Stat(filepath.Join(root, "a.txt")); err == nil {
+		t.Fatal("the command ran the call itself")
+	}
+	if r.Status != "approved" {
+		t.Fatal(r.Status)
+	}
+	a := zhenapproval.Approval{ID: testID, SourceService: "zhen-agentd", EmittedBy: r.EmittedBy, ProjectRoot: root, Tool: "write_file",
+		CallSHA256: r.CallSHA256, ApprovedBy: "stevie@test", SignedAt: st.at}
+	if err := zhenapproval.Verify(pub, a, st.sigs[testID], time.Now(), time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	// The person saw all of it, and none of it could redraw the terminal.
+	for _, want := range []string{"line one", `\x1b[2Jtwo\u202e`, r.CallSHA256, root} {
+		if !strings.Contains(tty.shown.String(), want) {
+			t.Errorf("not shown: %s\n%s", want, tty.shown.String())
+		}
+	}
+	if strings.ContainsAny(tty.shown.String(), "\x1b\u202e") {
+		t.Error("raw control characters on the terminal")
+	}
+}
+
+func TestConfirmCmd_ForDaemonRefuses(t *testing.T) {
+	for name, c := range map[string]struct {
+		edit  func(r *claudebridge.QueuedCall)
+		tty   io.ReadWriteCloser
+		noKey bool
+		mode  os.FileMode
+	}{
+		"not typed":     {tty: &signTTY{}},
+		"no terminal":   {},
+		"no key":        {tty: &signTTY{answer: true}, noKey: true},
+		"open key":      {tty: &signTTY{answer: true}, mode: 0o444},
+		"another queue": {tty: &signTTY{answer: true}, edit: func(r *claudebridge.QueuedCall) { r.SourceService = "zhen-claude" }},
+		"a kanban call": {tty: &signTTY{answer: true}, edit: func(r *claudebridge.QueuedCall) { r.Tool = "kanban_create" }},
+		"a teach":       {tty: &signTTY{answer: true}, edit: func(r *claudebridge.QueuedCall) { r.Tool = "teach_write" }},
+		"tampered":      {tty: &signTTY{answer: true}, edit: func(r *claudebridge.QueuedCall) { r.Call = json.RawMessage(`{"path":"/etc/passwd","content":"x"}`) }},
+		"expired":       {tty: &signTTY{answer: true}, edit: func(r *claudebridge.QueuedCall) { r.ExpiresAt = time.Now().Add(-time.Second) }},
+		"decided":       {tty: &signTTY{answer: true}, edit: func(r *claudebridge.QueuedCall) { r.Status = "denied" }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := queued(t, t.TempDir(), "a.txt", "x", time.Hour)
+			r.SourceService = "zhen-agentd"
+			if c.edit != nil {
+				c.edit(r)
+			}
+			st := withStore(t, r)
+			key, _ := approverKey(t)
+			if c.mode != 0 {
+				if err := os.Chmod(key, c.mode); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.noKey {
+				key = ""
+			}
+			t.Setenv(envApproverKey, key)
+			withTTY(t, c.tty)
+			code, _, errs := confirmRun("-for-daemon", "approve", testID)
+			if code == 0 || len(st.sigs) != 0 || r.Status == "approved" || !strings.Contains(errs, "refused") {
+				t.Fatalf("%d %s status %s", code, errs, r.Status)
+			}
+		})
 	}
 }

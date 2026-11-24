@@ -90,6 +90,9 @@ unheaded_app     056_app_bff_sessions.sql
 # retention_runs can say so (058).
 unheaded_zhen    057_zhen_confirm_blank.sql
 unheaded_ops     058_ops_retention_blanked.sql
+# M-218.5: a signed approval, and one claim per call. Nothing uses them until
+# zhen-agentd runs with -confirm-execute.
+unheaded_zhen    059_zhen_confirm_signed.sql
 
 # The pre-split single-database schema, superseded by 003/004/005: applying
 # it would put a fourth copy of kanban_tasks, timeline_milestones and

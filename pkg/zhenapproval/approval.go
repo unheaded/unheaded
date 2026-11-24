@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Stevie Bellis.
+
+// Package zhenapproval is an approval a person signed (M-218.5). Every
+// service of Zhen's logs in to the Well as app_zhen, and any of them can set
+// a queued call to approved, so the row alone proves nothing about who
+// approved it. Where a daemon runs approved calls by itself, the approval is
+// an ML-DSA-65 signature under a key only the approver holds, over
+// everything that decides what will happen: the row's id, its root, tool,
+// hash, emitter, the approver's name and the time.
+package zhenapproval
+
+import (
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"syscall"
+	"time"
+
+	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+
+	"unheaded/pkg/gungnir"
+)
+
+// Purpose separates these signatures from every other use of a key.
+const Purpose = "zhen-approval-v1"
+
+// maxSkew is how far in the future a signature's time may lie: both clocks
+// are one host's.
+const maxSkew = 5 * time.Second
+
+// Errors of Verify.
+var (
+	ErrSignature = errors.New("the approval's signature does not verify")
+	ErrStale     = errors.New("the approval is too old, or from the future")
+)
+
+var (
+	idRE  = regexp.MustCompile(`^[0-9a-f]{16}$`)
+	sumRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
+)
+
+// Tools are the calls a daemon may run on a signed approval: file writes
+// inside its own root, and nothing else.
+var Tools = map[string]bool{"write_file": true, "patch_file": true}
+
+// Approval is what a person approves.
+type Approval struct {
+	ID            string
+	SourceService string
+	EmittedBy     string
+	ProjectRoot   string
+	Tool          string
+	CallSHA256    string
+	ApprovedBy    string
+	SignedAt      time.Time // whole microseconds, as the Well keeps them
+}
+
+func (a Approval) check() error {
+	short := func(s string, n int) bool { return s != "" && len(s) <= n }
+	switch {
+	case !idRE.MatchString(a.ID):
+		return errors.New("approval: bad id")
+	case !Tools[a.Tool]:
+		return fmt.Errorf("approval: %q is not a call a daemon runs", a.Tool)
+	case !sumRE.MatchString(a.CallSHA256):
+		return errors.New("approval: bad hash")
+	case !filepath.IsAbs(a.ProjectRoot) || filepath.Clean(a.ProjectRoot) != a.ProjectRoot || len(a.ProjectRoot) > 4096:
+		return errors.New("approval: bad project root")
+	case !short(a.SourceService, 64) || !short(a.EmittedBy, 256) || !short(a.ApprovedBy, 256):
+		return errors.New("approval: a name is empty or too long")
+	case a.SignedAt.IsZero() || !a.SignedAt.Equal(a.SignedAt.Truncate(time.Microsecond)):
+		return errors.New("approval: the time is missing or not in whole microseconds")
+	}
+	return nil
+}
+
+// message is the signed bytes: each field after its length, so no two
+// approvals encode alike.
+func (a Approval) message() []byte {
+	var b []byte
+	for _, f := range []string{a.ID, a.SourceService, a.EmittedBy, a.ProjectRoot, a.Tool, a.CallSHA256, a.ApprovedBy} {
+		b = binary.BigEndian.AppendUint32(b, uint32(len(f))) // #nosec G115 -- check bounds every field
+		b = append(b, f...)
+	}
+	return binary.BigEndian.AppendUint64(b, uint64(a.SignedAt.UnixMicro())) // #nosec G115 -- bit pattern, compared for equality only
+}
+
+// Sign signs a.
+func Sign(s *gungnir.Signer, a Approval) ([]byte, error) {
+	if s == nil {
+		return nil, errors.New("approval: no signer")
+	}
+	if err := a.check(); err != nil {
+		return nil, err
+	}
+	return s.SignEvidenceDetached(a.message(), Purpose)
+}
+
+// Verify checks that sig is the approver's over a, no older than maxAge.
+func Verify(pub *mldsa65.PublicKey, a Approval, sig []byte, now time.Time, maxAge time.Duration) error {
+	if pub == nil {
+		return errors.New("approval: no approver key")
+	}
+	if err := a.check(); err != nil {
+		return err
+	}
+	if len(sig) != mldsa65.SignatureSize {
+		return ErrSignature
+	}
+	if err := gungnir.VerifyEvidenceDetached(a.message(), sig, pub, Purpose); err != nil {
+		return fmt.Errorf("%w: %v", ErrSignature, err)
+	}
+	if age := now.Sub(a.SignedAt); maxAge <= 0 || age > maxAge || age < -maxSkew {
+		return fmt.Errorf("%w (%v)", ErrStale, age.Round(time.Second))
+	}
+	return nil
+}
+
+// LoadApproverKey reads the approver's public key. The process must not be
+// able to replace what it trusts: the file and its directory are root's,
+// writable by nobody else, and the process is not root.
+func LoadApproverKey(path string) (*mldsa65.PublicKey, error) {
+	return loadApproverKey(path, 0, os.Geteuid())
+}
+
+func loadApproverKey(path string, owner, self int) (*mldsa65.PublicKey, error) {
+	if self == owner {
+		return nil, errors.New("approver key: this process owns it and could replace it")
+	}
+	if err := trusted(filepath.Dir(path), owner, true); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0) // #nosec G304 -- operator-named key file, checked below
+	if err != nil {
+		return nil, fmt.Errorf("approver key: %w", err)
+	}
+	defer func() { _ = f.Close() }() // read-only
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("approver key: %w", err)
+	}
+	if err := ownedBy(path, fi, owner); err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("approver key: %s is not a regular file", path)
+	}
+	b, err := io.ReadAll(io.LimitReader(f, mldsa65.PublicKeySize+1))
+	if err != nil {
+		return nil, fmt.Errorf("approver key: %w", err)
+	}
+	var pub mldsa65.PublicKey
+	if err := pub.UnmarshalBinary(b); err != nil {
+		return nil, fmt.Errorf("approver key: %s: %w", path, err)
+	}
+	return &pub, nil
+}
+
+func trusted(path string, owner int, dir bool) error {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return fmt.Errorf("approver key: %w", err)
+	}
+	if fi.IsDir() != dir {
+		return fmt.Errorf("approver key: %s is not a directory", path)
+	}
+	return ownedBy(path, fi, owner)
+}
+
+func ownedBy(path string, fi os.FileInfo, owner int) error {
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok || int(st.Uid) != owner || fi.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("approver key: %s must belong to uid %d and be writable by nobody else", path, owner)
+	}
+	return nil
+}

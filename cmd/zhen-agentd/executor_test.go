@@ -1,0 +1,362 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Stevie Bellis.
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+
+	"unheaded/pkg/champion"
+	"unheaded/pkg/claudebridge"
+	"unheaded/pkg/gungnir"
+	"unheaded/pkg/zhenapproval"
+)
+
+// execRows is an in-memory executorStore with 059's rules.
+type execRows struct {
+	mu       sync.Mutex
+	rows     map[string]*claudebridge.SignedCall
+	claimed  map[string]bool
+	order    []string // claim and finish, in order
+	claimErr error
+}
+
+func (s *execRows) SignedApprovals(_ context.Context, source, root string, limit int) ([]claudebridge.SignedCall, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []claudebridge.SignedCall
+	for _, r := range s.rows {
+		if r.Status == "approved" && r.SourceService == source && r.ProjectRoot == root && !s.claimed[r.ID] && len(out) < limit {
+			out = append(out, *r)
+		}
+	}
+	return out, nil
+}
+
+func (s *execRows) Claim(_ context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.claimErr != nil {
+		return s.claimErr
+	}
+	if s.claimed[id] || s.rows[id].Status != "approved" {
+		return claudebridge.ErrNotPending
+	}
+	s.claimed[id] = true
+	s.order = append(s.order, "claim "+id)
+	return nil
+}
+
+func (s *execRows) Finish(_ context.Context, id, status string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.rows[id].Status != "approved" {
+		return claudebridge.ErrNotPending
+	}
+	s.rows[id].Status = status
+	s.order = append(s.order, status+" "+id)
+	return nil
+}
+
+type execRig struct {
+	t     *testing.T
+	root  string
+	store *execRows
+	x     *executor
+	sign  *gungnir.Signer
+	log   *bytes.Buffer
+}
+
+func signer(t *testing.T, b byte) (*gungnir.Signer, *mldsa65.PublicKey) {
+	t.Helper()
+	var seed [mldsa65.SeedSize]byte
+	seed[0] = b
+	pub, priv := mldsa65.NewKeyFromSeed(&seed)
+	s, err := gungnir.NewSignerWithID(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, pub
+}
+
+func newExecRig(t *testing.T) *execRig {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(root, 0o700); err != nil { // #nosec G302 -- as /var/zhen/projects/default is
+		t.Fatal(err)
+	}
+	sg, pub := signer(t, 1)
+	r := &execRig{t: t, root: root, sign: sg, store: &execRows{rows: map[string]*claudebridge.SignedCall{}, claimed: map[string]bool{}}, log: &bytes.Buffer{}}
+	r.x = &executor{store: r.store, key: pub, root: root, maxAge: 10 * time.Minute, now: time.Now, log: slog.New(slog.NewJSONHandler(r.log, nil)),
+		newChampion: execChampion(root, nil)}
+	return r
+}
+
+// queue adds an approved write, signed unless sg is nil.
+func (r *execRig) queue(id, path, content string, sg *gungnir.Signer, edit func(*claudebridge.SignedCall)) {
+	r.t.Helper()
+	args := map[string]any{"path": path, "content": content}
+	_, sum, err := champion.CanonicalCall("write_file", args, r.root)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	raw, _ := json.Marshal(args)
+	c := &claudebridge.SignedCall{QueuedCall: claudebridge.QueuedCall{ID: id, CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour), SourceService: "zhen-agentd",
+		EmittedBy: "llama/m", ProjectRoot: r.root, Tool: "write_file", Call: raw, CallSHA256: sum, Summary: "write", Status: "approved", DecidedBy: "stevie@west"},
+		SignedAt: time.Now().UTC().Truncate(time.Microsecond)}
+	if sg != nil {
+		if c.ApprovalSig, err = zhenapproval.Sign(sg, approvalOf(*c)); err != nil {
+			r.t.Fatal(err)
+		}
+	}
+	if edit != nil {
+		edit(c)
+	}
+	r.store.rows[id] = c
+}
+
+const idA, idB = "00000000000000aa", "00000000000000bb"
+
+func TestExecutorRunsASignedWriteOnce(t *testing.T) {
+	r := newExecRig(t)
+	f := filepath.Join(r.root, "a.txt")
+	r.queue(idA, f, "hello-body", r.sign, nil)
+	r.x.tick(context.Background())
+	b, err := os.ReadFile(f)
+	if err != nil || string(b) != "hello-body" {
+		t.Fatalf("%q %v\n%s", b, err, r.log)
+	}
+	if r.store.rows[idA].Status != "executed" || strings.Join(r.store.order, ",") != "claim "+idA+",executed "+idA {
+		t.Fatalf("%v", r.store.order)
+	}
+	if err := os.Remove(f); err != nil {
+		t.Fatal(err)
+	}
+	r.x.tick(context.Background())
+	if _, err := os.Stat(f); err == nil {
+		t.Fatal("ran twice")
+	}
+	if strings.Contains(r.log.String(), "hello-body") {
+		t.Fatal("the content is in the log")
+	}
+}
+
+// Nothing without the approver's own signature over exactly this row runs,
+// whatever app_zhen can write into the table.
+func TestExecutorRefuses(t *testing.T) {
+	other, _ := signer(t, 2)
+	outside := t.TempDir()
+	for name, c := range map[string]struct {
+		sg   func(r *execRig) *gungnir.Signer
+		path func(r *execRig) string
+		edit func(r *execRig) func(*claudebridge.SignedCall)
+	}{
+		"unsigned":    {sg: func(*execRig) *gungnir.Signer { return nil }},
+		"another key": {sg: func(*execRig) *gungnir.Signer { return other }},
+		"call swapped": {edit: func(r *execRig) func(*claudebridge.SignedCall) {
+			return func(c *claudebridge.SignedCall) {
+				c.Call = json.RawMessage(`{"path":"` + filepath.Join(r.root, "a.txt") + `","content":"evil"}`)
+			}
+		}},
+		"call and hash swapped": {edit: func(r *execRig) func(*claudebridge.SignedCall) {
+			return func(c *claudebridge.SignedCall) {
+				args := map[string]any{"path": filepath.Join(r.root, "a.txt"), "content": "evil"}
+				_, c.CallSHA256, _ = champion.CanonicalCall("write_file", args, r.root)
+				c.Call, _ = json.Marshal(args)
+			}
+		}},
+		"signature of another row": {edit: func(r *execRig) func(*claudebridge.SignedCall) {
+			return func(c *claudebridge.SignedCall) {
+				o := *c
+				o.ID = idB
+				c.ApprovalSig, _ = zhenapproval.Sign(r.sign, approvalOf(o))
+			}
+		}},
+		"approver renamed": {edit: func(*execRig) func(*claudebridge.SignedCall) {
+			return func(c *claudebridge.SignedCall) { c.DecidedBy = "mallory@west" }
+		}},
+		"stale": {edit: func(r *execRig) func(*claudebridge.SignedCall) {
+			return func(c *claudebridge.SignedCall) {
+				c.SignedAt = c.SignedAt.Add(-11 * time.Minute)
+				c.ApprovalSig, _ = zhenapproval.Sign(r.sign, approvalOf(*c))
+			}
+		}},
+		"expired row": {edit: func(*execRig) func(*claudebridge.SignedCall) {
+			return func(c *claudebridge.SignedCall) { c.ExpiresAt = time.Now().Add(-time.Second) }
+		}},
+		"blanked": {edit: func(*execRig) func(*claudebridge.SignedCall) {
+			return func(c *claudebridge.SignedCall) { c.Call = json.RawMessage(`{}`) }
+		}},
+		"call not json": {edit: func(*execRig) func(*claudebridge.SignedCall) {
+			return func(c *claudebridge.SignedCall) { c.Call = json.RawMessage(`null`) }
+		}},
+		"outside root": {path: func(*execRig) string { return filepath.Join(outside, "x") }},
+		"dot dot":      {path: func(r *execRig) string { return r.root + "/../x" }},
+		"a symlink out": {path: func(r *execRig) string {
+			_ = os.Symlink(outside, filepath.Join(r.root, "l"))
+			return filepath.Join(r.root, "l", "x")
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newExecRig(t)
+			sg := r.sign
+			if c.sg != nil {
+				sg = c.sg(r)
+			}
+			path := filepath.Join(r.root, "a.txt")
+			if c.path != nil {
+				path = c.path(r)
+			}
+			var edit func(*claudebridge.SignedCall)
+			if c.edit != nil {
+				edit = c.edit(r)
+			}
+			r.queue(idA, path, "x", sg, edit)
+			r.x.tick(context.Background())
+			if r.store.rows[idA].Status != "failed" {
+				t.Fatalf("status %s\n%s", r.store.rows[idA].Status, r.log)
+			}
+			// What the row and the key decide is decided before a claim.
+			if c.path == nil && strings.Join(r.store.order, ",") != "failed "+idA {
+				t.Fatalf("%v", r.store.order)
+			}
+			for _, p := range []string{filepath.Join(r.root, "a.txt"), filepath.Join(outside, "x"), filepath.Join(filepath.Dir(r.root), "x")} {
+				if _, err := os.Stat(p); err == nil {
+					t.Fatalf("%s was written", p)
+				}
+			}
+		})
+	}
+}
+
+// A tool a person may approve elsewhere is not one the daemon runs.
+func TestExecutorToolsAndRoots(t *testing.T) {
+	r := newExecRig(t)
+	r.queue(idA, filepath.Join(r.root, "a"), "x", r.sign, func(c *claudebridge.SignedCall) { c.Tool = "kanban_create" })
+	r.queue(idB, filepath.Join(r.root, "b"), "x", r.sign, func(c *claudebridge.SignedCall) { c.ProjectRoot = "/somewhere/else" })
+	r.x.tick(context.Background())
+	if r.store.rows[idA].Status != "failed" || r.store.rows[idB].Status != "approved" {
+		t.Fatalf("%s %s", r.store.rows[idA].Status, r.store.rows[idB].Status)
+	}
+}
+
+// At most once: no claim, no run; a claim that fails leaves the file alone.
+func TestExecutorClaimFirst(t *testing.T) {
+	r := newExecRig(t)
+	f := filepath.Join(r.root, "a.txt")
+	r.queue(idA, f, "x", r.sign, nil)
+	r.store.claimErr = errors.New("the Well is down")
+	r.x.tick(context.Background())
+	if _, err := os.Stat(f); err == nil || r.store.rows[idA].Status != "approved" {
+		t.Fatal("ran without a claim")
+	}
+	r.store.claimErr = nil
+	r.store.claimed[idA] = true // another daemon, or this one before a crash
+	r.x.tick(context.Background())
+	if _, err := os.Stat(f); err == nil || len(r.store.order) != 0 {
+		t.Fatal("ran a call that was claimed already")
+	}
+}
+
+func TestExecutorTwoAtOnce(t *testing.T) {
+	r := newExecRig(t)
+	f := filepath.Join(r.root, "a.txt")
+	r.queue(idA, f, "x", r.sign, nil)
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() { r.x.tick(context.Background()) })
+	}
+	wg.Wait()
+	n := 0
+	for _, o := range r.store.order {
+		if strings.HasPrefix(o, "claim") {
+			n++
+		}
+	}
+	if n != 1 || r.store.rows[idA].Status != "executed" {
+		t.Fatalf("%v", r.store.order)
+	}
+}
+
+// A panic in a call is that call's failure, not the daemon's.
+func TestExecutorPanic(t *testing.T) {
+	r := newExecRig(t)
+	r.queue(idA, filepath.Join(r.root, "a"), "x", r.sign, nil)
+	r.x.newChampion = func(string) (*champion.Champion, error) { panic("boom") }
+	r.x.tick(context.Background())
+	if r.store.rows[idA].Status != "failed" {
+		t.Fatal(r.store.rows[idA].Status)
+	}
+}
+
+func TestExecutorRootChecks(t *testing.T) {
+	dir, _ := filepath.EvalSymlinks(t.TempDir())
+	_ = os.Chmod(dir, 0o700) // #nosec G302 -- a directory
+	if err := checkExecRoot(dir, os.Getuid()); err != nil {
+		t.Fatal(err)
+	}
+	if checkExecRoot(dir, os.Getuid()+1) == nil {
+		t.Error("another account's root")
+	}
+	if checkExecRoot("relative", os.Getuid()) == nil || checkExecRoot(filepath.Join(dir, "absent"), os.Getuid()) == nil || checkExecRoot("/", os.Getuid()) == nil {
+		t.Error("a bad root")
+	}
+	_ = os.Symlink(dir, dir+"-link")
+	defer os.Remove(dir + "-link")
+	if checkExecRoot(dir+"-link", os.Getuid()) == nil {
+		t.Error("a symlink")
+	}
+	for _, m := range []os.FileMode{0o770, 0o707} {
+		_ = os.Chmod(dir, m)
+		if checkExecRoot(dir, os.Getuid()) == nil {
+			t.Errorf("writable by others: %o", m)
+		}
+	}
+}
+
+// Off by default, and switched on only whole.
+func TestExecutorConfig(t *testing.T) {
+	dir, _ := filepath.EvalSymlinks(t.TempDir())
+	_ = os.Chmod(dir, 0o700) // #nosec G302 -- a directory
+	log := slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil))
+	if x, err := buildExecutor(executorFlags{}, nil, dir, nil, log); x != nil || err != nil {
+		t.Fatalf("off: %v %v", x, err)
+	}
+	on := executorFlags{on: true, key: filepath.Join(dir, "absent.pub"), poll: 10 * time.Second, maxAge: 10 * time.Minute}
+	q := claudebridge.SQLConfirmQueue{}
+	for name, f := range map[string]func() (*executor, error){
+		"no queue": func() (*executor, error) { return buildExecutor(on, nil, dir, nil, log) },
+		"no key":   func() (*executor, error) { return buildExecutor(on, q, dir, nil, log) },
+		"poll": func() (*executor, error) {
+			o := on
+			o.poll = time.Millisecond
+			return buildExecutor(o, q, dir, nil, log)
+		},
+		"age": func() (*executor, error) {
+			o := on
+			o.maxAge = 2 * time.Hour
+			return buildExecutor(o, q, dir, nil, log)
+		},
+		"age zero": func() (*executor, error) { o := on; o.maxAge = 0; return buildExecutor(o, q, dir, nil, log) },
+		"bad root": func() (*executor, error) { return buildExecutor(on, q, "/", nil, log) },
+	} {
+		if x, err := f(); err == nil || x != nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
