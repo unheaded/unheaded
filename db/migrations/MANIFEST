@@ -92,6 +92,9 @@ unheaded_zhen    057_zhen_confirm_blank.sql
 unheaded_ops     058_ops_retention_blanked.sql
 # A confirmation nobody decided lapses (059 is on the executor branch).
 unheaded_zhen    060_zhen_confirm_expire.sql
+# ERDA 5.4: service_health_transitions by month (retention ages ratified
+# 2026-11-24).
+unheaded_ops     061_ops_health_transitions_partitions.sql
 
 # The pre-split single-database schema, superseded by 003/004/005: applying
 # it would put a fourth copy of kanban_tasks, timeline_milestones and
