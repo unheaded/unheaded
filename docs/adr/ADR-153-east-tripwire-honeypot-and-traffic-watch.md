@@ -271,6 +271,20 @@ Also changed, found while preparing:
 - **`ct state invalid` is its own class**, so a late packet of a finished flow is not a probe.
 - **Phases 10 to 12 stop at Step 121.** `mode: alert` (Step 122) and the drills wait for Stevie.
 
+## Installed, 2026-11-24 08:22Z: learn runs to 2026-11-26 08:22Z
+
+Build `303ca8c0` on east (H7 (b)). Both tables were loaded behind a transient unit that would have deleted them after 4 minutes; a fresh ssh login, west's scrapes over IPv6 and the BGP session held, so it was cancelled and the units enabled.
+
+| Fact | Evidence |
+|---|---|
+| Honeypot: uid 963, every capability set 0, seccomp on, 16 listeners (8 decoys, 2 addresses), 2.3 MB | `/proc/PID/status`, `ss -ltn` |
+| Sampler: uid 962, `CAP_NET_ADMIN` (0x1000) only | `/proc/PID/status` |
+| `apt-get update` opened the `apt` window by itself; `unexpected_out` stayed 0 | `unheaded-watch status`, the counters |
+| Two touches from west (telnet, ssh): counted, logged with the source, no login succeeded | `journalctl -u unheaded-honeypot` |
+| No alert rule is loaded anywhere, so nothing mails | `monitoring/prometheus/rules` on develop |
+
+**Found:** east's huginn is a build of 2026-09-30 without textfile support (`/etc/huginn.yaml` is written and has no effect yet), so the counters are not in VictoriaMetrics. The review reads the kernel's counters and the journal on east. Before `mode: alert` east needs a current huginn, whose listen address must be named (it refuses `:9110`). West's scrape of the honeypot and everything in Steps 101-108 also wait for the review.
+
 ---
 
 # S-EAST-TRIPWIRE BATTLE PLAN: 13 Phases, 138 Steps
