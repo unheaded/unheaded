@@ -556,7 +556,7 @@ These files were built before the sprint and provide the foundation:
 | `services/shield/kem_tunnel.go` | shield | KEM tunnel state machine |
 | `services/shield/layer2_policy.go` | shield | Per-app YAML policy engine |
 | `pkg/monad/pqc_value.go` | monad | PQC value (12 bytes) marshal/unmarshal |
-| `pkg/monad/pseudo_header.go` | monad | Pseudo-header (52 bytes) |
+| `pkg/monad/pseudo_header.go` | monad | Pseudo-header (44 bytes, pqc-01 §7) |
 | `pkg/wotan/state.go` | wotan | PQC state (40 bytes) in protocol RAM |
 | `pkg/policy/verification.go` | policy | Compliance tiers + tier policies |
 | `pkg/audit/pqc_events.go` | audit | 8 event types, 10 Wotan topics |

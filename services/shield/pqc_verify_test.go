@@ -52,7 +52,7 @@ func makePacket(sig *SigEntry) *PQCPacketInfo {
 		SeqNum:       1,
 		SrcSvcID:     100,
 		DstSvcID:     200,
-		PseudoHeader: make([]byte, 52),
+		PseudoHeader: make([]byte, 44),
 	}
 }
 

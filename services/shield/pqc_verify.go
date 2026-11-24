@@ -59,7 +59,7 @@ type PQCPacketInfo struct {
 	SeqNum       uint16  // SeqNum from PQC value
 	SrcSvcID     uint16  // Source service ID
 	DstSvcID     uint16  // Destination service ID
-	PseudoHeader []byte  // Signed data (52 bytes)
+	PseudoHeader []byte  // Signed data (44 bytes)
 }
 
 // SigEntry is a locally-cached signature entry.

@@ -2104,10 +2104,20 @@ mod tests {
     #[test]
     fn crc_ccitt_all_zeros_18_bytes() {
         let data = [0u8; 18];
-        let crc = CrcCcitt::compute(&data);
-        // Deterministic — just verify it's not 0 or 0xFFFF
-        assert_ne!(crc, 0x0000);
-        assert_ne!(crc, 0xFFFF);
+        // The -02 appendix's first vector (18 octets covered); the Go tests
+        // pin the same value (pkg/protocol/encoding).
+        assert_eq!(CrcCcitt::compute(&data), 0x45AB);
+        assert_eq!(CrcCcitt::compute_monad(&data), 0x45AB);
+    }
+
+    #[test]
+    fn crc_ccitt_ascending_18_bytes() {
+        // The -02 appendix's second vector: octets 00, 01, ... 11.
+        let mut data = [0u8; 18];
+        for (i, b) in data.iter_mut().enumerate() {
+            *b = i as u8;
+        }
+        assert_eq!(CrcCcitt::compute_monad(&data), 0x9EB8);
     }
 
     #[test]
