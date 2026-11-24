@@ -87,7 +87,7 @@ zhen-agentd queues writes inside its own root, which only its account can open, 
 
 1. `ZHEN_APPROVER_KEY=... zhen-claude confirm -for-daemon approve <id>` shows the whole call escaped, asks for a typed code on the terminal, and signs the row (ML-DSA-65). It runs nothing.
 2. The daemon (poll `-confirm-execute-poll`, 10s) runs it only if the signature verifies under `-confirm-approver-key` (`/etc/unheaded/zhen/approver.pub`, root's, writable by nobody else), is no older than `-confirm-max-age` (10m), and covers this id, root, tool, hash, emitter and approver. Only `write_file` and `patch_file`, only in `-project-root`, which must be this account's and closed to writes by others. The Champion's gate runs again.
-3. The call is claimed first (migration 059) and never run twice. A crash after the claim leaves the row approved and claimed, for a person to look at.
+3. The call is claimed first (migration 062) and never run twice. A crash after the claim leaves the row approved and claimed, for a person to look at.
 
 The status alone is not trusted: every service of Zhen's logs in as `app_zhen`, and `app_zhen` may set it. Metric: `zhen_agentd_confirm_executed_total{outcome}`. **Off until an independent security review** (Stevie, 2026-11-24): `docs/security/zhen-executor-review-brief.md`.
 

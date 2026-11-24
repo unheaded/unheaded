@@ -49,7 +49,7 @@ type executorFlags struct {
 }
 
 func registerExecutorFlags(fs *flag.FlagSet, f *executorFlags) {
-	fs.BoolVar(&f.on, "confirm-execute", false, "run file writes in -project-root that a person approved and signed (zhen-claude confirm -for-daemon approve); needs -confirm-queue and migration 059; off by default")
+	fs.BoolVar(&f.on, "confirm-execute", false, "run file writes in -project-root that a person approved and signed (zhen-claude confirm -for-daemon approve); needs -confirm-queue and migration 062; off by default")
 	fs.StringVar(&f.key, "confirm-approver-key", DefaultApproverKey, "with -confirm-execute: the approver's ML-DSA-65 public key; it and its directory must be root's and writable by nobody else")
 	fs.DurationVar(&f.poll, "confirm-execute-poll", 10*time.Second, "with -confirm-execute: how often to look (1s..10m)")
 	fs.DurationVar(&f.maxAge, "confirm-max-age", 10*time.Minute, "with -confirm-execute: the oldest signature accepted (10s..1h)")

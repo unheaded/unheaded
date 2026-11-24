@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Loads one rendered nft table, inet unheaded_%i, at boot (ADR-153): @honeypot
+# and @watch. A table belongs to the package that renders it; inet unheaded
+# (ADR-098) is unheaded-nft.service's.
+# Runs as unheaded-nft with CAP_NET_ADMIN only. The file stays root 0600:
+# systemd opens it and hands it to nft on stdin.
+# Install: wiki/Tripwire.md (users first: deploy/sysusers.d/unheaded.conf).
+
+[Unit]
+Description=Unheaded nft table inet unheaded_%i
+Documentation=https://github.com/unheaded/unheaded/blob/develop/docs/adr/ADR-153-east-tripwire-honeypot-and-traffic-watch.md
+DefaultDependencies=no
+Before=network-pre.target shutdown.target
+Wants=network-pre.target
+After=local-fs.target systemd-sysusers.service unheaded-nft.service
+Conflicts=shutdown.target
+ConditionPathExists=/etc/unheaded/nftables/%i.nft
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+StandardInput=file:/etc/unheaded/nftables/%i.nft
+ExecStart=/usr/sbin/nft -f /dev/stdin
+ExecStop=-/usr/sbin/nft delete table inet unheaded_%i
+
+User=unheaded-nft
+Group=unheaded-nft
+UMask=0077
+CapabilityBoundingSet=CAP_NET_ADMIN
+AmbientCapabilities=CAP_NET_ADMIN
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @reboot @module @swap
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=sysinit.target

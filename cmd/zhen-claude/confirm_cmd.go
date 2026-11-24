@@ -335,7 +335,7 @@ func approveChampion(root, id, taught string) (*champion.Champion, error) {
 // may be able to read it.
 const envApproverKey = "ZHEN_APPROVER_KEY"
 
-// signedStore is a queue that keeps an approval's signature (migration 059).
+// signedStore is a queue that keeps an approval's signature (migration 062).
 type signedStore interface {
 	ApproveSigned(ctx context.Context, id, by string, sig []byte, signedAt time.Time) error
 }

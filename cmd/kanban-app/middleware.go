@@ -259,7 +259,7 @@ func securityHeadersMiddleware(next http.Handler) http.Handler {
 
 		// Content Security Policy — no unsafe-inline for either script-src or style-src.
 		// Inline styles were replaced with CSSOM assignments (element.style) which CSP permits.
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' ws: wss:")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' ws: wss:; base-uri 'self'")
 
 		// Force HTTPS (when behind TLS termination)
 		w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")

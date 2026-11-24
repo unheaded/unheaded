@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The traffic watch's sampler (ADR-153, wiki/Tripwire.md): reads the counters
+# of unheaded-nft-table@watch through nft and writes them for huginn. It has
+# CAP_NET_ADMIN, because the kernel wants it to list a table, and no network.
+# Install: wiki/Tripwire.md (users first: deploy/sysusers.d/unheaded.conf).
+
+[Unit]
+Description=Unheaded traffic watch (counter sampler)
+Documentation=https://github.com/unheaded/unheaded/blob/develop/docs/adr/ADR-153-east-tripwire-honeypot-and-traffic-watch.md
+# Not Requires=: without the table it has to run, to say so.
+After=unheaded-nft-table@watch.service
+ConditionPathExists=/etc/unheaded/watch.yaml
+StartLimitIntervalSec=30min
+StartLimitBurst=90
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/unheaded-watch sample -config /etc/unheaded/watch.yaml
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=15s
+
+User=unheaded-watch
+Group=unheaded-watch
+UMask=0022
+Slice=unheaded-host.slice
+ReadWritePaths=/var/lib/unheaded/textfile
+
+MemoryHigh=56M
+MemoryMax=64M
+MemorySwapMax=0
+Environment=GOMEMLIMIT=48MiB
+TasksMax=64
+LimitNOFILE=1024
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+IPAddressDeny=any
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+CapabilityBoundingSet=CAP_NET_ADMIN
+AmbientCapabilities=CAP_NET_ADMIN
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @reboot @module @swap
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

@@ -178,6 +178,7 @@
 - [[Overlay Network|Overlay-Network]]
 - [[Alerting]]
 - [[Systemd Units|Systemd-Units]]
+- [[Tripwire]]
 - [[Host Settings|Host-Settings]]
 - [[Runbooks]]
 

@@ -1566,6 +1566,36 @@ sources:
     canary: "none: excluded"
     owner: architect
     status: "excluded:unit file only; not installed on any host yet (decision pack 2026-11-18 row 22); one line per boot and one per shutdown, so no silence bound fits; its record reaches the daily digest through alert-mailer"
+  - id: east/unheaded-honeypot
+    host: east
+    kind: journal-unit
+    match: unheaded-honeypot.service
+    retention: audit
+    max_silence: n/a
+    canary: "none: connections are events"
+    owner: sentinel
+    status: gap
+    note: "D4: ships once vector-east is installed (Step 170); ADR-153"
+  - id: east/unheaded-watch-sample
+    host: east
+    kind: journal-unit
+    match: unheaded-watch-sample.service
+    retention: audit
+    max_silence: n/a
+    canary: "none: its records are textfile counters"
+    owner: sentinel
+    status: gap
+    note: "D4: ships once vector-east is installed (Step 170); ADR-153"
+  - id: east/unheaded-nft-table
+    host: east
+    kind: journal-unit
+    match: unheaded-nft-table@.service
+    retention: audit
+    max_silence: n/a
+    canary: "none: start and stop only"
+    owner: architect
+    status: gap
+    note: "D4: ships once vector-east is installed (Step 170); ADR-153"
   - id: unit/unheaded-ci-status
     host: west
     kind: journal-unit

@@ -24,7 +24,7 @@ import (
 	"unheaded/pkg/zhenapproval"
 )
 
-// execRows is an in-memory executorStore with 059's rules.
+// execRows is an in-memory executorStore with 062's rules.
 type execRows struct {
 	mu       sync.Mutex
 	rows     map[string]*claudebridge.SignedCall

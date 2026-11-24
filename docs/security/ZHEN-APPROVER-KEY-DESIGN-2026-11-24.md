@@ -30,7 +30,7 @@ How:
 
 1. `ssh-keygen -t ed25519-sk -O verify-required -O application=ssh:zhen-approval` makes the key, once, with you there. OpenSSH 10.0 and `libfido2-1` are already installed on west. **No new package and no new Go module.**
 2. `confirm approve -for-daemon` shows the call, takes the typed code, signs with ML-DSA as today, then runs `ssh-keygen -Y sign -n zhen-approval-v1`: PIN, touch.
-3. Migration 059 (on the branch, not applied) gains a column for the second signature. Neither is optional once the executor is on.
+3. Migration 062 (059 until the branch took develop; on the branch, not applied) gains a column for the second signature. Neither is optional once the executor is on.
 4. The daemon verifies with `golang.org/x/crypto/ssh`, which is already in `go.mod`. It pins one public key, read from a root-owned file as the ML-DSA key is, and checks the application string, the namespace, the presence flag and the PIN flag.
 
 Tested here against the pinned `x/crypto` (a software `sk` key, 2026-11-24): a signature without the presence flag is refused; a flag changed after signing is refused; a signature **with presence and without PIN is accepted**. So the PIN check must be ours, with its own test.

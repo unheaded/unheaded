@@ -24,7 +24,7 @@
 #      batches (a same-day cutoff included: the day's floor holds), keeps
 #      every other column, and reads no payload; a blanked row stays blanked
 #      and can become failed but not executed.
-#   9. signed approvals (059): a signature goes in with the approval only, is
+#   9. signed approvals (062): a signature goes in with the approval only, is
 #      3309 bytes, and never changes; a claim needs a signed, approved,
 #      unblanked row, changes nothing else, and happens once; a claimed row
 #      can still become executed or failed.
@@ -197,7 +197,23 @@ refused "owner re-dates a blank" own "UPDATE zhen_pending_confirmations SET call
 refused "a blanked approval becomes executed" zh "UPDATE zhen_pending_confirmations SET status = 'executed' WHERE id = '${D}5'"
 ok "a blanked approval becomes failed" zh "UPDATE zhen_pending_confirmations SET status = 'failed' WHERE id = '${D}5'"
 
-# 9. Signed approvals (059).
+# 8b. Lapsing (060).
+refused "app_zhen expires by function" zh "SELECT zhen_confirm_expire(10)"
+refused "retention_runner expires by UPDATE" rr "UPDATE zhen_pending_confirmations SET status = 'expired', decided_at = now() WHERE id = 'c000000000000001'"
+[[ "$(rr "SELECT zhen_confirm_expire(NULL)")/$(rr "SELECT zhen_confirm_expire(-1)")" == 0/0 ]] &&
+	pass "a NULL and a negative limit expire nothing" || fail "NULL or negative limit expired rows"
+sq "SET session_replication_role = replica;
+    INSERT INTO zhen_pending_confirmations (id, created_at, expires_at, source_service, emitted_by, project_root, tool, call, call_sha256, summary)
+    VALUES ('e000000000000001', now() - interval '30 days', now() - interval '29 days', 'zhen-claude', 'claude-api/m', '/home/x/repo', 'write_file', '{\"content\":\"b\"}', '$H64', 'write a')" >/dev/null
+BEFORE="$(sq "SELECT count(*) FROM zhen_pending_confirmations WHERE status = 'pending' AND expires_at > now()")"
+[[ "$(rr "SELECT zhen_confirm_expire(100)")" == 1 ]] && pass "one lapsed row expired" || fail "zhen_confirm_expire"
+[[ "$(sq "SELECT status || '/' || (decided_at = expires_at) || '/' || decided_by || '/' || (call->>'content') FROM zhen_pending_confirmations WHERE id = 'e000000000000001'")" == expired/true/retention/b ]] &&
+	pass "dated at expires_at, its call untouched" || fail "the expired row"
+[[ "$(sq "SELECT count(*) FROM zhen_pending_confirmations WHERE status = 'pending' AND expires_at > now()")" == "$BEFORE" ]] &&
+	pass "rows not yet lapsed stay pending" || fail "a live pending row was expired"
+refused "an expired row is approved" zh "$(setst e000000000000001 approved)"
+
+# 9. Signed approvals (062).
 SIG="decode(repeat('ab', 3309), 'hex')"
 appr() { echo "UPDATE zhen_pending_confirmations SET status = 'approved', decided_at = now(), decided_by = 'stevie@west', approval_sig = ${2:-$SIG}, approval_signed_at = ${3:-now()} WHERE id = '$1'"; }
 claim() { echo "UPDATE zhen_pending_confirmations SET exec_claimed_at = now()${2:-} WHERE id = '$1'"; }

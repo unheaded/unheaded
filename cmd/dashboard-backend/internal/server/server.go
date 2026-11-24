@@ -111,6 +111,11 @@ type Config struct {
 	// the compose stack before internal TLS: the login session cookie
 	// drops Secure and the issuer may be plain http (pkg/bff).
 	DevPlaintext bool
+
+	// ReadyTimeout bounds one /ready check of a dependency (default 1s) and
+	// ReadyCache how long its answer is kept (default 5s).
+	ReadyTimeout time.Duration
+	ReadyCache   time.Duration
 }
 
 // DefaultConfig returns default server configuration
@@ -238,6 +243,9 @@ type Server struct {
 	// PostgreSQL health persistence (optional — nil when Postgres unavailable)
 	wellDB     *sql.DB
 	wellBridge *database.WotanBridge
+
+	// readyState caches /ready's answer (ready.go)
+	readyState readiness
 
 	// Trace pipeline buffer (last 1000 events from traces.* topics)
 	traceBuffer *TraceBuffer
@@ -896,22 +904,6 @@ func (s *Server) updateMetrics(ctx context.Context) {
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	httputil.WriteJSON(w, http.StatusOK, map[string]string{
 		"status": "healthy",
-	})
-}
-
-// handleReady handles readiness check requests
-func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
-	if !s.started {
-		httputil.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{
-			"status": "not ready",
-		})
-		return
-	}
-
-	httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{
-		"status":         "ready",
-		"ws_connections": s.wsServer.ConnectionCount(),
-		"events_count":   s.eventStreamer.EventCount(),
 	})
 }
 

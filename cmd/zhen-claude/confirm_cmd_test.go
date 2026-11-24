@@ -79,7 +79,7 @@ func (m *memStore) Finish(_ context.Context, id, status string) error {
 	return nil
 }
 
-// ApproveSigned keeps the signature, as migration 059's columns do.
+// ApproveSigned keeps the signature, as migration 062's columns do.
 func (m *memStore) ApproveSigned(ctx context.Context, id, by string, sig []byte, at time.Time) error {
 	if err := m.Decide(ctx, id, "approved", by); err != nil {
 		return err

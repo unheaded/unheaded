@@ -70,9 +70,9 @@
 
         try {
             var url;
-            if (type === 'deleted') url = '/api/v1/tasks/deleted';
-            else if (type === 'archived') url = '/api/v1/tasks/archived';
-            else url = '/api/v1/tasks/completed';
+            if (type === 'deleted') url = 'api/v1/tasks/deleted';
+            else if (type === 'archived') url = 'api/v1/tasks/archived';
+            else url = 'api/v1/tasks/completed';
 
             var resp = await fetch(url);
             var data = await resp.json();
@@ -152,7 +152,7 @@
 
     async function restoreTask(id) {
         try {
-            await fetch('/api/v1/tasks/' + id + '/restore', { method: 'POST' });
+            await fetch('api/v1/tasks/' + id + '/restore', { method: 'POST' });
             if (window.Board) Board.showToast('success', 'Task restored', id);
             loadArchive('deleted');
         } catch (e) {

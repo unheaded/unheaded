@@ -65,6 +65,7 @@ type Config struct {
 	ReadTimeout     time.Duration
 	WriteTimeout    time.Duration
 	ShutdownTimeout time.Duration
+	BasePath        string // KANBAN_BASE_PATH (basepath.go); "": the root
 }
 
 // Task represents a kanban task
@@ -285,13 +286,13 @@ func (s *Server) buildHandler(authCfg auth.ServiceAuthConfig) (http.Handler, err
 	// Static files - embedded in binary
 	staticFS, err := fs.Sub(staticFiles, "static")
 	if err != nil {
-		// Fallback to serving from filesystem during development
-		log.Warn().Msg("Using filesystem for static files (development mode)")
-		mux.Handle("/", http.FileServer(http.Dir("static")))
-	} else {
-		log.Info().Msg("Serving embedded static files")
-		mux.Handle("/", http.FileServer(http.FS(staticFS)))
+		return nil, fmt.Errorf("static files: %w", err)
 	}
+	index, err := indexHandler(staticFS, s.config.BasePath, http.FileServer(http.FS(staticFS)))
+	if err != nil {
+		return nil, err
+	}
+	mux.Handle("/", index)
 
 	// Apply middleware stack (order matters!)
 	var handler http.Handler = mux
@@ -1462,6 +1463,7 @@ func main() {
 		ReadTimeout:     30 * time.Second,
 		WriteTimeout:    30 * time.Second,
 		ShutdownTimeout: 10 * time.Second,
+		BasePath:        getEnv(basePathEnv, ""),
 	}
 
 	// Transport config — unified env-based configuration

@@ -324,7 +324,6 @@ go github.com/ccojocar/zxcvbn-go
 go github.com/cespare/xxhash/v2
 go github.com/cilium/ebpf
 go github.com/cloudflare/circl
-go github.com/davecgh/go-spew
 go github.com/dnaeon/go-vcr
 go github.com/dustin/go-humanize
 go github.com/felixge/httpsnoop
@@ -384,6 +383,7 @@ go go.opentelemetry.io/auto/sdk
 go go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc
 go go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp
 go go.opentelemetry.io/otel
+go go.opentelemetry.io/otel/log
 go go.opentelemetry.io/otel/metric
 go go.opentelemetry.io/otel/sdk
 go go.opentelemetry.io/otel/sdk/metric
@@ -397,6 +397,7 @@ go golang.org/x/net
 go golang.org/x/oauth2
 go golang.org/x/sync
 go golang.org/x/sys
+go golang.org/x/term
 go golang.org/x/text
 go golang.org/x/time
 go golang.org/x/tools
@@ -518,6 +519,7 @@ pypi rpds-py
 pypi ruff
 pypi safetensors
 pypi scikit-learn
+pypi scipy
 pypi sentence-transformers
 pypi setuptools
 pypi shellingham

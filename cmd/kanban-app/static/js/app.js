@@ -266,7 +266,7 @@ const App = (function() {
      */
     async function fetchTimelineCards() {
         try {
-            const response = await fetch('/api/v1/timeline/cards');
+            const response = await fetch('api/v1/timeline/cards');
             if (!response.ok) {
                 throw new Error(`HTTP ${response.status}`);
             }

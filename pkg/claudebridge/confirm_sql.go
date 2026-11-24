@@ -149,7 +149,7 @@ func scanQueued(r rowScanner) (QueuedCall, error) {
 }
 
 // SignedCall is a queued call whose approval carries the approver's
-// signature (migration 059, pkg/zhenapproval).
+// signature (migration 062, pkg/zhenapproval).
 type SignedCall struct {
 	QueuedCall
 	ApprovalSig []byte

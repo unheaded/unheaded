@@ -6,7 +6,7 @@ Copyright (c) 2026 Stevie Bellis.
 
 **Status:** built 2026-11-24 (M-218.5, Stevie's answer 28), off by default, on nowhere. It is not switched on before someone other than its author has reviewed it.
 
-**What it does:** `wiki/Zhen-Agents.md`, "Signed approvals". Code: `pkg/zhenapproval`, `cmd/zhen-agentd/executor.go`, `confirmApproveSigned` in `cmd/zhen-claude/confirm_cmd.go`, `pkg/claudebridge/confirm_sql.go`, migration 059.
+**What it does:** `wiki/Zhen-Agents.md`, "Signed approvals". Code: `pkg/zhenapproval`, `cmd/zhen-agentd/executor.go`, `confirmApproveSigned` in `cmd/zhen-claude/confirm_cmd.go`, `pkg/claudebridge/confirm_sql.go`, migration 062.
 
 ## What it must hold
 
@@ -14,7 +14,7 @@ Copyright (c) 2026 Stevie Bellis.
 |---|---|---|
 | 1 | No write runs without the approver's signature over that row, whatever `app_zhen` writes | `TestExecutorRefuses`, `TestEveryFieldIsBound`, the forged row in `executor_well_integration_test.go` |
 | 2 | The process cannot replace the key it trusts | `TestLoadApproverKey` |
-| 3 | A call runs at most once | `TestExecutorClaimFirst`, `TestExecutorTwoAtOnce`, migration 059's claim rules (`scripts/well/test-zhen-confirm.sh` section 9) |
+| 3 | A call runs at most once | `TestExecutorClaimFirst`, `TestExecutorTwoAtOnce`, migration 062's claim rules (`scripts/well/test-zhen-confirm.sh` section 9) |
 | 4 | A signature is good for minutes and for one row | `TestFreshness`, "signature of another row" |
 | 5 | Nothing outside the one root is written | "outside root", "dot dot", "a symlink out" (the Champion's gate) |
 | 6 | Only `write_file` and `patch_file` | `TestExecutorToolsAndRoots`, `TestRefuses` |

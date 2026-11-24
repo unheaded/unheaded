@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Stevie Bellis.
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+const (
+	nftPath    = "/usr/sbin/nft"
+	nftTimeout = 5 * time.Second
+	maxJSON    = 4 << 20
+)
+
+// nft runs nft with text on its stdin and returns what it printed.
+type nft func(ctx context.Context, stdin string, argv ...string) ([]byte, error)
+
+// capped keeps the first max bytes written to it.
+type capped struct {
+	bytes.Buffer
+	max int
+}
+
+func (c *capped) Write(p []byte) (int, error) {
+	if room := c.max - c.Len(); room > 0 {
+		c.Buffer.Write(p[:min(len(p), room)])
+	}
+	return len(p), nil
+}
+
+func realNft(ctx context.Context, stdin string, argv ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, nftTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, nftPath, argv...) // #nosec G204 -- a fixed program; argv is fixed words, table text goes over stdin
+	cmd.Env = []string{"LC_ALL=C"}
+	cmd.Stdin = strings.NewReader(stdin)
+	out := &capped{max: maxJSON + 1}
+	cmd.Stdout, cmd.Stderr = out, out
+	err := cmd.Run()
+	return out.Bytes(), err
+}
+
+type counter struct{ Packets, Bytes uint64 }
+
+// state is the table as the kernel has it.
+type state struct {
+	counters map[string]counter
+	left     map[string]time.Duration // per window, the longest element's time left
+}
+
+// parseTable reads `nft -j list table inet unheaded_watch`.
+func parseTable(b []byte) (state, error) {
+	if len(b) > maxJSON {
+		return state{}, errors.New("nft printed too much")
+	}
+	var doc struct {
+		Nftables []struct {
+			Table *struct {
+				Family, Name string
+			} `json:"table"`
+			Counter *struct {
+				Name, Table    string
+				Packets, Bytes uint64
+			} `json:"counter"`
+			Set *struct {
+				Name, Table string
+				Elem        []json.RawMessage
+			} `json:"set"`
+		} `json:"nftables"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if err := dec.Decode(&doc); err != nil {
+		return state{}, err
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return state{}, errors.New("text after the JSON")
+	}
+	s := state{counters: map[string]counter{}, left: map[string]time.Duration{}}
+	seen := false
+	for _, o := range doc.Nftables {
+		switch {
+		case o.Table != nil:
+			seen = seen || o.Table.Name == table && o.Table.Family == "inet"
+		case o.Counter != nil && o.Counter.Table == table:
+			if _, _, ok := classOf(o.Counter.Name); ok {
+				s.counters[o.Counter.Name] = counter{o.Counter.Packets, o.Counter.Bytes}
+			}
+		case o.Set != nil && o.Set.Table == table:
+			name, ok := strings.CutPrefix(o.Set.Name, "window_")
+			if !ok || len(name) < 4 {
+				continue
+			}
+			name = name[:len(name)-3] // _v4, _v6
+			if !nameRE.MatchString(name) {
+				continue
+			}
+			s.left[name] = max(s.left[name], 0)
+			for _, e := range o.Set.Elem {
+				var el struct {
+					Elem struct {
+						Expires int64 `json:"expires"`
+					} `json:"elem"`
+				}
+				if json.Unmarshal(e, &el) == nil && el.Elem.Expires > 0 && el.Elem.Expires <= 24*3600 {
+					s.left[name] = max(s.left[name], time.Duration(el.Elem.Expires)*time.Second)
+				}
+			}
+		}
+	}
+	if !seen {
+		return state{}, errors.New("no table in nft's answer")
+	}
+	return s, nil
+}
+
+var errNoTable = errors.New("the table is not loaded")
+
+func readTable(ctx context.Context, run nft) (state, error) {
+	b, err := run(ctx, "", "-j", "list", "table", "inet", table)
+	if err != nil {
+		if bytes.Contains(b, []byte("No such file or directory")) {
+			return state{}, errNoTable
+		}
+		return state{}, fmt.Errorf("nft: %w", err)
+	}
+	return parseTable(b)
+}
+
+// sampleOnce writes the textfile: the counters, or that they cannot be read.
+func sampleOnce(ctx context.Context, c Config, run nft) error {
+	s, err := readTable(ctx, run)
+	return writeFile(c.Textfile, text2prom(c, s, err))
+}
+
+func text2prom(c Config, s state, err error) string {
+	var b strings.Builder
+	family := func(name, typ, help string) {
+		fmt.Fprintf(&b, "# HELP %s %s\n# TYPE %s %s\n", name, help, name, typ)
+	}
+	if err == nil {
+		names := make([]string, 0, len(s.counters))
+		for n := range s.counters {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		for _, f := range []struct {
+			name, help string
+			val        func(counter) uint64
+		}{
+			{"unheaded_watch_packets_total", "First packets of flows, per class (and later packets, class established).", func(c counter) uint64 { return c.Packets }},
+			{"unheaded_watch_bytes_total", "Bytes of those packets.", func(c counter) uint64 { return c.Bytes }},
+		} {
+			family(f.name, "counter", f.help)
+			for _, n := range names {
+				class, dir, _ := classOf(n)
+				fmt.Fprintf(&b, "%s{class=%q,direction=%q} %d\n", f.name, class, dir, f.val(s.counters[n]))
+			}
+		}
+		family("unheaded_watch_window_open", "gauge", "1 while a window is open.")
+		for _, w := range c.Windows {
+			fmt.Fprintf(&b, "unheaded_watch_window_open{window=%q} %d\n", w.Name, b2i(s.left[w.Name] > 0))
+		}
+	}
+	// A failure to ask says nothing about the table.
+	if err == nil || errors.Is(err, errNoTable) {
+		family("unheaded_watch_table_present", "gauge", "1 when the watch's nft table is loaded.")
+		fmt.Fprintf(&b, "unheaded_watch_table_present %d\n", b2i(err == nil))
+	}
+	family("unheaded_watch_sample_ok", "gauge", "1 when the last sample got an answer.")
+	fmt.Fprintf(&b, "unheaded_watch_sample_ok %d\n", b2i(err == nil || errors.Is(err, errNoTable)))
+	family("unheaded_watch_mode", "gauge", "1 for the mode in force.")
+	for _, m := range []string{"learn", "alert"} {
+		fmt.Fprintf(&b, "unheaded_watch_mode{mode=%q} %d\n", m, b2i(c.Mode == m))
+	}
+	return b.String()
+}
+
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// writeFile replaces path in one step.
+func writeFile(path, s string) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".watch.prom.")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }() // gone after the rename
+	if _, err := tmp.WriteString(s); err != nil {
+		return errors.Join(err, tmp.Close())
+	}
+	if err := tmp.Chmod(0o644); err != nil {
+		return errors.Join(err, tmp.Close())
+	}
+	if err := tmp.Sync(); err != nil {
+		return errors.Join(err, tmp.Close())
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+// sample samples until ctx ends. A failed write is said and tried again.
+func sample(ctx context.Context, c Config, run nft, stderr io.Writer) error {
+	t := time.NewTicker(c.Every)
+	defer t.Stop()
+	last := ""
+	for {
+		msg := ""
+		if err := sampleOnce(ctx, c, run); err != nil {
+			msg = err.Error()
+		}
+		if msg != last && msg != "" {
+			_, _ = fmt.Fprintln(stderr, "unheaded-watch: sample:", msg)
+		}
+		last = msg
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-t.C:
+		}
+	}
+}
