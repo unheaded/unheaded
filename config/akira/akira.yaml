@@ -4,7 +4,7 @@
 targets:
   - {name: wotan,        host: wotan,             port: 18000}
   - {name: timeguru,     host: timeguru,          port: 19000}
-  - {name: dashboard,    host: dashboard-backend, port: 20000}
+  - {name: dashboard,    host: dashboard-backend, port: 20000, health_path: /ready}  # proves its dependencies; /health only that it answers
   - {name: kanban,       host: kanban-app,        port: 20001}
 # S-IRON-GATE Phase 10 (ADR-034 Phase 7): cert expiry as an exec check,
 # hourly, as the hosts run it; a certificate issued short is noticed within

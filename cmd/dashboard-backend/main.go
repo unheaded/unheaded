@@ -111,6 +111,11 @@ var (
 	complianceRoot     = flag.String("compliance-root", "", "Directory holding compliance/catalog/ (empty: /api/v1/compliance/* answer 503)")
 	complianceEvidence = flag.String("compliance-evidence", "", "Evidence file from cmd/compliance-evidence (default <compliance-root>/var/compliance/evidence.json)")
 
+	// /ready asks the Well, Wotan and VictoriaMetrics; it needs no login, so
+	// its answer is kept for a moment.
+	readyTimeout = flag.Duration("ready-timeout", time.Second, "longest one /ready check of a dependency may take")
+	readyCache   = flag.Duration("ready-cache", 5*time.Second, "how long a /ready answer is kept before the dependencies are asked again")
+
 	// Browser login (ADR-103 §4, pkg/bff): AUTH_ENABLED=true + AUTH_ISSUER_URL.
 	devPlaintext = flag.Bool("dev-plaintext", false, "compose before internal TLS only: login cookie without Secure, issuer over plain http (also AUTH_BFF_DEV_PLAINTEXT=true)")
 )
@@ -256,6 +261,8 @@ func main() {
 		VMUrl:            *vmURL,
 		ComplianceRoot:   *complianceRoot,
 		DevPlaintext:     *devPlaintext,
+		ReadyTimeout:     *readyTimeout,
+		ReadyCache:       *readyCache,
 		ComplianceEvidence: func() string {
 			if *complianceEvidence != "" || *complianceRoot == "" {
 				return *complianceEvidence

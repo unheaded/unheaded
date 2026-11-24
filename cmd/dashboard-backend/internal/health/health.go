@@ -913,7 +913,10 @@ var serviceHealthPaths = map[string]string{
 	"grafana": "/api/health",
 	"vor":     "/api/health",
 	"gateway": "/dashboard",
-	"zhenai":  "/ready",
+	// The dashboard proves the Well, Wotan and VictoriaMetrics there; /health
+	// only that it answers (Stevie, 2026-11-24).
+	"dashboard": "/ready",
+	"zhenai":    "/ready",
 }
 
 // RegisterKingdomServices registers the standard Kingdom services for monitoring.
