@@ -976,6 +976,11 @@ its purge; the run is recorded with action `held`.
 `ratified: true` in `classes.yaml` (same commit as any age change), and
 `systemctl enable --now unheaded-well-retention.timer`.
 
+**Ratified 2026-11-24 (Stevie):** the Well's ages above as they stand, on
+west: `/etc/unheaded/well/retention-classes.yaml` there says `ratified: true`
+and the timer is on. The repository's file keeps `false`: each deployment
+ratifies its own.
+
 ---
 
 ## Appendix A: Files referenced
