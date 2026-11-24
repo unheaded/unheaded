@@ -50,7 +50,7 @@ cat "$STATE/procs"
 
 
 def sha1(s):
-    return hashlib.sha1(s.encode()).hexdigest()
+    return hashlib.sha1(s.encode(), usedforsecurity=False).hexdigest()
 
 
 def vm_query_url(q):
