@@ -518,6 +518,7 @@ pypi rpds-py
 pypi ruff
 pypi safetensors
 pypi scikit-learn
+pypi scipy
 pypi sentence-transformers
 pypi setuptools
 pypi shellingham
