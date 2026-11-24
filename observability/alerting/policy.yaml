@@ -41,7 +41,9 @@ mailer:
   # Mailed at once whatever delivery says: an intrusion or an indicator of
   # compromise from an IDS or IPS (Stevie, 2026-11-17). None exists yet. An
   # entry must be promoted below with urgency: page; it counts against the
-  # caps like any mail.
+  # caps like any mail. They share one Alertmanager route (ADR-153 R5) with
+  # its own immediate_group_wait (default 10s) and immediate_group_interval
+  # (default 1m): one mail per burst.
   immediate: []
   # Hard cap across everything, per calendar day in timezone. The last
   # allowed mail says so; past it nothing is sent until midnight, and the

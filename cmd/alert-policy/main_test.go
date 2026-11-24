@@ -444,6 +444,51 @@ func TestPromotionRoutesOneAlert(t *testing.T) {
 	}
 }
 
+// mailer.immediate (ADR-153 R5): the named pages share one route of their
+// own, first, so a burst is one mail and the page route's wait does not hold
+// it back. Nothing changes while the list is empty.
+func TestImmediateRoute(t *testing.T) {
+	edit := func(s string) string {
+		s = strings.Replace(s, "  immediate: []", "  immediate: [HostDiskFull, ContainerStopped]\n  immediate_group_wait: 5s", 1)
+		return s
+	}
+	root := tree(t, edit, "")
+	copyHandRules(t, root)
+	if errs := run(root, false); len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	am, _ := os.ReadFile(filepath.Join(root, amConfig))
+	var f amFile
+	if err := yaml.Unmarshal(am, &f); err != nil {
+		t.Fatal(err)
+	}
+	var im *amRoute
+	at := -1
+	for i, r := range f.Route.Routes {
+		for _, m := range r.Matchers {
+			if m == `alertname=~"ContainerStopped|HostDiskFull"` {
+				im, at = &f.Route.Routes[i], i
+			}
+			if m == `alertname="HostDiskFull"` || m == `alertname="ContainerStopped"` {
+				t.Errorf("an immediate alert kept a route of its own: %v", r)
+			}
+		}
+	}
+	if im == nil || at > 1 || im.Receiver != "page" || im.GroupWait != "5s" || im.GroupInterval != "1m" || im.Continue {
+		t.Fatalf("immediate route at %d: %+v\n%s", at, im, am)
+	}
+	// A bad wait is refused.
+	for _, w := range []string{"soon", "0s", "1h"} {
+		root := tree(t, func(s string) string {
+			return strings.Replace(s, "  immediate: []", "  immediate: [ContainerStopped]\n  immediate_group_wait: "+w, 1)
+		}, "")
+		copyHandRules(t, root)
+		if errs := run(root, false); len(errs) == 0 {
+			t.Errorf("immediate_group_wait %s: accepted", w)
+		}
+	}
+}
+
 // A tier keeps firing until its short window is clean again, so a silence
 // that ends when the work ends still mails about the planned outage (the
 // medium page fired 15m after a restart, 2026-10-21). maintenance.sh adds
