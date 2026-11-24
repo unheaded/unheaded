@@ -58,7 +58,7 @@ TOTAL = 'unheaded_module_listener_public_total{module="zhen"}'
 
 @pytest.mark.parametrize("listens,total,named", [
     (["127.0.0.1:20111", "[fd00:dead:beef::1]:20111"], 0, None),
-    (["0.0.0.0:20103"], 1, ("20103", "0.0.0.0")),
+    (["0.0.0.0:20103"], 1, ("20103", "0.0.0.0")),  # nosec B104 - test data: a listener line for the guard to find
     (["*:20111"], 1, ("20111", "*")),
     (["[::]:8081"], 1, ("8081", "::")),
     (["192.168.69.130:20103"], 1, ("20103", "192.168.69.130")),
