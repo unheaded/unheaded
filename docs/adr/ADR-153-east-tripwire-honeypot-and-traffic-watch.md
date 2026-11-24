@@ -266,6 +266,9 @@ Also changed, found while preparing:
 - **Alerts off means the rules are not loaded.** `mode: learn` gates only `EastTrafficUnexpected`; `HoneypotTouched` would have mailed during learn. The rules, the policy entries and west's scrape jobs stay on this branch until the review (Steps 101-108, 116-117 wait). Learn needs none of them: east's huginn pushes the textfile series to VictoriaMetrics itself (`-vm`).
 - **The tables are loaded behind a rehearsal** (standing rule for firewall steps): a transient timer on east deletes both tables unless a second ssh login cancels it (Step 111).
 - **The honeypot binds before its addresses exist.** `wg0` comes up late at boot, so listeners use `IP_FREEBIND`, which needs no capability.
+- **The rendered tables live in `/etc/unheaded/nftables/{honeypot,watch}.nft`** (root, 0600), not `/var/lib/unheaded/nft`: on east `/var/lib/unheaded` belongs to the account `unheaded`, which could swap a directory under it and have its own ruleset loaded as root at boot.
+- **The window hook never shortens a window** that a person opened for longer, and `neighbors` (ICMPv6 to `ff02::/16`) is a standing profile, because IPv6 does not work without it.
+- **`ct state invalid` is its own class**, so a late packet of a finished flow is not a probe.
 - **Phases 10 to 12 stop at Step 121.** `mode: alert` (Step 122) and the drills wait for Stevie.
 
 ---
