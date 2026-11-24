@@ -108,6 +108,11 @@ type SLHDSASigner struct {
 // to deterministic signing. The deterministic variant is reachable from the
 // package's tests only, for known-answer comparisons.
 func (s *SLHDSASigner) Sign(message []byte) ([]byte, error) {
+	return s.SignContext(message, nil)
+}
+
+// SignContext is Sign under a FIPS 205 context string of at most 255 octets.
+func (s *SLHDSASigner) SignContext(message, context []byte) ([]byte, error) {
 	if s.sk == nil {
 		return nil, ErrAlgorithmNotAvailable
 	}
@@ -116,7 +121,7 @@ func (s *SLHDSASigner) Sign(message []byte) ([]byte, error) {
 		random = rand.Reader
 	}
 	msg := slhdsa.NewMessage(message)
-	sig, err := slhdsa.SignRandomized(s.sk, random, msg, nil)
+	sig, err := slhdsa.SignRandomized(s.sk, random, msg, context)
 	if err != nil {
 		return nil, fmt.Errorf("pqc: SLH-DSA sign: %w", err)
 	}
@@ -160,8 +165,14 @@ func NewSLHDSAVerifier(params ParameterSet) (*SLHDSAVerifier, error) {
 	return &SLHDSAVerifier{params: params, id: id}, nil
 }
 
-// Verify checks whether signature is valid for message under publicKey.
+// Verify checks whether signature is valid for message under publicKey, with
+// an empty context.
 func (v *SLHDSAVerifier) Verify(message, signature, publicKey []byte) (bool, error) {
+	return v.VerifyContext(message, signature, publicKey, nil)
+}
+
+// VerifyContext is Verify for a signature made under context.
+func (v *SLHDSAVerifier) VerifyContext(message, signature, publicKey, context []byte) (bool, error) {
 	info, ok := slhdsaParamInfo[v.params]
 	if !ok {
 		return false, ErrInvalidParameterSet
@@ -179,7 +190,7 @@ func (v *SLHDSAVerifier) Verify(message, signature, publicKey []byte) (bool, err
 	}
 
 	msg := slhdsa.NewMessage(message)
-	return slhdsa.Verify(&pk, msg, signature, nil), nil
+	return slhdsa.Verify(&pk, msg, signature, context), nil
 }
 
 // AlgoID returns AlgoSLHDSA.

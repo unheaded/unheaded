@@ -10,6 +10,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"unheaded/pkg/crypto/pqc"
 )
 
 // PQCVerificationStep identifies the 7-point verification check.
@@ -99,7 +101,7 @@ type PQCVerifier struct {
 	verifyPass int64
 	verifyFail int64
 
-	// Verification function (pluggable for testing)
+	// Verification function (pluggable for testing); nil is pqc.VerifyPacket.
 	cryptoVerify func(algoID uint8, message, signature, pubKey []byte) (bool, error)
 }
 
@@ -186,20 +188,36 @@ func (v *PQCVerifier) Verify(pkt *PQCPacketInfo) *PQCVerifyResult {
 		return result
 	}
 
+	// The key entry must name the signature's algorithm (pqc-authentication
+	// draft, public key map: "Must match sig entry algo_id").
+	if keyEntry.AlgoID != sigEntry.AlgoID || keyEntry.ParamSet != sigEntry.ParamSet {
+		result.FailStep = StepAlgoCompliance
+		result.FailMsg = fmt.Sprintf("key is for algorithm 0x%02x/0x%02x, the signature says 0x%02x/0x%02x",
+			keyEntry.AlgoID, keyEntry.ParamSet, sigEntry.AlgoID, sigEntry.ParamSet)
+		result.Duration = time.Since(start)
+		atomic.AddInt64(&v.verifyFail, 1)
+		return result
+	}
+
 	// Step 5: Cryptographic signature verification
+	var valid bool
+	var err error
 	if v.cryptoVerify != nil {
-		valid, err := v.cryptoVerify(sigEntry.AlgoID, pkt.PseudoHeader, sigEntry.Signature, keyEntry.PublicKey)
-		if err != nil || !valid {
-			result.FailStep = StepCryptoVerify
-			if err != nil {
-				result.FailMsg = fmt.Sprintf("crypto verify error: %v", err)
-			} else {
-				result.FailMsg = "signature verification failed"
-			}
-			result.Duration = time.Since(start)
-			atomic.AddInt64(&v.verifyFail, 1)
-			return result
+		valid, err = v.cryptoVerify(sigEntry.AlgoID, pkt.PseudoHeader, sigEntry.Signature, keyEntry.PublicKey)
+	} else {
+		valid, err = pqc.VerifyPacket(pqc.AlgoID(sigEntry.AlgoID), pqc.ParameterSet(sigEntry.ParamSet),
+			pkt.PseudoHeader, sigEntry.Signature, keyEntry.PublicKey)
+	}
+	if err != nil || !valid {
+		result.FailStep = StepCryptoVerify
+		if err != nil {
+			result.FailMsg = fmt.Sprintf("crypto verify error: %v", err)
+		} else {
+			result.FailMsg = "signature verification failed"
 		}
+		result.Duration = time.Since(start)
+		atomic.AddInt64(&v.verifyFail, 1)
+		return result
 	}
 
 	// Step 6: HashPfx match (constant-time)

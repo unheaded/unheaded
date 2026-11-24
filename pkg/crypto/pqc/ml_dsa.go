@@ -33,24 +33,30 @@ type MLDSASigner struct {
 	pk87 *mldsa87.PublicKey
 }
 
-// Sign produces an ML-DSA signature over message.
+// Sign produces an ML-DSA signature over message, with an empty context.
 func (s *MLDSASigner) Sign(message []byte) ([]byte, error) {
+	return s.SignContext(message, nil)
+}
+
+// SignContext signs message under a FIPS 204 context string of at most 255
+// octets.
+func (s *MLDSASigner) SignContext(message, context []byte) ([]byte, error) {
 	switch s.params {
 	case MLDSA44:
 		sig := make([]byte, mldsa44.SignatureSize)
-		if err := mldsa44.SignTo(s.sk44, message, nil, false, sig); err != nil {
+		if err := mldsa44.SignTo(s.sk44, message, context, false, sig); err != nil {
 			return nil, fmt.Errorf("pqc: ML-DSA-44 sign: %w", err)
 		}
 		return sig, nil
 	case MLDSA65:
 		sig := make([]byte, mldsa65.SignatureSize)
-		if err := mldsa65.SignTo(s.sk65, message, nil, false, sig); err != nil {
+		if err := mldsa65.SignTo(s.sk65, message, context, false, sig); err != nil {
 			return nil, fmt.Errorf("pqc: ML-DSA-65 sign: %w", err)
 		}
 		return sig, nil
 	case MLDSA87:
 		sig := make([]byte, mldsa87.SignatureSize)
-		if err := mldsa87.SignTo(s.sk87, message, nil, false, sig); err != nil {
+		if err := mldsa87.SignTo(s.sk87, message, context, false, sig); err != nil {
 			return nil, fmt.Errorf("pqc: ML-DSA-87 sign: %w", err)
 		}
 		return sig, nil
@@ -96,8 +102,14 @@ func NewMLDSAVerifier(params ParameterSet) (*MLDSAVerifier, error) {
 	return &MLDSAVerifier{params: params}, nil
 }
 
-// Verify checks whether signature is valid for message under publicKey.
+// Verify checks whether signature is valid for message under publicKey, with
+// an empty context.
 func (v *MLDSAVerifier) Verify(message, signature, publicKey []byte) (bool, error) {
+	return v.VerifyContext(message, signature, publicKey, nil)
+}
+
+// VerifyContext is Verify for a signature made under context.
+func (v *MLDSAVerifier) VerifyContext(message, signature, publicKey, context []byte) (bool, error) {
 	switch v.params {
 	case MLDSA44:
 		if len(publicKey) != mldsa44.PublicKeySize {
@@ -110,7 +122,7 @@ func (v *MLDSAVerifier) Verify(message, signature, publicKey []byte) (bool, erro
 		if err := pk.UnmarshalBinary(publicKey); err != nil {
 			return false, fmt.Errorf("pqc: ML-DSA-44 unmarshal public key: %w", err)
 		}
-		return mldsa44.Verify(&pk, message, nil, signature), nil
+		return mldsa44.Verify(&pk, message, context, signature), nil
 	case MLDSA65:
 		if len(publicKey) != mldsa65.PublicKeySize {
 			return false, ErrInvalidKeySize
@@ -122,7 +134,7 @@ func (v *MLDSAVerifier) Verify(message, signature, publicKey []byte) (bool, erro
 		if err := pk.UnmarshalBinary(publicKey); err != nil {
 			return false, fmt.Errorf("pqc: ML-DSA-65 unmarshal public key: %w", err)
 		}
-		return mldsa65.Verify(&pk, message, nil, signature), nil
+		return mldsa65.Verify(&pk, message, context, signature), nil
 	case MLDSA87:
 		if len(publicKey) != mldsa87.PublicKeySize {
 			return false, ErrInvalidKeySize
@@ -134,7 +146,7 @@ func (v *MLDSAVerifier) Verify(message, signature, publicKey []byte) (bool, erro
 		if err := pk.UnmarshalBinary(publicKey); err != nil {
 			return false, fmt.Errorf("pqc: ML-DSA-87 unmarshal public key: %w", err)
 		}
-		return mldsa87.Verify(&pk, message, nil, signature), nil
+		return mldsa87.Verify(&pk, message, context, signature), nil
 	default:
 		return false, ErrInvalidParameterSet
 	}
