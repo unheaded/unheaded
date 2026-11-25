@@ -1313,6 +1313,26 @@ provoke_well_retention() {
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_well_health_partitions() {
+    # Contract (063): a month leaves the online table only when the newest
+    # well-retention run names it. Stop asking.
+    local f="db/migrations/063_ops_health_transitions_archive.sql"
+    backup "${f}"
+    sed -i "s/^    IF NOT coalesce(run.detail #> '{partition,past}' @> to_jsonb(part), false) THEN\$/    IF false THEN/" "${REPO_ROOT}/${f}"
+    grep -q '^    IF false THEN$' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_well_health_bridge() {
+    # Contract (015, 061): the bridge writes as ops_writer. Take its INSERT on
+    # the partitioned table away.
+    local f="db/migrations/061_ops_health_transitions_partitions.sql"
+    backup "${f}"
+    sed -i 's/^    GRANT SELECT, INSERT ON service_health_transitions TO ops_writer;$/    GRANT SELECT ON service_health_transitions TO ops_writer;/' "${REPO_ROOT}/${f}"
+    grep -q '^    GRANT SELECT ON service_health_transitions TO ops_writer;$' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_well_log_events() {
     # Contract (S-E1-LIVE Step 279, migration 048): log_writer inserts log
     # rows and cannot read them back. Let it read.
@@ -1548,6 +1568,8 @@ test-logstore-measure|provoke_logstore_measure|fast|logstore-measure.sh's floor 
 check-zhen-mcp|provoke_zhen_mcp|fast|cmd/zhen-mcp enabling file_write without ZHEN_MCP_ALLOW_WRITE=1 (builds the server; needs go and jq)
 well/test-batch-apply|provoke_well_batch_apply|slow|batch-apply.sh's --from refusal (older file still pending) made unreachable (needs docker)
 well/test-retention|provoke_well_retention|slow|retention_runner granted DELETE on audit_events in 043 (needs docker)
+well/test-health-partitions|provoke_well_health_partitions|slow|063's archive function no longer asking whether the newest retention run names the month (needs docker)
+well/test-health-bridge|provoke_well_health_bridge|slow|ops_writer's INSERT on service_health_transitions removed from 061 (needs docker)
 well/test-log-events|provoke_well_log_events|slow|log_writer granted SELECT on log_events in 048 (needs docker)
 well/test-logstore-budget|provoke_well_logstore_budget|slow|logstore-measure.sh setting no statement_timeout, so a run past the time budget finishes and is counted (needs docker)
 well/test-slo-definitions|provoke_well_slo_definitions|slow|the objective-in-(0,1) CHECK turned into CHECK (true) in 040 (needs docker)
