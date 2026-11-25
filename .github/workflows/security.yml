@@ -647,6 +647,15 @@ jobs:
       - name: Retention job, its role and its records
         run: ./scripts/well/test-retention.sh
 
+      # ERDA 5.4: service_health_transitions by month (061), a past month
+      # moved to the archive (063), the job's check of both, and the health
+      # bridge writing to the partitioned table.
+      - name: Health transitions by month and their archive
+        run: ./scripts/well/test-health-partitions.sh
+
+      - name: Health bridge writes as ops_writer
+        run: ./scripts/well/test-health-bridge.sh
+
       # S-E1-LIVE Step 279: log_events (048), its partitions, and
       # log_writer's insert-only grants.
       - name: Log store table, its partitions and its role

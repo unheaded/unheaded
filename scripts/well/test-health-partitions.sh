@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Stevie Bellis.
 #
-# Checks migration 061 (service_health_transitions by month) and
+# Checks migrations 061 (service_health_transitions by month), 063 and
 # well-retention's check of a partitioned table, on a throwaway PostgreSQL
 # server, never the real Well:
 #   1. a Well without 061, holding rows; 061 with a faulty copy aborts and
@@ -12,7 +12,9 @@
 #   3. the grants, the owner, the append-only guards on the parent and on a
 #      partition itself;
 #   4. well-retention, as retention_runner: due while the default partition
-#      holds a row or a month is past its age, not due otherwise.
+#      holds a row or a month is past its age, not due otherwise;
+#   5. 063: a month moves to the schema archive only when the newest
+#      well-retention run names it, with its rows and guards, and can come back.
 #
 #   scripts/well/test-health-partitions.sh [image]   # default postgres:16.15-alpine
 #
@@ -23,6 +25,7 @@ IMAGE="${1:-postgres:16.15-alpine}"
 R="$(cd "$(dirname "$0")/../.." && pwd)"
 SRC="${WELL_MIGRATIONS_DIR:-$R/db/migrations}"
 M061="$SRC/061_ops_health_transitions_partitions.sql"
+M063="$SRC/063_ops_health_transitions_archive.sql"
 DOCKER=(timeout 120 docker); timeout 20 docker info >/dev/null 2>&1 || DOCKER=(timeout 120 sudo -n docker)
 N="qa-health-partitions-$$"
 TMP="$(mktemp -d)"
@@ -42,8 +45,8 @@ mkdir -p "$TMP/db" "$TMP/metrics"
 cp -a "$SRC" "$TMP/db/migrations"
 cp "$R/db/init.sh" "$TMP/db/init.sh"
 # The Well as it is before 061.
-rm "$TMP/db/migrations/061_ops_health_transitions_partitions.sql"
-sed -i '/061_ops_health_transitions_partitions\.sql/d' "$TMP/db/migrations/MANIFEST"
+rm "$TMP/db/migrations/061_ops_health_transitions_partitions.sql" "$TMP/db/migrations/063_ops_health_transitions_archive.sql"
+sed -i '/061_ops_health_transitions_partitions\.sql/d;/063_ops_health_transitions_archive\.sql/d' "$TMP/db/migrations/MANIFEST"
 "${DOCKER[@]}" run -d --rm --name "$N" -p 127.0.0.1::5432 \
 	-e POSTGRES_USER=unheaded -e POSTGRES_PASSWORD="$PW" -e POSTGRES_DB=postgres \
 	-v "$TMP/db/migrations:/migrations:ro" -v "$TMP/db/init.sh:/docker-entrypoint-initdb.d/00-init.sh:ro" \
@@ -132,6 +135,85 @@ case "$(check 1)" in
 *) fail "past month: $(check 1) / $(tail -2 "$TMP/run")" ;;
 esac
 eq "the rows are counted over the partitions" "$(sq "SELECT (detail->'partition'->>'rows')::int > 0 AND (detail->'partition'->>'bytes')::int > 0 FROM retention_runs WHERE class = 'service-health-transitions' ORDER BY started_at DESC LIMIT 1")" t
+
+# 5. The archive. A refusal must leave the month where it is, for the reason given.
+if apply "$M063"; then pass "063 applies"; else fail "063: $(tail -3 "$TMP/out")"; exit 1; fi
+P=service_health_transitions_p202610
+attached() { sq "SELECT count(*) FROM pg_inherits WHERE inhparent = 'service_health_transitions'::regclass"; }
+named() { # <what> <partition> <reason> [second argument]
+	if sq "SELECT service_health_transitions_archive('$2'${4:+, $4})" >/dev/null 2>"$TMP/err"; then fail "$1: moved"; return; fi
+	if grep -q -- "$3" "$TMP/err" && [[ "$(attached)" == 16 ]]; then pass "$1: refused"; else fail "$1: $(head -1 "$TMP/err"), $(attached) attached"; fi
+}
+# A run of the job, written as its role writes it.
+run_row() { # <action> <error> <past, as JSON>
+	as retention_runner "INSERT INTO retention_runs (run_id, class, action, dry_run, host, started_at, finished_at, error, detail)
+	  VALUES (substr(md5(random()::text), 1, 16), 'service-health-transitions', '$1', true, 'west', now(), now(), '$2', jsonb_build_object('partition', jsonb_build_object('past', '$3'::jsonb)))"
+}
+MONTH="SELECT count(*) || ' ' || md5(string_agg(t::text, '|' ORDER BY id))"
+OCT="$(sq "$MONTH FROM $P t")"
+NOV="$(sq "$MONTH FROM service_health_transitions_p202611 t")"
+check 3650 >/dev/null
+named "a month inside its age" "$P" 'is not past its online age'
+check 1 >/dev/null
+named "a run too old" "$P" 'no well-retention run' "'0 seconds'"
+named "no age for the run" "$P" 'no well-retention run' NULL
+named "no name" '' 'is not a month'
+named "the default partition" service_health_transitions_default 'is not a month'
+named "the table itself" service_health_transitions 'is not a month'
+named "another table" retention_runs 'is not a month'
+named "a name that is SQL" "x; DROP TABLE retention_runs" 'is not a month'
+run_row partition-check '' '["service_health_transitions_p202712"]'
+named "a month that is not over" service_health_transitions_p202712 'is not over'
+run_row held '' "[\"$P\"]"
+named "a class on hold" "$P" 'is no check'
+run_row partition-check 'boom' "[\"$P\"]"
+named "a failed run" "$P" 'is no check'
+run_row partition-check '' 'null'
+named "a run that names nothing" "$P" 'is not past its online age'
+check 1 >/dev/null
+for r in ops_writer ops_reader retention_runner; do
+	refused "$r archives" "$r" "SELECT service_health_transitions_archive('$P')"
+	grep -q 'permission denied for function' "$TMP/err" || fail "$r: refused, but not by the grant: $(head -1 "$TMP/err")"
+done
+# A reader in the way: the call gives up, nothing moves.
+"${DOCKER[@]}" exec -i "$N" psql -X -q -U unheaded -d unheaded_ops -c "BEGIN; SELECT count(*) FROM service_health_transitions; SELECT pg_sleep(9); COMMIT" >/dev/null 2>&1 &
+sleep 2
+named "a reader in the way" "$P" 'lock timeout'
+wait
+
+eq "the owner archives October" "$(as well_ops_owner "SELECT service_health_transitions_archive('$P')")" "${OCT%% *}"
+eq "one month fewer" "$(attached)" 15
+eq "the same rows, in the archive" "$(sq "$MONTH FROM archive.$P t")" "$OCT"
+eq "none of them online" "$(sq "SELECT count(*) FROM service_health_transitions WHERE transition_at < '2026-11-01 00:00:00+00'")" 0
+eq "November stays" "$(sq "$MONTH FROM service_health_transitions_p202611 t")" "$NOV"
+eq "its owner" "$(sq "SELECT tableowner FROM pg_tables WHERE schemaname = 'archive'")" well_ops_owner
+eq "its comment says what happened" "$(sq "SELECT obj_description('archive.$P'::regclass) ~ '^2 rows; moved here 20[0-9T:-]+Z by unheaded; named by well-retention run [0-9a-f]{16}\$'")" t
+for s in "DELETE FROM archive.$P" "UPDATE archive.$P SET reason = 'z'" "TRUNCATE archive.$P"; do
+	refused "the owner: ${s%% *} in the archive" well_ops_owner "$s"
+	grep -q 'append-only' "$TMP/err" || fail "refused, but not by the guard: $(head -1 "$TMP/err")"
+done
+for r in ops_writer ops_reader retention_runner; do
+	refused "$r reads the archive" "$r" "SELECT count(*) FROM archive.$P"
+done
+eq "the backup role reads it" "$(as well_backup "SELECT count(*) FROM archive.$P")" 2
+named_again() { if sq "SELECT service_health_transitions_archive('$P')" >/dev/null 2>"$TMP/err"; then fail "twice: moved"; else grep -q 'is not a month' "$TMP/err" && pass "twice is refused" || fail "twice: $(head -1 "$TMP/err")"; fi; }
+named_again
+as ops_writer "INSERT INTO service_health_transitions (service_name, old_status, new_status, transition_at) VALUES ('late', 'ok', 'down', '2026-10-20 00:00:00+00')"
+eq "a late row is kept, in the default" "$(sq "SELECT tableoid::regclass FROM service_health_transitions WHERE service_name = 'late'")" service_health_transitions_default
+case "$(check 1)" in
+"true true the default partition holds rows"*) pass "and the check says so" ;;
+*) fail "late row: $(check 1)" ;;
+esac
+
+# And back, as the migration's header says (the late row out of the way first).
+sq "SET session_replication_role = replica; DELETE FROM service_health_transitions_default"
+as well_ops_owner "DROP TRIGGER trg_service_health_transitions_append_only ON archive.$P;
+  ALTER TABLE archive.$P SET SCHEMA public;
+  ALTER TABLE service_health_transitions ATTACH PARTITION $P FOR VALUES FROM ('2026-10-01 00:00:00+00') TO ('2026-11-01 00:00:00+00')"
+eq "the month is back" "$(attached) $(sq "$MONTH FROM $P t")" "16 $OCT"
+refused "with its guard" well_ops_owner "DELETE FROM $P"
+check 1 >/dev/null
+eq "and can be archived again" "$(sq "SELECT service_health_transitions_archive('$P')")" 2
 
 ((fails == 0)) || { echo "$fails failed"; exit 1; }
 echo "all passed"

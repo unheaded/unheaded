@@ -197,8 +197,12 @@ fi
 #      cmd/well-retention on a throwaway server; never the live Well.
 if command -v docker &>/dev/null && docker info &>/dev/null; then
     run_step "retention job (throwaway Well)" scripts/well/test-retention.sh
+    run_step "health transitions by month (throwaway Well)" scripts/well/test-health-partitions.sh
+    run_step "health bridge (throwaway Well)" scripts/well/test-health-bridge.sh
 else
     skip_step "retention job (throwaway Well)" "docker not available"
+    skip_step "health transitions by month (throwaway Well)" "docker not available"
+    skip_step "health bridge (throwaway Well)" "docker not available"
 fi
 
 # 11b-2. Log store table (S-E1-LIVE Step 279): migration 048 on a throwaway

@@ -129,7 +129,7 @@ var targets = map[string]target{
 		db: dbOps, actions: []string{actionPartitionCheck},
 		oldest: `SELECT min(occurred_at) FROM llm_requests`,
 	},
-	// By month since 061.
+	// By month since 061; 063's function moves a past month to the archive.
 	"service_health_transitions": {
 		db: dbOps, actions: []string{actionPartitionCheck},
 		oldest: `SELECT min(transition_at) FROM service_health_transitions`,
