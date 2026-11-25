@@ -64,7 +64,7 @@ Tested here against the pinned `x/crypto` (a software `sk` key, 2026-11-24): a s
 | 10a | two signatures |
 | 10b | PIN and touch |
 | 10c | west's console only |
-| 10d | "Older, or Security Key": the model and firmware are still unknown |
+| 10d | "Older, or Security Key": the model and firmware are still unknown. 2026-11-25: build for FIDO2, as built; each key is checked on the device at enrolment, last in the queue |
 | 10e | two keys, either one enough |
 | 10f | build, then review |
 
