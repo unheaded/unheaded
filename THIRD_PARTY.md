@@ -1,7 +1,7 @@
 # Third-Party Dependencies and GPL Boundary
 
 **Project:** Unheaded Kingdom
-**Last updated:** 2026-11-21 (tables matched to `sbom/`, licenses as read by `scripts/generate-sbom.sh`)
+**Last updated:** 2026-11-25 (tables matched to `sbom/`, licenses as read by `scripts/generate-sbom.sh`)
 **Main license:** GPL-3.0-or-later (see `/LICENSE`)
 **Canonical third-party inventory location:** This file
 
@@ -102,7 +102,7 @@ Direct modules, from `go.mod`. Every indirect module, with its license as read, 
 | github.com/cilium/ebpf | v0.22.0 | MIT | Loading eBPF programs and reading their maps |
 | github.com/cloudflare/circl | v1.6.5 | BSD-3-Clause | Post-quantum cryptography |
 | github.com/google/uuid | v1.6.0 | BSD-3-Clause | UUID generation |
-| github.com/gorilla/websocket | v1.5.3 | BSD-2-Clause | WebSocket protocol support |
+| github.com/gorilla/websocket | v1.5.4-0.20240701034025-d67f41855da4 | BSD-2-Clause | WebSocket protocol support |
 | github.com/lib/pq | v1.12.3 | MIT | The Well (PostgreSQL) client |
 | github.com/rs/zerolog | v1.35.1 | MIT | Structured JSON logging |
 | github.com/yuin/goldmark | v1.8.7 | MIT | Markdown parsing and rendering |
@@ -272,4 +272,4 @@ grep -rn '<script[^>]*src="https' --include=*.html . | grep -v node_modules
 
 ---
 
-**Last read:** 2026-11-21, by `scripts/generate-sbom.sh`.
+**Last read:** 2026-11-25, by `scripts/generate-sbom.sh`.
