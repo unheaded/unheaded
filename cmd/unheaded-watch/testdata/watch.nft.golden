@@ -28,6 +28,10 @@ table inet unheaded_watch {
 	}
 	counter profile_neighbors_out {
 	}
+	counter profile_kev_out {
+	}
+	counter profile_canonical_out {
+	}
 	counter window_apt_out {
 	}
 	counter window_fwupd_out {
@@ -80,20 +84,45 @@ table inet unheaded_watch {
 		ip daddr 192.168.13.2 counter name peer_out return
 		ip6 daddr fd00:dead:beef::1 counter name peer_out return
 		ip6 daddr fe80::/10 counter name peer_out return
+		ip daddr 10.10.20.252 udp dport { 53 } limit rate 10/minute log prefix "unheaded-watch: profile_dns_out " flags skuid
 		ip daddr 10.10.20.252 udp dport { 53 } counter name profile_dns_out return
+		ip daddr 1.1.1.1 udp dport { 53 } limit rate 10/minute log prefix "unheaded-watch: profile_dns_out " flags skuid
 		ip daddr 1.1.1.1 udp dport { 53 } counter name profile_dns_out return
+		ip daddr 8.8.8.8 udp dport { 53 } limit rate 10/minute log prefix "unheaded-watch: profile_dns_out " flags skuid
 		ip daddr 8.8.8.8 udp dport { 53 } counter name profile_dns_out return
+		ip daddr 10.10.20.252 tcp dport { 53 } limit rate 10/minute log prefix "unheaded-watch: profile_dns_out " flags skuid
 		ip daddr 10.10.20.252 tcp dport { 53 } counter name profile_dns_out return
+		ip daddr 1.1.1.1 tcp dport { 53 } limit rate 10/minute log prefix "unheaded-watch: profile_dns_out " flags skuid
 		ip daddr 1.1.1.1 tcp dport { 53 } counter name profile_dns_out return
+		ip daddr 8.8.8.8 tcp dport { 53 } limit rate 10/minute log prefix "unheaded-watch: profile_dns_out " flags skuid
 		ip daddr 8.8.8.8 tcp dport { 53 } counter name profile_dns_out return
+		udp dport { 123 } limit rate 10/minute log prefix "unheaded-watch: profile_ntp_out " flags skuid
 		udp dport { 123 } counter name profile_ntp_out return
+		tcp dport { 4460 } limit rate 10/minute log prefix "unheaded-watch: profile_ntp_out " flags skuid
 		tcp dport { 4460 } counter name profile_ntp_out return
+		ip6 daddr ff02::/16 meta l4proto { icmp, ipv6-icmp } limit rate 10/minute log prefix "unheaded-watch: profile_neighbors_out " flags skuid
 		ip6 daddr ff02::/16 meta l4proto { icmp, ipv6-icmp } counter name profile_neighbors_out return
-		ip daddr . meta l4proto . th dport @window_apt_v4 counter name window_apt_out return
-		ip6 daddr . meta l4proto . th dport @window_apt_v6 counter name window_apt_out return
+		meta skuid { "unheaded-kev-poller" } tcp dport { 443 } limit rate 10/minute log prefix "unheaded-watch: profile_kev_out " flags skuid
+		meta skuid { "unheaded-kev-poller" } tcp dport { 443 } counter name profile_kev_out return
+		ip daddr 185.125.188.0/22 tcp dport { 80, 443 } limit rate 10/minute log prefix "unheaded-watch: profile_canonical_out " flags skuid
+		ip daddr 185.125.188.0/22 tcp dport { 80, 443 } counter name profile_canonical_out return
+		ip daddr 91.189.88.0/21 tcp dport { 80, 443 } limit rate 10/minute log prefix "unheaded-watch: profile_canonical_out " flags skuid
+		ip daddr 91.189.88.0/21 tcp dport { 80, 443 } counter name profile_canonical_out return
+		ip6 daddr 2001:67c:1360::/48 tcp dport { 80, 443 } limit rate 10/minute log prefix "unheaded-watch: profile_canonical_out " flags skuid
+		ip6 daddr 2001:67c:1360::/48 tcp dport { 80, 443 } counter name profile_canonical_out return
+		ip6 daddr 2001:67c:1560::/46 tcp dport { 80, 443 } limit rate 10/minute log prefix "unheaded-watch: profile_canonical_out " flags skuid
+		ip6 daddr 2001:67c:1560::/46 tcp dport { 80, 443 } counter name profile_canonical_out return
+		ip6 daddr 2620:2d:4000::/44 tcp dport { 80, 443 } limit rate 10/minute log prefix "unheaded-watch: profile_canonical_out " flags skuid
+		ip6 daddr 2620:2d:4000::/44 tcp dport { 80, 443 } counter name profile_canonical_out return
+		meta skuid { "_apt" } ip daddr . meta l4proto . th dport @window_apt_v4 limit rate 10/minute log prefix "unheaded-watch: window_apt_out " flags skuid
+		meta skuid { "_apt" } ip daddr . meta l4proto . th dport @window_apt_v4 counter name window_apt_out return
+		meta skuid { "_apt" } ip6 daddr . meta l4proto . th dport @window_apt_v6 limit rate 10/minute log prefix "unheaded-watch: window_apt_out " flags skuid
+		meta skuid { "_apt" } ip6 daddr . meta l4proto . th dport @window_apt_v6 counter name window_apt_out return
+		ip daddr . meta l4proto . th dport @window_fwupd_v4 limit rate 10/minute log prefix "unheaded-watch: window_fwupd_out " flags skuid
 		ip daddr . meta l4proto . th dport @window_fwupd_v4 counter name window_fwupd_out return
+		ip6 daddr . meta l4proto . th dport @window_fwupd_v6 limit rate 10/minute log prefix "unheaded-watch: window_fwupd_out " flags skuid
 		ip6 daddr . meta l4proto . th dport @window_fwupd_v6 counter name window_fwupd_out return
-		limit rate 10/minute log prefix "unheaded-watch: unexpected_out "
+		limit rate 10/minute log prefix "unheaded-watch: unexpected_out " flags skuid
 		counter name unexpected_out return
 	}
 }
