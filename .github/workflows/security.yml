@@ -656,6 +656,30 @@ jobs:
       - name: Health bridge writes as ops_writer
         run: ./scripts/well/test-health-bridge.sh
 
+      # These seven ran nowhere by themselves until 2026-11-26 (the meta-gate
+      # proved each could fail). test-pq-groups stays local: it needs the
+      # host's OpenSSL to have ML-KEM (3.5 or later).
+      - name: llm_requests (030), append-only, with the energy columns (044)
+        run: ./scripts/well/test-llm-requests.sh
+
+      - name: Deploy history and chaos revert journal (039)
+        run: ./scripts/well/test-deploy-journal.sh
+
+      - name: Zhen agent runs (032, 052), one active run per card
+        run: ./scripts/well/test-zhen-agent-runs.sh
+
+      - name: Zhen captures and labels (033, 052)
+        run: ./scripts/well/test-zhen-captures.sh
+
+      - name: Zhen confirmations (031, 052, 057, 060)
+        run: ./scripts/well/test-zhen-confirm.sh
+
+      - name: Zhen conversations' client column (045, 052)
+        run: ./scripts/well/test-zhen-conversations.sh
+
+      - name: Zhen's own database (051-053)
+        run: ./scripts/well/test-zhen-database.sh
+
       # S-E1-LIVE Step 279: log_events (048), its partitions, and
       # log_writer's insert-only grants.
       - name: Log store table, its partitions and its role
