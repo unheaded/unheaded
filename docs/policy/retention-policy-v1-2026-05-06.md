@@ -407,7 +407,7 @@ Contains `service_health_current`, `service_health_transitions`,
 | Table | Retention | Driver | Enforcement |
 |---|---|---|---|
 | `service_health_current` | Live (UPSERT) — no historical retention | Operational | None — overwritten in place |
-| `service_health_transitions` | **90 days online + 1 year archive** | NIST AU-11 | Cron purge (TODO) |
+| `service_health_transitions` | **6 years online** (Stevie 2026-11-26: at least five years, or the longest framework: HIPAA's six; above AU-11's 90 days) | HIPAA §164.316(b)(2)(i), NIST AU-11 | partition check; a month past it moves to the archive (063) |
 | `service_health_hourly` | **13 months online** (trend analysis YoY) + 3 years archive | Operational + capacity planning | Cron purge (TODO) |
 | `audit_events` | **90 days online + 1 year archive** | FedRAMP AU-11 | Cron archive + purge (TODO); tamper-evident chain via `previous_hash` |
 
@@ -938,7 +938,7 @@ ratified, and the job refuses a live run while that file says
 | `kanban-soft-deleted` | `kanban_tasks` with `deleted_at` set (app) | 90 d after `deleted_at` | `retention_archive`, redacted | archive, then purge; a card any `zhen_agent_runs` row names is kept and counted as held | ADR-011 Q4 amendment (Step 40). |
 | `retention-archive` | `retention_archive` (ops) | 365 d | none | purge | §3.4's "1 year archive". |
 | `llm-requests` | `llm_requests` (ops) | 90 d | 1 y | partition check: rows are never deleted (030's trigger) | Plan draft. |
-| `service-health-transitions` | `service_health_transitions` (ops) | 90 d; by month since 061, so a row stays 90 to 121 days | 1 y | partition check (015's trigger); a whole month past the age is named, and a person moves it to the schema `archive` (063: no role reads it, backups hold it, no row changes). Dropping an archived month after its year is not built; the first would be due in 2028 | §3.8.2. The plan drafted 365 d. |
+| `service-health-transitions` | `service_health_transitions` (ops) | 2190 d (6 y; Stevie 2026-11-26, was 90 d); by month since 061 | 1 y | partition check (015's trigger); a whole month past the age is named, and a person moves it to the schema `archive` (063: no role reads it, backups hold it, no row changes). Dropping an archived month after its year is not built; the first would be due in 2028 | §3.8.2. The plan drafted 365 d. |
 | `audit-events` | `audit_events` (ops) | 90 d | 1 y | partition check; this job never deletes audit rows | §3.4, §3.8.2. |
 | `compliance-findings-history` | `compliance_findings_history` (ops) | 365 d | permanent | partition check | Proposed here: no earlier row. |
 | `deploy-history` | `deploy_history_transitions` (ops) | 365 d | permanent | partition check (039) | Proposed here. |

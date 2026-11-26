@@ -59,10 +59,12 @@ classes:
     action: partition-check
     online_days: 90
 
+  # Stevie 2026-11-26: as long as the longest framework asks, at least five
+  # years (HIPAA's six, policy §0). About 5 rows a day.
   - name: service-health-transitions
     table: service_health_transitions
     action: partition-check
-    online_days: 90
+    online_days: 2190
 
   - name: audit-events
     table: audit_events
