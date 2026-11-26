@@ -4,7 +4,7 @@ Copyright (c) 2026 Stevie Bellis.
 -->
 # ADR-154: Decoy hosts: several addresses, each one a believable machine
 
-**Status:** Proposed (parked under ADR-112). No plan, no branch, no code, no host changed.
+**Status:** Proposed. D1 and D2 ruled 2026-11-26 (below): it goes ahead after the tripwire review; no plan, branch or code yet.
 **Date:** 2026-11-25
 **Related:** ADR-153 (the honeypot on one address, live on east in learn mode), ADR-114 (API keys in the Well), ADR-112 (plan freeze).
 
@@ -88,3 +88,12 @@ Size, as a guess: three sessions, plus a learn period, plus an announced drill.
 3. Whether `uhk_` keys can carry a canary mark without a migration.
 4. Which addresses are free, for C.
 5. The facts about Wi-Fi and Apache 2.4.49 are from memory.
+
+## Stevie's answers, 2026-11-26
+
+| # | Ruled |
+|---|---|
+| D1 | Goes ahead after the tripwire review (asked for by name, as ADR-153 was) |
+| D2 | A first: a small routed network behind west; a cable to the home network later |
+
+D3 to D9 are open. Still no plan, branch or code.
