@@ -48,3 +48,15 @@ This is the least-privilege pattern of temporary access: the tap exists only whi
 
 1. Whether the dashboard copes with traces that come and go; it was built for a stream that is always there.
 2. Whether the Wotan client delivers the signature to a subscriber of `config.*` today in the shape the collector needs (the wiki says it does since 2026-10-23).
+
+## Stevie's answers, 2026-11-27
+
+| # | Ruled |
+|---|---|
+| T1 | both hosts, the same rule |
+| T2 | not a key of its own: "tied to loading the dashboard - if all those traces are going to wotan even if there were 50 people viewing the dashboard they would be seeing the same data". Reading: the grant is asked for by the dashboard while someone is viewing it (a lease renewed while viewers are there, one stream shared by every viewer), signed by the dashboard on behalf of a person whose role allows it |
+| T3 | answered as a wider idea: an admin section with every control behind RBAC, and a settings page for the collector (on, off, an end time such as 8 hours, data to disk for retention or analysis). Written up as ADR-139's Addendum 4. Reading: a grant from that page lasts until the time the person sets; the dashboard's own lease is short and ends with the last viewer |
+| T4 | stop and disable east's collector: done 2026-11-27 17:05Z; its scrape target removed (`711b8613`) |
+| T5 | follows: east's own identity comes with the build |
+
+Still open: the longest grant the settings page may set, and the key the dashboard signs grants with (its own, held by `dashboard-backend`).
