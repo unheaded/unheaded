@@ -94,8 +94,8 @@ scrape_configs:
     static_configs:
       - targets: ['[fd00:dead:beef::1]:16671']
         labels: {host: west}
-      - targets: ['[fd00:dead:beef::2]:16671']
-        labels: {host: east}
+      # East's collector is stopped until ADR-155 (tracing only on a signed
+      # grant) is built: Stevie 2026-11-27. Its target comes back with it.
 
   # CISA KEV feed poller, one per host (ADR-055); alerts in rules/threat-feeds.yml
   - job_name: kev-poller
