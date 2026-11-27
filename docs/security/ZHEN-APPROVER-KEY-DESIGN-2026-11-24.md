@@ -82,3 +82,7 @@ Tested here against the pinned `x/crypto` (a software `sk` key, 2026-11-24): a s
 2. As root: both `.pub` lines into `/etc/unheaded/zhen/approver-devices.pub`, 0644 root, beside `approver.pub`.
 3. `ZHEN_APPROVER_DEVICE_KEY` names the handle of the key that is plugged in.
 4. One approval of a throwaway row in a test Well, before the live one.
+
+## Amendment, 2026-11-27
+
+Stevie, after the keys were read (YubiKey 5, firmware 5.2.7: FIDO2, PIN supported; YubiKey 4, 4.3.5: U2F only, no PIN): the per-action device signature of 10a is a setting, "on top but configurable. We have no production or sensitive data it would hinder development to need a physical key but certain environments may demand that". It is off by default in this lab and on where an environment requires it; the key list, the number required and each key's PIN rule are settings, documented, so lost keys can be revoked and new ones enrolled. Starting Zhen needs two or more keys instead (ADR-156 on develop). The code on this branch still requires the device signature; the setting is to build.
