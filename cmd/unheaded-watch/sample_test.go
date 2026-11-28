@@ -135,7 +135,7 @@ func TestOpenWindow(t *testing.T) {
 	f := &fakeNft{out: []byte(strings.Replace(tableJSON, `"expires": 1790`, `"expires": 60`, 1))}
 	f.out = []byte(strings.Replace(string(f.out), `"expires": 1700`, `"expires": 60`, 1))
 	d, err := openWindow(context.Background(), c, f.run, "apt", 0)
-	if err != nil || d != 30*time.Minute {
+	if err != nil || d != 10*time.Minute {
 		t.Fatalf("%v %v", d, err)
 	}
 	if len(f.argv) != 2 || strings.Join(f.argv[1], " ") != "-f -" {
@@ -143,8 +143,8 @@ func TestOpenWindow(t *testing.T) {
 	}
 	tx := f.stdin[1]
 	want := "flush set inet unheaded_watch window_apt_v4\nflush set inet unheaded_watch window_apt_v6\n" +
-		"add element inet unheaded_watch window_apt_v4 { 0.0.0.0/0 . tcp . 80 timeout 1800s, 0.0.0.0/0 . tcp . 443 timeout 1800s, 192.168.13.2 . tcp . 18888 timeout 1800s }\n" +
-		"add element inet unheaded_watch window_apt_v6 { ::/0 . tcp . 80 timeout 1800s, ::/0 . tcp . 443 timeout 1800s }\n"
+		"add element inet unheaded_watch window_apt_v4 { 0.0.0.0/0 . tcp . 80 timeout 600s, 0.0.0.0/0 . tcp . 443 timeout 600s, 192.168.13.2 . tcp . 18888 timeout 600s }\n" +
+		"add element inet unheaded_watch window_apt_v6 { ::/0 . tcp . 80 timeout 600s, ::/0 . tcp . 443 timeout 600s }\n"
 	if tx != want {
 		t.Fatalf("%s\nwant\n%s", tx, want)
 	}
@@ -178,7 +178,7 @@ func TestCloseWindow(t *testing.T) {
 
 func TestRunCommands(t *testing.T) {
 	var out, errb bytes.Buffer
-	if code := run([]string{"check", "-config", shipped}, &out, &errb); code != 0 || !strings.Contains(out.String(), "3 peers, 3 profiles, 2 windows") {
+	if code := run([]string{"check", "-config", shipped}, &out, &errb); code != 0 || !strings.Contains(out.String(), "3 peers, 5 profiles, 2 windows") {
 		t.Fatalf("%d %s %s", code, out.String(), errb.String())
 	}
 	out.Reset()

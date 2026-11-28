@@ -176,7 +176,7 @@ Built differently from the text above, and why:
 - **Port 19120** (`pkg/ports.KEVPoller`), uid 16732 (`pkg/uids`), host
   account `unheaded-kev-poller` (sysusers), Wotan display name `kev-poller`
   (auto-approved in `configs/wotan.yaml`).
-- **Interval** is any duration from 15m to 24h (default 1h), from
+- **Interval** is any duration from 15m to 24h (default 4h since 2026-11-26, Stevie: hourly was excessive; it was 1h), from
   `--interval` or `KEV_PULL_INTERVAL`; `KEV_FEED_URL` and `KEV_OUTPUT_PATH`
   as specified.
 - **Polite pulls.** Conditional GET (ETag / If-Modified-Since): an unchanged

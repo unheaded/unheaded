@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Traefik routes, read from this file instead of the Docker socket. The socket
 # is the Docker API: read-only mount or not, whoever holds it is root on the
-# host. Two routes do not need that. Add a service here when it needs one.
+# host. A route does not need that. Add a service here when it needs one.
 #
 # S-IRON-GATE Phase 8: the backends serve TLS only, signed by the dev CA
 # (scripts/gen-dev-certs.sh); Traefik verifies them against it by their
@@ -12,10 +12,6 @@ http:
       rule: "PathPrefix(`/dashboard`)"
       entryPoints: [web]
       service: dashboard
-    kanban:
-      rule: "PathPrefix(`/kanban`)"
-      entryPoints: [web]
-      service: kanban
   serversTransports:
     kingdom:
       rootCAs:
@@ -26,8 +22,3 @@ http:
         serversTransport: kingdom
         servers:
           - url: "https://dashboard-backend:20000"
-    kanban:
-      loadBalancer:
-        serversTransport: kingdom
-        servers:
-          - url: "https://kanban-app:20001"

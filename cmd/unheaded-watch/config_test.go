@@ -28,8 +28,12 @@ func TestConfigShippedFileIsTheDefaults(t *testing.T) {
 	if !reflect.DeepEqual(c, empty) {
 		t.Fatalf("the shipped file and the defaults differ:\n%+v\n%+v", c, empty)
 	}
-	if c.Mode != "learn" || len(c.Peers) != 3 || len(c.Profiles) != 3 || len(c.Windows) != 2 || c.Every != 10*time.Second {
+	if c.Mode != "learn" || len(c.Peers) != 3 || len(c.Profiles) != 5 || len(c.Windows) != 2 || c.Every != 10*time.Second || !c.LogAllowed {
 		t.Fatalf("%+v", c)
+	}
+	// Stevie 2026-11-26 (R5): apt's window is apt's own account, 10 minutes.
+	if w, err := c.window("apt"); err != nil || w.Default != 10*time.Minute || len(w.Accounts) != 1 || w.Accounts[0] != "_apt" {
+		t.Fatalf("apt window: %+v %v", w, err)
 	}
 }
 
@@ -72,6 +76,13 @@ func TestConfigRefuses(t *testing.T) {
 		"window icmp":          win("{name: w, default: 1h, max: 1h, out: [{proto: icmp}]}"),
 		"window twice":         win("{name: w, default: 1h, max: 1h, out: [{proto: tcp, ports: [1]}]}") + "  - {name: w, default: 1h, max: 1h, out: [{proto: tcp, ports: [1]}]}",
 		"window name":          win(`{name: "w;", default: 1h, max: 1h, out: [{proto: tcp, ports: [1]}]}`),
+		"peer accounts":        peer("{name: a, address: 10.0.0.1, in: [{proto: tcp, ports: [1], accounts: [root]}]}"),
+		"account name":         prof(`{name: a, out: [{proto: tcp, ports: [1], accounts: ["a b"]}]}`),
+		"account injection":    prof(`{name: a, out: [{proto: tcp, ports: [1], accounts: ["root\" } drop"]}]}`),
+		"account twice":        prof("{name: a, out: [{proto: tcp, ports: [1], accounts: [a, a]}]}"),
+		"accounts many":        prof("{name: a, out: [{proto: tcp, ports: [1], accounts: [a1, a2, a3, a4, a5, a6, a7, a8, a9, b1, b2, b3, b4, b5, b6, b7, b8]}]}"),
+		"window account":       win(`{name: w, default: 1h, max: 1h, accounts: ["x;y"], out: [{proto: tcp, ports: [1]}]}`),
+		"window flow account":  win("{name: w, default: 1h, max: 1h, out: [{proto: tcp, ports: [1], accounts: [a]}]}"),
 	} {
 		if _, err := parseConfig(strings.NewReader(src)); err == nil {
 			t.Errorf("%s: accepted", name)

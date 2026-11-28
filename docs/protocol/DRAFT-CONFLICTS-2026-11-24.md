@@ -64,3 +64,7 @@ Audit row 11: pqc-01 §13.1 and §18.6 ask for a CRC check on PQC packets, which
 ## What was not checked
 
 The PQC value's own layout and its SeqNum handling, the `-01` `.md` copies, and the other four drafts.
+
+## Check against the `.xml`, 2026-11-24 (after the rulings)
+
+The `-01` `.md` files are stale; the `.xml` files are authoritative. Read again there: hop_count (§ lines 314 and 365-372), the checksum (325, 437-440, 497-547) and the pseudo-header's fields and its "52 bytes" are as described above, so the three rulings stand. Section 3's line about the PQC value naming the algorithm is wrong in both; see `PQC-SIGNED-DATA-REVIEW-2026-11-24.md`.

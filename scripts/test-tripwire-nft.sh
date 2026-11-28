@@ -13,8 +13,11 @@
 #      (R2); to any other port as probe_in, with a log line's rule hit;
 #   4. outbound: a peer, a profile, and a flow to nobody's address each land
 #      in their class;
-#   5. a window: shut, the flow is unexpected; open, it is the window's; the
+#   5. a window: shut, the flow is unexpected; open, it is the window's, for
+#      apt's account only (another account's flow stays unexpected); the
 #      kernel closes it by itself; a close shuts it at once;
+#   5b. a profile for one account: that account's flow is the profile's,
+#      another's is unexpected (when the account exists on this host);
 #   6. the honeypot's account cannot start a connection; another can;
 #   7. nothing but the rate and that account is ever dropped: the peer still
 #      reaches a listed service after a flood of decoy connections;
@@ -112,15 +115,26 @@ eq "ntp" "$(delta profile_ntp_out e bash -c 'echo x >/dev/udp/203.0.113.9/123')"
 
 # 5. Windows.
 WC=(e "$TMP/bin/unheaded-watch")
+# as ACCOUNT CMD...: run CMD in "e" as that account, nothing else kept. Not
+# nobody: it plays the honeypot's account here, whose connections are dropped.
+as() { local a="$1"; shift; ip netns exec "$E" setpriv --reuid="$a" --regid=nogroup --clear-groups --bounding-set=-all --no-new-privs "$@"; }
 eq "https with no window is unexpected" "$(delta unexpected_out e bash -c '</dev/tcp/203.0.113.9/443')" 1
 ok "open apt" "${WC[@]}" open -config "$TMP/watch.yaml" apt 1m
-eq "https in the window" "$(delta window_apt_out e bash -c '</dev/tcp/203.0.113.9/443')" 1
-eq "and not unexpected" "$(delta unexpected_out e bash -c '</dev/tcp/203.0.113.9/443')" 0
+eq "apt's https in the window" "$(delta window_apt_out as _apt bash -c '</dev/tcp/203.0.113.9/443')" 1
+eq "and not unexpected" "$(delta unexpected_out as _apt bash -c '</dev/tcp/203.0.113.9/443')" 0
+eq "another account's https in it is still unexpected" "$(delta unexpected_out as daemon bash -c '</dev/tcp/203.0.113.9/443')" 1
+eq "root's too" "$(delta unexpected_out e bash -c '</dev/tcp/203.0.113.9/443')" 1
 eq "a port outside the window still is" "$(delta unexpected_out e bash -c '</dev/tcp/203.0.113.9/8443')" 1
 "${WC[@]}" status -config "$TMP/watch.yaml" >"$TMP/st"; grep -q '^apt .*open, ' "$TMP/st" && grep -q '^fwupd .*shut' "$TMP/st" && pass "status" || fail "status: $(cat "$TMP/st")"
 ok "a longer one is not cut short (10s asked)" bash -c "$(printf '%q ' ip netns exec "$E" "$TMP/bin/unheaded-watch") open -config $TMP/watch.yaml apt 10s | grep -qE 'open for [45][0-9]s'"
 ok "close apt" "${WC[@]}" close -config "$TMP/watch.yaml" apt
-eq "unexpected again" "$(delta unexpected_out e bash -c '</dev/tcp/203.0.113.9/443')" 1
+eq "unexpected again" "$(delta unexpected_out as _apt bash -c '</dev/tcp/203.0.113.9/443')" 1
+if getent passwd unheaded-kev-poller >/dev/null; then
+	eq "the KEV poller's https is its profile's" "$(delta profile_kev_out as unheaded-kev-poller bash -c '</dev/tcp/203.0.113.9/443')" 1
+	eq "another account's is not" "$(delta unexpected_out as daemon bash -c '</dev/tcp/203.0.113.9/443')" 1
+else
+	echo "[SKIP] no unheaded-kev-poller account here: its profile is left out of the table"
+fi
 ok "open quick for 2 s" "${WC[@]}" open -config "$TMP/watch.yaml" quick
 eq "in it" "$(delta window_quick_out e bash -c '</dev/tcp/203.0.113.9/8443')" 1
 sleep 3

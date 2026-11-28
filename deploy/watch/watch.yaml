@@ -5,7 +5,8 @@
 
 mode: learn                    # learn: count and log, nothing pages; alert: the rules page
 every: 10s                     # how often the sampler reads the counters
-log_rate: 10/minute            # per unexpected class
+log_rate: 10/minute            # per class that is logged
+log_allowed: true              # log each new flow a profile or window allows, with its account
 textfile: /var/lib/unheaded/textfile/watch.prom
 interfaces: []                 # [] = all (loopback is never watched)
 
@@ -32,7 +33,9 @@ peers:
       - {proto: udp, ports: [3784]}
       - {proto: icmp}
 
-# Standing outbound flows. An entry without `to` means any address.
+# Standing outbound flows. An entry without `to` means any address; with
+# `accounts`, only flows that a socket of one of those accounts starts (allow
+# by who, not only by where; nft looks the names up when the table loads).
 profiles:
   - name: dns
     out:
@@ -45,15 +48,23 @@ profiles:
   - name: neighbors              # IPv6 neighbour and router discovery, MLD
     out:
       - {proto: icmp, to: ["ff02::/16"]}
+  - name: kev                    # the KEV poller's own account (ADR-055); CISA's CDN moves
+    out:
+      - {proto: tcp, ports: [443], accounts: [unheaded-kev-poller]}
+  - name: canonical              # Canonical's own networks (AS41231): release check, apt metadata
+    out:
+      - {proto: tcp, ports: [80, 443], to: [185.125.188.0/22, 91.189.88.0/21, "2001:67c:1360::/48", "2001:67c:1560::/46", "2620:2d:4000::/44"]}
 
 # Outbound flows allowed for a while: `unheaded-watch open NAME [DURATION]`.
 # The kernel closes a window when its time is up. open_on: [apt] lets apt open
-# it (deploy/apt/99unheaded-watch).
+# it (deploy/apt/99unheaded-watch). With `accounts`, the open window allows
+# only flows those accounts start.
 windows:
-  - name: apt
-    default: 30m
+  - name: apt                    # Stevie 2026-11-26: apt's own account, 10 minutes
+    default: 10m
     max: 2h
     open_on: [apt]
+    accounts: [_apt]
     out:
       - {proto: tcp, ports: [80, 443]}
       - {proto: tcp, ports: [18888], to: [192.168.13.2]}

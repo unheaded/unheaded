@@ -8,6 +8,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 **Date:** 2026-11-04
 **Amended:** 2026-11-09: the object refuses enforce unless built with `hop-enforce`.
 **Amended:** 2026-11-21: the Scope ruling for FND-033 is recorded under "Scope ruling 2026-11-21"; it is not built.
+**Amended:** 2026-11-24: a packet at the CONFIG key 3 hop limit is dropped in every build ("Hop limit 2026-11-24").
 **Related:** FND-025, DP-716, DP-715, ADR-012 (verifier budget), ADR-119 (the PQC fast path; its fact 2 on flow labels), `docs/protocol/RFC-EDITOR-REQUESTS-WH.md`, S-TRUE-WIRE progress "E8".
 
 ## The pitch (decision pack, DP-716)
@@ -89,3 +90,15 @@ Why it is inside row 41: every row tightens (the hold list names weakening, not 
 **What the code change will have to carry** (repository code, a root run in the lab; not part of this section): `run_checks` moves ahead of the three early exits under the `hop-enforce` feature only; one enforce case per class in `tests/hopchecks`; `check-ebpf-insns.sh --update` with the growth and its reason. Two consequences to name when it is built: an enforcing hop with no validator for a ring drops that whole ring, so a rules file must list every ring the hop is meant to carry before the mode is set; and a CHAOS-flagged packet no longer crosses an enforcing hop, so a `packet_chaos` experiment and an enforcing hop do not share a path.
 
 **Undo.** Add a dated section that withdraws this one; no code or host state depends on it.
+
+## Hop limit 2026-11-24
+
+Stevie's rulings 2026-11-24 (second list, 10b; third list, 4): at the CONFIG key 3 limit the code drops, as foundation-01 §5.3 asks, in the default object as well as in the `hop-enforce` build. A limit an operator sets is not check enforcement, so FND-033 is not touched: enforce stays refused, and the other three classes of the Scope ruling stay as they are.
+
+This amends three sentences above, which are not edited:
+
+- "Enforce also drops" and "nothing drops" (the 2026-11-09 paragraph) are about the checks. The hop limit is a drop the default object makes whatever key 4 says, off and observe included.
+- In the 2026-11-21 table, the hop-limit row's "as today" for off and observe now reads: dropped, with EVENT_ANOMALY.
+- "The default object never enforces" stays true of the checks. Reverting the code change restores the pass.
+
+Key 3 is 0 (off) by default and nothing in the tree sets it. `tests/hopchecks` holds the cases.

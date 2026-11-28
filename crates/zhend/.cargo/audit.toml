@@ -1,0 +1,10 @@
+# Accepted advisories for this workspace, read by `cargo audit` (security.yml).
+# Each line names who accepted it, when, and when it is looked at again.
+[advisories]
+ignore = [
+    # pqcrypto-mldsa 0.1.2, the avx2 verifier. zhend builds without that feature
+    # (Cargo.toml), which the advisory says avoids the affected code; it is
+    # matched by version all the same. No fixed version. Accepted by Stevie,
+    # 2026-11-24; review 2027-02-24, or when a maintained crate is chosen.
+    "RUSTSEC-2026-0586",
+]

@@ -12,8 +12,14 @@ package pqc
 // A false with a nil error is a signature that does not verify; ok is false
 // whenever err is not nil.
 func VerifySignature(algo AlgoID, params ParameterSet, message, signature, publicKey []byte) (bool, error) {
+	return verifyContext(algo, params, message, signature, publicKey, nil)
+}
+
+func verifyContext(algo AlgoID, params ParameterSet, message, signature, publicKey, context []byte) (bool, error) {
 	var (
-		v   Verifier
+		v interface {
+			VerifyContext(message, signature, publicKey, context []byte) (bool, error)
+		}
 		err error
 	)
 	switch algo {
@@ -27,5 +33,5 @@ func VerifySignature(algo AlgoID, params ParameterSet, message, signature, publi
 	if err != nil {
 		return false, err
 	}
-	return v.Verify(message, signature, publicKey)
+	return v.VerifyContext(message, signature, publicKey, context)
 }

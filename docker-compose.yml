@@ -1126,6 +1126,7 @@ services:
       KINGDOM_NODE: ${KINGDOM_NODE:-west}   # host on its system.health.reports votes (pkg/healthreport, ADR-029)
       AUTH_TRUST_DIR: /etc/unheaded/trust.d
       PORT: "20001"
+      KANBAN_BASE_PATH: "${KANBAN_BASE_PATH:-}"   # the path a proxy serves the board under and strips, e.g. /kanban (wiki: Service-Kanban-App)
       WOTAN_ADDR: "wotan:18000"
       WOTAN_GRPC_ADDR: "wotan:18001"   # default is localhost:18001 — inside a container that is nobody, and the stream client never falls back to HTTP
       TIMEGURU_ADDR: "timeguru:19000"

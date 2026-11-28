@@ -36,11 +36,12 @@ On east since 2026-11-24, in learn mode until 2026-11-26 08:22Z. The alerts belo
 | Key | Default | Meaning |
 |---|---|---|
 | `mode` | learn | `alert` lets `EastTrafficUnexpected` fire |
-| `every`, `log_rate`, `textfile` | 10s, 10/minute, `/var/lib/unheaded/textfile/watch.prom` | Sampling, log lines per unexpected class, the metrics file |
+| `every`, `log_rate`, `textfile` | 10s, 10/minute, `/var/lib/unheaded/textfile/watch.prom` | Sampling, log lines per logged class (each rule), the metrics file |
+| `log_allowed` | true | Log each new flow a profile or window allows, with its destination, port and account (`UID=` in the line), as indicators to look back on. Peers and established flows are counted only |
 | `interfaces` | `[]` | All but loopback |
 | `peers[]` | west, link-local | `address`; `in`: the flows a peer may start. Outbound to a peer is always fine |
-| `profiles[]` | dns, ntp, neighbors | Standing outbound flows: `out: [{proto, ports, to}]`; no `to` means anywhere |
-| `windows[]` | apt, fwupd | Outbound flows allowed for a while: `default`, `max`, `open_on`, `out` |
+| `profiles[]` | dns, ntp, neighbors, kev, canonical | Standing outbound flows: `out: [{proto, ports, to, accounts}]`; no `to` means anywhere. `accounts`: only flows a socket of one of those accounts starts (nft `meta skuid`), so a program is allowed by who it is, not by opening a port for everyone. `kev` is the KEV poller's account on 443; `canonical` is Canonical's own networks on 80 and 443 |
+| `windows[]` | apt (10m, account `_apt` only), fwupd | Outbound flows allowed for a while: `default`, `max`, `open_on`, `accounts`, `out`. Another account's flow during an open window stays unexpected |
 
 Classes, first match wins. Inbound: `established`, `invalid`, `decoy`, `peer`, `probe_in` (a peer, a port not in its list), `unexpected_in`. Outbound: `established`, `invalid`, `peer`, `profile:NAME`, `window:NAME`, `unexpected_out`.
 
@@ -53,6 +54,8 @@ sudo nft list counters table inet unheaded_watch
 ```
 
 The kernel closes a window when its time is up. Opening one again never shortens it.
+
+nft refuses a whole table that names an account the host does not have. A rule whose accounts are all missing is therefore left out of the rendered table, with a comment, and `unheaded-watch check` warns: that program's flows stay unexpected (it fails closed) and the rest of the watch still loads.
 
 ## After an edit
 

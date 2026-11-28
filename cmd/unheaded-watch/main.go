@@ -161,11 +161,32 @@ func check(c Config, w io.Writer) int {
 	for _, p := range c.Peers {
 		_, _ = fmt.Fprintf(w, "peer    %-16s %s, may start %d kinds of flow\n", p.Name, p.Address, len(p.In))
 	}
+	missing := func(kind, name string, as []string) {
+		for _, a := range as {
+			if !hasAccount(a) {
+				_, _ = fmt.Fprintf(w, "warning: %s %s: account %s is not on this host; a rule naming only missing accounts is left out\n", kind, name, a)
+			}
+		}
+	}
 	for _, p := range c.Profiles {
-		_, _ = fmt.Fprintf(w, "profile %-16s %d outbound\n", p.Name, len(p.Out))
+		var as []string
+		for _, f := range p.Out {
+			as = append(as, f.Accounts...)
+		}
+		_, _ = fmt.Fprintf(w, "profile %-16s %d outbound%s\n", p.Name, len(p.Out), byAccount(as))
+		missing("profile", p.Name, as)
 	}
 	for _, x := range c.Windows {
-		_, _ = fmt.Fprintf(w, "window  %-16s %v, %v at most, opened by %v\n", x.Name, x.Default, x.Max, x.OpenOn)
+		_, _ = fmt.Fprintf(w, "window  %-16s %v, %v at most, opened by %v%s\n", x.Name, x.Default, x.Max, x.OpenOn, byAccount(x.Accounts))
+		missing("window", x.Name, x.Accounts)
 	}
+	_, _ = fmt.Fprintf(w, "log allowed flows: %v\n", c.LogAllowed)
 	return 0
+}
+
+func byAccount(as []string) string {
+	if len(as) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(", only %v", as)
 }

@@ -175,7 +175,7 @@ func BenchmarkConcurrencyScaling(b *testing.B) {
 			b.ResetTimer()
 
 			var concCounter int64
-		b.RunParallel(func(pb *testing.PB) {
+			b.RunParallel(func(pb *testing.PB) {
 				flowID := atomic.AddInt64(&concCounter, 1)
 				seq := uint16(1)
 				sigRef := uint32(flowID % numEntries)
@@ -509,14 +509,11 @@ func BenchmarkTransmissionSpeed(b *testing.B) {
 	b.Run("PseudoHeader_Build", func(b *testing.B) {
 		srcIP := [16]byte{0x20, 0x01, 0x0d, 0xb8}
 		dstIP := [16]byte{0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2}
-		monadPfx := [8]byte{0x01, 0x0A, 0x0B, 0x00, 0x03, 0x01, 0x01, monad.FlagPQCActive}
-		pqcVal := monad.PQCValue{SigRef: 1, KeyRef: 1, SeqNum: 1}
-		pqcValBuf := pqcVal.Marshal()
 		b.SetBytes(monad.PseudoHeaderSize)
 		b.ReportAllocs()
 		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
-			ph := monad.BuildPseudoHeader(srcIP, dstIP, monadPfx, pqcValBuf)
+			ph := pseudoHeader(srcIP, dstIP, 1)
 			_ = ph.Marshal()
 		}
 	})
@@ -538,16 +535,15 @@ func BenchmarkTransmissionSpeed(b *testing.B) {
 		w := shield.NewPacketBitmapWindow()
 		srcIP := [16]byte{0x20, 0x01, 0x0d, 0xb8}
 		dstIP := [16]byte{0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2}
-		monadPfx := [8]byte{0x01, 0x0A, 0x0B, 0x00, 0x03, 0x01, 0x01, monad.FlagPQCActive}
 
-		b.SetBytes(monad.PQCValueSize + monad.PseudoHeaderSize) // 12 + 52 = 64 bytes processed
+		b.SetBytes(monad.PQCValueSize + monad.PseudoHeaderSize) // 12 + 44 = 56 bytes processed
 		b.ReportAllocs()
 		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
 			v := monad.PQCValue{SigRef: 1, KeyRef: 1, HashPfx: [4]byte{0xAA, 0xBB, 0xCC, 0xDD}, SeqNum: uint16(i)}
 			buf := v.Marshal()
 			monad.UnmarshalPQCValue(buf[:])
-			ph := monad.BuildPseudoHeader(srcIP, dstIP, monadPfx, buf)
+			ph := pseudoHeader(srcIP, dstIP, uint32(i))
 			_ = ph.Marshal()
 			w.Check("pipeline-flow", uint16(i))
 		}

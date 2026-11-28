@@ -39,6 +39,10 @@ type target struct {
 	// blank-function: blanks one batch ($1 the cutoff, $2 the batch size)
 	// and returns the number of rows blanked.
 	blankFn string
+	// blank-function: marks lapsed rows decided ($1 the batch size) before the
+	// blank, and the count of rows waiting for it. A dry run only counts.
+	expireFn    string
+	expireCount string
 	// heldCards: count and held take the cards a Zhen run names as $2, the
 	// archive batch as $3 (read from unheaded_zhen first, heldCards in
 	// run.go): one database per statement (ADR-149).
@@ -46,6 +50,9 @@ type target struct {
 
 	// partition-check: the oldest value of the table's age column.
 	oldest string
+	// partition-check, a partitioned table: whether its default partition
+	// holds a row.
+	stray string
 }
 
 func (t target) allows(action string) bool { return slices.Contains(t.actions, action) }
@@ -98,9 +105,13 @@ var targets = map[string]target{
 	"zhen_pending_confirmations": {
 		db:      dbZhen,
 		actions: []string{actionBlankFunction},
+		// A pending row past expires_at counts from that moment (060).
 		count: `SELECT count(*) FROM zhen_pending_confirmations
-		         WHERE call_blanked_at IS NULL AND status <> 'pending' AND decided_at < $1`,
-		blankFn: `SELECT zhen_confirm_blank($1, $2)`,
+		         WHERE call_blanked_at IS NULL
+		           AND ((status <> 'pending' AND decided_at < $1) OR (status = 'pending' AND expires_at < $1))`,
+		expireCount: `SELECT count(*) FROM zhen_pending_confirmations WHERE status = 'pending' AND expires_at <= now()`,
+		expireFn:    `SELECT zhen_confirm_expire($1)`,
+		blankFn:     `SELECT zhen_confirm_blank($1, $2)`,
 	},
 	// The archive's own age (policy §3.4: one year).
 	"retention_archive": {
@@ -118,9 +129,11 @@ var targets = map[string]target{
 		db: dbOps, actions: []string{actionPartitionCheck},
 		oldest: `SELECT min(occurred_at) FROM llm_requests`,
 	},
+	// By month since 061; 063's function moves a past month to the archive.
 	"service_health_transitions": {
 		db: dbOps, actions: []string{actionPartitionCheck},
 		oldest: `SELECT min(transition_at) FROM service_health_transitions`,
+		stray:  `SELECT EXISTS (SELECT transition_at FROM service_health_transitions_default)`,
 	},
 	"audit_events": {
 		db: dbOps, actions: []string{actionPartitionCheck},
@@ -146,6 +159,21 @@ var targets = map[string]target{
 
 // sizeQuery reads a table's estimated live rows and total size; neither
 // needs a grant on the table. $1 is the table name (from targets only).
-const sizeQuery = `SELECT coalesce(s.n_live_tup, 0), pg_total_relation_size(c.oid)
-  FROM pg_class c LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid
- WHERE c.oid = to_regclass('public.' || $1)`
+// A partitioned table holds no rows itself: its partitions are summed.
+const sizeQuery = `SELECT coalesce(sum(s.n_live_tup), 0)::bigint, coalesce(sum(pg_total_relation_size(t.relid)), 0)::bigint,
+       c.relkind = 'p'
+  FROM pg_class c
+ CROSS JOIN LATERAL (SELECT c.oid AS relid WHERE c.relkind <> 'p'
+                     UNION ALL
+                     SELECT i.inhrelid FROM pg_inherits i WHERE i.inhparent = c.oid AND c.relkind = 'p') t
+  LEFT JOIN pg_stat_user_tables s ON s.relid = t.relid
+ WHERE c.oid = to_regclass('public.' || $1)
+ GROUP BY c.oid, c.relkind`
+
+// partitionsQuery lists a table's partitions: name, whether it is the default
+// one, and the end of a timestamp range (NULL when the bound is anything else).
+const partitionsQuery = `SELECT p.relname, pg_get_expr(p.relpartbound, p.oid) = 'DEFAULT',
+       substring(pg_get_expr(p.relpartbound, p.oid) FROM $re$^FOR VALUES FROM \('[^']+'\) TO \('([0-9: +-]+)'\)$$re$)::timestamptz
+  FROM pg_inherits i JOIN pg_class p ON p.oid = i.inhrelid
+ WHERE i.inhparent = to_regclass('public.' || $1)
+ ORDER BY p.relname`

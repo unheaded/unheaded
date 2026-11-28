@@ -55,7 +55,7 @@ const RunbookView = (function() {
         if (!list) return;
         list.replaceChildren(el('div', 'archive-empty', 'Loading...'));
         try {
-            const resp = await fetch('/api/v1/runbooks');
+            const resp = await fetch('api/v1/runbooks');
             const data = await resp.json().catch(() => ({}));
             if (!resp.ok) {
                 list.replaceChildren(el('div', 'archive-empty', data.error || ('HTTP ' + resp.status)));
@@ -98,7 +98,7 @@ const RunbookView = (function() {
     async function createTask(ref, btn) {
         btn.disabled = true;
         try {
-            const resp = await fetch('/api/v1/tasks/from-runbook', {
+            const resp = await fetch('api/v1/tasks/from-runbook', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ runbook: ref })
@@ -214,7 +214,7 @@ const RunbookView = (function() {
         button.textContent = live ? 'Take back from Zhen' : 'Hand to Zhen';
         button.onclick = async () => {
             button.disabled = true;
-            const resp = await fetch('/api/v1/tasks/' + encodeURIComponent(detail.id) + '/zhen-opt-in', live ? { method: 'DELETE' } : {
+            const resp = await fetch('api/v1/tasks/' + encodeURIComponent(detail.id) + '/zhen-opt-in', live ? { method: 'DELETE' } : {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ card_sha256: detail.card_sha256 }),
@@ -229,7 +229,7 @@ const RunbookView = (function() {
                 text.textContent = 'Refused (' + resp.status + '): this takes an operator login.';
                 return;
             }
-            const again = await fetch('/api/v1/tasks/' + encodeURIComponent(detail.id));
+            const again = await fetch('api/v1/tasks/' + encodeURIComponent(detail.id));
             if (again.ok) renderZhenOptIn(await again.json());
         };
     }
@@ -242,7 +242,7 @@ const RunbookView = (function() {
         if (!task || !task.id) return;
         shownTask = { id: task.id, runbook: '', title: task.title, description: task.description || '' };
         try {
-            const resp = await fetch('/api/v1/tasks/' + encodeURIComponent(task.id));
+            const resp = await fetch('api/v1/tasks/' + encodeURIComponent(task.id));
             if (!resp.ok) return;
             const detail = await resp.json();
             if (!shownTask || shownTask.id !== task.id) return; // another card opened meanwhile

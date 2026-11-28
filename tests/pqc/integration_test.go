@@ -5,6 +5,7 @@ package pqc_test
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"testing"
 	"time"
@@ -24,6 +25,15 @@ import (
 //   build pseudo-header -> sign -> compute HashPfx -> package
 // ---------------------------------------------------------------------------
 
+// pseudoHeader is the 44-octet signed data of these tests' one flow.
+func pseudoHeader(src, dst [16]byte, seq uint32) *monad.PseudoHeader {
+	ph, err := monad.BuildPseudoHeader(src, dst, 0x12345, 40000, 443, seq)
+	if err != nil {
+		panic(err)
+	}
+	return ph
+}
+
 type signedPacket struct {
 	Pkt     *shield.PQCPacketInfo
 	Sig     []byte
@@ -35,7 +45,7 @@ type signedPacket struct {
 }
 
 // makeSignedPacket follows the correct PQC protocol flow:
-//  1. Build a pseudo-header (with zero HashPfx placeholder).
+//  1. Build a pseudo-header (it carries no PQC value, so no HashPfx).
 //  2. Sign those pseudo-header bytes.
 //  3. Compute HashPfx = SHA-256(sig)[0:4].
 //  4. Return a PQCPacketInfo whose PseudoHeader is the signed bytes.
@@ -49,18 +59,8 @@ func makeSignedPacket(
 ) signedPacket {
 	srcIP := [16]byte{0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}
 	dstIP := [16]byte{0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2}
-	monadPfx := [8]byte{0x01, 0x0A, 0x0B, 0x00, 0x03, 0x01, 0x01, monad.FlagPQCActive}
 
-	// Build PQC value with zero HashPfx (placeholder before signing).
-	pqcVal := monad.PQCValue{
-		SigRef:  sigRef,
-		KeyRef:  keyRef,
-		HashPfx: [4]byte{},
-		SeqNum:  seqNum,
-	}
-	pqcValBuf := pqcVal.Marshal()
-
-	ph := monad.BuildPseudoHeader(srcIP, dstIP, monadPfx, pqcValBuf)
+	ph := pseudoHeader(srcIP, dstIP, uint32(seqNum))
 	phBytes := ph.Marshal()
 
 	// Sign the pseudo-header bytes.
@@ -756,10 +756,8 @@ func TestPseudoHeaderSigning(t *testing.T) {
 
 	srcIP := [16]byte{0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}
 	dstIP := [16]byte{0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2}
-	monadPfx := [8]byte{0x01, 0x0A, 0x0B, 0x00, 0x03, 0x01, 0x01, monad.FlagPQCActive}
-	pqcValBytes := [12]byte{0, 0, 0, 42, 0, 7, 0xDE, 0xAD, 0xBE, 0xEF, 0, 1}
 
-	ph := monad.BuildPseudoHeader(srcIP, dstIP, monadPfx, pqcValBytes)
+	ph := pseudoHeader(srcIP, dstIP, 1)
 	phBuf := ph.Marshal()
 
 	// Sign the pseudo-header.
@@ -797,8 +795,8 @@ func TestPseudoHeaderSigning(t *testing.T) {
 	if phBuf[16] != dstIP[0] {
 		t.Errorf("dstIP byte 0: got %#x, want %#x", phBuf[16], dstIP[0])
 	}
-	if phBuf[32] != monadPfx[0] {
-		t.Errorf("monadPfx byte 0: got %#x, want %#x", phBuf[32], monadPfx[0])
+	if got := binary.BigEndian.Uint32(phBuf[32:36]) >> 12; got != 0x12345 {
+		t.Errorf("flow label: got %#x, want 0x12345", got)
 	}
 }
 

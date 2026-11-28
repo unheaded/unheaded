@@ -70,3 +70,16 @@ One page, reached from all three applications, for an `admin`:
 ## Decision
 
 None. Parked under ADR-112 until Stevie takes it up; it depends on ADR-114 being built first.
+
+## Addendum 4 (Stevie, 2026-11-27): every control on the page, behind RBAC
+
+Asked how long a tracing grant may last (ADR-155, question T3), Stevie answered with this:
+
+> we can have some menu under and admin section(not sure if this should be built into an existing service or it's own new thing.... Ideally I'd like to to basically map out every granula control and feature tied to RBAC with user creation/edit section... including support for ldap/ad/whatever, but a menu page also for instance tied to tracecollector - ability for the user to change the setting or proivide a time for it to stop if they only want to collect like 8 hours of data --- should have some option to enable/disable trace collector data to disk for either long term retention or analysis
+
+- **Idea, wider than the page above:** an inventory of every control and feature in the Kingdom, each with the RBAC permission that guards it, and the page shows a person only the controls their roles allow. Users and roles are created and edited there; directory users (Addendum 3) come from LDAP, AD or another source.
+- **A settings page per service.** The first: the trace collector (ADR-155). On, off, an end time ("collect for 8 hours"), which parts (latency, flow, packet), and whether its data also goes to disk for retention or later analysis. Turning it on from this page is what publishes ADR-155's signed grant.
+- **Least privilege in the shape:** each service keeps a small admin API of its own (a few named actions, each one an RBAC permission), and the page only calls them; the page holds no power of its own. Every change is an audit event with who, what, and why.
+- **Where it lives (Stevie was not sure):** recommendation, users, roles and directories in `unheaded-auth`, which already owns users (`cmd/unheaded-auth`, its users file); the page itself in the dashboard, which is already the logged-in front (`pkg/bff`). No new service.
+- **Trace data on disk** is new: the dashboard is a shared live view with no replay. Data kept for analysis is its own store and retention class, not a dashboard feature.
+- **Questions:** (9) the permission inventory: generated from the code (each admin API declares its permissions) or a hand-kept list? (10) Trace data on disk: which store (ClickHouse beside the logs, or files), and its retention class?

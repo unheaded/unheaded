@@ -6,10 +6,31 @@ package main
 import (
 	"fmt"
 	"net/netip"
+	"os/user"
 	"slices"
 	"sort"
 	"strings"
 )
+
+// hasAccount says whether a login name exists on this host. nft refuses a
+// whole table that names an unknown account, so a rule whose accounts are all
+// missing is left out instead: its flows stay unexpected (fails closed), and
+// the rest of the watch still loads. Tests replace it.
+var hasAccount = func(name string) bool {
+	_, err := user.Lookup(name)
+	return err == nil
+}
+
+// present keeps the accounts this host has; ok is false when some were named
+// and none is here.
+func present(as []string) (kept []string, ok bool) {
+	for _, a := range as {
+		if hasAccount(a) {
+			kept = append(kept, a)
+		}
+	}
+	return kept, len(as) == 0 || len(kept) > 0
+}
 
 const table = "unheaded_watch"
 
@@ -71,8 +92,17 @@ func render(c Config, decoys []int) string {
 	count := func(match, counter string) {
 		fmt.Fprintf(&b, "\t\t%scounter name %s return\n", match, counter)
 	}
-	noticed := func(match, counter string) {
-		fmt.Fprintf(&b, "\t\t%slimit rate %s log prefix \"unheaded-watch: %s \"\n", match, c.LogRate, counter)
+	logged := func(match, counter, flags string) {
+		fmt.Fprintf(&b, "\t\t%slimit rate %s log prefix \"unheaded-watch: %s \"%s\n", match, c.LogRate, counter, flags)
+		count(match, counter)
+	}
+	noticed := func(match, counter string) { logged(match, counter, "") }
+	// Outbound, the kernel can say which account's socket started the flow.
+	allowed := func(match, counter string) {
+		if c.LogAllowed {
+			logged(match, counter, " flags skuid")
+			return
+		}
 		count(match, counter)
 	}
 	open := func(name, dir string) {
@@ -111,18 +141,37 @@ func render(c Config, decoys []int) string {
 	}
 	for _, p := range c.Profiles {
 		for _, f := range p.Out {
+			as, ok := present(f.Accounts)
+			if !ok {
+				fmt.Fprintf(&b, "\t\t# profile %s: none of %v is on this host; left out\n", p.Name, f.Accounts)
+				continue
+			}
 			for _, to := range dests(f.To) {
-				count(to+flow(f), "profile_"+p.Name+"_out")
+				allowed(accounts(as)+to+flow(f), "profile_"+p.Name+"_out")
 			}
 		}
 	}
 	for _, w := range c.Windows {
-		count("ip daddr . meta l4proto . th dport @window_"+w.Name+"_v4 ", "window_"+w.Name+"_out")
-		count("ip6 daddr . meta l4proto . th dport @window_"+w.Name+"_v6 ", "window_"+w.Name+"_out")
+		as, ok := present(w.Accounts)
+		if !ok {
+			fmt.Fprintf(&b, "\t\t# window %s: none of %v is on this host; left out\n", w.Name, w.Accounts)
+			continue
+		}
+		allowed(accounts(as)+"ip daddr . meta l4proto . th dport @window_"+w.Name+"_v4 ", "window_"+w.Name+"_out")
+		allowed(accounts(as)+"ip6 daddr . meta l4proto . th dport @window_"+w.Name+"_v6 ", "window_"+w.Name+"_out")
 	}
-	noticed("", "unexpected_out")
+	logged("", "unexpected_out", " flags skuid")
 	b.WriteString("\t}\n}\n")
 	return b.String()
+}
+
+// accounts matches the account of the socket that starts the flow; checked
+// names only (accountRE), which nft looks up when it loads the table.
+func accounts(as []string) string {
+	if len(as) == 0 {
+		return ""
+	}
+	return "meta skuid { " + quoted(as) + " } "
 }
 
 func quoted(v []string) string {
