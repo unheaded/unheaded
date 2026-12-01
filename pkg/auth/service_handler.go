@@ -153,7 +153,12 @@ func NewServiceChain(cfg ServiceAuthConfig, routes ServiceRoutes) (func(http.Han
 	default:
 		return nil, err
 	}
-	authed := auditedAuthenticator{&MultiAuthenticator{Authenticators: list}, audit}
+	canaries, err := loadCanaries(cfg.CanaryFile)
+	if err != nil {
+		return nil, err
+	}
+	// The canary guard stands before every authenticator (ADR-154).
+	authed := auditedAuthenticator{canaryGuard{&MultiAuthenticator{Authenticators: list}, canaries, cfg.ServiceName, audit}, audit}
 	authn := SkipAuthPaths(Middleware(authed), "/health", "/ready", "/metrics")
 	rbacCfg := DefaultServicePolicies(cfg.ServiceName)
 	if routes.RBAC != nil {
