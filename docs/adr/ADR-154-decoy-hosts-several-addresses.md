@@ -134,4 +134,6 @@ Found while building, not in the questions above:
 3. The web persona answers on a small raw responder rather than `net/http`: Go's server refuses the -42013 encoding before any handler, and its error pages would give the decoy away. The router still uses `net/http` for its form and cookie; its error pages are the next thing a careful scanner would notice.
 4. The bastion's `root`/`root` count is per source and stays taken after the third try: the password does not change between logins.
 
+Later the same day: the router moved onto a raw responder too (`persona_router.go` may not import `net/http`, tested), so point 3 is closed and the router needs no row in the http-auth baseline.
+
 Next, Stevie's: whether to merge; which persona first, on which host, in which address mode; and D3, removing east's own-address decoys once a persona is live.

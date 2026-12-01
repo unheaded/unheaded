@@ -5,11 +5,12 @@ package main
 
 import (
 	"bufio"
+	"bytes"
+	"go/parser"
+	"go/token"
 	"io"
 	"net"
-	"net/http"
-	"net/http/httptest"
-	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -52,43 +53,56 @@ func noMakers(t *testing.T, where, s string) {
 	}
 }
 
-func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-
-func dump(t *testing.T, r *http.Response) string {
+// routerDo sends one raw request to the router's web port and returns the
+// raw answer.
+func routerDo(t *testing.T, ps *persona, req string) string {
 	t.Helper()
-	b, err := io.ReadAll(r.Body)
-	_ = r.Body.Close()
-	if err != nil {
-		t.Fatal(err)
+	a, b := net.Pipe()
+	done := make(chan struct{})
+	go func() { defer close(done); ps.routerWeb(b) }()
+	_ = a.SetDeadline(time.Now().Add(5 * time.Second))
+	go func() { _, _ = io.WriteString(a, req) }()
+	out, _ := io.ReadAll(a)
+	_ = a.Close()
+	<-done
+	return string(out)
+}
+
+func header(resp, name string) string {
+	head, _, _ := strings.Cut(resp, "\r\n\r\n")
+	for _, l := range strings.Split(head, "\r\n")[1:] {
+		if k, v, ok := strings.Cut(l, ": "); ok && strings.EqualFold(k, name) {
+			return v
+		}
 	}
-	var h strings.Builder
-	_ = r.Header.Write(&h)
-	return h.String() + "\n" + string(b)
+	return ""
+}
+
+func post(path, body, cookie string) string {
+	c := ""
+	if cookie != "" {
+		c = "Cookie: " + cookie + "\r\n"
+	}
+	return "POST " + path + " HTTP/1.1\r\nHost: r\r\nContent-Type: application/x-www-form-urlencoded\r\n" + c +
+		"Content-Length: " + strconv.Itoa(len(body)) + "\r\n\r\n" + body
+}
+
+func getWith(path, cookie string) string {
+	return "GET " + path + " HTTP/1.1\r\nHost: r\r\nCookie: " + cookie + "\r\n\r\n"
 }
 
 func TestRouterLogin(t *testing.T) {
 	ps, log := testPersona(t, threePersonas, "router")
-	srv := httptest.NewServer(ps.routerHTTP())
-	defer srv.Close()
-	cl := &http.Client{CheckRedirect: noRedirect, Timeout: 5 * time.Second}
-
-	r, err := cl.Get(srv.URL + "/")
-	if err != nil {
-		t.Fatal(err)
+	r := routerDo(t, ps, get("/"))
+	if status(r) != 200 || !strings.Contains(r, `name="password"`) || header(r, "Server") != routerServer || header(r, "Date") == "" {
+		t.Fatalf("login page: %q", r)
 	}
-	page := dump(t, r)
-	if r.StatusCode != 200 || !strings.Contains(page, `name="password"`) || r.Header.Get("Server") == "" {
-		t.Fatalf("login page: %d\n%s", r.StatusCode, page)
-	}
-	noMakers(t, "the login page", page)
+	noMakers(t, "the login page", r)
 
 	// A wrong pair: the page again, counted, the password kept as an HMAC.
-	r, err = cl.PostForm(srv.URL+"/login", url.Values{"username": {"admin"}, "password": {"hunter2-secret"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if page := dump(t, r); r.StatusCode != 200 || !strings.Contains(page, "Login failed") || strings.Contains(page, "hunter2") {
-		t.Fatalf("a wrong pair: %d\n%s", r.StatusCode, page)
+	r = routerDo(t, ps, post("/login", "username=admin&password=hunter2-secret", ""))
+	if status(r) != 200 || !strings.Contains(r, "Login failed") || strings.Contains(r, "hunter2") {
+		t.Fatalf("a wrong pair: %q", r)
 	}
 	if v := ps.m.auth["http-form"].Value(); v != 1 {
 		t.Fatalf("http-form attempts %v", v)
@@ -101,35 +115,22 @@ func TestRouterLogin(t *testing.T) {
 	}
 
 	// Not logged in: the status page sends you back.
-	r, err = cl.Get(srv.URL + "/status")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = dump(t, r)
-	if r.StatusCode != http.StatusSeeOther || r.Header.Get("Location") != "/" {
-		t.Fatalf("status without a login: %d %q", r.StatusCode, r.Header.Get("Location"))
+	r = routerDo(t, ps, get("/status"))
+	if status(r) != 303 || header(r, "Location") != "/" {
+		t.Fatalf("status without a login: %q", r)
 	}
 
 	// Both default pairs are taken.
 	for i, pw := range []string{"admin", "password"} {
-		r, err = cl.PostForm(srv.URL+"/login", url.Values{"username": {"admin"}, "password": {pw}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		_ = dump(t, r)
-		if r.StatusCode != http.StatusSeeOther || r.Header.Get("Location") != "/status" || len(r.Cookies()) != 1 {
-			t.Fatalf("admin/%s: %d %v", pw, r.StatusCode, r.Header)
+		r = routerDo(t, ps, post("/login", "username=admin&password="+pw, ""))
+		cookie, _, _ := strings.Cut(header(r, "Set-Cookie"), ";")
+		if status(r) != 303 || header(r, "Location") != "/status" || !strings.HasPrefix(cookie, "sid=") || !strings.Contains(header(r, "Set-Cookie"), "HttpOnly") {
+			t.Fatalf("admin/%s: %q", pw, r)
 		}
 		if v := ps.m.taken["default-login"].Value(); v != float64(i+1) {
 			t.Fatalf("bait taken %v", v)
 		}
-		req, _ := http.NewRequest("GET", srv.URL+"/status", nil)
-		req.AddCookie(r.Cookies()[0])
-		s, err := cl.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		page := dump(t, s)
+		page := routerDo(t, ps, getWith("/status", "theme=dark; "+cookie))
 		for _, want := range []string{"bastion", "10.99.13.2", "web", "10.99.13.3", "Uptime", "Firmware"} {
 			if !strings.Contains(page, want) {
 				t.Errorf("status page lacks %q:\n%s", want, page)
@@ -139,29 +140,49 @@ func TestRouterLogin(t *testing.T) {
 			t.Errorf("a persona switched off is in the DHCP table")
 		}
 		noMakers(t, "the status page", page)
+		if r := routerDo(t, ps, getWith("/", cookie)); status(r) != 303 || header(r, "Location") != "/status" {
+			t.Fatalf("logged in, / goes to the status page: %q", r)
+		}
 	}
 
-	r, err = cl.Get(srv.URL + "/cgi-bin/luci")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if page := dump(t, r); r.StatusCode != 404 {
-		t.Fatalf("unknown path: %d", r.StatusCode)
+	if r := routerDo(t, ps, get("/cgi-bin/luci")); status(r) != 404 {
+		t.Fatalf("unknown path: %q", r)
 	} else {
-		noMakers(t, "the 404 page", page)
+		noMakers(t, "the 404 page", r)
+	}
+	if r := routerDo(t, ps, "DELETE /login HTTP/1.1\r\n\r\n"); status(r) != 405 {
+		t.Fatalf("DELETE /login: %q", r)
+	}
+	if r := routerDo(t, ps, "HEAD / HTTP/1.1\r\n\r\n"); status(r) != 200 || body(r) != "" || header(r, "Content-Length") == "0" {
+		t.Fatalf("HEAD: %q", r)
 	}
 
-	// A body over read_bytes is not read.
-	big := strings.NewReader("username=admin&password=" + strings.Repeat("x", 8192))
-	r, err = cl.Post(srv.URL+"/login", "application/x-www-form-urlencoded", big)
-	if err == nil {
-		_ = dump(t, r)
-		if r.StatusCode != http.StatusRequestEntityTooLarge {
-			t.Fatalf("a large body: %d", r.StatusCode)
+	// A body over read_bytes is not read; a broken head is a 400.
+	if r := routerDo(t, ps, post("/login", "username=admin&password="+strings.Repeat("x", 8192), "")); status(r) != 413 {
+		t.Fatalf("a large body: %q", r)
+	}
+	for _, bad := range []string{"GARBAGE\r\n\r\n", "GET / HTTP/1.1\r\nno colon\r\n\r\n", "POST /login HTTP/1.1\r\nContent-Length: -1\r\n\r\n",
+		"GET / HTTP/1.1\r\nX: " + strings.Repeat("a", 5000) + "\r\n\r\n"} {
+		if r := routerDo(t, ps, bad); status(r) != 400 {
+			t.Errorf("%.30q: %q", bad, r)
 		}
 	}
 	if ps.m.taken["default-login"].Value() != 2 {
-		t.Fatal("a large body counted as a login")
+		t.Fatal("a refused request counted as a login")
+	}
+}
+
+// The router answers on its connection only: no net/http, whose answers to
+// odd requests are Go's own.
+func TestRouterImports(t *testing.T) {
+	f, err := parser.ParseFile(token.NewFileSet(), "persona_router.go", nil, parser.ImportsOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, im := range f.Imports {
+		if p, _ := strconv.Unquote(im.Path.Value); p == "net/http" || p == "os" || p == "os/exec" {
+			t.Errorf("persona_router.go imports %s", p)
+		}
 	}
 }
 
@@ -235,27 +256,25 @@ func TestRouterTelnet(t *testing.T) {
 // Many logins at once share the session table safely.
 func TestRouterConcurrent(t *testing.T) {
 	ps, _ := testPersona(t, threePersonas, "router")
-	srv := httptest.NewServer(ps.routerHTTP())
-	defer srv.Close()
-	cl := &http.Client{CheckRedirect: noRedirect, Timeout: 10 * time.Second}
-	errs := make(chan error, 40)
+	errs := make(chan string, 40)
 	for i := range 40 {
 		go func() {
 			pw := "admin"
 			if i%2 == 1 {
 				pw = "nope"
 			}
-			r, err := cl.PostForm(srv.URL+"/login", url.Values{"username": {"admin"}, "password": {pw}})
-			if err == nil {
-				_, _ = io.Copy(io.Discard, r.Body)
-				_ = r.Body.Close()
-			}
-			errs <- err
+			a, b := net.Pipe()
+			go ps.routerWeb(b)
+			_ = a.SetDeadline(time.Now().Add(10 * time.Second))
+			go func() { _, _ = io.WriteString(a, post("/login", "username=admin&password="+pw, "")) }()
+			out, _ := io.ReadAll(a)
+			_ = a.Close()
+			errs <- string(out)
 		}()
 	}
 	for range 40 {
-		if err := <-errs; err != nil {
-			t.Fatal(err)
+		if r := <-errs; status(r) != 200 && status(r) != 303 {
+			t.Fatalf("%q", r)
 		}
 	}
 	if ps.m.auth["http-form"].Value() != 40 || ps.m.taken["default-login"].Value() != 20 {
@@ -263,34 +282,53 @@ func TestRouterConcurrent(t *testing.T) {
 	}
 }
 
-// Whatever a form holds, the router never panics, never echoes it, and
-// answers small.
+// Whatever the request, the router never panics, never echoes it, and
+// answers small and printable.
 func FuzzRouterForm(f *testing.F) {
-	f.Add("username=admin&password=admin", "/login")
-	f.Add("username=%ff%00&password=\x00\xff", "/login")
-	f.Add("", "/status")
-	f.Add(strings.Repeat("a=", 3000), "/login")
+	f.Add("POST /login HTTP/1.1\r\nContent-Length: 29\r\n\r\nusername=admin&password=admin")
+	f.Add("POST /login HTTP/1.1\r\nContent-Length: 20\r\n\r\nusername=%ff%00&pass")
+	f.Add("GET /status HTTP/1.1\r\nCookie: sid=;;;=\r\n\r\n")
+	f.Add("GET / HTTP/1.0\r\n\r\n")
 	ps, _ := testPersona(&testing.T{}, threePersonas, "router")
-	h := ps.routerHTTP()
-	f.Fuzz(func(t *testing.T, body, path string) {
-		if u, err := url.ParseRequestURI(path); err != nil || !strings.HasPrefix(path, "/") || strings.ContainsAny(path, " ?#%") || u.Path != path {
+	f.Fuzz(func(t *testing.T, req string) {
+		if len(req) > 6000 {
 			return
 		}
-		req := httptest.NewRequest("POST", "http://router"+path, strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, req)
-		out := w.Body.String()
-		if len(out) > 16<<10 {
-			t.Fatalf("%d bytes out", len(out))
+		c := &memConn{in: strings.NewReader(req)}
+		ps.routerWeb(c)
+		r := c.out.String()
+		if len(r) > 16<<10 {
+			t.Fatalf("%d bytes out", len(r))
 		}
-		if len(body) >= 6 && strings.Contains(out, body) {
-			t.Fatalf("the body is echoed: %q", body)
+		_, reqBody, _ := strings.Cut(req, "\r\n\r\n")
+		// The router's own pages may hold the same words ("username"); only
+		// text that none of them holds counts as an echo.
+		known := routerLoginPage(false) + routerLoginPage(true) + routerNotFound + ps.routerStatusPage()
+		for _, c := range []int{400, 405, 413, 500} {
+			known += routerError(c).body
 		}
-		for i := range len(out) {
-			if c := out[i]; (c < 0x20 && c != '\n') || c > 0x7e {
+		if len(reqBody) >= 8 && strings.Contains(r, reqBody) && !strings.Contains(known, reqBody) {
+			t.Fatalf("the body is echoed: %q", reqBody)
+		}
+		for i := range len(r) {
+			if c := r[i]; (c < 0x20 && c != '\r' && c != '\n') || c > 0x7e {
 				t.Fatalf("byte %#x in the answer", c)
 			}
 		}
 	})
 }
+
+// memConn is a connection whose input ends after what it was given.
+type memConn struct {
+	in  io.Reader
+	out bytes.Buffer
+}
+
+func (m *memConn) Read(p []byte) (int, error)       { return m.in.Read(p) }
+func (m *memConn) Write(p []byte) (int, error)      { return m.out.Write(p) }
+func (m *memConn) Close() error                     { return nil }
+func (m *memConn) LocalAddr() net.Addr              { return &net.TCPAddr{} }
+func (m *memConn) RemoteAddr() net.Addr             { return &net.TCPAddr{Port: 1} }
+func (m *memConn) SetDeadline(time.Time) error      { return nil }
+func (m *memConn) SetReadDeadline(time.Time) error  { return nil }
+func (m *memConn) SetWriteDeadline(time.Time) error { return nil }

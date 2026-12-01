@@ -10,9 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log"
 	"net"
-	"net/http"
 	"net/netip"
 	"os"
 	"os/signal"
@@ -205,14 +203,10 @@ func (ps *persona) serve(ctx context.Context, metricsFile string) error {
 }
 
 func (ps *persona) accept(g gated, port uint16) {
-	if ps.p.Kind == kindRouter && port == 80 {
-		srv := &http.Server{Handler: ps.routerHTTP(), ReadHeaderTimeout: ps.lim.ReadTimeout, ReadTimeout: ps.lim.ReadTimeout,
-			WriteTimeout: ps.lim.ReadTimeout, IdleTimeout: ps.lim.ReadTimeout, MaxHeaderBytes: 16 << 10,
-			ErrorLog: log.New(io.Discard, "", 0)}
-		_ = srv.Serve(g)
-		return
-	}
 	serveOne := map[uint16]func(net.Conn){22: ps.bastion, 23: ps.telnet, 80: ps.web}[port]
+	if ps.p.Kind == kindRouter && port == 80 {
+		serveOne = ps.routerWeb
+	}
 	for {
 		c, err := g.Accept()
 		if err != nil {

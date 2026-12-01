@@ -4,19 +4,22 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"crypto/subtle"
-	"errors"
 	"fmt"
 	"html"
 	"io"
 	"net"
-	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
 
-// The router persona: a small home router's web login that takes the
+// The router persona, on a small raw responder like the web persona's (Go's
+// net/http would answer odd requests the way only Go does): a small home
+// router's web login that takes the
 // default pairs, then shows a DHCP table naming the other personas; and a
 // telnet login that takes nothing. No maker's name anywhere (ADR-154 D6).
 
@@ -87,64 +90,171 @@ func (ps *persona) routerStatusPage() string {
 const routerNotFound = `<!DOCTYPE html><html><head><title>404 Not Found</title></head><body><h1>404 Not Found</h1><p>The page was not found on this server.</p></body></html>
 `
 
-func (ps *persona) routerHTTP() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Server", routerServer)
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		r.Body = http.MaxBytesReader(w, r.Body, int64(ps.lim.ReadBytes))
-		switch {
-		case r.URL.Path == "/" && (r.Method == http.MethodGet || r.Method == http.MethodHead):
-			if c, err := r.Cookie("sid"); err == nil && ps.session(c.Value) {
-				http.Redirect(w, r, "/status", http.StatusSeeOther)
-				return
-			}
-			_, _ = io.WriteString(w, routerLoginPage(false))
-		case r.URL.Path == "/login" && r.Method == http.MethodPost:
-			ps.routerLogin(w, r)
-		case r.URL.Path == "/status" && (r.Method == http.MethodGet || r.Method == http.MethodHead):
-			if c, err := r.Cookie("sid"); err != nil || !ps.session(c.Value) {
-				http.Redirect(w, r, "/", http.StatusSeeOther)
-				return
-			}
-			_, _ = io.WriteString(w, ps.routerStatusPage())
-		default:
-			w.WriteHeader(http.StatusNotFound)
-			_, _ = io.WriteString(w, routerNotFound)
-		}
-	})
+// httpReq is one request as the router reads it.
+type httpReq struct {
+	method, path string
+	header       map[string]string // lower-case names, the first value
+	body         []byte
+	src          string
 }
 
-func (ps *persona) routerLogin(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		var tooBig *http.MaxBytesError
-		w.Header().Set("Connection", "close")
-		if errors.As(err, &tooBig) {
-			w.WriteHeader(http.StatusRequestEntityTooLarge)
-			return
+// readRouterRequest reads one request head and its body, at most limit
+// octets in all. status is 0 for a request, 400 or 413 for one refused, -1
+// when the peer went away first.
+func readRouterRequest(c net.Conn, limit int) (httpReq, int) {
+	var r httpReq
+	buf := make([]byte, 0, 1024)
+	tmp := make([]byte, 512)
+	end := -1
+	for end < 0 {
+		if len(buf) >= limit {
+			return r, 400
 		}
-		w.WriteHeader(http.StatusBadRequest)
-		return
+		n, err := c.Read(tmp[:min(len(tmp), limit-len(buf))])
+		buf = append(buf, tmp[:n]...)
+		end = bytes.Index(buf, []byte("\r\n\r\n"))
+		if end < 0 && err != nil {
+			if len(buf) == 0 {
+				return r, -1
+			}
+			return r, 400
+		}
 	}
-	user, pw := r.PostForm.Get("username"), r.PostForm.Get("password")
+	lines := strings.Split(string(buf[:end]), "\r\n")
+	req, ok := parseRequestLine(lines[0])
+	if !ok {
+		return r, 400
+	}
+	r.method = req.method
+	r.path, _, _ = strings.Cut(req.target, "?")
+	r.header = map[string]string{}
+	for _, l := range lines[1:] {
+		k, v, ok := strings.Cut(l, ":")
+		if !ok || k == "" || strings.ContainsAny(k, " \t") {
+			return r, 400
+		}
+		k = strings.ToLower(k)
+		if _, seen := r.header[k]; !seen {
+			r.header[k] = strings.TrimSpace(v)
+		}
+	}
+	rest := buf[end+4:]
+	if cl, ok := r.header["content-length"]; ok {
+		n, err := strconv.Atoi(cl)
+		switch {
+		case err != nil || n < 0:
+			return r, 400
+		case n > limit-end-4:
+			return r, 413
+		}
+		body := make([]byte, n)
+		got := copy(body, rest)
+		if _, err := io.ReadFull(c, body[got:]); err != nil {
+			return r, 400
+		}
+		r.body = body
+	}
+	return r, 0
+}
+
+func (r httpReq) cookie(name string) string {
+	for _, part := range strings.Split(r.header["cookie"], ";") {
+		if k, v, ok := strings.Cut(strings.TrimSpace(part), "="); ok && k == name {
+			return v
+		}
+	}
+	return ""
+}
+
+// routerResponse is what the router sends back.
+type routerResponse struct {
+	code      int
+	body      string
+	location  string
+	setCookie string
+}
+
+var routerReasons = map[int]string{200: "OK", 303: "See Other", 400: "Bad Request", 404: "Not Found", 405: "Method Not Allowed", 413: "Request Entity Too Large", 500: "Internal Server Error"}
+
+func routerError(code int) routerResponse {
+	return routerResponse{code: code, body: fmt.Sprintf("<!DOCTYPE html><html><head><title>%d %s</title></head><body><h1>%d %s</h1></body></html>\n", code, routerReasons[code], code, routerReasons[code])}
+}
+
+// routerRespond answers one request.
+func (ps *persona) routerRespond(r httpReq) routerResponse {
+	get := r.method == "GET" || r.method == "HEAD"
+	logged := ps.session(r.cookie("sid"))
+	switch {
+	case r.path == "/" && get:
+		if logged {
+			return routerResponse{code: 303, location: "/status"}
+		}
+		return routerResponse{code: 200, body: routerLoginPage(false)}
+	case r.path == "/login" && r.method == "POST":
+		return ps.routerLogin(r)
+	case r.path == "/status" && get:
+		if !logged {
+			return routerResponse{code: 303, location: "/"}
+		}
+		return routerResponse{code: 200, body: ps.routerStatusPage()}
+	case r.path == "/" || r.path == "/login" || r.path == "/status":
+		return routerError(405)
+	}
+	return routerResponse{code: 404, body: routerNotFound}
+}
+
+func (ps *persona) routerLogin(r httpReq) routerResponse {
+	form, _ := url.ParseQuery(string(r.body)) // a malformed body is a login with what parsed
+	user, pw := form.Get("username"), form.Get("password")
 	ps.m.auth["http-form"].Inc()
-	ev := ps.log.Warn().Str("event", "login").Str("method", "http-form").Str("src", escape([]byte(r.RemoteAddr), maxField)).
+	ev := ps.log.Warn().Str("event", "login").Str("method", "http-form").Str("src", escape([]byte(r.src), maxField)).
 		Str("user", escape([]byte(user), maxField)).Str("pw_hmac", ps.k.passwordMAC([]byte(pw))).Int("pw_len", len(pw))
 	if !defaultPair(user, pw) {
 		ev.Str("outcome", "refused").Send()
-		_, _ = io.WriteString(w, routerLoginPage(true))
-		return
+		return routerResponse{code: 200, body: routerLoginPage(true)}
 	}
 	id, err := ps.newSession()
 	if err != nil {
 		ev.Str("outcome", "error").Send()
-		w.WriteHeader(http.StatusInternalServerError)
-		return
+		return routerError(500)
 	}
 	ps.m.taken["default-login"].Inc()
 	ev.Str("outcome", "bait_taken").Send()
-	http.SetCookie(w, &http.Cookie{Name: "sid", Value: id, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
-	http.Redirect(w, r, "/status", http.StatusSeeOther)
+	return routerResponse{code: 303, location: "/status", setCookie: "sid=" + id + "; Path=/; HttpOnly; SameSite=Strict"}
+}
+
+func (ps *persona) routerWrite(resp routerResponse, head bool) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "HTTP/1.1 %d %s\r\nServer: %s\r\nDate: %s\r\n", resp.code, routerReasons[resp.code], routerServer, ps.now().UTC().Format(httpDateFmt))
+	if resp.location != "" {
+		b.WriteString("Location: " + resp.location + "\r\n")
+	}
+	if resp.setCookie != "" {
+		b.WriteString("Set-Cookie: " + resp.setCookie + "\r\n")
+	}
+	fmt.Fprintf(&b, "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: %d\r\nConnection: close\r\n\r\n", len(resp.body))
+	if !head {
+		b.WriteString(resp.body)
+	}
+	return b.String()
+}
+
+// routerWeb serves one connection: one request, one answer, then close.
+func (ps *persona) routerWeb(c net.Conn) {
+	defer func() { _ = c.Close() }()
+	if err := c.SetDeadline(ps.now().Add(ps.lim.ReadTimeout)); err != nil {
+		return
+	}
+	r, status := readRouterRequest(c, ps.lim.ReadBytes)
+	if status < 0 {
+		return
+	}
+	r.src = c.RemoteAddr().String()
+	resp := routerError(status)
+	if status == 0 {
+		resp = ps.routerRespond(r)
+	}
+	_, _ = io.WriteString(c, ps.routerWrite(resp, r.method == "HEAD"))
 }
 
 // telnet asks for a login three times, refuses each, and hangs up.
