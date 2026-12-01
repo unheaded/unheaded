@@ -60,12 +60,14 @@ type Limits struct {
 
 // Config is /etc/unheaded/honeypot.yaml.
 type Config struct {
-	Listen           []string `yaml:"listen"`
-	MetricsListen    string   `yaml:"metrics_listen"`
-	InternalPortBase int      `yaml:"internal_port_base"`
-	Limits           Limits   `yaml:"limits"`
-	StateDir         string   `yaml:"state_dir"`
-	Decoys           []Decoy  `yaml:"decoys"`
+	Listen           []string   `yaml:"listen"`
+	MetricsListen    string     `yaml:"metrics_listen"`
+	InternalPortBase int        `yaml:"internal_port_base"`
+	Limits           Limits     `yaml:"limits"`
+	StateDir         string     `yaml:"state_dir"`
+	Decoys           []Decoy    `yaml:"decoys"`
+	PersonaNet       PersonaNet `yaml:"persona_net"`
+	Personas         []Persona  `yaml:"personas"`
 }
 
 func defaults() Config {
@@ -75,6 +77,7 @@ func defaults() Config {
 		InternalPortBase: 42000,
 		Limits:           Limits{MaxConns: 64, MaxConnsPerSource: 4, NewConnsPerSecond: 20, ReadTimeout: 10 * time.Second, ReadBytes: 4096, LogBytes: 256},
 		StateDir:         "/var/lib/unheaded/honeypot",
+		PersonaNet:       defaultPersonaNet(),
 		Decoys: []Decoy{
 			{Name: "ssh", Kind: kindSSH, Port: 2222, Banner: defaultSSHBanner},
 			{Name: "telnet", Kind: kindBanner, Port: 23, Banner: "\r\nUbuntu 24.04 LTS\r\nlogin: "},
@@ -128,6 +131,9 @@ func parseConfig(r io.Reader) (Config, error) {
 		}
 	}
 	if err := c.validate(); err != nil {
+		return Config{}, err
+	}
+	if err := validatePersonas(c.PersonaNet, c.Personas); err != nil {
 		return Config{}, err
 	}
 	return c, nil
