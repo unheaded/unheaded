@@ -30,12 +30,16 @@ import (
 // run only ls-files, symbolic-ref and rev-parse, which HostGit's tests pin.
 
 // hostGitConfig overrides, on the command line, the two settings that run a
-// program on every command, and keeps git out of a submodule and an implicit
-// bare repository. Command-line config beats the repository's, and git hands
-// it on to any child git.
+// program on every command, keeps git out of a submodule and an implicit
+// bare repository, and stops the automatic maintenance and gc that git
+// (2.51) starts detached after a commit: nothing of git outlives the call on a
+// .git a check could write. Command-line config beats the repository's, and
+// git hands it on to any child git.
 var hostGitConfig = []string{
 	"core.fsmonitor=false",
 	"core.hooksPath=/dev/null",
+	"maintenance.auto=false",
+	"gc.auto=0",
 	"diff.ignoreSubmodules=all",
 	"safe.bareRepository=explicit",
 }
