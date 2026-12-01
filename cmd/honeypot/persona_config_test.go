@@ -166,3 +166,30 @@ func TestPersonaPoolOverlapsHost(t *testing.T) {
 		t.Fatal("the host's own address in the pool is accepted")
 	}
 }
+
+// check lists each persona with its address and account, and refuses a
+// routed pool that sits on one of the host's networks.
+func TestPersonaCheck(t *testing.T) {
+	c, err := parseConfig(strings.NewReader("personas:\n  - {name: web, kind: web}\n  - {name: router, kind: router, enabled: false}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if code := check(c, &out, []netip.Prefix{netip.MustParsePrefix("192.168.13.1/30")}); code != 0 {
+		t.Fatalf("%d %s", code, out.String())
+	}
+	for _, want := range []string{"persona web ", "10.99.13.1 ", "fd00:dead:beef:13::1", "unheaded-hp-web, routed", "10.99.13.2 ", " off "} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %q in:\n%s", want, out.String())
+		}
+	}
+	out.Reset()
+	if code := check(c, &out, []netip.Prefix{netip.MustParsePrefix("10.99.13.9/24")}); code != 2 || !strings.Contains(out.String(), "overlaps") {
+		t.Fatalf("an overlapping pool: %d %s", code, out.String())
+	}
+	out.Reset()
+	none, _ := parseConfig(strings.NewReader(""))
+	if code := check(none, &out, nil); code != 0 || !strings.Contains(out.String(), "personas: none") {
+		t.Fatalf("%d %s", code, out.String())
+	}
+}

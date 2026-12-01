@@ -78,6 +78,7 @@ func defaults() Config {
 		Limits:           Limits{MaxConns: 64, MaxConnsPerSource: 4, NewConnsPerSecond: 20, ReadTimeout: 10 * time.Second, ReadBytes: 4096, LogBytes: 256},
 		StateDir:         "/var/lib/unheaded/honeypot",
 		PersonaNet:       defaultPersonaNet(),
+		Personas:         []Persona{},
 		Decoys: []Decoy{
 			{Name: "ssh", Kind: kindSSH, Port: 2222, Banner: defaultSSHBanner},
 			{Name: "telnet", Kind: kindBanner, Port: 23, Banner: "\r\nUbuntu 24.04 LTS\r\nlogin: "},

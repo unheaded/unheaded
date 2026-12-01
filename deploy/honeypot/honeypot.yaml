@@ -39,3 +39,23 @@ decoys:
   - {name: rdp,      kind: silent, port: 3389}
   - {name: postgres, kind: silent, port: 5432}
   - {name: redis,    kind: banner, port: 6379, banner: "-NOAUTH Authentication required.\r\n"}
+
+# Decoy machines (ADR-154): each persona answers on an address of its own, in
+# a network namespace of its own, as an account of its own
+# (unheaded-hp-<name>), with no capability and no way out. Off as shipped.
+# mode: routed (the pool is a network of its own that this host routes) or
+# host_subnet (the pool sits on the host's own LAN, on parent: macvlan on a
+# wired interface, ipvlan on Wi-Fi). v4 and v6 are a prefix or a first-last
+# range, like a DHCP range; v6: "" gives the personas no v6 address.
+persona_net:
+  mode: routed
+  v4: 10.99.13.0/29
+  v6: fd00:dead:beef:13::/64
+  parent: ""
+
+# kind: router (a login page that takes default credentials), bastion (SSH
+# that lets root/root in on the third try, into a shell that runs nothing),
+# web (a server whose path traversal reaches a home directory). address: and
+# address6: pin one; otherwise the next free one in the pool, in list order.
+# Example: - {name: web, kind: web}
+personas: []
