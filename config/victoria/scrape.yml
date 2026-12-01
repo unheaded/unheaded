@@ -156,10 +156,18 @@ scrape_configs:
     static_configs:
       - targets: ["[fd00:dead:beef::1]:9110"]
         labels: {host: west}
+      - targets: ["[fd00:dead:beef::2]:9110"]
+        labels: {host: east}
     metric_relabel_configs:
       - source_labels: [__name__]
         regex: "host_.*"
         action: drop
+
+  # The honeypot on east (ADR-153).
+  - job_name: "honeypot"
+    static_configs:
+      - targets: ["[fd00:dead:beef::2]:19150"]
+        labels: {host: east}
 
   # eBPF trace collector, one per host (unit unheaded-trace-collector, 16671).
   - job_name: "trace-collector"
