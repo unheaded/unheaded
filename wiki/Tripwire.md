@@ -71,7 +71,7 @@ Loading a table resets its counters. On a remote host, arm a revert first: `sudo
 ## Install
 
 1. Accounts: the `unheaded-honeypot` and `unheaded-watch` lines of `deploy/sysusers.d/unheaded.conf` (and `unheaded-nft`), then `systemd-sysusers`.
-2. `honeypot` and `unheaded-watch` to `/usr/local/sbin`; the two YAML files to `/etc/unheaded`; the three units to `/etc/systemd/system`; `deploy/apt/99unheaded-watch` to `/etc/apt/apt.conf.d`.
+2. `honeypot` and `unheaded-watch` to `/usr/local/sbin`; the two YAML files to `/etc/unheaded`; the three units to `/etc/systemd/system`; `deploy/apt/99unheaded-watch` to `/etc/apt/apt.conf.d`; the drop-ins `deploy/systemd/apt-daily.service.d/` and `apt-daily-upgrade.service.d/` (directories 0755), which keep the apt window open while apt's daily jobs run and close it after: their download can outlast the 10-minute window that `apt update` opens (2026-11-30, 14 minutes).
 3. `install -d -m 775 -g unheaded-watch /var/lib/unheaded/textfile`, and `textfile_dir` in `/etc/huginn.yaml`.
 4. Render both tables, then `systemctl enable --now unheaded-nft-table@honeypot unheaded-nft-table@watch unheaded-honeypot unheaded-watch-sample`.
 
