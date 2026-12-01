@@ -45,7 +45,11 @@ func agentFixture(t *testing.T) (agent, wt string) {
 		}
 	}
 	for _, args := range [][]string{
+		// maintenance.auto: git 2.51 starts "maintenance run --auto --detach"
+		// after a commit; still running when this short test ends, it made
+		// TempDir's cleanup fail with "directory not empty" (2026-12-01).
 		{"init", "-q", "-b", "zhen/eval-double"}, {"config", "user.email", "t@example.invalid"}, {"config", "user.name", "t"},
+		{"config", "maintenance.auto", "false"}, {"config", "gc.auto", "0"},
 		{"add", "."}, {"commit", "-q", "--no-gpg-sign", "-m", "base"},
 	} {
 		if out, err := exec.Command("git", append([]string{"-C", wt}, args...)...).CombinedOutput(); err != nil {
