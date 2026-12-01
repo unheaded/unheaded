@@ -8,7 +8,7 @@
 
 [Unit]
 Description=Unheaded decoy machine %i
-Documentation=https://github.com/unheaded/unheaded/blob/develop/docs/adr/ADR-154-decoy-hosts.md
+Documentation=https://github.com/unheaded/unheaded/blob/develop/docs/adr/ADR-154-decoy-hosts-several-addresses.md
 BindsTo=unheaded-honeypot-net@%i.service
 After=unheaded-honeypot-net@%i.service
 ConditionPathExists=/etc/unheaded/honeypot.yaml

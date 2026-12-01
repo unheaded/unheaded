@@ -7,7 +7,7 @@
 
 [Unit]
 Description=Unheaded decoy machine %i: its network namespace
-Documentation=https://github.com/unheaded/unheaded/blob/develop/docs/adr/ADR-154-decoy-hosts.md
+Documentation=https://github.com/unheaded/unheaded/blob/develop/docs/adr/ADR-154-decoy-hosts-several-addresses.md
 After=network-online.target
 Wants=network-online.target
 ConditionPathExists=/etc/unheaded/honeypot.yaml
