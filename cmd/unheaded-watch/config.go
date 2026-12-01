@@ -324,7 +324,7 @@ func loadDecoys(path string) ([]int, error) {
 		return nil, fmt.Errorf("%s: larger than %d bytes", path, maxConfig)
 	}
 	var hp struct {
-		Decoys []struct {
+		Decoys *[]struct {
 			Port    int   `yaml:"port"`
 			Enabled *bool `yaml:"enabled"`
 		} `yaml:"decoys"`
@@ -332,17 +332,19 @@ func loadDecoys(path string) ([]int, error) {
 	if err := yaml.Unmarshal(b, &hp); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	var out []int
-	for _, d := range hp.Decoys {
+	// No decoys key: the honeypot runs its own defaults, which this cannot
+	// see. A list, even empty or all off (ADR-154 D3), says exactly which.
+	if hp.Decoys == nil {
+		return nil, fmt.Errorf("%s: no decoys key; the honeypot's defaults must be written out for the watch to know them", path)
+	}
+	out := []int{}
+	for _, d := range *hp.Decoys {
 		if d.Port < 1 || d.Port > 65535 {
 			return nil, fmt.Errorf("%s: port %d", path, d.Port)
 		}
 		if d.Enabled == nil || *d.Enabled {
 			out = append(out, d.Port)
 		}
-	}
-	if len(out) == 0 {
-		return nil, fmt.Errorf("%s: no decoys; its defaults must be written out for the watch to know them", path)
 	}
 	return out, nil
 }

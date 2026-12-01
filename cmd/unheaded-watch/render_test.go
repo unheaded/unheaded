@@ -274,3 +274,37 @@ func TestRenderMissingAccount(t *testing.T) {
 		t.Fatalf("%s", b.String())
 	}
 }
+
+// The honeypot's file says which decoys there are. No decoys key: the
+// honeypot's own defaults, which the watch cannot see, so it refuses. An
+// explicit empty list, or every decoy off (ADR-154 D3): none, and the table
+// has no decoy rule.
+func TestLoadDecoysNone(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, s string) string {
+		p := dir + "/" + name
+		if err := os.WriteFile(p, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	if _, err := loadDecoys(write("absent.yaml", "listen: []\n")); err == nil {
+		t.Fatal("no decoys key: accepted")
+	}
+	for name, src := range map[string]string{
+		"empty.yaml": "decoys: []\npersonas:\n  - {name: web, kind: web}\n",
+		"off.yaml":   "decoys:\n  - {name: a, kind: silent, port: 445, enabled: false}\n",
+	} {
+		got, err := loadDecoys(write(name, src))
+		if err != nil || len(got) != 0 {
+			t.Fatalf("%s: %v %v", name, got, err)
+		}
+		c, err := Load(shipped)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(render(c, got), "decoy_in return") {
+			t.Fatalf("%s: a decoy rule with no decoys", name)
+		}
+	}
+}
