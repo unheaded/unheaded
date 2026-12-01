@@ -246,9 +246,11 @@ if [ "$(id -u)" -eq 0 ] || sudo -n true 2>/dev/null; then
     # The ratchet just built the objects; the Go tests that skip unless root
     # (tests/hopchecks, heimdall-daemon, protocol-api, ...) load them.
     run_step "Go tests that need root" scripts/test-go-root.sh
+    run_step "Decoy machines in a real kernel (ADR-154)" scripts/test-honeypot-personas.sh
 else
     skip_step "eBPF verified-instruction ratchet" "needs root or passwordless sudo to load programs"
     skip_step "Go tests that need root" "needs root or passwordless sudo"
+    skip_step "Decoy machines in a real kernel (ADR-154)" "needs root or passwordless sudo"
 fi
 
 # 12. Perf regression (west only, needs the running stack; M-089).

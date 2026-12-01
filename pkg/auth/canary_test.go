@@ -204,3 +204,27 @@ func TestCanaryConfigFromEnv(t *testing.T) {
 		t.Fatalf("default %q", c.CanaryFile)
 	}
 }
+
+// TestCanaryLive is run by scripts/test-honeypot-personas.sh with the key the
+// web persona served over the network and the hash file it wrote: pkg/auth
+// refuses that key and counts it. Skipped otherwise.
+func TestCanaryLive(t *testing.T) {
+	key, file := os.Getenv("UNHEADED_CANARY_LIVE_KEY"), os.Getenv("UNHEADED_CANARY_LIVE_FILE")
+	if key == "" || file == "" {
+		t.Skip("run by scripts/test-honeypot-personas.sh")
+	}
+	n := 0
+	mw, err := NewServiceChain(ServiceAuthConfig{Enabled: true, ServiceName: "canary-live", CanaryFile: file},
+		ServiceRoutes{Authenticators: []Authenticator{countingAuth{&n}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := canaryUsed.WithLabelValues("canary-live").Value()
+	r := httptest.NewRequest(http.MethodGet, "/api/v1/x", nil)
+	r.Header.Set("X-API-Key", key)
+	w := httptest.NewRecorder()
+	mw(okHandler()).ServeHTTP(w, r)
+	if w.Code != http.StatusUnauthorized || n != 0 || canaryUsed.WithLabelValues("canary-live").Value()-before != 1 {
+		t.Fatalf("the served key: %d, asked %d", w.Code, n)
+	}
+}
