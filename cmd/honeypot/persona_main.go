@@ -148,14 +148,14 @@ func runPersona(args []string, stdout, stderr io.Writer) int {
 // /metrics to read (systemd RuntimeDirectory=unheaded-hp/%i, 0755).
 const personaRunDir = "/run/unheaded-hp"
 
-func personaPorts(kind string) []int {
+func personaPorts(kind string) []uint16 {
 	switch kind {
 	case kindRouter:
-		return []int{80, 23}
+		return []uint16{80, 23}
 	case kindBastion:
-		return []int{22}
+		return []uint16{22}
 	default:
-		return []int{80}
+		return []uint16{80}
 	}
 }
 
@@ -171,7 +171,7 @@ func (ps *persona) serve(ctx context.Context, metricsFile string) error {
 	var closers []io.Closer
 	for _, a := range addrs {
 		for _, port := range personaPorts(ps.p.Kind) {
-			l, err := (&net.ListenConfig{}).Listen(ctx, "tcp", netip.AddrPortFrom(a, uint16(port)).String()) // #nosec G115 -- fixed ports
+			l, err := (&net.ListenConfig{}).Listen(ctx, "tcp", netip.AddrPortFrom(a, port).String())
 			if err != nil {
 				for _, c := range closers {
 					_ = c.Close()
@@ -204,7 +204,7 @@ func (ps *persona) serve(ctx context.Context, metricsFile string) error {
 	}
 }
 
-func (ps *persona) accept(g gated, port int) {
+func (ps *persona) accept(g gated, port uint16) {
 	if ps.p.Kind == kindRouter && port == 80 {
 		srv := &http.Server{Handler: ps.routerHTTP(), ReadHeaderTimeout: ps.lim.ReadTimeout, ReadTimeout: ps.lim.ReadTimeout,
 			WriteTimeout: ps.lim.ReadTimeout, IdleTimeout: ps.lim.ReadTimeout, MaxHeaderBytes: 16 << 10,
@@ -212,7 +212,7 @@ func (ps *persona) accept(g gated, port int) {
 		_ = srv.Serve(g)
 		return
 	}
-	serveOne := map[int]func(net.Conn){22: ps.bastion, 23: ps.telnet, 80: ps.web}[port]
+	serveOne := map[uint16]func(net.Conn){22: ps.bastion, 23: ps.telnet, 80: ps.web}[port]
 	for {
 		c, err := g.Accept()
 		if err != nil {

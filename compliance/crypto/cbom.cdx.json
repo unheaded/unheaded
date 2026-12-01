@@ -347,6 +347,47 @@
     },
     {
       "type": "cryptographic-asset",
+      "bom-ref": "cmd/honeypot/persona_bastion.go:10:ssh-library",
+      "name": "SSH (golang.org/x/crypto/ssh)",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "ssh"
+        }
+      },
+      "properties": [
+        {
+          "name": "unheaded:cnsa2",
+          "value": "no"
+        },
+        {
+          "name": "unheaded:detail",
+          "value": "library default KEX list offers mlkem768x25519-sha256 first; the server decides"
+        },
+        {
+          "name": "unheaded:link-state",
+          "value": "enabled"
+        },
+        {
+          "name": "unheaded:owner",
+          "value": "first-party"
+        },
+        {
+          "name": "unheaded:pq-status",
+          "value": "hybrid-opportunistic"
+        },
+        {
+          "name": "unheaded:scanner",
+          "value": "go"
+        },
+        {
+          "name": "unheaded:source",
+          "value": "cmd/honeypot/persona_bastion.go:10"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
       "bom-ref": "cmd/honeypot/ssh.go:11:ssh-library",
       "name": "SSH (golang.org/x/crypto/ssh)",
       "cryptoProperties": {

@@ -36,8 +36,8 @@ func canaryShape(s string) bool {
 }
 
 // loadCanary reads dir/canary.key, or makes it, and (re)writes
-// dir/canary.sha256 (0644): the hash a host copies into the auth layer's
-// canary file.
+// dir/canary.sha256 (0600; root copies it): the hash a host adds to the
+// auth layer's canary file.
 func loadCanary(dir string) (string, error) {
 	path := filepath.Join(dir, "canary.key")
 	key, err := makeCanary(path)
@@ -50,12 +50,12 @@ func loadCanary(dir string) (string, error) {
 	sum := sha256.Sum256([]byte(key))
 	tmp := filepath.Join(dir, "canary.sha256.tmp")
 	_ = os.Remove(tmp)
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o644) // #nosec G302 G304 -- a hash, read by the host's root; a fixed name
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600) // #nosec G304 -- a fixed name in the state directory
 	if err != nil {
 		return "", err
 	}
 	_, werr := io.WriteString(f, hex.EncodeToString(sum[:])+"\n")
-	if err := errors.Join(werr, f.Chmod(0o644), f.Sync(), f.Close()); err != nil {
+	if err := errors.Join(werr, f.Sync(), f.Close()); err != nil {
 		return "", errors.Join(err, os.Remove(tmp))
 	}
 	if err := os.Rename(tmp, filepath.Join(dir, "canary.sha256")); err != nil {

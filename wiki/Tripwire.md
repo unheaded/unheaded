@@ -107,7 +107,7 @@ Several addresses, each a believable machine, because every port on one address 
 ### Configuration (`/etc/unheaded/honeypot.yaml`)
 
 ```yaml
-persona_state_dir: /var/lib/unheaded/honeypot-persona   # <name>/: keys, canary.key (0600), canary.sha256 (0644)
+persona_state_dir: /var/lib/unheaded/honeypot-persona   # <name>/: keys, canary.key and canary.sha256, both 0600
 persona_net:
   mode: routed              # or host_subnet
   v4: 10.99.13.0/29         # a prefix, or a range first-last, like a DHCP pool

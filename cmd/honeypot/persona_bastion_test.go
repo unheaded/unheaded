@@ -41,7 +41,7 @@ func bastionRig(t *testing.T) (*persona, *lockedBuf, string) {
 
 func dialSSH(addr, user, pw string) (*ssh.Client, error) {
 	return ssh.Dial("tcp", addr, &ssh.ClientConfig{User: user, Auth: []ssh.AuthMethod{ssh.Password(pw)},
-		HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: 5 * time.Second}) // #nosec G106 -- a test against our own decoy
+		HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: 5 * time.Second})
 }
 
 // root/root is taken on the third try from a source (ADR-154 D5); no other

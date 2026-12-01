@@ -6,28 +6,10 @@ package main
 import (
 	"net/netip"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 )
-
-func golden(t *testing.T, name, got string) {
-	t.Helper()
-	p := filepath.Join("testdata", name)
-	if *update {
-		if err := os.WriteFile(p, []byte(got), 0o644); err != nil { // #nosec G306 -- test data
-			t.Fatal(err)
-		}
-	}
-	want, err := os.ReadFile(p) // #nosec G304 -- test data
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != string(want) {
-		t.Fatalf("%s differs (go test -run %s -update):\n%s", name, t.Name(), got)
-	}
-}
 
 func netPlan(t *testing.T, src, name string, h hostNet) (up, down []step) {
 	t.Helper()
@@ -56,14 +38,32 @@ func text(steps []step) string {
 
 func TestPersonaNetRouted(t *testing.T) {
 	up, down := netPlan(t, threePersonas, "web", hostNet{})
-	golden(t, "persona-net-routed.golden", text(up)+"--- down\n"+text(down))
+	got := text(up) + "--- down\n" + text(down)
+	const golden = "testdata/persona-net-routed.golden"
+	if *update {
+		if err := os.WriteFile(golden, []byte(got), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want, err := os.ReadFile(golden); err != nil || got != string(want) {
+		t.Fatalf("differs from %s (go test -run PersonaNet -update): %v\n%s", golden, err, got)
+	}
 }
 
 func TestPersonaNetHostSubnet(t *testing.T) {
 	src := "persona_net: {mode: host_subnet, v4: \"10.10.20.200-10.10.20.207\", v6: \"\", parent: enp5s0}\n" + threePersonas
 	h := hostNet{prefix4: 24, gateway4: netip.MustParseAddr("10.10.20.1")}
 	up, down := netPlan(t, src, "router", h)
-	golden(t, "persona-net-subnet.golden", text(up)+"--- down\n"+text(down))
+	got := text(up) + "--- down\n" + text(down)
+	const golden = "testdata/persona-net-subnet.golden"
+	if *update {
+		if err := os.WriteFile(golden, []byte(got), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want, err := os.ReadFile(golden); err != nil || got != string(want) {
+		t.Fatalf("differs from %s (go test -run PersonaNet -update): %v\n%s", golden, err, got)
+	}
 	h.wireless = true
 	up, _ = netPlan(t, src, "router", h)
 	if !strings.Contains(text(up), "type ipvlan mode l2") || strings.Contains(text(up), "macvlan") {

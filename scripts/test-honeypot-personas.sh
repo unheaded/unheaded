@@ -126,9 +126,9 @@ key="$(sed -n 's/^UNHEADED_API_KEY=//p' "$TMP/w1")"
 if [[ -n "$key" && "$key" == "$(cat "$TMP/state/$WB/canary.key")" ]]; then pass "web: the traversal reads .env, holding the canary on disk"; else fail "web: .env [$key]"; fi
 for i in $(seq 1 40); do grep -q "bait=\"env\",decoy=\"$WB\"} 1" "$TMP/run/$WB/metrics.prom" 2>/dev/null && break; sleep 0.5; done
 has "web: the read is counted in the persona's metrics file" "bait=\"env\",decoy=\"$WB\"} 1" "$TMP/run/$WB/metrics.prom"
-chmod 755 "$TMP/state/$WB" # the host copies the hash as root; here the test user reads it
+install -m 644 "$TMP/state/$WB/canary.sha256" "$TMP/canary.sha256" # as a host does: root copies the hash
 ok "the canary served over the network is refused and counted by pkg/auth" \
-	as_user env "UNHEADED_CANARY_LIVE_KEY=$key" "UNHEADED_CANARY_LIVE_FILE=$TMP/state/$WB/canary.sha256" bash -c "cd '$R' && go test -count=1 -run TestCanaryLive ./pkg/auth/"
+	as_user env "UNHEADED_CANARY_LIVE_KEY=$key" "UNHEADED_CANARY_LIVE_FILE=$TMP/canary.sha256" bash -c "cd '$R' && go test -count=1 -run TestCanaryLive ./pkg/auth/"
 
 # 5. Egress. A listener at the stranger's records anything that arrives
 # (ip netns exec, not w: $! must be the listener itself).
