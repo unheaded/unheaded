@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016  # the single-quoted $ are for the inner bash and python
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Stevie Bellis.
 #
@@ -79,8 +80,8 @@ chmod 644 "$CFG"
 "$TMP/bin/honeypot" check -config "$CFG" >/dev/null
 install -d -m 755 "$TMP/state" "$TMP/run"
 uid=64200
-declare -A UID_OF ADDR
-ADDR[$RT]=10.99.13.1 ADDR[$BS]=10.99.13.2 ADDR[$WB]=10.99.13.3
+declare -A UID_OF
+NAMES=("$RT" "$BS" "$WB")
 for n in "$RT" "$BS" "$WB"; do
 	uid=$((uid + 1)); UID_OF[$n]=$uid
 	install -d -m 700 "$TMP/state/$n"; install -d -m 755 "$TMP/run/$n"
@@ -156,7 +157,7 @@ if [[ -s "$TMP/arrived" ]]; then fail "something left a persona: $(tr '\n' ' ' <
 
 # 6. Privilege.
 for i in 0 1 2; do
-	n=$([[ $i == 0 ]] && echo "$RT" || { [[ $i == 1 ]] && echo "$BS" || echo "$WB"; })
+	n="${NAMES[$i]}"
 	st="/proc/${PIDS[$i]}/status"
 	uidline="$(awk '/^Uid:/{print $2}' "$st")" cap="$(awk '/^CapEff:/{print $2}' "$st")" nnp="$(awk '/^NoNewPrivs:/{print $2}' "$st")"
 	if [[ "$uidline" == "${UID_OF[$n]}" && "$cap" == 0000000000000000 && "$nnp" == 1 ]]; then pass "$n: its own uid, no capability, no new privileges"; else fail "$n: uid $uidline cap $cap nnp $nnp"; fi
