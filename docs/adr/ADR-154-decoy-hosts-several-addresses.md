@@ -4,7 +4,7 @@ Copyright (c) 2026 Stevie Bellis.
 -->
 # ADR-154: Decoy hosts: several addresses, each one a believable machine
 
-**Status:** Proposed. D1 and D2 ruled 2026-11-26, D3-D9 and the addresses 2026-11-28 (below). Built on `feat/decoy-hosts` 2026-12-01, off, installed nowhere: "Built, off" at the end.
+**Status:** Proposed. D1 and D2 ruled 2026-11-26, D3-D9 and the addresses 2026-11-28 (below). Built 2026-12-01 ("Built, off" at the end), merged on Stevie's word the same day, and live on east (router, bastion, web; D3 done): "Live" at the end.
 **Date:** 2026-11-25
 **Related:** ADR-153 (the honeypot on one address, live on east in learn mode), ADR-114 (API keys in the Well), ADR-112 (plan freeze).
 
@@ -137,3 +137,12 @@ Found while building, not in the questions above:
 Later the same day: the router moved onto a raw responder too (`persona_router.go` may not import `net/http`, tested), so point 3 is closed and the router needs no row in the http-auth baseline.
 
 Next, Stevie's: whether to merge; which persona first, on which host, in which address mode; and D3, removing east's own-address decoys once a persona is live.
+
+## Live (2026-12-01, evening)
+
+Stevie: "merge any working completed code into develop and proceed... I don't care which machine we start with". All three personas run on east, routed behind west (D2 A), IPv4 only: router 10.99.13.1, bastion 10.99.13.2, web 10.99.13.3, each as its own account (uids 952-954), no capability, no new privileges, its namespace's egress dropped. West routes the block through east's cable (runtime and netplan); east forwards IPv4 on that cable and on each persona's veth only, `ip_forward` stays 0 (a deliberate deviation from CIS 3.3.1, which reads only `ip_forward`). The web persona's canary hash is in `/etc/unheaded/auth/canary.sha256` on east and west. D3 done: east's eight own-address decoys are off, behind a self-reverting rehearsal (armed, checked, disarmed). Checked without a connection (ping and listening sockets), so nothing paged.
+
+Found bringing them up, fixed: the network unit's mount sandboxing kept `ip netns add`'s bind mount inside the unit; the persona unit's umask hid its metrics file from the honeypot; `honeypot serve` refused, and would have exited at, zero decoys; `unheaded-watch` read `decoys: []` as a missing key.
+
+Not yet: the canary is caught only by services built since this change and able to read the hash file. Containers on west see neither until they are rebuilt with the file mounted (`AUTH_CANARY_FILE`).
+

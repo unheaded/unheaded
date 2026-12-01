@@ -9,7 +9,7 @@ On east since 2026-11-24, in learn mode until 2026-11-26 08:22Z. The alerts belo
 
 ## Honeypot
 
-`/etc/unheaded/honeypot.yaml` (`deploy/honeypot/honeypot.yaml` holds the defaults; every key is optional). `honeypot check` says what a file means and exits 2 when it is wrong.
+`/etc/unheaded/honeypot.yaml` (`deploy/honeypot/honeypot.yaml` holds the defaults; every key is optional). On east since 2026-12-01 the decoys below are off (`decoys: []`, ADR-154 D3) and the decoy machines take their place; with no decoy on, the honeypot serves `/metrics` alone, and `unheaded-watch` reads an empty list as no decoy ports (the key left out still means the eight defaults). `honeypot check` says what a file means and exits 2 when it is wrong.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -96,7 +96,7 @@ What each asks of you: read the journal on the host it names. A touch from a kno
 
 ## Decoy machines (ADR-154)
 
-Several addresses, each a believable machine, because every port on one address gives a honeypot away. Built on `feat/decoy-hosts`; installed nowhere. Off as shipped (`personas: []`).
+Several addresses, each a believable machine, because every port on one address gives a honeypot away. Off as shipped (`personas: []`). **Live on east since 2026-12-01:** router 10.99.13.1, bastion 10.99.13.2, web 10.99.13.3, routed behind west (west: `10.99.13.0/29 via 192.168.13.1` in `/etc/netplan/01-enp16s0.yaml`; east: forwarding on `enp2s0` only, `/etc/sysctl.d/61-unheaded-personas.conf`), IPv4 only; the web persona's canary hash is in `/etc/unheaded/auth/canary.sha256` on both hosts. East's eight decoys on its own address are off (D3, `decoys: []`): the honeypot there serves `/metrics` and the relay only.
 
 | Persona | Ports | Bait | What it gives |
 |---|---|---|---|
