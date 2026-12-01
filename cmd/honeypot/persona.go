@@ -220,22 +220,49 @@ var personaBaitsRead = map[string][]string{
 	kindWeb:     {"env", "history", "ssh-config", "passwd"},
 }
 
+// seriesSpec is one counter a persona keeps.
+type seriesSpec struct {
+	name, help, role, key string // role: conns, refused, auth, taken, read; key: its label value
+	labels                metrics.Labels
+}
+
+// personaSeries lists every counter a persona of this kind keeps: the
+// persona's own meter and the honeypot's relay are built from it.
+func personaSeries(p Persona) []seriesSpec {
+	out := []seriesSpec{{"unheaded_honeypot_connections_total", helpConns, "conns", "", metrics.Labels{"decoy": p.Name}}}
+	for _, r := range refusals {
+		out = append(out, seriesSpec{"unheaded_honeypot_persona_refused_total", helpPersonaRefused, "refused", r, metrics.Labels{"decoy": p.Name, "reason": r}})
+	}
+	for _, a := range personaMethods[p.Kind] {
+		out = append(out, seriesSpec{"unheaded_honeypot_auth_attempts_total", helpAuth, "auth", a, metrics.Labels{"decoy": p.Name, "method": a}})
+	}
+	for _, b := range personaBaitsTaken[p.Kind] {
+		out = append(out, seriesSpec{"unheaded_honeypot_bait_taken_total", helpTaken, "taken", b, metrics.Labels{"decoy": p.Name, "bait": b}})
+	}
+	for _, b := range personaBaitsRead[p.Kind] {
+		out = append(out, seriesSpec{"unheaded_honeypot_bait_read_total", helpRead, "read", b, metrics.Labels{"decoy": p.Name, "bait": b}})
+	}
+	return out
+}
+
 func newPMeter(p Persona) *pmeter {
 	m := &pmeter{reg: metrics.NewRegistry(), refused: map[string]*metrics.Counter{}, auth: map[string]*metrics.Counter{},
 		taken: map[string]*metrics.Counter{}, read: map[string]*metrics.Counter{}}
-	reg := func(c *metrics.Counter) *metrics.Counter { m.reg.MustRegister(c); return c }
-	m.conns = reg(metrics.NewCounter("unheaded_honeypot_connections_total", "Connections to a decoy, counted when accepted, before a byte arrives.", metrics.Labels{"decoy": p.Name}))
-	for _, r := range refusals {
-		m.refused[r] = reg(metrics.NewCounter("unheaded_honeypot_refused_total", "Connections closed at once because a limit was reached. Each is also counted as a connection.", metrics.Labels{"decoy": p.Name, "reason": r}))
-	}
-	for _, a := range personaMethods[p.Kind] {
-		m.auth[a] = reg(metrics.NewCounter("unheaded_honeypot_auth_attempts_total", "Login attempts against a decoy.", metrics.Labels{"decoy": p.Name, "method": a}))
-	}
-	for _, b := range personaBaitsTaken[p.Kind] {
-		m.taken[b] = reg(metrics.NewCounter("unheaded_honeypot_bait_taken_total", "Logins a decoy let in with the credentials it is baited with.", metrics.Labels{"decoy": p.Name, "bait": b}))
-	}
-	for _, b := range personaBaitsRead[p.Kind] {
-		m.read[b] = reg(metrics.NewCounter("unheaded_honeypot_bait_read_total", "Reads of a file a decoy plants.", metrics.Labels{"decoy": p.Name, "bait": b}))
+	for _, sp := range personaSeries(p) {
+		c := metrics.NewCounter(sp.name, sp.help, sp.labels)
+		m.reg.MustRegister(c)
+		switch sp.role {
+		case "conns":
+			m.conns = c
+		case "refused":
+			m.refused[sp.key] = c
+		case "auth":
+			m.auth[sp.key] = c
+		case "taken":
+			m.taken[sp.key] = c
+		case "read":
+			m.read[sp.key] = c
+		}
 	}
 	return m
 }
