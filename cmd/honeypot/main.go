@@ -41,6 +41,8 @@ var spec = cmdline.Spec{
 		{Name: "serve", Purpose: "listen until told to stop (-config FILE)"},
 		{Name: "check", Purpose: "say what the configuration means; exit 2 when it is wrong (-config FILE)"},
 		{Name: "render-nft", Purpose: "print the nft table the configuration needs (-config FILE)"},
+		{Name: "persona-net", Purpose: "render, check, egress, up or down NAME: a decoy machine's namespace, address and egress block (up and down as root)"},
+		{Name: "persona", Purpose: "serve NAME: run one decoy machine, as its own account inside its namespace (ADR-154)"},
 	},
 	Examples: []string{"honeypot check -config deploy/honeypot/honeypot.yaml"},
 	Details:  "Exit codes: 0 ok, 1 failure, 2 usage or configuration error. Every key: wiki/Tripwire.md.",
@@ -66,6 +68,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdline.ReportUsageError(stderr, spec, "a command is needed")
 	}
 	cmd := args[0]
+	switch cmd {
+	case "persona-net":
+		return runPersonaNet(args[1:], stdout, stderr)
+	case "persona":
+		return runPersona(args[1:], stdout, stderr)
+	}
 	switch cmd {
 	case "serve", "check", "render-nft":
 	default:

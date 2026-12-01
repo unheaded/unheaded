@@ -1,0 +1,11 @@
+/usr/sbin/ip netns add hp-router
+/usr/sbin/ip link add hp74c95604n link enp5s0 type macvlan mode bridge
+/usr/sbin/ip link set hp74c95604n netns hp-router
+/usr/sbin/ip -n hp-router link set lo up
+/usr/sbin/ip -n hp-router link set hp74c95604n up
+/usr/sbin/ip -n hp-router addr add 10.10.20.200/24 dev hp74c95604n
+/usr/sbin/ip -n hp-router route add default via 10.10.20.1 dev hp74c95604n
+/usr/sbin/ip netns exec hp-router /usr/sbin/sysctl -qw net.ipv4.ip_unprivileged_port_start=0
+/usr/sbin/ip netns exec hp-router /usr/sbin/nft -f /dev/stdin < egress.nft
+--- down
+/usr/sbin/ip netns del hp-router

@@ -1,4 +1,4 @@
-.TH HONEYPOT 1 "2026-11-25" "unheaded 7bc99231" "Unheaded Kingdom"
+.TH HONEYPOT 1 "2026-12-01" "unheaded 6505064f" "Unheaded Kingdom"
 .SH NAME
 honeypot \- Listen on ports nothing legitimate uses, and say when one is touched.
 .SH SYNOPSIS
@@ -16,6 +16,12 @@ say what the configuration means; exit 2 when it is wrong (\-config FILE)
 .TP
 .B render\-nft
 print the nft table the configuration needs (\-config FILE)
+.TP
+.B persona\-net
+render, check, egress, up or down NAME: a decoy machine's namespace, address and egress block (up and down as root)
+.TP
+.B persona
+serve NAME: run one decoy machine, as its own account inside its namespace (ADR\-154)
 .SH OPTIONS
 .TP
 .B \-h, \-\-help
