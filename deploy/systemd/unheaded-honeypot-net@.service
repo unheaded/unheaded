@@ -31,16 +31,14 @@ TasksMax=32
 
 # ip netns add bind-mounts under /run/netns (CAP_SYS_ADMIN); links, routes
 # and tables are CAP_NET_ADMIN. /proc/sys/net is written inside the new
-# namespace, so the kernel tunables stay writable.
+# namespace, so the kernel tunables stay writable. No option that gives the
+# unit a mount namespace of its own (ProtectSystem, PrivateTmp, ExecPaths,
+# ...): the namespace's bind mount must reach the host and the persona's unit,
+# and under one it stays in the unit's (2026-12-01 on east: status=226/NAMESPACE
+# with ReadWritePaths=/run/netns before the directory existed). What holds it
+# is the capability set, no new privileges, and the syscall filter.
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_SYS_ADMIN
 NoNewPrivileges=yes
-ProtectSystem=strict
-ReadWritePaths=/run/netns
-ProtectHome=yes
-PrivateTmp=yes
-PrivateDevices=yes
-ProtectKernelModules=yes
-ProtectKernelLogs=yes
 ProtectClock=yes
 ProtectHostname=yes
 RestrictNamespaces=net mnt
@@ -49,8 +47,6 @@ RestrictSUIDSGID=yes
 RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
-NoExecPaths=/
-ExecPaths=/usr/local/sbin/honeypot /usr/sbin/ip /usr/sbin/nft /usr/sbin/sysctl /usr/lib /lib
 SystemCallArchitectures=native
 SystemCallFilter=@system-service @mount setns unshare
 SystemCallErrorNumber=EPERM

@@ -10,12 +10,14 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -86,8 +88,12 @@ func runPersonaNet(args []string, stdout, stderr io.Writer) int {
 			_, _ = fmt.Fprintln(stdout, "honeypot:", err)
 			return 2
 		}
-		if c.PersonaNet.Mode == netRouted && !forwarding() {
-			_, _ = fmt.Fprintln(stdout, "honeypot: this host does not forward IPv4 (net.ipv4.ip_forward=0): the personas are reachable from it only")
+		if c.PersonaNet.Mode == netRouted {
+			if up := forwardingUplinks("/proc/sys/net/ipv4/conf"); len(up) == 0 {
+				_, _ = fmt.Fprintln(stdout, "honeypot: no interface forwards IPv4 (net.ipv4.conf.<uplink>.forwarding): the personas are reachable from this host only")
+			} else {
+				_, _ = fmt.Fprintf(stdout, "IPv4 forwarded from: %s\n", strings.Join(up, " "))
+			}
 		}
 		_, _ = fmt.Fprintf(stdout, "persona %s: %d steps up, %d down; nothing done\n", name, len(up), len(down))
 		return 0
@@ -108,9 +114,27 @@ func runPersonaNet(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func forwarding() bool {
-	b, err := os.ReadFile("/proc/sys/net/ipv4/ip_forward")
-	return err == nil && bytes.TrimSpace(b)[0] == '1'
+// forwardingUplinks lists the interfaces under dir (/proc/sys/net/ipv4/conf)
+// that forward IPv4, but loopback, the personas' own veths and the
+// all/default templates. Forwarding is per receiving interface: a host may
+// keep net.ipv4.ip_forward at 0 and forward on its uplink only.
+func forwardingUplinks(dir string) []string {
+	fsys := os.DirFS(dir)
+	ents, err := fs.ReadDir(fsys, ".")
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range ents {
+		n := e.Name()
+		if n == "all" || n == "default" || n == "lo" || (strings.HasPrefix(n, "hp") && len(n) == 11) {
+			continue
+		}
+		if b, err := fs.ReadFile(fsys, n+"/forwarding"); err == nil && bytes.Equal(bytes.TrimSpace(b), []byte("1")) {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // runPersona is `honeypot persona serve NAME`.

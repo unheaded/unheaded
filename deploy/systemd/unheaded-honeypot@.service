@@ -25,7 +25,9 @@ TimeoutStopSec=15s
 
 User=unheaded-hp-%i
 Group=unheaded-hp-%i
-UMask=0077
+# 0022: the metrics file is 0644 for the honeypot's account to read; the
+# persona's keys and canary are created 0600 by the code, whatever the umask.
+UMask=0022
 NetworkNamespacePath=/run/netns/hp-%i
 StateDirectory=unheaded/honeypot-persona/%i
 StateDirectoryMode=0700

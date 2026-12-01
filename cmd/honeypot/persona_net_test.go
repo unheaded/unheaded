@@ -156,3 +156,23 @@ func TestPersonaNetRefuses(t *testing.T) {
 		t.Fatal("no such persona")
 	}
 }
+
+// Forwarding is read per interface: the uplink counts, loopback, the
+// templates and a persona's own veth do not.
+func TestForwardingUplinks(t *testing.T) {
+	dir := t.TempDir()
+	for n, v := range map[string]string{"all": "1", "default": "1", "lo": "1", "enp2s0": "1\n", "wlp7s0": "0", linkName("web", 'h'): "1"} {
+		if err := os.MkdirAll(dir+"/"+n, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dir+"/"+n+"/forwarding", []byte(v), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := forwardingUplinks(dir); len(got) != 1 || got[0] != "enp2s0" {
+		t.Fatalf("%v", got)
+	}
+	if forwardingUplinks(dir+"/none") != nil {
+		t.Fatal("a missing directory")
+	}
+}
