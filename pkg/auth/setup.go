@@ -106,6 +106,11 @@ type ServiceAuthConfig struct {
 	// Empty: refusals go to stderr, the service's journal.
 	AuditLog string
 
+	// CanaryFile holds the hashes of canary keys (AUTH_CANARY_FILE, default
+	// DefaultCanaryFile; ADR-154): refused like unknown keys, and reported.
+	// Empty: none. A missing file is none; a malformed one stops the start.
+	CanaryFile string
+
 	// AnonymousFrom is AUTH_ANONYMOUS_FROM (comma-separated CIDRs): the
 	// networks a service may name in ServiceRoutes.AnonymousFrom so its
 	// source-gated routes stay open to them alone (ADR-147 decision 16).
@@ -148,6 +153,7 @@ func LoadServiceAuthConfig(serviceName string) ServiceAuthConfig {
 		OIDCIssuerURL: os.Getenv("AUTH_OIDC_ISSUER_URL"),
 		APIKeyStore:   os.Getenv("AUTH_APIKEY_STORE"),
 		AuditLog:      os.Getenv("AUTH_AUDIT_LOG"),
+		CanaryFile:    getEnvDefault("AUTH_CANARY_FILE", DefaultCanaryFile),
 	}
 	if v := os.Getenv("AUTH_OIDC_MAX_LIFETIME"); v != "" {
 		d, err := time.ParseDuration(v)

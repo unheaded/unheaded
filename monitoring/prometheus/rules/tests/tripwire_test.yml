@@ -21,7 +21,7 @@ tests:
           - exp_labels: {severity: critical, urgency: none, job: honeypot, host: east, decoy: ssh}
             exp_annotations:
               summary: "Honeypot on east: decoy ssh was touched"
-              description: "Nothing legitimate connects to a decoy. Who: journalctl -u unheaded-honeypot on east."
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
               runbook_url: "wiki/Tripwire.md"
       - eval_time: 10m
         alertname: HoneypotTouched
@@ -40,7 +40,7 @@ tests:
           - exp_labels: {severity: critical, urgency: none, job: honeypot, host: east, decoy: ssh}
             exp_annotations:
               summary: "Honeypot on east: decoy ssh was touched"
-              description: "Nothing legitimate connects to a decoy. Who: journalctl -u unheaded-honeypot on east."
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
               runbook_url: "wiki/Tripwire.md"
       - eval_time: 5m30s
         alertname: HoneypotCredentialTried
@@ -48,7 +48,7 @@ tests:
           - exp_labels: {severity: critical, urgency: none, job: honeypot, host: east, decoy: ssh, method: password}
             exp_annotations:
               summary: "Honeypot on east: a password login was tried at decoy ssh"
-              description: "It was refused. Who, and the HMAC of what they typed: journalctl -u unheaded-honeypot on east."
+              description: "Who, the HMAC of what they typed, and whether a persona let its bait in: journalctl -u 'unheaded-honeypot*' on east."
               runbook_url: "wiki/Tripwire.md"
       - eval_time: 10m
         alertname: HoneypotTouched

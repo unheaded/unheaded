@@ -1,0 +1,51 @@
+# Prometheus alert rules - the decoy machines (ADR-154, wiki/Tripwire.md)
+# Unheaded Kingdom infrastructure
+# License: GPL-3.0-or-later, Copyright (c) 2024-2026 Stevie Bellis
+#
+# A persona's touches and login tries are HoneypotTouched and
+# HoneypotCredentialTried (tripwire.yml): its counters share those families.
+# These add what only a persona has: a bait taken, a planted file read, and
+# the canary key presented to any service. As in tripwire.yml, a counter that
+# rises or a series that appears already above 0 (ADR-153 R4); labels carry
+# the decoy, the bait or the service, never an address or anything a
+# stranger sent.
+
+groups:
+  - name: decoys
+    interval: 15s
+    rules:
+      - alert: DecoyBaitTaken
+        expr: |
+          increase(unheaded_honeypot_bait_taken_total[2m]) > 0
+            or (unheaded_honeypot_bait_taken_total > 0 unless unheaded_honeypot_bait_taken_total offset 2m)
+        labels:
+          severity: critical
+          urgency: none
+        annotations:
+          summary: "Decoy {{ $labels.decoy }} on {{ $labels.host }}: someone logged in with its bait ({{ $labels.bait }})"
+          description: "A persona let in the credentials it is baited with; what they type next is logged. journalctl -u unheaded-honeypot@{{ $labels.decoy }} on {{ $labels.host }}."
+          runbook_url: "wiki/Tripwire.md"
+
+      - alert: DecoyBaitRead
+        expr: |
+          increase(unheaded_honeypot_bait_read_total[2m]) > 0
+            or (unheaded_honeypot_bait_read_total > 0 unless unheaded_honeypot_bait_read_total offset 2m)
+        labels:
+          severity: critical
+          urgency: none
+        annotations:
+          summary: "Decoy {{ $labels.decoy }} on {{ $labels.host }}: a planted file was read ({{ $labels.bait }})"
+          description: "Someone is going through a decoy's files. If the bait is env, they hold the canary key: watch for CanaryKeyUsed. journalctl -u unheaded-honeypot@{{ $labels.decoy }} on {{ $labels.host }}."
+          runbook_url: "wiki/Tripwire.md"
+
+      - alert: CanaryKeyUsed
+        expr: |
+          increase(unheaded_auth_canary_used_total[2m]) > 0
+            or (unheaded_auth_canary_used_total > 0 unless unheaded_auth_canary_used_total offset 2m)
+        labels:
+          severity: critical
+          urgency: none
+        annotations:
+          summary: "The canary key was presented to {{ $labels.service }} on {{ $labels.host }}"
+          description: "Nobody is ever given that key: whoever presented it took it from a decoy. It was refused like any unknown key. Where from: the auth.canary_used audit line of {{ $labels.service }} (wiki/Service-Auth.md)."
+          runbook_url: "wiki/Service-Auth.md"

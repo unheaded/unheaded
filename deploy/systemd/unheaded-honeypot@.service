@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# A decoy machine (ADR-154, wiki/Tripwire.md): the persona %i, as its own
+# nologin account (unheaded-hp-%i), inside its own network namespace (made by
+# unheaded-honeypot-net@%i), with no capability: the namespace lets it hold
+# ports from 0, and lets no new flow out. Its keys and canary live in its
+# state directory; its counters go to /run/unheaded-hp/%i/metrics.prom, which
+# the honeypot's own /metrics re-exports after checking every line.
+
+[Unit]
+Description=Unheaded decoy machine %i
+Documentation=https://github.com/unheaded/unheaded/blob/develop/docs/adr/ADR-154-decoy-hosts-several-addresses.md
+BindsTo=unheaded-honeypot-net@%i.service
+After=unheaded-honeypot-net@%i.service
+ConditionPathExists=/etc/unheaded/honeypot.yaml
+# ADR-147 (SS3): keep restarting through the 15-minute boot window, then stay failed.
+StartLimitIntervalSec=30min
+StartLimitBurst=90
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/honeypot persona serve -config /etc/unheaded/honeypot.yaml %i
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=15s
+
+User=unheaded-hp-%i
+Group=unheaded-hp-%i
+UMask=0077
+NetworkNamespacePath=/run/netns/hp-%i
+StateDirectory=unheaded/honeypot-persona/%i
+StateDirectoryMode=0700
+RuntimeDirectory=unheaded-hp/%i
+RuntimeDirectoryMode=0755
+Slice=unheaded-host.slice
+
+# What a stranger can make it use, whatever its own limits say.
+MemoryHigh=112M
+MemoryMax=128M
+MemorySwapMax=0
+Environment=GOMEMLIMIT=96MiB
+TasksMax=64
+LimitNOFILE=1024
+CPUQuota=50%
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+# It runs no program, ever: the bastion's shell is a table (fakeshell.go).
+NoExecPaths=/
+ExecPaths=/usr/local/sbin/honeypot
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @reboot @module @swap
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

@@ -20,7 +20,7 @@ groups:
           urgency: none
         annotations:
           summary: "Honeypot on {{ $labels.host }}: decoy {{ $labels.decoy }} was touched"
-          description: "Nothing legitimate connects to a decoy. Who: journalctl -u unheaded-honeypot on {{ $labels.host }}."
+          description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on {{ $labels.host }}."
           runbook_url: "wiki/Tripwire.md"
 
       - alert: HoneypotCredentialTried
@@ -32,7 +32,7 @@ groups:
           urgency: none
         annotations:
           summary: "Honeypot on {{ $labels.host }}: a {{ $labels.method }} login was tried at decoy {{ $labels.decoy }}"
-          description: "It was refused. Who, and the HMAC of what they typed: journalctl -u unheaded-honeypot on {{ $labels.host }}."
+          description: "Who, the HMAC of what they typed, and whether a persona let its bait in: journalctl -u 'unheaded-honeypot*' on {{ $labels.host }}."
           runbook_url: "wiki/Tripwire.md"
 
       - alert: EastTrafficUnexpected

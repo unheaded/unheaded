@@ -4,7 +4,7 @@ Copyright (c) 2026 Stevie Bellis.
 -->
 # ADR-154: Decoy hosts: several addresses, each one a believable machine
 
-**Status:** Proposed. D1 and D2 ruled 2026-11-26 (below): it goes ahead after the tripwire review; no plan, branch or code yet.
+**Status:** Proposed. D1 and D2 ruled 2026-11-26, D3-D9 and the addresses 2026-11-28 (below). Built on `feat/decoy-hosts` 2026-12-01, off, installed nowhere: "Built, off" at the end.
 **Date:** 2026-11-25
 **Related:** ADR-153 (the honeypot on one address, live on east in learn mode), ADR-114 (API keys in the Well), ADR-112 (plan freeze).
 
@@ -97,3 +97,43 @@ Size, as a guess: three sessions, plus a learn period, plus an announced drill.
 | D2 | A first: a small routed network behind west; a cable to the home network later |
 
 D3 to D9 are open. Still no plan, branch or code.
+
+## Stevie's answers, 2026-11-28 (asked ahead of an unattended run)
+
+| # | Ruled |
+|---|---|
+| D3 | The eight decoys on east's own address stay until the personas are live, then go |
+| D4 | The fake shell keeps typed commands escaped, 256 octets each, 200 a session, 90 days |
+| D5 | `root`/`root` is taken on the third try |
+| D6 | No real maker's name, page or artwork in the repository; a host's own file may name what it likes |
+| D7 | The web persona announces Apache 2.4.49 |
+| D8 | A touch, a taken bait or a read: one page per source and hour; the canary key used: at once |
+| D9 | The same `cmd/honeypot`, a `personas:` list beside `decoys:`, every key optional, all off as shipped |
+| Addresses | Default `10.99.13.0/29` and `fd00:dead:beef:13::/64`, "but allow it to also be configurable sort of like a dhcp range where you could allocate it on the same subnet as the host if desired" |
+| Build | "Plan, then build, off": on a branch; nothing installed on east, no network made, until Stevie looks |
+
+## Built, off (2026-12-01)
+
+Plan `docs/battle-plans/S-DECOY-HOSTS-battle-plan.md`; branch `feat/decoy-hosts`, unmerged. Nothing is installed on east or west, and no network was made outside throwaway namespaces.
+
+| Part | Where |
+|---|---|
+| `personas:` and `persona_net:` (D9), the address pool as a prefix or a range in `routed` or `host_subnet` mode | `cmd/honeypot/persona_config.go` |
+| router, bastion and its fake shell (D4, D5), web (D7) | `persona_router.go`, `persona_bastion.go`, `fakeshell.go`, `persona_web.go` |
+| the canary: made on the host, refused and reported by every service | `cmd/honeypot/canary.go`, `pkg/auth/canary.go` (`AUTH_CANARY_FILE`) |
+| namespaces, links, routes, the egress table (P3) | `persona_net.go`, `honeypot persona-net` |
+| accounts and units | `deploy/sysusers.d/unheaded.conf`, `unheaded-honeypot@.service`, `unheaded-honeypot-net@.service` |
+| the personas' counters through the honeypot's `/metrics`, read as untrusted | `persona_relay.go` |
+| alerts (D8) | `monitoring/prometheus/rules/decoys.yml`; a persona's touches and tries are the tripwire's own alerts |
+| proof in a real kernel, 31 checks | `scripts/test-honeypot-personas.sh`, in the meta-gate and ci-local |
+
+Found while building, not in the questions above:
+
+1. A persona has no listener anyone should see, so its counters reach Prometheus through a file the honeypot re-exports; the file is untrusted input, like orb's feeds.
+2. D8's "one page per source and hour" has nothing to group on: labels never carry an address. One mail per burst per alert, as for the tripwire.
+3. The web persona answers on a small raw responder rather than `net/http`: Go's server refuses the -42013 encoding before any handler, and its error pages would give the decoy away. The router still uses `net/http` for its form and cookie; its error pages are the next thing a careful scanner would notice.
+4. The bastion's `root`/`root` count is per source and stays taken after the third try: the password does not change between logins.
+
+Later the same day: the router moved onto a raw responder too (`persona_router.go` may not import `net/http`, tested), so point 3 is closed and the router needs no row in the http-auth baseline.
+
+Next, Stevie's: whether to merge; which persona first, on which host, in which address mode; and D3, removing east's own-address decoys once a persona is live.

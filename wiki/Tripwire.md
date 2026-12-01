@@ -77,17 +77,70 @@ Loading a table resets its counters. On a remote host, arm a revert first: `sudo
 
 Privileges: the honeypot has no capability and may execute nothing but itself; the sampler has `CAP_NET_ADMIN` and no network; the loader is `unheaded-nft` with `CAP_NET_ADMIN`. Proof in a real kernel: `sudo scripts/test-tripwire-nft.sh`.
 
-## Alerts (written, not loaded)
+## Alerts
+
+Loaded on west since 2026-12-01 (`monitoring/prometheus/rules/tripwire.yml`, `decoys.yml`); east's watch is in `mode: alert`.
 
 | Alert | Means | Reach |
 |---|---|---|
 | HoneypotTouched | A decoy was connected to | page, mailed at once |
-| HoneypotCredentialTried | A login was tried at the SSH decoy | page, mailed at once |
+| HoneypotCredentialTried | A login was tried at the SSH decoy, or at a decoy machine | page, mailed at once |
 | EastTrafficUnexpected | A probe, or a flow no peer, profile or window covers (`mode: alert` only) | page, mailed at once |
 | TrafficWatchBlind | The watch's table is gone | page, mailed at once |
+| DecoyBaitTaken | A decoy machine let its bait in (the router's default pair, the bastion's root/root) | page, mailed at once |
+| DecoyBaitRead | A decoy machine's planted file was read (the web host's `.env` hands over the canary) | page, mailed at once |
+| CanaryKeyUsed | The canary key was presented to a service ([[Service-Auth]]) | page, mailed at once |
 | HoneypotDown, TrafficWatchStale | A sensor is quiet | ticket, digest |
 
 What each asks of you: read the journal on the host it names. A touch from a known address is a person or a job to find; from an unknown one, treat the sender as compromised. A legitimate new flow becomes a profile or a window. The mail carries no attacker text.
+
+## Decoy machines (ADR-154)
+
+Several addresses, each a believable machine, because every port on one address gives a honeypot away. Built on `feat/decoy-hosts`; installed nowhere. Off as shipped (`personas: []`).
+
+| Persona | Ports | Bait | What it gives |
+|---|---|---|---|
+| `router` | 80, 23 | the web login takes `admin`/`admin` and `admin`/`password`; telnet takes nothing | a status page whose DHCP table names the other personas |
+| `bastion` | 22 | `root`/`root`, on the third try from a source (D5), then at once | a shell that is a table of answers (`fakeshell.go`): it runs, opens and dials nothing; `.ssh/config` and `.bash_history` name the others |
+| `web` | 80 | announces `Apache/2.4.49` (D7); the traversal of CVE-2021-41773/42013 under `/icons/` or `/cgi-bin/` | `/home/deploy/.env`, holding the canary key; `.bash_history`, `.ssh/config`, `/etc/passwd`, all from a map in memory |
+
+### Configuration (`/etc/unheaded/honeypot.yaml`)
+
+```yaml
+persona_state_dir: /var/lib/unheaded/honeypot-persona   # <name>/: keys, canary.key and canary.sha256, both 0600
+persona_net:
+  mode: routed              # or host_subnet
+  v4: 10.99.13.0/29         # a prefix, or a range first-last, like a DHCP pool
+  v6: fd00:dead:beef:13::/64   # "" for none
+  parent: ""                # host_subnet only: the LAN interface
+personas:
+  - {name: router, kind: router}
+  - {name: bastion, kind: bastion}
+  - {name: web, kind: web, address: 10.99.13.6}   # address: pins one; else the next free, in list order
+```
+
+`routed` gives the personas a network of their own behind this host: the host forwards, and its peer needs a route to the block via this host. IPv4 forwarding is per receiving interface: `persona-net up` turns it on for each persona's own veth, and the host turns it on for the uplink the strangers come in by (`net.ipv4.conf.<uplink>.forwarding=1`, in `/etc/sysctl.d/61-unheaded-personas.conf`), leaving `net.ipv4.ip_forward` and every other interface at 0. CIS 3.3.1 reads only `ip_forward`, so it still passes: the forwarding on those interfaces is a deliberate deviation, recorded here and in ADR-154. IPv6 forwarding in Linux is all or nothing (and turns off router advertisements), so a host that should not route IPv6 runs its personas with `v6: ""`. `host_subnet` puts them on the host's own LAN (a range such as `10.10.20.200-10.10.20.207` on `parent`): a macvlan on a wired interface, an ipvlan on Wi-Fi (one MAC per station); the prefix and gateway are read from `parent`. `honeypot check` lists each persona's addresses and account and refuses a routed pool on one of the host's networks, or a subnet pool holding the host's own address. A persona switched off keeps its address.
+
+### What keeps each a decoy
+
+| | |
+|---|---|
+| Account | `unheaded-hp-<name>` (sysusers, nologin); a persona of another name needs its own line |
+| Network | namespace `hp-<name>`; inside it an nft table whose output policy is drop, except replies, loopback and neighbour discovery: no persona can start a flow out (P3) |
+| Privilege | no capability: the namespace's `ip_unprivileged_port_start=0` lets it hold 22, 23 and 80; `NoNewPrivileges`; it may execute nothing but itself |
+| What it reads and writes | its state directory, and `/run/unheaded-hp/<name>/metrics.prom` |
+| Its counters | written to that file every 15 s; the honeypot's own `/metrics` re-exports them after checking every line: only that persona's own series and name, finite and not negative; the rest is dropped and counted (`unheaded_honeypot_persona_relay_rejected_total`) |
+| Logs | passwords as an HMAC and a length; typed commands escaped, 256 octets each, 200 a session, then the session ends (D4); the 90 days are journald's to keep (`MaxRetentionSec=` on the host) |
+
+### Turning one on (when Stevie says)
+
+1. `systemd-sysusers` with the `unheaded-hp-*` lines; `honeypot` to `/usr/local/sbin`; `unheaded-honeypot@.service` and `unheaded-honeypot-net@.service` to `/etc/systemd/system`.
+2. The persona in `personas:`; `honeypot check -config /etc/unheaded/honeypot.yaml`; `sudo honeypot persona-net render -config ... web` shows every step.
+3. `sudo systemctl enable --now unheaded-honeypot-net@web unheaded-honeypot@web`.
+4. For the web persona: append `/var/lib/unheaded/honeypot-persona/web/canary.sha256` to `/etc/unheaded/auth/canary.sha256` on every host ([[Service-Auth]]).
+5. Restart the honeypot so its `/metrics` carries the persona's series.
+
+Off: `sudo systemctl disable --now unheaded-honeypot@web unheaded-honeypot-net@web` (the namespace, its link, routes and table go with it). Proof in a real kernel, nothing left on the host: `scripts/test-honeypot-personas.sh` (raises itself with sudo; 31 checks).
 
 ## Switch it off
 

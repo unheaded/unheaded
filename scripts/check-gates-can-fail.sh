@@ -473,6 +473,17 @@ provoke_go_root() {
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_honeypot_personas() {
+    # Contract: no persona can start a flow out of its namespace (ADR-154 P3).
+    # Plant the egress table's output policy as accept.
+    local f="cmd/honeypot/persona_net.go"
+    backup "${f}"
+    grep -qF "type filter hook output priority 0; policy drop;" "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+    sed -i 's|type filter hook output priority 0; policy drop;|type filter hook output priority 0; policy accept;|' "${REPO_ROOT}/${f}"
+    grep -qF "policy accept;" "${REPO_ROOT}/${f}" || { echo "provocation did not apply in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_prometheus_rules() {
     # Contract: every alert rule parses and its tests pass. Plant a threshold
     # edit that parses fine but no longer fires on the case its test pins.
@@ -1554,6 +1565,7 @@ well/test-api-keys|provoke_well_api_keys|slow|the 366-day expiry cap on api_keys
 well/test-bff-sessions|provoke_well_bff_sessions|slow|the check option dropped from bff_sessions_own in 056, so one front can write a session in another's name (needs docker)
 check-ebpf-loads|provoke_ebpf_loads|slow|canary-ebpf with its bounds-check black_box removed, a real verifier rejection (needs sudo)
 test-go-root|provoke_go_root|slow|pkg/ebpf OpenPinnedMap no longer refuses a per-CPU map, which only a root test reaches (needs sudo)
+test-honeypot-personas|provoke_honeypot_personas|slow|the decoy machines' egress table rendered with policy accept, so a persona can start a flow out (needs sudo)
 check-prometheus-rules|provoke_prometheus_rules|slow|HostDiskAlmostFull's threshold edited so its tested case no longer fires (needs docker)
 check-prometheus-rules|provoke_prom_keep_list|fast|a rule reads a series the keep-list lacks
 check-prometheus-rules|provoke_module_rules|slow|a module rule test expects the wrong label (needs docker)

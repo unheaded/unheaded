@@ -22,6 +22,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"syscall"
@@ -40,6 +41,8 @@ var spec = cmdline.Spec{
 		{Name: "serve", Purpose: "listen until told to stop (-config FILE)"},
 		{Name: "check", Purpose: "say what the configuration means; exit 2 when it is wrong (-config FILE)"},
 		{Name: "render-nft", Purpose: "print the nft table the configuration needs (-config FILE)"},
+		{Name: "persona-net", Purpose: "render, check, egress, up or down NAME: a decoy machine's namespace, address and egress block (up and down as root)"},
+		{Name: "persona", Purpose: "serve NAME: run one decoy machine, as its own account inside its namespace (ADR-154)"},
 	},
 	Examples: []string{"honeypot check -config deploy/honeypot/honeypot.yaml"},
 	Details:  "Exit codes: 0 ok, 1 failure, 2 usage or configuration error. Every key: wiki/Tripwire.md.",
@@ -66,6 +69,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	cmd := args[0]
 	switch cmd {
+	case "persona-net":
+		return runPersonaNet(args[1:], stdout, stderr)
+	case "persona":
+		return runPersona(args[1:], stdout, stderr)
+	}
+	switch cmd {
 	case "serve", "check", "render-nft":
 	default:
 		return cmdline.ReportUnknownCommand(stderr, spec, cmd)
@@ -82,7 +91,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	switch cmd {
 	case "check":
-		return check(c, stdout)
+		return check(c, stdout, hostPrefixes())
 	case "render-nft":
 		_, _ = io.WriteString(stdout, renderNft(c))
 		return 0
@@ -96,7 +105,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func check(c Config, w io.Writer) int {
+func check(c Config, w io.Writer, host []netip.Prefix) int {
 	at := "every address"
 	if len(c.Listen) > 0 {
 		at = fmt.Sprint(c.Listen)
@@ -113,7 +122,50 @@ func check(c Config, w io.Writer) int {
 		_, _ = fmt.Fprintf(w, "%-16s %-7s %-14s %-4s %s\n", d.Name, d.Kind, port, state, at)
 	}
 	_, _ = fmt.Fprintf(w, "metrics %q, %d connections at once, %d per address, %v each\n", c.MetricsListen, c.Limits.MaxConns, c.Limits.MaxConnsPerSource, c.Limits.ReadTimeout)
+	if len(c.Personas) == 0 {
+		_, _ = fmt.Fprintln(w, "personas: none")
+		return 0
+	}
+	if err := c.PersonaNet.checkHost(host); err != nil {
+		_, _ = fmt.Fprintln(w, "honeypot:", err)
+		return 2
+	}
+	addrs, err := c.PersonaNet.Assign(c.Personas)
+	if err != nil {
+		_, _ = fmt.Fprintln(w, "honeypot:", err)
+		return 2
+	}
+	where := c.PersonaNet.Mode
+	if c.PersonaNet.Parent != "" {
+		where += " on " + c.PersonaNet.Parent
+	}
+	for _, p := range c.Personas {
+		state := "on"
+		if !p.on() {
+			state = "off"
+		}
+		v6 := "-"
+		if a := addrs[p.Name].V6; a.IsValid() {
+			v6 = a.String()
+		}
+		_, _ = fmt.Fprintf(w, "persona %-16s %-7s %-15s %-24s %-4s %s, %s\n", p.Name, p.Kind, addrs[p.Name].V4, v6, state, p.Account(), where)
+	}
 	return 0
+}
+
+// hostPrefixes lists this host's own addresses with their networks.
+func hostPrefixes() []netip.Prefix {
+	as, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil
+	}
+	var out []netip.Prefix
+	for _, a := range as {
+		if p, err := netip.ParsePrefix(a.String()); err == nil {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // serve runs the decoys and /metrics until ctx ends.

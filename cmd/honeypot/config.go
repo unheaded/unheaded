@@ -60,12 +60,15 @@ type Limits struct {
 
 // Config is /etc/unheaded/honeypot.yaml.
 type Config struct {
-	Listen           []string `yaml:"listen"`
-	MetricsListen    string   `yaml:"metrics_listen"`
-	InternalPortBase int      `yaml:"internal_port_base"`
-	Limits           Limits   `yaml:"limits"`
-	StateDir         string   `yaml:"state_dir"`
-	Decoys           []Decoy  `yaml:"decoys"`
+	Listen           []string   `yaml:"listen"`
+	MetricsListen    string     `yaml:"metrics_listen"`
+	InternalPortBase int        `yaml:"internal_port_base"`
+	Limits           Limits     `yaml:"limits"`
+	StateDir         string     `yaml:"state_dir"`
+	Decoys           []Decoy    `yaml:"decoys"`
+	PersonaStateDir  string     `yaml:"persona_state_dir"`
+	PersonaNet       PersonaNet `yaml:"persona_net"`
+	Personas         []Persona  `yaml:"personas"`
 }
 
 func defaults() Config {
@@ -75,6 +78,9 @@ func defaults() Config {
 		InternalPortBase: 42000,
 		Limits:           Limits{MaxConns: 64, MaxConnsPerSource: 4, NewConnsPerSecond: 20, ReadTimeout: 10 * time.Second, ReadBytes: 4096, LogBytes: 256},
 		StateDir:         "/var/lib/unheaded/honeypot",
+		PersonaStateDir:  "/var/lib/unheaded/honeypot-persona",
+		PersonaNet:       defaultPersonaNet(),
+		Personas:         []Persona{},
 		Decoys: []Decoy{
 			{Name: "ssh", Kind: kindSSH, Port: 2222, Banner: defaultSSHBanner},
 			{Name: "telnet", Kind: kindBanner, Port: 23, Banner: "\r\nUbuntu 24.04 LTS\r\nlogin: "},
@@ -130,6 +136,9 @@ func parseConfig(r io.Reader) (Config, error) {
 	if err := c.validate(); err != nil {
 		return Config{}, err
 	}
+	if err := validatePersonas(c.PersonaNet, c.Personas); err != nil {
+		return Config{}, err
+	}
 	return c, nil
 }
 
@@ -159,6 +168,9 @@ func (c Config) validate() error {
 	}
 	if !filepath.IsAbs(c.StateDir) {
 		return errors.New("state_dir must be absolute")
+	}
+	if !filepath.IsAbs(c.PersonaStateDir) || filepath.Clean(c.PersonaStateDir) == filepath.Clean(c.StateDir) {
+		return errors.New("persona_state_dir must be absolute and not state_dir")
 	}
 	addrs := map[netip.Addr]bool{}
 	for _, s := range c.Listen {

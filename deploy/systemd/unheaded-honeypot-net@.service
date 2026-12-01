@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# A decoy machine's network (ADR-154, wiki/Tripwire.md): namespace hp-%i, its
+# address, its link to the host, and the nft table inside it that lets no new
+# flow out. Root, because ip and nft need it; it runs ip, sysctl and nft with
+# argv it rendered from the checked configuration, never a shell.
+# `honeypot persona-net render NAME` prints the steps first.
+
+[Unit]
+Description=Unheaded decoy machine %i: its network namespace
+Documentation=https://github.com/unheaded/unheaded/blob/develop/docs/adr/ADR-154-decoy-hosts-several-addresses.md
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/unheaded/honeypot.yaml
+# ADR-147 (SS3): keep trying through the 15-minute boot window, then stay failed.
+StartLimitIntervalSec=30min
+StartLimitBurst=90
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/honeypot persona-net up -config /etc/unheaded/honeypot.yaml %i
+ExecStop=/usr/local/sbin/honeypot persona-net down -config /etc/unheaded/honeypot.yaml %i
+TimeoutStartSec=60s
+Slice=unheaded-host.slice
+
+MemoryHigh=48M
+MemoryMax=64M
+MemorySwapMax=0
+Environment=GOMEMLIMIT=40MiB
+TasksMax=32
+
+# ip netns add bind-mounts under /run/netns (CAP_SYS_ADMIN); links, routes
+# and tables are CAP_NET_ADMIN. /proc/sys/net is written inside the new
+# namespace, so the kernel tunables stay writable.
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_SYS_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run/netns
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=net mnt
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+NoExecPaths=/
+ExecPaths=/usr/local/sbin/honeypot /usr/sbin/ip /usr/sbin/nft /usr/sbin/sysctl /usr/lib /lib
+SystemCallArchitectures=native
+SystemCallFilter=@system-service @mount setns unshare
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

@@ -44,7 +44,9 @@ func newServer(c Config, log io.Writer) (*server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("state_dir: %w", err)
 	}
-	return &server{c: c, k: k, m: newMeter(c.active()), bySource: map[netip.Addr]int{}, conns: map[net.Conn]struct{}{},
+	m := newMeter(c.active())
+	m.relayPersonas(c, personaRunDir)
+	return &server{c: c, k: k, m: m, bySource: map[netip.Addr]int{}, conns: map[net.Conn]struct{}{},
 		log: zerolog.New(log).With().Timestamp().Str("service", "honeypot").Logger()}, nil
 }
 
