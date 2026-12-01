@@ -24,15 +24,17 @@ import (
 // reads or writes a file outside its state directory, and nothing a
 // stranger sends reaches a log but through escape.
 type persona struct {
-	p     Persona
-	addr  Addrs
-	peers []peerInfo
-	lim   Limits
-	k     keys
-	m     *pmeter
-	log   zerolog.Logger
-	start time.Time
-	now   func() time.Time
+	p      Persona
+	state  string // persona_state_dir/<name>
+	canary string // web only: the planted uhk_ key
+	addr   Addrs
+	peers  []peerInfo
+	lim    Limits
+	k      keys
+	m      *pmeter
+	log    zerolog.Logger
+	start  time.Time
+	now    func() time.Time
 
 	mu       sync.Mutex
 	sessions map[string]time.Time // router: logged-in cookies and when they end
@@ -76,11 +78,18 @@ func newPersona(c Config, name string, log io.Writer) (*persona, error) {
 	if !me.on() {
 		return nil, fmt.Errorf("persona %s is switched off", name)
 	}
-	k, err := loadKeys(filepath.Join(c.PersonaStateDir, name))
+	state := filepath.Join(c.PersonaStateDir, name)
+	k, err := loadKeys(state)
 	if err != nil {
 		return nil, fmt.Errorf("persona_state_dir: %w", err)
 	}
-	return &persona{p: *me, addr: addrs[name], peers: peers, lim: c.Limits, k: k, m: newPMeter(*me),
+	canary := ""
+	if me.Kind == kindWeb {
+		if canary, err = loadCanary(state); err != nil {
+			return nil, fmt.Errorf("canary: %w", err)
+		}
+	}
+	return &persona{p: *me, state: state, canary: canary, addr: addrs[name], peers: peers, lim: c.Limits, k: k, m: newPMeter(*me),
 		log:   zerolog.New(log).With().Timestamp().Str("service", "honeypot").Str("persona", name).Logger(),
 		start: time.Now(), now: time.Now, sessions: map[string]time.Time{}, tries: map[string]int{}, bySource: map[netip.Addr]int{}}, nil
 }
