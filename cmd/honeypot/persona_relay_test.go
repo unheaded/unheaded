@@ -5,10 +5,14 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A persona's own counters reach the honeypot's /metrics in the same
@@ -86,5 +90,49 @@ garbage
 	_ = m.reg.Gather(&out)
 	if !strings.Contains(out.String(), `unheaded_honeypot_connections_total{decoy="router"} 0`) {
 		t.Errorf("a symlink was read:\n%s", out.String())
+	}
+}
+
+// With every decoy on the host's own address switched off (ADR-154 D3), the
+// honeypot still serves /metrics, which carries the personas' counters;
+// decoys configured but none able to listen is still a failure.
+func TestServeNoDecoys(t *testing.T) {
+	c := mustConfig(t, "decoys: []\nstate_dir: "+t.TempDir()+"\nmetrics_listen: \"\"\n")
+	s, err := newServer(c, &lockedBuf{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.listen(t.Context()); err != nil {
+		t.Fatalf("no decoys configured: %v", err)
+	}
+	// And it keeps running until told to stop: an accept loop with nothing
+	// to accept must not end the process.
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- s.serve(ctx) }()
+	select {
+	case err := <-done:
+		t.Fatalf("serve returned with no decoys and no stop: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("serve did not stop")
+	}
+	held, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = held.Close() }()
+	port := held.Addr().(*net.TCPAddr).Port
+	c = mustConfig(t, fmt.Sprintf("listen: [\"127.0.0.1\"]\nmetrics_listen: \"\"\nstate_dir: %s\ndecoys:\n  - {name: a, kind: silent, port: %d}\n", t.TempDir(), port))
+	s, err = newServer(c, &lockedBuf{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.listen(t.Context()); err == nil {
+		t.Fatal("a decoy configured and none listening is accepted")
 	}
 }

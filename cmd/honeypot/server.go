@@ -98,6 +98,12 @@ func (s *server) listen(ctx context.Context) error {
 			s.m.decoyUp(d)
 		}
 	}
+	if len(s.up) == 0 && len(s.c.active()) == 0 {
+		// Every decoy on this host's own address is off (ADR-154 D3): /metrics
+		// still carries the personas' counters.
+		s.log.Info().Str("event", "no_decoys").Msg("no decoy is switched on; serving /metrics only")
+		return nil
+	}
 	if len(s.up) == 0 {
 		return errors.New("no decoy could listen")
 	}
@@ -128,6 +134,9 @@ func (s *server) serve(ctx context.Context) error {
 		}()
 	}
 	lw.Wait()
+	if len(s.listeners) == 0 { // no decoy on (ADR-154 D3): /metrics alone, until stopped
+		<-ctx.Done()
+	}
 	s.close()
 	s.wg.Wait()
 	return ctx.Err()
