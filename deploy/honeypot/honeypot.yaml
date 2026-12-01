@@ -47,6 +47,10 @@ decoys:
 # host_subnet (the pool sits on the host's own LAN, on parent: macvlan on a
 # wired interface, ipvlan on Wi-Fi). v4 and v6 are a prefix or a first-last
 # range, like a DHCP range; v6: "" gives the personas no v6 address.
+# Each persona keeps its keys in persona_state_dir/<name>, owned by its own
+# account (outside state_dir, which only the honeypot's account may enter).
+persona_state_dir: /var/lib/unheaded/honeypot-persona
+
 persona_net:
   mode: routed
   v4: 10.99.13.0/29

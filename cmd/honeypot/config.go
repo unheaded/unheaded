@@ -66,6 +66,7 @@ type Config struct {
 	Limits           Limits     `yaml:"limits"`
 	StateDir         string     `yaml:"state_dir"`
 	Decoys           []Decoy    `yaml:"decoys"`
+	PersonaStateDir  string     `yaml:"persona_state_dir"`
 	PersonaNet       PersonaNet `yaml:"persona_net"`
 	Personas         []Persona  `yaml:"personas"`
 }
@@ -77,6 +78,7 @@ func defaults() Config {
 		InternalPortBase: 42000,
 		Limits:           Limits{MaxConns: 64, MaxConnsPerSource: 4, NewConnsPerSecond: 20, ReadTimeout: 10 * time.Second, ReadBytes: 4096, LogBytes: 256},
 		StateDir:         "/var/lib/unheaded/honeypot",
+		PersonaStateDir:  "/var/lib/unheaded/honeypot-persona",
 		PersonaNet:       defaultPersonaNet(),
 		Personas:         []Persona{},
 		Decoys: []Decoy{
@@ -166,6 +168,9 @@ func (c Config) validate() error {
 	}
 	if !filepath.IsAbs(c.StateDir) {
 		return errors.New("state_dir must be absolute")
+	}
+	if !filepath.IsAbs(c.PersonaStateDir) || filepath.Clean(c.PersonaStateDir) == filepath.Clean(c.StateDir) {
+		return errors.New("persona_state_dir must be absolute and not state_dir")
 	}
 	addrs := map[netip.Addr]bool{}
 	for _, s := range c.Listen {
