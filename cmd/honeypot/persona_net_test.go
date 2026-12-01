@@ -137,6 +137,9 @@ func TestPersonaNetEgress(t *testing.T) {
 	if !strings.Contains(text(up), "netns exec hp-bastion /usr/sbin/nft -f /dev/stdin") {
 		t.Fatalf("no egress table:\n%s", text(up))
 	}
+	if !strings.Contains(text(up), "/usr/sbin/sysctl -qw net.ipv4.conf."+linkName("bastion", 'h')+".forwarding=1") {
+		t.Fatalf("the host side does not forward the replies:\n%s", text(up))
+	}
 	for _, want := range []string{"route del 10.99.13.2/32", "route del fd00:dead:beef:13::2/128", "link del " + linkName("bastion", 'h'), "netns del hp-bastion"} {
 		if !strings.Contains(text(down), want) {
 			t.Errorf("down lacks %q:\n%s", want, text(down))

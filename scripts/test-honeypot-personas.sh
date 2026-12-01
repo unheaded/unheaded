@@ -67,7 +67,9 @@ ip -n "$O" addr add fd00:ffff::1/64 dev "hpt$$" nodad; ip -n "$W" addr add fd00:
 ip -n "$O" link set "hpt$$" up; ip -n "$W" link set "hpt$$" up
 ip -n "$W" route add 10.99.13.0/29 via 192.0.2.1
 ip -n "$W" -6 route add fd00:dead:beef:13::/64 via fd00:ffff::1
-ip netns exec "$O" sysctl -qw net.ipv4.ip_forward=1 net.ipv6.conf.all.forwarding=1
+# As on east: IPv4 forwarding on the uplink only (persona-net up adds each
+# persona's own veth); IPv6 forwarding is all or nothing in Linux.
+ip netns exec "$O" sysctl -qw net.ipv4.ip_forward=0 "net.ipv4.conf.hpt$$.forwarding=1" net.ipv6.conf.all.forwarding=1
 
 cat >"$CFG" <<EOF
 persona_state_dir: $TMP/state

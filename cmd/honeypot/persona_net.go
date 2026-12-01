@@ -104,6 +104,10 @@ func renderUp(c Config, name string, h hostNet) ([]step, error) {
 		s = append(s,
 			ipc("link", "add", hl, "type", "veth", "peer", "name", nl, "netns", ns),
 			ipc("link", "set", hl, "up"),
+			// The host forwards the persona's replies; forwarding stays off
+			// on every other interface but the uplink, which the host sets
+			// itself (wiki/Tripwire.md).
+			step{argv: []string{sysctlBin, "-qw", "net.ipv4.conf." + hl + ".forwarding=1"}},
 			ipc("addr", "add", hopV4+"/32", "dev", hl),
 			ipc("route", "add", a.V4.String()+"/32", "dev", hl),
 			ipc("-n", ns, "link", "set", "lo", "up"),

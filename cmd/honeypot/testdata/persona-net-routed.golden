@@ -1,6 +1,7 @@
 /usr/sbin/ip netns add hp-web
 /usr/sbin/ip link add hp4b5e57f6h type veth peer name hp4b5e57f6n netns hp-web
 /usr/sbin/ip link set hp4b5e57f6h up
+/usr/sbin/sysctl -qw net.ipv4.conf.hp4b5e57f6h.forwarding=1
 /usr/sbin/ip addr add 169.254.13.1/32 dev hp4b5e57f6h
 /usr/sbin/ip route add 10.99.13.3/32 dev hp4b5e57f6h
 /usr/sbin/ip -n hp-web link set lo up
