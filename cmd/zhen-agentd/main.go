@@ -237,7 +237,7 @@ func main() {
 	execCtx, stopExecutor := context.WithCancel(context.Background())
 	defer stopExecutor()
 	xlog := slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("service", "zhen-agentd")
-	if x, err := buildExecutor(xf, queue, rootAbs, pool.store, xlog); err != nil {
+	if x, err := buildExecutor(xf, queue, rootAbs, pool.store, *actionStore, aud.auditor, xlog); err != nil {
 		fatal("confirm-execute: %v", err)
 	} else if x != nil {
 		xlog.Warn("executor: on", "root", rootAbs, "approver_key", xf.key, "max_age", xf.maxAge.String())

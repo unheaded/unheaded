@@ -75,13 +75,25 @@ type executor struct {
 	now         func() time.Time
 	log         *slog.Logger
 	newChampion func(id string) (*champion.Champion, error)
+	audit       claudebridge.ConfirmAuditor // every refusal, claim, run and failure (review 2026-12-02, M1)
+	deviceMode  string                      // "required" until ADR-156 S1's setting is built
 }
 
 // buildExecutor returns nil when the executor is off, and an error rather
 // than a weaker executor when anything it stands on is missing.
-func buildExecutor(f executorFlags, queue claudebridge.ConfirmQueue, root string, actions champion.ActionStore, log *slog.Logger) (*executor, error) {
+func buildExecutor(f executorFlags, queue claudebridge.ConfirmQueue, root string, actions champion.ActionStore, actionKind string, auditor claudebridge.Auditor, log *slog.Logger) (*executor, error) {
 	if !f.on {
 		return nil, nil
+	}
+	// Every write and every refusal on a durable record, or no executor
+	// (review 2026-12-02, M2): the Well's action trail, and an auditor that
+	// writes to the Well's audit_events or Wotan.
+	if actionKind != "pg" {
+		return nil, fmt.Errorf("-confirm-execute needs -action-store=pg, not %q: its writes must be on the Well's record", actionKind)
+	}
+	ca, ok := auditor.(claudebridge.ConfirmAuditor)
+	if auditor == nil || !ok {
+		return nil, errors.New("-confirm-execute needs -audit-well or -audit-wotan: every run and refusal is audited")
 	}
 	store, ok := queue.(executorStore)
 	if !ok {
@@ -105,7 +117,7 @@ func buildExecutor(f executorFlags, queue claudebridge.ConfirmQueue, root string
 		return nil, err
 	}
 	return &executor{store: store, approver: &zhenapproval.Approver{Key: key, Devices: devices}, root: root, maxAge: f.maxAge, poll: f.poll, now: time.Now, log: log,
-		newChampion: execChampion(root, actions)}, nil
+		newChampion: execChampion(root, actions), audit: ca, deviceMode: "required"}, nil
 }
 
 // execChampion makes a Champion that can reach root and nothing else (its
@@ -206,9 +218,13 @@ func (x *executor) one(ctx context.Context, r claudebridge.SignedCall) {
 	log := x.log.With("id", r.ID, "tool", r.Tool, "sha256", r.CallSHA256, "approved_by", r.DecidedBy)
 	p, err := x.verify(r)
 	if err != nil {
+		// A signature that does not hold for its row is what a forged
+		// approval looks like: refused, kept apart from a failed run, and
+		// audited as critical.
 		log.Warn("executor: refused", "error", err.Error())
 		executorCalls.WithLabelValues("refused").Inc()
-		x.finish(ctx, log, r.ID, "failed")
+		x.record(ctx, r, "exec_refused", err.Error())
+		x.finish(ctx, log, r.ID, "refused")
 		return
 	}
 	// Claim before anything happens: from here the call is spent.
@@ -218,14 +234,17 @@ func (x *executor) one(ctx context.Context, r claudebridge.SignedCall) {
 		}
 		return
 	}
+	x.record(ctx, r, "exec_claimed", "")
 	if err := x.execute(ctx, p, r); err != nil {
 		log.Error("executor: failed", "error", err.Error())
 		executorCalls.WithLabelValues("failed").Inc()
+		x.record(ctx, r, "exec_failed", err.Error())
 		x.finish(ctx, log, r.ID, "failed")
 		return
 	}
 	log.Info("executor: executed")
 	executorCalls.WithLabelValues("executed").Inc()
+	x.record(ctx, r, "exec_executed", "")
 	x.finish(ctx, log, r.ID, "executed")
 }
 
@@ -245,6 +264,18 @@ func (x *executor) execute(ctx context.Context, p champion.PendingCall, r claude
 	// resolved, destructive verbs, the hash.
 	_, err = c.ConfirmCall(cctx, p, r.CallSHA256, champion.QueuePrincipal)
 	return err
+}
+
+// record audits one step of r, even when the daemon is being stopped.
+func (x *executor) record(ctx context.Context, r claudebridge.SignedCall, action, reason string) {
+	if x.audit == nil {
+		return
+	}
+	actx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	x.audit.Confirmation(actx, claudebridge.ConfirmRecord{Conversation: "exec-" + r.ID, Tool: r.Tool, Action: action, QueueID: r.ID,
+		CallSHA256: r.CallSHA256, DecidedBy: r.DecidedBy, Source: "zhen-agentd", Reason: reason, SignedAt: r.SignedAt,
+		DeviceKey: zhenapproval.DeviceKeyFingerprint(r.DeviceSig), DeviceMode: x.deviceMode})
 }
 
 // finish records the outcome even when the daemon is being stopped.

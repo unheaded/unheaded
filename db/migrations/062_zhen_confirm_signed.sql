@@ -42,6 +42,12 @@ ALTER TABLE zhen_pending_confirmations ADD COLUMN approval_sig BYTEA;
 ALTER TABLE zhen_pending_confirmations ADD COLUMN approval_device_sig BYTEA;
 ALTER TABLE zhen_pending_confirmations ADD COLUMN approval_signed_at TIMESTAMPTZ;
 ALTER TABLE zhen_pending_confirmations ADD COLUMN exec_claimed_at TIMESTAMPTZ;
+-- refused: the executor found the row's signatures do not hold for it (a
+-- forged or broken approval), kept apart from failed, a run that went wrong
+-- (review 2026-12-02, M1).
+ALTER TABLE zhen_pending_confirmations DROP CONSTRAINT zhen_pending_confirmations_status_check;
+ALTER TABLE zhen_pending_confirmations ADD CONSTRAINT zhen_pending_confirmations_status_check
+    CHECK (status IN ('pending', 'approved', 'denied', 'expired', 'executed', 'failed', 'refused'));
 ALTER TABLE zhen_pending_confirmations ADD CONSTRAINT zhen_pending_confirmations_signed_check
     CHECK ((approval_sig IS NULL) = (approval_signed_at IS NULL)
            AND (approval_sig IS NULL) = (approval_device_sig IS NULL)
@@ -77,8 +83,17 @@ BEGIN
         RETURN NEW;
     END IF;
     IF NOT ((OLD.status = 'pending'  AND NEW.status IN ('approved', 'denied', 'expired')) OR
-            (OLD.status = 'approved' AND NEW.status IN ('executed', 'failed'))) THEN
+            (OLD.status = 'approved' AND NEW.status IN ('executed', 'failed', 'refused'))) THEN
         RAISE EXCEPTION 'zhen_pending_confirmations: % -> % refused', OLD.status, NEW.status;
+    END IF;
+    -- A signed row: executed or failed only after the executor's claim, so
+    -- the Well never says a signed call ran when nothing ran; refused only
+    -- before it, and only a signed row (review 2026-12-02, L1, M1).
+    IF OLD.approval_sig IS NOT NULL AND NEW.status IN ('executed', 'failed') AND OLD.exec_claimed_at IS NULL THEN
+        RAISE EXCEPTION 'zhen_pending_confirmations: % was not claimed', OLD.id;
+    END IF;
+    IF NEW.status = 'refused' AND (OLD.approval_sig IS NULL OR OLD.exec_claimed_at IS NOT NULL) THEN
+        RAISE EXCEPTION 'zhen_pending_confirmations: only a signed, unclaimed row is refused';
     END IF;
     IF NEW.id IS DISTINCT FROM OLD.id OR NEW.created_at IS DISTINCT FROM OLD.created_at
        OR NEW.expires_at IS DISTINCT FROM OLD.expires_at OR NEW.source_service IS DISTINCT FROM OLD.source_service

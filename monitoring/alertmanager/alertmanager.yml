@@ -22,7 +22,7 @@ route:
       group_interval: 1m
       repeat_interval: 12h
       matchers:
-        - alertname=~"CanaryKeyUsed|DecoyBaitRead|DecoyBaitTaken|EastTrafficUnexpected|HoneypotCredentialTried|HoneypotTouched|TrafficWatchBlind"
+        - alertname=~"CanaryKeyUsed|DecoyBaitRead|DecoyBaitTaken|EastTrafficUnexpected|HoneypotCredentialTried|HoneypotTouched|TrafficWatchBlind|ZhenApprovalRefused"
         - urgency="none"
     - receiver: ticket
       group_wait: 1m

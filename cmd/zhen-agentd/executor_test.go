@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"golang.org/x/crypto/ssh"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -79,6 +80,7 @@ type execRig struct {
 	sign  *gungnir.Signer
 	dev   *approvaltest.Device
 	log   *bytes.Buffer
+	audit execAudit
 }
 
 func signer(t *testing.T, b byte) (*gungnir.Signer, *mldsa65.PublicKey) {
@@ -106,8 +108,30 @@ func newExecRig(t *testing.T) *execRig {
 	dev := approvaltest.New(t, "sk-ecdsa-sha2-nistp256@openssh.com", zhenapproval.DeviceApplication)
 	r := &execRig{t: t, root: root, sign: sg, dev: dev, store: &execRows{rows: map[string]*claudebridge.SignedCall{}, claimed: map[string]bool{}}, log: &bytes.Buffer{}}
 	r.x = &executor{store: r.store, approver: &zhenapproval.Approver{Key: pub, Devices: zhenapproval.DeviceKeys{dev.Public}}, root: root, maxAge: 10 * time.Minute, now: time.Now, log: slog.New(slog.NewJSONHandler(r.log, nil)),
-		newChampion: execChampion(root, nil)}
+		newChampion: execChampion(root, nil), audit: &r.audit, deviceMode: "required"}
 	return r
+}
+
+// execAudit keeps the executor's audit records.
+type execAudit struct {
+	mu   sync.Mutex
+	recs []claudebridge.ConfirmRecord
+}
+
+func (a *execAudit) Confirmation(_ context.Context, r claudebridge.ConfirmRecord) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.recs = append(a.recs, r)
+}
+
+func (a *execAudit) actions() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var out []string
+	for _, r := range a.recs {
+		out = append(out, r.Action)
+	}
+	return strings.Join(out, ",")
 }
 
 // touch is the device's signature over c's row.
@@ -274,11 +298,17 @@ func TestExecutorRefuses(t *testing.T) {
 			}
 			r.queue(idA, path, "x", sg, edit)
 			r.x.tick(context.Background())
-			if r.store.rows[idA].Status != "failed" {
-				t.Fatalf("status %s\n%s", r.store.rows[idA].Status, r.log)
+			// What the row and the key decide is decided before a claim, and
+			// ends refused; a path the Champion's gate turns down ends failed,
+			// after the claim (review 2026-12-02, M1).
+			want, steps := "refused", "exec_refused"
+			if c.path != nil {
+				want, steps = "failed", "exec_claimed,exec_failed"
 			}
-			// What the row and the key decide is decided before a claim.
-			if c.path == nil && strings.Join(r.store.order, ",") != "failed "+idA {
+			if r.store.rows[idA].Status != want || r.audit.actions() != steps {
+				t.Fatalf("status %s, audit %s\n%s", r.store.rows[idA].Status, r.audit.actions(), r.log)
+			}
+			if c.path == nil && strings.Join(r.store.order, ",") != "refused "+idA {
 				t.Fatalf("%v", r.store.order)
 			}
 			for _, p := range []string{filepath.Join(r.root, "a.txt"), filepath.Join(outside, "x"), filepath.Join(filepath.Dir(r.root), "x")} {
@@ -296,7 +326,7 @@ func TestExecutorToolsAndRoots(t *testing.T) {
 	r.queue(idA, filepath.Join(r.root, "a"), "x", r.sign, func(c *claudebridge.SignedCall) { c.Tool = "kanban_create" })
 	r.queue(idB, filepath.Join(r.root, "b"), "x", r.sign, func(c *claudebridge.SignedCall) { c.ProjectRoot = "/somewhere/else" })
 	r.x.tick(context.Background())
-	if r.store.rows[idA].Status != "failed" || r.store.rows[idB].Status != "approved" {
+	if r.store.rows[idA].Status != "refused" || r.store.rows[idB].Status != "approved" { // decided from the row, before a claim
 		t.Fatalf("%s %s", r.store.rows[idA].Status, r.store.rows[idB].Status)
 	}
 }
@@ -380,29 +410,74 @@ func TestExecutorConfig(t *testing.T) {
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	_ = os.Chmod(dir, 0o700)
 	log := slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil))
-	if x, err := buildExecutor(executorFlags{}, nil, dir, nil, log); x != nil || err != nil {
+	if x, err := buildExecutor(executorFlags{}, nil, dir, nil, "stderr", nil, log); x != nil || err != nil {
 		t.Fatalf("off: %v %v", x, err)
 	}
 	on := executorFlags{on: true, key: filepath.Join(dir, "absent.pub"), poll: 10 * time.Second, maxAge: 10 * time.Minute}
 	q := claudebridge.SQLConfirmQueue{}
 	for name, f := range map[string]func() (*executor, error){
-		"no queue": func() (*executor, error) { return buildExecutor(on, nil, dir, nil, log) },
-		"no key":   func() (*executor, error) { return buildExecutor(on, q, dir, nil, log) },
+		"no queue": func() (*executor, error) {
+			return buildExecutor(on, nil, dir, nil, "pg", claudebridge.SlogAuditor{Log: log}, log)
+		},
+		"no key": func() (*executor, error) {
+			return buildExecutor(on, q, dir, nil, "pg", claudebridge.SlogAuditor{Log: log}, log)
+		},
 		"poll": func() (*executor, error) {
 			o := on
 			o.poll = time.Millisecond
-			return buildExecutor(o, q, dir, nil, log)
+			return buildExecutor(o, q, dir, nil, "pg", claudebridge.SlogAuditor{Log: log}, log)
 		},
 		"age": func() (*executor, error) {
 			o := on
 			o.maxAge = 2 * time.Hour
-			return buildExecutor(o, q, dir, nil, log)
+			return buildExecutor(o, q, dir, nil, "pg", claudebridge.SlogAuditor{Log: log}, log)
 		},
-		"age zero": func() (*executor, error) { o := on; o.maxAge = 0; return buildExecutor(o, q, dir, nil, log) },
-		"bad root": func() (*executor, error) { return buildExecutor(on, q, "/", nil, log) },
+		"age zero": func() (*executor, error) {
+			o := on
+			o.maxAge = 0
+			return buildExecutor(o, q, dir, nil, "pg", claudebridge.SlogAuditor{Log: log}, log)
+		},
+		"bad root": func() (*executor, error) {
+			return buildExecutor(on, q, "/", nil, "pg", claudebridge.SlogAuditor{Log: log}, log)
+		},
+		// Review 2026-12-02, M2: no executor without a durable record.
+		"stderr actions": func() (*executor, error) {
+			return buildExecutor(on, q, dir, nil, "stderr", claudebridge.SlogAuditor{Log: log}, log)
+		},
+		"no auditor": func() (*executor, error) { return buildExecutor(on, q, dir, nil, "pg", nil, log) },
 	} {
 		if x, err := f(); err == nil || x != nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+	if _, err := buildExecutor(on, q, dir, nil, "stderr", claudebridge.SlogAuditor{Log: log}, log); err == nil || !strings.Contains(err.Error(), "action-store=pg") {
+		t.Errorf("stderr actions: %v", err)
+	}
+	if _, err := buildExecutor(on, q, dir, nil, "pg", nil, log); err == nil || !strings.Contains(err.Error(), "-audit-well") {
+		t.Errorf("no auditor: %v", err)
+	}
+}
+
+// Every step the executor takes is audited with who approved, when, and the
+// security key's fingerprint; never the content (review 2026-12-02, M1).
+func TestExecutorAudits(t *testing.T) {
+	r := newExecRig(t)
+	r.queue(idA, filepath.Join(r.root, "a.txt"), "hello-body", r.sign, nil)
+	r.x.tick(context.Background())
+	if got := r.audit.actions(); got != "exec_claimed,exec_executed" {
+		t.Fatalf("audit %s", got)
+	}
+	want := ssh.FingerprintSHA256(r.dev.Public)
+	for _, rec := range r.audit.recs {
+		if rec.QueueID != idA || rec.DeviceKey != want || rec.DeviceMode != "required" || rec.SignedAt.IsZero() || rec.DecidedBy == "" || rec.Source != "zhen-agentd" {
+			t.Fatalf("%+v", rec)
+		}
+	}
+	other, _ := signer(t, 2)
+	r.queue(idB, filepath.Join(r.root, "b.txt"), "x", other, nil)
+	r.x.tick(context.Background())
+	last := r.audit.recs[len(r.audit.recs)-1]
+	if last.Action != "exec_refused" || last.QueueID != idB || last.Reason == "" || r.store.rows[idB].Status != "refused" {
+		t.Fatalf("%+v %s", last, r.store.rows[idB].Status)
 	}
 }

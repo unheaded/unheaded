@@ -27,7 +27,8 @@
 #   9. signed approvals (062): a signature goes in with the approval only, is
 #      3309 bytes, and never changes; a claim needs a signed, approved,
 #      unblanked row, changes nothing else, and happens once; a claimed row
-#      can still become executed or failed.
+#      can still become executed or failed; a signed row only after its claim,
+#      and refused (a signature that does not hold) only before it.
 #  10. pkg/claudebridge's queue store (build tag wellint) against the same
 #      server as app_zhen on unheaded_zhen (WELL_TEST_ZHEN_DSN), and a
 #      teach_write row from the
@@ -219,7 +220,7 @@ DEV="decode(repeat('ef', 200), 'hex')"
 appr() { echo "UPDATE zhen_pending_confirmations SET status = 'approved', decided_at = now(), decided_by = 'stevie@west', approval_sig = ${2:-$SIG}, approval_signed_at = ${3:-now()}, approval_device_sig = ${4:-$DEV} WHERE id = '$1'"; }
 claim() { echo "UPDATE zhen_pending_confirmations SET exec_claimed_at = now()${2:-} WHERE id = '$1'"; }
 F=f00000000000000
-for n in 1 2 3 4; do zh "$(row ${F}$n)" >/dev/null; done
+for n in 1 2 3 4 5 6; do zh "$(row ${F}$n)" >/dev/null; done
 refused "a row born signed" zh "INSERT INTO zhen_pending_confirmations (id, expires_at, source_service, emitted_by, project_root, tool, call, call_sha256, summary, approval_sig, approval_signed_at, approval_device_sig)
 	VALUES ('${F}9', now() + interval '1 hour', 'zhen-claude', 'm', '/x', 'write_file', '{}', '$H64', 's', $SIG, now(), $DEV)"
 refused "a short signature" zh "$(appr ${F}1 "'\\x00'")"
@@ -247,7 +248,17 @@ ok "an unsigned approval still works" zh "$(setst ${F}2 approved)"
 refused "a claim of an unsigned approval" zh "$(claim ${F}2)"
 refused "a signature added later" zh "UPDATE zhen_pending_confirmations SET approval_sig = $SIG, approval_signed_at = now(), approval_device_sig = $DEV WHERE id = '${F}2'"
 ok "a second signed approval" zh "$(appr ${F}3)"
-ok "signed, unclaimed -> failed" zh "UPDATE zhen_pending_confirmations SET status = 'failed' WHERE id = '${F}3'"
+# Review 2026-12-02 L1: a signed row ends executed or failed only after the
+# executor's claim; a signature that does not hold ends it refused, unclaimed.
+refused "signed, unclaimed -> executed" zh "UPDATE zhen_pending_confirmations SET status = 'executed' WHERE id = '${F}3'"
+refused "signed, unclaimed -> failed" zh "UPDATE zhen_pending_confirmations SET status = 'failed' WHERE id = '${F}3'"
+ok "signed, unclaimed -> refused" zh "UPDATE zhen_pending_confirmations SET status = 'refused' WHERE id = '${F}3'"
+refused "refused -> executed" zh "UPDATE zhen_pending_confirmations SET status = 'executed' WHERE id = '${F}3'"
+ok "a third signed approval" zh "$(appr ${F}5)"
+ok "its claim" zh "$(claim ${F}5)"
+refused "claimed -> refused" zh "UPDATE zhen_pending_confirmations SET status = 'refused' WHERE id = '${F}5'"
+ok "claimed -> failed" zh "UPDATE zhen_pending_confirmations SET status = 'failed' WHERE id = '${F}5'"
+refused "an unsigned approval -> refused" zh "$(setst ${F}6 approved); UPDATE zhen_pending_confirmations SET status = 'refused' WHERE id = '${F}6'"
 
 # 10. The Go queue store against this server.
 if ((GO)); then

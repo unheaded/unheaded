@@ -44,7 +44,7 @@ mailer:
   # caps like any mail. They share one Alertmanager route (ADR-153 R5) with
   # its own immediate_group_wait (default 10s) and immediate_group_interval
   # (default 1m): one mail per burst.
-  immediate: [HoneypotTouched, HoneypotCredentialTried, EastTrafficUnexpected, TrafficWatchBlind, DecoyBaitTaken, DecoyBaitRead, CanaryKeyUsed]
+  immediate: [HoneypotTouched, HoneypotCredentialTried, EastTrafficUnexpected, TrafficWatchBlind, DecoyBaitTaken, DecoyBaitRead, CanaryKeyUsed, ZhenApprovalRefused]
   # Hard cap across everything, per calendar day in timezone. The last
   # allowed mail says so; past it nothing is sent until midnight, and the
   # next digest counts what was held back.
@@ -182,6 +182,10 @@ promote:
       indicator and when it cannot see. One failed day is a card in Review;
       three days with no success means nobody read the card or the audit is
       blind, and no SLO shows either.
+  - alert: ZhenApprovalRefused
+    urgency: page
+    reason: >-
+      An approved row whose signatures do not hold is what a forged approval looks like; nothing ran, but someone wrote it (review 2026-12-02 M1).
   - alert: ZhenBackupStale
     urgency: ticket
     reason: >-

@@ -105,9 +105,10 @@ func (q SQLConfirmQueue) Decide(ctx context.Context, id, status, by string) erro
 	return oneRow(res)
 }
 
-// Finish records the outcome of an approved call: executed or failed.
+// Finish records the outcome of an approved call: executed or failed after
+// a claim, refused (its signatures do not hold) before one.
 func (q SQLConfirmQueue) Finish(ctx context.Context, id, status string) error {
-	if status != "executed" && status != "failed" {
+	if status != "executed" && status != "failed" && status != "refused" {
 		return fmt.Errorf("cannot finish as %q", status)
 	}
 	res, err := q.DB.ExecContext(ctx, `UPDATE zhen_pending_confirmations SET status = $2

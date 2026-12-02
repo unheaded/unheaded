@@ -92,7 +92,7 @@ func TestWellConfirmExecutor_RoundTrip(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(r.root, "b.txt")); err == nil {
 		t.Fatal("a forged approval ran")
 	}
-	if got, _ := q.Get(ctx, forged.ID); got.Status != "failed" {
+	if got, _ := q.Get(ctx, forged.ID); got.Status != "refused" { // kept apart from a failed run (review 2026-12-02, M1)
 		t.Fatal(got.Status)
 	}
 	// An unsigned approval is left for the person's own command.

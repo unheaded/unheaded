@@ -87,8 +87,15 @@ type ConfirmRecord struct {
 	Action       string // confirm_issue, confirm_approve, confirm_deny, confirm_expire
 	QueueID      string
 	CallSHA256   string
-	DecidedBy    string // the human, for approve/deny
+	DecidedBy    string // the human, for approve/deny; the approver, for the exec_ steps
 	Source       string // zhen-claude, zhen-agentd
+
+	// The executor's steps (exec_refused, exec_claimed, exec_executed,
+	// exec_failed; review 2026-12-02 M1).
+	Reason     string    // why refused or failed
+	SignedAt   time.Time // when the approval was signed
+	DeviceKey  string    // the security key's SHA256 fingerprint, as its signature names it
+	DeviceMode string    // required or off (ADR-156 S1)
 }
 
 // ConfirmAuditor is implemented by auditors that also record

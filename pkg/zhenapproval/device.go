@@ -225,3 +225,27 @@ func loadDeviceKeys(path string, owner, self int) (DeviceKeys, error) {
 	}
 	return ParseDeviceKeys(b)
 }
+
+// DeviceKeyFingerprint is the SHA256 fingerprint of the public key an SSHSIG
+// signature names, for the audit record; "" when blob names none. It verifies
+// nothing: for a refused row it is the key claimed, not proven.
+func DeviceKeyFingerprint(blob []byte) string {
+	head := binary.BigEndian.AppendUint32([]byte(sshsigMagic), sshsigVersion)
+	body, ok := bytes.CutPrefix(blob, head)
+	if !ok || len(blob) > MaxDeviceSignature {
+		return ""
+	}
+	var s struct {
+		Key                       []byte
+		Namespace, Reserved, Hash string
+		Signature                 []byte
+	}
+	if err := ssh.Unmarshal(body, &s); err != nil {
+		return ""
+	}
+	k, err := ssh.ParsePublicKey(s.Key)
+	if err != nil {
+		return ""
+	}
+	return ssh.FingerprintSHA256(k)
+}
