@@ -76,6 +76,11 @@ type Policy struct {
 		// one mail, and how long until the next. Defaults 10s and 1m.
 		ImmediateGroupWait     string `yaml:"immediate_group_wait,omitempty"`
 		ImmediateGroupInterval string `yaml:"immediate_group_interval,omitempty"`
+		// WebhookTokenFile is where Alertmanager reads its bearer token for
+		// the mailer, inside its own container (Kingdom audit 2026-12-02,
+		// KA-05). The mailer reads its copy from WEBHOOK_TOKEN_FILE. Empty:
+		// the webhooks carry no token.
+		WebhookTokenFile string `yaml:"webhook_token_file,omitempty"`
 	} `yaml:"mailer"`
 	Page struct {
 		GroupWait      string `yaml:"group_wait"`
@@ -189,6 +194,9 @@ func (p *Policy) validate() []error {
 	var errs []error
 	bad := func(f string, a ...any) { errs = append(errs, fmt.Errorf(f, a...)) }
 
+	if f := p.Mailer.WebhookTokenFile; f != "" && (!strings.HasPrefix(f, "/") || filepath.Clean(f) != f) {
+		bad("mailer.webhook_token_file %q: want an absolute, clean path inside Alertmanager's container", f)
+	}
 	switch p.Mailer.Mode {
 	case "dry-run", "send":
 	default:
@@ -461,9 +469,19 @@ type amReceiver struct {
 }
 
 type amWebhook struct {
-	URL          string `yaml:"url"`
-	SendResolved bool   `yaml:"send_resolved"`
-	MaxAlerts    int    `yaml:"max_alerts"`
+	URL          string        `yaml:"url"`
+	SendResolved bool          `yaml:"send_resolved"`
+	MaxAlerts    int           `yaml:"max_alerts"`
+	HTTPConfig   *amHTTPConfig `yaml:"http_config,omitempty"`
+}
+
+type amHTTPConfig struct {
+	Authorization *amAuthorization `yaml:"authorization,omitempty"`
+}
+
+type amAuthorization struct {
+	Type            string `yaml:"type"`
+	CredentialsFile string `yaml:"credentials_file"`
 }
 
 func renderAlertmanager(p *Policy) ([]byte, error) {
@@ -535,6 +553,14 @@ func renderAlertmanager(p *Policy) ([]byte, error) {
 			GroupWait: "30s", GroupInterval: "1m", RepeatInterval: "5m"}}, routes...)
 		receivers = append(receivers, amReceiver{Name: "pipeline",
 			WebhookConfigs: []amWebhook{{URL: base + "pipeline", SendResolved: false, MaxAlerts: 1}}})
+	}
+	if p.Mailer.WebhookTokenFile != "" {
+		hc := &amHTTPConfig{Authorization: &amAuthorization{Type: "Bearer", CredentialsFile: p.Mailer.WebhookTokenFile}}
+		for i := range receivers {
+			for j := range receivers[i].WebhookConfigs {
+				receivers[i].WebhookConfigs[j].HTTPConfig = hc
+			}
+		}
 	}
 	f := amFile{
 		Global: map[string]string{"resolve_timeout": "5m"},

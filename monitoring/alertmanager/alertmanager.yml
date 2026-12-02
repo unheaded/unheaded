@@ -281,13 +281,25 @@ receivers:
       - url: http://alert-mailer:19130/v1/alerts/page
         send_resolved: true
         max_alerts: 50
+        http_config:
+          authorization:
+            type: Bearer
+            credentials_file: /run/alert-webhook/alertmanager.token
   - name: ticket
     webhook_configs:
       - url: http://alert-mailer:19130/v1/alerts/ticket
         send_resolved: true
         max_alerts: 50
+        http_config:
+          authorization:
+            type: Bearer
+            credentials_file: /run/alert-webhook/alertmanager.token
   - name: pipeline
     webhook_configs:
       - url: http://alert-mailer:19130/v1/alerts/pipeline
         send_resolved: false
         max_alerts: 1
+        http_config:
+          authorization:
+            type: Bearer
+            credentials_file: /run/alert-webhook/alertmanager.token

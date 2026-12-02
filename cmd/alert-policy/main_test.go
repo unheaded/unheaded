@@ -632,3 +632,40 @@ func TestRunbookURLRefusals(t *testing.T) {
 		})
 	}
 }
+
+// Kingdom audit 2026-12-02 (KA-05): with mailer.webhook_token_file set,
+// every webhook carries Alertmanager's bearer token from that file; the
+// token itself is never in the generated file.
+func TestWebhookToken(t *testing.T) {
+	const path = "/run/alert-webhook/alertmanager.token"
+	f := renderAM(t, func(p *Policy) { p.Pipeline.SilentAfter = "20m"; p.Mailer.WebhookTokenFile = path })
+	n := 0
+	for _, rc := range f.Receivers {
+		for _, w := range rc.WebhookConfigs {
+			n++
+			if w.HTTPConfig == nil || w.HTTPConfig.Authorization == nil ||
+				w.HTTPConfig.Authorization.Type != "Bearer" || w.HTTPConfig.Authorization.CredentialsFile != path {
+				t.Errorf("%s: %+v", rc.Name, w.HTTPConfig)
+			}
+		}
+	}
+	if n != 3 {
+		t.Fatalf("%d webhooks, want page, ticket and pipeline", n)
+	}
+	f = renderAM(t, func(p *Policy) { p.Mailer.WebhookTokenFile = "" })
+	for _, rc := range f.Receivers {
+		for _, w := range rc.WebhookConfigs {
+			if w.HTTPConfig != nil {
+				t.Errorf("%s: http_config without a token file", rc.Name)
+			}
+		}
+	}
+	p, err := loadPolicy(filepath.Join("..", "..", policyPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Mailer.WebhookTokenFile = "relative/token"
+	if errs := p.validate(); len(errs) == 0 {
+		t.Error("a relative token path was accepted")
+	}
+}
