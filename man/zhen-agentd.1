@@ -1,4 +1,4 @@
-.TH ZHEN\-AGENTD 1 "2026-11-16" "unheaded e6b73f22" "Unheaded Kingdom"
+.TH ZHEN\-AGENTD 1 "2026-12-02" "unheaded 5a1ea698" "Unheaded Kingdom"
 .SH NAME
 zhen\-agentd \- Serve the Zhenai agent runtime over HTTP for multi\-request use.
 .SH SYNOPSIS
@@ -41,8 +41,29 @@ with \-worker \-claude live: Claude model ID (default claude\-opus\-5\-5)
 .B \-\-code\-index \fISTRING\fR
 source shard written by zhen\-codeindex, searched beside vor (env ZHEN_CODE_INDEX_DIR; empty: vor alone)
 .TP
+.B \-\-confirm\-approver\-key \fISTRING\fR
+with \-confirm\-execute: the approver's ML\-DSA\-65 public key; it and its directory must be root's and writable by nobody else (default /etc/unheaded/zhen/approver.pub)
+.TP
+.B \-\-confirm\-deployment \fISTRING\fR
+with \-confirm\-execute: this Kingdom's name, root's; an approval signed for another deployment is refused (default /etc/unheaded/zhen/deployment)
+.TP
+.B \-\-confirm\-device\-keys \fISTRING\fR
+with \-confirm\-execute: the public keys of the approver's security keys, one to a line; root's, as the approver key (default /etc/unheaded/zhen/approver\-devices.pub)
+.TP
+.B \-\-confirm\-execute
+run file writes in \-project\-root that a person approved and signed (zhen\-claude confirm \-for\-daemon approve); reads and finishes rows only as its own Well login (WELL_ZHEN_EXEC_DSN, app_zhen_exec) and needs migration 062; off by default
+.TP
+.B \-\-confirm\-execute\-poll \fIDURATION\fR
+with \-confirm\-execute: how often to look (1s..10m) (default 10s)
+.TP
+.B \-\-confirm\-max\-age \fIDURATION\fR
+with \-confirm\-execute: the oldest signature accepted (10s..1h) (default 10m0s)
+.TP
 .B \-\-confirm\-queue \fIzhen\-claude confirm\fR
 queue agent\-loop writes the gate refuses pending confirmation in the Well (unheaded_zhen.zhen_pending_confirmations, DSN from env WELL_ZHEN_DSN) instead of denying them; Stevie decides with zhen\-claude confirm
+.TP
+.B \-\-confirm\-start\-config \fISTRING\fR
+with \-confirm\-execute: ADR\-156's settings, root's; per_action_device_signature: false lets an approval go without a security key's signature (missing: required) (default /etc/unheaded/zhen/start.yaml)
 .TP
 .B \-\-corpus\-index \fISTRING\fR
 Grimoire corpus written by zhen\-codeindex \-\-corpus, searched beside vor (env ZHEN_CORPUS_INDEX_DIR; empty: not searched)
