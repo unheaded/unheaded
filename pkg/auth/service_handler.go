@@ -4,6 +4,7 @@
 package auth
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -205,6 +206,14 @@ func NewServiceChain(cfg ServiceAuthConfig, routes ServiceRoutes) (func(http.Han
 		guarded := authn(rbac(h))
 		strict := strictAuthn(rbac(h))
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// The canary is looked for on every request, open routes and
+			// /metrics among them (Kingdom audit 2026-12-02, KA-08): counted
+			// and audited here, once; an open route still answers as it
+			// would to anyone, so whoever holds the key learns nothing.
+			if canaries.match(r) {
+				recordCanary(r, cfg.ServiceName, audit)
+				r = r.WithContext(context.WithValue(r.Context(), canaryRecordedKey{}, true))
+			}
 			// A source-gated route from outside AnonymousFrom always needs a
 			// credential. A non-canonical path is never opened below, so it
 			// needs one anyway.

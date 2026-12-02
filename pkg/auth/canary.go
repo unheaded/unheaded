@@ -173,13 +173,25 @@ type canaryGuard struct {
 	audit   func(AuditEvent)
 }
 
+// canaryRecordedKey marks a request whose canary NewServiceChain has already
+// counted and audited, so the guard further in refuses it without counting
+// it twice.
+type canaryRecordedKey struct{}
+
+// recordCanary counts and audits one request that presented a canary key.
+func recordCanary(r *http.Request, service string, audit func(AuditEvent)) {
+	canaryUsed.WithLabelValues(service).Inc()
+	e := requestEvent(r)
+	e.EventType, e.Result, e.Reason = AuditCanaryUsed, "denied", "canary key presented"
+	audit(e)
+}
+
 // Authenticate implements Authenticator.
 func (g canaryGuard) Authenticate(ctx context.Context, r *http.Request) (*Identity, error) {
 	if g.set.match(r) {
-		canaryUsed.WithLabelValues(g.service).Inc()
-		e := requestEvent(r)
-		e.EventType, e.Result, e.Reason = AuditCanaryUsed, "denied", "canary key presented"
-		g.audit(e)
+		if recorded, _ := r.Context().Value(canaryRecordedKey{}).(bool); !recorded {
+			recordCanary(r, g.service, g.audit)
+		}
 		return nil, fmt.Errorf("%w: invalid API key", ErrUnauthenticated)
 	}
 	return g.Authenticator.Authenticate(ctx, r)
