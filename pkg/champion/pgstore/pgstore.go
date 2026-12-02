@@ -26,6 +26,7 @@ package pgstore
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -168,6 +169,40 @@ func (s *Store) GetActions(ctx context.Context, sessionID string, limit int) ([]
 
 // nullableString converts an empty string to a SQL NULL via
 // sql.NullString. Keeps the DB clean of empty-string placeholders.
+// SaveSnapshot keeps the before and after of one change in
+// zhen_action_snapshots (append-only: app_zhen may only INSERT and SELECT),
+// so the change can be reverted (champion.SnapshotStore; review 2026-12-02,
+// M3: nothing implemented it).
+func (s *Store) SaveSnapshot(ctx context.Context, actionID int64, resourceType, resourceID, before, after string, metadata map[string]string) error {
+	meta := "{}"
+	if len(metadata) > 0 {
+		b, err := json.Marshal(metadata)
+		if err != nil {
+			return fmt.Errorf("snapshot metadata: %w", err)
+		}
+		meta = string(b)
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO zhen_action_snapshots (action_id, resource_type, resource_id, content_before, content_after, metadata)
+		 VALUES ($1, $2, $3, $4, $5, $6)`,
+		actionID, resourceType, resourceID, before, after, meta); err != nil {
+		return fmt.Errorf("insert snapshot: %w", err)
+	}
+	return nil
+}
+
+// GetSnapshot reads the newest snapshot of an action.
+func (s *Store) GetSnapshot(ctx context.Context, actionID int64) (string, string, error) {
+	var before, after sql.NullString
+	err := s.db.QueryRowContext(ctx,
+		`SELECT content_before, content_after FROM zhen_action_snapshots WHERE action_id = $1 ORDER BY id DESC LIMIT 1`,
+		actionID).Scan(&before, &after)
+	if err != nil {
+		return "", "", fmt.Errorf("snapshot of action %d: %w", actionID, err)
+	}
+	return before.String, after.String, nil
+}
+
 func nullableString(s string) any {
 	if s == "" {
 		return nil

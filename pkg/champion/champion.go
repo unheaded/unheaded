@@ -99,6 +99,7 @@ type Champion struct {
 	scheduler     ScheduleUpdater // nil: schedule_update refused (schedule.go)
 	taughtDir     string          // "": teach_write refused (teach.go); only confirm approve sets it
 	beforeOpen    func()          // test hook: runs between validation and the open (Step 68)
+	writeFault    func() error    // test hook: a write that fails after its temporary file is written
 	afterCreate   func(*os.File)  // test hook: runs between writeNewBeneath's create and its write
 }
 

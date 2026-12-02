@@ -200,6 +200,7 @@ func main() {
 	if err != nil {
 		fatal("action-store init: %v", err)
 	}
+	snaps, _ := rawStore.(champion.SnapshotStore) // the Well store keeps snapshots; stderr does not
 	rawStore = newAuditActionStore(rawStore, aud.auditor)
 	// Wrap with the metrics decorator so every gate decision shows up
 	// in /metrics under zhen_agentd_champion_actions_total.
@@ -237,7 +238,7 @@ func main() {
 	execCtx, stopExecutor := context.WithCancel(context.Background())
 	defer stopExecutor()
 	xlog := slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("service", "zhen-agentd")
-	if x, err := buildExecutor(xf, queue, rootAbs, pool.store, *actionStore, aud.auditor, xlog); err != nil {
+	if x, err := buildExecutor(xf, queue, rootAbs, pool.store, snaps, *actionStore, aud.auditor, xlog); err != nil {
 		fatal("confirm-execute: %v", err)
 	} else if x != nil {
 		xlog.Warn("executor: on", "root", rootAbs, "approver_key", xf.key, "max_age", xf.maxAge.String())

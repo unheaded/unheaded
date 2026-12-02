@@ -24,3 +24,5 @@ func openBeneath(int, string, int, uint32) (*os.File, error) { return nil, error
 func mkdirAllBeneath(int, string, uint32) error { return errors.ErrUnsupported }
 
 func unlinkBeneath(int, string) error { return errors.ErrUnsupported }
+
+func replaceBeneath(int, string, string, bool, func() error) error { return errors.ErrUnsupported }

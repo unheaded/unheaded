@@ -81,7 +81,7 @@ type executor struct {
 
 // buildExecutor returns nil when the executor is off, and an error rather
 // than a weaker executor when anything it stands on is missing.
-func buildExecutor(f executorFlags, queue claudebridge.ConfirmQueue, root string, actions champion.ActionStore, actionKind string, auditor claudebridge.Auditor, log *slog.Logger) (*executor, error) {
+func buildExecutor(f executorFlags, queue claudebridge.ConfirmQueue, root string, actions champion.ActionStore, snaps champion.SnapshotStore, actionKind string, auditor claudebridge.Auditor, log *slog.Logger) (*executor, error) {
 	if !f.on {
 		return nil, nil
 	}
@@ -94,6 +94,10 @@ func buildExecutor(f executorFlags, queue claudebridge.ConfirmQueue, root string
 	ca, ok := auditor.(claudebridge.ConfirmAuditor)
 	if auditor == nil || !ok {
 		return nil, errors.New("-confirm-execute needs -audit-well or -audit-wotan: every run and refusal is audited")
+	}
+	// Every write it makes can be reverted (review 2026-12-02, M3).
+	if snaps == nil {
+		return nil, errors.New("-confirm-execute needs the Well's snapshot store (-action-store=pg): every write it makes can be reverted")
 	}
 	store, ok := queue.(executorStore)
 	if !ok {
@@ -117,14 +121,18 @@ func buildExecutor(f executorFlags, queue claudebridge.ConfirmQueue, root string
 		return nil, err
 	}
 	return &executor{store: store, approver: &zhenapproval.Approver{Key: key, Devices: devices}, root: root, maxAge: f.maxAge, poll: f.poll, now: time.Now, log: log,
-		newChampion: execChampion(root, actions), audit: ca, deviceMode: "required"}, nil
+		newChampion: execChampion(root, actions, snaps), audit: ca, deviceMode: "required"}, nil
 }
 
 // execChampion makes a Champion that can reach root and nothing else (its
 // default allowlist is wider).
-func execChampion(root string, actions champion.ActionStore) func(string) (*champion.Champion, error) {
+func execChampion(root string, actions champion.ActionStore, snaps champion.SnapshotStore) func(string) (*champion.Champion, error) {
 	return func(id string) (*champion.Champion, error) {
-		return champion.New(champion.Config{ProjectRoot: root, AllowedPaths: []string{root}, SessionID: "exec-" + id}, actions)
+		c, err := champion.New(champion.Config{ProjectRoot: root, AllowedPaths: []string{root}, SessionID: "exec-" + id}, actions)
+		if err != nil || snaps == nil {
+			return c, err
+		}
+		return c.WithSnapshotStore(snaps), nil
 	}
 }
 

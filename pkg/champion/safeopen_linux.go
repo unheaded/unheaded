@@ -6,6 +6,8 @@
 package champion
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -126,4 +128,93 @@ func beneathError(rel string, err error) error {
 		return fmt.Errorf("%s: a path component is not a directory (or is a symlink): %w", rel, err)
 	}
 	return fmt.Errorf("%s: %w", rel, err)
+}
+
+// replaceBeneath puts content at rel under rootFD without ever leaving it
+// half written (review 2026-12-02, M3): a temporary file beside it, written,
+// fsynced and given the old file's mode (0644 for a new one), then renamed
+// over it, and the directory fsynced. A failure at any step removes the
+// temporary file and leaves the old one as it was. An existing rel must be a
+// regular file, read without following a link: a fifo, a symlink or a
+// directory there is refused, as the open refused it before. fault, when
+// set, fails the write after the temporary file is written (tests).
+func replaceBeneath(rootFD int, rel, content string, create bool, fault func() error) error {
+	dirRel, base := filepath.Dir(rel), filepath.Base(rel)
+	if base == "." || base == ".." || base == string(filepath.Separator) {
+		return fmt.Errorf("refusing to write %q", rel)
+	}
+	var dirFD int
+	if dirRel == "." {
+		d, err := unix.Dup(rootFD)
+		if err != nil {
+			return err
+		}
+		dirFD = d
+	} else {
+		how := unix.OpenHow{Flags: unix.O_PATH | unix.O_DIRECTORY | unix.O_CLOEXEC | unix.O_NOFOLLOW, Resolve: resolveBeneath}
+		d, err := unix.Openat2(rootFD, dirRel, &how)
+		if err != nil {
+			return beneathError(dirRel, err)
+		}
+		dirFD = d
+	}
+	defer closeFD(dirFD)
+	mode := uint32(0o644)
+	var st unix.Stat_t
+	switch err := unix.Fstatat(dirFD, base, &st, unix.AT_SYMLINK_NOFOLLOW); {
+	case err == nil:
+		if st.Mode&unix.S_IFMT != unix.S_IFREG {
+			return fmt.Errorf("%s: %w", rel, errNotRegular)
+		}
+		mode = st.Mode & 0o7777
+	case errors.Is(err, unix.ENOENT):
+		if !create {
+			return fmt.Errorf("%s: %w", rel, os.ErrNotExist)
+		}
+	default:
+		return beneathError(rel, err)
+	}
+	var rnd [8]byte
+	if _, err := rand.Read(rnd[:]); err != nil {
+		return err
+	}
+	tmp := "." + base + ".zhen-" + hex.EncodeToString(rnd[:])
+	fd, err := unix.Openat(dirFD, tmp, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
+	if err != nil {
+		return beneathError(tmp, err)
+	}
+	f := os.NewFile(uintptr(fd), tmp)
+	fail := func(err error) error {
+		_ = f.Close()
+		_ = unix.Unlinkat(dirFD, tmp, 0)
+		return err
+	}
+	if _, err := f.WriteString(content); err != nil {
+		return fail(err)
+	}
+	if fault != nil {
+		if err := fault(); err != nil {
+			return fail(err)
+		}
+	}
+	if err := f.Sync(); err != nil {
+		return fail(err)
+	}
+	if err := unix.Fchmod(fd, mode); err != nil {
+		return fail(err)
+	}
+	if err := f.Close(); err != nil {
+		_ = unix.Unlinkat(dirFD, tmp, 0)
+		return err
+	}
+	if err := unix.Renameat(dirFD, tmp, dirFD, base); err != nil {
+		_ = unix.Unlinkat(dirFD, tmp, 0)
+		return beneathError(rel, err)
+	}
+	// The rename is durable once the directory is.
+	if d, err := unix.Openat(dirFD, ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0); err == nil {
+		_ = unix.Fsync(d)
+		closeFD(d)
+	}
+	return nil
 }

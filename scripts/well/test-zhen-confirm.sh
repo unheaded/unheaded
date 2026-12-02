@@ -275,6 +275,11 @@ if ((GO)); then
 	else
 		fail "the executor against the Well"; tail -25 "$TMP/go3.out" | sed 's/^/    /'
 	fi
+	if (cd "$R" && go test -count=1 -tags wellint ./pkg/champion/pgstore/ -run WellSnapshots -v >"$TMP/go4.out" 2>&1) && ! grep -q -- '--- SKIP' "$TMP/go4.out" && grep -q -- '--- PASS' "$TMP/go4.out"; then
+		pass "go test -tags wellint ./pkg/champion/pgstore -run WellSnapshots (the executor's revert record)"
+	else
+		fail "snapshots against the Well"; tail -25 "$TMP/go4.out" | sed 's/^/    /'
+	fi
 	if (cd "$R" && go test -count=1 -tags wellint ./cmd/zhen-claude/ -run TestAdv_QueueRoundTrip -v >"$TMP/go2.out" 2>&1) && ! grep -q -- '--- SKIP' "$TMP/go2.out"; then
 		pass "go test -tags wellint ./cmd/zhen-claude -run TestAdv_QueueRoundTrip"
 	else

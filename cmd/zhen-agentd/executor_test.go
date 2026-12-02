@@ -73,15 +73,54 @@ func (s *execRows) Finish(_ context.Context, id, status string) error {
 }
 
 type execRig struct {
-	t     *testing.T
-	root  string
-	store *execRows
-	x     *executor
-	sign  *gungnir.Signer
-	dev   *approvaltest.Device
-	log   *bytes.Buffer
-	audit execAudit
+	t       *testing.T
+	root    string
+	store   *execRows
+	x       *executor
+	sign    *gungnir.Signer
+	dev     *approvaltest.Device
+	log     *bytes.Buffer
+	audit   execAudit
+	snaps   execSnaps
+	actions execActions
 }
+
+// execActions numbers the Champion's actions, as the Well's store does.
+type execActions struct {
+	mu sync.Mutex
+	n  int64
+}
+
+func (a *execActions) LogAction(_ context.Context, act *champion.Action) (int64, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.n++
+	act.ID = a.n
+	return a.n, nil
+}
+
+func (a *execActions) UpdateAction(context.Context, int64, string, string, string, int) error {
+	return nil
+}
+
+func (a *execActions) GetActions(context.Context, string, int) ([]champion.Action, error) {
+	return nil, nil
+}
+
+// execSnaps keeps every snapshot the executor's Champion saves.
+type execSnaps struct {
+	mu     sync.Mutex
+	before []string
+}
+
+func (s *execSnaps) SaveSnapshot(_ context.Context, _ int64, _, _, before, _ string, _ map[string]string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.before = append(s.before, before)
+	return nil
+}
+
+func (s *execSnaps) GetSnapshot(context.Context, int64) (string, string, error) { return "", "", nil }
 
 func signer(t *testing.T, b byte) (*gungnir.Signer, *mldsa65.PublicKey) {
 	t.Helper()
@@ -108,7 +147,7 @@ func newExecRig(t *testing.T) *execRig {
 	dev := approvaltest.New(t, "sk-ecdsa-sha2-nistp256@openssh.com", zhenapproval.DeviceApplication)
 	r := &execRig{t: t, root: root, sign: sg, dev: dev, store: &execRows{rows: map[string]*claudebridge.SignedCall{}, claimed: map[string]bool{}}, log: &bytes.Buffer{}}
 	r.x = &executor{store: r.store, approver: &zhenapproval.Approver{Key: pub, Devices: zhenapproval.DeviceKeys{dev.Public}}, root: root, maxAge: 10 * time.Minute, now: time.Now, log: slog.New(slog.NewJSONHandler(r.log, nil)),
-		newChampion: execChampion(root, nil), audit: &r.audit, deviceMode: "required"}
+		newChampion: execChampion(root, &r.actions, &r.snaps), audit: &r.audit, deviceMode: "required"}
 	return r
 }
 
@@ -410,50 +449,53 @@ func TestExecutorConfig(t *testing.T) {
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	_ = os.Chmod(dir, 0o700)
 	log := slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil))
-	if x, err := buildExecutor(executorFlags{}, nil, dir, nil, "stderr", nil, log); x != nil || err != nil {
+	if x, err := buildExecutor(executorFlags{}, nil, dir, nil, &execSnaps{}, "stderr", nil, log); x != nil || err != nil {
 		t.Fatalf("off: %v %v", x, err)
 	}
 	on := executorFlags{on: true, key: filepath.Join(dir, "absent.pub"), poll: 10 * time.Second, maxAge: 10 * time.Minute}
 	q := claudebridge.SQLConfirmQueue{}
 	for name, f := range map[string]func() (*executor, error){
 		"no queue": func() (*executor, error) {
-			return buildExecutor(on, nil, dir, nil, "pg", claudebridge.SlogAuditor{Log: log}, log)
+			return buildExecutor(on, nil, dir, nil, &execSnaps{}, "pg", claudebridge.SlogAuditor{Log: log}, log)
 		},
 		"no key": func() (*executor, error) {
-			return buildExecutor(on, q, dir, nil, "pg", claudebridge.SlogAuditor{Log: log}, log)
+			return buildExecutor(on, q, dir, nil, &execSnaps{}, "pg", claudebridge.SlogAuditor{Log: log}, log)
 		},
 		"poll": func() (*executor, error) {
 			o := on
 			o.poll = time.Millisecond
-			return buildExecutor(o, q, dir, nil, "pg", claudebridge.SlogAuditor{Log: log}, log)
+			return buildExecutor(o, q, dir, nil, &execSnaps{}, "pg", claudebridge.SlogAuditor{Log: log}, log)
 		},
 		"age": func() (*executor, error) {
 			o := on
 			o.maxAge = 2 * time.Hour
-			return buildExecutor(o, q, dir, nil, "pg", claudebridge.SlogAuditor{Log: log}, log)
+			return buildExecutor(o, q, dir, nil, &execSnaps{}, "pg", claudebridge.SlogAuditor{Log: log}, log)
 		},
 		"age zero": func() (*executor, error) {
 			o := on
 			o.maxAge = 0
-			return buildExecutor(o, q, dir, nil, "pg", claudebridge.SlogAuditor{Log: log}, log)
+			return buildExecutor(o, q, dir, nil, &execSnaps{}, "pg", claudebridge.SlogAuditor{Log: log}, log)
 		},
 		"bad root": func() (*executor, error) {
-			return buildExecutor(on, q, "/", nil, "pg", claudebridge.SlogAuditor{Log: log}, log)
+			return buildExecutor(on, q, "/", nil, &execSnaps{}, "pg", claudebridge.SlogAuditor{Log: log}, log)
 		},
 		// Review 2026-12-02, M2: no executor without a durable record.
 		"stderr actions": func() (*executor, error) {
-			return buildExecutor(on, q, dir, nil, "stderr", claudebridge.SlogAuditor{Log: log}, log)
+			return buildExecutor(on, q, dir, nil, &execSnaps{}, "stderr", claudebridge.SlogAuditor{Log: log}, log)
 		},
-		"no auditor": func() (*executor, error) { return buildExecutor(on, q, dir, nil, "pg", nil, log) },
+		"no auditor": func() (*executor, error) { return buildExecutor(on, q, dir, nil, &execSnaps{}, "pg", nil, log) },
+		"no snapshots": func() (*executor, error) {
+			return buildExecutor(on, q, dir, nil, nil, "pg", claudebridge.SlogAuditor{Log: log}, log)
+		},
 	} {
 		if x, err := f(); err == nil || x != nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if _, err := buildExecutor(on, q, dir, nil, "stderr", claudebridge.SlogAuditor{Log: log}, log); err == nil || !strings.Contains(err.Error(), "action-store=pg") {
+	if _, err := buildExecutor(on, q, dir, nil, &execSnaps{}, "stderr", claudebridge.SlogAuditor{Log: log}, log); err == nil || !strings.Contains(err.Error(), "action-store=pg") {
 		t.Errorf("stderr actions: %v", err)
 	}
-	if _, err := buildExecutor(on, q, dir, nil, "pg", nil, log); err == nil || !strings.Contains(err.Error(), "-audit-well") {
+	if _, err := buildExecutor(on, q, dir, nil, &execSnaps{}, "pg", nil, log); err == nil || !strings.Contains(err.Error(), "-audit-well") {
 		t.Errorf("no auditor: %v", err)
 	}
 }
@@ -466,6 +508,10 @@ func TestExecutorAudits(t *testing.T) {
 	r.x.tick(context.Background())
 	if got := r.audit.actions(); got != "exec_claimed,exec_executed" {
 		t.Fatalf("audit %s", got)
+	}
+	// Review 2026-12-02, M3: the write left a snapshot to revert by.
+	if len(r.snaps.before) != 1 || r.snaps.before[0] != "" {
+		t.Fatalf("snapshots %q", r.snaps.before)
 	}
 	want := ssh.FingerprintSHA256(r.dev.Public)
 	for _, rec := range r.audit.recs {

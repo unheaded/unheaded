@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	_ "modernc.org/sqlite"
+
+	"unheaded/pkg/champion"
 )
 
 // CheckSchema only reads, and names every column the store writes: a
@@ -66,4 +68,41 @@ func TestNew_NotNil(t *testing.T) {
 	if s == nil {
 		t.Fatal("New returned nil")
 	}
+}
+
+// A write's before and after are kept, and the newest for an action is the
+// one read back; an action with none is an error, not an empty file
+// (review 2026-12-02, M3).
+func TestSnapshots(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.Exec(`CREATE TABLE zhen_action_snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT, action_id BIGINT NOT NULL,
+		resource_type TEXT NOT NULL, resource_id TEXT NOT NULL, content_before TEXT, content_after TEXT, metadata TEXT DEFAULT '{}',
+		snapshot_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`); err != nil {
+		t.Fatal(err)
+	}
+	s := New(db)
+	ctx := context.Background()
+	if _, _, err := s.GetSnapshot(ctx, 7); err == nil {
+		t.Fatal("no snapshot: no error")
+	}
+	if err := s.SaveSnapshot(ctx, 7, "file", "/r/a.txt", "old", "new", map[string]string{"mode": "0644"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveSnapshot(ctx, 7, "file", "/r/a.txt", "", "newer", nil); err != nil {
+		t.Fatal(err)
+	}
+	before, after, err := s.GetSnapshot(ctx, 7)
+	if err != nil || before != "" || after != "newer" {
+		t.Fatalf("%q %q %v", before, after, err)
+	}
+	var meta string
+	if err := db.QueryRow(`SELECT metadata FROM zhen_action_snapshots WHERE id = 1`).Scan(&meta); err != nil || meta != `{"mode":"0644"}` {
+		t.Fatalf("%q %v", meta, err)
+	}
+	var champ champion.SnapshotStore = s
+	_ = champ
 }

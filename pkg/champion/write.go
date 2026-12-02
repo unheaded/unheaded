@@ -75,21 +75,36 @@ func (c *Champion) WriteFile(ctx context.Context, path, content string) error {
 		return fmt.Errorf("write file: %w", err)
 	}
 
-	// Write the file: parents created and the file opened under the
+	// The snapshot first: a write that cannot be reverted is not made
+	// (review 2026-12-02, M3).
+	if err := c.saveSnapshot(ctx, actionID, absPath, before, content); err != nil {
+		c.completeAction(ctx, actionID, "failed", "", err.Error(), time.Since(start))
+		return err
+	}
+
+	// Write the file: parents created and the file replaced under the
 	// sandbox root fd with openat2 (safeopen_linux.go), so a symlink
-	// swapped in after validatePath cannot redirect it (T-05).
+	// swapped in after validatePath cannot redirect it (T-05), and a failed
+	// write leaves the old file whole.
 	if err := c.writeBeneath(absPath, content, true); err != nil {
 		c.completeAction(ctx, actionID, "failed", "", err.Error(), time.Since(start))
 		return fmt.Errorf("write file: %w", err)
 	}
 
-	// Save snapshot for revert
-	if c.snapshotStore != nil && actionID > 0 {
-		_ = c.snapshotStore.SaveSnapshot(ctx, actionID, "file", absPath, before, content, nil)
-	}
-
 	summary := fmt.Sprintf("Wrote %d bytes to %s", len(content), absPath)
 	c.completeAction(ctx, actionID, "completed", summary, "", time.Since(start))
+	return nil
+}
+
+// saveSnapshot keeps a change's before and after, ahead of the change. With
+// a snapshot store set, a snapshot that cannot be saved stops the change.
+func (c *Champion) saveSnapshot(ctx context.Context, actionID int64, absPath, before, after string) error {
+	if c.snapshotStore == nil || actionID <= 0 {
+		return nil
+	}
+	if err := c.snapshotStore.SaveSnapshot(ctx, actionID, "file", absPath, before, after, nil); err != nil {
+		return fmt.Errorf("snapshot before the write (nothing written): %w", err)
+	}
 	return nil
 }
 
@@ -133,15 +148,15 @@ func (c *Champion) PatchFile(ctx context.Context, path, oldText, newText string)
 		return err
 	}
 
+	if err := c.saveSnapshot(ctx, actionID, absPath, before, after); err != nil {
+		c.completeAction(ctx, actionID, "failed", "", err.Error(), time.Since(start))
+		return err
+	}
+
 	// Same in-kernel resolution as WriteFile; the file must still exist.
 	if err := c.writeBeneath(absPath, after, false); err != nil {
 		c.completeAction(ctx, actionID, "failed", "", err.Error(), time.Since(start))
 		return fmt.Errorf("write patched file: %w", err)
-	}
-
-	// Save snapshot
-	if c.snapshotStore != nil && actionID > 0 {
-		_ = c.snapshotStore.SaveSnapshot(ctx, actionID, "file", absPath, before, after, nil)
 	}
 
 	summary := fmt.Sprintf("Patched %s: replaced %d chars with %d chars", absPath, len(oldText), len(newText))
@@ -206,26 +221,15 @@ func (c *Champion) writeBeneath(absPath, content string, create bool) error {
 		return err
 	}
 	defer closeFD(rootFD)
-	// O_NONBLOCK: a fifo that appeared since the read fails the open, not hangs it.
-	flags := os.O_WRONLY | os.O_TRUNC | syscall.O_NONBLOCK
 	if create {
 		if err := mkdirAllBeneath(rootFD, filepath.Dir(rel), 0o750); err != nil {
 			return fmt.Errorf("create directory: %w", err)
 		}
-		flags |= os.O_CREATE
 	}
 	if c.beforeOpen != nil {
 		c.beforeOpen()
 	}
-	f, err := openBeneath(rootFD, rel, flags, 0o644)
-	if err != nil {
-		return err
-	}
-	if _, err := f.WriteString(content); err != nil {
-		_ = f.Close()
-		return err
-	}
-	return f.Close()
+	return replaceBeneath(rootFD, rel, content, create, c.writeFault)
 }
 
 // writeNewBeneath creates name, one path component, in dir: nothing that
