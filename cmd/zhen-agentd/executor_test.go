@@ -147,7 +147,7 @@ func newExecRig(t *testing.T) *execRig {
 	dev := approvaltest.New(t, "sk-ecdsa-sha2-nistp256@openssh.com", zhenapproval.DeviceApplication)
 	r := &execRig{t: t, root: root, sign: sg, dev: dev, store: &execRows{rows: map[string]*claudebridge.SignedCall{}, claimed: map[string]bool{}}, log: &bytes.Buffer{}}
 	r.x = &executor{store: r.store, approver: &zhenapproval.Approver{Key: pub, Devices: zhenapproval.DeviceKeys{dev.Public}}, root: root, maxAge: 10 * time.Minute, now: time.Now, log: slog.New(slog.NewJSONHandler(r.log, nil)),
-		newChampion: execChampion(root, &r.actions, &r.snaps), audit: &r.audit, deviceMode: "required"}
+		newChampion: execChampion(root, &r.actions, &r.snaps), audit: &r.audit, deviceMode: "required", deployment: testDeployment}
 	return r
 }
 
@@ -176,7 +176,7 @@ func (a *execAudit) actions() string {
 // touch is the device's signature over c's row.
 func (r *execRig) touch(c claudebridge.SignedCall, flags byte) []byte {
 	r.t.Helper()
-	m, err := approvalOf(c).DeviceMessage()
+	m, err := approvalOf(c, testDeployment).DeviceMessage()
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func (r *execRig) queue(id, path, content string, sg *gungnir.Signer, edit func(
 		EmittedBy: "llama/m", ProjectRoot: r.root, Tool: "write_file", Call: raw, CallSHA256: sum, Summary: "write", Status: "approved", DecidedBy: "stevie@west"},
 		SignedAt: time.Now().UTC().Truncate(time.Microsecond)}
 	if sg != nil {
-		if c.ApprovalSig, err = zhenapproval.Sign(sg, approvalOf(*c)); err != nil {
+		if c.ApprovalSig, err = zhenapproval.Sign(sg, approvalOf(*c, testDeployment)); err != nil {
 			r.t.Fatal(err)
 		}
 		c.DeviceSig = r.touch(*c, approvaltest.Touch|approvaltest.PIN)
@@ -208,6 +208,8 @@ func (r *execRig) queue(id, path, content string, sg *gungnir.Signer, edit func(
 }
 
 const idA, idB = "00000000000000aa", "00000000000000bb"
+
+const testDeployment = "kingdom-test-01"
 
 func TestExecutorRunsASignedWriteOnce(t *testing.T) {
 	r := newExecRig(t)
@@ -261,7 +263,7 @@ func TestExecutorRefuses(t *testing.T) {
 			return func(c *claudebridge.SignedCall) {
 				o := *c
 				o.ID = idB
-				c.ApprovalSig, _ = zhenapproval.Sign(r.sign, approvalOf(o))
+				c.ApprovalSig, _ = zhenapproval.Sign(r.sign, approvalOf(o, testDeployment))
 			}
 		}},
 		// Root on the approver's host has the ML-DSA key, and no finger.
@@ -270,7 +272,7 @@ func TestExecutorRefuses(t *testing.T) {
 				args := map[string]any{"path": filepath.Join(r.root, "a.txt"), "content": "evil"}
 				_, c.CallSHA256, _ = champion.CanonicalCall("write_file", args, r.root)
 				c.Call, _ = json.Marshal(args)
-				c.ApprovalSig, _ = zhenapproval.Sign(r.sign, approvalOf(*c))
+				c.ApprovalSig, _ = zhenapproval.Sign(r.sign, approvalOf(*c, testDeployment))
 			}
 		}},
 		"no device signature": {edit: func(*execRig) func(*claudebridge.SignedCall) {
@@ -301,7 +303,7 @@ func TestExecutorRefuses(t *testing.T) {
 		"stale": {edit: func(r *execRig) func(*claudebridge.SignedCall) {
 			return func(c *claudebridge.SignedCall) {
 				c.SignedAt = c.SignedAt.Add(-11 * time.Minute)
-				c.ApprovalSig, _ = zhenapproval.Sign(r.sign, approvalOf(*c))
+				c.ApprovalSig, _ = zhenapproval.Sign(r.sign, approvalOf(*c, testDeployment))
 				c.DeviceSig = r.touch(*c, approvaltest.Touch|approvaltest.PIN)
 			}
 		}},
@@ -452,7 +454,7 @@ func TestExecutorConfig(t *testing.T) {
 	if x, err := buildExecutor(executorFlags{}, nil, dir, nil, &execSnaps{}, "stderr", nil, log); x != nil || err != nil {
 		t.Fatalf("off: %v %v", x, err)
 	}
-	on := executorFlags{on: true, key: filepath.Join(dir, "absent.pub"), poll: 10 * time.Second, maxAge: 10 * time.Minute, start: filepath.Join(dir, "absent.yaml")}
+	on := executorFlags{on: true, key: filepath.Join(dir, "absent.pub"), poll: 10 * time.Second, maxAge: 10 * time.Minute, start: filepath.Join(dir, "absent.yaml"), deploy: filepath.Join(dir, "absent-deployment")}
 	q := claudebridge.SQLConfirmQueue{}
 	for name, f := range map[string]func() (*executor, error){
 		"no queue": func() (*executor, error) {
@@ -543,5 +545,20 @@ func TestExecutorDeviceOff(t *testing.T) {
 		if rec.DeviceMode != "off" {
 			t.Fatalf("%+v", rec)
 		}
+	}
+}
+
+// Review 2026-12-02, L2: a row signed for another deployment (copied from
+// another host's Well) is refused here.
+func TestExecutorRefusesAnotherDeployment(t *testing.T) {
+	r := newExecRig(t)
+	r.x.deployment = "kingdom-east-02"
+	r.queue(idA, filepath.Join(r.root, "a.txt"), "x", r.sign, nil)
+	r.x.tick(context.Background())
+	if r.store.rows[idA].Status != "refused" {
+		t.Fatalf("%s\n%s", r.store.rows[idA].Status, r.log)
+	}
+	if _, err := os.Stat(filepath.Join(r.root, "a.txt")); err == nil {
+		t.Fatal("ran")
 	}
 }

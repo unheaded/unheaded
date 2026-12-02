@@ -42,7 +42,7 @@ func mustSign(t testing.TB, s *gungnir.Signer, a Approval) []byte {
 
 func sample() Approval {
 	return Approval{ID: "0123456789abcdef", SourceService: "zhen-agentd", EmittedBy: "llama/m", ProjectRoot: "/var/zhen/projects/default",
-		Tool: "write_file", CallSHA256: strings.Repeat("ab", 32), ApprovedBy: "stevie@west", SignedAt: now}
+		Tool: "write_file", CallSHA256: strings.Repeat("ab", 32), ApprovedBy: "stevie@west", SignedAt: now, Deployment: "kingdom-test-01"}
 }
 
 func TestSignVerify(t *testing.T) {
@@ -225,4 +225,42 @@ func FuzzVerify(f *testing.F) {
 			t.Fatalf("accepted %+v", b)
 		}
 	})
+}
+
+// Review 2026-12-02, L2: an approval names its deployment, and one signed
+// for another deployment does not verify here.
+func TestApprovalBindsTheDeployment(t *testing.T) {
+	s, pub := keypair(t, 1)
+	a := sample()
+	sig := mustSign(t, s, a)
+	b := a
+	b.Deployment = "kingdom-other-02"
+	if err := Verify(pub, b, sig, now, time.Minute); err == nil {
+		t.Fatal("verified for another deployment")
+	}
+	for _, bad := range []string{"", "short", "has space here", "../../etc", strings.Repeat("a", 65)} {
+		c := a
+		c.Deployment = bad
+		if _, err := Sign(s, c); err == nil {
+			t.Errorf("%q signed", bad)
+		}
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(dir, "deployment")
+	if err := os.WriteFile(p, []byte("kingdom-west-01\n"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	uid := os.Getuid()
+	if d, err := loadDeployment(p, uid, uid+1); err != nil || d != "kingdom-west-01" {
+		t.Fatalf("%q %v", d, err)
+	}
+	if _, err := loadDeployment(p, uid, uid); err == nil {
+		t.Fatal("the process's own file")
+	}
+	if _, err := loadDeployment(filepath.Join(dir, "absent"), uid, uid+1); err == nil {
+		t.Fatal("a missing file")
+	}
 }

@@ -615,6 +615,9 @@ func withSign(t *testing.T, out []byte, err error) {
 // withDeviceMode sets ADR-156 S1's setting as the start settings would.
 func withDeviceMode(t *testing.T, required bool, err error) {
 	t.Helper()
+	prevD := loadDeployment
+	loadDeployment = func() (string, error) { return "kingdom-test-01", nil }
+	t.Cleanup(func() { loadDeployment = prevD })
 	prev := deviceRequired
 	deviceRequired = func() (bool, error) { return required, err }
 	t.Cleanup(func() { deviceRequired = prev })
@@ -692,7 +695,7 @@ func TestConfirmCmd_ForDaemonSigns(t *testing.T) {
 		t.Fatal(r.Status)
 	}
 	a := zhenapproval.Approval{ID: testID, SourceService: "zhen-agentd", EmittedBy: r.EmittedBy, ProjectRoot: root, Tool: "write_file",
-		CallSHA256: r.CallSHA256, ApprovedBy: "stevie@test", SignedAt: st.at}
+		CallSHA256: r.CallSHA256, ApprovedBy: "stevie@test", SignedAt: st.at, Deployment: "kingdom-test-01"}
 	ap := &zhenapproval.Approver{Key: pub, Devices: zhenapproval.DeviceKeys{dev.Public}}
 	if err := ap.Verify(a, st.sigs[testID], st.dsigs[testID], time.Now(), time.Minute); err != nil {
 		t.Fatal(err)
@@ -802,7 +805,7 @@ func TestConfirmCmd_ForDaemonDeviceOff(t *testing.T) {
 		t.Fatal("a security key was used with the setting off")
 	}
 	a := zhenapproval.Approval{ID: testID, SourceService: "zhen-agentd", EmittedBy: r.EmittedBy, ProjectRoot: root, Tool: "write_file",
-		CallSHA256: r.CallSHA256, ApprovedBy: "stevie@test", SignedAt: st.at}
+		CallSHA256: r.CallSHA256, ApprovedBy: "stevie@test", SignedAt: st.at, Deployment: "kingdom-test-01"}
 	if err := (&zhenapproval.Approver{Key: pub, DeviceOptional: true}).Verify(a, st.sigs[testID], nil, time.Now(), time.Minute); err != nil {
 		t.Fatal(err)
 	}

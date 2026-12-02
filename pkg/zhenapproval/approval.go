@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"syscall"
 	"time"
 
@@ -26,8 +27,14 @@ import (
 	"unheaded/pkg/gungnir"
 )
 
-// Purpose separates these signatures from every other use of a key.
-const Purpose = "zhen-approval-v1"
+// Purpose separates these signatures from every other use of a key. v2: the
+// deployment is signed too (review 2026-12-02, L2); a v1 signature never
+// verifies as v2.
+const Purpose = "zhen-approval-v2"
+
+// DefaultDeployment names this Kingdom, root's: an approval signed for one
+// deployment is refused by every other (review 2026-12-02, L2).
+const DefaultDeployment = "/etc/unheaded/zhen/deployment"
 
 // maxSkew is how far in the future a signature's time may lie: both clocks
 // are one host's.
@@ -40,8 +47,9 @@ var (
 )
 
 var (
-	idRE  = regexp.MustCompile(`^[0-9a-f]{16}$`)
-	sumRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	idRE         = regexp.MustCompile(`^[0-9a-f]{16}$`)
+	deploymentRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{7,63}$`)
+	sumRE        = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
 // Tools are the calls a daemon may run on a signed approval: file writes
@@ -58,6 +66,7 @@ type Approval struct {
 	CallSHA256    string
 	ApprovedBy    string
 	SignedAt      time.Time // whole microseconds, as the Well keeps them
+	Deployment    string    // the Kingdom it is for (LoadDeployment)
 }
 
 func (a Approval) check() error {
@@ -65,6 +74,8 @@ func (a Approval) check() error {
 	switch {
 	case !idRE.MatchString(a.ID):
 		return errors.New("approval: bad id")
+	case !deploymentRE.MatchString(a.Deployment):
+		return errors.New("approval: bad or missing deployment")
 	case !Tools[a.Tool]:
 		return fmt.Errorf("approval: %q is not a call a daemon runs", a.Tool)
 	case !sumRE.MatchString(a.CallSHA256):
@@ -83,7 +94,7 @@ func (a Approval) check() error {
 // approvals encode alike.
 func (a Approval) message() []byte {
 	var b []byte
-	for _, f := range []string{a.ID, a.SourceService, a.EmittedBy, a.ProjectRoot, a.Tool, a.CallSHA256, a.ApprovedBy} {
+	for _, f := range []string{a.ID, a.SourceService, a.EmittedBy, a.ProjectRoot, a.Tool, a.CallSHA256, a.ApprovedBy, a.Deployment} {
 		b = binary.BigEndian.AppendUint32(b, uint32(len(f))) // #nosec G115 -- check bounds every field
 		b = append(b, f...)
 	}
@@ -129,6 +140,24 @@ func LoadApproverKey(path string) (*mldsa65.PublicKey, error) {
 }
 
 func geteuid() int { return os.Geteuid() }
+
+// LoadDeployment reads this Kingdom's name under LoadApproverKey's rules:
+// one line of 8 to 64 letters, digits, dots, dashes and underscores.
+func LoadDeployment(path string) (string, error) {
+	return loadDeployment(path, 0, geteuid())
+}
+
+func loadDeployment(path string, owner, self int) (string, error) {
+	b, err := readTrusted(path, owner, self, 128)
+	if err != nil {
+		return "", err
+	}
+	d := strings.TrimSpace(string(b))
+	if len(b) > 128 || !deploymentRE.MatchString(d) {
+		return "", fmt.Errorf("deployment: %s is not one name of 8 to 64 [A-Za-z0-9._-]", path)
+	}
+	return d, nil
+}
 
 func loadApproverKey(path string, owner, self int) (*mldsa65.PublicKey, error) {
 	b, err := readTrusted(path, owner, self, mldsa65.PublicKeySize)

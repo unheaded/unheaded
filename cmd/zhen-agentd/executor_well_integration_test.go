@@ -66,7 +66,7 @@ func TestWellConfirmExecutor_RoundTrip(t *testing.T) {
 	at := time.Now().UTC().Truncate(time.Microsecond)
 	sc := claudebridge.SignedCall{QueuedCall: row, SignedAt: at}
 	sc.DecidedBy = "stevie@test"
-	sig, err := zhenapproval.Sign(r.sign, approvalOf(sc))
+	sig, err := zhenapproval.Sign(r.sign, approvalOf(sc, testDeployment))
 	if err != nil {
 		t.Fatal(err)
 	}

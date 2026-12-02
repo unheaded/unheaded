@@ -51,6 +51,7 @@ type executorFlags struct {
 	poll    time.Duration
 	maxAge  time.Duration
 	start   string // ADR-156's settings: per_action_device_signature
+	deploy  string // this Kingdom's name, signed into every approval
 }
 
 func registerExecutorFlags(fs *flag.FlagSet, f *executorFlags) {
@@ -59,6 +60,7 @@ func registerExecutorFlags(fs *flag.FlagSet, f *executorFlags) {
 	fs.StringVar(&f.devices, "confirm-device-keys", DefaultDeviceKeys, "with -confirm-execute: the public keys of the approver's security keys, one to a line; root's, as the approver key")
 	fs.DurationVar(&f.poll, "confirm-execute-poll", 10*time.Second, "with -confirm-execute: how often to look (1s..10m)")
 	fs.DurationVar(&f.maxAge, "confirm-max-age", 10*time.Minute, "with -confirm-execute: the oldest signature accepted (10s..1h)")
+	fs.StringVar(&f.deploy, "confirm-deployment", zhenapproval.DefaultDeployment, "with -confirm-execute: this Kingdom's name, root's; an approval signed for another deployment is refused")
 	fs.StringVar(&f.start, "confirm-start-config", zhenapproval.DefaultStartConfig, "with -confirm-execute: ADR-156's settings, root's; per_action_device_signature: false lets an approval go without a security key's signature (missing: required)")
 }
 
@@ -78,6 +80,7 @@ type executor struct {
 	log         *slog.Logger
 	newChampion func(id string) (*champion.Champion, error)
 	audit       claudebridge.ConfirmAuditor // every refusal, claim, run and failure (review 2026-12-02, M1)
+	deployment  string                      // the Kingdom every approval must name (review 2026-12-02, L2)
 	deviceMode  string                      // "required" until ADR-156 S1's setting is built
 }
 
@@ -118,6 +121,10 @@ func buildExecutor(f executorFlags, queue claudebridge.ConfirmQueue, root string
 	if err != nil {
 		return nil, err
 	}
+	deployment, err := zhenapproval.LoadDeployment(f.deploy)
+	if err != nil {
+		return nil, err
+	}
 	// ADR-156 S1: the per-action device signature is a setting, read from a
 	// root-owned file; anything but an explicit false is "required".
 	required, err := zhenapproval.LoadDeviceRequired(f.start)
@@ -141,7 +148,7 @@ func buildExecutor(f executorFlags, queue claudebridge.ConfirmQueue, root string
 	}
 	log.Info("executor: per-action device signature", "mode", mode, "settings", f.start)
 	return &executor{store: store, approver: &zhenapproval.Approver{Key: key, Devices: devices, DeviceOptional: !required}, root: root, maxAge: f.maxAge, poll: f.poll, now: time.Now, log: log,
-		newChampion: execChampion(root, actions, snaps), audit: ca, deviceMode: mode}, nil
+		newChampion: execChampion(root, actions, snaps), audit: ca, deviceMode: mode, deployment: deployment}, nil
 }
 
 // execChampion makes a Champion that can reach root and nothing else (its
@@ -215,9 +222,9 @@ func (x *executor) tick(ctx context.Context) {
 }
 
 // approvalOf is what the approver of r must have signed.
-func approvalOf(r claudebridge.SignedCall) zhenapproval.Approval {
+func approvalOf(r claudebridge.SignedCall, deployment string) zhenapproval.Approval {
 	return zhenapproval.Approval{ID: r.ID, SourceService: r.SourceService, EmittedBy: r.EmittedBy, ProjectRoot: r.ProjectRoot,
-		Tool: r.Tool, CallSHA256: r.CallSHA256, ApprovedBy: r.DecidedBy, SignedAt: r.SignedAt}
+		Tool: r.Tool, CallSHA256: r.CallSHA256, ApprovedBy: r.DecidedBy, SignedAt: r.SignedAt, Deployment: deployment}
 }
 
 // verify decides from the row and the keys alone.
@@ -229,7 +236,7 @@ func (x *executor) verify(r claudebridge.SignedCall) (champion.PendingCall, erro
 	if !x.now().Before(r.ExpiresAt) {
 		return p, errors.New("the row expired")
 	}
-	if err := x.approver.Verify(approvalOf(r), r.ApprovalSig, r.DeviceSig, x.now(), x.maxAge); err != nil {
+	if err := x.approver.Verify(approvalOf(r, x.deployment), r.ApprovalSig, r.DeviceSig, x.now(), x.maxAge); err != nil {
 		return p, err
 	}
 	var args map[string]any

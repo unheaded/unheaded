@@ -419,10 +419,14 @@ func confirmApproveSigned(ctx context.Context, store confirmStore, id string, st
 	if err := claudebridge.TypedApproval(ctx, tty, champion.PendingConfirmTTL); err != nil {
 		return refuse("not approved, the row stays pending: %v", err)
 	}
+	deployment, err := loadDeployment()
+	if err != nil {
+		return refuse("this Kingdom's name: %v; the row stays pending", err)
+	}
 	by := confirmedBy()
 	at := time.Now().UTC().Truncate(time.Microsecond)
 	a := zhenapproval.Approval{ID: r.ID, SourceService: r.SourceService, EmittedBy: r.EmittedBy,
-		ProjectRoot: r.ProjectRoot, Tool: r.Tool, CallSHA256: r.CallSHA256, ApprovedBy: by, SignedAt: at}
+		ProjectRoot: r.ProjectRoot, Tool: r.Tool, CallSHA256: r.CallSHA256, ApprovedBy: by, SignedAt: at, Deployment: deployment}
 	var dsig []byte
 	if needDevice {
 		_, _ = io.WriteString(tty, "now the security key: its PIN, then a touch\n")
@@ -443,6 +447,8 @@ func confirmApproveSigned(ctx context.Context, store confirmStore, id string, st
 
 // deviceRequired reads per_action_device_signature (ADR-156 S1); a test
 // sets it.
+var loadDeployment = func() (string, error) { return zhenapproval.LoadDeployment(zhenapproval.DefaultDeployment) }
+
 var deviceRequired = func() (bool, error) { return zhenapproval.LoadDeviceRequired(zhenapproval.DefaultStartConfig) }
 
 // describeSigned shows everything the signature covers. Every byte that is
