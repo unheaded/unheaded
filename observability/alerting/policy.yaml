@@ -124,6 +124,10 @@ planned_stop:
 #     reason: why the SLOs miss it
 #     snooze_until: "12-01-2026"        # optional, with snooze_reason (above)
 promote:
+  - alert: ServiceAuthDisabled
+    urgency: ticket
+    reason: >-
+      A service with every route open; no SLO burns for it (Kingdom audit 2026-12-02, KA-06).
   - alert: HoneypotTouched
     urgency: page
     reason: >-

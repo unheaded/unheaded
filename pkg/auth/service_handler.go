@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"unheaded/pkg/metrics/auto"
+	"unheaded/pkg/metrics/prom"
 
 	"github.com/rs/zerolog/log"
 )
@@ -113,6 +115,23 @@ func NewServiceHandler(h http.Handler, cfg ServiceAuthConfig, routes ServiceRout
 	return mw(h), nil
 }
 
+// authEnabled says, per service, whether its auth chain is on (Kingdom audit
+// 2026-12-02, KA-06: east's fronts and Cuirass ran with every route open and
+// nothing showed it). ServiceAuthDisabled in
+// monitoring/prometheus/rules/compliance.yml reads it.
+var authEnabled = auto.NewGaugeVec(prom.GaugeOpts{
+	Name: "unheaded_auth_enabled",
+	Help: "1 when this service's auth chain is on (AUTH_ENABLED=true), 0 when every route is open",
+}, []string{"service"})
+
+func setAuthEnabled(cfg ServiceAuthConfig) {
+	on := 0.0
+	if cfg.Enabled {
+		on = 1
+	}
+	authEnabled.WithLabelValues(cfg.ServiceName).Set(on)
+}
+
 // WarnInertAnonymousFrom logs a warning when AUTH_ANONYMOUS_FROM (or
 // routes.AnonymousFrom) is set and auth is off: nothing is gated then, so the
 // networks limit nothing, and the setting must not look like protection
@@ -132,6 +151,7 @@ func WarnInertAnonymousFrom(cfg ServiceAuthConfig, routes ServiceRoutes) {
 // wrap their handler later: (nil, nil) with auth off, the middleware with
 // auth on, or the configuration error.
 func NewServiceChain(cfg ServiceAuthConfig, routes ServiceRoutes) (func(http.Handler) http.Handler, error) {
+	setAuthEnabled(cfg)
 	if !cfg.Enabled {
 		WarnInertAnonymousFrom(cfg, routes)
 		return nil, nil
