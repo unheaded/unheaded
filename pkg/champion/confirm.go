@@ -280,7 +280,8 @@ func (c *Champion) dispatchUnderlying(ctx context.Context, tc ToolCall) (any, er
 		if err != nil {
 			return nil, err
 		}
-		return nil, c.PatchFile(ctx, path, oldText, newText)
+		target, _ := tc.Args["target_sha256"].(string)
+		return nil, c.patchFile(ctx, path, oldText, newText, target)
 	case "kanban_create":
 		// Mirror Dispatch's kanban_create routing: the args carry a
 		// "task" payload that arrives as map[string]any from JSON, so

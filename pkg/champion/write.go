@@ -5,6 +5,8 @@ package champion
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -111,6 +113,12 @@ func (c *Champion) saveSnapshot(ctx context.Context, actionID int64, absPath, be
 // PatchFile applies a find-and-replace edit to a file within the sandbox.
 // Captures snapshot for revert.
 func (c *Champion) PatchFile(ctx context.Context, path, oldText, newText string) error {
+	return c.patchFile(ctx, path, oldText, newText, "")
+}
+
+// patchFile is PatchFile; a non-empty targetSHA is the hash the file must
+// still have (an approved patch binds its target: review 2026-12-02, L3).
+func (c *Champion) patchFile(ctx context.Context, path, oldText, newText, targetSHA string) error {
 	start := time.Now()
 
 	actionID, auditErr := c.logMutation(ctx, "file.patch", fmt.Sprintf("Patch file: %s", path), "user")
@@ -136,6 +144,20 @@ func (c *Champion) PatchFile(ctx context.Context, path, oldText, newText string)
 		return fmt.Errorf("read file: %w", err)
 	}
 
+	if targetSHA != "" {
+		sum := sha256.Sum256([]byte(before))
+		if hex.EncodeToString(sum[:]) != targetSHA {
+			err := fmt.Errorf("%s changed since the patch was approved", absPath)
+			c.completeAction(ctx, actionID, "failed", "", err.Error(), time.Since(start))
+			return err
+		}
+	}
+	// One place only: with old_text twice, the first match is a guess.
+	if oldText != "" && strings.Count(before, oldText) > 1 {
+		err := fmt.Errorf("old_text occurs more than once in %s; give more of it", absPath)
+		c.completeAction(ctx, actionID, "failed", "", err.Error(), time.Since(start))
+		return err
+	}
 	after := replaceFirst(before, oldText, newText)
 
 	if before == after {
