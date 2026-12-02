@@ -1,4 +1,4 @@
-.TH DASHBOARD\-BACKEND 1 "2026-11-15" "unheaded 9fc81377" "Unheaded Kingdom"
+.TH DASHBOARD\-BACKEND 1 "2026-11-25" "unheaded 7bc99231" "Unheaded Kingdom"
 .SH NAME
 dashboard\-backend \- Serve the Kingdom dashboard API and WebSocket feed.
 .SH SYNOPSIS
@@ -34,6 +34,12 @@ HTTP listen address (default :20000)
 .TP
 .B \-\-max\-connections \fIN\fR
 Maximum WebSocket connections (default 100)
+.TP
+.B \-\-ready\-cache \fIDURATION\fR
+how long a /ready answer is kept before the dependencies are asked again (default 5s)
+.TP
+.B \-\-ready\-timeout \fIDURATION\fR
+longest one /ready check of a dependency may take (default 1s)
 .TP
 .B \-\-services\-file \fISTRING\fR
 Path to services endpoint file (name=host:port per line)

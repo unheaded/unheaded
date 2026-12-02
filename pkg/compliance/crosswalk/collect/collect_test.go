@@ -1945,3 +1945,56 @@ func TestProbesFailClosed(t *testing.T) {
 		}
 	}
 }
+
+// One "*" segment checks every entry under it: CIS 3.3.1 reads forwarding
+// per interface, not only ip_forward (Stevie 2026-12-02: show east's decoy
+// forwarding, then accept it). Any entry failing fails the ref, by name.
+func TestHostSysctl_Wildcard(t *testing.T) {
+	proc := t.TempDir()
+	set := func(iface, v string) {
+		p := filepath.Join(proc, "net/ipv4/conf", iface)
+		if err := os.MkdirAll(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(p, "forwarding"), []byte(v+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, i := range []string{"all", "default", "lo", "wlp7s0"} {
+		set(i, "0")
+	}
+	src := crosswalk.Source{Kind: crosswalk.KindHostSysctl, Ref: "net.ipv4.conf.*.forwarding=0"}
+	h := &HostSysctl{ProcSys: proc, Hostname: "east"}
+	recs, err := h.Collect(context.Background(), []crosswalk.Source{src})
+	if err != nil || len(recs) != 1 || recs[0].Verdict != crosswalk.VerdictPass {
+		t.Fatalf("all zero: %+v %v", recs, err)
+	}
+	set("enp2s0", "1")
+	set("hp4b5e57f6h", "1")
+	recs, err = h.Collect(context.Background(), []crosswalk.Source{src})
+	if err != nil || len(recs) != 1 || recs[0].Verdict != crosswalk.VerdictFail ||
+		!strings.Contains(recs[0].Detail, "enp2s0=1") || !strings.Contains(recs[0].Detail, "hp4b5e57f6h=1") || strings.Contains(recs[0].Detail, "wlp7s0=") {
+		t.Fatalf("two forwarding: %+v %v", recs, err)
+	}
+	// Remote: the remote side expands the "*"; the values come back by
+	// their concrete paths.
+	var asked []string
+	r := &HostSysctl{ProcSys: t.TempDir(), Hostname: "west", Remote: func(_ context.Context, host string, paths []string) (map[string]string, error) {
+		asked = paths
+		return map[string]string{"net/ipv4/conf/all/forwarding": "0", "net/ipv4/conf/enp2s0/forwarding": "1"}, nil
+	}}
+	recs, err = r.Collect(context.Background(), []crosswalk.Source{{Kind: crosswalk.KindHostSysctl, Ref: "east:net.ipv4.conf.*.forwarding=0"}})
+	if err != nil || len(asked) != 1 || asked[0] != "net/ipv4/conf/*/forwarding" || len(recs) != 1 || recs[0].Verdict != crosswalk.VerdictFail {
+		t.Fatalf("remote: %v %+v %v", asked, recs, err)
+	}
+	// Nothing under the "*": no verdict, as for a missing value.
+	recs, _ = h.Collect(context.Background(), []crosswalk.Source{{Kind: crosswalk.KindHostSysctl, Ref: "net.ipv6.conf.*.forwarding=0"}})
+	if len(recs) != 0 {
+		t.Fatalf("nothing to read: %+v", recs)
+	}
+	for _, bad := range []string{"net.*.conf.*.forwarding=0", "*.ipv4.forwarding=0", "net.ipv4.conf.*=0", "net.ipv4.conf.e*.forwarding=0"} {
+		if _, err := h.Collect(context.Background(), []crosswalk.Source{{Kind: crosswalk.KindHostSysctl, Ref: bad}}); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}

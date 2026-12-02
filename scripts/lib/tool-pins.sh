@@ -17,8 +17,8 @@
 # from the environment; the same rule applies to a bump.
 # shellcheck disable=SC2034  # read by the scripts that source this
 
-OXLINT_VERSION="1.94.0"
-OXLINT_SHA256="f280aa702f87ebb59719626cfb27a4ed3fc4da63c094a9a9a6d0433bafa5433d" # oxlint-x86_64-unknown-linux-musl.tar.gz
+OXLINT_VERSION="1.95.0"
+OXLINT_SHA256="7354b50c48a98c9f64efb55adf50e81ab7f0a477f2c5f95b92222dc2db5d213c" # oxlint-x86_64-unknown-linux-musl.tar.gz
 
 GITLEAKS_VERSION="8.30.1"
 GITLEAKS_SHA256="551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb" # gitleaks_<v>_linux_x64.tar.gz
@@ -26,11 +26,11 @@ GITLEAKS_SHA256="551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470e
 SYFT_VERSION="1.57.2"
 SYFT_SHA256="ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b" # syft_<v>_linux_amd64.tar.gz
 
-GRYPE_VERSION="0.122.0"
-GRYPE_SHA256="e697e6f7224637df87e267e4318cc027feae99a8e1b80280241d32b9ee5d4920" # grype_<v>_linux_amd64.tar.gz
+GRYPE_VERSION="0.122.1"
+GRYPE_SHA256="f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538" # grype_<v>_linux_amd64.tar.gz
 
-COSIGN_VERSION="3.1.4"
-COSIGN_SHA256="424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa" # cosign-linux-amd64 (bare binary; cosign_checksums.txt)
+COSIGN_VERSION="3.1.5"
+COSIGN_SHA256="912502def4baf810eaf36b210a4f51e1da214f9f6d664e2a9a2154cfc67ee0d6" # cosign-linux-amd64 (bare binary; cosign_checksums.txt)
 
 
 BUF_VERSION="1.75.0"

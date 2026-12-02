@@ -78,6 +78,9 @@ var promoteRE = regexp.MustCompile(`(?m)^promote:( \[\])?$`)
 
 // addPromotion returns an edit that puts one entry first in promote:,
 // whatever the live policy already promotes.
+// immediateRE is the policy's mailer.immediate line, whatever it lists.
+var immediateRE = regexp.MustCompile(`(?m)^  immediate: \[.*\]$`)
+
 func addPromotion(t *testing.T, entry string) func(string) string {
 	return func(s string) string {
 		if !promoteRE.MatchString(s) {
@@ -155,6 +158,14 @@ func TestValidateDelivery(t *testing.T) {
 			return strings.Replace(s, old, new, 1)
 		}
 	}
+	immediate := func(name string) func(string) string {
+		return func(s string) string {
+			if !immediateRE.MatchString(s) {
+				t.Fatal("no immediate: line in policy")
+			}
+			return immediateRE.ReplaceAllLiteralString(s, "  immediate: ["+name+"]")
+		}
+	}
 	for _, c := range []struct {
 		name  string
 		edit  func(string) string
@@ -163,9 +174,9 @@ func TestValidateDelivery(t *testing.T) {
 		{"the repo's own", same, ""},
 		{"immediate", replace("  delivery: digest", "  delivery: immediate"), ""},
 		{"unknown delivery", replace("  delivery: digest", "  delivery: weekly"), `mailer.delivery "weekly"`},
-		{"a promoted page", replace("  immediate: []", "  immediate: [ContainerStopped]"), ""},
-		{"a ticket cannot be immediate", replace("  immediate: []", "  immediate: [HostSwapping]"), "mailer.immediate: HostSwapping is not promoted with urgency page"},
-		{"an alert nobody promoted", replace("  immediate: []", "  immediate: [Nope]"), "mailer.immediate: Nope is not promoted with urgency page"},
+		{"a promoted page", immediate("ContainerStopped"), ""},
+		{"a ticket cannot be immediate", immediate("HostSwapping"), "mailer.immediate: HostSwapping is not promoted with urgency page"},
+		{"an alert nobody promoted", immediate("Nope"), "mailer.immediate: Nope is not promoted with urgency page"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			root := tree(t, c.edit, "")
@@ -449,8 +460,7 @@ func TestPromotionRoutesOneAlert(t *testing.T) {
 // it back. Nothing changes while the list is empty.
 func TestImmediateRoute(t *testing.T) {
 	edit := func(s string) string {
-		s = strings.Replace(s, "  immediate: []", "  immediate: [HostDiskFull, ContainerStopped]\n  immediate_group_wait: 5s", 1)
-		return s
+		return immediateRE.ReplaceAllLiteralString(s, "  immediate: [HostDiskFull, ContainerStopped]\n  immediate_group_wait: 5s")
 	}
 	root := tree(t, edit, "")
 	copyHandRules(t, root)
@@ -480,7 +490,7 @@ func TestImmediateRoute(t *testing.T) {
 	// A bad wait is refused.
 	for _, w := range []string{"soon", "0s", "1h"} {
 		root := tree(t, func(s string) string {
-			return strings.Replace(s, "  immediate: []", "  immediate: [ContainerStopped]\n  immediate_group_wait: "+w, 1)
+			return immediateRE.ReplaceAllLiteralString(s, "  immediate: [ContainerStopped]\n  immediate_group_wait: "+w)
 		}, "")
 		copyHandRules(t, root)
 		if errs := run(root, false); len(errs) == 0 {

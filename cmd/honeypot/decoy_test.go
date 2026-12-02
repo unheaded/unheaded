@@ -353,7 +353,9 @@ func TestSSHNeverLetsIn(t *testing.T) {
 	eventually(t, "three passwords", func() bool { return r.s.m.auth["s"]["password"].Value() == 3 })
 	eventually(t, "three lines", func() bool { return strings.Count(r.log.String(), `"event":"connection"`) == 3 })
 	log := r.log.String()
-	if strings.Contains(log, pw) || strings.Contains(log, "9c1") {
+	// "9c1" alone also turns up in random HMAC hex (1 run in ~70 failed);
+	// "secret-" cannot.
+	if strings.Contains(log, pw) || strings.Contains(log, "secret-") {
 		t.Fatalf("the password is in the log: %s", log)
 	}
 	if !strings.Contains(log, `SSH-2.0-drill`) || !strings.Contains(log, `ro\\x1bot`) || !strings.Contains(log, `"pw_len":19`) || strings.ContainsRune(log, 0x1b) {

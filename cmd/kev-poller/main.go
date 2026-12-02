@@ -16,7 +16,7 @@
 // Usage:
 //
 //	kev-poller --once                    # one pull, print a summary, exit
-//	kev-poller --interval 1h             # daemon (15m..24h)
+//	kev-poller --interval 4h             # daemon (15m..24h; the default)
 //	kev-poller report --since 2026-04-27 # threat-register entry from the stored catalog
 //
 // With --stack (config/kev-poller/stack.yaml), added entries that match what
@@ -88,7 +88,7 @@ func parseFlags(args []string, stdout, stderr io.Writer) (config, error) {
 	var c config
 	fs := flag.NewFlagSet(serviceName, flag.ContinueOnError)
 	fs.StringVar(&c.url, "url", envOr("KEV_FEED_URL", kev.DefaultURL), "catalog URL (https only)")
-	interval := fs.String("interval", envOr("KEV_PULL_INTERVAL", "1h"), "time between pulls, 15m..24h")
+	interval := fs.String("interval", envOr("KEV_PULL_INTERVAL", "4h"), "time between pulls, 15m..24h")
 	fs.StringVar(&c.stateDir, "state-dir", envOr("KEV_OUTPUT_PATH", "/var/lib/unheaded/threat-feeds/cisa-kev"), "where latest.json, state.json and snapshots/ live")
 	fs.DurationVar(&c.keep, "keep", 30*24*time.Hour, "delete snapshots older than this (the newest is always kept)")
 	fs.DurationVar(&c.timeout, "timeout", 60*time.Second, "per-pull HTTP timeout")

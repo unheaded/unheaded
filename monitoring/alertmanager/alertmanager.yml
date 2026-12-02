@@ -17,6 +17,13 @@ route:
       repeat_interval: 5m
       matchers:
         - alertname="AlertPipelineHeartbeat"
+    - receiver: page
+      group_wait: 10s
+      group_interval: 1m
+      repeat_interval: 12h
+      matchers:
+        - alertname=~"CanaryKeyUsed|DecoyBaitRead|DecoyBaitTaken|EastTrafficUnexpected|HoneypotCredentialTried|HoneypotTouched|TrafficWatchBlind"
+        - urgency="none"
     - receiver: ticket
       group_wait: 1m
       group_interval: 5m
@@ -58,6 +65,13 @@ route:
       repeat_interval: 12h
       matchers:
         - alertname="HeartbeatMissing"
+        - urgency="none"
+    - receiver: ticket
+      group_wait: 1m
+      group_interval: 5m
+      repeat_interval: 24h
+      matchers:
+        - alertname="HoneypotDown"
         - urgency="none"
     - receiver: ticket
       group_wait: 1m
@@ -198,6 +212,13 @@ route:
       repeat_interval: 24h
       matchers:
         - alertname="TraceCollectorDown"
+        - urgency="none"
+    - receiver: ticket
+      group_wait: 1m
+      group_interval: 5m
+      repeat_interval: 24h
+      matchers:
+        - alertname="TrafficWatchStale"
         - urgency="none"
     - receiver: page
       group_wait: 2m

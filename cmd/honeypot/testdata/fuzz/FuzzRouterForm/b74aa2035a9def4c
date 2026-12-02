@@ -1,0 +1,2 @@
+go test fuzz v1
+string("POST /login HTTP/1.0\r\n00000000000000:000\r\n\r\nusername")

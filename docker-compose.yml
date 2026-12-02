@@ -783,6 +783,7 @@ services:
     volumes:
       - ./configs/certs/dev/wotan:/etc/unheaded/tls:ro   # Phase 8: this service's cert, key and the CA
       - ./configs/trust.d/dev:/etc/unheaded/trust.d:ro   # ADR-103: every service's public key
+      - /etc/unheaded/auth:/etc/unheaded/auth:ro   # ADR-154: canary keys' hashes (AUTH_CANARY_FILE's default); a directory, so a new canary reaches the container
       - /var/log/unheaded/wotan:/var/log/unheaded:rw
       - ./configs/wotan.yaml:/etc/wotan/wotan.yaml:ro
     networks:
@@ -864,6 +865,7 @@ services:
       - ./configs/certs/dev/timeguru:/etc/unheaded/tls:ro   # Phase 8: this service's cert, key and the CA
       - ${WELL_TLS_DIR:-/etc/unheaded/well-tls}/ca.crt:/etc/unheaded/well-tls/ca.crt:ro   # The Well's CA, the certificate only
       - ./configs/trust.d/dev:/etc/unheaded/trust.d:ro   # ADR-103: every service's public key
+      - /etc/unheaded/auth:/etc/unheaded/auth:ro   # ADR-154: canary keys' hashes (AUTH_CANARY_FILE's default); a directory, so a new canary reaches the container
       - ./references:/references:ro
     ports:
       - "127.0.0.1:19000:19000"
@@ -938,6 +940,7 @@ services:
     volumes:
       - ./configs/certs/dev/akira:/etc/unheaded/tls:ro   # Phase 8: this service's cert, key and the CA
       - ./configs/trust.d/dev:/etc/unheaded/trust.d:ro   # ADR-103: every service's public key
+      - /etc/unheaded/auth:/etc/unheaded/auth:ro   # ADR-154: canary keys' hashes (AUTH_CANARY_FILE's default); a directory, so a new canary reaches the container
       - ./config/akira/akira.yaml:/etc/unheaded/akira.yaml:ro
       # S-IRON-GATE Phase 10: what the cert-expiry exec check reads. Each
       # listener's certificate file and the CA, never a key or a whole
@@ -1042,6 +1045,7 @@ services:
       - ./configs/certs/dev/dashboard-backend:/etc/unheaded/tls:ro   # Phase 8: this service's cert, key and the CA
       - ${WELL_TLS_DIR:-/etc/unheaded/well-tls}/ca.crt:/etc/unheaded/well-tls/ca.crt:ro   # The Well's CA, the certificate only
       - ./configs/trust.d/dev:/etc/unheaded/trust.d:ro   # ADR-103: every service's public key
+      - /etc/unheaded/auth:/etc/unheaded/auth:ro   # ADR-154: canary keys' hashes (AUTH_CANARY_FILE's default); a directory, so a new canary reaches the container
       - ./config/dashboard/services.txt:/etc/unheaded/services.txt:ro
       - /run/unheaded/modules:/run/unheaded/modules:ro   # pkg/modules (ADR-149)
       - /proc:/host/proc:ro
@@ -1145,6 +1149,7 @@ services:
       - ./configs/certs/dev/kanban-app:/etc/unheaded/tls:ro   # Phase 8: this service's cert, key and the CA
       - ${WELL_TLS_DIR:-/etc/unheaded/well-tls}/ca.crt:/etc/unheaded/well-tls/ca.crt:ro   # The Well's CA, the certificate only
       - ./configs/trust.d/dev:/etc/unheaded/trust.d:ro   # ADR-103: every service's public key
+      - /etc/unheaded/auth:/etc/unheaded/auth:ro   # ADR-154: canary keys' hashes (AUTH_CANARY_FILE's default); a directory, so a new canary reaches the container
       - /run/unheaded/modules:/run/unheaded/modules:ro   # pkg/modules (ADR-149)
     ports:
       - "127.0.0.1:20001:20001"
@@ -1223,6 +1228,7 @@ services:
     volumes:
       - ./configs/certs/dev/cuirass:/etc/unheaded/tls:ro   # Phase 8: this service's cert, key and the CA
       - ./configs/trust.d/dev:/etc/unheaded/trust.d:ro   # ADR-103: every service's public key
+      - /etc/unheaded/auth:/etc/unheaded/auth:ro   # ADR-154: canary keys' hashes (AUTH_CANARY_FILE's default); a directory, so a new canary reaches the container
       - cuirass-state:/var/lib/unheaded   # its own volume (owned 16740 from the image), not the host's whole /var/lib/unheaded
       - /var/log/unheaded/cuirass:/var/log/unheaded:rw
     networks:
@@ -1451,6 +1457,7 @@ services:
       - ${WELL_TLS_DIR:-/etc/unheaded/well-tls}/ca.crt:/etc/unheaded/well-tls/ca.crt:ro   # The Well's CA, the certificate only
       - ./configs/certs/dev/sword:/etc/unheaded/tls:ro   # Phase 8: this service's cert, key and the CA
       - ./configs/trust.d/dev:/etc/unheaded/trust.d:ro   # ADR-103: every service's public key
+      - /etc/unheaded/auth:/etc/unheaded/auth:ro   # ADR-154: canary keys' hashes (AUTH_CANARY_FILE's default); a directory, so a new canary reaches the container
       - sword-data:/data
       - ./observability/alerting/policy.yaml:/etc/unheaded/sword/policy.yaml:ro
     networks:

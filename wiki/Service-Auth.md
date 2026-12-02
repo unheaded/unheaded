@@ -199,6 +199,28 @@ All of them count a failure for 10 minutes. The numbers were 2 and 9 for the two
 - **What that test cannot see.** It reads the repository. A budget set in a host's env file (`/etc/unheaded/*.env`), a drop-in or a compose override is not counted: the sums are then the operator's to keep. It refuses an override in any shipped unit (`Environment=` in either spelling) or compose file. And it counts a binary once: two instances of one front on a host each spend the budget.
 - **The issuer's own two limits** are constants in `cmd/unheaded-auth/lockout.go`, not keys.
 
+## Canary keys
+
+A canary is a `uhk_` key nobody is ever given: a decoy plants it where an intruder looks (the web persona's `.env`, ADR-154, [[Tripwire]]). Every service refuses it exactly as it refuses a key nobody has (the same 401, the same body), so whoever holds it learns nothing; and it reports the use at once.
+
+| | |
+|---|---|
+| File | `AUTH_CANARY_FILE`, default `/etc/unheaded/auth/canary.sha256`: one lower-case hex SHA-256 a line, `#` comments; root-owned, 0644 |
+| Where it is checked | before every authenticator in `NewServiceChain`, so with any key store and with none; in any header, and in the query |
+| What a hit does | 401 as for an unknown key; `unheaded_auth_canary_used_total{service}` +1; an audit event `auth.canary_used` with the service, path, method and source address, never the key |
+| Missing file | no canaries; the service logs it once and starts |
+| Malformed file at start | the service refuses to start |
+| Changed file | picked up within 10 s, no restart; a rewrite that is malformed is logged and the last good set kept |
+
+Adding one: the decoy writes its key's hash beside the key (`/var/lib/unheaded/honeypot-persona/<name>/canary.sha256`); append that line to the host's file:
+
+```bash
+sudo install -d -m 755 /etc/unheaded/auth
+sudo sh -c 'cat /var/lib/unheaded/honeypot-persona/web/canary.sha256 >> /etc/unheaded/auth/canary.sha256'
+```
+
+A service whose own config is in a container needs the file mounted at the same path, or `AUTH_CANARY_FILE` pointing at it. The alert is `CanaryKeyUsed` (`monitoring/prometheus/rules/decoys.yml`), mailed at once.
+
 ## Replacing it with another IdP
 
 Any OIDC provider that signs with Ed25519 (EdDSA) and publishes discovery and a JWKS plugs in the same way: point `AUTH_OIDC_ISSUER_URL` at it and put the role names in a `roles` claim. Authentik or Keycloak would be new third-party services (own nologin account, pinned image, ADR-004 review).

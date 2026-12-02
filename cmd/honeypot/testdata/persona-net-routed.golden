@@ -1,0 +1,22 @@
+/usr/sbin/ip netns add hp-web
+/usr/sbin/ip link add hp4b5e57f6h type veth peer name hp4b5e57f6n netns hp-web
+/usr/sbin/ip link set hp4b5e57f6h up
+/usr/sbin/sysctl -qw net.ipv4.conf.hp4b5e57f6h.forwarding=1
+/usr/sbin/ip addr add 169.254.13.1/32 dev hp4b5e57f6h
+/usr/sbin/ip route add 10.99.13.3/32 dev hp4b5e57f6h
+/usr/sbin/ip -n hp-web link set lo up
+/usr/sbin/ip -n hp-web link set hp4b5e57f6n up
+/usr/sbin/ip -n hp-web addr add 10.99.13.3/32 dev hp4b5e57f6n
+/usr/sbin/ip -n hp-web route add 169.254.13.1 dev hp4b5e57f6n
+/usr/sbin/ip -n hp-web route add default via 169.254.13.1 dev hp4b5e57f6n
+/usr/sbin/ip -6 addr add fe80::1/64 dev hp4b5e57f6h nodad
+/usr/sbin/ip -6 route add fd00:dead:beef:13::3/128 dev hp4b5e57f6h
+/usr/sbin/ip -n hp-web -6 addr add fd00:dead:beef:13::3/128 dev hp4b5e57f6n nodad
+/usr/sbin/ip -n hp-web -6 route add default via fe80::1 dev hp4b5e57f6n
+/usr/sbin/ip netns exec hp-web /usr/sbin/sysctl -qw net.ipv4.ip_unprivileged_port_start=0
+/usr/sbin/ip netns exec hp-web /usr/sbin/nft -f /dev/stdin < egress.nft
+--- down
+/usr/sbin/ip route del 10.99.13.3/32 dev hp4b5e57f6h
+/usr/sbin/ip -6 route del fd00:dead:beef:13::3/128 dev hp4b5e57f6h
+/usr/sbin/ip link del hp4b5e57f6h
+/usr/sbin/ip netns del hp-web

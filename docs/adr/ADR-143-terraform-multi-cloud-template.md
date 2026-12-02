@@ -40,3 +40,7 @@ One repository, outside this one, that a person points at a cloud account or a h
 ## Decision
 
 None. Parked under ADR-112; opens when 1.0.0 is tagged.
+
+## Stevie, 2026-12-02
+
+Keep parked. If it is unparked, the tool is OpenTofu (MPL licence, open governance), not Terraform.

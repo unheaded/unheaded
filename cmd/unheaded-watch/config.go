@@ -23,13 +23,20 @@ var (
 	nameRE  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,23}$`) // an nft identifier with room for a prefix
 	rateRE  = regexp.MustCompile(`^[1-9][0-9]{0,5}/(second|minute|hour)$`)
 	ifaceRE = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,14}$`)
+	// A login name as useradd takes it; nft looks it up when the table loads.
+	accountRE = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 )
+
+const maxAccounts = 16
 
 // Flow is a protocol, its ports and, outbound, where to.
 type Flow struct {
 	Proto string   `yaml:"proto"` // tcp, udp or icmp (both ICMPs)
 	Ports []int    `yaml:"ports"`
 	To    []string `yaml:"to"` // addresses or prefixes; none means any
+	// Accounts, outbound only: the flow counts only when a socket of one of
+	// them starts it (nft meta skuid). None means any account.
+	Accounts []string `yaml:"accounts"`
 }
 
 // Peer is an expected neighbour.
@@ -51,26 +58,33 @@ type Window struct {
 	Default time.Duration `yaml:"default"`
 	Max     time.Duration `yaml:"max"`
 	OpenOn  []string      `yaml:"open_on"`
-	Out     []Flow        `yaml:"out"`
+	// Accounts whose flows the open window allows; none means any account.
+	Accounts []string `yaml:"accounts"`
+	Out      []Flow   `yaml:"out"`
 }
 
 // Config is /etc/unheaded/watch.yaml.
 type Config struct {
-	Mode       string        `yaml:"mode"`
-	Every      time.Duration `yaml:"every"`
-	LogRate    string        `yaml:"log_rate"`
-	Textfile   string        `yaml:"textfile"`
-	Interfaces []string      `yaml:"interfaces"`
-	Peers      []Peer        `yaml:"peers"`
-	Profiles   []Profile     `yaml:"profiles"`
-	Windows    []Window      `yaml:"windows"`
+	Mode    string        `yaml:"mode"`
+	Every   time.Duration `yaml:"every"`
+	LogRate string        `yaml:"log_rate"`
+	// LogAllowed logs each new flow a profile or a window allows, with its
+	// account (indicators to look back on). Peers and established flows are
+	// counted only.
+	LogAllowed bool      `yaml:"log_allowed"`
+	Textfile   string    `yaml:"textfile"`
+	Interfaces []string  `yaml:"interfaces"`
+	Peers      []Peer    `yaml:"peers"`
+	Profiles   []Profile `yaml:"profiles"`
+	Windows    []Window  `yaml:"windows"`
 }
 
 func defaults() Config {
 	tcp := []int{22, 179, 16671, 16699, 17000, 18000, 18001, 19001, 19002, 19003, 19012, 19100, 19120, 19150, 20000, 20001, 9100, 9110}
 	resolvers := []string{"10.10.20.252", "1.1.1.1", "8.8.8.8"}
+	canonical := []string{"185.125.188.0/22", "91.189.88.0/21", "2001:67c:1360::/48", "2001:67c:1560::/46", "2620:2d:4000::/44"}
 	return Config{
-		Mode: "learn", Every: 10 * time.Second, LogRate: "10/minute", Textfile: "/var/lib/unheaded/textfile/watch.prom", Interfaces: []string{},
+		Mode: "learn", Every: 10 * time.Second, LogRate: "10/minute", LogAllowed: true, Textfile: "/var/lib/unheaded/textfile/watch.prom", Interfaces: []string{},
 		Peers: []Peer{
 			{Name: "west-p2p", Address: "192.168.13.2", In: []Flow{{Proto: "tcp", Ports: tcp}, {Proto: "udp", Ports: []int{3784, 4784, 51820}}, {Proto: "icmp"}}},
 			{Name: "west-wg", Address: "fd00:dead:beef::1", In: []Flow{{Proto: "tcp", Ports: tcp}, {Proto: "udp", Ports: []int{3784, 4784}}, {Proto: "icmp"}}},
@@ -80,9 +94,15 @@ func defaults() Config {
 			{Name: "dns", Out: []Flow{{Proto: "udp", Ports: []int{53}, To: resolvers}, {Proto: "tcp", Ports: []int{53}, To: resolvers}}},
 			{Name: "ntp", Out: []Flow{{Proto: "udp", Ports: []int{123}}, {Proto: "tcp", Ports: []int{4460}}}},
 			{Name: "neighbors", Out: []Flow{{Proto: "icmp", To: []string{"ff02::/16"}}}},
+			// The KEV poller's own account (ADR-055); CISA's CDN moves.
+			{Name: "kev", Out: []Flow{{Proto: "tcp", Ports: []int{443}, Accounts: []string{"unheaded-kev-poller"}}}},
+			// Canonical's own networks (AS41231, RIPE, 2026-11-26): the release
+			// check at login, apt's metadata.
+			{Name: "canonical", Out: []Flow{{Proto: "tcp", Ports: []int{80, 443}, To: canonical}}},
 		},
 		Windows: []Window{
-			{Name: "apt", Default: 30 * time.Minute, Max: 2 * time.Hour, OpenOn: []string{"apt"},
+			// Stevie 2026-11-26 (R5): apt's own account, 10 minutes.
+			{Name: "apt", Default: 10 * time.Minute, Max: 2 * time.Hour, OpenOn: []string{"apt"}, Accounts: []string{"_apt"},
 				Out: []Flow{{Proto: "tcp", Ports: []int{80, 443}}, {Proto: "tcp", Ports: []int{18888}, To: []string{"192.168.13.2"}}}},
 			{Name: "fwupd", Default: 15 * time.Minute, Max: time.Hour, Out: []Flow{{Proto: "tcp", Ports: []int{443}}}},
 		},
@@ -140,6 +160,20 @@ func prefix(s string) (netip.Prefix, error) {
 	return p, nil
 }
 
+func checkAccounts(where string, as []string) error {
+	if len(as) > maxAccounts {
+		return fmt.Errorf("%s: more than %d accounts", where, maxAccounts)
+	}
+	seen := map[string]bool{}
+	for _, a := range as {
+		if !accountRE.MatchString(a) || seen[a] {
+			return fmt.Errorf("%s: account %q is not a login name, or given twice", where, a)
+		}
+		seen[a] = true
+	}
+	return nil
+}
+
 func checkFlows(where string, fl []Flow, icmp, to bool) error {
 	if len(fl) > 64 {
 		return fmt.Errorf("%s: more than 64 entries", where)
@@ -170,6 +204,12 @@ func checkFlows(where string, fl []Flow, icmp, to bool) error {
 		}
 		if !to && len(f.To) > 0 {
 			return fmt.Errorf("%s: to is only for outbound flows", w)
+		}
+		if !to && len(f.Accounts) > 0 {
+			return fmt.Errorf("%s: accounts are only for outbound flows", w)
+		}
+		if err := checkAccounts(w+".accounts", f.Accounts); err != nil {
+			return err
 		}
 		for _, s := range f.To {
 			if _, err := prefix(s); err != nil {
@@ -256,6 +296,14 @@ func (c Config) validate() error {
 		if err := checkFlows(where+".out", w.Out, false, true); err != nil {
 			return err
 		}
+		for j, f := range w.Out {
+			if len(f.Accounts) > 0 {
+				return fmt.Errorf("%s.out[%d]: a window's accounts are the window's, not a flow's", where, j)
+			}
+		}
+		if err := checkAccounts(where+".accounts", w.Accounts); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -276,7 +324,7 @@ func loadDecoys(path string) ([]int, error) {
 		return nil, fmt.Errorf("%s: larger than %d bytes", path, maxConfig)
 	}
 	var hp struct {
-		Decoys []struct {
+		Decoys *[]struct {
 			Port    int   `yaml:"port"`
 			Enabled *bool `yaml:"enabled"`
 		} `yaml:"decoys"`
@@ -284,17 +332,19 @@ func loadDecoys(path string) ([]int, error) {
 	if err := yaml.Unmarshal(b, &hp); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	var out []int
-	for _, d := range hp.Decoys {
+	// No decoys key: the honeypot runs its own defaults, which this cannot
+	// see. A list, even empty or all off (ADR-154 D3), says exactly which.
+	if hp.Decoys == nil {
+		return nil, fmt.Errorf("%s: no decoys key; the honeypot's defaults must be written out for the watch to know them", path)
+	}
+	out := []int{}
+	for _, d := range *hp.Decoys {
 		if d.Port < 1 || d.Port > 65535 {
 			return nil, fmt.Errorf("%s: port %d", path, d.Port)
 		}
 		if d.Enabled == nil || *d.Enabled {
 			out = append(out, d.Port)
 		}
-	}
-	if len(out) == 0 {
-		return nil, fmt.Errorf("%s: no decoys; its defaults must be written out for the watch to know them", path)
 	}
 	return out, nil
 }

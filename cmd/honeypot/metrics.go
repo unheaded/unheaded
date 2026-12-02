@@ -12,6 +12,17 @@ import (
 	"unheaded/pkg/metrics"
 )
 
+// Help texts shared by the host's decoys and the personas, whose counters
+// the honeypot re-exports in the same families (persona_relay.go).
+const (
+	helpConns          = "Connections to a decoy, counted when accepted, before a byte arrives."
+	helpRefused        = "Connections closed at once because a limit was reached. Each is also counted as a connection."
+	helpPersonaRefused = "Connections to a persona closed at once because a limit was reached. Each is also counted as a connection."
+	helpAuth           = "Login attempts against a decoy. The host's decoys let none in; a persona lets in only its bait (ADR-154)."
+	helpTaken          = "Logins a persona let in with the credentials it is baited with."
+	helpRead           = "Reads of a file a persona plants."
+)
+
 // authMethods are the SSH methods counted.
 var authMethods = []string{"password", "publickey", "keyboard-interactive"}
 
@@ -34,11 +45,11 @@ func newMeter(decoys []Decoy) *meter {
 	m := &meter{reg: metrics.NewRegistry(), conns: map[string]*metrics.Counter{}, bytes: map[string]*metrics.Counter{},
 		auth: map[string]map[string]*metrics.Counter{}, refused: map[string]*metrics.Counter{}, gauges: map[string]bool{}}
 	for _, r := range refusals {
-		m.refused[r] = metrics.NewCounter("unheaded_honeypot_refused_total", "Connections closed at once because a limit was reached. Each is also counted as a connection.", metrics.Labels{"reason": r})
+		m.refused[r] = metrics.NewCounter("unheaded_honeypot_refused_total", helpRefused, metrics.Labels{"reason": r})
 		m.reg.MustRegister(m.refused[r])
 	}
 	for _, d := range decoys {
-		m.conns[d.Name] = metrics.NewCounter("unheaded_honeypot_connections_total", "Connections to a decoy, counted when accepted, before a byte arrives.", metrics.Labels{"decoy": d.Name})
+		m.conns[d.Name] = metrics.NewCounter("unheaded_honeypot_connections_total", helpConns, metrics.Labels{"decoy": d.Name})
 		m.bytes[d.Name] = metrics.NewCounter("unheaded_honeypot_bytes_total", "Bytes a decoy read.", metrics.Labels{"decoy": d.Name})
 		m.reg.MustRegister(m.conns[d.Name])
 		m.reg.MustRegister(m.bytes[d.Name])
@@ -47,7 +58,7 @@ func newMeter(decoys []Decoy) *meter {
 		}
 		m.auth[d.Name] = map[string]*metrics.Counter{}
 		for _, a := range authMethods {
-			m.auth[d.Name][a] = metrics.NewCounter("unheaded_honeypot_auth_attempts_total", "Login attempts against a decoy; none succeeds.", metrics.Labels{"decoy": d.Name, "method": a})
+			m.auth[d.Name][a] = metrics.NewCounter("unheaded_honeypot_auth_attempts_total", helpAuth, metrics.Labels{"decoy": d.Name, "method": a})
 			m.reg.MustRegister(m.auth[d.Name][a])
 		}
 	}

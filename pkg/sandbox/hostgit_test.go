@@ -108,7 +108,9 @@ func TestHostGit_EnvironmentIsAnAllowlist(t *testing.T) {
 func TestHostGit_CommandLineConfigComesBeforeTheSubcommand(t *testing.T) {
 	cmd := HostGit(context.Background(), "/repo", "status", "--short")
 	got := strings.Join(cmd.Args, " ")
-	for _, want := range []string{"-c core.fsmonitor=false", "-c core.hooksPath=/dev/null", "-C /repo"} {
+	// maintenance and gc: no git left running, detached, on a .git a check
+	// could write, after the call returns.
+	for _, want := range []string{"-c core.fsmonitor=false", "-c core.hooksPath=/dev/null", "-c maintenance.auto=false", "-c gc.auto=0", "-C /repo"} {
 		if i := strings.Index(got, want); i < 0 || i > strings.Index(got, " status") {
 			t.Errorf("%q not before the subcommand in %q", want, got)
 		}

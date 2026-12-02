@@ -1,0 +1,72 @@
+# promtool test rules decoys_test.yml (from this directory)
+rule_files:
+  - ../decoys.yml
+evaluation_interval: 15s
+tests:
+  # A bait taken once: it fires for that decoy only, and resolves. Another
+  # decoy's counter at 0 stays quiet.
+  - interval: 15s
+    input_series:
+      - series: 'unheaded_honeypot_bait_taken_total{job="honeypot",host="east",decoy="bastion",bait="root-login"}'
+        values: '0x20 1x40'
+      - series: 'unheaded_honeypot_bait_taken_total{job="honeypot",host="east",decoy="router",bait="default-login"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: DecoyBaitTaken
+        exp_alerts: []
+      - eval_time: 5m30s
+        alertname: DecoyBaitTaken
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, host: east, decoy: bastion, bait: root-login}
+            exp_annotations:
+              summary: "Decoy bastion on east: someone logged in with its bait (root-login)"
+              description: "A persona let in the credentials it is baited with; what they type next is logged. journalctl -u unheaded-honeypot@bastion on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 10m
+        alertname: DecoyBaitTaken
+        exp_alerts: []
+  # R4: a read counted between the persona's start and the first scrape.
+  - interval: 15s
+    input_series:
+      - series: 'unheaded_honeypot_bait_read_total{job="honeypot",host="east",decoy="web",bait="env"}'
+        values: '_x20 1x40'
+      - series: 'unheaded_honeypot_bait_read_total{job="honeypot",host="east",decoy="web",bait="passwd"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 5m30s
+        alertname: DecoyBaitRead
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, host: east, decoy: web, bait: env}
+            exp_annotations:
+              summary: "Decoy web on east: a planted file was read (env)"
+              description: "Someone is going through a decoy's files. If the bait is env, they hold the canary key: watch for CanaryKeyUsed. journalctl -u unheaded-honeypot@web on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 10m
+        alertname: DecoyBaitRead
+        exp_alerts: []
+  # The canary's series only exists once used: its first sample is already 1.
+  # A service that never saw it has no series and no alert.
+  - interval: 15s
+    input_series:
+      - series: 'unheaded_auth_canary_used_total{job="kanban",host="west",service="kanban-app"}'
+        values: '_x20 1x40'
+      - series: 'unheaded_auth_canary_used_total{job="timeguru",host="west",service="timeguru"}'
+        values: '0x20 1x10 2x30'
+    alert_rule_test:
+      - eval_time: 5m30s
+        alertname: CanaryKeyUsed
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: kanban, host: west, service: kanban-app}
+            exp_annotations:
+              summary: "The canary key was presented to kanban-app on west"
+              description: "Nobody is ever given that key: whoever presented it took it from a decoy. It was refused like any unknown key. Where from: the auth.canary_used audit line of kanban-app (wiki/Service-Auth.md)."
+              runbook_url: "wiki/Service-Auth.md"
+          - exp_labels: {severity: critical, urgency: none, job: timeguru, host: west, service: timeguru}
+            exp_annotations:
+              summary: "The canary key was presented to timeguru on west"
+              description: "Nobody is ever given that key: whoever presented it took it from a decoy. It was refused like any unknown key. Where from: the auth.canary_used audit line of timeguru (wiki/Service-Auth.md)."
+              runbook_url: "wiki/Service-Auth.md"
+      - eval_time: 12m
+        alertname: CanaryKeyUsed
+        exp_alerts: []

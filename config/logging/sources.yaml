@@ -1576,6 +1576,24 @@ sources:
     owner: sentinel
     status: gap
     note: "D4: ships once vector-east is installed (Step 170); ADR-153"
+  - id: unit/unheaded-honeypot-persona
+    host: east
+    kind: journal-unit
+    match: unheaded-honeypot@.service
+    retention: audit
+    max_silence: n/a
+    canary: "none: excluded"
+    owner: sentinel
+    status: "excluded:unit file only, on feat/decoy-hosts; installed nowhere (ADR-154, built off 2026-12-01). Once a persona runs, its logins, typed commands and bait reads are audit records and ship with the honeypot's (D4: 90 days)"
+  - id: unit/unheaded-honeypot-net
+    host: east
+    kind: journal-unit
+    match: unheaded-honeypot-net@.service
+    retention: operational
+    max_silence: n/a
+    canary: "none: excluded"
+    owner: sentinel
+    status: "excluded:unit file only; installed nowhere (ADR-154). A oneshot that makes a persona's namespace: one line per start and stop, so no silence bound fits"
   - id: east/unheaded-watch-sample
     host: east
     kind: journal-unit

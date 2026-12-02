@@ -44,7 +44,9 @@ func newServer(c Config, log io.Writer) (*server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("state_dir: %w", err)
 	}
-	return &server{c: c, k: k, m: newMeter(c.active()), bySource: map[netip.Addr]int{}, conns: map[net.Conn]struct{}{},
+	m := newMeter(c.active())
+	m.relayPersonas(c, personaRunDir)
+	return &server{c: c, k: k, m: m, bySource: map[netip.Addr]int{}, conns: map[net.Conn]struct{}{},
 		log: zerolog.New(log).With().Timestamp().Str("service", "honeypot").Logger()}, nil
 }
 
@@ -96,6 +98,12 @@ func (s *server) listen(ctx context.Context) error {
 			s.m.decoyUp(d)
 		}
 	}
+	if len(s.up) == 0 && len(s.c.active()) == 0 {
+		// Every decoy on this host's own address is off (ADR-154 D3): /metrics
+		// still carries the personas' counters.
+		s.log.Info().Str("event", "no_decoys").Msg("no decoy is switched on; serving /metrics only")
+		return nil
+	}
 	if len(s.up) == 0 {
 		return errors.New("no decoy could listen")
 	}
@@ -126,6 +134,9 @@ func (s *server) serve(ctx context.Context) error {
 		}()
 	}
 	lw.Wait()
+	if len(s.listeners) == 0 { // no decoy on (ADR-154 D3): /metrics alone, until stopped
+		<-ctx.Done()
+	}
 	s.close()
 	s.wg.Wait()
 	return ctx.Err()

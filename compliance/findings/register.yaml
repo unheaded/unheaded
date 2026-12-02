@@ -672,6 +672,16 @@ findings:
     step: 6
     plan: never flip it (it would cut every container and the overlay); once the firewall has a default-deny FORWARD policy (step 6), accept it with that as the compensating control
 
+  - source: "host-sysctl:east:net.ipv4.conf.*.forwarding=0"
+    severity: low
+    class: sysctl
+    opened: 2026-12-02
+    exposure: east forwards IPv4 on its cable from west (enp2s0) and on each decoy machine's veth (ADR-154, routed behind west); net.ipv4.ip_forward and every other interface stay 0, so the ip_forward check alone passed while east forwarded
+    lockout: high
+    step: 6
+    accepted: {reason: "Stevie 2026-12-02: show it, then accept; the decoy machines are routed behind west (ADR-154 D2 A) and need it", compensating: "forwarding only on the interfaces that carry the decoys; each decoy's namespace drops every new outbound flow; any touch of a decoy pages at once", accepted_on: 2026-12-02, until: 2027-03-02}
+    plan: keep while the decoy machines run; turning them off removes /etc/sysctl.d/61-unheaded-personas.conf and the veths
+
   - source: "host-sysctl:west:net.ipv6.conf.all.forwarding=0"
     severity: low
     class: sysctl

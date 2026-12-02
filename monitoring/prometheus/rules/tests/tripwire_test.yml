@@ -1,0 +1,138 @@
+# promtool test rules tripwire_test.yml (from this directory)
+rule_files:
+  - ../tripwire.yml
+evaluation_interval: 15s
+tests:
+  # A counter that existed at 0 rises once: it fires, for that decoy only,
+  # and resolves.
+  - interval: 15s
+    input_series:
+      - series: 'unheaded_honeypot_connections_total{job="honeypot",host="east",decoy="ssh"}'
+        values: '0x20 1x40'
+      - series: 'unheaded_honeypot_connections_total{job="honeypot",host="east",decoy="smb"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 5m30s
+        alertname: HoneypotTouched
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, host: east, decoy: ssh}
+            exp_annotations:
+              summary: "Honeypot on east: decoy ssh was touched"
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 10m
+        alertname: HoneypotTouched
+        exp_alerts: []
+  # R4: the series appears already at 1.
+  - interval: 15s
+    input_series:
+      - series: 'unheaded_honeypot_connections_total{job="honeypot",host="east",decoy="ssh"}'
+        values: '_x20 1x40'
+      - series: 'unheaded_honeypot_auth_attempts_total{job="honeypot",host="east",decoy="ssh",method="password"}'
+        values: '_x20 1x40'
+    alert_rule_test:
+      - eval_time: 5m30s
+        alertname: HoneypotTouched
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, host: east, decoy: ssh}
+            exp_annotations:
+              summary: "Honeypot on east: decoy ssh was touched"
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 5m30s
+        alertname: HoneypotCredentialTried
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, host: east, decoy: ssh, method: password}
+            exp_annotations:
+              summary: "Honeypot on east: a password login was tried at decoy ssh"
+              description: "Who, the HMAC of what they typed, and whether a persona let its bait in: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 10m
+        alertname: HoneypotTouched
+        exp_alerts: []
+  # learn: nothing. alert: the same traffic fires. Expected classes never do.
+  - interval: 15s
+    input_series:
+      - series: 'unheaded_watch_packets_total{host="east",class="unexpected_out",direction="out"}'
+        values: '0x20 1x40'
+      - series: 'unheaded_watch_mode{host="east",mode="alert"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 5m30s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+  - interval: 15s
+    input_series:
+      - series: 'unheaded_watch_packets_total{host="east",class="probe_in",direction="in"}'
+        values: '0x20 1x40'
+      - series: 'unheaded_watch_packets_total{host="east",class="window:apt",direction="out"}'
+        values: '0x20 50x40'
+      - series: 'unheaded_watch_packets_total{host="east",class="profile:dns",direction="out"}'
+        values: '0x20 50x40'
+      - series: 'unheaded_watch_packets_total{host="east",class="peer",direction="in"}'
+        values: '0x20 50x40'
+      - series: 'unheaded_watch_packets_total{host="east",class="decoy",direction="in"}'
+        values: '0x20 50x40'
+      - series: 'unheaded_watch_mode{host="east",mode="alert"}'
+        values: '1x60'
+      - series: 'unheaded_watch_mode{host="east",mode="learn"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 5m30s
+        alertname: EastTrafficUnexpected
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, host: east, class: probe_in, direction: in}
+            exp_annotations:
+              summary: "east: traffic nothing allows (probe_in)"
+              description: "No peer, profile or open window covers it. Which: journalctl -k -g 'unheaded-watch: ' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 10m
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+  # The table goes.
+  - interval: 15s
+    input_series:
+      - series: 'unheaded_watch_table_present{host="east"}'
+        values: '1x20 0x40'
+    alert_rule_test:
+      - eval_time: 5m45s
+        alertname: TrafficWatchBlind
+        exp_alerts: []
+      - eval_time: 6m30s
+        alertname: TrafficWatchBlind
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, host: east}
+            exp_annotations:
+              summary: "east: the traffic watch's nft table is gone"
+              description: "It was loaded and is not. Someone with CAP_NET_ADMIN removed it, or the loader unit was stopped."
+              runbook_url: "wiki/Tripwire.md"
+  # A quiet sensor is a ticket after 5 minutes; a running one is nothing.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="honeypot",host="east"}'
+        values: '1x8 0x60'
+      - series: 'huginn_textfile_mtime_seconds{host="east",file="watch.prom"}'
+        values: '0+15x8 120x60'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: TrafficWatchStale
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: HoneypotDown
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, job: honeypot, host: east}
+            exp_annotations:
+              summary: "The honeypot on east has not answered for 5 minutes"
+              description: "systemctl status unheaded-honeypot on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 10m
+        alertname: TrafficWatchStale
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, host: east, file: watch.prom}
+            exp_annotations:
+              summary: "The traffic watch on east has written nothing for over a minute"
+              description: "systemctl status unheaded-watch-sample on east."
+              runbook_url: "wiki/Tripwire.md"
