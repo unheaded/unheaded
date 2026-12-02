@@ -822,3 +822,42 @@ func TestConfirmCmd_ForDaemonDeviceOff(t *testing.T) {
 		t.Fatalf("unreadable settings: %d %s %s", code, errs, r2.Status)
 	}
 }
+
+// Review 2026-12-02, L6: the screen says who signs and for which Kingdom,
+// and each value's size, lines and hash before the value; a call too long to
+// read at a terminal is not offered for signing.
+func TestConfirmCmd_ForDaemonScreen(t *testing.T) {
+	root := t.TempDir()
+	r := queued(t, root, "a.txt", "one\ntwo\n", time.Hour)
+	r.SourceService = "zhen-agentd"
+	withStore(t, r)
+	key, _ := approverKey(t)
+	t.Setenv(envApproverKey, key)
+	withDevice(t, approvaltest.Touch|approvaltest.PIN)
+	tty := &signTTY{answer: true}
+	withTTY(t, tty)
+	if code, out, errs := confirmRun("-for-daemon", "approve", testID); code != 0 {
+		t.Fatalf("%d %s %s", code, out, errs)
+	}
+	shown := tty.shown.String()
+	for _, want := range []string{`you sign as: "stevie@test"`, "kingdom:     kingdom-test-01", `"content": 8 bytes, 3 lines, sha256 `} {
+		if !strings.Contains(shown, want) {
+			t.Errorf("not shown: %q\n%s", want, shown)
+		}
+	}
+	if i, j := strings.Index(shown, "you sign as"), strings.Index(shown, "type "); i < 0 || j < i {
+		t.Error("the signer is not shown before the code")
+	}
+
+	big := queued(t, root, "b.txt", strings.Repeat("x\n", 40<<10), time.Hour)
+	big.SourceService = "zhen-agentd"
+	withStore(t, big)
+	tty2 := &signTTY{answer: true}
+	withTTY(t, tty2)
+	if code, _, errs := confirmRun("-for-daemon", "approve", testID); code == 0 || !strings.Contains(errs, "too long to read") || big.Status != "pending" {
+		t.Fatalf("a long call: %d %s %s", code, errs, big.Status)
+	}
+	if strings.Contains(tty2.shown.String(), "type ") {
+		t.Error("a code was offered for a call too long to read")
+	}
+}

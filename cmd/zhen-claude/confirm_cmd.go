@@ -5,6 +5,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -409,21 +411,28 @@ func confirmApproveSigned(ctx context.Context, store confirmStore, id string, st
 			return refuse("the security key is used at the console only; the row stays pending: %v", err)
 		}
 	}
-	tty, err := openTTY()
-	if err != nil {
-		return refuse("signing needs a terminal; the row stays pending: %v", err)
-	}
-	defer func() { _ = tty.Close() }()
-	// The root is the daemon's, so there is no diff to show: the call whole.
-	_, _ = io.WriteString(tty, describeSigned(r, p))
-	if err := claudebridge.TypedApproval(ctx, tty, champion.PendingConfirmTTL); err != nil {
-		return refuse("not approved, the row stays pending: %v", err)
+	// A call nobody can read whole at a terminal is not offered for
+	// signing (review 2026-12-02, L6).
+	if len(r.Call) > maxSignedCall {
+		return refuse("the call is %d bytes, too long to read at a terminal (%d at most); the row stays pending", len(r.Call), maxSignedCall)
 	}
 	deployment, err := loadDeployment()
 	if err != nil {
 		return refuse("this Kingdom's name: %v; the row stays pending", err)
 	}
 	by := confirmedBy()
+	tty, err := openTTY()
+	if err != nil {
+		return refuse("signing needs a terminal; the row stays pending: %v", err)
+	}
+	defer func() { _ = tty.Close() }()
+	// The root is the daemon's, so there is no diff to show: the call whole,
+	// after who signs and for which Kingdom.
+	_, _ = fmt.Fprintf(tty, "you sign as: %s\nkingdom:     %s\n", strconv.QuoteToASCII(by), deployment)
+	_, _ = io.WriteString(tty, describeSigned(r, p))
+	if err := claudebridge.TypedApproval(ctx, tty, champion.PendingConfirmTTL); err != nil {
+		return refuse("not approved, the row stays pending: %v", err)
+	}
 	at := time.Now().UTC().Truncate(time.Microsecond)
 	a := zhenapproval.Approval{ID: r.ID, SourceService: r.SourceService, EmittedBy: r.EmittedBy,
 		ProjectRoot: r.ProjectRoot, Tool: r.Tool, CallSHA256: r.CallSHA256, ApprovedBy: by, SignedAt: at, Deployment: deployment}
@@ -451,6 +460,10 @@ var loadDeployment = func() (string, error) { return zhenapproval.LoadDeployment
 
 var deviceRequired = func() (bool, error) { return zhenapproval.LoadDeviceRequired(zhenapproval.DefaultStartConfig) }
 
+// maxSignedCall bounds a call offered for signing at a terminal: what is
+// signed must be read, and 64 KiB is about 1,500 lines.
+const maxSignedCall = 64 << 10
+
 // describeSigned shows everything the signature covers. Every byte that is
 // not printable is escaped, so nothing in the call can redraw the terminal.
 func describeSigned(r claudebridge.QueuedCall, p champion.PendingCall) string {
@@ -463,12 +476,15 @@ func describeSigned(r claudebridge.QueuedCall, p champion.PendingCall) string {
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		fmt.Fprintf(&b, "%s:\n", strconv.QuoteToASCII(k))
 		v, ok := p.Args[k].(string)
 		if !ok {
 			raw, _ := json.Marshal(p.Args[k])
 			v = string(raw)
 		}
+		// Its size, lines and hash first: what is signed, even if the text
+		// is long (review 2026-12-02, L6).
+		sum := sha256.Sum256([]byte(v))
+		fmt.Fprintf(&b, "%s: %d bytes, %d lines, sha256 %s\n", strconv.QuoteToASCII(k), len(v), strings.Count(v, "\n")+1, hex.EncodeToString(sum[:]))
 		for _, line := range strings.Split(v, "\n") {
 			q := strconv.QuoteToASCII(line)
 			fmt.Fprintf(&b, "  | %s\n", q[1:len(q)-1])
