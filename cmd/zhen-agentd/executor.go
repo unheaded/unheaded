@@ -50,6 +50,7 @@ type executorFlags struct {
 	devices string
 	poll    time.Duration
 	maxAge  time.Duration
+	start   string // ADR-156's settings: per_action_device_signature
 }
 
 func registerExecutorFlags(fs *flag.FlagSet, f *executorFlags) {
@@ -58,6 +59,7 @@ func registerExecutorFlags(fs *flag.FlagSet, f *executorFlags) {
 	fs.StringVar(&f.devices, "confirm-device-keys", DefaultDeviceKeys, "with -confirm-execute: the public keys of the approver's security keys, one to a line; root's, as the approver key")
 	fs.DurationVar(&f.poll, "confirm-execute-poll", 10*time.Second, "with -confirm-execute: how often to look (1s..10m)")
 	fs.DurationVar(&f.maxAge, "confirm-max-age", 10*time.Minute, "with -confirm-execute: the oldest signature accepted (10s..1h)")
+	fs.StringVar(&f.start, "confirm-start-config", zhenapproval.DefaultStartConfig, "with -confirm-execute: ADR-156's settings, root's; per_action_device_signature: false lets an approval go without a security key's signature (missing: required)")
 }
 
 type executorStore interface {
@@ -116,12 +118,30 @@ func buildExecutor(f executorFlags, queue claudebridge.ConfirmQueue, root string
 	if err != nil {
 		return nil, err
 	}
-	devices, err := zhenapproval.LoadDeviceKeys(f.devices)
+	// ADR-156 S1: the per-action device signature is a setting, read from a
+	// root-owned file; anything but an explicit false is "required".
+	required, err := zhenapproval.LoadDeviceRequired(f.start)
 	if err != nil {
 		return nil, err
 	}
-	return &executor{store: store, approver: &zhenapproval.Approver{Key: key, Devices: devices}, root: root, maxAge: f.maxAge, poll: f.poll, now: time.Now, log: log,
-		newChampion: execChampion(root, actions, snaps), audit: ca, deviceMode: "required"}, nil
+	mode := "required"
+	var devices zhenapproval.DeviceKeys
+	if required {
+		if devices, err = zhenapproval.LoadDeviceKeys(f.devices); err != nil {
+			return nil, err
+		}
+	} else {
+		mode = "off"
+		// Keys that are enrolled still check a device signature that is there.
+		if _, statErr := os.Lstat(f.devices); statErr == nil {
+			if devices, err = zhenapproval.LoadDeviceKeys(f.devices); err != nil {
+				return nil, err
+			}
+		}
+	}
+	log.Info("executor: per-action device signature", "mode", mode, "settings", f.start)
+	return &executor{store: store, approver: &zhenapproval.Approver{Key: key, Devices: devices, DeviceOptional: !required}, root: root, maxAge: f.maxAge, poll: f.poll, now: time.Now, log: log,
+		newChampion: execChampion(root, actions, snaps), audit: ca, deviceMode: mode}, nil
 }
 
 // execChampion makes a Champion that can reach root and nothing else (its

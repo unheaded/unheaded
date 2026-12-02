@@ -225,7 +225,6 @@ refused "a row born signed" zh "INSERT INTO zhen_pending_confirmations (id, expi
 	VALUES ('${F}9', now() + interval '1 hour', 'zhen-claude', 'm', '/x', 'write_file', '{}', '$H64', 's', $SIG, now(), $DEV)"
 refused "a short signature" zh "$(appr ${F}1 "'\\x00'")"
 refused "a signature without its time" zh "$(appr ${F}1 "$SIG" NULL)"
-refused "a signature without the device's" zh "$(appr ${F}1 "$SIG" 'now()' NULL)"
 refused "the device's signature alone" zh "$(appr ${F}1 NULL NULL "$DEV")"
 refused "a device signature too short" zh "$(appr ${F}1 "$SIG" 'now()' "'\\x00'")"
 refused "a device signature too long" zh "$(appr ${F}1 "$SIG" 'now()' "decode(repeat('ef', 1025), 'hex')")"
@@ -248,6 +247,9 @@ ok "an unsigned approval still works" zh "$(setst ${F}2 approved)"
 refused "a claim of an unsigned approval" zh "$(claim ${F}2)"
 refused "a signature added later" zh "UPDATE zhen_pending_confirmations SET approval_sig = $SIG, approval_signed_at = now(), approval_device_sig = $DEV WHERE id = '${F}2'"
 ok "a second signed approval" zh "$(appr ${F}3)"
+# ADR-156 S1: with the per-action device signature off, the approver's alone.
+ok "a signature without the device's" zh "$(appr ${F}4 "$SIG" 'now()' NULL)"
+refused "a device signature added later" zh "UPDATE zhen_pending_confirmations SET approval_device_sig = $DEV WHERE id = '${F}4'"
 # Review 2026-12-02 L1: a signed row ends executed or failed only after the
 # executor's claim; a signature that does not hold ends it refused, unclaimed.
 refused "signed, unclaimed -> executed" zh "UPDATE zhen_pending_confirmations SET status = 'executed' WHERE id = '${F}3'"

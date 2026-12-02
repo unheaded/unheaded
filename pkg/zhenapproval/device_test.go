@@ -265,3 +265,74 @@ func FuzzVerifyDevice(f *testing.F) {
 		}
 	})
 }
+
+// ADR-156 S1 (Stevie 2026-11-27): the per-action device signature is a
+// setting. Off, the ML-DSA signature is still needed, and a device signature
+// that is there must still hold (review 2026-12-02, L4).
+func TestApproverDeviceOptional(t *testing.T) {
+	s, pub := keypair(t, 1)
+	a := sample()
+	d := approvaltest.New(t, ed, DeviceApplication)
+	sig, dev := mustSign(t, s, a), d.Sign(deviceMessage(t, a), Purpose, approvaltest.Touch|approvaltest.PIN)
+	off := &Approver{Key: pub, Devices: DeviceKeys{d.Public}, DeviceOptional: true}
+	if err := off.Verify(a, sig, nil, now, time.Minute); err != nil {
+		t.Fatalf("off, ML-DSA only: %v", err)
+	}
+	if err := off.Verify(a, sig, dev, now, time.Minute); err != nil {
+		t.Fatalf("off, both: %v", err)
+	}
+	other := approvaltest.New(t, ed, DeviceApplication)
+	for name, err := range map[string]error{
+		"off, no ML-DSA":            off.Verify(a, nil, dev, now, time.Minute),
+		"off, a broken device sig":  off.Verify(a, sig, []byte("junk"), now, time.Minute),
+		"off, another device's sig": off.Verify(a, sig, other.Sign(deviceMessage(t, a), Purpose, approvaltest.Touch|approvaltest.PIN), now, time.Minute),
+		"off, no devices, a sig":    (&Approver{Key: pub, DeviceOptional: true}).Verify(a, sig, dev, now, time.Minute),
+	} {
+		if err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// The setting is read from a root-owned file under the key files' rules;
+// missing, missing the key, or anything but an explicit false means required.
+func TestLoadDeviceRequired(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	uid := os.Getuid()
+	p := filepath.Join(dir, "start.yaml")
+	if req, err := loadDeviceRequired(p, uid, uid+1); err != nil || !req {
+		t.Fatalf("missing file: %v %v", req, err)
+	}
+	for src, want := range map[string]bool{
+		"min_keys: 2\n":                                     true,
+		"per_action_device_signature: true\n":               true,
+		"per_action_device_signature: false\nmin_keys: 2\n": false,
+	} {
+		_ = os.Remove(p)
+		if err := os.WriteFile(p, []byte(src), 0o444); err != nil {
+			t.Fatal(err)
+		}
+		if req, err := loadDeviceRequired(p, uid, uid+1); err != nil || req != want {
+			t.Errorf("%q: %v %v", src, req, err)
+		}
+	}
+	for _, bad := range []string{"per_action_device_signature: maybe\n", "per_action_device_signature: [\n"} {
+		_ = os.Remove(p)
+		if err := os.WriteFile(p, []byte(bad), 0o444); err != nil {
+			t.Fatal(err)
+		}
+		if req, err := loadDeviceRequired(p, uid, uid+1); err == nil || !req {
+			t.Errorf("%q: %v %v", bad, req, err)
+		}
+	}
+	// Someone else's file, or the daemon's own: refused, and required.
+	if req, err := loadDeviceRequired(p, uid+1, uid+2); err == nil || !req {
+		t.Errorf("another owner: %v %v", req, err)
+	}
+	if req, err := loadDeviceRequired(p, uid, uid); err == nil || !req {
+		t.Errorf("the daemon's own file: %v %v", req, err)
+	}
+}

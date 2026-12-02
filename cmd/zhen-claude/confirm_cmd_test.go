@@ -612,9 +612,18 @@ func withSign(t *testing.T, out []byte, err error) {
 	t.Cleanup(func() { deviceSign = prev })
 }
 
+// withDeviceMode sets ADR-156 S1's setting as the start settings would.
+func withDeviceMode(t *testing.T, required bool, err error) {
+	t.Helper()
+	prev := deviceRequired
+	deviceRequired = func() (bool, error) { return required, err }
+	t.Cleanup(func() { deviceRequired = prev })
+}
+
 // withDevice is a person at the console with a security key.
 func withDevice(t *testing.T, flags byte) *approvaltest.Device {
 	t.Helper()
+	withDeviceMode(t, true, nil)
 	d := approvaltest.New(t, ssh.KeyAlgoSKECDSA256, zhenapproval.DeviceApplication)
 	h := filepath.Join(t.TempDir(), "handle")
 	if err := os.WriteFile(h, []byte("not a real handle"), 0o600); err != nil {
@@ -768,5 +777,45 @@ func TestConfirmCmd_ForDaemonRefuses(t *testing.T) {
 				t.Fatalf("%d %s status %s", code, errs, r.Status)
 			}
 		})
+	}
+}
+
+// ADR-156 S1 off (review 2026-12-02, L4): the approver signs alone, at a
+// terminal, with no security key asked for; settings that cannot be read
+// mean the key is needed, and the row stays pending.
+func TestConfirmCmd_ForDaemonDeviceOff(t *testing.T) {
+	root := t.TempDir()
+	r := queued(t, root, "a.txt", "x", time.Hour)
+	r.SourceService = "zhen-agentd"
+	st := withStore(t, r)
+	key, pub := approverKey(t)
+	t.Setenv(envApproverKey, key)
+	t.Setenv(envDeviceKey, "")
+	withDeviceMode(t, false, nil)
+	tty := &signTTY{answer: true}
+	withTTY(t, tty)
+	code, out, errs := confirmRun("-for-daemon", "approve", testID)
+	if code != 0 || r.Status != "approved" {
+		t.Fatalf("%d %s %s", code, out, errs)
+	}
+	if len(st.dsigs[testID]) != 0 || strings.Contains(tty.shown.String(), "security key") {
+		t.Fatal("a security key was used with the setting off")
+	}
+	a := zhenapproval.Approval{ID: testID, SourceService: "zhen-agentd", EmittedBy: r.EmittedBy, ProjectRoot: root, Tool: "write_file",
+		CallSHA256: r.CallSHA256, ApprovedBy: "stevie@test", SignedAt: st.at}
+	if err := (&zhenapproval.Approver{Key: pub, DeviceOptional: true}).Verify(a, st.sigs[testID], nil, time.Now(), time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&zhenapproval.Approver{Key: pub}).Verify(a, st.sigs[testID], nil, time.Now(), time.Minute); err == nil {
+		t.Fatal("an executor that requires the key accepts it without one")
+	}
+
+	r2 := queued(t, root, "b.txt", "x", time.Hour)
+	r2.SourceService = "zhen-agentd"
+	withStore(t, r2)
+	withDeviceMode(t, true, errors.New("start.yaml: not root's"))
+	withTTY(t, &signTTY{answer: true})
+	if code, _, errs := confirmRun("-for-daemon", "approve", testID); code == 0 || !strings.Contains(errs, "start settings") || r2.Status != "pending" {
+		t.Fatalf("unreadable settings: %d %s %s", code, errs, r2.Status)
 	}
 }

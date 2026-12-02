@@ -50,7 +50,9 @@ ALTER TABLE zhen_pending_confirmations ADD CONSTRAINT zhen_pending_confirmations
     CHECK (status IN ('pending', 'approved', 'denied', 'expired', 'executed', 'failed', 'refused'));
 ALTER TABLE zhen_pending_confirmations ADD CONSTRAINT zhen_pending_confirmations_signed_check
     CHECK ((approval_sig IS NULL) = (approval_signed_at IS NULL)
-           AND (approval_sig IS NULL) = (approval_device_sig IS NULL)
+           -- a device signature only beside the approver's; the approver's alone is
+           -- allowed: per_action_device_signature may be off (ADR-156 S1).
+           AND (approval_device_sig IS NULL OR approval_sig IS NOT NULL)
            AND (approval_device_sig IS NULL OR octet_length(approval_device_sig) BETWEEN 64 AND 1024)
            AND (approval_sig IS NULL OR (octet_length(approval_sig) = 3309 AND status NOT IN ('pending', 'denied', 'expired')))
            AND (exec_claimed_at IS NULL OR approval_sig IS NOT NULL)) NOT VALID;

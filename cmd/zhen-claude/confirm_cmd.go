@@ -389,16 +389,25 @@ func confirmApproveSigned(ctx context.Context, store confirmStore, id string, st
 	if err != nil {
 		return refuse("%v", err)
 	}
-	dpath := strings.TrimSpace(os.Getenv(envDeviceKey))
-	if dpath == "" {
-		return refuse("%s is not set; the row stays pending", envDeviceKey)
-	}
-	device, err := loadDevice(dpath)
+	// ADR-156 S1: the security key signs each approval unless the
+	// root-owned settings turn it off; anything unreadable means it signs.
+	needDevice, err := deviceRequired()
 	if err != nil {
-		return refuse("%s: %v", envDeviceKey, err)
+		return refuse("the start settings: %v; the row stays pending", err)
 	}
-	if err := atConsole(ctx); err != nil {
-		return refuse("the security key is used at the console only; the row stays pending: %v", err)
+	var dpath string
+	var device zhenapproval.DeviceKeys
+	if needDevice {
+		dpath = strings.TrimSpace(os.Getenv(envDeviceKey))
+		if dpath == "" {
+			return refuse("%s is not set; the row stays pending", envDeviceKey)
+		}
+		if device, err = loadDevice(dpath); err != nil {
+			return refuse("%s: %v", envDeviceKey, err)
+		}
+		if err := atConsole(ctx); err != nil {
+			return refuse("the security key is used at the console only; the row stays pending: %v", err)
+		}
 	}
 	tty, err := openTTY()
 	if err != nil {
@@ -414,10 +423,12 @@ func confirmApproveSigned(ctx context.Context, store confirmStore, id string, st
 	at := time.Now().UTC().Truncate(time.Microsecond)
 	a := zhenapproval.Approval{ID: r.ID, SourceService: r.SourceService, EmittedBy: r.EmittedBy,
 		ProjectRoot: r.ProjectRoot, Tool: r.Tool, CallSHA256: r.CallSHA256, ApprovedBy: by, SignedAt: at}
-	_, _ = io.WriteString(tty, "now the security key: its PIN, then a touch\n")
-	dsig, err := signWithDevice(ctx, dpath, device, a, stderr)
-	if err != nil {
-		return refuse("the security key did not sign, the row stays pending: %v", err)
+	var dsig []byte
+	if needDevice {
+		_, _ = io.WriteString(tty, "now the security key: its PIN, then a touch\n")
+		if dsig, err = signWithDevice(ctx, dpath, device, a, stderr); err != nil {
+			return refuse("the security key did not sign, the row stays pending: %v", err)
+		}
 	}
 	sig, err := zhenapproval.Sign(signer, a)
 	if err != nil {
@@ -429,6 +440,10 @@ func confirmApproveSigned(ctx context.Context, store confirmStore, id string, st
 	_, _ = fmt.Fprintf(stdout, "%s approved and signed by %s; zhen-agentd runs it within minutes or not at all (zhen-claude confirm show %s)\n", id, by, id)
 	return 0
 }
+
+// deviceRequired reads per_action_device_signature (ADR-156 S1); a test
+// sets it.
+var deviceRequired = func() (bool, error) { return zhenapproval.LoadDeviceRequired(zhenapproval.DefaultStartConfig) }
 
 // describeSigned shows everything the signature covers. Every byte that is
 // not printable is escaped, so nothing in the call can redraw the terminal.

@@ -11,6 +11,8 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"gopkg.in/yaml.v3"
+	"os"
 	"strings"
 	"time"
 
@@ -127,13 +129,17 @@ func deviceType(t string) bool {
 	return t == ssh.KeyAlgoSKED25519 || t == ssh.KeyAlgoSKECDSA256
 }
 
-// Approver is what an executor trusts: both keys, and both must sign.
+// Approver is what an executor trusts: the approver's key, which always
+// signs, and the security keys, which sign too unless DeviceOptional.
 type Approver struct {
 	Key     *mldsa65.PublicKey
 	Devices DeviceKeys
+	// DeviceOptional: no per-action device signature is needed (ADR-156 S1,
+	// LoadDeviceRequired). One that is there must still hold.
+	DeviceOptional bool
 }
 
-// Verify checks both signatures over a, and the ML-DSA one's age.
+// Verify checks the signatures over a, and the ML-DSA one's age.
 func (p *Approver) Verify(a Approval, sig, deviceSig []byte, now time.Time, maxAge time.Duration) error {
 	if p == nil {
 		return errors.New("approval: no approver")
@@ -141,7 +147,43 @@ func (p *Approver) Verify(a Approval, sig, deviceSig []byte, now time.Time, maxA
 	if err := Verify(p.Key, a, sig, now, maxAge); err != nil {
 		return err
 	}
+	if p.DeviceOptional && len(deviceSig) == 0 {
+		return nil
+	}
 	return VerifyDevice(p.Devices, a, deviceSig)
+}
+
+// DefaultStartConfig holds ADR-156's settings, root's.
+const DefaultStartConfig = "/etc/unheaded/zhen/start.yaml"
+
+const maxStartConfig = 64 << 10
+
+// LoadDeviceRequired says whether every approval needs a security key's
+// signature too (ADR-156 S1: per_action_device_signature). The file is read
+// under LoadApproverKey's rules. No file, no key, or anything but an explicit
+// false is "required"; an error is "required" too, with the error.
+func LoadDeviceRequired(path string) (bool, error) {
+	return loadDeviceRequired(path, 0, geteuid())
+}
+
+func loadDeviceRequired(path string, owner, self int) (bool, error) {
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		return true, nil
+	}
+	b, err := readTrusted(path, owner, self, maxStartConfig)
+	if err != nil {
+		return true, err
+	}
+	if len(b) > maxStartConfig {
+		return true, fmt.Errorf("start settings: %s is too long", path)
+	}
+	var c struct {
+		PerActionDeviceSignature *bool `yaml:"per_action_device_signature"`
+	}
+	if err := yaml.Unmarshal(b, &c); err != nil {
+		return true, fmt.Errorf("start settings: %s: %w", path, err)
+	}
+	return c.PerActionDeviceSignature == nil || *c.PerActionDeviceSignature, nil
 }
 
 // ParseArmored takes the one "SSH SIGNATURE" block ssh-keygen prints.

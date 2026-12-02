@@ -452,7 +452,7 @@ func TestExecutorConfig(t *testing.T) {
 	if x, err := buildExecutor(executorFlags{}, nil, dir, nil, &execSnaps{}, "stderr", nil, log); x != nil || err != nil {
 		t.Fatalf("off: %v %v", x, err)
 	}
-	on := executorFlags{on: true, key: filepath.Join(dir, "absent.pub"), poll: 10 * time.Second, maxAge: 10 * time.Minute}
+	on := executorFlags{on: true, key: filepath.Join(dir, "absent.pub"), poll: 10 * time.Second, maxAge: 10 * time.Minute, start: filepath.Join(dir, "absent.yaml")}
 	q := claudebridge.SQLConfirmQueue{}
 	for name, f := range map[string]func() (*executor, error){
 		"no queue": func() (*executor, error) {
@@ -525,5 +525,23 @@ func TestExecutorAudits(t *testing.T) {
 	last := r.audit.recs[len(r.audit.recs)-1]
 	if last.Action != "exec_refused" || last.QueueID != idB || last.Reason == "" || r.store.rows[idB].Status != "refused" {
 		t.Fatalf("%+v %s", last, r.store.rows[idB].Status)
+	}
+}
+
+// ADR-156 S1 off: an approval with no device signature runs, a broken one
+// that is there does not, and the audit says the mode (review 2026-12-02, L4).
+func TestExecutorDeviceOff(t *testing.T) {
+	r := newExecRig(t)
+	r.x.approver.DeviceOptional, r.x.deviceMode = true, "off"
+	r.queue(idA, filepath.Join(r.root, "a.txt"), "x", r.sign, func(c *claudebridge.SignedCall) { c.DeviceSig = nil })
+	r.queue(idB, filepath.Join(r.root, "b.txt"), "x", r.sign, func(c *claudebridge.SignedCall) { c.DeviceSig = []byte("junk") })
+	r.x.tick(context.Background())
+	if r.store.rows[idA].Status != "executed" || r.store.rows[idB].Status != "refused" {
+		t.Fatalf("%s %s\n%s", r.store.rows[idA].Status, r.store.rows[idB].Status, r.log)
+	}
+	for _, rec := range r.audit.recs {
+		if rec.DeviceMode != "off" {
+			t.Fatalf("%+v", rec)
+		}
 	}
 }
