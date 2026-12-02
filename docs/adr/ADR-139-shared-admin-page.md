@@ -83,3 +83,10 @@ Asked how long a tracing grant may last (ADR-155, question T3), Stevie answered 
 - **Where it lives (Stevie was not sure):** recommendation, users, roles and directories in `unheaded-auth`, which already owns users (`cmd/unheaded-auth`, its users file); the page itself in the dashboard, which is already the logged-in front (`pkg/bff`). No new service.
 - **Trace data on disk** is new: the dashboard is a shared live view with no replay. Data kept for analysis is its own store and retention class, not a dashboard feature.
 - **Questions:** (9) the permission inventory: generated from the code (each admin API declares its permissions) or a hand-kept list? (10) Trace data on disk: which store (ClickHouse beside the logs, or files), and its retention class?
+
+## Stevie's answers to questions 9 and 10, 2026-12-02
+
+| # | Ruled |
+|---|---|
+| 9 | The permission inventory is generated from the code: each admin API declares its permissions, and a test refuses one that declares none |
+| 10 | Trace data on disk goes to ClickHouse, beside the logs; its retention is configurable, default 1 day |

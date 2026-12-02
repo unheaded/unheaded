@@ -28,7 +28,7 @@ A key's public half is not secret: anyone can hash two of them and post the resu
 |---|---|
 | `min_keys` | 2 |
 | `keys[]`: the enrolled public keys, each with `pin: true/false` | none; enrolment with Stevie |
-| `max_start` | 12 h (to settle) |
+| `max_start` | 4 h (Stevie 2026-12-02; configurable) |
 | `require: true/false` | true; false runs Zhen with no start grant, for a lab that has no keys |
 | `per_action_device_signature` (the executor, rulings 10a-10f) | **false** in this lab (S1); true where an environment demands it |
 
@@ -52,3 +52,7 @@ A key's public half is not secret: anyone can hash two of them and post the resu
 
 1. That `ssh-keygen -Y sign` drives a U2F-only key (the YubiKey 4) for `ecdsa-sk`: OpenSSH documents U2F support, untried here.
 2. `max_start`.
+
+## Stevie's answer, 2026-12-02
+
+`max_start`: "Configurable via file. Default to 4 hours." The setting is `max_start` in `/etc/unheaded/zhen/start.yaml`, default 4 h; a start that asks for longer is refused, not shortened. "Not established" 1 (the YubiKey 4 over U2F) is still to try, with Stevie present at enrolment.

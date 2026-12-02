@@ -59,4 +59,13 @@ This is the least-privilege pattern of temporary access: the tap exists only whi
 | T4 | stop and disable east's collector: done 2026-11-27 17:05Z; its scrape target removed (`711b8613`) |
 | T5 | follows: east's own identity comes with the build |
 
-Still open: the longest grant the settings page may set, and the key the dashboard signs grants with (its own, held by `dashboard-backend`).
+Open until 2026-12-02 (answered below): the longest grant the settings page may set, and the key the dashboard signs grants with.
+
+## Stevie's answers, 2026-12-02
+
+| # | Ruled |
+|---|---|
+| Longest grant | 24 h, renewable: the settings page may set an end time at most 24 h ahead; keeping it longer is a renewal |
+| The dashboard's key | its own key, held by `dashboard-backend` and enrolled in Wotan for `config.trace.*` only, "but also make sure no private keys are in Git repo": the key is made on the host (`unheaded-keygen`), never committed; checked 2026-12-02, no private key is tracked or in the history of any branch (`scripts/check-gitleaks.sh --history`: 41 known findings, none a key, none new) |
+
+Nothing is open now. Still no plan, no branch, no code.
