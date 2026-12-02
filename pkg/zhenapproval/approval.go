@@ -181,6 +181,9 @@ func readTrusted(path string, owner, self, max int) ([]byte, error) {
 	if err := trusted(filepath.Dir(path), owner, true); err != nil {
 		return nil, err
 	}
+	if err := trustedAncestors(filepath.Dir(path), owner); err != nil {
+		return nil, err
+	}
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0) // #nosec G304 -- operator-named key file, checked below
 	if err != nil {
 		return nil, fmt.Errorf("approver key: %w", err)
@@ -212,6 +215,36 @@ func trusted(path string, owner int, dir bool) error {
 		return fmt.Errorf("approver key: %s is not a directory", path)
 	}
 	return ownedBy(path, fi, owner)
+}
+
+// trustedAncestors checks every directory above dir up to "/" (review
+// 2026-12-02, L5): one that another account can write lets it rename the
+// path away and put its own key in its place. Each must be root's or owner's
+// and writable by nobody else, unless sticky (as /tmp is), where nobody can
+// rename an entry they do not own.
+func trustedAncestors(dir string, owner int) error {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return err
+	}
+	for d := filepath.Dir(abs); ; d = filepath.Dir(d) {
+		fi, err := os.Lstat(d)
+		if err != nil {
+			return fmt.Errorf("approver key: %w", err)
+		}
+		st, ok := fi.Sys().(*syscall.Stat_t)
+		switch {
+		case !ok || !fi.IsDir():
+			return fmt.Errorf("approver key: %s is not a directory", d)
+		case int(st.Uid) != 0 && int(st.Uid) != owner:
+			return fmt.Errorf("approver key: %s belongs to uid %d, not root or %d", d, st.Uid, owner)
+		case fi.Mode().Perm()&0o022 != 0 && fi.Mode()&os.ModeSticky == 0:
+			return fmt.Errorf("approver key: %s can be written by others", d)
+		}
+		if d == "/" || d == filepath.Dir(d) {
+			return nil
+		}
+	}
 }
 
 func ownedBy(path string, fi os.FileInfo, owner int) error {

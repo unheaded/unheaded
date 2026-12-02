@@ -264,3 +264,42 @@ func TestApprovalBindsTheDeployment(t *testing.T) {
 		t.Fatal("a missing file")
 	}
 }
+
+// Review 2026-12-02, L5: a directory above the key that someone else can
+// write lets them rename it away and put their own key in its place.
+func TestTrustedAncestors(t *testing.T) {
+	_, pub := keypair(t, 1)
+	base := t.TempDir() // under /tmp: sticky, so others cannot rename it
+	if err := os.Chmod(base, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mid := filepath.Join(base, "mid")
+	dir := filepath.Join(mid, "zhen")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(mid, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(dir, "approver.pub")
+	if err := os.WriteFile(p, pub.Bytes(), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	uid := os.Getuid()
+	if _, err := loadApproverKey(p, uid, uid+1); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(mid, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadApproverKey(p, uid, uid+1); err == nil {
+		t.Fatal("an ancestor anyone can write is trusted")
+	}
+	// Sticky, as /tmp is: an entry cannot be renamed by another account.
+	if err := os.Chmod(mid, 0o777|os.ModeSticky); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadApproverKey(p, uid, uid+1); err != nil {
+		t.Fatalf("a sticky ancestor: %v", err)
+	}
+}

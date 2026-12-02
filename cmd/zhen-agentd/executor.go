@@ -81,6 +81,7 @@ type executor struct {
 	newChampion func(id string) (*champion.Champion, error)
 	audit       claudebridge.ConfirmAuditor // every refusal, claim, run and failure (review 2026-12-02, M1)
 	deployment  string                      // the Kingdom every approval must name (review 2026-12-02, L2)
+	reload      func() (trust, error)       // nil in tests: the keys as set
 	deviceMode  string                      // "required" until ADR-156 S1's setting is built
 }
 
@@ -117,38 +118,56 @@ func buildExecutor(f executorFlags, queue claudebridge.ConfirmQueue, root string
 	if err := checkExecRoot(root, os.Geteuid()); err != nil {
 		return nil, err
 	}
-	key, err := zhenapproval.LoadApproverKey(f.key)
+	t, err := loadTrust(f)
 	if err != nil {
 		return nil, err
 	}
+	log.Info("executor: per-action device signature", "mode", t.mode, "settings", f.start)
+	return &executor{store: store, approver: t.approver, root: root, maxAge: f.maxAge, poll: f.poll, now: time.Now, log: log,
+		newChampion: execChampion(root, actions, snaps), audit: ca, deviceMode: t.mode, deployment: t.deployment,
+		reload: func() (trust, error) { return loadTrust(f) }}, nil
+}
+
+// trust is what the executor believes about who may approve: re-read at
+// every poll (review 2026-12-02, L5), so a key removed from its file stops
+// at the next one, not at the next restart.
+type trust struct {
+	approver   *zhenapproval.Approver
+	deployment string
+	mode       string
+}
+
+func loadTrust(f executorFlags) (trust, error) {
+	key, err := zhenapproval.LoadApproverKey(f.key)
+	if err != nil {
+		return trust{}, err
+	}
 	deployment, err := zhenapproval.LoadDeployment(f.deploy)
 	if err != nil {
-		return nil, err
+		return trust{}, err
 	}
 	// ADR-156 S1: the per-action device signature is a setting, read from a
 	// root-owned file; anything but an explicit false is "required".
 	required, err := zhenapproval.LoadDeviceRequired(f.start)
 	if err != nil {
-		return nil, err
+		return trust{}, err
 	}
 	mode := "required"
 	var devices zhenapproval.DeviceKeys
 	if required {
 		if devices, err = zhenapproval.LoadDeviceKeys(f.devices); err != nil {
-			return nil, err
+			return trust{}, err
 		}
 	} else {
 		mode = "off"
 		// Keys that are enrolled still check a device signature that is there.
 		if _, statErr := os.Lstat(f.devices); statErr == nil {
 			if devices, err = zhenapproval.LoadDeviceKeys(f.devices); err != nil {
-				return nil, err
+				return trust{}, err
 			}
 		}
 	}
-	log.Info("executor: per-action device signature", "mode", mode, "settings", f.start)
-	return &executor{store: store, approver: &zhenapproval.Approver{Key: key, Devices: devices, DeviceOptional: !required}, root: root, maxAge: f.maxAge, poll: f.poll, now: time.Now, log: log,
-		newChampion: execChampion(root, actions, snaps), audit: ca, deviceMode: mode, deployment: deployment}, nil
+	return trust{approver: &zhenapproval.Approver{Key: key, Devices: devices, DeviceOptional: !required}, deployment: deployment, mode: mode}, nil
 }
 
 // execChampion makes a Champion that can reach root and nothing else (its
@@ -206,6 +225,20 @@ var dsnUser = regexp.MustCompile(`(://)[^/@\s]*@`)
 func clean(err error) string { return dsnUser.ReplaceAllString(err.Error(), "${1}[redacted]@") }
 
 func (x *executor) tick(ctx context.Context) {
+	if x.reload != nil {
+		t, err := x.reload()
+		if err != nil {
+			// What it trusts cannot be read now: nothing runs, nothing is
+			// marked; the rows wait, and expire if this lasts.
+			x.log.Error("executor: keys or settings unreadable; nothing runs", "error", err.Error())
+			executorCalls.WithLabelValues("untrusted").Inc()
+			return
+		}
+		if t.mode != x.deviceMode {
+			x.log.Warn("executor: per-action device signature changed", "mode", t.mode)
+		}
+		x.approver, x.deployment, x.deviceMode = t.approver, t.deployment, t.mode
+	}
 	rows, err := x.store.SignedApprovals(ctx, executorSource, x.root, executorBatch)
 	if err != nil {
 		if ctx.Err() == nil {

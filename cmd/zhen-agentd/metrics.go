@@ -83,7 +83,7 @@ var (
 		prom.CounterOpts{
 			Namespace: "zhen_agentd",
 			Name:      "confirm_executed_total",
-			Help:      "Signed approvals the executor handled (-confirm-execute), by outcome (executed, failed, refused).",
+			Help:      "Signed approvals the executor handled (-confirm-execute), by outcome (executed, failed, refused; untrusted: a poll whose keys or settings could not be read).",
 		},
 		[]string{"outcome"},
 	)

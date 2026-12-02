@@ -562,3 +562,26 @@ func TestExecutorRefusesAnotherDeployment(t *testing.T) {
 		t.Fatal("ran")
 	}
 }
+
+// Review 2026-12-02, L5: what the executor trusts is read again at each poll.
+// A key removed from its file stops at the next poll; files it cannot read
+// stop everything, and no row is marked.
+func TestExecutorRereadsTrust(t *testing.T) {
+	r := newExecRig(t)
+	other, otherPub := signer(t, 2)
+	_ = other
+	r.x.reload = func() (trust, error) {
+		return trust{approver: &zhenapproval.Approver{Key: otherPub, Devices: zhenapproval.DeviceKeys{r.dev.Public}}, deployment: testDeployment, mode: "required"}, nil
+	}
+	r.queue(idA, filepath.Join(r.root, "a.txt"), "x", r.sign, nil)
+	r.x.tick(context.Background())
+	if r.store.rows[idA].Status != "refused" {
+		t.Fatalf("a key no longer in the file still signs: %s", r.store.rows[idA].Status)
+	}
+	r.x.reload = func() (trust, error) { return trust{}, errors.New("approver key: not root's") }
+	r.queue(idB, filepath.Join(r.root, "b.txt"), "x", r.sign, nil)
+	r.x.tick(context.Background())
+	if r.store.rows[idB].Status != "approved" || !strings.Contains(r.log.String(), "nothing runs") {
+		t.Fatalf("unreadable trust: %s\n%s", r.store.rows[idB].Status, r.log)
+	}
+}
