@@ -47,7 +47,8 @@ ALTER TABLE zhen_pending_confirmations ADD COLUMN exec_claimed_at TIMESTAMPTZ;
 -- (review 2026-12-02, M1).
 ALTER TABLE zhen_pending_confirmations DROP CONSTRAINT zhen_pending_confirmations_status_check;
 ALTER TABLE zhen_pending_confirmations ADD CONSTRAINT zhen_pending_confirmations_status_check
-    CHECK (status IN ('pending', 'approved', 'denied', 'expired', 'executed', 'failed', 'refused'));
+    CHECK (status IN ('pending', 'approved', 'denied', 'expired', 'executed', 'failed', 'refused')) NOT VALID;
+ALTER TABLE zhen_pending_confirmations VALIDATE CONSTRAINT zhen_pending_confirmations_status_check;
 ALTER TABLE zhen_pending_confirmations ADD CONSTRAINT zhen_pending_confirmations_signed_check
     CHECK ((approval_sig IS NULL) = (approval_signed_at IS NULL)
            -- a device signature only beside the approver's; the approver's alone is
@@ -73,6 +74,18 @@ BEGIN
         NEW.call := '{}'::jsonb;
         NEW.call_blanked_at := now();
         RETURN NEW;
+    END IF;
+    -- The executor's login (064) does two things and nothing else; a signed row's
+    -- claim and end are its alone (review 2026-12-02, L1).
+    IF current_user = 'app_zhen_exec' AND NOT (
+           (OLD.exec_claimed_at IS NULL AND NEW.exec_claimed_at IS NOT NULL)
+        OR (OLD.status = 'approved' AND OLD.approval_sig IS NOT NULL AND NEW.status IN ('executed', 'failed', 'refused'))) THEN
+        RAISE EXCEPTION 'zhen_pending_confirmations: app_zhen_exec claims and ends signed approvals, nothing else';
+    END IF;
+    IF current_user <> 'app_zhen_exec' AND OLD.approval_sig IS NOT NULL
+       AND ((OLD.exec_claimed_at IS NULL AND NEW.exec_claimed_at IS NOT NULL)
+            OR (OLD.status = 'approved' AND NEW.status IN ('executed', 'failed', 'refused'))) THEN
+        RAISE EXCEPTION 'zhen_pending_confirmations: only the executor (app_zhen_exec) claims or ends a signed approval';
     END IF;
     IF OLD.exec_claimed_at IS NULL AND NEW.exec_claimed_at IS NOT NULL THEN
         IF OLD.status <> 'approved' OR OLD.approval_sig IS NULL OR OLD.call_blanked_at IS NOT NULL THEN
@@ -123,4 +136,4 @@ BEGIN
     RETURN NEW;
 END $$ LANGUAGE plpgsql;
 
-GRANT UPDATE (approval_sig, approval_device_sig, approval_signed_at, exec_claimed_at) ON zhen_pending_confirmations TO app_zhen;
+GRANT UPDATE (approval_sig, approval_device_sig, approval_signed_at) ON zhen_pending_confirmations TO app_zhen;

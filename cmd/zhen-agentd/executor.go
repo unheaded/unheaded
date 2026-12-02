@@ -55,7 +55,7 @@ type executorFlags struct {
 }
 
 func registerExecutorFlags(fs *flag.FlagSet, f *executorFlags) {
-	fs.BoolVar(&f.on, "confirm-execute", false, "run file writes in -project-root that a person approved and signed (zhen-claude confirm -for-daemon approve); needs -confirm-queue and migration 062; off by default")
+	fs.BoolVar(&f.on, "confirm-execute", false, "run file writes in -project-root that a person approved and signed (zhen-claude confirm -for-daemon approve); reads and finishes rows only as its own Well login (WELL_ZHEN_EXEC_DSN, app_zhen_exec) and needs migration 062; off by default")
 	fs.StringVar(&f.key, "confirm-approver-key", DefaultApproverKey, "with -confirm-execute: the approver's ML-DSA-65 public key; it and its directory must be root's and writable by nobody else")
 	fs.StringVar(&f.devices, "confirm-device-keys", DefaultDeviceKeys, "with -confirm-execute: the public keys of the approver's security keys, one to a line; root's, as the approver key")
 	fs.DurationVar(&f.poll, "confirm-execute-poll", 10*time.Second, "with -confirm-execute: how often to look (1s..10m)")
@@ -107,7 +107,7 @@ func buildExecutor(f executorFlags, queue claudebridge.ConfirmQueue, root string
 	}
 	store, ok := queue.(executorStore)
 	if !ok {
-		return nil, errors.New("-confirm-execute needs -confirm-queue")
+		return nil, errors.New("-confirm-execute needs its own Well login (WELL_ZHEN_EXEC_DSN, app_zhen_exec)")
 	}
 	if f.poll < time.Second || f.poll > 10*time.Minute {
 		return nil, fmt.Errorf("-confirm-execute-poll %v is outside 1s..10m", f.poll)

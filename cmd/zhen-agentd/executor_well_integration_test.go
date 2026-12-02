@@ -26,19 +26,33 @@ import (
 )
 
 func TestWellConfirmExecutor_RoundTrip(t *testing.T) {
-	dsn := os.Getenv("WELL_TEST_ZHEN_DSN")
-	if dsn == "" {
-		t.Skip("WELL_TEST_ZHEN_DSN unset (run scripts/well/test-zhen-confirm.sh)")
+	dsn, xdsn := os.Getenv("WELL_TEST_ZHEN_DSN"), os.Getenv("WELL_TEST_ZHEN_EXEC_DSN")
+	if dsn == "" || xdsn == "" {
+		t.Skip("WELL_TEST_ZHEN_DSN or WELL_TEST_ZHEN_EXEC_DSN unset (run scripts/well/test-zhen-confirm.sh)")
 	}
 	db, err := sql.Open("postgres", dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
+	xdb, err := sql.Open("postgres", xdsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = xdb.Close() })
 	ctx := context.Background()
-	q := claudebridge.SQLConfirmQueue{DB: db}
+	// Review 2026-12-02, L1: the executor runs only as its own login, and
+	// Zhen's login can neither claim nor end a signed row.
+	if err := checkLogin(ctx, db, ExecRole); err == nil {
+		t.Fatal("app_zhen passed as the executor's login")
+	}
+	if err := checkLogin(ctx, xdb, ExecRole); err != nil {
+		t.Fatal(err)
+	}
+	q := claudebridge.SQLConfirmQueue{DB: db}   // Zhen: queues, approves
+	xq := claudebridge.SQLConfirmQueue{DB: xdb} // the executor: claims, ends
 	r := newExecRig(t)
-	r.x.store = q
+	r.x.store = xq
 	champ, err := champion.New(champion.Config{ProjectRoot: r.root}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -73,6 +87,12 @@ func TestWellConfirmExecutor_RoundTrip(t *testing.T) {
 	if err := q.ApproveSigned(ctx, row.ID, "stevie@test", sig, r.touch(sc, approvaltest.Touch|approvaltest.PIN), at); err != nil {
 		t.Fatal(err)
 	}
+	if err := q.Claim(ctx, row.ID); err == nil {
+		t.Fatal("app_zhen claimed a signed row")
+	}
+	if err := q.Finish(ctx, row.ID, "executed"); err == nil {
+		t.Fatal("app_zhen said a signed row ran")
+	}
 	r.x.tick(ctx)
 	if b, err := os.ReadFile(filepath.Join(r.root, "a.txt")); err != nil || string(b) != "é 1e3\n" {
 		t.Fatalf("%q %v\n%s", b, err, r.log)
@@ -80,7 +100,7 @@ func TestWellConfirmExecutor_RoundTrip(t *testing.T) {
 	if got, _ := q.Get(ctx, row.ID); got.Status != "executed" {
 		t.Fatal(got.Status)
 	}
-	if err := q.Claim(ctx, row.ID); err != claudebridge.ErrNotPending {
+	if err := xq.Claim(ctx, row.ID); err != claudebridge.ErrNotPending {
 		t.Fatalf("claimed twice: %v", err)
 	}
 	// What a stolen app_zhen login can do: approve with a signature it made up.

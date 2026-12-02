@@ -76,8 +76,10 @@ sa() { "${DOCKER[@]}" exec -i "$N" psql -X -q -At -v ON_ERROR_STOP=1 -U unheaded
 sq() { "${DOCKER[@]}" exec -i "$N" psql -X -q -At -v ON_ERROR_STOP=1 -U unheaded -d unheaded_zhen -c "$1"; }
 zh() { "${DOCKER[@]}" exec -i -e PGPASSWORD="$ZPW" "$N" psql -X -q -At -v ON_ERROR_STOP=1 -h 127.0.0.1 -U app_zhen -d unheaded_zhen -c "$1"; }
 own() { sq "SET ROLE well_zhen_owner; $1"; }
+zx() { "${DOCKER[@]}" exec -i -e PGPASSWORD="$ZPW" "$N" psql -X -q -At -v ON_ERROR_STOP=1 -h 127.0.0.1 -U app_zhen_exec -d unheaded_zhen -c "$1"; }
 # The password exists only inside this throwaway container.
 sq "ALTER ROLE app_zhen PASSWORD '$ZPW';" >/dev/null
+sq "ALTER ROLE app_zhen_exec PASSWORD '$ZPW';" >/dev/null
 
 fails=0
 pass() { echo "[PASS] $*"; }
@@ -238,13 +240,25 @@ refused "another device signature with its outcome" zh "UPDATE zhen_pending_conf
 refused "another signature with its outcome" zh "UPDATE zhen_pending_confirmations SET status = 'failed', approval_sig = decode(repeat('cd', 3309), 'hex') WHERE id = '${F}1'"
 refused "a claim that also finishes" zh "$(claim ${F}1 ", status = 'executed'")"
 refused "owner: a claim that also swaps the call" own "$(claim ${F}1 ", call = '{\"path\":\"/etc/passwd\"}'")"
-ok "a claim" zh "$(claim ${F}1)"
-refused "a second claim" zh "$(claim ${F}1)"
-refused "a claim undone" zh "UPDATE zhen_pending_confirmations SET exec_claimed_at = NULL WHERE id = '${F}1'"
-ok "claimed -> executed" zh "UPDATE zhen_pending_confirmations SET status = 'executed' WHERE id = '${F}1'"
-refused "a claim after the end" zh "$(claim ${F}1)"
+# Review 2026-12-02 L1: only the executor's own login claims and ends a
+# signed approval, and it does nothing else.
+refused "app_zhen claims" zh "$(claim ${F}1)"
+refused "the owner claims" own "$(claim ${F}1)"
+refused "the executor's claim that also finishes" zx "$(claim ${F}1 ", status = 'executed'")"
+ok "a claim" zx "$(claim ${F}1)"
+refused "a second claim" zx "$(claim ${F}1)"
+refused "a claim undone" zx "UPDATE zhen_pending_confirmations SET exec_claimed_at = NULL WHERE id = '${F}1'"
+refused "app_zhen: claimed -> executed" zh "UPDATE zhen_pending_confirmations SET status = 'executed' WHERE id = '${F}1'"
+refused "app_zhen: claimed -> failed" zh "UPDATE zhen_pending_confirmations SET status = 'failed' WHERE id = '${F}1'"
+ok "claimed -> executed" zx "UPDATE zhen_pending_confirmations SET status = 'executed' WHERE id = '${F}1'"
+refused "a claim after the end" zx "$(claim ${F}1)"
 ok "an unsigned approval still works" zh "$(setst ${F}2 approved)"
-refused "a claim of an unsigned approval" zh "$(claim ${F}2)"
+refused "a claim of an unsigned approval" zx "$(claim ${F}2)"
+refused "the executor ends an unsigned approval" zx "UPDATE zhen_pending_confirmations SET status = 'executed' WHERE id = '${F}2'"
+refused "the executor decides a pending row" zx "UPDATE zhen_pending_confirmations SET status = 'denied' WHERE id = '${F}6'"
+refused "the executor signs" zx "$(appr ${F}6)"
+refused "the executor inserts" zx "$(row ${F}8)"
+refused "the executor deletes" zx "DELETE FROM zhen_pending_confirmations WHERE id = '${F}6'"
 refused "a signature added later" zh "UPDATE zhen_pending_confirmations SET approval_sig = $SIG, approval_signed_at = now(), approval_device_sig = $DEV WHERE id = '${F}2'"
 ok "a second signed approval" zh "$(appr ${F}3)"
 # ADR-156 S1: with the per-action device signature off, the approver's alone.
@@ -252,19 +266,21 @@ ok "a signature without the device's" zh "$(appr ${F}4 "$SIG" 'now()' NULL)"
 refused "a device signature added later" zh "UPDATE zhen_pending_confirmations SET approval_device_sig = $DEV WHERE id = '${F}4'"
 # Review 2026-12-02 L1: a signed row ends executed or failed only after the
 # executor's claim; a signature that does not hold ends it refused, unclaimed.
-refused "signed, unclaimed -> executed" zh "UPDATE zhen_pending_confirmations SET status = 'executed' WHERE id = '${F}3'"
-refused "signed, unclaimed -> failed" zh "UPDATE zhen_pending_confirmations SET status = 'failed' WHERE id = '${F}3'"
-ok "signed, unclaimed -> refused" zh "UPDATE zhen_pending_confirmations SET status = 'refused' WHERE id = '${F}3'"
-refused "refused -> executed" zh "UPDATE zhen_pending_confirmations SET status = 'executed' WHERE id = '${F}3'"
+refused "signed, unclaimed -> executed" zx "UPDATE zhen_pending_confirmations SET status = 'executed' WHERE id = '${F}3'"
+refused "signed, unclaimed -> failed" zx "UPDATE zhen_pending_confirmations SET status = 'failed' WHERE id = '${F}3'"
+refused "app_zhen: signed, unclaimed -> refused" zh "UPDATE zhen_pending_confirmations SET status = 'refused' WHERE id = '${F}3'"
+ok "signed, unclaimed -> refused" zx "UPDATE zhen_pending_confirmations SET status = 'refused' WHERE id = '${F}3'"
+refused "refused -> executed" zx "UPDATE zhen_pending_confirmations SET status = 'executed' WHERE id = '${F}3'"
 ok "a third signed approval" zh "$(appr ${F}5)"
-ok "its claim" zh "$(claim ${F}5)"
-refused "claimed -> refused" zh "UPDATE zhen_pending_confirmations SET status = 'refused' WHERE id = '${F}5'"
-ok "claimed -> failed" zh "UPDATE zhen_pending_confirmations SET status = 'failed' WHERE id = '${F}5'"
+ok "its claim" zx "$(claim ${F}5)"
+refused "claimed -> refused" zx "UPDATE zhen_pending_confirmations SET status = 'refused' WHERE id = '${F}5'"
+ok "claimed -> failed" zx "UPDATE zhen_pending_confirmations SET status = 'failed' WHERE id = '${F}5'"
 refused "an unsigned approval -> refused" zh "$(setst ${F}6 approved); UPDATE zhen_pending_confirmations SET status = 'refused' WHERE id = '${F}6'"
 
 # 10. The Go queue store against this server.
 if ((GO)); then
 	export WELL_TEST_ZHEN_DSN="postgres://app_zhen:$ZPW@127.0.0.1:$PORT/unheaded_zhen?sslmode=disable"
+	export WELL_TEST_ZHEN_EXEC_DSN="postgres://app_zhen_exec:$ZPW@127.0.0.1:$PORT/unheaded_zhen?sslmode=disable"
 	if (cd "$R" && go test -count=1 -tags wellint ./pkg/claudebridge/ -run WellConfirm -v >"$TMP/go.out" 2>&1) && ! grep -q -- '--- SKIP' "$TMP/go.out"; then
 		pass "go test -tags wellint ./pkg/claudebridge -run WellConfirm"
 	else
@@ -287,7 +303,7 @@ if ((GO)); then
 	else
 		fail "teach queue round trip"; tail -25 "$TMP/go2.out" | sed 's/^/    /'
 	fi
-	unset WELL_TEST_ZHEN_DSN
+	unset WELL_TEST_ZHEN_DSN WELL_TEST_ZHEN_EXEC_DSN
 fi
 
 if ((fails > 0)); then echo "$fails check(s) failed"; exit 1; fi

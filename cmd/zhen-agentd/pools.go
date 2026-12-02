@@ -46,6 +46,46 @@ type wellPools struct {
 	overnight bool // set by main before any pool opens
 	zhenDB    *sql.DB
 	board     *sql.DB
+	execDB    *sql.DB
+}
+
+// ExecRole is the executor's own login (migration 062; review 2026-12-02,
+// L1): the only one that claims and ends a signed approval.
+const ExecRole = "app_zhen_exec"
+
+// execPool is the executor's one connection, WELL_ZHEN_EXEC_DSN, as
+// app_zhen_exec and nobody else: the executor refuses to start on any
+// other login, so it never runs with Zhen's wider grants.
+func (p *wellPools) execPool(ctx context.Context) (*sql.DB, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.execDB != nil {
+		return p.execDB, nil
+	}
+	db, err := p.open(ctx, "WELL_ZHEN_EXEC_DSN", "unheaded_zhen", "-confirm-execute", 1)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkLogin(ctx, db, ExecRole); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	p.execDB = db
+	return db, nil
+}
+
+// checkLogin refuses a pool whose login is not want.
+func checkLogin(ctx context.Context, db *sql.DB, want string) error {
+	qctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var who string
+	if err := db.QueryRowContext(qctx, "SELECT current_user").Scan(&who); err != nil {
+		return fmt.Errorf("-confirm-execute: who is WELL_ZHEN_EXEC_DSN: %w", err)
+	}
+	if who != want {
+		return fmt.Errorf("-confirm-execute: WELL_ZHEN_EXEC_DSN logs in as %q; the executor runs only as %s", who, want)
+	}
+	return nil
 }
 
 // caps is {Zhen pool, board pool}.
@@ -91,7 +131,7 @@ func (p *wellPools) boardPool(ctx context.Context, what string) (*sql.DB, error)
 func (p *wellPools) open(ctx context.Context, env, dbname, what string, max int) (*sql.DB, error) {
 	dsn := strings.TrimSpace(p.getenv(env))
 	if dsn == "" {
-		return nil, fmt.Errorf("%s needs %s (%s as app_zhen)", what, env, dbname)
+		return nil, fmt.Errorf("%s needs %s (%s)", what, env, dbname)
 	}
 	warnIfInsecureDSN(dsn)
 	db, err := sql.Open("postgres", dsn)
@@ -121,5 +161,9 @@ func (p *wellPools) close() {
 	if p.board != nil {
 		_ = p.board.Close()
 		p.board = nil
+	}
+	if p.execDB != nil {
+		_ = p.execDB.Close()
+		p.execDB = nil
 	}
 }
