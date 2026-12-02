@@ -129,6 +129,7 @@ cmd/zhen-agentd/overnight.go 1
 cmd/zhen-agentd/scheduler.go 2
 cmd/zhen-agentd/worker_hostile_test.go 1
 cmd/zhen-claude/config.go 1
+cmd/zhen-claude/confirm_device.go 2
 cmd/zhen-claude/route_test.go 1
 cmd/zhen-cli/apikey.go 1
 cmd/zhen-cli/lineedit.go 1

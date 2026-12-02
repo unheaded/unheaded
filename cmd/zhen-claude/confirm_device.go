@@ -38,7 +38,7 @@ const (
 var deviceSign = func(ctx context.Context, path string, msg []byte, stderr io.Writer) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, deviceTimeout)
 	defer cancel()
-	c := exec.CommandContext(ctx, sshKeygen, "-Y", "sign", "-n", zhenapproval.Purpose, "-f", path) // #nosec G204 -- a fixed program; path is absolute, checked by loadDevice
+	c := exec.CommandContext(ctx, sshKeygen, "-Y", "sign", "-n", zhenapproval.Purpose, "-f", path) // #nosec G204 -- a fixed absolute program; path is absolute, checked by loadDevice
 	// No agent and no askpass: the prompt is on this terminal or nowhere.
 	c.Env = []string{"PATH=/usr/bin:/bin", "LC_ALL=C", "SSH_ASKPASS_REQUIRE=never", "HOME=" + os.Getenv("HOME"), "TERM=" + os.Getenv("TERM")}
 	c.Stdin = bytes.NewReader(msg)
@@ -73,7 +73,7 @@ func loadDevice(path string) (zhenapproval.DeviceKeys, error) {
 	if !fi.Mode().IsRegular() || fi.Mode().Perm()&0o077 != 0 {
 		return nil, fmt.Errorf("%s must be a regular file that only its owner can read", path)
 	}
-	b, err := os.ReadFile(path + ".pub") // #nosec G304 -- the operator names the file; a public key
+	b, err := os.ReadFile(filepath.Clean(path + ".pub"))
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +121,7 @@ var sessionID = func() (string, error) {
 var sessionProps = func(ctx context.Context, id string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	b, err := exec.CommandContext(ctx, loginctl, "show-session", "--property=Remote", "--property=Seat", id).Output() // #nosec G204 -- a fixed program; id is digits
+	b, err := exec.CommandContext(ctx, loginctl, "show-session", "--property=Remote", "--property=Seat", id).Output() // #nosec G204 -- a fixed absolute program; id is digits (sessionID)
 	return string(b), err
 }
 

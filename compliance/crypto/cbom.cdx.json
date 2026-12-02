@@ -4121,7 +4121,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/zhenapproval/approval.go:24:sig-import",
+      "bom-ref": "pkg/zhenapproval/approval.go:26:sig-import",
       "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -4158,7 +4158,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/zhenapproval/approval.go:24"
+          "value": "pkg/zhenapproval/approval.go:26"
         }
       ]
     },
@@ -4283,7 +4283,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/zhenapproval/device.go:17:sig-import",
+      "bom-ref": "pkg/zhenapproval/device.go:19:sig-import",
       "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -4320,13 +4320,13 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/zhenapproval/device.go:17"
+          "value": "pkg/zhenapproval/device.go:19"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/zhenapproval/device.go:18:ssh-library",
+      "bom-ref": "pkg/zhenapproval/device.go:20:ssh-library",
       "name": "SSH (golang.org/x/crypto/ssh)",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -4361,7 +4361,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/zhenapproval/device.go:18"
+          "value": "pkg/zhenapproval/device.go:20"
         }
       ]
     },

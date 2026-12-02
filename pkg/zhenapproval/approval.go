@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -84,7 +85,7 @@ func (a Approval) check() error {
 		return errors.New("approval: bad project root")
 	case !short(a.SourceService, 64) || !short(a.EmittedBy, 256) || !short(a.ApprovedBy, 256):
 		return errors.New("approval: a name is empty or too long")
-	case a.SignedAt.IsZero() || !a.SignedAt.Equal(a.SignedAt.Truncate(time.Microsecond)):
+	case a.SignedAt.IsZero() || a.SignedAt.UnixMicro() < 0 || !a.SignedAt.Equal(a.SignedAt.Truncate(time.Microsecond)):
 		return errors.New("approval: the time is missing or not in whole microseconds")
 	}
 	return nil
@@ -95,10 +96,18 @@ func (a Approval) check() error {
 func (a Approval) message() []byte {
 	var b []byte
 	for _, f := range []string{a.ID, a.SourceService, a.EmittedBy, a.ProjectRoot, a.Tool, a.CallSHA256, a.ApprovedBy, a.Deployment} {
-		b = binary.BigEndian.AppendUint32(b, uint32(len(f))) // #nosec G115 -- check bounds every field
+		n := len(f)
+		if n > math.MaxUint32 {
+			panic("approval: a field over 4 GiB") // check bounds every field at 4096
+		}
+		b = binary.BigEndian.AppendUint32(b, uint32(n))
 		b = append(b, f...)
 	}
-	return binary.BigEndian.AppendUint64(b, uint64(a.SignedAt.UnixMicro())) // #nosec G115 -- bit pattern, compared for equality only
+	us := a.SignedAt.UnixMicro()
+	if us < 0 {
+		panic("approval: a time before 1970") // check refuses one
+	}
+	return binary.BigEndian.AppendUint64(b, uint64(us))
 }
 
 // Sign signs a.
@@ -184,7 +193,7 @@ func readTrusted(path string, owner, self, max int) ([]byte, error) {
 	if err := trustedAncestors(filepath.Dir(path), owner); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0) // #nosec G304 -- operator-named key file, checked below
+	f, err := os.OpenFile(filepath.Clean(path), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, fmt.Errorf("approver key: %w", err)
 	}
