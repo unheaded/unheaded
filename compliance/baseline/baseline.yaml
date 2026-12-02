@@ -407,6 +407,7 @@ sources:
   - {kind: host-sysctl, ref: "east:kernel.randomize_va_space=2"}
   - {kind: host-sysctl, ref: "east:kernel.unprivileged_bpf_disabled>=1"}
   - {kind: host-sysctl, ref: "east:kernel.yama.ptrace_scope>=1"}
+  - {kind: host-sysctl, ref: "east:net.ipv4.conf.*.forwarding=0"}
   - {kind: host-sysctl, ref: "east:net.ipv4.conf.all.accept_redirects=0"}
   - {kind: host-sysctl, ref: "east:net.ipv4.conf.all.accept_source_route=0"}
   - {kind: host-sysctl, ref: "east:net.ipv4.conf.all.log_martians=1"}
