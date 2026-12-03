@@ -88,6 +88,26 @@ scrape_configs:
       - targets: ['[fd00:dead:beef::1]:8428']
         labels: {host: west}
 
+  # The jobs only VictoriaMetrics scrapes (config/victoria/scrape.yml),
+  # federated from it so every rule sees their series: before this a rule on
+  # the board's, Akira's, timeguru's or the wiki's series could never fire
+  # (decoy drill 2026-12-03: the canary presented to the board was counted
+  # and CanaryKeyUsed stayed silent). The match is generated; a job added to
+  # VictoriaMetrics alone joins it or fails scripts/check-prometheus-rules.sh.
+  - job_name: victoria-federate
+    honor_labels: true
+    metrics_path: /federate
+    # BEGIN federate-jobs (scripts/gen-prom-keep-list.py; do not edit)
+    params:
+      'match[]': ['{job=~"akira|kanban-app|logstore-writer|timeguru|wiki-server"}']
+    # END federate-jobs
+    # BEGIN rule-series (scripts/gen-prom-keep-list.py; do not edit)
+    metric_relabel_configs: *rule_series
+    # END rule-series
+    static_configs:
+      - targets: ['[fd00:dead:beef::1]:8428']
+        labels: {host: west}
+
   # Four jobs left this file on 2026-11-11 (ADR-117): frr_exporter,
   # bird_exporter, routing_health and doom_services (23 targets on the old
   # 16666-16689 port block). Nothing listens on any of them on either host
