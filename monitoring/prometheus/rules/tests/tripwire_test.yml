@@ -7,6 +7,8 @@ tests:
   # and resolves.
   - interval: 15s
     input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x120'
       - series: 'unheaded_honeypot_connections_total{job="honeypot",host="east",decoy="ssh"}'
         values: '0x20 1x40'
       - series: 'unheaded_honeypot_connections_total{job="honeypot",host="east",decoy="smb"}'
@@ -29,6 +31,8 @@ tests:
   # R4: the series appears already at 1.
   - interval: 15s
     input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x120'
       - series: 'unheaded_honeypot_connections_total{job="honeypot",host="east",decoy="ssh"}'
         values: '_x20 1x40'
       - series: 'unheaded_honeypot_auth_attempts_total{job="honeypot",host="east",decoy="ssh",method="password"}'
@@ -56,6 +60,8 @@ tests:
   # learn: nothing. alert: the same traffic fires. Expected classes never do.
   - interval: 15s
     input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x120'
       - series: 'unheaded_watch_packets_total{host="east",class="unexpected_out",direction="out"}'
         values: '0x20 1x40'
       - series: 'unheaded_watch_mode{host="east",mode="alert"}'
@@ -66,6 +72,8 @@ tests:
         exp_alerts: []
   - interval: 15s
     input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x120'
       - series: 'unheaded_watch_packets_total{host="east",class="probe_in",direction="in"}'
         values: '0x20 1x40'
       - series: 'unheaded_watch_packets_total{host="east",class="window:apt",direction="out"}'
@@ -95,6 +103,8 @@ tests:
   # The table goes.
   - interval: 15s
     input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x120'
       - series: 'unheaded_watch_table_present{host="east"}'
         values: '1x20 0x40'
     alert_rule_test:
@@ -112,6 +122,8 @@ tests:
   # A quiet sensor is a ticket after 5 minutes; a running one is nothing.
   - interval: 15s
     input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x120'
       - series: 'up{job="honeypot",host="east"}'
         values: '1x8 0x60'
       - series: 'huginn_textfile_mtime_seconds{host="east",file="watch.prom"}'

@@ -11,10 +11,17 @@ groups:
   - name: tripwire
     interval: 15s
     rules:
+      # Each rule's second branch catches a series born above zero (a count
+      # made before the first scrape, or a labelled counter that exists only
+      # once used). It counts only once Prometheus has scraped for 5 minutes
+      # (count(up offset 5m) > 0): after a restart, Prometheus saw every old
+      # counter as new and paged (2026-12-04 21:46Z, after the 26.04 upgrade,
+      # the drill's counters). The cost: a first-ever use within 5 minutes of
+      # a Prometheus restart is not paged; every later one is (increase).
       - alert: HoneypotTouched
         expr: |
           increase(unheaded_honeypot_connections_total[2m]) > 0
-            or (unheaded_honeypot_connections_total > 0 unless unheaded_honeypot_connections_total offset 2m)
+            or ((unheaded_honeypot_connections_total > 0 unless unheaded_honeypot_connections_total offset 2m) and on() (count(up offset 5m) > 0))
         labels:
           severity: critical
           urgency: none
@@ -26,7 +33,7 @@ groups:
       - alert: HoneypotCredentialTried
         expr: |
           increase(unheaded_honeypot_auth_attempts_total[2m]) > 0
-            or (unheaded_honeypot_auth_attempts_total > 0 unless unheaded_honeypot_auth_attempts_total offset 2m)
+            or ((unheaded_honeypot_auth_attempts_total > 0 unless unheaded_honeypot_auth_attempts_total offset 2m) and on() (count(up offset 5m) > 0))
         labels:
           severity: critical
           urgency: none
@@ -39,8 +46,9 @@ groups:
         expr: |
           (
             increase(unheaded_watch_packets_total{class=~"unexpected_in|unexpected_out|probe_in"}[2m]) > 0
-              or (unheaded_watch_packets_total{class=~"unexpected_in|unexpected_out|probe_in"} > 0
+              or ((unheaded_watch_packets_total{class=~"unexpected_in|unexpected_out|probe_in"} > 0
                     unless unheaded_watch_packets_total{class=~"unexpected_in|unexpected_out|probe_in"} offset 2m)
+                  and on() (count(up offset 5m) > 0))
           )
           and on(host) unheaded_watch_mode{mode="alert"} == 1
         labels:
