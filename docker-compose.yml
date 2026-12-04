@@ -630,7 +630,14 @@ services:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env - credentials are not stored in this repo}
       GF_USERS_ALLOW_SIGN_UP: "false"
-      GF_SERVER_ROOT_URL: "http://localhost:3001"
+      GF_SERVER_ROOT_URL: "https://localhost:3001"
+      # TLS on every listener, as the fronts (Stevie 2026-12-04, ask 15: the
+      # login crossed the LAN in clear). Its own certificate and key from
+      # scripts/gen-dev-certs.sh (configs/certs/dev/grafana, owned by 16701).
+      GF_SERVER_PROTOCOL: https
+      GF_SERVER_CERT_FILE: /etc/grafana/tls/grafana.pem
+      GF_SERVER_CERT_KEY: /etc/grafana/tls/grafana-key.pem
+      GF_SERVER_MIN_TLS_VERSION: TLS1.3
       GF_PATHS_DATA: /tmp
       GF_PATHS_PLUGINS: /tmp/plugins
       GF_PATHS_LOGS: /tmp/log
@@ -647,6 +654,7 @@ services:
       - ./config/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
       # The provider file and the dashboards it loads (kingdom/) are one mount.
       - ./config/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./configs/certs/dev/grafana:/etc/grafana/tls:ro
     ports:
       # 3001 to avoid conflict with Fiber on :3000. Traefik has no Grafana route,
       # so a browser on another host needs UNHEADED_LAN_BIND (see dashboard-backend).
@@ -659,7 +667,7 @@ services:
       kingdom.role: "dashboard-dev"
       traefik.enable: "false"  # Internal only
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/api/health"]
+      test: ["CMD", "wget", "-q", "--spider", "--no-check-certificate", "https://localhost:3000/api/health"]
       interval: 15s
       timeout: 5s
       retries: 3

@@ -72,6 +72,7 @@ var defaultServices = []serviceSpec{
 	{Name: "sword"},
 	{Name: "logstore-writer"},
 	{Name: "wiki-server"}, // a host unit, not compose; the same dev CA while the host has no Kingdom CA certificate
+	{Name: "grafana"},     // third party; its LAN listener is TLS (ask 15, 2026-12-04)
 	{Name: "unheaded-cli"},
 }
 
