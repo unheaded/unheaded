@@ -217,7 +217,7 @@ JOB_NAME_RE = re.compile(r"^\s*-\s*job_name:\s*['\"]?([^'\"\s]+)")
 
 def scrape_jobs(text):
     """The job names of a scrape config, as written."""
-    return {m.group(1) for m in re.finditer(r'^\s*-\s*job_name:\s*["\']?([A-Za-z0-9_.-]+)', text, re.M)}
+    return {m.group(1) for m in re.finditer(r'^\s*-\s*job_name:\s*["\']?([A-Za-z0-9_.-]+)', text, re.MULTILINE)}
 
 
 def vm_only_jobs(prom_text, vm_text):
