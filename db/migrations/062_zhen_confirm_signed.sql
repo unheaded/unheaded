@@ -44,10 +44,11 @@ ALTER TABLE zhen_pending_confirmations ADD COLUMN approval_signed_at TIMESTAMPTZ
 ALTER TABLE zhen_pending_confirmations ADD COLUMN exec_claimed_at TIMESTAMPTZ;
 -- refused: the executor found the row's signatures do not hold for it (a
 -- forged or broken approval), kept apart from failed, a run that went wrong
--- (review 2026-12-02, M1).
+-- (review 2026-12-02, M1). lapsed: its signatures hold, but it was too old or
+-- past expires_at when the executor got to it (review 2026-12-07, F3).
 ALTER TABLE zhen_pending_confirmations DROP CONSTRAINT zhen_pending_confirmations_status_check;
 ALTER TABLE zhen_pending_confirmations ADD CONSTRAINT zhen_pending_confirmations_status_check
-    CHECK (status IN ('pending', 'approved', 'denied', 'expired', 'executed', 'failed', 'refused')) NOT VALID;
+    CHECK (status IN ('pending', 'approved', 'denied', 'expired', 'executed', 'failed', 'refused', 'lapsed')) NOT VALID;
 ALTER TABLE zhen_pending_confirmations VALIDATE CONSTRAINT zhen_pending_confirmations_status_check;
 ALTER TABLE zhen_pending_confirmations ADD CONSTRAINT zhen_pending_confirmations_signed_check
     CHECK ((approval_sig IS NULL) = (approval_signed_at IS NULL)
@@ -79,12 +80,12 @@ BEGIN
     -- claim and end are its alone (review 2026-12-02, L1).
     IF current_user = 'app_zhen_exec' AND NOT (
            (OLD.exec_claimed_at IS NULL AND NEW.exec_claimed_at IS NOT NULL)
-        OR (OLD.status = 'approved' AND OLD.approval_sig IS NOT NULL AND NEW.status IN ('executed', 'failed', 'refused'))) THEN
+        OR (OLD.status = 'approved' AND OLD.approval_sig IS NOT NULL AND NEW.status IN ('executed', 'failed', 'refused', 'lapsed'))) THEN
         RAISE EXCEPTION 'zhen_pending_confirmations: app_zhen_exec claims and ends signed approvals, nothing else';
     END IF;
     IF current_user <> 'app_zhen_exec' AND OLD.approval_sig IS NOT NULL
        AND ((OLD.exec_claimed_at IS NULL AND NEW.exec_claimed_at IS NOT NULL)
-            OR (OLD.status = 'approved' AND NEW.status IN ('executed', 'failed', 'refused'))) THEN
+            OR (OLD.status = 'approved' AND NEW.status IN ('executed', 'failed', 'refused', 'lapsed'))) THEN
         RAISE EXCEPTION 'zhen_pending_confirmations: only the executor (app_zhen_exec) claims or ends a signed approval';
     END IF;
     IF OLD.exec_claimed_at IS NULL AND NEW.exec_claimed_at IS NOT NULL THEN
@@ -98,17 +99,17 @@ BEGIN
         RETURN NEW;
     END IF;
     IF NOT ((OLD.status = 'pending'  AND NEW.status IN ('approved', 'denied', 'expired')) OR
-            (OLD.status = 'approved' AND NEW.status IN ('executed', 'failed', 'refused'))) THEN
+            (OLD.status = 'approved' AND NEW.status IN ('executed', 'failed', 'refused', 'lapsed'))) THEN
         RAISE EXCEPTION 'zhen_pending_confirmations: % -> % refused', OLD.status, NEW.status;
     END IF;
     -- A signed row: executed or failed only after the executor's claim, so
-    -- the Well never says a signed call ran when nothing ran; refused only
-    -- before it, and only a signed row (review 2026-12-02, L1, M1).
+    -- the Well never says a signed call ran when nothing ran; refused and
+    -- lapsed only before it, and only a signed row (review 2026-12-02, L1, M1).
     IF OLD.approval_sig IS NOT NULL AND NEW.status IN ('executed', 'failed') AND OLD.exec_claimed_at IS NULL THEN
         RAISE EXCEPTION 'zhen_pending_confirmations: % was not claimed', OLD.id;
     END IF;
-    IF NEW.status = 'refused' AND (OLD.approval_sig IS NULL OR OLD.exec_claimed_at IS NOT NULL) THEN
-        RAISE EXCEPTION 'zhen_pending_confirmations: only a signed, unclaimed row is refused';
+    IF NEW.status IN ('refused', 'lapsed') AND (OLD.approval_sig IS NULL OR OLD.exec_claimed_at IS NOT NULL) THEN
+        RAISE EXCEPTION 'zhen_pending_confirmations: only a signed, unclaimed row is refused or lapsed';
     END IF;
     IF NEW.id IS DISTINCT FROM OLD.id OR NEW.created_at IS DISTINCT FROM OLD.created_at
        OR NEW.expires_at IS DISTINCT FROM OLD.expires_at OR NEW.source_service IS DISTINCT FROM OLD.source_service

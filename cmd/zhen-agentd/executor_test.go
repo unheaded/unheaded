@@ -302,15 +302,29 @@ func TestExecutorRefuses(t *testing.T) {
 		"approver renamed": {edit: func(*execRig) func(*claudebridge.SignedCall) {
 			return func(c *claudebridge.SignedCall) { c.DecidedBy = "mallory@west" }
 		}},
-		"stale": {edit: func(r *execRig) func(*claudebridge.SignedCall) {
+		// Too old, and its security-key signature missing or another row's:
+		// a forged row cannot pass for a lapsed one (review 2026-12-07, F3).
+		"stale, no device signature": {edit: func(r *execRig) func(*claudebridge.SignedCall) {
 			return func(c *claudebridge.SignedCall) {
 				c.SignedAt = c.SignedAt.Add(-11 * time.Minute)
 				c.ApprovalSig, _ = zhenapproval.Sign(r.sign, approvalOf(*c, testDeployment))
-				c.DeviceSig = r.touch(*c, approvaltest.Touch|approvaltest.PIN)
+				c.DeviceSig = nil
 			}
 		}},
-		"expired row": {edit: func(*execRig) func(*claudebridge.SignedCall) {
-			return func(c *claudebridge.SignedCall) { c.ExpiresAt = time.Now().Add(-time.Second) }
+		"expired, another row's device signature": {edit: func(r *execRig) func(*claudebridge.SignedCall) {
+			return func(c *claudebridge.SignedCall) {
+				c.ExpiresAt = time.Now().Add(-time.Second)
+				o := *c
+				o.ID = idB
+				c.DeviceSig = r.touch(o, approvaltest.Touch|approvaltest.PIN)
+			}
+		}},
+		"signed in the future": {edit: func(r *execRig) func(*claudebridge.SignedCall) {
+			return func(c *claudebridge.SignedCall) {
+				c.SignedAt = c.SignedAt.Add(time.Hour)
+				c.ApprovalSig, _ = zhenapproval.Sign(r.sign, approvalOf(*c, testDeployment))
+				c.DeviceSig = r.touch(*c, approvaltest.Touch|approvaltest.PIN)
+			}
 		}},
 		"blanked": {edit: func(*execRig) func(*claudebridge.SignedCall) {
 			return func(c *claudebridge.SignedCall) { c.Call = json.RawMessage(`{}`) }
@@ -629,6 +643,37 @@ func TestExecutorPatchNeedsItsTarget(t *testing.T) {
 			}
 			if b, _ := os.ReadFile(f); string(b) != c.file {
 				t.Fatalf("file %q, want %q", b, c.file)
+			}
+		})
+	}
+}
+
+// Review 2026-12-07, F3: a genuine approval that is only too old, or whose
+// row expired, ends lapsed with exec_lapsed (warning), not refused: no
+// intrusion page after the daemon was down for a while.
+func TestExecutorLapses(t *testing.T) {
+	for name, edit := range map[string]func(r *execRig) func(*claudebridge.SignedCall){
+		"stale": func(r *execRig) func(*claudebridge.SignedCall) {
+			return func(c *claudebridge.SignedCall) {
+				c.SignedAt = c.SignedAt.Add(-11 * time.Minute)
+				c.ApprovalSig, _ = zhenapproval.Sign(r.sign, approvalOf(*c, testDeployment))
+				c.DeviceSig = r.touch(*c, approvaltest.Touch|approvaltest.PIN)
+			}
+		},
+		"expired row": func(*execRig) func(*claudebridge.SignedCall) {
+			return func(c *claudebridge.SignedCall) { c.ExpiresAt = time.Now().Add(-time.Second) }
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newExecRig(t)
+			f := filepath.Join(r.root, "a.txt")
+			r.queue(idA, f, "x", r.sign, edit(r))
+			r.x.tick(context.Background())
+			if got := r.store.rows[idA].Status; got != "lapsed" {
+				t.Fatalf("status %s, want lapsed\n%s", got, r.log)
+			}
+			if _, err := os.Stat(f); err == nil {
+				t.Fatal("a lapsed call ran")
 			}
 		})
 	}

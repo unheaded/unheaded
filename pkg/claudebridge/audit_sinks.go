@@ -654,7 +654,7 @@ func (p WotanClientPublisher) Publish(ctx context.Context, topic string, payload
 
 // confirmActions are the audit_events actions of the approval path.
 var confirmActions = map[string]bool{"confirm_issue": true, "confirm_approve": true, "confirm_deny": true, "confirm_expire": true,
-	"exec_refused": true, "exec_claimed": true, "exec_executed": true, "exec_failed": true}
+	"exec_refused": true, "exec_lapsed": true, "exec_claimed": true, "exec_executed": true, "exec_failed": true}
 
 // confirmEvent maps a ConfirmRecord to an audit event: the model issues,
 // a human approves or denies, the system expires.
@@ -683,6 +683,10 @@ func confirmEvent(source, backend string, r ConfirmRecord) *audit.AuditEvent {
 	case "exec_refused":
 		actor = &audit.Actor{ID: "zhen-agentd", Type: "system"}
 		outcome, severity = audit.OutcomeFailure, audit.SeverityCritical
+	// A genuine approval that was not run in time (review 2026-12-07, F3).
+	case "exec_lapsed":
+		actor = &audit.Actor{ID: "zhen-agentd", Type: "system"}
+		outcome, severity = audit.OutcomeFailure, audit.SeverityWarning
 	case "exec_claimed":
 		actor = &audit.Actor{ID: "zhen-agentd", Type: "system"}
 	case "exec_executed":

@@ -28,7 +28,8 @@
 #      3309 bytes, and never changes; a claim needs a signed, approved,
 #      unblanked row, changes nothing else, and happens once; a claimed row
 #      can still become executed or failed; a signed row only after its claim,
-#      and refused (a signature that does not hold) only before it.
+#      and refused (a signature that does not hold) or lapsed (genuine but
+#      too old) only before it.
 #  10. pkg/claudebridge's queue store (build tag wellint) against the same
 #      server as app_zhen on unheaded_zhen (WELL_TEST_ZHEN_DSN), and a
 #      teach_write row from the
@@ -276,6 +277,16 @@ ok "its claim" zx "$(claim ${F}5)"
 refused "claimed -> refused" zx "UPDATE zhen_pending_confirmations SET status = 'refused' WHERE id = '${F}5'"
 ok "claimed -> failed" zx "UPDATE zhen_pending_confirmations SET status = 'failed' WHERE id = '${F}5'"
 refused "an unsigned approval -> refused" zh "$(setst ${F}6 approved); UPDATE zhen_pending_confirmations SET status = 'refused' WHERE id = '${F}6'"
+# lapsed (review 2026-12-07, F3): a genuine approval nobody ran in time ends
+# like a refusal, by the executor alone, before a claim and only when signed.
+zh "$(row ${F}a)" >/dev/null
+zh "$(row ${F}b)" >/dev/null
+ok "a fourth signed approval" zh "$(appr ${F}a)"
+refused "app_zhen: signed, unclaimed -> lapsed" zh "UPDATE zhen_pending_confirmations SET status = 'lapsed' WHERE id = '${F}a'"
+ok "signed, unclaimed -> lapsed" zx "UPDATE zhen_pending_confirmations SET status = 'lapsed' WHERE id = '${F}a'"
+refused "lapsed -> executed" zx "UPDATE zhen_pending_confirmations SET status = 'executed' WHERE id = '${F}a'"
+refused "claimed -> lapsed" zx "UPDATE zhen_pending_confirmations SET status = 'lapsed' WHERE id = '${F}5'"
+refused "an unsigned approval -> lapsed" zh "$(setst ${F}b approved); UPDATE zhen_pending_confirmations SET status = 'lapsed' WHERE id = '${F}b'"
 
 # 10. The Go queue store against this server.
 if ((GO)); then

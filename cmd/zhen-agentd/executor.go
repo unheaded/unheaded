@@ -254,6 +254,13 @@ func (x *executor) tick(ctx context.Context) {
 	}
 }
 
+// errLapsed is a genuine approval that is too old, or whose row expired,
+// before the executor got to it: the daemon was down, or the poll late.
+var errLapsed = errors.New("lapsed")
+
+// noAgeLimit verifies signatures without judging their age.
+const noAgeLimit = 100 * 365 * 24 * time.Hour
+
 // hex64 is a sha256 in lower-case hex.
 var hex64 = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
@@ -269,10 +276,23 @@ func (x *executor) verify(r claudebridge.SignedCall) (champion.PendingCall, erro
 	if r.SourceService != executorSource || r.ProjectRoot != x.root {
 		return p, errors.New("not this daemon's row")
 	}
-	if !x.now().Before(r.ExpiresAt) {
-		return p, errors.New("the row expired")
+	// Every signature first, with no age limit: a row whose signatures do
+	// not hold is refused however old it is, so a forged row cannot pass for
+	// a lapsed one (review 2026-12-07, F3). One signed in the future is
+	// refused too.
+	a := approvalOf(r, x.deployment)
+	if err := x.approver.Verify(a, r.ApprovalSig, r.DeviceSig, x.now(), noAgeLimit); err != nil {
+		return p, err
 	}
-	if err := x.approver.Verify(approvalOf(r, x.deployment), r.ApprovalSig, r.DeviceSig, x.now(), x.maxAge); err != nil {
+	// Signed as it should be, and only too old or past its row's expiry:
+	// lapsed, not refused, and no intrusion page.
+	if !x.now().Before(r.ExpiresAt) {
+		return p, fmt.Errorf("%w: the row expired", errLapsed)
+	}
+	if err := x.approver.Verify(a, r.ApprovalSig, r.DeviceSig, x.now(), x.maxAge); err != nil {
+		if errors.Is(err, zhenapproval.ErrStale) {
+			return p, fmt.Errorf("%w: %v", errLapsed, err)
+		}
 		return p, err
 	}
 	var args map[string]any
@@ -297,6 +317,14 @@ func (x *executor) verify(r claudebridge.SignedCall) (champion.PendingCall, erro
 func (x *executor) one(ctx context.Context, r claudebridge.SignedCall) {
 	log := x.log.With("id", r.ID, "tool", r.Tool, "sha256", r.CallSHA256, "approved_by", r.DecidedBy)
 	p, err := x.verify(r)
+	if errors.Is(err, errLapsed) {
+		// A genuine approval nobody ran in time: ended, audited at warning.
+		log.Info("executor: lapsed", "error", err.Error())
+		executorCalls.WithLabelValues("lapsed").Inc()
+		x.record(ctx, r, "exec_lapsed", err.Error())
+		x.finish(ctx, log, r.ID, "lapsed")
+		return
+	}
 	if err != nil {
 		// A signature that does not hold for its row is what a forged
 		// approval looks like: refused, kept apart from a failed run, and
