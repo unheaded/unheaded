@@ -103,3 +103,6 @@ section.group { display: grid; gap: 8px; }
 .authbox { display: flex; gap: 6px; align-items: center; }
 .authbox input { width: 180px; }
 .stat b.small { font-size: 16px; }
+.adv { background: var(--accent-soft); color: var(--ink); border-radius: 4px; padding: 5px 9px; font-size: 13px; margin-top: 3px; border-left: 3px solid var(--cut); line-height: 1.6; }
+.adv .lbl { font-family: var(--f-mono); font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; margin-right: 6px; }
+.kev { font-family: var(--f-mono); font-size: 10.5px; font-weight: 700; color: var(--cut); }

@@ -15,17 +15,22 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strconv"
+	"strings"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/rs/zerolog"
 
+	"unheaded/cmd/tyrin/internal/advisory"
 	"unheaded/cmd/tyrin/internal/collect"
 	"unheaded/cmd/tyrin/internal/verdict"
 	"unheaded/cmd/tyrin/internal/wellstore"
@@ -50,6 +55,7 @@ var spec = cmdline.Spec{
 		{Name: "export", Purpose: "print the decisions as markdown (-log FILE; no FILE: the seed verdicts)"},
 		{Name: "scan", Purpose: "print the direct dependencies of a checkout and their drift from the inventory, as JSON (-root DIR)"},
 		{Name: "check", Purpose: "exit 1 when a checkout uses a dependency whose verdict is cut (-root DIR, -log FILE, -require-verdict, -json)"},
+		{Name: "enrich", Purpose: "write the advisories that touch a checkout's pins, from the OSV copy and KEV (-root DIR, -osv-dir DIR, -kev FILE, -out FILE)"},
 	},
 	Examples: []string{"tyrin check -root .", "tyrin export -log /var/lib/unheaded/tyrin/verdicts.jsonl"},
 	Details: "Exit codes: 0 ok, 1 failure or a gate violation, 2 usage or configuration error.\n" +
@@ -85,6 +91,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		asJSON   *bool
 		warnPin  *bool
 		warnDigs *bool
+		osvDir   *string
+		kevFile  *string
+		outPath  *string
+		commit   *string
 	)
 	switch cmd {
 	case "serve":
@@ -99,6 +109,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		asJSON = fs.Bool("json", false, "print the violations as JSON")
 		warnPin = fs.Bool("warn-unpinned", true, "warn on a workflow action not pinned to a commit SHA")
 		warnDigs = fs.Bool("warn-digest", true, "warn on a container image without a digest")
+	case "enrich":
+		root = fs.String("root", ".", "the checkout to scan (a clone of develop)")
+		osvDir = fs.String("osv-dir", "/var/lib/unheaded/threat-feeds/osv", "osv-poller's state directory")
+		kevFile = fs.String("kev", "/var/lib/unheaded/threat-feeds/cisa-kev/latest.json", "kev-poller's catalog; empty for none")
+		outPath = fs.String("out", defaultAdvisories, "the report to write")
+		commit = fs.String("commit", "", "the commit scanned; empty reads the checkout's HEAD")
 	default:
 		return cmdline.ReportUnknownCommand(stderr, spec, cmd)
 	}
@@ -129,6 +145,31 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if err := verdict.WriteMarkdown(stdout, cat, snap); err != nil {
 			return fail(err)
 		}
+		return 0
+	case "enrich":
+		c := *commit
+		if c == "" {
+			c = headCommit(*root)
+		}
+		ids := make([]string, 0, len(cat.Items))
+		for _, it := range cat.Items {
+			ids = append(ids, it.ID)
+		}
+		r, err := advisory.Build(*root, *osvDir, *kevFile, c, ids, time.Now())
+		if err != nil {
+			return fail(err)
+		}
+		if err := advisory.Write(*outPath, r); err != nil {
+			return fail(err)
+		}
+		inCat := 0
+		for _, f := range r.Findings {
+			if f.Item != "" {
+				inCat++
+			}
+		}
+		_, _ = fmt.Fprintf(stdout, "tyrin enrich: %d components at %s, %d advisories (%d on catalog items), %d ranges not compared -> %s\n",
+			r.Components, c, len(r.Findings), inCat, r.Unchecked, *outPath)
 		return 0
 	case "scan":
 		res, err := collect.Scan(*root, collect.Options{})
@@ -215,14 +256,18 @@ type config struct {
 	logPath  string   // TYRIN_LOG: the JSONL log for store=jsonl
 	readOnly bool     // TYRIN_READ_ONLY=true refuses every write
 	level    string   // TYRIN_LOG_LEVEL: info (default) or debug (ADR-113 R8)
+	// advisories is the enrichment report `tyrin enrich` writes
+	// (TYRIN_ADVISORIES); serve shows it at /api/v1/advisories.
+	advisories string
 }
 
 func loadConfig() (config, error) {
 	c := config{
-		listen:  httputil.ListenAddrs(envOr("TYRIN_LISTEN", ":"+strconv.Itoa(ports.Tyrin))),
-		store:   envOr("TYRIN_STORE", "well"),
-		logPath: envOr("TYRIN_LOG", "/var/lib/unheaded/tyrin/verdicts.jsonl"),
-		level:   envOr("TYRIN_LOG_LEVEL", "info"),
+		listen:     httputil.ListenAddrs(envOr("TYRIN_LISTEN", ":"+strconv.Itoa(ports.Tyrin))),
+		store:      envOr("TYRIN_STORE", "well"),
+		logPath:    envOr("TYRIN_LOG", "/var/lib/unheaded/tyrin/verdicts.jsonl"),
+		level:      envOr("TYRIN_LOG_LEVEL", "info"),
+		advisories: envOr("TYRIN_ADVISORIES", defaultAdvisories),
 	}
 	switch v := os.Getenv("TYRIN_READ_ONLY"); v {
 	case "", "false":
@@ -323,6 +368,7 @@ func serve(cat *verdict.Catalog) error {
 		httputil.WriteJSON(w, http.StatusOK, map[string]string{"status": "ready", "service": serviceName, "store": cfg.store})
 	}))
 	mux.Handle("/metrics", metrics.Handler())
+	mux.Handle("GET /api/v1/advisories", advisoriesHandler(cfg.advisories))
 	mux.HandleFunc("/auth/auth.js", bff.ServeAuthJS)
 	mux.HandleFunc("/auth/nav.js", bff.ServeNavJS)
 
@@ -413,4 +459,78 @@ func isShell(r *http.Request) bool {
 		return true
 	}
 	return false
+}
+
+const defaultAdvisories = "/var/lib/unheaded/tyrin/advisories.json"
+
+var hexCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+var refName = regexp.MustCompile(`^refs/heads/[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*$`)
+
+// headCommit is the commit the checkout's HEAD names: a detached hash, or a
+// branch's, read from its ref file or packed-refs. "" when it cannot tell.
+func headCommit(root string) string {
+	git := os.DirFS(filepath.Join(root, ".git"))
+	b, err := fs.ReadFile(git, "HEAD")
+	if err != nil {
+		return ""
+	}
+	s := strings.TrimSpace(string(b))
+	if hexCommit.MatchString(s) {
+		return s
+	}
+	ref, ok := strings.CutPrefix(s, "ref: ")
+	if !ok || !refName.MatchString(ref) || strings.Contains(ref, "..") {
+		return ""
+	}
+	if b, err := fs.ReadFile(git, ref); err == nil {
+		if h := strings.TrimSpace(string(b)); hexCommit.MatchString(h) {
+			return h
+		}
+	}
+	packed, err := fs.ReadFile(git, "packed-refs")
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(packed), "\n") {
+		if h, name, ok := strings.Cut(strings.TrimSpace(line), " "); ok && name == ref && hexCommit.MatchString(h) {
+			return h
+		}
+	}
+	return ""
+}
+
+// advisoriesHandler serves the enrichment report, read again only when the
+// file changes. No report yet is 404, said plainly.
+func advisoriesHandler(path string) http.Handler {
+	var (
+		mu    sync.Mutex
+		mod   time.Time
+		cache []byte
+	)
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fi, err := os.Stat(path)
+		if err != nil {
+			httputil.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "no advisories report yet (tyrin enrich writes it daily)"})
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if cache == nil || !fi.ModTime().Equal(mod) {
+			r, err := advisory.Load(path)
+			if err != nil {
+				httputil.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "the advisories report does not read"})
+				return
+			}
+			b, err := json.Marshal(r)
+			if err != nil {
+				httputil.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "the advisories report does not encode"})
+				return
+			}
+			cache, mod = b, fi.ModTime()
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(cache)
+	})
 }

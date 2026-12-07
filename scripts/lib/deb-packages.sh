@@ -64,6 +64,7 @@ deb_extra_units() {
 	unheaded-aide) echo unheaded-aide-check.timer ;;
 	well-retention) echo unheaded-well-retention.timer ;;
 	osv-poller) echo unheaded-osv-poller.timer ;;
+	tyrin) echo unheaded-tyrin-enrich.service unheaded-tyrin-enrich.timer ;;
 	syslog-relay) echo unheaded-syslog-relay.socket ;;
 	esac
 }

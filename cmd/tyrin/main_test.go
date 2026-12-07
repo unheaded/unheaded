@@ -6,8 +6,13 @@ package main
 import (
 	"bytes"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"unheaded/cmd/tyrin/internal/advisory"
 )
 
 // Only the page shell is served before auth: exactly three paths, GET or
@@ -87,5 +92,77 @@ func TestRunUsage(t *testing.T) {
 	out.Reset()
 	if code := run([]string{"export"}, &out, &errb); code != 0 || !strings.Contains(out.String(), "Decided: 32 / 235") {
 		t.Fatalf("export: %d %q", code, out.String()[:min(80, out.Len())])
+	}
+}
+
+func TestAdvisoriesHandler(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "advisories.json")
+	h := advisoriesHandler(path)
+	get := func() *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/api/v1/advisories", nil))
+		return w
+	}
+	if w := get(); w.Code != 404 || !strings.Contains(w.Body.String(), "tyrin enrich") {
+		t.Fatalf("no report: %d %s", w.Code, w.Body.String())
+	}
+	r := advisory.Report{Commit: "c1", OSV: map[string]time.Time{"Go": time.Unix(1, 0)}, Findings: []advisory.Finding{{Item: "Go_x"}}}
+	if err := advisory.Write(path, r); err != nil {
+		t.Fatal(err)
+	}
+	if w := get(); w.Code != 200 || !strings.Contains(w.Body.String(), `"commit":"c1"`) || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("report: %d %s", w.Code, w.Body.String())
+	}
+	// A new report is read again (its mtime moves).
+	r.Commit = "c2"
+	if err := advisory.Write(path, r); err != nil {
+		t.Fatal(err)
+	}
+	later := time.Now().Add(time.Minute)
+	if err := os.Chtimes(path, later, later); err != nil {
+		t.Fatal(err)
+	}
+	if w := get(); !strings.Contains(w.Body.String(), `"commit":"c2"`) {
+		t.Fatalf("new report not read: %s", w.Body.String())
+	}
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	evenLater := later.Add(time.Minute)
+	_ = os.Chtimes(path, evenLater, evenLater)
+	if w := get(); w.Code != 500 {
+		t.Fatalf("bad report: %d", w.Code)
+	}
+}
+
+func TestHeadCommit(t *testing.T) {
+	root := t.TempDir()
+	if got := headCommit(root); got != "" {
+		t.Fatalf("no .git: %q", got)
+	}
+	_ = os.MkdirAll(filepath.Join(root, ".git"), 0o750)
+	_ = os.WriteFile(filepath.Join(root, ".git", "HEAD"), []byte("ref: refs/heads/develop\n"), 0o600)
+	if got := headCommit(root); got != "" {
+		t.Fatalf("a branch with no ref anywhere: %q", got)
+	}
+	cd := strings.Repeat("cd", 20)
+	_ = os.WriteFile(filepath.Join(root, ".git", "packed-refs"), []byte("# pack-refs with: peeled\n"+cd+" refs/heads/develop\n"), 0o600)
+	if got := headCommit(root); got != cd {
+		t.Fatalf("a packed branch: %q", got)
+	}
+	ef := strings.Repeat("ef", 20)
+	_ = os.MkdirAll(filepath.Join(root, ".git", "refs", "heads"), 0o750)
+	_ = os.WriteFile(filepath.Join(root, ".git", "refs", "heads", "develop"), []byte(ef+"\n"), 0o600)
+	if got := headCommit(root); got != ef {
+		t.Fatalf("a branch's ref file: %q", got)
+	}
+	_ = os.WriteFile(filepath.Join(root, ".git", "HEAD"), []byte("ref: refs/heads/../../config\n"), 0o600)
+	if got := headCommit(root); got != "" {
+		t.Fatalf("a ref that climbs out: %q", got)
+	}
+	h := strings.Repeat("ab", 20)
+	_ = os.WriteFile(filepath.Join(root, ".git", "HEAD"), []byte(h+"\n"), 0o600)
+	if got := headCommit(root); got != h {
+		t.Fatalf("detached: %q", got)
 	}
 }

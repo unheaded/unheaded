@@ -16,6 +16,7 @@
     <div class="eyebrow" id="eyebrow">Policy audit</div>
     <h1>Tyrin: third-party verdicts</h1>
     <p class="lede">Every library, tool, image, CI action, vendored tree and outside service the repo uses, with the commit that brought it in. Pick keep, replace with our own, or cut on each row. Each click appends to the verdict log; nothing is overwritten. Export the current decisions as markdown at <a href="/api/v1/export.md">/api/v1/export.md</a>. Source: <code id="source"></code>.</p>
+    <p class="lede" id="advsrc"></p>
   </header>
 
   <div class="summary" id="summary"></div>
@@ -75,6 +76,7 @@
       <button class="chip" data-f="ai" aria-pressed="false">Claude co-authored</button>
       <button class="chip" data-f="decided" aria-pressed="false">Decided</button>
       <button class="chip" data-f="differs" aria-pressed="false">Rec differs</button>
+      <button class="chip" data-f="advisories" aria-pressed="false">Has advisories</button>
     </div>
   </div>
 

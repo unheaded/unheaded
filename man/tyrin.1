@@ -1,4 +1,4 @@
-.TH TYRIN 1 "2026-12-07" "unheaded 0cafc036" "Unheaded Kingdom"
+.TH TYRIN 1 "2026-12-07" "unheaded 0d2fc7bb" "Unheaded Kingdom"
 .SH NAME
 tyrin \- Keep the verdicts on every third\-party dependency, and check a checkout against them.
 .SH SYNOPSIS
@@ -19,6 +19,9 @@ print the direct dependencies of a checkout and their drift from the inventory, 
 .TP
 .B check
 exit 1 when a checkout uses a dependency whose verdict is cut (\-root DIR, \-log FILE, \-require\-verdict, \-json)
+.TP
+.B enrich
+write the advisories that touch a checkout's pins, from the OSV copy and KEV (\-root DIR, \-osv\-dir DIR, \-kev FILE, \-out FILE)
 .SH OPTIONS
 .TP
 .B \-h, \-\-help

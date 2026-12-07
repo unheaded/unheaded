@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# Tyrin's enrichment (ADR-113; Stevie, 2026-12-07, ask 41): once a day, bring
+# a shallow clone of develop up to date and write the advisories that touch
+# what it pins, from osv-poller's copy of OSV and kev-poller's KEV catalog, to
+# /var/lib/unheaded/tyrin/advisories.json, which `tyrin serve` shows per item.
+# The clone is develop as pushed to GitHub; nothing in it is run (no hooks: a
+# clone installs none, and only tyrin reads the files). wiki/Service-Tyrin.md.
+#
+# Install (after unheaded-tyrin and unheaded-osv-poller):
+#   sudo cp deploy/systemd/unheaded-tyrin-enrich.{service,timer} /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now unheaded-tyrin-enrich.timer
+
+[Unit]
+Description=Unheaded Tyrin: advisories for develop's pins (daily)
+Documentation=https://github.com/unheaded/unheaded/blob/develop/wiki/Service-Tyrin.md
+After=network-online.target unheaded-osv-poller.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=TYRIN_ENRICH_REPO=https://github.com/unheaded/unheaded.git
+Environment=TYRIN_ENRICH_BRANCH=develop
+EnvironmentFile=-/etc/unheaded/tyrin-enrich.env
+Environment=HOME=/var/lib/unheaded/tyrin
+Environment=GIT_CONFIG_NOSYSTEM=1
+Environment=GIT_TERMINAL_PROMPT=0
+ExecStartPre=/bin/sh -c 'test -d /var/lib/unheaded/tyrin/develop/.git || exec git clone --quiet --depth=1 --branch "$TYRIN_ENRICH_BRANCH" "$TYRIN_ENRICH_REPO" /var/lib/unheaded/tyrin/develop'
+ExecStartPre=/bin/sh -c 'exec git -C /var/lib/unheaded/tyrin/develop fetch --quiet --depth=1 origin "$TYRIN_ENRICH_BRANCH"'
+ExecStartPre=/usr/bin/git -C /var/lib/unheaded/tyrin/develop checkout --quiet --force --detach FETCH_HEAD
+ExecStart=/usr/local/bin/tyrin enrich -root /var/lib/unheaded/tyrin/develop -out /var/lib/unheaded/tyrin/advisories.json
+TimeoutStartSec=20min
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=512M
+MemoryHigh=460M
+TasksMax=64
+Environment=GOMEMLIMIT=350MiB
+User=unheaded-tyrin
+Group=unheaded-tyrin
+# Readers of the OSV copy and the KEV catalog, nothing more.
+SupplementaryGroups=unheaded-osv-poller unheaded-kev-poller
+StateDirectory=unheaded/tyrin
+StateDirectoryMode=0700
+UMask=0077
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+DevicePolicy=closed
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @reboot @module @swap
+SystemCallErrorNumber=EPERM

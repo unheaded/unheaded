@@ -5,6 +5,7 @@
 // login, the CSRF header and the 401 panel come from /auth/auth.js (pkg/bff).
 const REPO = "https://github.com/unheaded/unheaded/commit/";
 let ITEMS = [], REC = {}, CAVEATS = {}, etag = "";
+let ADV = {}, ADVMETA = null;   // item id -> advisories; the report's scan (GET /api/v1/advisories)
 const V = ["keep", "replace", "cut"];
 const LABEL = { keep: "Keep", replace: "Replace", cut: "Cut" };
 const state = {};            // id -> {v, note, at, history}
@@ -31,6 +32,11 @@ function rowHTML(it) {
   if (it.commit) lines += commitLine(it.sec.startsWith("Python") ? "In requirements" : "First added", it);
   if (it.note) lines += `<div class="meta"><span class="lbl">Notes</span>${md(it.note)}</div>`;
   if (it.cn) lines += `<div class="cn"><span class="lbl">Audit note</span>${md(it.cn)}</div>`;
+  const adv = ADV[it.id] || [];
+  if (adv.length) {
+    const list = adv.map(a => `<a class="mono" href="https://osv.dev/vulnerability/${encodeURIComponent(a.id)}" target="_blank" rel="noopener">${esc(a.id)}</a>${a.kev ? ' <span class="kev">KEV</span>' : ""} ${esc(a.version)}${a.fixed_in ? ` → ${esc(a.fixed_in)}` : " · no fix released"}${a.summary ? ` · ${esc(a.summary)}` : ""}`).join("<br>");
+    lines += `<div class="adv"><span class="lbl">${adv.length} advisor${adv.length === 1 ? "y" : "ies"}</span>${list}</div>`;
+  }
   const r = REC[it.id];
   if (r) lines += `<div class="rec ${r.verdict}"><span class="lbl">Recommend ${LABEL[r.verdict]} · ${r.tier}</span>${md(r.reason)}${s.v && s.v !== r.verdict ? '<span class="diff">differs from your verdict</span>' : ''}</div>`;
   const btns = V.map(v => `<button type="button" data-v="${v}" aria-pressed="${s.v === v}" ${!writable ? "disabled" : ""}>${LABEL[v]}</button>`).join("");
@@ -48,6 +54,7 @@ function matches(it) {
   if (filter === "decided" && !s?.v) return false;
   if (filter === "noted" && !it.cn) return false;
   if (filter === "differs" && !(s?.v && REC[it.id] && s.v !== REC[it.id].verdict)) return false;
+  if (filter === "advisories" && !ADV[it.id]?.length) return false;
   if (filter === "ai" && it.by !== "assistant" && it.imp?.by !== "assistant") return false;
   if (q && ![it.name, it.where, it.commit, it.subj, it.cn, it.note, it.imp?.commit, REC[it.id]?.reason].join(" ").toLowerCase().includes(q)) return false;
   return true;
@@ -62,6 +69,7 @@ function renderSummary() {
     <div class="stat replace"><span class="eyebrow">Replace with ours</span><b>${c.replace}</b></div>
     <div class="stat cut"><span class="eyebrow">Cut</span><b>${c.cut}</b></div>
     <div class="stat"><span class="eyebrow">Undecided</span><b>${n - done}</b></div>
+    <div class="stat cut"><span class="eyebrow">With advisories</span><b>${Object.keys(ADV).length}</b>${ADVMETA ? `<span class="small">${ADVMETA.kev ? `${ADVMETA.kev} in KEV · ` : ""}${ADVMETA.other} more not in the list</span>` : ""}</div>
     <div class="stat"><span class="eyebrow">Recommended</span><b class="small">${["keep","replace","cut"].map(v => `${ITEMS.filter(i => REC[i.id]?.verdict === v).length} ${v}`).join(" · ")}</b></div>`;
   const bar = $("#bar"); bar.replaceChildren();
   for (const v of V) { const sp = document.createElement("span"); sp.style.width = `${(c[v] / n) * 100}%`; sp.style.background = `var(--${v})`; bar.append(sp); }
@@ -132,6 +140,26 @@ document.querySelectorAll(".chip").forEach(c => c.addEventListener("click", () =
   render();
 }));
 
+// The enrichment report: written daily by `tyrin enrich` from a clone of
+// develop; absent until the first run.
+async function loadAdvisories() {
+  let res;
+  try { res = await fetch("/api/v1/advisories", { cache: "no-cache" }); } catch { return; }
+  if (!res.ok) { ADV = {}; ADVMETA = null; $("#advsrc").textContent = res.status === 404 ? "No advisories report yet." : ""; render(); return; }
+  const d = await res.json();
+  const by = {};
+  let kev = 0, other = 0;
+  for (const f of d.findings || []) {
+    if (f.kev) kev++;
+    if (!f.item) { other++; continue; }
+    (by[f.item] ||= []).push(f);
+  }
+  ADV = by; ADVMETA = { kev, other };
+  const when = d.scanned_at ? new Date(d.scanned_at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "?";
+  $("#advsrc").textContent = `Advisories: OSV and CISA KEV against develop ${d.commit ? d.commit.slice(0, 8) : "(commit unknown)"}, scanned ${when}.`;
+  render();
+}
+
 let sectionsBuilt = false;
 async function load() {
   const headers = etag ? { "If-None-Match": etag } : {};
@@ -164,3 +192,5 @@ async function load() {
 }
 load();
 setInterval(load, 10000);   // cheap: 304 unless the log changed
+loadAdvisories();
+setInterval(loadAdvisories, 10 * 60 * 1000);
