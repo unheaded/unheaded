@@ -22,6 +22,7 @@ package osvfeed
 import (
 	"archive/zip"
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
@@ -160,7 +161,7 @@ func Pull(ctx context.Context, dir, eco string, o Options) (Result, error) {
 
 	// A directory of its own for every pull, even two in one second: the
 	// clean-up after a refusal removes only what this pull made.
-	out, err := os.MkdirTemp(ecoDir, "records-"+now.Format("20060102T150405Z")+"-")
+	out, err := newRecordsDir(ecoDir, now)
 	if err != nil {
 		return Result{}, err
 	}
@@ -183,6 +184,26 @@ func Pull(ctx context.Context, dir, eco string, o Options) (Result, error) {
 	}
 	prune(ecoDir, name, prev.Current)
 	return Result{State: st, Changed: true}, nil
+}
+
+// newRecordsDir makes records-<stamp>-<random> in ecoDir, 0750 so the
+// group's readers can open it (os.MkdirTemp would make it 0700).
+func newRecordsDir(ecoDir string, now time.Time) (string, error) {
+	for range 10 {
+		var r [4]byte
+		if _, err := rand.Read(r[:]); err != nil {
+			return "", err
+		}
+		out := filepath.Join(ecoDir, fmt.Sprintf("records-%s-%08x", now.Format("20060102T150405Z"), binary.BigEndian.Uint32(r[:])))
+		err := os.Mkdir(out, 0o750)
+		if err == nil {
+			return out, nil
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return "", err
+		}
+	}
+	return "", errors.New("no free records directory name")
 }
 
 // Current is the directory of eco's records for osv.LoadDir.

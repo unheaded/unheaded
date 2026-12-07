@@ -117,6 +117,9 @@ func TestPullThenNotModified(t *testing.T) {
 	if err != nil || len(vulns) != 3 {
 		t.Fatalf("LoadDir: %d %v", len(vulns), err)
 	}
+	if fi, err := os.Stat(Current(dir, "Go")); err != nil || fi.Mode().Perm()&0o050 != 0o050 {
+		t.Fatalf("records directory mode %v %v: the group cannot read it", fi.Mode(), err)
+	}
 	res, err = pull(t, dir, b, Options{Now: func() time.Time { return time.Now().Add(time.Hour) }})
 	if err != nil || res.Changed || b.notMo.Load() != 1 {
 		t.Fatalf("second pull: %+v %v (304s %d)", res, err, b.notMo.Load())
