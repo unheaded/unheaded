@@ -1283,7 +1283,7 @@ services:
       - ALL
     tmpfs:
       - /tmp:size=16M
-    command: ["-listen", ":19020", "-issuer-url", "https://auth:19020", "-key-file", "/run/secrets/svc_key_unheaded-auth", "-users-file", "/etc/unheaded/auth/users.json", "-audiences", "unheaded,dashboard-backend,kanban-app,zhen-agentd,wiki-server"]
+    command: ["-listen", ":19020", "-issuer-url", "https://auth:19020", "-key-file", "/run/secrets/svc_key_unheaded-auth", "-users-file", "/etc/unheaded/auth/users.json", "-audiences", "unheaded,dashboard-backend,kanban-app,zhen-agentd,wiki-server,tyrin"]
     ports:
       # Loopback only: host units and host processes that log people in (the
       # wiki server, the Zhen web UI, zhen-agentd) reach the issuer here. The
