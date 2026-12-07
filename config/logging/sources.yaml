@@ -822,8 +822,7 @@ sources:
     max_silence: 6h
     canary: http-get
     owner: developer
-    status: gap
-    note: "D4: ships once vector-east is installed (Step 170)"
+    status: "excluded:disabled on east 2026-12-07 (Stevie, ask 30): the 1.0.0 Cuirass managed nothing without LXD; plan 6 brings one back"
   - id: east/unheaded-heartbeat
     host: east
     kind: journal-unit

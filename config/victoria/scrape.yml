@@ -46,19 +46,9 @@ scrape_configs:
       ca_file: /etc/victoria/tls/ca.pem
       server_name: localhost
 
-  # West runs no Cuirass until a tenant is placed (ADR-147 decisions 7, 14).
-  # East runs it as a host unit on 17000, plain HTTP until its debs are
-  # upgraded (S-E1-LIVE Evening 10B); __scheme__ overrides the job's https.
-  - job_name: "unheaded-daemon"
-    scrape_interval: 10s
-    static_configs:
-      - targets: ["[fd00:dead:beef::2]:17000"]
-        labels: {host: east, __scheme__: http}
-    metrics_path: /metrics
-    scheme: https
-    tls_config:
-      ca_file: /etc/victoria/tls/ca.pem
-      server_name: localhost
+  # No Cuirass (unheaded-daemon) is scraped: west runs none until a tenant is
+  # placed (ADR-147 decisions 7, 14), and east's 1.0.0 one, which managed
+  # nothing without LXD, was disabled 2026-12-07 (Stevie, ask 30; plan 6).
 
   # One per host: the dashboard SLO (observability/alerting/policy.yaml) is
   # "up on both". East is on TLS since S-EAST-AUTH (2026-12-07). No host or service

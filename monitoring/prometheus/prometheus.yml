@@ -41,18 +41,9 @@ scrape_configs:
           - '[fd00:dead:beef::1]:9100'
           - '[fd00:dead:beef::2]:9100'
 
-  # Unheaded daemon metrics (job = binary name). East runs it as unheaded-unheaded-daemon on
-  # 17000; west runs no Cuirass until a tenant is placed (ADR-147 decisions 7, 14). These
-  # were :9090 on both, which is this Prometheus on west and nothing on east.
-  - job_name: unheaded-daemon
-    # BEGIN rule-series (scripts/gen-prom-keep-list.py; do not edit)
-    metric_relabel_configs: *rule_series
-    # END rule-series
-    metrics_path: /metrics
-    tls_config: {ca_file: /etc/prometheus-tls/ca.pem, server_name: localhost}
-    static_configs:
-      - targets: ['[fd00:dead:beef::2]:17000']
-        labels: {host: east}
+  # No Cuirass (unheaded-daemon) is scraped: west runs none until a tenant is
+  # placed (ADR-147 decisions 7, 14), and east's 1.0.0 one, which managed
+  # nothing without LXD, was disabled 2026-12-07 (Stevie, ask 30; plan 6).
 
   # Huginn (host metrics agent, ADR-084) on west: it also serves the Well's
   # backup/offsite/drill textfile metrics that rules/well.yml alerts on. It
