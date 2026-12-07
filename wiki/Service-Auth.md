@@ -228,3 +228,7 @@ Any OIDC provider that signs with Ed25519 (EdDSA) and publishes discovery and a 
 ---
 
 > **Source:** [cmd/unheaded-auth/](../cmd/unheaded-auth/) · [ADR-103](../docs/adr/ADR-103-service-auth-token-distribution.md) · [S-IRON-GATE Phase 4](../docs/battle-plans/S-IRON-GATE-battle-plan.md)
+
+## East (S-EAST-AUTH, 2026-12-07)
+
+East's dashboard-backend and kanban-app run the repository's units with `AUTH_ENABLED=true` and TLS (Kingdom audit KA-06). West's issuer listens on loopback, so east sets `AUTH_ISSUER_URL` empty: no browser login there, service tokens and API keys only. `AUTH_ANONYMOUS_FROM=192.168.13.2/32,fd00:dead:beef::1/128` lets west's scrapes and reads in without a credential; any other caller needs one, and every write does. Their keys were made on east (`/etc/unheaded/keys`), and `trust.d` is empty: no service may call them yet. East's Cuirass still runs the 1.0.0 deb without auth (it refuses writes); east has no LXD for the current Cuirass to manage. Rollback: `systemctl disable --now unheaded-{dashboard,kanban}; systemctl enable --now unheaded-{dashboard-backend,kanban-app}` (the 1.0.0 units and binaries are kept), and the dashboard's scrape back to http.

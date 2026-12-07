@@ -53,8 +53,8 @@ Every unit that restarts itself can also give up (ADR-147 SS3, S-SEE-AND-SURVIVE
 | `unheaded-akira.service` | Health monitor + service sweep |
 | `unheaded-kev-poller.service` | CISA KEV feed poller (ADR-055), `:19120`; always on, installed on west and east 2026-10-20 |
 | `unheaded-syslog-relay.service` | Native syslog relay (ADR-124), `10.10.20.1:514` udp and tcp, metrics `127.0.0.1:9599` and the overlay, as `unheaded-syslog-relay` (uid 16739, `pkg/uids`) with no capability: `unheaded-syslog-relay.socket` binds 514 and passes it (socket activation, `PrivateUsers=yes`, exposure 1.0); west only. Packaged as `unheaded-syslog-relay`. **Not installed** (S-LOG-HARVEST Step 141 is Stevie's) |
-| `unheaded-dashboard.service` | Dashboard backend, `:20000` |
-| `unheaded-kanban.service` | Task board |
+| `unheaded-dashboard.service` | Dashboard backend, `:20000`. On east since 2026-12-07 with `unheaded-dashboard.service.d/east.conf` (S-EAST-AUTH): auth on without a browser login (no issuer), anonymous `/metrics` from west's two addresses only, TLS with the deployment CA |
+| `unheaded-kanban.service` | Task board. On east since 2026-12-07 with `unheaded-kanban.service.d/east.conf` (S-EAST-AUTH): as the dashboard; anonymous reads from west only, every write needs a credential. East's board has no Well, so its task API answers 503 |
 | `unheaded-timeguru.service` | Timeline service |
 | `unheaded-daemon.service` | Control plane |
 | `unheaded-nft.service` | Loads the last confirmed `inet unheaded` ruleset |

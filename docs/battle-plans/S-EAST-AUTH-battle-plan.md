@@ -54,3 +54,9 @@ Preflight result (the binaries of `e2d45ae5`, east's settings, scratch ports): T
 
 - Any step whose check fails and whose rollback does not restore the old unit to active with its old answer: stop everything, write it in `~/tmp/next.md`, leave the silence to expire.
 - Nothing on west changes but the two scrape targets. East's firewall, watch, decoys and honeypot are not touched.
+
+## Done 2026-12-07 (unattended)
+
+- Phase 2: backup `/var/backups/east-auth-2026-12-07/` on east (old units, state, `/etc/unheaded`); certificates verified on east; keys made on east (`dashboard-backend` kid 838a03ac9f697bda, `kanban-app` kid 1a97baf1b98dc8fe); binaries of `e2d45ae5` (sha256 equal). Found before any start: a drop-in cannot reset `Requires=`, and `Wants=` would start east's broken Wotan: both units now name Wotan only in `After=` (`93e5a66f`).
+- Phase 3: board 04:51Z, dashboard 04:53Z, each active with 0 restarts. From west: `/health` 200 over TLS, plain http 400, anonymous `/metrics` 200, board reads 503 (no Well), writes 401; from east's loopback, anonymous reads and `/metrics` 401. The dashboard's API needs a credential from anywhere. East's watch: `unexpected_out` 0 throughout. Scrapes on https in both Prometheus and VictoriaMetrics, up; `unheaded_auth_enabled` 1 for east's dashboard (`d5bf2189`). Silence ended; staged keys shredded.
+- Not done: Cuirass (ask 30). KA-06 is fixed for the dashboard and the board, open for Cuirass.
