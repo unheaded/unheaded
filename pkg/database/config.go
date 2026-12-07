@@ -159,7 +159,7 @@ func AppAuthConfig() Config {
 }
 
 // TyrinConfig returns the database config for Tyrin, the third-party
-// verdicts register (ADR-113, migration 065): its own login role tyrin_svc
+// verdicts register (ADR-113, migrations 065 and 066): its own login role tyrin_svc
 // on unheaded_config's schema tyrin, which no other role may read. The
 // password is TYRIN_WELL_PASSWORD; there is no default. The sslmode is
 // TYRIN_WELL_SSLMODE, default verify-full: the verdicts gate CI, so a server

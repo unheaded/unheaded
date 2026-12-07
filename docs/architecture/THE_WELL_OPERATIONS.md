@@ -168,7 +168,7 @@ renew with `--renew`).
 | well-migrate | superuser | 2 |
 | well-retention (weekly; one per database) | retention_runner | 2 (role limit 4) |
 | compliance-evidence, zhen python, psql | various | ~4 |
-| tyrin (`WELL_MAX_OPEN_CONNS=2`, migration 065) | tyrin_svc | 2 (role limit 3) |
+| tyrin (`WELL_MAX_OPEN_CONNS=2`, migrations 065, 066) | tyrin_svc | 2 (role limit 3) |
 | **Total** | | **42 of 47** |
 
 A new pooled client means a new row here first; PgBouncer only when the

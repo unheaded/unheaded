@@ -10,7 +10,7 @@
 // The package uses database/sql only. The caller opens the *sql.DB with a
 // registered driver and owns it; Close does not close it.
 //
-// Schema: db/migrations/065_config_tyrin.sql (unheaded_config).
+// Schema: db/migrations/065_tyrin_roles.sql and 066_config_tyrin.sql (unheaded_config).
 package wellstore
 
 import (
@@ -44,7 +44,7 @@ const writeLockKey int64 = 0x0074797269_6e0001
 
 var (
 	// ErrSchema means the tyrin schema is missing or incomplete.
-	ErrSchema = errors.New("wellstore: schema tyrin missing or incomplete: apply db/migrations/065_config_tyrin.sql (well-migrate)")
+	ErrSchema = errors.New("wellstore: schema tyrin missing or incomplete: apply db/migrations/065 and 066 (well-migrate)")
 	// ErrClosed is returned after Close.
 	ErrClosed = errors.New("wellstore: store closed")
 )

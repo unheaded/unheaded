@@ -22,7 +22,7 @@ Tyrin keeps the verdict on every outside thing the Kingdom uses: Go modules, Rus
 
 ## Data
 
-In the Well, database `unheaded_config`, schema `tyrin` (migration 065): `component`, `recommendation`, `verdict` (append-only, a trigger refuses UPDATE, DELETE and TRUNCATE) and the view `current_verdict`. The schema and tables belong to the NOLOGIN role `tyrin_owner`; the only login is `tyrin_svc`, which may upsert the catalog it ships with and append verdicts, nothing else. No other role is granted anything in the schema: everything else goes through the service. At start the service upserts the catalog and, into an empty table only, the seed verdicts.
+In the Well, database `unheaded_config`, schema `tyrin` (migrations 065 for the roles, 066 for the schema): `component`, `recommendation`, `verdict` (append-only, a trigger refuses UPDATE, DELETE and TRUNCATE) and the view `current_verdict`. The schema and tables belong to the NOLOGIN role `tyrin_owner`; the only login is `tyrin_svc`, which may upsert the catalog it ships with and append verdicts, nothing else. No other role is granted anything in the schema: everything else goes through the service. At start the service upserts the catalog and, into an empty table only, the seed verdicts.
 
 `TYRIN_STORE=jsonl` keeps the verdicts in an append-only JSON-lines file (`TYRIN_LOG`) instead, for a host without the Well.
 

@@ -98,9 +98,11 @@ unheaded_ops     061_ops_health_transitions_partitions.sql
 # A past month moves to the schema archive, by a person's call (062 is on the
 # executor branch).
 unheaded_ops     063_ops_health_transitions_archive.sql
-# Tyrin, the third-party verdicts register: its own schema, owner and login
-# role (ADR-113; 064 is on the executor branch).
-unheaded_config  065_config_tyrin.sql
+# Tyrin, the third-party verdicts register: its own owner and login role,
+# then its own schema, run as the superuser so tyrin_owner owns it (ADR-113;
+# 064 is on the executor branch).
+postgres         065_tyrin_roles.sql
+unheaded_config  066_config_tyrin.sql superuser
 
 # The pre-split single-database schema, superseded by 003/004/005: applying
 # it would put a fourth copy of kanban_tasks, timeline_milestones and

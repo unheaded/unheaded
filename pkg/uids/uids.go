@@ -227,7 +227,7 @@ const (
 	Llama = 16792
 	// Tyrin is cmd/tyrin, the third-party verdicts register (ADR-113), a
 	// host unit (deploy/systemd/unheaded-tyrin.service, account
-	// unheaded-tyrin). Its only database login is tyrin_svc (migration 065).
+	// unheaded-tyrin). Its only database login is tyrin_svc (migrations 065, 066).
 	Tyrin = 16793
 )
 

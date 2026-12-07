@@ -1,13 +1,14 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 -- Copyright (c) 2026 Stevie Bellis.
 -- The Well: Tyrin, the third-party verdicts register (ADR-113), in
--- unheaded_config. 062 and 064 are on the executor branch.
+-- unheaded_config; its roles are 065's. Run as the superuser (MANIFEST
+-- flag): the database's owner cannot give objects to tyrin_owner.
 --
 -- Shape (ADR-113 R2, the Well's first per-application schema):
---   schema tyrin        owned by the NOLOGIN role tyrin_owner. No grant to
+--   schema tyrin          owned by the NOLOGIN role tyrin_owner. No grant to
 --                         PUBLIC, ops_reader, the retention runner or anyone
 --                         else: every other reader goes through the service.
---   tyrin_svc           the only login role. It upserts the catalog it ships
+--   tyrin_svc             the only login role. It upserts the catalog it ships
 --                         with (component, recommendation) and appends
 --                         verdicts. It cannot UPDATE, DELETE or TRUNCATE a
 --                         verdict, and does not own the table, so it cannot
@@ -20,26 +21,8 @@
 -- scan, occurrence and finding (the draft's drift and enrichment tables) are
 -- not created: nothing writes them yet, and they come with what does.
 --
--- No password here: db/init.sh and scripts/well/set-role-passwords.sh set it
--- from TYRIN_WELL_PASSWORD (W-07). Connection limit 3: the service opens at
--- most 2 (WELL_MAX_OPEN_CONNS=2 in its unit; THE_WELL_OPERATIONS.md budget).
---
--- Lock plan: new roles, a new schema and new tables; nothing existing is
--- touched. Rollback, as a superuser: DROP SCHEMA tyrin CASCADE; REVOKE
--- CONNECT ON DATABASE unheaded_config FROM tyrin_svc; DROP ROLE tyrin_svc;
--- DROP ROLE tyrin_owner.
-
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tyrin_owner') THEN
-        CREATE ROLE tyrin_owner NOLOGIN;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tyrin_svc') THEN
-        CREATE ROLE tyrin_svc LOGIN CONNECTION LIMIT 3;
-    END IF;
-END $$;
-
-GRANT CONNECT ON DATABASE unheaded_config TO tyrin_svc;
+-- Lock plan: a new schema and new tables; nothing existing is
+-- touched. Rollback, as a superuser: DROP SCHEMA tyrin CASCADE; then 065's.
 
 CREATE SCHEMA IF NOT EXISTS tyrin AUTHORIZATION tyrin_owner;
 REVOKE ALL ON SCHEMA tyrin FROM PUBLIC;

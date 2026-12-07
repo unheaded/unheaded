@@ -96,21 +96,23 @@ func openDB(t *testing.T, dsn string) *sql.DB {
 	return db
 }
 
-// migrate applies 065 to the database dsn names (its grant names
-// unheaded_config; here it is the test's own database).
+// migrate applies 065 (roles) and 066 (schema) to the database dsn names:
+// their grant names unheaded_config, here it is the test's own database.
 func migrate(t *testing.T, db *sql.DB, dsn string) {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(repo, "db", "migrations", "065_config_tyrin.sql"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	u, err := url.Parse(dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sqlText := strings.ReplaceAll(string(b), "DATABASE unheaded_config", "DATABASE "+pq.QuoteIdentifier(strings.TrimPrefix(u.Path, "/")))
-	if _, err := db.ExecContext(ctxT(t), sqlText); err != nil {
-		t.Fatalf("065: %v", err)
+	for _, f := range []string{"065_tyrin_roles.sql", "066_config_tyrin.sql"} {
+		b, err := os.ReadFile(filepath.Join(repo, "db", "migrations", f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sqlText := strings.ReplaceAll(string(b), "DATABASE unheaded_config", "DATABASE "+pq.QuoteIdentifier(strings.TrimPrefix(u.Path, "/")))
+		if _, err := db.ExecContext(ctxT(t), sqlText); err != nil {
+			t.Fatalf("%s: %v", f, err)
+		}
 	}
 }
 

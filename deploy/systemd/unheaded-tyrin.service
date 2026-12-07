@@ -3,7 +3,7 @@
 #
 # Tyrin, the third-party verdicts register (ADR-113): the page and API behind
 # the Kingdom's login, verdicts in the Well (schema tyrin, login tyrin_svc,
-# migration 065). wiki/Service-Tyrin.md.
+# migrations 065 and 066). wiki/Service-Tyrin.md.
 #
 # Host settings in /etc/unheaded/tyrin.env (root 0600; systemd reads it before
 # dropping to the account): TYRIN_WELL_PASSWORD, WELL_HOST, WELL_SSLROOTCERT,
