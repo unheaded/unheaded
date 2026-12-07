@@ -27,7 +27,7 @@ define ADMIN_V4 = 192.168.69.132     # admin laptop: the one LAN host let in to 
 
 # Ports, input chain.
 define SSH_TCP = 7375                # sshd; also inside LAN_TCP
-define LAN_TCP = { $SSH_TCP, 80, 443, 18888, 16666, 20000, 20001, 20002, 20103 }    # LAN: ssh, haproxy edge, apt repo, web UIs
+define LAN_TCP = { $SSH_TCP, 80, 443, 18888, 16666, 20000, 20001, 20002, 20003, 20103 }    # LAN: ssh, haproxy edge, apt repo, web UIs (20003 Tyrin, Stevie 2026-12-07)
 define LXD_API_TCP = 8443            # LXD API, from ADMIN_V4 only
 define LXD_UDP = { 53, 67 }          # containers to the LXD bridge's dnsmasq: DNS, DHCP
 define LXD_DNS_TCP = 53              # containers to the LXD bridge's dnsmasq: DNS over TCP

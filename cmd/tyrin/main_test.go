@@ -41,10 +41,23 @@ func TestLoadConfig(t *testing.T) {
 	t.Setenv("TYRIN_READ_ONLY", "")
 	t.Setenv("TYRIN_LOG_LEVEL", "")
 	c, err := loadConfig()
-	if err != nil || c.listen != ":20003" || c.store != "well" || c.readOnly || c.level != "info" {
+	if err != nil || len(c.listen) != 1 || c.listen[0] != ":20003" || c.store != "well" || c.readOnly || c.level != "info" {
 		t.Fatalf("defaults: %+v %v", c, err)
 	}
-	for k, v := range map[string]string{"TYRIN_STORE": "sqlite", "TYRIN_READ_ONLY": "yes", "TYRIN_LOG_LEVEL": "trace"} {
+	t.Run("list", func(t *testing.T) {
+		t.Setenv("TYRIN_LISTEN", "127.0.0.1:20003, 172.17.0.1:20003")
+		c, err := loadConfig()
+		if err != nil || len(c.listen) != 2 || c.listen[1] != "172.17.0.1:20003" {
+			t.Fatalf("%+v %v", c.listen, err)
+		}
+	})
+	t.Run("empty list", func(t *testing.T) {
+		t.Setenv("TYRIN_LISTEN", " , ")
+		if _, err := loadConfig(); err == nil || !strings.Contains(err.Error(), "no address") {
+			t.Fatalf("%v", err)
+		}
+	})
+	for k, v := range map[string]string{"TYRIN_LISTEN": "127.0.0.1", "TYRIN_STORE": "sqlite", "TYRIN_READ_ONLY": "yes", "TYRIN_LOG_LEVEL": "trace"} {
 		t.Run(k, func(t *testing.T) {
 			t.Setenv(k, v)
 			if _, err := loadConfig(); err == nil || !strings.Contains(err.Error(), k) {

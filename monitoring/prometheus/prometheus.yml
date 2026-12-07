@@ -150,6 +150,20 @@ scrape_configs:
     static_configs:
       - targets: ['host.docker.internal:9598']
 
+  # Tyrin (ADR-113), a host unit on west: its west drop-in adds a listener on
+  # the docker gateway, and its /metrics is open to this network only
+  # (AUTH_ANONYMOUS_FROM). Stevie 2026-12-07, ask 32.
+  - job_name: tyrin
+    # BEGIN rule-series (scripts/gen-prom-keep-list.py; do not edit)
+    metric_relabel_configs: *rule_series
+    # END rule-series
+    metrics_path: /metrics
+    scheme: https
+    tls_config: {ca_file: /etc/prometheus-tls/ca.pem, server_name: tyrin}
+    static_configs:
+      - targets: ['host.docker.internal:20003']
+        labels: {host: west}
+
   # Native syslog relay on west (ADR-124); alerts in rules/logs.yml. The unit
   # binds this overlay address as well as loopback, because this container
   # cannot reach loopback. Installed on west 2026-11-12 (8efe36e2).

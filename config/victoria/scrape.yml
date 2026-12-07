@@ -104,6 +104,19 @@ scrape_configs:
       ca_file: /etc/victoria/tls/ca.pem
       server_name: localhost
 
+  # Tyrin (ADR-113), a host unit on west: its west drop-in adds a listener on
+  # the docker gateway, which host.docker.internal names, and opens /metrics
+  # to this network only (AUTH_ANONYMOUS_FROM). Stevie 2026-12-07, ask 32.
+  - job_name: "tyrin"
+    scrape_interval: 10s
+    static_configs:
+      - targets: ["host.docker.internal:20003"]
+    metrics_path: /metrics
+    scheme: https
+    tls_config:
+      ca_file: /etc/victoria/tls/ca.pem
+      server_name: tyrin
+
   # Akira (compose service akira, 19100) serves /metrics (cmd/akira main.go:295).
   - job_name: "akira"
     scrape_interval: 10s

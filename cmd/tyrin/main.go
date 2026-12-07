@@ -15,6 +15,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -199,16 +200,16 @@ func writeJSON(w io.Writer, v any) error {
 
 // config is serve's environment (wiki/Service-Tyrin.md).
 type config struct {
-	listen   string // TYRIN_LISTEN, default :20003
-	store    string // TYRIN_STORE: well (default) or jsonl
-	logPath  string // TYRIN_LOG: the JSONL log for store=jsonl
-	readOnly bool   // TYRIN_READ_ONLY=true refuses every write
-	level    string // TYRIN_LOG_LEVEL: info (default) or debug (ADR-113 R8)
+	listen   []string // TYRIN_LISTEN, comma-separated; default :20003
+	store    string   // TYRIN_STORE: well (default) or jsonl
+	logPath  string   // TYRIN_LOG: the JSONL log for store=jsonl
+	readOnly bool     // TYRIN_READ_ONLY=true refuses every write
+	level    string   // TYRIN_LOG_LEVEL: info (default) or debug (ADR-113 R8)
 }
 
 func loadConfig() (config, error) {
 	c := config{
-		listen:  envOr("TYRIN_LISTEN", ":"+strconv.Itoa(ports.Tyrin)),
+		listen:  httputil.ListenAddrs(envOr("TYRIN_LISTEN", ":"+strconv.Itoa(ports.Tyrin))),
 		store:   envOr("TYRIN_STORE", "well"),
 		logPath: envOr("TYRIN_LOG", "/var/lib/unheaded/tyrin/verdicts.jsonl"),
 		level:   envOr("TYRIN_LOG_LEVEL", "info"),
@@ -219,6 +220,14 @@ func loadConfig() (config, error) {
 		c.readOnly = true
 	default:
 		return c, fmt.Errorf("TYRIN_READ_ONLY %q: want true or false", v)
+	}
+	if len(c.listen) == 0 {
+		return c, errors.New("TYRIN_LISTEN: no address")
+	}
+	for _, a := range c.listen {
+		if _, _, err := net.SplitHostPort(a); err != nil {
+			return c, fmt.Errorf("TYRIN_LISTEN %q: %w", a, err)
+		}
 	}
 	if c.store != "well" && c.store != "jsonl" {
 		return c, fmt.Errorf("TYRIN_STORE %q: want well or jsonl", c.store)
@@ -344,7 +353,7 @@ func serve(cat *verdict.Catalog) error {
 		httputil.WithCSP("default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"))
 
 	hs := &http.Server{
-		Addr:              cfg.listen,
+		Addr:              cfg.listen[0],
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
@@ -356,9 +365,16 @@ func serve(cat *verdict.Catalog) error {
 	if err != nil {
 		return err
 	}
-	errc := make(chan error, 1)
-	go func() { errc <- utls.ListenAndServe(hs) }()
-	log.Info().Str("listen", cfg.listen).Bool("tls", tlsOn).Str("store", cfg.store).Bool("read_only", cfg.readOnly).
+	// Every address or none (pkg/httputil): never up on part of the list.
+	lns, err := httputil.ListenAll(cfg.listen)
+	if err != nil {
+		return err
+	}
+	errc := make(chan error, len(lns))
+	for _, ln := range lns {
+		go func() { errc <- utls.Serve(hs, ln) }()
+	}
+	log.Info().Strs("listen", cfg.listen).Bool("tls", tlsOn).Str("store", cfg.store).Bool("read_only", cfg.readOnly).
 		Int("items", len(cat.Items)).Msg("tyrin serving")
 	select {
 	case err := <-errc:
