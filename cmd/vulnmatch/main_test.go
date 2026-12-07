@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"unheaded/pkg/threatfeed/match"
 )
 
 const (
@@ -41,7 +43,7 @@ func TestRunFindsAndOrders(t *testing.T) {
 	if err != nil || code != 0 {
 		t.Fatalf("run = %d, %v", code, err)
 	}
-	var got []Finding
+	var got []match.Finding
 	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +108,7 @@ func TestRangeItCannotCompare(t *testing.T) {
 	if err != nil || code != 0 {
 		t.Fatalf("run = %d, %v: %s", code, err, errb.String())
 	}
-	var got []Finding
+	var got []match.Finding
 	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}

@@ -16,13 +16,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"sort"
 	"strings"
 	"text/tabwriter"
 
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/threatfeed/inventory"
-	"unheaded/pkg/threatfeed/kev"
+	"unheaded/pkg/threatfeed/match"
 	"unheaded/pkg/threatfeed/osv"
 )
 
@@ -36,86 +35,7 @@ type config struct {
 	failOnFindings bool
 }
 
-// Finding is one component inside one record's affected range.
-type Finding struct {
-	KEV       bool     `json:"kev"`
-	ID        string   `json:"id"`
-	Aliases   []string `json:"aliases,omitempty"`
-	Ecosystem string   `json:"ecosystem"`
-	Package   string   `json:"package"`
-	Version   string   `json:"version"`
-	FixedIn   string   `json:"fixed_in,omitempty"`
-	Source    string   `json:"source"`
-	Summary   string   `json:"summary,omitempty"`
-}
-
-// match returns every affected component, KEV entries first, then by id,
-// package and version. A withdrawn record never matches. A record whose
-// range cannot be compared with a component's version (OSV has PyPI records
-// with versions PEP 440 does not allow, such as torch's "2.6.0-cu124") is
-// neither a finding nor a reason to stop: it comes back in unchecked, which
-// run reports, so the pair is known to be unread.
-func match(comps []inventory.Component, vulns []osv.Vuln, kevIDs map[string]bool) (out []Finding, unchecked []string) {
-	for _, v := range vulns {
-		if v.Withdrawn != "" {
-			continue
-		}
-		inKEV := kevIDs[v.ID]
-		for _, a := range v.Aliases {
-			inKEV = inKEV || kevIDs[a]
-		}
-		for _, c := range comps {
-			for _, a := range v.Affected {
-				hit, err := a.Matches(c.Ecosystem, c.Name, c.Version)
-				if err != nil {
-					unchecked = append(unchecked, fmt.Sprintf("%s against %s %s (%s): %v", v.ID, c.Name, c.Version, c.Source, err))
-					continue
-				}
-				if hit {
-					out = append(out, Finding{inKEV, v.ID, v.Aliases, c.Ecosystem, c.Name, c.Version,
-						a.FirstFixed(c.Ecosystem), c.Source, v.Summary})
-					break
-				}
-			}
-		}
-	}
-	sort.Slice(out, func(i, j int) bool {
-		a, b := out[i], out[j]
-		if a.KEV != b.KEV {
-			return a.KEV
-		}
-		if a.ID != b.ID {
-			return a.ID < b.ID
-		}
-		if a.Package != b.Package {
-			return a.Package < b.Package
-		}
-		return a.Version < b.Version
-	})
-	return out, unchecked
-}
-
-// loadKEV returns the catalog's CVE ids; an empty path means no catalog.
-func loadKEV(path string) (map[string]bool, error) {
-	ids := map[string]bool{}
-	if path == "" {
-		return ids, nil
-	}
-	b, err := os.ReadFile(path) // #nosec G304 -- operator-supplied catalog path
-	if err != nil {
-		return nil, err
-	}
-	c, err := kev.Parse(b)
-	if err != nil {
-		return nil, err
-	}
-	for _, v := range c.Vulnerabilities {
-		ids[v.CVEID] = true
-	}
-	return ids, nil
-}
-
-func report(w io.Writer, fs []Finding) error {
+func report(w io.Writer, fs []match.Finding) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "KEV\tID\tECOSYSTEM\tPACKAGE\tVERSION\tFIXED\tSOURCE")
 	for _, f := range fs {
@@ -157,11 +77,11 @@ func run(cfg config, stdout, stderr io.Writer) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	kevIDs, err := loadKEV(cfg.kevFile)
+	kevIDs, err := match.LoadKEV(cfg.kevFile)
 	if err != nil {
 		return 0, err
 	}
-	found, unchecked := match(comps, vulns, kevIDs)
+	found, unchecked := match.Match(comps, vulns, kevIDs)
 	for _, u := range unpinned {
 		fmt.Fprintf(stderr, "vulnmatch: not checked, not an exact pin: %s\n", u)
 	}
