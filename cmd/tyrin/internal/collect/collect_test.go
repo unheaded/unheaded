@@ -16,7 +16,7 @@ import (
 
 func scanFixture(t *testing.T) *Result {
 	t.Helper()
-	r, err := Scan("testdata/repo", Options{})
+	r, err := Scan(fixtureRepo(t), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,13 +359,54 @@ func TestHostileInput(t *testing.T) {
 }
 
 func TestScanLimits(t *testing.T) {
-	if _, err := Scan("testdata/repo", Options{MaxFiles: 2}); !errors.Is(err, ErrLimit) {
+	if _, err := Scan(fixtureRepo(t), Options{MaxFiles: 2}); !errors.Is(err, ErrLimit) {
 		t.Errorf("MaxFiles: err = %v", err)
 	}
-	if _, err := Scan("testdata/repo", Options{MaxEntries: 3}); !errors.Is(err, ErrLimit) {
+	if _, err := Scan(fixtureRepo(t), Options{MaxEntries: 3}); !errors.Is(err, ErrLimit) {
 		t.Errorf("MaxEntries: err = %v", err)
 	}
 	if _, err := Scan(filepath.Join(t.TempDir(), "missing"), Options{}); err == nil {
 		t.Error("missing root: no error")
 	}
+}
+
+// fixtureRepo unpacks testdata/repo.fixture ("=== path" sections) into a
+// temporary directory and returns it. The sample manifests live in one file
+// so the repository's own gates do not take them for real ones.
+func fixtureRepo(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("testdata", "repo.fixture"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(t.TempDir(), "repo")
+	var cur *os.File
+	closeCur := func() {
+		if cur != nil {
+			if err := cur.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, line := range strings.SplitAfter(string(data), "\n") {
+		if rel, ok := strings.CutPrefix(line, "=== "); ok {
+			closeCur()
+			p := filepath.Join(root, filepath.FromSlash(strings.TrimSuffix(rel, "\n")))
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if cur, err = os.Create(p); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		if cur == nil {
+			continue // the header comment
+		}
+		if _, err := cur.WriteString(line); err != nil {
+			t.Fatal(err)
+		}
+	}
+	closeCur()
+	return root
 }

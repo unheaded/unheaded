@@ -1,9 +1,0 @@
-services:
-  grafana:
-    image: grafana/grafana:11.5.1
-  db:
-    image: "postgres:16.15-alpine" # db
-  ui:
-    image: ${REG:-ghcr.io}/open-webui/open-webui:main
-  built:
-    build: .

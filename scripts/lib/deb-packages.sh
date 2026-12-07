@@ -26,7 +26,7 @@ DEB_SERVICES=(
 	timeguru
 	unheaded-auth heimdall-daemon sword chaos-controller anomaly kev-poller
 	trace-collector-go unheaded-baseline huginn zhen-agentd well-retention
-	syslog-relay zhen-ui-front wiki-server unheaded-aide
+	syslog-relay zhen-ui-front wiki-server unheaded-aide tyrin
 )
 
 # Packages with no unit of their own (deb_control writes their stanzas).

@@ -45,7 +45,7 @@ CREATE SCHEMA IF NOT EXISTS tyrin AUTHORIZATION tyrin_owner;
 REVOKE ALL ON SCHEMA tyrin FROM PUBLIC;
 
 CREATE TABLE IF NOT EXISTS tyrin.component (
-    id         text PRIMARY KEY CHECK (length(id) BETWEEN 1 AND 200),
+    id         text PRIMARY KEY CHECK (length(id) BETWEEN 1 AND 200), -- well:ignore text-surrogate-pk the inventory ID (Ecosystem_name) is the natural key; recommendation and verdict rows name it
     section    text NOT NULL,
     name       text NOT NULL,
     audit_note text

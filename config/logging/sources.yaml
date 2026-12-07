@@ -198,6 +198,16 @@ sources:
     owner: architect
     status: gap
     note: "installed on west 2026-11-11 (cdd04c0d: a host unit over TLS, behind the dashboard's login)"
+  - id: west/unheaded-tyrin
+    host: west
+    kind: journal-unit
+    match: unheaded-tyrin.service
+    retention: audit
+    max_silence: n/a
+    canary: "none: it logs on start, stop, faults and every recorded verdict (event tyrin.verdict); requests only at debug"
+    owner: architect
+    status: gap
+    note: "ADR-113 R8: a recorded verdict is an audit line (who, which item, which verdict). Built 2026-12-07 on feat/tyrin"
   - id: west/nginx
     host: west
     kind: journal-unit
