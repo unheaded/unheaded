@@ -50,9 +50,12 @@ type Finding struct {
 }
 
 // match returns every affected component, KEV entries first, then by id,
-// package and version. A withdrawn record never matches.
-func match(comps []inventory.Component, vulns []osv.Vuln, kevIDs map[string]bool) ([]Finding, error) {
-	var out []Finding
+// package and version. A withdrawn record never matches. A record whose
+// range cannot be compared with a component's version (OSV has PyPI records
+// with versions PEP 440 does not allow, such as torch's "2.6.0-cu124") is
+// neither a finding nor a reason to stop: it comes back in unchecked, which
+// run reports, so the pair is known to be unread.
+func match(comps []inventory.Component, vulns []osv.Vuln, kevIDs map[string]bool) (out []Finding, unchecked []string) {
 	for _, v := range vulns {
 		if v.Withdrawn != "" {
 			continue
@@ -65,7 +68,8 @@ func match(comps []inventory.Component, vulns []osv.Vuln, kevIDs map[string]bool
 			for _, a := range v.Affected {
 				hit, err := a.Matches(c.Ecosystem, c.Name, c.Version)
 				if err != nil {
-					return nil, fmt.Errorf("%s against %s %s: %w", v.ID, c.Name, c.Version, err)
+					unchecked = append(unchecked, fmt.Sprintf("%s against %s %s (%s): %v", v.ID, c.Name, c.Version, c.Source, err))
+					continue
 				}
 				if hit {
 					out = append(out, Finding{inKEV, v.ID, v.Aliases, c.Ecosystem, c.Name, c.Version,
@@ -88,7 +92,7 @@ func match(comps []inventory.Component, vulns []osv.Vuln, kevIDs map[string]bool
 		}
 		return a.Version < b.Version
 	})
-	return out, nil
+	return out, unchecked
 }
 
 // loadKEV returns the catalog's CVE ids; an empty path means no catalog.
@@ -157,12 +161,12 @@ func run(cfg config, stdout, stderr io.Writer) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	found, err := match(comps, vulns, kevIDs)
-	if err != nil {
-		return 0, err
-	}
+	found, unchecked := match(comps, vulns, kevIDs)
 	for _, u := range unpinned {
 		fmt.Fprintf(stderr, "vulnmatch: not checked, not an exact pin: %s\n", u)
+	}
+	for _, u := range unchecked {
+		fmt.Fprintf(stderr, "vulnmatch: not checked, a range it cannot compare: %s\n", u)
 	}
 	if cfg.jsonOut {
 		enc := json.NewEncoder(stdout)
@@ -179,8 +183,8 @@ func run(cfg config, stdout, stderr io.Writer) (int, error) {
 			inKEV++
 		}
 	}
-	fmt.Fprintf(stderr, "vulnmatch: %d components, %d records, %d findings (%d in KEV), %d not an exact pin\n",
-		len(comps), len(vulns), len(found), inKEV, len(unpinned))
+	fmt.Fprintf(stderr, "vulnmatch: %d components, %d records, %d findings (%d in KEV), %d not an exact pin, %d ranges not compared\n",
+		len(comps), len(vulns), len(found), inKEV, len(unpinned), len(unchecked))
 	if cfg.failOnFindings && len(found) > 0 {
 		return 1, nil
 	}
