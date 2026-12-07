@@ -61,7 +61,7 @@ scrape_configs:
       server_name: localhost
 
   # One per host: the dashboard SLO (observability/alerting/policy.yaml) is
-  # "up on both". East is plain HTTP until Evening 10B. No host or service
+  # "up on both". East is on TLS since S-EAST-AUTH (2026-12-07). No host or service
   # target label: the backend labels its own series (host_*{host=...},
   # service=...), and a target label would rename those to exported_*.
   - job_name: "dashboard-backend"
@@ -69,7 +69,6 @@ scrape_configs:
     static_configs:
       - targets: ["host.docker.internal:20000"]
       - targets: ["[fd00:dead:beef::2]:20000"]
-        labels: {__scheme__: http}
     metrics_path: /metrics
     scheme: https
     tls_config:

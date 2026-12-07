@@ -178,7 +178,7 @@ scrape_configs:
       - targets: ['[fd00:dead:beef::1]:20000']
         labels: {service: "dashboard-backend", __scheme__: https}
       - targets: ['[fd00:dead:beef::2]:20000']
-        labels: {service: "dashboard-backend"}
+        labels: {service: "dashboard-backend", __scheme__: https}   # S-EAST-AUTH 2026-12-07
 
   # Wotan: west only until east's debs are upgraded (Evening 10B); east's
   # 1.0.0 unit crash-loops on a flag, which would burn this SLO from day one.
