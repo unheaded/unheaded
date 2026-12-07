@@ -2214,8 +2214,8 @@ findings:
     step: 7
     plan: >-
       osv-poller refreshes the copy daily; rerun vulnmatch after each, and bump as soon as a fixed release is past the
-      7-day cooldown. pqcrypto-mldsa has a pure-Rust alternative in the tree's other crates' reach (ml-dsa); moving
-      zhend to it is a change of its own. serde_json 1.0.157 (RUSTSEC-2026-0649, -0650) is fixed but inside the
+      7-day cooldown. Replacing pqcrypto-mldsa in zhend with another ML-DSA crate is a change of its own and a new
+      dependency (no other crate in the tree provides ML-DSA). serde_json 1.0.157 (RUSTSEC-2026-0649, -0650) is fixed but inside the
       cooldown until 2026-12-14 and is not this finding
     decision: >-
       Stevie, 2026-12-07 (ask 39): bump what has a fix; the unfixed are tracked here
