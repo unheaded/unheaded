@@ -184,13 +184,14 @@ The issuer locks an address out after 10 failed logins for one username, or 25 a
 
 | Front | Failures per client address and username | Failures per client address | Where the default lives |
 |---|---|---|---|
-| dashboard-backend (`pkg/bff`) | 2 | 6 | `pkg/bff/failures.go` |
-| kanban-app (`pkg/bff`) | 2 | 6 | `pkg/bff/failures.go` |
-| wiki-server (`pkg/bff`, when `/etc/unheaded/wiki-server.env` names an issuer) | 2 | 6 | `pkg/bff/failures.go` |
+| dashboard-backend (`pkg/bff`) | 1 | 4 | `pkg/bff/failures.go` |
+| kanban-app (`pkg/bff`) | 1 | 4 | `pkg/bff/failures.go` |
+| wiki-server (`pkg/bff`, when `/etc/unheaded/wiki-server.env` names an issuer) | 1 | 4 | `pkg/bff/failures.go` |
+| tyrin (`pkg/bff`) | 1 | 4 | `pkg/bff/failures.go` |
 | Zhen web UI's app (`unheaded-zhen-app.service`) | 3 | 5 | `raft/zhen_login.py` |
-| **Sum** | **9** (issuer: 10) | **23** (issuer: 25) | |
+| **Sum** | **7** (issuer: 10) | **21** (issuer: 25) | |
 
-All of them count a failure for 10 minutes. The numbers were 2 and 9 for the two `pkg/bff` fronts and 5 and 5 for Zhen until the wiki became a fourth front and the sums reached 11 and 32; each front was shrunk to fit (decision pack 2026-11-18, row 28).
+All of them count a failure for 10 minutes. The numbers were 2 and 9 for the two `pkg/bff` fronts and 5 and 5 for Zhen until the wiki became a fourth front and the sums reached 11 and 32; each front was shrunk to fit (decision pack 2026-11-18, row 28). Tyrin made a fifth front on 2026-12-07 (sums 11 and 29), and the `pkg/bff` fronts went from 2 and 6 to 1 and 4 by the same ruling: one wrong password now holds that client off that front for 10 minutes (ask 42 asks whether that is too tight).
 
 - **Keys.** `AUTH_BFF_USER_LOGIN_FAILURES` and `AUTH_BFF_CLIENT_LOGIN_FAILURES` in a front's environment (unit env file, compose `environment:`) set that front's two budgets; unset, the defaults above apply. The Zhen app reads the same two keys. A value that is not a positive integer, or a username budget above the client budget, is refused: a `pkg/bff` front does not start, and the Zhen app answers every login 503 with the reason. No shipped unit or compose service sets them.
 - **If you change one,** keep both sums under the issuer's limits yourself: nothing at run time can see the other fronts' settings. A host with fewer fronts has room to raise them (two `pkg/bff` fronts alone: 4 and 12). One thing is refused whatever the file: a front whose own budget alone reaches the issuer's limit (10 per username, 25 per address) does not start (the Zhen app answers logins 503).

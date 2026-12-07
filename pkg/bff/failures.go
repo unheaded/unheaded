@@ -26,16 +26,18 @@ import (
 // (raft/zhen_login.py) and fails, naming the fronts and the sums, when they
 // reach the issuer's limits. Four fronts on 2026-11-21 (dashboard-backend,
 // kanban-app, wiki-server, the Zhen app): 2+2+2+3 = 9 and 6+6+6+5 = 23, under
-// the issuer's 10 and 25 (decision pack 2026-11-18, row 28).
+// the issuer's 10 and 25 (decision pack 2026-11-18, row 28). Tyrin made five
+// on 2026-12-07 (2+2+2+2+3 = 11, over), and the pkg/bff fronts were shrunk to
+// fit by the same ruling: 1+1+1+1+3 = 7 and 4+4+4+4+5 = 21 (ask 42).
 const (
 	// LoginFailureWindow is how long a failed login counts.
 	LoginFailureWindow = 10 * time.Minute
 	// DefaultClientUserLoginFailures bounds failures per client address and
 	// username on one front, unless EnvClientUserLoginFailures says otherwise.
-	DefaultClientUserLoginFailures = 2
+	DefaultClientUserLoginFailures = 1
 	// DefaultClientLoginFailures bounds failures per client address across
 	// usernames on one front, unless EnvClientLoginFailures says otherwise.
-	DefaultClientLoginFailures = 6
+	DefaultClientLoginFailures = 4
 	// EnvClientUserLoginFailures and EnvClientLoginFailures set one front's
 	// budgets. Whoever raises one keeps the sum over the host's fronts under
 	// the issuer's limits (wiki/Service-Auth.md, "Login budgets").
