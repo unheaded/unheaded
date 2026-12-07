@@ -44,6 +44,8 @@ In the Well, database `unheaded_config`, schema `tyrin` (migrations 065 for the 
 
 Host unit `deploy/systemd/unheaded-tyrin.service`, account `unheaded-tyrin` (uid 16793), port 20003, host settings in `/etc/unheaded/tyrin.env`.
 
+**On west since 2026-12-07 05:25Z** (from `feat/tyrin`, not merged): migrations 065 and 066 applied (pre-batch backup `/srv/backups/unheaded-well/pre-batch-20261207T052410Z`), account from `/etc/sysusers.d/unheaded-tyrin.conf`, certificate from the deployment CA in `/etc/unheaded/tls/tyrin/`, key `/etc/unheaded/keys/tyrin.key`, the issuer serves the audience `tyrin`. Listens on loopback only: the LAN needs 20003 in `west.nft`'s `LAN_TCP` (Stevie's call). Nothing scrapes its `/metrics` yet, for the same reason. Rollback: `systemctl disable --now unheaded-tyrin`; the schema stays until `DROP SCHEMA tyrin CASCADE` and 065's rollback.
+
 ## Not built yet
 
 - Enrichment (release age, advisories, KEV hits). The draft had it; it needs an advisory source (OSV) to join KEV entries to packages, and outside sources are off until Stevie rules.
