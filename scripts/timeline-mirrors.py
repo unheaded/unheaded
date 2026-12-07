@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Stevie Bellis.
-"""timeline-mirrors.py: keep references/timeline.{json,yaml,toml} in step with timeline.md.
+"""timeline-mirrors.py: keep references/timeline.{json,yaml} in step with timeline.md.
 
-references/timeline.md is the record people edit. The JSON, YAML and TOML files
+references/timeline.md is the record people edit. The JSON and YAML files
 beside it carry the same milestones for programs. They were kept by hand and
 fell behind (S-RESIDUE, backlog row D-26), so this script writes them.
 
   timeline-mirrors.py            same as --check
   timeline-mirrors.py --check    exit 1 and say what differs; write nothing
-  timeline-mirrors.py --write    bring the three mirrors in step
+  timeline-mirrors.py --write    bring the two mirrors in step
 
 What comes from where:
   timeline.md     which milestones exist, their text, their order, their phase
@@ -28,8 +28,9 @@ position and reports it as "text changed" instead of adding a second entry.
 A new milestone's name is the bullet's bold lead without its closing
 "(date, branch)." or, for a plain bullet, the text before the first " (".
 
-YAML and TOML are written from the JSON data. --check parses all three and
-compares the data; last_updated is compared as an instant.
+YAML is written from the JSON data. --check parses both and compares the
+data; last_updated is compared as an instant. The TOML mirror was dropped
+2026-12-07 (one config format, YAML).
 
 Exit: 0 in step (or written), 1 drift found by --check, 2 usage or a file
 that cannot be read.
@@ -46,7 +47,6 @@ import os
 import pathlib
 import re
 import sys
-import tomllib
 
 import yaml
 
@@ -231,48 +231,6 @@ def to_yaml(data):
     return yaml.dump(data, Dumper=_Dumper, sort_keys=False, allow_unicode=True, width=1 << 30, default_flow_style=False)
 
 
-_TOML_ESCAPES = {"\\": "\\\\", '"': '\\"', "\b": "\\b", "\t": "\\t", "\n": "\\n", "\f": "\\f", "\r": "\\r"}
-
-
-def _toml_value(value):
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, int):
-        return str(value)
-    if isinstance(value, str):
-        out = []
-        for ch in value:
-            if ch in _TOML_ESCAPES:
-                out.append(_TOML_ESCAPES[ch])
-            elif ord(ch) < 0x20 or ord(ch) == 0x7F:
-                out.append(f"\\u{ord(ch):04X}")
-            else:
-                out.append(ch)
-        return '"' + "".join(out) + '"'
-    if isinstance(value, list) and all(isinstance(v, str) for v in value):
-        return "[" + ", ".join(_toml_value(v) for v in value) + "]"
-    raise UsageError(f"timeline.json holds a value the TOML mirror cannot carry: {value!r}")
-
-
-def to_toml(data):
-    """TOML for this file's shape only: scalars, [[phases]], [[milestones]], [metadata]."""
-    shape = {"version", "last_updated", "status", "phases", "milestones", "metadata"}
-    if set(data) != shape:
-        raise UsageError(f"timeline.json's top-level keys are {sorted(data)}, not {sorted(shape)}")
-    lines = [
-        f"version = {_toml_value(data['version'])}",
-        f"last_updated = {stamp(data['last_updated'])}",
-        f"status = {_toml_value(data['status'])}",
-    ]
-    for table in ("phases", "milestones"):
-        for entry in data[table]:
-            lines += ["", f"[[{table}]]"]
-            lines += [f"  {key} = {_toml_value(value)}" for key, value in entry.items()]
-    lines += ["", "[metadata]"]
-    lines += [f"  {key} = {_toml_value(value)}" for key, value in data["metadata"].items()]
-    return "\n".join(lines) + "\n"
-
-
 # --- commands ---------------------------------------------------------------
 
 def load_json(directory):
@@ -289,11 +247,10 @@ def load_json(directory):
 
 
 def mirror_problems(directory, want):
-    """Why timeline.yaml or timeline.toml does not carry the same data as `want`."""
+    """Why timeline.yaml does not carry the same data as `want`."""
     problems = []
     loaders = {
         "timeline.yaml": lambda fh: yaml.safe_load(fh.read().decode("utf-8")),
-        "timeline.toml": tomllib.load,
     }
     for name, loader in loaders.items():
         try:
@@ -317,10 +274,10 @@ def write_file(path, text):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Keep timeline.{json,yaml,toml} in step with timeline.md.")
+    parser = argparse.ArgumentParser(description="Keep timeline.{json,yaml} in step with timeline.md.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="say what differs and exit 1 (the default)")
-    mode.add_argument("--write", action="store_true", help="write the three mirrors")
+    mode.add_argument("--write", action="store_true", help="write the two mirrors")
     parser.add_argument("--dir", type=pathlib.Path, default=DEFAULT_DIR, help="the directory holding timeline.md (default: references/)")
     args = parser.parse_args(argv)
 
@@ -333,7 +290,7 @@ def main(argv=None):
             for note in notes:
                 print(note)
             if notes:
-                print(f"{len(notes)} difference(s). Run scripts/timeline-mirrors.py --write, then commit the three mirrors.")
+                print(f"{len(notes)} difference(s). Run scripts/timeline-mirrors.py --write, then commit the two mirrors.")
                 return 1
             print(f"timeline mirrors in step with timeline.md ({len(bullets)} milestones)")
             return 0
@@ -342,7 +299,7 @@ def main(argv=None):
             print(note)
         if notes:
             wanted["last_updated"] = stamp(datetime.datetime.now(datetime.UTC))
-        texts = {"timeline.json": to_json(wanted), "timeline.yaml": to_yaml(wanted), "timeline.toml": to_toml(wanted)}
+        texts = {"timeline.json": to_json(wanted), "timeline.yaml": to_yaml(wanted)}
         written = []
         for name, text in texts.items():
             path = args.dir / name

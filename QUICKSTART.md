@@ -204,7 +204,7 @@ curl -s 'http://localhost:18000/api/v1/topics'
 
 ## 6. Timeline Multi-Format Smoke Test (Timeguru)
 
-Timeguru serves the timeline in JSON, YAML, TOML, and Markdown via `?format=` query param.
+Timeguru serves the timeline in JSON, YAML and Markdown via `?format=` query param (TOML was dropped 2026-12-07).
 
 ```bash
 # JSON (default)
@@ -213,10 +213,6 @@ echo
 
 # YAML
 curl -s 'http://localhost:19000/timeline?format=yaml' | head -c 200
-echo
-
-# TOML
-curl -s 'http://localhost:19000/timeline?format=toml' | head -c 200
 echo
 
 # Markdown
@@ -231,7 +227,7 @@ echo
 ### 6a. Sync & Import Endpoints
 
 ```bash
-# Sync current timeline to JSON/TOML/YAML/MD files in the sync directory
+# Sync current timeline to JSON/YAML files in the sync directory
 curl -s -X POST 'http://localhost:19000/api/v1/timeline/sync'
 # → returns {"files_written":[...],"errors":[...]}
 # Note: timeline.md write may fail in Docker (mounted :ro) — this is correct
@@ -242,14 +238,10 @@ curl -s 'http://localhost:19000/timeline?format=json' | \
     -H 'Content-Type: application/json' -d @-
 # → returns {"message":"timeline imported successfully","version":"..."}
 
-# Import from TOML (round-trip test)
-curl -s 'http://localhost:19000/timeline?format=toml' | \
-  curl -s -X POST 'http://localhost:19000/api/v1/timeline/import?format=toml' \
-    -H 'Content-Type: application/toml' -d @-
 ```
 
 **Success criteria:**
-- [ ] All 4 formats return valid, non-empty content
+- [ ] All 3 formats return valid, non-empty content
 - [ ] Sync writes 3+ files (MD may fail in Docker — expected)
 - [ ] Import round-trips without data loss (version/phases/milestones match)
 

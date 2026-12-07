@@ -2,7 +2,9 @@
 // Copyright (c) 2024-2026 Stevie Bellis. All rights reserved.
 
 // Package sync provides multi-format timeline serialization and file synchronization.
-// Supports JSON, TOML, YAML, and Markdown output from a single Timeline source.
+// Supports JSON, YAML, and Markdown output from a single Timeline source.
+// TOML was dropped 2026-12-07: one config format is enough, and
+// github.com/BurntSushi/toml's verdict is cut (Tyrin).
 package sync
 
 import (
@@ -15,7 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/BurntSushi/toml"
 	"github.com/rs/zerolog/log"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
@@ -29,7 +30,6 @@ type Format string
 
 const (
 	FormatJSON     Format = "json"
-	FormatTOML     Format = "toml"
 	FormatYAML     Format = "yaml"
 	FormatMarkdown Format = "markdown"
 )
@@ -52,7 +52,7 @@ type Syncer struct {
 // defaultSyncFormats is what NewSyncer writes when no formats are
 // passed explicitly. Markdown is DELIBERATELY EXCLUDED — per the
 // triple-mirror strategy in CLAUDE.md, timeline.md is the SOURCE of
-// truth and timeline.{json,yaml,toml} are derived FROM it. Letting
+// truth and timeline.{json,yaml} are derived FROM it. Letting
 // Sync regenerate timeline.md from a stale Timeline struct (e.g. an
 // in-memory one with empty Milestones) overwrites Stevie's hand-edited
 // content with stubs — see kanban: debt-timeline-sync (2026-05-04).
@@ -60,7 +60,7 @@ type Syncer struct {
 // Callers who genuinely need to render Markdown OUTPUT (e.g. previewing
 // what an upcoming hand-edit would produce) can pass FormatMarkdown
 // explicitly; the encoder is still functional. Just not by default.
-var defaultSyncFormats = []Format{FormatJSON, FormatTOML, FormatYAML}
+var defaultSyncFormats = []Format{FormatJSON, FormatYAML}
 
 func NewSyncer(dir string, formats ...Format) (*Syncer, error) {
 	if dir == "" {
@@ -123,8 +123,6 @@ func Encode(tl *timeline.Timeline, f Format) ([]byte, error) {
 	switch f {
 	case FormatJSON:
 		return encodeJSON(tl)
-	case FormatTOML:
-		return encodeTOML(tl)
 	case FormatYAML:
 		return encodeYAML(tl)
 	case FormatMarkdown:
@@ -140,8 +138,6 @@ func Decode(data []byte, f Format) (*timeline.Timeline, error) {
 	switch f {
 	case FormatJSON:
 		return decodeJSON(data)
-	case FormatTOML:
-		return decodeTOML(data)
 	case FormatYAML:
 		return decodeYAML(data)
 	case FormatMarkdown:
@@ -157,8 +153,6 @@ func DetectFormat(filename string) (Format, error) {
 	switch ext {
 	case ".json":
 		return FormatJSON, nil
-	case ".toml":
-		return FormatTOML, nil
 	case ".yaml", ".yml":
 		return FormatYAML, nil
 	case ".md", ".markdown":
@@ -188,15 +182,6 @@ func encodeJSON(tl *timeline.Timeline) ([]byte, error) {
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(tl); err != nil {
 		return nil, fmt.Errorf("json encode: %w", err)
-	}
-	return buf.Bytes(), nil
-}
-
-func encodeTOML(tl *timeline.Timeline) ([]byte, error) {
-	var buf bytes.Buffer
-	enc := toml.NewEncoder(&buf)
-	if err := enc.Encode(tl); err != nil {
-		return nil, fmt.Errorf("toml encode: %w", err)
 	}
 	return buf.Bytes(), nil
 }
@@ -313,17 +298,6 @@ func decodeJSON(data []byte) (*timeline.Timeline, error) {
 	var tl timeline.Timeline
 	if err := json.Unmarshal(data, &tl); err != nil {
 		return nil, fmt.Errorf("json decode: %w", err)
-	}
-	if err := tl.Validate(); err != nil {
-		return nil, fmt.Errorf("validation: %w", err)
-	}
-	return &tl, nil
-}
-
-func decodeTOML(data []byte) (*timeline.Timeline, error) {
-	var tl timeline.Timeline
-	if err := toml.Unmarshal(data, &tl); err != nil {
-		return nil, fmt.Errorf("toml decode: %w", err)
 	}
 	if err := tl.Validate(); err != nil {
 		return nil, fmt.Errorf("validation: %w", err)
