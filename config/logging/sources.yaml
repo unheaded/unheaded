@@ -208,6 +208,16 @@ sources:
     owner: architect
     status: gap
     note: "ADR-113 R8: a recorded verdict is an audit line (who, which item, which verdict). Built 2026-12-07 on feat/tyrin"
+  - id: west/unheaded-osv-poller
+    host: west
+    kind: journal-unit
+    match: unheaded-osv-poller.service
+    retention: operational
+    max_silence: 2d
+    canary: "none: a daily oneshot; one line per ecosystem per run, and OSVPollerNotSucceeding when runs fail"
+    owner: sentinel
+    status: gap
+    note: "Ask 31 (2026-12-07): OSV's dumps for Tyrin and vulnmatch. Built on feat/tyrin"
   - id: west/nginx
     host: west
     kind: journal-unit

@@ -141,6 +141,7 @@
 - [[Sword|Service-Sword]]
 - [[Auth issuer|Service-Auth]]
 - [[Tyrin|Service-Tyrin]]
+- [[OSV poller|Service-OSV-Poller]]
 
 **Deploy and Chaos**
 - [[Sword|Service-Sword]]

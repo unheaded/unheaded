@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# OSV's advisory dumps for the Kingdom's ecosystems (Go, crates.io, PyPI),
+# pulled into /var/lib/unheaded/threat-feeds/osv for Tyrin and vulnmatch
+# (cmd/osv-poller, pkg/threatfeed/osvfeed). One conditional GET per ecosystem
+# per run; nothing about the Kingdom's dependencies leaves the host (Stevie,
+# 2026-12-07, ask 31). The timer runs it daily. wiki/Threat-Feeds.md.
+#
+# Install:
+#   sudo systemd-sysusers                       # account unheaded-osv-poller 16794
+#   sudo install -m 0755 bin/release/osv-poller /usr/local/bin/
+#   sudo setfacl -m u:unheaded-osv-poller:rwx /var/lib/unheaded/textfile   # its own file there, nothing else
+#   sudo cp deploy/systemd/unheaded-osv-poller.{service,timer} /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now unheaded-osv-poller.timer
+
+[Unit]
+Description=Unheaded OSV poller: advisory dumps for the Kingdom's ecosystems
+Documentation=https://github.com/unheaded/unheaded/blob/develop/wiki/Threat-Feeds.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/osv-poller --state-dir /var/lib/unheaded/threat-feeds/osv --textfile-dir /var/lib/unheaded/textfile
+EnvironmentFile=-/etc/unheaded/osv-poller.env
+TimeoutStartSec=45min
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=512M
+MemoryHigh=460M
+TasksMax=64
+Environment=GOMEMLIMIT=200MiB
+User=unheaded-osv-poller
+Group=unheaded-osv-poller
+# The records are public advisories: readable by Tyrin and vulnmatch.
+StateDirectory=unheaded/threat-feeds/osv
+StateDirectoryMode=0755
+UMask=0022
+ReadWritePaths=/var/lib/unheaded/textfile
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+DevicePolicy=closed
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @reboot @module @swap
+SystemCallErrorNumber=EPERM

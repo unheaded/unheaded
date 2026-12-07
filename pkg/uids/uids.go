@@ -229,6 +229,11 @@ const (
 	// host unit (deploy/systemd/unheaded-tyrin.service, account
 	// unheaded-tyrin). Its only database login is tyrin_svc (migrations 065, 066).
 	Tyrin = 16793
+	// OSVPoller is cmd/osv-poller, the daily pull of OSV's advisory dumps
+	// (deploy/systemd/unheaded-osv-poller.{service,timer}, account
+	// unheaded-osv-poller). It reaches OSV's bucket and writes its own state
+	// and one textfile, nothing else.
+	OSVPoller = 16794
 )
 
 // Third-party image UIDs. These are NOT ours to choose: each image ships data
@@ -283,6 +288,7 @@ var Registry = map[string]int{
 	"logstore-writer":   LogstoreWriter,
 	"wiki-server":       WikiServer,
 	"tyrin":             Tyrin,
+	"osv-poller":        OSVPoller,
 	"vor-refresh":       VorRefresh,
 	"all-in-one-dev":    AllInOneDev,
 

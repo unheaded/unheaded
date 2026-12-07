@@ -26,7 +26,7 @@ DEB_SERVICES=(
 	timeguru
 	unheaded-auth heimdall-daemon sword chaos-controller anomaly kev-poller
 	trace-collector-go unheaded-baseline huginn zhen-agentd well-retention
-	syslog-relay zhen-ui-front wiki-server unheaded-aide tyrin
+	syslog-relay zhen-ui-front wiki-server unheaded-aide tyrin osv-poller
 )
 
 # Packages with no unit of their own (deb_control writes their stanzas).
@@ -63,6 +63,7 @@ deb_extra_units() {
 	unheaded-baseline) echo unheaded-baseline.timer unheaded-baseline.path ;;
 	unheaded-aide) echo unheaded-aide-check.timer ;;
 	well-retention) echo unheaded-well-retention.timer ;;
+	osv-poller) echo unheaded-osv-poller.timer ;;
 	syslog-relay) echo unheaded-syslog-relay.socket ;;
 	esac
 }
@@ -96,12 +97,13 @@ deb_objects() {
 # with a password; syslog-relay authenticates to nothing; zhen-ui-front holds
 # a TLS certificate and no service key, the app behind it does the login;
 # wiki-server verifies tokens and sessions and mints none; unheaded-aide
-# runs aide and talks to no service).
+# runs aide and talks to no service; osv-poller reaches OSV's public bucket
+# and no Kingdom service).
 deb_identity_for() {
 	case "$1" in
 	heimdall-daemon) echo heimdall ;;
 	trace-collector-go) echo trace-collector ;;
-	huginn | well-retention | syslog-relay | zhen-ui-front | wiki-server | unheaded-aide) ;;
+	huginn | well-retention | syslog-relay | zhen-ui-front | wiki-server | unheaded-aide | osv-poller) ;;
 	*) echo "$1" ;;
 	esac
 }

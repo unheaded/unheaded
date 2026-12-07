@@ -55,3 +55,29 @@ tests:
               summary: "kev-poller on east:19120 is not answering /metrics"
               description: "ADR-055 requires it always on; systemctl status unheaded-kev-poller"
               runbook_url: "runbooks/security/kev-feed-stale.yaml"
+
+  # osv-poller last succeeded at t=0 and its textfile keeps saying so (runs
+  # fail): quiet to three days, then the 30m hold, then it fires. east's
+  # poller succeeds every day and never fires.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_schedule_last_success_timestamp_seconds{job="huginn",host="west",schedule="osv-poller"}'
+        values: '0x4440'
+      - series: 'unheaded_schedule_last_success_timestamp_seconds{job="huginn",host="east",schedule="osv-poller"}'
+        values: '0x1439 86400x1440 172800x1440 259200x120'
+    alert_rule_test:
+      - eval_time: 71h
+        alertname: OSVFeedStale
+        exp_alerts: []
+      - eval_time: 72h20m
+        alertname: OSVFeedStale
+        exp_alerts: []
+      - eval_time: 73h
+        alertname: OSVFeedStale
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, host: west, schedule: osv-poller}
+            exp_annotations:
+              summary: "OSV's advisories on west not refreshed for over 3 days"
+              description: "Every osv-poller run since then failed or none ran; Tyrin and vulnmatch match against the copy in place. unheaded_osv_pull_ok says which ecosystem failed; journalctl -u unheaded-osv-poller has why"
+              runbook_url: "wiki/Service-OSV-Poller.md"
+

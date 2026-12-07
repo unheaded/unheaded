@@ -68,6 +68,7 @@ that keeping them stays a decision.
 | `cmd/syslog-relay` | SUPERVISED |
 | `cmd/trace-collector-go` | SUPERVISED |
 | `cmd/tyrin` | SUPERVISED |
+| `cmd/osv-poller` | SUPERVISED |
 | `cmd/unheaded` | SUPERVISED |
 | `cmd/unheaded-aide` | SUPERVISED |
 | `cmd/unheaded-auth` | CONTAINER |
