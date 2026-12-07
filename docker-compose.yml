@@ -1293,6 +1293,7 @@ services:
       # recreated or restarted with another one.
       - "127.0.0.1:19020:19020"
     environment:
+      AUTH_LOCKOUT_FILE: /etc/unheaded/host-auth/lockout.conf
       GOMEMLIMIT: "217MiB"   # 85% of the memory limit (ADR-147, Developer D22)
       # S-IRON-GATE Phase 8 (FND-017): TLS 1.3, Strict hybrid ML-KEM, on every
       # listener and link; material from scripts/gen-dev-certs.sh (this
@@ -1304,6 +1305,10 @@ services:
       UNHEADED_TLS_MTLS_ENABLED: "false"
     volumes:
       - ./configs/certs/dev/auth:/etc/unheaded/tls:ro   # Phase 8: this service's cert, key and the CA
+      # The host's login lockout limits, if it sets any (lockout.conf, root's,
+      # written by root alone: the issuer refuses anything else). No file: the
+      # defaults 12, 30, 10m. wiki/Service-Auth.md, Login budgets.
+      - /etc/unheaded/auth:/etc/unheaded/host-auth:ro
       # Long form: a missing file is an error, not a directory Docker creates.
       - type: bind
         source: ./configs/auth/dev-users.json

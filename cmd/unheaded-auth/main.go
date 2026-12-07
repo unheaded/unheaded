@@ -78,12 +78,30 @@ func runServer(args []string, stderr io.Writer) int {
 	}
 
 	log.Logger = zerolog.New(stderr).With().Timestamp().Str("service", serviceName).Logger()
+	lockFile := os.Getenv("AUTH_LOCKOUT_FILE")
+	if lockFile == "" {
+		lockFile = DefaultLockoutFile
+	}
+	limits, err := loadLockoutLimits(lockFile)
+	if err != nil {
+		log.Error().Err(err).Msg("refusing to start: login lockout")
+		return 1
+	}
+	if limits.PerPair < defaultFailuresPerPair || limits.PerSource < defaultFailuresPerSource {
+		// The login fronts' budgets are sized to the defaults: under them, one
+		// client spending every front's budget can lock others out again.
+		log.Warn().Int("pair_failures", limits.PerPair).Int("source_failures", limits.PerSource).
+			Msg("login lockout under the defaults the login fronts' budgets are sized to (wiki/Service-Auth.md, Login budgets)")
+	}
+	log.Info().Int("pair_failures", limits.PerPair).Int("source_failures", limits.PerSource).
+		Dur("window", limits.Window).Str("file", lockFile).Msg("login lockout")
 	iss, err := newIssuer(issuerConfig{
 		IssuerURL:    *issuerURL,
 		KeyFile:      *keyFile,
 		UsersFile:    *usersFile,
 		DevPlaintext: *devPlaintext,
 		Audiences:    splitList(*audiences),
+		Lockout:      limits,
 	})
 	if err != nil {
 		log.Error().Err(err).Msg("refusing to start")

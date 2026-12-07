@@ -4,14 +4,23 @@
 package main
 
 import (
+	"bufio"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
 // Login throttling. A (username, source address) pair that failed
-// maxFailuresPerPair times within lockoutWindow gets 429 until the oldest
+// limits.PerPair times within limits.Window gets 429 until the oldest
 // of those failures leaves the window; so does a source address with
-// maxFailuresPerSource failures across any usernames (spraying). There is
+// limits.PerSource failures across any usernames (spraying). There is
 // no per-username lock across addresses: anyone could then lock any user
 // out. Locked attempts never reach argon2id, so they cost nothing.
 //
@@ -21,26 +30,140 @@ import (
 // limits, so one client address cannot reach them. Several together can. The
 // issuer takes no forwarded address.
 const (
-	lockoutWindow = 10 * time.Minute
+	defaultLockoutWindow = 10 * time.Minute
 	// Above the summed budgets of every login front on a host, which share
-	// one source address: the dashboard, the board, the wiki and the Zhen UI
-	// at 2+2+2+3 and 6+6+6+5 (decision pack 2026-11-18, row 28).
+	// one source address: the dashboard, the board, the wiki, Tyrin and the
+	// Zhen UI at 2+2+2+2+3 = 11 and 6+6+6+6+5 = 29. 10 and 25 until
+	// 2026-12-07, when Tyrin made a fifth front (Stevie, ask 42: raise them
+	// and let the host set them, lockout.conf below).
 	// TestLoginFronts_BudgetsFitTheIssuerLockout counts the fronts from the
 	// source and fails when a new one makes the sums reach these.
-	maxFailuresPerPair   = 10
-	maxFailuresPerSource = 25
+	defaultFailuresPerPair   = 12
+	defaultFailuresPerSource = 30
 	// maxTrackedKeys bounds memory under a flood of distinct addresses.
 	maxTrackedKeys = 10000
+
+	// DefaultLockoutFile is where a host sets the limits (AUTH_LOCKOUT_FILE).
+	DefaultLockoutFile = "/etc/unheaded/auth/lockout.conf"
+	maxLockoutFile     = 4 << 10
 )
 
-type lockout struct {
-	mu   sync.Mutex
-	now  func() time.Time
-	fail map[string][]time.Time // key -> failure times within the window, oldest first
+// lockoutFileOwner is the uid the lockout file must belong to: root. Tests,
+// which cannot make a root-owned file, set their own.
+var lockoutFileOwner uint32
+
+// lockoutLimits are the issuer's three numbers.
+type lockoutLimits struct {
+	PerPair, PerSource int
+	Window             time.Duration
 }
 
-func newLockout(now func() time.Time) *lockout {
-	return &lockout{now: now, fail: make(map[string][]time.Time)}
+func lockoutOrDefault(l lockoutLimits) lockoutLimits {
+	if l == (lockoutLimits{}) {
+		return defaultLockoutLimits()
+	}
+	return l
+}
+
+func defaultLockoutLimits() lockoutLimits {
+	return lockoutLimits{defaultFailuresPerPair, defaultFailuresPerSource, defaultLockoutWindow}
+}
+
+// loadLockoutLimits reads the host's lockout file: lines of key=value,
+// "#" comments, keys pair_failures, source_failures and window. No file
+// means the defaults. A file that is not root's and writable by root alone
+// is refused, and so is any key or value out of bounds: the issuer does not
+// start on limits someone else could have set.
+func loadLockoutLimits(path string) (lockoutLimits, error) {
+	l := defaultLockoutLimits()
+	dir, err := os.OpenRoot(filepath.Dir(path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return l, nil
+	}
+	if err != nil {
+		return l, err
+	}
+	defer func() { _ = dir.Close() }()
+	name := filepath.Base(path)
+	if li, err := dir.Lstat(name); errors.Is(err, fs.ErrNotExist) {
+		return l, nil
+	} else if err != nil {
+		return l, err
+	} else if !li.Mode().IsRegular() {
+		return l, fmt.Errorf("lockout file %s: not a regular file", path)
+	}
+	f, err := dir.Open(name)
+	if err != nil {
+		return l, err
+	}
+	defer func() { _ = f.Close() }()
+	// Owner and mode of the file opened, not of the name: no window between
+	// the check and the read.
+	fi, err := f.Stat()
+	if err != nil {
+		return l, err
+	}
+	if fi.Mode().Perm()&0o022 != 0 {
+		return l, fmt.Errorf("lockout file %s: mode %v, writable by group or others; want root-only writes (0644 or 0600)", path, fi.Mode().Perm())
+	}
+	if st, ok := fi.Sys().(*syscall.Stat_t); !ok || st.Uid != lockoutFileOwner {
+		return l, fmt.Errorf("lockout file %s: not owned by root", path)
+	}
+	if fi.Size() > maxLockoutFile {
+		return l, fmt.Errorf("lockout file %s: over %d bytes", path, maxLockoutFile)
+	}
+	seen := map[string]bool{}
+	s := bufio.NewScanner(f)
+	for n := 1; s.Scan(); n++ {
+		line := strings.TrimSpace(s.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
+		if !ok || seen[k] {
+			return l, fmt.Errorf("lockout file %s line %d: want one key=value per key", path, n)
+		}
+		seen[k] = true
+		switch k {
+		case "pair_failures", "source_failures":
+			i, err := strconv.Atoi(v)
+			if err != nil || i < 3 || i > 1000 {
+				return l, fmt.Errorf("lockout file %s line %d: %s %q: want a whole number from 3 to 1000", path, n, k, v)
+			}
+			if k == "pair_failures" {
+				l.PerPair = i
+			} else {
+				l.PerSource = i
+			}
+		case "window":
+			d, err := time.ParseDuration(v)
+			if err != nil || d < time.Minute || d > 24*time.Hour {
+				return l, fmt.Errorf("lockout file %s line %d: window %q: want a duration from 1m to 24h", path, n, v)
+			}
+			l.Window = d
+		default:
+			return l, fmt.Errorf("lockout file %s line %d: unknown key %q (pair_failures, source_failures, window)", path, n, k)
+		}
+	}
+	if err := s.Err(); err != nil {
+		return l, err
+	}
+	if l.PerSource < l.PerPair {
+		return l, fmt.Errorf("lockout file %s: source_failures %d under pair_failures %d", path, l.PerSource, l.PerPair)
+	}
+	return l, nil
+}
+
+type lockout struct {
+	mu     sync.Mutex
+	now    func() time.Time
+	limits lockoutLimits
+	fail   map[string][]time.Time // key -> failure times within the window, oldest first
+}
+
+func newLockout(now func() time.Time, limits lockoutLimits) *lockout {
+	return &lockout{now: now, limits: limits, fail: make(map[string][]time.Time)}
 }
 
 func pairKey(user, src string) string { return "p\x00" + user + "\x00" + src }
@@ -51,7 +174,7 @@ func sourceKey(src string) string     { return "s\x00" + src }
 func (l *lockout) recent(key string, now time.Time) []time.Time {
 	ts := l.fail[key]
 	i := 0
-	for i < len(ts) && now.Sub(ts[i]) >= lockoutWindow {
+	for i < len(ts) && now.Sub(ts[i]) >= l.limits.Window {
 		i++
 	}
 	ts = ts[i:]
@@ -74,13 +197,13 @@ func (l *lockout) begin(user, src string) (bool, time.Duration) {
 	limits := []struct {
 		key string
 		max int
-	}{{pairKey(user, src), maxFailuresPerPair}, {sourceKey(src), maxFailuresPerSource}}
+	}{{pairKey(user, src), l.limits.PerPair}, {sourceKey(src), l.limits.PerSource}}
 	var wait time.Duration
 	for _, k := range limits {
 		ts := l.recent(k.key, now)
 		if len(ts) >= k.max {
 			// Unlocked once enough of the oldest failures have aged out.
-			until := ts[len(ts)-k.max].Add(lockoutWindow).Sub(now)
+			until := ts[len(ts)-k.max].Add(l.limits.Window).Sub(now)
 			if until > wait {
 				wait = until
 			}
