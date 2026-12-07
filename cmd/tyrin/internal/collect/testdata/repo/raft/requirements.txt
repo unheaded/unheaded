@@ -1,0 +1,12 @@
+# pinned
+anthropic==0.84.0
+Flask==3.1.3  # web
+-r other.txt
+--index-url https://example.invalid/simple
+requests[socks] == 2.34.2 ; python_version > "3"
+numpy==2.4.3 \
+    --hash=sha256:0000000000000000000000000000000000000000000000000000000000000000
+https://example.invalid/pkg.tar.gz
+pkg @ https://example.invalid/pkg-1.0.tar.gz
+pytest==9.0.3
+bad name here

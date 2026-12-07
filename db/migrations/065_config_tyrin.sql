@@ -21,8 +21,8 @@
 -- not created: nothing writes them yet, and they come with what does.
 --
 -- No password here: db/init.sh and scripts/well/set-role-passwords.sh set it
--- from TYRIN_WELL_PASSWORD (W-07). Connection limit 8: the service opens at
--- most 4 (pkg/database).
+-- from TYRIN_WELL_PASSWORD (W-07). Connection limit 3: the service opens at
+-- most 2 (WELL_MAX_OPEN_CONNS=2 in its unit; THE_WELL_OPERATIONS.md budget).
 --
 -- Lock plan: new roles, a new schema and new tables; nothing existing is
 -- touched. Rollback, as a superuser: DROP SCHEMA tyrin CASCADE; REVOKE
@@ -35,7 +35,7 @@ BEGIN
         CREATE ROLE tyrin_owner NOLOGIN;
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tyrin_svc') THEN
-        CREATE ROLE tyrin_svc LOGIN CONNECTION LIMIT 8;
+        CREATE ROLE tyrin_svc LOGIN CONNECTION LIMIT 3;
     END IF;
 END $$;
 

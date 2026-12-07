@@ -1,0 +1,51 @@
+# Tyrin: third-party verdicts
+
+Tyrin keeps the verdict on every outside thing the Kingdom uses: Go modules, Rust crates, Python packages, browser assets from a CDN, GitHub Actions, container images, external tools, foreign code in the tree and outside services. Each item has the rubric's recommendation (keep, replace with our own, cut; tier T1 to T4) and the verdict a person gave it. Verdicts are never overwritten: each change is a new row, and the latest wins. ADR-113; the name is Stevie's (2026-12-07).
+
+## What it does
+
+| Command | Does |
+|---|---|
+| `tyrin serve` | the page and the API, behind the Kingdom's login |
+| `tyrin export [-log FILE]` | the decisions as markdown |
+| `tyrin scan -root DIR` | the direct dependencies of a checkout and their drift from the inventory, as JSON |
+| `tyrin check -root DIR [-log FILE] [-require-verdict] [-json]` | exit 1 when the checkout uses something whose verdict is cut; warns on unpinned actions and images without a digest |
+
+`scan` and `check` read the checkout through `os.Root`: symlinks are skipped, file and line sizes are bounded, nothing is run. Without `-log` they use the 32 verdicts of the 2026-11-15 audit that ship in the binary.
+
+## Who may do what
+
+- Every call needs a login (the browser, through `pkg/bff`), an API key or a service token. There is no open mode: `serve` refuses to start without `AUTH_ENABLED=true`.
+- The page shell (`/`, `/app.js`, `/app.css`) holds no data and loads without a login, so it can show the login panel.
+- Recording a verdict needs a person with the admin or operator role. A service token is refused even with those roles, and an observer can only read. The recorded author is the authenticated subject.
+- `/metrics` is open only to `AUTH_ANONYMOUS_FROM`, when that is set.
+
+## Data
+
+In the Well, database `unheaded_config`, schema `tyrin` (migration 065): `component`, `recommendation`, `verdict` (append-only, a trigger refuses UPDATE, DELETE and TRUNCATE) and the view `current_verdict`. The schema and tables belong to the NOLOGIN role `tyrin_owner`; the only login is `tyrin_svc`, which may upsert the catalog it ships with and append verdicts, nothing else. No other role is granted anything in the schema: everything else goes through the service. At start the service upserts the catalog and, into an empty table only, the seed verdicts.
+
+`TYRIN_STORE=jsonl` keeps the verdicts in an append-only JSON-lines file (`TYRIN_LOG`) instead, for a host without the Well.
+
+## Configuration
+
+| Key | Default | Meaning |
+|---|---|---|
+| `TYRIN_LISTEN` | `:20003` (the unit: `127.0.0.1:20003`) | listen address |
+| `TYRIN_STORE` | `well` | `well` or `jsonl` |
+| `TYRIN_LOG` | `/var/lib/unheaded/tyrin/verdicts.jsonl` | the file for `jsonl` |
+| `TYRIN_READ_ONLY` | `false` | `true` refuses every verdict |
+| `TYRIN_LOG_LEVEL` | `info` | `debug` logs every request and every refused verdict (ADR-113 R8) |
+| `TYRIN_WELL_PASSWORD` | none | `tyrin_svc`'s password; set in the Well by `scripts/well/set-role-passwords.sh` |
+| `TYRIN_WELL_USER`, `TYRIN_WELL_DB` | `tyrin_svc`, `unheaded_config` | |
+| `TYRIN_WELL_SSLMODE` | `verify-full` | the verdicts gate CI, so the Well's certificate is checked |
+| `WELL_HOST`, `WELL_PORT`, `WELL_SSLROOTCERT` | | the Well, as for every service |
+| `WELL_MAX_OPEN_CONNS` | 10 (the unit: 2) | its pool; the Well's budget is in `docs/architecture/THE_WELL_OPERATIONS.md` |
+| `AUTH_*`, `UNHEADED_TLS_*` | | as for every service ([[Service Auth|Service-Auth]]) |
+
+Host unit `deploy/systemd/unheaded-tyrin.service`, account `unheaded-tyrin` (uid 16793), port 20003, host settings in `/etc/unheaded/tyrin.env`.
+
+## Not built yet
+
+- Enrichment (release age, advisories, KEV hits). The draft had it; it needs an advisory source (OSV) to join KEV entries to packages, and outside sources are off until Stevie rules.
+- `tyrin check` in CI: it fails today on three dependencies whose verdict is cut (`github.com/BurntSushi/toml`, `github.com/yuin/goldmark`, `tokio-stream`).
+- Wotan, Kanban cards and Anamnesis events (ADR-113 phase 3).

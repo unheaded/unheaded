@@ -73,6 +73,7 @@ const (
 	DashboardBackend = 20000
 	KanbanApp        = 20001
 	WikiServer       = 20002
+	Tyrin            = 20003 // tyrin: third-party verdicts register (ADR-113)
 
 	// AI Model Stack — Sophia's Eye (20100-20199)
 	VLLMDeepSeek = 20100

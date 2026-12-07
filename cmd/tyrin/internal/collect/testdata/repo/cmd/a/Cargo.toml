@@ -1,0 +1,37 @@
+[package]
+name = "a"
+version = "0.1.0"
+description = """
+[dependencies]
+fake = "1"
+"""
+
+[dependencies]
+tokio = { version = "1", features = ["rt", "macros"] }
+anyhow = "1.0"
+serde.workspace = true
+own = { path = "../../crates/own" }
+dalek = { package = "x25519-dalek", version = "2" }
+"hyper" = '1.1'
+sled = { git = "https://example.invalid/sled.git", rev = "abc" }
+clap = { version = "4", features = [
+  "derive",
+] }
+
+[dependencies.aya]
+version = "0.13"
+features = [
+  "async",
+]
+
+[dev-dependencies]
+tempfile = "3"
+
+[build-dependencies]
+tonic-build = "0.12"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[[bin]]
+name = "a"

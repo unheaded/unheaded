@@ -140,6 +140,7 @@
 - [[kev-poller|Service-KEV-Poller]]
 - [[Sword|Service-Sword]]
 - [[Auth issuer|Service-Auth]]
+- [[Tyrin|Service-Tyrin]]
 
 **Deploy and Chaos**
 - [[Sword|Service-Sword]]

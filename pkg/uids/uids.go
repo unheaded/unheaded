@@ -225,6 +225,10 @@ const (
 	// so it is in the groups render (992) and video (44), like the reserved
 	// vLLM 16781, and has no other access.
 	Llama = 16792
+	// Tyrin is cmd/tyrin, the third-party verdicts register (ADR-113), a
+	// host unit (deploy/systemd/unheaded-tyrin.service, account
+	// unheaded-tyrin). Its only database login is tyrin_svc (migration 065).
+	Tyrin = 16793
 )
 
 // Third-party image UIDs. These are NOT ours to choose: each image ships data
@@ -278,6 +282,7 @@ var Registry = map[string]int{
 	"zhen-ui-front":     ZhenUIFront,
 	"logstore-writer":   LogstoreWriter,
 	"wiki-server":       WikiServer,
+	"tyrin":             Tyrin,
 	"vor-refresh":       VorRefresh,
 	"all-in-one-dev":    AllInOneDev,
 

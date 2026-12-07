@@ -1,0 +1,12 @@
+[workspace]
+members = [
+  "cmd/a",
+  "crates/b",
+]
+
+[workspace.dependencies]
+serde = { version = "1.0", features = ["derive"] } # pinned
+tokio = "1.35"
+
+[profile.release]
+lto = true

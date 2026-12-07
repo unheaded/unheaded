@@ -1,0 +1,14 @@
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-go@v5
+      - name: sarif
+        uses: github/codeql-action/upload-sarif@v3
+      - uses: ./.github/actions/local
+      - uses: docker://alpine:3.24
+      - uses: "actions/cache@v4"
+  reuse:
+    uses: org/repo/.github/workflows/x.yml@main
