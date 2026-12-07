@@ -31,7 +31,7 @@ func WriteMarkdown(w io.Writer, c *Catalog, snap map[string]State) error {
 			r := c.Recs[id]
 			fmt.Fprintf(b, "| `%s` | %s | %s (%s) | %s |\n", cell(it.Name), snap[id].V, r.Verdict, r.Tier, cell(r.Reason))
 		}
-		b.WriteString("\n")
+		_, _ = b.WriteString("\n")
 	}
 
 	for _, sec := range sections(c) {
@@ -52,9 +52,9 @@ func WriteMarkdown(w io.Writer, c *Catalog, snap map[string]State) error {
 		}
 		fmt.Fprintf(b, "## %s\n\n", sec)
 		if len(rows) > 0 {
-			b.WriteString("| Item | Verdict | Rec | Note | Decided |\n|---|---|---|---|---|\n")
-			b.WriteString(strings.Join(rows, "\n"))
-			b.WriteString("\n\n")
+			_, _ = b.WriteString("| Item | Verdict | Rec | Note | Decided |\n|---|---|---|---|---|\n")
+			_, _ = b.WriteString(strings.Join(rows, "\n"))
+			_, _ = b.WriteString("\n\n")
 		}
 		fmt.Fprintf(b, "Undecided: %d\n\n", undecided)
 	}

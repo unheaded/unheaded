@@ -6,8 +6,9 @@ package main
 import (
 	"archive/zip"
 	"bytes"
-	"crypto/md5" // #nosec G501 -- the bucket's transfer check
 	"encoding/base64"
+	"encoding/binary"
+	"hash/crc32"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -30,13 +31,13 @@ func dump(t *testing.T) []byte {
 // The bucket serves Go; any other ecosystem answers 404.
 func bucket(t *testing.T) *httptest.Server {
 	body := dump(t)
-	sum := md5.Sum(body) // #nosec G401 -- test
+	stated := crc32c(body)
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/Go/all.zip" {
 			http.NotFound(w, r)
 			return
 		}
-		w.Header().Set("X-Goog-Hash", "md5="+base64.StdEncoding.EncodeToString(sum[:]))
+		w.Header().Set("X-Goog-Hash", "crc32c="+stated)
 		w.Header().Set("ETag", `"1"`)
 		_, _ = w.Write(body)
 	}))
@@ -108,4 +109,11 @@ func TestRunUsage(t *testing.T) {
 	if code := run([]string{"--base-url", "http://example.invalid", "--state-dir", t.TempDir()}, &out, &errb, time.Now); code != 2 {
 		t.Errorf("http base URL: %d", code)
 	}
+}
+
+// crc32c is the bucket's x-goog-hash crc32c value for body.
+func crc32c(body []byte) string {
+	var b [4]byte
+	binary.BigEndian.PutUint32(b[:], crc32.Checksum(body, crc32.MakeTable(crc32.Castagnoli)))
+	return base64.StdEncoding.EncodeToString(b[:])
 }

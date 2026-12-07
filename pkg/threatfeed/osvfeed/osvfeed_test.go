@@ -7,10 +7,11 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
-	"crypto/md5" // #nosec G501 -- the bucket's transfer check, as in the package
 	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -61,11 +62,11 @@ func goodRecords(n int) []member {
 }
 
 // bucket serves one zip as <eco>/all.zip with an ETag, honouring
-// If-None-Match, and states an MD5 unless md5 is set to override it.
+// If-None-Match, and states a CRC32C unless sum is set to override it.
 type bucket struct {
 	body  []byte
 	etag  string
-	md5   string // "" states the true MD5; "-" states none
+	sum   string // "" states the true CRC32C; "-" states none
 	gets  atomic.Int64
 	notMo atomic.Int64
 }
@@ -81,18 +82,17 @@ func (b *bucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
-	sum := md5.Sum(b.body) // #nosec G401 -- test of the transfer check
-	stated := base64.StdEncoding.EncodeToString(sum[:])
-	switch b.md5 {
+	stated := crc32c(b.body)
+	switch b.sum {
 	case "-":
 		stated = ""
 	case "":
 	default:
-		stated = b.md5
+		stated = b.sum
 	}
-	w.Header().Add("X-Goog-Hash", "crc32c=AAAAAA==")
+	w.Header().Add("X-Goog-Hash", "md5=AAAAAAAAAAAAAAAAAAAAAA==")
 	if stated != "" {
-		w.Header().Add("X-Goog-Hash", "md5="+stated)
+		w.Header().Add("X-Goog-Hash", "crc32c="+stated)
 	}
 	w.Header().Set("ETag", b.etag)
 	_, _ = w.Write(b.body)
@@ -134,8 +134,8 @@ func TestRefusalsKeepTheCurrentCopy(t *testing.T) {
 		b    *bucket
 		o    Options
 	}{
-		{"md5 mismatch", &bucket{body: zipOf(t, goodRecords(5)...), etag: `"x"`, md5: base64.StdEncoding.EncodeToString(make([]byte, 16))}, Options{}},
-		{"no md5", &bucket{body: zipOf(t, goodRecords(5)...), etag: `"x"`, md5: "-"}, Options{}},
+		{"crc32c mismatch", &bucket{body: zipOf(t, goodRecords(5)...), etag: `"x"`, sum: base64.StdEncoding.EncodeToString(make([]byte, 4))}, Options{}},
+		{"no crc32c", &bucket{body: zipOf(t, goodRecords(5)...), etag: `"x"`, sum: "-"}, Options{}},
 		{"too large", &bucket{body: zipOf(t, goodRecords(5)...), etag: `"x"`}, Options{MaxZipBytes: 100}},
 		{"unpacks too large", &bucket{body: zipOf(t, goodRecords(5)...), etag: `"x"`}, Options{MaxTotalBytes: 300}},
 		{"too many files", &bucket{body: zipOf(t, goodRecords(5)...), etag: `"x"`}, Options{MaxRecords: 4}},
@@ -217,4 +217,11 @@ func TestBadEcosystemAndStatus(t *testing.T) {
 	if _, err := Pull(context.Background(), dir, "Go", Options{BaseURL: srv.URL, Client: srv.Client()}); err == nil {
 		t.Fatal("a 404 was taken")
 	}
+}
+
+// crc32c is the bucket's x-goog-hash crc32c value for body.
+func crc32c(body []byte) string {
+	var b [4]byte
+	binary.BigEndian.PutUint32(b[:], crc32.Checksum(body, crc32.MakeTable(crc32.Castagnoli)))
+	return base64.StdEncoding.EncodeToString(b[:])
 }

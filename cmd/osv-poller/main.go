@@ -17,6 +17,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -198,7 +199,7 @@ func metricsText(at time.Time, code int, rs []ecoResult) string {
 func writeTextfile(dir, text string) error {
 	path := filepath.Join(dir, "osv_poller.prom")
 	if strings.Contains(text, "unheaded_schedule_last_exit_code{schedule=\"osv-poller\"} 1") {
-		if old, err := os.ReadFile(path); err == nil { // #nosec G304 -- the operator's textfile directory, a constant name
+		if old, err := fs.ReadFile(os.DirFS(dir), "osv_poller.prom"); err == nil {
 			for _, l := range strings.Split(string(old), "\n") {
 				if m := successLine.FindStringSubmatch(l); m != nil {
 					if _, err := strconv.ParseInt(m[1], 10, 64); err == nil {

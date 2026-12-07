@@ -33,10 +33,11 @@ TasksMax=64
 Environment=GOMEMLIMIT=200MiB
 User=unheaded-osv-poller
 Group=unheaded-osv-poller
-# The records are public advisories: readable by Tyrin and vulnmatch.
+# Owner and group only: a reader (Tyrin, a person running vulnmatch) joins
+# the group unheaded-osv-poller (SupplementaryGroups= in a unit).
 StateDirectory=unheaded/threat-feeds/osv
-StateDirectoryMode=0755
-UMask=0022
+StateDirectoryMode=0750
+UMask=0027
 ReadWritePaths=/var/lib/unheaded/textfile
 CapabilityBoundingSet=
 AmbientCapabilities=

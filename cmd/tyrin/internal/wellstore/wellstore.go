@@ -327,11 +327,11 @@ func (s *Store) SnapshotContext(ctx context.Context) (map[string]verdict.State, 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	var top int64
+	var top uint64 // database/sql refuses a negative id here; ids are a bigserial
 	if err := s.db.QueryRowContext(ctx, `SELECT coalesce(max(id), 0) FROM tyrin.verdict`).Scan(&top); err != nil {
 		return nil, 0, fmt.Errorf("wellstore: max id: %w", err)
 	}
-	if s.cache != nil && uint64(top) == s.seq {
+	if s.cache != nil && top == s.seq {
 		return cloneAll(s.cache), s.seq, nil
 	}
 

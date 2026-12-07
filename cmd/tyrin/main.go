@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
@@ -185,7 +186,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 // the seed verdicts alone. A read command never creates a file.
 func openReadStore(cat *verdict.Catalog, p string) (*verdict.Store, error) {
 	if p != "" {
-		if _, err := os.Stat(p); errors.Is(err, os.ErrNotExist) {
+		dir, err := os.OpenRoot(filepath.Dir(p))
+		if errors.Is(err, os.ErrNotExist) {
+			return verdict.Open(cat, "")
+		}
+		if err != nil {
+			return nil, err
+		}
+		_, err = dir.Stat(filepath.Base(p))
+		_ = dir.Close()
+		if errors.Is(err, os.ErrNotExist) {
 			p = ""
 		}
 	}

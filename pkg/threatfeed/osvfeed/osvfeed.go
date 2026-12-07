@@ -4,14 +4,14 @@
 // Package osvfeed keeps a local copy of OSV's advisories for the ecosystems
 // the Kingdom uses. OSV publishes every record of an ecosystem as one zip,
 // <base>/<ecosystem>/all.zip; a pull fetches it (conditional GET: an
-// unchanged dump costs one 304), checks the transfer against the MD5 the
+// unchanged dump costs one 304), checks the transfer against the CRC32C the
 // bucket states, validates every record with pkg/threatfeed/osv, and swaps
 // the new set in whole. Nothing about the Kingdom's own dependencies leaves
 // the host: the dump is the same for everyone (Stevie 2026-12-07, ask 31).
 //
 // Layout under the state directory, per ecosystem:
 //
-//	<eco>/records-<UTC stamp>-<n>/<ID>.json   one validated record per file
+//	<eco>/records-<UTC stamp>-<n>/<ID>.json   one validated record per file (0640)
 //	<eco>/current -> records-<stamp>-<n>       what readers use (osv.LoadDir)
 //	<eco>/state.json                       validators and counts
 //
@@ -22,12 +22,14 @@ package osvfeed
 import (
 	"archive/zip"
 	"context"
-	"crypto/md5" // #nosec G501 -- the bucket states MD5; a transfer check, not a signature
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -68,7 +70,7 @@ type Options struct {
 	Client        *http.Client
 	UserAgent     string
 	MaxZipBytes   int64
-	MaxTotalBytes int64
+	MaxTotalBytes uint64
 	MaxRecords    int
 	// MaxRejected is how many records may fail validation before the whole
 	// dump is refused; 0 means one in a hundred.
@@ -81,7 +83,7 @@ type State struct {
 	Ecosystem    string    `json:"ecosystem"`
 	ETag         string    `json:"etag,omitempty"`
 	LastModified string    `json:"last_modified,omitempty"`
-	MD5          string    `json:"md5,omitempty"`
+	CRC32C       string    `json:"crc32c,omitempty"`
 	FetchedAt    time.Time `json:"fetched_at"`
 	CheckedAt    time.Time `json:"checked_at"`
 	Records      int       `json:"records"`
@@ -102,7 +104,7 @@ func Pull(ctx context.Context, dir, eco string, o Options) (Result, error) {
 	}
 	o = o.withDefaults()
 	ecoDir := filepath.Join(dir, eco)
-	if err := os.MkdirAll(ecoDir, 0o755); err != nil {
+	if err := os.MkdirAll(ecoDir, 0o750); err != nil {
 		return Result{}, err
 	}
 	prev, err := ReadState(dir, eco)
@@ -142,7 +144,7 @@ func Pull(ctx context.Context, dir, eco string, o Options) (Result, error) {
 	if resp.ContentLength > o.MaxZipBytes {
 		return Result{}, fmt.Errorf("%w: %s is %d bytes, over %d", ErrRefused, eco, resp.ContentLength, o.MaxZipBytes)
 	}
-	want, err := statedMD5(resp.Header)
+	want, err := statedCRC32C(resp.Header)
 	if err != nil {
 		return Result{}, fmt.Errorf("%w: %s: %v", ErrRefused, eco, err)
 	}
@@ -153,17 +155,13 @@ func Pull(ctx context.Context, dir, eco string, o Options) (Result, error) {
 	}
 	defer func() { _ = os.Remove(zipPath) }()
 	if sum != want {
-		return Result{}, fmt.Errorf("%w: %s: MD5 %s, the bucket states %s", ErrRefused, eco, sum, want)
+		return Result{}, fmt.Errorf("%w: %s: CRC32C %s, the bucket states %s", ErrRefused, eco, sum, want)
 	}
 
 	// A directory of its own for every pull, even two in one second: the
 	// clean-up after a refusal removes only what this pull made.
 	out, err := os.MkdirTemp(ecoDir, "records-"+now.Format("20060102T150405Z")+"-")
 	if err != nil {
-		return Result{}, err
-	}
-	if err := os.Chmod(out, 0o755); err != nil { // #nosec G302 -- public advisories, read by Tyrin and vulnmatch
-		_ = os.RemoveAll(out)
 		return Result{}, err
 	}
 	name := filepath.Base(out)
@@ -178,7 +176,7 @@ func Pull(ctx context.Context, dir, eco string, o Options) (Result, error) {
 	}
 	st := State{
 		Ecosystem: eco, ETag: resp.Header.Get("ETag"), LastModified: resp.Header.Get("Last-Modified"),
-		MD5: sum, FetchedAt: now, CheckedAt: now, Records: records, Rejected: rejected, Current: name,
+		CRC32C: sum, FetchedAt: now, CheckedAt: now, Records: records, Rejected: rejected, Current: name,
 	}
 	if err := writeState(ecoDir, st); err != nil {
 		return Result{}, err
@@ -193,7 +191,10 @@ func Current(dir, eco string) string { return filepath.Join(dir, eco, "current")
 // ReadState returns eco's state; a missing file is os.ErrNotExist.
 func ReadState(dir, eco string) (State, error) {
 	var st State
-	b, err := os.ReadFile(filepath.Join(dir, eco, "state.json")) // #nosec G304 -- eco is checked against ecoPattern by every caller that writes
+	if !ecoPattern.MatchString(eco) {
+		return st, fmt.Errorf("ecosystem %q: not a name OSV uses", eco)
+	}
+	b, err := fs.ReadFile(os.DirFS(filepath.Join(dir, eco)), "state.json")
 	if err != nil {
 		return st, err
 	}
@@ -216,7 +217,7 @@ func (o Options) withDefaults() Options {
 	if o.MaxZipBytes <= 0 {
 		o.MaxZipBytes = DefaultMaxZipBytes
 	}
-	if o.MaxTotalBytes <= 0 {
+	if o.MaxTotalBytes == 0 {
 		o.MaxTotalBytes = DefaultMaxTotalBytes
 	}
 	if o.MaxRecords <= 0 {
@@ -228,23 +229,25 @@ func (o Options) withDefaults() Options {
 	return o
 }
 
-// statedMD5 is the md5= value of the bucket's x-goog-hash headers, in hex.
-// A dump without one is refused: the transfer could not be checked.
-func statedMD5(h http.Header) (string, error) {
+// statedCRC32C is the crc32c= value of the bucket's x-goog-hash headers,
+// in hex. A dump without one is refused: the transfer could not be checked.
+// It is a check of the transfer, not of who made the dump: OSV signs
+// nothing, and TLS to the bucket is the trust.
+func statedCRC32C(h http.Header) (string, error) {
 	for _, v := range h.Values("X-Goog-Hash") {
 		for _, part := range strings.Split(v, ",") {
-			b64, ok := strings.CutPrefix(strings.TrimSpace(part), "md5=")
+			b64, ok := strings.CutPrefix(strings.TrimSpace(part), "crc32c=")
 			if !ok {
 				continue
 			}
 			raw, err := base64.StdEncoding.DecodeString(b64)
-			if err != nil || len(raw) != md5.Size {
-				return "", fmt.Errorf("x-goog-hash md5 %q is not an MD5", b64)
+			if err != nil || len(raw) != 4 {
+				return "", fmt.Errorf("x-goog-hash crc32c %q is not a CRC32C", b64)
 			}
-			return fmt.Sprintf("%x", raw), nil
+			return fmt.Sprintf("%08x", binary.BigEndian.Uint32(raw)), nil
 		}
 	}
-	return "", errors.New("no x-goog-hash md5 to check the transfer against")
+	return "", errors.New("no x-goog-hash crc32c to check the transfer against")
 }
 
 // download writes body to a temporary file in dir, at most max bytes.
@@ -253,7 +256,7 @@ func download(dir string, body io.Reader, max int64) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	h := md5.New() // #nosec G401 -- see the import
+	h := crc32.New(crc32.MakeTable(crc32.Castagnoli))
 	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(body, max+1))
 	if cerr := f.Close(); err == nil {
 		err = cerr
@@ -265,7 +268,7 @@ func download(dir string, body io.Reader, max int64) (string, string, error) {
 		_ = os.Remove(f.Name())
 		return "", "", err
 	}
-	return f.Name(), fmt.Sprintf("%x", h.Sum(nil)), nil
+	return f.Name(), fmt.Sprintf("%08x", h.Sum32()), nil
 }
 
 // unpack validates every record of the zip and writes the good ones to out.
@@ -282,7 +285,12 @@ func unpack(zipPath, out string, o Options) (records, rejected int, err error) {
 	if maxRejected <= 0 {
 		maxRejected = len(zr.File)/100 + 1
 	}
-	var total int64
+	root, err := os.OpenRoot(out)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer root.Close()
+	var total uint64
 	for _, zf := range zr.File {
 		if zf.FileInfo().IsDir() {
 			continue
@@ -297,7 +305,7 @@ func unpack(zipPath, out string, o Options) (records, rejected int, err error) {
 			ok = err == nil
 		}
 		if ok {
-			ok, err = writeRecord(out, v.ID, data)
+			ok, err = writeRecord(root, v.ID, data)
 			if err != nil {
 				return 0, 0, err
 			}
@@ -319,11 +327,11 @@ func unpack(zipPath, out string, o Options) (records, rejected int, err error) {
 
 // readRecord reads one zip member. ok is false for a member that is not a
 // record (a bad name, too large); err is for the dump as a whole.
-func readRecord(zf *zip.File, total *int64, maxTotal int64) ([]byte, bool, error) {
+func readRecord(zf *zip.File, total *uint64, maxTotal uint64) ([]byte, bool, error) {
 	if !namePattern.MatchString(zf.Name) || zf.UncompressedSize64 > osv.MaxRecordBytes {
 		return nil, false, nil
 	}
-	*total += int64(zf.UncompressedSize64) // #nosec G115 -- bounded by MaxRecordBytes just above
+	*total += zf.UncompressedSize64
 	if *total > maxTotal {
 		return nil, false, fmt.Errorf("%w: unpacks past %d bytes", ErrRefused, maxTotal)
 	}
@@ -339,10 +347,11 @@ func readRecord(zf *zip.File, total *int64, maxTotal int64) ([]byte, bool, error
 	return data, true, nil
 }
 
-// writeRecord stores a record under its own ID; a second record with an ID
-// already written is rejected, not merged.
-func writeRecord(dir, id string, data []byte) (bool, error) {
-	f, err := os.OpenFile(filepath.Join(dir, id+".json"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) // #nosec G304 -- id matched osv's ID pattern in Parse
+// writeRecord stores a record under its own ID inside root; a second record
+// with an ID already written is rejected, not merged. os.Root refuses any
+// name that would leave the directory.
+func writeRecord(root *os.Root, id string, data []byte) (bool, error) {
+	f, err := root.OpenFile(id+".json", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
 	if errors.Is(err, os.ErrExist) {
 		return false, nil
 	}
@@ -399,7 +408,7 @@ func writeState(ecoDir string, st State) error {
 		_ = tmp.Close()
 		return err
 	}
-	if err := tmp.Chmod(0o644); err != nil {
+	if err := tmp.Chmod(0o640); err != nil {
 		_ = tmp.Close()
 		return err
 	}
