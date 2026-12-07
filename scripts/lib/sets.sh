@@ -9,7 +9,10 @@
 #   gone="$(set_comm -13 "$current" "$baseline")"      # only in the second
 #   both="$(set_comm -12 "$a" "$b")"                   # in both
 #
-# Both sets must already be sorted (sort -u), as for comm itself.
+# Both sides are sorted again here in byte order (LC_ALL=C), and comm runs in
+# it too: a caller's sort in the host's locale (en_US.UTF-8 on west since
+# 26.04) orders "cargo bitflags" differently, and comm then warns "not in
+# sorted order" and compares wrongly (2026-12-07).
 #
 # Why not `comm -23 <(printf ...) <(printf ...)`: the comm on west (uutils
 # coreutils 0.2.2, Ubuntu's coreutils-from-uutils) misreads input when BOTH
@@ -23,9 +26,9 @@ set_comm() {
 	a="$(mktemp)" || return 2
 	b="$(mktemp)" || { rm -f "$a"; return 2; }
 	# grep exits 1 on an empty set; that is not an error here, even under set -e.
-	{ printf '%s\n' "$2" | grep . || true; } >"$a"
-	{ printf '%s\n' "$3" | grep . || true; } >"$b"
-	comm "$flags" "$a" "$b"
+	{ printf '%s\n' "$2" | grep . | LC_ALL=C sort -u || true; } >"$a"
+	{ printf '%s\n' "$3" | grep . | LC_ALL=C sort -u || true; } >"$b"
+	LC_ALL=C comm "$flags" "$a" "$b"
 	rc=$?
 	rm -f "$a" "$b"
 	return "$rc"
