@@ -254,6 +254,9 @@ func (x *executor) tick(ctx context.Context) {
 	}
 }
 
+// hex64 is a sha256 in lower-case hex.
+var hex64 = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
 // approvalOf is what the approver of r must have signed.
 func approvalOf(r claudebridge.SignedCall, deployment string) zhenapproval.Approval {
 	return zhenapproval.Approval{ID: r.ID, SourceService: r.SourceService, EmittedBy: r.EmittedBy, ProjectRoot: r.ProjectRoot,
@@ -278,6 +281,15 @@ func (x *executor) verify(r claudebridge.SignedCall) (champion.PendingCall, erro
 	}
 	if _, sum, err := champion.CanonicalCall(r.Tool, args, x.root); err != nil || sum != r.CallSHA256 {
 		return p, errors.New("the stored call no longer matches its hash")
+	}
+	// A patch runs only against the file its approver saw: the daemon binds
+	// target_sha256 when it queues one, and a row without it (one written by
+	// hand) is not run (review 2026-12-07, F4).
+	if r.Tool == "patch_file" {
+		t, ok := args["target_sha256"].(string)
+		if !ok || !hex64.MatchString(t) {
+			return p, errors.New("patch_file without a target_sha256 binding")
+		}
 	}
 	return champion.PendingCall{Tool: r.Tool, Args: args, ProjectRoot: x.root, EmittedBy: r.EmittedBy, ExpiresAt: r.ExpiresAt}, nil
 }

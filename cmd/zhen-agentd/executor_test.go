@@ -6,6 +6,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"golang.org/x/crypto/ssh"
@@ -583,5 +585,51 @@ func TestExecutorRereadsTrust(t *testing.T) {
 	r.x.tick(context.Background())
 	if r.store.rows[idB].Status != "approved" || !strings.Contains(r.log.String(), "nothing runs") {
 		t.Fatalf("unreadable trust: %s\n%s", r.store.rows[idB].Status, r.log)
+	}
+}
+
+// Review 2026-12-07, F4: a signed patch_file runs only with its target bound.
+// A row written by hand without target_sha256 (or with a value that is not a
+// sha256) is refused and the file is left alone; a bound one runs.
+func TestExecutorPatchNeedsItsTarget(t *testing.T) {
+	sum := func(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeToString(h[:]) }
+	for name, c := range map[string]struct {
+		target any
+		want   string
+		file   string
+	}{
+		"no binding":     {nil, "refused", "hello world"},
+		"not a sha256":   {"abc", "refused", "hello world"},
+		"not a string":   {42, "refused", "hello world"},
+		"the file bound": {sum("hello world"), "executed", "hello there"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newExecRig(t)
+			f := filepath.Join(r.root, "p.txt")
+			if err := os.WriteFile(f, []byte("hello world"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			r.queue(idA, f, "unused", r.sign, func(row *claudebridge.SignedCall) {
+				args := map[string]any{"path": f, "old_text": "world", "new_text": "there"}
+				if c.target != nil {
+					args["target_sha256"] = c.target
+				}
+				var err error
+				if _, row.CallSHA256, err = champion.CanonicalCall("patch_file", args, r.root); err != nil {
+					t.Fatal(err)
+				}
+				row.Tool = "patch_file"
+				row.Call, _ = json.Marshal(args)
+				row.ApprovalSig, _ = zhenapproval.Sign(r.sign, approvalOf(*row, testDeployment))
+				row.DeviceSig = r.touch(*row, approvaltest.Touch|approvaltest.PIN)
+			})
+			r.x.tick(context.Background())
+			if got := r.store.rows[idA].Status; got != c.want {
+				t.Fatalf("status %s, want %s\n%s", got, c.want, r.log)
+			}
+			if b, _ := os.ReadFile(f); string(b) != c.file {
+				t.Fatalf("file %q, want %q", b, c.file)
+			}
+		})
 	}
 }

@@ -137,3 +137,46 @@ func TestWriteAtomicNewFile(t *testing.T) {
 		t.Fatalf("left behind %v", got)
 	}
 }
+
+// A file the daemon cannot read is never replaced: its snapshot would be
+// empty and the write could not be reverted (review 2026-12-07, F2).
+func TestWriteRefusesAnUnreadableTarget(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a 0000 file")
+	}
+	c, f, snap := atomicRig(t)
+	if err := os.Chmod(f, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(f, 0o644) })
+	if err := c.WriteFile(context.Background(), f, "new"); err == nil || !strings.Contains(err.Error(), "cannot read") {
+		t.Fatalf("unreadable target written: %v", err)
+	}
+	if err := os.Chmod(f, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(f); string(b) != "old" {
+		t.Fatalf("unreadable file replaced: %q", b)
+	}
+	snap.mu.Lock()
+	n := snap.saves
+	snap.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("%d snapshots saved for a refused write", n)
+	}
+}
+
+// Review 2026-12-07, F1: no revert is built, so RevertAction says so and
+// touches nothing, instead of reporting a revert that did nothing.
+func TestRevertRefusesUntilBuilt(t *testing.T) {
+	c, f, _ := atomicRig(t)
+	if err := c.WriteFile(context.Background(), f, "new"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RevertAction(context.Background(), 1); !errors.Is(err, ErrRevertNotBuilt) {
+		t.Fatalf("RevertAction = %v, want ErrRevertNotBuilt", err)
+	}
+	if b, _ := os.ReadFile(f); string(b) != "new" {
+		t.Fatalf("file %q after a refused revert", b)
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -67,14 +68,18 @@ func (c *Champion) WriteFile(ctx context.Context, path, content string) error {
 	// Snapshot: capture current state (if file exists). Read through
 	// the same in-kernel resolution as the write. A file no snapshot can
 	// hold is refused: the write could not be reverted.
+	// Only a file that is not there may be written without one (a create);
+	// any other read error refuses the write, so a file the daemon cannot
+	// read is never replaced with an empty snapshot (review 2026-12-07, F2).
 	var before string
 	data, err := c.readBeneath(absPath)
 	switch {
 	case err == nil:
 		before = data
-	case errors.Is(err, ErrReadTooLarge), errors.Is(err, errNotRegular):
+	case errors.Is(err, fs.ErrNotExist):
+	default:
 		c.completeAction(ctx, actionID, "failed", "", err.Error(), time.Since(start))
-		return fmt.Errorf("write file: %w", err)
+		return fmt.Errorf("write file: cannot read what it would replace: %w", err)
 	}
 
 	// The snapshot first: a write that cannot be reverted is not made
@@ -290,34 +295,20 @@ func (c *Champion) writeNewBeneath(dir, name, content string) error {
 	return nil
 }
 
-// RevertAction undoes a previous action by restoring the snapshot.
+// ErrRevertNotBuilt is RevertAction's answer until a revert exists.
+var ErrRevertNotBuilt = errors.New("revert is not built: restore the file by hand from zhen_action_snapshots (before, resource_id)")
+
+// RevertAction would undo a previous write by restoring its snapshot. It is
+// not built (review 2026-12-07, F1): until it is, it refuses and records the
+// attempt as failed, rather than reporting a revert that did nothing.
 func (c *Champion) RevertAction(ctx context.Context, actionID int64) error {
 	start := time.Now()
-
 	revertID, auditErr := c.logMutation(ctx, "file.write", fmt.Sprintf("Revert action %d", actionID), "user")
 	if auditErr != nil {
 		return auditErr
 	}
-
-	if c.snapshotStore == nil {
-		c.completeAction(ctx, revertID, "failed", "", "no snapshot store configured", time.Since(start))
-		return fmt.Errorf("no snapshot store configured")
-	}
-
-	before, _, err := c.snapshotStore.GetSnapshot(ctx, actionID)
-	if err != nil {
-		c.completeAction(ctx, revertID, "failed", "", err.Error(), time.Since(start))
-		return fmt.Errorf("get snapshot: %w", err)
-	}
-
-	// The "before" state from the original action is what we want to restore.
-	// We need to know the resource path — get it from the action record.
-	// For now, the snapshot stores the path as resourceID.
-	// This is a simplified revert — full implementation would query the snapshot table.
-
-	summary := fmt.Sprintf("Revert of action %d prepared (before state: %d bytes)", actionID, len(before))
-	c.completeAction(ctx, revertID, "completed", summary, "", time.Since(start))
-	return nil
+	c.completeAction(ctx, revertID, "failed", "", ErrRevertNotBuilt.Error(), time.Since(start))
+	return ErrRevertNotBuilt
 }
 
 // KanbanTask represents a task for Kanban operations.

@@ -436,7 +436,7 @@ func main() {
 
 	// Graceful shutdown: the worker first (a card in flight is cancelled,
 	// nothing partial is committed), then the listener.
-	stopExecutor() // a claimed call in flight is cancelled and recorded failed
+	stopExecutor() // no new claim; a call already past its snapshot finishes and is recorded as it ends
 	stopWorker()
 	stopSched() // a runbook in flight is cancelled; its run is recorded failed
 	for name, done := range map[string]chan struct{}{"worker": workerDone, "scheduler": schedDone, "executor": executorDone} {

@@ -166,7 +166,7 @@ func replaceBeneath(rootFD int, rel, content string, create bool, fault func() e
 		if st.Mode&unix.S_IFMT != unix.S_IFREG {
 			return fmt.Errorf("%s: %w", rel, errNotRegular)
 		}
-		mode = st.Mode & 0o7777
+		mode = st.Mode & 0o777 // never setuid, setgid or sticky on what the daemon writes (review 2026-12-07, F6)
 	case errors.Is(err, unix.ENOENT):
 		if !create {
 			return fmt.Errorf("%s: %w", rel, os.ErrNotExist)

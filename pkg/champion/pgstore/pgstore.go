@@ -167,8 +167,6 @@ func (s *Store) GetActions(ctx context.Context, sessionID string, limit int) ([]
 	return actions, nil
 }
 
-// nullableString converts an empty string to a SQL NULL via
-// sql.NullString. Keeps the DB clean of empty-string placeholders.
 // SaveSnapshot keeps the before and after of one change in
 // zhen_action_snapshots (append-only: app_zhen may only INSERT and SELECT),
 // so the change can be reverted (champion.SnapshotStore; review 2026-12-02,
@@ -203,6 +201,8 @@ func (s *Store) GetSnapshot(ctx context.Context, actionID int64) (string, string
 	return before.String, after.String, nil
 }
 
+// nullableString converts an empty string to a SQL NULL via
+// sql.NullString. Keeps the DB clean of empty-string placeholders.
 func nullableString(s string) any {
 	if s == "" {
 		return nil
