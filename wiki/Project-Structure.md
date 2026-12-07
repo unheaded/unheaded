@@ -27,7 +27,7 @@ Top-level layout of the monorepo (`develop`). Binaries: [[Microservices]]. Rust 
 |-----|------|
 | `db/` | The Well: `migrations/` + `MANIFEST`, `converge/`, `init.sh`, `postgresql.conf`, `pg_hba.conf` ([[The-Well]]) |
 | `compliance/` | Catalog, findings register, host profiles, remediation model, baselines (ADR-097–099) |
-| `references/` | `timeline.md` + JSON/YAML/TOML mirrors, session logs, older battle plans |
+| `references/` | `timeline.md` + JSON and YAML mirrors, session logs, older battle plans |
 | `configs/`, `config/` | Service configs (wotan, services, ports, akira) / third-party configs (grafana, victoria, vector, coredns, wireguard) |
 | `observability/` | `alerting/policy.yaml`: the SLOs, tiers and routes `cmd/alert-policy` renders into `monitoring/prometheus/rules/slo.yml` and `monitoring/alertmanager/alertmanager.yml` ([[Alerting]]) |
 

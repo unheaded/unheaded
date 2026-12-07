@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# OSV's dumps once a day; an unchanged dump costs one 304 per ecosystem.
+
+[Unit]
+Description=Unheaded OSV poller: daily
+
+[Timer]
+OnCalendar=*-*-* 06:20:00
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

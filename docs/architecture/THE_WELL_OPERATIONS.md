@@ -168,7 +168,8 @@ renew with `--renew`).
 | well-migrate | superuser | 2 |
 | well-retention (weekly; one per database) | retention_runner | 2 (role limit 4) |
 | compliance-evidence, zhen python, psql | various | ~4 |
-| **Total** | | **40 of 47** |
+| tyrin (`WELL_MAX_OPEN_CONNS=2`, migrations 065, 066) | tyrin_svc | 2 (role limit 3) |
+| **Total** | | **42 of 47** |
 
 A new pooled client means a new row here first; PgBouncer only when the
 sum no longer fits.
@@ -183,7 +184,7 @@ it) opens a pool of its own for sessions:
 | kanban-app sessions | bff_kanban_app | 2 (role limit 3) |
 | wiki-server sessions | bff_wiki_server | 2 (role limit 3) |
 
-All three on make the sum 46 of 47. Until 2026-11-24 kanban-app's and
+All three on make the sum 48 of 47: with Tyrin running, turn on at most two (2026-12-07). Until 2026-11-24 kanban-app's and
 dashboard-backend's pools were 10 each and the sum was 52; Stevie lowered
 both to 7. `pkg/database` reads `WELL_MAX_OPEN_CONNS` (1 to 100, 10 when
 unset; anything else stops the service at start). Compose sets 7 for these

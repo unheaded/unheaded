@@ -455,3 +455,17 @@ The draft asked for its ties to be checked before anything is accepted.
 17. Wotan: a subscription now, or wait for a query (ADR-142)?
 18. The page: ADR-147 says the interface is not the goal. Does the read-only page of 2026-11-12 stay as it is until writes exist?
 
+
+## Addendum 2026-12-07: built as Tyrin
+
+Stevie, 2026-12-07: a draft service written with Cowork (his zip, "NEEDS_NAME", working name `ledger`) goes into the Kingdom, reusing what exists; it runs on west behind the login; KEV only through kev-poller, other outside sources off. Lore proposed Forseti (R1's first candidate); Stevie declined it and named it **tyrin**. Branch `feat/tyrin`.
+
+What the draft brought and what changed on the way in:
+
+- **Kept:** the inventory (235 items), the rubric's 235 recommendations, the 39 seed events of the 2026-11-15 audit, the append-only JSONL store, the export, the page, the repo scanner and the CI check (`cmd/tyrin/internal/{verdict,collect}`), the Well store (`wellstore`, one advisory lock so insert order is commit order).
+- **Replaced by Kingdom packages:** the draft's own OIDC client, JWT verifier and cookie sessions (about 2,400 lines with tests) by `pkg/auth` and `pkg/bff`; its bearer-token and loopback modes are gone (R2/requirement 4: every call needs an API key or a user); its slog by zerolog; its DSN file by `pkg/database` (`TyrinConfig`, verify-full by default); its flags by `pkg/cmdline` and environment keys; the port 8740 by 20003 (`pkg/ports`).
+- **The data (R2 as written):** migrations 065 (roles, in `postgres`) and 066 (schema, in `unheaded_config`, run as the superuser), schema `tyrin` owned by NOLOGIN `tyrin_owner`, the only login `tyrin_svc`, nothing for PUBLIC or any other role. The draft's three SQL files and its own version table fold into these two; its `scan`, `occurrence` and `finding` tables wait for what writes them.
+- **Who may write:** a verdict needs a person with admin or operator; a service token is refused even with those roles (a verdict is a decision, not a program's).
+- **Not taken:** the enrichers (release age, archived upstreams, OSV, KEV; about 2,200 lines). KEV entries name vendors and products, not packages: joining them to our dependencies needs an advisory source such as OSV, which is off by the same ruling. Open question for Stevie.
+
+Status: built and tested on `feat/tyrin` (the store against a throwaway PostgreSQL 16, including a test that `tyrin_svc` cannot update, delete, truncate, unprotect or create). `tyrin check -root .` on develop fails on three dependencies whose verdict is cut (BurntSushi/toml, goldmark, tokio-stream), so it is not in CI yet.

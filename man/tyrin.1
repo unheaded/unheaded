@@ -1,0 +1,38 @@
+.TH TYRIN 1 "2026-12-07" "unheaded 0cafc036" "Unheaded Kingdom"
+.SH NAME
+tyrin \- Keep the verdicts on every third\-party dependency, and check a checkout against them.
+.SH SYNOPSIS
+.B tyrin
+COMMAND [OPTION]...
+.SH DESCRIPTION
+Keep the verdicts on every third\-party dependency, and check a checkout against them.
+.SH COMMANDS
+.TP
+.B serve
+serve the page and the API (configuration from the environment; wiki/Service\-Tyrin.md)
+.TP
+.B export
+print the decisions as markdown (\-log FILE; no FILE: the seed verdicts)
+.TP
+.B scan
+print the direct dependencies of a checkout and their drift from the inventory, as JSON (\-root DIR)
+.TP
+.B check
+exit 1 when a checkout uses a dependency whose verdict is cut (\-root DIR, \-log FILE, \-require\-verdict, \-json)
+.SH OPTIONS
+.TP
+.B \-h, \-\-help
+display this help and exit
+.TP
+.B \-V, \-\-version
+output version information and exit
+.SH EXIT STATUS
+Exit codes: 0 ok, 1 failure or a gate violation, 2 usage or configuration error.
+serve needs AUTH_ENABLED=true: every call needs a login, an API key or a service token, and a verdict needs a person with admin or operator.
+.SH EXAMPLES
+.EX
+tyrin check \-root .
+tyrin export \-log /var/lib/unheaded/tyrin/verdicts.jsonl
+.EE
+.SH SEE ALSO
+.BR unheaded (1)

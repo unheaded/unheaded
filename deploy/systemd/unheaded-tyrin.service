@@ -1,0 +1,89 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# Tyrin, the third-party verdicts register (ADR-113): the page and API behind
+# the Kingdom's login, verdicts in the Well (schema tyrin, login tyrin_svc,
+# migrations 065 and 066). wiki/Service-Tyrin.md.
+#
+# Host settings in /etc/unheaded/tyrin.env (root 0600; systemd reads it before
+# dropping to the account): TYRIN_WELL_PASSWORD, WELL_HOST, WELL_SSLROOTCERT,
+# AUTH_ISSUER_URL (the browser login), and TYRIN_LISTEN to listen elsewhere.
+#
+# Install:
+#   sudo systemd-sysusers                      # account unheaded-tyrin 16793
+#   sudo install -m 0755 bin/release/tyrin /usr/local/bin/
+#   sudo unheaded-keygen -owner unheaded-tyrin tyrin
+#   sudo cp deploy/systemd/unheaded-tyrin.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now unheaded-tyrin
+
+[Unit]
+Description=Unheaded Tyrin: third-party verdicts register (ADR-113)
+Documentation=https://github.com/unheaded/unheaded/blob/develop/wiki/Service-Tyrin.md
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=30min
+StartLimitBurst=90
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/tyrin serve
+Environment=TYRIN_LISTEN=127.0.0.1:20003
+Environment=TYRIN_STORE=well
+Environment=WELL_MAX_OPEN_CONNS=2
+Environment=AUTH_ENABLED=true
+Environment=AUTH_KEY_FILE=/etc/unheaded/keys/tyrin.key
+Environment=AUTH_TRUST_DIR=/etc/unheaded/trust.d
+Environment=UNHEADED_TLS_ENABLED=true
+Environment=UNHEADED_TLS_CERT=/etc/unheaded/tls/tyrin/tyrin.pem
+Environment=UNHEADED_TLS_KEY_FILE=/etc/unheaded/tls/tyrin/tyrin-key.pem
+Environment=UNHEADED_TLS_CA_CERT=/etc/unheaded/tls/tyrin/ca.pem
+Environment=UNHEADED_TLS_MTLS_ENABLED=false
+EnvironmentFile=-/etc/unheaded/tyrin.env
+ReadOnlyPaths=-/etc/unheaded/tls/tyrin
+ReadOnlyPaths=-/etc/unheaded/trust.d
+StateDirectory=unheaded/tyrin
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/unheaded/tyrin
+Restart=always
+RestartSec=10s
+TimeoutStopSec=15s
+LimitNOFILE=1024
+MemoryMax=256M
+MemoryHigh=230M
+TasksMax=128
+Environment=GOMEMLIMIT=200MiB
+User=unheaded-tyrin
+Group=unheaded-tyrin
+UMask=0077
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+LogsDirectory=unheaded/tyrin
+LogsDirectoryMode=0750
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+DevicePolicy=closed
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @reboot @module @swap
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

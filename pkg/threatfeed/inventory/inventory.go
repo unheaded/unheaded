@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strings"
 
+	"unheaded/pkg/cargotoml"
 	"unheaded/pkg/threatfeed/osv"
 )
 
@@ -92,36 +93,20 @@ func ReadGoMod(r io.Reader, source string) ([]Component, error) {
 // ReadCargoLock returns every package with a registry source; path and
 // workspace crates have none and are skipped.
 func ReadCargoLock(r io.Reader, source string) ([]Component, error) {
-	var out []Component
-	name, version, src := "", "", ""
-	flush := func() {
-		if name != "" && version != "" && strings.HasPrefix(src, "registry+") {
-			out = append(out, Component{osv.EcoCrates, name, version, source})
-		}
-		name, version, src = "", "", ""
-	}
-	unquote := func(l string) string {
-		_, v, _ := strings.Cut(l, "=")
-		return strings.Trim(strings.TrimSpace(v), `"`)
-	}
+	var lines []string
 	s := scanner(r)
 	for s.Scan() {
-		l := s.Text()
-		switch {
-		case l == "[[package]]":
-			flush()
-		case strings.HasPrefix(l, "name = "):
-			name = unquote(l)
-		case strings.HasPrefix(l, "version = "):
-			version = unquote(l)
-		case strings.HasPrefix(l, "source = "):
-			src = unquote(l)
-		}
+		lines = append(lines, s.Text())
 	}
 	if err := s.Err(); err != nil {
 		return nil, fmt.Errorf("%s: %w", source, err)
 	}
-	flush()
+	var out []Component
+	for _, p := range cargotoml.Lock(lines) {
+		if strings.HasPrefix(p.Source, "registry+") {
+			out = append(out, Component{osv.EcoCrates, p.Name, p.Version, source})
+		}
+	}
 	return out, nil
 }
 

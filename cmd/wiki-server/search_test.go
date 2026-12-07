@@ -837,7 +837,7 @@ func TestSheet_HostileContent(t *testing.T) {
 	for _, want := range []string{
 		`<title>&#34;&gt;&lt;script&gt;alert(1)&lt;/script&gt; | (U)NHEADED Wiki</title>`,
 		`<p class="page-note">vor sheet shell/&lt;img src=x onerror=alert(1)&gt;</p>`,
-		// goldmark drops raw HTML, block or inline, and empties a script URL.
+		// The renderer drops raw HTML, block or inline, and empties a script URL.
 		`<p><!-- raw HTML omitted --> inline</p>`,
 		`<p><a href="">click</a> <a href="">data</a></p>`,
 	} {

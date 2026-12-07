@@ -149,3 +149,15 @@ Architecture: amd64
 Depends: libc6
 Description: Unheaded AIDE file integrity check (weekly, idle priority)
  Binary unheaded-aide, unit unheaded-aide-check.service.
+
+Package: unheaded-tyrin
+Architecture: amd64
+Depends: libc6, unheaded-keygen (= ${binary:Version})
+Description: Unheaded Tyrin: third-party verdicts register (ADR-113)
+ Binary tyrin, unit unheaded-tyrin.service.
+
+Package: unheaded-osv-poller
+Architecture: amd64
+Depends: libc6
+Description: Unheaded OSV poller: advisory dumps for the Kingdom's ecosystems
+ Binary osv-poller, unit unheaded-osv-poller.service.

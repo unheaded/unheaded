@@ -34,7 +34,7 @@ source "${REPO_ROOT}/scripts/lib/sets.sh"
 cd "$REPO_ROOT" || exit 2
 
 # Executable and config surfaces only — the things that actually run.
-# references/timeline.{yaml,json,toml} mirror the timeline's prose (a record).
+# references/timeline.{yaml,json} mirror the timeline's prose (a record).
 current="$(git ls-files '*.sh' '*.py' '*.go' '*.yaml' '*.yml' '*.service' '*.nix' ':!references/timeline.*' \
     | xargs grep -oh '/tmp/[A-Za-z0-9_*.-]*\.log' 2>/dev/null \
     | sort -u)"

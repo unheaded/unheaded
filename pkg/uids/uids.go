@@ -225,6 +225,15 @@ const (
 	// so it is in the groups render (992) and video (44), like the reserved
 	// vLLM 16781, and has no other access.
 	Llama = 16792
+	// Tyrin is cmd/tyrin, the third-party verdicts register (ADR-113), a
+	// host unit (deploy/systemd/unheaded-tyrin.service, account
+	// unheaded-tyrin). Its only database login is tyrin_svc (migrations 065, 066).
+	Tyrin = 16793
+	// OSVPoller is cmd/osv-poller, the daily pull of OSV's advisory dumps
+	// (deploy/systemd/unheaded-osv-poller.{service,timer}, account
+	// unheaded-osv-poller). It reaches OSV's bucket and writes its own state
+	// and one textfile, nothing else.
+	OSVPoller = 16794
 )
 
 // Third-party image UIDs. These are NOT ours to choose: each image ships data
@@ -278,6 +287,8 @@ var Registry = map[string]int{
 	"zhen-ui-front":     ZhenUIFront,
 	"logstore-writer":   LogstoreWriter,
 	"wiki-server":       WikiServer,
+	"tyrin":             Tyrin,
+	"osv-poller":        OSVPoller,
 	"vor-refresh":       VorRefresh,
 	"all-in-one-dev":    AllInOneDev,
 

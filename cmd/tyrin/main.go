@@ -1,0 +1,406 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Stevie Bellis.
+
+// Command tyrin is the Kingdom's third-party verdicts register (ADR-113): the
+// inventory of every outside dependency, the rubric's recommendation for each,
+// and an append-only log of keep / replace / cut verdicts, served as a page
+// and an API behind the Kingdom's login, and checked against a checkout.
+package main
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/rs/zerolog"
+
+	"unheaded/cmd/tyrin/internal/collect"
+	"unheaded/cmd/tyrin/internal/verdict"
+	"unheaded/cmd/tyrin/internal/wellstore"
+	"unheaded/pkg/auth"
+	"unheaded/pkg/bff"
+	"unheaded/pkg/cmdline"
+	"unheaded/pkg/database"
+	"unheaded/pkg/httputil"
+	"unheaded/pkg/metrics"
+	"unheaded/pkg/ports"
+	utls "unheaded/pkg/tls"
+)
+
+const serviceName = "tyrin"
+
+var spec = cmdline.Spec{
+	Name:     "tyrin",
+	Purpose:  "Keep the verdicts on every third-party dependency, and check a checkout against them.",
+	Operands: "COMMAND [OPTION]...",
+	Commands: []cmdline.Command{
+		{Name: "serve", Purpose: "serve the page and the API (configuration from the environment; wiki/Service-Tyrin.md)"},
+		{Name: "export", Purpose: "print the decisions as markdown (-log FILE; no FILE: the seed verdicts)"},
+		{Name: "scan", Purpose: "print the direct dependencies of a checkout and their drift from the inventory, as JSON (-root DIR)"},
+		{Name: "check", Purpose: "exit 1 when a checkout uses a dependency whose verdict is cut (-root DIR, -log FILE, -require-verdict, -json)"},
+	},
+	Examples: []string{"tyrin check -root .", "tyrin export -log /var/lib/unheaded/tyrin/verdicts.jsonl"},
+	Details: "Exit codes: 0 ok, 1 failure or a gate violation, 2 usage or configuration error.\n" +
+		"serve needs AUTH_ENABLED=true: every call needs a login, an API key or a service token, and a verdict needs a person with admin or operator.",
+}
+
+func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
+
+func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 1 {
+		switch {
+		case cmdline.IsManArg(args[0]):
+			cmdline.Man(stdout, nil, spec)
+			return 0
+		case cmdline.IsVersionArg(args[0]):
+			cmdline.PrintVersion(stdout, spec)
+			return 0
+		case cmdline.IsHelpArg(args[0]):
+			cmdline.Usage(stdout, flag.NewFlagSet(spec.Name, flag.ContinueOnError), spec)
+			return 0
+		}
+	}
+	if len(args) == 0 {
+		return cmdline.ReportUsageError(stderr, spec, "a command is needed")
+	}
+	cmd := args[0]
+	fs := flag.NewFlagSet("tyrin "+cmd, flag.ContinueOnError)
+	sub := cmdline.Spec{Name: "tyrin " + cmd, Purpose: spec.Purpose}
+	var (
+		root     *string
+		logPath  *string
+		reqVerd  *bool
+		asJSON   *bool
+		warnPin  *bool
+		warnDigs *bool
+	)
+	switch cmd {
+	case "serve":
+	case "export":
+		logPath = fs.String("log", "", "the verdict log (JSONL); empty: the seed verdicts only")
+	case "scan":
+		root = fs.String("root", ".", "the checkout to scan")
+	case "check":
+		root = fs.String("root", ".", "the checkout to scan")
+		logPath = fs.String("log", "", "the verdict log (JSONL); empty: the seed verdicts only")
+		reqVerd = fs.Bool("require-verdict", false, "a dependency with no verdict is an error too")
+		asJSON = fs.Bool("json", false, "print the violations as JSON")
+		warnPin = fs.Bool("warn-unpinned", true, "warn on a workflow action not pinned to a commit SHA")
+		warnDigs = fs.Bool("warn-digest", true, "warn on a container image without a digest")
+	default:
+		return cmdline.ReportUnknownCommand(stderr, spec, cmd)
+	}
+	if code, exit := cmdline.ParseSet(fs, sub, args[1:], stdout, stderr); exit {
+		return code
+	}
+	fail := func(err error) int {
+		_, _ = fmt.Fprintln(stderr, "tyrin:", err)
+		return 1
+	}
+	cat, err := verdict.LoadCatalog()
+	if err != nil {
+		return fail(fmt.Errorf("catalog: %w", err))
+	}
+	switch cmd {
+	case "serve":
+		if err := serve(cat); err != nil {
+			return fail(err)
+		}
+		return 0
+	case "export":
+		st, err := openReadStore(cat, *logPath)
+		if err != nil {
+			return fail(err)
+		}
+		defer st.Close()
+		snap, _ := st.Snapshot()
+		if err := verdict.WriteMarkdown(stdout, cat, snap); err != nil {
+			return fail(err)
+		}
+		return 0
+	case "scan":
+		res, err := collect.Scan(*root, collect.Options{})
+		if err != nil {
+			return fail(err)
+		}
+		known := make(map[string]bool, len(cat.Items))
+		for _, it := range cat.Items {
+			known[it.ID] = true
+		}
+		if err := writeJSON(stdout, struct {
+			Result *collect.Result `json:"result"`
+			Drift  collect.Drift   `json:"drift"`
+		}{res, collect.Diff(known, res)}); err != nil {
+			return fail(err)
+		}
+		return 0
+	}
+	// check
+	st, err := openReadStore(cat, *logPath)
+	if err != nil {
+		return fail(err)
+	}
+	defer st.Close()
+	snap, _ := st.Snapshot()
+	verdicts := make(map[string]string, len(snap))
+	for id, s := range snap {
+		if s.V != verdict.VerdictNone {
+			verdicts[id] = string(s.V)
+		}
+	}
+	res, err := collect.Scan(*root, collect.Options{})
+	if err != nil {
+		return fail(err)
+	}
+	vs := collect.Check(res, verdicts, collect.CheckPolicy{
+		RequireVerdict: *reqVerd, WarnUnpinnedActions: *warnPin, WarnImageNoDigest: *warnDigs,
+	})
+	if *asJSON {
+		if err := writeJSON(stdout, vs); err != nil {
+			return fail(err)
+		}
+	} else {
+		for _, v := range vs {
+			_, _ = fmt.Fprintf(stdout, "%s: %s: %s [%s] %s\n", v.Where(), v.Severity, v.ID, v.Rule, v.Message)
+		}
+	}
+	if collect.Failed(vs) {
+		return 1
+	}
+	return 0
+}
+
+// openReadStore loads a JSONL log read-only; no path, or a missing file, is
+// the seed verdicts alone. A read command never creates a file.
+func openReadStore(cat *verdict.Catalog, p string) (*verdict.Store, error) {
+	if p != "" {
+		if _, err := os.Stat(p); errors.Is(err, os.ErrNotExist) {
+			p = ""
+		}
+	}
+	return verdict.Open(cat, p)
+}
+
+func writeJSON(w io.Writer, v any) error {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", " ")
+	return enc.Encode(v)
+}
+
+// config is serve's environment (wiki/Service-Tyrin.md).
+type config struct {
+	listen   []string // TYRIN_LISTEN, comma-separated; default :20003
+	store    string   // TYRIN_STORE: well (default) or jsonl
+	logPath  string   // TYRIN_LOG: the JSONL log for store=jsonl
+	readOnly bool     // TYRIN_READ_ONLY=true refuses every write
+	level    string   // TYRIN_LOG_LEVEL: info (default) or debug (ADR-113 R8)
+}
+
+func loadConfig() (config, error) {
+	c := config{
+		listen:  httputil.ListenAddrs(envOr("TYRIN_LISTEN", ":"+strconv.Itoa(ports.Tyrin))),
+		store:   envOr("TYRIN_STORE", "well"),
+		logPath: envOr("TYRIN_LOG", "/var/lib/unheaded/tyrin/verdicts.jsonl"),
+		level:   envOr("TYRIN_LOG_LEVEL", "info"),
+	}
+	switch v := os.Getenv("TYRIN_READ_ONLY"); v {
+	case "", "false":
+	case "true":
+		c.readOnly = true
+	default:
+		return c, fmt.Errorf("TYRIN_READ_ONLY %q: want true or false", v)
+	}
+	if len(c.listen) == 0 {
+		return c, errors.New("TYRIN_LISTEN: no address")
+	}
+	for _, a := range c.listen {
+		if _, _, err := net.SplitHostPort(a); err != nil {
+			return c, fmt.Errorf("TYRIN_LISTEN %q: %w", a, err)
+		}
+	}
+	if c.store != "well" && c.store != "jsonl" {
+		return c, fmt.Errorf("TYRIN_STORE %q: want well or jsonl", c.store)
+	}
+	if c.level != "info" && c.level != "debug" {
+		return c, fmt.Errorf("TYRIN_LOG_LEVEL %q: want info or debug", c.level)
+	}
+	return c, nil
+}
+
+func envOr(k, d string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return d
+}
+
+func serve(cat *verdict.Catalog) error {
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	lvl := zerolog.InfoLevel
+	if cfg.level == "debug" {
+		lvl = zerolog.DebugLevel
+	}
+	log := zerolog.New(os.Stderr).Level(lvl).With().Timestamp().Str("service", serviceName).Logger()
+
+	authCfg := auth.LoadServiceAuthConfig(serviceName)
+	if !authCfg.Enabled {
+		// ADR-113 requirement 4: every interaction needs an API key or an
+		// authenticated user. There is no open mode.
+		return errors.New("AUTH_ENABLED is not true: tyrin serves nothing without auth (ADR-113)")
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	var store verdict.VerdictStore
+	var db *sql.DB
+	switch cfg.store {
+	case "jsonl":
+		s, err := verdict.Open(cat, cfg.logPath)
+		if err != nil {
+			return fmt.Errorf("store: %w", err)
+		}
+		store = s
+	case "well":
+		dcfg := database.TyrinConfig()
+		if err := database.CheckVerifiedTLS(dcfg, false); err != nil {
+			return fmt.Errorf("the Well: %w", err)
+		}
+		cctx, cancel := context.WithTimeout(ctx, wellstore.OpenTimeout)
+		db, err = database.Connect(cctx, dcfg)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("the Well: %w", err)
+		}
+		defer db.Close()
+		s, err := wellstore.Open(ctx, db, cat)
+		if err != nil {
+			return err
+		}
+		store = s
+	}
+	defer store.Close()
+
+	srv := verdict.NewServer(cat, store, verdict.Config{ReadOnly: cfg.readOnly, Log: log})
+	mux := http.NewServeMux()
+	srv.Register(mux)
+	mux.HandleFunc("/health", httputil.ProbeMethods(func(w http.ResponseWriter, _ *http.Request) {
+		httputil.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok", "service": serviceName})
+	}))
+	mux.HandleFunc("/ready", httputil.ProbeMethods(func(w http.ResponseWriter, r *http.Request) {
+		if db != nil {
+			pctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+			defer cancel()
+			if err := db.PingContext(pctx); err != nil {
+				httputil.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "not_ready", "error": "the Well does not answer"})
+				return
+			}
+		}
+		httputil.WriteJSON(w, http.StatusOK, map[string]string{"status": "ready", "service": serviceName, "store": cfg.store})
+	}))
+	mux.Handle("/metrics", metrics.Handler())
+	mux.HandleFunc("/auth/auth.js", bff.ServeAuthJS)
+	mux.HandleFunc("/auth/nav.js", bff.ServeNavJS)
+
+	routes := auth.ServiceRoutes{
+		OpenPaths:     []string{"/auth"},
+		AnonymousFrom: authCfg.AnonymousFrom,
+		SourceGated:   []string{"/metrics"},
+	}
+	if bcfg := bff.ConfigFromEnv(serviceName); bcfg.Enabled() {
+		b, err := bff.New(bcfg)
+		if err != nil {
+			return fmt.Errorf("login: %w", err)
+		}
+		defer b.Close()
+		mux.Handle("/auth/", b.Handler())
+		routes.Authenticators = []auth.Authenticator{b.Authenticator()}
+	} else {
+		log.Warn().Msg("no AUTH_ISSUER_URL: no browser login; the API needs an API key or a service token")
+	}
+	chain, err := auth.NewServiceChain(authCfg, routes)
+	if err != nil {
+		return fmt.Errorf("auth: %w (ADR-103)", err)
+	}
+	guarded := chain(mux)
+	var handler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The page shell and its two files hold no data; auth.js on it
+		// shows the login panel when an API call answers 401.
+		if isShell(r) {
+			mux.ServeHTTP(w, r)
+			return
+		}
+		guarded.ServeHTTP(w, r)
+	})
+	handler = httputil.AccessLogFunc(handler, func(a httputil.AccessRecord) {
+		log.Debug().Str("method", a.Method).Str("path", a.Path).Int("status", a.Status).Dur("duration", a.Duration).Msg("request")
+	}, func(context.Context) string { return "" })
+	handler = httputil.SecurityHeaders(httputil.NewServiceMetrics(serviceName).Instrument(mux, handler),
+		httputil.WithCSP("default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"))
+
+	hs := &http.Server{
+		Addr:              cfg.listen[0],
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    16 << 10,
+	}
+	tlsOn, err := utls.ConfigureServer(hs)
+	if err != nil {
+		return err
+	}
+	// Every address or none (pkg/httputil): never up on part of the list.
+	lns, err := httputil.ListenAll(cfg.listen)
+	if err != nil {
+		return err
+	}
+	errc := make(chan error, len(lns))
+	for _, ln := range lns {
+		go func() { errc <- utls.Serve(hs, ln) }()
+	}
+	log.Info().Strs("listen", cfg.listen).Bool("tls", tlsOn).Str("store", cfg.store).Bool("read_only", cfg.readOnly).
+		Int("items", len(cat.Items)).Msg("tyrin serving")
+	select {
+	case err := <-errc:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+		return nil
+	case <-ctx.Done():
+	}
+	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return hs.Shutdown(sctx)
+}
+
+// isShell is a GET or HEAD of the page itself: exactly /, /app.js or
+// /app.css, with no escapes in the path.
+func isShell(r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	if r.URL.RawPath != "" {
+		return false
+	}
+	switch r.URL.Path {
+	case "/", "/app.js", "/app.css":
+		return true
+	}
+	return false
+}

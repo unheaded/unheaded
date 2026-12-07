@@ -9,9 +9,9 @@ The living roadmap. Tracks the Unheaded journey through Ages, Epochs, Features, 
 | `GET /health` | Health check |
 | `GET /ready` | Readiness probe |
 | `GET /metrics` | Prometheus metrics |
-| `GET /api/v1/timeline`, `/timeline` | Current timeline; `?format=` or `Accept` picks JSON, YAML, TOML or Markdown |
-| `POST /api/v1/timeline/sync` | Write the JSON/YAML/TOML mirrors to `SYNC_DIR` (503 if unset) |
-| `POST /api/v1/timeline/import` | Replace the timeline from a JSON/YAML/TOML body |
+| `GET /api/v1/timeline`, `/timeline` | Current timeline; `?format=` or `Accept` picks JSON, YAML or Markdown (TOML was dropped 2026-12-07: one config format, and BurntSushi/toml's verdict is cut) |
+| `POST /api/v1/timeline/sync` | Write the JSON and YAML mirrors to `SYNC_DIR` (503 if unset) |
+| `POST /api/v1/timeline/import` | Replace the timeline from a JSON or YAML body; `?format=toml` answers 400 |
 | `GET /api/v1/timeline/tasks` | Milestones as Kanban tasks |
 | `GET /api/v1/timeline/stream` | SSE stream of timeline updates |
 | `GET /api/v1/milestones`, `/milestones` | Milestones |

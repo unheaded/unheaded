@@ -52,9 +52,6 @@ func TestNewWikiServer_ValidDir(t *testing.T) {
 	if ws.wikiDir == "" {
 		t.Error("wikiDir should not be empty")
 	}
-	if ws.md == nil {
-		t.Error("markdown renderer should not be nil")
-	}
 	if ws.tmpl == nil {
 		t.Error("template should not be nil")
 	}

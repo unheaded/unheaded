@@ -57,15 +57,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/yuin/goldmark"
-	"github.com/yuin/goldmark/extension"
-	"github.com/yuin/goldmark/parser"
-	"github.com/yuin/goldmark/text"
-
 	"unheaded/pkg/auth"
 	"unheaded/pkg/bff"
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/httputil"
+	"unheaded/pkg/markdown"
 	"unheaded/pkg/metrics"
 	pqtls "unheaded/pkg/tls"
 	"unheaded/pkg/vorclient"
@@ -106,7 +102,6 @@ func logf(level, msg string, kvPairs ...interface{}) {
 // WikiServer serves markdown files as HTML.
 type WikiServer struct {
 	wikiDir   string
-	md        goldmark.Markdown
 	tmpl      *template.Template
 	startTime time.Time
 	// vor answers /search, /sheets and /sheet/ (search.go). nil: no search
@@ -152,20 +147,11 @@ func NewWikiServer(wikiDir string) (*WikiServer, error) {
 		return nil, fmt.Errorf("wiki dir %s is not a directory", absDir)
 	}
 
-	// NOTE: html.WithUnsafe() is deliberately NOT set.
-	//
-	// It was, which told goldmark to pass raw HTML through verbatim. Combined
-	// with the template.HTML() wrap in renderPage — which bypasses Go's
-	// contextual auto-escaping — any <script> in a markdown source rendered as
-	// live markup: stored XSS for anyone able to land a file in the wiki dir.
-	//
-	// Checked before removing it: 0 of 161 wiki pages use raw HTML tags, so the
-	// option bought nothing and cost the escaping. goldmark's default escapes
-	// raw HTML, which is what we want for rendered-from-file content.
-	md := goldmark.New(
-		goldmark.WithExtensions(extension.GFM, extension.Table),
-		goldmark.WithParserOptions(parser.WithAutoHeadingID()),
-	)
+	// Markdown goes through pkg/markdown (goldmark until 2026-12-07; its
+	// Tyrin verdict is cut). It never passes raw HTML through: the
+	// template.HTML() wrap in writePage skips Go's contextual escaping, so a
+	// renderer that did would be stored XSS (as goldmark's WithUnsafe was,
+	// until it was removed).
 
 	tmpl, err := template.New("page").Parse(pageTemplate)
 	if err != nil {
@@ -174,7 +160,6 @@ func NewWikiServer(wikiDir string) (*WikiServer, error) {
 
 	return &WikiServer{
 		wikiDir:   absDir,
-		md:        md,
 		tmpl:      tmpl,
 		startTime: time.Now(),
 	}, nil
@@ -280,12 +265,12 @@ func (ws *WikiServer) renderPage(slug string) (string, string, error) {
 
 	data = rewriteWikiLinks(data)
 
-	doc := ws.md.Parser().Parse(text.NewReader(data))
+	doc := markdown.Parse(data)
 	rewriteWikiPageLinks(doc, ws.pageSlugs())
 	rewriteRepoLinks(doc)
 
 	var buf bytes.Buffer
-	if err := ws.md.Renderer().Render(&buf, data, doc); err != nil {
+	if err := markdown.Render(&buf, doc); err != nil {
 		return "", "", fmt.Errorf("render markdown: %w", err)
 	}
 
@@ -317,10 +302,10 @@ func (ws *WikiServer) handleWiki(w http.ResponseWriter, r *http.Request) {
 }
 
 // writePage sends one page in the wiki's template. content is HTML that
-// goldmark or html/template wrote, never text taken from a request, a file
+// pkg/markdown or html/template wrote, never text taken from a request, a file
 // or vor as it came.
 func (ws *WikiServer) writePage(w http.ResponseWriter, status int, data PageData, content string) {
-	data.Content = template.HTML(content) // #nosec G203 -- goldmark emits no raw HTML (WithUnsafe removed: it is dropped or entity-escaped), and the vor pages are written by html/template
+	data.Content = template.HTML(content) // #nosec G203 -- pkg/markdown emits no raw HTML (it is dropped and all text escaped), and the vor pages are written by html/template
 	data.Version = serviceVersion
 	data.Search = ws.vor != nil
 

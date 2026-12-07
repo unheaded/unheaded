@@ -8,7 +8,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/yuin/goldmark/ast"
+	"unheaded/pkg/markdown"
 
 	"unheaded/pkg/repolink"
 )
@@ -26,14 +26,14 @@ const wikiDirName = "wiki"
 // footers have. The pages are served from /wiki/, so such a link would
 // otherwise name a path on this server that does not exist. The files keep
 // their relative links, which is what GitHub's own wiki needs.
-func rewriteRepoLinks(doc ast.Node) {
-	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
-		if link, ok := n.(*ast.Link); ok && entering {
-			if dest, ok := repoLink(string(link.Destination)); ok {
-				link.Destination = []byte(dest)
+func rewriteRepoLinks(doc *markdown.Node) {
+	markdown.Walk(doc, func(n *markdown.Node, entering bool) markdown.WalkStatus {
+		if n.Kind == markdown.Link && entering {
+			if dest, ok := repoLink(n.Dest); ok {
+				n.Dest = dest
 			}
 		}
-		return ast.WalkContinue, nil
+		return markdown.WalkContinue
 	})
 }
 
@@ -70,14 +70,14 @@ func repoLink(dest string) (string, bool) {
 // would ask for Page.md.md and 404. The files are not edited. pages is the
 // set of slugs on disk (pageSlugs): a link to a page that is not there is
 // left as written.
-func rewriteWikiPageLinks(doc ast.Node, pages map[string]bool) {
-	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
-		if link, ok := n.(*ast.Link); ok && entering {
-			if dest, ok := wikiPageLink(string(link.Destination), pages); ok {
-				link.Destination = []byte(dest)
+func rewriteWikiPageLinks(doc *markdown.Node, pages map[string]bool) {
+	markdown.Walk(doc, func(n *markdown.Node, entering bool) markdown.WalkStatus {
+		if n.Kind == markdown.Link && entering {
+			if dest, ok := wikiPageLink(n.Dest, pages); ok {
+				n.Dest = dest
 			}
 		}
-		return ast.WalkContinue, nil
+		return markdown.WalkContinue
 	})
 }
 

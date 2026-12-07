@@ -48,6 +48,8 @@ well-retention      ./cmd/well-retention
 syslog-relay        ./cmd/syslog-relay
 zhen-ui-front       ./cmd/zhen-ui-front
 wiki-server         ./cmd/wiki-server
+tyrin               ./cmd/tyrin
+osv-poller          ./cmd/osv-poller
 "
 # Run by a unit but not built here: an upstream release binary.
 THIRD_PARTY="node_exporter vor"
