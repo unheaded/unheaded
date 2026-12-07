@@ -76,6 +76,13 @@ type Policy struct {
 		// one mail, and how long until the next. Defaults 10s and 1m.
 		ImmediateGroupWait     string `yaml:"immediate_group_wait,omitempty"`
 		ImmediateGroupInterval string `yaml:"immediate_group_interval,omitempty"`
+		// ImmediateKeyLabels and ImmediateKeyWindow (ADR-154 D8, Kingdom
+		// audit KA-10, Stevie 2026-12-07): the mailer tells one immediate
+		// page from another by these labels as well as its name (a second
+		// decoy touched while the first fires is news), and mails one key
+		// at most once per window. The mailer alone acts on them.
+		ImmediateKeyLabels []string `yaml:"immediate_key_labels,omitempty"`
+		ImmediateKeyWindow string   `yaml:"immediate_key_window,omitempty"`
 		// WebhookTokenFile is where Alertmanager reads its bearer token for
 		// the mailer, inside its own container (Kingdom audit 2026-12-02,
 		// KA-05). The mailer reads its copy from WEBHOOK_TOKEN_FILE. Empty:
@@ -168,11 +175,12 @@ var tiers = []tier{
 var windows = []string{"5m", "30m", "1h", "2h", "6h", "1d", "3d"}
 
 var (
-	nameRE     = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
-	durationRE = regexp.MustCompile(`^[0-9]+[smhdw]$`)
-	clockRE    = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
-	runbookRE  = regexp.MustCompile(`^runbooks/[a-z]+/[a-z0-9][a-z0-9-]*\.yaml$`)
-	probeMaxRE = regexp.MustCompile(`^[0-9]+[mh]$`) // collect.PlannedStopMax reads it with the same rule
+	nameRE      = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
+	durationRE  = regexp.MustCompile(`^[0-9]+[smhdw]$`)
+	clockRE     = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
+	runbookRE   = regexp.MustCompile(`^runbooks/[a-z]+/[a-z0-9][a-z0-9-]*\.yaml$`)
+	probeMaxRE  = regexp.MustCompile(`^[0-9]+[mh]$`)                  // collect.PlannedStopMax reads it with the same rule
+	promLabelRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`) // a Prometheus label name (the mailer uses alertNameRE, the same rule)
 )
 
 func loadPolicy(path string) (*Policy, error) {
@@ -248,6 +256,17 @@ func (p *Policy) validate() []error {
 		}
 		if d, err := time.ParseDuration(w.v); err != nil || d < time.Second || d > 10*time.Minute {
 			bad("mailer.%s %q: want 1s to 10m", w.key, w.v)
+		}
+	}
+	// The same rules as loadSettings in cmd/alert-mailer.
+	for _, l := range p.Mailer.ImmediateKeyLabels {
+		if !promLabelRE.MatchString(l) || l == "alertname" {
+			bad("mailer.immediate_key_labels %q: want a label name other than alertname", l)
+		}
+	}
+	if v := p.Mailer.ImmediateKeyWindow; v != "" {
+		if d, err := time.ParseDuration(v); err != nil || d < time.Minute || d > 24*time.Hour {
+			bad("mailer.immediate_key_window %q: want 1m to 24h", v)
 		}
 	}
 	if !clockRE.MatchString(p.Mailer.DigestAt) {

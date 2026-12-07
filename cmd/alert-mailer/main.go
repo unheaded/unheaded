@@ -83,6 +83,8 @@ func loadSettings(path string) (Settings, error) {
 			RunDays    *runDaysDoc `yaml:"run_days"`
 			Delivery   string      `yaml:"delivery"`
 			Immediate  []string    `yaml:"immediate"`
+			KeyLabels  []string    `yaml:"immediate_key_labels"`
+			KeyWindow  string      `yaml:"immediate_key_window"`
 		} `yaml:"mailer"`
 		Page struct {
 			RepeatInterval string `yaml:"repeat_interval"`
@@ -128,6 +130,21 @@ func loadSettings(path string) (Settings, error) {
 			return s, fmt.Errorf("mailer.immediate %q: want an alert name", n)
 		}
 		s.Immediate[n] = true
+	}
+	// mailer.immediate_key_labels and immediate_key_window (ADR-154 D8,
+	// KA-10): the same rules are in cmd/alert-policy's validate.
+	for _, l := range p.KeyLabels {
+		if !alertNameRE.MatchString(l) || l == "alertname" {
+			return s, fmt.Errorf("mailer.immediate_key_labels %q: want a label name other than alertname", l)
+		}
+	}
+	s.ImmediateKeyLabels = p.KeyLabels
+	if v := p.KeyWindow; v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < time.Minute || d > 24*time.Hour {
+			return s, fmt.Errorf("mailer.immediate_key_window %q: want 1m to 24h", v)
+		}
+		s.ImmediateKeyWindow = d
 	}
 	t, err := time.Parse("15:04", p.DigestAt)
 	if err != nil {

@@ -499,6 +499,35 @@ func TestImmediateRoute(t *testing.T) {
 	}
 }
 
+// immediateKeyRE matches the policy's own immediate_key_* lines.
+var immediateKeyRE = regexp.MustCompile(`(?m)^  immediate_key_(labels|window):.*\n`)
+
+// mailer.immediate_key_labels and immediate_key_window (ADR-154 D8, KA-10):
+// good values pass; a bad label name, alertname itself, or a window out of
+// 1m..24h is refused, as the mailer refuses them.
+func TestImmediateKeySettings(t *testing.T) {
+	for _, c := range []struct {
+		extra string
+		ok    bool
+	}{
+		{"  immediate_key_labels: [host, decoy, service]\n  immediate_key_window: 1h", true},
+		{"  immediate_key_labels: [alertname]", false},
+		{"  immediate_key_labels: [\"de-coy\"]", false},
+		{"  immediate_key_window: 30s", false},
+		{"  immediate_key_window: 25h", false},
+		{"  immediate_key_window: soon", false},
+	} {
+		root := tree(t, func(s string) string {
+			s = immediateKeyRE.ReplaceAllLiteralString(s, "")
+			return immediateRE.ReplaceAllLiteralString(s, "  immediate: [ContainerStopped]\n"+c.extra)
+		}, "")
+		copyHandRules(t, root)
+		if errs := run(root, false); (len(errs) == 0) != c.ok {
+			t.Errorf("%q: ok=%v, errors %v", c.extra, c.ok, errs)
+		}
+	}
+}
+
 // A tier keeps firing until its short window is clean again, so a silence
 // that ends when the work ends still mails about the planned outage (the
 // medium page fired 15m after a restart, 2026-10-21). maintenance.sh adds

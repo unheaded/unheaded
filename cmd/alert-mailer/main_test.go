@@ -81,6 +81,28 @@ func TestLoadSettingsDelivery(t *testing.T) {
 	}
 }
 
+// mailer.immediate_key_labels and immediate_key_window (ADR-154 D8, KA-10).
+func TestLoadSettingsImmediateKey(t *testing.T) {
+	for _, tc := range []struct{ block, wantErr string }{
+		{"  immediate_key_labels: [host, decoy, service]\n  immediate_key_window: 1h", ""},
+		{"  immediate_key_labels: [alertname]", "mailer.immediate_key_labels"},
+		{"  immediate_key_labels: [\"a b\"]", "mailer.immediate_key_labels"},
+		{"  immediate_key_window: 30s", "mailer.immediate_key_window"},
+		{"  immediate_key_window: 25h", "mailer.immediate_key_window"},
+	} {
+		s, err := loadSettings(writePolicy(t, tc.block))
+		if tc.wantErr != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("%q: err %v, want one naming %q", tc.block, err, tc.wantErr)
+			}
+			continue
+		}
+		if err != nil || len(s.ImmediateKeyLabels) != 3 || s.ImmediateKeyWindow.String() != "1h0m0s" {
+			t.Errorf("%q: %v, labels %v, window %s", tc.block, err, s.ImmediateKeyLabels, s.ImmediateKeyWindow)
+		}
+	}
+}
+
 // ADR-147 decision 2 (SS2): mailer.run_days raises the caps on listed dates.
 func TestLoadSettingsRunDays(t *testing.T) {
 	for _, tc := range []struct {
