@@ -19,8 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/yuin/goldmark/text"
-
+	"unheaded/pkg/markdown"
 	"unheaded/pkg/vorclient"
 )
 
@@ -42,7 +41,7 @@ import (
 //
 // The query and every field vor returns are untrusted text. They reach a
 // page only through html/template, or, for the Markdown of a sheet, through
-// the same goldmark that renders the wiki, which emits no raw HTML.
+// the same renderer as the wiki (pkg/markdown), which emits no raw HTML.
 const (
 	searchPath = "/search"
 	sheetsPath = "/sheets"
@@ -410,10 +409,10 @@ func (ws *WikiServer) handleSheet(w http.ResponseWriter, r *http.Request) {
 	// repository links are rewritten. Its links to other sheets are
 	// (sheetlinks.go).
 	data := []byte(t.Content)
-	doc := ws.md.Parser().Parse(text.NewReader(data))
+	doc := markdown.Parse(data)
 	rewriteSheetLinks(doc, t.Category, ws.knownSheets(r.Context()))
 	var body bytes.Buffer
-	if err := ws.md.Renderer().Render(&body, data, doc); err != nil {
+	if err := markdown.Render(&body, doc); err != nil {
 		logf("ERROR", "render sheet", "err", err)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return

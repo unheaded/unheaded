@@ -46,8 +46,11 @@ Host unit `deploy/systemd/unheaded-tyrin.service` (west's drop-in `unheaded-tyri
 
 **On west since 2026-12-07 05:25Z** (from `feat/tyrin`, not merged): migrations 065 and 066 applied (pre-batch backup `/srv/backups/unheaded-well/pre-batch-20261207T052410Z`), account from `/etc/sysusers.d/unheaded-tyrin.conf`, certificate from the deployment CA in `/etc/unheaded/tls/tyrin/`, key `/etc/unheaded/keys/tyrin.key`, the issuer serves the audience `tyrin`. **On the LAN since 2026-12-07 17:47Z** (Stevie, ask 32): `TYRIN_LISTEN` in `tyrin.env` names loopback, the docker gateway and the LAN address; 20003 is in `west.nft`'s `LAN_TCP` (that ruleset is not loaded on west yet: the inbound default-deny is an open finding, applied attended only). From the LAN the page shell answers 200 and the API and `/metrics` 401. Prometheus and VictoriaMetrics scrape `host.docker.internal:20003` once the branch is merged (both read the develop checkout's configs); VictoriaMetrics' network was checked to get `/metrics` anonymously. The certificate names `tyrin`, `west` and `localhost`, not the LAN address, as the wiki's and the dashboard's do. Backup of the binary and env before the change: `/var/backups/tyrin-2026-12-07/`. Rollback: `systemctl disable --now unheaded-tyrin`; the schema stays until `DROP SCHEMA tyrin CASCADE` and 065's rollback.
 
+## In CI
+
+`ci.yml`'s license-check job runs `tyrin check -root .` against the verdicts built into the binary, warning only (Stevie 2026-12-07, ask 33). Since 2026-12-07 it passes: the three cut dependencies it found are gone (BurntSushi/toml: `pkg/cargotoml` and timeguru without TOML; goldmark: `pkg/markdown`; tokio-stream: no longer a direct dependency of zhend, though tonic still pulls it in). Making it gate is one line: drop the `||`.
+
 ## Not built yet
 
 - Enrichment (release age, advisories, KEV hits). The draft had it; it needs an advisory source (OSV) to join KEV entries to packages, and outside sources are off until Stevie rules.
-- `tyrin check` in CI: it fails today on three dependencies whose verdict is cut (`github.com/BurntSushi/toml`, `github.com/yuin/goldmark`, `tokio-stream`).
 - Wotan, Kanban cards and Anamnesis events (ADR-113 phase 3).

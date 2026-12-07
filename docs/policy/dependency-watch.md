@@ -8,7 +8,7 @@
 
 Release dates are from `proxy.golang.org/<module>/@latest`, retrieved 2026-10-29. **Decisions marked "proposed" are Stevie's to confirm** (overlaps S-TRUE-WIRE E5: thresholds, yaml.v3, cilium/ebpf, lib/pq).
 
-## Go — direct modules (17; gorilla/mux removed 2026-10-29, BurntSushi/toml 2026-12-07: pkg/cargotoml reads Cargo files, timeguru dropped TOML)
+## Go — direct modules (16; gorilla/mux removed 2026-10-29; BurntSushi/toml 2026-12-07: pkg/cargotoml reads Cargo files, timeguru dropped TOML; yuin/goldmark 2026-12-07: pkg/markdown renders the wiki)
 
 | Module | Pinned | Latest (date) | Months | Boundary | Why it stays | Native path, cost | Decision |
 |---|---|---|---|---|---|---|---|
@@ -20,7 +20,6 @@ Release dates are from `proxy.golang.org/<module>/@latest`, retrieved 2026-10-29
 | github.com/cloudflare/circl | v1.6.5 | v1.6.5 (2026-08-05) | 2 | crypto (ML-DSA, SLH-DSA) | PQC; never hand-roll crypto | none | keep |
 | github.com/lib/pq | v1.12.3 | v1.12.3 (2026-04-03) | 6 | Postgres wire protocol (the Well) | database/sql driver | none (a driver is protocol code) | keep |
 | github.com/rs/zerolog | v1.35.1 | v1.35.1 (2026-04-20) | 6 | none (writes logs) | 39 services; `log/slog` exists | slog migration = a sprint (Marshal fenced it out of this one) | replace-by: logger consolidation sprint |
-| github.com/yuin/goldmark | v1.8.6 | v1.8.6 (2026-09-03) | 1 | parses Markdown (wiki/docs, ours) | 1 caller (wiki-server) | own Markdown renderer: a sprint | keep |
 | golang.org/x/crypto | v0.58.1-0.20261009181718-2f1f834330b2 | v0.58.0 (2026-10-09) | 0 | crypto | Go team | none | keep; untagged pin for GO-2026-5932 (`openpgp/` removed), back to a tag at the next release |
 | golang.org/x/sys | v0.49.0 | v0.49.0 (2026-10-06) | 0 | kernel | Go team | none | keep |
 | golang.org/x/text | v0.43.0 | v0.43.0 (2026-10-09) | 0 | none | 4 callers (`cases`/`language`); transitively required by gRPC anyway | drop the direct import when touched; SBOM doesn't shrink | keep (transitive) |
