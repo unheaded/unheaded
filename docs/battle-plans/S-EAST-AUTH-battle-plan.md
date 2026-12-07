@@ -12,7 +12,7 @@
 |---|---|
 | East's nft and traffic watch admit 20000, 20001, 17000 from west only (192.168.13.2, fd00:dead:beef::1); the only live clients are west's scrapes | No browser uses east's pages; the switch can only break west's scrapes |
 | West's issuer (unheaded-auth, 19020) listens on loopback only | East runs with `AUTH_ISSUER_URL` empty: auth on with service tokens and API keys, no browser login (pkg/bff: empty issuer = no BFF) |
-| East runs no Wotan; its 1.0.0 services cannot reach west's TLS Wotan today | The dashboard unit's `Requires=unheaded-wotan.service` is reset by east's drop-in; Wotan stays on its localhost default (no off-host flow, loopback is never watched); wiring east to Wotan is plan 6's rest |
+| East runs no Wotan; its 1.0.0 services cannot reach west's TLS Wotan today | The dashboard and board units no longer Require Wotan (a drop-in cannot reset a dependency, and `Wants=` would start east's broken 1.0.0 Wotan with them); Wotan stays on its localhost default (no off-host flow, loopback is never watched); wiring east to Wotan is plan 6's rest |
 | East has no LXD; its Cuirass answers DEGRADED and manages nothing; the current Cuirass refuses to start without `LXD_BACKEND` | **Cuirass is not switched**: it stays on 1.0.0 (it refuses writes); whether east needs a Cuirass at all is asked (ask 30) |
 | `/metrics` and the board's reads are `SourceGated`; with `AUTH_ANONYMOUS_FROM` empty they stay open to anyone | East sets `AUTH_ANONYMOUS_FROM` to west's two addresses: anonymous reads from west only, every write needs a credential |
 | Accounts `unheaded-dashboard` and `unheaded-kanban` exist on east (sysusers, 2026-11-03) | The repo units run as them; `StateDirectory=` re-owns their state dirs |
