@@ -5,7 +5,8 @@
 # Lightweight SBOM generation using built-in tooling (go list, Cargo.lock parsing).
 # No external tools required (ScanCode, FOSSology, Syft are optional). Licenses
 # are read from what is on this host (the Go module cache, the cargo registry,
-# the Zhen venv, any venv in PYTHON_EXTRA_VENVS) by scripts/lib/sbom_licenses.py;
+# the venv in PYTHON_VENV if set, any venv in PYTHON_EXTRA_VENVS) by
+# scripts/lib/sbom_licenses.py;
 # it fetches nothing, and what it cannot read the report names.
 #
 # Usage: ./scripts/generate-sbom.sh                # everything below
@@ -17,11 +18,14 @@
 #       tracked go.mod outside testdata/
 #   sbom/rust-dependencies.json   -- Rust crate SBOM (SPDX-2.3 compatible)
 #   sbom/python-pip-freeze.txt  -- Python package list (pip freeze of the
-#       whole Zhen venv). Not named *requirements*.txt on purpose: GitHub's
+#       venv in PYTHON_VENV; unset, the default since the Zhen venv was
+#       retired 2026-12-07, it is a one-line note). Not named *requirements*.txt on purpose: GitHub's
 #       dependency graph read it as a manifest and raised Dependabot alerts
 #       for packages nothing installs from here (2026-10-28). The manifest
 #       is raft/requirements.txt.
-#       Kept as it was when this host has no such venv.
+#       Kept as it was when PYTHON_VENV names a venv this host does not have.
+#       A package no venv holds keeps the license the last run read for that
+#       very version (counted in the report as carried).
 #   sbom/python-dependencies.json -- that list and every tracked
 #       requirements file, with each package's license
 #   sbom/javascript-dependencies.json -- CDN-loaded files the HTML pages name
@@ -96,9 +100,14 @@ python3 "$SCRIPT_DIR/lib/sbom_licenses.py" rust "$TODAY" "$PROJECT_ROOT" \
 # --------------------------------------------------------------------------
 echo "[3/5] Generating Python dependency list..."
 
-PYTHON_VENV="${PYTHON_VENV:-$HOME/.venv/zhen}"
+PYTHON_VENV="${PYTHON_VENV:-}"
 SITES=()
-if [ -f "$PYTHON_VENV/bin/activate" ]; then
+if [ -z "$PYTHON_VENV" ]; then
+    # No venv to read (the Zhen venv was retired 2026-12-07, Stevie, ask 38):
+    # the freeze says so, and the report lists the tracked manifests only.
+    echo "  Python: no virtualenv read (PYTHON_VENV unset); manifests only"
+    echo "# No Python virtualenv is read: PYTHON_VENV is unset (the Zhen venv was retired 2026-12-07)." > "$SBOM_DIR/python-pip-freeze.txt"
+elif [ -f "$PYTHON_VENV/bin/activate" ]; then
     # shellcheck disable=SC1091
     source "$PYTHON_VENV/bin/activate"
     pip freeze > "$SBOM_DIR/python-pip-freeze.txt" 2>/dev/null
@@ -124,6 +133,10 @@ for venv in ${EXTRA_VENVS[@]+"${EXTRA_VENVS[@]}"}; do
     fi
 done
 git -C "$PROJECT_ROOT" ls-files -- '*requirements*.txt' ':(exclude,glob)**/testdata/**' > "$WORK/manifests.txt"
+# A package no venv here holds keeps the license the last run read for that
+# very version (sbom_licenses.py carry_licenses).
+[ -f "$SBOM_DIR/python-dependencies.json" ] && cp "$SBOM_DIR/python-dependencies.json" "$WORK/python-prior.json"
+SBOM_PYTHON_PRIOR="$WORK/python-prior.json" \
 python3 "$SCRIPT_DIR/lib/sbom_licenses.py" python "$TODAY" "$SBOM_DIR/python-pip-freeze.txt" \
     "$PROJECT_ROOT" "$WORK/manifests.txt" ${SITES[@]+"${SITES[@]}"} > "$SBOM_DIR/python-dependencies.json"
 

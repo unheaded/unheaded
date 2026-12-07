@@ -342,6 +342,39 @@ def parse_requirement(line):
     return m.group(1), pin.group(1) if pin else '', spec
 
 
+def carry_licenses(rows, prior_path):
+    """A package no venv here holds keeps the license an earlier read found
+    for the very same version: a released version's license does not change.
+    prior_path is the previous python-dependencies.json (SBOM_PYTHON_PRIOR).
+    Each carried row says when it was read; the report counts them. Returns
+    how many were carried."""
+    if not prior_path or not os.path.exists(prior_path):
+        return 0
+    try:
+        with open(prior_path) as fh:
+            prior = json.load(fh)
+    except (OSError, ValueError):
+        return 0
+    created = prior.get('creationInfo', {}).get('created', '')[:10]
+    known = {}
+    for p in prior.get('packages', []):
+        lic = p.get('license', UNKNOWN)
+        if lic.lower() != 'unknown' and '(assumed)' not in lic and 'licenseNotRead' not in p:
+            known[(normal_name(p['package']), p['version'])] = (p, p.get('licenseCarried', created))
+    n = 0
+    for (name, version), row in rows.items():
+        if 'licenseNotRead' not in row or (name, version) not in known:
+            continue
+        p, when = known[(name, version)]
+        row['license'] = p['license']
+        if p.get('licenseFilesName'):
+            row['licenseFilesName'] = p['licenseFilesName']
+        row['licenseCarried'] = when
+        del row['licenseNotRead']
+        n += 1
+    return n
+
+
 def python_row(name, version, spec, dists):
     """One package, read only from metadata of the version it names."""
     held = dists.get(normal_name(name), {})
@@ -369,6 +402,8 @@ def read_python(today, freeze, root, manifest_list, *sites):
     dists = installed_dists(sites)
     manifests = slurp(manifest_list).split()
     rows, venv_read = {}, False
+    if slurp(freeze).startswith('# No Python virtualenv is read'):
+        venv_read = 'none'
     for source, text in [('sbom/python-pip-freeze.txt', slurp(freeze))] + [(m, slurp(os.path.join(root, m))) for m in manifests]:
         for line in requirement_lines(text):
             name, version, spec = parse_requirement(line)
@@ -377,8 +412,10 @@ def read_python(today, freeze, root, manifest_list, *sites):
                 rows[key] = python_row(name, version, spec, dists) | {'found_in': []}
             rows[key]['found_in'].append(source)
             venv_read = venv_read or (source.startswith('sbom/') and normal_name(name) in dists)
+    carried = carry_licenses(rows, os.environ.get('SBOM_PYTHON_PRIOR', ''))
     packages = [rows[k] for k in sorted(rows)]
     emit(document('python', today, 'python-dist-info-reader', {
+        'licensesCarried': carried,
         'totalPackages': len(packages), 'licenseSummary': counts(packages),
         'manifests': manifests, 'venvRead': venv_read}, packages))
     print(f'  Python: {len(packages)} packages', file=sys.stderr)
@@ -430,6 +467,10 @@ def report(sbom_dir, today):
     go, rust, python, javascript = (json.loads(slurp(f'{sbom_dir}/{kind}-dependencies.json'))
                                     for kind in ('go', 'rust', 'python', 'javascript'))
     gs, rs, ps = go['summary'], rust['summary'], python['summary']
+    if ps.get('venvRead') == 'none':
+        py_source = 'from the manifests below; no venv is read (PYTHON_VENV unset)'
+    else:
+        py_source = 'from `sbom/python-pip-freeze.txt`, a `pip freeze` of the Zhen venv, and the manifests below'
     sets = (('Go', 'module', go['packages'], 'Go modules'),
             ('Rust', 'crate', rust['packages'], 'Rust crates'),
             ('Python', 'package', python['packages'], 'Python packages'),
@@ -444,8 +485,10 @@ def report(sbom_dir, today):
     not_read = ', '.join(tally[:-1]) + f' and {tally[-1]} are not read.'
     any_unread = any(unread(p) for _, p in every)
     gaps = [f'No {label} are listed at all.' for _, _, packages, label in sets[:3] if not packages]
-    if ps.get('venvRead') is not True:
+    if ps.get('venvRead') not in (True, 'none'):
         gaps.append('The Zhen venv was not read, so the packages only it holds are not here.')
+    if ps.get('licensesCarried'):
+        gaps.append(f"{ps['licensesCarried']} Python licenses are carried from an earlier read of the same versions (no venv here holds them).")
     gaps = ''.join(f' {gap}' for gap in gaps)
     review = []
     if gpl:
@@ -494,7 +537,7 @@ outside these lists are in `THIRD_PARTY.md`.
 |-----------|-------|--------|-------------------|-------------|
 | Go | {gs['totalDependencies']} | {gs['directDependencies']} | {summary[0][2]} | `sbom/go-dependencies.json` |
 | Rust | {rs['totalExternalCrates']} external, {len(rs['workspaceCrates'])} workspace | | {summary[1][2]} | `sbom/rust-dependencies.json` |
-| Python | {summary[2][1]} | | {summary[2][2]} | `sbom/python-dependencies.json`, from `sbom/python-pip-freeze.txt`, a `pip freeze` of the Zhen venv, and the manifests below |
+| Python | {summary[2][1]} | | {summary[2][2]} | `sbom/python-dependencies.json`, {py_source} |
 | JavaScript | {summary[3][1]} | | {summary[3][2]} | `sbom/javascript-dependencies.json`, CDN-loaded files; nothing is installed |
 
 Go modules read: {', '.join(f'`{m}`' for m in gs['modules'])}.

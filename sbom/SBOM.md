@@ -13,7 +13,7 @@ outside these lists are in `THIRD_PARTY.md`.
 |-----------|-------|--------|-------------------|-------------|
 | Go | 171 | 15 | 32 | `sbom/go-dependencies.json` |
 | Rust | 317 external, 40 workspace | | 0 | `sbom/rust-dependencies.json` |
-| Python | 176 | | 1 | `sbom/python-dependencies.json`, from `sbom/python-pip-freeze.txt`, a `pip freeze` of the Zhen venv, and the manifests below |
+| Python | 113 | | 1 | `sbom/python-dependencies.json`, from the manifests below; no venv is read (PYTHON_VENV unset) |
 | JavaScript | 4 | | 4 | `sbom/javascript-dependencies.json`, CDN-loaded files; nothing is installed |
 
 Go modules read: `unheaded`, `unheaded/tools/gosec`.
@@ -109,42 +109,32 @@ file may only quote such a license, or cover one bundled binary.
 
 | License | Count |
 |---------|-------|
-| MIT | 38 |
-| MIT License | 25 |
-| BSD-3-Clause | 22 |
-| Apache Software License | 17 |
-| Apache-2.0 | 13 |
-| BSD License | 13 |
+| MIT | 21 |
+| MIT License | 15 |
+| BSD-3-Clause | 13 |
 | Other/Proprietary License | 13 |
+| Apache Software License | 11 |
+| Apache-2.0 | 9 |
+| BSD License | 7 |
 | Apache-2.0 OR BSD-2-Clause | 2 |
 | BSD-2-Clause | 2 |
 | GPL-3.0-or-later | 2 |
 | ISC License (ISCL) | 2 |
 | Mozilla Public License 2.0 (MPL 2.0) | 2 |
-| Python Software Foundation License | 2 |
 | Apache 2.0 License | 1 |
-| Apache License 2.0 | 1 |
-| Apache Software License AND BSD License | 1 |
-| Apache Software License AND MIT License | 1 |
 | Apache-2.0 AND CNRI-Python | 1 |
-| Apache-2.0 AND MIT | 1 |
 | Apache-2.0 OR BSD-3-Clause | 1 |
-| Apache-2.0 OR MIT | 1 |
 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | 1 |
-| GNU Affero General Public License v3 or later (AGPLv3+) | 1 |
 | GNU Library or Lesser General Public License (LGPL) | 1 |
 | LicenseRef-NVIDIA-Proprietary | 1 |
 | LicenseRef-NVIDIA-SOFTWARE-LICENSE | 1 |
 | MIT AND BSD-3-Clause | 1 |
 | MIT-0 | 1 |
-| MPL-2.0 AND (Apache-2.0 OR MIT) | 1 |
 | MPL-2.0 AND MIT | 1 |
 | NVIDIA Proprietary Software | 1 |
 | PSF-2.0 | 1 |
+| Python Software Foundation License | 1 |
 | Unknown | 1 |
-| apache-2.0 AND bsd-simplified | 1 |
-| apache-2.0 AND bsd-simplified-darwin AND (bsd-simplified AND public-domain AND bsd-new AND isc AND (bsd-new OR gpl-1.0-plus) AND bsd-original) | 1 |
-| apache-2.0 AND lgpl-2.1 and unrar and brian-gladman-3-clause | 1 |
 
 ## JavaScript loaded from CDNs
 
@@ -191,7 +181,7 @@ file may only quote such a license, or cover one bundled binary.
 | Go | google.golang.org/genproto/googleapis/api | v0.0.0-20260706201446-f0a921348800 | no source in the module cache; compiled into no package here |
 | Go | gotest.tools/v3 | v3.5.0 | no source in the module cache; compiled into no package here |
 | Go | modernc.org/memory | v1.12.1 | LICENSE-LOGO not recognised |
-| Python | ruff | 0.17.5 | the venvs read hold 0.17.1, 0.17.3, not this version |
+| Python | filelock | 4.3.2 | the venvs read hold 4.2.1, not this version |
 | JavaScript | fonts.googleapis.com |  | loaded from a CDN, no copy on this host |
 | JavaScript | xlsx | 0.20.3 | loaded from a CDN, no copy on this host |
 | JavaScript | xterm | 5.3.0 | loaded from a CDN, no copy on this host |
@@ -199,7 +189,7 @@ file may only quote such a license, or cover one bundled binary.
 
 ## GPL boundary
 
-REVIEW: Stevie ruled 2026-11-06: GPL-family CI tools are fine because they do not ship, and NVIDIA's proprietary wheels stay out of anything shipped. A package below that ships, or that is new since that ruling, is still for a person to rule on. Licenses that name the GPL family: r-efi 5.3.0 (MIT OR Apache-2.0 OR LGPL-2.1-or-later), r-efi 6.0.0 (MIT OR Apache-2.0 OR LGPL-2.1-or-later), ansible-core 2.22.0 (GPL-3.0-or-later), extractcode-7z 16.5.210531 (apache-2.0 AND lgpl-2.1 and unrar and brian-gladman-3-clause), psycopg2-binary 2.9.11 (GNU Library or Lesser General Public License (LGPL)), typecode-libmagic 5.39.210531 (apache-2.0 AND bsd-simplified-darwin AND (bsd-simplified AND public-domain AND bsd-new AND isc AND (bsd-new OR gpl-1.0-plus) AND bsd-original)), wikiextractor 3.0.6 (GNU Affero General Public License v3 or later (AGPLv3+)), yamllint 1.38.0 (GPL-3.0-or-later). Named in a package's own license files, not its license field: aiohappyeyeballs 2.6.1 (GPL), cyclonedx-python-lib 11.12.0 (GPL), extractcode-libarchive 3.5.1.210531 (GPL, GPL-2.0, GPL-3.0, LGPL, LGPL-2.1), git-filter-repo 2.47.0 (GPL, GPL-2.0, LGPL), numpy 2.4.3 (AGPL, GPL, GPL-3.0, LGPL), nvidia-cublas-cu12 12.8.4.1 (GPL, LGPL), nvidia-cuda-cupti-cu12 12.8.90 (GPL, LGPL), nvidia-cuda-nvrtc-cu12 12.8.93 (GPL, LGPL), nvidia-cuda-runtime-cu12 12.8.90 (GPL, LGPL), nvidia-cufft-cu12 11.3.3.83 (GPL, LGPL), nvidia-cufile-cu12 1.13.1.3 (GPL, LGPL), nvidia-curand-cu12 10.3.9.90 (GPL, LGPL), nvidia-cusolver-cu12 11.7.3.90 (GPL, LGPL), nvidia-cusparse-cu12 12.5.8.93 (GPL, LGPL), nvidia-nvjitlink-cu12 12.8.93 (GPL, LGPL), nvidia-nvshmem-cu12 3.4.5 (GPL, LGPL), nvidia-nvtx-cu12 12.8.90 (GPL), pandas 3.0.1 (GPL), pip 26.2.1 (GPL), pyarrow 23.0.1 (GPL), scikit-learn 1.8.0 (GPL, GPL-3.0), scipy 1.17.1 (AGPL, GPL, GPL-3.0, LGPL), setuptools 84.1.0 (GPL, LGPL, LGPL-3.0), torch 2.10.0 (AGPL, GPL, GPL-2.0, GPL-3.0, LGPL, LGPL-2.1, LGPL-3.0), typing_extensions 4.16.0 (GPL). Proprietary licenses: cuda-bindings 12.9.4 (LicenseRef-NVIDIA-SOFTWARE-LICENSE), nvidia-cublas-cu12 12.8.4.1 (Other/Proprietary License), nvidia-cuda-cupti-cu12 12.8.90 (Other/Proprietary License), nvidia-cuda-nvrtc-cu12 12.8.93 (Other/Proprietary License), nvidia-cuda-runtime-cu12 12.8.90 (Other/Proprietary License), nvidia-cudnn-cu12 9.10.2.21 (Other/Proprietary License), nvidia-cufft-cu12 11.3.3.83 (Other/Proprietary License), nvidia-cufile-cu12 1.13.1.3 (Other/Proprietary License), nvidia-curand-cu12 10.3.9.90 (Other/Proprietary License), nvidia-cusolver-cu12 11.7.3.90 (Other/Proprietary License), nvidia-cusparse-cu12 12.5.8.93 (Other/Proprietary License), nvidia-cusparselt-cu12 0.7.1 (NVIDIA Proprietary Software), nvidia-nccl-cu12 2.27.5 (Other/Proprietary License), nvidia-nvjitlink-cu12 12.8.93 (Other/Proprietary License), nvidia-nvshmem-cu12 3.4.5 (LicenseRef-NVIDIA-Proprietary), nvidia-nvtx-cu12 12.8.90 (Other/Proprietary License). 32 of 171 Go modules, 0 of 317 Rust crates, 1 of 176 Python packages and 4 of 4 JavaScript files are not read.
+REVIEW: Stevie ruled 2026-11-06: GPL-family CI tools are fine because they do not ship, and NVIDIA's proprietary wheels stay out of anything shipped. A package below that ships, or that is new since that ruling, is still for a person to rule on. Licenses that name the GPL family: r-efi 5.3.0 (MIT OR Apache-2.0 OR LGPL-2.1-or-later), r-efi 6.0.0 (MIT OR Apache-2.0 OR LGPL-2.1-or-later), ansible-core 2.22.0 (GPL-3.0-or-later), psycopg2-binary 2.9.11 (GNU Library or Lesser General Public License (LGPL)), yamllint 1.38.0 (GPL-3.0-or-later). Named in a package's own license files, not its license field: cyclonedx-python-lib 11.12.0 (GPL), numpy 2.4.3 (AGPL, GPL, GPL-3.0, LGPL), nvidia-cublas-cu12 12.8.4.1 (GPL, LGPL), nvidia-cuda-cupti-cu12 12.8.90 (GPL, LGPL), nvidia-cuda-nvrtc-cu12 12.8.93 (GPL, LGPL), nvidia-cuda-runtime-cu12 12.8.90 (GPL, LGPL), nvidia-cufft-cu12 11.3.3.83 (GPL, LGPL), nvidia-cufile-cu12 1.13.1.3 (GPL, LGPL), nvidia-curand-cu12 10.3.9.90 (GPL, LGPL), nvidia-cusolver-cu12 11.7.3.90 (GPL, LGPL), nvidia-cusparse-cu12 12.5.8.93 (GPL, LGPL), nvidia-nvjitlink-cu12 12.8.93 (GPL, LGPL), nvidia-nvshmem-cu12 3.4.5 (GPL, LGPL), nvidia-nvtx-cu12 12.8.90 (GPL), pip 26.2.1 (GPL), scikit-learn 1.8.0 (GPL, GPL-3.0), scipy 1.17.1 (AGPL, GPL, GPL-3.0, LGPL), setuptools 84.1.0 (GPL, LGPL, LGPL-3.0), torch 2.10.0 (AGPL, GPL, GPL-2.0, GPL-3.0, LGPL, LGPL-2.1, LGPL-3.0), typing-extensions 4.16.0 (GPL). Proprietary licenses: cuda-bindings 12.9.4 (LicenseRef-NVIDIA-SOFTWARE-LICENSE), nvidia-cublas-cu12 12.8.4.1 (Other/Proprietary License), nvidia-cuda-cupti-cu12 12.8.90 (Other/Proprietary License), nvidia-cuda-nvrtc-cu12 12.8.93 (Other/Proprietary License), nvidia-cuda-runtime-cu12 12.8.90 (Other/Proprietary License), nvidia-cudnn-cu12 9.10.2.21 (Other/Proprietary License), nvidia-cufft-cu12 11.3.3.83 (Other/Proprietary License), nvidia-cufile-cu12 1.13.1.3 (Other/Proprietary License), nvidia-curand-cu12 10.3.9.90 (Other/Proprietary License), nvidia-cusolver-cu12 11.7.3.90 (Other/Proprietary License), nvidia-cusparse-cu12 12.5.8.93 (Other/Proprietary License), nvidia-cusparselt-cu12 0.7.1 (NVIDIA Proprietary Software), nvidia-nccl-cu12 2.27.5 (Other/Proprietary License), nvidia-nvjitlink-cu12 12.8.93 (Other/Proprietary License), nvidia-nvshmem-cu12 3.4.5 (LicenseRef-NVIDIA-Proprietary), nvidia-nvtx-cu12 12.8.90 (Other/Proprietary License). 32 of 171 Go modules, 0 of 317 Rust crates, 1 of 113 Python packages and 4 of 4 JavaScript files are not read. 65 Python licenses are carried from an earlier read of the same versions (no venv here holds them).
 
 This report reads licenses. It does not rule on whether they fit with
 GPL-3.0-or-later. "Name the GPL family" includes a crate offering the LGPL as

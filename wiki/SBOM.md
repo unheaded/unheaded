@@ -8,12 +8,12 @@ Dependency tracking, license compliance and supply-chain scanning for Unheaded. 
 |-----------|----------|------------------|
 | Go modules | `go.mod`, `tools/gosec/go.mod` (list: `sbom/go-dependencies.json`, `LICENSES/sbom-go-modules.txt`) | MIT, Apache-2.0, BSD-3-Clause |
 | Rust crates | `ebpf/`, `crates/*/Cargo.toml` (`sbom/rust-dependencies.json`) | MIT, Apache-2.0 |
-| Python | `sbom/python-pip-freeze.txt` (the Zhen venv) and every tracked `requirements*.txt`, in `sbom/python-dependencies.json` | mixed: `sbom/SBOM.md` names the GPL family and the proprietary ones |
+| Python | every tracked `requirements*.txt` (and `sbom/python-pip-freeze.txt` when `PYTHON_VENV` names a venv), in `sbom/python-dependencies.json` | mixed: `sbom/SBOM.md` names the GPL family and the proprietary ones |
 | System (libbpf, etc.) | — | LGPL-2.1, GPL-2.0 |
 
 There is no npm in the repo: the front ends are vanilla JS (ADR-006) and JS lint is oxlint. CDN-loaded files are in `sbom/javascript-dependencies.json`.
 
-`scripts/generate-sbom.sh` reads licenses from what is on the host, and only `~/.venv/zhen` by default. Set `PYTHON_EXTRA_VENVS` to the CI tools' venv too, or the CI manifest's packages list as not read. On west that is `/var/tmp/s-clean-cut-civenv`, a scratch venv, rebuilt from `.github/ci-python/requirements.txt` when it goes.
+`scripts/generate-sbom.sh` reads licenses from what is on the host. No venv by default: the Zhen venv (`~/.venv/zhen`) was retired on 2026-12-07 (Stevie, ask 38) after the 26.04 upgrade removed the Python 3.13 it was built on; it is moved aside on west as `~/.venv/zhen.retired-2026-12-07`. `PYTHON_VENV` names a venv to freeze and read. A package no venv holds keeps the license the last run read for that very version, and the report counts those as carried. Set `PYTHON_EXTRA_VENVS` to the CI tools' venv too, or the CI manifest's packages list as not read. On west that is `/var/tmp/s-clean-cut-civenv`, a scratch venv, rebuilt from `.github/ci-python/requirements.txt` when it goes.
 
 ScanCode is not in `~/.venv/zhen`: it was removed on 2026-11-18 with the 52 packages only it needed, which took `soupsieve` and its three advisories out of the freeze. A full licence scan, when one is wanted, runs from a throwaway venv of its own, made for the scan and deleted after. The last scan's output is `docs/legal/scancode-full.json` (2026-04-04).
 
