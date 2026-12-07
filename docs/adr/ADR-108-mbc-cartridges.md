@@ -389,3 +389,22 @@ no MBC opcode changed. The code moved to `cartridge` (S-TRUE-WIRE Steps 33-35,
 From `docs/battle-plans/DECISION-PACK-2026-11-03.md` (DP ids in parentheses).
 
 - Accepted (DP-603). Interpreter-cost gates #1(a)/#2 accepted as interpreter cost; the scorer is retrained on steel-echo flows; no DOT4 sprint (DP-504).
+
+## Addendum 2026-12-07: the verifier budget is per kernel
+
+Stevie, 2026-12-07 (ask 18): record the budget per kernel and investigate before any cartridge runs on kernel 7.0.
+
+After west's move to Ubuntu 26.04 (kernel 7.0.0-44) the eBPF baseline grew with no code change, and the cartridge object went far past the 500,000 gate above. The same object, byte for byte, was loaded on both kernels in throwaway qemu VMs (initramfs with the load checker and a cilium/ebpf stats probe, nothing attached):
+
+| Program | 6.17.0-41 | 7.0.0-44 | total states | peak states | mark_read | verification time |
+|---|---|---|---|---|---|---|
+| cart_tick | 146,897 | 834,229 | 8,729 -> 52,502 | 2,138 -> 60,638 | 53 -> 0 | 86 ms -> 1.38 s |
+| cart_xdp | 42,743 | 245,185 | 2,597 -> 14,819 | 1,699 -> 23,825 | 54 -> 0 | 20 ms -> 0.30 s |
+
+So the kernel's verifier did it, not our code or toolchain; 6.17 reproduces the old counts exactly. The verifier keeps many more states on 7.0 and reports no read marks, which points at a change in how it tracks register liveness for state pruning (a hypothesis: not yet traced to a kernel commit). Other programs moved too, both ways (canary x1.29, compliance x1.60, qos x0.66), but no other came near its limit. The count is verifier work at load time, not instructions run per packet: the interpreter's per-packet cost is unchanged.
+
+Decided:
+
+- The budget lives in `pkg/cartridge/verifier-budget.tsv`, one row per kernel major.minor with its reason, embedded in the binary. 6.17 keeps 500,000 for each program.
+- A kernel with no row runs no cartridge: `upc-cartridgectl up` loads, checks, unpins and refuses; `scripts/upc-regression.sh` and the root-gated `TestLoad_VerifierBudget` fail. 7.0 has no row.
+- A 7.0 row is added only after the growth is understood (the kernel change named, or the program reshaped so the verifier prunes it again), with that reason in the row.
