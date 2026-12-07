@@ -30,7 +30,7 @@ In the Well, database `unheaded_config`, schema `tyrin` (migrations 065 for the 
 
 | Key | Default | Meaning |
 |---|---|---|
-| `TYRIN_LISTEN` | `:20003` (the unit: `127.0.0.1:20003`) | listen address |
+| `TYRIN_LISTEN` | `:20003` (the unit: `127.0.0.1:20003`) | listen addresses, comma-separated; every one binds or the service does not start |
 | `TYRIN_STORE` | `well` | `well` or `jsonl` |
 | `TYRIN_LOG` | `/var/lib/unheaded/tyrin/verdicts.jsonl` | the file for `jsonl` |
 | `TYRIN_READ_ONLY` | `false` | `true` refuses every verdict |
@@ -42,9 +42,9 @@ In the Well, database `unheaded_config`, schema `tyrin` (migrations 065 for the 
 | `WELL_MAX_OPEN_CONNS` | 10 (the unit: 2) | its pool; the Well's budget is in `docs/architecture/THE_WELL_OPERATIONS.md` |
 | `AUTH_*`, `UNHEADED_TLS_*` | | as for every service ([[Service Auth|Service-Auth]]) |
 
-Host unit `deploy/systemd/unheaded-tyrin.service`, account `unheaded-tyrin` (uid 16793), port 20003, host settings in `/etc/unheaded/tyrin.env`.
+Host unit `deploy/systemd/unheaded-tyrin.service` (west's drop-in `unheaded-tyrin.service.d/west.conf` adds the docker gateway listener and `AUTH_ANONYMOUS_FROM` for the two scrape networks), account `unheaded-tyrin` (uid 16793), port 20003, host settings in `/etc/unheaded/tyrin.env`.
 
-**On west since 2026-12-07 05:25Z** (from `feat/tyrin`, not merged): migrations 065 and 066 applied (pre-batch backup `/srv/backups/unheaded-well/pre-batch-20261207T052410Z`), account from `/etc/sysusers.d/unheaded-tyrin.conf`, certificate from the deployment CA in `/etc/unheaded/tls/tyrin/`, key `/etc/unheaded/keys/tyrin.key`, the issuer serves the audience `tyrin`. Listens on loopback only: the LAN needs 20003 in `west.nft`'s `LAN_TCP` (Stevie's call). Nothing scrapes its `/metrics` yet, for the same reason. Rollback: `systemctl disable --now unheaded-tyrin`; the schema stays until `DROP SCHEMA tyrin CASCADE` and 065's rollback.
+**On west since 2026-12-07 05:25Z** (from `feat/tyrin`, not merged): migrations 065 and 066 applied (pre-batch backup `/srv/backups/unheaded-well/pre-batch-20261207T052410Z`), account from `/etc/sysusers.d/unheaded-tyrin.conf`, certificate from the deployment CA in `/etc/unheaded/tls/tyrin/`, key `/etc/unheaded/keys/tyrin.key`, the issuer serves the audience `tyrin`. **On the LAN since 2026-12-07 17:47Z** (Stevie, ask 32): `TYRIN_LISTEN` in `tyrin.env` names loopback, the docker gateway and the LAN address; 20003 is in `west.nft`'s `LAN_TCP` (that ruleset is not loaded on west yet: the inbound default-deny is an open finding, applied attended only). From the LAN the page shell answers 200 and the API and `/metrics` 401. Prometheus and VictoriaMetrics scrape `host.docker.internal:20003` once the branch is merged (both read the develop checkout's configs); VictoriaMetrics' network was checked to get `/metrics` anonymously. The certificate names `tyrin`, `west` and `localhost`, not the LAN address, as the wiki's and the dashboard's do. Backup of the binary and env before the change: `/var/backups/tyrin-2026-12-07/`. Rollback: `systemctl disable --now unheaded-tyrin`; the schema stays until `DROP SCHEMA tyrin CASCADE` and 065's rollback.
 
 ## Not built yet
 
