@@ -134,12 +134,17 @@ func TestAideInstallIsQuietByDesign(t *testing.T) {
 	}
 	svc := "\n" + fileText(t, a[2])
 	for _, want := range []string{"Nice=19", "IOSchedulingClass=idle", "CPUSchedulingPolicy=idle", "IOWeight=10", "IOAccounting=yes",
-		"CPUAccounting=yes", "MemoryMax=512M", "TimeoutStartSec=3h", "Type=oneshot", "User=unheaded-aide",
+		"MemoryMax=512M", "TimeoutStartSec=3h", "Type=oneshot", "User=unheaded-aide",
 		"ExecStart=/usr/local/bin/unheaded-aide check --textfile-dir /var/lib/unheaded/textfile",
 		"ConditionPathExists=/var/lib/aide/aide.db"} {
 		if !strings.Contains(svc, "\n"+want+"\n") {
 			t.Errorf("the service unit lacks %q", want)
 		}
+	}
+	// systemd 259 (Ubuntu 26.04) removed CPUAccounting= (CPU time is always
+	// accounted on cgroup v2); a unit that sets it gets a warning per load.
+	if strings.Contains(svc, "\nCPUAccounting=") {
+		t.Error("the service unit sets CPUAccounting=, which systemd 259 removed")
 	}
 	for _, bad := range []string{"--init", "--update", "aideinit", "User=root", "mail"} {
 		if strings.Contains(svc, bad) {
