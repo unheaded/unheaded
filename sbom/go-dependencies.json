@@ -12,12 +12,12 @@
     ]
   },
   "summary": {
-    "totalDependencies": 173,
-    "directDependencies": 17,
+    "totalDependencies": 172,
+    "directDependencies": 16,
     "indirectDependencies": 156,
     "licenseSummary": {
       "BSD-3-Clause": 39,
-      "MIT": 39,
+      "MIT": 38,
       "Apache-2.0": 38,
       "Unknown": 31,
       "Apache-2.0 AND BSD-3-Clause": 12,
@@ -74,16 +74,6 @@
       "foundIn": [
         "unheaded",
         "unheaded/tools/gosec"
-      ]
-    },
-    {
-      "module": "github.com/BurntSushi/toml",
-      "version": "v1.6.0",
-      "indirect": false,
-      "compiled": true,
-      "license": "MIT",
-      "foundIn": [
-        "unheaded"
       ]
     },
     {

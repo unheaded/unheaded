@@ -8,14 +8,13 @@
 
 Release dates are from `proxy.golang.org/<module>/@latest`, retrieved 2026-10-29. **Decisions marked "proposed" are Stevie's to confirm** (overlaps S-TRUE-WIRE E5: thresholds, yaml.v3, cilium/ebpf, lib/pq).
 
-## Go — direct modules (18; gorilla/mux removed 2026-10-29)
+## Go — direct modules (17; gorilla/mux removed 2026-10-29, BurntSushi/toml 2026-12-07: pkg/cargotoml reads Cargo files, timeguru dropped TOML)
 
 | Module | Pinned | Latest (date) | Months | Boundary | Why it stays | Native path, cost | Decision |
 |---|---|---|---|---|---|---|---|
 | gopkg.in/yaml.v3 | v3.0.1 | v3.0.1 (2022-05-27) | **53 · STALE · handover · FND-030** | parses config files (operator input) | ~40 callers; YAML is the config format | upstream repo archived; maintained continuation `go.yaml.in/yaml/v3` (YAML org): a path swap + `dep-diff.sh` read, ~1 h | **proposed: replace-by next sprint** (switch to the maintained module path) |
 | github.com/google/uuid | v1.6.0 | v1.6.0 (2024-01-23) | **33 · STALE** | parses UUID strings | 19 files; zero deps, Google-maintained, govulncheck-covered; finished, not dead | own 16-byte type with text/SQL marshalling: crypto-adjacent code of ours | proposed: keep-pinned (Step 90: a rewrite adds risk, doesn't remove it) |
 | github.com/gorilla/websocket | v1.5.3 | v1.5.3 (2024-06-14) | **28 · STALE** | parses WebSocket frames from browsers | 3 callers (dashboard live tail, doom-bridge, upc-tty-bridge) | stdlib has no WebSocket; own RFC 6455 framing ≈ 400 lines + fuzzing | proposed: keep-pinned, re-check at 36 months (input boundary → finding then) |
-| github.com/BurntSushi/toml | v1.6.0 | v1.6.0 (2025-12-18) | 10 | parses Cargo.toml + the timeline .toml mirror | real TOML needed | own TOML subset parser: not worth it | keep-pinned |
 | github.com/anthropics/anthropic-sdk-go | v1.84.0 | v1.84.0 (2026-10-20) | 0 | HTTP client to the Claude API | pkg/claudebridge (ADR-104) | ~200-line client once the API surface we use is stable | replace-by: when the surface settles |
 | github.com/cilium/ebpf | v0.22.0 | v0.22.0 (2026-06-26) | 4 | kernel (BPF syscalls, ELF) | the Go side of every eBPF loader | none sensible | keep |
 | github.com/cloudflare/circl | v1.6.5 | v1.6.5 (2026-08-05) | 2 | crypto (ML-DSA, SLH-DSA) | PQC; never hand-roll crypto | none | keep |

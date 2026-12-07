@@ -1,7 +1,7 @@
 # Third-Party Dependencies and GPL Boundary
 
 **Project:** Unheaded Kingdom
-**Last updated:** 2026-11-25 (tables matched to `sbom/`, licenses as read by `scripts/generate-sbom.sh`)
+**Last updated:** 2026-12-07 (tables matched to `sbom/`, licenses as read by `scripts/generate-sbom.sh`)
 **Main license:** GPL-3.0-or-later (see `/LICENSE`)
 **Canonical third-party inventory location:** This file
 
@@ -97,7 +97,6 @@ Direct modules, from `go.mod`. Every indirect module, with its license as read, 
 
 | Module | Version | License | Purpose |
 |--------|---------|---------|---------|
-| github.com/BurntSushi/toml | v1.6.0 | MIT | TOML configuration parsing |
 | github.com/anthropics/anthropic-sdk-go | v1.84.0 | MIT | Claude API client (`pkg/claudebridge`) |
 | github.com/cilium/ebpf | v0.22.0 | MIT | Loading eBPF programs and reading their maps |
 | github.com/cloudflare/circl | v1.6.5 | BSD-3-Clause | Post-quantum cryptography |
