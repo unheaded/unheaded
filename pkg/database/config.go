@@ -158,6 +158,24 @@ func AppAuthConfig() Config {
 	}
 }
 
+// TyrinConfig returns the database config for Tyrin, the third-party
+// verdicts register (ADR-113, migration 065): its own login role tyrin_svc
+// on unheaded_config's schema tyrin, which no other role may read. The
+// password is TYRIN_WELL_PASSWORD; there is no default. The sslmode is
+// TYRIN_WELL_SSLMODE, default verify-full: the verdicts gate CI, so a server
+// that merely answers is not good enough (CheckVerifiedTLS).
+func TyrinConfig() Config {
+	return Config{
+		Host:        getEnv("WELL_HOST", "localhost"),
+		Port:        getEnv("WELL_PORT", "5432"),
+		User:        getEnv("TYRIN_WELL_USER", "tyrin_svc"),
+		Password:    os.Getenv("TYRIN_WELL_PASSWORD"),
+		DBName:      getEnv("TYRIN_WELL_DB", "unheaded_config"),
+		SSLMode:     getEnv("TYRIN_WELL_SSLMODE", "verify-full"),
+		SSLRootCert: os.Getenv("WELL_SSLROOTCERT"),
+	}
+}
+
 // BFFSessionConfig returns the database config for a login front's session
 // store (pkg/bff/sessions, ADR-114 N5): the front's own role on
 // unheaded_app, which is granted the view bff_sessions_own and nothing else
