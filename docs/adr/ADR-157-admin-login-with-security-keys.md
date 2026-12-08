@@ -4,7 +4,7 @@ Copyright (c) 2026 Stevie Bellis.
 -->
 # ADR-157: An admin's login needs a security key; reverting an executor write needs one too
 
-**Status:** Proposed. No plan, no branch, no code. Questions Q1-Q5 are Stevie's.
+**Status:** Accepted 2026-12-08: Stevie ruled Q1-Q5 (see Rulings). No plan, no branch, no code yet; it gets its own plan and review.
 **Date:** 2026-12-07
 **Related:**
 - ADR-156, Zhen starts on a quorum of hardware keys: the same keys, and the same "n of m" idea.
@@ -102,7 +102,19 @@ One admin user, with a password and two keys: the YubiKey 5 with PIN, and the Yu
 
 In every case, a replayed assertion is refused, and so is a counter that goes backwards. The tests drive the verifier with recorded and synthetic assertions. The live drill is Stevie's, attended.
 
-## Questions (Stevie)
+## Rulings (Stevie, 2026-12-08)
+
+- **Q1:** `admin` only. `AUTH_MFA_ROLES` defaults to `admin`.
+- **Q2:** enrolment in the browser, the way public sites do it: the person logs in, gives the password again, and touches the key. For the first key, a one-time code read on the host stands in for the e-mail confirmation a public site would send. A later key needs a touch of a key already enrolled.
+- **Q3:** a fresh touch for every revert, through zhen-claude or the API.
+- **Q4:** the YubiKey 4 counts as one key. UV is not required of every key; with `AUTH_MFA_MIN_KEYS=2` the YubiKey 5's PIN is still asked.
+- **Q5:** the RP ID is `demo.unheaded.org` (a domain Stevie holds, `docs/legal/TRADEMARK-REVIEW.md`). The login page is reached at that name or a name under it, over https, so before enrolment:
+  - LAN DNS points the name at the issuer's front;
+  - its certificate chains to a CA the browser trusts.
+
+  The RP ID is a config key (`AUTH_WEBAUTHN_RP_ID`), so another adopter sets their own. Changing it means enrolling every key again.
+
+## Questions (as asked)
 
 - **Q1. Which roles need a key?** Recommended: `admin` only. Operators can write to the board but cannot revert or approve. The alternative is `admin,operator`.
 - **Q2. How keys are enrolled.** Recommended: in the browser with a host code (section 2). The alternative is `fido2-cred` from libfido2-tools on the host, which is a new outside tool.

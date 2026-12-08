@@ -4,7 +4,7 @@ Copyright (c) 2026 Stevie Bellis.
 -->
 # ADR-158: Sign in with the adopter's own identity provider (OIDC), accounts on first login, and SCIM provisioning
 
-**Status:** Proposed. No plan, no branch, no code. Questions Q1-Q7 are Stevie's.
+**Status:** Accepted 2026-12-08: Stevie ruled Q1-Q7 and added public sign-in for a demo (see Rulings and section 2a). No plan, no branch, no code yet; it is built when Stevie schedules it.
 **Date:** 2026-12-07
 
 **Related:**
@@ -91,8 +91,41 @@ When it is on, an account is created only if **every** condition of the provider
 **Roles:**
 - They come from an explicit table of the provider's **group IDs** (not group names, which can be renamed in some providers) to Kingdom roles. An unknown group grants nothing.
 - They are re-read at every login, so removing someone from a group upstream takes the role away at their next login.
-- A new account with no mapped role gets **none** (Q2): it can log in and see that it is waiting, and nothing else, until an admin grants a role.
+- A new account with no mapped role gets **none** by default (Q2): it can log in and see that it is waiting, and nothing else, until an admin grants a role. A per-provider `default_role` changes that for an adopter who wants it; it can never be `admin`.
 - **`admin` is never granted by a mapping alone:** the role is held by the mapping and also needs the security key of ADR-157.
+
+### 2a. Public sign-in, for a sandboxed demo (off by default)
+
+Stevie, 2026-12-08: a sandboxed public demo should let anyone sign in with an account they already have (Google, Facebook, Microsoft and others) and get read access. Section 2's tenant allowlist exists precisely to refuse that, so public sign-in is its own mode, opt-in twice, with a ceiling on what it can grant.
+
+**Turning it on:**
+- `public_signin: true` at the top of `providers.yaml`, and `admit.public: true` on each provider that may admit anyone. Either alone does nothing.
+- The issuer logs a warning at start and every hour while it is on, and exports `unheaded_auth_public_signin 1`.
+- It is meant for a Kingdom that holds demo data only. Code cannot tell a demo from a real Kingdom, so the wiki page and the start-up warning say it plainly: never on a Kingdom with real data.
+
+**What it can grant:**
+- Only `public.role`, at most `observer`. The issuer refuses to start if a public provider's `public.role`, `default_role` or any group mapping names `operator` or `admin`.
+- Before the first public opening, the observer view of the demo Kingdom is reviewed for anything that should not be shown to strangers (addresses, hostnames, log lines). That review is a DPIA row, not a code check.
+
+**What it keeps (data minimisation):**
+- Scopes `openid` and, for a display name, `profile`. No e-mail is requested.
+- Stored: (`iss`, `sub`), display name, created and last-login times. Nothing else.
+- A public account idle for `public.expire_after` (default 30 days) is deleted with its sessions. The audit trail keeps a hash of `sub`, not the name.
+- The demo's sign-in page links a privacy notice at `demo.unheaded.org` (the providers require one too).
+
+**Floods:** the caps of section 2 apply per provider (20 new an hour, 500 in all), plus `public.max_users_total` across all public providers (default 1000). Past a cap, sign-in shows "the demo is full" instead of an error. Raising the caps for a larger demo is a config change, not a code change. Per-source rate limits on `/authorize` apply as on password login.
+
+**Providers for public sign-in.** Each one's ID token goes through the checks of section 1 unchanged.
+
+| Provider | Protocol | Notes |
+|---|---|---|
+| Google (personal accounts) | OIDC | `hd` absent for personal accounts; an unverified consent screen is capped at 100 users by Google, so public use needs Google's app verification |
+| Microsoft (personal and work accounts) | OIDC (Entra `consumers` or `common`) | `common` is allowed only in public mode; identity stays (`iss`, `sub`) with `iss` built from the token's `tid` and checked against the template, never the `email` claim (nOAuth) |
+| Facebook | OIDC code flow with PKCE (Meta's manual login flow) | No groups, so `public.role` only; Meta's app review needed beyond test users; issuer and JWKS verified at build time against Meta's current OIDC documents |
+| Apple | OIDC | Client secret is an ES256 JWT signed with an Apple-issued key; name arrives on first sign-in only |
+| LinkedIn | OIDC | |
+| GitLab.com | OIDC | |
+| GitHub, Discord, X | OAuth 2.0 only, no ID token | Not supported: identity would rest on an API call with an access token rather than a signed token. Adding them is a later amendment with its own threat review |
 
 ### 3. SCIM 2.0 (RFC 7643, RFC 7644)
 
@@ -137,6 +170,7 @@ Local users stay in the file. The break-glass admin stays local, so a Kingdom wh
 | Attack | Closed by |
 |---|---|
 | Strangers creating accounts (anyone with a Google account) | JIT off by default; on, it needs a tenant allowlist (`hd`/`tid`), optionally groups; e-mail never decides alone |
+| Public sign-in (section 2a) turned against a real Kingdom, or used to gain more than read | Opt-in twice, warned hourly; the issuer refuses to start if a public provider can grant more than `observer`; a total cap across public providers; idle accounts deleted |
 | A flood of accounts through a real but compromised tenant, or a misconfigured policy | A cap on new accounts per provider per hour (default 20) and in total (default 500), refusing past either; an alert when a provider creates more than 5 in an hour; new accounts have no role until granted (Q2) |
 | A flood of logins started (`/authorize` hit to fill state storage) | `state` lives only in the browser's cookie and a bounded server table (10,000, oldest evicted, 10 minutes); per-client rate limits as on password login |
 | A SCIM flood | Per-provider SCIM token; requests 1 MiB at most; 10 requests a second per provider; the same creation caps as JIT; bulk not supported |
@@ -174,6 +208,12 @@ Local users stay in the file. The break-glass admin stays local, so a Kingdom wh
 | Key | Default |
 |---|---|
 | per provider: `jit` | false |
+| per provider: `default_role` | none (never `admin`) |
+| `public_signin` (top of `providers.yaml`) | false |
+| per provider: `admit.public` | false |
+| per provider: `public.role` | none; at most `observer` |
+| per provider: `public.expire_after` | 30d |
+| `public.max_users_total` | 1000 |
 | per provider: `admit.tenants` | required for Google and Entra |
 | per provider: `admit.groups` | none |
 | per provider: `roles` (group ID to role) | none |
@@ -192,7 +232,23 @@ Local users stay in the file. The break-glass admin stays local, so a Kingdom wh
 
 Each step is tested against a local fake provider that misbehaves on purpose: wrong `iss`, `alg: none`, a replayed code, a flood of `kid`s. Each is then tried live against one real provider (Q5).
 
-## Questions (Stevie)
+## Rulings (Stevie, 2026-12-08)
+
+- **Q1:** federate at the issuer.
+- **Q2:** no role by default, with config to change it (`default_role`, and public sign-in in section 2a). Stevie: a sandboxed public demo would let people sign in with Google or similar and get read access; "we are a long way from that kind of thing but it should be kept in mind".
+- **Q3:** a new `identity` schema in the Well.
+- **Q4:** a per-provider bearer token plus an optional source-address allowlist.
+- **Q5:** test against several providers, not one:
+  - Google;
+  - Microsoft Entra (Azure);
+  - a self-hosted provider on west;
+  - Facebook, which Stevie added for the demo, with "any others we can think of" (section 2a's table).
+
+  The self-hosted one is Authentik in an LXD container, not Keycloak: Keycloak runs on the JVM, and the Kingdom runs no Java. Authentik is outside software for the test only, and stays out of the dependency baseline.
+- **Q6:** 20 new accounts an hour and 500 per provider, as config keys.
+- **Q7:** back-channel logout after SCIM.
+
+## Questions (as asked)
 
 - **Q1. Where federation happens.** Recommended: at the issuer, as above. The alternative, each front talking to the provider itself, means four times the code and four places to keep in step.
 - **Q2. What a new account with no mapped role gets.** Recommended: no role (it waits for an admin). The alternative is `observer` (read only).
