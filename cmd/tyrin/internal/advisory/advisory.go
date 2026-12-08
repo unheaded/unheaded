@@ -51,9 +51,13 @@ type Report struct {
 // Report.OSV). kevFile may be empty. items are the catalog's IDs.
 func Build(root, osvRoot, kevFile, commit string, items []string, now time.Time) (Report, error) {
 	r := Report{ScannedAt: now.UTC(), Commit: commit, OSV: map[string]time.Time{}}
-	comps, _, err := inventory.ScanTree(root)
+	comps, _, unread, err := inventory.ScanTree(root)
 	if err != nil {
 		return r, fmt.Errorf("scan %s: %w", root, err)
+	}
+	if len(unread) > 0 {
+		// A report that silently leaves part of the tree out reads as clean.
+		return r, fmt.Errorf("scan %s: directories not readable: %s", root, strings.Join(unread, ", "))
 	}
 	r.Components = len(comps)
 	var vulns []osv.Vuln

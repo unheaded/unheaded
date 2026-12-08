@@ -46,7 +46,7 @@ Source files carry `SPDX-License-Identifier` headers. `scripts/check-spdx.sh --l
 
 `cmd/vulnmatch` reads the components a tree pins (`go.mod`, `Cargo.lock`, `requirements*.txt`, `sbom/python-pip-freeze.txt`, optionally `sbom/go-dependencies.json` or `sbom/rust-dependencies.json`), matches them against OSV records in a local directory, and marks any CVE in kev-poller's catalog. It is stage 1a of DP-721: lock data only, replacing no trivy use yet. Trivy stays pinned until each stage replaces its use.
 
-Today it runs on synthetic fixtures only (`scripts/vulnmatch-fixture.sh`). OSV is an outside data source the third-party sitting has not confirmed, so the tool has no network code: it reads records from a directory and nothing else. Requirement lines that are not exact pins are reported as not checked, never as clean.
+Today it runs on synthetic fixtures only (`scripts/vulnmatch-fixture.sh`). OSV is an outside data source the third-party sitting has not confirmed, so the tool has no network code: it reads records from a directory and nothing else. Requirement lines that are not exact pins are reported as not checked, never as clean. A directory under the root it cannot read (the root-only `configs/keys` and `configs/certs/dev/*` in a dev checkout) is skipped and named on stderr as not checked, and counted in the summary line; an unreadable root is an error. Tyrin's enrichment refuses a scan that skipped a directory.
 
 ## Output Formats
 

@@ -57,9 +57,12 @@ func run(cfg config, stdout, stderr io.Writer) (int, error) {
 	if cfg.osvDir == "" {
 		return 0, errors.New("--osv-dir is required")
 	}
-	comps, unpinned, err := inventory.ScanTree(cfg.root)
+	comps, unpinned, unread, err := inventory.ScanTree(cfg.root)
 	if err != nil {
 		return 0, err
+	}
+	for _, u := range unread {
+		fmt.Fprintf(stderr, "vulnmatch: not checked, a directory it cannot read: %s\n", u)
 	}
 	if cfg.sbomFile != "" {
 		f, err := os.Open(cfg.sbomFile) // #nosec G304 -- operator-supplied SBOM path
@@ -103,8 +106,8 @@ func run(cfg config, stdout, stderr io.Writer) (int, error) {
 			inKEV++
 		}
 	}
-	fmt.Fprintf(stderr, "vulnmatch: %d components, %d records, %d findings (%d in KEV), %d not an exact pin, %d ranges not compared\n",
-		len(comps), len(vulns), len(found), inKEV, len(unpinned), len(unchecked))
+	fmt.Fprintf(stderr, "vulnmatch: %d components, %d records, %d findings (%d in KEV), %d not an exact pin, %d ranges not compared, %d directories not read\n",
+		len(comps), len(vulns), len(found), inKEV, len(unpinned), len(unchecked), len(unread))
 	if cfg.failOnFindings && len(found) > 0 {
 		return 1, nil
 	}
