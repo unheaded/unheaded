@@ -125,7 +125,25 @@ Stevie, 2026-12-08: a sandboxed public demo should let anyone sign in with an ac
 | Apple | OIDC | Client secret is an ES256 JWT signed with an Apple-issued key; name arrives on first sign-in only |
 | LinkedIn | OIDC | |
 | GitLab.com | OIDC | |
-| GitHub, Discord, X | OAuth 2.0 only, no ID token | Not supported: identity would rest on an API call with an access token rather than a signed token. Adding them is a later amendment with its own threat review |
+| GitHub, Discord, X | OAuth 2.0 only, no ID token | Through the OAuth-only adapter below, public mode only |
+
+**OAuth-only providers (Stevie, 2026-12-08: "We may want GitHub, discord, and x if we can wire it in without too much extra work").** These three issue no signed ID token. One small adapter covers all three, because the flow is the same and only the URLs and field names differ:
+
+- **The flow:** authorization code with PKCE (S256) and `state`, the same per-provider callback and cookie binding as section 1. GitHub has supported PKCE since 2025-07, and Discord and X document it too.
+- **No signed token, so identity comes from one API call:**
+  - After redeeming the code with the client secret (none of the three offers `private_key_jwt`), the issuer makes one GET to the provider's fixed user endpoint: GitHub `/user`, Discord `/users/@me`, X `/2/users/me`.
+  - The endpoint comes from the provider file or a shipped preset, never from a response.
+  - The reply is capped at 64 KiB and parsed strictly.
+- **The person is the provider's numeric account ID**, which must be decimal digits: GitHub `id`, Discord `id`, X `data.id`. It is never the handle (`login`, `username`), which its owner can change and someone else can then take. The Kingdom name is `<provider id>:<number>`.
+- **The access token is used once and dropped.** It is not stored, not logged and not refreshed (no `offline_access`). Scopes are the least that reads the ID: none on GitHub, `identify` on Discord, `users.read` (with what X requires beside it) on X.
+- **A ceiling, because the evidence is weaker:** the claim rests on TLS to the provider's API, not on a signature anyone can check later.
+  - An OAuth-only provider is allowed only with `admit.public: true`.
+  - It grants at most `observer`, through `public.role` only: no groups, no `default_role` above observer, no SCIM.
+  - The issuer refuses to start otherwise.
+  - Audit events carry `assurance: oauth` (OIDC logins carry `assurance: oidc`), so the two kinds can be told apart.
+- **Before X is switched on:** X needs a developer account and an approved app, and whether its free access covers `/2/users/me` was not confirmed. If it costs money, X stays off: Unheaded asks no adopter to pay for anything.
+
+The extra work is one adapter (a user-endpoint client and three presets) on top of the flow that section 1 already builds. It gets the same misbehaving fake-provider tests: a handle in place of an ID, an oversized reply, a redirect off https, a replayed code.
 
 ### 3. SCIM 2.0 (RFC 7643, RFC 7644)
 
@@ -170,6 +188,7 @@ Local users stay in the file. The break-glass admin stays local, so a Kingdom wh
 | Attack | Closed by |
 |---|---|
 | Strangers creating accounts (anyone with a Google account) | JIT off by default; on, it needs a tenant allowlist (`hd`/`tid`), optionally groups; e-mail never decides alone |
+| An OAuth-only provider (no signed token) used for more than a demo read | Public mode only, `observer` at most, no SCIM, `assurance: oauth` in audit; identity by numeric account ID, never a handle |
 | Public sign-in (section 2a) turned against a real Kingdom, or used to gain more than read | Opt-in twice, warned hourly; the issuer refuses to start if a public provider can grant more than `observer`; a total cap across public providers; idle accounts deleted |
 | A flood of accounts through a real but compromised tenant, or a misconfigured policy | A cap on new accounts per provider per hour (default 20) and in total (default 500), refusing past either; an alert when a provider creates more than 5 in an hour; new accounts have no role until granted (Q2) |
 | A flood of logins started (`/authorize` hit to fill state storage) | `state` lives only in the browser's cookie and a bounded server table (10,000, oldest evicted, 10 minutes); per-client rate limits as on password login |
@@ -229,6 +248,7 @@ Local users stay in the file. The break-glass admin stays local, so a Kingdom wh
 2. Upstream login: providers file, discovery, ID-token checks, the `identity` schema. No JIT yet: users created by an admin command.
 3. JIT with the admission policy, caps and role mapping.
 4. SCIM.
+5. Public sign-in (section 2a), then the OAuth-only adapter for GitHub, Discord and X.
 
 Each step is tested against a local fake provider that misbehaves on purpose: wrong `iss`, `alg: none`, a replayed code, a flood of `kid`s. Each is then tried live against one real provider (Q5).
 
