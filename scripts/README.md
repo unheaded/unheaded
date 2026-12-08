@@ -4,74 +4,6 @@ Automation scripts for Unheaded development and deployment.
 
 ## Available Scripts
 
-### `init-project.sh` ✨
-
-**Purpose:** Initialize complete Unheaded project structure with placeholder files.
-
-**Usage:**
-```bash
-# From project root
-./scripts/init-project.sh
-
-# Or from anywhere
-/path/to/unheaded/scripts/init-project.sh
-```
-
-**What it creates:**
-- ✅ **cmd/** - 4 service binaries (Go + Rust)
-  - unheaded-daemon (Go)
-  - trace-collector (Rust)
-  - dashboard-backend (Go)
-  - kanban-app (Go)
-
-- ✅ **services/** - 2 microservices (Go)
-  - wotan (link to github.com/unheaded/wotan)
-  - timeguru
-
-- ✅ **ebpf/** - 3 eBPF programs (Rust)
-  - packet_marker.rs
-  - flow_tracker.rs
-  - latency_probe.rs
-  - Cargo.toml
-
-- ✅ **nix/** - NixOS containers
-  - flake.nix
-  - containers/ (per-service configs)
-  - modules/ (hardening, networking)
-
-- ✅ **dashboard/** - Main UI
-  - index.html, CSS, JS
-  - Particle animation (bellis.tech style)
-
-- ✅ **kanban/** - Kanban app (Meta Moment)
-  - index.html, CSS, JS
-  - Timeline reader
-
-- ✅ **pkg/** - Shared Go packages
-  - lxd/ (LXD client)
-  - state/ (State management)
-  - telemetry/ (Common telemetry)
-  - wotan-client/ (Wotan Go client)
-
-- ✅ **docs/** - Documentation
-  - MICROSERVICES.md
-  - SECURITY.md
-  - (ARCHITECTURE.md, THE_META_MOMENT.md already exist)
-
-- ✅ **references/** - Source of truth
-  - timeline.json (placeholder)
-  - timeline.yaml (placeholder)
-  - (timeline.md already exists)
-  - Since 2026-11-15 the mirrors (`timeline.json`, `timeline.yaml`; the TOML mirror was dropped 2026-12-07) are not placeholders: `scripts/timeline-mirrors.py --write` generates them after every edit to `references/timeline.md`, and `tests/scripts/test_timeline_mirrors.py` fails when they drift.
-
-- ✅ **.gitignore** - Ignore patterns
-
-**Total:** 50+ directories, 30+ placeholder files
-
-**Safe to run multiple times:** Creates directories only if they don't exist, won't overwrite existing files.
-
----
-
 ### `setup-host.sh` ✅ Ready
 
 **Purpose:** Fully automated host/hypervisor setup.
@@ -140,7 +72,6 @@ sudo ./scripts/setup-host.sh
 
 | Script | Status | Description |
 |--------|--------|-------------|
-| `init-project.sh` | ✅ Ready | Project structure initialization |
 | `setup-host.sh` | ✅ Ready | Host setup automation |
 | `deploy-alpha.sh` | ⏳ TODO | Full alpha deployment |
 | `load-ebpf.sh` | ⏳ TODO | eBPF program loading |
@@ -153,18 +84,8 @@ sudo ./scripts/setup-host.sh
 ### First Time Setup
 
 ```bash
-# 1. Initialize project structure
-./scripts/init-project.sh
-
-# 2. Review created structure
-tree -L 2
-
-# 3. Initialize Go modules for services
-cd services/timeguru
-go mod init github.com/unheaded/timeguru
-cd ../..
-
-# 4. Start building!
+make help    # every target with its description
+make build   # build all Go services
 ```
 
 ### Host Setup (Optional for local development)

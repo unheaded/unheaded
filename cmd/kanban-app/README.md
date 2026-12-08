@@ -253,7 +253,7 @@ cannot be read answers 500, not 404 or an empty board.
 ### Run Tests
 
 ```bash
-cd /sessions/hopeful-jolly-cray/mnt/unheaded/unheaded
+# from the repository root
 go test -v -race ./cmd/kanban-app/...
 ```
 
@@ -383,7 +383,7 @@ cmd/kanban-app/
 ### Build
 
 ```bash
-cd /sessions/hopeful-jolly-cray/mnt/unheaded/unheaded
+# from the repository root
 go build -o bin/kanban-app ./cmd/kanban-app
 ```
 
