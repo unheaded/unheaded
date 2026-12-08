@@ -8,6 +8,7 @@
 // This stub file provides the interface for non-Linux platforms.
 //
 // THE WHISPERING VOID - eBPF is Linux-only magic
+
 package ebpf
 
 import (
