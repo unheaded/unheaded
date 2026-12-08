@@ -330,6 +330,10 @@ func buildsServiceAuth(t *testing.T, binary string) bool {
 // AUTH_ENABLED or leaves it to the env file, can write AUTH_AUDIT_LOG under
 // /var/log/unheaded: without it, ProtectSystem=strict makes the log unopenable
 // and the service refuses to start.
+//
+// A Type=oneshot unit runs to completion and serves nothing, so it writes no
+// audit log even when its binary can also serve (tyrin enrich beside tyrin
+// serve); it is in scope only if the unit itself sets AUTH_ENABLED.
 func TestUnitsGiveTheAuditLogAPath(t *testing.T) {
 	units, err := filepath.Glob(filepath.Join("..", "..", "deploy", "systemd", "*.service"))
 	if err != nil {
@@ -338,6 +342,7 @@ func TestUnitsGiveTheAuditLogAPath(t *testing.T) {
 	logsDir := regexp.MustCompile(`(?m)^LogsDirectory=unheaded/[a-z0-9-]+$`)
 	mode := regexp.MustCompile(`(?m)^LogsDirectoryMode=0750$`)
 	execStart := regexp.MustCompile(`(?m)^ExecStart=\S*/([^/\s]+)`)
+	oneshot := regexp.MustCompile(`(?m)^Type=oneshot$`)
 	found, fromSource := 0, 0
 	for _, u := range units {
 		b, err := os.ReadFile(u)
@@ -349,7 +354,7 @@ func TestUnitsGiveTheAuditLogAPath(t *testing.T) {
 			binary = string(m[1])
 		}
 		inUnit := bytes.Contains(b, []byte("Environment=AUTH_ENABLED="))
-		if !inUnit && !buildsServiceAuth(t, binary) {
+		if !inUnit && (oneshot.Match(b) || !buildsServiceAuth(t, binary)) {
 			continue
 		}
 		found++
