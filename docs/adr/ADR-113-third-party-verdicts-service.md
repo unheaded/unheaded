@@ -469,3 +469,29 @@ What the draft brought and what changed on the way in:
 - **Not taken:** the enrichers (release age, archived upstreams, OSV, KEV; about 2,200 lines). KEV entries name vendors and products, not packages: joining them to our dependencies needs an advisory source such as OSV, which is off by the same ruling. Open question for Stevie.
 
 Status: built and tested on `feat/tyrin` (the store against a throwaway PostgreSQL 16, including a test that `tyrin_svc` cannot update, delete, truncate, unprotect or create). `tyrin check -root .` on develop fails on three dependencies whose verdict is cut (BurntSushi/toml, goldmark, tokio-stream), so it is not in CI yet.
+
+## Addendum 2026-12-08: a watchlist for packages the Kingdom does not use (parked, off by default)
+
+Stevie, 2026-12-08: "add to tyrin adr/work ability to list and watch other packages too", "if desired", "not default but a potential future add". Nothing here is built. It is written down so the shape is settled when it is wanted.
+
+**What it is.** A list of packages Tyrin watches even though nothing in the repository pins them: a dependency still under review (before Stevie's yes), a tool on a host, a package an adopter cares about. Tyrin shows their advisories beside the catalog's.
+
+**Off by default.** With `TYRIN_WATCHLIST=false` (the default) the routes, the page tab and the enrich step for it do not exist. An empty list costs nothing.
+
+**Shape, when it is built:**
+- **An entry** holds:
+  - the ecosystem, by OSV's names: Go, crates.io, PyPI, npm, Debian, Ubuntu and so on;
+  - the package name, checked against that ecosystem's naming rules;
+  - optionally a version or a range (none means every advisory);
+  - a reason;
+  - who added it and when.
+- **Where it lives:** watch and unwatch are append-only events in Tyrin's store (JSONL or the Well), like verdicts. Only a person with admin or operator writes them; a service token is refused. At most 500 entries.
+- **Interfaces** (CLI and API, the Gauntlets Law):
+  - `tyrin watch add|list|remove`;
+  - `GET`, `POST` and `DELETE /api/v1/watch`;
+  - a "Watched" tab on the page.
+- **Matching:** `tyrin enrich` matches entries against the local OSV copy and KEV (through OSV aliases), as it does for pins. The watchlist never leaves west.
+  - An ecosystem the copy lacks is a config change to osv-poller (`OSV_ECOSYSTEMS`; today Go, crates.io and PyPI). Its dumps are larger, so add only what an entry needs.
+  - An entry in an ecosystem that isn't fetched shows "not fetched", not "no advisories".
+- **Watching:** an advisory new since the last run goes into the daily digest (one digest mail a day), never a mail of its own. Metric `unheaded_tyrin_watched_advisories`.
+- **When a watched package becomes a dependency,** the scanner finds its pin and the entry shows "now pinned", so the two views never disagree.
