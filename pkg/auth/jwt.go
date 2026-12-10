@@ -70,6 +70,47 @@ type JWTClaims struct {
 	// Act names the user a service acts for (RFC 8693 "act"): a BFF's
 	// service token carries the logged-in user here (ADR-103 §4).
 	Act *Actor `json:"act,omitempty"`
+
+	// Amr names how the user proved who they are (RFC 8176): "pwd", and
+	// "hwk" once a security key signed (ADR-157). AuthTime is when (OIDC
+	// Core auth_time, Unix seconds).
+	Amr      []string `json:"amr,omitempty"`
+	AuthTime int64    `json:"auth_time,omitempty"`
+}
+
+// maxAMR caps a token's amr entries.
+const maxAMR = 8
+
+// checkAMR refuses an amr that is long, or holds an entry that is not a
+// short lower-case word (the identity joins them with commas).
+func checkAMR(amr []string) error {
+	if len(amr) > maxAMR {
+		return fmt.Errorf("%w: amr has %d entries", ErrUnauthenticated, len(amr))
+	}
+	for _, m := range amr {
+		if m == "" || len(m) > 16 {
+			return fmt.Errorf("%w: amr entry of %d bytes", ErrUnauthenticated, len(m))
+		}
+		for i := 0; i < len(m); i++ {
+			if m[i] < 'a' || m[i] > 'z' {
+				return fmt.Errorf("%w: amr entry %q", ErrUnauthenticated, m)
+			}
+		}
+	}
+	return nil
+}
+
+// HasAMR reports whether an identity's token names the method m in amr.
+func HasAMR(id *Identity, m string) bool {
+	if id == nil {
+		return false
+	}
+	for _, x := range strings.Split(id.Extra["amr"], ",") {
+		if x == m {
+			return true
+		}
+	}
+	return false
 }
 
 // Actor is the RFC 8693 "act" claim: who the token's subject acts for.

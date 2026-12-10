@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -224,10 +225,20 @@ func (v *JWKSVerifier) Authenticate(ctx context.Context, r *http.Request) (*Iden
 	if err := checkLifetime(&claims, now, v.maxLife, v.skew); err != nil {
 		return nil, err
 	}
+	if err := checkAMR(claims.Amr); err != nil {
+		return nil, err
+	}
+	extra := map[string]string{"auth_method": "jwks", "iss": claims.Iss, "kid": kid}
+	if len(claims.Amr) > 0 {
+		extra["amr"] = strings.Join(claims.Amr, ",")
+	}
+	if claims.AuthTime > 0 {
+		extra["auth_time"] = strconv.FormatInt(claims.AuthTime, 10)
+	}
 	return &Identity{
 		Subject: claims.Sub,
 		Roles:   claims.Roles,
-		Extra:   map[string]string{"auth_method": "jwks", "iss": claims.Iss, "kid": kid},
+		Extra:   extra,
 	}, nil
 }
 
