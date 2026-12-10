@@ -28,6 +28,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -38,6 +39,7 @@ import (
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/ports"
 	utls "unheaded/pkg/tls"
+	"unheaded/pkg/webauthn"
 )
 
 const (
@@ -71,7 +73,7 @@ func runServer(args []string, stderr io.Writer) int {
 	authSpec := cmdline.Spec{
 		Name:     "unheaded-auth",
 		Purpose:  "Serve the Kingdom's login, JWKS and OIDC discovery endpoints; `unheaded-auth user` manages the users file.",
-		Commands: []cmdline.Command{{Name: "user add|list|del", Purpose: "manage users (see unheaded-auth user --help)"}},
+		Commands: []cmdline.Command{{Name: "user add|list|del|key|mfa", Purpose: "manage users and their security keys (see unheaded-auth user --help)"}},
 	}
 	if code, exit := cmdline.ParseSet(fs, authSpec, args, os.Stdout, stderr); exit {
 		return code
@@ -95,6 +97,15 @@ func runServer(args []string, stderr io.Writer) int {
 	}
 	log.Info().Int("pair_failures", limits.PerPair).Int("source_failures", limits.PerSource).
 		Dur("window", limits.Window).Str("file", lockFile).Msg("login lockout")
+	minKeys := 0
+	if v := os.Getenv("AUTH_MFA_MIN_KEYS"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			log.Error().Str("AUTH_MFA_MIN_KEYS", v).Msg("refusing to start: not a number")
+			return 1
+		}
+		minKeys = n
+	}
 	iss, err := newIssuer(issuerConfig{
 		IssuerURL:    *issuerURL,
 		KeyFile:      *keyFile,
@@ -102,6 +113,10 @@ func runServer(args []string, stderr io.Writer) int {
 		DevPlaintext: *devPlaintext,
 		Audiences:    splitList(*audiences),
 		Lockout:      limits,
+		MFARoles:     splitList(os.Getenv("AUTH_MFA_ROLES")),
+		MFAMinKeys:   minKeys,
+		RP:           webauthn.RelyingParty{ID: os.Getenv("AUTH_WEBAUTHN_RP_ID"), Origins: splitList(os.Getenv("AUTH_WEBAUTHN_ORIGINS"))},
+		StateDir:     os.Getenv("AUTH_STATE_DIR"),
 	})
 	if err != nil {
 		log.Error().Err(err).Msg("refusing to start")
