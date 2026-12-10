@@ -291,10 +291,13 @@ type scopeExpect struct {
 // scoped fills in a scope row. The ruling of 2026-11-21: on an enforcing hop
 // every class is dropped, counted in checks_enforced and reported with an
 // ANOMALY. Anywhere else (off, observe, and the default object whatever key 4
-// holds) each class is what it was before the ruling: a bad CRC and a packet
-// at the hop limit pass untouched with an ANOMALY, a CHAOS packet passes
-// untouched and silent, and a ring with no validator is processed like any
-// other packet, unchecked.
+// holds) each class is what it was before the ruling: a bad CRC passes
+// untouched with an ANOMALY, a CHAOS packet passes untouched and silent, and
+// a ring with no validator is processed like any other packet, unchecked. The
+// hop limit is the exception since Stevie's ruling of 2026-11-24 (ADR-125,
+// "Hop limit 2026-11-24"): a configured limit drops in every build and every
+// mode, with its own counter and an ANOMALY, and it is not check enforcement,
+// so checks_enforced stays 0 for it.
 func (c hopCase) scoped(enforcing bool) (hopCase, scopeExpect) {
 	var class uint32
 	x := scopeExpect{stats: map[uint32]uint64{}}
@@ -315,6 +318,10 @@ func (c hopCase) scoped(enforcing bool) (hopCase, scopeExpect) {
 	if enforcing {
 		c.verdict, c.enforced = xdpDrop, 1
 		x.stats[class] = 1
+		x.events = []byte{eventAnomaly}
+	}
+	if c.scope == scopeHopLimit {
+		c.verdict, c.enforced = xdpDrop, 0
 		x.events = []byte{eventAnomaly}
 	}
 	return c, x
@@ -633,9 +640,14 @@ func TestDefaultObjectRefusesEnforce(t *testing.T) {
 }
 
 // TestHopLimitDrops: CONFIG key 3 set, a packet at or above the limit is
-// dropped with one ANOMALY, on the default object too; unset, nothing is
-// (Stevie's ruling 2026-11-24).
+// dropped with one ANOMALY, on the default object and on the hop-enforce
+// object alike; unset, nothing is (Stevie's ruling 2026-11-24).
 func TestHopLimitDrops(t *testing.T) {
+	t.Run("default", func(t *testing.T) { hopLimitDrops(t, objPath()) })
+	t.Run("hop-enforce", func(t *testing.T) { hopLimitDrops(t, enforceObjPath()) })
+}
+
+func hopLimitDrops(t *testing.T, obj string) {
 	for _, c := range []struct {
 		name    string
 		limit   uint64
@@ -649,7 +661,7 @@ func TestHopLimitDrops(t *testing.T) {
 		{"unset", 0, 255, xdpPass, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			l := newLab(t, objPath())
+			l := newLab(t, obj)
 			if c.limit > 0 {
 				l.config(cfgMaxHops, c.limit)
 			}

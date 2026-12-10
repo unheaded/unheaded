@@ -32,7 +32,10 @@ pub enum Unchecked {
     BadCrc,
     /// The CHAOS flag is set: Yaldabaoth owns the packet.
     Chaos,
-    /// `hop_count` is at or over CONFIG key 3.
+    /// `hop_count` is at or over CONFIG key 3. Since Stevie's ruling of
+    /// 2026-11-24 `hop-ebpf` drops it in every build and mode without asking
+    /// this function (ADR-125, "Hop limit 2026-11-24"); the row stays so the
+    /// ruling's four classes are all spelled out here.
     HopLimit,
     /// No HOP_VALIDATORS entry for this hop and the packet's deploy ring.
     NoValidator,

@@ -22,7 +22,7 @@ Workspace members of `ebpf/Cargo.toml` (GPL-2.0-only):
 | `latency-probe` | kprobe / kretprobe | TCP latency (RTT) |
 | `syscall-tracer` | raw tracepoint | Syscall auditing |
 | `shield-ebpf` | XDP + TC | Protocol Shield: Monad stamp/validate at the boundary |
-| `hop-ebpf` | XDP | Per-hop Monad processing; validator, key and retry checks, off by default; enforce runs as observe unless built with `hop-enforce`, which only the test object is (ADR-125) |
+| `hop-ebpf` | XDP | Per-hop Monad processing; validator, key and retry checks, off by default; enforce runs as observe unless built with `hop-enforce`, which only the test object is (ADR-125). In that build an enforcing hop also drops a bad CRC, a CHAOS-flagged packet and a ring with no validator; a packet at the CONFIG key 3 hop limit drops in every build |
 | `yaldabaoth-ebpf` | TC egress | Chaos: corrupt, delay, duplicate or truncate registered flows |
 | `monad-cpu-ebpf` | XDP | The UPC: MBC interpreter (Doom, xv6) |
 | `firewall-ebpf`, `maglev-ebpf`, `canary-ebpf`, `qos-ebpf`, `failover-ebpf`, `compliance-ebpf`, `nfv-ebpf`, `version-ebpf`, `anomaly-ebpf` | XDP | Monad CPU applications (apps 03-12) |
