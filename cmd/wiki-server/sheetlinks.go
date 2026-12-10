@@ -9,7 +9,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/yuin/goldmark/ast"
+	"unheaded/pkg/markdown"
 )
 
 // vor's sheets link each other with relative paths, written three ways:
@@ -27,38 +27,30 @@ import (
 // category is the category of the sheet being rendered. known reports
 // whether vor has a sheet of its own of that name in that category; nil
 // means the listing is not to be had, and then nothing is rewritten.
-func rewriteSheetLinks(doc ast.Node, category string, known func(category, name string) bool) {
+func rewriteSheetLinks(doc *markdown.Node, category string, known func(category, name string) bool) {
 	if known == nil || !sheetPart(category) {
 		return
 	}
-	var dead []*ast.Link
-	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
-		link, ok := n.(*ast.Link)
-		if !ok || !entering {
-			return ast.WalkContinue, nil
+	var dead []*markdown.Node
+	markdown.Walk(doc, func(n *markdown.Node, entering bool) markdown.WalkStatus {
+		if n.Kind != markdown.Link || !entering {
+			return markdown.WalkContinue
 		}
-		dest, isSheetLink := sheetLink(string(link.Destination), category, known)
+		dest, isSheetLink := sheetLink(n.Dest, category, known)
 		switch {
 		case dest != "":
-			link.Destination = []byte(dest)
+			n.Dest = dest
 		case isSheetLink:
-			dead = append(dead, link)
+			dead = append(dead, n)
 		}
-		return ast.WalkContinue, nil
+		return markdown.WalkContinue
 	})
-	// After the walk: taking a node out of the tree under it would end it.
+	// After the walk: a dead link gives way to its own text.
+	parents := markdown.Parents(doc)
 	for _, link := range dead {
-		parent := link.Parent()
-		if parent == nil {
-			continue
+		if parent := parents[link]; parent != nil {
+			markdown.Unlink(parent, link)
 		}
-		for c := link.FirstChild(); c != nil; {
-			next := c.NextSibling()
-			link.RemoveChild(link, c)
-			parent.InsertBefore(parent, link, c)
-			c = next
-		}
-		parent.RemoveChild(parent, link)
 	}
 }
 

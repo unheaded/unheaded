@@ -17,7 +17,7 @@ import (
 	"unheaded/pkg/repolink"
 )
 
-// linkAttrRe finds the address of every link and image goldmark wrote.
+// linkAttrRe finds the address of every link and image the renderer wrote.
 var linkAttrRe = regexp.MustCompile(`<(?:a [^>]*?href|img [^>]*?src)="([^"]*)"`)
 
 // deadWikiLinks renders every Markdown file of wikiDir the way the server

@@ -4,7 +4,7 @@
 
 Complete, production-ready Docker infrastructure-as-code for the Unheaded Kingdom 25-service microservices architecture.
 
-**Location**: `/sessions/great-dreamy-ptolemy/mnt/tmp/unheaded/docker/`
+**Location**: `docker/`
 
 ## Files at a Glance
 
@@ -55,10 +55,10 @@ Complete, production-ready Docker infrastructure-as-code for the Unheaded Kingdo
 → Follow: `README.md` "Production Checklist" section
 
 **Verify all files exist**
-→ Run: `find /sessions/great-dreamy-ptolemy/mnt/tmp/unheaded/docker/services -name "Dockerfile" | wc -l` (should be 5)
+→ Run: `find docker/services -name "Dockerfile" | wc -l` (should be 5)
 
 **Check documentation completeness**
-→ Run: `ls -la /sessions/great-dreamy-ptolemy/mnt/tmp/unheaded/docker/*.md`
+→ Run: `ls -la docker/*.md`
 
 ## Statistics
 

@@ -6,6 +6,7 @@
 // PublishWithAck adds acknowledgment-based publishing with automatic retries
 // and dead letter support. Failed messages are routed to dead_letter.<topic>
 // for offline investigation.
+
 package wotanClient
 
 import (

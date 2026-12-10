@@ -5,13 +5,12 @@ package kev
 
 import (
 	"context"
-	"crypto/tls"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"time"
+
+	"unheaded/pkg/threatfeed/feedhttp"
 )
 
 // FetchResult is one GET of the feed.
@@ -37,36 +36,13 @@ type Fetcher struct {
 // because the far end is a public CDN, not a Kingdom service; 1.3 is
 // negotiated whenever the CDN offers it.
 func NewFetcher(rawURL string, timeout time.Duration, allowHTTP bool) (*Fetcher, error) {
-	u, err := url.Parse(rawURL)
+	u, client, err := feedhttp.NewClient(rawURL, timeout, allowHTTP)
 	if err != nil {
-		return nil, fmt.Errorf("feed URL: %w", err)
+		return nil, err
 	}
-	httpOK := allowHTTP && u.Scheme == "http"
-	if u.Host == "" || (u.Scheme != "https" && !httpOK) {
-		return nil, fmt.Errorf("feed URL %q: want an https URL with a host", rawURL)
-	}
-	base, ok := http.DefaultTransport.(*http.Transport)
-	if !ok {
-		return nil, errors.New("http.DefaultTransport is not an *http.Transport")
-	}
-	tr := base.Clone()
-	tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 	return &Fetcher{
-		URL: u.String(),
-		Client: &http.Client{
-			Timeout:   timeout,
-			Transport: tr,
-			// A redirect off https would defeat the scheme check above.
-			CheckRedirect: func(req *http.Request, via []*http.Request) error {
-				if len(via) >= 5 {
-					return errors.New("too many redirects")
-				}
-				if req.URL.Scheme != u.Scheme {
-					return fmt.Errorf("redirect to %s refused", req.URL.Scheme)
-				}
-				return nil
-			},
-		},
+		URL:       u.String(),
+		Client:    client,
 		UserAgent: "unheaded-kev-poller/1 (+https://github.com/unheaded/unheaded)",
 	}, nil
 }

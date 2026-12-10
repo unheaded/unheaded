@@ -1,6 +1,6 @@
 # Unheaded Kingdom LXD Infrastructure-as-Code — Complete Index
 
-**Base Directory:** `/sessions/great-dreamy-ptolemy/mnt/tmp/unheaded/lxd/`  
+**Base Directory:** `lxd/`  
 **Created:** 2026-02-26  
 **LXD Version Target:** 5.x (Incus-compatible)  
 **25 Microservices Deployment**
@@ -65,7 +65,7 @@ lxd/
 ### Scenario 1: Fresh LXD Host Setup
 
 ```bash
-cd /sessions/great-dreamy-ptolemy/mnt/tmp/unheaded/lxd
+cd lxd
 
 # 1. Full infrastructure initialization
 ./deploy.sh init
@@ -93,7 +93,7 @@ lxc list
 ### Scenario 2: Add Individual Service
 
 ```bash
-cd /sessions/great-dreamy-ptolemy/mnt/tmp/unheaded/lxd
+cd lxd
 
 # Launch specific service
 bash LAUNCH_EXAMPLES.sh api-gateway
@@ -432,7 +432,7 @@ lxc exec vllm-deepseek -- rocminfo | grep gfx1101
 **SPDX-License-Identifier:** GPL-3.0-or-later  
 **Copyright:** (c) 2024-2026 Stevie Bellis. All rights reserved.
 
-All files in `/sessions/great-dreamy-ptolemy/mnt/tmp/unheaded/lxd/` include proper SPDX headers and attribution.
+All files in `lxd/` include proper SPDX headers and attribution.
 
 ---
 

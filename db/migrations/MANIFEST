@@ -102,6 +102,10 @@ unheaded_zhen    062_zhen_confirm_signed.sql
 unheaded_ops     063_ops_health_transitions_archive.sql
 # The executor's own login: only it claims and ends a signed approval.
 unheaded_zhen    064_zhen_exec_role.sql  superuser
+# Tyrin, the third-party verdicts register: its own owner and login role,
+# then its own schema, run as the superuser so tyrin_owner owns it (ADR-113).
+postgres         065_tyrin_roles.sql
+unheaded_config  066_config_tyrin.sql superuser
 
 # The pre-split single-database schema, superseded by 003/004/005: applying
 # it would put a fourth copy of kanban_tasks, timeline_milestones and

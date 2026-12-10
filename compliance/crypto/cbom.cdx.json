@@ -3349,7 +3349,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/threatfeed/kev/fetch.go:53:tls-config",
+      "bom-ref": "pkg/threatfeed/feedhttp/feedhttp.go:35:tls-config",
       "name": "TLS config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -3385,7 +3385,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/threatfeed/kev/fetch.go:53"
+          "value": "pkg/threatfeed/feedhttp/feedhttp.go:35"
         }
       ]
     },

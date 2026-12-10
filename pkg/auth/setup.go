@@ -199,6 +199,7 @@ func LoadServiceAuthConfig(serviceName string) ServiceAuthConfig {
 //
 // Internal endpoints (/health, /ready, /metrics) are always skipped.
 func SetupMiddleware(cfg ServiceAuthConfig) func(http.Handler) http.Handler {
+	setAuthEnabled(cfg)
 	if !cfg.Enabled {
 		return nil
 	}
@@ -226,6 +227,7 @@ func SetupMiddleware(cfg ServiceAuthConfig) func(http.Handler) http.Handler {
 // ErrNoCredentials, or why a trust dir, OIDC issuer, API key file or API
 // key store is unusable). /health, /ready and /metrics are skipped.
 func NewServiceMiddleware(cfg ServiceAuthConfig) (func(http.Handler) http.Handler, error) {
+	setAuthEnabled(cfg)
 	if !cfg.Enabled {
 		return nil, nil
 	}
@@ -251,7 +253,13 @@ func NewServiceAuthenticator(cfg ServiceAuthConfig) (Authenticator, error) {
 	if err != nil {
 		return nil, err
 	}
-	return auditedAuthenticator{a, audit}, nil
+	// The canary guard before every authenticator, on this path as on
+	// NewServiceChain's (ADR-154; Kingdom audit 2026-12-02, KA-07).
+	canaries, err := loadCanaries(cfg.CanaryFile)
+	if err != nil {
+		return nil, err
+	}
+	return auditedAuthenticator{canaryGuard{a, canaries, cfg.ServiceName, audit}, audit}, nil
 }
 
 // configuredAuthenticator is NewServiceAuthenticator with no audit trail.

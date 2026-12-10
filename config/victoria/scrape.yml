@@ -46,22 +46,12 @@ scrape_configs:
       ca_file: /etc/victoria/tls/ca.pem
       server_name: localhost
 
-  # West runs no Cuirass until a tenant is placed (ADR-147 decisions 7, 14).
-  # East runs it as a host unit on 17000, plain HTTP until its debs are
-  # upgraded (S-E1-LIVE Evening 10B); __scheme__ overrides the job's https.
-  - job_name: "unheaded-daemon"
-    scrape_interval: 10s
-    static_configs:
-      - targets: ["[fd00:dead:beef::2]:17000"]
-        labels: {host: east, __scheme__: http}
-    metrics_path: /metrics
-    scheme: https
-    tls_config:
-      ca_file: /etc/victoria/tls/ca.pem
-      server_name: localhost
+  # No Cuirass (unheaded-daemon) is scraped: west runs none until a tenant is
+  # placed (ADR-147 decisions 7, 14), and east's 1.0.0 one, which managed
+  # nothing without LXD, was disabled 2026-12-07 (Stevie, ask 30; plan 6).
 
   # One per host: the dashboard SLO (observability/alerting/policy.yaml) is
-  # "up on both". East is plain HTTP until Evening 10B. No host or service
+  # "up on both". East is on TLS since S-EAST-AUTH (2026-12-07). No host or service
   # target label: the backend labels its own series (host_*{host=...},
   # service=...), and a target label would rename those to exported_*.
   - job_name: "dashboard-backend"
@@ -69,7 +59,6 @@ scrape_configs:
     static_configs:
       - targets: ["host.docker.internal:20000"]
       - targets: ["[fd00:dead:beef::2]:20000"]
-        labels: {__scheme__: http}
     metrics_path: /metrics
     scheme: https
     tls_config:
@@ -104,6 +93,19 @@ scrape_configs:
     tls_config:
       ca_file: /etc/victoria/tls/ca.pem
       server_name: localhost
+
+  # Tyrin (ADR-113), a host unit on west: its west drop-in adds a listener on
+  # the docker gateway, which host.docker.internal names, and opens /metrics
+  # to this network only (AUTH_ANONYMOUS_FROM). Stevie 2026-12-07, ask 32.
+  - job_name: "tyrin"
+    scrape_interval: 10s
+    static_configs:
+      - targets: ["host.docker.internal:20003"]
+    metrics_path: /metrics
+    scheme: https
+    tls_config:
+      ca_file: /etc/victoria/tls/ca.pem
+      server_name: tyrin
 
   # Akira (compose service akira, 19100) serves /metrics (cmd/akira main.go:295).
   - job_name: "akira"

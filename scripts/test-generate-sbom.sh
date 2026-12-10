@@ -516,6 +516,33 @@ ok "and reads every other tracked go.mod" grep -q '"module": "e.invalid/from-go-
 mkdir -p "$F/bare-out"
 PATH="$F/quietgo:$PATH" PYTHON_VENV="$F/no-such-venv" SBOM_DIR="$F/bare-out" CARGO_HOME="$C" "$REPO_ROOT/scripts/generate-sbom.sh" >/dev/null 2>&1
 ok "with no earlier freeze either, the file says why it is empty" grep -q '^# No Python virtualenv' "$F/bare-out/python-pip-freeze.txt"
+# PYTHON_VENV unset (the default since the Zhen venv was retired): no venv is
+# read, an old freeze is replaced by the note, and the report says no venv
+# is read rather than that one was missed.
+mkdir -p "$F/unset-out"
+printf 'old-pkg==1.0\n' >"$F/unset-out/python-pip-freeze.txt"
+PATH="$F/quietgo:$PATH" PYTHON_VENV= SBOM_DIR="$F/unset-out" CARGO_HOME="$C" "$REPO_ROOT/scripts/generate-sbom.sh" >/dev/null 2>&1
+ok "with PYTHON_VENV unset the freeze is the note" grep -q '^# No Python virtualenv is read' "$F/unset-out/python-pip-freeze.txt"
+ok "and the old freeze's packages are gone" sh -c '! grep -q old-pkg "$1"' sh "$F/unset-out/SBOM.md"
+ok "and the report does not claim a venv was missed" sh -c '! grep -q "The Zhen venv was not read" "$1"' sh "$F/unset-out/SBOM.md"
+# A license read once for an exact version is carried when no venv holds
+# it; another version of the same package is not.
+mkdir -p "$F/carry/root"
+printf 'carried-pkg==1.0\nnewer-pkg==2.0\n' >"$F/carry/root/requirements.txt"
+printf 'requirements.txt\n' >"$F/carry/manifests.txt"
+printf '# No Python virtualenv is read: test\n' >"$F/carry/freeze.txt"
+cat >"$F/carry/prior.json" <<'PRIOR'
+{"creationInfo": {"created": "2026-11-25T00:00:00Z"}, "packages": [
+ {"package": "carried-pkg", "version": "1.0", "license": "MIT", "licenseFilesName": ["GPL"]},
+ {"package": "newer-pkg", "version": "1.9", "license": "BSD-3-Clause"}]}
+PRIOR
+SBOM_PYTHON_PRIOR="$F/carry/prior.json" python3 "$lib" python 2026-12-07 "$F/carry/freeze.txt" "$F/carry/root" "$F/carry/manifests.txt" >"$F/carry/out.json" 2>/dev/null
+carry_field() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print([p.get(sys.argv[3]) for p in d["packages"] if p["package"]==sys.argv[2]][0])' "$F/carry/out.json" "$1" "$2"; }
+ok "a license read before for the same version is carried" [ "$(carry_field carried-pkg license)" = MIT ]
+ok "with when it was read" [ "$(carry_field carried-pkg licenseCarried)" = 2026-11-25 ]
+ok "and what its license files name" [ "$(carry_field carried-pkg licenseFilesName)" = "['GPL']" ]
+ok "another version is not carried" [ "$(carry_field newer-pkg license)" = Unknown ]
+ok "and the summary counts what was carried" python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["summary"]["licensesCarried"] == 1' "$F/carry/out.json"
 
 ok "it lists the workspace crates and lock files the JSON holds" grep -q '^Rust lock files read: `' "$T/SBOM.md"
 

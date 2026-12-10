@@ -71,6 +71,9 @@ coverage.html
 /busboy
 /upc-tty-bridge
 /upc-bootctl
+/tyrin
+/unheaded-auth
+/zhen-agentd
 # Go binaries in subdirectories (extensionless ELF)
 ebpf/trace-collector-go
 cmd/doom-injector-c/injector

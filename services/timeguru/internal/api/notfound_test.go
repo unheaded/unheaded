@@ -62,3 +62,19 @@ func TestImportTheWellCannotHoldIs400(t *testing.T) {
 		t.Fatalf("import refused by ErrWellLimit: %d, want 400: %s", w.Code, w.Body.String())
 	}
 }
+
+// TOML was dropped 2026-12-07 (one config format; BurntSushi/toml's verdict
+// is cut): an import that names it is refused, and nothing is saved.
+func TestImportTOMLRefused(t *testing.T) {
+	st := &mockStore{}
+	h := NewHandler(st)
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/timeline/import?format=toml", strings.NewReader("version = \"1.0.0\"\n"))
+	w := httptest.NewRecorder()
+	h.HandleImport(w, r)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "use json or yaml") {
+		t.Fatalf("import ?format=toml: %d %s", w.Code, w.Body.String())
+	}
+	if n := st.saveCalls.Load(); n != 0 {
+		t.Fatalf("saved %d times", n)
+	}
+}

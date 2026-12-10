@@ -77,7 +77,7 @@ func TestServeNavJS(t *testing.T) {
 		`"id":"kanban"`, `"port":20001`,
 		`"id":"wiki"`, `"port":20002`,
 		`"id":"zhenai"`, `"port":20103`, `"scheme":"https"`,
-		`"id":"grafana"`, `"port":3001`, `"scheme":"http"`,
+		`{"id":"grafana","name":"Grafana","scheme":"https","port":3001}`, // TLS since 2026-12-04 (ask 15)
 		"data-kingdom-nav", "location.hostname",
 	} {
 		if !strings.Contains(body, want) {

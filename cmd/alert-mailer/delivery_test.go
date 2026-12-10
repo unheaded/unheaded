@@ -188,3 +188,70 @@ func TestStatusShowsDelivery(t *testing.T) {
 		t.Fatalf("status delivery %q, want immediate when unset", got)
 	}
 }
+
+// decoy is an immediate decoy page as Alertmanager hands it to /v1/page.
+func decoy(status, name, persona string) Alert {
+	a := promoted(status, name)
+	a.Fingerprint += "-" + persona
+	a.Labels["decoy"], a.Labels["host"] = persona, "east"
+	return a
+}
+
+// KA-10 (Kingdom audit 2026-12-02; ADR-154 D8, Stevie 2026-12-07): a second
+// decoy touched while the first one's page still fires is news and is
+// mailed; the same decoy firing again within the hour is not.
+func TestImmediateKeyedByDecoyOncePerWindow(t *testing.T) {
+	m, f, c := newDigestTest(t, 10, "DecoyBaitRead")
+	m.cfg.ImmediateKeyLabels = []string{"host", "decoy", "service"}
+	m.cfg.ImmediateKeyWindow = time.Hour
+
+	if err := page(m, decoy("firing", "DecoyBaitRead", "router")); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.sent) != 1 || f.sent[0].Subject != "[page] DecoyBaitRead{host=east,decoy=router}: firing" {
+		t.Fatalf("first decoy: sent %d %+v", len(f.sent), f.sent)
+	}
+	// The web decoy is read while the router's page still fires.
+	c.t = c.t.Add(2 * time.Minute)
+	if err := page(m, decoy("firing", "DecoyBaitRead", "router"), decoy("firing", "DecoyBaitRead", "web")); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.sent) != 2 || !strings.Contains(f.sent[1].Subject, "decoy=web") {
+		t.Fatalf("second decoy while the first fires must be mailed (KA-10); sent %d, last %q", len(f.sent), f.sent[len(f.sent)-1].Subject)
+	}
+	// Both resolve, then the router is touched again 20 minutes later:
+	// the resolution is mailed, the repeat within the hour is not.
+	c.t = c.t.Add(5 * time.Minute)
+	_ = page(m, decoy("resolved", "DecoyBaitRead", "router"), decoy("resolved", "DecoyBaitRead", "web"))
+	if len(f.sent) != 3 || !strings.HasPrefix(f.sent[2].Subject, "[resolved] ") {
+		t.Fatalf("resolution: sent %d, last %q", len(f.sent), f.sent[len(f.sent)-1].Subject)
+	}
+	c.t = c.t.Add(20 * time.Minute)
+	_ = page(m, decoy("firing", "DecoyBaitRead", "router"))
+	if len(f.sent) != 3 {
+		t.Fatalf("the same decoy within the hour mailed again: %q", f.sent[len(f.sent)-1].Subject)
+	}
+	// Past the hour it is news again.
+	_ = page(m, decoy("resolved", "DecoyBaitRead", "router"))
+	sent := len(f.sent)
+	c.t = c.t.Add(time.Hour)
+	_ = page(m, decoy("firing", "DecoyBaitRead", "router"))
+	if len(f.sent) != sent+1 || !strings.Contains(f.sent[sent].Subject, "decoy=router") {
+		t.Fatalf("the same decoy after the window must be mailed; sent %d, want %d", len(f.sent), sent+1)
+	}
+}
+
+// Without immediate_key_labels the page is told apart by name only, as
+// before KA-10, and a non-immediate alert is never keyed.
+func TestImmediateKeyLabelsOffIsByName(t *testing.T) {
+	m, f, _ := newDigestTest(t, 10, "DecoyBaitRead")
+	_ = page(m, decoy("firing", "DecoyBaitRead", "router"))
+	_ = page(m, decoy("firing", "DecoyBaitRead", "router"), decoy("firing", "DecoyBaitRead", "web"))
+	if len(f.sent) != 1 || f.sent[0].Subject != "[page] DecoyBaitRead: firing" {
+		t.Fatalf("by name only: sent %d %+v", len(f.sent), f.sent)
+	}
+	m.cfg.ImmediateKeyLabels = []string{"host"}
+	if k := m.pageKey(promoted("firing", "ContainerStopped")); k != "ContainerStopped" {
+		t.Fatalf("a non-immediate alert was keyed: %q", k)
+	}
+}

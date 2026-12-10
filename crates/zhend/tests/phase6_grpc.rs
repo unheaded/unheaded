@@ -5,9 +5,12 @@
 //! Tests Ingest, Surface, and Status RPCs end-to-end.
 //! GPL-3.0-or-later
 
+use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Poll};
 use tempfile::TempDir;
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
+use tonic::codegen::tokio_stream::Stream;
 use tonic::transport::{Channel, Server};
 
 use zhend::api::grpc::ZhenService;
@@ -16,6 +19,20 @@ use zhend::proto::zhen::v1::zhen_client::ZhenClient;
 use zhend::proto::zhen::v1::{IngestRequest, StatusRequest, SurfaceRequest};
 use zhend::pu::TieredStore;
 use zhend::ZhenConfig;
+
+/// The listener as the stream of connections tonic serves. tokio-stream's
+/// TcpListenerStream needs its `net` feature, which tonic does not turn on;
+/// this is the same few lines (2026-12-07: tokio-stream is no longer a direct
+/// dependency).
+struct Incoming(TcpListener);
+
+impl Stream for Incoming {
+    type Item = std::io::Result<TcpStream>;
+
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        self.0.poll_accept(cx).map(|r| Some(r.map(|(s, _)| s)))
+    }
+}
 
 /// Spin up a real gRPC server on a random port and return the client channel.
 async fn setup() -> (ZhenClient<Channel>, TempDir) {
@@ -34,7 +51,7 @@ async fn setup() -> (ZhenClient<Channel>, TempDir) {
     };
 
     let service = ZhenService::new(store, embedder, config);
-    let incoming = tokio_stream::wrappers::TcpListenerStream::new(listener);
+    let incoming = Incoming(listener);
 
     // Spawn server.
     tokio::spawn(async move {

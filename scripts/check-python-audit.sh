@@ -40,9 +40,11 @@ while IFS= read -r f; do
 		files+=("$f")
 	fi
 done < <(git ls-files '*requirements*.txt' 'sbom/python-pip-freeze.txt')
-# sbom/python-pip-freeze.txt is the Zhen venv as installed (pip freeze); it
-# is named so GitHub's dependency graph does not read it as a manifest, and
-# listed here by name so pip-audit still covers what the venv really runs.
+# sbom/python-pip-freeze.txt is a venv as installed (pip freeze) when
+# generate-sbom.sh reads one (PYTHON_VENV); it is named so GitHub's dependency
+# graph does not read it as a manifest, and listed here by name so pip-audit
+# covers what that venv runs. Since the Zhen venv was retired (2026-12-07) it
+# is a one-line note and holds no package.
 [[ ${#files[@]} -gt 0 ]] || { echo "[FAIL] no fully pinned requirements file found; refusing to pass vacuously" >&2; exit 2; }
 
 found=""

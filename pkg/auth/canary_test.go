@@ -228,3 +228,84 @@ func TestCanaryLive(t *testing.T) {
 		t.Fatalf("the served key: %d, asked %d", w.Code, n)
 	}
 }
+
+// Kingdom audit 2026-12-02 (KA-07): the canary guard stood only in
+// NewServiceChain, so Cuirass, kev-poller, anomaly and trace-collector
+// (NewServiceMiddleware) refused a canary like any unknown key and never
+// counted it: CanaryKeyUsed could not fire for them. Both paths guard now.
+func TestCanaryOnTheMiddlewarePath(t *testing.T) {
+	dir := t.TempDir()
+	store := filepath.Join(dir, "apikeys.jsonl")
+	if _, err := NewFileAPIKeyStore(store); err != nil {
+		t.Fatal(err)
+	}
+	canary := newKey(t)
+	cf := filepath.Join(dir, "canary.sha256")
+	writeCanaries(t, cf, canary)
+	mw, err := NewServiceMiddleware(ServiceAuthConfig{Enabled: true, ServiceName: "canary-mw", APIKeyStore: "file:" + store,
+		CanaryFile: cf, AuditLog: filepath.Join(dir, "audit.log")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := mw(okHandler())
+	before := canaryUsed.WithLabelValues("canary-mw").Value()
+	r := httptest.NewRequest(http.MethodGet, "/api/v1/x", nil)
+	r.Header.Set("X-API-Key", canary)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("canary: %d", w.Code)
+	}
+	if got := canaryUsed.WithLabelValues("canary-mw").Value() - before; got != 1 {
+		t.Fatalf("canary on the middleware path counted %v, want 1", got)
+	}
+	if v := authEnabled.WithLabelValues("canary-mw").Value(); v != 1 {
+		t.Fatalf("unheaded_auth_enabled %v on the middleware path", v)
+	}
+	SetupMiddleware(ServiceAuthConfig{Enabled: false, ServiceName: "mw-off"})
+	if v := authEnabled.WithLabelValues("mw-off").Value(); v != 0 {
+		t.Fatalf("auth off on the middleware path: %v", v)
+	}
+}
+
+// Kingdom audit 2026-12-02 (KA-08): an open route (a public read, /metrics,
+// /health) never reached an authenticator, so a canary key presented there
+// was never looked at. It is counted once on every route; an open route
+// still answers as it would to anyone, so the key's holder learns nothing.
+func TestCanaryOnOpenRoutes(t *testing.T) {
+	dir := t.TempDir()
+	store := filepath.Join(dir, "apikeys.jsonl")
+	if _, err := NewFileAPIKeyStore(store); err != nil {
+		t.Fatal(err)
+	}
+	canary := newKey(t)
+	cf := filepath.Join(dir, "canary.sha256")
+	writeCanaries(t, cf, canary)
+	h, err := NewServiceHandler(okHandler(), ServiceAuthConfig{Enabled: true, ServiceName: "canary-open", APIKeyStore: "file:" + store,
+		CanaryFile: cf, AuditLog: filepath.Join(dir, "audit.log")}, ServiceRoutes{OpenReads: []string{"/api/v1/public"}, OpenPaths: []string{"/auth"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := canaryUsed.WithLabelValues("canary-open").Value()
+	for _, c := range []struct {
+		method, path string
+		want         int
+	}{
+		{"GET", "/api/v1/public", http.StatusOK},
+		{"GET", "/auth/me", http.StatusOK},
+		{"GET", "/metrics", http.StatusOK},
+		{"GET", "/health", http.StatusOK},
+		{"POST", "/api/v1/private", http.StatusUnauthorized},
+	} {
+		r := httptest.NewRequest(c.method, c.path, nil)
+		r.Header.Set("X-API-Key", canary)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != c.want {
+			t.Errorf("%s %s with the canary: %d, want %d", c.method, c.path, w.Code, c.want)
+		}
+	}
+	if got := canaryUsed.WithLabelValues("canary-open").Value() - before; got != 5 {
+		t.Fatalf("canary counted %v times over five requests, want 5 (once each)", got)
+	}
+}

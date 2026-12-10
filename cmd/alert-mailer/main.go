@@ -41,6 +41,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
 	"errors"
 	"flag"
 	"fmt"
@@ -81,6 +83,8 @@ func loadSettings(path string) (Settings, error) {
 			RunDays    *runDaysDoc `yaml:"run_days"`
 			Delivery   string      `yaml:"delivery"`
 			Immediate  []string    `yaml:"immediate"`
+			KeyLabels  []string    `yaml:"immediate_key_labels"`
+			KeyWindow  string      `yaml:"immediate_key_window"`
 		} `yaml:"mailer"`
 		Page struct {
 			RepeatInterval string `yaml:"repeat_interval"`
@@ -126,6 +130,21 @@ func loadSettings(path string) (Settings, error) {
 			return s, fmt.Errorf("mailer.immediate %q: want an alert name", n)
 		}
 		s.Immediate[n] = true
+	}
+	// mailer.immediate_key_labels and immediate_key_window (ADR-154 D8,
+	// KA-10): the same rules are in cmd/alert-policy's validate.
+	for _, l := range p.KeyLabels {
+		if !alertNameRE.MatchString(l) || l == "alertname" {
+			return s, fmt.Errorf("mailer.immediate_key_labels %q: want a label name other than alertname", l)
+		}
+	}
+	s.ImmediateKeyLabels = p.KeyLabels
+	if v := p.KeyWindow; v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < time.Minute || d > 24*time.Hour {
+			return s, fmt.Errorf("mailer.immediate_key_window %q: want 1m to 24h", v)
+		}
+		s.ImmediateKeyWindow = d
 	}
 	t, err := time.Parse("15:04", p.DigestAt)
 	if err != nil {
@@ -270,9 +289,25 @@ func main() {
 		log.Error().Err(err).Msg("alerts.critical: not published; mail is unaffected")
 	}
 
+	// Kingdom audit 2026-12-02 (KA-05): Alertmanager's token on every /v1/
+	// route; unset is open, as before, and said so.
+	webhookSum, err := webhookTokenFromEnv(os.Getenv)
+	if err != nil {
+		log.Fatal().Err(err).Msg("WEBHOOK_TOKEN_FILE")
+	}
+	authOn := 0.0
+	if webhookSum != nil {
+		authOn = 1
+	} else {
+		log.Warn().Msg("WEBHOOK_TOKEN_FILE is not set: anyone who reaches this port can page, ticket, mark the pipeline seen and move alerts.critical")
+	}
+	reg.MustRegister(metrics.NewFuncGauge("unheaded_alert_mailer_webhook_auth",
+		"1 when every /v1/ route needs Alertmanager's bearer token (WEBHOOK_TOKEN_FILE), 0 when they are open", nil,
+		func() float64 { return authOn }))
+
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           handler(m, reg, crit),
+		Handler:           handler(m, reg, crit, webhookSum),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
@@ -332,7 +367,43 @@ func main() {
 	}
 }
 
-func handler(m *Mailer, reg *metrics.Registry, crit *critPublisher) http.Handler {
+// webhookTokenFromEnv reads WEBHOOK_TOKEN_FILE under the heartbeat token's
+// rules (not readable by others, 32 bytes at least) and returns its
+// SHA-256; nil when unset.
+func webhookTokenFromEnv(getenv func(string) string) (*[32]byte, error) {
+	path := strings.TrimSpace(getenv("WEBHOOK_TOKEN_FILE"))
+	if path == "" {
+		return nil, nil
+	}
+	tok, err := readHeartbeatToken(path)
+	if err != nil {
+		return nil, fmt.Errorf("webhook token: %w", err)
+	}
+	sum := sha256.Sum256(tok)
+	return &sum, nil
+}
+
+// bearer refuses a request whose "Authorization: Bearer" token does not hash
+// to sum; with sum nil it lets everything through.
+func bearer(sum *[32]byte, next http.Handler) http.Handler {
+	if sum == nil {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		got := sha256.Sum256([]byte(tok))
+		if !ok || subtle.ConstantTimeCompare(got[:], sum[:]) != 1 {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="alert-mailer"`)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func bearerFunc(sum *[32]byte, f http.HandlerFunc) http.Handler { return bearer(sum, f) }
+
+func handler(m *Mailer, reg *metrics.Registry, crit *critPublisher, tokenSum *[32]byte) http.Handler {
 	mux := http.NewServeMux()
 	ok := httputil.ProbeMethods(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -341,12 +412,12 @@ func handler(m *Mailer, reg *metrics.Registry, crit *critPublisher) http.Handler
 	mux.HandleFunc("/health", ok)
 	mux.HandleFunc("/ready", ok)
 	mux.Handle("/metrics", metrics.HandlerFor(reg, metrics.DefaultRegistry))
-	mux.HandleFunc("GET /v1/status", func(w http.ResponseWriter, _ *http.Request) {
+	mux.Handle("GET /v1/status", bearerFunc(tokenSum, func(w http.ResponseWriter, _ *http.Request) {
 		httputil.WriteJSON(w, http.StatusOK, m.Status(false))
-	})
-	mux.HandleFunc("GET /v1/outbox", func(w http.ResponseWriter, _ *http.Request) {
+	}))
+	mux.Handle("GET /v1/outbox", bearerFunc(tokenSum, func(w http.ResponseWriter, _ *http.Request) {
 		httputil.WriteJSON(w, http.StatusOK, m.Status(true).Outbox)
-	})
+	}))
 	hook := func(f func(Webhook) error) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			var wh Webhook
@@ -368,10 +439,10 @@ func handler(m *Mailer, reg *metrics.Registry, crit *critPublisher) http.Handler
 			w.WriteHeader(http.StatusNoContent)
 		}
 	}
-	mux.HandleFunc("POST /v1/alerts/page", hook(m.Page))
-	mux.HandleFunc("POST /v1/alerts/ticket", hook(m.Ticket))
+	mux.Handle("POST /v1/alerts/page", bearerFunc(tokenSum, hook(m.Page)))
+	mux.Handle("POST /v1/alerts/ticket", bearerFunc(tokenSum, hook(m.Ticket)))
 	// The pipeline receipt: the body is read through the same limit and only
 	// its arrival counts (pipeline.silent_after, ADR-116 R4).
-	mux.HandleFunc("POST /v1/alerts/pipeline", hook(func(Webhook) error { return m.PipelineSeen() }))
+	mux.Handle("POST /v1/alerts/pipeline", bearerFunc(tokenSum, hook(func(Webhook) error { return m.PipelineSeen() })))
 	return httputil.SecurityHeaders(httputil.NewServiceMetrics("alert-mailer").Instrument(mux, mux))
 }

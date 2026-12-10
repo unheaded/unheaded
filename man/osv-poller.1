@@ -1,0 +1,40 @@
+.TH OSV\-POLLER 1 "2026-12-07" "unheaded 810469b5" "Unheaded Kingdom"
+.SH NAME
+osv\-poller \- Pull OSV's advisory dumps for the Kingdom's ecosystems into a local copy.
+.SH SYNOPSIS
+.B osv\-poller
+[\fIOPTION\fR]...
+.SH DESCRIPTION
+Pull OSV's advisory dumps for the Kingdom's ecosystems into a local copy.
+.SH OPTIONS
+.TP
+.B \-\-base\-url \fISTRING\fR
+OSV's bucket (https only) (default https://osv\-vulnerabilities.storage.googleapis.com)
+.TP
+.B \-\-ecosystems \fISTRING\fR
+comma\-separated OSV ecosystem names (default Go,crates.io,PyPI)
+.TP
+.B \-\-state\-dir \fISTRING\fR
+where each ecosystem's records and state live (default /var/lib/unheaded/threat\-feeds/osv)
+.TP
+.B \-\-textfile\-dir \fISTRING\fR
+write osv_poller.prom here; empty writes none
+.TP
+.B \-\-timeout \fIDURATION\fR
+HTTP timeout per ecosystem (default 10m0s)
+.TP
+.B \-h, \-\-help
+display this help and exit
+.TP
+.B \-V, \-\-version
+output version information and exit
+.SH NOTES
+Environment: OSV_BASE_URL, OSV_ECOSYSTEMS, OSV_STATE_DIR, OSV_TEXTFILE_DIR stand for the flags.
+Exit: 0 every ecosystem current, 1 one or more failed (the copy in place stays), 2 usage.
+.SH EXAMPLES
+.EX
+osv\-poller \-\-state\-dir /var/lib/unheaded/threat\-feeds/osv \-\-textfile\-dir /var/lib/unheaded/textfile
+osv\-poller \-\-ecosystems Go \-\-state\-dir /tmp/osv
+.EE
+.SH SEE ALSO
+.BR unheaded (1)

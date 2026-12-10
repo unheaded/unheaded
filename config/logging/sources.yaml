@@ -198,6 +198,36 @@ sources:
     owner: architect
     status: gap
     note: "installed on west 2026-11-11 (cdd04c0d: a host unit over TLS, behind the dashboard's login)"
+  - id: west/unheaded-tyrin
+    host: west
+    kind: journal-unit
+    match: unheaded-tyrin.service
+    retention: audit
+    max_silence: n/a
+    canary: "none: it logs on start, stop, faults and every recorded verdict (event tyrin.verdict); requests only at debug"
+    owner: architect
+    status: gap
+    note: "ADR-113 R8: a recorded verdict is an audit line (who, which item, which verdict). Built 2026-12-07 on feat/tyrin"
+  - id: west/unheaded-tyrin-enrich
+    host: west
+    kind: journal-unit
+    match: unheaded-tyrin-enrich.service
+    retention: operational
+    max_silence: 2d
+    canary: "none: a daily oneshot; one summary line per run (components, advisories, commit)"
+    owner: sentinel
+    status: gap
+    note: "Ask 41 (2026-12-07): Tyrin's advisories from a clone of develop"
+  - id: west/unheaded-osv-poller
+    host: west
+    kind: journal-unit
+    match: unheaded-osv-poller.service
+    retention: operational
+    max_silence: 2d
+    canary: "none: a daily oneshot; one line per ecosystem per run, and OSVPollerNotSucceeding when runs fail"
+    owner: sentinel
+    status: gap
+    note: "Ask 31 (2026-12-07): OSV's dumps for Tyrin and vulnmatch. Built on feat/tyrin"
   - id: west/nginx
     host: west
     kind: journal-unit
@@ -822,8 +852,7 @@ sources:
     max_silence: 6h
     canary: http-get
     owner: developer
-    status: gap
-    note: "D4: ships once vector-east is installed (Step 170)"
+    status: "excluded:disabled on east 2026-12-07 (Stevie, ask 30): the 1.0.0 Cuirass managed nothing without LXD; plan 6 brings one back"
   - id: east/unheaded-heartbeat
     host: east
     kind: journal-unit

@@ -7,6 +7,8 @@ tests:
   # decoy's counter at 0 stays quiet.
   - interval: 15s
     input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x120'
       - series: 'unheaded_honeypot_bait_taken_total{job="honeypot",host="east",decoy="bastion",bait="root-login"}'
         values: '0x20 1x40'
       - series: 'unheaded_honeypot_bait_taken_total{job="honeypot",host="east",decoy="router",bait="default-login"}'
@@ -29,6 +31,8 @@ tests:
   # R4: a read counted between the persona's start and the first scrape.
   - interval: 15s
     input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x120'
       - series: 'unheaded_honeypot_bait_read_total{job="honeypot",host="east",decoy="web",bait="env"}'
         values: '_x20 1x40'
       - series: 'unheaded_honeypot_bait_read_total{job="honeypot",host="east",decoy="web",bait="passwd"}'
@@ -49,6 +53,8 @@ tests:
   # A service that never saw it has no series and no alert.
   - interval: 15s
     input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x120'
       - series: 'unheaded_auth_canary_used_total{job="kanban",host="west",service="kanban-app"}'
         values: '_x20 1x40'
       - series: 'unheaded_auth_canary_used_total{job="timeguru",host="west",service="timeguru"}'
@@ -68,5 +74,30 @@ tests:
               description: "Nobody is ever given that key: whoever presented it took it from a decoy. It was refused like any unknown key. Where from: the auth.canary_used audit line of timeguru (wiki/Service-Auth.md)."
               runbook_url: "wiki/Service-Auth.md"
       - eval_time: 12m
+        alertname: CanaryKeyUsed
+        exp_alerts: []
+
+  # 2026-12-04: Prometheus restarted after a day down, and the drill's
+  # counters (already above zero) looked new to it. Nothing fires: they are
+  # old, and Prometheus had no scrape 5 minutes before.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x60'
+      - series: 'unheaded_honeypot_bait_read_total{job="honeypot",host="east",decoy="web",bait="env"}'
+        values: '2x60'
+      - series: 'unheaded_auth_canary_used_total{job="kanban-app",host="west",service="kanban-app"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: DecoyBaitRead
+        exp_alerts: []
+      - eval_time: 30s
+        alertname: CanaryKeyUsed
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: DecoyBaitRead
+        exp_alerts: []
+      - eval_time: 6m
         alertname: CanaryKeyUsed
         exp_alerts: []

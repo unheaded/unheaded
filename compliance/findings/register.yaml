@@ -2192,3 +2192,53 @@ findings:
     decision: >-
       needs a ruling: the text says 18 octets (0x00-0x11) in -02 and gains a test vector, or the code moves to 20
       octets with the checksum field zeroed and every checksum on the wire changes on one day
+  - id: FND-049
+    title: >-
+      Advisories with no fixed release in what the tree pins (OSV copy of 2026-12-07): zhend's pqcrypto-mldsa,
+      pqcrypto-traits, pqcrypto-internals, chrono, bincode, fxhash, paste and instant; gosec's gorilla/websocket;
+      raft's torch (PYSEC-2026-139)
+    verify: >-
+      vulnmatch against /var/lib/unheaded/threat-feeds/osv/<ecosystem>/current finds none of these IDs, because each
+      crate or module moved to a fixed release or left the tree
+    severity: low
+    class: package
+    opened: 2026-12-07
+    exposure: >-
+      crates/zhend (single-node gRPC, not exposed off the host): RUSTSEC-2026-0166, -0586, -0657 (pqcrypto-mldsa
+      0.1.2), -0162 (pqcrypto-traits 0.3.5), -0163 (pqcrypto-internals 0.2.11), -0543 (chrono 0.4.45), and the
+      unmaintained notices RUSTSEC-2025-0141 (bincode 2.0.1), -0057 (fxhash 0.2.1), 2024-0436 (paste 1.0.15),
+      2024-0384 (instant 0.1.13). tools/gosec (a CI tool, not shipped): GO-2026-6278, gorilla/websocket 1.5.3, fixed
+      only in an untagged commit. raft/requirements.txt and raft/runtime (not installed on west): torch 2.10.0,
+      PYSEC-2026-139 with no fix in any release; its other advisory is ask 44
+    lockout: none
+    step: 7
+    plan: >-
+      osv-poller refreshes the copy daily; rerun vulnmatch after each, and bump as soon as a fixed release is past the
+      7-day cooldown. Replacing pqcrypto-mldsa in zhend with another ML-DSA crate is a change of its own and a new
+      dependency (no other crate in the tree provides ML-DSA). serde_json 1.0.157 (RUSTSEC-2026-0649, -0650) is fixed but inside the
+      cooldown until 2026-12-14 and is not this finding
+    decision: >-
+      Stevie, 2026-12-07 (ask 39): bump what has a fix; the unfixed are tracked here
+
+  - id: FND-050
+    title: >-
+      raft's torch 2.10.0 carries GHSA-rrmf-rvhw-rf47, fixed only in 2.13.0 and later, which are built on CUDA 13
+    verify: >-
+      vulnmatch against /var/lib/unheaded/threat-feeds/osv/PyPI/current no longer reports GHSA-rrmf-rvhw-rf47 for
+      raft/requirements.txt or raft/runtime
+    severity: low
+    class: package
+    opened: 2026-12-08
+    exposure: >-
+      raft/requirements.txt and raft/runtime (hash-locked) pin torch 2.10.0; nothing installs either on west or east
+      (the Zhen venv was retired 2026-12-07, ask 38). Every release with the fix swaps the 15 nvidia-*-cu12 wheels for
+      16 new CUDA 13 names, none in the dependency baseline, while west runs ROCm. torch's PYSEC-2026-139, with no fix
+      in any release, stays in FND-049
+    lockout: none
+    step: 7
+    accepted: {reason: "ask 44, Stevie 2026-12-08: accepted until the Zhen app is installed again", compensating: "raft/runtime is installed nowhere; no process imports torch on west or east", accepted_on: 2026-12-08, until: 2027-03-07}
+    plan: >-
+      before the Zhen app or raft/runtime is installed anywhere again, take torch 2.13+ (with its CUDA 13 set) or a
+      CPU-only torch, whichever Stevie rules then; review this acceptance by its until date
+    decision: >-
+      Stevie, 2026-12-08 (ask 44): accept as a finding until the Zhen app is installed again

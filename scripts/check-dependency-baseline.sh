@@ -29,6 +29,9 @@
 #   scripts/check-dependency-baseline.sh --list     # print the current set
 #   scripts/check-dependency-baseline.sh --update   # rewrite the baseline; refuses additions
 set -uo pipefail
+# Byte order for every sort and comm here: the baseline is written in it, and
+# the host's locale would reorder it on --update (2026-12-07, 26.04).
+export LC_ALL=C
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BASELINE="${DEPENDENCY_BASELINE:-${REPO_ROOT}/docs/policy/dependency-baseline.txt}"

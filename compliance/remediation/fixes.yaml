@@ -576,9 +576,10 @@ fixes:
                 IOSchedulingClass=idle
                 CPUSchedulingPolicy=idle
                 IOWeight=10
-                # Accounted, so the first run's read bytes and CPU time can be measured.
+                # Accounted, so the first run's read bytes can be measured. CPU time is
+                # always accounted on cgroup v2: systemd 259 (Ubuntu 26.04) removed
+                # CPUAccounting= and ignores it.
                 IOAccounting=yes
-                CPUAccounting=yes
                 # The ceiling covers aide itself; GOMEMLIMIT is the wrapper's share.
                 MemoryMax=512M
                 TasksMax=64

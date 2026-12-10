@@ -2,6 +2,7 @@
 // Copyright (c) 2024-2026 Stevie Bellis. All rights reserved.
 
 // Package cmd provides shell completion for THE GAUNTLETS CLI.
+
 package cmd
 
 // NewCompletionCommand creates the completion command.

@@ -17,8 +17,8 @@
 # from the environment; the same rule applies to a bump.
 # shellcheck disable=SC2034  # read by the scripts that source this
 
-OXLINT_VERSION="1.95.0"
-OXLINT_SHA256="7354b50c48a98c9f64efb55adf50e81ab7f0a477f2c5f95b92222dc2db5d213c" # oxlint-x86_64-unknown-linux-musl.tar.gz
+OXLINT_VERSION="1.96.0"
+OXLINT_SHA256="d710abf51b1feef457bf0d91b344337171f0f08fcfce768f7ed06ac2a15c160e" # oxlint-x86_64-unknown-linux-musl.tar.gz
 
 GITLEAKS_VERSION="8.30.1"
 GITLEAKS_SHA256="551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb" # gitleaks_<v>_linux_x64.tar.gz
@@ -29,8 +29,8 @@ SYFT_SHA256="ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b" #
 GRYPE_VERSION="0.122.1"
 GRYPE_SHA256="f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538" # grype_<v>_linux_amd64.tar.gz
 
-COSIGN_VERSION="3.1.5"
-COSIGN_SHA256="912502def4baf810eaf36b210a4f51e1da214f9f6d664e2a9a2154cfc67ee0d6" # cosign-linux-amd64 (bare binary; cosign_checksums.txt)
+COSIGN_VERSION="3.1.6"
+COSIGN_SHA256="318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6" # cosign-linux-amd64 (bare binary; cosign_checksums.txt)
 
 
 BUF_VERSION="1.75.0"

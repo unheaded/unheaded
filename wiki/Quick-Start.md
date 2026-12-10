@@ -44,7 +44,7 @@ Open these in a browser:
 |-----|-----|-------|
 | **Kanban board** | http://localhost:20001 | self-hosting cockpit |
 | **Dashboard** | http://localhost:20000 | metrics + live packet-flow |
-| **Grafana** | http://localhost:3001 | admin / `GRAFANA_ADMIN_PASSWORD` from `.env` |
+| **Grafana** | https://localhost:3001 (the deployment CA, like the fronts) | admin / `GRAFANA_ADMIN_PASSWORD` from `.env` |
 | **Traefik dashboard** | http://localhost:21000 | edge proxy |
 
 Kingdom service APIs (each exposes `/health`):

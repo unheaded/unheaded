@@ -2,7 +2,7 @@
 
 ## What Was Created
 
-**Location**: `/sessions/great-dreamy-ptolemy/mnt/tmp/unheaded/docker/`
+**Location**: `docker/`
 
 ### Core Deliverables
 
@@ -91,17 +91,17 @@ echo "All 5 services built successfully!"
 
 ```bash
 # List all service Dockerfiles
-find /sessions/great-dreamy-ptolemy/mnt/tmp/unheaded/docker/services -name "Dockerfile" | wc -l
+find docker/services -name "Dockerfile" | wc -l
 # Should output: 5
 
 # Verify base Dockerfile
-ls -la /sessions/great-dreamy-ptolemy/mnt/tmp/unheaded/docker/base/Dockerfile.base
+ls -la docker/base/Dockerfile.base
 
 # Check .dockerignore
-cat /sessions/great-dreamy-ptolemy/mnt/tmp/unheaded/docker/services/.dockerignore
+cat docker/services/.dockerignore
 
 # Verify documentation
-ls -la /sessions/great-dreamy-ptolemy/mnt/tmp/unheaded/docker/*.md
+ls -la docker/*.md
 ```
 
 ## Next Steps

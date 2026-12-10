@@ -198,6 +198,18 @@ func cmdUp(g *globals) error {
 		return err
 	}
 	defer c.Close()
+	// ADR-108 addendum 2026-12-07: the verifier budget is per kernel, and a
+	// kernel without one runs no cartridge. Nothing stays pinned on refusal.
+	rel, err := os.ReadFile("/proc/sys/kernel/osrelease")
+	if err == nil {
+		err = cartridge.CheckBudget(strings.TrimSpace(string(rel)), c.Verifier)
+	}
+	if err != nil {
+		if uerr := c.Unpin(); uerr != nil {
+			return fmt.Errorf("%w (and unpin: %v)", err, uerr)
+		}
+		return err
+	}
 	fmt.Printf("interpreter up, pinned under %s (cart_xdp %d, cart_tick %d verifier insns)\n", g.pinDir, c.Verifier["cart_xdp"], c.Verifier["cart_tick"])
 	return nil
 }

@@ -288,9 +288,9 @@ unheaded/
 │   └── timeguru/         # Timeline tracking (Go)
 │
 ├── ebpf/                  # eBPF programs (Rust + Aya)
-│   ├── packet_marker/    # Trace ID injection at XDP
-│   ├── flow_tracker/     # Connection tracking
-│   └── latency_probe/    # RTT measurement
+│   ├── packet-marker/    # Trace ID injection at XDP
+│   ├── flow-tracker/     # Connection tracking
+│   └── latency-probe/    # RTT measurement
 │
 ├── nix/                   # NixOS container definitions
 │   ├── flake.nix         # Top-level flake

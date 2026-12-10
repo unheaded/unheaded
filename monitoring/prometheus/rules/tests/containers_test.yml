@@ -167,8 +167,10 @@ tests:
               description: "Its cpu.max quota is reached in more than a quarter of scheduler periods over 15m: it runs slower than it could."
               runbook_url: "runbooks/observe/host-pressure.yaml"
 
-  # 10. At 97% of its limit for 31m fires; a group with no limit (no
-  # huginn_cgroup_memory_max_bytes) never does.
+  # 10. At 97% of its limit for 31m fires (x: no inactive_file, the
+  # fallback to memory.current; w: 99% less 2% page cache); a group with no
+  # limit (no huginn_cgroup_memory_max_bytes) never does, nor one whose
+  # memory.current is 99% but 20% of it inactive page cache (z).
   - interval: 1m
     input_series:
       - series: 'huginn_cgroup_memory_bytes{job="huginn",host="west",cgroup="system.slice/x.service"}'
@@ -177,6 +179,18 @@ tests:
         values: '100x40'
       - series: 'huginn_cgroup_memory_bytes{job="huginn",host="west",cgroup="system.slice/y.service"}'
         values: '99x40'
+      - series: 'huginn_cgroup_memory_bytes{job="huginn",host="west",cgroup="system.slice/z.service"}'
+        values: '99x40'
+      - series: 'huginn_cgroup_memory_inactive_file_bytes{job="huginn",host="west",cgroup="system.slice/z.service"}'
+        values: '20x40'
+      - series: 'huginn_cgroup_memory_max_bytes{job="huginn",host="west",cgroup="system.slice/z.service"}'
+        values: '100x40'
+      - series: 'huginn_cgroup_memory_bytes{job="huginn",host="west",cgroup="system.slice/w.service"}'
+        values: '99x40'
+      - series: 'huginn_cgroup_memory_inactive_file_bytes{job="huginn",host="west",cgroup="system.slice/w.service"}'
+        values: '2x40'
+      - series: 'huginn_cgroup_memory_max_bytes{job="huginn",host="west",cgroup="system.slice/w.service"}'
+        values: '100x40'
     alert_rule_test:
       - eval_time: 20m
         alertname: ContainerMemoryNearLimit
@@ -184,8 +198,13 @@ tests:
       - eval_time: 35m
         alertname: ContainerMemoryNearLimit
         exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, job: huginn, host: west, cgroup: system.slice/w.service}
+            exp_annotations:
+              summary: "system.slice/w.service on west is over 95% of its memory limit"
+              description: "Its working set (memory.current less inactive page cache) has been within 5% of memory.max for 30 minutes; the next growth is a memory kill."
+              runbook_url: "runbooks/observe/memory-kill.yaml"
           - exp_labels: {severity: warning, urgency: none, job: huginn, host: west, cgroup: system.slice/x.service}
             exp_annotations:
               summary: "system.slice/x.service on west is over 95% of its memory limit"
-              description: "memory.current has been within 5% of memory.max for 30 minutes; the next growth is a memory kill."
+              description: "Its working set (memory.current less inactive page cache) has been within 5% of memory.max for 30 minutes; the next growth is a memory kill."
               runbook_url: "runbooks/observe/memory-kill.yaml"

@@ -26,7 +26,10 @@ import (
 // (raft/zhen_login.py) and fails, naming the fronts and the sums, when they
 // reach the issuer's limits. Four fronts on 2026-11-21 (dashboard-backend,
 // kanban-app, wiki-server, the Zhen app): 2+2+2+3 = 9 and 6+6+6+5 = 23, under
-// the issuer's 10 and 25 (decision pack 2026-11-18, row 28).
+// the issuer's 10 and 25 (decision pack 2026-11-18, row 28). Tyrin made five
+// on 2026-12-07 (2+2+2+2+3 = 11 and 6+6+6+6+5 = 29): the issuer's limits went
+// to 12 and 30, which a host may change in /etc/unheaded/auth/lockout.conf
+// (Stevie, ask 42).
 const (
 	// LoginFailureWindow is how long a failed login counts.
 	LoginFailureWindow = 10 * time.Minute
@@ -42,12 +45,13 @@ const (
 	EnvClientUserLoginFailures = "AUTH_BFF_USER_LOGIN_FAILURES"
 	EnvClientLoginFailures     = "AUTH_BFF_CLIENT_LOGIN_FAILURES"
 	// IssuerPairLockout and IssuerSourceLockout are the built-in issuer's
-	// two lockout limits (cmd/unheaded-auth/lockout.go, where a test holds
-	// these copies equal to them). A front's budgets must each stay under
+	// two default lockout limits (cmd/unheaded-auth/lockout.go, where a test
+	// holds these copies equal to them; a host's lockout.conf may change the
+	// issuer's, and the issuer warns when it lowers them). A front's budgets must each stay under
 	// its limit: one front that alone lets a client reach the issuer's
 	// lock protects nobody, however few other fronts share its host.
-	IssuerPairLockout   = 10
-	IssuerSourceLockout = 25
+	IssuerPairLockout   = 12
+	IssuerSourceLockout = 30
 )
 
 // loginBudgets resolves a Config's two budgets: zero means the default.

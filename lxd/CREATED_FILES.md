@@ -162,7 +162,7 @@ lxd/
 
 ### 1. Deploy Infrastructure
 ```bash
-cd /sessions/great-dreamy-ptolemy/mnt/tmp/unheaded/lxd
+cd lxd
 ./deploy.sh init
 ```
 

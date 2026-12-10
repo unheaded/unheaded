@@ -301,7 +301,6 @@ go cloud.google.com/go
 go cloud.google.com/go/auth
 go cloud.google.com/go/auth/oauth2adapt
 go cloud.google.com/go/compute/metadata
-go github.com/BurntSushi/toml
 go github.com/Masterminds/semver/v3
 go github.com/anthropics/anthropic-sdk-go
 go github.com/aws/aws-sdk-go-v2

@@ -46,7 +46,7 @@ func bffLogin(t *testing.T, h http.Handler, addr, user, password string) int {
 // the backend's address, so nobody else loses their login.
 func TestBFF_OneClientCannotLockOutAUser(t *testing.T) {
 	h := bffIssuer(t)
-	for i := 0; i < 2*maxFailuresPerPair; i++ {
+	for i := 0; i < 2*defaultFailuresPerPair; i++ {
 		bffLogin(t, h, "192.0.2.7:4000", "dev", "wrong")
 	}
 	if got := bffLogin(t, h, "192.0.2.8:4000", "dev", "correct horse battery"); got != http.StatusOK {
@@ -56,7 +56,7 @@ func TestBFF_OneClientCannotLockOutAUser(t *testing.T) {
 
 func TestBFF_OneClientCannotLockOutEveryone(t *testing.T) {
 	h := bffIssuer(t)
-	for i := 0; i < 2*maxFailuresPerSource; i++ {
+	for i := 0; i < 2*defaultFailuresPerSource; i++ {
 		bffLogin(t, h, "192.0.2.7:4000", fmt.Sprintf("nobody-%d", i), "wrong")
 	}
 	if got := bffLogin(t, h, "192.0.2.8:4000", "dev", "correct horse battery"); got != http.StatusOK {

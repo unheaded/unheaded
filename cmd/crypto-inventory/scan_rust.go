@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/BurntSushi/toml"
+	"unheaded/pkg/cargotoml"
 )
 
 // Asset kinds the Rust scanner emits.
@@ -177,17 +177,8 @@ func scanCargoLock(t *Tree, rel string) ([]Asset, string, error) {
 	if err != nil {
 		return nil, "", fmt.Errorf("read %s: %w", rel, err)
 	}
-	var lock struct {
-		Package []struct {
-			Name    string `toml:"name"`
-			Version string `toml:"version"`
-		} `toml:"package"`
-	}
-	if _, err := toml.Decode(string(data), &lock); err != nil {
-		return nil, "", fmt.Errorf("parse %s: %w", rel, err)
-	}
 	have := map[string]string{}
-	for _, p := range lock.Package {
+	for _, p := range cargotoml.Lock(cargotoml.Lines(data)) {
 		// Several versions of one crate can coexist; keep the highest.
 		if prev, ok := have[p.Name]; !ok || versionLess(prev, p.Version) {
 			have[p.Name] = p.Version
@@ -269,33 +260,20 @@ func loadCrates(t *Tree) ([]*crate, error) {
 	return out, nil
 }
 
-// parseCargoDeps reads [dependencies] (not dev-/build-dependencies).
+// parseCargoDeps reads [dependencies] (not dev-/build-dependencies, not
+// target-specific tables), with pkg/cargotoml. A line it cannot read fails
+// the scan rather than leaving a dependency out of the inventory.
 func parseCargoDeps(data []byte) (map[string]cargoDep, error) {
-	var m struct {
-		Dependencies map[string]any `toml:"dependencies"`
-	}
-	if _, err := toml.Decode(string(data), &m); err != nil {
-		return nil, err
+	all, warns := cargotoml.Dependencies(cargotoml.Lines(data))
+	if len(warns) > 0 {
+		return nil, fmt.Errorf("line %d: %s", warns[0].Line, warns[0].Msg)
 	}
 	deps := map[string]cargoDep{}
-	for name, v := range m.Dependencies {
-		d := cargoDep{defaultFeatures: true}
-		if tbl, ok := v.(map[string]any); ok {
-			if df, ok := tbl["default-features"].(bool); ok {
-				d.defaultFeatures = df
-			}
-			if opt, ok := tbl["optional"].(bool); ok {
-				d.optional = opt
-			}
-			if fs, ok := tbl["features"].([]any); ok {
-				for _, f := range fs {
-					if s, ok := f.(string); ok {
-						d.features = append(d.features, s)
-					}
-				}
-			}
+	for _, d := range all {
+		if d.Table != "dependencies" || d.Target != "" {
+			continue
 		}
-		deps[name] = d
+		deps[d.Name] = cargoDep{features: d.Features, defaultFeatures: d.DefaultFeatures, optional: d.Optional}
 	}
 	return deps, nil
 }

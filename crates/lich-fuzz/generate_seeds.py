@@ -19,6 +19,9 @@ import random
 import struct
 from pathlib import Path
 
+# The tracked corpus beside this script (crates/lich-fuzz/seeds/<campaign>).
+SEEDS_DIR = Path(__file__).resolve().parent / 'seeds'
+
 
 def ensure_dir(path):
     """Create directory if it doesn't exist."""
@@ -40,7 +43,7 @@ def generate_lich_007_seeds():
     Generate 20 seed corpus files for MBC bytecode fuzzer.
     Each instruction is 4 bytes. Seeds vary from 1 to 16 instructions.
     """
-    seed_dir = Path('/sessions/hopeful-kind-lovelace/mnt/tmp/unheaded/ebpf/fuzz/seeds/lich_007_mbc')
+    seed_dir = SEEDS_DIR / 'lich_007_mbc'
     ensure_dir(seed_dir)
 
     seeds = []
@@ -140,7 +143,7 @@ def generate_lich_008_seeds():
     Format: [op_type:1][cache_line:4][data:N]
     op_type: 0=read, 1=write, 2=CAS
     """
-    seed_dir = Path('/sessions/hopeful-kind-lovelace/mnt/tmp/unheaded/ebpf/fuzz/seeds/lich_008_wotan_cache')
+    seed_dir = SEEDS_DIR / 'lich_008_wotan_cache'
     ensure_dir(seed_dir)
 
     seeds = []
@@ -277,7 +280,7 @@ def generate_lich_009_seeds():
     Each seed is one or more IPv4 5-tuples: [src_ip:4][dst_ip:4][src_port:2][dst_port:2][proto:1][pad:3]
     Total 16 bytes per 5-tuple.
     """
-    seed_dir = Path('/sessions/hopeful-kind-lovelace/mnt/tmp/unheaded/ebpf/fuzz/seeds/lich_009_flow_collision')
+    seed_dir = SEEDS_DIR / 'lich_009_flow_collision'
     ensure_dir(seed_dir)
 
     seeds = []
@@ -439,7 +442,7 @@ def generate_lich_010_seeds():
     Each Anamnesis event is 32 bytes:
     [timestamp_ns:8][event_type:1][hop_index:1][reserved:2][monad_before:20]
     """
-    seed_dir = Path('/sessions/hopeful-kind-lovelace/mnt/tmp/unheaded/ebpf/fuzz/seeds/lich_010_wal_integrity')
+    seed_dir = SEEDS_DIR / 'lich_010_wal_integrity'
     ensure_dir(seed_dir)
 
     seeds = []

@@ -150,3 +150,18 @@ groups:
           summary: "An audit line could not be written (NIST AU-5)"
           description: "{{ $labels.job }} failed to write an audit line in the last 15m (unheaded_auth_audit_write_failures_total): disk, pipe or journal"
           runbook_url: "runbooks/security/security-audit.yaml"
+
+      # Kingdom audit 2026-12-02 (KA-06): east's dashboard, board and Cuirass
+      # ran with AUTH_ENABLED unset, every route open, and nothing showed it.
+      # pkg/auth sets unheaded_auth_enabled{service} when a service builds its
+      # auth; 0 is a service whose every route is open.
+      - alert: ServiceAuthDisabled
+        expr: min by (job, instance, service) (unheaded_auth_enabled) == 0
+        for: 15m
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "{{ $labels.service }} on {{ $labels.instance }} runs with auth off"
+          description: "unheaded_auth_enabled is 0: AUTH_ENABLED is not true for {{ $labels.service }} ({{ $labels.job }}), so every route is open to whoever reaches it and the canary guard is off. Set AUTH_ENABLED=true with its keys (wiki/Service-Auth.md)."
+          runbook_url: "wiki/Service-Auth.md"

@@ -107,7 +107,7 @@ cmd/upc-cartridgectl/prepare.go 2
 cmd/upc-cartridgectl/registry.go 2
 cmd/upc-cartridgectl/trace_linux.go 2
 cmd/upc-tty-bridge/unix.go 1
-cmd/vulnmatch/main.go 2
+cmd/vulnmatch/main.go 1
 cmd/well-retention/main.go 2
 cmd/well-retention/metrics.go 4
 cmd/wiki-server/main.go 1

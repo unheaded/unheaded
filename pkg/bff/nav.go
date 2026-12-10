@@ -29,9 +29,10 @@ type NavApp struct {
 	Port   int    `json:"port"`
 }
 
-// grafanaPort is where docker-compose.yml publishes Grafana. It is third
-// party and speaks plain HTTP until ADR-114's gate (N8) sits in front of it;
-// it is not in pkg/ports, which registers the Kingdom's own listeners.
+// grafanaPort is where docker-compose.yml publishes Grafana, over TLS since
+// 2026-12-04 (Stevie, ask 15: its login crossed the LAN in clear) with its
+// own certificate from scripts/gen-dev-certs.sh. Third party, so it is not
+// in pkg/ports, which registers the Kingdom's own listeners.
 const grafanaPort = 3001
 
 // KingdomNav is the menu, in the order the pages show it. The Zhenai entry
@@ -42,7 +43,7 @@ func KingdomNav() []NavApp {
 	s := pqtls.Scheme()
 	apps := []NavApp{
 		{ID: "dashboard", Name: "Dashboard", Scheme: s, Port: ports.DashboardBackend},
-		{ID: "grafana", Name: "Grafana", Scheme: "http", Port: grafanaPort},
+		{ID: "grafana", Name: "Grafana", Scheme: "https", Port: grafanaPort},
 		{ID: "kanban", Name: "Kanban", Scheme: s, Port: ports.KanbanApp},
 		{ID: "wiki", Name: "Wiki", Scheme: s, Port: ports.WikiServer},
 	}

@@ -9,6 +9,7 @@
 // This file is platform-independent — it does not use any Linux-specific
 // syscalls.  The Linux-specific ring buffer opening is in
 // anamnesis_reader_linux.go.
+
 package ebpf
 
 import (

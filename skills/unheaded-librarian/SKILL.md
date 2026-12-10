@@ -147,7 +147,7 @@ Attribution entries include: Package name, License, Copyright holder, URL, and u
 
 ### Layer 8: references/ mirrors (The Triple Format)
 
-**Location**: `references/timeline.json`, `references/timeline.yaml`, `references/timeline.toml`
+**Location**: `references/timeline.json`, `references/timeline.yaml`
 **Purpose**: Machine-readable mirrors of timeline.md
 **Format**: JSON, YAML, TOML — auto-synced from MD source
 **Update when**: Any timeline.md change (but usually handled by Timeguru service, not Librarian)

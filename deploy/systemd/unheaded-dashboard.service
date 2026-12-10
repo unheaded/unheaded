@@ -9,7 +9,9 @@ Description=Unheaded dashboard — metrics and WebSocket backend
 Documentation=https://github.com/unheaded/unheaded/tree/main/cmd/dashboard-backend
 After=network-online.target unheaded-wotan.service
 Wants=network-online.target
-Requires=unheaded-wotan.service
+# No Requires or Wants on unheaded-wotan (S-EAST-AUTH, 2026-12-07): the
+# service retries Wotan in the background, and either one would start a host's
+# broken or absent Wotan with it (east). After= still orders them at boot.
 # ADR-147 (SS3): it keeps restarting through the 15-minute boot window
 # (180 starts x RestartSec 5s), then stays failed and UnitFailed mails,
 # instead of restarting for ever (review 2026-11-15: 10 starts gave up

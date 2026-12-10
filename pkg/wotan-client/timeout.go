@@ -6,6 +6,7 @@
 // PublishWithTimeout wraps PublishWithAck with an explicit per-message
 // deadline. If delivery (including all retries) does not complete within
 // the timeout, the publish is cancelled and an error returned.
+
 package wotanClient
 
 import (

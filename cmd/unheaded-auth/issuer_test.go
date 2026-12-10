@@ -302,14 +302,14 @@ func TestLockout(t *testing.T) {
 	h := iss.Handler()
 	bad := `{"username":"dev","password":"nope"}`
 	good := `{"username":"dev","password":"correct horse battery"}`
-	for i := 1; i <= maxFailuresPerPair; i++ {
+	for i := 1; i <= defaultFailuresPerPair; i++ {
 		if w := loginFrom(h, "10.0.0.1", bad); w.Code != 401 {
 			t.Fatalf("failure %d: status %d, want 401", i, w.Code)
 		}
 	}
 	w := loginFrom(h, "10.0.0.1", good)
 	if w.Code != 429 {
-		t.Fatalf("attempt %d: status %d, want 429", maxFailuresPerPair+1, w.Code)
+		t.Fatalf("attempt %d: status %d, want 429", defaultFailuresPerPair+1, w.Code)
 	}
 	if w.Header().Get("Retry-After") == "" {
 		t.Error("429 without Retry-After")
@@ -337,7 +337,7 @@ func TestLockoutPerSourceAcrossUsers(t *testing.T) {
 	}
 	h := iss.Handler()
 	locked := false
-	for i := 0; i < maxFailuresPerSource+1; i++ {
+	for i := 0; i < defaultFailuresPerSource+1; i++ {
 		body := `{"username":"user` + string(rune('a'+i%26)) + string(rune('a'+i/26)) + `","password":"x"}`
 		if w := loginFrom(h, "10.0.0.9", body); w.Code == 429 {
 			locked = true
@@ -345,7 +345,7 @@ func TestLockoutPerSourceAcrossUsers(t *testing.T) {
 		}
 	}
 	if !locked {
-		t.Errorf("no 429 after %d failures from one address", maxFailuresPerSource+1)
+		t.Errorf("no 429 after %d failures from one address", defaultFailuresPerSource+1)
 	}
 }
 
@@ -484,7 +484,7 @@ func TestLockout_ConcurrentAttemptsCannotOutrunIt(t *testing.T) {
 	for i := 0; i < cap(iss.hashSlots); i++ {
 		iss.hashSlots <- struct{}{} // every attempt waits here, past the lockout check
 	}
-	const burst = 3 * maxFailuresPerPair
+	const burst = 3 * defaultFailuresPerPair
 	codes := make(chan int, burst)
 	for i := 0; i < burst; i++ {
 		go func() { codes <- loginFrom(h, "10.0.0.1", `{"username":"dev","password":"nope"}`).Code }()
@@ -499,8 +499,8 @@ func TestLockout_ConcurrentAttemptsCannotOutrunIt(t *testing.T) {
 			guesses++
 		}
 	}
-	if guesses > maxFailuresPerPair {
-		t.Fatalf("%d guesses checked in one burst, lockout allows %d", guesses, maxFailuresPerPair)
+	if guesses > defaultFailuresPerPair {
+		t.Fatalf("%d guesses checked in one burst, lockout allows %d", guesses, defaultFailuresPerPair)
 	}
 }
 
@@ -512,7 +512,7 @@ func TestLockout_GoodLoginsDoNotCount(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := iss.Handler()
-	for i := 0; i < 2*maxFailuresPerSource; i++ {
+	for i := 0; i < 2*defaultFailuresPerSource; i++ {
 		if w := loginFrom(h, "10.0.0.1", `{"username":"dev","password":"correct horse battery"}`); w.Code != http.StatusOK {
 			t.Fatalf("login %d = %d, want 200", i+1, w.Code)
 		}
@@ -527,7 +527,7 @@ func TestLockout_GoodLoginKeepsTheSourceCount(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := iss.Handler()
-	for i := 0; i < maxFailuresPerSource-1; i++ {
+	for i := 0; i < defaultFailuresPerSource-1; i++ {
 		loginFrom(h, "10.0.0.1", `{"username":"nobody`+string(rune('a'+i))+`","password":"x"}`)
 	}
 	if w := loginFrom(h, "10.0.0.1", `{"username":"dev","password":"correct horse battery"}`); w.Code != http.StatusOK {

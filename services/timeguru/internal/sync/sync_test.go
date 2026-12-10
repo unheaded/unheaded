@@ -95,35 +95,6 @@ func TestEncodeJSON(t *testing.T) {
 	}
 }
 
-func TestEncodeTOML(t *testing.T) {
-	tl := testTimeline()
-	data, err := Encode(tl, FormatTOML)
-	if err != nil {
-		t.Fatalf("Encode TOML: %v", err)
-	}
-	if len(data) == 0 {
-		t.Fatal("empty TOML output")
-	}
-
-	// Round-trip
-	decoded, err := Decode(data, FormatTOML)
-	if err != nil {
-		t.Fatalf("Decode TOML: %v", err)
-	}
-	if decoded.Version != tl.Version {
-		t.Errorf("version mismatch: got %q, want %q", decoded.Version, tl.Version)
-	}
-	if decoded.Status != tl.Status {
-		t.Errorf("status mismatch: got %q, want %q", decoded.Status, tl.Status)
-	}
-	if len(decoded.Milestones) != len(tl.Milestones) {
-		t.Errorf("milestones count mismatch: got %d, want %d", len(decoded.Milestones), len(tl.Milestones))
-	}
-	if decoded.Milestones[1].Owner != "Agent 5" {
-		t.Errorf("owner mismatch: got %q, want %q", decoded.Milestones[1].Owner, "Agent 5")
-	}
-}
-
 func TestEncodeYAML(t *testing.T) {
 	tl := testTimeline()
 	data, err := Encode(tl, FormatYAML)
@@ -198,13 +169,6 @@ func TestDecodeJSON_Invalid(t *testing.T) {
 	}
 }
 
-func TestDecodeTOML_Invalid(t *testing.T) {
-	_, err := Decode([]byte("[[[ not toml"), FormatTOML)
-	if err == nil {
-		t.Fatal("expected error for invalid TOML")
-	}
-}
-
 func TestDecodeYAML_Invalid(t *testing.T) {
 	_, err := Decode([]byte(":\n  :\n    : [invalid"), FormatYAML)
 	if err == nil {
@@ -239,7 +203,7 @@ func TestDetectFormat(t *testing.T) {
 		wantErr  bool
 	}{
 		{"timeline.json", FormatJSON, false},
-		{"timeline.toml", FormatTOML, false},
+		{"timeline.toml", "", true}, // dropped 2026-12-07
 		{"timeline.yaml", FormatYAML, false},
 		{"timeline.yml", FormatYAML, false},
 		{"timeline.md", FormatMarkdown, false},
@@ -269,7 +233,7 @@ func TestDetectFormat(t *testing.T) {
 // SYNCER TESTS
 // ============================================================================
 
-// TestSyncerDefaultFormats — default Sync writes JSON/TOML/YAML but
+// TestSyncerDefaultFormats — default Sync writes JSON/YAML but
 // NOT Markdown. Markdown is the source of truth (per CLAUDE.md triple-
 // mirror strategy and kanban: debt-timeline-sync 2026-05-04); the
 // encoder would otherwise overwrite Stevie's hand-edited timeline.md
@@ -295,8 +259,8 @@ func TestSyncerDefaultFormats(t *testing.T) {
 		}
 	}
 
-	if len(result.FilesWritten) != 3 {
-		t.Fatalf("expected 3 files written (JSON/TOML/YAML; Markdown excluded by default), got %d", len(result.FilesWritten))
+	if len(result.FilesWritten) != 2 {
+		t.Fatalf("expected 2 files written (JSON/YAML; Markdown excluded by default), got %d", len(result.FilesWritten))
 	}
 
 	// Regression guard: timeline.md MUST NOT exist after a default Sync.
@@ -306,7 +270,7 @@ func TestSyncerDefaultFormats(t *testing.T) {
 	}
 
 	// Verify files exist and have content
-	expected := []string{"timeline.json", "timeline.toml", "timeline.yaml"}
+	expected := []string{"timeline.json", "timeline.yaml"}
 	for _, name := range expected {
 		path := filepath.Join(dir, name)
 		info, err := os.Stat(path)
@@ -329,27 +293,27 @@ func TestSyncerDefaultFormats(t *testing.T) {
 		t.Errorf("version from synced file: got %q, want %q", decoded.Version, "1.0.0")
 	}
 
-	// Verify TOML round-trip from file
-	tomlData, _ := os.ReadFile(filepath.Join(dir, "timeline.toml"))
-	decoded, err = Decode(tomlData, FormatTOML)
+	// Verify YAML round-trip from file
+	yamlData, _ := os.ReadFile(filepath.Join(dir, "timeline.yaml"))
+	decoded, err = Decode(yamlData, FormatYAML)
 	if err != nil {
-		t.Fatalf("decode synced TOML: %v", err)
+		t.Fatalf("decode synced YAML: %v", err)
 	}
 	if len(decoded.Milestones) != 3 {
-		t.Errorf("milestones from synced TOML: got %d, want 3", len(decoded.Milestones))
+		t.Errorf("milestones from synced YAML: got %d, want 3", len(decoded.Milestones))
 	}
 }
 
 func TestSyncerSelectiveFormats(t *testing.T) {
 	dir := t.TempDir()
-	s, err := NewSyncer(dir, FormatJSON, FormatTOML)
+	s, err := NewSyncer(dir, FormatJSON)
 	if err != nil {
 		t.Fatalf("NewSyncer: %v", err)
 	}
 
 	result := s.Sync(testTimeline())
-	if len(result.FilesWritten) != 2 {
-		t.Fatalf("expected 2 files, got %d", len(result.FilesWritten))
+	if len(result.FilesWritten) != 1 {
+		t.Fatalf("expected 1 file, got %d", len(result.FilesWritten))
 	}
 
 	// YAML and MD should NOT exist
@@ -390,10 +354,6 @@ func TestCrossFormatConsistency(t *testing.T) {
 	if err != nil {
 		t.Fatalf("JSON encode: %v", err)
 	}
-	tomlData, err := Encode(tl, FormatTOML)
-	if err != nil {
-		t.Fatalf("TOML encode: %v", err)
-	}
 	yamlData, err := Encode(tl, FormatYAML)
 	if err != nil {
 		t.Fatalf("YAML encode: %v", err)
@@ -401,13 +361,11 @@ func TestCrossFormatConsistency(t *testing.T) {
 
 	// Decode all
 	fromJSON, _ := Decode(jsonData, FormatJSON)
-	fromTOML, _ := Decode(tomlData, FormatTOML)
 	fromYAML, _ := Decode(yamlData, FormatYAML)
 
 	// All should agree on key fields
 	sources := map[string]*timeline.Timeline{
 		"JSON": fromJSON,
-		"TOML": fromTOML,
 		"YAML": fromYAML,
 	}
 

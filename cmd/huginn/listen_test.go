@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -199,6 +200,23 @@ func TestCheckListen_TakesNamedAddresses(t *testing.T) {
 	} {
 		if err := checkListen(list); err != nil {
 			t.Errorf("list %q: %v", list, err)
+		}
+	}
+}
+
+// Kingdom audit 2026-12-02 (KA-03): huginn served http.DefaultServeMux, and
+// pkg/httputil links net/http/pprof, whose init registers /debug/pprof there:
+// heap, goroutine and CPU profiles on every address huginn listens on (east's
+// P2P link and the overlay among them), with or without -pprof. Its routes
+// are on its own mux, and pprof is not one of them.
+func TestMux_NoPprof(t *testing.T) {
+	mux := newMux(func(string) any { return map[string]string{} }, "west", func() string { return "x 1\n" })
+	for path, want := range map[string]int{"/health": 200, "/metrics": 200, "/host-summary": 200,
+		"/debug/pprof/": 404, "/debug/pprof/cmdline": 404, "/debug/pprof/profile": 404, "/debug/vars": 404} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if rec.Code != want {
+			t.Errorf("%s: %d, want %d", path, rec.Code, want)
 		}
 	}
 }

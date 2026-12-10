@@ -7,7 +7,7 @@ Only an SLO burning its error budget notifies anyone (ADR-100). Everything else 
 `observability/alerting/policy.yaml` decides what reaches a human:
 
 - **SLOs**: each has a name, an objective (99.5% or 99% over 28 days), whether it can page, and a `good` expression that is 1 when the service is fine this minute. A missing series counts as bad.
-- **mailer**: `mode` (`dry-run` or `send`), `delivery` (`digest` or `immediate`), `immediate` (alerts mailed at once whatever `delivery` says), `max_per_day` (hard cap, 6), `max_per_hour` (3), `run_days` (raised caps on listed dates), `digest_at` (09:00) and `timezone` (America/Chicago).
+- **mailer**: `mode` (`dry-run` or `send`), `delivery` (`digest` or `immediate`), `immediate` (alerts mailed at once whatever `delivery` says), `immediate_key_labels` and `immediate_key_window` (an immediate page is told apart by these labels as well as its name, and one key is mailed at most once per window: `[host, decoy, service]` and `1h`, so a second decoy touched while the first one's page fires is mailed, the same decoy again within the hour is not; ADR-154 D8, KA-10), `max_per_day` (hard cap, 6), `max_per_hour` (3), `run_days` (raised caps on listed dates), `digest_at` (09:00) and `timezone` (America/Chicago).
 - **boot**: `state_max_age` (5m), for the digest's line about a boot of the host ([A boot of the host](#a-boot-of-the-host)).
 - **page** timing, and **promote**: cause alerts that should notify anyway. Keep it short; each entry needs a reason. Today: `HeartbeatMissing` (page), `TraceCollectorDown` and `SSHLoginNewSource` (ticket).
 
@@ -332,6 +332,7 @@ Before ADR-147 no alert read a resource, a stopped container or the monitoring p
 |---|---|---|---|
 | HealthSweepNotSucceeding | `schedules.yml` | the platform's health sweep has not succeeded for over a day (30m) | ticket |
 | IOCAuditNotSucceeding | `schedules.yml` | the IOC audit has not succeeded for over 3 days (30m) | ticket |
+| OSVFeedStale | `threat-feeds.yml` | osv-poller has not succeeded for over 3 days (30m) | none |
 | ModuleListenerPublic | `modules.yml` | a module listens where the public side can reach it (1m) | page |
 | ModuleListenerGuardNotRunning | `modules.yml` | the listener guard has not run for over 30 minutes (10m) | ticket |
 | ZhenBackupStale | `modules/zhen/prometheus/rules/zhen.yml` | Zhen's database has had no set for over a day (30m) | ticket |

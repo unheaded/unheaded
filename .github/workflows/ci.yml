@@ -235,6 +235,15 @@ jobs:
             --ignore unheaded \
             --ignore modernc.org/mathutil
 
+      # Tyrin (ADR-113): exit 1 when the tree uses something whose verdict is
+      # cut. Warn only until those are gone (Stevie 2026-12-07, ask 33); then
+      # drop the "||" and it gates. Verdicts: the 2026-11-15 audit built into
+      # the binary, as the Well is not reachable from CI.
+      - name: Third-party verdicts (warn only)
+        run: |
+          go run ./cmd/tyrin check -root . \
+            || echo "::warning title=Tyrin::the tree uses a dependency whose verdict is cut (see the log above)"
+
   ci-gate:
     name: CI Gate
     runs-on: ubuntu-latest

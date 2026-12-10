@@ -103,7 +103,7 @@ sysctl net.ipv6.conf.all.forwarding
 ### Pre-Deployment Checklist
 
 ```bash
-cd /sessions/great-dreamy-ptolemy/mnt/tmp/unheaded/docker
+cd docker
 make preflight
 ```
 
@@ -120,7 +120,7 @@ Verifies:
 ### 1. Build All Images
 
 ```bash
-cd /sessions/great-dreamy-ptolemy/mnt/tmp/unheaded/docker
+cd docker
 
 # Build all 5 service images under services/
 make build
@@ -264,7 +264,7 @@ make clean                          # Remove all images (careful!)
 
 ```bash
 # Build vLLM/ROCm
-cd /sessions/great-dreamy-ptolemy/mnt/tmp/unheaded/docker/vllm-rocm
+cd docker/vllm-rocm
 docker build \
   --build-arg ROCM_VERSION=6.1.3 \
   --build-arg VLLM_VERSION=0.4.3 \
@@ -272,7 +272,7 @@ docker build \
   .
 
 # Build individual service
-cd /sessions/great-dreamy-ptolemy/mnt/tmp/unheaded/docker
+cd docker
 docker build \
   --build-arg VERSION=dev \
   --build-arg SERVICE=protocol-api \

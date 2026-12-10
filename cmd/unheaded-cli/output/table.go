@@ -2,6 +2,7 @@
 // Copyright (c) 2024-2026 Stevie Bellis. All rights reserved.
 
 // Package output provides table rendering for THE GAUNTLETS CLI.
+
 package output
 
 import (

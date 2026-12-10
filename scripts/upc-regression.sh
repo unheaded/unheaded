@@ -14,7 +14,8 @@
 #
 # Prints all three verifier budgets. Exit 0 iff everything green (CI-gateable).
 #   3. (S5, ADR-108) the cartridge object cartridge-ebpf loads with each of
-#      cart_xdp / cart_tick <= 500,000 processed insns, and its root-gated
+#      cart_xdp / cart_tick within the running kernel's budget
+#      (pkg/cartridge/verifier-budget.tsv; none on a kernel without a row), and its root-gated
 #      pkg/cartridge tests pass.
 # Requires passwordless sudo (netns + XDP). Every live boot passes
 # UPC_DEMO_MODE=1 inside sudo (sudo resets the environment; upc-bootctl refuses
@@ -636,11 +637,17 @@ else
   CT="$(mktemp)"
   if ( cd "$ROOT" && go test -c -o "$CT" ./pkg/cartridge/ ) >/dev/null 2>&1; then
     COUT="$(cd "$ROOT/pkg/cartridge" && sudo "$CT" -test.v 2>&1)"
+    # The budget is per kernel (ADR-108 addendum 2026-12-07); a kernel with
+    # no row in pkg/cartridge/verifier-budget.tsv holds cartridges: fail.
+    KMM="$(uname -r | grep -oE '^[0-9]+\.[0-9]+')"
     for prog in cart_xdp cart_tick; do
+      col=2; [ "$prog" = cart_tick ] && col=3
+      b="$(awk -F'\t' -v k="$KMM" -v c="$col" '!/^#/ && $1 == k {print $c}' "$ROOT/pkg/cartridge/verifier-budget.tsv")"
       n="$(grep -aoE "VERIFIER $prog processed [0-9]+" <<<"$COUT" | grep -oE '[0-9]+$')"
       if [ -z "$n" ]; then fail "cartridge $prog: no verifier count"
-      elif [ "$n" -le 500000 ]; then pass "cartridge $prog verifier $n insns (<= 500,000)"
-      else fail "cartridge $prog verifier $n insns (> 500,000)"; fi
+      elif [ -z "$b" ]; then fail "cartridge $prog verifier $n insns: no budget for kernel $KMM (pkg/cartridge/verifier-budget.tsv), cartridges held"
+      elif [ "$n" -le "$b" ]; then pass "cartridge $prog verifier $n insns (<= $b on $KMM)"
+      else fail "cartridge $prog verifier $n insns (> $b on $KMM)"; fi
     done
     if grep -aq '^PASS$' <<<"$COUT" && ! grep -aq -- '--- FAIL' <<<"$COUT"; then
       pass "pkg/cartridge root tests ($(grep -ac -- '--- PASS' <<<"$COUT") passed)"

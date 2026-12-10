@@ -38,6 +38,12 @@ mailer:
   # 2026-11-17 (Stevie): "cap it to 1 digest email per day ... it's a lab, my
   # email doesn't need the noise". To get pages by mail again: immediate.
   delivery: digest
+  # webhook_token_file: Alertmanager's bearer token for the mailer, as its
+  # container sees it (volume alert_webhook, made by volume-init; the mailer
+  # reads its own copy from WEBHOOK_TOKEN_FILE). Kingdom audit 2026-12-02,
+  # KA-05: without it anyone who reached the mailer could page, ticket, mark
+  # the pipeline seen and move alerts.critical.
+  webhook_token_file: /run/alert-webhook/alertmanager.token
   # Mailed at once whatever delivery says: an intrusion or an indicator of
   # compromise from an IDS or IPS (Stevie, 2026-11-17): the tripwire, ADR-153. An
   # entry must be promoted below with urgency: page; it counts against the
@@ -45,6 +51,14 @@ mailer:
   # its own immediate_group_wait (default 10s) and immediate_group_interval
   # (default 1m): one mail per burst.
   immediate: [HoneypotTouched, HoneypotCredentialTried, EastTrafficUnexpected, TrafficWatchBlind, DecoyBaitTaken, DecoyBaitRead, CanaryKeyUsed, ZhenApprovalRefused]
+  # An immediate page is told apart by these labels as well as its name, and
+  # one key is mailed at most once per window (ADR-154 D8 "one page per source
+  # and hour"; Kingdom audit KA-10, Stevie 2026-12-07). Labels never carry an
+  # address, so "source" is the decoy, the host and the service the canary was
+  # shown to. Absent: by alert name only, so a second decoy touched while the
+  # first one's page fires was not mailed.
+  immediate_key_labels: [host, decoy, service]
+  immediate_key_window: 1h
   # Hard cap across everything, per calendar day in timezone. The last
   # allowed mail says so; past it nothing is sent until midnight, and the
   # next digest counts what was held back.
@@ -118,6 +132,10 @@ planned_stop:
 #     reason: why the SLOs miss it
 #     snooze_until: "12-01-2026"        # optional, with snooze_reason (above)
 promote:
+  - alert: ServiceAuthDisabled
+    urgency: ticket
+    reason: >-
+      A service with every route open; no SLO burns for it (Kingdom audit 2026-12-02, KA-06).
   - alert: HoneypotTouched
     urgency: page
     reason: >-

@@ -45,3 +45,18 @@ groups:
           summary: "kev-poller on {{ $labels.instance }} is not answering /metrics"
           description: "ADR-055 requires it always on; systemctl status unheaded-kev-poller"
           runbook_url: "runbooks/security/kev-feed-stale.yaml"
+
+      # osv-poller (Stevie 2026-12-07, ask 31) pulls OSV's dumps daily and
+      # keeps the copy in place when a pull fails; its textfile says when it
+      # last succeeded. Three days is two missed runs and a third late.
+      - alert: OSVFeedStale
+        expr: |
+          time() - max by (host, schedule) (unheaded_schedule_last_success_timestamp_seconds{schedule="osv-poller"}) > 3 * 86400
+        for: 30m
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "OSV's advisories on {{ $labels.host }} not refreshed for over 3 days"
+          description: "Every osv-poller run since then failed or none ran; Tyrin and vulnmatch match against the copy in place. unheaded_osv_pull_ok says which ecosystem failed; journalctl -u unheaded-osv-poller has why"
+          runbook_url: "wiki/Service-OSV-Poller.md"

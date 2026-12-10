@@ -61,7 +61,7 @@ ARGS=(-out "$CERT_DIR" -ttl "$CERT_VALIDITY" -layout per-service -reuse-ca)
 
 # As root: each service directory and key to its compose uid; the CLI's and
 # the CA's to whoever ran sudo. Compose names map to uids through the
-# `user:` lines of docker-compose.yml.
+# `user:` lines of docker-compose.yml, built or pulled (Grafana is pulled).
 if [[ $IS_ROOT -eq 1 ]]; then
 	owner_sudo="${SUDO_UID:?run with sudo, not as root directly (SUDO_UID owns the CA and CLI material)}:${SUDO_GID:?}"
 	chown "$owner_sudo" "$CERT_DIR" "$CERT_DIR/ca.pem" "$CERT_DIR/ca-key.pem"
@@ -69,7 +69,7 @@ if [[ $IS_ROOT -eq 1 ]]; then
 import sys, yaml
 doc = yaml.safe_load(open(sys.argv[1]))
 for name, svc in sorted(doc["services"].items()):
-    if "build" in svc and svc.get("user"):
+    if svc.get("user"):
         print(name, str(svc["user"]).split(":")[0])
 PY
 	for dir in "$CERT_DIR"/*/; do

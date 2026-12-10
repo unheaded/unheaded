@@ -9,22 +9,18 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yuin/goldmark/text"
+	"unheaded/pkg/markdown"
 )
 
 // renderSheet renders src as the sheet shell/<x> would be, with known as
 // the listing.
 func renderSheet(t *testing.T, src string, known func(category, name string) bool) string {
 	t.Helper()
-	ws, err := NewWikiServer(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
 	data := []byte(src)
-	doc := ws.md.Parser().Parse(text.NewReader(data))
+	doc := markdown.Parse(data)
 	rewriteSheetLinks(doc, "shell", known)
 	var buf bytes.Buffer
-	if err := ws.md.Renderer().Render(&buf, data, doc); err != nil {
+	if err := markdown.Render(&buf, doc); err != nil {
 		t.Fatal(err)
 	}
 	return buf.String()
@@ -107,16 +103,12 @@ func TestSheetLinks_NoListing(t *testing.T) {
 // rewriting at all.
 func TestSheetLinks_OddCategory(t *testing.T) {
 	t.Parallel()
-	ws, err := NewWikiServer(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
 	data := []byte("[t](tmux.md) [gone](nosuch.md)\n")
 	for _, category := range []string{"a/b", "", "..", "."} {
-		doc := ws.md.Parser().Parse(text.NewReader(data))
+		doc := markdown.Parse(data)
 		rewriteSheetLinks(doc, category, func(string, string) bool { return true })
 		var buf bytes.Buffer
-		if err := ws.md.Renderer().Render(&buf, data, doc); err != nil {
+		if err := markdown.Render(&buf, doc); err != nil {
 			t.Fatal(err)
 		}
 		if got := buf.String(); !strings.Contains(got, `<a href="tmux.md">t</a>`) || !strings.Contains(got, `<a href="nosuch.md">gone</a>`) {
