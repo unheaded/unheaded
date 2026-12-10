@@ -54,6 +54,7 @@ ADR-105 chose NIST category 3 (ML-KEM-768, ML-DSA-65) and recorded `unheaded:cns
 2. **Listeners that browsers and third-party tools reach:** the 1024 groups first; `X25519MLKEM768` allowed so current browsers connect; a classical-only client is refused.
 3. **AES-256 on Go links:** reorder Go's TLS 1.3 suite list through `go:linkname`, guarded by a test and by ADR-160's runtime check.
 4. **Monitoring:** both layers of ADR-160, layer A first.
+5. **Best effort (later the same day).** Stevie: "pqc stuff is best effort - we'll adopt as industry and community release stuff, implement what we can now but otherwise do what we can where we can with note to bump to a more secure alternative as soon as it's vetted and approved for that tool/product". So: what a tool allows today is built now (S-CNSA-NOW in `docs/battle-plans/SPRINT-SERIES-2026-12-10.md`); where a tool cannot meet the profile, its row in "What cannot meet it" carries the best setting that tool has and a bump note naming what to move to and what must ship first. No tool is replaced only to meet the profile.
 
 ## Proposed shape
 
