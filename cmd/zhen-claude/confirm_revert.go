@@ -6,7 +6,6 @@ package main
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -40,25 +39,31 @@ const DefaultDaemonRoot = "/var/zhen/projects/default"
 // -confirm-max-age old.
 const revertTTL = 2 * champion.PendingConfirmTTL
 
-// revertStore is a queue that can add a row and read a snapshot.
+// revertStore is a queue that can add a row and read an action's snapshot
+// rows, only those the executor's own login wrote.
 type revertStore interface {
 	Enqueue(ctx context.Context, c claudebridge.QueuedCall) error
-	GetSnapshotRecord(ctx context.Context, actionID int64) (champion.SnapshotRecord, error)
+	SnapshotsOfAction(ctx context.Context, actionID int64) ([]champion.SnapshotRecord, error)
 }
 
+// execWriter is the login whose snapshot rows a revert trusts: the
+// executor's (migration 064). Rows app_zhen wrote are never offered (third
+// review of the executor, F1).
+const execWriter = "app_zhen_exec"
+
 // wellConfirm is the Well as the confirm subcommands use it: the queue and,
-// for a revert, the snapshots, over one app_zhen connection.
+// for a revert, the executor's snapshot rows, over one app_zhen connection.
 type wellConfirm struct {
 	claudebridge.SQLConfirmQueue
 	snaps *pgstore.Store
 }
 
 func newWellConfirm(db *sql.DB) wellConfirm {
-	return wellConfirm{SQLConfirmQueue: claudebridge.SQLConfirmQueue{DB: db}, snaps: pgstore.New(db)}
+	return wellConfirm{SQLConfirmQueue: claudebridge.SQLConfirmQueue{DB: db}, snaps: pgstore.New(db).RequireWriter(execWriter)}
 }
 
-func (w wellConfirm) GetSnapshotRecord(ctx context.Context, actionID int64) (champion.SnapshotRecord, error) {
-	return w.snaps.GetSnapshotRecord(ctx, actionID)
+func (w wellConfirm) SnapshotsOfAction(ctx context.Context, actionID int64) ([]champion.SnapshotRecord, error) {
+	return w.snaps.SnapshotsOfAction(ctx, actionID)
 }
 
 // parseActionID reads a positive action id, as revert_action carries it.
@@ -96,32 +101,22 @@ func confirmRevert(ctx context.Context, store confirmStore, actionID int64, daem
 	if strings.TrimSpace(os.Getenv(envApproverKey)) == "" {
 		return refuse("%s is not set; nothing queued", envApproverKey)
 	}
-	rec, err := rs.GetSnapshotRecord(ctx, actionID)
+	recs, err := rs.SnapshotsOfAction(ctx, actionID)
 	if err != nil {
-		return refuse("no snapshot of action %d: %v", actionID, err)
+		return refuse("snapshots of action %d: %v", actionID, err)
 	}
-	if rec.ResourceType != "file" {
-		return refuse("action %d changed a %s, not a file", actionID, rec.ResourceType)
+	if len(recs) != 1 {
+		return refuse("action %d has %d snapshot rows the executor wrote; a revert needs exactly one", actionID, len(recs))
 	}
-	path := rec.ResourceID
-	if filepath.Clean(path) != path || !strings.HasPrefix(path, root+string(filepath.Separator)) {
+	spec, err := champion.SpecFor(recs[0])
+	if err != nil {
+		return refuse("%v", err)
+	}
+	path := spec.Path
+	if !strings.HasPrefix(path, root+string(filepath.Separator)) {
 		return refuse("action %d changed %s, outside zhen-agentd's root %s", actionID, strconv.QuoteToASCII(path), root)
 	}
-	if !rec.HasExisted && rec.Before == "" {
-		return refuse("%v", champion.ErrRevertAmbiguous)
-	}
-	args := map[string]any{"action_id": float64(actionID)}
-	now := "absent (the change removed it)"
-	if !rec.AbsentAfter {
-		sum := sha256.Sum256([]byte(rec.After))
-		args["expect_sha256"] = hex.EncodeToString(sum[:])
-		now = "sha256 " + hex.EncodeToString(sum[:])
-	}
-	back := "removed (the change created it)"
-	if rec.Existed || !rec.HasExisted {
-		sum := sha256.Sum256([]byte(rec.Before))
-		back = fmt.Sprintf("sha256 %s (%d bytes)", hex.EncodeToString(sum[:]), len(rec.Before))
-	}
+	args := spec.Args()
 	_, sum, err := champion.CanonicalCall(champion.RevertTool, args, root)
 	if err != nil {
 		return refuse("%v", err)
@@ -141,7 +136,26 @@ func confirmRevert(ctx context.Context, store confirmStore, actionID int64, daem
 	if err := rs.Enqueue(ctx, qc); err != nil {
 		return refuse("queue: %v", err)
 	}
-	_, _ = fmt.Fprintf(stdout, "revert of action %d queued as %s\nfile:     %s\nnow:      %s\nbecomes:  %s\n",
-		actionID, id, strconv.QuoteToASCII(path), now, back)
-	return confirmApproveSigned(ctx, store, id, stdout, stderr)
+	_, _ = fmt.Fprintf(stdout, "revert of action %d queued as %s; what it does is shown on the terminal, before the code\n", actionID, id)
+	return confirmApproveSigned(ctx, store, id, true, stdout, stderr)
+}
+
+// describeRevert says in words what a signed revert_action call does. It
+// reads only the signed arguments, so what the person reads is what they
+// sign (third review of the executor, F2).
+func describeRevert(args map[string]any) string {
+	spec, err := champion.RevertArgs(args)
+	if err != nil {
+		return "revert:   the call is malformed: " + oneLine(err.Error()) + "\n"
+	}
+	now := "sha256 " + spec.ExpectSHA
+	if spec.Absent {
+		now = "absent (the change removed it)"
+	}
+	back := "sha256 " + spec.BeforeSHA
+	if !spec.Existed {
+		back = "removed (the change created it)"
+	}
+	return fmt.Sprintf("revert:   action %d, snapshot %d\nfile:     %s\nnow:      %s (else nothing is written)\nbecomes:  %s\n",
+		spec.ActionID, spec.SnapshotID, strconv.QuoteToASCII(spec.Path), now, back)
 }

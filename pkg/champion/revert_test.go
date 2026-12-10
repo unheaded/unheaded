@@ -18,15 +18,21 @@ import (
 	"time"
 )
 
-// memSnaps keeps whole snapshot records, metadata included, as the Well
-// does (pgstore), so a revert can be tested end to end.
+// memSnaps keeps whole snapshot rows, metadata included, numbered as the
+// Well numbers them, so a revert can be tested end to end. trusted, when
+// set, is the writer GetSnapshotRecord accepts, as pgstore.RequireWriter.
 type memSnaps struct {
-	mu   sync.Mutex
-	recs map[int64]SnapshotRecord
-	fail error
+	mu      sync.Mutex
+	recs    map[int64]SnapshotRecord
+	next    int64
+	writer  string // the writer stamped on rows SaveSnapshot adds
+	trusted string
+	fail    error
 }
 
-func newMemSnaps() *memSnaps { return &memSnaps{recs: map[int64]SnapshotRecord{}} }
+func newMemSnaps() *memSnaps {
+	return &memSnaps{recs: map[int64]SnapshotRecord{}, writer: "app_zhen_exec"}
+}
 
 func (m *memSnaps) SaveSnapshot(_ context.Context, actionID int64, resourceType, resourceID, before, after string, metadata map[string]string) error {
 	m.mu.Lock()
@@ -34,24 +40,63 @@ func (m *memSnaps) SaveSnapshot(_ context.Context, actionID int64, resourceType,
 	if m.fail != nil {
 		return m.fail
 	}
-	m.recs[actionID] = NewSnapshotRecord(resourceType, resourceID, before, after, metadata)
+	m.next++
+	r := NewSnapshotRecord(resourceType, resourceID, before, after, metadata)
+	r.ID, r.ActionID, r.WrittenBy = m.next, actionID, m.writer
+	m.recs[m.next] = r
 	return nil
 }
 
-func (m *memSnaps) GetSnapshotRecord(_ context.Context, actionID int64) (SnapshotRecord, error) {
+func (m *memSnaps) GetSnapshotRecord(_ context.Context, id int64) (SnapshotRecord, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	r, ok := m.recs[actionID]
+	r, ok := m.recs[id]
 	if !ok {
 		return SnapshotRecord{}, errors.New("no snapshot")
+	}
+	if m.trusted != "" && r.WrittenBy != m.trusted {
+		return SnapshotRecord{}, errors.New("not trusted")
 	}
 	return r, nil
 }
 
-func (m *memSnaps) put(actionID int64, r SnapshotRecord) {
+// put adds a hand-written row (what any app_zhen login can insert) and
+// returns its id.
+func (m *memSnaps) put(r SnapshotRecord) int64 {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.recs[actionID] = r
+	m.next++
+	r.ID = m.next
+	if r.WrittenBy == "" {
+		r.WrittenBy = "app_zhen"
+	}
+	m.recs[m.next] = r
+	return m.next
+}
+
+// ofAction is the first row of an action, as `zhen-claude confirm revert`
+// picks it.
+func (m *memSnaps) ofAction(t *testing.T, actionID int64) SnapshotRecord {
+	t.Helper()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id := int64(1); id <= m.next; id++ {
+		if r, ok := m.recs[id]; ok && r.ActionID == actionID {
+			return r
+		}
+	}
+	t.Fatalf("no snapshot of action %d", actionID)
+	return SnapshotRecord{}
+}
+
+// spec is what the person would sign for action actionID now.
+func (m *memSnaps) spec(t *testing.T, actionID int64) RevertSpec {
+	t.Helper()
+	s, err := SpecFor(m.ofAction(t, actionID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
 }
 
 func revertRig(t *testing.T) (*Champion, string, *memSnaps, *mockStore) {
@@ -92,6 +137,19 @@ func lastAction(s *mockStore) Action {
 	return s.actions[len(s.actions)-1]
 }
 
+// writeOver makes f hold "old", then writes "new" over it; returns the
+// write's action id.
+func writeOver(t *testing.T, c *Champion, f string) int64 {
+	t.Helper()
+	if err := os.WriteFile(f, []byte("old"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.WriteFile(context.Background(), f, "new"); err != nil {
+		t.Fatal(err)
+	}
+	return lastAction(c.store.(*mockStore)).ID
+}
+
 func TestSnapshotRecordsExisted(t *testing.T) {
 	c, dir, snaps, _ := revertRig(t)
 	ctx := context.Background()
@@ -110,27 +168,18 @@ func TestSnapshotRecordsExisted(t *testing.T) {
 		t.Fatal(err)
 	}
 	for id, want := range map[int64]bool{1: false, 2: true, 3: true} {
-		r, err := snaps.GetSnapshotRecord(ctx, id)
-		if err != nil {
-			t.Fatalf("action %d: %v", id, err)
-		}
-		if !r.HasExisted || r.Existed != want {
-			t.Errorf("action %d: existed=%v has=%v; want existed=%v", id, r.Existed, r.HasExisted, want)
+		r := snaps.ofAction(t, id)
+		if !r.HasExisted || r.Existed != want || r.ActionID != id {
+			t.Errorf("action %d: %+v; want existed=%v", id, r, want)
 		}
 	}
 }
 
 func TestRevertRestores(t *testing.T) {
-	c, dir, _, store := revertRig(t)
-	ctx := context.Background()
+	c, dir, snaps, store := revertRig(t)
 	f := filepath.Join(dir, "a.txt")
-	if err := os.WriteFile(f, []byte("old"), 0o640); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.WriteFile(ctx, f, "new"); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.RevertAction(ctx, 1, ""); err != nil {
+	id := writeOver(t, c, f)
+	if err := c.RevertAction(context.Background(), snaps.spec(t, id)); err != nil {
 		t.Fatalf("RevertAction = %v", err)
 	}
 	if got := readOrAbsent(t, f); got != "old" {
@@ -146,13 +195,16 @@ func TestRevertRestores(t *testing.T) {
 }
 
 func TestRevertDeletesNewFile(t *testing.T) {
-	c, dir, _, _ := revertRig(t)
-	ctx := context.Background()
+	c, dir, snaps, store := revertRig(t)
 	f := filepath.Join(dir, "d", "made.txt")
-	if err := c.WriteFile(ctx, f, "made"); err != nil {
+	if err := c.WriteFile(context.Background(), f, "made"); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.RevertAction(ctx, 1, sha("made")); err != nil {
+	s := snaps.spec(t, lastAction(store).ID)
+	if s.Existed || s.BeforeSHA != sha("") || s.ExpectSHA != sha("made") {
+		t.Fatalf("spec %+v", s)
+	}
+	if err := c.RevertAction(context.Background(), s); err != nil {
 		t.Fatalf("RevertAction = %v", err)
 	}
 	if got := readOrAbsent(t, f); got != "<absent>" {
@@ -164,19 +216,13 @@ func TestRevertDeletesNewFile(t *testing.T) {
 }
 
 func TestRevertRefusesChangedFile(t *testing.T) {
-	c, dir, _, _ := revertRig(t)
-	ctx := context.Background()
+	c, dir, snaps, _ := revertRig(t)
 	f := filepath.Join(dir, "a.txt")
-	if err := os.WriteFile(f, []byte("old"), 0o640); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.WriteFile(ctx, f, "new"); err != nil {
-		t.Fatal(err)
-	}
+	id := writeOver(t, c, f)
 	if err := os.WriteFile(f, []byte("by hand"), 0o640); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.RevertAction(ctx, 1, ""); !errors.Is(err, ErrRevertStale) {
+	if err := c.RevertAction(context.Background(), snaps.spec(t, id)); !errors.Is(err, ErrRevertStale) {
 		t.Fatalf("RevertAction = %v; want ErrRevertStale", err)
 	}
 	if got := readOrAbsent(t, f); got != "by hand" {
@@ -184,35 +230,91 @@ func TestRevertRefusesChangedFile(t *testing.T) {
 	}
 }
 
-func TestRevertRefusesWrongExpect(t *testing.T) {
-	c, dir, _, _ := revertRig(t)
-	ctx := context.Background()
+// Every part of the signed spec is checked against the row: change any one
+// and nothing is written.
+func TestRevertRefusesASpecTheRowDoesNotMatch(t *testing.T) {
+	c, dir, snaps, _ := revertRig(t)
 	f := filepath.Join(dir, "a.txt")
-	if err := os.WriteFile(f, []byte("old"), 0o640); err != nil {
+	id := writeOver(t, c, f)
+	other := filepath.Join(dir, "b.txt")
+	if err := os.WriteFile(other, []byte("new"), 0o640); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.WriteFile(ctx, f, "new"); err != nil {
+	good := snaps.spec(t, id)
+	for name, edit := range map[string]func(*RevertSpec){
+		"another action":   func(s *RevertSpec) { s.ActionID++ },
+		"another path":     func(s *RevertSpec) { s.Path = other },
+		"another before":   func(s *RevertSpec) { s.BeforeSHA = sha("evil") },
+		"existed flipped":  func(s *RevertSpec) { s.Existed = false; s.BeforeSHA = sha("") },
+		"absent claimed":   func(s *RevertSpec) { s.Absent, s.ExpectSHA = true, "" },
+		"another now":      func(s *RevertSpec) { s.ExpectSHA = sha("something else") },
+		"no snapshot":      func(s *RevertSpec) { s.SnapshotID = 999 },
+		"relative path":    func(s *RevertSpec) { s.Path = "a.txt" },
+		"dot dot path":     func(s *RevertSpec) { s.Path = dir + "/x/../a.txt" },
+		"both now forms":   func(s *RevertSpec) { s.Absent = true },
+		"neither now form": func(s *RevertSpec) { s.ExpectSHA = "" },
+	} {
+		s := good
+		edit(&s)
+		if err := c.RevertAction(context.Background(), s); err == nil {
+			t.Errorf("%s: revert ran", name)
+		}
+		if got := readOrAbsent(t, f); got != "new" {
+			t.Fatalf("%s: file %q", name, got)
+		}
+		if got := readOrAbsent(t, other); got != "new" {
+			t.Fatalf("%s: other file %q", name, got)
+		}
+	}
+}
+
+// Review 3, F1: rows written for the same action after the person signed
+// (or before it, by another login) change nothing; a store that trusts one
+// writer refuses a row another login wrote.
+func TestRevertIgnoresOtherRowsOfTheAction(t *testing.T) {
+	c, dir, snaps, _ := revertRig(t)
+	f := filepath.Join(dir, "a.txt")
+	id := writeOver(t, c, f)
+	signed := snaps.spec(t, id)
+	// The attacker's row: same action, chosen before, the file's current
+	// bytes as after.
+	evil := snaps.put(SnapshotRecord{ActionID: id, ResourceType: "file", ResourceID: f, Before: "planted", After: "new", Existed: true, HasExisted: true})
+	if err := c.RevertAction(context.Background(), signed); err != nil {
+		t.Fatalf("signed revert = %v", err)
+	}
+	if got := readOrAbsent(t, f); got != "old" {
+		t.Fatalf("file %q; want the write's own before", got)
+	}
+	// A spec naming the attacker's row is refused by a store that trusts
+	// only the executor's login.
+	if err := os.WriteFile(f, []byte("new"), 0o640); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.RevertAction(ctx, 1, sha("something else")); !errors.Is(err, ErrRevertStale) {
-		t.Fatalf("RevertAction = %v; want ErrRevertStale", err)
+	snaps.trusted = "app_zhen_exec"
+	s := signed
+	s.SnapshotID, s.BeforeSHA = evil, sha("planted")
+	if err := c.RevertAction(context.Background(), s); err == nil {
+		t.Fatal("a row app_zhen wrote was reverted")
 	}
 	if got := readOrAbsent(t, f); got != "new" {
-		t.Fatalf("file %q; a refused revert touched it", got)
+		t.Fatalf("file %q", got)
 	}
 }
 
 func TestRevertRefusesAmbiguous(t *testing.T) {
 	c, dir, snaps, _ := revertRig(t)
-	ctx := context.Background()
 	f := filepath.Join(dir, "a.txt")
 	if err := os.WriteFile(f, []byte("after"), 0o640); err != nil {
 		t.Fatal(err)
 	}
 	// A row from before the existed flag: an empty before cannot say
 	// whether the file was absent or empty.
-	snaps.put(9, SnapshotRecord{ResourceType: "file", ResourceID: f, Before: "", After: "after"})
-	if err := c.RevertAction(ctx, 9, ""); !errors.Is(err, ErrRevertAmbiguous) {
+	old := snaps.put(SnapshotRecord{ActionID: 9, ResourceType: "file", ResourceID: f, Before: "", After: "after"})
+	if _, err := SpecFor(snaps.recs[old]); !errors.Is(err, ErrRevertAmbiguous) {
+		t.Fatalf("SpecFor = %v", err)
+	}
+	s := RevertSpec{ActionID: 9, SnapshotID: old, Path: f, BeforeSHA: sha(""), Existed: true, ExpectSHA: sha("after")}
+	if err := c.RevertAction(context.Background(), s); !errors.Is(err, ErrRevertAmbiguous) {
 		t.Fatalf("RevertAction = %v; want ErrRevertAmbiguous", err)
 	}
 	if got := readOrAbsent(t, f); got != "after" {
@@ -220,8 +322,12 @@ func TestRevertRefusesAmbiguous(t *testing.T) {
 	}
 	// The same old row with a non-empty before is not ambiguous: the file
 	// was there.
-	snaps.put(10, SnapshotRecord{ResourceType: "file", ResourceID: f, Before: "was", After: "after"})
-	if err := c.RevertAction(ctx, 10, ""); err != nil {
+	was := snaps.put(SnapshotRecord{ActionID: 10, ResourceType: "file", ResourceID: f, Before: "was", After: "after"})
+	s, err := SpecFor(snaps.recs[was])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RevertAction(context.Background(), s); err != nil {
 		t.Fatalf("old row with a before: %v", err)
 	}
 	if got := readOrAbsent(t, f); got != "was" {
@@ -231,22 +337,38 @@ func TestRevertRefusesAmbiguous(t *testing.T) {
 
 func TestRevertSnapshotFirst(t *testing.T) {
 	c, dir, snaps, _ := revertRig(t)
-	ctx := context.Background()
 	f := filepath.Join(dir, "a.txt")
-	if err := os.WriteFile(f, []byte("old"), 0o640); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.WriteFile(ctx, f, "new"); err != nil {
-		t.Fatal(err)
-	}
+	id := writeOver(t, c, f)
+	s := snaps.spec(t, id)
 	snaps.mu.Lock()
 	snaps.fail = errors.New("store down")
 	snaps.mu.Unlock()
-	if err := c.RevertAction(ctx, 1, ""); err == nil {
+	if err := c.RevertAction(context.Background(), s); err == nil {
 		t.Fatal("revert ran with no snapshot of itself")
 	}
 	if got := readOrAbsent(t, f); got != "new" {
 		t.Fatalf("file %q; a revert that could not snapshot touched it", got)
+	}
+}
+
+// The size cap holds for what a revert puts back (review 3, F4).
+func TestRevertSizeCap(t *testing.T) {
+	c, dir, snaps, _ := revertRig(t)
+	f := filepath.Join(dir, "a.txt")
+	if err := os.WriteFile(f, []byte("small"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	big := strings.Repeat("x", MaxWriteBytes+1)
+	id := snaps.put(SnapshotRecord{ActionID: 5, ResourceType: "file", ResourceID: f, Before: big, After: "small", Existed: true, HasExisted: true})
+	s, err := SpecFor(snaps.recs[id])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RevertAction(context.Background(), s); !errors.Is(err, ErrWriteTooLarge) {
+		t.Fatalf("RevertAction = %v; want ErrWriteTooLarge", err)
+	}
+	if got := readOrAbsent(t, f); got != "small" {
+		t.Fatal("an oversized revert wrote")
 	}
 }
 
@@ -261,15 +383,13 @@ func TestRevertStaysInRoot(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(dir, "link")); err != nil {
 		t.Fatal(err)
 	}
-	cases := map[int64]string{
-		1: victim,
-		2: dir + "/../" + filepath.Base(outside) + "/victim.txt",
-		3: filepath.Join(dir, "link", "victim.txt"),
-		4: "relative.txt",
-	}
-	for id, p := range cases {
-		snaps.put(id, SnapshotRecord{ResourceType: "file", ResourceID: p, Before: "evil", After: "after", Existed: true, HasExisted: true})
-		if err := c.RevertAction(ctx, id, ""); err == nil {
+	for _, p := range []string{victim, filepath.Join(dir, "link", "victim.txt")} {
+		id := snaps.put(SnapshotRecord{ActionID: 1, ResourceType: "file", ResourceID: p, Before: "evil", After: "after", Existed: true, HasExisted: true})
+		s, err := SpecFor(snaps.recs[id])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.RevertAction(ctx, s); err == nil {
 			t.Errorf("revert of %q was allowed", p)
 		}
 	}
@@ -277,8 +397,12 @@ func TestRevertStaysInRoot(t *testing.T) {
 		t.Fatalf("file outside the root is %q", got)
 	}
 	// The removal path too.
-	snaps.put(5, SnapshotRecord{ResourceType: "file", ResourceID: filepath.Join(dir, "link", "victim.txt"), After: "after", HasExisted: true})
-	if err := c.RevertAction(ctx, 5, ""); err == nil {
+	id := snaps.put(SnapshotRecord{ActionID: 2, ResourceType: "file", ResourceID: filepath.Join(dir, "link", "victim.txt"), After: "after", HasExisted: true})
+	s, err := SpecFor(snaps.recs[id])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RevertAction(ctx, s); err == nil {
 		t.Error("a revert removed through a symlink")
 	}
 	if got := readOrAbsent(t, victim); got != "after" {
@@ -290,34 +414,37 @@ func TestRevertStaysInRoot(t *testing.T) {
 	if err := os.WriteFile(envFile, []byte("after"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	snaps.put(7, SnapshotRecord{ResourceType: "file", ResourceID: envFile, Before: "planted", After: "after", Existed: true, HasExisted: true})
-	if err := c.RevertAction(ctx, 7, ""); err == nil {
+	id = snaps.put(SnapshotRecord{ActionID: 3, ResourceType: "file", ResourceID: envFile, Before: "planted", After: "after", Existed: true, HasExisted: true})
+	s, err = SpecFor(snaps.recs[id])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RevertAction(ctx, s); err == nil {
 		t.Error("a revert wrote a denied path")
 	}
 	if got := readOrAbsent(t, envFile); got != "after" {
 		t.Fatalf("denied file is %q", got)
 	}
 	// A record that is not a file is refused.
-	snaps.put(6, SnapshotRecord{ResourceType: "kanban_task", ResourceID: "1", Before: "x", After: "y", Existed: true, HasExisted: true})
-	if err := c.RevertAction(ctx, 6, ""); err == nil {
+	id = snaps.put(SnapshotRecord{ActionID: 4, ResourceType: "kanban_task", ResourceID: "1", Before: "x", After: "y", Existed: true, HasExisted: true})
+	if _, err := SpecFor(snaps.recs[id]); err == nil {
+		t.Error("SpecFor took a kanban snapshot")
+	}
+	s = RevertSpec{ActionID: 4, SnapshotID: id, Path: filepath.Join(dir, "1"), BeforeSHA: sha("x"), Existed: true, ExpectSHA: sha("y")}
+	if err := c.RevertAction(ctx, s); err == nil {
 		t.Error("a kanban snapshot was reverted as a file")
 	}
 }
 
 func TestRevertTwice(t *testing.T) {
-	c, dir, _, _ := revertRig(t)
-	ctx := context.Background()
+	c, dir, snaps, _ := revertRig(t)
 	f := filepath.Join(dir, "a.txt")
-	if err := os.WriteFile(f, []byte("old"), 0o640); err != nil {
+	id := writeOver(t, c, f)
+	s := snaps.spec(t, id)
+	if err := c.RevertAction(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.WriteFile(ctx, f, "new"); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.RevertAction(ctx, 1, ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.RevertAction(ctx, 1, ""); !errors.Is(err, ErrRevertStale) {
+	if err := c.RevertAction(context.Background(), s); !errors.Is(err, ErrRevertStale) {
 		t.Fatalf("second revert = %v; want ErrRevertStale", err)
 	}
 	if got := readOrAbsent(t, f); got != "old" {
@@ -326,19 +453,15 @@ func TestRevertTwice(t *testing.T) {
 }
 
 func TestRevertOfRevert(t *testing.T) {
-	c, dir, _, _ := revertRig(t)
+	c, dir, snaps, store := revertRig(t)
 	ctx := context.Background()
 	f := filepath.Join(dir, "a.txt")
-	if err := os.WriteFile(f, []byte("old"), 0o640); err != nil {
+	id := writeOver(t, c, f)
+	if err := c.RevertAction(ctx, snaps.spec(t, id)); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.WriteFile(ctx, f, "new"); err != nil { // action 1
-		t.Fatal(err)
-	}
-	if err := c.RevertAction(ctx, 1, ""); err != nil { // action 2
-		t.Fatal(err)
-	}
-	if err := c.RevertAction(ctx, 2, ""); err != nil { // action 3
+	rev := lastAction(store).ID
+	if err := c.RevertAction(ctx, snaps.spec(t, rev)); err != nil {
 		t.Fatalf("revert of the revert = %v", err)
 	}
 	if got := readOrAbsent(t, f); got != "new" {
@@ -346,26 +469,34 @@ func TestRevertOfRevert(t *testing.T) {
 	}
 	// And of a revert that deleted a created file: the file comes back.
 	g := filepath.Join(dir, "made.txt")
-	if err := c.WriteFile(ctx, g, "made"); err != nil { // action 4
+	if err := c.WriteFile(ctx, g, "made"); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.RevertAction(ctx, 4, ""); err != nil { // action 5, deletes
+	made := lastAction(store).ID
+	if err := c.RevertAction(ctx, snaps.spec(t, made)); err != nil { // deletes
 		t.Fatal(err)
 	}
-	if err := c.RevertAction(ctx, 5, ""); err != nil { // action 6, recreates
+	del := lastAction(store).ID
+	ds := snaps.spec(t, del)
+	if !ds.Absent || ds.ExpectSHA != "" || !ds.Existed {
+		t.Fatalf("deleting revert's spec %+v", ds)
+	}
+	if err := c.RevertAction(ctx, ds); err != nil { // recreates
 		t.Fatalf("revert of a deleting revert = %v", err)
 	}
 	if got := readOrAbsent(t, g); got != "made" {
 		t.Fatalf("file %q; want made", got)
 	}
-	// The deleted file reappearing by hand makes the deleting revert stale.
-	if err := c.RevertAction(ctx, 4, ""); err != nil { // action 7, deletes again
-		t.Fatal(err)
+	// The write's own revert again (the file holds "made" again), and then
+	// the deleted file reappearing by hand makes that deleting revert stale.
+	if err := c.RevertAction(ctx, snaps.spec(t, made)); err != nil {
+		t.Fatalf("the write's revert, second time = %v", err)
 	}
+	again := lastAction(store).ID
 	if err := os.WriteFile(g, []byte("by hand"), 0o640); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.RevertAction(ctx, 7, ""); !errors.Is(err, ErrRevertStale) {
+	if err := c.RevertAction(ctx, snaps.spec(t, again)); !errors.Is(err, ErrRevertStale) {
 		t.Fatalf("revert over a file made by hand = %v; want ErrRevertStale", err)
 	}
 	if got := readOrAbsent(t, g); got != "by hand" {
@@ -377,25 +508,20 @@ func TestRevertAudited(t *testing.T) {
 	c, dir, snaps, store := revertRig(t)
 	ctx := context.Background()
 	f := filepath.Join(dir, "a.txt")
-	if err := os.WriteFile(f, []byte("old"), 0o640); err != nil {
+	id := writeOver(t, c, f)
+	s := snaps.spec(t, id)
+	if err := c.RevertAction(ctx, s); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.WriteFile(ctx, f, "new"); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.RevertAction(ctx, 1, ""); err != nil {
-		t.Fatal(err)
-	}
-	if a := lastAction(store); a.ActionType != "file.revert" || a.Status != "completed" || !strings.Contains(a.Intent, "action 1") {
+	if a := lastAction(store); a.ActionType != "file.revert" || a.Status != "completed" || !strings.Contains(a.Intent, "action 1 (snapshot 1)") {
 		t.Fatalf("success row %+v", a)
 	}
-	snaps.put(20, SnapshotRecord{ResourceType: "file", ResourceID: f, After: "after"})
+	bad := s
+	bad.SnapshotID = 99
 	refusals := []func() error{
-		func() error { return c.RevertAction(ctx, 1, "") },   // stale
-		func() error { return c.RevertAction(ctx, 99, "") },  // no snapshot
-		func() error { return c.RevertAction(ctx, 20, "") },  // ambiguous
-		func() error { return c.RevertAction(ctx, -1, "") },  // bad id
-		func() error { return c.RevertAction(ctx, 1, "zz") }, // malformed expect
+		func() error { return c.RevertAction(ctx, s) },            // stale
+		func() error { return c.RevertAction(ctx, bad) },          // no snapshot
+		func() error { return c.RevertAction(ctx, RevertSpec{}) }, // bad spec
 	}
 	for i, r := range refusals {
 		n := len(store.actions)
@@ -412,28 +538,48 @@ func TestRevertAudited(t *testing.T) {
 }
 
 func TestRevertArgsStrict(t *testing.T) {
-	good := sha("x")
-	for name, args := range map[string]map[string]any{
-		"no id":         {"expect_sha256": good},
-		"zero":          {"action_id": float64(0)},
-		"negative":      {"action_id": float64(-3)},
-		"fraction":      {"action_id": 1.5},
-		"too big":       {"action_id": float64(1<<53) * 2},
-		"string id":     {"action_id": "7"},
-		"short hash":    {"action_id": float64(7), "expect_sha256": "abc"},
-		"upper hash":    {"action_id": float64(7), "expect_sha256": strings.ToUpper(good)},
-		"unknown field": {"action_id": float64(7), "path": "/etc/passwd"},
+	good := RevertSpec{ActionID: 7, SnapshotID: 3, Path: "/r/a.txt", BeforeSHA: sha("old"), Existed: true, ExpectSHA: sha("new")}
+	args := good.Args()
+	got, err := RevertArgs(args)
+	if err != nil || got != good {
+		t.Fatalf("round trip: %+v %v", got, err)
+	}
+	gone := RevertSpec{ActionID: 7, SnapshotID: 3, Path: "/r/a.txt", BeforeSHA: sha("old"), Existed: true, Absent: true}
+	if got, err := RevertArgs(gone.Args()); err != nil || got != gone {
+		t.Fatalf("absent round trip: %+v %v", got, err)
+	}
+	with := func(k string, v any) map[string]any {
+		a := good.Args()
+		if v == nil {
+			delete(a, k)
+		} else {
+			a[k] = v
+		}
+		return a
+	}
+	for name, a := range map[string]map[string]any{
+		"no action id":     with("action_id", nil),
+		"no snapshot id":   with("snapshot_id", nil),
+		"no path":          with("path", nil),
+		"no before":        with("before_sha256", nil),
+		"no existed":       with("existed", nil),
+		"no now":           with("expect_sha256", nil),
+		"zero id":          with("action_id", float64(0)),
+		"fraction id":      with("snapshot_id", 1.5),
+		"too big id":       with("action_id", float64(1<<53)*2),
+		"string id":        with("action_id", "7"),
+		"short hash":       with("expect_sha256", "abc"),
+		"upper hash":       with("before_sha256", strings.ToUpper(sha("old"))),
+		"existed a string": with("existed", "true"),
+		"absent false":     with("absent", false),
+		"absent and now":   with("absent", true),
+		"relative path":    with("path", "a.txt"),
+		"unknown field":    with("content", "x"),
+		"created, before":  with("existed", false),
 	} {
-		if _, _, err := RevertArgs(args); err == nil {
+		if _, err := RevertArgs(a); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
-	}
-	id, expect, err := RevertArgs(map[string]any{"action_id": float64(7), "expect_sha256": good})
-	if err != nil || id != 7 || expect != good {
-		t.Fatalf("%d %q %v", id, expect, err)
-	}
-	if id, expect, err := RevertArgs(map[string]any{"action_id": float64(9)}); err != nil || id != 9 || expect != "" {
-		t.Fatalf("%d %q %v", id, expect, err)
 	}
 }
 
@@ -441,21 +587,27 @@ func TestRevertArgsStrict(t *testing.T) {
 // offered it, Dispatch does not know it, no pending token is made for it,
 // and only the queue principal confirms it.
 func TestRevertQueueOnly(t *testing.T) {
-	c, dir, _, _ := revertRig(t)
+	c, dir, snaps, _ := revertRig(t)
 	ctx := context.Background()
 	f := filepath.Join(dir, "a.txt")
-	if err := os.WriteFile(f, []byte("old"), 0o640); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.WriteFile(ctx, f, "new"); err != nil {
-		t.Fatal(err)
-	}
-	args := map[string]any{"action_id": float64(1), "expect_sha256": sha("new")}
+	id := writeOver(t, c, f)
+	args := snaps.spec(t, id).Args()
 	if _, err := c.Dispatch(ctx, ToolCall{Name: RevertTool, Args: args, EmittedBy: "llama/m"}); err == nil {
 		t.Fatal("Dispatch ran a revert")
 	}
 	if _, err := c.PendingCallFor(ToolCall{Name: RevertTool, Args: args, Principal: "ui:stevie"}, time.Minute); !errors.Is(err, ErrRevertQueueOnly) {
 		t.Fatalf("PendingCallFor = %v", err)
+	}
+	// Review 3, F3: no token either.
+	if _, err := c.IssuePendingConfirmation(ToolCall{Name: RevertTool, Args: args, Principal: "ui:stevie"}); !errors.Is(err, ErrRevertQueueOnly) {
+		t.Fatalf("IssuePendingConfirmation = %v", err)
+	}
+	tok, err := c.confirms().IssuePending(ToolCall{Name: RevertTool, Args: args, Principal: "ui:stevie"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.ConfirmPendingToolCall(ctx, tok, "ui:stevie"); !errors.Is(err, ErrRevertQueueOnly) {
+		t.Fatalf("ConfirmPendingToolCall = %v", err)
 	}
 	p := PendingCall{Tool: RevertTool, Args: args, ProjectRoot: dir, ExpiresAt: time.Now().Add(time.Minute)}
 	_, sum, err := CanonicalCall(RevertTool, args, dir)
@@ -489,7 +641,50 @@ func TestRevertQueueOnly(t *testing.T) {
 			t.Error("revert_action offered to models")
 		}
 	}
-	if dispatchable[RevertTool] || MutatingTools[RevertTool] && !ConfirmableTools[RevertTool] {
-		t.Error("revert_action registered where a model reaches it")
+	if dispatchable[RevertTool] {
+		t.Error("revert_action is dispatchable")
+	}
+}
+
+// A file whose name is NAME_MAX long can still be written (third review of
+// the executor, F5): the temporary file beside it has a name of its own
+// length.
+func TestWriteLongName(t *testing.T) {
+	c, dir, _, _ := revertRig(t)
+	f := filepath.Join(dir, strings.Repeat("n", 255))
+	if err := os.WriteFile(f, []byte("old"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.WriteFile(context.Background(), f, "new"); err != nil {
+		t.Fatalf("WriteFile = %v", err)
+	}
+	if got := readOrAbsent(t, f); got != "new" {
+		t.Fatalf("file %q", got)
+	}
+}
+
+// A setuid or setgid bit on the file a write replaces is not carried over
+// (review 2026-12-07, F6; third review, F4: nothing tested it).
+func TestWriteDropsSetuid(t *testing.T) {
+	c, dir, _, _ := revertRig(t)
+	f := filepath.Join(dir, "tool")
+	if err := os.WriteFile(f, []byte("old"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(f, 0o750|os.ModeSetuid|os.ModeSetgid); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(f); err != nil || fi.Mode()&os.ModeSetuid == 0 {
+		t.Skipf("cannot set setuid here: %v", err)
+	}
+	if err := c.WriteFile(context.Background(), f, "new"); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0 || fi.Mode().Perm() != 0o750 {
+		t.Fatalf("mode after the write: %v", fi.Mode())
 	}
 }

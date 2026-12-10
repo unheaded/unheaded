@@ -165,7 +165,7 @@ func runConfirmCmd(args []string, stdout, stderr io.Writer) int {
 		return 0
 	default:
 		if *forDaemon {
-			return confirmApproveSigned(ctx, store, id, stdout, stderr)
+			return confirmApproveSigned(ctx, store, id, false, stdout, stderr)
 		}
 		return confirmApprove(ctx, store, id, allowed, stdout, stderr)
 	}
@@ -364,7 +364,12 @@ type signedStore interface {
 // and signs the approval; the daemon runs it (M-218.5). The person sees the
 // whole call and types a code on the terminal first. Nothing runs here, so
 // no project root is opened and -allowed-roots does not apply.
-func confirmApproveSigned(ctx context.Context, store confirmStore, id string, stdout, stderr io.Writer) int {
+//
+// fromRevert says the row was built just now by `confirm revert`: a
+// revert_action row is signed only then, never one found in the queue,
+// which any app_zhen login could have written (third review of the
+// executor, F2).
+func confirmApproveSigned(ctx context.Context, store confirmStore, id string, fromRevert bool, stdout, stderr io.Writer) int {
 	refuse := func(format string, a ...any) int {
 		_, _ = fmt.Fprintf(stderr, "zhen-claude confirm: approve %s refused: %s\n", id, fmt.Sprintf(format, a...))
 		return 1
@@ -389,6 +394,9 @@ func confirmApproveSigned(ctx context.Context, store confirmStore, id string, st
 	}
 	if !zhenapproval.Tools[r.Tool] {
 		return refuse("zhen-agentd does not run %s from an approval; approve it without -for-daemon", r.Tool)
+	}
+	if r.Tool == champion.RevertTool && !fromRevert {
+		return refuse("a revert is signed only as `zhen-claude confirm revert <action-id>` builds it")
 	}
 	p, err := pendingFromRow(r)
 	if err != nil {
@@ -447,6 +455,9 @@ func confirmApproveSigned(ctx context.Context, store confirmStore, id string, st
 	// The root is the daemon's, so there is no diff to show: the call whole,
 	// after who signs and for which Kingdom.
 	_, _ = fmt.Fprintf(tty, "you sign as: %s\nkingdom:     %s\n", strconv.QuoteToASCII(by), deployment)
+	if r.Tool == champion.RevertTool {
+		_, _ = io.WriteString(tty, describeRevert(p.Args))
+	}
 	_, _ = io.WriteString(tty, describeSigned(r, p))
 	if err := claudebridge.TypedApproval(ctx, tty, champion.PendingConfirmTTL); err != nil {
 		return refuse("not approved, the row stays pending: %v", err)

@@ -31,7 +31,9 @@
 #      and refused (a signature that does not hold) or lapsed (genuine but
 #      too old) only before it.
 #  11. a revert_action row (067) is admitted and approved like a write;
-#      runbook_execute is still refused.
+#      runbook_execute is still refused; every snapshot row carries the
+#      login that wrote it, which neither app_zhen nor the executor can set
+#      or change, and the executor inserts its own.
 #  10. pkg/claudebridge's queue store (build tag wellint) against the same
 #      server as app_zhen on unheaded_zhen (WELL_TEST_ZHEN_DSN), and a
 #      teach_write row from the
@@ -294,6 +296,20 @@ refused "an unsigned approval -> lapsed" zh "$(setst ${F}b approved); UPDATE zhe
 ok "tool revert_action (067)" zh "$(row 0000000000000011 revert_action)"
 ok "a revert_action row is approved like a write" zh "$(setst 0000000000000011 approved)"
 refused "tool runbook_execute, still" zh "$(row 0000000000000012 runbook_execute)"
+# Every snapshot row says which login wrote it, whatever the INSERT says
+# (third review of the executor, F1): a revert trusts only app_zhen_exec's.
+AID=$(zh "INSERT INTO zhen_actions (session_id, action_type, intent) VALUES ('exec-test', 'file.write', 't') RETURNING id" | head -1)
+snap() { echo "INSERT INTO zhen_action_snapshots (action_id, resource_type, resource_id, content_before, content_after${2:+, written_by}) VALUES ($AID, 'file', '/r/a', 'b', 'a'${2:+, '$2'}) RETURNING written_by"; }
+writer_is() { # label want cmd...
+	local label=$1 want=$2; shift 2
+	if got=$("$@" 2>&1 | head -1) && [[ $got == "$want" ]]; then pass "$label"; else fail "$label: got '$got', want '$want'"; fi
+}
+writer_is "app_zhen's snapshot row is marked app_zhen" app_zhen zh "$(snap 1)"
+writer_is "app_zhen cannot mark a row as the executor's" app_zhen zh "$(snap 1 app_zhen_exec)"
+writer_is "the executor's snapshot row is marked app_zhen_exec" app_zhen_exec zx "$(snap 1)"
+refused "the executor changes a snapshot" zx "UPDATE zhen_action_snapshots SET content_before = 'x' WHERE action_id = $AID"
+refused "app_zhen changes a snapshot's writer" zh "UPDATE zhen_action_snapshots SET written_by = 'app_zhen_exec' WHERE action_id = $AID"
+refused "the executor deletes a snapshot" zx "DELETE FROM zhen_action_snapshots WHERE action_id = $AID"
 
 # 10. The Go queue store against this server.
 if ((GO)); then

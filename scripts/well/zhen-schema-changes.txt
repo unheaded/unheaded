@@ -72,3 +72,8 @@ column-grant|zhen_pending_confirmations.approval_signed_at app_zhen UPDATE
 constraint|zhen_pending_confirmations.zhen_pending_confirmations_status_check
 # 067: revert_action joins the tools a queued call may name.
 constraint|zhen_pending_confirmations.zhen_pending_confirmations_tool_check
+# 067: every snapshot row says which login wrote it (third review of the
+# executor, F1).
+column|zhen_action_snapshots.written_by
+function|zhen_snapshot_writer()
+trigger|zhen_action_snapshots.zhen_snapshot_writer

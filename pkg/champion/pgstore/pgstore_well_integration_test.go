@@ -43,14 +43,47 @@ func TestWellSnapshots(t *testing.T) {
 	if err != nil || before != "old" || after != "new" {
 		t.Fatalf("%q %q %v", before, after, err)
 	}
-	// The whole record, its metadata read back from JSONB (the revert
-	// reads whether the file existed before the change).
-	if err := s.SaveSnapshot(ctx, id, "file", "/r/b.txt", "", "made", map[string]string{"existed": "false"}); err != nil {
+	// The whole record, by row id, its metadata read back from JSONB and
+	// its writer stamped by the Well (migration 067), whatever the insert
+	// says (review 3 of the executor, F1).
+	all, err := s.SnapshotsOfAction(ctx, id)
+	if err != nil || len(all) != 1 || all[0].WrittenBy != "app_zhen" || all[0].ActionID != id {
+		t.Fatalf("app_zhen's row: %+v %v", all, err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO zhen_action_snapshots (action_id, resource_type, resource_id, content_before, content_after, written_by)
+		VALUES ($1, 'file', '/r/a.txt', 'planted', 'new', 'app_zhen_exec')`, id); err != nil {
 		t.Fatal(err)
 	}
-	r, err := s.GetSnapshotRecord(ctx, id)
-	if err != nil || r.ResourceID != "/r/b.txt" || r.After != "made" || !r.HasExisted || r.Existed {
-		t.Fatalf("record %+v %v", r, err)
+	trusted := s.RequireWriter("app_zhen_exec")
+	if rows, err := trusted.SnapshotsOfAction(ctx, id); err != nil || len(rows) != 0 {
+		t.Fatalf("app_zhen forged the executor's mark: %+v %v", rows, err)
+	}
+	if edsn := os.Getenv("WELL_TEST_ZHEN_EXEC_DSN"); edsn != "" {
+		edb, err := sql.Open("postgres", edsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = edb.Close() }()
+		es := New(edb).RequireWriter("app_zhen_exec")
+		if err := es.SaveSnapshot(ctx, id, "file", "/r/b.txt", "", "made", map[string]string{"existed": "false"}); err != nil {
+			t.Fatalf("the executor's login cannot snapshot: %v", err)
+		}
+		rows, err := es.SnapshotsOfAction(ctx, id)
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("the executor's rows: %+v %v", rows, err)
+		}
+		r, err := es.GetSnapshotRecord(ctx, rows[0].ID)
+		if err != nil || r.ResourceID != "/r/b.txt" || r.After != "made" || !r.HasExisted || r.Existed || r.WrittenBy != "app_zhen_exec" {
+			t.Fatalf("record %+v %v", r, err)
+		}
+		if _, err := es.GetSnapshotRecord(ctx, all[0].ID); err == nil {
+			t.Fatal("the executor's store trusted app_zhen's row")
+		}
+		if _, err := edb.ExecContext(ctx, `UPDATE zhen_action_snapshots SET content_before = 'x' WHERE action_id = $1`, id); err == nil {
+			t.Fatal("the executor changed a snapshot")
+		}
+	} else {
+		t.Error("WELL_TEST_ZHEN_EXEC_DSN unset: the executor's snapshots are not tested")
 	}
 	// app_zhen may add snapshots and read them, never change one.
 	if _, err := db.ExecContext(ctx, `UPDATE zhen_action_snapshots SET content_before = 'x' WHERE action_id = $1`, id); err == nil {

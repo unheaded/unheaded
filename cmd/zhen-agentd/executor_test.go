@@ -113,7 +113,8 @@ func (a *execActions) GetActions(context.Context, string, int) ([]champion.Actio
 type execSnaps struct {
 	mu     sync.Mutex
 	before []string
-	recs   map[int64]champion.SnapshotRecord
+	recs   map[int64]champion.SnapshotRecord // by row id
+	next   int64
 }
 
 func (s *execSnaps) SaveSnapshot(_ context.Context, actionID int64, resourceType, resourceID, before, after string, meta map[string]string) error {
@@ -123,14 +124,17 @@ func (s *execSnaps) SaveSnapshot(_ context.Context, actionID int64, resourceType
 	if s.recs == nil {
 		s.recs = map[int64]champion.SnapshotRecord{}
 	}
-	s.recs[actionID] = champion.NewSnapshotRecord(resourceType, resourceID, before, after, meta)
+	s.next++
+	r := champion.NewSnapshotRecord(resourceType, resourceID, before, after, meta)
+	r.ID, r.ActionID, r.WrittenBy = s.next, actionID, ExecRole
+	s.recs[s.next] = r
 	return nil
 }
 
-func (s *execSnaps) GetSnapshotRecord(_ context.Context, actionID int64) (champion.SnapshotRecord, error) {
+func (s *execSnaps) GetSnapshotRecord(_ context.Context, id int64) (champion.SnapshotRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r, ok := s.recs[actionID]
+	r, ok := s.recs[id]
 	if !ok {
 		return champion.SnapshotRecord{}, errors.New("no snapshot")
 	}
@@ -708,26 +712,24 @@ func sha256hex(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// actionFor is the action id of the change that left path holding after.
-func (r *execRig) actionFor(path, after string) int64 {
+// specFor is the revert spec a person would sign now for the change that
+// left path holding after.
+func (r *execRig) specFor(path, after string) champion.RevertSpec {
 	r.t.Helper()
 	r.snaps.mu.Lock()
 	defer r.snaps.mu.Unlock()
-	for id, rec := range r.snaps.recs {
-		if rec.ResourceID == path && rec.After == after {
-			return id
+	for id := int64(1); id <= r.snaps.next; id++ {
+		rec, ok := r.snaps.recs[id]
+		if ok && rec.ResourceID == path && rec.After == after {
+			s, err := champion.SpecFor(rec)
+			if err != nil {
+				r.t.Fatal(err)
+			}
+			return s
 		}
 	}
 	r.t.Fatalf("no snapshot of %s with %q", path, after)
-	return 0
-}
-
-func revertArgs(id int64, expect string) map[string]any {
-	a := map[string]any{"action_id": float64(id)}
-	if expect != "" {
-		a["expect_sha256"] = expect
-	}
-	return a
+	return champion.RevertSpec{}
 }
 
 // A signed revert puts the write back, through the executor, once.
@@ -742,7 +744,7 @@ func TestExecutorReverts(t *testing.T) {
 	if r.store.rows[idA].Status != "executed" {
 		t.Fatalf("write: %s\n%s", r.store.rows[idA].Status, r.log)
 	}
-	r.queueCall(idB, champion.RevertTool, revertArgs(r.actionFor(f, "new"), sha256hex("new")), r.sign, nil)
+	r.queueCall(idB, champion.RevertTool, r.specFor(f, "new").Args(), r.sign, nil)
 	r.x.tick(context.Background())
 	if b, err := os.ReadFile(f); err != nil || string(b) != "old" || r.store.rows[idB].Status != "executed" {
 		t.Fatalf("after the revert: %q %v %s\n%s", b, err, r.store.rows[idB].Status, r.log)
@@ -751,7 +753,7 @@ func TestExecutorReverts(t *testing.T) {
 	g := filepath.Join(r.root, "made.txt")
 	r.queue(idC, g, "made", r.sign, nil)
 	r.x.tick(context.Background())
-	r.queueCall(idD, champion.RevertTool, revertArgs(r.actionFor(g, "made"), ""), r.sign, nil)
+	r.queueCall(idD, champion.RevertTool, r.specFor(g, "made").Args(), r.sign, nil)
 	r.x.tick(context.Background())
 	if _, err := os.Stat(g); err == nil || r.store.rows[idD].Status != "executed" {
 		t.Fatalf("a created file survived its revert: %s\n%s", r.store.rows[idD].Status, r.log)
@@ -768,7 +770,7 @@ func TestExecutorRevertStale(t *testing.T) {
 	if err := os.WriteFile(f, []byte("by hand"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	r.queueCall(idB, champion.RevertTool, revertArgs(r.actionFor(f, "new"), ""), r.sign, nil)
+	r.queueCall(idB, champion.RevertTool, r.specFor(f, "new").Args(), r.sign, nil)
 	r.x.tick(context.Background())
 	if b, _ := os.ReadFile(f); string(b) != "by hand" || r.store.rows[idB].Status != "failed" {
 		t.Fatalf("%q %s", b, r.store.rows[idB].Status)
@@ -776,9 +778,13 @@ func TestExecutorRevertStale(t *testing.T) {
 	// And a hash the person signed that the file does not have.
 	r.queue(idC, f, "newer", r.sign, nil)
 	r.x.tick(context.Background())
-	r.queueCall(idD, champion.RevertTool, revertArgs(r.actionFor(f, "newer"), sha256hex("not this")), r.sign, nil)
+	stale := r.specFor(f, "newer")
+	if err := os.WriteFile(f, []byte("newer, edited"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.queueCall(idD, champion.RevertTool, stale.Args(), r.sign, nil)
 	r.x.tick(context.Background())
-	if b, _ := os.ReadFile(f); string(b) != "newer" || r.store.rows[idD].Status != "failed" {
+	if b, _ := os.ReadFile(f); string(b) != "newer, edited" || r.store.rows[idD].Status != "failed" {
 		t.Fatalf("%q %s", b, r.store.rows[idD].Status)
 	}
 }
@@ -789,14 +795,34 @@ func TestExecutorRefusesRevert(t *testing.T) {
 	other, _ := signer(t, 2)
 	for name, c := range map[string]struct {
 		sg   func(r *execRig) *gungnir.Signer
-		args func(id int64) map[string]any
+		args func(s champion.RevertSpec) map[string]any
 	}{
-		"unsigned":      {sg: func(*execRig) *gungnir.Signer { return nil }},
-		"another key":   {sg: func(*execRig) *gungnir.Signer { return other }},
-		"unknown field": {args: func(id int64) map[string]any { return map[string]any{"action_id": float64(id), "path": "/etc/passwd"} }},
-		"fraction id":   {args: func(int64) map[string]any { return map[string]any{"action_id": 1.5} }},
-		"upper hash": {args: func(id int64) map[string]any {
-			return map[string]any{"action_id": float64(id), "expect_sha256": strings.ToUpper(sha256hex("new"))}
+		"unsigned":    {sg: func(*execRig) *gungnir.Signer { return nil }},
+		"another key": {sg: func(*execRig) *gungnir.Signer { return other }},
+		"unknown field": {args: func(s champion.RevertSpec) map[string]any {
+			a := s.Args()
+			a["content"] = "evil"
+			return a
+		}},
+		"fraction id": {args: func(s champion.RevertSpec) map[string]any {
+			a := s.Args()
+			a["snapshot_id"] = 1.5
+			return a
+		}},
+		"upper hash": {args: func(s champion.RevertSpec) map[string]any {
+			a := s.Args()
+			a["expect_sha256"] = strings.ToUpper(sha256hex("new"))
+			return a
+		}},
+		"no snapshot id": {args: func(s champion.RevertSpec) map[string]any {
+			a := s.Args()
+			delete(a, "snapshot_id")
+			return a
+		}},
+		"no current state": {args: func(s champion.RevertSpec) map[string]any {
+			a := s.Args()
+			delete(a, "expect_sha256")
+			return a
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -807,14 +833,14 @@ func TestExecutorRefusesRevert(t *testing.T) {
 			}
 			r.queue(idA, f, "new", r.sign, nil)
 			r.x.tick(context.Background())
-			id := r.actionFor(f, "new")
+			spec := r.specFor(f, "new")
 			sg := r.sign
 			if c.sg != nil {
 				sg = c.sg(r)
 			}
-			args := revertArgs(id, "")
+			args := spec.Args()
 			if c.args != nil {
-				args = c.args(id)
+				args = c.args(spec)
 			}
 			r.queueCall(idB, champion.RevertTool, args, sg, nil)
 			r.x.tick(context.Background())

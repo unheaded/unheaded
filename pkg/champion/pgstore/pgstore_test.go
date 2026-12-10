@@ -81,7 +81,7 @@ func TestSnapshots(t *testing.T) {
 	defer func() { _ = db.Close() }()
 	if _, err := db.Exec(`CREATE TABLE zhen_action_snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT, action_id BIGINT NOT NULL,
 		resource_type TEXT NOT NULL, resource_id TEXT NOT NULL, content_before TEXT, content_after TEXT, metadata TEXT DEFAULT '{}',
-		snapshot_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`); err != nil {
+		snapshot_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, written_by TEXT DEFAULT 'app_zhen_exec')`); err != nil {
 		t.Fatal(err)
 	}
 	s := New(db)
@@ -106,26 +106,48 @@ func TestSnapshots(t *testing.T) {
 	var champ champion.SnapshotStore = s
 	_ = champ
 
-	// The whole record, with the existed flag read from the metadata.
+	// The whole record by its row id (row 3), with the existed flag read
+	// from the metadata and the writer the Well stamped.
 	if err := s.SaveSnapshot(ctx, 8, "file", "/r/b.txt", "", "made", map[string]string{"existed": "false"}); err != nil {
 		t.Fatal(err)
 	}
-	r, err := s.GetSnapshotRecord(ctx, 8)
-	if err != nil || r.ResourceType != "file" || r.ResourceID != "/r/b.txt" || r.After != "made" || !r.HasExisted || r.Existed {
+	r, err := s.GetSnapshotRecord(ctx, 3)
+	if err != nil || r.ID != 3 || r.ActionID != 8 || r.WrittenBy != "app_zhen_exec" || r.ResourceType != "file" || r.ResourceID != "/r/b.txt" || r.After != "made" || !r.HasExisted || r.Existed {
 		t.Fatalf("record %+v %v", r, err)
 	}
 	// A row from before the flag says it carries none.
-	r, err = s.GetSnapshotRecord(ctx, 7)
-	if err != nil || r.HasExisted {
+	r, err = s.GetSnapshotRecord(ctx, 1)
+	if err != nil || r.HasExisted || r.ActionID != 7 {
 		t.Fatalf("old row %+v %v", r, err)
 	}
 	if _, err := s.GetSnapshotRecord(ctx, 99); err == nil {
 		t.Fatal("no snapshot: no error")
 	}
+	if all, err := s.SnapshotsOfAction(ctx, 7); err != nil || len(all) != 2 || all[0].ID != 1 || all[1].ID != 2 {
+		t.Fatalf("rows of action 7: %+v %v", all, err)
+	}
+	// A row another login wrote: read as it is, refused by a store that
+	// trusts the executor alone, and left out of its list (review 3, F1).
+	if _, err := db.Exec(`INSERT INTO zhen_action_snapshots (action_id, resource_type, resource_id, content_before, content_after, metadata, written_by) VALUES (8, 'file', '/r/b.txt', 'planted', 'made', '{"existed": "true"}', 'app_zhen')`); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := s.GetSnapshotRecord(ctx, 4); err != nil || r.WrittenBy != "app_zhen" {
+		t.Fatalf("hand row %+v %v", r, err)
+	}
+	exec := s.RequireWriter("app_zhen_exec")
+	if _, err := exec.GetSnapshotRecord(ctx, 4); err == nil {
+		t.Fatal("a row app_zhen wrote was trusted")
+	}
+	if r, err := exec.GetSnapshotRecord(ctx, 3); err != nil || r.ID != 3 {
+		t.Fatalf("the executor's own row: %+v %v", r, err)
+	}
+	if all, err := exec.SnapshotsOfAction(ctx, 8); err != nil || len(all) != 1 || all[0].ID != 3 {
+		t.Fatalf("trusted rows of action 8: %+v %v", all, err)
+	}
 	if _, err := db.Exec(`INSERT INTO zhen_action_snapshots (action_id, resource_type, resource_id, metadata) VALUES (11, 'file', '/r/c', '{"existed": true}')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.GetSnapshotRecord(ctx, 11); err == nil {
+	if _, err := s.GetSnapshotRecord(ctx, 5); err == nil {
 		t.Fatal("metadata with a non-string value was accepted")
 	}
 }

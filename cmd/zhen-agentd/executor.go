@@ -316,7 +316,7 @@ func (x *executor) verify(r claudebridge.SignedCall) (champion.PendingCall, erro
 	// A revert names an action and, normally, the hash the file must have;
 	// any other shape is refused before the claim, not failed after it.
 	if r.Tool == champion.RevertTool {
-		if _, _, err := champion.RevertArgs(args); err != nil {
+		if _, err := champion.RevertArgs(args); err != nil {
 			return p, err
 		}
 	}

@@ -167,7 +167,10 @@ func replaceBeneath(rootFD int, rel, content string, create bool, fault func() e
 	if _, err := rand.Read(rnd[:]); err != nil {
 		return err
 	}
-	tmp := "." + base + ".zhen-" + hex.EncodeToString(rnd[:])
+	// A fixed-length name: one built from base would not fit beside a name
+	// near NAME_MAX, and the file could then never be written (third review
+	// of the executor, F5).
+	tmp := ".zhen-tmp-" + hex.EncodeToString(rnd[:])
 	fd, err := unix.Openat(dirFD, tmp, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
 	if err != nil {
 		return beneathError(tmp, err)

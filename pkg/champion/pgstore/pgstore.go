@@ -40,7 +40,17 @@ var ErrSchema = errors.New("zhen_actions schema missing or incomplete: run well-
 
 // Store implements champion.ActionStore against PostgreSQL.
 type Store struct {
-	db *sql.DB
+	db     *sql.DB
+	writer string // when set, snapshot reads return only rows this login wrote
+}
+
+// RequireWriter returns a store whose snapshot reads return only rows the
+// login role wrote (zhen_action_snapshots.written_by, set by the Well itself:
+// migration 067). The executor writes its snapshots as app_zhen_exec, and a
+// revert trusts no other row: every Zhen service logs in as app_zhen and
+// app_zhen may insert snapshot rows (review 3 of the executor, F1).
+func (s *Store) RequireWriter(role string) *Store {
+	return &Store{db: s.db, writer: role}
 }
 
 // New wraps an open *sql.DB. The DB must already be connected and
@@ -201,29 +211,70 @@ func (s *Store) GetSnapshot(ctx context.Context, actionID int64) (string, string
 	return before.String, after.String, nil
 }
 
-// GetSnapshotRecord reads the newest snapshot of an action whole, with its
-// metadata (the revert reads whether the file existed before the change).
-func (s *Store) GetSnapshotRecord(ctx context.Context, actionID int64) (champion.SnapshotRecord, error) {
+// snapshotCols is what a snapshot read selects, in scanSnapshot's order.
+const snapshotCols = `id, action_id, COALESCE(written_by, ''), resource_type, resource_id, content_before, content_after, metadata`
+
+func scanSnapshot(row interface{ Scan(...any) error }) (champion.SnapshotRecord, error) {
 	var (
+		id, actionID             int64
+		writer                   string
 		resourceType, resourceID string
 		before, after, meta      sql.NullString
 	)
-	err := s.db.QueryRowContext(ctx,
-		`SELECT resource_type, resource_id, content_before, content_after, metadata
-		   FROM zhen_action_snapshots WHERE action_id = $1 ORDER BY id DESC LIMIT 1`,
-		actionID).Scan(&resourceType, &resourceID, &before, &after, &meta)
-	if err != nil {
-		return champion.SnapshotRecord{}, fmt.Errorf("snapshot of action %d: %w", actionID, err)
+	if err := row.Scan(&id, &actionID, &writer, &resourceType, &resourceID, &before, &after, &meta); err != nil {
+		return champion.SnapshotRecord{}, err
 	}
 	var metadata map[string]string
 	if meta.Valid && meta.String != "" {
 		// A value that is not a string (a hand-written row) is refused,
 		// not guessed at.
 		if err := json.Unmarshal([]byte(meta.String), &metadata); err != nil {
-			return champion.SnapshotRecord{}, fmt.Errorf("snapshot of action %d: metadata: %w", actionID, err)
+			return champion.SnapshotRecord{}, fmt.Errorf("snapshot %d: metadata: %w", id, err)
 		}
 	}
-	return champion.NewSnapshotRecord(resourceType, resourceID, before.String, after.String, metadata), nil
+	r := champion.NewSnapshotRecord(resourceType, resourceID, before.String, after.String, metadata)
+	r.ID, r.ActionID, r.WrittenBy = id, actionID, writer
+	return r, nil
+}
+
+// GetSnapshotRecord reads one snapshot row by its id, with its metadata (the
+// revert reads whether the file existed before the change). With
+// RequireWriter set, a row another login wrote is refused.
+func (s *Store) GetSnapshotRecord(ctx context.Context, snapshotID int64) (champion.SnapshotRecord, error) {
+	r, err := scanSnapshot(s.db.QueryRowContext(ctx,
+		`SELECT `+snapshotCols+` FROM zhen_action_snapshots WHERE id = $1`, snapshotID))
+	if err != nil {
+		return champion.SnapshotRecord{}, fmt.Errorf("snapshot %d: %w", snapshotID, err)
+	}
+	if s.writer != "" && r.WrittenBy != s.writer {
+		return champion.SnapshotRecord{}, fmt.Errorf("snapshot %d was written by %q, not %q: not trusted", snapshotID, r.WrittenBy, s.writer)
+	}
+	return r, nil
+}
+
+// SnapshotsOfAction reads an action's snapshot rows, oldest first; with
+// RequireWriter set, only the rows that login wrote.
+func (s *Store) SnapshotsOfAction(ctx context.Context, actionID int64) ([]champion.SnapshotRecord, error) {
+	q := `SELECT ` + snapshotCols + ` FROM zhen_action_snapshots WHERE action_id = $1`
+	args := []any{actionID}
+	if s.writer != "" {
+		q += ` AND written_by = $2`
+		args = append(args, s.writer)
+	}
+	rows, err := s.db.QueryContext(ctx, q+` ORDER BY id LIMIT 16`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("snapshots of action %d: %w", actionID, err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []champion.SnapshotRecord
+	for rows.Next() {
+		r, err := scanSnapshot(rows)
+		if err != nil {
+			return nil, fmt.Errorf("snapshots of action %d: %w", actionID, err)
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // nullableString converts an empty string to a SQL NULL via

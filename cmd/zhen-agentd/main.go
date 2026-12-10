@@ -241,14 +241,21 @@ func main() {
 	// The executor reads and finishes rows through its own login, never
 	// app_zhen's pool (review 2026-12-02, L1).
 	var execQueue claudebridge.ConfirmQueue
+	execSnaps := snaps
 	if xf.on {
 		edb, err := pools.execPool(context.Background())
 		if err != nil {
 			fatal("confirm-execute: %v", err)
 		}
 		execQueue = claudebridge.SQLConfirmQueue{DB: edb}
+		// Its snapshots go in under its own login, and a revert trusts no
+		// other row: app_zhen may insert snapshot rows (migration 067;
+		// third review of the executor, F1).
+		if snaps != nil {
+			execSnaps = pgstore.New(edb).RequireWriter(ExecRole)
+		}
 	}
-	if x, err := buildExecutor(xf, execQueue, rootAbs, pool.store, snaps, *actionStore, aud.auditor, xlog); err != nil {
+	if x, err := buildExecutor(xf, execQueue, rootAbs, pool.store, execSnaps, *actionStore, aud.auditor, xlog); err != nil {
 		fatal("confirm-execute: %v", err)
 	} else if x != nil {
 		xlog.Warn("executor: on", "root", rootAbs, "approver_key", xf.key, "max_age", xf.maxAge.String())
