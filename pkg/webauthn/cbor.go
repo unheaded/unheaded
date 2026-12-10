@@ -164,7 +164,17 @@ type decoder struct {
 	items int
 }
 
-func (d *decoder) remaining() uint64 { return uint64(len(d.b) - d.off) }
+func (d *decoder) remaining() int { return len(d.b) - d.off }
+
+// asLen turns a declared length or count into an int when it is at most
+// limit (never more than MaxInput).
+func asLen(arg uint64, limit int) (int, bool) {
+	if arg > MaxInput {
+		return 0, false
+	}
+	n := int(arg)
+	return n, n <= limit
+}
 
 // head reads an initial byte and its argument, refusing a long form for a
 // value a shorter one holds.
@@ -192,7 +202,7 @@ func (d *decoder) head() (major byte, ai byte, arg uint64, err error) {
 	default:
 		return 0, 0, 0, ErrMalformed
 	}
-	if d.remaining() < uint64(n) {
+	if d.remaining() < n {
 		return 0, 0, 0, ErrTruncated
 	}
 	p := d.b[d.off : d.off+n]
@@ -217,10 +227,11 @@ func (d *decoder) head() (major byte, ai byte, arg uint64, err error) {
 }
 
 func (d *decoder) count(n uint64) error {
-	if n > uint64(MaxItems-d.items) {
+	k, ok := asLen(n, MaxItems-d.items)
+	if !ok {
 		return ErrTooMany
 	}
-	d.items += int(n) // #nosec G115 -- n <= MaxItems
+	d.items += k
 	return nil
 }
 
@@ -247,11 +258,12 @@ func (d *decoder) value(depth int) (Value, error) {
 		}
 		return Value{Kind: KindInt, Int: -1 - int64(arg)}, nil
 	case 2, 3:
-		if arg > d.remaining() {
+		n, ok := asLen(arg, d.remaining())
+		if !ok {
 			return Value{}, ErrTruncated
 		}
-		s := d.b[d.off : d.off+int(arg)] // #nosec G115 -- arg <= remaining <= MaxInput
-		d.off += int(arg)                // #nosec G115 -- as above
+		s := d.b[d.off : d.off+n]
+		d.off += n
 		if major == 2 {
 			return Value{Kind: KindBytes, Bytes: s}, nil
 		}
@@ -266,12 +278,13 @@ func (d *decoder) value(depth int) (Value, error) {
 		if err := d.count(arg); err != nil {
 			return Value{}, err
 		}
-		if arg > d.remaining() { // each item is at least a byte
+		n, ok := asLen(arg, d.remaining()) // each item is at least a byte
+		if !ok {
 			return Value{}, ErrTruncated
 		}
-		d.items -= int(arg) // #nosec G115 -- counted again as each is read
-		arr := make([]Value, 0, arg)
-		for i := uint64(0); i < arg; i++ {
+		d.items -= n // counted again as each is read
+		arr := make([]Value, 0, n)
+		for i := 0; i < n; i++ {
 			e, err := d.value(depth + 1)
 			if err != nil {
 				return Value{}, err
@@ -283,15 +296,16 @@ func (d *decoder) value(depth int) (Value, error) {
 		if depth >= MaxDepth {
 			return Value{}, ErrDepth
 		}
-		if arg > uint64(MaxItems) || 2*arg > uint64(MaxItems-d.items) {
+		n, ok := asLen(arg, (MaxItems-d.items)/2)
+		if !ok {
 			return Value{}, ErrTooMany
 		}
-		if 2*arg > d.remaining() { // each pair is at least two bytes
+		if 2*n > d.remaining() { // each pair is at least two bytes
 			return Value{}, ErrTruncated
 		}
-		m := make([]Pair, 0, arg)
-		seen := make(map[string]struct{}, arg)
-		for i := uint64(0); i < arg; i++ {
+		m := make([]Pair, 0, n)
+		seen := make(map[string]struct{}, n)
+		for i := 0; i < n; i++ {
 			k, err := d.value(depth + 1)
 			if err != nil {
 				return Value{}, err
