@@ -235,6 +235,15 @@ func (v *JWKSVerifier) Authenticate(ctx context.Context, r *http.Request) (*Iden
 	if claims.AuthTime > 0 {
 		extra["auth_time"] = strconv.FormatInt(claims.AuthTime, 10)
 	}
+	// The issuer's one extra claim a service must see: a token good only for
+	// enrolling a security key (ADR-157; S-KEY-GATE Step 78). Nothing else of
+	// "extra" is copied, so a token cannot set the identity's own fields.
+	if m := claims.Extra["mfa"]; m != "" {
+		if m != MFAEnrol {
+			return nil, fmt.Errorf("%w: extra.mfa %q", ErrUnauthenticated, m)
+		}
+		extra["mfa"] = m
+	}
 	return &Identity{
 		Subject: claims.Sub,
 		Roles:   claims.Roles,

@@ -78,6 +78,10 @@ type JWTClaims struct {
 	AuthTime int64    `json:"auth_time,omitempty"`
 }
 
+// MFAEnrol is extra.mfa on a token that may only enrol a security key: its
+// user needs one and has too few (ADR-157). It carries no role.
+const MFAEnrol = "enrol"
+
 // maxAMR caps a token's amr entries.
 const maxAMR = 8
 
