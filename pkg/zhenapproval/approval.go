@@ -54,8 +54,8 @@ var (
 )
 
 // Tools are the calls a daemon may run on a signed approval: file writes
-// inside its own root, and nothing else.
-var Tools = map[string]bool{"write_file": true, "patch_file": true}
+// inside its own root, and the revert of one, and nothing else.
+var Tools = map[string]bool{"write_file": true, "patch_file": true, "revert_action": true}
 
 // Approval is what a person approves.
 type Approval struct {

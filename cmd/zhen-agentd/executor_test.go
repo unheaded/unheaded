@@ -201,14 +201,19 @@ func (r *execRig) touch(c claudebridge.SignedCall, flags byte) []byte {
 // queue adds an approved write, signed unless sg is nil.
 func (r *execRig) queue(id, path, content string, sg *gungnir.Signer, edit func(*claudebridge.SignedCall)) {
 	r.t.Helper()
-	args := map[string]any{"path": path, "content": content}
-	_, sum, err := champion.CanonicalCall("write_file", args, r.root)
+	r.queueCall(id, "write_file", map[string]any{"path": path, "content": content}, sg, edit)
+}
+
+// queueCall adds an approved call of any tool, signed unless sg is nil.
+func (r *execRig) queueCall(id, tool string, args map[string]any, sg *gungnir.Signer, edit func(*claudebridge.SignedCall)) {
+	r.t.Helper()
+	_, sum, err := champion.CanonicalCall(tool, args, r.root)
 	if err != nil {
 		r.t.Fatal(err)
 	}
 	raw, _ := json.Marshal(args)
 	c := &claudebridge.SignedCall{QueuedCall: claudebridge.QueuedCall{ID: id, CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour), SourceService: "zhen-agentd",
-		EmittedBy: "llama/m", ProjectRoot: r.root, Tool: "write_file", Call: raw, CallSHA256: sum, Summary: "write", Status: "approved", DecidedBy: "stevie@west"},
+		EmittedBy: "llama/m", ProjectRoot: r.root, Tool: tool, Call: raw, CallSHA256: sum, Summary: tool, Status: "approved", DecidedBy: "stevie@west"},
 		SignedAt: time.Now().UTC().Truncate(time.Microsecond)}
 	if sg != nil {
 		if c.ApprovalSig, err = zhenapproval.Sign(sg, approvalOf(*c, testDeployment)); err != nil {
@@ -390,8 +395,12 @@ func TestExecutorRefuses(t *testing.T) {
 	}
 }
 
-// A tool a person may approve elsewhere is not one the daemon runs.
+// A tool a person may approve elsewhere is not one the daemon runs: three
+// tools, and a fourth is refused.
 func TestExecutorToolsAndRoots(t *testing.T) {
+	if len(zhenapproval.Tools) != 3 || !zhenapproval.Tools["write_file"] || !zhenapproval.Tools["patch_file"] || !zhenapproval.Tools[champion.RevertTool] {
+		t.Fatalf("the daemon runs %v", zhenapproval.Tools)
+	}
 	r := newExecRig(t)
 	r.queue(idA, filepath.Join(r.root, "a"), "x", r.sign, func(c *claudebridge.SignedCall) { c.Tool = "kanban_create" })
 	r.queue(idB, filepath.Join(r.root, "b"), "x", r.sign, func(c *claudebridge.SignedCall) { c.ProjectRoot = "/somewhere/else" })
@@ -687,6 +696,133 @@ func TestExecutorLapses(t *testing.T) {
 			}
 			if _, err := os.Stat(f); err == nil {
 				t.Fatal("a lapsed call ran")
+			}
+		})
+	}
+}
+
+const idC, idD = "00000000000000cc", "00000000000000dd"
+
+func sha256hex(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}
+
+// actionFor is the action id of the change that left path holding after.
+func (r *execRig) actionFor(path, after string) int64 {
+	r.t.Helper()
+	r.snaps.mu.Lock()
+	defer r.snaps.mu.Unlock()
+	for id, rec := range r.snaps.recs {
+		if rec.ResourceID == path && rec.After == after {
+			return id
+		}
+	}
+	r.t.Fatalf("no snapshot of %s with %q", path, after)
+	return 0
+}
+
+func revertArgs(id int64, expect string) map[string]any {
+	a := map[string]any{"action_id": float64(id)}
+	if expect != "" {
+		a["expect_sha256"] = expect
+	}
+	return a
+}
+
+// A signed revert puts the write back, through the executor, once.
+func TestExecutorReverts(t *testing.T) {
+	r := newExecRig(t)
+	f := filepath.Join(r.root, "a.txt")
+	if err := os.WriteFile(f, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.queue(idA, f, "new", r.sign, nil)
+	r.x.tick(context.Background())
+	if r.store.rows[idA].Status != "executed" {
+		t.Fatalf("write: %s\n%s", r.store.rows[idA].Status, r.log)
+	}
+	r.queueCall(idB, champion.RevertTool, revertArgs(r.actionFor(f, "new"), sha256hex("new")), r.sign, nil)
+	r.x.tick(context.Background())
+	if b, err := os.ReadFile(f); err != nil || string(b) != "old" || r.store.rows[idB].Status != "executed" {
+		t.Fatalf("after the revert: %q %v %s\n%s", b, err, r.store.rows[idB].Status, r.log)
+	}
+	// A new file a write made is removed by its revert.
+	g := filepath.Join(r.root, "made.txt")
+	r.queue(idC, g, "made", r.sign, nil)
+	r.x.tick(context.Background())
+	r.queueCall(idD, champion.RevertTool, revertArgs(r.actionFor(g, "made"), ""), r.sign, nil)
+	r.x.tick(context.Background())
+	if _, err := os.Stat(g); err == nil || r.store.rows[idD].Status != "executed" {
+		t.Fatalf("a created file survived its revert: %s\n%s", r.store.rows[idD].Status, r.log)
+	}
+}
+
+// A file changed since the write is not reverted: the row ends failed after
+// its claim, and the file is left as it is.
+func TestExecutorRevertStale(t *testing.T) {
+	r := newExecRig(t)
+	f := filepath.Join(r.root, "a.txt")
+	r.queue(idA, f, "new", r.sign, nil)
+	r.x.tick(context.Background())
+	if err := os.WriteFile(f, []byte("by hand"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.queueCall(idB, champion.RevertTool, revertArgs(r.actionFor(f, "new"), ""), r.sign, nil)
+	r.x.tick(context.Background())
+	if b, _ := os.ReadFile(f); string(b) != "by hand" || r.store.rows[idB].Status != "failed" {
+		t.Fatalf("%q %s", b, r.store.rows[idB].Status)
+	}
+	// And a hash the person signed that the file does not have.
+	r.queue(idC, f, "newer", r.sign, nil)
+	r.x.tick(context.Background())
+	r.queueCall(idD, champion.RevertTool, revertArgs(r.actionFor(f, "newer"), sha256hex("not this")), r.sign, nil)
+	r.x.tick(context.Background())
+	if b, _ := os.ReadFile(f); string(b) != "newer" || r.store.rows[idD].Status != "failed" {
+		t.Fatalf("%q %s", b, r.store.rows[idD].Status)
+	}
+}
+
+// A revert row is refused before its claim when it is unsigned, signed by
+// another key, or its call is not exactly the two fields.
+func TestExecutorRefusesRevert(t *testing.T) {
+	other, _ := signer(t, 2)
+	for name, c := range map[string]struct {
+		sg   func(r *execRig) *gungnir.Signer
+		args func(id int64) map[string]any
+	}{
+		"unsigned":      {sg: func(*execRig) *gungnir.Signer { return nil }},
+		"another key":   {sg: func(*execRig) *gungnir.Signer { return other }},
+		"unknown field": {args: func(id int64) map[string]any { return map[string]any{"action_id": float64(id), "path": "/etc/passwd"} }},
+		"fraction id":   {args: func(int64) map[string]any { return map[string]any{"action_id": 1.5} }},
+		"upper hash": {args: func(id int64) map[string]any {
+			return map[string]any{"action_id": float64(id), "expect_sha256": strings.ToUpper(sha256hex("new"))}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newExecRig(t)
+			f := filepath.Join(r.root, "a.txt")
+			if err := os.WriteFile(f, []byte("old"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			r.queue(idA, f, "new", r.sign, nil)
+			r.x.tick(context.Background())
+			id := r.actionFor(f, "new")
+			sg := r.sign
+			if c.sg != nil {
+				sg = c.sg(r)
+			}
+			args := revertArgs(id, "")
+			if c.args != nil {
+				args = c.args(id)
+			}
+			r.queueCall(idB, champion.RevertTool, args, sg, nil)
+			r.x.tick(context.Background())
+			if r.store.rows[idB].Status != "refused" {
+				t.Fatalf("status %s\n%s", r.store.rows[idB].Status, r.log)
+			}
+			if b, _ := os.ReadFile(f); string(b) != "new" {
+				t.Fatalf("file %q", b)
 			}
 		})
 	}

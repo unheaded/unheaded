@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // memSnaps keeps whole snapshot records, metadata included, as the Well
@@ -407,5 +408,88 @@ func TestRevertAudited(t *testing.T) {
 		if a := lastAction(store); a.ActionType != "file.revert" || a.Status != "failed" || a.Error == "" {
 			t.Fatalf("refusal %d row %+v", i, a)
 		}
+	}
+}
+
+func TestRevertArgsStrict(t *testing.T) {
+	good := sha("x")
+	for name, args := range map[string]map[string]any{
+		"no id":         {"expect_sha256": good},
+		"zero":          {"action_id": float64(0)},
+		"negative":      {"action_id": float64(-3)},
+		"fraction":      {"action_id": 1.5},
+		"too big":       {"action_id": float64(1<<53) * 2},
+		"string id":     {"action_id": "7"},
+		"short hash":    {"action_id": float64(7), "expect_sha256": "abc"},
+		"upper hash":    {"action_id": float64(7), "expect_sha256": strings.ToUpper(good)},
+		"unknown field": {"action_id": float64(7), "path": "/etc/passwd"},
+	} {
+		if _, _, err := RevertArgs(args); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	id, expect, err := RevertArgs(map[string]any{"action_id": float64(7), "expect_sha256": good})
+	if err != nil || id != 7 || expect != good {
+		t.Fatalf("%d %q %v", id, expect, err)
+	}
+	if id, expect, err := RevertArgs(map[string]any{"action_id": float64(9)}); err != nil || id != 9 || expect != "" {
+		t.Fatalf("%d %q %v", id, expect, err)
+	}
+}
+
+// A revert reaches the files only from a signed queue row: no model is
+// offered it, Dispatch does not know it, no pending token is made for it,
+// and only the queue principal confirms it.
+func TestRevertQueueOnly(t *testing.T) {
+	c, dir, _, _ := revertRig(t)
+	ctx := context.Background()
+	f := filepath.Join(dir, "a.txt")
+	if err := os.WriteFile(f, []byte("old"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.WriteFile(ctx, f, "new"); err != nil {
+		t.Fatal(err)
+	}
+	args := map[string]any{"action_id": float64(1), "expect_sha256": sha("new")}
+	if _, err := c.Dispatch(ctx, ToolCall{Name: RevertTool, Args: args, EmittedBy: "llama/m"}); err == nil {
+		t.Fatal("Dispatch ran a revert")
+	}
+	if _, err := c.PendingCallFor(ToolCall{Name: RevertTool, Args: args, Principal: "ui:stevie"}, time.Minute); !errors.Is(err, ErrRevertQueueOnly) {
+		t.Fatalf("PendingCallFor = %v", err)
+	}
+	p := PendingCall{Tool: RevertTool, Args: args, ProjectRoot: dir, ExpiresAt: time.Now().Add(time.Minute)}
+	_, sum, err := CanonicalCall(RevertTool, args, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, by := range []string{"ui:stevie", "tty:stevie", "agent:x"} {
+		if _, err := c.ConfirmCall(ctx, p, sum, by); err == nil {
+			t.Fatalf("%s confirmed a revert", by)
+		}
+	}
+	if got := readOrAbsent(t, f); got != "new" {
+		t.Fatalf("file %q", got)
+	}
+	if _, err := c.ConfirmCall(ctx, p, sum, QueuePrincipal); err != nil {
+		t.Fatalf("queue confirm = %v", err)
+	}
+	if got := readOrAbsent(t, f); got != "old" {
+		t.Fatalf("file %q after the queue confirmed the revert", got)
+	}
+	prov, err := NewToolProvider(c, "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools, err := prov.Tools(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range tools {
+		if tool.Name == RevertTool {
+			t.Error("revert_action offered to models")
+		}
+	}
+	if dispatchable[RevertTool] || MutatingTools[RevertTool] && !ConfirmableTools[RevertTool] {
+		t.Error("revert_action registered where a model reaches it")
 	}
 }

@@ -251,6 +251,12 @@ func (c *Champion) ConfirmPendingToolCall(ctx context.Context, token, approvedBy
 // through Dispatch from the agent layer.
 func (c *Champion) dispatchUnderlying(ctx context.Context, tc ToolCall) (any, error) {
 	switch tc.Name {
+	case RevertTool:
+		id, expect, err := RevertArgs(tc.Args)
+		if err != nil {
+			return nil, err
+		}
+		return nil, c.RevertAction(ctx, id, expect)
 	case "read_file":
 		path, err := requireString(tc.Args, "path")
 		if err != nil {

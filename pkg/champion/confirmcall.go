@@ -27,14 +27,17 @@ import (
 
 // ConfirmableTools are the only tools an approval can run: the Champion's
 // own writes, which snapshot and can be reverted (ADR-019), and teach_write,
-// whose new file is removed by hand. Runbooks, model swaps and anything
-// unknown are never confirmable. Migration 046 repeats this list as a CHECK.
+// whose new file is removed by hand, and revert_action, which puts a file
+// change back (signed queue rows only: revertcall.go). Runbooks, model swaps
+// and anything unknown are never confirmable. Migrations 046 and 067 repeat
+// this list as a CHECK.
 var ConfirmableTools = map[string]bool{
 	"write_file":    true,
 	"patch_file":    true,
 	"kanban_create": true,
 	"kanban_update": true,
 	teachTool:       true,
+	RevertTool:      true,
 }
 
 // MaxPendingCallBytes caps a canonical call (a file body is the big part).
@@ -138,6 +141,9 @@ func (c *Champion) PendingCallFor(tc ToolCall, ttl time.Duration) (PendingCall, 
 	if !ConfirmableTools[tc.Name] {
 		return PendingCall{}, fmt.Errorf("tool %q cannot be confirmed (only write_file, patch_file, kanban_create, kanban_update, teach_write)", tc.Name)
 	}
+	if tc.Name == RevertTool {
+		return PendingCall{}, ErrRevertQueueOnly
+	}
 	if ttl <= 0 {
 		return PendingCall{}, errors.New("confirmation TTL must be positive")
 	}
@@ -212,6 +218,10 @@ func (c *Champion) ConfirmCall(ctx context.Context, p PendingCall, approvedSHA, 
 	if QueueOnlyTools[p.Tool] && approvedBy != QueuePrincipal {
 		_, _ = c.logAction(ctx, "confirm_refused_queue_only", "ToolCall: "+p.Tool, approvedBy)
 		return nil, fmt.Errorf("%w: %s", ErrQueueOnly, p.Tool)
+	}
+	if p.Tool == RevertTool && approvedBy != QueuePrincipal {
+		_, _ = c.logAction(ctx, "confirm_refused_queue_only", "ToolCall: "+p.Tool, approvedBy)
+		return nil, ErrRevertQueueOnly
 	}
 	if !p.ExpiresAt.IsZero() && !time.Now().Before(p.ExpiresAt) {
 		return nil, fmt.Errorf("confirmation expired at %s", p.ExpiresAt.UTC().Format(time.RFC3339))

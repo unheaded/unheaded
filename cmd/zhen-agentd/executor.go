@@ -27,9 +27,11 @@ import (
 // approved what, because every app_zhen login can write that: a call runs
 // only with the approver's two signatures over its row (pkg/zhenapproval:
 // ML-DSA-65, and a security key's with PIN and touch), checked against keys
-// this process cannot replace, not older than -confirm-max-age, for write_file
-// or patch_file, in this one root. It is claimed before it
-// runs and is never run again, so a crash costs a call and repeats none.
+// this process cannot replace, not older than -confirm-max-age, for one of
+// three tools, write_file, patch_file or revert_action (the revert of one of
+// its writes, pkg/champion RevertAction), in this one root. It is claimed
+// before it runs and is never run again, so a crash costs a call and repeats
+// none.
 
 const (
 	executorBatch   = 5
@@ -309,6 +311,13 @@ func (x *executor) verify(r claudebridge.SignedCall) (champion.PendingCall, erro
 		t, ok := args["target_sha256"].(string)
 		if !ok || !hex64.MatchString(t) {
 			return p, errors.New("patch_file without a target_sha256 binding")
+		}
+	}
+	// A revert names an action and, normally, the hash the file must have;
+	// any other shape is refused before the claim, not failed after it.
+	if r.Tool == champion.RevertTool {
+		if _, _, err := champion.RevertArgs(args); err != nil {
+			return p, err
 		}
 	}
 	return champion.PendingCall{Tool: r.Tool, Args: args, ProjectRoot: x.root, EmittedBy: r.EmittedBy, ExpiresAt: r.ExpiresAt}, nil
