@@ -202,6 +202,12 @@ func keyEnrolCode(usersPath, stateDir, name string, stdout, stderr io.Writer) in
 	code := base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(raw)
 	sum := sha256.Sum256([]byte(code))
 	path := filepath.Join(stateDir, enrolCodesFile)
+	unlock, err := lockUsersFile(path) // the issuer spends codes under the same lock
+	if err != nil {
+		fmt.Fprintf(stderr, "unheaded-auth: lock %s: %v\n", path, err)
+		return 1
+	}
+	defer unlock()
 	codes := map[string]enrolCode{}
 	if b, err := readPrivateFile(path, 1<<20); err == nil {
 		if err := json.Unmarshal(b, &codes); err != nil {

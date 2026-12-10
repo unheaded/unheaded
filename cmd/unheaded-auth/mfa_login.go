@@ -4,6 +4,7 @@
 package main
 
 import (
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -56,6 +57,25 @@ var (
 		Help: "Password logins of users who need a security key and have too few: a token good only for enrolling one",
 	})
 )
+
+// randomPair is a ticket (256 bits, base64url) and a challenge.
+func randomPair() (string, []byte, error) {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", nil, err
+	}
+	chal := make([]byte, challengeBytes)
+	if _, err := rand.Read(chal); err != nil {
+		return "", nil, err
+	}
+	return base64.RawURLEncoding.EncodeToString(raw), chal, nil
+}
+
+// pubKey is the issuer's own public key.
+func (s *issuer) pubKey() ed25519.PublicKey {
+	pub, _ := s.priv.Public().(ed25519.PublicKey)
+	return pub
+}
 
 // ticket is the first step's outcome, kept until the second.
 type ticket struct {

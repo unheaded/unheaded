@@ -107,7 +107,11 @@ type issuer struct {
 	lock      *lockout
 	hashSlots chan struct{}
 	tickets   *tickets
+	enrols    *enrolments
 	mfa       *mfaState
+
+	resetMu   sync.Mutex
+	resetSeen map[string]time.Time // mfa_reset_at per user at the last load
 
 	mu    sync.RWMutex
 	users map[string]user
@@ -211,6 +215,7 @@ func newIssuer(cfg issuerConfig) (*issuer, error) {
 		lock:      newLockout(cfg.Clock, lockoutOrDefault(cfg.Lockout)),
 		hashSlots: make(chan struct{}, maxConcurrentHashes),
 		tickets:   newTickets(),
+		enrols:    newEnrolments(),
 		mfa:       st,
 	}
 	if err := s.ReloadUsers(); err != nil {
@@ -241,6 +246,7 @@ func (s *issuer) ReloadUsers() error {
 	if err != nil {
 		return err
 	}
+	s.noticeResets(users)
 	s.mu.Lock()
 	s.users, s.dummy = users, dummy
 	s.mu.Unlock()
@@ -264,6 +270,8 @@ func (s *issuer) Handler() http.Handler {
 	mux.HandleFunc("GET /jwks.json", s.jwks)
 	mux.HandleFunc("POST /login", s.login)
 	mux.HandleFunc("POST /login/mfa", s.loginMFA)
+	mux.HandleFunc("POST /mfa/enrol/begin", s.enrolBegin)
+	mux.HandleFunc("POST /mfa/enrol/finish", s.enrolFinish)
 
 	m := httputil.NewServiceMetrics(serviceName)
 	return securityHeaders(m.Instrument(mux, s.requireTLS(mux)))

@@ -232,10 +232,11 @@ type usersFile struct {
 
 // user is a validated, parsed user.
 type user struct {
-	name  string
-	hash  parsedHash
-	roles []string
-	keys  []userKey
+	name    string
+	hash    parsedHash
+	roles   []string
+	keys    []userKey
+	resetAt time.Time // mfa_reset_at, zero when never reset
 }
 
 func validUsername(s string) bool {
@@ -321,12 +322,13 @@ func parseUsers(raw []byte) (map[string]user, error) {
 			}
 			ids[id] = u.Username
 		}
+		var resetAt time.Time
 		if u.MFAResetAt != "" {
-			if _, err := time.Parse(time.RFC3339, u.MFAResetAt); err != nil {
+			if resetAt, err = time.Parse(time.RFC3339, u.MFAResetAt); err != nil {
 				return nil, fmt.Errorf("users file: user %q: mfa_reset_at: %w", u.Username, err)
 			}
 		}
-		out[u.Username] = user{name: u.Username, hash: ph, roles: roles, keys: keys}
+		out[u.Username] = user{name: u.Username, hash: ph, roles: roles, keys: keys, resetAt: resetAt}
 	}
 	return out, nil
 }

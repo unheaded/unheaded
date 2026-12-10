@@ -29,6 +29,7 @@ type mfaRig struct {
 	k1    *wt.Authenticator
 	k2    *wt.Authenticator
 	f     *fixture
+	state string
 }
 
 const mfaPassword = "correct horse battery"
@@ -65,7 +66,7 @@ func newMFARig(t *testing.T, mod func(*issuerConfig)) *mfaRig {
 			mod(c)
 		}
 	})
-	return &mfaRig{ts: ts, iss: iss, clock: clock, k1: k1, k2: k2, f: f}
+	return &mfaRig{ts: ts, iss: iss, clock: clock, k1: k1, k2: k2, f: f, state: state}
 }
 
 func (r *mfaRig) first(t *testing.T, user string) (int, map[string]any) {
@@ -95,7 +96,7 @@ func assertionOf(a *wt.Authenticator, chal []byte) assertionJSON {
 func (r *mfaRig) second(t *testing.T, ticket string, as ...assertionJSON) (int, map[string]any) {
 	t.Helper()
 	body, _ := json.Marshal(mfaRequest{Ticket: ticket, Assertions: as})
-	resp, err := http.Post(r.ts.URL+"/login/mfa", "application/json", strings.NewReader(string(body))) // #nosec G107 -- test server
+	resp, err := http.Post(r.ts.URL+"/login/mfa", "application/json", strings.NewReader(string(body)))
 	if err != nil {
 		t.Fatal(err)
 	}
