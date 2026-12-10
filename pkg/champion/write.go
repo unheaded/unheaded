@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -23,7 +24,44 @@ import (
 // SnapshotStore persists before/after state for revertable operations.
 type SnapshotStore interface {
 	SaveSnapshot(ctx context.Context, actionID int64, resourceType, resourceID, before, after string, metadata map[string]string) error
-	GetSnapshot(ctx context.Context, actionID int64) (before string, after string, err error)
+	// GetSnapshotRecord returns an action's newest snapshot, whole.
+	GetSnapshotRecord(ctx context.Context, actionID int64) (SnapshotRecord, error)
+}
+
+// Snapshot metadata keys for a file change.
+const (
+	// snapExisted is "true" when the file was there before the change,
+	// "false" when the change created it. Rows written before 2026-12-10
+	// carry no such key.
+	snapExisted = "existed"
+	// snapAbsentAfter is "true" when the change left no file (a revert
+	// that deleted the file a write had created).
+	snapAbsentAfter = "absent_after"
+)
+
+// SnapshotRecord is one change's snapshot: what the resource held before
+// and after it, and for a file whether it existed on each side.
+type SnapshotRecord struct {
+	ResourceType string
+	ResourceID   string // for a file, its absolute path
+	Before       string
+	After        string
+	Existed      bool // the file was there before the change
+	HasExisted   bool // the row records Existed (older rows do not)
+	AbsentAfter  bool // the change left no file
+}
+
+// NewSnapshotRecord builds a record from a stored row and its metadata.
+func NewSnapshotRecord(resourceType, resourceID, before, after string, metadata map[string]string) SnapshotRecord {
+	r := SnapshotRecord{ResourceType: resourceType, ResourceID: resourceID, Before: before, After: after}
+	switch metadata[snapExisted] {
+	case "true":
+		r.Existed, r.HasExisted = true, true
+	case "false":
+		r.HasExisted = true
+	}
+	r.AbsentAfter = metadata[snapAbsentAfter] == "true"
+	return r
 }
 
 // MaxWriteBytes caps what one WriteFile or PatchFile (the patched
@@ -72,11 +110,13 @@ func (c *Champion) WriteFile(ctx context.Context, path, content string) error {
 	// any other read error refuses the write, so a file the daemon cannot
 	// read is never replaced with an empty snapshot (review 2026-12-07, F2).
 	var before string
+	existed := true
 	data, err := c.readBeneath(absPath)
 	switch {
 	case err == nil:
 		before = data
 	case errors.Is(err, fs.ErrNotExist):
+		existed = false
 	default:
 		c.completeAction(ctx, actionID, "failed", "", err.Error(), time.Since(start))
 		return fmt.Errorf("write file: cannot read what it would replace: %w", err)
@@ -84,7 +124,7 @@ func (c *Champion) WriteFile(ctx context.Context, path, content string) error {
 
 	// The snapshot first: a write that cannot be reverted is not made
 	// (review 2026-12-02, M3).
-	if err := c.saveSnapshot(ctx, actionID, absPath, before, content); err != nil {
+	if err := c.saveSnapshot(ctx, actionID, absPath, before, content, existed, false); err != nil {
 		c.completeAction(ctx, actionID, "failed", "", err.Error(), time.Since(start))
 		return err
 	}
@@ -103,13 +143,18 @@ func (c *Champion) WriteFile(ctx context.Context, path, content string) error {
 	return nil
 }
 
-// saveSnapshot keeps a change's before and after, ahead of the change. With
-// a snapshot store set, a snapshot that cannot be saved stops the change.
-func (c *Champion) saveSnapshot(ctx context.Context, actionID int64, absPath, before, after string) error {
+// saveSnapshot keeps a change's before and after, ahead of the change, with
+// whether the file existed before it and whether it leaves none. With a
+// snapshot store set, a snapshot that cannot be saved stops the change.
+func (c *Champion) saveSnapshot(ctx context.Context, actionID int64, absPath, before, after string, existed, absentAfter bool) error {
 	if c.snapshotStore == nil || actionID <= 0 {
 		return nil
 	}
-	if err := c.snapshotStore.SaveSnapshot(ctx, actionID, "file", absPath, before, after, nil); err != nil {
+	meta := map[string]string{snapExisted: strconv.FormatBool(existed)}
+	if absentAfter {
+		meta[snapAbsentAfter] = "true"
+	}
+	if err := c.snapshotStore.SaveSnapshot(ctx, actionID, "file", absPath, before, after, meta); err != nil {
 		return fmt.Errorf("snapshot before the write (nothing written): %w", err)
 	}
 	return nil
@@ -175,7 +220,7 @@ func (c *Champion) patchFile(ctx context.Context, path, oldText, newText, target
 		return err
 	}
 
-	if err := c.saveSnapshot(ctx, actionID, absPath, before, after); err != nil {
+	if err := c.saveSnapshot(ctx, actionID, absPath, before, after, true, false); err != nil {
 		c.completeAction(ctx, actionID, "failed", "", err.Error(), time.Since(start))
 		return err
 	}
@@ -295,20 +340,133 @@ func (c *Champion) writeNewBeneath(dir, name, content string) error {
 	return nil
 }
 
-// ErrRevertNotBuilt is RevertAction's answer until a revert exists.
-var ErrRevertNotBuilt = errors.New("revert is not built: restore the file by hand from zhen_action_snapshots (before, resource_id)")
+// ErrRevertStale means the file is not what the change being reverted left
+// (it was edited, deleted or recreated since, or it is not the hash the
+// caller expected); nothing was written.
+var ErrRevertStale = errors.New("the file changed since the change being reverted")
 
-// RevertAction would undo a previous write by restoring its snapshot. It is
-// not built (review 2026-12-07, F1): until it is, it refuses and records the
-// attempt as failed, rather than reporting a revert that did nothing.
-func (c *Champion) RevertAction(ctx context.Context, actionID int64) error {
+// ErrRevertAmbiguous means the snapshot is a row from before the existed
+// flag with an empty before: an absent file and an empty one cannot be told
+// apart, so neither a write nor a delete is safe; nothing was written.
+var ErrRevertAmbiguous = errors.New("the snapshot cannot say whether the file existed before the change; restore it by hand from zhen_action_snapshots")
+
+// RevertAction undoes a file change by putting back its snapshot's before
+// (review 2026-12-07, F1; ADR-157 section 3). It goes through the gates a
+// write goes through: an audit row first, the path validator, the size cap,
+// the in-kernel resolution beneath the sandbox root, and a snapshot of
+// itself before it touches anything, so a revert can be reverted. It
+// refuses a file that is not exactly what the change left (and, when
+// expectSHA is given, not that SHA-256 either): it restores only the
+// change's own bytes. A change that created the file is reverted by
+// removing it.
+func (c *Champion) RevertAction(ctx context.Context, actionID int64, expectSHA string) error {
 	start := time.Now()
-	revertID, auditErr := c.logMutation(ctx, "file.write", fmt.Sprintf("Revert action %d", actionID), "user")
+	revertID, auditErr := c.logMutation(ctx, "file.revert", fmt.Sprintf("Revert action %d", actionID), "user")
 	if auditErr != nil {
 		return auditErr
 	}
-	c.completeAction(ctx, revertID, "failed", "", ErrRevertNotBuilt.Error(), time.Since(start))
-	return ErrRevertNotBuilt
+	fail := func(err error) error {
+		c.completeAction(ctx, revertID, "failed", "", err.Error(), time.Since(start))
+		return err
+	}
+	if actionID <= 0 {
+		return fail(fmt.Errorf("revert: action id %d is not positive", actionID))
+	}
+	if expectSHA != "" && !isSHA256Hex(expectSHA) {
+		return fail(errors.New("revert: the expected hash is not 64 lowercase hex"))
+	}
+	if c.snapshotStore == nil {
+		return fail(errors.New("revert: no snapshot store is configured"))
+	}
+	rec, err := c.snapshotStore.GetSnapshotRecord(ctx, actionID)
+	if err != nil {
+		return fail(fmt.Errorf("revert: %w", err))
+	}
+	if rec.ResourceType != "file" {
+		return fail(fmt.Errorf("revert: action %d changed a %s, not a file", actionID, rec.ResourceType))
+	}
+	path := rec.ResourceID
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return fail(fmt.Errorf("revert: snapshot path %q is not a clean absolute path", path))
+	}
+	if err := c.validatePath(path); err != nil {
+		return fail(fmt.Errorf("path denied: %w", err))
+	}
+	if len(rec.Before) > MaxWriteBytes {
+		return fail(fmt.Errorf("%w: %d bytes, cap %d", ErrWriteTooLarge, len(rec.Before), MaxWriteBytes))
+	}
+	existed := rec.Existed
+	if !rec.HasExisted {
+		if rec.Before == "" {
+			return fail(ErrRevertAmbiguous)
+		}
+		existed = true // an older row with a before: the file was there
+	}
+
+	// The file must be exactly what the change left.
+	current, err := c.readBeneath(path)
+	present := true
+	switch {
+	case err == nil:
+	case errors.Is(err, fs.ErrNotExist):
+		present = false
+	default:
+		return fail(fmt.Errorf("revert: cannot read %s: %w", path, err))
+	}
+	if rec.AbsentAfter {
+		if present {
+			return fail(fmt.Errorf("%w: %s exists; the change left none", ErrRevertStale, path))
+		}
+	} else {
+		if !present {
+			return fail(fmt.Errorf("%w: %s is gone", ErrRevertStale, path))
+		}
+		if sha256Hex(current) != sha256Hex(rec.After) {
+			return fail(fmt.Errorf("%w: %s", ErrRevertStale, path))
+		}
+	}
+	if expectSHA != "" && (!present || sha256Hex(current) != expectSHA) {
+		return fail(fmt.Errorf("%w: %s does not have the expected hash", ErrRevertStale, path))
+	}
+
+	// The revert's own snapshot first, so it can be reverted in turn.
+	if err := c.saveSnapshot(ctx, revertID, path, current, rec.Before, present, !existed); err != nil {
+		return fail(err)
+	}
+	if existed {
+		err = c.writeBeneath(path, rec.Before, !present)
+	} else {
+		err = c.removeBeneath(path)
+	}
+	if err != nil {
+		return fail(fmt.Errorf("revert %s: %w", path, err))
+	}
+	summary := fmt.Sprintf("Reverted action %d: restored %d bytes to %s", actionID, len(rec.Before), path)
+	if !existed {
+		summary = fmt.Sprintf("Reverted action %d: removed %s, which it had created", actionID, path)
+	}
+	c.completeAction(ctx, revertID, "completed", summary, "", time.Since(start))
+	return nil
+}
+
+func sha256Hex(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}
+
+// removeBeneath removes the regular file at a validated path through its
+// sandbox root: no component may be a symlink and none may leave the root.
+func (c *Champion) removeBeneath(absPath string) error {
+	root, rel, err := c.sandboxRel(absPath)
+	if err != nil {
+		return err
+	}
+	rootFD, err := openRoot(root)
+	if err != nil {
+		return err
+	}
+	defer closeFD(rootFD)
+	return removeRegularBeneath(rootFD, rel)
 }
 
 // KanbanTask represents a task for Kanban operations.

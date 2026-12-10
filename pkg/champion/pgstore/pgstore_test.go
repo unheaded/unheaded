@@ -105,4 +105,27 @@ func TestSnapshots(t *testing.T) {
 	}
 	var champ champion.SnapshotStore = s
 	_ = champ
+
+	// The whole record, with the existed flag read from the metadata.
+	if err := s.SaveSnapshot(ctx, 8, "file", "/r/b.txt", "", "made", map[string]string{"existed": "false"}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := s.GetSnapshotRecord(ctx, 8)
+	if err != nil || r.ResourceType != "file" || r.ResourceID != "/r/b.txt" || r.After != "made" || !r.HasExisted || r.Existed {
+		t.Fatalf("record %+v %v", r, err)
+	}
+	// A row from before the flag says it carries none.
+	r, err = s.GetSnapshotRecord(ctx, 7)
+	if err != nil || r.HasExisted {
+		t.Fatalf("old row %+v %v", r, err)
+	}
+	if _, err := s.GetSnapshotRecord(ctx, 99); err == nil {
+		t.Fatal("no snapshot: no error")
+	}
+	if _, err := db.Exec(`INSERT INTO zhen_action_snapshots (action_id, resource_type, resource_id, metadata) VALUES (11, 'file', '/r/c', '{"existed": true}')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetSnapshotRecord(ctx, 11); err == nil {
+		t.Fatal("metadata with a non-string value was accepted")
+	}
 }

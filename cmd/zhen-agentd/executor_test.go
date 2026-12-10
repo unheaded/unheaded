@@ -113,16 +113,29 @@ func (a *execActions) GetActions(context.Context, string, int) ([]champion.Actio
 type execSnaps struct {
 	mu     sync.Mutex
 	before []string
+	recs   map[int64]champion.SnapshotRecord
 }
 
-func (s *execSnaps) SaveSnapshot(_ context.Context, _ int64, _, _, before, _ string, _ map[string]string) error {
+func (s *execSnaps) SaveSnapshot(_ context.Context, actionID int64, resourceType, resourceID, before, after string, meta map[string]string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.before = append(s.before, before)
+	if s.recs == nil {
+		s.recs = map[int64]champion.SnapshotRecord{}
+	}
+	s.recs[actionID] = champion.NewSnapshotRecord(resourceType, resourceID, before, after, meta)
 	return nil
 }
 
-func (s *execSnaps) GetSnapshot(context.Context, int64) (string, string, error) { return "", "", nil }
+func (s *execSnaps) GetSnapshotRecord(_ context.Context, actionID int64) (champion.SnapshotRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.recs[actionID]
+	if !ok {
+		return champion.SnapshotRecord{}, errors.New("no snapshot")
+	}
+	return r, nil
+}
 
 func signer(t *testing.T, b byte) (*gungnir.Signer, *mldsa65.PublicKey) {
 	t.Helper()

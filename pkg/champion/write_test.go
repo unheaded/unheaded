@@ -28,12 +28,12 @@ func (m *mockSnapshotStore) SaveSnapshot(_ context.Context, actionID int64, _, _
 	return nil
 }
 
-func (m *mockSnapshotStore) GetSnapshot(_ context.Context, actionID int64) (string, string, error) {
+func (m *mockSnapshotStore) GetSnapshotRecord(_ context.Context, actionID int64) (SnapshotRecord, error) {
 	s, ok := m.snapshots[actionID]
 	if !ok {
-		return "", "", nil
+		return SnapshotRecord{}, errors.New("no snapshot")
 	}
-	return s.before, s.after, nil
+	return SnapshotRecord{ResourceType: "file", Before: s.before, After: s.after}, nil
 }
 
 // mockKanbanStore implements KanbanStore for testing.

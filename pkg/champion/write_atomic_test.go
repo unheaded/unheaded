@@ -36,8 +36,8 @@ func (s *snapStore) SaveSnapshot(_ context.Context, _ int64, _, _, before, _ str
 	return nil
 }
 
-func (s *snapStore) GetSnapshot(context.Context, int64) (string, string, error) {
-	return "", "", errors.New("unused")
+func (s *snapStore) GetSnapshotRecord(context.Context, int64) (SnapshotRecord, error) {
+	return SnapshotRecord{}, errors.New("unused")
 }
 
 func atomicRig(t *testing.T) (*Champion, string, *snapStore) {
@@ -163,20 +163,5 @@ func TestWriteRefusesAnUnreadableTarget(t *testing.T) {
 	snap.mu.Unlock()
 	if n != 0 {
 		t.Fatalf("%d snapshots saved for a refused write", n)
-	}
-}
-
-// Review 2026-12-07, F1: no revert is built, so RevertAction says so and
-// touches nothing, instead of reporting a revert that did nothing.
-func TestRevertRefusesUntilBuilt(t *testing.T) {
-	c, f, _ := atomicRig(t)
-	if err := c.WriteFile(context.Background(), f, "new"); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.RevertAction(context.Background(), 1); !errors.Is(err, ErrRevertNotBuilt) {
-		t.Fatalf("RevertAction = %v, want ErrRevertNotBuilt", err)
-	}
-	if b, _ := os.ReadFile(f); string(b) != "new" {
-		t.Fatalf("file %q after a refused revert", b)
 	}
 }

@@ -143,20 +143,9 @@ func replaceBeneath(rootFD int, rel, content string, create bool, fault func() e
 	if base == "." || base == ".." || base == string(filepath.Separator) {
 		return fmt.Errorf("refusing to write %q", rel)
 	}
-	var dirFD int
-	if dirRel == "." {
-		d, err := unix.Dup(rootFD)
-		if err != nil {
-			return err
-		}
-		dirFD = d
-	} else {
-		how := unix.OpenHow{Flags: unix.O_PATH | unix.O_DIRECTORY | unix.O_CLOEXEC | unix.O_NOFOLLOW, Resolve: resolveBeneath}
-		d, err := unix.Openat2(rootFD, dirRel, &how)
-		if err != nil {
-			return beneathError(dirRel, err)
-		}
-		dirFD = d
+	dirFD, err := openDirBeneath(rootFD, dirRel)
+	if err != nil {
+		return err
 	}
 	defer closeFD(dirFD)
 	mode := uint32(0o644)
@@ -212,6 +201,50 @@ func replaceBeneath(rootFD int, rel, content string, create bool, fault func() e
 		return beneathError(rel, err)
 	}
 	// The rename is durable once the directory is.
+	if d, err := unix.Openat(dirFD, ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0); err == nil {
+		_ = unix.Fsync(d)
+		closeFD(d)
+	}
+	return nil
+}
+
+// openDirBeneath opens dirRel under rootFD as an O_PATH directory fd, with
+// the same resolve rules as every open here; "." is the root itself.
+func openDirBeneath(rootFD int, dirRel string) (int, error) {
+	if dirRel == "." {
+		return unix.Dup(rootFD)
+	}
+	how := unix.OpenHow{Flags: unix.O_PATH | unix.O_DIRECTORY | unix.O_CLOEXEC | unix.O_NOFOLLOW, Resolve: resolveBeneath}
+	d, err := unix.Openat2(rootFD, dirRel, &how)
+	if err != nil {
+		return -1, beneathError(dirRel, err)
+	}
+	return d, nil
+}
+
+// removeRegularBeneath unlinks rel under rootFD: its directory is resolved
+// beneath the root with no symlink, and rel itself must be a regular file,
+// read without following a link (a revert removes only a file a write made).
+func removeRegularBeneath(rootFD int, rel string) error {
+	dirRel, base := filepath.Dir(rel), filepath.Base(rel)
+	if base == "." || base == ".." || base == string(filepath.Separator) {
+		return fmt.Errorf("refusing to remove %q", rel)
+	}
+	dirFD, err := openDirBeneath(rootFD, dirRel)
+	if err != nil {
+		return err
+	}
+	defer closeFD(dirFD)
+	var st unix.Stat_t
+	if err := unix.Fstatat(dirFD, base, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return beneathError(rel, err)
+	}
+	if st.Mode&unix.S_IFMT != unix.S_IFREG {
+		return fmt.Errorf("%s: %w", rel, errNotRegular)
+	}
+	if err := unlinkBeneath(dirFD, base); err != nil {
+		return err
+	}
 	if d, err := unix.Openat(dirFD, ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0); err == nil {
 		_ = unix.Fsync(d)
 		closeFD(d)

@@ -201,6 +201,31 @@ func (s *Store) GetSnapshot(ctx context.Context, actionID int64) (string, string
 	return before.String, after.String, nil
 }
 
+// GetSnapshotRecord reads the newest snapshot of an action whole, with its
+// metadata (the revert reads whether the file existed before the change).
+func (s *Store) GetSnapshotRecord(ctx context.Context, actionID int64) (champion.SnapshotRecord, error) {
+	var (
+		resourceType, resourceID string
+		before, after, meta      sql.NullString
+	)
+	err := s.db.QueryRowContext(ctx,
+		`SELECT resource_type, resource_id, content_before, content_after, metadata
+		   FROM zhen_action_snapshots WHERE action_id = $1 ORDER BY id DESC LIMIT 1`,
+		actionID).Scan(&resourceType, &resourceID, &before, &after, &meta)
+	if err != nil {
+		return champion.SnapshotRecord{}, fmt.Errorf("snapshot of action %d: %w", actionID, err)
+	}
+	var metadata map[string]string
+	if meta.Valid && meta.String != "" {
+		// A value that is not a string (a hand-written row) is refused,
+		// not guessed at.
+		if err := json.Unmarshal([]byte(meta.String), &metadata); err != nil {
+			return champion.SnapshotRecord{}, fmt.Errorf("snapshot of action %d: metadata: %w", actionID, err)
+		}
+	}
+	return champion.NewSnapshotRecord(resourceType, resourceID, before.String, after.String, metadata), nil
+}
+
 // nullableString converts an empty string to a SQL NULL via
 // sql.NullString. Keeps the DB clean of empty-string placeholders.
 func nullableString(s string) any {
