@@ -139,6 +139,7 @@ services:
     deploy:
       resources:
         limits:
+          pids: ${UNHEADED_PIDS_LIMIT:-512}   # = pids_limit; Compose v5 refuses the two apart
           cpus: '2.0'
           memory: 1024M
     security_opt:
@@ -180,6 +181,7 @@ services:
     deploy:
       resources:
         limits:
+          pids: ${UNHEADED_PIDS_LIMIT:-512}   # = pids_limit; Compose v5 refuses the two apart
           cpus: '0.5'
           memory: 256M
     security_opt:
@@ -291,6 +293,7 @@ services:
     deploy:
       resources:
         limits:
+          pids: ${UNHEADED_PIDS_LIMIT:-512}   # = pids_limit; Compose v5 refuses the two apart
           cpus: '0.25'
           memory: 64M
     security_opt:

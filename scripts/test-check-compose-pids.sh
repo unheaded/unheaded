@@ -122,6 +122,18 @@ good "${WORK}/noparent.yml"
 printf '%s\n' '  loose:' '    pids_limit: 512' '    image: example' >>"${WORK}/noparent.yml"
 pids_case "a service with no cgroup_parent" 1 'loose' "${WORK}/noparent.yml"
 
+good "${WORK}/limitsnopids.yml"
+printf '%s\n' '  capped:' '    <<: *ground' '    deploy:' '      resources:' '        limits:' '          memory: 96M' >>"${WORK}/limitsnopids.yml"
+pids_case "deploy.resources.limits with no pids beside pids_limit (Compose v5 refuses it)" 1 'capped' "${WORK}/limitsnopids.yml"
+
+good "${WORK}/limitsother.yml"
+printf '%s\n' '  apart:' '    <<: *ground' '    deploy:' '      resources:' '        limits:' '          memory: 96M' '          pids: 256' >>"${WORK}/limitsother.yml"
+pids_case "deploy.resources.limits.pids that differs from pids_limit" 1 'apart' "${WORK}/limitsother.yml"
+
+good "${WORK}/limitssame.yml"
+printf '%s\n' '  same:' '    <<: *ground' '    deploy:' '      resources:' '        limits:' '          memory: 96M' '          pids: 512' >>"${WORK}/limitssame.yml"
+pids_case "deploy.resources.limits.pids equal to pids_limit" 0 '' "${WORK}/limitssame.yml"
+
 good "${WORK}/otherparent.yml"
 printf '%s\n' '  elsewhere:' '    pids_limit: 512' '    cgroup_parent: system.slice' >>"${WORK}/otherparent.yml"
 pids_case "a cgroup_parent other than unheaded-env.slice" 1 'elsewhere' "${WORK}/otherparent.yml"

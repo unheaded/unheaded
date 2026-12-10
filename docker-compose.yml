@@ -255,6 +255,7 @@ services:
     deploy:
       resources:
         limits:
+          pids: ${UNHEADED_PIDS_LIMIT:-512}   # = pids_limit; Compose v5 refuses the two apart
           memory: 256M
           cpus: "0.5"
 
@@ -395,6 +396,7 @@ services:
     deploy:
       resources:
         limits:
+          pids: ${UNHEADED_PIDS_LIMIT:-512}   # = pids_limit; Compose v5 refuses the two apart
           memory: 512M
           cpus: "1.0"
 
@@ -473,6 +475,7 @@ services:
     deploy:
       resources:
         limits:
+          pids: ${UNHEADED_PIDS_LIMIT:-512}   # = pids_limit; Compose v5 refuses the two apart
           # ClickHouse's limits, so the second log store week is fair (ADR-147
           # decision 5, Erda F2: the 256M limit was hit 52,740 times)
           memory: 2G
@@ -532,6 +535,7 @@ services:
     deploy:
       resources:
         limits:
+          pids: ${UNHEADED_CH_PIDS_LIMIT:-2048}   # = pids_limit; Compose v5 refuses the two apart
           memory: 2G
           cpus: "1.0"
     ulimits:
@@ -624,6 +628,7 @@ services:
     deploy:
       resources:
         limits:
+          pids: ${UNHEADED_PIDS_LIMIT:-512}   # = pids_limit; Compose v5 refuses the two apart
           memory: 256M
           cpus: "0.5"
 
@@ -699,6 +704,7 @@ services:
     deploy:
       resources:
         limits:
+          pids: ${UNHEADED_PIDS_LIMIT:-512}   # = pids_limit; Compose v5 refuses the two apart
           memory: 512M
           cpus: "0.5"
 
@@ -744,6 +750,7 @@ services:
     deploy:
       resources:
         limits:
+          pids: ${UNHEADED_PIDS_LIMIT:-512}   # = pids_limit; Compose v5 refuses the two apart
           memory: 64M
           cpus: "0.25"
 
@@ -836,6 +843,7 @@ services:
     deploy:
       resources:
         limits:
+          pids: ${UNHEADED_PIDS_LIMIT:-512}   # = pids_limit; Compose v5 refuses the two apart
           memory: 256M
           cpus: "0.5"
 
@@ -924,6 +932,7 @@ services:
     deploy:
       resources:
         limits:
+          pids: ${UNHEADED_PIDS_LIMIT:-512}   # = pids_limit; Compose v5 refuses the two apart
           memory: 256M
           cpus: "0.25"
 
@@ -1010,6 +1019,7 @@ services:
     deploy:
       resources:
         limits:
+          pids: ${UNHEADED_PIDS_LIMIT:-512}   # = pids_limit; Compose v5 refuses the two apart
           memory: 96M
           cpus: "0.25"
 
@@ -1134,6 +1144,7 @@ services:
     deploy:
       resources:
         limits:
+          pids: ${UNHEADED_PIDS_LIMIT:-512}   # = pids_limit; Compose v5 refuses the two apart
           memory: 768M
           cpus: "0.5"
 
@@ -1225,6 +1236,7 @@ services:
     deploy:
       resources:
         limits:
+          pids: ${UNHEADED_PIDS_LIMIT:-512}   # = pids_limit; Compose v5 refuses the two apart
           memory: 128M
           cpus: "0.25"
 
@@ -1297,6 +1309,7 @@ services:
     deploy:
       resources:
         limits:
+          pids: ${UNHEADED_PIDS_LIMIT:-512}   # = pids_limit; Compose v5 refuses the two apart
           memory: 256M
           cpus: "0.5"
 
@@ -1371,6 +1384,7 @@ services:
     deploy:
       resources:
         limits:
+          pids: ${UNHEADED_PIDS_LIMIT:-512}   # = pids_limit; Compose v5 refuses the two apart
           # argon2id: 64 MiB per login, at most two at once.
           memory: 256M
           cpus: "0.5"
@@ -1442,6 +1456,7 @@ services:
     deploy:
       resources:
         limits:
+          pids: ${UNHEADED_PIDS_LIMIT:-512}   # = pids_limit; Compose v5 refuses the two apart
           memory: 192M
           cpus: "0.5"
 
@@ -1537,6 +1552,7 @@ services:
     deploy:
       resources:
         limits:
+          pids: ${UNHEADED_PIDS_LIMIT:-512}   # = pids_limit; Compose v5 refuses the two apart
           memory: 128M
           cpus: "0.5"
 

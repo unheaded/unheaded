@@ -16,7 +16,11 @@
 # them (decision 13).
 #
 # Rules, per service: pids_limit is an integer from 1 to the per-service
-# ceiling; cgroup_parent is the slice. Per file: the limits sum to the per-file
+# ceiling; cgroup_parent is the slice; a deploy.resources.limits block, when
+# there is one, carries pids with the same value as pids_limit (Docker
+# Compose v5 refuses the project otherwise, "can't set distinct values on
+# 'pids_limit' and 'deploy.resources.limits.pids'", found 2026-12-10 when the
+# stack would not start under v5.4.0). Per file: the limits sum to the per-file
 # ceiling or less. Across the files of one run: the limits sum to the share of
 # threads-max or less. YAML merge keys (<<: *ground) count: PyYAML resolves
 # them.
@@ -143,6 +147,22 @@ for path in sys.argv[1:]:
             fail = True
         else:
             file_sum += limit
+        deploy = spec.get("deploy") if isinstance(spec.get("deploy"), dict) else {}
+        res = deploy.get("resources") if isinstance(deploy.get("resources"), dict) else {}
+        lims = res.get("limits") if isinstance(res.get("limits"), dict) else None
+        if lims is not None:
+            dpids, _, dwrong = resolve(lims.get("pids"))
+            if isinstance(dpids, str) and re.fullmatch(r"-?[0-9]+", dpids):
+                dpids = int(dpids)
+            if dwrong:
+                print(f"FAIL {path}: {name}: deploy.resources.limits.pids {dwrong}")
+                fail = True
+            elif dpids is None:
+                print(f"FAIL {path}: {name}: deploy.resources.limits has no pids; Compose v5 refuses it beside pids_limit (give it the same value)")
+                fail = True
+            elif dpids != limit:
+                print(f"FAIL {path}: {name}: deploy.resources.limits.pids {dpids!r} differs from pids_limit {limit!r}; Compose v5 refuses the two apart")
+                fail = True
         parent, source, wrong = resolve(spec.get("cgroup_parent"))
         if wrong:
             print(f"FAIL {path}: {name}: cgroup_parent {wrong}")
