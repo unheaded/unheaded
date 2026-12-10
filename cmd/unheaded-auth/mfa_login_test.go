@@ -138,7 +138,8 @@ func TestMFALogin(t *testing.T) {
 		t.Fatalf("options %v", pk)
 	}
 	ticket := out["ticket"].(string)
-	code, out = r.second(t, ticket, assertionOf(r.k1, challengeOf(t, out)))
+	chal := challengeOf(t, out)
+	code, out = r.second(t, ticket, assertionOf(r.k1, chal))
 	tok, _ = out["access_token"].(string)
 	if code != 200 || tok == "" {
 		t.Fatalf("second step: %d %v", code, out)
@@ -147,8 +148,9 @@ func TestMFALogin(t *testing.T) {
 	if !id.HasRole("admin") || id.Extra["amr"] != "pwd,hwk" || id.Extra["auth_time"] == "" {
 		t.Fatalf("boss identity %+v %+v", id.Roles, id.Extra)
 	}
-	// The same ticket again: refused.
-	if code, _ := r.second(t, ticket, assertionOf(r.k1, []byte("x"))); code != 401 {
+	// The same ticket again, with a good assertion for its own challenge:
+	// refused, a ticket is good once.
+	if code, _ := r.second(t, ticket, assertionOf(r.k2, chal)); code != 401 {
 		t.Fatalf("a ticket used twice: %d", code)
 	}
 }

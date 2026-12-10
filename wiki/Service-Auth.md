@@ -18,7 +18,8 @@
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /login` | `{"username","password"[,"audience"]}` (JSON, at most 4 KiB) → `{"access_token","token_type":"Bearer","expires_in":900}` |
+| `POST /login` | `{"username","password"[,"audience"]}` (JSON, at most 4 KiB) → `{"access_token","token_type":"Bearer","expires_in":900}`; for a user who needs a security key, `{"mfa_required":true,"ticket","public_key":{...},"keys_needed"}` and no token |
+| `POST /login/mfa` | `{"ticket","assertions":[{"id","client_data_json","authenticator_data","signature"}]}` (base64url, at most 16 KiB) → the token, with `amr` `["pwd","hwk"]`; `401 mfa_failed` otherwise |
 | `GET /jwks.json` | One `OKP`/`Ed25519` key, `kid` = first 16 hex of SHA-256 over the key (the same kid as trust.d) |
 | `GET /.well-known/openid-configuration` | `issuer`, `jwks_uri`, `token_endpoint`, `response_types_supported: ["token"]` |
 | `GET /health`, `GET /ready`, `GET /metrics` | Unauthenticated; the only paths answered over plain HTTP without `-dev-plaintext` |
@@ -33,7 +34,7 @@ Token: header `{"alg":"EdDSA","typ":"JWT","kid":...}`; claims `sub` (user), `iss
 - **TLS** comes from `pkg/tls` (`UNHEADED_TLS_*`, set in the unit; material under `/etc/unheaded/tls/unheaded-auth/`) with the hybrid ML-KEM Strict profile ([[Post-Quantum Key Exchange|Post-Quantum-Key-Exchange]]). Without TLS and without `-dev-plaintext` only the probes answer.
 - **Users:** `unheaded-auth user add <name> --roles operator` (prompts twice, at least 15 characters; `--password-stdin` for scripts), `user list`, `user del <name>`. Roles: `admin`, `operator`, `viewer`, `observer`, `guest` (`service` is refused: it is what service tokens carry). The file is replaced atomically and keeps its owner. Reload with `SIGHUP` (`systemctl kill -s HUP unheaded-auth`, `docker compose kill -s HUP auth`); a broken file keeps the users already loaded. Removing a user does not revoke tokens already issued; they expire within 15 minutes.
 - **Dev stack:** `scripts/gen-dev-keys.sh` makes the key and one operator `dev` with a random password printed once; `--reset-users` makes a new one. Run it once with `sudo` (after `make binaries`) so uid 16735 can read both files.
-- No WebAuthn yet (S-IRON-GATE Step 125: it needs a new module and a browser ceremony).
+- **Security keys (ADR-157, built on `feat/key-gate`, not on develop yet; this paragraph is a draft finished by S-KEY-GATE Phase 9).** A user holding a role in `AUTH_MFA_ROLES` (default `admin`) needs a key after the password: `/login` answers with a ticket (2 minutes, one use) and the options for `navigator.credentials.get`, and `/login/mfa` takes one assertion from each of `AUTH_MFA_MIN_KEYS` (default 1) different enrolled keys. The verifier is our own (`pkg/webauthn`, standard library only): ES256 and EdDSA, no attestation, the RP ID `AUTH_WEBAUTHN_RP_ID` (default `demo.unheaded.org`; changing it means enrolling again) and the exact origins `AUTH_WEBAUTHN_ORIGINS` (default `https://<rp id>`). A key's counter that goes back refuses the login. Counters live in `AUTH_STATE_DIR/mfa-state.json` (default `/var/lib/unheaded/auth`), never in the users file. A user who needs a key and has too few gets a token with no role and `extra.mfa: enrol`, good only for enrolling one. Host commands: `user key list|del|enrol-code`, `user mfa reset` (the breakglass). Tokens carry `amr` and `auth_time`.
 
 ## How a service verifies
 

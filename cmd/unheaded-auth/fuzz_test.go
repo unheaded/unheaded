@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"unheaded/pkg/auth"
 )
@@ -109,4 +110,37 @@ func newFuzzFixture(f *testing.F) fuzzFixture {
 		f.Fatal(err)
 	}
 	return fx
+}
+
+// FuzzLoginMFA: no body to /login/mfa panics the issuer or earns a token
+// (S-KEY-GATE Step 85). A live ticket is in the table, so the fuzzer can
+// reach the assertion checks by finding it.
+func FuzzLoginMFA(f *testing.F) {
+	fx := newFuzzFixture(f)
+	iss, err := newIssuer(issuerConfig{IssuerURL: "http://127.0.0.1:19020", KeyFile: fx.keyFile, UsersFile: fx.usersFile, DevPlaintext: true, StateDir: f.TempDir()})
+	if err != nil {
+		f.Fatal(err)
+	}
+	ticket, _, err := iss.tickets.issue("dev", "unheaded", time.Now())
+	if err != nil {
+		f.Fatal(err)
+	}
+	for _, seed := range []string{
+		`{"ticket":"` + ticket + `","assertions":[{"id":"AA","client_data_json":"e30","authenticator_data":"AA","signature":"AA"}]}`,
+		`{"ticket":"x","assertions":[]}`, `{"ticket":"","assertions":null}`, `{}`, `[]`, `{`,
+		`{"ticket":"` + ticket + `","assertions":[{"id":"!","client_data_json":"","authenticator_data":"","signature":""}]}`,
+		`{"ticket":"` + strings.Repeat("A", 80) + `","assertions":[{}]}`,
+	} {
+		f.Add(seed)
+	}
+	h := iss.Handler()
+	f.Fuzz(func(t *testing.T, body string) {
+		r := httptest.NewRequest(http.MethodPost, "/login/mfa", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code == http.StatusOK || strings.Contains(w.Body.String(), "access_token") {
+			t.Fatalf("body %q earned a token (%d)", body, w.Code)
+		}
+	})
 }
