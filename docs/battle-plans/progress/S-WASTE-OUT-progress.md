@@ -260,6 +260,98 @@ After `fix/mailer-wotan-wiring` merged (`c21c195c`: the Wotan client takes `WOTA
 - The mailer is still `mode: dry-run`: plan 1 Steps 319-334 switch it to send in the morning window (pack row 53). This build also carries the boot line (pack row 22).
 - Seen: Wotan's trust directory on west (`configs/trust.d/dev`, not tracked) still holds the public keys of architect, captain, micromanager, monad and sophia. None is in `AUTH_ALLOW_CALLERS` or `topics.permissions`, so each would be refused; removing the five files and their private keys in `configs/keys/dev` belongs to this plan's close (Phase 23).
 
+### 2026-11-21 20:51Z: W-12 at 3 h, and the evening's host items
+
+- **W-12:** `prometheus_tsdb_head_series` 5,402 at 20:51:30Z (bar ≤ 4,000; 13,730 before; 4,621 at 1 h). **Not a clean 3 h reading:** plan 3's Phase 8A recreated Prometheus at 19:59Z (its head kept the series of before) and it now scrapes zhen-agentd. By job: prometheus 1,548, huginn 1,495, no job 282, dashboard-backend 185, alert-mailer 162, trace-collector 136, node_exporter 92, vector 70. Two thirds of what is left is Prometheus's own job, which has no keep filter on purpose (Phase 12), and huginn's per-cgroup series, which plan 1 added after this bar was set. The row's status is decided at the 24 h reading; if it is to meet 4,000, the lever is a keep filter on job `prometheus`.
+- kanban-app rebuilt from develop and recreated 20:13Z under a planned stop (old image `unheaded-dev-kanban-app:pre-row28`): the login budgets of pack row 28 now run on every Go front. Its `/health` after: healthy, `well: connected`, `critical_alerts: ok`.
+- The public keys of architect, captain, micromanager, monad and sophia moved out of Wotan's trust directory (`configs/trust.d/dev`, not tracked) to `/var/backups/s-waste-out/retired-trust-2026-11-21/`, 20:14Z. No refusal followed; the six trackers still read `ok`. Their private keys in `configs/keys/dev` and their host accounts are left for the close.
+- `docker builder prune` and `docker image prune` (pack row 33 a and d, dangling only) ran 20:17Z to 20:46Z: `/var` went from 1,001 G free to 1.3 T. The 15 `:pre-s-waste-out` tags are intact.
+
+### 2026-11-22: the 24 h afters (Phase 20, Step 361)
+
+Read 17:49:17Z to 17:49:33Z, 24 h after Step 355 (2026-11-21 17:51:25Z), with the QUIET flag set from 16:51Z (no build or test on the host in that hour). W-20's pair at 17:49:25Z and 17:59:41Z. Raw: `afters-24h.txt` and `afters-24h-extra.txt` in the scratch directory. `afters.sh` reads 1 h windows; the rows below that need the day use 24 h windows from the extra file.
+
+| Row | Reading at 24 h | Bar | Status |
+|---|---|---|---|
+| W-01 | Wotan GET 0.37 a second (30 m rate); POST 0.67 | ≤ 1.0 | **met** (68.8 before) |
+| W-02 | kanban-app `/health`: no `"grpc": true`, no `stream_transport` field (keys: `critical_alerts`, `well`, `timeline_subscribed`, `wotan_enabled`, ...) | as stated | half, as at 1 h: the false claim is gone, the field is not shown |
+| W-03 | 104 approved members | ≤ 25 | **over** (63 before, 107 at 1 h): Wotan counts a member per client and topic, as found at 1 h |
+| W-04 | `unheaded_wotan_client_stream_up{topic="system.discovery"}`: 1 series, akira | 1 or 0 | **met** |
+| W-05 | `unheaded_critical_alerts_state` for akira, dashboard-backend, kanban-app, kev-poller, timeguru, trace-collector; room `alerts.critical` 1.45 MB | one per client binary | **met** |
+| W-06 | No `ebpf.*.events` room holds bytes (`ebpf.syscall.events` 0). Trace rooms 26.8 MB: flow 8.39, latency 8.39, packet 8.39, stats 1.60, correlated 0 | no mirror room; ≤ 55% of 39.3 MB (21.6 MB) | **over: 68%** (36% at 1 h). Three rooms sit at the same 8.39 MB: they look full to a per-room cap, so the day's reading is the cap, not the traffic |
+| W-07 | No 429 in 24 h (`increase(...status="429"[24h])`: no series) | 0 in 24 h | **met** (367 in 7 d before) |
+| W-08 | `unheaded_auth_audit_write_failures_total` on ten jobs, all 0 | present, 0 | **met** |
+| W-12 | `prometheus_tsdb_head_series` 4,463 | ≤ 4,000 | **over** (13,730 before; 4,621 at 1 h; 5,402 at 3 h after plan 3's recreate) |
+| W-13 | dashboard RSS 66.4 MiB; allocation 1.12 MB a second and CPU 0.0023 core over 24 h | ≤ 120 MiB; ≤ 2 MB/s | **met** (285 MiB; 2.23 MB/s) |
+| W-14, W-22 | `/health` 0.83 a second across all services | ≤ 2.6 | **met** (6.46) |
+| W-15 | dashboard: 23,032 answers 200 and 11 answers 401 in 24 h (0.00013 a second) | ≤ 0.01 a second | **met** |
+| W-16 | 41.1 lines a minute on west (systemd 20.8, `unheaded-baseline.service` 13.0) | ≤ 60 | **met** (241) |
+| W-17 | Akira: 4,398 of 51,762 periods throttled since its start (8.5%); the hour's share needs the second reading | ≤ 1% over 1 h | open: second reading 18:49Z |
+| W-18 | Akira zombies 0 | 0 | **met** |
+| W-19 | `akira_signed_publish_refused_total`: no series since the key went in (2026-11-21 19:03Z) | flat once enrolled | **met** |
+| W-20 | 17 upserts and 87 WAL syncs in 616 s: 0.028 and 0.141 a second | ≤ 0.1; ≤ 0.4 | **met** (0.73; 0.98) |
+| W-21 | `go_sched_gomaxprocs_threads` for akira, alert-mailer, dashboard-backend, kanban-app, kev-poller, logstore-writer, timeguru, trace-collector, wiki-server, wotan | every first-party job | **met** (wiki-server now has it) |
+| W-23 | `FLOW_STATE` `lru_hash`, 35,391 entries of 65,536; insert failures 0 | lru_hash; present | **met** |
+| W-24 | No `FLOW_EVENTS` map | not loaded | **met** |
+| W-25 | 79 rows = `milestones=79` in timeguru's load line | rows equal | **met** |
+| W-26 | `kanban.db` in the running image's binary: no match | absent | **met** |
+
+Also read: 17 containers running; Postgres cache hit 0.995 (app, config), 0.495 (ops); Vector to ClickHouse 0.68 events a second.
+
+Firing at 17:49Z, all urgency none: AlertPipelineHeartbeat, ComplianceFindingsOverdue, ComplianceFindingsUntriaged, and LogSilence for `unheaded-sophia` and `unheaded-cuirass` (from 16:08Z) with `unheaded-dashboard` pending (from 17:40Z). **LogSilence is a false alarm here:** sophia and cuirass were retired by this plan and the rule's 7-day baseline still expects their lines; the dashboard is up and healthy and logs far less since W-13 and W-15. Follow-up, not fixed: the rule could skip units with no container and no unit file, or the baseline could age faster.
+
+Open after this reading: W-03, W-06 and W-12 over their bars (each with its cause above); W-17's hour (18:49Z); Step 379 (19:21Z) and Step 392 (19:25Z, twice an hour apart).
+
+### 2026-11-22 18:49Z: W-17, Akira's hour (Step 361)
+
+`cg unheaded-akira` at 17:49:33Z and 18:49:04Z: 190 of 2,255 periods throttled in the hour, **8.4%** (bar ≤ 1%; 44% before; 10.0% at 1 h). **W-17: over.** CPU used 3.98 s in the hour (0.0011 core on average) against its 0.1-CPU limit, so the throttling is bursts, not load. Also seen: `memory.peak` is exactly its 64 MiB limit and `memory.events` `max` rose 348 to 361 in the hour (13). Akira runs at its memory ceiling and is throttled in its bursts; neither limit was changed. Raw: `afters-24h-extra.txt`.
+
+### 2026-11-22: Steps 379 and 392 (W-28, W-29, W-30)
+
+24 h after plan 2's Vector batch and VictoriaMetrics limits (2026-11-21 19:20:48Z) and Postgres's restart at 2G / 1.0 CPU (19:24:44Z), with the QUIET flag set from 16:51Z. ClickHouse read at 19:22:09Z and 20:23:07Z (3,658 s apart); Postgres at 19:26:03Z and 20:23:27Z (3,444 s). Raw: `step379.txt` and `step392.txt` in the scratch directory.
+
+| Row | Reading | Bar (before) | Status |
+|---|---|---|---|
+| W-28 | 2,466 inserts in 24 h, 26.5 rows on average | ≤ 3,500 (47,386) | **met** |
+| W-28 | 908 merges in 24 h, 588 MiB merged | ≤ 5 GiB (41.9) | **met** |
+| W-28 | ClickHouse wrote 299,585,536 bytes to `sdb` in 3,658 s: 7.1 GB a day | ≤ 15 GB (71.3) | **met** |
+| W-28 | ClickHouse `io.pressure` some: 36.5 s in 3,658 s | none (27.4 s) | recorded: higher than before with a tenth of the writes |
+| W-29 | `count by (host) ({__name__=~"vector_.*"})`: one value, `host=west` (1,384 series) | one, `west` | **met** |
+| W-29 | Both series limits set; 25,358 new series in 7 days | both flags | **met** |
+| W-30 | Postgres `memory.events` `max` 0 and `oom_kill` 0 since the restart; `memory.peak` 1.06 GiB of 2G | 0 in the hour (about 640) | **met** |
+| W-30 | `unheaded_ops` `blks_read` +0 in the hour, `blks_hit` +60,732: the hour's hit ratio 1.000 | ≤ 20% of 9,993 | **met** |
+| W-30 | `huginn_pg_cache_hit_ratio{db="well-ops"}` 0.4957, then 0.4961 | ≥ 0.95 (0.683) | the hour's own ratio is 1.000 (row above); Huginn's gauge is cumulative since the stats reset, so it climbs slowly and says nothing about the hour |
+| W-30 | Postgres `io.pressure` some: 7.75 s in 3,444 s, 8.1 s an hour | ≤ 20% of 38.8 s an hour | **missed: 20.9%** (better than before, so no rollback under Step 363) |
+| W-30 | Slowest `log_events` reads, mean ms (calls): 12,595 (220), 8,506 (11), 6,860 (12), the same at both readings | no bar; plan 5 judges | recorded: no new slow read in the hour |
+
+Also read: Postgres CPU 13.6 s in the hour (0.004 core), no new throttled periods; `sdb` 56.2 GB a day for the whole host, against 104 before.
+
+Open after this reading: W-30's `io.pressure`, 0.9 points over its bar; and whether the cache-hit bar is meant on Huginn's cumulative gauge (both in `next.md` for Stevie).
+
+### 2026-11-22 20:56Z: Phase 20 statuses (Steps 362-366)
+
+Step 362: rows W-01, 04, 05, 07, 08, 13, 14/22, 15, 16, 18, 19, 20, 21, 23, 24, 25, 26 met their bars at 24 h (the table above): status `done`. Step 363, one look each for the rest:
+
+| Row | Status | The look |
+|---|---|---|
+| W-02 | `missed: half` | kanban-app's `/health` no longer claims `"grpc": true`; it does not show the stream's transport either. A code change in kanban-app, not made here |
+| W-03 | `missed: 104` | Above its before (63), but not because of this plan's change: Wotan's `unheaded_chat_members_approved` counts a member per client and topic, and Phase 8 subscribed every client to `alerts.critical`. Per process the row's intent holds: nine processes, one client each (Phase 7's policy test). Rolling Phase 7 back would raise the count, so Appendix A is not used. The bar needs a per-process reading (or a count of distinct clients) to be judged |
+| W-06 | `missed: 68%` | 26.8 MB against 39.3 before (better than before). Three trace rooms sit at exactly 8.39 MB: a per-room cap, so at 24 h the reading measures the cap, not the traffic. Meeting 55% means a smaller cap on those rooms |
+| W-12 | `missed: 4,915` | 13,730 before. 4,463 at 17:49Z; 4,915 at 20:52Z after plan 1's four SLIs brought back Wotan's and the dashboard's request histograms (about 173 series, scoped to those two jobs; the head also still holds series from before the reload). Two thirds of what is left are Prometheus's own job (no keep, on purpose: Phase 12) and huginn's per-cgroup series (plan 1, added after this bar was set) |
+| W-17 | `missed: 8.4%` | 44% before. Akira's throttling comes in bursts under a 0.1-CPU limit, and its memory peak equals its 64 MiB limit. Raising its limits is a question for Stevie in `next.md` |
+
+No row is worse than its before because of a change this plan made; nothing is rolled back. Step 364: the table above and this one hold every deployed row's after and status. **PHASE 20 EXIT GATE (Step 366): passed.**
+
+### 2026-11-22: Phase 23, close (Steps 401-414)
+
+| Step | Result |
+|---|---|
+| 401-402 | The same `ci-local.sh` run as S-SEE-AND-SURVIVE Step 374 (same tree, same command): passed 31, failed 0, skipped 2. The two failures of the first run (a collector test's race; two wiki rows from the doc-coverage merge) were fixed in `b6cb30f1` |
+| 403 | ADR-147: "Update 2026-11-22 (S-WASTE-OUT closed)", W-01 to W-31 |
+| 404-405 | The sweep: 34 hits, each a retirement note or the new `alerts.critical` text; nothing reworded |
+| 407-408 | "Handoffs", final, and "For Stevie" items 11-15, below |
+| 414 | **PHASE 23 EXIT GATE: passed.** Every row W-01 to W-31 has a status; next.md written. Stevie pushes |
+
 ## Handoffs
 
 - **Plan 5 (S-LOG-WEEK-2):** S-WASTE-OUT deployed 2026-11-21 17:51Z. Vector batched (30 s) and VictoriaMetrics series limits since 2026-11-21 19:20:48Z. Postgres at 2G / 1.0 CPU since 2026-11-21 19:24:44Z.
@@ -273,6 +365,15 @@ After `fix/mailer-wotan-wiring` merged (`c21c195c`: the Wotan client takes `WOTA
 - **Plan 3 (S-ZHEN-SWITCH), the change hold (Phase 8 Step 143):** zhen-agentd should hold an unattended run while a critical alert fires: `crit := critalert.Attach(ctx, wc, "zhen-agentd")` once, then `if held, why := crit.Hold(); held { refuse(why) }` before a run starts. Not done here because plan 3 moves those paths now.
 - **Coordinator, merge order (session 3):** this branch now also touches `scripts/check-gates-can-fail.sh` (the run loop walks registry rows, so a gate's second provocation runs: plan 12's `provoke_prom_keep_list` included; a new `provoke_unit_ceilings_compose` row), `scripts/check-unit-ceilings.sh` (compose section), `CLAUDE.md` (one ratchet line), `docker-compose.yml` (dashboard `--vm-url`; timeguru `WELL_*`, CA mount, `depends_on: postgres`; kanban `DATA_DIR`, `kanban-data` gone), `configs/wotan.yaml` (Phase 10 mirror topics out), `db/migrations/MANIFEST` (050, before plan 3's 051-053), `compliance/crypto/cbom.cdx.json` (regenerate after the merge). `scripts/check-well-lint.sh --update` can lower the Well-lint baseline (findings went down); not run here because siblings touch the same baseline.
 - **Plan 3 (S-ZHEN-SWITCH):** the same Akira target list and `config/dashboard/services.txt` lost architect, captain, micromanager, monad, sophia and cuirass; keep both sides.
+
+### Final, 2026-11-22 (Step 407)
+
+- **Plan 1:** the stopped-container rule reads host state's watched list, which no longer has the six removed containers. `AuditWriteFailing` (`rules/compliance.yml`) and `VictoriaMetricsSeriesLimitReached` (`rules/watchers.yml`) exist, urgency none. Plan 1 closed 2026-11-22.
+- **Plan 3:** Akira's default targets lost `zhenai` (Z1 after `0`); zhen-agentd's hold on `alerts.critical` is the line above (Phase 8 Step 143). Plan 3's Phase 8B and Phase 9 ran 2026-11-22.
+- **Plan 4:** images tagged `:pre-s-waste-out` stay until 3 days of green (2026-11-24 at the earliest); Postgres runs at 2G / 1.0 CPU, `shared_buffers` 512MB, since 2026-11-21 19:24:44Z.
+- **Plan 5:** Vector batched and VictoriaMetrics bounded since 2026-11-21 19:20:48Z (Step 376); Postgres's budget since 19:24:44Z (Step 388).
+- **Plan 6:** east's three role units and their `config/logging/sources.yaml` entries; `configs/akira-east.yaml` and its `discover.subnets`; the eBPF pair and the collector (Evening 10B); alert-mailer's twin on east; east's chaos-controller and kev-poller binaries.
+- **Plan 7:** Cuirass's start command above; `CUIRASS_ENFORCE` and `CUIRASS_PRUNE` unset; `cuirass-state` to clear before the first enforce.
 
 ## For Stevie
 
@@ -290,6 +391,14 @@ After `fix/mailer-wotan-wiring` merged (`c21c195c`: the Wotan client takes `WOTA
 
 10. Not a defect (independent review 2026-11-15): `trace_collector_flow_state_insert_failures` (Phase 15) counts failed `FLOW_STATE` inserts; with the map now an LRU an insert evicts instead of failing, so it will likely always read 0. It shows a failure if one happens; whether to keep it or count LRU evictions instead (the kernel does not expose those per map) is yours.
 
+### 2026-11-22 (Step 408)
+
+11. The runbook manifest is sealed (`f7ccd761`, pack row 7), so item 3 is done.
+12. `unheaded-role-services` still has no remote (item 2).
+13. Step 317 was B (pack row 2: a host-local `wotan.yaml`, both keys made on west), not C: no key waits on you. W-05 and W-19 are live.
+14. After 3 days of green (2026-11-24 at the earliest): `sudo docker images | grep pre-s-waste-out` (remove those tags), `sudo rm -r /var/backups/s-waste-out`, and `/srv/backups/unheaded-well/pre-050`.
+15. No `[STUCK]` in this plan. Rows missed with their causes: W-02, W-03, W-06, W-12, W-17, and W-30's I/O pressure (Phase 20 statuses and the Steps 379 and 392 section).
+
 ## Blocked
 
 - Phase 1 D8 (Postgres's budget): live, Phase 22; not this lane's.
@@ -297,3 +406,10 @@ After `fix/mailer-wotan-wiring` merged (`c21c195c`: the Wotan client takes `WOTA
 - promtool (Steps 52, 187, 198, 201-202) and `scripts/ci-local.sh`: containers, until the evidence week ends (2026-11-17 18:34Z).
 - Phase 15 Steps 273-277: `sudo scripts/check-ebpf-loads.sh` (a kernel load) and `check-ebpf-insns.sh` from its output: sudo, not taken unattended.
 - Phase 14 Step 246's `scripts/well/test-health-bridge.sh`: starts a container; Step 321.
+
+## Stevie's rulings, 2026-11-24
+
+- **W-03, W-06 and W-12:** closed as recorded above, missed with their causes. No rework.
+- **W-17:** closed. Akira goes from 0.1 to 0.25 CPU and from 64 to 96 MiB (`GOMEMLIMIT` 54 to 81 MiB); recreated on west 2026-11-24 about 04:59Z, same image. No reading after it yet.
+- **W-30:** cache hits are judged by the hour (1.000, met). I/O pressure (20.9%) is to be read again on a quiet hour.
+- **W-30, the quiet hour (2026-11-24 06:43Z to 07:43Z, load average 0.5 at the end):** Postgres `io.pressure` some 7.53 s in 3,600 s = 19.4% of 38.8 s an hour. Bar 20%: **met, by 0.6 points** (20.9% before). One reading; the two are within a second of each other, so the figure sits on its bar rather than clear of it.

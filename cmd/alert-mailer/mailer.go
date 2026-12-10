@@ -72,6 +72,16 @@ type Settings struct {
 	// Immediate (mailer.immediate): alerts mailed at once whatever Delivery
 	// says: an intrusion, an indicator of compromise.
 	Immediate map[string]bool
+	// ImmediateKeyLabels (mailer.immediate_key_labels; ADR-154 D8, Kingdom
+	// audit KA-10, Stevie 2026-12-07): an immediate page is told apart by
+	// these labels as well as its name, so a second decoy touched, or the
+	// canary shown to a second service, while the first still fires is
+	// news and mailed. Empty: by name only, as before.
+	ImmediateKeyLabels []string
+	// ImmediateKeyWindow (mailer.immediate_key_window): a key mailed less
+	// than this long ago is not news again when it fires again: one page
+	// per decoy and source an hour. 0: news whenever it starts firing.
+	ImmediateKeyWindow time.Duration
 	// Boots in the digest (boot.go; decision pack 2026-11-18 row 22).
 	// BootEventsFile (BOOT_EVENTS_FILE) is boots.jsonl from
 	// scripts/monitoring/boot-event.sh; "" turns the boot line off.
@@ -105,23 +115,24 @@ const pipelineOverCapPerDay = 4
 // state survives restarts (state.json in the state dir): a restart must not
 // reset the daily cap or forget the open tickets.
 type state struct {
-	Day             string           `json:"day"`               // YYYY-MM-DD in Settings.Loc
-	Sent            int              `json:"sent"`              // mails counted against today's cap
-	Hour            string           `json:"hour"`              // YYYY-MM-DDTHH in Settings.Loc
-	HourSent        int              `json:"hour_sent"`         // mails counted against this hour's cap
-	Held            int              `json:"held"`              // mails the cap held back today
-	HeldSinceDigest int              `json:"held_since_digest"` // reported, then reset, by the digest
-	LastDigest      string           `json:"last_digest"`       // day the digest last ran
-	Tickets         map[string]Alert `json:"tickets"`           // open tickets by fingerprint
-	Urgent          map[string]bool  `json:"urgent,omitempty"`  // open entries that came as pages (delivery: digest): they lead the digest
-	Resolved        []string         `json:"resolved"`          // tickets resolved since the last digest
-	Outbox          []OutboxEntry    `json:"outbox"`
-	PageFiring      []string         `json:"page_firing"`              // SLOs the last page mail reported burning
-	PageMailedAt    time.Time        `json:"page_mailed_at"`           // when
-	PipelineLast    time.Time        `json:"pipeline_last"`            // last pipeline receipt from Alertmanager
-	PipelineAlerted bool             `json:"pipeline_alerted"`         // the silent mail went out; the back mail is owed
-	PipelineOverCap int              `json:"pipeline_over_cap"`        // pipeline mails sent past a spent cap today
-	BootsReported   []string         `json:"boots_reported,omitempty"` // boot ids a delivered digest carried (boot.go)
+	Day             string               `json:"day"`               // YYYY-MM-DD in Settings.Loc
+	Sent            int                  `json:"sent"`              // mails counted against today's cap
+	Hour            string               `json:"hour"`              // YYYY-MM-DDTHH in Settings.Loc
+	HourSent        int                  `json:"hour_sent"`         // mails counted against this hour's cap
+	Held            int                  `json:"held"`              // mails the cap held back today
+	HeldSinceDigest int                  `json:"held_since_digest"` // reported, then reset, by the digest
+	LastDigest      string               `json:"last_digest"`       // day the digest last ran
+	Tickets         map[string]Alert     `json:"tickets"`           // open tickets by fingerprint
+	Urgent          map[string]bool      `json:"urgent,omitempty"`  // open entries that came as pages (delivery: digest): they lead the digest
+	Resolved        []string             `json:"resolved"`          // tickets resolved since the last digest
+	Outbox          []OutboxEntry        `json:"outbox"`
+	PageFiring      []string             `json:"page_firing"`               // SLOs the last page mail reported burning
+	PageMailedAt    time.Time            `json:"page_mailed_at"`            // when
+	PageKeyMailed   map[string]time.Time `json:"page_key_mailed,omitempty"` // keyed immediate pages: when each was last mailed as news
+	PipelineLast    time.Time            `json:"pipeline_last"`             // last pipeline receipt from Alertmanager
+	PipelineAlerted bool                 `json:"pipeline_alerted"`          // the silent mail went out; the back mail is owed
+	PipelineOverCap int                  `json:"pipeline_over_cap"`         // pipeline mails sent past a spent cap today
+	BootsReported   []string             `json:"boots_reported,omitempty"`  // boot ids a delivered digest carried (boot.go)
 }
 
 // Mailer turns Alertmanager webhooks into at most Settings.MaxPerDay mails a
@@ -307,7 +318,7 @@ func (m *Mailer) Page(w Webhook) error {
 		return nil
 	}
 	now := m.now()
-	names := names(firing)
+	names := m.pageNames(firing)
 	// An SLO page says its budget is burning; a promoted cause alert (no slo
 	// label, e.g. HeartbeatMissing) only that it fires.
 	what := ": firing"
@@ -319,7 +330,7 @@ func (m *Mailer) Page(w Webhook) error {
 	subject := "[page] " + strings.Join(names, ", ") + what
 	newSLO := false
 	for _, n := range names {
-		newSLO = newSLO || !contains(m.st.PageFiring, n)
+		newSLO = newSLO || (!contains(m.st.PageFiring, n) && !m.keyMailedRecently(n, now))
 	}
 	switch {
 	case len(firing) == 0 && len(m.st.PageFiring) == 0:
@@ -352,6 +363,9 @@ func (m *Mailer) Page(w Webhook) error {
 	outcome, err := m.deliver(Message{Urgency: "page", Subject: subject, Body: b.String()})
 	if err == nil && !held(outcome) {
 		m.st.PageFiring, m.st.PageMailedAt = names, now
+		if newSLO {
+			m.markKeysMailed(names, now)
+		}
 		err = m.save()
 	}
 	return err
@@ -619,12 +633,68 @@ func name(a Alert) string {
 	return a.Labels["alertname"]
 }
 
-// names lists the distinct SLO (or alert) names, sorted.
-func names(as []Alert) []string {
+// pageKey is name(a), and for an immediate alert with any of
+// Settings.ImmediateKeyLabels also those labels' values:
+// DecoyBaitRead{decoy=web,host=east}. Labels are taken in the configured
+// order, an absent one is left out.
+func (m *Mailer) pageKey(a Alert) string {
+	n := name(a)
+	if len(m.cfg.ImmediateKeyLabels) == 0 || !m.cfg.Immediate[a.Labels["alertname"]] {
+		return n
+	}
+	var parts []string
+	for _, l := range m.cfg.ImmediateKeyLabels {
+		if v := a.Labels[l]; v != "" {
+			parts = append(parts, l+"="+v)
+		}
+	}
+	if len(parts) == 0 {
+		return n
+	}
+	return n + "{" + strings.Join(parts, ",") + "}"
+}
+
+// keyed reports whether a page name carries labels (pageKey).
+func keyed(n string) bool { return strings.HasSuffix(n, "}") }
+
+// keyMailedRecently reports whether a keyed page was mailed as news less
+// than Settings.ImmediateKeyWindow ago.
+func (m *Mailer) keyMailedRecently(n string, now time.Time) bool {
+	if m.cfg.ImmediateKeyWindow <= 0 || !keyed(n) {
+		return false
+	}
+	t, ok := m.st.PageKeyMailed[n]
+	return ok && now.Sub(t) < m.cfg.ImmediateKeyWindow
+}
+
+// markKeysMailed records when each keyed page was mailed as news, and
+// forgets the ones whose window has passed so the map stays small.
+func (m *Mailer) markKeysMailed(names []string, now time.Time) {
+	if m.cfg.ImmediateKeyWindow <= 0 {
+		return
+	}
+	for k, t := range m.st.PageKeyMailed {
+		if now.Sub(t) >= m.cfg.ImmediateKeyWindow {
+			delete(m.st.PageKeyMailed, k)
+		}
+	}
+	for _, n := range names {
+		if !keyed(n) || m.keyMailedRecently(n, now) {
+			continue
+		}
+		if m.st.PageKeyMailed == nil {
+			m.st.PageKeyMailed = map[string]time.Time{}
+		}
+		m.st.PageKeyMailed[n] = now
+	}
+}
+
+// pageNames lists the distinct page keys (pageKey), sorted.
+func (m *Mailer) pageNames(as []Alert) []string {
 	seen := map[string]bool{}
 	out := []string{}
 	for _, a := range as {
-		if n := name(a); !seen[n] {
+		if n := m.pageKey(a); !seen[n] {
 			seen[n] = true
 			out = append(out, n)
 		}

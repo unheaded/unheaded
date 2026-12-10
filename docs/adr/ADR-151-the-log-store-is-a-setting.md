@@ -93,3 +93,36 @@ From `docs/battle-plans/DECISION-PACK-2026-11-18.md`, round 6, row 23: L1 to L6 
 | L6 | What happens to the measurement path (`logstore-writer`, migration 048) | **A**: it becomes the Postgres driver's writer |
 
 State after this answer: accepted; its own plan after S-LOG-WEEK-2's verdict. Nothing is built and no plan is written. "What this does not decide" still holds: ClickHouse stays west's log store until plan 5 (S-LOG-WEEK-2) says otherwise.
+
+## Notes 2026-11-21 (decision pack 2026-11-18, row 41)
+
+Settled by Claude under row 41, reviewable there. The text above is not edited.
+
+- **The `cmd/logstore-writer/main.go` row in `docs/policy/http-auth-baseline.txt` (M-207.2).** Accepted as it stands until this ADR's driver work: the writer checks its own static bearer token (`LOGSTORE_INGEST_TOKEN`, 32 bytes or more, compared in constant time) and not `pkg/auth`, on a link that refuses plaintext. A condition for the plan that builds L6 (the writer becomes the Postgres driver's writer): that work moves its ingest to service tokens (`pkg/auth`) and deletes the baseline row in the same change. Until then the row stays, and `scripts/check-http-auth.sh` keeps it honest. Undo: strike this note; the row is not touched either way.
+
+## Addition 2026-11-26: one configurable sink for every host's logs (Proposed)
+
+Proposed, not ruled. The text above is not edited.
+
+> "i think we should have a configurable sink to funnel all logs to - whether that is our 2 metal host lab or a 2000 machine production deployment" (Stevie, 2026-11-26, during the tripwire review)
+
+**Why now.** East's journal never leaves east. `vector-east` (`config/vector/vector-east.yaml`, `deploy/systemd/vector-east.service`) is written and tested, never installed (S-LOG-HARVEST Step 170, Stevie's host window). So the tripwire's own evidence, every unexpected flow with its destination and account (since 2026-11-26), lives only on the host it watches: root there can erase it. A sink off the host is the tamper defence the review asked for ("if our logs aren't tampered with we might have a lead").
+
+**Shape.** This ADR's three seams already make the store a setting. The sink is the same idea one step earlier: *where each host sends*, not *what west stores in*.
+
+| | Today | Proposed |
+|---|---|---|
+| A host's logs | west: Vector to ClickHouse; east: nowhere | every host: one shipper (Vector, already pinned) reads the journal, the kernel's included, and sends to `log_sink` |
+| `log_sink` | (none) | one setting per host: a list of endpoints, tried in order, each `{kind, address, tls}`. `kind`: `vector` (Vector's own protocol, to an aggregating Vector), `syslog` (RFC 5425, TLS), `otlp` (OpenTelemetry logs over HTTP). The lab: east sends to west, west to itself |
+| Off-host copy | none | a line is on another host within seconds; the shipper's disk buffer (capped) holds it while the sink is down |
+| Who may send | n/a | each host its own TLS identity (the deployment CA); the sink refuses an unknown host; a host can append, never delete |
+| A shipper that stops | unseen | an alert from the sink's side when a host's lines stop (a dead-man check per host), into the daily digest; an IDS host's silence pages |
+| 2 hosts to 2000 | n/a | the same setting: hosts send to aggregators (more than one: failure domains, ADR guidance of 2026-11-26), aggregators to the store this ADR chooses. No host talks to the store directly |
+
+**To settle (Stevie)**
+
+| # | Question | Recommendation |
+|---|---|---|
+| S1 | Install `vector-east` now, as written (east to west's ClickHouse), before the rest | yes: it closes the tamper gap for the tripwire today; the general setting replaces its sink block later |
+| S2 | The default kind for adopters | `vector` between hosts (one binary already pinned), `syslog` over TLS for devices that cannot run it |
+| S3 | When | its plan with this ADR's own (after S-LOG-WEEK-2's verdict), except S1 |

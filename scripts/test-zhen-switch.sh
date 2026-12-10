@@ -171,22 +171,25 @@ c12() {
     else [ -z "$procs" ]; verdict C12 $? "no zhen-agentd process (system, user unit or by hand)${procs:+; running: pid $procs}"; fi
 }
 
-start="$(date +%s)"
+# Milliseconds: whole seconds made a wait of N end up to a second early.
+now_ms() { local t="${EPOCHREALTIME/[.,]/}"; echo $(( t / 1000 )); }
+start="$(now_ms)"
 while :; do
     OUT="" FAILED=0
     c1; c2; c3; c4; c5; c6; c7; c8; c9; c10; c11; c12
-    elapsed=$(( $(date +%s) - start ))
-    if [ "$FAILED" -eq 0 ] || [ "$elapsed" -ge "$wait" ]; then
+    elapsed=$(( $(now_ms) - start ))
+    if [ "$FAILED" -eq 0 ] || [ "$elapsed" -ge $(( wait * 1000 )) ]; then
         break
     fi
-    left=$(( wait - elapsed ))
-    sleep $(( left < 5 ? left : 5 ))
+    left=$(( wait * 1000 - elapsed ))
+    left=$(( left < 5000 ? left : 5000 ))
+    sleep "$(printf '%d.%03d' $(( left / 1000 )) $(( left % 1000 )))"
 done
 
 printf '%s' "$OUT"
 if [ "$FAILED" -eq 0 ]; then
-    echo "RESULT ${expect}: pass, ELAPSED=${elapsed}"
+    echo "RESULT ${expect}: pass, ELAPSED=$(( elapsed / 1000 ))"
     exit 0
 fi
-echo "RESULT ${expect}: fail, ELAPSED=${elapsed}"
+echo "RESULT ${expect}: fail, ELAPSED=$(( elapsed / 1000 ))"
 exit 1

@@ -99,9 +99,12 @@ func TestScanTree(t *testing.T) {
 	write("sbom/python-pip-freeze.txt", "tqdm==4.70.1\n")
 	write("testdata/go.mod", "module x\n\nrequire example.test/skipped v1.0.0\n")
 	write("target/Cargo.lock", "[[package]]\nname = \"skipped\"\nversion = \"1\"\nsource = \"registry+x\"\n")
-	comps, unpinned, err := ScanTree(root)
+	comps, unpinned, unread, err := ScanTree(root)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(unread) != 0 {
+		t.Errorf("unread = %q", unread)
 	}
 	var names []string
 	for _, c := range comps {
@@ -113,5 +116,54 @@ func TestScanTree(t *testing.T) {
 	}
 	if !reflect.DeepEqual(unpinned, []string{"sub/requirements.txt: chromadb>=1"}) {
 		t.Errorf("unpinned = %q", unpinned)
+	}
+}
+
+// An unreadable directory below the root is named and skipped; the rest of
+// the tree is still read. An unreadable root stays an error.
+func TestScanTreeUnreadableDir(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a mode 000 directory")
+	}
+	root := t.TempDir()
+	for rel, body := range map[string]string{
+		"go.mod":             "module m\n\nrequire example.test/a v1.0.0\n",
+		"locked/go.mod":      "module s\n\nrequire example.test/hidden v1.0.0\n",
+		"z/requirements.txt": "ruff==0.17.3\n",
+	} {
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	locked := filepath.Join(root, "locked")
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) }) // restore so TempDir can clean up
+	comps, _, unread, err := ScanTree(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(unread, []string{"locked"}) {
+		t.Errorf("unread = %q", unread)
+	}
+	var names []string
+	for _, c := range comps {
+		names = append(names, c.Name)
+	}
+	if !reflect.DeepEqual(names, []string{"example.test/a", "ruff"}) {
+		t.Errorf("components = %q", names)
+	}
+
+	if err := os.Chmod(root, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(root, 0o700) }() // restore so TempDir can clean up
+	if _, _, _, err := ScanTree(root); err == nil {
+		t.Error("an unreadable root scanned without an error")
 	}
 }

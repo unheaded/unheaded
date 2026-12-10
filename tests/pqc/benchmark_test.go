@@ -22,20 +22,11 @@ import (
 // buildBenchPseudoHeader constructs a pseudo-header byte slice for benchmarks.
 // Unlike makeSignedPacket, this does not sign the result -- it is used for
 // benchmarks that skip real crypto verification.
-func buildBenchPseudoHeader(sigRef uint32, keyRef uint16, hashPfx [4]byte, seqNum uint16) []byte {
+func buildBenchPseudoHeader(_ uint32, _ uint16, _ [4]byte, seqNum uint16) []byte {
 	srcIP := [16]byte{0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}
 	dstIP := [16]byte{0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2}
-	monadPfx := [8]byte{0x01, 0x0A, 0x0B, 0x00, 0x03, 0x01, 0x01, monad.FlagPQCActive}
 
-	pqcVal := monad.PQCValue{
-		SigRef:  sigRef,
-		KeyRef:  keyRef,
-		HashPfx: hashPfx,
-		SeqNum:  seqNum,
-	}
-	pqcValBuf := pqcVal.Marshal()
-
-	ph := monad.BuildPseudoHeader(srcIP, dstIP, monadPfx, pqcValBuf)
+	ph := pseudoHeader(srcIP, dstIP, uint32(seqNum))
 	buf := ph.Marshal()
 	return buf[:]
 }
@@ -359,13 +350,11 @@ func BenchmarkSeqTrackerCheck(b *testing.B) {
 func BenchmarkPseudoHeaderBuild(b *testing.B) {
 	srcIP := [16]byte{0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}
 	dstIP := [16]byte{0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2}
-	monadPfx := [8]byte{0x01, 0x0A, 0x0B, 0x00, 0x03, 0x01, 0x01, monad.FlagPQCActive}
-	pqcVal := [12]byte{0, 0, 0, 42, 0, 7, 0xDE, 0xAD, 0xBE, 0xEF, 0, 1}
 
 	b.ResetTimer()
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		ph := monad.BuildPseudoHeader(srcIP, dstIP, monadPfx, pqcVal)
+		ph := pseudoHeader(srcIP, dstIP, 1)
 		_ = ph.Marshal()
 	}
 }

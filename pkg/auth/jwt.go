@@ -5,6 +5,7 @@
 // (jwt_eddsa.go, ADR-103); HMAC-SHA256 (HS256) here is for tests only and
 // refused unless a test opted in with AllowHS256ForTests.
 // No external JWT libraries — stdlib crypto only.
+
 package auth
 
 import (

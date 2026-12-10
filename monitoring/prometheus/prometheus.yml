@@ -33,7 +33,7 @@ scrape_configs:
     # BEGIN rule-series (scripts/gen-prom-keep-list.py; do not edit)
     metric_relabel_configs: &rule_series
       - source_labels: [__name__]
-        regex: 'heimdall_drift_publish_failed_total|heimdall_hook_events_lost_total|host_disk_avail_bytes|host_disk_total_bytes|huginn_cgroup_cpu_periods_total|huginn_cgroup_cpu_throttled_periods_total|huginn_cgroup_io_bytes_total|huginn_cgroup_memory_bytes|huginn_cgroup_memory_events_total|huginn_cgroup_memory_max_bytes|huginn_cgroup_pressure_seconds_total|huginn_log_dir_bytes|huginn_log_fs_avail_bytes|huginn_log_fs_size_bytes|huginn_log_root_ok|huginn_pg_up|huginn_textfile_rejected_lines|node_hwmon_temp_celsius|node_hwmon_temp_crit_celsius|node_memory_SwapFree_bytes|node_memory_SwapTotal_bytes|node_netstat_Icmp6_InPktTooBigs|node_network_transmit_bytes_total|node_pressure_cpu_waiting_seconds_total|node_pressure_io_stalled_seconds_total|node_pressure_memory_stalled_seconds_total|node_vmstat_oom_kill|node_vmstat_pswpin|process_cpu_seconds_total|prometheus_notifications_alertmanagers_discovered|prometheus_notifications_errors_total|prometheus_remote_storage_highest_timestamp_in_seconds|prometheus_remote_storage_queue_highest_sent_timestamp_seconds|prometheus_remote_storage_samples_failed_total|syslog_relay_dropped_total|syslog_relay_unknown_sender_total|trace_collector_batch_latency_seconds_bucket|trace_publisher_flush_duration_seconds_bucket|trace_publisher_flush_duration_seconds_count|unheaded_aide_changed_entries|unheaded_aide_exit_code|unheaded_aide_last_run_timestamp_seconds|unheaded_aide_new_diff|unheaded_alert_mailer_messages_total|unheaded_auth_audit_write_failures_total|unheaded_auth_failures_total|unheaded_ci_run_checked_timestamp_seconds|unheaded_ci_run_success|unheaded_compliance_acceptances_expired|unheaded_compliance_evidence_newest_timestamp_seconds|unheaded_compliance_finding|unheaded_compliance_findings_open|unheaded_compliance_findings_overdue|unheaded_compliance_report_ok|unheaded_compliance_source|unheaded_container_healthy|unheaded_container_oom_killed|unheaded_container_running|unheaded_heartbeat_last_seen_timestamp_seconds|unheaded_host_settings_checked_timestamp_seconds|unheaded_host_settings_drift_files|unheaded_host_state_docker_ok|unheaded_host_state_last_run_timestamp_seconds|unheaded_kev_last_success_timestamp_seconds|unheaded_log_lines_total|unheaded_module_listener_guard_last_run_timestamp_seconds|unheaded_module_listener_public_total|unheaded_planned_stop_until_timestamp_seconds|unheaded_schedule_last_success_timestamp_seconds|unheaded_ssh_accepted_total|unheaded_store_backup_last_success_timestamp_seconds|unheaded_store_drill_last_success_timestamp_seconds|unheaded_unit_failed|unheaded_unit_restarts|unheaded_well_backup_last_success_timestamp_seconds|unheaded_well_drill_last_success_timestamp_seconds|unheaded_well_offsite_last_success_timestamp_seconds|unheaded_wotan_topic_permission_refusals_total|vector_buffer_byte_size|vector_buffer_discarded_events_total|vector_component_errors_total|vector_component_sent_events_total|vm_daily_series_limit_rows_dropped_total|vm_hourly_series_limit_rows_dropped_total'
+        regex: 'heimdall_drift_publish_failed_total|heimdall_hook_events_lost_total|host_disk_avail_bytes|host_disk_total_bytes|huginn_cgroup_cpu_periods_total|huginn_cgroup_cpu_throttled_periods_total|huginn_cgroup_io_bytes_total|huginn_cgroup_memory_bytes|huginn_cgroup_memory_events_total|huginn_cgroup_memory_inactive_file_bytes|huginn_cgroup_memory_max_bytes|huginn_cgroup_pids|huginn_cgroup_pids_max|huginn_cgroup_pressure_seconds_total|huginn_log_dir_bytes|huginn_log_fs_avail_bytes|huginn_log_fs_size_bytes|huginn_log_root_ok|huginn_pg_up|huginn_textfile_mtime_seconds|huginn_textfile_rejected_lines|node_hwmon_temp_celsius|node_hwmon_temp_crit_celsius|node_memory_SwapFree_bytes|node_memory_SwapTotal_bytes|node_netstat_Icmp6_InPktTooBigs|node_network_transmit_bytes_total|node_pressure_cpu_waiting_seconds_total|node_pressure_io_stalled_seconds_total|node_pressure_memory_stalled_seconds_total|node_vmstat_oom_kill|node_vmstat_pswpin|process_cpu_seconds_total|prometheus_notifications_alertmanagers_discovered|prometheus_notifications_errors_total|prometheus_remote_storage_highest_timestamp_in_seconds|prometheus_remote_storage_queue_highest_sent_timestamp_seconds|prometheus_remote_storage_samples_failed_total|trace_collector_batch_latency_seconds_bucket|trace_publisher_flush_duration_seconds_bucket|trace_publisher_flush_duration_seconds_count|unheaded_aide_changed_entries|unheaded_aide_exit_code|unheaded_aide_last_run_timestamp_seconds|unheaded_aide_new_diff|unheaded_alert_mailer_messages_total|unheaded_auth_audit_write_failures_total|unheaded_auth_canary_used_total|unheaded_auth_enabled|unheaded_auth_failures_total|unheaded_ci_run_checked_timestamp_seconds|unheaded_ci_run_success|unheaded_compliance_acceptances_expired|unheaded_compliance_evidence_newest_timestamp_seconds|unheaded_compliance_finding|unheaded_compliance_findings_open|unheaded_compliance_findings_overdue|unheaded_compliance_report_ok|unheaded_compliance_source|unheaded_container_healthy|unheaded_container_oom_killed|unheaded_container_running|unheaded_heartbeat_last_seen_timestamp_seconds|unheaded_honeypot_auth_attempts_total|unheaded_honeypot_bait_read_total|unheaded_honeypot_bait_taken_total|unheaded_honeypot_connections_total|unheaded_host_settings_checked_timestamp_seconds|unheaded_host_settings_drift_files|unheaded_host_state_docker_ok|unheaded_host_state_last_run_timestamp_seconds|unheaded_kev_last_success_timestamp_seconds|unheaded_module_listener_guard_last_run_timestamp_seconds|unheaded_module_listener_public_total|unheaded_planned_stop_until_timestamp_seconds|unheaded_schedule_last_success_timestamp_seconds|unheaded_ssh_accepted_total|unheaded_store_backup_last_success_timestamp_seconds|unheaded_store_drill_last_success_timestamp_seconds|unheaded_unit_failed|unheaded_unit_restarts|unheaded_watch_mode|unheaded_watch_packets_total|unheaded_watch_table_present|unheaded_well_backup_last_success_timestamp_seconds|unheaded_well_drill_last_success_timestamp_seconds|unheaded_well_offsite_last_success_timestamp_seconds|unheaded_wotan_topic_permission_refusals_total|vm_daily_series_limit_rows_dropped_total|vm_hourly_series_limit_rows_dropped_total'
         action: keep
     # END rule-series
     static_configs:
@@ -41,18 +41,9 @@ scrape_configs:
           - '[fd00:dead:beef::1]:9100'
           - '[fd00:dead:beef::2]:9100'
 
-  # Unheaded daemon metrics (job = binary name). East runs it as unheaded-unheaded-daemon on
-  # 17000; west runs no Cuirass until a tenant is placed (ADR-147 decisions 7, 14). These
-  # were :9090 on both, which is this Prometheus on west and nothing on east.
-  - job_name: unheaded-daemon
-    # BEGIN rule-series (scripts/gen-prom-keep-list.py; do not edit)
-    metric_relabel_configs: *rule_series
-    # END rule-series
-    metrics_path: /metrics
-    tls_config: {ca_file: /etc/prometheus-tls/ca.pem, server_name: localhost}
-    static_configs:
-      - targets: ['[fd00:dead:beef::2]:17000']
-        labels: {host: east}
+  # No Cuirass (unheaded-daemon) is scraped: west runs none until a tenant is
+  # placed (ADR-147 decisions 7, 14), and east's 1.0.0 one, which managed
+  # nothing without LXD, was disabled 2026-12-07 (Stevie, ask 30; plan 6).
 
   # Huginn (host metrics agent, ADR-084) on west: it also serves the Well's
   # backup/offsite/drill textfile metrics that rules/well.yml alerts on. It
@@ -66,10 +57,41 @@ scrape_configs:
     static_configs:
       - targets: ['[fd00:dead:beef::1]:9110']
         labels: {host: west}
+      - targets: ['[fd00:dead:beef::2]:9110']
+        labels: {host: east}
+
+  # The honeypot on east (ADR-153, rules/tripwire.yml).
+  - job_name: honeypot
+    # BEGIN rule-series (scripts/gen-prom-keep-list.py; do not edit)
+    metric_relabel_configs: *rule_series
+    # END rule-series
+    static_configs:
+      - targets: ['[fd00:dead:beef::2]:19150']
+        labels: {host: east}
 
   # VictoriaMetrics itself (ADR-147, watchers.yml VictoriaMetricsDown). Its
   # /metrics is open; its admin endpoints need the key (docker-compose.yml).
   - job_name: victoria
+    # BEGIN rule-series (scripts/gen-prom-keep-list.py; do not edit)
+    metric_relabel_configs: *rule_series
+    # END rule-series
+    static_configs:
+      - targets: ['[fd00:dead:beef::1]:8428']
+        labels: {host: west}
+
+  # The jobs only VictoriaMetrics scrapes (config/victoria/scrape.yml),
+  # federated from it so every rule sees their series: before this a rule on
+  # the board's, Akira's, timeguru's or the wiki's series could never fire
+  # (decoy drill 2026-12-03: the canary presented to the board was counted
+  # and CanaryKeyUsed stayed silent). The match is generated; a job added to
+  # VictoriaMetrics alone joins it or fails scripts/check-prometheus-rules.sh.
+  - job_name: victoria-federate
+    honor_labels: true
+    metrics_path: /federate
+    # BEGIN federate-jobs (scripts/gen-prom-keep-list.py; do not edit)
+    params:
+      'match[]': ['{job=~"akira|kanban-app|logstore-writer|timeguru|wiki-server"}']
+    # END federate-jobs
     # BEGIN rule-series (scripts/gen-prom-keep-list.py; do not edit)
     metric_relabel_configs: *rule_series
     # END rule-series
@@ -94,8 +116,8 @@ scrape_configs:
     static_configs:
       - targets: ['[fd00:dead:beef::1]:16671']
         labels: {host: west}
-      - targets: ['[fd00:dead:beef::2]:16671']
-        labels: {host: east}
+      # East's collector is stopped until ADR-155 (tracing only on a signed
+      # grant) is built: Stevie 2026-11-27. Its target comes back with it.
 
   # CISA KEV feed poller, one per host (ADR-055); alerts in rules/threat-feeds.yml
   - job_name: kev-poller
@@ -111,17 +133,37 @@ scrape_configs:
   # docker-compose.yml publishes 9598 on the docker0 gateway only.
   - job_name: vector
     # BEGIN rule-series (scripts/gen-prom-keep-list.py; do not edit)
-    metric_relabel_configs: *rule_series
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'heimdall_drift_publish_failed_total|heimdall_hook_events_lost_total|host_disk_avail_bytes|host_disk_total_bytes|huginn_cgroup_cpu_periods_total|huginn_cgroup_cpu_throttled_periods_total|huginn_cgroup_io_bytes_total|huginn_cgroup_memory_bytes|huginn_cgroup_memory_events_total|huginn_cgroup_memory_inactive_file_bytes|huginn_cgroup_memory_max_bytes|huginn_cgroup_pids|huginn_cgroup_pids_max|huginn_cgroup_pressure_seconds_total|huginn_log_dir_bytes|huginn_log_fs_avail_bytes|huginn_log_fs_size_bytes|huginn_log_root_ok|huginn_pg_up|huginn_textfile_mtime_seconds|huginn_textfile_rejected_lines|node_hwmon_temp_celsius|node_hwmon_temp_crit_celsius|node_memory_SwapFree_bytes|node_memory_SwapTotal_bytes|node_netstat_Icmp6_InPktTooBigs|node_network_transmit_bytes_total|node_pressure_cpu_waiting_seconds_total|node_pressure_io_stalled_seconds_total|node_pressure_memory_stalled_seconds_total|node_vmstat_oom_kill|node_vmstat_pswpin|process_cpu_seconds_total|prometheus_notifications_alertmanagers_discovered|prometheus_notifications_errors_total|prometheus_remote_storage_highest_timestamp_in_seconds|prometheus_remote_storage_queue_highest_sent_timestamp_seconds|prometheus_remote_storage_samples_failed_total|trace_collector_batch_latency_seconds_bucket|trace_publisher_flush_duration_seconds_bucket|trace_publisher_flush_duration_seconds_count|unheaded_aide_changed_entries|unheaded_aide_exit_code|unheaded_aide_last_run_timestamp_seconds|unheaded_aide_new_diff|unheaded_alert_mailer_messages_total|unheaded_auth_audit_write_failures_total|unheaded_auth_canary_used_total|unheaded_auth_enabled|unheaded_auth_failures_total|unheaded_ci_run_checked_timestamp_seconds|unheaded_ci_run_success|unheaded_compliance_acceptances_expired|unheaded_compliance_evidence_newest_timestamp_seconds|unheaded_compliance_finding|unheaded_compliance_findings_open|unheaded_compliance_findings_overdue|unheaded_compliance_report_ok|unheaded_compliance_source|unheaded_container_healthy|unheaded_container_oom_killed|unheaded_container_running|unheaded_heartbeat_last_seen_timestamp_seconds|unheaded_honeypot_auth_attempts_total|unheaded_honeypot_bait_read_total|unheaded_honeypot_bait_taken_total|unheaded_honeypot_connections_total|unheaded_host_settings_checked_timestamp_seconds|unheaded_host_settings_drift_files|unheaded_host_state_docker_ok|unheaded_host_state_last_run_timestamp_seconds|unheaded_kev_last_success_timestamp_seconds|unheaded_log_lines_total|unheaded_module_listener_guard_last_run_timestamp_seconds|unheaded_module_listener_public_total|unheaded_planned_stop_until_timestamp_seconds|unheaded_schedule_last_success_timestamp_seconds|unheaded_ssh_accepted_total|unheaded_store_backup_last_success_timestamp_seconds|unheaded_store_drill_last_success_timestamp_seconds|unheaded_unit_failed|unheaded_unit_restarts|unheaded_watch_mode|unheaded_watch_packets_total|unheaded_watch_table_present|unheaded_well_backup_last_success_timestamp_seconds|unheaded_well_drill_last_success_timestamp_seconds|unheaded_well_offsite_last_success_timestamp_seconds|unheaded_wotan_topic_permission_refusals_total|vector_buffer_byte_size|vector_buffer_discarded_events_total|vector_component_errors_total|vector_component_sent_events_total|vm_daily_series_limit_rows_dropped_total|vm_hourly_series_limit_rows_dropped_total'
+        action: keep
     # END rule-series
     static_configs:
       - targets: ['host.docker.internal:9598']
+
+  # Tyrin (ADR-113), a host unit on west: its west drop-in adds a listener on
+  # the docker gateway, and its /metrics is open to this network only
+  # (AUTH_ANONYMOUS_FROM). Stevie 2026-12-07, ask 32.
+  - job_name: tyrin
+    # BEGIN rule-series (scripts/gen-prom-keep-list.py; do not edit)
+    metric_relabel_configs: *rule_series
+    # END rule-series
+    metrics_path: /metrics
+    scheme: https
+    tls_config: {ca_file: /etc/prometheus-tls/ca.pem, server_name: tyrin}
+    static_configs:
+      - targets: ['host.docker.internal:20003']
+        labels: {host: west}
 
   # Native syslog relay on west (ADR-124); alerts in rules/logs.yml. The unit
   # binds this overlay address as well as loopback, because this container
   # cannot reach loopback. Installed on west 2026-11-12 (8efe36e2).
   - job_name: syslog-relay
     # BEGIN rule-series (scripts/gen-prom-keep-list.py; do not edit)
-    metric_relabel_configs: *rule_series
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'heimdall_drift_publish_failed_total|heimdall_hook_events_lost_total|host_disk_avail_bytes|host_disk_total_bytes|huginn_cgroup_cpu_periods_total|huginn_cgroup_cpu_throttled_periods_total|huginn_cgroup_io_bytes_total|huginn_cgroup_memory_bytes|huginn_cgroup_memory_events_total|huginn_cgroup_memory_inactive_file_bytes|huginn_cgroup_memory_max_bytes|huginn_cgroup_pids|huginn_cgroup_pids_max|huginn_cgroup_pressure_seconds_total|huginn_log_dir_bytes|huginn_log_fs_avail_bytes|huginn_log_fs_size_bytes|huginn_log_root_ok|huginn_pg_up|huginn_textfile_mtime_seconds|huginn_textfile_rejected_lines|node_hwmon_temp_celsius|node_hwmon_temp_crit_celsius|node_memory_SwapFree_bytes|node_memory_SwapTotal_bytes|node_netstat_Icmp6_InPktTooBigs|node_network_transmit_bytes_total|node_pressure_cpu_waiting_seconds_total|node_pressure_io_stalled_seconds_total|node_pressure_memory_stalled_seconds_total|node_vmstat_oom_kill|node_vmstat_pswpin|process_cpu_seconds_total|prometheus_notifications_alertmanagers_discovered|prometheus_notifications_errors_total|prometheus_remote_storage_highest_timestamp_in_seconds|prometheus_remote_storage_queue_highest_sent_timestamp_seconds|prometheus_remote_storage_samples_failed_total|syslog_relay_dropped_total|syslog_relay_unknown_sender_total|trace_collector_batch_latency_seconds_bucket|trace_publisher_flush_duration_seconds_bucket|trace_publisher_flush_duration_seconds_count|unheaded_aide_changed_entries|unheaded_aide_exit_code|unheaded_aide_last_run_timestamp_seconds|unheaded_aide_new_diff|unheaded_alert_mailer_messages_total|unheaded_auth_audit_write_failures_total|unheaded_auth_canary_used_total|unheaded_auth_enabled|unheaded_auth_failures_total|unheaded_ci_run_checked_timestamp_seconds|unheaded_ci_run_success|unheaded_compliance_acceptances_expired|unheaded_compliance_evidence_newest_timestamp_seconds|unheaded_compliance_finding|unheaded_compliance_findings_open|unheaded_compliance_findings_overdue|unheaded_compliance_report_ok|unheaded_compliance_source|unheaded_container_healthy|unheaded_container_oom_killed|unheaded_container_running|unheaded_heartbeat_last_seen_timestamp_seconds|unheaded_honeypot_auth_attempts_total|unheaded_honeypot_bait_read_total|unheaded_honeypot_bait_taken_total|unheaded_honeypot_connections_total|unheaded_host_settings_checked_timestamp_seconds|unheaded_host_settings_drift_files|unheaded_host_state_docker_ok|unheaded_host_state_last_run_timestamp_seconds|unheaded_kev_last_success_timestamp_seconds|unheaded_module_listener_guard_last_run_timestamp_seconds|unheaded_module_listener_public_total|unheaded_planned_stop_until_timestamp_seconds|unheaded_schedule_last_success_timestamp_seconds|unheaded_ssh_accepted_total|unheaded_store_backup_last_success_timestamp_seconds|unheaded_store_drill_last_success_timestamp_seconds|unheaded_unit_failed|unheaded_unit_restarts|unheaded_watch_mode|unheaded_watch_packets_total|unheaded_watch_table_present|unheaded_well_backup_last_success_timestamp_seconds|unheaded_well_drill_last_success_timestamp_seconds|unheaded_well_offsite_last_success_timestamp_seconds|unheaded_wotan_topic_permission_refusals_total|vm_daily_series_limit_rows_dropped_total|vm_hourly_series_limit_rows_dropped_total'
+        action: keep
     # END rule-series
     static_configs:
       - targets: ['[fd00:dead:beef::1]:9599']
@@ -131,20 +173,26 @@ scrape_configs:
   # dashboard SLO (observability/alerting/policy.yaml) is up on both.
   - job_name: dashboard-backend
     # BEGIN rule-series (scripts/gen-prom-keep-list.py; do not edit)
-    metric_relabel_configs: *rule_series
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'heimdall_drift_publish_failed_total|heimdall_hook_events_lost_total|host_disk_avail_bytes|host_disk_total_bytes|huginn_cgroup_cpu_periods_total|huginn_cgroup_cpu_throttled_periods_total|huginn_cgroup_io_bytes_total|huginn_cgroup_memory_bytes|huginn_cgroup_memory_events_total|huginn_cgroup_memory_inactive_file_bytes|huginn_cgroup_memory_max_bytes|huginn_cgroup_pids|huginn_cgroup_pids_max|huginn_cgroup_pressure_seconds_total|huginn_log_dir_bytes|huginn_log_fs_avail_bytes|huginn_log_fs_size_bytes|huginn_log_root_ok|huginn_pg_up|huginn_textfile_mtime_seconds|huginn_textfile_rejected_lines|node_hwmon_temp_celsius|node_hwmon_temp_crit_celsius|node_memory_SwapFree_bytes|node_memory_SwapTotal_bytes|node_netstat_Icmp6_InPktTooBigs|node_network_transmit_bytes_total|node_pressure_cpu_waiting_seconds_total|node_pressure_io_stalled_seconds_total|node_pressure_memory_stalled_seconds_total|node_vmstat_oom_kill|node_vmstat_pswpin|process_cpu_seconds_total|prometheus_notifications_alertmanagers_discovered|prometheus_notifications_errors_total|prometheus_remote_storage_highest_timestamp_in_seconds|prometheus_remote_storage_queue_highest_sent_timestamp_seconds|prometheus_remote_storage_samples_failed_total|trace_collector_batch_latency_seconds_bucket|trace_publisher_flush_duration_seconds_bucket|trace_publisher_flush_duration_seconds_count|unheaded_aide_changed_entries|unheaded_aide_exit_code|unheaded_aide_last_run_timestamp_seconds|unheaded_aide_new_diff|unheaded_alert_mailer_messages_total|unheaded_auth_audit_write_failures_total|unheaded_auth_canary_used_total|unheaded_auth_enabled|unheaded_auth_failures_total|unheaded_ci_run_checked_timestamp_seconds|unheaded_ci_run_success|unheaded_compliance_acceptances_expired|unheaded_compliance_evidence_newest_timestamp_seconds|unheaded_compliance_finding|unheaded_compliance_findings_open|unheaded_compliance_findings_overdue|unheaded_compliance_report_ok|unheaded_compliance_source|unheaded_container_healthy|unheaded_container_oom_killed|unheaded_container_running|unheaded_heartbeat_last_seen_timestamp_seconds|unheaded_honeypot_auth_attempts_total|unheaded_honeypot_bait_read_total|unheaded_honeypot_bait_taken_total|unheaded_honeypot_connections_total|unheaded_host_settings_checked_timestamp_seconds|unheaded_host_settings_drift_files|unheaded_host_state_docker_ok|unheaded_host_state_last_run_timestamp_seconds|unheaded_http_request_duration_seconds_bucket|unheaded_http_request_duration_seconds_count|unheaded_http_requests_total|unheaded_kev_last_success_timestamp_seconds|unheaded_module_listener_guard_last_run_timestamp_seconds|unheaded_module_listener_public_total|unheaded_planned_stop_until_timestamp_seconds|unheaded_schedule_last_success_timestamp_seconds|unheaded_ssh_accepted_total|unheaded_store_backup_last_success_timestamp_seconds|unheaded_store_drill_last_success_timestamp_seconds|unheaded_unit_failed|unheaded_unit_restarts|unheaded_watch_mode|unheaded_watch_packets_total|unheaded_watch_table_present|unheaded_well_backup_last_success_timestamp_seconds|unheaded_well_drill_last_success_timestamp_seconds|unheaded_well_offsite_last_success_timestamp_seconds|unheaded_wotan_topic_permission_refusals_total|vm_daily_series_limit_rows_dropped_total|vm_hourly_series_limit_rows_dropped_total'
+        action: keep
     # END rule-series
     tls_config: {ca_file: /etc/prometheus-tls/ca.pem, server_name: localhost}
     static_configs:
       - targets: ['[fd00:dead:beef::1]:20000']
         labels: {service: "dashboard-backend", __scheme__: https}
       - targets: ['[fd00:dead:beef::2]:20000']
-        labels: {service: "dashboard-backend"}
+        labels: {service: "dashboard-backend", __scheme__: https}   # S-EAST-AUTH 2026-12-07
 
   # Wotan: west only until east's debs are upgraded (Evening 10B); east's
   # 1.0.0 unit crash-loops on a flag, which would burn this SLO from day one.
   - job_name: wotan
     # BEGIN rule-series (scripts/gen-prom-keep-list.py; do not edit)
-    metric_relabel_configs: *rule_series
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'heimdall_drift_publish_failed_total|heimdall_hook_events_lost_total|host_disk_avail_bytes|host_disk_total_bytes|huginn_cgroup_cpu_periods_total|huginn_cgroup_cpu_throttled_periods_total|huginn_cgroup_io_bytes_total|huginn_cgroup_memory_bytes|huginn_cgroup_memory_events_total|huginn_cgroup_memory_inactive_file_bytes|huginn_cgroup_memory_max_bytes|huginn_cgroup_pids|huginn_cgroup_pids_max|huginn_cgroup_pressure_seconds_total|huginn_log_dir_bytes|huginn_log_fs_avail_bytes|huginn_log_fs_size_bytes|huginn_log_root_ok|huginn_pg_up|huginn_textfile_mtime_seconds|huginn_textfile_rejected_lines|node_hwmon_temp_celsius|node_hwmon_temp_crit_celsius|node_memory_SwapFree_bytes|node_memory_SwapTotal_bytes|node_netstat_Icmp6_InPktTooBigs|node_network_transmit_bytes_total|node_pressure_cpu_waiting_seconds_total|node_pressure_io_stalled_seconds_total|node_pressure_memory_stalled_seconds_total|node_vmstat_oom_kill|node_vmstat_pswpin|process_cpu_seconds_total|prometheus_notifications_alertmanagers_discovered|prometheus_notifications_errors_total|prometheus_remote_storage_highest_timestamp_in_seconds|prometheus_remote_storage_queue_highest_sent_timestamp_seconds|prometheus_remote_storage_samples_failed_total|trace_collector_batch_latency_seconds_bucket|trace_publisher_flush_duration_seconds_bucket|trace_publisher_flush_duration_seconds_count|unheaded_aide_changed_entries|unheaded_aide_exit_code|unheaded_aide_last_run_timestamp_seconds|unheaded_aide_new_diff|unheaded_alert_mailer_messages_total|unheaded_auth_audit_write_failures_total|unheaded_auth_canary_used_total|unheaded_auth_enabled|unheaded_auth_failures_total|unheaded_ci_run_checked_timestamp_seconds|unheaded_ci_run_success|unheaded_compliance_acceptances_expired|unheaded_compliance_evidence_newest_timestamp_seconds|unheaded_compliance_finding|unheaded_compliance_findings_open|unheaded_compliance_findings_overdue|unheaded_compliance_report_ok|unheaded_compliance_source|unheaded_container_healthy|unheaded_container_oom_killed|unheaded_container_running|unheaded_heartbeat_last_seen_timestamp_seconds|unheaded_honeypot_auth_attempts_total|unheaded_honeypot_bait_read_total|unheaded_honeypot_bait_taken_total|unheaded_honeypot_connections_total|unheaded_host_settings_checked_timestamp_seconds|unheaded_host_settings_drift_files|unheaded_host_state_docker_ok|unheaded_host_state_last_run_timestamp_seconds|unheaded_http_request_duration_seconds_bucket|unheaded_http_request_duration_seconds_count|unheaded_http_requests_total|unheaded_kev_last_success_timestamp_seconds|unheaded_module_listener_guard_last_run_timestamp_seconds|unheaded_module_listener_public_total|unheaded_planned_stop_until_timestamp_seconds|unheaded_schedule_last_success_timestamp_seconds|unheaded_ssh_accepted_total|unheaded_store_backup_last_success_timestamp_seconds|unheaded_store_drill_last_success_timestamp_seconds|unheaded_unit_failed|unheaded_unit_restarts|unheaded_watch_mode|unheaded_watch_packets_total|unheaded_watch_table_present|unheaded_well_backup_last_success_timestamp_seconds|unheaded_well_drill_last_success_timestamp_seconds|unheaded_well_offsite_last_success_timestamp_seconds|unheaded_wotan_topic_permission_refusals_total|vm_daily_series_limit_rows_dropped_total|vm_hourly_series_limit_rows_dropped_total'
+        action: keep
     # END rule-series
     tls_config: {ca_file: /etc/prometheus-tls/ca.pem, server_name: localhost}
     static_configs:

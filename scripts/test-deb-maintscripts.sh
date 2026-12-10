@@ -154,6 +154,13 @@ expect "postinst then neither enables nor starts" "$(run postinst-mv configure |
 expect "debian/ holds no maintainer scripts of its own" \
 	"$(find "$REPO_ROOT/debian" -maxdepth 1 \( -name '*.postinst' -o -name '*.preinst' -o -name '*.prerm' -o -name '*.postrm' \) | wc -l)" "0"
 
+# The 1.0.0 packages' postinst gave /var/lib/unheaded, the parent of every
+# service's state, to one account seven services shared. No generated script
+# may change who owns it or /var/log/unheaded.
+expect "no generated script changes the owner of /var/lib/unheaded or /var/log/unheaded" \
+	"$({ deb_postinst --pkg p --unit unheaded-timeguru.service --identity timeguru --owner unheaded-timeguru; deb_preinst --pkg p; deb_prerm p unheaded-timeguru.service; } |
+		grep -cE '(chown|install .*-o)[^#]*/var/(lib|log)/unheaded/?([[:space:]]|$)' || true)" "0"
+
 # The wotan package ships the topic config its unit reads, as a conffile.
 mkdir -p "$T/pkg/DEBIAN" "$T/other/DEBIAN" "$T/wr/DEBIAN" "$T/sr/DEBIAN"
 deb_conffiles wotan "$T/pkg" "$REPO_ROOT"

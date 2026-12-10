@@ -3,6 +3,7 @@
 
 // Package main - Wotan integration layer
 // Handles all Wotan client operations with defensive error handling
+
 package main
 
 import (

@@ -78,6 +78,9 @@ var promoteRE = regexp.MustCompile(`(?m)^promote:( \[\])?$`)
 
 // addPromotion returns an edit that puts one entry first in promote:,
 // whatever the live policy already promotes.
+// immediateRE is the policy's mailer.immediate line, whatever it lists.
+var immediateRE = regexp.MustCompile(`(?m)^  immediate: \[.*\]$`)
+
 func addPromotion(t *testing.T, entry string) func(string) string {
 	return func(s string) string {
 		if !promoteRE.MatchString(s) {
@@ -155,6 +158,14 @@ func TestValidateDelivery(t *testing.T) {
 			return strings.Replace(s, old, new, 1)
 		}
 	}
+	immediate := func(name string) func(string) string {
+		return func(s string) string {
+			if !immediateRE.MatchString(s) {
+				t.Fatal("no immediate: line in policy")
+			}
+			return immediateRE.ReplaceAllLiteralString(s, "  immediate: ["+name+"]")
+		}
+	}
 	for _, c := range []struct {
 		name  string
 		edit  func(string) string
@@ -163,9 +174,9 @@ func TestValidateDelivery(t *testing.T) {
 		{"the repo's own", same, ""},
 		{"immediate", replace("  delivery: digest", "  delivery: immediate"), ""},
 		{"unknown delivery", replace("  delivery: digest", "  delivery: weekly"), `mailer.delivery "weekly"`},
-		{"a promoted page", replace("  immediate: []", "  immediate: [ContainerStopped]"), ""},
-		{"a ticket cannot be immediate", replace("  immediate: []", "  immediate: [HostSwapping]"), "mailer.immediate: HostSwapping is not promoted with urgency page"},
-		{"an alert nobody promoted", replace("  immediate: []", "  immediate: [Nope]"), "mailer.immediate: Nope is not promoted with urgency page"},
+		{"a promoted page", immediate("ContainerStopped"), ""},
+		{"a ticket cannot be immediate", immediate("HostSwapping"), "mailer.immediate: HostSwapping is not promoted with urgency page"},
+		{"an alert nobody promoted", immediate("Nope"), "mailer.immediate: Nope is not promoted with urgency page"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			root := tree(t, c.edit, "")
@@ -405,6 +416,29 @@ func TestValidateBoot(t *testing.T) {
 	}
 }
 
+// planned_stop.probe_max (alert-route under a planned-stop mark, Stevie
+// 2026-11-22): absent means no mark counts; <n>m or <n>h, 1m to 24h. Only
+// compliance-evidence reads it; the repository's policy carries it.
+func TestValidatePlannedStop(t *testing.T) {
+	for v, ok := range map[string]bool{"": true, "2h": true, "1m": true, "24h": true, "25h": false, "30s": false, "1d": false, "soon": false} {
+		p, err := loadPolicy(filepath.Join("..", "..", policyPath))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.PlannedStop.ProbeMax == "" {
+			t.Fatal("the repository's policy has no planned_stop.probe_max")
+		}
+		p.PlannedStop.ProbeMax = v
+		var hit bool
+		for _, e := range p.validate() {
+			hit = hit || strings.Contains(e.Error(), "planned_stop.probe_max")
+		}
+		if hit == ok {
+			t.Errorf("probe_max %q: refused=%v, want %v", v, hit, !ok)
+		}
+	}
+}
+
 // A promotion routes exactly that alert, ahead of the urgency routes.
 func TestPromotionRoutesOneAlert(t *testing.T) {
 	root := tree(t, addPromotion(t, "  - alert: HostDiskFull\n    urgency: ticket\n    reason: test"), "")
@@ -418,6 +452,79 @@ func TestPromotionRoutesOneAlert(t *testing.T) {
 	page := strings.Index(s, `- urgency="page"`)
 	if promo < 0 || page < 0 || promo > page {
 		t.Fatalf("promotion route missing or after the urgency routes:\n%s", s)
+	}
+}
+
+// mailer.immediate (ADR-153 R5): the named pages share one route of their
+// own, first, so a burst is one mail and the page route's wait does not hold
+// it back. Nothing changes while the list is empty.
+func TestImmediateRoute(t *testing.T) {
+	edit := func(s string) string {
+		return immediateRE.ReplaceAllLiteralString(s, "  immediate: [HostDiskFull, ContainerStopped]\n  immediate_group_wait: 5s")
+	}
+	root := tree(t, edit, "")
+	copyHandRules(t, root)
+	if errs := run(root, false); len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	am, _ := os.ReadFile(filepath.Join(root, amConfig))
+	var f amFile
+	if err := yaml.Unmarshal(am, &f); err != nil {
+		t.Fatal(err)
+	}
+	var im *amRoute
+	at := -1
+	for i, r := range f.Route.Routes {
+		for _, m := range r.Matchers {
+			if m == `alertname=~"ContainerStopped|HostDiskFull"` {
+				im, at = &f.Route.Routes[i], i
+			}
+			if m == `alertname="HostDiskFull"` || m == `alertname="ContainerStopped"` {
+				t.Errorf("an immediate alert kept a route of its own: %v", r)
+			}
+		}
+	}
+	if im == nil || at > 1 || im.Receiver != "page" || im.GroupWait != "5s" || im.GroupInterval != "1m" || im.Continue {
+		t.Fatalf("immediate route at %d: %+v\n%s", at, im, am)
+	}
+	// A bad wait is refused.
+	for _, w := range []string{"soon", "0s", "1h"} {
+		root := tree(t, func(s string) string {
+			return immediateRE.ReplaceAllLiteralString(s, "  immediate: [ContainerStopped]\n  immediate_group_wait: "+w)
+		}, "")
+		copyHandRules(t, root)
+		if errs := run(root, false); len(errs) == 0 {
+			t.Errorf("immediate_group_wait %s: accepted", w)
+		}
+	}
+}
+
+// immediateKeyRE matches the policy's own immediate_key_* lines.
+var immediateKeyRE = regexp.MustCompile(`(?m)^  immediate_key_(labels|window):.*\n`)
+
+// mailer.immediate_key_labels and immediate_key_window (ADR-154 D8, KA-10):
+// good values pass; a bad label name, alertname itself, or a window out of
+// 1m..24h is refused, as the mailer refuses them.
+func TestImmediateKeySettings(t *testing.T) {
+	for _, c := range []struct {
+		extra string
+		ok    bool
+	}{
+		{"  immediate_key_labels: [host, decoy, service]\n  immediate_key_window: 1h", true},
+		{"  immediate_key_labels: [alertname]", false},
+		{"  immediate_key_labels: [\"de-coy\"]", false},
+		{"  immediate_key_window: 30s", false},
+		{"  immediate_key_window: 25h", false},
+		{"  immediate_key_window: soon", false},
+	} {
+		root := tree(t, func(s string) string {
+			s = immediateKeyRE.ReplaceAllLiteralString(s, "")
+			return immediateRE.ReplaceAllLiteralString(s, "  immediate: [ContainerStopped]\n"+c.extra)
+		}, "")
+		copyHandRules(t, root)
+		if errs := run(root, false); (len(errs) == 0) != c.ok {
+			t.Errorf("%q: ok=%v, errors %v", c.extra, c.ok, errs)
+		}
 	}
 }
 
@@ -552,5 +659,42 @@ func TestRunbookURLRefusals(t *testing.T) {
 				t.Fatalf("want an error containing %q, got %q", c.wants, got)
 			}
 		})
+	}
+}
+
+// Kingdom audit 2026-12-02 (KA-05): with mailer.webhook_token_file set,
+// every webhook carries Alertmanager's bearer token from that file; the
+// token itself is never in the generated file.
+func TestWebhookToken(t *testing.T) {
+	const path = "/run/alert-webhook/alertmanager.token"
+	f := renderAM(t, func(p *Policy) { p.Pipeline.SilentAfter = "20m"; p.Mailer.WebhookTokenFile = path })
+	n := 0
+	for _, rc := range f.Receivers {
+		for _, w := range rc.WebhookConfigs {
+			n++
+			if w.HTTPConfig == nil || w.HTTPConfig.Authorization == nil ||
+				w.HTTPConfig.Authorization.Type != "Bearer" || w.HTTPConfig.Authorization.CredentialsFile != path {
+				t.Errorf("%s: %+v", rc.Name, w.HTTPConfig)
+			}
+		}
+	}
+	if n != 3 {
+		t.Fatalf("%d webhooks, want page, ticket and pipeline", n)
+	}
+	f = renderAM(t, func(p *Policy) { p.Mailer.WebhookTokenFile = "" })
+	for _, rc := range f.Receivers {
+		for _, w := range rc.WebhookConfigs {
+			if w.HTTPConfig != nil {
+				t.Errorf("%s: http_config without a token file", rc.Name)
+			}
+		}
+	}
+	p, err := loadPolicy(filepath.Join("..", "..", policyPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Mailer.WebhookTokenFile = "relative/token"
+	if errs := p.validate(); len(errs) == 0 {
+		t.Error("a relative token path was accepted")
 	}
 }

@@ -71,6 +71,9 @@ type issuerConfig struct {
 	// Audiences a login may ask for; default ["unheaded"]. The first is
 	// the default audience.
 	Audiences []string
+	// Lockout is the login lockout's limits; zero is the defaults (12, 30,
+	// 10m). main reads them from the host's lockout file.
+	Lockout lockoutLimits
 	// Clock is the time source (tests); nil means time.Now.
 	Clock func() time.Time
 }
@@ -138,7 +141,7 @@ func newIssuer(cfg issuerConfig) (*issuer, error) {
 		priv:      priv,
 		kid:       kid,
 		now:       cfg.Clock,
-		lock:      newLockout(cfg.Clock),
+		lock:      newLockout(cfg.Clock, lockoutOrDefault(cfg.Lockout)),
 		hashSlots: make(chan struct{}, maxConcurrentHashes),
 	}
 	if err := s.ReloadUsers(); err != nil {

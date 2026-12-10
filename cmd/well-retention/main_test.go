@@ -101,6 +101,90 @@ func TestParseClassesRefuses(t *testing.T) {
 	}
 }
 
+// Zhen's decided confirmations: the row stays, its call text goes after
+// online_days (Stevie's ruling 2026-11-24, ask 27; 031's promise). The class
+// destroys content, so it needs an age and takes a hold, but it deletes no row.
+func TestBlankClass(t *testing.T) {
+	const blank = goodClasses + "  - name: zhen-confirmations\n    table: zhen_pending_confirmations\n    action: blank-function\n    online_days: 7\n"
+	f, err := parseClasses(strings.NewReader(blank))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := f.Classes[5]; c.Action != actionBlankFunction || c.OnlineDays != 7 {
+		t.Fatalf("%+v", c)
+	}
+	if deletes(actionBlankFunction) || !destroys(actionBlankFunction) || destroys(actionPartitionCheck) || !destroys(actionPurge) {
+		t.Fatal("a blank destroys content and deletes no row")
+	}
+	if _, err := parseClasses(strings.NewReader(blank + "    hold: true\n")); err != nil {
+		t.Fatalf("a legal hold must apply to a class that destroys content: %v", err)
+	}
+	for name, src := range map[string]string{
+		"no age":                              strings.Replace(blank, "online_days: 7\n", "online_days: 0\n", 1),
+		"purge of the queue":                  strings.Replace(blank, "blank-function", "purge", 1),
+		"archive of the queue":                strings.Replace(blank, "blank-function", "archive-purge", 1),
+		"blank of a table without a function": strings.Replace(goodClasses, "action: purge\n", "action: blank-function\n", 1),
+	} {
+		if src == blank || src == goodClasses {
+			t.Fatalf("%s: case did not change the fixture", name)
+		}
+		if _, err := parseClasses(strings.NewReader(src)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	tg := targets["zhen_pending_confirmations"]
+	if tg.db != dbZhen || tg.purge != "" || tg.archive != "" || tg.purgeFn != "" || tg.blankFn == "" ||
+		(tg.expireFn == "") != (tg.expireCount == "") || tg.expireFn == "" {
+		t.Fatalf("target: %+v", tg)
+	}
+	if strings.Contains(tg.expireCount+tg.expireFn+tg.count+tg.blankFn, "call ") || strings.Contains(tg.count, "'pending'") == false {
+		t.Fatalf("the count must skip pending rows and read no payload: %s", tg.count)
+	}
+}
+
+// Every target's every action has the SQL it runs.
+func TestTargetsHaveTheirSQL(t *testing.T) {
+	for name, tg := range targets {
+		for _, a := range tg.actions {
+			var q string
+			switch a {
+			case actionPurge:
+				q = tg.purge
+			case actionPurgeFunction:
+				q = tg.purgeFn
+			case actionArchivePurge:
+				q = tg.archive
+			case actionBlankFunction:
+				q = tg.blankFn
+			case actionPartitionCheck:
+				q = tg.oldest
+			default:
+				t.Errorf("%s: unknown action %q", name, a)
+			}
+			if q == "" {
+				t.Errorf("%s: action %s has no SQL", name, a)
+			}
+			if a != actionPartitionCheck && tg.count == "" {
+				t.Errorf("%s: action %s has no dry-run count", name, a)
+			}
+		}
+	}
+}
+
+func TestBlankIsReportedAsBlanked(t *testing.T) {
+	res := result{Class: "zhen-confirmations", Table: "zhen_pending_confirmations", Action: actionBlankFunction, Eligible: 4, Blanked: 3, Lapsed: 2}
+	if l := describe(res); !strings.Contains(l, "deleted=0") || !strings.Contains(l, "blanked=3") || !strings.Contains(l, "lapsed=2") {
+		t.Fatal(l)
+	}
+	if l := describe(result{Action: actionPurge}); strings.Contains(l, "blanked") {
+		t.Fatal(l)
+	}
+	txt := metricsText(time.Unix(1_800_000_000, 0), false, []result{res})
+	if !strings.Contains(txt, `unheaded_well_retention_rows_blanked{class="zhen-confirmations"} 3`) || strings.Contains(txt, "rows_deleted{class=\"zhen-confirmations\"}") {
+		t.Fatal(txt)
+	}
+}
+
 func TestSelectClasses(t *testing.T) {
 	f, err := parseClasses(strings.NewReader(goodClasses))
 	if err != nil {
@@ -167,6 +251,57 @@ func TestPartitionVerdict(t *testing.T) {
 				t.Fatal("due without a reason")
 			}
 		})
+	}
+}
+
+func TestPartitionedVerdict(t *testing.T) {
+	now := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
+	months := func(first string, n int) []partition {
+		from, err := time.Parse("2006-01", first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ps []partition
+		for range n {
+			to := from.AddDate(0, 1, 0)
+			ps = append(ps, partition{Name: "t_p" + from.Format("200601"), To: to})
+			from = to
+		}
+		return ps
+	}
+	cases := []struct {
+		name     string
+		parts    []partition
+		stray    bool
+		rows     int64
+		days     int
+		due      bool
+		contains string
+	}{
+		{"months ahead, none past", months("2026-10", 15), false, 144, 90, false, ""},
+		{"size does not matter once partitioned", months("2026-10", 15), false, 2_000_000, 90, false, ""},
+		{"89 days ahead", []partition{{"t_p202601", now.Add(89 * day)}}, false, 1, 90, true, "t_p202601"},
+		{"exactly 90 days ahead", []partition{{"t_p202601", now.Add(90 * day)}}, false, 1, 90, false, ""},
+		{"a row in the default partition", months("2026-10", 15), true, 1, 90, true, "default"},
+		{"a month wholly past the age", months("2026-07", 18), false, 1, 90, true, "t_p202607"},
+		{"the month not wholly past", months("2026-09", 16), false, 1, 90, false, ""},
+		{"no age: nothing is past", months("2020-01", 96), false, 1, 0, false, ""},
+		{"no partitions at all", nil, false, 0, 90, true, "no partitions"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			v := partitionedVerdict(now, c.rows, 1<<40, nil, c.days, c.parts, c.stray)
+			if v.Due != c.due || !strings.Contains(v.Reason, c.contains) {
+				t.Fatalf("due = %v (%s), want %v naming %q", v.Due, v.Reason, c.due, c.contains)
+			}
+			if !v.Partitioned || v.PartitionBy != nil {
+				t.Fatalf("verdict %+v", v)
+			}
+		})
+	}
+	v := partitionedVerdict(now, 1, 1, nil, 90, months("2026-06", 18), false)
+	if len(v.Past) != 2 || v.Past[0] != "t_p202606" || v.Past[1] != "t_p202607" {
+		t.Fatalf("past = %v", v.Past)
 	}
 }
 

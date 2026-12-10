@@ -186,6 +186,14 @@ func confirmList(ctx context.Context, store confirmStore, stdout, stderr io.Writ
 	return 0
 }
 
+// callBlanked reports a decided row whose call text retention emptied
+// (migration 057, class zhen-confirmations). The hash stays. No queued call
+// is empty: every queueable tool has required arguments.
+func callBlanked(r claudebridge.QueuedCall) bool {
+	var args map[string]json.RawMessage
+	return r.Status != "pending" && json.Unmarshal(r.Call, &args) == nil && args != nil && len(args) == 0
+}
+
 // pendingFromRow rebuilds the Champion's view of a queued call.
 func pendingFromRow(r claudebridge.QueuedCall) (champion.PendingCall, error) {
 	var args map[string]any
@@ -203,6 +211,10 @@ func confirmShow(ctx context.Context, store confirmStore, id string, stdout, std
 	}
 	_, _ = fmt.Fprintf(stdout, "id:       %s\nstatus:   %s\nsource:   %s\nasked by: %s\ncreated:  %s\nexpires:  %s\nsummary:  %s\n",
 		r.ID, r.Status, r.SourceService, oneLine(r.EmittedBy), r.CreatedAt.Format(time.RFC3339), r.ExpiresAt.Format(time.RFC3339), oneLine(r.Summary))
+	if callBlanked(r) {
+		_, _ = fmt.Fprintf(stdout, "call:     blanked by retention (sha256 %s)\n", oneLine(r.CallSHA256))
+		return 0
+	}
 	p, err := pendingFromRow(r)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "zhen-claude confirm:", err)

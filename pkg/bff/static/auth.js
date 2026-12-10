@@ -3,7 +3,7 @@
 //
 // Browser half of the backend-for-frontend login (ADR-103 §4, pkg/bff).
 // Served by the backend at /auth/auth.js; one copy for every page that
-// loads it (dashboard, kanban).
+// loads it (dashboard, kanban, the wiki).
 //
 // The page never sees a bearer token: the backend keeps it and the browser
 // holds only an HttpOnly session cookie that JS cannot read. This file:
@@ -19,10 +19,25 @@
   var VALUE = 'unheaded';
   var nativeFetch = window.fetch.bind(window);
 
+  // The path this script was loaded under, without /auth/auth.js: '' at the
+  // root, '/kanban' on a page a proxy serves under /kanban/. Anything else
+  // (another origin, another name) is the root.
+  var BASE = (function () {
+    var s = document.currentScript;
+    try {
+      var u = new URL(s.src);
+      var i = u.pathname.length - '/auth/auth.js'.length;
+      if (u.origin === location.origin && i >= 0 && u.pathname.slice(i) === '/auth/auth.js') {
+        return u.pathname.slice(0, i);
+      }
+    } catch (_e) { /* no script element, or no URL: the root */ }
+    return '';
+  })();
+
   function sameOrigin(input) {
     var raw = typeof input === 'string' ? input : (input && input.url) || String(input);
     try {
-      return new URL(raw, location.href).origin === location.origin;
+      return new URL(raw, document.baseURI).origin === location.origin;
     } catch (_e) {
       return false;
     }
@@ -31,7 +46,7 @@
   function pathOf(input) {
     var raw = typeof input === 'string' ? input : (input && input.url) || String(input);
     try {
-      return new URL(raw, location.href).pathname;
+      return new URL(raw, document.baseURI).pathname;
     } catch (_e) {
       return '';
     }
@@ -51,7 +66,7 @@
       opts.credentials = 'same-origin';
     }
     return nativeFetch(input, opts).then(function (resp) {
-      if (resp.status === 401 && pathOf(input).indexOf('/api/') === 0) {
+      if (resp.status === 401 && pathOf(input).indexOf(BASE + '/api/') === 0) {
         showLogin();
       }
       return resp;
@@ -128,7 +143,7 @@
       status.textContent = '';
       var body = JSON.stringify({ username: user.value, password: pass.value });
       pass.value = '';
-      nativeFetch('/auth/login', {
+      nativeFetch(BASE + '/auth/login', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': VALUE },
@@ -157,7 +172,7 @@
   }
 
   function logout() {
-    nativeFetch('/auth/logout', {
+    nativeFetch(BASE + '/auth/logout', {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'X-Requested-With': VALUE }
@@ -200,7 +215,7 @@
   }
 
   function init() {
-    nativeFetch('/auth/me', { credentials: 'same-origin' }).then(function (resp) {
+    nativeFetch(BASE + '/auth/me', { credentials: 'same-origin' }).then(function (resp) {
       if (resp.status === 404) {
         return; // auth is off on this service
       }

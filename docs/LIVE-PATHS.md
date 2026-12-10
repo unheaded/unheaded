@@ -15,10 +15,10 @@ containers running, which is the mistake ADR-093 rule 4 names.
 | classification | meaning | count |
 |---|---|---|
 | CONTAINER | built into the container image | 11 |
-| SUPERVISED | referenced by a systemd unit, Nix module or K8s manifest | 21 |
+| SUPERVISED | referenced by a systemd unit, Nix module or K8s manifest | 25 |
 | TOOL | invoked by a script, runbook or Makefile, not supervised | 26 |
 | ORPHAN | referenced by nothing outside its own directory | 19 |
-| **total** | every Go `main` package (`go list`) plus Rust/C roots under `cmd/`, `services/*/cmd/` | **77** |
+| **total** | every Go `main` package (`go list`) plus Rust/C roots under `cmd/`, `services/*/cmd/` | **81** |
 
 ORPHAN is not an accusation — kept experiments are the point of a solo
 learning project, and ADR-090 owns the deletion question. The count exists so
@@ -52,12 +52,14 @@ that keeping them stays a decision.
 | `cmd/gjallarhorn-sender` | ORPHAN |
 | `cmd/healthprobe` | CONTAINER |
 | `cmd/heimdall-daemon` | SUPERVISED |
+| `cmd/honeypot` | SUPERVISED |
 | `cmd/huginn` | SUPERVISED |
 | `cmd/kanban-app` | CONTAINER |
 | `cmd/kev-poller` | CONTAINER |
 | `cmd/lich-mcp` | TOOL |
 | `cmd/lich-security` | TOOL |
 | `cmd/logstore-writer` | CONTAINER |
+| `cmd/osv-poller` | SUPERVISED |
 | `cmd/perf-benchmark` | TOOL |
 | `cmd/protocol-api` | ORPHAN |
 | `cmd/routing-health` | ORPHAN |
@@ -66,6 +68,7 @@ that keeping them stays a decision.
 | `cmd/sword` | CONTAINER |
 | `cmd/syslog-relay` | SUPERVISED |
 | `cmd/trace-collector-go` | SUPERVISED |
+| `cmd/tyrin` | SUPERVISED |
 | `cmd/unheaded` | SUPERVISED |
 | `cmd/unheaded-aide` | SUPERVISED |
 | `cmd/unheaded-auth` | CONTAINER |
@@ -74,6 +77,7 @@ that keeping them stays a decision.
 | `cmd/unheaded-daemon` | CONTAINER |
 | `cmd/unheaded-keygen` | TOOL |
 | `cmd/unheaded-remediate` | ORPHAN |
+| `cmd/unheaded-watch` | SUPERVISED |
 | `cmd/upc-bootctl` | SUPERVISED |
 | `cmd/upc-cartridgectl` | ORPHAN |
 | `cmd/upc-tty-bridge` | SUPERVISED |

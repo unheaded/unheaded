@@ -475,7 +475,7 @@ export RATE_LIMIT_ENABLED=true
 
 1. **Execute Tests:**
    ```bash
-   cd /sessions/hopeful-jolly-cray/mnt/unheaded/unheaded
+   # from the repository root
    go test -v -race ./cmd/kanban-app/...
    ```
 

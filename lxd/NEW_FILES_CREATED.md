@@ -8,7 +8,7 @@ This document summarizes the infrastructure files created for the Unheaded Kingd
 
 **Total New Files Created:** 14
 **Date:** 2025-02-26
-**Base Directory:** `/sessions/great-dreamy-ptolemy/mnt/tmp/unheaded/lxd/`
+**Base Directory:** `lxd/`
 
 ---
 
@@ -413,5 +413,5 @@ All Unheaded Kingdom LXD infrastructure files are released under GPL-3.0-or-late
 ---
 
 **Created:** 2025-02-26
-**Base Path:** `/sessions/great-dreamy-ptolemy/mnt/tmp/unheaded/lxd/`
+**Base Path:** `lxd/`
 **Total Files:** 14 new + existing infrastructure files

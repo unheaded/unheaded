@@ -213,3 +213,96 @@ New on west, nothing before them: `/etc/tmpfiles.d/unheaded-modules.conf`; `/usr
 3. **For plan 2's W-12 reading at 20:51Z:** `prometheus_tsdb_head_series` was 5,087 at 19:57Z, before the recreate, and 5,336 at 20:08Z. Prometheus now also scrapes `zhen-agentd` (66 series) and carries the churn of a restart; the 3 h figure is not comparable with the 1 h figure (4,621) without that.
 4. The five role accounts (architect, captain, micromanager, monad, sophia) still exist on west with no line in the sysusers file; plan 2 Phase 23's host items are the place to remove them.
 5. Step 302 of Phase 9 starts the sweep again; with follow-up 1 open it should be read by `Result=` and the textfile (as it is written), not by the journal's `RESULT` line.
+
+## Phase 8B, 2026-11-22: Zhen's tables in their own database (Steps 265-297)
+
+Run without Stevie under DECISION-PACK-2026-11-18 rows 1, 2 and 15, each gate and rollback as written. S-WEST-GROUND has no move in flight (its progress file: Phases 4-12 not run). Rollback directory `RB=/var/backups/zhen-switch-2026-11-22` (fixed to the start date, so a step after midnight does not make a second one).
+
+| Step | Time (UTC) | Result |
+|---|---|---|
+| 265 | | Answered ahead (pack row 1) |
+| 266 | 20:55 | 053 on develop (`29af4a2f`). The migration password: `POSTGRES_PASSWORD` in `/etc/unheaded/compose.env` (its name checked, nothing else), sourced as `WELL_MIGRATE_PASSWORD` inside a root subshell for each `well-migrate` run, never printed. `well-migrate` built once into the session's scratch directory |
+| 267 | 20:55 | `exit=3`; pending exactly 051 (`postgres`), 052 (`unheaded_zhen`), 053, 054 and 056 (`unheaded_app`), 055 (`postgres`): as amended |
+| 268 | 20:55:54 | `counts-before.tsv`: zhen_action_snapshots 0, zhen_actions 26, zhen_agent_runs 0, zhen_capture_labels 0, zhen_captures 0, zhen_conversations 226, zhen_memories 1, zhen_pending_confirmations 0 |
+| 269-270 | 20:56:00 to 21:00:19 | **Rollback set `2026-11-22/well-205600Z`**: drill PASS, 4 databases, 58 tables, 3,938,632 rows match, restore 167 s |
+| 271-272 | 21:00:25 | `unheaded-zhen.target` stopped; both units `inactive` (after 5 s of `deactivating`); `sessions|0` |
+| 273-274 | 21:00:40 | `051_zhen_database.sql` (`-through`, 1.19 s) and `052_zhen_schema.sql` (1.76 s) applied; `unheaded_zhen` status clean; `unheaded_zhen|well_zhen_owner`, `app_zhen` connection limit 20 |
+| 276 | 21:00:48 | `zhen-copy-rows.sh --null-bad-trace-id`: one transaction, exit 0, the eight counts as before. **No trace_id nulled** (0 rows; the file gained no line) |
+| 277 | | `counts-after.tsv` same as before. Sequences: `zhen_conversations_id_seq` 226 (max 226), `zhen_memories_id_seq` 1 (1), `zhen_actions_id_seq` 37 (max 37); the two on empty tables unset |
+| 279 | | `zhen_schema_diff.py`: `same but for the 30 listed change(s)`, no `unexpected:` line |
+| 280 | 21:00:50 | The comment on `unheaded_app`'s `zhen_conversations` names all eight tables with their counts |
+| 281-282 | 21:01:17 | `053_app_drop_zhen.sql` (1.13 s) and `054_app_ledger_read_timeguru.sql` applied (`-through 054`). Status `exit=3` with exactly 055 and 056 pending. No `zhen_*` table left in `unheaded_app`; `kanban_zhen_optin` still there |
+| 283 | | `F=/etc/zhen-agentd.env` (the file the installed unit names; `/etc/unheaded/zhen-agentd.env` does not exist). Copied to `$RB`; `WELL_ZHEN_DSN` added from `WELL_APP_ZHEN_DSN` without printing the file: `1`, `1`. The run order's two extras have nothing to write on west: `unheaded-zhen-app.service` is not installed (no `/etc/unheaded/zhen-app.env`), and the overnight user unit is not installed |
+| 284 | 21:01 to 21:03 | `zhen-agentd` and `zhen-ui-front` built and installed (old ones, of 2026-11-12 and 11-11, in `$RB`), `db-backup.sh` installed (old one in `$RB`), `unheaded-zhen-backup.{service,timer}` installed and enabled, `/srv/backups/unheaded-zhen` made. **`well-retention` not installed:** west has neither the binary nor `unheaded-well-retention.service`, so there is nothing to replace |
+| 285 | 21:04 | Planned-stop mark `unheaded-kanban` 20 min; kanban-app built and recreated; healthy at 28 s; no error or agent-run line |
+| 286-287 | 21:05:17 | `unheaded-zhen.target` started: zhen-agentd, zhen-ui-front, unheaded-zhen-backup.timer `active`; no error, refusal or `WELL_` line; `app_zhen` sessions: `unheaded_zhen|1` only; listeners 127.0.0.1:20103, 20111, 20112 and `[fd00:dead:beef::1]:20111`, as at Step 261 |
+| 289-290 | 21:06:01 to 21:06:16 | Zhen's first set `2026-11-22/well-210602Z`: drill PASS, 1 database, 9 tables, 256 rows, restore 11 s; `zhen_backup.prom` holds the five series (size 107,248 bytes) |
+| 291-292 | 21:06:23 | Platform set `2026-11-22/well-210623Z`: `unheaded_well_backup_databases` 4 (Step 17's before: 4); no file named for Zhen. Rows 3,940,312 against 3,938,632 at 20:56: the eight Zhen tables (253 rows) are gone from `rowcounts.tsv`, and `log_events` grew by 963 rows (counted in its parent and in today's partition), `service_health_transitions` by 4 and the ledgers by 3 |
+| 293-294 | | Not run: `well-retention` is not installed on west (Step 284). Phase 10 has nothing to read either; installing it is its own item |
+| 295 | | Z5, Z14 and Z15 after: below |
+| 297 | | **PHASE 8 EXIT GATE: passed.** The password was never exported outside the subshells, so there is nothing to unset |
+
+**Zhen was stopped 21:00:25Z to 21:05:17Z: 4 min 52 s** (the plan allowed about 20).
+
+| Row | After |
+|---|---|
+| Z5 | Zhen's eight tables live in `unheaded_zhen` (owner `well_zhen_owner`), none left in `unheaded_app`; 253 rows moved, counts equal on both sides |
+| Z14 | `app_zhen` connects to `unheaded_zhen` only (1 session), within its limit of 20 |
+| Z15 | The platform's set holds 4 databases and no Zhen table; Zhen has its own local set, drilled |
+
+For Stevie: your own shell's `zhen-claude` needs `WELL_ZHEN_DSN` (the same value as `WELL_APP_ZHEN_DSN` with `unheaded_zhen` for the database).
+
+## Phase 9, 2026-11-22: the switch proved off and on; every after (Steps 298-317)
+
+| Step | Time (UTC) | Result |
+|---|---|---|
+| 298 | 21:08:02 | `test-zhen-switch.sh --expect on`: pass. 6 alerts firing, all urgency none: AlertPipelineHeartbeat, ComplianceFindingsOverdue, ComplianceFindingsUntriaged, ComplianceNewFinding (`gate-script:scripts/check-crypto-inventory.sh`: the inventory was stale by three line shifts from the doc-coverage merge; regenerated, `93687f40`), LogSilence for `unheaded-sophia` and `unheaded-cuirass` (retired units) |
+| 299-300 | 21:08:10 | **Off: rc=0, took 42 s** (C1-C12 pass; C10 `app_zhen` sessions 0) |
+| 302-303 | 21:20:03 | After 11 min off: the firing set is identical to Step 298's (empty diff); `unheaded-health-sweep.service` `Result=success` |
+| 304-305 | 21:20 | Z2, Z9: unheaded-dashboard 0, unheaded-akira 0, unheaded-kanban 0, platform units 0 lines naming Zhen in the window: four `0`s, no new Z row |
+| 306-307 | 21:20:33 | **On: rc=0, took 42 s** (C1-C12 pass, C10 skipped while on). ZhenSchedulerStalled: no series at 21:27:02 |
+| 308-309 | 21:21 | D7 by pack row 7: `ioc-audit.yaml` approved (`approved_by: stevie`, `approved_at: 2026-11-18`), the manifest sealed with a key made on west (`f7ccd761`; ML-DSA-65 kid `878f87566b6d6e02`, seed `/etc/unheaded/keys/runbook-manifest.key` root 0400, public half `/etc/unheaded/zhen/runbook-manifest.pub` 0444; the seal verifies against it and a changed manifest fails). Installed, timer enabled, run once: `Result=exit-code` **with an indicator** (a finding for Stevie, below); `schedule_ioc-audit.prom` written, `unheaded_schedule_last_success_timestamp_seconds{schedule="ioc-audit"}` has a series |
+| 310 | | D8 = on (pack row 8): `enabled`, `active` |
+| 311 | | Z1 after on develop: `0`, `0`. East: with plan 6's debs |
+| 312 | | `0`, `0`, `0`, `absent`, `0`; `service-health-sweep` last success 94 s ago, `ioc-audit` 15 s; timers `2` |
+| 313-314 | | Listeners as Step 14's reference (`127.0.0.1:20103`, `:20110`, `:20111`, `:20112`, `[fd00:dead:beef::1]:20111`); `unheaded_module_listener_public_total{module="zhen"} 0`; `check-gates-can-fail.sh --only check-module-binds`: PASS (run in the plan's worktree, fast-forwarded to develop: the main checkout holds an untracked `demos/doom/` that is not this plan's, and the script refuses a dirty tree) |
+
+**ioc-audit's first run (for Stevie).** The runner shows ten lines of a step, so the report was read again by hand with the runbook's defaults (VictoriaMetrics only): one indicator, `untrusted kernel module loaded on west: spl (3)`. `spl` is Ubuntu's own ZFS (`/lib/modules/6.17.0-41-generic/kernel/zfs/spl.ko.zst` from `linux-modules-6.17.0-41-generic`, version 2.3.4-1ubuntu2, signed by the kernel's build-time key); the kernel logs "loading out-of-tree module taints kernel" for it at boot (2026-11-21 01:44:35Z), which the audit reads as untrusted. Notes, not indicators: one login `govan@west` from 192.168.69.149 by keyboard-interactive (inside the operator networks; SSHLoginNewSource fired for it in the window), 3 OOM kills on west, sudo 2,767 commands by govan and 628 by root, east ships no journal. Until Stevie decides (allow the kernel package's own modules, or set `IOC_MODULE_UNTRUSTED_IS_INDICATOR=0`), the daily run will end with exit code 1; no rule reads that code, so nothing mails.
+
+| Row | After | Status |
+|---|---|---|
+| Z1 | `0`, `0` on develop | fixed (west); east `handoff` plan 6 |
+| Z2 | module targets 2 on, 0 off (C7); no platform log line naming Zhen while off | fixed |
+| Z3 | `service-health-sweep` from its own timer, last success 94 s before the reading | fixed |
+| Z4 | rules and scrape jobs present only while on (C4-C6 both ways); `rules/zhen.yml` absent | fixed |
+| Z5 | Phase 8B: eight tables in `unheaded_zhen`, none in `unheaded_app` | fixed |
+| Z6 | listeners as the reference; public total 0; the gate proven to fail | fixed |
+| Z7 | `0` | fixed |
+| Z8 | menu entry absent off, present on (C8) | fixed |
+| Z9 | 0 lines while off | fixed |
+| Z10 | `0` | fixed |
+| Z11 | | `handoff` plan 4 (decision 12) |
+| Z12 | `ioc-audit` timer enabled, first run with one indicator (above) | fixed; the indicator `waiting on Stevie` |
+| Z13 | the sweep over every target from its unit, `Result=success` | fixed |
+| Z14 | `app_zhen` 1 session, in `unheaded_zhen`, limit 20 | fixed |
+| Z15 | platform set 4 databases, no Zhen table; Zhen's own set drilled | fixed |
+
+The switch: **off in 42 s, on in 42 s.**
+
+**PHASE 9 EXIT GATE (Step 317): passed.** Steps 300 and 307 passed; every row has an after or a written reason.
+
+## Phase 10, 2026-11-22: close (Steps 318-330)
+
+| Step | Result |
+|---|---|
+| 318-320 | The `ci-local.sh` run of S-SEE-AND-SURVIVE Step 374 (same command, the tree since then changed only in records): passed 31, failed 0, skipped 2. Its first run's two failures (the collector's join test race; two rows the doc-coverage merge put in `wiki/Project-Structure.md`) were fixed in `b6cb30f1`; neither was this plan's |
+| 321 | ADR-149 "Implemented on west, 2026-11-22" (status stays Proposed); ADR-147 "decision 15 carried out by S-ZHEN-SWITCH", one line per row; the series index: "Executed 2026-11-22; 8B done" (`72b8a398`) |
+| 322 | `wiki/Zhen-AI.md` (the switch, its two commands and the checker, the bind rule; the sweep and the audit are the platform's timers), `wiki/The-Well.md` (`unheaded_zhen`, owner, the two DSNs, `retention_runner`), `wiki/Well-Backups.md` (Zhen's set), `wiki/Alerting.md` (the five schedule and module alerts). `wiki/Systemd-Units.md` already named the target, the oneshot and the timers |
+| 323-324 | No line says the sweep or the audit is scheduled by Zhen; `tests/scripts/test_doc_links.py` 2 passed; `scripts/lib` move-out tests pass |
+| 326-327 | Worktree removed (`0`); `/var/tmp/zhen-switch` removed (alert lists, fingerprints, an empty `bad-trace-ids.txt`, 8A's `wiki-server` build). The rollback directory `/var/backups/zhen-switch-2026-11-22` and the `pre-zhen-switch` image tags stay: for Stevie after 7 days of the switch working (2026-11-29) |
+| 330 | **PHASE 10 EXIT GATE: passed.** Waiting on Stevie: the `spl` indicator of the IOC audit; `WELL_ZHEN_DSN` in his shell for `zhen-claude`; ADR-149's acceptance; the rollback housekeeping. Handoffs: Z11 to plan 4; east's Akira to plan 6; Zhen into an LXD instance, plan 7. No `[STUCK]`. Stevie pushes |
+
+
+### 2026-11-22 22:00Z: the IOC indicator, by pack row 40
+
+The `spl` indicator of Step 309 was answered ahead by DECISION-PACK-2026-11-18 row 40, missed at Phase 9: `deploy/systemd/unheaded-ioc-audit.service.d/west.conf` (`IOC_KNOWN_MODULES=spl`; operator networks the LAN /25, the link to east and the overlay) installed on west, `c51d92f4`. The rerun: `Result=success`, `unheaded_schedule_last_exit_code{schedule="ioc-audit"} 0`, spl a note. Z12 is fixed, with nothing waiting on Stevie. Row 40's third part, the 21-day baseline as a recording rule, is still to do.

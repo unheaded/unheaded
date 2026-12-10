@@ -5,24 +5,24 @@
   "name": "unheaded-go-dependencies",
   "documentNamespace": "https://github.com/unheaded/unheaded/sbom/go",
   "creationInfo": {
-    "created": "2026-11-07T00:00:00Z",
+    "created": "2026-12-07T00:00:00Z",
     "creators": [
       "Tool: go-list-m-json",
       "Organization: Unheaded"
     ]
   },
   "summary": {
-    "totalDependencies": 168,
-    "directDependencies": 17,
-    "indirectDependencies": 151,
+    "totalDependencies": 169,
+    "directDependencies": 15,
+    "indirectDependencies": 154,
     "licenseSummary": {
       "BSD-3-Clause": 39,
-      "MIT": 39,
       "Apache-2.0": 38,
-      "Unknown": 31,
+      "MIT": 38,
+      "Unknown": 32,
       "Apache-2.0 AND BSD-3-Clause": 8,
       "Apache-2.0 AND MIT": 5,
-      "BSD-2-Clause": 3,
+      "BSD-2-Clause": 4,
       "BSD-3-Clause AND MIT": 2,
       "Apache-2.0 AND BSD-3-Clause AND LicenseRef-public-domain AND MIT AND MPL-2.0": 1,
       "ISC": 1,
@@ -79,8 +79,8 @@
     {
       "module": "github.com/BurntSushi/toml",
       "version": "v1.6.0",
-      "indirect": false,
-      "compiled": true,
+      "indirect": true,
+      "compiled": false,
       "license": "MIT",
       "foundIn": [
         "unheaded"
@@ -643,13 +643,12 @@
     },
     {
       "module": "github.com/gorilla/websocket",
-      "version": "v1.5.3",
+      "version": "v1.5.4-0.20240701034025-d67f41855da4",
       "indirect": false,
       "compiled": true,
       "license": "BSD-2-Clause",
       "foundIn": [
-        "unheaded",
-        "unheaded/tools/gosec"
+        "unheaded"
       ]
     },
     {
@@ -995,7 +994,7 @@
     },
     {
       "module": "github.com/stretchr/testify",
-      "version": "v1.11.1",
+      "version": "v1.12.1",
       "indirect": true,
       "compiled": false,
       "license": "MIT",
@@ -1067,16 +1066,6 @@
       ]
     },
     {
-      "module": "github.com/yuin/goldmark",
-      "version": "v1.8.6",
-      "indirect": false,
-      "compiled": true,
-      "license": "MIT",
-      "foundIn": [
-        "unheaded"
-      ]
-    },
-    {
       "module": "go.opencensus.io",
       "version": "v0.24.0",
       "indirect": true,
@@ -1130,7 +1119,18 @@
     },
     {
       "module": "go.opentelemetry.io/otel",
-      "version": "v1.45.0",
+      "version": "v1.47.0",
+      "indirect": true,
+      "compiled": true,
+      "license": "Apache-2.0 AND BSD-3-Clause",
+      "foundIn": [
+        "unheaded",
+        "unheaded/tools/gosec"
+      ]
+    },
+    {
+      "module": "go.opentelemetry.io/otel/log",
+      "version": "v1.47.0",
       "indirect": true,
       "compiled": true,
       "license": "Apache-2.0 AND BSD-3-Clause",
@@ -1141,7 +1141,7 @@
     },
     {
       "module": "go.opentelemetry.io/otel/metric",
-      "version": "v1.45.0",
+      "version": "v1.47.0",
       "indirect": true,
       "compiled": true,
       "license": "Apache-2.0 AND BSD-3-Clause",
@@ -1152,7 +1152,7 @@
     },
     {
       "module": "go.opentelemetry.io/otel/sdk",
-      "version": "v1.45.0",
+      "version": "v1.47.0",
       "indirect": true,
       "compiled": false,
       "license": "Apache-2.0 AND BSD-3-Clause",
@@ -1162,17 +1162,18 @@
     },
     {
       "module": "go.opentelemetry.io/otel/sdk/metric",
-      "version": "v1.45.0",
+      "version": "v1.47.0",
       "indirect": true,
       "compiled": false,
-      "license": "Apache-2.0 AND BSD-3-Clause",
+      "license": "Unknown",
       "foundIn": [
         "unheaded"
-      ]
+      ],
+      "licenseNotRead": "no source in the module cache"
     },
     {
       "module": "go.opentelemetry.io/otel/trace",
-      "version": "v1.45.0",
+      "version": "v1.47.0",
       "indirect": true,
       "compiled": true,
       "license": "Apache-2.0 AND BSD-3-Clause",
@@ -1191,6 +1192,17 @@
         "unheaded"
       ],
       "licenseNotRead": "no source in the module cache"
+    },
+    {
+      "module": "go.yaml.in/yaml/v3",
+      "version": "v3.0.5",
+      "indirect": true,
+      "compiled": true,
+      "license": "Apache-2.0 AND MIT",
+      "foundIn": [
+        "unheaded",
+        "unheaded/tools/gosec"
+      ]
     },
     {
       "module": "go.yaml.in/yaml/v4",
@@ -1654,6 +1666,16 @@
       ]
     },
     {
+      "module": "github.com/gorilla/websocket",
+      "version": "v1.5.3",
+      "indirect": true,
+      "compiled": true,
+      "license": "BSD-2-Clause",
+      "foundIn": [
+        "unheaded/tools/gosec"
+      ]
+    },
+    {
       "module": "github.com/openai/openai-go/v3",
       "version": "v3.52.0",
       "indirect": true,
@@ -1709,16 +1731,6 @@
       "indirect": true,
       "compiled": true,
       "license": "Apache-2.0 AND BSD-3-Clause",
-      "foundIn": [
-        "unheaded/tools/gosec"
-      ]
-    },
-    {
-      "module": "go.yaml.in/yaml/v3",
-      "version": "v3.0.5",
-      "indirect": true,
-      "compiled": true,
-      "license": "Apache-2.0 AND MIT",
       "foundIn": [
         "unheaded/tools/gosec"
       ]

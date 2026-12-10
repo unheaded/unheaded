@@ -1,7 +1,7 @@
 # Unheaded Kingdom LXD Host Configuration - Complete Index
 
 Generated: February 26, 2026
-Base Directory: `/sessions/great-dreamy-ptolemy/mnt/tmp/unheaded/lxd/hosts/`
+Base Directory: `lxd/hosts/` (relative to the repository root)
 
 ## Quick Navigation
 

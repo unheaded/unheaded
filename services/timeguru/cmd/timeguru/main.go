@@ -59,7 +59,7 @@ type Config struct {
 	WotanAddr     string // HTTP control plane (subscribe, publish)
 	WotanGRPCAddr string // gRPC data plane (streaming) — preferred for perf
 	TimelinePath  string
-	SyncDir       string // directory for synced timeline files (JSON/TOML/YAML/MD)
+	SyncDir       string // directory for synced timeline files (JSON/YAML/MD)
 }
 
 func main() {
@@ -161,7 +161,7 @@ func main() {
 			log.Warn().Err(err).Msg("sync setup failed")
 		} else {
 			handler.SetSyncer(syncer)
-			log.Info().Str("dir", config.SyncDir).Msg("file sync enabled (JSON/TOML/YAML/MD)")
+			log.Info().Str("dir", config.SyncDir).Msg("file sync enabled (JSON/YAML/MD)")
 
 			// Initial sync from current timeline state
 			if tl, err := store.GetTimeline(context.Background()); err == nil {
@@ -456,7 +456,7 @@ func watchTimelineFile(ctx context.Context, filePath string, store *storage.Stor
 					Int("milestones", len(tl.Milestones)).
 					Msg("timeline reloaded")
 
-				// Auto-sync to all format mirrors (JSON/TOML/YAML/MD)
+				// Auto-sync to all format mirrors (JSON/YAML/MD)
 				handler.AutoSync(tl)
 
 				// Publish update event to Wotan if connected
@@ -471,7 +471,7 @@ func watchTimelineFile(ctx context.Context, filePath string, store *storage.Stor
 // handleMilestoneRoutes creates a handler for /milestones/:id routes
 // registerAPIRoutes registers the timeline and milestone routes.
 func registerAPIRoutes(mux *http.ServeMux, handler *api.Handler) {
-	// Timeline endpoints (multiple formats: JSON, YAML, TOML, Markdown)
+	// Timeline endpoints (multiple formats: JSON, YAML, Markdown)
 	mux.HandleFunc("/timeline", handler.HandleGetTimelineWithFormat)
 	mux.HandleFunc("/api/v1/timeline", handler.HandleGetTimelineWithFormat)
 

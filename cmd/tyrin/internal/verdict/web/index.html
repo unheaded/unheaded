@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Tyrin: third-party verdicts</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/auth/auth.js"></script>
+<script src="/auth/nav.js" defer></script>
+<script src="/app.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow" id="eyebrow">Policy audit</div>
+    <h1>Tyrin: third-party verdicts</h1>
+    <p class="lede">Every library, tool, image, CI action, vendored tree and outside service the repo uses, with the commit that brought it in. Pick keep, replace with our own, or cut on each row. Each click appends to the verdict log; nothing is overwritten. Export the current decisions as markdown at <a href="/api/v1/export.md">/api/v1/export.md</a>. Source: <code id="source"></code>.</p>
+    <p class="lede" id="advsrc"></p>
+  </header>
+
+  <div class="summary" id="summary"></div>
+  <div class="bar" id="bar" aria-hidden="true"></div>
+  <div class="status" id="status" role="status">Loading…</div>
+
+  <div class="panel">
+    <h2>How to read this page</h2>
+    <ul>
+      <li><b>First added</b> is the oldest commit on develop that adds the name to the files listed (git pickaxe). Each commit hash links to GitHub.</li>
+      <li><span class="by ai">Claude co-authored</span> means that commit carries a <code>Co-Authored-By: Claude</code> trailer. Those trailers start on 2026-02-07: earlier commits show <span class="by">unknown, before trailers</span>, and later ones without the trailer show <span class="by">no Claude trailer</span>.</li>
+      <li>Yellow boxes marked <b>Audit note</b> are commentary, not facts from git. Blue boxes are the rubric recommendation. Everything else on a row comes straight from the repo.</li>
+    </ul>
+    <h2>Corrections to the snapshot doc</h2>
+    <ul>
+      <li><b>Five rows were missing.</b> OPNsense, IPFire, FRR, BIRD and QEMU are installed inside our own Dockerfiles. The scan only read <code>FROM</code> lines. They are listed under "Installed inside our Dockerfiles".</li>
+      <li><b>Python dates were the wrong commit.</b> The doc dated each Python package by the commit that wrote it into a requirements file. The code imported most of them months earlier. Python rows show both dates.</li>
+      <li><b>Still not covered:</b> other apt and apk packages installed inside Dockerfiles, Nix packages, base images named in <code>lxd/containers/*.yaml</code>, and the 149 Go and 428 Rust transitive dependencies. These are counted, not listed.</li>
+    </ul>
+  </div>
+
+  <div class="panel flag" id="rubric">
+    <h2>Rubric: who we pull from</h2>
+    <p class="caveat">Native first is the default. Every outside package we pull in and do not maintain is supply-chain risk; intentional code of our own is preferred. An outside package gets in only if it passes every gate below. Trusted shape: an established project backed by several independent institutions, or the language's own canonical source (for Go, <code>go.googlesource.com</code>).</p>
+    <h3>Gates (all must pass)</h3>
+    <ol>
+      <li><b>Steward.</b> A language/platform team, or 2+ independent institutions, or a named human team with a track record. One unknown author fails.</li>
+      <li><b>Alive.</b> A release by humans in the last 24 months.</li>
+      <li><b>Canonical and verifiable.</b> Fetched through a checksum log: Go via <code>proxy.golang.org</code> + <code>sum.golang.org</code>; Rust via crates.io with <code>Cargo.lock</code> hashes. No forks, no CDN copies.</li>
+      <li><b>Not a short ADR.</b> If stdlib plus our code covers it in one ADR, we build it.</li>
+      <li><b>Crypto exception.</b> We never write our own crypto. It comes only from crypto-specialist teams, and gate 4 does not apply.</li>
+    </ol>
+    <h3>Tiers</h3>
+    <div class="tw"><table>
+      <tr><th>Tier</th><th>Steward</th><th>Rule</th></tr>
+      <tr><td>T1 Platform</td><td>Language, kernel, distro or database project</td><td>Keep by default</td></tr>
+      <tr><td>T2 Consortium / crypto team</td><td>Multi-org foundation, or crypto-specialist team</td><td>Keep after gates</td></tr>
+      <tr><td>T3 Human team, wide use</td><td>Named maintainers, many dependents; or the official client of the API it calls</td><td>Keep, re-check age yearly</td></tr>
+      <tr><td>T4 Out</td><td>Single author, redundant, or a short ADR</td><td>Cut or build ours</td></tr>
+    </table></div>
+    <h3>Open items</h3>
+    <ul>
+      <li><code>gopkg.in/yaml.v3</code>: upstream archived 2025-04-01, README says unmaintained. Continuation at <code>go.yaml.in/yaml/v3</code> (same API). Fork not yet audited.</li>
+      <li><code>sled</code> 0.34: newest stable release 0.34.7 (2021; confirm with <code>cargo info sled</code>). 1.0 is alpha-only.</li>
+      <li><code>ring</code>: commit <code>a0662247</code> says "ring dropped" for aws-lc-rs, yet it is still a direct dependency. Run <code>cargo tree -i ring</code>.</li>
+      <li><code>lib/pq</code>: verdict moved back to keep on 2026-11-15. Deeper audit (unheaded-inquisitor) still to do.</li>
+    </ul>
+  </div>
+
+  <div class="controls">
+    <input type="search" id="q" placeholder="Search name, path, commit or reason" aria-label="Search">
+    <select id="sec" aria-label="Section"><option value="">All sections</option></select>
+    <div class="chips" role="group" aria-label="Filter">
+      <button class="chip" data-f="all" aria-pressed="true">All</button>
+      <button class="chip" data-f="undecided" aria-pressed="false">Undecided</button>
+      <button class="chip" data-f="noted" aria-pressed="false">Has audit note</button>
+      <button class="chip" data-f="ai" aria-pressed="false">Claude co-authored</button>
+      <button class="chip" data-f="decided" aria-pressed="false">Decided</button>
+      <button class="chip" data-f="differs" aria-pressed="false">Rec differs</button>
+      <button class="chip" data-f="advisories" aria-pressed="false">Has advisories</button>
+    </div>
+  </div>
+
+  <div id="groups"></div>
+</div>
+</body>
+</html>

@@ -21,8 +21,8 @@ Zhen is Unheaded's AI-assisted development system. It combines retrieval-augment
 Since WAVE15 (2026-05) retrieval is `vor` (`vor serve`, :20110), not the old FAISS index: Unheaded's markdown (docs, ADRs, wiki) plus vor's own cheatsheets, each labelled with a source trust.
 
 - **Question shaping** (`raft/scripts/zhen_rag.py` for the web UI; `pkg/vorquery` for zhen-rag, zhen-agent, zhen-agentd, zhen-cli; a test keeps them identical): question words are dropped before the search, and topics whose *name* carries every query term (`Service-Wotan` for "what is wotan") are interleaved with vor's hits. Agent-worktree copies (`.claude/worktrees/`) are skipped.
-- **Fetch:** the top 5 unique topics, by exact name (`/api/topics/<name>`; vor 2044c0f fixed mixed-case names resolving to a different topic).
-- **Run vor with swap off.** A search scans every topic; when west swaps, a paged-out index turns 0.1 s into 20 s. Start it as `systemd-run --user --scope --collect -p MemorySwapMax=0 --unit=unheaded-vor vor serve &`. The web UI waits up to 60 s for vor.
+- **Fetch:** the top 5 unique topics, by exact name (`/api/topics/<name>`; vor 2044c0f fixed mixed-case names resolving to a different topic), in the hit's category (`?category=`, `pkg/vorclient` `TopicFor`). A repository file's category is its directory, and since vor f8eebff (2026-11-22) `?category=` takes one: segments joined by `/`, each not empty, not `.`, without `..`, `\` or NUL, no leading or trailing `/`, at most 256 bytes in all, else 400. So `docs/adr/README` and `wiki/README` are two topics. The top of an export (`.`) is still read by name alone, and a vor from before f8eebff answers a directory with 400, on which `TopicFor` reads the bare name as before.
+- **Liveness:** vor answers `GET /health` (since vor 6108b1b, 2026-11-22; before that only `/api/health`, and `/health` was 404). `configs/health-sweep-west.targets` lists it as `vor 20110 http` for the service health sweep; a vor older than 6108b1b fails that probe until the new binary is installed (S-WIKI-VOR Phase 8).- **Run vor with swap off.** A search scans every topic; when west swaps, a paged-out index turns 0.1 s into 20 s. Start it as `systemd-run --user --scope --collect -p MemorySwapMax=0 --unit=unheaded-vor vor serve &`. The web UI waits up to 60 s for vor.
 - **Memory recall:** `all-MiniLM-L6-v2` embeddings of past questions, display only.
 
 ## Models and training
@@ -38,7 +38,7 @@ Since WAVE15 (2026-05) retrieval is `vor` (`vor serve`, :20110), not the old FAI
 
 | Piece | Where |
 |---|---|
-| Web UI + RAG (Flask) | `raft/zhen_app.py`, on a Unix socket only (`ZHEN_UI_SOCKET`, default `/run/unheaded-zhen-ui/app.sock`) |
+| Web UI + RAG (Flask) | `raft/zhen_app.py`, on a Unix socket only (`ZHEN_UI_SOCKET`, default `/run/unheaded-zhen-ui/app.sock`). Its two pages (`raft/pages/chat.html` at `/`, `raft/pages/source-view.html` at `/view/source`) are constant files with no inline script, style or handler; scripts and styles are in `raft/static/`. Both are sent with one Content-Security-Policy (`default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`), and every other response with `default-src 'none'`. No page loads anything from another host: fonts are the system's, and no font file is in the repository (bringing the typefaces back means font files with a licence row, which is Stevie's call, and `font-src 'self'` in `_PAGE_CSP`). `raft/tests/test_zhen_page_policy.py` fails on an external font, script or style, on an inline handler, or on a page without the policy |
 | Web UI TLS front | `cmd/zhen-ui-front` (port 20103, ADR-138): TLS 1.3 with hybrid ML-KEM key exchange only, no plaintext mode; `/metrics`, `/health`, `/ready` on `127.0.0.1:20112`. A client needs `X25519MLKEM768`: a current browser, curl on OpenSSL 3.5 or later |
 | Champion (gated actions: kanban, files, runbooks, model switch) | `pkg/champion/` (ADR-019) |
 | Agent daemon | `cmd/zhen-agentd` (actions + kanban in The Well as `app_zhen`). The web UI's chat goes through it (`/api/v1/agent/ask`): with the daemon down the UI answers 503 "the gate is required", never falling back to llama-server. The daemon refuses to start without auth (`AUTH_API_KEYS`, or `-no-auth` on loopback only); a logged-in person's calls carry their token from the issuer, so the daemon needs `AUTH_OIDC_ISSUER_URL` and `unheaded-auth -audiences` must list `zhen-agentd` (`raft/start-zhen.sh -gated` sets the first from `AUTH_ISSUER_URL`). Everything but the page, `/health`, the highlighter and `/auth/*` takes a login; writes take an operator or admin role; a held runbook or model switch is redeemed at the UI's `/api/v1/agent/confirm`. The UI holds no key into the daemon. Every login crosses `zhen-ui-front`'s TLS; the app has no TLS or TCP listener of its own and takes only the client address from the front (`X-Unheaded-Client-Addr`, which the front overwrites), no other forwarding header. A run that has read tool output is held for a person before any change outside a `zhen/*` worktree, and a live runbook needs `runbooks/MANIFEST.sha256` sealed by a person (`scripts/runbook-manifest.sh --seal`). Browser POSTs carry a CSRF token; the UI sets no CORS headers |
@@ -94,13 +94,17 @@ Phase 10).
 
 zhen-agentd reads the shard with `-code-index` and queries vor and the shard together, each bounded by `-retrieve-deadline` (2 s). `-corpus-index` adds the Grimoire corpus beside them; unset, it is not asked. When it is first set (Stevie, 2026-11-09), the index holds `threat-models/` and `kingdom-docs/` only: with ATT&CK in it, most questions share a word with STIX text and Rule 2 would hold most writes. ATT&CK joins later, with a cap on external references per call. Each backend gets its share of `k`, the rest go by trust then score, and an untrusted reference past `k` stays in the justification chain with no text, so Rule 2 always sees it. MCP tools `code_definition` and `code_callers` read the same index. Calls are matched by name, with no type resolution.
 
-A hand-started vor needs its port: `cs serve 20110`. The unit gets its corpus from `scripts/vor-export-source.sh` (tracked files only, run as the repo's owner) and reads it once at startup, so a new export or new taught text needs a vor restart. Develop's export refreshes itself: after every commit or merge on develop the post-commit hook (`make install-hooks`) exports develop, and on a host with `unheaded-vor-refresh.path` installed the new export's stamp restarts vor. By hand it is still `scripts/vor-export-source.sh <dest> develop`.
+A hand-started vor needs its port: `cs serve 20110`. The unit gets its corpus from `scripts/vor-export-source.sh` (tracked files only, run as the repo's owner) and reads it once at startup, so a new export or new taught text needs a vor restart. Develop's export refreshes itself: after every commit or merge on develop the post-commit hook (`make install-hooks`) exports develop, and on a host with `unheaded-vor-refresh.path` installed the new export's stamp restarts vor, after a settle delay of `VOR_REFRESH_SETTLE_SEC` (120 s by default, an `Environment=` value of `unheaded-vor-refresh.service`; a host changes it in a drop-in, `deploy/systemd/README.md` "vor refresh"): a burst of commits or merges becomes one restart instead of tripping the unit's limit of 6 starts in 10 minutes, and vor serves a new export up to two minutes later. By hand it is still `scripts/vor-export-source.sh <dest> develop`.
 
 `zhen-cli` shows `[memory hit: 0.06]` above an answer (`--no-memory-recall` hides it); the number is Postgres `ts_rank`, not a similarity. It saves the session to `zhen_conversations` on exit (`--no-persist`), redacted, once migration 045 is applied.
 
-`/teach <title> | <text>` queues a file for `/var/zhen/projects/zhen-taught` and prints a row id. Nothing is written until Stevie runs `zhen-claude confirm -allowed-roots <root> approve <id>` at a terminal: it shows the whole title and text, then asks for a one-time code. That command needs `ZHEN_TAUGHT_DIR`, is the only writer, and runs as him. zhen-agentd has no route to the directory, and no model-driven process can write `zhen-taught`, `code-index`, `corpus-index` or `vor-source`. A secret-shaped or invisible text is refused before it is queued, and taught text stays `external`. It needs migration 046 and a vor restart to be served.
+`/teach <title> | <text>` queues a file for `/var/zhen/projects/zhen-taught` and prints a row id. Nothing is written until Stevie runs `zhen-claude confirm -allowed-roots <root> approve <id>` at a terminal: it shows the whole title and text, then asks for a one-time code. That command needs `ZHEN_TAUGHT_DIR`, is the only writer, and runs as him. zhen-agentd has no route to the directory, and no model-driven process can write `zhen-taught`, `code-index`, `corpus-index` or `vor-source`. A secret-shaped or invisible text is refused before it is queued, and taught text stays `external`. Invisible means a character the approver cannot see and a model can read, whatever its Unicode category: controls other than tab and line ends, format characters (zero-width, bidi, tags), private use, everything from U+E0000 up, and since 2026-11-21 Unicode's `Other_Default_Ignorable_Code_Point` (the four Hangul fillers U+115F, U+1160, U+3164 and U+FFA0, the combining grapheme joiner, the Khmer inherent vowels, reserved points) and the blank Braille pattern U+2800 (`teachBadTextRune` in `pkg/champion/teach.go`). The variation selectors U+FE00 to U+FE0F are not refused: ordinary emoji carry them. It needs migration 046 and a vor restart to be served.
 
 Rule 2 fails closed. A retrieval source that does not answer adds an `unavailable` reference, so while vor is down or restarting, reads and answers continue and every mutating agent call is held.
+
+## The switch (ADR-149)
+
+Zhen is a module: `unheaded-zhen.target` is its one switch. `sudo systemctl disable --now unheaded-zhen.target` turns it off (its units stop, `/run/unheaded/modules/zhen` goes, so Prometheus, VictoriaMetrics and the dashboard drop its rules, jobs, targets and menu entry); `sudo systemctl enable --now unheaded-zhen.target` turns it on. `sudo scripts/test-zhen-switch.sh --expect on|off [--wait 90]` checks twelve things either way. On west both directions took 42 s (2026-11-22). Zhen's listeners must be on loopback or an address in the host's bind list (`UNHEADED_MODULE_BIND_ALLOW`, per unit drop-in); the binaries refuse anything else, and a guard timer exports `unheaded_module_listener_public_total`. Zhen's tables are in their own database, `unheaded_zhen` ([[The-Well]]), backed up on their own ([[Well-Backups]]).
 
 ## Scheduler
 
@@ -108,7 +112,10 @@ Zhen runs approved runbooks on a schedule from inside `zhen-agentd`
 (`-scheduler`), so every run meets the Champion gate, the runbook manifest and
 the audit log, under the daemon's own unit and nologin user. The Python
 scheduler (`raft/zhen_scheduler.py`, ADR-028) was retired 2026-10-27
-(S-CHAMPION-HARDENING Phase 8).
+(S-CHAMPION-HARDENING Phase 8). Since ADR-149 the health sweep and the
+IOC audit are not Zhen's jobs: they run from the platform's own timers
+(`unheaded-health-sweep.timer`, `unheaded-ioc-audit.timer`, [[Systemd-Units]])
+whether Zhen is on or off. The example below shows the file's shape.
 
 **Unit.** `deploy/systemd/zhen-agentd.service` runs
 `-scheduler -schedules /etc/unheaded/zhen/schedules.yaml
@@ -147,9 +154,13 @@ a restart; for a job that has never succeeded it is the time the job was first
 loaded. An alert on "no success for N days" reads this gauge.
 
 **The daily indicator-of-compromise audit.** `runbooks/security/ioc-audit.yaml`
-(job `ioc-audit`, `daily@02:00`, `catch_up: true`; commented out in the shipped
-schedule until the runbook is approved, since a draft makes the file refuse to
-load). It reads VictoriaMetrics on loopback and nothing else: SSH logins by
+runs daily at 02:00 from the platform's `unheaded-ioc-audit.timer` (ADR-149;
+enabled on west 2026-11-22, the runbook approved by pack row 7 and the manifest
+sealed); `platform-schedule.sh` writes `unheaded_schedule_last_exit_code` and
+the report goes to the timer's journal. Its 21-day baseline of known sources reads the hourly recording rule
+`host_src:unheaded_ssh_accepted:increase70m` (`rules/detection.yml`; pack row 40;
+`IOC_BASELINE_RECORDED=0` reads the raw counter); the rule holds history from
+2026-11-22, so until 2026-12-13 an older source reads as new (a note). It reads VictoriaMetrics on loopback and nothing else: SSH logins by
 host, account, source and method, authentication failures by host and kind, and
 host events by kind (`unheaded_host_events_total`, counted by Vector from the
 journal), over the last two days. The run fails, and its card lands in Review,
@@ -219,6 +230,21 @@ Well refused. Events also go to `audit_events` and Wotan `zhen.agent.runs`
 `zhen.scheduler.heartbeat`. `ZhenSchedulerStalled`
 (`modules/zhen/prometheus/rules/zhen.yml`, loaded only while the Zhen module is on) fires when it is absent or stale for
 15 minutes; runbook `runbooks/observe/zhen-scheduler-stalled.yaml`.
+
+## Scripts
+
+| Script | What |
+|---|---|
+| `scripts/write-zhen-app-env.sh --db-host HOST:PORT` | As root: writes `/etc/unheaded/zhen-app.env` for `unheaded-zhen-app.service`, copying `APP_ZHEN_PASSWORD` from `/etc/unheaded/compose.env` without ever printing it or passing it as an argument |
+| `scripts/zhen-lan-proof.sh [--dry-run] BASE_URL` | Proves no Zhen route answers a stranger (D-01): every route in `raft/tests/zhen_routes.golden` off the open list must answer 401 or 403 bare, same-origin without a session, and cross-site |
+| `scripts/zhen-agent-preflight.sh` | `make zhen-agent-up`'s check before launch: `bin/zhen-agent`, vor at `VOR_URL`, llama-server at `LLAMA_URL`, the vor sources directory |
+| `scripts/vor-fuzz.sh` | Quick parser fuzz of vor's `GET /api/search?q=`; every input, status and body head to a CSV |
+| `scripts/session-to-runbook.py` | Turns the shell commands in a session log into a draft runbook YAML (ADR-024 Phase 3) |
+| `scripts/two-brains/author-runbook.sh CATEGORY/NAME` | The runbook authoring pipeline (S-TWO-BRAINS Step 277): local draft in an agent worktree, the repository's checker decides, Claude reviews and patches, authorship fields written by the script, status `draft` ([[Zhen-Routing]]) |
+| `scripts/two-brains/split.py TASKS` | The two-brains eval's fixed tune/hold-out split: `sha256(id) % 2` ([[Zhen-Routing]]) |
+| `scripts/run-coding-gate.sh` | The 14-prompt coding-gate eval (`eval/coding-gate/prompts.jsonl`) through `bin/zhen-rag`, greedy, raw outputs to `eval/coding-gate/results-<date>.md` for hand grading against `RUBRIC.md` |
+| `scripts/run-coding-gate-via-webui.sh`, `scripts/coding-gate-agent.sh`, `scripts/coding-gate-probe.sh`, `scripts/coding-gate-ci.sh` | The same gate through the web UI's `/api/v1/query`, through `zhen-agent`, with per-run seed and system-prompt settings, and over 5 fixed seeds with a variance band (`eval/coding-gate/CONTRIBUTING.md`) |
+| `scripts/probe-auto-grade.py`, `scripts/probe-sanitization-check.sh` | A heuristic first-pass grader for the 2026-05-02 probe runs (suggestions only; it reads fixed paths under one home directory), and a check that every adversarial finding doc under `eval/coding-gate/probe-*/` is marked `sanitized: true` |
 
 ## Vision
 

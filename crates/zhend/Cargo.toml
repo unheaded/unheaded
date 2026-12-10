@@ -27,7 +27,9 @@ tokio = { version = "1", features = ["full"] }
 # gRPC
 tonic = "0.12"
 prost = "0.13"
-tokio-stream = "0.1"
+# tokio-stream (verdict cut, Tyrin 2026-11-15) is no longer a direct
+# dependency: its ReceiverStream comes through tonic::codegen::tokio_stream.
+# tonic itself still depends on it.
 
 # 2026-11-21: the QUIC server, the Monad bridge, the topology observer and the
 # strata snapshot history were never spawned and are archived in
@@ -62,7 +64,8 @@ rand = "0.8"
 # 2026-05-08 (Wave B): pqcrypto-dilithium → pqcrypto-mldsa (ML-DSA-65). Closes RUSTSEC-2024-0380/0381.
 # 2026-11-18: the hybrid KEM and sealed fragment envelope had no callers and were
 # deleted, and pqcrypto-mlkem, x25519-dalek, aes-gcm, hkdf and sha2 went with them.
-pqcrypto-mldsa = { version = "0.1", optional = true }      # ML-DSA (FIPS 204) signatures
+# avx2 stays off: its verifier accepts out-of-bound signatures (RUSTSEC-2026-0586, no fixed version).
+pqcrypto-mldsa = { version = "0.1", optional = true, default-features = false, features = ["neon", "std"] }  # ML-DSA (FIPS 204) signatures
 pqcrypto-traits = { version = "0.3", optional = true }      # Common PQ traits
 
 # Zeroize secrets in memory

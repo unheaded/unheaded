@@ -1067,6 +1067,7 @@ controls:
       - {kind: host-sysctl, ref: "west:net.ipv4.conf.all.log_martians=1", maps: {cis-ubuntu2404: ["3.3.9"]}}
       - {kind: host-sysctl, ref: "west:net.ipv6.conf.all.accept_ra=0", maps: {cis-ubuntu2404: ["3.3.11"]}}
       - {kind: host-sysctl, ref: "east:net.ipv4.ip_forward=0", maps: {cis-ubuntu2404: ["3.3.1"]}}
+      - {kind: host-sysctl, ref: "east:net.ipv4.conf.*.forwarding=0", maps: {cis-ubuntu2404: ["3.3.1"]}}
       - {kind: host-sysctl, ref: "east:net.ipv6.conf.all.forwarding=0", maps: {cis-ubuntu2404: ["3.3.1"]}}
       - {kind: host-sysctl, ref: "east:net.ipv4.icmp_ignore_bogus_error_responses=1", maps: {cis-ubuntu2404: ["3.3.3"]}}
       - {kind: host-sysctl, ref: "east:net.ipv4.icmp_echo_ignore_broadcasts=1", maps: {cis-ubuntu2404: ["3.3.4"]}}
@@ -1574,6 +1575,10 @@ controls:
     evidence:
       - {kind: slo, ref: wotan}
       - {kind: slo, ref: dashboard}
+      - {kind: slo, ref: wotan-latency}
+      - {kind: slo, ref: wotan-errors}
+      - {kind: slo, ref: dashboard-latency}
+      - {kind: slo, ref: dashboard-errors}
       - {kind: slo, ref: well}
       - {kind: slo, ref: well-backups}
       - {kind: slo, ref: overlay}

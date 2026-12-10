@@ -49,7 +49,14 @@ for u in "$DIR"/*.service; do
 	[[ -n "$user" ]] || continue
 	grep -q '^DynamicUser=yes' "$u" && continue
 	accounts=$((accounts + 1))
-	if [[ -z "${OTHER_ACCOUNTS[$user]:-}" ]] && ! awk -v n="$user" '$1 == "u" && $2 == n { f = 1 } END { exit !f }' "$SYSUSERS"; then
+	# A template's User=prefix-%i needs at least one prefix-<name> account
+	# (ADR-154: one account per decoy machine).
+	if [[ "$user" == *%i ]]; then
+		if ! awk -v p="${user%\%i}" '$1 == "u" && index($2, p) == 1 && length($2) > length(p) { f = 1 } END { exit !f }' "$SYSUSERS"; then
+			echo "[FAIL] $(basename "$u"): User=$user matches no account in ${SYSUSERS#"$REPO_ROOT"/}"
+			fail=1
+		fi
+	elif [[ -z "${OTHER_ACCOUNTS[$user]:-}" ]] && ! awk -v n="$user" '$1 == "u" && $2 == n { f = 1 } END { exit !f }' "$SYSUSERS"; then
 		echo "[FAIL] $(basename "$u"): User=$user has no line in ${SYSUSERS#"$REPO_ROOT"/}"
 		fail=1
 	fi

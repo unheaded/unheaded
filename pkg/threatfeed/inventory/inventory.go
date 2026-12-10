@@ -9,6 +9,7 @@ package inventory
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -18,6 +19,7 @@ import (
 	"sort"
 	"strings"
 
+	"unheaded/pkg/cargotoml"
 	"unheaded/pkg/threatfeed/osv"
 )
 
@@ -92,36 +94,20 @@ func ReadGoMod(r io.Reader, source string) ([]Component, error) {
 // ReadCargoLock returns every package with a registry source; path and
 // workspace crates have none and are skipped.
 func ReadCargoLock(r io.Reader, source string) ([]Component, error) {
-	var out []Component
-	name, version, src := "", "", ""
-	flush := func() {
-		if name != "" && version != "" && strings.HasPrefix(src, "registry+") {
-			out = append(out, Component{osv.EcoCrates, name, version, source})
-		}
-		name, version, src = "", "", ""
-	}
-	unquote := func(l string) string {
-		_, v, _ := strings.Cut(l, "=")
-		return strings.Trim(strings.TrimSpace(v), `"`)
-	}
+	var lines []string
 	s := scanner(r)
 	for s.Scan() {
-		l := s.Text()
-		switch {
-		case l == "[[package]]":
-			flush()
-		case strings.HasPrefix(l, "name = "):
-			name = unquote(l)
-		case strings.HasPrefix(l, "version = "):
-			version = unquote(l)
-		case strings.HasPrefix(l, "source = "):
-			src = unquote(l)
-		}
+		lines = append(lines, s.Text())
 	}
 	if err := s.Err(); err != nil {
 		return nil, fmt.Errorf("%s: %w", source, err)
 	}
-	flush()
+	var out []Component
+	for _, p := range cargotoml.Lock(lines) {
+		if strings.HasPrefix(p.Source, "registry+") {
+			out = append(out, Component{osv.EcoCrates, p.Name, p.Version, source})
+		}
+	}
 	return out, nil
 }
 
@@ -197,11 +183,21 @@ func isManifest(name string) bool {
 	return strings.Contains(name, "requirements") && strings.HasSuffix(name, ".txt")
 }
 
-// Discover lists the lock data under root, relative and sorted.
-func Discover(root string) ([]string, error) {
-	var out []string
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+// Discover lists the lock data under root, relative and sorted. A directory
+// below root that cannot be read for lack of permission is not walked; it is
+// returned in unread (relative, sorted) so the caller can say what it did not
+// see. Any other error, and an unreadable root, stops the walk.
+func Discover(root string) (paths, unread []string, err error) {
+	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
+			if p != root && d != nil && d.IsDir() && errors.Is(err, fs.ErrPermission) {
+				rel, rerr := filepath.Rel(root, p)
+				if rerr != nil {
+					return rerr
+				}
+				unread = append(unread, rel)
+				return filepath.SkipDir
+			}
 			return err
 		}
 		if d.IsDir() {
@@ -215,26 +211,29 @@ func Discover(root string) ([]string, error) {
 			if err != nil {
 				return err
 			}
-			out = append(out, rel)
+			paths = append(paths, rel)
 		}
 		return nil
 	})
-	sort.Strings(out)
-	return out, err
+	sort.Strings(paths)
+	sort.Strings(unread)
+	return paths, unread, err
 }
 
 // ScanTree reads everything Discover finds under root. Components are unique
-// by ecosystem, name and version, keeping the first source, sorted.
-func ScanTree(root string) (comps []Component, unpinned []string, err error) {
-	paths, err := Discover(root)
+// by ecosystem, name and version, keeping the first source, sorted. unread
+// lists the directories Discover could not read (none of their lock data is
+// in comps).
+func ScanTree(root string) (comps []Component, unpinned, unread []string, err error) {
+	paths, unread, err := Discover(root)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	seen := map[[3]string]bool{}
 	for _, rel := range paths {
 		got, un, err := readFile(filepath.Join(root, rel), rel)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		unpinned = append(unpinned, un...)
 		for _, c := range got {
@@ -255,7 +254,7 @@ func ScanTree(root string) (comps []Component, unpinned []string, err error) {
 		}
 		return a.Version < b.Version
 	})
-	return comps, unpinned, nil
+	return comps, unpinned, unread, nil
 }
 
 func readFile(path, rel string) ([]Component, []string, error) {

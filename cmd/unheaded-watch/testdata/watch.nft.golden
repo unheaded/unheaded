@@ -1,0 +1,128 @@
+# Made by `unheaded-watch render` (ADR-153). Do not edit.
+table inet unheaded_watch
+delete table inet unheaded_watch
+table inet unheaded_watch {
+	counter established_in {
+	}
+	counter established_out {
+	}
+	counter invalid_in {
+	}
+	counter invalid_out {
+	}
+	counter decoy_in {
+	}
+	counter peer_in {
+	}
+	counter peer_out {
+	}
+	counter probe_in {
+	}
+	counter unexpected_in {
+	}
+	counter unexpected_out {
+	}
+	counter profile_dns_out {
+	}
+	counter profile_ntp_out {
+	}
+	counter profile_neighbors_out {
+	}
+	counter profile_kev_out {
+	}
+	counter profile_canonical_out {
+	}
+	counter window_apt_out {
+	}
+	counter window_fwupd_out {
+	}
+	set window_apt_v4 {
+		type ipv4_addr . inet_proto . inet_service
+		flags interval,timeout
+	}
+	set window_apt_v6 {
+		type ipv6_addr . inet_proto . inet_service
+		flags interval,timeout
+	}
+	set window_fwupd_v4 {
+		type ipv4_addr . inet_proto . inet_service
+		flags interval,timeout
+	}
+	set window_fwupd_v6 {
+		type ipv6_addr . inet_proto . inet_service
+		flags interval,timeout
+	}
+	chain input {
+		type filter hook input priority filter + 10; policy accept;
+		iif "lo" return
+		ct state established,related counter name established_in return
+		ct state invalid counter name invalid_in return
+		meta l4proto tcp ct original proto-dst { 23, 80, 445, 2222, 3389, 5432, 6379, 8080 } counter name decoy_in return
+		ip saddr 192.168.13.2 tcp dport { 22, 179, 9100, 9110, 16671, 16699, 17000, 18000, 18001, 19001, 19002, 19003, 19012, 19100, 19120, 19150, 20000, 20001 } counter name peer_in return
+		ip saddr 192.168.13.2 udp dport { 3784, 4784, 51820 } counter name peer_in return
+		ip saddr 192.168.13.2 meta l4proto { icmp, ipv6-icmp } counter name peer_in return
+		ip6 saddr fd00:dead:beef::1 tcp dport { 22, 179, 9100, 9110, 16671, 16699, 17000, 18000, 18001, 19001, 19002, 19003, 19012, 19100, 19120, 19150, 20000, 20001 } counter name peer_in return
+		ip6 saddr fd00:dead:beef::1 udp dport { 3784, 4784 } counter name peer_in return
+		ip6 saddr fd00:dead:beef::1 meta l4proto { icmp, ipv6-icmp } counter name peer_in return
+		ip6 saddr fe80::/10 tcp dport { 179 } counter name peer_in return
+		ip6 saddr fe80::/10 udp dport { 3784 } counter name peer_in return
+		ip6 saddr fe80::/10 meta l4proto { icmp, ipv6-icmp } counter name peer_in return
+		ip saddr 192.168.13.2 limit rate 10/minute log prefix "unheaded-watch: probe_in "
+		ip saddr 192.168.13.2 counter name probe_in return
+		ip6 saddr fd00:dead:beef::1 limit rate 10/minute log prefix "unheaded-watch: probe_in "
+		ip6 saddr fd00:dead:beef::1 counter name probe_in return
+		ip6 saddr fe80::/10 limit rate 10/minute log prefix "unheaded-watch: probe_in "
+		ip6 saddr fe80::/10 counter name probe_in return
+		limit rate 10/minute log prefix "unheaded-watch: unexpected_in "
+		counter name unexpected_in return
+	}
+	chain output {
+		type filter hook output priority filter + 10; policy accept;
+		oif "lo" return
+		ct state established,related counter name established_out return
+		ct state invalid counter name invalid_out return
+		ip daddr 192.168.13.2 counter name peer_out return
+		ip6 daddr fd00:dead:beef::1 counter name peer_out return
+		ip6 daddr fe80::/10 counter name peer_out return
+		ip daddr 10.10.20.252 udp dport { 53 } limit rate 10/minute log prefix "unheaded-watch: profile_dns_out " flags skuid
+		ip daddr 10.10.20.252 udp dport { 53 } counter name profile_dns_out return
+		ip daddr 1.1.1.1 udp dport { 53 } limit rate 10/minute log prefix "unheaded-watch: profile_dns_out " flags skuid
+		ip daddr 1.1.1.1 udp dport { 53 } counter name profile_dns_out return
+		ip daddr 8.8.8.8 udp dport { 53 } limit rate 10/minute log prefix "unheaded-watch: profile_dns_out " flags skuid
+		ip daddr 8.8.8.8 udp dport { 53 } counter name profile_dns_out return
+		ip daddr 10.10.20.252 tcp dport { 53 } limit rate 10/minute log prefix "unheaded-watch: profile_dns_out " flags skuid
+		ip daddr 10.10.20.252 tcp dport { 53 } counter name profile_dns_out return
+		ip daddr 1.1.1.1 tcp dport { 53 } limit rate 10/minute log prefix "unheaded-watch: profile_dns_out " flags skuid
+		ip daddr 1.1.1.1 tcp dport { 53 } counter name profile_dns_out return
+		ip daddr 8.8.8.8 tcp dport { 53 } limit rate 10/minute log prefix "unheaded-watch: profile_dns_out " flags skuid
+		ip daddr 8.8.8.8 tcp dport { 53 } counter name profile_dns_out return
+		udp dport { 123 } limit rate 10/minute log prefix "unheaded-watch: profile_ntp_out " flags skuid
+		udp dport { 123 } counter name profile_ntp_out return
+		tcp dport { 4460 } limit rate 10/minute log prefix "unheaded-watch: profile_ntp_out " flags skuid
+		tcp dport { 4460 } counter name profile_ntp_out return
+		ip6 daddr ff02::/16 meta l4proto { icmp, ipv6-icmp } limit rate 10/minute log prefix "unheaded-watch: profile_neighbors_out " flags skuid
+		ip6 daddr ff02::/16 meta l4proto { icmp, ipv6-icmp } counter name profile_neighbors_out return
+		meta skuid { "unheaded-kev-poller" } tcp dport { 443 } limit rate 10/minute log prefix "unheaded-watch: profile_kev_out " flags skuid
+		meta skuid { "unheaded-kev-poller" } tcp dport { 443 } counter name profile_kev_out return
+		ip daddr 185.125.188.0/22 tcp dport { 80, 443 } limit rate 10/minute log prefix "unheaded-watch: profile_canonical_out " flags skuid
+		ip daddr 185.125.188.0/22 tcp dport { 80, 443 } counter name profile_canonical_out return
+		ip daddr 91.189.88.0/21 tcp dport { 80, 443 } limit rate 10/minute log prefix "unheaded-watch: profile_canonical_out " flags skuid
+		ip daddr 91.189.88.0/21 tcp dport { 80, 443 } counter name profile_canonical_out return
+		ip6 daddr 2001:67c:1360::/48 tcp dport { 80, 443 } limit rate 10/minute log prefix "unheaded-watch: profile_canonical_out " flags skuid
+		ip6 daddr 2001:67c:1360::/48 tcp dport { 80, 443 } counter name profile_canonical_out return
+		ip6 daddr 2001:67c:1560::/46 tcp dport { 80, 443 } limit rate 10/minute log prefix "unheaded-watch: profile_canonical_out " flags skuid
+		ip6 daddr 2001:67c:1560::/46 tcp dport { 80, 443 } counter name profile_canonical_out return
+		ip6 daddr 2620:2d:4000::/44 tcp dport { 80, 443 } limit rate 10/minute log prefix "unheaded-watch: profile_canonical_out " flags skuid
+		ip6 daddr 2620:2d:4000::/44 tcp dport { 80, 443 } counter name profile_canonical_out return
+		meta skuid { "_apt" } ip daddr . meta l4proto . th dport @window_apt_v4 limit rate 10/minute log prefix "unheaded-watch: window_apt_out " flags skuid
+		meta skuid { "_apt" } ip daddr . meta l4proto . th dport @window_apt_v4 counter name window_apt_out return
+		meta skuid { "_apt" } ip6 daddr . meta l4proto . th dport @window_apt_v6 limit rate 10/minute log prefix "unheaded-watch: window_apt_out " flags skuid
+		meta skuid { "_apt" } ip6 daddr . meta l4proto . th dport @window_apt_v6 counter name window_apt_out return
+		ip daddr . meta l4proto . th dport @window_fwupd_v4 limit rate 10/minute log prefix "unheaded-watch: window_fwupd_out " flags skuid
+		ip daddr . meta l4proto . th dport @window_fwupd_v4 counter name window_fwupd_out return
+		ip6 daddr . meta l4proto . th dport @window_fwupd_v6 limit rate 10/minute log prefix "unheaded-watch: window_fwupd_out " flags skuid
+		ip6 daddr . meta l4proto . th dport @window_fwupd_v6 counter name window_fwupd_out return
+		limit rate 10/minute log prefix "unheaded-watch: unexpected_out " flags skuid
+		counter name unexpected_out return
+	}
+}

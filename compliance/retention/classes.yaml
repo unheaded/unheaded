@@ -12,10 +12,14 @@
 #                    age 033's trigger sets)
 #   archive-purge    copy each row, redacted, into retention_archive, then
 #                    delete it
+#   blank-function   keep each row and empty its payload column through the
+#                    table's own function (zhen_pending_confirmations: 057's
+#                    zhen_confirm_blank(); at least one day, decided rows
+#                    only)
 #   partition-check  never deletes: measures ERDA 5.4's trigger (1 M rows,
 #                    1 GB, or 90 days before the oldest row reaches
 #                    online_days) and records it
-# hold: true suspends a class's deletes (legal hold, policy §4.2).
+# hold: true suspends a class's deletes or blanks (legal hold, policy §4.2).
 #
 # ratified: false means the job dry-runs only; a live run is refused until
 # Stevie ratifies the ages (E-C) and this says true.
@@ -34,6 +38,12 @@ classes:
     action: purge-function
     online_days: 180
 
+  # Stevie's ruling 2026-11-24 (ask 27): seven days.
+  - name: zhen-confirmations
+    table: zhen_pending_confirmations
+    action: blank-function
+    online_days: 7
+
   - name: kanban-soft-deleted
     table: kanban_tasks
     action: archive-purge
@@ -49,10 +59,12 @@ classes:
     action: partition-check
     online_days: 90
 
+  # Stevie 2026-11-26: as long as the longest framework asks, at least five
+  # years (HIPAA's six, policy §0). About 5 rows a day.
   - name: service-health-transitions
     table: service_health_transitions
     action: partition-check
-    online_days: 90
+    online_days: 2190
 
   - name: audit-events
     table: audit_events

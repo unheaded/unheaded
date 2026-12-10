@@ -1,0 +1,1180 @@
+{
+ "rubric": "2026-11-15",
+ "recs": {
+  "Go_github.com-gorilla-websocket": {
+   "verdict": "replace",
+   "tier": "T3",
+   "reason": "Low priority. RFC 6455 framing is a contained ADR; net/http already does the upgrade handshake."
+  },
+  "Go_github.com-rs-zerolog": {
+   "verdict": "replace",
+   "tier": "T3",
+   "reason": "It passes the gates, but stdlib `log/slog` (Go 1.21+) writes structured JSON with no dependency. Native-first says migrate. Low priority."
+  },
+  "Go_golang.org-x-sys": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "Go team, go.googlesource.com. Syscalls the stdlib does not expose; cilium/ebpf needs it."
+  },
+  "Go_golang.org-x-text": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "Go team. Check the call sites: if it backs only one helper, drop it."
+  },
+  "Go_google.golang.org-grpc": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "Google gRPC team. gRPC is a stated protocol choice."
+  },
+  "Go_google.golang.org-protobuf": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "Go team. Required by gRPC."
+  },
+  "Go_gopkg.in-yaml.v3": {
+   "verdict": "replace",
+   "tier": "T3",
+   "reason": "Upstream archived 2025-04-01. Swap the import to `go.yaml.in/yaml/v3` (YAML org, same API). Verify the fork first."
+  },
+  "Go_github.com-cilium-ebpf": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Cilium project (CNCF), maintainers from several companies. Core to the eBPF plan."
+  },
+  "Go_golang.org-x-crypto": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "Go crypto team. Crypto exception."
+  },
+  "Go_github.com-google-uuid": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Zero deps, Google-owned; matches your stated exception."
+  },
+  "Go_modernc.org-sqlite": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Pure-Go SQLite, no cgo, active releases. One primary maintainer: re-check yearly."
+  },
+  "Go_golang.org-x-time": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "Go team. Small, needed for rate.Limiter."
+  },
+  "Go_github.com-BurntSushi-toml": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "One config format (YAML) is enough."
+  },
+  "Go_github.com-yuin-goldmark": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Single author. Render the wiki at build time or serve plain text."
+  },
+  "Go_github.com-cloudflare-circl": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Cloudflare research crypto team; PQ primitives. Crypto exception."
+  },
+  "Go_github.com-unheaded-doomgeneric": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Go.mod reaches outside the repo, so the build is not reproducible."
+  },
+  "Go_github.com-lib-pq": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Reassessed 2026-11-15: the v1.12.x pin shows releases after the 2023 lull. Open: deeper audit (unheaded-inquisitor) before locking."
+  },
+  "Go_github.com-anthropics-anthropic-sdk-go": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Official client for the API it calls. Option later: plain net/http calls to the Messages API."
+  },
+  "Rust_aya": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Aya-rs org, several maintainers. Core of Rust eBPF loading."
+  },
+  "Rust_aya-ebpf": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Same project as aya; needed for the kernel side."
+  },
+  "Rust_tokio": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Tokio-rs org, broad multi-company backing. Base of quinn, tonic and hyper."
+  },
+  "Rust_anyhow": {
+   "verdict": "replace",
+   "tier": "T4",
+   "reason": "`Box<dyn Error>` plus our own error enums covers this. Short ADR. Low priority."
+  },
+  "Rust_thiserror": {
+   "verdict": "replace",
+   "tier": "T4",
+   "reason": "Writing `impl Error` by hand takes a few lines per type. Also three versions are pinned (1/1.0/2)."
+  },
+  "Rust_bytes": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Tokio-rs. Already pulled in by tokio and hyper."
+  },
+  "Rust_clap": {
+   "verdict": "replace",
+   "tier": "T3",
+   "reason": "Well maintained, but large. If our flag sets are simple, `std::env::args` covers them. Check per binary."
+  },
+  "Rust_crossbeam": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Std mpsc (crossbeam-based since 1.67) and `std::thread::scope` cover the common uses."
+  },
+  "Rust_flate2": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "Rust-lang org. Writing our own deflate is not a short ADR."
+  },
+  "Rust_hostname": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "`libc::gethostname` or reading /proc/sys/kernel/hostname. Old 0.3 pin."
+  },
+  "Rust_http-body-util": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Hyperium; part of the hyper 1.x stack."
+  },
+  "Rust_hyper": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Hyperium. The HTTP stack under axum, reqwest and tonic."
+  },
+  "Rust_hyper-util": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Hyperium; part of the hyper 1.x stack."
+  },
+  "Rust_libc": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "Rust-lang org. Unavoidable for syscalls."
+  },
+  "Rust_memmap2": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Small and widely used. Option: call `libc::mmap` directly."
+  },
+  "Rust_once_cell": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "In std now: `OnceLock` (1.70) and `LazyLock` (1.80)."
+  },
+  "Rust_parking_lot": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Std Mutex is futex-based on Linux now. Use std."
+  },
+  "Rust_pin-project": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Use `std::pin::pin!` or write the projections by hand. Check usage first."
+  },
+  "Rust_prometheus": {
+   "verdict": "replace",
+   "tier": "T3",
+   "reason": "The text exposition format is simple. Write our own exporter; observability is core to us."
+  },
+  "Rust_prost": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Tokio-rs. Protobuf for gRPC."
+  },
+  "Rust_prost-types": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Same project as prost."
+  },
+  "Rust_serde": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Serde-rs. De facto standard; replacing it is not a short ADR."
+  },
+  "Rust_serde_json": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Serde-rs."
+  },
+  "Rust_toml": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Matches your Go cut of BurntSushi/toml. Use one config format."
+  },
+  "Rust_tonic": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Hyperium. gRPC is a stated protocol choice."
+  },
+  "Rust_tonic-build": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Build-time codegen for tonic."
+  },
+  "Rust_tracing": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Tokio-rs. Distributed tracing is on your checklist. Make it the one logging stack."
+  },
+  "Rust_tracing-subscriber": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Tokio-rs; pairs with tracing."
+  },
+  "Rust_regex": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "Rust-lang org."
+  },
+  "Rust_rustls": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Rustls org, ISRG/Prossimo-funded. Crypto exception."
+  },
+  "Rust_tokio-rustls": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Rustls org."
+  },
+  "Rust_fastrand": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Duplicates rand, which you kept."
+  },
+  "Rust_futures-util": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "Rust-lang/futures-rs. Cut it if only StreamExt is used."
+  },
+  "Rust_tokio-tungstenite": {
+   "verdict": "replace",
+   "tier": "T3",
+   "reason": "Same call as gorilla/websocket. Two versions pinned (0.21/0.24)."
+  },
+  "Rust_ctrlc": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "`tokio::signal` covers it."
+  },
+  "Rust_env_logger": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Duplicates tracing-subscriber. Use one logging stack."
+  },
+  "Rust_log": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Duplicates tracing. Use one logging stack."
+  },
+  "Rust_goblin": {
+   "verdict": "replace",
+   "tier": "T3",
+   "reason": "We only read RV32 ELF. A minimal parser is a short ADR. Two versions pinned."
+  },
+  "Rust_ureq": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Duplicates reqwest. Keep one HTTP client."
+  },
+  "Rust_libfuzzer-sys": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "Rust-fuzz org on LLVM libFuzzer. Dev only."
+  },
+  "Rust_aes-gcm": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "RustCrypto. Option: consolidate on aws-lc-rs, which also does AES-GCM."
+  },
+  "Rust_axum": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Tokio-rs. If the routes are few, plain hyper is enough."
+  },
+  "Rust_bincode": {
+   "verdict": "replace",
+   "tier": "T4",
+   "reason": "Upstream maintainers stepped away in 2025 (verify RUSTSEC). We already have protobuf, or we can define our own fixed layout."
+  },
+  "Rust_blake3": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "BLAKE3 authors' team. Crypto exception."
+  },
+  "Rust_byteorder": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Std `to_le_bytes`/`from_be_bytes` cover it."
+  },
+  "Rust_chrono": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "If we only need timestamps, `std::time` plus our own RFC 3339 formatter covers it."
+  },
+  "Rust_criterion": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Dev only. criterion-rs org."
+  },
+  "Rust_hex": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "About ten lines of our own code."
+  },
+  "Rust_hkdf": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "RustCrypto. Crypto exception."
+  },
+  "Rust_pqcrypto-traits": {
+   "verdict": "replace",
+   "tier": "T3",
+   "reason": "Consolidate PQ on aws-lc-rs (AWS crypto team, FIPS-validated)."
+  },
+  "Rust_proptest": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Dev only. proptest-rs org."
+  },
+  "Rust_quinn": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Quinn-rs, several maintainers. QUIC is a stated choice."
+  },
+  "Rust_rand": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Rust-random org."
+  },
+  "Rust_ring": {
+   "verdict": "cut",
+   "tier": "T3",
+   "reason": "Commit a0662247 dropped it for aws-lc-rs. If `cargo tree -i ring` shows nothing needs it, cut it."
+  },
+  "Rust_sha2": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "RustCrypto."
+  },
+  "Rust_sled": {
+   "verdict": "replace",
+   "tier": "T3",
+   "reason": "Last stable release 0.34.7 (2021); 1.0 is alpha-only. Move to the Well or SQLite."
+  },
+  "Rust_tempfile": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Small; dev and test use."
+  },
+  "Rust_tokio-stream": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "No change."
+  },
+  "Rust_x25519-dalek": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Dalek-cryptography. Crypto exception."
+  },
+  "Rust_zeroize": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "RustCrypto. Secret hygiene."
+  },
+  "Rust_half": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "F16 for GGUF. Small. Replace once Rust has a stable f16."
+  },
+  "Rust_pqcrypto-mldsa": {
+   "verdict": "replace",
+   "tier": "T3",
+   "reason": "Consolidate on aws-lc-rs. Verify ML-DSA is in our pinned version."
+  },
+  "Rust_pqcrypto-mlkem": {
+   "verdict": "replace",
+   "tier": "T3",
+   "reason": "Aws-lc-rs already negotiates X25519MLKEM768 (commit a0662247)."
+  },
+  "Rust_reqwest": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Built on hyper, which we keep. Make it the one HTTP client."
+  },
+  "Rust_arbitrary": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "Rust-fuzz. Dev only."
+  },
+  "Rust_aws-lc-rs": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "AWS crypto team, FIPS 140-3. Make it the crypto anchor."
+  },
+  "Rust_base64": {
+   "verdict": "replace",
+   "tier": "T4",
+   "reason": "Encoding is about 60 lines. Low priority."
+  },
+  "Python_anthropic_raft-requirements.txt": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Official client. Option: urllib.request."
+  },
+  "Python_datasets_raft-requirements.txt": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Hugging Face. Keep only while raft is live."
+  },
+  "Python_faiss-cpu_raft-requirements.txt": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Meta FAIR research. Keep only while raft is live."
+  },
+  "Python_Flask_raft-requirements.txt": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Pallets project."
+  },
+  "Python_langchain-text-splitters_raft-requirements.txt": {
+   "verdict": "replace",
+   "tier": "T4",
+   "reason": "Text chunking is a short ADR, and langchain churns a lot."
+  },
+  "Python_numpy_raft-requirements.txt": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "NumFOCUS, university-backed. Unify the pin (2.4.3 here, 2.5.4 in notebooks)."
+  },
+  "Python_peft_raft-requirements.txt": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Hugging Face. Keep only while raft is live."
+  },
+  "Python_psycopg2-binary_raft-requirements.txt": {
+   "verdict": "replace",
+   "tier": "T3",
+   "reason": "Move to psycopg 3. psycopg's own docs advise against the -binary wheel in production."
+  },
+  "Python_pytest_raft-requirements.txt": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Pytest-dev. Unify the pin with CI (9.0.3 here, 9.1.1 in CI)."
+  },
+  "Python_PyYAML_raft-requirements.txt": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "YAML org."
+  },
+  "Python_requests_raft-requirements.txt": {
+   "verdict": "replace",
+   "tier": "T4",
+   "reason": "Stdlib `urllib.request`. Native first."
+  },
+  "Python_sentence-transformers_raft-requirements.txt": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Started at a university lab (UKP, TU Darmstadt), now maintained by Hugging Face. Keep only while raft is live."
+  },
+  "Python_torch_raft-requirements.txt": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "PyTorch Foundation (Linux Foundation)."
+  },
+  "Python_transformers_raft-requirements.txt": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Hugging Face. Keep only while raft is live."
+  },
+  "Python_trl_raft-requirements.txt": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Hugging Face. Keep only while raft is live."
+  },
+  "Python_bandit_.github-ci-python-requirements.in": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "PyCQA."
+  },
+  "Python_certifi_.github-ci-python-requirements.in": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "No import found. It arrives transitively where needed."
+  },
+  "Python_jsonschema_.github-ci-python-requirements.in": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "No import found. Verify that no CI step calls it."
+  },
+  "Python_pip-audit_.github-ci-python-requirements.in": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "PyPA with Trail of Bits."
+  },
+  "Python_pyyaml_.github-ci-python-requirements.in": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "YAML org."
+  },
+  "Python_ruff_.github-ci-python-requirements.in": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Astral; very active."
+  },
+  "Python_yamllint_.github-ci-python-requirements.in": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Small, steady maintainer. Re-check release age yearly."
+  },
+  "Python_pytest_.github-ci-python-requirements.in": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Pytest-dev."
+  },
+  "Python_Pygments_raft-requirements.txt": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Long-lived project, Sphinx lineage."
+  },
+  "Python_ansible-core_.github-ci-python-requirements.in": {
+   "verdict": "cut",
+   "tier": "T2",
+   "reason": "Red Hat backs it, but no import was found. Cut unless a CI step runs playbooks (verify)."
+  },
+  "Python_beautifulsoup4_tomb-grimoire-rag-requirements.in": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Tomb/ is an archive. Cut with it."
+  },
+  "Python_chromadb_tomb-grimoire-rag-requirements.in": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Tomb/ is an archive."
+  },
+  "Python_markdown_tomb-grimoire-rag-requirements.in": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Tomb/ is an archive."
+  },
+  "Python_pyyaml_tomb-grimoire-rag-requirements.in": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Tomb/ is an archive."
+  },
+  "Python_sentence-transformers_tomb-grimoire-rag-requirements.in": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Tomb/ is an archive; old 2.7 pin."
+  },
+  "Python_tokenizers_tomb-grimoire-rag-requirements.in": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Tomb/ is an archive."
+  },
+  "Python_torch_tomb-grimoire-rag-requirements.in": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Tomb/ is an archive."
+  },
+  "Python_tqdm_tomb-grimoire-rag-requirements.in": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Tomb/ is an archive."
+  },
+  "Python_transformers_tomb-grimoire-rag-requirements.in": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Tomb/ is an archive."
+  },
+  "Python_jupyter_notebooks-requirements.in": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Project Jupyter (NumFOCUS, university roots). Keep only if the notebooks are live."
+  },
+  "Python_jupyterlab_notebooks-requirements.in": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Project Jupyter."
+  },
+  "Python_matplotlib_notebooks-requirements.in": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "NumFOCUS."
+  },
+  "Python_nbformat_notebooks-requirements.in": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Comes with jupyter; no import found."
+  },
+  "Python_numpy_notebooks-requirements.in": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "NumFOCUS."
+  },
+  "Python_pandas_notebooks-requirements.in": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "NumFOCUS."
+  },
+  "Python_plotly_notebooks-requirements.in": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "No import found; matplotlib covers it."
+  },
+  "Python_prometheus-api-client_notebooks-requirements.in": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "No import found; the HTTP API is one urllib call."
+  },
+  "Python_psutil_notebooks-requirements.in": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "No import found."
+  },
+  "Python_scipy_notebooks-requirements.in": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "NumFOCUS, university-backed."
+  },
+  "Python_seaborn_notebooks-requirements.in": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "No import found."
+  },
+  "Browser_Google-Fonts": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Use system fonts or self-host. Every page view calls Google."
+  },
+  "Browser_xlsx-SheetJS": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Fetched from a vendor CDN. Export CSV instead."
+  },
+  "Browser_xterm": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Xterm.js (VS Code terminal team). Vendor a pinned copy with SRI; the package moved to `@xterm/xterm`."
+  },
+  "Browser_xterm-addon-fit": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Same project. Vendor it with xterm."
+  },
+  "GitHub_actions-cache": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "GitHub official. Pin by SHA."
+  },
+  "GitHub_actions-checkout": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "GitHub official. Pin by SHA."
+  },
+  "GitHub_actions-setup-go": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "GitHub official. Pin by SHA."
+  },
+  "GitHub_dtolnay-rust-toolchain": {
+   "verdict": "replace",
+   "tier": "T4",
+   "reason": "Third-party action. A `rustup` run step does the same thing."
+  },
+  "GitHub_golangci-golangci-lint-action": {
+   "verdict": "replace",
+   "tier": "T4",
+   "reason": "Run the pinned golangci-lint binary we already script."
+  },
+  "GitHub_actions-download-artifact": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "GitHub official. Pin by SHA."
+  },
+  "GitHub_actions-upload-artifact": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "GitHub official. Pin by SHA."
+  },
+  "GitHub_docker-build-push-action": {
+   "verdict": "replace",
+   "tier": "T3",
+   "reason": "A `docker buildx build --push` run step does the same thing."
+  },
+  "GitHub_docker-login-action": {
+   "verdict": "replace",
+   "tier": "T3",
+   "reason": "A `docker login --password-stdin` run step does the same thing."
+  },
+  "GitHub_docker-metadata-action": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Tags are one shell line from GITHUB_SHA and GITHUB_REF."
+  },
+  "GitHub_docker-setup-buildx-action": {
+   "verdict": "replace",
+   "tier": "T3",
+   "reason": "A `docker buildx create --use` run step does the same thing."
+  },
+  "GitHub_github-codeql-action-upload-sarif": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "GitHub official."
+  },
+  "GitHub_softprops-action-gh-release": {
+   "verdict": "replace",
+   "tier": "T4",
+   "reason": "`gh release create` (GitHub official CLI, preinstalled on runners)."
+  },
+  "GitHub_aquasecurity-trivy-action": {
+   "verdict": "cut",
+   "tier": "T3",
+   "reason": "Trivy is already marked for replacement."
+  },
+  "GitHub_anchore-sbom-action": {
+   "verdict": "replace",
+   "tier": "T3",
+   "reason": "We already script pinned syft. Call it directly."
+  },
+  "GitHub_anchore-scan-action": {
+   "verdict": "replace",
+   "tier": "T3",
+   "reason": "We already script pinned grype. Call it directly."
+  },
+  "GitHub_gruntwork-io-terragrunt-action": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Single vendor. Plain OpenTofu covers it unless we use terragrunt features."
+  },
+  "GitHub_opentofu-setup-opentofu": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "OpenTofu (Linux Foundation). Pin by SHA."
+  },
+  "GitHub_actions-setup-python": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "GitHub official. Pin by SHA."
+  },
+  "GitHub_actions-attest-build-provenance": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "GitHub official; SLSA provenance."
+  },
+  "GitHub_github-codeql-action-analyze": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "GitHub official."
+  },
+  "GitHub_github-codeql-action-init": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "GitHub official."
+  },
+  "GitHub_ossf-scorecard-action": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "OpenSSF (Linux Foundation)."
+  },
+  "Container_alpine": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Community distro. Pin by digest."
+  },
+  "Container_golang": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "Docker official image of the Go toolchain. Pin by digest."
+  },
+  "Container_grafana-grafana": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Grafana Labs. Unify the three versions; the extra stacks are probably dead."
+  },
+  "Container_clickhouse-clickhouse-server": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "ClickHouse Inc. Keep only if it is the log store; otherwise cut."
+  },
+  "Container_coredns-coredns": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "CNCF graduated."
+  },
+  "Container_timberio-vector": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Datadog-backed. Make it the one log shipper; the 0.43 pin is old."
+  },
+  "Container_traefik": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "HAProxy and nginx are already present. One proxy per role."
+  },
+  "Container_victoriametrics-victoria-metrics": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Single vendor. Pick it or Prometheus, not both."
+  },
+  "Container_ghcr.io-huggingface-text-embeddings-inference": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Came in with the pre-written swarm artifacts."
+  },
+  "Container_ghcr.io-open-webui-open-webui": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Floating `main` tag; pre-written artifact."
+  },
+  "Container_prom-prometheus": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "CNCF graduated; fits the rubric better than VM. Unify the 2.x/3.x pins."
+  },
+  "Container_qdrant-qdrant": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Pre-written artifact. If we need vectors, pgvector in the Well."
+  },
+  "Container_vllm-vllm-openai": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Floating tag. llama-server is what actually runs."
+  },
+  "Container_debian": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "Debian project: volunteer, multi-org governance. The model fit."
+  },
+  "Container_gcr.io-distroless-static-debian12": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "Google distroless. Pin by digest."
+  },
+  "Container_grafana-loki": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Grafana Labs. Unify the 2.x/3.x pins, or let ClickHouse hold the logs."
+  },
+  "Container_grafana-promtail": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Deprecated by Grafana in favor of Alloy (verify). Vector already ships logs."
+  },
+  "Container_lscr.io-linuxserver-wireguard": {
+   "verdict": "replace",
+   "tier": "T4",
+   "reason": "WireGuard is in the kernel. Use wireguard-tools from the distro base image."
+  },
+  "Container_prom-alertmanager": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Prometheus project, CNCF."
+  },
+  "Container_prom-node-exporter": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Prometheus project. Unify the pins."
+  },
+  "Container_rocm-pytorch": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "AMD official. Keep only while GPU training is live."
+  },
+  "Container_ubuntu": {
+   "verdict": "cut",
+   "tier": "T1",
+   "reason": "Canonical is fine, but consolidate on debian, which is already the main base."
+  },
+  "Container_haproxy": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Long-lived, HAProxy Technologies plus community."
+  },
+  "Container_nginx": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "F5/nginx. Pin by digest."
+  },
+  "Container_postgres": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "PostgreSQL Global Development Group. Unify 16 to 18."
+  },
+  "External_nix": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "NixOS Foundation."
+  },
+  "External_lxc": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Linux Containers project."
+  },
+  "External_bpftool": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "Ships in the kernel tree."
+  },
+  "External_gosec": {
+   "verdict": "cut",
+   "tier": "T3",
+   "reason": "Golangci-lint already runs gosec rules."
+  },
+  "External_vllm": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Llama-server is what actually runs."
+  },
+  "External_birdc": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "BIRD, from CZ.NIC (Czech national registry research)."
+  },
+  "External_vtysh": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "FRRouting (Linux Foundation)."
+  },
+  "External_wg": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "WireGuard, in the kernel tree."
+  },
+  "External_age": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Single expert author, Go crypto background. Crypto exception."
+  },
+  "External_cosign": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Sigstore (OpenSSF/LF)."
+  },
+  "External_docker": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Moby/Docker."
+  },
+  "External_incus": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Linux Containers project. Pick incus or LXD."
+  },
+  "External_node_exporter": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Prometheus project."
+  },
+  "External_ollama": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Mostly tomb/. llama-server is what actually runs."
+  },
+  "External_rsync": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "Samba team, decades old."
+  },
+  "External_vector": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "The one log shipper."
+  },
+  "External_buf": {
+   "verdict": "replace",
+   "tier": "T3",
+   "reason": "Single vendor. Use `protoc` (Google, T1)."
+  },
+  "External_govulncheck": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "Go security team."
+  },
+  "External_helm": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "CNCF graduated."
+  },
+  "External_nerdctl": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Containerd project, CNCF."
+  },
+  "External_jenkins": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "CI runs on GitHub Actions. Cut the runbook."
+  },
+  "External_rocm-smi": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "AMD official."
+  },
+  "External_llama-server": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Ggml-org/llama.cpp; large community. Pin a tag."
+  },
+  "External_kind": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Kubernetes SIG Testing."
+  },
+  "External_golangci-lint": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Active team. Pin the binary by hash."
+  },
+  "External_trivy": {
+   "verdict": "replace",
+   "tier": "T3",
+   "reason": "Already marked for replacement with our own scanner."
+  },
+  "External_gitleaks": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Active. Pin the binary by hash."
+  },
+  "External_hadolint": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Check the release age against the 24-month gate (verify)."
+  },
+  "External_shellcheck": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Over 10 years old, in every distro."
+  },
+  "External_pip-audit": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "PyPA with Trail of Bits."
+  },
+  "External_grype": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Anchore. Keep until our scanner replaces it."
+  },
+  "External_kubeconform": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Mostly one author. Check the release age."
+  },
+  "External_oxlint": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Oxc project, active."
+  },
+  "External_syft": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Anchore. SBOM until we build our own."
+  },
+  "Foreign_xv6-riscv-MIT": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Kernel already replaced in Phase 2.4. Delete the vendored tree and its script."
+  },
+  "Foreign_Doom-id-Software-GPL-2.0-via-doomgeneric": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Matches your doomgeneric cut. The build reaches outside the repo."
+  },
+  "Foreign_IETF-RFC-texts": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "IETF Trust reference copies."
+  },
+  "Foreign_ScanCode-output": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Evidence output (AboutCode). Regenerate on release."
+  },
+  "Foreign_llama.cpp-checkout": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Untracked. Pin a tag and record it."
+  },
+  "Outside_Anthropic-API": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Behind the Champion gate."
+  },
+  "Outside_CISA-KEV-feed-www.cisa.gov": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "US government source of record."
+  },
+  "Outside_GitHub-GitHub-API": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Our host."
+  },
+  "Outside_Go-module-proxy-checksum-DB-proxy.golang.org-sum.golang.org": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "This is gate 3: a transparency log over go.googlesource.com and every module."
+  },
+  "Outside_LXD-Ubuntu-image-servers-images.lxd.canonical.com-cloud-images.ubuntu.com": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "Canonical. Verify image signatures."
+  },
+  "Outside_Container-registries-Docker-Hub-gcr.io-ghcr.io-lscr.io": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Pin every image by digest. Drop lscr.io along with the wireguard image."
+  },
+  "Outside_CDNs-cdn.jsdelivr.net-cdn.sheetjs.com-Google-Fonts": {
+   "verdict": "cut",
+   "tier": "T4",
+   "reason": "Vendor or drop every browser asset. No runtime CDN."
+  },
+  "Outside_Hugging-Face-model-hub": {
+   "verdict": "keep",
+   "tier": "T3",
+   "reason": "Only while raft is live. Pin model revisions by commit hash."
+  },
+  "Outside_-auth.unheaded.dev": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "Ours. Confirm we hold the registration."
+  },
+  "Dockerfile_OPNsense": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "Deciso plus community, BSD. The image path is missing on west: fix it or cut. Pick one firewall."
+  },
+  "Dockerfile_IPFire": {
+   "verdict": "cut",
+   "tier": "T3",
+   "reason": "Duplicates OPNsense, and its image path is missing on west."
+  },
+  "Dockerfile_FRR": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "FRRouting (Linux Foundation). Build from a pinned release tarball, not ~/tmp."
+  },
+  "Dockerfile_BIRD": {
+   "verdict": "keep",
+   "tier": "T2",
+   "reason": "CZ.NIC. Build from a pinned release, not ~/tmp."
+  },
+  "Dockerfile_QEMU": {
+   "verdict": "keep",
+   "tier": "T1",
+   "reason": "QEMU project. Pin the apt version."
+  }
+ }
+}

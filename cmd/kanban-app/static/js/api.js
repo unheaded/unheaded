@@ -11,7 +11,7 @@ const API = (function() {
 
     // Configuration
     const CONFIG = {
-        baseUrl: '/api/v1',
+        baseUrl: 'api/v1',
         timeout: 30000, // 30 seconds
         retryAttempts: 3,
         retryDelay: 1000
@@ -48,7 +48,7 @@ const API = (function() {
      * @returns {string}
      */
     function buildUrl(endpoint, params = {}) {
-        const url = new URL(CONFIG.baseUrl + endpoint, window.location.origin);
+        const url = new URL(CONFIG.baseUrl + endpoint, document.baseURI);
         Object.keys(params).forEach(key => {
             if (params[key] !== undefined && params[key] !== null) {
                 url.searchParams.append(key, params[key]);

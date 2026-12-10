@@ -133,6 +133,32 @@ func TestConfirmCmd_ApproveRunsOnceAndOnlyOnce(t *testing.T) {
 	}
 }
 
+// Retention empties a decided row's call (migration 057). show says so and
+// gives the hash; it does not describe an empty write.
+func TestConfirmCmd_ShowBlanked(t *testing.T) {
+	root := t.TempDir()
+	r := queued(t, root, "a.txt", "secret body", time.Hour)
+	r.Status, r.Call = "executed", json.RawMessage(`{}`)
+	st := &memStore{rows: map[string]*claudebridge.QueuedCall{testID: r}}
+	var out, errb bytes.Buffer
+	if code := confirmShow(context.Background(), st, testID, &out, &errb); code != 0 {
+		t.Fatalf("code %d: %s", code, errb.String())
+	}
+	if !strings.Contains(out.String(), "blanked by retention") || !strings.Contains(out.String(), r.CallSHA256) {
+		t.Fatalf("%s", out.String())
+	}
+	if strings.Contains(out.String(), "+++") || strings.Contains(out.String(), "diff") {
+		t.Fatalf("described an empty call: %s", out.String())
+	}
+	// A pending row with an empty call is not blanked: it takes the usual path.
+	r.Status = "pending"
+	out.Reset()
+	_ = confirmShow(context.Background(), st, testID, &out, &errb)
+	if strings.Contains(out.String(), "blanked by retention") {
+		t.Fatal("a pending row is never blanked")
+	}
+}
+
 func TestConfirmCmd_ExpiredRefused(t *testing.T) {
 	root := t.TempDir()
 	m := withStore(t, queued(t, root, "a.txt", "x", -time.Minute))

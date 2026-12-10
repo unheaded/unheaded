@@ -107,8 +107,11 @@ q() { psql_in "$1" -c "$2"; }
 
 TABLES=()
 for m in "${MAP[@]}"; do TABLES+=("${m%%|*}"); done
-want="$(printf '%s\n' "${TABLES[@]}" | sort)"
-list_sql="SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND c.relname LIKE 'zhen\_%' ORDER BY 1"
+# Both sides in byte order: a locale's collation and the database's need not
+# agree on '_' (Ubuntu 26.04's did not: zhen_actions and zhen_action_snapshots
+# swapped, and the lists "differed" by order alone).
+want="$(printf '%s\n' "${TABLES[@]}" | LC_ALL=C sort)"
+list_sql="SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND c.relname LIKE 'zhen\_%' ORDER BY c.relname COLLATE \"C\""
 
 # 1. Preconditions.
 have="$(q unheaded_app "$list_sql")"

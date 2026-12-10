@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"unheaded/pkg/threatfeed/match"
 )
 
 const (
@@ -41,7 +43,7 @@ func TestRunFindsAndOrders(t *testing.T) {
 	if err != nil || code != 0 {
 		t.Fatalf("run = %d, %v", code, err)
 	}
-	var got []Finding
+	var got []match.Finding
 	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
@@ -83,5 +85,38 @@ func TestNoDataIsAnError(t *testing.T) {
 	if _, err := run(config{root: tree(t)}, &out, &errb); err == nil ||
 		!strings.Contains(err.Error(), "--osv-dir is required") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// A record whose range holds a version PEP 440 does not allow (OSV's
+// PYSEC-2025-189 for torch, "2.6.0-cu124") is reported as not compared; the
+// other records of the ecosystem are still matched.
+func TestRangeItCannotCompare(t *testing.T) {
+	dir := t.TempDir()
+	good, err := os.ReadFile(filepath.Join(recordsDir, "FIXTURE-PY-0001.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := `{"id":"BAD-PY-0001","affected":[{"package":{"name":"chroma-fixture","ecosystem":"PyPI"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"2.6.0-cu124"}]}]}]}`
+	for n, b := range map[string][]byte{"FIXTURE-PY-0001.json": good, "BAD-PY-0001.json": []byte(bad)} {
+		if err := os.WriteFile(filepath.Join(dir, n), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out, errb bytes.Buffer
+	code, err := run(config{root: tree(t), osvDir: dir, jsonOut: true}, &out, &errb)
+	if err != nil || code != 0 {
+		t.Fatalf("run = %d, %v: %s", code, err, errb.String())
+	}
+	var got []match.Finding
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].ID != "FIXTURE-PY-0001" {
+		t.Fatalf("findings %+v", got)
+	}
+	if !strings.Contains(errb.String(), "not checked, a range it cannot compare: BAD-PY-0001 against chroma-fixture 1.5.9") ||
+		!strings.Contains(errb.String(), "1 ranges not compared") {
+		t.Fatalf("stderr %q", errb.String())
 	}
 }

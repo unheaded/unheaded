@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Stevie Bellis.
-"""references/timeline.{json,yaml,toml} follow references/timeline.md (S-RESIDUE Steps 42-59, D-26).
+"""references/timeline.{json,yaml} follow references/timeline.md (S-RESIDUE Steps 42-59, D-26).
 
 The three mirrors were kept by hand and fell two entries behind the markdown.
 scripts/timeline-mirrors.py now writes them (--write) and says when they have drifted (--check).
@@ -12,17 +12,16 @@ import pathlib
 import shutil
 import subprocess
 import sys
-import tomllib
 
 import pytest
 import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "timeline-mirrors.py"
-FILES = ["timeline.md", "timeline.json", "timeline.yaml", "timeline.toml"]
+FILES = ["timeline.md", "timeline.json", "timeline.yaml"]
 ANCHOR = "**Completed sub-items:**\n"
 # Characters that have broken a hand-written emitter before: quotes, a backslash,
-# YAML's colon-space and hash, non-ASCII, and TOML's escapes.
+# YAML's colon-space and hash, non-ASCII, a tab.
 NASTY = '**A "quoted" entry: with \\back, #hash, ≥ and → (2026-11-12, `develop`).** It\'s {done}; a\ttab.'
 
 
@@ -51,11 +50,9 @@ def load_all(directory):
         as_json = json.load(fh)
     with open(directory / "timeline.yaml", encoding="utf-8") as fh:
         as_yaml = yaml.safe_load(fh)
-    with open(directory / "timeline.toml", "rb") as fh:
-        as_toml = tomllib.load(fh)
-    for data in (as_json, as_yaml, as_toml):
+    for data in (as_json, as_yaml):
         data["last_updated"] = instant(data["last_updated"])
-    return as_json, as_yaml, as_toml
+    return as_json, as_yaml
 
 
 def add_bullet(directory, text, anchor=ANCHOR):
@@ -124,13 +121,12 @@ def test_a_bullet_under_remaining_is_pending(tree):
         assert (got["name"], got["status"], got["progress"]) == ("A thing still to do", "pending", 0)
 
 
-def test_the_three_mirrors_parse_to_the_same_data(tree):
+def test_the_mirrors_parse_to_the_same_data(tree):
     add_bullet(tree, NASTY)
     assert run(tree, "--write").returncode == 0
-    as_json, as_yaml, as_toml = load_all(tree)
+    as_json, as_yaml = load_all(tree)
     assert as_json == as_yaml
-    assert as_json == as_toml
-    got = next(m for m in as_toml["milestones"] if m["id"] == item_id(NASTY))
+    got = next(m for m in as_yaml["milestones"] if m["id"] == item_id(NASTY))
     assert got["description"] == NASTY
     assert got["name"] == 'A "quoted" entry: with \\back, #hash, ≥ and →'
 
@@ -182,7 +178,7 @@ def test_a_removed_bullet_is_reported_and_leaves_the_mirrors_on_write(tree):
         assert item_id(gone) not in [m["id"] for m in data["milestones"]]
 
 
-@pytest.mark.parametrize("name", ["timeline.yaml", "timeline.toml"])
+@pytest.mark.parametrize("name", ["timeline.yaml"])
 def test_a_hand_edited_mirror_fails_the_check(tree, name):
     path = tree / name
     body = path.read_text(encoding="utf-8")
@@ -194,7 +190,7 @@ def test_a_hand_edited_mirror_fails_the_check(tree, name):
 
 
 def test_a_mirror_that_does_not_parse_fails_the_check(tree):
-    (tree / "timeline.toml").write_text("version = \n", encoding="utf-8")
+    (tree / "timeline.yaml").write_text("version: [\n", encoding="utf-8")
     got = run(tree, "--check")
     assert got.returncode == 1
-    assert "timeline.toml" in got.stdout
+    assert "timeline.yaml" in got.stdout

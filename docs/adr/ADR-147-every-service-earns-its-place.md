@@ -4,7 +4,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 -->
 # ADR-147: Every service earns its place: use, cost, reliability and scale, measured
 
-**Status:** Proposed. The round table reported 2026-11-15 ("The table's answers" below). No plan yet: it waits on Stevie's decisions. No load run, nothing stopped, no host changed.
+**Status:** Accepted (Stevie, 2026-11-24). Plans 1 to 3 of its series are closed and live on west; the rest run in the order of `docs/battle-plans/SPRINT-SERIES-2026-11-15-ADR-147.md`. Previously: Proposed, from the round table of 2026-11-15.
 **Date:** 2026-11-15
 **Related:** ADR-144 (footprint: what each part costs; this ADR continues it), ADR-142 (Wotan speed), ADR-117 (one Grafana), ADR-100 (SLOs), ADR-116 (monitor the monitors), ADR-112 (plan freeze), FND-044, `docs/battle-plans/progress/S-WATCH-TRUE-progress.md`.
 
@@ -430,3 +430,90 @@ What it means for this series (each item belongs to the plan named; none is buil
 
 The journal shows the power cycles were not random: of the 12 boots ended since 10-26, 7 were `sudo reboot` or `sudo poweroff` typed on a terminal, 3 were reboots after a root session, 1 a short power-key press (11-03), 1 the 11-04 memory wedge. Nothing in Unheaded (the chaos controller included), no timer and no unattended-upgrades setting reboots west. Stevie asked that west stay up while Claude Code works: a dev-host guard outside the repo (`~/tmp/west-hold.conf`, `hold=true|false`; a user unit holds a systemd `block` lock while Claude Code or tmux runs; override `sudo systemctl reboot -i`). The table above still stands as a design case: a power cut, a long press of the power button and a hang are not stopped by that lock.
 
+## S-SEE-AND-SURVIVE (2026-11-22)
+
+Plan 1 closed 2026-11-22 (record: `docs/battle-plans/progress/S-SEE-AND-SURVIVE-progress.md`, Phases 12 to 19). Status of this ADR unchanged.
+
+| Row | Before | After |
+|---|---|---|
+| SSV-01 stopped container | 0 rules on a stopped container | host state every 30 s; ContainerStopped fired in 153 s (Drill 1) |
+| SSV-02 memory kill | 0 rules; no per-cgroup series | per-cgroup `memory.events`; MemoryKill fired in 65 s (Drill 2) |
+| SSV-03 mailer | `dry-run` | `send` since 2026-11-22 06:04Z; first digest sent 15:00:07Z |
+| SSV-04 what mails | 8 promotions, 9 routes | 24 promotions, 25 routes; a snooze field per item |
+| SSV-05 run-day caps | one cap | 24 a day and 6 an hour on a listed date (used 2026-11-22) |
+| SSV-06, SSV-07 pressure, swap, heat | 0 rules | loaded, `health: ok` |
+| SSV-08 restarts and failed units | none exported | UnitRestartLoop at 40 restarts (Drill 3); failed oneshots and `.path` units reach UnitFailed |
+| SSV-09 start limits | 27 of 28 units could not trip | 28 of 28; gate proven to fail |
+| SSV-10 watchers | 0 rules on VictoriaMetrics, remote write, huginn, the mailer or Alertmanager | five rules and the `victoria` job |
+| SSV-11 the alert path watched | nothing mailed when it went silent | silent mail 18 min 51 s after Alertmanager stopped, back 74 s after its start (Drill 4) |
+| SSV-12, SSV-13 | read dead series | read the live ones |
+| SSV-14 AIDE | | handed to S-EVIDENCE-RUNS Phase 10 |
+| SSV-15 latency buckets | p50 0.0025 / p99 0.00495 for 13 services (the floor) | from 0.1 ms; wotan p50 0.00018, p99 0.0016 |
+| SSV-16 per-cgroup series | 0 | every cgroup on west |
+| SSV-17 planned stops | spent budget | spend none |
+| SSV-18 ci-develop | four burn alerts firing | recorded, no alert |
+| SSV-19 Wotan SLO text | "both hosts" | "west"; the Well's `slo_definitions` still empty (open) |
+| SSV-20 latency and error SLIs | none | four, tickets, T = 0.005 s |
+| SSV-21, SSV-22 store backups | no ClickHouse or VictoriaMetrics set | nightly sets with restore drills |
+| SSV-23 qa-smoke | 7 passed, 43 failed | 30 passed, 1 failed (the dashboard's 401 on a non-GET `/health`) |
+| SSV-24 vor | 0 request lines | one JSON line per request |
+| SSV-25 nginx | no request time | `rt=` on the apt site |
+| SSV-26, SSV-27 | | handed to plan 8 |
+| SSV-28 `/health` when degraded | | for Stevie |
+
+Drills (2026-11-22, Phase 15): ContainerStopped 153 s, MemoryKill 65 s, UnitRestartLoop within 241 s, pipeline silent 18 min 51 s after the stop and back 74 s after the start.
+
+## Update 2026-11-22 (S-WASTE-OUT closed)
+
+Plan 2 closed 2026-11-22 (record: `docs/battle-plans/progress/S-WASTE-OUT-progress.md`). Deployed 2026-11-21 17:51Z; afters at 1 h, 3 h and 24 h. Status of this ADR unchanged.
+
+| Row | Finding | Before | After (24 h) | Status |
+|---|---|---|---|---|
+| W-01 | Wotan polled for ever | 68.9 GET/s | 0.37 GET/s | done |
+| W-02 | `grpcOK: true` by default | the false claim | the claim is gone; the stream's transport is not shown | missed: half |
+| W-03 | a client per library | 63 members | 104 (Wotan counts per client and topic; nine processes, one client each) | missed: 104 |
+| W-04 | discovery polls nobody reads | 12 pollers | 1 (akira, the reader) | done |
+| W-05 | `alerts.critical` had no publisher | no room | signed, published; one subscriber per client binary | done |
+| W-06 | mirrored trace rooms | 39.3 MB | 26.8 MB (three rooms at a per-room cap) | missed: 68% |
+| W-07 | 429s from the rate limit | 367 in 7 d | 0 in 24 h | done |
+| W-08 | audit write errors ignored | dropped | counted on ten jobs, 0 | done |
+| W-09, W-10, W-11 | role services, monad and sophia, Cuirass on a mock | six containers | removed (Cuirass behind `--profile lxd`) | done |
+| W-12 | Prometheus beside VictoriaMetrics | 13,730 series | 4,915 (Prometheus's own job and huginn's per-cgroup series are most of it) | missed: 4,915 |
+| W-13 | dashboard memory and allocation | 285 MiB, 2.23 MB/s | 66.4 MiB, 1.12 MB/s | done |
+| W-14, W-22 | health pollers and probes | 6.46 `/health` a second | 0.83 | done |
+| W-15 | a page polling into 401 | 56% of answers 401 | 0.00013 a second | done |
+| W-16 | log lines on west | 241 a minute | 41.1 | done |
+| W-17 | Akira throttled | 44% | 8.4% (bursts under a 0.1-CPU limit) | missed: 8.4% |
+| W-18 | Akira zombies | 18 (seat read) | 0 | done |
+| W-19 | signed publishes refused | 51 and 13 | none since the key | done |
+| W-20 | health upserts and WAL syncs | 0.73 and 0.98 a second | 0.028 and 0.141 | done |
+| W-21 | GOMAXPROCS and GOMEMLIMIT | unexported; 11 services without | exported by every first-party job | done |
+| W-23 | `FLOW_STATE` a full hash | hash, failures ignored | LRU, failures counted (0) | done |
+| W-24 | `FLOW_EVENTS` undrained | 95.5% dropped | not loaded | done |
+| W-25 | timeguru on tmpfs SQLite | `DB_PATH` | 79 rows in the Well | done |
+| W-26 | kanban's SQLite fallback | 2 call sites | none | done |
+| W-27 | rooms times size | 78 GiB | bounded already by `-buffer-bytes-total` | closed |
+| W-28 | Vector inserts every second | 47,386 inserts, 42 GiB merged, 71 GB written a day | 2,466 inserts, 588 MiB merged, 7.1 GB a day | done |
+| W-29 | Vector's `host`, no series limit | container id; none | `host=west`; both limits set | done |
+| W-30 | Postgres 256 MiB | 640 limit hits an hour; cache 0.683 | 0 hits; the hour's cache ratio 1.000; I/O pressure 20.9% of before | done but I/O pressure (bar 20%) |
+| W-31 | orphan volumes and tables | four | removed | done |
+
+Open, and with whom: W-02 (kanban-app's `/health`, a code change), W-03 (a per-process reading for the bar), W-06 (the per-room cap), W-12 (a keep on Prometheus's own job), W-17 (Akira's limits) and W-30's I/O pressure: Stevie, in `next.md`.
+
+## Update 2026-11-22: decision 15 carried out by S-ZHEN-SWITCH
+
+- Z1 Akira's Zhen defaults: fixed on west; east with plan 6.
+- Z2 the dashboard's module targets: fixed (only while on).
+- Z3 the health sweep: fixed (platform timer).
+- Z4 Zhen's rules and scrape jobs: fixed (module fragments, only while on).
+- Z5 Zhen's tables: fixed (`unheaded_zhen`).
+- Z6 the bind rule: fixed (guard, gate proven to fail, public total 0).
+- Z7 vor's description: fixed.
+- Z8 the menu entry: fixed (only while on).
+- Z9 platform silence while off: fixed (0 lines).
+- Z10 `build-zhen` out of `build-services`: fixed.
+- Z11 huge pages for the model server: handed to plan 4.
+- Z12 the IOC audit: fixed (platform timer, approved by pack row 7); its first run's indicator waits on Stevie.
+- Z13 the sweep over TLS: fixed.
+- Z14 `app_zhen`'s limit and pools: fixed (limit 20).
+- Z15 Zhen's rows out of the platform's backups: fixed (its own set, drilled).

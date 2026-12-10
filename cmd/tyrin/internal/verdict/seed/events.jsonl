@@ -1,0 +1,39 @@
+{"id":"Go_github.com-BurntSushi-toml","v":"cut","note":"","by":"muck","at":"2026-11-15T17:13:33.070Z"}
+{"id":"Go_github.com-yuin-goldmark","v":"cut","note":"","by":"muck","at":"2026-11-15T17:13:34.020Z"}
+{"id":"Go_github.com-cloudflare-circl","v":"cut","note":"","by":"muck","at":"2026-11-15T17:13:38.621Z"}
+{"id":"Go_github.com-cloudflare-circl","v":"keep","note":"","by":"muck","at":"2026-11-15T17:13:41.054Z"}
+{"id":"Go_github.com-unheaded-doomgeneric","v":"keep","note":"","by":"muck","at":"2026-11-15T17:13:46.121Z"}
+{"id":"Go_github.com-lib-pq","v":"keep","note":"","by":"muck","at":"2026-11-15T17:13:51.138Z"}
+{"id":"Go_github.com-lib-pq","v":"cut","note":"","by":"muck","at":"2026-11-15T17:15:10.805Z"}
+{"id":"Go_github.com-anthropics-anthropic-sdk-go","v":"keep","note":"","by":"muck","at":"2026-11-15T17:19:26.537Z"}
+{"id":"Rust_x25519-dalek","v":"keep","note":"https://github.com/dalek-cryptography/curve25519-dalek","by":"muck","at":"2026-11-15T17:21:16.787Z"}
+{"id":"Rust_tokio-stream","v":"keep","note":"","by":"muck","at":"2026-11-15T17:21:21.669Z"}
+{"id":"Rust_tempfile","v":"keep","note":"","by":"muck","at":"2026-11-15T17:21:22.386Z"}
+{"id":"Rust_sled","v":"keep","note":"","by":"muck","at":"2026-11-15T17:21:23.003Z"}
+{"id":"Rust_sha2","v":"keep","note":"","by":"muck","at":"2026-11-15T17:21:24.871Z"}
+{"id":"Rust_ring","v":"keep","note":"","by":"muck","at":"2026-11-15T17:21:33.270Z"}
+{"id":"Rust_rand","v":"keep","note":"https://github.com/rust-random/rand","by":"muck","at":"2026-11-15T17:24:51.036Z"}
+{"id":"Rust_tokio-stream","v":"cut","note":"https://docs.rs/tokio_wasi/latest/tokio/stream/index.html","by":"muck","at":"2026-11-15T17:27:20.559Z"}
+{"id":"Go_github.com-unheaded-doomgeneric","v":"cut","note":"","by":"muck","at":"2026-11-15T17:34:01.969Z"}
+{"id":"Go_golang.org-x-time","v":"cut","note":"","by":"muck","at":"2026-11-15T17:36:33.669Z"}
+{"id":"Go_modernc.org-sqlite","v":"cut","note":"","by":"muck","at":"2026-11-15T17:36:34.552Z"}
+{"id":"Go_modernc.org-sqlite","v":"keep","note":"","by":"muck","at":"2026-11-15T18:44:19.884Z"}
+{"id":"Go_golang.org-x-time","v":"keep","note":"","by":"muck","at":"2026-11-15T18:44:22.748Z"}
+{"id":"Go_github.com-google-uuid","v":"keep","note":"","by":"muck","at":"2026-11-15T18:44:28.248Z"}
+{"id":"Go_golang.org-x-crypto","v":"keep","note":"","by":"muck","at":"2026-11-15T18:44:29.982Z"}
+{"id":"Go_github.com-cilium-ebpf","v":"keep","note":"","by":"muck","at":"2026-11-15T18:44:36.731Z"}
+{"id":"Go_gopkg.in-yaml.v3","v":"keep","note":"","by":"muck","at":"2026-11-15T18:44:44.164Z"}
+{"id":"Go_google.golang.org-protobuf","v":"keep","note":"","by":"muck","at":"2026-11-15T18:44:44.997Z"}
+{"id":"Go_google.golang.org-grpc","v":"keep","note":"","by":"muck","at":"2026-11-15T18:44:47.414Z"}
+{"id":"Go_golang.org-x-text","v":"keep","note":"","by":"muck","at":"2026-11-15T18:44:49.881Z"}
+{"id":"Go_golang.org-x-sys","v":"keep","note":"","by":"muck","at":"2026-11-15T18:44:50.780Z"}
+{"id":"Go_github.com-rs-zerolog","v":"keep","note":"human mainters many users","by":"muck","at":"2026-11-15T18:50:21.189Z"}
+{"id":"Go_github.com-gorilla-websocket","v":"replace","note":"no rush but maybe we roll our own i think, low priorirty distant ADR","by":"muck","at":"2026-11-15T18:53:29.443Z"}
+{"id":"Rust_aya","v":"keep","note":"members and maintainers from reputable organizations like RedHat","by":"muck","at":"2026-11-15T19:10:05.823Z"}
+{"id":"Rust_tokio","v":"keep","note":"","by":"muck","at":"2026-11-15T19:45:11.076Z"}
+{"id":"Rust_anyhow","v":"replace","note":"every extra package we pull in that we don’t maintain is introducing risk via supply chain attacks - if we write poignant, intentional, 0 fluff, means to an end code — that is ideal!","by":"muck","at":"2026-11-15T19:50:39.506Z"}
+{"id":"Rust_aya-ebpf","v":"keep","note":"","by":"muck","at":"2026-11-15T19:50:55.551Z"}
+{"id":"Rust_bytes","v":"keep","note":"","by":"muck","at":"2026-11-15T19:50:57.184Z"}
+{"id":"Rust_clap","v":"replace","note":"every extra package we pull in that we don’t maintain is introducing risk via supply chain attacks - if we write poignant, intentional, 0 fluff, means to an end code — that is ideal!","by":"muck","at":"2026-11-15T19:51:05.296Z"}
+{"id":"Rust_crossbeam","v":"cut","note":"","by":"muck","at":"2026-11-15T19:51:13.470Z"}
+{"id":"Go_github.com-lib-pq","v":"keep","note":"I reassessed, seems ok - do a deeper audit using /unheaded-inquisitor","by":"muck","at":"2026-11-15T19:58:55.211Z"}

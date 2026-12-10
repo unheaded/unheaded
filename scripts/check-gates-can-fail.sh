@@ -485,6 +485,17 @@ provoke_go_root() {
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_honeypot_personas() {
+    # Contract: no persona can start a flow out of its namespace (ADR-154 P3).
+    # Plant the egress table's output policy as accept.
+    local f="cmd/honeypot/persona_net.go"
+    backup "${f}"
+    grep -qF "type filter hook output priority 0; policy drop;" "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+    sed -i 's|type filter hook output priority 0; policy drop;|type filter hook output priority 0; policy accept;|' "${REPO_ROOT}/${f}"
+    grep -qF "policy accept;" "${REPO_ROOT}/${f}" || { echo "provocation did not apply in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_prometheus_rules() {
     # Contract: every alert rule parses and its tests pass. Plant a threshold
     # edit that parses fine but no longer fires on the case its test pins.
@@ -1325,6 +1336,26 @@ provoke_well_retention() {
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_well_health_partitions() {
+    # Contract (063): a month leaves the online table only when the newest
+    # well-retention run names it. Stop asking.
+    local f="db/migrations/063_ops_health_transitions_archive.sql"
+    backup "${f}"
+    sed -i "s/^    IF NOT coalesce(run.detail #> '{partition,past}' @> to_jsonb(part), false) THEN\$/    IF false THEN/" "${REPO_ROOT}/${f}"
+    grep -q '^    IF false THEN$' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_well_health_bridge() {
+    # Contract (015, 061): the bridge writes as ops_writer. Take its INSERT on
+    # the partitioned table away.
+    local f="db/migrations/061_ops_health_transitions_partitions.sql"
+    backup "${f}"
+    sed -i 's/^    GRANT SELECT, INSERT ON service_health_transitions TO ops_writer;$/    GRANT SELECT ON service_health_transitions TO ops_writer;/' "${REPO_ROOT}/${f}"
+    grep -q '^    GRANT SELECT ON service_health_transitions TO ops_writer;$' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_well_log_events() {
     # Contract (S-E1-LIVE Step 279, migration 048): log_writer inserts log
     # rows and cannot read them back. Let it read.
@@ -1439,6 +1470,23 @@ provoke_test_compose_publish_bind() {
     grep -q ':?-(\[^}\]\*)' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
 }
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_compose_secrets() {
+    # Contract (M-201.6): no compose file holds a credential. Write Grafana's
+    # admin password into the main file, which is how the one in tomb/ sat.
+    backup "docker-compose.yml"
+    sed -i 's|^\(      GF_SECURITY_ADMIN_PASSWORD: \).*$|\1meta-gate-probe|' "${REPO_ROOT}/docker-compose.yml"
+    grep -q '^      GF_SECURITY_ADMIN_PASSWORD: meta-gate-probe$' "${REPO_ROOT}/docker-compose.yml" || { echo "provocation anchor missing in docker-compose.yml" >&2; return 1; }
+}
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_test_compose_secrets() {
+    # Contract (M-201.6): a literal default is a literal. Count ${X:-anything}
+    # as a variable again, so its case sees the gate pass.
+    local f="scripts/check-compose-secrets.sh"
+    backup "${f}"
+    sed -i 's/(?::?\\?\[^}\]\*|:?-)?/(?::?\\?[^}]*|:?-[^}]*)?/' "${REPO_ROOT}/${f}"
+    grep -q ':?-\[^}\]\*)?' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_scrape_publish() {
     # Contract (M11): what Victoria scrapes at the gateway is published there.
     backup "docker-compose.yml"
@@ -1477,6 +1525,8 @@ check-unit-flags|provoke_unit_flags|fast|--config, which wotan does not declare,
 check-compose-bind-nesting|provoke_compose_bind_nesting|fast|ADR-091's original initdb bind nesting, recreated
 check-compose-publish-bind|provoke_compose_publish_bind|fast|victoria's 8428 published with no address
 test-check-compose-publish-bind|provoke_test_compose_publish_bind|fast|the publish gate accepting \${X-127.0.0.1}, whose empty value binds every interface
+check-compose-secrets|provoke_compose_secrets|fast|grafana's admin password written as a literal in docker-compose.yml
+test-check-compose-secrets|provoke_test_compose_secrets|fast|the secrets gate accepting \${X:-admin}, a literal default
 check-scrape-publish|provoke_scrape_publish|fast|wotan's publish on docker0's gateway dropped, so Victoria's scrape is refused
 check-tmp-log-baseline|provoke_tmp_log_baseline|fast|a /tmp log path not present in the baseline set
 live-path-inventory|provoke_live_path_inventory|fast|a new main package outside cmd/ absent from docs/LIVE-PATHS.md
@@ -1528,6 +1578,7 @@ well/test-api-keys|provoke_well_api_keys|slow|the 366-day expiry cap on api_keys
 well/test-bff-sessions|provoke_well_bff_sessions|slow|the check option dropped from bff_sessions_own in 056, so one front can write a session in another's name (needs docker)
 check-ebpf-loads|provoke_ebpf_loads|slow|canary-ebpf with its bounds-check black_box removed, a real verifier rejection (needs sudo)
 test-go-root|provoke_go_root|slow|pkg/ebpf OpenPinnedMap no longer refuses a per-CPU map, which only a root test reaches (needs sudo)
+test-honeypot-personas|provoke_honeypot_personas|slow|the decoy machines' egress table rendered with policy accept, so a persona can start a flow out (needs sudo)
 check-prometheus-rules|provoke_prometheus_rules|slow|HostDiskAlmostFull's threshold edited so its tested case no longer fires (needs docker)
 check-prometheus-rules|provoke_prom_keep_list|fast|a rule reads a series the keep-list lacks
 check-prometheus-rules|provoke_module_rules|slow|a module rule test expects the wrong label (needs docker)
@@ -1542,6 +1593,8 @@ test-logstore-measure|provoke_logstore_measure|fast|logstore-measure.sh's floor 
 check-zhen-mcp|provoke_zhen_mcp|fast|cmd/zhen-mcp enabling file_write without ZHEN_MCP_ALLOW_WRITE=1 (builds the server; needs go and jq)
 well/test-batch-apply|provoke_well_batch_apply|slow|batch-apply.sh's --from refusal (older file still pending) made unreachable (needs docker)
 well/test-retention|provoke_well_retention|slow|retention_runner granted DELETE on audit_events in 043 (needs docker)
+well/test-health-partitions|provoke_well_health_partitions|slow|063's archive function no longer asking whether the newest retention run names the month (needs docker)
+well/test-health-bridge|provoke_well_health_bridge|slow|ops_writer's INSERT on service_health_transitions removed from 061 (needs docker)
 well/test-log-events|provoke_well_log_events|slow|log_writer granted SELECT on log_events in 048 (needs docker)
 well/test-logstore-budget|provoke_well_logstore_budget|slow|logstore-measure.sh setting no statement_timeout, so a run past the time budget finishes and is counted (needs docker)
 well/test-slo-definitions|provoke_well_slo_definitions|slow|the objective-in-(0,1) CHECK turned into CHECK (true) in 040 (needs docker)

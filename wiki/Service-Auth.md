@@ -180,17 +180,31 @@ Proof: `pkg/bff` and `pkg/bff/sessions` tests (on memory, held to one contract w
 
 ## Login budgets
 
-The issuer locks an address out after 10 failed logins for one username, or 25 across usernames, within 10 minutes (`cmd/unheaded-auth/lockout.go`). Behind a login front the address the issuer sees is the front's, and every front on a host shares it, so those locks would fall on everyone at once. Each front therefore holds each *client* address to a budget of its own, charged before the issuer answers, and the budgets are sized so that their sum over all the fronts stays under the issuer's two limits: one client address runs out of tries on every front before it can lock anyone else out. Several client addresses together can still reach the issuer's lock.
+The issuer locks an address out after 12 failed logins for one username, or 30 across usernames, within 10 minutes (`cmd/unheaded-auth/lockout.go`; 10 and 25 until 2026-12-07). A host may change the three numbers in `/etc/unheaded/auth/lockout.conf` (below). Behind a login front the address the issuer sees is the front's, and every front on a host shares it, so those locks would fall on everyone at once. Each front therefore holds each *client* address to a budget of its own, charged before the issuer answers, and the budgets are sized so that their sum over all the fronts stays under the issuer's two limits: one client address runs out of tries on every front before it can lock anyone else out. Several client addresses together can still reach the issuer's lock.
 
 | Front | Failures per client address and username | Failures per client address | Where the default lives |
 |---|---|---|---|
 | dashboard-backend (`pkg/bff`) | 2 | 6 | `pkg/bff/failures.go` |
 | kanban-app (`pkg/bff`) | 2 | 6 | `pkg/bff/failures.go` |
 | wiki-server (`pkg/bff`, when `/etc/unheaded/wiki-server.env` names an issuer) | 2 | 6 | `pkg/bff/failures.go` |
+| tyrin (`pkg/bff`) | 2 | 6 | `pkg/bff/failures.go` |
 | Zhen web UI's app (`unheaded-zhen-app.service`) | 3 | 5 | `raft/zhen_login.py` |
-| **Sum** | **9** (issuer: 10) | **23** (issuer: 25) | |
+| **Sum** | **11** (issuer: 12) | **29** (issuer: 30) | |
 
-All of them count a failure for 10 minutes. The numbers were 2 and 9 for the two `pkg/bff` fronts and 5 and 5 for Zhen until the wiki became a fourth front and the sums reached 11 and 32; each front was shrunk to fit (decision pack 2026-11-18, row 28).
+All of them count a failure for 10 minutes. The numbers were 2 and 9 for the two `pkg/bff` fronts and 5 and 5 for Zhen until the wiki became a fourth front and the sums reached 11 and 32; each front was shrunk to fit (decision pack 2026-11-18, row 28). Tyrin made a fifth front on 2026-12-07 (sums 11 and 29). For a few hours the `pkg/bff` fronts went to 1 and 4; then Stevie ruled (ask 42) to raise the issuer's limits instead and let the host set them: the issuer is at 12 and 30, and the fronts are back at 2 and 6.
+
+### The host's lockout file
+
+`/etc/unheaded/auth/lockout.conf` (the compose stack mounts `/etc/unheaded/auth` read-only and sets `AUTH_LOCKOUT_FILE`; the host unit reads the default path):
+
+```
+# key = value; all three optional
+pair_failures = 12     # failed logins per username and address, 3..1000
+source_failures = 30   # per address across usernames, pair_failures..1000
+window = 10m           # how long a failure counts, 1m..24h
+```
+
+The issuer **refuses to start** if the file is not a regular file owned by root, if group or others can write it, if it is over 4 KiB, or if any key is unknown, repeated or out of bounds: limits nobody but root could have set. It checks owner and mode on the file it opened, so there is no gap between the check and the read. No file means the defaults. Values under the defaults are taken, with a warning: the fronts' budgets above are sized to the defaults, and under them one client spending every front's budget can lock others out again. The issuer logs the limits it runs with at start.
 
 - **Keys.** `AUTH_BFF_USER_LOGIN_FAILURES` and `AUTH_BFF_CLIENT_LOGIN_FAILURES` in a front's environment (unit env file, compose `environment:`) set that front's two budgets; unset, the defaults above apply. The Zhen app reads the same two keys. A value that is not a positive integer, or a username budget above the client budget, is refused: a `pkg/bff` front does not start, and the Zhen app answers every login 503 with the reason. No shipped unit or compose service sets them.
 - **If you change one,** keep both sums under the issuer's limits yourself: nothing at run time can see the other fronts' settings. A host with fewer fronts has room to raise them (two `pkg/bff` fronts alone: 4 and 12). One thing is refused whatever the file: a front whose own budget alone reaches the issuer's limit (10 per username, 25 per address) does not start (the Zhen app answers logins 503).
@@ -199,6 +213,28 @@ All of them count a failure for 10 minutes. The numbers were 2 and 9 for the two
 - **What that test cannot see.** It reads the repository. A budget set in a host's env file (`/etc/unheaded/*.env`), a drop-in or a compose override is not counted: the sums are then the operator's to keep. It refuses an override in any shipped unit (`Environment=` in either spelling) or compose file. And it counts a binary once: two instances of one front on a host each spend the budget.
 - **The issuer's own two limits** are constants in `cmd/unheaded-auth/lockout.go`, not keys.
 
+## Canary keys
+
+A canary is a `uhk_` key nobody is ever given: a decoy plants it where an intruder looks (the web persona's `.env`, ADR-154, [[Tripwire]]). Every service refuses it exactly as it refuses a key nobody has (the same 401, the same body), so whoever holds it learns nothing; and it reports the use at once.
+
+| | |
+|---|---|
+| File | `AUTH_CANARY_FILE`, default `/etc/unheaded/auth/canary.sha256`: one lower-case hex SHA-256 a line, `#` comments; root-owned, 0644 |
+| Where it is checked | before every authenticator in `NewServiceChain`, so with any key store and with none; in any header, and in the query |
+| What a hit does | 401 as for an unknown key; `unheaded_auth_canary_used_total{service}` +1; an audit event `auth.canary_used` with the service, path, method and source address, never the key |
+| Missing file | no canaries; the service logs it once and starts |
+| Malformed file at start | the service refuses to start |
+| Changed file | picked up within 10 s, no restart; a rewrite that is malformed is logged and the last good set kept |
+
+Adding one: the decoy writes its key's hash beside the key (`/var/lib/unheaded/honeypot-persona/<name>/canary.sha256`); append that line to the host's file:
+
+```bash
+sudo install -d -m 755 /etc/unheaded/auth
+sudo sh -c 'cat /var/lib/unheaded/honeypot-persona/web/canary.sha256 >> /etc/unheaded/auth/canary.sha256'
+```
+
+A service whose own config is in a container needs the file mounted at the same path, or `AUTH_CANARY_FILE` pointing at it. The alert is `CanaryKeyUsed` (`monitoring/prometheus/rules/decoys.yml`), mailed at once.
+
 ## Replacing it with another IdP
 
 Any OIDC provider that signs with Ed25519 (EdDSA) and publishes discovery and a JWKS plugs in the same way: point `AUTH_OIDC_ISSUER_URL` at it and put the role names in a `roles` claim. Authentik or Keycloak would be new third-party services (own nologin account, pinned image, ADR-004 review).
@@ -206,3 +242,7 @@ Any OIDC provider that signs with Ed25519 (EdDSA) and publishes discovery and a 
 ---
 
 > **Source:** [cmd/unheaded-auth/](../cmd/unheaded-auth/) · [ADR-103](../docs/adr/ADR-103-service-auth-token-distribution.md) · [S-IRON-GATE Phase 4](../docs/battle-plans/S-IRON-GATE-battle-plan.md)
+
+## East (S-EAST-AUTH, 2026-12-07)
+
+East's dashboard-backend and kanban-app run the repository's units with `AUTH_ENABLED=true` and TLS (Kingdom audit KA-06). West's issuer listens on loopback, so east sets `AUTH_ISSUER_URL` empty: no browser login there, service tokens and API keys only. `AUTH_ANONYMOUS_FROM=192.168.13.2/32,fd00:dead:beef::1/128` lets west's scrapes and reads in without a credential; any other caller needs one, and every write does. Their keys were made on east (`/etc/unheaded/keys`), and `trust.d` is empty: no service may call them yet. East's 1.0.0 Cuirass, which had no auth and no LXD to manage, was disabled 2026-12-07 (Stevie, ask 30; unit kept, its text in `/var/backups/east-auth-2026-12-07/`, scrapes removed): plan 6 brings a Cuirass back. Rollback: `systemctl disable --now unheaded-{dashboard,kanban}; systemctl enable --now unheaded-{dashboard-backend,kanban-app}` (the 1.0.0 units and binaries are kept), and the dashboard's scrape back to http.

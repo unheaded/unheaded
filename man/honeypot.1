@@ -1,0 +1,39 @@
+.TH HONEYPOT 1 "2026-12-01" "unheaded 6505064f" "Unheaded Kingdom"
+.SH NAME
+honeypot \- Listen on ports nothing legitimate uses, and say when one is touched.
+.SH SYNOPSIS
+.B honeypot
+COMMAND [OPTION]...
+.SH DESCRIPTION
+Listen on ports nothing legitimate uses, and say when one is touched.
+.SH COMMANDS
+.TP
+.B serve
+listen until told to stop (\-config FILE)
+.TP
+.B check
+say what the configuration means; exit 2 when it is wrong (\-config FILE)
+.TP
+.B render\-nft
+print the nft table the configuration needs (\-config FILE)
+.TP
+.B persona\-net
+render, check, egress, up or down NAME: a decoy machine's namespace, address and egress block (up and down as root)
+.TP
+.B persona
+serve NAME: run one decoy machine, as its own account inside its namespace (ADR\-154)
+.SH OPTIONS
+.TP
+.B \-h, \-\-help
+display this help and exit
+.TP
+.B \-V, \-\-version
+output version information and exit
+.SH EXIT STATUS
+Exit codes: 0 ok, 1 failure, 2 usage or configuration error. Every key: wiki/Tripwire.md.
+.SH EXAMPLES
+.EX
+honeypot check \-config deploy/honeypot/honeypot.yaml
+.EE
+.SH SEE ALSO
+.BR unheaded (1)

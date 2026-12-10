@@ -17,12 +17,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -301,7 +303,9 @@ func (g *GateScripts) Collect(ctx context.Context, sources []crosswalk.Source) (
 }
 
 var (
-	sysctlRefRe = regexp.MustCompile(`^(?:([a-z0-9][a-z0-9-]{0,62}):)?([a-z0-9_]+(?:\.[a-z0-9_]+)+)(>=|<=|=)(-?[0-9]{1,9})$`)
+	// One whole "*" segment, neither first nor last, checks every entry
+	// under it (net.ipv4.conf.*.forwarding: each interface).
+	sysctlRefRe = regexp.MustCompile(`^(?:([a-z0-9][a-z0-9-]{0,62}):)?([a-z0-9_]+(?:\.[a-z0-9_]+)*(?:\.\*)?(?:\.[a-z0-9_]+)+)(>=|<=|=)(-?[0-9]{1,9})$`)
 	sysctlValRe = regexp.MustCompile(`^-?[0-9]{1,12}$`)
 )
 
@@ -314,7 +318,9 @@ type RemoteSysctl func(ctx context.Context, host string, paths []string) (map[st
 // missing path simply has no value.
 func SSHSysctl(ctx context.Context, host string, paths []string) (map[string]string, error) {
 	// exit 0: an unreadable path is skipped, not a failed collection.
-	script := `for p in "$@"; do v=$(cat "/proc/sys/$p" 2>/dev/null) && printf '%s %s\n' "$p" "$v"; done; exit 0`
+	// $p unquoted in the for list: a "*" segment expands there (paths are
+	// [a-z0-9_/*] by the ref regex, so nothing else can).
+	script := `for p in "$@"; do for f in /proc/sys/$p; do v=$(cat "$f" 2>/dev/null) && printf '%s %s\n' "${f#/proc/sys/}" "$v"; done; done; exit 0`
 	args := append([]string{"-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--", host, "sh", "-c", shQuote(script), "sysctl"}, quoteAll(paths)...)
 	cmd := exec.CommandContext(ctx, "ssh", args...) // #nosec G204 -- host matched the ref regex; the script is constant and the paths are shell-quoted
 	var out bytes.Buffer
@@ -415,8 +421,22 @@ func (h *HostSysctl) Collect(ctx context.Context, sources []crosswalk.Source) ([
 			}
 			for _, c := range checks {
 				p := strings.ReplaceAll(c.name, ".", "/")
-				if raw, err := root.ReadFile(p); err == nil {
-					vals[p] = strings.TrimSpace(string(raw))
+				dir, rest, wild := strings.Cut(p, "/*/")
+				if !wild {
+					if raw, err := root.ReadFile(p); err == nil {
+						vals[p] = strings.TrimSpace(string(raw))
+					}
+					continue
+				}
+				ents, err := fs.ReadDir(root.FS(), dir)
+				if err != nil {
+					continue
+				}
+				for _, e := range ents {
+					q := dir + "/" + e.Name() + "/" + rest
+					if raw, err := root.ReadFile(q); err == nil {
+						vals[q] = strings.TrimSpace(string(raw))
+					}
 				}
 			}
 			if err := root.Close(); err != nil {
@@ -434,6 +454,12 @@ func (h *HostSysctl) Collect(ctx context.Context, sources []crosswalk.Source) ([
 			vals = got
 		}
 		for _, c := range checks {
+			if strings.Contains(c.name, ".*.") {
+				if rec, ok := c.wildcard(vals, now()); ok {
+					recs = append(recs, rec)
+				}
+				continue
+			}
 			raw, ok := vals[strings.ReplaceAll(c.name, ".", "/")]
 			if !ok || !sysctlValRe.MatchString(raw) {
 				continue
@@ -454,6 +480,45 @@ func (h *HostSysctl) Collect(ctx context.Context, sources []crosswalk.Source) ([
 		}
 	}
 	return recs, nil
+}
+
+func (c sysctlCheck) holds(got int) bool {
+	return (c.op == "=" && got == c.want) || (c.op == ">=" && got >= c.want) || (c.op == "<=" && got <= c.want)
+}
+
+// wildcard judges a ref with a "*" segment: every entry read must hold; the
+// detail names the ones that do not. Nothing read: no record.
+func (c sysctlCheck) wildcard(vals map[string]string, at time.Time) (crosswalk.Record, bool) {
+	dir, rest, _ := strings.Cut(strings.ReplaceAll(c.name, ".", "/"), "/*/")
+	var bad []string
+	n := 0
+	for p, raw := range vals {
+		mid, ok := strings.CutPrefix(p, dir+"/")
+		if !ok {
+			continue
+		}
+		entry, tail, ok := strings.Cut(mid, "/")
+		if !ok || tail != rest || !sysctlValRe.MatchString(raw) {
+			continue
+		}
+		got, err := strconv.Atoi(raw)
+		if err != nil {
+			continue
+		}
+		n++
+		if !c.holds(got) {
+			bad = append(bad, fmt.Sprintf("%s=%d", entry, got))
+		}
+	}
+	if n == 0 {
+		return crosswalk.Record{}, false
+	}
+	sort.Strings(bad)
+	v, detail := crosswalk.VerdictPass, fmt.Sprintf("%s: %s: all %d hold (required %s%d)", c.host, c.name, n, c.op, c.want)
+	if len(bad) > 0 {
+		v, detail = crosswalk.VerdictFail, fmt.Sprintf("%s: %s: %s (required %s%d); %d others hold", c.host, c.name, strings.Join(bad, ", "), c.op, c.want, n-len(bad))
+	}
+	return crosswalk.Record{Source: c.src, Verdict: v, ObservedAt: at, Detail: detail}, true
 }
 
 var attestationRe = regexp.MustCompile(`^compliance/attestations/[a-z0-9][a-z0-9-]{0,63}\.yaml$`)
@@ -679,6 +744,9 @@ func (h *HostSSHD) Collect(ctx context.Context, sources []crosswalk.Source) ([]c
 type Probe struct {
 	Command string                                      // run by sh on the host; $UH_PRIV prefixes what needs root (see HostProbes)
 	Judge   func(out string) (pass bool, detail string) // out is the command's stdout
+	// JudgeEnv, when set, judges in HostProbes.Collect instead of Judge,
+	// with the collector's ProbeEnv. Judge stays the judgement with none.
+	JudgeEnv func(out string, env ProbeEnv) (pass bool, detail string)
 	// Baseline marks a probe of host configuration, which the host agent
 	// also evaluates (ADR-098). Operational probes (backup recency, which
 	// depends on the operator's $HOME) stay central-only.
@@ -797,25 +865,12 @@ var Probes = map[string]Probe{
 		// monitoring source is a file or a series the stopped stack would
 		// have written. Operational, so central-only. The Well's link is a
 		// listener on its port and no more: the container's port proxy can
-		// hold that socket with Postgres down.
-		Command: `for t in prometheus=http://127.0.0.1:9090/-/healthy alertmanager=http://127.0.0.1:9093/-/healthy alert-mailer=http://127.0.0.1:19130/health; do ` +
-			`echo "${t%%=*}=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "${t#*=}")"; done; echo "well=$(ss -Hltn 'sport = :5432' | wc -l)"`,
-		Judge: func(out string) (bool, string) {
-			f := parseKV(out)
-			var down []string
-			for _, link := range []string{"prometheus", "alertmanager", "alert-mailer"} {
-				if f[link] != "200" {
-					down = append(down, link+" "+f[link])
-				}
-			}
-			if n, err := strconv.Atoi(f["well"]); err != nil || n < 1 {
-				down = append(down, "well not listening")
-			}
-			if len(down) > 0 {
-				return false, "alert path down: " + strings.Join(down, ", ")
-			}
-			return true, "prometheus, alertmanager and alert-mailer answer; the Well's port has a listener"
-		},
+		// hold that socket with Postgres down. A link down under a short
+		// planned-stop mark passes (Stevie, 2026-11-22; plannedstop.go):
+		// only through JudgeEnv, with the policy's window.
+		Command:  alertRouteCommand,
+		Judge:    func(out string) (bool, string) { return judgeAlertRoute(out, ProbeEnv{}) },
+		JudgeEnv: judgeAlertRoute,
 	},
 	"db-backup-recent": {
 		// The Well's dumps: the scheduled sets (unheaded-well-backup.timer)
@@ -943,6 +998,9 @@ type HostProbes struct {
 	// ExecStartPre=+): aa-status.json and root-path. Empty: the probes get
 	// them through sudo.
 	RootFacts string
+	// Env is the operator's settings for probes with a JudgeEnv. Zero: the
+	// strictest judgement (no planned-stop mark counts).
+	Env ProbeEnv
 }
 
 // probePath puts the sbin directories first: probes call modprobe, sshd,
@@ -1051,7 +1109,13 @@ func (p *HostProbes) Collect(ctx context.Context, sources []crosswalk.Source) ([
 			if !ok || forged[c.probe] {
 				continue // no section, or two: no verdict
 			}
-			pass, detail := Probes[c.probe].Judge(sec)
+			pr := Probes[c.probe]
+			pass, detail := false, ""
+			if pr.JudgeEnv != nil {
+				pass, detail = pr.JudgeEnv(sec, p.Env)
+			} else {
+				pass, detail = pr.Judge(sec)
+			}
 			v := crosswalk.VerdictFail
 			if pass {
 				v = crosswalk.VerdictPass

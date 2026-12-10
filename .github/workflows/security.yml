@@ -189,6 +189,16 @@ jobs:
       - name: The publish gate refuses each form it names
         run: ./scripts/test-check-compose-publish-bind.sh
 
+      # gitleaks goes by the value's shape, and a short lab password has none:
+      # one sat in tomb/dark-mirror until 2026-11-21. This goes by the key's
+      # name, in every compose file, tomb/ included. Provoked red by writing
+      # Grafana's admin password into docker-compose.yml.
+      - name: No compose file holds a credential
+        run: ./scripts/check-compose-secrets.sh
+
+      - name: The compose secrets gate refuses each form it names
+        run: ./scripts/test-check-compose-secrets.sh
+
       # A scrape at host.docker.internal needs a publish on docker0's gateway:
       # loopback is refused there, and nothing but missing series shows it.
       # Provoked red by dropping wotan's gateway publish.
@@ -288,7 +298,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master, 2026-10-16
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-11-15
         with:
           toolchain: stable
 
@@ -636,6 +646,39 @@ jobs:
       # retention_archive (043), and cmd/well-retention end to end.
       - name: Retention job, its role and its records
         run: ./scripts/well/test-retention.sh
+
+      # ERDA 5.4: service_health_transitions by month (061), a past month
+      # moved to the archive (063), the job's check of both, and the health
+      # bridge writing to the partitioned table.
+      - name: Health transitions by month and their archive
+        run: ./scripts/well/test-health-partitions.sh
+
+      - name: Health bridge writes as ops_writer
+        run: ./scripts/well/test-health-bridge.sh
+
+      # These seven ran nowhere by themselves until 2026-11-26 (the meta-gate
+      # proved each could fail). test-pq-groups stays local: it needs the
+      # host's OpenSSL to have ML-KEM (3.5 or later).
+      - name: llm_requests (030), append-only, with the energy columns (044)
+        run: ./scripts/well/test-llm-requests.sh
+
+      - name: Deploy history and chaos revert journal (039)
+        run: ./scripts/well/test-deploy-journal.sh
+
+      - name: Zhen agent runs (032, 052), one active run per card
+        run: ./scripts/well/test-zhen-agent-runs.sh
+
+      - name: Zhen captures and labels (033, 052)
+        run: ./scripts/well/test-zhen-captures.sh
+
+      - name: Zhen confirmations (031, 052, 057, 060)
+        run: ./scripts/well/test-zhen-confirm.sh
+
+      - name: Zhen conversations' client column (045, 052)
+        run: ./scripts/well/test-zhen-conversations.sh
+
+      - name: Zhen's own database (051-053)
+        run: ./scripts/well/test-zhen-database.sh
 
       # S-E1-LIVE Step 279: log_events (048), its partitions, and
       # log_writer's insert-only grants.

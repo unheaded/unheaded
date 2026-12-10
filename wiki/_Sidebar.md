@@ -140,6 +140,8 @@
 - [[kev-poller|Service-KEV-Poller]]
 - [[Sword|Service-Sword]]
 - [[Auth issuer|Service-Auth]]
+- [[Tyrin|Service-Tyrin]]
+- [[OSV poller|Service-OSV-Poller]]
 
 **Deploy and Chaos**
 - [[Sword|Service-Sword]]
@@ -178,6 +180,7 @@
 - [[Overlay Network|Overlay-Network]]
 - [[Alerting]]
 - [[Systemd Units|Systemd-Units]]
+- [[Tripwire]]
 - [[Host Settings|Host-Settings]]
 - [[Runbooks]]
 

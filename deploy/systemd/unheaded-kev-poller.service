@@ -34,6 +34,8 @@ Type=simple
 Environment=KEV_LISTEN=:19120
 Environment=AUTH_ENABLED=true
 Environment=AUTH_ALLOW_CALLERS=unheaded-cli
+# /etc/unheaded/kev-poller.env sets KEV_PULL_INTERVAL (default 4h, 15m..24h)
+# and KEV_FEED_URL, KEV_OUTPUT_PATH; wiki/Service-KEV-Poller.md.
 EnvironmentFile=-/etc/unheaded/kev-poller.env
 # TLS (S-IRON-GATE Phase 8; deploy/systemd/README.md#tls): Wotan and Cuirass
 # serve TLS only, so this unit dials them with the Kingdom CA. Its own

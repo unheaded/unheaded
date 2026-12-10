@@ -17,6 +17,13 @@ route:
       repeat_interval: 5m
       matchers:
         - alertname="AlertPipelineHeartbeat"
+    - receiver: page
+      group_wait: 10s
+      group_interval: 1m
+      repeat_interval: 12h
+      matchers:
+        - alertname=~"CanaryKeyUsed|DecoyBaitRead|DecoyBaitTaken|EastTrafficUnexpected|HoneypotCredentialTried|HoneypotTouched|TrafficWatchBlind"
+        - urgency="none"
     - receiver: ticket
       group_wait: 1m
       group_interval: 5m
@@ -58,6 +65,13 @@ route:
       repeat_interval: 12h
       matchers:
         - alertname="HeartbeatMissing"
+        - urgency="none"
+    - receiver: ticket
+      group_wait: 1m
+      group_interval: 5m
+      repeat_interval: 24h
+      matchers:
+        - alertname="HoneypotDown"
         - urgency="none"
     - receiver: ticket
       group_wait: 1m
@@ -190,7 +204,28 @@ route:
       group_interval: 5m
       repeat_interval: 24h
       matchers:
+        - alertname="ServiceAuthDisabled"
+        - urgency="none"
+    - receiver: ticket
+      group_wait: 1m
+      group_interval: 5m
+      repeat_interval: 24h
+      matchers:
+        - alertname="SliceTasksNearMax"
+        - urgency="none"
+    - receiver: ticket
+      group_wait: 1m
+      group_interval: 5m
+      repeat_interval: 24h
+      matchers:
         - alertname="TraceCollectorDown"
+        - urgency="none"
+    - receiver: ticket
+      group_wait: 1m
+      group_interval: 5m
+      repeat_interval: 24h
+      matchers:
+        - alertname="TrafficWatchStale"
         - urgency="none"
     - receiver: page
       group_wait: 2m
@@ -253,13 +288,25 @@ receivers:
       - url: http://alert-mailer:19130/v1/alerts/page
         send_resolved: true
         max_alerts: 50
+        http_config:
+          authorization:
+            type: Bearer
+            credentials_file: /run/alert-webhook/alertmanager.token
   - name: ticket
     webhook_configs:
       - url: http://alert-mailer:19130/v1/alerts/ticket
         send_resolved: true
         max_alerts: 50
+        http_config:
+          authorization:
+            type: Bearer
+            credentials_file: /run/alert-webhook/alertmanager.token
   - name: pipeline
     webhook_configs:
       - url: http://alert-mailer:19130/v1/alerts/pipeline
         send_resolved: false
         max_alerts: 1
+        http_config:
+          authorization:
+            type: Bearer
+            credentials_file: /run/alert-webhook/alertmanager.token

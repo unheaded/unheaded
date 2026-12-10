@@ -8,8 +8,8 @@
 //
 // What is read, all read only from cgroupfs (v2; ProtectControlGroups=yes
 // leaves it readable): cpu.stat, memory.current, memory.max,
-// memory.swap.current, memory.events, cpu/memory/io.pressure, io.stat and
-// pids.current.
+// memory.swap.current, memory.events, cpu/memory/io.pressure, io.stat,
+// pids.current and pids.max.
 //
 // Which groups: every top-level *.slice, and below a slice every *.slice,
 // *.service and docker-<64 hex>.scope, to depth 4, at most maxGroups. Session
@@ -29,10 +29,14 @@
 //   huginn_cgroup_cpu_usage_seconds_total, _cpu_periods_total,
 //   _cpu_throttled_periods_total, _cpu_throttled_seconds_total
 //   huginn_cgroup_memory_bytes, _memory_max_bytes (only when a limit is
-//   set), _memory_swap_bytes, _memory_events_total{event}
+//   set), _memory_inactive_file_bytes (memory.stat's inactive_file, only
+//   when a limit is set: reclaimable page cache, which memory.current
+//   counts; ContainerMemoryNearLimit subtracts it), _memory_swap_bytes,
+//   _memory_events_total{event}
 //   huginn_cgroup_io_bytes_total{device,dir}, _io_ops_total{device,dir}
 //   huginn_cgroup_pressure_seconds_total{resource,kind}
-//   huginn_cgroup_pids
+//   huginn_cgroup_pids, _pids_max (only when a cap is set: a slice's
+//   TasksMax; M-210.4's UserSliceTasksNearMax reads the two)
 //   huginn_cgroups_seen, huginn_cgroups_truncated (host only)
 
 package main
@@ -72,12 +76,14 @@ var (
 type CgroupStat struct {
 	Path, ContainerID string
 	CPU               map[string]float64    // usage, periods, throttled_periods, throttled_seconds
-	Mem               map[string]float64    // bytes, max_bytes, swap_bytes
+	Mem               map[string]float64    // bytes, max_bytes, inactive_file_bytes, swap_bytes
 	Events            map[string]float64    // memory.events
 	Pressure          map[[2]string]float64 // {resource, some|full} → seconds
 	IO                map[[2]string]float64 // {device, rbytes|wbytes|rios|wios}
 	Pids              float64
 	HasPids           bool
+	PidsMax           float64
+	HasPidsMax        bool
 }
 
 // collectCgroups walks root and reads every selected group. truncated is
@@ -178,6 +184,9 @@ func readCgroup(dir string, devs map[string]string) CgroupStat {
 	}
 	if v, ok := readNumber(filepath.Join(dir, "memory.max")); ok { // "max" (no limit) does not parse: no line
 		s.Mem["max_bytes"] = v
+		if v, ok := fields(readStat(filepath.Join(dir, "memory.stat")))["inactive_file"]; ok {
+			s.Mem["inactive_file_bytes"] = v
+		}
 	}
 	if v, ok := readNumber(filepath.Join(dir, "memory.swap.current")); ok {
 		s.Mem["swap_bytes"] = v
@@ -224,6 +233,9 @@ func readCgroup(dir string, devs map[string]string) CgroupStat {
 	}
 	if v, ok := readNumber(filepath.Join(dir, "pids.current")); ok {
 		s.Pids, s.HasPids = v, true
+	}
+	if v, ok := readNumber(filepath.Join(dir, "pids.max")); ok { // "max" (no cap) does not parse: no line
+		s.PidsMax, s.HasPidsMax = v, true
 	}
 	return s
 }
@@ -288,6 +300,7 @@ func promTextCgroups(host string, stats []CgroupStat, truncated bool) string {
 		for _, k := range []struct{ key, name string }{
 			{"bytes", "huginn_cgroup_memory_bytes"},
 			{"max_bytes", "huginn_cgroup_memory_max_bytes"},
+			{"inactive_file_bytes", "huginn_cgroup_memory_inactive_file_bytes"},
 			{"swap_bytes", "huginn_cgroup_memory_swap_bytes"},
 		} {
 			if v, ok := s.Mem[k.key]; ok {
@@ -327,6 +340,9 @@ func promTextCgroups(host string, stats []CgroupStat, truncated bool) string {
 		}
 		if s.HasPids {
 			line("huginn_cgroup_pids", "", s.Pids)
+		}
+		if s.HasPidsMax {
+			line("huginn_cgroup_pids_max", "", s.PidsMax)
 		}
 	}
 	tr := 0

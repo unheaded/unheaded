@@ -4,7 +4,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 -->
 # ADR-149: Zhen is a module behind one switch
 
-**Status:** Proposed. Implements ADR-147 decision 15. Coded on branch `sprint/s-zhen-switch` (plan `docs/battle-plans/S-ZHEN-SWITCH-battle-plan.md`); decisions D1-D6 of that plan were taken on its recommendations and wait for Stevie's confirmation.
+**Status:** Accepted (Stevie, 2026-11-24), as built. Implements ADR-147 decision 15; the switch is live on west since 2026-11-21. Previously: Proposed, coded on `sprint/s-zhen-switch` with decisions D1-D6 on the plan's recommendations.
 **Date:** 2026-11-15
 **Related:** ADR-147 (every service earns its place; decision 15, Stevie's words there), ADR-138 (the Zhen UI's TLS front), ADR-100 (alerts and textfiles), ADR-029 (health consensus), ADR-103 (service identities).
 
@@ -51,3 +51,7 @@ Measured on west and develop on 2026-11-15 (plan grounding rows G1-G13).
 - A module's health never decides the platform's overall state: the dashboard lists module targets beside the platform's and leaves them out of its counts.
 - With the switch off: no Zhen unit runs, no Zhen scrape job or rule is loaded, no Zhen health target is registered, the menu has no Zhenai entry, and the board shows no Zhen fields. `scripts/test-zhen-switch.sh --expect on|off` reads both states from outside.
 - Zhen built from this branch needs `WELL_ZHEN_DSN` (its own tables) beside `WELL_APP_ZHEN_DSN` (the board only).
+
+## Implemented on west, 2026-11-22 (S-ZHEN-SWITCH)
+
+8A on 2026-11-21; 8B, Phase 9 and the close on 2026-11-22 (record: `docs/battle-plans/progress/S-ZHEN-SWITCH-progress.md`). The switch: off in 42 s, on in 42 s, every check of `scripts/test-zhen-switch.sh` passing both ways; with Zhen off for 11 minutes nothing new fired and no platform log line named it. Zhen's tables live in `unheaded_zhen` (Zhen stopped 4 min 52 s for the move). Status stays Proposed: acceptance is Stevie's.

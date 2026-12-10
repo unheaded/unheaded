@@ -8,6 +8,7 @@
 // computes per-hop latency, and emits events to the WebSocket broadcaster.
 //
 // Per RFC 9669: we use "BPF" (not "eBPF") throughout.
+
 package ebpf
 
 import (

@@ -71,6 +71,9 @@ coverage.html
 /busboy
 /upc-tty-bridge
 /upc-bootctl
+/tyrin
+/unheaded-auth
+/zhen-agentd
 # Go binaries in subdirectories (extensionless ELF)
 ebpf/trace-collector-go
 cmd/doom-injector-c/injector
@@ -296,6 +299,7 @@ db/migrations/init.sh
 # gitlinks with no .gitmodules entry, which failed `git submodule foreach`
 # in every CI job (exit 128).
 .claude/worktrees/
+.claude/settings.local.json
 
 # OpenTofu/Terragrunt local state and caches: can hold secrets (ADR: no creds in repo)
 /deploy/tofu/.state/

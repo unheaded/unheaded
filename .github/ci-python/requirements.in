@@ -3,13 +3,13 @@
 # transitive dependency pinned by sha256 (pip install --require-hashes).
 # ansible-core: `ansible-playbook --syntax-check` on deploy/ansible/compliance
 # (static-analysis, S-WELL-SPRING Step 271); never runs a play in CI.
-ansible-core==2.22.0
+ansible-core==2.22.1
 bandit==1.9.4
 jsonschema==4.26.0
 pip-audit==2.10.1
 pytest==9.2.0
-pyyaml==6.0.3
-ruff==0.17.4
+pyyaml==6.0.4
+ruff==0.17.6
 yamllint==1.38.0
 
 # Security fixes newer than the 7-day cooldown, one line each:

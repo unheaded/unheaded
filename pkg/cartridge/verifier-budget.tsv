@@ -1,0 +1,9 @@
+# ADR-108 verifier budget per kernel (addendum 2026-12-07, Stevie: "record the
+# budget as per kernel and investigate before any cartridge runs on 7.0").
+# The same object verifies to very different counts on different kernels:
+# cart_tick 146,897 on 6.17 and 834,229 on 7.0, byte-identical object.
+# A kernel with no row here runs no cartridge: upc-cartridgectl up refuses and
+# scripts/upc-regression.sh fails. Add a row only after the count on that
+# kernel is understood, with the reason. Key: the kernel's major.minor.
+# kernel	cart_xdp	cart_tick	reason
+6.17	500000	500000	ADR-108 as accepted (measured 42,743 and 146,897)

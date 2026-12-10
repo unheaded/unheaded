@@ -309,3 +309,135 @@ The run order folds this phase's build and recreate into S-WASTE-OUT Steps 327-3
 | 344 | `ContainerStopped` firing: 0 |
 | 346 | The tags stay until plan 2 Step 408 |
 | 348 | **PHASE 16 EXIT GATE: passed** for every service plan 2 rebuilt. Open: wiki-server on west (plan 3 Step 256) and every east binary (plan 6). Phase 17 may start 2026-11-22 17:51Z (24 h after the rollout) |
+
+## Phase 15, 2026-11-22: mail on, four drills (Steps 318-334)
+
+Run between 06:00Z and 15:00Z (decision pack 2026-11-18 row 53) by Claude, unattended. Nothing was mailed: under `delivery: digest` each page below is an outbox line of outcome `digest`, carried by the 15:00Z digest (09:00 America/Chicago), which is the first real mail.
+
+| Step | Result |
+|---|---|
+| 318 | 06:02Z: firing only AlertPipelineHeartbeat, ComplianceFindingsOverdue, ComplianceFindingsUntriaged (urgency none, none promoted). 15 of 17 containers healthy, coredns and vector have no health check. No planned-stop mark open |
+| 319 | `e7625310` (signed): `mailer.mode: send`, `run_days.dates: ["2026-11-22"]`, the 2026-11-18 dry-run comment dropped. Written in place (inode kept: sword's mount shares the file). `alert-policy --check` passed |
+| 320 | `docker compose build alert-mailer` and `up -d --no-deps --force-recreate alert-mailer`, 06:04:05Z |
+| 321 | `send digest 24`; `"relay_configured":true`; `last_digest` 2026-11-21, so nothing was due at the start and nothing was sent |
+| 323-324 | MailPathTest posted 06:04:30Z; outbox `digest [page] MailPathTest: firing` 06:06:31Z; `sent_today` 0. **SSV-03 after: open until the 15:00Z digest shows `sent`** |
+| 325-326 | **Drill 1, SSV-01 after.** `unheaded-timeguru` stopped 06:07:57Z (the role services are gone); ContainerStopped firing after 153 s; outbox `digest [page] ContainerStopped: firing` 06:12:17Z (260 s); started 06:13:01Z, `healthy` 10 s later |
+| 328-329 | **Drill 2, SSV-02 after.** `oom=true exit=137`; MemoryKill firing after 65 s with `cgroup="system.slice"`; HostOOMKill firing (urgency none); outbox `digest [page] MemoryKill: firing` 06:16:17Z (180 s); `ssv-oom-drill` removed |
+| 330-331 | **Drill 3, SSV-08 after.** `unheaded-ssv-drill.service` (Restart=always, 5 s) from 06:16:59Z: UnitRestartLoop firing for it within 241 s, `unheaded_unit_restarts` 40; the unit stopped, reset and gone |
+| 332-333 | **Drill 4, SSV-11 after.** Mark `unheaded-alertmanager` 45m at 06:21:13Z, stopped 06:21:15Z; outbox `digest [page] alert pipeline silent` 06:40:06Z (18 min 51 s after the stop); started 06:46:16Z; `alert pipeline back` 06:47:30Z (74 s); mark ended; `healthy`. **The plan's bar, 20-23 minutes after the stop, is wrong by design, not the mailer:** `silent_after: 20m` counts from the last receipt, and receipts came every 6 minutes (06:07:32, 06:13:32, 06:19:32; then 06:47:30). Silent came 20 min 34 s after the last receipt, which is the design; from the stop it can be anywhere from 14 to 20 minutes plus one check |
+| 334 | **PHASE 15 EXIT GATE: passed**, but SSV-03 waits for the 15:00Z digest's `sent` line. 118 alerting rules loaded, 0 not `ok` |
+
+Seen during the drills:
+
+- **UnitFailed page, 06:20:11Z, `unheaded-health-sweep.service`: a true fault the drill caused.** Its 6-hourly timer ran at 06:12:29Z while Drill 1 had timeguru stopped, the sweep failed on `timeguru (:19000): HTTP 000`, and host state (since `79c63c02`, 05:00Z today) reports a failed oneshot. Re-run by hand 06:54Z: all seven services OK, `Result=success`. The digest carries the page under "Resolved".
+- AlertmanagerNotReached (urgency none) fired after Drill 4: its expression averages notifier errors over 10 minutes, so it outlasts the stop by that much.
+- ComplianceNewFinding `host-probe:west:alert-route` (urgency none): the probe asked Alertmanager while it was stopped. The probe does not read planned-stop marks, so a planned stop of a link in the alert path records a finding. Follow-up, not fixed.
+
+Rows after (series rule 15), live:
+
+| Row | After | Still open |
+|---|---|---|
+| SSV-01 | Drill 1: firing 153 s, page recorded 260 s after the stop | |
+| SSV-02 | Drill 2: firing 65 s on `system.slice`, page recorded 180 s | |
+| SSV-03 | mode `send`, `max_per_day` 24 (run day), relay configured, test page recorded | the 15:00Z digest `sent` |
+| SSV-04 | the drills' pages recorded as `[page]`: the promotions route | the mail itself |
+| SSV-05 | `run_days.dates` 2026-11-22: caps 24 / 6 live | the date comes out at Step 371 |
+| SSV-06, SSV-07 | pressure, swap and heat rules `ok`, inactive | |
+| SSV-08 | Drill 3: UnitRestartLoop firing, 40 restarts | |
+| SSV-10 | the five watcher rules `ok`; AlertmanagerNotReached fired truly after Drill 4 | |
+| SSV-11 | Drill 4: silent 20 min 34 s after the last receipt, back 74 s after the start | |
+| SSV-12, SSV-13 | TraceCollectorHighLatency and VectorSinkDroppingEvents `ok`, inactive | |
+
+## 2026-11-22 15:07Z: SSV-03 after (the first real digest)
+
+| Row | After | Still open |
+|---|---|---|
+| SSV-03 | outbox `2026-11-22T15:00:07Z ticket sent [digest] 5 open, west booted, 23 resolved`; `/v1/status` mode `send`, delivery `digest`, `last_digest` 2026-11-22, open tickets 5; `unheaded_alert_mailer_messages_total{urgency="ticket",outcome="sent"}` 1, `{urgency="page",outcome="digest"}` 6. The relay took the mail; arrival in Stevie's inbox is his to confirm | Stevie's inbox |
+
+SSV-03 is done on the mailer's side. Phase 15's exit gate no longer waits on it.
+
+## Phase 17, 2026-11-22: latency and error SLIs (Steps 349-362)
+
+| Step | Result |
+|---|---|
+| 349 | 24 h after the rollout (2026-11-21 17:51Z): started 20:26Z |
+| 350 | VictoriaMetrics labels them `{job="wotan",instance="host.docker.internal:18000",service="wotan"}` and `{job="dashboard-backend",instance="host.docker.internal:20000",service="dashboard"}` (west only; no `exported_service` there). Prometheus scrapes `[fd00:dead:beef::1]:18000` for wotan, and `::1` and `::2` port 20000 for the dashboard |
+| 351 | Selectors for the rules (Prometheus): `{job="wotan"}` and `{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}`, as expected; Steps 352's readings use `{job="wotan"}` and `{job="dashboard-backend"}` in VictoriaMetrics, which hold west alone |
+| 352-353 | See the table below |
+| 354 | SS4 = A (decision pack row 14): the four SLOs alert as tickets |
+| 355 | Written on develop directly, not in the sprint worktree: `policy.yaml` is bind-mounted into the alert-mailer as a single file, and a merge rewrites it under a new inode. Two departures from the plan's text: (1) the error SLI reads `(sum(rate(...status=~"5.."}[5m])) or on() vector(0))`, because with requests flowing and no 5xx series at all the plan's expression is empty and the SLO reads 0; (2) the keep-list generator now keeps a series that every rule pins with a `job` matcher in those jobs only, so the SLIs bring back about 173 series (Wotan's and the dashboard's), not every job's 720 (S-WASTE-OUT W-12 is over its 4,000 bar). The same rule scopes the Vector and syslog-relay series to their jobs. promtool cases: no traffic, all fast, half slow (latency); no traffic, no 5xx series, half 5xx (errors), for each service; a mutated expectation fails the gate |
+| 356-357 | `go test -race ./cmd/alert-policy`, `check-prometheus-rules.sh` (keep list, its test, config, 19 rule files and tests, module zhen), `alert-policy --check`: pass |
+| 358 | `f9da6d1d` on develop. `alertmanager.yml` unchanged (the shared ticket route carries them) |
+| 359 | HUP to Prometheus and Alertmanager at 20:45:56Z; `prometheus_config_last_reload_successful` 1 |
+| 360-361 | 20:52:05Z: `slo:good` 1 for wotan-latency, wotan-errors, dashboard-latency, dashboard-errors. Nothing new firing |
+| 362 | **PHASE 17 EXIT GATE: passed.** SSV-20 after: below |
+
+| Service | Idle p99 over 24 h | 3 x p99 | T | 5xx share over 24 h |
+|---|---|---|---|---|
+| wotan | 0.00099 s | 0.0030 s | 0.005 | 0 (1.03 requests a second) |
+| dashboard-backend | 0.00110 s | 0.0033 s | 0.005 | 0 (0.27 a second) |
+
+**SSV-20 after:** four SLOs live, tickets only, each at 1 at idle. Prometheus head series 4,915 at 20:52Z (4,463 at 17:49Z): its `unheaded_http_*` series are now wotan 78, dashboard-backend 95 and alert-mailer 140 (that job carries no keep, as before). The rest of the rise is the head still holding series from before the reload; S-WASTE-OUT W-12 reads it again at its close.
+
+Seen, not changed: a planned-stop mark is matched by SLO name, so a mark for `wotan` does not cover `wotan-latency` or `wotan-errors` (a mark for `all` covers them). `policy.yaml` was given a new inode by a `sed -i` during Step 355; the alert-mailer keeps the old copy, which differs in one `checks:` string, until its restart at Step 371.
+
+## Phase 18, 2026-11-22: vor, nginx and the smoke check (Steps 363-370)
+
+| Step | Result |
+|---|---|
+| 363 | vor's checkout clean on `main` (`f8eebff`, row41-vor's two commits); `access-log` merged `--no-ff -S` (`76a64f5`, clean auto-merge of `cmd/vor/main.go`); vor's `go test ./...` passes; built, old binary (2026-11-12) to `/var/backups/s-see-and-survive/vor.old`, installed 20:52:49Z, restarted. **Ready after 1 s.** `/api/search` 200, `/health` 200 (the row41-vor path, now installed) |
+| 364 | 3 JSON request lines in 2 min, e.g. `{"ts":"2026-11-22T20:52:50.991510651Z","method":"GET","uri":"/health","status":200,"bytes":77,"dur_us":48}`: no client address. **SSV-24 after: met.** vor's repository is now 3 commits ahead of its origin (the two row41-vor commits and this merge), unpushed |
+| 365 | Old site file to `/var/backups/s-see-and-survive/unheaded-apt.conf.old`; `conf.d/unheaded-timed.conf` and the site installed; `nginx -t` successful; reloaded 20:53:14Z. The first request after the reload was still logged in the old format (the reload had not reached the workers); the next, at 20:53:21Z: `2026-11-22T20:53:21+00:00 GET "/" 403 146 rt=0.000 urt=- host=127.0.0.1` (403: the repository root has no index) |
+| 366 | `test is successful`, an `rt=` value, no client address. **SSV-25 after: met** |
+| 367 | First run: passed 18, failed 13. Twelve were the probe, not the stack: govan has docker rights, so the script ran `docker compose ps` without sudo, and compose stops on `.env`, which is root's alone (`open .env: permission denied`); every service read "absent". Fixed in `scripts/qa-smoke.sh`: containers found by their compose labels (`com.docker.compose.project`, from `name:` in `docker-compose.yml`), which needs no `.env`; shellcheck clean. Second run: **passed 30, failed 1** |
+| 368 | The one FAIL is real: `probe-methods/dashboard` 200/401 where 200/405 is the contract (`httputil.ProbeMethods`). The dashboard's auth chain answers a method other than GET or HEAD on `/health` before the handler does; kanban answers 405. Not changed: making it 405 means opening `/health` to every method in the dashboard's auth routes (for Stevie). Compared with Step 263 (block A, 7 passed, 43 failed, without docker rights): every container, endpoint, health and consensus row now passes. **SSV-23 after: one known fault** |
+| 369 | This entry, with the `qa-smoke.sh` fix |
+| 370 | **PHASE 18 EXIT GATE: passed**, with the dashboard's 401 written above |
+
+## Phase 19, 2026-11-22: close (Steps 371-387)
+
+| Step | Result |
+|---|---|
+| 371 | No `:pre-ssv` tag exists (amended text): nothing removed. `run_days.dates` emptied in place on develop (`049aa44f`, inode kept); the alert-mailer restarted 21:29Z under a 5-minute mark: `send`, `digest`, `max_per_day` 6. The restart also moved the mailer onto `policy.yaml`'s current inode (a `sed -i` at Step 355 had left it on the old one). Housekeeping for Stevie: `/var/backups/s-see-and-survive/` (vor.old, unheaded-apt.conf.old and the earlier copies) may go after 2026-11-25 |
+
+### The closing table (Step 375)
+
+| Row | Status | After (where recorded) |
+|---|---|---|
+| SSV-01 | closed | stopped container: host state every 30 s, ContainerStopped loaded; Drill 1 (timeguru) fired in 153 s (Phase 15, 2026-11-22) |
+| SSV-02 | closed | memory kill and oom: `huginn_cgroup_memory_events_total` for every cgroup, MemoryKill and HostOOMKill loaded; Drill 2 fired in 65 s on `system.slice` (Phase 15) |
+| SSV-03 | closed | mailer in `send` since Phase 15; the first real digest sent 2026-11-22 15:00:07Z (`097f23fa`); whether it reached Stevie's inbox is his to say |
+| SSV-04 | closed | 25 `alertname=` routes plus the snooze field (`8f3825e0`); the drills' pages went to the digest |
+| SSV-05 | closed | run-day caps 24/6 live on 2026-11-22, the date taken out at Step 371 |
+| SSV-06 | closed | memory pressure, IO and CPU pressure, heat, throttling and near-limit rules loaded, `health: ok` |
+| SSV-07 | closed | swap and memory pressure: HostMemoryPressure (page), HostSwapping, HostSwapNearFull (tickets) loaded |
+| SSV-08 | closed | UnitFailed and UnitRestartLoop: Drill 3, 40 restarts (Phase 15); failed oneshots and `.path` units reach UnitFailed (`79c63c02`) |
+| SSV-09 | closed | 28 of 28 restarting units can trip their start limit; the gate proven to fail (block D) |
+| SSV-10 | closed | five watcher rules and the `victoria` job live; AlertmanagerNotReached fired truly after Drill 4 |
+| SSV-11 | closed | the mailer's pipeline mail: Drill 4 silent at 20 min 34 s, back 74 s after the start |
+| SSV-12 | closed | TraceCollectorHighLatency reads the live flush histogram, inactive |
+| SSV-13 | closed | VectorSinkDroppingEvents over every component, inactive |
+| SSV-14 | handed | AIDE producer: S-EVIDENCE-RUNS Phase 10 (attended) |
+| SSV-15 | closed | latency buckets from 0.1 ms live since 2026-11-21 17:51Z (Phase 16; wiki-server with plan 3's rebuild, east with plan 6) |
+| SSV-16 | closed | per-cgroup series from huginn live (block D) |
+| SSV-17 | closed | planned stops spend no budget: `slo:good` honours a mark (promtool cases; used live at every stop this week) |
+| SSV-18 | closed | ci-develop recorded, no burn alert (`notify: false`) |
+| SSV-19 | closed, one part open | the Wotan SLO says west. Open: the Well's `slo_definitions` is empty (S-WELL-SPRING's `-sync-well` never ran live), so it holds neither the old SLOs nor the four of Phase 17: for Stevie |
+| SSV-20 | closed | four latency and error SLIs, tickets, at 1 at idle (Phase 17, `f9da6d1d`) |
+| SSV-21 | closed | clickhouse backup and restore drill live, nightly (block D) |
+| SSV-22 | closed | victoria backup and restore drill live, nightly 04:45 (block D) |
+| SSV-23 | closed, one fault written | qa-smoke 30 of 31; the dashboard's 401 for a non-GET on `/health` is for Stevie (Phase 18) |
+| SSV-24 | closed | vor logs one JSON line per request, no client address (Phase 18) |
+| SSV-25 | closed on west | nginx `rt=` on the apt site (Phase 18); orion is SS7, for Stevie |
+| SSV-26 | handed | orb's load gate: plan 8 (SS6) |
+| SSV-27 | handed | second recorder and run marker: plan 8 |
+| SSV-28 | for Stevie | `/health` answers 200 when DEGRADED, by design; `/ready` semantics are his |
+
+| Step | Result |
+|---|---|
+| 372-374 | First run (21:30Z): passed 29, failed 2. Both were fixed and committed (`b6cb30f1`). (1) `Rust Test (cmd/ebpf-collector)`: `http_join_not_approved_is_an_error` failed 4 runs in 15, on develop as on the sprint (this plan did not touch the crate). Its fake server replied and closed after one read, so a client that wrote its body separately got a reset; it now reads the whole request (30 of 30). (2) `Go Test`, `scripts/lib`: the doc-coverage merge had put a link inside `wiki/Project-Structure.md`'s crate list and a `doom/` row the move-out residue test bans. Rerun: **passed 31, failed 0**, skipped 2 (the live Well check and the live perf gate need settings on west). Both runs rewrote the tracked `sbom/` files where the Python licence lookup failed (32 "Unknown"); they were restored each time, not committed |
+| 379-380 | `wiki/Alerting.md` (the mode paragraph gains a dated sentence) and `wiki/Well-Backups.md` corrected; the other hits describe the dry-run feature, not the state |
+| 382-383 | Worktrees removed: `0` |
+| 385 | Tracked tree clean; every unpushed commit signed (below, at the plan's last commit) |
+| 386 | `"mode":"send"`; timers `4` |
+| 387 | **PHASE 19 EXIT GATE: passed.** Open with Stevie: SSV-19's `slo_definitions`, SSV-23's 401, SSV-28, SSV-25 for orion, the inbox check of SSV-03, `/var/backups/s-see-and-survive/` after 2026-11-25. No `[STUCK]`. Stevie pushes |

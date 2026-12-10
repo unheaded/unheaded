@@ -119,3 +119,24 @@ tests:
               summary: "An audit line could not be written (NIST AU-5)"
               description: "wotan failed to write an audit line in the last 15m (unheaded_auth_audit_write_failures_total): disk, pipe or journal"
               runbook_url: "runbooks/security/security-audit.yaml"
+
+  # KA-06: a service whose auth is off alerts after 15 minutes; one with it
+  # on never does.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_auth_enabled{job="east-services",instance="east:20001",service="kanban-app"}'
+        values: '0x30'
+      - series: 'unheaded_auth_enabled{job="kanban-app",instance="kanban-app:20001",service="kanban-app"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ServiceAuthDisabled
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: ServiceAuthDisabled
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, job: east-services, instance: "east:20001", service: kanban-app}
+            exp_annotations:
+              summary: "kanban-app on east:20001 runs with auth off"
+              description: "unheaded_auth_enabled is 0: AUTH_ENABLED is not true for kanban-app (east-services), so every route is open to whoever reaches it and the canary guard is off. Set AUTH_ENABLED=true with its keys (wiki/Service-Auth.md)."
+              runbook_url: "wiki/Service-Auth.md"

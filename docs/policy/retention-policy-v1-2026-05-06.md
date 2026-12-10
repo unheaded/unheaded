@@ -407,7 +407,7 @@ Contains `service_health_current`, `service_health_transitions`,
 | Table | Retention | Driver | Enforcement |
 |---|---|---|---|
 | `service_health_current` | Live (UPSERT) — no historical retention | Operational | None — overwritten in place |
-| `service_health_transitions` | **90 days online + 1 year archive** | NIST AU-11 | Cron purge (TODO) |
+| `service_health_transitions` | **6 years online** (Stevie 2026-11-26: at least five years, or the longest framework: HIPAA's six; above AU-11's 90 days) | HIPAA §164.316(b)(2)(i), NIST AU-11 | partition check; a month past it moves to the archive (063) |
 | `service_health_hourly` | **13 months online** (trend analysis YoY) + 3 years archive | Operational + capacity planning | Cron purge (TODO) |
 | `audit_events` | **90 days online + 1 year archive** | FedRAMP AU-11 | Cron archive + purge (TODO); tamper-evident chain via `previous_hash` |
 
@@ -934,10 +934,11 @@ ratified, and the job refuses a live run while that file says
 |---|---|---|---|---|---|
 | `zhen-conversations` | `zhen_conversations` (app) | 90 d | none: operator-typed text | purge | §3.9 of this policy. The sprint plan drafted 180 d. |
 | `zhen-captures` | `zhen_captures` + labels (app) | 180 d unless promoted; quarantined at once | none | purge through `zhen_captures_purge()` | Migration 033's insert trigger fixes 180 d; a different age is a migration first. The plan drafted 365 d. |
+| `zhen-confirmations` | `zhen_pending_confirmations`, decided rows (zhen) | 7 d after `decided_at` | none | first a pending row past `expires_at` lapses to `expired`, dated at `expires_at` (060); then blank: the row, its summary and its hash stay, the `call` text goes, through `zhen_confirm_blank()` (057); never a pending row, never a decision under one day old | Migration 031's promise; Stevie's rulings 2026-11-24. |
 | `kanban-soft-deleted` | `kanban_tasks` with `deleted_at` set (app) | 90 d after `deleted_at` | `retention_archive`, redacted | archive, then purge; a card any `zhen_agent_runs` row names is kept and counted as held | ADR-011 Q4 amendment (Step 40). |
 | `retention-archive` | `retention_archive` (ops) | 365 d | none | purge | §3.4's "1 year archive". |
 | `llm-requests` | `llm_requests` (ops) | 90 d | 1 y | partition check: rows are never deleted (030's trigger) | Plan draft. |
-| `service-health-transitions` | `service_health_transitions` (ops) | 90 d | 1 y | partition check (015's trigger) | §3.8.2. The plan drafted 365 d. |
+| `service-health-transitions` | `service_health_transitions` (ops) | 2190 d (6 y; Stevie 2026-11-26, was 90 d); by month since 061 | 1 y | partition check (015's trigger); a whole month past the age is named, and a person moves it to the schema `archive` (063: no role reads it, backups hold it, no row changes). Dropping an archived month after its year is not built; the first would be due in 2028 | §3.8.2. The plan drafted 365 d. |
 | `audit-events` | `audit_events` (ops) | 90 d | 1 y | partition check; this job never deletes audit rows | §3.4, §3.8.2. |
 | `compliance-findings-history` | `compliance_findings_history` (ops) | 365 d | permanent | partition check | Proposed here: no earlier row. |
 | `deploy-history` | `deploy_history_transitions` (ops) | 365 d | permanent | partition check (039) | Proposed here. |
@@ -974,6 +975,11 @@ its purge; the run is recorded with action `held`.
 **Ratify by** answering E-C: the ages as drafted, or which to change. Then
 `ratified: true` in `classes.yaml` (same commit as any age change), and
 `systemctl enable --now unheaded-well-retention.timer`.
+
+**Ratified 2026-11-24 (Stevie):** the Well's ages above as they stand, on
+west: `/etc/unheaded/well/retention-classes.yaml` there says `ratified: true`
+and the timer is on. The repository's file keeps `false`: each deployment
+ratifies its own.
 
 ---
 

@@ -546,7 +546,11 @@ findings:
     plan: >-
       Not fixed in S-WIRE-HONEST: which of the two answers is a design call for Stevie. pkg/hoprules' comment now
       states the lever and its example names ring 1. Way back while it stands: set CONFIG key 4 to 0. Found by Step
-      125's security read.
+      125's security read. 2026-11-21 (decision pack 2026-11-18 row 41, M-197.2): the second answer is built.
+      `unheaded hop rules apply` refuses a require_hmac or require_retry validator with no live flow-0 entry in the
+      file or the maps (hoprules.CheckFlowZero), warns when that entry has a ttl, and `--allow-no-flow0` is the
+      operator's explicit way past it. The entry stays open and stays in hoprules.EnforceBlockers until Stevie
+      closes it on that evidence.
 
   - id: FND-027
     title: >-
@@ -602,8 +606,20 @@ findings:
     step: 3
     plan: >-
       Lock with scripts/ci-python-lock.sh notebooks. The lock brings packages absent from the dependency baseline, each an
-      ADR-096 admission a person makes (requirements.in says how many)
+      ADR-096 admission a person makes (requirements.in says how many). 2026-11-21, decision pack 2026-11-18 row 41
+      (M-220.1, on the seats' written recommendation): dropped, not locked. Nothing in the stack or CI runs the
+      notebooks, the lock would have admitted 114 packages (81 of them new to the baseline), and rows 17 and 29 of the
+      same pack settled the like cases the same way (a tool that is not ours runs from its own throwaway environment)
     decision: admit the notebook lock, or drop the notebooks' dependencies from the repo
+    resolved:
+      on: 2026-11-21
+      evidence: >-
+        notebooks/requirements.txt and notebooks/requirements.in left the tree (they stay in git history), so no
+        requirements file with a range is tracked: `git ls-files '*requirements*.txt'` lists .github/ci-python and
+        raft only, both fully pinned, and scripts/check-python-audit.sh audits every one of them. notebooks/README.md
+        says to install what a notebook imports in a throwaway environment. docs/policy/dependency-baseline.txt lost
+        ten pypi names (502 to 492) and python_components fell from 72 to 61; scripts/check-dependency-baseline.sh
+        and scripts/check-sbom-trend.sh pass and fail if a requirements file brings them back
 
   - id: FND-026
     title: West's apt repo on 18888 is still the old unsigned one.
@@ -655,6 +671,16 @@ findings:
     lockout: high
     step: 6
     plan: never flip it (it would cut every container and the overlay); once the firewall has a default-deny FORWARD policy (step 6), accept it with that as the compensating control
+
+  - source: "host-sysctl:east:net.ipv4.conf.*.forwarding=0"
+    severity: low
+    class: sysctl
+    opened: 2026-12-02
+    exposure: east forwards IPv4 on its cable from west (enp2s0) and on each decoy machine's veth (ADR-154, routed behind west); net.ipv4.ip_forward and every other interface stay 0, so the ip_forward check alone passed while east forwarded
+    lockout: high
+    step: 6
+    accepted: {reason: "Stevie 2026-12-02: show it, then accept; the decoy machines are routed behind west (ADR-154 D2 A) and need it", compensating: "forwarding only on the interfaces that carry the decoys; each decoy's namespace drops every new outbound flow; any touch of a decoy pages at once", accepted_on: 2026-12-02, until: 2027-03-02}
+    plan: keep while the decoy machines run; turning them off removes /etc/sysctl.d/61-unheaded-personas.conf and the veths
 
   - source: "host-sysctl:west:net.ipv6.conf.all.forwarding=0"
     severity: low
@@ -2166,3 +2192,53 @@ findings:
     decision: >-
       needs a ruling: the text says 18 octets (0x00-0x11) in -02 and gains a test vector, or the code moves to 20
       octets with the checksum field zeroed and every checksum on the wire changes on one day
+  - id: FND-049
+    title: >-
+      Advisories with no fixed release in what the tree pins (OSV copy of 2026-12-07): zhend's pqcrypto-mldsa,
+      pqcrypto-traits, pqcrypto-internals, chrono, bincode, fxhash, paste and instant; gosec's gorilla/websocket;
+      raft's torch (PYSEC-2026-139)
+    verify: >-
+      vulnmatch against /var/lib/unheaded/threat-feeds/osv/<ecosystem>/current finds none of these IDs, because each
+      crate or module moved to a fixed release or left the tree
+    severity: low
+    class: package
+    opened: 2026-12-07
+    exposure: >-
+      crates/zhend (single-node gRPC, not exposed off the host): RUSTSEC-2026-0166, -0586, -0657 (pqcrypto-mldsa
+      0.1.2), -0162 (pqcrypto-traits 0.3.5), -0163 (pqcrypto-internals 0.2.11), -0543 (chrono 0.4.45), and the
+      unmaintained notices RUSTSEC-2025-0141 (bincode 2.0.1), -0057 (fxhash 0.2.1), 2024-0436 (paste 1.0.15),
+      2024-0384 (instant 0.1.13). tools/gosec (a CI tool, not shipped): GO-2026-6278, gorilla/websocket 1.5.3, fixed
+      only in an untagged commit. raft/requirements.txt and raft/runtime (not installed on west): torch 2.10.0,
+      PYSEC-2026-139 with no fix in any release; its other advisory is ask 44
+    lockout: none
+    step: 7
+    plan: >-
+      osv-poller refreshes the copy daily; rerun vulnmatch after each, and bump as soon as a fixed release is past the
+      7-day cooldown. Replacing pqcrypto-mldsa in zhend with another ML-DSA crate is a change of its own and a new
+      dependency (no other crate in the tree provides ML-DSA). serde_json 1.0.157 (RUSTSEC-2026-0649, -0650) is fixed but inside the
+      cooldown until 2026-12-14 and is not this finding
+    decision: >-
+      Stevie, 2026-12-07 (ask 39): bump what has a fix; the unfixed are tracked here
+
+  - id: FND-050
+    title: >-
+      raft's torch 2.10.0 carries GHSA-rrmf-rvhw-rf47, fixed only in 2.13.0 and later, which are built on CUDA 13
+    verify: >-
+      vulnmatch against /var/lib/unheaded/threat-feeds/osv/PyPI/current no longer reports GHSA-rrmf-rvhw-rf47 for
+      raft/requirements.txt or raft/runtime
+    severity: low
+    class: package
+    opened: 2026-12-08
+    exposure: >-
+      raft/requirements.txt and raft/runtime (hash-locked) pin torch 2.10.0; nothing installs either on west or east
+      (the Zhen venv was retired 2026-12-07, ask 38). Every release with the fix swaps the 15 nvidia-*-cu12 wheels for
+      16 new CUDA 13 names, none in the dependency baseline, while west runs ROCm. torch's PYSEC-2026-139, with no fix
+      in any release, stays in FND-049
+    lockout: none
+    step: 7
+    accepted: {reason: "ask 44, Stevie 2026-12-08: accepted until the Zhen app is installed again", compensating: "raft/runtime is installed nowhere; no process imports torch on west or east", accepted_on: 2026-12-08, until: 2027-03-07}
+    plan: >-
+      before the Zhen app or raft/runtime is installed anywhere again, take torch 2.13+ (with its CUDA 13 set) or a
+      CPU-only torch, whichever Stevie rules then; review this acceptance by its until date
+    decision: >-
+      Stevie, 2026-12-08 (ask 44): accept as a finding until the Zhen app is installed again

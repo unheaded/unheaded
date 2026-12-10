@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Stevie Bellis.
+
+package auth
+
+import (
+	"bufio"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/rs/zerolog/log"
+
+	"unheaded/pkg/metrics/auto"
+	"unheaded/pkg/metrics/prom"
+)
+
+// Canary keys (ADR-154): uhk_ keys that a decoy plants and nobody is ever
+// given. Every service refuses one exactly as it refuses a key nobody has,
+// so whoever holds it learns nothing, and reports its use at once: who it
+// was presented to, where, from which address; never the key. The file
+// (AUTH_CANARY_FILE) holds one hex SHA-256 a line, as `honeypot` writes them
+// beside each planted key; it is checked before any authenticator, so it
+// works with every key store and with none.
+
+// DefaultCanaryFile is where a host keeps the canaries' hashes.
+const DefaultCanaryFile = "/etc/unheaded/auth/canary.sha256"
+
+// AuditCanaryUsed is the audit event of a canary presented.
+const AuditCanaryUsed = "auth.canary_used"
+
+const (
+	canaryRecheck  = 10 * time.Second
+	maxCanaryBytes = 64 << 10
+	canaryKeyLen   = len(APIKeyPrefix) + apiKeyBodyLen
+)
+
+var canaryUsed = auto.NewCounterVec(prom.CounterOpts{
+	Name: "unheaded_auth_canary_used_total",
+	Help: "Requests that presented a canary key (ADR-154). Each is refused like an unknown key.",
+}, []string{"service"})
+
+type canarySet struct {
+	path string
+
+	mu      sync.Mutex
+	hashes  map[[sha256.Size]byte]struct{}
+	mtime   time.Time
+	checked time.Time
+}
+
+// loadCanaries reads path. A missing file is no canaries (logged once); a
+// malformed one is an error the service refuses to start on.
+func loadCanaries(path string) (*canarySet, error) {
+	s := &canarySet{path: path, hashes: map[[sha256.Size]byte]struct{}{}}
+	if path == "" {
+		return s, nil
+	}
+	h, mtime, err := readCanaryFile(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		log.Info().Str("file", path).Msg("auth: no canary file; no canary keys are watched for")
+	case err != nil:
+		return nil, fmt.Errorf("auth: AUTH_CANARY_FILE: %w", err)
+	default:
+		s.hashes, s.mtime = h, mtime
+	}
+	s.checked = time.Now()
+	return s, nil
+}
+
+func readCanaryFile(path string) (map[[sha256.Size]byte]struct{}, time.Time, error) {
+	f, err := os.Open(path) // #nosec G304 -- the operator names the file
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	defer func() { _ = f.Close() }()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	out := map[[sha256.Size]byte]struct{}{}
+	sc := bufio.NewScanner(io.LimitReader(f, maxCanaryBytes))
+	for n := 1; sc.Scan(); n++ {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		b, err := hex.DecodeString(line)
+		if err != nil || len(b) != sha256.Size || line != strings.ToLower(line) {
+			return nil, time.Time{}, fmt.Errorf("%s:%d: not a lower-case hex SHA-256", path, n)
+		}
+		out[[sha256.Size]byte(b)] = struct{}{}
+	}
+	if err := sc.Err(); err != nil {
+		return nil, time.Time{}, err
+	}
+	return out, st.ModTime(), nil
+}
+
+// refresh rereads the file when it changed, at most every canaryRecheck. A
+// file that went bad keeps the last good set: a typo must not blind every
+// service, nor stop one.
+func (s *canarySet) refresh() {
+	if s.path == "" || time.Since(s.checked) < canaryRecheck {
+		return
+	}
+	s.checked = time.Now()
+	st, err := os.Stat(s.path)
+	if err != nil || st.ModTime().Equal(s.mtime) {
+		return
+	}
+	h, mtime, err := readCanaryFile(s.path)
+	if err != nil {
+		log.Error().Err(err).Msg("auth: canary file unreadable; keeping the last good set")
+		return
+	}
+	s.hashes, s.mtime = h, mtime
+}
+
+// match says whether r presents a canary anywhere a key can be: any header,
+// or the query.
+func (s *canarySet) match(r *http.Request) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refresh()
+	if len(s.hashes) == 0 {
+		return false
+	}
+	for _, vs := range r.Header {
+		for _, v := range vs {
+			if s.in(v) {
+				return true
+			}
+		}
+	}
+	return r.URL != nil && s.in(r.URL.RawQuery)
+}
+
+// in looks at every uhk_-shaped run in v.
+func (s *canarySet) in(v string) bool {
+	for {
+		i := strings.Index(v, APIKeyPrefix)
+		if i < 0 {
+			return false
+		}
+		v = v[i:]
+		if len(v) >= canaryKeyLen {
+			if _, ok := s.hashes[sha256.Sum256([]byte(v[:canaryKeyLen]))]; ok {
+				return true
+			}
+		}
+		v = v[len(APIKeyPrefix):]
+	}
+}
+
+// canaryGuard refuses a canary before the authenticators it guards see it.
+type canaryGuard struct {
+	Authenticator
+	set     *canarySet
+	service string
+	audit   func(AuditEvent)
+}
+
+// canaryRecordedKey marks a request whose canary NewServiceChain has already
+// counted and audited, so the guard further in refuses it without counting
+// it twice.
+type canaryRecordedKey struct{}
+
+// recordCanary counts and audits one request that presented a canary key.
+func recordCanary(r *http.Request, service string, audit func(AuditEvent)) {
+	canaryUsed.WithLabelValues(service).Inc()
+	e := requestEvent(r)
+	e.EventType, e.Result, e.Reason = AuditCanaryUsed, "denied", "canary key presented"
+	audit(e)
+}
+
+// Authenticate implements Authenticator.
+func (g canaryGuard) Authenticate(ctx context.Context, r *http.Request) (*Identity, error) {
+	if g.set.match(r) {
+		if recorded, _ := r.Context().Value(canaryRecordedKey{}).(bool); !recorded {
+			recordCanary(r, g.service, g.audit)
+		}
+		return nil, fmt.Errorf("%w: invalid API key", ErrUnauthenticated)
+	}
+	return g.Authenticator.Authenticate(ctx, r)
+}

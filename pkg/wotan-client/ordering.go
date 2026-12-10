@@ -7,6 +7,7 @@
 // are delivered in order. Each destination gets its own queue; messages
 // are published sequentially per queue so that PublishWithAck for
 // message A completes (or fails) before message B begins.
+
 package wotanClient
 
 import (

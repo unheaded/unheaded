@@ -161,8 +161,9 @@ impl Zhen for ZhenService {
     }
 
     /// Pilgrimage — deep Jing retrieval. Streams progress.
-    type PilgrimageStream =
-        tokio_stream::wrappers::ReceiverStream<Result<pb::PilgrimageUpdate, Status>>;
+    type PilgrimageStream = tonic::codegen::tokio_stream::wrappers::ReceiverStream<
+        Result<pb::PilgrimageUpdate, Status>,
+    >;
 
     async fn pilgrimage(
         &self,
@@ -229,13 +230,14 @@ impl Zhen for ZhenService {
             }
         });
 
-        Ok(Response::new(tokio_stream::wrappers::ReceiverStream::new(
-            rx,
-        )))
+        Ok(Response::new(
+            tonic::codegen::tokio_stream::wrappers::ReceiverStream::new(rx),
+        ))
     }
 
     /// SyncDigests — gossip sync. Bidirectional streaming.
-    type SyncDigestsStream = tokio_stream::wrappers::ReceiverStream<Result<pb::WantBatch, Status>>;
+    type SyncDigestsStream =
+        tonic::codegen::tokio_stream::wrappers::ReceiverStream<Result<pb::WantBatch, Status>>;
 
     async fn sync_digests(
         &self,
@@ -268,9 +270,9 @@ impl Zhen for ZhenService {
             }
         });
 
-        Ok(Response::new(tokio_stream::wrappers::ReceiverStream::new(
-            rx,
-        )))
+        Ok(Response::new(
+            tonic::codegen::tokio_stream::wrappers::ReceiverStream::new(rx),
+        ))
     }
 }
 

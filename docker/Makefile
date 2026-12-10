@@ -136,7 +136,7 @@ help:
 	@grep -E '^## ' Makefile | sed 's/## /  /'
 	@echo ""
 	@echo "Examples:"
-	@echo "  make build                    # Build all 25 services"
+	@echo "  make build                    # Build every image in SERVICES"
 	@echo "  make build-svc SERVICE=shield # Build single service"
 	@echo "  make logs SERVICE=shield      # Follow logs for service"
 	@echo "  make status                   # Show running containers"

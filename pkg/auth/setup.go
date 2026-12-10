@@ -106,6 +106,11 @@ type ServiceAuthConfig struct {
 	// Empty: refusals go to stderr, the service's journal.
 	AuditLog string
 
+	// CanaryFile holds the hashes of canary keys (AUTH_CANARY_FILE, default
+	// DefaultCanaryFile; ADR-154): refused like unknown keys, and reported.
+	// Empty: none. A missing file is none; a malformed one stops the start.
+	CanaryFile string
+
 	// AnonymousFrom is AUTH_ANONYMOUS_FROM (comma-separated CIDRs): the
 	// networks a service may name in ServiceRoutes.AnonymousFrom so its
 	// source-gated routes stay open to them alone (ADR-147 decision 16).
@@ -148,6 +153,7 @@ func LoadServiceAuthConfig(serviceName string) ServiceAuthConfig {
 		OIDCIssuerURL: os.Getenv("AUTH_OIDC_ISSUER_URL"),
 		APIKeyStore:   os.Getenv("AUTH_APIKEY_STORE"),
 		AuditLog:      os.Getenv("AUTH_AUDIT_LOG"),
+		CanaryFile:    getEnvDefault("AUTH_CANARY_FILE", DefaultCanaryFile),
 	}
 	if v := os.Getenv("AUTH_OIDC_MAX_LIFETIME"); v != "" {
 		d, err := time.ParseDuration(v)
@@ -193,6 +199,7 @@ func LoadServiceAuthConfig(serviceName string) ServiceAuthConfig {
 //
 // Internal endpoints (/health, /ready, /metrics) are always skipped.
 func SetupMiddleware(cfg ServiceAuthConfig) func(http.Handler) http.Handler {
+	setAuthEnabled(cfg)
 	if !cfg.Enabled {
 		return nil
 	}
@@ -220,6 +227,7 @@ func SetupMiddleware(cfg ServiceAuthConfig) func(http.Handler) http.Handler {
 // ErrNoCredentials, or why a trust dir, OIDC issuer, API key file or API
 // key store is unusable). /health, /ready and /metrics are skipped.
 func NewServiceMiddleware(cfg ServiceAuthConfig) (func(http.Handler) http.Handler, error) {
+	setAuthEnabled(cfg)
 	if !cfg.Enabled {
 		return nil, nil
 	}
@@ -245,7 +253,13 @@ func NewServiceAuthenticator(cfg ServiceAuthConfig) (Authenticator, error) {
 	if err != nil {
 		return nil, err
 	}
-	return auditedAuthenticator{a, audit}, nil
+	// The canary guard before every authenticator, on this path as on
+	// NewServiceChain's (ADR-154; Kingdom audit 2026-12-02, KA-07).
+	canaries, err := loadCanaries(cfg.CanaryFile)
+	if err != nil {
+		return nil, err
+	}
+	return auditedAuthenticator{canaryGuard{a, canaries, cfg.ServiceName, audit}, audit}, nil
 }
 
 // configuredAuthenticator is NewServiceAuthenticator with no audit trail.

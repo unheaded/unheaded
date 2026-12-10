@@ -21,6 +21,7 @@
 // - XDP/TC attachment via netlink
 // - Kprobe attachment via perf_event_open
 // - Ring buffer reading via mmap
+
 package ebpf
 
 import (

@@ -17,6 +17,7 @@ const (
 	actionPurge          = "purge"
 	actionPurgeFunction  = "purge-function"
 	actionArchivePurge   = "archive-purge"
+	actionBlankFunction  = "blank-function"
 	actionPartitionCheck = "partition-check"
 	// actionHeld is never configured: a class under legal hold records it
 	// instead of its own action.
@@ -48,6 +49,11 @@ type File struct {
 func deletes(action string) bool {
 	return action == actionPurge || action == actionPurgeFunction || action == actionArchivePurge
 }
+
+// destroys reports whether the action loses content: a delete, or a blank,
+// which keeps the row and loses a column's text. Such a class needs an age
+// and can be held.
+func destroys(action string) bool { return deletes(action) || action == actionBlankFunction }
 
 // parseClasses reads and validates the classes file. Unknown fields, an
 // unknown table, an action the table does not allow, or an age that does
@@ -94,15 +100,15 @@ func parseClasses(r io.Reader) (*File, error) {
 		if c.OnlineDays < 0 || c.OnlineDays > maxOnlineDays {
 			return nil, fmt.Errorf("%s: online_days %d outside 0..%d", where, c.OnlineDays, maxOnlineDays)
 		}
-		if deletes(c.Action) && c.OnlineDays == 0 {
-			return nil, fmt.Errorf("%s: a deleting action needs online_days", where)
+		if destroys(c.Action) && c.OnlineDays == 0 {
+			return nil, fmt.Errorf("%s: a deleting or blanking action needs online_days", where)
 		}
 		if tg.fixedDays != 0 && c.OnlineDays != tg.fixedDays {
 			return nil, fmt.Errorf("%s: %s's age is %d days, set by the database (%s); change it there by migration first",
 				where, c.Table, tg.fixedDays, tg.fixedBy)
 		}
-		if c.Hold && !deletes(c.Action) {
-			return nil, fmt.Errorf("%s: hold applies only to a class that deletes", where)
+		if c.Hold && !destroys(c.Action) {
+			return nil, fmt.Errorf("%s: hold applies only to a class that deletes or blanks", where)
 		}
 	}
 	return &f, nil

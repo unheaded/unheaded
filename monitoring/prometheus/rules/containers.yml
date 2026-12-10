@@ -96,12 +96,22 @@ groups:
           runbook_url: "runbooks/observe/host-pressure.yaml"
 
       - alert: ContainerMemoryNearLimit
-        expr: huginn_cgroup_memory_bytes / huginn_cgroup_memory_max_bytes > 0.95
+        # Working set: memory.current less reclaimable page cache
+        # (memory.stat inactive_file), as cAdvisor counts it; a group that
+        # reads files fills memory.current with cache the kernel drops
+        # before any kill (coredns, 2026-12-07). A huginn too old to export
+        # inactive_file falls back to memory.current, never to no series.
+        expr: |
+          (
+              huginn_cgroup_memory_bytes - huginn_cgroup_memory_inactive_file_bytes
+            or
+              huginn_cgroup_memory_bytes
+          ) / huginn_cgroup_memory_max_bytes > 0.95
         for: 30m
         labels:
           severity: warning
           urgency: none
         annotations:
           summary: "{{ $labels.cgroup }} on {{ $labels.host }} is over 95% of its memory limit"
-          description: "memory.current has been within 5% of memory.max for 30 minutes; the next growth is a memory kill."
+          description: "Its working set (memory.current less inactive page cache) has been within 5% of memory.max for 30 minutes; the next growth is a memory kill."
           runbook_url: "runbooks/observe/memory-kill.yaml"

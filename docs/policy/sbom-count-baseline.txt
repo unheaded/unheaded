@@ -4,6 +4,12 @@
 # rust_components lowered 2026-11-07 when the count stopped including this repo's own crates,
 # and 2026-11-18 (352 to 334) when zhend's uncalled hybrid KEM and sealed envelope were deleted,
 # and 2026-11-21 (334 to 317) when zhend's four unspawned subsystems were archived (ADR-152).
-go_components=148
+# python_components lowered 2026-11-21 (72 to 61) when the notebooks' two requirement files left the tree
+# (FND-040, decision pack 2026-11-18 row 41: ten names; the count already stood at 71).
+# python_components raised 2026-11-24 (61 to 106): Zhen's runtime lock (raft/runtime) lists what already
+# runs in its venv: 44 names by decision pack 2026-11-18 row 30, and scipy (Stevie, 2026-11-24).
+# go_components raised 2026-11-24 (148 to 150): otel/trace 1.47.0 for GO-2026-6974 brings otel/log and, for a
+# test, go.yaml.in/yaml/v3 (Stevie). golang.org/x/term is in go.sum only, so it is not counted.
+go_components=150
 rust_components=317
-python_components=72
+python_components=106

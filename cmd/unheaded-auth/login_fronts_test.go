@@ -158,23 +158,23 @@ func ledger(t *testing.T) *budgetLedger {
 // fronts and what they add up to.
 func TestLoginFronts_BudgetsFitTheIssuerLockout(t *testing.T) {
 	l := ledger(t)
-	if l.perUser >= maxFailuresPerPair {
-		t.Errorf("failures per client address and username: the fronts allow %d in all, which must stay under the issuer's lock at %d (maxFailuresPerPair). Fronts: %s. Shrink a budget (pkg/bff DefaultClientUserLoginFailures, raft/zhen_login.py CLIENT_USER_FAILURES) before adding a front.",
-			l.perUser, maxFailuresPerPair, l)
+	if l.perUser >= defaultFailuresPerPair {
+		t.Errorf("failures per client address and username: the fronts allow %d in all, which must stay under the issuer's lock at %d (defaultFailuresPerPair). Fronts: %s. Shrink a budget (pkg/bff DefaultClientUserLoginFailures, raft/zhen_login.py CLIENT_USER_FAILURES) before adding a front.",
+			l.perUser, defaultFailuresPerPair, l)
 	}
-	if l.perClient >= maxFailuresPerSource {
-		t.Errorf("failures per client address: the fronts allow %d in all, which must stay under the issuer's lock at %d (maxFailuresPerSource). Fronts: %s. Shrink a budget (pkg/bff DefaultClientLoginFailures, raft/zhen_login.py CLIENT_FAILURES) before adding a front.",
-			l.perClient, maxFailuresPerSource, l)
+	if l.perClient >= defaultFailuresPerSource {
+		t.Errorf("failures per client address: the fronts allow %d in all, which must stay under the issuer's lock at %d (defaultFailuresPerSource). Fronts: %s. Shrink a budget (pkg/bff DefaultClientLoginFailures, raft/zhen_login.py CLIENT_FAILURES) before adding a front.",
+			l.perClient, defaultFailuresPerSource, l)
 	}
-	if bff.LoginFailureWindow < lockoutWindow {
-		t.Errorf("pkg/bff counts a failure for %v, which must cover the issuer's %v", bff.LoginFailureWindow, lockoutWindow)
+	if bff.LoginFailureWindow < defaultLockoutWindow {
+		t.Errorf("pkg/bff counts a failure for %v, which must cover the issuer's %v", bff.LoginFailureWindow, defaultLockoutWindow)
 	}
 	for _, f := range foreignFronts {
-		if w := time.Duration(foreignBudget(t, f, f.window)) * time.Second; w < lockoutWindow {
-			t.Errorf("%s counts a failure for %v, which must cover the issuer's %v", f.name, w, lockoutWindow)
+		if w := time.Duration(foreignBudget(t, f, f.window)) * time.Second; w < defaultLockoutWindow {
+			t.Errorf("%s counts a failure for %v, which must cover the issuer's %v", f.name, w, defaultLockoutWindow)
 		}
 	}
-	t.Logf("fronts: %s; sums %d and %d against the issuer's %d and %d", l, l.perUser, l.perClient, maxFailuresPerPair, maxFailuresPerSource)
+	t.Logf("fronts: %s; sums %d and %d against the issuer's %d and %d", l, l.perUser, l.perClient, defaultFailuresPerPair, defaultFailuresPerSource)
 }
 
 // A front that is not Go is found by the key it reads: any source file
@@ -365,9 +365,9 @@ func TestLoginFronts_ConfigurationReaders(t *testing.T) {
 // only do that with the issuer's numbers, which live in this package: the
 // copies it holds must be these.
 func TestLoginFronts_TheFrontsKnowTheIssuersLimits(t *testing.T) {
-	if bff.IssuerPairLockout != maxFailuresPerPair || bff.IssuerSourceLockout != maxFailuresPerSource {
+	if bff.IssuerPairLockout != defaultFailuresPerPair || bff.IssuerSourceLockout != defaultFailuresPerSource {
 		t.Fatalf("pkg/bff holds the issuer's limits as %d and %d; they are %d and %d (lockout.go). Change both together.",
-			bff.IssuerPairLockout, bff.IssuerSourceLockout, maxFailuresPerPair, maxFailuresPerSource)
+			bff.IssuerPairLockout, bff.IssuerSourceLockout, defaultFailuresPerPair, defaultFailuresPerSource)
 	}
 }
 
@@ -434,7 +434,7 @@ func TestLoginFronts_OneClientOnEveryFrontCannotLockOutAUser(t *testing.T) {
 	fronts := goFronts(t)
 	ts, handlers := frontsBehindOneIssuer(t, fronts)
 	const attacker = "192.0.2.7:4000"
-	for i := 0; i < 2*maxFailuresPerPair; i++ {
+	for i := 0; i < 2*defaultFailuresPerPair; i++ {
 		for _, h := range handlers {
 			bffLogin(t, h, attacker, "dev", "wrong")
 		}
@@ -453,7 +453,7 @@ func TestLoginFronts_OneClientOnEveryFrontCannotLockOutEveryone(t *testing.T) {
 	fronts := goFronts(t)
 	ts, handlers := frontsBehindOneIssuer(t, fronts)
 	const attacker = "192.0.2.7:4000"
-	for i := 0; i < 2*maxFailuresPerSource; i++ {
+	for i := 0; i < 2*defaultFailuresPerSource; i++ {
 		for _, h := range handlers {
 			bffLogin(t, h, attacker, fmt.Sprintf("nobody-%d", i), "wrong")
 		}

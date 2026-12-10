@@ -17,6 +17,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"flag"
 	"fmt"
@@ -25,6 +26,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -69,6 +71,23 @@ type Policy struct {
 		// once anyway. The mailer alone acts on them.
 		Delivery  string   `yaml:"delivery,omitempty"`
 		Immediate []string `yaml:"immediate,omitempty"`
+		// ImmediateGroupWait and ImmediateGroupInterval shape the route the
+		// immediate pages share (ADR-153 R5): how long a burst gathers into
+		// one mail, and how long until the next. Defaults 10s and 1m.
+		ImmediateGroupWait     string `yaml:"immediate_group_wait,omitempty"`
+		ImmediateGroupInterval string `yaml:"immediate_group_interval,omitempty"`
+		// ImmediateKeyLabels and ImmediateKeyWindow (ADR-154 D8, Kingdom
+		// audit KA-10, Stevie 2026-12-07): the mailer tells one immediate
+		// page from another by these labels as well as its name (a second
+		// decoy touched while the first fires is news), and mails one key
+		// at most once per window. The mailer alone acts on them.
+		ImmediateKeyLabels []string `yaml:"immediate_key_labels,omitempty"`
+		ImmediateKeyWindow string   `yaml:"immediate_key_window,omitempty"`
+		// WebhookTokenFile is where Alertmanager reads its bearer token for
+		// the mailer, inside its own container (Kingdom audit 2026-12-02,
+		// KA-05). The mailer reads its copy from WEBHOOK_TOKEN_FILE. Empty:
+		// the webhooks carry no token.
+		WebhookTokenFile string `yaml:"webhook_token_file,omitempty"`
 	} `yaml:"mailer"`
 	Page struct {
 		GroupWait      string `yaml:"group_wait"`
@@ -88,6 +107,13 @@ type Policy struct {
 	Boot struct {
 		StateMaxAge string `yaml:"state_max_age,omitempty"`
 	} `yaml:"boot,omitempty"`
+	// PlannedStop.ProbeMax: the alert-route compliance probe passes a link
+	// that is down under a planned-stop mark ending within this long
+	// (Stevie, 2026-11-22). compliance-evidence alone reads it
+	// (collect.PlannedStopMax, the same bounds); no regeneration.
+	PlannedStop struct {
+		ProbeMax string `yaml:"probe_max,omitempty"`
+	} `yaml:"planned_stop,omitempty"`
 	Promote []Promotion `yaml:"promote"`
 	Window  string      `yaml:"window"`
 	SLOs    []SLO       `yaml:"slos"`
@@ -98,6 +124,15 @@ type Promotion struct {
 	Alert   string `yaml:"alert"`
 	Urgency string `yaml:"urgency"`
 	Reason  string `yaml:"reason"`
+	Snooze  `yaml:",inline"`
+}
+
+// Snooze mutes an item's alerts in Alertmanager through the end of
+// SnoozeUntil (MM-DD-YYYY) in mailer.timezone (Stevie, 2026-11-22). Absent:
+// no snooze. A past date is inactive. snooze.go renders it.
+type Snooze struct {
+	SnoozeUntil  string `yaml:"snooze_until,omitempty"`
+	SnoozeReason string `yaml:"snooze_reason,omitempty"`
 }
 
 // SLO is one objective with a time-based SLI.
@@ -116,6 +151,7 @@ type SLO struct {
 	// ErrorBudgetBurn tiers, so it notifies nobody (ADR-147 decision 4).
 	// Absent means true.
 	Notify *bool `yaml:"notify,omitempty"`
+	Snooze `yaml:",inline"`
 }
 
 // notifies reports whether the SLO renders burn alerts.
@@ -139,10 +175,12 @@ var tiers = []tier{
 var windows = []string{"5m", "30m", "1h", "2h", "6h", "1d", "3d"}
 
 var (
-	nameRE     = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
-	durationRE = regexp.MustCompile(`^[0-9]+[smhdw]$`)
-	clockRE    = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
-	runbookRE  = regexp.MustCompile(`^runbooks/[a-z]+/[a-z0-9][a-z0-9-]*\.yaml$`)
+	nameRE      = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
+	durationRE  = regexp.MustCompile(`^[0-9]+[smhdw]$`)
+	clockRE     = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
+	runbookRE   = regexp.MustCompile(`^runbooks/[a-z]+/[a-z0-9][a-z0-9-]*\.yaml$`)
+	probeMaxRE  = regexp.MustCompile(`^[0-9]+[mh]$`)                  // collect.PlannedStopMax reads it with the same rule
+	promLabelRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`) // a Prometheus label name (the mailer uses alertNameRE, the same rule)
 )
 
 func loadPolicy(path string) (*Policy, error) {
@@ -164,6 +202,9 @@ func (p *Policy) validate() []error {
 	var errs []error
 	bad := func(f string, a ...any) { errs = append(errs, fmt.Errorf(f, a...)) }
 
+	if f := p.Mailer.WebhookTokenFile; f != "" && (!strings.HasPrefix(f, "/") || filepath.Clean(f) != f) {
+		bad("mailer.webhook_token_file %q: want an absolute, clean path inside Alertmanager's container", f)
+	}
 	switch p.Mailer.Mode {
 	case "dry-run", "send":
 	default:
@@ -209,6 +250,25 @@ func (p *Policy) validate() []error {
 			bad("mailer.immediate: %s is not promoted with urgency page, so it never reaches the mailer as one (add it under promote: first)", n)
 		}
 	}
+	for _, w := range []struct{ key, v string }{{"immediate_group_wait", p.Mailer.ImmediateGroupWait}, {"immediate_group_interval", p.Mailer.ImmediateGroupInterval}} {
+		if w.v == "" {
+			continue
+		}
+		if d, err := time.ParseDuration(w.v); err != nil || d < time.Second || d > 10*time.Minute {
+			bad("mailer.%s %q: want 1s to 10m", w.key, w.v)
+		}
+	}
+	// The same rules as loadSettings in cmd/alert-mailer.
+	for _, l := range p.Mailer.ImmediateKeyLabels {
+		if !promLabelRE.MatchString(l) || l == "alertname" {
+			bad("mailer.immediate_key_labels %q: want a label name other than alertname", l)
+		}
+	}
+	if v := p.Mailer.ImmediateKeyWindow; v != "" {
+		if d, err := time.ParseDuration(v); err != nil || d < time.Minute || d > 24*time.Hour {
+			bad("mailer.immediate_key_window %q: want 1m to 24h", v)
+		}
+	}
 	if !clockRE.MatchString(p.Mailer.DigestAt) {
 		bad("mailer.digest_at %q: want HH:MM", p.Mailer.DigestAt)
 	}
@@ -244,6 +304,7 @@ func (p *Policy) validate() []error {
 		if s.Runbook != "" && !runbookRE.MatchString(s.Runbook) {
 			bad("%s: runbook %q: want runbooks/<area>/<name>.yaml", where, s.Runbook)
 		}
+		p.validateSnooze(where, s.Snooze, bad)
 		for _, t := range []string{s.Description, s.Checks, s.Service} {
 			if strings.Contains(t, "{{") || strings.Contains(t, "}}") {
 				bad("%s: text may not contain {{ or }} (it goes into an alert template)", where)
@@ -260,6 +321,11 @@ func (p *Policy) validate() []error {
 			bad("boot.state_max_age %q: want a duration of at least 1m (host_state.prom is written every 30 s)", v)
 		}
 	}
+	if v := p.PlannedStop.ProbeMax; v != "" {
+		if d, err := time.ParseDuration(v); !probeMaxRE.MatchString(v) || err != nil || d < time.Minute || d > 24*time.Hour {
+			bad("planned_stop.probe_max %q: want <n>m or <n>h, 1m to 24h (past a day a stack stopped for days reads as planned)", v)
+		}
+	}
 	if len(p.SLOs) == 0 {
 		bad("no slos: nothing could ever notify")
 	}
@@ -270,6 +336,7 @@ func (p *Policy) validate() []error {
 		if strings.TrimSpace(pr.Reason) == "" {
 			bad("promote[%d] %q: a reason is required", i, pr.Alert)
 		}
+		p.validateSnooze(fmt.Sprintf("promote[%d] %q", i, pr.Alert), pr.Snooze, bad)
 	}
 	return errs
 }
@@ -392,17 +459,21 @@ type amFile struct {
 	Route        amRoute           `yaml:"route"`
 	InhibitRules []amInhibit       `yaml:"inhibit_rules"`
 	Receivers    []amReceiver      `yaml:"receivers"`
+	// TimeIntervals: one per snoozed item (snooze.go); none without a snooze.
+	TimeIntervals []amTimeInterval `yaml:"time_intervals,omitempty"`
 }
 
 type amRoute struct {
-	Receiver       string    `yaml:"receiver"`
-	GroupBy        []string  `yaml:"group_by,omitempty"`
-	GroupWait      string    `yaml:"group_wait,omitempty"`
-	GroupInterval  string    `yaml:"group_interval,omitempty"`
-	RepeatInterval string    `yaml:"repeat_interval,omitempty"`
-	Matchers       []string  `yaml:"matchers,omitempty"`
-	Continue       bool      `yaml:"continue,omitempty"`
-	Routes         []amRoute `yaml:"routes,omitempty"`
+	Receiver       string   `yaml:"receiver"`
+	GroupBy        []string `yaml:"group_by,omitempty"`
+	GroupWait      string   `yaml:"group_wait,omitempty"`
+	GroupInterval  string   `yaml:"group_interval,omitempty"`
+	RepeatInterval string   `yaml:"repeat_interval,omitempty"`
+	Matchers       []string `yaml:"matchers,omitempty"`
+	Continue       bool     `yaml:"continue,omitempty"`
+	// MuteTimeIntervals: a snoozed item's own interval (snooze.go).
+	MuteTimeIntervals []string  `yaml:"mute_time_intervals,omitempty"`
+	Routes            []amRoute `yaml:"routes,omitempty"`
 }
 
 type amInhibit struct {
@@ -417,9 +488,19 @@ type amReceiver struct {
 }
 
 type amWebhook struct {
-	URL          string `yaml:"url"`
-	SendResolved bool   `yaml:"send_resolved"`
-	MaxAlerts    int    `yaml:"max_alerts"`
+	URL          string        `yaml:"url"`
+	SendResolved bool          `yaml:"send_resolved"`
+	MaxAlerts    int           `yaml:"max_alerts"`
+	HTTPConfig   *amHTTPConfig `yaml:"http_config,omitempty"`
+}
+
+type amHTTPConfig struct {
+	Authorization *amAuthorization `yaml:"authorization,omitempty"`
+}
+
+type amAuthorization struct {
+	Type            string `yaml:"type"`
+	CredentialsFile string `yaml:"credentials_file"`
 }
 
 func renderAlertmanager(p *Policy) ([]byte, error) {
@@ -431,15 +512,53 @@ func renderAlertmanager(p *Policy) ([]byte, error) {
 	ticket := amRoute{Receiver: "ticket", Matchers: []string{`urgency="ticket"`},
 		GroupWait: "1m", GroupInterval: "5m", RepeatInterval: "24h"}
 	var routes []amRoute
+	var intervals []amTimeInterval
 	promos := append([]Promotion(nil), p.Promote...)
 	sort.Slice(promos, func(i, j int) bool { return promos[i].Alert < promos[j].Alert })
+	// The immediate pages share one route, ahead of the others: one mail per
+	// burst, without the page route's wait. A snoozed one keeps its own,
+	// muted route.
+	var immediate []string
 	for _, pr := range promos {
+		if pr.Urgency == "page" && pr.SnoozeUntil == "" && slices.Contains(p.Mailer.Immediate, pr.Alert) {
+			immediate = append(immediate, pr.Alert)
+		}
+	}
+	if len(immediate) > 0 {
+		r := page
+		r.Matchers = []string{fmt.Sprintf("alertname=~%q", strings.Join(immediate, "|")), `urgency="none"`}
+		r.GroupWait = cmp.Or(p.Mailer.ImmediateGroupWait, "10s")
+		r.GroupInterval = cmp.Or(p.Mailer.ImmediateGroupInterval, "1m")
+		routes = append(routes, r)
+	}
+	for _, pr := range promos {
+		if slices.Contains(immediate, pr.Alert) {
+			continue
+		}
 		r := ticket
 		if pr.Urgency == "page" {
 			r = page
 		}
 		r.Matchers = []string{fmt.Sprintf("alertname=%q", pr.Alert), `urgency="none"`}
+		var ti []amTimeInterval
+		r, ti = snoozeRoute(r, "promote-"+pr.Alert, pr.Snooze, p.Mailer.Timezone)
+		intervals = append(intervals, ti...)
 		routes = append(routes, r)
+	}
+	// A snoozed SLO: its own page and ticket routes, muted, ahead of the
+	// shared ones (a route's mute reaches only the alerts it matches).
+	for _, s := range p.SLOs {
+		if s.SnoozeUntil == "" {
+			continue
+		}
+		var ti []amTimeInterval
+		for _, base := range []amRoute{page, ticket} {
+			r := base
+			r.Matchers = append(append([]string(nil), base.Matchers...), fmt.Sprintf("slo=%q", s.Name))
+			r, ti = snoozeRoute(r, "slo-"+s.Name, s.Snooze, p.Mailer.Timezone)
+			routes = append(routes, r)
+		}
+		intervals = append(intervals, ti...)
 	}
 	routes = append(routes, page, ticket)
 	receivers := []amReceiver{
@@ -454,6 +573,14 @@ func renderAlertmanager(p *Policy) ([]byte, error) {
 		receivers = append(receivers, amReceiver{Name: "pipeline",
 			WebhookConfigs: []amWebhook{{URL: base + "pipeline", SendResolved: false, MaxAlerts: 1}}})
 	}
+	if p.Mailer.WebhookTokenFile != "" {
+		hc := &amHTTPConfig{Authorization: &amAuthorization{Type: "Bearer", CredentialsFile: p.Mailer.WebhookTokenFile}}
+		for i := range receivers {
+			for j := range receivers[i].WebhookConfigs {
+				receivers[i].WebhookConfigs[j].HTTPConfig = hc
+			}
+		}
+	}
 	f := amFile{
 		Global: map[string]string{"resolve_timeout": "5m"},
 		Route: amRoute{
@@ -467,8 +594,9 @@ func renderAlertmanager(p *Policy) ([]byte, error) {
 			Routes:         routes,
 		},
 		// A page for an SLO says everything its tickets would.
-		InhibitRules: []amInhibit{{SourceMatchers: []string{`urgency="page"`}, TargetMatchers: []string{`urgency="ticket"`}, Equal: []string{"slo"}}},
-		Receivers:    receivers,
+		InhibitRules:  []amInhibit{{SourceMatchers: []string{`urgency="page"`}, TargetMatchers: []string{`urgency="ticket"`}, Equal: []string{"slo"}}},
+		Receivers:     receivers,
+		TimeIntervals: intervals,
 	}
 	var buf bytes.Buffer
 	buf.WriteString("# GENERATED by go run ./cmd/alert-policy from " + policyPath + ". Do not edit.\n")

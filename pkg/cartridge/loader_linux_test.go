@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -29,26 +30,24 @@ func objPath(t *testing.T) string {
 	return p
 }
 
-// VerifierBudget is the ADR-108 per-program gate.
-const VerifierBudget = 500_000
-
 // TestLoad_VerifierBudget (root-gated, S5 Steps 281-282): both programs load
-// and each stays within half the 1M ceiling.
+// and each stays within the running kernel's ADR-108 budget
+// (verifier-budget.tsv; a kernel with no row fails: cartridges are held on it).
 func TestLoad_VerifierBudget(t *testing.T) {
 	c, err := Load(objPath(t), Options{AllowUntrustedObject: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
+	rel, err := os.ReadFile("/proc/sys/kernel/osrelease")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, p := range []string{"cart_xdp", "cart_tick"} {
-		n, ok := c.Verifier[p]
-		if !ok {
-			t.Fatalf("%s: no verifier stats", p)
-		}
-		t.Logf("VERIFIER %s processed %d insns (gate %d)", p, n, VerifierBudget)
-		if n > VerifierBudget {
-			t.Errorf("%s: %d processed insns > %d", p, n, VerifierBudget)
-		}
+		t.Logf("VERIFIER %s processed %d insns", p, c.Verifier[p])
+	}
+	if err := CheckBudget(strings.TrimSpace(string(rel)), c.Verifier); err != nil {
+		t.Error(err)
 	}
 }
 

@@ -12,13 +12,15 @@
 // Per class, in file order: purge (batched deletes of rows older than the
 // class's online age), purge-function (the table's own purge, 033),
 // archive-purge (a redacted copy into unheaded_ops.retention_archive is
-// committed before the delete is), or partition-check (ERDA 5.4's trigger
+// committed before the delete is), blank-function (the row stays, its
+// payload column is emptied by the table's own function, 057), or
+// partition-check (ERDA 5.4's trigger
 // on an append-only table, which is never deleted from). Every class,
 // dry or live, writes one unheaded_ops.retention_runs row. A class under
 // legal hold (hold: true) deletes nothing and records action held. The
 // job logs counts, never row contents.
 //
-// Connection, as the login role retention_runner (migrations 042/043):
+// Connection, as the login role retention_runner (migrations 042/043, 052, 057):
 // WELL_HOST (127.0.0.1), WELL_PORT (5432), WELL_USER (retention_runner),
 // WELL_PASSWORD or WELL_PASSWORD_FILE (not both), else the systemd
 // credential well-password (no default, FND-007),
@@ -236,6 +238,9 @@ func describe(r result) string {
 	}
 	if r.Verdict == nil {
 		fmt.Fprintf(&b, " eligible=%d deleted=%d archived=%d held=%d", r.Eligible, r.Deleted, r.Archived, r.Held)
+		if r.Action == actionBlankFunction {
+			fmt.Fprintf(&b, " blanked=%d lapsed=%d", r.Blanked, r.Lapsed)
+		}
 	} else {
 		v := r.Verdict
 		fmt.Fprintf(&b, " rows=%d bytes=%d partition_due=%v", v.Rows, v.Bytes, v.Due)

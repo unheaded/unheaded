@@ -11,6 +11,7 @@
 // (D-16). A stage fails when one of its experiments is refused or does not
 // succeed; the scenario then stops. Nothing needs undoing here: each
 // experiment reverts its own fault through the journal.
+
 package yaldabaoth
 
 import (

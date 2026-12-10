@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//
+
 // huginn — a small bare-metal host metrics agent.
 //
 // Runs NATIVELY on each Kingdom host (west, east, ...), reads the real host
@@ -464,16 +464,7 @@ func main() {
 		return body
 	}
 
-	http.HandleFunc("/host-summary", func(w http.ResponseWriter, r *http.Request) {
-		httputil.WriteJSON(w, http.StatusOK, collect(label))
-	})
-	http.HandleFunc("/metrics", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
-		fmt.Fprint(w, allMetrics())
-	})
-	http.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"status":"ok"}`)) // #nosec G104 -- response already committed; a write failure cannot reach the client
-	})
+	mux := newMux(func(h string) any { return collect(h) }, label, allMetrics)
 
 	go func() {
 		if !cfg.Sinks.VictoriaMetrics.Enabled || cfg.Sinks.VictoriaMetrics.URL == "" {
@@ -506,7 +497,7 @@ func main() {
 	// connections open indefinitely sending headers a byte at a time until the
 	// agent exhausts its connection budget. gosec G114.
 	srv := &http.Server{
-		Handler:           nil, // http.DefaultServeMux, as before
+		Handler:           mux, // never http.DefaultServeMux: net/http/pprof registers there (KA-03)
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -516,6 +507,25 @@ func main() {
 		fmt.Fprintf(os.Stderr, "huginn: listen: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+// newMux holds huginn's three routes and nothing else. Not
+// http.DefaultServeMux: pkg/httputil links net/http/pprof, whose init puts
+// /debug/pprof there (Kingdom audit 2026-12-02, KA-03); pprof is -pprof's
+// own loopback listener.
+func newMux(summary func(string) any, label string, metrics func() string) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/host-summary", func(w http.ResponseWriter, r *http.Request) {
+		httputil.WriteJSON(w, http.StatusOK, summary(label))
+	})
+	mux.HandleFunc("/metrics", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+		fmt.Fprint(w, metrics())
+	})
+	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"ok"}`)) // #nosec G104 -- response already committed; a write failure cannot reach the client
+	})
+	return mux
 }
 
 // listenRetry is how often serveAll tries an address the host does not hold.

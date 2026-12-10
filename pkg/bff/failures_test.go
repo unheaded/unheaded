@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -227,9 +228,9 @@ func TestFailureBudget_ABudgetThatAloneReachesTheIssuersLimitRefusesToStart(t *t
 	}
 	t.Setenv("AUTH_ISSUER_URL", is)
 	t.Setenv(bff.EnvClientUserLoginFailures, "2")
-	t.Setenv(bff.EnvClientLoginFailures, "25")
+	t.Setenv(bff.EnvClientLoginFailures, strconv.Itoa(bff.IssuerSourceLockout))
 	if b, err := bff.New(bff.ConfigFromEnv(svc)); err == nil {
 		b.Close()
-		t.Error("a budget of 25 from the environment accepted")
+		t.Errorf("a budget of %d from the environment accepted", bff.IssuerSourceLockout)
 	}
 }

@@ -30,6 +30,8 @@ type verdict struct {
 	Bytes       int64      `json:"bytes"`
 	Oldest      *time.Time `json:"oldest,omitempty"`
 	PartitionBy *time.Time `json:"partition_by,omitempty"`
+	Partitioned bool       `json:"partitioned,omitempty"`
+	Past        []string   `json:"past,omitempty"` // partitions wholly past the online age: to detach and archive
 	Due         bool       `json:"due"`
 	Reason      string     `json:"reason,omitempty"`
 }
@@ -43,6 +45,8 @@ type result struct {
 	Deleted              int64
 	Archived             int64
 	Held                 int64
+	Blanked              int64
+	Lapsed               int64 // pending rows past expires_at: expired by this run, or waiting (dry run, hold)
 	Redactions           int
 	Verdict              *verdict
 	Err                  string
@@ -68,6 +72,46 @@ func partitionVerdict(now time.Time, rows, bytes int64, oldest *time.Time, onlin
 			why = append(why, fmt.Sprintf("oldest row %s is within %d days of the %d-day online age",
 				oldest.UTC().Format("2006-01-02"), partitionLeadDays, onlineDays))
 		}
+	}
+	v.Due = len(why) > 0
+	v.Reason = strings.Join(why, "; ")
+	return v
+}
+
+// partition is one time partition of a table: its name and the exclusive end
+// of its range.
+type partition struct {
+	Name string
+	To   time.Time
+}
+
+// partitionedVerdict is the check for a table that has partitions: due when
+// the last one ends within 90 days, when the default partition holds a row,
+// or when a whole partition is past the online age. Size no longer counts.
+func partitionedVerdict(now time.Time, rows, bytes int64, oldest *time.Time, onlineDays int, parts []partition, stray bool) verdict {
+	v := verdict{Rows: rows, Bytes: bytes, Oldest: oldest, Partitioned: true}
+	var why []string
+	var last partition
+	for _, p := range parts {
+		if p.To.After(last.To) {
+			last = p
+		}
+		if onlineDays > 0 && !now.Before(p.To.Add(time.Duration(onlineDays)*day)) {
+			v.Past = append(v.Past, p.Name)
+		}
+	}
+	switch {
+	case len(parts) == 0:
+		why = append(why, "no partitions")
+	case last.To.Before(now.Add(partitionLeadDays * day)):
+		why = append(why, fmt.Sprintf("the last partition, %s, ends %s: less than %d days ahead",
+			last.Name, last.To.UTC().Format("2006-01-02"), partitionLeadDays))
+	}
+	if stray {
+		why = append(why, "the default partition holds rows")
+	}
+	if len(v.Past) > 0 {
+		why = append(why, fmt.Sprintf("past the %d-day online age, to detach and archive: %s", onlineDays, strings.Join(v.Past, ", ")))
 	}
 	v.Due = len(why) > 0
 	v.Reason = strings.Join(why, "; ")
@@ -251,6 +295,11 @@ func (r *runner) do(ctx context.Context, c Class, res *result) error {
 			return fmt.Errorf("count held: %w", err)
 		}
 	}
+	if tg.expireCount != "" {
+		if err := db.QueryRowContext(ctx, tg.expireCount).Scan(&res.Lapsed); err != nil {
+			return fmt.Errorf("count lapsed: %w", err)
+		}
+	}
 	if c.Hold {
 		res.Action = actionHeld
 		res.Held += res.Eligible
@@ -266,6 +315,14 @@ func (r *runner) do(ctx context.Context, c Class, res *result) error {
 		return r.inTx(ctx, db, func(tx *sql.Tx) error {
 			return tx.QueryRowContext(ctx, tg.purgeFn).Scan(&res.Deleted)
 		})
+	case actionBlankFunction:
+		if tg.expireFn != "" {
+			res.Lapsed = 0
+			if err := r.expire(ctx, db, tg, res); err != nil {
+				return err
+			}
+		}
+		return r.blank(ctx, db, tg, cut, res)
 	case actionArchivePurge:
 		return r.archivePurge(ctx, db, c, tg, cut, held, res)
 	}
@@ -274,7 +331,8 @@ func (r *runner) do(ctx context.Context, c Class, res *result) error {
 
 func (r *runner) partitionCheck(ctx context.Context, db *sql.DB, c Class, tg target, res *result) error {
 	var rows, bytes int64
-	if err := db.QueryRowContext(ctx, sizeQuery, c.Table).Scan(&rows, &bytes); err != nil {
+	var partitioned bool
+	if err := db.QueryRowContext(ctx, sizeQuery, c.Table).Scan(&rows, &bytes, &partitioned); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("table %s does not exist in %s (migration not applied?)", c.Table, tg.db)
 		}
@@ -289,9 +347,62 @@ func (r *runner) partitionCheck(ctx context.Context, db *sql.DB, c Class, tg tar
 		t := oldest.Time.UTC()
 		o = &t
 	}
-	v := partitionVerdict(res.Started, rows, bytes, o, c.OnlineDays)
+	var v verdict
+	if partitioned {
+		parts, stray, err := readPartitions(ctx, db, c.Table)
+		if err != nil {
+			return fmt.Errorf("partitions: %w", err)
+		}
+		v = partitionedVerdict(res.Started, rows, bytes, o, c.OnlineDays, parts, stray)
+	} else {
+		v = partitionVerdict(res.Started, rows, bytes, o, c.OnlineDays)
+	}
 	res.Verdict = &v
 	return nil
+}
+
+// readPartitions lists table's time partitions from the catalog and says
+// whether its default partition holds a row. A bound that is not one
+// timestamp range is an error: a check that cannot read the bounds must not
+// report that all is well.
+func readPartitions(ctx context.Context, db *sql.DB, table string) (parts []partition, stray bool, err error) {
+	rows, err := db.QueryContext(ctx, partitionsQuery, table)
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() { _ = rows.Close() }() // read to the end; rows.Err is checked
+	def := ""
+	for rows.Next() {
+		var name string
+		var isDefault bool
+		var to sql.NullTime
+		if err := rows.Scan(&name, &isDefault, &to); err != nil {
+			return nil, false, err
+		}
+		switch {
+		case isDefault:
+			def = name
+		case !to.Valid:
+			return nil, false, fmt.Errorf("%s: the upper bound is not a timestamp", name)
+		default:
+			parts = append(parts, partition{Name: name, To: to.Time.UTC()})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	if def == "" {
+		return parts, false, nil
+	}
+	// The grant to read the default partition's age column is 061's.
+	q := targets[table].stray
+	if q == "" {
+		return nil, false, fmt.Errorf("%s has a default partition and the job has no query for it", table)
+	}
+	if err := db.QueryRowContext(ctx, q).Scan(&stray); err != nil {
+		return nil, false, err
+	}
+	return parts, stray, nil
 }
 
 // inTx runs fn in a transaction with the run's statement timeout.
@@ -333,6 +444,41 @@ func (r *runner) purge(ctx context.Context, db *sql.DB, tg target, cut time.Time
 			return fmt.Errorf("purge after %d rows: %w", res.Deleted, err)
 		}
 		res.Deleted += n
+		if n < int64(r.batch) {
+			return nil
+		}
+	}
+}
+
+// expire marks lapsed rows decided, in batches, until a batch is short.
+func (r *runner) expire(ctx context.Context, db *sql.DB, tg target, res *result) error {
+	for {
+		var n int64
+		err := r.inTx(ctx, db, func(tx *sql.Tx) error {
+			return tx.QueryRowContext(ctx, tg.expireFn, r.batch).Scan(&n)
+		})
+		if err != nil {
+			return fmt.Errorf("expire after %d rows: %w", res.Lapsed, err)
+		}
+		res.Lapsed += n
+		if n < int64(r.batch) {
+			return nil
+		}
+	}
+}
+
+// blank calls the table's blank function in batches, one transaction each,
+// until a batch is short.
+func (r *runner) blank(ctx context.Context, db *sql.DB, tg target, cut time.Time, res *result) error {
+	for {
+		var n int64
+		err := r.inTx(ctx, db, func(tx *sql.Tx) error {
+			return tx.QueryRowContext(ctx, tg.blankFn, cut, r.batch).Scan(&n)
+		})
+		if err != nil {
+			return fmt.Errorf("blank after %d rows: %w", res.Blanked, err)
+		}
+		res.Blanked += n
 		if n < int64(r.batch) {
 			return nil
 		}
@@ -435,6 +581,9 @@ func (r *runner) record(ctx context.Context, res result) error {
 	if res.Verdict != nil {
 		detail["partition"] = res.Verdict
 	}
+	if res.Lapsed > 0 {
+		detail["lapsed"] = res.Lapsed
+	}
 	if res.Redactions > 0 {
 		detail["redactions"] = res.Redactions
 	}
@@ -447,10 +596,10 @@ func (r *runner) record(ctx context.Context, res result) error {
 		cut = *res.Cutoff
 	}
 	_, err = r.ops.ExecContext(ctx, `INSERT INTO retention_runs
-		(run_id, class, action, dry_run, host, started_at, finished_at, cutoff, eligible, deleted, archived, held, detail, error)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14)`,
+		(run_id, class, action, dry_run, host, started_at, finished_at, cutoff, eligible, deleted, archived, held, blanked, detail, error)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb, $15)`,
 		r.runID, res.Class, res.Action, r.dryRun, r.host, res.Started, res.Finished, cut,
-		res.Eligible, res.Deleted, res.Archived, res.Held, string(d), res.Err)
+		res.Eligible, res.Deleted, res.Archived, res.Held, res.Blanked, string(d), res.Err)
 	return err
 }
 

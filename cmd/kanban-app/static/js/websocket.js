@@ -51,8 +51,9 @@ const WebSocketClient = (function() {
      * @returns {string}
      */
     function getWebSocketUrl() {
-        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        return `${protocol}//${window.location.host}/ws`;
+        const url = new URL('ws', document.baseURI);
+        url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+        return url.toString();
     }
 
     /**
@@ -60,7 +61,7 @@ const WebSocketClient = (function() {
      * @returns {string}
      */
     function getSSEUrl() {
-        return `${window.location.origin}/api/v1/stream`;
+        return new URL('api/v1/stream', document.baseURI).toString();
     }
 
     /**

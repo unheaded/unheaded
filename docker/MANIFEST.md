@@ -113,7 +113,7 @@ All images include standard labels:
 
 ### Root Directory Location
 ```
-/sessions/great-dreamy-ptolemy/mnt/tmp/unheaded/docker/
+docker/
 ```
 
 ### Key Security Features

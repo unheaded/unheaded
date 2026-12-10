@@ -6,8 +6,8 @@ package wotanClient
 import (
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"strings"
 
@@ -49,10 +49,21 @@ func tlsServerName() (string, error) {
 	if name == "" {
 		return "", nil
 	}
-	if net.ParseIP(name) == nil && !validDNSName(name) {
+	if _, ok := certIP(name); !ok && !validDNSName(name) {
 		return "", fmt.Errorf("wotan client TLS: %s=%q: want a host name or an IP address, without port, scheme or brackets", EnvTLSServerName, name)
 	}
 	return name, nil
+}
+
+// certIP reports whether s is an IP address as a certificate carries one,
+// and whether it is IPv6 (an IPv4-mapped address is IPv4). A zone is not
+// part of a certificate's address, so an address with one is refused.
+func certIP(s string) (v6, ok bool) {
+	a, err := netip.ParseAddr(s)
+	if err != nil || a.Zone() != "" {
+		return false, false
+	}
+	return a.Unmap().Is6(), true
 }
 
 // validDNSName reports whether s is a host name as a certificate carries
@@ -116,7 +127,7 @@ func grpcServerNameOption(creds credentials.TransportCredentials) []grpc.DialOpt
 	if err != nil || name == "" || isPlaintext(creds) {
 		return nil
 	}
-	if ip := net.ParseIP(name); ip != nil && ip.To4() == nil {
+	if v6, ok := certIP(name); ok && v6 {
 		name = "[" + name + "]"
 	}
 	return []grpc.DialOption{grpc.WithAuthority(name)}

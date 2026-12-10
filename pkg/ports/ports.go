@@ -66,10 +66,14 @@ const (
 	// Log store (19140-19149)
 	LogstoreWriter = 19140 // logstore-writer: Vector's second sink, journal rows into the Well (S-E1-LIVE Evening 16)
 
+	// Tripwire (19150-19159)
+	HoneypotMetrics = 19150 // honeypot /metrics, on the overlay address only (ADR-153)
+
 	// Applications (20000-20999)
 	DashboardBackend = 20000
 	KanbanApp        = 20001
 	WikiServer       = 20002
+	Tyrin            = 20003 // tyrin: third-party verdicts register (ADR-113)
 
 	// AI Model Stack — Sophia's Eye (20100-20199)
 	VLLMDeepSeek = 20100

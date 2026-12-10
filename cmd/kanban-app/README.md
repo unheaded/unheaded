@@ -177,6 +177,7 @@ Health check endpoint.
 | `WOTAN_ENABLED` | `true` | Enable Wotan integration |
 | `TIMEGURU_ADDR` | `localhost:9091` | TimeGuru service address |
 | `RATE_LIMIT_ENABLED` | `true` | Enable rate limiting |
+| `KANBAN_BASE_PATH` | empty (the root) | The path a proxy serves the board under and strips, such as `/kanban` |
 
 ### Example
 
@@ -252,7 +253,7 @@ cannot be read answers 500, not 404 or an empty board.
 ### Run Tests
 
 ```bash
-cd /sessions/hopeful-jolly-cray/mnt/unheaded/unheaded
+# from the repository root
 go test -v -race ./cmd/kanban-app/...
 ```
 
@@ -382,7 +383,7 @@ cmd/kanban-app/
 ### Build
 
 ```bash
-cd /sessions/hopeful-jolly-cray/mnt/unheaded/unheaded
+# from the repository root
 go build -o bin/kanban-app ./cmd/kanban-app
 ```
 

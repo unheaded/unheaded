@@ -30,6 +30,7 @@ wg0 mixes a pre-shared key into every handshake, so recorded tunnel traffic stay
 
 - **Rotation tool:** `scripts/wireguard/rotate-psk.sh` on west (dry run by default; `--apply` rotates). It refuses unless SSH to east negotiated a post-quantum KEX, moves the PSK through pipes and 0600 files only, waits up to 200 s for a handshake (WireGuard uses a new PSK only at its next handshake, after 120 s) and rolls both hosts back to `<if>.psk.old` on failure. Journal lines: `psk-rotated`, `psk-rotation-rolled-back`. Test harness: `scripts/wireguard/test-rotate-psk.sh` (meta-gate row `wireguard/test-rotate-psk`).
 - **Timer:** `deploy/systemd/unheaded-wg-psk-rotate.timer` (weekly, 1 h random delay) runs `unheaded-wg-psk-rotate.service` → `/usr/local/lib/unheaded/wireguard/rotate-psk.sh --apply`. Shipped, **not installed or enabled**: the first live rotation and enabling it are E3 (`docs/security/pq-host-escalations.md`).
+- **Gate on east:** `scripts/wireguard/psk-gate.sh` is the forced command for the rotation key on east (installed as `/usr/local/lib/unheaded/wireguard/psk-gate.sh`). It runs the side script `rotate-psk.sh` sends only if its sha256 equals the one pinned in `/usr/local/lib/unheaded/wireguard/side.sha256`, and ignores the `PSK_GATE_SIDE_SHA` override on any SSH session. So a change to `rotate-psk.sh` ships with a new `side.sha256` installed on east in the same sitting; without it every rotation is refused with `psk-gate: side script hash mismatch` (exit 3; `journalctl -t unheaded-psk-gate` on east). The coupling is the control and is accepted as such (decision pack 2026-11-18, row 41, M-207.4). The hash is the sha256 of the lines between `cat <<'SIDE'` and `SIDE` in `rotate-psk.sh`; S-E1-LIVE Step 168 has the command that computes and installs it.
 - **Check:** `sudo wg show wg0 latest-handshakes` (current) and `sudo stat -c %y /etc/wireguard/wg0.psk` (under 8 days once the timer runs).
 
 Check:
@@ -41,3 +42,16 @@ ssh east 'sudo birdc show protocols'                  # west  BGP  up  Establish
 sudo vtysh -c 'show bfd peers brief'                  # fd00:dead:beef::2  up
 ssh east 'sudo birdc show bfd sessions'               # fd00:dead:beef::1  Up  0.300
 ```
+
+## Scripts
+
+From the S77 build-out of the overlay and the firewall lab; none runs on a timer.
+
+| Script | What |
+|---|---|
+| `scripts/wireguard/setup-wireguard.sh` | Deploys the WireGuard IPv6 overlay between west and east (keys, configs, both ends) |
+| `scripts/wireguard/verify-wireguard.sh` | Checks the overlay's health and performance from west (SSH to `east` by alias) |
+| `scripts/routing/select-routing.sh bgp-evpn\|ospf\|isis\|mpls` | Points `/etc/frr/frr.conf` at one of the `routing/` configs, validates it and prints the restart command |
+| `scripts/firewall/install-bird.sh`, `install-frr.sh` | Build and install BIRD or FRR from a source checkout (`BIRD_SRC`, default `~/tmp/bird-master`; FRR likewise) |
+| `scripts/firewall/setup-opnsense.sh`, `setup-ipfire.sh` | Post-boot configuration of an OPNsense or IPFire firewall VM: interfaces, rules, Monad Hop-by-Hop pass-through, the routing daemon |
+| `scripts/firewall/firewall-health-check.sh` | Checks both firewalls and the routing stack; API credentials come from the environment |

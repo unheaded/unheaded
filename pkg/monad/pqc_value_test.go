@@ -5,6 +5,8 @@ package monad
 
 import (
 	"encoding/binary"
+	"encoding/hex"
+	"errors"
 	"testing"
 )
 
@@ -37,50 +39,55 @@ func TestMarshalSize(t *testing.T) {
 	_ = v.Marshal()
 }
 
-func TestPseudoHeaderMarshalSize(t *testing.T) {
-	// Marshal returns [PseudoHeaderSize]byte; type guarantees length.
-	// Pin the constant matches the spec.
-	if PseudoHeaderSize != 52 {
-		t.Fatalf("PseudoHeaderSize constant should be 52, got %d", PseudoHeaderSize)
+// The vector of docs/protocol/DRAFT-CONFLICTS-2026-11-24.md conflict 3: it
+// is what another implementation has to reproduce.
+func TestPseudoHeaderVector(t *testing.T) {
+	src := [16]byte{0x20, 0x01, 0x0d, 0xb8, 15: 0x01}
+	dst := [16]byte{0x20, 0x01, 0x0d, 0xb8, 15: 0x02}
+	ph, err := BuildPseudoHeader(src, dst, 0xABCDE, 0x1234, 0x01BB, 0x00000102)
+	if err != nil {
+		t.Fatal(err)
 	}
-	ph := PseudoHeader{}
-	_ = ph.Marshal()
+	buf := ph.Marshal()
+	const want = "20010db8000000000000000000000001" + "20010db8000000000000000000000002" + "abcde000" + "1234" + "01bb" + "00000102"
+	if got := hex.EncodeToString(buf[:]); got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+	if PseudoHeaderSize != 44 || len(buf) != 44 {
+		t.Fatalf("size %d, marshalled %d, want 44", PseudoHeaderSize, len(buf))
+	}
 }
 
-func TestPseudoHeaderMarshalLayout(t *testing.T) {
-	srcIP := [16]byte{0x20, 0x01, 0x0d, 0xb8, 0x00, 0x00, 0x00, 0x00,
-		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01}
-	dstIP := [16]byte{0x20, 0x01, 0x0d, 0xb8, 0x00, 0x00, 0x00, 0x00,
-		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02}
-	monadPfx := [8]byte{0x01, 0x0A, 0x0B, 0x00, 0x03, 0x01, 0x01, 0x0A}
-	pqcVal := [12]byte{0x00, 0xAB, 0xCD, 0xEF, 0x12, 0x34, 0xDE, 0xAD, 0xBE, 0xEF, 0x56, 0x78}
+// Every field is bound: changing one octet of input changes the signed data.
+func TestPseudoHeaderBindsEveryField(t *testing.T) {
+	base := PseudoHeader{FlowLabel: 1, SrcPort: 1, DstPort: 1, SeqNum: 1}
+	b0 := base.Marshal()
+	for name, f := range map[string]func(*PseudoHeader){
+		"source":      func(p *PseudoHeader) { p.SrcIP[15] ^= 1 },
+		"destination": func(p *PseudoHeader) { p.DstIP[0] ^= 1 },
+		"flow label":  func(p *PseudoHeader) { p.FlowLabel = 2 },
+		"source port": func(p *PseudoHeader) { p.SrcPort = 2 },
+		"dest port":   func(p *PseudoHeader) { p.DstPort = 2 },
+		"sequence":    func(p *PseudoHeader) { p.SeqNum = 1 << 31 },
+	} {
+		p := base
+		f(&p)
+		if p.Marshal() == b0 {
+			t.Errorf("%s is not bound", name)
+		}
+	}
+}
 
-	ph := BuildPseudoHeader(srcIP, dstIP, monadPfx, pqcVal)
-	buf := ph.Marshal()
-
-	// Verify SrcIP at offset 0
-	for i := 0; i < 16; i++ {
-		if buf[i] != srcIP[i] {
-			t.Fatalf("SrcIP byte %d: expected 0x%02X, got 0x%02X", i, srcIP[i], buf[i])
-		}
+func TestPseudoHeaderFlowLabelIs20Bits(t *testing.T) {
+	if _, err := BuildPseudoHeader([16]byte{}, [16]byte{}, MaxFlowLabel, 0, 0, 0); err != nil {
+		t.Fatal(err)
 	}
-	// Verify DstIP at offset 16
-	for i := 0; i < 16; i++ {
-		if buf[16+i] != dstIP[i] {
-			t.Fatalf("DstIP byte %d: expected 0x%02X, got 0x%02X", i, dstIP[i], buf[16+i])
-		}
+	if _, err := BuildPseudoHeader([16]byte{}, [16]byte{}, MaxFlowLabel+1, 0, 0, 0); !errors.Is(err, ErrFlowLabel) {
+		t.Fatalf("21 bits accepted: %v", err)
 	}
-	// Verify Monad prefix at offset 32
-	for i := 0; i < 8; i++ {
-		if buf[32+i] != monadPfx[i] {
-			t.Fatalf("Monad byte %d: expected 0x%02X, got 0x%02X", i, monadPfx[i], buf[32+i])
-		}
-	}
-	// Verify PQC value at offset 40
-	for i := 0; i < 12; i++ {
-		if buf[40+i] != pqcVal[i] {
-			t.Fatalf("PQCValue byte %d: expected 0x%02X, got 0x%02X", i, pqcVal[i], buf[40+i])
-		}
+	wide := (&PseudoHeader{FlowLabel: 0xFFFFFFFF}).Marshal()
+	if wide[34]&0x0F != 0 || wide[35] != 0 {
+		t.Fatalf("reserved bits set: %x", wide[32:36])
 	}
 }
 

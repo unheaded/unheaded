@@ -1,4 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+//! upc-bootctl loads and boots MBC kernel images on the UPC (ASCEND-LINUX):
+//! `validate` checks an image without loading it, `boot` loads the kernel (and
+//! optional stub, ramdisk and userland) into the pinned BPF maps and sends the
+//! boot triggers, `console` does the same and then runs the guest
+//! interactively (TTY to stdout and the tty bridge, keystrokes into the KBD
+//! ring). Run by `unheaded-upc-bootctl@.service`; recipe in
+//! wiki/Linux-on-UPC.md.
 //
 // upc-bootctl — UPC kernel image loader + boot dispatcher.
 //
@@ -1276,6 +1283,15 @@ fn cmd_boot(
             "  ROM-FAULT CTX: target=0x{:X} rv2mbc_base=0x{:X} cur_pid={} prev_pc=0x{:X} halt_reason=0x{:X}",
             s[10], s[11], s[12], s[13], s[14]
         );
+    }
+    // M-186.1b (ADR-135 RV-3): opcodes refused at U-mode (STAT 31) and U-mode
+    // page-walk misses that D6 sent nowhere (STAT 32), counted only under
+    // UPC_REFUSAL_STATS in the ascend object. Printed only when non-zero, so a
+    // boot with the const off prints what it printed before.
+    if let Ok(r) = runner.read_stats(&[31, 32]) {
+        if r[0] != 0 || r[1] != 0 {
+            println!("  REFUSALS: priv3={} d6_miss={}", r[0], r[1]);
+        }
     }
     // Frames seen by monad_cpu (STAT 0), frames that passed the Monad checks
     // (STAT 1), and this instance's tick counter: where triggers go missing.

@@ -14,7 +14,7 @@ kev-poller keeps CISA's KEV catalog current on a host, tags the entries that nam
 
 ## Behaviour
 
-- Hourly (15m..24h) conditional GET: an unchanged catalog costs a 304. https only, no redirect off https, 32 MiB cap.
+- Every 4 hours by default (`KEV_PULL_INTERVAL` in `/etc/unheaded/kev-poller.env`, or `--interval`; 15m..24h; it was hourly until 2026-11-26) a conditional GET: an unchanged catalog costs a 304. https only, no redirect off https, 32 MiB cap.
 - A catalog replaces the stored one only after validation (count matches, cveIDs well formed and unique). A failed pull keeps the last good copy and retries from 1 minute, doubling up to the interval.
 - The first catalog a poller stores is a baseline: no delta.
 

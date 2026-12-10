@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# Tyrin's advisories once a day, after osv-poller's pull (06:20 +30m).
+
+[Unit]
+Description=Unheaded Tyrin: advisories for develop's pins (daily)
+
+[Timer]
+OnCalendar=*-*-* 07:15:00
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

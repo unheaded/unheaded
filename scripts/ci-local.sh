@@ -197,8 +197,28 @@ fi
 #      cmd/well-retention on a throwaway server; never the live Well.
 if command -v docker &>/dev/null && docker info &>/dev/null; then
     run_step "retention job (throwaway Well)" scripts/well/test-retention.sh
+    run_step "health transitions by month (throwaway Well)" scripts/well/test-health-partitions.sh
+    run_step "health bridge (throwaway Well)" scripts/well/test-health-bridge.sh
+    run_step "llm-requests (throwaway Well)" scripts/well/test-llm-requests.sh
+    run_step "deploy-journal (throwaway Well)" scripts/well/test-deploy-journal.sh
+    run_step "zhen-agent-runs (throwaway Well)" scripts/well/test-zhen-agent-runs.sh
+    run_step "zhen-captures (throwaway Well)" scripts/well/test-zhen-captures.sh
+    run_step "zhen-confirm (throwaway Well)" scripts/well/test-zhen-confirm.sh
+    run_step "zhen-conversations (throwaway Well)" scripts/well/test-zhen-conversations.sh
+    run_step "zhen-database (throwaway Well)" scripts/well/test-zhen-database.sh
+    run_step "pq-groups (throwaway Well)" scripts/well/test-pq-groups.sh
 else
     skip_step "retention job (throwaway Well)" "docker not available"
+    skip_step "health transitions by month (throwaway Well)" "docker not available"
+    skip_step "health bridge (throwaway Well)" "docker not available"
+    skip_step "llm-requests (throwaway Well)" "docker not available"
+    skip_step "deploy-journal (throwaway Well)" "docker not available"
+    skip_step "zhen-agent-runs (throwaway Well)" "docker not available"
+    skip_step "zhen-captures (throwaway Well)" "docker not available"
+    skip_step "zhen-confirm (throwaway Well)" "docker not available"
+    skip_step "zhen-conversations (throwaway Well)" "docker not available"
+    skip_step "zhen-database (throwaway Well)" "docker not available"
+    skip_step "pq-groups (throwaway Well)" "docker not available"
 fi
 
 # 11b-2. Log store table (S-E1-LIVE Step 279): migration 048 on a throwaway
@@ -226,9 +246,11 @@ if [ "$(id -u)" -eq 0 ] || sudo -n true 2>/dev/null; then
     # The ratchet just built the objects; the Go tests that skip unless root
     # (tests/hopchecks, heimdall-daemon, protocol-api, ...) load them.
     run_step "Go tests that need root" scripts/test-go-root.sh
+    run_step "Decoy machines in a real kernel (ADR-154)" scripts/test-honeypot-personas.sh
 else
     skip_step "eBPF verified-instruction ratchet" "needs root or passwordless sudo to load programs"
     skip_step "Go tests that need root" "needs root or passwordless sudo"
+    skip_step "Decoy machines in a real kernel (ADR-154)" "needs root or passwordless sudo"
 fi
 
 # 12. Perf regression (west only, needs the running stack; M-089).

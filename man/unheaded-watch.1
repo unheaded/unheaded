@@ -1,0 +1,42 @@
+.TH UNHEADED\-WATCH 1 "2026-11-25" "unheaded 7bc99231" "Unheaded Kingdom"
+.SH NAME
+unheaded\-watch \- Say which traffic a host has, and which it should not have.
+.SH SYNOPSIS
+.B unheaded\-watch
+COMMAND [OPTION]...
+.SH DESCRIPTION
+Say which traffic a host has, and which it should not have.
+.SH COMMANDS
+.TP
+.B check
+say what the configuration means; exit 2 when it is wrong (\-config FILE)
+.TP
+.B render
+print the nft table the configuration needs (\-config FILE, \-honeypot FILE)
+.TP
+.B sample
+write the counters to the textfile until told to stop (\-config FILE)
+.TP
+.B open
+open a window for a while (\-config FILE WINDOW [DURATION])
+.TP
+.B close
+close a window now (\-config FILE WINDOW)
+.TP
+.B status
+list the windows and the time each has left (\-config FILE)
+.SH OPTIONS
+.TP
+.B \-h, \-\-help
+display this help and exit
+.TP
+.B \-V, \-\-version
+output version information and exit
+.SH EXIT STATUS
+Exit codes: 0 ok, 1 failure, 2 usage or configuration error. open, close, status and sample need CAP_NET_ADMIN. Every key: wiki/Tripwire.md.
+.SH EXAMPLES
+.EX
+unheaded\-watch open apt 30m
+.EE
+.SH SEE ALSO
+.BR unheaded (1)

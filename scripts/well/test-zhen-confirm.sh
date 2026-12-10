@@ -17,7 +17,14 @@
 #      relative project root;
 #   6. an approval after expires_at is refused;
 #   7. at most 20 pending rows per source_service.
-#   8. pkg/claudebridge's queue store (build tag wellint) against the same
+#   8. blanking (057): nobody can insert a row born blanked; app_zhen can
+#      neither blank nor call the function; the owner's UPDATE is refused for
+#      a pending row, a decision under a day old, and any other column;
+#      retention_runner's function blanks decided rows before its cutoff in
+#      batches (a same-day cutoff included: the day's floor holds), keeps
+#      every other column, and reads no payload; a blanked row stays blanked
+#      and can become failed but not executed.
+#   9. pkg/claudebridge's queue store (build tag wellint) against the same
 #      server as app_zhen on unheaded_zhen (WELL_TEST_ZHEN_DSN), and a
 #      teach_write row from the
 #      queue through zhen-claude confirm approve to a file.
@@ -138,7 +145,71 @@ done
 refused "21st pending for zhen-agentd" zh "$(row b000000000000099 write_file "now() + interval '1 hour'" zhen-agentd)"
 ok "zhen-claude has its own cap" zh "$(row c000000000000001)"
 
-# 8. The Go queue store against this server.
+# 8. Blanking (057).
+RPW="rr-$RANDOM$RANDOM"
+sq "ALTER ROLE retention_runner PASSWORD '$RPW';" >/dev/null
+rr() { "${DOCKER[@]}" exec -i -e PGPASSWORD="$RPW" "$N" psql -X -q -At -v ON_ERROR_STOP=1 -h 127.0.0.1 -U retention_runner -d unheaded_zhen -c "$1"; }
+# Aged rows: the triggers forbid editing decided_at, so seed past them.
+seed() { # id status decided-age
+	sq "SET session_replication_role = replica;
+	    INSERT INTO zhen_pending_confirmations (id, created_at, expires_at, source_service, emitted_by, project_root, tool, call, call_sha256, summary, status, decided_at, decided_by)
+	    VALUES ('$1', now() - interval '30 days', now() - interval '29 days', 'zhen-claude', 'claude-api/m', '/home/x/repo', 'write_file',
+	            '{\"path\":\"/home/x/repo/a\",\"content\":\"body $1\"}', '$H64', 'write a', '$2', now() - interval '$3', 'stevie@west')"
+}
+D=d00000000000000
+seed ${D}1 executed '10 days'; seed ${D}2 denied '9 days'; seed ${D}3 expired '8 days'; seed ${D}4 failed '8 days'
+seed ${D}5 approved '8 days'; seed ${D}6 approved '8 days'; seed ${D}7 executed '6 days'; seed ${D}8 executed '2 hours'
+BLANK="SET call = '{}', call_blanked_at = now()"
+val() { sq "SELECT $2 FROM zhen_pending_confirmations WHERE id = '$1'"; }
+refused "a row born blanked" zh "INSERT INTO zhen_pending_confirmations (id, expires_at, source_service, emitted_by, project_root, tool, call, call_sha256, summary, call_blanked_at)
+	VALUES ('e000000000000001', now() + interval '1 hour', 'zhen-claude', 'm', '/x', 'write_file', '{}', '$H64', 's', now())"
+refused "app_zhen blanks by UPDATE" zh "UPDATE zhen_pending_confirmations $BLANK WHERE id = '${D}1'"
+refused "app_zhen calls the function" zh "SELECT zhen_confirm_blank(now(), 10)"
+refused "retention_runner blanks by UPDATE" rr "UPDATE zhen_pending_confirmations $BLANK WHERE id = '${D}1'"
+refused "retention_runner reads the call" rr "SELECT call FROM zhen_pending_confirmations"
+refused "retention_runner reads the summary" rr "SELECT summary FROM zhen_pending_confirmations"
+refused "owner blanks a pending row" own "UPDATE zhen_pending_confirmations $BLANK WHERE id = 'c000000000000001'"
+refused "owner blanks a two-hour-old decision" own "UPDATE zhen_pending_confirmations $BLANK WHERE id = '${D}8'"
+refused "owner blanks and changes the summary" own "UPDATE zhen_pending_confirmations $BLANK, summary = 'x' WHERE id = '${D}1'"
+refused "owner blanks and changes the hash" own "UPDATE zhen_pending_confirmations $BLANK, call_sha256 = '$(printf 'b%.0s' $(seq 1 64))' WHERE id = '${D}1'"
+refused "owner blanks and changes the status" own "UPDATE zhen_pending_confirmations $BLANK, status = 'failed' WHERE id = '${D}5'"
+refused "owner swaps the call for another" own "UPDATE zhen_pending_confirmations SET call = '{\"path\":\"/etc/passwd\"}' WHERE id = '${D}1'"
+same() { sq "SELECT md5(string_agg((to_jsonb(t) - 'call' - 'call_blanked_at')::text, ',' ORDER BY id)) FROM zhen_pending_confirmations t WHERE id LIKE '$D%'"; }
+BEFORE="$(same)"
+[[ "$(rr "SELECT zhen_confirm_blank(NULL, 10)")/$(rr "SELECT zhen_confirm_blank(now(), NULL)")/$(rr "SELECT zhen_confirm_blank(now(), -1)")" == 0/0/0 ]] &&
+	pass "a NULL cutoff, a NULL limit and a negative limit blank nothing" || fail "NULL or negative arguments blanked rows"
+[[ "$(rr "SELECT zhen_confirm_blank(now() - interval '7 days', 2)")" == 2 && "$(val ${D}1 call)/$(val ${D}2 call)" == '{}/{}' && "$(val ${D}3 "call ? 'content'")" == t ]] &&
+	pass "a batch of 2 takes the two oldest" || fail "batch order"
+[[ "$(rr "SELECT zhen_confirm_blank(now() - interval '7 days', 100)")" == 4 ]] && pass "the rest before the cutoff: 4" || fail "the rest before the cutoff"
+[[ "$(rr "SELECT zhen_confirm_blank(now() - interval '7 days', 100)")" == 0 ]] && pass "a second run blanks nothing" || fail "second run"
+[[ "$(val ${D}7 "call ? 'content'")" == t ]] && pass "a six-day-old decision keeps its text" || fail "six-day-old decision"
+[[ "$(rr "SELECT zhen_confirm_blank(now() + interval '1 day', 100)")" == 1 && "$(val ${D}8 "call ? 'content'")" == t ]] &&
+	pass "a cutoff in the future stops at the day's floor" || fail "the day's floor"
+[[ "$(sq "SELECT count(*) FROM zhen_pending_confirmations WHERE status = 'pending' AND call_blanked_at IS NOT NULL")" == 0 ]] && pass "no pending row was blanked" || fail "a pending row was blanked"
+[[ "$(same)" == "$BEFORE" ]] && pass "every other column is as it was" || fail "another column changed"
+[[ "$(val ${D}1 "call_blanked_at > now() - interval '10 minutes'")" == t ]] && pass "call_blanked_at is the server's time" || fail "call_blanked_at"
+refused "owner restores a blanked call" own "UPDATE zhen_pending_confirmations SET call = '{\"path\":\"/etc/passwd\"}', call_blanked_at = NULL WHERE id = '${D}1'"
+refused "owner re-dates a blank" own "UPDATE zhen_pending_confirmations SET call_blanked_at = now() WHERE id = '${D}1'"
+refused "a blanked approval becomes executed" zh "UPDATE zhen_pending_confirmations SET status = 'executed' WHERE id = '${D}5'"
+ok "a blanked approval becomes failed" zh "UPDATE zhen_pending_confirmations SET status = 'failed' WHERE id = '${D}5'"
+
+# 8b. Lapsing (060).
+refused "app_zhen expires by function" zh "SELECT zhen_confirm_expire(10)"
+refused "retention_runner expires by UPDATE" rr "UPDATE zhen_pending_confirmations SET status = 'expired', decided_at = now() WHERE id = 'c000000000000001'"
+[[ "$(rr "SELECT zhen_confirm_expire(NULL)")/$(rr "SELECT zhen_confirm_expire(-1)")" == 0/0 ]] &&
+	pass "a NULL and a negative limit expire nothing" || fail "NULL or negative limit expired rows"
+sq "SET session_replication_role = replica;
+    INSERT INTO zhen_pending_confirmations (id, created_at, expires_at, source_service, emitted_by, project_root, tool, call, call_sha256, summary)
+    VALUES ('e000000000000001', now() - interval '30 days', now() - interval '29 days', 'zhen-claude', 'claude-api/m', '/home/x/repo', 'write_file', '{\"content\":\"b\"}', '$H64', 'write a')" >/dev/null
+BEFORE="$(sq "SELECT count(*) FROM zhen_pending_confirmations WHERE status = 'pending' AND expires_at > now()")"
+[[ "$(rr "SELECT zhen_confirm_expire(100)")" == 1 ]] && pass "one lapsed row expired" || fail "zhen_confirm_expire"
+[[ "$(sq "SELECT status || '/' || (decided_at = expires_at) || '/' || decided_by || '/' || (call->>'content') FROM zhen_pending_confirmations WHERE id = 'e000000000000001'")" == expired/true/retention/b ]] &&
+	pass "dated at expires_at, its call untouched" || fail "the expired row"
+[[ "$(sq "SELECT count(*) FROM zhen_pending_confirmations WHERE status = 'pending' AND expires_at > now()")" == "$BEFORE" ]] &&
+	pass "rows not yet lapsed stay pending" || fail "a live pending row was expired"
+refused "an expired row is approved" zh "$(setst e000000000000001 approved)"
+
+# 9. The Go queue store against this server.
 if ((GO)); then
 	export WELL_TEST_ZHEN_DSN="postgres://app_zhen:$ZPW@127.0.0.1:$PORT/unheaded_zhen?sslmode=disable"
 	if (cd "$R" && go test -count=1 -tags wellint ./pkg/claudebridge/ -run WellConfirm -v >"$TMP/go.out" 2>&1) && ! grep -q -- '--- SKIP' "$TMP/go.out"; then

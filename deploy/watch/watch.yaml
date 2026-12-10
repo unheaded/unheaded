@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The traffic watch's defaults (ADR-153, wiki/Tripwire.md). It counts and
+# logs the first packet of each flow by class and never drops one. Every key
+# is optional; `unheaded-watch check` says what a file means.
+
+mode: learn                    # learn: count and log, nothing pages; alert: the rules page
+every: 10s                     # how often the sampler reads the counters
+log_rate: 10/minute            # per class that is logged
+log_allowed: true              # log each new flow a profile or window allows, with its account
+textfile: /var/lib/unheaded/textfile/watch.prom
+interfaces: []                 # [] = all (loopback is never watched)
+
+# The expected neighbours. This host may start any flow to them. They may
+# start flows only to the ports in `in`; another port is a probe. icmp covers
+# ICMP and ICMPv6 both.
+peers:
+  - name: west-p2p
+    address: 192.168.13.2
+    in:
+      - {proto: tcp, ports: [22, 179, 16671, 16699, 17000, 18000, 18001, 19001, 19002, 19003, 19012, 19100, 19120, 19150, 20000, 20001, 9100, 9110]}
+      - {proto: udp, ports: [3784, 4784, 51820]}
+      - {proto: icmp}
+  - name: west-wg
+    address: "fd00:dead:beef::1"
+    in:
+      - {proto: tcp, ports: [22, 179, 16671, 16699, 17000, 18000, 18001, 19001, 19002, 19003, 19012, 19100, 19120, 19150, 20000, 20001, 9100, 9110]}
+      - {proto: udp, ports: [3784, 4784]}
+      - {proto: icmp}
+  - name: link-local
+    address: "fe80::/10"
+    in:
+      - {proto: tcp, ports: [179]}
+      - {proto: udp, ports: [3784]}
+      - {proto: icmp}
+
+# Standing outbound flows. An entry without `to` means any address; with
+# `accounts`, only flows that a socket of one of those accounts starts (allow
+# by who, not only by where; nft looks the names up when the table loads).
+profiles:
+  - name: dns
+    out:
+      - {proto: udp, ports: [53], to: [10.10.20.252, 1.1.1.1, 8.8.8.8]}
+      - {proto: tcp, ports: [53], to: [10.10.20.252, 1.1.1.1, 8.8.8.8]}
+  - name: ntp
+    out:
+      - {proto: udp, ports: [123]}
+      - {proto: tcp, ports: [4460]}
+  - name: neighbors              # IPv6 neighbour and router discovery, MLD
+    out:
+      - {proto: icmp, to: ["ff02::/16"]}
+  - name: kev                    # the KEV poller's own account (ADR-055); CISA's CDN moves
+    out:
+      - {proto: tcp, ports: [443], accounts: [unheaded-kev-poller]}
+  - name: canonical              # Canonical's own networks (AS41231): release check, apt metadata
+    out:
+      - {proto: tcp, ports: [80, 443], to: [185.125.188.0/22, 91.189.88.0/21, "2001:67c:1360::/48", "2001:67c:1560::/46", "2620:2d:4000::/44"]}
+
+# Outbound flows allowed for a while: `unheaded-watch open NAME [DURATION]`.
+# The kernel closes a window when its time is up. open_on: [apt] lets apt open
+# it (deploy/apt/99unheaded-watch). With `accounts`, the open window allows
+# only flows those accounts start.
+windows:
+  - name: apt                    # Stevie 2026-11-26: apt's own account, 10 minutes
+    default: 10m
+    max: 2h
+    open_on: [apt]
+    accounts: [_apt]
+    out:
+      - {proto: tcp, ports: [80, 443]}
+      - {proto: tcp, ports: [18888], to: [192.168.13.2]}
+  - name: fwupd
+    default: 15m
+    max: 1h
+    out:
+      - {proto: tcp, ports: [443]}

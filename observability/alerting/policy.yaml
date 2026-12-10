@@ -28,12 +28,7 @@ mailer:
   # 2026-11-10 (Stevie): dry-run while the kingdom ran as a test cut on west.
   # 2026-11-15 (Stevie, ADR-147 decision 2): mail on. A stopped container and
   # a memory kill each mail (promote: below). S-SEE-AND-SURVIVE Phase 15.
-  # 2026-11-18: dry-run again until the mailer is rebuilt from this tree
-  # (S-SEE-AND-SURVIVE Step 319 sets send in the same commit as the drill
-  # day). The container on west is still the old build, which reads this
-  # file at its start and knows nothing of delivery: digest; with send it
-  # would mail every page at once.
-  mode: dry-run
+  mode: send
   # delivery: what is mailed.
   #   digest     the daily digest and nothing else: at most one mail a day. A
   #              page is recorded (outbox outcome "digest") and leads the
@@ -43,11 +38,27 @@ mailer:
   # 2026-11-17 (Stevie): "cap it to 1 digest email per day ... it's a lab, my
   # email doesn't need the noise". To get pages by mail again: immediate.
   delivery: digest
+  # webhook_token_file: Alertmanager's bearer token for the mailer, as its
+  # container sees it (volume alert_webhook, made by volume-init; the mailer
+  # reads its own copy from WEBHOOK_TOKEN_FILE). Kingdom audit 2026-12-02,
+  # KA-05: without it anyone who reached the mailer could page, ticket, mark
+  # the pipeline seen and move alerts.critical.
+  webhook_token_file: /run/alert-webhook/alertmanager.token
   # Mailed at once whatever delivery says: an intrusion or an indicator of
-  # compromise from an IDS or IPS (Stevie, 2026-11-17). None exists yet. An
+  # compromise from an IDS or IPS (Stevie, 2026-11-17): the tripwire, ADR-153. An
   # entry must be promoted below with urgency: page; it counts against the
-  # caps like any mail.
-  immediate: []
+  # caps like any mail. They share one Alertmanager route (ADR-153 R5) with
+  # its own immediate_group_wait (default 10s) and immediate_group_interval
+  # (default 1m): one mail per burst.
+  immediate: [HoneypotTouched, HoneypotCredentialTried, EastTrafficUnexpected, TrafficWatchBlind, DecoyBaitTaken, DecoyBaitRead, CanaryKeyUsed]
+  # An immediate page is told apart by these labels as well as its name, and
+  # one key is mailed at most once per window (ADR-154 D8 "one page per source
+  # and hour"; Kingdom audit KA-10, Stevie 2026-12-07). Labels never carry an
+  # address, so "source" is the decoy, the host and the service the canary was
+  # shown to. Absent: by alert name only, so a second decoy touched while the
+  # first one's page fires was not mailed.
+  immediate_key_labels: [host, decoy, service]
+  immediate_key_window: 1h
   # Hard cap across everything, per calendar day in timezone. The last
   # allowed mail says so; past it nothing is sent until midnight, and the
   # next digest counts what was held back.
@@ -93,12 +104,74 @@ pipeline:
 boot:
   state_max_age: 5m
 
+# A planned stop in the alert-route compliance probe (Stevie, 2026-11-22). The
+# probe asks each link of the alert path (Prometheus, Alertmanager, the
+# mailer, the Well) directly. A link that is down under a planned-stop mark
+# (scripts/monitoring/planned-stop.sh) for its container or "all" passes only
+# when the mark ends within probe_max of the probe; a longer mark still fails,
+# since a stack stopped for days is what the probe exists to catch.
+# kingdom-shutdown.sh marks "all" for 2h. <n>m or <n>h, 1m to 24h; absent: no
+# mark counts. compliance-evidence alone reads this block; no regeneration.
+planned_stop:
+  probe_max: 2h
+
+# Snooze (Stevie, 2026-11-22): any entry under promote: or slos: may carry
+#     snooze_until: "12-01-2026"       # MM-DD-YYYY, quoted
+#     snooze_reason: why it is quiet   # required with a date
+# Its alerts are muted in Alertmanager through the end of that day in
+# mailer.timezone: they still fire and show (Prometheus, and Alertmanager as
+# muted) but reach no receiver, so none is mailed or digested. Absent: no
+# snooze. A past date is inactive and may stay; at most 90 days ahead. A
+# manual override: after editing, go run ./cmd/alert-policy and reload
+# Alertmanager (curl -X POST localhost:9093/-/reload).
+
 # Cause alerts that should notify anyway. Keep this short: every entry is
 # noise the SLOs should already catch. Form:
 #   - alert: WellBackupMissing
 #     urgency: ticket
 #     reason: why the SLOs miss it
+#     snooze_until: "12-01-2026"        # optional, with snooze_reason (above)
 promote:
+  - alert: ServiceAuthDisabled
+    urgency: ticket
+    reason: >-
+      A service with every route open; no SLO burns for it (Kingdom audit 2026-12-02, KA-06).
+  - alert: HoneypotTouched
+    urgency: page
+    reason: >-
+      Nothing legitimate connects to a decoy, and no SLO can burn for a touch (ADR-153).
+  - alert: HoneypotCredentialTried
+    urgency: page
+    reason: >-
+      A login tried at a decoy is an intrusion attempt; no SLO sees it (ADR-153).
+  - alert: EastTrafficUnexpected
+    urgency: page
+    reason: >-
+      A flow no peer, profile or window covers; fires in mode alert only (ADR-153).
+  - alert: TrafficWatchBlind
+    urgency: page
+    reason: >-
+      The watch was removed: the sensor that would say so is gone with it (ADR-153).
+  - alert: DecoyBaitTaken
+    urgency: page
+    reason: >-
+      Someone logged in to a decoy machine with its bait: an intruder at work (ADR-154 D8).
+  - alert: DecoyBaitRead
+    urgency: page
+    reason: >-
+      Someone read a decoy machine's planted files; the env bait hands them the canary key (ADR-154 D8).
+  - alert: CanaryKeyUsed
+    urgency: page
+    reason: >-
+      A key nobody is given was presented to a service: it came from a decoy (ADR-154 D8, at once).
+  - alert: HoneypotDown
+    urgency: ticket
+    reason: >-
+      A sensor gone quiet; not proof of intrusion (ADR-153 H5).
+  - alert: TrafficWatchStale
+    urgency: ticket
+    reason: >-
+      A sensor gone quiet; not proof of intrusion (ADR-153 H5).
   - alert: HeartbeatMissing
     urgency: page
     reason: >-
@@ -196,6 +269,12 @@ promote:
     urgency: ticket
     reason: >-
       Decision 12: swap use alerts.
+  - alert: SliceTasksNearMax
+    urgency: ticket
+    reason: >-
+      M-210.4 (decision pack row 41): a slice at its task cap refuses every
+      fork; four refused forks in the user slice went unseen after the
+      2026-11-21 boot.
   - alert: HostIOPressure
     urgency: ticket
     reason: >-
@@ -294,6 +373,60 @@ slos:
     checks: >-
       up{job="dashboard-backend"} says which host; curl :20000/health there;
       it needs Wotan, so check the wotan SLO first.
+
+  # ADR-147 SS4 (A, pack row 14): T = 0.005 s, the smallest bucket bound at or
+  # above 3x the idle p99 over 24 h (S-SEE-AND-SURVIVE Phase 17). No traffic
+  # counts as good; a missing 5xx series counts as none.
+  - name: wotan-latency
+    service: wotan
+    description: Wotan answers 99% of requests in under 0.005 s (ADR-147 SS4, 3x idle p99)
+    objective: 99.0
+    page: false
+    good: >-
+      (sum(rate(unheaded_http_request_duration_seconds_bucket{job="wotan",le="0.005"}[5m]))
+       / (sum(rate(unheaded_http_request_duration_seconds_count{job="wotan"}[5m])) > 0))
+      or on() (sum(rate(unheaded_http_request_duration_seconds_count{job="wotan"}[5m])) == bool 0)
+    checks: >-
+      histogram_quantile(0.99, sum by (le, path) (rate(unheaded_http_request_duration_seconds_bucket{job="wotan"}[5m]))) names the path.
+
+  - name: wotan-errors
+    service: wotan
+    description: Wotan answers 99.9% of requests without a 5xx
+    objective: 99.9
+    page: false
+    good: >-
+      (1 - (sum(rate(unheaded_http_requests_total{job="wotan",status=~"5.."}[5m])) or on() vector(0))
+           / (sum(rate(unheaded_http_requests_total{job="wotan"}[5m])) > 0))
+      or on() (sum(rate(unheaded_http_requests_total{job="wotan"}[5m])) == bool 0)
+    checks: >-
+      sum by (path, status) (rate(unheaded_http_requests_total{job="wotan",status=~"5.."}[5m])); docker logs unheaded-wotan --since 15m.
+
+  # ADR-147 SS4 (A, pack row 14): T = 0.005 s, the smallest bucket bound at or
+  # above 3x the idle p99 over 24 h (S-SEE-AND-SURVIVE Phase 17). No traffic
+  # counts as good; a missing 5xx series counts as none.
+  - name: dashboard-latency
+    service: dashboard-backend
+    description: The dashboard on west answers 99% of requests in under 0.005 s (ADR-147 SS4, 3x idle p99)
+    objective: 99.0
+    page: false
+    good: >-
+      (sum(rate(unheaded_http_request_duration_seconds_bucket{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000",le="0.005"}[5m]))
+       / (sum(rate(unheaded_http_request_duration_seconds_count{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}[5m])) > 0))
+      or on() (sum(rate(unheaded_http_request_duration_seconds_count{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}[5m])) == bool 0)
+    checks: >-
+      histogram_quantile(0.99, sum by (le, path) (rate(unheaded_http_request_duration_seconds_bucket{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}[5m]))) names the path.
+
+  - name: dashboard-errors
+    service: dashboard-backend
+    description: The dashboard on west answers 99.9% of requests without a 5xx
+    objective: 99.9
+    page: false
+    good: >-
+      (1 - (sum(rate(unheaded_http_requests_total{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000",status=~"5.."}[5m])) or on() vector(0))
+           / (sum(rate(unheaded_http_requests_total{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}[5m])) > 0))
+      or on() (sum(rate(unheaded_http_requests_total{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}[5m])) == bool 0)
+    checks: >-
+      sum by (path, status) (rate(unheaded_http_requests_total{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000",status=~"5.."}[5m])); docker logs unheaded-dashboard --since 15m.
 
   - name: well
     service: postgres

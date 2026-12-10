@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2024-2026 Stevie Bellis. All rights reserved.
 
+// Package api is timeguru's HTTP handlers: the timeline, its milestones and
+// phases, and the Kanban tasks it reports, served by
+// services/timeguru/cmd/timeguru.
 package api
 
 import (
@@ -13,7 +16,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/BurntSushi/toml"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 	"gopkg.in/yaml.v3"
@@ -631,8 +633,6 @@ func (h *Handler) HandleGetTimelineWithFormat(w http.ResponseWriter, r *http.Req
 		switch {
 		case strings.Contains(accept, "application/yaml"), strings.Contains(accept, "text/yaml"):
 			format = "yaml"
-		case strings.Contains(accept, "application/toml"), strings.Contains(accept, "text/toml"):
-			format = "toml"
 		case strings.Contains(accept, "text/markdown"):
 			format = "markdown"
 		default:
@@ -643,8 +643,6 @@ func (h *Handler) HandleGetTimelineWithFormat(w http.ResponseWriter, r *http.Req
 	switch strings.ToLower(format) {
 	case "yaml", "yml":
 		h.writeYAML(w, http.StatusOK, TimelineResponse{Timeline: tl})
-	case "toml":
-		h.writeTOML(w, http.StatusOK, tl)
 	case "markdown", "md":
 		h.writeMarkdown(w, http.StatusOK, tl)
 	default:
@@ -703,7 +701,7 @@ func (h *Handler) HandleSync(w http.ResponseWriter, r *http.Request) {
 	h.writeJSON(w, http.StatusOK, resp)
 }
 
-// HandleImport handles POST /api/v1/timeline/import - imports timeline from JSON/YAML/TOML body
+// HandleImport handles POST /api/v1/timeline/import - imports timeline from JSON/YAML body
 func (h *Handler) HandleImport(w http.ResponseWriter, r *http.Request) {
 	// It writes (mirror files / the stored timeline); a GET used to do it too.
 	if r.Method != http.MethodPost {
@@ -720,8 +718,6 @@ func (h *Handler) HandleImport(w http.ResponseWriter, r *http.Request) {
 			format = "json"
 		case strings.Contains(ct, "application/yaml"), strings.Contains(ct, "text/yaml"):
 			format = "yaml"
-		case strings.Contains(ct, "application/toml"), strings.Contains(ct, "text/toml"):
-			format = "toml"
 		default:
 			format = "json"
 		}
@@ -730,7 +726,7 @@ func (h *Handler) HandleImport(w http.ResponseWriter, r *http.Request) {
 	f, err := tsync.DetectFormat("dummy." + format)
 	if err != nil || f == tsync.FormatMarkdown {
 		h.writeError(w, http.StatusBadRequest, "INVALID_FORMAT",
-			fmt.Sprintf("unsupported import format %q (use json, yaml, or toml)", format), nil)
+			fmt.Sprintf("unsupported import format %q (use json or yaml)", format), nil)
 		return
 	}
 
@@ -805,17 +801,6 @@ func (h *Handler) writeYAML(w http.ResponseWriter, status int, data interface{})
 	encoder := yaml.NewEncoder(w)
 	encoder.SetIndent(2)
 	if err := encoder.Encode(data); err != nil {
-		_ = err // Headers already sent
-	}
-}
-
-// writeTOML writes TOML response
-func (h *Handler) writeTOML(w http.ResponseWriter, status int, tl *timeline.Timeline) {
-	w.Header().Set("Content-Type", "application/toml")
-	w.WriteHeader(status)
-
-	encoder := toml.NewEncoder(w)
-	if err := encoder.Encode(tl); err != nil {
 		_ = err // Headers already sent
 	}
 }

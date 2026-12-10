@@ -198,6 +198,36 @@ sources:
     owner: architect
     status: gap
     note: "installed on west 2026-11-11 (cdd04c0d: a host unit over TLS, behind the dashboard's login)"
+  - id: west/unheaded-tyrin
+    host: west
+    kind: journal-unit
+    match: unheaded-tyrin.service
+    retention: audit
+    max_silence: n/a
+    canary: "none: it logs on start, stop, faults and every recorded verdict (event tyrin.verdict); requests only at debug"
+    owner: architect
+    status: gap
+    note: "ADR-113 R8: a recorded verdict is an audit line (who, which item, which verdict). Built 2026-12-07 on feat/tyrin"
+  - id: west/unheaded-tyrin-enrich
+    host: west
+    kind: journal-unit
+    match: unheaded-tyrin-enrich.service
+    retention: operational
+    max_silence: 2d
+    canary: "none: a daily oneshot; one summary line per run (components, advisories, commit)"
+    owner: sentinel
+    status: gap
+    note: "Ask 41 (2026-12-07): Tyrin's advisories from a clone of develop"
+  - id: west/unheaded-osv-poller
+    host: west
+    kind: journal-unit
+    match: unheaded-osv-poller.service
+    retention: operational
+    max_silence: 2d
+    canary: "none: a daily oneshot; one line per ecosystem per run, and OSVPollerNotSucceeding when runs fail"
+    owner: sentinel
+    status: gap
+    note: "Ask 31 (2026-12-07): OSV's dumps for Tyrin and vulnmatch. Built on feat/tyrin"
   - id: west/nginx
     host: west
     kind: journal-unit
@@ -822,8 +852,7 @@ sources:
     max_silence: 6h
     canary: http-get
     owner: developer
-    status: gap
-    note: "D4: ships once vector-east is installed (Step 170)"
+    status: "excluded:disabled on east 2026-12-07 (Stevie, ask 30): the 1.0.0 Cuirass managed nothing without LXD; plan 6 brings one back"
   - id: east/unheaded-heartbeat
     host: east
     kind: journal-unit
@@ -1566,6 +1595,54 @@ sources:
     canary: "none: excluded"
     owner: architect
     status: "excluded:unit file only; not installed on any host yet (decision pack 2026-11-18 row 22); one line per boot and one per shutdown, so no silence bound fits; its record reaches the daily digest through alert-mailer"
+  - id: east/unheaded-honeypot
+    host: east
+    kind: journal-unit
+    match: unheaded-honeypot.service
+    retention: audit
+    max_silence: n/a
+    canary: "none: connections are events"
+    owner: sentinel
+    status: gap
+    note: "D4: ships once vector-east is installed (Step 170); ADR-153"
+  - id: unit/unheaded-honeypot-persona
+    host: east
+    kind: journal-unit
+    match: unheaded-honeypot@.service
+    retention: audit
+    max_silence: n/a
+    canary: "none: excluded"
+    owner: sentinel
+    status: "excluded:unit file only, on feat/decoy-hosts; installed nowhere (ADR-154, built off 2026-12-01). Once a persona runs, its logins, typed commands and bait reads are audit records and ship with the honeypot's (D4: 90 days)"
+  - id: unit/unheaded-honeypot-net
+    host: east
+    kind: journal-unit
+    match: unheaded-honeypot-net@.service
+    retention: operational
+    max_silence: n/a
+    canary: "none: excluded"
+    owner: sentinel
+    status: "excluded:unit file only; installed nowhere (ADR-154). A oneshot that makes a persona's namespace: one line per start and stop, so no silence bound fits"
+  - id: east/unheaded-watch-sample
+    host: east
+    kind: journal-unit
+    match: unheaded-watch-sample.service
+    retention: audit
+    max_silence: n/a
+    canary: "none: its records are textfile counters"
+    owner: sentinel
+    status: gap
+    note: "D4: ships once vector-east is installed (Step 170); ADR-153"
+  - id: east/unheaded-nft-table
+    host: east
+    kind: journal-unit
+    match: unheaded-nft-table@.service
+    retention: audit
+    max_silence: n/a
+    canary: "none: start and stop only"
+    owner: architect
+    status: gap
+    note: "D4: ships once vector-east is installed (Step 170); ADR-153"
   - id: unit/unheaded-ci-status
     host: west
     kind: journal-unit

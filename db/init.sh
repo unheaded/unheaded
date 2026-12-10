@@ -99,5 +99,7 @@ set_password log_writer     LOG_WRITER_PASSWORD
 set_password bff_dashboard_backend BFF_DASHBOARD_BACKEND_PASSWORD
 set_password bff_kanban_app BFF_KANBAN_APP_PASSWORD
 set_password bff_wiki_server BFF_WIKI_SERVER_PASSWORD
+# Tyrin, the third-party verdicts register (065, ADR-113).
+set_password tyrin_svc      TYRIN_WELL_PASSWORD
 
 echo "=== The Well — Ready ==="

@@ -33,6 +33,11 @@ func TestParseFlagsInterval(t *testing.T) {
 			t.Errorf("node = %q", c.node)
 		}
 	}
+	// Stevie 2026-11-26: every 4 hours unless the host says otherwise.
+	t.Setenv("KEV_PULL_INTERVAL", "")
+	if c, err := parseFlags(nil, io.Discard, io.Discard); err != nil || c.interval != 4*time.Hour {
+		t.Fatalf("default interval: %v %v", c.interval, err)
+	}
 	t.Setenv("KEV_PULL_INTERVAL", "6h")
 	if c, err := parseFlags(nil, io.Discard, io.Discard); err != nil || c.interval != 6*time.Hour {
 		t.Fatalf("env interval: %v %v", c.interval, err)
