@@ -43,6 +43,15 @@ func TestWellSnapshots(t *testing.T) {
 	if err != nil || before != "old" || after != "new" {
 		t.Fatalf("%q %q %v", before, after, err)
 	}
+	// The whole record, its metadata read back from JSONB (the revert
+	// reads whether the file existed before the change).
+	if err := s.SaveSnapshot(ctx, id, "file", "/r/b.txt", "", "made", map[string]string{"existed": "false"}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := s.GetSnapshotRecord(ctx, id)
+	if err != nil || r.ResourceID != "/r/b.txt" || r.After != "made" || !r.HasExisted || r.Existed {
+		t.Fatalf("record %+v %v", r, err)
+	}
 	// app_zhen may add snapshots and read them, never change one.
 	if _, err := db.ExecContext(ctx, `UPDATE zhen_action_snapshots SET content_before = 'x' WHERE action_id = $1`, id); err == nil {
 		t.Fatal("a snapshot was changed")

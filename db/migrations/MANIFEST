@@ -106,6 +106,8 @@ unheaded_zhen    064_zhen_exec_role.sql  superuser
 # then its own schema, run as the superuser so tyrin_owner owns it (ADR-113).
 postgres         065_tyrin_roles.sql
 unheaded_config  066_config_tyrin.sql superuser
+# A revert of a file change is queued and signed like a write (review F1).
+unheaded_zhen    067_zhen_confirm_revert.sql
 
 # The pre-split single-database schema, superseded by 003/004/005: applying
 # it would put a fourth copy of kanban_tasks, timeline_milestones and

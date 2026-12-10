@@ -30,6 +30,8 @@
 #      can still become executed or failed; a signed row only after its claim,
 #      and refused (a signature that does not hold) or lapsed (genuine but
 #      too old) only before it.
+#  11. a revert_action row (067) is admitted and approved like a write;
+#      runbook_execute is still refused.
 #  10. pkg/claudebridge's queue store (build tag wellint) against the same
 #      server as app_zhen on unheaded_zhen (WELL_TEST_ZHEN_DSN), and a
 #      teach_write row from the
@@ -287,6 +289,11 @@ ok "signed, unclaimed -> lapsed" zx "UPDATE zhen_pending_confirmations SET statu
 refused "lapsed -> executed" zx "UPDATE zhen_pending_confirmations SET status = 'executed' WHERE id = '${F}a'"
 refused "claimed -> lapsed" zx "UPDATE zhen_pending_confirmations SET status = 'lapsed' WHERE id = '${F}5'"
 refused "an unsigned approval -> lapsed" zh "$(setst ${F}b approved); UPDATE zhen_pending_confirmations SET status = 'lapsed' WHERE id = '${F}b'"
+
+# 11. A revert is queued like a write (067).
+ok "tool revert_action (067)" zh "$(row 0000000000000011 revert_action)"
+ok "a revert_action row is approved like a write" zh "$(setst 0000000000000011 approved)"
+refused "tool runbook_execute, still" zh "$(row 0000000000000012 runbook_execute)"
 
 # 10. The Go queue store against this server.
 if ((GO)); then

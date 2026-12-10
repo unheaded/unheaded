@@ -70,3 +70,5 @@ column-grant|zhen_pending_confirmations.approval_sig app_zhen UPDATE
 column-grant|zhen_pending_confirmations.approval_device_sig app_zhen UPDATE
 column-grant|zhen_pending_confirmations.approval_signed_at app_zhen UPDATE
 constraint|zhen_pending_confirmations.zhen_pending_confirmations_status_check
+# 067: revert_action joins the tools a queued call may name.
+constraint|zhen_pending_confirmations.zhen_pending_confirmations_tool_check
