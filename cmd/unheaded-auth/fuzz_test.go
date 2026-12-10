@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -141,6 +142,50 @@ func FuzzLoginMFA(f *testing.F) {
 		h.ServeHTTP(w, r)
 		if w.Code == http.StatusOK || strings.Contains(w.Body.String(), "access_token") {
 			t.Fatalf("body %q earned a token (%d)", body, w.Code)
+		}
+	})
+}
+
+// FuzzEnrolFinish: no body to /mfa/enrol/finish panics the issuer or adds
+// a credential (S-KEY-GATE Step 101), even with a real token and an open
+// enrolment for its user.
+func FuzzEnrolFinish(f *testing.F) {
+	fx := newFuzzFixture(f)
+	iss, err := newIssuer(issuerConfig{IssuerURL: "http://127.0.0.1:19020", KeyFile: fx.keyFile, UsersFile: fx.usersFile, DevPlaintext: true, StateDir: f.TempDir()})
+	if err != nil {
+		f.Fatal(err)
+	}
+	now := time.Now()
+	tok, err := iss.signToken("dev", "unheaded", []string{"operator"}, []string{"pwd", "hwk"}, nil, now)
+	if err != nil {
+		f.Fatal(err)
+	}
+	ticket, _, err := iss.enrols.open("dev", now)
+	if err != nil {
+		f.Fatal(err)
+	}
+	for _, seed := range []string{
+		`{"enrol_ticket":"` + ticket + `","name":"k","client_data_json":"e30","attestation_object":"oA"}`,
+		`{"enrol_ticket":"x","name":"","client_data_json":"","attestation_object":""}`, `{}`, `[]`, `{`,
+	} {
+		f.Add(seed)
+	}
+	h := iss.Handler()
+	before, err := os.ReadFile(fx.usersFile)
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Fuzz(func(t *testing.T, body string) {
+		r := httptest.NewRequest(http.MethodPost, "/mfa/enrol/finish", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Authorization", "Bearer "+tok)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code == http.StatusOK {
+			t.Fatalf("body %q enrolled a key", body)
+		}
+		if after, _ := os.ReadFile(fx.usersFile); !bytes.Equal(after, before) {
+			t.Fatalf("body %q changed the users file", body)
 		}
 	})
 }
