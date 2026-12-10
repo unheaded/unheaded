@@ -18,8 +18,11 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/crypto/argon2"
+
+	"unheaded/pkg/webauthn"
 )
 
 // argonParams are argon2id's cost parameters (RFC 9106). Memory is KiB.
@@ -140,9 +143,85 @@ func (ph parsedHash) verify(password string) bool {
 
 // userRecord is one user in the users file.
 type userRecord struct {
-	Username string   `json:"username"`
-	Hash     string   `json:"argon2id_hash"`
-	Roles    []string `json:"roles"`
+	Username string      `json:"username"`
+	Hash     string      `json:"argon2id_hash"`
+	Roles    []string    `json:"roles"`
+	WebAuthn []keyRecord `json:"webauthn,omitempty"`
+	// MFAResetAt is when `user mfa reset` last removed every key (RFC 3339).
+	MFAResetAt string `json:"mfa_reset_at,omitempty"`
+}
+
+// keyRecord is one enrolled security key (ADR-157): the two byte fields in
+// base64url without padding. Its counter and last use live in the state
+// file the server owns (mfastate.go), so a login never rewrites this file.
+type keyRecord struct {
+	ID         string `json:"id"`
+	COSEKey    string `json:"cose_key"`
+	Alg        int    `json:"alg"`
+	UVRequired bool   `json:"uv_required"`
+	Name       string `json:"name"`
+	Added      string `json:"added"`
+}
+
+// Bounds on a user's keys.
+const (
+	maxKeysPerUser = 8
+	maxKeyNameLen  = 32
+)
+
+// userKey is a validated key.
+type userKey struct {
+	name  string
+	added time.Time
+	cred  webauthn.Credential
+}
+
+func validKeyName(s string) bool {
+	if s == "" || len(s) > maxKeyNameLen {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x21 || s[i] > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
+// parseKeys validates a user's key records.
+func parseKeys(recs []keyRecord) ([]userKey, error) {
+	if len(recs) > maxKeysPerUser {
+		return nil, fmt.Errorf("more than %d keys", maxKeysPerUser)
+	}
+	out := make([]userKey, 0, len(recs))
+	names := map[string]bool{}
+	for i, k := range recs {
+		if !validKeyName(k.Name) {
+			return nil, fmt.Errorf("key %d: a name of 1 to %d printable characters, no space", i, maxKeyNameLen)
+		}
+		if names[k.Name] {
+			return nil, fmt.Errorf("key name %q twice", k.Name)
+		}
+		names[k.Name] = true
+		id, err := base64.RawURLEncoding.Strict().DecodeString(k.ID)
+		if err != nil {
+			return nil, fmt.Errorf("key %q: id: %w", k.Name, err)
+		}
+		cose, err := base64.RawURLEncoding.Strict().DecodeString(k.COSEKey)
+		if err != nil {
+			return nil, fmt.Errorf("key %q: cose_key: %w", k.Name, err)
+		}
+		added, err := time.Parse(time.RFC3339, k.Added)
+		if err != nil {
+			return nil, fmt.Errorf("key %q: added: %w", k.Name, err)
+		}
+		cred := webauthn.Credential{ID: id, COSEKey: cose, Alg: k.Alg, UVRequired: k.UVRequired}
+		if err := webauthn.CheckCredential(cred); err != nil {
+			return nil, fmt.Errorf("key %q: %w", k.Name, err)
+		}
+		out = append(out, userKey{name: k.Name, added: added, cred: cred})
+	}
+	return out, nil
 }
 
 // usersFile is the users file: {"users":[...]}, 0600, owned by the
@@ -156,6 +235,7 @@ type user struct {
 	name  string
 	hash  parsedHash
 	roles []string
+	keys  []userKey
 }
 
 func validUsername(s string) bool {
@@ -214,6 +294,7 @@ func parseUsers(raw []byte) (map[string]user, error) {
 		return nil, fmt.Errorf("users file: more than %d users", maxUsers)
 	}
 	out := make(map[string]user, len(uf.Users))
+	ids := map[string]string{} // credential id -> user: one key, one user
 	for i, u := range uf.Users {
 		if !validUsername(u.Username) {
 			return nil, fmt.Errorf("users file: user %d: bad username", i)
@@ -229,7 +310,23 @@ func parseUsers(raw []byte) (map[string]user, error) {
 		if err != nil {
 			return nil, fmt.Errorf("users file: user %q: %w", u.Username, err)
 		}
-		out[u.Username] = user{name: u.Username, hash: ph, roles: roles}
+		keys, err := parseKeys(u.WebAuthn)
+		if err != nil {
+			return nil, fmt.Errorf("users file: user %q: %w", u.Username, err)
+		}
+		for _, k := range keys {
+			id := string(k.cred.ID)
+			if other, dup := ids[id]; dup {
+				return nil, fmt.Errorf("users file: user %q: key %q is also %q's", u.Username, k.name, other)
+			}
+			ids[id] = u.Username
+		}
+		if u.MFAResetAt != "" {
+			if _, err := time.Parse(time.RFC3339, u.MFAResetAt); err != nil {
+				return nil, fmt.Errorf("users file: user %q: mfa_reset_at: %w", u.Username, err)
+			}
+		}
+		out[u.Username] = user{name: u.Username, hash: ph, roles: roles, keys: keys}
 	}
 	return out, nil
 }
@@ -304,18 +401,26 @@ func writeUsersFile(path string, uf usersFile) error {
 	if _, err := parseUsers(raw); err != nil {
 		return err
 	}
+	return writeFileAtomic(path, ".users-*.json", raw)
+}
+
+// writeFileAtomic replaces path with raw: a temporary file of pattern in the
+// same directory, 0600, fsynced, renamed over it, so a reader sees the old
+// file or the new one and never a part. An existing file's owner is kept,
+// so root editing the issuer's file leaves it readable by the issuer.
+func writeFileAtomic(path, pattern string, raw []byte) error {
 	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, ".users-*.json")
+	tmp, err := os.CreateTemp(dir, pattern)
 	if err != nil {
 		return err
 	}
 	name := tmp.Name()
-	defer func() { _ = os.Remove(name) }() // #nosec G703 -- our CreateTemp beside the configured users file; gone after a successful rename
+	defer func() { _ = os.Remove(name) }() // #nosec G703 -- our CreateTemp beside the configured file; gone after a successful rename
 	if err := tmp.Chmod(0o600); err != nil {
 		_ = tmp.Close()
 		return err
 	}
-	if st, err := os.Stat(path); err == nil { // #nosec G703 -- operator-configured users file
+	if st, err := os.Stat(path); err == nil { // #nosec G703 -- an operator-configured file
 		if sys, ok := st.Sys().(*syscall.Stat_t); ok && os.Geteuid() == 0 {
 			if err := tmp.Chown(int(sys.Uid), int(sys.Gid)); err != nil {
 				_ = tmp.Close()
@@ -334,5 +439,5 @@ func writeUsersFile(path string, uf usersFile) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(name, path) // #nosec G703 -- operator-configured users file; name is our CreateTemp beside it
+	return os.Rename(name, path) // #nosec G703 -- an operator-configured file; name is our CreateTemp beside it
 }

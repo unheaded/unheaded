@@ -18,16 +18,29 @@ import (
 // variable so tests never need a tty.
 var readPassword = readPasswordTTY
 
-// runUser implements `unheaded-auth user add|list|del`.
+// userUsage lists the user subcommands.
+const userUsage = "usage: unheaded-auth user add|list|del ... | user key list|del|enrol-code ... | user mfa reset <name> [--yes]"
+
+// runUser implements `unheaded-auth user add|list|del`, the security key
+// commands `user key list|del|enrol-code` and the breakglass `user mfa
+// reset` (ADR-157 section 2).
 func runUser(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: unheaded-auth user add|list|del ...")
+		fmt.Fprintln(stderr, userUsage)
 		return 2
 	}
 	sub, rest := args[0], args[1:]
 	fs := flag.NewFlagSet("unheaded-auth user "+sub, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	usersFile := fs.String("users-file", defaultUsersFile, "users file")
+	var stateDir *string
+	var yes *bool
+	if sub == "key" || sub == "mfa" {
+		stateDir = fs.String("state-dir", defaultStateDir, "the issuer's state directory (AUTH_STATE_DIR): key counters and enrolment codes")
+	}
+	if sub == "mfa" {
+		yes = fs.Bool("yes", false, "do not ask for the word reset on the terminal")
+	}
 	var roles *string
 	var pwStdin *bool
 	if sub == "add" {
@@ -42,7 +55,38 @@ func runUser(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 2
 	}
 
+	// Every command that writes the users file holds its lock from the read
+	// to the write.
+	writes := (sub == "add" || sub == "del") && len(pos) == 1 ||
+		sub == "key" && len(pos) == 3 && pos[0] == "del" ||
+		sub == "mfa" && len(pos) == 2 && pos[0] == "reset"
+	if writes {
+		unlock, err := lockUsersFile(*usersFile)
+		if err != nil {
+			fmt.Fprintf(stderr, "unheaded-auth: lock %s: %v\n", *usersFile, err)
+			return 1
+		}
+		defer unlock()
+	}
+
 	switch sub {
+	case "key":
+		switch {
+		case len(pos) == 2 && pos[0] == "list":
+			return keyList(*usersFile, *stateDir, pos[1], stdout, stderr)
+		case len(pos) == 3 && pos[0] == "del":
+			return keyDel(*usersFile, pos[1], pos[2], stdout, stderr)
+		case len(pos) == 2 && pos[0] == "enrol-code":
+			return keyEnrolCode(*usersFile, *stateDir, pos[1], stdout, stderr)
+		}
+		fmt.Fprintln(stderr, "usage: unheaded-auth user key list <name> | key del <name> <key-name> | key enrol-code <name> [--state-dir dir]")
+		return 2
+	case "mfa":
+		if len(pos) != 2 || pos[0] != "reset" {
+			fmt.Fprintln(stderr, "usage: unheaded-auth user mfa reset <name> [--yes]")
+			return 2
+		}
+		return mfaReset(*usersFile, pos[1], *yes, stdout, stderr)
 	case "add":
 		if len(pos) != 1 {
 			fmt.Fprintln(stderr, "usage: unheaded-auth user add <name> --roles r1,r2 [--password-stdin]")
@@ -62,7 +106,7 @@ func runUser(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		return userDel(*usersFile, pos[0], stdout, stderr)
 	default:
-		fmt.Fprintf(stderr, "unheaded-auth user: unknown subcommand %q (add, list, del)\n", sub)
+		fmt.Fprintf(stderr, "unheaded-auth user: unknown subcommand %q (add, list, del, key, mfa)\n", sub)
 		return 2
 	}
 }
