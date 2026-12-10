@@ -688,3 +688,56 @@ func TestWriteDropsSetuid(t *testing.T) {
 		t.Fatalf("mode after the write: %v", fi.Mode())
 	}
 }
+
+// Each signed fact is compared on its own (fourth review, R4-1): a spec
+// that differs from its row in that fact alone, everything else made to
+// pass, is refused with ErrRevertMismatch and writes nothing.
+func TestRevertEachSignedFactAlone(t *testing.T) {
+	c, dir, snaps, _ := revertRig(t)
+	ctx := context.Background()
+	f := filepath.Join(dir, "a.txt")
+	// existed: an empty file that existed, so the before hash is that of ""
+	// either way and only the existed flag tells the cases apart.
+	if err := os.WriteFile(f, []byte("x"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	id := snaps.put(SnapshotRecord{ActionID: 1, ResourceType: "file", ResourceID: f, Before: "", After: "x", Existed: true, HasExisted: true})
+	s, err := SpecFor(snaps.recs[id])
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Existed = false
+	if err := c.RevertAction(ctx, s); !errors.Is(err, ErrRevertMismatch) {
+		t.Errorf("existed alone: %v", err)
+	}
+	// after: the file holds what the spec says, the row says otherwise.
+	if err := os.WriteFile(f, []byte("y"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	id = snaps.put(SnapshotRecord{ActionID: 2, ResourceType: "file", ResourceID: f, Before: "old", After: "x", Existed: true, HasExisted: true})
+	s, err = SpecFor(snaps.recs[id])
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.ExpectSHA = sha("y")
+	if err := c.RevertAction(ctx, s); !errors.Is(err, ErrRevertMismatch) {
+		t.Errorf("after alone: %v", err)
+	}
+	// absent: the file is gone as the spec says, the row left one.
+	g := filepath.Join(dir, "gone.txt")
+	id = snaps.put(SnapshotRecord{ActionID: 3, ResourceType: "file", ResourceID: g, Before: "old", After: "x", Existed: true, HasExisted: true})
+	s, err = SpecFor(snaps.recs[id])
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Absent, s.ExpectSHA = true, ""
+	if err := c.RevertAction(ctx, s); !errors.Is(err, ErrRevertMismatch) {
+		t.Errorf("absent alone: %v", err)
+	}
+	if got := readOrAbsent(t, f); got != "y" {
+		t.Fatalf("file %q", got)
+	}
+	if got := readOrAbsent(t, g); got != "<absent>" {
+		t.Fatalf("gone file %q", got)
+	}
+}
