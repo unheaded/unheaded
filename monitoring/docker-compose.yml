@@ -37,11 +37,24 @@ volumes:
   # 2026-12-02, KA-05): made once by volume-init, never in the repository.
   alert_webhook:
 
+# S-WEST-GROUND (ADR-147; BlackMage F19, Architect A10, A11). Every container
+# gets a pid ceiling (the default was systemd's 17,320, and seven of those
+# pass the kernel's thread limit) and runs under unheaded-env.slice. The
+# slice carries no weight or limit: plan 8 measures them (decision 13).
+#
+# Both are variables, as in the main file (see x-ground there and
+# db/.env.example). This file reads monitoring/.env, not the main stack's
+# .env: a host that changes one sets it in both.
+x-ground: &ground
+  pids_limit: ${UNHEADED_PIDS_LIMIT:-512}
+  cgroup_parent: ${UNHEADED_CGROUP_PARENT:-unheaded-env.slice}
+
 services:
   # One-shot: hands each named volume to its service's uid (pkg/uids). A
   # fresh volume inherits the image's owner (nobody), and a volume
   # from before 2026-10-20 is owned by those; chown only when it differs.
   volume-init:
+    <<: *ground
     image: alpine:3.24@sha256:3f4d6b32e26703c6082839234f43769d5046b3ac7c910033911d1e71d8cd630a
     user: "0:0"
     network_mode: none
@@ -81,6 +94,7 @@ services:
         own 16710:16710 "$$w/mailer.token"
 
   prometheus:
+    <<: *ground
     image: prom/prometheus:v3.15.1@sha256:fa3302279710be2f21a8301ec17a8b4f2301fd829bd113839b3b6b02b6f191a2
     container_name: unheaded-prometheus
     restart: unless-stopped
@@ -131,6 +145,7 @@ services:
       - no-new-privileges:true
 
   alertmanager:
+    <<: *ground
     image: prom/alertmanager:v0.34.2@sha256:39d8bb3966c694a124428a3a88fbcffd40bd069129ecd47c059f8a3f17c55f3b
     container_name: unheaded-alertmanager
     restart: unless-stopped
@@ -189,6 +204,7 @@ services:
   # ALERT_MAILER_WOTAN_ADDR is set; the keys it needs sit in the same
   # directory (see environment below).
   alert-mailer:
+    <<: *ground
     build:
       context: ..
       dockerfile: docker/alert-mailer/Dockerfile

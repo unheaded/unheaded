@@ -256,6 +256,18 @@ PROBE
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_compose_pids() {
+    # Contract (S-WEST-GROUND, ADR-147; BlackMage F19): every container has a
+    # pid ceiling. Drop it from the ground anchor every service merges (the
+    # anchor's is the only pids_limit at two spaces; whatever its value is).
+    local f="docker-compose.yml"
+    backup "${f}"
+    sed -i '/^  pids_limit: /d' "${REPO_ROOT}/${f}"
+    cmp -s "${REPO_ROOT}/${f}" "${BACKUP_DIR}/$(echo "${f}" | tr '/' '_')" && { echo "provocation changed nothing in ${f}" >&2; return 1; }
+    return 0
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_manifest_yaml() {
     # Contract: every tracked YAML manifest parses. Plant a file that cannot.
     local f="configs/.meta-gate-probe.yaml"
@@ -1507,6 +1519,7 @@ check-compose-log-caps|provoke_compose_log_caps|fast|a compose service with its 
 check-log-sources|provoke_log_sources|fast|a systemd unit file with no row in config/logging/sources.yaml
 check-haproxy-cfg|provoke_haproxy_cfg|slow|req.hdr(X-Trace-Id) restored in the internal haproxy config's log-format (needs docker)
 check-compose-hardening|provoke_compose_hardening|fast|dashboard-backend with read_only removed
+check-compose-pids|provoke_compose_pids|fast|pids_limit removed from the ground anchor
 check-systemd-units|provoke_systemd_units|fast|the ignored per-group ~ restored in unheaded-timeguru.service
 check-unit-flags|provoke_unit_flags|fast|--config, which wotan does not declare, restored in unheaded-wotan.service
 check-compose-bind-nesting|provoke_compose_bind_nesting|fast|ADR-091's original initdb bind nesting, recreated
