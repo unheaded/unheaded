@@ -63,16 +63,21 @@ func decodeB64(s string) ([]byte, error) { return base64.RawURLEncoding.Strict()
 // two writers (two host commands, or a command and the issuer's enrolment)
 // never interleave a read and a write.
 func lockUsersFile(path string) (func(), error) {
-	f, err := os.OpenFile(path+".lock", os.O_RDWR|os.O_CREATE, 0o600) // #nosec G304 -- beside the operator-configured users file
+	dir, err := os.OpenRoot(filepath.Dir(path))
 	if err != nil {
 		return nil, err
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil { // #nosec G115 -- a file descriptor
+	f, err := dir.OpenFile(filepath.Base(path)+".lock", os.O_RDWR|os.O_CREATE, 0o600)
+	_ = dir.Close()
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
 		_ = f.Close()
 		return nil, err
 	}
 	return func() {
-		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN) // #nosec G115 -- a file descriptor
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 		_ = f.Close()
 	}, nil
 }
