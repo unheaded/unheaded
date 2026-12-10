@@ -6,7 +6,7 @@ Copyright (c) 2026 Stevie Bellis.
 
 **Status:** built 2026-11-24 (M-218.5, Stevie's answer 28), off by default, on nowhere. It is not switched on before someone other than its author has reviewed it.
 
-**What it does:** `wiki/Zhen-Agents.md`, "Signed approvals". Code: `pkg/zhenapproval` (`device.go` for the second signature), `cmd/zhen-agentd/executor.go`, `confirmApproveSigned` in `cmd/zhen-claude/confirm_cmd.go` and `confirm_device.go`, `pkg/claudebridge/confirm_sql.go`, migration 062.
+**What it does:** `wiki/Zhen-Agents.md`, "Signed approvals" and "Reverting a write". Code: `pkg/zhenapproval` (`device.go` for the second signature), `cmd/zhen-agentd/executor.go`, `confirmApproveSigned` in `cmd/zhen-claude/confirm_cmd.go` and `confirm_device.go`, `cmd/zhen-claude/confirm_revert.go`, `RevertAction` in `pkg/champion/write.go` and `revertcall.go`, `pkg/claudebridge/confirm_sql.go`, migrations 062, 064 and 067.
 
 ## What it must hold
 
@@ -17,9 +17,10 @@ Copyright (c) 2026 Stevie Bellis.
 | 3 | A call runs at most once | `TestExecutorClaimFirst`, `TestExecutorTwoAtOnce`, migration 062's claim rules (`scripts/well/test-zhen-confirm.sh` section 9) |
 | 4 | A signature is good for minutes and for one row | `TestFreshness`, "signature of another row" |
 | 5 | Nothing outside the one root is written | "outside root", "dot dot", "a symlink out" (the Champion's gate) |
-| 6 | Only `write_file` and `patch_file` | `TestExecutorToolsAndRoots`, `TestRefuses` |
+| 6 | Only `write_file`, `patch_file` and `revert_action` | `TestExecutorToolsAndRoots`, `TestRefuses`, `TestRevertQueueOnly` (no model, no pending token, the queue principal alone) |
 | 7 | The person sees what they sign, and the call cannot redraw their terminal | `TestConfirmCmd_ForDaemonSigns` |
 | 8 | Off unless asked for, and then whole or not at all | `TestExecutorConfig` |
+| 9 | A revert restores only the write's own bytes, through the write's gates: refused when the file changed since or lacks the signed hash, a snapshot of itself first, the path validator, beneath the root, a created file removed | `pkg/champion/revert_test.go` (ten `TestRevert*`, four mutants red: S-HOMECOMING Step 57), `TestRevertArgsStrict`, `TestExecutorReverts`, `TestExecutorRevertStale`, `TestExecutorRefusesRevert`, `TestConfirmCmd_Revert`, `TestConfirmCmd_RevertRefuses` |
 
 Mutations that turned a test red: no signature check, no hash check, no expiry, no claim, no recover, a root others can write; for the second signature: no PIN check, no namespace, any key, either signature ignored, application, options, number of keys, version, console, remote, seat, SSH environment, local check, handle. Two survive because another check covers them: the key-type check and the format comparison (an ordinary key's signature has no flags octet).
 
