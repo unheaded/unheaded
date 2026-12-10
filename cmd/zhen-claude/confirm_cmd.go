@@ -25,7 +25,7 @@ import (
 	"unheaded/pkg/zhenapproval"
 )
 
-// `zhen-claude confirm list|show <id>|approve <id>|deny <id>` decides
+// `zhen-claude confirm list|show <id>|approve <id>|deny <id>|revert <action-id>` decides
 // calls queued by -confirm queue (or zhen-agentd). It runs as Stevie, in
 // his own process, with his own Well login (WELL_ZHEN_DSN, unheaded_zhen as
 // app_zhen; ADR-149): nothing it does is visible to, or can be answered by,
@@ -65,7 +65,7 @@ var openConfirmStore = func(ctx context.Context) (confirmStore, func(), error) {
 	if err != nil {
 		return nil, func() {}, fmt.Errorf("connect to the Well: %s", redactDSN(err.Error()))
 	}
-	return claudebridge.SQLConfirmQueue{DB: db}, func() { _ = db.Close() }, nil
+	return newWellConfirm(db), func() { _ = db.Close() }, nil
 }
 
 // confirmedBy names the human deciding: $USER@short-hostname.
@@ -88,9 +88,10 @@ func runConfirmCmd(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("zhen-claude confirm", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	roots := fs.String("allowed-roots", "", "comma-separated project roots an approval may run in (default: the current directory)")
+	daemonRoot := fs.String("daemon-root", DefaultDaemonRoot, "with revert: zhen-agentd's project root; the change reverted must be under it")
 	forDaemon := fs.Bool("for-daemon", false, "with approve: sign the approval and leave the call to zhen-agentd (-confirm-execute), which can open its own root and you cannot; needs the approver's key in "+envApproverKey+", a security key's handle in "+envDeviceKey+" and a terminal at this host's console")
 	fs.Usage = func() {
-		_, _ = fmt.Fprintln(stderr, "usage: zhen-claude confirm [-allowed-roots a,b] [-for-daemon] list | show <id> | approve <id> | deny <id>")
+		_, _ = fmt.Fprintln(stderr, "usage: zhen-claude confirm [-allowed-roots a,b] [-for-daemon] [-daemon-root dir] list | show <id> | approve <id> | deny <id> | revert <action-id>")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -106,7 +107,19 @@ func runConfirmCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	verb := rest[0]
 	var id string
+	var actionID int64
 	switch verb {
+	case "revert":
+		if len(rest) != 2 {
+			_, _ = fmt.Fprintln(stderr, "zhen-claude confirm: want one action id")
+			return 2
+		}
+		n, err := parseActionID(rest[1])
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, "zhen-claude confirm:", err)
+			return 2
+		}
+		actionID = n
 	case "list":
 		if len(rest) != 1 {
 			fs.Usage()
@@ -137,6 +150,8 @@ func runConfirmCmd(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	switch verb {
+	case "revert":
+		return confirmRevert(ctx, store, actionID, *daemonRoot, stdout, stderr)
 	case "list":
 		return confirmList(ctx, store, stdout, stderr)
 	case "show":
@@ -267,6 +282,9 @@ func confirmApprove(ctx context.Context, store confirmStore, id string, allowed 
 	p, err := pendingFromRow(r)
 	if err != nil {
 		return refuse("%v", err)
+	}
+	if p.Tool == champion.RevertTool {
+		return refuse("a revert is signed and run by zhen-agentd: zhen-claude confirm -for-daemon approve %s", id)
 	}
 	_, sum, err := champion.CanonicalCall(p.Tool, p.Args, root)
 	if err != nil || sum != r.CallSHA256 {
