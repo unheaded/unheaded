@@ -283,6 +283,19 @@ func TestRevertStaysInRoot(t *testing.T) {
 	if got := readOrAbsent(t, victim); got != "after" {
 		t.Fatalf("file outside the root is %q", got)
 	}
+	// A path inside the root on a denied pattern: only the validator
+	// knows it, so a snapshot row naming it must not be written through.
+	envFile := filepath.Join(dir, ".env")
+	if err := os.WriteFile(envFile, []byte("after"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snaps.put(7, SnapshotRecord{ResourceType: "file", ResourceID: envFile, Before: "planted", After: "after", Existed: true, HasExisted: true})
+	if err := c.RevertAction(ctx, 7, ""); err == nil {
+		t.Error("a revert wrote a denied path")
+	}
+	if got := readOrAbsent(t, envFile); got != "after" {
+		t.Fatalf("denied file is %q", got)
+	}
 	// A record that is not a file is refused.
 	snaps.put(6, SnapshotRecord{ResourceType: "kanban_task", ResourceID: "1", Before: "x", After: "y", Existed: true, HasExisted: true})
 	if err := c.RevertAction(ctx, 6, ""); err == nil {
