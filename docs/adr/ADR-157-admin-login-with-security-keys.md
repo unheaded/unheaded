@@ -29,6 +29,7 @@ Option 1 was a password plus any one enrolled key. On how the browser gets that 
 
 - **zhen-claude already needs a key.** An approval carries a signature from a FIDO2 key. Any one of up to four enrolled keys signs, with touch, and with a PIN where the key has one. The keys are the YubiKey 5 (PIN and touch) and the YubiKey 4 (touch only).
 - **The browser login has a password and nothing else.** `cmd/unheaded-auth` issues the token, and the BFFs (`pkg/bff`) keep it server-side. Nothing in the Kingdom asks a browser for a key.
+- **2026-12-11:** the shared revert gate (`pkg/champion` `RevertAction` with a signed `RevertSpec`) and the zhen-claude path (`zhen-claude confirm revert <action-id>`, approved with the device signature) are on develop (merge 3810c18f, S-HOMECOMING Phase 4); the executor stays off. The API path waits for S-KEY-GATE.
 
 ## Proposal
 
