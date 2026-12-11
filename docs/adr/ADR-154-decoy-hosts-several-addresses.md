@@ -4,7 +4,7 @@ Copyright (c) 2026 Stevie Bellis.
 -->
 # ADR-154: Decoy hosts: several addresses, each one a believable machine
 
-**Status:** Proposed. D1 and D2 ruled 2026-11-26, D3-D9 and the addresses 2026-11-28 (below). Built 2026-12-01 ("Built, off" at the end), merged on Stevie's word the same day, and live on east (router, bastion, web; D3 done): "Live" at the end.
+**Status:** Proposed. D1 and D2 ruled 2026-11-26, D3-D9 and the addresses 2026-11-28 (below). Built 2026-12-01 ("Built, off" at the end), merged on Stevie's word the same day, and live on east (router, bastion, web; D3 done): "Live" at the end. 2026-12-11: three personas (router, bastion, web) live on east since 2026-12-01 (`unheaded-honeypot@*`); check them with ping or `ss` inside their namespace, never a connection.
 **Date:** 2026-11-25
 **Related:** ADR-153 (the honeypot on one address, live on east in learn mode), ADR-114 (API keys in the Well), ADR-112 (plan freeze).
 

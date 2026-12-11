@@ -4,7 +4,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 -->
 # ADR-153: East tripwire: a honeypot and a traffic watch
 
-**Status:** Accepted (Stevie Bellis, 2026-11-24: H1-H8 as recommended, see "Stevie's answers, 2026-11-24"). Not built: no branch, no code, no host changed. The S-EAST-TRIPWIRE plan below starts on his go. Previously: Proposed, the plan written on his word the same day with the Captain and BlackMage seats. It is not part of the ADR-147 series, and the ADR-112 freeze does not hold it: Stevie asked for it by name.
+**Status:** Accepted (Stevie Bellis, 2026-11-24: H1-H8 as recommended, see "Stevie's answers, 2026-11-24"). Not built: no branch, no code, no host changed. The S-EAST-TRIPWIRE plan below starts on his go. Previously: Proposed, the plan written on his word the same day with the Captain and BlackMage seats. It is not part of the ADR-147 series, and the ADR-112 freeze does not hold it: Stevie asked for it by name. 2026-12-11: built and live on east: merged `f9bc4aa1` (R7); the honeypot and the traffic watch (`unheaded-watch-sample`, nft table `unheaded_watch`) run, `mode: alert` since 2026-12-01 12:13Z, and the announced drill passed 2026-12-01. "Not built" above is of its date.
 **Date:** 2026-11-24
 **Related:** ADR-098 (findings register; `inet unheaded` table, commit-confirm), ADR-100 (detection alerts are metadata), ADR-117 (Prometheus evaluates, VictoriaMetrics stores), ADR-147 decisions 3, 17, 18 (east is a real second home), ADR-150 (east and west as a pair; east has no uplink of its own), `observability/alerting/policy.yaml` (`mailer.immediate`), `monitoring/prometheus/rules/detection.yml`.
 

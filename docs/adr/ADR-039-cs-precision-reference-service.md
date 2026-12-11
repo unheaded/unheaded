@@ -2,6 +2,8 @@
 
 ## Status: IN PROGRESS
 
+2026-12-11: Phase 2 is done: `vor` serves the corpus on 20110 (`unheaded-vor` enabled on west, `/health` 200). Phase 1 (training data) left with the forge for `unheaded-forge` on 2026-11-04.
+
 ## Date: 2026-04-05
 ## Decision Makers: Stevie Bellis (Principal), Claude (Advisor)
 

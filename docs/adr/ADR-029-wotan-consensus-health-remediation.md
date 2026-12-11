@@ -1,6 +1,6 @@
 # ADR-029: Wotan Consensus Health + Automatic Remediation — Every Node a Watchdog
 
-**Status:** Partially implemented (2026-09-29)
+**Status:** Partially implemented (2026-09-29) 2026-12-11: the only part open is Phase 4 (the cross-host ballot), which is plan 6's (S-EAST-PAIR, ADR-150); `discover.subnets` is documented in `wiki/Service-Akira.md` and `wiki/Service-Discovery.md`.
 
 > **Implementation status.** Akira implements the consensus side:
 > `pkg/health/consensus.go` (the CLAUDE.md bands, the two-thirds threshold,

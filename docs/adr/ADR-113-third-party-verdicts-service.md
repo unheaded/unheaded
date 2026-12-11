@@ -4,7 +4,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 -->
 # ADR-113: Third-party verdicts as a Kingdom service ("_____", name TBD)
 
-**Status:** Proposed (pitch, parked under ADR-112). Brainstorm before acceptance; nothing is built. Addenda 2026-10-30: accuracy check, SBOM documentation, daily project + environment checks. Update 2026-11-15: a second draft merged and checked against the repository; wanted in alpha, low priority.
+**Status:** Proposed (pitch, parked under ADR-112). Brainstorm before acceptance; nothing is built. Addenda 2026-10-30: accuracy check, SBOM documentation, daily project + environment checks. Update 2026-11-15: a second draft merged and checked against the repository; wanted in alpha, low priority. 2026-12-11: merged into develop (`1b3ac20e`) and live on west since 2026-12-07 (`unheaded-tyrin`, with the daily enrichment timer). Acceptance is Stevie's.
 **Date:** 2026-10-30
 **Grounded on:** `churn/2026-10-30` at `efa90e18`
 **Related:**

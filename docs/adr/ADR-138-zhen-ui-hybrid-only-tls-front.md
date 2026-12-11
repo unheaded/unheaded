@@ -4,7 +4,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 -->
 # ADR-138: Hybrid-only TLS for the Zhen web UI through a Go front
 
-**Status:** Accepted (Stevie's answer #32, 2026-11-09). Built 2026-11-10 on `sprint/adr-138-zhen-ui-front`; installed nowhere. The install is S-E1-LIVE Step 244a.
+**Status:** Accepted (Stevie's answer #32, 2026-11-09). Built 2026-11-10 on `sprint/adr-138-zhen-ui-front`; installed nowhere. The install is S-E1-LIVE Step 244a. 2026-12-11: installed on west on 2026-11-21 (S-ZHEN-SWITCH Block F: `unheaded-zhen-ui-front` enabled, `/usr/local/bin/zhen-ui-front`); "installed nowhere" above is of its date.
 **Date:** 2026-11-09
 **Related:** ADR-105 (post-quantum key exchange, Strict and Preferred profiles), ADR-103 (service auth), S-ANSWERED zhen lane.
 

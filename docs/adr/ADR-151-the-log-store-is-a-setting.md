@@ -4,7 +4,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 -->
 # ADR-151: The log store is a setting, not a dependency
 
-**Status:** Accepted (Stevie Bellis, 2026-11-18; `docs/battle-plans/DECISION-PACK-2026-11-18.md` round 6, row 23): accepted; its own plan after S-LOG-WEEK-2's verdict. L1 to L6 are answered as recommended, see "Stevie's answers, 2026-11-18". Not built: "No code now". Previously: Proposed (parked; decides nothing). No plan, no branch, no code, no host changed. Every choice that is Stevie's is under "To settle" with its options and one recommendation.
+**Status:** Accepted (Stevie Bellis, 2026-11-18; `docs/battle-plans/DECISION-PACK-2026-11-18.md` round 6, row 23): accepted; its own plan after S-LOG-WEEK-2's verdict. L1 to L6 are answered as recommended, see "Stevie's answers, 2026-11-18". Not built: "No code now". Previously: Proposed (parked; decides nothing). No plan, no branch, no code, no host changed. Every choice that is Stevie's is under "To settle" with its options and one recommendation. 2026-12-11: still not built; its plan follows S-LOG-WEEK-2's verdict, which runs with Stevie present (`docs/battle-plans/SPRINT-SERIES-2026-12-10.md`).
 **Date:** 2026-11-18
 **Related:** ADR-117 (one log store), S-E1-LIVE Evening 16 and Step 284 (the measured week), ADR-147 decision 5 and plan 5 (S-LOG-WEEK-2, the fair second week), ADR-115 (the smallest install), ADR-113 (the SBOM trends down), S-LOG-HARVEST (the log path: Vector, redaction, host identity), `wiki/Host-Settings.md` (values a deployment sets).
 
