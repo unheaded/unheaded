@@ -4,7 +4,7 @@ Copyright (c) 2026 Stevie Bellis.
 -->
 # ADR-157: An admin's login needs a security key; reverting an executor write needs one too
 
-**Status:** Accepted 2026-12-08: Stevie ruled Q1-Q5 (see Rulings). No plan, no branch, no code yet; it gets its own plan and review.
+**Status:** Accepted 2026-12-08: Stevie ruled Q1-Q5 (see Rulings). No plan, no branch, no code yet; it gets its own plan and review. 2026-12-11: built under its plan S-KEY-GATE and merged into develop (`7feab821`) after two independent reviews (the second: ready, nothing medium or higher open); installed nowhere until Stevie's drill (the plan's Steps 186 to 192). See "Built" below.
 **Date:** 2026-12-07
 **Related:**
 - ADR-156, Zhen starts on a quorum of hardware keys: the same keys, and the same "n of m" idea.

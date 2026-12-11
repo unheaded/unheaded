@@ -4,7 +4,7 @@ Copyright (c) 2026 Stevie Bellis.
 -->
 # ADR-158: Sign in with the adopter's own identity provider (OIDC), accounts on first login, and SCIM provisioning
 
-**Status:** Accepted 2026-12-08: Stevie ruled Q1-Q7 and added public sign-in for a demo (see Rulings and section 2a). No plan, no branch, no code yet; it is built when Stevie schedules it.
+**Status:** Accepted 2026-12-08: Stevie ruled Q1-Q7 and added public sign-in for a demo (see Rulings and section 2a). No plan, no branch, no code yet; it is built when Stevie schedules it. 2026-12-11: its plan is S-FEDERATE (plan 4 of `docs/battle-plans/SPRINT-SERIES-2026-12-10.md`), not started.
 **Date:** 2026-12-07
 
 **Related:**
