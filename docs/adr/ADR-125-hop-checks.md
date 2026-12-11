@@ -9,6 +9,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 **Amended:** 2026-11-09: the object refuses enforce unless built with `hop-enforce`.
 **Amended:** 2026-11-21: the Scope ruling for FND-033 is recorded under "Scope ruling 2026-11-21"; it is not built.
 **Amended:** 2026-11-24: a packet at the CONFIG key 3 hop limit is dropped in every build ("Hop limit 2026-11-24").
+**Amended:** 2026-12-10: the Scope ruling is built in the `hop-enforce` object only ("Built 2026-12-10"); enforce is still refused.
 **Related:** FND-025, DP-716, DP-715, ADR-012 (verifier budget), ADR-119 (the PQC fast path; its fact 2 on flow labels), `docs/protocol/RFC-EDITOR-REQUESTS-WH.md`, S-TRUE-WIRE progress "E8".
 
 ## The pitch (decision pack, DP-716)
@@ -102,3 +103,16 @@ This amends three sentences above, which are not edited:
 - "The default object never enforces" stays true of the checks. Reverting the code change restores the pass.
 
 Key 3 is 0 (off) by default and nothing in the tree sets it. `tests/hopchecks` holds the cases.
+
+## Built 2026-12-10
+
+The Scope ruling of 2026-11-21 is code, in the `hop-enforce` build only (branch `fix/row41-hop-enforce`, merged under plan S-HOMECOMING; WIP of 2026-11-22 finished). The default object, the one every package ships, is unchanged: its verified count on kernel 7.0.0-44 is 136,142, as before.
+
+The early exits stay where they are. Each class asks one policy function, `monad_common::hop::scope_verdict`, which a host test covers (`cargo test` in `ebpf/monad-common`, 9 tests): on an enforcing hop (key 4 = 2 in a `hop-enforce` object) a bad CRC and a CHAOS-flagged packet are dropped, counted in `checks_enforced` (STATS 17) and reported with an ANOMALY, and a deploy ring with no validator is dropped, counted in STATS 27 and STATS 17, with an ANOMALY. In an object built without the feature the function is a constant and the exits compile as before. The hop limit follows "Hop limit 2026-11-24": it drops in every build and mode, counted in STATS 5 only; it is not check enforcement.
+
+`tests/hopchecks`, run as root on west (kernel 7.0.0-44): `TestHopScope` holds an enforce case for each of the four classes, beside the same packet in observe and with the mode off; `TestDefaultObjectRefusesEnforce` runs the enforce rows on the default object, which drops none of them; `TestHopLimitDrops` runs on both objects. A mutant `hop-enforce` object with this change taken out turns the bad-CRC, CHAOS and no-validator enforce cases red; the hop-limit case stays green, as it must, because that drop is not this change's.
+
+Verified instructions of `hop_xdp`, kernel 7.0.0-44: default 136,142 (unchanged), `hop-enforce` 155,420 to 159,561 (+2.7 %, the three class checks), recorded in `docs/policy/ebpf-insns-baseline.tsv`.
+
+Still true: `hoprules.EnforceBlockers` names FND-031, FND-033 and FND-035, so `unheaded hop mode` refuses enforce, and the packaged object runs key 4 = 2 as observe. The two consequences named above now hold in the code: an enforcing hop drops every ring its rules file does not list, and a `packet_chaos` experiment cannot cross an enforcing hop. FND-033 stays open: its verify text says "Stevie rules", and whether the row 41 ruling meets that is his.
+

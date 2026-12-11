@@ -46,11 +46,14 @@ const (
 	cfgHopID         = 0
 	cfgMaxHops       = 3
 	cfgCheckMode     = 4
+	statCRCBad       = 4
 	statHopLimit     = 5
+	statChaosSkipped = 10
 	statChecksRun    = 15
 	statChecksFailed = 16
 	statChecksEnf    = 17
 	statChecksRefuse = 18 // enforce asked for and refused: the default object
+	statNoValidator  = 27 // enforce drops of a ring with no validator
 	modeAbsent       = -1
 	modeOff          = 0
 	modeObserve      = 1
@@ -62,6 +65,7 @@ const (
 	offChecksum = 0x12
 
 	flagCustom = 0x02 // CUSTOM: the checksum field carries exponent keys
+	flagChaos  = monadpkt.FlagChaos
 
 	// Both service ids are non-zero and different, so a key built from the
 	// wrong one, or the right two swapped, misses.
@@ -252,6 +256,75 @@ type hopCase struct {
 	verdict               uint32
 	run, failed, enforced uint64
 	refused               uint64
+
+	// scope names the class of packet that never reaches a validator
+	// (ADR-125 "Scope"; FND-033). For such a row check works out the verdict,
+	// the counters and the events itself, from the class and from whether
+	// the hop enforces: see scoped.
+	scope scopeClass
+	// badCRC breaks the frame's checksum after it is built.
+	badCRC bool
+}
+
+// scopeClass is one of the four classes ADR-125's Scope paragraph lists.
+type scopeClass int
+
+const (
+	scopeNone scopeClass = iota
+	scopeBadCRC
+	scopeChaos
+	scopeHopLimit
+	scopeNoValidator
+)
+
+// scopeStats are the four class counters: bad CRC, CHAOS, hop limit, and the
+// enforce drops of a ring with no validator.
+var scopeStats = [...]uint32{statCRCBad, statChaosSkipped, statHopLimit, statNoValidator}
+
+// scopeExpect is what a scope row must show beyond hopCase's own fields.
+type scopeExpect struct {
+	events    []byte            // ANAMNESIS event types, in order
+	untouched bool              // the frame comes out as it went in
+	stats     map[uint32]uint64 // the class counters; absent means 0
+}
+
+// scoped fills in a scope row. The ruling of 2026-11-21: on an enforcing hop
+// every class is dropped, counted in checks_enforced and reported with an
+// ANOMALY. Anywhere else (off, observe, and the default object whatever key 4
+// holds) each class is what it was before the ruling: a bad CRC passes
+// untouched with an ANOMALY, a CHAOS packet passes untouched and silent, and
+// a ring with no validator is processed like any other packet, unchecked. The
+// hop limit is the exception since Stevie's ruling of 2026-11-24 (ADR-125,
+// "Hop limit 2026-11-24"): a configured limit drops in every build and every
+// mode, with its own counter and an ANOMALY, and it is not check enforcement,
+// so checks_enforced stays 0 for it.
+func (c hopCase) scoped(enforcing bool) (hopCase, scopeExpect) {
+	var class uint32
+	x := scopeExpect{stats: map[uint32]uint64{}}
+	switch c.scope {
+	case scopeBadCRC:
+		class, x.untouched, x.events = statCRCBad, true, []byte{eventAnomaly}
+	case scopeChaos:
+		class, x.untouched = statChaosSkipped, true
+	case scopeHopLimit:
+		class, x.untouched, x.events = statHopLimit, true, []byte{eventAnomaly}
+	case scopeNoValidator:
+		class, x.events = statNoValidator, []byte{eventComputed}
+	}
+	c.verdict, c.run, c.failed, c.enforced, c.refused = xdpPass, 0, 0, 0, 0
+	if c.scope != scopeNoValidator {
+		x.stats[class] = 1 // counted in every mode, as before
+	}
+	if enforcing {
+		c.verdict, c.enforced = xdpDrop, 1
+		x.stats[class] = 1
+		x.events = []byte{eventAnomaly}
+	}
+	if c.scope == scopeHopLimit {
+		c.verdict, c.enforced = xdpDrop, 0
+		x.events = []byte{eventAnomaly}
+	}
+	return c, x
 }
 
 // caseObj picks the object a row runs on: enforce rows need the hop-enforce
@@ -268,6 +341,12 @@ func caseObj(c hopCase) string {
 // wrote no wire field.
 func check(t *testing.T, obj string, c hopCase) {
 	l := newLab(t, obj)
+	var scope *scopeExpect
+	if c.scope != scopeNone {
+		var x scopeExpect
+		c, x = c.scoped(c.mode == modeEnforce && obj == enforceObjPath())
+		scope = &x
+	}
 	if c.mode != modeAbsent {
 		l.config(cfgCheckMode, uint64(c.mode)) // #nosec G115 -- 0, 1 or 2
 	}
@@ -275,6 +354,9 @@ func check(t *testing.T, obj string, c hopCase) {
 		c.setup(l)
 	}
 	in := frame(t, c.flags, c.patch)
+	if c.badCRC {
+		in[monadpkt.MonadOff+offChecksum] ^= 0xFF
+	}
 	out := make([]byte, len(in))
 	verdict, err := l.coll.Programs["hop_xdp"].Run(&ebpf.RunOptions{Data: in, DataOut: out})
 	if err != nil {
@@ -288,8 +370,20 @@ func check(t *testing.T, obj string, c hopCase) {
 		t.Errorf("run/failed/enforced/refused = %v, want %v", got, want)
 	}
 
+	// The four class counters. A row outside the scope classes moves none.
+	for _, key := range scopeStats {
+		var want uint64
+		if scope != nil {
+			want = scope.stats[key]
+		}
+		if got := l.stat(key); got != want {
+			t.Errorf("STATS[%d] = %d, want %d", key, got, want)
+		}
+	}
+
 	// A failed check emits ANOMALY in observe and in enforce. A packet that
-	// passes goes on to the Computed event; one that drops does not.
+	// passes goes on to the Computed event; one that drops does not. A scope
+	// row says what it emits itself.
 	var want []byte
 	if c.failed > 0 {
 		want = append(want, eventAnomaly)
@@ -297,10 +391,19 @@ func check(t *testing.T, obj string, c hopCase) {
 	if c.verdict == xdpPass {
 		want = append(want, eventComputed)
 	}
+	if scope != nil {
+		want = scope.events
+	}
 	if evs := l.events(); !bytes.Equal(evs, want) {
 		t.Errorf("events = %x, want %x", evs, want)
 	}
 
+	if scope != nil && scope.untouched {
+		if c.verdict == xdpPass && !bytes.Equal(out, in) {
+			t.Errorf("a packet that left before hop processing was changed:\n got %x\nwant %x", out, in)
+		}
+		return
+	}
 	if c.verdict == xdpPass {
 		wantOut := bytes.Clone(in)
 		if c.flags&flagCustom != 0 {
@@ -377,9 +480,11 @@ func hopTable() []hopCase {
 		{name: "13_enforce_no_rules", mode: modeEnforce,
 			setup:   func(l *lab) { l.validator(0, 0, hoprules.Validator{}) },
 			verdict: xdpPass, run: 1},
+		// Until the scope ruling of 2026-11-21 this row passed: no validator
+		// for the frame's ring meant no check. An enforcing hop now drops it.
 		{name: "14_enforce_validator_on_other_ring", mode: modeEnforce,
-			setup:   func(l *lab) { l.validator(0, 2, denyAll()) },
-			verdict: xdpPass},
+			setup: func(l *lab) { l.validator(0, 2, denyAll()) },
+			scope: scopeNoValidator},
 	}
 }
 
@@ -403,12 +508,14 @@ func edgeTable() []hopCase {
 				l.validator(7, 0, denyAll())
 			},
 			verdict: xdpDrop, run: 1, failed: 1, enforced: 1},
+		// The validator is another hop's, so this hop has none for the ring:
+		// dropped on an enforcing hop since the scope ruling.
 		{name: "other_hop_id_misses", mode: modeEnforce,
 			setup: func(l *lab) {
 				l.config(cfgHopID, 7)
 				l.validator(0, 0, denyAll())
 			},
-			verdict: xdpPass},
+			scope: scopeNoValidator},
 		{name: "ring_keys_the_hmac_entry", mode: modeEnforce,
 			setup: func(l *lab) {
 				l.validator(0, 2, hmacOnly())
@@ -462,13 +569,64 @@ func TestHopCheckEdges(t *testing.T) {
 	}
 }
 
-// TestDefaultObjectRefusesEnforce runs every enforce row of both tables on the
+// scopeTable is FND-033's verify text: an enforce case for each of the four
+// classes ADR-125's Scope paragraph lists, asserting the ruling of 2026-11-21
+// (dropped, counted, reported), and beside each the same packet in observe
+// and with the mode off, where nothing may have changed. A validator with no
+// rules is in place for the first three, so that it is the class and not a
+// missing validator that decides; STATS 27 staying 0 says so.
+func scopeTable() []hopCase {
+	open := func(l *lab) { l.validator(0, 0, hoprules.Validator{}) }
+	atLimit := func(l *lab) {
+		open(l)
+		l.config(cfgMaxHops, 4)
+	}
+	var rows []hopCase
+	for _, m := range []struct {
+		name string
+		mode int
+	}{{"enforce", modeEnforce}, {"observe", modeObserve}, {"off", modeOff}} {
+		rows = append(rows,
+			hopCase{name: m.name + "_bad_crc", mode: m.mode, setup: open,
+				badCRC: true, scope: scopeBadCRC},
+			hopCase{name: m.name + "_chaos_flag", mode: m.mode, setup: open,
+				flags: flagChaos, scope: scopeChaos},
+			hopCase{name: m.name + "_at_hop_limit", mode: m.mode, setup: atLimit,
+				patch: map[int]byte{offHopCount: 4}, scope: scopeHopLimit},
+			hopCase{name: m.name + "_ring_with_no_validator", mode: m.mode,
+				scope: scopeNoValidator},
+		)
+	}
+	return rows
+}
+
+func TestHopScope(t *testing.T) {
+	for _, c := range scopeTable() {
+		t.Run(c.name, func(t *testing.T) { check(t, caseObj(c), c) })
+	}
+}
+
+// One under the hop limit is not at it: the packet is processed, and an
+// enforcing hop with a validator that asks for nothing lets it through.
+func TestHopScope_UnderTheLimitPasses(t *testing.T) {
+	check(t, enforceObjPath(), hopCase{name: "under", mode: modeEnforce,
+		setup: func(l *lab) {
+			l.validator(0, 0, hoprules.Validator{})
+			l.config(cfgMaxHops, 4)
+		},
+		patch:   map[int]byte{offHopCount: 3},
+		verdict: xdpPass, run: 1})
+}
+
+// TestDefaultObjectRefusesEnforce runs every enforce row of the tables on the
 // default build, where key 4 = 2 is observe: each check still runs, counts and
 // emits ANOMALY, nothing drops, checks_enforced stays 0, and a failed check
 // counts in STATS 18 instead (ADR-125, 2026-11-09; FND-031, FND-033, FND-035).
+// The scope rows run here too: the default object drops none of the four
+// classes, and each is what it was before the ruling.
 func TestDefaultObjectRefusesEnforce(t *testing.T) {
 	n := 0
-	for _, c := range append(hopTable(), edgeTable()...) {
+	for _, c := range append(append(hopTable(), edgeTable()...), scopeTable()...) {
 		if c.mode != modeEnforce {
 			continue
 		}
@@ -482,9 +640,14 @@ func TestDefaultObjectRefusesEnforce(t *testing.T) {
 }
 
 // TestHopLimitDrops: CONFIG key 3 set, a packet at or above the limit is
-// dropped with one ANOMALY, on the default object too; unset, nothing is
-// (Stevie's ruling 2026-11-24).
+// dropped with one ANOMALY, on the default object and on the hop-enforce
+// object alike; unset, nothing is (Stevie's ruling 2026-11-24).
 func TestHopLimitDrops(t *testing.T) {
+	t.Run("default", func(t *testing.T) { hopLimitDrops(t, objPath()) })
+	t.Run("hop-enforce", func(t *testing.T) { hopLimitDrops(t, enforceObjPath()) })
+}
+
+func hopLimitDrops(t *testing.T, obj string) {
 	for _, c := range []struct {
 		name    string
 		limit   uint64
@@ -498,7 +661,7 @@ func TestHopLimitDrops(t *testing.T) {
 		{"unset", 0, 255, xdpPass, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			l := newLab(t, objPath())
+			l := newLab(t, obj)
 			if c.limit > 0 {
 				l.config(cfgMaxHops, c.limit)
 			}

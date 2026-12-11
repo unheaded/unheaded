@@ -135,6 +135,12 @@ pub mod fdtable;
 /// Pure token-bucket refill step used by `qos-ebpf` (unit-tested off-target).
 pub mod token_bucket;
 
+// ── hop-ebpf check policy (ADR-125) ─────────────────────────────────────────
+
+/// Which mode drops, the scope ruling for the four unchecked classes, and the
+/// ANOMALY rate limit, as `hop-ebpf` runs them (unit-tested off-target).
+pub mod hop;
+
 // ── S5 — MBC cartridges (ADR-108) ───────────────────────────────────────────
 
 /// Cartridge interpreter step, shared by `cartridge-ebpf` and the host
