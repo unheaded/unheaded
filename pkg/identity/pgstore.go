@@ -53,14 +53,14 @@ func classify(err error) error {
 }
 
 const userCols = `u.id, u.provider, u.subject, u.name, u.display_name, u.email, u.status, u.assurance, u.public,
-	coalesce(u.external_id, ''), u.created_at, coalesce(u.last_login_at, 'epoch'::timestamptz),
+	coalesce(u.external_id, ''), coalesce(u.user_name, ''), u.created_at, coalesce(u.last_login_at, 'epoch'::timestamptz),
 	coalesce((SELECT array_agg(r.role ORDER BY r.role) FROM identity.user_roles r WHERE r.user_id = u.id), '{}')`
 
 func scanUser(row interface{ Scan(...any) error }) (User, error) {
 	var u User
 	var roles pq.StringArray
 	err := row.Scan(&u.ID, &u.Provider, &u.Subject, &u.Name, &u.DisplayName, &u.Email, &u.Status, &u.Assurance, &u.Public,
-		&u.ExternalID, &u.CreatedAt, &u.LastLoginAt, &roles)
+		&u.ExternalID, &u.UserName, &u.CreatedAt, &u.LastLoginAt, &roles)
 	if err != nil {
 		return User{}, classify(err)
 	}
@@ -283,14 +283,10 @@ func (w *WellStore) AppendEvent(ctx context.Context, e Event) error {
 
 // insertUser writes a checked user, its roles and its created event.
 func insertUser(ctx context.Context, tx *sql.Tx, nu NewUser, reason, source string) error {
-	var ext any
-	if nu.ExternalID != "" {
-		ext = nu.ExternalID
-	}
 	var id int64
-	err := tx.QueryRowContext(ctx, `INSERT INTO identity.users (provider, subject, name, display_name, email, assurance, public, external_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-		nu.Provider, nu.Subject, Name(nu.Provider, nu.Subject), nu.DisplayName, nu.Email, nu.Assurance, nu.Public, ext).Scan(&id)
+	err := tx.QueryRowContext(ctx, `INSERT INTO identity.users (provider, subject, name, display_name, email, assurance, public, external_id, user_name)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+		nu.Provider, nu.Subject, Name(nu.Provider, nu.Subject), nu.DisplayName, nu.Email, nu.Assurance, nu.Public, nullable(nu.ExternalID), nullable(nu.UserName)).Scan(&id)
 	if err != nil {
 		return classify(err)
 	}
@@ -300,6 +296,99 @@ func insertUser(ctx context.Context, tx *sql.Tx, nu NewUser, reason, source stri
 		}
 	}
 	return appendEvent(ctx, tx, Event{Provider: nu.Provider, Subject: nu.Subject, Kind: EventCreated, Reason: reason, Source: source})
+}
+
+// nullable is NULL for "".
+func nullable(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+// ByID implements Store.
+func (w *WellStore) ByID(ctx context.Context, id int64) (User, error) {
+	u, err := scanUser(w.db.QueryRowContext(ctx, `SELECT `+userCols+` FROM identity.users u WHERE u.id = $1`, id))
+	return w.withKeys(ctx, u, err)
+}
+
+// FindSCIM implements Store: the attribute picks one of two fixed
+// queries; the value is only ever a parameter.
+func (w *WellStore) FindSCIM(ctx context.Context, provider, attr, value string) ([]User, error) {
+	var q string
+	switch attr {
+	case AttrUserName:
+		q = `SELECT ` + userCols + ` FROM identity.users u WHERE u.provider = $1 AND u.user_name = $2 ORDER BY u.id`
+	case AttrExternalID:
+		q = `SELECT ` + userCols + ` FROM identity.users u WHERE u.provider = $1 AND u.external_id = $2 ORDER BY u.id`
+	default:
+		return nil, fmt.Errorf("%w: attribute %q", ErrInvalid, attr)
+	}
+	rows, err := w.db.QueryContext(ctx, q, provider, value)
+	if err != nil {
+		return nil, classify(err)
+	}
+	defer rows.Close()
+	out := []User{}
+	for rows.Next() {
+		u, err := scanUser(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, classify(rows.Err())
+}
+
+// UpdateProfile implements Store.
+func (w *WellStore) UpdateProfile(ctx context.Context, id int64, displayName, email, userName string) error {
+	return w.update(ctx, `UPDATE identity.users SET display_name = $2, email = $3, user_name = $4 WHERE id = $1`, id, displayName, email, nullable(userName))
+}
+
+// ProviderState implements Store; a provider without a row has the zero
+// state.
+func (w *WellStore) ProviderState(ctx context.Context, provider string) (ProviderState, error) {
+	var st ProviderState
+	var set, paused sql.NullTime
+	err := w.db.QueryRowContext(ctx, `SELECT scim_token_sha256, scim_token_set_at, scim_paused_at FROM identity.provider_state WHERE provider = $1`, provider).
+		Scan(&st.TokenSHA256, &set, &paused)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ProviderState{}, nil
+	}
+	if err != nil {
+		return ProviderState{}, classify(err)
+	}
+	st.TokenSetAt, st.PausedAt = set.Time, paused.Time
+	return st, nil
+}
+
+// SetSCIMToken implements Store.
+func (w *WellStore) SetSCIMToken(ctx context.Context, provider string, sum []byte, at time.Time) error {
+	if len(sum) != 32 {
+		return fmt.Errorf("%w: a token hash is 32 bytes", ErrInvalid)
+	}
+	_, err := w.db.ExecContext(ctx, `INSERT INTO identity.provider_state (provider, scim_token_sha256, scim_token_set_at, updated_at) VALUES ($1, $2, $3, now())
+		ON CONFLICT (provider) DO UPDATE SET scim_token_sha256 = EXCLUDED.scim_token_sha256, scim_token_set_at = EXCLUDED.scim_token_set_at, updated_at = now()`,
+		provider, sum, at)
+	return classify(err)
+}
+
+// SetPaused implements Store.
+func (w *WellStore) SetPaused(ctx context.Context, provider string, at time.Time) error {
+	var v any
+	if !at.IsZero() {
+		v = at
+	}
+	_, err := w.db.ExecContext(ctx, `INSERT INTO identity.provider_state (provider, scim_paused_at, updated_at) VALUES ($1, $2, now())
+		ON CONFLICT (provider) DO UPDATE SET scim_paused_at = EXCLUDED.scim_paused_at, updated_at = now()`, provider, v)
+	return classify(err)
+}
+
+// CountEvents implements Store.
+func (w *WellStore) CountEvents(ctx context.Context, provider, kind, reason string, since time.Time) (int, error) {
+	var n int
+	err := w.db.QueryRowContext(ctx, `SELECT count(*) FROM identity.events WHERE provider = $1 AND kind = $2 AND reason = $3 AND at >= $4`, provider, kind, reason, since).Scan(&n)
+	return n, classify(err)
 }
 
 type execer interface {

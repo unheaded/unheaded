@@ -123,11 +123,74 @@ func runStoreSuite(t *testing.T, s Store) {
 		t.Fatalf("a ninth key: %v", err)
 	}
 
+	// SCIM's view: by id, by externalId or userName, the profile, the
+	// provider's state, the count of events by kind and reason.
+	sc, err := s.Create(ctx, NewUser{Provider: "acme", Subject: "ext-9", ExternalID: "ext-9", UserName: "jo@acme.example", DisplayName: "Jo"}, "scim", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.ByID(ctx, sc.ID); err != nil || got.UserName != "jo@acme.example" || got.ExternalID != "ext-9" {
+		t.Fatalf("ByID %+v %v", got, err)
+	}
+	if _, err := s.ByID(ctx, 999999); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("ByID of nobody: %v", err)
+	}
+	for attr, v := range map[string]string{"userName": "jo@acme.example", "externalId": "ext-9"} {
+		if l, err := s.FindSCIM(ctx, "acme", attr, v); err != nil || len(l) != 1 || l[0].ID != sc.ID {
+			t.Fatalf("FindSCIM %s: %+v %v", attr, l, err)
+		}
+		if l, err := s.FindSCIM(ctx, "other", attr, v); err != nil || len(l) != 0 {
+			t.Fatalf("FindSCIM %s at another provider: %+v %v", attr, l, err)
+		}
+	}
+	if l, err := s.FindSCIM(ctx, "acme", "userName", "x' OR '1'='1"); err != nil || len(l) != 0 {
+		t.Fatalf("FindSCIM with SQL in the value: %+v %v", l, err)
+	}
+	if _, err := s.FindSCIM(ctx, "acme", "emails", "x"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("FindSCIM on another attribute: %v", err)
+	}
+	if _, err := s.Create(ctx, NewUser{Provider: "acme", Subject: "ext-10", UserName: "jo@acme.example"}, "scim", ""); !errors.Is(err, ErrExists) {
+		t.Fatalf("a userName twice at one provider: %v", err)
+	}
+	if err := s.UpdateProfile(ctx, sc.ID, "Jo D.", "jo@acme.example", "jo.d@acme.example"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.ByID(ctx, sc.ID); got.DisplayName != "Jo D." || got.UserName != "jo.d@acme.example" || got.Email != "jo@acme.example" {
+		t.Fatalf("after UpdateProfile %+v", got)
+	}
+	if st, err := s.ProviderState(ctx, "acme"); err != nil || st.TokenSHA256 != nil || !st.PausedAt.IsZero() {
+		t.Fatalf("a fresh provider state: %+v %v", st, err)
+	}
+	h := make([]byte, 32)
+	h[0] = 7
+	if err := s.SetSCIMToken(ctx, "acme", h, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetPaused(ctx, "acme", now); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := s.ProviderState(ctx, "acme"); st.TokenSHA256[0] != 7 || !st.PausedAt.Equal(now) {
+		t.Fatalf("provider state %+v", st)
+	}
+	if err := s.SetPaused(ctx, "acme", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := s.ProviderState(ctx, "acme"); !st.PausedAt.IsZero() {
+		t.Fatalf("resumed: %+v", st)
+	}
+	for i := 0; i < 3; i++ {
+		_ = s.AppendEvent(ctx, Event{Provider: "acme", Subject: "ext-9", Kind: EventDisabled, Reason: "scim"})
+	}
+	_ = s.AppendEvent(ctx, Event{Provider: "acme", Subject: "ext-9", Kind: EventDisabled, Reason: "host command"})
+	if n, err := s.CountEvents(ctx, "acme", EventDisabled, "scim", now.Add(-time.Hour)); err != nil || n != 3 {
+		t.Fatalf("CountEvents = %d %v", n, err)
+	}
+
 	// Counts.
-	if n, err := s.CountUsers(ctx, "acme"); err != nil || n != 1 {
+	if n, err := s.CountUsers(ctx, "acme"); err != nil || n != 2 {
 		t.Fatalf("CountUsers(acme) = %d %v", n, err)
 	}
-	if n, err := s.CountCreatedSince(ctx, "acme", now.Add(-time.Hour)); err != nil || n != 1 {
+	if n, err := s.CountCreatedSince(ctx, "acme", now.Add(-time.Hour)); err != nil || n != 2 {
 		t.Fatalf("CountCreatedSince(acme) = %d %v", n, err)
 	}
 	if n, err := s.CountCreatedSince(ctx, "acme", time.Now().Add(time.Hour)); err != nil || n != 0 {
@@ -139,10 +202,10 @@ func runStoreSuite(t *testing.T, s Store) {
 	if err := s.AppendEvent(ctx, Event{Provider: "acme", Subject: "00u1", Kind: "became_admin"}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("an unknown event kind: %v", err)
 	}
-	if l, err := s.List(ctx, "acme"); err != nil || len(l) != 1 || l[0].Name != "acme:00u1" {
+	if l, err := s.List(ctx, "acme"); err != nil || len(l) != 2 || l[0].Name != "acme:00u1" {
 		t.Fatalf("List(acme) = %+v %v", l, err)
 	}
-	if l, err := s.List(ctx, ""); err != nil || len(l) != 3 {
+	if l, err := s.List(ctx, ""); err != nil || len(l) != 4 {
 		t.Fatalf("List() = %d users %v", len(l), err)
 	}
 }

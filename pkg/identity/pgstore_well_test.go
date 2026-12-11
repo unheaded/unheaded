@@ -109,6 +109,21 @@ func (s prefixed) CreateCapped(ctx context.Context, u NewUser, reason, source st
 	u.Provider = s.p + u.Provider
 	return s.Store.CreateCapped(ctx, u, reason, source, maxHour, maxTotal, now)
 }
+func (s prefixed) FindSCIM(ctx context.Context, provider, attr, value string) ([]User, error) {
+	return s.Store.FindSCIM(ctx, s.p+provider, attr, value)
+}
+func (s prefixed) ProviderState(ctx context.Context, provider string) (ProviderState, error) {
+	return s.Store.ProviderState(ctx, s.p+provider)
+}
+func (s prefixed) SetSCIMToken(ctx context.Context, provider string, sum []byte, at time.Time) error {
+	return s.Store.SetSCIMToken(ctx, s.p+provider, sum, at)
+}
+func (s prefixed) SetPaused(ctx context.Context, provider string, at time.Time) error {
+	return s.Store.SetPaused(ctx, s.p+provider, at)
+}
+func (s prefixed) CountEvents(ctx context.Context, provider, kind, reason string, since time.Time) (int, error) {
+	return s.Store.CountEvents(ctx, s.p+provider, kind, reason, since)
+}
 func (s prefixed) CountCreatedSince(ctx context.Context, provider string, since time.Time) (int, error) {
 	return s.Store.CountCreatedSince(ctx, s.p+provider, since)
 }

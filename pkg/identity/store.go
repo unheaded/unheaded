@@ -89,6 +89,7 @@ type User struct {
 	Assurance   string
 	Public      bool
 	ExternalID  string
+	UserName    string // SCIM's userName: display and lookup only
 	Roles       []string
 	Keys        []Key
 	CreatedAt   time.Time
@@ -119,6 +120,7 @@ type NewUser struct {
 	Assurance   string // "" is oidc
 	Public      bool
 	ExternalID  string
+	UserName    string
 	Roles       []string
 }
 
@@ -152,7 +154,32 @@ type Store interface {
 	CreateCapped(ctx context.Context, u NewUser, reason, source string, maxHour, maxTotal int, now time.Time) (User, error)
 	// AddKey enrols a security key; a credential id belongs to one user.
 	AddKey(ctx context.Context, id int64, k Key) error
+
+	// SCIM (S-FEDERATE Phase 6).
+	ByID(ctx context.Context, id int64) (User, error)
+	// FindSCIM finds a provider's users by userName or externalId, exact.
+	FindSCIM(ctx context.Context, provider, attr, value string) ([]User, error)
+	UpdateProfile(ctx context.Context, id int64, displayName, email, userName string) error
+	ProviderState(ctx context.Context, provider string) (ProviderState, error)
+	SetSCIMToken(ctx context.Context, provider string, sha256 []byte, at time.Time) error
+	// SetPaused pauses a provider's SCIM writes at at; a zero at resumes.
+	SetPaused(ctx context.Context, provider string, at time.Time) error
+	// CountEvents counts a provider's events of kind and reason since.
+	CountEvents(ctx context.Context, provider, kind, reason string, since time.Time) (int, error)
 }
+
+// ProviderState is a provider's row of provider_state.
+type ProviderState struct {
+	TokenSHA256 []byte
+	TokenSetAt  time.Time
+	PausedAt    time.Time
+}
+
+// SCIM's two filterable attributes.
+const (
+	AttrUserName   = "userName"
+	AttrExternalID = "externalId"
+)
 
 // maxKeys matches the issuer's limit for a local user.
 const maxKeys = 8
@@ -170,7 +197,7 @@ func checkNew(u NewUser) (NewUser, error) {
 	if !ValidProvider(u.Provider) {
 		return u, fmt.Errorf("%w: provider id %q", ErrInvalid, u.Provider)
 	}
-	if u.Subject == "" || len(u.Subject) > 255 || len(u.DisplayName) > 255 || len(u.Email) > 320 || len(u.ExternalID) > 255 {
+	if u.Subject == "" || len(u.Subject) > 255 || len(u.DisplayName) > 255 || len(u.Email) > 320 || len(u.ExternalID) > 255 || len(u.UserName) > 255 {
 		return u, fmt.Errorf("%w: a field out of bounds", ErrInvalid)
 	}
 	if u.Assurance == "" {
@@ -210,6 +237,7 @@ func checkRoles(roles []string, bounded bool) ([]string, error) {
 // MemStore is a Store in memory with the Well's rules, for tests and a
 // development issuer.
 type MemStore struct {
+	states map[string]*ProviderState
 	now    func() time.Time
 	capMu  sync.Mutex // CreateCapped's count and create are one step
 	mu     sync.Mutex
@@ -228,7 +256,7 @@ func NewMemStore(now func() time.Time) *MemStore {
 	if now == nil {
 		now = time.Now
 	}
-	return &MemStore{now: now, users: map[int64]*User{}}
+	return &MemStore{now: now, users: map[int64]*User{}, states: map[string]*ProviderState{}}
 }
 
 func cloneUser(u *User) User {
@@ -313,14 +341,15 @@ func (m *MemStore) Create(_ context.Context, nu NewUser, reason, source string) 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, u := range m.users {
-		if (u.Provider == nu.Provider && u.Subject == nu.Subject) || (nu.ExternalID != "" && u.Provider == nu.Provider && u.ExternalID == nu.ExternalID) {
+		if (u.Provider == nu.Provider && u.Subject == nu.Subject) || (nu.ExternalID != "" && u.Provider == nu.Provider && u.ExternalID == nu.ExternalID) ||
+			(nu.UserName != "" && u.Provider == nu.Provider && u.UserName == nu.UserName) {
 			return User{}, ErrExists
 		}
 	}
 	m.next++
 	now := m.now()
 	u := &User{ID: m.next, Provider: nu.Provider, Subject: nu.Subject, Name: Name(nu.Provider, nu.Subject), DisplayName: nu.DisplayName,
-		Email: nu.Email, Status: StatusActive, Assurance: nu.Assurance, Public: nu.Public, ExternalID: nu.ExternalID, Roles: nu.Roles, CreatedAt: now}
+		Email: nu.Email, Status: StatusActive, Assurance: nu.Assurance, Public: nu.Public, ExternalID: nu.ExternalID, UserName: nu.UserName, Roles: nu.Roles, CreatedAt: now}
 	m.users[u.ID] = u
 	m.events = append(m.events, memEvent{Event{Provider: nu.Provider, Subject: nu.Subject, Kind: EventCreated, Reason: reason, Source: source}, now})
 	return cloneUser(u), nil
@@ -401,6 +430,108 @@ func (m *MemStore) CountUsers(_ context.Context, provider string) (int, error) {
 	n := 0
 	for _, u := range m.users {
 		if u.Provider == provider {
+			n++
+		}
+	}
+	return n, nil
+}
+
+// ByID implements Store.
+func (m *MemStore) ByID(_ context.Context, id int64) (User, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	u, ok := m.users[id]
+	if !ok {
+		return User{}, ErrNotFound
+	}
+	return cloneUser(u), nil
+}
+
+// FindSCIM implements Store.
+func (m *MemStore) FindSCIM(_ context.Context, provider, attr, value string) ([]User, error) {
+	if attr != AttrUserName && attr != AttrExternalID {
+		return nil, fmt.Errorf("%w: attribute %q", ErrInvalid, attr)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []User{}
+	for _, u := range m.users {
+		if u.Provider != provider {
+			continue
+		}
+		if (attr == AttrUserName && u.UserName == value && value != "") || (attr == AttrExternalID && u.ExternalID == value && value != "") {
+			out = append(out, cloneUser(u))
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
+// UpdateProfile implements Store.
+func (m *MemStore) UpdateProfile(_ context.Context, id int64, displayName, email, userName string) error {
+	if len(displayName) > 255 || len(email) > 320 || len(userName) > 255 {
+		return fmt.Errorf("%w: a field out of bounds", ErrInvalid)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	u, ok := m.users[id]
+	if !ok {
+		return ErrNotFound
+	}
+	for _, o := range m.users {
+		if o.ID != id && o.Provider == u.Provider && userName != "" && o.UserName == userName {
+			return ErrExists
+		}
+	}
+	u.DisplayName, u.Email, u.UserName = displayName, email, userName
+	return nil
+}
+
+func (m *MemStore) state(provider string) *ProviderState {
+	st, ok := m.states[provider]
+	if !ok {
+		st = &ProviderState{}
+		m.states[provider] = st
+	}
+	return st
+}
+
+// ProviderState implements Store.
+func (m *MemStore) ProviderState(_ context.Context, provider string) (ProviderState, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st := *m.state(provider)
+	st.TokenSHA256 = slices.Clone(st.TokenSHA256)
+	return st, nil
+}
+
+// SetSCIMToken implements Store.
+func (m *MemStore) SetSCIMToken(_ context.Context, provider string, sum []byte, at time.Time) error {
+	if len(sum) != 32 {
+		return fmt.Errorf("%w: a token hash is 32 bytes", ErrInvalid)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st := m.state(provider)
+	st.TokenSHA256, st.TokenSetAt = slices.Clone(sum), at
+	return nil
+}
+
+// SetPaused implements Store.
+func (m *MemStore) SetPaused(_ context.Context, provider string, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.state(provider).PausedAt = at
+	return nil
+}
+
+// CountEvents implements Store.
+func (m *MemStore) CountEvents(_ context.Context, provider, kind, reason string, since time.Time) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for _, e := range m.events {
+		if e.Provider == provider && e.Kind == kind && e.Reason == reason && !e.at.Before(since) {
 			n++
 		}
 	}

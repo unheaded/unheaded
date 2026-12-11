@@ -8,7 +8,8 @@
 -- Shape:
 --   schema identity   owned by the NOLOGIN role identity_owner. No grant to
 --                     PUBLIC or any reader: the issuer is the only way in.
---   users             one row per person: (provider, subject) is who they
+--   users             one row per person (external_id and user_name are
+--                     SCIM's, unique per provider): (provider, subject) is who they
 --                     are; name is '<provider>:<subject>', so it can never be
 --                     a local user's name (local names hold no ':').
 --                     display_name and email are for display only, never a
@@ -43,6 +44,7 @@ CREATE TABLE IF NOT EXISTS identity.users (
     assurance     text        NOT NULL DEFAULT 'oidc' CHECK (assurance IN ('oidc', 'oauth')),
     public        boolean     NOT NULL DEFAULT false,
     external_id   text        CHECK (external_id IS NULL OR char_length(external_id) BETWEEN 1 AND 255),
+    user_name     text        CHECK (user_name IS NULL OR char_length(user_name) BETWEEN 1 AND 255),
     created_at    timestamptz NOT NULL DEFAULT now(),
     last_login_at timestamptz,
     disabled_at   timestamptz,
@@ -52,6 +54,8 @@ CREATE TABLE IF NOT EXISTS identity.users (
 );
 -- SCIM finds a user by its externalId within one provider (Phase 6).
 CREATE UNIQUE INDEX IF NOT EXISTS users_provider_external_id ON identity.users (provider, external_id) WHERE external_id IS NOT NULL;
+-- SCIM's userName (display and lookup only, never who a person is).
+CREATE UNIQUE INDEX IF NOT EXISTS users_provider_user_name ON identity.users (provider, user_name) WHERE user_name IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS identity.user_roles (
     user_id bigint NOT NULL REFERENCES identity.users(id) ON DELETE CASCADE,
@@ -83,7 +87,7 @@ CREATE TABLE IF NOT EXISTS identity.events (
     at             timestamptz NOT NULL DEFAULT now(),
     provider       text        NOT NULL CHECK (char_length(provider) BETWEEN 1 AND 32),
     subject_sha256 bytea       NOT NULL CHECK (octet_length(subject_sha256) = 32),
-    kind           text        NOT NULL CHECK (kind IN ('login', 'created', 'role', 'scim', 'refused', 'disabled', 'enabled')),
+    kind           text        NOT NULL CHECK (kind IN ('login', 'created', 'role', 'scim', 'refused', 'disabled', 'enabled')), -- well:ignore open-vocabulary-check a closed audit vocabulary: pkg/identity checks the same seven, and a new kind comes with its own migration, never silently
     reason         text        NOT NULL DEFAULT '' CHECK (char_length(reason) <= 200),
     source         text        NOT NULL DEFAULT '' CHECK (char_length(source) <= 100)
 );
