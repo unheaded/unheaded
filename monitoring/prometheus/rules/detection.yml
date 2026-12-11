@@ -11,6 +11,10 @@
 #   SSHAuthFailureBurst      unheaded_auth_failures_total{kind="ssh"} (Vector)
 #   AlertMailVolumeHigh      unheaded_alert_mailer_messages_total (alert-mailer)
 #   OutboundVolumeDeviation  node_network_transmit_bytes_total (node_exporter)
+#   AuthMFAReset             unheaded_auth_mfa_resets_total (unheaded-auth)
+#   AuthKeyCounterRegressed  unheaded_auth_mfa_counter_regressed_total
+#   AuthMFAFailures          unheaded_auth_mfa_total{result}
+#   AuthMFAStateReset        unheaded_auth_mfa_state_reset_total
 #
 # All are urgency none (ADR-100); policy.yaml promotes SSHLoginNewSource and
 # AlertMailVolumeHigh to a ticket. On the first evaluation after rollout every source already in
@@ -109,3 +113,55 @@ groups:
       - record: host_src:unheaded_ssh_accepted:increase70m
         expr: sum by (host, src) (increase(unheaded_ssh_accepted_total[70m])) > 0
 
+  # Security keys at the built-in issuer (ADR-157, S-KEY-GATE Phase 9). The
+  # issuer is scraped by VictoriaMetrics (job unheaded-auth) and federated.
+  - name: security-keys
+    interval: 1m
+    rules:
+      # Someone with root on the issuer's host removed every key of a user
+      # (`unheaded-auth user mfa reset`). ADR-157 section 2: it mails at once.
+      - alert: AuthMFAReset
+        expr: sum(increase(unheaded_auth_mfa_resets_total[10m])) > 0
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "A user's security keys were all removed at the issuer (mfa reset)"
+          description: "If nobody on the host meant to, treat it as an incident: the user now enrols a key with a host code"
+          runbook_url: "wiki/Security-Keys.md"
+
+      # A key's signature counter did not go up: a cloned key or a replayed
+      # assertion. The login was refused; the credential is suspect.
+      - alert: AuthKeyCounterRegressed
+        expr: sum(increase(unheaded_auth_mfa_counter_regressed_total[10m])) > 0
+        labels:
+          severity: critical
+          urgency: none
+        annotations:
+          summary: "A security key's signature counter went back: a cloned key or a replay"
+          description: "Remove the credential (unheaded-auth user key del), enrol again, read the issuer's audit lines"
+          runbook_url: "wiki/Security-Keys.md"
+
+      # More than 10 failed second steps in 10 minutes: someone holds a
+      # password and not the key.
+      - alert: AuthMFAFailures
+        expr: sum(increase(unheaded_auth_mfa_total{result=~"failed|expired|replayed|counter"}[10m])) > 10
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "More than 10 failed security key steps at the issuer in 10 minutes"
+          description: "A password is known to someone without the key; the issuer's log names the users"
+          runbook_url: "wiki/Security-Keys.md"
+
+      # The issuer started with keys enrolled and no state file: every
+      # counter starts again from 0, so a cloned key is accepted once.
+      - alert: AuthMFAStateReset
+        expr: sum(increase(unheaded_auth_mfa_state_reset_total[10m])) > 0
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "The issuer's security key state file was missing at start"
+          description: "Restore mfa-state.json from backup if it was lost; until then every key's counter starts from 0"
+          runbook_url: "wiki/Security-Keys.md"

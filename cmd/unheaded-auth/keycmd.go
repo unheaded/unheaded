@@ -238,7 +238,7 @@ func keyEnrolCode(usersPath, stateDir, name string, stdout, stderr io.Writer) in
 	for i := 0; i < len(code); i += 4 {
 		groups = append(groups, code[i:i+4])
 	}
-	fmt.Fprintf(stdout, "one-time code for %s to enrol a first security key, good for %v, shown once:\n\n  %s\n\n", name, enrolCodeTTL, strings.Join(groups, "-"))
+	fmt.Fprintf(stdout, "one-time code for %s to enrol a security key, good for %v, shown once:\n\n  %s\n\n", name, enrolCodeTTL, strings.Join(groups, "-"))
 	return 0
 }
 

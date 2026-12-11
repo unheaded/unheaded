@@ -1391,6 +1391,10 @@ services:
         condition: service_completed_successfully
     networks:
       - data
+      # VictoriaMetrics scrapes /metrics here (config/victoria/scrape.yml,
+      # job unheaded-auth): the security key alerts read the issuer's
+      # counters (ADR-157). Its login was reachable from every front already.
+      - observe
     labels:
       kingdom.component: "control-plane"
       kingdom.role: "auth"

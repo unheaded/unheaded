@@ -22,7 +22,7 @@ route:
       group_interval: 1m
       repeat_interval: 12h
       matchers:
-        - alertname=~"CanaryKeyUsed|DecoyBaitRead|DecoyBaitTaken|EastTrafficUnexpected|HoneypotCredentialTried|HoneypotTouched|TrafficWatchBlind"
+        - alertname=~"AuthKeyCounterRegressed|AuthMFAReset|CanaryKeyUsed|DecoyBaitRead|DecoyBaitTaken|EastTrafficUnexpected|HoneypotCredentialTried|HoneypotTouched|TrafficWatchBlind"
         - urgency="none"
     - receiver: ticket
       group_wait: 1m
@@ -44,6 +44,20 @@ route:
       repeat_interval: 24h
       matchers:
         - alertname="AlertMailVolumeHigh"
+        - urgency="none"
+    - receiver: ticket
+      group_wait: 1m
+      group_interval: 5m
+      repeat_interval: 24h
+      matchers:
+        - alertname="AuthMFAFailures"
+        - urgency="none"
+    - receiver: ticket
+      group_wait: 1m
+      group_interval: 5m
+      repeat_interval: 24h
+      matchers:
+        - alertname="AuthMFAStateReset"
         - urgency="none"
     - receiver: page
       group_wait: 2m
