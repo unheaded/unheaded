@@ -47,6 +47,9 @@ type Issuer struct {
 	priv    ed25519.PrivateKey
 	kid     string
 	users   map[string]user
+
+	code   *CodeFlow         // the provider half, nil until EnableCodeFlow
+	grants map[string]*grant // codes of the provider half
 }
 
 type user struct {
@@ -72,8 +75,19 @@ func NewIssuerTLS(t testing.TB, cfg *tls.Config, audiences ...string) *Issuer {
 	is.RotateKey(t)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
-		httputil.WriteJSON(w, http.StatusOK, map[string]string{"issuer": is.URL, "jwks_uri": is.URL + "/jwks.json"})
+		d := map[string]any{"issuer": is.URL, "jwks_uri": is.URL + "/jwks.json"}
+		is.mu.Lock()
+		if is.code != nil {
+			d["authorization_endpoint"] = is.URL + "/authorize"
+			d["token_endpoint"] = is.URL + "/token"
+			d["response_types_supported"] = []string{"code"}
+			d["code_challenge_methods_supported"] = []string{"S256"}
+		}
+		is.mu.Unlock()
+		httputil.WriteJSON(w, http.StatusOK, d)
 	})
+	mux.HandleFunc("GET /authorize", is.authorize)
+	mux.HandleFunc("POST /token", is.token)
 	mux.HandleFunc("GET /jwks.json", func(w http.ResponseWriter, _ *http.Request) {
 		is.mu.Lock()
 		pub, ok := is.priv.Public().(ed25519.PublicKey)

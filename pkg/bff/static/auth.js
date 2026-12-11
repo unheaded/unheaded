@@ -185,6 +185,11 @@
   };
 
   function showLogin(message) {
+    if (codeFlow) {
+      // The issuer's own page takes the password (AUTH_BFF_FLOW=code).
+      window.location.assign(BASE + '/auth/start?return=' + encodeURIComponent(location.pathname + location.search));
+      return;
+    }
     if (panel) {
       panel.style.display = 'flex';
       return;
@@ -429,14 +434,19 @@
     }
   }
 
+  // codeFlow: this front logs in at the issuer's page (S-FEDERATE Phase 2);
+  // /auth/me says so with "login":"code" when there is no session.
+  var codeFlow = false;
+
   function init() {
     nativeFetch(BASE + '/auth/me', { credentials: 'same-origin' }).then(function (resp) {
       if (resp.status === 404) {
         return; // auth is off on this service
       }
       if (!resp.ok) {
-        renderBadge(null);
-        return;
+        return resp.json().then(function (body) {
+          codeFlow = !!(body && body.login === 'code');
+        }, function () { /* not JSON: the password panel */ }).then(function () { renderBadge(null); });
       }
       return resp.json().then(renderBadge);
     }).catch(function () { /* backend unreachable: the page shows its own errors */ });
