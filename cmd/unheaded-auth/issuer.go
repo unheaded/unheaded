@@ -99,6 +99,9 @@ type issuerConfig struct {
 	// TrustDir holds those services' public keys (AUTH_TRUST_DIR, default
 	// /etc/unheaded/trust.d); read only when MFAVerifiers is set.
 	TrustDir string
+	// ClientsFile is AUTH_CLIENTS_FILE (clients.go): the fronts served by
+	// /authorize and /token. Empty or absent: none, and both answer 404.
+	ClientsFile string
 }
 
 // mfaRolesOff, as the whole of AUTH_MFA_ROLES, means no role needs a key:
@@ -126,6 +129,10 @@ type issuer struct {
 	mfa       *mfaState
 	asserts   *openAsserts
 	svc       *auth.EdDSAVerifier // service callers of mfa_assert.go; nil: none
+	clients   map[string]client   // the fronts of /authorize (clients.go)
+	fronts    *auth.EdDSAVerifier // the fronts' service tokens at /token; nil without clients
+	authReqs  *authRequests       // open /authorize requests (authorize.go)
+	codes     *codes              // issued authorization codes (token.go)
 
 	resetMu   sync.Mutex
 	resetSeen map[string]time.Time // mfa_reset_at per user at the last load
@@ -261,6 +268,9 @@ func newIssuer(cfg issuerConfig) (*issuer, error) {
 			return nil, err
 		}
 	}
+	if err := s.loadClientsInto(); err != nil {
+		return nil, err
+	}
 	if err := s.ReloadUsers(); err != nil {
 		return nil, err
 	}
@@ -339,6 +349,11 @@ func (s *issuer) Handler() http.Handler {
 	mux.HandleFunc("POST /mfa/enrol/finish", s.enrolFinish)
 	mux.HandleFunc("POST /mfa/assert/begin", s.assertBegin)
 	mux.HandleFunc("POST /mfa/assert/verify", s.assertVerify)
+	mux.HandleFunc("GET /authorize", s.authorize)
+	mux.HandleFunc("POST /authorize/login", s.authorizeLogin)
+	mux.HandleFunc("POST /authorize/mfa", s.authorizeMFA)
+	mux.HandleFunc("GET /authorize/static/{file}", s.pageStatic)
+	mux.HandleFunc("POST /token", s.token)
 
 	m := httputil.NewServiceMetrics(serviceName)
 	return securityHeaders(m.Instrument(mux, s.requireTLS(mux)))
@@ -376,6 +391,26 @@ func securityHeaders(next http.Handler) http.Handler {
 const issuerCSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
 
 func (s *issuer) discovery(w http.ResponseWriter, _ *http.Request) {
+	if len(s.clients) > 0 {
+		// The provider to the fronts (S-FEDERATE Phase 1): the code flow
+		// with PKCE, the front proving itself with its service token. The
+		// JSON password login at /login stays for the CLI and the fronts
+		// not yet switched (AUTH_BFF_FLOW), and is not advertised here.
+		writeJSON(w, http.StatusOK, map[string]any{
+			"issuer":                                s.cfg.IssuerURL,
+			"jwks_uri":                              s.cfg.IssuerURL + "/jwks.json",
+			"authorization_endpoint":                s.cfg.IssuerURL + "/authorize",
+			"token_endpoint":                        s.cfg.IssuerURL + "/token",
+			"response_types_supported":              []string{"code"},
+			"grant_types_supported":                 []string{"authorization_code"},
+			"code_challenge_methods_supported":      []string{"S256"},
+			"subject_types_supported":               []string{"public"},
+			"id_token_signing_alg_values_supported": []string{auth.AlgEdDSA},
+			"token_endpoint_auth_methods_supported": []string{"private_key_jwt"},
+			"claims_supported":                      []string{"sub", "iss", "aud", "exp", "iat", "nbf", "roles", "amr", "auth_time"},
+		})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"issuer":                                s.cfg.IssuerURL,
 		"jwks_uri":                              s.cfg.IssuerURL + "/jwks.json",
@@ -473,42 +508,19 @@ func (s *issuer) login(w http.ResponseWriter, r *http.Request) {
 		aud = req.Audience
 	}
 	src := sourceAddr(r)
-	if locked, wait := s.lock.begin(req.Username, src); locked {
+	u, outcome, wait := s.passwordStep(r, req.Username, req.Password, src)
+	switch outcome {
+	case pwLocked:
 		loginsTotal.WithLabelValues("locked").Inc()
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds()+0.999)))
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "temporarily_locked"})
 		return
-	}
-
-	select {
-	case s.hashSlots <- struct{}{}:
-	case <-r.Context().Done():
-		s.lock.abandon(req.Username, src)
+	case pwBusy:
 		loginsTotal.WithLabelValues("busy").Inc()
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "busy"})
 		return
-	}
-	s.mu.RLock()
-	u, known := s.users[req.Username]
-	dummy := s.dummy
-	s.mu.RUnlock()
-	var ok bool
-	if known {
-		ok = u.hash.verify(req.Password)
-	} else {
-		_ = dummy.verify(req.Password)
-	}
-	<-s.hashSlots
-
-	if !ok {
+	case pwInvalid:
 		loginsTotal.WithLabelValues("invalid").Inc()
-		// Only a known name is logged: a password typed into the username
-		// field must not land in the log.
-		logged := "(unknown)"
-		if known {
-			logged = u.name
-		}
-		log.Warn().Str("service", serviceName).Str("user", logged).Str("source", src).Msg("login failed")
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid_credentials"})
 		return
 	}
@@ -559,6 +571,55 @@ func (s *issuer) login(w http.ResponseWriter, r *http.Request) {
 		answer["password_below_floor"] = true
 	}
 	writeJSON(w, http.StatusOK, answer)
+}
+
+// pwOutcome is what the password step decided.
+type pwOutcome int
+
+const (
+	pwOK pwOutcome = iota
+	pwLocked
+	pwBusy
+	pwInvalid
+)
+
+// passwordStep checks a username and password from src under the lockout
+// and the hash slots. POST /login and the provider's login page share it,
+// so both charge the same pair and source windows. On pwOK the attempt's
+// charge is still open: the caller settles it (success, or abandon when a
+// key decides).
+func (s *issuer) passwordStep(r *http.Request, username, password, src string) (user, pwOutcome, time.Duration) {
+	if locked, wait := s.lock.begin(username, src); locked {
+		return user{}, pwLocked, wait
+	}
+	select {
+	case s.hashSlots <- struct{}{}:
+	case <-r.Context().Done():
+		s.lock.abandon(username, src)
+		return user{}, pwBusy, 0
+	}
+	s.mu.RLock()
+	u, known := s.users[username]
+	dummy := s.dummy
+	s.mu.RUnlock()
+	var ok bool
+	if known {
+		ok = u.hash.verify(password)
+	} else {
+		_ = dummy.verify(password)
+	}
+	<-s.hashSlots
+	if !ok {
+		// Only a known name is logged: a password typed into the username
+		// field must not land in the log.
+		logged := "(unknown)"
+		if known {
+			logged = u.name
+		}
+		log.Warn().Str("service", serviceName).Str("user", logged).Str("source", src).Msg("login failed")
+		return user{}, pwInvalid, 0
+	}
+	return u, pwOK, 0
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

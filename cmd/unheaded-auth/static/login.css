@@ -1,0 +1,11 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (c) 2026 Stevie Bellis. */
+/* The issuer's sign-in page (S-FEDERATE Phase 1). */
+body { margin: 0; font-family: system-ui, sans-serif; background: #10141a; color: #e6e9ef; }
+main { max-width: 22rem; margin: 12vh auto 0; padding: 1.5rem; background: #1a2029; border: 1px solid #2c3542; border-radius: 6px; }
+h1 { margin: 0 0 0.5rem; font-size: 1.3rem; }
+.client { margin: 0 0 1rem; color: #aab3c0; }
+.message { color: #ffb4a8; min-height: 1.2em; }
+label { display: block; margin: 0.6rem 0; }
+input { display: block; width: 100%; box-sizing: border-box; margin-top: 0.25rem; padding: 0.45rem; background: #10141a; color: inherit; border: 1px solid #3a4554; border-radius: 4px; }
+button { margin-top: 0.8rem; padding: 0.5rem 1rem; background: #2f6fd6; color: #fff; border: 0; border-radius: 4px; cursor: pointer; }

@@ -84,6 +84,9 @@ type ticket struct {
 	challenge []byte
 	expires   time.Time
 	used      bool
+	// bind is the provider page's authorization request this ticket
+	// belongs to (authorize.go); "" for a ticket from POST /login.
+	bind string
 }
 
 // tickets holds the open second steps, by the SHA-256 of the ticket.
@@ -102,6 +105,12 @@ func ticketKey(t string) string {
 // issue makes a ticket for user and aud; the oldest goes when the table is
 // full.
 func (ts *tickets) issue(user, aud string, now time.Time) (string, []byte, error) {
+	return ts.issueBound(user, aud, "", now)
+}
+
+// issueBound is issue for a ticket that belongs to one authorization
+// request of the provider's page.
+func (ts *tickets) issueBound(user, aud, bind string, now time.Time) (string, []byte, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return "", nil, err
@@ -128,7 +137,7 @@ func (ts *tickets) issue(user, aud string, now time.Time) (string, []byte, error
 		}
 		delete(ts.m, oldest)
 	}
-	ts.m[ticketKey(t)] = &ticket{user: user, aud: aud, challenge: chal, expires: now.Add(ticketTTL)}
+	ts.m[ticketKey(t)] = &ticket{user: user, aud: aud, challenge: chal, expires: now.Add(ticketTTL), bind: bind}
 	return t, chal, nil
 }
 
@@ -190,10 +199,16 @@ func (s *issuer) mfaOptions(u user, chal []byte) map[string]any {
 
 // signToken mints the issuer's token.
 func (s *issuer) signToken(sub, aud string, roles, amr []string, extra map[string]string, now time.Time) (string, error) {
+	return s.signTokenAt(sub, aud, roles, amr, extra, now, now)
+}
+
+// signTokenAt is signToken for a login that happened at authTime (a code
+// redeemed after its login).
+func (s *issuer) signTokenAt(sub, aud string, roles, amr []string, extra map[string]string, now, authTime time.Time) (string, error) {
 	return auth.SignEdDSA(s.priv, s.kid, &auth.JWTClaims{
 		Sub: sub, Iss: s.cfg.IssuerURL, Aud: aud,
 		Iat: now.Unix(), Nbf: now.Unix(), Exp: now.Add(tokenLifetime).Unix(),
-		Roles: roles, Extra: extra, Amr: amr, AuthTime: now.Unix(),
+		Roles: roles, Extra: extra, Amr: amr, AuthTime: authTime.Unix(),
 	})
 }
 
@@ -253,73 +268,30 @@ func (s *issuer) loginMFA(w http.ResponseWriter, r *http.Request) {
 		failed("failed")
 		return
 	}
+	if tk.bind != "" {
+		// A ticket from the provider's login page belongs to that page's
+		// authorization request, not to a token handed to the caller.
+		failed("failed")
+		return
+	}
 	src := sourceAddr(r)
-	if locked, wait := s.lock.begin(tk.user, src); locked {
+	u, names, outcome, wait := s.keyStep(tk, req.Assertions, src, now)
+	switch outcome {
+	case keyLocked:
 		mfaTotal.WithLabelValues("locked").Inc()
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds()+0.999)))
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "temporarily_locked"})
 		return
-	}
-	s.mu.RLock()
-	u, known := s.users[tk.user]
-	s.mu.RUnlock()
-	if !known || !s.needsKey(u) {
+	case keyFailed:
 		failed("failed")
 		return
-	}
-	type good struct {
-		key   userKey
-		count uint32
-	}
-	var goods []good
-	seen := map[string]bool{}
-	for _, a := range req.Assertions {
-		id, err1 := b64(a.ID)
-		cd, err2 := b64(a.ClientDataJSON)
-		ad, err3 := b64(a.AuthenticatorData)
-		sig, err4 := b64(a.Signature)
-		if err := errors.Join(err1, err2, err3, err4); err != nil {
-			failed("failed")
-			return
-		}
-		var key *userKey
-		for i := range u.keys {
-			if string(u.keys[i].cred.ID) == string(id) {
-				key = &u.keys[i]
-			}
-		}
-		if key == nil || seen[string(id)] {
-			failed("failed")
-			return
-		}
-		seen[string(id)] = true
-		count, _, err := webauthn.VerifyAssertion(s.cfg.RP, key.cred, tk.challenge, cd, ad, sig)
-		if err != nil {
-			log.Warn().Str("service", serviceName).Str("user", u.name).Str("key", key.name).Str("source", src).Str("reason", err.Error()).Msg("security key assertion refused")
-			failed("failed")
-			return
-		}
-		goods = append(goods, good{key: *key, count: count})
-	}
-	if len(goods) < s.cfg.MFAMinKeys {
-		failed("failed")
+	case keyCounter:
+		failed("counter")
+		return
+	case keyServerError:
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "server_error"})
 		return
 	}
-	for _, g := range goods {
-		if err := s.mfa.advance(g.key.cred.ID, g.count, now); err != nil {
-			if errors.Is(err, errCounterRegressed) {
-				mfaCounterRegressed.Inc()
-				log.Error().Str("service", serviceName).Str("user", u.name).Str("key", g.key.name).Str("source", src).
-					Str("event", "auth.key_counter_regressed").Msg("security key counter went back: a cloned key or a replay; login refused")
-				failed("counter")
-				return
-			}
-			log.Error().Err(err).Str("service", serviceName).Msg("mfa state")
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "server_error"})
-			return
-		}
-	}
-	s.lock.success(tk.user, src)
 	tok, err := s.signToken(u.name, tk.aud, u.roles, []string{"pwd", "hwk"}, nil, now)
 	if err != nil {
 		log.Error().Err(err).Str("service", serviceName).Msg("sign token")
@@ -328,10 +300,86 @@ func (s *issuer) loginMFA(w http.ResponseWriter, r *http.Request) {
 	}
 	mfaTotal.WithLabelValues("ok").Inc()
 	tokensIssued.Inc()
+	log.Info().Str("service", serviceName).Str("user", u.name).Str("aud", tk.aud).Strs("keys", names).Str("source", src).Msg("token issued after a security key")
+	writeJSON(w, http.StatusOK, map[string]any{"access_token": tok, "token_type": "Bearer", "expires_in": int(tokenLifetime.Seconds())})
+}
+
+// keyOutcome is what the key step decided.
+type keyOutcome int
+
+const (
+	keyOK keyOutcome = iota
+	keyLocked
+	keyFailed
+	keyCounter
+	keyServerError
+)
+
+// keyStep checks one assertion from each of MFAMinKeys different enrolled
+// keys of the ticket's user against the ticket's challenge, under the
+// lockout. POST /login/mfa and the provider's page share it. On keyOK the
+// counters have advanced and the lockout pair is cleared; names are the
+// keys used.
+func (s *issuer) keyStep(tk ticket, as []assertionJSON, src string, now time.Time) (user, []string, keyOutcome, time.Duration) {
+	if locked, wait := s.lock.begin(tk.user, src); locked {
+		return user{}, nil, keyLocked, wait
+	}
+	s.mu.RLock()
+	u, known := s.users[tk.user]
+	s.mu.RUnlock()
+	if !known || !s.needsKey(u) {
+		return user{}, nil, keyFailed, 0
+	}
+	type good struct {
+		key   userKey
+		count uint32
+	}
+	var goods []good
+	seen := map[string]bool{}
+	for _, a := range as {
+		id, err1 := b64(a.ID)
+		cd, err2 := b64(a.ClientDataJSON)
+		ad, err3 := b64(a.AuthenticatorData)
+		sig, err4 := b64(a.Signature)
+		if err := errors.Join(err1, err2, err3, err4); err != nil {
+			return user{}, nil, keyFailed, 0
+		}
+		var key *userKey
+		for i := range u.keys {
+			if string(u.keys[i].cred.ID) == string(id) {
+				key = &u.keys[i]
+			}
+		}
+		if key == nil || seen[string(id)] {
+			return user{}, nil, keyFailed, 0
+		}
+		seen[string(id)] = true
+		count, _, err := webauthn.VerifyAssertion(s.cfg.RP, key.cred, tk.challenge, cd, ad, sig)
+		if err != nil {
+			log.Warn().Str("service", serviceName).Str("user", u.name).Str("key", key.name).Str("source", src).Str("reason", err.Error()).Msg("security key assertion refused")
+			return user{}, nil, keyFailed, 0
+		}
+		goods = append(goods, good{key: *key, count: count})
+	}
+	if len(goods) < s.cfg.MFAMinKeys {
+		return user{}, nil, keyFailed, 0
+	}
+	for _, g := range goods {
+		if err := s.mfa.advance(g.key.cred.ID, g.count, now); err != nil {
+			if errors.Is(err, errCounterRegressed) {
+				mfaCounterRegressed.Inc()
+				log.Error().Str("service", serviceName).Str("user", u.name).Str("key", g.key.name).Str("source", src).
+					Str("event", "auth.key_counter_regressed").Msg("security key counter went back: a cloned key or a replay; login refused")
+				return user{}, nil, keyCounter, 0
+			}
+			log.Error().Err(err).Str("service", serviceName).Msg("mfa state")
+			return user{}, nil, keyServerError, 0
+		}
+	}
+	s.lock.success(tk.user, src)
 	names := make([]string, 0, len(goods))
 	for _, g := range goods {
 		names = append(names, g.key.name)
 	}
-	log.Info().Str("service", serviceName).Str("user", u.name).Str("aud", tk.aud).Strs("keys", names).Str("source", src).Msg("token issued after a security key")
-	writeJSON(w, http.StatusOK, map[string]any{"access_token": tok, "token_type": "Bearer", "expires_in": int(tokenLifetime.Seconds())})
+	return u, names, keyOK, 0
 }
