@@ -47,6 +47,14 @@ const (
 	defaultUsersFile = "/etc/unheaded/auth/users.json"
 )
 
+// envOr is the environment variable k, or def when it is unset or empty.
+func envOr(k, def string) string {
+	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		return v
+	}
+	return def
+}
+
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
@@ -119,6 +127,7 @@ func runServer(args []string, stderr io.Writer) int {
 		StateDir:     os.Getenv("AUTH_STATE_DIR"),
 		MFAVerifiers: splitList(os.Getenv("AUTH_MFA_VERIFIERS")),
 		TrustDir:     os.Getenv("AUTH_TRUST_DIR"),
+		ClientsFile:  envOr("AUTH_CLIENTS_FILE", defaultClientsFile),
 	})
 	if err != nil {
 		log.Error().Err(err).Msg("refusing to start")
