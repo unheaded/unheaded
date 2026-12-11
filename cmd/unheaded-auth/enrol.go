@@ -248,13 +248,15 @@ func (s *issuer) enrolBegin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"enrol_ticket": t,
 		"public_key": map[string]any{
-			"rp":                     map[string]string{"id": s.cfg.RP.ID, "name": rpDisplayName},
-			"user":                   map[string]string{"id": base64.RawURLEncoding.EncodeToString(uid[:]), "name": u.name, "displayName": u.name},
-			"challenge":              base64.RawURLEncoding.EncodeToString(chal),
-			"pubKeyCredParams":       []map[string]any{{"type": "public-key", "alg": webauthn.AlgES256}, {"type": "public-key", "alg": webauthn.AlgEdDSA}},
-			"attestation":            "none",
-			"excludeCredentials":     exclude,
-			"authenticatorSelection": map[string]string{"userVerification": "discouraged", "residentKey": "discouraged"},
+			"rp":                 map[string]string{"id": s.cfg.RP.ID, "name": rpDisplayName},
+			"user":               map[string]string{"id": base64.RawURLEncoding.EncodeToString(uid[:]), "name": u.name, "displayName": u.name},
+			"challenge":          base64.RawURLEncoding.EncodeToString(chal),
+			"pubKeyCredParams":   []map[string]any{{"type": "public-key", "alg": webauthn.AlgES256}, {"type": "public-key", "alg": webauthn.AlgEdDSA}},
+			"attestation":        "none",
+			"excludeCredentials": exclude,
+			// "preferred": a key with a PIN is enrolled with it, so its entry
+			// says uv_required and every login asks for the PIN (ADR-157 Q4).
+			"authenticatorSelection": map[string]string{"userVerification": "preferred", "residentKey": "discouraged"},
 			"timeout":                mfaTimeoutMS,
 		},
 	})

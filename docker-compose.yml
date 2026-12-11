@@ -1359,6 +1359,14 @@ services:
     environment:
       AUTH_LOCKOUT_FILE: /etc/unheaded/host-auth/lockout.conf
       AUTH_STATE_DIR: /var/lib/unheaded/auth   # volume auth-state (ADR-157)
+      # ADR-157 settings, from .env (wiki/Security-Keys.md). Each empty value is
+      # the safe default: relying party demo.unheaded.org and its https origin,
+      # one key, admin needs a key. AUTH_MFA_ROLES=none is the off switch.
+      AUTH_WEBAUTHN_RP_ID: "${AUTH_WEBAUTHN_RP_ID:-}"
+      AUTH_WEBAUTHN_ORIGINS: "${AUTH_WEBAUTHN_ORIGINS:-}"
+      AUTH_MFA_ROLES: "${AUTH_MFA_ROLES:-}"
+      AUTH_MFA_MIN_KEYS: "${AUTH_MFA_MIN_KEYS:-}"
+      AUTH_MFA_VERIFIERS: "${AUTH_MFA_VERIFIERS:-}"
       GOMEMLIMIT: "217MiB"   # 85% of the memory limit (ADR-147, Developer D22)
       # S-IRON-GATE Phase 8 (FND-017): TLS 1.3, Strict hybrid ML-KEM, on every
       # listener and link; material from scripts/gen-dev-certs.sh (this

@@ -12,7 +12,7 @@ An administrator logs in with a password and then a security key (ADR-157). The 
 | State | `AUTH_STATE_DIR` (default `/var/lib/unheaded/auth`, 0700, the issuer's): `mfa-state.json` (each key's signature counter and last use) and `enrol-codes.json` (hashes only). Compose: volume `auth-state`. |
 | Keys themselves | In the users file, beside the password hash: credential id, public key, algorithm, whether the key verified its user, name, date. |
 
-To switch the second step off: `AUTH_MFA_ROLES=` (empty) and restart the issuer.
+To switch the second step off: `AUTH_MFA_ROLES=none` and recreate the issuer. Empty or unset is the default (`admin`), never off.
 
 ## Logging in
 

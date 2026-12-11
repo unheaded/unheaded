@@ -79,7 +79,8 @@ type issuerConfig struct {
 	// Clock is the time source (tests); nil means time.Now.
 	Clock func() time.Time
 	// MFARoles: a user holding one of these needs a security key after the
-	// password (AUTH_MFA_ROLES; default admin, ADR-157 Q1).
+	// password (AUTH_MFA_ROLES; default admin, ADR-157 Q1). Empty is the
+	// default; "none" (mfaRolesOff) switches the key step off.
 	MFARoles []string
 	// MFAMinKeys: how many different enrolled keys must sign
 	// (AUTH_MFA_MIN_KEYS, 1 to 8; default 1, ask 36b).
@@ -98,6 +99,10 @@ type issuerConfig struct {
 	// /etc/unheaded/trust.d); read only when MFAVerifiers is set.
 	TrustDir string
 }
+
+// mfaRolesOff, as the whole of AUTH_MFA_ROLES, means no role needs a key:
+// the lockout recovery of wiki/Security-Keys.md. It is not a role name.
+const mfaRolesOff = "none"
 
 // defaultRPID is the relying party ID unless AUTH_WEBAUTHN_RP_ID says
 // otherwise; changing it means enrolling every key again.
@@ -186,8 +191,14 @@ func newIssuer(cfg issuerConfig) (*issuer, error) {
 	if cfg.Clock == nil {
 		cfg.Clock = time.Now
 	}
-	if len(cfg.MFARoles) == 0 {
+	switch {
+	case len(cfg.MFARoles) == 0:
+		// Unset or empty is the default, never off: an empty value passed
+		// through by compose must not switch the key step off.
 		cfg.MFARoles = []string{"admin"}
+	case len(cfg.MFARoles) == 1 && cfg.MFARoles[0] == mfaRolesOff:
+		// The off switch, said on purpose: no role needs a key.
+		cfg.MFARoles = []string{}
 	}
 	for _, r := range cfg.MFARoles {
 		if !allowedRoles[r] {

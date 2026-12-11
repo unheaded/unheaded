@@ -135,7 +135,7 @@ func TestMFALogin(t *testing.T) {
 		t.Fatalf("boss first step: %d %v", code, out)
 	}
 	pk := out["public_key"].(map[string]any)
-	if pk["rpId"] != mfaRPID || pk["userVerification"] != "discouraged" || len(pk["allowCredentials"].([]any)) != 2 {
+	if pk["rpId"] != mfaRPID || pk["userVerification"] != "preferred" || len(pk["allowCredentials"].([]any)) != 2 {
 		t.Fatalf("options %v", pk)
 	}
 	ticket := out["ticket"].(string)

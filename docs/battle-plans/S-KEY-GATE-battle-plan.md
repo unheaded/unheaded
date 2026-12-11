@@ -381,7 +381,7 @@ A ticket is 256 random bits, kept only as its SHA-256 in a table of at most 10,0
 
 - [ ] **Step 185** [W] ~15m: `/home/govan/tmp/next.md`, a new first section: merged or not, the review's verdict, what is `[BLOCKED]`, the decisions of the table at the top for his review, how many commits are unsigned, and the checklist below copied in.
 - [ ] **Step 186** [STEVIE]: A name under the RP ID that reaches a front on the LAN (for example `kingdom.demo.unheaded.org` in Pi-hole's local DNS pointing at west), and a certificate for it that the browser trusts (the deployment CA imported into the browser, or a public certificate by DNS challenge for the name).
-- [ ] **Step 187** [STEVIE]: In the issuer's environment (`/etc/unheaded/compose.env`): `AUTH_WEBAUTHN_RP_ID=demo.unheaded.org`, `AUTH_WEBAUTHN_ORIGINS=https://<that name>:<port>` for each front, and leave `AUTH_MFA_ROLES` unset (default `admin`). To switch the second factor off again: `AUTH_MFA_ROLES=` (empty) and restart the issuer.
+- [ ] **Step 187** [STEVIE]: In the issuer's environment (`/etc/unheaded/compose.env`): `AUTH_WEBAUTHN_RP_ID=demo.unheaded.org`, `AUTH_WEBAUTHN_ORIGINS=https://<that name>:<port>` for each front, and leave `AUTH_MFA_ROLES` unset (default `admin`). To switch the second factor off again: `AUTH_MFA_ROLES=` (empty) and restart the issuer. (amended 2026-12-11, review F5: the off switch is `AUTH_MFA_ROLES=none`; empty is the default, admin. Compose passes the five ADR-157 keys from `.env` since the same day; recreate the issuer, a restart does not reread `.env`)
 - [ ] **Step 188** [STEVIE]: Rebuild and recreate the issuer and the fronts from develop (rollback tags first, as on 2026-12-07): `cd ~/tmp/unheaded && sudo docker compose build auth dashboard-backend kanban-app && sudo docker compose up -d --no-deps auth dashboard-backend kanban-app`; reinstall wiki-server and Tyrin (host units).
 - [ ] **Step 189** [STEVIE]: First key: `sudo docker exec unheaded-auth unheaded-auth user key enrol-code <you>`, log in at the front (password only: the page says a key is needed), open Security keys, add the YubiKey 5 with the code and its PIN. Second key: add the YubiKey 4 with a touch of the first.
 - [ ] **Step 190** [STEVIE]: The table of Phase 7 by hand with `AUTH_MFA_MIN_KEYS` 1 and then 2.
@@ -407,7 +407,7 @@ Every step checked, `[STUCK]`, `[BLOCKED]` or `[STEVIE]`; no dependency added; n
 
 **A4. A users file from before this plan fails to load.** That is a regression: Step 60's last case. Fix the parser; never ask an operator to edit the file by hand.
 
-**A5. Locked out of admin after deploying.** `AUTH_MFA_ROLES=` (empty) in the issuer's environment and a restart restores password-only login; or `unheaded-auth user mfa reset <user>` then enrol again. Both are host actions and both leave an audit line.
+**A5. Locked out of admin after deploying.** `AUTH_MFA_ROLES=` (empty) in the issuer's environment and a restart restores password-only login (amended 2026-12-11, review F5: `AUTH_MFA_ROLES=none` and a recreate); or `unheaded-auth user mfa reset <user>` then enrol again. Both are host actions and both leave an audit line.
 
 **A6. Context or usage runs out.** Commit verified work, write the step reached in `$S/progress.txt` and `next.md`. Resume at the first unchecked step after rerunning Step 13.
 

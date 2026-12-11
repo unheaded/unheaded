@@ -178,9 +178,12 @@ func (s *issuer) mfaOptions(u user, chal []byte) map[string]any {
 		"challenge":        base64.RawURLEncoding.EncodeToString(chal),
 		"rpId":             s.cfg.RP.ID,
 		"allowCredentials": allow,
-		// The YubiKey 4 cannot verify its user; each assertion is held to its
-		// own credential's uv_required (ADR-157 Q4).
-		"userVerification": "discouraged",
+		// "preferred": a key that can verify its user (the YubiKey 5) asks for
+		// its PIN; the YubiKey 4 cannot and answers without. Each assertion is
+		// then held to its own credential's uv_required (ADR-157 Q4).
+		// "discouraged" would never ask, and a key enrolled with UV could not
+		// log in at all.
+		"userVerification": "preferred",
 		"timeout":          mfaTimeoutMS,
 	}
 }
