@@ -189,10 +189,7 @@ func (b *BFF) loginCookieName() string {
 // navigation from the issuer's origin and a Strict cookie would not come
 // with it.
 func (b *BFF) setLoginCookie(w http.ResponseWriter, v string, maxAge int) {
-	http.SetCookie(w, &http.Cookie{
-		Name: b.loginCookieName(), Value: v, Path: "/", MaxAge: maxAge,
-		HttpOnly: true, Secure: !b.cfg.DevPlaintext, SameSite: http.SameSiteLaxMode,
-	})
+	b.writeCookie(w, b.loginCookieName(), v, maxAge, http.SameSiteLaxMode)
 }
 
 // safeReturn keeps a return path on this front's own origin: a path that
@@ -252,7 +249,7 @@ func callbackRefused(w http.ResponseWriter, status int, msg string) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	_, _ = io.WriteString(w, msg+"\n") // #nosec G104 -- status committed; a failed write means the client left
+	_, _ = io.WriteString(w, msg+"\n")
 }
 
 // callback is GET /auth/callback?code&state.

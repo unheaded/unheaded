@@ -24,11 +24,12 @@ import (
 
 // CodeFlow is the provider half of a test issuer.
 type CodeFlow struct {
-	is       *Issuer
-	fronts   *auth.EdDSAVerifier
-	user     atomic.Value // string
-	amr      atomic.Value // []string
-	errParam atomic.Value // string: answer /authorize with error=this
+	is        *Issuer
+	fronts    *auth.EdDSAVerifier
+	redirects map[string]string // registered redirect URIs, as the issuer's clients file has them
+	user      atomic.Value      // string
+	amr       atomic.Value      // []string
+	errParam  atomic.Value      // string: answer /authorize with error=this
 	// Authorizes and Redeems count /authorize and good /token calls.
 	Authorizes atomic.Int64
 	Redeems    atomic.Int64
@@ -54,7 +55,7 @@ func (is *Issuer) EnableCodeFlow(t testing.TB, trustDir string, fronts ...string
 	if err != nil {
 		t.Fatal(err)
 	}
-	cf := &CodeFlow{is: is, fronts: v}
+	cf := &CodeFlow{is: is, fronts: v, redirects: map[string]string{}}
 	cf.user.Store("")
 	cf.amr.Store([]string{"pwd"})
 	cf.errParam.Store("")
@@ -63,6 +64,14 @@ func (is *Issuer) EnableCodeFlow(t testing.TB, trustDir string, fronts ...string
 	is.grants = map[string]*grant{}
 	is.mu.Unlock()
 	return cf
+}
+
+// AllowRedirect registers a front's redirect URI; /authorize refuses any
+// other, as the issuer's clients file does. Call it before the first login.
+func (cf *CodeFlow) AllowRedirect(uri string) {
+	cf.is.mu.Lock()
+	cf.redirects[uri] = uri
+	cf.is.mu.Unlock()
 }
 
 // LogIn makes /authorize answer with a code for user, with amr.
@@ -88,8 +97,11 @@ func (is *Issuer) authorize(w http.ResponseWriter, r *http.Request) {
 	cf.Authorizes.Add(1)
 	q := r.URL.Query()
 	cf.LastAuthorize.Store(q)
-	redirect, state := q.Get("redirect_uri"), q.Get("state")
-	if q.Get("response_type") != "code" || q.Get("code_challenge_method") != "S256" || q.Get("code_challenge") == "" || state == "" || redirect == "" {
+	is.mu.Lock()
+	redirect, registered := cf.redirects[q.Get("redirect_uri")]
+	is.mu.Unlock()
+	state := q.Get("state")
+	if !registered || q.Get("response_type") != "code" || q.Get("code_challenge_method") != "S256" || q.Get("code_challenge") == "" || state == "" {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}

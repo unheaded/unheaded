@@ -102,7 +102,7 @@ type page struct {
 
 func get(t *testing.T, c *http.Client, u string) page {
 	t.Helper()
-	resp, err := c.Get(u) // #nosec G107 -- test server URL
+	resp, err := c.Get(u)
 	if err != nil {
 		t.Fatal(err)
 	}

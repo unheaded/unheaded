@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -486,7 +487,14 @@ func LoadClientKey(path string) (crypto.Signer, error) {
 }
 
 func readPrivate(path string, limit int64) ([]byte, error) {
-	f, err := os.Open(path) // #nosec G304 -- an operator's path from the providers file
+	// Opened inside its own directory (os.Root): a symlink cannot lead
+	// out of it.
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	f, err := root.Open(filepath.Base(path))
 	if err != nil {
 		return nil, err
 	}

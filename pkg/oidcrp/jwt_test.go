@@ -110,7 +110,7 @@ func TestKeyMustMatchTheAlgorithm(t *testing.T) {
 
 func TestShortRSAKeyRefused(t *testing.T) {
 	f := fakeidp.New(t, clientID, "https://k.example/cb")
-	small, err := rsa.GenerateKey(rand.Reader, 1024) // #nosec G403 -- the short key the test must see refused
+	small, err := rsa.GenerateKey(rand.Reader, 1024)
 	if err != nil {
 		t.Fatal(err)
 	}

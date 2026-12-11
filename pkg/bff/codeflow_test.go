@@ -37,6 +37,7 @@ func newCodeApp(t *testing.T, mod func(*bff.Config)) *codeApp {
 	fx := authtest.New(t, "unheaded-auth", svc, "kanban-app")
 	is := bfftest.NewIssuer(t, "unheaded", svc)
 	cf := is.EnableCodeFlow(t, fx.Trust, svc, "kanban-app")
+	cf.AllowRedirect(frontCB)
 	clk := &clock{t: time.Now()}
 	cfg := bff.Config{ServiceName: svc, IssuerURL: is.URL, Now: clk.Now, Flow: bff.FlowCode, RedirectURI: frontCB, Minter: fx.Minter(svc)}
 	if mod != nil {
@@ -346,6 +347,7 @@ func TestCodeFlowFromEnv(t *testing.T) {
 	fx := authtest.New(t, "unheaded-auth", svc)
 	is := bfftest.NewIssuer(t, "unheaded", svc)
 	cf := is.EnableCodeFlow(t, fx.Trust, svc)
+	cf.AllowRedirect(frontCB)
 	is.AddUser(t, "dev", "operator")
 	cf.LogIn("dev")
 	t.Setenv("AUTH_ISSUER_URL", is.URL)

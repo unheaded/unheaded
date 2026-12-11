@@ -110,10 +110,11 @@ type IDP struct {
 	// LastAuthorize is the last /authorize query.
 	LastAuthorize atomic.Value // url.Values
 
-	srv *httptest.Server
-	rsa *rsa.PrivateKey
-	ec  *ecdsa.PrivateKey
-	ed  ed25519.PrivateKey
+	srv  *httptest.Server
+	stop chan struct{} // closed at cleanup: a stalled handler returns
+	rsa  *rsa.PrivateKey
+	ec   *ecdsa.PrivateKey
+	ed   ed25519.PrivateKey
 
 	mu     sync.Mutex
 	sw     Switches
@@ -149,7 +150,9 @@ func New(t testing.TB, clientID, redirectURI string) *IDP {
 	mux.HandleFunc("GET /authorize", f.authorize)
 	mux.HandleFunc("POST /token", f.token)
 	f.srv = httptest.NewTLSServer(mux)
+	f.stop = make(chan struct{})
 	t.Cleanup(f.srv.Close)
+	t.Cleanup(func() { close(f.stop) }) // runs first: cleanups are last in, first out
 	f.URL = f.srv.URL
 	f.CAPEM = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: f.srv.Certificate().Raw})
 	return f
@@ -274,7 +277,9 @@ func (f *IDP) Callback(t testing.TB, authURL string) url.Values {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
+	if err := resp.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if resp.StatusCode != http.StatusFound {
 		t.Fatalf("fake /authorize = %d", resp.StatusCode)
 	}
@@ -317,6 +322,8 @@ func (f *IDP) token(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-time.After(sw.Stall):
 		case <-r.Context().Done():
+			return
+		case <-f.stop:
 			return
 		}
 	}
@@ -443,7 +450,7 @@ func (f *IDP) sign(alg string, sw Switches, claims map[string]any) (string, erro
 	case alg == "HS256":
 		der, _ := x509.MarshalPKIXPublicKey(&f.rsa.PublicKey)
 		m := hmac.New(sha256.New, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
-		m.Write([]byte(signed))
+		_, _ = m.Write([]byte(signed))
 		sig = m.Sum(nil)
 	case alg == "none":
 		sig = []byte{0}

@@ -242,6 +242,7 @@ func (s *issuer) authorize(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *issuer) setAuthzCookie(w http.ResponseWriter, v string, maxAge int) {
+	// #nosec G124 -- HttpOnly and SameSite=Lax always; Secure unless -dev-plaintext, the documented mode for a stack without TLS (ADR-103)
 	http.SetCookie(w, &http.Cookie{
 		Name: s.authzCookie(), Value: v, Path: "/", MaxAge: maxAge,
 		HttpOnly: true, Secure: !s.cfg.DevPlaintext, SameSite: http.SameSiteLaxMode,
@@ -541,5 +542,5 @@ func (s *issuer) pageStatic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", ctype)
-	_, _ = w.Write(b) // #nosec G104 -- status committed; a failed write means the client left
+	_, _ = w.Write(b)
 }

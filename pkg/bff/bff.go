@@ -672,7 +672,14 @@ func (b *BFF) setSessionCookie(w http.ResponseWriter, value string, maxAge int) 
 // setCookie writes one of this front's cookies (the session's, and the
 // pending security key step's): HttpOnly, SameSite=Strict and Path=/ always.
 func (b *BFF) setCookie(w http.ResponseWriter, name, value string, maxAge int) {
-	// #nosec G124 -- HttpOnly and SameSite=Strict always; Secure unless AUTH_BFF_DEV_PLAINTEXT, the documented mode for a stack without TLS (ADR-103)
+	b.writeCookie(w, name, value, maxAge, http.SameSiteStrictMode)
+}
+
+// writeCookie is the one place a cookie is built: HttpOnly and Path=/
+// always, SameSite as asked (Strict, or Lax for the code flow's login
+// cookie, which must come back with the issuer's redirect).
+func (b *BFF) writeCookie(w http.ResponseWriter, name, value string, maxAge int, same http.SameSite) {
+	// #nosec G124 -- HttpOnly and SameSite always; Secure unless AUTH_BFF_DEV_PLAINTEXT, the documented mode for a stack without TLS (ADR-103)
 	http.SetCookie(w, &http.Cookie{
 		Name:     name,
 		Value:    value,
@@ -680,7 +687,7 @@ func (b *BFF) setCookie(w http.ResponseWriter, name, value string, maxAge int) {
 		MaxAge:   maxAge,
 		HttpOnly: true,
 		Secure:   !b.cfg.DevPlaintext,
-		SameSite: http.SameSiteStrictMode,
+		SameSite: same,
 	})
 }
 
