@@ -105,7 +105,7 @@ func newFedRigWithConfig(t *testing.T, policy map[string]string, mod func(*issue
 			t.Fatal(err)
 		}
 		body.WriteString("  - id: " + id + "\n    label: The " + id + " provider\n    issuer: " + f.URL + "\n    client_id: kingdom-" + id +
-			"\n    client_secret_file: " + sec + "\n    pinned_ca: " + ca + "\n    allow_private: true\n" + policy[id])
+			"\n    client_secret_file: " + sec + "\n    pinned_ca: " + ca + "\n    allow_private: true\n" + strings.ReplaceAll(policy[id], "{URL}", f.URL))
 	}
 	pf := filepath.Join(dir, "providers.yaml")
 	if err := os.WriteFile(pf, []byte(body.String()), 0o600); err != nil {

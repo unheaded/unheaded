@@ -73,6 +73,10 @@ type providerEntry struct {
 	ClientSecretFile string            `yaml:"client_secret_file"`
 	PrivateKeyFile   string            `yaml:"private_key_file"`
 	ClientKeyID      string            `yaml:"client_key_id"`
+	AuthorizeURL     string            `yaml:"authorize_url"`
+	TokenURL         string            `yaml:"token_url"`
+	UserURL          string            `yaml:"user_url"`
+	IDPath           string            `yaml:"id_path"`
 	RedirectURI      string            `yaml:"redirect_uri"`
 	Scopes           []string          `yaml:"scopes"`
 	PinnedCA         string            `yaml:"pinned_ca"`
@@ -232,10 +236,39 @@ func checkProvider(e providerEntry, issuerURL string, publicSignin bool) (*fedPr
 	if slices.Contains(reservedProviderIDs, e.ID) {
 		return nil, fmt.Errorf("id %q is reserved", e.ID)
 	}
+	var oauth *oidcrp.OAuthEndpoints
 	switch e.Kind {
 	case "", "oidc":
+		if e.AuthorizeURL != "" || e.TokenURL != "" || e.UserURL != "" || e.IDPath != "" {
+			return nil, errors.New("authorize_url, token_url, user_url and id_path are for an OAuth-only kind; an OIDC provider's come from its discovery")
+		}
+	case "github", "discord":
+		// OAuth-only (ADR-158 2a): public sign-in only, checked below.
+		preset, _ := oidcrp.OAuthPreset(e.Kind)
+		for _, o := range []struct {
+			v   string
+			dst *string
+		}{{e.AuthorizeURL, &preset.AuthorizeURL}, {e.TokenURL, &preset.TokenURL}, {e.UserURL, &preset.UserURL}, {e.IDPath, &preset.IDPath}} {
+			if o.v != "" {
+				*o.dst = o.v
+			}
+		}
+		for _, u := range []string{preset.AuthorizeURL, preset.TokenURL, preset.UserURL} {
+			if _, err := oidcrp.CheckURL(u); err != nil {
+				return nil, fmt.Errorf("an OAuth endpoint: %w", err)
+			}
+		}
+		if preset.IDPath != "id" && preset.IDPath != "data.id" {
+			return nil, fmt.Errorf("id_path %q: id or data.id", preset.IDPath)
+		}
+		oauth = &preset
+	case "x":
+		return nil, errors.New("kind x stays off until X's free access is confirmed to cover /2/users/me (ADR-158 2a; S-FEDERATE Phase 12)")
 	default:
-		return nil, fmt.Errorf("kind %q: only oidc in this release", e.Kind)
+		return nil, fmt.Errorf("kind %q: oidc, github or discord", e.Kind)
+	}
+	if oauth != nil && e.Issuer == "" {
+		e.Issuer = oauth.AuthorizeURL
 	}
 	iu, err := oidcrp.CheckURL(e.Issuer)
 	if err != nil {
@@ -251,7 +284,11 @@ func checkProvider(e providerEntry, issuerURL string, publicSignin bool) (*fedPr
 	if e.RedirectURI != "" && e.RedirectURI != want {
 		return nil, fmt.Errorf("redirect_uri %q: it is %q, the issuer's own callback for this provider", e.RedirectURI, want)
 	}
-	p := &fedProvider{ID: e.ID, Label: e.Label, Kind: "oidc", JIT: e.JIT, Admit: e.Admit, DefaultRole: e.DefaultRole,
+	kind := e.Kind
+	if kind == "" {
+		kind = "oidc"
+	}
+	p := &fedProvider{ID: e.ID, Label: e.Label, Kind: kind, JIT: e.JIT, Admit: e.Admit, DefaultRole: e.DefaultRole,
 		MaxNewPerHour: e.MaxNewPerHour, MaxUsers: e.MaxUsers, Roles: map[string]string{}}
 	if p.Label == "" {
 		p.Label = e.ID
@@ -260,7 +297,7 @@ func checkProvider(e providerEntry, issuerURL string, publicSignin bool) (*fedPr
 		return nil, errors.New("label: at most 64 bytes")
 	}
 	p.rp = oidcrp.ProviderConfig{ID: e.ID, Issuer: e.Issuer, ClientID: e.ClientID, RedirectURI: want, Scopes: e.Scopes,
-		ClientKeyID: e.ClientKeyID, AllowPrivate: e.AllowPrivate}
+		ClientKeyID: e.ClientKeyID, AllowPrivate: e.AllowPrivate, OAuth: oauth}
 	if e.ClientSecretFile != "" {
 		if p.rp.ClientSecret, err = oidcrp.ReadSecretFile(e.ClientSecretFile); err != nil {
 			return nil, fmt.Errorf("client_secret_file: %w", err)
@@ -362,13 +399,21 @@ func checkProvider(e providerEntry, issuerURL string, publicSignin bool) (*fedPr
 				return nil, fmt.Errorf("a public provider asks for openid and profile only, not %q", s)
 			}
 		}
-		p.rp.Scopes = []string{"profile"}
+		if oauth == nil {
+			p.rp.Scopes = []string{"profile"}
+		}
 		p.PublicExpire = defaultPublicExpire
 		if e.PublicMode.ExpireAfter != "" {
 			if p.PublicExpire, err = parseDays(e.PublicMode.ExpireAfter); err != nil {
 				return nil, fmt.Errorf("public.expire_after: %w", err)
 			}
 		}
+	}
+	if oauth != nil && !p.Public {
+		return nil, errors.New("an OAuth-only provider (no signed token) is for public sign-in only: public_signin: true and admit.public: true")
+	}
+	if oauth != nil && (p.JIT || len(e.Admit.Tenants)+len(e.Admit.Groups)+len(e.Admit.EmailDomains) > 0) {
+		return nil, errors.New("an OAuth-only provider has no tenants, groups or verified e-mail to admit by")
 	}
 	return p, nil
 }

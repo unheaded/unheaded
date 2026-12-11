@@ -72,6 +72,9 @@ type ProviderConfig struct {
 	PinnedCAPEM  []byte
 	AllowPrivate bool
 	Timeout      time.Duration
+	// OAuth, when set, makes this an OAuth-only provider (oauthonly.go):
+	// no discovery, no ID token; Issuer may be empty.
+	OAuth *OAuthEndpoints
 }
 
 // Identity is who the provider says logged in. The person is (Issuer,
@@ -139,7 +142,15 @@ func New(cfgs []ProviderConfig, o Options) (*RP, error) {
 		if _, dup := rp.providers[c.ID]; dup {
 			return nil, fmt.Errorf("oidcrp: provider %q twice", c.ID)
 		}
-		if _, err := CheckURL(c.Issuer); err != nil {
+		if c.OAuth != nil {
+			if err := checkOAuth(c.OAuth); err != nil {
+				return nil, fmt.Errorf("oidcrp: provider %q: %w", c.ID, err)
+			}
+			if c.Issuer == "" {
+				u, _ := url.Parse(c.OAuth.AuthorizeURL)
+				c.Issuer = u.Scheme + "://" + u.Host
+			}
+		} else if _, err := CheckURL(c.Issuer); err != nil {
 			return nil, fmt.Errorf("oidcrp: provider %q issuer: %w", c.ID, err)
 		}
 		if err := checkRedirect(c.RedirectURI); err != nil {
@@ -221,6 +232,13 @@ func (rp *RP) AuthorizationOrigin(id string) string {
 func (p *provider) metadata(ctx context.Context, now time.Time) (*Metadata, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if o := p.cfg.OAuth; o != nil {
+		// No discovery: the preset's or the providers file's endpoints.
+		if p.meta == nil {
+			p.meta = &Metadata{Issuer: p.cfg.Issuer, AuthorizationEndpoint: o.AuthorizeURL, TokenEndpoint: o.TokenURL}
+		}
+		return p.meta, nil
+	}
 	if p.meta != nil && now.Sub(p.metaAt) < metadataTTL {
 		return p.meta, nil
 	}
@@ -302,6 +320,9 @@ func (rp *RP) Begin(ctx context.Context, id string) (string, string, error) {
 			scopes = append(scopes, s)
 		}
 	}
+	if p.cfg.OAuth != nil {
+		scopes = p.cfg.OAuth.Scopes
+	}
 	sum := sha256.Sum256([]byte(verifier))
 	q := url.Values{
 		"response_type":         {"code"},
@@ -309,9 +330,11 @@ func (rp *RP) Begin(ctx context.Context, id string) (string, string, error) {
 		"redirect_uri":          {p.cfg.RedirectURI},
 		"scope":                 {strings.Join(scopes, " ")},
 		"state":                 {state},
-		"nonce":                 {nonce},
 		"code_challenge":        {base64.RawURLEncoding.EncodeToString(sum[:])},
 		"code_challenge_method": {"S256"},
+	}
+	if p.cfg.OAuth == nil {
+		q.Set("nonce", nonce)
 	}
 	sep := "?"
 	if strings.Contains(m.AuthorizationEndpoint, "?") {
@@ -369,6 +392,9 @@ func (rp *RP) Finish(ctx context.Context, id string, q url.Values, handle string
 	if len(q["code"]) != 1 || q.Get("code") == "" || len(q.Get("code")) > 2048 {
 		return nil, ErrToken
 	}
+	if p.cfg.OAuth != nil {
+		return rp.finishOAuth(ctx, p, m, q.Get("code"), st.verifier)
+	}
 	idTok, access, err := rp.redeem(ctx, p, m, q.Get("code"), st.verifier, now)
 	if err != nil {
 		return nil, err
@@ -392,8 +418,40 @@ func (rp *RP) Finish(ctx context.Context, id string, q url.Values, handle string
 	return id2, nil
 }
 
+// redeemAccess is redeem for an OAuth-only provider: an access token, no
+// ID token.
+func (rp *RP) redeemAccess(ctx context.Context, p *provider, m *Metadata, code, verifier string) (string, error) {
+	body, err := rp.tokenCall(ctx, p, m, code, verifier, rp.now())
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		AccessToken string `json:"access_token"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil || out.AccessToken == "" || len(out.AccessToken) > 4096 {
+		return "", fmt.Errorf("%w: no access_token", ErrToken)
+	}
+	return out.AccessToken, nil
+}
+
 // redeem posts the code to the provider's token endpoint.
 func (rp *RP) redeem(ctx context.Context, p *provider, m *Metadata, code, verifier string, now time.Time) (string, string, error) {
+	body, err := rp.tokenCall(ctx, p, m, code, verifier, now)
+	if err != nil {
+		return "", "", err
+	}
+	var out struct {
+		IDToken     string `json:"id_token"`
+		AccessToken string `json:"access_token"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil || out.IDToken == "" {
+		return "", "", fmt.Errorf("%w: no id_token", ErrToken)
+	}
+	return out.IDToken, out.AccessToken, nil
+}
+
+// tokenCall posts the code to the token endpoint and returns its answer.
+func (rp *RP) tokenCall(ctx context.Context, p *provider, m *Metadata, code, verifier string, now time.Time) ([]byte, error) {
 	form := url.Values{
 		"grant_type":    {"authorization_code"},
 		"code":          {code},
@@ -404,14 +462,14 @@ func (rp *RP) redeem(ctx context.Context, p *provider, m *Metadata, code, verifi
 	if p.cfg.ClientKey != nil {
 		a, err := clientAssertion(p.cfg, m.TokenEndpoint, now)
 		if err != nil {
-			return "", "", err
+			return nil, err
 		}
 		form.Set("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer")
 		form.Set("client_assertion", a)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.TokenEndpoint, strings.NewReader(form.Encode()))
 	if err != nil {
-		return "", "", err
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
@@ -421,16 +479,9 @@ func (rp *RP) redeem(ctx context.Context, p *provider, m *Metadata, code, verifi
 	}
 	body, err := p.f.do(req, maxTokenReply)
 	if err != nil {
-		return "", "", fmt.Errorf("%w: %v", ErrToken, err)
+		return nil, fmt.Errorf("%w: %v", ErrToken, err)
 	}
-	var out struct {
-		IDToken     string `json:"id_token"`
-		AccessToken string `json:"access_token"`
-	}
-	if err := json.Unmarshal(body, &out); err != nil || out.IDToken == "" {
-		return "", "", fmt.Errorf("%w: no id_token", ErrToken)
-	}
-	return out.IDToken, out.AccessToken, nil
+	return body, nil
 }
 
 // assertionAlg is the JWS algorithm of a client key.

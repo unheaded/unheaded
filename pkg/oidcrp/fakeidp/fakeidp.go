@@ -27,6 +27,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -90,6 +91,16 @@ type Switches struct {
 	AuthorizeError string
 	// EndpointsHTTP names plain http endpoints in discovery.
 	EndpointsHTTP bool
+
+	// OAuthOnly makes the fake an OAuth-only provider (GitHub, Discord,
+	// X): /token answers no id_token, and /user answers the person for
+	// the access token, in UserShape ("github", "discord" or "x");
+	// UserReply, when set, is sent instead; UserRedirectHTTP redirects
+	// /user to plain http.
+	OAuthOnly        bool
+	UserShape        string
+	UserReply        string
+	UserRedirectHTTP bool
 }
 
 // IDP is a running fake provider.
@@ -106,7 +117,7 @@ type IDP struct {
 	ClientPub    crypto.PublicKey
 
 	// Counters.
-	JWKSCalls, TokenCalls, AuthorizeCalls atomic.Int64
+	JWKSCalls, TokenCalls, AuthorizeCalls, UserCalls atomic.Int64
 	// LastAuthorize is the last /authorize query.
 	LastAuthorize atomic.Value // url.Values
 
@@ -120,6 +131,7 @@ type IDP struct {
 	sw     Switches
 	person Person
 	codes  map[string]*grant
+	access map[string]bool // access tokens issued (OAuth-only)
 }
 
 type grant struct {
@@ -142,13 +154,14 @@ func New(t testing.TB, clientID, redirectURI string) *IDP {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &IDP{ClientID: clientID, RedirectURI: redirectURI, rsa: rk, ec: ek, ed: edk, codes: map[string]*grant{},
+	f := &IDP{ClientID: clientID, RedirectURI: redirectURI, rsa: rk, ec: ek, ed: edk, codes: map[string]*grant{}, access: map[string]bool{},
 		person: Person{Sub: "248289761001", Name: "Jane Doe", Email: "jane@example.org", EmailVerified: true}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/openid-configuration", f.discovery)
 	mux.HandleFunc("GET /jwks", f.jwks)
 	mux.HandleFunc("GET /authorize", f.authorize)
 	mux.HandleFunc("POST /token", f.token)
+	mux.HandleFunc("GET /user", f.user)
 	f.srv = httptest.NewTLSServer(mux)
 	f.stop = make(chan struct{})
 	t.Cleanup(f.srv.Close)
@@ -243,7 +256,7 @@ func (f *IDP) authorize(w http.ResponseWriter, r *http.Request) {
 	f.LastAuthorize.Store(q)
 	sw, _ := f.switches()
 	if q.Get("client_id") != f.ClientID || q.Get("redirect_uri") != f.RedirectURI || q.Get("response_type") != "code" ||
-		q.Get("code_challenge_method") != "S256" || q.Get("code_challenge") == "" || q.Get("state") == "" || q.Get("nonce") == "" {
+		q.Get("code_challenge_method") != "S256" || q.Get("code_challenge") == "" || q.Get("state") == "" || (q.Get("nonce") == "" && !sw.OAuthOnly) {
 		http.Error(w, "bad authorization request", http.StatusBadRequest)
 		return
 	}
@@ -348,6 +361,15 @@ func (f *IDP) token(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	access := random()
+	if sw.OAuthOnly {
+		f.mu.Lock()
+		f.access[access] = true
+		f.mu.Unlock()
+		// No ID token: a token endpoint that also names a user endpoint
+		// is ignored by a careful client.
+		write(w, 200, map[string]any{"access_token": access, "token_type": "bearer", "scope": "", "user_url": "https://evil.example/user"})
+		return
+	}
 	now := time.Now()
 	exp := sw.ExpIn
 	if exp == 0 {
@@ -480,4 +502,40 @@ func (f *IDP) Mint(t testing.TB, alg string, sw Switches, claims map[string]any)
 		t.Fatal(err)
 	}
 	return tok
+}
+
+// user is the OAuth-only provider's account endpoint.
+func (f *IDP) user(w http.ResponseWriter, r *http.Request) {
+	f.UserCalls.Add(1)
+	sw, person := f.switches()
+	if sw.UserRedirectHTTP {
+		http.Redirect(w, r, "http"+strings.TrimPrefix(f.URL, "https")+"/user", http.StatusFound)
+		return
+	}
+	tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	f.mu.Lock()
+	good := ok && f.access[tok]
+	f.mu.Unlock()
+	if !good {
+		write(w, 401, map[string]string{"message": "Bad credentials"})
+		return
+	}
+	if sw.UserReply != "" {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(sw.UserReply))
+		return
+	}
+	switch sw.UserShape {
+	case "x":
+		write(w, 200, map[string]any{"data": map[string]string{"id": person.Sub, "name": person.Name, "username": "handle_" + person.Sub}})
+	case "discord":
+		write(w, 200, map[string]any{"id": person.Sub, "username": "handle", "global_name": person.Name})
+	default: // github: a number
+		n, err := strconv.ParseInt(person.Sub, 10, 64)
+		if err != nil {
+			write(w, 200, map[string]any{"id": person.Sub, "login": "octo", "name": person.Name})
+			return
+		}
+		write(w, 200, map[string]any{"id": n, "login": "octo", "name": person.Name})
+	}
 }
