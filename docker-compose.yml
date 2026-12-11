@@ -646,6 +646,10 @@ services:
       options: { max-size: "10m", max-file: "3" }
     image: grafana/grafana:11.5.10@sha256:4d1b2146de6488324c4e880be2028620259c414406e36a9ac2160485f8fd3259
     container_name: unheaded-grafana
+    # Reaps the health check's orphans: busybox wget forks ssl_client for
+    # https and exits first, so Grafana (PID 1) inherited one zombie per
+    # check (235 in an hour, 2026-12-11).
+    init: true
     user: "16701:16701"   # pkg/uids; state on tmpfs (it had no volume: dashboards come from provisioning)
     read_only: true
     security_opt:
