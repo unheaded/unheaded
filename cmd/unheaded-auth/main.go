@@ -117,6 +117,8 @@ func runServer(args []string, stderr io.Writer) int {
 		MFAMinKeys:   minKeys,
 		RP:           webauthn.RelyingParty{ID: os.Getenv("AUTH_WEBAUTHN_RP_ID"), Origins: splitList(os.Getenv("AUTH_WEBAUTHN_ORIGINS"))},
 		StateDir:     os.Getenv("AUTH_STATE_DIR"),
+		MFAVerifiers: splitList(os.Getenv("AUTH_MFA_VERIFIERS")),
+		TrustDir:     os.Getenv("AUTH_TRUST_DIR"),
 	})
 	if err != nil {
 		log.Error().Err(err).Msg("refusing to start")

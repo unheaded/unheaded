@@ -91,11 +91,20 @@ type issuerConfig struct {
 	// StateDir is AUTH_STATE_DIR: the keys' counters and the enrolment
 	// codes (default /var/lib/unheaded/auth).
 	StateDir string
+	// MFAVerifiers names the services that may ask for a user's key touch
+	// for one action (AUTH_MFA_VERIFIERS; mfa_assert.go). Empty: none.
+	MFAVerifiers []string
+	// TrustDir holds those services' public keys (AUTH_TRUST_DIR, default
+	// /etc/unheaded/trust.d); read only when MFAVerifiers is set.
+	TrustDir string
 }
 
 // defaultRPID is the relying party ID unless AUTH_WEBAUTHN_RP_ID says
 // otherwise; changing it means enrolling every key again.
 const defaultRPID = "demo.unheaded.org"
+
+// defaultTrustDir holds the service keys the issuer trusts (AUTH_TRUST_DIR).
+const defaultTrustDir = "/etc/unheaded/trust.d"
 
 // issuer is the built-in OIDC-shaped issuer (ADR-103 §3): password login,
 // EdDSA access tokens, JWKS and discovery.
@@ -109,6 +118,8 @@ type issuer struct {
 	tickets   *tickets
 	enrols    *enrolments
 	mfa       *mfaState
+	asserts   *openAsserts
+	svc       *auth.EdDSAVerifier // service callers of mfa_assert.go; nil: none
 
 	resetMu   sync.Mutex
 	resetSeen map[string]time.Time // mfa_reset_at per user at the last load
@@ -217,6 +228,21 @@ func newIssuer(cfg issuerConfig) (*issuer, error) {
 		tickets:   newTickets(),
 		enrols:    newEnrolments(),
 		mfa:       st,
+		asserts:   newOpenAsserts(),
+	}
+	if len(cfg.MFAVerifiers) > 0 {
+		dir := cfg.TrustDir
+		if dir == "" {
+			dir = defaultTrustDir
+		}
+		td, err := auth.NewTrustDir(dir)
+		if err != nil {
+			return nil, fmt.Errorf("AUTH_MFA_VERIFIERS needs the callers' keys: %w", err)
+		}
+		s.svc, err = auth.NewEdDSAVerifier(auth.EdDSAVerifierConfig{Trust: td, Issuer: auth.EdDSAServiceIssuer, Audience: serviceName, AllowCallers: cfg.MFAVerifiers})
+		if err != nil {
+			return nil, err
+		}
 	}
 	if err := s.ReloadUsers(); err != nil {
 		return nil, err
@@ -294,6 +320,8 @@ func (s *issuer) Handler() http.Handler {
 	mux.HandleFunc("POST /login/mfa", s.loginMFA)
 	mux.HandleFunc("POST /mfa/enrol/begin", s.enrolBegin)
 	mux.HandleFunc("POST /mfa/enrol/finish", s.enrolFinish)
+	mux.HandleFunc("POST /mfa/assert/begin", s.assertBegin)
+	mux.HandleFunc("POST /mfa/assert/verify", s.assertVerify)
 
 	m := httputil.NewServiceMetrics(serviceName)
 	return securityHeaders(m.Instrument(mux, s.requireTLS(mux)))
