@@ -5,7 +5,6 @@ package main
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -274,10 +273,8 @@ func (s *issuer) fedCallback(w http.ResponseWriter, r *http.Request) {
 		s.refuseFed(w, r, id, "", "expired", http.StatusBadRequest, "This sign-in has expired. Go back to the application and sign in again.")
 		return
 	}
-	if subtle.ConstantTimeCompare([]byte(st.provider), []byte(id)) != 1 {
-		s.refuseFed(w, r, id, "", "mixup", http.StatusBadRequest, "This answer belongs to another sign-in. Go back to the application and sign in again.")
-		return
-	}
+	// A state begun at another provider is refused by Finish (ErrMixUp),
+	// which finishes for the provider in this URL, never the state's.
 	// The browser that opened the authorization request: its CSRF cookie
 	// comes with this top-level GET (SameSite=Lax) and must match.
 	ac, err := r.Cookie(s.authzCookie())

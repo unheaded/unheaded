@@ -141,6 +141,7 @@
 - [[Sword|Service-Sword]]
 - [[Auth issuer|Service-Auth]]
 - [[Security keys|Security-Keys]]
+- [[Identity providers|Identity-Providers]]
 - [[Tyrin|Service-Tyrin]]
 - [[OSV poller|Service-OSV-Poller]]
 

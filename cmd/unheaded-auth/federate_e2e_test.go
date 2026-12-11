@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,8 @@ import (
 	"testing"
 
 	"unheaded/pkg/bff"
+	"unheaded/pkg/identity"
+	"unheaded/pkg/oidcrp/fakeidp"
 	"unheaded/pkg/webauthn"
 )
 
@@ -168,5 +171,67 @@ func TestBothModesBothOrigins(t *testing.T) {
 	if _, err := newIssuer(issuerConfig{IssuerURL: "http://127.0.0.1:1", KeyFile: r.f.keyFile, UsersFile: r.f.usersFile, DevPlaintext: true,
 		RP: webauthn.RelyingParty{ID: mfaRPID, Origins: []string{"https://auth.other.example"}}}); err == nil {
 		t.Fatal("an origin off the RP ID was accepted at start")
+	}
+}
+
+// S-FEDERATE Step 95: a front in code mode, the issuer, the adopter's
+// provider, and back: for an operator, and for an admin with a key.
+func providerJourney(t *testing.T, r *fedRig, sub string) map[string]any {
+	t.Helper()
+	front := newFedFront(t, r.codeRig)
+	rec := front.get("/auth/start?return=/board")
+	authz := rec.Header().Get("Location")
+	c := codeBrowser(t)
+	pg := get(t, c, authz)
+	req, csrf := hidden(t, pg.body)
+	st := postFormWith(t, c, r.ts.URL+"/federation/fake/start", "", url.Values{"req": {req}, "csrf": {csrf}})
+	if st.status != http.StatusSeeOther {
+		t.Fatalf("start = %d", st.status)
+	}
+	r.idps["fake"].As(fakeidp.Person{Sub: sub})
+	pg = r.callback(t, c, "fake", r.idps["fake"].Callback(t, st.location))
+	callback := pg.location
+	if pg.status == 200 && strings.Contains(pg.body, `id="keystep"`) {
+		ticket, chal := keyStepData(t, pg.body)
+		kreq, kcsrf := keyStepReq(t, pg.body)
+		body, _ := json.Marshal(map[string]any{"req": kreq, "csrf": kcsrf, "ticket": ticket, "assertions": []assertionJSON{assertionOf(r.k1, chal)}})
+		hr, _ := http.NewRequest(http.MethodPost, r.ts.URL+"/authorize/mfa", bytes.NewReader(body))
+		hr.Header.Set("Content-Type", "application/json")
+		resp, err := c.Do(hr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out map[string]string
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		resp.Body.Close()
+		callback = out["redirect"]
+	}
+	cu, err := url.Parse(callback)
+	if err != nil || !strings.HasPrefix(callback, dashCB+"?") {
+		t.Fatalf("issuer sent the browser to %q (%d)", callback, pg.status)
+	}
+	if rec := front.get("/auth/callback?" + cu.RawQuery); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/board" {
+		t.Fatalf("front callback = %d", rec.Code)
+	}
+	rec = front.get("/auth/me")
+	var me map[string]any
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &me) != nil {
+		t.Fatalf("/auth/me = %d %s", rec.Code, rec.Body.String())
+	}
+	return me
+}
+
+func TestFederateE2EProvider(t *testing.T) {
+	r := newFedRig(t)
+	r.add(t, "fake", "op-1", "operator")
+	if me := providerJourney(t, r, "op-1"); me["sub"] != "fake:op-1" || strings.Join(anyStrings(me["amr"]), ",") != "fed" || strings.Join(anyStrings(me["roles"]), ",") != "operator" {
+		t.Fatalf("operator: %v", me)
+	}
+	u := r.add(t, "fake", "admin-1", "admin")
+	if err := r.mem.AddKey(context.Background(), u.ID, identity.Key{CredID: r.k1.CredID, COSEKey: r.k1.COSEKey(), Alg: r.k1.Alg, Name: "k1"}); err != nil {
+		t.Fatal(err)
+	}
+	if me := providerJourney(t, r, "admin-1"); me["sub"] != "fake:admin-1" || strings.Join(anyStrings(me["amr"]), ",") != "fed,hwk" || strings.Join(anyStrings(me["roles"]), ",") != "admin" {
+		t.Fatalf("admin: %v", me)
 	}
 }

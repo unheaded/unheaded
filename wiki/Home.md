@@ -102,6 +102,7 @@ Recent:
 - [[Sword|Service-Sword]] — deploys through Cuirass: rolling, blue-green, canary with analysis, rollback
 - [[Auth issuer|Service-Auth]] — built-in OIDC issuer: password login, 15-minute EdDSA tokens, JWKS (ADR-103)
 - [[Security keys|Security-Keys]] — an admin login needs a security key after the password; enrolment, breakglass, alerts (ADR-157)
+- [[Identity providers|Identity-Providers]] — sign in with your own OIDC provider at the issuer; the providers file, host commands, what is kept (ADR-158, draft)
 - [[Tyrin|Service-Tyrin]] — third-party verdicts: keep, replace or cut on every outside dependency, append-only, behind the login (ADR-113)
 - [[OSV poller|Service-OSV-Poller]] — a daily copy of OSV's advisory dumps (Go, crates.io, PyPI) for Tyrin and vulnmatch; nothing about our dependencies leaves the host
 - [[Steel Echo|Steel-Echo]] — the game-day workload: `serve` with fault knobs, `load` meter, Monad lab sender/counter, images v1-v4

@@ -67,6 +67,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "user" {
 		return runUser(args[1:], stdin, stdout, stderr)
 	}
+	if len(args) > 0 && args[0] == "fed" {
+		return runFed(args[1:], stdout, stderr)
+	}
 	return runServer(args, stderr)
 }
 

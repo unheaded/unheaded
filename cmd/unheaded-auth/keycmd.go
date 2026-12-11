@@ -194,6 +194,12 @@ func keyEnrolCode(usersPath, stateDir, name string, stdout, stderr io.Writer) in
 		fmt.Fprintf(stderr, "unheaded-auth: no user %q\n", name)
 		return 2
 	}
+	return writeEnrolCode(stateDir, name, stdout, stderr)
+}
+
+// writeEnrolCode makes a one-time enrolment code for name (a local or a
+// federated user) in the state directory and shows it once.
+func writeEnrolCode(stateDir, name string, stdout, stderr io.Writer) int {
 	raw := make([]byte, enrolCodeBytes)
 	if _, err := rand.Read(raw); err != nil {
 		fmt.Fprintf(stderr, "unheaded-auth: %v\n", err)
