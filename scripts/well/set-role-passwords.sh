@@ -49,5 +49,6 @@ bff_dashboard_backend BFF_DASHBOARD_BACKEND_PASSWORD
 bff_kanban_app BFF_KANBAN_APP_PASSWORD
 bff_wiki_server BFF_WIKI_SERVER_PASSWORD
 tyrin_svc TYRIN_WELL_PASSWORD
+identity_svc IDENTITY_WELL_PASSWORD
 ROLES
 echo "[well] $n role password(s) set"

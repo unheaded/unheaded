@@ -674,6 +674,9 @@ jobs:
       - name: Zhen confirmations (031, 052, 057, 060)
         run: ./scripts/well/test-zhen-confirm.sh
 
+      - name: Federated users (068, 069), observer at most for public and OAuth-only users
+        run: ./scripts/well/test-identity.sh
+
       - name: Zhen conversations' client column (045, 052)
         run: ./scripts/well/test-zhen-conversations.sh
 

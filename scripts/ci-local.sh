@@ -206,6 +206,7 @@ if command -v docker &>/dev/null && docker info &>/dev/null; then
     run_step "zhen-confirm (throwaway Well)" scripts/well/test-zhen-confirm.sh
     run_step "zhen-conversations (throwaway Well)" scripts/well/test-zhen-conversations.sh
     run_step "zhen-database (throwaway Well)" scripts/well/test-zhen-database.sh
+    run_step "identity (throwaway Well)" scripts/well/test-identity.sh
     run_step "pq-groups (throwaway Well)" scripts/well/test-pq-groups.sh
 else
     skip_step "retention job (throwaway Well)" "docker not available"

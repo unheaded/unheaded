@@ -1,0 +1,28 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Copyright (c) 2026 Stevie Bellis.
+-- The Well: the federated users' roles (ADR-158 Q3, S-FEDERATE Phase 4),
+-- cluster-level. 069 builds the schema in unheaded_config.
+--
+--   identity_owner  NOLOGIN; owns schema identity and everything in it (069).
+--   identity_svc    the only login role: the issuer (cmd/unheaded-auth) and
+--                   its host commands. What it may do is granted in 069.
+--
+-- No password here: db/init.sh and scripts/well/set-role-passwords.sh set it
+-- from IDENTITY_WELL_PASSWORD (W-07). Connection limit 3: the issuer opens at
+-- most 2.
+--
+-- Lock plan: two roles and a database grant; no table is touched. Rollback,
+-- after 069's: REVOKE CONNECT ON DATABASE unheaded_config FROM identity_svc;
+-- DROP ROLE identity_svc; DROP ROLE identity_owner.
+
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'identity_owner') THEN
+        CREATE ROLE identity_owner NOLOGIN;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'identity_svc') THEN
+        CREATE ROLE identity_svc LOGIN CONNECTION LIMIT 3;
+    END IF;
+END $$;
+
+GRANT CONNECT ON DATABASE unheaded_config TO identity_svc;

@@ -108,6 +108,11 @@ postgres         065_tyrin_roles.sql
 unheaded_config  066_config_tyrin.sql superuser
 # A revert of a file change is queued and signed like a write (review F1).
 unheaded_zhen    067_zhen_confirm_revert.sql
+# People who sign in with an adopter's identity provider (ADR-158): their own
+# owner and login role, then the schema identity, run as the superuser so
+# identity_owner owns it.
+postgres         068_identity_roles.sql
+unheaded_config  069_config_identity.sql superuser
 
 # The pre-split single-database schema, superseded by 003/004/005: applying
 # it would put a fourth copy of kanban_tasks, timeline_milestones and
