@@ -248,3 +248,41 @@ func TestEnrolRace(t *testing.T) {
 		t.Fatalf("%d keys after the race", n)
 	}
 }
+
+// Below AUTH_MFA_MIN_KEYS no key step can be passed, so no hwk token
+// exists: each key up to the floor needs a host code, as the first does
+// (S-KEY-GATE Step 128 [DECIDE]). At the floor, logins need the keys.
+func TestEnrolUpToTheFloor(t *testing.T) {
+	r := newMFARig(t, func(c *issuerConfig) { c.MFAMinKeys = 2 })
+	tok := r.tokenOf(t, "nokey")
+	ka := wt.New(wt.ES256, mfaRPID, mfaOrigin)
+	ka.UV = true
+	if code, out := r.enrol(t, tok, map[string]any{"password": mfaPassword, "code": r.hostCode(t, "nokey")}, ka, "a"); code != 200 {
+		t.Fatalf("first key: %d %v", code, out)
+	}
+	if err := r.iss.ReloadUsers(); err != nil {
+		t.Fatal(err)
+	}
+	// One key of two: still the enrol-only token, and no key step.
+	tok = r.tokenOf(t, "nokey")
+	kb := wt.New(wt.EdDSA, mfaRPID, mfaOrigin)
+	if code, _ := r.enrol(t, tok, map[string]any{"password": mfaPassword}, kb, "b"); code != 401 {
+		t.Fatalf("second key below the floor without a code: %d", code)
+	}
+	if code, out := r.enrol(t, tok, map[string]any{"password": mfaPassword, "code": r.hostCode(t, "nokey")}, kb, "b"); code != 200 {
+		t.Fatalf("second key with a code: %d %v", code, out)
+	}
+	if err := r.iss.ReloadUsers(); err != nil {
+		t.Fatal(err)
+	}
+	// At the floor: the password alone gives no token, and a third key
+	// needs a touch, not a code.
+	_, out := r.first(t, "nokey")
+	if out["mfa_required"] != true || out["access_token"] != nil {
+		t.Fatalf("at the floor: %v", out)
+	}
+	kc := wt.New(wt.EdDSA, mfaRPID, mfaOrigin)
+	if code, _ := r.enrol(t, tok, map[string]any{"password": mfaPassword, "code": r.hostCode(t, "nokey")}, kc, "c"); code != 401 {
+		t.Fatalf("a key past the floor with a code and no touch: %d", code)
+	}
+}

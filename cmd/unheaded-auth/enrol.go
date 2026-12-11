@@ -30,10 +30,11 @@ import (
 
 // Enrolling a security key in the browser (ADR-157 Q2; S-KEY-GATE Phase 5).
 // A logged-in user asks with their own token and their password again. The
-// first key also needs a one-time code read on the host (`user key
-// enrol-code`); a later key needs a touch of a key already enrolled, which
-// the token proves: amr holds "hwk" and auth_time is under five minutes
-// old, and only /login/mfa makes such a token. The issuer trusts no header
+// first key, and each key up to AUTH_MFA_MIN_KEYS, also needs a one-time
+// code read on the host (`user key enrol-code`); a later key needs a touch
+// of a key already enrolled, which the token proves: amr holds "hwk" and
+// auth_time is under five minutes old, and only /login/mfa makes such a
+// token. The issuer trusts no header
 // about the page's origin: the signed client data names it, and it must be
 // one of AUTH_WEBAUTHN_ORIGINS (Step 96).
 
@@ -214,9 +215,12 @@ func (s *issuer) enrolBegin(w http.ResponseWriter, r *http.Request) {
 	case len(u.keys) >= maxKeysPerUser:
 		refuse("eight keys enrolled already")
 		return
-	case len(u.keys) == 0:
+	case len(u.keys) < s.cfg.MFAMinKeys:
+		// Below the floor no key step can be passed, so no token holds
+		// hwk: each key up to AUTH_MFA_MIN_KEYS needs a host code, as the
+		// first does (S-KEY-GATE Step 128 [DECIDE]).
 		if req.Code == "" || !s.checkEnrolCode(u.name, req.Code, now) {
-			refuse("first key without a good host code")
+			refuse("a key below the floor without a good host code")
 			return
 		}
 	default:
