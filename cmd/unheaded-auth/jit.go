@@ -94,6 +94,9 @@ func (s *issuer) admit(w http.ResponseWriter, r *http.Request, p *fedProvider, w
 		s.refuseFed(w, r, p.ID, who.Subject, reason, status, msg)
 		return identity.User{}, false
 	}
+	if p.Public {
+		return s.admitPublic(w, r, p, who, now)
+	}
 	if !p.JIT {
 		return refuse("unknown", http.StatusForbidden, "This account is not known here. Ask an administrator to add it.")
 	}

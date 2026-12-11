@@ -90,6 +90,7 @@ func newFedRigWithConfig(t *testing.T, policy map[string]string, mod func(*issue
 	dir := t.TempDir()
 	idps := map[string]*fakeidp.IDP{}
 	var body strings.Builder
+	body.WriteString(policy["_top"]) // top-level keys (public_signin, public)
 	body.WriteString("providers:\n")
 	for _, id := range ids {
 		f := fakeidp.New(t, "kingdom-"+id, "") // redirect URI set below

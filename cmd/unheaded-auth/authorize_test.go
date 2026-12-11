@@ -503,7 +503,11 @@ func TestAuthorizeLoginNeedsTheCSRFCookie(t *testing.T) {
 		t.Fatalf("no cookie = %d %q", pg.status, pg.location)
 	}
 	// The right browser with a different csrf field.
-	if pg := r.password(t, c, req, "x"+csrf[1:], "dev", mfaPassword); pg.status != 400 || pg.location != "" {
+	wrong := "x" + csrf[1:]
+	if csrf[0] == 'x' { // the token can start with x: change it for sure
+		wrong = "y" + csrf[1:]
+	}
+	if pg := r.password(t, c, req, wrong, "dev", mfaPassword); pg.status != 400 || pg.location != "" {
 		t.Fatalf("wrong csrf field = %d %q", pg.status, pg.location)
 	}
 	// A cookie and field that match each other but not the request.
