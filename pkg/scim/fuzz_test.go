@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Stevie Bellis.
+
+package scim
+
+import (
+	"strings"
+	"testing"
+)
+
+// S-FEDERATE Step 120: no input panics a parser, and what is accepted is
+// within the grammar's bounds.
+
+func FuzzFilter(f *testing.F) {
+	for _, s := range []string{`userName eq "x"`, `externalId eq "a\"b"`, `userName eq "x" and userName eq "y"`, `userName eq "`, ``} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		got, err := ParseFilter(s)
+		if err != nil {
+			return
+		}
+		if (got.Attr != AttrUserName && got.Attr != AttrExternalID) || len(got.Value) > maxValue {
+			t.Fatalf("%q -> %+v", s, got)
+		}
+		if strings.ContainsAny(got.Value, "\x00\n\r\t") {
+			t.Fatalf("%q -> a control character in %q", s, got.Value)
+		}
+	})
+}
+
+func FuzzPatch(f *testing.F) {
+	f.Add([]byte(`{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"active","value":false}]}`))
+	f.Add([]byte(`{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"remove","path":"members[value eq \"14\"]"}]}`))
+	f.Add([]byte(`{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","value":{"active":"False","displayName":"x"}}]}`))
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		if p, err := ParseUserPatch(raw); err == nil {
+			if p.DisplayName != nil && len(*p.DisplayName) > maxField || p.UserName != nil && (len(*p.UserName) > maxField || *p.UserName == "") {
+				t.Fatalf("%q -> %+v", raw, p)
+			}
+		}
+		if p, err := ParseGroupPatch(raw); err == nil {
+			ids := append(append([]string{}, p.Add...), p.Remove...)
+			if p.Replace != nil {
+				ids = append(ids, *p.Replace...)
+			}
+			for _, id := range ids {
+				if !validID(id) {
+					t.Fatalf("%q -> member %q", raw, id)
+				}
+			}
+		}
+	})
+}
+
+func FuzzUserJSON(f *testing.F) {
+	f.Add([]byte(`{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"externalId":"x","userName":"y","emails":[{"value":"a@b"}]}`))
+	f.Add([]byte(`{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"externalId":"x","userName":"y","password":"p"}`))
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		u, err := ParseUser(raw)
+		if err != nil {
+			return
+		}
+		if u.ExternalID == "" || u.UserName == "" || len(u.UserName) > maxField || len(u.ExternalID) > maxField || len(u.PrimaryEmail()) > maxEmail {
+			t.Fatalf("%q -> %+v", raw, u)
+		}
+	})
+}
