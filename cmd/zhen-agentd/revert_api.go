@@ -25,6 +25,7 @@ import (
 	"unheaded/pkg/auth"
 	"unheaded/pkg/champion"
 	"unheaded/pkg/claudebridge"
+	"unheaded/pkg/httputil"
 	pqtls "unheaded/pkg/tls"
 )
 
@@ -226,10 +227,8 @@ func (a *revertAPI) fail(w http.ResponseWriter, r *http.Request, id int64, p per
 }
 
 func writeRevertJSON(w http.ResponseWriter, code int, v any) {
-	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(v)
+	httputil.WriteJSON(w, code, v)
 }
 
 // handleChallenge is GET .../{id}/revert-challenge.
