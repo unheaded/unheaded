@@ -4,9 +4,13 @@
 package main
 
 import (
+	"bytes"
 	"encoding/base64"
 	"strings"
 	"testing"
+
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 
 	wt "unheaded/pkg/webauthn/webauthntest"
 )
@@ -116,5 +120,36 @@ func TestMFARolesOffSwitch(t *testing.T) {
 				t.Fatalf("no token with the key step off: %v", out)
 			}
 		})
+	}
+}
+
+// Second review N3: "none" is the off switch only alone; with a role beside
+// it, or in another case, the issuer refuses to start.
+func TestMFARolesNoneOnlyAlone(t *testing.T) {
+	f := newFixture(t)
+	for _, v := range []string{"none,admin", "admin,none", "NONE", "none,none"} {
+		_, err := newIssuer(issuerConfig{IssuerURL: "https://auth.test", KeyFile: f.keyFile, UsersFile: f.usersFile, DevPlaintext: true, MFARoles: splitList(v), StateDir: t.TempDir()})
+		if err == nil {
+			t.Fatalf("AUTH_MFA_ROLES=%s started", v)
+		}
+	}
+}
+
+// Second review N2: an issuer whose key step leaves admins out says so at
+// start, so the lockout recovery leaves a line in the log.
+func TestMFARolesWithoutAdminIsLogged(t *testing.T) {
+	var buf bytes.Buffer
+	prev := log.Logger
+	log.Logger = zerolog.New(&buf)
+	t.Cleanup(func() { log.Logger = prev })
+	for _, tc := range []struct {
+		roles []string
+		warn  bool
+	}{{nil, false}, {splitList("admin,operator"), false}, {splitList("none"), true}, {splitList("operator"), true}} {
+		buf.Reset()
+		newMFARig(t, func(c *issuerConfig) { c.MFARoles = tc.roles })
+		if got := strings.Contains(buf.String(), "admins log in without a security key"); got != tc.warn {
+			t.Fatalf("roles %v: warning %v, want %v (%s)", tc.roles, got, tc.warn, buf.String())
+		}
 	}
 }

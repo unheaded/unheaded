@@ -1378,6 +1378,9 @@ services:
       UNHEADED_TLS_MTLS_ENABLED: "false"
     volumes:
       - ./configs/certs/dev/auth:/etc/unheaded/tls:ro   # Phase 8: this service's cert, key and the CA
+      # Service public keys, read only when AUTH_MFA_VERIFIERS names a service
+      # that may ask for a key touch (ADR-157, the API revert); its default dir.
+      - ./configs/trust.d/dev:/etc/unheaded/trust.d:ro
       # The host's login lockout limits, if it sets any (lockout.conf, root's,
       # written by root alone: the issuer refuses anything else). No file: the
       # defaults 12, 30, 10m. wiki/Service-Auth.md, Login budgets.

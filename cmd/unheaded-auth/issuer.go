@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -199,6 +200,11 @@ func newIssuer(cfg issuerConfig) (*issuer, error) {
 	case len(cfg.MFARoles) == 1 && cfg.MFARoles[0] == mfaRolesOff:
 		// The off switch, said on purpose: no role needs a key.
 		cfg.MFARoles = []string{}
+	}
+	if !slices.Contains(cfg.MFARoles, "admin") {
+		// The key step is off, or admins are left out of it: said at every
+		// start, so the lockout recovery (or a mistake) leaves a line (N2).
+		log.Warn().Str("service", serviceName).Strs("mfa_roles", cfg.MFARoles).Msg("admins log in without a security key (AUTH_MFA_ROLES)")
 	}
 	for _, r := range cfg.MFARoles {
 		if !allowedRoles[r] {

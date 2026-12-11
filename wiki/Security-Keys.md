@@ -35,7 +35,7 @@ In the browser: the badge's **Security keys** button. The user types the passwor
   The code is good for 10 minutes and once; a new one replaces it.
 - **A later key**: a touch of a key already enrolled, within the last five minutes (the token's `auth_time`).
 
-A user has at most eight keys. The issuer must be able to write the users file's directory (the unit's `ReadWritePaths=/etc/unheaded/auth`; in compose, `configs/auth` owned by 16735, which `sudo scripts/gen-dev-keys.sh` sets). If it cannot, logins work and enrolment answers 500.
+Whether a key must give its PIN is fixed when it is enrolled: a key that verifies its user then is asked for its PIN at every login after. Set a key's PIN before enrolling it (a browser's security-key settings can set one); a key enrolled without one is never asked, and the fix is to remove it and enrol it again. A user has at most eight keys. The issuer must be able to write the users file's directory (the unit's `ReadWritePaths=/etc/unheaded/auth`; in compose, `configs/auth` owned by 16735, which `sudo scripts/gen-dev-keys.sh` sets). If it cannot, logins work and enrolment answers 500.
 
 ## Listing and removing
 
