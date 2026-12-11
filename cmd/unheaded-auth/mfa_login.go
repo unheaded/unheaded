@@ -87,6 +87,9 @@ type ticket struct {
 	// bind is the provider page's authorization request this ticket
 	// belongs to (authorize.go); "" for a ticket from POST /login.
 	bind string
+	// first is the first factor's amr ("pwd", or "fed" after the adopter's
+	// provider) and assurance the federated user's (federation.go).
+	first, assurance string
 }
 
 // tickets holds the open second steps, by the SHA-256 of the ticket.
@@ -111,6 +114,11 @@ func (ts *tickets) issue(user, aud string, now time.Time) (string, []byte, error
 // issueBound is issue for a ticket that belongs to one authorization
 // request of the provider's page.
 func (ts *tickets) issueBound(user, aud, bind string, now time.Time) (string, []byte, error) {
+	return ts.issueBoundFirst(user, aud, bind, "", "", now)
+}
+
+// issueBoundFirst is issueBound with the first factor named.
+func (ts *tickets) issueBoundFirst(user, aud, bind, first, assurance string, now time.Time) (string, []byte, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return "", nil, err
@@ -137,7 +145,7 @@ func (ts *tickets) issueBound(user, aud, bind string, now time.Time) (string, []
 		}
 		delete(ts.m, oldest)
 	}
-	ts.m[ticketKey(t)] = &ticket{user: user, aud: aud, challenge: chal, expires: now.Add(ticketTTL), bind: bind}
+	ts.m[ticketKey(t)] = &ticket{user: user, aud: aud, challenge: chal, expires: now.Add(ticketTTL), bind: bind, first: first, assurance: assurance}
 	return t, chal, nil
 }
 
@@ -324,9 +332,7 @@ func (s *issuer) keyStep(tk ticket, as []assertionJSON, src string, now time.Tim
 	if locked, wait := s.lock.begin(tk.user, src); locked {
 		return user{}, nil, keyLocked, wait
 	}
-	s.mu.RLock()
-	u, known := s.users[tk.user]
-	s.mu.RUnlock()
+	u, known := s.keyUser(tk.user)
 	if !known || !s.needsKey(u) {
 		return user{}, nil, keyFailed, 0
 	}

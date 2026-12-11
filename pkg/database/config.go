@@ -176,6 +176,21 @@ func TyrinConfig() Config {
 	}
 }
 
+// IdentityConfig returns the database config for the issuer's federated
+// users (ADR-158, migrations 068/069): identity_svc on unheaded_config,
+// verify-full by default, the password IDENTITY_WELL_PASSWORD.
+func IdentityConfig() Config {
+	return Config{
+		Host:        getEnv("WELL_HOST", "localhost"),
+		Port:        getEnv("WELL_PORT", "5432"),
+		User:        getEnv("IDENTITY_WELL_USER", "identity_svc"),
+		Password:    os.Getenv("IDENTITY_WELL_PASSWORD"),
+		DBName:      getEnv("IDENTITY_WELL_DB", "unheaded_config"),
+		SSLMode:     getEnv("IDENTITY_WELL_SSLMODE", "verify-full"),
+		SSLRootCert: os.Getenv("WELL_SSLROOTCERT"),
+	}
+}
+
 // BFFSessionConfig returns the database config for a login front's session
 // store (pkg/bff/sessions, ADR-114 N5): the front's own role on
 // unheaded_app, which is granted the view bff_sessions_own and nothing else

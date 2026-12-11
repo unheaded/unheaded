@@ -242,9 +242,16 @@ func (s *issuer) authorize(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *issuer) setAuthzCookie(w http.ResponseWriter, v string, maxAge int) {
+	s.writeCookie(w, s.authzCookie(), v, maxAge)
+}
+
+// writeCookie is the one place the issuer builds a cookie: HttpOnly,
+// SameSite=Lax (the provider's and the issuer's redirects are top-level
+// navigations from another origin), Path=/.
+func (s *issuer) writeCookie(w http.ResponseWriter, name, v string, maxAge int) {
 	// #nosec G124 -- HttpOnly and SameSite=Lax always; Secure unless -dev-plaintext, the documented mode for a stack without TLS (ADR-103)
 	http.SetCookie(w, &http.Cookie{
-		Name: s.authzCookie(), Value: v, Path: "/", MaxAge: maxAge,
+		Name: name, Value: v, Path: "/", MaxAge: maxAge,
 		HttpOnly: true, Secure: !s.cfg.DevPlaintext, SameSite: http.SameSiteLaxMode,
 	})
 }
@@ -417,7 +424,15 @@ func (s *issuer) authorizeMFA(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "server_error"})
 		return
 	}
-	target, err := s.finishAuthorize(req.Req, ar, u, u.roles, []string{"pwd", "hwk"}, nil, now, src)
+	first := tk.first
+	if first == "" {
+		first = "pwd"
+	}
+	var extra map[string]string
+	if tk.assurance != "" {
+		extra = map[string]string{"assurance": tk.assurance}
+	}
+	target, err := s.finishAuthorize(req.Req, ar, u, u.roles, []string{first, "hwk"}, extra, now, src)
 	if err != nil {
 		failed(http.StatusBadRequest, "bad_request", "expired")
 		return
@@ -458,6 +473,12 @@ type pageData struct {
 	Ticket     string
 	Options    string
 	KeysNeeded int
+	Providers  []pageProvider
+}
+
+// pageProvider is one "Sign in with" button.
+type pageProvider struct {
+	ID, Label string
 }
 
 var pageTmpl = template.Must(template.New("page").Parse(`<!DOCTYPE html>
@@ -489,6 +510,13 @@ var pageTmpl = template.Must(template.New("page").Parse(`<!DOCTYPE html>
 <label>Password <input name="password" type="password" autocomplete="current-password" required maxlength="1024"></label>
 <button type="submit">Sign in</button>
 </form>
+{{range .Providers}}
+<form method="post" action="{{$.Base}}/federation/{{.ID}}/start" class="provider">
+<input type="hidden" name="req" value="{{$.Req}}">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<button type="submit">Sign in with {{.Label}}</button>
+</form>
+{{end}}
 {{end}}
 </main>
 </body>
@@ -503,11 +531,17 @@ func (s *issuer) pageCSP(redirect string) string {
 	if u, err := url.Parse(redirect); err == nil && u.Scheme != "" && u.Host != "" {
 		formAction += " " + u.Scheme + "://" + u.Host
 	}
+	for _, o := range s.providerOrigins() {
+		formAction += " " + o
+	}
 	return "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; form-action " + formAction + "; frame-ancestors 'none'; base-uri 'none'"
 }
 
 func (s *issuer) loginPage(w http.ResponseWriter, status int, redirect string, pd pageData) {
 	pd.Base = s.cfg.IssuerURL
+	if pd.Req != "" && !pd.KeyStep {
+		pd.Providers = s.pageProviders()
+	}
 	h := w.Header()
 	h.Set("Content-Security-Policy", s.pageCSP(redirect))
 	h.Set("Content-Type", "text/html; charset=utf-8")

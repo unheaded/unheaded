@@ -26,6 +26,7 @@ import (
 
 	"unheaded/pkg/auth"
 	"unheaded/pkg/httputil"
+	"unheaded/pkg/identity"
 	"unheaded/pkg/metrics/auto"
 	"unheaded/pkg/metrics/prom"
 	"unheaded/pkg/webauthn"
@@ -102,6 +103,14 @@ type issuerConfig struct {
 	// ClientsFile is AUTH_CLIENTS_FILE (clients.go): the fronts served by
 	// /authorize and /token. Empty or absent: none, and both answer 404.
 	ClientsFile string
+	// ProvidersFile is AUTH_PROVIDERS_FILE (providers.go): the adopter's
+	// identity providers. Empty or absent: none.
+	ProvidersFile string
+	// Identity is where federated users live (pkg/identity): main opens
+	// the Well as identity_svc when the providers file names any.
+	Identity identity.Store
+	// FedStateTTL is AUTH_FED_STATE_TTL (default 10m).
+	FedStateTTL time.Duration
 }
 
 // mfaRolesOff, as the whole of AUTH_MFA_ROLES, means no role needs a key:
@@ -133,6 +142,7 @@ type issuer struct {
 	fronts    *auth.EdDSAVerifier // the fronts' service tokens at /token; nil without clients
 	authReqs  *authRequests       // open /authorize requests (authorize.go)
 	codes     *codes              // issued authorization codes (token.go)
+	fed       *federation         // the adopter's providers (federation.go); nil without
 
 	resetMu   sync.Mutex
 	resetSeen map[string]time.Time // mfa_reset_at per user at the last load
@@ -271,6 +281,9 @@ func newIssuer(cfg issuerConfig) (*issuer, error) {
 	if err := s.loadClientsInto(); err != nil {
 		return nil, err
 	}
+	if err := s.loadFederation(); err != nil {
+		return nil, err
+	}
 	if err := s.ReloadUsers(); err != nil {
 		return nil, err
 	}
@@ -354,6 +367,8 @@ func (s *issuer) Handler() http.Handler {
 	mux.HandleFunc("POST /authorize/mfa", s.authorizeMFA)
 	mux.HandleFunc("GET /authorize/static/{file}", s.pageStatic)
 	mux.HandleFunc("POST /token", s.token)
+	mux.HandleFunc("POST /federation/{id}/start", s.fedStartHandler)
+	mux.HandleFunc("GET /federation/{id}/callback", s.fedCallback)
 
 	m := httputil.NewServiceMetrics(serviceName)
 	return securityHeaders(m.Instrument(mux, s.requireTLS(mux)))

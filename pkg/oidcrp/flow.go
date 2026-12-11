@@ -142,7 +142,7 @@ func New(cfgs []ProviderConfig, o Options) (*RP, error) {
 		if _, err := CheckURL(c.Issuer); err != nil {
 			return nil, fmt.Errorf("oidcrp: provider %q issuer: %w", c.ID, err)
 		}
-		if _, err := CheckURL(c.RedirectURI); err != nil {
+		if err := checkRedirect(c.RedirectURI); err != nil {
 			return nil, fmt.Errorf("oidcrp: provider %q redirect URI: %w", c.ID, err)
 		}
 		if c.ClientID == "" {
@@ -165,6 +165,56 @@ func New(cfgs []ProviderConfig, o Options) (*RP, error) {
 		rp.providers[c.ID] = p
 	}
 	return rp, nil
+}
+
+// checkRedirect accepts an https redirect URI, or http to a loopback host
+// (RFC 8252 section 7.3: a development issuer on this machine).
+func checkRedirect(raw string) error {
+	if _, err := CheckURL(raw); err == nil {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "http" || u.User != nil || u.Fragment != "" {
+		return fmt.Errorf("%w: %q", ErrNotAllowed, raw)
+	}
+	switch u.Hostname() {
+	case "127.0.0.1", "::1", "localhost":
+		return nil
+	}
+	return fmt.Errorf("%w: %q: http only to a loopback host", ErrNotAllowed, raw)
+}
+
+// Warm fetches provider id's discovery document now: the issuer calls it
+// at start, so a provider that does not answer is known before anyone
+// presses its button.
+func (rp *RP) Warm(ctx context.Context, id string) error {
+	p, ok := rp.providers[id]
+	if !ok {
+		return fmt.Errorf("oidcrp: no provider %q", id)
+	}
+	_, err := p.metadata(ctx, rp.now())
+	return err
+}
+
+// AuthorizationOrigin is the scheme and host of provider id's
+// authorization endpoint, from the discovery document already held; "" if
+// none is held yet.
+func (rp *RP) AuthorizationOrigin(id string) string {
+	p, ok := rp.providers[id]
+	if !ok {
+		return ""
+	}
+	p.mu.Lock()
+	m := p.meta
+	p.mu.Unlock()
+	if m == nil {
+		return ""
+	}
+	u, err := url.Parse(m.AuthorizationEndpoint)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
 }
 
 // metadata returns the provider's discovery document, fetched once an hour.

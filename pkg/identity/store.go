@@ -385,6 +385,17 @@ func (m *MemStore) CountUsers(_ context.Context, provider string) (int, error) {
 	return n, nil
 }
 
+// Events are the events appended so far (tests).
+func (m *MemStore) Events() []Event {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]Event, 0, len(m.events))
+	for _, e := range m.events {
+		out = append(out, e.Event)
+	}
+	return out
+}
+
 // AppendEvent implements Store.
 func (m *MemStore) AppendEvent(_ context.Context, e Event) error {
 	if err := checkEvent(e); err != nil {
