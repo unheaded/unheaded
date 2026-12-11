@@ -1,0 +1,66 @@
+<!--
+SPDX-License-Identifier: GPL-3.0-or-later
+Copyright (c) 2024-2026 Stevie Bellis.
+-->
+# ADR-161: The flow graph and the connections table name each endpoint, from data the Kingdom already holds
+
+**Status:** Proposed. Stevie asked for it on 2026-12-11 and asked for an ADR and a battle plan (`docs/battle-plans/S-FLOW-NAMES-battle-plan.md`); nothing is built. The questions below are his.
+**Date:** 2026-12-11
+**Grounded on:** `develop` at `c538c4d7`; the dashboard and Docker's DNS on west, read only, 2026-12-11.
+**Related:** ADR-147 (one Wotan client a service, topic permissions), ADR-029 (Akira reads `system.discovery`), ADR-114 (the dashboard needs a login for every read).
+
+## The ask (Stevie, 2026-12-11, verbatim)
+
+> "the network flow graph only fills approximately the center 1/3rd of the pane/block/section - which should use the left and right portions of that unused area to display the service/hostname/container/application of the IP addresses/ports - west and east show occasionally on the live graph but otherwise it's just numbers. Utilize existing data/packages/wotan if possible... also add name column to active connections table as well as ability to sort by each colum header"
+
+## Context: what is true today
+
+- **The graph** is `renderFlowGraph()` in `cmd/dashboard-backend/static/dashboard.js`. It draws one node per IP. With more than two nodes, they sit on a circle of radius `0.32 x min(W, H)` around the centre, so on a wide pane the circle fills the middle third. A node's label is `HOST_LABELS[ip]`, which knows only `192.168.13.1` (east), `192.168.13.2` (west) and loopback; any other node shows its IP. An edge shows `PORT_LABELS[port]`, a table of seven ports.
+- **The table** (`renderFlowTable()`, `index.html` "Active Connections") has the columns Source, Destination, Protocol, Packets, Bytes, State and Age. It has no name column and no sorting.
+- **The data** is `GET /api/v1/flows` (`handleFlows`, `internal/server/server.go`): `active_flows`, each with `key` (addresses, ports, protocol), packets, bytes, state, first and last seen. It carries no names.
+- **Names the Kingdom already holds** (checked 2026-12-11):
+  1. **Docker's embedded DNS answers reverse lookups** for containers on the dashboard's own networks. From inside `unheaded-dashboard`, `172.28.1.5` resolves to `unheaded-wotan.unheaded-dev_data`. The dashboard is on `data` and `observe` only, so a container on neither network has no name this way.
+  2. **`system.discovery`** carries each service's `ServiceEntry` (`name`, `address`, `port`) every 15 s (`pkg/discovery`). Akira reads it (`discovery.Watch`). The dashboard publishes there but may not subscribe: `configs/wotan.yaml` `topics.permissions.dashboard-backend.subscribe` does not list it. An entry's `address` is `$DISCOVERY_ADDR` or the hostname.
+  3. **The hosts the dashboard knows** (`/api/v1/hosts`): `id` and `addr` for west, east and their links.
+  4. **`pkg/ports`**: one constant per well-known port (`Timeguru = 19000`, ...), but no table from a port to its name.
+- Nothing here needs a new privilege to read: no Docker socket, no root, no new network.
+
+## Proposed shape
+
+1. **Names are resolved on the backend, once per address, and sent with the flows.**
+   - `/api/v1/flows` gains `names`: a map from address to `{name, kind, source}`. `kind` is one of `host`, `container`, `service` or `unknown`; `source` is the layer that named it.
+   - A resolver in `cmd/dashboard-backend/internal/names` tries, in order:
+     - the hosts the dashboard knows;
+     - `system.discovery` entries (exact address match only);
+     - a reverse lookup through the resolver the container already uses, with a short timeout, cached, and a negative answer cached too.
+   - Anything else is `unknown`. A name is never guessed from a range or a port.
+   - The cache is bounded (count and age, both configuration keys with defaults), so a flood of new addresses cannot grow it, and the lookups are rate-limited.
+2. **Ports get names from one table in `pkg/ports`**, generated from the constants or written beside them, with a test that every constant has a name. The browser's `PORT_LABELS` goes; the API sends the port's name with each flow.
+3. **The graph uses the whole width.**
+   - Hosts (`kind: host`) sit in a column on the left.
+   - Containers and services sit in a column on the right, sorted by name.
+   - An `unknown` endpoint sits in the middle column.
+   - Each node shows its name, with the address beneath when they differ.
+   - The layout is a function of the pane's size and is redrawn on resize (it already reads `clientWidth`).
+4. **The table** gains Source name and Destination name columns. Every header sorts the rows on click, toggling between ascending and descending, and is reachable by keyboard: a `<button>` inside the `<th>`, with `aria-sort` on the header. The sort holds across the 2 s refresh. DOM calls and `textContent` only, as the rest of the page.
+5. **Wotan:** `dashboard-backend` may subscribe to `system.discovery` (one line in `configs/wotan.yaml`, checked by `repo_config_test.go`). It reads on the client it already has (ADR-147: one client per binary).
+
+## Decisions for Stevie
+
+| # | Question | Options | Recommendation |
+|---|---|---|---|
+| N1 | Reverse lookups through Docker's DNS | (A) yes, from the dashboard's own resolver, cached and rate-limited; (B) no, discovery and hosts only | **A.** It names every container on `data` and `observe` with no new privilege. Discovery alone names only announcing services, by hostname |
+| N2 | Containers on networks the dashboard is not on | (A) `unknown`; (B) join the dashboard to more networks | **A.** Joining networks to read names widens the dashboard's reach for a label. ADR-147's network split stays |
+| N3 | The cache's bounds | defaults 4096 names, 10 minutes, a negative answer 1 minute | as listed, each a configuration key (`DASHBOARD_NAMES_MAX`, `DASHBOARD_NAMES_TTL`, `DASHBOARD_NAMES_NEGATIVE_TTL`) |
+| N4 | Where the port table lives | (A) `pkg/ports`, beside the constants; (B) the dashboard only | **A.** One source; every service may use it |
+
+## Security
+
+- **No new privilege, no new network, no new third party.**
+- A reverse lookup sends only an address the eBPF ingestor already saw, to the container's own resolver.
+- Names are output with `textContent` only. A name the resolver returns is length-capped (253) and checked as a DNS name before it is kept, so a hostile PTR answer cannot carry markup or a control character.
+- The flows API keeps its login (ADR-114).
+
+## Depends on, unblocks
+
+Depends on nothing open. It unblocks nothing; it is the first of the four queued fixes of 2026-12-11.
