@@ -41,9 +41,9 @@ const (
 )
 
 type executorProxy struct {
-	base   string
-	client *http.Client
-	minter *auth.ServiceTokenMinter
+	baseURL *url.URL
+	client  *http.Client
+	minter  *auth.ServiceTokenMinter
 }
 
 // executorProxyFromEnv is nil when ZHEN_AGENTD_URL is unset, and an error
@@ -65,7 +65,7 @@ func executorProxyFromEnv(cfg auth.ServiceAuthConfig) (*executorProxy, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &executorProxy{base: raw, client: &http.Client{Timeout: 30 * time.Second, Transport: tr}, minter: m}, nil
+	return &executorProxy{baseURL: u, client: &http.Client{Timeout: 30 * time.Second, Transport: tr}, minter: m}, nil
 }
 
 func executorAnswer(w http.ResponseWriter, code int, msg string) {
@@ -100,13 +100,17 @@ func (p *executorProxy) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		body = bytes.NewReader(b)
 	}
-	tail := "/revert-challenge"
+	// The outgoing call is built from constants, the configured base and
+	// the parsed number: nothing of the request's own URL or method.
+	method, tail := http.MethodGet, "/revert-challenge"
 	if r.Method == http.MethodPost {
-		tail = "/revert"
+		method, tail = http.MethodPost, "/revert"
 	}
+	target := *p.baseURL
+	target.Path = executorPrefix + strconv.FormatInt(n, 10) + tail
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
 	defer cancel()
-	out, err := http.NewRequestWithContext(ctx, r.Method, p.base+executorPrefix+strconv.FormatInt(n, 10)+tail, body)
+	out, err := http.NewRequestWithContext(ctx, method, target.String(), body)
 	if err != nil {
 		executorAnswer(w, http.StatusInternalServerError, "request")
 		return
