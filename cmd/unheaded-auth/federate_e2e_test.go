@@ -12,7 +12,9 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
+	"unheaded/pkg/auth"
 	"unheaded/pkg/bff"
 	"unheaded/pkg/identity"
 	"unheaded/pkg/oidcrp/fakeidp"
@@ -41,7 +43,27 @@ func newFedFront(t *testing.T, r *codeRig) *fedFront {
 	t.Cleanup(b.Close)
 	mux := http.NewServeMux()
 	mux.Handle("/auth/", b.Handler())
-	return &fedFront{h: mux, cookies: map[string]*http.Cookie{}}
+	// A read and a write behind the front's own auth chain, as a real
+	// front's: an observer reads, only operator and above write.
+	mux.HandleFunc("GET /api/v1/view", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	mux.HandleFunc("POST /api/v1/change", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	chain, err := auth.NewServiceChain(auth.ServiceAuthConfig{Enabled: true, ServiceName: "dashboard-backend"},
+		auth.ServiceRoutes{OpenPaths: []string{"/auth"}, Authenticators: []auth.Authenticator{b.Authenticator()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &fedFront{h: chain(mux), cookies: map[string]*http.Cookie{}}
+}
+
+func (f *fedFront) do(method, target string) int {
+	req := httptest.NewRequest(method, target, nil)
+	req.Header.Set(bff.HeaderRequestedWith, bff.RequestedWithValue)
+	for _, c := range f.cookies {
+		req.AddCookie(c)
+	}
+	rec := httptest.NewRecorder()
+	f.h.ServeHTTP(rec, req)
+	return rec.Code
 }
 
 func (f *fedFront) get(target string) *httptest.ResponseRecorder {
@@ -183,6 +205,12 @@ func providerJourney(t *testing.T, r *fedRig, sub string) map[string]any {
 
 func providerJourneyAs(t *testing.T, r *fedRig, who fakeidp.Person) map[string]any {
 	t.Helper()
+	me, _ := providerJourneyFront(t, r, who)
+	return me
+}
+
+func providerJourneyFront(t *testing.T, r *fedRig, who fakeidp.Person) (map[string]any, *fedFront) {
+	t.Helper()
 	front := newFedFront(t, r.codeRig)
 	rec := front.get("/auth/start?return=/board")
 	authz := rec.Header().Get("Location")
@@ -223,7 +251,29 @@ func providerJourneyAs(t *testing.T, r *fedRig, who fakeidp.Person) map[string]a
 	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &me) != nil {
 		t.Fatalf("/auth/me = %d %s", rec.Code, rec.Body.String())
 	}
-	return me
+	return me, front
+}
+
+// S-FEDERATE Step 152: a stranger through a public provider becomes an
+// observer, reads a front's view, cannot write, and is gone after the
+// expiry.
+func TestFederateE2EPublic(t *testing.T) {
+	r, rev := newPublicRig(t, publicTop, publicPolicy)
+	me, front := providerJourneyFront(t, r, fakeidp.Person{Sub: "visitor"})
+	if me["sub"] != "fake:visitor" || strings.Join(anyStrings(me["roles"]), ",") != "observer" {
+		t.Fatalf("a stranger: %v", me)
+	}
+	if code := front.do("GET", "/api/v1/view"); code != http.StatusOK {
+		t.Fatalf("the observer view = %d", code)
+	}
+	if code := front.do("POST", "/api/v1/change"); code != http.StatusForbidden {
+		t.Fatalf("a write as a public observer = %d", code)
+	}
+	r.clock.Add(3 * time.Hour)
+	r.iss.sweepPublic(context.Background())
+	if r.exists("visitor") || len(rev.calls) != 1 {
+		t.Fatalf("after the expiry: exists %v, revokes %v", r.exists("visitor"), rev.calls)
+	}
 }
 
 func TestFederateE2EProvider(t *testing.T) {

@@ -107,6 +107,46 @@ A person not in the table is shown "This account is not known here" and an event
 
 **Admins and security keys.** A federated user holding `admin` passes the same security key step as a local admin ([[Security-Keys|Security-Keys]]). Their keys are kept in the Well against their Kingdom name. Until they have one, they get a token with no role that can only enrol a key; the first key needs a one-time code from `fed user enrol-code` (there is no password to type), and each later key a fresh touch of an enrolled one.
 
+## Public sign-in, for a demo Kingdom (off by default)
+
+> **Never on a Kingdom with real data.** Public sign-in lets anyone the provider vouches for (any Google account, any GitHub account) see the observer view. Use it only on a sandboxed demo Kingdom, and review that view for addresses, host names and log lines before you open it (the DPIA's row R9).
+
+It is asked for twice: `public_signin: true` at the top of the providers file, and `admit.public: true` in the provider's entry. Either alone refuses the start.
+
+```yaml
+public_signin: true
+public:
+  max_users_total: 1000          # across every public provider
+providers:
+  - id: google-public
+    issuer: https://accounts.google.com
+    client_id: 1234-demo.apps.googleusercontent.com
+    client_secret_file: /etc/unheaded/auth/google-demo.secret
+    admit:
+      public: true
+    public:
+      role: observer             # observer or guest at most; omit for no role
+      expire_after: 30d          # idle accounts are deleted
+  - id: github
+    kind: github                 # OAuth-only: no signed token, so public only
+    client_id: Iv1.example
+    client_secret_file: /etc/unheaded/auth/github.secret
+    admit:
+      public: true
+    public:
+      role: observer
+```
+
+| | |
+|---|---|
+| Role | `public.role`, at most `observer`; no groups, no `default_role` above observer, no SCIM. The issuer refuses to start otherwise, and the database refuses more than observer for a public or OAuth-only person whatever the code asks |
+| What is kept | the provider, the person's id, a display name; no e-mail; only `openid profile` are asked for |
+| Caps | the provider's `max_new_per_hour` and `max_users`, and `public.max_users_total` across every public provider; past any, the page says "The demo is full" |
+| Expiry | an account unused for `public.expire_after` is deleted by an hourly sweep, its sessions ended; its events keep a hash, not the person |
+| Signals | `unheaded_auth_public_signin` is 1 and a warning is logged at start and every hour while it is on |
+
+**OAuth-only providers** (`kind: github`, `kind: discord`) have no signed ID token: the issuer asks their account endpoint, once, who the access token belongs to, and the person is the numeric account id, never the user name (which can be renamed and taken by someone else). Their accounts carry `assurance: oauth`, in the Well and in the token (`Extra["assurance"]`). X (`kind: x`) stays off until its free API access is confirmed to cover `/2/users/me`. The preset endpoints are checked against each provider's documentation before first use; `authorize_url`, `token_url`, `user_url` and `id_path` in the entry override them (https only).
+
 ## SCIM: your provider adds and removes people (off by default)
 
 With `scim: {enabled: true}` in a provider's entry, the provider can create, update and above all **remove** its people through SCIM 2.0 at:
