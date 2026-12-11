@@ -4,7 +4,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 -->
 # ADR-114: User authentication for every web page, and which outside libraries (if any) it may use
 
-**Status:** Proposed (pitch, parked under ADR-112), except N5. N5 (server-side sessions in the Well) left the park on Stevie's ruling of 2026-11-18 (decision pack row 44) and is built, behind a switch that nothing shipped turns on: see "Amendment 2026-11-21" at the end. Everything else here is still a brainstorm with nothing built.
+**Status:** Proposed (pitch, parked under ADR-112), except N5. N5 (server-side sessions in the Well) left the park on Stevie's ruling of 2026-11-18 (decision pack row 44) and is built, behind a switch that nothing shipped turns on: see "Amendment 2026-11-21" at the end. Everything else here is still a brainstorm with nothing built. 2026-12-11: N5 is live on west for the three `pkg/bff` fronts (dashboard-backend, kanban-app, wiki-server): migrations 055 and 056 applied, each front logs in as its own `bff_*` role, each proved by a probe login that survived a restart and ended on a revoke (S-LOOSE-ENDS Phase 3). Tyrin stays in memory until it has a role.
 **Date:** 2026-10-30
 **Grounded on:** `churn/2026-10-30` at `49eb2fca`
 **Related:**

@@ -94,7 +94,7 @@ Browsers never hold a bearer token ([ADR-103](../docs/adr/ADR-103-service-auth-t
 
 ## Server-side sessions
 
-Off unless a front's environment sets `AUTH_SESSION_STORE` ([ADR-114](../docs/adr/ADR-114-user-authentication-for-every-web-page.md) N5, amendment 2026-11-21; decision pack 2026-11-18, row 44). No shipped unit or compose service sets it. It applies to the three `pkg/bff` fronts; the Zhen web UI's app has its own login and still asks again after 15 minutes.
+Off unless a front's environment sets `AUTH_SESSION_STORE` ([ADR-114](../docs/adr/ADR-114-user-authentication-for-every-web-page.md) N5, amendment 2026-11-21; decision pack 2026-11-18, row 44). The compose file passes it to dashboard-backend and kanban-app (empty: off), with each front's own role password (`BFF_DASHBOARD_BACKEND_PASSWORD`, `BFF_KANBAN_APP_PASSWORD`) and `AUTH_SESSION_WELL_SSLMODE` defaulting to `verify-full`; wiki-server reads it from `/etc/unheaded/wiki-server.env` (keep that file 0600: it then holds a password). **On west since 2026-12-11** for all three (`AUTH_SESSION_STORE=well` in `/etc/unheaded/compose.env` and in the wiki's env file); undo: remove the line and recreate or restart the front. It applies to the three `pkg/bff` fronts; the Zhen web UI's app has its own login and still asks again after 15 minutes.
 
 With it on, a login is a row in the Well instead of a token held in memory. The front checks the issuer's token once, at login, and drops it. The browser's cookie is 32 random bytes; the row is found by the SHA-256 of that value, and neither the value nor a token is stored. A session then ends when unused for the idle time, at its maximum age whatever its use, or when revoked. Restarting a front no longer logs anyone out.
 
