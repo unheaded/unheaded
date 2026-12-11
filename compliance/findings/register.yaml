@@ -530,6 +530,13 @@ findings:
       tests/hopchecks holds an enforce case for each of the four classes and passes as root on west (7.0.0-44);
       verified instructions 136142 default (unchanged), 159561 hop-enforce. Enforce stays refused. Open until Stevie
       says whether the row 41 ruling meets "Stevie rules".
+    resolved:
+      on: 2026-12-11
+      evidence: >-
+        Stevie, 2026-12-11: the row 41 ruling (decision pack 2026-11-18; ADR-125 "Scope ruling 2026-11-21") is the
+        ruling this finding waited for. ADR-125 states each class's result ("Built 2026-12-10"); tests/hopchecks holds an
+        enforce case for each of the four classes and passes as root on west (S-HOMECOMING Phase 6, merged 85cb424f).
+        Enforce stays refused outside the lab object.
 
   - id: FND-035
     title: >-
