@@ -1,0 +1,434 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Stevie Bellis.
+
+// Package identity keeps the people who sign in with an adopter's own
+// identity provider (ADR-158, S-FEDERATE Phase 4): the Well's schema
+// identity (migrations 068, 069), a memory store with the same rules for
+// tests, and a cache that lets a known person log in for an hour while
+// the Well does not answer. A person is (provider, subject); their Kingdom
+// name is "<provider>:<subject>", which no local name can be. Nothing is
+// ever written from the cache.
+package identity
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"sort"
+	"sync"
+	"time"
+)
+
+// Errors.
+var (
+	ErrNotFound = errors.New("identity: no such user")
+	ErrExists   = errors.New("identity: the user exists")
+	ErrInvalid  = errors.New("identity: refused by the schema's rules")
+	ErrWellDown = errors.New("identity: the Well does not answer")
+)
+
+// Status and assurance values.
+const (
+	StatusActive   = "active"
+	StatusDisabled = "disabled"
+	AssuranceOIDC  = "oidc"
+	AssuranceOAuth = "oauth"
+)
+
+// Event kinds (identity.events.kind).
+const (
+	EventLogin    = "login"
+	EventCreated  = "created"
+	EventRole     = "role"
+	EventSCIM     = "scim"
+	EventRefused  = "refused"
+	EventDisabled = "disabled"
+	EventEnabled  = "enabled"
+)
+
+var eventKinds = []string{EventLogin, EventCreated, EventRole, EventSCIM, EventRefused, EventDisabled, EventEnabled}
+
+// Roles a federated user may hold: the issuer's roles; never service.
+var Roles = []string{"admin", "operator", "viewer", "observer", "guest"}
+
+// boundedRoles are what a public or OAuth-only user may hold.
+var boundedRoles = []string{"observer", "guest"}
+
+var providerRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+
+// ValidProvider reports whether id can name a provider.
+func ValidProvider(id string) bool { return providerRe.MatchString(id) }
+
+// Name is a federated user's Kingdom name.
+func Name(provider, subject string) string { return provider + ":" + subject }
+
+// SubjectHash is what the events table keeps instead of the subject: a
+// SHA-256 of the Kingdom name, so the same subject at two providers is two
+// hashes.
+func SubjectHash(provider, subject string) []byte {
+	s := sha256.Sum256([]byte(Name(provider, subject)))
+	return s[:]
+}
+
+// User is one federated person.
+type User struct {
+	ID          int64
+	Provider    string
+	Subject     string
+	Name        string
+	DisplayName string
+	Email       string
+	Status      string
+	Assurance   string
+	Public      bool
+	ExternalID  string
+	Roles       []string
+	CreatedAt   time.Time
+	LastLoginAt time.Time
+	// FromCache is set when the Well did not answer and this is the last
+	// answer it gave, less than an hour old.
+	FromCache bool
+}
+
+// NewUser is a user to create.
+type NewUser struct {
+	Provider    string
+	Subject     string
+	DisplayName string
+	Email       string
+	Assurance   string // "" is oidc
+	Public      bool
+	ExternalID  string
+	Roles       []string
+}
+
+// Event is one line of identity.events.
+type Event struct {
+	Provider string
+	Subject  string
+	Kind     string
+	Reason   string
+	Source   string
+}
+
+// Store is where federated users live.
+type Store interface {
+	Lookup(ctx context.Context, provider, subject string) (User, error)
+	ByName(ctx context.Context, name string) (User, error)
+	List(ctx context.Context, provider string) ([]User, error)
+	// Create makes the user and its roles, and appends a "created" event
+	// with reason and source, in one transaction.
+	Create(ctx context.Context, u NewUser, reason, source string) (User, error)
+	SetRoles(ctx context.Context, id int64, roles []string) error
+	Disable(ctx context.Context, id int64, at time.Time) error
+	Enable(ctx context.Context, id int64) error
+	Touch(ctx context.Context, id int64, at time.Time) error
+	CountCreatedSince(ctx context.Context, provider string, since time.Time) (int, error)
+	CountUsers(ctx context.Context, provider string) (int, error)
+	AppendEvent(ctx context.Context, e Event) error
+}
+
+// checkNew applies the schema's rules before a write, so the memory store
+// and the Well refuse the same users.
+func checkNew(u NewUser) (NewUser, error) {
+	if !ValidProvider(u.Provider) {
+		return u, fmt.Errorf("%w: provider id %q", ErrInvalid, u.Provider)
+	}
+	if u.Subject == "" || len(u.Subject) > 255 || len(u.DisplayName) > 255 || len(u.Email) > 320 || len(u.ExternalID) > 255 {
+		return u, fmt.Errorf("%w: a field out of bounds", ErrInvalid)
+	}
+	if u.Assurance == "" {
+		u.Assurance = AssuranceOIDC
+	}
+	if u.Assurance != AssuranceOIDC && u.Assurance != AssuranceOAuth {
+		return u, fmt.Errorf("%w: assurance %q", ErrInvalid, u.Assurance)
+	}
+	roles, err := checkRoles(u.Roles, u.Public || u.Assurance == AssuranceOAuth)
+	if err != nil {
+		return u, err
+	}
+	u.Roles = roles
+	return u, nil
+}
+
+// checkRoles returns roles sorted and de-duplicated, refusing an unknown
+// one and, for a bounded (public or OAuth-only) user, anything above
+// observer.
+func checkRoles(roles []string, bounded bool) ([]string, error) {
+	out := []string{}
+	for _, r := range roles {
+		if !slices.Contains(Roles, r) {
+			return nil, fmt.Errorf("%w: role %q", ErrInvalid, r)
+		}
+		if bounded && !slices.Contains(boundedRoles, r) {
+			return nil, fmt.Errorf("%w: a public or OAuth-only user may hold observer or guest only, not %s", ErrInvalid, r)
+		}
+		if !slices.Contains(out, r) {
+			out = append(out, r)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// MemStore is a Store in memory with the Well's rules, for tests and a
+// development issuer.
+type MemStore struct {
+	now    func() time.Time
+	mu     sync.Mutex
+	next   int64
+	users  map[int64]*User
+	events []memEvent
+}
+
+type memEvent struct {
+	Event
+	at time.Time
+}
+
+// NewMemStore makes an empty memory store.
+func NewMemStore(now func() time.Time) *MemStore {
+	if now == nil {
+		now = time.Now
+	}
+	return &MemStore{now: now, users: map[int64]*User{}}
+}
+
+func cloneUser(u *User) User {
+	c := *u
+	c.Roles = slices.Clone(u.Roles)
+	return c
+}
+
+// Lookup implements Store.
+func (m *MemStore) Lookup(_ context.Context, provider, subject string) (User, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, u := range m.users {
+		if u.Provider == provider && u.Subject == subject {
+			return cloneUser(u), nil
+		}
+	}
+	return User{}, ErrNotFound
+}
+
+// ByName implements Store.
+func (m *MemStore) ByName(_ context.Context, name string) (User, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, u := range m.users {
+		if u.Name == name {
+			return cloneUser(u), nil
+		}
+	}
+	return User{}, ErrNotFound
+}
+
+// List implements Store.
+func (m *MemStore) List(_ context.Context, provider string) ([]User, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []User{}
+	for _, u := range m.users {
+		if provider == "" || u.Provider == provider {
+			out = append(out, cloneUser(u))
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
+// Create implements Store.
+func (m *MemStore) Create(_ context.Context, nu NewUser, reason, source string) (User, error) {
+	nu, err := checkNew(nu)
+	if err != nil {
+		return User{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, u := range m.users {
+		if (u.Provider == nu.Provider && u.Subject == nu.Subject) || (nu.ExternalID != "" && u.Provider == nu.Provider && u.ExternalID == nu.ExternalID) {
+			return User{}, ErrExists
+		}
+	}
+	m.next++
+	now := m.now()
+	u := &User{ID: m.next, Provider: nu.Provider, Subject: nu.Subject, Name: Name(nu.Provider, nu.Subject), DisplayName: nu.DisplayName,
+		Email: nu.Email, Status: StatusActive, Assurance: nu.Assurance, Public: nu.Public, ExternalID: nu.ExternalID, Roles: nu.Roles, CreatedAt: now}
+	m.users[u.ID] = u
+	m.events = append(m.events, memEvent{Event{Provider: nu.Provider, Subject: nu.Subject, Kind: EventCreated, Reason: reason, Source: source}, now})
+	return cloneUser(u), nil
+}
+
+// SetRoles implements Store.
+func (m *MemStore) SetRoles(_ context.Context, id int64, roles []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	u, ok := m.users[id]
+	if !ok {
+		return ErrNotFound
+	}
+	r, err := checkRoles(roles, u.Public || u.Assurance == AssuranceOAuth)
+	if err != nil {
+		return err
+	}
+	u.Roles = r
+	return nil
+}
+
+func (m *MemStore) set(id int64, f func(*User)) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	u, ok := m.users[id]
+	if !ok {
+		return ErrNotFound
+	}
+	f(u)
+	return nil
+}
+
+// Disable implements Store.
+func (m *MemStore) Disable(_ context.Context, id int64, _ time.Time) error {
+	return m.set(id, func(u *User) { u.Status = StatusDisabled })
+}
+
+// Enable implements Store.
+func (m *MemStore) Enable(_ context.Context, id int64) error {
+	return m.set(id, func(u *User) { u.Status = StatusActive })
+}
+
+// Touch implements Store.
+func (m *MemStore) Touch(_ context.Context, id int64, at time.Time) error {
+	return m.set(id, func(u *User) { u.LastLoginAt = at })
+}
+
+// CountCreatedSince implements Store.
+func (m *MemStore) CountCreatedSince(_ context.Context, provider string, since time.Time) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for _, e := range m.events {
+		if e.Provider == provider && e.Kind == EventCreated && !e.at.Before(since) {
+			n++
+		}
+	}
+	return n, nil
+}
+
+// CountUsers implements Store.
+func (m *MemStore) CountUsers(_ context.Context, provider string) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for _, u := range m.users {
+		if u.Provider == provider {
+			n++
+		}
+	}
+	return n, nil
+}
+
+// AppendEvent implements Store.
+func (m *MemStore) AppendEvent(_ context.Context, e Event) error {
+	if err := checkEvent(e); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.events = append(m.events, memEvent{e, m.now()})
+	return nil
+}
+
+func checkEvent(e Event) error {
+	if !slices.Contains(eventKinds, e.Kind) || e.Provider == "" || len(e.Provider) > 32 || len(e.Reason) > 200 || len(e.Source) > 100 {
+		return fmt.Errorf("%w: event %q", ErrInvalid, e.Kind)
+	}
+	return nil
+}
+
+// Cached serves a known user's last answer, at most an hour old, when the
+// Well does not answer. Every write goes to the Well or fails.
+type Cached struct {
+	Store
+	now func() time.Time
+	ttl time.Duration
+
+	mu sync.Mutex
+	m  map[string]cachedUser
+}
+
+type cachedUser struct {
+	u  User
+	at time.Time
+}
+
+// CacheTTL is how long a lookup is remembered for when the Well is down.
+const CacheTTL = time.Hour
+
+// maxCached bounds the cache; the oldest entry goes past it.
+const maxCached = 10000
+
+// NewCached wraps a store.
+func NewCached(s Store, now func() time.Time) *Cached {
+	if now == nil {
+		now = time.Now
+	}
+	return &Cached{Store: s, now: now, ttl: CacheTTL, m: map[string]cachedUser{}}
+}
+
+func (c *Cached) remember(u User) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.m) >= maxCached {
+		var oldest string
+		var at time.Time
+		for k, v := range c.m {
+			if oldest == "" || v.at.Before(at) {
+				oldest, at = k, v.at
+			}
+		}
+		delete(c.m, oldest)
+	}
+	c.m[u.Name] = cachedUser{u, c.now()}
+}
+
+func (c *Cached) recall(name string) (User, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.m[name]
+	if !ok || c.now().Sub(e.at) > c.ttl {
+		return User{}, false
+	}
+	u := e.u
+	u.Roles = slices.Clone(u.Roles)
+	u.FromCache = true
+	return u, true
+}
+
+func (c *Cached) answer(name string, u User, err error) (User, error) {
+	switch {
+	case err == nil:
+		c.remember(u)
+		return u, nil
+	case errors.Is(err, ErrWellDown):
+		if cu, ok := c.recall(name); ok {
+			return cu, nil
+		}
+	}
+	return User{}, err
+}
+
+// Lookup implements Store, with the cache behind it.
+func (c *Cached) Lookup(ctx context.Context, provider, subject string) (User, error) {
+	u, err := c.Store.Lookup(ctx, provider, subject)
+	return c.answer(Name(provider, subject), u, err)
+}
+
+// ByName implements Store, with the cache behind it.
+func (c *Cached) ByName(ctx context.Context, name string) (User, error) {
+	u, err := c.Store.ByName(ctx, name)
+	return c.answer(name, u, err)
+}

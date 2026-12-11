@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Stevie Bellis.
+
+//go:build wellint
+
+// The Well store against a real PostgreSQL holding schema identity, as
+// identity_svc on unheaded_config (WELL_TEST_IDENTITY_DSN;
+// scripts/well/test-identity.sh). Never pointed at the live Well.
+
+package identity
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"os"
+	"testing"
+	"time"
+
+	_ "github.com/lib/pq"
+)
+
+func wellStore(t *testing.T) (*WellStore, *sql.DB) {
+	t.Helper()
+	dsn := os.Getenv("WELL_TEST_IDENTITY_DSN")
+	if dsn == "" {
+		t.Skip("WELL_TEST_IDENTITY_DSN unset (run scripts/well/test-identity.sh)")
+	}
+	db, err := sql.Open("postgres", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	// The SQL part of the script left rows behind; the suite counts its own,
+	// so it works under providers of its own.
+	return NewWellStore(db), db
+}
+
+func TestWellStoreSuite(t *testing.T) {
+	s, _ := wellStore(t)
+	runStoreSuite(t, prefixed{s, "w"})
+}
+
+func TestWellDownIsErrWellDown(t *testing.T) {
+	db, err := sql.Open("postgres", "postgres://identity_svc:x@127.0.0.1:1/unheaded_config?sslmode=disable&connect_timeout=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := NewWellStore(db)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := s.Lookup(ctx, "acme", "x"); !errors.Is(err, ErrWellDown) {
+		t.Fatalf("a Well that does not answer: %v", err)
+	}
+	if _, err := s.Create(ctx, NewUser{Provider: "acme", Subject: "x"}, "x", ""); !errors.Is(err, ErrWellDown) {
+		t.Fatalf("a write: %v", err)
+	}
+}
+
+// prefixed runs the suite under providers no other check uses: "acme"
+// becomes "wacme" and so on.
+type prefixed struct {
+	Store
+	p string
+}
+
+func (s prefixed) Lookup(ctx context.Context, provider, subject string) (User, error) {
+	return s.Store.Lookup(ctx, s.p+provider, subject)
+}
+func (s prefixed) ByName(ctx context.Context, name string) (User, error) {
+	return s.Store.ByName(ctx, s.p+name)
+}
+func (s prefixed) List(ctx context.Context, provider string) ([]User, error) {
+	all, err := s.Store.List(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	out := []User{}
+	for _, u := range all {
+		if len(u.Provider) > len(s.p) && u.Provider[:len(s.p)] == s.p && (provider == "" || u.Provider == s.p+provider) {
+			u.Name = u.Name[len(s.p):]
+			out = append(out, u)
+		}
+	}
+	return out, nil
+}
+func (s prefixed) Create(ctx context.Context, u NewUser, reason, source string) (User, error) {
+	if u.Provider != "" && u.Provider[0] >= 'a' && u.Provider[0] <= 'z' {
+		u.Provider = s.p + u.Provider
+	}
+	got, err := s.Store.Create(ctx, u, reason, source)
+	if err == nil {
+		got.Name = got.Name[len(s.p):]
+	}
+	return got, err
+}
+func (s prefixed) CountCreatedSince(ctx context.Context, provider string, since time.Time) (int, error) {
+	return s.Store.CountCreatedSince(ctx, s.p+provider, since)
+}
+func (s prefixed) CountUsers(ctx context.Context, provider string) (int, error) {
+	return s.Store.CountUsers(ctx, s.p+provider)
+}
+func (s prefixed) AppendEvent(ctx context.Context, e Event) error {
+	e.Provider = s.p + e.Provider
+	return s.Store.AppendEvent(ctx, e)
+}

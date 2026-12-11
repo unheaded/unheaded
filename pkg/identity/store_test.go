@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Stevie Bellis.
+
+package identity
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+	"time"
+)
+
+// S-FEDERATE Step 80: the store's contract, run against the memory store
+// here and against the Well (build tag wellint, scripts/well/test-identity.sh).
+
+func runStoreSuite(t *testing.T, s Store) {
+	t.Helper()
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+
+	if _, err := s.Lookup(ctx, "acme", "nobody"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("lookup of nobody: %v", err)
+	}
+	u, err := s.Create(ctx, NewUser{Provider: "acme", Subject: "00u1", DisplayName: "Jo", Email: "jo@example.org", Roles: []string{"operator", "viewer"}}, "admin-command", "192.0.2.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.ID == 0 || u.Name != "acme:00u1" || u.Status != StatusActive || u.Assurance != AssuranceOIDC || !slices.Equal(u.Roles, []string{"operator", "viewer"}) {
+		t.Fatalf("created %+v", u)
+	}
+	got, err := s.Lookup(ctx, "acme", "00u1")
+	if err != nil || got.ID != u.ID || got.DisplayName != "Jo" || !slices.Equal(got.Roles, []string{"operator", "viewer"}) {
+		t.Fatalf("lookup %+v %v", got, err)
+	}
+	if byName, err := s.ByName(ctx, "acme:00u1"); err != nil || byName.ID != u.ID {
+		t.Fatalf("by name %+v %v", byName, err)
+	}
+	if _, err := s.Create(ctx, NewUser{Provider: "acme", Subject: "00u1"}, "x", ""); !errors.Is(err, ErrExists) {
+		t.Fatalf("a second (provider, subject): %v", err)
+	}
+	// The same subject at another provider is another person.
+	other, err := s.Create(ctx, NewUser{Provider: "other", Subject: "00u1", Email: "jo@example.org"}, "x", "")
+	if err != nil || other.ID == u.ID || len(other.Roles) != 0 {
+		t.Fatalf("another provider's 00u1: %+v %v", other, err)
+	}
+
+	if err := s.SetRoles(ctx, u.ID, []string{"admin"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Lookup(ctx, "acme", "00u1"); !slices.Equal(got.Roles, []string{"admin"}) {
+		t.Fatalf("roles after SetRoles: %v", got.Roles)
+	}
+	if err := s.SetRoles(ctx, u.ID, []string{"service"}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("the service role: %v", err)
+	}
+	if got, _ := s.Lookup(ctx, "acme", "00u1"); !slices.Equal(got.Roles, []string{"admin"}) {
+		t.Fatalf("a refused SetRoles changed the roles: %v", got.Roles)
+	}
+
+	if err := s.Disable(ctx, u.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Lookup(ctx, "acme", "00u1"); got.Status != StatusDisabled {
+		t.Fatalf("status after Disable: %q", got.Status)
+	}
+	if err := s.Enable(ctx, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Touch(ctx, u.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Lookup(ctx, "acme", "00u1"); got.Status != StatusActive || !got.LastLoginAt.Equal(now) {
+		t.Fatalf("after Enable and Touch: %+v", got)
+	}
+
+	// Public and OAuth-only users: observer at most.
+	if _, err := s.Create(ctx, NewUser{Provider: "demo", Subject: "1", Public: true, Roles: []string{"operator"}}, "x", ""); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a public operator: %v", err)
+	}
+	if _, err := s.Lookup(ctx, "demo", "1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a refused Create left a user behind: %v", err)
+	}
+	pub, err := s.Create(ctx, NewUser{Provider: "demo", Subject: "1", Public: true, Roles: []string{"observer"}}, "x", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetRoles(ctx, pub.ID, []string{"admin"}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("admin for a public user: %v", err)
+	}
+	if _, err := s.Create(ctx, NewUser{Provider: "github", Subject: "99", Assurance: AssuranceOAuth, Roles: []string{"admin"}}, "x", ""); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("an OAuth-only admin: %v", err)
+	}
+	for _, bad := range []NewUser{{Provider: "Acme", Subject: "x"}, {Provider: "a:b", Subject: "x"}, {Provider: "acme", Subject: ""}, {Provider: "", Subject: "x"}} {
+		if _, err := s.Create(ctx, bad, "x", ""); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%+v: %v", bad, err)
+		}
+	}
+
+	// Counts.
+	if n, err := s.CountUsers(ctx, "acme"); err != nil || n != 1 {
+		t.Fatalf("CountUsers(acme) = %d %v", n, err)
+	}
+	if n, err := s.CountCreatedSince(ctx, "acme", now.Add(-time.Hour)); err != nil || n != 1 {
+		t.Fatalf("CountCreatedSince(acme) = %d %v", n, err)
+	}
+	if n, err := s.CountCreatedSince(ctx, "acme", time.Now().Add(time.Hour)); err != nil || n != 0 {
+		t.Fatalf("CountCreatedSince(future) = %d %v", n, err)
+	}
+	if err := s.AppendEvent(ctx, Event{Provider: "acme", Subject: "00u1", Kind: EventRefused, Reason: "disabled", Source: "192.0.2.9"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendEvent(ctx, Event{Provider: "acme", Subject: "00u1", Kind: "became_admin"}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("an unknown event kind: %v", err)
+	}
+	if l, err := s.List(ctx, "acme"); err != nil || len(l) != 1 || l[0].Name != "acme:00u1" {
+		t.Fatalf("List(acme) = %+v %v", l, err)
+	}
+	if l, err := s.List(ctx, ""); err != nil || len(l) != 3 {
+		t.Fatalf("List() = %d users %v", len(l), err)
+	}
+}
+
+func TestMemStore(t *testing.T) { runStoreSuite(t, NewMemStore(time.Now)) }
+
+// downStore answers every call with ErrWellDown once Down is set.
+type downStore struct {
+	Store
+	down bool
+}
+
+func (d *downStore) Lookup(ctx context.Context, p, s string) (User, error) {
+	if d.down {
+		return User{}, ErrWellDown
+	}
+	return d.Store.Lookup(ctx, p, s)
+}
+
+func (d *downStore) ByName(ctx context.Context, n string) (User, error) {
+	if d.down {
+		return User{}, ErrWellDown
+	}
+	return d.Store.ByName(ctx, n)
+}
+
+func (d *downStore) Create(ctx context.Context, u NewUser, reason, source string) (User, error) {
+	if d.down {
+		return User{}, ErrWellDown
+	}
+	return d.Store.Create(ctx, u, reason, source)
+}
+
+func (d *downStore) Touch(ctx context.Context, id int64, at time.Time) error {
+	if d.down {
+		return ErrWellDown
+	}
+	return d.Store.Touch(ctx, id, at)
+}
+
+func TestCacheServesKnownUsersWhileTheWellIsDown(t *testing.T) {
+	ctx := context.Background()
+	clock := time.Now()
+	now := func() time.Time { return clock }
+	ds := &downStore{Store: NewMemStore(now)}
+	c := NewCached(ds, now)
+	u, err := c.Create(ctx, NewUser{Provider: "acme", Subject: "00u1", Roles: []string{"operator"}}, "x", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Lookup(ctx, "acme", "00u1"); err != nil {
+		t.Fatal(err)
+	}
+	ds.down = true
+	got, err := c.Lookup(ctx, "acme", "00u1")
+	if err != nil || got.ID != u.ID || !got.FromCache {
+		t.Fatalf("a known user with the Well down: %+v %v", got, err)
+	}
+	if _, err := c.Lookup(ctx, "acme", "unknown"); !errors.Is(err, ErrWellDown) {
+		t.Fatalf("an unknown user with the Well down: %v", err)
+	}
+	if _, err := c.Create(ctx, NewUser{Provider: "acme", Subject: "new"}, "x", ""); !errors.Is(err, ErrWellDown) {
+		t.Fatalf("a write with the Well down: %v", err)
+	}
+	if err := c.Touch(ctx, u.ID, clock); !errors.Is(err, ErrWellDown) {
+		t.Fatalf("a touch with the Well down: %v", err)
+	}
+	clock = clock.Add(61 * time.Minute)
+	if _, err := c.Lookup(ctx, "acme", "00u1"); !errors.Is(err, ErrWellDown) {
+		t.Fatalf("a lookup cached more than an hour ago: %v", err)
+	}
+	// Back up: a fresh answer replaces the cached one, and a user disabled
+	// meanwhile is seen as disabled.
+	ds.down = false
+	if err := ds.Store.Disable(ctx, u.ID, clock); err != nil {
+		t.Fatal(err)
+	}
+	got, err = c.Lookup(ctx, "acme", "00u1")
+	if err != nil || got.Status != StatusDisabled || got.FromCache {
+		t.Fatalf("after the Well is back: %+v %v", got, err)
+	}
+	// Not found is never cached as found.
+	if _, err := c.Lookup(ctx, "acme", "ghost"); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+}
+
+func TestSubjectHash(t *testing.T) {
+	a, b := SubjectHash("acme", "00u1"), SubjectHash("other", "00u1")
+	if len(a) != 32 || string(a) == string(b) {
+		t.Fatal("the hash must name the provider too")
+	}
+}

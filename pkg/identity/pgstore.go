@@ -1,0 +1,223 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Stevie Bellis.
+
+package identity
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/lib/pq"
+)
+
+// WellStore is the Store in the Well: schema identity in unheaded_config,
+// as identity_svc (migrations 068, 069). Parameterized queries only; every
+// call has the caller's deadline.
+type WellStore struct {
+	db *sql.DB
+}
+
+// NewWellStore wraps an open database handle (identity_svc on
+// unheaded_config).
+func NewWellStore(db *sql.DB) *WellStore { return &WellStore{db: db} }
+
+// classify turns a driver error into the package's: a server that is not
+// there (connection, startup, shutdown, out of connections) is ErrWellDown;
+// a unique violation ErrExists; a CHECK or a trigger's refusal ErrInvalid.
+func classify(err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	var pe *pq.Error
+	if errors.As(err, &pe) {
+		switch {
+		case pe.Code == "23505":
+			return fmt.Errorf("%w: %s", ErrExists, pe.Constraint)
+		case pe.Code == "23514" || pe.Code == "23001" || pe.Code == "23502" || pe.Code == "22001" || pe.Code == "23503":
+			return fmt.Errorf("%w: %s", ErrInvalid, pe.Message)
+		case strings.HasPrefix(string(pe.Code), "08"), strings.HasPrefix(string(pe.Code), "53"), strings.HasPrefix(string(pe.Code), "57"):
+			return fmt.Errorf("%w: %s", ErrWellDown, pe.Code)
+		}
+		return fmt.Errorf("identity: %s (%s)", pe.Message, pe.Code)
+	}
+	// Anything that is not the server's answer: a refused or dropped
+	// connection, a timeout, a closed pool.
+	return fmt.Errorf("%w: %v", ErrWellDown, err)
+}
+
+const userCols = `u.id, u.provider, u.subject, u.name, u.display_name, u.email, u.status, u.assurance, u.public,
+	coalesce(u.external_id, ''), u.created_at, coalesce(u.last_login_at, 'epoch'::timestamptz),
+	coalesce((SELECT array_agg(r.role ORDER BY r.role) FROM identity.user_roles r WHERE r.user_id = u.id), '{}')`
+
+func scanUser(row interface{ Scan(...any) error }) (User, error) {
+	var u User
+	var roles pq.StringArray
+	err := row.Scan(&u.ID, &u.Provider, &u.Subject, &u.Name, &u.DisplayName, &u.Email, &u.Status, &u.Assurance, &u.Public,
+		&u.ExternalID, &u.CreatedAt, &u.LastLoginAt, &roles)
+	if err != nil {
+		return User{}, classify(err)
+	}
+	if u.LastLoginAt.Unix() == 0 {
+		u.LastLoginAt = time.Time{}
+	}
+	u.Roles = []string(roles)
+	return u, nil
+}
+
+// Lookup implements Store.
+func (w *WellStore) Lookup(ctx context.Context, provider, subject string) (User, error) {
+	return scanUser(w.db.QueryRowContext(ctx, `SELECT `+userCols+` FROM identity.users u WHERE u.provider = $1 AND u.subject = $2`, provider, subject))
+}
+
+// ByName implements Store.
+func (w *WellStore) ByName(ctx context.Context, name string) (User, error) {
+	return scanUser(w.db.QueryRowContext(ctx, `SELECT `+userCols+` FROM identity.users u WHERE u.name = $1`, name))
+}
+
+// List implements Store.
+func (w *WellStore) List(ctx context.Context, provider string) ([]User, error) {
+	rows, err := w.db.QueryContext(ctx, `SELECT `+userCols+` FROM identity.users u WHERE $1 = '' OR u.provider = $1 ORDER BY u.id`, provider)
+	if err != nil {
+		return nil, classify(err)
+	}
+	defer rows.Close()
+	out := []User{}
+	for rows.Next() {
+		u, err := scanUser(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, classify(rows.Err())
+}
+
+// Create implements Store: the user, its roles and a "created" event in one
+// transaction.
+func (w *WellStore) Create(ctx context.Context, nu NewUser, reason, source string) (User, error) {
+	nu, err := checkNew(nu)
+	if err != nil {
+		return User{}, err
+	}
+	tx, err := w.db.BeginTx(ctx, nil)
+	if err != nil {
+		return User{}, classify(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var ext any
+	if nu.ExternalID != "" {
+		ext = nu.ExternalID
+	}
+	var id int64
+	err = tx.QueryRowContext(ctx, `INSERT INTO identity.users (provider, subject, name, display_name, email, assurance, public, external_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+		nu.Provider, nu.Subject, Name(nu.Provider, nu.Subject), nu.DisplayName, nu.Email, nu.Assurance, nu.Public, ext).Scan(&id)
+	if err != nil {
+		return User{}, classify(err)
+	}
+	for _, r := range nu.Roles {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO identity.user_roles (user_id, role) VALUES ($1, $2)`, id, r); err != nil {
+			return User{}, classify(err)
+		}
+	}
+	if err := appendEvent(ctx, tx, Event{Provider: nu.Provider, Subject: nu.Subject, Kind: EventCreated, Reason: reason, Source: source}); err != nil {
+		return User{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return User{}, classify(err)
+	}
+	return w.ByName(ctx, Name(nu.Provider, nu.Subject))
+}
+
+// SetRoles implements Store: the user's roles become exactly roles.
+func (w *WellStore) SetRoles(ctx context.Context, id int64, roles []string) error {
+	r, err := checkRoles(roles, false) // the bound for public users is the Well's trigger
+	if err != nil {
+		return err
+	}
+	tx, err := w.db.BeginTx(ctx, nil)
+	if err != nil {
+		return classify(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var one int
+	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM identity.users WHERE id = $1`, id).Scan(&one); err != nil {
+		return classify(err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM identity.user_roles WHERE user_id = $1`, id); err != nil {
+		return classify(err)
+	}
+	for _, role := range r {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO identity.user_roles (user_id, role) VALUES ($1, $2)`, id, role); err != nil {
+			return classify(err)
+		}
+	}
+	return classify(tx.Commit())
+}
+
+func (w *WellStore) update(ctx context.Context, q string, args ...any) error {
+	res, err := w.db.ExecContext(ctx, q, args...)
+	if err != nil {
+		return classify(err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return classify(err)
+	} else if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// Disable implements Store.
+func (w *WellStore) Disable(ctx context.Context, id int64, at time.Time) error {
+	return w.update(ctx, `UPDATE identity.users SET status = 'disabled', disabled_at = $2 WHERE id = $1`, id, at)
+}
+
+// Enable implements Store.
+func (w *WellStore) Enable(ctx context.Context, id int64) error {
+	return w.update(ctx, `UPDATE identity.users SET status = 'active', disabled_at = NULL WHERE id = $1`, id)
+}
+
+// Touch implements Store.
+func (w *WellStore) Touch(ctx context.Context, id int64, at time.Time) error {
+	return w.update(ctx, `UPDATE identity.users SET last_login_at = $2 WHERE id = $1`, id, at)
+}
+
+// CountCreatedSince implements Store.
+func (w *WellStore) CountCreatedSince(ctx context.Context, provider string, since time.Time) (int, error) {
+	var n int
+	err := w.db.QueryRowContext(ctx, `SELECT count(*) FROM identity.events WHERE provider = $1 AND kind = 'created' AND at >= $2`, provider, since).Scan(&n)
+	return n, classify(err)
+}
+
+// CountUsers implements Store.
+func (w *WellStore) CountUsers(ctx context.Context, provider string) (int, error) {
+	var n int
+	err := w.db.QueryRowContext(ctx, `SELECT count(*) FROM identity.users WHERE provider = $1`, provider).Scan(&n)
+	return n, classify(err)
+}
+
+// AppendEvent implements Store.
+func (w *WellStore) AppendEvent(ctx context.Context, e Event) error {
+	return appendEvent(ctx, w.db, e)
+}
+
+type execer interface {
+	ExecContext(ctx context.Context, q string, args ...any) (sql.Result, error)
+}
+
+func appendEvent(ctx context.Context, x execer, e Event) error {
+	if err := checkEvent(e); err != nil {
+		return err
+	}
+	_, err := x.ExecContext(ctx, `INSERT INTO identity.events (provider, subject_sha256, kind, reason, source) VALUES ($1, $2, $3, $4, $5)`,
+		e.Provider, SubjectHash(e.Provider, e.Subject), e.Kind, e.Reason, e.Source)
+	return classify(err)
+}
