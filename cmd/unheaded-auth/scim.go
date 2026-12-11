@@ -179,6 +179,10 @@ func (s *issuer) scimHandler(w http.ResponseWriter, r *http.Request) {
 		scimError(w, http.StatusServiceUnavailable, "", "this provider's SCIM writes are paused after too many disables; an administrator resumes them")
 		return
 	}
+	if write {
+		// Not paused (a resume is a host command, another process): say so.
+		scimPaused.WithLabelValues(p.ID).Set(0)
+	}
 	var body []byte
 	if write && r.Method != http.MethodDelete {
 		body, err = io.ReadAll(http.MaxBytesReader(w, r.Body, maxSCIMBody))

@@ -50,6 +50,34 @@ route:
       group_interval: 5m
       repeat_interval: 24h
       matchers:
+        - alertname="AuthCodeReuse"
+        - urgency="none"
+    - receiver: ticket
+      group_wait: 1m
+      group_interval: 5m
+      repeat_interval: 24h
+      matchers:
+        - alertname="AuthFedAccountsBurst"
+        - urgency="none"
+    - receiver: ticket
+      group_wait: 1m
+      group_interval: 5m
+      repeat_interval: 24h
+      matchers:
+        - alertname="AuthFedCapReached"
+        - urgency="none"
+    - receiver: ticket
+      group_wait: 1m
+      group_interval: 5m
+      repeat_interval: 24h
+      matchers:
+        - alertname="AuthFedProviderDown"
+        - urgency="none"
+    - receiver: ticket
+      group_wait: 1m
+      group_interval: 5m
+      repeat_interval: 24h
+      matchers:
         - alertname="AuthMFAFailures"
         - urgency="none"
     - receiver: ticket
@@ -58,6 +86,20 @@ route:
       repeat_interval: 24h
       matchers:
         - alertname="AuthMFAStateReset"
+        - urgency="none"
+    - receiver: ticket
+      group_wait: 1m
+      group_interval: 5m
+      repeat_interval: 24h
+      matchers:
+        - alertname="AuthPublicSigninOn"
+        - urgency="none"
+    - receiver: ticket
+      group_wait: 1m
+      group_interval: 5m
+      repeat_interval: 24h
+      matchers:
+        - alertname="AuthSCIMPaused"
         - urgency="none"
     - receiver: page
       group_wait: 2m

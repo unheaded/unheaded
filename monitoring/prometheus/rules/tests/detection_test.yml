@@ -183,3 +183,92 @@ tests:
       - eval_time: 40m
         alertname: AuthMFAFailures
         exp_alerts: []
+
+  # S-FEDERATE (ADR-158): a code presented twice at 20m; provider acme makes
+  # 6 accounts in its first hour (fires), corp 2 (quiet); acme's cap refuses
+  # at 30m; corp's SCIM pauses at 40m; acme's discovery is lost at 50m
+  # (fires after 15 minutes); public sign-in is on from 60m.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_auth_codes_total{job="unheaded-auth",result="replayed"}'
+        values: '0x20 1+0x100'
+      - series: 'unheaded_auth_codes_total{job="unheaded-auth",result="ok"}'
+        values: '0+5x120'
+      - series: 'unheaded_auth_fed_accounts_created_total{job="unheaded-auth",provider="acme"}'
+        values: '0 1 2 3 4 5 6+0x114'
+      - series: 'unheaded_auth_fed_accounts_created_total{job="unheaded-auth",provider="corp"}'
+        values: '0 1 2+0x118'
+      - series: 'unheaded_auth_fed_accounts_refused_total{job="unheaded-auth",provider="acme",reason="cap_hour"}'
+        values: '0x30 1+0x90'
+      - series: 'unheaded_auth_fed_accounts_refused_total{job="unheaded-auth",provider="corp",reason="tenant"}'
+        values: '0+1x120'
+      - series: 'unheaded_auth_scim_paused{job="unheaded-auth",provider="corp"}'
+        values: '0x40 1x80'
+      - series: 'unheaded_auth_fed_provider_up{job="unheaded-auth",provider="acme"}'
+        values: '1x50 0x70'
+      - series: 'unheaded_auth_public_signin{job="unheaded-auth"}'
+        values: '0x60 1x60'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AuthCodeReuse
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: AuthCodeReuse
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none}
+            exp_annotations:
+              summary: "An authorization code was presented twice at the issuer's /token"
+              description: "A stolen code or a retrying front; the issuer's log names the user and the front (auth.code_replayed)"
+              runbook_url: "wiki/Service-Auth.md"
+      - eval_time: 10m
+        alertname: AuthFedAccountsBurst
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, provider: acme}
+            exp_annotations:
+              summary: "Provider acme made more than 5 accounts in an hour"
+              description: "Check who they are: unheaded-auth fed user list acme; tighten admit or lower the caps"
+              runbook_url: "wiki/Identity-Providers.md"
+      - eval_time: 25m
+        alertname: AuthFedCapReached
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: AuthFedCapReached
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, provider: acme}
+            exp_annotations:
+              summary: "Provider acme is at an account cap"
+              description: "People are refused an account; raise max_new_per_hour, max_users or public.max_users_total if they are meant to come in"
+              runbook_url: "wiki/Identity-Providers.md"
+      - eval_time: 35m
+        alertname: AuthSCIMPaused
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: AuthSCIMPaused
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, provider: corp}
+            exp_annotations:
+              summary: "SCIM writes of provider corp are paused"
+              description: "More disables than scim.max_disables_per_hour; check them, then unheaded-auth scim resume corp"
+              runbook_url: "wiki/Identity-Providers.md"
+      - eval_time: 60m
+        alertname: AuthFedProviderDown
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: AuthFedProviderDown
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, provider: acme}
+            exp_annotations:
+              summary: "Identity provider acme has not answered the issuer for 15 minutes"
+              description: "Its sign-in button is hidden; local login and the other providers work. Check the provider and the issuer's log"
+              runbook_url: "wiki/Identity-Providers.md"
+      - eval_time: 55m
+        alertname: AuthPublicSigninOn
+        exp_alerts: []
+      - eval_time: 65m
+        alertname: AuthPublicSigninOn
+        exp_alerts:
+          - exp_labels: {severity: info, urgency: none}
+            exp_annotations:
+              summary: "Public sign-in is on: strangers can get an observer account"
+              description: "Meant only for a demo Kingdom with no real data (the DPIA's row R9); turn it off with public_signin: false"
+              runbook_url: "wiki/Identity-Providers.md"
