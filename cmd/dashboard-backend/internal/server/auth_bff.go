@@ -47,6 +47,8 @@ func dashboardRBAC() *auth.RBACConfig {
 		ServiceName: "dashboard-backend",
 		Policies: []auth.EndpointPolicy{
 			{PathPrefix: complianceProfileSwitchPath, RequiredRoles: profileSwitchers},
+			// The executor's API revert: an admin only (ADR-157).
+			{PathPrefix: executorPrefix, RequiredRoles: []string{auth.RoleAdmin}},
 			// A query is a read sent as POST (it carries a body).
 			{PathPrefix: "/api/v1/metrics/query", Methods: []string{http.MethodPost}, RequiredRoles: dashboardReaders},
 			{PathPrefix: "/api/", Methods: writes, RequiredRoles: dashboardWriters},
