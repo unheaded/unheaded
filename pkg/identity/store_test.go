@@ -242,6 +242,48 @@ func runStoreSuite(t *testing.T, s Store) {
 
 func TestMemStore(t *testing.T) { runStoreSuite(t, NewMemStore(time.Now)) }
 
+// runDisableRace: 20 disables at once against a cap of 5 disable exactly 5
+// (review F10).
+func runDisableRace(t *testing.T, s Store, provider string) {
+	t.Helper()
+	ctx := context.Background()
+	ids := []int64{}
+	for i := 0; i < 20; i++ {
+		u, err := s.Create(ctx, NewUser{Provider: provider, Subject: fmt.Sprintf("d-%02d", i)}, "x", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, u.ID)
+	}
+	var wg sync.WaitGroup
+	errs := make(chan error, len(ids))
+	for _, id := range ids {
+		wg.Add(1)
+		go func(id int64) {
+			defer wg.Done()
+			errs <- s.DisableCapped(ctx, id, provider, "scim", "", 5, time.Now().Add(-time.Hour), time.Now())
+		}(id)
+	}
+	wg.Wait()
+	close(errs)
+	ok, capped := 0, 0
+	for err := range errs {
+		switch {
+		case err == nil:
+			ok++
+		case errors.Is(err, ErrCapDisable):
+			capped++
+		default:
+			t.Errorf("unexpected: %v", err)
+		}
+	}
+	if ok != 5 || capped != 15 {
+		t.Fatalf("%d disabled, %d refused; want 5 and 15", ok, capped)
+	}
+}
+
+func TestMemStoreDisableRace(t *testing.T) { runDisableRace(t, NewMemStore(time.Now), "drace") }
+
 // runCapRace: 50 first logins at once against an hourly cap of 20 make
 // exactly 20 accounts (S-FEDERATE Step 104).
 func runCapRace(t *testing.T, s Store, provider string) {

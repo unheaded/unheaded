@@ -94,8 +94,8 @@ for t in users user_roles user_keys provider_state events; do
 	[[ "$(sc "SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'identity.$t'::regclass")" == identity_owner ]] &&
 		pass "identity.$t owned by identity_owner" || fail "identity.$t owner"
 done
-[[ "$(su postgres "SELECT rolconnlimit FROM pg_roles WHERE rolname = 'identity_svc'")" == 3 ]] &&
-	pass "identity_svc connection limit 3" || fail "identity_svc connection limit"
+[[ "$(su postgres "SELECT rolconnlimit FROM pg_roles WHERE rolname = 'identity_svc'")" == 8 ]] &&
+	pass "identity_svc connection limit 8" || fail "identity_svc connection limit"
 
 # 2. The service's own work.
 U1=$(id "$(user acme 00u1)")

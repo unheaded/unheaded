@@ -8,8 +8,9 @@
 --                   its host commands. What it may do is granted in 069.
 --
 -- No password here: db/init.sh and scripts/well/set-role-passwords.sh set it
--- from IDENTITY_WELL_PASSWORD (W-07). Connection limit 3: the issuer opens at
--- most 2.
+-- from IDENTITY_WELL_PASSWORD (W-07). Connection limit 8: the issuer opens at
+-- most 3 (2 on unheaded_config, 1 on unheaded_app), each host command 1, with
+-- room for a second issuer behind the same Well.
 --
 -- Lock plan: two roles and a database grant; no table is touched. Rollback,
 -- after 069's and 070's: REVOKE CONNECT ON DATABASE unheaded_config,
@@ -22,7 +23,7 @@ BEGIN
         CREATE ROLE identity_owner NOLOGIN;
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'identity_svc') THEN
-        CREATE ROLE identity_svc LOGIN CONNECTION LIMIT 3;
+        CREATE ROLE identity_svc LOGIN CONNECTION LIMIT 8;
     END IF;
 END $$;
 

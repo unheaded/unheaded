@@ -42,6 +42,22 @@ var openFedStore = func() (identity.Store, func(), error) {
 	return identity.NewWellStore(db), func() { _ = db.Close() }, nil
 }
 
+// openFedRevoker opens migration 070's function as identity_svc on
+// unheaded_app; a variable so tests record the calls.
+var openFedRevoker = func() (sessionRevoker, func(), error) {
+	dcfg := database.IdentityConfig()
+	if dcfg.Password == "" {
+		return nil, nil, errors.New("IDENTITY_WELL_PASSWORD is unset")
+	}
+	dcfg.DBName = envOr("IDENTITY_WELL_APP_DB", "unheaded_app")
+	db, err := sql.Open("postgres", dcfg.DSN())
+	if err != nil {
+		return nil, nil, err
+	}
+	db.SetMaxOpenConns(1)
+	return wellRevoker{db}, func() { _ = db.Close() }, nil
+}
+
 func runFed(args []string, stdout, stderr io.Writer) int {
 	if len(args) < 2 || args[0] != "user" {
 		fmt.Fprintln(stderr, fedUsage)
@@ -145,7 +161,23 @@ func runFed(args []string, stdout, stderr io.Writer) int {
 			return fail(err)
 		}
 		event(u, map[string]string{"disable": identity.EventDisabled, "enable": identity.EventEnabled}[sub], "host command")
-		fmt.Fprintf(stdout, "%sd %s; tokens already issued end within 15 minutes\n", sub, u.Name)
+		if sub == "disable" {
+			// End the person's browser sessions now, as SCIM does (review F7).
+			rev, closeRev, err := openFedRevoker()
+			if err != nil {
+				fmt.Fprintf(stderr, "unheaded-auth: disabled, but the sessions could not be ended (%v); they end when idle\n", err)
+				return 1
+			}
+			defer closeRev()
+			n, err := rev.RevokeSubject(ctx, u.Name, "fed:"+u.Provider)
+			if err != nil {
+				fmt.Fprintf(stderr, "unheaded-auth: disabled, but the sessions could not be ended (%v); they end when idle\n", err)
+				return 1
+			}
+			fmt.Fprintf(stdout, "disabled %s; %d session(s) ended; tokens already issued end within 15 minutes\n", u.Name, n)
+			return 0
+		}
+		fmt.Fprintf(stdout, "enabled %s\n", u.Name)
 	case "roles":
 		u, ok := byName(pos[0])
 		if !ok {

@@ -96,6 +96,9 @@ type admitEntry struct {
 	Groups       []string `yaml:"groups"`
 	EmailDomains []string `yaml:"email_domains"`
 	Public       bool     `yaml:"public"`
+	// Anyone admits anyone the provider vouches for (jit without tenants
+	// or groups): said on purpose, and observer at most (review F9).
+	Anyone bool `yaml:"anyone"`
 }
 
 type scimEntry struct {
@@ -355,6 +358,14 @@ func checkProvider(e providerEntry, issuerURL string, publicSignin bool) (*fedPr
 	}
 	if e.JIT && len(e.Admit.EmailDomains) > 0 && len(e.Admit.Tenants) == 0 && len(e.Admit.Groups) == 0 {
 		return nil, errors.New("admit.email_domains is never the only test: add tenants or groups")
+	}
+	if e.JIT && !e.Admit.Public && len(e.Admit.Tenants) == 0 && len(e.Admit.Groups) == 0 {
+		if !e.Admit.Anyone {
+			return nil, errors.New("jit needs admit.tenants or admit.groups: without them anyone with an account at the provider qualifies (say admit.anyone: true if that is meant)")
+		}
+		if (p.DefaultRole != "" && p.DefaultRole != "observer" && p.DefaultRole != "guest") || len(p.Roles) > 0 {
+			return nil, errors.New("admit.anyone: true allows default_role observer or guest at most and no group mapping")
+		}
 	}
 	for _, l := range [][]string{e.Admit.Tenants, e.Admit.Groups, e.Admit.EmailDomains} {
 		for _, v := range l {

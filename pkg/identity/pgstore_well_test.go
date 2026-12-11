@@ -32,7 +32,7 @@ func wellStore(t *testing.T) (*WellStore, *sql.DB) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	// identity_svc may open 3 connections; the issuer's pool is 2.
+	// identity_svc may open 8 connections; the issuer's pool is 2.
 	db.SetMaxOpenConns(2)
 	// The SQL part of the script left rows behind; the suite counts its own,
 	// so it works under providers of its own.
@@ -49,6 +49,11 @@ func TestWellCapRace(t *testing.T) {
 	for i := 0; i < 3; i++ { // -count=3 in one run: three providers
 		runCapRace(t, s, fmt.Sprintf("wrace%d", i))
 	}
+}
+
+func TestWellDisableRace(t *testing.T) {
+	s, _ := wellStore(t)
+	runDisableRace(t, s, "wdrace")
 }
 
 func TestWellDownIsErrWellDown(t *testing.T) {
@@ -138,6 +143,9 @@ func (s prefixed) DeleteIdlePublic(ctx context.Context, provider string, before 
 		l[i].Name = l[i].Name[len(s.p):]
 	}
 	return l, err
+}
+func (s prefixed) DisableCapped(ctx context.Context, id int64, provider, reason, source string, max int, since, now time.Time) error {
+	return s.Store.DisableCapped(ctx, id, s.p+provider, reason, source, max, since, now)
 }
 func (s prefixed) CountCreatedSince(ctx context.Context, provider string, since time.Time) (int, error) {
 	return s.Store.CountCreatedSince(ctx, s.p+provider, since)

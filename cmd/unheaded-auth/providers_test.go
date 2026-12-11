@@ -150,6 +150,9 @@ func TestProvidersRefused(t *testing.T) {
 		"a public provider's mappings": "public_signin: true\n" + one("    admit:\n      public: true\n    roles:\n      g1: operator\n"),
 		"a public provider's scopes":   "public_signin: true\n" + one("    scopes: [profile, email, groups]\n    admit:\n      public: true\n"),
 		"two documents":                one("") + "---\nproviders: []\n",
+		"jit with no admit block":      one("    jit: true\n    default_role: operator\n"),
+		"anyone, operator by default":  one("    jit: true\n    admit:\n      anyone: true\n    default_role: operator\n"),
+		"anyone with a mapping":        one("    jit: true\n    admit:\n      anyone: true\n    roles:\n      g: viewer\n"),
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -168,6 +171,10 @@ func TestProvidersRefused(t *testing.T) {
 	// Google with jit and a tenant list: accepted.
 	if _, err := loadProviders(pf.write(t, google+"    jit: true\n    admit:\n      tenants: [example.org]\n", 0o600), testIssuerURL); err != nil {
 		t.Fatalf("Google with tenants: %v", err)
+	}
+	// admit.anyone with observer: accepted.
+	if _, err := loadProviders(pf.write(t, one("    jit: true\n    admit:\n      anyone: true\n    default_role: observer\n"), 0o600), testIssuerURL); err != nil {
+		t.Fatalf("admit.anyone, observer: %v", err)
 	}
 	// An e-mail rule beside a tenant rule: accepted.
 	if _, err := loadProviders(pf.write(t, one("    jit: true\n    admit:\n      groups: [g1]\n      email_domains: [example.org]\n"), 0o600), testIssuerURL); err != nil {

@@ -35,6 +35,8 @@ var (
 	// ErrCapPublic: public accounts across every public provider are at
 	// public.max_users_total.
 	ErrCapPublic = errors.New("identity: public accounts are at the cap")
+	// ErrCapDisable: the provider used its disables for the hour.
+	ErrCapDisable = errors.New("identity: the provider's disables this hour are at the cap")
 )
 
 // Status and assurance values.
@@ -161,6 +163,11 @@ type Store interface {
 	// capped at maxPublic public accounts across every provider, counted
 	// under one lock all public creations share.
 	CreatePublic(ctx context.Context, u NewUser, reason, source string, maxHour, maxTotal, maxPublic int, now time.Time) (User, error)
+	// DisableCapped disables user id and appends a "disabled" event with
+	// reason, if fewer than max such events of the provider are newer than
+	// since, counted under the provider's lock in the same transaction
+	// (review F10); ErrCapDisable otherwise, and nothing changes.
+	DisableCapped(ctx context.Context, id int64, provider, reason, source string, max int, since, now time.Time) error
 	// DeleteIdlePublic deletes provider's public accounts last used before
 	// before, and returns who they were. Nothing else is ever deleted.
 	DeleteIdlePublic(ctx context.Context, provider string, before time.Time) ([]User, error)
@@ -403,6 +410,23 @@ func (m *MemStore) CreatePublic(ctx context.Context, nu NewUser, reason, source 
 	}
 	nu.Public = true
 	return m.Create(ctx, nu, reason, source)
+}
+
+// DisableCapped implements Store.
+func (m *MemStore) DisableCapped(ctx context.Context, id int64, provider, reason, source string, max int, since, now time.Time) error {
+	m.capMu.Lock()
+	defer m.capMu.Unlock()
+	if n, _ := m.CountEvents(ctx, provider, EventDisabled, reason, since); n >= max {
+		return ErrCapDisable
+	}
+	u, err := m.ByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := m.Disable(ctx, id, now); err != nil {
+		return err
+	}
+	return m.AppendEvent(ctx, Event{Provider: u.Provider, Subject: u.Subject, Kind: EventDisabled, Reason: reason, Source: source})
 }
 
 // DeleteIdlePublic implements Store.
@@ -720,6 +744,15 @@ func (c *Cached) change(id int64, f func(*User)) {
 // Disable implements Store, and marks the cached entry disabled.
 func (c *Cached) Disable(ctx context.Context, id int64, at time.Time) error {
 	if err := c.Store.Disable(ctx, id, at); err != nil {
+		return err
+	}
+	c.change(id, func(u *User) { u.Status = StatusDisabled })
+	return nil
+}
+
+// DisableCapped implements Store, and marks the cached entry disabled.
+func (c *Cached) DisableCapped(ctx context.Context, id int64, provider, reason, source string, max int, since, now time.Time) error {
+	if err := c.Store.DisableCapped(ctx, id, provider, reason, source, max, since, now); err != nil {
 		return err
 	}
 	c.change(id, func(u *User) { u.Status = StatusDisabled })

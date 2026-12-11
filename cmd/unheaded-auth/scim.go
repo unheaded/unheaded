@@ -431,30 +431,23 @@ func (s *issuer) scimUsers(ctx context.Context, w http.ResponseWriter, r *http.R
 // used its disables for the hour: then its SCIM writes pause and nothing
 // is disabled. false means the answer has been written.
 func (s *issuer) scimDisable(ctx context.Context, w http.ResponseWriter, c *scimCall, u identity.User, now time.Time) bool {
-	n, err := s.fed.store.CountEvents(ctx, c.p.ID, identity.EventDisabled, "scim", now.Add(-time.Hour))
-	if err != nil {
-		storeError(s, w, c, err)
-		return false
-	}
-	if n >= c.p.SCIM.MaxDisablesPerHour {
-		if err := s.fed.store.SetPaused(ctx, c.p.ID, now); err != nil {
-			storeError(s, w, c, err)
-			return false
-		}
-		scimPaused.WithLabelValues(c.p.ID).Set(1)
-		log.Error().Str("service", serviceName).Str("provider", c.p.ID).Int("disables_last_hour", n).Str("event", "auth.scim_paused").
-			Msg("SCIM writes paused: more disables in an hour than scim.max_disables_per_hour; `unheaded-auth scim resume` lifts it")
-		s.scimAudit(c, "paused")
-		scimError(w, http.StatusServiceUnavailable, "", "this provider's SCIM writes are paused after too many disables; an administrator resumes them")
-		return false
-	}
 	if u.Status == identity.StatusActive {
-		if err := s.fed.store.Disable(ctx, u.ID, now); err != nil {
-			storeError(s, w, c, err)
+		err := s.fed.store.DisableCapped(ctx, u.ID, c.p.ID, "scim", c.src, c.p.SCIM.MaxDisablesPerHour, now.Add(-time.Hour), now)
+		if errors.Is(err, identity.ErrCapDisable) {
+			if err := s.fed.store.SetPaused(ctx, c.p.ID, now); err != nil {
+				storeError(s, w, c, err)
+				return false
+			}
+			scimPaused.WithLabelValues(c.p.ID).Set(1)
+			log.Error().Str("service", serviceName).Str("provider", c.p.ID).Str("event", "auth.scim_paused").
+				Msg("SCIM writes paused: more disables in an hour than scim.max_disables_per_hour; `unheaded-auth scim resume` lifts it")
+			s.scimAudit(c, "paused")
+			scimError(w, http.StatusServiceUnavailable, "", "this provider's SCIM writes are paused after too many disables; an administrator resumes them")
 			return false
 		}
-		if err := s.fed.store.AppendEvent(ctx, identity.Event{Provider: u.Provider, Subject: u.Subject, Kind: identity.EventDisabled, Reason: "scim", Source: c.src}); err != nil {
-			log.Warn().Err(err).Str("service", serviceName).Msg("identity event not recorded")
+		if err != nil {
+			storeError(s, w, c, err)
+			return false
 		}
 	}
 	s.revokeFederated(ctx, u, "scim:"+c.p.ID)

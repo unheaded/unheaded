@@ -118,7 +118,7 @@ type IDP struct {
 	ClientPub    crypto.PublicKey
 
 	// Counters.
-	JWKSCalls, TokenCalls, AuthorizeCalls, UserCalls atomic.Int64
+	JWKSCalls, TokenCalls, AuthorizeCalls, UserCalls, DiscoveryCalls atomic.Int64
 	// LastAuthorize is the last /authorize query.
 	LastAuthorize atomic.Value // url.Values
 
@@ -197,6 +197,7 @@ func write(w http.ResponseWriter, status int, v any) {
 }
 
 func (f *IDP) discovery(w http.ResponseWriter, _ *http.Request) {
+	f.DiscoveryCalls.Add(1)
 	sw, _ := f.switches()
 	iss := f.URL
 	if sw.DiscoveryIssuer != "" {

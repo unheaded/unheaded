@@ -364,3 +364,25 @@ func TestNoSecretsInErrors(t *testing.T) {
 		}
 	}
 }
+
+// Review F11: a provider whose discovery fails is asked again only after
+// the backoff, not by every login.
+func TestDiscoveryFailureBacksOff(t *testing.T) {
+	clk := &skewClock{}
+	f := fakeidp.New(t, clientID, cbA)
+	f.Set(fakeidp.Switches{DiscoveryIssuer: "https://wrong.example"})
+	rp := newRP(t, clk, providerFor("a", f, cbA))
+	for i := 0; i < 5; i++ {
+		if _, _, err := rp.Begin(context.Background(), "a"); err == nil {
+			t.Fatal("a wrong discovery issuer began a login")
+		}
+	}
+	if n := f.DiscoveryCalls.Load(); n != 1 {
+		t.Fatalf("five logins fetched discovery %d times, want 1", n)
+	}
+	f.Set(fakeidp.Switches{})
+	clk.Add(31 * time.Second)
+	if _, _, err := rp.Begin(context.Background(), "a"); err != nil {
+		t.Fatalf("after the backoff, a fixed provider: %v", err)
+	}
+}

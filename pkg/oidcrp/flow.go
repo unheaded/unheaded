@@ -42,6 +42,8 @@ const (
 	maxTokenReply = 64 << 10
 	// metadataTTL is how long a discovery document is kept.
 	metadataTTL = time.Hour
+	// discoveryBackoff is how long a failed discovery fetch is not retried.
+	discoveryBackoff = 30 * time.Second
 )
 
 // Errors of the flow.
@@ -108,10 +110,11 @@ type provider struct {
 	f    *Fetcher
 	keys *keyCache
 
-	mu      sync.Mutex
-	meta    *Metadata
-	metaAt  time.Time
-	metaErr error
+	mu        sync.Mutex
+	meta      *Metadata
+	metaAt    time.Time
+	metaErr   error
+	metaErrAt time.Time
 }
 
 type flowState struct {
@@ -268,14 +271,24 @@ func (p *provider) metadata(ctx context.Context, now time.Time) (*Metadata, erro
 	if p.meta != nil && now.Sub(p.metaAt) < metadataTTL {
 		return p.meta, nil
 	}
+	// After a failure, wait before asking again: a slow or dead provider
+	// costs one fetch each 30 seconds, not one per login (review F11).
+	if p.metaErr != nil && now.Sub(p.metaErrAt) < discoveryBackoff {
+		if p.meta != nil {
+			return p.meta, nil
+		}
+		return nil, p.metaErr
+	}
 	m, err := p.f.Discover(ctx, p.cfg.Issuer)
 	if err != nil {
+		p.metaErr, p.metaErrAt = err, now
 		if p.meta != nil {
 			// Keep the last good document rather than lock everyone out.
 			return p.meta, nil
 		}
 		return nil, err
 	}
+	p.metaErr = nil
 	p.meta, p.metaAt = m, now
 	p.keys.mu.Lock()
 	if p.keys.url != m.JWKSURI {

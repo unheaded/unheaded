@@ -22,9 +22,14 @@ func withFedStore(t *testing.T) *identity.MemStore {
 	m := identity.NewMemStore(time.Now)
 	prev := openFedStore
 	openFedStore = func() (identity.Store, func(), error) { return m, func() {}, nil }
-	t.Cleanup(func() { openFedStore = prev })
+	prevRev := openFedRevoker
+	fedTestRevoker = &fakeRevoker{}
+	openFedRevoker = func() (sessionRevoker, func(), error) { return fedTestRevoker, func() {}, nil }
+	t.Cleanup(func() { openFedStore = prev; openFedRevoker = prevRev })
 	return m
 }
+
+var fedTestRevoker *fakeRevoker
 
 func runFedCmd(t *testing.T, args ...string) (int, string, string) {
 	t.Helper()
@@ -70,6 +75,10 @@ func TestFedUserCommands(t *testing.T) {
 	}
 	if u, _ := m.Lookup(ctx, "acme", "00u1"); u.Status != identity.StatusDisabled {
 		t.Fatal("not disabled")
+	}
+	// Review F7: the sessions end with the disable.
+	if len(fedTestRevoker.calls) != 1 || fedTestRevoker.calls[0] != (revokeCall{"acme:00u1", "fed:acme"}) {
+		t.Fatalf("revoke calls %v", fedTestRevoker.calls)
 	}
 	if code, _, _ := runFedCmd(t, "user", "enable", "acme:00u1"); code != 0 {
 		t.Fatal("enable")

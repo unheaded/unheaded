@@ -23,7 +23,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math/big"
 	"strings"
 	"time"
@@ -147,9 +146,8 @@ func noDuplicateKeys(raw []byte) error {
 	if t, err := dec.Token(); err != nil || t != json.Delim('}') {
 		return ErrMalformed
 	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return ErrMalformed
-	}
+	// Text after the object is refused by json.Unmarshal, which every
+	// caller runs next; a check of its own here was dead (review F13).
 	return nil
 }
 

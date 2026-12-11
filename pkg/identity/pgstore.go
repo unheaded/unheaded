@@ -255,6 +255,40 @@ func (w *WellStore) CreatePublic(ctx context.Context, nu NewUser, reason, source
 	return w.ByName(ctx, Name(nu.Provider, nu.Subject))
 }
 
+// DisableCapped implements Store: the provider's provider_state row is
+// locked, the hour's disables counted under the lock, and the disable and
+// its event written in the same transaction.
+func (w *WellStore) DisableCapped(ctx context.Context, id int64, provider, reason, source string, max int, since, now time.Time) error {
+	tx, err := w.db.BeginTx(ctx, nil)
+	if err != nil {
+		return classify(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO identity.provider_state (provider) VALUES ($1) ON CONFLICT (provider) DO NOTHING`, provider); err != nil {
+		return classify(err)
+	}
+	var one int
+	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM identity.provider_state WHERE provider = $1 FOR UPDATE`, provider).Scan(&one); err != nil {
+		return classify(err)
+	}
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM identity.events WHERE provider = $1 AND kind = 'disabled' AND reason = $2 AND at >= $3`, provider, reason, since).Scan(&n); err != nil {
+		return classify(err)
+	}
+	if n >= max {
+		return ErrCapDisable
+	}
+	var subject string
+	err = tx.QueryRowContext(ctx, `UPDATE identity.users SET status = 'disabled', disabled_at = coalesce(disabled_at, $2) WHERE id = $1 RETURNING subject`, id, now).Scan(&subject)
+	if err != nil {
+		return classify(err)
+	}
+	if err := appendEvent(ctx, tx, Event{Provider: provider, Subject: subject, Kind: EventDisabled, Reason: reason, Source: source}); err != nil {
+		return err
+	}
+	return classify(tx.Commit())
+}
+
 // DeleteIdlePublic implements Store through identity.delete_idle_public,
 // the one delete identity_svc can cause.
 func (w *WellStore) DeleteIdlePublic(ctx context.Context, provider string, before time.Time) ([]User, error) {
