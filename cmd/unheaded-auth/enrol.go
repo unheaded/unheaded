@@ -126,7 +126,7 @@ func decodeStrict(w http.ResponseWriter, r *http.Request, limit int64, v any) bo
 }
 
 type enrolBeginRequest struct {
-	Password string `json:"password"` // #nosec G117 -- request field, never logged or stored
+	Password string `json:"password"`
 	Code     string `json:"code,omitempty"`
 }
 

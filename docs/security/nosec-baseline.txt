@@ -163,7 +163,7 @@ pkg/baremetal/image/image.go 5
 pkg/baremetal/image/nixos.go 9
 pkg/baremetal/pxe/tftp.go 3
 pkg/benchmark/benchmark.go 1
-pkg/bff/bff.go 4
+pkg/bff/bff.go 3
 pkg/cartridge/cartridge.go 2
 pkg/cartridge/cartridge_test.go 1
 pkg/cartridge/differential_linux_test.go 4

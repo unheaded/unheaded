@@ -26,7 +26,6 @@
 package bff
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"embed"
@@ -210,6 +209,8 @@ type BFF struct {
 	client   *http.Client
 	store    Store           // token-bound sessions; unused when sess is set
 	sess     *serverSessions // server-side sessions, nil in the token-bound mode
+	pending  *pendingTable   // half-done security key steps (mfa.go)
+	factors  factorTable     // server-side sessions' amr (mfa.go)
 	now      func() time.Time
 
 	limitMu sync.Mutex
@@ -294,6 +295,7 @@ func New(cfg Config) (*BFF, error) {
 	}
 	b := &BFF{
 		cfg:      cfg,
+		pending:  newPendingTable(),
 		issuer:   strings.TrimRight(cfg.IssuerURL, "/"),
 		verifier: v,
 		client:   client,
@@ -365,6 +367,10 @@ func (b *BFF) Evict(ctx context.Context) int {
 func (b *BFF) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/auth/login", b.login)
+	mux.HandleFunc("/auth/mfa", b.loginMFA)
+	mux.HandleFunc("/auth/keys/begin", b.keysBegin)
+	mux.HandleFunc("/auth/keys/touch", b.keysTouch)
+	mux.HandleFunc("/auth/keys/finish", b.keysFinish)
 	mux.HandleFunc("/auth/me", b.me)
 	mux.HandleFunc("/auth/logout", b.logout)
 	mux.HandleFunc("/auth/auth.js", ServeAuthJS)
@@ -498,7 +504,21 @@ func (b *BFF) login(w http.ResponseWriter, r *http.Request) {
 
 	// Not bound to the client's connection: the issuer counts an attempt
 	// once it has it, so hanging up must not win the charge back.
-	tok, status, retry := b.issuerLogin(context.WithoutCancel(r.Context()), req)
+	reply, status, retry := b.issuerPost(context.WithoutCancel(r.Context()), "/login", "",
+		map[string]string{"username": req.Username, "password": req.Password, "audience": b.cfg.ServiceName})
+	if status == http.StatusOK && reply.MFARequired {
+		// The password was right and a security key decides. The issuer's
+		// ticket stays here; the browser gets the options. The charge stays
+		// until the key step succeeds (ADR-157; S-KEY-GATE Step 110).
+		if !b.startPending(w, pending{kind: pendingLogin, client: client, user: req.Username, ticket: reply.Ticket}, pendingLoginTTL) {
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"mfa_required": true, "public_key": reply.PublicKey, "keys_needed": reply.KeysNeeded})
+		return
+	}
+	if status == http.StatusOK && reply.AccessToken == "" {
+		status = http.StatusBadGateway
+	}
 	switch status {
 	case http.StatusOK:
 		b.failures.success(client, req.Username)
@@ -522,7 +542,12 @@ func (b *BFF) login(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, status, map[string]string{"error": msg})
 		return
 	}
+	b.finishLogin(w, r, reply.AccessToken, client)
+}
 
+// finishLogin turns the issuer's token into a session: after a password, or
+// after the security key step.
+func (b *BFF) finishLogin(w http.ResponseWriter, r *http.Request, tok, client string) {
 	id, err := b.verify(r.Context(), tok)
 	if err != nil {
 		log.Error().Err(err).Str("service", b.cfg.ServiceName).Msg("bff: the issuer's token did not verify")
@@ -558,8 +583,8 @@ func (b *BFF) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b.setSessionCookie(w, sid, int(life/time.Second))
-	log.Info().Str("service", b.cfg.ServiceName).Str("user", id.Subject).Strs("roles", id.Roles).Str("source", client).Msg("bff: login")
-	writeJSON(w, http.StatusOK, meBody(id.Subject, id.Roles, expires))
+	log.Info().Str("service", b.cfg.ServiceName).Str("user", id.Subject).Strs("roles", id.Roles).Str("amr", id.Extra["amr"]).Str("source", client).Msg("bff: login")
+	writeJSON(w, http.StatusOK, meBodyAMR(id.Subject, id.Roles, expires, splitAMR(id.Extra["amr"])))
 }
 
 // setSessionCookie is the one place the session cookie is written: at a
@@ -567,9 +592,15 @@ func (b *BFF) login(w http.ResponseWriter, r *http.Request) {
 // maxAge 0 leaves Max-Age out, so the browser keeps the cookie for its own
 // session only. Every attribute but Secure is fixed.
 func (b *BFF) setSessionCookie(w http.ResponseWriter, value string, maxAge int) {
+	b.setCookie(w, b.cfg.CookieName, value, maxAge)
+}
+
+// setCookie writes one of this front's cookies (the session's, and the
+// pending security key step's): HttpOnly, SameSite=Strict and Path=/ always.
+func (b *BFF) setCookie(w http.ResponseWriter, name, value string, maxAge int) {
 	// #nosec G124 -- HttpOnly and SameSite=Strict always; Secure unless AUTH_BFF_DEV_PLAINTEXT, the documented mode for a stack without TLS (ADR-103)
 	http.SetCookie(w, &http.Cookie{
-		Name:     b.cfg.CookieName,
+		Name:     name,
 		Value:    value,
 		Path:     "/",
 		MaxAge:   maxAge,
@@ -586,46 +617,25 @@ func meBody(sub string, roles []string, exp time.Time) map[string]any {
 	return map[string]any{"sub": sub, "roles": roles, "expires_at": exp.UTC().Format(time.RFC3339)}
 }
 
-// issuerLogin posts the credentials to the issuer and returns the access
-// token, or the status to answer with (401, 429, 400, else 502) and any
-// Retry-After.
-func (b *BFF) issuerLogin(ctx context.Context, req loginRequest) (string, int, string) {
-	body, err := json.Marshal(map[string]string{"username": req.Username, "password": req.Password, "audience": b.cfg.ServiceName})
-	if err != nil {
-		return "", http.StatusBadGateway, ""
+// meBodyAMR is meBody with the session's factors (pwd; hwk after a key).
+func meBodyAMR(sub string, roles []string, exp time.Time, amr []string) map[string]any {
+	body := meBody(sub, roles, exp)
+	if amr == nil {
+		amr = []string{}
 	}
-	ctx, cancel := context.WithTimeout(ctx, issuerTimeout)
-	defer cancel()
-	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, b.issuer+"/login", bytes.NewReader(body))
-	if err != nil {
-		return "", http.StatusBadGateway, ""
-	}
-	hr.Header.Set("Content-Type", "application/json")
-	resp, err := b.client.Do(hr) // #nosec G107,G704 -- issuer URL from configuration, scheme/host checked at New
-	if err != nil {
-		log.Warn().Err(err).Str("service", b.cfg.ServiceName).Str("issuer", b.issuer).Msg("bff: issuer unreachable")
-		return "", http.StatusBadGateway, ""
-	}
-	defer resp.Body.Close()
-	switch resp.StatusCode {
-	case http.StatusOK:
-	case http.StatusUnauthorized, http.StatusBadRequest:
-		return "", resp.StatusCode, ""
-	case http.StatusTooManyRequests:
-		return "", resp.StatusCode, resp.Header.Get("Retry-After")
-	default:
-		return "", http.StatusBadGateway, ""
-	}
-	var out struct {
-		AccessToken string `json:"access_token"`
-		TokenType   string `json:"token_type"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxIssuerReply)).Decode(&out); err != nil ||
-		out.AccessToken == "" || !strings.EqualFold(out.TokenType, "bearer") {
-		return "", http.StatusBadGateway, ""
-	}
-	return out.AccessToken, http.StatusOK, ""
+	body["amr"] = amr
+	return body
 }
+
+func splitAMR(s string) []string {
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, ",")
+}
+
+// itoaCeil is a Retry-After value in whole seconds, rounded up.
+func itoaCeil(d time.Duration) string { return strconv.Itoa(int(d.Seconds() + 0.999)) }
 
 // verify checks tok against the issuer's JWKS for this service's audience.
 func (b *BFF) verify(ctx context.Context, tok string) (*auth.Identity, error) {
@@ -708,7 +718,7 @@ func (b *BFF) me(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "no_session"})
 			return
 		}
-		writeJSON(w, http.StatusOK, serverMeBody(s))
+		writeJSON(w, http.StatusOK, b.serverMeBody(s))
 		return
 	}
 	id, s, err := b.authenticate(r)
@@ -716,7 +726,7 @@ func (b *BFF) me(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "no_session"})
 		return
 	}
-	writeJSON(w, http.StatusOK, meBody(id.Subject, id.Roles, s.Expires))
+	writeJSON(w, http.StatusOK, meBodyAMR(id.Subject, id.Roles, s.Expires, splitAMR(id.Extra["amr"])))
 }
 
 func (b *BFF) logout(w http.ResponseWriter, r *http.Request) {

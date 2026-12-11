@@ -466,6 +466,7 @@ func (b *BFF) loginServerSide(w http.ResponseWriter, r *http.Request, id *auth.I
 		return
 	}
 	b.sess.known.add(s.KeyHash, now)
+	b.factors.set(s.KeyHash, splitAMR(id.Extra["amr"]))
 	// No Max-Age and no Expires: the server ends the session, and the
 	// browser is not asked to keep the id past its own session.
 	b.setSessionCookie(w, sid, 0)
@@ -475,11 +476,11 @@ func (b *BFF) loginServerSide(w http.ResponseWriter, r *http.Request, id *auth.I
 		ev = ev.Int("ended_oldest", ended).Int("per_user_cap", b.sess.maxPerUser)
 	}
 	ev.Msg("bff: login")
-	writeJSON(w, http.StatusOK, serverMeBody(s))
+	writeJSON(w, http.StatusOK, b.serverMeBody(s))
 }
 
-func serverMeBody(s sessions.Session) map[string]any {
-	body := meBody(s.Subject, s.Roles, s.ExpiresAt)
+func (b *BFF) serverMeBody(s sessions.Session) map[string]any {
+	body := meBodyAMR(s.Subject, s.Roles, s.ExpiresAt, b.sessionAMR(s))
 	body["absolute_expires_at"] = s.AbsoluteExpiresAt.UTC().Format(time.RFC3339)
 	return body
 }
@@ -571,10 +572,14 @@ func (b *BFF) authenticateServerSide(r *http.Request) (*auth.Identity, sessions.
 	if err != nil {
 		return nil, sessions.Session{}, err
 	}
+	extra := map[string]string{"auth_method": "session"}
+	if amr := b.sessionAMR(s); len(amr) > 0 {
+		extra["amr"] = strings.Join(amr, ",")
+	}
 	return &auth.Identity{
 		Subject: s.Subject,
 		Roles:   append([]string(nil), s.Roles...),
-		Extra:   map[string]string{"auth_method": "session"},
+		Extra:   extra,
 	}, s, nil
 }
 

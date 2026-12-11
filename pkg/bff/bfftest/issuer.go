@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -37,16 +38,26 @@ type Issuer struct {
 
 	audiences []string
 
-	mu    sync.Mutex
-	priv  ed25519.PrivateKey
-	kid   string
-	users map[string]user
+	// MFALogins counts POST /login/mfa; Enrols counts enrolment calls.
+	MFALogins atomic.Int64
+	Enrols    atomic.Int64
+
+	tickets map[string]string // ticket -> user (one use)
+	mu      sync.Mutex
+	priv    ed25519.PrivateKey
+	kid     string
+	users   map[string]user
 }
 
 type user struct {
 	password string
 	roles    []string
+	key      bool // needs a security key after the password (ADR-157)
 }
+
+// GoodAssertion is the client_data_json the test issuer takes as a good
+// security key assertion; anything else fails the second step.
+const GoodAssertion = "Z29vZA" // base64url of "good"
 
 // NewIssuer starts an issuer that mints tokens for the given audiences.
 func NewIssuer(t testing.TB, audiences ...string) *Issuer {
@@ -57,7 +68,7 @@ func NewIssuer(t testing.TB, audiences ...string) *Issuer {
 // NewIssuerTLS is NewIssuer served over TLS with cfg (nil: plain http).
 func NewIssuerTLS(t testing.TB, cfg *tls.Config, audiences ...string) *Issuer {
 	t.Helper()
-	is := &Issuer{audiences: audiences, users: map[string]user{}, Lifetime: 15 * time.Minute}
+	is := &Issuer{audiences: audiences, users: map[string]user{}, tickets: map[string]string{}, Lifetime: 15 * time.Minute}
 	is.RotateKey(t)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
@@ -79,6 +90,9 @@ func NewIssuerTLS(t testing.TB, cfg *tls.Config, audiences ...string) *Issuer {
 		}}})
 	})
 	mux.HandleFunc("POST /login", is.login)
+	mux.HandleFunc("POST /login/mfa", is.loginMFA)
+	mux.HandleFunc("POST /mfa/enrol/begin", is.enrol)
+	mux.HandleFunc("POST /mfa/enrol/finish", is.enrol)
 	srv := httptest.NewUnstartedServer(mux)
 	if cfg != nil {
 		srv.TLS = cfg
@@ -118,6 +132,19 @@ func (is *Issuer) AddUser(t testing.TB, name string, roles ...string) string {
 	return pw
 }
 
+// AddKeyUser is AddUser for a user who needs a security key: /login answers
+// mfa_required with a ticket, and /login/mfa takes GoodAssertion.
+func (is *Issuer) AddKeyUser(t testing.TB, name string, roles ...string) string {
+	t.Helper()
+	pw := is.AddUser(t, name, roles...)
+	is.mu.Lock()
+	u := is.users[name]
+	u.key = true
+	is.users[name] = u
+	is.mu.Unlock()
+	return pw
+}
+
 // Token mints a token as the issuer would at login.
 func (is *Issuer) Token(t testing.TB, sub, aud string, life time.Duration, roles ...string) string {
 	t.Helper()
@@ -128,14 +155,74 @@ func (is *Issuer) Token(t testing.TB, sub, aud string, life time.Duration, roles
 	return tok
 }
 
-func (is *Issuer) sign(sub, aud string, life time.Duration, roles []string) (string, error) {
+func (is *Issuer) sign(sub, aud string, life time.Duration, roles []string, amr ...string) (string, error) {
 	is.mu.Lock()
 	priv, kid := is.priv, is.kid
 	is.mu.Unlock()
 	now := time.Now()
 	return auth.SignEdDSA(priv, kid, &auth.JWTClaims{
 		Sub: sub, Iss: is.URL, Aud: aud, Iat: now.Unix(), Nbf: now.Unix(), Exp: now.Add(life).Unix(), Roles: roles,
+		Amr: amr, AuthTime: now.Unix(),
 	})
+}
+
+func (is *Issuer) loginMFA(w http.ResponseWriter, r *http.Request) {
+	is.MFALogins.Add(1)
+	var req struct {
+		Ticket     string `json:"ticket"`
+		Assertions []struct {
+			ID                string `json:"id"`
+			ClientDataJSON    string `json:"client_data_json"`
+			AuthenticatorData string `json:"authenticator_data"`
+			Signature         string `json:"signature"`
+		} `json:"assertions"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&req) != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	is.mu.Lock()
+	entry, ok := is.tickets[req.Ticket]
+	delete(is.tickets, req.Ticket)
+	name, aud, _ := strings.Cut(entry, "\x00")
+	u := is.users[name]
+	is.mu.Unlock()
+	if !ok || len(req.Assertions) == 0 || req.Assertions[0].ClientDataJSON != GoodAssertion {
+		httputil.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "mfa_failed"})
+		return
+	}
+	tok, err := is.sign(name, aud, is.Lifetime, u.roles, "pwd", "hwk")
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, map[string]any{"access_token": tok, "token_type": "Bearer", "expires_in": int(is.Lifetime.Seconds())})
+}
+
+// enrol stands in for /mfa/enrol/begin and /finish: a bearer token and a
+// body are needed; begin answers options and a ticket, finish the name.
+func (is *Issuer) enrol(w http.ResponseWriter, r *http.Request) {
+	is.Enrols.Add(1)
+	if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+		httputil.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid_token"})
+		return
+	}
+	var req map[string]any
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req) != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if strings.HasSuffix(r.URL.Path, "/begin") {
+		httputil.WriteJSON(w, http.StatusOK, map[string]any{"enrol_ticket": "enrol-1", "public_key": map[string]any{"challenge": "Y3JlYXRl"}})
+		return
+	}
+	if req["enrol_ticket"] != "enrol-1" {
+		httputil.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "enrol_refused"})
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, map[string]any{"enrolled": req["name"]})
 }
 
 func (is *Issuer) login(w http.ResponseWriter, r *http.Request) {
@@ -174,7 +261,21 @@ func (is *Issuer) login(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"error":"invalid_credentials"}`))
 		return
 	}
-	tok, err := is.sign(req.Username, aud, is.Lifetime, u.roles)
+	if u.key {
+		b := make([]byte, 12)
+		if _, err := rand.Read(b); err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		ticket := base64.RawURLEncoding.EncodeToString(b)
+		is.mu.Lock()
+		is.tickets[ticket] = req.Username + "\x00" + aud
+		is.mu.Unlock()
+		httputil.WriteJSON(w, http.StatusOK, map[string]any{"mfa_required": true, "ticket": ticket, "keys_needed": 1,
+			"public_key": map[string]any{"challenge": "Y2hhbGxlbmdl", "rpId": "demo.unheaded.org"}})
+		return
+	}
+	tok, err := is.sign(req.Username, aud, is.Lifetime, u.roles, "pwd")
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
