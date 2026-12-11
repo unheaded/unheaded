@@ -112,10 +112,9 @@ steps:
   - name: start-zhen
     action: shell
     command: |
-      # The app on its Unix socket, then zhen-ui-front on :20103 (ADR-138).
-      cd ${PROJECT_ROOT}/raft
-      source ~/.venv/zhen/bin/activate
-      ./start-zhen.sh
+      # The Zhen module: its target starts zhen-agentd, the module and
+      # zhen-ui-front (ADR-149, ADR-138). The Python app and its venv are gone.
+      sudo systemctl start unheaded-zhen.target
     verify: "curl -sf http://127.0.0.1:20112/ready"
 
   # --- Phase 6: Verify ---
