@@ -135,6 +135,7 @@ var thirdPartyPeers = []struct{ prefix, why string }{
 	{"pkg/threatfeed/", "CISA KEV endpoint chooses the group"},
 	{"pkg/loadbalancer/health.go", "user backends choose the group"},
 	{"cmd/unheaded-daemon/lxd_rest.go", "the LXD API server chooses the group"},
+	{"pkg/oidcrp/fetch.go", "the adopter's identity provider chooses the group (ADR-158)"},
 }
 
 // lintExempt paths probe weak crypto on purpose (Phase 4 lint).

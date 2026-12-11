@@ -143,6 +143,19 @@ type Config struct {
 	// Sessions replaces the store SessionStore would open (tests).
 	Sessions sessions.Store
 
+	// Flow (AUTH_BFF_FLOW) is FlowPassword ("" too) or FlowCode
+	// (codeflow.go): the browser logs in at the issuer's page.
+	Flow string
+	// RedirectURI (AUTH_BFF_REDIRECT_URI) is this front's /auth/callback
+	// as registered at the issuer; FlowCode only.
+	RedirectURI string
+	// Minter mints this front's service token for the issuer's /token;
+	// FlowCode only. Nil: loaded from KeyFile.
+	Minter *auth.ServiceTokenMinter
+	// KeyFile is this front's service key (AUTH_KEY_FILE), read for
+	// Minter in FlowCode.
+	KeyFile string
+
 	// envErr is what ConfigFromEnv could not read; New returns it.
 	envErr error
 }
@@ -193,6 +206,11 @@ func ConfigFromEnv(serviceName string) Config {
 	c.SessionMaxPerUser, perr = envCount(EnvSessionMaxPerUser)
 	c.SessionMaxClockSkew, serr = envDuration(EnvSessionMaxClockSkew)
 	c.SessionMissBudget, berr = envCount(EnvSessionMissBudget)
+	c.Flow = strings.TrimSpace(os.Getenv(EnvFlow))
+	c.RedirectURI = strings.TrimSpace(os.Getenv(EnvRedirectURI))
+	if c.Flow == FlowCode {
+		c.KeyFile = auth.LoadServiceAuthConfig(serviceName).KeyFile
+	}
 	c.envErr = errors.Join(uerr, cerr, ierr, merr, rerr, perr, serr, berr)
 	return c
 }
@@ -217,6 +235,10 @@ type BFF struct {
 	limits  map[string]*window
 
 	failures *loginFailures
+
+	states       *loginStates // the code flow's open logins (codeflow.go)
+	authorizeURL string
+	tokenURL     string
 
 	stop     chan struct{}
 	stopOnce sync.Once
@@ -244,6 +266,26 @@ func New(cfg Config) (*BFF, error) {
 	// logins a cookie any plaintext hop could read.
 	if cfg.DevPlaintext && pqtls.Enabled() {
 		return nil, fmt.Errorf("bff: AUTH_BFF_DEV_PLAINTEXT (or -dev-plaintext) with %s=true: the plaintext switch is for a stack without TLS; remove it", pqtls.EnvEnabled)
+	}
+	switch cfg.Flow {
+	case "", FlowPassword:
+		cfg.Flow = FlowPassword
+	case FlowCode:
+		if err := checkFrontRedirect(cfg.RedirectURI, cfg.DevPlaintext); err != nil {
+			return nil, err
+		}
+		if cfg.Minter == nil && cfg.KeyFile != "" {
+			m, err := auth.LoadServiceTokenMinter(cfg.ServiceName, cfg.KeyFile)
+			if err != nil {
+				return nil, fmt.Errorf("bff: %s=code needs this front's service key: %w", EnvFlow, err)
+			}
+			cfg.Minter = m
+		}
+		if cfg.Minter == nil {
+			return nil, fmt.Errorf("bff: %s=code needs this front's service key (AUTH_KEY_FILE)", EnvFlow)
+		}
+	default:
+		return nil, fmt.Errorf("bff: %s=%q: want %q or %q", EnvFlow, cfg.Flow, FlowPassword, FlowCode)
 	}
 	perUser, perClient, err := loginBudgets(cfg.ClientUserLoginFailures, cfg.ClientLoginFailures)
 	if err != nil {
@@ -305,6 +347,15 @@ func New(cfg Config) (*BFF, error) {
 		limits:   make(map[string]*window),
 		failures: newLoginFailures(cfg.Now, cfg.ClientUserLoginFailures, cfg.ClientLoginFailures),
 		stop:     make(chan struct{}),
+		states:   newLoginStates(),
+	}
+	if b.codeFlow() {
+		if err := b.discoverEndpoints(); err != nil {
+			if sess != nil {
+				sess.close()
+			}
+			return nil, err
+		}
 	}
 	go b.evictLoop()
 	return b, nil
@@ -366,8 +417,10 @@ func (b *BFF) Evict(ctx context.Context) int {
 // route checks what it needs itself.
 func (b *BFF) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/auth/login", b.login)
-	mux.HandleFunc("/auth/mfa", b.loginMFA)
+	mux.HandleFunc("/auth/login", b.passwordOnly(b.login))
+	mux.HandleFunc("/auth/mfa", b.passwordOnly(b.loginMFA))
+	mux.HandleFunc("/auth/start", b.start)
+	mux.HandleFunc("/auth/callback", b.callback)
 	mux.HandleFunc("/auth/keys/begin", b.keysBegin)
 	mux.HandleFunc("/auth/keys/touch", b.keysTouch)
 	mux.HandleFunc("/auth/keys/finish", b.keysFinish)
@@ -376,6 +429,27 @@ func (b *BFF) Handler() http.Handler {
 	mux.HandleFunc("/auth/auth.js", ServeAuthJS)
 	mux.HandleFunc("/auth/nav.js", ServeNavJS)
 	return mux
+}
+
+// passwordOnly answers 404 in the code flow: the password goes to the
+// issuer's page, never through the front.
+func (b *BFF) passwordOnly(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if b.codeFlow() {
+			http.NotFound(w, r)
+			return
+		}
+		h(w, r)
+	}
+}
+
+// noSession is /auth/me's 401 body; in the code flow it tells auth.js to
+// send the browser to /auth/start.
+func (b *BFF) noSession() map[string]string {
+	if b.codeFlow() {
+		return map[string]string{"error": "no_session", "login": FlowCode}
+	}
+	return map[string]string{"error": "no_session"}
 }
 
 // ServeAuthJS serves auth.js, the login panel and fetch wrapper. A
@@ -598,7 +672,14 @@ func (b *BFF) setSessionCookie(w http.ResponseWriter, value string, maxAge int) 
 // setCookie writes one of this front's cookies (the session's, and the
 // pending security key step's): HttpOnly, SameSite=Strict and Path=/ always.
 func (b *BFF) setCookie(w http.ResponseWriter, name, value string, maxAge int) {
-	// #nosec G124 -- HttpOnly and SameSite=Strict always; Secure unless AUTH_BFF_DEV_PLAINTEXT, the documented mode for a stack without TLS (ADR-103)
+	b.writeCookie(w, name, value, maxAge, http.SameSiteStrictMode)
+}
+
+// writeCookie is the one place a cookie is built: HttpOnly and Path=/
+// always, SameSite as asked (Strict, or Lax for the code flow's login
+// cookie, which must come back with the issuer's redirect).
+func (b *BFF) writeCookie(w http.ResponseWriter, name, value string, maxAge int, same http.SameSite) {
+	// #nosec G124 -- HttpOnly and SameSite always; Secure unless AUTH_BFF_DEV_PLAINTEXT, the documented mode for a stack without TLS (ADR-103)
 	http.SetCookie(w, &http.Cookie{
 		Name:     name,
 		Value:    value,
@@ -606,7 +687,7 @@ func (b *BFF) setCookie(w http.ResponseWriter, name, value string, maxAge int) {
 		MaxAge:   maxAge,
 		HttpOnly: true,
 		Secure:   !b.cfg.DevPlaintext,
-		SameSite: http.SameSiteStrictMode,
+		SameSite: same,
 	})
 }
 
@@ -715,7 +796,7 @@ func (b *BFF) me(w http.ResponseWriter, r *http.Request) {
 	if b.sess != nil {
 		s, err := b.serverSession(r)
 		if err != nil {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "no_session"})
+			writeJSON(w, http.StatusUnauthorized, b.noSession())
 			return
 		}
 		writeJSON(w, http.StatusOK, b.serverMeBody(s))
@@ -723,7 +804,7 @@ func (b *BFF) me(w http.ResponseWriter, r *http.Request) {
 	}
 	id, s, err := b.authenticate(r)
 	if err != nil {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "no_session"})
+		writeJSON(w, http.StatusUnauthorized, b.noSession())
 		return
 	}
 	writeJSON(w, http.StatusOK, meBodyAMR(id.Subject, id.Roles, s.Expires, splitAMR(id.Extra["amr"])))

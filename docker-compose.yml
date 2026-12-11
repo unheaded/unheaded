@@ -1112,6 +1112,12 @@ services:
       AUTH_SESSION_STORE: "${AUTH_SESSION_STORE:-}"
       AUTH_SESSION_WELL_PASSWORD: "${BFF_DASHBOARD_BACKEND_PASSWORD:-}"
       AUTH_SESSION_WELL_SSLMODE: "${AUTH_SESSION_WELL_SSLMODE:-verify-full}"
+      # Login at the issuer's page (S-FEDERATE, wiki/Service-Auth.md): the
+      # password flow while AUTH_BFF_FLOW is unset or empty. With code, the
+      # redirect URI is this front's /auth/callback as the issuer's clients
+      # file registers it.
+      AUTH_BFF_FLOW: "${AUTH_BFF_FLOW:-}"
+      AUTH_BFF_REDIRECT_URI: "${DASHBOARD_BFF_REDIRECT_URI:-}"
       # The compliance page reads The Well, not the fallback files (FND-007,
       # A-27): unheaded_ops as ops_reader and unheaded_config as config_reader,
       # the read-only roles of migrations 013/014/025. The users are the
@@ -1237,6 +1243,12 @@ services:
       AUTH_SESSION_STORE: "${AUTH_SESSION_STORE:-}"
       AUTH_SESSION_WELL_PASSWORD: "${BFF_KANBAN_APP_PASSWORD:-}"
       AUTH_SESSION_WELL_SSLMODE: "${AUTH_SESSION_WELL_SSLMODE:-verify-full}"
+      # Login at the issuer's page (S-FEDERATE, wiki/Service-Auth.md): the
+      # password flow while AUTH_BFF_FLOW is unset or empty. With code, the
+      # redirect URI is this front's /auth/callback as the issuer's clients
+      # file registers it.
+      AUTH_BFF_FLOW: "${AUTH_BFF_FLOW:-}"
+      AUTH_BFF_REDIRECT_URI: "${KANBAN_BFF_REDIRECT_URI:-}"
     volumes:
       - ./configs/certs/dev/kanban-app:/etc/unheaded/tls:ro   # Phase 8: this service's cert, key and the CA
       - ${WELL_TLS_DIR:-/etc/unheaded/well-tls}/ca.crt:/etc/unheaded/well-tls/ca.crt:ro   # The Well's CA, the certificate only

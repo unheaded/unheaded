@@ -236,6 +236,27 @@ sudo sh -c 'cat /var/lib/unheaded/honeypot-persona/web/canary.sha256 >> /etc/unh
 
 A service whose own config is in a container needs the file mounted at the same path, or `AUTH_CANARY_FILE` pointing at it. The alert is `CanaryKeyUsed` (`monitoring/prometheus/rules/decoys.yml`), mailed at once.
 
+## The issuer as a provider to the fronts (S-FEDERATE, built 2026-12-11, off as shipped)
+
+ADR-158 build order 1: the issuer serves the authorization code flow with PKCE to the Kingdom's own fronts, so a browser types its password at the issuer's page and never at a front. Nothing changes until a host writes the clients file; without it `/authorize` and `/token` answer 404 and `POST /login` works as before.
+
+| | |
+|---|---|
+| Clients file | `AUTH_CLIENTS_FILE`, default `/etc/unheaded/auth/clients.yaml`, mode 0600 (refused when group or others can read it), strict YAML: `clients:` a list of `id` (the front's service identity) and `redirect_uris` (1 to 8 exact `https://host[:port]/path`; `http` only with `-dev-plaintext`; no fragment, wildcard or credentials). A missing file is no clients. No request ever adds a client |
+| Start-up checks | each client id must be one of `-audiences` (its tokens name it), and the fronts' public keys must be in `AUTH_TRUST_DIR` (default `/etc/unheaded/trust.d`) |
+| `GET /authorize` | `response_type=code`, `client_id`, `redirect_uri` (byte-for-byte equal to a registered one), `state` (required, 1 to 512 visible ASCII bytes), `code_challenge` (43 characters) with `code_challenge_method=S256` (`plain` refused); each parameter once. Every refusal is a page at the issuer: it never redirects with an error |
+| Login page | the issuer's own (`html/template`, no inline script; CSP `default-src 'none'`, `script-src 'self'`, `form-action` the issuer and the client's registered origin, `frame-ancestors 'none'`). A login-CSRF cookie (`__Host-unheaded_authz`, HttpOnly, Secure, SameSite=Lax) lives with the request (10 minutes, one use). The password, then the security key when the user's roles ask for one (the same rules and lockout windows as `/login`; the source is the browser's address) |
+| Code | 256 random bits, kept only as its SHA-256, 60 seconds, one use, bound to the client, the redirect URI, the challenge, the user, the roles, `amr` and `auth_time`; at most 10,000 open |
+| `POST /token` | form body: `grant_type=authorization_code`, `code`, `redirect_uri`, `code_verifier`. The front proves itself with its own service token (`Authorization: Bearer`, audience `unheaded-auth`); there is no client secret. A token that is not the code's own front's is refused (401) without spending the code. A code presented twice is refused, logged as `auth.code_replayed` and counted: the first token stands until it expires (15 minutes) |
+| Discovery | with clients: `authorization_endpoint`, `token_endpoint` (`/token`), `response_types_supported: ["code"]`, `grant_types_supported: ["authorization_code"]`, `code_challenge_methods_supported: ["S256"]` |
+| Metrics | `unheaded_auth_authorize_total{result}`, `unheaded_auth_codes_total{result}` |
+
+No issuer-side browser session: going from one front to another asks for the login again, as today (S-FEDERATE Step 22). No code, verifier, CSRF token, ticket or token is ever logged.
+
+**A front in code mode** (`pkg/bff`, the dashboard, the board, the wiki server, Tyrin): `AUTH_BFF_FLOW=code` (unset, empty or `password` is today's password login; anything else stops the front) and `AUTH_BFF_REDIRECT_URI`, its own `/auth/callback` exactly as the clients file registers it (absolute https). At start the front reads the issuer's discovery once and refuses to start unless both endpoints are on the issuer's own origin; it needs its service key (`AUTH_KEY_FILE`) to prove itself at `/token`. `GET /auth/start?return=/path` keeps the state and the PKCE verifier on the front behind a random handle in a cookie (`__Host-unheaded_login_<front>`, HttpOnly, Secure, SameSite=Lax so it comes back with the issuer's redirect, 10 minutes, one use) and sends the browser to `/authorize`; `GET /auth/callback` checks the state, redeems the code and makes the same session a password login makes, then returns to the path, kept on the front's own origin (anything else is `/`). `POST /auth/login` and `/auth/mfa` answer 404 in code mode, and `auth.js` turns **Log in** into a link to `/auth/start` (`/auth/me` says `"login":"code"`). Compose passes `AUTH_BFF_FLOW` and, per front, `DASHBOARD_BFF_REDIRECT_URI` / `KANBAN_BFF_REDIRECT_URI`.
+
+**Security keys with the page at the issuer:** the assertion is made on the issuer's page, so its origin is the issuer's. `AUTH_WEBAUTHN_ORIGINS` lists the issuer's origin (and the fronts' own while any front stays in password mode, which relays assertions made on its page); every origin must be on or under `AUTH_WEBAUTHN_RP_ID`.
+
 ## Replacing it with another IdP
 
 Any OIDC provider that signs with Ed25519 (EdDSA) and publishes discovery and a JWKS plugs in the same way: point `AUTH_OIDC_ISSUER_URL` at it and put the role names in a `roles` claim. Authentik or Keycloak would be new third-party services (own nologin account, pinned image, ADR-004 review).

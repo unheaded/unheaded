@@ -47,6 +47,14 @@ const (
 	defaultUsersFile = "/etc/unheaded/auth/users.json"
 )
 
+// envOr is the environment variable k, or def when it is unset or empty.
+func envOr(k, def string) string {
+	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		return v
+	}
+	return def
+}
+
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
@@ -58,6 +66,12 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	if len(args) > 0 && args[0] == "user" {
 		return runUser(args[1:], stdin, stdout, stderr)
+	}
+	if len(args) > 0 && args[0] == "fed" {
+		return runFed(args[1:], stdout, stderr)
+	}
+	if len(args) > 0 && args[0] == "scim" {
+		return runSCIM(args[1:], stdout, stderr)
 	}
 	return runServer(args, stderr)
 }
@@ -106,19 +120,30 @@ func runServer(args []string, stderr io.Writer) int {
 		}
 		minKeys = n
 	}
+	fedCfg, closeFed, err := federationFromEnv()
+	if err != nil {
+		log.Error().Err(err).Msg("refusing to start")
+		return 1
+	}
+	defer closeFed()
 	iss, err := newIssuer(issuerConfig{
-		IssuerURL:    *issuerURL,
-		KeyFile:      *keyFile,
-		UsersFile:    *usersFile,
-		DevPlaintext: *devPlaintext,
-		Audiences:    splitList(*audiences),
-		Lockout:      limits,
-		MFARoles:     splitList(os.Getenv("AUTH_MFA_ROLES")),
-		MFAMinKeys:   minKeys,
-		RP:           webauthn.RelyingParty{ID: os.Getenv("AUTH_WEBAUTHN_RP_ID"), Origins: splitList(os.Getenv("AUTH_WEBAUTHN_ORIGINS"))},
-		StateDir:     os.Getenv("AUTH_STATE_DIR"),
-		MFAVerifiers: splitList(os.Getenv("AUTH_MFA_VERIFIERS")),
-		TrustDir:     os.Getenv("AUTH_TRUST_DIR"),
+		IssuerURL:     *issuerURL,
+		KeyFile:       *keyFile,
+		UsersFile:     *usersFile,
+		DevPlaintext:  *devPlaintext,
+		Audiences:     splitList(*audiences),
+		Lockout:       limits,
+		MFARoles:      splitList(os.Getenv("AUTH_MFA_ROLES")),
+		MFAMinKeys:    minKeys,
+		RP:            webauthn.RelyingParty{ID: os.Getenv("AUTH_WEBAUTHN_RP_ID"), Origins: splitList(os.Getenv("AUTH_WEBAUTHN_ORIGINS"))},
+		StateDir:      os.Getenv("AUTH_STATE_DIR"),
+		MFAVerifiers:  splitList(os.Getenv("AUTH_MFA_VERIFIERS")),
+		TrustDir:      os.Getenv("AUTH_TRUST_DIR"),
+		ClientsFile:   envOr("AUTH_CLIENTS_FILE", defaultClientsFile),
+		ProvidersFile: fedCfg.ProvidersFile,
+		Identity:      fedCfg.Identity,
+		FedStateTTL:   fedCfg.FedStateTTL,
+		Revoker:       fedCfg.Revoker,
 	})
 	if err != nil {
 		log.Error().Err(err).Msg("refusing to start")
@@ -143,6 +168,8 @@ func runServer(args []string, stderr io.Writer) int {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	iss.watchProviders(ctx)
+	iss.watchPublic(ctx, true)
 	hup := make(chan os.Signal, 1)
 	signal.Notify(hup, syscall.SIGHUP)
 	go func() {

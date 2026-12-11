@@ -33,6 +33,16 @@ Copyright (c) 2024-2026 Stevie Bellis.
 | R7 Claude's answers train a local model without authorization | low | high (terms) | Claude-written text excluded from training exports unless `-include-claude-text`; no authorization exists, so that flag is not used | low |
 | R8 capture turned on by accident | low | low | off unless a flag or env var names a directory outside any repository | low |
 
+## 3. Sign-in with an adopter's provider, and public sign-in (added 2026-12-11, S-FEDERATE, ADR-158)
+
+**What:** the issuer signs people in with an adopter's own identity provider and keeps, in the Well's schema `identity`, the provider and the person's `sub`, a display name, an e-mail (display only), roles, security keys, and append-only events with a SHA-256 of the person. With public sign-in on (a demo Kingdom only, opted in twice), anyone the provider vouches for gets an observer account; no e-mail is kept for them, only `openid` and `profile` are asked for, and the account is deleted when idle past `public.expire_after` (30 days by default).
+**Necessity:** an adopter's people already have accounts; a demo needs strangers to look without signing up.
+
+| Risk | Likelihood | Impact | Mitigation | Residual |
+|---|---|---|---|---|
+| R9 public sign-in shows the observer view to strangers | medium (by design, when on) | medium: addresses, host names or log lines of the demo Kingdom | off unless `public_signin: true` and the provider's `admit.public: true`; `observer` at most, refused at start otherwise and by the schema; no e-mail kept; idle accounts deleted; `unheaded_auth_public_signin` and an hourly warning while on; a total cap | **open action (Stevie): before the first public opening, review the observer view of the demo Kingdom for addresses, host names and log lines.** No code depends on it |
+| R10 a federated person's data outlives their access | low | low | removal upstream reaches the Kingdom at the next login (roles re-read) or at once through SCIM (disable, sessions ended); events keep a hash, not the person | low |
+
 ## Conclusion
 
 Both may proceed. The open item is R1's missing proof; until it exists the "no payload" statement is a design rule, not a tested property. Review again when a new eBPF program is added or capture defaults change.

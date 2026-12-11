@@ -179,6 +179,30 @@ promote:
     urgency: ticket
     reason: >-
       Failed key steps after a right password: someone holds a password without the key. The digest.
+  - alert: AuthCodeReuse
+    urgency: ticket
+    reason: >-
+      An authorization code presented twice: a stolen code or a retrying front (S-FEDERATE). The digest.
+  - alert: AuthFedAccountsBurst
+    urgency: ticket
+    reason: >-
+      A provider made more than 5 accounts in an hour: a compromised tenant or a wide policy (ADR-158). The digest.
+  - alert: AuthFedCapReached
+    urgency: ticket
+    reason: >-
+      A provider's account cap refused someone (ADR-158). The digest.
+  - alert: AuthSCIMPaused
+    urgency: ticket
+    reason: >-
+      A provider's SCIM writes paused after too many disables; a person resumes them (ADR-158). The digest.
+  - alert: AuthFedProviderDown
+    urgency: ticket
+    reason: >-
+      The issuer cannot reach an identity provider; its people cannot sign in that way (ADR-158). The digest.
+  - alert: AuthPublicSigninOn
+    urgency: ticket
+    reason: >-
+      Public sign-in is on, so it is never on unnoticed (ADR-158 2a). Informational, the digest.
   - alert: AuthMFAStateReset
     urgency: ticket
     reason: >-

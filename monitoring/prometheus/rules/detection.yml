@@ -15,6 +15,12 @@
 #   AuthKeyCounterRegressed  unheaded_auth_mfa_counter_regressed_total
 #   AuthMFAFailures          unheaded_auth_mfa_total{result}
 #   AuthMFAStateReset        unheaded_auth_mfa_state_reset_total
+#   AuthCodeReuse            unheaded_auth_codes_total{result="replayed"}
+#   AuthFedAccountsBurst     unheaded_auth_fed_accounts_created_total
+#   AuthFedCapReached        unheaded_auth_fed_accounts_refused_total{reason=~"cap_.*"}
+#   AuthSCIMPaused           unheaded_auth_scim_paused
+#   AuthFedProviderDown      unheaded_auth_fed_provider_up
+#   AuthPublicSigninOn       unheaded_auth_public_signin
 #
 # All are urgency none (ADR-100); policy.yaml promotes SSHLoginNewSource and
 # AlertMailVolumeHigh to a ticket. On the first evaluation after rollout every source already in
@@ -165,3 +171,74 @@ groups:
           summary: "The issuer's security key state file was missing at start"
           description: "Restore mfa-state.json from backup if it was lost; until then every key's counter starts from 0"
           runbook_url: "wiki/Security-Keys.md"
+
+      # S-FEDERATE (ADR-158). An authorization code presented twice: a
+      # stolen code, or a front retrying. The first token stands 15 minutes.
+      - alert: AuthCodeReuse
+        expr: sum(increase(unheaded_auth_codes_total{result="replayed"}[10m])) > 0
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "An authorization code was presented twice at the issuer's /token"
+          description: "A stolen code or a retrying front; the issuer's log names the user and the front (auth.code_replayed)"
+          runbook_url: "wiki/Service-Auth.md"
+
+      # More than 5 accounts made by one provider in an hour (first login
+      # or SCIM): a compromised tenant, or a policy wider than meant.
+      - alert: AuthFedAccountsBurst
+        expr: sum by (provider) (increase(unheaded_auth_fed_accounts_created_total[1h])) > 5
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "Provider {{ $labels.provider }} made more than 5 accounts in an hour"
+          description: "Check who they are: unheaded-auth fed user list {{ $labels.provider }}; tighten admit or lower the caps"
+          runbook_url: "wiki/Identity-Providers.md"
+
+      # A provider's cap refused someone: new accounts stop until the hour
+      # passes or someone raises it.
+      - alert: AuthFedCapReached
+        expr: sum by (provider) (increase(unheaded_auth_fed_accounts_refused_total{reason=~"cap_hour|cap_total|cap_public|cap_provider"}[30m])) > 0
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "Provider {{ $labels.provider }} is at an account cap"
+          description: "People are refused an account; raise max_new_per_hour, max_users or public.max_users_total if they are meant to come in"
+          runbook_url: "wiki/Identity-Providers.md"
+
+      # SCIM writes paused after too many disables in an hour.
+      - alert: AuthSCIMPaused
+        expr: max by (provider) (unheaded_auth_scim_paused) == 1
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "SCIM writes of provider {{ $labels.provider }} are paused"
+          description: "More disables than scim.max_disables_per_hour; check them, then unheaded-auth scim resume {{ $labels.provider }}"
+          runbook_url: "wiki/Identity-Providers.md"
+
+      # The issuer has not had a provider's discovery for 15 minutes: its
+      # button is off the page; its people cannot sign in that way.
+      - alert: AuthFedProviderDown
+        expr: min by (provider) (unheaded_auth_fed_provider_up) == 0
+        for: 15m
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "Identity provider {{ $labels.provider }} has not answered the issuer for 15 minutes"
+          description: "Its sign-in button is hidden; local login and the other providers work. Check the provider and the issuer's log"
+          runbook_url: "wiki/Identity-Providers.md"
+
+      # Public sign-in is on: never unnoticed (ADR-158 2a).
+      - alert: AuthPublicSigninOn
+        expr: max(unheaded_auth_public_signin) == 1
+        labels:
+          severity: info
+          urgency: none
+        annotations:
+          summary: "Public sign-in is on: strangers can get an observer account"
+          description: "Meant only for a demo Kingdom with no real data (the DPIA's row R9); turn it off with public_signin: false"
+          runbook_url: "wiki/Identity-Providers.md"

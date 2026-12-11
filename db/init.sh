@@ -101,5 +101,7 @@ set_password bff_kanban_app BFF_KANBAN_APP_PASSWORD
 set_password bff_wiki_server BFF_WIKI_SERVER_PASSWORD
 # Tyrin, the third-party verdicts register (065, ADR-113).
 set_password tyrin_svc      TYRIN_WELL_PASSWORD
+# Federated users (068, ADR-158): the issuer's login to schema identity.
+set_password identity_svc   IDENTITY_WELL_PASSWORD
 
 echo "=== The Well — Ready ==="

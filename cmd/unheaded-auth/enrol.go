@@ -177,7 +177,10 @@ func (s *issuer) enrolBegin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req enrolBeginRequest
-	if !decodeStrict(w, r, maxEnrolBody, &req) || req.Password == "" || len(req.Password) > maxPasswordLen || len(req.Code) > 64 {
+	fed := isFederatedName(claims.Sub)
+	// A federated user has no password here: their provider was the first
+	// factor, and a host code or a fresh key touch the second (below).
+	if !decodeStrict(w, r, maxEnrolBody, &req) || (req.Password == "") != fed || len(req.Password) > maxPasswordLen || len(req.Code) > 64 {
 		enrolTotal.WithLabelValues("bad_request").Inc()
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_request"})
 		return
@@ -194,25 +197,25 @@ func (s *issuer) enrolBegin(w http.ResponseWriter, r *http.Request) {
 		log.Warn().Str("service", serviceName).Str("user", claims.Sub).Str("source", src).Str("reason", reason).Msg("security key enrolment refused")
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "enrol_refused"})
 	}
-	s.mu.RLock()
-	u, known := s.users[claims.Sub]
-	s.mu.RUnlock()
+	u, known := s.keyUser(claims.Sub)
 	if !known {
 		refuse("unknown user")
 		return
 	}
-	select {
-	case s.hashSlots <- struct{}{}:
-	case <-r.Context().Done():
-		s.lock.abandon(claims.Sub, src)
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "busy"})
-		return
-	}
-	pwOK := u.hash.verify(req.Password)
-	<-s.hashSlots
-	if !pwOK {
-		refuse("wrong password")
-		return
+	if !fed {
+		select {
+		case s.hashSlots <- struct{}{}:
+		case <-r.Context().Done():
+			s.lock.abandon(claims.Sub, src)
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "busy"})
+			return
+		}
+		pwOK := u.hash.verify(req.Password)
+		<-s.hashSlots
+		if !pwOK {
+			refuse("wrong password")
+			return
+		}
 	}
 	now := s.now()
 	switch {
@@ -323,6 +326,9 @@ func (s *issuer) enrolFinish(w http.ResponseWriter, r *http.Request) {
 // lock, and reloads. parseUsers refuses a ninth key, a name used twice and
 // a credential id another user holds.
 func (s *issuer) addKey(user string, rec keyRecord) error {
+	if isFederatedName(user) {
+		return s.addFedKey(user, rec)
+	}
 	unlock, err := lockUsersFile(s.cfg.UsersFile)
 	if err != nil {
 		return err

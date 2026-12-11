@@ -4,7 +4,7 @@ Copyright (c) 2026 Stevie Bellis.
 -->
 # ADR-158: Sign in with the adopter's own identity provider (OIDC), accounts on first login, and SCIM provisioning
 
-**Status:** Accepted 2026-12-08: Stevie ruled Q1-Q7 and added public sign-in for a demo (see Rulings and section 2a). No plan, no branch, no code yet; it is built when Stevie schedules it. 2026-12-11: its plan is S-FEDERATE (plan 4 of `docs/battle-plans/SPRINT-SERIES-2026-12-10.md`), not started.
+**Status:** Accepted 2026-12-08: Stevie ruled Q1-Q7 and added public sign-in for a demo (see Rulings and section 2a). No plan, no branch, no code yet; it is built when Stevie schedules it. 2026-12-11: its plan is S-FEDERATE (plan 4 of `docs/battle-plans/SPRINT-SERIES-2026-12-10.md`). 2026-12-11 (later): built on `feat/federate`, every step proven against a fake provider that misbehaves on purpose; see "Built" at the end. Not yet tried against a real provider.
 **Date:** 2026-12-07
 
 **Related:**
@@ -277,3 +277,35 @@ Each step is tested against a local fake provider that misbehaves on purpose: wr
 - **Q5. The first provider to test against.** Options: Google Workspace, Microsoft Entra, or a self-hosted one (Keycloak or Authentik in an LXD container on west). A self-hosted provider can be driven into every failure; a cloud provider is what adopters run.
 - **Q6. The default creation caps.** 20 an hour and 500 per provider: right for the adopters we have in mind?
 - **Q7. Back-channel logout (OIDC Back-Channel Logout 1.0).** Ending Kingdom sessions when the person logs out at the provider. Now, or after SCIM? Recommended: after.
+
+## Built (2026-12-11, S-FEDERATE Phases 0-9, branch `feat/federate`)
+
+All five steps of the build order, standard library only (no module added), off as shipped (no clients file, no providers file, `AUTH_BFF_FLOW` unset):
+
+| Build order | Where | Commits |
+|---|---|---|
+| 1. The issuer as a provider to the fronts | `cmd/unheaded-auth` (`/authorize`, `/token`, the login page), `pkg/bff` (`AUTH_BFF_FLOW=code`) | `e9fa7bd7`, `f05d8d81`, `b0a15d80`, `9c02fbfb` |
+| 2. Upstream login, the `identity` schema | `pkg/oidcrp` (+ `fakeidp`), `pkg/identity`, migrations 068-070, `/federation/<id>/{start,callback}`, `fed user` commands | `8b9d7f23`, `8fddf16c`, `ea1cf37c`, `ea2db869`, `a8eebd29`, `c9e1810e`, `0fd34c1a` |
+| 3. Accounts on first login | admission, caps under a row lock, group-ID mapping re-read at login | `26b16041` |
+| 4. SCIM | `pkg/scim`, `/scim/v2/<id>/`, migration 070's revoke function | `68126d50`, `05fc90b2`, `d3e583ef`, `5c437da2` |
+| 5. Public sign-in, OAuth-only | `public.go`, `pkg/oidcrp/oauthonly.go` | `d92fce64`, `6a46bd9c`, `c41d888b`, `c1810aea` |
+| Q7. Back-channel logout | `/federation/<id>/backchannel-logout` | `7978d086` |
+| Alerts | six rules, all to the digest | `3d22de7c` |
+
+Every row of "Attacks and how each is closed" has a named test (the plan's Appendix B); 45 mutants across the code are red; 12 fuzz targets ran clean (60 to 120 s each).
+
+**Decisions the plan made (for Stevie's review):** the front proves itself at `/token` with its service token, no client secret (Step 20); no issuer-side browser session (22); `AUTH_BFF_FLOW` switches a front, password stays the default (38); the Well driver is lib/pq as its neighbours (55); Authentik in one LXD container for the live test (172, Phase 11).
+
+**Decisions taken while building:**
+- A federated admin's security keys live in the Well (`identity.user_keys`), and enrolment takes a host code instead of a password (`unheaded-auth fed user enrol-code`).
+- The issuer ends a federated person's sessions through one `SECURITY DEFINER` function (migration 070), not `app_auth`'s rights; a provider ends only its own people's.
+- Idle public accounts are deleted through one owner-run function; the issuer has no `DELETE` on users.
+- An Entra issuer on `common`, `organizations` or `consumers` is refused even in public mode: its tokens carry the person's tenant as `iss`, so nothing would match byte for byte.
+- `kind: x` is refused until X's free access is confirmed to cover `/2/users/me`.
+- SCIM's `externalId` is the person (it must equal the ID token's `sub`); Entra's `oid` is not read, so Entra's SCIM needs an attribute mapping (the wiki says how).
+- A back-channel logout naming only `sid` is refused (sessions here are the person's).
+- `pkg/auth` now surfaces `extra.assurance` (`oidc` or `oauth` only).
+
+**Independent review (2026-12-11):** 0 critical, 0 high, 4 medium, 9 low. All four mediums fixed with tests: a login flood from one source evicting everyone's sign-in (now capped per source, refused when full), strangers using up a provider's SCIM budget (token checked first), a disabled person served from the hour's cache (the cache follows this process's writes), and a mapped admin without a key when `AUTH_MFA_ROLES` left admin out (a federated admin always needs the key). Lows fixed but one: **F6, open**: accounts are keyed by (provider id, `sub`) and the issuer is not stored, so re-pointing a provider id to another issuer would hand its accounts to whoever holds the same `sub` there. Do not change a provider's `issuer` while it has users.
+
+**Not tried live:** any real provider. Phase 11 tries Authentik on west; Google, Entra, Facebook, GitHub and Discord are Stevie's (Phase 12).

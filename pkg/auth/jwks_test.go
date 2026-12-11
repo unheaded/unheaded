@@ -288,3 +288,29 @@ func TestJWKSVerifier_IssuerDownNoKeys(t *testing.T) {
 		t.Fatalf("issuer down: err %v, want 401", err)
 	}
 }
+
+// The issuer's extra.assurance reaches the identity; nothing else of extra
+// does, and an unknown assurance refuses the token (S-FEDERATE Phase 4).
+func TestJWKSVerifier_Assurance(t *testing.T) {
+	fi := newFakeIssuer(t)
+	kid := fi.addKey(t, true)
+	v := newJWKS(t, fi)
+	sign := func(extra map[string]string) string {
+		fi.mu.Lock()
+		priv := fi.keys[kid]
+		fi.mu.Unlock()
+		now := time.Now()
+		tok, err := SignEdDSA(priv, kid, &JWTClaims{Sub: "fake:00u1", Iss: fi.srv.URL, Aud: "cuirass", Iat: now.Unix(), Exp: now.Add(time.Minute).Unix(), Extra: extra})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tok
+	}
+	id, err := v.Authenticate(context.Background(), bearerReq(sign(map[string]string{"assurance": "oidc", "auth_method": "apikey", "iss": "x"})))
+	if err != nil || id.Extra["assurance"] != "oidc" || id.Extra["auth_method"] != "jwks" || id.Extra["iss"] != fi.srv.URL {
+		t.Fatalf("%+v %v", id, err)
+	}
+	if _, err := v.Authenticate(context.Background(), bearerReq(sign(map[string]string{"assurance": "password"}))); err == nil {
+		t.Fatal("an unknown assurance accepted")
+	}
+}

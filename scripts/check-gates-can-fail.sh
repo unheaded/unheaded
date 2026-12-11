@@ -770,6 +770,17 @@ provoke_well_bff_sessions() {
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_well_identity() {
+    # Contract (S-FEDERATE Step 77): a public or OAuth-only user holds
+    # observer or guest at most. Drop the role-row trigger from 069, so
+    # admin for a public user goes in.
+    local f="db/migrations/069_config_identity.sql"
+    backup "${f}"
+    sed -i '/^CREATE TRIGGER user_roles_bounded/,/EXECUTE FUNCTION identity.user_roles_bounded();$/d' "${REPO_ROOT}/${f}"
+    ! grep -q '^CREATE TRIGGER user_roles_bounded' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_well_api_keys() {
     # Contract (S-IRON-GATE Step 105, ADR-103 §5): every API key expires
     # within 366 days of creation. Turn the cap into a no-op.
@@ -1575,6 +1586,7 @@ well/test-zhen-confirm|provoke_well_zhen_confirm|slow|the one-way transition tri
 well/test-zhen-agent-runs|provoke_well_zhen_agent_runs|slow|the one-active-run index removed from 052, so a claim race has several winners (needs docker)
 well/test-zhen-captures|provoke_well_zhen_captures|slow|the one-label-per-source UNIQUE on zhen_capture_labels turned into CHECK (true) in 052 (needs docker)
 well/test-api-keys|provoke_well_api_keys|slow|the 366-day expiry cap on api_keys turned into CHECK (true) in 036 (needs docker)
+well/test-identity|provoke_well_identity|slow|the role-row trigger dropped from 069, so a public user can be made admin (needs docker)
 well/test-bff-sessions|provoke_well_bff_sessions|slow|the check option dropped from bff_sessions_own in 056, so one front can write a session in another's name (needs docker)
 check-ebpf-loads|provoke_ebpf_loads|slow|canary-ebpf with its bounds-check black_box removed, a real verifier rejection (needs sudo)
 test-go-root|provoke_go_root|slow|pkg/ebpf OpenPinnedMap no longer refuses a per-CPU map, which only a root test reaches (needs sudo)

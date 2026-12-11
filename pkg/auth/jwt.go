@@ -82,6 +82,14 @@ type JWTClaims struct {
 // user needs one and has too few (ADR-157). It carries no role.
 const MFAEnrol = "enrol"
 
+// AssuranceOIDC and AssuranceOAuth are extra.assurance on a token for a
+// person who signed in with an adopter's identity provider (ADR-158): a
+// signed ID token, or an OAuth-only provider's account API.
+const (
+	AssuranceOIDC  = "oidc"
+	AssuranceOAuth = "oauth"
+)
+
 // maxAMR caps a token's amr entries.
 const maxAMR = 8
 

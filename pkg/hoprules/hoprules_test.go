@@ -283,6 +283,12 @@ func TestKeyBytesAreInNoDump(t *testing.T) {
 	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%x"} {
 		for _, target := range []any{f, *f, f.HMACKeys, f.HMACKeys[0]} {
 			out := fmt.Sprintf(verb, target)
+			// The key file's path is t.TempDir()'s, with random digits that
+			// can contain "160": it is not the key, so it is masked first.
+			for _, h := range f.HMACKeys {
+				out = strings.ReplaceAll(out, h.KeyFile, "<path>")
+				out = strings.ReplaceAll(out, fmt.Sprintf("%x", h.KeyFile), "<path>")
+			}
 			for _, n := range needles {
 				if strings.Contains(out, n) {
 					t.Fatalf("%s of %T prints the key: %s", verb, target, out)
