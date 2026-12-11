@@ -26,6 +26,7 @@ package pgstore
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -39,7 +40,17 @@ var ErrSchema = errors.New("zhen_actions schema missing or incomplete: run well-
 
 // Store implements champion.ActionStore against PostgreSQL.
 type Store struct {
-	db *sql.DB
+	db     *sql.DB
+	writer string // when set, snapshot reads return only rows this login wrote
+}
+
+// RequireWriter returns a store whose snapshot reads return only rows the
+// login role wrote (zhen_action_snapshots.written_by, set by the Well itself:
+// migration 067). The executor writes its snapshots as app_zhen_exec, and a
+// revert trusts no other row: every Zhen service logs in as app_zhen and
+// app_zhen may insert snapshot rows (review 3 of the executor, F1).
+func (s *Store) RequireWriter(role string) *Store {
+	return &Store{db: s.db, writer: role}
 }
 
 // New wraps an open *sql.DB. The DB must already be connected and
@@ -164,6 +175,106 @@ func (s *Store) GetActions(ctx context.Context, sessionID string, limit int) ([]
 		return nil, fmt.Errorf("iterate actions: %w", err)
 	}
 	return actions, nil
+}
+
+// SaveSnapshot keeps the before and after of one change in
+// zhen_action_snapshots (append-only: app_zhen may only INSERT and SELECT),
+// so the change can be reverted (champion.SnapshotStore; review 2026-12-02,
+// M3: nothing implemented it).
+func (s *Store) SaveSnapshot(ctx context.Context, actionID int64, resourceType, resourceID, before, after string, metadata map[string]string) error {
+	meta := "{}"
+	if len(metadata) > 0 {
+		b, err := json.Marshal(metadata)
+		if err != nil {
+			return fmt.Errorf("snapshot metadata: %w", err)
+		}
+		meta = string(b)
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO zhen_action_snapshots (action_id, resource_type, resource_id, content_before, content_after, metadata)
+		 VALUES ($1, $2, $3, $4, $5, $6)`,
+		actionID, resourceType, resourceID, before, after, meta); err != nil {
+		return fmt.Errorf("insert snapshot: %w", err)
+	}
+	return nil
+}
+
+// GetSnapshot reads the newest snapshot of an action.
+func (s *Store) GetSnapshot(ctx context.Context, actionID int64) (string, string, error) {
+	var before, after sql.NullString
+	err := s.db.QueryRowContext(ctx,
+		`SELECT content_before, content_after FROM zhen_action_snapshots WHERE action_id = $1 ORDER BY id DESC LIMIT 1`,
+		actionID).Scan(&before, &after)
+	if err != nil {
+		return "", "", fmt.Errorf("snapshot of action %d: %w", actionID, err)
+	}
+	return before.String, after.String, nil
+}
+
+// snapshotCols is what a snapshot read selects, in scanSnapshot's order.
+const snapshotCols = `id, action_id, COALESCE(written_by, ''), resource_type, resource_id, content_before, content_after, metadata`
+
+func scanSnapshot(row interface{ Scan(...any) error }) (champion.SnapshotRecord, error) {
+	var (
+		id, actionID             int64
+		writer                   string
+		resourceType, resourceID string
+		before, after, meta      sql.NullString
+	)
+	if err := row.Scan(&id, &actionID, &writer, &resourceType, &resourceID, &before, &after, &meta); err != nil {
+		return champion.SnapshotRecord{}, err
+	}
+	var metadata map[string]string
+	if meta.Valid && meta.String != "" {
+		// A value that is not a string (a hand-written row) is refused,
+		// not guessed at.
+		if err := json.Unmarshal([]byte(meta.String), &metadata); err != nil {
+			return champion.SnapshotRecord{}, fmt.Errorf("snapshot %d: metadata: %w", id, err)
+		}
+	}
+	r := champion.NewSnapshotRecord(resourceType, resourceID, before.String, after.String, metadata)
+	r.ID, r.ActionID, r.WrittenBy = id, actionID, writer
+	return r, nil
+}
+
+// GetSnapshotRecord reads one snapshot row by its id, with its metadata (the
+// revert reads whether the file existed before the change). With
+// RequireWriter set, a row another login wrote is refused.
+func (s *Store) GetSnapshotRecord(ctx context.Context, snapshotID int64) (champion.SnapshotRecord, error) {
+	r, err := scanSnapshot(s.db.QueryRowContext(ctx,
+		`SELECT `+snapshotCols+` FROM zhen_action_snapshots WHERE id = $1`, snapshotID))
+	if err != nil {
+		return champion.SnapshotRecord{}, fmt.Errorf("snapshot %d: %w", snapshotID, err)
+	}
+	if s.writer != "" && r.WrittenBy != s.writer {
+		return champion.SnapshotRecord{}, fmt.Errorf("snapshot %d was written by %q, not %q: not trusted", snapshotID, r.WrittenBy, s.writer)
+	}
+	return r, nil
+}
+
+// SnapshotsOfAction reads an action's snapshot rows, oldest first; with
+// RequireWriter set, only the rows that login wrote.
+func (s *Store) SnapshotsOfAction(ctx context.Context, actionID int64) ([]champion.SnapshotRecord, error) {
+	q := `SELECT ` + snapshotCols + ` FROM zhen_action_snapshots WHERE action_id = $1`
+	args := []any{actionID}
+	if s.writer != "" {
+		q += ` AND written_by = $2`
+		args = append(args, s.writer)
+	}
+	rows, err := s.db.QueryContext(ctx, q+` ORDER BY id LIMIT 16`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("snapshots of action %d: %w", actionID, err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []champion.SnapshotRecord
+	for rows.Next() {
+		r, err := scanSnapshot(rows)
+		if err != nil {
+			return nil, fmt.Errorf("snapshots of action %d: %w", actionID, err)
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // nullableString converts an empty string to a SQL NULL via

@@ -163,6 +163,9 @@ func (c *Champion) IssuePendingConfirmation(tc ToolCall) (string, error) {
 	if QueueOnlyTools[tc.Name] {
 		return "", fmt.Errorf("%w: %s", ErrQueueOnly, tc.Name)
 	}
+	if tc.Name == RevertTool {
+		return "", ErrRevertQueueOnly
+	}
 	s := c.confirms()
 	s.gc()
 	return s.IssuePending(tc)
@@ -224,6 +227,10 @@ func (c *Champion) ConfirmPendingToolCall(ctx context.Context, token, approvedBy
 		_, _ = c.logAction(ctx, "confirm_refused_queue_only", "ToolCall token: "+tc.Name, approvedBy)
 		return nil, fmt.Errorf("%w: %s", ErrQueueOnly, tc.Name)
 	}
+	if tc.Name == RevertTool {
+		_, _ = c.logAction(ctx, "confirm_refused_queue_only", "ToolCall token: "+tc.Name, approvedBy)
+		return nil, ErrRevertQueueOnly
+	}
 
 	// Run a stripped gate: Rules 3 and 1, but skip Rule 2. Shared with
 	// ConfirmCall (confirmcall.go) so the two paths cannot drift.
@@ -251,6 +258,12 @@ func (c *Champion) ConfirmPendingToolCall(ctx context.Context, token, approvedBy
 // through Dispatch from the agent layer.
 func (c *Champion) dispatchUnderlying(ctx context.Context, tc ToolCall) (any, error) {
 	switch tc.Name {
+	case RevertTool:
+		spec, err := RevertArgs(tc.Args)
+		if err != nil {
+			return nil, err
+		}
+		return nil, c.RevertAction(ctx, spec)
 	case "read_file":
 		path, err := requireString(tc.Args, "path")
 		if err != nil {
@@ -280,7 +293,8 @@ func (c *Champion) dispatchUnderlying(ctx context.Context, tc ToolCall) (any, er
 		if err != nil {
 			return nil, err
 		}
-		return nil, c.PatchFile(ctx, path, oldText, newText)
+		target, _ := tc.Args["target_sha256"].(string)
+		return nil, c.patchFile(ctx, path, oldText, newText, target)
 	case "kanban_create":
 		// Mirror Dispatch's kanban_create routing: the args carry a
 		// "task" payload that arrives as map[string]any from JSON, so

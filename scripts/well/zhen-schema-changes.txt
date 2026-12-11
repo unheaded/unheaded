@@ -60,3 +60,20 @@ column-grant|zhen_pending_confirmations.status retention_runner SELECT
 function|zhen_confirm_expire(integer)
 function-grant|zhen_confirm_expire(integer) retention_runner
 column-grant|zhen_pending_confirmations.expires_at retention_runner SELECT
+# 062 (M-218.5): a signed approval, claimed once.
+column|zhen_pending_confirmations.approval_sig
+column|zhen_pending_confirmations.approval_device_sig
+column|zhen_pending_confirmations.approval_signed_at
+column|zhen_pending_confirmations.exec_claimed_at
+constraint|zhen_pending_confirmations.zhen_pending_confirmations_signed_check
+column-grant|zhen_pending_confirmations.approval_sig app_zhen UPDATE
+column-grant|zhen_pending_confirmations.approval_device_sig app_zhen UPDATE
+column-grant|zhen_pending_confirmations.approval_signed_at app_zhen UPDATE
+constraint|zhen_pending_confirmations.zhen_pending_confirmations_status_check
+# 067: revert_action joins the tools a queued call may name.
+constraint|zhen_pending_confirmations.zhen_pending_confirmations_tool_check
+# 067: every snapshot row says which login wrote it (third review of the
+# executor, F1).
+column|zhen_action_snapshots.written_by
+function|zhen_snapshot_writer()
+trigger|zhen_action_snapshots.zhen_snapshot_writer

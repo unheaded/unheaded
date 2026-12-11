@@ -42,7 +42,7 @@ def compose_defaults():
     """Every ${VAR:-default} the two files write for the lane's variables."""
     found = {}
     for path in COMPOSE_FILES:
-        for name, spec in services(path).items():
+        for spec in services(path).values():
             values = [spec.get("pids_limit"), spec.get("cgroup_parent"), environment(spec).get("AUTH_ANONYMOUS_FROM")]
             for value in values:
                 m = WITH_DEFAULT.fullmatch(str(value)) if value is not None else None
@@ -92,12 +92,12 @@ def test_the_env_example_lists_each_variable_with_the_compose_default():
     found = compose_defaults()
     for name in ("UNHEADED_PIDS_LIMIT", "UNHEADED_CH_PIDS_LIMIT", "UNHEADED_CGROUP_PARENT"):
         (default,) = found[name]
-        assert re.search(rf"^# {name}={re.escape(default)}$", text, re.M), f"db/.env.example: no '# {name}={default}'"
+        assert re.search(rf"^# {name}={re.escape(default)}$", text, re.MULTILINE), f"db/.env.example: no '# {name}={default}'"
 
 
 def test_the_env_example_shows_how_a_deployment_adds_its_networks():
     text = ENV_EXAMPLE.read_text(encoding="utf-8")
-    m = re.search(r"^# AUTH_ANONYMOUS_FROM=(\S+)$", text, re.M)
+    m = re.search(r"^# AUTH_ANONYMOUS_FROM=(\S+)$", text, re.MULTILINE)
     assert m, "db/.env.example: no commented AUTH_ANONYMOUS_FROM example"
     entries = set(m.group(1).split(","))
     # The value replaces the default, so the example repeats it.

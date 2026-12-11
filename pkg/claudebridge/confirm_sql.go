@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"time"
 )
 
 // SQLConfirmQueue is the Well's unheaded_zhen.zhen_pending_confirmations
@@ -104,9 +105,11 @@ func (q SQLConfirmQueue) Decide(ctx context.Context, id, status, by string) erro
 	return oneRow(res)
 }
 
-// Finish records the outcome of an approved call: executed or failed.
+// Finish records the outcome of an approved call: executed or failed after
+// a claim; refused (its signatures do not hold) or lapsed (genuine, but too
+// old or past its expiry) before one.
 func (q SQLConfirmQueue) Finish(ctx context.Context, id, status string) error {
-	if status != "executed" && status != "failed" {
+	if status != "executed" && status != "failed" && status != "refused" && status != "lapsed" {
 		return fmt.Errorf("cannot finish as %q", status)
 	}
 	res, err := q.DB.ExecContext(ctx, `UPDATE zhen_pending_confirmations SET status = $2
@@ -145,4 +148,68 @@ func scanQueued(r rowScanner) (QueuedCall, error) {
 	}
 	c.CreatedAt, c.ExpiresAt = c.CreatedAt.UTC(), c.ExpiresAt.UTC()
 	return c, nil
+}
+
+// SignedCall is a queued call whose approval carries the approver's
+// signature (migration 062, pkg/zhenapproval).
+type SignedCall struct {
+	QueuedCall
+	ApprovalSig []byte
+	DeviceSig   []byte // the approver's security key's
+	SignedAt    time.Time
+}
+
+// ApproveSigned moves a pending row to approved with the approver's two
+// signatures over it. It changes exactly one row or returns ErrNotPending.
+func (q SQLConfirmQueue) ApproveSigned(ctx context.Context, id, by string, sig, deviceSig []byte, signedAt time.Time) error {
+	res, err := q.DB.ExecContext(ctx, `UPDATE zhen_pending_confirmations
+		SET status = 'approved', decided_at = now(), decided_by = $2, approval_sig = $3, approval_signed_at = $4, approval_device_sig = $5
+		WHERE id = $1 AND status = 'pending'`, id, by, sig, signedAt, deviceSig)
+	if err != nil {
+		return err
+	}
+	return oneRow(res)
+}
+
+// SignedApprovals returns signed, approved, unclaimed rows of source for one
+// project root, oldest first. The signature is not checked here.
+func (q SQLConfirmQueue) SignedApprovals(ctx context.Context, source, root string, limit int) ([]SignedCall, error) {
+	rows, err := q.DB.QueryContext(ctx, `SELECT `+queueColumns+`, approval_sig, approval_device_sig, approval_signed_at FROM zhen_pending_confirmations
+		WHERE status = 'approved' AND source_service = $1 AND project_root = $2
+		  AND approval_sig IS NOT NULL AND exec_claimed_at IS NULL AND call_blanked_at IS NULL
+		ORDER BY decided_at LIMIT $3`, source, root, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []SignedCall
+	for rows.Next() {
+		var s SignedCall
+		c, err := scanQueued(plus{rows, []any{&s.ApprovalSig, &s.DeviceSig, &s.SignedAt}})
+		if err != nil {
+			return nil, err
+		}
+		s.QueuedCall, s.SignedAt = c, s.SignedAt.UTC()
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+// plus scans extra columns after the ones its caller names.
+type plus struct {
+	r     rowScanner
+	extra []any
+}
+
+func (p plus) Scan(dest ...any) error { return p.r.Scan(append(dest, p.extra...)...) }
+
+// Claim takes a signed approval for execution. It changes exactly one row
+// or returns ErrNotPending: a call is claimed once, ever.
+func (q SQLConfirmQueue) Claim(ctx context.Context, id string) error {
+	res, err := q.DB.ExecContext(ctx, `UPDATE zhen_pending_confirmations SET exec_claimed_at = now()
+		WHERE id = $1 AND status = 'approved' AND approval_sig IS NOT NULL AND exec_claimed_at IS NULL AND call_blanked_at IS NULL`, id)
+	if err != nil {
+		return err
+	}
+	return oneRow(res)
 }

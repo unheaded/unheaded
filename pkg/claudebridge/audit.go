@@ -141,5 +141,7 @@ func (a SlogAuditor) Confirmation(ctx context.Context, r ConfirmRecord) {
 		slog.String("queue_id", r.QueueID),
 		slog.String("call_sha256", r.CallSHA256),
 		slog.String("decided_by", r.DecidedBy),
+		slog.String("reason", r.Reason),
+		slog.String("device_key", r.DeviceKey),
 	)
 }

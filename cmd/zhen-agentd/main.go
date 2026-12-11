@@ -98,6 +98,8 @@ func main() {
 	)
 	var wf workerFlags
 	registerWorkerFlags(flag.CommandLine, &wf)
+	var xf executorFlags
+	registerExecutorFlags(flag.CommandLine, &xf)
 	cmdline.Parse(cmdline.Spec{
 		Name:     "zhen-agentd",
 		Purpose:  "Serve the Zhenai agent runtime over HTTP for multi-request use.",
@@ -198,6 +200,7 @@ func main() {
 	if err != nil {
 		fatal("action-store init: %v", err)
 	}
+	snaps, _ := rawStore.(champion.SnapshotStore) // the Well store keeps snapshots; stderr does not
 	rawStore = newAuditActionStore(rawStore, aud.auditor)
 	// Wrap with the metrics decorator so every gate decision shows up
 	// in /metrics under zhen_agentd_champion_actions_total.
@@ -230,6 +233,36 @@ func main() {
 		fatal("confirm-queue init: %v", err)
 	}
 	defer closeQueue()
+
+	executorDone := make(chan struct{})
+	execCtx, stopExecutor := context.WithCancel(context.Background())
+	defer stopExecutor()
+	xlog := slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("service", "zhen-agentd")
+	// The executor reads and finishes rows through its own login, never
+	// app_zhen's pool (review 2026-12-02, L1).
+	var execQueue claudebridge.ConfirmQueue
+	execSnaps := snaps
+	if xf.on {
+		edb, err := pools.execPool(context.Background())
+		if err != nil {
+			fatal("confirm-execute: %v", err)
+		}
+		execQueue = claudebridge.SQLConfirmQueue{DB: edb}
+		// Its snapshots go in under its own login, and a revert trusts no
+		// other row: app_zhen may insert snapshot rows (migration 067;
+		// third review of the executor, F1).
+		if snaps != nil {
+			execSnaps = pgstore.New(edb).RequireWriter(ExecRole)
+		}
+	}
+	if x, err := buildExecutor(xf, execQueue, rootAbs, pool.store, execSnaps, *actionStore, aud.auditor, xlog); err != nil {
+		fatal("confirm-execute: %v", err)
+	} else if x != nil {
+		xlog.Warn("executor: on", "root", rootAbs, "approver_key", xf.key, "max_age", xf.maxAge.String())
+		go func() { defer close(executorDone); x.run(execCtx) }()
+	} else {
+		close(executorDone)
+	}
 
 	workerCtx, stopWorker := context.WithCancel(context.Background())
 	defer stopWorker()
@@ -410,9 +443,10 @@ func main() {
 
 	// Graceful shutdown: the worker first (a card in flight is cancelled,
 	// nothing partial is committed), then the listener.
+	stopExecutor() // no new claim; a call already past its snapshot finishes and is recorded as it ends
 	stopWorker()
 	stopSched() // a runbook in flight is cancelled; its run is recorded failed
-	for name, done := range map[string]chan struct{}{"worker": workerDone, "scheduler": schedDone} {
+	for name, done := range map[string]chan struct{}{"worker": workerDone, "scheduler": schedDone, "executor": executorDone} {
 		select {
 		case <-done:
 		case <-time.After(shutdownTimeout):

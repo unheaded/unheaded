@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"math"
 	"regexp"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -652,7 +653,8 @@ func (p WotanClientPublisher) Publish(ctx context.Context, topic string, payload
 }
 
 // confirmActions are the audit_events actions of the approval path.
-var confirmActions = map[string]bool{"confirm_issue": true, "confirm_approve": true, "confirm_deny": true, "confirm_expire": true}
+var confirmActions = map[string]bool{"confirm_issue": true, "confirm_approve": true, "confirm_deny": true, "confirm_expire": true,
+	"exec_refused": true, "exec_lapsed": true, "exec_claimed": true, "exec_executed": true, "exec_failed": true}
 
 // confirmEvent maps a ConfirmRecord to an audit event: the model issues,
 // a human approves or denies, the system expires.
@@ -676,6 +678,23 @@ func confirmEvent(source, backend string, r ConfirmRecord) *audit.AuditEvent {
 	case "confirm_expire":
 		actor = &audit.Actor{ID: "system", Type: "system"}
 		outcome, severity = audit.OutcomeFailure, audit.SeverityWarning
+	// The executor's steps: a refusal means a signature that does not hold
+	// for the row, which is what a forged approval looks like.
+	case "exec_refused":
+		actor = &audit.Actor{ID: "zhen-agentd", Type: "system"}
+		outcome, severity = audit.OutcomeFailure, audit.SeverityCritical
+	// A genuine approval that was not run in time (review 2026-12-07, F3).
+	case "exec_lapsed":
+		actor = &audit.Actor{ID: "zhen-agentd", Type: "system"}
+		outcome, severity = audit.OutcomeFailure, audit.SeverityWarning
+	case "exec_claimed":
+		actor = &audit.Actor{ID: "zhen-agentd", Type: "system"}
+	case "exec_executed":
+		actor = &audit.Actor{ID: "zhen-agentd", Type: "system"}
+		outcome = audit.OutcomeSuccess
+	case "exec_failed":
+		actor = &audit.Actor{ID: "zhen-agentd", Type: "system"}
+		outcome, severity = audit.OutcomeFailure, audit.SeverityWarning
 	}
 	if actor.ID == "" {
 		actor.ID = "unknown"
@@ -685,11 +704,30 @@ func confirmEvent(source, backend string, r ConfirmRecord) *audit.AuditEvent {
 		Actor:    actor,
 		Resource: &audit.Resource{ID: toolResourceID(r.Tool), Type: "tool"},
 		Source:   &audit.Source{Service: source, RequestID: truncateUTF8Plain(r.Conversation, 128)},
-		Details: map[string]any{
-			"queue_id":    truncateUTF8Plain(r.QueueID, 16),
-			"call_sha256": truncateUTF8Plain(r.CallSHA256, 64),
-		},
+		Details:  confirmDetails(r),
 	}
+}
+
+// confirmDetails: the row, and for the executor's steps why, who approved,
+// when and with which key. Never the call.
+func confirmDetails(r ConfirmRecord) map[string]any {
+	d := map[string]any{
+		"queue_id":    truncateUTF8Plain(r.QueueID, 16),
+		"call_sha256": truncateUTF8Plain(r.CallSHA256, 64),
+	}
+	if !strings.HasPrefix(r.Action, "exec_") {
+		return d
+	}
+	d["approved_by"] = truncateUTF8Plain(r.DecidedBy, 160)
+	if !r.SignedAt.IsZero() {
+		d["signed_at"] = r.SignedAt.UTC().Format(time.RFC3339)
+	}
+	for k, v := range map[string]string{"reason": truncateUTF8Plain(r.Reason, 200), "device_key": truncateUTF8Plain(r.DeviceKey, 80), "device_mode": truncateUTF8Plain(r.DeviceMode, 16)} {
+		if v != "" {
+			d[k] = v
+		}
+	}
+	return d
 }
 
 // Confirmation implements ConfirmAuditor.
@@ -704,6 +742,8 @@ func (w *WotanAuditor) Confirmation(_ context.Context, r ConfirmRecord) {
 		"ts": time.Now().UTC().Format(time.RFC3339Nano), "source": ev.Source.Service, "conversation": ev.Source.RequestID,
 		"actor": ev.Actor.ID, "tool": ev.Resource.ID, "action": ev.Action, "outcome": string(ev.Outcome),
 		"queue_id": ev.Details["queue_id"], "call_sha256": ev.Details["call_sha256"],
+		"approved_by": ev.Details["approved_by"], "signed_at": ev.Details["signed_at"], "reason": ev.Details["reason"],
+		"device_key": ev.Details["device_key"], "device_mode": ev.Details["device_mode"], "severity": string(ev.Severity),
 	})
 }
 

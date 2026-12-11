@@ -90,19 +90,24 @@ unheaded_app     056_app_bff_sessions.sql
 # retention_runs can say so (058).
 unheaded_zhen    057_zhen_confirm_blank.sql
 unheaded_ops     058_ops_retention_blanked.sql
-# A confirmation nobody decided lapses (059 is on the executor branch).
+# A confirmation nobody decided lapses.
 unheaded_zhen    060_zhen_confirm_expire.sql
 # ERDA 5.4: service_health_transitions by month (retention ages ratified
 # 2026-11-24).
 unheaded_ops     061_ops_health_transitions_partitions.sql
-# A past month moves to the schema archive, by a person's call (062 is on the
-# executor branch).
+# M-218.5: a signed approval, and one claim per call. Nothing uses them until
+# zhen-agentd runs with -confirm-execute.
+unheaded_zhen    062_zhen_confirm_signed.sql
+# A past month moves to the schema archive, by a person's call.
 unheaded_ops     063_ops_health_transitions_archive.sql
+# The executor's own login: only it claims and ends a signed approval.
+unheaded_zhen    064_zhen_exec_role.sql  superuser
 # Tyrin, the third-party verdicts register: its own owner and login role,
-# then its own schema, run as the superuser so tyrin_owner owns it (ADR-113;
-# 064 is on the executor branch).
+# then its own schema, run as the superuser so tyrin_owner owns it (ADR-113).
 postgres         065_tyrin_roles.sql
 unheaded_config  066_config_tyrin.sql superuser
+# A revert of a file change is queued and signed like a write (review F1).
+unheaded_zhen    067_zhen_confirm_revert.sql
 
 # The pre-split single-database schema, superseded by 003/004/005: applying
 # it would put a fourth copy of kanban_tasks, timeline_milestones and

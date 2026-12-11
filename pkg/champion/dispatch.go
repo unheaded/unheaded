@@ -77,7 +77,15 @@ func (c *Champion) Dispatch(ctx context.Context, tc ToolCall) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return nil, c.PatchFile(ctx, path, oldText, newText)
+		var target string
+		if v, present := tc.Args["target_sha256"]; present {
+			t, ok := v.(string)
+			if !ok {
+				return nil, fmt.Errorf("patch_file: target_sha256 must be a string")
+			}
+			target = t
+		}
+		return nil, c.patchFile(ctx, path, oldText, newText, target)
 
 	case "kanban_create":
 		raw, ok := tc.Args["task"]
