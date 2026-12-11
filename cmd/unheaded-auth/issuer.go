@@ -111,6 +111,10 @@ type issuerConfig struct {
 	Identity identity.Store
 	// FedStateTTL is AUTH_FED_STATE_TTL (default 10m).
 	FedStateTTL time.Duration
+	// Revoker ends a federated person's browser sessions (SCIM removal,
+	// back-channel logout): migration 070's function, as identity_svc on
+	// unheaded_app. Nil: nothing to end (no sessions in the Well).
+	Revoker sessionRevoker
 }
 
 // mfaRolesOff, as the whole of AUTH_MFA_ROLES, means no role needs a key:
@@ -369,6 +373,7 @@ func (s *issuer) Handler() http.Handler {
 	mux.HandleFunc("POST /token", s.token)
 	mux.HandleFunc("POST /federation/{id}/start", s.fedStartHandler)
 	mux.HandleFunc("GET /federation/{id}/callback", s.fedCallback)
+	mux.HandleFunc("/scim/v2/{provider}/{rest...}", s.scimHandler)
 
 	m := httputil.NewServiceMetrics(serviceName)
 	return securityHeaders(m.Instrument(mux, s.requireTLS(mux)))

@@ -75,6 +75,12 @@ func newFedRig(t *testing.T, ids ...string) *fedRig {
 // newFedRigWith is newFedRig with more YAML per provider (its policy).
 func newFedRigWith(t *testing.T, policy map[string]string, ids ...string) *fedRig {
 	t.Helper()
+	return newFedRigWithConfig(t, policy, nil, ids...)
+}
+
+// newFedRigWithConfig is newFedRigWith with a change to the issuer's config.
+func newFedRigWithConfig(t *testing.T, policy map[string]string, mod func(*issuerConfig), ids ...string) *fedRig {
+	t.Helper()
 	if len(ids) == 0 {
 		ids = []string{"fake"}
 	}
@@ -107,6 +113,9 @@ func newFedRigWith(t *testing.T, policy map[string]string, ids ...string) *fedRi
 	cr := newCodeRig(t, func(c *issuerConfig) {
 		c.ProvidersFile = pf
 		c.Identity = cached
+		if mod != nil {
+			mod(c)
+		}
 	})
 	for id, f := range idps {
 		f.RedirectURI = cr.ts.URL + "/federation/" + id + "/callback"

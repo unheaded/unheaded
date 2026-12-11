@@ -405,7 +405,18 @@ func federationFromEnv() (issuerConfig, func(), error) {
 	db.SetMaxOpenConns(2)
 	db.SetConnMaxIdleTime(5 * time.Minute)
 	c.Identity = identity.NewCached(identity.NewWellStore(db), time.Now)
-	return c, func() { _ = db.Close() }, nil
+	// Ending a federated person's sessions: migration 070's one function,
+	// as the same role on unheaded_app.
+	acfg := dcfg
+	acfg.DBName = envOr("IDENTITY_WELL_APP_DB", "unheaded_app")
+	adb, err := sql.Open("postgres", acfg.DSN())
+	if err != nil {
+		_ = db.Close()
+		return c, noop, err
+	}
+	adb.SetMaxOpenConns(1)
+	c.Revoker = wellRevoker{adb}
+	return c, func() { _ = db.Close(); _ = adb.Close() }, nil
 }
 
 // readInDir reads a file named in root's providers file, opened inside its

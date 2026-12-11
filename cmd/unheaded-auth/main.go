@@ -70,6 +70,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "fed" {
 		return runFed(args[1:], stdout, stderr)
 	}
+	if len(args) > 0 && args[0] == "scim" {
+		return runSCIM(args[1:], stdout, stderr)
+	}
 	return runServer(args, stderr)
 }
 
@@ -140,6 +143,7 @@ func runServer(args []string, stderr io.Writer) int {
 		ProvidersFile: fedCfg.ProvidersFile,
 		Identity:      fedCfg.Identity,
 		FedStateTTL:   fedCfg.FedStateTTL,
+		Revoker:       fedCfg.Revoker,
 	})
 	if err != nil {
 		log.Error().Err(err).Msg("refusing to start")

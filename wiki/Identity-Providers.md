@@ -107,6 +107,31 @@ A person not in the table is shown "This account is not known here" and an event
 
 **Admins and security keys.** A federated user holding `admin` passes the same security key step as a local admin ([[Security-Keys|Security-Keys]]). Their keys are kept in the Well against their Kingdom name. Until they have one, they get a token with no role that can only enrol a key; the first key needs a one-time code from `fed user enrol-code` (there is no password to type), and each later key a fresh touch of an enrolled one.
 
+## SCIM: your provider adds and removes people (off by default)
+
+With `scim: {enabled: true}` in a provider's entry, the provider can create, update and above all **remove** its people through SCIM 2.0 at:
+
+```
+https://<issuer>/scim/v2/<provider id>/
+```
+
+| | |
+|---|---|
+| Token | `unheaded-auth scim token rotate <provider>` on the host makes a 256-bit token and shows it once; paste it into the provider's provisioning settings as the bearer token. The Well keeps only its SHA-256. Rotating makes the old one stop working at once |
+| Source addresses | `scim.allow_from: [CIDR, ...]`: only those addresses may call (403 otherwise). Recommended when the provider publishes its addresses |
+| Supported | `Users`: create, read, list with `filter=userName eq "..."` or `externalId eq "..."`, replace (`PUT`), `PATCH` of `active`, `displayName`, `userName`, `emails`, `DELETE`. `Groups`: the group IDs of the provider's `roles` table; `PATCH` of `members` adds or removes that group's role. `ServiceProviderConfig`, `Schemas`, `ResourceTypes` |
+| Not supported | bulk, sort, ETags, passwords, creating groups (groups are the `roles` table on the host), any other filter |
+| Identity | `externalId` is required and is who the person is: it must be the same value the provider's ID tokens carry as `sub` (Okta: the user id; Authentik and Keycloak: the user's id; Microsoft Entra: see below) |
+| Removal | `DELETE`, or `active: false`, **disables** the person (never erases them), ends their browser sessions at once, and keeps every event. `active: true` enables them again |
+| Caps | creating people counts toward the same caps as first login (429 past them) |
+| Limits | 1 MiB a request, 10 requests a second per provider (429 with `Retry-After`) |
+| Mass removal | more than `scim.max_disables_per_hour` (default 20) disables in an hour **pause** that provider's SCIM writes: reads still work, writes answer 503, `unheaded_auth_scim_paused{provider}` is 1, and nothing more is disabled until someone checks and runs `unheaded-auth scim resume <provider>` |
+| Audit | every call is an event (provider, a hash of the person, the source, what was asked and how it ended); the token is never logged. `unheaded_auth_scim_requests_total{provider,op,result}`. `unheaded-auth scim status <provider>` shows whether a token is set and whether writes are paused |
+
+Microsoft Entra's ID tokens carry a per-application `sub`, not the object ID its SCIM sends by default. Until the Kingdom reads Entra's `oid` claim (a later change, not built), map an attribute equal to the token's `sub` to `externalId` in the provisioning settings, or do not combine SCIM with sign-in for Entra.
+
+Ending sessions uses one database function (migration 070) that ends only the sessions of that provider's own people; the issuer has no other right on the session table.
+
 ## What the Kingdom keeps
 
 In the Well, schema `identity` (database `unheaded_config`, owner `identity_owner`, login `identity_svc` only):
