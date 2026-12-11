@@ -83,6 +83,12 @@ type Claims struct {
 	Groups        []string `json:"groups"`
 	Hd            string   `json:"hd"`
 	Tid           string   `json:"tid"`
+	// A logout token's (OIDC Back-Channel Logout 1.0).
+	Jti    string                     `json:"jti"`
+	Sid    string                     `json:"sid"`
+	Events map[string]json.RawMessage `json:"events"`
+	// rawNonce is set when the token names a nonce at all, even "".
+	rawNonce *string
 }
 
 // Audience is aud: a string or an array of strings.
@@ -197,6 +203,12 @@ func Verify(token string, keys KeyFunc) (*Verified, error) {
 	if err := json.Unmarshal(craw, &c); err != nil {
 		return nil, ErrMalformed
 	}
+	var probe struct {
+		Nonce *string `json:"nonce"`
+	}
+	if json.Unmarshal(craw, &probe) == nil {
+		c.rawNonce = probe.Nonce
+	}
 	return &Verified{Header: h, Claims: c}, nil
 }
 
@@ -300,6 +312,52 @@ func (v *Verified) Validate(e Expect) error {
 		if !atHashMatches(v.Header.Alg, e.AccessToken, c.AtHash) {
 			return bad("at_hash")
 		}
+	}
+	return nil
+}
+
+// BackChannelLogoutEvent is the events member a logout token must carry.
+const BackChannelLogoutEvent = "http://schemas.openid.net/event/backchannel-logout"
+
+// ValidateLogout checks a verified logout token (OIDC Back-Channel Logout
+// 1.0 section 2.6): iss byte for byte, aud and azp, iat within the skew and
+// not older than maxAge, exp if present, the events claim with the
+// back-channel logout member as a JSON object, a sub or a sid, a jti, and
+// no nonce at all.
+func (v *Verified) ValidateLogout(issuer, clientID string, now time.Time, maxAge time.Duration) error {
+	c := v.Claims
+	bad := func(why string) error { return fmt.Errorf("%w: logout token: %s", ErrClaims, why) }
+	if subtle.ConstantTimeCompare([]byte(c.Iss), []byte(issuer)) != 1 || issuer == "" {
+		return bad("iss is not the provider's")
+	}
+	hasAud := false
+	for _, a := range c.Aud {
+		hasAud = hasAud || a == clientID
+	}
+	if !hasAud || clientID == "" {
+		return bad("aud does not name this client")
+	}
+	if (len(c.Aud) > 1 || c.Azp != "") && c.Azp != clientID {
+		return bad("azp is not this client")
+	}
+	if c.Iat == nil || time.Unix(*c.Iat, 0).After(now.Add(MaxSkew)) || time.Unix(*c.Iat, 0).Before(now.Add(-maxAge)) {
+		return bad("iat missing, in the future or too old")
+	}
+	if c.Exp != nil && now.After(time.Unix(*c.Exp, 0).Add(MaxSkew)) {
+		return bad("expired")
+	}
+	if c.rawNonce != nil {
+		return bad("a nonce (it is not an ID token)")
+	}
+	ev, ok := c.Events[BackChannelLogoutEvent]
+	if !ok || len(ev) == 0 || ev[0] != '{' {
+		return bad("no back-channel logout event")
+	}
+	if c.Sub == "" && c.Sid == "" {
+		return bad("neither sub nor sid")
+	}
+	if c.Jti == "" || len(c.Jti) > 255 {
+		return bad("no jti")
 	}
 	return nil
 }

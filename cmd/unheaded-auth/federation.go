@@ -49,8 +49,11 @@ type federation struct {
 	store  identity.Store
 	starts *fedStarts
 	ttl    time.Duration
-	// scimLimits holds each provider's SCIM requests to 10 a second.
+	// scimLimits holds each provider's SCIM requests to 10 a second;
+	// bclLimits its back-channel logouts; logoutJTIs the jti seen.
 	scimLimits *scimLimiter
+	bclLimits  *scimLimiter
+	logoutJTIs *seenJTIs
 }
 
 // fedStart ties a provider's state (by the browser's handle) to the
@@ -131,7 +134,8 @@ func (s *issuer) loadFederation() error {
 		return err
 	}
 	s.fed = &federation{ps: ps, rp: rp, store: s.cfg.Identity, starts: &fedStarts{m: map[string]fedStart{}}, ttl: ttl,
-		scimLimits: &scimLimiter{w: map[string]*window{}}}
+		scimLimits: &scimLimiter{w: map[string]*window{}}, bclLimits: &scimLimiter{w: map[string]*window{}},
+		logoutJTIs: &seenJTIs{m: map[string]time.Time{}}}
 	return nil
 }
 

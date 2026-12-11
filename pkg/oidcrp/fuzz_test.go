@@ -109,3 +109,26 @@ func FuzzCallbackQuery(f *testing.F) {
 		}
 	})
 }
+
+// S-FEDERATE Step 163: no logout token panics the checks, and none the
+// fake did not sign passes them.
+func FuzzLogoutToken(f *testing.F) {
+	idp := fakeidp.New(f, clientID, "https://k.example/cb")
+	now := time.Now()
+	claims := map[string]any{"iss": idp.URL, "aud": clientID, "iat": now.Unix(), "jti": "j", "sub": "s",
+		"events": map[string]any{oidcrp.BackChannelLogoutEvent: map[string]any{}}}
+	good := idp.Mint(f, "RS256", fakeidp.Switches{}, claims)
+	f.Add(good)
+	f.Add(idp.Mint(f, "none", fakeidp.Switches{}, claims))
+	f.Add("a.b.c")
+	keys := keysOf(idp, nil)
+	f.Fuzz(func(t *testing.T, tok string) {
+		v, err := oidcrp.Verify(tok, keys)
+		if err != nil {
+			return
+		}
+		if v.ValidateLogout(idp.URL, clientID, now, 2*time.Minute) == nil && tok != good && v.Claims.Sub != "s" {
+			t.Fatalf("a logout token the fake did not sign: %q", tok)
+		}
+	})
+}

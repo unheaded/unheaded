@@ -55,9 +55,10 @@ const (
 	EventDisabled = "disabled"
 	EventEnabled  = "enabled"
 	EventDeleted  = "deleted"
+	EventLogout   = "logout"
 )
 
-var eventKinds = []string{EventLogin, EventCreated, EventRole, EventSCIM, EventRefused, EventDisabled, EventEnabled, EventDeleted}
+var eventKinds = []string{EventLogin, EventCreated, EventRole, EventSCIM, EventRefused, EventDisabled, EventEnabled, EventDeleted, EventLogout}
 
 // Roles a federated user may hold: the issuer's roles; never service.
 var Roles = []string{"admin", "operator", "viewer", "observer", "guest"}

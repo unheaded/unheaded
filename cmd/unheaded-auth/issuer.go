@@ -373,6 +373,7 @@ func (s *issuer) Handler() http.Handler {
 	mux.HandleFunc("POST /token", s.token)
 	mux.HandleFunc("POST /federation/{id}/start", s.fedStartHandler)
 	mux.HandleFunc("GET /federation/{id}/callback", s.fedCallback)
+	mux.HandleFunc("POST /federation/{id}/backchannel-logout", s.backchannelLogout)
 	mux.HandleFunc("/scim/v2/{provider}/{rest...}", s.scimHandler)
 
 	m := httputil.NewServiceMetrics(serviceName)

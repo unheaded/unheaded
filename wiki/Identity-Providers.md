@@ -172,6 +172,16 @@ Microsoft Entra's ID tokens carry a per-application `sub`, not the object ID its
 
 Ending sessions uses one database function (migration 070) that ends only the sessions of that provider's own people; the issuer has no other right on the session table.
 
+## Back-channel logout
+
+When a person signs out at the provider (or an administrator ends their session there), the provider can tell the Kingdom at once (OpenID Connect Back-Channel Logout 1.0). Register this URL at the provider as the back-channel logout URI:
+
+```
+https://<issuer>/federation/<provider id>/backchannel-logout
+```
+
+The issuer checks the `logout_token` as it checks an ID token (the provider's signature, `iss`, `aud`, an `iat` under two minutes old, the back-channel logout event, a `sub`, a `jti` it has not seen in ten minutes, and no `nonce`), then ends every browser session of that person and records a `logout` event. A token naming only a `sid` is refused: the Kingdom's sessions belong to the person, not to the provider's session. OAuth-only providers have none. `unheaded_auth_fed_backchannel_logouts_total{provider,result}`.
+
 ## What the Kingdom keeps
 
 In the Well, schema `identity` (database `unheaded_config`, owner `identity_owner`, login `identity_svc` only):

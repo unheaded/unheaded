@@ -87,7 +87,7 @@ CREATE TABLE IF NOT EXISTS identity.events (
     at             timestamptz NOT NULL DEFAULT now(),
     provider       text        NOT NULL CHECK (char_length(provider) BETWEEN 1 AND 32),
     subject_sha256 bytea       NOT NULL CHECK (octet_length(subject_sha256) = 32),
-    kind           text        NOT NULL CHECK (kind IN ('login', 'created', 'role', 'scim', 'refused', 'disabled', 'enabled', 'deleted')), -- well:ignore open-vocabulary-check a closed audit vocabulary: pkg/identity checks the same eight, and a new kind comes with its own migration, never silently
+    kind           text        NOT NULL CHECK (kind IN ('login', 'created', 'role', 'scim', 'refused', 'disabled', 'enabled', 'deleted', 'logout')), -- well:ignore open-vocabulary-check a closed audit vocabulary: pkg/identity checks the same nine, and a new kind comes with its own migration, never silently
     reason         text        NOT NULL DEFAULT '' CHECK (char_length(reason) <= 200),
     source         text        NOT NULL DEFAULT '' CHECK (char_length(source) <= 100)
 );

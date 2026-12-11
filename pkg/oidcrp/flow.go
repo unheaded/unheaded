@@ -178,6 +178,28 @@ func New(cfgs []ProviderConfig, o Options) (*RP, error) {
 	return rp, nil
 }
 
+// VerifyLogout checks a back-channel logout token from provider id and
+// returns its claims (sub, sid, jti); the caller keeps the jti against
+// replay and ends the person's sessions.
+func (rp *RP) VerifyLogout(ctx context.Context, id, token string, maxAge time.Duration) (*Claims, error) {
+	p, ok := rp.providers[id]
+	if !ok || p.cfg.OAuth != nil {
+		return nil, fmt.Errorf("oidcrp: no OIDC provider %q", id)
+	}
+	if _, err := p.metadata(ctx, rp.now()); err != nil {
+		return nil, err
+	}
+	v, err := Verify(token, func(kid string) (crypto.PublicKey, error) { return p.keys.key(ctx, kid) })
+	if err != nil {
+		return nil, err
+	}
+	if err := v.ValidateLogout(p.cfg.Issuer, p.cfg.ClientID, rp.now(), maxAge); err != nil {
+		return nil, err
+	}
+	c := v.Claims
+	return &c, nil
+}
+
 // checkRedirect accepts an https redirect URI, or http to a loopback host
 // (RFC 8252 section 7.3: a development issuer on this machine).
 func checkRedirect(raw string) error {
