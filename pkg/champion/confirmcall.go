@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -26,14 +27,17 @@ import (
 
 // ConfirmableTools are the only tools an approval can run: the Champion's
 // own writes, which snapshot and can be reverted (ADR-019), and teach_write,
-// whose new file is removed by hand. Runbooks, model swaps and anything
-// unknown are never confirmable. Migration 046 repeats this list as a CHECK.
+// whose new file is removed by hand, and revert_action, which puts a file
+// change back (signed queue rows only: revertcall.go). Runbooks, model swaps
+// and anything unknown are never confirmable. Migrations 046 and 067 repeat
+// this list as a CHECK.
 var ConfirmableTools = map[string]bool{
 	"write_file":    true,
 	"patch_file":    true,
 	"kanban_create": true,
 	"kanban_update": true,
 	teachTool:       true,
+	RevertTool:      true,
 }
 
 // MaxPendingCallBytes caps a canonical call (a file body is the big part).
@@ -137,10 +141,25 @@ func (c *Champion) PendingCallFor(tc ToolCall, ttl time.Duration) (PendingCall, 
 	if !ConfirmableTools[tc.Name] {
 		return PendingCall{}, fmt.Errorf("tool %q cannot be confirmed (only write_file, patch_file, kanban_create, kanban_update, teach_write)", tc.Name)
 	}
+	if tc.Name == RevertTool {
+		return PendingCall{}, ErrRevertQueueOnly
+	}
 	if ttl <= 0 {
 		return PendingCall{}, errors.New("confirmation TTL must be positive")
 	}
-	canon, sum, err := CanonicalCallFor(tc.Name, tc.Args, c.config.ProjectRoot, tc.Principal)
+	args := tc.Args
+	if tc.Name == "patch_file" {
+		// The patch binds the file as it is now (review 2026-12-02, L3): its
+		// hash goes into the call, so it is approved, signed and shown, and a
+		// file changed before the run is refused. The caller's value, if
+		// any, is replaced.
+		bound, err := c.bindPatchTarget(args)
+		if err != nil {
+			return PendingCall{}, err
+		}
+		args = bound
+	}
+	canon, sum, err := CanonicalCallFor(tc.Name, args, c.config.ProjectRoot, tc.Principal)
 	if err != nil {
 		return PendingCall{}, err
 	}
@@ -158,6 +177,33 @@ func (c *Champion) PendingCallFor(tc ToolCall, ttl time.Duration) (PendingCall, 
 	}, nil
 }
 
+// bindPatchTarget returns args with target_sha256 set to the hash of the
+// file a patch_file call names, read under the sandbox root.
+func (c *Champion) bindPatchTarget(args map[string]any) (map[string]any, error) {
+	path, err := requireString(args, "path")
+	if err != nil {
+		return nil, err
+	}
+	if err := c.validatePath(path); err != nil {
+		return nil, fmt.Errorf("path denied: %w", err)
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	data, err := c.readBeneath(abs)
+	if err != nil {
+		return nil, fmt.Errorf("patch target: %w", err)
+	}
+	out := make(map[string]any, len(args)+1)
+	for k, v := range args {
+		out[k] = v
+	}
+	sum := sha256.Sum256([]byte(data))
+	out["target_sha256"] = hex.EncodeToString(sum[:])
+	return out, nil
+}
+
 // ConfirmCall runs an approved PendingCall. approvedSHA is the hash the
 // human approved (the stored call_sha256); the call is re-hashed here
 // with this Champion's root, so tampered arguments, a different tool or a
@@ -172,6 +218,10 @@ func (c *Champion) ConfirmCall(ctx context.Context, p PendingCall, approvedSHA, 
 	if QueueOnlyTools[p.Tool] && approvedBy != QueuePrincipal {
 		_, _ = c.logAction(ctx, "confirm_refused_queue_only", "ToolCall: "+p.Tool, approvedBy)
 		return nil, fmt.Errorf("%w: %s", ErrQueueOnly, p.Tool)
+	}
+	if p.Tool == RevertTool && approvedBy != QueuePrincipal {
+		_, _ = c.logAction(ctx, "confirm_refused_queue_only", "ToolCall: "+p.Tool, approvedBy)
+		return nil, ErrRevertQueueOnly
 	}
 	if !p.ExpiresAt.IsZero() && !time.Now().Before(p.ExpiresAt) {
 		return nil, fmt.Errorf("confirmation expired at %s", p.ExpiresAt.UTC().Format(time.RFC3339))

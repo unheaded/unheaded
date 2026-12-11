@@ -50,7 +50,7 @@ mailer:
   # caps like any mail. They share one Alertmanager route (ADR-153 R5) with
   # its own immediate_group_wait (default 10s) and immediate_group_interval
   # (default 1m): one mail per burst.
-  immediate: [HoneypotTouched, HoneypotCredentialTried, EastTrafficUnexpected, TrafficWatchBlind, DecoyBaitTaken, DecoyBaitRead, CanaryKeyUsed]
+  immediate: [HoneypotTouched, HoneypotCredentialTried, EastTrafficUnexpected, TrafficWatchBlind, DecoyBaitTaken, DecoyBaitRead, CanaryKeyUsed, ZhenApprovalRefused]
   # An immediate page is told apart by these labels as well as its name, and
   # one key is mailed at most once per window (ADR-154 D8 "one page per source
   # and hour"; Kingdom audit KA-10, Stevie 2026-12-07). Labels never carry an
@@ -200,6 +200,10 @@ promote:
       indicator and when it cannot see. One failed day is a card in Review;
       three days with no success means nobody read the card or the audit is
       blind, and no SLO shows either.
+  - alert: ZhenApprovalRefused
+    urgency: page
+    reason: >-
+      An approved row whose signatures do not hold is what a forged approval looks like; nothing ran, but someone wrote it (review 2026-12-02 M1).
   - alert: ZhenBackupStale
     urgency: ticket
     reason: >-

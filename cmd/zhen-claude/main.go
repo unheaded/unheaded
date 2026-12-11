@@ -120,7 +120,7 @@ var claudeSpec = cmdline.Spec{
 	Name:    "zhen-claude",
 	Purpose: "ZhenAI's bridge to the Claude API (ADR-104): a one-shot prompt or a REPL, every tool call through the Champion gate.",
 	Commands: []cmdline.Command{
-		{Name: "confirm", Purpose: "list, approve or deny queued writes (see zhen-claude confirm --help)"},
+		{Name: "confirm", Purpose: "list, approve or deny queued writes, or ask zhen-agentd to revert one (see zhen-claude confirm --help)"},
 		{Name: "review", Purpose: "review drafts in an agent worktree (see zhen-claude review --help)"},
 		{Name: "check", Purpose: "standard -check commands: go, json, cite (see zhen-claude check --help)"},
 		{Name: "seal-runbooks", Purpose: "seal runbooks/MANIFEST.sha256 with the ML-DSA-65 seed in -key, for live runs"},

@@ -64,7 +64,7 @@ func TestMutations_AuditStoreDownFailClosed(t *testing.T) {
 		"patch":         c.PatchFile(ctx, existing, "old", "new"),
 		"kanban_create": c.CreateKanbanTask(ctx, &KanbanTask{ID: "1", Title: "t"}),
 		"kanban_update": c.UpdateKanbanTask(ctx, "1", map[string]any{"status": "done"}),
-		"revert":        c.RevertAction(ctx, 1),
+		"revert":        c.RevertAction(ctx, RevertSpec{ActionID: 1, SnapshotID: 1, Path: "/x", BeforeSHA: sha256Hex("a"), Existed: true, ExpectSHA: sha256Hex("b")}),
 		"runbook_execute": func() error {
 			_, err := c.RunbookExecute(ctx, "infra/x", true)
 			return err
