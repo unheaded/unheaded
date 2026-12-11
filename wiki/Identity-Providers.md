@@ -197,6 +197,50 @@ No token, code, secret or verifier is ever logged or stored. Logs carry the prov
 
 **When the Well is down:** a person who signed in during the last hour can sign in again from the issuer's memory; nobody else, and nothing is changed.
 
+## Every key
+
+| Key | Default | Meaning |
+|---|---|---|
+| `AUTH_PROVIDERS_FILE` | `/etc/unheaded/auth/providers.yaml` | the providers; absent: none |
+| `AUTH_FED_STATE_TTL` | `10m` | how long a sign-in at a provider may take (1m to 1h) |
+| `IDENTITY_WELL_PASSWORD` | none | the issuer's login to the Well (`identity_svc`); required with a providers file |
+| `IDENTITY_WELL_USER`, `IDENTITY_WELL_DB`, `IDENTITY_WELL_APP_DB`, `IDENTITY_WELL_SSLMODE` | `identity_svc`, `unheaded_config`, `unheaded_app`, `verify-full` | rarely changed |
+| `public_signin` (top) | `false` | public sign-in at all |
+| `public.max_users_total` (top) | 1000 | public accounts across every public provider |
+| per provider: `id`, `label`, `kind` | -, the id, `oidc` | `kind`: `oidc`, `github`, `discord` |
+| per provider: `issuer`, `client_id` | - | required (`issuer` not for OAuth-only kinds) |
+| per provider: `private_key_file` / `client_secret_file`, `client_key_id` | - | exactly one of the two files |
+| per provider: `redirect_uri` | the issuer's `/federation/<id>/callback` | must be exactly that if given |
+| per provider: `scopes` | `profile email` | after `openid`; public: `profile` only |
+| per provider: `pinned_ca`, `allow_private` | none, `false` | for a provider on your LAN |
+| per provider: `authorize_url`, `token_url`, `user_url`, `id_path` | the kind's preset | OAuth-only kinds only |
+| per provider: `jit` | `false` | accounts on first login |
+| per provider: `admit.tenants`, `admit.groups`, `admit.email_domains` | none | required tenants for Google and Entra with `jit` |
+| per provider: `admit.public` | `false` | public sign-in for this provider |
+| per provider: `roles` | none | group ID to role |
+| per provider: `default_role` | none | never `admin` |
+| per provider: `max_new_per_hour`, `max_users` | 20, 500 | the caps |
+| per provider: `scim.enabled`, `scim.allow_from`, `scim.max_disables_per_hour` | `false`, none, 20 | SCIM |
+| per provider: `public.role`, `public.expire_after` | none, `30d` | public accounts |
+
+## Attacks and how each is closed
+
+Each row of ADR-158's tables has a test that fails if the defence is taken away (the plan's Appendix B; `cmd/unheaded-auth`, `pkg/oidcrp`, `pkg/scim`, `pkg/identity`).
+
+| Attack | Closed by | Test |
+|---|---|---|
+| Someone adds a provider of their own | providers only from root's file | `TestProvidersRefused`, `TestProvidersFileModeWiderThan0600Refused` |
+| A look-alike issuer, a forged token (`none`, HS256 with the public key, key confusion) | `iss` byte for byte; `alg` allowlist before any key; key type held to `alg` | `TestClaimsRefused`, `TestForgeriesRefusedBeforeKeyLookup`, `TestKeyMustMatchTheAlgorithm` |
+| Mix-up between providers | per-provider callback and state; RFC 9207 `iss` | `TestFlowMixUp`, `TestCallbackAtWrongProvider` |
+| JWKS flood | one refetch a minute; 32 keys, 64 KiB | `TestJWKSRefetchedAtMostOnceAMinute`, `TestParseJWKSRefusals` |
+| DNS or TLS tampering, SSRF | https only, pinned CA, no private address unless `allow_private`, no redirect | `TestPrivateAddressNeedsAllowPrivate`, `TestCheckAddr` |
+| Strangers creating accounts, account floods | `jit` off; tenants required; caps under a lock | `TestJITTenants`, `TestJITCaps`, the cap race on PostgreSQL |
+| Linking by e-mail (nOAuth), a federated name equal to a local one | (`iss`, `sub`) only; names hold `:` | `TestEmailNeverLinks`, `TestFederatedNeverLocal` |
+| Login CSRF, a stolen code, an open redirect | state bound to the browser; PKCE; return paths on the front's own origin | `TestAuthorizeLoginNeedsTheCSRFCookie`, `TestCodeWrongVerifierConsumesIt`, `FuzzReturnPath` |
+| `admin` through a group | the security key on top | `TestJITDefaultRoleAndAdmin`, `TestFederatedAdminNeedsTheKey` |
+| A stolen SCIM token, filter injection, other providers' users, mass deletion | per-provider hashed token, constant time, `allow_from`; a fixed grammar; scoped queries; the pause | `TestSCIMAuthentication`, `TestSCIMUsers`, `TestSCIMScope`, `TestSCIMPause` |
+| Public sign-in used for more than reading | twice opted in, observer at most, enforced by the database too | `TestPublicNeedsBothSwitches`, `TestFederateE2EPublic` |
+
 ## Tokens
 
 A federated login's token has `sub` = `<provider>:<subject>`, the roles from the table, `amr` `["fed"]` (or `["fed","hwk"]` after a key) and `assurance: oidc`. Fronts see the assurance as `Extra["assurance"]`.
