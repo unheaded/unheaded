@@ -306,4 +306,6 @@ Every row of "Attacks and how each is closed" has a named test (the plan's Appen
 - A back-channel logout naming only `sid` is refused (sessions here are the person's).
 - `pkg/auth` now surfaces `extra.assurance` (`oidc` or `oauth` only).
 
+**Independent review (2026-12-11):** 0 critical, 0 high, 4 medium, 9 low. All four mediums fixed with tests: a login flood from one source evicting everyone's sign-in (now capped per source, refused when full), strangers using up a provider's SCIM budget (token checked first), a disabled person served from the hour's cache (the cache follows this process's writes), and a mapped admin without a key when `AUTH_MFA_ROLES` left admin out (a federated admin always needs the key). Lows fixed but one: **F6, open**: accounts are keyed by (provider id, `sub`) and the issuer is not stored, so re-pointing a provider id to another issuer would hand its accounts to whoever holds the same `sub` there. Do not change a provider's `issuer` while it has users.
+
 **Not tried live:** any real provider. Phase 11 tries Authentik on west; Google, Entra, Facebook, GitHub and Discord are Stevie's (Phase 12).
