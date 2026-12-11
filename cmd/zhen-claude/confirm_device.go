@@ -66,14 +66,21 @@ func loadDevice(path string) (zhenapproval.DeviceKeys, error) {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return nil, fmt.Errorf("%q is not a clean absolute path", path)
 	}
-	fi, err := os.Lstat(path)
+	// Through the directory's root: the name cannot climb out of it.
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	base := filepath.Base(path)
+	fi, err := root.Lstat(base)
 	if err != nil {
 		return nil, err
 	}
 	if !fi.Mode().IsRegular() || fi.Mode().Perm()&0o077 != 0 {
 		return nil, fmt.Errorf("%s must be a regular file that only its owner can read", path)
 	}
-	b, err := os.ReadFile(filepath.Clean(path + ".pub"))
+	b, err := root.ReadFile(base + ".pub")
 	if err != nil {
 		return nil, err
 	}
