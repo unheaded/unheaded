@@ -142,6 +142,15 @@ refused "an operator turned OAuth-only" id "UPDATE identity.users SET assurance 
 refused "a role row moved onto a public user" id "UPDATE identity.user_roles SET user_id = $P1 WHERE user_id = $U1"
 refused "the service role" id "INSERT INTO identity.user_roles (user_id, role) VALUES ($U1, 'service')"
 
+# 4b. Idle public accounts, and only they, can be deleted (Phase 7).
+su unheaded_config "UPDATE identity.users SET last_login_at = now() - interval '40 days' WHERE id IN ($P1, $U1)" >/dev/null
+[[ "$(id "SELECT count(*) FROM identity.delete_idle_public('demo', now() - interval '30 days')")" == 1 ]] &&
+	pass "delete_idle_public removes the idle public account" || fail "delete_idle_public"
+[[ "$(id "SELECT count(*) FROM identity.delete_idle_public('acme', now() - interval '30 days')")" == 0 ]] &&
+	pass "delete_idle_public leaves an idle non-public account" || fail "a non-public account deleted"
+[[ "$(id "SELECT count(*) FROM identity.users WHERE id = $U1")" == 1 ]] && pass "the operator is still there" || fail "operator gone"
+ok "an event of kind deleted" id "INSERT INTO identity.events (provider, subject_sha256, kind, reason) VALUES ('demo', $H32, 'deleted', 'idle')"
+
 # 5. Who a user is.
 refused "a second (provider, subject)" id "$(user acme 00u1)"
 refused "a name without ':'" id "INSERT INTO identity.users (provider, subject, name) VALUES ('acme', 'x', 'admin')"

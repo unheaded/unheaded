@@ -208,6 +208,73 @@ func (w *WellStore) CreateCapped(ctx context.Context, nu NewUser, reason, source
 	return w.ByName(ctx, Name(nu.Provider, nu.Subject))
 }
 
+// CreatePublic implements Store: the shared "public" row of provider_state
+// is locked first (every public creation takes it, in the same order),
+// then the provider's; all three caps are counted under the locks.
+func (w *WellStore) CreatePublic(ctx context.Context, nu NewUser, reason, source string, maxHour, maxTotal, maxPublic int, now time.Time) (User, error) {
+	nu.Public = true
+	nu, err := checkNew(nu)
+	if err != nil {
+		return User{}, err
+	}
+	tx, err := w.db.BeginTx(ctx, nil)
+	if err != nil {
+		return User{}, classify(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, p := range []string{"public", nu.Provider} {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO identity.provider_state (provider) VALUES ($1) ON CONFLICT (provider) DO NOTHING`, p); err != nil {
+			return User{}, classify(err)
+		}
+		var one int
+		if err := tx.QueryRowContext(ctx, `SELECT 1 FROM identity.provider_state WHERE provider = $1 FOR UPDATE`, p).Scan(&one); err != nil {
+			return User{}, classify(err)
+		}
+	}
+	var public, hour, total int
+	if err := tx.QueryRowContext(ctx, `SELECT
+		(SELECT count(*) FROM identity.users WHERE public),
+		(SELECT count(*) FROM identity.events WHERE provider = $1 AND kind = 'created' AND at >= $2),
+		(SELECT count(*) FROM identity.users WHERE provider = $1)`, nu.Provider, now.Add(-time.Hour)).Scan(&public, &hour, &total); err != nil {
+		return User{}, classify(err)
+	}
+	switch {
+	case public >= maxPublic:
+		return User{}, ErrCapPublic
+	case hour >= maxHour:
+		return User{}, ErrCapHour
+	case total >= maxTotal:
+		return User{}, ErrCapTotal
+	}
+	if err := insertUser(ctx, tx, nu, reason, source); err != nil {
+		return User{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return User{}, classify(err)
+	}
+	return w.ByName(ctx, Name(nu.Provider, nu.Subject))
+}
+
+// DeleteIdlePublic implements Store through identity.delete_idle_public,
+// the one delete identity_svc can cause.
+func (w *WellStore) DeleteIdlePublic(ctx context.Context, provider string, before time.Time) ([]User, error) {
+	rows, err := w.db.QueryContext(ctx, `SELECT provider, subject FROM identity.delete_idle_public($1, $2)`, provider, before)
+	if err != nil {
+		return nil, classify(err)
+	}
+	defer rows.Close()
+	out := []User{}
+	for rows.Next() {
+		var u User
+		if err := rows.Scan(&u.Provider, &u.Subject); err != nil {
+			return nil, classify(err)
+		}
+		u.Name = Name(u.Provider, u.Subject)
+		out = append(out, u)
+	}
+	return out, classify(rows.Err())
+}
+
 // SetRoles implements Store: the user's roles become exactly roles.
 func (w *WellStore) SetRoles(ctx context.Context, id int64, roles []string) error {
 	r, err := checkRoles(roles, false) // the bound for public users is the Well's trigger

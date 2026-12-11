@@ -124,6 +124,21 @@ func (s prefixed) SetPaused(ctx context.Context, provider string, at time.Time) 
 func (s prefixed) CountEvents(ctx context.Context, provider, kind, reason string, since time.Time) (int, error) {
 	return s.Store.CountEvents(ctx, s.p+provider, kind, reason, since)
 }
+func (s prefixed) CreatePublic(ctx context.Context, u NewUser, reason, source string, maxHour, maxTotal, maxPublic int, now time.Time) (User, error) {
+	u.Provider = s.p + u.Provider
+	got, err := s.Store.CreatePublic(ctx, u, reason, source, maxHour, maxTotal, maxPublic, now)
+	if err == nil {
+		got.Name = got.Name[len(s.p):]
+	}
+	return got, err
+}
+func (s prefixed) DeleteIdlePublic(ctx context.Context, provider string, before time.Time) ([]User, error) {
+	l, err := s.Store.DeleteIdlePublic(ctx, s.p+provider, before)
+	for i := range l {
+		l[i].Name = l[i].Name[len(s.p):]
+	}
+	return l, err
+}
 func (s prefixed) CountCreatedSince(ctx context.Context, provider string, since time.Time) (int, error) {
 	return s.Store.CountCreatedSince(ctx, s.p+provider, since)
 }

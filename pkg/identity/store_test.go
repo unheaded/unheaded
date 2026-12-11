@@ -186,6 +186,35 @@ func runStoreSuite(t *testing.T, s Store) {
 		t.Fatalf("CountEvents = %d %v", n, err)
 	}
 
+	// Public accounts: the shared cap, and the idle sweep.
+	pubA, err := s.CreatePublic(ctx, NewUser{Provider: "demo2", Subject: "p1", Roles: []string{"observer"}}, "public", "", 20, 500, 3, now)
+	if err != nil || !pubA.Public {
+		t.Fatalf("CreatePublic: %+v %v", pubA, err)
+	}
+	if _, err := s.CreatePublic(ctx, NewUser{Provider: "demo2", Subject: "p2", Roles: []string{"operator"}}, "public", "", 20, 500, 3, now); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a public operator: %v", err)
+	}
+	if _, err := s.CreatePublic(ctx, NewUser{Provider: "demo3", Subject: "p3"}, "public", "", 20, 500, 3, now); err != nil {
+		t.Fatal(err)
+	}
+	// demo (Subject 1) is public too: three public accounts, the cap of 3.
+	if _, err := s.CreatePublic(ctx, NewUser{Provider: "demo3", Subject: "p4"}, "public", "", 20, 500, 3, now); !errors.Is(err, ErrCapPublic) {
+		t.Fatalf("past the public cap: %v", err)
+	}
+	gone, err := s.DeleteIdlePublic(ctx, "demo2", now.Add(time.Hour))
+	if err != nil || len(gone) != 1 || gone[0].Name != "demo2:p1" {
+		t.Fatalf("DeleteIdlePublic: %+v %v", gone, err)
+	}
+	if _, err := s.Lookup(ctx, "demo2", "p1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("still there: %v", err)
+	}
+	if gone, _ := s.DeleteIdlePublic(ctx, "acme", now.Add(time.Hour)); len(gone) != 0 {
+		t.Fatalf("a non-public account deleted: %+v", gone)
+	}
+	if gone, _ := s.DeleteIdlePublic(ctx, "demo3", now.Add(-time.Hour)); len(gone) != 0 {
+		t.Fatalf("a fresh public account deleted: %+v", gone)
+	}
+
 	// Counts.
 	if n, err := s.CountUsers(ctx, "acme"); err != nil || n != 2 {
 		t.Fatalf("CountUsers(acme) = %d %v", n, err)
@@ -205,7 +234,7 @@ func runStoreSuite(t *testing.T, s Store) {
 	if l, err := s.List(ctx, "acme"); err != nil || len(l) != 2 || l[0].Name != "acme:00u1" {
 		t.Fatalf("List(acme) = %+v %v", l, err)
 	}
-	if l, err := s.List(ctx, ""); err != nil || len(l) != 4 {
+	if l, err := s.List(ctx, ""); err != nil || len(l) != 5 {
 		t.Fatalf("List() = %d users %v", len(l), err)
 	}
 }

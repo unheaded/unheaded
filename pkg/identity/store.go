@@ -32,6 +32,9 @@ var (
 	// hour, or its accounts in all, are at the cap (ADR-158 section 2).
 	ErrCapHour  = errors.New("identity: the provider's new accounts this hour are at the cap")
 	ErrCapTotal = errors.New("identity: the provider's accounts are at the cap")
+	// ErrCapPublic: public accounts across every public provider are at
+	// public.max_users_total.
+	ErrCapPublic = errors.New("identity: public accounts are at the cap")
 )
 
 // Status and assurance values.
@@ -51,9 +54,10 @@ const (
 	EventRefused  = "refused"
 	EventDisabled = "disabled"
 	EventEnabled  = "enabled"
+	EventDeleted  = "deleted"
 )
 
-var eventKinds = []string{EventLogin, EventCreated, EventRole, EventSCIM, EventRefused, EventDisabled, EventEnabled}
+var eventKinds = []string{EventLogin, EventCreated, EventRole, EventSCIM, EventRefused, EventDisabled, EventEnabled, EventDeleted}
 
 // Roles a federated user may hold: the issuer's roles; never service.
 var Roles = []string{"admin", "operator", "viewer", "observer", "guest"}
@@ -152,6 +156,13 @@ type Store interface {
 	// than maxHour accounts were created since now-1h and fewer than
 	// maxTotal exist: two issuers behind one Well share the caps.
 	CreateCapped(ctx context.Context, u NewUser, reason, source string, maxHour, maxTotal int, now time.Time) (User, error)
+	// CreatePublic is CreateCapped for a public account (ADR-158 2a), also
+	// capped at maxPublic public accounts across every provider, counted
+	// under one lock all public creations share.
+	CreatePublic(ctx context.Context, u NewUser, reason, source string, maxHour, maxTotal, maxPublic int, now time.Time) (User, error)
+	// DeleteIdlePublic deletes provider's public accounts last used before
+	// before, and returns who they were. Nothing else is ever deleted.
+	DeleteIdlePublic(ctx context.Context, provider string, before time.Time) ([]User, error)
 	// AddKey enrols a security key; a credential id belongs to one user.
 	AddKey(ctx context.Context, id int64, k Key) error
 
@@ -366,6 +377,49 @@ func (m *MemStore) CreateCapped(ctx context.Context, nu NewUser, reason, source 
 		return User{}, ErrCapTotal
 	}
 	return m.Create(ctx, nu, reason, source)
+}
+
+// CreatePublic implements Store.
+func (m *MemStore) CreatePublic(ctx context.Context, nu NewUser, reason, source string, maxHour, maxTotal, maxPublic int, now time.Time) (User, error) {
+	m.capMu.Lock()
+	defer m.capMu.Unlock()
+	m.mu.Lock()
+	public := 0
+	for _, u := range m.users {
+		if u.Public {
+			public++
+		}
+	}
+	m.mu.Unlock()
+	if public >= maxPublic {
+		return User{}, ErrCapPublic
+	}
+	if n, _ := m.CountCreatedSince(ctx, nu.Provider, now.Add(-time.Hour)); n >= maxHour {
+		return User{}, ErrCapHour
+	}
+	if n, _ := m.CountUsers(ctx, nu.Provider); n >= maxTotal {
+		return User{}, ErrCapTotal
+	}
+	nu.Public = true
+	return m.Create(ctx, nu, reason, source)
+}
+
+// DeleteIdlePublic implements Store.
+func (m *MemStore) DeleteIdlePublic(_ context.Context, provider string, before time.Time) ([]User, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []User{}
+	for id, u := range m.users {
+		last := u.LastLoginAt
+		if last.IsZero() {
+			last = u.CreatedAt
+		}
+		if u.Public && u.Provider == provider && last.Before(before) {
+			out = append(out, User{Provider: u.Provider, Subject: u.Subject, Name: u.Name})
+			delete(m.users, id)
+		}
+	}
+	return out, nil
 }
 
 // SetRoles implements Store.

@@ -87,7 +87,7 @@ CREATE TABLE IF NOT EXISTS identity.events (
     at             timestamptz NOT NULL DEFAULT now(),
     provider       text        NOT NULL CHECK (char_length(provider) BETWEEN 1 AND 32),
     subject_sha256 bytea       NOT NULL CHECK (octet_length(subject_sha256) = 32),
-    kind           text        NOT NULL CHECK (kind IN ('login', 'created', 'role', 'scim', 'refused', 'disabled', 'enabled')), -- well:ignore open-vocabulary-check a closed audit vocabulary: pkg/identity checks the same seven, and a new kind comes with its own migration, never silently
+    kind           text        NOT NULL CHECK (kind IN ('login', 'created', 'role', 'scim', 'refused', 'disabled', 'enabled', 'deleted')), -- well:ignore open-vocabulary-check a closed audit vocabulary: pkg/identity checks the same eight, and a new kind comes with its own migration, never silently
     reason         text        NOT NULL DEFAULT '' CHECK (char_length(reason) <= 200),
     source         text        NOT NULL DEFAULT '' CHECK (char_length(source) <= 100)
 );
@@ -131,6 +131,21 @@ BEGIN
 END
 $$;
 
+-- Public sign-in (ADR-158 2a): an account idle past its provider's
+-- public.expire_after is deleted, with its roles and keys; its events stay.
+-- The only delete identity_svc can cause, and only of public accounts: it
+-- has no DELETE on users. Returns who went, for their sessions and events.
+CREATE OR REPLACE FUNCTION identity.delete_idle_public(p_provider text, p_before timestamptz)
+    RETURNS TABLE (provider text, subject text)
+    LANGUAGE sql
+    SECURITY DEFINER
+    SET search_path = pg_catalog
+AS $$
+    DELETE FROM identity.users u
+        WHERE u.public AND u.provider = p_provider AND coalesce(u.last_login_at, u.created_at) < p_before
+        RETURNING u.provider, u.subject
+$$;
+
 CREATE OR REPLACE FUNCTION identity.events_append_only() RETURNS trigger
     LANGUAGE plpgsql
     SET search_path = pg_catalog
@@ -166,10 +181,12 @@ ALTER TABLE identity.events OWNER TO identity_owner;
 ALTER FUNCTION identity.user_roles_bounded() OWNER TO identity_owner;
 ALTER FUNCTION identity.users_bounded() OWNER TO identity_owner;
 ALTER FUNCTION identity.events_append_only() OWNER TO identity_owner;
+ALTER FUNCTION identity.delete_idle_public(text, timestamptz) OWNER TO identity_owner;
 REVOKE ALL ON ALL TABLES IN SCHEMA identity FROM PUBLIC;
 REVOKE ALL ON FUNCTION identity.user_roles_bounded() FROM PUBLIC;
 REVOKE ALL ON FUNCTION identity.users_bounded() FROM PUBLIC;
 REVOKE ALL ON FUNCTION identity.events_append_only() FROM PUBLIC;
+REVOKE ALL ON FUNCTION identity.delete_idle_public(text, timestamptz) FROM PUBLIC;
 
 GRANT USAGE ON SCHEMA identity TO identity_svc;
 GRANT SELECT, INSERT, UPDATE ON identity.users TO identity_svc;
@@ -177,3 +194,4 @@ GRANT SELECT, INSERT, DELETE ON identity.user_roles TO identity_svc;
 GRANT SELECT, INSERT, DELETE ON identity.user_keys TO identity_svc;
 GRANT SELECT, INSERT, UPDATE ON identity.provider_state TO identity_svc;
 GRANT SELECT, INSERT ON identity.events TO identity_svc;
+GRANT EXECUTE ON FUNCTION identity.delete_idle_public(text, timestamptz) TO identity_svc;
