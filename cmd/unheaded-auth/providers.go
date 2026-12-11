@@ -74,7 +74,7 @@ type providerEntry struct {
 	PrivateKeyFile   string            `yaml:"private_key_file"`
 	ClientKeyID      string            `yaml:"client_key_id"`
 	AuthorizeURL     string            `yaml:"authorize_url"`
-	TokenURL         string            `yaml:"token_url"`
+	ExchangeURL      string            `yaml:"token_url"`
 	UserURL          string            `yaml:"user_url"`
 	IDPath           string            `yaml:"id_path"`
 	RedirectURI      string            `yaml:"redirect_uri"`
@@ -239,7 +239,7 @@ func checkProvider(e providerEntry, issuerURL string, publicSignin bool) (*fedPr
 	var oauth *oidcrp.OAuthEndpoints
 	switch e.Kind {
 	case "", "oidc":
-		if e.AuthorizeURL != "" || e.TokenURL != "" || e.UserURL != "" || e.IDPath != "" {
+		if e.AuthorizeURL != "" || e.ExchangeURL != "" || e.UserURL != "" || e.IDPath != "" {
 			return nil, errors.New("authorize_url, token_url, user_url and id_path are for an OAuth-only kind; an OIDC provider's come from its discovery")
 		}
 	case "github", "discord":
@@ -248,12 +248,12 @@ func checkProvider(e providerEntry, issuerURL string, publicSignin bool) (*fedPr
 		for _, o := range []struct {
 			v   string
 			dst *string
-		}{{e.AuthorizeURL, &preset.AuthorizeURL}, {e.TokenURL, &preset.TokenURL}, {e.UserURL, &preset.UserURL}, {e.IDPath, &preset.IDPath}} {
+		}{{e.AuthorizeURL, &preset.AuthorizeURL}, {e.ExchangeURL, &preset.ExchangeURL}, {e.UserURL, &preset.UserURL}, {e.IDPath, &preset.IDPath}} {
 			if o.v != "" {
 				*o.dst = o.v
 			}
 		}
-		for _, u := range []string{preset.AuthorizeURL, preset.TokenURL, preset.UserURL} {
+		for _, u := range []string{preset.AuthorizeURL, preset.ExchangeURL, preset.UserURL} {
 			if _, err := oidcrp.CheckURL(u); err != nil {
 				return nil, fmt.Errorf("an OAuth endpoint: %w", err)
 			}

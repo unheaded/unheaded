@@ -374,6 +374,7 @@ func (s *issuer) fedLoggedIn(w http.ResponseWriter, r *http.Request, req, csrf s
 	fedLogins.WithLabelValues(u.Provider, "ok").Inc()
 	log.Info().Str("service", serviceName).Str("user", u.Name).Str("client", ar.client).Bool("from_cache", u.FromCache).Str("source", src).Msg("federated login")
 	s.writeCookie(w, s.authzCookie(), "", -1)
+	// #nosec G710 -- target is a clients-file redirect URI (registeredRedirect) with code and state appended; TestAuthorizeRefusesWithoutRedirect and the federation tests hold it
 	http.Redirect(w, r, target, http.StatusSeeOther)
 }
 

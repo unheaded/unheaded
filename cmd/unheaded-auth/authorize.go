@@ -459,7 +459,7 @@ func (s *issuer) finishAuthorize(id string, ar authReq, u user, roles, amr []str
 	authorizeTotal.WithLabelValues("code").Inc()
 	log.Info().Str("service", serviceName).Str("user", u.name).Str("client", ar.client).Str("source", src).Msg("authorization code issued")
 	q := url.Values{"code": {code}, "state": {ar.state}}
-	return ar.redirect + "?" + q.Encode(), nil
+	return s.registeredRedirect(ar) + "?" + q.Encode(), nil
 }
 
 // pageData fills the login page.
@@ -577,4 +577,17 @@ func (s *issuer) pageStatic(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", ctype)
 	_, _ = w.Write(b)
+}
+
+// registeredRedirect is the request's redirect URI as the clients file
+// has it: the browser is only ever sent to a string from that file, never
+// to one a request carried (it was checked equal at /authorize; this makes
+// the provenance plain, to readers and to gosec's taint analysis).
+func (s *issuer) registeredRedirect(ar authReq) string {
+	for _, u := range s.clients[ar.client].RedirectURIs {
+		if u == ar.redirect {
+			return u
+		}
+	}
+	return ""
 }

@@ -27,7 +27,7 @@ func oauthProvider(f *fakeidp.IDP, shape string) oidcrp.ProviderConfig {
 	}
 	return oidcrp.ProviderConfig{ID: "gh", Issuer: f.URL, ClientID: clientID, RedirectURI: cbA, ClientSecret: f.ClientSecret,
 		PinnedCAPEM: f.CAPEM, AllowPrivate: true, Timeout: 2 * time.Second,
-		OAuth: &oidcrp.OAuthEndpoints{AuthorizeURL: f.URL + "/authorize", TokenURL: f.URL + "/token", UserURL: f.URL + "/user", IDPath: idPath}}
+		OAuth: &oidcrp.OAuthEndpoints{AuthorizeURL: f.URL + "/authorize", ExchangeURL: f.URL + "/token", UserURL: f.URL + "/user", IDPath: idPath}}
 }
 
 func oauthLogin(t *testing.T, f *fakeidp.IDP, shape string) (*oidcrp.Identity, error) {
@@ -126,7 +126,7 @@ func TestOAuthPresets(t *testing.T) {
 		if !ok {
 			t.Fatalf("no preset %s", name)
 		}
-		for _, u := range []string{p.AuthorizeURL, p.TokenURL, p.UserURL} {
+		for _, u := range []string{p.AuthorizeURL, p.ExchangeURL, p.UserURL} {
 			if _, err := oidcrp.CheckURL(u); err != nil {
 				t.Fatalf("%s: %v", name, err)
 			}

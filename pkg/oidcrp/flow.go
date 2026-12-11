@@ -257,7 +257,7 @@ func (p *provider) metadata(ctx context.Context, now time.Time) (*Metadata, erro
 	if o := p.cfg.OAuth; o != nil {
 		// No discovery: the preset's or the providers file's endpoints.
 		if p.meta == nil {
-			p.meta = &Metadata{Issuer: p.cfg.Issuer, AuthorizationEndpoint: o.AuthorizeURL, TokenEndpoint: o.TokenURL}
+			p.meta = &Metadata{Issuer: p.cfg.Issuer, AuthorizationEndpoint: o.AuthorizeURL, TokenEndpoint: o.ExchangeURL}
 		}
 		return p.meta, nil
 	}

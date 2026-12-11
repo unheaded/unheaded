@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -23,6 +22,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"unheaded/pkg/httputil"
 	"unheaded/pkg/identity"
 	"unheaded/pkg/metrics/auto"
 	"unheaded/pkg/metrics/prom"
@@ -105,15 +105,13 @@ type scimCall struct {
 func scimError(w http.ResponseWriter, status int, scimType, detail string) {
 	w.Header().Set("Content-Type", scimContentType)
 	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(scim.Error{Schemas: []string{scim.SchemaError}, Status: strconv.Itoa(status), ScimType: scimType, Detail: detail})
+	httputil.WriteJSON(w, status, scim.Error{Schemas: []string{scim.SchemaError}, Status: strconv.Itoa(status), ScimType: scimType, Detail: detail})
 }
 
 func scimJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", scimContentType)
 	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	httputil.WriteJSON(w, status, v)
 }
 
 // scimAudit records one call: an event (a hash of the subject, never the

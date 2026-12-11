@@ -25,7 +25,7 @@ const maxUserReply = 64 << 10
 // account id is in the account endpoint's answer ("id", or "data.id").
 type OAuthEndpoints struct {
 	AuthorizeURL string
-	TokenURL     string
+	ExchangeURL  string // the token endpoint: where the code is exchanged
 	UserURL      string
 	IDPath       string
 	// Scopes are the preset's scopes; nothing else is asked for.
@@ -38,20 +38,20 @@ type OAuthEndpoints struct {
 var oauthPresets = map[string]OAuthEndpoints{
 	"github": {
 		AuthorizeURL: "https://github.com/login/oauth/authorize",
-		TokenURL:     "https://github.com/login/oauth/access_token",
+		ExchangeURL:  "https://github.com/login/oauth/access_token",
 		UserURL:      "https://api.github.com/user",
 		IDPath:       "id",
 	},
 	"discord": {
 		AuthorizeURL: "https://discord.com/oauth2/authorize",
-		TokenURL:     "https://discord.com/api/oauth2/token",
+		ExchangeURL:  "https://discord.com/api/oauth2/token",
 		UserURL:      "https://discord.com/api/users/@me",
 		IDPath:       "id",
 		Scopes:       []string{"identify"},
 	},
 	"x": {
 		AuthorizeURL: "https://x.com/i/oauth2/authorize",
-		TokenURL:     "https://api.x.com/2/oauth2/token",
+		ExchangeURL:  "https://api.x.com/2/oauth2/token",
 		UserURL:      "https://api.x.com/2/users/me",
 		IDPath:       "data.id",
 		Scopes:       []string{"users.read", "tweet.read"},
@@ -68,7 +68,7 @@ func OAuthPreset(name string) (OAuthEndpoints, bool) {
 }
 
 func checkOAuth(o *OAuthEndpoints) error {
-	for _, u := range []string{o.AuthorizeURL, o.TokenURL, o.UserURL} {
+	for _, u := range []string{o.AuthorizeURL, o.ExchangeURL, o.UserURL} {
 		if _, err := CheckURL(u); err != nil {
 			return err
 		}

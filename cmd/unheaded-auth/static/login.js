@@ -81,7 +81,7 @@
   var options;
   try {
     options = JSON.parse(d.options);
-  } catch (e) {
+  } catch (_e) {
     status.textContent = 'The sign-in page is damaged. Go back to the application and sign in again.';
     return;
   }

@@ -34,6 +34,7 @@ import (
 	"testing"
 	"time"
 
+	"unheaded/pkg/httputil"
 	"unheaded/pkg/oidcrp"
 )
 
@@ -192,9 +193,7 @@ func (f *IDP) switches() (Switches, Person) {
 }
 
 func write(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	httputil.WriteJSON(w, status, v)
 }
 
 func (f *IDP) discovery(w http.ResponseWriter, _ *http.Request) {
