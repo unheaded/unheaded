@@ -131,7 +131,7 @@ Copyright (c) 2026 Stevie Bellis.
   f=/home/govan/tmp/unheaded/docs/battle-plans/progress/S-SEE-AND-SURVIVE-progress.md; test -s "$f" && grep -n -i -E 'clickhouse.*backup|backup.*clickhouse|victoria.*backup|backup.*victoria|restore|swap|pressure|stopped container|oom' "$f" | cut -c1-200
   ```
   Expect: rows for a ClickHouse backup and a VictoriaMetrics backup, each with status done and an after that names a restore drill and its date; rows for the swap, memory pressure, stopped-container and memory-kill alerts with status done. A missing file or a row not done: **Phases 4 and 5 are `[BLOCKED]`** (no store moves without a backup, no swap leaves without its alert). Phases 2, 3, 6, 8 and 9 may go on. (amended 2026-11-18 from the run order: these rows read done only after block D, S-SEE-AND-SURVIVE Phases 13 to 15; until then Phases 4 and 5 are `[BLOCKED]`, as this step says)
-- [ ] **Step 8** [B][V] ~1m: The alerts are loaded, not only written.
+- [ ] **Step 8** [B][V] ~1m: The alerts are loaded, not only written. (amended 2026-12-11, S-LOOSE-ENDS re-verification: on 2026-12-11 this printed 146 rules, among them HostSwapping, HostSwapNearFull, HostMemoryPressure, HostOOMKill, MemoryKill and ContainerStopped: the gate passes)
   ```bash
   curl -s -m5 127.0.0.1:9090/api/v1/rules | python3 -c 'import json,sys; n=[r["name"] for g in json.load(sys.stdin)["data"]["groups"] for r in g["rules"] if r["type"]=="alerting"]; print(len(n), sorted(x for x in n if any(k in x.lower() for k in ("swap","pressure","oom","container"))))'
   ```
@@ -142,7 +142,7 @@ Copyright (c) 2026 Stevie Bellis.
   ```
   Expect: a set dated today or yesterday; `[]`. Else: fix the backup first (`wiki/Well-Backups.md`), `[BLOCKED]` for Phase 5.
 - [ ] **Step 10** [R][V] ~5m: From plan 1's progress file and `wiki/Well-Backups.md` (plan 1 writes its backup facts to the wiki), record in `$S/backups.txt` (created in Step 25; hold the values until then): for ClickHouse and for VictoriaMetrics, the command or unit that takes a backup now, and the directory the sets land in. Expect: two commands, two directories. Else: `[BLOCKED]` for Phase 5.
-- [ ] **Step 11** [B] ~1m: Plan 2's batch fix.
+- [ ] **Step 11** [B] ~1m: Plan 2's batch fix. (amended 2026-12-11, S-LOOSE-ENDS re-verification: prints `BATCH_IN_REPO` since plan 2; WG1 is not asked, and Stevie ruled it A anyway on 2026-11-17)
   ```bash
   cd /home/govan/tmp/unheaded && awk '/^  clickhouse:/{f=1;next} f&&/^  [a-z_]+:$/{exit} f&&/batch:/{print "BATCH_IN_REPO"; exit}' config/vector/vector.yaml; grep -n -i 'batch' docs/battle-plans/progress/S-WASTE-OUT-progress.md 2>/dev/null | cut -c1-160 | head -5
   ```
@@ -158,12 +158,12 @@ Copyright (c) 2026 Stevie Bellis.
   cd /home/govan/tmp/unheaded && echo "plain: $(sudo docker compose config 2>/dev/null | grep -c 'restart: "no"')  with -f: $(sudo docker compose -f docker-compose.yml config 2>/dev/null | grep -c 'restart: "no"')"
   ```
   Expect: `plain:` 18 or the number of services the override names. `with -f:` the same number → W-13 is closed as "not a defect", note it. `with -f: 0` → W-13 is real: Steps 56 to 59 run, and "For Stevie" gets: "`kingdom-startup.sh` recreated containers with `unless-stopped` whenever it recreated any".
-- [ ] **Step 16** [B] ~1m: Record every container's restart policy; every later start is compared with this file.
+- [ ] **Step 16** [B] ~1m: Record every container's restart policy; every later start is compared with this file. (amended 2026-12-11, S-LOOSE-ENDS re-verification: on 2026-12-11, 14 `no` and 8 `unless-stopped`, init containers counted; the override names 13 services since the five role services left)
   ```bash
   mkdir -p /home/govan/.local/state/unheaded/west-ground && docker ps -a --filter name=unheaded --format '{{.Names}}' | sort | while read -r c; do echo "$c $(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$c")"; done | tee /home/govan/.local/state/unheaded/west-ground/restart-policy.before | awk '{print $2}' | sort | uniq -c
   ```
   Expect (2026-11-15): 18 `no`, 5 `unless-stopped`.
-- [ ] **Step 17** [STEVIE][DECIDE] ~3m: **WG1**, only if Step 11 said so. Recommended A. B → Phase 5 moves four volumes and leaves ClickHouse; its two fstab lines and its copy are skipped and a row "ClickHouse waits on plan 2" goes under "For Stevie".
+- [ ] **Step 17** [STEVIE][DECIDE] ~3m: **WG1**, only if Step 11 said so. Recommended A. B → Phase 5 moves four volumes and leaves ClickHouse; its two fstab lines and its copy are skipped and a row "ClickHouse waits on plan 2" goes under "For Stevie". (amended 2026-12-11, S-LOOSE-ENDS re-verification: Steps 17 to 21 ask nothing. Stevie ruled WG1 to WG5 and the reboot on 2026-11-17, all A, commit `54c7c3dc`: "Yes but document and ensure this isn't hard coded, and is configurable")
 - [ ] **Step 18** [STEVIE][DECIDE] ~3m: **WG2.** Recommended A. B → `[STUCK]` for W-02 and Phase 5 is `[BLOCKED]` until the 36 files are changed by a plan of their own. C is not offered as a choice; it is listed so the refusal is on record.
 - [ ] **Step 19** [STEVIE][DECIDE] ~3m: **WG3.** Recommended A. A → Phase 3 runs. B → Phase 3 is skipped and Step 97 edits `west.nft`. C → write Stevie's reason in W-06's row, status "accepted".
 - [ ] **Step 20** [STEVIE][DECIDE] ~2m: **WG4.** Recommended A. B → `[BLOCKED]` here, a row under "For Stevie" for plan 1's owner; Step 202's proof still runs.
@@ -196,7 +196,7 @@ Copyright (c) 2026 Stevie Bellis.
 - [ ] **Step 31** [B] ~11m: **R4**, per store: bytes written to `sdb`, I/O stall and limit hits, two reads ten minutes apart. Output to `before.R4`.
 - [ ] **Step 32** [B] ~1m: **R5**, memory, swap, free space. Output to `before.R5`.
 - [ ] **Step 33** [B] ~1m: **R6**, pid limits and peaks. Output to `before.R6`.
-- [ ] **Step 34** [B] ~1m: **R7**, listeners beyond loopback. Output to `before.R7`.
+- [ ] **Step 34** [B] ~1m: **R7**, listeners beyond loopback. Output to `before.R7`. (amended 2026-12-11, S-LOOSE-ENDS re-verification: on 2026-12-11 the wildcard listeners are 179, 7375 (sshd), 21080, 21443 and 19012; 9100, 9110, 9323, 19120 and 8443 no longer listen on the wildcard address)
 - [ ] **Step 35** [S][B] ~1m: The volume group and the firewall tables.
   ```bash
   sudo vgs --units g -o vg_name,vg_size,vg_free ubuntu-vg; sudo lvs -o lv_name,lv_size ubuntu-vg; sudo nft list tables; sudo nft list ruleset | grep -c 'hook input'
@@ -264,8 +264,8 @@ Copyright (c) 2026 Stevie Bellis.
   - delete the last line of the file, the third `net.ipv4.ip_forward = 1` (a duplicate after the bridge lines).
   Every other value stays as west runs it. The Architect's R11 values are plan 9's, one at a time.
 - [ ] **Step 48** [V] ~1m: `diff /etc/sysctl.d/99-unheaded.conf /home/govan/tmp/wt/S-WEST-GROUND/deploy/sysctl.d/99-unheaded-west.conf | grep -c '^[<>]'` prints 7 or 8 (the banner, the two huge page lines each way, the duplicate, the SPDX line). More → an edit went too far: redo from Step 46.
-- [ ] **Step 49** [W] ~10m: `scripts/bootstrap-llm-lab.sh`: replace lines 809-886 (from `    cat > /etc/sysctl.d/99-unheaded.conf << 'SYSCTL'` through the line `SYSCTL`) with one line that installs the repository file: `    install -m 0644 "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/deploy/sysctl.d/99-unheaded-west.conf" /etc/sysctl.d/99-unheaded.conf`. If the script already defines its own directory variable (`grep -n 'SCRIPT_DIR=\|REPO_ROOT=' scripts/bootstrap-llm-lab.sh`), use that instead. Line 907's fallback `sysctl -p /etc/sysctl.d/99-unheaded.conf` stays.
-- [ ] **Step 50** [B][V] ~2m: `cd /home/govan/tmp/wt/S-WEST-GROUND && bash -n scripts/bootstrap-llm-lab.sh && shellcheck -S error scripts/bootstrap-llm-lab.sh; grep -c 'nr_hugepages' scripts/bootstrap-llm-lab.sh`. Expect: no output from the first two, then `0`.
+- [ ] **Step 49** [W] ~10m: `scripts/bootstrap-llm-lab.sh`: replace lines 809-886 (from `    cat > /etc/sysctl.d/99-unheaded.conf << 'SYSCTL'` through the line `SYSCTL`) with one line that installs the repository file: `    install -m 0644 "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/deploy/sysctl.d/99-unheaded-west.conf" /etc/sysctl.d/99-unheaded.conf`. If the script already defines its own directory variable (`grep -n 'SCRIPT_DIR=\|REPO_ROOT=' scripts/bootstrap-llm-lab.sh`), use that instead. Line 907's fallback `sysctl -p /etc/sysctl.d/99-unheaded.conf` stays. (amended 2026-12-11, S-LOOSE-ENDS re-verification: done in `17c58623`; the script was deleted 2026-11-21, `6c2473cf`, and `scripts/install-prerequisites.sh` installs the host's sysctl source (`SYSCTL_SOURCE`). Nothing to redo)
+- [ ] **Step 50** [B][V] ~2m: `cd /home/govan/tmp/wt/S-WEST-GROUND && bash -n scripts/bootstrap-llm-lab.sh && shellcheck -S error scripts/bootstrap-llm-lab.sh; grep -c 'nr_hugepages' scripts/bootstrap-llm-lab.sh`. Expect: no output from the first two, then `0`. (amended 2026-12-11, S-LOOSE-ENDS re-verification: the script no longer exists; check `bash -n scripts/install-prerequisites.sh` instead)
 - [ ] **Step 51** [C] ~1m: **COMMIT** `deploy/sysctl.d/99-unheaded-west.conf scripts/bootstrap-llm-lab.sh`: "Steps 46-51: west's sysctls have one source; no huge pages reserved".
 
 ### 2C: The slices, structure only (W-10)
@@ -285,7 +285,7 @@ Copyright (c) 2026 Stevie Bellis.
   Login sessions already have `user.slice`; nothing is written for it.
 - [ ] **Step 53** [W] ~3m: Two drop-ins in a new directory `$WT/deploy/systemd/slice-dropins/`: `unheaded-host.conf` containing `[Service]` and `Slice=unheaded-host.slice`; `unheaded-env.conf` containing `[Service]` and `Slice=unheaded-env.slice`. Each with the SPDX header and one comment line naming the units Phase 7 installs it for.
 - [ ] **Step 54** [B] ~2m: `cd /home/govan/tmp/wt/S-WEST-GROUND && for f in unheaded unheaded-host unheaded-env tenant; do systemd-analyze verify --man=no deploy/systemd/$f.slice 2>&1 | grep -F "$f.slice"; done; grep -c -E '^(CPUWeight|CPUQuota|MemoryMin|MemoryLow|MemoryHigh|MemoryMax|MemorySwapMax|IOWeight|TasksMax)=' deploy/systemd/*.slice`
-- [ ] **Step 55** [V] ~1m: No line from `systemd-analyze`; every count `0`. Then **COMMIT** the six files: "Steps 52-55: the slices, with no number set".
+- [ ] **Step 55** [V] ~1m: No line from `systemd-analyze`; every count `0`. Then **COMMIT** the six files: "Steps 52-55: the slices, with no number set". (amended 2026-12-11, S-LOOSE-ENDS re-verification: under systemd 259 every slice prints "Support for option CPUAccounting= has been removed and it is ignored". CPU accounting is always on under cgroup v2. That line is expected until `CPUAccounting=yes` is dropped from the four slices, a repository change for the sitting; any other line still fails the step)
 
 ### 2B': The startup scripts (W-13, only if Step 15 showed the flip)
 
@@ -675,7 +675,7 @@ Copyright (c) 2026 Stevie Bellis.
   A=$(ip -4 -br addr show lxdbr0 | awk '{print $3}' | cut -d/ -f1); for t in $A:9090 $A:9093 $A:9100 $A:9110 $A:9323 $A:19120 192.168.13.2:8428; do /snap/bin/lxc exec pihole --project default -- timeout 3 bash -c "echo > /dev/tcp/${t%:*}/${t##*:}" 2>/dev/null && echo "$t open" || echo "$t closed"; done | tee /home/govan/.local/state/unheaded/west-ground/tenant.before
   ```
   Expect 9090 and 9093 closed (loopback binds), the others open. `bash: not found` → use the instance's `nc -z -w3` in place of the `bash -c`, once; else `[STUCK]` for W-07's proof only.
-- [ ] **Step 192** [S][B] ~2m: Stable paths, a silence, the tables before (S-E1-LIVE Step 139). (amended 2026-11-18 from the run order: the filter's values, which Steps 189 to 200 read, are a `define` block at the top of `deploy/nftables/west.nft` since 2026-11-17; the loaded ruleset is identical; `wiki/Host-Settings.md` lists them. Answered ahead, DECISION-PACK-2026-11-18 row 13: before this install, 16666 leaves `LAN_TCP` and `LAN_FWD_PORTS` in that block and 20103 stays; Step 98's check, a commit)
+- [ ] **Step 192** [S][B] ~2m: Stable paths, a silence, the tables before (S-E1-LIVE Step 139). (amended 2026-11-18 from the run order: the filter's values, which Steps 189 to 200 read, are a `define` block at the top of `deploy/nftables/west.nft` since 2026-11-17; the loaded ruleset is identical; `wiki/Host-Settings.md` lists them. Answered ahead, DECISION-PACK-2026-11-18 row 13: before this install, 16666 leaves `LAN_TCP` and `LAN_FWD_PORTS` in that block and 20103 stays; Step 98's check, a commit) (amended 2026-12-11, S-LOOSE-ENDS re-verification: `LAN_TCP` and `LAN_FWD_PORTS` in `deploy/nftables/west.nft` still list 16666; pack row 13 removes it before this install, so do that first)
   ```bash
   cd /home/govan/tmp/unheaded && scripts/monitoring/maintenance.sh 60m "S-WEST-GROUND: west input filter" 2>&1 | tail -1 | cut -c1-60; sudo install -D -m 0755 scripts/host/nft-apply-confirm.sh /usr/local/lib/unheaded/nft-apply-confirm.sh && sudo install -D -m 0644 deploy/nftables/west.nft /usr/local/lib/unheaded/nft/west.nft && sudo nft -c -f /usr/local/lib/unheaded/nft/west.nft && echo NFT_OK; sudo nft list tables | sort | tee /home/govan/.local/state/unheaded/west-ground/nft-tables.before
   ```
@@ -732,7 +732,7 @@ Copyright (c) 2026 Stevie Bellis.
 **Time**: 1.5 h; every container is recreated once (Step 227, about 5 minutes).
 **Model**: Opus. **Agent**: Coordinator with Stevie.
 
-- [ ] **Step 215** [B] ~5m: Develop into the lane, then the lane's gates. (amended 2026-11-18 from the run order: expect a conflict on the five removed services; 18 services remain and the limits then sum to 12,800, 11.1% of the thread limit. Since lane commit `6b50634b` the limits, the slice and the gate's thresholds are variables with these values as defaults; two comments in the lane still say 15,360 and 13.3%)
+- [ ] **Step 215** [B] ~5m: Develop into the lane, then the lane's gates. (amended 2026-11-18 from the run order: expect a conflict on the five removed services; 18 services remain and the limits then sum to 12,800, 11.1% of the thread limit. Since lane commit `6b50634b` the limits, the slice and the gate's thresholds are variables with these values as defaults; two comments in the lane still say 15,360 and 13.3%) (amended 2026-12-11, S-LOOSE-ENDS re-verification: Steps 215 to 233 were run on 2026-12-10 under S-HOMECOMING Phase 5, on Stevie's word that stray branches come first; the lane is merged (`be3464cd`). The 17 containers sum to 10,240, 8.8 % of threads-max 116,403. Step 225 was not taken. Sitting B starts this phase at Step 234)
   ```bash
   cd /home/govan/tmp/wt/S-WEST-GROUND-compose && { git merge --no-ff -S -q develop -m 'Merge develop into sprint/s-west-ground-compose' || { git merge --abort; git merge --no-ff --no-gpg-sign -q develop -m 'Merge develop into sprint/s-west-ground-compose' || { git merge --abort; echo MERGE_CONFLICT; }; }; }; bash scripts/test-check-compose-pids.sh >/dev/null && scripts/check-compose-pids.sh && echo PIDS_OK; for g in scripts/check-compose-hardening.sh scripts/check-compose-log-caps.sh scripts/check-compose-publish-bind.sh scripts/check-compose-bind-nesting.sh scripts/check-image-digests.sh; do $g >/dev/null 2>&1 && echo "ok $g" || echo "FAIL $g"; done
   ```
