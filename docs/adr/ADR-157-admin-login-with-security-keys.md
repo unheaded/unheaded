@@ -115,6 +115,27 @@ In every case, a replayed assertion is refused, and so is a counter that goes ba
 
   The RP ID is a config key (`AUTH_WEBAUTHN_RP_ID`), so another adopter sets their own. Changing it means enrolling every key again.
 
+## Built (2026-12-11, S-KEY-GATE, branch feat/key-gate; installed nowhere)
+
+Everything in the proposal is built and tested; switching it on is Stevie's drill (plan Phase 11). Pages: `wiki/Security-Keys.md`, `wiki/Service-Auth.md`.
+
+- **The verifier** (`pkg/webauthn`, standard library only): a bounded CBOR reader, COSE keys, client data, assertions and registrations, ES256 (canonical DER, high-S accepted) and EdDSA; fuzzed.
+- **The issuer:** the key step after the password (`/login/mfa`), browser enrolment (`/mfa/enrol/begin|finish`), the host commands, counters in `AUTH_STATE_DIR`, `amr` and `auth_time` in every token, and a touch for one action asked by a named service (`/mfa/assert/begin|verify`, `AUTH_MFA_VERIFIERS`).
+- **The fronts** (`pkg/bff`): the key step and enrolment relayed, the ticket kept server-side, `act.roles` and `act.amr` in their service tokens.
+- **The API revert:** zhen-agentd's `/api/v1/executor/actions/{id}/revert-challenge|revert`, through dashboard-backend's `executor.html`; a touch for each revert, bound to the whole signed revert.
+- **Watched:** four alerts (AuthMFAReset and AuthKeyCounterRegressed mail at once), the issuer scraped by VictoriaMetrics.
+
+Decisions taken while building, each recorded in the plan:
+
+1. Counters live in a state file beside the issuer, never in the users file (Step 62).
+2. An admin with too few keys gets a token with no role, good only for enrolling one (Step 78).
+3. The ceremony's origin comes from the signed client data and must be one of `AUTH_WEBAUTHN_ORIGINS` (Step 96).
+4. Each key up to `AUTH_MFA_MIN_KEYS` needs a host code, as the first does: below the floor no key step can be passed (Step 128, a gap the test case found).
+5. A server-side session's `amr` is held in the front's memory: the Well's session row has no column for it, and after a restart it reads as password-only (Step 111).
+6. zhen-agentd trusts a person only through a front named in `ZHEN_REVERT_FRONTS`, by the front's signed `act` claim (Step 137); dashboard-backend carries the calls, and the list of executor writes is not built (Step 139).
+
+Waits for Stevie: the RP name's DNS and certificate (Q5), enrolling the two keys, the settings of plan Step 187, and the drill.
+
 ## Questions (as asked)
 
 - **Q1. Which roles need a key?** Recommended: `admin` only. Operators can write to the board but cannot revert or approve. The alternative is `admin,operator`.

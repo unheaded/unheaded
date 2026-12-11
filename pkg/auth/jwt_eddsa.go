@@ -269,6 +269,12 @@ func (v *EdDSAVerifier) Authenticate(_ context.Context, r *http.Request) (*Ident
 		// Signed by the caller's own key: who the caller says it acts for,
 		// for audit records. It grants nothing.
 		extra["act"] = claims.Act.Sub
+		if len(claims.Act.Roles) > 0 && validActorList(claims.Act.Roles) {
+			extra["act_roles"] = strings.Join(claims.Act.Roles, ",")
+		}
+		if len(claims.Act.Amr) > 0 && validActorList(claims.Act.Amr) {
+			extra["act_amr"] = strings.Join(claims.Act.Amr, ",")
+		}
 	}
 	return &Identity{
 		Subject: claims.Sub,
@@ -276,3 +282,36 @@ func (v *EdDSAVerifier) Authenticate(_ context.Context, r *http.Request) (*Ident
 		Extra:   extra,
 	}, nil
 }
+
+// VerifyIssued checks a token the caller signed itself (the issuer reading
+// its own token back): the signature under pub and kid, the issuer, the
+// lifetime and amr. Any audience the issuer gave is accepted. It returns
+// the claims.
+func VerifyIssued(token string, pub ed25519.PublicKey, kid, issuer string, now time.Time) (*JWTClaims, error) {
+	payload, _, _, err := verifyEdDSA(token, func(k string) (ed25519.PublicKey, string, bool) {
+		if k != kid {
+			return nil, "", false
+		}
+		return pub, "", true
+	})
+	if err != nil {
+		return nil, err
+	}
+	var claims JWTClaims
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return nil, fmt.Errorf("%w: invalid payload JSON", ErrUnauthenticated)
+	}
+	if claims.Sub == "" {
+		return nil, fmt.Errorf("%w: no subject", ErrUnauthenticated)
+	}
+	if err := claims.Validate(now, issuer, "", 30*time.Second); err != nil {
+		return nil, err
+	}
+	if err := checkAMR(claims.Amr); err != nil {
+		return nil, err
+	}
+	return &claims, nil
+}
+
+// BearerToken is the token of an "Authorization: Bearer" header.
+func BearerToken(r *http.Request) (string, error) { return bearerToken(r) }

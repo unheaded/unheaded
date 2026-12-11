@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Revert one write of Zhen's executor, with a touch of your security key (ADR-157)">
+    <title>Executor revert | (U)NHEADED</title>
+    <link rel="stylesheet" href="styles.css">
+    <style>
+        .ex-page { padding: var(--spacing-lg); display: flex; flex-direction: column; gap: var(--spacing-lg); max-width: 48rem; }
+        .ex-card { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 6px; padding: var(--spacing-md) var(--spacing-lg); }
+        .ex-card h2 { font-size: 0.8rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-secondary); margin: 0 0 var(--spacing-md); font-weight: 600; }
+        .ex-note { color: var(--text-secondary); font-size: 0.8rem; line-height: 1.5; margin: 0 0 var(--spacing-md); }
+        .ex-row { display: flex; gap: var(--spacing-sm); align-items: center; flex-wrap: wrap; }
+        .ex-row input { background: var(--bg-tertiary); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 3px; padding: 3px 8px; font-size: 0.8rem; width: 10rem; }
+        .ex-row button { background: var(--bg-tertiary); color: var(--gold); border: 1px solid var(--gold); border-radius: 3px; padding: 3px 10px; cursor: pointer; font-size: 0.8rem; }
+        .ex-row button:disabled { opacity: 0.5; cursor: default; }
+        .ex-status { font-family: var(--font-mono, monospace); font-size: 0.8rem; color: var(--text-primary); min-height: 1.2em; margin-top: var(--spacing-md); overflow-wrap: anywhere; }
+    </style>
+</head>
+<body>
+    <main class="ex-page">
+        <section class="ex-card">
+            <h2>Revert an executor write</h2>
+            <p class="ex-note">An admin whose login used a security key can put back one file Zhen's executor wrote. You touch your key for this revert alone; a file changed since the write is not touched. The action id is in the executor's log and in <span class="mono">zhen-claude confirm</span>.</p>
+            <form id="ex-form" class="ex-row">
+                <input id="ex-id" inputmode="numeric" pattern="[0-9]+" required placeholder="action id" aria-label="action id">
+                <button id="ex-go" type="submit">Revert</button>
+            </form>
+            <div id="ex-status" class="ex-status" role="status"></div>
+        </section>
+    </main>
+    <script src="/auth/auth.js"></script><!-- login panel; adds X-Requested-With to same-origin fetches (pkg/bff, ADR-103 §4) -->
+    <script src="/auth/nav.js"></script><!-- the Kingdom menu (pkg/bff) -->
+    <script src="/static/js/executor.js"></script>
+</body>
+</html>

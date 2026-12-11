@@ -498,6 +498,10 @@ func TestAuthorizeOutgoing(t *testing.T) {
 	if err != nil || id.Subject != svc || id.Extra["act"] != "dev" {
 		t.Fatalf("outgoing token: %v %+v", err, id)
 	}
+	// The user's roles and factors travel in act (S-KEY-GATE Step 119).
+	if id.Extra["act_roles"] != "operator" || id.Extra["act_amr"] != "pwd" {
+		t.Fatalf("act roles %q amr %q", id.Extra["act_roles"], id.Extra["act_amr"])
+	}
 	// No user: a plain service token, no on-behalf-of header.
 	plain := httptest.NewRequest(http.MethodPost, "http://sword:19011/api/v1/deploy", nil)
 	if err := bff.AuthorizeOutgoing(plain, httptest.NewRequest(http.MethodGet, "/", nil), m, "sword"); err != nil {
@@ -506,7 +510,7 @@ func TestAuthorizeOutgoing(t *testing.T) {
 	if plain.Header.Get(bff.HeaderOnBehalfOf) != "" {
 		t.Fatal("on-behalf-of set with no user")
 	}
-	if id, err := v.Authenticate(context.Background(), plain); err != nil || id.Extra["act"] != "" {
+	if id, err := v.Authenticate(context.Background(), plain); err != nil || id.Extra["act"] != "" || id.Extra["act_roles"] != "" || id.Extra["act_amr"] != "" {
 		t.Fatalf("plain outgoing token: %v %+v", err, id)
 	}
 }

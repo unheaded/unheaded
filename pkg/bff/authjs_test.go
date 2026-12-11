@@ -19,3 +19,16 @@ func TestAuthJSBase(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 }
+
+// TestAuthJSKeys runs testdata/authjs_keys.cjs under node: the base64url
+// codec of the security key step round-trips, and the script holds no eval,
+// no innerHTML and no inline event handler (S-KEY-GATE Step 115).
+func TestAuthJSKeys(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not installed")
+	}
+	if out, err := exec.Command(node, "testdata/authjs_keys.cjs", "static/auth.js").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}

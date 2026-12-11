@@ -1,0 +1,77 @@
+# Security keys
+
+An administrator logs in with a password and then a security key (ADR-157). The built-in issuer (`cmd/unheaded-auth`, [Service-Auth](Service-Auth)) checks the key with its own WebAuthn verifier (`pkg/webauthn`, standard library only); the fronts (dashboard, kanban, the wiki, Tyrin, anything on `pkg/bff`) only relay. Built on develop, installed nowhere: switching it on is ADR-157's last step.
+
+| | |
+|---|---|
+| Who needs a key | Users holding a role in `AUTH_MFA_ROLES` (default `admin`). Everyone else logs in as before. |
+| Keys per login | `AUTH_MFA_MIN_KEYS` (default 1, at most 4): one assertion from that many different enrolled keys. |
+| Algorithms | ES256 (P-256) and EdDSA (Ed25519). No attestation is asked for or kept. |
+| Relying party | `AUTH_WEBAUTHN_RP_ID` (default `demo.unheaded.org`); changing it means enrolling every key again. |
+| Origins | `AUTH_WEBAUTHN_ORIGINS`, exact `https://` origins, each under the RP ID (default `https://<rp id>`). |
+| State | `AUTH_STATE_DIR` (default `/var/lib/unheaded/auth`, 0700, the issuer's): `mfa-state.json` (each key's signature counter and last use) and `enrol-codes.json` (hashes only). Compose: volume `auth-state`. |
+| Keys themselves | In the users file, beside the password hash: credential id, public key, algorithm, whether the key verified its user, name, date. |
+
+To switch the second step off: `AUTH_MFA_ROLES=none` and recreate the issuer. Empty or unset is the default (`admin`), never off.
+
+## Logging in
+
+1. The password, as before. For a user who needs a key the issuer answers with a ticket (two minutes, one use) and the options for `navigator.credentials.get`; the front keeps the ticket under a cookie of its own (HttpOnly, Secure, SameSite=Strict) and gives the browser only the options.
+2. The browser asks for the key (`auth.js`), and the front posts the assertions to the issuer's `/login/mfa`.
+3. The token carries `amr` (`pwd`, then `hwk`) and `auth_time`. `/auth/me` shows `amr`.
+
+A failed key step costs what a wrong password costs: the password step's charge stays until the key step succeeds (front budgets and the issuer's lockout, [Service-Auth](Service-Auth)).
+
+A user who needs a key and has fewer than `AUTH_MFA_MIN_KEYS` gets a token with no role and `extra.mfa: enrol`: good for enrolling a key and nothing else.
+
+## Enrolling
+
+In the browser: the badge's **Security keys** button. The user types the password again, then touches the new key.
+
+- **A key below the floor** (the first, and each one up to `AUTH_MFA_MIN_KEYS`): also a one-time code read on the host. Until the account has enough keys no key step can be passed, so nothing else proves the host's consent.
+  ```bash
+  sudo unheaded-auth user key enrol-code <user> --users-file /etc/unheaded/auth/users.json
+  ```
+  The code is good for 10 minutes and once; a new one replaces it.
+- **A later key**: a touch of a key already enrolled, within the last five minutes (the token's `auth_time`).
+
+Whether a key must give its PIN is fixed when it is enrolled: a key that verifies its user then is asked for its PIN at every login after. Set a key's PIN before enrolling it (a browser's security-key settings can set one); a key enrolled without one is never asked, and the fix is to remove it and enrol it again. A user has at most eight keys. The issuer must be able to write the users file's directory (the unit's `ReadWritePaths=/etc/unheaded/auth`; in compose, `configs/auth` owned by 16735, which `sudo scripts/gen-dev-keys.sh` sets). If it cannot, logins work and enrolment answers 500.
+
+## Listing and removing
+
+On the host only; there is no route for it.
+
+```bash
+sudo unheaded-auth user key list <user> --users-file /etc/unheaded/auth/users.json
+sudo unheaded-auth user key del <user> <key-name> --users-file /etc/unheaded/auth/users.json
+sudo systemctl kill -s HUP unheaded-auth   # or restart the compose service: the issuer reloads users
+```
+
+## Breakglass
+
+A lost key, or every key: `sudo unheaded-auth user mfa reset <user>` removes all of the user's keys (it asks for the word `reset`, or `--yes`). The next login gives the enrol-only token, and the user enrols again with a host code. The issuer counts the reset at its next reload (`unheaded_auth_mfa_resets_total`) and alert **AuthMFAReset** fires.
+
+## Alerts
+
+Rules in `monitoring/prometheus/rules/detection.yml`, group `security-keys`; VictoriaMetrics scrapes the issuer (job `unheaded-auth`) and Prometheus federates it.
+
+| Alert | Means | Do |
+|---|---|---|
+| AuthMFAReset | A user's keys were all removed on the host. | If nobody meant to, treat it as an incident (`runbooks/security/incident-response.yaml`). |
+| AuthKeyCounterRegressed | A key's signature counter did not go up: a cloned key, or a replayed assertion. The login was refused. | Remove that credential (`user key del`), enrol the key again or a new one, and read the issuer's log lines for the user and source around the alert. |
+| AuthMFAFailures | More than 10 failed key steps in 10 minutes. | Someone holds a password without the key: the issuer's log names the users; change the password. |
+| AuthMFAStateReset | The issuer started with keys enrolled and no `mfa-state.json`. Every counter starts again from 0, so a cloned key would pass once. | Restore the file from backup if it was lost; otherwise note it and let the next logins set the counters. |
+
+## Reverting an executor write
+
+The API revert (`POST /api/v1/executor/actions/{id}/revert`) needs an admin whose session holds `hwk` and a touch for that one revert (S-KEY-GATE Phase 8). Until it is on develop, reverting is the host command `zhen-claude confirm revert <action-id>` ([Zhen-Agents](Zhen-Agents)).
+
+## What is not built
+
+- Attestation: any authenticator is accepted; none is checked against a vendor list.
+- Keys for roles other than those in `AUTH_MFA_ROLES`.
+- Passkeys without a password (the password always comes first).
+
+## Post-quantum
+
+Security keys sign with P-256 or Ed25519 today; no shipping authenticator signs with a post-quantum algorithm. When vetted post-quantum authenticators exist, add their COSE algorithm to `pkg/webauthn` (`cose.go`) and enrol them (ADR-159).

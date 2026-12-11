@@ -1,0 +1,415 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Stevie Bellis.
+
+package bff
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/rs/zerolog/log"
+
+	"unheaded/pkg/bff/sessions"
+)
+
+// Security keys through a front (ADR-157; S-KEY-GATE Phase 6). The issuer
+// does the checking; a front relays. When a login needs a key, the issuer's
+// ticket stays here, under a pending cookie of its own (HttpOnly, Secure,
+// SameSite=Strict, two minutes), and the browser gets only the options for
+// navigator.credentials.get. POST /auth/mfa brings the assertions back.
+//
+// Enrolment through a front logs the user in again at the issuer with the
+// password they type (a session here may hold no issuer token: server-side
+// sessions keep none), then relays the issuer's enrolment calls; an account
+// that already has a key answers that login with a key step, so a later key
+// needs a touch of an enrolled one (POST /auth/keys/touch). Listing and
+// removing keys are host commands (ADR-157 section 2), not front routes.
+
+const (
+	pendingLoginTTL = 2 * time.Minute
+	pendingEnrolTTL = 5 * time.Minute
+	maxPending      = 1000
+	maxMFARelayBody = 16 << 10
+	pendingIDBytes  = 32
+)
+
+type pendingKind int
+
+const (
+	pendingLogin       pendingKind = iota + 1
+	pendingEnrolTouch              // an enrolment waiting for a touch of an enrolled key
+	pendingEnrolFinish             // an enrolment waiting for the new key's registration
+)
+
+// pending is a step left half done, by the SHA-256 of its cookie.
+type pending struct {
+	kind    pendingKind
+	client  string
+	user    string
+	ticket  string // the issuer's ticket (login) or enrolment ticket
+	token   string // the issuer token an enrolment relays with
+	expires time.Time
+}
+
+type pendingTable struct {
+	mu sync.Mutex
+	m  map[string]pending
+}
+
+func newPendingTable() *pendingTable { return &pendingTable{m: map[string]pending{}} }
+
+func (t *pendingTable) put(p pending, now time.Time) (string, error) {
+	raw := make([]byte, pendingIDBytes)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	id := base64.RawURLEncoding.EncodeToString(raw)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for k, v := range t.m {
+		if now.After(v.expires) {
+			delete(t.m, k)
+		}
+	}
+	if len(t.m) >= maxPending {
+		return "", errors.New("bff: too many half-done logins")
+	}
+	t.m[storeKey(id)] = p
+	return id, nil
+}
+
+// take spends a pending step: one use, the same client, the right kind.
+func (t *pendingTable) take(id string, kind pendingKind, client string, now time.Time) (pending, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	k := storeKey(id)
+	p, ok := t.m[k]
+	if !ok {
+		return pending{}, false
+	}
+	delete(t.m, k)
+	return p, p.kind == kind && p.client == client && !now.After(p.expires)
+}
+
+// factorTable holds each server-side session's factors (amr): the Well's
+// session row has no column for them and this plan adds none. A restart
+// forgets them, and the session then reads as password-only, which is the
+// side that fails closed.
+type factorTable struct {
+	mu sync.Mutex
+	m  map[string][]string
+}
+
+func (f *factorTable) set(key string, amr []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.m == nil {
+		f.m = map[string][]string{}
+	}
+	if len(f.m) >= maxLimiterKeys {
+		f.m = map[string][]string{} // bounded: drop all rather than grow
+	}
+	f.m[key] = amr
+}
+
+func (f *factorTable) get(key string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.m[key]
+}
+
+func (b *BFF) pendingCookieName() string { return b.cfg.CookieName + "-mfa" }
+
+func (b *BFF) setPendingCookie(w http.ResponseWriter, value string, maxAge int) {
+	b.setCookie(w, b.pendingCookieName(), value, maxAge)
+}
+
+func (b *BFF) startPending(w http.ResponseWriter, p pending, ttl time.Duration) bool {
+	now := b.now()
+	p.expires = now.Add(ttl)
+	id, err := b.pending.put(p, now)
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "busy"})
+		return false
+	}
+	b.setPendingCookie(w, id, int(ttl/time.Second))
+	return true
+}
+
+// takePending reads and spends the pending cookie; the cookie is cleared
+// whatever happens next.
+func (b *BFF) takePending(w http.ResponseWriter, r *http.Request, kind pendingKind) (pending, bool) {
+	c, err := r.Cookie(b.pendingCookieName())
+	b.setPendingCookie(w, "", -1)
+	if err != nil || !validSessionID(c.Value) {
+		return pending{}, false
+	}
+	return b.pending.take(c.Value, kind, clientAddr(r), b.now())
+}
+
+// issuerReply is what the issuer answers a login or a second step with.
+type issuerReply struct {
+	AccessToken string          `json:"access_token"`
+	TokenType   string          `json:"token_type"`
+	MFARequired bool            `json:"mfa_required"`
+	Ticket      string          `json:"ticket"`
+	PublicKey   json.RawMessage `json:"public_key"`
+	KeysNeeded  int             `json:"keys_needed"`
+	EnrolTicket string          `json:"enrol_ticket"`
+	Enrolled    string          `json:"enrolled"`
+}
+
+// issuerPost posts body to the issuer at path (with bearer when given) and
+// returns its answer, or the status to give the browser (401, 429, 400,
+// else 502) and any Retry-After.
+func (b *BFF) issuerPost(ctx context.Context, path, bearer string, body any) (issuerReply, int, string) {
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return issuerReply{}, http.StatusBadGateway, ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, issuerTimeout)
+	defer cancel()
+	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, b.issuer+path, bytes.NewReader(raw))
+	if err != nil {
+		return issuerReply{}, http.StatusBadGateway, ""
+	}
+	hr.Header.Set("Content-Type", "application/json")
+	if bearer != "" {
+		hr.Header.Set("Authorization", "Bearer "+bearer)
+	}
+	resp, err := b.client.Do(hr)
+	if err != nil {
+		log.Warn().Err(err).Str("service", b.cfg.ServiceName).Str("issuer", b.issuer).Msg("bff: issuer unreachable")
+		return issuerReply{}, http.StatusBadGateway, ""
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusUnauthorized, http.StatusBadRequest:
+		return issuerReply{}, resp.StatusCode, ""
+	case http.StatusTooManyRequests:
+		return issuerReply{}, resp.StatusCode, resp.Header.Get("Retry-After")
+	default:
+		return issuerReply{}, http.StatusBadGateway, ""
+	}
+	var out issuerReply
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxIssuerReply)).Decode(&out); err != nil {
+		return issuerReply{}, http.StatusBadGateway, ""
+	}
+	if out.AccessToken != "" && !strings.EqualFold(out.TokenType, "bearer") {
+		return issuerReply{}, http.StatusBadGateway, ""
+	}
+	return out, http.StatusOK, ""
+}
+
+// assertionBody is the browser's assertions, relayed as they are.
+type assertionBody struct {
+	Assertions []struct {
+		ID                string `json:"id"`
+		ClientDataJSON    string `json:"client_data_json"`
+		AuthenticatorData string `json:"authenticator_data"`
+		Signature         string `json:"signature"`
+	} `json:"assertions"`
+	Password string `json:"password,omitempty"`
+	Code     string `json:"code,omitempty"`
+}
+
+func decodeRelay(w http.ResponseWriter, r *http.Request, v any) bool {
+	mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mt != "application/json" {
+		return false
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxMFARelayBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return false
+	}
+	_, err = dec.Token()
+	return errors.Is(err, io.EOF)
+}
+
+func (b *BFF) postOnly(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method_not_allowed"})
+		return false
+	}
+	if !requestedWith(r) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "missing " + HeaderRequestedWith + ": " + RequestedWithValue})
+		return false
+	}
+	return true
+}
+
+// loginMFA is POST <base>/auth/mfa: the second step of a login.
+func (b *BFF) loginMFA(w http.ResponseWriter, r *http.Request) {
+	if !b.postOnly(w, r) {
+		return
+	}
+	p, ok := b.takePending(w, r, pendingLogin)
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "mfa_failed"})
+		return
+	}
+	var req assertionBody
+	if !decodeRelay(w, r, &req) || len(req.Assertions) == 0 || req.Password != "" || req.Code != "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_request"})
+		return
+	}
+	// The password step's charge stays until this one succeeds: a failed
+	// key step costs what a wrong password costs.
+	reply, status, retry := b.issuerPost(context.WithoutCancel(r.Context()), "/login/mfa", "", map[string]any{"ticket": p.ticket, "assertions": req.Assertions})
+	if status != http.StatusOK || reply.AccessToken == "" {
+		if retry != "" {
+			w.Header().Set("Retry-After", retry)
+		}
+		log.Warn().Str("service", b.cfg.ServiceName).Str("source", p.client).Int("status", status).Msg("bff: security key step refused")
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "mfa_failed"})
+		return
+	}
+	b.failures.success(p.client, p.user)
+	b.finishLogin(w, r, reply.AccessToken, p.client)
+}
+
+// keysBegin is POST <base>/auth/keys/begin {password[, code]}: the first
+// step of enrolling a key for the session's user.
+func (b *BFF) keysBegin(w http.ResponseWriter, r *http.Request) {
+	if !b.postOnly(w, r) {
+		return
+	}
+	id, err := b.Authenticator().Authenticate(r.Context(), r)
+	if err != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "no_session"})
+		return
+	}
+	var req assertionBody
+	if !decodeRelay(w, r, &req) || req.Password == "" || len(req.Assertions) != 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_request"})
+		return
+	}
+	client := clientAddr(r)
+	if wait, ok := b.failures.charge(client, id.Subject); !ok {
+		w.Header().Set("Retry-After", itoaCeil(wait))
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "temporarily_locked"})
+		return
+	}
+	reply, status, retry := b.issuerPost(context.WithoutCancel(r.Context()), "/login", "",
+		map[string]string{"username": id.Subject, "password": req.Password, "audience": b.cfg.ServiceName})
+	if status != http.StatusOK {
+		b.relayRefusal(w, client, id.Subject, status, retry)
+		return
+	}
+	if reply.MFARequired {
+		// The account has a key: a later key needs a touch of it first.
+		if !b.startPending(w, pending{kind: pendingEnrolTouch, client: client, user: id.Subject, ticket: reply.Ticket}, pendingEnrolTTL) {
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"touch_required": true, "public_key": reply.PublicKey})
+		return
+	}
+	b.enrolBeginWith(w, r, client, id.Subject, reply.AccessToken, req.Password, req.Code)
+}
+
+// keysTouch is POST <base>/auth/keys/touch {assertions, password}: the touch
+// of an enrolled key a later key needs.
+func (b *BFF) keysTouch(w http.ResponseWriter, r *http.Request) {
+	if !b.postOnly(w, r) {
+		return
+	}
+	p, ok := b.takePending(w, r, pendingEnrolTouch)
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "mfa_failed"})
+		return
+	}
+	var req assertionBody
+	if !decodeRelay(w, r, &req) || len(req.Assertions) == 0 || req.Password == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_request"})
+		return
+	}
+	reply, status, retry := b.issuerPost(context.WithoutCancel(r.Context()), "/login/mfa", "", map[string]any{"ticket": p.ticket, "assertions": req.Assertions})
+	if status != http.StatusOK || reply.AccessToken == "" {
+		if retry != "" {
+			w.Header().Set("Retry-After", retry)
+		}
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "mfa_failed"})
+		return
+	}
+	b.enrolBeginWith(w, r, p.client, p.user, reply.AccessToken, req.Password, "")
+}
+
+func (b *BFF) enrolBeginWith(w http.ResponseWriter, r *http.Request, client, user, tok, password, code string) {
+	body := map[string]string{"password": password}
+	if code != "" {
+		body["code"] = code
+	}
+	reply, status, retry := b.issuerPost(context.WithoutCancel(r.Context()), "/mfa/enrol/begin", tok, body)
+	if status != http.StatusOK || reply.EnrolTicket == "" {
+		b.relayRefusal(w, client, user, status, retry)
+		return
+	}
+	b.failures.success(client, user)
+	if !b.startPending(w, pending{kind: pendingEnrolFinish, client: client, user: user, ticket: reply.EnrolTicket, token: tok}, pendingEnrolTTL) {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"public_key": reply.PublicKey})
+}
+
+type finishBody struct {
+	Name              string `json:"name"`
+	ClientDataJSON    string `json:"client_data_json"`
+	AttestationObject string `json:"attestation_object"`
+}
+
+// keysFinish is POST <base>/auth/keys/finish: the new key's registration.
+func (b *BFF) keysFinish(w http.ResponseWriter, r *http.Request) {
+	if !b.postOnly(w, r) {
+		return
+	}
+	p, ok := b.takePending(w, r, pendingEnrolFinish)
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "enrol_refused"})
+		return
+	}
+	var req finishBody
+	if !decodeRelay(w, r, &req) || req.Name == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_request"})
+		return
+	}
+	reply, status, _ := b.issuerPost(context.WithoutCancel(r.Context()), "/mfa/enrol/finish", p.token, map[string]string{
+		"enrol_ticket": p.ticket, "name": req.Name, "client_data_json": req.ClientDataJSON, "attestation_object": req.AttestationObject})
+	if status != http.StatusOK {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "enrol_refused"})
+		return
+	}
+	log.Info().Str("service", b.cfg.ServiceName).Str("user", p.user).Str("key", reply.Enrolled).Msg("bff: security key enrolled")
+	writeJSON(w, http.StatusOK, map[string]string{"enrolled": reply.Enrolled})
+}
+
+// relayRefusal answers a refused issuer call, keeping or refunding the
+// failure charge as a login does.
+func (b *BFF) relayRefusal(w http.ResponseWriter, client, user string, status int, retry string) {
+	if status != http.StatusUnauthorized {
+		b.failures.refund(client, user)
+	}
+	if retry != "" {
+		w.Header().Set("Retry-After", retry)
+	}
+	msg := map[int]string{http.StatusUnauthorized: "refused", http.StatusTooManyRequests: "temporarily_locked", http.StatusBadRequest: "invalid_request"}[status]
+	if msg == "" {
+		msg = "issuer_unavailable"
+		status = http.StatusBadGateway
+	}
+	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+// sessionAMR is a server-side session's factors.
+func (b *BFF) sessionAMR(s sessions.Session) []string { return b.factors.get(s.KeyHash) }

@@ -14,6 +14,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,6 +28,7 @@ import (
 	"unheaded/pkg/httputil"
 	"unheaded/pkg/metrics/auto"
 	"unheaded/pkg/metrics/prom"
+	"unheaded/pkg/webauthn"
 )
 
 const (
@@ -76,7 +79,38 @@ type issuerConfig struct {
 	Lockout lockoutLimits
 	// Clock is the time source (tests); nil means time.Now.
 	Clock func() time.Time
+	// MFARoles: a user holding one of these needs a security key after the
+	// password (AUTH_MFA_ROLES; default admin, ADR-157 Q1). Empty is the
+	// default; "none" (mfaRolesOff) switches the key step off.
+	MFARoles []string
+	// MFAMinKeys: how many different enrolled keys must sign
+	// (AUTH_MFA_MIN_KEYS, 1 to 8; default 1, ask 36b).
+	MFAMinKeys int
+	// RP is the WebAuthn relying party: AUTH_WEBAUTHN_RP_ID (default
+	// demo.unheaded.org, ADR-157 Q5) and AUTH_WEBAUTHN_ORIGINS, the exact
+	// origins accepted (default https://<rp id>).
+	RP webauthn.RelyingParty
+	// StateDir is AUTH_STATE_DIR: the keys' counters and the enrolment
+	// codes (default /var/lib/unheaded/auth).
+	StateDir string
+	// MFAVerifiers names the services that may ask for a user's key touch
+	// for one action (AUTH_MFA_VERIFIERS; mfa_assert.go). Empty: none.
+	MFAVerifiers []string
+	// TrustDir holds those services' public keys (AUTH_TRUST_DIR, default
+	// /etc/unheaded/trust.d); read only when MFAVerifiers is set.
+	TrustDir string
 }
+
+// mfaRolesOff, as the whole of AUTH_MFA_ROLES, means no role needs a key:
+// the lockout recovery of wiki/Security-Keys.md. It is not a role name.
+const mfaRolesOff = "none"
+
+// defaultRPID is the relying party ID unless AUTH_WEBAUTHN_RP_ID says
+// otherwise; changing it means enrolling every key again.
+const defaultRPID = "demo.unheaded.org"
+
+// defaultTrustDir holds the service keys the issuer trusts (AUTH_TRUST_DIR).
+const defaultTrustDir = "/etc/unheaded/trust.d"
 
 // issuer is the built-in OIDC-shaped issuer (ADR-103 §3): password login,
 // EdDSA access tokens, JWKS and discovery.
@@ -87,10 +121,32 @@ type issuer struct {
 	now       func() time.Time
 	lock      *lockout
 	hashSlots chan struct{}
+	tickets   *tickets
+	enrols    *enrolments
+	mfa       *mfaState
+	asserts   *openAsserts
+	svc       *auth.EdDSAVerifier // service callers of mfa_assert.go; nil: none
+
+	resetMu   sync.Mutex
+	resetSeen map[string]time.Time // mfa_reset_at per user at the last load
 
 	mu    sync.RWMutex
 	users map[string]user
 	dummy parsedHash // verified for unknown users, so they cost the same
+}
+
+// checkOrigin refuses an origin that is not https://host[:port] on or under
+// the RP ID (WebAuthn: the RP ID is the origin's host or a suffix of it).
+func checkOrigin(o, rpID string) error {
+	u, err := url.Parse(o)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		return fmt.Errorf("AUTH_WEBAUTHN_ORIGINS: %q is not https://host[:port]", o)
+	}
+	h := u.Hostname()
+	if h != rpID && !strings.HasSuffix(h, "."+rpID) {
+		return fmt.Errorf("AUTH_WEBAUTHN_ORIGINS: %q is not on or under the RP ID %q", o, rpID)
+	}
+	return nil
 }
 
 func validateIssuerURL(raw string, dev bool) (string, error) {
@@ -136,6 +192,49 @@ func newIssuer(cfg issuerConfig) (*issuer, error) {
 	if cfg.Clock == nil {
 		cfg.Clock = time.Now
 	}
+	switch {
+	case len(cfg.MFARoles) == 0:
+		// Unset or empty is the default, never off: an empty value passed
+		// through by compose must not switch the key step off.
+		cfg.MFARoles = []string{"admin"}
+	case len(cfg.MFARoles) == 1 && cfg.MFARoles[0] == mfaRolesOff:
+		// The off switch, said on purpose: no role needs a key.
+		cfg.MFARoles = []string{}
+	}
+	if !slices.Contains(cfg.MFARoles, "admin") {
+		// The key step is off, or admins are left out of it: said at every
+		// start, so the lockout recovery (or a mistake) leaves a line (N2).
+		log.Warn().Str("service", serviceName).Strs("mfa_roles", cfg.MFARoles).Msg("admins log in without a security key (AUTH_MFA_ROLES)")
+	}
+	for _, r := range cfg.MFARoles {
+		if !allowedRoles[r] {
+			return nil, fmt.Errorf("AUTH_MFA_ROLES: role %q is not a role", r)
+		}
+	}
+	if cfg.MFAMinKeys == 0 {
+		cfg.MFAMinKeys = 1
+	}
+	if cfg.MFAMinKeys < 1 || cfg.MFAMinKeys > maxKeysPerUser {
+		return nil, fmt.Errorf("AUTH_MFA_MIN_KEYS %d: want 1 to %d", cfg.MFAMinKeys, maxKeysPerUser)
+	}
+	if cfg.RP.ID == "" {
+		cfg.RP.ID = defaultRPID
+	}
+	if len(cfg.RP.Origins) == 0 {
+		cfg.RP.Origins = []string{"https://" + cfg.RP.ID}
+	}
+	for _, o := range cfg.RP.Origins {
+		if err := checkOrigin(o, cfg.RP.ID); err != nil {
+			return nil, err
+		}
+	}
+	if cfg.StateDir == "" {
+		cfg.StateDir = defaultStateDir
+	}
+	st, err := loadMFAState(filepath.Join(cfg.StateDir, mfaStateFile))
+	if err != nil {
+		return nil, err
+	}
 	s := &issuer{
 		cfg:       cfg,
 		priv:      priv,
@@ -143,11 +242,51 @@ func newIssuer(cfg issuerConfig) (*issuer, error) {
 		now:       cfg.Clock,
 		lock:      newLockout(cfg.Clock, lockoutOrDefault(cfg.Lockout)),
 		hashSlots: make(chan struct{}, maxConcurrentHashes),
+		tickets:   newTickets(),
+		enrols:    newEnrolments(),
+		mfa:       st,
+		asserts:   newOpenAsserts(),
+	}
+	if len(cfg.MFAVerifiers) > 0 {
+		dir := cfg.TrustDir
+		if dir == "" {
+			dir = defaultTrustDir
+		}
+		td, err := auth.NewTrustDir(dir)
+		if err != nil {
+			return nil, fmt.Errorf("AUTH_MFA_VERIFIERS needs the callers' keys: %w", err)
+		}
+		s.svc, err = auth.NewEdDSAVerifier(auth.EdDSAVerifierConfig{Trust: td, Issuer: auth.EdDSAServiceIssuer, Audience: serviceName, AllowCallers: cfg.MFAVerifiers})
+		if err != nil {
+			return nil, err
+		}
 	}
 	if err := s.ReloadUsers(); err != nil {
 		return nil, err
 	}
+	s.noticeLostState()
 	return s, nil
+}
+
+// noticeLostState says so when keys are enrolled and the state file was
+// not there: the counters start again from 0, so a cloned key's next
+// assertion is accepted once (ADR-157 section 1). Alert AuthMFAStateReset.
+func (s *issuer) noticeLostState() {
+	if !s.mfa.missing {
+		return
+	}
+	s.mu.RLock()
+	keys := 0
+	for _, u := range s.users {
+		keys += len(u.keys)
+	}
+	s.mu.RUnlock()
+	if keys == 0 {
+		return
+	}
+	mfaStateReset.Inc()
+	log.Warn().Str("service", serviceName).Int("keys", keys).Str("state_dir", s.cfg.StateDir).
+		Msg("security key state file missing: every key's counter starts again from 0; restore it from backup if it was lost")
 }
 
 // ReloadUsers re-reads the users file. On error the users already loaded
@@ -172,6 +311,7 @@ func (s *issuer) ReloadUsers() error {
 	if err != nil {
 		return err
 	}
+	s.noticeResets(users)
 	s.mu.Lock()
 	s.users, s.dummy = users, dummy
 	s.mu.Unlock()
@@ -194,6 +334,11 @@ func (s *issuer) Handler() http.Handler {
 	mux.HandleFunc("GET /.well-known/openid-configuration", s.discovery)
 	mux.HandleFunc("GET /jwks.json", s.jwks)
 	mux.HandleFunc("POST /login", s.login)
+	mux.HandleFunc("POST /login/mfa", s.loginMFA)
+	mux.HandleFunc("POST /mfa/enrol/begin", s.enrolBegin)
+	mux.HandleFunc("POST /mfa/enrol/finish", s.enrolFinish)
+	mux.HandleFunc("POST /mfa/assert/begin", s.assertBegin)
+	mux.HandleFunc("POST /mfa/assert/verify", s.assertVerify)
 
 	m := httputil.NewServiceMetrics(serviceName)
 	return securityHeaders(m.Instrument(mux, s.requireTLS(mux)))
@@ -367,19 +512,31 @@ func (s *issuer) login(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid_credentials"})
 		return
 	}
-	s.lock.success(req.Username, src)
-
 	now := s.now()
-	claims := &auth.JWTClaims{
-		Sub:   u.name,
-		Iss:   s.cfg.IssuerURL,
-		Aud:   aud,
-		Iat:   now.Unix(),
-		Nbf:   now.Unix(),
-		Exp:   now.Add(tokenLifetime).Unix(),
-		Roles: u.roles,
+	roles, extra := u.roles, map[string]string(nil)
+	if s.needsKey(u) {
+		if len(u.keys) >= s.cfg.MFAMinKeys {
+			// The password is right, and the key decides. This attempt's
+			// charge is taken back, but the pair is cleared only when the
+			// key step succeeds: a password alone must not reset the count
+			// of failed key steps (S-KEY-GATE Step 77).
+			s.lock.abandon(req.Username, src)
+			t, chal, err := s.tickets.issue(u.name, aud, now)
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "server_error"})
+				return
+			}
+			loginsTotal.WithLabelValues("mfa_required").Inc()
+			writeJSON(w, http.StatusOK, map[string]any{"mfa_required": true, "ticket": t, "public_key": s.mfaOptions(u, chal), "keys_needed": s.cfg.MFAMinKeys})
+			return
+		}
+		// Step 78 [DECIDE]: too few keys. A token with no role, good only
+		// for enrolling one: no admin power without a key.
+		roles, extra = nil, map[string]string{"mfa": auth.MFAEnrol}
+		mfaEnrolOnly.Inc()
 	}
-	tok, err := auth.SignEdDSA(s.priv, s.kid, claims)
+	s.lock.success(req.Username, src)
+	tok, err := s.signToken(u.name, aud, roles, []string{"pwd"}, extra, now)
 	if err != nil {
 		log.Error().Err(err).Str("service", serviceName).Msg("sign token")
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "server_error"})

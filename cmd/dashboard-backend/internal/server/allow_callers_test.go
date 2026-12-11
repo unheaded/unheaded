@@ -44,9 +44,13 @@ func dashboardMintsServiceTokens(t *testing.T) bool {
 // calls. Wotan is the exception: it reaches Wotan as a client, under its
 // own identity, and services/wotan/cmd/wotan/allowlist_test.go checks that.
 func TestDashboardBackendIsAllowlistedOnlyWhereItCalls(t *testing.T) {
-	if dashboardMintsServiceTokens(t) {
-		t.Fatal("dashboard-backend mints service tokens now: list its real targets here")
+	// Its one real target since S-KEY-GATE Phase 8: zhen-agentd, for the
+	// executor's API revert (executor_proxy.go). Anything else that lists
+	// it still fails.
+	if !dashboardMintsServiceTokens(t) {
+		t.Fatal("dashboard-backend no longer mints service tokens: drop zhen-agentd from calls below")
 	}
+	calls := func(name string) bool { return strings.Contains(name, "zhen-agentd") }
 	const caller = "dashboard-backend"
 	checked := 0
 
@@ -65,7 +69,7 @@ func TestDashboardBackendIsAllowlistedOnlyWhereItCalls(t *testing.T) {
 		}
 		for _, m := range line.FindAllSubmatch(raw, -1) {
 			checked++
-			if slices.Contains(strings.Split(string(m[1]), ","), caller) {
+			if slices.Contains(strings.Split(string(m[1]), ","), caller) && !calls(filepath.Base(unit)) {
 				t.Errorf("%s allows %s, which never calls it", filepath.Base(unit), caller)
 			}
 		}
@@ -96,7 +100,7 @@ func TestDashboardBackendIsAllowlistedOnlyWhereItCalls(t *testing.T) {
 			continue
 		}
 		checked++
-		if slices.Contains(strings.Split(list, ","), caller) {
+		if slices.Contains(strings.Split(list, ","), caller) && !calls(name) {
 			t.Errorf("docker-compose.yml %s allows %s, which never calls it", name, caller)
 		}
 	}

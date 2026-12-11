@@ -285,6 +285,7 @@ type Server struct {
 
 	// Static file system for embedded dashboard UI
 	staticFS http.FileSystem
+	executor *executorProxy // nil: ZHEN_AGENTD_URL unset, the revert answers 503
 
 	// Lifecycle
 	started      bool
@@ -476,6 +477,13 @@ func NewServer(config *Config, log *logger.Logger) (*Server, error) {
 	// Initialize metrics
 	s.initMetrics()
 
+	// The executor's API revert (ADR-157; executor_proxy.go).
+	xp, err := executorProxyFromEnv(auth.LoadServiceAuthConfig("dashboard-backend"))
+	if err != nil {
+		return nil, err
+	}
+	s.executor = xp
+
 	// Setup HTTP routes
 	s.mux = http.NewServeMux()
 	s.setupRoutes()
@@ -633,6 +641,9 @@ func (s *Server) setupRoutes() {
 		cs.admin = well.NewLazy(complianceAdminConfig(), 30*time.Second)
 		cs.admin.Env = "WELL_CONFIG_ADMIN_PASSWORD (WELL_CONFIG_ADMIN_USER defaults to config_admin)"
 	}
+	s.mux.HandleFunc("GET "+executorPrefix+"{id}/revert-challenge", s.executor.handle)
+	s.mux.HandleFunc("POST "+executorPrefix+"{id}/revert", s.executor.handle)
+
 	s.mux.HandleFunc("/api/v1/compliance/summary", cs.handleSummary)
 	s.mux.HandleFunc("/api/v1/compliance/frameworks/{id}", cs.handleFramework)
 	s.mux.HandleFunc("/api/v1/compliance/findings", cs.handleFindings)

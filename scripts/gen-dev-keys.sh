@@ -158,7 +158,10 @@ if [[ ! -e "$USERS_FILE" ]]; then
 	echo "  (shown once, stored nowhere; scripts/gen-dev-keys.sh --reset-users makes a new one)"
 fi
 if [[ $IS_ROOT -eq 1 ]]; then
-	chown "$AUTH_UID:$AUTH_UID" "$USERS_FILE"
+	# The directory too: enrolling a security key in the browser rewrites
+	# the users file beside itself and renames it in (ADR-157).
+	chown "$AUTH_UID:$AUTH_UID" "$USERS_FILE" "$(dirname "$USERS_FILE")"
+	chmod 0700 "$(dirname "$USERS_FILE")"
 fi
 echo "users: $USERS_FILE ($("$AUTHBIN" user list -users-file "$USERS_FILE" 2>/dev/null | wc -l) user(s); restart or HUP the auth service after a reset)"
 

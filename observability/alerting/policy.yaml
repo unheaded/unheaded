@@ -50,7 +50,10 @@ mailer:
   # caps like any mail. They share one Alertmanager route (ADR-153 R5) with
   # its own immediate_group_wait (default 10s) and immediate_group_interval
   # (default 1m): one mail per burst.
-  immediate: [HoneypotTouched, HoneypotCredentialTried, EastTrafficUnexpected, TrafficWatchBlind, DecoyBaitTaken, DecoyBaitRead, CanaryKeyUsed, ZhenApprovalRefused]
+  # AuthMFAReset and AuthKeyCounterRegressed (S-KEY-GATE Step 158): ADR-157
+  # section 2 says a reset mails at once, and a key's counter going back is
+  # a cloned key, an indicator of compromise.
+  immediate: [HoneypotTouched, HoneypotCredentialTried, EastTrafficUnexpected, TrafficWatchBlind, DecoyBaitTaken, DecoyBaitRead, CanaryKeyUsed, ZhenApprovalRefused, AuthMFAReset, AuthKeyCounterRegressed]
   # An immediate page is told apart by these labels as well as its name, and
   # one key is mailed at most once per window (ADR-154 D8 "one page per source
   # and hour"; Kingdom audit KA-10, Stevie 2026-12-07). Labels never carry an
@@ -164,6 +167,22 @@ promote:
     urgency: page
     reason: >-
       A key nobody is given was presented to a service: it came from a decoy (ADR-154 D8, at once).
+  - alert: AuthMFAReset
+    urgency: page
+    reason: >-
+      Every security key of a user was removed on the issuer's host (ADR-157 section 2: at once).
+  - alert: AuthKeyCounterRegressed
+    urgency: page
+    reason: >-
+      A security key's signature counter went back: a cloned key, an indicator of compromise (ADR-157).
+  - alert: AuthMFAFailures
+    urgency: ticket
+    reason: >-
+      Failed key steps after a right password: someone holds a password without the key. The digest.
+  - alert: AuthMFAStateReset
+    urgency: ticket
+    reason: >-
+      The issuer's counters started again from 0; restore the state file if it was lost. The digest.
   - alert: HoneypotDown
     urgency: ticket
     reason: >-

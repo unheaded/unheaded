@@ -121,6 +121,19 @@ scrape_configs:
   # logstore-writer (compose service, 19140; the measured week, S-E1-LIVE
   # Step 279): rows inserted, refused and rejected. No host publish: it
   # shares the observe network, so the target is the service name.
+  # The built-in issuer (compose service auth, 19020): logins, the security
+  # key step and enrolment (ADR-157). On the observe network for this job;
+  # its certificate names "auth".
+  - job_name: "unheaded-auth"
+    scrape_interval: 15s
+    static_configs:
+      - targets: ["auth:19020"]
+    metrics_path: /metrics
+    scheme: https
+    tls_config:
+      ca_file: /etc/victoria/tls/ca.pem
+      server_name: auth
+
   - job_name: "logstore-writer"
     scrape_interval: 10s
     static_configs:
