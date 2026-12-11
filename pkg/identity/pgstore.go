@@ -158,23 +158,48 @@ func (w *WellStore) Create(ctx context.Context, nu NewUser, reason, source strin
 		return User{}, classify(err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	var ext any
-	if nu.ExternalID != "" {
-		ext = nu.ExternalID
+	if err := insertUser(ctx, tx, nu, reason, source); err != nil {
+		return User{}, err
 	}
-	var id int64
-	err = tx.QueryRowContext(ctx, `INSERT INTO identity.users (provider, subject, name, display_name, email, assurance, public, external_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-		nu.Provider, nu.Subject, Name(nu.Provider, nu.Subject), nu.DisplayName, nu.Email, nu.Assurance, nu.Public, ext).Scan(&id)
+	if err := tx.Commit(); err != nil {
+		return User{}, classify(err)
+	}
+	return w.ByName(ctx, Name(nu.Provider, nu.Subject))
+}
+
+// CreateCapped implements Store: the provider's provider_state row is
+// locked, the caps counted under the lock, and the user created in the
+// same transaction.
+func (w *WellStore) CreateCapped(ctx context.Context, nu NewUser, reason, source string, maxHour, maxTotal int, now time.Time) (User, error) {
+	nu, err := checkNew(nu)
+	if err != nil {
+		return User{}, err
+	}
+	tx, err := w.db.BeginTx(ctx, nil)
 	if err != nil {
 		return User{}, classify(err)
 	}
-	for _, r := range nu.Roles {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO identity.user_roles (user_id, role) VALUES ($1, $2)`, id, r); err != nil {
-			return User{}, classify(err)
-		}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO identity.provider_state (provider) VALUES ($1) ON CONFLICT (provider) DO NOTHING`, nu.Provider); err != nil {
+		return User{}, classify(err)
 	}
-	if err := appendEvent(ctx, tx, Event{Provider: nu.Provider, Subject: nu.Subject, Kind: EventCreated, Reason: reason, Source: source}); err != nil {
+	var one int
+	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM identity.provider_state WHERE provider = $1 FOR UPDATE`, nu.Provider).Scan(&one); err != nil {
+		return User{}, classify(err)
+	}
+	var hour, total int
+	if err := tx.QueryRowContext(ctx, `SELECT
+		(SELECT count(*) FROM identity.events WHERE provider = $1 AND kind = 'created' AND at >= $2),
+		(SELECT count(*) FROM identity.users WHERE provider = $1)`, nu.Provider, now.Add(-time.Hour)).Scan(&hour, &total); err != nil {
+		return User{}, classify(err)
+	}
+	if hour >= maxHour {
+		return User{}, ErrCapHour
+	}
+	if total >= maxTotal {
+		return User{}, ErrCapTotal
+	}
+	if err := insertUser(ctx, tx, nu, reason, source); err != nil {
 		return User{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -254,6 +279,27 @@ func (w *WellStore) CountUsers(ctx context.Context, provider string) (int, error
 // AppendEvent implements Store.
 func (w *WellStore) AppendEvent(ctx context.Context, e Event) error {
 	return appendEvent(ctx, w.db, e)
+}
+
+// insertUser writes a checked user, its roles and its created event.
+func insertUser(ctx context.Context, tx *sql.Tx, nu NewUser, reason, source string) error {
+	var ext any
+	if nu.ExternalID != "" {
+		ext = nu.ExternalID
+	}
+	var id int64
+	err := tx.QueryRowContext(ctx, `INSERT INTO identity.users (provider, subject, name, display_name, email, assurance, public, external_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+		nu.Provider, nu.Subject, Name(nu.Provider, nu.Subject), nu.DisplayName, nu.Email, nu.Assurance, nu.Public, ext).Scan(&id)
+	if err != nil {
+		return classify(err)
+	}
+	for _, r := range nu.Roles {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO identity.user_roles (user_id, role) VALUES ($1, $2)`, id, r); err != nil {
+			return classify(err)
+		}
+	}
+	return appendEvent(ctx, tx, Event{Provider: nu.Provider, Subject: nu.Subject, Kind: EventCreated, Reason: reason, Source: source})
 }
 
 type execer interface {

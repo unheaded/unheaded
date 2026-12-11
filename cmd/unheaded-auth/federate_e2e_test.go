@@ -178,6 +178,11 @@ func TestBothModesBothOrigins(t *testing.T) {
 // provider, and back: for an operator, and for an admin with a key.
 func providerJourney(t *testing.T, r *fedRig, sub string) map[string]any {
 	t.Helper()
+	return providerJourneyAs(t, r, fakeidp.Person{Sub: sub})
+}
+
+func providerJourneyAs(t *testing.T, r *fedRig, who fakeidp.Person) map[string]any {
+	t.Helper()
 	front := newFedFront(t, r.codeRig)
 	rec := front.get("/auth/start?return=/board")
 	authz := rec.Header().Get("Location")
@@ -188,7 +193,7 @@ func providerJourney(t *testing.T, r *fedRig, sub string) map[string]any {
 	if st.status != http.StatusSeeOther {
 		t.Fatalf("start = %d", st.status)
 	}
-	r.idps["fake"].As(fakeidp.Person{Sub: sub})
+	r.idps["fake"].As(who)
 	pg = r.callback(t, c, "fake", r.idps["fake"].Callback(t, st.location))
 	callback := pg.location
 	if pg.status == 200 && strings.Contains(pg.body, `id="keystep"`) {
@@ -233,5 +238,18 @@ func TestFederateE2EProvider(t *testing.T) {
 	}
 	if me := providerJourney(t, r, "admin-1"); me["sub"] != "fake:admin-1" || strings.Join(anyStrings(me["amr"]), ",") != "fed,hwk" || strings.Join(anyStrings(me["roles"]), ",") != "admin" {
 		t.Fatalf("admin: %v", me)
+	}
+}
+
+// S-FEDERATE Step 110: a new person from a listed tenant gets an account
+// with the mapped role on first login and uses a front at once.
+func TestFederateE2EFirstLogin(t *testing.T) {
+	r := newFedRigWith(t, map[string]string{"fake": tenantPolicy + "    roles:\n      g-ops: operator\n"})
+	me := providerJourneyAs(t, r, fakeidp.Person{Sub: "newcomer", Tid: "tenant-1", Groups: []string{"g-ops"}})
+	if me["sub"] != "fake:newcomer" || strings.Join(anyStrings(me["roles"]), ",") != "operator" {
+		t.Fatalf("first login: %v", me)
+	}
+	if !r.exists("newcomer") {
+		t.Fatal("no account was made")
 	}
 }

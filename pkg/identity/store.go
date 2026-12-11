@@ -28,6 +28,10 @@ var (
 	ErrExists   = errors.New("identity: the user exists")
 	ErrInvalid  = errors.New("identity: refused by the schema's rules")
 	ErrWellDown = errors.New("identity: the Well does not answer")
+	// ErrCapHour and ErrCapTotal: a provider's new accounts in the last
+	// hour, or its accounts in all, are at the cap (ADR-158 section 2).
+	ErrCapHour  = errors.New("identity: the provider's new accounts this hour are at the cap")
+	ErrCapTotal = errors.New("identity: the provider's accounts are at the cap")
 )
 
 // Status and assurance values.
@@ -142,6 +146,10 @@ type Store interface {
 	CountCreatedSince(ctx context.Context, provider string, since time.Time) (int, error)
 	CountUsers(ctx context.Context, provider string) (int, error)
 	AppendEvent(ctx context.Context, e Event) error
+	// CreateCapped is Create when, counted under the provider's lock, fewer
+	// than maxHour accounts were created since now-1h and fewer than
+	// maxTotal exist: two issuers behind one Well share the caps.
+	CreateCapped(ctx context.Context, u NewUser, reason, source string, maxHour, maxTotal int, now time.Time) (User, error)
 	// AddKey enrols a security key; a credential id belongs to one user.
 	AddKey(ctx context.Context, id int64, k Key) error
 }
@@ -203,6 +211,7 @@ func checkRoles(roles []string, bounded bool) ([]string, error) {
 // development issuer.
 type MemStore struct {
 	now    func() time.Time
+	capMu  sync.Mutex // CreateCapped's count and create are one step
 	mu     sync.Mutex
 	next   int64
 	users  map[int64]*User
@@ -315,6 +324,19 @@ func (m *MemStore) Create(_ context.Context, nu NewUser, reason, source string) 
 	m.users[u.ID] = u
 	m.events = append(m.events, memEvent{Event{Provider: nu.Provider, Subject: nu.Subject, Kind: EventCreated, Reason: reason, Source: source}, now})
 	return cloneUser(u), nil
+}
+
+// CreateCapped implements Store.
+func (m *MemStore) CreateCapped(ctx context.Context, nu NewUser, reason, source string, maxHour, maxTotal int, now time.Time) (User, error) {
+	m.capMu.Lock()
+	defer m.capMu.Unlock()
+	if n, _ := m.CountCreatedSince(ctx, nu.Provider, now.Add(-time.Hour)); n >= maxHour {
+		return User{}, ErrCapHour
+	}
+	if n, _ := m.CountUsers(ctx, nu.Provider); n >= maxTotal {
+		return User{}, ErrCapTotal
+	}
+	return m.Create(ctx, nu, reason, source)
 }
 
 // SetRoles implements Store.

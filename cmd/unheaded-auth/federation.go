@@ -299,11 +299,14 @@ func (s *issuer) fedCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
+	p := s.fed.ps.byID[id]
 	u, err := s.fed.store.Lookup(ctx, id, who.Subject)
 	switch {
 	case errors.Is(err, identity.ErrNotFound):
-		s.refuseFed(w, r, id, who.Subject, "unknown", http.StatusForbidden, "This account is not known here. Ask an administrator to add it.")
-		return
+		var ok bool
+		if u, ok = s.admit(w, r, p, who, now); !ok {
+			return
+		}
 	case errors.Is(err, identity.ErrWellDown):
 		s.refuseFed(w, r, id, "", "unavailable", http.StatusServiceUnavailable, "Sign-in is not available now. Try again later.")
 		return
@@ -316,6 +319,7 @@ func (s *issuer) fedCallback(w http.ResponseWriter, r *http.Request) {
 		s.refuseFed(w, r, id, who.Subject, "disabled", http.StatusForbidden, "This account is disabled here.")
 		return
 	}
+	u = s.rereadRoles(ctx, p, who, u, sourceAddr(r))
 	s.fedLoggedIn(w, r, st.req, ac.Value, ar, u, now)
 }
 

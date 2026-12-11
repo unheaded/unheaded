@@ -6,7 +6,9 @@ package identity
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 )
@@ -146,6 +148,48 @@ func runStoreSuite(t *testing.T, s Store) {
 }
 
 func TestMemStore(t *testing.T) { runStoreSuite(t, NewMemStore(time.Now)) }
+
+// runCapRace: 50 first logins at once against an hourly cap of 20 make
+// exactly 20 accounts (S-FEDERATE Step 104).
+func runCapRace(t *testing.T, s Store, provider string) {
+	t.Helper()
+	ctx := context.Background()
+	var wg sync.WaitGroup
+	results := make(chan error, 50)
+	for i := 0; i < 50; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			_, err := s.CreateCapped(ctx, NewUser{Provider: provider, Subject: fmt.Sprintf("r-%02d", i)}, "jit", "", 20, 500, time.Now())
+			results <- err
+		}(i)
+	}
+	wg.Wait()
+	close(results)
+	ok, capped := 0, 0
+	for err := range results {
+		switch {
+		case err == nil:
+			ok++
+		case errors.Is(err, ErrCapHour):
+			capped++
+		default:
+			t.Errorf("unexpected: %v", err)
+		}
+	}
+	if ok != 20 || capped != 30 {
+		t.Fatalf("%d created, %d refused at the cap; want 20 and 30", ok, capped)
+	}
+	if n, _ := s.CountUsers(ctx, provider); n != 20 {
+		t.Fatalf("%d accounts", n)
+	}
+	// The total cap.
+	if _, err := s.CreateCapped(ctx, NewUser{Provider: provider, Subject: "over"}, "jit", "", 100, 20, time.Now()); !errors.Is(err, ErrCapTotal) {
+		t.Fatalf("past the total: %v", err)
+	}
+}
+
+func TestMemStoreCapRace(t *testing.T) { runCapRace(t, NewMemStore(time.Now), "race") }
 
 // downStore answers every call with ErrWellDown once Down is set.
 type downStore struct {

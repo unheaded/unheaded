@@ -13,6 +13,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -31,6 +32,8 @@ func wellStore(t *testing.T) (*WellStore, *sql.DB) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
+	// identity_svc may open 3 connections; the issuer's pool is 2.
+	db.SetMaxOpenConns(2)
 	// The SQL part of the script left rows behind; the suite counts its own,
 	// so it works under providers of its own.
 	return NewWellStore(db), db
@@ -39,6 +42,13 @@ func wellStore(t *testing.T) (*WellStore, *sql.DB) {
 func TestWellStoreSuite(t *testing.T) {
 	s, _ := wellStore(t)
 	runStoreSuite(t, prefixed{s, "w"})
+}
+
+func TestWellCapRace(t *testing.T) {
+	s, _ := wellStore(t)
+	for i := 0; i < 3; i++ { // -count=3 in one run: three providers
+		runCapRace(t, s, fmt.Sprintf("wrace%d", i))
+	}
 }
 
 func TestWellDownIsErrWellDown(t *testing.T) {
@@ -94,6 +104,10 @@ func (s prefixed) Create(ctx context.Context, u NewUser, reason, source string) 
 		got.Name = got.Name[len(s.p):]
 	}
 	return got, err
+}
+func (s prefixed) CreateCapped(ctx context.Context, u NewUser, reason, source string, maxHour, maxTotal int, now time.Time) (User, error) {
+	u.Provider = s.p + u.Provider
+	return s.Store.CreateCapped(ctx, u, reason, source, maxHour, maxTotal, now)
 }
 func (s prefixed) CountCreatedSince(ctx context.Context, provider string, since time.Time) (int, error) {
 	return s.Store.CountCreatedSince(ctx, s.p+provider, since)

@@ -47,9 +47,52 @@ Microsoft Entra: the issuer names your tenant, `https://login.microsoftonline.co
 
 At start the issuer fetches each provider's discovery document in the background. A provider that does not answer has no button on the page and is tried again each minute; the other providers and local login keep working (`unheaded_auth_fed_provider_up{provider}`).
 
+## Accounts on first login (off by default)
+
+With `jit: false` (the default) only a person an administrator added can sign in. With `jit: true` a person the Kingdom does not know yet gets an account at their first login, **only if every condition of the provider's `admit` block holds**:
+
+| Key | The person must |
+|---|---|
+| `admit.tenants` | come from a listed tenant: Google's `hd` (the Workspace domain) or Entra's `tid` (the tenant ID). **Required for Google and Entra**: without it any Google or Microsoft account in the world would qualify, and the issuer refuses to start |
+| `admit.groups` | be in at least one listed group, by group **ID** |
+| `admit.email_domains` | have an e-mail at a listed domain **that the provider says it verified** (`email_verified: true`); exact domain, no subdomains. Never the only test: the issuer refuses a block with only this |
+
+```yaml
+providers:
+  - id: corp
+    label: Corp (Entra)
+    issuer: https://login.microsoftonline.com/11111111-2222-3333-4444-555555555555/v2.0
+    client_id: 9f8e7d6c-...
+    private_key_file: /etc/unheaded/auth/corp-client.key
+    jit: true
+    admit:
+      tenants: [11111111-2222-3333-4444-555555555555]
+      groups: [aaaaaaaa-0000-0000-0000-000000000001]     # "Kingdom users"
+    roles:
+      aaaaaaaa-0000-0000-0000-000000000002: operator   # "Kingdom operators"
+      aaaaaaaa-0000-0000-0000-000000000003: admin      # still needs a security key
+    default_role: viewer         # when no group maps; never admin; omit for none
+    max_new_per_hour: 20
+    max_users: 500
+
+  - id: google
+    issuer: https://accounts.google.com
+    client_id: 1234-example.apps.googleusercontent.com
+    client_secret_file: /etc/unheaded/auth/google.secret
+    jit: true
+    admit:
+      tenants: [example.org]     # the Workspace domain (hd); personal accounts have none
+```
+
+**Roles** come from the `roles` table: a group **ID** (never a name, which can be renamed) to a Kingdom role; an unknown group grants nothing. They are read again at every login, so taking someone out of a group upstream takes the role away at their next login. A person with no mapped group gets `default_role`, or no role at all: they can sign in and see that they are waiting, nothing else, until an administrator grants one (`fed user roles`). `admin` from a mapping still needs the security key. A provider without a `roles` table leaves roles to the administrator.
+
+**Caps:** at most `max_new_per_hour` (default 20) new accounts per provider in any hour, and `max_users` (default 500) in all, counted in the Well under the provider's own lock, so two issuers behind one Well share them. Past either cap the page says the sign-in is not accepting new accounts; people who already have an account keep signing in. Counters: `unheaded_auth_fed_accounts_created_total{provider}`, `unheaded_auth_fed_accounts_refused_total{provider,reason}` (tenant, groups, email, cap_hour, cap_total).
+
+**E-mail never links two accounts.** The same e-mail at two providers is two people, and an e-mail equal to a local user's name is only an e-mail (nOAuth is closed by keying on the provider's `sub`).
+
 ## Who may sign in
 
-In this release, only a person an administrator added (accounts on first login come with S-FEDERATE Phase 5). A person is the pair (provider, subject), the provider's `sub` claim: never an e-mail address or a username. Their Kingdom name is `<provider>:<subject>`, which no local name can be (local names never contain `:`). The display name and e-mail are kept for display only.
+A person is the pair (provider, subject), the provider's `sub` claim: never an e-mail address or a username. Their Kingdom name is `<provider>:<subject>`, which no local name can be (local names never contain `:`). The display name and e-mail are kept for display only.
 
 ```sh
 # On the host, as a user who can read IDENTITY_WELL_PASSWORD:

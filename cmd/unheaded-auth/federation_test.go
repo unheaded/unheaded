@@ -69,6 +69,12 @@ func (s *switchable) AppendEvent(ctx context.Context, e identity.Event) error {
 // runs, so the fakes are told their redirect URI then.
 func newFedRig(t *testing.T, ids ...string) *fedRig {
 	t.Helper()
+	return newFedRigWith(t, nil, ids...)
+}
+
+// newFedRigWith is newFedRig with more YAML per provider (its policy).
+func newFedRigWith(t *testing.T, policy map[string]string, ids ...string) *fedRig {
+	t.Helper()
 	if len(ids) == 0 {
 		ids = []string{"fake"}
 	}
@@ -92,7 +98,7 @@ func newFedRig(t *testing.T, ids ...string) *fedRig {
 			t.Fatal(err)
 		}
 		body.WriteString("  - id: " + id + "\n    label: The " + id + " provider\n    issuer: " + f.URL + "\n    client_id: kingdom-" + id +
-			"\n    client_secret_file: " + sec + "\n    pinned_ca: " + ca + "\n    allow_private: true\n")
+			"\n    client_secret_file: " + sec + "\n    pinned_ca: " + ca + "\n    allow_private: true\n" + policy[id])
 	}
 	pf := filepath.Join(dir, "providers.yaml")
 	if err := os.WriteFile(pf, []byte(body.String()), 0o600); err != nil {
