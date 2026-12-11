@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "last_updated": "2026-12-07T17:56:23.217908Z",
+  "last_updated": "2026-12-11T15:24:41.566047Z",
   "status": "alpha",
   "phases": [
     {
@@ -96,6 +96,7 @@
         "phase-3-item-be0e6d89",
         "phase-3-item-8625dc72",
         "phase-3-item-26b5cb87",
+        "phase-3-item-8d7e3a35",
         "phase-3-item-020526f9",
         "phase-3-item-ef2bf6a0",
         "phase-3-item-5d165ac5",
@@ -607,6 +608,13 @@
       "status": "completed",
       "progress": 100,
       "description": "**Tripwire on east, and the Well's history kept (2026-11-22 → 12-01).** ADR-153's watch on east (`unheaded-watch`, an nft table that counts and logs and never drops) learned from 2026-11-27 and went to alert mode 2026-12-01 after review R1-R8: profiles and windows name accounts (`meta skuid`), new allowed flows are logged with their account as indicators of compromise, apt's window follows apt's own daily jobs. The alerts (honeypot touched, credential tried, unexpected east traffic, watch blind) were merged and a drill mailed the first page and its resolution. Health transitions are partitioned by month (migration 061, live) and kept online 2190 days (HIPAA's six years); the archive function (063) is merged and not applied. kev-poller pulls every 4 h (configurable). CI pins: grype 0.122.1, ruff 0.17.6, oxlint 1.95.0, pyyaml 6.0.4. Proposed, parked: ADR-154 (decoy hosts with a canary key; built on `feat/decoy-hosts`, off), ADR-155 (tracing only on a signed Wotan grant), ADR-156 (Zhen starts on a quorum of hardware keys). Record `~/tmp/tripwire-review-2026-11-26.md` is outside the repo; `wiki/Tripwire.md`."
+    },
+    {
+      "id": "phase-3-item-8d7e3a35",
+      "name": "Branches home, plans for the backlog",
+      "status": "completed",
+      "progress": 100,
+      "description": "**Branches home, plans for the backlog (2026-12-02 → 12-11).** Five battle plans forged 2026-12-10 for an unattended agent (`docs/battle-plans/SPRINT-SERIES-2026-12-10.md`). S-HOMECOMING closed 2026-12-11: every branch outside develop merged after the whole suite and every gate in a clean worktree. The compose lane (a pid limit and the env slice for every container), the Zhen executor with its real revert (off; no unit turns it on) and the hop checks' enforce over the four classes (lab build only, ADR-125). ADR-154's decoy machines live on east since 2026-12-01. Tyrin (ADR-113) live on west since 2026-12-07. S-KEY-GATE (ADR-157: an admin's login needs a security key, our own WebAuthn verifier) built on `feat/key-gate`, in review; its drill with real keys is Stevie's. Proposed, parked: ADR-159 (CNSA 2.0 as the built-in crypto profile) and ADR-160 (crypto observability)."
     },
     {
       "id": "phase-3-item-020526f9",
