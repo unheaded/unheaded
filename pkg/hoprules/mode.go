@@ -32,7 +32,7 @@ const (
 // refuses too: built without the hop-enforce feature, as every package builds
 // it, the object runs key 4 = 2 as observe and counts it in STATS 18, so root
 // writing the pin directly gets no drops either (ADR-125).
-var EnforceBlockers = []string{"FND-031", "FND-033", "FND-035"}
+var EnforceBlockers = []string{"FND-031", "FND-035"} // FND-033 resolved 2026-12-11 (Stevie: the row 41 ruling)
 
 // ErrEnforceRefused is SetMode's answer while EnforceBlockers holds an entry.
 var ErrEnforceRefused = errors.New("hoprules: enforce refused")
