@@ -120,6 +120,12 @@ func HasAMR(id *Identity, m string) bool {
 // Actor is the RFC 8693 "act" claim: who the token's subject acts for.
 type Actor struct {
 	Sub string `json:"sub"`
+	// Roles and Amr are the user's roles and factors as the front saw them
+	// at login (ADR-157; S-KEY-GATE Step 119). Optional: a token without
+	// them verifies as before, and a receiver that needs them treats their
+	// absence as none.
+	Roles []string `json:"roles,omitempty"`
+	Amr   []string `json:"amr,omitempty"`
 }
 
 // Validate checks that the claims are valid at the given time with clock skew tolerance.

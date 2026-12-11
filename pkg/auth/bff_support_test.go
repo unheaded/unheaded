@@ -186,3 +186,78 @@ func copyPub(t *testing.T, from, to string) {
 		t.Fatal(err)
 	}
 }
+
+// The act claim carries the user's roles and amr when the minter is given
+// them; a token without them verifies as before (S-KEY-GATE Step 119).
+func TestMint_WithActorFactors(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := GenerateKeyPair(dir, "dashboard-backend"); err != nil {
+		t.Fatal(err)
+	}
+	trust := t.TempDir()
+	copyPub(t, filepath.Join(dir, "dashboard-backend.pub"), filepath.Join(trust, "dashboard-backend.pub"))
+	m, err := LoadServiceTokenMinter("dashboard-backend", filepath.Join(dir, "dashboard-backend.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	td, err := NewTrustDir(trust)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := NewEdDSAVerifier(EdDSAVerifierConfig{Trust: td, Issuer: EdDSAServiceIssuer, Audience: "zhen-agentd", AllowCallers: []string{"dashboard-backend"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := func(tok string) *Identity {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/", nil)
+		req.Header.Set("Authorization", "Bearer "+tok)
+		got, err := v.Authenticate(context.Background(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	full, err := m.Mint("zhen-agentd", WithActor("boss"), WithActorFactors([]string{"admin"}, []string{"pwd", "hwk"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := id(full); got.Extra["act"] != "boss" || got.Extra["act_roles"] != "admin" || got.Extra["act_amr"] != "pwd,hwk" || got.Roles[0] != RoleService {
+		t.Fatalf("identity %+v", got)
+	}
+	pwdOnly, err := m.Mint("zhen-agentd", WithActor("boss"), WithActorFactors([]string{"admin"}, []string{"pwd"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pwdOnly == full {
+		t.Fatal("two factor sets share one cached token")
+	}
+	if got := id(pwdOnly); got.Extra["act_amr"] != "pwd" {
+		t.Fatalf("pwd-only amr %q", got.Extra["act_amr"])
+	}
+	bare, err := m.Mint("zhen-agentd", WithActor("boss"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := id(bare); got.Extra["act"] != "boss" || got.Extra["act_roles"] != "" || got.Extra["act_amr"] != "" {
+		t.Fatalf("bare act %+v", got.Extra)
+	}
+	// Factors without an actor: nothing is signed for them.
+	if got := id(mustMint(t, m, "zhen-agentd", WithActorFactors([]string{"admin"}, []string{"hwk"}))); got.Extra["act_amr"] != "" || got.Extra["act"] != "" {
+		t.Fatalf("factors without actor %+v", got.Extra)
+	}
+	for _, bad := range [][]string{{"a,b"}, {"has space"}, {""}, make([]string, maxActorList+1)} {
+		if _, err := m.Mint("zhen-agentd", WithActor("boss"), WithActorFactors(nil, bad)); err == nil {
+			t.Fatalf("amr %q signed", bad)
+		}
+	}
+}
+
+func mustMint(t *testing.T, m *ServiceTokenMinter, target string, opts ...MintOption) string {
+	t.Helper()
+	tok, err := m.Mint(target, opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tok
+}

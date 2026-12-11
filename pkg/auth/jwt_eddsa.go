@@ -269,6 +269,12 @@ func (v *EdDSAVerifier) Authenticate(_ context.Context, r *http.Request) (*Ident
 		// Signed by the caller's own key: who the caller says it acts for,
 		// for audit records. It grants nothing.
 		extra["act"] = claims.Act.Sub
+		if len(claims.Act.Roles) > 0 && validActorList(claims.Act.Roles) {
+			extra["act_roles"] = strings.Join(claims.Act.Roles, ",")
+		}
+		if len(claims.Act.Amr) > 0 && validActorList(claims.Act.Amr) {
+			extra["act_amr"] = strings.Join(claims.Act.Amr, ",")
+		}
 	}
 	return &Identity{
 		Subject: claims.Sub,

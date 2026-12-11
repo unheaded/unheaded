@@ -7,6 +7,7 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 )
@@ -75,7 +76,14 @@ func (m *ServiceTokenMinter) Name() string { return m.name }
 // MintOption adds to a minted token.
 type MintOption func(*mintOptions)
 
-type mintOptions struct{ actor string }
+type mintOptions struct {
+	actor      string
+	actorRoles []string
+	actorAMR   []string
+}
+
+// maxActorList bounds the act claim's roles and amr lists.
+const maxActorList = 16
 
 // maxActorLen bounds the act claim's sub.
 const maxActorLen = 128
@@ -86,6 +94,32 @@ const maxActorLen = 128
 // subject and roles stay the calling service's.
 func WithActor(sub string) MintOption {
 	return func(o *mintOptions) { o.actor = sub }
+}
+
+// WithActorFactors adds the user's roles and amr to the act claim (with
+// WithActor; alone it does nothing). The receiver sees them as
+// Identity.Extra["act_roles"] and ["act_amr"], comma-joined. They grant
+// nothing by themselves: a receiver acts on them only for callers it names
+// (S-KEY-GATE Step 137).
+func WithActorFactors(roles, amr []string) MintOption {
+	return func(o *mintOptions) {
+		o.actorRoles = append([]string(nil), roles...)
+		o.actorAMR = append([]string(nil), amr...)
+	}
+}
+
+// validActorList: at most maxActorList names, each a valid actor string
+// without a comma (the receiver joins them with commas).
+func validActorList(l []string) bool {
+	if len(l) > maxActorList {
+		return false
+	}
+	for _, s := range l {
+		if !validActor(s) || strings.ContainsRune(s, ',') {
+			return false
+		}
+	}
+	return true
 }
 
 func validActor(s string) bool {
@@ -116,8 +150,11 @@ func (m *ServiceTokenMinter) Mint(target string, opts ...MintOption) (string, er
 		if !validActor(o.actor) {
 			return "", fmt.Errorf("auth: Mint: actor must be 1-%d printable characters without spaces", maxActorLen)
 		}
-		key = target + "\x00" + o.actor
-		act = &Actor{Sub: o.actor}
+		if !validActorList(o.actorRoles) || !validActorList(o.actorAMR) {
+			return "", fmt.Errorf("auth: Mint: actor roles and amr: at most %d names, printable, no spaces or commas", maxActorList)
+		}
+		key = target + "\x00" + o.actor + "\x00" + strings.Join(o.actorRoles, ",") + "\x00" + strings.Join(o.actorAMR, ",")
+		act = &Actor{Sub: o.actor, Roles: o.actorRoles, Amr: o.actorAMR}
 	}
 	now := m.clock()
 	m.mu.Lock()
