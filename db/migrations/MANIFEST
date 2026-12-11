@@ -113,6 +113,9 @@ unheaded_zhen    067_zhen_confirm_revert.sql
 # identity_owner owns it.
 postgres         068_identity_roles.sql
 unheaded_config  069_config_identity.sql superuser
+# The issuer ends a federated person's sessions through one function, never
+# the table (SCIM removal, back-channel logout).
+unheaded_app     070_app_identity_revoke.sql
 
 # The pre-split single-database schema, superseded by 003/004/005: applying
 # it would put a fourth copy of kanban_tasks, timeline_milestones and

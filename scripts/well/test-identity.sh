@@ -160,7 +160,28 @@ ok "the same external_id at another provider" id "UPDATE identity.users SET exte
 refused "identity_svc reads tyrin" id "SELECT count(*) FROM tyrin.component"
 refused "identity_svc creates in schema identity" id "CREATE TABLE identity.x (a int)"
 refused "identity_svc creates in public" id "CREATE TABLE public.x (a int)"
-refused "identity_svc connects to unheaded_app" idb unheaded_app "SELECT 1"
+refused "identity_svc reads bff_sessions" idb unheaded_app "SELECT count(*) FROM bff_sessions"
+refused "identity_svc updates bff_sessions" idb unheaded_app "UPDATE bff_sessions SET revoked_at = now(), revoked_by = 'scim:acme'"
+
+# 6b. Ending a federated person's sessions (070), and nobody else's.
+sess() { # id-hex-char subject
+	local h; h=$(printf "$1%.0s" $(seq 1 64))
+	echo "INSERT INTO bff_sessions (id_hash, front, subject, roles, created_at, last_used_at, expires_at, absolute_expires_at)
+	      VALUES ('$h', 'dashboard-backend', '$2', 'operator', now(), now(), now() + interval '30 minutes', now() + interval '12 hours')"
+}
+su unheaded_app "$(sess a acme:00u1)" >/dev/null
+su unheaded_app "$(sess b acme:00u1)" >/dev/null
+su unheaded_app "$(sess c dev)" >/dev/null
+su unheaded_app "$(sess d other:00u1)" >/dev/null
+[[ "$(idb unheaded_app "SELECT bff_revoke_subject('acme:00u1', 'scim:acme')")" == 2 ]] &&
+	pass "bff_revoke_subject ends the person's two sessions" || fail "bff_revoke_subject count"
+[[ "$(su unheaded_app "SELECT count(*) FROM bff_sessions WHERE subject = 'acme:00u1' AND revoked_by = 'scim:acme'")" == 2 ]] &&
+	pass "recorded as revoked by scim:acme" || fail "revoked_by"
+refused "a local user's sessions" idb unheaded_app "SELECT bff_revoke_subject('dev', 'scim:acme')"
+refused "another provider's people" idb unheaded_app "SELECT bff_revoke_subject('other:00u1', 'scim:acme')"
+refused "an actor in the command line's name" idb unheaded_app "SELECT bff_revoke_subject('acme:00u1', 'cli:stevie')"
+[[ "$(su unheaded_app "SELECT count(*) FROM bff_sessions WHERE revoked_at IS NULL")" == 2 ]] &&
+	pass "dev's and other's sessions untouched" || fail "other sessions touched"
 refused "identity_svc connects to unheaded_ops" idb unheaded_ops "SELECT 1"
 
 # 7. The Go store.

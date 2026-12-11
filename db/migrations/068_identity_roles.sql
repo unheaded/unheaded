@@ -12,7 +12,8 @@
 -- most 2.
 --
 -- Lock plan: two roles and a database grant; no table is touched. Rollback,
--- after 069's: REVOKE CONNECT ON DATABASE unheaded_config FROM identity_svc;
+-- after 069's and 070's: REVOKE CONNECT ON DATABASE unheaded_config,
+-- unheaded_app FROM identity_svc;
 -- DROP ROLE identity_svc; DROP ROLE identity_owner.
 
 DO $$
@@ -26,3 +27,5 @@ BEGIN
 END $$;
 
 GRANT CONNECT ON DATABASE unheaded_config TO identity_svc;
+-- For 070's one function: ending a federated person's sessions.
+GRANT CONNECT ON DATABASE unheaded_app TO identity_svc;
