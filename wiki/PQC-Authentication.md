@@ -4,7 +4,7 @@ Post-Quantum Cryptography (PQC) authentication for the Unheaded Protocol, ensuri
 
 ## Internet-Draft
 
-**draft-bellis-unheaded-pqc-authentication-00** (IETF Experimental)
+**draft-bellis-unheaded-pqc-authentication-01** (IETF Experimental). The authoritative copy is `ietf-submission/draft-bellis-unheaded-pqc-authentication-01.xml`; the `.md` twin beside it is not kept in step.
 
 ## Algorithms
 
@@ -25,10 +25,13 @@ Post-Quantum Cryptography (PQC) authentication for the Unheaded Protocol, ensuri
 
 SLH-DSA signing is hedged (since 2026-11-21): `SLHDSASigner.Sign` uses FIPS 205's randomized variant, with fresh bytes from `crypto/rand` in every signature, so two signatures over one message differ and both verify. If the random source fails, signing fails; it does not fall back to the deterministic variant, which only the package's tests can call. No production code signs with SLH-DSA yet, and nothing stores a signature, so no verifier or stored value was affected.
 
+## Built
+
+- Service mTLS (`pkg/transport/mtls`) is ADR-105 Strict: TLS 1.3 only, hybrid ML-KEM key exchange only, no classical fallback (`pqtls.ApplyStrict`). See [[Post-Quantum Key Exchange|Post-Quantum-Key-Exchange]].
+
 ## Specified, not built
 
-- Service mTLS (`pkg/transport/mtls`, minimum TLS 1.2) sets no post-quantum policy. Go's TLS 1.3 default key exchange includes X25519MLKEM768 when `CurvePreferences` is unset, so Go-to-Go TLS 1.3 links get hybrid ML-KEM from the standard library, not from Unheaded code.
-- No PQ service certificates, firmware attestation, container image signing or SBOM attestation. Release signing is a placeholder (`release.yml`).
+- No PQ service certificates, firmware attestation or container image signing. Release files are signed with keyless cosign (`.github/workflows/release.yml`: each file gets a Sigstore bundle, and the SBOM is attested against `checksums.txt`); that signature is classical (ECDSA through Fulcio), not post-quantum. Verify a release with `scripts/verify-release.sh` ([[Releases]]).
 
 ## Tests
 
