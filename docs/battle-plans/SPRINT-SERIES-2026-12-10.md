@@ -39,8 +39,8 @@ Already written, from series 2026-11-15, and waiting on ruling 4:
 
 | Plan | State |
 |---|---|
-| S-WEST-GROUND (plan 4) | Steps 215 to 233 run under S-HOMECOMING. The rest (databases off the spinning disk, swap, huge pages, the input filter, host unit slices) runs with Stevie present after S-LOOSE-ENDS re-verifies it |
-| S-LOG-WEEK-2 (plan 5) | Phase 1 merged; the week itself is not started. Re-verified by S-LOOSE-ENDS |
+| S-WEST-GROUND (plan 4) | Steps 215 to 233 run under S-HOMECOMING. The rest (databases off the spinning disk, swap, huge pages, the input filter, host unit slices) runs with Stevie present after S-LOOSE-ENDS re-verifies it. **Re-verified 2026-12-11**: `progress/S-WEST-GROUND-reverify-2026-12.md` (23 assumptions, 11 changed, ten steps amended; "For the sitting" at its top) |
+| S-LOG-WEEK-2 (plan 5) | Phase 1 merged; the week itself is not started. **Re-verified 2026-12-11**: `progress/S-LOG-WEEK-2-reverify-2026-12.md` (18 assumptions, 4 changed, five steps amended); the week starts only after plan 4's sitting A |
 | S-EAST-PAIR (plan 6, ADR-150) | Not forged: needs hardware Stevie adds, and plans 4 and 5 closed. S-EAST-AUTH did its narrow first part |
 | ADR-151 (the log store is a setting) | Its plan follows plan 5's verdict |
 
