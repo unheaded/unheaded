@@ -56,6 +56,10 @@ var (
 		Name: "unheaded_auth_mfa_resets_total",
 		Help: "Users whose keys were all removed with `unheaded-auth user mfa reset`, seen at a reload",
 	})
+	mfaStateReset = auto.NewCounter(prom.CounterOpts{
+		Name: "unheaded_auth_mfa_state_reset_total",
+		Help: "Starts with enrolled keys and no security key state file: every key's counter starts again from 0",
+	})
 )
 
 // enrolOpen is one begun enrolment.

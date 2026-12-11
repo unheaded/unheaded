@@ -91,3 +91,27 @@ func TestMFAStateRefuses(t *testing.T) {
 		t.Fatal("an entry past the cap was added")
 	}
 }
+
+// Step 154: a start with enrolled keys and no state file is counted once;
+// one with a state file, or with no keys, is not.
+func TestMFAStateLostCounted(t *testing.T) {
+	before := mfaStateReset.Value()
+	r := newMFARig(t, nil) // boss has two keys, the state dir is empty
+	if mfaStateReset.Value() != before+1 {
+		t.Fatal("a start without the state file was not counted")
+	}
+	// A login writes the file; a restart on the same dir is not counted.
+	r.touchToken(t)
+	if _, err := newIssuer(r.iss.cfg); err != nil {
+		t.Fatal(err)
+	}
+	if mfaStateReset.Value() != before+1 {
+		t.Fatal("a start with the state file was counted")
+	}
+	// No keys enrolled anywhere: nothing lost.
+	f := newFixture(t)
+	_, _ = serve(t, f, func(c *issuerConfig) { c.StateDir = t.TempDir() })
+	if mfaStateReset.Value() != before+1 {
+		t.Fatal("a start with no keys was counted")
+	}
+}

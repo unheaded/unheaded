@@ -37,6 +37,7 @@ type mfaState struct {
 	path    string
 	max     int
 	entries map[string]mfaEntry // base64url credential id
+	missing bool                // the file was not there at load
 }
 
 // loadMFAState reads the state file; a missing one is empty, a corrupt one
@@ -45,6 +46,7 @@ func loadMFAState(path string) (*mfaState, error) {
 	st := &mfaState{path: path, max: defaultMaxMFAState, entries: map[string]mfaEntry{}}
 	raw, err := readPrivateFile(path, 4<<20)
 	if errors.Is(err, os.ErrNotExist) {
+		st.missing = true
 		return st, nil
 	}
 	if err != nil {

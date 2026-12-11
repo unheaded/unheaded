@@ -51,6 +51,9 @@ User=unheaded-auth
 Group=unheaded-auth
 StateDirectory=unheaded/auth
 StateDirectoryMode=0700
+# Enrolling a security key rewrites users.json beside itself (ADR-157,
+# S-KEY-GATE Step 74); the state directory above holds the counters.
+ReadWritePaths=/etc/unheaded/auth
 UMask=0077
 ReadOnlyPaths=-/etc/unheaded/trust.d
 # TLS (S-IRON-GATE Phase 8, ADR-105, FND-017; deploy/systemd/README.md#tls):

@@ -221,7 +221,29 @@ func newIssuer(cfg issuerConfig) (*issuer, error) {
 	if err := s.ReloadUsers(); err != nil {
 		return nil, err
 	}
+	s.noticeLostState()
 	return s, nil
+}
+
+// noticeLostState says so when keys are enrolled and the state file was
+// not there: the counters start again from 0, so a cloned key's next
+// assertion is accepted once (ADR-157 section 1). Alert AuthMFAStateReset.
+func (s *issuer) noticeLostState() {
+	if !s.mfa.missing {
+		return
+	}
+	s.mu.RLock()
+	keys := 0
+	for _, u := range s.users {
+		keys += len(u.keys)
+	}
+	s.mu.RUnlock()
+	if keys == 0 {
+		return
+	}
+	mfaStateReset.Inc()
+	log.Warn().Str("service", serviceName).Int("keys", keys).Str("state_dir", s.cfg.StateDir).
+		Msg("security key state file missing: every key's counter starts again from 0; restore it from backup if it was lost")
 }
 
 // ReloadUsers re-reads the users file. On error the users already loaded
