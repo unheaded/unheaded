@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -368,5 +369,28 @@ func TestSubjectHash(t *testing.T) {
 	a, b := SubjectHash("acme", "00u1"), SubjectHash("other", "00u1")
 	if len(a) != 32 || string(a) == string(b) {
 		t.Fatal("the hash must name the provider too")
+	}
+}
+
+// Review F3: a disable or a role change made through the cache is what the
+// cache serves while the Well is down.
+func TestCacheFollowsItsOwnWrites(t *testing.T) {
+	ctx := context.Background()
+	ds := &downStore{Store: NewMemStore(time.Now)}
+	c := NewCached(ds, time.Now)
+	u, _ := c.Create(ctx, NewUser{Provider: "acme", Subject: "w1", Roles: []string{"operator"}}, "x", "")
+	if _, err := c.Lookup(ctx, "acme", "w1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetRoles(ctx, u.ID, []string{"viewer"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Disable(ctx, u.ID, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	ds.down = true
+	got, err := c.Lookup(ctx, "acme", "w1")
+	if err != nil || got.Status != StatusDisabled || strings.Join(got.Roles, ",") != "viewer" || !got.FromCache {
+		t.Fatalf("from the cache after a disable: %+v %v", got, err)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"mime"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -34,7 +35,9 @@ import (
 
 const (
 	fedCookieBase = "unheaded_fed"
-	maxFedStarts  = 10000
+	// maxFedStarts: at most three starts per open authorization request;
+	// past it new starts are refused, never old ones dropped.
+	maxFedStarts = 3 * maxAuthReqs
 )
 
 var fedLogins = auto.NewCounterVec(prom.CounterOpts{
@@ -44,6 +47,7 @@ var fedLogins = auto.NewCounterVec(prom.CounterOpts{
 
 // federation is the issuer's half of ADR-158.
 type federation struct {
+	issuer *issuer
 	ps     *providers
 	rp     *oidcrp.RP
 	store  identity.Store
@@ -51,9 +55,10 @@ type federation struct {
 	ttl    time.Duration
 	// scimLimits holds each provider's SCIM requests to 10 a second;
 	// bclLimits its back-channel logouts; logoutJTIs the jti seen.
-	scimLimits *scimLimiter
-	bclLimits  *scimLimiter
-	logoutJTIs *seenJTIs
+	scimLimits    *scimLimiter
+	scimStrangers *scimLimiter // per provider and source, before the token is known
+	bclLimits     *scimLimiter
+	logoutJTIs    *seenJTIs
 }
 
 // fedStart ties a provider's state (by the browser's handle) to the
@@ -68,7 +73,7 @@ type fedStarts struct {
 	m  map[string]fedStart
 }
 
-func (f *fedStarts) put(handle string, st fedStart, now time.Time) {
+func (f *fedStarts) put(handle string, st fedStart, now time.Time) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for k, v := range f.m {
@@ -77,16 +82,10 @@ func (f *fedStarts) put(handle string, st fedStart, now time.Time) {
 		}
 	}
 	if len(f.m) >= maxFedStarts {
-		var oldest string
-		var at time.Time
-		for k, v := range f.m {
-			if oldest == "" || v.expires.Before(at) {
-				oldest, at = k, v.expires
-			}
-		}
-		delete(f.m, oldest)
+		return false
 	}
 	f.m[hashKey(handle)] = st
+	return true
 }
 
 func (f *fedStarts) take(handle string, now time.Time) (fedStart, bool) {
@@ -133,11 +132,16 @@ func (s *issuer) loadFederation() error {
 	if err != nil {
 		return err
 	}
-	s.fed = &federation{ps: ps, rp: rp, store: s.cfg.Identity, starts: &fedStarts{m: map[string]fedStart{}}, ttl: ttl,
+	s.fed = &federation{issuer: s, ps: ps, rp: rp, store: s.cfg.Identity, starts: &fedStarts{m: map[string]fedStart{}}, ttl: ttl,
 		scimLimits: &scimLimiter{w: map[string]*window{}}, bclLimits: &scimLimiter{w: map[string]*window{}},
-		logoutJTIs: &seenJTIs{m: map[string]time.Time{}}}
+		scimStrangers: &scimLimiter{w: map[string]*window{}},
+		logoutJTIs:    &seenJTIs{m: map[string]time.Time{}}}
 	return nil
 }
+
+// authReqsCharge counts one provider start against the authorization
+// request (review F1).
+func (f *federation) authReqsCharge(req string) bool { return f.issuer.authReqs.chargeStart(req) }
 
 // warmProviders fetches every provider's discovery once, now (tests, and
 // the first round of watchProviders).
@@ -213,6 +217,11 @@ func (s *issuer) fedStartHandler(w http.ResponseWriter, r *http.Request) {
 		s.errorPage(w, http.StatusBadRequest, "This sign-in form has expired or was not opened in this browser. Go back to the application and sign in again.")
 		return
 	}
+	if !s.fed.authReqsCharge(req) {
+		fedLogins.WithLabelValues(p.ID, "too_many").Inc()
+		s.errorPage(w, http.StatusTooManyRequests, "This sign-in has been started too many times. Go back to the application and sign in again.")
+		return
+	}
 	if !s.fed.ps.isUp(p.ID) {
 		fedLogins.WithLabelValues(p.ID, "unavailable").Inc()
 		s.errorPage(w, http.StatusServiceUnavailable, "That sign-in provider cannot be reached now. Go back and sign in another way.")
@@ -226,7 +235,10 @@ func (s *issuer) fedStartHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.now()
-	s.fed.starts.put(handle, fedStart{req: req, provider: p.ID, expires: now.Add(s.fed.ttl)}, now)
+	if !s.fed.starts.put(handle, fedStart{req: req, provider: p.ID, expires: now.Add(s.fed.ttl)}, now) {
+		s.errorPage(w, http.StatusServiceUnavailable, "Too many sign-ins are in progress. Try again in a few minutes.")
+		return
+	}
 	// SameSite=Lax: the callback is a top-level navigation from the
 	// provider's origin, and a Strict cookie would not come with it.
 	s.writeCookie(w, s.fedCookie(), handle, int(s.fed.ttl.Seconds()))
@@ -327,6 +339,7 @@ func (s *issuer) fedCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u = s.rereadRoles(ctx, p, who, u, sourceAddr(r))
+	u = boundByMode(p, u)
 	s.fedLoggedIn(w, r, st.req, ac.Value, ar, u, now)
 }
 
@@ -376,6 +389,22 @@ func (s *issuer) fedLoggedIn(w http.ResponseWriter, r *http.Request, req, csrf s
 	s.writeCookie(w, s.authzCookie(), "", -1)
 	// #nosec G710 -- target is a clients-file redirect URI (registeredRedirect) with code and state appended; TestAuthorizeRefusesWithoutRedirect and the federation tests hold it
 	http.Redirect(w, r, target, http.StatusSeeOther)
+}
+
+// boundByMode applies the provider's mode at every login, not only at the
+// account's creation (review F5): through a public or OAuth-only provider
+// a person holds observer or guest at most, and the token's assurance is
+// the provider's kind, whatever the row says.
+func boundByMode(p *fedProvider, u identity.User) identity.User {
+	if p.Kind != "oidc" {
+		u.Assurance = identity.AssuranceOAuth
+	} else if u.Assurance == "" {
+		u.Assurance = identity.AssuranceOIDC
+	}
+	if p.Public || p.Kind != "oidc" {
+		u.Roles = slices.DeleteFunc(slices.Clone(u.Roles), func(r string) bool { return r != "observer" && r != "guest" })
+	}
+	return u
 }
 
 // fedAsUser is a federated user in the shape the key step reads.

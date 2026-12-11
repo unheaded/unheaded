@@ -40,6 +40,7 @@ import (
 // Every call is an event. Limits: 1 MiB a body, 10 requests a second.
 
 const (
+	maxLimiterKeys   = 10000
 	maxSCIMBody      = 1 << 20
 	scimPerSecond    = 10
 	scimDefaultCount = 100
@@ -85,6 +86,16 @@ type window struct {
 func (l *scimLimiter) allow(provider string, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if len(l.w) >= maxLimiterKeys {
+		for k, w := range l.w {
+			if now.Sub(w.start) >= time.Second {
+				delete(l.w, k)
+			}
+		}
+		if len(l.w) >= maxLimiterKeys {
+			return false
+		}
+	}
 	w, ok := l.w[provider]
 	if !ok || now.Sub(w.start) >= time.Second || now.Before(w.start) {
 		w = &window{start: now}
@@ -138,36 +149,53 @@ func (s *issuer) scimHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	rest := strings.Trim(r.PathValue("rest"), "/")
 	c := &scimCall{p: p, op: r.Method + " " + strings.SplitN(rest, "/", 2)[0], src: sourceAddr(r)}
+	// Before the token is known, a caller is a stranger: refusals are
+	// counted, never written to the Well, and strangers have their own
+	// budget per source, so they cannot use up the provider's (review F2).
+	stranger := func(result string) { scimRequests.WithLabelValues(p.ID, c.op, result).Inc() }
 	if len(p.SCIM.AllowFrom) > 0 {
 		a, err := netip.ParseAddr(c.src)
 		allowed := err == nil && slices.ContainsFunc(p.SCIM.AllowFrom, func(pf netip.Prefix) bool { return pf.Contains(a.Unmap()) })
 		if !allowed {
-			s.scimAudit(c, "forbidden")
+			stranger("forbidden")
 			scimError(w, http.StatusForbidden, "", "this source may not use SCIM for this provider")
 			return
 		}
 	}
 	now := s.now()
-	if !s.fed.scimLimits.allow(p.ID, now) {
-		s.scimAudit(c, "rate_limited")
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	tok, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !found || tok == "" || len(tok) > 256 {
+		stranger("unauthorized")
+		w.Header().Set("WWW-Authenticate", `Bearer realm="scim"`)
+		scimError(w, http.StatusUnauthorized, "", "a valid SCIM token for this provider is required")
+		return
+	}
+	if !s.fed.scimStrangers.allow(p.ID+"\x00"+c.src, now) {
+		stranger("rate_limited")
 		w.Header().Set("Retry-After", "1")
 		scimError(w, http.StatusTooManyRequests, "", "at most 10 requests a second")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-	defer cancel()
 	st, err := s.fed.store.ProviderState(ctx, p.ID)
 	if err != nil {
-		s.scimAudit(c, "unavailable")
+		stranger("unavailable")
 		scimError(w, http.StatusServiceUnavailable, "", "the Well does not answer")
 		return
 	}
-	tok, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	sum := sha256.Sum256([]byte(tok))
-	if !found || tok == "" || len(st.TokenSHA256) != 32 || subtle.ConstantTimeCompare(sum[:], st.TokenSHA256) != 1 {
-		s.scimAudit(c, "unauthorized")
+	if len(st.TokenSHA256) != 32 || subtle.ConstantTimeCompare(sum[:], st.TokenSHA256) != 1 {
+		stranger("unauthorized")
 		w.Header().Set("WWW-Authenticate", `Bearer realm="scim"`)
 		scimError(w, http.StatusUnauthorized, "", "a valid SCIM token for this provider is required")
+		return
+	}
+	// The provider's own budget, charged only once it is known.
+	if !s.fed.scimLimits.allow(p.ID, now) {
+		s.scimAudit(c, "rate_limited")
+		w.Header().Set("Retry-After", "1")
+		scimError(w, http.StatusTooManyRequests, "", "at most 10 requests a second")
 		return
 	}
 	write := r.Method != http.MethodGet && r.Method != http.MethodHead

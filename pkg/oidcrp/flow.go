@@ -35,8 +35,11 @@ import (
 const (
 	// DefaultStateTTL is AUTH_FED_STATE_TTL's default.
 	DefaultStateTTL = 10 * time.Minute
-	maxStates       = 10000
-	maxTokenReply   = 64 << 10
+	// maxStates bounds the open logins; past it Begin refuses (ErrBusy),
+	// never dropping someone else's (review F1). The issuer caps a source
+	// before it gets here.
+	maxStates     = 30000
+	maxTokenReply = 64 << 10
 	// metadataTTL is how long a discovery document is kept.
 	metadataTTL = time.Hour
 )
@@ -48,6 +51,7 @@ var (
 	ErrDenied  = errors.New("oidcrp: the provider refused the login")
 	ErrIssResp = errors.New("oidcrp: the authorization response's iss is not the provider's")
 	ErrToken   = errors.New("oidcrp: the provider's token endpoint refused the code")
+	ErrBusy    = errors.New("oidcrp: too many logins in progress")
 )
 
 // ProviderConfig is one provider entry, as the host's providers file has
@@ -321,14 +325,8 @@ func (rp *RP) Begin(ctx context.Context, id string) (string, string, error) {
 		}
 	}
 	if len(rp.states) >= maxStates {
-		var oldest string
-		var at time.Time
-		for k, v := range rp.states {
-			if oldest == "" || v.expires.Before(at) {
-				oldest, at = k, v.expires
-			}
-		}
-		delete(rp.states, oldest)
+		rp.mu.Unlock()
+		return "", "", ErrBusy
 	}
 	rp.states[stateKey(handle)] = flowState{provider: id, state: state, nonce: nonce, verifier: verifier, expires: now.Add(rp.ttl)}
 	rp.mu.Unlock()

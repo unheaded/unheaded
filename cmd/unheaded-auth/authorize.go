@@ -16,6 +16,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"sync"
@@ -42,8 +43,15 @@ import (
 const (
 	// authReqTTL is how long an /authorize request waits for its login.
 	authReqTTL = 10 * time.Minute
-	// maxAuthReqs bounds the open requests; the oldest goes past it.
+	// maxAuthReqs bounds the open requests; past it new ones are refused,
+	// never old ones dropped (review F1).
 	maxAuthReqs = 10000
+	// maxAuthReqsPerSource bounds one source's open requests (an IPv6
+	// source is its /64), so one source cannot fill the table.
+	maxAuthReqsPerSource = 20
+	// maxStartsPerRequest bounds the provider sign-ins one authorization
+	// request may start.
+	maxStartsPerRequest = 3
 	// maxStateLen caps the front's state.
 	maxStateLen = 512
 	// maxPageForm caps the login page's form body.
@@ -70,6 +78,26 @@ type authReq struct {
 	challenge string
 	csrfHash  [32]byte
 	expires   time.Time
+	src       string // the source (sourceUnit) that opened it
+	starts    int    // provider sign-ins started from it
+}
+
+// errTooManyOpen: a source has too many sign-ins open, or the table is full.
+var errTooManyOpen = errors.New("too many sign-ins in progress")
+
+// sourceUnit is the unit a source is counted in: an IPv4 address, or an
+// IPv6 address's /64 (one host usually holds a whole /64).
+func sourceUnit(addr string) string {
+	a, err := netip.ParseAddr(addr)
+	if err != nil {
+		return addr
+	}
+	a = a.Unmap()
+	if a.Is6() {
+		p, _ := a.Prefix(64)
+		return p.String()
+	}
+	return a.String()
 }
 
 // authRequests holds the open requests by the SHA-256 of their id.
@@ -108,23 +136,34 @@ func (a *authRequests) open(r authReq, now time.Time) (string, string, error) {
 	r.expires = now.Add(authReqTTL)
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	mine := 0
 	for k, v := range a.m {
 		if now.After(v.expires) {
 			delete(a.m, k)
+			continue
+		}
+		if v.src == r.src {
+			mine++
 		}
 	}
-	if len(a.m) >= maxAuthReqs {
-		var oldest string
-		var at time.Time
-		for k, v := range a.m {
-			if oldest == "" || v.expires.Before(at) {
-				oldest, at = k, v.expires
-			}
-		}
-		delete(a.m, oldest)
+	if len(a.m) >= maxAuthReqs || mine >= maxAuthReqsPerSource {
+		return "", "", errTooManyOpen
 	}
 	a.m[hashKey(id)] = &r
 	return id, csrf, nil
+}
+
+// chargeStart counts one provider sign-in started from request id; false
+// past maxStartsPerRequest.
+func (a *authRequests) chargeStart(id string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	v, ok := a.m[hashKey(id)]
+	if !ok || v.starts >= maxStartsPerRequest {
+		return false
+	}
+	v.starts++
+	return true
 }
 
 // check finds an open request whose CSRF token is csrf. It is not spent.
@@ -230,7 +269,13 @@ func (s *issuer) authorize(w http.ResponseWriter, r *http.Request) {
 	case !ok3 || !ok4 || method != "S256" || !validChallenge(chal):
 		refuse("The request needs a PKCE challenge with method S256.")
 	default:
-		id, csrf, err := s.authReqs.open(authReq{client: cid, redirect: redirect, state: state, challenge: chal}, s.now())
+		id, csrf, err := s.authReqs.open(authReq{client: cid, redirect: redirect, state: state, challenge: chal, src: sourceUnit(sourceAddr(r))}, s.now())
+		if errors.Is(err, errTooManyOpen) {
+			authorizeTotal.WithLabelValues("too_many").Inc()
+			w.Header().Set("Retry-After", "60")
+			s.errorPage(w, http.StatusTooManyRequests, "Too many sign-ins are in progress from here. Finish one, or try again in a few minutes.")
+			return
+		}
 		if err != nil {
 			s.errorPage(w, http.StatusInternalServerError, "The sign-in service could not start this request.")
 			return

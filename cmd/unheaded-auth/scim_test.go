@@ -378,8 +378,10 @@ func TestSCIMNeverLogsTokenAndAuditsEveryCall(t *testing.T) {
 			}
 		}
 	}
-	if scim != 4 {
-		t.Fatalf("%d scim events for 4 calls", scim)
+	// The wrong token's call is a stranger's: counted, never written to
+	// the Well (review F2).
+	if scim != 3 {
+		t.Fatalf("%d scim events for 3 authenticated calls", scim)
 	}
 	if strings.Contains(buf.String(), r.token) || strings.Contains(buf.String(), "a-wrong-token") {
 		t.Fatal("a SCIM token is in the log")

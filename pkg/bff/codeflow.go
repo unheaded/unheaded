@@ -49,15 +49,20 @@ const (
 	loginCookieBase = "unheaded_login_"
 	loginStateTTL   = 10 * time.Minute
 	maxLoginStates  = 10000
-	maxReturnPath   = 2048
-	maxDiscovery    = 64 << 10
-	maxTokenReply   = 64 << 10
+	// maxLoginStatesPerClient bounds one client address's open logins;
+	// past either bound /auth/start refuses, never dropping another
+	// browser's (review F1).
+	maxLoginStatesPerClient = 20
+	maxReturnPath           = 2048
+	maxDiscovery            = 64 << 10
+	maxTokenReply           = 64 << 10
 )
 
 // loginState is one browser's way out to the issuer, kept here; the
 // browser's cookie holds only a random handle to it.
 type loginState struct {
 	state, verifier, ret string
+	client               string
 	expires              time.Time
 }
 
@@ -73,25 +78,24 @@ func handleKey(h string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (ls *loginStates) put(handle string, s loginState, now time.Time) {
+func (ls *loginStates) put(handle string, s loginState, now time.Time) bool {
 	ls.mu.Lock()
 	defer ls.mu.Unlock()
+	mine := 0
 	for k, v := range ls.m {
 		if now.After(v.expires) {
 			delete(ls.m, k)
+			continue
+		}
+		if v.client == s.client {
+			mine++
 		}
 	}
-	if len(ls.m) >= maxLoginStates {
-		var oldest string
-		var at time.Time
-		for k, v := range ls.m {
-			if oldest == "" || v.expires.Before(at) {
-				oldest, at = k, v.expires
-			}
-		}
-		delete(ls.m, oldest)
+	if len(ls.m) >= maxLoginStates || mine >= maxLoginStatesPerClient {
+		return false
 	}
 	ls.m[handleKey(handle)] = s
+	return true
 }
 
 // take removes and returns the state for handle: one use, whatever the
@@ -229,7 +233,11 @@ func (b *BFF) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := b.now()
-	b.states.put(handle, loginState{state: state, verifier: verifier, ret: safeReturn(r.URL.Query().Get("return")), expires: now.Add(loginStateTTL)}, now)
+	if !b.states.put(handle, loginState{state: state, verifier: verifier, ret: safeReturn(r.URL.Query().Get("return")), client: clientAddr(r), expires: now.Add(loginStateTTL)}, now) {
+		w.Header().Set("Retry-After", "60")
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too_many_logins_in_progress"})
+		return
+	}
 	sum := sha256.Sum256([]byte(verifier))
 	q := url.Values{
 		"response_type":         {"code"},

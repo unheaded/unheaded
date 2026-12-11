@@ -14,6 +14,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -173,8 +174,14 @@ func (ts *tickets) take(t string, now time.Time) (ticket, error) {
 	return *v, nil
 }
 
-// needsKey reports whether u's roles ask for a security key.
+// needsKey reports whether u's roles ask for a security key. A federated
+// admin always needs one, whatever AUTH_MFA_ROLES says: ADR-158, admin is
+// never granted by a mapping alone (review F4). AUTH_MFA_ROLES=none still
+// lets a local admin in without a key (the lockout recovery).
 func (s *issuer) needsKey(u user) bool {
+	if isFederatedName(u.name) && slices.Contains(u.roles, "admin") {
+		return true
+	}
 	for _, r := range u.roles {
 		for _, m := range s.cfg.MFARoles {
 			if r == m {

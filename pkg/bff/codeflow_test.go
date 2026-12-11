@@ -370,3 +370,23 @@ func TestCodeFlowFromEnv(t *testing.T) {
 		t.Fatal("code mode without a readable service key started")
 	}
 }
+
+// Review F1: one client cannot evict another browser's login in progress.
+func TestCodeFlowStartFloodSparesOthers(t *testing.T) {
+	a := newCodeApp(t, nil)
+	a.is.AddUser(t, "dev", "operator")
+	a.cf.LogIn("dev")
+	ck, authz := a.start("/") // the victim, from the default test address
+	refused := 0
+	for i := 0; i < 100; i++ {
+		if rec := a.do("GET", "/auth/start?return=/", "", fromAddr("203.0.113.9:1234")); rec.Code == http.StatusTooManyRequests {
+			refused++
+		}
+	}
+	if refused == 0 {
+		t.Fatal("100 starts from one client: none refused")
+	}
+	if rec := a.callback(a.atIssuer(authz), ck); rec.Code != http.StatusSeeOther {
+		t.Fatalf("the victim's callback after the flood = %d", rec.Code)
+	}
+}

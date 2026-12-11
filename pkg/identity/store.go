@@ -701,6 +701,53 @@ func (c *Cached) Lookup(ctx context.Context, provider, subject string) (User, er
 	return c.answer(Name(provider, subject), u, err)
 }
 
+// change applies f to the cached entry of user id, if there is one: the
+// cache follows this process's own writes, so a person disabled here is
+// never served as active from it when the Well stops answering (review
+// F3). A write by another process (a host command) reaches the cache when
+// the Well next answers, or when the entry ages out.
+func (c *Cached) change(id int64, f func(*User)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for k, e := range c.m {
+		if e.u.ID == id {
+			f(&e.u)
+			c.m[k] = e
+		}
+	}
+}
+
+// Disable implements Store, and marks the cached entry disabled.
+func (c *Cached) Disable(ctx context.Context, id int64, at time.Time) error {
+	if err := c.Store.Disable(ctx, id, at); err != nil {
+		return err
+	}
+	c.change(id, func(u *User) { u.Status = StatusDisabled })
+	return nil
+}
+
+// Enable implements Store, and marks the cached entry active.
+func (c *Cached) Enable(ctx context.Context, id int64) error {
+	if err := c.Store.Enable(ctx, id); err != nil {
+		return err
+	}
+	c.change(id, func(u *User) { u.Status = StatusActive })
+	return nil
+}
+
+// SetRoles implements Store, and updates the cached entry's roles.
+func (c *Cached) SetRoles(ctx context.Context, id int64, roles []string) error {
+	if err := c.Store.SetRoles(ctx, id, roles); err != nil {
+		return err
+	}
+	r, err := checkRoles(roles, false)
+	if err != nil {
+		r = nil
+	}
+	c.change(id, func(u *User) { u.Roles = r })
+	return nil
+}
+
 // ByName implements Store, with the cache behind it.
 func (c *Cached) ByName(ctx context.Context, name string) (User, error) {
 	u, err := c.Store.ByName(ctx, name)
