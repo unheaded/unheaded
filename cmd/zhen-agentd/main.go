@@ -255,11 +255,15 @@ func main() {
 			execSnaps = pgstore.New(edb).RequireWriter(ExecRole)
 		}
 	}
+	var revAPI *revertAPI
 	if x, err := buildExecutor(xf, execQueue, rootAbs, pool.store, execSnaps, *actionStore, aud.auditor, xlog); err != nil {
 		fatal("confirm-execute: %v", err)
 	} else if x != nil {
 		xlog.Warn("executor: on", "root", rootAbs, "approver_key", xf.key, "max_age", xf.maxAge.String())
 		go func() { defer close(executorDone); x.run(execCtx) }()
+		if revAPI, err = buildRevertAPI(x, execSnaps); err != nil {
+			fatal("confirm-execute: %v", err)
+		}
 	} else {
 		close(executorDone)
 	}
@@ -341,6 +345,9 @@ func main() {
 	mux.Handle("/api/v1/models", instrument("/api/v1/models", http.HandlerFunc(srv.handleModels)))
 	mux.Handle("/api/v1/whoami", instrument("/api/v1/whoami", http.HandlerFunc(srv.handleWhoami)))
 	srv.registerScheduler(mux)
+	if revAPI != nil {
+		revAPI.register(mux, instrument)
+	}
 
 	schedCtx, stopSched := context.WithCancel(context.Background())
 	defer stopSched()

@@ -654,7 +654,9 @@ func (p WotanClientPublisher) Publish(ctx context.Context, topic string, payload
 
 // confirmActions are the audit_events actions of the approval path.
 var confirmActions = map[string]bool{"confirm_issue": true, "confirm_approve": true, "confirm_deny": true, "confirm_expire": true,
-	"exec_refused": true, "exec_lapsed": true, "exec_claimed": true, "exec_executed": true, "exec_failed": true}
+	"exec_refused": true, "exec_lapsed": true, "exec_claimed": true, "exec_executed": true, "exec_failed": true,
+	// A revert through the API (ADR-157 section 3): a person with a key.
+	"api_revert_refused": true, "api_revert_executed": true, "api_revert_failed": true}
 
 // confirmEvent maps a ConfirmRecord to an audit event: the model issues,
 // a human approves or denies, the system expires.
@@ -695,6 +697,16 @@ func confirmEvent(source, backend string, r ConfirmRecord) *audit.AuditEvent {
 	case "exec_failed":
 		actor = &audit.Actor{ID: "zhen-agentd", Type: "system"}
 		outcome, severity = audit.OutcomeFailure, audit.SeverityWarning
+	// The API revert names the person the front vouched for and the key.
+	case "api_revert_refused":
+		actor = &audit.Actor{ID: truncateUTF8Plain(r.DecidedBy, 160), Type: "human"}
+		outcome, severity = audit.OutcomeFailure, audit.SeverityWarning
+	case "api_revert_executed":
+		actor = &audit.Actor{ID: truncateUTF8Plain(r.DecidedBy, 160), Type: "human"}
+		outcome = audit.OutcomeSuccess
+	case "api_revert_failed":
+		actor = &audit.Actor{ID: truncateUTF8Plain(r.DecidedBy, 160), Type: "human"}
+		outcome, severity = audit.OutcomeFailure, audit.SeverityWarning
 	}
 	if actor.ID == "" {
 		actor.ID = "unknown"
@@ -715,7 +727,7 @@ func confirmDetails(r ConfirmRecord) map[string]any {
 		"queue_id":    truncateUTF8Plain(r.QueueID, 16),
 		"call_sha256": truncateUTF8Plain(r.CallSHA256, 64),
 	}
-	if !strings.HasPrefix(r.Action, "exec_") {
+	if !strings.HasPrefix(r.Action, "exec_") && !strings.HasPrefix(r.Action, "api_revert_") {
 		return d
 	}
 	d["approved_by"] = truncateUTF8Plain(r.DecidedBy, 160)
