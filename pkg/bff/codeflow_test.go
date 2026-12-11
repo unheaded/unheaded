@@ -339,3 +339,32 @@ func TestCodeFlowLogsNoSecrets(t *testing.T) {
 		t.Fatal("a verifier in a URL")
 	}
 }
+
+// The four fronts build their Config with ConfigFromEnv: in code mode it
+// reads the redirect URI and this front's service key from the environment.
+func TestCodeFlowFromEnv(t *testing.T) {
+	fx := authtest.New(t, "unheaded-auth", svc)
+	is := bfftest.NewIssuer(t, "unheaded", svc)
+	cf := is.EnableCodeFlow(t, fx.Trust, svc)
+	is.AddUser(t, "dev", "operator")
+	cf.LogIn("dev")
+	t.Setenv("AUTH_ISSUER_URL", is.URL)
+	t.Setenv("AUTH_BFF_FLOW", "code")
+	t.Setenv("AUTH_BFF_REDIRECT_URI", frontCB)
+	t.Setenv("AUTH_KEY_FILE", fx.Config(svc).KeyFile)
+	b, err := bff.New(bff.ConfigFromEnv(svc))
+	if err != nil {
+		t.Fatalf("code mode from the environment: %v", err)
+	}
+	t.Cleanup(b.Close)
+	rec := httptest.NewRecorder()
+	b.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/auth/start?return=/x", nil))
+	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), is.URL+"/authorize?") {
+		t.Fatalf("/auth/start = %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+	t.Setenv("AUTH_KEY_FILE", t.TempDir()+"/missing.key")
+	if b2, err := bff.New(bff.ConfigFromEnv(svc)); err == nil {
+		b2.Close()
+		t.Fatal("code mode without a readable service key started")
+	}
+}
