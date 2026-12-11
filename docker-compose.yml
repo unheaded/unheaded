@@ -1091,7 +1091,17 @@ services:
       WELL_DB: "unheaded_ops"
       WELL_SSLMODE: "${WELL_SSLMODE:-require}"   # pg_hba accepts TLS only (ERDA 4.2); verify-full needs the CA below
       WELL_MAX_OPEN_CONNS: "${DASHBOARD_WELL_MAX_OPEN_CONNS:-7}"   # this pool's share of max_connections (THE_WELL_OPERATIONS.md)
-      WELL_SSLROOTCERT: "${WELL_SSLROOTCERT:-}"   # /etc/unheaded/well-tls/ca.crt, mounted below
+      # The CA mounted below is the default: the session store checks the
+      # Well's certificate (verify-full), and with it lib/pq's require on the
+      # other pools checks the CA as well.
+      WELL_SSLROOTCERT: "${WELL_SSLROOTCERT:-/etc/unheaded/well-tls/ca.crt}"
+      # Sessions in the Well (ADR-114 N5, wiki/Service-Auth.md): off while
+      # AUTH_SESSION_STORE is unset or empty. The front logs in as its own role
+      # (migration 055) with BFF_DASHBOARD_BACKEND_PASSWORD. Limits (AUTH_SESSION_IDLE and the
+      # rest) are not passed: set while the store is off, they stop the front.
+      AUTH_SESSION_STORE: "${AUTH_SESSION_STORE:-}"
+      AUTH_SESSION_WELL_PASSWORD: "${BFF_DASHBOARD_BACKEND_PASSWORD:-}"
+      AUTH_SESSION_WELL_SSLMODE: "${AUTH_SESSION_WELL_SSLMODE:-verify-full}"
       # The compliance page reads The Well, not the fallback files (FND-007,
       # A-27): unheaded_ops as ops_reader and unheaded_config as config_reader,
       # the read-only roles of migrations 013/014/025. The users are the
@@ -1206,7 +1216,17 @@ services:
       WELL_ZHEN_DB: "unheaded_zhen"   # Zhen's runs, read only while the module is on (ADR-149)
       WELL_SSLMODE: "${WELL_SSLMODE:-require}"   # pg_hba accepts TLS only (ERDA 4.2); verify-full needs the CA below
       WELL_MAX_OPEN_CONNS: "${KANBAN_WELL_MAX_OPEN_CONNS:-7}"   # this pool's share of max_connections (THE_WELL_OPERATIONS.md)
-      WELL_SSLROOTCERT: "${WELL_SSLROOTCERT:-}"   # /etc/unheaded/well-tls/ca.crt, mounted below
+      # The CA mounted below is the default: the session store checks the
+      # Well's certificate (verify-full), and with it lib/pq's require on the
+      # other pools checks the CA as well.
+      WELL_SSLROOTCERT: "${WELL_SSLROOTCERT:-/etc/unheaded/well-tls/ca.crt}"
+      # Sessions in the Well (ADR-114 N5, wiki/Service-Auth.md): off while
+      # AUTH_SESSION_STORE is unset or empty. The front logs in as its own role
+      # (migration 055) with BFF_KANBAN_APP_PASSWORD. Limits (AUTH_SESSION_IDLE and the
+      # rest) are not passed: set while the store is off, they stop the front.
+      AUTH_SESSION_STORE: "${AUTH_SESSION_STORE:-}"
+      AUTH_SESSION_WELL_PASSWORD: "${BFF_KANBAN_APP_PASSWORD:-}"
+      AUTH_SESSION_WELL_SSLMODE: "${AUTH_SESSION_WELL_SSLMODE:-verify-full}"
     volumes:
       - ./configs/certs/dev/kanban-app:/etc/unheaded/tls:ro   # Phase 8: this service's cert, key and the CA
       - ${WELL_TLS_DIR:-/etc/unheaded/well-tls}/ca.crt:/etc/unheaded/well-tls/ca.crt:ro   # The Well's CA, the certificate only
