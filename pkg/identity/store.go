@@ -86,11 +86,24 @@ type User struct {
 	Public      bool
 	ExternalID  string
 	Roles       []string
+	Keys        []Key
 	CreatedAt   time.Time
 	LastLoginAt time.Time
 	// FromCache is set when the Well did not answer and this is the last
 	// answer it gave, less than an hour old.
 	FromCache bool
+}
+
+// Key is one of a federated user's security keys (ADR-157). The counter
+// is not kept here: the issuer keeps every key's counter in its state
+// directory.
+type Key struct {
+	CredID     []byte
+	COSEKey    []byte
+	Alg        int
+	UVRequired bool
+	Name       string
+	Added      time.Time
 }
 
 // NewUser is a user to create.
@@ -129,6 +142,18 @@ type Store interface {
 	CountCreatedSince(ctx context.Context, provider string, since time.Time) (int, error)
 	CountUsers(ctx context.Context, provider string) (int, error)
 	AppendEvent(ctx context.Context, e Event) error
+	// AddKey enrols a security key; a credential id belongs to one user.
+	AddKey(ctx context.Context, id int64, k Key) error
+}
+
+// maxKeys matches the issuer's limit for a local user.
+const maxKeys = 8
+
+func checkKey(k Key) error {
+	if len(k.CredID) < 16 || len(k.CredID) > 1023 || len(k.COSEKey) < 32 || len(k.COSEKey) > 1024 || (k.Alg != -7 && k.Alg != -8) || k.Name == "" || len(k.Name) > 64 {
+		return fmt.Errorf("%w: key", ErrInvalid)
+	}
+	return nil
 }
 
 // checkNew applies the schema's rules before a write, so the memory store
@@ -200,7 +225,36 @@ func NewMemStore(now func() time.Time) *MemStore {
 func cloneUser(u *User) User {
 	c := *u
 	c.Roles = slices.Clone(u.Roles)
+	c.Keys = slices.Clone(u.Keys)
 	return c
+}
+
+// AddKey implements Store.
+func (m *MemStore) AddKey(_ context.Context, id int64, k Key) error {
+	if err := checkKey(k); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	u, ok := m.users[id]
+	if !ok {
+		return ErrNotFound
+	}
+	for _, o := range m.users {
+		for _, ok := range o.Keys {
+			if string(ok.CredID) == string(k.CredID) || (o.ID == id && ok.Name == k.Name) {
+				return ErrExists
+			}
+		}
+	}
+	if len(u.Keys) >= maxKeys {
+		return fmt.Errorf("%w: eight keys already", ErrInvalid)
+	}
+	if k.Added.IsZero() {
+		k.Added = m.now()
+	}
+	u.Keys = append(u.Keys, k)
+	return nil
 }
 
 // Lookup implements Store.
@@ -404,6 +458,7 @@ func (c *Cached) recall(name string) (User, bool) {
 	}
 	u := e.u
 	u.Roles = slices.Clone(u.Roles)
+	u.Keys = slices.Clone(u.Keys)
 	u.FromCache = true
 	return u, true
 }

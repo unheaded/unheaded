@@ -90,7 +90,7 @@ H32="'\\x$(printf 'ab%.0s' $(seq 1 32))'"
 	pass "bootstrap recorded 068 in postgres" || fail "068 not in postgres's ledger"
 [[ "$(sc "SELECT count(*) FROM well_schema_migrations WHERE filename = '069_config_identity.sql'")" == 1 ]] &&
 	pass "bootstrap recorded 069 in unheaded_config" || fail "069 not in unheaded_config's ledger"
-for t in users user_roles provider_state events; do
+for t in users user_roles user_keys provider_state events; do
 	[[ "$(sc "SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'identity.$t'::regclass")" == identity_owner ]] &&
 		pass "identity.$t owned by identity_owner" || fail "identity.$t owner"
 done
@@ -109,6 +109,13 @@ ok "identity_svc enables a user" id "UPDATE identity.users SET status = 'active'
 ok "identity_svc sets provider state" id "INSERT INTO identity.provider_state (provider, scim_token_sha256) VALUES ('acme', $H32)"
 refused "disabled without disabled_at" id "UPDATE identity.users SET status = 'disabled' WHERE id = $U1"
 [[ "$(id "SELECT name FROM identity.users WHERE id = $U1")" == acme:00u1 ]] && pass "identity_svc reads users" || fail "read users"
+
+H16="'\\x$(printf 'cd%.0s' $(seq 1 16))'"
+H40="'\\x$(printf 'ef%.0s' $(seq 1 40))'"
+ok "identity_svc adds a key" id "INSERT INTO identity.user_keys (user_id, cred_id, cose_key, alg, name) VALUES ($U1, $H16, $H40, -7, 'k1')"
+refused "the same credential for another user" id "INSERT INTO identity.user_keys (user_id, cred_id, cose_key, alg, name) VALUES ($U1, $H16, $H40, -8, 'k2')"
+refused "an RS256 key" id "INSERT INTO identity.user_keys (user_id, cred_id, cose_key, alg, name) VALUES ($U1, '\\x$(printf '11%.0s' $(seq 1 16))', $H40, -257, 'k3')"
+refused "identity_svc changes a key" id "UPDATE identity.user_keys SET alg = -8"
 
 # 3. Append-only events; no deletes of users.
 refused "identity_svc UPDATE an event" id "UPDATE identity.events SET reason = 'x'"

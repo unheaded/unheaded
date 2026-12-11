@@ -97,6 +97,30 @@ func runStoreSuite(t *testing.T, s Store) {
 		}
 	}
 
+	// Keys.
+	k1 := Key{CredID: []byte("credential-id-0001"), COSEKey: make([]byte, 77), Alg: -7, Name: "k1"}
+	if err := s.AddKey(ctx, u.ID, k1); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Lookup(ctx, "acme", "00u1"); len(got.Keys) != 1 || got.Keys[0].Name != "k1" || got.Keys[0].Alg != -7 || string(got.Keys[0].CredID) != "credential-id-0001" {
+		t.Fatalf("keys after AddKey: %+v", got.Keys)
+	}
+	if err := s.AddKey(ctx, other.ID, k1); !errors.Is(err, ErrExists) {
+		t.Fatalf("another user's credential: %v", err)
+	}
+	if err := s.AddKey(ctx, u.ID, Key{CredID: []byte("credential-id-0002"), COSEKey: make([]byte, 77), Alg: -257, Name: "k2"}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("an RS256 key: %v", err)
+	}
+	for i := 2; i <= 8; i++ {
+		k := Key{CredID: []byte("credential-id-000" + string(rune('0'+i))), COSEKey: make([]byte, 77), Alg: -8, Name: "k" + string(rune('0'+i))}
+		if err := s.AddKey(ctx, u.ID, k); err != nil {
+			t.Fatalf("key %d: %v", i, err)
+		}
+	}
+	if err := s.AddKey(ctx, u.ID, Key{CredID: []byte("credential-id-0099"), COSEKey: make([]byte, 77), Alg: -8, Name: "k9"}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a ninth key: %v", err)
+	}
+
 	// Counts.
 	if n, err := s.CountUsers(ctx, "acme"); err != nil || n != 1 {
 		t.Fatalf("CountUsers(acme) = %d %v", n, err)

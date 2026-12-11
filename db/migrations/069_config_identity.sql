@@ -16,6 +16,10 @@
 --   user_roles        the Kingdom roles of a user. A public or OAuth-only
 --                     user may hold observer or guest only (ADR-158 2a):
 --                     a trigger refuses more, whoever asks.
+--   user_keys         a federated admin's security keys (ADR-157): the
+--                     credential and its algorithm, never a counter (the
+--                     counters stay in the issuer's state directory). A
+--                     credential id belongs to one user only.
 --   provider_state    one row per provider: the SCIM token's SHA-256 and the
 --                     pause of its writes (Phase 6).
 --   events            append-only: what happened, to whom (a SHA-256 of the
@@ -53,6 +57,17 @@ CREATE TABLE IF NOT EXISTS identity.user_roles (
     user_id bigint NOT NULL REFERENCES identity.users(id) ON DELETE CASCADE,
     role    text   NOT NULL CHECK (role IN ('admin', 'operator', 'viewer', 'observer', 'guest')),
     PRIMARY KEY (user_id, role)
+);
+
+CREATE TABLE IF NOT EXISTS identity.user_keys (
+    user_id     bigint      NOT NULL REFERENCES identity.users(id) ON DELETE CASCADE,
+    cred_id     bytea       NOT NULL UNIQUE CHECK (octet_length(cred_id) BETWEEN 16 AND 1023),
+    cose_key    bytea       NOT NULL CHECK (octet_length(cose_key) BETWEEN 32 AND 1024),
+    alg         integer     NOT NULL CHECK (alg IN (-7, -8)),
+    uv_required boolean     NOT NULL DEFAULT false,
+    name        text        NOT NULL CHECK (char_length(name) BETWEEN 1 AND 64),
+    added_at    timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, name)
 );
 
 CREATE TABLE IF NOT EXISTS identity.provider_state (
@@ -141,6 +156,7 @@ CREATE TRIGGER events_no_truncate
 
 ALTER TABLE identity.users OWNER TO identity_owner;
 ALTER TABLE identity.user_roles OWNER TO identity_owner;
+ALTER TABLE identity.user_keys OWNER TO identity_owner;
 ALTER TABLE identity.provider_state OWNER TO identity_owner;
 ALTER TABLE identity.events OWNER TO identity_owner;
 ALTER FUNCTION identity.user_roles_bounded() OWNER TO identity_owner;
@@ -154,5 +170,6 @@ REVOKE ALL ON FUNCTION identity.events_append_only() FROM PUBLIC;
 GRANT USAGE ON SCHEMA identity TO identity_svc;
 GRANT SELECT, INSERT, UPDATE ON identity.users TO identity_svc;
 GRANT SELECT, INSERT, DELETE ON identity.user_roles TO identity_svc;
+GRANT SELECT, INSERT, DELETE ON identity.user_keys TO identity_svc;
 GRANT SELECT, INSERT, UPDATE ON identity.provider_state TO identity_svc;
 GRANT SELECT, INSERT ON identity.events TO identity_svc;

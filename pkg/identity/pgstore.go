@@ -71,14 +71,61 @@ func scanUser(row interface{ Scan(...any) error }) (User, error) {
 	return u, nil
 }
 
+// withKeys fills u.Keys.
+func (w *WellStore) withKeys(ctx context.Context, u User, err error) (User, error) {
+	if err != nil {
+		return u, err
+	}
+	rows, err := w.db.QueryContext(ctx, `SELECT cred_id, cose_key, alg, uv_required, name, added_at FROM identity.user_keys WHERE user_id = $1 ORDER BY added_at, name`, u.ID)
+	if err != nil {
+		return User{}, classify(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k Key
+		if err := rows.Scan(&k.CredID, &k.COSEKey, &k.Alg, &k.UVRequired, &k.Name, &k.Added); err != nil {
+			return User{}, classify(err)
+		}
+		u.Keys = append(u.Keys, k)
+	}
+	return u, classify(rows.Err())
+}
+
+// AddKey implements Store.
+func (w *WellStore) AddKey(ctx context.Context, id int64, k Key) error {
+	if err := checkKey(k); err != nil {
+		return err
+	}
+	tx, err := w.db.BeginTx(ctx, nil)
+	if err != nil {
+		return classify(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var n int
+	// The user's row is locked so two enrolments cannot pass eight together.
+	if err := tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM identity.user_keys WHERE user_id = $1) FROM identity.users WHERE id = $1 FOR UPDATE`, id).Scan(&n); err != nil {
+		return classify(err)
+	}
+	if n >= maxKeys {
+		return fmt.Errorf("%w: eight keys already", ErrInvalid)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO identity.user_keys (user_id, cred_id, cose_key, alg, uv_required, name) VALUES ($1, $2, $3, $4, $5, $6)`,
+		id, k.CredID, k.COSEKey, k.Alg, k.UVRequired, k.Name); err != nil {
+		return classify(err)
+	}
+	return classify(tx.Commit())
+}
+
 // Lookup implements Store.
 func (w *WellStore) Lookup(ctx context.Context, provider, subject string) (User, error) {
-	return scanUser(w.db.QueryRowContext(ctx, `SELECT `+userCols+` FROM identity.users u WHERE u.provider = $1 AND u.subject = $2`, provider, subject))
+	u, err := scanUser(w.db.QueryRowContext(ctx, `SELECT `+userCols+` FROM identity.users u WHERE u.provider = $1 AND u.subject = $2`, provider, subject))
+	return w.withKeys(ctx, u, err)
 }
 
 // ByName implements Store.
 func (w *WellStore) ByName(ctx context.Context, name string) (User, error) {
-	return scanUser(w.db.QueryRowContext(ctx, `SELECT `+userCols+` FROM identity.users u WHERE u.name = $1`, name))
+	u, err := scanUser(w.db.QueryRowContext(ctx, `SELECT `+userCols+` FROM identity.users u WHERE u.name = $1`, name))
+	return w.withKeys(ctx, u, err)
 }
 
 // List implements Store.
