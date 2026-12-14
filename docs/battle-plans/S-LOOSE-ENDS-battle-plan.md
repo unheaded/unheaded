@@ -135,14 +135,14 @@ For each row: run the evidence command, then add one dated sentence to the ADR's
 **Goal**: `cmd/ebpf-collector` pins `serde_json` 1.0.157 or the newest release past its cooldown.
 **Prerequisite**: P0, and the date is 2026-12-14 or later. Earlier → the whole phase waits; it is not `[STUCK]` · **Time**: 40 min
 
-- [ ] **Step 39** [B] ~30s: `date -u +%F` → on or after `2026-12-14`. Not yet → skip to Phase 3 and say so in the hand-off.
-- [ ] **Step 40** [B] ~2m: `cd /home/govan/tmp/unheaded/cmd/ebpf-collector && grep -n -A1 'name = "serde_json"' Cargo.lock && cargo update -p serde_json --precise 1.0.157 2>&1 | tail -3 && git diff --stat Cargo.lock`
-- [ ] **Step 41** [V] ~1m: only `serde_json` (and at most its own direct dependencies) moved in `Cargo.lock`; no new package name. A new name → `git checkout -- Cargo.lock`, `[STUCK]` with the name (a new dependency is Stevie's).
-- [ ] **Step 42** [B] ~8m: `cargo build --release --locked 2>&1 | tail -2 && cargo test --locked 2>&1 | tail -3`
-- [ ] **Step 43** [B] ~5m: `cd /home/govan/tmp/unheaded && PATH=$PATH:/var/tmp/unheaded-sprint/civenv/bin scripts/generate-sbom.sh 2>&1 | tail -2; for g in check-cargo-locked check-dependency-baseline check-sbom-trend check-tool-freshness; do scripts/$g.sh >/dev/null 2>&1 && echo "ok $g" || echo "RED $g"; done`
-- [ ] **Step 44** [V] ~1m: build and tests ok; four `ok`. `go run ./cmd/vulnmatch --help 2>&1 | head -3` then run it as its help says against `/var/lib/unheaded/threat-feeds/osv`: the `serde_json` advisory is gone.
-- [ ] **Step 45** [C] ~2m: Commit `Cargo.lock` and the regenerated `sbom/` files (`build(deps): serde_json 1.0.157 in ebpf-collector (ask 39)`).
-- [ ] **Step 46** [V]: **PHASE 2 EXIT GATE**: Step 44 holds. The collector on west and east keeps running the old build until its next planned install; say so in the hand-off.
+- [x] **Step 39** [B] ~30s: `date -u +%F` → on or after `2026-12-14`. Not yet → skip to Phase 3 and say so in the hand-off.
+- [x] **Step 40** [B] ~2m: `cd /home/govan/tmp/unheaded/cmd/ebpf-collector && grep -n -A1 'name = "serde_json"' Cargo.lock && cargo update -p serde_json --precise 1.0.157 2>&1 | tail -3 && git diff --stat Cargo.lock`
+- [x] **Step 41** [V] ~1m: only `serde_json` (and at most its own direct dependencies) moved in `Cargo.lock`; no new package name. A new name → `git checkout -- Cargo.lock`, `[STUCK]` with the name (a new dependency is Stevie's).
+- [x] **Step 42** [B] ~8m: `cargo build --release --locked 2>&1 | tail -2 && cargo test --locked 2>&1 | tail -3`
+- [x] **Step 43** [B] ~5m: `cd /home/govan/tmp/unheaded && PATH=$PATH:/var/tmp/unheaded-sprint/civenv/bin scripts/generate-sbom.sh 2>&1 | tail -2; for g in check-cargo-locked check-dependency-baseline check-sbom-trend check-tool-freshness; do scripts/$g.sh >/dev/null 2>&1 && echo "ok $g" || echo "RED $g"; done`
+- [x] **Step 44** [V] ~1m: build and tests ok; four `ok`. `go run ./cmd/vulnmatch --help 2>&1 | head -3` then run it as its help says against `/var/lib/unheaded/threat-feeds/osv`: the `serde_json` advisory is gone.
+- [x] **Step 45** [C] ~2m: Commit `Cargo.lock` and the regenerated `sbom/` files (`build(deps): serde_json 1.0.157 in ebpf-collector (ask 39)`).
+- [x] **Step 46** [V]: **PHASE 2 EXIT GATE**: Step 44 holds. The collector on west and east keeps running the old build until its next planned install; say so in the hand-off.
 
 ## PHASE 3: SESSIONS IN THE WELL, LIVE (Steps 47-74)
 
@@ -242,6 +242,8 @@ For each row: run the evidence command, then add one dated sentence to the ADR's
 - [x] **Step 110** [W] ~10m: `docs/battle-plans/SPRINT-SERIES-2026-12-10.md`: the two rows under "Already written": re-verified on the date, with the two files.
 - [x] **Step 111** [B][V] ~2m: Doc gates (Step 15) → pass. Commit.
 - [x] **Step 112** [V]: **PHASE 5 EXIT GATE**: two re-verification files, each with its table and its "For the sitting"; no live change was made (`$S/wg-preflight.txt` and `$S/lw2-preflight.txt` hold only reads).
+
+**Amendment at execution (2026-12-14):** done, `a43f4800e`. Six lock files pinned `serde_json` 1.0.154, not one (the collector's, its `ebpf-programs`, `upc-bootctl`, `heimdall-bpf`, `zhend`, `ebpf`); `vulnmatch` names one path per finding, so bumping only the collector moved the finding to the next file and grew the SBOM's Rust count by one (two versions of one crate). All six pin 1.0.157: only `serde_json`'s lines moved, no new name, the count stays 317, and no `serde_json` finding is left. `THIRD_PARTY.md` follows. Step 43's `check-tool-freshness` was red before this phase and stays red: oxlint, buf, hadolint and trivy each have a release past the 7-day cooldown (a pin bump of its own). The collectors on west and east run the old build until their next planned install.
 
 ## PHASE 6: CLOSE (Steps 113-124)
 
