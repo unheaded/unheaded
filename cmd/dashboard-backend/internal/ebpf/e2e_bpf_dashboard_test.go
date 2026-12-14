@@ -129,6 +129,25 @@ func waitForBroadcasts(c *wsBroadcastCollector, n int, timeout time.Duration) {
 	}
 }
 
+// waitForFlowMessages polls until the collector holds n "flow" messages or
+// the timeout passes (the caller's assertion then reports the shortfall):
+// the same race as waitForBroadcasts, for a test that counts flows only.
+func waitForFlowMessages(c *wsBroadcastCollector, n int, timeout time.Duration) {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		flows := 0
+		for _, raw := range c.getMessages() {
+			if msgType, _, err := parseWSMsg(raw); err == nil && msgType == "flow" {
+				flows++
+			}
+		}
+		if flows >= n {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func waitForCompleted(t *testing.T, ing *AnamnesisIngestor, n int64, timeout time.Duration) {
 	t.Helper()
 	deadline := time.After(timeout)
@@ -324,6 +343,9 @@ func TestE2E_BPFDashboard_FlowCorrelation(t *testing.T) {
 			makeE2EEvent(pkgebpf.EventDeath, uint8(spec.hopCount+1), spec.flowLabel, baseTs))
 	}
 	waitForCompleted(t, ingestor, int64(numFlows), 10*time.Second)
+	// Completed in the FlowBuilder is not yet broadcast: under load this
+	// read 43 of 50 (the whole suite, 2026-12-14).
+	waitForFlowMessages(collector, numFlows, 5*time.Second)
 
 	// Parse flow messages from WS broadcasts
 	msgs := collector.getMessages()
