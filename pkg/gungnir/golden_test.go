@@ -12,7 +12,7 @@ import (
 
 // S-CNSA-NOW Step 79 (ADR-159): artefacts signed before pkg/gungnir moved
 // to crypto/mldsa keep verifying. testdata/ holds a seal, an evidence seal
-// and a detached signature made by develop 1f718e63c (testdata/README.md).
+// and a detached signature made by develop 78c8948a3 (testdata/README.md).
 // This test is the anchor: it passes on the code that made them and must
 // keep passing through the move.
 

@@ -1,6 +1,6 @@
 # Golden ML-DSA-65 artefacts
 
-Made on 2026-12-14 by develop `1f718e63c`, when `pkg/gungnir` still signed
+Made on 2026-12-14 by develop `78c8948a3`, when `pkg/gungnir` still signed
 with cloudflare/circl, for S-CNSA-NOW Step 79 (ADR-159): what was signed
 before the move to Go's `crypto/mldsa` must keep verifying.
 
