@@ -27,6 +27,7 @@ import (
 
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/logger"
+	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3 (ADR-159)
 )
 
 // Version information - set at build time

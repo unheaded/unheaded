@@ -41,6 +41,7 @@ import (
 	"unheaded/pkg/logsources"
 	"unheaded/pkg/metrics"
 	"unheaded/pkg/syslog"
+	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3 (ADR-159)
 )
 
 const (

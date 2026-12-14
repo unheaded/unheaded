@@ -34,6 +34,7 @@ import (
 	"unheaded/pkg/champion"
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/localllm"
+	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3 (ADR-159)
 	"unheaded/pkg/vorclient"
 	"unheaded/pkg/vorquery"
 )

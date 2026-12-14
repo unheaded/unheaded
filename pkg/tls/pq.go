@@ -5,7 +5,9 @@ package tls
 
 import (
 	"crypto/tls"
+	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"unheaded/pkg/cryptopolicy"
+	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3, for every process that uses these profiles
 )
 
 // Key-exchange profiles (ADR-105 decision 1, moved to CNSA 2.0 by ADR-159
@@ -22,7 +25,8 @@ import (
 //
 //   - Strict: a link whose two ends are the Kingdom's own Go binaries.
 //     SecP384r1MLKEM1024 (the hybrid, preferred) or pure MLKEM1024, nothing
-//     else. A peer without one of them fails the handshake.
+//     else, and TLS_AES_256_GCM_SHA384. A peer without one of the groups
+//     fails the handshake; so does any other suite.
 //   - Browser: a listener a browser or a third-party tool reaches. The 1024
 //     groups, and X25519MLKEM768 because browsers offer no 1024 group yet.
 //     A classical-only client fails the handshake. A client that offers a
@@ -152,7 +156,44 @@ func IsCNSA(id tls.CurveID) bool { return id == tls.SecP384r1MLKEM1024 || id == 
 func ApplyStrict(cfg *tls.Config) *tls.Config {
 	cfg = floor13(cfg)
 	cfg.CurvePreferences = StrictKEX()
+	requireStrictSuite(cfg)
 	return cfg
+}
+
+// requireStrictSuite makes cfg refuse a connection whose cipher suite the
+// policy does not allow on strict links (TLS_AES_256_GCM_SHA384), then
+// asks the VerifyConnection the caller had. Go's TLS 1.3 offers no way to
+// choose the suite, so AES-256 comes first only through pkg/tls/aes256's
+// reorder of an internal list; this check is public API and does not
+// depend on it, so a Go release that undoes the reorder fails handshakes
+// here instead of quietly settling on AES-128 (ADR-159 ruling 3).
+func requireStrictSuite(cfg *tls.Config) {
+	prev := cfg.VerifyConnection
+	cfg.VerifyConnection = func(cs tls.ConnectionState) error {
+		if err := strictSuite(cs.CipherSuite, time.Now()); err != nil {
+			return err
+		}
+		if prev != nil {
+			return prev(cs)
+		}
+		return nil
+	}
+}
+
+// strictSuite is nil when suite may be used on a strict link now: it is in
+// the policy, or under a running exception (for the days of a rollout,
+// when a new client still meets a server built before the reorder).
+func strictSuite(suite uint16, now time.Time) error {
+	p := policy()
+	name := tls.CipherSuiteName(suite)
+	allowed := p.Links[cryptopolicy.LinkStrict].Suites
+	if slices.Contains(allowed, name) {
+		return nil
+	}
+	if _, ok := p.Exception(name, cryptopolicy.LinkStrict, now); ok {
+		return nil
+	}
+	return fmt.Errorf("tls: %s was negotiated on a strict link; the crypto policy allows %s (ADR-159)", name, strings.Join(allowed, ", "))
 }
 
 // ApplyBrowser sets the Browser profile on cfg and returns it: TLS 1.3 and

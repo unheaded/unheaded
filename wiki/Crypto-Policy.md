@@ -78,8 +78,22 @@ exceptions:
 | After its date | ignored, and counted in the start-up log line as expired, so a stale entry is seen and removed |
 | What it changes | nothing in what the policy allows. A reader that meets the excepted value reports it as *excepted* instead of *below policy* until the date |
 | A key-exchange group on `browser` links | the listeners of the process that reads this file admit that group, only from a client that offers nothing better, and only until the date, checked at each handshake: a process started before the date refuses the client the day after it |
-| On `strict` links | never honoured for key exchange: both ends are the Kingdom's own binaries, so there is nobody to wait for |
+| On `strict` links | never honoured for key exchange: both ends are the Kingdom's own binaries, so there is nobody to wait for. A cipher suite is honoured there, for a rollout (see AES-256 on Go) |
 | Scope | a process reads one policy file. An exception for one service goes in that service's own file (in compose: a file mounted at `/etc/unheaded/crypto-policy.yaml`), as `config/logstore-writer/crypto-policy.yaml` does for Vector |
+
+## AES-256 on Go
+
+CNSA 2.0 asks for AES-256. Go's TLS 1.3 gives no setting for the suite: the order is fixed inside `crypto/tls`, AES-128 first, and `Config.CipherSuites` does not apply to TLS 1.3. So:
+
+| | |
+|---|---|
+| The reorder | `pkg/tls/aes256`, linked into every binary that can speak TLS, puts Go's two internal TLS 1.3 lists in the order AES-256, ChaCha20-Poly1305, AES-128 when the process starts. Nothing is removed: a client of somebody else's server still agrees on what that server has |
+| How it reaches the lists | `go:linkname`. `crypto/tls` keeps both names reachable on purpose, but they are internals, and a Go release may change them |
+| What does not depend on it | a strict link (both ends the Kingdom's binaries) refuses any suite the policy does not allow, in `VerifyConnection`, which is public API. If a Go release undoes the reorder, strict links fail their handshakes and say which suite they got; they never settle quietly on AES-128 |
+| The self-check | `aes256.Active()` makes one in-memory handshake and reports whether AES-256 was negotiated. It becomes the gauge `unheaded_tls_suite_reorder_active` and an alert with the monitoring phase of the sprint |
+| Browser listeners | the server's preference decides, so a browser gets AES-256 (every current browser offers it). They refuse no suite: what was negotiated is counted |
+| Rolling out | the server chooses the suite. A new client that reaches a server built before the reorder is offered AES-128 and refuses it: upgrade servers before clients, or give the clients' policy a short exception, `{what: TLS_AES_128_GCM_SHA256, link: strict, until: <a few days>, reason: rollout}` |
+| When it goes | the day Go lets TLS 1.3 suites be ordered: delete the package and keep the check |
 
 ## Where the profile cannot be met yet
 

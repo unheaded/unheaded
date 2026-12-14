@@ -23,6 +23,7 @@ import (
 	"unheaded/pkg/threatfeed/inventory"
 	"unheaded/pkg/threatfeed/match"
 	"unheaded/pkg/threatfeed/osv"
+	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3 (ADR-159)
 )
 
 // config is everything run needs; main fills it from the flags.

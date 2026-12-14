@@ -32,6 +32,7 @@ import (
 	"os"
 
 	"unheaded/pkg/cmdline"
+	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3 (ADR-159)
 )
 
 // version is set at build time; each image (v1..v4) is one build.
