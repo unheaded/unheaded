@@ -268,6 +268,27 @@ func FromEnv() (*Policy, error) {
 	return p, nil
 }
 
+var (
+	processOnce   sync.Once
+	processPolicy *Policy
+)
+
+// Process is the policy this process runs under: FromEnv, read once. A
+// policy file that does not load stops the process here (log.Fatal): every
+// reader would otherwise have to choose between the shipped policy, which
+// the operator replaced on purpose, and nothing. The pointer is shared:
+// read it, never change it.
+func Process() *Policy {
+	processOnce.Do(func() {
+		p, err := FromEnv()
+		if err != nil {
+			log.Fatal().Err(err).Msg("crypto policy does not load; refusing to run under another one")
+		}
+		processPolicy = p
+	})
+	return processPolicy
+}
+
 func fromEnv(named, fallback string) (*Policy, error) {
 	if named != "" {
 		return Load(named)

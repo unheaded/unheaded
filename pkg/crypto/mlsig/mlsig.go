@@ -259,36 +259,47 @@ func MarshalPrivateKeyPEM(priv *PrivateKey) ([]byte, error) {
 	return pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), nil
 }
 
-// LoadPrivateKeyFile reads a private key file. PKCS #8 PEM names its own
-// parameter set (ML-DSA-65 or ML-DSA-87). A bare 32-byte seed is what
-// unheaded-keygen wrote before ADR-159, always for ML-DSA-65, and keeps
-// meaning that.
-func LoadPrivateKeyFile(path string) (*PrivateKey, error) {
-	b, err := readKeyFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("mlsig: %w", err)
-	}
+// ParsePrivateKey reads a private key from a key file's bytes. PKCS #8 PEM
+// names its own parameter set (ML-DSA-65 or ML-DSA-87). A bare 32-byte
+// seed is what unheaded-keygen wrote before ADR-159, always for ML-DSA-65,
+// and keeps meaning that.
+func ParsePrivateKey(b []byte) (*PrivateKey, error) {
 	if len(b) == SeedSize {
 		return NewPrivateKey(MLDSA65, b)
 	}
 	block, rest := pem.Decode(b)
 	if block == nil || block.Type != "PRIVATE KEY" || len(bytes.TrimSpace(rest)) != 0 {
-		return nil, fmt.Errorf("mlsig: %s is neither a %d-byte seed nor one PKCS #8 PEM key (%d bytes)", path, SeedSize, len(b))
+		return nil, fmt.Errorf("mlsig: %d bytes are neither a %d-byte seed nor one PKCS #8 PEM key", len(b), SeedSize)
 	}
 	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
 	if err != nil {
-		return nil, fmt.Errorf("mlsig: %s: %w", path, err)
+		return nil, fmt.Errorf("mlsig: %w", err)
 	}
 	key, ok := parsed.(*mldsa.PrivateKey)
 	if !ok {
-		return nil, fmt.Errorf("mlsig: %s holds a %T, not an ML-DSA key", path, parsed)
+		return nil, fmt.Errorf("mlsig: the file holds a %T, not an ML-DSA key", parsed)
 	}
 	for _, set := range []ParamSet{MLDSA87, MLDSA65} {
 		if params, _ := set.params(); key.PublicKey().Parameters() == params {
 			return &PrivateKey{set: set, key: key}, nil
 		}
 	}
-	return nil, fmt.Errorf("mlsig: %s is an %s key: only ML-DSA-65 and ML-DSA-87 are used", path, key.PublicKey().Parameters())
+	return nil, fmt.Errorf("mlsig: an %s key: only ML-DSA-65 and ML-DSA-87 are used", key.PublicKey().Parameters())
+}
+
+// LoadPrivateKeyFile reads a private key file (see ParsePrivateKey). It
+// does not look at the file's mode: a caller that guards a secret key file
+// checks that on the open file itself.
+func LoadPrivateKeyFile(path string) (*PrivateKey, error) {
+	b, err := readKeyFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("mlsig: %w", err)
+	}
+	k, err := ParsePrivateKey(b)
+	if err != nil {
+		return nil, fmt.Errorf("%w (%s)", err, path)
+	}
+	return k, nil
 }
 
 // LoadPublicKeyFile reads a public key file: the key's FIPS 204 encoding,

@@ -8,11 +8,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
-
-	"github.com/rs/zerolog/log"
 
 	"unheaded/pkg/cryptopolicy"
 	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3, for every process that uses these profiles
@@ -63,27 +60,16 @@ var groupIDs = map[string]tls.CurveID{
 	"CurveP521":          tls.CurveP521,
 }
 
-var (
-	policyOnce sync.Once
-	policyPtr  atomic.Pointer[cryptopolicy.Policy]
-)
+var policyPtr atomic.Pointer[cryptopolicy.Policy]
 
-// policy is the process's crypto policy: the one UsePolicy gave, else the
-// file the environment names, else the shipped one. A file that does not
-// load stops the process: a policy that silently did not apply would be
-// worse than not starting (S-CNSA-NOW Step 23).
+// policy is the process's crypto policy: the one UsePolicy gave, else
+// cryptopolicy.Process (the file the environment names, else the shipped
+// one; a file that does not load stops the process, S-CNSA-NOW Step 23).
 func policy() *cryptopolicy.Policy {
 	if p := policyPtr.Load(); p != nil {
 		return p
 	}
-	policyOnce.Do(func() {
-		p, err := cryptopolicy.FromEnv()
-		if err != nil {
-			log.Fatal().Err(err).Msg("crypto policy does not load; refusing to start with another one")
-		}
-		policyPtr.CompareAndSwap(nil, p)
-	})
-	return policyPtr.Load()
+	return cryptopolicy.Process()
 }
 
 // UsePolicy makes p the policy the profiles read from now on. It is for a
