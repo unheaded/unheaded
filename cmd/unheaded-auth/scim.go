@@ -401,6 +401,12 @@ func (s *issuer) scimUsers(ctx context.Context, w http.ResponseWriter, r *http.R
 			return
 		}
 		c.sub = su.ExternalID
+		// A person made at first login has no externalId yet: the provider
+		// naming their subject adopts them (no new account, no cap spent).
+		if ex, lerr := s.fed.store.Lookup(ctx, c.p.ID, su.ExternalID); lerr == nil && ex.ExternalID == "" {
+			s.scimAdoptByPost(ctx, w, c, ex, su, now)
+			return
+		}
 		roles := []string{}
 		if c.p.DefaultRole != "" {
 			roles = append(roles, c.p.DefaultRole)
@@ -425,6 +431,46 @@ func (s *issuer) scimUsers(ctx context.Context, w http.ResponseWriter, r *http.R
 		s.scimAudit(c, "method")
 		scimError(w, http.StatusMethodNotAllowed, "", "GET or POST")
 	}
+}
+
+// scimAdopt records u's subject as their externalId: u was made at first
+// login and the provider now names them over SCIM. Roles and status are
+// not touched. false means the answer has been written.
+func (s *issuer) scimAdopt(ctx context.Context, w http.ResponseWriter, c *scimCall, u *identity.User) bool {
+	if err := s.fed.store.Adopt(ctx, u.ID, u.Subject); err != nil {
+		storeError(s, w, c, err)
+		return false
+	}
+	u.ExternalID = u.Subject
+	_ = s.fed.store.AppendEvent(ctx, identity.Event{Provider: u.Provider, Subject: u.Subject, Kind: identity.EventSCIM, Reason: "adopted: made at first login", Source: c.src})
+	log.Info().Str("service", serviceName).Str("provider", u.Provider).Str("user", u.Name).Msg("a first-login person is now managed by SCIM")
+	return true
+}
+
+// scimAdoptByPost answers a POST that names a first-login person: the
+// person they already are, with the profile the provider sent. It never
+// enables anyone; active:false disables as it does for a new person.
+func (s *issuer) scimAdoptByPost(ctx context.Context, w http.ResponseWriter, c *scimCall, u identity.User, su scim.User, now time.Time) {
+	if !s.scimAdopt(ctx, w, c, &u) {
+		return
+	}
+	if err := s.fed.store.UpdateProfile(ctx, u.ID, su.DisplayName, su.PrimaryEmail(), su.UserName); err != nil {
+		storeError(s, w, c, err)
+		return
+	}
+	if su.Active != nil && !*su.Active {
+		if !s.scimDisable(ctx, w, c, u, now) {
+			return
+		}
+	}
+	u2, err := s.fed.store.ByID(ctx, u.ID)
+	if err != nil {
+		storeError(s, w, c, err)
+		return
+	}
+	s.scimAudit(c, "adopted")
+	w.Header().Set("Location", s.scimBase(c.p)+"/Users/"+strconv.FormatInt(u2.ID, 10))
+	scimJSON(w, http.StatusCreated, s.scimUserOf(c.p, u2))
 }
 
 // scimDisable disables u and ends their sessions, unless the provider has
@@ -501,9 +547,17 @@ func (s *issuer) scimUser(ctx context.Context, w http.ResponseWriter, r *http.Re
 			return
 		}
 		if su.ExternalID != u.ExternalID {
-			s.scimAudit(c, "invalid")
-			scimError(w, http.StatusBadRequest, "mutability", "externalId never changes")
-			return
+			// A person made at first login has none yet. The provider
+			// naming them by the subject its tokens carry adopts them;
+			// any other value is a change, and externalId never changes.
+			if u.ExternalID != "" || su.ExternalID != u.Subject {
+				s.scimAudit(c, "invalid")
+				scimError(w, http.StatusBadRequest, "mutability", "externalId never changes")
+				return
+			}
+			if !s.scimAdopt(ctx, w, c, &u) {
+				return
+			}
 		}
 		display, email, userName, active = su.DisplayName, su.PrimaryEmail(), su.UserName, su.Active
 	} else {

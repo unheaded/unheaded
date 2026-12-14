@@ -446,6 +446,24 @@ func (w *WellStore) UpdateProfile(ctx context.Context, id int64, displayName, em
 	return w.update(ctx, `UPDATE identity.users SET display_name = $2, email = $3, user_name = $4 WHERE id = $1`, id, displayName, email, nullable(userName))
 }
 
+// Adopt implements Store. The row is changed only while it has no
+// externalId (or this one already); the unique index on (provider,
+// external_id) refuses another person's.
+func (w *WellStore) Adopt(ctx context.Context, id int64, externalID string) error {
+	if externalID == "" || len(externalID) > 255 {
+		return fmt.Errorf("%w: an externalId is 1 to 255 bytes", ErrInvalid)
+	}
+	err := w.update(ctx, `UPDATE identity.users SET external_id = $2 WHERE id = $1 AND (external_id IS NULL OR external_id = $2)`, id, externalID)
+	if !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	// No row changed: nobody, or a person who holds another externalId.
+	if _, berr := w.ByID(ctx, id); berr != nil {
+		return berr
+	}
+	return ErrExists
+}
+
 // ProviderState implements Store; a provider without a row has the zero
 // state.
 func (w *WellStore) ProviderState(ctx context.Context, provider string) (ProviderState, error) {
