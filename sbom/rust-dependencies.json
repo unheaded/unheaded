@@ -5,7 +5,7 @@
   "name": "unheaded-rust-dependencies",
   "documentNamespace": "https://github.com/unheaded/unheaded/sbom/rust",
   "creationInfo": {
-    "created": "2026-12-07T00:00:00Z",
+    "created": "2026-12-14T00:00:00Z",
     "creators": [
       "Tool: cargo-lock-parser",
       "Organization: Unheaded"
@@ -2224,7 +2224,7 @@
     },
     {
       "crate": "serde_json",
-      "version": "1.0.154",
+      "version": "1.0.157",
       "license": "MIT OR Apache-2.0",
       "found_in": [
         "cmd/ebpf-collector/Cargo.lock",

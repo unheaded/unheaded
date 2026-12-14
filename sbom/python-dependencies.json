@@ -5,17 +5,17 @@
   "name": "unheaded-python-dependencies",
   "documentNamespace": "https://github.com/unheaded/unheaded/sbom/python",
   "creationInfo": {
-    "created": "2026-12-07T00:00:00Z",
+    "created": "2026-12-14T00:00:00Z",
     "creators": [
       "Tool: python-dist-info-reader",
       "Organization: Unheaded"
     ]
   },
   "summary": {
-    "licensesCarried": 65,
+    "licensesCarried": 64,
     "totalPackages": 113,
     "licenseSummary": {
-      "MIT": 21,
+      "MIT": 22,
       "MIT License": 15,
       "BSD-3-Clause": 13,
       "Other/Proprietary License": 13,
@@ -39,8 +39,7 @@
       "MPL-2.0 AND MIT": 1,
       "NVIDIA Proprietary Software": 1,
       "PSF-2.0": 1,
-      "Python Software Foundation License": 1,
-      "Unknown": 1
+      "Python Software Foundation License": 1
     },
     "manifests": [
       ".github/ci-python/requirements.txt",
@@ -61,7 +60,7 @@
     },
     {
       "package": "ansible-core",
-      "version": "2.22.0",
+      "version": "2.22.1",
       "license": "GPL-3.0-or-later",
       "licenseFilesName": [
         "AGPL",
@@ -241,8 +240,7 @@
     {
       "package": "filelock",
       "version": "4.3.2",
-      "license": "Unknown",
-      "licenseNotRead": "the venvs read hold 4.2.1, not this version",
+      "license": "MIT",
       "found_in": [
         ".github/ci-python/requirements.txt",
         "raft/runtime/requirements.txt"
@@ -702,13 +700,12 @@
       "package": "pip",
       "version": "26.2.1",
       "license": "MIT",
-      "found_in": [
-        ".github/ci-python/requirements.txt"
-      ],
       "licenseFilesName": [
         "GPL"
       ],
-      "licenseCarried": "2026-11-25"
+      "found_in": [
+        ".github/ci-python/requirements.txt"
+      ]
     },
     {
       "package": "pip-api",

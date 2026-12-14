@@ -1,7 +1,7 @@
 # Third-Party Dependencies and GPL Boundary
 
 **Project:** Unheaded Kingdom
-**Last updated:** 2026-12-07 (tables matched to `sbom/`, licenses as read by `scripts/generate-sbom.sh`)
+**Last updated:** 2026-12-14 (tables matched to `sbom/`, licenses as read by `scripts/generate-sbom.sh`)
 **Main license:** GPL-3.0-or-later (see `/LICENSE`)
 **Canonical third-party inventory location:** This file
 
@@ -127,7 +127,7 @@ The crates the eBPF components, zhend and the MBC translator are built on, with 
 | aya-ebpf | 0.1.1 | MIT OR Apache-2.0 | eBPF in-kernel code library |
 | prost | 0.13.5 | Apache-2.0 | Protocol Buffers for Rust |
 | serde | 1.0.229 | MIT OR Apache-2.0 | Serialization framework |
-| serde_json | 1.0.154 | MIT OR Apache-2.0 | JSON for serde |
+| serde_json | 1.0.157 | MIT OR Apache-2.0 | JSON for serde |
 | clap | 4.6.7 | MIT OR Apache-2.0 | Command-line argument parsing |
 | rustls | 0.23.46 | Apache-2.0 OR ISC OR MIT | Pure-Rust TLS under `ureq`, the HTTP client of `cmd/ebpf-collector` (zhend's QUIC server, its other user, was archived 2026-11-21, ADR-152) |
 | goblin | 0.8.2 | MIT | ELF parser for monad-mbc RV32I translator |
