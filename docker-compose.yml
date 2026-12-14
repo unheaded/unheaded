@@ -1406,6 +1406,13 @@ services:
       AUTH_MFA_ROLES: "${AUTH_MFA_ROLES:-}"
       AUTH_MFA_MIN_KEYS: "${AUTH_MFA_MIN_KEYS:-}"
       AUTH_MFA_VERIFIERS: "${AUTH_MFA_VERIFIERS:-}"
+      # ADR-158 (wiki/Identity-Providers.md): the issuer's own login to the
+      # Well as identity_svc, used only once a providers file exists beside
+      # the users file. Empty: no federation, and the Well is never dialled.
+      IDENTITY_WELL_PASSWORD: "${IDENTITY_WELL_PASSWORD:-}"
+      WELL_HOST: "postgres"
+      WELL_PORT: "5432"
+      WELL_SSLROOTCERT: "${WELL_SSLROOTCERT:-/etc/unheaded/well-tls/ca.crt}"   # verify-full, always
       GOMEMLIMIT: "217MiB"   # 85% of the memory limit (ADR-147, Developer D22)
       # S-IRON-GATE Phase 8 (FND-017): TLS 1.3, Strict hybrid ML-KEM, on every
       # listener and link; material from scripts/gen-dev-certs.sh (this
@@ -1420,6 +1427,7 @@ services:
       # Service public keys, read only when AUTH_MFA_VERIFIERS names a service
       # that may ask for a key touch (ADR-157, the API revert); its default dir.
       - ./configs/trust.d/dev:/etc/unheaded/trust.d:ro
+      - ${WELL_TLS_DIR:-/etc/unheaded/well-tls}/ca.crt:/etc/unheaded/well-tls/ca.crt:ro   # The Well's CA, the certificate only (ADR-158)
       # The host's login lockout limits, if it sets any (lockout.conf, root's,
       # written by root alone: the issuer refuses anything else). No file: the
       # defaults 12, 30, 10m. wiki/Service-Auth.md, Login budgets.

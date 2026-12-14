@@ -7,7 +7,7 @@ People can sign in to the Kingdom with an account they already have at your iden
 ## What you need first
 
 - The issuer as a provider to the fronts: `AUTH_CLIENTS_FILE` (the fronts in code mode, `AUTH_BFF_FLOW=code`). A provider login always happens inside a front's login. See [[Service-Auth|Service-Auth]].
-- The schema `identity` in the Well (migrations 068 and 069) and the issuer's password for it, `IDENTITY_WELL_PASSWORD` (set with `scripts/well/set-role-passwords.sh`).
+- The schema `identity` in the Well (migrations 068 to 070) and the issuer's password for it, `IDENTITY_WELL_PASSWORD` (set with `scripts/well/set-role-passwords.sh`). In the compose stack the issuer takes it from `.env`, and the providers and clients files live beside the users file in `configs/auth/` (the issuer's `/etc/unheaded/auth`), owned by uid 16735, mode 0600.
 - At your provider: an application (client) whose redirect URI is `https://<issuer>/federation/<id>/callback`, exactly.
 
 ## The providers file
@@ -103,6 +103,8 @@ unheaded-auth fed user disable acme:00u1a2b3c4                  # enable to undo
 unheaded-auth fed user enrol-code acme:00u1a2b3c4               # for an admin's security key
 ```
 
+In the compose stack the same commands run inside the issuer's container, where the binary is `/app/unheaded-auth`: `sudo docker exec unheaded-auth /app/unheaded-auth fed user list`.
+
 A person not in the table is shown "This account is not known here" and an event is recorded. A disabled person is refused. Removing a role or disabling someone takes effect at their next login; tokens already issued end within 15 minutes.
 
 **Admins and security keys.** A federated user holding `admin` passes the same security key step as a local admin ([[Security-Keys|Security-Keys]]). Their keys are kept in the Well against their Kingdom name. Until they have one, they get a token with no role that can only enrol a key; the first key needs a one-time code from `fed user enrol-code` (there is no password to type), and each later key a fresh touch of an enrolled one.
@@ -162,6 +164,8 @@ https://<issuer>/scim/v2/<provider id>/
 | Supported | `Users`: create, read, list with `filter=userName eq "..."` or `externalId eq "..."`, replace (`PUT`), `PATCH` of `active`, `displayName`, `userName`, `emails`, `DELETE`. `Groups`: the group IDs of the provider's `roles` table; `PATCH` of `members` adds or removes that group's role. `ServiceProviderConfig`, `Schemas`, `ResourceTypes` |
 | Not supported | bulk, sort, ETags, passwords, creating groups (groups are the `roles` table on the host), any other filter |
 | Identity | `externalId` is required and is who the person is: it must be the same value the provider's ID tokens carry as `sub` (Okta: the user id; Authentik and Keycloak: the user's id; Microsoft Entra: see below) |
+| A person who signed in first | An account made at first login has no `externalId` yet. The first SCIM call that names it by the subject its tokens carry (a `PUT` to its id, or a `POST`) takes it over as it is: no second account, no cap spent, roles and status untouched, and `active: false` in that same call disables it. Any other `externalId` is refused |
+| Who is provisioned | SCIM creates whoever the provider sends, whatever the `admit` block says (`admit` gates first login only). Limit it at the provider: let it provision only the people who should have accounts |
 | Removal | `DELETE`, or `active: false`, **disables** the person (never erases them), ends their browser sessions at once, and keeps every event. `active: true` enables them again |
 | Caps | creating people counts toward the same caps as first login (429 past them) |
 | Limits | 1 MiB a request, 10 requests a second per provider (429 with `Retry-After`) |
@@ -171,6 +175,8 @@ https://<issuer>/scim/v2/<provider id>/
 Microsoft Entra's ID tokens carry a per-application `sub`, not the object ID its SCIM sends by default. Until the Kingdom reads Entra's `oid` claim (a later change, not built), map an attribute equal to the token's `sub` to `externalId` in the provisioning settings, or do not combine SCIM with sign-in for Entra.
 
 Ending sessions uses one database function (migration 070) that ends only the sessions of that provider's own people; the issuer has no other right on the session table.
+
+Groups over SCIM are only the group IDs of the `roles` table, and the Kingdom refuses to create one (403). A provider that pushes its groups by creating them (Authentik does) logs that refusal at each sync and never sends memberships; roles then come from the ID token's `groups` at each login, as without SCIM.
 
 ## Back-channel logout
 
@@ -240,6 +246,32 @@ Each row of ADR-158's tables has a test that fails if the defence is taken away 
 | `admin` through a group | the security key on top | `TestJITDefaultRoleAndAdmin`, `TestFederatedAdminNeedsTheKey` |
 | A stolen SCIM token, filter injection, other providers' users, mass deletion | per-provider hashed token, constant time, `allow_from`; a fixed grammar; scoped queries; the pause | `TestSCIMAuthentication`, `TestSCIMUsers`, `TestSCIMScope`, `TestSCIMPause` |
 | Public sign-in used for more than reading | twice opted in, observer at most, enforced by the database too | `TestPublicNeedsBothSwitches`, `TestFederateE2EPublic` |
+
+## Tried against Authentik 2026.11.0 on west, 2026-12-14
+
+A test Authentik (server and worker 2026.11.0, PostgreSQL 16) ran in an LXD container on west beside the live compose stack; the board alone was in code mode. Each row was driven without a browser, the form posts through Authentik's flow executor (S-FEDERATE Phase 11; the scripts and the record are in the sprint's state directory, not the repository).
+
+| Row | Seen |
+|---|---|
+| A person in the admitted group signs in for the first time | account created at first login with `operator`; the board accepts the session |
+| A person in no admitted group | refused at the issuer ("This account cannot be given access here"), `accounts_refused{reason="groups"}` +1, no account |
+| The providers file's `issuer` one character off (the trailing `/`) | `fed_provider_up` 0, no button on the page, nobody signs in; the right value again admits |
+| SCIM creates a person | created by Authentik's first sync, before any login |
+| `active: false` from Authentik | the person is disabled and their board session is gone within 2 s; they cannot sign in again |
+| Authentik ends a person's sessions | its back-channel logout ends the board session within 2 s; one call that met a restarting issuer was retried by Authentik and accepted |
+| `max_new_per_hour: 1` with accounts made that hour | Authentik's SCIM create answers 429 (and is retried by it later), first login shows "not accepting new accounts", people with an account keep signing in |
+| A person made at first login, then removed by SCIM | **failed, fixed the same day:** Authentik's `PUT` was refused ("externalId never changes") and the account stayed active. With the fix the same call takes the account over and disables it, and the board session is gone within 2 s; see "A person who signed in first" above |
+
+Settings that mattered:
+
+- **Groups by ID.** Authentik's own `profile` scope sends group *names* in `groups`. The Kingdom admits and maps by ID, so the provider needs a scope mapping for `profile` that returns `[str(g.pk) for g in request.user.ak_groups.all()]`, used in place of the default one.
+- **Grant types.** A provider made through Authentik's API has an empty `grant_types`; `authorization_code` must be listed or every sign-in comes back `invalid_request`.
+- **Signing key.** Set one on the provider (RS256). Without it Authentik signs with the client secret (HS256), which the Kingdom refuses.
+- **The issuer value** is `https://<host>/application/o/<slug>/`, with the trailing slash, and depends on the host name Authentik is reached by.
+- **Subject mode** stays `hashed_user_id`: that value is also the `externalId` Authentik's SCIM sends, as the Kingdom requires.
+- **TLS by name.** Authentik chooses its certificate by the name asked for. A connection to a bare IP address gets its self-signed default, so `issuer` needs a host name the issuer's host can resolve, `pinned_ca` and `allow_private: true`.
+- **SCIM scope.** Authentik provisions every person who may use the application: bind the application to the groups that should have accounts. Without a binding it provisions everyone, its own administrator included. (The SCIM provider's own group filter only chooses which groups are pushed.)
+- **Back-channel logout** is the provider's `logout_uri` with `logout_method: backchannel`. SCIM and logout calls need the Kingdom's CA in Authentik's containers (`REQUESTS_CA_BUNDLE`).
 
 ## Tokens
 

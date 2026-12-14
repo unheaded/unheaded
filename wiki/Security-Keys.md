@@ -32,7 +32,10 @@ In the browser: the badge's **Security keys** button. The user types the passwor
   ```bash
   sudo unheaded-auth user key enrol-code <user> --users-file /etc/unheaded/auth/users.json
   ```
-  The code is good for 10 minutes and once; a new one replaces it.
+  The code is good for 10 minutes and once; a new one replaces it. In the compose stack the command runs inside the issuer's container, where the binary is `/app/unheaded-auth` and the users file is `dev-users.json`:
+  ```bash
+  sudo docker exec unheaded-auth /app/unheaded-auth user key enrol-code <user> --users-file /etc/unheaded/auth/dev-users.json
+  ```
 - **A later key**: a touch of a key already enrolled, within the last five minutes (the token's `auth_time`).
 
 Whether a key must give its PIN is fixed when it is enrolled: a key that verifies its user then is asked for its PIN at every login after. Set a key's PIN before enrolling it (a browser's security-key settings can set one); a key enrolled without one is never asked, and the fix is to remove it and enrol it again. A user has at most eight keys. The issuer must be able to write the users file's directory (the unit's `ReadWritePaths=/etc/unheaded/auth`; in compose, `configs/auth` owned by 16735, which `sudo scripts/gen-dev-keys.sh` sets). If it cannot, logins work and enrolment answers 500.
