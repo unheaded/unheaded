@@ -312,8 +312,11 @@ services:
         chmod 0750 "$$k"
         chmod 0440 "$$k/admin.key"
         # The issuer's security key state (ADR-157): counters, host codes.
-        own 16735:16735 /volumes/auth-state
-        chmod 0700 /volumes/auth-state
+        # The mode is set while root owns the directory: this one-shot has
+        # CHOWN but not FOWNER, so it cannot chmod what the issuer owns.
+        s=/volumes/auth-state
+        [ "$$(stat -c %u:%g:%a "$$s")" = 16735:16735:700 ] || {
+          chown 0:0 "$$s"; chmod 0700 "$$s"; chown -R 16735:16735 "$$s"; }
     volumes:
       - auth-state:/volumes/auth-state
       - victoria-data:/volumes/victoria
