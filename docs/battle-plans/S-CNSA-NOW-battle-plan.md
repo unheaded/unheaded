@@ -83,22 +83,22 @@ P0 ─► P1 policy file ─┬─► P2 key exchange ─► P3 AES-256 ─► P
 **Goal**: each hypothesis is a throwaway program's output, not a belief.
 **Time**: 1.5 h
 
-- [ ] **Step 1** [B] ~30s: `cd /home/govan/tmp/unheaded && git branch --show-current && git status --short && git log -1 --format='%h %s'`
-- [ ] **Step 2** [V] ~10s: `develop`, clean.
-- [ ] **Step 3** [B] ~30s: `git branch --no-merged develop --format='%(refname:short)' | grep -E 'key-gate|federate'` → nothing (neither is in flight). One listed → STOP: this plan waits for it.
-- [ ] **Step 4** [B] ~30s: `mkdir -p /home/govan/.local/state/unheaded/cnsa-now/proofs && git -C /home/govan/tmp/unheaded worktree add -b feat/cnsa-now /home/govan/tmp/wt/cnsa-now develop && cd /home/govan/tmp/wt/cnsa-now && go version && grep -n '^go \|^toolchain ' go.mod`
-- [ ] **Step 5** [W] ~5m: A scratch module in `$S/proofs` with the repository's `go` and `toolchain` lines, so the proofs build with the same compiler. Proof programs are never committed.
-- [ ] **Step 6** [PREFLIGHT] ~10m: H1: a program with a TLS 1.3 server and client on loopback, both with `CurvePreferences = [SecP384r1MLKEM1024, MLKEM1024]`, printing the negotiated group and suite; then the client with `[MLKEM1024]` alone; then with `[X25519MLKEM768]` alone (must fail). Output to `$S/proofs/h1.txt`.
-- [ ] **Step 7** [PREFLIGHT] ~15m: H2: the same program plus a file with `import _ "unsafe"` and `//go:linkname defaultCipherSuitesTLS13 crypto/tls.defaultCipherSuitesTLS13` (and the `NoAES` list) that puts `TLS_AES_256_GCM_SHA384` first in an `init`; build it with the flags `scripts/check-go-env.sh` requires (`GOFLAGS=-mod=readonly`) and print the negotiated suite. Output to `$S/proofs/h2.txt`. Also `go vet` on it.
-- [ ] **Step 8** [PREFLIGHT] ~20m: H3: a program that makes an ML-DSA-87 CA with `crypto/mldsa` and `x509.CreateCertificate`, a server and a client leaf under it, a mutual TLS 1.3 handshake, printing the peer certificate's signature algorithm and the handshake's signature scheme. Output to `$S/proofs/h3.txt`.
-- [ ] **Step 9** [PREFLIGHT] ~15m: H4: in `$W` (it needs circl, already in `go.mod`), a test file outside the tree run with `go test -overlay`: one seed, both libraries, compare public keys, sign with each and verify with the other, with the context string `unheaded/gungnir/seal/v2`. Output to `$S/proofs/h4.txt`.
-- [ ] **Step 10** [PREFLIGHT] ~10m: H5: `git grep -n -E '3309|1952|SignatureSize|MaxSig|maxSig' -- '*.go' '*.proto' '*.sql' | grep -v _test | cut -c1-140` → every constant that assumes ML-DSA-65's sizes, to `$S/size-limits.txt`.
-- [ ] **Step 11** [PREFLIGHT] ~15m: H6: every health check and scrape that reaches a first-party TLS listener: `grep -n -A3 'healthcheck' docker-compose.yml monitoring/docker-compose.yml | grep -E 'https|healthprobe|wget|curl'`, the scrape files under `monitoring/`, east's units. For each client, its TLS library and whether it offers a hybrid. To `$S/classical-clients.txt` (expected: none classical; Grafana's own wget talks to Grafana, not to us).
-- [ ] **Step 12** [V] ~2m: Write `$S/preflight.txt`: H1 to H6, each `holds` or `false` with the line that shows it.
-- [ ] **Step 13** [B] ~25m: V-SUITE with `D=$W TAG=baseline`; write `$S/baseline.txt`.
-- [ ] **Step 14** [B] ~2m: `go test ./pkg/tls/... ./pkg/transport/... ./pkg/gungnir/... ./pkg/wotansig/... 2>&1 | tail -6; scripts/check-pq-kex.sh && scripts/check-crypto-inventory.sh && echo GATES_OK`
-- [ ] **Step 15** [V] ~10s: all ok, `GATES_OK`.
-- [ ] **Step 16** [V]: **PHASE 0 EXIT GATE**: `$S/preflight.txt` complete. A false hypothesis changes the plan only as its row says.
+- [x] **Step 1** [B] ~30s: `cd /home/govan/tmp/unheaded && git branch --show-current && git status --short && git log -1 --format='%h %s'`
+- [x] **Step 2** [V] ~10s: `develop`, clean.
+- [x] **Step 3** [B] ~30s: `git branch --no-merged develop --format='%(refname:short)' | grep -E 'key-gate|federate'` → nothing (neither is in flight). One listed → STOP: this plan waits for it.
+- [x] **Step 4** [B] ~30s: `mkdir -p /home/govan/.local/state/unheaded/cnsa-now/proofs && git -C /home/govan/tmp/unheaded worktree add -b feat/cnsa-now /home/govan/tmp/wt/cnsa-now develop && cd /home/govan/tmp/wt/cnsa-now && go version && grep -n '^go \|^toolchain ' go.mod`
+- [x] **Step 5** [W] ~5m: A scratch module in `$S/proofs` with the repository's `go` and `toolchain` lines, so the proofs build with the same compiler. Proof programs are never committed.
+- [x] **Step 6** [PREFLIGHT] ~10m: H1: a program with a TLS 1.3 server and client on loopback, both with `CurvePreferences = [SecP384r1MLKEM1024, MLKEM1024]`, printing the negotiated group and suite; then the client with `[MLKEM1024]` alone; then with `[X25519MLKEM768]` alone (must fail). Output to `$S/proofs/h1.txt`.
+- [x] **Step 7** [PREFLIGHT] ~15m: H2: the same program plus a file with `import _ "unsafe"` and `//go:linkname defaultCipherSuitesTLS13 crypto/tls.defaultCipherSuitesTLS13` (and the `NoAES` list) that puts `TLS_AES_256_GCM_SHA384` first in an `init`; build it with the flags `scripts/check-go-env.sh` requires (`GOFLAGS=-mod=readonly`) and print the negotiated suite. Output to `$S/proofs/h2.txt`. Also `go vet` on it.
+- [x] **Step 8** [PREFLIGHT] ~20m: H3: a program that makes an ML-DSA-87 CA with `crypto/mldsa` and `x509.CreateCertificate`, a server and a client leaf under it, a mutual TLS 1.3 handshake, printing the peer certificate's signature algorithm and the handshake's signature scheme. Output to `$S/proofs/h3.txt`.
+- [x] **Step 9** [PREFLIGHT] ~15m: H4: in `$W` (it needs circl, already in `go.mod`), a test file outside the tree run with `go test -overlay`: one seed, both libraries, compare public keys, sign with each and verify with the other, with the context string `unheaded/gungnir/seal/v2`. Output to `$S/proofs/h4.txt`.
+- [x] **Step 10** [PREFLIGHT] ~10m: H5: `git grep -n -E '3309|1952|SignatureSize|MaxSig|maxSig' -- '*.go' '*.proto' '*.sql' | grep -v _test | cut -c1-140` → every constant that assumes ML-DSA-65's sizes, to `$S/size-limits.txt`.
+- [x] **Step 11** [PREFLIGHT] ~15m: H6: every health check and scrape that reaches a first-party TLS listener: `grep -n -A3 'healthcheck' docker-compose.yml monitoring/docker-compose.yml | grep -E 'https|healthprobe|wget|curl'`, the scrape files under `monitoring/`, east's units. For each client, its TLS library and whether it offers a hybrid. To `$S/classical-clients.txt` (expected: none classical; Grafana's own wget talks to Grafana, not to us).
+- [x] **Step 12** [V] ~2m: Write `$S/preflight.txt`: H1 to H6, each `holds` or `false` with the line that shows it.
+- [x] **Step 13** [B] ~25m: V-SUITE with `D=$W TAG=baseline`; write `$S/baseline.txt`.
+- [x] **Step 14** [B] ~2m: `go test ./pkg/tls/... ./pkg/transport/... ./pkg/gungnir/... ./pkg/wotansig/... 2>&1 | tail -6; scripts/check-pq-kex.sh && scripts/check-crypto-inventory.sh && echo GATES_OK`
+- [x] **Step 15** [V] ~10s: all ok, `GATES_OK`.
+- [x] **Step 16** [V]: **PHASE 0 EXIT GATE**: `$S/preflight.txt` complete. A false hypothesis changes the plan only as its row says.
 
 ## PHASE 1: ONE POLICY FILE (Steps 17-30)
 
@@ -121,20 +121,20 @@ thresholds:
 exceptions: []                     # {what, link, until, reason}: a dated allowance, shown by every reader
 ```
 
-- [ ] **Step 17** [TEST] ~40m: `pkg/cryptopolicy/policy_test.go`, red first: the shipped file loads; strict YAML (unknown key refused); a file may remove an allowed value or shorten a threshold, and may not add a group, suite, version or algorithm outside the code's floor table (each such attempt is refused with the name); an exception needs all four fields and an `until` no more than 180 days ahead; an expired exception is ignored and reported; `accept_mldsa65_until` may be earlier than the default, never later than 2027-12-31.
-- [ ] **Step 18** [CODE] ~60m: `pkg/cryptopolicy/policy.go`: types, `Load(path)`, `Default()` (the embedded shipped file), `Floor` tables, `Allows(link, version, group, suite, certAlg) (ok bool, why string)`, `Exception(what, link, now)`.
-- [ ] **Step 19** [B][V] ~1m: `go test -race ./pkg/cryptopolicy/ 2>&1 | tail -3` → ok.
-- [ ] **Step 20** [TEST] ~10m: `FuzzPolicy`: never panics; never returns a policy that allows something outside the floor. 60 s, clean.
-- [ ] **Step 21** [W] ~10m: `config/crypto-policy.yaml` as above, embedded with `go:embed` from a copy the package owns (a test asserts the two files are identical).
-- [ ] **Step 22** [B][V] ~5m: Mutants: let a file add `X25519`; let `until` be a year ahead; accept an expired exception. Three red, to `$S/policy-mutants.txt`.
-- [ ] **Step 23** [CODE] ~20m: `UNHEADED_CRYPTO_POLICY` (default `/etc/unheaded/crypto-policy.yaml`; absent → the embedded default, logged once at start). A file that fails to load stops the binary: a policy that silently did not apply would be worse.
-- [ ] **Step 24** [B][V] ~1m: tests ok.
-- [ ] **Step 25** [W] ~25m: `wiki/Crypto-Policy.md` (new): the file key by key with defaults, what the floor is and why it cannot be lowered, how to write an exception, where it is read. Linked from `Home.md`, `_Sidebar.md`, `Post-Quantum-Key-Exchange.md`.
-- [ ] **Step 26** [B] ~2m: gosec on the package through its gate → zero.
-- [ ] **Step 27** [B][V] ~2m: `git diff develop --stat -- go.mod go.sum | wc -l` → `0`; doc gates pass.
-- [ ] **Step 28** [W] ~5m: ADR-159 and ADR-160: one dated sentence each: "2026-12-NN: S-CNSA-NOW builds the part tools allow now (ruling 5); status stays Proposed until Stevie accepts".
-- [ ] **Step 29** [C] ~2m: Commit.
-- [ ] **Step 30** [V]: **PHASE 1 EXIT GATE**: Steps 19, 22, 24 and 27 hold.
+- [x] **Step 17** [TEST] ~40m: `pkg/cryptopolicy/policy_test.go`, red first: the shipped file loads; strict YAML (unknown key refused); a file may remove an allowed value or shorten a threshold, and may not add a group, suite, version or algorithm outside the code's floor table (each such attempt is refused with the name); an exception needs all four fields and an `until` no more than 180 days ahead; an expired exception is ignored and reported; `accept_mldsa65_until` may be earlier than the default, never later than 2027-12-31.
+- [x] **Step 18** [CODE] ~60m: `pkg/cryptopolicy/policy.go`: types, `Load(path)`, `Default()` (the embedded shipped file), `Floor` tables, `Allows(link, version, group, suite, certAlg) (ok bool, why string)`, `Exception(what, link, now)`.
+- [x] **Step 19** [B][V] ~1m: `go test -race ./pkg/cryptopolicy/ 2>&1 | tail -3` → ok.
+- [x] **Step 20** [TEST] ~10m: `FuzzPolicy`: never panics; never returns a policy that allows something outside the floor. 60 s, clean.
+- [x] **Step 21** [W] ~10m: `config/crypto-policy.yaml` as above, embedded with `go:embed` from a copy the package owns (a test asserts the two files are identical).
+- [x] **Step 22** [B][V] ~5m: Mutants: let a file add `X25519`; let `until` be a year ahead; accept an expired exception. Three red, to `$S/policy-mutants.txt`.
+- [x] **Step 23** [CODE] ~20m: `UNHEADED_CRYPTO_POLICY` (default `/etc/unheaded/crypto-policy.yaml`; absent → the embedded default, logged once at start). A file that fails to load stops the binary: a policy that silently did not apply would be worse.
+- [x] **Step 24** [B][V] ~1m: tests ok.
+- [x] **Step 25** [W] ~25m: `wiki/Crypto-Policy.md` (new): the file key by key with defaults, what the floor is and why it cannot be lowered, how to write an exception, where it is read. Linked from `Home.md`, `_Sidebar.md`, `Post-Quantum-Key-Exchange.md`.
+- [x] **Step 26** [B] ~2m: gosec on the package through its gate → zero.
+- [x] **Step 27** [B][V] ~2m: `git diff develop --stat -- go.mod go.sum | wc -l` → `0`; doc gates pass.
+- [x] **Step 28** [W] ~5m: ADR-159 and ADR-160: one dated sentence each: "2026-12-NN: S-CNSA-NOW builds the part tools allow now (ruling 5); status stays Proposed until Stevie accepts".
+- [x] **Step 29** [C] ~2m: Commit.
+- [x] **Step 30** [V]: **PHASE 1 EXIT GATE**: Steps 19, 22, 24 and 27 hold.
 
 ## PHASE 2: KEY EXCHANGE (Steps 31-42)
 
