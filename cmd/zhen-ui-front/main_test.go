@@ -297,8 +297,8 @@ func TestLoadTLS(t *testing.T) {
 				t.Fatal("CurvePreferences is empty: Go's default list accepts classical groups")
 			}
 			for _, id := range cfg.CurvePreferences {
-				if !pqtls.IsHybrid(id) {
-					t.Errorf("group %v is not hybrid", id)
+				if !pqtls.IsHybrid(id) && !pqtls.IsCNSA(id) {
+					t.Errorf("group %v is classical", id)
 				}
 			}
 			if cfg.ClientAuth != tls.NoClientCert {

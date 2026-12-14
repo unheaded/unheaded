@@ -119,16 +119,50 @@ func TestStrictServer_TLS12ClientRefused(t *testing.T) {
 	}
 }
 
-func TestStrictServer_PreferredProfileOptIn(t *testing.T) {
-	ca := devPKI(t)
-	t.Setenv("UNHEADED_TLS_PROFILE", "preferred")
-	addr := serve(t)
-	cs, err := dialWith(addr, ca, func(c *tls.Config) { c.CurvePreferences = []tls.CurveID{tls.X25519} })
-	if err != nil {
-		t.Fatalf("UNHEADED_TLS_PROFILE=preferred refused a classical client: %v", err)
+// The Browser profile (and "preferred", its old name) serves a client that
+// has X25519MLKEM768 and no 1024 group, which Strict refuses; neither
+// serves a classical-only client (ADR-159 ruling 2).
+func TestStrictServer_BrowserProfileOptIn(t *testing.T) {
+	only768 := func(c *tls.Config) { c.CurvePreferences = []tls.CurveID{tls.X25519MLKEM768} }
+	classical := func(c *tls.Config) { c.CurvePreferences = []tls.CurveID{tls.X25519} }
+	for _, profile := range []string{"browser", "preferred"} {
+		ca := devPKI(t)
+		t.Setenv("UNHEADED_TLS_PROFILE", profile)
+		addr := serve(t)
+		cs, err := dialWith(addr, ca, only768)
+		if err != nil || cs.CurveID != tls.X25519MLKEM768 {
+			t.Fatalf("UNHEADED_TLS_PROFILE=%s and a 768-only client: %v %v", profile, cs.CurveID, err)
+		}
+		if cs, err := dialWith(addr, ca, classical); err == nil {
+			t.Fatalf("UNHEADED_TLS_PROFILE=%s served a classical client: %v", profile, cs.CurveID)
+		}
+		// A Go client is given the 1024 hybrid.
+		if cs, err := dialWith(addr, ca, nil); err != nil || cs.CurveID != tls.SecP384r1MLKEM1024 {
+			t.Fatalf("UNHEADED_TLS_PROFILE=%s and a Go client: %v %v", profile, cs.CurveID, err)
+		}
 	}
-	if cs.Version != tls.VersionTLS13 {
-		t.Errorf("version = %x, want TLS 1.3", cs.Version)
+}
+
+// Unset, an HTTP listener is Browser: tools and browsers reach /health,
+// /metrics and pages everywhere (ADR-159 ruling 2). UNHEADED_TLS_PROFILE=strict
+// holds one to the ML-KEM-1024 groups.
+func TestStrictServer_ProfileDefaultIsBrowserAndStrictIsAnOptIn(t *testing.T) {
+	only768 := func(c *tls.Config) { c.CurvePreferences = []tls.CurveID{tls.X25519MLKEM768} }
+	ca := devPKI(t)
+	addr := serve(t)
+	if cs, err := dialWith(addr, ca, only768); err != nil || cs.CurveID != tls.X25519MLKEM768 {
+		t.Fatalf("no profile set: a 768-only client: %v %v", cs.CurveID, err)
+	}
+	if cs, err := dialWith(addr, ca, nil); err != nil || cs.CurveID != tls.SecP384r1MLKEM1024 {
+		t.Fatalf("no profile set: a Go client must be given the 1024 hybrid: %v %v", cs.CurveID, err)
+	}
+	t.Setenv("UNHEADED_TLS_PROFILE", "strict")
+	addr = serve(t)
+	if cs, err := dialWith(addr, ca, only768); err == nil {
+		t.Fatalf("UNHEADED_TLS_PROFILE=strict: a 768-only client negotiated %v", cs.CurveID)
+	}
+	if cs, err := dialWith(addr, ca, nil); err != nil || cs.CurveID != tls.SecP384r1MLKEM1024 {
+		t.Fatalf("UNHEADED_TLS_PROFILE=strict and a Go client: %v %v", cs.CurveID, err)
 	}
 }
 
@@ -177,23 +211,26 @@ func TestNoSilentFallback_MTLSWithoutCA(t *testing.T) {
 }
 
 // ConfigureServer is MaybeWrapServer for a server a service already built.
-func TestConfigureServer_InstallsStrictTLS(t *testing.T) {
+func TestConfigureServer_InstallsPostQuantumTLS(t *testing.T) {
 	devPKI(t)
-	srv := &http.Server{Addr: ":0", ReadHeaderTimeout: time.Second}
-	on, err := pqtls.ConfigureServer(srv)
-	if err != nil || !on {
-		t.Fatalf("ConfigureServer = %v, %v", on, err)
-	}
-	if srv.TLSConfig == nil || srv.TLSConfig.MinVersion != tls.VersionTLS13 {
-		t.Fatalf("TLSConfig = %+v, want TLS 1.3", srv.TLSConfig)
-	}
-	for _, g := range srv.TLSConfig.CurvePreferences {
-		if !pqtls.IsHybrid(g) {
-			t.Errorf("Strict listener offers classical group %v", g)
+	for profile, strict := range map[string]bool{"": false, "strict": true} {
+		t.Setenv("UNHEADED_TLS_PROFILE", profile)
+		srv := &http.Server{Addr: ":0", ReadHeaderTimeout: time.Second}
+		on, err := pqtls.ConfigureServer(srv)
+		if err != nil || !on {
+			t.Fatalf("ConfigureServer = %v, %v", on, err)
 		}
-	}
-	if len(srv.TLSConfig.CurvePreferences) == 0 {
-		t.Error("CurvePreferences empty: that is Go's default list, which includes X25519")
+		if srv.TLSConfig == nil || srv.TLSConfig.MinVersion != tls.VersionTLS13 {
+			t.Fatalf("TLSConfig = %+v, want TLS 1.3", srv.TLSConfig)
+		}
+		if len(srv.TLSConfig.CurvePreferences) == 0 {
+			t.Fatal("CurvePreferences empty: that is Go's default list, which includes X25519")
+		}
+		for _, g := range srv.TLSConfig.CurvePreferences {
+			if !pqtls.IsCNSA(g) && (strict || g != tls.X25519MLKEM768) {
+				t.Errorf("profile %q: the listener offers %v", profile, g)
+			}
+		}
 	}
 }
 

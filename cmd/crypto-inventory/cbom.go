@@ -99,8 +99,11 @@ type Asset struct {
 	LinkState string
 	Owner     string
 	CNSA2     bool
-	Detail    string
-	Rules     []string // lint rule names this site violates
+	// CNSA2Partial: a TLS site that offers an ML-KEM-1024 group beside
+	// other post-quantum groups, so the client decides (a Browser listener).
+	CNSA2Partial bool
+	Detail       string
+	Rules        []string // lint rule names this site violates
 
 	// Facts the lint reads; not serialized beyond Version/Detail.
 	Floor   string // TLS floor label ("1.2", "1.3", dyn); "" = not a floor site
@@ -201,8 +204,11 @@ func (a Asset) component() Component {
 		c.CryptoProperties.ProtocolProperties = &ProtocolProperties{Type: a.Protocol, Version: a.Version}
 	}
 	cnsa := "no"
-	if a.CNSA2 {
+	switch {
+	case a.CNSA2:
 		cnsa = "yes"
+	case a.CNSA2Partial:
+		cnsa = "partial (client decides)"
 	}
 	props := []Property{
 		{propSource, a.Source()},

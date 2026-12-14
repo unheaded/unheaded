@@ -526,7 +526,7 @@ func newListener(addr string, handler http.Handler) (*http.Server, func(*http.Se
 	}
 	srv.ReadHeaderTimeout = 5 * time.Second
 	srv.MaxHeaderBytes = 1 << 20
-	return srv, func(s *http.Server) error { return s.ListenAndServeTLS("", "") }, nil
+	return srv, pqtls.ListenAndServe, nil // pkg/tls's listener: a 1024-capable client gets a 1024 group
 }
 
 // listenFlags collects --listen, repeatable.

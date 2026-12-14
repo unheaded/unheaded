@@ -9,12 +9,13 @@ import (
 	pqtls "unheaded/pkg/tls"
 )
 
-// httpTLSConfig is the HTTP listener's TLS (ADR-105 Preferred): TLS 1.3 and
-// Go's default groups, hybrid X25519MLKEM768 first with a classical fallback,
-// because VictoriaMetrics, curl and browsers reach /metrics and the API.
-// The certificate is loaded by ListenAndServeTLS.
+// httpTLSConfig is the HTTP listener's TLS (the Browser profile, ADR-159
+// ruling 2): TLS 1.3, the ML-KEM-1024 groups and X25519MLKEM768, because
+// VictoriaMetrics, curl and browsers reach /metrics and the API; a
+// classical-only client is refused. The certificate is loaded by
+// ListenAndServeTLS.
 func httpTLSConfig() *tls.Config {
-	return pqtls.ApplyPreferred(&tls.Config{MinVersion: tls.VersionTLS13})
+	return pqtls.ApplyBrowser(&tls.Config{MinVersion: tls.VersionTLS13})
 }
 
 // grpcTLSConfig is the gRPC listener's TLS (ADR-105 Strict): TLS 1.3 and

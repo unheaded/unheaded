@@ -88,6 +88,24 @@ func TestShippedFileLoadsAndIsTheEmbeddedOne(t *testing.T) {
 	}
 }
 
+// The one host-style policy file the repository ships: logstore-writer's
+// exception for Vector. It must load, and say only that.
+func TestLogstoreWritersExceptionLoads(t *testing.T) {
+	p, err := Load(filepath.Join("..", "..", "config", "logstore-writer", "crypto-policy.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := append(append([]Exception{}, p.Exceptions...), p.Expired...)
+	if len(all) != 1 || all[0].What != "X25519" || all[0].Link != LinkBrowser {
+		t.Fatalf("exceptions: running %v, expired %v", p.Exceptions, p.Expired)
+	}
+	want := Default()
+	want.Source, want.Exceptions, want.Expired = p.Source, p.Exceptions, p.Expired
+	if !reflect.DeepEqual(p, want) {
+		t.Fatal("logstore-writer's file changes more than its one exception")
+	}
+}
+
 func TestStrictYAML(t *testing.T) {
 	refused(t, head+"colour: blue\n", "colour")
 	refused(t, head+"links:\n  strict: {groups: [MLKEM1024], curves: [x]}\n", "curves")

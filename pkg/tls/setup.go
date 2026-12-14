@@ -27,12 +27,27 @@ const (
 	EnvCert    = "UNHEADED_TLS_CERT"
 	EnvKeyFile = "UNHEADED_TLS_KEY_FILE"
 	EnvMTLS    = "UNHEADED_TLS_MTLS_ENABLED"
-	// EnvProfile picks the listener's key-exchange profile (ADR-105):
-	// "strict" (default: hybrid ML-KEM only, a classical-only client is
-	// refused) or "preferred" (hybrid first, classical fallback) for a
-	// listener third-party clients without ML-KEM must reach.
+	// EnvProfile picks an HTTP listener's key-exchange profile (ADR-159).
+	// Unset or "browser": the ML-KEM-1024 groups and X25519MLKEM768, because
+	// browsers and third-party tools (curl, a scraper) reach every HTTP
+	// listener's pages, /health and /metrics, and most offer no 1024 group
+	// yet; a client that does is given one. "strict": the ML-KEM-1024
+	// groups only, for a listener nothing but the Kingdom's own binaries
+	// reaches. "preferred" is browser's old name. Neither admits a
+	// classical-only client.
 	EnvProfile = "UNHEADED_TLS_PROFILE"
 )
+
+// listenerProfile is the profile UNHEADED_TLS_PROFILE's value names.
+func listenerProfile(env string) (string, error) {
+	switch env {
+	case "", ProfileBrowser, "preferred":
+		return ProfileBrowser, nil
+	case ProfileStrict:
+		return ProfileStrict, nil
+	}
+	return "", fmt.Errorf("tls: %s=%q: want browser or strict", EnvProfile, env)
+}
 
 // ServiceTLSConfig is loaded from environment variables. All fields are optional.
 // When Enabled is false, the TLS layer is a no-op and services run over plain HTTP.
@@ -47,7 +62,8 @@ type ServiceTLSConfig struct {
 	CAFile string
 	// RequireClientCert enables mTLS when true (UNHEADED_TLS_MTLS_ENABLED, default true).
 	RequireClientCert bool
-	// Profile is UNHEADED_TLS_PROFILE: "" or "strict", or "preferred".
+	// Profile is UNHEADED_TLS_PROFILE: "" or "browser" (its old name
+	// "preferred" too), or "strict".
 	Profile string
 }
 
@@ -147,20 +163,22 @@ func (cfg ServiceTLSConfig) serverTLSConfig() (*tls.Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	switch cfg.Profile {
-	case "", "strict":
+	profile, err := listenerProfile(cfg.Profile)
+	if err != nil {
+		return nil, err
+	}
+	if profile == ProfileStrict {
 		ApplyStrict(tlsCfg)
-	case "preferred":
-		ApplyPreferred(tlsCfg)
-	default:
-		return nil, fmt.Errorf("tls: %s=%q: want strict or preferred", EnvProfile, cfg.Profile)
+	} else {
+		ApplyBrowser(tlsCfg)
 	}
 	return tlsCfg, nil
 }
 
 // ConfigureServer installs TLS on srv from the environment. With
-// UNHEADED_TLS_ENABLED=true it sets srv.TLSConfig (TLS 1.3, Strict hybrid
-// key exchange unless UNHEADED_TLS_PROFILE=preferred) and returns true; any
+// UNHEADED_TLS_ENABLED=true it sets srv.TLSConfig (TLS 1.3 and the
+// listener's key-exchange profile: Browser unless UNHEADED_TLS_PROFILE=strict)
+// and returns true; any
 // missing or unreadable file is an error, never a plaintext listener. With
 // TLS off it leaves srv alone and, when srv.Addr is not a loopback address,
 // logs a WARN naming FND-017 so a plaintext service on the network stays
@@ -185,20 +203,30 @@ func ConfigureServer(srv *http.Server) (bool, error) {
 }
 
 // ListenAndServe starts srv as TLS when it has a TLSConfig
-// (ConfigureServer), else as plain HTTP.
+// (ConfigureServer), else as plain HTTP. The TLS listener is this
+// package's (NewListener): srv.TLSConfig must hold its certificate.
 func ListenAndServe(srv *http.Server) error {
-	if srv.TLSConfig != nil {
-		return srv.ListenAndServeTLS("", "")
+	if srv.TLSConfig == nil {
+		return srv.ListenAndServe()
 	}
-	return srv.ListenAndServe()
+	addr := srv.Addr
+	if addr == "" {
+		addr = ":https"
+	}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = ln.Close() }()
+	return Serve(srv, ln)
 }
 
 // Serve is ListenAndServe on a listener the caller opened.
 func Serve(srv *http.Server, ln net.Listener) error {
-	if srv.TLSConfig != nil {
-		return srv.ServeTLS(ln, "", "")
+	if srv.TLSConfig == nil {
+		return srv.Serve(ln)
 	}
-	return srv.Serve(ln)
+	return srv.Serve(httpListener(srv, ln))
 }
 
 var plaintextWarned sync.Map
@@ -357,7 +385,7 @@ func TransportTrustingDeploymentCA() (*http.Transport, error) {
 	if !pool.AppendCertsFromPEM(caPEM) {
 		return nil, fmt.Errorf("tls: %s holds no PEM certificate", EnvCACert)
 	}
-	tr.TLSClientConfig = ApplyPreferred(&tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool})
+	tr.TLSClientConfig = ApplyOutbound(&tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool})
 	return tr, nil
 }
 

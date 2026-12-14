@@ -33,6 +33,7 @@ import (
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/httputil"
 	"unheaded/pkg/metrics/prom"
+	pqtls "unheaded/pkg/tls"
 	"unheaded/services/wotan/internal/api"
 	"unheaded/services/wotan/internal/cluster"
 	grpcservice "unheaded/services/wotan/internal/grpc"
@@ -281,7 +282,14 @@ func main() {
 			log.Fatal().Msg("TLS enabled but cert/key files not provided")
 		}
 
-		httpServer.TLSConfig = httpTLSConfig() // ADR-105 Preferred: hybrid first
+		// The certificate goes into the config: pkg/tls makes the listener
+		// (ADR-159: the Browser profile, a 1024 group for a client that can).
+		cert, err := tls.LoadX509KeyPair(config.TLSCertFile, config.TLSKeyFile)
+		if err != nil {
+			log.Fatal().Err(err).Msg("TLS certificate")
+		}
+		httpServer.TLSConfig = httpTLSConfig()
+		httpServer.TLSConfig.Certificates = []tls.Certificate{cert}
 	}
 
 	// Start HTTP server
@@ -293,7 +301,7 @@ func main() {
 
 		var err error
 		if config.EnableTLS {
-			err = httpServer.ListenAndServeTLS(config.TLSCertFile, config.TLSKeyFile)
+			err = pqtls.ListenAndServe(httpServer)
 		} else {
 			err = httpServer.ListenAndServe()
 		}
