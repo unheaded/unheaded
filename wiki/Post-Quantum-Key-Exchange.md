@@ -29,6 +29,24 @@ Rust: no first-party Rust code serves TLS today. A new Rust TLS site uses rustls
 | logstore-writer | Browser, with a dated exception for Vector (OpenSSL 3.0, no ML-KEM): `config/logstore-writer/crypto-policy.yaml` |
 | LXD's API, identity providers, SMTP relays, CISA KEV, Splunk HEC, LB health checks to user backends | Outbound: the far end chooses |
 
+## Certificates
+
+Two certificate authorities (ADR-159), because no browser verifies an ML-DSA chain yet and a P-384 root over ML-DSA leaves would leave the chain classical:
+
+| Kind | Key and signature | For | Made by |
+|---|---|---|---|
+| browser | ECDSA P-384, SHA-384 | every certificate a browser or a third-party tool verifies: each service's HTTP listener (pages, `/health`, `/metrics`), Grafana, a service's client certificate | `pqtls.NewCA()` / `NewCAOf(KindBrowser)`; `cert-gen`: `<svc>.pem` |
+| mesh | ML-DSA-87 (FIPS 204, Go's standard library) | links whose two ends are the Kingdom's own Go binaries: Wotan's gRPC listener, `pkg/transport/mtls` | `NewCAOf(KindMesh)`; `cert-gen`: `<svc>-mesh.pem` for a service marked as having such a server |
+
+| | |
+|---|---|
+| What a service trusts | one bundle, `ca.pem`: the browser root first, then the mesh root, then a root from before ADR-159 if the deployment had one |
+| The overlap | a CA made before (ECDSA P-256) still loads and still verifies what it signed; it issues nothing new, so no new certificate is P-256. `cert-gen -reuse-ca` moves it to `legacy-ca.pem` and keeps it in the bundle until the certificates it signed are reissued; then delete it from the bundle |
+| Keys | PKCS #8 PEM (`PRIVATE KEY`) for both kinds; the SEC1 form of older keys is still read |
+| Wotan | its gRPC listener uses `wotan-mesh.pem` when that pair lies beside `wotan.pem` (or `--grpc-tls-cert` / `--grpc-tls-key`), else the HTTP listener's certificate: no command line changes on the day certificates are reissued |
+| Reissuing | development: `scripts/gen-dev-certs.sh && sudo scripts/gen-dev-certs.sh` (the first run after ADR-159 makes both CAs and every certificate). **A browser that trusted the old `ca.pem` must be given the new one**, the first certificate of the new `ca.pem`: do the run when you can do that. Hosts: `cert-gen` with the Kingdom CA runbook |
+| Never | a mesh certificate on anything a browser or a third-party tool reaches: it could not verify it |
+
 ## Adding a TLS site
 
 1. Build the config through `ApplyStrict`, `ApplyBrowser` or `ApplyOutbound`. Never set `CurvePreferences` yourself, never a `MinVersion` below 1.3 for a first-party server.
@@ -83,7 +101,7 @@ ssh -vv east true 2>&1 | grep 'kex: algorithm'           # mlkem768x25519-sha256
 | Host sshd accepts classical KEX | east hybrid-only since 2026-10-27 (`/etc/ssh/sshd_config.d/00-unheaded-kex.conf`; classical clients refused); west waits until its LAN clients are checked | E2, UH-PQC-03 |
 | WireGuard PSK | rotated live 2026-10-27 12:23Z (`scripts/wireguard/rotate-psk.sh --apply`); units installed on west, weekly timer not enabled: it runs as root and needs a root SSH key on east | E3, FND-016, [[Overlay Network|Overlay-Network]] |
 | Internal links (Wotan and the 8 other first-party compose services) | compose: TLS 1.3 Strict hybrid with the dev CA (`scripts/gen-dev-certs.sh`; S-IRON-GATE Phase 8; live on west, checked 2026-12-11: Wotan's 18001 refuses an X25519-only client, 18000 and the dashboard's 20000 negotiate `X25519MLKEM768`); hosts: units ready, certificates wait on a host window (E3). The dev edge (Traefik `web`) is still plaintext | FND-017 |
-| Certificates, handshake signatures | not exposed to harvest-now-decrypt-later | ADR-105 |
+| Certificates and handshake signatures on browser-facing listeners (ECDSA P-384) | not exposed to harvest-now-decrypt-later; links between the Kingdom's own binaries can use ML-DSA-87 certificates since S-CNSA-NOW Phase 4 (built; hosts still run P-256 until reissued). Bump: ML-DSA certificates when browsers verify them | ADR-105, ADR-159 |
 
 ADR-159 (Proposed) raises the target to the CNSA 2.0 sizes; S-CNSA-NOW builds what tools allow today.
 

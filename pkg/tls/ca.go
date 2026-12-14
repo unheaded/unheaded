@@ -105,6 +105,18 @@ func kindOf(c *x509.Certificate) (Kind, error) {
 	return "", fmt.Errorf("tls: a CA key of %s is none of ECDSA P-384, ML-DSA-87 or (made before ADR-159) ECDSA P-256", CertAlg(c))
 }
 
+// NewKey makes a private key for a new certificate of kind (KindBrowser:
+// ECDSA P-384; KindMesh: ML-DSA-87), for a package that builds its own
+// certificates.
+func NewKey(kind Kind) (crypto.Signer, error) { return newKey(kind) }
+
+// MarshalKeyPEM is key as PKCS #8 PEM.
+func MarshalKeyPEM(key crypto.Signer) ([]byte, error) { return marshalKey(key) }
+
+// ParseKeyPEM reads a private key from PKCS #8 PEM, or from the SEC1 PEM
+// keys were written in before ADR-159.
+func ParseKeyPEM(keyPEM []byte) (crypto.Signer, error) { return parseKey(keyPEM) }
+
 // marshalKey is key as PKCS #8 PEM, the one form every kind has.
 func marshalKey(key crypto.Signer) ([]byte, error) {
 	der, err := x509.MarshalPKCS8PrivateKey(key)

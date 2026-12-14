@@ -4036,7 +4036,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/tls/ca.go:15:sig-import",
+      "bom-ref": "pkg/tls/ca.go:17:sig-import",
       "name": "ECDSA (crypto/ecdsa)",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -4069,7 +4069,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/tls/ca.go:15"
+          "value": "pkg/tls/ca.go:17"
         }
       ]
     },
@@ -4112,6 +4112,48 @@
         {
           "name": "unheaded:source",
           "value": "pkg/tls/client.go:33"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "pkg/tls/mldsa_go127.go:10:sig-import",
+      "name": "ML-DSA (crypto/mldsa) (crypto/mldsa)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "parameterSetIdentifier": "ML-DSA-44/65/87"
+        }
+      },
+      "properties": [
+        {
+          "name": "unheaded:cnsa2",
+          "value": "no"
+        },
+        {
+          "name": "unheaded:detail",
+          "value": "FIPS 204, standard library; the parameter set is chosen at the call (ADR-159: 87 for new keys)"
+        },
+        {
+          "name": "unheaded:link-state",
+          "value": "enabled"
+        },
+        {
+          "name": "unheaded:owner",
+          "value": "first-party"
+        },
+        {
+          "name": "unheaded:pq-status",
+          "value": "pq-signature"
+        },
+        {
+          "name": "unheaded:scanner",
+          "value": "go"
+        },
+        {
+          "name": "unheaded:source",
+          "value": "pkg/tls/mldsa_go127.go:10"
         }
       ]
     },
@@ -4416,7 +4458,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/transport/mtls/mtls.go:116:tls-config",
+      "bom-ref": "pkg/transport/mtls/mtls.go:114:tls-config",
       "name": "TLS client config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -4456,52 +4498,13 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/transport/mtls/mtls.go:116"
+          "value": "pkg/transport/mtls/mtls.go:114"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/transport/mtls/mtls.go:15:sig-import",
-      "name": "ECDSA (crypto/ecdsa)",
-      "cryptoProperties": {
-        "assetType": "algorithm",
-        "algorithmProperties": {
-          "primitive": "signature",
-          "parameterSetIdentifier": "ECDSA",
-          "nistQuantumSecurityLevel": 0
-        }
-      },
-      "properties": [
-        {
-          "name": "unheaded:cnsa2",
-          "value": "no"
-        },
-        {
-          "name": "unheaded:link-state",
-          "value": "enabled"
-        },
-        {
-          "name": "unheaded:owner",
-          "value": "first-party"
-        },
-        {
-          "name": "unheaded:pq-status",
-          "value": "classical-signature"
-        },
-        {
-          "name": "unheaded:scanner",
-          "value": "go"
-        },
-        {
-          "name": "unheaded:source",
-          "value": "pkg/transport/mtls/mtls.go:15"
-        }
-      ]
-    },
-    {
-      "type": "cryptographic-asset",
-      "bom-ref": "pkg/transport/mtls/mtls.go:361:tls-config",
+      "bom-ref": "pkg/transport/mtls/mtls.go:355:tls-config",
       "name": "TLS server config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -4541,13 +4544,13 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/transport/mtls/mtls.go:361"
+          "value": "pkg/transport/mtls/mtls.go:355"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/transport/mtls/mtls.go:371:tls-config",
+      "bom-ref": "pkg/transport/mtls/mtls.go:365:tls-config",
       "name": "TLS client config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -4587,13 +4590,13 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/transport/mtls/mtls.go:371"
+          "value": "pkg/transport/mtls/mtls.go:365"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/transport/mtls/mtls.go:95:tls-config",
+      "bom-ref": "pkg/transport/mtls/mtls.go:93:tls-config",
       "name": "TLS server config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -4633,7 +4636,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/transport/mtls/mtls.go:95"
+          "value": "pkg/transport/mtls/mtls.go:93"
         }
       ]
     },
@@ -5624,7 +5627,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "services/wotan/cmd/wotan/tls.go:18:tls-config",
+      "bom-ref": "services/wotan/cmd/wotan/tls.go:20:tls-config",
       "name": "TLS config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -5664,13 +5667,13 @@
         },
         {
           "name": "unheaded:source",
-          "value": "services/wotan/cmd/wotan/tls.go:18"
+          "value": "services/wotan/cmd/wotan/tls.go:20"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "services/wotan/cmd/wotan/tls.go:25:tls-config",
+      "bom-ref": "services/wotan/cmd/wotan/tls.go:27:tls-config",
       "name": "TLS server config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -5710,7 +5713,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "services/wotan/cmd/wotan/tls.go:25"
+          "value": "services/wotan/cmd/wotan/tls.go:27"
         }
       ]
     },

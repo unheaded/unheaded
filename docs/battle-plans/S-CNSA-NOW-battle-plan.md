@@ -190,22 +190,30 @@ exceptions: []                     # {what, link, until, reason}: a dated allowa
 **Goal**: new certificates are P-384 where a browser looks and ML-DSA-87 where both ends are ours; old P-256 certificates still work until they are reissued.
 **Prerequisite**: P3, H3 · **Time**: 3.5 h
 
-- [ ] **Step 57** [R] ~15m: Read `pkg/tls/ca.go`, `pkg/transport/mtls/mtls.go` lines 90-220, `cmd/cert-gen`, `scripts/gen-dev-certs.sh`, and how a service finds its CA (`UNHEADED_TLS_*` in `pkg/tls/setup.go`).
-- [ ] **Step 58** [TEST] ~40m: `pkg/tls/ca_test.go`, red first: `NewCA(kind)` with `kind` `browser` (ECDSA P-384, SHA-384) or `mesh` (ML-DSA-87); leaves signed by each; a Strict mutual handshake on `mesh` certificates reports an ML-DSA signature scheme; a browser-profile handshake on a `browser` certificate reports `ECDSAWithP384AndSHA384`; a pool holding an old P-256 CA and the new ones verifies both (the overlap); a new leaf is never P-256.
-- [ ] **Step 59** [CODE] ~70m: `pkg/tls/ca.go` and `mtls.go`: the two kinds; key files for ML-DSA written as PKCS #8 (`x509.MarshalPKCS8PrivateKey` takes `*mldsa.PrivateKey`), 0400; loading accepts ECDSA P-256 (old), P-384 and ML-DSA-87.
-- [ ] **Step 60** [DECIDE] ~1m: One CA or two. RECOMMENDATION: two, as the table at the top. Rationale: an ML-DSA root cannot be verified by a browser, and a P-384 root over ML-DSA leaves would leave the chain classical. Override: H3 false → one P-384 CA and an exception row.
-- [ ] **Step 61** [B][V] ~2m: `go test -race ./pkg/tls/... ./pkg/transport/... 2>&1 | tail -4` → ok.
-- [ ] **Step 62** [CODE][TEST] ~50m: `cmd/cert-gen` and `scripts/gen-dev-certs.sh`: make both CAs and, per service, the certificate its listener kind needs (a service with a Strict gRPC port and a browser-facing HTTP port gets one of each); the trust bundle a service loads holds both new roots and, during the overlap, the old one if present. Test first (`cmd/cert-gen` tests; `bash -n` and a dry run of the script into a temp directory).
-- [ ] **Step 63** [B][V] ~3m: tests ok; the script's output directory holds two CA certificates and no P-256 key (`openssl x509 -noout -text` on each leaf: `NIST CURVE: P-384` or `ML-DSA-87`).
-- [ ] **Step 64** [C] ~2m: Commit.
-- [ ] **Step 65** [TEST] ~30m: A compose-shaped test without compose: `tests/e2e/cnsa_test.go` starts Wotan's server config, a Wotan client, the issuer and one front in-process with certificates from the new generator and asserts, link by link: version 1.3, group, suite, certificate algorithm, against `cryptopolicy.Default()`.
-- [ ] **Step 66** [B][V] ~3m: `go test -race ./tests/e2e/ -run CNSA -v 2>&1 | tail -12` → every link inside policy.
-- [ ] **Step 67** [SECURITY] ~15m: Third parties that verify our certificates: PostgreSQL clients (the Well's own certificate is the Well's, not from this CA: unchanged), Prometheus and VictoriaMetrics scraping `/metrics` (browser kind, P-384: fine), Grafana (its own certificate from `configs/certs/dev/grafana`: regenerated as browser kind). Write the list with each one's kind to `$S/cert-consumers.txt`; anything that would be handed an ML-DSA certificate and is not our Go code is a bug in Step 62: fix.
-- [ ] **Step 68** [B][V] ~5m: Mutants: `NewCA(browser)` makes P-256; the mesh pool drops the old root during overlap; a browser listener is given the mesh certificate. Three red, to `$S/ca-mutants.txt`.
-- [ ] **Step 69** [B] ~2m: inventory regenerated; `scripts/check-crypto-inventory.sh` passes; the `classical-signature` rows for `pkg/tls/ca.go` and `mtls.go` now say P-384 and ML-DSA-87.
-- [ ] **Step 70** [W] ~15m: `wiki/Post-Quantum-Key-Exchange.md`: "Certificates" (new part): the two kinds, the overlap, how to reissue (`scripts/gen-dev-certs.sh`, `cert-gen`); "Still classical" loses "Certificates, handshake signatures" for mesh links and keeps it for browser-facing ones with the bump note "ML-DSA certificates when browsers verify them".
-- [ ] **Step 71** [C] ~2m: Commit.
-- [ ] **Step 72** [V]: **PHASE 4 EXIT GATE**: Steps 61, 63, 66 and 68 hold.
+- [x] **Step 57** [R] ~15m: Read `pkg/tls/ca.go`, `pkg/transport/mtls/mtls.go` lines 90-220, `cmd/cert-gen`, `scripts/gen-dev-certs.sh`, and how a service finds its CA (`UNHEADED_TLS_*` in `pkg/tls/setup.go`).
+- [x] **Step 58** [TEST] ~40m: `pkg/tls/ca_test.go`, red first: `NewCA(kind)` with `kind` `browser` (ECDSA P-384, SHA-384) or `mesh` (ML-DSA-87); leaves signed by each; a Strict mutual handshake on `mesh` certificates reports an ML-DSA signature scheme; a browser-profile handshake on a `browser` certificate reports `ECDSAWithP384AndSHA384`; a pool holding an old P-256 CA and the new ones verifies both (the overlap); a new leaf is never P-256.
+- [x] **Step 59** [CODE] ~70m: `pkg/tls/ca.go` and `mtls.go`: the two kinds; key files for ML-DSA written as PKCS #8 (`x509.MarshalPKCS8PrivateKey` takes `*mldsa.PrivateKey`), 0400; loading accepts ECDSA P-256 (old), P-384 and ML-DSA-87.
+- [x] **Step 60** [DECIDE] ~1m: One CA or two. RECOMMENDATION: two, as the table at the top. Rationale: an ML-DSA root cannot be verified by a browser, and a P-384 root over ML-DSA leaves would leave the chain classical. Override: H3 false → one P-384 CA and an exception row.
+- [x] **Step 61** [B][V] ~2m: `go test -race ./pkg/tls/... ./pkg/transport/... 2>&1 | tail -4` → ok.
+- [x] **Step 62** [CODE][TEST] ~50m: `cmd/cert-gen` and `scripts/gen-dev-certs.sh`: make both CAs and, per service, the certificate its listener kind needs (a service with a Strict gRPC port and a browser-facing HTTP port gets one of each); the trust bundle a service loads holds both new roots and, during the overlap, the old one if present. Test first (`cmd/cert-gen` tests; `bash -n` and a dry run of the script into a temp directory).
+- [x] **Step 63** [B][V] ~3m: tests ok; the script's output directory holds two CA certificates and no P-256 key (`openssl x509 -noout -text` on each leaf: `NIST CURVE: P-384` or `ML-DSA-87`).
+- [x] **Step 64** [C] ~2m: Commit.
+- [x] **Step 65** [TEST] ~30m: A compose-shaped test without compose: `tests/e2e/cnsa_test.go` starts Wotan's server config, a Wotan client, the issuer and one front in-process with certificates from the new generator and asserts, link by link: version 1.3, group, suite, certificate algorithm, against `cryptopolicy.Default()`.
+- [x] **Step 66** [B][V] ~3m: `go test -race ./tests/e2e/ -run CNSA -v 2>&1 | tail -12` → every link inside policy.
+- [x] **Step 67** [SECURITY] ~15m: Third parties that verify our certificates: PostgreSQL clients (the Well's own certificate is the Well's, not from this CA: unchanged), Prometheus and VictoriaMetrics scraping `/metrics` (browser kind, P-384: fine), Grafana (its own certificate from `configs/certs/dev/grafana`: regenerated as browser kind). Write the list with each one's kind to `$S/cert-consumers.txt`; anything that would be handed an ML-DSA certificate and is not our Go code is a bug in Step 62: fix.
+- [x] **Step 68** [B][V] ~5m: Mutants: `NewCA(browser)` makes P-256; the mesh pool drops the old root during overlap; a browser listener is given the mesh certificate. Three red, to `$S/ca-mutants.txt`.
+- [x] **Step 69** [B] ~2m: inventory regenerated; `scripts/check-crypto-inventory.sh` passes; the `classical-signature` rows for `pkg/tls/ca.go` and `mtls.go` now say P-384 and ML-DSA-87.
+- [x] **Step 70** [W] ~15m: `wiki/Post-Quantum-Key-Exchange.md`: "Certificates" (new part): the two kinds, the overlap, how to reissue (`scripts/gen-dev-certs.sh`, `cert-gen`); "Still classical" loses "Certificates, handshake signatures" for mesh links and keeps it for browser-facing ones with the bump note "ML-DSA certificates when browsers verify them".
+- [x] **Step 71** [C] ~2m: Commit.
+- [x] **Step 72** [V]: **PHASE 4 EXIT GATE**: Steps 61, 63, 66 and 68 hold.
+
+**Amendments at execution (2026-12-14, Phase 4).** H3 holds, and the standard loaders take ML-DSA-87 keys (`proofs/h3b.txt`: PKCS #8, `tls.X509KeyPair`).
+- Step 58: `NewCA()` keeps its signature and is the browser kind; `NewCAOf(kind)` makes either. `crypto/mldsa` is named in one `//go:build go1.27` file (H7); everything else holds keys as `crypto.Signer`.
+- Step 59: a CA from before loads as `KindLegacy` and issues nothing (stricter than "loading accepts P-256": it is accepted for verification only).
+- Step 62: every service gets a browser-kind certificate, because every HTTP listener is Browser (Phase 2); a mesh certificate goes only to a service marked `Mesh` (Wotan, for its gRPC listener), under `<svc>-mesh.pem`. `ca.pem` is the bundle itself (browser root first), so nothing that reads `ca.pem` today changes. Wotan picks the mesh pair up when it lies beside its HTTP certificate.
+- Step 65: the services are main packages; `tests/e2e/cnsa_test.go` drives the same `pkg/tls` entry points they use.
+- Step 69: the scanner knows `crypto/mldsa`. The ECDSA rows stay `classical-signature` (P-384 is classical); the scanner reads imports, not curves.
+- Nothing was reissued anywhere: west and east still run their P-256 certificates.
 
 ## PHASE 5: ML-DSA-87 ON THE STANDARD LIBRARY (Steps 73-94)
 

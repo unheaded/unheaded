@@ -205,6 +205,7 @@ var goCryptoImports = map[string]importSpec{
 	"github.com/cloudflare/circl/kem/mlkem/mlkem1024": {kindKEMImport, "ML-KEM-1024", primKEM, "ML-KEM-1024", pqNA, 5, true,
 		"KEM implementation; key-exchange sites are inventoried separately"},
 	"crypto/mlkem":                   {kindKEMImport, "ML-KEM (crypto/mlkem)", primKEM, "ML-KEM-768/1024", pqNA, -1, false, "KEM implementation; key-exchange sites are inventoried separately"},
+	"crypto/mldsa":                   {kindSigImport, "ML-DSA (crypto/mldsa)", primSignature, "ML-DSA-44/65/87", pqSignature, -1, false, "FIPS 204, standard library; the parameter set is chosen at the call (ADR-159: 87 for new keys)"},
 	"crypto/ed25519":                 {kindSigImport, "Ed25519", primSignature, "Ed25519", pqClassicalSig, 0, false, ""},
 	"golang.org/x/crypto/ed25519":    {kindSigImport, "Ed25519", primSignature, "Ed25519", pqClassicalSig, 0, false, ""},
 	"crypto/ecdsa":                   {kindSigImport, "ECDSA", primSignature, "ECDSA", pqClassicalSig, 0, false, ""},

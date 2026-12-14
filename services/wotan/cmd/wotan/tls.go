@@ -5,6 +5,8 @@ package main
 
 import (
 	"crypto/tls"
+	"os"
+	"strings"
 
 	pqtls "unheaded/pkg/tls"
 )
@@ -26,4 +28,28 @@ func grpcTLSConfig(cert tls.Certificate) *tls.Config {
 		MinVersion:   tls.VersionTLS13,
 		Certificates: []tls.Certificate{cert},
 	})
+}
+
+// grpcCertFiles picks the gRPC listener's certificate and key. The flags
+// win. Without them: the mesh pair that lies beside the HTTP listener's
+// (<name>-mesh.pem and <name>-mesh-key.pem, as cert-gen writes them) when
+// both files are there, else the HTTP listener's own. mesh reports the
+// second case. So a deployment starts using its ML-DSA-87 certificate the
+// day its certificates are reissued, with no change to the command line.
+func grpcCertFiles(httpCert, httpKey, flagCert, flagKey string) (cert, key string, mesh bool) {
+	if flagCert != "" && flagKey != "" {
+		return flagCert, flagKey, false
+	}
+	base, ok := strings.CutSuffix(httpCert, ".pem")
+	if !ok {
+		return httpCert, httpKey, false
+	}
+	mc, mk := base+"-mesh.pem", base+"-mesh-key.pem"
+	if _, err := os.Stat(mc); err != nil {
+		return httpCert, httpKey, false
+	}
+	if _, err := os.Stat(mk); err != nil {
+		return httpCert, httpKey, false
+	}
+	return mc, mk, true
 }

@@ -12,8 +12,6 @@
 package mtls
 
 import (
-	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
@@ -133,9 +131,11 @@ func loadCACertPool(caPath string) (*x509.CertPool, error) {
 }
 
 // GenerateRootCA generates a self-signed root CA certificate and key.
-// The CA is valid for the specified duration and uses ECDSA P-256.
+// The CA is valid for the specified duration and uses ML-DSA-87 (ADR-159:
+// both ends of an mTLS link are the Kingdom's own binaries); its key is
+// PKCS #8 PEM.
 func GenerateRootCA(validity time.Duration) (certPEM, keyPEM []byte, err error) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, err := pqtls.NewKey(pqtls.KindMesh)
 	if err != nil {
 		return nil, nil, fmt.Errorf("mtls: generate CA key: %w", err)
 	}
@@ -160,23 +160,22 @@ func GenerateRootCA(validity time.Duration) (certPEM, keyPEM []byte, err error) 
 		MaxPathLen:            1,
 	}
 
-	certDER, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	certDER, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
 	if err != nil {
 		return nil, nil, fmt.Errorf("mtls: create CA cert: %w", err)
 	}
 
 	certPEM = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certDER})
 
-	keyDER, err := x509.MarshalECPrivateKey(key)
+	keyPEM, err = pqtls.MarshalKeyPEM(key)
 	if err != nil {
 		return nil, nil, fmt.Errorf("mtls: marshal CA key: %w", err)
 	}
-	keyPEM = pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
 
 	return certPEM, keyPEM, nil
 }
 
-// GenerateServiceCert generates a service certificate signed by the given CA.
+// GenerateServiceCert generates a service certificate (ML-DSA-87) signed by the given CA.
 // The cert includes SANs for localhost, 127.0.0.1, and <service>.services.internal.
 func GenerateServiceCert(caCertPEM, caKeyPEM []byte, serviceName string, validity time.Duration) (certPEM, keyPEM []byte, err error) {
 	// Parse CA cert.
@@ -189,18 +188,14 @@ func GenerateServiceCert(caCertPEM, caKeyPEM []byte, serviceName string, validit
 		return nil, nil, fmt.Errorf("mtls: parse CA cert: %w", err)
 	}
 
-	// Parse CA key.
-	keyBlock, _ := pem.Decode(caKeyPEM)
-	if keyBlock == nil {
-		return nil, nil, errors.New("mtls: failed to decode CA key PEM")
-	}
-	caKey, err := x509.ParseECPrivateKey(keyBlock.Bytes)
+	// Parse CA key (PKCS #8; SEC1 for a CA made before ADR-159).
+	caKey, err := pqtls.ParseKeyPEM(caKeyPEM)
 	if err != nil {
 		return nil, nil, fmt.Errorf("mtls: parse CA key: %w", err)
 	}
 
-	// Generate service key.
-	svcKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	// Generate service key: ML-DSA-87, whatever the CA's own key is.
+	svcKey, err := pqtls.NewKey(pqtls.KindMesh)
 	if err != nil {
 		return nil, nil, fmt.Errorf("mtls: generate service key: %w", err)
 	}
@@ -228,18 +223,17 @@ func GenerateServiceCert(caCertPEM, caKeyPEM []byte, serviceName string, validit
 		IPAddresses: []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")},
 	}
 
-	certDER, err := x509.CreateCertificate(rand.Reader, template, caCert, &svcKey.PublicKey, caKey)
+	certDER, err := x509.CreateCertificate(rand.Reader, template, caCert, svcKey.Public(), caKey)
 	if err != nil {
 		return nil, nil, fmt.Errorf("mtls: create service cert: %w", err)
 	}
 
 	certPEM = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certDER})
 
-	svcKeyDER, err := x509.MarshalECPrivateKey(svcKey)
+	keyPEM, err = pqtls.MarshalKeyPEM(svcKey)
 	if err != nil {
 		return nil, nil, fmt.Errorf("mtls: marshal service key: %w", err)
 	}
-	keyPEM = pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: svcKeyDER})
 
 	return certPEM, keyPEM, nil
 }
