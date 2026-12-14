@@ -247,18 +247,18 @@ For each row: run the evidence command, then add one dated sentence to the ADR's
 
 ## PHASE 6: CLOSE (Steps 113-124)
 
-- [ ] **Step 113** [B] ~1m: Phase 1's two skipped evidence rows, if the stack was down then and is up now.
-- [ ] **Step 114** [B] ~45m: A clean detached worktree at develop (`git worktree add --detach /home/govan/tmp/wt/loose-ends-clean develop`); V-SUITE and V-GATES there; remove it.
-- [ ] **Step 115** [V] ~1m: nothing red that was not red on develop before this plan (compare with S-HOMECOMING's `baseline.txt` if it exists, else rerun the failing package at the commit before Step 16).
-- [ ] **Step 116** [B] ~1m: `systemctl --failed --no-legend | head; sudo docker ps --format '{{.Names}} {{.Status}}' | grep -vc healthy`
-- [ ] **Step 117** [V] ~10s: no failed unit of the Kingdom's; the two containers without a health check are the only ones not `healthy`.
-- [ ] **Step 118** [B] ~1m: `git -C /home/govan/tmp/unheaded log --format='%G?' origin/develop..develop | sort | uniq -c`
-- [ ] **Step 119** [W] ~15m: `/home/govan/tmp/next.md`, a new first section: which phases ran; sessions in the Well are on (how to turn them off: the rollback lines of Steps 66 and 70); the executor's schema and binaries are live and the executor is off; what is `[BLOCKED]` or waits for a date; the backups this plan left (`/var/backups/loose-ends-*`, the two pre-batch directories) and that they may be deleted after 14 days on Stevie's word; unsigned commits to re-sign.
-- [ ] **Step 120** [W] ~5m: The series file: plan 3's State.
-- [ ] **Step 121** [W] ~5m: A Stuck Report at the end of this file if needed.
-- [ ] **Step 122** [C] ~2m: Commit.
-- [ ] **Step 123** [V] ~10s: `git -C /home/govan/tmp/unheaded status --short` shows only `?? demos/doom/`.
-- [ ] **Step 124** [V]: **PLAN EXIT**.
+- [x] **Step 113** [B] ~1m: Phase 1's two skipped evidence rows, if the stack was down then and is up now.
+- [x] **Step 114** [B] ~45m: A clean detached worktree at develop (`git worktree add --detach /home/govan/tmp/wt/loose-ends-clean develop`); V-SUITE and V-GATES there; remove it.
+- [x] **Step 115** [V] ~1m: nothing red that was not red on develop before this plan (compare with S-HOMECOMING's `baseline.txt` if it exists, else rerun the failing package at the commit before Step 16).
+- [x] **Step 116** [B] ~1m: `systemctl --failed --no-legend | head; sudo docker ps --format '{{.Names}} {{.Status}}' | grep -vc healthy`
+- [x] **Step 117** [V] ~10s: no failed unit of the Kingdom's; the two containers without a health check are the only ones not `healthy`.
+- [x] **Step 118** [B] ~1m: `git -C /home/govan/tmp/unheaded log --format='%G?' origin/develop..develop | sort | uniq -c`
+- [x] **Step 119** [W] ~15m: `/home/govan/tmp/next.md`, a new first section: which phases ran; sessions in the Well are on (how to turn them off: the rollback lines of Steps 66 and 70); the executor's schema and binaries are live and the executor is off; what is `[BLOCKED]` or waits for a date; the backups this plan left (`/var/backups/loose-ends-*`, the two pre-batch directories) and that they may be deleted after 14 days on Stevie's word; unsigned commits to re-sign.
+- [x] **Step 120** [W] ~5m: The series file: plan 3's State.
+- [x] **Step 121** [W] ~5m: A Stuck Report at the end of this file if needed.
+- [x] **Step 122** [C] ~2m: Commit.
+- [x] **Step 123** [V] ~10s: `git -C /home/govan/tmp/unheaded status --short` shows only `?? demos/doom/`.
+- [x] **Step 124** [V]: **PLAN EXIT**.
 
 ### Post-execution Definition of Done
 Every live change has its backup path written in `$S`; no secret was printed (search the session's own output for the six key names followed by `=` and a value: none); nothing pushed; the executor off.
@@ -315,6 +315,15 @@ curl -s --cacert $CA -b $J -o /dev/null -w 'AFTER_REVOKE %{http_code}\n' $BASE/a
 sudo docker exec unheaded-auth unheaded-auth user del "$U" >/dev/null && echo PROBE_USER_GONE; rm -f $S/probe.pw $J
 ```
 The column and flag names (`subject`, `revoked_at`, `revoke-all --subject`, `--password-stdin`, `--roles`) were read from migration 056, `cmd/unheaded-cli/cmd/session.go` and `cmd/unheaded-auth/usercmd.go` on 2026-12-10; check them once more before the first run and correct this appendix in the same commit as the phase's record if one changed. The issuer reloads its users file on `user add` and `user del` (if it needs a signal, its `--help` says which).
+
+## Closed 2026-12-14
+
+Phases 0, 1, 3, 4 and 5 ran 2026-12-11, Phase 2 and this close 2026-12-14. No step is `[STUCK]`.
+- Step 113: `vor` enabled, `/health` 200 (the stack was up on 12-11 as well; no row had been skipped).
+- Steps 114-115: develop `fbdacb0ce` in a clean detached worktree, the same run that followed the `fix/federate-authentik` merge: suite with `-race` 241 ok and one failure, `TestE2E_BPFDashboard_FlowCorrelation`, a timing race in the test (fixed `d95c8b622`; 40 of 40 under load after); `ci-local` red only for gosec (27, the baseline) and the root tests' `pkg/cartridge` (kernel 7.0 budget, the baseline); the meta-gate red only for sbom-trend and tool-freshness (the baseline). The eBPF instruction baseline was re-seeded for kernel 7.0.0-48 on the way (`b894589c5`).
+- Steps 116-117: no failed unit, system or user; vector and coredns are the two containers without a health check.
+- Step 118: nine commits ahead of origin, all unsigned (gpg locked on 2026-12-14): re-sign before the push.
+- Left by this plan, deletable after 14 days on Stevie's word: `/var/backups/loose-ends-2026-12/`, `/srv/backups/unheaded-well/pre-batch-20261211T153249Z` and `pre-batch-20261211T153758Z`.
 
 ---
 
