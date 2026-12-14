@@ -2278,6 +2278,48 @@
     },
     {
       "type": "cryptographic-asset",
+      "bom-ref": "pkg/crypto/mlsig/mlsig.go:23:sig-import",
+      "name": "ML-DSA (crypto/mldsa) (crypto/mldsa)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "parameterSetIdentifier": "ML-DSA-44/65/87"
+        }
+      },
+      "properties": [
+        {
+          "name": "unheaded:cnsa2",
+          "value": "no"
+        },
+        {
+          "name": "unheaded:detail",
+          "value": "FIPS 204, standard library; the parameter set is chosen at the call (ADR-159: 87 for new keys)"
+        },
+        {
+          "name": "unheaded:link-state",
+          "value": "enabled"
+        },
+        {
+          "name": "unheaded:owner",
+          "value": "first-party"
+        },
+        {
+          "name": "unheaded:pq-status",
+          "value": "pq-signature"
+        },
+        {
+          "name": "unheaded:scanner",
+          "value": "go"
+        },
+        {
+          "name": "unheaded:source",
+          "value": "pkg/crypto/mlsig/mlsig.go:23"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
       "bom-ref": "pkg/crypto/pqc/kem_tunnel.go:14:kdf-import",
       "name": "HKDF (golang.org/x/crypto/hkdf)",
       "cryptoProperties": {
