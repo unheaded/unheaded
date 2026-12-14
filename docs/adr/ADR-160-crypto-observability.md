@@ -5,6 +5,9 @@ Copyright (c) 2024-2026 Stevie Bellis.
 # ADR-160: Crypto observability: every handshake, certificate and key is measured, logged and alerted on against one policy
 
 **Status:** Proposed (pitch, parked under ADR-112). One ruling recorded 2026-12-10; nothing is built.
+
+*2026-12-14: S-CNSA-NOW builds the part tools allow now (ADR-159 ruling 5: layer A); status stays Proposed until Stevie accepts.*
+
 **Date:** 2026-12-10
 **Grounded on:** `develop` at `a4f06a72`; live checks on west 2026-12-10; the Round Table record of 2026-12-10.
 **Related:**

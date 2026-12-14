@@ -5,6 +5,9 @@ Copyright (c) 2024-2026 Stevie Bellis.
 # ADR-159: CNSA 2.0 is the built-in crypto profile; what cannot meet it is listed, isolated and watched
 
 **Status:** Proposed (pitch, parked under ADR-112). Four rulings recorded 2026-12-10; nothing is built.
+
+*2026-12-14: S-CNSA-NOW builds the part tools allow now (ruling 5); status stays Proposed until Stevie accepts.*
+
 **Date:** 2026-12-10
 **Grounded on:** `develop` at `a4f06a72`; Go 1.27.4 source read in the module cache; OpenSSH 10.2, OpenSSL 3.5.5 and GnuPG 2.4.8 as installed on west; the Round Table record of 2026-12-10.
 **Related:**

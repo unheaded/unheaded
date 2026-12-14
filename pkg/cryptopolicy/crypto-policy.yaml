@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# The Kingdom's crypto policy (ADR-159: CNSA 2.0 as the built-in profile).
+# These are the shipped defaults; a host's copy is
+# /etc/unheaded/crypto-policy.yaml (UNHEADED_CRYPTO_POLICY names another).
+# A host's file may remove an allowed value and change a threshold; it can
+# never add a group, suite, version or algorithm: the floor is in code
+# (pkg/cryptopolicy). Every key: wiki/Crypto-Policy.md.
+version: 1
+profile: cnsa2                     # the only profile
+links:
+  # Both ends are the Kingdom's own Go binaries.
+  strict:  {tls: ["1.3"], groups: [SecP384r1MLKEM1024, MLKEM1024], suites: [TLS_AES_256_GCM_SHA384], cert: [ML-DSA-87, ECDSA-P384]}
+  # A browser or a third-party tool is the client.
+  browser: {tls: ["1.3"], groups: [SecP384r1MLKEM1024, MLKEM1024, X25519MLKEM768], suites: [TLS_AES_256_GCM_SHA384], cert: [ECDSA-P384]}
+  # Other people's servers: they choose; counted, never refused here.
+  outbound: {tls: ["1.3", "1.2"]}
+signatures: {sign: [ML-DSA-87], verify: [ML-DSA-87, ML-DSA-65], accept_mldsa65_until: 2027-06-30}
+thresholds:
+  cert_expiring_warn: 30d
+  cert_expiring_urgent: 7d
+  key_max_age: {wireguard_psk: 8d, service_token_key: 365d, signing_key: 730d}
+# A dated allowance, shown by every reader: {what, link, until, reason}.
+# At most 180 days ahead; it never changes what the policy allows.
+exceptions: []

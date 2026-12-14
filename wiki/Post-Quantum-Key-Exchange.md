@@ -4,6 +4,8 @@ Every TLS link we own negotiates a hybrid ML-KEM group (`X25519MLKEM768`), so tr
 
 ## Profiles (`pkg/tls/pq.go`)
 
+*The profiles are moving to the CNSA 2.0 policy of [[Crypto policy|Crypto-Policy]] (S-CNSA-NOW, ADR-159): the policy file exists; this section describes the profiles as they run today.*
+
 | Profile | Call | Groups | Use when | Classical-only peer |
 |---|---|---|---|---|
 | Strict | `pqtls.ApplyStrict(&tls.Config{...})` | `X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`, TLS 1.3 | both ends are Unheaded Go binaries | refused |
