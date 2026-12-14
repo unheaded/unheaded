@@ -487,7 +487,7 @@ Phases 0 to 10 ran; merged `4dbdc153`. Record: `~/.local/state/unheaded/federate
 
 ## Amendments at execution (2026-12-14, Phase 11)
 
-Phase 11 ran against Authentik 2026.11.0; the fix it led to merged `00c7b2b13`. Record: `~/.local/state/unheaded/federate/progress.txt`, results `authentik-results.txt`. What differed from the steps above:
+Phase 11 ran against Authentik 2026.11.0; the fix it led to merged `c357475db`. Record: `~/.local/state/unheaded/federate/progress.txt`, results `authentik-results.txt`. What differed from the steps above:
 - Step 196: the container is in LXD project `default` (project `unheaded` is restricted and refuses the nesting Docker needs). Authentik 2026.11 has no Redis. Its issuer proxy device cannot start with the container (it listens on `docker0`): it is added after Docker is up.
 - Step 197: Authentik serves the deployment CA's certificate only when asked by name, so the provider is `https://authentik-test:9443/...`, resolved by `extra_hosts` in the issuer, not a bare address.
 - Step 198: a scope mapping that sends group IDs replaces Authentik's `profile` mapping (it sends names); the provider needs `grant_types` listed when made through the API. People are limited for SCIM by binding the application to a group.
