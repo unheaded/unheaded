@@ -238,6 +238,39 @@ func runStoreSuite(t *testing.T, s Store) {
 	if l, err := s.List(ctx, ""); err != nil || len(l) != 5 {
 		t.Fatalf("List() = %d users %v", len(l), err)
 	}
+
+	// Adopt gives a person made at first login the externalId SCIM names
+	// them by, once: never a second value, never another person's.
+	// (Its own provider, so the counts below stay acme's.)
+	held, err := s.Create(ctx, NewUser{Provider: "adopt", Subject: "ext-a", ExternalID: "ext-a"}, "scim", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	jit, err := s.Create(ctx, NewUser{Provider: "adopt", Subject: "sub-jit"}, "jit", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Adopt(ctx, jit.ID, held.ExternalID); !errors.Is(err, ErrExists) {
+		t.Fatalf("adopting another person's externalId: %v", err)
+	}
+	if err := s.Adopt(ctx, jit.ID, "sub-jit"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.ByID(ctx, jit.ID); got.ExternalID != "sub-jit" {
+		t.Fatalf("after Adopt %+v", got)
+	}
+	if err := s.Adopt(ctx, jit.ID, "sub-jit"); err != nil {
+		t.Fatalf("the same externalId again: %v", err)
+	}
+	if err := s.Adopt(ctx, jit.ID, "another"); !errors.Is(err, ErrExists) {
+		t.Fatalf("a second externalId: %v", err)
+	}
+	if err := s.Adopt(ctx, jit.ID, ""); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("an empty externalId: %v", err)
+	}
+	if err := s.Adopt(ctx, 1<<40, "x"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("adopting nobody: %v", err)
+	}
 }
 
 func TestMemStore(t *testing.T) { runStoreSuite(t, NewMemStore(time.Now)) }

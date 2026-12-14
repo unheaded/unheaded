@@ -179,6 +179,11 @@ type Store interface {
 	// FindSCIM finds a provider's users by userName or externalId, exact.
 	FindSCIM(ctx context.Context, provider, attr, value string) ([]User, error)
 	UpdateProfile(ctx context.Context, id int64, displayName, email, userName string) error
+	// Adopt gives a person who has none (made at first login) the
+	// externalId SCIM names them by. ErrExists when they hold another
+	// value or another person of the provider holds this one; the same
+	// value again changes nothing.
+	Adopt(ctx context.Context, id int64, externalID string) error
 	ProviderState(ctx context.Context, provider string) (ProviderState, error)
 	SetSCIMToken(ctx context.Context, provider string, sha256 []byte, at time.Time) error
 	// SetPaused pauses a provider's SCIM writes at at; a zero at resumes.
@@ -563,6 +568,32 @@ func (m *MemStore) UpdateProfile(_ context.Context, id int64, displayName, email
 		}
 	}
 	u.DisplayName, u.Email, u.UserName = displayName, email, userName
+	return nil
+}
+
+// Adopt implements Store.
+func (m *MemStore) Adopt(_ context.Context, id int64, externalID string) error {
+	if externalID == "" || len(externalID) > 255 {
+		return fmt.Errorf("%w: an externalId is 1 to 255 bytes", ErrInvalid)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	u, ok := m.users[id]
+	if !ok {
+		return ErrNotFound
+	}
+	if u.ExternalID == externalID {
+		return nil
+	}
+	if u.ExternalID != "" {
+		return ErrExists
+	}
+	for _, o := range m.users {
+		if o.ID != id && o.Provider == u.Provider && o.ExternalID == externalID {
+			return ErrExists
+		}
+	}
+	u.ExternalID = externalID
 	return nil
 }
 

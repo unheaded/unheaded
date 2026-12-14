@@ -199,6 +199,94 @@ func TestSCIMUsers(t *testing.T) {
 	}
 }
 
+// authentikUser is the body Authentik 2026.11 sends for a person (its
+// default SCIM mapping, read from the provider during S-FEDERATE Phase 11
+// on 2026-12-14): null photos and locale, a name object, one e-mail.
+func authentikUser(ext, userName string, active bool) string {
+	return `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"externalId":"` + ext + `","userName":"` + userName +
+		`","name":{"formatted":"Fay Test","givenName":"Fay","familyName":"Test"},"displayName":"Fay Test","photos":null,"locale":null,"active":` +
+		strconv.FormatBool(active) + `,"emails":[{"value":"` + userName + `@authentik-test.invalid","type":"other","primary":true}]}`
+}
+
+// Found live against Authentik (S-FEDERATE Step 201): a person made at
+// first login has no externalId, so the provider's PUT, which names them by
+// the subject its tokens carry, was refused as a changed externalId and
+// active:false never disabled them. Such a person is adopted, once, and
+// only under their own subject.
+func TestSCIMAdoptsAFirstLoginPerson(t *testing.T) {
+	r := newSCIMRig(t, scimTestPolicy)
+	ctx := context.Background()
+	fay := r.add(t, "fake", "sub-fay", "operator")
+	id := strconv.FormatInt(fay.ID, 10)
+
+	// Another value than their subject is still a changed externalId.
+	if put := r.do(t, "PUT", "/Users/"+id, r.token, authentikUser("someone-else", "fay", true)); put.status != 400 || put.body["scimType"] != "mutability" {
+		t.Fatalf("a first-login person under another externalId = %d %v", put.status, put.body)
+	}
+	if u, _ := r.mem.ByID(ctx, fay.ID); u.ExternalID != "" {
+		t.Fatalf("externalId set by a refused PUT: %q", u.ExternalID)
+	}
+
+	// The removal Authentik sent: PUT with their subject and active:false.
+	put := r.do(t, "PUT", "/Users/"+id, r.token, authentikUser("sub-fay", "fay", false))
+	if put.status != 200 || put.body["active"] != false || put.body["externalId"] != "sub-fay" || put.body["userName"] != "fay" {
+		t.Fatalf("removal of a first-login person = %d %s", put.status, put.raw)
+	}
+	u, _ := r.mem.ByID(ctx, fay.ID)
+	if u.Status != identity.StatusDisabled || u.ExternalID != "sub-fay" || strings.Join(u.Roles, ",") != "operator" {
+		t.Fatalf("after the removal: %+v", u)
+	}
+	if len(r.rev.calls) != 1 || r.rev.calls[0] != (revokeCall{"fake:sub-fay", "scim:fake"}) {
+		t.Fatalf("revoke calls %v", r.rev.calls)
+	}
+	// Once adopted, externalId never changes.
+	if put := r.do(t, "PUT", "/Users/"+id, r.token, authentikUser("another", "fay", true)); put.status != 400 {
+		t.Fatalf("a second externalId = %d", put.status)
+	}
+
+	// A provider that creates before it looks: POST for a first-login
+	// person answers with that person, spends no cap and enables no one.
+	gus := r.add(t, "fake", "sub-gus")
+	if err := r.mem.Disable(ctx, gus.ID, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := r.mem.CountUsers(ctx, "fake")
+	c := r.do(t, "POST", "/Users", r.token, authentikUser("sub-gus", "gus", true))
+	if c.status != http.StatusCreated || c.body["id"] != strconv.FormatInt(gus.ID, 10) || c.body["externalId"] != "sub-gus" || c.body["active"] != false {
+		t.Fatalf("POST for a first-login person = %d %s", c.status, c.raw)
+	}
+	if !strings.HasSuffix(c.header.Get("Location"), "/Users/"+strconv.FormatInt(gus.ID, 10)) {
+		t.Fatalf("Location %q", c.header.Get("Location"))
+	}
+	if after, _ := r.mem.CountUsers(ctx, "fake"); after != before {
+		t.Fatalf("users %d -> %d: adoption made someone", before, after)
+	}
+	if u, _ := r.mem.ByID(ctx, gus.ID); u.Status != identity.StatusDisabled || u.UserName != "gus" {
+		t.Fatalf("after adoption by POST: %+v", u)
+	}
+	// The same POST again is the same person twice.
+	if again := r.do(t, "POST", "/Users", r.token, authentikUser("sub-gus", "gus", true)); again.status != http.StatusConflict {
+		t.Fatalf("POST for an adopted person = %d", again.status)
+	}
+	// POST with active:false for a first-login person removes them.
+	hal := r.add(t, "fake", "sub-hal")
+	if c := r.do(t, "POST", "/Users", r.token, authentikUser("sub-hal", "hal", false)); c.status != http.StatusCreated || c.body["active"] != false {
+		t.Fatalf("POST active:false for a first-login person = %d %s", c.status, c.raw)
+	}
+	if u, _ := r.mem.ByID(ctx, hal.ID); u.Status != identity.StatusDisabled {
+		t.Fatal("not disabled by the adopting POST")
+	}
+	// Another provider's first-login person is nobody here: a new person.
+	other := r.add(t, "elsewhere", "sub-ivy")
+	c = r.do(t, "POST", "/Users", r.token, authentikUser("sub-ivy", "ivy", true))
+	if c.status != http.StatusCreated || c.body["id"] == strconv.FormatInt(other.ID, 10) {
+		t.Fatalf("POST naming another provider's subject = %d %v", c.status, c.body["id"])
+	}
+	if u, _ := r.mem.ByID(ctx, other.ID); u.ExternalID != "" {
+		t.Fatal("another provider's person was adopted")
+	}
+}
+
 func TestSCIMScope(t *testing.T) {
 	r := newSCIMRig(t, scimTestPolicy)
 	ctx := context.Background()

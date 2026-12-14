@@ -1736,7 +1736,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "docker-compose.yml:421:postgres-image",
+      "bom-ref": "docker-compose.yml:424:postgres-image",
       "name": "PostgreSQL (postgres:16.15-alpine)",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -1776,7 +1776,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "docker-compose.yml:421"
+          "value": "docker-compose.yml:424"
         }
       ]
     },
