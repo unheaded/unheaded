@@ -8,7 +8,7 @@ the key). Before Stevie pushes, re-sign exactly the unpushed commits.
 **Owner** warmonger. **Risk** medium. **requires_sudo** false. Duration about 10m.
 
 **Facts:**
-- Tool: `scripts/resign-unpushed.py REPO BASE [--no-sign] [--committer-name NAME]`.
+- Tool: `scripts/resign-unpushed.py REPO BASE [--no-sign] [--merges] [--only-needed] [--seed-map FILE] [--committer-name NAME]`.
   It recreates each commit after BASE on the current branch with the same
   tree, author, committer and dates, signed; rewrites 8-hex references in
   messages to commits it already rewrote; moves the branch only if it still

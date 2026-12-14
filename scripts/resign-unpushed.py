@@ -3,16 +3,21 @@
 """Re-sign the commits after BASE on the current branch.
 
 Each commit is recreated with the same tree, author, committer and dates,
-on the rewritten parent, signed (or not, with --no-sign). 8-hex references
-in messages to commits already rewritten in this run are replaced with
-their new abbreviated hashes. The branch is moved only if it still points
+on the rewritten parent, signed (or not, with --no-sign). References in
+messages (8 hex digits or more) to commits already rewritten are replaced
+with the new hash, cut to the same length. The branch is moved only if it still points
 at the old head (compare-and-swap); a backup ref keeps the old head.
 
-usage: resign-unpushed.py REPO BASE [--no-sign] [--merges] [--only-needed] [--committer-name NAME] [--author-name NAME]
+usage: resign-unpushed.py REPO BASE [--no-sign] [--merges] [--only-needed] [--seed-map FILE] [--committer-name NAME] [--author-name NAME]
 
 --only-needed keeps a commit as it is when its signature is good and no
 parent of it was rewritten in this run, so hashes cited elsewhere change
 only where they must: an unsigned commit and everything after it.
+
+--seed-map FILE starts from an earlier run's map (.git/resign-map.txt): for
+a branch that forked from a commit that run rewrote. Give the OLD fork
+point as BASE; the branch's commits land on the fork point's new hash, and
+their references to the earlier run's commits follow it.
 
 Use when commits were made unsigned (gpg-agent timed out) and the key is
 now cached, or to put the right name on them (--author-name and
@@ -51,7 +56,11 @@ if git("rev-list", "--merges", f"{base}..HEAD").strip() and "--merges" not in sy
     sys.exit("merges in range; pass --merges to recreate them signed")
 
 mapping = {}  # old full sha -> new full sha
-hex8 = re.compile(r"\b[0-9a-f]{8}\b")
+if "--seed-map" in sys.argv:
+    with open(sys.argv[sys.argv.index("--seed-map") + 1]) as f:
+        mapping = dict(line.split() for line in f if line.strip())
+seeded = len(mapping)
+hexref = re.compile(r"\b[0-9a-f]{8,40}\b")
 
 for old in olds:
     fields = git("show", "-s", "--format=%T%n%P%n%an%n%ae%n%ad%n%cn%n%ce%n%cd", "--date=raw", old).split("\n")
@@ -65,10 +74,10 @@ for old in olds:
     def repl(m):
         for o, n in mapping.items():
             if o.startswith(m.group(0)):
-                return n[:8]
+                return n[:len(m.group(0))]
         return m.group(0)
 
-    msg = hex8.sub(repl, msg)
+    msg = hexref.sub(repl, msg)
     new_parents = [mapping.get(p, p) for p in parents.split()]
     env = dict(os.environ, GIT_AUTHOR_NAME=author_override or an, GIT_AUTHOR_EMAIL=ae, GIT_AUTHOR_DATE=ad,
                GIT_COMMITTER_NAME=committer_override or cn, GIT_COMMITTER_EMAIL=ce,
@@ -88,4 +97,4 @@ git("update-ref", f"refs/heads/{branch}", new_head, old_head)  # CAS
 map_path = os.path.join(repo, git("rev-parse", "--git-path", "resign-map.txt").strip())
 with open(map_path, "w") as f:
     f.writelines(f"{o} {mapping[o]}\n" for o in olds if o in mapping)
-print(f"{branch}: {old_head[:8]} -> {new_head[:8]} ({len(mapping)} of {len(olds)} commits rewritten); backup refs/backup/{branch}-before-resign; map {map_path}")
+print(f"{branch}: {old_head[:8]} -> {new_head[:8]} ({len(mapping) - seeded} of {len(olds)} commits rewritten); backup refs/backup/{branch}-before-resign; map {map_path}")
