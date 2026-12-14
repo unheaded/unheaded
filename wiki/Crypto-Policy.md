@@ -1,6 +1,6 @@
 # Crypto policy: what the Kingdom's links and signatures may use
 
-*Draft, S-CNSA-NOW (ADR-159, ADR-160; both Proposed). This page grows with the sprint: today the policy file and its package exist; the TLS profiles, the signatures and the monitoring that read it follow.*
+*Draft, S-CNSA-NOW (ADR-159, ADR-160; both Proposed). This page grows with the sprint: the policy file and the TLS key-exchange profiles ([[Post-Quantum Key Exchange|Post-Quantum-Key-Exchange]]) read it today; the suite, the certificates, the signatures and the monitoring follow.*
 
 One file states what each class of link may negotiate, which signature algorithms sign and verify, and the thresholds the monitoring reads. The profile is CNSA 2.0 (NSA's Commercial National Security Algorithm Suite 2.0): ML-KEM-1024, ML-DSA-87, AES-256, SHA-384. It is the only profile.
 
@@ -76,7 +76,10 @@ exceptions:
 | All four fields | required. `reason` is one line |
 | `until` | the last day it runs, at most 180 days ahead of the day the file is read. Renewing means editing the file again, on purpose |
 | After its date | ignored, and counted in the start-up log line as expired, so a stale entry is seen and removed |
-| What it changes | nothing in what the policy allows. A reader that meets the excepted value reports it as *excepted* instead of *below policy* until the date; whether a listener then admits it is that listener's setting, stated where it is configured |
+| What it changes | nothing in what the policy allows. A reader that meets the excepted value reports it as *excepted* instead of *below policy* until the date |
+| A key-exchange group on `browser` links | the listeners of the process that reads this file admit that group, only from a client that offers nothing better, and only until the date, checked at each handshake: a process started before the date refuses the client the day after it |
+| On `strict` links | never honoured for key exchange: both ends are the Kingdom's own binaries, so there is nobody to wait for |
+| Scope | a process reads one policy file. An exception for one service goes in that service's own file (in compose: a file mounted at `/etc/unheaded/crypto-policy.yaml`), as `config/logstore-writer/crypto-policy.yaml` does for Vector |
 
 ## Where the profile cannot be met yet
 

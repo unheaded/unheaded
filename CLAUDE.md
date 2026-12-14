@@ -1241,7 +1241,7 @@ has its own Ed25519 key (`unheaded-keygen`, `/etc/unheaded/keys/<identity>.key`,
 and a service accepts a token only if the caller's `.pub` is in `trust.d` (the file name binds `sub`) and the caller
 is in `AUTH_ALLOW_CALLERS` (else 403). Humans: `uhk_` API keys (hashed; memory, file or Well store,
 `unheaded-cli apikey`) and OIDC user tokens verified by JWKS (`AUTH_OIDC_ISSUER_URL`, capped at
-`AUTH_OIDC_MAX_LIFETIME`, default 1h); the built-in issuer is `cmd/unheaded-auth` (port 19020). HS256 is test-only. Transport (S-IRON-GATE Phase 8): with `UNHEADED_TLS_ENABLED=true` every listener and link is TLS 1.3 Strict hybrid ML-KEM with the deployment CA (`scripts/gen-dev-certs.sh` for dev; `UNHEADED_TLS_PROFILE=preferred` to admit classical clients), no plaintext fallback, and tokens are never sent over plaintext except to loopback.
+`AUTH_OIDC_MAX_LIFETIME`, default 1h); the built-in issuer is `cmd/unheaded-auth` (port 19020). HS256 is test-only. Transport (S-IRON-GATE Phase 8): with `UNHEADED_TLS_ENABLED=true` every listener and link is TLS 1.3 with a post-quantum key exchange and the deployment CA (`scripts/gen-dev-certs.sh` for dev): links between the Kingdom's own binaries are Strict (ML-KEM-1024: `SecP384r1MLKEM1024` or `MLKEM1024`), HTTP listeners are Browser (those and `X25519MLKEM768`, since browsers and tools reach them; `UNHEADED_TLS_PROFILE=strict` tightens one), and no profile admits a classical-only client (ADR-159, `wiki/Crypto-Policy.md`), no plaintext fallback, and tokens are never sent over plaintext except to loopback.
 
 **Usage Pattern** (every service in S-IRON-GATE Phase 6):
 ```go
