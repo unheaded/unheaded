@@ -102,11 +102,17 @@ Other services' traffic to Wotan is still traced: it is real Kingdom traffic.
 - **flow_key from flow_tracker is normalized** (both directions share one key, ordered by address then port), not client to server; `packets_out` counts src to dst. The dashboard's flow graph keys packets by their own direction, so one connection can appear under both orders.
 - **Flow events and dead entries.** Nothing deletes a flow from flow_tracker's `FLOWS` map: an entry keeps its last `last_seen_ns` until the LRU evicts it, so after a day most of the map is flows that ended. The collector reports a flow `expired` once, when it has been quiet for 60 s, and passes the dead entry over from then on; a flow that was already dead when the collector first saw it is not reported at all. A flow that takes a packet again is `new` again, with the entry's running totals. Until 2026-11-15 every dead entry was reported `new` and `expired` on every poll.
 - **Correlated RTT** is first response minus first request of a 5-tuple pair, emitted once per pair. packet_marker sees ingress only, so a pair matches only where both directions arrive on the traced interface (loopback on east).
-- **Latency** is the time spent inside `tcp_sendmsg`/`tcp_recvmsg`/`tcp_connect` (kprobe to kretprobe), not a network RTT. latency-probe's `LATENCY_MAP` is keyed by (trace ID, pid, tid), 24 bytes, one entry per thread under one trace ID, with send, recv and connect merged under one key, so the collector cannot tell which operation a sample came from (it labels all `tcp_send`) and publishes no `flow_key` for it.
+- **Latency** is the time spent inside `tcp_sendmsg`, `tcp_recvmsg`, `tcp_v4_connect` and, for a non-blocking call, `inet_csk_accept` (kprobe to kretprobe), not a network RTT. Each measured call is an event on latency-probe's `LATENCY_EVENTS` ring with its operation (next section). `LATENCY_MAP` beside it is keyed by (trace ID, pid, tid), with every operation under one key: until 2026-12-15 the dashboard's latency came from there and was all called `tcp_send` (ADR-162).
+
+## Latency by operation
+
+`trace-collector-go` reads `LATENCY_EVENTS` as fast as the probe fills it, adds the events up for 2 s by (operation, process, trace ID) and publishes one message a group on `traces.latency`: the latest, the lowest and the highest latency and the number of calls. A busy host costs a few messages and not thousands.
+
+Past `TRACE_LATENCY_EVENTS_PER_SEC` events (default 10,000) the rest of that second is read, counted and not added up, so that a host that does nothing but send cannot take a core. A window holds at most 8,192 groups.
 
 ## The latency sweep
 
-`LATENCY_MAP` is an LRU hash of 65,536 entries: when it is full the kernel evicts the least recently used entry, so a thread that exited makes room for a new one. `trace-collector-go` reads it in batches of 4,096 every `--latency-sweep-interval` (default `2s`, refused under `500ms`) and publishes only the entries that took a new sample since the last sweep. Until 2026-11-12 the map was a plain hash read two system calls per entry every 200 ms (FND-044, ADR-144): it filled, refused every new thread without a word, and cost most of a core.
+`LATENCY_MAP` is an LRU hash of 65,536 entries: when it is full the kernel evicts the least recently used entry, so a thread that exited makes room for a new one. The collector counts its entries in batches of 4,096 every `--latency-sweep-interval` (default `2s`, refused under `500ms`) and publishes nothing from it.
 
 The probe and the collector ship together. The collector checks the object's `LATENCY_MAP` before loading it (LRU hash, 24-byte key, 40-byte value) and refuses any other layout with one error at start: `programs_loaded{program="latency_probe"}` stays 0 and the log names the sizes. To check a built object without root:
 
@@ -118,6 +124,9 @@ Series on the collector's `/metrics`:
 
 | Series | Reads as |
 |---|---|
+| `unheaded_latency_events_read_total{operation}` | measured calls read from the ring |
+| `unheaded_latency_events_dropped_total{operation}` | read and not used: past the number a second, or past the groups of one window |
+| `unheaded_latency_events_refused_total{reason}` | records that are no event: `size` (the object and the binary are from different builds) or `operation` |
 | `trace_collector_latency_sweep_seconds` | histogram, the time one complete sweep took |
 | `trace_collector_latency_map_entries` | entries in the map at the last complete sweep; 65,536 is full, which is normal for an LRU after some days |
 | `trace_collector_latency_decode_errors_total` | entries whose key or value was not the size the binary reads; anything but 0 means the object and the binary are from different builds |
@@ -127,7 +136,7 @@ Series on the collector's `/metrics`:
 | `trace_collector_flow_map_entries` | entries in flow_tracker's `FLOWS` map at the last complete read (same batched pass, every second; an LRU of 65,536) |
 | `trace_collector_map_unbatched_sweeps_total{map}` | passes over `latency` or `flows` that fell back to one entry at a time (two `bpf()` calls per entry); anything but 0 means the collector's CPU grows with that map |
 
-Reading `map_insert_failed`: with the LRU it should stay 0, because a full map evicts instead of refusing. A rising value means the kernel refused inserts for another reason (memory pressure on the map's allocator) and new threads are losing samples. `events_dropped` rises steadily today: the probe also writes every sample to the `LATENCY_EVENTS` ring buffer, which no program reads, so it is full (parked in ADR-144's 2026-11-12 update).
+Reading `map_insert_failed`: with the LRU it should stay 0, because a full map evicts instead of refusing. A rising value means the kernel refused inserts for another reason (memory pressure on the map's allocator) and new threads are losing samples. `events_dropped` is what the probe could not put on the ring because it was full: since the collector reads it (2026-12-15) it should stand still.
 
 ## Verifier gates
 

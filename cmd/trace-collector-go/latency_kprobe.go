@@ -161,6 +161,15 @@ func checkLatencyMapSpec(ms *ciliumebpf.MapSpec) error {
 	return nil
 }
 
+// EventsMap returns the probe's LATENCY_EVENTS ring, or nil if the object has
+// none.
+func (l *LatencyKprobeLoader) EventsMap() *ciliumebpf.Map {
+	if l == nil || l.collection == nil {
+		return nil
+	}
+	return l.collection.Maps["LATENCY_EVENTS"]
+}
+
 // StatsMap returns the probe's LATENCY_STATS map, or nil if the object has
 // none. The map belongs to the collection: it is closed by Close.
 func (l *LatencyKprobeLoader) StatsMap() *ciliumebpf.Map {

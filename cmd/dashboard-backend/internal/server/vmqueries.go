@@ -214,6 +214,10 @@ func (s *Server) vmServiceRows(ctx context.Context) (map[string]*serviceRow, err
 	return rows, nil
 }
 
+// qLatencyDropped is the trace collector's measured calls past its cap a
+// second, by operation.
+const qLatencyDropped = `sum by (operation) (rate(unheaded_latency_events_dropped_total[1m]))`
+
 // vmLatencyPercentiles is /api/v1/latency without BPF: per service, the
 // HTTP request latency the middleware records, as one window in the shape
 // the page reads ({sample_count, p50_ns, p90_ns, p99_ns, mean_ns}), under

@@ -1255,18 +1255,25 @@
             if (!canvas) return;
             var card = canvas.closest ? canvas.closest('.latency-chart-card') : null;
             var op = ops[opName];
-            if (!op) { if (card) card.style.borderLeft = ''; drawEmpty(canvas, opName); return; }
+            var pEl = document.getElementById('percentiles-' + mapping[opName].split('-').pop());
+            if (!op) {
+                if (card) card.style.borderLeft = '';
+                drawEmpty(canvas);
+                if (pEl) pEl.textContent = noLatencyText(opName, data);
+                return;
+            }
             if (card) card.style.borderLeft = '3px solid ' + latColor(opName, op.p99 || 0);
             drawBarChart(canvas, op);
-            var pEl = document.getElementById('percentiles-' + mapping[opName].split('-').pop());
             if (pEl) {
+                var dropped = (data.dropped_per_second || {})[opName] || 0;
                 var u = op.unit || 'ms';
                 var lowN = (op.sample_count || 0) < 30;
                 pEl.innerHTML =
                     '<span class="badge p50">P50: ' + (op.p50 || 0).toFixed(2) + u + '</span>' +
                     '<span class="badge p90">P90: ' + (op.p90 || 0).toFixed(2) + u + '</span>' +
                     '<span class="badge p99">P99: ' + (op.p99 || 0).toFixed(2) + u + '</span>' +
-                    '<span class="badge n' + (lowN ? ' dim' : '') + '">n=' + formatNumber(op.sample_count || 0) + '</span>';
+                    '<span class="badge n' + (lowN ? ' dim' : '') + '">n=' + formatNumber(op.sample_count || 0) + '</span>' +
+                    (dropped > 0 ? '<span class="badge dim" title="past the collector\'s TRACE_LATENCY_EVENTS_PER_SEC">' + formatNumber(Math.ceil(dropped)) + '/s not counted</span>' : '');
             }
         });
     }
@@ -1318,12 +1325,17 @@
         }
     }
 
-    function drawEmpty(canvas, label) {
+    // Why a panel is empty: no call of its kind just now, none yet, or no
+    // probe at all. Never an error: a quiet host accepts and connects little.
+    function noLatencyText(op, data) {
+        if (data.source) return 'not measured: no eBPF events reach this dashboard';
+        var totals = (data.stats && data.stats.total_samples) || {};
+        return totals[op] > 0 ? 'no ' + op + ' in the last 60 s' : 'no ' + op + ' measured since the dashboard started';
+    }
+
+    function drawEmpty(canvas) {
         var _c = fitCanvas(canvas);
-        var ctx = _c.ctx;
-        ctx.clearRect(0, 0, _c.w, _c.h);
-        ctx.fillStyle = '#6c757d'; ctx.font = '12px -apple-system, sans-serif';
-        ctx.textAlign = 'center'; ctx.fillText('No data for ' + label, _c.w / 2, _c.h / 2);
+        _c.ctx.clearRect(0, 0, _c.w, _c.h);
     }
 
     // Accumulate a per-op p99 series (runs every poll, tab open or not).

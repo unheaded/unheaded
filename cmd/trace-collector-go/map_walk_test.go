@@ -444,120 +444,24 @@ func TestFlowReader_StaleEntriesCostNoAllocation(t *testing.T) {
 	}
 }
 
-func putLatency(m *fakeBatchedMap, i int, e LatencyEntry) {
-	v := e.Encode()
-	m.values[i] = v[:]
+// A sweep counts: no allocation of its own for an entry.
+func TestSweepEntriesCostNoAllocation(t *testing.T) {
+	keys, values := latencyEntries(10_000, LatencyTraceKeySize, 1)
+	s := newLatencySweeper(&fakeBatchedMap{keys: keys, values: values, batchSize: mapSweepBatch})
+	allocs := testing.AllocsPerRun(10, func() {
+		if err := s.sweep(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	})
+	// The few that remain are the sweep's own closure and counters.
+	if allocs > 4 {
+		t.Fatalf("a sweep of 10,000 entries: %v allocations, want at most 4", allocs)
+	}
 }
 
 // An entry with no sample since the last sweep is passed over on its stamp:
 // no decode, no tracker entry, no allocation of its own.
-func TestSweepUnchangedEntriesCostNoAllocation(t *testing.T) {
-	setKtime(t, 1000*testSecond)
-	keys, values := latencyEntries(10_000, LatencyTraceKeySize, 1) // stamped long before 1000 s
-	m := &fakeBatchedMap{keys: keys, values: values, batchSize: mapSweepBatch}
-	s, published := newTestSweeper(m)
-	ctx := context.Background()
-	if err := s.sweep(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if len(*published) != 10_000 {
-		t.Fatalf("first sweep published %d, want 10000", len(*published))
-	}
-	if err := s.sweep(ctx); err != nil { // the tracker lets go of them
-		t.Fatal(err)
-	}
-	if got := len(s.rtts.seen); got != 0 {
-		t.Fatalf("the tracker holds %d entries that have not changed for two sweeps, want 0", got)
-	}
-	*published = nil
-	allocs := testing.AllocsPerRun(10, func() {
-		if err := s.sweep(ctx); err != nil {
-			t.Fatal(err)
-		}
-	})
-	// The few that remain are the sweep's own closure and counters, not the entries.
-	if allocs > 4 || len(*published) != 0 {
-		t.Fatalf("a sweep of 10,000 unchanged entries: %v allocations, %d published; want at most 4 and 0", allocs, len(*published))
-	}
-}
-
 // The stamp only rules entries out. Every new sample is still published
 // exactly once, wherever it lands relative to a sweep.
-func TestSweepStampFilterPublishesEachSampleOnce(t *testing.T) {
-	set := setKtime(t, 200*testSecond)
-	keys, values := latencyEntries(1, LatencyTraceKeySize, 1)
-	m := &fakeBatchedMap{keys: keys, values: values, batchSize: mapSweepBatch}
-	s, published := newTestSweeper(m)
-	ctx := context.Background()
-	sweepAt := func(at uint64) int {
-		t.Helper()
-		set(at * testSecond)
-		*published = nil
-		if err := s.sweep(ctx); err != nil {
-			t.Fatal(err)
-		}
-		return len(*published)
-	}
-	sample := func(samples, at uint64) {
-		putLatency(m, 0, LatencyEntry{RTTNS: 1500, MinRTTNS: 1000, MaxRTTNS: 2000, Samples: samples, LastUpdateNS: at * testSecond})
-	}
-
-	sample(1, 100)
-	if n := sweepAt(200); n != 1 {
-		t.Fatalf("first sweep published %d, want 1", n)
-	}
-	if n := sweepAt(300); n != 0 {
-		t.Fatalf("no new sample: published %d", n)
-	}
-	sample(2, 350) // between two sweeps
-	if n := sweepAt(400); n != 1 {
-		t.Fatalf("a sample between sweeps: published %d, want 1", n)
-	}
-	sample(3, 450) // lands after the sweep at 400 began and before it read the entry
-	*published = nil
-	if err := s.sweep(ctx); err != nil { // the clock still reads 400
-		t.Fatal(err)
-	}
-	if len(*published) != 1 {
-		t.Fatalf("a sample during the sweep: published %d, want 1", len(*published))
-	}
-	if n := sweepAt(500); n != 0 {
-		t.Fatalf("the sample seen during the last sweep was published again (%d)", n)
-	}
-	if n := sweepAt(600); n != 0 {
-		t.Fatalf("published %d with no new sample", n)
-	}
-	sample(4, 650)
-	if n := sweepAt(700); n != 1 {
-		t.Fatalf("a sample after the tracker let go: published %d, want 1", n)
-	}
-}
-
 // A sweep that failed part way does not move the mark: a sample older than
 // the failed sweep and newer than the last complete one is still published.
-func TestSweepPartialSweepDoesNotMoveTheMark(t *testing.T) {
-	set := setKtime(t, 200*testSecond)
-	keys, values := latencyEntries(2, LatencyTraceKeySize, 1)
-	m := &fakeBatchedMap{keys: keys, values: values, batchSize: 1}
-	s, published := newTestSweeper(m)
-	ctx := context.Background()
-	if err := s.sweep(ctx); err != nil {
-		t.Fatal(err)
-	}
-	putLatency(m, 1, LatencyEntry{RTTNS: 1, MinRTTNS: 1, MaxRTTNS: 1, Samples: 2, LastUpdateNS: 250 * testSecond})
-
-	set(300 * testSecond)
-	m.batchCalls, m.failAtCall = 0, 1 // fails after the first entry, before the second
-	if err := s.sweep(ctx); !errors.Is(err, errMidSweep) {
-		t.Fatalf("err = %v, want the mid-sweep error", err)
-	}
-	set(400 * testSecond)
-	m.failAtCall = 0
-	*published = nil
-	if err := s.sweep(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if len(*published) != 1 {
-		t.Fatalf("published %d after a failed sweep, want the one sample it missed", len(*published))
-	}
-}
