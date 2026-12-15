@@ -4,7 +4,7 @@
 #
 # Makes The Well's TLS material (ERDA 4.2): a private CA and a server
 # certificate for the names clients use (postgres, unheaded-postgres,
-# localhost, 127.0.0.1), ECDSA P-256. Written outside the repo; the keys
+# localhost, 127.0.0.1), ECDSA P-384. Written outside the repo; the keys
 # never enter it.
 #
 #   sudo scripts/well/make-tls.sh /etc/unheaded/well-tls        # first time
@@ -32,6 +32,9 @@ if [[ -n "${WELL_TLS_EXTRA_DNS:-}" ]]; then
 		SANS="$SANS,DNS:$n"
 	done
 fi
+if [[ "$RENEW" == --renew && -s "$DIR/ca.crt" ]] && ! openssl x509 -in "$DIR/ca.crt" -noout -text 2>/dev/null | grep -q secp384r1; then
+	echo "[well-tls] this CA is from before ADR-159 (not P-384): the new certificate verifies, but the crypto policy wants a new CA; make one in another directory" >&2
+fi
 DAYS_CA=3650 DAYS_SERVER=825
 
 mkdir -p -- "$DIR"
@@ -40,18 +43,18 @@ case "$DIR/" in "$R"/*) echo "[well-tls] refusing $DIR: inside the repo" >&2; ex
 umask 077
 if [[ "$RENEW" != --renew ]]; then
 	[[ ! -e "$DIR/ca.key" ]] || { echo "[well-tls] $DIR/ca.key exists; use --renew for a new server certificate" >&2; exit 1; }
-	openssl req -new -x509 -nodes -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
+	openssl req -new -x509 -sha384 -nodes -newkey ec -pkeyopt ec_paramgen_curve:P-384 \
 		-days "$DAYS_CA" -subj "/CN=The Well private CA" \
 		-addext "basicConstraints=critical,CA:TRUE,pathlen:0" -addext "keyUsage=critical,keyCertSign,cRLSign" \
 		-keyout "$DIR/ca.key" -out "$DIR/ca.crt" 2>/dev/null
 fi
 [[ -s "$DIR/ca.key" ]] || { echo "[well-tls] no CA in $DIR" >&2; exit 1; }
 T="$(mktemp -d)"; trap 'rm -rf -- "$T"' EXIT
-openssl req -new -nodes -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
+openssl req -new -nodes -newkey ec -pkeyopt ec_paramgen_curve:P-384 \
 	-subj "/CN=unheaded-postgres" -keyout "$T/server.key" -out "$T/server.csr" 2>/dev/null
 printf '%s\n' "subjectAltName=$SANS" \
 	"basicConstraints=critical,CA:FALSE" "keyUsage=critical,digitalSignature" "extendedKeyUsage=serverAuth" >"$T/ext"
-openssl x509 -req -in "$T/server.csr" -CA "$DIR/ca.crt" -CAkey "$DIR/ca.key" -CAcreateserial \
+openssl x509 -req -sha384 -in "$T/server.csr" -CA "$DIR/ca.crt" -CAkey "$DIR/ca.key" -CAcreateserial \
 	-days "$DAYS_SERVER" -extfile "$T/ext" -out "$T/server.crt" 2>/dev/null
 openssl verify -CAfile "$DIR/ca.crt" "$T/server.crt" >/dev/null
 install -m 0644 "$T/server.crt" "$DIR/server.crt"

@@ -154,7 +154,7 @@
     # Or the shell wrapper:
     #   CERT_DIR=/etc/unheaded/tls ./scripts/gen-dev-certs.sh
     #
-    # The Go tool produces ECDSA P-256 certs with the same SANs and hardening
+    # The Go tool produces ECDSA P-384 certs with the same SANs and hardening
     # as this openssl-based NixOS service, ensuring dev-prod parity.
     # =========================================================================
     systemd.services."unheaded-ca-init" = {
@@ -180,12 +180,13 @@
 
         echo "Generating Unheaded Internal CA..."
 
-        # Generate CA private key (EC P-256 for performance)
-        ${pkgs.openssl}/bin/openssl ecparam -genkey -name prime256v1 \
+        # Generate CA private key (ECDSA P-384, SHA-384: ADR-159; browsers
+        # and third-party tools verify it)
+        ${pkgs.openssl}/bin/openssl ecparam -genkey -name secp384r1 \
           -out "$CA_KEY" 2>/dev/null
 
         # Generate CA certificate (10 year validity)
-        ${pkgs.openssl}/bin/openssl req -new -x509 \
+        ${pkgs.openssl}/bin/openssl req -new -x509 -sha384 \
           -key "$CA_KEY" \
           -out "$CA_CERT" \
           -days 3650 \
@@ -243,8 +244,8 @@
 
         echo "Generating certificate for ${serviceName}..."
 
-        # Generate service private key (EC P-256)
-        ${pkgs.openssl}/bin/openssl ecparam -genkey -name prime256v1 \
+        # Generate service private key (ECDSA P-384, ADR-159)
+        ${pkgs.openssl}/bin/openssl ecparam -genkey -name secp384r1 \
           -out "${keyPath}" 2>/dev/null
 
         # Generate CSR
@@ -273,7 +274,7 @@
         EXTEOF
 
         # Sign with internal CA
-        ${pkgs.openssl}/bin/openssl x509 -req \
+        ${pkgs.openssl}/bin/openssl x509 -req -sha384 \
           -in "/tmp/${serviceName}.csr" \
           -CA "${caPath}" \
           -CAkey "${caKey}" \

@@ -23,7 +23,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"unheaded/pkg/crypto/mlsig/mlsigtest"
 
 	"unheaded/pkg/gungnir"
 	wotanClient "unheaded/pkg/wotan-client"
@@ -289,21 +289,14 @@ func (f *fakeWotan) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// keyFiles writes a 0600 seed and its packed public key.
+// keyFiles writes a 0600 private key and its packed public key.
 func keyFiles(t *testing.T, seedByte byte) (seedPath, pubPath string) {
 	t.Helper()
 	dir := t.TempDir()
-	var seed [mldsa65.SeedSize]byte
-	for i := range seed {
-		seed[i] = seedByte
-	}
-	pub, _ := mldsa65.NewKeyFromSeed(&seed)
+	key := mlsigtest.SeedKey(t, seedByte)
 	seedPath, pubPath = filepath.Join(dir, "lab.seed"), filepath.Join(dir, "lab.pub")
-	if err := os.WriteFile(seedPath, seed[:], 0o600); err != nil {
-		t.Fatal(err)
-	}
-	pb, _ := pub.MarshalBinary()
-	if err := os.WriteFile(pubPath, pb, 0o644); err != nil {
+	mlsigtest.WriteKey(t, seedPath, key, 0o600)
+	if err := os.WriteFile(pubPath, key.Public().Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return seedPath, pubPath

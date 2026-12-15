@@ -20,24 +20,41 @@
 //	cert-gen -out ./certs -services "timeguru,kanban-app,sword"
 //	cert-gen -out ./certs -layout per-service -reuse-ca   # the compose layout
 //
+// Two CAs (ADR-159): a browser CA (ECDSA P-384) for every certificate a
+// browser or a third-party tool verifies, and a mesh CA (ML-DSA-87) for
+// links whose two ends are the Kingdom's own binaries.
+//
 // Generates (flat, the default):
 //
-//	<out>/ca.pem           CA certificate
-//	<out>/ca-key.pem       CA private key
-//	<out>/<service>.pem    Service certificate
-//	<out>/<service>-key.pem Service private key
+//	<out>/ca.pem             the trust bundle: the browser root, the mesh
+//	                         root, and a root from before ADR-159 if one
+//	                         was found (the overlap)
+//	<out>/ca-key.pem         the browser CA's private key
+//	<out>/mesh-ca.pem        the mesh root alone
+//	<out>/mesh-ca-key.pem    the mesh CA's private key
+//	<out>/<service>.pem      service certificate (browser kind)
+//	<out>/<service>-key.pem  its private key
+//	<out>/<service>-mesh.pem, <service>-mesh-key.pem
+//	                         for a service with a Strict server (Wotan's
+//	                         gRPC): a mesh certificate beside the other
 //
 // With -layout per-service (S-IRON-GATE Phase 8: each container mounts only
 // its own directory, so only its own key):
 //
-//	<out>/ca.pem, <out>/ca-key.pem
-//	<out>/<service>/{<service>.pem,<service>-key.pem,ca.pem}
+//	<out>/ca.pem, ca-key.pem, mesh-ca.pem, mesh-ca-key.pem
+//	<out>/<service>/{<service>.pem,<service>-key.pem,ca.pem}   (ca.pem: the bundle)
+//	<out>/<service>/{<service>-mesh.pem,<service>-mesh-key.pem} where it applies
 //
-// -reuse-ca keeps an existing <out>/ca.pem + ca-key.pem (every service keeps
-// trusting the same CA on a re-run); without it a new CA is made.
+// -reuse-ca keeps the CAs already in <out> (every service keeps trusting
+// them on a re-run); without it new ones are made. A P-256 CA from before
+// ADR-159 found there is moved to legacy-ca.pem (and its key to
+// legacy-ca-key.pem, which nothing needs any more): it stays in the bundle
+// so that certificates it signed keep verifying until they are reissued,
+// and it issues nothing new.
 package main
 
 import (
+	"encoding/pem"
 	"errors"
 	"flag"
 	"fmt"
@@ -64,7 +81,7 @@ var defaultServices = []serviceSpec{
 	{Name: "timeguru", IP: "10.10.10.20"},
 	{Name: "dashboard-backend", IP: "10.10.10.26"},
 	{Name: "kanban-app", IP: "10.10.10.27"},
-	{Name: "wotan", IP: "10.10.10.10"},
+	{Name: "wotan", IP: "10.10.10.10", Mesh: true}, // its gRPC listener is Strict: both ends ours
 	{Name: "gateway", IP: "10.10.10.100"},
 	{Name: "akira"},
 	{Name: "cuirass", DNS: []string{"unheaded-daemon"}},
@@ -80,6 +97,10 @@ type serviceSpec struct {
 	Name string
 	IP   string
 	DNS  []string
+	// Mesh: the service has a Strict server (gRPC, mTLS) and gets a mesh
+	// (ML-DSA-87) certificate beside its browser one. Never for something a
+	// browser or a third-party tool verifies.
+	Mesh bool
 }
 
 type options struct {
@@ -108,38 +129,137 @@ func main() {
 	}
 }
 
-// loadOrNewCA returns the CA in dir when reuse is set and both files are
-// there, else a new one (which is then written).
-func loadOrNewCA(dir string, reuse bool) (ca *unheadedtls.CA, reused bool, err error) {
-	caPath := filepath.Join(dir, "ca.pem")
-	keyPath := filepath.Join(dir, "ca-key.pem")
-	if reuse {
-		certPEM, cerr := os.ReadFile(caPath) // #nosec G304 -- operator-chosen output directory
-		keyPEM, kerr := os.ReadFile(keyPath) // #nosec G304 -- operator-chosen output directory
-		switch {
-		case cerr == nil && kerr == nil:
-			ca, err := unheadedtls.LoadCA(certPEM, keyPEM)
-			if err != nil {
-				return nil, false, fmt.Errorf("reuse CA in %s: %w", dir, err)
-			}
-			return ca, true, nil
-		case errors.Is(cerr, fs.ErrNotExist) && errors.Is(kerr, fs.ErrNotExist):
-			// first run: make one below
-		default:
-			return nil, false, fmt.Errorf("reuse CA in %s: need both ca.pem and ca-key.pem (cert: %v, key: %v)", dir, cerr, kerr)
+// readOut reads a file of the output directory the operator named.
+func readOut(path string) ([]byte, error) {
+	return os.ReadFile(path) // #nosec G304 -- operator-chosen output directory
+}
+
+// writePublic writes a certificate: public material, readable by all. The
+// private keys beside it are written 0600.
+func writePublic(path string, data []byte) error {
+	return os.WriteFile(path, data, 0644) // #nosec G306 -- 0644: X.509 certificates are public material
+}
+
+// firstCert is the first CERTIFICATE block of a PEM file, as PEM.
+func firstCert(raw []byte) []byte {
+	for {
+		var b *pem.Block
+		b, raw = pem.Decode(raw)
+		if b == nil {
+			return nil
+		}
+		if b.Type == "CERTIFICATE" {
+			return pem.EncodeToMemory(b)
 		}
 	}
-	ca, err = unheadedtls.NewCA()
+}
+
+// loadCA reads the CA whose certificate is the first block of certFile and
+// whose key is keyFile. found is false when neither file exists.
+func loadCA(certFile, keyFile string) (ca *unheadedtls.CA, found bool, err error) {
+	certPEM, cerr := readOut(certFile)
+	keyPEM, kerr := readOut(keyFile)
+	switch {
+	case cerr == nil && kerr == nil:
+		ca, err := unheadedtls.LoadCA(firstCert(certPEM), keyPEM)
+		if err != nil {
+			return nil, false, fmt.Errorf("reuse the CA in %s: %w", certFile, err)
+		}
+		return ca, true, nil
+	case errors.Is(cerr, fs.ErrNotExist) && errors.Is(kerr, fs.ErrNotExist):
+		return nil, false, nil
+	}
+	return nil, false, fmt.Errorf("reuse the CA: need both %s and %s (cert: %v, key: %v)", certFile, keyFile, cerr, kerr)
+}
+
+// newCA makes a CA of kind and writes its key (0600) to keyFile.
+func newCA(kind unheadedtls.Kind, keyFile string) (*unheadedtls.CA, error) {
+	ca, err := unheadedtls.NewCAOf(kind)
 	if err != nil {
-		return nil, false, fmt.Errorf("NewCA: %w", err)
+		return nil, fmt.Errorf("NewCAOf(%s): %w", kind, err)
 	}
-	if err := os.WriteFile(caPath, ca.CertPEM(), 0644); err != nil { // #nosec G306 -- 0644 — X.509 certificates are public material; private keys alongside are 0600
-		return nil, false, fmt.Errorf("write %s: %w", caPath, err)
+	if err := os.WriteFile(keyFile, ca.KeyPEM(), 0600); err != nil {
+		return nil, fmt.Errorf("write %s: %w", keyFile, err)
 	}
-	if err := os.WriteFile(keyPath, ca.KeyPEM(), 0600); err != nil {
-		return nil, false, fmt.Errorf("write %s: %w", keyPath, err)
+	return ca, nil
+}
+
+// authorities are the two CAs and the bundle every service trusts.
+type authorities struct {
+	browser, mesh *unheadedtls.CA
+	bundle        []byte
+}
+
+// loadOrNewCAs returns the browser and mesh CAs in dir, kept when reuse is
+// set and they are there, else new, and writes ca.pem (the bundle) and
+// mesh-ca.pem. With reuse, a P-256 CA from before ADR-159 found as ca.pem is
+// moved to legacy-ca.pem and stays in the bundle.
+func loadOrNewCAs(dir string, reuse bool, stdout io.Writer) (*authorities, error) {
+	at := func(name string) string { return filepath.Join(dir, name) }
+	var a authorities
+	var legacy []byte
+	if reuse {
+		ca, found, err := loadCA(at("ca.pem"), at("ca-key.pem"))
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case found && ca.Kind() == unheadedtls.KindBrowser:
+			a.browser = ca
+			fmt.Fprintf(stdout, "browser CA (kept): %s\n", at("ca.pem"))
+		case found && ca.Kind() == unheadedtls.KindLegacy:
+			if err := writePublic(at("legacy-ca.pem"), ca.CertPEM()); err != nil {
+				return nil, fmt.Errorf("write %s: %w", at("legacy-ca.pem"), err)
+			}
+			if err := os.Rename(at("ca-key.pem"), at("legacy-ca-key.pem")); err != nil {
+				return nil, err
+			}
+			fmt.Fprintf(stdout, "the P-256 CA from before ADR-159 is now %s: it stays in the trust bundle until the certificates it signed are reissued, and issues nothing new. Its key, %s, is no longer needed.\n",
+				at("legacy-ca.pem"), at("legacy-ca-key.pem"))
+		case found:
+			return nil, fmt.Errorf("%s holds a %s CA where the browser CA belongs", at("ca.pem"), ca.Kind())
+		}
+		mesh, found, err := loadCA(at("mesh-ca.pem"), at("mesh-ca-key.pem"))
+		if err != nil {
+			return nil, err
+		}
+		if found && mesh.Kind() != unheadedtls.KindMesh {
+			return nil, fmt.Errorf("%s holds a %s CA where the mesh CA belongs", at("mesh-ca.pem"), mesh.Kind())
+		}
+		if found {
+			a.mesh = mesh
+			fmt.Fprintf(stdout, "mesh CA (kept): %s\n", at("mesh-ca.pem"))
+		}
+		if raw, err := readOut(at("legacy-ca.pem")); err == nil {
+			legacy = firstCert(raw)
+		}
 	}
-	return ca, false, nil
+	if a.browser == nil {
+		ca, err := newCA(unheadedtls.KindBrowser, at("ca-key.pem"))
+		if err != nil {
+			return nil, err
+		}
+		a.browser = ca
+		fmt.Fprintf(stdout, "browser CA (new, ECDSA P-384): %s, key %s\n", at("ca.pem"), at("ca-key.pem"))
+	}
+	if a.mesh == nil {
+		ca, err := newCA(unheadedtls.KindMesh, at("mesh-ca-key.pem"))
+		if err != nil {
+			return nil, err
+		}
+		a.mesh = ca
+		fmt.Fprintf(stdout, "mesh CA (new, ML-DSA-87): %s, key %s\n", at("mesh-ca.pem"), at("mesh-ca-key.pem"))
+	}
+	// The browser root first: a reader that takes one certificate from
+	// ca.pem (LoadCA here, a browser's import) takes that one.
+	a.bundle = append(append(append([]byte{}, firstCert(a.browser.CertPEM())...), firstCert(a.mesh.CertPEM())...), legacy...)
+	if err := writePublic(at("ca.pem"), a.bundle); err != nil {
+		return nil, fmt.Errorf("write %s: %w", at("ca.pem"), err)
+	}
+	if err := writePublic(at("mesh-ca.pem"), firstCert(a.mesh.CertPEM())); err != nil {
+		return nil, fmt.Errorf("write %s: %w", at("mesh-ca.pem"), err)
+	}
+	return &a, nil
 }
 
 func selectServices(list string) []serviceSpec {
@@ -170,15 +290,9 @@ func generate(o options, stdout io.Writer) error {
 	if err := os.MkdirAll(o.out, 0750); err != nil {
 		return fmt.Errorf("mkdir %s: %w", o.out, err)
 	}
-	ca, reused, err := loadOrNewCA(o.out, o.reuseCA)
+	cas, err := loadOrNewCAs(o.out, o.reuseCA, stdout)
 	if err != nil {
 		return err
-	}
-	if reused {
-		fmt.Fprintf(stdout, "CA (kept): %s\n", filepath.Join(o.out, "ca.pem"))
-	} else {
-		fmt.Fprintf(stdout, "CA certificate: %s\n", filepath.Join(o.out, "ca.pem"))
-		fmt.Fprintf(stdout, "CA private key: %s\n", filepath.Join(o.out, "ca-key.pem"))
 	}
 
 	specs := selectServices(o.services)
@@ -190,14 +304,11 @@ func generate(o options, stdout io.Writer) error {
 		if ip := net.ParseIP(svc.IP); ip != nil {
 			ips = append(ips, ip)
 		}
-		cert, err := ca.IssueCert(unheadedtls.CertRequest{
+		req := unheadedtls.CertRequest{
 			ServiceName: svc.Name,
 			DNSNames:    svc.DNS,
 			IPAddresses: ips,
 			TTL:         o.ttl,
-		})
-		if err != nil {
-			return fmt.Errorf("IssueCert(%s): %w", svc.Name, err)
 		}
 		dir := o.out
 		if o.layout == "per-service" {
@@ -206,19 +317,38 @@ func generate(o options, stdout io.Writer) error {
 				return fmt.Errorf("mkdir %s: %w", dir, err)
 			}
 			caCopy := filepath.Join(dir, "ca.pem")
-			if err := os.WriteFile(caCopy, ca.CertPEM(), 0644); err != nil { // #nosec G306 -- 0644 — the CA certificate is public material
+			if err := writePublic(caCopy, cas.bundle); err != nil {
 				return fmt.Errorf("write %s: %w", caCopy, err)
 			}
 		}
-		certPath := filepath.Join(dir, svc.Name+".pem")
-		keyPath := filepath.Join(dir, svc.Name+"-key.pem")
-		if err := os.WriteFile(certPath, cert.CertPEM, 0644); err != nil { // #nosec G306 -- 0644 — X.509 certificates are public material; private keys alongside are 0600
-			return fmt.Errorf("write %s: %w", certPath, err)
+		// Every service: a browser-kind certificate, for its HTTP listener
+		// and as its client certificate. A service with a Strict server: a
+		// mesh certificate beside it.
+		issue := []struct {
+			ca     *unheadedtls.CA
+			suffix string
+		}{{cas.browser, ""}}
+		if svc.Mesh {
+			issue = append(issue, struct {
+				ca     *unheadedtls.CA
+				suffix string
+			}{cas.mesh, "-mesh"})
 		}
-		if err := os.WriteFile(keyPath, cert.KeyPEM, 0600); err != nil {
-			return fmt.Errorf("write %s: %w", keyPath, err)
+		for _, it := range issue {
+			cert, err := it.ca.IssueCert(req)
+			if err != nil {
+				return fmt.Errorf("IssueCert(%s%s): %w", svc.Name, it.suffix, err)
+			}
+			certPath := filepath.Join(dir, svc.Name+it.suffix+".pem")
+			keyPath := filepath.Join(dir, svc.Name+it.suffix+"-key.pem")
+			if err := writePublic(certPath, cert.CertPEM); err != nil {
+				return fmt.Errorf("write %s: %w", certPath, err)
+			}
+			if err := os.WriteFile(keyPath, cert.KeyPEM, 0600); err != nil {
+				return fmt.Errorf("write %s: %w", keyPath, err)
+			}
+			fmt.Fprintf(stdout, "  %s: cert=%s key=%s (%s, TTL=%s)\n", svc.Name, certPath, keyPath, it.ca.Kind(), o.ttl)
 		}
-		fmt.Fprintf(stdout, "  %s: cert=%s key=%s (TTL=%s)\n", svc.Name, certPath, keyPath, o.ttl)
 	}
 
 	fmt.Fprintf(stdout, "\nGenerated %d service certificates in %s\n", len(specs), o.out)

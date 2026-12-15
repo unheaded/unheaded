@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	pqtls "unheaded/pkg/tls"
 )
 
 func TestGenerateRootCA(t *testing.T) {
@@ -41,8 +43,13 @@ func TestGenerateRootCA(t *testing.T) {
 
 	// Verify key is valid PEM.
 	keyBlock, _ := pem.Decode(keyPEM)
-	if keyBlock == nil || keyBlock.Type != "EC PRIVATE KEY" {
-		t.Fatal("invalid key PEM")
+	if keyBlock == nil || keyBlock.Type != "PRIVATE KEY" {
+		t.Fatal("invalid key PEM: want PKCS #8")
+	}
+	// ADR-159: an mTLS link's two ends are the Kingdom's own, so its CA is
+	// ML-DSA-87.
+	if got := pqtls.CertAlg(cert); got != "ML-DSA-87" {
+		t.Errorf("CA key is %s, want ML-DSA-87", got)
 	}
 }
 
@@ -104,8 +111,11 @@ func TestGenerateServiceCert(t *testing.T) {
 
 	// Verify key is valid.
 	keyBlock, _ := pem.Decode(keyPEM)
-	if keyBlock == nil || keyBlock.Type != "EC PRIVATE KEY" {
-		t.Fatal("invalid service key PEM")
+	if keyBlock == nil || keyBlock.Type != "PRIVATE KEY" {
+		t.Fatal("invalid service key PEM: want PKCS #8")
+	}
+	if got := pqtls.CertAlg(cert); got != "ML-DSA-87" {
+		t.Errorf("service key is %s, want ML-DSA-87", got)
 	}
 }
 

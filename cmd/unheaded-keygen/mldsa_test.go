@@ -6,11 +6,13 @@ package main
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"unheaded/pkg/crypto/mlsig"
 	"unheaded/pkg/gungnir"
 	"unheaded/pkg/wotansig"
 )
@@ -34,11 +36,25 @@ func pubB64(t *testing.T, stdout string) []byte {
 // S-IRON-GATE Step 279: drift and signing-prefix keys come from the same
 // tool with the same ownership rules: a gungnir seed (0400) whose public key
 // round-trips seed -> PublicKeyFromSeed -> base64 for wotan.yaml.
-func TestCreateMLDSA65(t *testing.T) {
+// Both kinds go through the same steps (ADR-159): mldsa87 writes PKCS #8
+// PEM, mldsa65 the bare seed an older binary reads.
+func TestCreateMLDSA(t *testing.T) {
+	t.Run("mldsa87", func(t *testing.T) { testCreateMLDSA(t, "mldsa87", mlsig.MLDSA87) })
+	t.Run("mldsa65", func(t *testing.T) { testCreateMLDSA(t, "mldsa65", mlsig.MLDSA65) })
+}
+
+func testCreateMLDSA(t *testing.T, algo string, set mlsig.ParamSet) {
 	keys, trust := dirs(t)
-	r := runKeygen(t, "-algo", "mldsa65", "-dir", keys, "-trust-dir", trust, "heimdall-drift")
+	r := runKeygen(t, "-algo", algo, "-dir", keys, "-trust-dir", trust, "heimdall-drift")
 	if r.code != 0 {
 		t.Fatalf("exit %d, stderr %q", r.code, r.stderr)
+	}
+	if !strings.Contains(r.stdout, "heimdall-drift "+algo+" kid ") {
+		t.Errorf("stdout %q does not name the kind", r.stdout)
+	}
+	// The older kind says when it ends; the new one has nothing to say.
+	if says := strings.Contains(r.stderr, "accepted until 2027-06-30"); says != (set == mlsig.MLDSA65) {
+		t.Errorf("%s: stderr %q", algo, r.stderr)
 	}
 	keyPath := filepath.Join(keys, "heimdall-drift.key")
 	if got := mode(t, keyPath); got != 0o400 {
@@ -57,12 +73,15 @@ func TestCreateMLDSA65(t *testing.T) {
 	if err != nil {
 		t.Fatalf("seed does not load as a gungnir seed: %v", err)
 	}
+	if pub.Set() != set {
+		t.Fatalf("-algo %s made an %s key", algo, pub.Set().Name())
+	}
 	printed := pubB64(t, r.stdout)
 	if !bytes.Equal(printed, pub.Bytes()) {
 		t.Fatal("printed public key is not the seed's")
 	}
 	if !wotansig.ValidPublicKey(printed) {
-		t.Fatal("printed key is not a valid ML-DSA-65 public key for wotan.yaml")
+		t.Fatal("printed key is not a valid public key for wotan.yaml")
 	}
 	if !strings.Contains(r.stdout, gungnir.KeyID(pub)) {
 		t.Errorf("stdout %q does not name the key id", r.stdout)
@@ -82,26 +101,37 @@ func TestCreateMLDSA65(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(r.stdout+r.stderr, base64.StdEncoding.EncodeToString(seed)) {
-		t.Fatal("the seed was printed")
+	if (len(seed) == mlsig.SeedSize) != (set == mlsig.MLDSA65) {
+		t.Errorf("%s: the key file is %d bytes", algo, len(seed))
+	}
+	priv, err := gungnir.LoadSeedFile(keyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{base64.StdEncoding.EncodeToString(priv.Seed()), hex.EncodeToString(priv.Seed()), "PRIVATE KEY"} {
+		if strings.Contains(r.stdout+r.stderr, secret) {
+			t.Fatal("the private key was printed")
+		}
 	}
 
 	// -print-kid prints the id and the public key again, for enrolment.
+	// The kind it names is the key's, whichever -algo is given (the runbooks
+	// still say mldsa65).
 	r = runKeygen(t, "-algo", "mldsa65", "-dir", keys, "-trust-dir", trust, "-print-kid", "heimdall-drift")
-	if r.code != 0 || !strings.Contains(r.stdout, gungnir.KeyID(pub)) || !bytes.Equal(pubB64(t, r.stdout), printed) {
+	if r.code != 0 || !strings.Contains(r.stdout, "heimdall-drift "+algo+" kid ") || !strings.Contains(r.stdout, gungnir.KeyID(pub)) || !bytes.Equal(pubB64(t, r.stdout), printed) {
 		t.Fatalf("-print-kid: exit %d stdout %q stderr %q", r.code, r.stdout, r.stderr)
 	}
 }
 
-func TestCreateMLDSA65Refusals(t *testing.T) {
+func TestCreateMLDSARefusals(t *testing.T) {
 	keys, trust := dirs(t)
-	if r := runKeygen(t, "-algo", "mldsa65", "-dir", keys, "-trust-dir", trust, "akira-health"); r.code != 0 {
+	if r := runKeygen(t, "-algo", "mldsa87", "-dir", keys, "-trust-dir", trust, "akira-health"); r.code != 0 {
 		t.Fatalf("create: %q", r.stderr)
 	}
 	if r := runKeygen(t, "-algo", "mldsa65", "-dir", keys, "-trust-dir", trust, "akira-health"); r.code != exitRefused {
 		t.Errorf("second create: exit %d, want %d (an existing key is never replaced)", r.code, exitRefused)
 	}
-	if r := runKeygen(t, "-algo", "mldsa65", "-rotate", "-dir", keys, "-trust-dir", trust, "akira-health"); r.code != exitRefused {
+	if r := runKeygen(t, "-algo", "mldsa87", "-rotate", "-dir", keys, "-trust-dir", trust, "akira-health"); r.code != exitRefused {
 		t.Errorf("-rotate: exit %d, want %d", r.code, exitRefused)
 	}
 	if r := runKeygen(t, "-algo", "rsa", "-dir", keys, "-trust-dir", trust, "x"); r.code != exitRefused {

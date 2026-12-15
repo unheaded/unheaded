@@ -5,7 +5,7 @@
 // service of Zhen's logs in to the Well as app_zhen, and any of them can set
 // a queued call to approved, so the row alone proves nothing about who
 // approved it. Where a daemon runs approved calls by itself, the approval is
-// an ML-DSA-65 signature under a key only the approver holds, over
+// an ML-DSA signature under a key only the approver holds, over
 // everything that decides what will happen: the row's id, its root, tool,
 // hash, emitter, the approver's name and the time.
 package zhenapproval
@@ -23,7 +23,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"unheaded/pkg/crypto/mlsig"
 
 	"unheaded/pkg/gungnir"
 )
@@ -122,14 +122,14 @@ func Sign(s *gungnir.Signer, a Approval) ([]byte, error) {
 }
 
 // Verify checks that sig is the approver's over a, no older than maxAge.
-func Verify(pub *mldsa65.PublicKey, a Approval, sig []byte, now time.Time, maxAge time.Duration) error {
+func Verify(pub *mlsig.PublicKey, a Approval, sig []byte, now time.Time, maxAge time.Duration) error {
 	if pub == nil {
 		return errors.New("approval: no approver key")
 	}
 	if err := a.check(); err != nil {
 		return err
 	}
-	if len(sig) != mldsa65.SignatureSize {
+	if len(sig) != pub.Set().SignatureSize() {
 		return ErrSignature
 	}
 	if err := gungnir.VerifyEvidenceDetached(a.message(), sig, pub, Purpose); err != nil {
@@ -144,7 +144,7 @@ func Verify(pub *mldsa65.PublicKey, a Approval, sig []byte, now time.Time, maxAg
 // LoadApproverKey reads the approver's public key. The process must not be
 // able to replace what it trusts: the file and its directory are root's,
 // writable by nobody else, and the process is not root.
-func LoadApproverKey(path string) (*mldsa65.PublicKey, error) {
+func LoadApproverKey(path string) (*mlsig.PublicKey, error) {
 	return loadApproverKey(path, 0, geteuid())
 }
 
@@ -168,16 +168,16 @@ func loadDeployment(path string, owner, self int) (string, error) {
 	return d, nil
 }
 
-func loadApproverKey(path string, owner, self int) (*mldsa65.PublicKey, error) {
-	b, err := readTrusted(path, owner, self, mldsa65.PublicKeySize)
+func loadApproverKey(path string, owner, self int) (*mlsig.PublicKey, error) {
+	b, err := readTrusted(path, owner, self, mlsig.MaxKeyFile)
 	if err != nil {
 		return nil, err
 	}
-	var pub mldsa65.PublicKey
-	if err := pub.UnmarshalBinary(b); err != nil {
+	pub, err := mlsig.ParsePublicKey(b)
+	if err != nil {
 		return nil, fmt.Errorf("approver key: %s: %w", path, err)
 	}
-	return &pub, nil
+	return pub, nil
 }
 
 // readTrusted reads a file of owner's, in a directory of owner's, that nobody

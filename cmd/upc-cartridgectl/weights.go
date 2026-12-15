@@ -5,7 +5,7 @@ package main
 
 // weights publish|fetch: a cartridge's DATA section (the scorer's int8
 // weights) travels over Wotan from one node to another, sealed with Gungnir
-// ML-DSA-65 by the publisher and verified by the fetcher against a pinned
+// ML-DSA by the publisher and verified by the fetcher against a pinned
 // public key (S-ASCEND-2 Step 221, the DISTRIBUTED leg).
 //
 // Topic: upc.cart.weights.<model>, under upc.cart.* (RFC-EDITOR-REQUESTS-S5
@@ -26,7 +26,7 @@ package main
 //	 "data": "<base64 of the DATA section, little-endian words>"}
 //
 // fetch checks, in order: envelope shape and type; the seal against the
-// pinned key (algorithm, expiry, payload hash, ML-DSA-65 signature); the
+// pinned key (algorithm, expiry, payload hash, ML-DSA signature); the
 // manifest's version and that its model is the one asked for (a sealed
 // envelope replayed onto another model's topic is refused); data length a
 // whole number of words, at most one slot, equal to data_words; the data's
@@ -50,7 +50,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"unheaded/pkg/crypto/mlsig"
 
 	"unheaded/pkg/cartridge"
 	"unheaded/pkg/gungnir"
@@ -168,7 +168,7 @@ func SealWeightsFromImage(raw []byte, model string, s *gungnir.Signer, ttl time.
 
 // sealManifest seals manifest bytes as they are and wraps them.
 func sealManifest(manifest []byte, s *gungnir.Signer, ttl time.Duration) ([]byte, error) {
-	seal, err := s.SignFor(manifest, ttl)
+	seal, err := s.For(mlsig.PurposeCartridge).SignFor(manifest, ttl)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +189,7 @@ func strictUnmarshal(b []byte, v any) error {
 
 // OpenWeights verifies a sealed envelope against pub and returns its DATA
 // only if every check passes (see the file comment for the order).
-func OpenWeights(payload []byte, model string, pub *mldsa65.PublicKey) (*Weights, error) {
+func OpenWeights(payload []byte, model string, pub *mlsig.PublicKey) (*Weights, error) {
 	if pub == nil {
 		return nil, ErrNoKey
 	}
@@ -207,7 +207,7 @@ func OpenWeights(payload []byte, model string, pub *mldsa65.PublicKey) (*Weights
 	if err != nil {
 		return nil, fmt.Errorf("%w: manifest: %v", ErrWeightsEnvelope, err)
 	}
-	if err := gungnir.Verify(manifest, env.Seal, pub); err != nil {
+	if err := gungnir.Verify(manifest, env.Seal, pub, mlsig.PurposeCartridge); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrWeightsSeal, err)
 	}
 	// Signed by the pinned key from here on; still checked, not trusted.
@@ -311,7 +311,7 @@ const weightsUsage = `usage:
 
 // cmdWeights runs `weights publish|fetch`. defaultPub is the global
 // --pubkey, used by fetch when its own --pubkey is not given.
-func cmdWeights(ctx context.Context, args []string, defaultPub *mldsa65.PublicKey, out io.Writer) error {
+func cmdWeights(ctx context.Context, args []string, defaultPub *mlsig.PublicKey, out io.Writer) error {
 	if len(args) == 0 {
 		return errors.New(weightsUsage)
 	}
@@ -342,7 +342,7 @@ func weightsPublish(ctx context.Context, args []string, out io.Writer) error {
 	fs := weightsFlags("publish")
 	wotan := fs.String("wotan", "", "Wotan HTTP base URL (http://host:port)")
 	cartPath := fs.String("cart", "", ".cart image whose DATA section is published")
-	key := fs.String("sign-key", "", "ML-DSA-65 private key seed (0600)")
+	key := fs.String("sign-key", "", "ML-DSA private key file (0600)")
 	model := fs.String("model", "", "model name (default: the .cart file name without .cart)")
 	ttl := fs.Duration("ttl", 7*24*time.Hour, "seal lifetime (<= 31 days)")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || *wotan == "" || *cartPath == "" || *key == "" {
@@ -388,20 +388,16 @@ func weightsPublish(ctx context.Context, args []string, out io.Writer) error {
 	}
 	data, _, _ := WeightsDataSection(raw) // cannot fail: SealWeightsFromImage decoded the same bytes
 	sum := sha256.Sum256(data)
-	keyID := "-"
-	if pub, ok := priv.Public().(*mldsa65.PublicKey); ok {
-		keyID = gungnir.KeyID(pub)
-	}
-	fmt.Fprintf(out, "published %s: model=%s data_sha256=%s words=%d key=%s (seal ml-dsa-65, %d-byte envelope)\n",
-		topic, *model, hex.EncodeToString(sum[:]), len(data)/4, keyID, len(payload))
+	fmt.Fprintf(out, "published %s: model=%s data_sha256=%s words=%d key=%s (seal %s, %d-byte envelope)\n",
+		topic, *model, hex.EncodeToString(sum[:]), len(data)/4, gungnir.KeyID(priv.Public()), priv.Set().Name(), len(payload))
 	return nil
 }
 
-func weightsFetch(ctx context.Context, args []string, defaultPub *mldsa65.PublicKey, out io.Writer) error {
+func weightsFetch(ctx context.Context, args []string, defaultPub *mlsig.PublicKey, out io.Writer) error {
 	fs := weightsFlags("fetch")
 	wotan := fs.String("wotan", "", "Wotan HTTP base URL (http://host:port)")
 	model := fs.String("model", "", "model name (topic upc.cart.weights.<model>)")
-	pubPath := fs.String("pubkey", "", "pinned ML-DSA-65 public key the seal must verify against")
+	pubPath := fs.String("pubkey", "", "pinned ML-DSA public key the seal must verify against")
 	dir := fs.String("out", "", "directory for <model>.data.bin (made 0700 if missing)")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || *wotan == "" || *model == "" || *dir == "" {
 		return usageErr(err, "fetch needs --wotan, --model and --out")
@@ -438,7 +434,7 @@ func weightsFetch(ctx context.Context, args []string, defaultPub *mldsa65.Public
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "fetched %s seq %d: seal verified (ml-dsa-65, key %s, expires %s), data_sha256=%s, wrote %s (%d bytes)\n",
-		topic, msg.Seq, w.KeyID, w.ExpiresAt.Format(time.RFC3339), w.SHA256, path, len(w.Data))
+	fmt.Fprintf(out, "fetched %s seq %d: seal verified (%s, key %s, expires %s), data_sha256=%s, wrote %s (%d bytes)\n",
+		topic, msg.Seq, pub.Set().Name(), w.KeyID, w.ExpiresAt.Format(time.RFC3339), w.SHA256, path, len(w.Data))
 	return nil
 }

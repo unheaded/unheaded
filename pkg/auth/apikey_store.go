@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -20,7 +21,8 @@ import (
 
 // API keys for automation (ADR-103 §5): `uhk_` + 32 random bytes in
 // base64url, so a leaked key is greppable (gitleaks rule unheaded-api-key).
-// A key is shown once, at creation; a store keeps only its SHA-256, the
+// A key is shown once, at creation; a store keeps only its hash (SHA-384;
+// SHA-256 for keys made before ADR-159, which work until they expire), the
 // first 12 characters (to name it in lists and revocations), owner, role
 // and dates. Every key expires.
 const (
@@ -62,7 +64,7 @@ var apiKeyOwnerRE = regexp.MustCompile(`^[A-Za-z0-9._@-]{1,128}$`)
 // APIKeyRecord is what a store holds for one key: never the key itself.
 type APIKeyRecord struct {
 	ID         string     `json:"id"`
-	KeyHash    string     `json:"key_hash"` // hex SHA-256 of the whole key
+	KeyHash    string     `json:"key_hash"` // APIKeyHash of the whole key, or LegacyAPIKeyHash for an older one
 	Prefix     string     `json:"prefix"`   // first APIKeyDisplayPrefixLen characters
 	Owner      string     `json:"owner"`
 	Role       string     `json:"role"`
@@ -116,10 +118,35 @@ func IsAPIKey(s string) bool {
 	return err == nil && len(raw) == 32
 }
 
-// APIKeyHash is the hex SHA-256 a store keeps for key.
+// apiKeyHashPrefix marks the stored form of keys made now. A stored hash
+// without it is a hex SHA-256, from before ADR-159.
+const apiKeyHashPrefix = "sha384:"
+
+var apiKeyHashRE = regexp.MustCompile(`^(?:[0-9a-f]{64}|sha384:[0-9a-f]{96})$`)
+
+// APIKeyHash is what a store keeps for a key made now: "sha384:" and the hex
+// SHA-384.
 func APIKeyHash(key string) string {
+	h := sha512.Sum384([]byte(key))
+	return apiKeyHashPrefix + hex.EncodeToString(h[:])
+}
+
+// LegacyAPIKeyHash is what a store kept for a key made before ADR-159, the
+// hex SHA-256. It is read, never written to a key store. The canary file
+// (canary.go) holds these.
+func LegacyAPIKeyHash(key string) string {
 	h := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(h[:])
+}
+
+// HashName is the hash the store keeps of this key: "sha384", or "sha256" for
+// a key made before ADR-159. Such a key works until it expires; a new one
+// takes its place.
+func (r APIKeyRecord) HashName() string {
+	if strings.HasPrefix(r.KeyHash, apiKeyHashPrefix) {
+		return "sha384"
+	}
+	return "sha256"
 }
 
 func validAPIKeyRole(role string) bool {
@@ -134,21 +161,12 @@ func validAPIKeyRole(role string) bool {
 // validate checks a record read back from a store, so a hand-edited or
 // corrupted one fails closed.
 func (r APIKeyRecord) validate() error {
-	if r.ID == "" || len(r.KeyHash) != 64 || !isLowerHex(r.KeyHash) ||
+	if r.ID == "" || !apiKeyHashRE.MatchString(r.KeyHash) ||
 		len(r.Prefix) != APIKeyDisplayPrefixLen || !strings.HasPrefix(r.Prefix, APIKeyPrefix) ||
 		!apiKeyOwnerRE.MatchString(r.Owner) || !validAPIKeyRole(r.Role) || r.ExpiresAt.IsZero() {
 		return fmt.Errorf("%w: malformed record %q", ErrAPIKeyInvalid, r.ID)
 	}
 	return nil
-}
-
-func isLowerHex(s string) bool {
-	for _, c := range s {
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-	return true
 }
 
 // newUUID returns a random (version 4) UUID.
@@ -243,6 +261,9 @@ func (s *apiKeyStore) Authenticate(ctx context.Context, key string) (*Identity, 
 		return nil, fmt.Errorf("%w: not an API key", ErrUnauthenticated)
 	}
 	rec, ok, err := s.b.byHash(ctx, APIKeyHash(key))
+	if err == nil && !ok {
+		rec, ok, err = s.b.byHash(ctx, LegacyAPIKeyHash(key))
+	}
 	if err != nil {
 		// A store that cannot answer refuses (fail closed).
 		return nil, fmt.Errorf("%w: API key store: %w", ErrUnauthenticated, err)

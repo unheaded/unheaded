@@ -19,7 +19,8 @@ Post-Quantum Cryptography (PQC) authentication for the Unheaded Protocol, ensuri
 | Piece | What it does |
 |-------|--------------|
 | `pkg/crypto/pqc/` | ML-DSA, ML-KEM, SLH-DSA, HQC (reserved) and a KEM tunnel on `github.com/cloudflare/circl` |
-| `services/wotan/internal/signing/` | ML-DSA-65 required on `config.*` topics, trusted keys only, replay window ([[Wotan Topic Signing|Wotan-Topic-Signing]]) |
+| `pkg/crypto/mlsig/` | What the Kingdom signs its own state with: ML-DSA-87 for new keys, ML-DSA-65 verified until the crypto policy's date, on Go's `crypto/mldsa` ([[Crypto Policy|Crypto-Policy]], "Signed state") |
+| `services/wotan/internal/signing/` | ML-DSA required on `config.*` topics, trusted keys only, replay window ([[Wotan Topic Signing|Wotan-Topic-Signing]]) |
 | `ebpf/shield-ebpf` | Nothing. Layer-1 (XDP) verification is design only: the `PQC_SIG_STATUS` map and its fast-path check had no caller and no writer and were removed (S-TRUE-WIRE Step 233). The draft's Phases 1-3 carry an implementation-status note |
 | `pkg/pqc_policy/` | NIST-level policy (the KEM registry in `services/sophia` went with the service, ADR-147; archived in `unheaded-role-services`) |
 
@@ -41,7 +42,7 @@ SLH-DSA signing is hedged (since 2026-11-21): `SLHDSASigner.Sign` uses FIPS 205'
 
 PQC authentication runs in hybrid mode alongside classical cryptography:
 
-1. **Phase 1** — PQC signatures alongside classical ones (today: ML-DSA-65 on `config.*` only)
+1. **Phase 1** — PQC signatures alongside classical ones (today: ML-DSA on signed topics, seals and evidence)
 2. **Phase 2** — PQC-primary with classical fallback
 3. **Phase 3** — PQC-only for all authentication
 

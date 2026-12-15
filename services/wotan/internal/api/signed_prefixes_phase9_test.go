@@ -7,7 +7,7 @@ import (
 	"errors"
 	"testing"
 
-	"unheaded/pkg/crypto/pqc"
+	"unheaded/pkg/crypto/mlsig/mlsigtest"
 	"unheaded/pkg/wotansig"
 	"unheaded/services/wotan/internal/signing"
 )
@@ -50,10 +50,7 @@ func TestRepoWotanYAML_Phase9SignedPrefixes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, s, err := pqc.GenerateMLDSAKeyPair(pqc.MLDSA65)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := mlsigtest.NewKey(t)
 	ts := wotansig.NewTopicSigner(s)
 	for _, topic := range []string{"audit.login", "alerts.critical", "system.health.consensus", "system.health.remediate"} {
 		if !cfg.RequiresSignature(topic) {

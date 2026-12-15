@@ -18,7 +18,7 @@ Topic and message contracts for Wotan (the Fae Chamber): which service publishes
 | `anamnesis` | Shield / hop eBPF | `anamnesis.birth`, `.hop`, `.death`, `.chaos`, `.anomaly`, `.unknown` |
 | `network` | failover | `network.failover`, `network.recovery`, `network.policy.events` |
 | `compliance` | compliance eBPF | `compliance.violations` |
-| `config` | control plane | `config.*` must carry an ML-DSA-65 signature ([[Wotan-Topic-Signing]]) |
+| `config` | control plane | `config.*` must carry an ML-DSA signature ([[Wotan-Topic-Signing]]) |
 
 The source doc's fuller catalog (e.g. `tasks.blocked`, `state.drift.*`, `metrics.anomaly`) is design intent; the table above is what code publishes or subscribes to today. `decisions.*`, `architecture.*`, `tasks.completed` and `tasks.created.bulk` lost their publishers with the role services (removed 2026-11, ADR-147).
 

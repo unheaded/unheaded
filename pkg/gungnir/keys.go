@@ -13,31 +13,34 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"unheaded/pkg/crypto/mlsig"
 )
 
 // Key files and longer-lived seals, for signed compliance snapshots
-// (ADR-099 §2). A private key is stored as its 32-byte seed and loaded only
-// from a file no one but its owner can read. Where the file lives (TPM,
-// sealed storage, an offline machine) is the operator's decision, per
-// ADR-043 condition #4; nothing here generates or commits a key.
+// (ADR-099 §2). A private key is stored as PKCS #8 PEM, which names its
+// parameter set, or (keys made before ADR-159, all ML-DSA-65) as its bare
+// 32-byte seed, and loaded only from a file no one but its owner can read.
+// Where the file lives (TPM, sealed storage, an offline machine) is the
+// operator's decision, per ADR-043 condition #4; nothing here generates or
+// commits a key.
 
 // ErrKeyFilePerms refuses a private key file group or others can read.
 var ErrKeyFilePerms = errors.New("gungnir: private key file is readable by group or others")
 
 // KeyID names a public key: the first 16 hex digits of its SHA-256.
-func KeyID(pub *mldsa65.PublicKey) string {
+func KeyID(pub *mlsig.PublicKey) string {
 	h := sha256.Sum256(pub.Bytes())
 	return hex.EncodeToString(h[:8])
 }
 
 // NewSignerWithID is NewSigner with the key's real ID instead of "dev-spike".
-func NewSignerWithID(priv *mldsa65.PrivateKey) (*Signer, error) {
+func NewSignerWithID(priv *mlsig.PrivateKey) (*Signer, error) {
 	s, err := NewSigner(priv)
 	if err != nil {
 		return nil, err
 	}
 	s.keyID = KeyID(s.pub)
+	mlsig.NoteKey(priv, s.purpose)
 	return s, nil
 }
 
@@ -51,12 +54,13 @@ func (s *Signer) SignFor(payload []byte, ttl time.Duration) (*GungnirSeal, error
 	return s.sign(payload, ttl)
 }
 
-// LoadSeedFile reads a private key seed file (32 bytes), refusing one that
-// group or others can read and anything but a regular file. The checks run on
-// the open file, not the path, so the bytes read are the bytes checked (no
-// swap between stat and read), and a FIFO at the path cannot block the open
-// (LICH-012 L12a, 2026-10-30).
-func LoadSeedFile(path string) (*mldsa65.PrivateKey, error) {
+// LoadSeedFile reads a private key file (PKCS #8 PEM, or a bare 32-byte
+// ML-DSA-65 seed: mlsig.ParsePrivateKey), refusing one that group or others
+// can read and anything but a regular file. The checks run on the open file,
+// not the path, so the bytes read are the bytes checked (no swap between stat
+// and read), and a FIFO at the path cannot block the open (LICH-012 L12a,
+// 2026-10-30).
+func LoadSeedFile(path string) (*mlsig.PrivateKey, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) // #nosec G304 -- operator-named key file, checked below
 	if err != nil {
 		return nil, err
@@ -72,33 +76,32 @@ func LoadSeedFile(path string) (*mldsa65.PrivateKey, error) {
 	if fi.Mode().Perm()&0o077 != 0 {
 		return nil, fmt.Errorf("%w: %s is %v", ErrKeyFilePerms, path, fi.Mode().Perm())
 	}
-	b, err := io.ReadAll(io.LimitReader(f, mldsa65.SeedSize+1))
+	b, err := io.ReadAll(io.LimitReader(f, mlsig.MaxKeyFile+1))
 	if err != nil {
 		return nil, err
 	}
 	defer clear(b)
-	if len(b) != mldsa65.SeedSize {
-		if len(b) > mldsa65.SeedSize {
-			return nil, fmt.Errorf("gungnir: %s is larger than a %d-byte seed", path, mldsa65.SeedSize)
-		}
-		return nil, fmt.Errorf("gungnir: %s is %d bytes, want a %d-byte seed", path, len(b), mldsa65.SeedSize)
+	if len(b) > mlsig.MaxKeyFile {
+		return nil, fmt.Errorf("gungnir: %s is larger than a private key file (%d bytes at most)", path, mlsig.MaxKeyFile)
 	}
-	var seed [mldsa65.SeedSize]byte
-	copy(seed[:], b)
-	_, priv := mldsa65.NewKeyFromSeed(&seed)
-	clear(seed[:])
+	priv, err := mlsig.ParsePrivateKey(b)
+	if err != nil {
+		return nil, fmt.Errorf("gungnir: %s: %w", path, err)
+	}
+	priv.SetCreated(fi.ModTime())
 	return priv, nil
 }
 
-// LoadPublicKeyFile reads a packed ML-DSA-65 public key.
-func LoadPublicKeyFile(path string) (*mldsa65.PublicKey, error) {
+// LoadPublicKeyFile reads a packed public key; its length tells ML-DSA-87
+// from ML-DSA-65.
+func LoadPublicKeyFile(path string) (*mlsig.PublicKey, error) {
 	b, err := os.ReadFile(path) // #nosec G304 -- operator-named public key file
 	if err != nil {
 		return nil, err
 	}
-	var pub mldsa65.PublicKey
-	if err := pub.UnmarshalBinary(b); err != nil {
+	pub, err := mlsig.ParsePublicKey(b)
+	if err != nil {
 		return nil, fmt.Errorf("gungnir: %s: %w", path, err)
 	}
-	return &pub, nil
+	return pub, nil
 }

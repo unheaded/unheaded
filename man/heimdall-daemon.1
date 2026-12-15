@@ -1,4 +1,4 @@
-.TH HEIMDALL\-DAEMON 1 "2026-11-05" "unheaded fd4708e3" "Unheaded Kingdom"
+.TH HEIMDALL\-DAEMON 1 "2026-12-14" "unheaded 42f05ae14" "Unheaded Kingdom"
 .SH NAME
 heimdall\-daemon \- Heimdall: watch this host for drift from the Mjölnir baseline and publish signed drift events; alerts only, never restores (ADR\-043).
 .SH SYNOPSIS
@@ -21,7 +21,7 @@ directory with the heimdall\-bpf objects: attach vfs_write/execve hooks (event\-
 this node's Gjallarhorn cluster ID; reverify horns for other clusters are ignored (default 1)
 .TP
 .B \-\-drift\-sign\-key \fISTRING\fR
-ML\-DSA\-65 seed (0600) that signs drift events; must not be the \-\-sign\-key or \-\-pubkey key
+ML\-DSA private key (0600) that signs drift events; must not be the \-\-sign\-key or \-\-pubkey key
 .TP
 .B \-\-manifest \fISTRING\fR
 Path to Mjölnir manifest (default references/baseline/mjolnir.example.yaml)
@@ -36,7 +36,7 @@ Node identifier (defaults to hostname)
 serve net/http/pprof on this loopback ADDR (e.g. 127.0.0.1:6060); off when empty
 .TP
 .B \-\-pubkey \fISTRING\fR
-ML\-DSA\-65 public key file: verify <manifest>.seal before trusting the manifest
+ML\-DSA public key file: verify <manifest>.seal before trusting the manifest
 .TP
 .B \-\-publish\-queue \fIN\fR
 drift events held for Wotan before the oldest is dropped (default 256)

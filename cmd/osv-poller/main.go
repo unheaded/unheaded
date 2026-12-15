@@ -28,6 +28,7 @@ import (
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/threatfeed/feedhttp"
 	"unheaded/pkg/threatfeed/osvfeed"
+	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3 (ADR-159)
 )
 
 const schedule = "osv-poller"

@@ -150,14 +150,15 @@ func runServer(args []string, stderr io.Writer) int {
 		return 1
 	}
 
+	// The listener's profile is pkg/tls's (Browser unless
+	// UNHEADED_TLS_PROFILE=strict): browsers reach the login page, and the
+	// fronts, which are Strict clients, get an ML-KEM-1024 group from it.
 	srv, tlsOn, err := utls.MaybeWrapServer(*listen, iss.Handler())
 	if err != nil {
 		log.Error().Err(err).Msg("TLS configuration")
 		return 1
 	}
-	if tlsOn {
-		utls.ApplyStrict(srv.TLSConfig)
-	} else if !*devPlaintext {
+	if !tlsOn && !*devPlaintext {
 		log.Warn().Msg("no TLS (UNHEADED_TLS_ENABLED unset) and no -dev-plaintext: only /health, /ready and /metrics will answer")
 	}
 	srv.ReadHeaderTimeout = 5 * time.Second
@@ -190,11 +191,7 @@ func runServer(args []string, stderr io.Writer) int {
 	errc := make(chan error, 1)
 	go func() {
 		log.Info().Str("listen", *listen).Bool("tls", tlsOn).Str("issuer", iss.cfg.IssuerURL).Str("kid", iss.kid).Msg("issuer listening")
-		if tlsOn {
-			errc <- srv.ListenAndServeTLS("", "")
-		} else {
-			errc <- srv.ListenAndServe()
-		}
+		errc <- utls.ListenAndServe(srv) // TLS through pkg/tls's listener when srv has a TLSConfig
 	}()
 	select {
 	case err := <-errc:

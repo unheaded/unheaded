@@ -38,3 +38,18 @@ func (h *holder) strictField() {
 	}
 	pq.ApplyStrict(h.cfg)
 }
+
+// (m) ApplyBrowser on a literal argument: the browser groups, no classical.
+func browserDirect() *tls.Config {
+	return pq.ApplyBrowser(&tls.Config{})
+}
+
+// (m) ApplyOutbound keeps a 1.3 floor and clears a pin: their server chooses.
+func outboundDirect() *tls.Config {
+	return pq.ApplyOutbound(&tls.Config{MinVersion: tls.VersionTLS13, CurvePreferences: []tls.CurveID{tls.X25519}})
+}
+
+// (m) ApplyOutbound on a config with no floor: TLS 1.2 at least.
+func outboundBare() *tls.Config {
+	return pq.ApplyOutbound(&tls.Config{})
+}

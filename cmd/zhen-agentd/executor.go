@@ -26,7 +26,7 @@ import (
 // -confirm-execute is given. It believes nothing the Well says about who
 // approved what, because every app_zhen login can write that: a call runs
 // only with the approver's two signatures over its row (pkg/zhenapproval:
-// ML-DSA-65, and a security key's with PIN and touch), checked against keys
+// ML-DSA, and a security key's with PIN and touch), checked against keys
 // this process cannot replace, not older than -confirm-max-age, for one of
 // three tools, write_file, patch_file or revert_action (the revert of one of
 // its writes, pkg/champion RevertAction), in this one root. It is claimed
@@ -58,7 +58,7 @@ type executorFlags struct {
 
 func registerExecutorFlags(fs *flag.FlagSet, f *executorFlags) {
 	fs.BoolVar(&f.on, "confirm-execute", false, "run file writes in -project-root that a person approved and signed (zhen-claude confirm -for-daemon approve); reads and finishes rows only as its own Well login (WELL_ZHEN_EXEC_DSN, app_zhen_exec) and needs migration 062; off by default")
-	fs.StringVar(&f.key, "confirm-approver-key", DefaultApproverKey, "with -confirm-execute: the approver's ML-DSA-65 public key; it and its directory must be root's and writable by nobody else")
+	fs.StringVar(&f.key, "confirm-approver-key", DefaultApproverKey, "with -confirm-execute: the approver's ML-DSA public key; it and its directory must be root's and writable by nobody else")
 	fs.StringVar(&f.devices, "confirm-device-keys", DefaultDeviceKeys, "with -confirm-execute: the public keys of the approver's security keys, one to a line; root's, as the approver key")
 	fs.DurationVar(&f.poll, "confirm-execute-poll", 10*time.Second, "with -confirm-execute: how often to look (1s..10m)")
 	fs.DurationVar(&f.maxAge, "confirm-max-age", 10*time.Minute, "with -confirm-execute: the oldest signature accepted (10s..1h)")

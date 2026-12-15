@@ -26,7 +26,7 @@
 # mounted alone, for alert-mailer with
 # ALERT_MAILER_SECRETS_DIR=../configs/keys/dev/alert-mailer in
 # monitoring/.env. Its public half is in the trust directory like the rest.
-# The script ends by saying what alerts.critical still needs (an ML-DSA-65
+# The script ends by saying what alerts.critical still needs (an ML-DSA
 # signing key, enrolled per deployment): it makes no signing key itself.
 #
 # Containers run as their own uid (pkg/uids) and read their key (and the
@@ -173,7 +173,7 @@ if [[ -n "$MAILER_UID" ]]; then
 	owner_flag=""
 	[[ "$MAILER_UID" != "-" ]] && owner_flag=" -owner $MAILER_UID"
 	echo "alerts.critical (alert-mailer; off until enrolled, steps in wiki/Wotan-Topic-Signing.md):"
-	echo "  signing key:     sudo bin/release/unheaded-keygen -algo mldsa65 -dir $KEYS_DIR/alert-mailer$owner_flag alerts-critical"
+	echo "  signing key:     sudo bin/release/unheaded-keygen -algo mldsa87 -dir $KEYS_DIR/alert-mailer$owner_flag alerts-critical"
 	echo "                   (prints the public key to enrol under alerts.critical. in the topic config Wotan reads)"
 	echo "  monitoring/.env: ALERT_MAILER_SECRETS_DIR=$(cd "$KEYS_DIR/alert-mailer" && pwd)"
 	echo "                   ALERT_MAILER_WOTAN_ADDR=https://<host address Wotan's 18000 is published on>:18000"

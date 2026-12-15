@@ -95,7 +95,10 @@ def test_map_names_every_column_052_creates():
 
 def test_tightened_columns_take_their_default_from_a_null():
     exprs = {(t, c): e for t, cols, es in copy_map() for c, e in zip(cols, es)}
+    copied = {t: set(cols) for t, cols in schema_columns().items()}
     for table, col in changed_columns():
+        if col not in copied[table]:  # added by a later migration: nothing to copy
+            continue
         if col == "id":            # identity: COPY writes the old value
             assert exprs[(table, col)] == "id"
             continue

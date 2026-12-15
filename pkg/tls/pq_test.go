@@ -9,19 +9,15 @@ import (
 	"testing"
 )
 
-// mlkem1024 is crypto/tls MLKEM1024 (IANA 0x0202). The constant needs go1.27
-// under vet while go.mod says 1.26; pq_go127_test.go pins the two together.
-const mlkem1024 = tls.CurveID(0x0202)
-
-func TestStrictGroupsAreHybridOnly(t *testing.T) {
+func TestStrictGroupsAreMLKEM1024Only(t *testing.T) {
 	got := StrictKEX()
-	want := []tls.CurveID{tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.SecP384r1MLKEM1024}
+	want := []tls.CurveID{tls.SecP384r1MLKEM1024, MLKEM1024}
 	if !slices.Equal(got, want) {
 		t.Fatalf("StrictKEX() = %v, want %v", got, want)
 	}
 	for _, id := range got {
-		if !IsHybrid(id) {
-			t.Errorf("StrictKEX() contains %v, which is not hybrid", id)
+		if !IsCNSA(id) {
+			t.Errorf("StrictKEX() contains %v, which is not an ML-KEM-1024 group", id)
 		}
 	}
 }
@@ -29,7 +25,7 @@ func TestStrictGroupsAreHybridOnly(t *testing.T) {
 func TestStrictKEXReturnsAFreshSlice(t *testing.T) {
 	a := StrictKEX()
 	a[0] = tls.X25519
-	if b := StrictKEX(); b[0] != tls.X25519MLKEM768 {
+	if b := StrictKEX(); b[0] != tls.SecP384r1MLKEM1024 {
 		t.Fatalf("mutating one StrictKEX() result changed the next: %v", b)
 	}
 }
@@ -46,7 +42,7 @@ func TestIsHybrid(t *testing.T) {
 		{tls.CurveP256, false},
 		{tls.CurveP384, false},
 		{tls.CurveP521, false},
-		{mlkem1024, false}, // post-quantum but not hybrid: the CBOM calls it pq-only
+		{MLKEM1024, false}, // post-quantum but not hybrid: the CBOM calls it pq-only
 		{0, false},
 		{tls.CurveID(0xFFFF), false},
 	}
@@ -74,27 +70,29 @@ func TestApplyStrictReplacesAClassicalPin(t *testing.T) {
 	cfg := &tls.Config{CurvePreferences: []tls.CurveID{tls.X25519, tls.CurveP256}}
 	ApplyStrict(cfg)
 	for _, id := range cfg.CurvePreferences {
-		if !IsHybrid(id) {
-			t.Fatalf("classical group %v survived ApplyStrict", id)
+		if !IsCNSA(id) {
+			t.Fatalf("group %v survived ApplyStrict", id)
 		}
 	}
 }
 
-func TestApplyPreferredLeavesDefaults(t *testing.T) {
-	cfg := &tls.Config{CurvePreferences: []tls.CurveID{tls.X25519, tls.CurveP256}}
-	if got := ApplyPreferred(cfg); got != cfg {
-		t.Fatal("ApplyPreferred must return the config it was given")
-	}
-	if cfg.CurvePreferences != nil {
-		t.Errorf("CurvePreferences = %v, want nil (Go default: hybrids first)", cfg.CurvePreferences)
-	}
-	if cfg.MinVersion != tls.VersionTLS13 {
-		t.Errorf("MinVersion = %#x, want TLS 1.3", cfg.MinVersion)
+func TestApplyBrowserReplacesAClassicalPin(t *testing.T) {
+	for name, apply := range map[string]func(*tls.Config) *tls.Config{"browser": ApplyBrowser, "preferred (old name)": ApplyPreferred} {
+		cfg := &tls.Config{CurvePreferences: []tls.CurveID{tls.X25519, tls.CurveP256}}
+		if got := apply(cfg); got != cfg {
+			t.Fatalf("%s must return the config it was given", name)
+		}
+		if !slices.Equal(cfg.CurvePreferences, BrowserKEX()) {
+			t.Errorf("%s: CurvePreferences = %v, want %v", name, cfg.CurvePreferences, BrowserKEX())
+		}
+		if cfg.MinVersion != tls.VersionTLS13 {
+			t.Errorf("%s: MinVersion = %#x, want TLS 1.3", name, cfg.MinVersion)
+		}
 	}
 }
 
 func TestApplyStrictRefusesWeakerOverride(t *testing.T) {
-	for name, apply := range map[string]func(*tls.Config) *tls.Config{"strict": ApplyStrict, "preferred": ApplyPreferred} {
+	for name, apply := range map[string]func(*tls.Config) *tls.Config{"strict": ApplyStrict, "browser": ApplyBrowser, "preferred": ApplyPreferred} {
 		t.Run(name, func(t *testing.T) {
 			cfg := &tls.Config{MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS12}
 			apply(cfg)
@@ -109,7 +107,7 @@ func TestApplyStrictRefusesWeakerOverride(t *testing.T) {
 }
 
 func TestApplyNilAllocates(t *testing.T) {
-	for name, apply := range map[string]func(*tls.Config) *tls.Config{"strict": ApplyStrict, "preferred": ApplyPreferred} {
+	for name, apply := range map[string]func(*tls.Config) *tls.Config{"strict": ApplyStrict, "browser": ApplyBrowser, "preferred": ApplyPreferred} {
 		cfg := apply(nil)
 		if cfg == nil || cfg.MinVersion != tls.VersionTLS13 {
 			t.Errorf("%s(nil) = %+v, want a fresh TLS 1.3 config", name, cfg)
@@ -117,7 +115,7 @@ func TestApplyNilAllocates(t *testing.T) {
 	}
 }
 
-func TestNewServerTLSConfigIsPreferred(t *testing.T) {
+func TestNewServerTLSConfigIsBrowser(t *testing.T) {
 	ca, err := NewCA()
 	if err != nil {
 		t.Fatalf("NewCA: %v", err)
@@ -130,7 +128,7 @@ func TestNewServerTLSConfigIsPreferred(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewServerTLSConfig: %v", err)
 	}
-	if cfg.MinVersion != tls.VersionTLS13 || cfg.CurvePreferences != nil {
-		t.Fatalf("server config MinVersion=%#x CurvePreferences=%v, want 1.3 and nil", cfg.MinVersion, cfg.CurvePreferences)
+	if cfg.MinVersion != tls.VersionTLS13 || !slices.Equal(cfg.CurvePreferences, BrowserKEX()) {
+		t.Fatalf("server config MinVersion=%#x CurvePreferences=%v, want 1.3 and the browser groups", cfg.MinVersion, cfg.CurvePreferences)
 	}
 }

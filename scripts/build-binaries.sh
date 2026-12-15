@@ -42,6 +42,8 @@ unheaded-aide       ./cmd/unheaded-aide
 heimdall-daemon     ./cmd/heimdall-daemon
 zhen-agentd         ./cmd/zhen-agentd
 anomaly             ./cmd/anomaly
+unheaded-crypto-facts ./cmd/unheaded-crypto-facts
+crypto-inventory    ./cmd/crypto-inventory
 unheaded-keygen     ./cmd/unheaded-keygen
 unheaded-auth       ./cmd/unheaded-auth
 well-retention      ./cmd/well-retention

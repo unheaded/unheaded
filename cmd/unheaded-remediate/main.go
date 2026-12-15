@@ -36,6 +36,7 @@ import (
 	"unheaded/pkg/compliance/remediation"
 	"unheaded/pkg/compliance/snapshot"
 	"unheaded/pkg/gungnir"
+	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3 (ADR-159)
 )
 
 const maxModelBytes = 256 << 10
@@ -62,7 +63,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	state := fl.String("state", "/var/lib/unheaded/remediate", "backups and journal")
 	commit := fl.String("model-commit", "", "git commit of the model, recorded in the journal")
 	snapPath := fl.String("snapshot", "", "sealed snapshot to act on instead of -model (only its fixes can be applied)")
-	pubPath := fl.String("pubkey", "/etc/unheaded/compliance/snapshot.pub", "ML-DSA-65 public key that must have sealed the snapshot")
+	pubPath := fl.String("pubkey", "/etc/unheaded/compliance/snapshot.pub", "ML-DSA public key that must have sealed the snapshot")
 	recordExisting := fl.String("record-existing", "", "journal this fix as applied before the journal existed, if check finds it in place; changes nothing on the host")
 	appliedBy := fl.String("applied-by", "remediate.sh (2026-10-01)", "with -record-existing: what applied the fix, and when")
 	if code, exit := cmdline.ParseSet(fl, spec, args, stdout, stderr); exit {

@@ -1,4 +1,4 @@
-.TH UNHEADED\-REMEDIATE 1 "2026-10-29" "unheaded 86590d34" "Unheaded Kingdom"
+.TH UNHEADED\-REMEDIATE 1 "2026-12-14" "unheaded 42f05ae14" "Unheaded Kingdom"
 .SH NAME
 unheaded\-remediate \- Remediation as code (ADR\-099): list, check, plan, apply and undo fixes from the model or a sealed snapshot.
 .SH SYNOPSIS
@@ -22,7 +22,7 @@ fix model (root\-owned when run as root) (default /usr/share/unheaded/remediatio
 git commit of the model, recorded in the journal
 .TP
 .B \-\-pubkey \fISTRING\fR
-ML\-DSA\-65 public key that must have sealed the snapshot (default /etc/unheaded/compliance/snapshot.pub)
+ML\-DSA public key that must have sealed the snapshot (default /etc/unheaded/compliance/snapshot.pub)
 .TP
 .B \-\-record\-existing \fISTRING\fR
 journal this fix as applied before the journal existed, if check finds it in place; changes nothing on the host

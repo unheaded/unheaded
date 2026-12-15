@@ -58,7 +58,8 @@ See [[eBPF Programs|eBPF-Programs]] and [[Observability Backends|Observability-B
 | `lich-security` | Offensive test suite: campaign modules D1–D6 against the stack | 062 |
 | `perf-benchmark` | Performance benchmarking harness | — |
 | `unheaded-aide` | Runs AIDE quietly: one line per check, a change reported once, the database updated only after a review (`unheaded-aide-check.timer`) | — |
-| `unheaded-keygen` | Creates, rotates and retires service identity keys (Ed25519) and ML-DSA-65 signing keys | 103 |
+| `unheaded-crypto-facts` | Writes a host's certificate ends, key ages, sshd and WireGuard facts for huginn | 160 |
+| `unheaded-keygen` | Creates, rotates and retires service identity keys (Ed25519) and ML-DSA signing keys | 103 |
 | `well-retention` | Deletes or archives Well rows past their retention class (`compliance/retention/classes.yaml`); `-dry-run` only counts (`unheaded-well-retention.timer`) | [[The-Well]] |
 | `cask-verify` | Verifies (and safely extracts) a signed Sealed Cask against trusted build keys | 010 |
 | `crypto-inventory` | Builds and checks the cryptographic bill of materials, `compliance/crypto/cbom.cdx.json` | 105 |

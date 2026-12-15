@@ -26,7 +26,7 @@ import (
 
 // alerts.critical (ADR-147 Phase 8, D1 = A): alert-mailer publishes every
 // Alertmanager notification with severity="critical", firing and resolved,
-// and a snapshot of what fires every snapshotEvery, signed (ML-DSA-65) or
+// and a snapshot of what fires every snapshotEvery, signed (ML-DSA) or
 // not at all. Every service on the bus attaches pkg/critalert. The message
 // is metadata only: no annotation text, no label outside the six fields.
 //

@@ -14,7 +14,7 @@ import (
 	"os"
 	"os/exec"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"unheaded/pkg/crypto/mlsig"
 
 	"unheaded/pkg/cartridge"
 	"unheaded/pkg/gungnir"
@@ -50,11 +50,11 @@ func sha256Hex(b []byte) string {
 // Prepare runs the load-time checks on raw, in order, all on the same
 // in-memory bytes the caller will write to the maps (no file is re-read
 // between a check and the write, so nothing can be swapped in between):
-//  1. the Gungnir ML-DSA-65 seal verifies against the pinned key (expiry
+//  1. the Gungnir ML-DSA seal verifies against the pinned key (expiry
 //     included) — or, with lab, an unsigned image is accepted and marked;
 //  2. the validator (`cart validate -`) accepts the bytes;
 //  3. the bytes decode as an ABI v0 image.
-func Prepare(raw, sealJSON []byte, pub *mldsa65.PublicKey, lab bool, validate Validator) (*Prepared, error) {
+func Prepare(raw, sealJSON []byte, pub *mlsig.PublicKey, lab bool, validate Validator) (*Prepared, error) {
 	p := &Prepared{Raw: raw, SHA256: sha256Hex(raw)}
 	switch {
 	case sealJSON == nil && lab:
@@ -68,7 +68,7 @@ func Prepare(raw, sealJSON []byte, pub *mldsa65.PublicKey, lab bool, validate Va
 		if err := json.Unmarshal(sealJSON, &seal); err != nil {
 			return nil, fmt.Errorf("%w: %v", ErrSeal, err)
 		}
-		if err := gungnir.Verify(raw, &seal, pub); err != nil {
+		if err := gungnir.Verify(raw, &seal, pub, mlsig.PurposeCartridge); err != nil {
 			return nil, fmt.Errorf("seal: %w", err)
 		}
 		p.KeyID = gungnir.KeyID(pub)

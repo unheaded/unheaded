@@ -122,7 +122,7 @@ def test_a_second_run_keeps_the_keys(tmp_path):
 
 def test_it_says_what_alerts_critical_still_needs(tmp_path):
     out = run(tmp_path)
-    assert "-algo mldsa65" in out
+    assert "-algo mldsa87" in out
     assert "alerts-critical" in out
     assert "ALERT_MAILER_SECRETS_DIR" in out
     assert "wiki/Wotan-Topic-Signing.md" in out

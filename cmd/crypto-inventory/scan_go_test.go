@@ -4,6 +4,7 @@
 package main
 
 import (
+	"crypto/tls"
 	"strings"
 	"testing"
 
@@ -77,6 +78,7 @@ func TestScanGo_Classification(t *testing.T) {
 		{"pure ML-KEM group", "pkg/fx/g_pqonly.go", 11, kindTLSConfig, pqOnly},
 		{"hybrid first, classical fallback", "pkg/fx/g_strict.go", 14, kindTLSConfig, pqHybrid},
 		{"(i) ML-DSA-65 import", "pkg/fx/i_mldsa.go", 5, kindSigImport, pqSignature},
+		{"(n) the in-tree signing package", "pkg/fx/n_mlsig.go", 5, kindSigImport, pqSignature},
 		{"(j) Ed25519 import", "pkg/fx/j_ed25519.go", 5, kindSigImport, pqClassicalSig},
 		{"in-tree PQC wrapper, ML-DSA-65", "pkg/fx/l_pqc.go", 5, kindSigImport, pqSignature},
 		{"floor via another struct's MinVersion", "pkg/fx/k_floorfield.go", 15, kindTLSFloor, pqHybridOpp},
@@ -108,11 +110,14 @@ func TestScanGo_ProfileCalls(t *testing.T) {
 		status       string
 		floor, group string
 	}{
-		{"(m) ApplyStrict on a literal argument", "pkg/fx/m_apply.go", 13, pqHybridStrict, "1.3", "X25519MLKEM768,SecP256r1MLKEM768,SecP384r1MLKEM1024"},
-		{"(m) ApplyPreferred through a variable", "pkg/fx/m_apply.go", 20, pqHybrid, "1.3", ""},
+		{"(m) ApplyStrict on a literal argument", "pkg/fx/m_apply.go", 13, pqHybridStrict, "1.3", "SecP384r1MLKEM1024,MLKEM1024"},
+		{"(m) ApplyPreferred through a variable", "pkg/fx/m_apply.go", 20, pqHybridStrict, "1.3", "SecP384r1MLKEM1024,MLKEM1024,X25519MLKEM768"},
 		{"(m) unrelated literal in the same function", "pkg/fx/m_apply.go", 23, pqHybridOpp, "1.2", ""},
-		{"(m) ApplyStrict on a field, run-time floor", "pkg/fx/m_apply.go", 36, pqHybridStrict, "1.3", "X25519MLKEM768,SecP256r1MLKEM768,SecP384r1MLKEM1024"},
-		{"(n) bare call inside pkg/tls", "pkg/tls/n_bare.go", 11, pqHybridStrict, "1.3", "X25519MLKEM768,SecP256r1MLKEM768,SecP384r1MLKEM1024"},
+		{"(m) ApplyStrict on a field, run-time floor", "pkg/fx/m_apply.go", 36, pqHybridStrict, "1.3", "SecP384r1MLKEM1024,MLKEM1024"},
+		{"(n) bare call inside pkg/tls", "pkg/tls/n_bare.go", 11, pqHybridStrict, "1.3", "SecP384r1MLKEM1024,MLKEM1024"},
+		{"(m) ApplyBrowser on a literal argument", "pkg/fx/m_apply.go", 44, pqHybridStrict, "1.3", "SecP384r1MLKEM1024,MLKEM1024,X25519MLKEM768"},
+		{"(m) ApplyOutbound keeps a 1.3 floor and Go's groups", "pkg/fx/m_apply.go", 49, pqHybrid, "1.3", ""},
+		{"(m) ApplyOutbound raises no floor to 1.2", "pkg/fx/m_apply.go", 54, pqHybridOpp, "1.2", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -128,15 +133,32 @@ func TestScanGo_ProfileCalls(t *testing.T) {
 	}
 }
 
-// TestStrictGroupsMatchPkgTLS keeps the scanner's copy of the Strict list
-// in step with pkg/tls StrictKEX().
+// TestStrictGroupsMatchPkgTLS keeps the scanner's copies of the profiles'
+// lists in step with pkg/tls StrictKEX() and BrowserKEX().
 func TestStrictGroupsMatchPkgTLS(t *testing.T) {
-	var got []string
-	for _, id := range pqtls.StrictKEX() {
-		got = append(got, id.String())
+	for name, pair := range map[string][2][]string{
+		"strict":  {names(pqtls.StrictKEX()), strictGroups},
+		"browser": {names(pqtls.BrowserKEX()), browserGroups},
+	} {
+		if strings.Join(pair[0], ",") != strings.Join(pair[1], ",") {
+			t.Fatalf("%s: pkg/tls has %v, the scanner %v", name, pair[0], pair[1])
+		}
 	}
-	if strings.Join(got, ",") != strings.Join(strictGroups, ",") {
-		t.Fatalf("pkg/tls StrictKEX() = %v, scanner strictGroups = %v", got, strictGroups)
+	for groups, want := range map[string]string{
+		"SecP384r1MLKEM1024,MLKEM1024":                       "yes",
+		"MLKEM1024":                                          "yes",
+		"SecP384r1MLKEM1024,MLKEM1024,X25519MLKEM768":        "partial",
+		"SecP384r1MLKEM1024,MLKEM1024,X25519MLKEM768,X25519": "",
+		"X25519MLKEM768":                                     "",
+		"":                                                   "",
+	} {
+		var g []string
+		if groups != "" {
+			g = strings.Split(groups, ",")
+		}
+		if got := cnsaTLS(g); got != want {
+			t.Errorf("cnsaTLS(%v) = %q, want %q", g, got, want)
+		}
 	}
 }
 
@@ -163,6 +185,9 @@ func TestScanGo_AlgorithmDetails(t *testing.T) {
 	ml := one(t, assets, "pkg/fx/i_mldsa.go", 5, kindSigImport)
 	if ml.ParamSet != "ML-DSA-65" || ml.NISTLevel != 3 || ml.Primitive != primSignature || ml.CNSA2 {
 		t.Errorf("ML-DSA-65 asset = %+v", ml)
+	}
+	if site := one(t, assets, "pkg/fx/n_mlsig.go", 5, kindSigImport); site.ParamSet != "ML-DSA-87" || site.NISTLevel != 5 || !site.CNSA2 {
+		t.Errorf("pkg/crypto/mlsig site = %+v", site)
 	}
 	ed := one(t, assets, "pkg/fx/j_ed25519.go", 5, kindSigImport)
 	if ed.ParamSet != "Ed25519" || ed.NISTLevel != 0 {
@@ -200,6 +225,9 @@ func TestClassifyTLS(t *testing.T) {
 		{"empty list literal = default", "1.3", "", []string{}, false, pqHybrid},
 		{"floor set at run time", dynamic, "", nil, false, pqUnknown},
 		{"floor at run time, strict list", dynamic, "", []string{"X25519MLKEM768"}, false, pqHybridStrict},
+		{"the CNSA strict list", "1.3", "", []string{"SecP384r1MLKEM1024", "MLKEM1024"}, false, pqHybridStrict},
+		{"the browser list", "1.3", "", []string{"SecP384r1MLKEM1024", "MLKEM1024", "X25519MLKEM768"}, false, pqHybridStrict},
+		{"the browser list with an excepted classical group", "1.3", "", []string{"SecP384r1MLKEM1024", "MLKEM1024", "X25519MLKEM768", "X25519"}, false, pqHybrid},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -318,5 +346,28 @@ func TestGoCryptoImports_TableIsConsistent(t *testing.T) {
 		if pkg == "crypto/sha256" || pkg == "crypto/sha512" {
 			t.Errorf("%s is in the import table; stdlib SHA-2 is left out on purpose", pkg)
 		}
+	}
+}
+
+func names(ids []tls.CurveID) []string {
+	var out []string
+	for _, id := range ids {
+		out = append(out, id.String())
+	}
+	return out
+}
+
+// TestScanGo_OutboundFloorIsThirdParty: the TLS 1.2 floor inside pkg/tls's
+// ApplyOutbound belongs to a client of somebody else's server; the same
+// assignment in another function of the package is first-party and linted.
+func TestScanGo_OutboundFloorIsThirdParty(t *testing.T) {
+	assets := scanGoFixtures(t)
+	in := one(t, assets, "pkg/tls/n_bare.go", 19, kindTLSFloor)
+	if in.Owner != ownerThirdParty || len(rulesFor(in)) != 0 {
+		t.Errorf("inside ApplyOutbound: owner %q rules %v", in.Owner, rulesFor(in))
+	}
+	out := one(t, assets, "pkg/tls/n_bare.go", 25, kindTLSFloor)
+	if out.Owner != ownerFirstParty || len(rulesFor(out)) == 0 {
+		t.Errorf("outside ApplyOutbound: owner %q rules %v", out.Owner, rulesFor(out))
 	}
 }

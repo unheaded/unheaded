@@ -11,7 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"unheaded/pkg/crypto/pqc"
+	"unheaded/pkg/crypto/mlsig"
+	"unheaded/pkg/crypto/mlsig/mlsigtest"
 )
 
 // goldenCanonical is the same vector services/wotan/internal/signing pins:
@@ -44,10 +45,7 @@ func TestCanonicalize_FieldsAreSeparated(t *testing.T) {
 
 func newSigner(t testing.TB) *TopicSigner {
 	t.Helper()
-	_, s, err := pqc.GenerateMLDSAKeyPair(pqc.MLDSA65)
-	if err != nil {
-		t.Fatalf("generate: %v", err)
-	}
+	s := mlsigtest.NewKey(t)
 	return NewTopicSigner(s)
 }
 
@@ -57,7 +55,7 @@ func TestSignVerifyEvent_RoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sg.Algorithm != Algorithm || sg.SignedAtUnixMs == 0 || !bytes.Equal(sg.PublicKey, ts.PublicKey()) {
+	if sg.Algorithm != mlsig.MLDSA87.Name() || sg.SignedAtUnixMs == 0 || !bytes.Equal(sg.PublicKey, ts.PublicKey()) {
 		t.Fatalf("unexpected Signed: alg=%q at=%d", sg.Algorithm, sg.SignedAtUnixMs)
 	}
 	if err := VerifyEvent("drift.detected.n1", "heimdall-n1", []byte(`{"path":"/etc/x"}`), sg, [][]byte{ts.PublicKey()}); err != nil {
@@ -143,8 +141,9 @@ func TestVerifyEvent_MalformedTrustedKey(t *testing.T) {
 	ts := newSigner(t)
 	sg, _ := ts.Sign("drift.x", "s", []byte("p"))
 	sg.PublicKey = []byte{1, 2, 3}
-	if err := VerifyEvent("drift.x", "s", []byte("p"), sg, [][]byte{{1, 2, 3}}); !errors.Is(err, ErrInvalidSignature) {
-		t.Fatalf("err = %v, want ErrInvalidSignature", err)
+	// Three bytes are no key of the algorithm the message names.
+	if err := VerifyEvent("drift.x", "s", []byte("p"), sg, [][]byte{{1, 2, 3}}); !errors.Is(err, ErrWrongAlgorithm) {
+		t.Fatalf("err = %v, want ErrWrongAlgorithm", err)
 	}
 }
 
@@ -180,16 +179,6 @@ func TestTopicSigner_Nil(t *testing.T) {
 	}
 	if ts.PublicKey() != nil {
 		t.Fatal("nil signer has a public key")
-	}
-}
-
-func TestTopicSigner_RefusesOtherParameterSets(t *testing.T) {
-	_, s44, err := pqc.GenerateMLDSAKeyPair(pqc.MLDSA44)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := NewTopicSigner(s44).Sign("drift.x", "s", []byte("p")); !errors.Is(err, ErrWrongAlgorithm) {
-		t.Fatalf("ML-DSA-44 signer: %v, want ErrWrongAlgorithm", err)
 	}
 }
 
@@ -235,9 +224,9 @@ func FuzzVerifyEvent(f *testing.F) {
 	if err != nil {
 		f.Fatal(err)
 	}
-	f.Add("drift.detected.n1", "s", []byte("p"), good.Signature, good.PublicKey, Algorithm, good.SignedAtUnixMs)
+	f.Add("drift.detected.n1", "s", []byte("p"), good.Signature, good.PublicKey, good.Algorithm, good.SignedAtUnixMs)
 	f.Add("", "", []byte{}, []byte{}, []byte{}, "", int64(0))
-	f.Add("drift.detected.n1", "s", []byte("p"), good.Signature[:10], good.PublicKey, Algorithm, int64(-1))
+	f.Add("drift.detected.n1", "s", []byte("p"), good.Signature[:10], good.PublicKey, good.Algorithm, int64(-1))
 	f.Fuzz(func(t *testing.T, topic, sender string, payload, sig, pub []byte, alg string, at int64) {
 		sg := Signed{Signature: sig, PublicKey: pub, Algorithm: alg, SignedAtUnixMs: at}
 		err := VerifyEvent(topic, sender, payload, sg, trusted)

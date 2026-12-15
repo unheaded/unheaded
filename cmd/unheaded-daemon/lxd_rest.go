@@ -121,8 +121,9 @@ func newLXDREST(cfg LXDRESTConfig) (*lxdREST, error) {
 		if err != nil {
 			return nil, fmt.Errorf("lxd server cert: %w", err)
 		}
-		// ADR-105 Preferred: TLS 1.3 (LXD speaks it), hybrid ML-KEM first.
-		tr := &http.Transport{TLSClientConfig: pqtls.ApplyPreferred(&tls.Config{
+		// A third party's server (ADR-159, outbound): TLS 1.3 (LXD speaks
+		// it), Go's default groups, hybrid ML-KEM first; LXD chooses.
+		tr := &http.Transport{TLSClientConfig: pqtls.ApplyOutbound(&tls.Config{
 			MinVersion:   tls.VersionTLS13,
 			Certificates: []tls.Certificate{cert},
 			// LXD's server certificate is self-signed; like `lxc`, trust is

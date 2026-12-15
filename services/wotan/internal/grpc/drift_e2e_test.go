@@ -16,6 +16,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
+	"unheaded/pkg/crypto/mlsig"
 	wotanClient "unheaded/pkg/wotan-client"
 	"unheaded/pkg/wotansig"
 	"unheaded/services/wotan/internal/member"
@@ -110,7 +111,7 @@ func TestDriftE2E_SubscriberReverifies(t *testing.T) {
 			ev = e
 		}
 	}
-	if ev.SignedAtUnixMs == 0 || ev.Algorithm != wotansig.Algorithm || ev.SenderId != "heimdall" {
+	if ev.SignedAtUnixMs == 0 || ev.Algorithm != mlsig.MLDSA87.Name() || ev.SenderId != "heimdall" {
 		t.Fatalf("event lacks what a subscriber needs: at=%d alg=%q sender=%q", ev.SignedAtUnixMs, ev.Algorithm, ev.SenderId)
 	}
 	sg := wotansig.Signed{Signature: ev.Signature, PublicKey: ev.PublicKey, Algorithm: ev.Algorithm, SignedAtUnixMs: ev.SignedAtUnixMs}

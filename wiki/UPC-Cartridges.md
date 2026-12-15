@@ -38,7 +38,7 @@ cart run drop9.cart --inputs packets.log      # reference run
 upc-cartridgectl sign --key LAB.seed --ttl 24h drop9.cart   # drop9.cart.seal
 ```
 
-ML-DSA-65 (Gungnir). Keys 0600, never in the repo. Recipe:
+ML-DSA (Gungnir). Keys 0600, never in the repo. Recipe:
 [`cartridges/README.md`](../cartridges/README.md).
 
 ## Register and load

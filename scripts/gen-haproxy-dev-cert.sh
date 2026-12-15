@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2024-2026 Stevie Bellis.
 #
-# Writes a one-day self-signed P-256 certificate + key for the haproxy edge's
+# Writes a one-day self-signed P-384 certificate + key for the haproxy edge's
 # dev TLS bind to docker/haproxy/edge/certs/dev.pem (mode 0600, gitignored).
 # Dev only: production certificates come from the gateway's ACME path.
 #
@@ -21,7 +21,7 @@ command -v openssl >/dev/null || { echo "gen-haproxy-dev-cert: openssl not found
 umask 077
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
+openssl req -x509 -sha384 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -days 1 \
 	-subj /CN=haproxy-dev -keyout "${tmp}/key.pem" -out "${tmp}/cert.pem" 2>/dev/null
 cat "${tmp}/cert.pem" "${tmp}/key.pem" >"${tmp}/dev.pem"
 install -m 0600 "${tmp}/dev.pem" "$OUT"

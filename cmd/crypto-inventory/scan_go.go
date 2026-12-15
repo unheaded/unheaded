@@ -39,20 +39,53 @@ const (
 	pkgCreds  = "google.golang.org/grpc/credentials"
 	pkgSSH    = "golang.org/x/crypto/ssh"
 	pkgPQC    = "unheaded/pkg/crypto/pqc"
-	pkgPQTLS  = "unheaded/pkg/tls" // ApplyStrict / ApplyPreferred (ADR-105)
+	pkgPQTLS  = "unheaded/pkg/tls" // ApplyStrict / ApplyBrowser / ApplyOutbound (ADR-105, ADR-159)
 	dirPQTLS  = "pkg/tls"          // where those are called without a qualifier
 	pkgAES    = "crypto/aes"
 	pkgCipher = "crypto/cipher"
 )
 
-// ADR-105 profile functions in pkg/tls and what they do to a Config.
+// The profile functions in pkg/tls and what they do to a Config (ADR-105,
+// moved to CNSA 2.0 by ADR-159).
 const (
-	profileStrict    = "ApplyStrict"    // TLS 1.3, hybrid groups only
-	profilePreferred = "ApplyPreferred" // TLS 1.3, Go default groups
+	profileStrict    = "ApplyStrict"    // TLS 1.3, the ML-KEM-1024 groups only
+	profileBrowser   = "ApplyBrowser"   // TLS 1.3, those and X25519MLKEM768; no classical group
+	profilePreferred = "ApplyPreferred" // ApplyBrowser's old name
+	profileOutbound  = "ApplyOutbound"  // a TLS 1.2 floor at least, Go default groups: their server chooses
 )
 
-// strictGroups mirrors pkg/tls StrictKEX().
-var strictGroups = []string{"X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024"}
+// strictGroups and browserGroups mirror pkg/tls StrictKEX() and
+// BrowserKEX() under the shipped policy.
+var (
+	strictGroups  = []string{"SecP384r1MLKEM1024", "MLKEM1024"}
+	browserGroups = []string{"SecP384r1MLKEM1024", "MLKEM1024", "X25519MLKEM768"}
+)
+
+// cnsaGroups are CNSA 2.0's key-exchange groups (ML-KEM-1024, alone or in
+// the P-384 hybrid).
+var cnsaGroups = map[string]bool{"SecP384r1MLKEM1024": true, "MLKEM1024": true}
+
+// cnsaTLS says how a TLS site's group list stands against CNSA 2.0: "yes"
+// when every group is an ML-KEM-1024 one, "partial" when such a group is
+// on offer beside other post-quantum groups (the client decides), else "".
+func cnsaTLS(groups []string) string {
+	n, classical := 0, false
+	for _, g := range groups {
+		switch {
+		case cnsaGroups[g]:
+			n++
+		case !hybridGroups[g] && !pqOnlyGroups[g]:
+			classical = true
+		}
+	}
+	switch {
+	case n == 0 || classical:
+		return ""
+	case n == len(groups):
+		return "yes"
+	}
+	return "partial"
+}
 
 // Go's TLS key-exchange identifiers (crypto/tls CurveID constants).
 var hybridGroups = map[string]bool{
@@ -104,7 +137,9 @@ func classifyTLS(minV, maxV string, groups []string, dynGroups bool) string {
 			}
 		}
 		switch {
-		case hyb == len(groups):
+		case hyb > 0 && hyb+pq == len(groups):
+			// Only post-quantum groups, a hybrid among them: no classical
+			// group can be negotiated.
 			return pqHybridStrict
 		case hyb == 0 && pq > 0:
 			return pqOnly
@@ -169,7 +204,11 @@ var goCryptoImports = map[string]importSpec{
 	"github.com/cloudflare/circl/kem/mlkem/mlkem768": {kindKEMImport, "ML-KEM-768", primKEM, "ML-KEM-768", pqNA, 3, false, "KEM implementation; key-exchange sites are inventoried separately"},
 	"github.com/cloudflare/circl/kem/mlkem/mlkem1024": {kindKEMImport, "ML-KEM-1024", primKEM, "ML-KEM-1024", pqNA, 5, true,
 		"KEM implementation; key-exchange sites are inventoried separately"},
-	"crypto/mlkem":                   {kindKEMImport, "ML-KEM (crypto/mlkem)", primKEM, "ML-KEM-768/1024", pqNA, -1, false, "KEM implementation; key-exchange sites are inventoried separately"},
+	"crypto/mlkem": {kindKEMImport, "ML-KEM (crypto/mlkem)", primKEM, "ML-KEM-768/1024", pqNA, -1, false, "KEM implementation; key-exchange sites are inventoried separately"},
+	"crypto/mldsa": {kindSigImport, "ML-DSA (crypto/mldsa)", primSignature, "ML-DSA-44/65/87", pqSignature, -1, false, "FIPS 204, standard library; the parameter set is chosen at the call (ADR-159: 87 for new keys)"},
+	// Where signed state is made or checked: the sites name our own package,
+	// not the library under it, and must not drop out of the inventory.
+	"unheaded/pkg/crypto/mlsig":      {kindSigImport, "ML-DSA (pkg/crypto/mlsig)", primSignature, "ML-DSA-87", pqSignature, 5, true, "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"},
 	"crypto/ed25519":                 {kindSigImport, "Ed25519", primSignature, "Ed25519", pqClassicalSig, 0, false, ""},
 	"golang.org/x/crypto/ed25519":    {kindSigImport, "Ed25519", primSignature, "Ed25519", pqClassicalSig, 0, false, ""},
 	"crypto/ecdsa":                   {kindSigImport, "ECDSA", primSignature, "ECDSA", pqClassicalSig, 0, false, ""},
@@ -232,6 +271,9 @@ type goFile struct {
 	ssh     string // local name of x/crypto/ssh
 	pqtls   string // local name of unheaded/pkg/tls
 	out     []Asset
+	// outbound holds the line ranges of pkg/tls's own ApplyOutbound: the
+	// floor it sets is for a client of somebody else's server.
+	outbound [][2]int
 }
 
 func scanGoFile(rel string, src []byte) ([]Asset, error) {
@@ -263,6 +305,11 @@ func (g *goFile) add(a Asset) {
 	}
 	if a.Owner == "" {
 		owner, why := ownerOf(g.rel)
+		for _, r := range g.outbound {
+			if a.Line >= r[0] && a.Line <= r[1] {
+				owner, why = ownerThirdParty, "pkg/tls ApplyOutbound: the other side's server chooses (ADR-105 decision 2)"
+			}
+		}
 		a.Owner = owner
 		if why != "" {
 			a.Detail = strings.TrimSpace(a.Detail + "; " + why)
@@ -540,7 +587,9 @@ func (g *goFile) profileCall(n ast.Node) (*ast.CallExpr, string) {
 	default:
 		return nil, ""
 	}
-	if name != profileStrict && name != profilePreferred {
+	switch name {
+	case profileStrict, profileBrowser, profilePreferred, profileOutbound:
+	default:
 		return nil, ""
 	}
 	return call, name
@@ -598,10 +647,20 @@ func (g *goFile) profiles(f *ast.File) map[*ast.CompositeLit]string {
 	return out
 }
 
-// applyProfile returns the floor, cap and groups a profile leaves behind:
-// both raise the floor to 1.3 and lift a cap below it; Strict sets the
-// hybrid-only list, Preferred clears the list (Go's default).
+// applyProfile returns the floor, cap and groups a profile leaves behind.
+// Strict and Browser raise the floor to 1.3, lift a cap below it and set
+// their group list. Outbound raises the floor to 1.2 at least and clears
+// the list (Go's default: the other side's server chooses).
 func applyProfile(p, minV, maxV string) (string, string, []string) {
+	if p == profileOutbound {
+		if minV == "" || (minV != dynamic && minV < "1.2") {
+			minV = "1.2"
+		}
+		if maxV != "" && maxV != dynamic && minV != dynamic && maxV < minV {
+			maxV = minV
+		}
+		return minV, maxV, nil
+	}
 	if minV == "" || minV == dynamic || below13(minV) {
 		minV = "1.3"
 	}
@@ -611,7 +670,7 @@ func applyProfile(p, minV, maxV string) (string, string, []string) {
 	if p == profileStrict {
 		return minV, maxV, append([]string(nil), strictGroups...)
 	}
-	return minV, maxV, nil
+	return minV, maxV, append([]string(nil), browserGroups...)
 }
 
 // tlsLiterals emits one asset per tls.Config literal and returns the
@@ -664,7 +723,7 @@ func (g *goFile) tlsLiterals(f *ast.File) map[ast.Node]bool {
 		if p := prof[cl]; p != "" {
 			minV, maxV, grp = applyProfile(p, minV, maxV)
 			dynGroups = false
-			detail = "pkg/tls " + p + " (ADR-105)"
+			detail = "pkg/tls " + p + " (ADR-159)"
 		}
 		floor := minV
 		if floor == "" {
@@ -678,6 +737,7 @@ func (g *goFile) tlsLiterals(f *ast.File) map[ast.Node]bool {
 			Line: g.line(cl.Pos()), Kind: kindTLSConfig, Name: role, Floor: floor, Cap: maxV,
 			AssetType: assetProtocol, Protocol: protoTLS, Version: versionRange(floor, maxV),
 			Groups: grp, PQStatus: status, Detail: detail,
+			CNSA2: cnsaTLS(grp) == "yes", CNSA2Partial: cnsaTLS(grp) == "partial",
 		})
 		return true
 	})
@@ -720,6 +780,13 @@ func tlsDetail(minV, maxV string, grp []string, dynGroups bool) string {
 // tlsSettings emits MinVersion/MaxVersion/CurvePreferences set outside a
 // tls.Config literal: in another struct's literal or by assignment.
 func (g *goFile) tlsSettings(f *ast.File, consumed map[ast.Node]bool) {
+	if path.Dir(g.rel) == dirPQTLS {
+		for _, d := range f.Decls {
+			if fd, ok := d.(*ast.FuncDecl); ok && fd.Recv == nil && fd.Name.Name == profileOutbound && fd.Body != nil {
+				g.outbound = append(g.outbound, [2]int{g.line(fd.Pos()), g.line(fd.End())})
+			}
+		}
+	}
 	emit := func(field string, value ast.Expr, pos token.Pos) {
 		if !g.mentionsTLS(value) {
 			return
@@ -748,6 +815,7 @@ func (g *goFile) tlsSettings(f *ast.File, consumed map[ast.Node]bool) {
 			g.add(Asset{
 				Line: ln, Kind: kindTLSGroups, Name: "TLS group preference",
 				AssetType: assetProtocol, Protocol: protoTLS, Groups: grp,
+				CNSA2: cnsaTLS(grp) == "yes", CNSA2Partial: cnsaTLS(grp) == "partial",
 				PQStatus: classifyTLS("", "", grp, dyn), Detail: tlsDetail("1.3", "", grp, dyn),
 			})
 		}

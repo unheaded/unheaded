@@ -24,7 +24,7 @@ type signingPublisher interface {
 
 // wotanPublisher publishes Akira's messages. system.health.consensus and
 // system.health.remediate are signed topics (S-IRON-GATE Phase 9, M-053):
-// with the key HEALTH_SIGNING_KEY_FILE names they go out ML-DSA-65 signed
+// with the key HEALTH_SIGNING_KEY_FILE names they go out ML-DSA signed
 // over gRPC; without one they are refused here, logged once per topic and
 // counted, never sent unsigned. Reports (system.health.reports) are not
 // signed and always go out.

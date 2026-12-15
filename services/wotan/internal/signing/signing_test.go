@@ -5,15 +5,13 @@ import (
 	"testing"
 	"time"
 
-	"unheaded/pkg/crypto/pqc"
+	"unheaded/pkg/crypto/mlsig"
+	"unheaded/pkg/crypto/mlsig/mlsigtest"
 )
 
 func generateTestSigner(t *testing.T) *TopicSigner {
 	t.Helper()
-	_, signer, err := pqc.GenerateMLDSAKeyPair(pqc.MLDSA65)
-	if err != nil {
-		t.Fatalf("generate key: %v", err)
-	}
+	signer := mlsigtest.NewKey(t)
 	return NewTopicSigner(signer)
 }
 
@@ -33,8 +31,8 @@ func TestSignVerifyRoundTrip(t *testing.T) {
 		t.Fatalf("new verifier: %v", err)
 	}
 	sg := sign(t, ts, "config.baseline", "heimdall-01", "mjolnir-v1")
-	if sg.Algorithm != Algorithm {
-		t.Fatalf("expected algorithm %s, got %s", Algorithm, sg.Algorithm)
+	if sg.Algorithm != mlsig.MLDSA87.Name() {
+		t.Fatalf("expected algorithm %s, got %s", mlsig.MLDSA87.Name(), sg.Algorithm)
 	}
 	if err := tv.Verify("config.baseline", "heimdall-01", []byte("mjolnir-v1"), sg); err != nil {
 		t.Fatalf("verify: %v", err)
@@ -90,7 +88,7 @@ func TestRequiresSignature(t *testing.T) {
 func TestUnsignedConfigTopicRejected(t *testing.T) {
 	ts := generateTestSigner(t)
 	tv, _ := NewTopicVerifier(ts.pubKey)
-	empty := Signed{Algorithm: Algorithm, PublicKey: ts.pubKey, SignedAtUnixMs: time.Now().UnixMilli()}
+	empty := Signed{Algorithm: mlsig.MLDSA87.Name(), PublicKey: ts.pubKey, SignedAtUnixMs: time.Now().UnixMilli()}
 	if err := tv.Verify("config.baseline", "sender", []byte("payload"), empty); err == nil {
 		t.Fatal("expected rejection of an empty signature")
 	}

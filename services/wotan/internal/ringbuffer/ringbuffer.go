@@ -309,7 +309,7 @@ func (rb *RingBuffer) grow() {
 }
 
 // msgBytes is what a message's variable-length fields hold: its content and,
-// when signed, the signature, public key, sender and algorithm. An ML-DSA-65
+// when signed, the signature, public key, sender and algorithm. An ML-DSA
 // signature and key are ~5.3 KB, far more than most contents, so a budget that
 // counted Content alone did not bound a signed room's memory (FND-021).
 func msgBytes(m *Message) int {

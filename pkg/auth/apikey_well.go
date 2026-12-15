@@ -110,7 +110,7 @@ func (w *wellAPIKeys) insert(ctx context.Context, rec APIKeyRecord) error {
 		 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 		rec.ID, rec.KeyHash, rec.Prefix, rec.Owner, rec.Role, rec.CreatedAt, rec.ExpiresAt)
 	if err != nil {
-		return fmt.Errorf("auth: API key store insert: %w", err)
+		return fmt.Errorf("auth: API key store insert (migration 072 applied? before it the Well takes SHA-256 hashes only): %w", err)
 	}
 	return nil
 }

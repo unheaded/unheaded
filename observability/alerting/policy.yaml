@@ -135,6 +135,60 @@ planned_stop:
 #     reason: why the SLOs miss it
 #     snooze_until: "12-01-2026"        # optional, with snooze_reason (above)
 promote:
+  # The crypto rules (S-CNSA-NOW Step 150): all to the digest, none at once.
+  # SSHClassicalOffered and CryptoOutboundClassical are information and stay none.
+  - alert: CryptoBelowPolicy
+    urgency: ticket
+    reason: >-
+      A TLS link outside the crypto policy with no exception: an old binary, an old certificate or a wrong setting (ADR-160). The digest.
+  - alert: CryptoDowngradeRefused
+    urgency: ticket
+    reason: >-
+      A peer refused on a link whose two ends are ours. The digest until Stevie rules on ADR-160 question 1 (is it an intrusion sign?).
+  - alert: CryptoSuiteReorderLost
+    urgency: ticket
+    reason: >-
+      A Go release undid the AES-256 order; strict links may be failing (ADR-159). The digest.
+  - alert: CertExpiring
+    urgency: ticket
+    reason: >-
+      A certificate inside the crypto policy's warning window; no SLO burns until it ends. The digest.
+  - alert: CertExpiringUrgent
+    urgency: ticket
+    reason: >-
+      A certificate inside the urgent window. The digest: at most a day late, with a week to go.
+  - alert: CertExpired
+    urgency: ticket
+    reason: >-
+      A certificate past its end. The digest; what it breaks burns its own SLO.
+  - alert: KeyOverAge
+    urgency: ticket
+    reason: >-
+      A key older than the crypto policy allows. The digest.
+  - alert: KeyFileExposed
+    urgency: ticket
+    reason: >-
+      A private key file others can read or change. The digest.
+  - alert: CryptoTelemetryAbsent
+    urgency: ticket
+    reason: >-
+      A service that speaks TLS and reports nothing about it: nothing above could fire for it. The digest.
+  - alert: CryptoFactsStale
+    urgency: ticket
+    reason: >-
+      The host's crypto facts stopped: nothing above could fire for its files. The digest.
+  - alert: CryptoInventoryStale
+    urgency: ticket
+    reason: >-
+      The daily comparison with the inventory stopped: drift could not show. The digest.
+  - alert: SigningKeyEnding
+    urgency: ticket
+    reason: >-
+      A signer still on ML-DSA-65 within 90 days of the day verifiers refuse it (ADR-159). The digest.
+  - alert: CryptoInventoryDrift
+    urgency: ticket
+    reason: >-
+      What runs and what the repository's inventory says differ. The digest.
   - alert: ServiceAuthDisabled
     urgency: ticket
     reason: >-

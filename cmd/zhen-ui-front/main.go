@@ -258,7 +258,9 @@ func loadTLS(getenv func(string) string) (*tls.Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("certificate (%s, %s): %w", pqtls.EnvCert, pqtls.EnvKeyFile, err)
 	}
-	return pqtls.ApplyStrict(&tls.Config{
+	// The Browser profile (ADR-159 ruling 2): browsers offer X25519MLKEM768
+	// and no ML-KEM-1024 group yet; a classical-only client is refused.
+	return pqtls.ApplyBrowser(&tls.Config{
 		Certificates: []tls.Certificate{cert},
 		MinVersion:   tls.VersionTLS13,
 		NextProtos:   []string{"http/1.1"},
@@ -681,11 +683,11 @@ func run(ctx context.Context, cfg config, log zerolog.Logger) error {
 	go f.serveOps(ctx)
 	failed := make(chan error, len(lns))
 	for _, ln := range lns {
-		go func() { failed <- srv.ServeTLS(ln, "", "") }()
+		go func() { failed <- pqtls.Serve(srv, ln) }() // this package's listener: a 1024-capable client gets a 1024 group
 	}
 	log.Info().Str("version", frontSpec.VersionString()).Strs("listen", addrStrings(cfg.listens)).
 		Str("socket", cfg.socket).Stringer("metrics", cfg.metrics).
-		Msg("serving TLS 1.3, hybrid key exchange only")
+		Msg("serving TLS 1.3, post-quantum key exchange only")
 
 	select {
 	case <-ctx.Done():

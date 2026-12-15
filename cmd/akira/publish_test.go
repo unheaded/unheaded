@@ -6,13 +6,12 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"unheaded/pkg/crypto/mlsig/mlsigtest"
 
 	"unheaded/pkg/metrics"
 	"unheaded/pkg/wotansig"
@@ -30,20 +29,11 @@ func (f *fakeSigningPublisher) PublishWithSigner(_ context.Context, topic string
 	return nil
 }
 
-// writeHealthKey writes a seed generated at test run time (never committed).
+// writeHealthKey writes a key generated at test run time (never committed).
 func writeHealthKey(t *testing.T, mode os.FileMode) string {
 	t.Helper()
-	var seed [mldsa65.SeedSize]byte
-	if _, err := rand.Read(seed[:]); err != nil {
-		t.Fatal(err)
-	}
 	p := filepath.Join(t.TempDir(), "akira-health.key")
-	if err := os.WriteFile(p, seed[:], 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(p, mode); err != nil {
-		t.Fatal(err)
-	}
+	mlsigtest.WriteKey(t, p, mlsigtest.NewKey(t), mode)
 	return p
 }
 

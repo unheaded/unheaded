@@ -9,13 +9,12 @@ import (
 	"os"
 	"strings"
 
-	"unheaded/pkg/crypto/pqc"
 	"unheaded/pkg/gungnir"
 )
 
 // Signing-key environment variables (S-IRON-GATE Phase 9, M-053). Each
-// names an ML-DSA-65 seed file (32 bytes, gungnir seed format, made by
-// unheaded-keygen -algo mldsa65) owned by the producer's account, mode
+// names an ML-DSA private key file (gungnir.LoadSeedFile's formats, made by
+// unheaded-keygen -algo mldsa87) owned by the producer's account, mode
 // 0400: the same owner rules as the service keys. Each key signs one
 // family only; its public half is enrolled under that family's prefix in
 // Wotan's topics.signed_prefixes, never under another (ADR-043 #4).
@@ -43,7 +42,7 @@ var SignedTopicPrefixes = []string{
 }
 
 // ErrSignatureRequired refuses an unsigned publish to a signed topic.
-var ErrSignatureRequired = errors.New("signing: topic takes only ML-DSA-65 signed messages")
+var ErrSignatureRequired = errors.New("signing: topic takes only ML-DSA signed messages")
 
 // Covers reports whether a signed prefix covers topic: the topics under
 // it, and its stem, the prefix without its final dot ("alerts.critical."
@@ -75,7 +74,7 @@ func RefuseUnsigned(topic string) error {
 	return nil
 }
 
-// LoadSignerFile loads an ML-DSA-65 topic signer from a gungnir seed file,
+// LoadSignerFile loads a topic signer from a private key file,
 // refusing one that group or others can read (0400 or 0600 only).
 func LoadSignerFile(path string) (*TopicSigner, error) {
 	if path == "" {
@@ -85,11 +84,7 @@ func LoadSignerFile(path string) (*TopicSigner, error) {
 	if err != nil {
 		return nil, fmt.Errorf("signing key: %w", err)
 	}
-	s, err := pqc.NewMLDSASignerFromPrivateKey(priv)
-	if err != nil {
-		return nil, fmt.Errorf("signing key %s: %w", path, err)
-	}
-	return NewTopicSigner(s), nil
+	return NewTopicSigner(priv), nil
 }
 
 // SignerFromEnv loads the signer the environment variable env names. Unset

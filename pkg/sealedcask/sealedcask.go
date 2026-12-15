@@ -7,7 +7,7 @@
 // (a `sha256sum` manifest of every regular file) and BINDING_RUNE.sig.
 //
 // The Binding Rune is signed, not just hashed (S-IRON-GATE Phase 13,
-// FND-018): BINDING_RUNE.sig is a gungnir evidence seal (ML-DSA-65, FIPS
+// FND-018): BINDING_RUNE.sig is a gungnir evidence seal (ML-DSA, FIPS
 // 204 context unheaded/gungnir/evidence/v1, purpose sealed-cask-v1, JSON
 // with the signing key's id) over the manifest's exact bytes, made with the
 // build key. A cask verifies only if the seal is a trusted build key's, and
@@ -40,7 +40,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"unheaded/pkg/crypto/mlsig"
 
 	"unheaded/pkg/gungnir"
 )
@@ -400,7 +400,7 @@ func (zeroWriter) Write(p []byte) (int, error) {
 
 // check judges a scanned cask: a signature by a trusted key, then the files
 // against the manifest.
-func (s *scanned) check(trusted []*mldsa65.PublicKey) (*Result, error) {
+func (s *scanned) check(trusted []*mlsig.PublicKey) (*Result, error) {
 	if s.manifest == nil {
 		return nil, fmt.Errorf("%w: %s missing from the cask", ErrManifest, ManifestName)
 	}
@@ -414,7 +414,7 @@ func (s *scanned) check(trusted []*mldsa65.PublicKey) (*Result, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s: %v", ErrSignature, SigName, err)
 	}
-	var pub *mldsa65.PublicKey
+	var pub *mlsig.PublicKey
 	for _, k := range trusted {
 		if k != nil && gungnir.KeyID(k) == seal.KeyId {
 			pub = k
@@ -459,7 +459,7 @@ func (s *scanned) check(trusted []*mldsa65.PublicKey) (*Result, error) {
 
 // Verify reads a cask from r and checks it against the trusted build keys
 // (more than one during a rotation overlap). It writes nothing.
-func Verify(r io.Reader, trusted []*mldsa65.PublicKey, lim Limits) (*Result, error) {
+func Verify(r io.Reader, trusted []*mlsig.PublicKey, lim Limits) (*Result, error) {
 	s, err := scan(r, lim, nil)
 	if err != nil {
 		return nil, err
@@ -468,7 +468,7 @@ func Verify(r io.Reader, trusted []*mldsa65.PublicKey, lim Limits) (*Result, err
 }
 
 // VerifyFile is Verify on a regular file.
-func VerifyFile(file string, trusted []*mldsa65.PublicKey, lim Limits) (*Result, error) {
+func VerifyFile(file string, trusted []*mlsig.PublicKey, lim Limits) (*Result, error) {
 	f, err := openRegular(file)
 	if err != nil {
 		return nil, err
@@ -501,7 +501,7 @@ func openRegular(file string) (*os.File, error) {
 // re-hashing as it goes; on any failure dest is removed. Files get 0755 if
 // any execute bit was set, else 0644; setuid, setgid and sticky never
 // survive, and ownership is the caller's.
-func ExtractFile(file, dest string, trusted []*mldsa65.PublicKey, lim Limits) (*Result, error) {
+func ExtractFile(file, dest string, trusted []*mlsig.PublicKey, lim Limits) (*Result, error) {
 	f, err := openRegular(file)
 	if err != nil {
 		return nil, err
@@ -528,7 +528,7 @@ func ExtractFile(file, dest string, trusted []*mldsa65.PublicKey, lim Limits) (*
 	return res, nil
 }
 
-func extractInto(r io.Reader, dest string, trusted []*mldsa65.PublicKey, lim Limits) (*Result, error) {
+func extractInto(r io.Reader, dest string, trusted []*mlsig.PublicKey, lim Limits) (*Result, error) {
 	root, err := os.OpenRoot(dest)
 	if err != nil {
 		return nil, err

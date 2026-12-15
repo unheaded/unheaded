@@ -11,7 +11,7 @@
 #     files only (git ls-files), so gitignored dev keys, certs and users under
 #     configs/ never ship
 #   - BINDING_RUNE.sha256: a `sha256sum` manifest of every file
-#   - BINDING_RUNE.sig: the build key's ML-DSA-65 Gungnir seal over that
+#   - BINDING_RUNE.sig: the build key's ML-DSA Gungnir seal over that
 #     manifest (S-IRON-GATE Phase 13), when UNHEADED_BUILD_KEY is set
 #
 # Verify before deployment with:
@@ -25,7 +25,7 @@
 #     --no-encrypt  skip the age phase
 #
 # Environment:
-#   UNHEADED_BUILD_KEY   path to the ML-DSA-65 build key seed (custody per
+#   UNHEADED_BUILD_KEY   path to the ML-DSA build key seed (custody per
 #                        runbooks/security/build-key-ceremony.yaml). Unset:
 #                        the cask is built UNSIGNED and cask-verify refuses it.
 #   UNHEADED_BUILD_SIGN_AS
@@ -138,7 +138,7 @@ echo "  Rune hash: ${RUNE_HASH}"
 # --- Phase 4b: Seal the Binding Rune with the build key ---
 SIGNED=0
 if [ -n "${UNHEADED_BUILD_KEY:-}" ]; then
-    echo "=== Phase 4b: Seal Binding Rune (ML-DSA-65 build key) ==="
+    echo "=== Phase 4b: Seal Binding Rune (ML-DSA build key) ==="
     if [ -n "${YGGDRASIL_EVIDENCE:-}" ]; then
         YE=("${YGGDRASIL_EVIDENCE}")
     elif command -v yggdrasil-evidence >/dev/null 2>&1; then

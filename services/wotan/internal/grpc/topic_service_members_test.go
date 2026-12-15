@@ -13,12 +13,12 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"unheaded/pkg/crypto/pqc"
+	"unheaded/pkg/crypto/mlsig"
+	"unheaded/pkg/crypto/mlsig/mlsigtest"
 	"unheaded/services/wotan/internal/member"
 	"unheaded/services/wotan/internal/metrics"
 	"unheaded/services/wotan/internal/ringbuffer"
 	"unheaded/services/wotan/internal/room"
-	"unheaded/services/wotan/internal/signing"
 	"unheaded/services/wotan/internal/wotan"
 	chatpb "unheaded/services/wotan/proto"
 )
@@ -62,19 +62,16 @@ func TestPublishTopic_UnnamedPublisherReusesItsMember(t *testing.T) {
 // ML-DSA verify every time. A publisher the allowlist refuses must be turned
 // away before that work, not after it.
 func TestPublishTopic_UnapprovedPublisherRefusedBeforeSignatureCheck(t *testing.T) {
-	_, trustedKey, err := pqc.GenerateMLDSAKeyPair(pqc.MLDSA65)
-	if err != nil {
-		t.Fatal(err)
-	}
-	svc := NewTopicService(room.NewManager(100), member.NewManager(), wotan.NewWotan(), trustedKey.PublicKey())
+	trustedKey := mlsigtest.NewKey(t)
+	svc := NewTopicService(room.NewManager(100), member.NewManager(), wotan.NewWotan(), trustedKey.Public().Bytes())
 	svc.AutoApprove = allowList{"service": true}
 
-	_, err = svc.PublishTopic(context.Background(), &chatpb.TopicPublishRequest{
+	_, err := svc.PublishTopic(context.Background(), &chatpb.TopicPublishRequest{
 		Topic:          "config.kingdom",
 		Payload:        []byte(`{"evil":true}`),
-		Signature:      make([]byte, 3309), // ML-DSA-65 signature length, all zero
-		PublicKey:      trustedKey.PublicKey(),
-		Algorithm:      signing.Algorithm,
+		Signature:      make([]byte, mlsig.MLDSA87.SignatureSize()), // the right length, all zero
+		PublicKey:      trustedKey.Public().Bytes(),
+		Algorithm:      mlsig.MLDSA87.Name(),
 		SignedAtUnixMs: time.Now().UnixMilli(),
 		Metadata:       map[string]string{"display_name": "intruder"},
 	})

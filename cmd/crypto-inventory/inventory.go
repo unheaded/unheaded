@@ -41,6 +41,11 @@ func generate(t *Tree) ([]byte, []Asset, error) {
 		return nil, nil, err
 	}
 	assets = withRules(assets) // lint findings show as unheaded:finding
+	list, err := loadExceptions(t)
+	if err != nil {
+		return nil, nil, err
+	}
+	assets = withExceptions(assets, list) // what a row below the profile waits for
 	b, err := encodeBOM(buildBOM(assets))
 	if err != nil {
 		return nil, nil, err

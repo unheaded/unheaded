@@ -39,7 +39,7 @@ or is stale is refused in both modes.
 The check flips to **enforce** when all of these hold:
 
 1. A first-party producer signs every input of that kind, with a key enrolled per deployment (S-IRON-GATE key
-   layout: ADR-103, `unheaded-keygen -algo mldsa65`, mode 0400, the service's own account).
+   layout: ADR-103, `unheaded-keygen -algo mldsa87`, mode 0400, the service's own account).
 2. The live stack has a consumer that runs the check, so the counter below measures real traffic. A counter
    that stays at zero because nothing reads the input proves nothing, and the 7-day clock does not start.
 3. Seven consecutive days with zero growth of the unsigned counter on every host that runs the consumer.

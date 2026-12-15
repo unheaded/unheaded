@@ -37,6 +37,7 @@ import (
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/ports"
 	"unheaded/pkg/repolink"
+	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3 (ADR-159)
 )
 
 const (

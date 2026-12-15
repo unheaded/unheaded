@@ -20,7 +20,7 @@ func writeCanaries(t *testing.T, path string, keys ...string) {
 	var b strings.Builder
 	b.WriteString("# canary keys planted by decoys (ADR-154)\n")
 	for _, k := range keys {
-		b.WriteString(APIKeyHash(k) + "\n")
+		b.WriteString(LegacyAPIKeyHash(k) + "\n")
 	}
 	if err := os.WriteFile(path, []byte(b.String()), 0o600); err != nil {
 		t.Fatal(err)

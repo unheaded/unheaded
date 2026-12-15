@@ -97,15 +97,40 @@ func Pool(cert tls.Certificate) *x509.CertPool {
 	return p
 }
 
-// Handshake runs a TLS handshake between srv and cli over net.Pipe, both
-// sides concurrently, within Timeout. It returns the client's connection
-// state and the first error from either side.
+// Handshake runs a TLS handshake between srv and cli over a loopback TCP
+// connection, both sides concurrently, within Timeout. It returns the
+// client's connection state and the first error from either side. (Not
+// net.Pipe: a handshake with a HelloRetryRequest, which every default Go
+// client makes against a Strict server since ADR-159, has both ends writing
+// at once and an unbuffered pipe deadlocks.)
 func Handshake(t testing.TB, srv, cli *tls.Config) (tls.ConnectionState, error) {
 	t.Helper()
 	if srv == nil || cli == nil {
 		return tls.ConnectionState{}, errors.New("pqtest: nil tls.Config")
 	}
-	sc, cc := net.Pipe()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return tls.ConnectionState{}, err
+	}
+	defer func() { _ = ln.Close() }()
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			close(accepted)
+			return
+		}
+		accepted <- c
+	}()
+	cc, err := net.DialTimeout("tcp", ln.Addr().String(), Timeout)
+	if err != nil {
+		return tls.ConnectionState{}, err
+	}
+	sc, ok := <-accepted
+	if !ok {
+		_ = cc.Close()
+		return tls.ConnectionState{}, errors.New("pqtest: accept failed")
+	}
 	defer func() { _ = sc.Close() }()
 	defer func() { _ = cc.Close() }()
 	deadline := time.Now().Add(Timeout)
@@ -128,7 +153,7 @@ func Handshake(t testing.TB, srv, cli *tls.Config) (tls.ConnectionState, error) 
 	} else {
 		// In TLS 1.3 the client finishes first; drain what the server still
 		// writes (tickets, or an alert when it rejects the client's
-		// certificate) so it never blocks on the unbuffered pipe.
+		// certificate) so the server's own error is the one reported.
 		go func() { _, _ = io.Copy(io.Discard, cc) }()
 	}
 	sErr := <-srvErr

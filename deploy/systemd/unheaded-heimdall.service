@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Heimdall drift monitor (cmd/heimdall-daemon; ADR-043, ADR-105, M-201).
 # Scans the files a sealed Mjölnir manifest lists and publishes each drift,
-# ML-DSA-65 signed, to Wotan drift.detected.<node>. Alerts only: it restores
+# ML-DSA signed, to Wotan drift.detected.<node>. Alerts only: it restores
 # nothing and writes nothing outside its state directory.
 #
 # Install (S-IRON-GATE E2: Stevie decides key custody and whether this runs
@@ -12,7 +12,7 @@
 #   sudo install -m 0644 <manifest> /etc/unheaded/heimdall/mjolnir.yaml     (+ mjolnir.yaml.seal)
 #   sudo install -m 0444 <manifest key>.pub /etc/unheaded/keys/heimdall-manifest.pub
 #   sudo unheaded-keygen -owner unheaded-heimdall heimdall                  (Ed25519 Wotan identity)
-#   sudo unheaded-keygen -algo mldsa65 -owner unheaded-heimdall heimdall-drift
+#   sudo unheaded-keygen -algo mldsa87 -owner unheaded-heimdall heimdall-drift
 #   sudo cp deploy/systemd/unheaded-heimdall.service /etc/systemd/system/
 #   sudo systemctl daemon-reload && sudo systemctl start unheaded-heimdall   # manual; not enabled on boot
 #

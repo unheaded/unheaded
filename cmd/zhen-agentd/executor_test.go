@@ -19,7 +19,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"unheaded/pkg/crypto/mlsig"
+	"unheaded/pkg/crypto/mlsig/mlsigtest"
 
 	"unheaded/pkg/champion"
 	"unheaded/pkg/claudebridge"
@@ -141,16 +142,14 @@ func (s *execSnaps) GetSnapshotRecord(_ context.Context, id int64) (champion.Sna
 	return r, nil
 }
 
-func signer(t *testing.T, b byte) (*gungnir.Signer, *mldsa65.PublicKey) {
+func signer(t *testing.T, b byte) (*gungnir.Signer, *mlsig.PublicKey) {
 	t.Helper()
-	var seed [mldsa65.SeedSize]byte
-	seed[0] = b
-	pub, priv := mldsa65.NewKeyFromSeed(&seed)
+	priv := mlsigtest.SeedKey(t, b)
 	s, err := gungnir.NewSignerWithID(priv)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return s, pub
+	return s, priv.Public()
 }
 
 func newExecRig(t *testing.T) *execRig {

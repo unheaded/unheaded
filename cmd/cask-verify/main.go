@@ -2,7 +2,7 @@
 // Copyright (c) 2024-2026 Stevie Bellis.
 
 // Command cask-verify checks a Sealed Cask (ADR-010) before deployment: the
-// Binding Rune (BINDING_RUNE.sha256) must carry a build-key ML-DSA-65 seal
+// Binding Rune (BINDING_RUNE.sha256) must carry a build-key ML-DSA seal
 // (BINDING_RUNE.sig, purpose sealed-cask-v1) that verifies with a trusted
 // build.pubkey, and the cask's files must be exactly the rune's. The tarball
 // is read as hostile input (pkg/sealedcask): links, devices, "..", absolute
@@ -27,11 +27,12 @@ import (
 	"os"
 	"strings"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"unheaded/pkg/crypto/mlsig"
 
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/gungnir"
 	"unheaded/pkg/sealedcask"
+	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3 (ADR-159)
 )
 
 const (
@@ -106,7 +107,7 @@ func cmdVerify(args []string, extract bool, stdout, stderr io.Writer) int {
 	cask := fs.String("cask", "", "the cask tarball")
 	dest := fs.String("dest", "", "extract: directory to create (must not exist)")
 	var keys pubkeys
-	fs.Var(&keys, "pubkey", "trusted ML-DSA-65 build public key (repeatable)")
+	fs.Var(&keys, "pubkey", "trusted ML-DSA build public key (repeatable)")
 	if err := fs.Parse(args); err != nil {
 		return cmdline.HandleParseError(err, fs, cmdline.Spec{Name: "cask-verify " + name, Purpose: "Verify (or extract) a Sealed Cask against trusted build keys.", Details: "Exit codes: 0 verified, 1 refused, 2 usage or unreadable key."}, args, stdout, stderr)
 	}
@@ -120,7 +121,7 @@ func cmdVerify(args []string, extract bool, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "; no positional args")
 		return exitUsage
 	}
-	trusted := make([]*mldsa65.PublicKey, 0, len(keys))
+	trusted := make([]*mlsig.PublicKey, 0, len(keys))
 	for _, k := range keys {
 		pub, err := gungnir.LoadPublicKeyFile(k)
 		if err != nil {

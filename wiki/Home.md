@@ -84,6 +84,7 @@ Recent:
 - [[Security Audit|Security-Audit]]
 - [[Security TODOs|Security-TODOs]]
 - [[Post-Quantum Key Exchange|Post-Quantum-Key-Exchange]] — hybrid ML-KEM on every TLS link we own, the CBOM, the PQ-KEX lint, what is still classical (ADR-105)
+- [[Crypto policy|Crypto-Policy]] — one file for what links and signatures may use (CNSA 2.0); the floor is in code, a host removes values and sets thresholds (ADR-159, draft)
 - [[LICH Fuzzing Campaigns|LICH-Campaigns]]
 - [[Dark Grimoire|Dark-Grimoire]]
 - [[SBOM]]
@@ -126,7 +127,7 @@ Recent:
 UPC-controlled OS baseline, drift detection, alerts-only self-healing. Two-plane architecture: Wotan steady-state + Gjallarhorn discrete UPC triggers. PoC complete 2026-04-11 (real-metal validated on EAST).
 
 - [[Overview|Mimirs-Law]]
-- [[Wotan Topic Signing|Wotan-Topic-Signing]] — ML-DSA-65 enforcement on `config.*`
+- [[Wotan Topic Signing|Wotan-Topic-Signing]] — ML-DSA enforcement on `config.*`
 - [[Wave 10C Backprop|Wave-10C-Backprop]]
 - [[So The Game Goes On|So-The-Game-Goes-On]]
 

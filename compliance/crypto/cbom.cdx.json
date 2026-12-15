@@ -13,7 +13,7 @@
   "components": [
     {
       "type": "cryptographic-asset",
-      "bom-ref": "cmd/alert-mailer/smtp.go:101:tls-config",
+      "bom-ref": "cmd/alert-mailer/smtp.go:103:tls-config",
       "name": "TLS client config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -24,12 +24,16 @@
       },
       "properties": [
         {
+          "name": "unheaded:bump-to",
+          "value": "a floor of TLS 1.3 and a hybrid, per peer, when each one has it"
+        },
+        {
           "name": "unheaded:cnsa2",
           "value": "no"
         },
         {
           "name": "unheaded:detail",
-          "value": "Go default groups (X25519MLKEM768 first); SMTP relay chooses the group"
+          "value": "pkg/tls ApplyOutbound (ADR-159); Go default groups (X25519MLKEM768 first); SMTP relay chooses the group"
         },
         {
           "name": "unheaded:link-state",
@@ -49,30 +53,34 @@
         },
         {
           "name": "unheaded:source",
-          "value": "cmd/alert-mailer/smtp.go:101"
+          "value": "cmd/alert-mailer/smtp.go:103"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "CryptoOutboundClassical, which says whose links have none"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
       "bom-ref": "cmd/cask-verify/main.go:30:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -141,23 +149,23 @@
     {
       "type": "cryptographic-asset",
       "bom-ref": "cmd/heimdall-daemon/drift.go:23:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -183,65 +191,24 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "cmd/heimdall-daemon/drift.go:25:sig-import",
-      "name": "PQC helpers (unheaded/pkg/crypto/pqc)",
-      "cryptoProperties": {
-        "assetType": "algorithm",
-        "algorithmProperties": {
-          "primitive": "signature"
-        }
-      },
-      "properties": [
-        {
-          "name": "unheaded:cnsa2",
-          "value": "no"
-        },
-        {
-          "name": "unheaded:detail",
-          "value": "post-quantum signatures via the in-tree wrapper; parameter set chosen at run time"
-        },
-        {
-          "name": "unheaded:link-state",
-          "value": "enabled"
-        },
-        {
-          "name": "unheaded:owner",
-          "value": "first-party"
-        },
-        {
-          "name": "unheaded:pq-status",
-          "value": "pq-signature"
-        },
-        {
-          "name": "unheaded:scanner",
-          "value": "go"
-        },
-        {
-          "name": "unheaded:source",
-          "value": "cmd/heimdall-daemon/drift.go:25"
-        }
-      ]
-    },
-    {
-      "type": "cryptographic-asset",
-      "bom-ref": "cmd/heimdall-daemon/main.go:31:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "bom-ref": "cmd/heimdall-daemon/main.go:32:sig-import",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -261,7 +228,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "cmd/heimdall-daemon/main.go:31"
+          "value": "cmd/heimdall-daemon/main.go:32"
         }
       ]
     },
@@ -320,6 +287,10 @@
       },
       "properties": [
         {
+          "name": "unheaded:bump-to",
+          "value": "an ML-KEM-1024 hybrid key exchange; post-quantum host and user keys"
+        },
+        {
           "name": "unheaded:cnsa2",
           "value": "no"
         },
@@ -342,6 +313,10 @@
         {
           "name": "unheaded:source",
           "value": "cmd/honeypot/keys.go:7"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "OpenSSH release notes; for west, the owner's word on dropping the classical ones (lockout risk)"
         }
       ]
     },
@@ -356,6 +331,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "an ML-KEM-1024 hybrid key exchange; post-quantum host and user keys"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -383,6 +362,10 @@
         {
           "name": "unheaded:source",
           "value": "cmd/honeypot/persona_bastion.go:10"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "OpenSSH release notes; for west, the owner's word on dropping the classical ones (lockout risk)"
         }
       ]
     },
@@ -397,6 +380,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "an ML-KEM-1024 hybrid key exchange; post-quantum host and user keys"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -424,6 +411,10 @@
         {
           "name": "unheaded:source",
           "value": "cmd/honeypot/ssh.go:11"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "OpenSSH release notes; for west, the owner's word on dropping the classical ones (lockout risk)"
         }
       ]
     },
@@ -609,6 +600,10 @@
       },
       "properties": [
         {
+          "name": "unheaded:bump-to",
+          "value": "ML-DSA-87, or identity from the mesh certificate"
+        },
+        {
           "name": "unheaded:cnsa2",
           "value": "no"
         },
@@ -631,6 +626,10 @@
         {
           "name": "unheaded:source",
           "value": "cmd/unheaded-auth/issuer.go:7"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "ADR-159's open question 1, the owner's"
         }
       ]
     },
@@ -647,6 +646,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "ML-DSA-87, or identity from the mesh certificate"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -670,6 +673,10 @@
         {
           "name": "unheaded:source",
           "value": "cmd/unheaded-auth/mfa_login.go:7"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "ADR-159's open question 1, the owner's"
         }
       ]
     },
@@ -717,7 +724,50 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "cmd/unheaded-daemon/lxd_rest.go:125:tls-config",
+      "bom-ref": "cmd/unheaded-crypto-facts/files.go:20:sig-import",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
+        }
+      },
+      "properties": [
+        {
+          "name": "unheaded:cnsa2",
+          "value": "yes"
+        },
+        {
+          "name": "unheaded:detail",
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
+        },
+        {
+          "name": "unheaded:link-state",
+          "value": "enabled"
+        },
+        {
+          "name": "unheaded:owner",
+          "value": "first-party"
+        },
+        {
+          "name": "unheaded:pq-status",
+          "value": "pq-signature"
+        },
+        {
+          "name": "unheaded:scanner",
+          "value": "go"
+        },
+        {
+          "name": "unheaded:source",
+          "value": "cmd/unheaded-crypto-facts/files.go:20"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "cmd/unheaded-daemon/lxd_rest.go:126:tls-config",
       "name": "TLS client config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -728,12 +778,16 @@
       },
       "properties": [
         {
+          "name": "unheaded:bump-to",
+          "value": "a floor of TLS 1.3 and a hybrid, per peer, when each one has it"
+        },
+        {
           "name": "unheaded:cnsa2",
           "value": "no"
         },
         {
           "name": "unheaded:detail",
-          "value": "pkg/tls ApplyPreferred (ADR-105); Go default groups (X25519MLKEM768 first); the LXD API server chooses the group"
+          "value": "pkg/tls ApplyOutbound (ADR-159); Go default groups (X25519MLKEM768 first); the LXD API server chooses the group"
         },
         {
           "name": "unheaded:link-state",
@@ -753,13 +807,17 @@
         },
         {
           "name": "unheaded:source",
-          "value": "cmd/unheaded-daemon/lxd_rest.go:125"
+          "value": "cmd/unheaded-daemon/lxd_rest.go:126"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "CryptoOutboundClassical, which says whose links have none"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "cmd/unheaded-keygen/main.go:33:sig-import",
+      "bom-ref": "cmd/unheaded-keygen/main.go:35:sig-import",
       "name": "Ed25519 (crypto/ed25519)",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -770,6 +828,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "ML-DSA-87, or identity from the mesh certificate"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -792,30 +854,34 @@
         },
         {
           "name": "unheaded:source",
-          "value": "cmd/unheaded-keygen/main.go:33"
+          "value": "cmd/unheaded-keygen/main.go:35"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "ADR-159's open question 1, the owner's"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "cmd/unheaded-keygen/mldsa.go:15:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "bom-ref": "cmd/unheaded-keygen/mldsa.go:14:sig-import",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -835,7 +901,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "cmd/unheaded-keygen/mldsa.go:15"
+          "value": "cmd/unheaded-keygen/mldsa.go:14"
         }
       ]
     },
@@ -884,23 +950,23 @@
     {
       "type": "cryptographic-asset",
       "bom-ref": "cmd/upc-cartridgectl/main_linux.go:24:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -927,23 +993,23 @@
     {
       "type": "cryptographic-asset",
       "bom-ref": "cmd/upc-cartridgectl/prepare.go:17:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -970,23 +1036,23 @@
     {
       "type": "cryptographic-asset",
       "bom-ref": "cmd/upc-cartridgectl/weights.go:53:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -1013,23 +1079,23 @@
     {
       "type": "cryptographic-asset",
       "bom-ref": "cmd/yggdrasil-evidence/cask.go:17:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -1056,23 +1122,23 @@
     {
       "type": "cryptographic-asset",
       "bom-ref": "cmd/yggdrasil-evidence/custody.go:28:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -1099,23 +1165,23 @@
     {
       "type": "cryptographic-asset",
       "bom-ref": "cmd/yggdrasil-evidence/sign.go:21:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -1141,7 +1207,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "cmd/zhen-ui-front/main.go:261:tls-config",
+      "bom-ref": "cmd/zhen-ui-front/main.go:263:tls-config",
       "name": "TLS server config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -1153,15 +1219,15 @@
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "partial (client decides)"
         },
         {
           "name": "unheaded:detail",
-          "value": "pkg/tls ApplyStrict (ADR-105)"
+          "value": "pkg/tls ApplyBrowser (ADR-159)"
         },
         {
           "name": "unheaded:kex-groups",
-          "value": "X25519MLKEM768,SecP256r1MLKEM768,SecP384r1MLKEM1024"
+          "value": "SecP384r1MLKEM1024,MLKEM1024,X25519MLKEM768"
         },
         {
           "name": "unheaded:link-state",
@@ -1181,7 +1247,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "cmd/zhen-ui-front/main.go:261"
+          "value": "cmd/zhen-ui-front/main.go:263"
         }
       ]
     },
@@ -1197,6 +1263,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "an ML-KEM-1024 hybrid key exchange; post-quantum host and user keys"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -1228,6 +1298,10 @@
         {
           "name": "unheaded:source",
           "value": "compliance/crypto/hosts/east.json"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "OpenSSH release notes; for west, the owner's word on dropping the classical ones (lockout risk)"
         }
       ]
     },
@@ -1242,6 +1316,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "a tunnel with an ML-KEM-1024 hybrid handshake"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -1269,6 +1347,10 @@
         {
           "name": "unheaded:source",
           "value": "compliance/crypto/hosts/east.json"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "WireGuard, or a vetted successor, with a post-quantum handshake"
         }
       ]
     },
@@ -1284,6 +1366,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "an ML-KEM-1024 hybrid key exchange; post-quantum host and user keys"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -1315,6 +1401,10 @@
         {
           "name": "unheaded:source",
           "value": "compliance/crypto/hosts/west.json"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "OpenSSH release notes; for west, the owner's word on dropping the classical ones (lockout risk)"
         }
       ]
     },
@@ -1329,6 +1419,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "a tunnel with an ML-KEM-1024 hybrid handshake"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -1356,6 +1450,10 @@
         {
           "name": "unheaded:source",
           "value": "compliance/crypto/hosts/west.json"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "WireGuard, or a vetted successor, with a post-quantum handshake"
         }
       ]
     },
@@ -1370,6 +1468,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "a tunnel with an ML-KEM-1024 hybrid handshake"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -1397,6 +1499,10 @@
         {
           "name": "unheaded:source",
           "value": "config/wireguard/east.conf:25"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "WireGuard, or a vetted successor, with a post-quantum handshake"
         }
       ]
     },
@@ -1411,6 +1517,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "a tunnel with an ML-KEM-1024 hybrid handshake"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -1438,6 +1548,10 @@
         {
           "name": "unheaded:source",
           "value": "config/wireguard/west.conf:25"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "WireGuard, or a vetted successor, with a post-quantum handshake"
         }
       ]
     },
@@ -1618,6 +1732,10 @@
       },
       "properties": [
         {
+          "name": "unheaded:bump-to",
+          "value": "PostgreSQL 18 with SecP384r1MLKEM1024 first, X25519MLKEM768 second, and AES-256"
+        },
+        {
           "name": "unheaded:cnsa2",
           "value": "no"
         },
@@ -1644,6 +1762,10 @@
         {
           "name": "unheaded:source",
           "value": "db/postgresql.conf:18"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "the PostgreSQL 18 window, with the owner present, after a restore drill"
         }
       ]
     },
@@ -1659,6 +1781,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "PostgreSQL 18 with SecP384r1MLKEM1024 first, X25519MLKEM768 second, and AES-256"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -1690,6 +1816,10 @@
         {
           "name": "unheaded:source",
           "value": "db/postgresql.pg18.conf.d/10-pq-groups.conf:19"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "the PostgreSQL 18 window, with the owner present, after a restore drill"
         }
       ]
     },
@@ -1704,6 +1834,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "ML-KEM-1024 and AES-256"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -1731,6 +1865,10 @@
         {
           "name": "unheaded:source",
           "value": "docker-compose.yml:195"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "each project's TLS options; Go; a Vector image on OpenSSL 3.5 or later"
         }
       ]
     },
@@ -1746,6 +1884,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "PostgreSQL 18 with SecP384r1MLKEM1024 first, X25519MLKEM768 second, and AES-256"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -1777,6 +1919,10 @@
         {
           "name": "unheaded:source",
           "value": "docker-compose.yml:424"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "the PostgreSQL 18 window, with the owner present, after a restore drill"
         }
       ]
     },
@@ -1792,6 +1938,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "defaults that prefer ML-KEM-1024"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -1819,6 +1969,10 @@
         {
           "name": "unheaded:source",
           "value": "go.mod:3"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "Go release notes"
         }
       ]
     },
@@ -1833,6 +1987,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "a tunnel with an ML-KEM-1024 hybrid handshake"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -1860,6 +2018,10 @@
         {
           "name": "unheaded:source",
           "value": "nix/modules/wireguard.nix:62"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "WireGuard, or a vetted successor, with a post-quantum handshake"
         }
       ]
     },
@@ -1874,6 +2036,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "an ML-KEM-1024 hybrid key exchange; post-quantum host and user keys"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -1905,6 +2071,10 @@
         {
           "name": "unheaded:source",
           "value": "nix/yggdrasil/overlay/patches/0002-sshd-config-hardening.patch:41"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "OpenSSH release notes; for west, the owner's word on dropping the classical ones (lockout risk)"
         }
       ]
     },
@@ -1919,6 +2089,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "an ML-KEM-1024 hybrid key exchange; post-quantum host and user keys"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -1950,6 +2124,10 @@
         {
           "name": "unheaded:source",
           "value": "nix/yggdrasil/provisioners/05-cis-hardening.sh:109"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "OpenSSH release notes; for west, the owner's word on dropping the classical ones (lockout risk)"
         }
       ]
     },
@@ -1966,6 +2144,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "ML-DSA-87, or identity from the mesh certificate"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -1989,6 +2171,10 @@
         {
           "name": "unheaded:source",
           "value": "pkg/auth/jwks.go:9"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "ADR-159's open question 1, the owner's"
         }
       ]
     },
@@ -2005,6 +2191,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "ML-DSA-87, or identity from the mesh certificate"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -2028,6 +2218,10 @@
         {
           "name": "unheaded:source",
           "value": "pkg/auth/jwt_eddsa.go:8"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "ADR-159's open question 1, the owner's"
         }
       ]
     },
@@ -2044,6 +2238,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "ML-DSA-87, or identity from the mesh certificate"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -2067,6 +2265,10 @@
         {
           "name": "unheaded:source",
           "value": "pkg/auth/keys.go:7"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "ADR-159's open question 1, the owner's"
         }
       ]
     },
@@ -2083,6 +2285,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "ML-DSA-87, or identity from the mesh certificate"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -2106,6 +2312,10 @@
         {
           "name": "unheaded:source",
           "value": "pkg/auth/service_token_eddsa.go:7"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "ADR-159's open question 1, the owner's"
         }
       ]
     },
@@ -2122,6 +2332,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "ML-DSA-87, or identity from the mesh certificate"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -2145,29 +2359,33 @@
         {
           "name": "unheaded:source",
           "value": "pkg/bff/bfftest/issuer.go:10"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "ADR-159's open question 1, the owner's"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
       "bom-ref": "pkg/champion/runbookseal.go:14:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -2193,7 +2411,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/compliance/crosswalk/collect/service.go:204:tls-config",
+      "bom-ref": "pkg/compliance/crosswalk/collect/service.go:205:tls-config",
       "name": "TLS client config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -2205,11 +2423,15 @@
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "partial (client decides)"
         },
         {
           "name": "unheaded:detail",
-          "value": "Go default groups (X25519MLKEM768 first)"
+          "value": "pkg/tls ApplyBrowser (ADR-159)"
+        },
+        {
+          "name": "unheaded:kex-groups",
+          "value": "SecP384r1MLKEM1024,MLKEM1024,X25519MLKEM768"
         },
         {
           "name": "unheaded:link-state",
@@ -2221,7 +2443,7 @@
         },
         {
           "name": "unheaded:pq-status",
-          "value": "hybrid"
+          "value": "hybrid-strict"
         },
         {
           "name": "unheaded:scanner",
@@ -2229,30 +2451,30 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/compliance/crosswalk/collect/service.go:204"
+          "value": "pkg/compliance/crosswalk/collect/service.go:205"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
       "bom-ref": "pkg/compliance/snapshot/snapshot.go:19:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -2273,6 +2495,91 @@
         {
           "name": "unheaded:source",
           "value": "pkg/compliance/snapshot/snapshot.go:19"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "pkg/crypto/mlsig/mlsig.go:23:sig-import",
+      "name": "ML-DSA (crypto/mldsa) (crypto/mldsa)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "parameterSetIdentifier": "ML-DSA-44/65/87"
+        }
+      },
+      "properties": [
+        {
+          "name": "unheaded:cnsa2",
+          "value": "no"
+        },
+        {
+          "name": "unheaded:detail",
+          "value": "FIPS 204, standard library; the parameter set is chosen at the call (ADR-159: 87 for new keys)"
+        },
+        {
+          "name": "unheaded:link-state",
+          "value": "enabled"
+        },
+        {
+          "name": "unheaded:owner",
+          "value": "first-party"
+        },
+        {
+          "name": "unheaded:pq-status",
+          "value": "pq-signature"
+        },
+        {
+          "name": "unheaded:scanner",
+          "value": "go"
+        },
+        {
+          "name": "unheaded:source",
+          "value": "pkg/crypto/mlsig/mlsig.go:23"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "pkg/crypto/mlsig/mlsigtest/mlsigtest.go:15:sig-import",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
+        }
+      },
+      "properties": [
+        {
+          "name": "unheaded:cnsa2",
+          "value": "yes"
+        },
+        {
+          "name": "unheaded:detail",
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
+        },
+        {
+          "name": "unheaded:link-state",
+          "value": "enabled"
+        },
+        {
+          "name": "unheaded:owner",
+          "value": "first-party"
+        },
+        {
+          "name": "unheaded:pq-status",
+          "value": "pq-signature"
+        },
+        {
+          "name": "unheaded:scanner",
+          "value": "go"
+        },
+        {
+          "name": "unheaded:source",
+          "value": "pkg/crypto/mlsig/mlsigtest/mlsigtest.go:15"
         }
       ]
     },
@@ -2321,49 +2628,6 @@
     {
       "type": "cryptographic-asset",
       "bom-ref": "pkg/crypto/pqc/ml_dsa.go:10:sig-import",
-      "name": "ML-DSA-44 (github.com/cloudflare/circl/sign/mldsa/mldsa44)",
-      "cryptoProperties": {
-        "assetType": "algorithm",
-        "algorithmProperties": {
-          "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-44",
-          "nistQuantumSecurityLevel": 2
-        }
-      },
-      "properties": [
-        {
-          "name": "unheaded:cnsa2",
-          "value": "no"
-        },
-        {
-          "name": "unheaded:detail",
-          "value": "FIPS 204"
-        },
-        {
-          "name": "unheaded:link-state",
-          "value": "enabled"
-        },
-        {
-          "name": "unheaded:owner",
-          "value": "first-party"
-        },
-        {
-          "name": "unheaded:pq-status",
-          "value": "pq-signature"
-        },
-        {
-          "name": "unheaded:scanner",
-          "value": "go"
-        },
-        {
-          "name": "unheaded:source",
-          "value": "pkg/crypto/pqc/ml_dsa.go:10"
-        }
-      ]
-    },
-    {
-      "type": "cryptographic-asset",
-      "bom-ref": "pkg/crypto/pqc/ml_dsa.go:11:sig-import",
       "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -2400,13 +2664,13 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/crypto/pqc/ml_dsa.go:11"
+          "value": "pkg/crypto/pqc/ml_dsa.go:10"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/crypto/pqc/ml_dsa.go:12:sig-import",
+      "bom-ref": "pkg/crypto/pqc/ml_dsa.go:11:sig-import",
       "name": "ML-DSA-87 (github.com/cloudflare/circl/sign/mldsa/mldsa87)",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -2443,7 +2707,50 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/crypto/pqc/ml_dsa.go:12"
+          "value": "pkg/crypto/pqc/ml_dsa.go:11"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "pkg/crypto/pqc/ml_dsa.go:9:sig-import",
+      "name": "ML-DSA-44 (github.com/cloudflare/circl/sign/mldsa/mldsa44)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "parameterSetIdentifier": "ML-DSA-44",
+          "nistQuantumSecurityLevel": 2
+        }
+      },
+      "properties": [
+        {
+          "name": "unheaded:cnsa2",
+          "value": "no"
+        },
+        {
+          "name": "unheaded:detail",
+          "value": "FIPS 204"
+        },
+        {
+          "name": "unheaded:link-state",
+          "value": "enabled"
+        },
+        {
+          "name": "unheaded:owner",
+          "value": "first-party"
+        },
+        {
+          "name": "unheaded:pq-status",
+          "value": "pq-signature"
+        },
+        {
+          "name": "unheaded:scanner",
+          "value": "go"
+        },
+        {
+          "name": "unheaded:source",
+          "value": "pkg/crypto/pqc/ml_dsa.go:9"
         }
       ]
     },
@@ -2878,24 +3185,24 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/gungnir/evidence.go:35:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "bom-ref": "pkg/gungnir/evidence.go:41:sig-import",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -2915,30 +3222,30 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/gungnir/evidence.go:35"
+          "value": "pkg/gungnir/evidence.go:41"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/gungnir/gungnir.go:19:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "bom-ref": "pkg/gungnir/gungnir.go:23:sig-import",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -2958,30 +3265,30 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/gungnir/gungnir.go:19"
+          "value": "pkg/gungnir/gungnir.go:23"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
       "bom-ref": "pkg/gungnir/keys.go:16:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -3019,6 +3326,10 @@
       },
       "properties": [
         {
+          "name": "unheaded:bump-to",
+          "value": "post-quantum ID tokens"
+        },
+        {
           "name": "unheaded:cnsa2",
           "value": "no"
         },
@@ -3041,6 +3352,10 @@
         {
           "name": "unheaded:source",
           "value": "pkg/oidcrp/fakeidp/fakeidp.go:13"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "each provider"
         }
       ]
     },
@@ -3057,6 +3372,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "post-quantum ID tokens"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -3080,6 +3399,10 @@
         {
           "name": "unheaded:source",
           "value": "pkg/oidcrp/fakeidp/fakeidp.go:14"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "each provider"
         }
       ]
     },
@@ -3096,6 +3419,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "post-quantum ID tokens"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -3123,12 +3450,16 @@
         {
           "name": "unheaded:source",
           "value": "pkg/oidcrp/fakeidp/fakeidp.go:18"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "each provider"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/oidcrp/fetch.go:70:tls-config",
+      "bom-ref": "pkg/oidcrp/fetch.go:72:tls-config",
       "name": "TLS client config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -3139,12 +3470,16 @@
       },
       "properties": [
         {
+          "name": "unheaded:bump-to",
+          "value": "a floor of TLS 1.3 and a hybrid, per peer, when each one has it"
+        },
+        {
           "name": "unheaded:cnsa2",
           "value": "no"
         },
         {
           "name": "unheaded:detail",
-          "value": "Go default groups (X25519MLKEM768 first); the adopter's identity provider chooses the group (ADR-158)"
+          "value": "pkg/tls ApplyOutbound (ADR-159); Go default groups (X25519MLKEM768 first); the adopter's identity provider chooses the group (ADR-158)"
         },
         {
           "name": "unheaded:link-state",
@@ -3164,7 +3499,11 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/oidcrp/fetch.go:70"
+          "value": "pkg/oidcrp/fetch.go:72"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "CryptoOutboundClassical, which says whose links have none"
         }
       ]
     },
@@ -3181,6 +3520,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "post-quantum ID tokens"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -3204,6 +3547,10 @@
         {
           "name": "unheaded:source",
           "value": "pkg/oidcrp/flow.go:10"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "each provider"
         }
       ]
     },
@@ -3220,6 +3567,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "post-quantum ID tokens"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -3243,6 +3594,10 @@
         {
           "name": "unheaded:source",
           "value": "pkg/oidcrp/flow.go:9"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "each provider"
         }
       ]
     },
@@ -3259,6 +3614,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "post-quantum ID tokens"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -3282,6 +3641,10 @@
         {
           "name": "unheaded:source",
           "value": "pkg/oidcrp/jwks.go:10"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "each provider"
         }
       ]
     },
@@ -3298,6 +3661,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "post-quantum ID tokens"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -3325,6 +3692,10 @@
         {
           "name": "unheaded:source",
           "value": "pkg/oidcrp/jwks.go:12"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "each provider"
         }
       ]
     },
@@ -3341,6 +3712,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "post-quantum ID tokens"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -3364,6 +3739,10 @@
         {
           "name": "unheaded:source",
           "value": "pkg/oidcrp/jwks.go:9"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "each provider"
         }
       ]
     },
@@ -3380,6 +3759,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "post-quantum ID tokens"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -3403,6 +3786,10 @@
         {
           "name": "unheaded:source",
           "value": "pkg/oidcrp/jwt.go:16"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "each provider"
         }
       ]
     },
@@ -3419,6 +3806,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "post-quantum ID tokens"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -3442,6 +3833,10 @@
         {
           "name": "unheaded:source",
           "value": "pkg/oidcrp/jwt.go:17"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "each provider"
         }
       ]
     },
@@ -3458,6 +3853,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "post-quantum ID tokens"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -3485,29 +3884,33 @@
         {
           "name": "unheaded:source",
           "value": "pkg/oidcrp/jwt.go:18"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "each provider"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
       "bom-ref": "pkg/protocol/sophiasync/signing.go:17:sig-import",
-      "name": "ML-DSA-65 (unheaded/pkg/crypto/pqc)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204 via the in-tree wrapper"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -3533,24 +3936,24 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/sealedcask/casktest/casktest.go:23:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "bom-ref": "pkg/sealedcask/casktest/casktest.go:22:sig-import",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -3570,30 +3973,30 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/sealedcask/casktest/casktest.go:23"
+          "value": "pkg/sealedcask/casktest/casktest.go:22"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
       "bom-ref": "pkg/sealedcask/sealedcask.go:43:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -3614,6 +4017,48 @@
         {
           "name": "unheaded:source",
           "value": "pkg/sealedcask/sealedcask.go:43"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "pkg/secrets/encryption/encryptor.go:10:hash-import",
+      "name": "SHA-3 (crypto/sha3)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "parameterSetIdentifier": "SHA-3"
+        }
+      },
+      "properties": [
+        {
+          "name": "unheaded:cnsa2",
+          "value": "no"
+        },
+        {
+          "name": "unheaded:detail",
+          "value": "FIPS 202 (SHA3 and SHAKE)"
+        },
+        {
+          "name": "unheaded:link-state",
+          "value": "enabled"
+        },
+        {
+          "name": "unheaded:owner",
+          "value": "first-party"
+        },
+        {
+          "name": "unheaded:pq-status",
+          "value": "n/a"
+        },
+        {
+          "name": "unheaded:scanner",
+          "value": "go"
+        },
+        {
+          "name": "unheaded:source",
+          "value": "pkg/secrets/encryption/encryptor.go:10"
         }
       ]
     },
@@ -3661,8 +4106,8 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/secrets/encryption/encryptor.go:16:kdf-import",
-      "name": "HKDF (golang.org/x/crypto/hkdf)",
+      "bom-ref": "pkg/secrets/encryption/encryptor.go:9:kdf-import",
+      "name": "HKDF (crypto/hkdf)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
@@ -3697,13 +4142,13 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/secrets/encryption/encryptor.go:16"
+          "value": "pkg/secrets/encryption/encryptor.go:9"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/secrets/encryption/encryptor.go:9:hash-import",
+      "bom-ref": "pkg/secrets/encryption/envelope.go:10:hash-import",
       "name": "SHA-3 (crypto/sha3)",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -3739,13 +4184,13 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/secrets/encryption/encryptor.go:9"
+          "value": "pkg/secrets/encryption/envelope.go:10"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/secrets/encryption/envelope.go:17:aead-import",
+      "bom-ref": "pkg/secrets/encryption/envelope.go:21:aead-import",
       "name": "ChaCha20-Poly1305 / XChaCha20-Poly1305 (golang.org/x/crypto/chacha20poly1305)",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -3781,14 +4226,14 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/secrets/encryption/envelope.go:17"
+          "value": "pkg/secrets/encryption/envelope.go:21"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/secrets/encryption/envelope.go:18:kdf-import",
-      "name": "HKDF (golang.org/x/crypto/hkdf)",
+      "bom-ref": "pkg/secrets/encryption/envelope.go:8:kdf-import",
+      "name": "HKDF (crypto/hkdf)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
@@ -3823,19 +4268,19 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/secrets/encryption/envelope.go:18"
+          "value": "pkg/secrets/encryption/envelope.go:8"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/secrets/encryption/envelope.go:19:hash-import",
-      "name": "SHA-3 (golang.org/x/crypto/sha3)",
+      "bom-ref": "pkg/secrets/encryption/v2.go:7:aead-import",
+      "name": "AES-GCM (crypto/aes)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
-          "primitive": "hash",
-          "parameterSetIdentifier": "SHA-3"
+          "primitive": "ae",
+          "parameterSetIdentifier": "AES-GCM"
         }
       },
       "properties": [
@@ -3845,7 +4290,7 @@
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 202 (SHA3 and SHAKE)"
+          "value": "FIPS 197 with SP 800-38D; the key length is chosen at the call site"
         },
         {
           "name": "unheaded:link-state",
@@ -3865,13 +4310,55 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/secrets/encryption/envelope.go:19"
+          "value": "pkg/secrets/encryption/v2.go:7"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/threatfeed/feedhttp/feedhttp.go:35:tls-config",
+      "bom-ref": "pkg/secrets/encryption/v2.go:9:kdf-import",
+      "name": "HKDF (crypto/hkdf)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kdf",
+          "parameterSetIdentifier": "HKDF"
+        }
+      },
+      "properties": [
+        {
+          "name": "unheaded:cnsa2",
+          "value": "no"
+        },
+        {
+          "name": "unheaded:detail",
+          "value": "RFC 5869; the hash is chosen at the call site"
+        },
+        {
+          "name": "unheaded:link-state",
+          "value": "enabled"
+        },
+        {
+          "name": "unheaded:owner",
+          "value": "first-party"
+        },
+        {
+          "name": "unheaded:pq-status",
+          "value": "n/a"
+        },
+        {
+          "name": "unheaded:scanner",
+          "value": "go"
+        },
+        {
+          "name": "unheaded:source",
+          "value": "pkg/secrets/encryption/v2.go:9"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "pkg/threatfeed/feedhttp/feedhttp.go:37:tls-config",
       "name": "TLS config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -3882,12 +4369,16 @@
       },
       "properties": [
         {
+          "name": "unheaded:bump-to",
+          "value": "a floor of TLS 1.3 and a hybrid, per peer, when each one has it"
+        },
+        {
           "name": "unheaded:cnsa2",
           "value": "no"
         },
         {
           "name": "unheaded:detail",
-          "value": "Go default groups (X25519MLKEM768 first); CISA KEV endpoint chooses the group"
+          "value": "pkg/tls ApplyOutbound (ADR-159); Go default groups (X25519MLKEM768 first); CISA KEV endpoint chooses the group"
         },
         {
           "name": "unheaded:link-state",
@@ -3907,13 +4398,117 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/threatfeed/feedhttp/feedhttp.go:35"
+          "value": "pkg/threatfeed/feedhttp/feedhttp.go:37"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "CryptoOutboundClassical, which says whose links have none"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/tls/ca.go:15:sig-import",
+      "bom-ref": "pkg/tls/aes256/aes256.go:103:tls-config",
+      "name": "TLS server config",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.3"
+        }
+      },
+      "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "a public setting"
+        },
+        {
+          "name": "unheaded:cnsa2",
+          "value": "no"
+        },
+        {
+          "name": "unheaded:detail",
+          "value": "Go default groups (X25519MLKEM768 first)"
+        },
+        {
+          "name": "unheaded:link-state",
+          "value": "enabled"
+        },
+        {
+          "name": "unheaded:owner",
+          "value": "first-party"
+        },
+        {
+          "name": "unheaded:pq-status",
+          "value": "hybrid"
+        },
+        {
+          "name": "unheaded:scanner",
+          "value": "go"
+        },
+        {
+          "name": "unheaded:source",
+          "value": "pkg/tls/aes256/aes256.go:103"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "Go release notes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "pkg/tls/aes256/aes256.go:105:tls-config",
+      "name": "TLS client config",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.3"
+        }
+      },
+      "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "a public setting"
+        },
+        {
+          "name": "unheaded:cnsa2",
+          "value": "no"
+        },
+        {
+          "name": "unheaded:detail",
+          "value": "Go default groups (X25519MLKEM768 first)"
+        },
+        {
+          "name": "unheaded:link-state",
+          "value": "enabled"
+        },
+        {
+          "name": "unheaded:owner",
+          "value": "first-party"
+        },
+        {
+          "name": "unheaded:pq-status",
+          "value": "hybrid"
+        },
+        {
+          "name": "unheaded:scanner",
+          "value": "go"
+        },
+        {
+          "name": "unheaded:source",
+          "value": "pkg/tls/aes256/aes256.go:105"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "Go release notes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "pkg/tls/aes256/aes256.go:24:sig-import",
       "name": "ECDSA (crypto/ecdsa)",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -3924,6 +4519,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "a public setting"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -3946,7 +4545,58 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/tls/ca.go:15"
+          "value": "pkg/tls/aes256/aes256.go:24"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "Go release notes"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "pkg/tls/ca.go:17:sig-import",
+      "name": "ECDSA (crypto/ecdsa)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "parameterSetIdentifier": "ECDSA",
+          "nistQuantumSecurityLevel": 0
+        }
+      },
+      "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "SecP384r1MLKEM1024 and ML-DSA certificates"
+        },
+        {
+          "name": "unheaded:cnsa2",
+          "value": "no"
+        },
+        {
+          "name": "unheaded:link-state",
+          "value": "enabled"
+        },
+        {
+          "name": "unheaded:owner",
+          "value": "first-party"
+        },
+        {
+          "name": "unheaded:pq-status",
+          "value": "classical-signature"
+        },
+        {
+          "name": "unheaded:scanner",
+          "value": "go"
+        },
+        {
+          "name": "unheaded:source",
+          "value": "pkg/tls/ca.go:17"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "browser releases; a public CA that issues ML-DSA"
         }
       ]
     },
@@ -3963,12 +4613,16 @@
       },
       "properties": [
         {
+          "name": "unheaded:bump-to",
+          "value": "a floor of TLS 1.3 and a hybrid, per peer, when each one has it"
+        },
+        {
           "name": "unheaded:cnsa2",
           "value": "no"
         },
         {
           "name": "unheaded:detail",
-          "value": "Go default groups (X25519MLKEM768 first)"
+          "value": "pkg/tls ApplyOutbound (ADR-159); Go default groups (X25519MLKEM768 first)"
         },
         {
           "name": "unheaded:link-state",
@@ -3989,12 +4643,108 @@
         {
           "name": "unheaded:source",
           "value": "pkg/tls/client.go:33"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "CryptoOutboundClassical, which says whose links have none"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/tls/pq.go:60:tls-config",
+      "bom-ref": "pkg/tls/mldsa_go127.go:10:sig-import",
+      "name": "ML-DSA (crypto/mldsa) (crypto/mldsa)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "parameterSetIdentifier": "ML-DSA-44/65/87"
+        }
+      },
+      "properties": [
+        {
+          "name": "unheaded:cnsa2",
+          "value": "no"
+        },
+        {
+          "name": "unheaded:detail",
+          "value": "FIPS 204, standard library; the parameter set is chosen at the call (ADR-159: 87 for new keys)"
+        },
+        {
+          "name": "unheaded:link-state",
+          "value": "enabled"
+        },
+        {
+          "name": "unheaded:owner",
+          "value": "first-party"
+        },
+        {
+          "name": "unheaded:pq-status",
+          "value": "pq-signature"
+        },
+        {
+          "name": "unheaded:scanner",
+          "value": "go"
+        },
+        {
+          "name": "unheaded:source",
+          "value": "pkg/tls/mldsa_go127.go:10"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "pkg/tls/pq.go:218:tls-floor",
+      "name": "TLS floor setting",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.2-1.3"
+        }
+      },
+      "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "a floor of TLS 1.3 and a hybrid, per peer, when each one has it"
+        },
+        {
+          "name": "unheaded:cnsa2",
+          "value": "no"
+        },
+        {
+          "name": "unheaded:detail",
+          "value": "MinVersion set outside a tls.Config literal; pkg/tls ApplyOutbound: the other side's server chooses (ADR-105 decision 2)"
+        },
+        {
+          "name": "unheaded:link-state",
+          "value": "enabled"
+        },
+        {
+          "name": "unheaded:owner",
+          "value": "third-party-peer"
+        },
+        {
+          "name": "unheaded:pq-status",
+          "value": "hybrid-opportunistic"
+        },
+        {
+          "name": "unheaded:scanner",
+          "value": "go"
+        },
+        {
+          "name": "unheaded:source",
+          "value": "pkg/tls/pq.go:218"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "CryptoOutboundClassical, which says whose links have none"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "pkg/tls/pq.go:232:tls-config",
       "name": "TLS config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -4004,6 +4754,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "a floor of TLS 1.3 and a hybrid, per peer, when each one has it"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -4030,13 +4784,17 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/tls/pq.go:60"
+          "value": "pkg/tls/pq.go:232"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "CryptoOutboundClassical, which says whose links have none"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/tls/pq.go:63:tls-floor",
+      "bom-ref": "pkg/tls/pq.go:235:tls-floor",
       "name": "TLS floor setting",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -4046,6 +4804,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "a floor of TLS 1.3 and a hybrid, per peer, when each one has it"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -4072,7 +4834,11 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/tls/pq.go:63"
+          "value": "pkg/tls/pq.go:235"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "CryptoOutboundClassical, which says whose links have none"
         }
       ]
     },
@@ -4089,6 +4855,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "SecP384r1MLKEM1024 and ML-DSA certificates"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -4112,6 +4882,10 @@
         {
           "name": "unheaded:source",
           "value": "pkg/tls/pqtest/pqtest.go:11"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "browser releases; a public CA that issues ML-DSA"
         }
       ]
     },
@@ -4129,11 +4903,15 @@
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "partial (client decides)"
         },
         {
           "name": "unheaded:detail",
-          "value": "pkg/tls ApplyPreferred (ADR-105); Go default groups (X25519MLKEM768 first)"
+          "value": "pkg/tls ApplyBrowser (ADR-159)"
+        },
+        {
+          "name": "unheaded:kex-groups",
+          "value": "SecP384r1MLKEM1024,MLKEM1024,X25519MLKEM768"
         },
         {
           "name": "unheaded:link-state",
@@ -4145,7 +4923,7 @@
         },
         {
           "name": "unheaded:pq-status",
-          "value": "hybrid"
+          "value": "hybrid-strict"
         },
         {
           "name": "unheaded:scanner",
@@ -4159,7 +4937,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/tls/setup.go:284:tls-config",
+      "bom-ref": "pkg/tls/setup.go:312:tls-config",
       "name": "TLS client config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -4171,15 +4949,15 @@
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "pkg/tls ApplyStrict (ADR-105)"
+          "value": "pkg/tls ApplyStrict (ADR-159)"
         },
         {
           "name": "unheaded:kex-groups",
-          "value": "X25519MLKEM768,SecP256r1MLKEM768,SecP384r1MLKEM1024"
+          "value": "SecP384r1MLKEM1024,MLKEM1024"
         },
         {
           "name": "unheaded:link-state",
@@ -4199,13 +4977,13 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/tls/setup.go:284"
+          "value": "pkg/tls/setup.go:312"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/tls/setup.go:360:tls-config",
+      "bom-ref": "pkg/tls/setup.go:393:tls-config",
       "name": "TLS client config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -4216,12 +4994,16 @@
       },
       "properties": [
         {
+          "name": "unheaded:bump-to",
+          "value": "a floor of TLS 1.3 and a hybrid, per peer, when each one has it"
+        },
+        {
           "name": "unheaded:cnsa2",
           "value": "no"
         },
         {
           "name": "unheaded:detail",
-          "value": "pkg/tls ApplyPreferred (ADR-105); Go default groups (X25519MLKEM768 first)"
+          "value": "pkg/tls ApplyOutbound (ADR-159); Go default groups (X25519MLKEM768 first)"
         },
         {
           "name": "unheaded:link-state",
@@ -4241,13 +5023,17 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/tls/setup.go:360"
+          "value": "pkg/tls/setup.go:393"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "CryptoOutboundClassical, which says whose links have none"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/transport/mtls/mtls.go:116:tls-config",
+      "bom-ref": "pkg/transport/mtls/mtls.go:114:tls-config",
       "name": "TLS client config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -4259,15 +5045,15 @@
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "pkg/tls ApplyStrict (ADR-105)"
+          "value": "pkg/tls ApplyStrict (ADR-159)"
         },
         {
           "name": "unheaded:kex-groups",
-          "value": "X25519MLKEM768,SecP256r1MLKEM768,SecP384r1MLKEM1024"
+          "value": "SecP384r1MLKEM1024,MLKEM1024"
         },
         {
           "name": "unheaded:link-state",
@@ -4287,52 +5073,13 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/transport/mtls/mtls.go:116"
+          "value": "pkg/transport/mtls/mtls.go:114"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/transport/mtls/mtls.go:15:sig-import",
-      "name": "ECDSA (crypto/ecdsa)",
-      "cryptoProperties": {
-        "assetType": "algorithm",
-        "algorithmProperties": {
-          "primitive": "signature",
-          "parameterSetIdentifier": "ECDSA",
-          "nistQuantumSecurityLevel": 0
-        }
-      },
-      "properties": [
-        {
-          "name": "unheaded:cnsa2",
-          "value": "no"
-        },
-        {
-          "name": "unheaded:link-state",
-          "value": "enabled"
-        },
-        {
-          "name": "unheaded:owner",
-          "value": "first-party"
-        },
-        {
-          "name": "unheaded:pq-status",
-          "value": "classical-signature"
-        },
-        {
-          "name": "unheaded:scanner",
-          "value": "go"
-        },
-        {
-          "name": "unheaded:source",
-          "value": "pkg/transport/mtls/mtls.go:15"
-        }
-      ]
-    },
-    {
-      "type": "cryptographic-asset",
-      "bom-ref": "pkg/transport/mtls/mtls.go:361:tls-config",
+      "bom-ref": "pkg/transport/mtls/mtls.go:358:tls-config",
       "name": "TLS server config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -4344,15 +5091,15 @@
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "pkg/tls ApplyStrict (ADR-105)"
+          "value": "pkg/tls ApplyStrict (ADR-159)"
         },
         {
           "name": "unheaded:kex-groups",
-          "value": "X25519MLKEM768,SecP256r1MLKEM768,SecP384r1MLKEM1024"
+          "value": "SecP384r1MLKEM1024,MLKEM1024"
         },
         {
           "name": "unheaded:link-state",
@@ -4372,13 +5119,13 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/transport/mtls/mtls.go:361"
+          "value": "pkg/transport/mtls/mtls.go:358"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/transport/mtls/mtls.go:371:tls-config",
+      "bom-ref": "pkg/transport/mtls/mtls.go:368:tls-config",
       "name": "TLS client config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -4390,15 +5137,15 @@
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "pkg/tls ApplyStrict (ADR-105)"
+          "value": "pkg/tls ApplyStrict (ADR-159)"
         },
         {
           "name": "unheaded:kex-groups",
-          "value": "X25519MLKEM768,SecP256r1MLKEM768,SecP384r1MLKEM1024"
+          "value": "SecP384r1MLKEM1024,MLKEM1024"
         },
         {
           "name": "unheaded:link-state",
@@ -4418,13 +5165,13 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/transport/mtls/mtls.go:371"
+          "value": "pkg/transport/mtls/mtls.go:368"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/transport/mtls/mtls.go:95:tls-config",
+      "bom-ref": "pkg/transport/mtls/mtls.go:93:tls-config",
       "name": "TLS server config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -4436,15 +5183,15 @@
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "pkg/tls ApplyStrict (ADR-105)"
+          "value": "pkg/tls ApplyStrict (ADR-159)"
         },
         {
           "name": "unheaded:kex-groups",
-          "value": "X25519MLKEM768,SecP256r1MLKEM768,SecP384r1MLKEM1024"
+          "value": "SecP384r1MLKEM1024,MLKEM1024"
         },
         {
           "name": "unheaded:link-state",
@@ -4464,7 +5211,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/transport/mtls/mtls.go:95"
+          "value": "pkg/transport/mtls/mtls.go:93"
         }
       ]
     },
@@ -4481,6 +5228,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "ML-DSA"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -4504,6 +5255,10 @@
         {
           "name": "unheaded:source",
           "value": "pkg/webauthn/assertion.go:8"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "FIDO2 authenticators and the COSE registrations for ML-DSA"
         }
       ]
     },
@@ -4520,6 +5275,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "ML-DSA"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -4543,6 +5302,10 @@
         {
           "name": "unheaded:source",
           "value": "pkg/webauthn/assertion.go:9"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "FIDO2 authenticators and the COSE registrations for ML-DSA"
         }
       ]
     },
@@ -4559,6 +5322,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "ML-DSA"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -4582,6 +5349,10 @@
         {
           "name": "unheaded:source",
           "value": "pkg/webauthn/cose.go:8"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "FIDO2 authenticators and the COSE registrations for ML-DSA"
         }
       ]
     },
@@ -4598,6 +5369,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "ML-DSA"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -4621,6 +5396,10 @@
         {
           "name": "unheaded:source",
           "value": "pkg/webauthn/cose.go:9"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "FIDO2 authenticators and the COSE registrations for ML-DSA"
         }
       ]
     },
@@ -4637,6 +5416,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "ML-DSA"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -4660,6 +5443,10 @@
         {
           "name": "unheaded:source",
           "value": "pkg/webauthn/webauthntest/authenticator.go:11"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "FIDO2 authenticators and the COSE registrations for ML-DSA"
         }
       ]
     },
@@ -4676,6 +5463,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "ML-DSA"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -4699,6 +5490,10 @@
         {
           "name": "unheaded:source",
           "value": "pkg/webauthn/webauthntest/authenticator.go:12"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "FIDO2 authenticators and the COSE registrations for ML-DSA"
         }
       ]
     },
@@ -4716,15 +5511,15 @@
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "pkg/tls ApplyStrict (ADR-105)"
+          "value": "pkg/tls ApplyStrict (ADR-159)"
         },
         {
           "name": "unheaded:kex-groups",
-          "value": "X25519MLKEM768,SecP256r1MLKEM768,SecP384r1MLKEM1024"
+          "value": "SecP384r1MLKEM1024,MLKEM1024"
         },
         {
           "name": "unheaded:link-state",
@@ -4750,108 +5545,24 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/wotansig/keys.go:12:sig-import",
-      "name": "PQC helpers (unheaded/pkg/crypto/pqc)",
-      "cryptoProperties": {
-        "assetType": "algorithm",
-        "algorithmProperties": {
-          "primitive": "signature"
-        }
-      },
-      "properties": [
-        {
-          "name": "unheaded:cnsa2",
-          "value": "no"
-        },
-        {
-          "name": "unheaded:detail",
-          "value": "post-quantum signatures via the in-tree wrapper; parameter set chosen at run time"
-        },
-        {
-          "name": "unheaded:link-state",
-          "value": "enabled"
-        },
-        {
-          "name": "unheaded:owner",
-          "value": "first-party"
-        },
-        {
-          "name": "unheaded:pq-status",
-          "value": "pq-signature"
-        },
-        {
-          "name": "unheaded:scanner",
-          "value": "go"
-        },
-        {
-          "name": "unheaded:source",
-          "value": "pkg/wotansig/keys.go:12"
-        }
-      ]
-    },
-    {
-      "type": "cryptographic-asset",
-      "bom-ref": "pkg/wotansig/wotansig.go:35:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
-      "cryptoProperties": {
-        "assetType": "algorithm",
-        "algorithmProperties": {
-          "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
-        }
-      },
-      "properties": [
-        {
-          "name": "unheaded:cnsa2",
-          "value": "no"
-        },
-        {
-          "name": "unheaded:detail",
-          "value": "FIPS 204"
-        },
-        {
-          "name": "unheaded:link-state",
-          "value": "enabled"
-        },
-        {
-          "name": "unheaded:owner",
-          "value": "first-party"
-        },
-        {
-          "name": "unheaded:pq-status",
-          "value": "pq-signature"
-        },
-        {
-          "name": "unheaded:scanner",
-          "value": "go"
-        },
-        {
-          "name": "unheaded:source",
-          "value": "pkg/wotansig/wotansig.go:35"
-        }
-      ]
-    },
-    {
-      "type": "cryptographic-asset",
       "bom-ref": "pkg/wotansig/wotansig.go:37:sig-import",
-      "name": "ML-DSA-65 (unheaded/pkg/crypto/pqc)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204 via the in-tree wrapper"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -4878,23 +5589,23 @@
     {
       "type": "cryptographic-asset",
       "bom-ref": "pkg/zhenapproval/approval.go:26:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -4973,6 +5684,10 @@
       },
       "properties": [
         {
+          "name": "unheaded:bump-to",
+          "value": "ML-DSA"
+        },
+        {
           "name": "unheaded:cnsa2",
           "value": "no"
         },
@@ -4995,6 +5710,10 @@
         {
           "name": "unheaded:source",
           "value": "pkg/zhenapproval/approvaltest/device.go:8"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "FIDO2 authenticators and the COSE registrations for ML-DSA"
         }
       ]
     },
@@ -5011,6 +5730,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "ML-DSA"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -5034,55 +5757,16 @@
         {
           "name": "unheaded:source",
           "value": "pkg/zhenapproval/approvaltest/device.go:9"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "FIDO2 authenticators and the COSE registrations for ML-DSA"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/zhenapproval/device.go:19:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
-      "cryptoProperties": {
-        "assetType": "algorithm",
-        "algorithmProperties": {
-          "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
-        }
-      },
-      "properties": [
-        {
-          "name": "unheaded:cnsa2",
-          "value": "no"
-        },
-        {
-          "name": "unheaded:detail",
-          "value": "FIPS 204"
-        },
-        {
-          "name": "unheaded:link-state",
-          "value": "enabled"
-        },
-        {
-          "name": "unheaded:owner",
-          "value": "first-party"
-        },
-        {
-          "name": "unheaded:pq-status",
-          "value": "pq-signature"
-        },
-        {
-          "name": "unheaded:scanner",
-          "value": "go"
-        },
-        {
-          "name": "unheaded:source",
-          "value": "pkg/zhenapproval/device.go:19"
-        }
-      ]
-    },
-    {
-      "type": "cryptographic-asset",
-      "bom-ref": "pkg/zhenapproval/device.go:20:ssh-library",
+      "bom-ref": "pkg/zhenapproval/device.go:19:ssh-library",
       "name": "SSH (golang.org/x/crypto/ssh)",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -5117,6 +5801,49 @@
         },
         {
           "name": "unheaded:source",
+          "value": "pkg/zhenapproval/device.go:19"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "pkg/zhenapproval/device.go:20:sig-import",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
+        }
+      },
+      "properties": [
+        {
+          "name": "unheaded:cnsa2",
+          "value": "yes"
+        },
+        {
+          "name": "unheaded:detail",
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
+        },
+        {
+          "name": "unheaded:link-state",
+          "value": "enabled"
+        },
+        {
+          "name": "unheaded:owner",
+          "value": "first-party"
+        },
+        {
+          "name": "unheaded:pq-status",
+          "value": "pq-signature"
+        },
+        {
+          "name": "unheaded:scanner",
+          "value": "go"
+        },
+        {
+          "name": "unheaded:source",
           "value": "pkg/zhenapproval/device.go:20"
         }
       ]
@@ -5132,6 +5859,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "a tunnel with an ML-KEM-1024 hybrid handshake"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -5159,6 +5890,10 @@
         {
           "name": "unheaded:source",
           "value": "runbooks/network/wireguard-overlay.yaml:43"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "WireGuard, or a vetted successor, with a post-quantum handshake"
         }
       ]
     },
@@ -5173,6 +5908,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "an ML-KEM-1024 hybrid key exchange; post-quantum host and user keys"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -5204,6 +5943,10 @@
         {
           "name": "unheaded:source",
           "value": "runbooks/security/ssh-hardening.yaml:35"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "OpenSSH release notes; for west, the owner's word on dropping the classical ones (lockout risk)"
         }
       ]
     },
@@ -5218,6 +5961,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "a tunnel with an ML-KEM-1024 hybrid handshake"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -5245,6 +5992,10 @@
         {
           "name": "unheaded:source",
           "value": "scripts/firewall/setup-ipfire.sh:87"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "WireGuard, or a vetted successor, with a post-quantum handshake"
         }
       ]
     },
@@ -5259,6 +6010,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "a tunnel with an ML-KEM-1024 hybrid handshake"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -5286,6 +6041,10 @@
         {
           "name": "unheaded:source",
           "value": "scripts/three-crowns/phase1-tunnel.sh:51"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "WireGuard, or a vetted successor, with a post-quantum handshake"
         }
       ]
     },
@@ -5300,6 +6059,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "a tunnel with an ML-KEM-1024 hybrid handshake"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -5327,6 +6090,10 @@
         {
           "name": "unheaded:source",
           "value": "scripts/wireguard/setup-wireguard.sh:150"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "WireGuard, or a vetted successor, with a post-quantum handshake"
         }
       ]
     },
@@ -5341,6 +6108,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "a tunnel with an ML-KEM-1024 hybrid handshake"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -5368,6 +6139,56 @@
         {
           "name": "unheaded:source",
           "value": "scripts/wireguard/test-rotate-psk.sh:111"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "WireGuard, or a vetted successor, with a post-quantum handshake"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "services/gateway/gateway.go:305:tls-config",
+      "name": "TLS server config",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.3"
+        }
+      },
+      "properties": [
+        {
+          "name": "unheaded:cnsa2",
+          "value": "partial (client decides)"
+        },
+        {
+          "name": "unheaded:detail",
+          "value": "pkg/tls ApplyBrowser (ADR-159)"
+        },
+        {
+          "name": "unheaded:kex-groups",
+          "value": "SecP384r1MLKEM1024,MLKEM1024,X25519MLKEM768"
+        },
+        {
+          "name": "unheaded:link-state",
+          "value": "enabled"
+        },
+        {
+          "name": "unheaded:owner",
+          "value": "first-party"
+        },
+        {
+          "name": "unheaded:pq-status",
+          "value": "hybrid-strict"
+        },
+        {
+          "name": "unheaded:scanner",
+          "value": "go"
+        },
+        {
+          "name": "unheaded:source",
+          "value": "services/gateway/gateway.go:305"
         }
       ]
     },
@@ -5455,7 +6276,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "services/wotan/cmd/wotan/tls.go:17:tls-config",
+      "bom-ref": "services/wotan/cmd/wotan/tls.go:20:tls-config",
       "name": "TLS config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -5467,57 +6288,15 @@
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "partial (client decides)"
         },
         {
           "name": "unheaded:detail",
-          "value": "pkg/tls ApplyPreferred (ADR-105); Go default groups (X25519MLKEM768 first)"
-        },
-        {
-          "name": "unheaded:link-state",
-          "value": "enabled"
-        },
-        {
-          "name": "unheaded:owner",
-          "value": "first-party"
-        },
-        {
-          "name": "unheaded:pq-status",
-          "value": "hybrid"
-        },
-        {
-          "name": "unheaded:scanner",
-          "value": "go"
-        },
-        {
-          "name": "unheaded:source",
-          "value": "services/wotan/cmd/wotan/tls.go:17"
-        }
-      ]
-    },
-    {
-      "type": "cryptographic-asset",
-      "bom-ref": "services/wotan/cmd/wotan/tls.go:24:tls-config",
-      "name": "TLS server config",
-      "cryptoProperties": {
-        "assetType": "protocol",
-        "protocolProperties": {
-          "type": "tls",
-          "version": "1.3"
-        }
-      },
-      "properties": [
-        {
-          "name": "unheaded:cnsa2",
-          "value": "no"
-        },
-        {
-          "name": "unheaded:detail",
-          "value": "pkg/tls ApplyStrict (ADR-105)"
+          "value": "pkg/tls ApplyBrowser (ADR-159)"
         },
         {
           "name": "unheaded:kex-groups",
-          "value": "X25519MLKEM768,SecP256r1MLKEM768,SecP384r1MLKEM1024"
+          "value": "SecP384r1MLKEM1024,MLKEM1024,X25519MLKEM768"
         },
         {
           "name": "unheaded:link-state",
@@ -5537,28 +6316,76 @@
         },
         {
           "name": "unheaded:source",
-          "value": "services/wotan/cmd/wotan/tls.go:24"
+          "value": "services/wotan/cmd/wotan/tls.go:20"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "services/wotan/cmd/wotan/tls.go:27:tls-config",
+      "name": "TLS server config",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.3"
+        }
+      },
+      "properties": [
+        {
+          "name": "unheaded:cnsa2",
+          "value": "yes"
+        },
+        {
+          "name": "unheaded:detail",
+          "value": "pkg/tls ApplyStrict (ADR-159)"
+        },
+        {
+          "name": "unheaded:kex-groups",
+          "value": "SecP384r1MLKEM1024,MLKEM1024"
+        },
+        {
+          "name": "unheaded:link-state",
+          "value": "enabled"
+        },
+        {
+          "name": "unheaded:owner",
+          "value": "first-party"
+        },
+        {
+          "name": "unheaded:pq-status",
+          "value": "hybrid-strict"
+        },
+        {
+          "name": "unheaded:scanner",
+          "value": "go"
+        },
+        {
+          "name": "unheaded:source",
+          "value": "services/wotan/cmd/wotan/tls.go:27"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
       "bom-ref": "services/wotan/internal/signing/signing.go:15:sig-import",
-      "name": "PQC helpers (unheaded/pkg/crypto/pqc)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
-          "primitive": "signature"
+          "primitive": "signature",
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "post-quantum signatures via the in-tree wrapper; parameter set chosen at run time"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -5596,6 +6423,10 @@
       },
       "properties": [
         {
+          "name": "unheaded:bump-to",
+          "value": "ML-DSA-87, or identity from the mesh certificate"
+        },
+        {
           "name": "unheaded:cnsa2",
           "value": "no"
         },
@@ -5618,6 +6449,10 @@
         {
           "name": "unheaded:source",
           "value": "tomb/lich/seeds/auth/gen/main.go:22"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "ADR-159's open question 1, the owner's"
         }
       ]
     },
@@ -5633,6 +6468,10 @@
         }
       },
       "properties": [
+        {
+          "name": "unheaded:bump-to",
+          "value": "defaults that prefer ML-KEM-1024"
+        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -5660,6 +6499,10 @@
         {
           "name": "unheaded:source",
           "value": "tools/gosec/go.mod:3"
+        },
+        {
+          "name": "unheaded:watch",
+          "value": "Go release notes"
         }
       ]
     }

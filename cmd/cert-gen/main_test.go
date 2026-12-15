@@ -4,15 +4,22 @@
 package main
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/pem"
 	"io"
+	"math/big"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	unheadedtls "unheaded/pkg/tls"
 )
 
 // ─── lookupDefaultIP ─────────────────────────────────────────────────────────
@@ -194,5 +201,145 @@ func TestGenerate_RejectsBadLayoutAndNames(t *testing.T) {
 	}
 	if err := generate(options{out: t.TempDir(), layout: "per-service", services: "../etc"}, io.Discard); err == nil {
 		t.Error("a path in a service name was accepted")
+	}
+}
+
+// S-CNSA-NOW Phase 4 (ADR-159): two CAs, one trust bundle, and a mesh
+// certificate only for a service whose Strict server needs one.
+
+func pemCerts(t *testing.T, path string) []*x509.Certificate {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []*x509.Certificate
+	for {
+		var b *pem.Block
+		b, raw = pem.Decode(raw)
+		if b == nil {
+			return out
+		}
+		c, err := x509.ParseCertificate(b.Bytes)
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		out = append(out, c)
+	}
+}
+
+func poolOf(certs []*x509.Certificate) *x509.CertPool {
+	p := x509.NewCertPool()
+	for _, c := range certs {
+		p.AddCert(c)
+	}
+	return p
+}
+
+func TestGenerate_TwoCAsOneBundle(t *testing.T) {
+	for _, layout := range []string{"per-service", "flat"} {
+		out := t.TempDir()
+		if err := generate(options{out: out, services: "wotan,kanban-app,grafana", ttl: time.Hour, layout: layout}, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		at := func(svc, file string) string {
+			if layout == "flat" {
+				return filepath.Join(out, file)
+			}
+			return filepath.Join(out, svc, file)
+		}
+		bundle := pemCerts(t, filepath.Join(out, "ca.pem"))
+		if len(bundle) != 2 || unheadedtls.CertAlg(bundle[0]) != "ECDSA-P384" || unheadedtls.CertAlg(bundle[1]) != "ML-DSA-87" {
+			t.Fatalf("%s: ca.pem holds %d roots; want the browser root, then the mesh root", layout, len(bundle))
+		}
+		if mesh := pemCerts(t, filepath.Join(out, "mesh-ca.pem")); len(mesh) != 1 || !mesh[0].Equal(bundle[1]) {
+			t.Fatalf("%s: mesh-ca.pem is not the bundle's second root", layout)
+		}
+		for _, f := range []string{"ca-key.pem", "mesh-ca-key.pem"} {
+			if st, err := os.Stat(filepath.Join(out, f)); err != nil || st.Mode().Perm() != 0o600 {
+				t.Errorf("%s: %s: %v", layout, f, err)
+			}
+		}
+		pool := poolOf(bundle)
+		verify := func(path, want string) {
+			t.Helper()
+			c := pemCerts(t, path)
+			if len(c) != 1 || unheadedtls.CertAlg(c[0]) != want {
+				t.Fatalf("%s: %s: want one %s certificate", layout, path, want)
+			}
+			if _, err := c[0].Verify(x509.VerifyOptions{Roots: pool, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}); err != nil {
+				t.Errorf("%s: %s does not verify under the bundle: %v", layout, path, err)
+			}
+		}
+		for _, svc := range []string{"wotan", "kanban-app", "grafana"} {
+			verify(at(svc, svc+".pem"), "ECDSA-P384")
+			if layout == "per-service" {
+				if got := pemCerts(t, at(svc, "ca.pem")); len(got) != 2 {
+					t.Errorf("%s/ca.pem holds %d roots, want the bundle", svc, len(got))
+				}
+			}
+		}
+		// Wotan's gRPC server is Strict: it alone gets a mesh certificate.
+		verify(at("wotan", "wotan-mesh.pem"), "ML-DSA-87")
+		if st, err := os.Stat(at("wotan", "wotan-mesh-key.pem")); err != nil || st.Mode().Perm() != 0o600 {
+			t.Errorf("%s: wotan's mesh key: %v", layout, err)
+		}
+		// Nothing a browser or a third-party tool is handed is ML-DSA.
+		for _, svc := range []string{"kanban-app", "grafana"} {
+			if _, err := os.Stat(at(svc, svc+"-mesh.pem")); err == nil {
+				t.Errorf("%s: %s got a mesh certificate", layout, svc)
+			}
+		}
+	}
+}
+
+func TestGenerate_AnOldP256CAGoesToTheBundleForTheOverlap(t *testing.T) {
+	out := t.TempDir()
+	// A PKI as cert-gen made it before ADR-159: a P-256 CA, its key in SEC1.
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	tpl := &x509.Certificate{SerialNumber: big.NewInt(9), Subject: pkix.Name{CommonName: "Unheaded Internal CA"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageCertSign, IsCA: true, BasicConstraintsValid: true}
+	der, _ := x509.CreateCertificate(rand.Reader, tpl, tpl, &key.PublicKey, key)
+	old, _ := x509.ParseCertificate(der)
+	kder, _ := x509.MarshalECPrivateKey(key)
+	_ = os.WriteFile(filepath.Join(out, "ca.pem"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644)
+	_ = os.WriteFile(filepath.Join(out, "ca-key.pem"), pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kder}), 0o600)
+	// A leaf still in use, signed by the old CA.
+	lk, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	ltpl := &x509.Certificate{SerialNumber: big.NewInt(10), Subject: pkix.Name{CommonName: "old leaf"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature}
+	lder, _ := x509.CreateCertificate(rand.Reader, ltpl, old, &lk.PublicKey, key)
+	oldLeaf, _ := x509.ParseCertificate(lder)
+
+	var said strings.Builder
+	o := options{out: out, services: "auth", ttl: time.Hour, layout: "per-service", reuseCA: true}
+	if err := generate(o, &said); err != nil {
+		t.Fatal(err)
+	}
+	bundle := pemCerts(t, filepath.Join(out, "ca.pem"))
+	if len(bundle) != 3 || unheadedtls.CertAlg(bundle[0]) != "ECDSA-P384" || unheadedtls.CertAlg(bundle[1]) != "ML-DSA-87" || !bundle[2].Equal(old) {
+		t.Fatalf("the bundle: %d roots; want browser, mesh, then the old P-256 root", len(bundle))
+	}
+	if legacy := pemCerts(t, filepath.Join(out, "legacy-ca.pem")); len(legacy) != 1 || !legacy[0].Equal(old) {
+		t.Fatal("legacy-ca.pem is not the old root")
+	}
+	if !strings.Contains(said.String(), "P-256") || !strings.Contains(said.String(), "legacy-ca.pem") {
+		t.Errorf("the run did not say what it did with the old CA:\n%s", said.String())
+	}
+	pool := poolOf(pemCerts(t, filepath.Join(out, "auth", "ca.pem")))
+	if _, err := oldLeaf.Verify(x509.VerifyOptions{Roots: pool, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny}}); err != nil {
+		t.Fatalf("a certificate from before no longer verifies under a service's bundle: %v", err)
+	}
+	leaf := pemCerts(t, filepath.Join(out, "auth", "auth.pem"))
+	if unheadedtls.CertAlg(leaf[0]) != "ECDSA-P384" {
+		t.Fatalf("the new leaf is %s", unheadedtls.CertAlg(leaf[0]))
+	}
+	// A second run keeps all three roots.
+	if err := generate(o, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	again := pemCerts(t, filepath.Join(out, "ca.pem"))
+	if len(again) != 3 || !again[0].Equal(bundle[0]) || !again[1].Equal(bundle[1]) || !again[2].Equal(old) {
+		t.Fatal("a re-run with -reuse-ca changed a root")
 	}
 }

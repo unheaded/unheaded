@@ -33,9 +33,9 @@ type APIKeyListResult struct {
 // WriteTable implements output.TableWriter.
 func (r *APIKeyListResult) WriteTable(t *output.Table, wide bool) {
 	if wide {
-		t.SetHeaders("PREFIX", "OWNER", "ROLE", "STATE", "CREATED", "EXPIRES", "LAST USED", "ID")
+		t.SetHeaders("PREFIX", "OWNER", "ROLE", "STATE", "CREATED", "EXPIRES", "LAST USED", "HASH", "ID")
 	} else {
-		t.SetHeaders("PREFIX", "OWNER", "ROLE", "STATE", "EXPIRES")
+		t.SetHeaders("PREFIX", "OWNER", "ROLE", "STATE", "EXPIRES", "HASH")
 	}
 	now := time.Now()
 	for _, k := range r.Keys {
@@ -52,9 +52,9 @@ func (r *APIKeyListResult) WriteTable(t *output.Table, wide bool) {
 			if k.LastUsedAt != nil {
 				lastUsed = formatAge(*k.LastUsedAt)
 			}
-			t.AddRow(k.Prefix, k.Owner, k.Role, state, k.CreatedAt.Format("2006-01-02"), expires, lastUsed, k.ID)
+			t.AddRow(k.Prefix, k.Owner, k.Role, state, k.CreatedAt.Format("2006-01-02"), expires, lastUsed, k.HashName(), k.ID)
 		} else {
-			t.AddRow(k.Prefix, k.Owner, k.Role, state, expires)
+			t.AddRow(k.Prefix, k.Owner, k.Role, state, expires, k.HashName())
 		}
 	}
 }
@@ -67,8 +67,9 @@ func NewAPIKeyCommand() *Command {
 		Long: `API keys for scripts, CI and this CLI (ADR-103 §5).
 
 A key is uhk_ plus 32 random bytes. It is printed once, by create; the store
-keeps only its SHA-256, its first 12 characters (the prefix list and revoke
-use), owner, role and expiry. Every key expires (default 90 days, at most
+keeps only its SHA-384, its first 12 characters (the prefix list and revoke
+use), owner, role and expiry. A key whose HASH column says sha256 was made
+before that: it works until it expires; make a new one in its place. Every key expires (default 90 days, at most
 365). Services accept a key in X-API-Key or as "Authorization: Bearer uhk_..."
 when they run with AUTH_APIKEY_STORE.
 

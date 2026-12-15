@@ -1,12 +1,14 @@
-# Wotan Topic Signing — ML-DSA-65 on `config.*` and `drift.*`
+# Wotan Topic Signing — ML-DSA on `config.*` and `drift.*`
 
 ADR-043 hard condition #2: all messages on `config.*` topics MUST be
-ML-DSA-65 signed before [[Mímir's Law|Mimirs-Law]] spike begins.
+ML-DSA signed before [[Mímir's Law|Mimirs-Law]] spike begins.
 Implemented as a prerequisite sprint on `main` before the spike branch.
 
 > **Status**: SHIPPED 2026-04-11 (commit `5e0d0400`); **fixed 2026-10-19**: until then the signature was checked against the public key the publisher sent in the same request, so anyone could sign with a key of their own and pass, and the HTTP publish path took `config.*` without any signature. Now Wotan verifies only against the keys in `configs/wotan.yaml` → `topics.signing_keys` (base64 ML-DSA-65 public keys; empty = every `config.*` publish refused), and both HTTP write paths refuse `config.*`.
 >
 > **2026-10-23 (ADR-105, S-QUANTUM-ARMOR Phase 12)**: `drift.*` is signed too, each signed prefix by its own keys (`topics.signed_prefixes`), and Wotan now delivers the signature with every signed event so subscribers can re-verify it. Before, Wotan checked `config.*` signatures and then dropped them: no subscriber ever received one. The canonical form moved to the importable `pkg/wotansig` unchanged (golden vector).
+>
+> **2026-12-15 (ADR-159, S-CNSA-NOW Phase 5)**: new keys are ML-DSA-87 (`unheaded-keygen -algo mldsa87`). A prefix's `keys` may hold 2592-byte ML-DSA-87 and 1952-byte ML-DSA-65 keys side by side; a message's `algorithm` must be its key's. ML-DSA-65 is accepted until the crypto policy's `accept_mldsa65_until`. The canonical form is unchanged. Rolling a key: [[Crypto Policy|Crypto-Policy]], "Rolling a signing key to ML-DSA-87": update Wotan and the subscribers before the producer.
 
 ## What Got Wired
 
@@ -15,7 +17,7 @@ Implemented as a prerequisite sprint on `main` before the spike branch.
 | `services/wotan/proto/topic.proto` | Added `signature`, `public_key`, `algorithm` fields to `TopicPublishRequest` and `TopicEvent` |
 | `services/wotan/internal/signing/signing.go` | NEW — `TopicSigner` + `TopicVerifier` wrapping `pkg/crypto/pqc/ml_dsa.go` |
 | `services/wotan/internal/signing/signing_test.go` | NEW — tests covering round-trip, tamper rejection, algorithm rejection, sender rejection, requirement matching, untrusted keys, replay |
-| `services/wotan/internal/grpc/topic_service.go` | `PublishTopic()` now enforces ML-DSA-65 signature on any topic matching `config.*` |
+| `services/wotan/internal/grpc/topic_service.go` | `PublishTopic()` now enforces ML-DSA signature on any topic matching `config.*` |
 | `services/wotan/proto/topic.pb.go` | Regenerated proto bindings |
 | `pkg/wotansig/` | 2026-10-23: canonical form, `TopicSigner`, stateless `VerifyEvent` for subscribers (importable; `internal/signing` delegates) |
 | `services/wotan/internal/signing/policy.go` | 2026-10-23: per-prefix trusted keys, longest prefix wins |
@@ -44,13 +46,13 @@ topics:
   signing_keys: []            # config.*
   signed_prefixes:
     - prefix: "drift."        # Heimdall drift alerts, drift.detected.<node_id>
-      keys: []                # base64 ML-DSA-65 public keys; empty = closed
+      keys: []                # base64 ML-DSA public keys; empty = closed
 ```
 
 A `config.*` key verifies nothing under `drift.` and a drift key verifies
 nothing under `config.` (ADR-043 #4 key separation). The longest matching
 prefix decides. Wotan refuses to start on a broken entry (no trailing dot,
-wildcard, duplicate, a `config.` prefix, a key that is not a base64 ML-DSA-65
+wildcard, duplicate, a `config.` prefix, a key that is not a base64 ML-DSA
 public key, an unknown field, or the too-broad `alerts.`). HTTP refuses every
 signed prefix. A prefix also covers its stem: `alerts.critical.` signs the
 topic `alerts.critical` itself.
@@ -113,7 +115,7 @@ publish path in `pkg/wotan-client` refuses a topic under
 remediation (`akira_signed_publish_refused_total`); the consensus is still on
 `GET /api/v1/status`. `system.health.reports` (every service votes there) and
 the rest of `alerts.*` and `logs.*` stay unsigned. Keys come from
-`unheaded-keygen -algo mldsa65 -owner <account> <name>`, which prints the
+`unheaded-keygen -algo mldsa87 -owner <account> <name>`, which prints the
 base64 public key to enrol.
 
 ### Enrolling alert-mailer on `alerts.critical`
@@ -139,7 +141,7 @@ read-only at `/run/secrets/alert-mailer`; the file names are fixed.
 | File on the host | What | Its public half |
 |---|---|---|
 | `<secrets>/alert-mailer.key` | the Ed25519 service key of identity `alert-mailer`, 0400, uid 16710. Without it Wotan answers 401 | `alert-mailer.pub` in Wotan's trust directory `<trust>`. Compose mounts the repository's `configs/trust.d/dev` at `/etc/unheaded/trust.d`; a Wotan host unit reads `/etc/unheaded/trust.d`. Wotan re-reads the directory every 30 s: no restart |
-| `<secrets>/alerts-critical.key` | the ML-DSA-65 seed, 0400, uid 16710. Without it every message is refused and counted, never sent unsigned | one line `alerts.critical. <base64>` in the host's `signing-keys.conf` (previous section). Wotan takes a signing key only at start |
+| `<secrets>/alerts-critical.key` | the ML-DSA private key, 0400, uid 16710. Without it every message is refused and counted, never sent unsigned | one line `alerts.critical. <base64>` in the host's `signing-keys.conf` (previous section). Wotan takes a signing key only at start |
 | `configs/certs/dev/ca.pem` | the CA that signed Wotan's certificate (public). It is the file the stack's Prometheus already mounts; for another CA set `ALERT_MAILER_WOTAN_CA_FILE` | |
 
 Wotan's side of the identity is in the repository: `alert-mailer` is in
@@ -156,8 +158,8 @@ host's copy of the topic config must be written from that file.
 sudo unheaded-keygen -dir <secrets> -trust-dir <trust> -owner 16710 alert-mailer
 
 # 2. The signing key. This prints its base64 public key
-#    (again later: unheaded-keygen -algo mldsa65 -dir <secrets> -print-kid alerts-critical).
-sudo unheaded-keygen -algo mldsa65 -dir <secrets> -owner 16710 alerts-critical
+#    (again later: unheaded-keygen -algo mldsa87 -dir <secrets> -print-kid alerts-critical).
+sudo unheaded-keygen -algo mldsa87 -dir <secrets> -owner 16710 alerts-critical
 #    A key already made in another directory is moved there, not copied, and
 #    keeps owner 16710 and mode 0400:
 #      sudo mv /etc/unheaded/keys/alerts-critical.key <secrets>/alerts-critical.key
@@ -214,7 +216,7 @@ decision and a failed publish is only counted.
 | publish errors with a refused or timed-out connection | Wotan's 18000 and 18001 are not published on that address, or the host firewall does not let the monitoring network reach them |
 
 To rotate the signing key: make a new one under another name
-(`... -algo mldsa65 ... alerts-critical-next`), enrol its public key beside the
+(`... -algo mldsa87 ... alerts-critical-next`), enrol its public key beside the
 old one and restart Wotan, rename it over `<secrets>/alerts-critical.key`,
 recreate the mailer, then take the old public key out of `signing-keys.conf`.
 The service key: `unheaded-keygen -dir <secrets> -trust-dir <trust> -owner 16710 -rotate alert-mailer`,

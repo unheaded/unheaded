@@ -13,7 +13,7 @@ steady-state plane + Gjallarhorn discrete UPC trigger plane.
 |---|---|---|---|
 | **Mímir** | Norse — wise head, the rememberer | (concept) | Authoritative speaker of baseline truth |
 | **Mjölnir** | Norse — Thor's hammer | `references/baseline/mjolnir.example.yaml` | Canonical baseline manifest |
-| **Gungnir Seal** | Norse — Odin's spear | `pkg/gungnir/` | ML-DSA-65 signature wrapper |
+| **Gungnir Seal** | Norse — Odin's spear | `pkg/gungnir/` | ML-DSA signature wrapper |
 | **Gjallarhorn** | Norse — Heimdall's horn | `pkg/gjallarhorn/`, `cmd/gjallarhorn-sender/` | UPC trigger packet (20-byte Monad register) |
 | **Heimdall Daemon** | Norse — eternal watchman | `cmd/heimdall-daemon/`, `crates/heimdall-bpf/` | Drift watcher (BPF + userspace) |
 | **Enkrateia** | Gnostic ἐγκράτεια ("self-control") | `pkg/enkrateia/` | Alerts-only drift aggregator (v1) |
@@ -23,7 +23,7 @@ steady-state plane + Gjallarhorn discrete UPC trigger plane.
 
 **Wotan plane (steady-state, existing)**
 - gRPC pub/sub on `config.deltas.<node_id>`, `drift.detected.<node_id>`, `gjallarhorn.audit`
-- ML-DSA-65 signed via [[Wotan Topic Signing|Wotan-Topic-Signing]]
+- ML-DSA signed via [[Wotan Topic Signing|Wotan-Topic-Signing]]
 - Continuous verification, drift events, audit trail
 
 **Gjallarhorn plane (discrete UPC triggers, new)**
@@ -45,7 +45,7 @@ steady-state plane + Gjallarhorn discrete UPC trigger plane.
 ## Eight Hard Conditions (ADR-043)
 
 1. **Alerts-only v1** — NO auto-restore. `pkg/enkrateia` enforces zero filesystem mutations.
-2. **Wotan signing prerequisite** — `services/wotan/internal/signing/` ML-DSA-65 enforcement on `config.*` topics.
+2. **Wotan signing prerequisite** — `services/wotan/internal/signing/` ML-DSA enforcement on `config.*` topics.
 3. **Baseline immutability** via dm-verity (Phase 8 deferred).
 4. **HSM-grade key separation** — quarterly rotation ceremony documented.
 5. **Semantic-aware drift detection** — v1 byte-level alerts; semantic diff is v2.

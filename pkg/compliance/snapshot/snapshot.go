@@ -3,7 +3,7 @@
 
 // Package snapshot is what a host acts on (ADR-099 amended): one host's
 // binding and exactly the fixes its profile turns on, exported from The
-// Well and sealed with ML-DSA-65 (pkg/gungnir). A host never reads a live
+// Well and sealed with ML-DSA (pkg/gungnir). A host never reads a live
 // database row: a tampered row is at worst a snapshot nobody signs, and a
 // snapshot is refused if its seal, expiry, host or content does not check.
 package snapshot
@@ -16,7 +16,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"unheaded/pkg/crypto/mlsig"
 
 	"unheaded/pkg/compliance/remediation"
 	"unheaded/pkg/compliance/well"
@@ -86,7 +86,7 @@ func Seal(snap *Snapshot, s *gungnir.Signer, ttl time.Duration) ([]byte, error) 
 	if err != nil {
 		return nil, err
 	}
-	seal, err := s.SignFor(payload, ttl)
+	seal, err := s.For(mlsig.PurposeSnapshot).SignFor(payload, ttl)
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +101,7 @@ func refuse(format string, a ...any) error {
 // must verify against pub and be unexpired, the snapshot must name host,
 // be in audit mode (ADR-098), and its fixes must pass the same validation
 // as the repository model.
-func Open(raw []byte, pub *mldsa65.PublicKey, host string) (*Snapshot, error) {
+func Open(raw []byte, pub *mlsig.PublicKey, host string) (*Snapshot, error) {
 	if len(raw) > 1<<20 {
 		return nil, refuse("larger than 1 MiB")
 	}
@@ -111,7 +111,7 @@ func Open(raw []byte, pub *mldsa65.PublicKey, host string) (*Snapshot, error) {
 	if err := dec.Decode(&env); err != nil {
 		return nil, refuse("envelope: %v", err)
 	}
-	if err := gungnir.Verify(env.Payload, &env.Seal, pub); err != nil {
+	if err := gungnir.Verify(env.Payload, &env.Seal, pub, mlsig.PurposeSnapshot); err != nil {
 		return nil, refuse("seal: %v", err)
 	}
 	var snap Snapshot

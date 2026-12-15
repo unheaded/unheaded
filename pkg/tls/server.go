@@ -27,7 +27,7 @@ type ServerConfig struct {
 // NewServerTLSConfig builds a *tls.Config suitable for an mTLS HTTP/gRPC server.
 //
 // Enforced settings:
-//   - TLS 1.3 minimum, Preferred key exchange (hybrid ML-KEM first; pq.go)
+//   - TLS 1.3 minimum, the Browser key-exchange profile (pq.go)
 //   - Cipher suites: TLS_AES_256_GCM_SHA384, TLS_CHACHA20_POLY1305_SHA256
 //   - Client cert verification when RequireClientCert is true
 func NewServerTLSConfig(cfg ServerConfig) (*tls.Config, error) {
@@ -45,7 +45,7 @@ func NewServerTLSConfig(cfg ServerConfig) (*tls.Config, error) {
 		},
 	}
 
-	ApplyPreferred(tlsCfg) // ADR-105: browsers and scrapers reach this; hybrid first
+	ApplyBrowser(tlsCfg) // ADR-159: browsers and scrapers reach this; no classical-only client
 
 	if cfg.RequireClientCert && len(cfg.CAPEM) > 0 {
 		pool := x509.NewCertPool()
@@ -54,6 +54,7 @@ func NewServerTLSConfig(cfg ServerConfig) (*tls.Config, error) {
 		}
 		tlsCfg.ClientAuth = tls.RequireAndVerifyClientCert
 		tlsCfg.ClientCAs = pool
+		NoteCertificates(roleServer, "ca", "server-config", cfg.CAPEM)
 	}
 
 	return tlsCfg, nil

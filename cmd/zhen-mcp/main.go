@@ -69,6 +69,7 @@ import (
 	"unheaded/pkg/localllm"
 	"unheaded/pkg/mcpserver"
 	"unheaded/pkg/ports"
+	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3 (ADR-159)
 	"unheaded/pkg/vorclient"
 	"unheaded/pkg/vorquery"
 )

@@ -5,7 +5,6 @@ package gungnir
 
 import (
 	"bytes"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"os"
@@ -15,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"unheaded/pkg/crypto/mlsig"
 )
 
 func evidenceSigner(t *testing.T) *Signer {
@@ -34,7 +33,7 @@ func TestEvidence_RoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if seal.Format != EvidenceFormat || seal.Purpose != "manifest" || seal.Algorithm != Algorithm {
+	if seal.Format != EvidenceFormat || seal.Purpose != "manifest" || seal.Algorithm != mlsig.MLDSA87.Name() {
 		t.Errorf("seal header: %+v", seal)
 	}
 	if seal.KeyId != KeyID(s.pub) {
@@ -76,11 +75,11 @@ func TestEvidence_DomainSeparation(t *testing.T) {
 	asEvidence := &EvidenceSeal{
 		Format:        EvidenceFormat,
 		Purpose:       "manifest",
-		PayloadSha256: cfg.PayloadSha256,
+		PayloadSha384: cfg.PayloadSha384,
 		KeyId:         cfg.KeyId,
 		IssuedAtUnix:  cfg.IssuedAtUnix,
 		Algorithm:     cfg.Algorithm,
-		Mldsa65Sig:    cfg.Mldsa65Sig,
+		Sig:           cfg.Sig,
 	}
 	if err := VerifyEvidence(payload, asEvidence, s.pub, "manifest"); !errors.Is(err, ErrBadSignature) {
 		t.Errorf("config seal accepted as evidence: %v", err)
@@ -91,8 +90,8 @@ func TestEvidence_DomainSeparation(t *testing.T) {
 		t.Fatal(err)
 	}
 	asConfig := &GungnirSeal{
-		PayloadSha256: ev.PayloadSha256,
-		Mldsa65Sig:    ev.Mldsa65Sig,
+		PayloadSha384: ev.PayloadSha384,
+		Sig:           ev.Sig,
 		KeyId:         ev.KeyId,
 		IssuedAtUnix:  ev.IssuedAtUnix,
 		ExpiresAtUnix: time.Now().Add(time.Hour).Unix(),
@@ -106,7 +105,7 @@ func TestEvidence_DomainSeparation(t *testing.T) {
 		t.Error("evidence seal with zero expiry accepted by Verify")
 	}
 	// The raw signature under the config context must not verify either.
-	if mldsa65.Verify(s.pub, evidenceMessage(ev), []byte(sealContext), ev.Mldsa65Sig) {
+	if mlsig.Verify(s.pub, mlsig.PurposeOther, evidenceMessage(ev), sealContext, ev.Sig, nil, time.Now()) == nil {
 		t.Error("evidence signature verifies under the config-seal context")
 	}
 }
@@ -127,7 +126,7 @@ func TestEvidence_Refusals(t *testing.T) {
 		name    string
 		payload []byte
 		edit    func(*EvidenceSeal)
-		pub     *mldsa65.PublicKey
+		pub     *mlsig.PublicKey
 		purpose string
 		want    error
 	}{
@@ -142,11 +141,11 @@ func TestEvidence_Refusals(t *testing.T) {
 		{"format empty", payload, func(e *EvidenceSeal) { e.Format = "" }, s.pub, "manifest", ErrFormat},
 		{"issued moved", payload, func(e *EvidenceSeal) { e.IssuedAtUnix -= 60 }, s.pub, "manifest", ErrBadSignature},
 		{"issued zero", payload, func(e *EvidenceSeal) { e.IssuedAtUnix = 0 }, s.pub, "manifest", ErrBadSignature},
-		{"hash replaced to match a new payload", []byte("evil"), func(e *EvidenceSeal) { e.PayloadSha256 = sha256Of([]byte("evil")) }, s.pub, "manifest", ErrBadSignature},
-		{"hash truncated", payload, func(e *EvidenceSeal) { e.PayloadSha256 = e.PayloadSha256[:31] }, s.pub, "manifest", ErrPayloadHash},
-		{"signature flipped", payload, func(e *EvidenceSeal) { e.Mldsa65Sig[100] ^= 1 }, s.pub, "manifest", ErrBadSignature},
-		{"signature truncated", payload, func(e *EvidenceSeal) { e.Mldsa65Sig = e.Mldsa65Sig[:10] }, s.pub, "manifest", ErrBadSignature},
-		{"signature empty", payload, func(e *EvidenceSeal) { e.Mldsa65Sig = nil }, s.pub, "manifest", ErrBadSignature},
+		{"hash replaced to match a new payload", []byte("evil"), func(e *EvidenceSeal) { e.PayloadSha384 = digest(mlsig.MLDSA87, []byte("evil")) }, s.pub, "manifest", ErrBadSignature},
+		{"hash truncated", payload, func(e *EvidenceSeal) { e.PayloadSha384 = e.PayloadSha384[:47] }, s.pub, "manifest", ErrPayloadHash},
+		{"signature flipped", payload, func(e *EvidenceSeal) { e.Sig[100] ^= 1 }, s.pub, "manifest", ErrBadSignature},
+		{"signature truncated", payload, func(e *EvidenceSeal) { e.Sig = e.Sig[:10] }, s.pub, "manifest", ErrBadSignature},
+		{"signature empty", payload, func(e *EvidenceSeal) { e.Sig = nil }, s.pub, "manifest", ErrBadSignature},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -213,7 +212,7 @@ func TestEvidence_JSONStable(t *testing.T) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	want := []string{"algorithm", "format", "issued_at_unix", "key_id", "mldsa65_sig", "payload_sha256", "purpose"}
+	want := []string{"algorithm", "format", "issued_at_unix", "key_id", "payload_sha384", "purpose", "sig"}
 	if strings.Join(keys, ",") != strings.Join(want, ",") {
 		t.Errorf("JSON keys %v, want %v", keys, want)
 	}
@@ -267,7 +266,7 @@ func TestEvidenceDetached(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(sig) != mldsa65.SignatureSize {
+	if len(sig) != mlsig.MLDSA87.SignatureSize() {
 		t.Fatalf("sig length %d", len(sig))
 	}
 	if err := VerifyEvidenceDetached(payload, sig, s.pub, "custody-entry"); err != nil {
@@ -293,7 +292,7 @@ func TestEvidenceDetached(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := VerifyEvidenceDetached(payload, seal.Mldsa65Sig, s.pub, "custody-entry"); !errors.Is(err, ErrBadSignature) {
+	if err := VerifyEvidenceDetached(payload, seal.Sig, s.pub, "custody-entry"); !errors.Is(err, ErrBadSignature) {
 		t.Errorf("timed seal accepted as detached: %v", err)
 	}
 	if _, err := s.SignEvidenceDetached(payload, ""); !errors.Is(err, ErrPurpose) {
@@ -303,8 +302,8 @@ func TestEvidenceDetached(t *testing.T) {
 
 func TestPublicKeyFromSeed(t *testing.T) {
 	dir := t.TempDir()
-	seed := make([]byte, mldsa65.SeedSize)
-	if _, err := rand.Read(seed); err != nil {
+	seed, err := mlsig.MarshalPrivateKeyPEM(GenerateDevKey())
+	if err != nil {
 		t.Fatal(err)
 	}
 	p := filepath.Join(dir, "seed")
@@ -338,10 +337,8 @@ func FuzzParseEvidenceSeal(f *testing.F) {
 	f.Add([]byte(`{"format":"gungnir-evidence/v1","purpose":"manifest","payload_sha256":"AA==","key_id":"x","issued_at_unix":1,"algorithm":"ml-dsa-65","mldsa65_sig":"AA=="}`))
 	f.Add([]byte(`{}`))
 	f.Add([]byte(`null`))
-	pub, _, err := mldsa65.GenerateKey(nil)
-	if err != nil {
-		f.Fatal(err)
-	}
+	f.Add([]byte(`{"format":"gungnir-evidence/v1","purpose":"manifest","payload_sha384":"AA==","key_id":"x","issued_at_unix":1,"algorithm":"ml-dsa-87","sig":"AA=="}`))
+	pub := GenerateDevKey().Public()
 	f.Fuzz(func(t *testing.T, in []byte) {
 		seal, err := ParseEvidenceSeal(in)
 		if err != nil {

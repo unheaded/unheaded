@@ -38,13 +38,13 @@ Per flow: 128 entries, 1 MB. Over the limit → reject with error `0x09` (insuff
 
 ## Distribution
 
-Dictionaries travel over Wotan on `sophia.dictionary.v{N}` as CBOR (RFC 8949), optionally QPACK-compressed (RFC 9204 adapted; static + dynamic tables, decompression-bomb limits) and ML-DSA-65 signed.
+Dictionaries travel over Wotan on `sophia.dictionary.v{N}` as CBOR (RFC 8949), optionally QPACK-compressed (RFC 9204 adapted; static + dynamic tables, decompression-bomb limits) and ML-DSA signed.
 
 Update: build new maps `_v{N+1}` → load every entry → swap the `sophia_dicts` pointers atomically → keep the old version for a 60 s grace period → delete. At least two versions are live at once, so no packet sees a half-written dictionary.
 
 ### Delta signing (M-149)
 
-`pkg/protocol/sophiasync` signs a `DictionaryDelta` with ML-DSA-65
+`pkg/protocol/sophiasync` signs a `DictionaryDelta` with ML-DSA
 (`Signer.Sign`, `Verify`): the signature covers the delta's canonical bytes
 (version, length-prefixed additions, removals), the algorithm and
 `signed_at_unix_ms`, under the domain `sophia/delta-sig/v1`. The delta carries
@@ -58,8 +58,8 @@ than 5 minutes from the local clock, and counts it in
 `unheaded_sophia_delta_signature_failures_total`. Unsigned deltas: observe
 mode by default (applied, counted in `unheaded_sophia_delta_unsigned_total`,
 logged); `SOPHIA_REQUIRE_DELTA_SIGNATURE=true` refuses them. The signing key
-follows the S-IRON-GATE layout: an ML-DSA-65 seed from
-`unheaded-keygen -algo mldsa65`, mode 0400, named by
+follows the S-IRON-GATE layout: an ML-DSA private key from
+`unheaded-keygen -algo mldsa87`, mode 0400, named by
 `SOPHIA_DELTA_SIGNING_KEY` (`SignerFromEnv`; unset = signing off, a named but
 unusable file is an error). When observe flips to enforce:
 `docs/security/severity-ladder.md`. `DecodeDelta` is the bounds-checked parser

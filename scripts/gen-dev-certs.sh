@@ -3,17 +3,34 @@
 # Copyright (c) 2024-2026 Stevie Bellis.
 #
 # gen-dev-certs.sh: development TLS material for the compose stack
-# (S-IRON-GATE Phase 8, ADR-105, FND-017). A dev CA and one certificate per
-# first-party compose service (SANs: the compose service name, its auth
-# identity where different, localhost, 127.0.0.1, ::1), plus unheaded-cli's
-# client certificate, laid out one directory per service so each container
-# mounts only its own key:
+# (S-IRON-GATE Phase 8, ADR-105, ADR-159, FND-017). Two dev CAs and the
+# certificates of every first-party compose service (SANs: the compose
+# service name, its auth identity where different, localhost, 127.0.0.1,
+# ::1), plus unheaded-cli's client certificate, laid out one directory per
+# service so each container mounts only its own key:
 #
-#   configs/certs/dev/ca.pem              the CA every service trusts (0644)
-#   configs/certs/dev/ca-key.pem          the CA's key (0600; never mounted)
-#   configs/certs/dev/<svc>/<svc>.pem     certificate (0644)
+#   configs/certs/dev/ca.pem              the trust bundle every service loads
+#                                         (0644): the browser root (ECDSA
+#                                         P-384) first, the mesh root
+#                                         (ML-DSA-87), and the root from before
+#                                         ADR-159 while it is still needed
+#   configs/certs/dev/ca-key.pem          the browser CA's key (0600; never mounted)
+#   configs/certs/dev/mesh-ca.pem, mesh-ca-key.pem   the mesh CA
+#   configs/certs/dev/legacy-ca.pem       an old P-256 root, if this directory
+#                                         had one (its key, legacy-ca-key.pem,
+#                                         is no longer needed)
+#   configs/certs/dev/<svc>/<svc>.pem     certificate (0644), browser kind
 #   configs/certs/dev/<svc>/<svc>-key.pem private key (0600)
-#   configs/certs/dev/<svc>/ca.pem        copy of the CA certificate
+#   configs/certs/dev/<svc>/ca.pem        copy of the trust bundle
+#   configs/certs/dev/wotan/wotan-mesh.pem, wotan-mesh-key.pem
+#                                         Wotan's gRPC listener (both ends are
+#                                         the Kingdom's): a mesh certificate
+#
+# The first run after ADR-159 on a directory that holds the old P-256 CA
+# makes the two new CAs and re-issues every certificate under them. The old
+# root stays in the bundle, so services that still present an old
+# certificate keep verifying. A BROWSER that trusted the old ca.pem must be
+# given the new one (its first certificate): do that run when you can.
 #
 # Everything here is generated at run time and gitignored (*.pem); never
 # commit it. Development only: hosts get certificates from the Kingdom CA
@@ -64,7 +81,10 @@ ARGS=(-out "$CERT_DIR" -ttl "$CERT_VALIDITY" -layout per-service -reuse-ca)
 # `user:` lines of docker-compose.yml, built or pulled (Grafana is pulled).
 if [[ $IS_ROOT -eq 1 ]]; then
 	owner_sudo="${SUDO_UID:?run with sudo, not as root directly (SUDO_UID owns the CA and CLI material)}:${SUDO_GID:?}"
-	chown "$owner_sudo" "$CERT_DIR" "$CERT_DIR/ca.pem" "$CERT_DIR/ca-key.pem"
+	chown "$owner_sudo" "$CERT_DIR" "$CERT_DIR/ca.pem" "$CERT_DIR/ca-key.pem" "$CERT_DIR/mesh-ca.pem" "$CERT_DIR/mesh-ca-key.pem"
+	for f in "$CERT_DIR/legacy-ca.pem" "$CERT_DIR/legacy-ca-key.pem"; do
+		[[ -e "$f" ]] && chown "$owner_sudo" "$f"
+	done
 	python3 - docker-compose.yml >"$CERT_DIR/.uids" <<'PY'
 import sys, yaml
 doc = yaml.safe_load(open(sys.argv[1]))
@@ -87,4 +107,4 @@ PY
 	rm -f "$CERT_DIR/.uids"
 fi
 
-echo "CA: $CERT_DIR/ca.pem  (curl --cacert $CERT_DIR/ca.pem https://127.0.0.1:<port>/health)"
+echo "Trust bundle: $CERT_DIR/ca.pem  (curl --cacert $CERT_DIR/ca.pem https://127.0.0.1:<port>/health)"

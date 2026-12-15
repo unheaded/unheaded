@@ -6,7 +6,7 @@ package main
 // Hash-chained chain_of_custody signatures (plan S-QUANTUM-ARMOR Step 213).
 //
 // Entry i's `signature` is the hex of a detached gungnir evidence signature
-// (ML-DSA-65, context unheaded/gungnir/evidence/v1, purpose custody-entry) over
+// (ML-DSA, context unheaded/gungnir/evidence/v1, purpose custody-entry) over
 // custodyMessage(i):
 //
 //	lp("yggdrasil/custody/v1") lp(timestamp_utc) lp(actor) lp(action) lp(prev)
@@ -25,7 +25,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"unheaded/pkg/crypto/mlsig"
 
 	"unheaded/pkg/gungnir"
 )
@@ -78,7 +78,7 @@ func signCustodyEntry(s *gungnir.Signer, manifest []byte, index int) (string, er
 // checkCustody verifies the chain: timestamps never decrease, every entry is
 // signed by pub over its chained message. With allowUnsigned, unsigned
 // entries are listed but the chain still fails (legacy-pack inspection).
-func checkCustody(entries []CustodyEntry, pub *mldsa65.PublicKey, allowUnsigned bool) []error {
+func checkCustody(entries []CustodyEntry, pub *mlsig.PublicKey, allowUnsigned bool) []error {
 	var errs []error
 	if len(entries) == 0 {
 		return []error{fmt.Errorf("chain_of_custody is empty")}

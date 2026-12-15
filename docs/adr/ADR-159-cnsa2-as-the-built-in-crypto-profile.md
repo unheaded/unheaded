@@ -4,7 +4,10 @@ Copyright (c) 2024-2026 Stevie Bellis.
 -->
 # ADR-159: CNSA 2.0 is the built-in crypto profile; what cannot meet it is listed, isolated and watched
 
-**Status:** Proposed (pitch, parked under ADR-112). Four rulings recorded 2026-12-10; nothing is built.
+**Status:** Proposed (pitch, parked under ADR-112). Four rulings recorded 2026-12-10; the part tools allow is built (2026-12-15, "Built").
+
+*2026-12-14: S-CNSA-NOW builds the part tools allow now (ruling 5); status stays Proposed until Stevie accepts.*
+
 **Date:** 2026-12-10
 **Grounded on:** `develop` at `a4f06a72`; Go 1.27.4 source read in the module cache; OpenSSH 10.2, OpenSSL 3.5.5 and GnuPG 2.4.8 as installed on west; the Round Table record of 2026-12-10.
 **Related:**
@@ -102,6 +105,29 @@ The profile is a floor, not a tunable: adopters get it by default and there is n
 5. Hashes and `pkg/secrets`.
 6. Hosts: SSH and PostgreSQL 18, attended.
 7. Service tokens.
+
+## Built (S-CNSA-NOW, 2026-12-14 and 15)
+
+On `develop` once the sprint's branch is merged; on a host only after its
+Phase 12. Record: `docs/battle-plans/S-CNSA-NOW-battle-plan.md`, the amendments
+under each phase.
+
+| Area | Built |
+|---|---|
+| Policy | `pkg/cryptopolicy`, `config/crypto-policy.yaml`: one file, the floor in code |
+| Strict and browser key exchange | as rulings 1 and 2; the per-client choice is in `pkg/tls`'s own listener, since a hook that copies the caller's config loses HTTP/2 |
+| AES-256 | as ruling 3 (`pkg/tls/aes256`), with a self-check, a gauge and a refusal on strict links that does not depend on it |
+| Certificates | two CAs: ML-DSA-87 for links between our binaries, ECDSA P-384 for what browsers verify. Proved first, as asked: the chain and a mutual handshake. No host's certificate was reissued |
+| Signed state | `pkg/crypto/mlsig` on `crypto/mldsa`; new keys are ML-DSA-87; ML-DSA-65 verifies until 2027-06-30 (`accept_mldsa65_until`), evidence seals included, because a seal's date is its signer's own claim |
+| Hashes and secrets | SHA-384 for new seals, key derivation and API keys; AES-256-GCM with a key per value |
+| What cannot meet it | `compliance/crypto/exceptions.yaml`, held to the inventory by a gate |
+
+Not built: the Well and SSH (attended), service tokens (question 1), releases'
+own seal, circl's removal (question 10).
+
+The ten questions stay open. For question 3 the code has a default, not an
+answer: the window's end is one date in the policy, and nothing stored was
+re-signed.
 
 ## Open questions
 

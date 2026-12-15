@@ -6,6 +6,7 @@ package gateway
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"unheaded/pkg/httputil"
 	"unheaded/pkg/logger"
 	"unheaded/pkg/metrics"
+	pqtls "unheaded/pkg/tls"
 	wotanClient "unheaded/pkg/wotan-client"
 	"unheaded/services/gateway/config"
 	"unheaded/services/gateway/middleware"
@@ -296,7 +298,13 @@ func (g *Gateway) Start(ctx context.Context) error {
 	go func() {
 		var err error
 		if g.cfg.Server.TLSCertFile != "" && g.cfg.Server.TLSKeyFile != "" {
-			err = g.httpServer.ListenAndServeTLS(g.cfg.Server.TLSCertFile, g.cfg.Server.TLSKeyFile)
+			// The Browser profile on this package's listener, as every HTTP
+			// listener (ADR-159); net/http's own would take classical clients.
+			var cert tls.Certificate
+			if cert, err = tls.LoadX509KeyPair(g.cfg.Server.TLSCertFile, g.cfg.Server.TLSKeyFile); err == nil {
+				g.httpServer.TLSConfig = pqtls.ApplyBrowser(&tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13})
+				err = pqtls.ListenAndServe(g.httpServer)
+			}
 		} else {
 			err = g.httpServer.ListenAndServe()
 		}

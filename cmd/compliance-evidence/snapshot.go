@@ -26,7 +26,7 @@ func runSnapshot(args []string, stdout io.Writer) error {
 	fl := flag.NewFlagSet("snapshot", flag.ContinueOnError)
 	repoDir := fl.String("repo-dir", ".", "repository root")
 	host := fl.String("host", "", "host the snapshot is for")
-	keyPath := fl.String("key", "", "ML-DSA-65 seed file (owner-only)")
+	keyPath := fl.String("key", "", "ML-DSA private key file (owner-only)")
 	out := fl.String("out", "", "file to write")
 	ttl := fl.Duration("ttl", 7*24*time.Hour, "how long the host trusts it (at most 31 days)")
 	commit := fl.String("model-commit", "", "git commit of the model, recorded in the snapshot")

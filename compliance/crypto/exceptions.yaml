@@ -1,0 +1,172 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# Where the crypto policy's profile (CNSA 2.0's algorithms and sizes,
+# config/crypto-policy.yaml) cannot be met yet, and why (ADR-159 ruling 5:
+# build what a tool allows now; elsewhere use the best the tool has, with a
+# note on what to move to).
+#
+#   what      the thing
+#   today     the best setting the tool has, which is what we use or ask for
+#   why       what the tool lacks
+#   bump_to   what to move to
+#   watch     what must ship first
+#   checked   when a person last looked whether it has shipped; after 180 days
+#             the gate fails until somebody looks again
+#   match     inventory rows this covers: regular expressions over
+#             "<path> <kind>" (compliance/crypto/cbom.cdx.json). An empty list:
+#             no row of its own, kept here because it is the answer to
+#             "what about ...".
+#
+# go run ./cmd/crypto-inventory exceptions (scripts/check-crypto-inventory.sh
+# runs it) fails on a row that is classical, or
+# hybrid only when the peer can, and that no entry here covers; on an entry
+# that matches nothing any more; and on an entry not checked for 180 days.
+# A link allowed below the policy for a while is another thing: an exception
+# in the policy file, with an end (wiki/Crypto-Policy.md, "Exceptions").
+
+- what: WireGuard overlay
+  today: Curve25519 and ChaCha20-Poly1305 with a pre-shared key, which keeps recorded traffic safe from a later quantum computer while the key is secret; every service link inside it is TLS of its own
+  why: WireGuard's handshake has fixed algorithms and no ML-KEM
+  bump_to: a tunnel with an ML-KEM-1024 hybrid handshake
+  watch: WireGuard, or a vetted successor, with a post-quantum handshake
+  checked: 2026-12-15
+  match:
+    - ' wireguard$'
+    - ' host-wireguard$'
+
+- what: OpenSSH
+  today: mlkem768x25519-sha256 first and nothing classical (east); west and the older anchors still list classical key exchanges after the hybrids
+  why: no OpenSSH release has an ML-KEM-1024 hybrid or post-quantum host and user keys; golang.org/x/crypto/ssh, which the decoys serve with, has the 768 hybrid too
+  bump_to: an ML-KEM-1024 hybrid key exchange; post-quantum host and user keys
+  watch: OpenSSH release notes; for west, the owner's word on dropping the classical ones (lockout risk)
+  checked: 2026-12-15
+  match:
+    - ' sshd-kex$'
+    - ' host-sshd$'
+    - ' ssh-library$'
+    - '^cmd/honeypot/keys\.go sig-import$'
+
+- what: Browsers
+  today: X25519MLKEM768 and ECDSA P-384 certificates; a client that can do SecP384r1MLKEM1024 is given it
+  why: no browser offers an ML-KEM-1024 group or verifies an ML-DSA certificate
+  bump_to: SecP384r1MLKEM1024 and ML-DSA certificates
+  watch: browser releases; a public CA that issues ML-DSA
+  checked: 2026-12-15
+  match:
+    - '^pkg/tls/ca\.go sig-import$'
+    - '^pkg/tls/pqtest/pqtest\.go sig-import$'
+
+- what: Go's TLS 1.3 cipher suite order
+  today: AES-256 first by go:linkname (pkg/tls/aes256), watched by a self-check and an alert; strict links refuse anything else through public API
+  why: crypto/tls has no setting for TLS 1.3 suites
+  bump_to: a public setting
+  watch: Go release notes
+  checked: 2026-12-15
+  match:
+    - '^pkg/tls/aes256/aes256\.go '
+
+- what: Go programs outside the profiles
+  today: Go's own defaults, which offer the ML-KEM-768 hybrids first
+  why: the go directive decides the defaults; a program that speaks TLS through pkg/tls does not use them
+  bump_to: defaults that prefer ML-KEM-1024
+  watch: Go release notes
+  checked: 2026-12-15
+  match:
+    - ' go-directive$'
+
+- what: Links to other people's servers
+  today: hybrids offered first, TLS 1.2 as the floor, every handshake counted with the policy's verdict (unheaded_tls_handshakes_total, profile outbound)
+  why: their server chooses
+  bump_to: a floor of TLS 1.3 and a hybrid, per peer, when each one has it
+  watch: CryptoOutboundClassical, which says whose links have none
+  checked: 2026-12-15
+  match:
+    - '^cmd/alert-mailer/smtp\.go tls-config$'
+    - '^cmd/unheaded-daemon/lxd_rest\.go tls-config$'
+    - '^pkg/oidcrp/fetch\.go tls-config$'
+    - '^pkg/threatfeed/feedhttp/feedhttp\.go tls-config$'
+    - '^pkg/tls/(client|pq|setup)\.go (tls-config|tls-floor)$'
+
+- what: Third-party services in containers (Traefik, Prometheus, Alertmanager, Grafana, VictoriaMetrics, CoreDNS, Vector)
+  today: their own defaults; those built with Go offer the 768 hybrid and AES-128 first; Vector (OpenSSL 3.0) has no hybrid and reaches one listener under a dated policy exception
+  why: none has a setting for ML-KEM-1024 groups and TLS 1.3 suites together
+  bump_to: ML-KEM-1024 and AES-256
+  watch: each project's TLS options; Go; a Vector image on OpenSSL 3.5 or later
+  checked: 2026-12-15
+  match:
+    - ' proxy-image$'
+
+- what: The Well (PostgreSQL)
+  today: PostgreSQL 16 with TLS 1.3 only and one curve, P-256 (FND-015)
+  why: PostgreSQL before 18 takes a single ECDH curve and cannot set TLS 1.3 suites
+  bump_to: PostgreSQL 18 with SecP384r1MLKEM1024 first, X25519MLKEM768 second, and AES-256
+  watch: the PostgreSQL 18 window, with the owner present, after a restore drill
+  checked: 2026-12-15
+  match:
+    - ' postgres-tls$'
+    - ' postgres-image$'
+
+- what: Security keys (ADR-157) and the approver's device key
+  today: ES256 or Ed25519, as the key offers
+  why: no FIDO2 authenticator signs with a post-quantum algorithm
+  bump_to: ML-DSA
+  watch: FIDO2 authenticators and the COSE registrations for ML-DSA
+  checked: 2026-12-15
+  match:
+    - '^pkg/webauthn/.* sig-import$'
+    - '^pkg/zhenapproval/approvaltest/device\.go sig-import$'
+
+- what: Identity providers (ADR-158)
+  today: whatever each provider signs its ID tokens with (RSA, ECDSA P-256 or Ed25519), held to an allow-list
+  why: the provider chooses
+  bump_to: post-quantum ID tokens
+  watch: each provider
+  checked: 2026-12-15
+  match:
+    - '^pkg/oidcrp/.* sig-import$'
+
+- what: Service tokens and the issuer's tokens
+  today: Ed25519, five-minute service tokens and fifteen-minute user tokens, only ever sent inside TLS
+  why: a forged token needs a quantum computer inside its lifetime, so this is not harvest-now-decrypt-later; ML-DSA-87 makes each token over 6 KiB
+  bump_to: ML-DSA-87, or identity from the mesh certificate
+  watch: ADR-159's open question 1, the owner's
+  checked: 2026-12-15
+  match:
+    - '^pkg/auth/.* sig-import$'
+    - '^cmd/unheaded-auth/.* sig-import$'
+    - '^cmd/unheaded-keygen/main\.go sig-import$'
+    - '^pkg/bff/bfftest/issuer\.go sig-import$'
+    - '^tomb/lich/seeds/auth/gen/main\.go sig-import$'
+
+- what: Commit, release and package signing
+  today: OpenPGP for commits and the apt repository, keyless cosign (ECDSA) for releases
+  why: git, apt and Sigstore verify no post-quantum signature
+  bump_to: post-quantum OpenPGP; ML-DSA in Sigstore
+  watch: GnuPG, apt and Sigstore releases
+  checked: 2026-12-15
+  match: []
+
+- what: SHA-256 inside signed forms (Wotan's topic signature, dictionary deltas, cask and runbook file lists)
+  today: SHA-256 under an ML-DSA signature
+  why: the forms are fixed by golden vectors or by sha256sum, which outside tools check
+  bump_to: SHA-384 with a new domain string, both ends in one release
+  watch: the next change to either form; until then 128 bits of collision resistance is what they have
+  checked: 2026-12-15
+  match: []
+
+- what: Formats somebody else fixed (SCRAM-SHA-256, argon2id, image digests, git object ids, OSV checksums)
+  today: as their formats say
+  why: the format is the interface
+  bump_to: nothing planned
+  watch: the formats
+  checked: 2026-12-15
+  match: []
+
+- what: zhend's gossip (Rust)
+  today: ML-DSA-65 and BLAKE3; zhend runs on no host
+  why: pqcrypto-mldsa is used for one parameter set, and the code is parked (ADR-152)
+  bump_to: ML-DSA-87
+  watch: zhend being taken up again
+  checked: 2026-12-15
+  match: []

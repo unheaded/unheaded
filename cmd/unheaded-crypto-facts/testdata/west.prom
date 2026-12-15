@@ -1,0 +1,57 @@
+# HELP unheaded_crypto_facts_last_run_seconds When unheaded-crypto-facts last ran, as Unix time
+# TYPE unheaded_crypto_facts_last_run_seconds gauge
+unheaded_crypto_facts_last_run_seconds 1797336000
+# HELP unheaded_crypto_facts_collect_error 1 if this source could not be read on the last run
+# TYPE unheaded_crypto_facts_collect_error gauge
+unheaded_crypto_facts_collect_error{source="sshd"} 0
+# HELP unheaded_sshd_kex_info Always 1: an algorithm sshd offers (kex), by its position from 1; the first 32
+# TYPE unheaded_sshd_kex_info gauge
+unheaded_sshd_kex_info{algorithm="curve25519-sha256",position="4"} 1
+unheaded_sshd_kex_info{algorithm="curve25519-sha256@libssh.org",position="5"} 1
+unheaded_sshd_kex_info{algorithm="ecdh-sha2-nistp256",position="6"} 1
+unheaded_sshd_kex_info{algorithm="ecdh-sha2-nistp384",position="7"} 1
+unheaded_sshd_kex_info{algorithm="ecdh-sha2-nistp521",position="8"} 1
+unheaded_sshd_kex_info{algorithm="mlkem768x25519-sha256",position="1"} 1
+unheaded_sshd_kex_info{algorithm="sntrup761x25519-sha512",position="2"} 1
+unheaded_sshd_kex_info{algorithm="sntrup761x25519-sha512@openssh.com",position="3"} 1
+# HELP unheaded_sshd_cipher_info Always 1: an algorithm sshd offers (cipher), by its position from 1; the first 32
+# TYPE unheaded_sshd_cipher_info gauge
+unheaded_sshd_cipher_info{algorithm="aes128-ctr",position="4"} 1
+unheaded_sshd_cipher_info{algorithm="aes128-gcm@openssh.com",position="2"} 1
+unheaded_sshd_cipher_info{algorithm="aes192-ctr",position="5"} 1
+unheaded_sshd_cipher_info{algorithm="aes256-ctr",position="6"} 1
+unheaded_sshd_cipher_info{algorithm="aes256-gcm@openssh.com",position="3"} 1
+unheaded_sshd_cipher_info{algorithm="chacha20-poly1305@openssh.com",position="1"} 1
+# HELP unheaded_sshd_mac_info Always 1: an algorithm sshd offers (mac), by its position from 1; the first 32
+# TYPE unheaded_sshd_mac_info gauge
+unheaded_sshd_mac_info{algorithm="hmac-sha1",position="10"} 1
+unheaded_sshd_mac_info{algorithm="hmac-sha1-etm@openssh.com",position="5"} 1
+unheaded_sshd_mac_info{algorithm="hmac-sha2-256",position="8"} 1
+unheaded_sshd_mac_info{algorithm="hmac-sha2-256-etm@openssh.com",position="3"} 1
+unheaded_sshd_mac_info{algorithm="hmac-sha2-512",position="9"} 1
+unheaded_sshd_mac_info{algorithm="hmac-sha2-512-etm@openssh.com",position="4"} 1
+unheaded_sshd_mac_info{algorithm="umac-128-etm@openssh.com",position="2"} 1
+unheaded_sshd_mac_info{algorithm="umac-128@openssh.com",position="7"} 1
+unheaded_sshd_mac_info{algorithm="umac-64-etm@openssh.com",position="1"} 1
+unheaded_sshd_mac_info{algorithm="umac-64@openssh.com",position="6"} 1
+# HELP unheaded_sshd_hostkey_info Always 1: an algorithm sshd offers (hostkey), by its position from 1; the first 32
+# TYPE unheaded_sshd_hostkey_info gauge
+unheaded_sshd_hostkey_info{algorithm="ecdsa-sha2-nistp256",position="10"} 1
+unheaded_sshd_hostkey_info{algorithm="ecdsa-sha2-nistp256-cert-v01@openssh.com",position="2"} 1
+unheaded_sshd_hostkey_info{algorithm="ecdsa-sha2-nistp384",position="11"} 1
+unheaded_sshd_hostkey_info{algorithm="ecdsa-sha2-nistp384-cert-v01@openssh.com",position="3"} 1
+unheaded_sshd_hostkey_info{algorithm="ecdsa-sha2-nistp521",position="12"} 1
+unheaded_sshd_hostkey_info{algorithm="ecdsa-sha2-nistp521-cert-v01@openssh.com",position="4"} 1
+unheaded_sshd_hostkey_info{algorithm="rsa-sha2-256",position="16"} 1
+unheaded_sshd_hostkey_info{algorithm="rsa-sha2-256-cert-v01@openssh.com",position="8"} 1
+unheaded_sshd_hostkey_info{algorithm="rsa-sha2-512",position="15"} 1
+unheaded_sshd_hostkey_info{algorithm="rsa-sha2-512-cert-v01@openssh.com",position="7"} 1
+unheaded_sshd_hostkey_info{algorithm="sk-ecdsa-sha2-nistp256-cert-v01@openssh.com",position="6"} 1
+unheaded_sshd_hostkey_info{algorithm="sk-ecdsa-sha2-nistp256@openssh.com",position="14"} 1
+unheaded_sshd_hostkey_info{algorithm="sk-ssh-ed25519-cert-v01@openssh.com",position="5"} 1
+unheaded_sshd_hostkey_info{algorithm="sk-ssh-ed25519@openssh.com",position="13"} 1
+unheaded_sshd_hostkey_info{algorithm="ssh-ed25519",position="9"} 1
+unheaded_sshd_hostkey_info{algorithm="ssh-ed25519-cert-v01@openssh.com",position="1"} 1
+# HELP unheaded_sshd_kex_classical_offered 1 if sshd offers a key exchange with no post-quantum part
+# TYPE unheaded_sshd_kex_classical_offered gauge
+unheaded_sshd_kex_classical_offered 1

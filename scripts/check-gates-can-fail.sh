@@ -1052,6 +1052,28 @@ provoke_crypto_inventory() {
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_crypto_exceptions() {
+    # Contract (ADR-159 ruling 5): a row below the profile says what it waits
+    # for. Take the WireGuard entry's match away and its rows have no answer.
+    local f="compliance/crypto/exceptions.yaml"
+    backup "${f}"
+    sed -i "s/^    - ' wireguard\$'$/    - ' no-such-kind\$'/" "${REPO_ROOT}/${f}"
+    grep -q "no-such-kind" "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_crypto_rules() {
+    # Contract (ADR-160): the crypto alert rules are the policy's thresholds.
+    # Move one in both copies of the policy and leave the rules as they are.
+    local f
+    for f in config/crypto-policy.yaml pkg/cryptopolicy/crypto-policy.yaml; do
+        backup "${f}"
+        sed -i 's/^  cert_expiring_warn: 30d$/  cert_expiring_warn: 45d/' "${REPO_ROOT}/${f}"
+        grep -q 'cert_expiring_warn: 45d' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+    done
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_pq_kex() {
     # Contract (ADR-105): no new classical-only key exchange. Plant an
     # untracked Go file pinning CurvePreferences to X25519 only; the lint sees
@@ -1556,6 +1578,8 @@ check-unit-binaries|provoke_unit_binaries|fast|unheaded-akira.service pointed at
 check-image-tags|provoke_image_tags|fast|traefik:v3.7.19 floated back to traefik:latest in docker-compose.yml
 check-image-digests|provoke_image_digests|fast|traefik's digest dropped from docker-compose.yml
 check-image-drift|provoke_image_drift|fast|Grafana's pin moved to another tag in docker-compose.yml while the recorded host state still runs 11.5.10
+check-crypto-inventory|provoke_crypto_exceptions|fast|the exception list no longer covers the WireGuard rows
+check-crypto-inventory|provoke_crypto_rules|fast|a certificate threshold moved in the crypto policy without regenerating the alert rules
 check-crypto-inventory|provoke_crypto_inventory|fast|a component the tree does not contain appended to compliance/crypto/cbom.cdx.json
 check-pq-kex|provoke_pq_kex|fast|an untracked Go file pinning CurvePreferences to X25519 only (classical key exchange)
 check-python-audit|provoke_python_audit|fast|jinja2==2.10 (five published advisories) pinned in raft/requirements.txt

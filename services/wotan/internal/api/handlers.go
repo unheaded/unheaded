@@ -191,7 +191,7 @@ func (s *Server) SendMessage(w http.ResponseWriter, r *http.Request) {
 	// A topic's room is its name: this path must not reach config.* rooms,
 	// which only take signed messages over gRPC.
 	if s.TopicConfig.RequiresSignature(req.RoomID) {
-		writeCodedError(w, http.StatusForbidden, wotanerr.SignatureRequired, "signed topics (config.*, drift.*) are published over gRPC with an ML-DSA-65 signature")
+		writeCodedError(w, http.StatusForbidden, wotanerr.SignatureRequired, "signed topics (config.*, drift.*) are published over gRPC with an ML-DSA signature")
 		return
 	}
 

@@ -1,4 +1,4 @@
-.TH UNHEADED\-BASELINE 1 "2026-10-29" "unheaded 158367ea" "Unheaded Kingdom"
+.TH UNHEADED\-BASELINE 1 "2026-12-14" "unheaded 42f05ae14" "Unheaded Kingdom"
 .SH NAME
 unheaded\-baseline \- Evaluate this host against the shipped baseline and report every deviation (ADR\-098).
 .SH SYNOPSIS
@@ -21,7 +21,7 @@ host name in the baseline (default: os.Hostname)
 sysctl tree to read (default /proc/sys; tests)
 .TP
 .B \-\-pubkey \fISTRING\fR
-ML\-DSA\-65 public key that must have sealed the snapshot (default /etc/unheaded/compliance/snapshot.pub)
+ML\-DSA public key that must have sealed the snapshot (default /etc/unheaded/compliance/snapshot.pub)
 .TP
 .B \-\-remediate\-state \fISTRING\fR
 the remediation executor's backups and journal (enforcing) (default /var/lib/unheaded/remediate)

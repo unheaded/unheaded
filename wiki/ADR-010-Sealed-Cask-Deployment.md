@@ -8,7 +8,7 @@
 ## Signed Binding Rune (2026-10-27)
 
 A cask carries `BINDING_RUNE.sha256` (every file's sha256) and `BINDING_RUNE.sig`, the evidence build
-key's ML-DSA-65 seal over that manifest (purpose `sealed-cask-v1`).
+key's ML-DSA seal over that manifest (purpose `sealed-cask-v1`).
 
 ```bash
 UNHEADED_BUILD_KEY=/etc/unheaded/keys/<key>.key scripts/build-sealed-cask.sh --output cask.tar.gz

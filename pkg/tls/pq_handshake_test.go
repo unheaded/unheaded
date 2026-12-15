@@ -31,8 +31,8 @@ func TestHandshakePQ_StrictServerDefaultClientIsHybrid(t *testing.T) {
 		t.Fatalf("handshake: %v", err)
 	}
 	pqtest.RequireHybrid(t, cs)
-	if cs.CurveID != tls.X25519MLKEM768 {
-		t.Errorf("group = %v, want X25519MLKEM768", cs.CurveID)
+	if cs.CurveID != tls.SecP384r1MLKEM1024 {
+		t.Errorf("group = %v, want SecP384r1MLKEM1024", cs.CurveID)
 	}
 }
 
@@ -62,17 +62,13 @@ func TestHandshakePQ_PreferredServerDefaultClientIsHybrid(t *testing.T) {
 	pqtest.RequireHybrid(t, cs)
 }
 
-// The accepted fallback: a Preferred server still serves a classical-only
-// client (VictoriaMetrics, old curl), and that session is X25519.
-func TestHandshakePQ_PreferredServerAcceptedClassicalFallback(t *testing.T) {
+// ADR-159 ruling 2 ended the classical fallback: the listener that was
+// Preferred refuses a classical-only client as Strict does.
+func TestHandshakePQ_PreferredServerRefusesClassicalClient(t *testing.T) {
 	cert, client := profiles(t)
 	srv := pqtls.ApplyPreferred(&tls.Config{Certificates: []tls.Certificate{cert}})
-	cs, err := pqtest.Handshake(t, srv, client(tls.X25519))
-	if err != nil {
-		t.Fatalf("handshake: %v", err)
-	}
-	if cs.CurveID != tls.X25519 {
-		t.Fatalf("group = %v, want the X25519 fallback", cs.CurveID)
+	if cs, err := pqtest.Handshake(t, srv, client(tls.X25519)); err == nil {
+		t.Fatalf("a classical-only client negotiated %v with a Browser listener", cs.CurveID)
 	}
 }
 

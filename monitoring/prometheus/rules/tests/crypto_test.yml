@@ -1,0 +1,525 @@
+# promtool test rules crypto_test.yml (from this directory)
+# The thresholds here are the shipped crypto policy's (config/crypto-policy.yaml):
+# a policy change that moves one moves its case too, on purpose.
+rule_files:
+  - ../crypto.yml
+evaluation_interval: 1m
+tests:
+  # A link below the policy: a series born with its first event, and one that rises. Links inside it, excepted or to other people's servers stay quiet.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_tls_handshakes_total{job="wotan",role="server",profile="strict",version="1.3",group="SecP384r1MLKEM1024",suite="TLS_AES_256_GCM_SHA384",cert_alg="ECDSA-P256",verdict="below_policy"}'
+        values: '_x30 1x100'
+      - series: 'unheaded_tls_handshakes_total{job="wotan",role="server",profile="strict",version="1.3",group="SecP384r1MLKEM1024",suite="TLS_AES_256_GCM_SHA384",cert_alg="ML-DSA-87",verdict="ok"}'
+        values: '0+5x130'
+      - series: 'unheaded_tls_handshakes_total{job="wotan",role="server",profile="strict",version="1.3",group="SecP384r1MLKEM1024",suite="TLS_AES_256_GCM_SHA384",cert_alg="ECDSA-P384",verdict="excepted"}'
+        values: '0+5x130'
+      - series: 'unheaded_tls_handshakes_total{job="kev-poller",profile="outbound",verdict="below_policy"}'
+        values: '0+5x130'
+      - series: 'up{job="prometheus"}'
+        values: '1x200'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: CryptoBelowPolicy
+        exp_alerts: []
+      - eval_time: 32m
+        alertname: CryptoBelowPolicy
+        exp_alerts:
+          - exp_labels: {job: "wotan", role: "server", profile: "strict", version: "1.3", group: "SecP384r1MLKEM1024", suite: "TLS_AES_256_GCM_SHA384", cert_alg: "ECDSA-P256", verdict: "below_policy", severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "wotan: a strict link is below the crypto policy"
+              description: "TLS 1.3, SecP384r1MLKEM1024, TLS_AES_256_GCM_SHA384, certificate ECDSA-P256, as server. The policy does not allow one of them and no exception runs for it. A certificate from before ADR-159 (ECDSA-P256) reads this way until it is reissued"
+              runbook_url: "wiki/Crypto-Policy.md"
+      - eval_time: 60m
+        alertname: CryptoBelowPolicy
+        exp_alerts: []
+
+  # It goes on firing while such links are made.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_tls_handshakes_total{job="wotan",role="server",profile="strict",version="1.3",group="SecP384r1MLKEM1024",suite="TLS_AES_256_GCM_SHA384",cert_alg="ECDSA-P256",verdict="below_policy"}'
+        values: '0+1x130'
+      - series: 'up{job="prometheus"}'
+        values: '1x200'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: CryptoBelowPolicy
+        exp_alerts:
+          - exp_labels: {job: "wotan", role: "server", profile: "strict", version: "1.3", group: "SecP384r1MLKEM1024", suite: "TLS_AES_256_GCM_SHA384", cert_alg: "ECDSA-P256", verdict: "below_policy", severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "wotan: a strict link is below the crypto policy"
+              description: "TLS 1.3, SecP384r1MLKEM1024, TLS_AES_256_GCM_SHA384, certificate ECDSA-P256, as server. The policy does not allow one of them and no exception runs for it. A certificate from before ADR-159 (ECDSA-P256) reads this way until it is reissued"
+              runbook_url: "wiki/Crypto-Policy.md"
+
+  # A refusal on a strict link; one on a browser listener is not this alert.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_tls_refused_total{job="wotan",profile="strict",reason="no_allowed_group"}'
+        values: '0x20 1x60'
+      - series: 'unheaded_tls_refused_total{job="kanban-app",profile="browser",reason="no_allowed_group"}'
+        values: '0+1x80'
+      - series: 'up{job="prometheus"}'
+        values: '1x200'
+    alert_rule_test:
+      - eval_time: 19m
+        alertname: CryptoDowngradeRefused
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: CryptoDowngradeRefused
+        exp_alerts:
+          - exp_labels: {job: "wotan", profile: "strict", reason: "no_allowed_group", severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "wotan refused a peer on a strict link (no_allowed_group)"
+              description: "Both ends of a strict link are the Kingdom's own binaries, so a refusal is an old binary, a wrong configuration, or somebody else. The peer's address and what it offered are in the service's log line \"TLS handshake refused by the crypto policy\""
+              runbook_url: "wiki/Crypto-Policy.md"
+      - eval_time: 50m
+        alertname: CryptoDowngradeRefused
+        exp_alerts: []
+
+  # The suite order is lost: after ten minutes.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_tls_suite_reorder_active{job="wotan"}'
+        values: '1x5 0x30'
+      - series: 'unheaded_tls_suite_reorder_active{job="akira"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: CryptoSuiteReorderLost
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: CryptoSuiteReorderLost
+        exp_alerts:
+          - exp_labels: {job: "wotan", severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "wotan no longer puts AES-256 first on TLS 1.3"
+              description: "pkg/tls/aes256 reorders an internal list of crypto/tls; a Go release changed it. Strict links refuse AES-128 by themselves, so they may be failing; browser links settle on AES-128"
+              runbook_url: "wiki/Crypto-Policy.md"
+
+  # Certificates at the shipped thresholds (30d, 7d). Time starts at 0, so a value is the time left then. 30 days and 20 minutes: quiet at 15 minutes, inside the window from minute 20, firing 15 minutes later.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_crypto_cert_not_after_seconds{host="west",path_class="tls",cert_alg="ECDSA-P384",kind="leaf"}'
+        values: '2593200x200'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: CertExpiring
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: CertExpiring
+        exp_alerts: []
+      - eval_time: 36m
+        alertname: CertExpiring
+        exp_alerts:
+          - exp_labels: {host: "west", path_class: "tls", cert_alg: "ECDSA-P384", kind: "leaf", severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "Certificate ends in 29d 23h 44m 0s: leaf, ECDSA-P384, tls, on disk on west"
+              description: "Inside the 30d window (cert_expiring_warn). Which file: sudo unheaded-crypto-facts --list"
+              runbook_url: "wiki/Crypto-Policy.md"
+      - eval_time: 36m
+        alertname: CertExpiringUrgent
+        exp_alerts: []
+
+  # 7 days and 20 minutes: the urgent alert takes over from the first, with the process's own series.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_tls_cert_not_after_seconds{job="wotan",role="server",cert_alg="ML-DSA-87",kind="leaf"}'
+        values: '606000x200'
+    alert_rule_test:
+      - eval_time: 19m
+        alertname: CertExpiring
+        exp_alerts:
+          - exp_labels: {job: "wotan", role: "server", cert_alg: "ML-DSA-87", kind: "leaf", severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "Certificate ends in 7d 0h 1m 0s: leaf, ML-DSA-87, wotan"
+              description: "Inside the 30d window (cert_expiring_warn). Which file: sudo unheaded-crypto-facts --list"
+              runbook_url: "wiki/Crypto-Policy.md"
+      - eval_time: 19m
+        alertname: CertExpiringUrgent
+        exp_alerts: []
+      - eval_time: 26m
+        alertname: CertExpiringUrgent
+        exp_alerts:
+          - exp_labels: {job: "wotan", role: "server", cert_alg: "ML-DSA-87", kind: "leaf", severity: "critical", urgency: "none"}
+            exp_annotations:
+              summary: "Certificate ends in 6d 23h 54m 0s: leaf, ML-DSA-87, wotan"
+              description: "Inside the 7d window (cert_expiring_urgent): reissue it now. Which file: sudo unheaded-crypto-facts --list"
+              runbook_url: "wiki/Crypto-Policy.md"
+      - eval_time: 26m
+        alertname: CertExpiring
+        exp_alerts: []
+
+  # A certificate that ends at minute 30.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_crypto_cert_not_after_seconds{host="west",path_class="tls",cert_alg="ECDSA-P384",kind="leaf"}'
+        values: '1800x200'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: CertExpired
+        exp_alerts: []
+      - eval_time: 29m
+        alertname: CertExpiringUrgent
+        exp_alerts:
+          - exp_labels: {host: "west", path_class: "tls", cert_alg: "ECDSA-P384", kind: "leaf", severity: "critical", urgency: "none"}
+            exp_annotations:
+              summary: "Certificate ends in 1m 0s: leaf, ECDSA-P384, tls, on disk on west"
+              description: "Inside the 7d window (cert_expiring_urgent): reissue it now. Which file: sudo unheaded-crypto-facts --list"
+              runbook_url: "wiki/Crypto-Policy.md"
+      - eval_time: 30m
+        alertname: CertExpired
+        exp_alerts:
+          - exp_labels: {host: "west", path_class: "tls", cert_alg: "ECDSA-P384", kind: "leaf", severity: "critical", urgency: "none"}
+            exp_annotations:
+              summary: "Certificate has expired: leaf, ECDSA-P384, tls, on disk on west"
+              description: "Clients refuse it. If nothing uses the file any more, delete it. Which file: sudo unheaded-crypto-facts --list"
+              runbook_url: "wiki/Crypto-Policy.md"
+      - eval_time: 31m
+        alertname: CertExpiringUrgent
+        exp_alerts: []
+
+  # Key ages at the shipped limits: a PSK written at 0 is over age after 8 days and an hour's hold; a signing key has 730 days.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_crypto_key_oldest_seconds{host="west",path_class="wireguard",kind="wireguard_psk"}'
+        values: '0x11800'
+      - series: 'unheaded_crypto_key_oldest_seconds{host="west",path_class="keys",kind="signing_key"}'
+        values: '0x11800'
+    alert_rule_test:
+      - eval_time: 191h
+        alertname: KeyOverAge
+        exp_alerts: []
+      - eval_time: 195h
+        alertname: KeyOverAge
+        exp_alerts:
+          - exp_labels: {host: "west", path_class: "wireguard", kind: "wireguard_psk", severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "A key is 8d 3h 0m 0s old, past the crypto policy's limit: wireguard_psk on west"
+              description: "The limit is thresholds.key_max_age of the crypto policy. Which file: sudo unheaded-crypto-facts --list. Rolling a signing key: wiki/Crypto-Policy.md"
+              runbook_url: "wiki/Crypto-Policy.md"
+
+  # A signer's own key, past 730 days.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_key_created_seconds{job="akira",purpose="topic",alg="ml-dsa-87"}'
+        values: '-63072060x100'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: KeyOverAge
+        exp_alerts: []
+      - eval_time: 65m
+        alertname: KeyOverAge
+        exp_alerts:
+          - exp_labels: {job: "akira", purpose: "topic", alg: "ml-dsa-87", severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "A key is 730d 1h 6m 0s old, past the crypto policy's limit: signing key for topic (akira)"
+              description: "The limit is thresholds.key_max_age of the crypto policy. Which file: sudo unheaded-crypto-facts --list. Rolling a signing key: wiki/Crypto-Policy.md"
+              runbook_url: "wiki/Crypto-Policy.md"
+
+  # A key file others can read.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_crypto_key_files_exposed{host="west",path_class="keys"}'
+        values: '0x10 1x60'
+      - series: 'unheaded_crypto_key_files_exposed{host="east",path_class="keys"}'
+        values: '0x70'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: KeyFileExposed
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: KeyFileExposed
+        exp_alerts:
+          - exp_labels: {host: "west", path_class: "keys", severity: "critical", urgency: "none"}
+            exp_annotations:
+              summary: "1 private key file(s) in keys on west can be read or changed by others"
+              description: "sudo unheaded-crypto-facts --list marks them EXPOSED. Treat the key as read: replace it, do not only fix the mode"
+              runbook_url: "wiki/Crypto-Policy.md"
+
+  # sshd: west offers a classical key exchange, east does not.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_sshd_kex_classical_offered{host="west"}'
+        values: '1x100'
+      - series: 'unheaded_sshd_kex_classical_offered{host="east"}'
+        values: '0x100'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: SSHClassicalOffered
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: SSHClassicalOffered
+        exp_alerts:
+          - exp_labels: {host: "west", severity: "info", urgency: "none"}
+            exp_annotations:
+              summary: "sshd on west offers a key exchange without a post-quantum part"
+              description: "A client that has none can still log in. What it offers: the unheaded_sshd_kex_info series"
+              runbook_url: "wiki/Crypto-Policy.md"
+
+  # One job's outbound links are partly classical; the other's all have a hybrid.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_tls_handshakes_total{job="kev-poller",role="client",profile="outbound",group="X25519MLKEM768",verdict="ok"}'
+        values: '0+3x200'
+      - series: 'unheaded_tls_handshakes_total{job="kev-poller",role="client",profile="outbound",group="X25519",verdict="ok"}'
+        values: '0+1x200'
+      - series: 'unheaded_tls_handshakes_total{job="osv-poller",role="client",profile="outbound",group="X25519MLKEM768",verdict="ok"}'
+        values: '0+3x200'
+    alert_rule_test:
+      - eval_time: 100m
+        alertname: CryptoOutboundClassical
+        exp_alerts:
+          - exp_labels: {job: "kev-poller", severity: "info", urgency: "none"}
+            exp_annotations:
+              summary: "25% of kev-poller's links to other people's servers have no post-quantum key exchange"
+              description: "Their server chooses; this is for information"
+              runbook_url: "wiki/Crypto-Policy.md"
+
+  # One of the services that speak TLS reports nothing.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_crypto_policy_info{job="akira",profile="cnsa2",version="1",source="embedded"}'
+        values: '1x100'
+      - series: 'unheaded_crypto_policy_info{job="dashboard-backend",profile="cnsa2",version="1",source="embedded"}'
+        values: '1x100'
+      - series: 'unheaded_crypto_policy_info{job="kanban-app",profile="cnsa2",version="1",source="embedded"}'
+        values: '1x100'
+      - series: 'unheaded_crypto_policy_info{job="logstore-writer",profile="cnsa2",version="1",source="embedded"}'
+        values: '1x100'
+      - series: 'unheaded_crypto_policy_info{job="tyrin",profile="cnsa2",version="1",source="embedded"}'
+        values: '1x100'
+      - series: 'unheaded_crypto_policy_info{job="unheaded-auth",profile="cnsa2",version="1",source="embedded"}'
+        values: '1x100'
+      - series: 'unheaded_crypto_policy_info{job="wiki-server",profile="cnsa2",version="1",source="embedded"}'
+        values: '1x100'
+      - series: 'unheaded_crypto_policy_info{job="wotan",profile="cnsa2",version="1",source="embedded"}'
+        values: '1x100'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: CryptoTelemetryAbsent
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: CryptoTelemetryAbsent
+        exp_alerts:
+          - exp_labels: {job: "timeguru", severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "timeguru reports nothing about its TLS"
+              description: "The job is scraped over TLS, so its service speaks TLS, and its crypto series are missing: it is down, it was built before ADR-160, or its observer is gone"
+              runbook_url: "wiki/Crypto-Policy.md"
+
+  # All of them do.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_crypto_policy_info{job="akira",profile="cnsa2",version="1",source="embedded"}'
+        values: '1x100'
+      - series: 'unheaded_crypto_policy_info{job="dashboard-backend",profile="cnsa2",version="1",source="embedded"}'
+        values: '1x100'
+      - series: 'unheaded_crypto_policy_info{job="kanban-app",profile="cnsa2",version="1",source="embedded"}'
+        values: '1x100'
+      - series: 'unheaded_crypto_policy_info{job="logstore-writer",profile="cnsa2",version="1",source="embedded"}'
+        values: '1x100'
+      - series: 'unheaded_crypto_policy_info{job="timeguru",profile="cnsa2",version="1",source="embedded"}'
+        values: '1x100'
+      - series: 'unheaded_crypto_policy_info{job="tyrin",profile="cnsa2",version="1",source="embedded"}'
+        values: '1x100'
+      - series: 'unheaded_crypto_policy_info{job="unheaded-auth",profile="cnsa2",version="1",source="embedded"}'
+        values: '1x100'
+      - series: 'unheaded_crypto_policy_info{job="wiki-server",profile="cnsa2",version="1",source="embedded"}'
+        values: '1x100'
+      - series: 'unheaded_crypto_policy_info{job="wotan",profile="cnsa2",version="1",source="embedded"}'
+        values: '1x100'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: CryptoTelemetryAbsent
+        exp_alerts: []
+
+  # The facts collector stopped at minute 10 on west, and cannot read sshd on east.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_crypto_facts_last_run_seconds{host="west"}'
+        values: '0x10 600x120'
+      - series: 'unheaded_crypto_facts_collect_error{host="east",source="sshd"}'
+        values: '0x10 1x120'
+      - series: 'unheaded_crypto_facts_collect_error{host="west",source="sshd"}'
+        values: '0x130'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: CryptoFactsStale
+        exp_alerts: []
+      - eval_time: 27m
+        alertname: CryptoFactsStale
+        exp_alerts:
+          - exp_labels: {host: "east", source: "sshd", severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "The crypto facts of east are missing, old or incomplete: sshd could not be read"
+              description: "Nothing about this host's keys and certificates can alert meanwhile. unheaded-crypto-facts.timer runs every 15 minutes. systemctl status unheaded-crypto-facts.timer; journalctl -u unheaded-crypto-facts -n 30 --no-pager"
+              runbook_url: "wiki/Crypto-Policy.md"
+      - eval_time: 75m
+        alertname: CryptoFactsStale
+        exp_alerts:
+          - exp_labels: {host: "east", source: "sshd", severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "The crypto facts of east are missing, old or incomplete: sshd could not be read"
+              description: "Nothing about this host's keys and certificates can alert meanwhile. unheaded-crypto-facts.timer runs every 15 minutes. systemctl status unheaded-crypto-facts.timer; journalctl -u unheaded-crypto-facts -n 30 --no-pager"
+              runbook_url: "wiki/Crypto-Policy.md"
+          - exp_labels: {host: "west", severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "The crypto facts of west are missing, old or incomplete"
+              description: "Nothing about this host's keys and certificates can alert meanwhile. unheaded-crypto-facts.timer runs every 15 minutes. systemctl status unheaded-crypto-facts.timer; journalctl -u unheaded-crypto-facts -n 30 --no-pager"
+              runbook_url: "wiki/Crypto-Policy.md"
+
+  # Live links the inventory does not have.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_crypto_inventory_drift{host="west",service="wotan"}'
+        values: '0x10 2x100'
+      - series: 'unheaded_crypto_inventory_drift{host="west",service="akira"}'
+        values: '0x110'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: CryptoInventoryDrift
+        exp_alerts: []
+      - eval_time: 75m
+        alertname: CryptoInventoryDrift
+        exp_alerts:
+          - exp_labels: {host: "west", service: "wotan", severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "2 live TLS link(s) of wotan are not in the crypto inventory"
+              description: "What is negotiated and what compliance/crypto/cbom.cdx.json says differ: go run ./cmd/crypto-inventory reconcile --prom URL lists them"
+              runbook_url: "wiki/Crypto-Policy.md"
+
+  # A host whose huginn forwards textfiles and that has no crypto facts at all.
+  - interval: 1m
+    input_series:
+      - series: 'huginn_textfile_mtime_seconds{host="west",file="host_state.prom"}'
+        values: '1x60'
+      - series: 'huginn_textfile_mtime_seconds{host="east",file="watch.prom"}'
+        values: '1x60'
+      - series: 'unheaded_crypto_facts_last_run_seconds{host="west"}'
+        values: '0+60x60'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: CryptoFactsStale
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: CryptoFactsStale
+        exp_alerts:
+          - exp_labels: {host: "east", severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "The crypto facts of east are missing, old or incomplete"
+              description: "Nothing about this host's keys and certificates can alert meanwhile. unheaded-crypto-facts.timer runs every 15 minutes. systemctl status unheaded-crypto-facts.timer; journalctl -u unheaded-crypto-facts -n 30 --no-pager"
+              runbook_url: "wiki/Crypto-Policy.md"
+
+  # Two hosts run one job and one of them is silent.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="dashboard-backend",instance="a:1"}'
+        values: '1x60'
+      - series: 'up{job="dashboard-backend",instance="b:1"}'
+        values: '1x60'
+      - series: 'unheaded_crypto_policy_info{job="dashboard-backend",instance="a:1",source="embedded"}'
+        values: '1x60'
+      - series: 'unheaded_crypto_policy_info{job="akira",instance="x:1",source="embedded"}'
+        values: '1x60'
+      - series: 'unheaded_crypto_policy_info{job="kanban-app",instance="x:1",source="embedded"}'
+        values: '1x60'
+      - series: 'unheaded_crypto_policy_info{job="logstore-writer",instance="x:1",source="embedded"}'
+        values: '1x60'
+      - series: 'unheaded_crypto_policy_info{job="timeguru",instance="x:1",source="embedded"}'
+        values: '1x60'
+      - series: 'unheaded_crypto_policy_info{job="tyrin",instance="x:1",source="embedded"}'
+        values: '1x60'
+      - series: 'unheaded_crypto_policy_info{job="unheaded-auth",instance="x:1",source="embedded"}'
+        values: '1x60'
+      - series: 'unheaded_crypto_policy_info{job="wiki-server",instance="x:1",source="embedded"}'
+        values: '1x60'
+      - series: 'unheaded_crypto_policy_info{job="wotan",instance="x:1",source="embedded"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 31m
+        alertname: CryptoTelemetryAbsent
+        exp_alerts:
+          - exp_labels: {job: "dashboard-backend", instance: "b:1", severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "dashboard-backend (b:1) reports nothing about its TLS"
+              description: "The job is scraped over TLS, so its service speaks TLS, and its crypto series are missing: it is down, it was built before ADR-160, or its observer is gone"
+              runbook_url: "wiki/Crypto-Policy.md"
+
+  # The daily comparison stopped.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_crypto_inventory_checked_seconds{host="west"}'
+        values: '-259140x200'
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: CryptoInventoryStale
+        exp_alerts: []
+      - eval_time: 62m
+        alertname: CryptoInventoryStale
+        exp_alerts:
+          - exp_labels: {host: "west", severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "The live TLS links have not been compared with the crypto inventory for over three days, or never"
+              description: "unheaded-crypto-reconcile.timer runs daily and writes nothing when it cannot tell. journalctl -u unheaded-crypto-reconcile -n 30 --no-pager"
+              runbook_url: "wiki/Crypto-Policy.md"
+
+  # A signer on an ML-DSA-65 key long before its date (time starts in 1970).
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_sig_operations_total{job="akira",purpose="topic",alg="ml-dsa-65",op="sign",result="ok"}'
+        values: '0+1x200'
+    alert_rule_test:
+      - eval_time: 180m
+        alertname: SigningKeyEnding
+        exp_alerts: []
+
+  # The same within 90 days of it.
+  - interval: 1m
+    start_timestamp: 2027-05-01T00:00:00Z
+    input_series:
+      - series: 'unheaded_sig_operations_total{job="akira",purpose="topic",alg="ml-dsa-65",op="sign",result="ok"}'
+        values: '0+1x200'
+    alert_rule_test:
+      - eval_time: 180m
+        alertname: SigningKeyEnding
+        exp_alerts:
+          - exp_labels: {job: "akira", purpose: "topic", severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "akira still holds an ML-DSA-65 key to sign with (topic), and verifiers stop accepting it after 2027-06-30"
+              description: "Make an ML-DSA-87 key and enrol it beside the old one: wiki/Crypto-Policy.md, Rolling a signing key"
+              runbook_url: "wiki/Crypto-Policy.md"
+
+  # A signer that has signed once, at the start, and only holds its key since.
+  - interval: 1m
+    start_timestamp: 2027-05-01T00:00:00Z
+    input_series:
+      - series: 'unheaded_sig_operations_total{job="alert-mailer",purpose="topic",alg="ml-dsa-65",op="sign",result="ok"}'
+        values: '1x1300'
+      - series: 'unheaded_key_created_seconds{job="alert-mailer",purpose="topic",alg="ml-dsa-65"}'
+        values: '1795284547x1300'
+      - series: 'unheaded_key_created_seconds{job="akira",purpose="topic",alg="ml-dsa-87"}'
+        values: '1795284547x1300'
+    alert_rule_test:
+      - eval_time: 20h
+        alertname: SigningKeyEnding
+        exp_alerts:
+          - exp_labels: {job: "alert-mailer", purpose: "topic", severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "alert-mailer still holds an ML-DSA-65 key to sign with (topic), and verifiers stop accepting it after 2027-06-30"
+              description: "Make an ML-DSA-87 key and enrol it beside the old one: wiki/Crypto-Policy.md, Rolling a signing key"
+              runbook_url: "wiki/Crypto-Policy.md"
+
+  # The comparison never ran.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="prometheus"}'
+        values: '1x100'
+    alert_rule_test:
+      - eval_time: 62m
+        alertname: CryptoInventoryStale
+        exp_alerts:
+          - exp_labels: {severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "The live TLS links have not been compared with the crypto inventory for over three days, or never"
+              description: "unheaded-crypto-reconcile.timer runs daily and writes nothing when it cannot tell. journalctl -u unheaded-crypto-reconcile -n 30 --no-pager"
+              runbook_url: "wiki/Crypto-Policy.md"

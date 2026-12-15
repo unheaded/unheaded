@@ -7,6 +7,8 @@ import (
 	"context"
 	"crypto/tls"
 	"net"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -141,5 +143,39 @@ func TestGRPCTLSRefusesClassicalPQ(t *testing.T) {
 		CurvePreferences: []tls.CurveID{tls.X25519}}
 	if cs, err := checkHealth(t, addr, cfg); err == nil {
 		t.Fatalf("downgrade accepted: an X25519-only client negotiated %v with Wotan gRPC", cs.CurveID)
+	}
+}
+
+// S-CNSA-NOW Phase 4: the gRPC listener is Strict (both ends ours), so it
+// takes a mesh (ML-DSA-87) certificate when the deployment has one beside
+// the HTTP listener's; until certificates are reissued it keeps the same
+// one as HTTP.
+func TestGRPCCertFiles(t *testing.T) {
+	dir := t.TempDir()
+	touch := func(name string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	httpCert, httpKey := touch("wotan.pem"), touch("wotan-key.pem")
+	// Nothing beside it: the HTTP listener's own.
+	if c, k, mesh := grpcCertFiles(httpCert, httpKey, "", ""); c != httpCert || k != httpKey || mesh {
+		t.Fatalf("no mesh files: %s %s %v", c, k, mesh)
+	}
+	// Only one of the two: still the HTTP listener's (never half a pair).
+	meshCert := touch("wotan-mesh.pem")
+	if c, k, mesh := grpcCertFiles(httpCert, httpKey, "", ""); c != httpCert || k != httpKey || mesh {
+		t.Fatalf("half a mesh pair was used: %s %s %v", c, k, mesh)
+	}
+	meshKey := touch("wotan-mesh-key.pem")
+	if c, k, mesh := grpcCertFiles(httpCert, httpKey, "", ""); c != meshCert || k != meshKey || !mesh {
+		t.Fatalf("the mesh pair beside the HTTP one was not used: %s %s %v", c, k, mesh)
+	}
+	// Named on the command line: those, whatever lies beside.
+	other, otherKey := touch("other.pem"), touch("other-key.pem")
+	if c, k, _ := grpcCertFiles(httpCert, httpKey, other, otherKey); c != other || k != otherKey {
+		t.Fatalf("the flags were not honoured: %s %s", c, k)
 	}
 }

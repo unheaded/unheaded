@@ -12,3 +12,15 @@ func bare() *tls.Config {
 	ApplyStrict(cfg)
 	return cfg
 }
+
+// (n) pkg/tls's own ApplyOutbound sets a TLS 1.2 floor for clients of other
+// people's servers: third-party, not a finding.
+func ApplyOutbound(cfg *tls.Config) *tls.Config {
+	cfg.MinVersion = tls.VersionTLS12
+	return cfg
+}
+
+// (n) the same floor anywhere else in pkg/tls is ours, and a finding.
+func weakFloor(cfg *tls.Config) {
+	cfg.MinVersion = tls.VersionTLS12
+}

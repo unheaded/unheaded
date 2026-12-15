@@ -14,8 +14,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
-
 	"unheaded/pkg/gungnir"
 )
 
@@ -68,16 +66,12 @@ func sealManifest(t *testing.T, m []byte, runbooksDir string) {
 	if err := os.WriteFile(filepath.Join(runbooksDir, RunbookManifestFile+RunbookSealSuffix), seal, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	pub, ok := key.Public().(*mldsa65.PublicKey)
-	if !ok {
-		t.Fatal("not an ML-DSA-65 key")
-	}
 	keyDir := t.TempDir()
 	if err := os.Chmod(keyDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	pubPath := filepath.Join(keyDir, "runbook-manifest.pub")
-	if err := os.WriteFile(pubPath, pub.Bytes(), 0o444); err != nil {
+	if err := os.WriteFile(pubPath, key.Public().Bytes(), 0o444); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(RunbookManifestKeyEnv, pubPath)

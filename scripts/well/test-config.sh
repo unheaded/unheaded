@@ -8,7 +8,9 @@
 # and that pg_hba lets in exactly what it says:
 #   - the superuser over TLS from the gateway (the host), nowhere else;
 #   - service roles over TLS from the network, never without TLS;
-#   - verify-full works with ca.crt for the names in the certificate.
+#   - verify-full works with ca.crt for the names in the certificate;
+#   - huginn_reader can read the TLS facts huginn reports (cmd/huginn, build
+#     tag wellint; skipped without Go).
 # Its own docker network stands in for `data` (pg_hba's subnet substituted),
 # so it never collides with the running stack. Never touches the real Well.
 #
@@ -22,7 +24,7 @@ SUDO=(); ((EUID == 0)) || SUDO=(sudo -n)
 N="well-config-test-$$" NET="well-config-test-$$"
 SUBNET_PREFIX="172.31.$((RANDOM % 200 + 20))"
 TMP="$(mktemp -d)"
-PW="su-$RANDOM$RANDOM" APW="app-$RANDOM$RANDOM"
+PW="su-$RANDOM$RANDOM" APW="app-$RANDOM$RANDOM" HPW="huginn-$RANDOM$RANDOM"
 cleanup() {
 	"${DOCKER[@]}" stop "$N" >/dev/null 2>&1 || true
 	"${DOCKER[@]}" network rm "$NET" >/dev/null 2>&1 || true
@@ -42,7 +44,7 @@ sed "s/172\.28\.1\./$SUBNET_PREFIX./g" "$R/db/pg_hba.conf" >"$TMP/conf/pg_hba.co
 	--user 70:70 --read-only --tmpfs /var/run/postgresql --tmpfs /tmp \
 	--cap-drop ALL --security-opt no-new-privileges:true \
 	-e POSTGRES_USER=unheaded -e POSTGRES_PASSWORD="$PW" -e POSTGRES_DB=postgres \
-	-e POSTGRES_INITDB_ARGS=--data-checksums -e APP_KANBAN_PASSWORD="$APW" \
+	-e POSTGRES_INITDB_ARGS=--data-checksums -e APP_KANBAN_PASSWORD="$APW" -e HUGINN_READER_PASSWORD="$HPW" \
 	-v "$R/db/migrations:/migrations:ro" -v "$R/db/init.sh:/docker-entrypoint-initdb.d/00-init.sh:ro" \
 	-v "$TMP/conf/postgresql.conf:/etc/postgresql/postgresql.conf:ro" \
 	-v "$TMP/conf/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro" \
@@ -91,6 +93,16 @@ out="$(from_net app_kanban "$APW" unheaded_ops require || true)"
 [[ "$out" == *"permission denied for database"* ]] && pass "app_kanban cannot connect to unheaded_ops (CONNECT grant)" || fail "app_kanban to ops: $out"
 proto="$("${DOCKER[@]}" run --rm --network "$NET" -e PGPASSWORD="$APW" "$IMAGE" psql -X -At "host=$IP user=app_kanban dbname=unheaded_app sslmode=require" -c "SELECT version FROM pg_stat_ssl WHERE pid = pg_backend_pid()" 2>&1)"
 [[ "$proto" == TLSv1.3 ]] && pass "TLS 1.3" || fail "protocol: $proto"
+
+if command -v go >/dev/null; then
+	if (cd "$R" && HUGINN_TEST_DSN="postgres://huginn_reader:$HPW@127.0.0.1:$PORT/unheaded_app?sslmode=require" go test -count=1 -tags wellint ./cmd/huginn -run TestCollectTLS -v) >"$TMP/go.out" 2>&1 && grep -q '^--- PASS: TestCollectTLS' "$TMP/go.out"; then
+		pass "huginn_reader reads the TLS connections and settings"
+	else
+		fail "cmd/huginn TestCollectTLS"; tail -15 "$TMP/go.out" | sed 's/^/    /'
+	fi
+else
+	echo "[SKIP] huginn's TLS facts: no Go"
+fi
 
 if ((fails > 0)); then echo "$fails check(s) failed"; exit 1; fi
 echo "all checks passed"

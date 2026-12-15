@@ -16,7 +16,8 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/test/bufconn"
 
-	"unheaded/pkg/crypto/pqc"
+	"unheaded/pkg/crypto/mlsig"
+	"unheaded/pkg/crypto/mlsig/mlsigtest"
 	"unheaded/pkg/storage/wal"
 	"unheaded/pkg/wotansig"
 	"unheaded/services/wotan/internal/ringbuffer"
@@ -32,10 +33,7 @@ import (
 // repository).
 func testKey(t *testing.T) *wotansig.TopicSigner {
 	t.Helper()
-	_, s, err := pqc.GenerateMLDSAKeyPair(pqc.MLDSA65)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := mlsigtest.NewKey(t)
 	return wotansig.NewTopicSigner(s)
 }
 
@@ -157,7 +155,7 @@ func TestReplication_SignedEntryKeepsItsSignatureAndVerifies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Signed == nil || got.Signed.Sender != "heimdall-01" || got.Signed.Algorithm != wotansig.Algorithm {
+	if got.Signed == nil || got.Signed.Sender != "heimdall-01" || got.Signed.Algorithm != mlsig.MLDSA87.Name() {
 		t.Fatalf("standby copy lost its signature: %+v", got.Signed)
 	}
 	sg := wotansig.Signed{Signature: got.Signed.Signature, PublicKey: got.Signed.PublicKey, Algorithm: got.Signed.Algorithm, SignedAtUnixMs: got.Signed.SignedAtUnixMs}

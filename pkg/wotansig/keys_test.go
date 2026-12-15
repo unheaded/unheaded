@@ -5,36 +5,22 @@ package wotansig
 
 import (
 	"bytes"
-	"crypto/rand"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"unheaded/pkg/crypto/mlsig/mlsigtest"
 )
 
-// writeSeed writes a fresh ML-DSA-65 seed (generated now, never committed)
+// writeSeed writes a fresh ML-DSA-87 key (generated now, never committed)
 // with mode and returns its path and the public key it makes.
 func writeSeed(t *testing.T, mode os.FileMode) (string, []byte) {
 	t.Helper()
-	var seed [mldsa65.SeedSize]byte
-	if _, err := rand.Read(seed[:]); err != nil {
-		t.Fatal(err)
-	}
-	pub, _ := mldsa65.NewKeyFromSeed(&seed)
+	key := mlsigtest.NewKey(t)
 	p := filepath.Join(t.TempDir(), "health-signing.key")
-	if err := os.WriteFile(p, seed[:], 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(p, mode); err != nil {
-		t.Fatal(err)
-	}
-	b, err := pub.MarshalBinary()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return p, b
+	mlsigtest.WriteKey(t, p, key, mode)
+	return p, key.Public().Bytes()
 }
 
 func TestLoadSignerFile_SignsWithTheSeedsKey(t *testing.T) {

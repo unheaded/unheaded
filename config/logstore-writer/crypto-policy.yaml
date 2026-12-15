@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# logstore-writer's crypto policy: the shipped one (config/crypto-policy.yaml)
+# with one dated exception. Its only client is Vector, and the pinned Vector
+# links OpenSSL 3.0, which offers no ML-KEM group at all. Until the date the
+# listener admits X25519 from a client that offers nothing better; every
+# other client still gets a post-quantum group. When the date passes Vector
+# is refused: move to a Vector built on OpenSSL 3.5 or later before then and
+# delete this file and its mount (wiki/Crypto-Policy.md, Exceptions).
+version: 1
+profile: cnsa2
+exceptions:
+  - {what: X25519, link: browser, until: 2027-05-31, reason: "Vector 0.43.1 links OpenSSL 3.0: no hybrid group; ends with a Vector on OpenSSL 3.5"}

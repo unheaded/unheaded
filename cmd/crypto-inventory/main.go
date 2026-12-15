@@ -28,6 +28,7 @@ import (
 	"path/filepath"
 
 	"unheaded/pkg/cmdline"
+	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3 (ADR-159)
 )
 
 const (
@@ -48,6 +49,12 @@ commands:
   collect-host  write one host's read-only crypto facts (--host, --local | --ssh, --out)
   lint          exit 1 on classical-only key exchange not in the shrink-only baseline
                 (--baseline FILE, --update refuses additions, --print, --explain PATH)
+  exceptions    exit 1 when a row below the profile has no entry in
+                compliance/crypto/exceptions.yaml, or an entry is stale
+  rules         write monitoring/prometheus/rules/crypto.yml from the crypto policy
+                (--check: exit 1 when it is out of date)
+  reconcile     compare the TLS links services counted with the inventory
+                (--prom URL, --cbom FILE, --out TEXTFILE); exit 1 on drift
 
 Paths given to --out, --cbom and --baseline are relative to the repository
 root (or absolute inside it); the tool reads and writes nothing outside it.
@@ -62,6 +69,9 @@ var manSpec = cmdline.Spec{
 		{Name: "check", Purpose: "exit 1 when the checked-in CBOM differs from a regeneration"},
 		{Name: "summary", Purpose: "count components by pq-status"},
 		{Name: "collect-host", Purpose: "write one host's read-only crypto facts (--host, --local | --ssh, --out)"},
+		{Name: "exceptions", Purpose: "exit 1 when a row below the profile has no entry in compliance/crypto/exceptions.yaml, or an entry is stale"},
+		{Name: "rules", Purpose: "write the alert rules from the crypto policy (--check: exit 1 when they are out of date)"},
+		{Name: "reconcile", Purpose: "compare the TLS links services counted with the inventory (--prom URL, --cbom FILE, --out TEXTFILE)"},
 		{Name: "lint", Purpose: "exit 1 on classical-only key exchange not in the shrink-only baseline (--baseline FILE, --update refuses additions, --print, --explain PATH)"},
 	},
 	Details: "Exit codes: 0 ok, 1 finding, 2 usage or error.",
@@ -94,6 +104,25 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		return cmdCheck(*root, *cbom, stdout, stderr)
+	case "exceptions":
+		if fs.Parse(rest) != nil || fs.NArg() != 0 {
+			return 2
+		}
+		return cmdExceptions(*root, stdout, stderr)
+	case "rules":
+		check := fs.Bool("check", false, "write nothing; exit 1 when the file differs")
+		if fs.Parse(rest) != nil || fs.NArg() != 0 {
+			return 2
+		}
+		return cmdRules(*root, *check, stdout, stderr)
+	case "reconcile":
+		cbom := fs.String("cbom", defaultCBOM, "the inventory to compare with, as a file path")
+		prom := fs.String("prom", "http://127.0.0.1:8428", "`URL` of a Prometheus-compatible server that has the services' series")
+		out := fs.String("out", "", "textfile for huginn; none when empty")
+		if fs.Parse(rest) != nil || fs.NArg() != 0 {
+			return 2
+		}
+		return cmdReconcile(*cbom, *prom, *out, stdout, stderr)
 	case "summary":
 		if fs.Parse(rest) != nil || fs.NArg() != 0 {
 			return 2

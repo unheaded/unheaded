@@ -6,7 +6,7 @@ package auth
 import (
 	"context"
 	"crypto/hmac"
-	"crypto/sha256"
+	"crypto/sha512"
 	"fmt"
 	"net/http"
 	"os"
@@ -215,8 +215,9 @@ func loadKeysFromFile(path string) ([]string, error) {
 	return keys, nil
 }
 
-// hashKey returns the SHA-256 hash of a key.
+// hashKey returns the SHA-384 hash of a key of the plain list. It is held in
+// memory and stored nowhere.
 func hashKey(key string) []byte {
-	h := sha256.Sum256([]byte(key))
+	h := sha512.Sum384([]byte(key))
 	return h[:]
 }

@@ -17,7 +17,7 @@ import (
 )
 
 // FND-020: replication keeps signatures. Wotan persists a signed topic
-// message with its ML-DSA-65 signature (store.Message.Signed), the WAL
+// message with its ML-DSA signature (store.Message.Signed), the WAL
 // record streamed to a standby is that encoding, and the standby verifies
 // the signature it finds inside against its own trusted keys (the same
 // signing policy the primary enforces at publish) before the entry is

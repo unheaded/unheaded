@@ -16,7 +16,7 @@ cmd/alert-policy/main.go 4
 cmd/alert-policy/main_test.go 1
 cmd/alert-policy/runbooks.go 1
 cmd/alert-policy/well.go 1
-cmd/cert-gen/main.go 5
+cmd/cert-gen/main.go 2
 cmd/chaos-controller/packetcmd.go 2
 cmd/compliance-evidence/ansible.go 2
 cmd/compliance-evidence/findings.go 1
@@ -97,6 +97,7 @@ cmd/unheaded-baseline/main.go 2
 cmd/unheaded-baseline/wotan.go 1
 cmd/unheaded-cli/cmd/generate.go 1
 cmd/unheaded-cli/cmd/root.go 1
+cmd/unheaded-crypto-facts/commands.go 1
 cmd/unheaded-daemon/lxd_rest.go 2
 cmd/unheaded-daemon/main.go 2
 cmd/unheaded-keygen/main.go 2

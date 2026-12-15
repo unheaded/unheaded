@@ -9,7 +9,8 @@
 #      table belongs to well_app_owner; app_kanban and app_zhen cannot read
 #      it;
 #   2. app_auth (a real TCP login) inserts a key record;
-#   3. CHECKs: a hash that is not 64 hex, a prefix without uhk_, an unknown
+#   3. CHECKs: a hash that is neither 64 hex (SHA-256, keys made before
+#      072) nor sha384: and 96 hex, a prefix without uhk_, an unknown
 #      role (viewer), an owner with a space, expiry before creation or more
 #      than 366 days after it; a duplicate hash;
 #   4. only revoked_at and last_used_at change: app_auth has no grant on
@@ -103,6 +104,12 @@ ok "app_auth INSERT a key" au "$(key 1)"
 is "app_auth reads it back" 1 "$(au "SELECT count(*) FROM api_keys WHERE key_hash = '$(hex 1)'")"
 
 # 3. CHECKs and uniqueness.
+hex384() { printf 'sha384:%096x' "$1"; }
+ok "a SHA-384 hash" au "$(key 20 service ci "now() + interval '1 day'" uhk_aaaa0020 "$(hex384 20)")"
+refused "the same SHA-384 hash again" au "$(key 21 service ci "now() + interval '1 day'" uhk_aaaa0021 "$(hex384 20)")"
+refused "a SHA-384 hash one digit short" au "$(key 22 service ci "now() + interval '1 day'" uhk_aaaa0022 "$(hex384 22 | cut -c1-102)")"
+refused "a SHA-384 hash without its name" au "$(key 23 service ci "now() + interval '1 day'" uhk_aaaa0023 "$(printf '%096x' 23)")"
+refused "a SHA-256 hash named sha384" au "$(key 24 service ci "now() + interval '1 day'" uhk_aaaa0024 "sha384:$(hex 24)")"
 refused "hash not 64 hex" au "$(key 2 service ci "now() + interval '1 day'" uhk_aaaa0002 XYZ)"
 refused "prefix without uhk_" au "$(key 3 service ci "now() + interval '1 day'" abc_aaaa0003)"
 refused "role viewer" au "$(key 4 viewer)"

@@ -25,6 +25,7 @@ import (
 
 	"unheaded/pkg/httputil"
 	"unheaded/pkg/metrics/prom"
+	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3 (ADR-159)
 )
 
 // SophiaGateway integrates the AI stack with Unheaded's infrastructure

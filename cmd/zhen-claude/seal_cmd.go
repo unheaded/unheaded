@@ -15,13 +15,13 @@ import (
 )
 
 // runSealCmd is `zhen-claude seal-runbooks`: a person's act after reading a
-// runbook change. It seals runbooks/MANIFEST.sha256 with the ML-DSA-65 seed in
-// -key (unheaded-keygen -algo mldsa65 runbook-manifest), so live runs of what
+// runbook change. It seals runbooks/MANIFEST.sha256 with the ML-DSA private key in
+// -key (unheaded-keygen -algo mldsa87 runbook-manifest), so live runs of what
 // the manifest lists can start again (pkg/champion/runbookseal.go).
 func runSealCmd(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("zhen-claude seal-runbooks", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	key := fs.String("key", "", "the ML-DSA-65 seed file (0600)")
+	key := fs.String("key", "", "the ML-DSA private key file (0600)")
 	root := fs.String("project-root", ".", "the root holding runbooks/")
 	if err := fs.Parse(args); err != nil {
 		return 2

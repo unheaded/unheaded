@@ -1,17 +1,17 @@
-.TH UNHEADED\-KEYGEN 1 "2026-10-29" "unheaded 6b26b19a" "Unheaded Kingdom"
+.TH UNHEADED\-KEYGEN 1 "2026-12-14" "unheaded 42f05ae14" "Unheaded Kingdom"
 .SH NAME
-unheaded\-keygen \- Create, rotate and retire service identity keys (Ed25519) and ML\-DSA\-65 signing keys.
+unheaded\-keygen \- Create, rotate and retire service identity keys (Ed25519) and ML\-DSA signing keys.
 .SH SYNOPSIS
 .B unheaded\-keygen
 [\fIOPTION\fR]...
 SERVICE
 .SH DESCRIPTION
-Create, rotate and retire service identity keys (Ed25519) and ML\-DSA\-65 signing keys.
-SERVICE is the service's auth identity (the name it passes to auth.LoadServiceAuthConfig). An mldsa65 NAME is the key's file name (heimdall\-drift, akira\-health).
+Create, rotate and retire service identity keys (Ed25519) and ML\-DSA signing keys.
+SERVICE is the service's auth identity (the name it passes to auth.LoadServiceAuthConfig). An mldsa87 or mldsa65 NAME is the key's file name (heimdall\-drift, akira\-health).
 .SH OPTIONS
 .TP
 .B \-\-algo \fISTRING\fR
-ed25519 (service identity key) or mldsa65 (ML\-DSA\-65 signing key: drift, signed topics) (default ed25519)
+ed25519 (service identity key), mldsa87 (ML\-DSA\-87 signing key: drift, signed topics) or mldsa65 (the older kind, accepted until the crypto policy's date) (default ed25519)
 .TP
 .B \-\-dir \fISTRING\fR
 directory for <service>.key and <service>.pub (default /etc/unheaded/keys)
@@ -44,8 +44,8 @@ unheaded\-keygen [\-dir D] [\-trust\-dir T] [\-owner U] SERVICE    create a key 
 unheaded\-keygen \-rotate [\-owner U] SERVICE                    new key, old public half kept
 unheaded\-keygen \-retire KID SERVICE                           drop a rotated\-out public key
 unheaded\-keygen \-print\-kid SERVICE                            print the current key id
-unheaded\-keygen \-algo mldsa65 [\-dir D] [\-owner U] NAME        ML\-DSA\-65 signing key
-unheaded\-keygen \-algo mldsa65 \-print\-kid NAME                 print its key id and public key
+unheaded\-keygen \-algo mldsa87 [\-dir D] [\-owner U] NAME        ML\-DSA\-87 signing key
+unheaded\-keygen \-algo mldsa87 \-print\-kid NAME                 print its key id and public key
 .EE
 .SH SEE ALSO
 .BR unheaded (1)

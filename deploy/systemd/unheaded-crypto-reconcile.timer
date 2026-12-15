@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Runs unheaded-crypto-reconcile.service once a day (ADR-160, S-CNSA-NOW
+# Phase 9).
+
+[Unit]
+Description=Live TLS links against the crypto inventory, once a day (ADR-160)
+
+[Timer]
+OnCalendar=*-*-* 07:40:00 UTC
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

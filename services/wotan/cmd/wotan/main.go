@@ -24,7 +24,6 @@ import (
 	"github.com/rs/zerolog/log"
 	"golang.org/x/time/rate"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/keepalive"
@@ -33,6 +32,7 @@ import (
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/httputil"
 	"unheaded/pkg/metrics/prom"
+	pqtls "unheaded/pkg/tls"
 	"unheaded/services/wotan/internal/api"
 	"unheaded/services/wotan/internal/cluster"
 	grpcservice "unheaded/services/wotan/internal/grpc"
@@ -71,6 +71,10 @@ type Config struct {
 	EnableTLS   bool
 	TLSCertFile string
 	TLSKeyFile  string
+	// The gRPC listener's own pair (ADR-159: a mesh, ML-DSA-87 certificate).
+	// Empty: see grpcCertFiles.
+	GRPCTLSCertFile string
+	GRPCTLSKeyFile  string
 
 	// Logging
 	LogLevel  string
@@ -281,7 +285,14 @@ func main() {
 			log.Fatal().Msg("TLS enabled but cert/key files not provided")
 		}
 
-		httpServer.TLSConfig = httpTLSConfig() // ADR-105 Preferred: hybrid first
+		// The certificate goes into the config: pkg/tls makes the listener
+		// (ADR-159: the Browser profile, a 1024 group for a client that can).
+		cert, err := tls.LoadX509KeyPair(config.TLSCertFile, config.TLSKeyFile)
+		if err != nil {
+			log.Fatal().Err(err).Msg("TLS certificate")
+		}
+		httpServer.TLSConfig = httpTLSConfig()
+		httpServer.TLSConfig.Certificates = []tls.Certificate{cert}
 	}
 
 	// Start HTTP server
@@ -293,7 +304,7 @@ func main() {
 
 		var err error
 		if config.EnableTLS {
-			err = httpServer.ListenAndServeTLS(config.TLSCertFile, config.TLSKeyFile)
+			err = pqtls.ListenAndServe(httpServer)
 		} else {
 			err = httpServer.ListenAndServe()
 		}
@@ -352,12 +363,14 @@ func main() {
 
 	var grpcServer *grpc.Server
 	if config.EnableTLS {
-		cert, err := tls.LoadX509KeyPair(config.TLSCertFile, config.TLSKeyFile)
+		certFile, keyFile, mesh := grpcCertFiles(config.TLSCertFile, config.TLSKeyFile, config.GRPCTLSCertFile, config.GRPCTLSKeyFile)
+		cert, err := tls.LoadX509KeyPair(certFile, keyFile)
 		if err != nil {
-			log.Fatal().Err(err).Msg("failed_to_load_tls_credentials")
+			log.Fatal().Err(err).Str("cert", certFile).Msg("failed_to_load_tls_credentials")
 		}
-		// ADR-105 Strict: TLS 1.3, hybrid ML-KEM groups only.
-		grpcOpts = append(grpcOpts, grpc.Creds(credentials.NewTLS(grpcTLSConfig(cert))))
+		log.Info().Str("cert", certFile).Bool("mesh_pair_beside_http", mesh).Msg("grpc_tls_certificate")
+		// Strict (ADR-159): TLS 1.3, the ML-KEM-1024 groups, AES-256.
+		grpcOpts = append(grpcOpts, grpc.Creds(pqtls.ServerTLSConfigToCredentials(grpcTLSConfig(cert))))
 	}
 	grpcServer = grpc.NewServer(grpcOpts...)
 
@@ -496,6 +509,8 @@ func parseFlags(fs *flag.FlagSet, args []string) Config {
 	fs.BoolVar(&config.EnableTLS, "enable-tls", false, "Enable TLS 1.3")
 	fs.StringVar(&config.TLSCertFile, "tls-cert", "", "TLS certificate file")
 	fs.StringVar(&config.TLSKeyFile, "tls-key", "", "TLS key file")
+	fs.StringVar(&config.GRPCTLSCertFile, "grpc-tls-cert", "", "the gRPC listener's certificate (default: <tls-cert>'s -mesh.pem twin if present, else --tls-cert)")
+	fs.StringVar(&config.GRPCTLSKeyFile, "grpc-tls-key", "", "the gRPC listener's key (default: the -mesh-key.pem twin if present, else --tls-key)")
 
 	// Logging flags
 	fs.StringVar(&config.LogLevel, "log-level", "info", "Log level (debug, info, warn, error)")

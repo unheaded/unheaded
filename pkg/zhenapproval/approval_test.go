@@ -12,23 +12,22 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"unheaded/pkg/crypto/mlsig"
+	"unheaded/pkg/crypto/mlsig/mlsigtest"
 
 	"unheaded/pkg/gungnir"
 )
 
 var now = time.Date(2026, 11, 24, 9, 0, 0, 0, time.UTC)
 
-func keypair(t testing.TB, b byte) (*gungnir.Signer, *mldsa65.PublicKey) {
+func keypair(t testing.TB, b byte) (*gungnir.Signer, *mlsig.PublicKey) {
 	t.Helper()
-	var seed [mldsa65.SeedSize]byte
-	seed[0] = b
-	pub, priv := mldsa65.NewKeyFromSeed(&seed)
+	priv := mlsigtest.SeedKey(t, b)
 	s, err := gungnir.NewSignerWithID(priv)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return s, pub
+	return s, priv.Public()
 }
 
 func mustSign(t testing.TB, s *gungnir.Signer, a Approval) []byte {

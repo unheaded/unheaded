@@ -158,11 +158,7 @@ func serveWire(ctx context.Context, o wireOptions, ready chan<- string) error {
 	}
 	errc := make(chan error, 1)
 	go func() {
-		if srv.TLSConfig != nil {
-			errc <- srv.ServeTLS(ln, "", "")
-			return
-		}
-		errc <- srv.Serve(ln)
+		errc <- utls.Serve(srv, ln) // TLS through pkg/tls's listener when srv has a TLSConfig
 	}()
 	select {
 	case err := <-errc:

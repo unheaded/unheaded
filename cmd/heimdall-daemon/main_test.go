@@ -15,7 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"unheaded/pkg/crypto/mlsig"
+	"unheaded/pkg/crypto/mlsig/mlsigtest"
 
 	"unheaded/pkg/enkrateia"
 	"unheaded/pkg/gungnir"
@@ -186,19 +187,13 @@ spec:
       sha256: "00"
 `
 
-// keyPair writes a 0600 seed file and returns its path and public key.
-func keyPair(t *testing.T, dir string, b byte) (string, *mldsa65.PublicKey) {
+// keyPair writes a 0600 key file and returns its path and public key.
+func keyPair(t *testing.T, dir string, b byte) (string, *mlsig.PublicKey) {
 	t.Helper()
-	var seed [mldsa65.SeedSize]byte
-	for i := range seed {
-		seed[i] = b
-	}
-	pub, _ := mldsa65.NewKeyFromSeed(&seed)
+	key := mlsigtest.SeedKey(t, b)
 	path := filepath.Join(dir, "seed")
-	if err := os.WriteFile(path, seed[:], 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path, pub
+	mlsigtest.WriteKey(t, path, key, 0o600)
+	return path, key.Public()
 }
 
 func TestLoadManifest_Seal(t *testing.T) {

@@ -60,8 +60,8 @@ func TestHandshakeStrictNegotiatesHybrid(t *testing.T) {
 		t.Fatalf("Handshake: %v", err)
 	}
 	RequireHybrid(t, cs)
-	if cs.CurveID != tls.X25519MLKEM768 {
-		t.Errorf("group = %v, want X25519MLKEM768", cs.CurveID)
+	if cs.CurveID != tls.SecP384r1MLKEM1024 {
+		t.Errorf("group = %v, want SecP384r1MLKEM1024", cs.CurveID)
 	}
 }
 

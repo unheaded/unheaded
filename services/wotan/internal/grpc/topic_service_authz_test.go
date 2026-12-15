@@ -11,7 +11,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"unheaded/pkg/auth"
-	"unheaded/pkg/crypto/pqc"
+	"unheaded/pkg/crypto/mlsig/mlsigtest"
 	"unheaded/services/wotan/internal/member"
 	"unheaded/services/wotan/internal/room"
 	"unheaded/services/wotan/internal/signing"
@@ -115,10 +115,7 @@ func TestPublishTopic_NoAllowlistKeepsPriorBehaviour(t *testing.T) {
 // operator trusts. Before, the verifier took the key from the request, so
 // this was accepted.
 func TestPublishTopic_SelfSignedConfigRefused(t *testing.T) {
-	_, signer, err := pqc.GenerateMLDSAKeyPair(pqc.MLDSA65)
-	if err != nil {
-		t.Fatal(err)
-	}
+	signer := mlsigtest.NewKey(t)
 	ts := signing.NewTopicSigner(signer)
 	// No sender_id and no display_name: Wotan authorizes the publisher as
 	// "service", and since ADR-105 the signature covers that name.
@@ -134,11 +131,8 @@ func TestPublishTopic_SelfSignedConfigRefused(t *testing.T) {
 	if _, err := productionTopicService().PublishTopic(context.Background(), req); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("config.* publish with no trusted keys: %v, want PermissionDenied", err)
 	}
-	_, operator, err := pqc.GenerateMLDSAKeyPair(pqc.MLDSA65)
-	if err != nil {
-		t.Fatal(err)
-	}
-	other := NewTopicService(room.NewManager(100), member.NewManager(), wotan.NewWotan(), operator.PublicKey())
+	operator := mlsigtest.NewKey(t)
+	other := NewTopicService(room.NewManager(100), member.NewManager(), wotan.NewWotan(), operator.Public().Bytes())
 	if _, err := other.PublishTopic(context.Background(), req); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("self-signed config.* publish to a Wotan trusting another key: %v, want PermissionDenied", err)
 	}
@@ -158,13 +152,10 @@ func TestPublishTopic_SelfSignedConfigRefused(t *testing.T) {
 // refused because its sender is not approved yet does not burn the
 // signature, and a refused publish leaves no room behind.
 func TestPublishTopic_RefusedSignedPublishCanBeRetried(t *testing.T) {
-	_, signer, err := pqc.GenerateMLDSAKeyPair(pqc.MLDSA65)
-	if err != nil {
-		t.Fatal(err)
-	}
+	signer := mlsigtest.NewKey(t)
 	members := member.NewManager()
 	rooms := room.NewManager(100)
-	svc := NewTopicService(rooms, members, wotan.NewWotan(), signer.PublicKey())
+	svc := NewTopicService(rooms, members, wotan.NewWotan(), signer.Public().Bytes())
 	pending, _ := members.RequestJoin("config.kingdom", "operator", "", time.Hour)
 
 	sg, err := signing.NewTopicSigner(signer).Sign("config.kingdom", pending.ID.String(), []byte(`{"v":1}`))

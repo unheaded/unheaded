@@ -1586,6 +1586,24 @@ sources:
     canary: "none: excluded"
     owner: architect
     status: "excluded:unit file only; not installed on any host until S-SEE-AND-SURVIVE Phase 14 (HostStateStale watches its output)"
+  - id: unit/unheaded-crypto-facts
+    host: west
+    kind: journal-unit
+    match: unheaded-crypto-facts.service
+    retention: operational
+    max_silence: n/a
+    canary: "none: excluded"
+    owner: architect
+    status: "excluded:unit file only; not installed on any host until S-CNSA-NOW Phase 12 (CryptoFactsStale watches its output)"
+  - id: unit/unheaded-crypto-reconcile
+    host: west
+    kind: journal-unit
+    match: unheaded-crypto-reconcile.service
+    retention: operational
+    max_silence: n/a
+    canary: "none: excluded"
+    owner: architect
+    status: "excluded:unit file only; not installed on any host until S-CNSA-NOW Phase 12 (then daily; UnitFailed watches it)"
   - id: unit/unheaded-boot-event
     host: west
     kind: journal-unit

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2024-2026 Stevie Bellis. All rights reserved.
 
-// Package wotansig signs and verifies Wotan topic messages with ML-DSA-65
-// (ADR-043 hard condition #2, ADR-105 signed drift events).
+// Package wotansig signs and verifies Wotan topic messages with ML-DSA
+// (ML-DSA-87 for new keys; ML-DSA-65 until the crypto policy's
+// accept_mldsa65_until, ADR-159) (ADR-043 hard condition #2, ADR-105 signed drift events).
 //
 // It is the importable half of services/wotan/internal/signing: publishers
 // (wotan-client, Heimdall) sign with TopicSigner, and any subscriber can
@@ -29,25 +30,26 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
-
-	"unheaded/pkg/crypto/pqc"
+	"unheaded/pkg/crypto/mlsig"
+	"unheaded/pkg/cryptopolicy"
 )
-
-// Algorithm is the only signature algorithm accepted (no agility).
-const Algorithm = "ml-dsa-65"
 
 // Domain is the canonical form's domain-separation prefix.
 const Domain = "wotan/topic-sig/v2"
+
+// sigContext is the FIPS 204 context string: empty, as it always was. The
+// domain is inside the signed digest instead (Canonicalize).
+const sigContext = ""
 
 // The error texts are the ones services/wotan/internal/signing always used:
 // Wotan returns them to publishers.
 var (
 	ErrInvalidSignature = errors.New("signing: signature verification failed")
-	ErrWrongAlgorithm   = errors.New("signing: only ml-dsa-65 accepted (no algorithm agility)")
+	ErrWrongAlgorithm   = errors.New("signing: the algorithm must be the signing key's own: ml-dsa-87, or ml-dsa-65 for an older key")
 	ErrNoTrustedKeys    = errors.New("signing: no trusted signing keys configured (topics.signing_keys)")
 	ErrUntrustedKey     = errors.New("signing: public key is not a trusted signing key")
 	// ErrNoSigner refuses to sign without a key.
@@ -79,22 +81,21 @@ func Canonicalize(topic, senderID string, signedAtMs int64, payload []byte) []by
 	return h.Sum(nil)
 }
 
-// TopicSigner signs Wotan topic messages with one ML-DSA-65 key. It is safe
+// TopicSigner signs Wotan topic messages with one ML-DSA key. It is safe
 // for concurrent use.
 type TopicSigner struct {
-	signer *pqc.MLDSASigner
+	priv   *mlsig.PrivateKey
 	pubKey []byte
 }
 
-// NewTopicSigner wraps an ML-DSA-65 signer (pqc.GenerateMLDSAKeyPair, or
-// pqc.NewMLDSASignerFromPrivateKey for a key loaded from a seed file). It
-// returns nil for a nil signer; signing with a signer of another parameter
-// set fails with ErrWrongAlgorithm.
-func NewTopicSigner(signer *pqc.MLDSASigner) *TopicSigner {
-	if signer == nil {
+// NewTopicSigner signs with priv (LoadSignerFile reads one from a file). It
+// returns nil for a nil key.
+func NewTopicSigner(priv *mlsig.PrivateKey) *TopicSigner {
+	if priv == nil {
 		return nil
 	}
-	return &TopicSigner{signer: signer, pubKey: bytes.Clone(signer.PublicKey())}
+	mlsig.NoteKey(priv, mlsig.PurposeTopic)
+	return &TopicSigner{priv: priv, pubKey: priv.Public().Bytes()}
 }
 
 // PublicKey returns a copy of the signer's packed public key, or nil.
@@ -112,25 +113,32 @@ func (ts *TopicSigner) Sign(topic, senderID string, payload []byte) (Signed, err
 
 // SignAt signs a topic message as of at.
 func (ts *TopicSigner) SignAt(topic, senderID string, payload []byte, at time.Time) (Signed, error) {
-	if ts == nil || ts.signer == nil {
+	if ts == nil || ts.priv == nil {
 		return Signed{}, ErrNoSigner
 	}
-	if ts.signer.ParameterSetID() != pqc.MLDSA65 {
-		return Signed{}, ErrWrongAlgorithm
-	}
 	ms := at.UnixMilli()
-	sig, err := ts.signer.Sign(Canonicalize(topic, senderID, ms, payload))
+	sig, err := mlsig.Sign(ts.priv, mlsig.PurposeTopic, Canonicalize(topic, senderID, ms, payload), sigContext)
 	if err != nil {
 		return Signed{}, err
 	}
-	return Signed{Signature: sig, PublicKey: bytes.Clone(ts.pubKey), Algorithm: Algorithm, SignedAtUnixMs: ms}, nil
+	return Signed{Signature: sig, PublicKey: bytes.Clone(ts.pubKey), Algorithm: ts.priv.Set().Name(), SignedAtUnixMs: ms}, nil
 }
 
-// CheckKey is the cheap part of verification: the algorithm is ML-DSA-65
-// and the attached public key is one of trusted. With no trusted keys every
+// CheckKey is the cheap part of verification: the algorithm is one used
+// here, the attached public key is one of trusted, and it is a key of that
+// algorithm. With no trusted keys every
 // signature is refused (fail closed).
 func CheckKey(sg Signed, trusted [][]byte) error {
-	if sg.Algorithm != Algorithm {
+	err := checkKey(sg, trusted)
+	if err != nil {
+		mlsig.CountRefused(mlsig.PurposeTopic)
+	}
+	return err
+}
+
+func checkKey(sg Signed, trusted [][]byte) error {
+	set, ok := mlsig.ByName(sg.Algorithm)
+	if !ok {
 		return ErrWrongAlgorithm
 	}
 	if len(trusted) == 0 {
@@ -139,30 +147,40 @@ func CheckKey(sg Signed, trusted [][]byte) error {
 	if len(sg.PublicKey) == 0 || !slices.ContainsFunc(trusted, func(k []byte) bool { return bytes.Equal(k, sg.PublicKey) }) {
 		return ErrUntrustedKey
 	}
+	if len(sg.PublicKey) != set.PublicKeySize() {
+		return ErrWrongAlgorithm
+	}
 	return nil
 }
 
-// VerifySignature checks only the ML-DSA-65 signature over the canonical
-// form, with the attached public key. Call CheckKey first: on its own this
-// proves only that the sender holds some key.
+// VerifySignature checks only the signature over the canonical form, with
+// the attached public key, and that the crypto policy accepts the key's
+// parameter set today (an ML-DSA-65 one ends: mlsig.ErrPolicy). Call CheckKey
+// first: on its own this proves only that the sender holds some key.
 func VerifySignature(topic, senderID string, payload []byte, sg Signed) error {
-	v, err := pqc.NewMLDSAVerifier(pqc.MLDSA65)
-	if err != nil {
-		return err
+	return verifySignatureAt(topic, senderID, payload, sg, nil, time.Now())
+}
+
+func verifySignatureAt(topic, senderID string, payload []byte, sg Signed, policy *cryptopolicy.Policy, now time.Time) error {
+	err := mlsig.VerifyPacked(sg.Algorithm, sg.PublicKey, mlsig.PurposeTopic, Canonicalize(topic, senderID, sg.SignedAtUnixMs, payload), sigContext, sg.Signature, policy, now)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, mlsig.ErrPolicy):
+		return fmt.Errorf("signing: %w", err)
+	case errors.Is(err, mlsig.ErrAlgorithm):
+		return ErrWrongAlgorithm
 	}
-	ok, err := v.Verify(Canonicalize(topic, senderID, sg.SignedAtUnixMs, payload), sg.Signature, sg.PublicKey)
-	if err != nil || !ok {
-		// A malformed signature or key is a failed verification, not an
-		// internal error: the bytes came from the network.
-		return ErrInvalidSignature
-	}
-	return nil
+	// A malformed signature or key is a failed verification, not an
+	// internal error: the bytes came from the network.
+	return ErrInvalidSignature
 }
 
 // VerifyEvent checks a delivered (or about to be published) topic message:
-// ML-DSA-65, signed by one of trusted, over exactly this topic, sender,
-// signing time and payload. It keeps no state and reads no clock: replay
-// and freshness are Wotan's checks at publish time.
+// signed by one of trusted, over exactly this topic, sender, signing time
+// and payload. It keeps no state and judges no message's age: replay and
+// freshness are Wotan's checks at publish time. The clock is read only for
+// the crypto policy's date on ML-DSA-65.
 func VerifyEvent(topic, senderID string, payload []byte, sg Signed, trusted [][]byte) error {
 	if err := CheckKey(sg, trusted); err != nil {
 		return err
@@ -170,12 +188,9 @@ func VerifyEvent(topic, senderID string, payload []byte, sg Signed, trusted [][]
 	return VerifySignature(topic, senderID, payload, sg)
 }
 
-// ValidPublicKey reports whether b is a packed ML-DSA-65 public key, for
-// checking configured trusted keys before they are relied on.
+// ValidPublicKey reports whether b is a packed ML-DSA-87 or ML-DSA-65 public
+// key, for checking configured trusted keys before they are relied on.
 func ValidPublicKey(b []byte) bool {
-	if len(b) != mldsa65.PublicKeySize {
-		return false
-	}
-	var pk mldsa65.PublicKey
-	return pk.UnmarshalBinary(b) == nil
+	_, err := mlsig.ParsePublicKey(b)
+	return err == nil
 }
