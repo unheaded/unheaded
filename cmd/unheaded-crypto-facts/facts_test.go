@@ -309,6 +309,21 @@ func TestNoLinkLeadsOut(t *testing.T) {
 		}
 	}
 
+	// A directory that became a link since it was listed, even to another one
+	// inside, is not walked.
+	if err := os.Mkdir(filepath.Join(dir, "real"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("real", filepath.Join(dir, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readDir(root, "real"); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := readDir(root, "linked"); err == nil {
+		t.Errorf("walked a link: %v", l)
+	}
+
 	// And under a race: the subdirectory is swapped for a link over and over.
 	race := t.TempDir()
 	stop, done := make(chan struct{}), make(chan struct{})
