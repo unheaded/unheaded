@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
+	"unheaded/pkg/httputil"
 	"unheaded/services/wotan/internal/logger"
 	"unheaded/services/wotan/internal/metrics"
 )
@@ -176,10 +177,12 @@ func metricsHandler(route func(*http.Request) string, next http.Handler) http.Ha
 		duration := time.Since(start)
 		m := metrics.Get()
 		if m != nil {
-			path := route(r)
-			m.RecordHTTPRequest(r.Method, path, wrapped.statusCode, duration)
-			m.HTTPRequestSize.WithLabelValues(r.Method, path).Observe(float64(r.ContentLength))
-			m.HTTPResponseSize.WithLabelValues(r.Method, path).Observe(float64(wrapped.size))
+			// The caller's method is any word it likes: a fixed set, or each
+			// is thirty series kept for ever.
+			method, path := httputil.BoundedMethod(r.Method), route(r)
+			m.RecordHTTPRequest(method, path, wrapped.statusCode, duration)
+			m.HTTPRequestSize.WithLabelValues(method, path).Observe(float64(r.ContentLength))
+			m.HTTPResponseSize.WithLabelValues(method, path).Observe(float64(wrapped.size))
 		}
 	})
 }

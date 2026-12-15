@@ -37,7 +37,7 @@ groups:
           urgency: none
         annotations:
           summary: "Nothing says when the repository last reached its mirror"
-          description: "GitMirrorLate cannot fire. GIT_MIRROR_METRICS is not in ~/.config/unheaded/git-mirror.env, the account may not write there, or no push has succeeded since: deploy/systemd/user/unheaded-git-mirror.service says how"
+          description: "GitMirrorLate cannot fire. If HuginnDown fires too, that is why. Else GIT_MIRROR_METRICS is not in ~/.config/unheaded/git-mirror.env, the account may not write there, or no push has succeeded since: deploy/systemd/user/unheaded-git-mirror.service says how"
           runbook_url: "runbooks/observe/unit-restart.yaml"
 
   - name: store-backups

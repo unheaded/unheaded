@@ -648,11 +648,16 @@ func TestMetricsFor_LabelsByPatternNotRawPath(t *testing.T) {
 	for _, p := range []string{"/api/v1/topics/zz-card-a/publish", "/api/v1/topics/zz-card-b/publish", "/zz-card-nowhere"} {
 		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, p, nil))
 	}
+	// The method is the caller's word too.
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("ZZ-CARD-VERB", "/api/v1/topics/x/publish", nil))
 	rec := httptest.NewRecorder()
 	pkgmetrics.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 	out := rec.Body.String()
 	if strings.Contains(out, "zz-card") {
 		t.Errorf("raw path leaked into a label:\n%s", grep(out, "zz-card"))
+	}
+	if strings.Contains(out, "ZZ-CARD") || !strings.Contains(out, `method="OTHER"`) {
+		t.Errorf("a made-up method as a label:\n%s", grep(out, "ZZ-CARD"))
 	}
 	for _, want := range []string{`path="/api/v1/topics/"`, `path="unmatched"`} {
 		if !strings.Contains(out, want) {

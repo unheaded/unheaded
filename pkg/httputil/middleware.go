@@ -82,13 +82,16 @@ func (m *ServiceMetrics) Instrument(mux *http.ServeMux, next http.Handler) http.
 
 		next.ServeHTTP(rec, r)
 
-		method := boundedMethod(r.Method)
+		method := BoundedMethod(r.Method)
 		m.RequestsTotal.WithLabelValues(method, path, strconv.Itoa(rec.status)).Inc()
 		m.RequestDuration.WithLabelValues(method, path).Observe(time.Since(start).Seconds())
 	})
 }
 
-func boundedMethod(m string) string {
+// BoundedMethod is the method as a metric label: one of HTTP's own, or OTHER.
+// The word on the wire is the caller's to choose, before any authentication,
+// and a label for each would be series kept for ever.
+func BoundedMethod(m string) string {
 	switch m {
 	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut,
 		http.MethodPatch, http.MethodDelete, http.MethodOptions:

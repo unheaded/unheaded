@@ -94,22 +94,23 @@ func TestPatchGroup(t *testing.T) {
 		t.Fatalf("replace: %+v %v", p, err)
 	}
 	// Without a path: the group's attributes as an object.
-	p, err = ParseGroupPatch([]byte(`{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","value":{"schemas":["x"],"externalId":"g","displayName":"G","members":[{"value":"1"}]}},{"op":"add","value":{"id":"g","members":[{"value":"2"}]}}]}`))
-	if err != nil || strings.Join(p.Named, ",") != "g,g" || p.Replace == nil || strings.Join(*p.Replace, ",") != "1" || strings.Join(p.Add, ",") != "2" {
+	p, err = ParseGroupPatch([]byte(`{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","value":{"schemas":["x"],"externalId":"g","displayName":"G"}},{"op":"add","value":{"id":"g","members":[{"value":"2"}]}},{"op":"replace","path":"displayName","value":"H"}]}`))
+	if err != nil || strings.Join(p.Named, ",") != "g,g" || p.Replace != nil || strings.Join(p.Add, ",") != "2" {
 		t.Fatalf("without a path: %+v %v", p, err)
 	}
 	for name, body := range map[string]string{
-		"an object with roles":       `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","value":{"roles":["admin"]}}]}`,
-		"an object with a key twice": `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","value":{"externalId":"g","externalId":"h"}}]}`,
-		"remove without a path":      `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"remove","value":{"members":[{"value":"1"}]}}]}`,
-		"no value":                   `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace"}]}`,
-		"1001 operations":            `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[` + strings.Repeat(`{"op":"add","path":"members","value":[{"value":"1"}]},`, 1000) + `{"op":"add","path":"members","value":[{"value":"1"}]}]}`,
-		"1001 members in a replace":  `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","value":{"members":[` + strings.Repeat(`{"value":"1"},`, 999) + `{"value":"1"}]}},{"op":"add","path":"members","value":[{"value":"1"}]}]}`,
-		"displayName":                `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"displayName","value":"admins"}]}`,
-		"a bad member":               `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"add","path":"members","value":[{"value":"x y"}]}]}`,
-		"a bad filter":               `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"remove","path":"members[display eq \"x\"]"}]}`,
-		"1001 members":               `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"add","path":"members","value":[` + strings.Repeat(`{"value":"1"},`, 1000) + `{"value":"1"}]}]}`,
-		"no value list":              `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"add","path":"members","value":"12"}]}`,
+		"an object with roles":                `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","value":{"roles":["admin"]}}]}`,
+		"an object with a key twice":          `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","value":{"externalId":"g","externalId":"h"}}]}`,
+		"remove without a path":               `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"remove","value":{"members":[{"value":"1"}]}}]}`,
+		"no value":                            `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace"}]}`,
+		"1001 operations":                     `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[` + strings.Repeat(`{"op":"add","path":"members","value":[{"value":"1"}]},`, 1000) + `{"op":"add","path":"members","value":[{"value":"1"}]}]}`,
+		"1001 members in a replace":           `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","path":"members","value":[` + strings.Repeat(`{"value":"1"},`, 999) + `{"value":"1"}]},{"op":"add","path":"members","value":[{"value":"1"}]}]}`,
+		"remove displayName":                  `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"remove","path":"displayName"}]}`,
+		"members in a replace without a path": `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","value":{"members":[]}}]}`,
+		"a bad member":                        `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"add","path":"members","value":[{"value":"x y"}]}]}`,
+		"a bad filter":                        `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"remove","path":"members[display eq \"x\"]"}]}`,
+		"1001 members":                        `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"add","path":"members","value":[` + strings.Repeat(`{"value":"1"},`, 1000) + `{"value":"1"}]}]}`,
+		"no value list":                       `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"add","path":"members","value":"12"}]}`,
 	} {
 		if _, err := ParseGroupPatch([]byte(body)); err == nil {
 			t.Errorf("%s accepted", name)

@@ -271,5 +271,5 @@ tests:
           - exp_labels: {severity: warning, urgency: none}
             exp_annotations:
               summary: "Nobody looks at the operator's own (systemctl --user) units"
-              description: "UserUnitFailed cannot fire. The user timer unheaded-user-units is not installed, or the account may not write /var/lib/unheaded/textfile: deploy/systemd/user/unheaded-user-units.service says how"
+              description: "UserUnitFailed cannot fire. If HuginnDown fires too, that is why. Else the user timer unheaded-user-units is not installed, or the account may not write /var/lib/unheaded/textfile: deploy/systemd/user/unheaded-user-units.service says how"
               runbook_url: "runbooks/observe/unit-restart.yaml"

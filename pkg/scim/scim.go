@@ -484,11 +484,10 @@ func (p *GroupPatch) object(op string, value json.RawMessage) error {
 			if err != nil {
 				return err
 			}
-			if op == "add" {
-				p.Add = append(p.Add, ms...)
-			} else {
-				p.Replace = &ms
+			if op != "add" {
+				return fmt.Errorf("%w: replace members by path", ErrMutability)
 			}
+			p.Add = append(p.Add, ms...)
 		default:
 			return fmt.Errorf("%w: a group's members only", ErrMutability)
 		}
@@ -547,6 +546,8 @@ func ParseGroupPatch(raw []byte) (GroupPatch, error) {
 			if err := p.object(o.Op, o.Value); err != nil {
 				return GroupPatch{}, err
 			}
+		case strings.EqualFold(path, "displayName") && o.Op != "remove":
+			// The provider's own name for it, as in an object.
 		case strings.EqualFold(path, "members"):
 			ms, err := membersValue(o.Value)
 			if err != nil && !(o.Op == "remove" && len(o.Value) == 0) {

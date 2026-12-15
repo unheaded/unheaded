@@ -7,7 +7,8 @@
 #   sudo setfacl -m u:"$USER":rwx /var/lib/unheaded/textfile
 #   cp deploy/systemd/user/unheaded-user-units.{service,timer} ~/.config/systemd/user/
 #   # units beside unheaded-* and zhen-*, if any (the whole list, quoted):
-#   echo 'USER_UNITS="unheaded-*.service unheaded-*.timer mine.service"' > ~/.config/unheaded/user-units.env
+#   mkdir -p ~/.config/unheaded
+#   echo 'USER_UNITS="unheaded-*.service unheaded-*.timer zhen-*.service zhen-*.timer mine.service"' > ~/.config/unheaded/user-units.env
 #   systemctl --user daemon-reload && systemctl --user enable --now unheaded-user-units.timer
 #   sudo loginctl enable-linger "$USER"     # keep running while logged out
 

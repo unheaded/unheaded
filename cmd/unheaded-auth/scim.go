@@ -137,6 +137,18 @@ func (s *issuer) scimAudit(c *scimCall, result string) {
 	}
 }
 
+// scimOp is the operation as counted and recorded: from a fixed set, because
+// it becomes a metric's label before anyone has shown a token.
+func scimOp(method, endpoint string) string {
+	if !slices.Contains([]string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}, method) {
+		method = "OTHER"
+	}
+	if !slices.Contains([]string{"Users", "Groups", "ServiceProviderConfig", "Schemas", "ResourceTypes"}, endpoint) {
+		endpoint = "other"
+	}
+	return method + " " + endpoint
+}
+
 // scimHandler serves /scim/v2/{provider}/{rest...}.
 func (s *issuer) scimHandler(w http.ResponseWriter, r *http.Request) {
 	if s.fed == nil {
@@ -149,7 +161,7 @@ func (s *issuer) scimHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rest := strings.Trim(r.PathValue("rest"), "/")
-	c := &scimCall{p: p, op: r.Method + " " + strings.SplitN(rest, "/", 2)[0], src: sourceAddr(r)}
+	c := &scimCall{p: p, op: scimOp(r.Method, strings.SplitN(rest, "/", 2)[0]), src: sourceAddr(r)}
 	// Before the token is known, a caller is a stranger: refusals are
 	// counted, never written to the Well, and strangers have their own
 	// budget per source, so they cannot use up the provider's (review F2).
@@ -244,8 +256,13 @@ func (s *issuer) scimHandler(w http.ResponseWriter, r *http.Request) {
 		s.scimGroups(ctx, w, r, c, body)
 	case parts[0] == "Groups":
 		// The rest is the ID, slashes in it and all (Keycloak's group
-		// paths): as sent, not as trimmed above.
-		s.scimGroup(ctx, w, r, c, strings.TrimPrefix(r.PathValue("rest"), "Groups/"), body)
+		// paths), when they are escaped as in the Location we give: the
+		// router redirects a path with two in a row before it gets here.
+		id := strings.TrimPrefix(r.PathValue("rest"), "Groups/")
+		if _, ok := c.p.Roles[id]; !ok {
+			id = strings.TrimSuffix(id, "/")
+		}
+		s.scimGroup(ctx, w, r, c, id, body)
 	default:
 		s.scimAudit(c, "not_found")
 		scimError(w, http.StatusNotFound, "", "no such endpoint")
@@ -654,6 +671,7 @@ func (s *issuer) scimAdoptGroup(ctx context.Context, w http.ResponseWriter, c *s
 		return
 	}
 	users, ok := s.scimMembers(ctx, w, c, g.Members)
+	c.about(users)
 	if !ok || !s.scimRole(ctx, w, c, g.ExternalID, role, users, true) {
 		return
 	}
@@ -675,10 +693,16 @@ func (s *issuer) scimMembers(ctx context.Context, w http.ResponseWriter, c *scim
 		}
 		users = append(users, u)
 	}
-	if len(users) > 1 {
-		c.sub = "" // each has an event of their own
-	}
 	return users, true
+}
+
+// about names the call's one person in its event, and nobody when it is about
+// several: a member whose role changes has an event of their own.
+func (c *scimCall) about(users []identity.User) {
+	c.sub = ""
+	if len(users) == 1 {
+		c.sub = users[0].Subject
+	}
 }
 
 // scimRole gives the users the group's role, or takes it from them; false
@@ -754,6 +778,7 @@ func (s *issuer) scimGroup(ctx context.Context, w http.ResponseWriter, r *http.R
 		return
 	}
 	out, ok := s.scimMembers(ctx, w, c, gp.Remove)
+	c.about(slices.Concat(in, out))
 	if !ok || !s.scimRole(ctx, w, c, id, role, in, true) || !s.scimRole(ctx, w, c, id, role, out, false) {
 		return
 	}

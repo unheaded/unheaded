@@ -21,6 +21,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"unheaded/pkg/identity"
+	"unheaded/pkg/metrics"
 )
 
 // S-FEDERATE Steps 122, 130 and 131: SCIM 2.0 per provider.
@@ -537,6 +538,9 @@ func TestSCIMGroupAsAuthentikSyncsIt(t *testing.T) {
 	if p := r.do(t, "PATCH", "/Groups/g-ops", r.token, sync("g-ops")); p.status != http.StatusNoContent {
 		t.Fatalf("the group's own attributes again = %d %s", p.status, p.raw)
 	}
+	if g := r.do(t, "GET", "/Groups/g-ops/", r.token, ""); g.status != http.StatusOK {
+		t.Errorf("a slash at the end = %d", g.status)
+	}
 	if p := r.do(t, "PATCH", "/Groups/g-ops", r.token, sync("g-admins")); p.status != http.StatusBadRequest || p.body["scimType"] != "mutability" {
 		t.Fatalf("another externalId = %d %s", p.status, p.raw)
 	}
@@ -600,6 +604,47 @@ func TestSCIMGroupIDWithASlash(t *testing.T) {
 	}
 	if u, _ := r.mem.Lookup(ctx, "fake", "s1"); len(u.Roles) != 0 {
 		t.Errorf("the role could not be taken back: %v", u.Roles)
+	}
+}
+
+// What a stranger puts in the method and the path never becomes a label:
+// each would be a series of its own, kept for ever (review V-01).
+func TestSCIMOperationsAreAFixedSet(t *testing.T) {
+	r := newSCIMRig(t, scimTestPolicy)
+	ops := map[string]bool{}
+	for i := range 50 {
+		n := strconv.Itoa(i)
+		r.doNow(t, "GET", "/made-up-"+n, "no-token", "")
+		r.doNow(t, "VERB"+n, "/Users", "no-token", "")
+		r.doNow(t, "GET", "/made-up-"+n, r.token, "")
+		ops[scimOp("VERB"+n, "made-up-"+n)] = true
+	}
+	if len(ops) != 1 || !ops["OTHER other"] {
+		t.Errorf("operations %v", ops)
+	}
+	var b bytes.Buffer
+	if err := metrics.DefaultRegistry.Gather(&b); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(b.String(), "made-up-") || strings.Contains(b.String(), "VERB") {
+		t.Error("a stranger's words are in /metrics")
+	}
+	if !strings.Contains(b.String(), `op="GET other"`) {
+		t.Error("the calls were not counted at all: this test shows nothing")
+	}
+}
+
+// Whom a group call's own event is about: its one member, or nobody.
+func TestSCIMGroupEventSubject(t *testing.T) {
+	a, b := identity.User{Subject: "a"}, identity.User{Subject: "b"}
+	c := &scimCall{sub: "left over"}
+	for want, users := range map[string][]identity.User{"a": {a}, "": {a, b}} {
+		if c.about(users); c.sub != want {
+			t.Errorf("%d users: %q", len(users), c.sub)
+		}
+	}
+	if c.about(nil); c.sub != "" {
+		t.Errorf("no user: %q", c.sub)
 	}
 }
 
