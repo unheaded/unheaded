@@ -168,7 +168,7 @@ func SealWeightsFromImage(raw []byte, model string, s *gungnir.Signer, ttl time.
 
 // sealManifest seals manifest bytes as they are and wraps them.
 func sealManifest(manifest []byte, s *gungnir.Signer, ttl time.Duration) ([]byte, error) {
-	seal, err := s.SignFor(manifest, ttl)
+	seal, err := s.For(mlsig.PurposeCartridge).SignFor(manifest, ttl)
 	if err != nil {
 		return nil, err
 	}
@@ -207,7 +207,7 @@ func OpenWeights(payload []byte, model string, pub *mlsig.PublicKey) (*Weights, 
 	if err != nil {
 		return nil, fmt.Errorf("%w: manifest: %v", ErrWeightsEnvelope, err)
 	}
-	if err := gungnir.Verify(manifest, env.Seal, pub); err != nil {
+	if err := gungnir.Verify(manifest, env.Seal, pub, mlsig.PurposeCartridge); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrWeightsSeal, err)
 	}
 	// Signed by the pinned key from here on; still checked, not trusted.

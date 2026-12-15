@@ -78,8 +78,8 @@ func fields(set mlsig.ParamSet, sha256, sig65, sha384, sig []byte) (sum, signatu
 
 // checkSignature is mlsig.Verify with this package's error for a signature
 // that does not verify; a refusal by the crypto policy keeps its own reason.
-func checkSignature(pub *mlsig.PublicKey, msg []byte, ctx string, sig []byte, policy *cryptopolicy.Policy, now time.Time) error {
-	err := mlsig.Verify(pub, msg, ctx, sig, policy, now)
+func checkSignature(pub *mlsig.PublicKey, purpose mlsig.Purpose, msg []byte, ctx string, sig []byte, policy *cryptopolicy.Policy, now time.Time) error {
+	err := mlsig.Verify(pub, purpose, msg, ctx, sig, policy, now)
 	if err == nil || errors.Is(err, mlsig.ErrPolicy) {
 		return err
 	}
@@ -88,9 +88,10 @@ func checkSignature(pub *mlsig.PublicKey, msg []byte, ctx string, sig []byte, po
 
 // Signer holds an ML-DSA private key and signs payloads.
 type Signer struct {
-	priv  *mlsig.PrivateKey
-	pub   *mlsig.PublicKey
-	keyID string
+	priv    *mlsig.PrivateKey
+	pub     *mlsig.PublicKey
+	keyID   string
+	purpose mlsig.Purpose // what its config seals are for, in the metrics
 }
 
 // GenerateDevKey creates an ephemeral ML-DSA-87 key for tests.
@@ -108,7 +109,20 @@ func NewSigner(priv *mlsig.PrivateKey) (*Signer, error) {
 	if priv == nil {
 		return nil, errors.New("gungnir: nil private key")
 	}
-	return &Signer{priv: priv, pub: priv.Public(), keyID: "dev-spike"}, nil
+	return &Signer{priv: priv, pub: priv.Public(), keyID: "dev-spike", purpose: mlsig.PurposeSeal}, nil
+}
+
+// For returns the signer with its config seals counted as made for p
+// (cartridges, snapshots). It changes nothing in what is signed: a seal does
+// not say what it is for, and evidence seals say it themselves.
+func (s *Signer) For(p mlsig.Purpose) *Signer {
+	if s == nil {
+		return nil
+	}
+	out := *s
+	out.purpose = p
+	mlsig.NoteKey(s.priv, p)
+	return &out
 }
 
 // sealContext is ML-DSA's context string (FIPS 204): it keeps these
@@ -158,7 +172,7 @@ func (s *Signer) sign(payload []byte, ttl time.Duration) (*GungnirSeal, error) {
 	} else {
 		seal.PayloadSha384 = sum
 	}
-	sig, err := mlsig.Sign(s.priv, signedMessage(seal), sealContext)
+	sig, err := mlsig.Sign(s.priv, s.purpose, signedMessage(seal), sealContext)
 	if err != nil {
 		return nil, err
 	}
@@ -177,31 +191,46 @@ func (s *Signer) PublicKey() []byte {
 
 // Verify checks a seal against a payload: the seal's algorithm is the key's,
 // the crypto policy accepts it today, it has not expired, and the signature
-// covers this payload and the seal's own fields.
-func Verify(payload []byte, seal *GungnirSeal, pub *mlsig.PublicKey) error {
-	return verifyAt(payload, seal, pub, nil, time.Now())
+// covers this payload and the seal's own fields. as names what the seal is
+// for in the metrics (mlsig.PurposeSeal unless said).
+func Verify(payload []byte, seal *GungnirSeal, pub *mlsig.PublicKey, as ...mlsig.Purpose) error {
+	return verifyAt(payload, seal, pub, nil, time.Now(), as...)
 }
 
-func verifyAt(payload []byte, seal *GungnirSeal, pub *mlsig.PublicKey, policy *cryptopolicy.Policy, now time.Time) error {
+func verifyAt(payload []byte, seal *GungnirSeal, pub *mlsig.PublicKey, policy *cryptopolicy.Policy, now time.Time, as ...mlsig.Purpose) error {
+	purpose := mlsig.PurposeSeal
+	if len(as) > 0 {
+		purpose = as[0]
+	}
+	sig, err := checkSeal(payload, seal, pub, now)
+	if err != nil {
+		mlsig.CountRefused(purpose)
+		return err
+	}
+	return checkSignature(pub, purpose, signedMessage(seal), sealContext, sig, policy, now)
+}
+
+// checkSeal is everything about a seal but its signature, which it returns.
+func checkSeal(payload []byte, seal *GungnirSeal, pub *mlsig.PublicKey, now time.Time) ([]byte, error) {
 	if seal == nil {
-		return ErrNilSeal
+		return nil, ErrNilSeal
 	}
 	if pub == nil {
-		return ErrNilKey
+		return nil, ErrNilKey
 	}
 	set := pub.Set()
 	if seal.Algorithm != set.Name() {
-		return ErrWrongAlgo
+		return nil, ErrWrongAlgo
 	}
 	sum, sig, err := fields(set, seal.PayloadSha256, seal.Mldsa65Sig, seal.PayloadSha384, seal.Sig)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if seal.ExpiresAtUnix < now.Unix() {
-		return ErrSealExpired
+		return nil, ErrSealExpired
 	}
 	if subtle.ConstantTimeCompare(digest(set, payload), sum) != 1 {
-		return ErrPayloadHash
+		return nil, ErrPayloadHash
 	}
-	return checkSignature(pub, signedMessage(seal), sealContext, sig, policy, now)
+	return sig, nil
 }

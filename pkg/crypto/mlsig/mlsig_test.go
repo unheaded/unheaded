@@ -71,36 +71,42 @@ func TestSignAndVerify(t *testing.T) {
 		if priv.Set() != set || priv.Public().Set() != set || len(priv.Public().Bytes()) != set.PublicKeySize() || !bytes.Equal(priv.Seed(), seed(7)) {
 			t.Fatalf("%s key: set %v, public key %d bytes", set.Name(), priv.Set(), len(priv.Public().Bytes()))
 		}
-		sig, err := mlsig.Sign(priv, msg, ctx)
+		sig, err := mlsig.Sign(priv, mlsig.PurposeOther, msg, ctx)
 		if err != nil || len(sig) != set.SignatureSize() {
 			t.Fatalf("%s: Sign: %d bytes, %v", set.Name(), len(sig), err)
 		}
-		if err := mlsig.Verify(priv.Public(), msg, ctx, sig, p, before); err != nil {
+		if err := mlsig.Verify(priv.Public(), mlsig.PurposeOther, msg, ctx, sig, p, before); err != nil {
 			t.Fatalf("%s: a good signature is refused: %v", set.Name(), err)
 		}
 		// Hedged, as FIPS 204 recommends: the same message signs differently.
-		again, _ := mlsig.Sign(priv, msg, ctx)
+		again, _ := mlsig.Sign(priv, mlsig.PurposeOther, msg, ctx)
 		if bytes.Equal(sig, again) {
 			t.Errorf("%s: two signatures of one message are identical: signing is not hedged", set.Name())
 		}
-		if err := mlsig.Verify(priv.Public(), msg, ctx, again, p, before); err != nil {
+		if err := mlsig.Verify(priv.Public(), mlsig.PurposeOther, msg, ctx, again, p, before); err != nil {
 			t.Errorf("%s: the second signature: %v", set.Name(), err)
 		}
 		for name, bad := range map[string]func() error{
-			"another context": func() error { return mlsig.Verify(priv.Public(), msg, "unheaded/gungnir/evidence/v1", sig, p, before) },
-			"another message": func() error { return mlsig.Verify(priv.Public(), []byte("another payload"), ctx, sig, p, before) },
+			"another context": func() error {
+				return mlsig.Verify(priv.Public(), mlsig.PurposeOther, msg, "unheaded/gungnir/evidence/v1", sig, p, before)
+			},
+			"another message": func() error {
+				return mlsig.Verify(priv.Public(), mlsig.PurposeOther, []byte("another payload"), ctx, sig, p, before)
+			},
 			"a flipped bit": func() error {
 				s := bytes.Clone(sig)
 				s[len(s)/2] ^= 1
-				return mlsig.Verify(priv.Public(), msg, ctx, s, p, before)
+				return mlsig.Verify(priv.Public(), mlsig.PurposeOther, msg, ctx, s, p, before)
 			},
-			"a truncated signature": func() error { return mlsig.Verify(priv.Public(), msg, ctx, sig[:len(sig)-1], p, before) },
-			"an empty signature":    func() error { return mlsig.Verify(priv.Public(), msg, ctx, nil, p, before) },
+			"a truncated signature": func() error {
+				return mlsig.Verify(priv.Public(), mlsig.PurposeOther, msg, ctx, sig[:len(sig)-1], p, before)
+			},
+			"an empty signature": func() error { return mlsig.Verify(priv.Public(), mlsig.PurposeOther, msg, ctx, nil, p, before) },
 			"another key": func() error {
 				other, _ := mlsig.NewPrivateKey(set, seed(8))
-				return mlsig.Verify(other.Public(), msg, ctx, sig, p, before)
+				return mlsig.Verify(other.Public(), mlsig.PurposeOther, msg, ctx, sig, p, before)
 			},
-			"a nil key": func() error { return mlsig.Verify(nil, msg, ctx, sig, p, before) },
+			"a nil key": func() error { return mlsig.Verify(nil, mlsig.PurposeOther, msg, ctx, sig, p, before) },
 		} {
 			if bad() == nil {
 				t.Errorf("%s: %s was accepted", set.Name(), name)
@@ -111,7 +117,7 @@ func TestSignAndVerify(t *testing.T) {
 		if err != nil || pub.Set() != set || !bytes.Equal(pub.Bytes(), priv.Public().Bytes()) {
 			t.Fatalf("%s: ParsePublicKey: %v", set.Name(), err)
 		}
-		if err := mlsig.Verify(pub, msg, ctx, sig, p, before); err != nil {
+		if err := mlsig.Verify(pub, mlsig.PurposeOther, msg, ctx, sig, p, before); err != nil {
 			t.Errorf("%s: a parsed public key refuses a good signature: %v", set.Name(), err)
 		}
 	}
@@ -121,10 +127,10 @@ func TestSignAndVerify(t *testing.T) {
 	if k, err := mlsig.GenerateKey(mlsig.MLDSA87); err != nil || k.Set() != mlsig.MLDSA87 {
 		t.Errorf("GenerateKey: %v", err)
 	}
-	if _, err := mlsig.Sign(nil, msg, ctx); err == nil {
+	if _, err := mlsig.Sign(nil, mlsig.PurposeOther, msg, ctx); err == nil {
 		t.Error("Sign with no key")
 	}
-	if _, err := mlsig.Sign(mustKey(t, mlsig.MLDSA87), msg, strings.Repeat("c", 256)); err == nil {
+	if _, err := mlsig.Sign(mustKey(t, mlsig.MLDSA87), mlsig.PurposeOther, msg, strings.Repeat("c", 256)); err == nil {
 		t.Error("a 256-byte context was accepted")
 	}
 }
@@ -144,23 +150,23 @@ func TestMLDSA65IsAcceptedUntilThePolicysDate(t *testing.T) {
 	p := cryptopolicy.Default()
 	msg := []byte("m")
 	k65, k87 := mustKey(t, mlsig.MLDSA65), mustKey(t, mlsig.MLDSA87)
-	s65, _ := mlsig.Sign(k65, msg, ctx)
-	s87, _ := mlsig.Sign(k87, msg, ctx)
-	if err := mlsig.Verify(k65.Public(), msg, ctx, s65, p, before); err != nil {
+	s65, _ := mlsig.Sign(k65, mlsig.PurposeOther, msg, ctx)
+	s87, _ := mlsig.Sign(k87, mlsig.PurposeOther, msg, ctx)
+	if err := mlsig.Verify(k65.Public(), mlsig.PurposeOther, msg, ctx, s65, p, before); err != nil {
 		t.Fatalf("ML-DSA-65 on its last day: %v", err)
 	}
-	err := mlsig.Verify(k65.Public(), msg, ctx, s65, p, after)
+	err := mlsig.Verify(k65.Public(), mlsig.PurposeOther, msg, ctx, s65, p, after)
 	if err == nil || !strings.Contains(err.Error(), "ML-DSA-65") || !strings.Contains(err.Error(), "2027-06-30") {
 		t.Fatalf("ML-DSA-65 the day after: %v", err)
 	}
-	if err := mlsig.Verify(k87.Public(), msg, ctx, s87, p, after); err != nil {
+	if err := mlsig.Verify(k87.Public(), mlsig.PurposeOther, msg, ctx, s87, p, after); err != nil {
 		t.Fatalf("ML-DSA-87 after the date: %v", err)
 	}
 	// A nil policy is the shipped one, never "anything goes".
-	if err := mlsig.Verify(k65.Public(), msg, ctx, s65, nil, after); err == nil {
+	if err := mlsig.Verify(k65.Public(), mlsig.PurposeOther, msg, ctx, s65, nil, after); err == nil {
 		t.Fatal("with no policy ML-DSA-65 was accepted after the shipped date")
 	}
-	if err := mlsig.Verify(k87.Public(), msg, ctx, s87, nil, after); err != nil {
+	if err := mlsig.Verify(k87.Public(), mlsig.PurposeOther, msg, ctx, s87, nil, after); err != nil {
 		t.Fatalf("with no policy ML-DSA-87: %v", err)
 	}
 }
@@ -171,12 +177,12 @@ func TestSizesAndML44(t *testing.T) {
 	p := cryptopolicy.Default()
 	msg := []byte("m")
 	k65, k87 := mustKey(t, mlsig.MLDSA65), mustKey(t, mlsig.MLDSA87)
-	s65, _ := mlsig.Sign(k65, msg, ctx)
-	s87, _ := mlsig.Sign(k87, msg, ctx)
-	if err := mlsig.Verify(k87.Public(), msg, ctx, s65, p, before); err == nil || !strings.Contains(err.Error(), "4627") {
+	s65, _ := mlsig.Sign(k65, mlsig.PurposeOther, msg, ctx)
+	s87, _ := mlsig.Sign(k87, mlsig.PurposeOther, msg, ctx)
+	if err := mlsig.Verify(k87.Public(), mlsig.PurposeOther, msg, ctx, s65, p, before); err == nil || !strings.Contains(err.Error(), "4627") {
 		t.Fatalf("a 65-length signature under an 87 key: %v", err)
 	}
-	if err := mlsig.Verify(k65.Public(), msg, ctx, s87, p, before); err == nil {
+	if err := mlsig.Verify(k65.Public(), mlsig.PurposeOther, msg, ctx, s87, p, before); err == nil {
 		t.Fatal("an 87-length signature under a 65 key")
 	}
 	var s44 [32]byte
@@ -190,7 +196,7 @@ func TestSizesAndML44(t *testing.T) {
 		t.Fatal("an ML-DSA-44 public key was parsed")
 	}
 	for _, k := range []*mlsig.PublicKey{k65.Public(), k87.Public()} {
-		if err := mlsig.Verify(k, msg, ctx, sig44, p, before); err == nil {
+		if err := mlsig.Verify(k, mlsig.PurposeOther, msg, ctx, sig44, p, before); err == nil {
 			t.Fatal("an ML-DSA-44 signature was accepted")
 		}
 	}
@@ -225,10 +231,10 @@ func TestAgreesWithCircl(t *testing.T) {
 	if err := mldsa65.SignTo(cpriv, msg, []byte(ctx), false, csig); err != nil {
 		t.Fatal(err)
 	}
-	if err := mlsig.Verify(k.Public(), msg, ctx, csig, p, before); err != nil {
+	if err := mlsig.Verify(k.Public(), mlsig.PurposeOther, msg, ctx, csig, p, before); err != nil {
 		t.Fatalf("ML-DSA-65: a circl signature is refused: %v", err)
 	}
-	ours, _ := mlsig.Sign(k, msg, ctx)
+	ours, _ := mlsig.Sign(k, mlsig.PurposeOther, msg, ctx)
 	if !mldsa65.Verify(cpub, msg, []byte(ctx), ours) {
 		t.Fatal("ML-DSA-65: circl refuses our signature")
 	}
@@ -243,10 +249,10 @@ func TestAgreesWithCircl(t *testing.T) {
 	if err := mldsa87.SignTo(cpriv87, msg, []byte(ctx), true, csig87); err != nil {
 		t.Fatal(err)
 	}
-	if err := mlsig.Verify(k87.Public(), msg, ctx, csig87, p, after); err != nil {
+	if err := mlsig.Verify(k87.Public(), mlsig.PurposeOther, msg, ctx, csig87, p, after); err != nil {
 		t.Fatalf("ML-DSA-87: a circl signature is refused: %v", err)
 	}
-	ours87, _ := mlsig.Sign(k87, msg, ctx)
+	ours87, _ := mlsig.Sign(k87, mlsig.PurposeOther, msg, ctx)
 	if !mldsa87.Verify(cpub87, msg, []byte(ctx), ours87) {
 		t.Fatal("ML-DSA-87: circl refuses our signature")
 	}
@@ -342,7 +348,7 @@ func FuzzVerify(f *testing.F) {
 		k *mlsig.PrivateKey
 		s []byte
 	}{{k65, s65}, {k87, s87}} {
-		if err := mlsig.Verify(pair.k.Public(), msg, ctx, pair.s, p, before); err != nil {
+		if err := mlsig.Verify(pair.k.Public(), mlsig.PurposeOther, msg, ctx, pair.s, p, before); err != nil {
 			f.Fatalf("the fuzz target's own signature does not verify: %v", err)
 		}
 	}
@@ -356,7 +362,7 @@ func FuzzVerify(f *testing.F) {
 		}
 		// Anything that is not byte for byte a signature we made is refused.
 		if !bytes.Equal(sig, good) {
-			if mlsig.Verify(key.Public(), msg, ctx, sig, p, before) == nil {
+			if mlsig.Verify(key.Public(), mlsig.PurposeOther, msg, ctx, sig, p, before) == nil {
 				t.Fatalf("an arbitrary %d-byte signature was accepted", len(sig))
 			}
 		}
@@ -364,7 +370,7 @@ func FuzzVerify(f *testing.F) {
 		if flip != 0 {
 			m := bytes.Clone(good)
 			m[int(at)%len(m)] ^= flip
-			if mlsig.Verify(key.Public(), msg, ctx, m, p, before) == nil {
+			if mlsig.Verify(key.Public(), mlsig.PurposeOther, msg, ctx, m, p, before) == nil {
 				t.Fatalf("a signature changed at byte %d was accepted", int(at)%len(m))
 			}
 		}

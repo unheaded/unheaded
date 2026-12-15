@@ -134,6 +134,39 @@ A version the code does not know is refused, never guessed at.
 
 `unheaded-cli apikey list` has a HASH column: a key marked `sha256` was made before. Make a new one in its place when it suits you. **Order when updating:** every service that reads the key store first, then migration 072 (where the store is the Well), then new keys. A service built before this does not know the new form: it refuses such a key, and with the file store it refuses the whole file.
 
+## What is measured
+
+Every service's `/metrics` carries these (ADR-160 layer A). `pkg/tls` and `pkg/crypto/mlsig` count them, so no service switches anything on. A service with TLS off has no TLS series.
+
+| Series | Labels | What it says |
+|---|---|---|
+| `unheaded_tls_handshakes_total` | `role`, `profile`, `version`, `group`, `suite`, `cert_alg`, `verdict` | connections whose parameters were settled |
+| `unheaded_tls_refused_total` | `profile`, `reason` | handshakes this end refused because of the policy |
+| `unheaded_tls_refused_log_dropped_total` | | refusals counted but not logged |
+| `unheaded_tls_cert_not_after_seconds` | `role`, `kind`, `cert_alg` | when a loaded certificate ends (Unix time); the earliest one per label set |
+| `unheaded_tls_suite_reorder_active` | | 1 when a default TLS 1.3 handshake in the process settles on AES-256 |
+| `unheaded_tls_observer_errors_total` | | failures of the counting itself; the handshakes went on |
+| `unheaded_crypto_policy_info` | `profile`, `version`, `source` | always 1: which policy the process runs under |
+| `unheaded_sig_operations_total` | `purpose`, `alg`, `op`, `result` | signatures made and checked |
+| `unheaded_key_created_seconds` | `purpose`, `alg` | when the file of a signing key in use was written (Unix time) |
+
+| Label | Values |
+|---|---|
+| `role` | `server`, `client` |
+| `profile` | `strict`, `browser`, `outbound` |
+| `version` | `1.3`, `1.2`, `other` |
+| `group`, `suite` | the names the policy uses, `none`, `other` |
+| `cert_alg` | the server's certificate: `ML-DSA-87`, `ECDSA-P384`, `ECDSA-P256`, `RSA`, ..., `unknown`, `other` |
+| `verdict` | `ok`; `excepted` (below the policy, under a running exception); `below_policy` |
+| `reason` | `no_allowed_group`, `version` (the client's offer), `suite` (a strict link that settled on another) |
+| `source` | `embedded`, `file` |
+| `purpose` | `seal`, `evidence`, `topic`, `delta`, `cask`, `cartridge`, `runbook`, `approval`, `snapshot`, `other` |
+| `result` | `ok`; `bad_signature`; `policy` (a parameter set no longer accepted); `refused` (wrong key, algorithm, digest, or expired); `error` (signing failed) |
+
+- Every value is from a fixed list, so a peer cannot make series. Its address is in the log line of a refusal, never in a label: one warning with the address, the profile, the reason and what was offered, at most five a second from one address.
+- A certificate from before ADR-159 (ECDSA P-256) reads `below_policy` until it is reissued. It still works.
+- Not counted: clients on Go's default transport that reach nothing but loopback, the PostgreSQL driver, SSH, and anything that is not one of our Go binaries. Layer B of ADR-160 is for those.
+
 ## Where the profile cannot be met yet
 
 ADR-159 ruling 5: build what a tool allows now; elsewhere use the best the tool has, with a note saying what to move to. The list of those places, each with its reason and its note, is the sprint's exception list (to come with S-CNSA-NOW Phase 10).

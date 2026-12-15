@@ -129,7 +129,7 @@ func (s *Signer) signEvidenceAt(payload []byte, purpose string, now time.Time) (
 		Algorithm:    set.Name(),
 	}
 	seal.setDigest(set, digest(set, payload))
-	sig, err := mlsig.Sign(s.priv, evidenceMessage(seal), evidenceContext)
+	sig, err := mlsig.Sign(s.priv, metricPurpose(purpose), evidenceMessage(seal), evidenceContext)
 	if err != nil {
 		return nil, err
 	}
@@ -161,33 +161,59 @@ func VerifyEvidence(payload []byte, seal *EvidenceSeal, pub *mlsig.PublicKey, pu
 }
 
 func verifyEvidenceAt(payload []byte, seal *EvidenceSeal, pub *mlsig.PublicKey, purpose string, policy *cryptopolicy.Policy, now time.Time) error {
+	sig, err := checkEvidence(payload, seal, pub, purpose)
+	if err != nil {
+		mlsig.CountRefused(metricPurpose(purpose))
+		return err
+	}
+	return checkSignature(pub, metricPurpose(purpose), evidenceMessage(seal), evidenceContext, sig, policy, now)
+}
+
+// metricPurposes are the evidence purposes the metrics name on their own;
+// every other one is counted as evidence.
+var metricPurposes = map[string]mlsig.Purpose{
+	"sealed-cask-v1":   mlsig.PurposeCask,
+	"runbook-manifest": mlsig.PurposeRunbook,
+	"zhen-approval-v2": mlsig.PurposeApproval,
+}
+
+func metricPurpose(purpose string) mlsig.Purpose {
+	if p, ok := metricPurposes[purpose]; ok {
+		return p
+	}
+	return mlsig.PurposeEvidence
+}
+
+// checkEvidence is everything about an evidence seal but its signature, which
+// it returns.
+func checkEvidence(payload []byte, seal *EvidenceSeal, pub *mlsig.PublicKey, purpose string) ([]byte, error) {
 	if seal == nil {
-		return ErrNilSeal
+		return nil, ErrNilSeal
 	}
 	if pub == nil {
-		return ErrNilKey
+		return nil, ErrNilKey
 	}
 	set := pub.Set()
 	if seal.Format != EvidenceFormat {
-		return ErrFormat
+		return nil, ErrFormat
 	}
 	if seal.Algorithm != set.Name() {
-		return ErrWrongAlgo
+		return nil, ErrWrongAlgo
 	}
 	if purpose == "" || seal.Purpose != purpose {
-		return fmt.Errorf("%w: seal is for %q, want %q", ErrPurpose, seal.Purpose, purpose)
+		return nil, fmt.Errorf("%w: seal is for %q, want %q", ErrPurpose, seal.Purpose, purpose)
 	}
 	if seal.KeyId != KeyID(pub) {
-		return fmt.Errorf("%w: seal %q, key %q", ErrKeyID, seal.KeyId, KeyID(pub))
+		return nil, fmt.Errorf("%w: seal %q, key %q", ErrKeyID, seal.KeyId, KeyID(pub))
 	}
 	sum, sig, err := fields(set, seal.PayloadSha256, seal.Mldsa65Sig, seal.PayloadSha384, seal.Sig)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if subtle.ConstantTimeCompare(digest(set, payload), sum) != 1 {
-		return ErrPayloadHash
+		return nil, ErrPayloadHash
 	}
-	return checkSignature(pub, evidenceMessage(seal), evidenceContext, sig, policy, now)
+	return sig, nil
 }
 
 // SignEvidenceDetached returns only the signature of an evidence seal over

@@ -28,17 +28,17 @@ func TestGoldenSealVerifiesOnTheStandardLibrary(t *testing.T) {
 	}
 	// Any day before the policy stops accepting ML-DSA-65.
 	day := time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC)
-	if err := mlsig.Verify(pub, signedMessage(&seal), sealContext, seal.Mldsa65Sig, nil, day); err != nil {
+	if err := mlsig.Verify(pub, mlsig.PurposeOther, signedMessage(&seal), sealContext, seal.Mldsa65Sig, nil, day); err != nil {
 		t.Fatalf("crypto/mldsa refuses the seal circl made: %v", err)
 	}
 	ev, err := ParseEvidenceSeal(golden(t, "mldsa65-evidence-seal.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := mlsig.Verify(pub, evidenceMessage(ev), evidenceContext, ev.Mldsa65Sig, nil, day); err != nil {
+	if err := mlsig.Verify(pub, mlsig.PurposeOther, evidenceMessage(ev), evidenceContext, ev.Mldsa65Sig, nil, day); err != nil {
 		t.Fatalf("crypto/mldsa refuses the evidence seal circl made: %v", err)
 	}
-	if mlsig.Verify(pub, signedMessage(&seal), evidenceContext, seal.Mldsa65Sig, nil, day) == nil {
+	if mlsig.Verify(pub, mlsig.PurposeOther, signedMessage(&seal), evidenceContext, seal.Mldsa65Sig, nil, day) == nil {
 		t.Fatal("a seal verified as evidence")
 	}
 	_ = payload

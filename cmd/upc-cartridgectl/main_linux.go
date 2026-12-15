@@ -253,7 +253,7 @@ func cmdSign(args []string) error {
 	if _, err := cartridge.DecodeImage(raw); err != nil {
 		return err
 	}
-	seal, err := s.SignFor(raw, *ttl)
+	seal, err := s.For(mlsig.PurposeCartridge).SignFor(raw, *ttl)
 	if err != nil {
 		return err
 	}

@@ -4,6 +4,7 @@
 package e2e
 
 import (
+	"bytes"
 	"crypto/tls"
 	"crypto/x509"
 	"io"
@@ -11,10 +12,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"unheaded/pkg/cryptopolicy"
+	"unheaded/pkg/metrics"
 	pqtls "unheaded/pkg/tls"
 )
 
@@ -190,6 +193,44 @@ func TestCNSA_EveryLinkIsInsideThePolicy(t *testing.T) {
 	}
 	if len(links) != len(want) {
 		t.Fatalf("%d links observed, want %d", len(links), len(want))
+	}
+
+	// What /metrics says of the same links (ADR-160 layer A, Step 121): both
+	// ends of each first-party link and the server's end of the browser's,
+	// every one inside the policy.
+	gather := func() string {
+		var b bytes.Buffer
+		if err := metrics.DefaultRegistry.Gather(&b); err != nil {
+			t.Fatal(err)
+		}
+		return b.String()
+	}
+	for _, w := range []struct{ name, role, profile, group, cert string }{
+		{"the front, from a first-party client", "server", "browser", "SecP384r1MLKEM1024", "ECDSA-P384"},
+		{"that client", "client", "strict", "SecP384r1MLKEM1024", "ECDSA-P384"},
+		{"the front, from a browser", "server", "browser", "X25519MLKEM768", "ECDSA-P384"},
+		{"Wotan's gRPC listener", "server", "strict", "SecP384r1MLKEM1024", "ML-DSA-87"},
+		{"its client", "client", "strict", "SecP384r1MLKEM1024", "ML-DSA-87"},
+	} {
+		// In TLS 1.3 the client is done before the server has judged the
+		// client's certificate, so the server's series may come a moment
+		// later.
+		found := false
+		for deadline := time.Now().Add(5 * time.Second); !found && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			for _, line := range strings.Split(gather(), "\n") {
+				hit := strings.HasPrefix(line, "unheaded_tls_handshakes_total{")
+				for _, l := range []string{`role="` + w.role, `profile="` + w.profile, `group="` + w.group, `cert_alg="` + w.cert, `version="1.3`, `suite="TLS_AES_256_GCM_SHA384`, `verdict="ok`} {
+					hit = hit && strings.Contains(line, l+`"`)
+				}
+				found = found || hit
+			}
+		}
+		if !found {
+			t.Errorf("%s: no handshake series", w.name)
+		}
+	}
+	if strings.Contains(gather(), `verdict="below_policy"`) {
+		t.Errorf("a link of this deployment reads below_policy")
 	}
 
 	// A browser handed the mesh certificate could not verify it: nothing a

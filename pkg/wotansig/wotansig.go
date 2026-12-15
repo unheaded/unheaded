@@ -94,6 +94,7 @@ func NewTopicSigner(priv *mlsig.PrivateKey) *TopicSigner {
 	if priv == nil {
 		return nil
 	}
+	mlsig.NoteKey(priv, mlsig.PurposeTopic)
 	return &TopicSigner{priv: priv, pubKey: priv.Public().Bytes()}
 }
 
@@ -116,7 +117,7 @@ func (ts *TopicSigner) SignAt(topic, senderID string, payload []byte, at time.Ti
 		return Signed{}, ErrNoSigner
 	}
 	ms := at.UnixMilli()
-	sig, err := mlsig.Sign(ts.priv, Canonicalize(topic, senderID, ms, payload), sigContext)
+	sig, err := mlsig.Sign(ts.priv, mlsig.PurposeTopic, Canonicalize(topic, senderID, ms, payload), sigContext)
 	if err != nil {
 		return Signed{}, err
 	}
@@ -128,6 +129,14 @@ func (ts *TopicSigner) SignAt(topic, senderID string, payload []byte, at time.Ti
 // algorithm. With no trusted keys every
 // signature is refused (fail closed).
 func CheckKey(sg Signed, trusted [][]byte) error {
+	err := checkKey(sg, trusted)
+	if err != nil {
+		mlsig.CountRefused(mlsig.PurposeTopic)
+	}
+	return err
+}
+
+func checkKey(sg Signed, trusted [][]byte) error {
 	set, ok := mlsig.ByName(sg.Algorithm)
 	if !ok {
 		return ErrWrongAlgorithm
@@ -153,7 +162,7 @@ func VerifySignature(topic, senderID string, payload []byte, sg Signed) error {
 }
 
 func verifySignatureAt(topic, senderID string, payload []byte, sg Signed, policy *cryptopolicy.Policy, now time.Time) error {
-	err := mlsig.VerifyPacked(sg.Algorithm, sg.PublicKey, Canonicalize(topic, senderID, sg.SignedAtUnixMs, payload), sigContext, sg.Signature, policy, now)
+	err := mlsig.VerifyPacked(sg.Algorithm, sg.PublicKey, mlsig.PurposeTopic, Canonicalize(topic, senderID, sg.SignedAtUnixMs, payload), sigContext, sg.Signature, policy, now)
 	switch {
 	case err == nil:
 		return nil

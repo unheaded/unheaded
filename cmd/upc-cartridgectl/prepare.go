@@ -68,7 +68,7 @@ func Prepare(raw, sealJSON []byte, pub *mlsig.PublicKey, lab bool, validate Vali
 		if err := json.Unmarshal(sealJSON, &seal); err != nil {
 			return nil, fmt.Errorf("%w: %v", ErrSeal, err)
 		}
-		if err := gungnir.Verify(raw, &seal, pub); err != nil {
+		if err := gungnir.Verify(raw, &seal, pub, mlsig.PurposeCartridge); err != nil {
 			return nil, fmt.Errorf("seal: %w", err)
 		}
 		p.KeyID = gungnir.KeyID(pub)

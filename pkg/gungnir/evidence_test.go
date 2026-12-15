@@ -105,7 +105,7 @@ func TestEvidence_DomainSeparation(t *testing.T) {
 		t.Error("evidence seal with zero expiry accepted by Verify")
 	}
 	// The raw signature under the config context must not verify either.
-	if mlsig.Verify(s.pub, evidenceMessage(ev), sealContext, ev.Sig, nil, time.Now()) == nil {
+	if mlsig.Verify(s.pub, mlsig.PurposeOther, evidenceMessage(ev), sealContext, ev.Sig, nil, time.Now()) == nil {
 		t.Error("evidence signature verifies under the config-seal context")
 	}
 }

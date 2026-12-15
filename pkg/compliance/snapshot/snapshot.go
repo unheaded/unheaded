@@ -86,7 +86,7 @@ func Seal(snap *Snapshot, s *gungnir.Signer, ttl time.Duration) ([]byte, error) 
 	if err != nil {
 		return nil, err
 	}
-	seal, err := s.SignFor(payload, ttl)
+	seal, err := s.For(mlsig.PurposeSnapshot).SignFor(payload, ttl)
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +111,7 @@ func Open(raw []byte, pub *mlsig.PublicKey, host string) (*Snapshot, error) {
 	if err := dec.Decode(&env); err != nil {
 		return nil, refuse("envelope: %v", err)
 	}
-	if err := gungnir.Verify(env.Payload, &env.Seal, pub); err != nil {
+	if err := gungnir.Verify(env.Payload, &env.Seal, pub, mlsig.PurposeSnapshot); err != nil {
 		return nil, refuse("seal: %v", err)
 	}
 	var snap Snapshot

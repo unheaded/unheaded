@@ -108,8 +108,9 @@ func ByName(name string) (ParamSet, bool) {
 
 // PrivateKey is an ML-DSA private key and its parameter set.
 type PrivateKey struct {
-	set ParamSet
-	key *mldsa.PrivateKey
+	set     ParamSet
+	key     *mldsa.PrivateKey
+	created time.Time // when its file was written; zero if unknown (metrics.go)
 }
 
 // PublicKey is an ML-DSA public key and its parameter set.
@@ -181,15 +182,19 @@ func ParsePublicKey(b []byte) (*PublicKey, error) {
 }
 
 // Sign signs msg under ctx with priv. Signing is hedged (randomized), as
-// FIPS 204 recommends: the same message signs differently each time.
-func Sign(priv *PrivateKey, msg []byte, ctx string) ([]byte, error) {
+// FIPS 204 recommends: the same message signs differently each time. purpose
+// is for the metrics.
+func Sign(priv *PrivateKey, purpose Purpose, msg []byte, ctx string) ([]byte, error) {
 	if priv == nil || priv.key == nil {
+		count(purpose, algNone, opSign, resultError)
 		return nil, errors.New("mlsig: no key to sign with")
 	}
 	sig, err := priv.key.Sign(nil, msg, &mldsa.Options{Context: ctx})
 	if err != nil {
+		count(purpose, priv.set.Name(), opSign, resultError)
 		return nil, fmt.Errorf("mlsig: sign: %w", err)
 	}
+	count(purpose, priv.set.Name(), opSign, resultOK)
 	return sig, nil
 }
 
@@ -205,25 +210,31 @@ var ErrAlgorithm = errors.New("mlsig: the algorithm is not the key's (ml-dsa-87,
 // accept_mldsa65_until and refused after it (ErrPolicy). A nil policy is the
 // one this process runs under (cryptopolicy.Process). A signature whose
 // length is not its key's parameter set's is refused before any arithmetic.
-func Verify(pub *PublicKey, msg []byte, ctx string, sig []byte, policy *cryptopolicy.Policy, now time.Time) error {
+// purpose is for the metrics.
+func Verify(pub *PublicKey, purpose Purpose, msg []byte, ctx string, sig []byte, policy *cryptopolicy.Policy, now time.Time) error {
 	if pub == nil || pub.key == nil {
+		CountRefused(purpose)
 		return errors.New("mlsig: no key to verify with")
 	}
 	if policy == nil {
 		policy = cryptopolicy.Process()
 	}
 	if !policy.MayVerify(pub.set.policyName(), now) {
+		count(purpose, pub.set.Name(), opVerify, resultPolicy)
 		if pub.set == MLDSA65 {
 			return fmt.Errorf("%w: ML-DSA-65 is no longer accepted (accept_mldsa65_until was %s): re-sign with an ML-DSA-87 key", ErrPolicy, policy.Signatures.AcceptMLDSA65Until)
 		}
 		return fmt.Errorf("%w: %s is not verified here", ErrPolicy, pub.set.Name())
 	}
 	if len(sig) != pub.set.SignatureSize() {
+		count(purpose, pub.set.Name(), opVerify, resultBad)
 		return fmt.Errorf("mlsig: a %s signature is %d bytes, not %d", pub.set.Name(), pub.set.SignatureSize(), len(sig))
 	}
 	if err := mldsa.Verify(pub.key, msg, sig, &mldsa.Options{Context: ctx}); err != nil {
+		count(purpose, pub.set.Name(), opVerify, resultBad)
 		return fmt.Errorf("mlsig: %s signature does not verify", pub.set.Name())
 	}
+	count(purpose, pub.set.Name(), opVerify, resultOK)
 	return nil
 }
 
@@ -232,16 +243,18 @@ func Verify(pub *PublicKey, msg []byte, ctx string, sig []byte, policy *cryptopo
 // name must be the key's own parameter set: ErrAlgorithm otherwise, so no
 // message is judged as something its key is not. It does not say whose key it
 // is: the caller checks the key against the ones it trusts.
-func VerifyPacked(name string, pub, msg []byte, ctx string, sig []byte, policy *cryptopolicy.Policy, now time.Time) error {
+func VerifyPacked(name string, pub []byte, purpose Purpose, msg []byte, ctx string, sig []byte, policy *cryptopolicy.Policy, now time.Time) error {
 	set, ok := ByName(name)
 	if !ok || len(pub) != set.PublicKeySize() {
+		CountRefused(purpose)
 		return ErrAlgorithm
 	}
 	key, err := ParsePublicKey(pub)
 	if err != nil {
+		CountRefused(purpose)
 		return err
 	}
-	return Verify(key, msg, ctx, sig, policy, now)
+	return Verify(key, purpose, msg, ctx, sig, policy, now)
 }
 
 // MaxKeyFile bounds a key file read: a PKCS #8 PEM of a seed is under 200

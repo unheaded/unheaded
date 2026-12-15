@@ -40,6 +40,7 @@ func NewSignerWithID(priv *mlsig.PrivateKey) (*Signer, error) {
 		return nil, err
 	}
 	s.keyID = KeyID(s.pub)
+	mlsig.NoteKey(priv, s.purpose)
 	return s, nil
 }
 
@@ -87,6 +88,7 @@ func LoadSeedFile(path string) (*mlsig.PrivateKey, error) {
 	if err != nil {
 		return nil, fmt.Errorf("gungnir: %s: %w", path, err)
 	}
+	priv.SetCreated(fi.ModTime())
 	return priv, nil
 }
 

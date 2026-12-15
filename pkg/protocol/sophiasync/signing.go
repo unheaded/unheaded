@@ -137,6 +137,7 @@ func NewSigner(priv *mlsig.PrivateKey) (*Signer, error) {
 	if priv == nil {
 		return nil, ErrNoSigner
 	}
+	mlsig.NoteKey(priv, mlsig.PurposeDelta)
 	return &Signer{priv: priv, pubKey: priv.Public().Bytes()}, nil
 }
 
@@ -165,7 +166,7 @@ func (s *Signer) SignAt(d *DictionaryDelta, at time.Time) error {
 	d.Algorithm = s.priv.Set().Name()
 	d.SignedAtUnixMs = at.UnixMilli()
 	d.PublicKey = bytes.Clone(s.pubKey)
-	sig, err := mlsig.Sign(s.priv, signingDigest(d), deltaContext)
+	sig, err := mlsig.Sign(s.priv, mlsig.PurposeDelta, signingDigest(d), deltaContext)
 	if err != nil {
 		return fmt.Errorf("sophiasync: sign delta: %w", err)
 	}
@@ -195,7 +196,7 @@ func verifyAt(d *DictionaryDelta, trusted [][]byte, policy *cryptopolicy.Policy,
 	if len(d.PublicKey) == 0 || !slices.ContainsFunc(trusted, func(k []byte) bool { return bytes.Equal(k, d.PublicKey) }) {
 		return ErrUntrustedKey
 	}
-	err := mlsig.VerifyPacked(d.Algorithm, d.PublicKey, signingDigest(d), deltaContext, d.Signature, policy, now)
+	err := mlsig.VerifyPacked(d.Algorithm, d.PublicKey, mlsig.PurposeDelta, signingDigest(d), deltaContext, d.Signature, policy, now)
 	switch {
 	case err == nil:
 		return nil
