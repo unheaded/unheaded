@@ -445,6 +445,78 @@ func TestSCIMGroups(t *testing.T) {
 	}
 }
 
+func groupBody(ext, name, members string) string {
+	return `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"externalId":"` + ext + `","displayName":"` + name + `","members":[` + members + `]}`
+}
+
+// Providers create a group before they send its members (seen on Authentik:
+// S-FEDERATE Step 201). A POST naming a group of the roles table by its ID
+// answers with that group; no group is ever made (Stevie 2026-12-15, A1).
+func TestSCIMAdoptsAKnownGroup(t *testing.T) {
+	r := newSCIMRig(t, scimTestPolicy)
+	ctx := context.Background()
+	u := r.do(t, "POST", "/Users", r.token, userBody("g1", "g1@acme.example"))
+	id := u.body["id"].(string)
+	roles := func() string { u, _ := r.mem.Lookup(ctx, "fake", "g1"); return strings.Join(u.Roles, ",") }
+	start := roles()
+
+	for range 2 { // a provider that lost its own note asks again
+		c := r.do(t, "POST", "/Groups", r.token, groupBody("g-ops", "Operations", ""))
+		if c.status != http.StatusCreated || c.body["id"] != "g-ops" || c.body["externalId"] != "g-ops" {
+			t.Fatalf("POST for a known group = %d %s", c.status, c.raw)
+		}
+		if !strings.HasSuffix(c.header.Get("Location"), "/Groups/g-ops") {
+			t.Fatalf("Location %q", c.header.Get("Location"))
+		}
+	}
+	if roles() != start {
+		t.Fatalf("a group without members changed roles: %q -> %q", start, roles())
+	}
+	// Then what the provider was after: the members.
+	add := `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"add","path":"members","value":[{"value":"` + id + `"}]}]}`
+	if p := r.do(t, "PATCH", "/Groups/g-ops", r.token, add); p.status != http.StatusNoContent || roles() != "operator" {
+		t.Fatalf("PATCH after the POST = %d, roles %q", p.status, roles())
+	}
+	// Members in the POST itself count as in a PATCH, and only this
+	// provider's people are there.
+	if c := r.do(t, "POST", "/Groups", r.token, groupBody("g-admins", "Admins", `{"value":"`+id+`"}`)); c.status != http.StatusCreated || roles() != "admin,operator" {
+		t.Fatalf("POST with a member = %d, roles %q", c.status, roles())
+	}
+	other := r.add(t, "elsewhere", "o1")
+	if c := r.do(t, "POST", "/Groups", r.token, groupBody("g-admins", "Admins", `{"value":"`+strconv.FormatInt(other.ID, 10)+`"}`)); c.status != http.StatusNotFound {
+		t.Fatalf("another provider's user as a member = %d", c.status)
+	}
+	if u, _ := r.mem.Lookup(ctx, "elsewhere", "o1"); len(u.Roles) != 0 {
+		t.Fatalf("another provider's user gained %v", u.Roles)
+	}
+
+	for name, body := range map[string]string{
+		"an unknown externalId":        groupBody("g-none", "g-ops", ""),
+		"a known group's name only":    `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"displayName":"g-ops"}`,
+		"another case":                 groupBody("G-OPS", "Operations", ""),
+		"an unknown one with a member": groupBody("g-none", "x", `{"value":"`+id+`"}`),
+	} {
+		if c := r.do(t, "POST", "/Groups", r.token, body); c.status != http.StatusForbidden {
+			t.Errorf("%s = %d %s", name, c.status, c.raw)
+		}
+	}
+	for name, body := range map[string]string{
+		"not JSON":         `{`,
+		"another schema":   strings.Replace(userBody("g-ops", "x"), "externalId", "externalId", 1),
+		"externalId twice": `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"externalId":"g-none","externalId":"g-ops","displayName":"x"}`,
+	} {
+		if c := r.do(t, "POST", "/Groups", r.token, body); c.status != http.StatusBadRequest {
+			t.Errorf("%s = %d %s", name, c.status, c.raw)
+		}
+	}
+	if c := r.do(t, "DELETE", "/Groups", r.token, ""); c.status != http.StatusForbidden {
+		t.Errorf("DELETE /Groups = %d", c.status)
+	}
+	if l := r.do(t, "GET", "/Groups", r.token, ""); l.body["totalResults"] != float64(2) {
+		t.Errorf("groups after all that: %v", l.body["totalResults"])
+	}
+}
+
 // Step 130: the token is never logged, and every call leaves one event.
 func TestSCIMNeverLogsTokenAndAuditsEveryCall(t *testing.T) {
 	var buf bytes.Buffer

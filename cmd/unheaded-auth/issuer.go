@@ -225,7 +225,7 @@ func newIssuer(cfg issuerConfig) (*issuer, error) {
 	if !slices.Contains(cfg.MFARoles, "admin") {
 		// The key step is off, or admins are left out of it: said at every
 		// start, so the lockout recovery (or a mistake) leaves a line (N2).
-		log.Warn().Str("service", serviceName).Strs("mfa_roles", cfg.MFARoles).Msg("admins log in without a security key (AUTH_MFA_ROLES)")
+		log.Warn().Strs("mfa_roles", cfg.MFARoles).Msg("admins log in without a security key (AUTH_MFA_ROLES)")
 	}
 	for _, r := range cfg.MFARoles {
 		if !allowedRoles[r] {
@@ -312,7 +312,7 @@ func (s *issuer) noticeLostState() {
 		return
 	}
 	mfaStateReset.Inc()
-	log.Warn().Str("service", serviceName).Int("keys", keys).Str("state_dir", s.cfg.StateDir).
+	log.Warn().Int("keys", keys).Str("state_dir", s.cfg.StateDir).
 		Msg("security key state file missing: every key's counter starts again from 0; restore it from backup if it was lost")
 }
 
@@ -571,13 +571,13 @@ func (s *issuer) login(w http.ResponseWriter, r *http.Request) {
 	s.lock.success(req.Username, src)
 	tok, err := s.signToken(u.name, aud, roles, []string{"pwd"}, extra, now)
 	if err != nil {
-		log.Error().Err(err).Str("service", serviceName).Msg("sign token")
+		log.Error().Err(err).Msg("sign token")
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "server_error"})
 		return
 	}
 	loginsTotal.WithLabelValues("ok").Inc()
 	tokensIssued.Inc()
-	log.Info().Str("service", serviceName).Str("user", u.name).Str("aud", aud).Str("source", src).Msg("token issued")
+	log.Info().Str("user", u.name).Str("aud", aud).Str("source", src).Msg("token issued")
 	answer := map[string]any{
 		"access_token": tok,
 		"token_type":   "Bearer",
@@ -587,7 +587,7 @@ func (s *issuer) login(w http.ResponseWriter, r *http.Request) {
 	// can anything know one is short: say so, and let the login stand.
 	if utf8.RuneCountInString(req.Password) < minPasswordLen {
 		loginsBelowFloor.Inc()
-		log.Warn().Str("service", serviceName).Str("user", u.name).Int("floor", minPasswordLen).
+		log.Warn().Str("user", u.name).Int("floor", minPasswordLen).
 			Msg("password below the floor: replace it with user del and user add")
 		answer["password_below_floor"] = true
 	}
@@ -637,7 +637,7 @@ func (s *issuer) passwordStep(r *http.Request, username, password, src string) (
 		if known {
 			logged = u.name
 		}
-		log.Warn().Str("service", serviceName).Str("user", logged).Str("source", src).Msg("login failed")
+		log.Warn().Str("user", logged).Str("source", src).Msg("login failed")
 		return user{}, pwInvalid, 0
 	}
 	return u, pwOK, 0

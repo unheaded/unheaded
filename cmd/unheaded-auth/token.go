@@ -202,14 +202,14 @@ func (s *issuer) token(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, errCodeClient):
 		codesTotal.WithLabelValues("wrong_client").Inc()
-		log.Warn().Str("service", serviceName).Str("client", front).Msg("a front presented another front's authorization code")
+		log.Warn().Str("client", front).Msg("a front presented another front's authorization code")
 		oauthError(w, http.StatusUnauthorized, "invalid_client")
 		return
 	case errors.Is(err, errCodeReplayed):
 		// The token the first use produced cannot be called back (it is a
 		// signed, self-contained token): the replay is said loudly instead.
 		codesTotal.WithLabelValues("replayed").Inc()
-		log.Error().Str("service", serviceName).Str("client", front).Str("user", g.user).Str("event", "auth.code_replayed").
+		log.Error().Str("client", front).Str("user", g.user).Str("event", "auth.code_replayed").
 			Msg("an authorization code was presented twice: a stolen code or a retrying front; the first token stands until it expires")
 		oauthError(w, http.StatusBadRequest, "invalid_grant")
 		return
@@ -225,18 +225,18 @@ func (s *issuer) token(w http.ResponseWriter, r *http.Request) {
 	v := f.Get("code_verifier")
 	if f.Get("redirect_uri") != g.redirect || !validVerifier(v) || !pkceMatches(v, g.challenge) {
 		codesTotal.WithLabelValues("mismatch").Inc()
-		log.Warn().Str("service", serviceName).Str("client", front).Str("user", g.user).Msg("authorization code refused: redirect URI or PKCE verifier does not match")
+		log.Warn().Str("client", front).Str("user", g.user).Msg("authorization code refused: redirect URI or PKCE verifier does not match")
 		oauthError(w, http.StatusBadRequest, "invalid_grant")
 		return
 	}
 	tok, err := s.signTokenAt(g.user, g.client, g.roles, g.amr, g.extra, now, g.authTime)
 	if err != nil {
-		log.Error().Err(err).Str("service", serviceName).Msg("sign token")
+		log.Error().Err(err).Msg("sign token")
 		oauthError(w, http.StatusInternalServerError, "server_error")
 		return
 	}
 	codesTotal.WithLabelValues("ok").Inc()
 	tokensIssued.Inc()
-	log.Info().Str("service", serviceName).Str("user", g.user).Str("aud", g.client).Strs("amr", slices.Clone(g.amr)).Msg("token issued for an authorization code")
+	log.Info().Str("user", g.user).Str("aud", g.client).Strs("amr", slices.Clone(g.amr)).Msg("token issued for an authorization code")
 	writeJSON(w, http.StatusOK, map[string]any{"access_token": tok, "token_type": "Bearer", "expires_in": int(tokenLifetime.Seconds())})
 }

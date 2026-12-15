@@ -124,11 +124,11 @@ func (s *issuer) admit(w http.ResponseWriter, r *http.Request, p *fedProvider, w
 		}
 		return refuse("unavailable", http.StatusServiceUnavailable, "Sign-in is not available now. Try again later.")
 	case err != nil:
-		log.Warn().Err(err).Str("service", serviceName).Str("provider", p.ID).Msg("account on first login not created")
+		log.Warn().Err(err).Str("provider", p.ID).Msg("account on first login not created")
 		return refuse("unavailable", http.StatusServiceUnavailable, "Sign-in is not available now. Try again later.")
 	}
 	accountsCreated.WithLabelValues(p.ID).Inc()
-	log.Info().Str("service", serviceName).Str("user", u.Name).Strs("roles", u.Roles).Str("source", sourceAddr(r)).Msg("account created on first login")
+	log.Info().Str("user", u.Name).Strs("roles", u.Roles).Str("source", sourceAddr(r)).Msg("account created on first login")
 	return u, true
 }
 
@@ -145,9 +145,9 @@ func (s *issuer) rereadRoles(ctx context.Context, p *fedProvider, who *oidcrp.Id
 	}
 	if !u.FromCache {
 		if err := s.fed.store.SetRoles(ctx, u.ID, want); err != nil {
-			log.Warn().Err(err).Str("service", serviceName).Str("user", u.Name).Msg("roles from the provider's groups not stored; this login uses them")
+			log.Warn().Err(err).Str("user", u.Name).Msg("roles from the provider's groups not stored; this login uses them")
 		} else if err := s.fed.store.AppendEvent(ctx, identity.Event{Provider: u.Provider, Subject: u.Subject, Kind: identity.EventRole, Reason: "groups: " + strings.Join(want, ","), Source: src}); err != nil {
-			log.Warn().Err(err).Str("service", serviceName).Msg("identity event not recorded")
+			log.Warn().Err(err).Msg("identity event not recorded")
 		}
 	}
 	u.Roles = want

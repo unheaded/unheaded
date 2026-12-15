@@ -194,7 +194,7 @@ func (s *issuer) enrolBegin(w http.ResponseWriter, r *http.Request) {
 	}
 	refuse := func(reason string) {
 		enrolTotal.WithLabelValues("refused").Inc()
-		log.Warn().Str("service", serviceName).Str("user", claims.Sub).Str("source", src).Str("reason", reason).Msg("security key enrolment refused")
+		log.Warn().Str("user", claims.Sub).Str("source", src).Str("reason", reason).Msg("security key enrolment refused")
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "enrol_refused"})
 	}
 	u, known := s.keyUser(claims.Sub)
@@ -288,7 +288,7 @@ func (s *issuer) enrolFinish(w http.ResponseWriter, r *http.Request) {
 	}
 	refuse := func(reason string) {
 		enrolTotal.WithLabelValues("refused").Inc()
-		log.Warn().Str("service", serviceName).Str("user", claims.Sub).Str("reason", reason).Msg("security key enrolment refused")
+		log.Warn().Str("user", claims.Sub).Str("reason", reason).Msg("security key enrolment refused")
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "enrol_refused"})
 	}
 	now := s.now()
@@ -318,7 +318,7 @@ func (s *issuer) enrolFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	enrolTotal.WithLabelValues("ok").Inc()
-	log.Info().Str("service", serviceName).Str("user", claims.Sub).Str("key", req.Name).Str("alg", algName(cred.Alg)).Bool("uv", cred.UVRequired).Msg("security key enrolled")
+	log.Info().Str("user", claims.Sub).Str("key", req.Name).Str("alg", algName(cred.Alg)).Bool("uv", cred.UVRequired).Msg("security key enrolled")
 	writeJSON(w, http.StatusOK, map[string]string{"enrolled": req.Name})
 }
 
@@ -364,7 +364,7 @@ func (s *issuer) noticeResets(users map[string]user) {
 	for name, u := range users {
 		if !u.resetAt.IsZero() && u.resetAt.After(s.resetSeen[name]) {
 			mfaResets.Inc()
-			log.Warn().Str("service", serviceName).Str("user", name).Time("reset_at", u.resetAt).Str("event", "auth.mfa_reset").
+			log.Warn().Str("user", name).Time("reset_at", u.resetAt).Str("event", "auth.mfa_reset").
 				Msg("every security key of this user was removed at the host (user mfa reset)")
 		}
 		s.resetSeen[name] = u.resetAt

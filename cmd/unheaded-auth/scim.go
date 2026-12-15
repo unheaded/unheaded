@@ -132,7 +132,7 @@ func (s *issuer) scimAudit(c *scimCall, result string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	if err := s.fed.store.AppendEvent(ctx, identity.Event{Provider: c.p.ID, Subject: c.sub, Kind: identity.EventSCIM, Reason: clip(c.op+" "+result, 200), Source: c.src}); err != nil {
-		log.Warn().Err(err).Str("service", serviceName).Msg("SCIM event not recorded")
+		log.Warn().Err(err).Msg("SCIM event not recorded")
 	}
 }
 
@@ -240,7 +240,7 @@ func (s *issuer) scimHandler(w http.ResponseWriter, r *http.Request) {
 	case parts[0] == "Users" && len(parts) == 2:
 		s.scimUser(ctx, w, r, c, parts[1], body, now)
 	case parts[0] == "Groups" && len(parts) == 1:
-		s.scimGroups(w, r, c)
+		s.scimGroups(ctx, w, r, c, body)
 	case parts[0] == "Groups" && len(parts) == 2:
 		s.scimGroup(ctx, w, r, c, parts[1], body)
 	default:
@@ -284,7 +284,7 @@ func scimSchemas() scim.ListResponse {
 	}
 	group := map[string]any{
 		"schemas": []string{scim.SchemaSchema}, "id": scim.SchemaGroup, "name": "Group",
-		"attributes": []map[string]any{attr("displayName", "string", true, "readOnly"),
+		"attributes": []map[string]any{attr("displayName", "string", true, "readOnly"), attr("externalId", "string", false, "immutable"),
 			{"name": "members", "type": "complex", "multiValued": true, "required": false, "mutability": "readWrite", "returned": "default"}},
 	}
 	return scim.ListResponse{Schemas: []string{scim.SchemaList}, TotalResults: 2, StartIndex: 1, ItemsPerPage: 2, Resources: []any{user, group}}
@@ -443,7 +443,7 @@ func (s *issuer) scimAdopt(ctx context.Context, w http.ResponseWriter, c *scimCa
 	}
 	u.ExternalID = u.Subject
 	_ = s.fed.store.AppendEvent(ctx, identity.Event{Provider: u.Provider, Subject: u.Subject, Kind: identity.EventSCIM, Reason: "adopted: made at first login", Source: c.src})
-	log.Info().Str("service", serviceName).Str("provider", u.Provider).Str("user", u.Name).Msg("a first-login person is now managed by SCIM")
+	log.Info().Str("provider", u.Provider).Str("user", u.Name).Msg("a first-login person is now managed by SCIM")
 	return true
 }
 
@@ -485,7 +485,7 @@ func (s *issuer) scimDisable(ctx context.Context, w http.ResponseWriter, c *scim
 				return false
 			}
 			scimPaused.WithLabelValues(c.p.ID).Set(1)
-			log.Error().Str("service", serviceName).Str("provider", c.p.ID).Str("event", "auth.scim_paused").
+			log.Error().Str("provider", c.p.ID).Str("event", "auth.scim_paused").
 				Msg("SCIM writes paused: more disables in an hour than scim.max_disables_per_hour; `unheaded-auth scim resume` lifts it")
 			s.scimAudit(c, "paused")
 			scimError(w, http.StatusServiceUnavailable, "", "this provider's SCIM writes are paused after too many disables; an administrator resumes them")
@@ -508,10 +508,10 @@ func (s *issuer) revokeFederated(ctx context.Context, u identity.User, by string
 	}
 	n, err := s.cfg.Revoker.RevokeSubject(ctx, u.Name, by)
 	if err != nil {
-		log.Error().Err(err).Str("service", serviceName).Str("user", u.Name).Msg("sessions not ended; they end by themselves when idle")
+		log.Error().Err(err).Str("user", u.Name).Msg("sessions not ended; they end by themselves when idle")
 		return
 	}
-	log.Info().Str("service", serviceName).Str("user", u.Name).Int("sessions", n).Str("by", by).Msg("federated sessions ended")
+	log.Info().Str("user", u.Name).Int("sessions", n).Str("by", by).Msg("federated sessions ended")
 }
 
 func (s *issuer) scimUser(ctx context.Context, w http.ResponseWriter, r *http.Request, c *scimCall, id string, body []byte, now time.Time) {
@@ -606,11 +606,15 @@ func (s *issuer) scimUser(ctx context.Context, w http.ResponseWriter, r *http.Re
 
 // The provider's groups are its roles table's group IDs, nothing else.
 func (s *issuer) scimGroupOf(p *fedProvider, id string) scim.Group {
-	return scim.Group{Schemas: []string{scim.SchemaGroup}, ID: id, DisplayName: id,
+	return scim.Group{Schemas: []string{scim.SchemaGroup}, ID: id, ExternalID: id, DisplayName: id,
 		Meta: &scim.Meta{ResourceType: "Group", Location: s.scimBase(p) + "/Groups/" + id}}
 }
 
-func (s *issuer) scimGroups(w http.ResponseWriter, r *http.Request, c *scimCall) {
+func (s *issuer) scimGroups(ctx context.Context, w http.ResponseWriter, r *http.Request, c *scimCall, body []byte) {
+	if r.Method == http.MethodPost {
+		s.scimAdoptGroup(ctx, w, c, body)
+		return
+	}
 	if r.Method != http.MethodGet {
 		s.scimAudit(c, "forbidden")
 		scimError(w, http.StatusForbidden, "mutability", "groups are the provider's roles table on the issuer's host; they are not created over SCIM")
@@ -627,6 +631,60 @@ func (s *issuer) scimGroups(w http.ResponseWriter, r *http.Request, c *scimCall)
 	}
 	s.scimAudit(c, "ok")
 	scimJSON(w, http.StatusOK, scim.ListResponse{Schemas: []string{scim.SchemaList}, TotalResults: len(res), StartIndex: 1, ItemsPerPage: len(res), Resources: res})
+}
+
+// scimAdoptGroup answers a POST whose externalId is a group ID of the roles
+// table with that group: providers create a group before they send who is in
+// it, and without an answer they never do. No group is made, and any other is
+// refused.
+func (s *issuer) scimAdoptGroup(ctx context.Context, w http.ResponseWriter, c *scimCall, body []byte) {
+	g, err := scim.ParseGroupCreate(body)
+	if err != nil {
+		s.scimAudit(c, "invalid")
+		scimError(w, http.StatusBadRequest, scim.ScimType(err), err.Error())
+		return
+	}
+	role, ok := c.p.Roles[g.ExternalID]
+	if !ok {
+		s.scimAudit(c, "forbidden")
+		scimError(w, http.StatusForbidden, "mutability", "groups are the provider's roles table on the issuer's host, found by externalId; no others are created over SCIM")
+		return
+	}
+	if !s.scimMembers(ctx, w, c, g.ExternalID, role, g.Members, true) {
+		return
+	}
+	s.scimAudit(c, "adopted")
+	res := s.scimGroupOf(c.p, g.ExternalID)
+	w.Header().Set("Location", res.Meta.Location)
+	scimJSON(w, http.StatusCreated, res)
+}
+
+// scimMembers gives the users named the group's role, or takes it from them;
+// false when the answer is written already.
+func (s *issuer) scimMembers(ctx context.Context, w http.ResponseWriter, c *scimCall, group, role string, ids []string, grant bool) bool {
+	for _, m := range ids {
+		u, ok := s.scimFind(ctx, w, c, m)
+		if !ok {
+			return false
+		}
+		roles := slices.Clone(u.Roles)
+		if grant && !slices.Contains(roles, role) {
+			roles = append(roles, role)
+		}
+		if !grant {
+			roles = slices.DeleteFunc(roles, func(x string) bool { return x == role })
+		}
+		if slices.Equal(roles, u.Roles) {
+			continue
+		}
+		if err := s.fed.store.SetRoles(ctx, u.ID, roles); err != nil {
+			storeError(s, w, c, err)
+			return false
+		}
+		verb := map[bool]string{true: "scim group add ", false: "scim group remove "}[grant]
+		_ = s.fed.store.AppendEvent(ctx, identity.Event{Provider: u.Provider, Subject: u.Subject, Kind: identity.EventRole, Reason: clip(verb+group, 200), Source: c.src})
+	}
+	return true
 }
 
 // scimGroup: GET a mapped group, or PATCH its members, which adds or
@@ -661,32 +719,7 @@ func (s *issuer) scimGroup(ctx context.Context, w http.ResponseWriter, r *http.R
 		// those named; removing it from others needs their removal.
 		add = append(add, *gp.Replace...)
 	}
-	change := func(ids []string, grant bool) bool {
-		for _, m := range ids {
-			u, ok := s.scimFind(ctx, w, c, m)
-			if !ok {
-				return false
-			}
-			roles := slices.Clone(u.Roles)
-			if grant && !slices.Contains(roles, role) {
-				roles = append(roles, role)
-			}
-			if !grant {
-				roles = slices.DeleteFunc(roles, func(x string) bool { return x == role })
-			}
-			if slices.Equal(roles, u.Roles) {
-				continue
-			}
-			if err := s.fed.store.SetRoles(ctx, u.ID, roles); err != nil {
-				storeError(s, w, c, err)
-				return false
-			}
-			verb := map[bool]string{true: "scim group add ", false: "scim group remove "}[grant]
-			_ = s.fed.store.AppendEvent(ctx, identity.Event{Provider: u.Provider, Subject: u.Subject, Kind: identity.EventRole, Reason: clip(verb+id, 200), Source: c.src})
-		}
-		return true
-	}
-	if !change(add, true) || !change(gp.Remove, false) {
+	if !s.scimMembers(ctx, w, c, id, role, add, true) || !s.scimMembers(ctx, w, c, id, role, gp.Remove, false) {
 		return
 	}
 	s.scimAudit(c, "updated")

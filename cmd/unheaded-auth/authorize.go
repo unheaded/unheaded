@@ -483,7 +483,7 @@ func (s *issuer) authorizeMFA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	mfaTotal.WithLabelValues("ok").Inc()
-	log.Info().Str("service", serviceName).Str("user", u.name).Str("client", ar.client).Strs("keys", names).Str("source", src).Msg("authorization code after a security key")
+	log.Info().Str("user", u.name).Str("client", ar.client).Strs("keys", names).Str("source", src).Msg("authorization code after a security key")
 	s.setAuthzCookie(w, "", -1)
 	writeJSON(w, http.StatusOK, map[string]string{"redirect": target})
 }
@@ -502,7 +502,7 @@ func (s *issuer) finishAuthorize(id string, ar authReq, u user, roles, amr []str
 		return "", err
 	}
 	authorizeTotal.WithLabelValues("code").Inc()
-	log.Info().Str("service", serviceName).Str("user", u.name).Str("client", ar.client).Str("source", src).Msg("authorization code issued")
+	log.Info().Str("user", u.name).Str("client", ar.client).Str("source", src).Msg("authorization code issued")
 	q := url.Values{"code": {code}, "state": {ar.state}}
 	return s.registeredRedirect(ar) + "?" + q.Encode(), nil
 }
@@ -595,7 +595,7 @@ func (s *issuer) loginPage(w http.ResponseWriter, status int, redirect string, p
 	h.Set("X-Frame-Options", "DENY")
 	w.WriteHeader(status)
 	if err := pageTmpl.Execute(w, pd); err != nil {
-		log.Warn().Err(err).Str("service", serviceName).Msg("login page")
+		log.Warn().Err(err).Msg("login page")
 	}
 }
 

@@ -66,3 +66,23 @@ func FuzzUserJSON(f *testing.F) {
 		}
 	})
 }
+
+func FuzzGroupCreate(f *testing.F) {
+	f.Add([]byte(`{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"externalId":"g","displayName":"G","members":[{"value":"14"}]}`))
+	f.Add([]byte(`{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"externalId":"g","members":null}`))
+	f.Add([]byte(`{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"externalId":"g","externalId":"h"}`))
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		g, err := ParseGroupCreate(raw)
+		if err != nil {
+			return
+		}
+		if len(g.ExternalID) > maxField || len(g.Members) > maxMembers {
+			t.Fatalf("%q -> %+v", raw, g)
+		}
+		for _, id := range g.Members {
+			if !validID(id) {
+				t.Fatalf("%q -> member %q", raw, id)
+			}
+		}
+	})
+}

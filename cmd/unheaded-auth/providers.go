@@ -541,11 +541,11 @@ func (s *issuer) watchProviders(ctx context.Context) {
 				err := s.fed.rp.Warm(cctx, p.ID)
 				cancel()
 				if err != nil {
-					log.Warn().Str("service", serviceName).Str("provider", p.ID).Err(err).Msg("identity provider unavailable: its button is not shown; tried again in a minute")
+					log.Warn().Str("provider", p.ID).Err(err).Msg("identity provider unavailable: its button is not shown; tried again in a minute")
 					continue
 				}
 				s.fed.ps.setUp(p.ID, true)
-				log.Info().Str("service", serviceName).Str("provider", p.ID).Msg("identity provider available")
+				log.Info().Str("provider", p.ID).Msg("identity provider available")
 			}
 			select {
 			case <-ctx.Done():

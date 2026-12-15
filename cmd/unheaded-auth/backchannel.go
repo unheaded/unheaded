@@ -84,7 +84,7 @@ func (s *issuer) backchannelLogout(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	refuse := func(status int, result, why string) {
 		backchannelTotal.WithLabelValues(p.ID, result).Inc()
-		log.Warn().Str("service", serviceName).Str("provider", p.ID).Str("source", sourceAddr(r)).Str("why", why).Msg("back-channel logout refused")
+		log.Warn().Str("provider", p.ID).Str("source", sourceAddr(r)).Str("why", why).Msg("back-channel logout refused")
 		writeJSON(w, status, map[string]string{"error": "invalid_request"})
 	}
 	now := s.now()
@@ -130,7 +130,7 @@ func (s *issuer) backchannelLogout(w http.ResponseWriter, r *http.Request) {
 	u := identity.User{Provider: p.ID, Subject: c.Sub, Name: identity.Name(p.ID, c.Sub)}
 	s.revokeFederated(ctx, u, "fed:"+p.ID)
 	if err := s.fed.store.AppendEvent(ctx, identity.Event{Provider: p.ID, Subject: c.Sub, Kind: identity.EventLogout, Reason: "backchannel", Source: sourceAddr(r)}); err != nil {
-		log.Warn().Err(err).Str("service", serviceName).Msg("identity event not recorded")
+		log.Warn().Err(err).Msg("identity event not recorded")
 	}
 	backchannelTotal.WithLabelValues(p.ID, "ok").Inc()
 	w.WriteHeader(http.StatusOK)

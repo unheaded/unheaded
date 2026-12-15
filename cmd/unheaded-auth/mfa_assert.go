@@ -172,7 +172,7 @@ func (s *issuer) assertVerify(w http.ResponseWriter, r *http.Request) {
 	src := "service:" + caller
 	failed := func(result, reason string) {
 		mfaTotal.WithLabelValues(result).Inc()
-		log.Warn().Str("service", serviceName).Str("user", req.User).Str("caller", caller).Str("reason", reason).Msg("security key check for a service refused")
+		log.Warn().Str("user", req.User).Str("caller", caller).Str("reason", reason).Msg("security key check for a service refused")
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "mfa_failed"})
 	}
 	if !s.asserts.take(chal, req.User, caller, now) {
@@ -216,19 +216,19 @@ func (s *issuer) assertVerify(w http.ResponseWriter, r *http.Request) {
 	if err := s.mfa.advance(key.cred.ID, count, now); err != nil {
 		if errors.Is(err, errCounterRegressed) {
 			mfaCounterRegressed.Inc()
-			log.Error().Str("service", serviceName).Str("user", u.name).Str("key", key.name).Str("caller", caller).
+			log.Error().Str("user", u.name).Str("key", key.name).Str("caller", caller).
 				Str("event", "auth.key_counter_regressed").Msg("security key counter went back: a cloned key or a replay; check refused")
 			failed("counter", "counter went back")
 			return
 		}
-		log.Error().Err(err).Str("service", serviceName).Msg("mfa state")
+		log.Error().Err(err).Msg("mfa state")
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "server_error"})
 		return
 	}
 	s.lock.success(req.User, src)
 	mfaTotal.WithLabelValues("ok").Inc()
 	sum := sha256.Sum256(chal)
-	log.Info().Str("service", serviceName).Str("user", u.name).Str("key", key.name).Str("caller", caller).
+	log.Info().Str("user", u.name).Str("key", key.name).Str("caller", caller).
 		Str("challenge_sha256", base64.RawURLEncoding.EncodeToString(sum[:8])).Msg("security key check for a service passed")
 	writeJSON(w, http.StatusOK, map[string]string{"credential": key.name, "credential_id": a.ID})
 }

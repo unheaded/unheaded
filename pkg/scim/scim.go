@@ -182,6 +182,7 @@ type Member struct {
 type Group struct {
 	Schemas     []string `json:"schemas"`
 	ID          string   `json:"id"`
+	ExternalID  string   `json:"externalId,omitempty"`
 	DisplayName string   `json:"displayName"`
 	Members     []Member `json:"members,omitempty"`
 	Meta        *Meta    `json:"meta,omitempty"`
@@ -454,6 +455,42 @@ func membersValue(raw json.RawMessage) ([]string, error) {
 		out = append(out, m.Value)
 	}
 	return out, nil
+}
+
+// GroupCreate is what a POST of a Group says: which group it is, by the
+// provider's own ID, and who is in it. Its name and the rest are ignored.
+type GroupCreate struct {
+	ExternalID string
+	Members    []string
+}
+
+// ParseGroupCreate reads a POST of a Group.
+func ParseGroupCreate(raw []byte) (GroupCreate, error) {
+	if err := noDuplicateKeys(raw); err != nil {
+		return GroupCreate{}, err
+	}
+	var g struct {
+		Schemas    []string        `json:"schemas"`
+		ExternalID string          `json:"externalId"`
+		Members    json.RawMessage `json:"members"`
+	}
+	if err := json.Unmarshal(raw, &g); err != nil {
+		return GroupCreate{}, fmt.Errorf("%w: %v", ErrInvalidSyntax, err)
+	}
+	if !hasSchema(g.Schemas, SchemaGroup) {
+		return GroupCreate{}, fmt.Errorf("%w: schemas must name %s", ErrInvalidValue, SchemaGroup)
+	}
+	if len(g.ExternalID) > maxField {
+		return GroupCreate{}, fmt.Errorf("%w: externalId has at most %d bytes", ErrInvalidValue, maxField)
+	}
+	c := GroupCreate{ExternalID: g.ExternalID}
+	if len(g.Members) > 0 {
+		var err error
+		if c.Members, err = membersValue(g.Members); err != nil {
+			return GroupCreate{}, err
+		}
+	}
+	return c, nil
 }
 
 // ParseGroupPatch reads a PATCH on a Group: members only.
