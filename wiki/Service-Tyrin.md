@@ -47,6 +47,22 @@ Host unit `deploy/systemd/unheaded-tyrin.service` (west's drop-in `unheaded-tyri
 
 **On west since 2026-12-07 05:25Z** (from `feat/tyrin`, not merged): migrations 065 and 066 applied (pre-batch backup `/srv/backups/unheaded-well/pre-batch-20261207T052410Z`), account from `/etc/sysusers.d/unheaded-tyrin.conf`, certificate from the deployment CA in `/etc/unheaded/tls/tyrin/`, key `/etc/unheaded/keys/tyrin.key`, the issuer serves the audience `tyrin`. **On the LAN since 2026-12-07 17:47Z** (Stevie, ask 32): `TYRIN_LISTEN` in `tyrin.env` names loopback, the docker gateway and the LAN address; 20003 is in `west.nft`'s `LAN_TCP` (that ruleset is not loaded on west yet: the inbound default-deny is an open finding, applied attended only). From the LAN the page shell answers 200 and the API and `/metrics` 401. Prometheus and VictoriaMetrics scrape `host.docker.internal:20003` once the branch is merged (both read the develop checkout's configs); VictoriaMetrics' network was checked to get `/metrics` anonymously. The certificate names `tyrin`, `west` and `localhost`, not the LAN address, as the wiki's and the dashboard's do. Backup of the binary and env before the change: `/var/backups/tyrin-2026-12-07/`. Rollback: `systemctl disable --now unheaded-tyrin`; the schema stays until `DROP SCHEMA tyrin CASCADE` and 065's rollback.
 
+## The dashboard's table
+
+The dashboard's `/verdicts` page reads the register from here with the dashboard's own service token (ADR-163). It can only read: recording a verdict is refused to every service. To switch it on:
+
+1. Tyrin listens on Docker's bridge address too (`TYRIN_LISTEN`), holds `dashboard-backend.pub` in its trust directory, and names the caller: `AUTH_ALLOW_CALLERS=dashboard-backend` in `/etc/unheaded/tyrin.env`. Restart it.
+2. In the compose environment: `DASHBOARD_TYRIN_URL=https://tyrin:20003`. The container finds the name `tyrin`, which is the one in the certificate, at the host (`extra_hosts`).
+3. Recreate the dashboard.
+
+| Dashboard key | Default | Meaning |
+|---|---|---|
+| `TYRIN_URL` (compose: `DASHBOARD_TYRIN_URL`) | empty: the page says that Tyrin is not configured | Tyrin's address for the dashboard |
+| `TYRIN_TIMEOUT` | `5s` | 100ms to 30s |
+| `TYRIN_PAGE_URL` (compose: `DASHBOARD_TYRIN_PAGE_URL`) | port 20003 of the host the browser is on | where each row's link leads |
+
+`/#item=<id>` on Tyrin's page opens one component; the table's rows link there.
+
 ## Advisories (enrichment)
 
 Each item shows the advisories that touch the version develop pins (Stevie, 2026-12-07, ask 41).

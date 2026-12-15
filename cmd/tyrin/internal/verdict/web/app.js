@@ -41,7 +41,7 @@ function rowHTML(it) {
   if (r) lines += `<div class="rec ${r.verdict}"><span class="lbl">Recommend ${LABEL[r.verdict]} · ${r.tier}</span>${md(r.reason)}${s.v && s.v !== r.verdict ? '<span class="diff">differs from your verdict</span>' : ''}</div>`;
   const btns = V.map(v => `<button type="button" data-v="${v}" aria-pressed="${s.v === v}" ${!writable ? "disabled" : ""}>${LABEL[v]}</button>`).join("");
   const stamp = s.at ? `${LABEL[s.v] || "Cleared"} · ${new Date(s.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : "No verdict yet";
-  return `<div class="row" data-id="${esc(it.id)}" data-v="${s.v || ""}">
+  return `<div class="row${it.id === opened ? " opened" : ""}" data-id="${esc(it.id)}" data-v="${s.v || ""}">
     <div class="info"><div><span class="name">${esc(it.name)}</span>${it.ver ? `<span class="ver">${esc(it.ver)}</span>` : ""}</div>${lines}</div>
     <div class="decide"><div class="seg" role="group" aria-label="Verdict for ${esc(it.name)}">${btns}</div>
       <input class="note-in" id="note-${esc(it.id)}" placeholder="Why (optional)" value="${esc(s.note)}" ${!writable ? "disabled" : ""} aria-label="Reason for ${esc(it.name)}">
@@ -160,6 +160,23 @@ async function loadAdvisories() {
   render();
 }
 
+// /#item=<id> opens one component: the dashboard's table links here
+// (ADR-163). An id that is not in the register changes nothing.
+let opened = "";
+function openItem() {
+  const m = /^#item=(.+)$/.exec(location.hash);
+  if (!m) return;
+  let id;
+  try { id = decodeURIComponent(m[1]); } catch { return; }
+  if (id === opened || !ITEMS.some(i => i.id === id)) return;
+  opened = id;
+  filter = "all"; $("#q").value = ""; $("#sec").value = "";
+  document.querySelectorAll(".chip").forEach(x => x.setAttribute("aria-pressed", x.dataset.f === "all"));
+  render();
+  [...document.querySelectorAll(".row")].find(r => r.dataset.id === id)?.scrollIntoView({ block: "center" });
+}
+window.addEventListener("hashchange", openItem);
+
 let sectionsBuilt = false;
 async function load() {
   const headers = etag ? { "If-None-Match": etag } : {};
@@ -188,6 +205,7 @@ async function load() {
   const focused = document.activeElement?.id;
   render();
   if (focused) document.getElementById(focused)?.focus();
+  openItem();
   setStatus(writable ? "Verdicts are live and saved to the log." : "Read-only view: recording a verdict needs an operator or admin login.");
 }
 load();

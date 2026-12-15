@@ -41,6 +41,7 @@ import (
 	"unheaded/cmd/dashboard-backend/internal/events"
 	"unheaded/cmd/dashboard-backend/internal/health"
 	"unheaded/cmd/dashboard-backend/internal/logs"
+	"unheaded/cmd/dashboard-backend/internal/tyrin"
 	"unheaded/cmd/dashboard-backend/internal/websocket"
 	"unheaded/pkg/auth"
 	"unheaded/pkg/bff"
@@ -286,6 +287,7 @@ type Server struct {
 	// Static file system for embedded dashboard UI
 	staticFS http.FileSystem
 	executor *executorProxy // nil: ZHEN_AGENTD_URL unset, the revert answers 503
+	verdicts verdictsSource // nil: TYRIN_URL unset, /verdicts says so
 
 	// Lifecycle
 	started      bool
@@ -478,6 +480,14 @@ func NewServer(config *Config, log *logger.Logger) (*Server, error) {
 	s.initMetrics()
 
 	// The executor's API revert (ADR-157; executor_proxy.go).
+	// The third-party register (ADR-163); without TYRIN_URL the page says so.
+	switch reg, err := tyrin.FromEnv(auth.LoadServiceAuthConfig("dashboard-backend")); {
+	case err == nil:
+		s.verdicts = reg
+	case !errors.Is(err, tyrin.ErrNotConfigured):
+		return nil, fmt.Errorf("verdicts: %w", err)
+	}
+
 	xp, err := executorProxyFromEnv(auth.LoadServiceAuthConfig("dashboard-backend"))
 	if err != nil {
 		return nil, err
@@ -657,7 +667,7 @@ func (s *Server) setupRoutes() {
 		}
 	}
 
-	// Third-party inventory and verdicts (ADR-113, read-only).
+	// Third-party register, read from Tyrin (ADR-113, ADR-163).
 	s.mux.HandleFunc("/api/v1/verdicts", s.handleVerdicts)
 
 	// Service config management endpoints (S47)
