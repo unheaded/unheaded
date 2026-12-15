@@ -157,6 +157,8 @@ The NIST 800-207 Zero Trust Architecture principle provides a strong foundation:
 
 **West's user slice is capped (2026-11-09).** After the 2026-11-04 fork storm (17,320 tasks froze west), `user-1000.slice` has `TasksMax=2048`, `MemoryHigh=10G`, `MemoryMax=12G` and `MemorySwapMax=3G` (2026-11-24, Stevie; `MemoryMax` since 2026-11-09) (`/etc/systemd/system/user-1000.slice.d/50-unheaded-caps.conf`, copy in `deploy/systemd/user-1000.slice.d/`). A runaway in the login session is killed instead of freezing the host; system services are not under it. Not yet: `kernel.panic` auto-reboot and the hardware watchdog.
 
+**A login over ssh has memory of its own (2026-12-15, Stevie).** West swapped for ten minutes and sshd timed out before it asked for a password. `MemoryMin` now keeps 64 MB for `ssh.service`, 16 MB each for logind and D-Bus and 32 MB a login session, with the same on every slice above them: `/etc/systemd/system/<unit>.d/60-ssh-reserve.conf`, sources, reasons and undo in `deploy/systemd/ssh-reserve/`. Not tried under a real shortage of memory.
+
 ## Security Testing Infrastructure
 
 | Tool | Purpose | Where |
