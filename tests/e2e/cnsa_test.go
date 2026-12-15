@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -85,6 +86,25 @@ func observed(name, class string, cs tls.ConnectionState) cnsaLink {
 }
 
 func TestCNSA_EveryLinkIsInsideThePolicy(t *testing.T) {
+	gather := func() string {
+		var b bytes.Buffer
+		if err := metrics.DefaultRegistry.Gather(&b); err != nil {
+			t.Fatal(err)
+		}
+		return b.String()
+	}
+	// Counted for the whole process: other tests here link on old certificates.
+	below := func() (lines []string) {
+		for _, line := range strings.Split(gather(), "\n") {
+			if strings.Contains(line, `verdict="below_policy"`) {
+				lines = append(lines, line)
+			}
+		}
+		slices.Sort(lines) // the registry keeps no order
+		return lines
+	}
+	before := below()
+
 	pki := newCNSAPKI(t)
 	policy := cryptopolicy.Default()
 	var links []cnsaLink
@@ -198,13 +218,6 @@ func TestCNSA_EveryLinkIsInsideThePolicy(t *testing.T) {
 	// What /metrics says of the same links (ADR-160 layer A, Step 121): both
 	// ends of each first-party link and the server's end of the browser's,
 	// every one inside the policy.
-	gather := func() string {
-		var b bytes.Buffer
-		if err := metrics.DefaultRegistry.Gather(&b); err != nil {
-			t.Fatal(err)
-		}
-		return b.String()
-	}
 	for _, w := range []struct{ name, role, profile, group, cert string }{
 		{"the front, from a first-party client", "server", "browser", "SecP384r1MLKEM1024", "ECDSA-P384"},
 		{"that client", "client", "strict", "SecP384r1MLKEM1024", "ECDSA-P384"},
@@ -229,8 +242,8 @@ func TestCNSA_EveryLinkIsInsideThePolicy(t *testing.T) {
 			t.Errorf("%s: no handshake series", w.name)
 		}
 	}
-	if strings.Contains(gather(), `verdict="below_policy"`) {
-		t.Errorf("a link of this deployment reads below_policy")
+	if after := below(); !slices.Equal(after, before) {
+		t.Errorf("a link of this deployment reads below_policy:\n%s\nbefore:\n%s", strings.Join(after, "\n"), strings.Join(before, "\n"))
 	}
 
 	// A browser handed the mesh certificate could not verify it: nothing a
