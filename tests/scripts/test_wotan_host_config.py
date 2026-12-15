@@ -23,9 +23,9 @@ whc = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(whc)
 
 
-def key(fill):
-    """A well-formed stand-in for an ML-DSA-65 public key (right length, not a real key)."""
-    return base64.b64encode(bytes([fill]) * whc.MLDSA65_PUBLIC_KEY_BYTES).decode()
+def key(fill, size=2592):
+    """A well-formed stand-in for a public key (ML-DSA-87's length unless said, not a real key)."""
+    return base64.b64encode(bytes([fill]) * size).decode()
 
 
 def run(tmp_path, keys_text, *extra, source=SOURCE):
@@ -99,7 +99,8 @@ def test_check_sees_a_missing_and_a_stale_copy(tmp_path):
     "keys_text, why",
     [
         ("drift. not-base64!!\n", "base64"),
-        ("drift. " + base64.b64encode(b"short").decode() + "\n", "1952"),
+        ("drift. " + base64.b64encode(b"short").decode() + "\n", "2592"),
+        ("drift. " + key(3, 1312) + "\n", "1312 bytes"),  # ML-DSA-44
         ("drift " + "A" * 8 + "\n", "must end in"),
         ("drift.\n", "field"),
         ("no.such.prefix. KEY\n", "no signed prefix"),
@@ -111,6 +112,14 @@ def test_refusals_write_nothing(tmp_path, keys_text, why):
     assert proc.returncode == 1, proc.stdout
     assert why in proc.stderr
     assert not out.exists()
+
+
+def test_an_old_and_a_new_key_side_by_side(tmp_path):
+    """Rolling a key to ML-DSA-87: both public halves are enrolled until the old one is dropped."""
+    old, new = key(1, 1952), key(2, 2592)
+    proc, out = run(tmp_path, f"drift. {old}\ndrift. {new}\n")
+    assert proc.returncode == 0, proc.stderr
+    assert f'keys: ["{old}", "{new}"]' in out.read_text(encoding="utf-8")
 
 
 def test_source_that_already_lists_a_key_is_refused(tmp_path):

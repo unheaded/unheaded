@@ -16,7 +16,7 @@ never lost by copying the file by hand.
 
   --source FILE   the repository's config (default: configs/wotan.yaml beside this script)
   --keys FILE     the host's enrolled public keys, one per line:
-                      <prefix> <base64 ML-DSA-65 public key>   # optional comment
+                      <prefix> <base64 ML-DSA public key>   # optional comment
                   blank lines and lines starting with # are ignored; a prefix
                   may have several lines (several producers, or a rotation)
   --out FILE      the host's copy, the file Wotan reads there
@@ -36,7 +36,9 @@ import pathlib
 import re
 import sys
 
-MLDSA65_PUBLIC_KEY_BYTES = 1952  # FIPS 204, ML-DSA-65
+# FIPS 204 public key sizes: ML-DSA-87 for new keys, ML-DSA-65 for older ones
+# (accepted until the crypto policy's accept_mldsa65_until).
+MLDSA_PUBLIC_KEY_BYTES = {2592: "ML-DSA-87", 1952: "ML-DSA-65"}
 
 PREFIX_LINE = re.compile(r'^(\s*)-\s+prefix:\s+"([^"]+)"')
 KEYS_LINE = re.compile(r"^(\s*)keys:\s*(\[.*\])\s*(#.*)?$")
@@ -63,10 +65,9 @@ def parse_keys(text):
             decoded = base64.b64decode(key, validate=True)
         except (binascii.Error, ValueError) as err:
             raise Refused(f"keys line {n}: not standard base64 ({err})") from err
-        if len(decoded) != MLDSA65_PUBLIC_KEY_BYTES:
-            raise Refused(
-                f"keys line {n}: {len(decoded)} bytes, an ML-DSA-65 public key is {MLDSA65_PUBLIC_KEY_BYTES}"
-            )
+        if len(decoded) not in MLDSA_PUBLIC_KEY_BYTES:
+            sizes = ", ".join(f"an {name} public key is {size}" for size, name in MLDSA_PUBLIC_KEY_BYTES.items())
+            raise Refused(f"keys line {n}: {len(decoded)} bytes; {sizes}")
         if key in enrolled.setdefault(prefix, []):
             raise Refused(f"keys line {n}: the same key is listed twice for '{prefix}'")
         enrolled[prefix].append(key)
