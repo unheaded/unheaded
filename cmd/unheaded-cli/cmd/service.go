@@ -201,7 +201,7 @@ func newServiceLogsCommand() *Command {
 	)
 
 	flags := flag.NewFlagSet("logs", flag.ContinueOnError)
-	flags.IntVar(&tail, "tail", 100, "Number of entries (max 10000)")
+	flags.IntVar(&tail, "tail", 100, "Number of entries (max 1000)")
 	flags.IntVar(&tail, "n", 100, "Number of entries (short)")
 	flags.StringVar(&level, "level", "", "Only this level (debug, info, warn, error)")
 	flags.StringVar(&search, "search", "", "Full-text search")
@@ -209,17 +209,17 @@ func newServiceLogsCommand() *Command {
 
 	return &Command{
 		Name:  "logs",
-		Short: "Show a service's logs from the dashboard's log buffer",
+		Short: "Show a service's logs from the log store, through the dashboard (needs an admin's or operator's API key)",
 		Usage: "unheaded service logs <name> [flags]",
 		Flags: flags,
 		RunFunc: func(ctx *Context, args []string) error {
 			if len(args) != 1 {
 				return fmt.Errorf("exactly one service name required")
 			}
-			if tail < 1 || tail > 10000 {
-				return fmt.Errorf("--tail must be 1..10000")
+			if tail < 1 || tail > 1000 {
+				return fmt.Errorf("--tail must be 1..1000")
 			}
-			q := url.Values{"service": {args[0]}, "limit": {strconv.Itoa(tail)}, "newest": {"true"}}
+			q := url.Values{"service": {args[0]}, "limit": {strconv.Itoa(tail)}}
 			if level != "" {
 				q.Set("level", level)
 			}
