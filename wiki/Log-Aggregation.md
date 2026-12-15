@@ -4,10 +4,9 @@ Centralized structured logging via Wotan message bus.
 
 ## Architecture
 
-1. Services publish structured JSON logs via `zerolog.Hook`
-2. Logs flow to Wotan topic `logs.<service>.<level>`
-3. Dashboard subscriber feeds logs into a ring buffer (10K default capacity)
-4. Dashboard serves logs via REST API and SSE live tail
+1. Every program logs to the journal (below). Vector ships it to the log store, ClickHouse `unheaded_logs.logs`.
+2. The dashboard's Logs page reads the log store (ADR-164, since 2026-12-15): all hosts, the last 90 days, at most 7 days at a time.
+3. Services also publish to Wotan's `logs.<service>.<level>` (`zerolog.Hook`). Nobody reads those topics today: the page used to read a ring buffer in the dashboard that nothing filled.
 
 ## Package: `pkg/logagg/`
 
@@ -19,11 +18,30 @@ Centralized structured logging via Wotan message bus.
 - `loggerhook.go` — adapts a Publisher to `pkg/logger`'s Hook interface
 - `metrics.go` — log-forwarding health counters for `/metrics`
 
-## Dashboard Endpoints
+## The log viewer
 
-- `GET /api/v1/logs` — Query logs with filters (service, level, search, from, to, limit, offset). Results are oldest first; `newest=true` counts limit/offset back from the newest entry (the Logs page and `unheaded service logs` use it). Without it a full buffer answered "the last 500" with its first 500.
-- `SSE /ws/logs` — Live tail via Server-Sent Events (filtered by service/level). Live only, no replay on connect. The broadcast loop follows the ring buffer by sequence number; it used to compare lengths, which stop growing at capacity, so the live tail went silent after the first 10,000 entries.
-- `GET /logs` — Log viewer UI
+`/logs` on the dashboard. **Only an admin or an operator** reads logs: they carry names and addresses of people. Anyone else gets 403, and the page says so.
+
+| Endpoint | |
+|---|---|
+| `GET /api/v1/logs` | The newest lines of a filter, oldest first: `service` (a unit, `unheaded-wotan`, or its short name, `wotan`), `level` (`trace` to `fatal`), `search` (in the message, any case, at most 200 bytes), `from`, `to` (RFC 3339 or Unix seconds; the last hour, at most 7 days), `limit` (100, at most 1,000) |
+| `GET /api/v1/logs/services` | What has logged in the last day |
+| `GET /ws/logs` | New lines as Server-Sent Events, with the same `service`, `level` and `search`. A line has an `id`: it can come again, and late |
+
+- **Level** is the program's own where the line carries one. The journal calls everything a container writes to stderr `err`.
+- **Late lines.** Vector sends a batch every 30 s, so a line shows up to 30 s after it was written, and hosts' batches cross. The live view asks every 2 s for the last 90 s and sends what it has not sent yet.
+- **The live view ends every 5 minutes** and the page opens another: the login is checked when it opens.
+- **The status line** says `streaming`, or what is wrong: no answer (a proxy on the way may be buffering; the page then reloads every 10 s), the log store does not answer, none is configured, logged out, not allowed.
+- **`unheaded service logs NAME`** reads the same, with an admin's or operator's API key in `UNHEADED_TOKEN`.
+
+The store is read as `dashboard_logs`, a ClickHouse user that can `SELECT` from that table and nothing else, read-only, 5 s, 256 MiB and 1,000 rows a query (`config/clickhouse/dashboard-logs-user.sh`, run by `clickhouse-schema` on every `up`; `scripts/test-dashboard-logs-user.sh`). Values are request parameters, never part of a statement (`cmd/dashboard-backend/internal/logsource`).
+
+| Key | Default | |
+|---|---|---|
+| `CLICKHOUSE_DASHBOARD_LOGS_PASSWORD` (`.env`) | none | that user's password, at least 24 characters. Empty: no user, and the page says that no log store is configured |
+| `DASHBOARD_LOGS_URL`, `DASHBOARD_LOGS_USER`, `DASHBOARD_LOGS_PASSWORD` | set in compose | the dashboard's side of it |
+| `DASHBOARD_LOG_TAIL_INTERVAL`, `DASHBOARD_LOG_TAIL_OVERLAP` | `2s`, `90s` | how often the live view asks, and how far back |
+| `DASHBOARD_LOG_KEEPALIVE`, `DASHBOARD_LOG_STREAM_LIFE`, `DASHBOARD_LOG_MAX_STREAMS` | `15s`, `5m`, `32` | its longest silence, its life, how many at once |
 
 ## Topic Format
 

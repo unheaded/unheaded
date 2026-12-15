@@ -872,6 +872,15 @@ provoke_store_backups() {
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_dashboard_logs_user() {
+    # Contract (ADR-164 G2): the log viewer's user reads logs and writes none.
+    local f="config/clickhouse/dashboard-logs-user.sh"
+    backup "${f}"
+    sed -i 's|^GRANT SELECT ON|GRANT SELECT, INSERT ON|' "${REPO_ROOT}/${f}"
+    grep -q '^GRANT SELECT, INSERT ON' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_pihole_history() {
     # Contract (S-LOG-HARVEST Step 164c): a line the relay already shipped is
     # not imported again. Drop the relay's count from the load's condition.
@@ -1596,6 +1605,7 @@ check-hadolint|provoke_hadolint|slow|a RUN that cd's (DL3003) appended to the ro
 test-deb-maintscripts|provoke_deb_maintscripts|fast|prerm disabling the service on every call, upgrades included
 test-vector-config|provoke_vector_config|slow|the sudo auth-failure pattern in config/vector/vector.yaml edited so its test no longer matches (needs docker)
 test-pihole-history|provoke_pihole_history|slow|pihole-history's load no longer skipping the lines the relay already holds (needs docker)
+test-dashboard-logs-user|provoke_dashboard_logs_user|slow|the log viewer's ClickHouse user also granted INSERT
 lich-cargo-fuzz|provoke_lich_cargo_fuzz|slow|fuzz_mbc_decode panicking on every input (nightly Rust; LICH_FUZZ_SECONDS=5 shortens it)
 backup/test-git-mirror|provoke_git_mirror|fast|git-mirror.sh switched to push --mirror, which prunes refs east must keep
 wireguard/test-rotate-psk|provoke_rotate_psk|fast|the rollback branch of rotate-psk.sh made a no-op

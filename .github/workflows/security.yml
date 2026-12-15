@@ -776,6 +776,11 @@ jobs:
       - name: Pi-hole history import
         run: ./scripts/test-pihole-history.sh
 
+      # ADR-164: the log viewer's ClickHouse user reads one table and no more,
+      # and the viewer's two statements read real rows through it.
+      - name: Log viewer's ClickHouse user
+        run: ./scripts/test-dashboard-logs-user.sh
+
       # ADR-100 / FND-001: Prometheus -> Alertmanager -> alert-mailer -> SMTP
       # sink on throwaway containers; urgency none mails no one; the cap holds.
       - name: Alert path end to end
