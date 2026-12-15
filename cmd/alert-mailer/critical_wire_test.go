@@ -297,6 +297,11 @@ func TestListenersDoNotReadTheTLSVariable(t *testing.T) {
 		files++
 		for _, imp := range file.Imports {
 			if path, _ := strconv.Unquote(imp.Path.Value); path == "unheaded/pkg/tls" {
+				// The SMTP client alone, and only the outbound profile, which
+				// reads no TLS variable.
+				if b, err := os.ReadFile(name); name == "smtp.go" && err == nil && strings.Count(string(b), "pqtls.") == strings.Count(string(b), "pqtls.ApplyOutbound(") {
+					continue
+				}
 				t.Errorf("%s imports unheaded/pkg/tls: UNHEADED_TLS_ENABLED is set in the compose entry for the Wotan client only", name)
 			}
 		}

@@ -24,7 +24,6 @@ import (
 	"github.com/rs/zerolog/log"
 	"golang.org/x/time/rate"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/keepalive"
@@ -371,7 +370,7 @@ func main() {
 		}
 		log.Info().Str("cert", certFile).Bool("mesh_pair_beside_http", mesh).Msg("grpc_tls_certificate")
 		// Strict (ADR-159): TLS 1.3, the ML-KEM-1024 groups, AES-256.
-		grpcOpts = append(grpcOpts, grpc.Creds(credentials.NewTLS(grpcTLSConfig(cert))))
+		grpcOpts = append(grpcOpts, grpc.Creds(pqtls.ServerTLSConfigToCredentials(grpcTLSConfig(cert))))
 	}
 	grpcServer = grpc.NewServer(grpcOpts...)
 

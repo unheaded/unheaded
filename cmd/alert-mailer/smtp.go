@@ -16,6 +16,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	pqtls "unheaded/pkg/tls"
 )
 
 var (
@@ -98,7 +100,7 @@ func (s *smtpSender) Send(msg Message) error {
 		if ok, _ := c.Extension("STARTTLS"); !ok {
 			return fmt.Errorf("%s does not offer STARTTLS", s.addr)
 		}
-		if err := c.StartTLS(&tls.Config{ServerName: s.host, MinVersion: tls.VersionTLS12}); err != nil {
+		if err := c.StartTLS(pqtls.ApplyOutbound(&tls.Config{ServerName: s.host, MinVersion: tls.VersionTLS12})); err != nil {
 			return err
 		}
 	}

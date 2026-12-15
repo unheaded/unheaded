@@ -54,9 +54,15 @@ func NewClientTLSConfig(cfg ClientConfig) (*tls.Config, error) {
 			return nil, errors.New("tls: failed to parse CA certificate for client")
 		}
 		tlsCfg.RootCAs = pool
+		NoteCertificates(roleClient, "ca", "client-config", cfg.CAPEM)
+	}
+	if len(tlsCfg.Certificates) > 0 {
+		NoteCertificates(roleClient, "leaf", "client-config", cfg.CertPEM)
 	}
 
-	return tlsCfg, nil
+	// Its one caller reaches somebody else's server (Vault): the suites and
+	// the TLS 1.3 floor above stay, the server chooses the group.
+	return ApplyOutbound(tlsCfg), nil
 }
 
 // NewTLSHTTPClient creates an *http.Client configured for mTLS connections.

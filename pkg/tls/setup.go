@@ -316,7 +316,11 @@ func ClientTLSConfigFromEnv() (*tls.Config, bool, error) {
 			return nil, true, fmt.Errorf("tls: client certificate: %w", err)
 		}
 		tlsCfg.Certificates = []tls.Certificate{cert}
+		if leaf := leafOf(&cert); leaf != nil {
+			noteCerts(roleClient, "leaf", cfg.CertFile, []*x509.Certificate{leaf})
+		}
 	}
+	NoteCertificates(roleClient, "ca", cfg.CAFile, caPEM)
 	return tlsCfg, true, nil
 }
 
@@ -385,6 +389,7 @@ func TransportTrustingDeploymentCA() (*http.Transport, error) {
 	if !pool.AppendCertsFromPEM(caPEM) {
 		return nil, fmt.Errorf("tls: %s holds no PEM certificate", EnvCACert)
 	}
+	NoteCertificates(roleClient, "ca", cfg.CAFile, caPEM)
 	tr.TLSClientConfig = ApplyOutbound(&tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool})
 	return tr, nil
 }

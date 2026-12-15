@@ -14,6 +14,8 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+
+	pqtls "unheaded/pkg/tls"
 )
 
 // NewClient checks rawURL and returns a client for it. Only https is
@@ -32,7 +34,7 @@ func NewClient(rawURL string, timeout time.Duration, allowHTTP bool) (*url.URL, 
 		return nil, nil, errors.New("http.DefaultTransport is not an *http.Transport")
 	}
 	tr := base.Clone()
-	tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	tr.TLSClientConfig = pqtls.ApplyOutbound(&tls.Config{MinVersion: tls.VersionTLS12})
 	return u, &http.Client{
 		Timeout:   timeout,
 		Transport: tr,

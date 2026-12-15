@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"unheaded/pkg/compliance/crosswalk"
+	pqtls "unheaded/pkg/tls"
 )
 
 // HostServices reads each first-party service a host-service ref names
@@ -201,7 +202,7 @@ func probeService(ctx context.Context, svc crosswalk.HostService, run crosswalk.
 	client := &http.Client{
 		Timeout: serviceProbeTimeout,
 		Transport: &http.Transport{
-			TLSClientConfig:       &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS13, ServerName: run.TLSName},
+			TLSClientConfig:       pqtls.ApplyBrowser(&tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS13, ServerName: run.TLSName}),
 			TLSHandshakeTimeout:   serviceProbeTimeout,
 			ResponseHeaderTimeout: serviceProbeTimeout,
 			DisableKeepAlives:     true,

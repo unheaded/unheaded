@@ -54,6 +54,7 @@ func NewServerTLSConfig(cfg ServerConfig) (*tls.Config, error) {
 		}
 		tlsCfg.ClientAuth = tls.RequireAndVerifyClientCert
 		tlsCfg.ClientCAs = pool
+		NoteCertificates(roleServer, "ca", "server-config", cfg.CAPEM)
 	}
 
 	return tlsCfg, nil

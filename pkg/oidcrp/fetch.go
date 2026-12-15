@@ -17,6 +17,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	pqtls "unheaded/pkg/tls"
 )
 
 // The fetcher every call to a provider goes through (S-FEDERATE Step 9:
@@ -67,7 +69,7 @@ func NewFetcher(c FetchConfig) (*Fetcher, error) {
 	}}
 	tr := &http.Transport{
 		DialContext:           dialer.DialContext,
-		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots},
+		TLSClientConfig:       pqtls.ApplyOutbound(&tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}),
 		TLSHandshakeTimeout:   c.Timeout,
 		ResponseHeaderTimeout: c.Timeout,
 		MaxIdleConns:          4,

@@ -16,7 +16,7 @@ func NewServerTransportCredentials(cfg ServerConfig) (credentials.TransportCrede
 	if err != nil {
 		return nil, err
 	}
-	return credentials.NewTLS(tlsCfg), nil
+	return ServerTLSConfigToCredentials(tlsCfg), nil
 }
 
 // NewClientTransportCredentials returns gRPC transport credentials for a TLS client.
@@ -29,8 +29,13 @@ func NewClientTransportCredentials(cfg ClientConfig) (credentials.TransportCrede
 	return credentials.NewTLS(tlsCfg), nil
 }
 
-// ServerTLSConfigToCredentials wraps an existing *tls.Config into gRPC server credentials.
+// ServerTLSConfigToCredentials wraps an existing *tls.Config into gRPC server
+// credentials. A gRPC server takes its credentials from here and not from
+// credentials.NewTLS: gRPC makes the TLS listener itself, and only here do the
+// hellos it refuses and the certificate it serves reach the metrics.
 func ServerTLSConfigToCredentials(cfg *tls.Config) credentials.TransportCredentials {
+	cfg = observeHellos(cfg.Clone())
+	noteServer(cfg, "grpc")
 	return credentials.NewTLS(cfg)
 }
 

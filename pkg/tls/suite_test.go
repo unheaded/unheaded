@@ -105,14 +105,18 @@ func TestSuite_StrictKeepsTheCallersVerifyConnection(t *testing.T) {
 	}
 }
 
-// Browser and outbound configs carry no suite refusal: a browser listener
-// relies on the server's preference, and somebody else's server chooses.
+// Browser and outbound configs refuse no suite: a browser listener relies on
+// the server's preference, and somebody else's server chooses. Their
+// VerifyConnection only counts (observe.go).
 func TestSuite_OnlyStrictRefuses(t *testing.T) {
-	if cfg := pqtls.ApplyBrowser(&tls.Config{}); cfg.VerifyConnection != nil {
-		t.Error("ApplyBrowser installed a VerifyConnection")
-	}
-	if cfg := pqtls.ApplyOutbound(&tls.Config{}); cfg.VerifyConnection != nil {
-		t.Error("ApplyOutbound installed a VerifyConnection")
+	for name, cfg := range map[string]*tls.Config{
+		"browser": pqtls.ApplyBrowser(&tls.Config{}), "outbound": pqtls.ApplyOutbound(&tls.Config{}),
+	} {
+		for _, suite := range []uint16{tls.TLS_AES_128_GCM_SHA256, tls.TLS_CHACHA20_POLY1305_SHA256, tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, 0xfafa} {
+			if err := cfg.VerifyConnection(tls.ConnectionState{CipherSuite: suite}); err != nil {
+				t.Errorf("%s refuses suite %#x: %v", name, suite, err)
+			}
+		}
 	}
 }
 

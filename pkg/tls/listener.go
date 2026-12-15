@@ -28,23 +28,27 @@ import (
 // why the hook is installed here, on the copy this package hands to
 // crypto/tls, and not by ApplyBrowser.
 
-// Refusal is a client hello no allowed key-exchange group could serve.
+// Refusal is a handshake this end refused because of the crypto policy.
 type Refusal struct {
 	// Profile is ProfileStrict or ProfileBrowser.
 	Profile string
-	// Reason is "no_allowed_group".
+	// Reason is "no_allowed_group" or "version" (a client hello nothing
+	// allowed could serve), or "suite" (a strict link that settled on a
+	// cipher suite the policy does not allow).
 	Reason string
 	// Remote is the client's address, if the connection has one.
 	Remote net.Addr
 	// Offered are the groups the client listed.
 	Offered []tls.CurveID
+	// Suite is the refused suite, for Reason "suite".
+	Suite uint16
 }
 
 var refusalHook atomic.Pointer[func(Refusal)]
 
-// OnRefusal makes fn the observer of refused hellos (the crypto telemetry
-// of ADR-160 attaches here) and returns a function that puts the previous
-// one back. fn must not block: it runs inside the handshake.
+// OnRefusal makes fn see every refusal too, after it was counted and logged
+// (observe.go), and returns a function that puts the previous one back. fn
+// must not block: it runs inside the handshake.
 func OnRefusal(fn func(Refusal)) (restore func()) {
 	var prev *func(Refusal)
 	if fn == nil {
@@ -55,18 +59,21 @@ func OnRefusal(fn func(Refusal)) (restore func()) {
 	return func() { refusalHook.Store(prev) }
 }
 
-func reportRefusal(profile string, chi *tls.ClientHelloInfo) {
-	fn := refusalHook.Load()
-	if fn == nil {
-		return
-	}
-	r := Refusal{Profile: profile, Reason: "no_allowed_group", Offered: slices.Clone(chi.SupportedCurves)}
+func reportRefusal(profile, reason string, chi *tls.ClientHelloInfo) {
+	r := Refusal{Profile: profile, Reason: reason, Offered: slices.Clone(chi.SupportedCurves)}
 	if chi.Conn != nil {
 		r.Remote = chi.Conn.RemoteAddr()
 	}
-	// The observer never changes a handshake's outcome.
-	defer func() { _ = recover() }()
-	(*fn)(r)
+	report(r)
+}
+
+// report counts, logs and hands on a refusal; none of it can change the
+// handshake's outcome.
+func report(r Refusal) {
+	guarded(func() { refused(r, time.Now) })
+	if fn := refusalHook.Load(); fn != nil {
+		guarded(func() { (*fn)(r) })
+	}
 }
 
 // profileOf names the profile a group list is: Strict when every group is
@@ -140,6 +147,7 @@ func NewListener(inner net.Listener, cfg *tls.Config) net.Listener {
 	if profile == "" {
 		return tls.NewListener(inner, live)
 	}
+	noteServer(live, inner.Addr().String())
 	caller := live.GetConfigForClient
 	// One restricted copy serves every client that can do ML-KEM-1024.
 	restricted := sync.OnceValue(func() *tls.Config {
@@ -160,15 +168,12 @@ func NewListener(inner net.Listener, cfg *tls.Config) net.Listener {
 		}
 		allowed := allowedNow(base.CurvePreferences, profile, time.Now())
 		want := allowed
-		usable, cnsa := false, false
+		cnsa := false
 		for _, g := range chi.SupportedCurves {
-			if slices.Contains(allowed, g) {
-				usable = true
-				cnsa = cnsa || IsCNSA(g)
-			}
+			cnsa = cnsa || (IsCNSA(g) && slices.Contains(allowed, g))
 		}
-		if !usable {
-			reportRefusal(profile, chi)
+		if reason := helloRefusal(chi, allowed); reason != "" {
+			reportRefusal(profile, reason, chi)
 		} else if cnsa {
 			want = cnsaOnly(allowed)
 		}

@@ -143,6 +143,7 @@ func ApplyStrict(cfg *tls.Config) *tls.Config {
 	cfg = floor13(cfg)
 	cfg.CurvePreferences = StrictKEX()
 	requireStrictSuite(cfg)
+	observe(cfg, cryptopolicy.LinkStrict)
 	return cfg
 }
 
@@ -157,6 +158,7 @@ func requireStrictSuite(cfg *tls.Config) {
 	prev := cfg.VerifyConnection
 	cfg.VerifyConnection = func(cs tls.ConnectionState) error {
 		if err := strictSuite(cs.CipherSuite, time.Now()); err != nil {
+			report(Refusal{Profile: ProfileStrict, Reason: reasonSuite, Suite: cs.CipherSuite})
 			return err
 		}
 		if prev != nil {
@@ -190,6 +192,7 @@ func strictSuite(suite uint16, now time.Time) error {
 func ApplyBrowser(cfg *tls.Config) *tls.Config {
 	cfg = floor13(cfg)
 	cfg.CurvePreferences = BrowserKEX()
+	observe(cfg, cryptopolicy.LinkBrowser)
 	return cfg
 }
 
@@ -204,7 +207,8 @@ func ApplyPreferred(cfg *tls.Config) *tls.Config { return ApplyBrowser(cfg) }
 // may be (LXD's API, an OIDC provider): cfg keeps its own version floor,
 // raised to TLS 1.2 if it was lower (ADR-105 decision 2), and offers Go's
 // default groups, hybrids first with a classical fallback, because their
-// server chooses. A nil cfg gets a new Config.
+// server chooses. What they choose is counted, below the policy or not, and
+// never refused. A nil cfg gets a new Config.
 func ApplyOutbound(cfg *tls.Config) *tls.Config {
 	if cfg == nil {
 		cfg = new(tls.Config)
@@ -216,6 +220,7 @@ func ApplyOutbound(cfg *tls.Config) *tls.Config {
 		cfg.MaxVersion = cfg.MinVersion
 	}
 	cfg.CurvePreferences = nil
+	observe(cfg, cryptopolicy.LinkOutbound)
 	return cfg
 }
 
