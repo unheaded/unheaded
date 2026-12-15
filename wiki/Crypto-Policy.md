@@ -48,7 +48,7 @@ exceptions: []
 | `links.strict` | above | a link whose two ends are the Kingdom's own Go binaries | remove values |
 | `links.browser` | above | a listener a browser or a third-party tool reaches. `X25519MLKEM768` is there because browsers offer no 1024 group yet | remove values |
 | `links.outbound.tls` | `1.3`, `1.2` | a client of somebody else's server. Their server chooses; what it chose is counted, never refused. Only versions are stated | remove `1.2` |
-| `signatures.sign` | `ML-DSA-87` | what new keys are (`unheaded-keygen -algo mldsa87`). It stops no signer: an installed ML-DSA-65 key goes on signing, warns once in the log, and `SigningKeyEnding` alerts for the last 90 days before verifiers refuse it | nothing to change |
+| `signatures.sign` | `ML-DSA-87` | what new keys are (`unheaded-keygen -algo mldsa87`). It stops no signer: an installed ML-DSA-65 key goes on signing, warns once in the log, and `SigningKeyEnding` alerts for the last 90 days before verifiers refuse it, for services Prometheus scrapes. Keys used by commands (the runbook manifest, snapshots, approvers) and by a Heimdall nobody scrapes end on that day with no alert | nothing to change |
 | `signatures.verify` | `ML-DSA-87`, `ML-DSA-65` | what is still accepted | remove `ML-DSA-65` |
 | `signatures.accept_mldsa65_until` | `2027-06-30` | the last day an ML-DSA-65 key or signature is accepted | make it earlier; never later than 2027-12-31 |
 | `thresholds.cert_expiring_warn` | `30d` | a certificate this close to its end is reported | any value from `cert_expiring_urgent` to `365d` |
@@ -202,8 +202,8 @@ The host's own crypto, from `unheaded-crypto-facts` (a root timer, every 15 minu
 | `CryptoTelemetryAbsent` | a service scraped over TLS reports no crypto series for 30 minutes | it is down, built before ADR-160, or its observer is gone |
 | `CryptoFactsStale` | a host's crypto facts are missing or over 45 minutes old, a source failed, or a directory holds more files than are looked at | `journalctl -u unheaded-crypto-facts` |
 | `CryptoInventoryDrift` | the links that run are not the ones the inventory describes | `crypto-inventory reconcile` lists them: an old build is running, or the inventory misses a link |
-| `CryptoInventoryStale` | the daily comparison has not succeeded for three days | `journalctl -u unheaded-crypto-reconcile` |
-| `SigningKeyEnding` | a service still signs with an ML-DSA-65 key within 90 days of `accept_mldsa65_until` | "Rolling a signing key" above, now |
+| `CryptoInventoryStale` | the daily comparison has not succeeded for three days, never ran, or huginn is not reporting it | `journalctl -u unheaded-crypto-reconcile` |
+| `SigningKeyEnding` | a scraped service holds an ML-DSA-65 key to sign with (or signed with one in the last day) within 90 days of `accept_mldsa65_until` | "Rolling a signing key" above, now |
 | `SSHClassicalOffered` (information) | sshd offers a key exchange without a post-quantum part | drop it when every client can do better |
 | `CryptoOutboundClassical` (information) | part of a service's links to other people's servers had no hybrid | nothing: their server chose |
 
