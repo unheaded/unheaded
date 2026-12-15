@@ -90,7 +90,7 @@ func (m *ServiceMetrics) Instrument(mux *http.ServeMux, next http.Handler) http.
 // "unmatched". A CONNECT is always unmatched: for one of those alone, and
 // before any authentication, ServeMux.Handler gives the caller's own path
 // back as the pattern when it would redirect /tree to /tree/. No service here
-// answers CONNECT.
+// has a route meant for CONNECT.
 func RouteLabel(mux *http.ServeMux, r *http.Request) string {
 	if r.Method == http.MethodConnect {
 		return "unmatched"
