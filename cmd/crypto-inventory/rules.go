@@ -169,9 +169,9 @@ func cryptoRules(p *cryptopolicy.Policy, jobs []string) ([]rule, error) {
 			"{{ $value }} live TLS link(s) of {{ $labels.service }} are not in the crypto inventory",
 			"What is negotiated and what compliance/crypto/cbom.cdx.json says differ: go run ./cmd/crypto-inventory reconcile --prom URL lists them"},
 		rule{"CryptoInventoryStale", "(time() - unheaded_crypto_inventory_checked_seconds > 259200)\n  or absent(unheaded_crypto_inventory_checked_seconds)", "1h", "warning",
-			"The live TLS links have not been compared with the crypto inventory for over three days, or never",
-			"unheaded-crypto-reconcile.timer runs daily and writes nothing when it cannot tell. journalctl -u unheaded-crypto-reconcile -n 30 --no-pager"},
-		rule{"SigningKeyEnding", fmt.Sprintf("((max by (job, purpose) (unheaded_key_created_seconds{alg=\"ml-dsa-65\"}) > 0)\n    or (sum by (job, purpose) (increase(unheaded_sig_operations_total{alg=\"ml-dsa-65\",op=\"sign\"}[1d])) > 0))\n  and on () (vector(%d) - time() < %d)", p.Signatures.AcceptMLDSA65Until.Time().AddDate(0, 0, 1).Unix(), 90*86400), "1h", "warning",
+			"No comparison of the live TLS links with the crypto inventory in the last three days has arrived",
+			"unheaded-crypto-reconcile.timer runs daily and writes nothing when it cannot tell; huginn forwards what it wrote. journalctl -u unheaded-crypto-reconcile -n 30 --no-pager"},
+		rule{"SigningKeyEnding", fmt.Sprintf("((max by (job, purpose) (unheaded_key_created_seconds{alg=\"ml-dsa-65\"}) > 0)\n    or (sum by (job, purpose) (increase(unheaded_sig_operations_total{alg=\"ml-dsa-65\",op=\"sign\"}[1d])) > 0\n        unless on (job, purpose) unheaded_key_created_seconds))\n  and on () (vector(%d) - time() < %d)", p.Signatures.AcceptMLDSA65Until.Time().AddDate(0, 0, 1).Unix(), 90*86400), "1h", "warning",
 			"{{ $labels.job }} still holds an ML-DSA-65 key to sign with ({{ $labels.purpose }}), and verifiers stop accepting it after " + p.Signatures.AcceptMLDSA65Until.String(),
 			"Make an ML-DSA-87 key and enrol it beside the old one: wiki/Crypto-Policy.md, Rolling a signing key"},
 	)

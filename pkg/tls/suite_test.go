@@ -6,6 +6,7 @@ package tls_test
 import (
 	"crypto/tls"
 	"errors"
+	"net"
 	"strings"
 	"testing"
 	"time"
@@ -133,5 +134,39 @@ func TestSuite_ADatedExceptionAdmitsTheOldSuite(t *testing.T) {
 	}
 	if err := srv.VerifyConnection(tls.ConnectionState{CipherSuite: tls.TLS_CHACHA20_POLY1305_SHA256}); err == nil {
 		t.Fatal("the exception for one suite admitted another")
+	}
+}
+
+// A Strict listener holds a Browser config its caller returned to the Strict
+// suite too, should the reorder be lost.
+func TestSuite_AReturnedConfigIsHeldToAES256(t *testing.T) {
+	withGoSuiteOrder(t)
+	cert := pqtest.SelfSigned(t)
+	srv, _ := strictPair(t)
+	srv.Certificates = []tls.Certificate{cert}
+	srv.GetConfigForClient = func(*tls.ClientHelloInfo) (*tls.Config, error) {
+		return pqtls.ApplyBrowser(&tls.Config{Certificates: []tls.Certificate{cert}}), nil
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := pqtls.NewListener(ln, srv)
+	defer func() { _ = l.Close() }()
+	served := make(chan error, 1)
+	go func() {
+		c, err := l.Accept()
+		if err == nil {
+			err = c.(*tls.Conn).Handshake()
+			_ = c.Close()
+		}
+		served <- err
+	}()
+	// In TLS 1.3 the client is done first: the server's word counts.
+	if c, err := tls.Dial("tcp", ln.Addr().String(), &tls.Config{RootCAs: pqtest.Pool(cert), ServerName: "localhost", MinVersion: tls.VersionTLS13, CurvePreferences: pqtls.StrictKEX()}); err == nil {
+		_ = c.Close()
+	}
+	if err := <-served; err == nil || !strings.Contains(err.Error(), "TLS_AES_128_GCM_SHA256") {
+		t.Errorf("a Strict listener took AES-128 through a returned config: %v", err)
 	}
 }

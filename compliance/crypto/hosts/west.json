@@ -1,7 +1,7 @@
 {
   "host": "west",
   "sshd": {
-    "version": "OpenSSH_10.0p2 Ubuntu-5ubuntu5.4, OpenSSL 3.5.3 16 Sep 2025",
+    "version": "OpenSSH_10.2p1 Ubuntu-2ubuntu3.8, OpenSSL 3.5.5 27 Jan 2026",
     "kex": [
       "mlkem768x25519-sha256",
       "sntrup761x25519-sha512",
@@ -39,7 +39,7 @@
       "aes256-ctr"
     ]
   },
-  "openssl": "OpenSSL 3.5.3 16 Sep 2025 (Library: OpenSSL 3.5.3 16 Sep 2025)",
+  "openssl": "OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)",
   "wireguard": {
     "interfaces": [
       "wg0"

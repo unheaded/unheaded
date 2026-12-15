@@ -1259,14 +1259,10 @@
         "assetType": "protocol",
         "protocolProperties": {
           "type": "ssh",
-          "version": "OpenSSH_10.0p2 Ubuntu-5ubuntu5.4, OpenSSL 3.5.3 16 Sep 2025"
+          "version": "OpenSSH_10.2p1 Ubuntu-2ubuntu3.8, OpenSSL 3.5.5 27 Jan 2026"
         }
       },
       "properties": [
-        {
-          "name": "unheaded:bump-to",
-          "value": "an ML-KEM-1024 hybrid key exchange; post-quantum host and user keys"
-        },
         {
           "name": "unheaded:cnsa2",
           "value": "no"
@@ -1277,7 +1273,7 @@
         },
         {
           "name": "unheaded:kex-groups",
-          "value": "mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521"
+          "value": "mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com"
         },
         {
           "name": "unheaded:link-state",
@@ -1289,7 +1285,7 @@
         },
         {
           "name": "unheaded:pq-status",
-          "value": "hybrid-opportunistic"
+          "value": "hybrid-strict"
         },
         {
           "name": "unheaded:scanner",
@@ -1298,10 +1294,6 @@
         {
           "name": "unheaded:source",
           "value": "compliance/crypto/hosts/east.json"
-        },
-        {
-          "name": "unheaded:watch",
-          "value": "OpenSSH release notes; for west, the owner's word on dropping the classical ones (lockout risk)"
         }
       ]
     },
@@ -1326,7 +1318,7 @@
         },
         {
           "name": "unheaded:detail",
-          "value": "static pre-shared key; PSK file dated 2026-03-25"
+          "value": "static pre-shared key"
         },
         {
           "name": "unheaded:link-state",
@@ -1362,7 +1354,7 @@
         "assetType": "protocol",
         "protocolProperties": {
           "type": "ssh",
-          "version": "OpenSSH_10.0p2 Ubuntu-5ubuntu5.4, OpenSSL 3.5.3 16 Sep 2025"
+          "version": "OpenSSH_10.2p1 Ubuntu-2ubuntu3.8, OpenSSL 3.5.5 27 Jan 2026"
         }
       },
       "properties": [
@@ -4694,7 +4686,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/tls/pq.go:218:tls-floor",
+      "bom-ref": "pkg/tls/pq.go:219:tls-floor",
       "name": "TLS floor setting",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -4734,7 +4726,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/tls/pq.go:218"
+          "value": "pkg/tls/pq.go:219"
         },
         {
           "name": "unheaded:watch",
@@ -4744,7 +4736,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/tls/pq.go:232:tls-config",
+      "bom-ref": "pkg/tls/pq.go:233:tls-config",
       "name": "TLS config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -4784,7 +4776,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/tls/pq.go:232"
+          "value": "pkg/tls/pq.go:233"
         },
         {
           "name": "unheaded:watch",
@@ -4794,7 +4786,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/tls/pq.go:235:tls-floor",
+      "bom-ref": "pkg/tls/pq.go:236:tls-floor",
       "name": "TLS floor setting",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -4834,7 +4826,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/tls/pq.go:235"
+          "value": "pkg/tls/pq.go:236"
         },
         {
           "name": "unheaded:watch",

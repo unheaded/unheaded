@@ -237,6 +237,8 @@ func observe(cfg *tls.Config, profile string) {
 					} else if alg = own(); alg == "" {
 						// A resumed session presents none, and this config picks
 						// its certificate at the handshake: the last one it did.
+						// With several names on one config that can be another
+						// name's; the full handshake before was judged by its own.
 						if p := last.Load(); p != nil {
 							alg = *p
 						}
