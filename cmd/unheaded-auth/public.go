@@ -69,11 +69,11 @@ func (s *issuer) admitPublic(w http.ResponseWriter, r *http.Request, p *fedProvi
 		}
 		return refuse("unavailable", http.StatusServiceUnavailable, "Sign-in is not available now. Try again later.")
 	case err != nil:
-		log.Warn().Err(err).Str("service", serviceName).Str("provider", p.ID).Msg("public account not created")
+		log.Warn().Err(err).Str("provider", p.ID).Msg("public account not created")
 		return refuse("unavailable", http.StatusServiceUnavailable, "Sign-in is not available now. Try again later.")
 	}
 	accountsCreated.WithLabelValues(p.ID).Inc()
-	log.Info().Str("service", serviceName).Str("user", u.Name).Strs("roles", u.Roles).Str("source", sourceAddr(r)).Msg("public account created")
+	log.Info().Str("user", u.Name).Strs("roles", u.Roles).Str("source", sourceAddr(r)).Msg("public account created")
 	return u, true
 }
 
@@ -81,12 +81,12 @@ func (s *issuer) admitPublic(w http.ResponseWriter, r *http.Request, p *fedProvi
 func (s *issuer) recordRefusal(r *http.Request, provider, subject, reason string) {
 	fedLogins.WithLabelValues(provider, reason).Inc()
 	src := sourceAddr(r)
-	log.Warn().Str("service", serviceName).Str("provider", provider).Str("subject_sha256", subjectHashHex(provider, subject)).
+	log.Warn().Str("provider", provider).Str("subject_sha256", subjectHashHex(provider, subject)).
 		Str("source", src).Str("reason", reason).Msg("federated login refused")
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
 	defer cancel()
 	if err := s.fed.store.AppendEvent(ctx, identity.Event{Provider: provider, Subject: subject, Kind: identity.EventRefused, Reason: reason, Source: src}); err != nil {
-		log.Warn().Err(err).Str("service", serviceName).Msg("identity event not recorded")
+		log.Warn().Err(err).Msg("identity event not recorded")
 	}
 }
 
@@ -104,17 +104,17 @@ func (s *issuer) sweepPublic(ctx context.Context) {
 		}
 		gone, err := s.fed.store.DeleteIdlePublic(ctx, p.ID, now.Add(-p.PublicExpire))
 		if err != nil {
-			log.Warn().Err(err).Str("service", serviceName).Str("provider", p.ID).Msg("idle public accounts not swept")
+			log.Warn().Err(err).Str("provider", p.ID).Msg("idle public accounts not swept")
 			continue
 		}
 		for _, u := range gone {
 			s.revokeFederated(ctx, u, "fed:"+p.ID)
 			if err := s.fed.store.AppendEvent(ctx, identity.Event{Provider: u.Provider, Subject: u.Subject, Kind: identity.EventDeleted, Reason: "idle"}); err != nil {
-				log.Warn().Err(err).Str("service", serviceName).Msg("identity event not recorded")
+				log.Warn().Err(err).Msg("identity event not recorded")
 			}
 		}
 		if len(gone) > 0 {
-			log.Info().Str("service", serviceName).Str("provider", p.ID).Int("deleted", len(gone)).Msg("idle public accounts deleted")
+			log.Info().Str("provider", p.ID).Int("deleted", len(gone)).Msg("idle public accounts deleted")
 		}
 	}
 }
@@ -128,7 +128,7 @@ func (s *issuer) watchPublic(ctx context.Context, loop bool) {
 	}
 	say := func() {
 		publicSigninGauge.Set(1)
-		log.Warn().Str("service", serviceName).Msg("public sign-in is on: strangers can get an observer account; use it only on a demo Kingdom with no real data (ADR-158 2a)")
+		log.Warn().Msg("public sign-in is on: strangers can get an observer account; use it only on a demo Kingdom with no real data (ADR-158 2a)")
 	}
 	say()
 	if !loop {

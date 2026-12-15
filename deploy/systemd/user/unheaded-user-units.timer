@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[Unit]
+Description=Unheaded: the account's failed units for huginn, every 5 minutes
+
+[Timer]
+OnCalendar=*:2/5
+OnStartupSec=1min
+
+[Install]
+WantedBy=timers.target

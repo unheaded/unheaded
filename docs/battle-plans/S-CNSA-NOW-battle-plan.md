@@ -490,7 +490,8 @@ Series (all through the repository's own metrics package; every label from a fix
 **Amendments at execution (2026-12-15, Phase 12).** West and east run this since 2026-12-15 19:06-19:20Z.
 - Prometheus reads its rules from the main checkout and reloads them every 30 s, so on west the merge itself rolled the rules out, before the binaries: about fifteen crypto alerts (urgency none, no mail) until the services followed. Binaries before rules means binaries before the merge.
 - R-04 was seen live: Akira and dashboard-backend each made an AES-128 connection, under Step 185's exception, to a service not yet rolled.
-- Step 188: huginn, syslog-relay and well-retention link no TLS of ours and were left. Step 189: the honeypot and watch neither.
+- Step 188: syslog-relay and well-retention link no TLS of ours and were left. huginn was left too, wrongly: it has this plan's two PostgreSQL series (fourth review, U-02); it follows with the small queue of 2026-12-15.
+- Step 190 was half done: Prometheus reloads by itself, Alertmanager does not, so the crypto alerts reached nobody's digest until its reload at 20:00:51Z (`curl -X POST localhost:9093/-/reload`). Step 189: the honeypot and watch neither.
 - East's kev-poller was a build of October that listened on every interface; the new one listens on loopback unless told, and Prometheus lost it. `KEV_LISTEN` in east's env file names loopback and the overlay now, with `AUTH_ENABLED=true`. Compare `ss -ltn` before and after a swap: the unit being up does not show it.
 - With a policy file on the host the test suite read it. Tests ignore the host's file now (`pkg/cryptopolicy`).
 - `scripts/kingdom-startup.sh` did not load a monitoring override; it does (`bf95507b2`).
@@ -498,7 +499,7 @@ Series (all through the repository's own metrics package; every label from a fix
 - Step 191: 19 of 19 targets, strict links only `SecP384r1MLKEM1024` with `TLS_AES_256_GCM_SHA384`, none below policy, no reorder lost, `KeyOverAge` for the WireGuard PSK of both hosts and `SSHClassicalOffered` for west: expected, both in the sitting.
 - Rollback: images `:pre-cnsa-2026-12`, binaries in `/var/backups/cnsa-2026-12/` on both hosts. An old build needs the AES-128 exception on its new clients while it runs (Appendix A1).
 - Not done here: Step 154's three controls (their series exist now) and everything in the sitting's list.
-- The third review's lows are closed: T-01, T-03, T-04, T-06, T-07, T-08 with tests, T-02 and T-05 in the texts.
+- The third review's lows are closed: T-01, T-03, T-06, T-08 with tests, T-04 and T-07 with the last of theirs after the fourth review (`cnsa-review-4.md`, `VERDICT: ready`, 5 low, fixed on the small queue's branch), T-02 and T-05 in the texts.
 
 ### Post-execution Definition of Done
 Every step checked, `[STUCK]` or `[STEVIE]`; `go.mod` unchanged; every mutant list red only; no certificate or key on a host was replaced; every exception has a date; nothing pushed.

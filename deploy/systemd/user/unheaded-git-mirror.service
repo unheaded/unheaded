@@ -9,6 +9,9 @@
 #   mkdir -p ~/.config/systemd/user ~/.config/unheaded
 #   cp deploy/systemd/user/unheaded-git-mirror.{service,timer} ~/.config/systemd/user/
 #   echo 'GIT_MIRROR_DEST=govan@east:backups/unheaded.git' > ~/.config/unheaded/git-mirror.env
+#   # its age for huginn (GitMirrorLate reads it):
+#   sudo setfacl -m u:"$USER":rwx /var/lib/unheaded/textfile
+#   echo 'GIT_MIRROR_METRICS=/var/lib/unheaded/textfile' >> ~/.config/unheaded/git-mirror.env
 #   systemctl --user daemon-reload && systemctl --user enable --now unheaded-git-mirror.timer
 #   sudo loginctl enable-linger "$USER"     # keep running while logged out
 

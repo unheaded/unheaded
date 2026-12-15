@@ -21,6 +21,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"unheaded/pkg/identity"
+	"unheaded/pkg/metrics"
 )
 
 // S-FEDERATE Steps 122, 130 and 131: SCIM 2.0 per provider.
@@ -442,6 +443,218 @@ func TestSCIMGroups(t *testing.T) {
 	}
 	if p := r.do(t, "POST", "/Groups", r.token, `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"displayName":"new"}`); p.status != 403 {
 		t.Fatalf("create a group = %d", p.status)
+	}
+}
+
+func groupBody(ext, name, members string) string {
+	return `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"externalId":"` + ext + `","displayName":"` + name + `","members":[` + members + `]}`
+}
+
+// Providers create a group before they send its members (seen on Authentik:
+// S-FEDERATE Step 201). A POST naming a group of the roles table by its ID
+// answers with that group; no group is ever made (Stevie 2026-12-15, A1).
+func TestSCIMAdoptsAKnownGroup(t *testing.T) {
+	r := newSCIMRig(t, scimTestPolicy)
+	ctx := context.Background()
+	u := r.do(t, "POST", "/Users", r.token, userBody("g1", "g1@acme.example"))
+	id := u.body["id"].(string)
+	roles := func() string { u, _ := r.mem.Lookup(ctx, "fake", "g1"); return strings.Join(u.Roles, ",") }
+	start := roles()
+
+	for range 2 { // a provider that lost its own note asks again
+		c := r.do(t, "POST", "/Groups", r.token, groupBody("g-ops", "Operations", ""))
+		if c.status != http.StatusCreated || c.body["id"] != "g-ops" || c.body["externalId"] != "g-ops" {
+			t.Fatalf("POST for a known group = %d %s", c.status, c.raw)
+		}
+		if !strings.HasSuffix(c.header.Get("Location"), "/Groups/g-ops") {
+			t.Fatalf("Location %q", c.header.Get("Location"))
+		}
+	}
+	if roles() != start {
+		t.Fatalf("a group without members changed roles: %q -> %q", start, roles())
+	}
+	// Then what the provider was after: the members.
+	add := `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"add","path":"members","value":[{"value":"` + id + `"}]}]}`
+	if p := r.do(t, "PATCH", "/Groups/g-ops", r.token, add); p.status != http.StatusNoContent || roles() != "operator" {
+		t.Fatalf("PATCH after the POST = %d, roles %q", p.status, roles())
+	}
+	// Members in the POST itself count as in a PATCH, and only this
+	// provider's people are there.
+	if c := r.do(t, "POST", "/Groups", r.token, groupBody("g-admins", "Admins", `{"value":"`+id+`"}`)); c.status != http.StatusCreated || roles() != "admin,operator" {
+		t.Fatalf("POST with a member = %d, roles %q", c.status, roles())
+	}
+	other := r.add(t, "elsewhere", "o1")
+	if c := r.do(t, "POST", "/Groups", r.token, groupBody("g-admins", "Admins", `{"value":"`+strconv.FormatInt(other.ID, 10)+`"}`)); c.status != http.StatusNotFound {
+		t.Fatalf("another provider's user as a member = %d", c.status)
+	}
+	if u, _ := r.mem.Lookup(ctx, "elsewhere", "o1"); len(u.Roles) != 0 {
+		t.Fatalf("another provider's user gained %v", u.Roles)
+	}
+
+	for name, body := range map[string]string{
+		"an unknown externalId":        groupBody("g-none", "g-ops", ""),
+		"a known group's name only":    `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"displayName":"g-ops"}`,
+		"another case":                 groupBody("G-OPS", "Operations", ""),
+		"an unknown one with a member": groupBody("g-none", "x", `{"value":"`+id+`"}`),
+	} {
+		if c := r.do(t, "POST", "/Groups", r.token, body); c.status != http.StatusForbidden {
+			t.Errorf("%s = %d %s", name, c.status, c.raw)
+		}
+	}
+	for name, body := range map[string]string{
+		"not JSON":         `{`,
+		"another schema":   strings.Replace(userBody("g-ops", "x"), "externalId", "externalId", 1),
+		"externalId twice": `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"externalId":"g-none","externalId":"g-ops","displayName":"x"}`,
+	} {
+		if c := r.do(t, "POST", "/Groups", r.token, body); c.status != http.StatusBadRequest {
+			t.Errorf("%s = %d %s", name, c.status, c.raw)
+		}
+	}
+	if c := r.do(t, "DELETE", "/Groups", r.token, ""); c.status != http.StatusForbidden {
+		t.Errorf("DELETE /Groups = %d", c.status)
+	}
+	if l := r.do(t, "GET", "/Groups", r.token, ""); l.body["totalResults"] != float64(2) {
+		t.Errorf("groups after all that: %v", l.body["totalResults"])
+	}
+}
+
+const patchGroupHead = `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[`
+
+// What Authentik 2026.11 sends for a group after its POST (read from its
+// source in review Q-02): the group's attributes in a replace without a path
+// at each full sync, and one operation a member.
+func TestSCIMGroupAsAuthentikSyncsIt(t *testing.T) {
+	r := newSCIMRig(t, scimTestPolicy)
+	ctx := context.Background()
+	ids := []string{}
+	for i := range 3 {
+		u := r.add(t, "fake", "m"+strconv.Itoa(i))
+		ids = append(ids, strconv.FormatInt(u.ID, 10))
+	}
+	roles := func(n string) string { u, _ := r.mem.Lookup(ctx, "fake", n); return strings.Join(u.Roles, ",") }
+	sync := func(ext string) string {
+		return patchGroupHead + `{"op":"replace","value":{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"externalId":"` + ext + `","displayName":"Operations"}}]}`
+	}
+	if p := r.do(t, "PATCH", "/Groups/g-ops", r.token, sync("g-ops")); p.status != http.StatusNoContent {
+		t.Fatalf("the group's own attributes again = %d %s", p.status, p.raw)
+	}
+	if g := r.do(t, "GET", "/Groups/g-ops/", r.token, ""); g.status != http.StatusOK {
+		t.Errorf("a slash at the end = %d", g.status)
+	}
+	byPath := func(id string) string {
+		return patchGroupHead + `{"op":"replace","path":"externalId","value":"` + id + `"}]}`
+	}
+	if p := r.do(t, "PATCH", "/Groups/g-ops", r.token, byPath("g-ops")); p.status != http.StatusNoContent {
+		t.Errorf("its own externalId by path = %d %s", p.status, p.raw)
+	}
+	if p := r.do(t, "PATCH", "/Groups/g-ops", r.token, byPath("g-admins")); p.status != http.StatusBadRequest {
+		t.Errorf("another externalId by path = %d", p.status)
+	}
+	if p := r.do(t, "PATCH", "/Groups/g-ops", r.token, sync("g-admins")); p.status != http.StatusBadRequest || p.body["scimType"] != "mutability" {
+		t.Fatalf("another externalId = %d %s", p.status, p.raw)
+	}
+	var ops []string
+	for i := range 150 {
+		ops = append(ops, `{"op":"add","path":"members","value":[{"value":"`+ids[i%3]+`"}]}`)
+	}
+	if p := r.do(t, "PATCH", "/Groups/g-ops", r.token, patchGroupHead+strings.Join(ops, ",")+"]}"); p.status != http.StatusNoContent {
+		t.Fatalf("150 operations = %d %s", p.status, p.raw)
+	}
+	for _, n := range []string{"m0", "m1", "m2"} {
+		if roles(n) != "operator" {
+			t.Errorf("%s has %q", n, roles(n))
+		}
+	}
+	// In both lists of one call: the removal comes after.
+	if p := r.do(t, "PATCH", "/Groups/g-admins", r.token, patchGroupHead+`{"op":"add","path":"members","value":[{"value":"`+ids[0]+`"}]},{"op":"remove","path":"members","value":[{"value":"`+ids[0]+`"}]}]}`); p.status != http.StatusNoContent || roles("m0") != "operator" {
+		t.Errorf("added and removed = %d, %q", p.status, roles("m0"))
+	}
+}
+
+// One member who is not there, and nobody's roles change (review Q-03).
+func TestSCIMGroupMembersAllOrNone(t *testing.T) {
+	r := newSCIMRig(t, scimTestPolicy)
+	ctx := context.Background()
+	a, b := r.add(t, "fake", "a"), r.add(t, "fake", "b")
+	list := `{"value":"` + strconv.FormatInt(a.ID, 10) + `"},{"value":"999999"},{"value":"` + strconv.FormatInt(b.ID, 10) + `"}`
+	if c := r.do(t, "POST", "/Groups", r.token, groupBody("g-admins", "Admins", list)); c.status != http.StatusNotFound {
+		t.Errorf("POST = %d", c.status)
+	}
+	if p := r.do(t, "PATCH", "/Groups/g-admins", r.token, patchGroupHead+`{"op":"add","path":"members","value":[`+list+`]}]}`); p.status != http.StatusNotFound {
+		t.Errorf("PATCH = %d", p.status)
+	}
+	for _, n := range []string{"a", "b"} {
+		if u, _ := r.mem.Lookup(ctx, "fake", n); len(u.Roles) != 0 {
+			t.Errorf("%s gained %v", n, u.Roles)
+		}
+	}
+}
+
+// A group ID with a slash is reached by every call or by none (review Q-04).
+func TestSCIMGroupIDWithASlash(t *testing.T) {
+	r := newSCIMRig(t, strings.Replace(scimTestPolicy, "g-ops:", `"/teams/ops one":`, 1))
+	ctx := context.Background()
+	u := r.add(t, "fake", "s1")
+	id := strconv.FormatInt(u.ID, 10)
+	c := r.do(t, "POST", "/Groups", r.token, groupBody("/teams/ops one", "Ops", `{"value":"`+id+`"}`))
+	if c.status != http.StatusCreated {
+		t.Fatalf("POST = %d %s", c.status, c.raw)
+	}
+	loc := c.header.Get("Location")
+	path := loc[strings.Index(loc, "/Groups/"):]
+	if path != "/Groups/%2Fteams%2Fops%20one" {
+		t.Fatalf("Location %q", loc)
+	}
+	if g := r.do(t, "GET", path, r.token, ""); g.status != http.StatusOK || g.body["id"] != "/teams/ops one" {
+		t.Fatalf("GET its Location = %d %s", g.status, g.raw)
+	}
+	if p := r.do(t, "PATCH", path, r.token, patchGroupHead+`{"op":"remove","path":"members","value":[{"value":"`+id+`"}]}]}`); p.status != http.StatusNoContent {
+		t.Fatalf("PATCH its Location = %d %s", p.status, p.raw)
+	}
+	if u, _ := r.mem.Lookup(ctx, "fake", "s1"); len(u.Roles) != 0 {
+		t.Errorf("the role could not be taken back: %v", u.Roles)
+	}
+}
+
+// What a stranger puts in the method and the path never becomes a label:
+// each would be a series of its own, kept for ever (review V-01).
+func TestSCIMOperationsAreAFixedSet(t *testing.T) {
+	r := newSCIMRig(t, scimTestPolicy)
+	ops := map[string]bool{}
+	for i := range 50 {
+		n := strconv.Itoa(i)
+		r.doNow(t, "GET", "/made-up-"+n, "no-token", "")
+		r.doNow(t, "VERB"+n, "/Users", "no-token", "")
+		r.doNow(t, "GET", "/made-up-"+n, r.token, "")
+		r.doNow(t, "CONNECT", "/made-up-"+n, "no-token", "")
+		ops[scimOp("VERB"+n, "made-up-"+n)] = true
+	}
+	if len(ops) != 1 || !ops["OTHER other"] {
+		t.Errorf("operations %v", ops)
+	}
+	var b bytes.Buffer
+	if err := metrics.DefaultRegistry.Gather(&b); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(b.String(), "made-up-") || strings.Contains(b.String(), "VERB") {
+		t.Error("a stranger's words are in /metrics")
+	}
+	if !strings.Contains(b.String(), `op="GET other"`) {
+		t.Error("the calls were not counted at all: this test shows nothing")
+	}
+}
+
+// Whom a group call's own event is about: its one member, or nobody.
+func TestSCIMGroupEventSubject(t *testing.T) {
+	a, b := identity.User{Subject: "a"}, identity.User{Subject: "b"}
+	c := &scimCall{sub: "left over"}
+	for want, users := range map[string][]identity.User{"a": {a, a}, "b": {b}, "": {a, b}} {
+		if c.about(users); c.sub != want {
+			t.Errorf("%d users: %q", len(users), c.sub)
+		}
+	}
+	if c.about(nil); c.sub != "" {
+		t.Errorf("no user: %q", c.sub)
 	}
 }
 

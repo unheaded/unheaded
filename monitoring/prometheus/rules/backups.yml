@@ -12,6 +12,34 @@
 # (policy.yaml) is what notifies.
 
 groups:
+  # Commits that are not on GitHub are on west's disk and in this mirror only
+  # (FND-005). It runs every 30 minutes; the hour lets it catch up after a boot.
+  - name: git-mirror
+    interval: 1m
+    rules:
+      - alert: GitMirrorLate
+        expr: time() - max by (host) (unheaded_git_mirror_last_success_timestamp_seconds) > 6 * 3600
+        for: 1h
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "The repository on {{ $labels.host }} has not reached its mirror for {{ $value | humanizeDuration }}"
+          description: "Commits made since then are on one disk. As the operator: journalctl --user -u unheaded-git-mirror -n 30; scripts/backup/git-mirror.sh check says which refs lag"
+          runbook_url: "runbooks/observe/unit-restart.yaml"
+
+      # git-mirror.sh could write this from 2026-10 and nobody had told it to.
+      - alert: GitMirrorMetricsMissing
+        expr: absent(unheaded_git_mirror_last_success_timestamp_seconds)
+        for: 30m
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "Nothing says when the repository last reached its mirror"
+          description: "GitMirrorLate cannot fire. If HuginnDown fires too, that is why. Else GIT_MIRROR_METRICS is not in ~/.config/unheaded/git-mirror.env, the account may not write there, or no push has succeeded since: deploy/systemd/user/unheaded-git-mirror.service says how"
+          runbook_url: "runbooks/observe/unit-restart.yaml"
+
   - name: store-backups
     interval: 1m
     rules:

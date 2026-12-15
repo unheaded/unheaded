@@ -69,26 +69,42 @@ func NewServiceMetrics(serviceName string) *ServiceMetrics {
 // middleware (auth, body limits), so rejections by that middleware are
 // counted too.
 //
-// Every label is bounded: path by the mux's pattern set, method by folding
-// non-standard verbs to "OTHER", status by being a numeric code.
+// Every label is bounded: path by the mux's pattern set (RouteLabel), method
+// by folding non-standard verbs to "OTHER" (BoundedMethod), status by being a
+// numeric code.
 func (m *ServiceMetrics) Instrument(mux *http.ServeMux, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		_, path := mux.Handler(r)
-		if path == "" {
-			path = "unmatched"
-		}
+		path := RouteLabel(mux, r)
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 
 		next.ServeHTTP(rec, r)
 
-		method := boundedMethod(r.Method)
+		method := BoundedMethod(r.Method)
 		m.RequestsTotal.WithLabelValues(method, path, strconv.Itoa(rec.status)).Inc()
 		m.RequestDuration.WithLabelValues(method, path).Observe(time.Since(start).Seconds())
 	})
 }
 
-func boundedMethod(m string) string {
+// RouteLabel is the ServeMux pattern that serves r, as a metric label, or
+// "unmatched". A CONNECT is always unmatched: for one of those alone, and
+// before any authentication, ServeMux.Handler gives the caller's own path
+// back as the pattern when it would redirect /tree to /tree/. No service here
+// has a route meant for CONNECT.
+func RouteLabel(mux *http.ServeMux, r *http.Request) string {
+	if r.Method == http.MethodConnect {
+		return "unmatched"
+	}
+	if _, pattern := mux.Handler(r); pattern != "" {
+		return pattern
+	}
+	return "unmatched"
+}
+
+// BoundedMethod is the method as a metric label: one of HTTP's own, or OTHER.
+// The word on the wire is the caller's to choose, before any authentication,
+// and a label for each would be series kept for ever.
+func BoundedMethod(m string) string {
 	switch m {
 	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut,
 		http.MethodPatch, http.MethodDelete, http.MethodOptions:

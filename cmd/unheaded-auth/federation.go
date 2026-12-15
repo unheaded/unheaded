@@ -230,7 +230,7 @@ func (s *issuer) fedStartHandler(w http.ResponseWriter, r *http.Request) {
 	target, handle, err := s.fed.rp.Begin(r.Context(), p.ID)
 	if err != nil {
 		fedLogins.WithLabelValues(p.ID, "unavailable").Inc()
-		log.Warn().Str("service", serviceName).Str("provider", p.ID).Err(err).Msg("federated login could not start")
+		log.Warn().Str("provider", p.ID).Err(err).Msg("federated login could not start")
 		s.errorPage(w, http.StatusBadGateway, "That sign-in provider cannot be reached now. Go back and sign in another way.")
 		return
 	}
@@ -250,13 +250,13 @@ func (s *issuer) fedStartHandler(w http.ResponseWriter, r *http.Request) {
 func (s *issuer) refuseFed(w http.ResponseWriter, r *http.Request, provider, subject, result string, status int, msg string) {
 	fedLogins.WithLabelValues(provider, result).Inc()
 	src := sourceAddr(r)
-	log.Warn().Str("service", serviceName).Str("provider", provider).Str("subject_sha256", subjectHashHex(provider, subject)).
+	log.Warn().Str("provider", provider).Str("subject_sha256", subjectHashHex(provider, subject)).
 		Str("source", src).Str("reason", result).Msg("federated login refused")
 	if subject != "" {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
 		defer cancel()
 		if err := s.fed.store.AppendEvent(ctx, identity.Event{Provider: provider, Subject: subject, Kind: identity.EventRefused, Reason: result, Source: src}); err != nil {
-			log.Warn().Err(err).Str("service", serviceName).Msg("identity event not recorded")
+			log.Warn().Err(err).Msg("identity event not recorded")
 		}
 	}
 	s.errorPage(w, status, msg)
@@ -312,7 +312,7 @@ func (s *issuer) fedCallback(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, oidcrp.ErrMixUp) {
 			result = "mixup"
 		}
-		log.Warn().Str("service", serviceName).Str("provider", id).Str("why", err.Error()).Msg("the provider's answer was refused")
+		log.Warn().Str("provider", id).Str("why", err.Error()).Msg("the provider's answer was refused")
 		s.refuseFed(w, r, id, "", result, http.StatusBadRequest, "The sign-in provider's answer was refused. Go back to the application and sign in again.")
 		return
 	}
@@ -330,7 +330,7 @@ func (s *issuer) fedCallback(w http.ResponseWriter, r *http.Request) {
 		s.refuseFed(w, r, id, "", "unavailable", http.StatusServiceUnavailable, "Sign-in is not available now. Try again later.")
 		return
 	case err != nil:
-		log.Error().Err(err).Str("service", serviceName).Msg("identity lookup")
+		log.Error().Err(err).Msg("identity lookup")
 		s.errorPage(w, http.StatusInternalServerError, "Sign-in failed. Try again later.")
 		return
 	}
@@ -350,10 +350,10 @@ func (s *issuer) fedLoggedIn(w http.ResponseWriter, r *http.Request, req, csrf s
 	wctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
 	defer cancel()
 	if err := s.fed.store.Touch(wctx, u.ID, now); err != nil {
-		log.Warn().Err(err).Str("service", serviceName).Msg("last login not recorded")
+		log.Warn().Err(err).Msg("last login not recorded")
 	}
 	if err := s.fed.store.AppendEvent(wctx, identity.Event{Provider: u.Provider, Subject: u.Subject, Kind: identity.EventLogin, Source: src}); err != nil {
-		log.Warn().Err(err).Str("service", serviceName).Msg("identity event not recorded")
+		log.Warn().Err(err).Msg("identity event not recorded")
 	}
 	fu := fedAsUser(u)
 	roles, extra := fu.roles, map[string]string{"assurance": u.Assurance}
@@ -385,7 +385,7 @@ func (s *issuer) fedLoggedIn(w http.ResponseWriter, r *http.Request, req, csrf s
 		return
 	}
 	fedLogins.WithLabelValues(u.Provider, "ok").Inc()
-	log.Info().Str("service", serviceName).Str("user", u.Name).Str("client", ar.client).Bool("from_cache", u.FromCache).Str("source", src).Msg("federated login")
+	log.Info().Str("user", u.Name).Str("client", ar.client).Bool("from_cache", u.FromCache).Str("source", src).Msg("federated login")
 	s.writeCookie(w, s.authzCookie(), "", -1)
 	// #nosec G710 -- target is a clients-file redirect URI (registeredRedirect) with code and state appended; TestAuthorizeRefusesWithoutRedirect and the federation tests hold it
 	http.Redirect(w, r, target, http.StatusSeeOther)

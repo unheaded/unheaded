@@ -309,13 +309,13 @@ func (s *issuer) loginMFA(w http.ResponseWriter, r *http.Request) {
 	}
 	tok, err := s.signToken(u.name, tk.aud, u.roles, []string{"pwd", "hwk"}, nil, now)
 	if err != nil {
-		log.Error().Err(err).Str("service", serviceName).Msg("sign token")
+		log.Error().Err(err).Msg("sign token")
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "server_error"})
 		return
 	}
 	mfaTotal.WithLabelValues("ok").Inc()
 	tokensIssued.Inc()
-	log.Info().Str("service", serviceName).Str("user", u.name).Str("aud", tk.aud).Strs("keys", names).Str("source", src).Msg("token issued after a security key")
+	log.Info().Str("user", u.name).Str("aud", tk.aud).Strs("keys", names).Str("source", src).Msg("token issued after a security key")
 	writeJSON(w, http.StatusOK, map[string]any{"access_token": tok, "token_type": "Bearer", "expires_in": int(tokenLifetime.Seconds())})
 }
 
@@ -369,7 +369,7 @@ func (s *issuer) keyStep(tk ticket, as []assertionJSON, src string, now time.Tim
 		seen[string(id)] = true
 		count, _, err := webauthn.VerifyAssertion(s.cfg.RP, key.cred, tk.challenge, cd, ad, sig)
 		if err != nil {
-			log.Warn().Str("service", serviceName).Str("user", u.name).Str("key", key.name).Str("source", src).Str("reason", err.Error()).Msg("security key assertion refused")
+			log.Warn().Str("user", u.name).Str("key", key.name).Str("source", src).Str("reason", err.Error()).Msg("security key assertion refused")
 			return user{}, nil, keyFailed, 0
 		}
 		goods = append(goods, good{key: *key, count: count})
@@ -381,11 +381,11 @@ func (s *issuer) keyStep(tk ticket, as []assertionJSON, src string, now time.Tim
 		if err := s.mfa.advance(g.key.cred.ID, g.count, now); err != nil {
 			if errors.Is(err, errCounterRegressed) {
 				mfaCounterRegressed.Inc()
-				log.Error().Str("service", serviceName).Str("user", u.name).Str("key", g.key.name).Str("source", src).
+				log.Error().Str("user", u.name).Str("key", g.key.name).Str("source", src).
 					Str("event", "auth.key_counter_regressed").Msg("security key counter went back: a cloned key or a replay; login refused")
 				return user{}, nil, keyCounter, 0
 			}
-			log.Error().Err(err).Str("service", serviceName).Msg("mfa state")
+			log.Error().Err(err).Msg("mfa state")
 			return user{}, nil, keyServerError, 0
 		}
 	}

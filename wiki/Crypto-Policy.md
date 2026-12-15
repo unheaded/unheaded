@@ -205,7 +205,7 @@ The host's own crypto, from `unheaded-crypto-facts` (a root timer, every 15 minu
 | `CryptoFactsStale` | a host's crypto facts are missing or over 45 minutes old, a source failed, or a directory holds more files than are looked at | `journalctl -u unheaded-crypto-facts` |
 | `CryptoInventoryDrift` | the links that run are not the ones the inventory describes | `crypto-inventory reconcile` lists them: an old build is running, or the inventory misses a link |
 | `CryptoInventoryStale` | the daily comparison has not succeeded for three days, never ran, or huginn is not reporting it | `journalctl -u unheaded-crypto-reconcile` |
-| `SigningKeyEnding` | a scraped service holds an ML-DSA-65 key to sign with (or signed with one in the last day) within 90 days of `accept_mldsa65_until` | "Rolling a signing key" above, now |
+| `SigningKeyEnding` | a scraped service holds an ML-DSA-65 key to sign with (or, where it reports no key age, signed with one in the last day) within 90 days of `accept_mldsa65_until` | "Rolling a signing key" above, now |
 | `SSHClassicalOffered` (information) | sshd offers a key exchange without a post-quantum part | drop it when every client can do better |
 | `CryptoOutboundClassical` (information) | part of a service's links to other people's servers had no hybrid | nothing: their server chose |
 

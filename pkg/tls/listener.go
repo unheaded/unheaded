@@ -138,7 +138,8 @@ func sameGroups(a, b []tls.CurveID) bool {
 // hello which of the profile's groups are on offer. A client that lists an
 // ML-KEM-1024 group is offered only those; a hello no allowed group can
 // serve is reported (OnRefusal) and fails with the standard library's
-// handshake_failure. A GetConfigForClient cfg already has is asked first
+// handshake_failure, or with internal_error when the config has no allowed
+// group left at all. A GetConfigForClient cfg already has is asked first
 // and what it returns is held to the same rule. cfg must be complete when
 // this is called (certificates, NextProtos): later changes to it are not
 // seen. A config without a profile is served as it is.
@@ -193,13 +194,8 @@ func NewListener(inner net.Listener, cfg *tls.Config) net.Listener {
 		c := base.Clone()
 		if len(want) == 0 {
 			// Nothing is allowed any more (an exception ended), and that was
-			// reported. Of a caller's config nothing is left to serve; the
-			// listener's own keeps a list no hello can match with what is
-			// not allowed, so the handshake fails as refused.
-			if !own {
-				return nil, errNoGroup
-			}
-			want = cnsaOnly(live.CurvePreferences)
+			// reported. An empty list would be Go's default one.
+			return nil, errNoGroup
 		}
 		c.CurvePreferences = want
 		return c, nil

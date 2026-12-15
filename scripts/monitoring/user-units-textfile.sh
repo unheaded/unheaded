@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# user-units-textfile.sh: which of this account's own (systemctl --user)
+# units have failed, for huginn's textfile collector. `systemctl --failed`
+# does not show them, and neither does host-state-textfile.sh, which runs as
+# root in a sandbox without a way to a user's manager: the git mirror to east
+# failed 744 times in a row before anyone saw it (2026-11-24 to 12-14).
+#
+# As the operator, from unheaded-user-units.timer (a user unit) every 5
+# minutes. It only reads (systemctl --user show).
+#
+# Usage: user-units-textfile.sh <dir>     writes <dir>/user_units_<uid>.prom
+#   USER_UNITS   unit names or patterns (default "unheaded-*.service
+#                unheaded-*.timer zhen-*.service zhen-*.timer"; a host's own
+#                list goes in ~/.config/unheaded/user-units.env); loaded units
+#                only, so a unit that has never failed and is not running may
+#                have no line, and one that failed always has.
+#
+# Writes (host is added by huginn):
+#   unheaded_user_unit_failed{uid,unit}                  1 failed, 0 not
+#   unheaded_user_units_last_run_timestamp_seconds{uid}
+#
+# A unit that systemd keeps restarting (Restart=always) never reaches "failed"
+# unless its start limit trips: a loop is not seen here.
+#
+# When the user's manager does not answer it writes nothing and fails:
+# UserUnitsStale fires on the last run's age.
+set -euo pipefail
+
+dir="${1:?usage: user-units-textfile.sh <textfile dir>}"
+units="${USER_UNITS:-unheaded-*.service unheaded-*.timer zhen-*.service zhen-*.timer}"
+[[ "$units" =~ ^[A-Za-z0-9\ @_.*-]+$ ]] || { echo "user-units: setting '$units' has characters outside [A-Za-z0-9 @_.*-]" >&2; exit 2; }
+[[ -d "$dir" ]] || { echo "user-units: $dir is not a directory" >&2; exit 2; }
+uid="$(id -u)"
+
+set -f # the patterns are systemctl's, not the shell's
+# shellcheck disable=SC2086 # one pattern a word
+show="$(systemctl --user show --property=Id,LoadState,ActiveState $units)" ||
+	{ echo "user-units: the user manager does not answer" >&2; exit 1; }
+set +f
+lines="$(awk -v uid="$uid" '
+	function flush() {
+		if (id != "" && load != "not-found" && id ~ /^[A-Za-z0-9@:._-]+$/)
+			printf "unheaded_user_unit_failed{uid=\"%s\",unit=\"%s\"} %d\n", uid, id, (active == "failed")
+		id = load = active = ""
+	}
+	/^$/ { flush(); next }
+	{ k = $0; sub(/=.*/, "", k); v = substr($0, length(k) + 2) }
+	k == "Id" { id = v } k == "LoadState" { load = v } k == "ActiveState" { active = v }
+	END { flush() }
+' <<<"$show")"
+
+out="$dir/user_units_$uid.prom"
+tmp="$(mktemp "$dir/.user_units.XXXXXX")"
+trap 'rm -f "$tmp"' EXIT
+{
+	echo "# HELP unheaded_user_unit_failed 1 if the account's own systemd unit is in the failed state (user-units-textfile.sh)"
+	echo "# TYPE unheaded_user_unit_failed gauge"
+	[[ -z "$lines" ]] || printf '%s\n' "$lines"
+	echo "# HELP unheaded_user_units_last_run_timestamp_seconds When user-units-textfile.sh last ran"
+	echo "# TYPE unheaded_user_units_last_run_timestamp_seconds gauge"
+	echo "unheaded_user_units_last_run_timestamp_seconds{uid=\"$uid\"} $(date +%s)"
+} >"$tmp"
+chmod 0644 "$tmp"
+mv -f "$tmp" "$out"
+trap - EXIT
