@@ -41,7 +41,7 @@ Two certificate authorities (ADR-159), because no browser verifies an ML-DSA cha
 | | |
 |---|---|
 | What a service trusts | one bundle, `ca.pem`: the browser root first, then the mesh root, then a root from before ADR-159 if the deployment had one |
-| The overlap | a CA made before (ECDSA P-256) still loads and still verifies what it signed; it issues nothing new, so no new certificate is P-256. `cert-gen -reuse-ca` moves it to `legacy-ca.pem` and keeps it in the bundle until the certificates it signed are reissued; then delete it from the bundle |
+| The overlap | a CA made before (ECDSA P-256) still loads and still verifies what it signed; `cert-gen` and `pkg/transport/mtls` issue nothing new under it. (`scripts/well/make-tls.sh --renew` still renews the Well's certificate under its old CA, and says so.) `cert-gen -reuse-ca` moves it to `legacy-ca.pem` and keeps it in the bundle until the certificates it signed are reissued; then delete it from the bundle |
 | Keys | PKCS #8 PEM (`PRIVATE KEY`) for both kinds; the SEC1 form of older keys is still read |
 | Wotan | its gRPC listener uses `wotan-mesh.pem` when that pair lies beside `wotan.pem` (or `--grpc-tls-cert` / `--grpc-tls-key`), else the HTTP listener's certificate: no command line changes on the day certificates are reissued |
 | Reissuing | development: `scripts/gen-dev-certs.sh && sudo scripts/gen-dev-certs.sh` (the first run after ADR-159 makes both CAs and every certificate). **A browser that trusted the old `ca.pem` must be given the new one**, the first certificate of the new `ca.pem`: do the run when you can do that. Hosts: `cert-gen` with the Kingdom CA runbook |

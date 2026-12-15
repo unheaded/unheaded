@@ -5,6 +5,7 @@ package tls
 
 import (
 	"crypto/tls"
+	"errors"
 	"net"
 	"net/http"
 	"slices"
@@ -163,13 +164,8 @@ func NewListener(inner net.Listener, cfg *tls.Config) net.Listener {
 				return nil, err
 			}
 			if c != nil {
-				// Theirs may have no profile, and then neither the groups nor
-				// the observer: this listener's are put on a copy of it.
-				c = c.Clone()
-				if profile == ProfileStrict {
-					ApplyStrict(c)
-				} else {
-					ApplyBrowser(c)
+				if c, err = hold(c, live.CurvePreferences, profile); err != nil {
+					return nil, err
 				}
 				base, own = c, false
 			}
@@ -203,6 +199,38 @@ func NewListener(inner net.Listener, cfg *tls.Config) net.Listener {
 		return c, nil
 	}
 	return tls.NewListener(inner, live)
+}
+
+// hold is a copy of a config a caller's GetConfigForClient returned, held to
+// the listener's rules: one without a profile gets the listener's, one with
+// groups of its own keeps those of them the listener has too, so that it can
+// be stricter than the listener and never looser.
+func hold(c *tls.Config, groups []tls.CurveID, profile string) (*tls.Config, error) {
+	c = c.Clone()
+	if len(c.CurvePreferences) == 0 {
+		if profile == ProfileStrict {
+			return ApplyStrict(c), nil
+		}
+		return ApplyBrowser(c), nil
+	}
+	var both []tls.CurveID
+	for _, g := range c.CurvePreferences {
+		if slices.Contains(groups, g) {
+			both = append(both, g)
+		}
+	}
+	if len(both) == 0 {
+		return nil, errors.New("tls: the config chosen for this client has no key-exchange group this listener allows")
+	}
+	// The profile is the one the groups left make it, or the listener's when
+	// that is the stricter.
+	if profile == ProfileStrict || profileOf(both) == ProfileStrict {
+		ApplyStrict(c)
+	} else {
+		ApplyBrowser(c)
+	}
+	c.CurvePreferences = both
+	return c, nil
 }
 
 // httpProtocols is what net/http would serve on srv: HTTP/1.1, and HTTP/2

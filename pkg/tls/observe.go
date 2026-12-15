@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -220,16 +221,25 @@ func counted(cs tls.ConnectionState) tls.ConnectionState {
 func observe(cfg *tls.Config, profile string) {
 	prev := cfg.VerifyConnection
 	own := sync.OnceValue(func() string { return ownCertAlg(cfg) })
+	var last atomic.Pointer[string] // the algorithm of the last certificate presented
 	cfg.VerifyConnection = func(cs tls.ConnectionState) error {
 		if fresh(cs) {
 			guarded(func() {
 				observeProcess()
 				// A server asks for a client certificate only with ClientAuth
-				// set; a client always sees the server's certificate.
+				// set; a client always sees the server's certificate. ClientAuth
+				// is read from the config the profile was put on: set it there,
+				// not on a clone.
 				if len(cs.PeerCertificates) == 0 || cfg.ClientAuth != tls.NoClientCert {
 					alg := presentedAlg(cs)
-					if alg == "" {
-						alg = own() // a resumed session presents none
+					if alg != "" {
+						last.Store(&alg)
+					} else if alg = own(); alg == "" {
+						// A resumed session presents none, and this config picks
+						// its certificate at the handshake: the last one it did.
+						if p := last.Load(); p != nil {
+							alg = *p
+						}
 					}
 					countHandshake(roleServer, profile, cs, alg)
 				} else {

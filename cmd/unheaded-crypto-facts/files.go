@@ -107,9 +107,12 @@ func scanClass(c class) classFacts {
 	keys, certs := 0, 0
 	var walk func(dir string, depth int) bool
 	walk = func(dir string, depth int) bool {
-		entries, err := readDir(root, dir)
+		entries, more, err := readDir(root, dir)
 		if err != nil {
 			return false
+		}
+		if more {
+			f.overLimit++ // how many is not worth reading a huge directory for
 		}
 		for _, e := range entries {
 			path := filepath.Join(dir, e.Name())
@@ -161,31 +164,38 @@ func scanClass(c class) classFacts {
 	return f
 }
 
-// readDir lists a directory inside root.
-func readDir(root *os.Root, dir string) ([]fs.DirEntry, error) {
+// readDir lists a directory inside root, at most maxEntries of it; more says
+// there were others.
+func readDir(root *os.Root, dir string) (entries []fs.DirEntry, more bool, err error) {
 	if dir != "." {
 		// Not through a link, even to another place inside root.
 		if info, err := root.Lstat(dir); err != nil || !info.IsDir() {
-			return nil, errors.New("not a directory")
+			return nil, false, errors.New("not a directory")
 		}
 	}
-	d, err := root.Open(dir)
+	// O_NONBLOCK and O_DIRECTORY: a FIFO put in its place cannot hold this up.
+	d, err := root.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer func() { _ = d.Close() }() // read-only
-	entries, err := d.ReadDir(maxEntries)
+	entries, err = d.ReadDir(maxEntries)
 	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, err
+		return nil, false, err
+	}
+	if len(entries) == maxEntries {
+		rest, _ := d.ReadDir(1)
+		more = len(rest) > 0
 	}
 	slices.SortFunc(entries, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
-	return entries, nil
+	return entries, more, nil
 }
 
 // keyName says whether a file's name is a private key's here: what
 // unheaded-keygen, cert-gen, make-tls.sh and WireGuard call theirs.
 func keyName(name string) bool {
-	if strings.HasSuffix(name, "_public.key") { // wg pubkey's output
+	// wg pubkey's output, openssl's public halves.
+	if l := strings.ToLower(name); strings.Contains(l, "public") || strings.Contains(l, "pubkey") {
 		return false
 	}
 	if name == "key.pem" || name == "privkey.pem" { // openssl's and certbot's habits

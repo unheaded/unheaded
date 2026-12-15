@@ -704,11 +704,11 @@ func TestAnExpiredSuiteExceptionIsOver(t *testing.T) {
 	}
 }
 
-// A resumed session shows no certificate; it is still judged by the server's.
-func TestAResumedSessionIsJudged(t *testing.T) {
-	weak := p256(t)
-	srv := pqtls.ApplyBrowser(serverCfg(weak))
-	cli := clientCfg(weak)
+// twice connects two times to srv, the second resuming the first's session,
+// and returns the handshake series that grew.
+func twice(t *testing.T, srv *tls.Config, trust tls.Certificate) (got map[string]float64, resumed bool) {
+	t.Helper()
+	cli := clientCfg(trust)
 	cli.ClientSessionCache = tls.NewLRUClientSessionCache(1)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -726,8 +726,7 @@ func TestAResumedSessionIsJudged(t *testing.T) {
 			_ = c.Close()
 		}
 	}()
-	resumed := false
-	got := grew(t, "unheaded_tls_handshakes_total", func() {
+	got = grew(t, "unheaded_tls_handshakes_total", func() {
 		for range 2 {
 			c, err := tls.Dial("tcp", ln.Addr().String(), cli)
 			if err != nil {
@@ -738,6 +737,13 @@ func TestAResumedSessionIsJudged(t *testing.T) {
 			_ = c.Close()
 		}
 	})
+	return got, resumed
+}
+
+// A resumed session shows no certificate; it is still judged by the server's.
+func TestAResumedSessionIsJudged(t *testing.T) {
+	weak := p256(t)
+	got, resumed := twice(t, pqtls.ApplyBrowser(serverCfg(weak)), weak)
 	if !resumed {
 		t.Fatal("the second connection was not resumed: this test shows nothing")
 	}
@@ -748,5 +754,61 @@ func TestAResumedSessionIsJudged(t *testing.T) {
 		if v != 2 || !strings.Contains(k, `cert_alg="ECDSA-P256"`) || !strings.Contains(k, `verdict="below_policy"`) {
 			t.Errorf("%s grew by %v", k, v)
 		}
+	}
+}
+
+// What a caller's GetConfigForClient returns can be stricter than the
+// listener, and never looser.
+func TestACallersConfigIsNeverLoosened(t *testing.T) {
+	cert := strictCert(t)
+	only768 := clientCfg(cert)
+	only768.CurvePreferences = []tls.CurveID{tls.X25519MLKEM768}
+	classical := func(c *tls.Config) *tls.Config { c.CurvePreferences = []tls.CurveID{tls.X25519}; return c }
+	for name, tc := range map[string]struct {
+		listener, returned *tls.Config
+	}{
+		"strict from a browser listener":           {pqtls.ApplyBrowser(serverCfg(cert)), pqtls.ApplyStrict(serverCfg(cert))},
+		"browser from a strict listener":           {pqtls.ApplyStrict(serverCfg(cert)), pqtls.ApplyBrowser(serverCfg(cert))},
+		"no profile from a strict listener":        {pqtls.ApplyStrict(serverCfg(cert)), serverCfg(cert)},
+		"a classical list from a strict listener":  {pqtls.ApplyStrict(serverCfg(cert)), classical(serverCfg(cert))},
+		"a classical list from a browser listener": {pqtls.ApplyBrowser(serverCfg(cert)), classical(serverCfg(cert))},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.listener.GetConfigForClient = func(*tls.ClientHelloInfo) (*tls.Config, error) { return tc.returned, nil }
+			pqtls.ResetRefusalLimit()
+			capture(t)
+			refuseOnce(t, tc.listener, only768, false)
+			refuseOnce(t, tc.listener, classical(clientCfg(cert)), false)
+		})
+	}
+}
+
+// A resumed session of a server that picks its certificate at the handshake
+// is judged by the last one it presented.
+func TestAResumedSessionOfAPickedCertificate(t *testing.T) {
+	weak := p256(t)
+	srv := pqtls.ApplyBrowser(&tls.Config{GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return &weak, nil }})
+	got, resumed := twice(t, srv, weak)
+	if !resumed || len(got) != 1 {
+		t.Fatalf("resumed %v: %v", resumed, got)
+	}
+	for k := range got {
+		if !strings.Contains(k, `cert_alg="ECDSA-P256"`) || !strings.Contains(k, `verdict="below_policy"`) {
+			t.Error(k)
+		}
+	}
+}
+
+// Of several certificates in a config, a resumed session is judged by the
+// weakest: which one it was made with is not known.
+func TestTheWeakestOfSeveralCertificates(t *testing.T) {
+	weak, good := p256(t), strictCert(t)
+	for _, order := range [][]tls.Certificate{{weak, good}, {good, weak}} {
+		if alg := pqtls.OwnCertAlg(&tls.Config{Certificates: order}); alg != "ECDSA-P256" {
+			t.Errorf("%s", alg)
+		}
+	}
+	if alg := pqtls.OwnCertAlg(&tls.Config{Certificates: []tls.Certificate{good}}); alg != "ECDSA-P384" {
+		t.Errorf("one good certificate: %s", alg)
 	}
 }

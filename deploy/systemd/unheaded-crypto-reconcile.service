@@ -3,6 +3,7 @@
 # loopback) against the repository's crypto inventory (ADR-160, S-CNSA-NOW
 # Phase 9). Writes unheaded_crypto_inventory_drift for huginn; the journal
 # says which link. When it cannot tell it writes nothing and fails.
+# The inventory is a file, not a link to one.
 # Install with the inventory of the build that is deployed, again at every
 # deployment (users first: deploy/sysusers.d/unheaded.conf):
 #   sudo install -m 0755 bin/release/crypto-inventory /usr/local/bin/

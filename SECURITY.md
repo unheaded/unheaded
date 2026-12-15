@@ -154,8 +154,8 @@ Operator guide: [Post-Quantum Key Exchange](wiki/Post-Quantum-Key-Exchange.md).
 
 **Key exchange: post-quantum on first-party TLS.** Every TLS
 server we build runs TLS 1.3 and refuses a client with no ML-KEM, and so does
-every client we build toward our own servers, so a session recorded today stays
-confidential. One crypto policy
+every client we build toward our own services, so a session recorded today stays
+confidential. The Well is the exception until it runs PostgreSQL 18. One crypto policy
 ([wiki/Crypto-Policy.md](wiki/Crypto-Policy.md)) says what each class of link
 may use. The floor is in code: a host's file can remove from it, and can allow
 one named value on one class of link until a date at most 180 days ahead, which

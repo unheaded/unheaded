@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2024-2026 Stevie Bellis.
 #
-# Writes a one-day self-signed P-256 certificate + key for the haproxy edge's
+# Writes a one-day self-signed P-384 certificate + key for the haproxy edge's
 # dev TLS bind to docker/haproxy/edge/certs/dev.pem (mode 0600, gitignored).
 # Dev only: production certificates come from the gateway's ACME path.
 #

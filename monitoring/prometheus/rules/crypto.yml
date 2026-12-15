@@ -185,25 +185,27 @@ groups:
 
       - alert: CryptoInventoryStale
         expr: |
-          time() - unheaded_crypto_inventory_checked_seconds > 259200
+          (time() - unheaded_crypto_inventory_checked_seconds > 259200)
+            or absent(unheaded_crypto_inventory_checked_seconds)
         for: 1h
         labels:
           severity: warning
           urgency: none
         annotations:
-          summary: "The live TLS links have not been compared with the crypto inventory for {{ $value | humanizeDuration }}"
+          summary: "The live TLS links have not been compared with the crypto inventory for over three days, or never"
           description: "unheaded-crypto-reconcile.timer runs daily and writes nothing when it cannot tell. journalctl -u unheaded-crypto-reconcile -n 30 --no-pager"
           runbook_url: "wiki/Crypto-Policy.md"
 
       - alert: SigningKeyEnding
         expr: |
-          (sum by (job, purpose) (increase(unheaded_sig_operations_total{alg="ml-dsa-65",op="sign"}[1d])) > 0)
+          ((max by (job, purpose) (unheaded_key_created_seconds{alg="ml-dsa-65"}) > 0)
+              or (sum by (job, purpose) (increase(unheaded_sig_operations_total{alg="ml-dsa-65",op="sign"}[1d])) > 0))
             and on () (vector(1814400000) - time() < 7776000)
         for: 1h
         labels:
           severity: warning
           urgency: none
         annotations:
-          summary: "{{ $labels.job }} still signs ({{ $labels.purpose }}) with an ML-DSA-65 key, and verifiers stop accepting it after 2027-06-30"
+          summary: "{{ $labels.job }} still holds an ML-DSA-65 key to sign with ({{ $labels.purpose }}), and verifiers stop accepting it after 2027-06-30"
           description: "Make an ML-DSA-87 key and enrol it beside the old one: wiki/Crypto-Policy.md, Rolling a signing key"
           runbook_url: "wiki/Crypto-Policy.md"

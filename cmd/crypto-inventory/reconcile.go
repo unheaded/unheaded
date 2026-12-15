@@ -220,7 +220,7 @@ func replaceFile(path, text string) error {
 	// One daily oneshot writes it, so a fixed name is enough; a run that died
 	// leaves one file, which the next replaces.
 	tmp := "." + name + ".new"
-	if err := root.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := root.RemoveAll(tmp); err != nil {
 		return err
 	}
 	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)

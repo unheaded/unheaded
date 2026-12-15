@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -218,7 +219,7 @@ func TestKeyKinds(t *testing.T) {
 			t.Errorf("%s: %s, want %s", name, got, want)
 		}
 	}
-	if keyName("west_public.key") || keyName("wotan.pub") || certName("svc-key.pem") || !certName("ca.crt") {
+	if keyName("west_public.key") || keyName("wotan.pub") || keyName("public_key.pem") || keyName("svc-pubkey.pem") || certName("svc-key.pem") || !certName("ca.crt") {
 		t.Error("a public file taken for a private key, or a key for a certificate")
 	}
 }
@@ -317,10 +318,10 @@ func TestNoLinkLeadsOut(t *testing.T) {
 	if err := os.Symlink("real", filepath.Join(dir, "linked")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readDir(root, "real"); err != nil {
+	if _, _, err := readDir(root, "real"); err != nil {
 		t.Fatal(err)
 	}
-	if l, err := readDir(root, "linked"); err == nil {
+	if l, _, err := readDir(root, "linked"); err == nil {
 		t.Errorf("walked a link: %v", l)
 	}
 
@@ -526,5 +527,73 @@ func TestGoldenForCollectHost(t *testing.T) {
 	}
 	if string(b) != text {
 		t.Errorf("the output changed; cmd/crypto-inventory reads it (sshdFromFacts). Check that, then UPDATE_GOLDEN=1\n%s", text)
+	}
+}
+
+// A directory with more names than are read says so, keys have a limit of
+// their own, and a file is read only so far.
+func TestTheLimitsAreSeen(t *testing.T) {
+	dir := t.TempDir()
+	for i := range maxEntries + 1 {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("n%05d.txt", i)), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f := scanClass(class{"k", dir}); f.overLimit != 1 {
+		t.Errorf("%d names: over the limit %d", maxEntries+1, f.overLimit)
+	}
+	dir = t.TempDir()
+	for i := range maxKeysPerClass + 2 {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("k%05d.key", i)), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f := scanClass(class{"k", dir}); len(f.keys) != maxKeysPerClass || f.overLimit != 2 {
+		t.Errorf("%d keys, %d over the limit", len(f.keys), f.overLimit)
+	}
+	put(t, filepath.Join(dir, "big.pem"), make([]byte, maxReadBytes+100), 0o644, 0)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	if b, err := readSmall(root, "big.pem", nil); err != nil || len(b) != maxReadBytes {
+		t.Errorf("read %d bytes, %v", len(b), err)
+	}
+}
+
+// A FIFO where a file or a directory was listed does not hold a root process
+// up.
+func TestAFIFODoesNotBlock(t *testing.T) {
+	dir := t.TempDir()
+	put(t, filepath.Join(dir, "svc.pem"), []byte("x"), 0o644, 0)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	listed, err := root.Lstat("svc.pem")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(filepath.Join(dir, "svc.pem"))
+	if err := syscall.Mkfifo(filepath.Join(dir, "svc.pem"), 0o644); err != nil {
+		t.Skip(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if _, err := readSmall(root, "svc.pem", listed); err == nil {
+			t.Error("read a FIFO")
+		}
+		if d, err := root.OpenFile("svc.pem", os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NONBLOCK, 0); err == nil {
+			_ = d.Close()
+			t.Error("opened a FIFO as a directory")
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("held up by a FIFO")
 	}
 }

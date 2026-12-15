@@ -30,6 +30,7 @@ var (
 	Refused           = refused
 	ObserveHellos     = observeHellos
 	ObserveProcess    = observeProcess
+	OwnCertAlg        = ownCertAlg
 	ResetCerts        = resetCerts
 	ResetRefusalLimit = resetRefusalLimit
 )

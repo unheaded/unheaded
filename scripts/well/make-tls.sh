@@ -4,7 +4,7 @@
 #
 # Makes The Well's TLS material (ERDA 4.2): a private CA and a server
 # certificate for the names clients use (postgres, unheaded-postgres,
-# localhost, 127.0.0.1), ECDSA P-256. Written outside the repo; the keys
+# localhost, 127.0.0.1), ECDSA P-384. Written outside the repo; the keys
 # never enter it.
 #
 #   sudo scripts/well/make-tls.sh /etc/unheaded/well-tls        # first time
@@ -31,6 +31,9 @@ if [[ -n "${WELL_TLS_EXTRA_DNS:-}" ]]; then
 			{ echo "[well-tls] not a DNS name: '$n'" >&2; exit 1; }
 		SANS="$SANS,DNS:$n"
 	done
+fi
+if [[ "$RENEW" == --renew && -s "$DIR/ca.crt" ]] && ! openssl x509 -in "$DIR/ca.crt" -noout -text 2>/dev/null | grep -q secp384r1; then
+	echo "[well-tls] this CA is from before ADR-159 (not P-384): the new certificate verifies, but the crypto policy wants a new CA; make one in another directory" >&2
 fi
 DAYS_CA=3650 DAYS_SERVER=825
 

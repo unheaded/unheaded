@@ -9,6 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
+
 	"unheaded/pkg/crypto/mlsig"
 	"unheaded/pkg/crypto/mlsig/mlsigtest"
 	"unheaded/pkg/cryptopolicy"
@@ -100,4 +103,26 @@ func TestKeyAge(t *testing.T) {
 		t.Fatalf("%v = %v", keys, scrape(t, name))
 	}
 	mlsig.NoteKey(nil, mlsig.PurposeSnapshot) // no panic
+}
+
+// A signer that takes an ML-DSA-65 key says once when its time ends; one with
+// an ML-DSA-87 key says nothing.
+func TestAnOldKeyIsWarnedAbout(t *testing.T) {
+	var b bytes.Buffer
+	old := log.Logger
+	log.Logger = zerolog.New(&b)
+	defer func() { log.Logger = old }()
+	k65, err := mlsig.GenerateKey(mlsig.MLDSA65)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mlsig.NoteKey(mlsigtest.NewKey(t), mlsig.PurposeRunbook)
+	if b.Len() != 0 {
+		t.Errorf("an ML-DSA-87 key: %s", b.String())
+	}
+	mlsig.NoteKey(k65, mlsig.PurposeRunbook)
+	mlsig.NoteKey(k65, mlsig.PurposeRunbook)
+	if n := strings.Count(b.String(), "\n"); n != 1 || !strings.Contains(b.String(), "2027-06-30") || !strings.Contains(b.String(), `"purpose":"runbook"`) {
+		t.Errorf("%d lines: %s", n, b.String())
+	}
 }

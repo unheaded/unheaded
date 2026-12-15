@@ -459,7 +459,7 @@ tests:
         exp_alerts:
           - exp_labels: {host: "west", severity: "warning", urgency: "none"}
             exp_annotations:
-              summary: "The live TLS links have not been compared with the crypto inventory for 3d 1h 1m 0s"
+              summary: "The live TLS links have not been compared with the crypto inventory for over three days, or never"
               description: "unheaded-crypto-reconcile.timer runs daily and writes nothing when it cannot tell. journalctl -u unheaded-crypto-reconcile -n 30 --no-pager"
               runbook_url: "wiki/Crypto-Policy.md"
 
@@ -485,6 +485,41 @@ tests:
         exp_alerts:
           - exp_labels: {job: "akira", purpose: "topic", severity: "warning", urgency: "none"}
             exp_annotations:
-              summary: "akira still signs (topic) with an ML-DSA-65 key, and verifiers stop accepting it after 2027-06-30"
+              summary: "akira still holds an ML-DSA-65 key to sign with (topic), and verifiers stop accepting it after 2027-06-30"
               description: "Make an ML-DSA-87 key and enrol it beside the old one: wiki/Crypto-Policy.md, Rolling a signing key"
+              runbook_url: "wiki/Crypto-Policy.md"
+
+  # A signer that has signed once, at the start, and only holds its key since.
+  - interval: 1m
+    start_timestamp: 2027-05-01T00:00:00Z
+    input_series:
+      - series: 'unheaded_sig_operations_total{job="alert-mailer",purpose="topic",alg="ml-dsa-65",op="sign",result="ok"}'
+        values: '1x1300'
+      - series: 'unheaded_key_created_seconds{job="alert-mailer",purpose="topic",alg="ml-dsa-65"}'
+        values: '1795284547x1300'
+      - series: 'unheaded_key_created_seconds{job="akira",purpose="topic",alg="ml-dsa-87"}'
+        values: '1795284547x1300'
+    alert_rule_test:
+      - eval_time: 20h
+        alertname: SigningKeyEnding
+        exp_alerts:
+          - exp_labels: {job: "alert-mailer", purpose: "topic", severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "alert-mailer still holds an ML-DSA-65 key to sign with (topic), and verifiers stop accepting it after 2027-06-30"
+              description: "Make an ML-DSA-87 key and enrol it beside the old one: wiki/Crypto-Policy.md, Rolling a signing key"
+              runbook_url: "wiki/Crypto-Policy.md"
+
+  # The comparison never ran.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="prometheus"}'
+        values: '1x100'
+    alert_rule_test:
+      - eval_time: 62m
+        alertname: CryptoInventoryStale
+        exp_alerts:
+          - exp_labels: {severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "The live TLS links have not been compared with the crypto inventory for over three days, or never"
+              description: "unheaded-crypto-reconcile.timer runs daily and writes nothing when it cannot tell. journalctl -u unheaded-crypto-reconcile -n 30 --no-pager"
               runbook_url: "wiki/Crypto-Policy.md"
