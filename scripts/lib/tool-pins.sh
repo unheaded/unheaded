@@ -17,8 +17,8 @@
 # from the environment; the same rule applies to a bump.
 # shellcheck disable=SC2034  # read by the scripts that source this
 
-OXLINT_VERSION="1.96.0"
-OXLINT_SHA256="d710abf51b1feef457bf0d91b344337171f0f08fcfce768f7ed06ac2a15c160e" # oxlint-x86_64-unknown-linux-musl.tar.gz
+OXLINT_VERSION="1.97.0"
+OXLINT_SHA256="79c689d7a3c702cbf24c83c8e8d4a9e6e1f5354250e2dcbb50aa8a778a6ad704" # oxlint-x86_64-unknown-linux-musl.tar.gz
 
 GITLEAKS_VERSION="8.30.1"
 GITLEAKS_SHA256="551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb" # gitleaks_<v>_linux_x64.tar.gz
@@ -33,12 +33,12 @@ COSIGN_VERSION="3.1.6"
 COSIGN_SHA256="318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6" # cosign-linux-amd64 (bare binary; cosign_checksums.txt)
 
 
-BUF_VERSION="1.75.0"
-BUF_SHA256="fad1e38d6909bbb583a4da81d8c02a01046e2cd663bde7e337dd24277393764b" # buf-Linux-x86_64 (bare binary; sha256.txt)
+BUF_VERSION="1.76.0"
+BUF_SHA256="a5207dc47826c273d84ce310b803e802c44d5de7d00e999ab3f240905696a0b8" # buf-Linux-x86_64 (bare binary; sha256.txt)
 
 # hadolint runs from its image, pinned by digest (scripts/check-hadolint.sh).
-HADOLINT_VERSION="2.15.1"
-HADOLINT_IMAGE_DIGEST="sha256:a1d49ae1a4e83c1dbad26b8c1ad7588c8bd1e04f4866b34ad3cac50335198552" # hadolint/hadolint:v<v>-alpine
+HADOLINT_VERSION="2.16.1"
+HADOLINT_IMAGE_DIGEST="sha256:852e4609764fec1b365d00938c39b88e985ed0cee41232a0a7650806f785965c" # hadolint/hadolint:v<v>-alpine
 
 # trivy's misconfig ratchet (scripts/check-trivy-misconfig.sh) compares against a
 # baseline, so CI and a local seed must run the same trivy AND the same checks
@@ -46,8 +46,8 @@ HADOLINT_IMAGE_DIGEST="sha256:a1d49ae1a4e83c1dbad26b8c1ad7588c8bd1e04f4866b34ad3
 # unless told otherwise. security.yml reads all three from here. Bump them
 # together and re-seed docs/policy/trivy-misconfig-baseline.tsv (--update only
 # drops rows; a new check that fires is a reviewed decision).
-TRIVY_VERSION="0.76.2"
-TRIVY_IMAGE_DIGEST="sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb" # aquasec/trivy:<v>
+TRIVY_VERSION="0.77.0"
+TRIVY_IMAGE_DIGEST="sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36" # aquasec/trivy:<v>
 TRIVY_CHECKS_BUNDLE="mirror.gcr.io/aquasec/trivy-checks@sha256:b591e9190cff4aa4e385b1a25bccfd9ecf178d3c77fd194e1410b7ce7e1df058" # trivy-checks:2, 2026-10-28
 
 
