@@ -173,8 +173,7 @@ func readDir(root *os.Root, dir string) (entries []fs.DirEntry, more bool, err e
 			return nil, false, errors.New("not a directory")
 		}
 	}
-	// O_NONBLOCK and O_DIRECTORY: a FIFO put in its place cannot hold this up.
-	d, err := root.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NONBLOCK, 0)
+	d, err := openDir(root, dir)
 	if err != nil {
 		return nil, false, err
 	}
@@ -191,19 +190,29 @@ func readDir(root *os.Root, dir string) (entries []fs.DirEntry, more bool, err e
 	return entries, more, nil
 }
 
+// openDir opens a directory. O_NONBLOCK and O_DIRECTORY: a FIFO put in its
+// place since it was listed cannot hold this up.
+func openDir(root *os.Root, dir string) (*os.File, error) {
+	return root.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NONBLOCK, 0)
+}
+
 // keyName says whether a file's name is a private key's here: what
 // unheaded-keygen, cert-gen, make-tls.sh and WireGuard call theirs.
 func keyName(name string) bool {
-	// wg pubkey's output, openssl's public halves.
-	if l := strings.ToLower(name); strings.Contains(l, "public") || strings.Contains(l, "pubkey") {
-		return false
-	}
 	if name == "key.pem" || name == "privkey.pem" { // openssl's and certbot's habits
 		return true
 	}
-	for _, s := range []string{".key", "-key.pem", "_key.pem", ".key.pem", ".psk", ".seed"} {
+	for _, s := range []string{".psk", ".seed"} {
 		if strings.HasSuffix(name, s) {
 			return true
+		}
+	}
+	for _, s := range []string{"-key.pem", "_key.pem", ".key.pem", ".key"} {
+		if stem, ok := strings.CutSuffix(name, s); ok {
+			// wg pubkey's output and openssl's public halves say so in their
+			// last word; "public" elsewhere in a name says nothing.
+			words := strings.FieldsFunc(strings.ToLower(stem), func(r rune) bool { return r == '-' || r == '_' || r == '.' })
+			return len(words) == 0 || !slices.Contains([]string{"public", "pubkey", "pub"}, words[len(words)-1])
 		}
 	}
 	return false

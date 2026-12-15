@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -251,7 +252,13 @@ var logOnce sync.Once
 // that does not load, is an error: the caller stops, because a policy that
 // silently did not apply would be worse than not starting.
 func FromEnv() (*Policy, error) {
-	p, err := fromEnv(os.Getenv(EnvPath), DefaultPath)
+	host := DefaultPath
+	if testing.Testing() {
+		// A test says what it tests; the policy of the machine it happens to
+		// run on, its dated exceptions with it, is not that.
+		host = ""
+	}
+	p, err := fromEnv(os.Getenv(EnvPath), host)
 	if err != nil {
 		return nil, err
 	}
@@ -297,6 +304,9 @@ func Process() *Policy {
 func fromEnv(named, fallback string) (*Policy, error) {
 	if named != "" {
 		return Load(named)
+	}
+	if fallback == "" {
+		return Default(), nil
 	}
 	p, err := Load(fallback)
 	if errors.Is(err, os.ErrNotExist) {

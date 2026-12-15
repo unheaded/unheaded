@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -217,12 +218,9 @@ func replaceFile(path, text string) error {
 	}
 	defer func() { _ = root.Close() }()
 	name := filepath.Base(path)
-	// One daily oneshot writes it, so a fixed name is enough; a run that died
-	// leaves one file, which the next replaces.
-	tmp := "." + name + ".new"
-	if err := root.RemoveAll(tmp); err != nil {
-		return err
-	}
+	// A name nobody can have taken before: other accounts write in this
+	// directory too.
+	tmp := "." + name + "." + rand.Text()
 	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err

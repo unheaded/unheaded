@@ -542,6 +542,12 @@ func TestTheLimitsAreSeen(t *testing.T) {
 	if f := scanClass(class{"k", dir}); f.overLimit != 1 {
 		t.Errorf("%d names: over the limit %d", maxEntries+1, f.overLimit)
 	}
+	if err := os.Remove(filepath.Join(dir, "n00000.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if f := scanClass(class{"k", dir}); f.overLimit != 0 {
+		t.Errorf("%d names: over the limit %d", maxEntries, f.overLimit)
+	}
 	dir = t.TempDir()
 	for i := range maxKeysPerClass + 2 {
 		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("k%05d.key", i)), []byte("x"), 0o600); err != nil {
@@ -586,7 +592,7 @@ func TestAFIFODoesNotBlock(t *testing.T) {
 		if _, err := readSmall(root, "svc.pem", listed); err == nil {
 			t.Error("read a FIFO")
 		}
-		if d, err := root.OpenFile("svc.pem", os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NONBLOCK, 0); err == nil {
+		if d, err := openDir(root, "svc.pem"); err == nil {
 			_ = d.Close()
 			t.Error("opened a FIFO as a directory")
 		}
@@ -595,5 +601,16 @@ func TestAFIFODoesNotBlock(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("held up by a FIFO")
+	}
+}
+
+func TestOnlyTheLastWordMakesAKeyPublic(t *testing.T) {
+	for name, want := range map[string]bool{
+		"public-api.key": true, "republic.key": true, "public.seed": true, "pubkey-service-key.pem": true, ".key": true, "public.psk": true,
+		"public.key": false, "west_public.key": false, "west-PubKey.key": false, "public_key.pem": false, "svc.public.key.pem": false, "wg0.pub.key": false,
+	} {
+		if keyName(name) != want {
+			t.Errorf("%s: a private key's name: %v", name, !want)
+		}
 	}
 }

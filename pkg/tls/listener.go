@@ -165,6 +165,7 @@ func NewListener(inner net.Listener, cfg *tls.Config) net.Listener {
 			}
 			if c != nil {
 				if c, err = hold(c, live.CurvePreferences, profile); err != nil {
+					reportRefusal(profile, reasonGroup, chi)
 					return nil, err
 				}
 				base, own = c, false
@@ -191,8 +192,13 @@ func NewListener(inner net.Listener, cfg *tls.Config) net.Listener {
 		}
 		c := base.Clone()
 		if len(want) == 0 {
-			// Nothing is allowed any more: keep a list no hello can match
-			// with what is not allowed, so the handshake fails as refused.
+			// Nothing is allowed any more (an exception ended), and that was
+			// reported. Of a caller's config nothing is left to serve; the
+			// listener's own keeps a list no hello can match with what is
+			// not allowed, so the handshake fails as refused.
+			if !own {
+				return nil, errNoGroup
+			}
 			want = cnsaOnly(live.CurvePreferences)
 		}
 		c.CurvePreferences = want
@@ -201,26 +207,22 @@ func NewListener(inner net.Listener, cfg *tls.Config) net.Listener {
 	return tls.NewListener(inner, live)
 }
 
+var errNoGroup = errors.New("tls: the config chosen for this client has no key-exchange group this listener allows")
+
 // hold is a copy of a config a caller's GetConfigForClient returned, held to
-// the listener's rules: one without a profile gets the listener's, one with
-// groups of its own keeps those of them the listener has too, so that it can
-// be stricter than the listener and never looser.
+// the listener's groups, versions and suite: one without groups gets the
+// listener's, one with groups keeps those of them the listener has too, so in
+// these it can be stricter than the listener and never looser. The rest is
+// the caller's, as crypto/tls has it: ClientAuth among it, which a returned
+// config must set for itself.
 func hold(c *tls.Config, groups []tls.CurveID, profile string) (*tls.Config, error) {
 	c = c.Clone()
-	if len(c.CurvePreferences) == 0 {
-		if profile == ProfileStrict {
-			return ApplyStrict(c), nil
-		}
-		return ApplyBrowser(c), nil
-	}
-	var both []tls.CurveID
-	for _, g := range c.CurvePreferences {
-		if slices.Contains(groups, g) {
-			both = append(both, g)
-		}
+	both := slices.Clone(groups)
+	if len(c.CurvePreferences) > 0 {
+		both = slices.DeleteFunc(slices.Clone(c.CurvePreferences), func(g tls.CurveID) bool { return !slices.Contains(groups, g) })
 	}
 	if len(both) == 0 {
-		return nil, errors.New("tls: the config chosen for this client has no key-exchange group this listener allows")
+		return nil, errNoGroup
 	}
 	// The profile is the one the groups left make it, or the listener's when
 	// that is the stricter.

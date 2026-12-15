@@ -812,3 +812,35 @@ func TestTheWeakestOfSeveralCertificates(t *testing.T) {
 		t.Errorf("one good certificate: %s", alg)
 	}
 }
+
+// A returned config without groups gets the listener's, also where those were
+// narrowed by hand.
+func TestACallersConfigGetsTheListenersGroups(t *testing.T) {
+	cert := strictCert(t)
+	srv := pqtls.ApplyBrowser(serverCfg(cert))
+	srv.CurvePreferences = []tls.CurveID{tls.X25519MLKEM768}
+	srv.GetConfigForClient = func(*tls.ClientHelloInfo) (*tls.Config, error) { return serverCfg(cert), nil }
+	only1024 := clientCfg(cert)
+	only1024.CurvePreferences = []tls.CurveID{tls.SecP384r1MLKEM1024}
+	pqtls.ResetRefusalLimit()
+	capture(t)
+	refuseOnce(t, srv, only1024, false)
+}
+
+// A refusal because the returned config and the listener have no group in
+// common is counted like any other.
+func TestARefusedCallersConfigIsCounted(t *testing.T) {
+	cert := strictCert(t)
+	returned := serverCfg(cert)
+	returned.CurvePreferences = []tls.CurveID{tls.X25519}
+	srv := pqtls.ApplyStrict(serverCfg(cert))
+	srv.GetConfigForClient = func(*tls.ClientHelloInfo) (*tls.Config, error) { return returned, nil }
+	pqtls.ResetRefusalLimit()
+	capture(t)
+	var seen []pqtls.Refusal
+	t.Cleanup(pqtls.OnRefusal(func(r pqtls.Refusal) { seen = append(seen, r) }))
+	refuseOnce(t, srv, clientCfg(cert), false)
+	if len(seen) != 1 {
+		t.Errorf("%d refusals reported: %v", len(seen), seen)
+	}
+}
