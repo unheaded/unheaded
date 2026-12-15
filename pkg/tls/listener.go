@@ -138,7 +138,8 @@ func sameGroups(a, b []tls.CurveID) bool {
 // hello which of the profile's groups are on offer. A client that lists an
 // ML-KEM-1024 group is offered only those; a hello no allowed group can
 // serve is reported (OnRefusal) and fails with the standard library's
-// handshake_failure. A GetConfigForClient cfg already has is asked first
+// handshake_failure, or with internal_error when the config has no allowed
+// group left at all. A GetConfigForClient cfg already has is asked first
 // and what it returns is held to the same rule. cfg must be complete when
 // this is called (certificates, NextProtos): later changes to it are not
 // seen. A config without a profile is served as it is.

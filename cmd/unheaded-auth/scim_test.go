@@ -517,6 +517,92 @@ func TestSCIMAdoptsAKnownGroup(t *testing.T) {
 	}
 }
 
+const patchGroupHead = `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[`
+
+// What Authentik 2026.11 sends for a group after its POST (read from its
+// source in review Q-02): the group's attributes in a replace without a path
+// at each full sync, and one operation a member.
+func TestSCIMGroupAsAuthentikSyncsIt(t *testing.T) {
+	r := newSCIMRig(t, scimTestPolicy)
+	ctx := context.Background()
+	ids := []string{}
+	for i := range 3 {
+		u := r.add(t, "fake", "m"+strconv.Itoa(i))
+		ids = append(ids, strconv.FormatInt(u.ID, 10))
+	}
+	roles := func(n string) string { u, _ := r.mem.Lookup(ctx, "fake", n); return strings.Join(u.Roles, ",") }
+	sync := func(ext string) string {
+		return patchGroupHead + `{"op":"replace","value":{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"externalId":"` + ext + `","displayName":"Operations"}}]}`
+	}
+	if p := r.do(t, "PATCH", "/Groups/g-ops", r.token, sync("g-ops")); p.status != http.StatusNoContent {
+		t.Fatalf("the group's own attributes again = %d %s", p.status, p.raw)
+	}
+	if p := r.do(t, "PATCH", "/Groups/g-ops", r.token, sync("g-admins")); p.status != http.StatusBadRequest || p.body["scimType"] != "mutability" {
+		t.Fatalf("another externalId = %d %s", p.status, p.raw)
+	}
+	var ops []string
+	for i := range 150 {
+		ops = append(ops, `{"op":"add","path":"members","value":[{"value":"`+ids[i%3]+`"}]}`)
+	}
+	if p := r.do(t, "PATCH", "/Groups/g-ops", r.token, patchGroupHead+strings.Join(ops, ",")+"]}"); p.status != http.StatusNoContent {
+		t.Fatalf("150 operations = %d %s", p.status, p.raw)
+	}
+	for _, n := range []string{"m0", "m1", "m2"} {
+		if roles(n) != "operator" {
+			t.Errorf("%s has %q", n, roles(n))
+		}
+	}
+	// In both lists of one call: the removal comes after.
+	if p := r.do(t, "PATCH", "/Groups/g-admins", r.token, patchGroupHead+`{"op":"add","path":"members","value":[{"value":"`+ids[0]+`"}]},{"op":"remove","path":"members","value":[{"value":"`+ids[0]+`"}]}]}`); p.status != http.StatusNoContent || roles("m0") != "operator" {
+		t.Errorf("added and removed = %d, %q", p.status, roles("m0"))
+	}
+}
+
+// One member who is not there, and nobody's roles change (review Q-03).
+func TestSCIMGroupMembersAllOrNone(t *testing.T) {
+	r := newSCIMRig(t, scimTestPolicy)
+	ctx := context.Background()
+	a, b := r.add(t, "fake", "a"), r.add(t, "fake", "b")
+	list := `{"value":"` + strconv.FormatInt(a.ID, 10) + `"},{"value":"999999"},{"value":"` + strconv.FormatInt(b.ID, 10) + `"}`
+	if c := r.do(t, "POST", "/Groups", r.token, groupBody("g-admins", "Admins", list)); c.status != http.StatusNotFound {
+		t.Errorf("POST = %d", c.status)
+	}
+	if p := r.do(t, "PATCH", "/Groups/g-admins", r.token, patchGroupHead+`{"op":"add","path":"members","value":[`+list+`]}]}`); p.status != http.StatusNotFound {
+		t.Errorf("PATCH = %d", p.status)
+	}
+	for _, n := range []string{"a", "b"} {
+		if u, _ := r.mem.Lookup(ctx, "fake", n); len(u.Roles) != 0 {
+			t.Errorf("%s gained %v", n, u.Roles)
+		}
+	}
+}
+
+// A group ID with a slash is reached by every call or by none (review Q-04).
+func TestSCIMGroupIDWithASlash(t *testing.T) {
+	r := newSCIMRig(t, strings.Replace(scimTestPolicy, "g-ops:", `"/teams/ops one":`, 1))
+	ctx := context.Background()
+	u := r.add(t, "fake", "s1")
+	id := strconv.FormatInt(u.ID, 10)
+	c := r.do(t, "POST", "/Groups", r.token, groupBody("/teams/ops one", "Ops", `{"value":"`+id+`"}`))
+	if c.status != http.StatusCreated {
+		t.Fatalf("POST = %d %s", c.status, c.raw)
+	}
+	loc := c.header.Get("Location")
+	path := loc[strings.Index(loc, "/Groups/"):]
+	if path != "/Groups/%2Fteams%2Fops%20one" {
+		t.Fatalf("Location %q", loc)
+	}
+	if g := r.do(t, "GET", path, r.token, ""); g.status != http.StatusOK || g.body["id"] != "/teams/ops one" {
+		t.Fatalf("GET its Location = %d %s", g.status, g.raw)
+	}
+	if p := r.do(t, "PATCH", path, r.token, patchGroupHead+`{"op":"remove","path":"members","value":[{"value":"`+id+`"}]}]}`); p.status != http.StatusNoContent {
+		t.Fatalf("PATCH its Location = %d %s", p.status, p.raw)
+	}
+	if u, _ := r.mem.Lookup(ctx, "fake", "s1"); len(u.Roles) != 0 {
+		t.Errorf("the role could not be taken back: %v", u.Roles)
+	}
+}
+
 // Step 130: the token is never logged, and every call leaves one event.
 func TestSCIMNeverLogsTokenAndAuditsEveryCall(t *testing.T) {
 	var buf bytes.Buffer

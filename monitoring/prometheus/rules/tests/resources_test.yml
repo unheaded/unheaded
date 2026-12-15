@@ -255,3 +255,21 @@ tests:
               summary: "The user units of uid 1000 on west have not been looked at for 50m 0s"
               description: "UserUnitFailed cannot fire meanwhile, and the account's other timers may not run either. As that user: systemctl --user status unheaded-user-units.timer; loginctl show-user 1000 -p Linger"
               runbook_url: "runbooks/observe/unit-restart.yaml"
+
+  # The look was never installed, or its file is gone: 20 hours without.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_user_units_last_run_timestamp_seconds{job="huginn",host="west",uid="1000"}'
+        values: '0+60x60 _x1200'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: UserUnitsMetricsMissing
+        exp_alerts: []
+      - eval_time: 20h
+        alertname: UserUnitsMetricsMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none}
+            exp_annotations:
+              summary: "Nobody looks at the operator's own (systemctl --user) units"
+              description: "UserUnitFailed cannot fire. The user timer unheaded-user-units is not installed, or the account may not write /var/lib/unheaded/textfile: deploy/systemd/user/unheaded-user-units.service says how"
+              runbook_url: "runbooks/observe/unit-restart.yaml"

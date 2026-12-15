@@ -291,7 +291,7 @@ type patchRequest struct {
 	Operations []patchOp `json:"Operations"`
 }
 
-func parsePatch(raw []byte) ([]patchOp, error) {
+func parsePatch(raw []byte, maxOps int) ([]patchOp, error) {
 	if err := noDuplicateKeys(raw); err != nil {
 		return nil, err
 	}
@@ -302,8 +302,8 @@ func parsePatch(raw []byte) ([]patchOp, error) {
 	if !hasSchema(p.Schemas, SchemaPatchOp) {
 		return nil, fmt.Errorf("%w: schemas must name %s", ErrInvalidValue, SchemaPatchOp)
 	}
-	if len(p.Operations) == 0 || len(p.Operations) > maxOperations {
-		return nil, fmt.Errorf("%w: 1 to %d operations", ErrInvalidValue, maxOperations)
+	if len(p.Operations) == 0 || len(p.Operations) > maxOps {
+		return nil, fmt.Errorf("%w: 1 to %d operations", ErrInvalidValue, maxOps)
 	}
 	for i := range p.Operations {
 		p.Operations[i].Op = strings.ToLower(p.Operations[i].Op)
@@ -393,7 +393,7 @@ func applyUserAttr(p *UserPatch, path string, value json.RawMessage) error {
 // displayName, userName and emails, by path or as a value object;
 // anything else is refused.
 func ParseUserPatch(raw []byte) (UserPatch, error) {
-	ops, err := parsePatch(raw)
+	ops, err := parsePatch(raw, maxOperations)
 	if err != nil {
 		return UserPatch{}, err
 	}
@@ -422,11 +422,13 @@ func ParseUserPatch(raw []byte) (UserPatch, error) {
 }
 
 // GroupPatch is what a PATCH on a Group changes: user ids added to or
-// removed from it, or the whole list replaced.
+// removed from it, or the whole list replaced. Named holds each id and
+// externalId it gives for the group itself.
 type GroupPatch struct {
 	Add     []string
 	Remove  []string
 	Replace *[]string
+	Named   []string
 }
 
 // validID is a member's value: the issuer's user id, decimal digits.
@@ -455,6 +457,43 @@ func membersValue(raw json.RawMessage) ([]string, error) {
 		out = append(out, m.Value)
 	}
 	return out, nil
+}
+
+// object reads an operation without a path, which carries the group's
+// attributes as an object. What the group is called at the provider changes
+// nothing here and is ignored; which group it is, the caller checks.
+func (p *GroupPatch) object(op string, value json.RawMessage) error {
+	if err := noDuplicateKeys(value); err != nil {
+		return err
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(value, &obj); err != nil {
+		return fmt.Errorf("%w: a value object", ErrInvalidValue)
+	}
+	for k, v := range obj {
+		switch strings.ToLower(k) {
+		case "schemas", "meta", "displayname":
+		case "id", "externalid":
+			id, err := stringValue(v, maxField)
+			if err != nil {
+				return err
+			}
+			p.Named = append(p.Named, *id)
+		case "members":
+			ms, err := membersValue(v)
+			if err != nil {
+				return err
+			}
+			if op == "add" {
+				p.Add = append(p.Add, ms...)
+			} else {
+				p.Replace = &ms
+			}
+		default:
+			return fmt.Errorf("%w: a group's members only", ErrMutability)
+		}
+	}
+	return nil
 }
 
 // GroupCreate is what a POST of a Group says: which group it is, by the
@@ -495,7 +534,8 @@ func ParseGroupCreate(raw []byte) (GroupCreate, error) {
 
 // ParseGroupPatch reads a PATCH on a Group: members only.
 func ParseGroupPatch(raw []byte) (GroupPatch, error) {
-	ops, err := parsePatch(raw)
+	// Some providers send one operation a member.
+	ops, err := parsePatch(raw, maxMembers)
 	if err != nil {
 		return GroupPatch{}, err
 	}
@@ -503,6 +543,10 @@ func ParseGroupPatch(raw []byte) (GroupPatch, error) {
 	for _, o := range ops {
 		path := strings.TrimSpace(o.Path)
 		switch {
+		case path == "" && o.Op != "remove":
+			if err := p.object(o.Op, o.Value); err != nil {
+				return GroupPatch{}, err
+			}
 		case strings.EqualFold(path, "members"):
 			ms, err := membersValue(o.Value)
 			if err != nil && !(o.Op == "remove" && len(o.Value) == 0) {
@@ -530,7 +574,11 @@ func ParseGroupPatch(raw []byte) (GroupPatch, error) {
 			return GroupPatch{}, fmt.Errorf("%w: a group's members only", ErrMutability)
 		}
 	}
-	if len(p.Add)+len(p.Remove) > maxMembers {
+	n := len(p.Add) + len(p.Remove)
+	if p.Replace != nil {
+		n += len(*p.Replace)
+	}
+	if n > maxMembers {
 		return GroupPatch{}, fmt.Errorf("%w: at most %d members in one request", ErrInvalidValue, maxMembers)
 	}
 	return p, nil

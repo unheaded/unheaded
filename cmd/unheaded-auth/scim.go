@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"slices"
 	"sort"
 	"strconv"
@@ -241,8 +242,10 @@ func (s *issuer) scimHandler(w http.ResponseWriter, r *http.Request) {
 		s.scimUser(ctx, w, r, c, parts[1], body, now)
 	case parts[0] == "Groups" && len(parts) == 1:
 		s.scimGroups(ctx, w, r, c, body)
-	case parts[0] == "Groups" && len(parts) == 2:
-		s.scimGroup(ctx, w, r, c, parts[1], body)
+	case parts[0] == "Groups":
+		// The rest is the ID, slashes in it and all (Keycloak's group
+		// paths): as sent, not as trimmed above.
+		s.scimGroup(ctx, w, r, c, strings.TrimPrefix(r.PathValue("rest"), "Groups/"), body)
 	default:
 		s.scimAudit(c, "not_found")
 		scimError(w, http.StatusNotFound, "", "no such endpoint")
@@ -607,7 +610,7 @@ func (s *issuer) scimUser(ctx context.Context, w http.ResponseWriter, r *http.Re
 // The provider's groups are its roles table's group IDs, nothing else.
 func (s *issuer) scimGroupOf(p *fedProvider, id string) scim.Group {
 	return scim.Group{Schemas: []string{scim.SchemaGroup}, ID: id, ExternalID: id, DisplayName: id,
-		Meta: &scim.Meta{ResourceType: "Group", Location: s.scimBase(p) + "/Groups/" + id}}
+		Meta: &scim.Meta{ResourceType: "Group", Location: s.scimBase(p) + "/Groups/" + url.PathEscape(id)}}
 }
 
 func (s *issuer) scimGroups(ctx context.Context, w http.ResponseWriter, r *http.Request, c *scimCall, body []byte) {
@@ -650,7 +653,8 @@ func (s *issuer) scimAdoptGroup(ctx context.Context, w http.ResponseWriter, c *s
 		scimError(w, http.StatusForbidden, "mutability", "groups are the provider's roles table on the issuer's host, found by externalId; no others are created over SCIM")
 		return
 	}
-	if !s.scimMembers(ctx, w, c, g.ExternalID, role, g.Members, true) {
+	users, ok := s.scimMembers(ctx, w, c, g.Members)
+	if !ok || !s.scimRole(ctx, w, c, g.ExternalID, role, users, true) {
 		return
 	}
 	s.scimAudit(c, "adopted")
@@ -659,12 +663,32 @@ func (s *issuer) scimAdoptGroup(ctx context.Context, w http.ResponseWriter, c *s
 	scimJSON(w, http.StatusCreated, res)
 }
 
-// scimMembers gives the users named the group's role, or takes it from them;
-// false when the answer is written already.
-func (s *issuer) scimMembers(ctx context.Context, w http.ResponseWriter, c *scimCall, group, role string, ids []string, grant bool) bool {
+// scimMembers finds the provider's own users named, every one before anything
+// changes; false when the answer is written already.
+func (s *issuer) scimMembers(ctx context.Context, w http.ResponseWriter, c *scimCall, ids []string) ([]identity.User, bool) {
+	users := make([]identity.User, 0, len(ids))
 	for _, m := range ids {
+		c.sub = "" // a refusal is not about the member found before it
 		u, ok := s.scimFind(ctx, w, c, m)
 		if !ok {
+			return nil, false
+		}
+		users = append(users, u)
+	}
+	if len(users) > 1 {
+		c.sub = "" // each has an event of their own
+	}
+	return users, true
+}
+
+// scimRole gives the users the group's role, or takes it from them; false
+// when the answer is written already.
+func (s *issuer) scimRole(ctx context.Context, w http.ResponseWriter, c *scimCall, group, role string, users []identity.User, grant bool) bool {
+	for _, u := range users {
+		// Named twice in one call, or in both lists: what is there now counts.
+		u, err := s.fed.store.ByID(ctx, u.ID)
+		if err != nil {
+			storeError(s, w, c, err)
 			return false
 		}
 		roles := slices.Clone(u.Roles)
@@ -713,13 +737,24 @@ func (s *issuer) scimGroup(ctx context.Context, w http.ResponseWriter, r *http.R
 		scimError(w, http.StatusBadRequest, scim.ScimType(err), err.Error())
 		return
 	}
+	// externalId or id may be repeated, and only as it is.
+	if slices.ContainsFunc(gp.Named, func(n string) bool { return n != id }) {
+		s.scimAudit(c, "invalid")
+		scimError(w, http.StatusBadRequest, "mutability", "a group's id and externalId never change")
+		return
+	}
 	add := gp.Add
 	if gp.Replace != nil {
 		// Membership is not kept, only roles: replace adds the role to
 		// those named; removing it from others needs their removal.
 		add = append(add, *gp.Replace...)
 	}
-	if !s.scimMembers(ctx, w, c, id, role, add, true) || !s.scimMembers(ctx, w, c, id, role, gp.Remove, false) {
+	in, ok := s.scimMembers(ctx, w, c, add)
+	if !ok {
+		return
+	}
+	out, ok := s.scimMembers(ctx, w, c, gp.Remove)
+	if !ok || !s.scimRole(ctx, w, c, id, role, in, true) || !s.scimRole(ctx, w, c, id, role, out, false) {
 		return
 	}
 	s.scimAudit(c, "updated")

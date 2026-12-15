@@ -13,13 +13,17 @@
 #
 # Usage: user-units-textfile.sh <dir>     writes <dir>/user_units_<uid>.prom
 #   USER_UNITS   unit names or patterns (default "unheaded-*.service
-#                unheaded-*.timer zhen-*.service zhen-*.timer"); loaded units
+#                unheaded-*.timer zhen-*.service zhen-*.timer"; a host's own
+#                list goes in ~/.config/unheaded/user-units.env); loaded units
 #                only, so a unit that has never failed and is not running may
 #                have no line, and one that failed always has.
 #
 # Writes (host is added by huginn):
 #   unheaded_user_unit_failed{uid,unit}                  1 failed, 0 not
 #   unheaded_user_units_last_run_timestamp_seconds{uid}
+#
+# A unit that systemd keeps restarting (Restart=always) never reaches "failed"
+# unless its start limit trips: a loop is not seen here.
 #
 # When the user's manager does not answer it writes nothing and fails:
 # UserUnitsStale fires on the last run's age.

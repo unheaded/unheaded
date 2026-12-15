@@ -397,6 +397,14 @@ promote:
     urgency: ticket
     reason: >-
       The check of the account's own units stopped: UserUnitFailed could not fire. The digest.
+  - alert: UserUnitsMetricsMissing
+    urgency: ticket
+    reason: >-
+      The check of the account's own units is not there at all: the blindness of 2026-11-24 again. The digest.
+  - alert: GitMirrorMetricsMissing
+    urgency: ticket
+    reason: >-
+      Nothing reports the mirror's age, so GitMirrorLate cannot fire. The digest.
   - alert: GitMirrorLate
     urgency: ticket
     reason: >-
