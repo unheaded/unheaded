@@ -6,6 +6,7 @@ package auth
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -88,9 +89,9 @@ func apiKeyStoreSuite(t *testing.T, newStore func(t *testing.T, now func() time.
 		if !IsAPIKey(key) {
 			t.Fatalf("Create returned %q, not a uhk_ key", key)
 		}
-		sum := sha256.Sum256([]byte(key))
-		if rec.KeyHash != hex.EncodeToString(sum[:]) {
-			t.Errorf("KeyHash %q is not sha256(key)", rec.KeyHash)
+		sum := sha512.Sum384([]byte(key))
+		if rec.KeyHash != "sha384:"+hex.EncodeToString(sum[:]) || rec.HashName() != "sha384" {
+			t.Errorf("KeyHash %q is not sha384(key)", rec.KeyHash)
 		}
 		if rec.Prefix != key[:APIKeyDisplayPrefixLen] || len(rec.Prefix) != 12 {
 			t.Errorf("Prefix %q, want %q", rec.Prefix, key[:12])
@@ -109,6 +110,48 @@ func apiKeyStoreSuite(t *testing.T, newStore func(t *testing.T, now func() time.
 		blob, _ := json.Marshal(list)
 		if strings.Contains(string(blob), key[len(APIKeyPrefix):]) {
 			t.Fatal("the stored records contain the key itself")
+		}
+	})
+
+	// A key stored before ADR-159 (its hex SHA-256) works as it did, is named
+	// as such, and its record is not rewritten.
+	t.Run("AKeyStoredAsSHA256StillWorks", func(t *testing.T) {
+		clk := newTestClock()
+		s := newStore(t, clk.Now)
+		inner, ok := s.(*apiKeyStore)
+		if !ok {
+			t.Fatalf("store is a %T", s)
+		}
+		key, err := NewAPIKey()
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, err := newUUID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256([]byte(key))
+		old := APIKeyRecord{ID: id, KeyHash: hex.EncodeToString(sum[:]), Prefix: key[:APIKeyDisplayPrefixLen],
+			Owner: "older", Role: RoleService, CreatedAt: clk.Now(), ExpiresAt: clk.Now().Add(time.Hour)}
+		if err := inner.b.insert(ctx, old); err != nil {
+			t.Fatal(err)
+		}
+		who, err := s.Authenticate(ctx, key)
+		if err != nil || who.Subject != "older" || who.Extra["apikey_id"] != id {
+			t.Fatalf("a key stored as SHA-256: %+v, %v", who, err)
+		}
+		list, err := s.List(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := findRecord(list, id); !ok || got.KeyHash != old.KeyHash || got.HashName() != "sha256" {
+			t.Fatalf("its record: %+v", got)
+		}
+		if _, err := s.Revoke(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Authenticate(ctx, key); !errors.Is(err, ErrAPIKeyRevoked) {
+			t.Fatalf("revoked: %v", err)
 		}
 	})
 
@@ -584,5 +627,28 @@ func TestSetup_APIKeyStoreFile(t *testing.T) {
 	cfg.APIKeyStore = "file:" + loose
 	if _, err := NewServiceMiddleware(cfg); !errors.Is(err, ErrAPIKeyStorePermissions) {
 		t.Errorf("world-writable store: %v", err)
+	}
+}
+
+// A record read back with any other form of hash is malformed, so a truncated
+// or hand-edited one fails closed.
+func TestAPIKeyRecordHashForms(t *testing.T) {
+	key, err := NewAPIKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := APIKeyRecord{ID: "00000000-0000-4000-8000-000000000001", Prefix: key[:APIKeyDisplayPrefixLen],
+		Owner: "ci", Role: RoleService, ExpiresAt: time.Now().Add(time.Hour)}
+	now, old := APIKeyHash(key), LegacyAPIKeyHash(key)
+	for hash, good := range map[string]bool{
+		now: true, old: true,
+		now[:len(now)-1]: false, now + "0": false, old[:63]: false, old + "0": false,
+		strings.TrimPrefix(now, "sha384:"): false, "sha384:" + old: false, "sha256:" + old: false,
+		strings.ToUpper(old): false, "": false,
+	} {
+		rec.KeyHash = hash
+		if err := rec.validate(); (err == nil) != good {
+			t.Errorf("hash %q: %v", hash, err)
+		}
 	}
 }

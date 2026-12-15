@@ -5,18 +5,20 @@ package encryption
 
 import (
 	"context"
+	"crypto/hkdf"
 	"crypto/rand"
+	"crypto/sha3"
+	"crypto/sha512"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"time"
 
 	"golang.org/x/crypto/chacha20poly1305"
-	"golang.org/x/crypto/hkdf"
-	"golang.org/x/crypto/sha3"
 
 	"unheaded/pkg/logger"
 )
@@ -88,62 +90,100 @@ func NewEnvelopeEncryptor(config EnvelopeConfig) (*EnvelopeEncryptor, error) {
 	}, nil
 }
 
-// Encrypt encrypts data using envelope encryption.
-func (e *EnvelopeEncryptor) Encrypt(plaintext []byte) ([]byte, error) {
-	ctx := context.Background()
+// envelopeAAD binds a version 2 envelope's parts to its version and to the
+// KEK it names.
+func envelopeAAD(part, kekID string) []byte {
+	return []byte("unheaded/envelope/v2/" + part + "\x00" + kekID)
+}
 
-	// Generate a new DEK
+// Encrypt encrypts data using envelope encryption (version 2): a fresh data
+// key seals the value with AES-256-GCM, and a key derived from the KEK and a
+// fresh salt seals the data key, so the KEK itself seals nothing.
+func (e *EnvelopeEncryptor) Encrypt(plaintext []byte) ([]byte, error) {
 	dek := make([]byte, 32)
 	if _, err := rand.Read(dek); err != nil {
 		return nil, fmt.Errorf("generate DEK: %w", err)
 	}
+	defer clear(dek)
 
-	// Encrypt data with DEK
-	dataAEAD, err := chacha20poly1305.NewX(dek)
-	if err != nil {
-		return nil, err
-	}
-
-	dataNonce := make([]byte, chacha20poly1305.NonceSizeX)
-	if _, err := rand.Read(dataNonce); err != nil {
-		return nil, err
-	}
-
-	encryptedData := dataAEAD.Seal(nil, dataNonce, plaintext, nil)
-
-	// Get current KEK
 	kekID := e.kekProvider.CurrentKEKID()
-	kek, err := e.kekProvider.GetKEK(ctx, kekID)
+	kek, err := e.kekProvider.GetKEK(context.Background(), kekID)
 	if err != nil {
 		return nil, fmt.Errorf("get KEK: %w", err)
 	}
-
-	// Encrypt DEK with KEK
-	kekAEAD, err := chacha20poly1305.NewX(kek)
+	salt, err := randomSalt()
 	if err != nil {
 		return nil, err
 	}
-
-	kekNonce := make([]byte, chacha20poly1305.NonceSizeX)
-	if _, err := rand.Read(kekNonce); err != nil {
+	wrap, err := valueKey(kek, salt, infoDEK)
+	if err != nil {
 		return nil, err
 	}
+	defer clear(wrap)
 
-	encryptedDEK := kekAEAD.Seal(nil, kekNonce, dek, nil)
-
-	// Build envelope
-	envelope := &Envelope{
-		Version:      1,
-		KEKID:        kekID,
-		EncryptedDEK: base64.StdEncoding.EncodeToString(append(kekNonce, encryptedDEK...)),
-		DataNonce:    base64.StdEncoding.EncodeToString(dataNonce),
-		Ciphertext:   base64.StdEncoding.EncodeToString(encryptedData),
+	data, err := sealGCM(dek, plaintext, envelopeAAD("data", kekID))
+	if err != nil {
+		return nil, err
 	}
-
-	return json.Marshal(envelope)
+	wrapped, err := sealGCM(wrap, dek, envelopeAAD("dek", kekID))
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(&Envelope{
+		Version:      version2,
+		KEKID:        kekID,
+		KEKSalt:      base64.StdEncoding.EncodeToString(salt),
+		EncryptedDEK: base64.StdEncoding.EncodeToString(wrapped),
+		DataNonce:    base64.StdEncoding.EncodeToString(data[:gcmNonceSize]),
+		Ciphertext:   base64.StdEncoding.EncodeToString(data[gcmNonceSize:]),
+	})
 }
 
-// Decrypt decrypts data using envelope encryption.
+// open2 opens a version 2 envelope.
+func (e *EnvelopeEncryptor) open2(env *Envelope) ([]byte, error) {
+	var parts [4][]byte
+	for i, f := range []struct{ name, b64 string }{
+		{"kek_salt", env.KEKSalt}, {"encrypted_dek", env.EncryptedDEK}, {"data_nonce", env.DataNonce}, {"ciphertext", env.Ciphertext},
+	} {
+		b, err := base64.StdEncoding.Strict().DecodeString(f.b64)
+		if err != nil {
+			return nil, fmt.Errorf("decode %s: %w", f.name, err)
+		}
+		parts[i] = b
+	}
+	salt, wrapped, nonce, ciphertext := parts[0], parts[1], parts[2], parts[3]
+	if len(salt) != saltSize || len(nonce) != gcmNonceSize {
+		return nil, errOpen
+	}
+
+	// The whole wrapping is the cache's key: a changed salt, nonce or KEK
+	// name must not find the key an unchanged envelope left there.
+	cacheKey := "2|" + env.KEKSalt + "|" + env.EncryptedDEK + "|" + env.KEKID
+	dek, ok := e.cache.Get(cacheKey)
+	if !ok {
+		kek, err := e.kekProvider.GetKEK(context.Background(), env.KEKID)
+		if err != nil {
+			return nil, fmt.Errorf("get KEK %s: %w", env.KEKID, err)
+		}
+		wrap, err := valueKey(kek, salt, infoDEK)
+		if err != nil {
+			return nil, err
+		}
+		defer clear(wrap)
+		if dek, err = openGCM(wrap, wrapped, envelopeAAD("dek", env.KEKID)); err != nil {
+			return nil, fmt.Errorf("decrypt DEK: %w", err)
+		}
+		e.cache.Set(cacheKey, dek)
+	}
+	plaintext, err := openGCM(dek, append(nonce, ciphertext...), envelopeAAD("data", env.KEKID))
+	if err != nil {
+		return nil, fmt.Errorf("decrypt data: %w", err)
+	}
+	return plaintext, nil
+}
+
+// Decrypt decrypts data using envelope encryption, version 2 or version 1
+// (XChaCha20-Poly1305, read and no longer written).
 func (e *EnvelopeEncryptor) Decrypt(ciphertext []byte) ([]byte, error) {
 	ctx := context.Background()
 
@@ -152,8 +192,12 @@ func (e *EnvelopeEncryptor) Decrypt(ciphertext []byte) ([]byte, error) {
 		return nil, fmt.Errorf("unmarshal envelope: %w", err)
 	}
 
-	if envelope.Version != 1 {
-		return nil, fmt.Errorf("unsupported envelope version: %d", envelope.Version)
+	switch envelope.Version {
+	case version2:
+		return e.open2(&envelope)
+	case 1:
+	default:
+		return nil, fmt.Errorf("%w: envelope version %d", ErrVersion, envelope.Version)
 	}
 
 	// Decode encrypted DEK
@@ -198,6 +242,9 @@ func (e *EnvelopeEncryptor) Decrypt(ciphertext []byte) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("decode data nonce: %w", err)
 	}
+	if len(dataNonce) != chacha20poly1305.NonceSizeX {
+		return nil, errors.New("data nonce has the wrong length") // Open panics on one
+	}
 
 	encryptedData, err := base64.StdEncoding.DecodeString(envelope.Ciphertext)
 	if err != nil {
@@ -224,6 +271,9 @@ type Envelope struct {
 
 	// KEKID is the ID of the KEK used to encrypt the DEK.
 	KEKID string `json:"kek_id"`
+
+	// KEKSalt is the salt of the key that wraps the DEK (base64; version 2).
+	KEKSalt string `json:"kek_salt,omitempty"`
 
 	// EncryptedDEK is the encrypted data encryption key (base64).
 	EncryptedDEK string `json:"encrypted_dek"`
@@ -400,7 +450,9 @@ func (p *LocalKEKProvider) RotateKEK(ctx context.Context) (string, error) {
 }
 
 // DerivedKEKProvider derives KEKs from a master key.
-// Each key ID is used as context for the derivation.
+// Each key ID is used as context for the derivation, and its prefix says
+// which: "v2-" ids use HKDF-SHA-384, every other id HKDF-SHA3-256 as before
+// version 2.
 type DerivedKEKProvider struct {
 	masterKey []byte
 	currentID string
@@ -418,18 +470,16 @@ func NewDerivedKEKProvider(masterKey []byte) (*DerivedKEKProvider, error) {
 
 	return &DerivedKEKProvider{
 		masterKey: keyCopy,
-		currentID: fmt.Sprintf("v1-%d", time.Now().Unix()),
+		currentID: fmt.Sprintf("v2-%d", time.Now().Unix()),
 	}, nil
 }
 
 // GetKEK derives a KEK for the given ID.
 func (p *DerivedKEKProvider) GetKEK(ctx context.Context, keyID string) ([]byte, error) {
-	key := make([]byte, 32)
-	h := hkdf.New(sha3.New256, p.masterKey, []byte(keyID), []byte("kek-derivation"))
-	if _, err := io.ReadFull(h, key); err != nil {
-		return nil, err
+	if strings.HasPrefix(keyID, "v2-") {
+		return hkdf.Key(sha512.New384, p.masterKey, []byte(keyID), "kek-derivation", 32)
 	}
-	return key, nil
+	return hkdf.Key(sha3.New256, p.masterKey, []byte(keyID), "kek-derivation", 32)
 }
 
 // CurrentKEKID returns the current key ID.
@@ -444,6 +494,6 @@ func (p *DerivedKEKProvider) RotateKEK(ctx context.Context) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	p.currentID = fmt.Sprintf("v1-%d", time.Now().Unix())
+	p.currentID = fmt.Sprintf("v2-%d", time.Now().Unix())
 	return p.currentID, nil
 }

@@ -138,7 +138,7 @@ func TestCanaryFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256([]byte(key))
-	if strings.TrimSpace(string(h)) != hex.EncodeToString(sum[:]) || strings.TrimSpace(string(h)) != auth.APIKeyHash(key) {
+	if strings.TrimSpace(string(h)) != hex.EncodeToString(sum[:]) || strings.TrimSpace(string(h)) != auth.LegacyAPIKeyHash(key) {
 		t.Fatal("canary.sha256 is not the key's hash")
 	}
 	for name, mode := range map[string]os.FileMode{"canary.key": 0o600, "canary.sha256": 0o600} {

@@ -120,6 +120,20 @@ Config seals, evidence seals, Wotan's signed topics, dictionary deltas, casks, c
 
 `unheaded-keygen -print-kid <name>` prints a key's kind, id and public half, whichever `-algo` is given.
 
+## Stored secrets and API keys
+
+What is written now uses AES-256 and SHA-384; what was written before is still read, and nothing is rewritten in place.
+
+| | Now | Before, still read |
+|---|---|---|
+| A value sealed by `pkg/secrets/encryption` | `unhd-enc`, version 2: AES-256-GCM under a key of its own (HKDF-SHA-384 over the master key and a random salt stored beside it) | version 1: XChaCha20-Poly1305 |
+| An envelope (data key under a key-encryption key) | `"version": 2`, `kek_salt`; the key-encryption key's name is authenticated | `"version": 1` |
+| An API key's record | `sha384:` and the hex SHA-384 | the hex SHA-256, until the key expires (366 days at most) |
+
+A version the code does not know is refused, never guessed at.
+
+`unheaded-cli apikey list` has a HASH column: a key marked `sha256` was made before. Make a new one in its place when it suits you. **Order when updating:** every service that reads the key store first, then migration 072 (where the store is the Well), then new keys. A service built before this does not know the new form: it refuses such a key, and with the file store it refuses the whole file.
+
 ## Where the profile cannot be met yet
 
 ADR-159 ruling 5: build what a tool allows now; elsewhere use the best the tool has, with a note saying what to move to. The list of those places, each with its reason and its note, is the sprint's exception list (to come with S-CNSA-NOW Phase 10).

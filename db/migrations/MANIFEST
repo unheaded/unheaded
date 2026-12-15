@@ -118,6 +118,8 @@ unheaded_config  069_config_identity.sql superuser
 unheaded_app     070_app_identity_revoke.sql
 # An approval may be signed with ML-DSA-87 (ADR-159).
 unheaded_zhen    071_zhen_approval_sig_mldsa87.sql
+# An API key made now is stored as its SHA-384 (ADR-159).
+unheaded_app     072_api_keys_sha384.sql
 
 # The pre-split single-database schema, superseded by 003/004/005: applying
 # it would put a fourth copy of kanban_tasks, timeline_milestones and

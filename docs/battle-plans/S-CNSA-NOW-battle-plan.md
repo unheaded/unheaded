@@ -249,27 +249,34 @@ Sites (from the inventory): `pkg/gungnir` (seals, evidence), `pkg/wotansig`, `pk
 - Steps 79 to 86 are one commit, not one per site: the key type in `pkg/gungnir`'s API changes under every caller at once.
 - Evidence seals get no exemption from `accept_mldsa65_until` (the plan did not say). A seal's issue time is the signer's claim and a detached signature makes none. No stored evidence pack exists; the runbook seal is remade at every change.
 - Step 88: the two limits the types do not reach were migration 062 (now 071, applied on no host) and `scripts/wotan-host-config.py`.
-- The runbooks still say `-algo mldsa65` (build-key ceremony, heimdall-enrol-drift-key, anomaly enrolment). Editing one voids the seal on `runbooks/MANIFEST.sha256`, which only Stevie can make: at the sitting (Step 198's checklist), with an 87 runbook key.
+- The runbooks still say `-algo mldsa65` (build-key-ceremony, heimdall-enrol-drift-key). Editing one voids the seal on `runbooks/MANIFEST.sha256`, which only Stevie can make: at the sitting (Step 198's checklist), with an 87 runbook key.
 
 ## PHASE 6: SHA-384 AND AES-256-GCM FOR WHAT IS NEW (Steps 95-108)
 
 **Goal**: new secrets, new envelopes and new API-key hashes use the profile's primitives; everything already stored still reads.
 **Prerequisite**: P1 · **Time**: 3.5 h
 
-- [ ] **Step 95** [R] ~20m: Read `pkg/secrets/secrets.go` and `pkg/secrets/encryption/` (the AEAD, the HKDF, the stored format and whether it has a version byte), `pkg/crypto`'s HKDF use, and how API keys are hashed and looked up (`git grep -n 'sha256' -- pkg/auth | grep -i -E 'key|hash' | head`).
-- [ ] **Step 96** [B] ~5m: `go run ./cmd/crypto-inventory summary; python3 -I -c "import json;d=json.load(open('compliance/crypto/cbom.cdx.json'));[print(c['bom-ref']) for c in d['components'] if any(p['name']=='unheaded:pq-status' and p['value']=='n/a' for p in c.get('properties',[]))]"` → the symmetric and hash rows, to `$S/symmetric-sites.txt`. For each: is it inside a security construction (it protects confidentiality or integrity against an adversary) or a content id or cache key?
-- [ ] **Step 97** [DECIDE] ~1m: Stored data. RECOMMENDATION: read old and new, write new, rewrite nothing in place. Rationale: a failed rewrite of secrets is data loss; a version tag costs one byte. Override: none.
-- [ ] **Step 98** [TEST][CODE] ~70m: `pkg/secrets/encryption`: test first: a value sealed by today's code (golden bytes captured from develop before the change) still opens; a new value is `version 2`: AES-256-GCM, a fresh 256-bit key per value derived with HKDF-SHA-384 from the master key and a random 32-byte salt stored beside it, so the 96-bit nonce is never reused under one key; tampering any byte fails; a version this code does not know is refused, not guessed.
-- [ ] **Step 99** [B][V] ~2m: `go test -race ./pkg/secrets/... 2>&1 | tail -3` → ok; `FuzzOpen` 60 s clean.
-- [ ] **Step 100** [C] ~2m: Commit.
-- [ ] **Step 101** [TEST][CODE] ~50m: API keys: test first: a key stored as SHA-256 today still authenticates; a key made now is stored as `sha384:<hex>`; lookup tries the form the stored row has; `unheaded-cli apikey list` shows which keys are on the old hash so an operator can reissue them. If the Well's `api_keys` column has a length or pattern CHECK that refuses the new form (read migration 036): a migration with the next free number widens it, with its `MANIFEST` line and a `scripts/well/` test.
-- [ ] **Step 102** [B][V] ~3m: `go test -race ./pkg/auth/... ./cmd/unheaded-cli/... 2>&1 | tail -4` → ok; Well lint and tests pass if a migration was added.
-- [ ] **Step 103** [CODE][TEST] ~30m: Envelopes: where Phase 5 introduced `payload_sha384` (evidence seals, cask manifests' pre-hash if they have one), the verifier checks the digest that matches the seal's algorithm and refuses a seal carrying the wrong one. Test first.
-- [ ] **Step 104** [W] ~15m: The rows of `$S/symmetric-sites.txt` that stay: each becomes a row of the exception list (Phase 10) with its reason: SHA-256 content ids and cache keys (not a security construction); container image digests, OSV and git object ids (fixed by outside formats); PostgreSQL SCRAM-SHA-256 (the server's only SCRAM); argon2id (outside CNSA's tables); Rust `sha2` in three crates and the hand-written SHA-256 in `crates/upc-api` (decide per crate from what the hash protects; a change there is its own item, not this plan's).
-- [ ] **Step 105** [B][V] ~5m: Mutants: the new seal reuses one key for all values; an unknown version is opened as version 1; an API key on the new form is compared against a SHA-256. Three red, to `$S/sym-mutants.txt`.
-- [ ] **Step 106** [B] ~3m: inventory regenerated; gates pass.
-- [ ] **Step 107** [C] ~2m: Commit.
-- [ ] **Step 108** [V]: **PHASE 6 EXIT GATE**: Steps 99, 102 and 105 hold.
+- [x] **Step 95** [R] ~20m: Read `pkg/secrets/secrets.go` and `pkg/secrets/encryption/` (the AEAD, the HKDF, the stored format and whether it has a version byte), `pkg/crypto`'s HKDF use, and how API keys are hashed and looked up (`git grep -n 'sha256' -- pkg/auth | grep -i -E 'key|hash' | head`).
+- [x] **Step 96** [B] ~5m: `go run ./cmd/crypto-inventory summary; python3 -I -c "import json;d=json.load(open('compliance/crypto/cbom.cdx.json'));[print(c['bom-ref']) for c in d['components'] if any(p['name']=='unheaded:pq-status' and p['value']=='n/a' for p in c.get('properties',[]))]"` → the symmetric and hash rows, to `$S/symmetric-sites.txt`. For each: is it inside a security construction (it protects confidentiality or integrity against an adversary) or a content id or cache key?
+- [x] **Step 97** [DECIDE] ~1m: Stored data. RECOMMENDATION: read old and new, write new, rewrite nothing in place. Rationale: a failed rewrite of secrets is data loss; a version tag costs one byte. Override: none.
+- [x] **Step 98** [TEST][CODE] ~70m: `pkg/secrets/encryption`: test first: a value sealed by today's code (golden bytes captured from develop before the change) still opens; a new value is `version 2`: AES-256-GCM, a fresh 256-bit key per value derived with HKDF-SHA-384 from the master key and a random 32-byte salt stored beside it, so the 96-bit nonce is never reused under one key; tampering any byte fails; a version this code does not know is refused, not guessed.
+- [x] **Step 99** [B][V] ~2m: `go test -race ./pkg/secrets/... 2>&1 | tail -3` → ok; `FuzzOpen` 60 s clean.
+- [x] **Step 100** [C] ~2m: Commit.
+- [x] **Step 101** [TEST][CODE] ~50m: API keys: test first: a key stored as SHA-256 today still authenticates; a key made now is stored as `sha384:<hex>`; lookup tries the form the stored row has; `unheaded-cli apikey list` shows which keys are on the old hash so an operator can reissue them. If the Well's `api_keys` column has a length or pattern CHECK that refuses the new form (read migration 036): a migration with the next free number widens it, with its `MANIFEST` line and a `scripts/well/` test.
+- [x] **Step 102** [B][V] ~3m: `go test -race ./pkg/auth/... ./cmd/unheaded-cli/... 2>&1 | tail -4` → ok; Well lint and tests pass if a migration was added.
+- [x] **Step 103** [CODE][TEST] ~30m: Envelopes: where Phase 5 introduced `payload_sha384` (evidence seals, cask manifests' pre-hash if they have one), the verifier checks the digest that matches the seal's algorithm and refuses a seal carrying the wrong one. Test first.
+- [x] **Step 104** [W] ~15m: The rows of `$S/symmetric-sites.txt` that stay: each becomes a row of the exception list (Phase 10) with its reason: SHA-256 content ids and cache keys (not a security construction); container image digests, OSV and git object ids (fixed by outside formats); PostgreSQL SCRAM-SHA-256 (the server's only SCRAM); argon2id (outside CNSA's tables); Rust `sha2` in three crates and the hand-written SHA-256 in `crates/upc-api` (decide per crate from what the hash protects; a change there is its own item, not this plan's).
+- [x] **Step 105** [B][V] ~5m: Mutants: the new seal reuses one key for all values; an unknown version is opened as version 1; an API key on the new form is compared against a SHA-256. Three red, to `$S/sym-mutants.txt`.
+- [x] **Step 106** [B] ~3m: inventory regenerated; gates pass.
+- [x] **Step 107** [C] ~2m: Commit.
+- [x] **Step 108** [V]: **PHASE 6 EXIT GATE**: Steps 99, 102 and 105 hold.
+
+**Amendments at execution (2026-12-15, Phase 6).**
+- Step 98: no binary seals a value with `pkg/secrets/encryption`; its callers are tests. Version 1 has no version byte, so version 2 starts with an 8-byte magic.
+- Step 99: `FuzzOpen` found that a version 1 envelope with a missing or short `data_nonce` panicked (on develop too). Fixed; the input is a regression seed.
+- Step 101: migration 072. An older service that reads a key file holding a new record refuses the whole file: services first, then the migration, then new keys.
+- Step 103 was done with Step 79 (a seal carrying the other algorithm's digest is `ErrMixedSeal`).
+- Step 104: the rows are in `$S/symmetric-sites.txt`. One site the plan did not list: zhend's gossip signs with ML-DSA-65 in Rust; zhend runs nowhere.
 
 ## PHASE 7: EVERY HANDSHAKE, CERTIFICATE AND SIGNATURE IS COUNTED (Steps 109-128)
 
