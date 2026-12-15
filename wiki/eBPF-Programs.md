@@ -130,7 +130,7 @@ Series on the collector's `/metrics`:
 | `trace_collector_latency_sweep_seconds` | histogram, the time one complete sweep took |
 | `trace_collector_latency_map_entries` | entries in the map at the last complete sweep; 65,536 is full, which is normal for an LRU after some days |
 | `trace_collector_latency_decode_errors_total` | entries whose key or value was not the size the binary reads; anything but 0 means the object and the binary are from different builds |
-| `trace_collector_latency_probe_events_total{stat}` | the probe's own counters (`LATENCY_STATS`), read at scrape time: `send_enter`, `send_exit`, `recv_enter`, `recv_exit`, `connect_enter`, `connect_exit`, `events_sent`, `events_dropped`, `map_updates`, `map_insert_failed` |
+| `trace_collector_latency_probe_events_total{stat}` | the probe's own counters (`LATENCY_STATS`), read at scrape time: `send_enter`, `send_exit`, `recv_enter`, `recv_exit`, `connect_enter`, `connect_exit`, `events_sent`, `events_dropped`, `map_updates`, `map_insert_failed`, `accept_enter`, `accept_exit`, `accept_skipped` (a call that blocks, or took no connection: the time of the first is the wait for a client, not a latency) |
 | `trace_collector_latency_stats_read_errors_total` | scrapes that could not read `LATENCY_STATS` (the family is left out of that scrape) |
 | `latency_reader_errors_total{operation="sweep"}` | sweeps that did not finish; the next one starts over |
 | `trace_collector_flow_map_entries` | entries in flow_tracker's `FLOWS` map at the last complete read (same batched pass, every second; an LRU of 65,536) |

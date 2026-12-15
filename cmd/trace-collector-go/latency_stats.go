@@ -38,6 +38,9 @@ var latencyStatNames = [...]string{
 	"events_dropped",
 	"map_updates",
 	"map_insert_failed",
+	"accept_enter",
+	"accept_exit",
+	"accept_skipped", // it blocks, or took no connection
 }
 
 const latencyStatsMetric = "trace_collector_latency_probe_events_total"

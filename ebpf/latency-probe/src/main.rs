@@ -9,6 +9,7 @@
 //! Features:
 //! - Measures tcp_sendmsg latency
 //! - Tracks tcp_recvmsg timing
+//! - Times connects, and accepts that do not block
 //! - Associates measurements with trace IDs
 //! - Sends latency events to userspace via ring buffer
 //! - Aggregates per-thread RTT statistics in LATENCY_MAP (LRU: the least
@@ -20,7 +21,7 @@
 mod common;
 
 use aya_ebpf::{
-    helpers::{bpf_get_current_pid_tgid, bpf_ktime_get_ns},
+    helpers::{bpf_get_current_pid_tgid, bpf_ktime_get_ns, bpf_probe_read_kernel},
     macros::{kprobe, kretprobe, map},
     maps::{HashMap, LruHashMap, RingBuf},
     programs::{ProbeContext, RetProbeContext},
@@ -29,8 +30,15 @@ use common::{
     LatencyEntry, LatencyTraceKey, LATENCY_STATS_ENTRIES, MAX_LATENCY_MAP_ENTRIES, STAT_MAP_UPDATES,
 };
 use unheaded_common::{
-    LatencyEvent, LatencyOperation, TraceId, MAX_LATENCY_ENTRIES, RING_BUFFER_SIZE,
+    accept_is_nonblocking, LatencyEvent, LatencyOperation, TraceId, MAX_LATENCY_ENTRIES,
+    RING_BUFFER_SIZE,
 };
+
+/// This program's licence, as the kernel asks for it: the helper that reads
+/// kernel memory is for GPL programs only, and this file is GPL-2.0-only.
+#[unsafe(no_mangle)]
+#[unsafe(link_section = "license")]
+pub static LICENSE: [u8; 4] = *b"GPL\0";
 
 /// Key for in-flight operation tracking.
 #[repr(C)]
@@ -89,6 +97,9 @@ const STAT_CONNECT_EXIT: u32 = 5;
 const STAT_EVENTS_SENT: u32 = 6;
 const STAT_EVENTS_DROPPED: u32 = 7;
 // Keys 8 (STAT_MAP_UPDATES) and 9 (STAT_MAP_INSERT_FAILED) are in common.rs
+const STAT_ACCEPT_ENTER: u32 = 10;
+const STAT_ACCEPT_EXIT: u32 = 11;
+const STAT_ACCEPT_SKIPPED: u32 = 12;
 // with their host test: the code below relies on 9 being 8 + 1.
 
 /// Kprobe on tcp_sendmsg entry.
@@ -302,6 +313,86 @@ fn try_tcp_connect_exit(_ctx: &RetProbeContext) -> Result<u32, ()> {
     };
 
     send_latency_event(pid_tgid, latency_ns, trace_id, LatencyOperation::TcpConnect);
+
+    Ok(0)
+}
+
+/// Kprobe on inet_csk_accept entry (struct sock *, struct proto_accept_arg *).
+///
+/// The flags are the first member of proto_accept_arg since Linux 6.10. On an
+/// older kernel the second argument is the flags themselves, no address: the
+/// read fails and the call is counted as skipped, never measured wrongly.
+#[kprobe]
+pub fn tcp_accept_enter(ctx: ProbeContext) -> u32 {
+    try_tcp_accept_enter(&ctx).unwrap_or_default()
+}
+
+#[inline(always)]
+fn try_tcp_accept_enter(ctx: &ProbeContext) -> Result<u32, ()> {
+    increment_stat(STAT_ACCEPT_ENTER);
+
+    let arg: *const i32 = ctx.arg(1).unwrap_or(core::ptr::null());
+    let flags = unsafe { bpf_probe_read_kernel(arg) }.unwrap_or(0);
+    if !accept_is_nonblocking(flags) {
+        increment_stat(STAT_ACCEPT_SKIPPED);
+        return Ok(0);
+    }
+
+    let key = InflightKey {
+        pid_tgid: bpf_get_current_pid_tgid(),
+        operation: LatencyOperation::TcpAccept as u8,
+        _pad: [0; 7],
+    };
+    let value = InflightValue {
+        start_ns: unsafe { bpf_ktime_get_ns() },
+        sock_ptr: ctx.arg(0).unwrap_or_default(),
+    };
+    let _ = INFLIGHT.insert(&key, &value, 0);
+
+    Ok(0)
+}
+
+/// Kretprobe on inet_csk_accept exit. A null return took no connection
+/// (nobody waited, or an error): it is no accept and no latency.
+#[kretprobe]
+pub fn tcp_accept_exit(ctx: RetProbeContext) -> u32 {
+    try_tcp_accept_exit(&ctx).unwrap_or_default()
+}
+
+#[inline(always)]
+fn try_tcp_accept_exit(ctx: &RetProbeContext) -> Result<u32, ()> {
+    increment_stat(STAT_ACCEPT_EXIT);
+
+    let pid_tgid = bpf_get_current_pid_tgid();
+    let now = unsafe { bpf_ktime_get_ns() };
+
+    let key = InflightKey {
+        pid_tgid,
+        operation: LatencyOperation::TcpAccept as u8,
+        _pad: [0; 7],
+    };
+    let inflight = match unsafe { INFLIGHT.get(&key) } {
+        Some(v) => *v,
+        None => return Ok(0),
+    };
+    let _ = INFLIGHT.remove(&key);
+
+    if ctx.ret::<u64>().unwrap_or_default() == 0 {
+        increment_stat(STAT_ACCEPT_SKIPPED);
+        return Ok(0);
+    }
+
+    let trace_id = match unsafe { SOCK_TRACE.get(&inflight.sock_ptr) } {
+        Some(tid) => *tid,
+        None => TraceId::zero(),
+    };
+
+    send_latency_event(
+        pid_tgid,
+        now.saturating_sub(inflight.start_ns),
+        trace_id,
+        LatencyOperation::TcpAccept,
+    );
 
     Ok(0)
 }

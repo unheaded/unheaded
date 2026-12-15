@@ -40,6 +40,8 @@ var kprobeAttachments = []struct {
 	{"tcp_recvmsg_exit", "tcp_recvmsg", true},
 	{"tcp_connect_enter", "tcp_v4_connect", false},
 	{"tcp_connect_exit", "tcp_v4_connect", true},
+	{"tcp_accept_enter", "inet_csk_accept", false},
+	{"tcp_accept_exit", "inet_csk_accept", true},
 }
 
 // LoadLatencyKprobes loads the latency-probe ELF and attaches all kprobe functions.
