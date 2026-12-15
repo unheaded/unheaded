@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -279,7 +280,9 @@ func TestTheStreamsEnd(t *testing.T) {
 		}
 	}
 
-	// Shutdown.
+	// Shutdown, long before the life is over.
+	v = New(&store{}, quick())
+	c, url = serve(t, v, false)
 	ch, _ = events(t, c, url+"/ws/logs")
 	until(t, ch, ": open", 2*time.Second)
 	v.Close()
@@ -288,6 +291,39 @@ func TestTheStreamsEnd(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Error("Close did not end the stream")
 	case <-drained(ch):
+	}
+}
+
+// A client that asks and then reads nothing: once the buffers on the way are
+// full, its stream ends and its place is free.
+func TestAClientThatStopsReadingIsLetGo(t *testing.T) {
+	s := &store{}
+	v := New(s, quick())
+	_, url := serve(t, v, false)
+	conn, err := net.Dial("tcp", strings.TrimPrefix(url, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if _, err := io.WriteString(conn, "GET /ws/logs HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	big := strings.Repeat("x", 64<<10)
+	flood := make([]logsource.Entry, 400)
+	for i := range flood {
+		flood[i] = line(fmt.Sprint(i), 0)
+		flood[i].Message = big
+	}
+	for deadline := time.Now().Add(3 * time.Second); len(v.streams) == 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the stream never began")
+		}
+	}
+	s.add(flood...)
+	for deadline := time.Now().Add(5 * time.Second); len(v.streams) > 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("a client that reads nothing still holds its stream")
+		}
 	}
 }
 

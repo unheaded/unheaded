@@ -110,8 +110,8 @@ func (v *Viewer) Stream(w http.ResponseWriter, r *http.Request) {
 
 var errTooMany = errors.New("too many live views at once")
 
-// stream writes events, each with a deadline of its own: a client that stops
-// reading must not hold the stream for ever.
+// stream writes events, each with a deadline of its own, twice the keepalive:
+// a client that stops reading must not hold the stream and its place.
 type stream struct {
 	w         http.ResponseWriter
 	rc        *http.ResponseController
@@ -120,7 +120,7 @@ type stream struct {
 }
 
 func (s *stream) send(text string) error {
-	if err := s.rc.SetWriteDeadline(time.Now().Add(s.keepalive + 15*time.Second)); err != nil {
+	if err := s.rc.SetWriteDeadline(time.Now().Add(2 * s.keepalive)); err != nil {
 		return err
 	}
 	if _, err := s.w.Write([]byte(text)); err != nil {

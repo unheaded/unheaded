@@ -152,7 +152,7 @@ func TestErrorsNameNoSecretAndNoStatement(t *testing.T) {
 		"a refusal":                   {status: 500, header: http.Header{"X-Clickhouse-Exception-Code": {"241"}}, answer: secret},
 		"a made-up code":              {status: 500, header: http.Header{"X-Clickhouse-Exception-Code": {"hunter2"}}, answer: secret},
 		"an error behind rows":        {answer: "{\"ts\":\"1\"}\n" + secret},
-		"too long an answer":          {answer: strings.Repeat("x", maxBody+10)},
+		"too long an answer":          {answer: strings.Repeat("\n", maxBody+10)},
 		"a redirect somewhere else":   {status: 302, header: http.Header{"Location": {"http://hunter2.invalid/"}}},
 		"a time that is not a number": {answer: `{"ts":"hunter2"}`},
 	} {
