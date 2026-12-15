@@ -12,7 +12,7 @@ One file states what each class of link may negotiate, which signature algorithm
 | A host's own file | `/etc/unheaded/crypto-policy.yaml`. Absent: the shipped defaults |
 | Another path | `UNHEADED_CRYPTO_POLICY=/path/to/file`. A file named this way that is missing is an error |
 | A file that does not load | the binary does not start, and says which key and why. A policy that silently did not apply would be worse |
-| At start | one log line: the profile, the source (`embedded` or the path), running and expired exceptions, and every threshold looser than shipped |
+| At start | nothing for the shipped policy; for a host's file, one log line: the profile, the path, running and expired exceptions, and every threshold looser than shipped |
 
 Strict YAML: an unknown key is refused. A key left out keeps its shipped value, so a host's file holds only what it changes.
 

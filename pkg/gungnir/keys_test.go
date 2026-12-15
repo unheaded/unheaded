@@ -4,20 +4,19 @@
 package gungnir
 
 import (
-	"crypto/rand"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"unheaded/pkg/crypto/mlsig"
 )
 
 func TestKeyFilesRoundTripAndSignFor(t *testing.T) {
 	dir := t.TempDir()
-	seed := make([]byte, mldsa65.SeedSize)
-	if _, err := rand.Read(seed); err != nil {
+	seed, err := mlsig.MarshalPrivateKeyPEM(GenerateDevKey())
+	if err != nil {
 		t.Fatal(err)
 	}
 	seedPath := filepath.Join(dir, "seed")
@@ -61,7 +60,7 @@ func TestKeyFilesRoundTripAndSignFor(t *testing.T) {
 func TestKeyFileRefusals(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "seed")
-	if err := os.WriteFile(p, make([]byte, mldsa65.SeedSize), 0o640); err != nil {
+	if err := os.WriteFile(p, make([]byte, mlsig.SeedSize), 0o640); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := LoadSeedFile(p); !errors.Is(err, ErrKeyFilePerms) {
@@ -131,7 +130,7 @@ func TestLoadSeedFileRefusesNonRegularAndOversize(t *testing.T) {
 func TestLoadSeedFileChecksTheOpenedFile(t *testing.T) {
 	dir := t.TempDir()
 	good := filepath.Join(dir, "good")
-	if err := os.WriteFile(good, make([]byte, mldsa65.SeedSize), 0o600); err != nil {
+	if err := os.WriteFile(good, make([]byte, mlsig.SeedSize), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	link := filepath.Join(dir, "link")

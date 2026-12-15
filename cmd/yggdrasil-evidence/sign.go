@@ -4,7 +4,7 @@
 package main
 
 // sign, pubkey, verify-signature, verify-iso. Signatures are gungnir evidence
-// seals (ADR-105 decision 5): JSON, ML-DSA-65, context
+// seals (ADR-105 decision 5): JSON, ML-DSA, context
 // unheaded/gungnir/evidence/v1, purpose inside the signature, no expiry. The
 // one trust anchor is build.pubkey (ADR-105 decision 7).
 
@@ -18,7 +18,7 @@ import (
 	"os"
 	"regexp"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"unheaded/pkg/crypto/mlsig"
 
 	"unheaded/pkg/gungnir"
 )
@@ -44,7 +44,7 @@ var isoShaLine = regexp.MustCompile(`^([a-f0-9]{64})  ([A-Za-z0-9._/-]+)\n?$`)
 
 func cmdSign(args []string, stdout, stderr io.Writer) int {
 	fs := newFlags("sign", stderr)
-	key := fs.String("key", defaultKey, "ML-DSA-65 private key seed (32 bytes, mode 0600)")
+	key := fs.String("key", defaultKey, "ML-DSA private key file (mode 0600)")
 	in := fs.String("in", "", "file to sign")
 	out := fs.String("out", "", "signature file to write")
 	purpose := fs.String("purpose", "", "manifest | iso-sha256 | custody-entry")
@@ -131,7 +131,7 @@ func loadSigner(seedPath string) (*gungnir.Signer, error) {
 // the seed comes from and who holds it is the operator's call (ADR-043 #4, E4).
 func cmdPubkey(args []string, stdout, stderr io.Writer) int {
 	fs := newFlags("pubkey", stderr)
-	key := fs.String("key", defaultKey, "ML-DSA-65 private key seed (32 bytes, mode 0600)")
+	key := fs.String("key", defaultKey, "ML-DSA private key file (mode 0600)")
 	out := fs.String("out", "", "public key file to write")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
@@ -154,7 +154,7 @@ func cmdPubkey(args []string, stdout, stderr io.Writer) int {
 }
 
 // verifySeal checks pack's sigName as pub's evidence seal over payloadName.
-func verifySeal(p *Pack, payloadName, sigName, purpose string, pub *mldsa65.PublicKey) error {
+func verifySeal(p *Pack, payloadName, sigName, purpose string, pub *mlsig.PublicKey) error {
 	if !p.Has(payloadName) {
 		return fmt.Errorf("%s missing from the pack", payloadName)
 	}
@@ -173,7 +173,7 @@ func verifySeal(p *Pack, payloadName, sigName, purpose string, pub *mldsa65.Publ
 
 // packCmd is a loaded pack and the public key to verify it with.
 type packCmd struct {
-	pub  *mldsa65.PublicKey
+	pub  *mlsig.PublicKey
 	pack *Pack
 	path string
 }
@@ -231,7 +231,7 @@ func report(stdout, stderr io.Writer, name, what string, errs []error) int {
 
 func cmdVerifySignature(args []string, stdout, stderr io.Writer) int {
 	fs := newFlags("verify-signature", stderr)
-	pubkey := fs.String("pubkey", defaultPubkey, "ML-DSA-65 build public key")
+	pubkey := fs.String("pubkey", defaultPubkey, "ML-DSA build public key")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}
@@ -303,7 +303,7 @@ func hashFile(path string) ([]byte, int64, error) {
 func cmdVerifyISO(args []string, stdout, stderr io.Writer) int {
 	fs := newFlags("verify-iso", stderr)
 	iso := fs.String("iso", "", "the ISO file to check")
-	pubkey := fs.String("pubkey", defaultPubkey, "ML-DSA-65 build public key")
+	pubkey := fs.String("pubkey", defaultPubkey, "ML-DSA build public key")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}

@@ -350,8 +350,8 @@ func approveChampion(root, id, taught string) (*champion.Champion, error) {
 	return champ.WithTaughtDir(taught), nil
 }
 
-// envApproverKey names the approver's private key: the 32-byte ML-DSA-65
-// seed unheaded-keygen writes, 0400. It is the person's: no service of Zhen's
+// envApproverKey names the approver's private key: the
+// ML-DSA key file unheaded-keygen writes, 0400. It is the person's: no service of Zhen's
 // may be able to read it.
 const envApproverKey = "ZHEN_APPROVER_KEY"
 

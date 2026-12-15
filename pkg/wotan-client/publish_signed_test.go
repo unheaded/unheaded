@@ -17,7 +17,8 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 
-	"unheaded/pkg/crypto/pqc"
+	"unheaded/pkg/crypto/mlsig"
+	"unheaded/pkg/crypto/mlsig/mlsigtest"
 	"unheaded/pkg/wotansig"
 	chatpb "unheaded/services/wotan/proto"
 )
@@ -71,10 +72,7 @@ func setupCaptureGRPC(t *testing.T) (*capturePublishServer, *GRPCClient) {
 
 func testTopicSigner(t *testing.T) *wotansig.TopicSigner {
 	t.Helper()
-	_, s, err := pqc.GenerateMLDSAKeyPair(pqc.MLDSA65)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := mlsigtest.NewKey(t)
 	return wotansig.NewTopicSigner(s)
 }
 
@@ -96,7 +94,7 @@ func TestGRPCClient_PublishSigned(t *testing.T) {
 	if req.SenderId != "" || req.Metadata["display_name"] != "heimdall" {
 		t.Fatalf("sender_id=%q display_name=%q, want \"\" and heimdall", req.SenderId, req.Metadata["display_name"])
 	}
-	if req.Algorithm != wotansig.Algorithm || len(req.Signature) == 0 || len(req.PublicKey) == 0 || req.SignedAtUnixMs < before {
+	if req.Algorithm != mlsig.MLDSA87.Name() || len(req.Signature) == 0 || len(req.PublicKey) == 0 || req.SignedAtUnixMs < before {
 		t.Fatalf("signature fields missing: alg=%q at=%d", req.Algorithm, req.SignedAtUnixMs)
 	}
 	sg := wotansig.Signed{Signature: req.Signature, PublicKey: req.PublicKey, Algorithm: req.Algorithm, SignedAtUnixMs: req.SignedAtUnixMs}

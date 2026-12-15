@@ -193,23 +193,30 @@ func Sign(priv *PrivateKey, msg []byte, ctx string) ([]byte, error) {
 	return sig, nil
 }
 
+// ErrPolicy: the key's parameter set is not accepted (any more) by the
+// crypto policy, whatever the signature is.
+var ErrPolicy = errors.New("mlsig: refused by the crypto policy")
+
+// ErrAlgorithm: a named algorithm is not one used here, or not the key's.
+var ErrAlgorithm = errors.New("mlsig: the algorithm is not the key's (ml-dsa-87, or ml-dsa-65 for an older key)")
+
 // Verify checks sig over msg under ctx against pub, and the crypto policy
 // at now: an ML-DSA-65 key is accepted through the policy's
-// accept_mldsa65_until and refused after it. A nil policy is the shipped
-// one. A signature whose length is not its key's parameter set's is refused
-// before any arithmetic.
+// accept_mldsa65_until and refused after it (ErrPolicy). A nil policy is the
+// one this process runs under (cryptopolicy.Process). A signature whose
+// length is not its key's parameter set's is refused before any arithmetic.
 func Verify(pub *PublicKey, msg []byte, ctx string, sig []byte, policy *cryptopolicy.Policy, now time.Time) error {
 	if pub == nil || pub.key == nil {
 		return errors.New("mlsig: no key to verify with")
 	}
 	if policy == nil {
-		policy = cryptopolicy.Default()
+		policy = cryptopolicy.Process()
 	}
 	if !policy.MayVerify(pub.set.policyName(), now) {
 		if pub.set == MLDSA65 {
-			return fmt.Errorf("mlsig: ML-DSA-65 is no longer accepted (the crypto policy's accept_mldsa65_until was %s): re-sign with an ML-DSA-87 key", policy.Signatures.AcceptMLDSA65Until)
+			return fmt.Errorf("%w: ML-DSA-65 is no longer accepted (accept_mldsa65_until was %s): re-sign with an ML-DSA-87 key", ErrPolicy, policy.Signatures.AcceptMLDSA65Until)
 		}
-		return fmt.Errorf("mlsig: the crypto policy does not verify %s", pub.set.Name())
+		return fmt.Errorf("%w: %s is not verified here", ErrPolicy, pub.set.Name())
 	}
 	if len(sig) != pub.set.SignatureSize() {
 		return fmt.Errorf("mlsig: a %s signature is %d bytes, not %d", pub.set.Name(), pub.set.SignatureSize(), len(sig))
@@ -220,9 +227,26 @@ func Verify(pub *PublicKey, msg []byte, ctx string, sig []byte, policy *cryptopo
 	return nil
 }
 
-// maxKeyFile bounds a key file read: a PKCS #8 PEM of a seed is under 200
+// VerifyPacked is Verify for a signature that travels with its algorithm's
+// name and its packed public key (a Wotan message, a dictionary delta). The
+// name must be the key's own parameter set: ErrAlgorithm otherwise, so no
+// message is judged as something its key is not. It does not say whose key it
+// is: the caller checks the key against the ones it trusts.
+func VerifyPacked(name string, pub, msg []byte, ctx string, sig []byte, policy *cryptopolicy.Policy, now time.Time) error {
+	set, ok := ByName(name)
+	if !ok || len(pub) != set.PublicKeySize() {
+		return ErrAlgorithm
+	}
+	key, err := ParsePublicKey(pub)
+	if err != nil {
+		return err
+	}
+	return Verify(key, msg, ctx, sig, policy, now)
+}
+
+// MaxKeyFile bounds a key file read: a PKCS #8 PEM of a seed is under 200
 // bytes, a public key 2592.
-const maxKeyFile = 16 << 10
+const MaxKeyFile = 16 << 10
 
 // readKeyFile reads a small file, opened inside its own directory.
 func readKeyFile(path string) ([]byte, error) {
@@ -236,12 +260,12 @@ func readKeyFile(path string) ([]byte, error) {
 		return nil, err
 	}
 	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, maxKeyFile+1))
+	b, err := io.ReadAll(io.LimitReader(f, MaxKeyFile+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(b) > maxKeyFile {
-		return nil, fmt.Errorf("%s is larger than a key file (%d bytes at most)", path, maxKeyFile)
+	if len(b) > MaxKeyFile {
+		return nil, fmt.Errorf("%s is larger than a key file (%d bytes at most)", path, MaxKeyFile)
 	}
 	return b, nil
 }

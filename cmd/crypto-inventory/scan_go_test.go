@@ -78,6 +78,7 @@ func TestScanGo_Classification(t *testing.T) {
 		{"pure ML-KEM group", "pkg/fx/g_pqonly.go", 11, kindTLSConfig, pqOnly},
 		{"hybrid first, classical fallback", "pkg/fx/g_strict.go", 14, kindTLSConfig, pqHybrid},
 		{"(i) ML-DSA-65 import", "pkg/fx/i_mldsa.go", 5, kindSigImport, pqSignature},
+		{"(n) the in-tree signing package", "pkg/fx/n_mlsig.go", 5, kindSigImport, pqSignature},
 		{"(j) Ed25519 import", "pkg/fx/j_ed25519.go", 5, kindSigImport, pqClassicalSig},
 		{"in-tree PQC wrapper, ML-DSA-65", "pkg/fx/l_pqc.go", 5, kindSigImport, pqSignature},
 		{"floor via another struct's MinVersion", "pkg/fx/k_floorfield.go", 15, kindTLSFloor, pqHybridOpp},
@@ -184,6 +185,9 @@ func TestScanGo_AlgorithmDetails(t *testing.T) {
 	ml := one(t, assets, "pkg/fx/i_mldsa.go", 5, kindSigImport)
 	if ml.ParamSet != "ML-DSA-65" || ml.NISTLevel != 3 || ml.Primitive != primSignature || ml.CNSA2 {
 		t.Errorf("ML-DSA-65 asset = %+v", ml)
+	}
+	if site := one(t, assets, "pkg/fx/n_mlsig.go", 5, kindSigImport); site.ParamSet != "ML-DSA-87" || site.NISTLevel != 5 || !site.CNSA2 {
+		t.Errorf("pkg/crypto/mlsig site = %+v", site)
 	}
 	ed := one(t, assets, "pkg/fx/j_ed25519.go", 5, kindSigImport)
 	if ed.ParamSet != "Ed25519" || ed.NISTLevel != 0 {

@@ -16,7 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"unheaded/pkg/crypto/pqc"
+	"unheaded/pkg/crypto/mlsig"
+	"unheaded/pkg/crypto/mlsig/mlsigtest"
 	"unheaded/pkg/wotansig"
 )
 
@@ -31,11 +32,8 @@ func writeTopicConfig(t *testing.T, body string) string {
 
 func testPubKeyB64(t *testing.T) (string, []byte) {
 	t.Helper()
-	_, s, err := pqc.GenerateMLDSAKeyPair(pqc.MLDSA65)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return base64.StdEncoding.EncodeToString(s.PublicKey()), s.PublicKey()
+	s := mlsigtest.NewKey(t)
+	return base64.StdEncoding.EncodeToString(s.Public().Bytes()), s.Public().Bytes()
 }
 
 func TestLoadTopicConfig_SignedPrefixes(t *testing.T) {
@@ -221,13 +219,13 @@ func TestShippedConfig_DriftFailsClosed(t *testing.T) {
 	if !ok {
 		t.Fatal("no drift verifier")
 	}
-	_, s, _ := pqc.GenerateMLDSAKeyPair(pqc.MLDSA65)
+	s := mlsigtest.NewKey(t)
 	if err := v.Verify("drift.detected.east", "heimdall", []byte("x"), signedFor(t, s, "drift.detected.east", "heimdall", "x")); err == nil {
 		t.Fatal("shipped config accepted a drift signature")
 	}
 }
 
-func signedFor(t *testing.T, s *pqc.MLDSASigner, topic, sender, payload string) wotansig.Signed {
+func signedFor(t *testing.T, s *mlsig.PrivateKey, topic, sender, payload string) wotansig.Signed {
 	t.Helper()
 	sg, err := wotansig.NewTopicSigner(s).Sign(topic, sender, []byte(payload))
 	if err != nil {

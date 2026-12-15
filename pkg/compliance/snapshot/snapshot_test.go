@@ -12,26 +12,23 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"unheaded/pkg/crypto/mlsig"
 
 	"unheaded/pkg/compliance/well"
 	"unheaded/pkg/gungnir"
 )
 
-func signer(t *testing.T) (*gungnir.Signer, *mldsa65.PublicKey) {
+func signer(t *testing.T) (*gungnir.Signer, *mlsig.PublicKey) {
 	t.Helper()
-	s, err := gungnir.NewSignerWithID(gungnir.GenerateDevKey())
+	key := gungnir.GenerateDevKey()
+	s, err := gungnir.NewSignerWithID(key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var pub mldsa65.PublicKey
-	if err := pub.UnmarshalBinary(s.PublicKey()); err != nil {
-		t.Fatal(err)
-	}
-	return s, &pub
+	return s, key.Public()
 }
 
-func sealed(t *testing.T, host string) ([]byte, *mldsa65.PublicKey) {
+func sealed(t *testing.T, host string) ([]byte, *mlsig.PublicKey) {
 	t.Helper()
 	store, err := well.NewYAMLStore(filepath.Join("..", "..", ".."))
 	if err != nil {
@@ -81,7 +78,7 @@ func TestOpenRefuses(t *testing.T) {
 	}
 	cases := map[string]struct {
 		raw  []byte
-		pub  *mldsa65.PublicKey
+		pub  *mlsig.PublicKey
 		host string
 	}{
 		"other host":      {raw, pub, "east"},

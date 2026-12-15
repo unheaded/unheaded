@@ -120,7 +120,7 @@ const (
 	// Heimdall is cmd/heimdall-daemon, the drift monitor (ADR-043, ADR-105):
 	// host unit unheaded-heimdall.service only (account unheaded-heimdall).
 	Heimdall = 16736
-	// BuildKey is the account that holds the evidence build key (ML-DSA-65
+	// BuildKey is the account that holds the evidence build key (ML-DSA
 	// seed, 0400) on the custody host and signs Sealed Casks and evidence
 	// packs with it (S-IRON-GATE Phase 13, FND-018). No service runs as it.
 	BuildKey = 16737
@@ -191,7 +191,7 @@ const (
 	// same day. This is the next free number, checked in this file, sysusers
 	// and west's and east's passwd on 2026-11-15.
 	ZhenApp = 16764
-	// ComplianceSeal owns the compliance snapshot seal key on west (ML-DSA-65
+	// ComplianceSeal owns the compliance snapshot seal key on west (ML-DSA
 	// seed, 0400, in its home /var/lib/unheaded-compliance-seal) and reseals
 	// the baseline snapshot by hand (S-EVIDENCE-RUNS DE3, Stevie 2026-11-13).
 	// No unit, no login; account unheaded-compliance-seal. Not the evidence

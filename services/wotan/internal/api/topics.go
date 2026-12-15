@@ -170,7 +170,7 @@ func (s *Server) PublishTopic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.TopicConfig.RequiresSignature(topic) {
-		writeCodedError(w, http.StatusForbidden, wotanerr.SignatureRequired, "signed topics (config.*, drift.*) are published over gRPC with an ML-DSA-65 signature")
+		writeCodedError(w, http.StatusForbidden, wotanerr.SignatureRequired, "signed topics (config.*, drift.*) are published over gRPC with an ML-DSA signature")
 		return
 	}
 	// FND-043: an identity publishes only on the topics its permissions name.

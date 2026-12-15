@@ -33,7 +33,7 @@ import (
 	wotanClient "unheaded/pkg/wotan-client"
 )
 
-// Topic is where alert-mailer publishes critical alerts (signed, ML-DSA-65).
+// Topic is where alert-mailer publishes critical alerts (signed, ML-DSA).
 const Topic = "alerts.critical"
 
 const (

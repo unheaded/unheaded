@@ -19,7 +19,7 @@ func keyIDOf(pc *packCmd) string { return gungnir.KeyID(pc.pub) }
 
 func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	fs := newFlags("verify", stderr)
-	pubkey := fs.String("pubkey", defaultPubkey, "ML-DSA-65 build public key")
+	pubkey := fs.String("pubkey", defaultPubkey, "ML-DSA build public key")
 	iso := fs.String("iso", "", "optional: also check this ISO against the signed hash")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage

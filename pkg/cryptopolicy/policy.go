@@ -256,6 +256,11 @@ func FromEnv() (*Policy, error) {
 		return nil, err
 	}
 	logOnce.Do(func() {
+		// The shipped policy with nothing changed has nothing to say, and
+		// every command-line verifier comes through here.
+		if p.Source == SourceEmbedded {
+			return
+		}
 		e := log.Info().Str("profile", p.Profile).Str("source", p.Source).Int("exceptions", len(p.Exceptions))
 		if len(p.Expired) > 0 {
 			e = e.Int("expired_exceptions", len(p.Expired))

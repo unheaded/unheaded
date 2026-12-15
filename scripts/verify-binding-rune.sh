@@ -5,7 +5,7 @@
 # ADR-010: Sealed Cask Deployment (Soul Vessel Model)
 #
 # Delegates to cask-verify (cmd/cask-verify, pkg/sealedcask): the Binding Rune
-# must carry the build key's ML-DSA-65 seal, every file must match it, and the
+# must carry the build key's ML-DSA seal, every file must match it, and the
 # tarball is read as hostile input (no links, devices, "..", absolute names,
 # oversize members or trailing bytes). Nothing is extracted.
 #

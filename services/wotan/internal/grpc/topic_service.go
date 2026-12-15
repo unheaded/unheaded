@@ -54,7 +54,7 @@ type TopicService struct {
 	// Track active streams for metrics/TopicPing
 	activeStreams atomic.Int64
 
-	// Signing policy: which topic prefixes take only ML-DSA-65 signed
+	// Signing policy: which topic prefixes take only ML-DSA signed
 	// messages and which keys are trusted for each (ADR-043 #2, ADR-105).
 	// Nil still refuses unsigned config.*/drift.* and verifies nothing.
 	policy *signing.Policy
@@ -120,7 +120,7 @@ func (s *TopicService) callerIdentity(ctx context.Context) (*auth.Identity, erro
 	return id, nil
 }
 
-// NewTopicService creates a new TopicService. signingKeys are the ML-DSA-65
+// NewTopicService creates a new TopicService. signingKeys are the ML-DSA
 // public keys trusted to sign config.* messages; with none, every config.*
 // publish is refused. drift.* trusts no key until SetSigningPolicy names
 // some, so every drift.* publish is refused.
@@ -685,7 +685,7 @@ func (s *TopicService) PublishTopic(
 	}
 
 	// ADR-043 #2 / ADR-105: config.* and drift.* (and any configured signed
-	// prefix) take only ML-DSA-65 signed messages, each prefix from its own
+	// prefix) take only ML-DSA signed messages, each prefix from its own
 	// keys. Checked only after the sender is authorized, so a caller the
 	// allowlist refuses never costs an ML-DSA verify (LICH-012 L12b: trusted
 	// keys are public, so anyone can make a request reach it). The
@@ -707,7 +707,7 @@ func (s *TopicService) PublishTopic(
 			logger.FromContext(ctx).Warn().
 				Str("topic", req.Topic).
 				Msg("signed_topic_unsigned")
-			return nil, codedError(ctx, codes.InvalidArgument, wotanerr.SignatureRequired, prefix+"* topics require ML-DSA-65 signature")
+			return nil, codedError(ctx, codes.InvalidArgument, wotanerr.SignatureRequired, prefix+"* topics require ML-DSA signature")
 		}
 		// Fail closed. No verifier (no policy) refuses signed-prefix
 		// publishes, never waves them through unchecked.

@@ -127,7 +127,7 @@ func main() {
 	flag.StringVar(&o.rootFacts, "root-facts", "", "directory holding aa-status.json and root-path, written as root before the agent runs")
 	flag.StringVar(&o.wotanAddr, "wotan-addr", "", "Wotan HTTP host:port; when set, deviations are published on compliance.deviation.<host> (default: $WOTAN_ADDR, empty = off)")
 	flag.StringVar(&o.snapshotPath, "snapshot", "/etc/unheaded/compliance/snapshot.json", "sealed snapshot of this host's fixes (maps deviations to fixes; enforcing needs it)")
-	flag.StringVar(&o.pubkeyPath, "pubkey", "/etc/unheaded/compliance/snapshot.pub", "ML-DSA-65 public key that must have sealed the snapshot")
+	flag.StringVar(&o.pubkeyPath, "pubkey", "/etc/unheaded/compliance/snapshot.pub", "ML-DSA public key that must have sealed the snapshot")
 	flag.StringVar(&o.remediateState, "remediate-state", "/var/lib/unheaded/remediate", "the remediation executor's backups and journal (enforcing)")
 	flag.StringVar(&o.procSys, "proc-sys", "", "sysctl tree to read (default /proc/sys; tests)")
 	// Whoever sets flags writes the unit, which is root's; the default is

@@ -123,7 +123,7 @@ var claudeSpec = cmdline.Spec{
 		{Name: "confirm", Purpose: "list, approve or deny queued writes, or ask zhen-agentd to revert one (see zhen-claude confirm --help)"},
 		{Name: "review", Purpose: "review drafts in an agent worktree (see zhen-claude review --help)"},
 		{Name: "check", Purpose: "standard -check commands: go, json, cite (see zhen-claude check --help)"},
-		{Name: "seal-runbooks", Purpose: "seal runbooks/MANIFEST.sha256 with the ML-DSA-65 seed in -key, for live runs"},
+		{Name: "seal-runbooks", Purpose: "seal runbooks/MANIFEST.sha256 with the ML-DSA private key in -key, for live runs"},
 	},
 }
 

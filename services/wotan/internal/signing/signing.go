@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Package signing provides ML-DSA-65 message signing and verification
+// Package signing provides ML-DSA message signing and verification
 // for Wotan topic messages. ADR-043 hard condition #2: all config.* topic
-// messages MUST be ML-DSA-65 signed before the Mímir's Law spike begins.
+// messages MUST be ML-DSA signed before the Mímir's Law spike begins.
 package signing
 
 import (
@@ -12,19 +12,16 @@ import (
 	"sync"
 	"time"
 
-	"unheaded/pkg/crypto/pqc"
+	"unheaded/pkg/crypto/mlsig"
 	"unheaded/pkg/wotansig"
 )
-
-// Algorithm is the only signature algorithm accepted.
-const Algorithm = wotansig.Algorithm
 
 // The canonical form, signer and stateless checks live in pkg/wotansig
 // (ADR-105) so publishers and subscribers outside Wotan can use them; this
 // package keeps Wotan's publish-time policy: trusted keys per prefix, the
 // clock-skew window and the replay cache.
 var (
-	ErrUnsignedConfigTopic = errors.New("signing: config.* topics require ML-DSA-65 signature")
+	ErrUnsignedConfigTopic = errors.New("signing: config.* topics require an ML-DSA signature")
 	ErrInvalidSignature    = wotansig.ErrInvalidSignature
 	ErrWrongAlgorithm      = wotansig.ErrWrongAlgorithm
 	ErrStale               = errors.New("signing: signed_at is outside the accepted window")
@@ -41,15 +38,15 @@ const MaxSkew = 5 * time.Minute
 // Signed is a topic message's signature and what a verifier needs with it.
 type Signed = wotansig.Signed
 
-// TopicSigner signs Wotan topic messages with ML-DSA-65.
+// TopicSigner signs Wotan topic messages with ML-DSA.
 type TopicSigner struct {
 	inner  *wotansig.TopicSigner
 	pubKey []byte
 }
 
-// NewTopicSigner creates a signer from an ML-DSA-65 key pair.
-func NewTopicSigner(signer *pqc.MLDSASigner) *TopicSigner {
-	inner := wotansig.NewTopicSigner(signer)
+// NewTopicSigner creates a signer from an ML-DSA private key.
+func NewTopicSigner(priv *mlsig.PrivateKey) *TopicSigner {
+	inner := wotansig.NewTopicSigner(priv)
 	return &TopicSigner{inner: inner, pubKey: inner.PublicKey()}
 }
 
@@ -63,7 +60,7 @@ func (ts *TopicSigner) SignAt(topic, senderID string, payload []byte, at time.Ti
 	return ts.inner.SignAt(topic, senderID, payload, at)
 }
 
-// TopicVerifier verifies ML-DSA-65 signatures on Wotan topic messages
+// TopicVerifier verifies ML-DSA signatures on Wotan topic messages
 // against a fixed set of trusted public keys.
 //
 // It used to verify against the public key the publisher sent in the same
@@ -86,7 +83,8 @@ var ErrNoTrustedKeys = wotansig.ErrNoTrustedKeys
 // ErrUntrustedKey refuses a signature made with a key Wotan does not trust.
 var ErrUntrustedKey = wotansig.ErrUntrustedKey
 
-// NewTopicVerifier creates a verifier for ML-DSA-65.
+// NewTopicVerifier creates a verifier that trusts these packed public keys,
+// ML-DSA-87 and ML-DSA-65 side by side while a key is being rolled.
 func NewTopicVerifier(trusted ...[]byte) (*TopicVerifier, error) {
 	keys := make([][]byte, 0, len(trusted))
 	for _, k := range trusted {

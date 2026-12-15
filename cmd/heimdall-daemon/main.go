@@ -8,7 +8,7 @@
 //  1. Load Mjölnir baseline manifest + verify its GungnirSeal
 //  2. Read BPF ringbuf events from heimdall-bpf kprobes (vfs_write, execve, mmap)
 //  3. Byte-level diff against Mjölnir manifest → DriftEvent
-//  4. Publish DriftEvents to Wotan (drift.detected.<node_id>) ML-DSA-65 signed
+//  4. Publish DriftEvents to Wotan (drift.detected.<node_id>) ML-DSA signed
 //  5. Listen for Gjallarhorn UPC trigger packets (BootstrapBroadcast / ReverifyUnicast)
 //
 // Per ADR-043 hard condition #1: NO RESTORE. Alerts only.
@@ -28,8 +28,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
 	"gopkg.in/yaml.v3"
+	"unheaded/pkg/crypto/mlsig"
 
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/enkrateia"
@@ -112,7 +112,7 @@ type Heimdall struct {
 type Trust struct {
 	// PubKey verifies the manifest's detached seal (<manifest>.seal, a
 	// JSON gungnir.GungnirSeal over the manifest's exact bytes).
-	PubKey *mldsa65.PublicKey
+	PubKey *mlsig.PublicKey
 	// AllowUnsigned loads a manifest with no key to check it against: a
 	// lab run only. Without a key and without this, loading fails.
 	AllowUnsigned bool
@@ -125,7 +125,7 @@ var ErrUnverified = errors.New("no public key to verify the manifest's seal (--p
 func SealPath(manifest string) string { return manifest + ".seal" }
 
 // LoadManifest reads a Mjölnir manifest and, with trust.PubKey, verifies its
-// ML-DSA-65 seal over the exact bytes before parsing them (ADR-043: the
+// ML-DSA seal over the exact bytes before parsing them (ADR-043: the
 // baseline is the thing an attacker most wants to swap; drift detection
 // against a forged baseline reports nothing).
 func LoadManifest(path string, trust Trust) (*MjolnirManifest, error) {
@@ -375,12 +375,12 @@ func main() {
 		manifestPath      = flag.String("manifest", "references/baseline/mjolnir.example.yaml", "Path to Mjölnir manifest")
 		nodeID            = flag.String("node-id", "", "Node identifier (defaults to hostname)")
 		scanInterval      = flag.Duration("scan-interval", 30*time.Second, "Baseline scan interval")
-		pubKeyPath        = flag.String("pubkey", "", "ML-DSA-65 public key file: verify <manifest>.seal before trusting the manifest")
+		pubKeyPath        = flag.String("pubkey", "", "ML-DSA public key file: verify <manifest>.seal before trusting the manifest")
 		allowUnsigned     = flag.Bool("allow-unsigned", false, "load a manifest without verifying a seal (lab runs only)")
 		signKey           = flag.String("sign-key", "", "sign --manifest with this private key seed, write <manifest>.seal, exit")
 		signTTL           = flag.Duration("sign-ttl", 30*24*time.Hour, "how long a seal written by --sign-key stays valid")
 		wotanGRPC         = flag.String("wotan-grpc", "", "Wotan gRPC address: publish each drift alert to drift.detected.<node-id>, signed (UNHEADED_GRPC_TLS=1 for TLS)")
-		driftSignKey      = flag.String("drift-sign-key", "", "ML-DSA-65 seed (0600) that signs drift events; must not be the --sign-key or --pubkey key")
+		driftSignKey      = flag.String("drift-sign-key", "", "ML-DSA private key (0600) that signs drift events; must not be the --sign-key or --pubkey key")
 		publishQueue      = flag.Int("publish-queue", 256, "drift events held for Wotan before the oldest is dropped")
 		bpfDir            = flag.String("bpf-dir", "", "directory with the heimdall-bpf objects: attach vfs_write/execve hooks (event-driven scans); needs CAP_BPF")
 		allowUntrustedBPF = flag.Bool("allow-untrusted-bpf-dir", false, "load --bpf-dir objects a non-root user could have written, as a build tree's are (development only)")

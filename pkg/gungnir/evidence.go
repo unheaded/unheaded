@@ -3,7 +3,7 @@
 
 package gungnir
 
-// Evidence seals (ADR-105 decision 5): ML-DSA-65 signatures over archival
+// Evidence seals (ADR-105 decision 5): ML-DSA signatures over archival
 // evidence such as a Yggdrasil evidence pack's manifest.yaml, its
 // image.iso.sha256 line, or one chain-of-custody entry.
 //
@@ -14,6 +14,13 @@ package gungnir
 // this purpose?"), which stays true after the key is retired, so an evidence
 // seal has no expiry field at all.
 //
+// What does end is ML-DSA-65: after the crypto policy's accept_mldsa65_until
+// an evidence seal made with a 65 key is refused like any other, whatever
+// issue time it carries. That time is the signer's own claim (a detached
+// signature makes none), so it cannot show that a 65 signature is older than
+// the date. Evidence still needed then is sealed again with an 87 key before
+// the date.
+//
 // Why they cannot be confused with config seals: the signature uses its own
 // ML-DSA context ("unheaded/gungnir/evidence/v1", FIPS 204 ctx) over its own
 // message layout, and the Purpose is inside the signed message. A config seal
@@ -22,7 +29,6 @@ package gungnir
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/binary"
 	"encoding/json"
@@ -32,7 +38,8 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"unheaded/pkg/crypto/mlsig"
+	"unheaded/pkg/cryptopolicy"
 )
 
 // EvidenceFormat is the only accepted EvidenceSeal.Format.
@@ -42,8 +49,8 @@ const EvidenceFormat = "gungnir-evidence/v1"
 // from sealContext (config seals) and from Wotan's topic-signature context.
 const evidenceContext = "unheaded/gungnir/evidence/v1"
 
-// MaxEvidenceSealBytes bounds an encoded seal (a 3309-byte signature is about
-// 4.4 KiB of base64; the rest is short fields).
+// MaxEvidenceSealBytes bounds an encoded seal (an ML-DSA-87 signature, 4627
+// bytes, is about 6.2 KiB of base64; the rest is short fields).
 const MaxEvidenceSealBytes = 16 << 10
 
 var (
@@ -60,16 +67,20 @@ var (
 // purposeRe: short lowercase tokens such as manifest, iso-sha256, custody-entry.
 var purposeRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
-// EvidenceSeal is a non-expiring, domain-separated ML-DSA-65 signature. Its
-// JSON field names are part of the evidence-pack format.
+// EvidenceSeal is a non-expiring, domain-separated ML-DSA signature. Its
+// JSON field names are part of the evidence-pack format: an ML-DSA-65 key
+// fills payload_sha256 and mldsa65_sig, an ML-DSA-87 key payload_sha384 and
+// sig, and a seal with fields of both is refused.
 type EvidenceSeal struct {
 	Format        string `json:"format"`
 	Purpose       string `json:"purpose"`
-	PayloadSha256 []byte `json:"payload_sha256"`
+	PayloadSha256 []byte `json:"payload_sha256,omitempty"`
+	PayloadSha384 []byte `json:"payload_sha384,omitempty"`
 	KeyId         string `json:"key_id"`
 	IssuedAtUnix  int64  `json:"issued_at_unix"`
 	Algorithm     string `json:"algorithm"`
-	Mldsa65Sig    []byte `json:"mldsa65_sig"`
+	Mldsa65Sig    []byte `json:"mldsa65_sig,omitempty"`
+	Sig           []byte `json:"sig,omitempty"`
 }
 
 // evidenceMessage is what an evidence signature covers: every field the
@@ -85,13 +96,12 @@ func evidenceMessage(e *EvidenceSeal) []byte {
 	field([]byte(e.Algorithm))
 	field([]byte(e.KeyId))
 	_ = binary.Write(&b, binary.BigEndian, e.IssuedAtUnix)
-	field(e.PayloadSha256)
+	if e.Algorithm == mlsig.MLDSA65.Name() {
+		field(e.PayloadSha256)
+	} else {
+		field(e.PayloadSha384)
+	}
 	return b.Bytes()
-}
-
-func sha256Of(p []byte) []byte {
-	h := sha256.Sum256(p)
-	return h[:]
 }
 
 // SignEvidence seals payload for purpose. The signer must carry a real key ID
@@ -110,35 +120,58 @@ func (s *Signer) signEvidenceAt(payload []byte, purpose string, now time.Time) (
 	if s.keyID != KeyID(s.pub) {
 		return nil, fmt.Errorf("%w: signer key id %q is not KeyID(pub); use NewSignerWithID", ErrKeyID, s.keyID)
 	}
+	set := s.priv.Set()
 	seal := &EvidenceSeal{
-		Format:        EvidenceFormat,
-		Purpose:       purpose,
-		PayloadSha256: sha256Of(payload),
-		KeyId:         s.keyID,
-		IssuedAtUnix:  now.Unix(),
-		Algorithm:     Algorithm,
+		Format:       EvidenceFormat,
+		Purpose:      purpose,
+		KeyId:        s.keyID,
+		IssuedAtUnix: now.Unix(),
+		Algorithm:    set.Name(),
 	}
-	sig := make([]byte, mldsa65.SignatureSize)
-	if err := mldsa65.SignTo(s.priv, evidenceMessage(seal), []byte(evidenceContext), false, sig); err != nil {
+	seal.setDigest(set, digest(set, payload))
+	sig, err := mlsig.Sign(s.priv, evidenceMessage(seal), evidenceContext)
+	if err != nil {
 		return nil, err
 	}
-	seal.Mldsa65Sig = sig
+	seal.setSignature(set, sig)
 	return seal, nil
 }
 
+func (e *EvidenceSeal) setDigest(set mlsig.ParamSet, sum []byte) {
+	if set == mlsig.MLDSA65 {
+		e.PayloadSha256 = sum
+		return
+	}
+	e.PayloadSha384 = sum
+}
+
+func (e *EvidenceSeal) setSignature(set mlsig.ParamSet, sig []byte) {
+	if set == mlsig.MLDSA65 {
+		e.Mldsa65Sig = sig
+		return
+	}
+	e.Sig = sig
+}
+
 // VerifyEvidence checks that seal is pub's evidence signature over payload for
-// purpose. There is deliberately no time check (see the file comment).
-func VerifyEvidence(payload []byte, seal *EvidenceSeal, pub *mldsa65.PublicKey, purpose string) error {
+// purpose. The seal's own time is not checked; whether the crypto policy
+// still accepts the key's parameter set today is (see the file comment).
+func VerifyEvidence(payload []byte, seal *EvidenceSeal, pub *mlsig.PublicKey, purpose string) error {
+	return verifyEvidenceAt(payload, seal, pub, purpose, nil, time.Now())
+}
+
+func verifyEvidenceAt(payload []byte, seal *EvidenceSeal, pub *mlsig.PublicKey, purpose string, policy *cryptopolicy.Policy, now time.Time) error {
 	if seal == nil {
 		return ErrNilSeal
 	}
 	if pub == nil {
-		return errors.New("gungnir: nil public key")
+		return ErrNilKey
 	}
+	set := pub.Set()
 	if seal.Format != EvidenceFormat {
 		return ErrFormat
 	}
-	if seal.Algorithm != Algorithm {
+	if seal.Algorithm != set.Name() {
 		return ErrWrongAlgo
 	}
 	if purpose == "" || seal.Purpose != purpose {
@@ -147,43 +180,52 @@ func VerifyEvidence(payload []byte, seal *EvidenceSeal, pub *mldsa65.PublicKey, 
 	if seal.KeyId != KeyID(pub) {
 		return fmt.Errorf("%w: seal %q, key %q", ErrKeyID, seal.KeyId, KeyID(pub))
 	}
-	if subtle.ConstantTimeCompare(sha256Of(payload), seal.PayloadSha256) != 1 {
+	sum, sig, err := fields(set, seal.PayloadSha256, seal.Mldsa65Sig, seal.PayloadSha384, seal.Sig)
+	if err != nil {
+		return err
+	}
+	if subtle.ConstantTimeCompare(digest(set, payload), sum) != 1 {
 		return ErrPayloadHash
 	}
-	if len(seal.Mldsa65Sig) != mldsa65.SignatureSize ||
-		!mldsa65.Verify(pub, evidenceMessage(seal), []byte(evidenceContext), seal.Mldsa65Sig) {
-		return ErrBadSignature
-	}
-	return nil
+	return checkSignature(pub, evidenceMessage(seal), evidenceContext, sig, policy, now)
 }
 
-// SignEvidenceDetached returns only the ML-DSA-65 signature of an evidence
-// seal over payload for purpose, for formats that store signature bytes and
-// nothing else (a Yggdrasil chain_of_custody entry's hex `signature`). The
-// implied seal has IssuedAtUnix 0 and KeyId = KeyID(pub): no time is claimed,
-// so whatever time matters must be inside the payload.
+// SignEvidenceDetached returns only the signature of an evidence seal over
+// payload for purpose, for formats that store signature bytes and nothing
+// else (a Yggdrasil chain_of_custody entry's hex `signature`). The implied
+// seal has IssuedAtUnix 0, KeyId = KeyID(pub) and the key's algorithm: no
+// time is claimed, so whatever time matters must be inside the payload.
 func (s *Signer) SignEvidenceDetached(payload []byte, purpose string) ([]byte, error) {
 	seal, err := s.signEvidenceAt(payload, purpose, time.Unix(0, 0))
 	if err != nil {
 		return nil, err
 	}
-	return seal.Mldsa65Sig, nil
+	if s.priv.Set() == mlsig.MLDSA65 {
+		return seal.Mldsa65Sig, nil
+	}
+	return seal.Sig, nil
 }
 
 // VerifyEvidenceDetached checks a SignEvidenceDetached signature.
-func VerifyEvidenceDetached(payload, sig []byte, pub *mldsa65.PublicKey, purpose string) error {
+func VerifyEvidenceDetached(payload, sig []byte, pub *mlsig.PublicKey, purpose string) error {
+	return verifyEvidenceDetachedAt(payload, sig, pub, purpose, nil, time.Now())
+}
+
+func verifyEvidenceDetachedAt(payload, sig []byte, pub *mlsig.PublicKey, purpose string, policy *cryptopolicy.Policy, now time.Time) error {
 	if pub == nil {
-		return errors.New("gungnir: nil public key")
+		return ErrNilKey
 	}
-	return VerifyEvidence(payload, &EvidenceSeal{
-		Format:        EvidenceFormat,
-		Purpose:       purpose,
-		PayloadSha256: sha256Of(payload),
-		KeyId:         KeyID(pub),
-		IssuedAtUnix:  0,
-		Algorithm:     Algorithm,
-		Mldsa65Sig:    sig,
-	}, pub, purpose)
+	set := pub.Set()
+	seal := &EvidenceSeal{
+		Format:       EvidenceFormat,
+		Purpose:      purpose,
+		KeyId:        KeyID(pub),
+		IssuedAtUnix: 0,
+		Algorithm:    set.Name(),
+	}
+	seal.setDigest(set, digest(set, payload))
+	seal.setSignature(set, sig)
+	return verifyEvidenceAt(payload, seal, pub, purpose, policy, now)
 }
 
 // ParseEvidenceSeal decodes a JSON evidence seal strictly: bounded size, one
@@ -248,16 +290,12 @@ func rejectDuplicateKeys(b []byte) error {
 	return nil
 }
 
-// PublicKeyFromSeed derives the public key from a private seed file, with the
+// PublicKeyFromSeed derives the public key from a private key file, with the
 // same 0600 check as LoadSeedFile. It generates nothing (ADR-043 #4).
-func PublicKeyFromSeed(path string) (*mldsa65.PublicKey, error) {
+func PublicKeyFromSeed(path string) (*mlsig.PublicKey, error) {
 	priv, err := LoadSeedFile(path)
 	if err != nil {
 		return nil, err
 	}
-	pub, ok := priv.Public().(*mldsa65.PublicKey)
-	if !ok {
-		return nil, fmt.Errorf("gungnir: private key Public() returned %T", priv.Public())
-	}
-	return pub, nil
+	return priv.Public(), nil
 }

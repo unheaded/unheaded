@@ -6,14 +6,13 @@ package sophiasync
 import (
 	"bytes"
 	"errors"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"unheaded/pkg/crypto/mlsig"
+	"unheaded/pkg/crypto/mlsig/mlsigtest"
 
-	"unheaded/pkg/crypto/pqc"
 	wotanClient "unheaded/pkg/wotan-client"
 )
 
@@ -21,15 +20,11 @@ import (
 // bytes (sophia-dictionary-03 Security Considerations 1), not "signed" with
 // a bare SHA-256 anyone can recompute.
 
-// newDeltaSigner generates an ML-DSA-65 key at test time (no key material in
+// newDeltaSigner generates an ML-DSA-87 key at test time (no key material in
 // the repository).
 func newDeltaSigner(t *testing.T) *Signer {
 	t.Helper()
-	_, s, err := pqc.GenerateMLDSAKeyPair(pqc.MLDSA65)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ds, err := NewSigner(s)
+	ds, err := NewSigner(mlsigtest.NewKey(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +55,7 @@ func TestSignVerify_RoundTrip(t *testing.T) {
 	if err := ds.Sign(d); err != nil {
 		t.Fatal(err)
 	}
-	if len(d.Signature) != mldsa65.SignatureSize || d.Algorithm != DeltaAlgorithm || d.SignedAtUnixMs == 0 ||
+	if len(d.Signature) != mlsig.MLDSA87.SignatureSize() || d.Algorithm != mlsig.MLDSA87.Name() || d.SignedAtUnixMs == 0 ||
 		!bytes.Equal(d.PublicKey, ds.PublicKey()) {
 		t.Fatalf("signed delta: sig=%d alg=%q at=%d", len(d.Signature), d.Algorithm, d.SignedAtUnixMs)
 	}
@@ -246,8 +241,8 @@ func TestEncodeDecode_SignedDeltaRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DecodeDelta = %v", err)
 	}
-	if len(got.Signature) != 3309 || len(got.PublicKey) != 1952 {
-		t.Fatalf("decoded sig=%d key=%d, want 3309/1952", len(got.Signature), len(got.PublicKey))
+	if len(got.Signature) != 4627 || len(got.PublicKey) != 2592 {
+		t.Fatalf("decoded sig=%d key=%d, want 4627/2592", len(got.Signature), len(got.PublicKey))
 	}
 	if got.Version != d.Version || got.Algorithm != d.Algorithm || got.SignedAtUnixMs != d.SignedAtUnixMs ||
 		len(got.Additions) != 2 || got.Additions[1] != d.Additions[1] || len(got.Removals) != 1 {
@@ -287,11 +282,7 @@ func TestDecodeDelta_RejectsMalformed(t *testing.T) {
 }
 
 func FuzzDeserialize(f *testing.F) {
-	_, s, err := pqc.GenerateMLDSAKeyPair(pqc.MLDSA65)
-	if err != nil {
-		f.Fatal(err)
-	}
-	ds, err := NewSigner(s)
+	ds, err := NewSigner(mlsigtest.NewKey(f))
 	if err != nil {
 		f.Fatal(err)
 	}
@@ -324,23 +315,16 @@ func FuzzDeserialize(f *testing.F) {
 	})
 }
 
-// The key layout S-IRON-GATE uses for ML-DSA-65 signing keys (ADR-103):
-// a 32-byte gungnir seed made by `unheaded-keygen -algo mldsa65`, mode 0400
-// (0600 accepted), named by an environment variable. Unset = no signer.
+// The key layout S-IRON-GATE uses for ML-DSA signing keys (ADR-103): a file
+// made by `unheaded-keygen -algo mldsa87`, mode 0400 (0600 accepted), named by an environment variable. Unset = no signer.
 func TestSignerFromEnv(t *testing.T) {
 	t.Setenv(SigningKeyEnv, "")
 	if s, err := SignerFromEnv(); s != nil || err != nil {
 		t.Fatalf("unset: (%v, %v), want (nil, nil): signing off", s, err)
 	}
 
-	seed := make([]byte, mldsa65.SeedSize)
-	for i := range seed {
-		seed[i] = byte(i * 7)
-	}
 	path := filepath.Join(t.TempDir(), "delta-signing.key")
-	if err := os.WriteFile(path, seed, 0o400); err != nil {
-		t.Fatal(err)
-	}
+	mlsigtest.WriteKey(t, path, mlsigtest.SeedKey(t, 7), 0o400)
 	t.Setenv(SigningKeyEnv, path)
 	s, err := SignerFromEnv()
 	if err != nil || s == nil {
@@ -355,9 +339,7 @@ func TestSignerFromEnv(t *testing.T) {
 	}
 
 	loose := filepath.Join(t.TempDir(), "loose.key")
-	if err := os.WriteFile(loose, seed, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mlsigtest.WriteKey(t, loose, mlsigtest.SeedKey(t, 7), 0o644)
 	t.Setenv(SigningKeyEnv, loose)
 	if s, err := SignerFromEnv(); err == nil || s != nil {
 		t.Fatal("a group/world-readable key file was accepted")

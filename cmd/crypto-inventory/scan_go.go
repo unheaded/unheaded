@@ -204,8 +204,11 @@ var goCryptoImports = map[string]importSpec{
 	"github.com/cloudflare/circl/kem/mlkem/mlkem768": {kindKEMImport, "ML-KEM-768", primKEM, "ML-KEM-768", pqNA, 3, false, "KEM implementation; key-exchange sites are inventoried separately"},
 	"github.com/cloudflare/circl/kem/mlkem/mlkem1024": {kindKEMImport, "ML-KEM-1024", primKEM, "ML-KEM-1024", pqNA, 5, true,
 		"KEM implementation; key-exchange sites are inventoried separately"},
-	"crypto/mlkem":                   {kindKEMImport, "ML-KEM (crypto/mlkem)", primKEM, "ML-KEM-768/1024", pqNA, -1, false, "KEM implementation; key-exchange sites are inventoried separately"},
-	"crypto/mldsa":                   {kindSigImport, "ML-DSA (crypto/mldsa)", primSignature, "ML-DSA-44/65/87", pqSignature, -1, false, "FIPS 204, standard library; the parameter set is chosen at the call (ADR-159: 87 for new keys)"},
+	"crypto/mlkem": {kindKEMImport, "ML-KEM (crypto/mlkem)", primKEM, "ML-KEM-768/1024", pqNA, -1, false, "KEM implementation; key-exchange sites are inventoried separately"},
+	"crypto/mldsa": {kindSigImport, "ML-DSA (crypto/mldsa)", primSignature, "ML-DSA-44/65/87", pqSignature, -1, false, "FIPS 204, standard library; the parameter set is chosen at the call (ADR-159: 87 for new keys)"},
+	// Where signed state is made or checked: the sites name our own package,
+	// not the library under it, and must not drop out of the inventory.
+	"unheaded/pkg/crypto/mlsig":      {kindSigImport, "ML-DSA (pkg/crypto/mlsig)", primSignature, "ML-DSA-87", pqSignature, 5, true, "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"},
 	"crypto/ed25519":                 {kindSigImport, "Ed25519", primSignature, "Ed25519", pqClassicalSig, 0, false, ""},
 	"golang.org/x/crypto/ed25519":    {kindSigImport, "Ed25519", primSignature, "Ed25519", pqClassicalSig, 0, false, ""},
 	"crypto/ecdsa":                   {kindSigImport, "ECDSA", primSignature, "ECDSA", pqClassicalSig, 0, false, ""},

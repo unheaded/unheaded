@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
 	"golang.org/x/crypto/ssh"
+	"unheaded/pkg/crypto/mlsig"
 )
 
 // The second signature of an approval is made on a FIDO2 security key, by
@@ -43,7 +43,7 @@ const (
 // DeviceKeys are the approver's security keys; any one of them signs.
 type DeviceKeys []ssh.PublicKey
 
-// DeviceMessage is what the security key signs: the bytes ML-DSA-65 signs.
+// DeviceMessage is what the security key signs: the bytes ML-DSA signs.
 func (a Approval) DeviceMessage() ([]byte, error) {
 	if err := a.check(); err != nil {
 		return nil, err
@@ -132,7 +132,7 @@ func deviceType(t string) bool {
 // Approver is what an executor trusts: the approver's key, which always
 // signs, and the security keys, which sign too unless DeviceOptional.
 type Approver struct {
-	Key     *mldsa65.PublicKey
+	Key     *mlsig.PublicKey
 	Devices DeviceKeys
 	// DeviceOptional: no per-action device signature is needed (ADR-156 S1,
 	// LoadDeviceRequired). One that is there must still hold.

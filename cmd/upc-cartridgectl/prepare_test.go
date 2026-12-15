@@ -11,7 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"unheaded/pkg/crypto/mlsig"
+	"unheaded/pkg/crypto/mlsig/mlsigtest"
 
 	"unheaded/pkg/gungnir"
 )
@@ -35,18 +36,14 @@ func testImage(t *testing.T, word uint32) []byte {
 	return append(b, body...)
 }
 
-func testKey(t *testing.T, seedByte byte) (*gungnir.Signer, *mldsa65.PublicKey) {
+func testKey(t *testing.T, seedByte byte) (*gungnir.Signer, *mlsig.PublicKey) {
 	t.Helper()
-	var seed [mldsa65.SeedSize]byte
-	for i := range seed {
-		seed[i] = seedByte
-	}
-	pub, priv := mldsa65.NewKeyFromSeed(&seed)
+	priv := mlsigtest.SeedKey(t, seedByte)
 	s, err := gungnir.NewSignerWithID(priv)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return s, pub
+	return s, priv.Public()
 }
 
 func sealOf(t *testing.T, s *gungnir.Signer, payload []byte, ttl time.Duration) []byte {
@@ -92,7 +89,7 @@ func TestPrepare_Refusals(t *testing.T) {
 	cases := []struct {
 		name    string
 		seal    []byte
-		pub     *mldsa65.PublicKey
+		pub     *mlsig.PublicKey
 		lab     bool
 		val     func([]byte) error
 		wantErr error

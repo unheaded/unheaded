@@ -21,7 +21,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"unheaded/pkg/crypto/mlsig"
 
 	"unheaded/pkg/cartridge"
 	"unheaded/pkg/cmdline"
@@ -38,7 +38,7 @@ var cartSpec = cmdline.Spec{
 	MaxArgs:  cmdline.Unlimited,
 	Commands: []cmdline.Command{
 		{Name: "up | down | list | stats", Purpose: "pin or unpin the interpreter; list slots; print counters"},
-		{Name: "sign --key SEED [--ttl D] FILE.cart", Purpose: "seal a cartridge with ML-DSA-65"},
+		{Name: "sign --key SEED [--ttl D] FILE.cart", Purpose: "seal a cartridge with ML-DSA"},
 		{Name: "register NAME FILE.cart", Purpose: "add a cartridge to the registry"},
 		{Name: "load NAME --slot N | unload --slot N", Purpose: "load or unload a slot"},
 		{Name: "swap NAME --from A --to B", Purpose: "swap a running cartridge between slots"},
@@ -62,7 +62,7 @@ func parseSub(fs *flag.FlagSet, args []string) {
 type globals struct {
 	registryDir, sophiaURL, pubKeyPath, pinDir, obj, cartBin, eventsGroup string // sophiaURL: refused (refuseRemoved)
 	lab, allowUntrusted                                                   bool
-	pub                                                                   *mldsa65.PublicKey
+	pub                                                                   *mlsig.PublicKey
 }
 
 func (g *globals) registry() Registry {
@@ -109,7 +109,7 @@ func main() {
 	fs := flag.NewFlagSet("upc-cartridgectl", flag.ExitOnError)
 	fs.StringVar(&g.registryDir, "registry-dir", "/var/lib/unheaded/cartridges", "file-backed registry: records + content-addressed images (0700)")
 	fs.StringVar(&g.sophiaURL, "sophia", "", "refused: the Sophia service was removed (ADR-147 decision 7); records live in --registry-dir")
-	fs.StringVar(&g.pubKeyPath, "pubkey", "", "pinned ML-DSA-65 public key that cartridge seals must verify against")
+	fs.StringVar(&g.pubKeyPath, "pubkey", "", "pinned ML-DSA public key that cartridge seals must verify against")
 	fs.BoolVar(&g.lab, "lab", false, "accept UNSIGNED cartridges (lab only; marked lab=\"1\")")
 	fs.StringVar(&g.pinDir, "pin-dir", cartridge.DefaultPinDir, "bpffs directory of the pinned interpreter")
 	fs.StringVar(&g.obj, "obj", "ebpf/target/bpfel-unknown-none/release/cartridge-ebpf", "cartridge-ebpf object (for up)")
@@ -232,7 +232,7 @@ func cmdDown(g *globals) error {
 
 func cmdSign(args []string) error {
 	fs := flag.NewFlagSet("sign", flag.ExitOnError)
-	key := fs.String("key", "", "ML-DSA-65 private key seed (0600)")
+	key := fs.String("key", "", "ML-DSA private key file (0600)")
 	ttl := fs.Duration("ttl", 7*24*time.Hour, "seal lifetime (<= 31 days)")
 	parseSub(fs, args)
 	if *key == "" || fs.NArg() != 1 {

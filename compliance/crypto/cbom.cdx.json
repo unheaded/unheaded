@@ -56,23 +56,23 @@
     {
       "type": "cryptographic-asset",
       "bom-ref": "cmd/cask-verify/main.go:30:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -141,23 +141,23 @@
     {
       "type": "cryptographic-asset",
       "bom-ref": "cmd/heimdall-daemon/drift.go:23:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -183,65 +183,24 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "cmd/heimdall-daemon/drift.go:25:sig-import",
-      "name": "PQC helpers (unheaded/pkg/crypto/pqc)",
-      "cryptoProperties": {
-        "assetType": "algorithm",
-        "algorithmProperties": {
-          "primitive": "signature"
-        }
-      },
-      "properties": [
-        {
-          "name": "unheaded:cnsa2",
-          "value": "no"
-        },
-        {
-          "name": "unheaded:detail",
-          "value": "post-quantum signatures via the in-tree wrapper; parameter set chosen at run time"
-        },
-        {
-          "name": "unheaded:link-state",
-          "value": "enabled"
-        },
-        {
-          "name": "unheaded:owner",
-          "value": "first-party"
-        },
-        {
-          "name": "unheaded:pq-status",
-          "value": "pq-signature"
-        },
-        {
-          "name": "unheaded:scanner",
-          "value": "go"
-        },
-        {
-          "name": "unheaded:source",
-          "value": "cmd/heimdall-daemon/drift.go:25"
-        }
-      ]
-    },
-    {
-      "type": "cryptographic-asset",
-      "bom-ref": "cmd/heimdall-daemon/main.go:31:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "bom-ref": "cmd/heimdall-daemon/main.go:32:sig-import",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -261,7 +220,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "cmd/heimdall-daemon/main.go:31"
+          "value": "cmd/heimdall-daemon/main.go:32"
         }
       ]
     },
@@ -759,7 +718,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "cmd/unheaded-keygen/main.go:33:sig-import",
+      "bom-ref": "cmd/unheaded-keygen/main.go:35:sig-import",
       "name": "Ed25519 (crypto/ed25519)",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -792,30 +751,30 @@
         },
         {
           "name": "unheaded:source",
-          "value": "cmd/unheaded-keygen/main.go:33"
+          "value": "cmd/unheaded-keygen/main.go:35"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "cmd/unheaded-keygen/mldsa.go:15:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "bom-ref": "cmd/unheaded-keygen/mldsa.go:14:sig-import",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -835,7 +794,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "cmd/unheaded-keygen/mldsa.go:15"
+          "value": "cmd/unheaded-keygen/mldsa.go:14"
         }
       ]
     },
@@ -884,23 +843,23 @@
     {
       "type": "cryptographic-asset",
       "bom-ref": "cmd/upc-cartridgectl/main_linux.go:24:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -927,23 +886,23 @@
     {
       "type": "cryptographic-asset",
       "bom-ref": "cmd/upc-cartridgectl/prepare.go:17:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -970,23 +929,23 @@
     {
       "type": "cryptographic-asset",
       "bom-ref": "cmd/upc-cartridgectl/weights.go:53:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -1013,23 +972,23 @@
     {
       "type": "cryptographic-asset",
       "bom-ref": "cmd/yggdrasil-evidence/cask.go:17:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -1056,23 +1015,23 @@
     {
       "type": "cryptographic-asset",
       "bom-ref": "cmd/yggdrasil-evidence/custody.go:28:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -1099,23 +1058,23 @@
     {
       "type": "cryptographic-asset",
       "bom-ref": "cmd/yggdrasil-evidence/sign.go:21:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -2151,23 +2110,23 @@
     {
       "type": "cryptographic-asset",
       "bom-ref": "pkg/champion/runbookseal.go:14:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -2236,23 +2195,23 @@
     {
       "type": "cryptographic-asset",
       "bom-ref": "pkg/compliance/snapshot/snapshot.go:19:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -2320,6 +2279,49 @@
     },
     {
       "type": "cryptographic-asset",
+      "bom-ref": "pkg/crypto/mlsig/mlsigtest/mlsigtest.go:15:sig-import",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
+        }
+      },
+      "properties": [
+        {
+          "name": "unheaded:cnsa2",
+          "value": "yes"
+        },
+        {
+          "name": "unheaded:detail",
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
+        },
+        {
+          "name": "unheaded:link-state",
+          "value": "enabled"
+        },
+        {
+          "name": "unheaded:owner",
+          "value": "first-party"
+        },
+        {
+          "name": "unheaded:pq-status",
+          "value": "pq-signature"
+        },
+        {
+          "name": "unheaded:scanner",
+          "value": "go"
+        },
+        {
+          "name": "unheaded:source",
+          "value": "pkg/crypto/mlsig/mlsigtest/mlsigtest.go:15"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
       "bom-ref": "pkg/crypto/pqc/kem_tunnel.go:14:kdf-import",
       "name": "HKDF (golang.org/x/crypto/hkdf)",
       "cryptoProperties": {
@@ -2363,49 +2365,6 @@
     {
       "type": "cryptographic-asset",
       "bom-ref": "pkg/crypto/pqc/ml_dsa.go:10:sig-import",
-      "name": "ML-DSA-44 (github.com/cloudflare/circl/sign/mldsa/mldsa44)",
-      "cryptoProperties": {
-        "assetType": "algorithm",
-        "algorithmProperties": {
-          "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-44",
-          "nistQuantumSecurityLevel": 2
-        }
-      },
-      "properties": [
-        {
-          "name": "unheaded:cnsa2",
-          "value": "no"
-        },
-        {
-          "name": "unheaded:detail",
-          "value": "FIPS 204"
-        },
-        {
-          "name": "unheaded:link-state",
-          "value": "enabled"
-        },
-        {
-          "name": "unheaded:owner",
-          "value": "first-party"
-        },
-        {
-          "name": "unheaded:pq-status",
-          "value": "pq-signature"
-        },
-        {
-          "name": "unheaded:scanner",
-          "value": "go"
-        },
-        {
-          "name": "unheaded:source",
-          "value": "pkg/crypto/pqc/ml_dsa.go:10"
-        }
-      ]
-    },
-    {
-      "type": "cryptographic-asset",
-      "bom-ref": "pkg/crypto/pqc/ml_dsa.go:11:sig-import",
       "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -2442,13 +2401,13 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/crypto/pqc/ml_dsa.go:11"
+          "value": "pkg/crypto/pqc/ml_dsa.go:10"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/crypto/pqc/ml_dsa.go:12:sig-import",
+      "bom-ref": "pkg/crypto/pqc/ml_dsa.go:11:sig-import",
       "name": "ML-DSA-87 (github.com/cloudflare/circl/sign/mldsa/mldsa87)",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -2485,7 +2444,50 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/crypto/pqc/ml_dsa.go:12"
+          "value": "pkg/crypto/pqc/ml_dsa.go:11"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "pkg/crypto/pqc/ml_dsa.go:9:sig-import",
+      "name": "ML-DSA-44 (github.com/cloudflare/circl/sign/mldsa/mldsa44)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "parameterSetIdentifier": "ML-DSA-44",
+          "nistQuantumSecurityLevel": 2
+        }
+      },
+      "properties": [
+        {
+          "name": "unheaded:cnsa2",
+          "value": "no"
+        },
+        {
+          "name": "unheaded:detail",
+          "value": "FIPS 204"
+        },
+        {
+          "name": "unheaded:link-state",
+          "value": "enabled"
+        },
+        {
+          "name": "unheaded:owner",
+          "value": "first-party"
+        },
+        {
+          "name": "unheaded:pq-status",
+          "value": "pq-signature"
+        },
+        {
+          "name": "unheaded:scanner",
+          "value": "go"
+        },
+        {
+          "name": "unheaded:source",
+          "value": "pkg/crypto/pqc/ml_dsa.go:9"
         }
       ]
     },
@@ -2920,24 +2922,24 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/gungnir/evidence.go:35:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "bom-ref": "pkg/gungnir/evidence.go:41:sig-import",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -2957,30 +2959,30 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/gungnir/evidence.go:35"
+          "value": "pkg/gungnir/evidence.go:41"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/gungnir/gungnir.go:19:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "bom-ref": "pkg/gungnir/gungnir.go:23:sig-import",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -3000,30 +3002,30 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/gungnir/gungnir.go:19"
+          "value": "pkg/gungnir/gungnir.go:23"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
       "bom-ref": "pkg/gungnir/keys.go:16:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -3533,23 +3535,23 @@
     {
       "type": "cryptographic-asset",
       "bom-ref": "pkg/protocol/sophiasync/signing.go:17:sig-import",
-      "name": "ML-DSA-65 (unheaded/pkg/crypto/pqc)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204 via the in-tree wrapper"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -3575,24 +3577,24 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/sealedcask/casktest/casktest.go:23:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "bom-ref": "pkg/sealedcask/casktest/casktest.go:22:sig-import",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -3612,30 +3614,30 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/sealedcask/casktest/casktest.go:23"
+          "value": "pkg/sealedcask/casktest/casktest.go:22"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
       "bom-ref": "pkg/sealedcask/sealedcask.go:43:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -4201,7 +4203,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/tls/pq.go:227:tls-floor",
+      "bom-ref": "pkg/tls/pq.go:213:tls-floor",
       "name": "TLS floor setting",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -4237,13 +4239,13 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/tls/pq.go:227"
+          "value": "pkg/tls/pq.go:213"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/tls/pq.go:240:tls-config",
+      "bom-ref": "pkg/tls/pq.go:226:tls-config",
       "name": "TLS config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -4279,13 +4281,13 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/tls/pq.go:240"
+          "value": "pkg/tls/pq.go:226"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/tls/pq.go:243:tls-floor",
+      "bom-ref": "pkg/tls/pq.go:229:tls-floor",
       "name": "TLS floor setting",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -4321,7 +4323,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/tls/pq.go:243"
+          "value": "pkg/tls/pq.go:229"
         }
       ]
     },
@@ -4964,108 +4966,24 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/wotansig/keys.go:12:sig-import",
-      "name": "PQC helpers (unheaded/pkg/crypto/pqc)",
-      "cryptoProperties": {
-        "assetType": "algorithm",
-        "algorithmProperties": {
-          "primitive": "signature"
-        }
-      },
-      "properties": [
-        {
-          "name": "unheaded:cnsa2",
-          "value": "no"
-        },
-        {
-          "name": "unheaded:detail",
-          "value": "post-quantum signatures via the in-tree wrapper; parameter set chosen at run time"
-        },
-        {
-          "name": "unheaded:link-state",
-          "value": "enabled"
-        },
-        {
-          "name": "unheaded:owner",
-          "value": "first-party"
-        },
-        {
-          "name": "unheaded:pq-status",
-          "value": "pq-signature"
-        },
-        {
-          "name": "unheaded:scanner",
-          "value": "go"
-        },
-        {
-          "name": "unheaded:source",
-          "value": "pkg/wotansig/keys.go:12"
-        }
-      ]
-    },
-    {
-      "type": "cryptographic-asset",
-      "bom-ref": "pkg/wotansig/wotansig.go:35:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
-      "cryptoProperties": {
-        "assetType": "algorithm",
-        "algorithmProperties": {
-          "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
-        }
-      },
-      "properties": [
-        {
-          "name": "unheaded:cnsa2",
-          "value": "no"
-        },
-        {
-          "name": "unheaded:detail",
-          "value": "FIPS 204"
-        },
-        {
-          "name": "unheaded:link-state",
-          "value": "enabled"
-        },
-        {
-          "name": "unheaded:owner",
-          "value": "first-party"
-        },
-        {
-          "name": "unheaded:pq-status",
-          "value": "pq-signature"
-        },
-        {
-          "name": "unheaded:scanner",
-          "value": "go"
-        },
-        {
-          "name": "unheaded:source",
-          "value": "pkg/wotansig/wotansig.go:35"
-        }
-      ]
-    },
-    {
-      "type": "cryptographic-asset",
       "bom-ref": "pkg/wotansig/wotansig.go:37:sig-import",
-      "name": "ML-DSA-65 (unheaded/pkg/crypto/pqc)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204 via the in-tree wrapper"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -5092,23 +5010,23 @@
     {
       "type": "cryptographic-asset",
       "bom-ref": "pkg/zhenapproval/approval.go:26:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
           "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "FIPS 204"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",
@@ -5253,50 +5171,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/zhenapproval/device.go:19:sig-import",
-      "name": "ML-DSA-65 (github.com/cloudflare/circl/sign/mldsa/mldsa65)",
-      "cryptoProperties": {
-        "assetType": "algorithm",
-        "algorithmProperties": {
-          "primitive": "signature",
-          "parameterSetIdentifier": "ML-DSA-65",
-          "nistQuantumSecurityLevel": 3
-        }
-      },
-      "properties": [
-        {
-          "name": "unheaded:cnsa2",
-          "value": "no"
-        },
-        {
-          "name": "unheaded:detail",
-          "value": "FIPS 204"
-        },
-        {
-          "name": "unheaded:link-state",
-          "value": "enabled"
-        },
-        {
-          "name": "unheaded:owner",
-          "value": "first-party"
-        },
-        {
-          "name": "unheaded:pq-status",
-          "value": "pq-signature"
-        },
-        {
-          "name": "unheaded:scanner",
-          "value": "go"
-        },
-        {
-          "name": "unheaded:source",
-          "value": "pkg/zhenapproval/device.go:19"
-        }
-      ]
-    },
-    {
-      "type": "cryptographic-asset",
-      "bom-ref": "pkg/zhenapproval/device.go:20:ssh-library",
+      "bom-ref": "pkg/zhenapproval/device.go:19:ssh-library",
       "name": "SSH (golang.org/x/crypto/ssh)",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -5324,6 +5199,49 @@
         {
           "name": "unheaded:pq-status",
           "value": "n/a"
+        },
+        {
+          "name": "unheaded:scanner",
+          "value": "go"
+        },
+        {
+          "name": "unheaded:source",
+          "value": "pkg/zhenapproval/device.go:19"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "pkg/zhenapproval/device.go:20:sig-import",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
+        }
+      },
+      "properties": [
+        {
+          "name": "unheaded:cnsa2",
+          "value": "yes"
+        },
+        {
+          "name": "unheaded:detail",
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
+        },
+        {
+          "name": "unheaded:link-state",
+          "value": "enabled"
+        },
+        {
+          "name": "unheaded:owner",
+          "value": "first-party"
+        },
+        {
+          "name": "unheaded:pq-status",
+          "value": "pq-signature"
         },
         {
           "name": "unheaded:scanner",
@@ -5762,21 +5680,23 @@
     {
       "type": "cryptographic-asset",
       "bom-ref": "services/wotan/internal/signing/signing.go:15:sig-import",
-      "name": "PQC helpers (unheaded/pkg/crypto/pqc)",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
         "algorithmProperties": {
-          "primitive": "signature"
+          "primitive": "signature",
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
         }
       },
       "properties": [
         {
           "name": "unheaded:cnsa2",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "unheaded:detail",
-          "value": "post-quantum signatures via the in-tree wrapper; parameter set chosen at run time"
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
         },
         {
           "name": "unheaded:link-state",

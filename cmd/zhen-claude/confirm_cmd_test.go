@@ -19,8 +19,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
 	"golang.org/x/crypto/ssh"
+	"unheaded/pkg/crypto/mlsig"
+	"unheaded/pkg/crypto/mlsig/mlsigtest"
 
 	"unheaded/pkg/champion"
 	"unheaded/pkg/claudebridge"
@@ -580,16 +581,12 @@ func withTTY(t *testing.T, tty io.ReadWriteCloser) {
 	t.Cleanup(func() { openTTY = prev })
 }
 
-func approverKey(t *testing.T) (string, *mldsa65.PublicKey) {
+func approverKey(t *testing.T) (string, *mlsig.PublicKey) {
 	t.Helper()
-	var seed [mldsa65.SeedSize]byte
-	seed[0] = 9
+	key := mlsigtest.SeedKey(t, 9)
 	p := filepath.Join(t.TempDir(), "approver.key")
-	if err := os.WriteFile(p, seed[:], 0o400); err != nil {
-		t.Fatal(err)
-	}
-	pub, _ := mldsa65.NewKeyFromSeed(&seed)
-	return p, pub
+	mlsigtest.WriteKey(t, p, key, 0o400)
+	return p, key.Public()
 }
 
 func withSession(t *testing.T, id, props string, err error) {

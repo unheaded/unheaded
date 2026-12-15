@@ -6,7 +6,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -14,7 +13,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"unheaded/pkg/crypto/mlsig/mlsigtest"
 
 	"unheaded/pkg/champion"
 )
@@ -38,21 +37,15 @@ func TestSealRunbooks_TheGateAcceptsWhatItWrites(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var seed [mldsa65.SeedSize]byte
-	if _, err := rand.Read(seed[:]); err != nil {
-		t.Fatal(err)
-	}
+	key := mlsigtest.NewKey(t)
 	keys := t.TempDir()
 	if err := os.Chmod(keys, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	seedPath := filepath.Join(keys, "runbook-manifest.key")
-	if err := os.WriteFile(seedPath, seed[:], 0o600); err != nil {
-		t.Fatal(err)
-	}
-	pub, _ := mldsa65.NewKeyFromSeed(&seed)
+	mlsigtest.WriteKey(t, seedPath, key, 0o600)
 	pubPath := filepath.Join(keys, "runbook-manifest.pub")
-	if err := os.WriteFile(pubPath, pub.Bytes(), 0o444); err != nil {
+	if err := os.WriteFile(pubPath, key.Public().Bytes(), 0o444); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(champion.RunbookManifestKeyEnv, pubPath)

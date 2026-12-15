@@ -11,10 +11,10 @@
 # Usage:
 #   scripts/runbook-manifest.sh --write   # regenerate after editing a runbook
 #   scripts/runbook-manifest.sh --check   # exit 1 when the manifest is stale (CI)
-#   scripts/runbook-manifest.sh --seal KEY  # seal it with the ML-DSA-65 seed KEY
+#   scripts/runbook-manifest.sh --seal KEY  # seal it with the ML-DSA private key KEY
 #
 # A live run needs the seal as well (pkg/champion/runbookseal.go): KEY is
-# unheaded-keygen -algo mldsa65 runbook-manifest, and its .pub goes at
+# unheaded-keygen -algo mldsa87 runbook-manifest, and its .pub goes at
 # /etc/unheaded/zhen/runbook-manifest.pub, 0444. Sealing is a person's act, after
 # reading the change.
 #

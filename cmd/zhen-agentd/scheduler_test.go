@@ -23,8 +23,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
-
 	"unheaded/pkg/champion"
 	"unheaded/pkg/gungnir"
 	"unheaded/pkg/metrics/prom"
@@ -752,12 +750,8 @@ func sealTestManifest(t *testing.T, root string) {
 	if err := os.WriteFile(path+champion.RunbookSealSuffix, seal, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	pub, ok := key.Public().(*mldsa65.PublicKey)
-	if !ok {
-		t.Fatal("not an ML-DSA-65 key")
-	}
 	pubPath := filepath.Join(t.TempDir(), "runbook-manifest.pub")
-	if err := os.WriteFile(pubPath, pub.Bytes(), 0o444); err != nil {
+	if err := os.WriteFile(pubPath, key.Public().Bytes(), 0o444); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chmod(filepath.Dir(pubPath), 0o755); err != nil {

@@ -7,7 +7,6 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -20,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"unheaded/pkg/crypto/mlsig/mlsigtest"
 )
 
 // Test fixtures for whole evidence packs. Keys are throwaway seeds written
@@ -55,16 +54,7 @@ type fixture struct {
 
 func writeSeed(t *testing.T, path string, mode os.FileMode) {
 	t.Helper()
-	seed := make([]byte, mldsa65.SeedSize)
-	if _, err := rand.Read(seed); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, seed, mode); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(path, mode); err != nil {
-		t.Fatal(err)
-	}
+	mlsigtest.WriteKey(t, path, mlsigtest.NewKey(t), mode)
 }
 
 func mustRun(t *testing.T, args ...string) string {

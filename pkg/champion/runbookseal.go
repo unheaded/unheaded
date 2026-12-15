@@ -11,7 +11,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"unheaded/pkg/crypto/mlsig"
 
 	"unheaded/pkg/gungnir"
 )
@@ -22,7 +22,7 @@ import (
 // key this process never holds and verified with the public half, which must
 // live outside anything the project root reaches.
 //
-//	unheaded-keygen -algo mldsa65 runbook-manifest
+//	unheaded-keygen -algo mldsa87 runbook-manifest
 //	install -m 0444 /etc/unheaded/keys/runbook-manifest.pub /etc/unheaded/zhen/
 //	scripts/runbook-manifest.sh --write
 //	scripts/runbook-manifest.sh --seal /etc/unheaded/keys/runbook-manifest.key
@@ -46,7 +46,7 @@ const (
 var ErrRunbookManifestUnsealed = errors.New("runbook manifest is not sealed by the configured key")
 
 // SealRunbookManifest seals manifest bytes with key.
-func SealRunbookManifest(manifest []byte, key *mldsa65.PrivateKey) ([]byte, error) {
+func SealRunbookManifest(manifest []byte, key *mlsig.PrivateKey) ([]byte, error) {
 	signer, err := gungnir.NewSignerWithID(key)
 	if err != nil {
 		return nil, err
@@ -62,7 +62,7 @@ func SealRunbookManifest(manifest []byte, key *mldsa65.PrivateKey) ([]byte, erro
 // path under a root, as given or as resolved, a file others may write, or a
 // file in a directory others may write. The path must be absolute, or the
 // sandbox check would be judging the wrong place.
-func (c *Champion) manifestKey() (*mldsa65.PublicKey, error) {
+func (c *Champion) manifestKey() (*mlsig.PublicKey, error) {
 	path := os.Getenv(RunbookManifestKeyEnv)
 	if path == "" {
 		path = DefaultRunbookManifestKey
@@ -103,15 +103,15 @@ func (c *Champion) manifestKey() (*mldsa65.PublicKey, error) {
 	if fi.Mode().Perm()&0o022 != 0 {
 		return nil, fmt.Errorf("key %s is writable by others (%v)", path, fi.Mode().Perm())
 	}
-	raw, err := io.ReadAll(io.LimitReader(f, mldsa65.PublicKeySize+1))
+	raw, err := io.ReadAll(io.LimitReader(f, mlsig.MaxKeyFile+1))
 	if err != nil {
 		return nil, err
 	}
-	var pub mldsa65.PublicKey
-	if err := pub.UnmarshalBinary(raw); err != nil {
+	pub, err := mlsig.ParsePublicKey(raw)
+	if err != nil {
 		return nil, fmt.Errorf("key %s: %w", path, err)
 	}
-	return &pub, nil
+	return pub, nil
 }
 
 // checkManifestSeal verifies the seal over exactly the bytes the caller read.

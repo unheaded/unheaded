@@ -262,7 +262,7 @@ func cmdVerifyGates(args []string, stdout, stderr io.Writer) int {
 
 func cmdVerifyCustody(args []string, stdout, stderr io.Writer) int {
 	fs := newFlags("verify-custody", stderr)
-	pubkey := fs.String("pubkey", defaultPubkey, "ML-DSA-65 build public key")
+	pubkey := fs.String("pubkey", defaultPubkey, "ML-DSA build public key")
 	allowUnsigned := fs.Bool("allow-unsigned-entries", false, "inspect a legacy pack: list unsigned entries (still exits 1)")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage

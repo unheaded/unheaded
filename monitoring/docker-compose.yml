@@ -240,8 +240,8 @@ services:
       # The two keys sit beside smtp-password in ALERT_MAILER_SECRETS_DIR,
       # each 0400 and owned by uid 16710: alert-mailer.key is the Ed25519
       # service key of identity alert-mailer (unheaded-keygen; its .pub goes
-      # in Wotan's trust directory), alerts-critical.key the ML-DSA-65 seed
-      # (unheaded-keygen -algo mldsa65; its public half is enrolled under
+      # in Wotan's trust directory), alerts-critical.key the ML-DSA private key
+      # (unheaded-keygen -algo mldsa87; its public half is enrolled under
       # alerts.critical. in Wotan's topic config). Without the first Wotan
       # answers 401; without the second alerts.critical is refused, never
       # sent unsigned. Neither is read while ALERT_MAILER_WOTAN_ADDR is unset.

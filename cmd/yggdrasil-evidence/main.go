@@ -52,7 +52,7 @@ var manSpec = cmdline.Spec{
 	Operands: "SUBCOMMAND [OPTION]...",
 	Commands: []cmdline.Command{
 		{Name: "validate", Purpose: "validate manifest.yaml against the schema"},
-		{Name: "sign", Purpose: "sign manifest.yaml, image.iso.sha256 or a custody entry (ML-DSA-65 build key)"},
+		{Name: "sign", Purpose: "sign manifest.yaml, image.iso.sha256 or a custody entry (ML-DSA build key)"},
 		{Name: "pubkey", Purpose: "derive build.pubkey from the build key seed (generates nothing)"},
 		{Name: "verify", Purpose: "full evidence-pack verification (signature, ISO, gates)"},
 		{Name: "verify-signature", Purpose: "check the manifest signature only"},
@@ -116,7 +116,7 @@ Usage:
 
 Subcommands:
   validate           Validate manifest.yaml against schema
-  sign               Sign manifest.yaml, image.iso.sha256 or a custody entry (ML-DSA-65 build key)
+  sign               Sign manifest.yaml, image.iso.sha256 or a custody entry (ML-DSA build key)
   pubkey             Derive build.pubkey from the build key seed (generates nothing)
   verify             Full evidence-pack verification (sig + ISO + gates)
   verify-signature   Just check the manifest signature

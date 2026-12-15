@@ -12,20 +12,20 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"unheaded/pkg/crypto/mlsig"
 
 	"unheaded/pkg/sealedcask/casktest"
 )
 
-func keys(k ...*casktest.Key) []*mldsa65.PublicKey {
-	out := make([]*mldsa65.PublicKey, 0, len(k))
+func keys(k ...*casktest.Key) []*mlsig.PublicKey {
+	out := make([]*mlsig.PublicKey, 0, len(k))
 	for _, x := range k {
 		out = append(out, x.Pub)
 	}
 	return out
 }
 
-func verifyBytes(b []byte, pubs []*mldsa65.PublicKey) (*Result, error) {
+func verifyBytes(b []byte, pubs []*mlsig.PublicKey) (*Result, error) {
 	return Verify(bytes.NewReader(b), pubs, DefaultLimits)
 }
 

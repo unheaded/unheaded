@@ -14,7 +14,7 @@ import (
 	chatpb "unheaded/services/wotan/proto"
 )
 
-// Signed topics (config.*, drift.*: ADR-043 #2, ADR-105) take only ML-DSA-65
+// Signed topics (config.*, drift.*: ADR-043 #2, ADR-105) take only ML-DSA
 // signed messages, published over gRPC. Wotan refuses them over HTTP, so
 // these methods never fall back to HTTP and never queue a message for later:
 // a refused or failed signed publish is returned to the caller.
@@ -113,7 +113,7 @@ func (c *Client) PublishWithSigner(ctx context.Context, topic string, payload []
 }
 
 // VerifySignature re-verifies a signed message against the public keys the
-// caller trusts for its topic (ADR-105): ML-DSA-65, one of trusted, over
+// caller trusts for its topic (ADR-105): ML-DSA, one of trusted, over
 // exactly this topic, sender, signing time and payload.
 func (m *Message) VerifySignature(trusted [][]byte) error {
 	if m == nil || m.Signed == nil {

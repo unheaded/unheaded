@@ -5,7 +5,7 @@ package main
 
 // Signed drift events (ADR-105, ADR-043 #2): each drift alert is published
 // to Wotan topic drift.detected.<node_id>, signed with Heimdall's own
-// ML-DSA-65 drift key (never the manifest key: ADR-043 #4). Wotan refuses
+// ML-DSA drift key (never the manifest key: ADR-043 #4). Wotan refuses
 // unsigned or wrongly-keyed drift.* publishes, and any subscriber can
 // re-verify an event with pkg/wotansig.VerifyEvent. Publishing is
 // best-effort and never blocks the scan: a bounded queue drops its oldest
@@ -20,9 +20,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"unheaded/pkg/crypto/mlsig"
 
-	"unheaded/pkg/crypto/pqc"
 	"unheaded/pkg/enkrateia"
 	"unheaded/pkg/gungnir"
 	"unheaded/pkg/metrics"
@@ -99,16 +98,12 @@ func DriftTopic(nodeID string) string { return "drift.detected." + nodeID }
 // loadDriftSigner loads the drift key seed (0600, gungnir.LoadSeedFile) and
 // refuses it when it is the manifest signing key (signKeyPath) or the key
 // that verifies the manifest (manifestPub): ADR-043 #4.
-func loadDriftSigner(path, signKeyPath string, manifestPub *mldsa65.PublicKey) (*wotansig.TopicSigner, error) {
+func loadDriftSigner(path, signKeyPath string, manifestPub *mlsig.PublicKey) (*wotansig.TopicSigner, error) {
 	priv, err := gungnir.LoadSeedFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("drift key: %w", err)
 	}
-	pub, ok := priv.Public().(*mldsa65.PublicKey)
-	if !ok {
-		return nil, errors.New("drift key: no public key")
-	}
-	id := gungnir.KeyID(pub)
+	id := gungnir.KeyID(priv.Public())
 	if manifestPub != nil && gungnir.KeyID(manifestPub) == id {
 		return nil, fmt.Errorf("%w: --drift-sign-key is the --pubkey key %s", ErrKeyReuse, id)
 	}
@@ -117,15 +112,11 @@ func loadDriftSigner(path, signKeyPath string, manifestPub *mldsa65.PublicKey) (
 		if err != nil {
 			return nil, fmt.Errorf("--sign-key: %w", err)
 		}
-		if op, ok := other.Public().(*mldsa65.PublicKey); ok && gungnir.KeyID(op) == id {
+		if gungnir.KeyID(other.Public()) == id {
 			return nil, fmt.Errorf("%w: --drift-sign-key is the --sign-key key %s", ErrKeyReuse, id)
 		}
 	}
-	s, err := pqc.NewMLDSASignerFromPrivateKey(priv)
-	if err != nil {
-		return nil, fmt.Errorf("drift key: %w", err)
-	}
-	return wotansig.NewTopicSigner(s), nil
+	return wotansig.NewTopicSigner(priv), nil
 }
 
 // driftSink is the bounded, drop-oldest queue between the alert drain and
@@ -235,7 +226,7 @@ const maxPublishQueue = 1 << 16
 // is given. Without it drift goes to stdout only, and the startup line says
 // so. --wotan-grpc without --drift-sign-key is refused: Wotan takes only
 // signed drift.* events, so an unsigned publisher would fail every alert.
-func setupDriftPublishing(ctx context.Context, addr, keyPath, signKeyPath string, manifestPub *mldsa65.PublicKey, nodeID string, queue int, m *heimdallMetrics) (*driftSink, error) {
+func setupDriftPublishing(ctx context.Context, addr, keyPath, signKeyPath string, manifestPub *mlsig.PublicKey, nodeID string, queue int, m *heimdallMetrics) (*driftSink, error) {
 	switch {
 	case addr == "" && keyPath == "":
 		fmt.Println("Drift alerts are NOT published to Wotan (no --wotan-grpc): stdout only")
@@ -259,7 +250,7 @@ func setupDriftPublishing(ctx context.Context, addr, keyPath, signKeyPath string
 	if _, err := gc.Subscribe(ctx, topic, heimdallSender); err != nil {
 		return nil, fmt.Errorf("wotan: join %s: %w", topic, err)
 	}
-	fmt.Printf("Drift alerts published to %s via %s as %q, signed (ML-DSA-65)\n", topic, addr, heimdallSender)
+	fmt.Printf("Drift alerts published to %s via %s as %q, signed (ML-DSA)\n", topic, addr, heimdallSender)
 	return newDriftSink(gc, signer, topic, queue, m), nil
 }
 

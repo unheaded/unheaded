@@ -39,7 +39,7 @@ type TopicConfig struct {
 		// only while auth is off (pre-Phase-7 clients, and the Appendix A3
 		// rollback). A verified identity never matches them.
 		LegacyDisplayNames []string `yaml:"legacy_display_names"`
-		// SigningKeys are the base64 ML-DSA-65 public keys trusted to sign
+		// SigningKeys are the base64 ML-DSA public keys trusted to sign
 		// config.* messages (ADR-043 #2). None: config.* is closed.
 		SigningKeys []string `yaml:"signing_keys"`
 		// SignedPrefixes are further signed topic prefixes, each with the
@@ -342,7 +342,7 @@ func (c *TopicConfig) RequiresSignature(topic string) bool {
 
 // SigningPolicy builds the publish-time signing policy: config. trusts
 // topics.signing_keys; each signed_prefixes entry trusts its own keys,
-// which must be valid ML-DSA-65 public keys.
+// which must be valid ML-DSA public keys.
 func (c *TopicConfig) SigningPolicy() (*signing.Policy, error) {
 	cfgKeys, err := c.TrustedSigningKeys()
 	if err != nil {
@@ -359,7 +359,7 @@ func (c *TopicConfig) SigningPolicy() (*signing.Policy, error) {
 			for j, k := range sp.Keys {
 				b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(k))
 				if err != nil || !wotansig.ValidPublicKey(b) {
-					return nil, fmt.Errorf("topics.signed_prefixes[%d].keys[%d]: not a base64 ML-DSA-65 public key", i, j)
+					return nil, fmt.Errorf("topics.signed_prefixes[%d].keys[%d]: not a base64 ML-DSA public key", i, j)
 				}
 				if seen[string(b)] {
 					return nil, fmt.Errorf("topics.signed_prefixes[%d].keys[%d]: listed twice", i, j)

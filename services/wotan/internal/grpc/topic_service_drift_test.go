@@ -10,7 +10,8 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"unheaded/pkg/crypto/pqc"
+	"unheaded/pkg/crypto/mlsig"
+	"unheaded/pkg/crypto/mlsig/mlsigtest"
 	"unheaded/pkg/wotansig"
 	"unheaded/services/wotan/internal/member"
 	"unheaded/services/wotan/internal/room"
@@ -31,10 +32,7 @@ type driftFixture struct {
 
 func newSigner(t *testing.T) *wotansig.TopicSigner {
 	t.Helper()
-	_, s, err := pqc.GenerateMLDSAKeyPair(pqc.MLDSA65)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := mlsigtest.NewKey(t)
 	return wotansig.NewTopicSigner(s)
 }
 
@@ -235,7 +233,7 @@ func TestStreamTopics_DriftEventsCarryVerifiableSignatures(t *testing.T) {
 		if ev.SenderId != "heimdall-n1" {
 			t.Errorf("event %d sender_id = %q, want the signed sender heimdall-n1", i, ev.SenderId)
 		}
-		if ev.Algorithm != wotansig.Algorithm || ev.SignedAtUnixMs == 0 || len(ev.Signature) == 0 || len(ev.PublicKey) == 0 {
+		if ev.Algorithm != mlsig.MLDSA87.Name() || ev.SignedAtUnixMs == 0 || len(ev.Signature) == 0 || len(ev.PublicKey) == 0 {
 			t.Fatalf("event %d missing signature fields: alg=%q at=%d", i, ev.Algorithm, ev.SignedAtUnixMs)
 		}
 		if err := wotansig.VerifyEvent(ev.Topic, ev.SenderId, ev.Payload, eventSigned(ev), trusted); err != nil {

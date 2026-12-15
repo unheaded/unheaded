@@ -5,7 +5,7 @@
 // (draft-bellis-unheaded-sophia-dictionary-03): versioned dictionary deltas
 // published on a Wotan control topic (EncoderStream), per-hop acknowledgements,
 // and a SyncManager that applies deltas and tracks each endpoint's version.
-// Deltas are signed with ML-DSA-65 (signing.go); an unsigned delta is accepted
+// Deltas are signed with ML-DSA (signing.go); an unsigned delta is accepted
 // and counted, or refused when a signature is required. Parked as reference
 // code for the frozen specs: no binary imports it.
 package sophiasync
@@ -34,7 +34,7 @@ type DictEntry struct {
 
 // DictionaryDelta represents changes to the Sophia dictionary state.
 //
-// Signature is an ML-DSA-65 signature (signing.go) by PublicKey over the
+// Signature is an ML-DSA signature (signing.go) by PublicKey over the
 // delta's canonical bytes, Algorithm and SignedAtUnixMs; all four are empty
 // on an unsigned delta. Until M-149 it held SHA-256 of the delta, which
 // authenticated nothing: that digest is Digest now.

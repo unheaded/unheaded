@@ -14,7 +14,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"unheaded/pkg/crypto/mlsig"
 
 	"unheaded/pkg/gungnir"
 	"unheaded/pkg/sealedcask"
@@ -38,7 +38,7 @@ func cmdCask(args []string, stdout, stderr io.Writer) int {
 
 func cmdCaskSign(args []string, stdout, stderr io.Writer) int {
 	fs := newFlags("cask sign", stderr)
-	key := fs.String("key", "", "ML-DSA-65 build key seed (32 bytes, owner-only mode); required")
+	key := fs.String("key", "", "ML-DSA build key file (owner-only mode); required")
 	manifest := fs.String("manifest", "", "the cask's "+sealedcask.ManifestName+", or - for stdin")
 	out := fs.String("out", "", "signature file to write ("+sealedcask.SigName+"), or - for stdout")
 	if err := fs.Parse(args); err != nil {
@@ -107,7 +107,7 @@ func readManifestArg(name string) ([]byte, error) {
 func cmdCaskVerify(args []string, stdout, stderr io.Writer) int {
 	fs := newFlags("cask verify", stderr)
 	cask := fs.String("cask", "", "the cask tarball")
-	pubkey := fs.String("pubkey", defaultPubkey, "ML-DSA-65 build public key")
+	pubkey := fs.String("pubkey", defaultPubkey, "ML-DSA build public key")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}
@@ -120,7 +120,7 @@ func cmdCaskVerify(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "cask verify: public key: %v\n", err)
 		return exitUsage
 	}
-	res, err := sealedcask.VerifyFile(*cask, []*mldsa65.PublicKey{pub}, sealedcask.DefaultLimits)
+	res, err := sealedcask.VerifyFile(*cask, []*mlsig.PublicKey{pub}, sealedcask.DefaultLimits)
 	if err != nil {
 		fmt.Fprintf(stderr, "cask verify: %s: REFUSED: %v\n", *cask, err)
 		return exitFail

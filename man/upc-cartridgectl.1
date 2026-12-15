@@ -1,4 +1,4 @@
-.TH UPC\-CARTRIDGECTL 1 "2026-11-15" "unheaded 3162eaa0" "Unheaded Kingdom"
+.TH UPC\-CARTRIDGECTL 1 "2026-12-14" "unheaded 42f05ae14" "Unheaded Kingdom"
 .SH NAME
 upc\-cartridgectl \- Register, sign, load and swap UPC cartridges on the pinned cartridge interpreter.
 .SH SYNOPSIS
@@ -13,7 +13,7 @@ Register, sign, load and swap UPC cartridges on the pinned cartridge interpreter
 pin or unpin the interpreter; list slots; print counters
 .TP
 .B sign \-\-key SEED [\-\-ttl D] FILE.cart
-seal a cartridge with ML\-DSA\-65
+seal a cartridge with ML\-DSA
 .TP
 .B register NAME FILE.cart
 add a cartridge to the registry
@@ -59,7 +59,7 @@ cartridge\-ebpf object (for up) (default ebpf/target/bpfel\-unknown\-none/releas
 bpffs directory of the pinned interpreter (default /sys/fs/bpf/unheaded/cart)
 .TP
 .B \-\-pubkey \fISTRING\fR
-pinned ML\-DSA\-65 public key that cartridge seals must verify against
+pinned ML\-DSA public key that cartridge seals must verify against
 .TP
 .B \-\-registry\-dir \fISTRING\fR
 file\-backed registry: records + content\-addressed images (0700) (default /var/lib/unheaded/cartridges)

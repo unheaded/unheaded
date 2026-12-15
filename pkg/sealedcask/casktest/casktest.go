@@ -10,7 +10,6 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -20,7 +19,7 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"unheaded/pkg/crypto/mlsig"
 
 	"unheaded/pkg/gungnir"
 )
@@ -41,36 +40,38 @@ type Entry struct {
 	Mode     int64 // 0o644 when zero
 }
 
-// Key is a throwaway ML-DSA-65 build key.
+// Key is a throwaway ML-DSA-87 build key.
 type Key struct {
 	Signer *gungnir.Signer
-	Pub    *mldsa65.PublicKey
-	seed   [mldsa65.SeedSize]byte
+	Pub    *mlsig.PublicKey
+	priv   *mlsig.PrivateKey
 }
 
 // NewKey makes a fresh random key.
 func NewKey(t testing.TB) *Key {
 	t.Helper()
-	k := &Key{}
-	if _, err := rand.Read(k.seed[:]); err != nil {
+	priv, err := mlsig.GenerateKey(mlsig.MLDSA87)
+	if err != nil {
 		t.Fatal(err)
 	}
-	pub, priv := mldsa65.NewKeyFromSeed(&k.seed)
 	s, err := gungnir.NewSignerWithID(priv)
 	if err != nil {
 		t.Fatal(err)
 	}
-	k.Signer, k.Pub = s, pub
-	return k
+	return &Key{Signer: s, Pub: priv.Public(), priv: priv}
 }
 
-// WriteFiles writes the seed (0600) and the packed public key into dir and
+// WriteFiles writes the private key (PEM, 0600) and the packed public key into dir and
 // returns their paths.
 func (k *Key) WriteFiles(t testing.TB, dir string) (seedPath, pubPath string) {
 	t.Helper()
 	seedPath = filepath.Join(dir, "build.key")
 	pubPath = filepath.Join(dir, "build.pubkey")
-	if err := os.WriteFile(seedPath, k.seed[:], 0o600); err != nil {
+	keyPEM, err := mlsig.MarshalPrivateKeyPEM(k.priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(seedPath, keyPEM, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(pubPath, k.Pub.Bytes(), 0o644); err != nil { // #nosec G306 -- public key in a test temp dir

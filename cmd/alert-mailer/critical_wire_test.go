@@ -5,7 +5,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"go/parser"
 	"go/token"
@@ -20,12 +19,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
+	"unheaded/pkg/crypto/mlsig/mlsigtest"
 
 	"unheaded/pkg/auth"
 	"unheaded/pkg/auth/authtest"
@@ -146,14 +145,8 @@ func startTLSWotan(t *testing.T) (*tlsWotan, string) {
 // returns the signing key's public half.
 func enrolEnv(t *testing.T, w *tlsWotan, caFile string, f *authtest.Fixture) []byte {
 	t.Helper()
-	var seed [mldsa65.SeedSize]byte
-	if _, err := rand.Read(seed[:]); err != nil {
-		t.Fatal(err)
-	}
 	keyFile := filepath.Join(t.TempDir(), "alerts-critical.key")
-	if err := os.WriteFile(keyFile, seed[:], 0o400); err != nil {
-		t.Fatal(err)
-	}
+	mlsigtest.WriteKey(t, keyFile, mlsigtest.NewKey(t), 0o400)
 	signer, err := wotansig.LoadSignerFile(keyFile)
 	if err != nil {
 		t.Fatal(err)

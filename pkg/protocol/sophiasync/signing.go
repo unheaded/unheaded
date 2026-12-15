@@ -14,14 +14,15 @@ import (
 	"strings"
 	"time"
 
-	"unheaded/pkg/crypto/pqc"
+	"unheaded/pkg/crypto/mlsig"
+	"unheaded/pkg/cryptopolicy"
 	"unheaded/pkg/gungnir"
 	"unheaded/pkg/metrics/auto"
 	"unheaded/pkg/metrics/prom"
 )
 
 // Dictionary delta signatures (M-149, sophia-dictionary-03 Security
-// Considerations 1 and 2): ML-DSA-65 over the delta's canonical bytes and
+// Considerations 1 and 2): ML-DSA over the delta's canonical bytes and
 // its signing time, by a key the receiver trusts. A signing time more than
 // MaxSkew from the receiver's clock is counted and logged, not refused:
 // replay is stopped by the version check (a delta is applied only as the
@@ -38,11 +39,12 @@ import (
 // Canonical is the delta's wire encoding up to, not including, the
 // signature fields: version, the length-prefixed additions, the removals.
 
-// DeltaAlgorithm is the only delta signature algorithm accepted (no agility).
-const DeltaAlgorithm = "ml-dsa-65"
-
-// deltaDomain separates delta signatures from every other ML-DSA-65 use.
-const deltaDomain = "sophia/delta-sig/v1"
+// deltaDomain separates delta signatures from every other ML-DSA use. It is
+// inside the signed digest; the FIPS 204 context stays empty.
+const (
+	deltaDomain  = "sophia/delta-sig/v1"
+	deltaContext = ""
+)
 
 // MaxSkew is how far a delta's signing time may be from the receiver's
 // clock, either way, before the delta counts as stale
@@ -57,8 +59,8 @@ const MaxSkew = 5 * time.Minute
 // No first-party service does today (sophiasync is a G8 reference package);
 // these are the names it must use when one does.
 const (
-	// SigningKeyEnv names the delta-signing key: an ML-DSA-65 gungnir seed
-	// (32 bytes, `unheaded-keygen -algo mldsa65`), mode 0400, owned by the
+	// SigningKeyEnv names the delta-signing key: an ML-DSA private key file
+	// (`unheaded-keygen -algo mldsa87`), mode 0400, owned by the
 	// signing service's own account (the ADR-103 per-service key layout,
 	// /etc/unheaded/sophia/keys/delta-signing.key). Unset: signing off.
 	SigningKeyEnv = "SOPHIA_DELTA_SIGNING_KEY"
@@ -70,7 +72,7 @@ const (
 
 var (
 	ErrInvalidSignature = errors.New("sophiasync: delta signature verification failed")
-	ErrWrongAlgorithm   = errors.New("sophiasync: only ml-dsa-65 delta signatures accepted")
+	ErrWrongAlgorithm   = errors.New("sophiasync: the algorithm must be the delta-signing key's own: ml-dsa-87, or ml-dsa-65 for an older key")
 	ErrNoTrustedKeys    = errors.New("sophiasync: no trusted delta-signing keys configured")
 	ErrUntrustedKey     = errors.New("sophiasync: delta signed by a key that is not trusted")
 	ErrNoSigner         = errors.New("sophiasync: no delta-signing key")
@@ -112,7 +114,7 @@ func (d *DictionaryDelta) Digest() [sha256.Size]byte {
 	return sha256.Sum256(d.Canonical())
 }
 
-// signingDigest is what the ML-DSA-65 signature is made over.
+// signingDigest is what the signature is made over.
 func signingDigest(d *DictionaryDelta) []byte {
 	h := sha256.New()
 	h.Write([]byte(deltaDomain))
@@ -124,22 +126,18 @@ func signingDigest(d *DictionaryDelta) []byte {
 	return h.Sum(nil)
 }
 
-// Signer signs dictionary deltas with one ML-DSA-65 key.
+// Signer signs dictionary deltas with one ML-DSA key.
 type Signer struct {
-	signer *pqc.MLDSASigner
+	priv   *mlsig.PrivateKey
 	pubKey []byte
 }
 
-// NewSigner wraps an ML-DSA-65 signer (pqc.GenerateMLDSAKeyPair, or
-// LoadSignerFile for a key on disk).
-func NewSigner(s *pqc.MLDSASigner) (*Signer, error) {
-	if s == nil {
+// NewSigner signs with priv (LoadSignerFile for a key on disk).
+func NewSigner(priv *mlsig.PrivateKey) (*Signer, error) {
+	if priv == nil {
 		return nil, ErrNoSigner
 	}
-	if s.ParameterSetID() != pqc.MLDSA65 {
-		return nil, ErrWrongAlgorithm
-	}
-	return &Signer{signer: s, pubKey: bytes.Clone(s.PublicKey())}, nil
+	return &Signer{priv: priv, pubKey: priv.Public().Bytes()}, nil
 }
 
 // PublicKey returns a copy of the signer's packed public key.
@@ -158,16 +156,16 @@ func (s *Signer) Sign(d *DictionaryDelta) error {
 
 // SignAt signs d as of at.
 func (s *Signer) SignAt(d *DictionaryDelta, at time.Time) error {
-	if s == nil || s.signer == nil {
+	if s == nil || s.priv == nil {
 		return ErrNoSigner
 	}
 	if d == nil {
 		return errors.New("sophiasync: nil delta")
 	}
-	d.Algorithm = DeltaAlgorithm
+	d.Algorithm = s.priv.Set().Name()
 	d.SignedAtUnixMs = at.UnixMilli()
 	d.PublicKey = bytes.Clone(s.pubKey)
-	sig, err := s.signer.Sign(signingDigest(d))
+	sig, err := mlsig.Sign(s.priv, signingDigest(d), deltaContext)
 	if err != nil {
 		return fmt.Errorf("sophiasync: sign delta: %w", err)
 	}
@@ -175,15 +173,20 @@ func (s *Signer) SignAt(d *DictionaryDelta, at time.Time) error {
 	return nil
 }
 
-// Verify checks a signed delta: ML-DSA-65, the attached public key one of
-// trusted, and the signature over the delta's algorithm, signing time and
-// canonical bytes. With no trusted keys it refuses everything (fail closed).
-// It reads no clock: SyncManager.ApplyDelta checks the signing time.
+// Verify checks a signed delta: the attached public key one of trusted, its
+// algorithm that key's own and accepted by the crypto policy today, and the
+// signature over the delta's algorithm, signing time and canonical bytes.
+// With no trusted keys it refuses everything (fail closed). It does not judge
+// the signing time: SyncManager.ApplyDelta does.
 func Verify(d *DictionaryDelta, trusted [][]byte) error {
+	return verifyAt(d, trusted, nil, time.Now())
+}
+
+func verifyAt(d *DictionaryDelta, trusted [][]byte, policy *cryptopolicy.Policy, now time.Time) error {
 	if d == nil {
 		return ErrInvalidSignature
 	}
-	if d.Algorithm != DeltaAlgorithm {
+	if _, ok := mlsig.ByName(d.Algorithm); !ok {
 		return ErrWrongAlgorithm
 	}
 	if len(trusted) == 0 {
@@ -192,19 +195,20 @@ func Verify(d *DictionaryDelta, trusted [][]byte) error {
 	if len(d.PublicKey) == 0 || !slices.ContainsFunc(trusted, func(k []byte) bool { return bytes.Equal(k, d.PublicKey) }) {
 		return ErrUntrustedKey
 	}
-	v, err := pqc.NewMLDSAVerifier(pqc.MLDSA65)
-	if err != nil {
-		return fmt.Errorf("sophiasync: delta verifier: %w", err)
+	err := mlsig.VerifyPacked(d.Algorithm, d.PublicKey, signingDigest(d), deltaContext, d.Signature, policy, now)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, mlsig.ErrPolicy):
+		return fmt.Errorf("sophiasync: %w", err)
+	case errors.Is(err, mlsig.ErrAlgorithm):
+		return ErrWrongAlgorithm
 	}
-	ok, err := v.Verify(signingDigest(d), d.Signature, d.PublicKey)
-	if err != nil || !ok {
-		// Malformed bytes from the network are a failed verification.
-		return ErrInvalidSignature
-	}
-	return nil
+	// Malformed bytes from the network are a failed verification.
+	return ErrInvalidSignature
 }
 
-// LoadSignerFile loads a delta signer from an ML-DSA-65 gungnir seed file,
+// LoadSignerFile loads a delta signer from a private key file,
 // refusing one that group or others can read.
 func LoadSignerFile(path string) (*Signer, error) {
 	if path == "" {
@@ -214,11 +218,7 @@ func LoadSignerFile(path string) (*Signer, error) {
 	if err != nil {
 		return nil, fmt.Errorf("sophiasync: delta-signing key: %w", err)
 	}
-	s, err := pqc.NewMLDSASignerFromPrivateKey(priv)
-	if err != nil {
-		return nil, fmt.Errorf("sophiasync: delta-signing key %s: %w", path, err)
-	}
-	return NewSigner(s)
+	return NewSigner(priv)
 }
 
 // SignerFromEnv loads the signer SigningKeyEnv names. Unset or empty is

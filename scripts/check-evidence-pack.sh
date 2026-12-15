@@ -9,7 +9,7 @@
 # 1. builds cmd/yggdrasil-evidence;
 # 2. the built binary accepts every fixture under testdata/manifests/valid/
 #    and rejects every one under invalid/;
-# 3. runs the E2E test, which signs a fixture pack with a throwaway ML-DSA-65
+# 3. runs the E2E test, which signs a fixture pack with a throwaway ML-DSA
 #    key (t.TempDir(), 0600, never printed), verifies it, and asserts that
 #    every tamper case (manifest byte, swapped seal, ISO line, CVE scan, SBOM,
 #    patch, reordered custody, missing seal, unsigned pack, wrong ISO,
