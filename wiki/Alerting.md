@@ -317,6 +317,9 @@ Before ADR-147 no alert read a resource, a stopped container or the monitoring p
 | HostTemperatureNearCritical | `resources.yml` | a sensor within 5 C of its critical mark for 10m | ticket | `host-temperature.yaml` |
 | SliceTasksNearMax | `resources.yml` | a slice above 80% of its task cap (`TasksMax`) for 5m; on west `user-1000.slice` (2,048) | ticket | `host-pressure.yaml` |
 | UnitFailed | `resources.yml` | a watched unit is `failed` for 5m | page | `unit-restart.yaml` |
+| UserUnitFailed | `resources.yml` | one of an account's own (`systemctl --user`) units is `failed` for 10m | ticket | `unit-restart.yaml` |
+| UserUnitsStale | `resources.yml` | nobody looked at them for 30 minutes | ticket | `unit-restart.yaml` |
+| GitMirrorLate | `backups.yml` | the repository has not reached east for over 6 h, for 1h | ticket | `unit-restart.yaml` |
 | UnitRestartLoop | `resources.yml` | 3 restarts in 30 minutes | ticket | `unit-restart.yaml` |
 | HostStateStale | `resources.yml` | `host_state.prom` over 5 minutes old, or Docker did not answer | ticket | `monitoring-path.yaml` |
 | VictoriaMetricsDown, HuginnDown | `watchers.yml` | `up` 0 for 5m (Prometheus scrapes VictoriaMetrics as job `victoria`) | ticket | `monitoring-path.yaml` |

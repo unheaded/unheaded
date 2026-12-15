@@ -1690,6 +1690,7 @@ db-backup|writes a backup set (runbooks/data/postgresql-backup-restore.yaml); it
 well/restore-drill|needs a backup set to run; its refusals are provoked by well/test-backup-restore (flipped byte, wrong count, unlisted dump)
 monitoring/maintenance|creates or ends an Alertmanager silence for planned work (ADR-100); no verdict of its own
 monitoring/host-state-textfile|writes container and unit state for node_exporter's textfile collector (unheaded-host-state.timer); no verdict of its own, proven by test-host-state-textfile
+monitoring/user-units-textfile|writes the account's failed user units for huginn (the user timer unheaded-user-units); no verdict of its own, proven by test-user-units-textfile
 monitoring/planned-stop|marks a container stop as planned so ContainerStopped and the SLOs do not count it; no verdict of its own, proven by test-planned-stop
 monitoring/boot-event|records each boot of the host for the daily digest (unheaded-boot-event.service); no verdict of its own, proven by test-boot-event
 logstore-measure|takes one reading of the two log stores on the host (S-LOG-WEEK-2; the user timer unheaded-logstore-measure); exit 1 is a reading with an NA in it, not a verdict on the tree. Proven by test-logstore-measure (stubs) and well/test-logstore-budget (a throwaway server)

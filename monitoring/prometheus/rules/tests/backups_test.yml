@@ -56,3 +56,22 @@ tests:
               summary: "No passed restore drill of victoria on west for over a week"
               description: "A set that has not been restored is not known to restore; see journalctl -u unheaded-store-drill"
               runbook_url: "runbooks/data/store-backup-late.yaml"
+
+  # The git mirror: quiet after 6 h and within the hour it has to catch up,
+  # firing after. (The last push was at the start.)
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_git_mirror_last_success_timestamp_seconds{job="huginn",host="west"}'
+        values: '0x500'
+    alert_rule_test:
+      - eval_time: 6h50m
+        alertname: GitMirrorLate
+        exp_alerts: []
+      - eval_time: 8h
+        alertname: GitMirrorLate
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, host: west}
+            exp_annotations:
+              summary: "The repository on west has not reached its mirror for 8h 0m 0s"
+              description: "Commits made since then are on one disk. As the operator: journalctl --user -u unheaded-git-mirror -n 30; scripts/backup/git-mirror.sh check says which refs lag"
+              runbook_url: "runbooks/observe/unit-restart.yaml"

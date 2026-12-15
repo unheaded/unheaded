@@ -389,6 +389,18 @@ promote:
     urgency: page
     reason: >-
       SS3: a unit that has given up stays down like a stopped container.
+  - alert: UserUnitFailed
+    urgency: ticket
+    reason: >-
+      An account's own unit is in no other check: the git mirror failed 744 times unseen (Stevie 2026-12-15). The digest.
+  - alert: UserUnitsStale
+    urgency: ticket
+    reason: >-
+      The check of the account's own units stopped: UserUnitFailed could not fire. The digest.
+  - alert: GitMirrorLate
+    urgency: ticket
+    reason: >-
+      Unpushed commits on one disk only; no SLO covers the repository (Stevie 2026-12-15). The digest.
   - alert: UnitRestartLoop
     urgency: ticket
     reason: >-

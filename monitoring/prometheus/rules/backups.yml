@@ -12,6 +12,22 @@
 # (policy.yaml) is what notifies.
 
 groups:
+  # Commits that are not on GitHub are on west's disk and in this mirror only
+  # (FND-005). It runs every 30 minutes; the hour lets it catch up after a boot.
+  - name: git-mirror
+    interval: 1m
+    rules:
+      - alert: GitMirrorLate
+        expr: time() - max by (host) (unheaded_git_mirror_last_success_timestamp_seconds) > 6 * 3600
+        for: 1h
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "The repository on {{ $labels.host }} has not reached its mirror for {{ $value | humanizeDuration }}"
+          description: "Commits made since then are on one disk. As the operator: journalctl --user -u unheaded-git-mirror -n 30; scripts/backup/git-mirror.sh check says which refs lag"
+          runbook_url: "runbooks/observe/unit-restart.yaml"
+
   - name: store-backups
     interval: 1m
     rules:

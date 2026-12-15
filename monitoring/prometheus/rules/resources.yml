@@ -129,6 +129,31 @@ groups:
           description: "NRestarts is climbing: it fails and systemd starts it again. journalctl -u {{ $labels.unit }} -n 50."
           runbook_url: "runbooks/observe/unit-restart.yaml"
 
+      # An account's own units (systemctl --user) are in no `systemctl
+      # --failed` and not in host_state.prom: the git mirror to east failed
+      # for three weeks unseen (2026-11-24 to 12-14).
+      - alert: UserUnitFailed
+        expr: unheaded_user_unit_failed == 1
+        for: 10m
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "User unit {{ $labels.unit }} of uid {{ $labels.uid }} on {{ $labels.host }} has failed"
+          description: "As that user: systemctl --user status {{ $labels.unit }}; journalctl --user -u {{ $labels.unit }} -n 50. A timer tries again at its next time."
+          runbook_url: "runbooks/observe/unit-restart.yaml"
+
+      - alert: UserUnitsStale
+        expr: time() - unheaded_user_units_last_run_timestamp_seconds > 1800
+        for: 15m
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "The user units of uid {{ $labels.uid }} on {{ $labels.host }} have not been looked at for {{ $value | humanizeDuration }}"
+          description: "UserUnitFailed cannot fire meanwhile, and the account's other timers may not run either. As that user: systemctl --user status unheaded-user-units.timer; loginctl show-user {{ $labels.uid }} -p Linger"
+          runbook_url: "runbooks/observe/unit-restart.yaml"
+
       # While host_state.prom is stale ContainerStopped and UnitFailed
       # cannot fire: this says so.
       - alert: HostStateStale

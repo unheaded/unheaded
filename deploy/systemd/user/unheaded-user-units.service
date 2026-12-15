@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Which of this account's own units have failed, for huginn
+# (scripts/monitoring/user-units-textfile.sh; alerts UserUnitFailed and
+# UserUnitsStale). A USER unit: only the account's own manager can say.
+#
+# Install (as the operator, on west):
+#   sudo setfacl -m u:"$USER":rwx /var/lib/unheaded/textfile
+#   cp deploy/systemd/user/unheaded-user-units.{service,timer} ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now unheaded-user-units.timer
+#   sudo loginctl enable-linger "$USER"     # keep running while logged out
+
+[Unit]
+Description=Unheaded: the account's failed units for huginn
+
+[Service]
+Type=oneshot
+ExecStart=%h/tmp/unheaded/scripts/monitoring/user-units-textfile.sh /var/lib/unheaded/textfile
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=30s

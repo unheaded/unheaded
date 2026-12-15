@@ -216,3 +216,42 @@ tests:
               summary: "Container and unit state on west is stale or Docker does not answer"
               description: "host_state.prom is over 5 minutes old, or the last run could not reach Docker. Until it is fresh, ContainerStopped and UnitFailed cannot fire."
               runbook_url: "runbooks/observe/monitoring-path.yaml"
+
+  # An account's own unit: failed through two looks fires; one that failed
+  # and came back does not.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_user_unit_failed{job="huginn",host="west",uid="1000",unit="unheaded-git-mirror.service"}'
+        values: '1x20'
+      - series: 'unheaded_user_unit_failed{job="huginn",host="west",uid="1000",unit="unheaded-compliance-evidence.service"}'
+        values: '1x5 0x15'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: UserUnitFailed
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: UserUnitFailed
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, job: huginn, host: west, uid: "1000", unit: unheaded-git-mirror.service}
+            exp_annotations:
+              summary: "User unit unheaded-git-mirror.service of uid 1000 on west has failed"
+              description: "As that user: systemctl --user status unheaded-git-mirror.service; journalctl --user -u unheaded-git-mirror.service -n 50. A timer tries again at its next time."
+              runbook_url: "runbooks/observe/unit-restart.yaml"
+
+  # The look itself stopped at minute 10; before that it is quiet.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_user_units_last_run_timestamp_seconds{job="huginn",host="west",uid="1000"}'
+        values: '0+60x10 600x80'
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: UserUnitsStale
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: UserUnitsStale
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, job: huginn, host: west, uid: "1000"}
+            exp_annotations:
+              summary: "The user units of uid 1000 on west have not been looked at for 50m 0s"
+              description: "UserUnitFailed cannot fire meanwhile, and the account's other timers may not run either. As that user: systemctl --user status unheaded-user-units.timer; loginctl show-user 1000 -p Linger"
+              runbook_url: "runbooks/observe/unit-restart.yaml"
