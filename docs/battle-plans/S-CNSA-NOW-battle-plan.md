@@ -472,19 +472,19 @@ Series (all through the repository's own metrics package; every label from a fix
 - [x] **Step 188** [S][LIVE] ~20m: West's host units, binaries backed up to `/var/backups/cnsa-2026-12/` first: huginn, wiki-server, tyrin, kev-poller, osv-poller, trace-collector, syslog-relay, chaos-controller, zhen-agentd, zhen-ui-front, vor is not ours to rebuild here (its own repository). Install `unheaded-crypto-facts` and `crypto-inventory` (with the inventory of this build) with their units and timers, the account and ACL as `unheaded-crypto-reconcile.service` says, and enable both timers, before Step 190's rules; run each once by hand.
 - [x] **Step 189** [S][LIVE] ~20m: East over ssh (the pack's row 5 allows changes there; nothing touches a decoy: check with `ss` inside namespaces, never a connection): its Go units from the same build, binaries backed up on east; `unheaded-crypto-facts`. East's honeypot and watch are rebuilt only if they import `pkg/tls` (`go list -deps ./cmd/honeypot | grep -c unheaded/pkg/tls`): if 0, leave them.
 - [x] **Step 190** [S][LIVE] ~10m: Rules and routing: Prometheus reloads the rule files from develop (SIGHUP, as on 2026-12-08), Alertmanager its generated config; VictoriaMetrics' scrape list regenerated if a job was added for the facts.
-- [ ] **Step 191** [B][V] ~15m: Fifteen minutes later:
+- [x] **Step 191** [B][V] ~15m: Fifteen minutes later:
   ```bash
   q(){ curl -s http://127.0.0.1:9090/api/v1/query --data-urlencode "query=$1" | jq -r '.data.result[] | (.metric|to_entries|map(.key+"="+.value)|join(",")) + " " + .value[1]'; }
   q 'sum by (profile,group,suite,verdict) (unheaded_tls_handshakes_total)'; q 'unheaded_tls_suite_reorder_active == 0'; q 'min(unheaded_tls_cert_not_after_seconds) - time()'; q '(time()-unheaded_crypto_key_oldest_seconds{kind="wireguard_psk"})/86400'; q 'unheaded_sshd_kex_classical_offered'; q 'up == 0'
   curl -s http://127.0.0.1:9090/api/v1/alerts | jq -r '.data.alerts[] | select(.state!="inactive") | .labels.alertname + " " + .state' | sort | uniq -c
   ```
   Expect: Strict links on `SecP384r1MLKEM1024` with `TLS_AES_256_GCM_SHA384`; no reorder gauge at 0; the PSK's true age (so `KeyOverAge` pending or firing to the digest: correct, it is FND-016); `classical_offered` 1 on west, 0 on east; no target down but the known one; no failed unit.
-- [ ] **Step 192** [D] ~30m: A link below policy that is ours → read that service's log line, fix on a branch by Phase 11's rule, redeploy that service. A service that will not start → its rollback tag or its `.before` binary, name it in the hand-off, go on with the others.
-- [ ] **Step 193** [W] ~20m: `$S/sitting.md` and, copied, a section of `next.md`: **the sitting with Stevie**, in order, each with its command and its undo: (1) reissue both CAs and every certificate (`scripts/gen-dev-certs.sh` into a new directory, services restarted onto it one at a time, the old root kept in the bundle for a week), and import the new browser CA into his browser; (2) roll each signing key to ML-DSA-87 (the list of keys and owners from Phase 5's wiki part; the build key waits for its ceremony); (3) west's sshd to hybrid-only with the OpenSSH row's lists, behind the self-reverting rehearsal, after his LAN clients are checked (E2); (4) the WireGuard PSK rotation and its weekly timer (FND-016: the root SSH key decision); (5) PostgreSQL 18 (FND-015, its own window, after a restore drill); (6) remove the policy exception of Step 185. And the questions only he can answer: ADR-159's ten and ADR-160's eight, with this plan's seven decisions for review.
-- [ ] **Step 194** [B] ~10m: `go run ./cmd/crypto-inventory collect-host` for west and east from the new series; commit the two host files if they changed.
-- [ ] **Step 195** [W] ~10m: `wiki/Crypto-Policy.md`: "On west and east since <date>"; the series file: plan 5's State; `next.md` first section (what is live, what is excepted until when, backups left, unsigned commits).
-- [ ] **Step 196** [W] ~5m: A Stuck Report at the end of this file if needed.
-- [ ] **Step 197** [C] ~2m: Commit.
+- [x] **Step 192** [D] ~30m: A link below policy that is ours → read that service's log line, fix on a branch by Phase 11's rule, redeploy that service. A service that will not start → its rollback tag or its `.before` binary, name it in the hand-off, go on with the others.
+- [x] **Step 193** [W] ~20m: `$S/sitting.md` and, copied, a section of `next.md`: **the sitting with Stevie**, in order, each with its command and its undo: (1) reissue both CAs and every certificate (`scripts/gen-dev-certs.sh` into a new directory, services restarted onto it one at a time, the old root kept in the bundle for a week), and import the new browser CA into his browser; (2) roll each signing key to ML-DSA-87 (the list of keys and owners from Phase 5's wiki part; the build key waits for its ceremony); (3) west's sshd to hybrid-only with the OpenSSH row's lists, behind the self-reverting rehearsal, after his LAN clients are checked (E2); (4) the WireGuard PSK rotation and its weekly timer (FND-016: the root SSH key decision); (5) PostgreSQL 18 (FND-015, its own window, after a restore drill); (6) remove the policy exception of Step 185. And the questions only he can answer: ADR-159's ten and ADR-160's eight, with this plan's seven decisions for review.
+- [x] **Step 194** [B] ~10m: `go run ./cmd/crypto-inventory collect-host` for west and east from the new series; commit the two host files if they changed.
+- [x] **Step 195** [W] ~10m: `wiki/Crypto-Policy.md`: "On west and east since <date>"; the series file: plan 5's State; `next.md` first section (what is live, what is excepted until when, backups left, unsigned commits).
+- [x] **Step 196** [W] ~5m: A Stuck Report at the end of this file if needed.
+- [x] **Step 197** [C] ~2m: Commit.
 - [ ] **Step 198** [V]: **PLAN EXIT**: Step 191's expectations hold; `git -C /home/govan/tmp/unheaded status --short` shows only `?? demos/doom/`.
 
 **Amendments at execution (2026-12-15, Phase 12).** West and east run this since 2026-12-15 19:06-19:20Z.
@@ -494,6 +494,10 @@ Series (all through the repository's own metrics package; every label from a fix
 - East's kev-poller was a build of October that listened on every interface; the new one listens on loopback unless told, and Prometheus lost it. `KEV_LISTEN` in east's env file names loopback and the overlay now, with `AUTH_ENABLED=true`. Compare `ss -ltn` before and after a swap: the unit being up does not show it.
 - With a policy file on the host the test suite read it. Tests ignore the host's file now (`pkg/cryptopolicy`).
 - `scripts/kingdom-startup.sh` did not load a monitoring override; it does (`bf95507b2`).
+- Migrations 071 and 072 applied 19:20Z from a scratch manifest without 063 (backup `pre-batch-20261215T192024Z`); no rows were there to change.
+- Step 191: 19 of 19 targets, strict links only `SecP384r1MLKEM1024` with `TLS_AES_256_GCM_SHA384`, none below policy, no reorder lost, `KeyOverAge` for the WireGuard PSK of both hosts and `SSHClassicalOffered` for west: expected, both in the sitting.
+- Rollback: images `:pre-cnsa-2026-12`, binaries in `/var/backups/cnsa-2026-12/` on both hosts. An old build needs the AES-128 exception on its new clients while it runs (Appendix A1).
+- Not done here: Step 154's three controls (their series exist now) and everything in the sitting's list.
 - The third review's lows are closed: T-01, T-03, T-04, T-06, T-07, T-08 with tests, T-02 and T-05 in the texts.
 
 ### Post-execution Definition of Done

@@ -4,6 +4,8 @@
 
 One file states what each class of link may negotiate, which signature algorithms sign and verify, and the thresholds the monitoring reads. The profile is CNSA 2.0 (NSA's Commercial National Security Algorithm Suite 2.0): ML-KEM-1024, ML-DSA-87, AES-256, SHA-384. It is the only profile.
 
+**On west and east since 2026-12-15.** Links between the Kingdom's own services run ML-KEM-1024 with AES-256. Two dated exceptions are in both hosts' policy files: ECDSA P-256 certificates until 2027-03-15 (reissued at a sitting) and AES-128 on strict links until 2026-12-22 (the rollout; it ends by itself). On west the containers get the file from `docker-compose.override.yml`; logstore-writer's is `/etc/unheaded/crypto-policy.logstore-writer.yaml`, the repository's one for Vector with the same two added. A changed file counts from a service's next start. Prometheus reads the rules from west's checkout: a merge there is a rollout of rules.
+
 ## Where it is read
 
 | | |
