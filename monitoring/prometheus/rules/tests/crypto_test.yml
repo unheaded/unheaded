@@ -459,8 +459,8 @@ tests:
         exp_alerts:
           - exp_labels: {host: "west", severity: "warning", urgency: "none"}
             exp_annotations:
-              summary: "The live TLS links have not been compared with the crypto inventory for over three days, or never"
-              description: "unheaded-crypto-reconcile.timer runs daily and writes nothing when it cannot tell. journalctl -u unheaded-crypto-reconcile -n 30 --no-pager"
+              summary: "No comparison of the live TLS links with the crypto inventory in the last three days has arrived"
+              description: "unheaded-crypto-reconcile.timer runs daily and writes nothing when it cannot tell; huginn forwards what it wrote. journalctl -u unheaded-crypto-reconcile -n 30 --no-pager"
               runbook_url: "wiki/Crypto-Policy.md"
 
   # A signer on an ML-DSA-65 key long before its date (time starts in 1970).
@@ -520,6 +520,20 @@ tests:
         exp_alerts:
           - exp_labels: {severity: "warning", urgency: "none"}
             exp_annotations:
-              summary: "The live TLS links have not been compared with the crypto inventory for over three days, or never"
-              description: "unheaded-crypto-reconcile.timer runs daily and writes nothing when it cannot tell. journalctl -u unheaded-crypto-reconcile -n 30 --no-pager"
+              summary: "No comparison of the live TLS links with the crypto inventory in the last three days has arrived"
+              description: "unheaded-crypto-reconcile.timer runs daily and writes nothing when it cannot tell; huginn forwards what it wrote. journalctl -u unheaded-crypto-reconcile -n 30 --no-pager"
               runbook_url: "wiki/Crypto-Policy.md"
+
+  # The old key was rolled: the last signature with it is hours old and the
+  # service holds an ML-DSA-87 key now.
+  - interval: 1m
+    start_timestamp: 2027-05-01T00:00:00Z
+    input_series:
+      - series: 'unheaded_sig_operations_total{job="akira",purpose="topic",alg="ml-dsa-65",op="sign",result="ok"}'
+        values: '0+1x300 _x1000'
+      - series: 'unheaded_key_created_seconds{job="akira",purpose="topic",alg="ml-dsa-87"}'
+        values: '_x300 1809129600x1000'
+    alert_rule_test:
+      - eval_time: 8h
+        alertname: SigningKeyEnding
+        exp_alerts: []

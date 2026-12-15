@@ -393,3 +393,16 @@ func TestTheRolloutsExceptionsLoad(t *testing.T) {
 		}
 	}
 }
+
+// On a host with a policy file of its own (west, since 2026-12-15) tests run
+// under the shipped policy all the same.
+func TestAHostsFileIsNotReadInTests(t *testing.T) {
+	t.Setenv(EnvPath, "")
+	p, err := FromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Source != SourceEmbedded {
+		t.Errorf("the policy of this test came from %s", p.Source)
+	}
+}

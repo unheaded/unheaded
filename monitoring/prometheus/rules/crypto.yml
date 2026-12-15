@@ -192,14 +192,15 @@ groups:
           severity: warning
           urgency: none
         annotations:
-          summary: "The live TLS links have not been compared with the crypto inventory for over three days, or never"
-          description: "unheaded-crypto-reconcile.timer runs daily and writes nothing when it cannot tell. journalctl -u unheaded-crypto-reconcile -n 30 --no-pager"
+          summary: "No comparison of the live TLS links with the crypto inventory in the last three days has arrived"
+          description: "unheaded-crypto-reconcile.timer runs daily and writes nothing when it cannot tell; huginn forwards what it wrote. journalctl -u unheaded-crypto-reconcile -n 30 --no-pager"
           runbook_url: "wiki/Crypto-Policy.md"
 
       - alert: SigningKeyEnding
         expr: |
           ((max by (job, purpose) (unheaded_key_created_seconds{alg="ml-dsa-65"}) > 0)
-              or (sum by (job, purpose) (increase(unheaded_sig_operations_total{alg="ml-dsa-65",op="sign"}[1d])) > 0))
+              or (sum by (job, purpose) (increase(unheaded_sig_operations_total{alg="ml-dsa-65",op="sign"}[1d])) > 0
+                  unless on (job, purpose) unheaded_key_created_seconds))
             and on () (vector(1814400000) - time() < 7776000)
         for: 1h
         labels:

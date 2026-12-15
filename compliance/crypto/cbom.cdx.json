@@ -4694,7 +4694,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/tls/pq.go:218:tls-floor",
+      "bom-ref": "pkg/tls/pq.go:219:tls-floor",
       "name": "TLS floor setting",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -4734,7 +4734,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/tls/pq.go:218"
+          "value": "pkg/tls/pq.go:219"
         },
         {
           "name": "unheaded:watch",
@@ -4744,7 +4744,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/tls/pq.go:232:tls-config",
+      "bom-ref": "pkg/tls/pq.go:233:tls-config",
       "name": "TLS config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -4784,7 +4784,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/tls/pq.go:232"
+          "value": "pkg/tls/pq.go:233"
         },
         {
           "name": "unheaded:watch",
@@ -4794,7 +4794,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/tls/pq.go:235:tls-floor",
+      "bom-ref": "pkg/tls/pq.go:236:tls-floor",
       "name": "TLS floor setting",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -4834,7 +4834,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/tls/pq.go:235"
+          "value": "pkg/tls/pq.go:236"
         },
         {
           "name": "unheaded:watch",

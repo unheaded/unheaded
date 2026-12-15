@@ -139,7 +139,8 @@ func IsHybrid(id tls.CurveID) bool {
 func IsCNSA(id tls.CurveID) bool { return id == tls.SecP384r1MLKEM1024 || id == MLKEM1024 }
 
 // ApplyStrict sets the Strict profile on cfg and returns it. A nil cfg gets
-// a new Config.
+// a new Config. Set ClientAuth on cfg, before or after, and not on a clone of
+// it: the counters tell a server's connection from a client's by it.
 func ApplyStrict(cfg *tls.Config) *tls.Config {
 	cfg = floor13(cfg)
 	cfg.CurvePreferences = StrictKEX()
