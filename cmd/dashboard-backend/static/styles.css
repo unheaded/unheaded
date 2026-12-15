@@ -526,6 +526,14 @@ body {
     height: 100%;
 }
 
+.flow-sides {
+    display: flex;
+    justify-content: space-between;
+    margin: var(--spacing-xs) var(--spacing-md) 0;
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+}
+
 .flow-legend {
     display: flex;
     justify-content: center;
@@ -1170,6 +1178,32 @@ body {
     padding: var(--spacing-sm) var(--spacing-md);
     text-align: left;
     border-bottom: 1px solid var(--border-highlight);
+}
+
+.flow-table th button {
+    background: none;
+    border: 0;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+    text-transform: inherit;
+    letter-spacing: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.flow-table th button:focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: 2px;
+}
+
+.flow-table th[aria-sort="ascending"] button::after { content: " \2191"; }
+.flow-table th[aria-sort="descending"] button::after { content: " \2193"; }
+
+.flow-table-note {
+    margin: var(--spacing-sm) 0 0;
+    font-size: 0.75rem;
+    color: var(--text-secondary);
 }
 
 .flow-table td {

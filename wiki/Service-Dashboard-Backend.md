@@ -19,3 +19,23 @@ WebSocket push and the API behind the dashboard UI. Bridges eBPF trace data from
 ---
 
 > **Source:** [cmd/dashboard-backend/](../cmd/dashboard-backend/)
+
+## Names on the flows page
+
+`GET /api/v1/flows` names each endpoint (`names`: address to name, kind and source) and each well-known port (`port_names`, from `pkg/ports`). The first source that knows an address names it (ADR-161):
+
+1. the hosts the dashboard knows (west, east, loopback);
+2. the services that announce themselves on `system.discovery`, if one service alone announces that address;
+3. Docker's resolver, for containers on the dashboard's own networks.
+
+Any other address is `unknown`, never a guess. An address outside the dashboard's own networks is not looked up. A container on a network the dashboard is not on stays `unknown`.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `DASHBOARD_NAMES_MAX` | 4096 | lookup answers kept |
+| `DASHBOARD_NAMES_TTL` | `10m` | how long a name is kept; after containers are recreated a name can be wrong for this long |
+| `DASHBOARD_NAMES_NEGATIVE_TTL` | `1m` | how long "no name" is kept |
+| `DASHBOARD_NAMES_LOOKUPS_PER_SEC` | 20 | past it an address is `unknown` for now |
+| `DASHBOARD_NAMES_NETWORKS` | the process's own private networks | comma-separated; the networks looked up and taken from announcements |
+
+A value that cannot be used stops the start. The log line `flow names` shows the settings in use. Reading `system.discovery` needs its line in the live `wotan.yaml` (`topics.permissions.dashboard-backend.subscribe`).

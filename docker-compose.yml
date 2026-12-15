@@ -1121,6 +1121,12 @@ services:
       # file registers it.
       AUTH_BFF_FLOW: "${AUTH_BFF_FLOW:-}"
       AUTH_BFF_REDIRECT_URI: "${DASHBOARD_BFF_REDIRECT_URI:-}"
+      # Names on the flows page (ADR-161); empty: the defaults.
+      DASHBOARD_NAMES_MAX: "${DASHBOARD_NAMES_MAX:-}"
+      DASHBOARD_NAMES_TTL: "${DASHBOARD_NAMES_TTL:-}"
+      DASHBOARD_NAMES_NEGATIVE_TTL: "${DASHBOARD_NAMES_NEGATIVE_TTL:-}"
+      DASHBOARD_NAMES_LOOKUPS_PER_SEC: "${DASHBOARD_NAMES_LOOKUPS_PER_SEC:-}"
+      DASHBOARD_NAMES_NETWORKS: "${DASHBOARD_NAMES_NETWORKS:-}"
       # The compliance page reads The Well, not the fallback files (FND-007,
       # A-27): unheaded_ops as ops_reader and unheaded_config as config_reader,
       # the read-only roles of migrations 013/014/025. The users are the

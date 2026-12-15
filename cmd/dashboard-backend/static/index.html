@@ -230,6 +230,7 @@
                 <div class="flow-graph-wrapper">
                     <canvas id="flow-canvas" width="1200" height="600"></canvas>
                 </div>
+                <p class="flow-sides"><span>hosts</span><span>unknown</span><span>containers and services</span></p>
                 <div class="flow-legend">
                     <div class="legend-item"><span class="legend-color" style="background:#4ecdc4"></span><span>TCP</span></div>
                     <div class="legend-item"><span class="legend-color" style="background:#00d26a"></span><span>UDP</span></div>
@@ -245,20 +246,13 @@
                 <div class="flow-table-wrapper">
                     <table class="flow-table" id="flow-table">
                         <thead>
-                            <tr>
-                                <th>Source</th>
-                                <th>Destination</th>
-                                <th>Protocol</th>
-                                <th>Packets</th>
-                                <th>Bytes</th>
-                                <th>State</th>
-                                <th>Age</th>
-                            </tr>
+                            <tr id="flow-table-head"></tr>
                         </thead>
                         <tbody id="flow-table-body">
                         </tbody>
                     </table>
                 </div>
+                <p class="flow-table-note" id="flow-table-note"></p>
             </section>
         </main>
 
