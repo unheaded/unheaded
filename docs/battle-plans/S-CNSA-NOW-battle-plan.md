@@ -434,8 +434,8 @@ Series (all through the repository's own metrics package; every label from a fix
 
 - [ ] **Step 171** [B] ~55m: V-SUITE and V-GATES with `D=$W TAG=pre-review`; `scripts/test-go-root.sh 2>&1 | tail -6` (the root tests still pass); every fuzz target of this plan 60 s.
 - [ ] **Step 172** [V] ~1m: nothing new red.
-- [ ] **Step 173** [B] ~75m: One fresh reviewer with Appendix D's brief → `$S/cnsa-review.md`. None can be started → `[STUCK]` on the merge, the branch stays green, go to Step 183's hand-off.
-- [ ] **Step 174** [CODE] ~90m: Fix every finding of medium or higher with a test; lows under 15 minutes; the rest listed.
+- [x] **Step 173** [B] ~75m: One fresh reviewer with Appendix D's brief → `$S/cnsa-review.md`. None can be started → `[STUCK]` on the merge, the branch stays green, go to Step 183's hand-off.
+- [x] **Step 174** [CODE] ~90m: Fix every finding of medium or higher with a test; lows under 15 minutes; the rest listed.
 - [ ] **Step 175** [B] ~40m: A second fresh reviewer on the fixes if any was high or critical; at most two rounds; `VERDICT: ready` with nothing medium or higher open, else `[STUCK]`.
 - [ ] **Step 176** [DECIDE] ~1m: (for Phase 12) what the agent does on the hosts. RECOMMENDATION as the table at the top. Rationale: the binaries accept old and new certificates and keys, so deploying them changes the key exchange and the suite at once and breaks nothing; reissuing certificates replaces the CA that Stevie's browser and Grafana bookmark trust and rolls keys some of which wait for a ceremony: his to schedule. Override: none.
 - [ ] **Step 177** [B] ~55m: V-SUITE and V-GATES with `TAG=final`.
@@ -445,7 +445,7 @@ Series (all through the repository's own metrics package; every label from a fix
 - [ ] **Step 181** [V] ~1m: nothing new red; else two fixes, then `git revert -m 1`, `[STUCK]`.
 - [ ] **Step 182** [V]: **PHASE 11 EXIT GATE**: merged; `git worktree remove /home/govan/tmp/wt/cnsa-now && git branch -d feat/cnsa-now`.
 
-**Amendments at execution (2026-12-15, Phase 11).** First review (`$S/cnsa-review.md`): 1 high, 8 medium, 14 low. Fixed with tests: all but R-22 (an exception entry matches by path, so a new classical site in a listed file passes that gate; `check-pq-kex` is the gate for TLS sites). Two runbooks that still make P-256 certificates (`pki/ca-compromise-root-rotation`, `security/tls-cert-rotation`) are on the sealed branch. Found beside R-07 and fixed: `scripts/well/make-tls.sh` and `scripts/gen-haproxy-dev-cert.sh` made P-256 too. Second review (`$S/cnsa-review-2.md`): 2 medium, 10 low, all fixed; two more runbooks (`pki/generate-kingdom-certs`, `pki/rotate-service-cert`) joined the sealed branch.
+**Amendments at execution (2026-12-15, Phase 11).** First review (`$S/cnsa-review.md`): 1 high, 8 medium, 14 low. Fixed with tests: all but R-22 (an exception entry matches by path, so a new classical site in a listed file passes that gate; `check-pq-kex` is the gate for TLS sites). Two runbooks that still make P-256 certificates (`pki/ca-compromise-root-rotation`, `security/tls-cert-rotation`) are on the sealed branch. Found beside R-07 and fixed: `scripts/well/make-tls.sh` and `scripts/gen-haproxy-dev-cert.sh` made P-256 too. Second review (`$S/cnsa-review-2.md`): `VERDICT: not ready`, 2 medium, 10 low; all fixed with tests afterwards (`247b2c433`), which no reviewer has seen. Two more runbooks (`pki/generate-kingdom-certs`, `pki/rotate-service-cert`) joined the sealed branch. **[STUCK] Step 175:** both rounds are used and neither ended in `VERDICT: ready`, so Step 179 waits for Stevie: merge on the fixes and the final verification, or a third look first.
 
 ## PHASE 12: LIVE ON THE HOSTS, AND THE SITTING'S CHECKLIST (Steps 183-198)
 
