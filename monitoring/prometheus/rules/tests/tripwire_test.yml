@@ -148,3 +148,234 @@ tests:
               summary: "The traffic watch on east has written nothing for over a minute"
               description: "systemctl status unheaded-watch-sample on east."
               runbook_url: "wiki/Tripwire.md"
+  # 2026-12-15: west ran out of memory, and Prometheus scraped nothing for 9
+  # minutes. Old counters are old after a gap: nothing fires.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x20 _x36 1x80'
+      - series: 'unheaded_honeypot_connections_total{job="honeypot",host="east",decoy="web"}'
+        values: '2x20 _x36 2x80'
+      - series: 'unheaded_honeypot_auth_attempts_total{job="honeypot",host="east",decoy="ssh",method="password"}'
+        values: '3x20 _x36 3x80'
+      - series: 'unheaded_watch_packets_total{host="east",class="unexpected_in",direction="in"}'
+        values: '7933x20 _x36 7933x80'
+      - series: 'unheaded_watch_mode{host="east",mode="alert"}'
+        values: '1x20 _x36 1x80'
+    alert_rule_test:
+      - eval_time: 14m15s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 14m15s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 14m15s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 14m30s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 14m30s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 14m30s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 19m
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 19m
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 19m
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+  # The same gap, and something did happen in it: it fires when the scrapes
+  # are back, for what rose only, and resolves. A count that fell and is above
+  # 0 (the honeypot restarted in the gap, then was touched) counts as a touch.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x20 _x36 1x80'
+      - series: 'unheaded_honeypot_connections_total{job="honeypot",host="east",decoy="web"}'
+        values: '2x20 _x36 3x80'
+      - series: 'unheaded_honeypot_connections_total{job="honeypot",host="east",decoy="router"}'
+        values: '1x20 _x36 1x80'
+      - series: 'unheaded_honeypot_connections_total{job="honeypot",host="east",decoy="bastion"}'
+        values: '5x20 _x36 1x80'
+      - series: 'unheaded_honeypot_connections_total{job="honeypot",host="east",decoy="ssh"}'
+        values: '5x20 _x36 0x80'
+      - series: 'unheaded_honeypot_auth_attempts_total{job="honeypot",host="east",decoy="ssh",method="password"}'
+        values: '3x20 _x36 4x80'
+      - series: 'unheaded_watch_packets_total{host="east",class="unexpected_in",direction="in"}'
+        values: '7933x20 _x36 7934x80'
+      - series: 'unheaded_watch_mode{host="east",mode="alert"}'
+        values: '1x20 _x36 1x80'
+    alert_rule_test:
+      - eval_time: 14m30s
+        alertname: HoneypotTouched
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, host: east, decoy: web}
+            exp_annotations:
+              summary: "Honeypot on east: decoy web was touched"
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, host: east, decoy: bastion}
+            exp_annotations:
+              summary: "Honeypot on east: decoy bastion was touched"
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 14m30s
+        alertname: HoneypotCredentialTried
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, host: east, decoy: ssh, method: password}
+            exp_annotations:
+              summary: "Honeypot on east: a password login was tried at decoy ssh"
+              description: "Who, the HMAC of what they typed, and whether a persona let its bait in: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 14m30s
+        alertname: EastTrafficUnexpected
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, host: east, class: unexpected_in, direction: in}
+            exp_annotations:
+              summary: "east: traffic nothing allows (unexpected_in)"
+              description: "No peer, profile or open window covers it. Which: journalctl -k -g 'unheaded-watch: ' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 19m
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 19m
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 19m
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+  # One scrape of east fails (2026-12-15 20:41:27Z): the series is stale for a
+  # moment, and two minutes later nothing fires.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x120'
+      - series: 'unheaded_honeypot_connections_total{job="honeypot",host="east",decoy="web"}'
+        values: '2x20 stale 2x80'
+      - series: 'unheaded_watch_packets_total{host="east",class="unexpected_in",direction="in"}'
+        values: '7933x20 stale 7933x80'
+      - series: 'unheaded_watch_mode{host="east",mode="alert"}'
+        values: '1x120'
+    alert_rule_test:
+      - eval_time: 5m30s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 5m30s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 7m15s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 7m15s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 7m30s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 7m30s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+  # A Prometheus without its history: every counter is new to it, and old.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '_x20 1x80'
+      - series: 'unheaded_honeypot_connections_total{job="honeypot",host="east",decoy="web"}'
+        values: '_x20 2x80'
+      - series: 'unheaded_honeypot_auth_attempts_total{job="honeypot",host="east",decoy="ssh",method="password"}'
+        values: '_x20 3x80'
+      - series: 'unheaded_watch_packets_total{host="east",class="unexpected_in",direction="in"}'
+        values: '_x20 7933x80'
+      - series: 'unheaded_watch_mode{host="east",mode="alert"}'
+        values: '_x20 1x80'
+    alert_rule_test:
+      - eval_time: 5m15s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 5m15s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 5m15s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: EastTrafficUnexpected
+        exp_alerts: []

@@ -101,3 +101,154 @@ tests:
       - eval_time: 6m
         alertname: CanaryKeyUsed
         exp_alerts: []
+  # 2026-12-15: 9 minutes without a scrape. Old counters are old after it.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x20 _x36 1x80'
+      - series: 'unheaded_honeypot_bait_taken_total{job="honeypot",host="east",decoy="bastion",bait="root-login"}'
+        values: '1x20 _x36 1x80'
+      - series: 'unheaded_honeypot_bait_read_total{job="honeypot",host="east",decoy="web",bait="env"}'
+        values: '2x20 _x36 2x80'
+      - series: 'unheaded_auth_canary_used_total{host="west",service="kanban-app"}'
+        values: '1x20 _x36 1x80'
+    alert_rule_test:
+      - eval_time: 14m15s
+        alertname: DecoyBaitTaken
+        exp_alerts: []
+      - eval_time: 14m15s
+        alertname: DecoyBaitRead
+        exp_alerts: []
+      - eval_time: 14m15s
+        alertname: CanaryKeyUsed
+        exp_alerts: []
+      - eval_time: 14m30s
+        alertname: DecoyBaitTaken
+        exp_alerts: []
+      - eval_time: 14m30s
+        alertname: DecoyBaitRead
+        exp_alerts: []
+      - eval_time: 14m30s
+        alertname: CanaryKeyUsed
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: DecoyBaitTaken
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: DecoyBaitRead
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: CanaryKeyUsed
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: DecoyBaitTaken
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: DecoyBaitRead
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: CanaryKeyUsed
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: DecoyBaitTaken
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: DecoyBaitRead
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: CanaryKeyUsed
+        exp_alerts: []
+      - eval_time: 19m
+        alertname: DecoyBaitTaken
+        exp_alerts: []
+      - eval_time: 19m
+        alertname: DecoyBaitRead
+        exp_alerts: []
+      - eval_time: 19m
+        alertname: CanaryKeyUsed
+        exp_alerts: []
+  # The same gap, and it happened in the gap: it fires when the scrapes are
+  # back, and resolves.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x20 _x36 1x80'
+      - series: 'unheaded_honeypot_bait_taken_total{job="honeypot",host="east",decoy="bastion",bait="root-login"}'
+        values: '1x20 _x36 2x80'
+      - series: 'unheaded_honeypot_bait_read_total{job="honeypot",host="east",decoy="web",bait="env"}'
+        values: '2x20 _x36 3x80'
+      - series: 'unheaded_auth_canary_used_total{host="west",service="kanban-app"}'
+        values: '1x20 _x36 2x80'
+    alert_rule_test:
+      - eval_time: 14m30s
+        alertname: DecoyBaitTaken
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, host: east, decoy: bastion, bait: root-login}
+            exp_annotations:
+              summary: "Decoy bastion on east: someone logged in with its bait (root-login)"
+              description: "A persona let in the credentials it is baited with; what they type next is logged. journalctl -u unheaded-honeypot@bastion on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 14m30s
+        alertname: DecoyBaitRead
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, host: east, decoy: web, bait: env}
+            exp_annotations:
+              summary: "Decoy web on east: a planted file was read (env)"
+              description: "Someone is going through a decoy's files. If the bait is env, they hold the canary key: watch for CanaryKeyUsed. journalctl -u unheaded-honeypot@web on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 14m30s
+        alertname: CanaryKeyUsed
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, host: west, service: kanban-app}
+            exp_annotations:
+              summary: "The canary key was presented to kanban-app on west"
+              description: "Nobody is ever given that key: whoever presented it took it from a decoy. It was refused like any unknown key. Where from: the auth.canary_used audit line of kanban-app (wiki/Service-Auth.md)."
+              runbook_url: "wiki/Service-Auth.md"
+      - eval_time: 19m
+        alertname: DecoyBaitTaken
+        exp_alerts: []
+      - eval_time: 19m
+        alertname: DecoyBaitRead
+        exp_alerts: []
+      - eval_time: 19m
+        alertname: CanaryKeyUsed
+        exp_alerts: []
+  # The personas and the service restarted in a gap: their counters are 0.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x20 _x36 1x80'
+      - series: 'unheaded_honeypot_bait_taken_total{job="honeypot",host="east",decoy="bastion",bait="root-login"}'
+        values: '1x20 _x36 0x80'
+      - series: 'unheaded_honeypot_bait_read_total{job="honeypot",host="east",decoy="web",bait="env"}'
+        values: '2x20 _x36 0x80'
+      - series: 'unheaded_auth_canary_used_total{host="west",service="kanban-app"}'
+        values: '1x20 _x36 0x80'
+    alert_rule_test:
+      - eval_time: 14m15s
+        alertname: DecoyBaitTaken
+        exp_alerts: []
+      - eval_time: 14m15s
+        alertname: DecoyBaitRead
+        exp_alerts: []
+      - eval_time: 14m15s
+        alertname: CanaryKeyUsed
+        exp_alerts: []
+      - eval_time: 14m30s
+        alertname: DecoyBaitTaken
+        exp_alerts: []
+      - eval_time: 14m30s
+        alertname: DecoyBaitRead
+        exp_alerts: []
+      - eval_time: 14m30s
+        alertname: CanaryKeyUsed
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: DecoyBaitTaken
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: DecoyBaitRead
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: CanaryKeyUsed
+        exp_alerts: []

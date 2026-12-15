@@ -92,6 +92,8 @@ Loaded on west since 2026-12-01 (`monitoring/prometheus/rules/tripwire.yml`, `de
 | CanaryKeyUsed | The canary key was presented to a service ([[Service-Auth]]) | page, mailed at once |
 | HoneypotDown, TrafficWatchStale | A sensor is quiet | ticket, digest |
 
+**After a monitoring gap.** A touch made while Prometheus scraped nothing fires when the scrapes are back: each counter is compared with its last reading, up to 7 days old. An old count alone no longer fires; until 2026-12-15 a gap or one failed scrape of east paged every decoy that had ever been touched.
+
 What each asks of you: read the journal on the host it names. A touch from a known address is a person or a job to find; from an unknown one, treat the sender as compromised. A legitimate new flow becomes a profile or a window. The mail carries no attacker text.
 
 ## Decoy machines (ADR-154)
