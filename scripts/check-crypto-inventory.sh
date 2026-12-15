@@ -52,6 +52,11 @@ done
 tmpd="$(mktemp -d)" || exit 2
 trap 'rm -rf "$tmpd"' EXIT
 go build -o "$tmpd/crypto-inventory" ./cmd/crypto-inventory || exit 2
+# The alert rules are generated from the crypto policy (ADR-160): a threshold
+# changed there and not regenerated fails here.
+"$tmpd/crypto-inventory" rules --check || exit 1
+# What cannot meet the profile says what it waits for (ADR-159 ruling 5).
+"$tmpd/crypto-inventory" exceptions || exit 1
 "$tmpd/crypto-inventory" check --cbom "$CBOM"
 rc=$?
 [[ $rc -eq 0 ]] || exit "$rc"

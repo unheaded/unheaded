@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Once a day: the TLS links the services counted (VictoriaMetrics on
+# loopback) against the repository's crypto inventory (ADR-160, S-CNSA-NOW
+# Phase 9). Writes unheaded_crypto_inventory_drift for huginn; the journal
+# says which link. When it cannot tell it writes nothing and fails.
+# Install with the inventory of the build that is deployed, again at every
+# deployment (users first: deploy/sysusers.d/unheaded.conf):
+#   sudo install -m 0755 bin/release/crypto-inventory /usr/local/bin/
+#   sudo install -D -m 0644 compliance/crypto/cbom.cdx.json /usr/local/share/unheaded/cbom.cdx.json
+#   sudo setfacl -m u:unheaded-crypto-reconcile:rwx /var/lib/unheaded/textfile
+#   sudo cp deploy/systemd/unheaded-crypto-reconcile.{service,timer} /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now unheaded-crypto-reconcile.timer
+
+[Unit]
+Description=Live TLS links against the crypto inventory, once a day (ADR-160)
+Documentation=https://github.com/unheaded/unheaded/blob/develop/wiki/Crypto-Policy.md
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/crypto-inventory reconcile --cbom /usr/local/share/unheaded/cbom.cdx.json --prom http://127.0.0.1:8428 --out /var/lib/unheaded/textfile/crypto_inventory.prom
+# 1 is drift: CryptoInventoryDrift says so from the file. 2 is "could not
+# tell" and fails the unit.
+SuccessExitStatus=1
+TimeoutStartSec=60s
+MemoryMax=128M
+Environment=GOMEMLIMIT=96MiB
+CPUQuota=20%
+TasksMax=32
+
+User=unheaded-crypto-reconcile
+Group=unheaded-crypto-reconcile
+UMask=0022
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/unheaded/textfile
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @reboot @module @swap
+SystemCallErrorNumber=EPERM

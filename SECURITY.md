@@ -152,16 +152,21 @@ Unheaded services implement the following security headers:
 Decisions and their reasons: [ADR-105](docs/adr/ADR-105-pq-hybrid-key-exchange-and-crypto-inventory.md).
 Operator guide: [Post-Quantum Key Exchange](wiki/Post-Quantum-Key-Exchange.md).
 
-**Key exchange: hybrid post-quantum on first-party TLS.** Every TLS server
-and first-party mTLS client we build runs TLS 1.3 and negotiates
-`X25519MLKEM768` (ML-KEM-768, FIPS 203, combined with X25519), so a session
-recorded today stays confidential if either half holds. Two profiles in
-`pkg/tls/pq.go`:
+**Key exchange: post-quantum on first-party TLS.** Every TLS server and
+client we build runs TLS 1.3, and a client with no ML-KEM is refused, so a
+session recorded today stays confidential. One crypto policy
+([wiki/Crypto-Policy.md](wiki/Crypto-Policy.md)) says what each class of link
+may use; the floor is in code and a host's file can only remove from it:
 
 | Profile | Groups | Used where | A classical-only peer |
 |---|---|---|---|
-| Strict | `X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024` only | both ends are ours: Wotan gRPC and wotan-client, `pkg/transport/mtls` | handshake fails |
-| Preferred | Go's default (hybrids first, classical fallback) | servers third-party clients reach: Wotan HTTP and `/metrics`, the dashboard, load-balancer frontends | gets X25519 |
+| Strict | `SecP384r1MLKEM1024`, `MLKEM1024` | both ends are ours: Wotan gRPC and wotan-client, `pkg/transport/mtls`, every first-party client | handshake fails |
+| Browser | the two above, and `X25519MLKEM768` | listeners browsers and third-party tools reach: every HTTP listener | handshake fails |
+| Outbound | Go's default, hybrids first | other people's servers | their server chooses; counted |
+
+AES-256 comes first on TLS 1.3, and a Strict link refuses any other suite.
+Every handshake, refusal and certificate end is a metric with the policy's
+verdict, and alert rules are generated from the policy's thresholds.
 
 No first-party Rust code serves TLS. The one Rust TLS server, zhend's QUIC
 (rustls on the `aws-lc-rs` provider, never spawned), was archived on 2026-11-21
@@ -174,11 +179,13 @@ servers choose, and a modern one negotiates the hybrid. The load balancer's
 `min_version`/`max_version: "1.2"` remain explicit operator opt-ins.
 Handshake tests on every first-party surface assert the negotiated group.
 
-**Signatures.** ML-DSA-65 (FIPS 204) signs Wotan `config.*` and `drift.*`
-topic messages (per-prefix keys, verified by Wotan and re-verifiable by
-subscribers), Gungnir configuration seals, and Yggdrasil evidence packs
-(non-expiring evidence seals plus a signed chain of custody,
-`yggdrasil-evidence verify`).
+**Signatures.** ML-DSA (FIPS 204), on Go's standard library, signs Wotan's
+`config.*`, `drift.*` and other signed topics (per-prefix keys, verified by
+Wotan and re-verifiable by subscribers), Gungnir configuration seals, and
+Yggdrasil evidence packs (evidence seals plus a signed chain of custody,
+`yggdrasil-evidence verify`). New keys are ML-DSA-87; ML-DSA-65 keys and
+signatures are accepted until the policy's `accept_mldsa65_until`
+(2027-06-30).
 
 **Inventory and gates.** `compliance/crypto/cbom.cdx.json` is a CycloneDX 1.6
 cryptographic bill of materials of every TLS, SSH, WireGuard, Postgres and
@@ -187,7 +194,9 @@ signature site, regenerated with
 `scripts/check-crypto-inventory.sh` fails when it is stale and
 `scripts/check-pq-kex.sh` fails on any new classical-only key-exchange
 configuration (a shrink-only baseline holds today's exceptions); both run in
-CI and are proven able to fail by the meta-gate.
+CI and are proven able to fail by the meta-gate. What cannot meet the policy's
+profile is listed in `compliance/crypto/exceptions.yaml` with its best setting
+today and what it waits for; a site that is neither fixed nor listed fails.
 
 **Still classical, on purpose or until a decision:**
 - The Well (PostgreSQL 16) negotiates P-256 only, until it moves to
@@ -196,17 +205,20 @@ CI and are proven able to fail by the meta-gate.
   key exchange; making it hybrid-only is a lockout-relevant owner decision.
 - WireGuard is X25519 plus a pre-shared key; the PSK is the post-quantum
   part and is only as strong as its secrecy and rotation.
-- Certificates and handshake signatures (ECDSA, RSA, Ed25519): not exposed to
-  harvest-now-decrypt-later; PQ certificates wait for the ecosystem.
+- Certificates a browser sees (ECDSA P-384), service and user tokens (Ed25519),
+  security keys: not exposed to harvest-now-decrypt-later. Links between our own
+  binaries can use ML-DSA-87 certificates.
 - Links that run without TLS today (Wotan inside the compose stack, the edge
   in development) are plaintext, not merely classical; turning TLS on makes
   them hybrid with no further change.
 
-**Not claimed:** CNSA 2.0 (it requires ML-KEM-1024 and ML-DSA-87; we use
-ML-KEM-768 and ML-DSA-65).
+**CNSA 2.0.** First-party links use its algorithms and sizes; the exceptions
+are in `compliance/crypto/exceptions.yaml`. This is a statement about our code,
+not a validation or an approval: no module here is FIPS 140-3 validated.
 
-Other primitives: TLS 1.3 cipher suites (AES-GCM, ChaCha20-Poly1305), X.509
-certificates validated against configured roots, SHA-256 or stronger.
+Other primitives: X.509 certificates validated against configured roots;
+SHA-384 for new digests inside a signature or a key derivation, SHA-256 where a
+format fixes it.
 
 ## Threat documentation
 

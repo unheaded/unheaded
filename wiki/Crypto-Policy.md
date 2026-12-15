@@ -185,9 +185,27 @@ The host's own crypto, from `unheaded-crypto-facts` (a root timer, every 15 minu
 - A certificate from before ADR-159 (ECDSA P-256) reads `below_policy` until it is reissued. It still works.
 - Not counted: clients on Go's default transport that reach nothing but loopback, the PostgreSQL driver, SSH, and anything that is not one of our Go binaries. Layer B of ADR-160 is for those.
 
+## Alerts
+
+`monitoring/prometheus/rules/crypto.yml` is generated from this policy: `go run ./cmd/crypto-inventory rules` after a change to a threshold or to the `https` jobs of `config/victoria/scrape.yml` (`scripts/check-crypto-inventory.sh` fails until then). A host whose own policy file has other thresholds than the repository's needs its rules generated from that file. None is mailed at once; they reach the daily digest, except the two marked information.
+
+| Alert | It means | What to do |
+|---|---|---|
+| `CryptoBelowPolicy` | a TLS link was made with something the policy does not allow and no exception covers | the labels say what. `cert_alg="ECDSA-P256"`: the certificate is from before ADR-159, reissue it. Otherwise an old binary or a wrong setting. While a change is under way, add a dated exception |
+| `CryptoDowngradeRefused` | a strict link refused a peer | find the address in the service's log ("TLS handshake refused by the crypto policy"). Ours: an old binary. Not ours: somebody tried |
+| `CryptoSuiteReorderLost` | a Go release undid the AES-256 order | build with the previous toolchain; see "AES-256 on Go" |
+| `CertExpiring`, `CertExpiringUrgent`, `CertExpired` | a certificate, loaded by a process or on disk, is inside `cert_expiring_warn` or `cert_expiring_urgent`, or past its end | `sudo unheaded-crypto-facts --list` names the file; reissue with `cert-gen` or `scripts/gen-dev-certs.sh` |
+| `KeyOverAge` | a key or pre-shared key is older than `key_max_age` | a signing key: "Rolling a signing key" above. A service key: `unheaded-keygen -rotate`. WireGuard's: `scripts/wireguard/rotate-psk.sh` |
+| `KeyFileExposed` | a private key file is readable or writable by others | treat it as read: replace the key |
+| `CryptoTelemetryAbsent` | a service scraped over TLS reports no crypto series for 30 minutes | it is down, built before ADR-160, or its observer is gone |
+| `CryptoFactsStale` | a host's crypto facts are over 45 minutes old, or a source failed | `journalctl -u unheaded-crypto-facts` |
+| `CryptoInventoryDrift` | the links that run are not the ones the inventory describes | `crypto-inventory reconcile` lists them: an old build is running, or the inventory misses a link |
+| `SSHClassicalOffered` (information) | sshd offers a key exchange without a post-quantum part | drop it when every client can do better |
+| `CryptoOutboundClassical` (information) | part of a service's links to other people's servers had no hybrid | nothing: their server chose |
+
 ## Where the profile cannot be met yet
 
-ADR-159 ruling 5: build what a tool allows now; elsewhere use the best the tool has, with a note saying what to move to. The list of those places, each with its reason and its note, is the sprint's exception list (to come with S-CNSA-NOW Phase 10).
+ADR-159 ruling 5: build what a tool allows now; elsewhere use the best the tool has, with a note saying what to move to. The list of those places, each with its best setting today, the reason and what it waits for, is `compliance/crypto/exceptions.yaml`. `go run ./cmd/crypto-inventory exceptions` (in `scripts/check-crypto-inventory.sh`) fails when a row of the inventory is below the profile and no entry covers it, when an entry covers nothing any more, and when nobody has looked at an entry for 180 days.
 
 ---
 

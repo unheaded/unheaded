@@ -4,7 +4,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 -->
 # ADR-160: Crypto observability: every handshake, certificate and key is measured, logged and alerted on against one policy
 
-**Status:** Proposed (pitch, parked under ADR-112). One ruling recorded 2026-12-10; nothing is built.
+**Status:** Proposed (pitch, parked under ADR-112). One ruling recorded 2026-12-10; layer A is built (2026-12-15, "Built"), layer B is not.
 
 *2026-12-14: S-CNSA-NOW builds the part tools allow now (ADR-159 ruling 5: layer A); status stays Proposed until Stevie accepts.*
 
@@ -116,6 +116,23 @@ One Grafana board, and one tile on the dashboard: links inside policy, links out
 3. Generated alert rules, the board, the controls.
 4. Reconciliation.
 5. Layer B.
+
+## Built (S-CNSA-NOW, 2026-12-15): layer A
+
+On `develop` once the sprint's branch is merged; on a host only after its
+Phase 12. The series, labels and alerts: `wiki/Crypto-Policy.md`.
+
+- `pkg/tls` counts every handshake with the policy's verdict, every refusal, and
+  when each loaded certificate ends; `pkg/crypto/mlsig` counts every signature by
+  purpose, and the age of signing keys. Profiles install it, so no service opts in.
+- `unheaded-crypto-facts`, a root oneshot every 15 minutes, reports certificates
+  and keys on disk, sshd and WireGuard; huginn reports PostgreSQL's.
+- The alert rules are generated from the policy's thresholds. All go to the daily
+  digest; none is mailed at once (question 1 is open).
+- `crypto-inventory reconcile` compares what ran in the last day with the
+  inventory.
+
+Layer B and its questions stay as they are. Nothing of it is built.
 
 ## Open questions
 

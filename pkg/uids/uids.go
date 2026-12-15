@@ -90,6 +90,11 @@ const (
 	// ModuleGuard reads listening sockets and reports a module listener on a
 	// public address (ADR-149): unheaded-module-guard.service.
 	ModuleGuard = 16717
+	// CryptoReconcile compares the TLS links the services counted with the
+	// crypto inventory once a day (ADR-160), a host timer only:
+	// deploy/systemd/unheaded-crypto-reconcile.service, account
+	// unheaded-crypto-reconcile. It writes only its textfile.
+	CryptoReconcile = 16718
 )
 
 // Kingdom services tier (16720-16759). These are Unheaded's own Go binaries
@@ -336,6 +341,7 @@ var Registry = map[string]int{
 	"ioc-audit":         IOCAudit,
 	"modules":           Modules,
 	"module-guard":      ModuleGuard,
+	"crypto-reconcile":  CryptoReconcile,
 	"postgres":          Postgres,
 }
 

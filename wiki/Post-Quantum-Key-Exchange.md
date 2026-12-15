@@ -103,9 +103,9 @@ ssh -vv east true 2>&1 | grep 'kex: algorithm'           # mlkem768x25519-sha256
 | Internal links (Wotan and the 8 other first-party compose services) | compose: TLS 1.3 Strict hybrid with the dev CA (`scripts/gen-dev-certs.sh`; S-IRON-GATE Phase 8; live on west, checked 2026-12-11: Wotan's 18001 refuses an X25519-only client, 18000 and the dashboard's 20000 negotiate `X25519MLKEM768`); hosts: units ready, certificates wait on a host window (E3). The dev edge (Traefik `web`) is still plaintext | FND-017 |
 | Certificates and handshake signatures on browser-facing listeners (ECDSA P-384) | not exposed to harvest-now-decrypt-later; links between the Kingdom's own binaries can use ML-DSA-87 certificates since S-CNSA-NOW Phase 4 (built; hosts still run P-256 until reissued). Bump: ML-DSA certificates when browsers verify them | ADR-105, ADR-159 |
 
-ADR-159 (Proposed) raises the target to the CNSA 2.0 sizes; S-CNSA-NOW builds what tools allow today.
+ADR-159 (Proposed) raises the target to the CNSA 2.0 sizes; S-CNSA-NOW built what tools allow today. What cannot meet it, the best it can do, and what it waits for: `compliance/crypto/exceptions.yaml`.
 
-CNSA 2.0 is not claimed: key exchange between the Kingdom's own binaries is ML-KEM-1024 since S-CNSA-NOW Phase 2 (built, not yet deployed); browsers still get ML-KEM-768, the suite and the signatures follow in the same sprint, and what no tool allows yet is listed there.
+First-party links use the CNSA 2.0 algorithms and sizes; the exceptions are listed in `compliance/crypto/exceptions.yaml`. (Proposed wording, ADR-159 question 8, Stevie's to settle. It is a statement about the code: never "compliant" or "approved", and no module here is FIPS 140-3 validated. A host has it once it runs these builds and its certificates are reissued.)
 
 ## Compliance
 

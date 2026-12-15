@@ -104,6 +104,9 @@ type Asset struct {
 	CNSA2Partial bool
 	Detail       string
 	Rules        []string // lint rule names this site violates
+	// BumpTo and Watch are the exception list's answer for a row below the
+	// profile (exceptions.go).
+	BumpTo, Watch string
 
 	// Facts the lint reads; not serialized beyond Version/Detail.
 	Floor   string // TLS floor label ("1.2", "1.3", dyn); "" = not a floor site
@@ -220,6 +223,9 @@ func (a Asset) component() Component {
 	}
 	if a.Detail != "" {
 		props = append(props, Property{propDetail, a.Detail})
+	}
+	if a.BumpTo != "" {
+		props = append(props, Property{propBumpTo, a.BumpTo}, Property{propWatch, a.Watch})
 	}
 	if len(a.Groups) > 0 {
 		props = append(props, Property{propGroups, strings.Join(a.Groups, ",")})

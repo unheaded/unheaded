@@ -9,6 +9,8 @@ Copyright (c) 2024-2026 Stevie Bellis.
 >
 > **2026-11-21 (decision pack 2026-11-18, row 36; ADR-152):** zhend's QUIC server was archived in `unheaded-zhend-subsystems` with its handshake tests, so H7 and the `crates/zhend` half of decision 3 are history too. No first-party Rust code serves TLS; the Rust provider decision stands for the next one that does. The inventory lost four entries (109 to 105) and the `not-spawned` link state, which only those rows used.
 
+> **2026-12-15 (ADR-159, S-CNSA-NOW):** decisions 1 (the Strict and Preferred profiles) and 11 (CNSA 2.0 not claimed) are amended by what was built: Strict is ML-KEM-1024 only, Preferred became Browser and refuses a classical-only client, new signing keys are ML-DSA-87. The inventory, its gates and the evidence seals stand.
+
 **Status:** Accepted (Stevie, 2026-11-03, decision pack DP-603). Previously: Proposed (Stevie to accept).
 **Date:** 2026-10-23
 **Sprint:** S-QUANTUM-ARMOR (`docs/battle-plans/S-QUANTUM-ARMOR-battle-plan.md`).
