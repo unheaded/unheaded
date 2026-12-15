@@ -124,9 +124,12 @@ HEALTH_ENDPOINTS=(
 # everything else so Phase 0 can silence warm-up alerts in its Alertmanager;
 # started after the main stack, the warm-up would page (alert mail sends).
 MON_COMPOSE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/monitoring/docker-compose.yml"
+# As for the main stack: an explicit -f does not load the host's override.
+MON_ARGS=(-f "$MON_COMPOSE")
+[[ ! -f "${MON_COMPOSE%.yml}.override.yml" ]] || MON_ARGS+=(-f "${MON_COMPOSE%.yml}.override.yml")
 if [[ "$NATIVE_ONLY" != "true" && -f "$MON_COMPOSE" ]] && command -v docker &>/dev/null; then
     log_info "Phase 0a: Starting the monitoring stack..."
-    run docker compose -f "$MON_COMPOSE" up -d 2>&1 | grep -E "Started|Running|Created|dry-run" | while read -r line; do
+    run docker compose "${MON_ARGS[@]}" up -d 2>&1 | grep -E "Started|Running|Created|dry-run" | while read -r line; do
         log_info "  $line"
     done || true
     if [[ "$DRY_RUN" != "true" ]]; then
