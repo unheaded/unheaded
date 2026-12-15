@@ -648,6 +648,9 @@ func TestMetricsFor_LabelsByPatternNotRawPath(t *testing.T) {
 	for _, p := range []string{"/api/v1/topics/zz-card-a/publish", "/api/v1/topics/zz-card-b/publish", "/zz-card-nowhere"} {
 		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, p, nil))
 	}
+	// A CONNECT that would be redirected has its own path as the pattern.
+	mux.HandleFunc("/api/v1/tree/{id}/", func(w http.ResponseWriter, r *http.Request) {})
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodConnect, "/api/v1/tree/zz-card-c", nil))
 	// The method is the caller's word too.
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("ZZ-CARD-VERB", "/api/v1/topics/x/publish", nil))
 	rec := httptest.NewRecorder()

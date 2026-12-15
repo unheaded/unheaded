@@ -548,6 +548,12 @@ func ParseGroupPatch(raw []byte) (GroupPatch, error) {
 			}
 		case strings.EqualFold(path, "displayName") && o.Op != "remove":
 			// The provider's own name for it, as in an object.
+		case (strings.EqualFold(path, "externalId") || strings.EqualFold(path, "id")) && o.Op != "remove":
+			id, err := stringValue(o.Value, maxField)
+			if err != nil {
+				return GroupPatch{}, err
+			}
+			p.Named = append(p.Named, *id)
 		case strings.EqualFold(path, "members"):
 			ms, err := membersValue(o.Value)
 			if err != nil && !(o.Op == "remove" && len(o.Value) == 0) {

@@ -143,9 +143,7 @@ func MuxRoute(h http.Handler) func(*http.Request) string {
 	mux, ok := h.(*http.ServeMux)
 	return func(r *http.Request) string {
 		if ok {
-			if _, pattern := mux.Handler(r); pattern != "" {
-				return pattern
-			}
+			return httputil.RouteLabel(mux, r)
 		}
 		return "unmatched"
 	}
@@ -178,7 +176,7 @@ func metricsHandler(route func(*http.Request) string, next http.Handler) http.Ha
 		m := metrics.Get()
 		if m != nil {
 			// The caller's method is any word it likes: a fixed set, or each
-			// is thirty series kept for ever.
+			// is some forty series kept for ever.
 			method, path := httputil.BoundedMethod(r.Method), route(r)
 			m.RecordHTTPRequest(method, path, wrapped.statusCode, duration)
 			m.HTTPRequestSize.WithLabelValues(method, path).Observe(float64(r.ContentLength))

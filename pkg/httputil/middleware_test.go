@@ -9,9 +9,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -156,6 +158,43 @@ func TestInstrument_BoundsAttackerControlledLabels(t *testing.T) {
 	}
 	if strings.Contains(out, "random") || strings.Contains(out, "BREW") {
 		t.Fatalf("attacker-controlled value leaked into a label:\n%s", out)
+	}
+}
+
+// ServeMux.Handler gives a CONNECT's own path back as the pattern when it
+// would redirect /tree to /tree/: each made-up name was twenty series, on a
+// real connection and before any token.
+func TestInstrument_ConnectMintsNoSeries(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/scim/v2/{provider}/{rest...}", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) })
+	mux.HandleFunc("/tree/", func(http.ResponseWriter, *http.Request) {})
+	srv := httptest.NewServer(NewServiceMetrics("t_connect").Instrument(mux, mux))
+	defer srv.Close()
+	for i := range 20 {
+		for _, target := range []string{"/scim/v2/random", "/tree", "/tree/random", "random.example:"} {
+			c, err := net.Dial("tcp", srv.Listener.Addr().String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if target != "/tree" {
+				target += strconv.Itoa(i)
+			}
+			fmt.Fprintf(c, "CONNECT %s HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n", target)
+			_, _ = io.Copy(io.Discard, c)
+			_ = c.Close()
+		}
+	}
+	n := 0
+	for line := range strings.SplitSeq(scrapeService(t, "t_connect"), "\n") {
+		if strings.HasPrefix(line, "unheaded_http_requests_total{") && strings.Contains(line, `service="t_connect"`) {
+			n++
+			if !strings.Contains(line, `method="OTHER",path="unmatched"`) {
+				t.Errorf("a label of the caller's: %s", line)
+			}
+		}
+	}
+	if n == 0 || n > 4 {
+		t.Errorf("%d request series for CONNECT; none means this test shows nothing", n)
 	}
 }
 

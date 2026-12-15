@@ -700,8 +700,12 @@ func (s *issuer) scimMembers(ctx context.Context, w http.ResponseWriter, c *scim
 // several: a member whose role changes has an event of their own.
 func (c *scimCall) about(users []identity.User) {
 	c.sub = ""
-	if len(users) == 1 {
-		c.sub = users[0].Subject
+	for _, u := range users {
+		if c.sub != "" && c.sub != u.Subject {
+			c.sub = ""
+			return
+		}
+		c.sub = u.Subject
 	}
 }
 

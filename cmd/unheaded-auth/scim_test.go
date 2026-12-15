@@ -541,6 +541,15 @@ func TestSCIMGroupAsAuthentikSyncsIt(t *testing.T) {
 	if g := r.do(t, "GET", "/Groups/g-ops/", r.token, ""); g.status != http.StatusOK {
 		t.Errorf("a slash at the end = %d", g.status)
 	}
+	byPath := func(id string) string {
+		return patchGroupHead + `{"op":"replace","path":"externalId","value":"` + id + `"}]}`
+	}
+	if p := r.do(t, "PATCH", "/Groups/g-ops", r.token, byPath("g-ops")); p.status != http.StatusNoContent {
+		t.Errorf("its own externalId by path = %d %s", p.status, p.raw)
+	}
+	if p := r.do(t, "PATCH", "/Groups/g-ops", r.token, byPath("g-admins")); p.status != http.StatusBadRequest {
+		t.Errorf("another externalId by path = %d", p.status)
+	}
 	if p := r.do(t, "PATCH", "/Groups/g-ops", r.token, sync("g-admins")); p.status != http.StatusBadRequest || p.body["scimType"] != "mutability" {
 		t.Fatalf("another externalId = %d %s", p.status, p.raw)
 	}
@@ -617,6 +626,7 @@ func TestSCIMOperationsAreAFixedSet(t *testing.T) {
 		r.doNow(t, "GET", "/made-up-"+n, "no-token", "")
 		r.doNow(t, "VERB"+n, "/Users", "no-token", "")
 		r.doNow(t, "GET", "/made-up-"+n, r.token, "")
+		r.doNow(t, "CONNECT", "/made-up-"+n, "no-token", "")
 		ops[scimOp("VERB"+n, "made-up-"+n)] = true
 	}
 	if len(ops) != 1 || !ops["OTHER other"] {
@@ -638,7 +648,7 @@ func TestSCIMOperationsAreAFixedSet(t *testing.T) {
 func TestSCIMGroupEventSubject(t *testing.T) {
 	a, b := identity.User{Subject: "a"}, identity.User{Subject: "b"}
 	c := &scimCall{sub: "left over"}
-	for want, users := range map[string][]identity.User{"a": {a}, "": {a, b}} {
+	for want, users := range map[string][]identity.User{"a": {a, a}, "b": {b}, "": {a, b}} {
 		if c.about(users); c.sub != want {
 			t.Errorf("%d users: %q", len(users), c.sub)
 		}
