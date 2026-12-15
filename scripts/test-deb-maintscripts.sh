@@ -239,7 +239,15 @@ for svc in "${DEB_SERVICES[@]}"; do
 	grep -q "^ExecStart=-\{0,1\}/usr/local/bin/$svc\( \|$\)" "$unit" || bad="$bad $svc:unit-runs-another-binary"
 	for u in $(deb_extra_units "$svc"); do [[ -f "$REPO_ROOT/deploy/systemd/$u" ]] || bad="$bad $svc:no-$u"; done
 	user="$(sed -n 's/^User=//p' "$unit")"
-	awk -v u="$user" '$1 == "u" && $2 == u { f = 1 } END { exit !f }' "$REPO_ROOT/deploy/sysusers.d/unheaded.conf" || bad="$bad $svc:no-sysusers-line"
+	if [[ -z "$user" ]]; then
+		deb_runs_as_root "$svc" || bad="$bad $svc:runs-as-root"
+	else
+		awk -v u="$user" '$1 == "u" && $2 == u { f = 1 } END { exit !f }' "$REPO_ROOT/deploy/sysusers.d/unheaded.conf" || bad="$bad $svc:no-sysusers-line"
+	fi
+	# A file of the build it reads is in the repository and in its unit.
+	read -r src name <<<"$(deb_data_files "$svc")"
+	[[ -z "$src" ]] || { [[ -f "$REPO_ROOT/$src" ]] && grep -q "^ExecStart=.* /usr/local/share/unheaded/$name\( \|\$\)" "$unit"; } || bad="$bad $svc:data-file"
+	[[ -n "$src" ]] || ! grep -q '^ExecStart=.*/usr/local/share/unheaded/' "$unit" || bad="$bad $svc:data-file-not-packaged"
 	[[ -n "$(deb_description "$unit")" ]] || bad="$bad $svc:no-description"
 	# The key postinst creates is the one the unit reads.
 	keyf="$(sed -n 's|^Environment=AUTH_KEY_FILE=/etc/unheaded/keys/\(.*\)\.key$|\1|p' "$unit")"

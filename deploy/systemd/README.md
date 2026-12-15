@@ -366,6 +366,8 @@ when it already starts with `unheaded-`:
 | `unheaded-baseline` | `unheaded-baseline.service` + `.timer` + `.path` |
 | `unheaded-aide` | `unheaded-aide-check.service` + `.timer` (the timer is enabled by the `aide-install` fix, never by the package) |
 | `unheaded-well-retention` | `unheaded-well-retention.service` + `.timer` |
+| `unheaded-crypto-facts` | `unheaded-crypto-facts.service` + `.timer` (runs as root, no account) |
+| `unheaded-crypto-inventory` | `unheaded-crypto-reconcile.service` + `.timer`, with the inventory of that build in `/opt/unheaded/share/cbom.cdx.json` |
 | `unheaded-syslog-relay` | `unheaded-syslog-relay.service` + `.socket` (binds 514, socket activation), with `/etc/unheaded/log-sources.yaml` as a conffile |
 | `unheaded-<svc>` (wotan, akira, timeguru, auth, sword, chaos-controller, anomaly, kev-poller, zhen-ui-front) | `unheaded-<svc>.service` |
 | `unheaded-keygen` | none: the key tool every key-holding package depends on |

@@ -57,7 +57,7 @@ func encryptors(t testing.TB) map[string]Encryptor {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := map[string]Encryptor{"simple": simple, "password": pw, "password-salt": pws}
+	out := map[string]Encryptor{"simple": simple, "kdf": pw, "kdf-salted": pws}
 	for name, p := range map[string]KEKProvider{"envelope-local": local, "envelope-derived": derived} {
 		e, err := NewEnvelopeEncryptor(EnvelopeConfig{KEKProvider: p})
 		if err != nil {

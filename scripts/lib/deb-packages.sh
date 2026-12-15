@@ -27,6 +27,7 @@ DEB_SERVICES=(
 	unheaded-auth heimdall-daemon sword chaos-controller anomaly kev-poller
 	trace-collector-go unheaded-baseline huginn zhen-agentd well-retention
 	syslog-relay zhen-ui-front wiki-server unheaded-aide tyrin osv-poller
+	unheaded-crypto-facts crypto-inventory
 )
 
 # Packages with no unit of their own (deb_control writes their stanzas).
@@ -46,7 +47,8 @@ deb_unit_for() {
 	case "$1" in
 	dashboard-backend) echo unheaded-dashboard.service ;;
 	kanban-app) echo unheaded-kanban.service ;;
-	unheaded-daemon | unheaded-auth | unheaded-baseline) echo "$1.service" ;;
+	unheaded-daemon | unheaded-auth | unheaded-baseline | unheaded-crypto-facts) echo "$1.service" ;;
+	crypto-inventory) echo unheaded-crypto-reconcile.service ;;
 	heimdall-daemon) echo unheaded-heimdall.service ;;
 	unheaded-aide) echo unheaded-aide-check.service ;;
 	trace-collector-go) echo unheaded-trace-collector.service ;;
@@ -64,8 +66,26 @@ deb_extra_units() {
 	unheaded-aide) echo unheaded-aide-check.timer ;;
 	well-retention) echo unheaded-well-retention.timer ;;
 	osv-poller) echo unheaded-osv-poller.timer ;;
+	unheaded-crypto-facts) echo unheaded-crypto-facts.timer ;;
+	crypto-inventory) echo unheaded-crypto-reconcile.timer ;;
 	tyrin) echo unheaded-tyrin-enrich.service unheaded-tyrin-enrich.timer ;;
 	syslog-relay) echo unheaded-syslog-relay.socket ;;
+	esac
+}
+
+# deb_runs_as_root BINARY: true for the packaged units that run as root, and so
+# have no account to create; each says why in its unit. Any other unit without
+# a User= does not build.
+deb_runs_as_root() {
+	[ "$1" = unheaded-crypto-facts ]
+}
+
+# deb_data_files BINARY: "SOURCE NAME" for a file of this build the binary
+# reads: installed as /opt/unheaded/share/NAME, where the unit's
+# /usr/local/share/unheaded/NAME then points.
+deb_data_files() {
+	case "$1" in
+	crypto-inventory) echo compliance/crypto/cbom.cdx.json cbom.cdx.json ;;
 	esac
 }
 
@@ -99,12 +119,13 @@ deb_objects() {
 # a TLS certificate and no service key, the app behind it does the login;
 # wiki-server verifies tokens and sessions and mints none; unheaded-aide
 # runs aide and talks to no service; osv-poller reaches OSV's public bucket
-# and no Kingdom service).
+# and no Kingdom service; unheaded-crypto-facts writes a file;
+# crypto-inventory asks VictoriaMetrics on loopback, which takes no token).
 deb_identity_for() {
 	case "$1" in
 	heimdall-daemon) echo heimdall ;;
 	trace-collector-go) echo trace-collector ;;
-	huginn | well-retention | syslog-relay | zhen-ui-front | wiki-server | unheaded-aide | osv-poller) ;;
+	huginn | well-retention | syslog-relay | zhen-ui-front | wiki-server | unheaded-aide | osv-poller | unheaded-crypto-facts | crypto-inventory) ;;
 	*) echo "$1" ;;
 	esac
 }

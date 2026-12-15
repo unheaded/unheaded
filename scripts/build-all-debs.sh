@@ -164,18 +164,25 @@ for svc in "${DEB_SERVICES[@]}"; do
             "$P/$DEB_OBJECT_DIR/$object"
     done
 
+    read -r DATA_SRC DATA_NAME <<<"$(deb_data_files "$svc")"
+    [[ -z "$DATA_SRC" ]] || install -D -m 0644 "$PROJECT_ROOT/$DATA_SRC" "$P/opt/unheaded/share/$DATA_NAME"
+
     # The repo's units (own account, sandbox) under their repo names, binary
     # path moved to where the package puts it.
     EXTRA=()
     read -r -a EXTRA <<<"$(deb_extra_units "$svc")"
     for u in "$UNIT" "${EXTRA[@]}"; do
-        sed 's|/usr/local/bin/|/opt/unheaded/bin/|g' "$PROJECT_ROOT/deploy/systemd/$u" >"$P/etc/systemd/system/$u"
+        sed 's|/usr/local/bin/|/opt/unheaded/bin/|g; s|/usr/local/share/unheaded/|/opt/unheaded/share/|g' "$PROJECT_ROOT/deploy/systemd/$u" >"$P/etc/systemd/system/$u"
     done
 
     # The service's own nologin account (one line of deploy/sysusers.d/unheaded.conf).
     SVC_USER="$(sed -n 's/^User=//p' "$UNIT_SRC")"
-    awk -v u="$SVC_USER" '$1 == "u" && $2 == u' "$PROJECT_ROOT/deploy/sysusers.d/unheaded.conf" \
-        >"$P/usr/lib/sysusers.d/${PKG_NAME}.conf"
+    if [[ -z "$SVC_USER" ]] && deb_runs_as_root "$svc"; then
+        echo "# $UNIT runs as root (it says why): no account." >"$P/usr/lib/sysusers.d/${PKG_NAME}.conf"
+    else
+        awk -v u="$SVC_USER" '$1 == "u" && $2 == u' "$PROJECT_ROOT/deploy/sysusers.d/unheaded.conf" \
+            >"$P/usr/lib/sysusers.d/${PKG_NAME}.conf"
+    fi
     [[ -s "$P/usr/lib/sysusers.d/${PKG_NAME}.conf" ]] || { echo "  FAIL: $svc: User=$SVC_USER not in deploy/sysusers.d/unheaded.conf" >&2; exit 1; }
 
     EXTRA_FIELDS=""

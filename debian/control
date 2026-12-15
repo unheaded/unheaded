@@ -161,3 +161,15 @@ Architecture: amd64
 Depends: libc6
 Description: Unheaded OSV poller: advisory dumps for the Kingdom's ecosystems
  Binary osv-poller, unit unheaded-osv-poller.service.
+
+Package: unheaded-crypto-facts
+Architecture: amd64
+Depends: libc6
+Description: Crypto facts of this host for huginn's textfile directory (ADR-160)
+ Binary unheaded-crypto-facts, unit unheaded-crypto-facts.service.
+
+Package: unheaded-crypto-inventory
+Architecture: amd64
+Depends: libc6
+Description: Live TLS links against the crypto inventory, once a day (ADR-160)
+ Binary crypto-inventory, unit unheaded-crypto-reconcile.service.
