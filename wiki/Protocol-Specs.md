@@ -85,7 +85,7 @@ Wotan is the Kingdom's nervous system -- a triple-role message bus providing rin
 
 - **gRPC** on `:18001` (`services/wotan/proto/topic.proto`: `TopicStream` with `StreamTopics`, `PublishTopic`, `TopicPing`; `chat.proto` for the legacy room stream; `replication.proto` for the cluster).
 - **HTTP** on `:18000` ([[Wotan|Service-Wotan]] has the routes).
-- **Authentication:** join + approval allowlist (`configs/wotan.yaml` `topics.auto_approve`); ML-DSA-65 signatures on `config.*` ([[Wotan Topic Signing|Wotan-Topic-Signing]]).
+- **Authentication:** join + approval allowlist (`configs/wotan.yaml` `topics.auto_approve`); ML-DSA signatures on `config.*` ([[Wotan Topic Signing|Wotan-Topic-Signing]]).
 
 ### Message Format
 
@@ -95,7 +95,7 @@ message TopicPublishRequest {
   string sender_id = 2;
   bytes payload = 3;
   map<string, string> metadata = 4;
-  bytes signature = 5;          // ML-DSA-65, config.* only
+  bytes signature = 5;          // ML-DSA, config.* only
   bytes public_key = 6;
   string algorithm = 7;
   int64 signed_at_unix_ms = 8;  // covered by the signature; replay window

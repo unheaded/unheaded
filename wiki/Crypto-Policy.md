@@ -95,6 +95,31 @@ CNSA 2.0 asks for AES-256. Go's TLS 1.3 gives no setting for the suite: the orde
 | Rolling out | the server chooses the suite. A new client that reaches a server built before the reorder is offered AES-128 and refuses it: upgrade servers before clients, or give the clients' policy a short exception, `{what: TLS_AES_128_GCM_SHA256, link: strict, until: <a few days>, reason: rollout}` |
 | When it goes | the day Go lets TLS 1.3 suites be ordered: delete the package and keep the check |
 
+## Signed state
+
+Config seals, evidence seals, Wotan's signed topics, dictionary deltas, casks, cartridges, the runbook manifest, compliance snapshots and Zhen's approvals are signed and checked by one package, `pkg/crypto/mlsig`, on Go's own `crypto/mldsa`.
+
+| | ML-DSA-87 | ML-DSA-65 |
+|---|---|---|
+| Made by | `unheaded-keygen -algo mldsa87` | `unheaded-keygen -algo mldsa65`, for a verifier that is not updated yet |
+| Private key file | PKCS #8 PEM, which names its parameter set | the bare 32-byte seed |
+| Public key, signature | 2592 and 4627 bytes | 1952 and 3309 bytes |
+| A JSON seal carries | `payload_sha384`, `sig` (`PayloadSha384`, `Sig` in a config seal) | `payload_sha256`, `mldsa65_sig` |
+| Accepted | always | through `accept_mldsa65_until` |
+
+- The key decides. A message or seal that names another algorithm than its key's is refused, and so is a seal that fills the fields of both. ML-DSA-44 has no way in.
+- After `accept_mldsa65_until` nothing signed with a 65 key verifies, and the error names the date instead of calling the signature bad. Evidence seals are no exception: the time in a seal is the signer's own claim, so it cannot show that a signature is older than the date. Evidence still needed then is sealed again with an 87 key before it.
+
+### Rolling a signing key to ML-DSA-87
+
+1. Update every binary that **verifies** what the key signs, and Wotan for a topic key. A verifier built before this refuses ML-DSA-87. For Zhen's approver key, apply migration 071 too: before it the Well takes 3309-byte signatures only.
+2. Make the key under a new name: `sudo unheaded-keygen -algo mldsa87 -owner <account> <name>-87`.
+3. Enrol its public half. Where a list is trusted (Wotan's `signing_keys` and `signed_prefixes`, `cask-verify --pubkey`), put it beside the old one. Where one key is pinned (the manifest, snapshot, cartridge, runbook and approver keys), it replaces the old one in the same step as 4.
+4. Point the signer at the new private key and restart it. Seal again what is stored: the runbook manifest, the baseline manifest, cartridges, the current snapshot.
+5. When the last 65 artefact no longer matters, take the old public half out and delete the old private key.
+
+`unheaded-keygen -print-kid <name>` prints a key's kind, id and public half, whichever `-algo` is given.
+
 ## Where the profile cannot be met yet
 
 ADR-159 ruling 5: build what a tool allows now; elsewhere use the best the tool has, with a note saying what to move to. The list of those places, each with its reason and its note, is the sprint's exception list (to come with S-CNSA-NOW Phase 10).

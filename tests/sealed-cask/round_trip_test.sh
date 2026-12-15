@@ -24,8 +24,8 @@ for b in yggdrasil-evidence cask-verify unheaded-keygen; do
 	go build -o "$T/bin/$b" "./cmd/$b"
 done
 export YGGDRASIL_EVIDENCE="$T/bin/yggdrasil-evidence" CASK_VERIFY="$T/bin/cask-verify"
-"$T/bin/unheaded-keygen" -algo mldsa65 -dir "$T/keys" build >/dev/null
-"$T/bin/unheaded-keygen" -algo mldsa65 -dir "$T/keys" other >/dev/null
+"$T/bin/unheaded-keygen" -algo mldsa87 -dir "$T/keys" build >/dev/null
+"$T/bin/unheaded-keygen" -algo mldsa87 -dir "$T/keys" other >/dev/null
 KEY="$T/keys/build.key" PUB="$T/keys/build.pub" OTHER="$T/keys/other.pub"
 
 # An ignored (untracked) file that must never reach a cask.

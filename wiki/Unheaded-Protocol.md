@@ -18,7 +18,7 @@ Plus three companion specs:
 |---|---|---|---|
 | **MBC-ISA** | The bytecode the UPC executes | [MBC ISA Reference](MBC-ISA-Reference) | [mbc-isa-00](../docs/protocol/draft-bellis-unheaded-mbc-isa-00.md) |
 | **Shim** | The eBPF execution pipeline (Monad → MBC dispatch → forward) | [Shim Pipeline](Draft-Shim-00) | [shim-00](../docs/protocol/draft-bellis-unheaded-shim-00.md) |
-| **PQC** | Post-quantum authentication (ML-DSA-65 / SLH-DSA) | [PQC Authentication](PQC-Authentication) | [pqc-authentication-00](../docs/protocol/draft-bellis-unheaded-pqc-authentication-00.md) |
+| **PQC** | Post-quantum authentication (ML-DSA / SLH-DSA) | [PQC Authentication](PQC-Authentication) | [pqc-authentication-00](../docs/protocol/draft-bellis-unheaded-pqc-authentication-00.md) |
 
 ## Monad — the wire format
 
@@ -69,7 +69,7 @@ Wotan is the memory hierarchy. The Monad is a register file (20 bytes, packet-re
 Implemented as a hybrid:
 
 - **LOCAL**: BPF maps on each Shim. Per-flow state, per-process page tables, framebuffers, TTY rings. Sub-microsecond access from the XDP fast path.
-- **DISTRIBUTED**: gRPC topic streaming with ML-DSA-65 signed messages on `config.*` topics. Cluster-wide consistency for control-plane state.
+- **DISTRIBUTED**: gRPC topic streaming with ML-DSA signed messages on `config.*` topics. Cluster-wide consistency for control-plane state.
 
 Topic taxonomy:
 
@@ -123,7 +123,7 @@ Wiki: [Shim Pipeline](Draft-Shim-00). Source: [`docs/protocol/draft-bellis-unhea
 
 Post-quantum authentication for signed Wotan topics. Two algorithms:
 
-- **ML-DSA-65** (FIPS 204) — fast, lattice-based. Default for `config.*` topic signing.
+- **ML-DSA** (FIPS 204) — fast, lattice-based. Signs `config.*` and the other signed topics; new keys are ML-DSA-87.
 - **SLH-DSA** (FIPS 205) — hash-based, conservative. Belt-and-braces for high-value events (cluster join, key rotation).
 
 Implementation via `cloudflare/circl` v1.6.3. 60 PQC tests passing. ADR-043 hard condition #2 (Wotan topic signing on `config.*`) satisfied since 2026-04-11.
@@ -141,7 +141,7 @@ The reason there are three pillars + three companion specs is that, together, th
 | Microcode | Sophia dictionaries |
 | Memory hierarchy | Wotan (LOCAL BPF + DISTRIBUTED gRPC) |
 | CPU pipeline | Shim (XDP dispatch + tail-call chain) |
-| Authentication / signing | PQC (ML-DSA-65 + SLH-DSA) |
+| Authentication / signing | PQC (ML-DSA + SLH-DSA) |
 | Clock | The packet arrival rate. Each hop is one cycle. |
 
 The wire format is FROZEN. The MBC ISA is at v2. The Shim is implemented. Doom-on-Monad and xv6-on-UPC are the two extant programs running on this computer. Linux is the headline of the [Dream Ladder](UPC-Dream-Ladder) L6.
