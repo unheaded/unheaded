@@ -445,7 +445,7 @@ Series (all through the repository's own metrics package; every label from a fix
 - [ ] **Step 181** [V] ~1m: nothing new red; else two fixes, then `git revert -m 1`, `[STUCK]`.
 - [ ] **Step 182** [V]: **PHASE 11 EXIT GATE**: merged; `git worktree remove /home/govan/tmp/wt/cnsa-now && git branch -d feat/cnsa-now`.
 
-**Amendments at execution (2026-12-15, Phase 11).** First review (`$S/cnsa-review.md`): 1 high, 8 medium, 14 low. Fixed with tests: all but R-22 (an exception entry matches by path, so a new classical site in a listed file passes that gate; `check-pq-kex` is the gate for TLS sites). Two runbooks that still make P-256 certificates (`pki/ca-compromise-root-rotation`, `security/tls-cert-rotation`) are on the sealed branch.
+**Amendments at execution (2026-12-15, Phase 11).** First review (`$S/cnsa-review.md`): 1 high, 8 medium, 14 low. Fixed with tests: all but R-22 (an exception entry matches by path, so a new classical site in a listed file passes that gate; `check-pq-kex` is the gate for TLS sites). Two runbooks that still make P-256 certificates (`pki/ca-compromise-root-rotation`, `security/tls-cert-rotation`) are on the sealed branch. Found beside R-07 and fixed: `scripts/well/make-tls.sh` and `scripts/gen-haproxy-dev-cert.sh` made P-256 too.
 
 ## PHASE 12: LIVE ON THE HOSTS, AND THE SITTING'S CHECKLIST (Steps 183-198)
 

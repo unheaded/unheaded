@@ -40,18 +40,18 @@ case "$DIR/" in "$R"/*) echo "[well-tls] refusing $DIR: inside the repo" >&2; ex
 umask 077
 if [[ "$RENEW" != --renew ]]; then
 	[[ ! -e "$DIR/ca.key" ]] || { echo "[well-tls] $DIR/ca.key exists; use --renew for a new server certificate" >&2; exit 1; }
-	openssl req -new -x509 -nodes -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
+	openssl req -new -x509 -sha384 -nodes -newkey ec -pkeyopt ec_paramgen_curve:P-384 \
 		-days "$DAYS_CA" -subj "/CN=The Well private CA" \
 		-addext "basicConstraints=critical,CA:TRUE,pathlen:0" -addext "keyUsage=critical,keyCertSign,cRLSign" \
 		-keyout "$DIR/ca.key" -out "$DIR/ca.crt" 2>/dev/null
 fi
 [[ -s "$DIR/ca.key" ]] || { echo "[well-tls] no CA in $DIR" >&2; exit 1; }
 T="$(mktemp -d)"; trap 'rm -rf -- "$T"' EXIT
-openssl req -new -nodes -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
+openssl req -new -nodes -newkey ec -pkeyopt ec_paramgen_curve:P-384 \
 	-subj "/CN=unheaded-postgres" -keyout "$T/server.key" -out "$T/server.csr" 2>/dev/null
 printf '%s\n' "subjectAltName=$SANS" \
 	"basicConstraints=critical,CA:FALSE" "keyUsage=critical,digitalSignature" "extendedKeyUsage=serverAuth" >"$T/ext"
-openssl x509 -req -in "$T/server.csr" -CA "$DIR/ca.crt" -CAkey "$DIR/ca.key" -CAcreateserial \
+openssl x509 -req -sha384 -in "$T/server.csr" -CA "$DIR/ca.crt" -CAkey "$DIR/ca.key" -CAcreateserial \
 	-days "$DAYS_SERVER" -extfile "$T/ext" -out "$T/server.crt" 2>/dev/null
 openssl verify -CAfile "$DIR/ca.crt" "$T/server.crt" >/dev/null
 install -m 0644 "$T/server.crt" "$DIR/server.crt"

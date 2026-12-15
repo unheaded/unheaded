@@ -21,7 +21,7 @@ command -v openssl >/dev/null || { echo "gen-haproxy-dev-cert: openssl not found
 umask 077
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
+openssl req -x509 -sha384 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes -days 1 \
 	-subj /CN=haproxy-dev -keyout "${tmp}/key.pem" -out "${tmp}/cert.pem" 2>/dev/null
 cat "${tmp}/cert.pem" "${tmp}/key.pem" >"${tmp}/dev.pem"
 install -m 0600 "${tmp}/dev.pem" "$OUT"
