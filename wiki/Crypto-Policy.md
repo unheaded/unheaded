@@ -163,6 +163,24 @@ Every service's `/metrics` carries these (ADR-160 layer A). `pkg/tls` and `pkg/c
 | `purpose` | `seal`, `evidence`, `topic`, `delta`, `cask`, `cartridge`, `runbook`, `approval`, `snapshot`, `other` |
 | `result` | `ok`; `bad_signature`; `policy` (a parameter set no longer accepted); `refused` (wrong key, algorithm, digest, or expired); `error` (signing failed) |
 
+The host's own crypto, from `unheaded-crypto-facts` (a root timer, every 15 minutes) and from huginn's PostgreSQL collector; huginn adds `host`:
+
+| Series | Labels | What it says |
+|---|---|---|
+| `unheaded_crypto_cert_not_after_seconds`, `unheaded_crypto_certs` | `path_class`, `cert_alg`, `kind` (`leaf`, `ca`) | the first certificate to end, and how many there are |
+| `unheaded_crypto_key_oldest_seconds`, `unheaded_crypto_keys` | `path_class`, `kind` | when the oldest private key file was written, and how many there are. `kind`: `service_token_key`, `signing_key`, `tls_key`, `wireguard_psk`, `wireguard_key`, `other` |
+| `unheaded_crypto_key_files_exposed` | `path_class` | key files others could read or change |
+| `unheaded_crypto_dir_readable`, `unheaded_crypto_files_skipped` | `path_class` | whether the directory was read, and what was left out |
+| `unheaded_sshd_kex_info`, `_cipher_info`, `_mac_info`, `_hostkey_info` | `algorithm`, `position` | what sshd offers, in its order |
+| `unheaded_sshd_kex_classical_offered` | | 1 if a key exchange without a post-quantum part is offered |
+| `unheaded_wireguard_peers`, `unheaded_wireguard_latest_handshake_seconds` | `interface` | peers, and the latest handshake of the most silent one |
+| `unheaded_wireguard_psk_written_seconds` | `interface` | when the pre-shared key file was written |
+| `unheaded_crypto_facts_last_run_seconds`, `unheaded_crypto_facts_collect_error` | `source` | when it ran, and what it could not read |
+| `huginn_pg_ssl_connections` | `db`, `version`, `cipher` | client connections of the database by what they negotiated |
+| `huginn_pg_setting_info` | `db`, `name`, `value` | the server's TLS settings |
+
+`path_class` is the name a directory has in the program's `--dirs`: `tls`, `well-tls`, `keys`, `alert-mailer`, `cuirass`, `wireguard` unless changed (`systemctl edit unheaded-crypto-facts`). A directory that is not on a host reads 0 in `unheaded_crypto_dir_readable`. No file name, path or key is ever in a series; `sudo unheaded-crypto-facts --list` shows them to a person.
+
 - Every value is from a fixed list, so a peer cannot make series. Its address is in the log line of a refusal, never in a label: one warning with the address, the profile, the reason and what was offered, at most five a second from one address.
 - A certificate from before ADR-159 (ECDSA P-256) reads `below_policy` until it is reissued. It still works.
 - Not counted: clients on Go's default transport that reach nothing but loopback, the PostgreSQL driver, SSH, and anything that is not one of our Go binaries. Layer B of ADR-160 is for those.

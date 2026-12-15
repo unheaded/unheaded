@@ -14,6 +14,10 @@
 //   huginn_pg_cache_hit_ratio     blks_hit / (blks_hit + blks_read), 0-1
 //   huginn_pg_deadlocks_total     cumulative deadlocks detected
 //   huginn_pg_locks               current lock count
+//   huginn_pg_ssl_connections     client connections by TLS version and cipher
+//                                 ("none" without TLS; the Unix socket too)
+//   huginn_pg_setting_info        1 per TLS setting of the server, its value a
+//                                 label (ADR-160 layer A)
 
 package main
 
@@ -23,7 +27,7 @@ import (
 	"strings"
 	"time"
 
-	_ "github.com/lib/pq"
+	"github.com/lib/pq"
 )
 
 // DBConfig is one monitored database entry in huginn.yaml.
@@ -46,7 +50,27 @@ type DBSnapshot struct {
 	CacheHit    float64
 	Deadlocks   float64
 	Locks       float64
+	SSL         []SSLCount
+	Settings    []PGSetting
 }
+
+// SSLCount is how many client connections speak one TLS version and cipher.
+type SSLCount struct {
+	Version, Cipher string
+	N               float64
+}
+
+// PGSetting is one of the server's TLS settings.
+type PGSetting struct{ Name, Value string }
+
+// pgTLSSettings are the settings reported; a server without one (16 has no
+// ssl_groups, 18 no ssl_ecdh_curve) leaves it out.
+var pgTLSSettings = []string{"ssl", "ssl_min_protocol_version", "ssl_max_protocol_version", "ssl_ciphers", "ssl_tls13_ciphers", "ssl_ecdh_curve", "ssl_groups", "password_encryption"}
+
+const (
+	maxSSLRows      = 16  // TLS version and cipher pairs reported
+	maxSettingValue = 200 // characters of a setting's value reported
+)
 
 // dbCollector manages open connections and periodic scrapes.
 type dbCollector struct {
@@ -117,8 +141,41 @@ func (c *dbCollector) collect() []DBSnapshot {
 		if err := lockRow.Scan(&locks); err == nil {
 			snaps[i].Locks = locks
 		}
+		snaps[i].SSL, snaps[i].Settings = collectTLS(db)
 	}
 	return snaps
+}
+
+// collectTLS reads what this database's clients negotiated, and the server's
+// TLS settings: counts and settings, no user, address or query.
+func collectTLS(db *sql.DB) ([]SSLCount, []PGSetting) {
+	var conns []SSLCount
+	rows, err := db.Query(`
+		SELECT coalesce(s.version, 'none'), coalesce(s.cipher, 'none'), count(*)
+		FROM pg_stat_ssl s JOIN pg_stat_activity a USING (pid)
+		WHERE a.datname = current_database() AND a.backend_type = 'client backend'
+		GROUP BY 1, 2 ORDER BY 3 DESC, 1, 2 LIMIT $1`, maxSSLRows)
+	if err == nil {
+		for rows.Next() {
+			var c SSLCount
+			if rows.Scan(&c.Version, &c.Cipher, &c.N) == nil {
+				conns = append(conns, c)
+			}
+		}
+		_ = rows.Close()
+	}
+	var settings []PGSetting
+	rows, err = db.Query(`SELECT name, left(setting, $1) FROM pg_settings WHERE name = ANY($2) ORDER BY name`, maxSettingValue, pq.Array(pgTLSSettings))
+	if err == nil {
+		for rows.Next() {
+			var s PGSetting
+			if rows.Scan(&s.Name, &s.Value) == nil {
+				settings = append(settings, s)
+			}
+		}
+		_ = rows.Close()
+	}
+	return conns, settings
 }
 
 // promTextDB renders DB snapshots as Prometheus exposition lines.
@@ -140,6 +197,12 @@ func promTextDB(host string, snaps []DBSnapshot) string {
 		fmt.Fprintf(&b, "huginn_pg_cache_hit_ratio%s %g\n", lbl, s.CacheHit)
 		fmt.Fprintf(&b, "huginn_pg_deadlocks_total%s %g\n", lbl, s.Deadlocks)
 		fmt.Fprintf(&b, "huginn_pg_locks%s %g\n", lbl, s.Locks)
+		for _, c := range s.SSL {
+			fmt.Fprintf(&b, "huginn_pg_ssl_connections{host=%q,db=%q,version=%q,cipher=%q} %g\n", host, s.Name, c.Version, c.Cipher, c.N)
+		}
+		for _, p := range s.Settings {
+			fmt.Fprintf(&b, "huginn_pg_setting_info{host=%q,db=%q,name=%q,value=%q} 1\n", host, s.Name, p.Name, p.Value)
+		}
 	}
 	return b.String()
 }

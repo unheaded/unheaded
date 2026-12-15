@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# This host's crypto facts for huginn's textfile directory (ADR-160 layer A,
+# S-CNSA-NOW Phase 8): when certificates on disk end, how old keys are, what
+# sshd offers, WireGuard's handshakes and the age of its pre-shared key.
+# Root, because sshd -T, WireGuard and the key directories need it and huginn
+# has no privilege; it keeps two capabilities: CAP_NET_ADMIN for `wg show`,
+# CAP_DAC_READ_SEARCH for key directories that belong to a service. Private
+# keys and pre-shared keys are stat'ed, never opened. It writes one file.
+# Other directories, an interface of another name, or none:
+#   sudo systemctl edit unheaded-crypto-facts   (ExecStart= empty, then yours)
+# Install:
+#   sudo install -m 0755 bin/release/unheaded-crypto-facts /usr/local/bin/
+#   sudo cp deploy/systemd/unheaded-crypto-facts.{service,timer} /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now unheaded-crypto-facts.timer
+
+[Unit]
+Description=Crypto facts of this host for huginn's textfile directory (ADR-160)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/unheaded-crypto-facts --out /var/lib/unheaded/textfile/crypto_facts.prom
+TimeoutStartSec=60s
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=64M
+Environment=GOMEMLIMIT=48MiB
+CPUQuota=20%
+TasksMax=32
+UMask=0022
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/unheaded/textfile
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+# wg talks to the kernel over netlink; nothing here opens a network socket.
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_READ_SEARCH
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# sshd -T wants its privilege separation directory, which is there only while
+# an ssh service runs.
+RuntimeDirectory=sshd
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes

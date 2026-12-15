@@ -676,6 +676,49 @@
     },
     {
       "type": "cryptographic-asset",
+      "bom-ref": "cmd/unheaded-crypto-facts/files.go:20:sig-import",
+      "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "parameterSetIdentifier": "ML-DSA-87",
+          "nistQuantumSecurityLevel": 5
+        }
+      },
+      "properties": [
+        {
+          "name": "unheaded:cnsa2",
+          "value": "yes"
+        },
+        {
+          "name": "unheaded:detail",
+          "value": "FIPS 204; new keys are ML-DSA-87, ML-DSA-65 is verified until the crypto policy's accept_mldsa65_until (ADR-159)"
+        },
+        {
+          "name": "unheaded:link-state",
+          "value": "enabled"
+        },
+        {
+          "name": "unheaded:owner",
+          "value": "first-party"
+        },
+        {
+          "name": "unheaded:pq-status",
+          "value": "pq-signature"
+        },
+        {
+          "name": "unheaded:scanner",
+          "value": "go"
+        },
+        {
+          "name": "unheaded:source",
+          "value": "cmd/unheaded-crypto-facts/files.go:20"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
       "bom-ref": "cmd/unheaded-daemon/lxd_rest.go:126:tls-config",
       "name": "TLS client config",
       "cryptoProperties": {

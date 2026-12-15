@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Runs unheaded-crypto-facts.service every 15 minutes (ADR-160, S-CNSA-NOW
+# Phase 8).
+
+[Unit]
+Description=Crypto facts of this host every 15 minutes (ADR-160)
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=15min
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

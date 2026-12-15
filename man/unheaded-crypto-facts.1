@@ -1,0 +1,44 @@
+.TH UNHEADED\-CRYPTO\-FACTS 1 "2026-12-15" "unheaded bdcbf8458" "Unheaded Kingdom"
+.SH NAME
+unheaded\-crypto\-facts \- Write this host's crypto facts (certificates, key ages, sshd, WireGuard) for huginn's textfile directory.
+.SH SYNOPSIS
+.B unheaded\-crypto\-facts
+[\fIOPTION\fR]...
+.SH DESCRIPTION
+Write this host's crypto facts (certificates, key ages, sshd, WireGuard) for huginn's textfile directory.
+.SH OPTIONS
+.TP
+.B \-\-dirs \fILIST\fR
+LIST of name=directory, comma\-separated: where certificates and keys are (default tls=/etc/unheaded/tls,well\-tls=/etc/unheaded/well\-tls,keys=/etc/unheaded/keys,alert\-mailer=/etc/unheaded/alert\-mailer,cuirass=/etc/unheaded/cuirass,wireguard=/etc/wireguard)
+.TP
+.B \-\-interface \fIINTERFACES\fR
+WireGuard INTERFACES, comma\-separated; empty for none (default wg0)
+.TP
+.B \-\-list
+print each certificate and key file with its end or age instead, for a person
+.TP
+.B \-\-out \fISTRING\fR
+textfile to write, replaced atomically; \- for standard output (default /var/lib/unheaded/textfile/crypto_facts.prom)
+.TP
+.B \-\-sshd
+report what sshd offers (sshd \-T) (default true)
+.TP
+.B \-\-wireguard\-dir \fIDIR\fR
+DIR holding <interface>.psk (default /etc/wireguard)
+.TP
+.B \-h, \-\-help
+display this help and exit
+.TP
+.B \-V, \-\-version
+output version information and exit
+.SH NOTES
+Needs root. Private keys are never opened. The series are in wiki/Crypto\-Policy.md.
+Exit codes: 0 written (a source that failed is in the file as a collect error); 1 nothing written; 2 usage.
+.SH EXAMPLES
+.EX
+unheaded\-crypto\-facts
+unheaded\-crypto\-facts \-\-list
+unheaded\-crypto\-facts \-\-out \- \-\-dirs tls=/etc/unheaded/tls
+.EE
+.SH SEE ALSO
+.BR unheaded (1)

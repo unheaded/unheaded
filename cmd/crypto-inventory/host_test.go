@@ -6,9 +6,14 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
+	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fakeRunner answers fixed commands; anything else fails. No SSH in tests.
@@ -193,5 +198,50 @@ func TestScanHosts_RejectsUnknownFields(t *testing.T) {
 	}
 	if _, err := scanHosts(tr); err == nil {
 		t.Error("an unknown field (here a psk) must fail the scan")
+	}
+}
+
+// S-CNSA-NOW Step 142: where unheaded-crypto-facts runs, its file answers for
+// sshd and sshd -T is not run; a file that is old, cut short or not there
+// sends collect-host back to asking.
+func TestCollectHost_ReadsTheFactsFile(t *testing.T) {
+	golden, err := os.ReadFile("../unheaded-crypto-facts/testdata/west.prom")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sshd, err := os.ReadFile("../unheaded-crypto-facts/testdata/sshd-T.west.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ran := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC) // the golden file's last run
+	want := parseSSHD("v", string(sshd))
+	text, ok := sshdFromFacts(string(golden), ran.Add(10*time.Minute))
+	if got := parseSSHD("v", text); !ok || !reflect.DeepEqual(got, want) {
+		t.Fatalf("from the file: %v %+v\nfrom sshd:     %+v", ok, got, want)
+	}
+	for name, tc := range map[string]struct {
+		prom string
+		now  time.Time
+	}{
+		"absent":           {"", ran},
+		"two hours old":    {string(golden), ran.Add(2 * time.Hour)},
+		"from the future":  {string(golden), ran.Add(-2 * time.Hour)},
+		"a list missing":   {regexp.MustCompile(`(?m)^unheaded_sshd_cipher_info.*\n`).ReplaceAllString(string(golden), ""), ran},
+		"a hole in a list": {regexp.MustCompile(`(?m)^unheaded_sshd_kex_info\{.*position="2"\} 1\n`).ReplaceAllString(string(golden), ""), ran},
+		"a position twice": {string(golden) + "unheaded_sshd_kex_info{algorithm=\"x\",position=\"1\"} 1\n", ran},
+	} {
+		if text, ok := sshdFromFacts(tc.prom, tc.now); ok {
+			t.Errorf("%s: used: %s", name, text)
+		}
+	}
+	// End to end: with a fresh file sshd -T is not among the commands run.
+	r := eastRunner()
+	r.out[hostCommands.facts] = strings.Replace(string(golden), fmt.Sprintf("_last_run_seconds %d", ran.Unix()), fmt.Sprintf("_last_run_seconds %d", time.Now().Unix()), 1)
+	f, err := collectHost(context.Background(), "west", r)
+	if err != nil || f.SSHD == nil || len(f.SSHD.Kex) != len(want.Kex) {
+		t.Fatalf("%+v, %v", f, err)
+	}
+	if slices.Contains(r.calls, hostCommands.sshdT) {
+		t.Error("sshd -T was run although the facts file answers")
 	}
 }

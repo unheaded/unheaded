@@ -12,7 +12,9 @@ import (
 	"os/exec"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -81,8 +83,11 @@ func (r sshRunner) Run(ctx context.Context, cmd string) (string, error) {
 // The only commands collect-host runs. All read-only; the WireGuard one
 // drops the key column on the host, so no key is ever transported.
 var hostCommands = struct {
-	sshV, sshdT, openssl, wgIfaces, wgPSK, pskDates, postgres string
+	facts, sshV, sshdT, openssl, wgIfaces, wgPSK, pskDates, postgres string
 }{
+	// What unheaded-crypto-facts left for huginn: world-readable, so it needs
+	// no sudo. Where it is there, sshd -T is not run.
+	facts:    "cat /var/lib/unheaded/textfile/crypto_facts.prom 2>/dev/null",
 	sshV:     "ssh -V 2>&1",
 	sshdT:    "sudo -n sshd -T 2>/dev/null | grep -iE '^(kexalgorithms|hostkeyalgorithms|ciphers) '",
 	openssl:  "openssl version 2>/dev/null",
@@ -109,7 +114,11 @@ func collectHost(ctx context.Context, host string, r Runner) (*HostFacts, error)
 	}
 	f := &HostFacts{Host: host}
 	sshV, errV := r.Run(ctx, hostCommands.sshV)
-	sshdT, _ := r.Run(ctx, hostCommands.sshdT)
+	facts, _ := r.Run(ctx, hostCommands.facts)
+	sshdT, ok := sshdFromFacts(facts, time.Now())
+	if !ok {
+		sshdT, _ = r.Run(ctx, hostCommands.sshdT)
+	}
 	if errV != nil && strings.TrimSpace(sshV) == "" {
 		return &HostFacts{Host: host, Unreachable: true}, nil
 	}
@@ -127,6 +136,49 @@ func collectHost(ctx context.Context, host string, r Runner) (*HostFacts, error)
 		f.Postgres = firstLine(v)
 	}
 	return f, nil
+}
+
+// maxFactsAge is how old crypto_facts.prom may be and still speak for the
+// host; its timer runs every 15 minutes.
+const maxFactsAge = time.Hour
+
+var (
+	reFactsRun = regexp.MustCompile(`(?m)^unheaded_crypto_facts_last_run_seconds (\d+)$`)
+	reFactsAlg = regexp.MustCompile(`(?m)^unheaded_sshd_(kex|cipher|hostkey)_info\{algorithm="([A-Za-z0-9@._-]+)",position="(\d{1,2})"\} 1$`)
+)
+
+// sshdFromFacts turns the series of unheaded-crypto-facts back into the lines
+// of sshd -T that parseSSHD reads. false: the file is not there, is old, or
+// does not hold every list whole (it reports the first 32 of each, so a list
+// that long may go on), and the caller asks sshd itself.
+func sshdFromFacts(prom string, now time.Time) (string, bool) {
+	m := reFactsRun.FindStringSubmatch(prom)
+	if m == nil {
+		return "", false
+	}
+	at, err := strconv.ParseInt(m[1], 10, 64)
+	if age := now.Sub(time.Unix(at, 0)); err != nil || age > maxFactsAge || age < -maxFactsAge {
+		return "", false
+	}
+	const reported = 32
+	lists := map[string][]string{"kex": make([]string, reported), "cipher": make([]string, reported), "hostkey": make([]string, reported)}
+	n := map[string]int{}
+	for _, a := range reFactsAlg.FindAllStringSubmatch(prom, -1) {
+		pos, err := strconv.Atoi(a[3])
+		if err != nil || pos < 1 || pos > reported || lists[a[1]][pos-1] != "" {
+			return "", false
+		}
+		lists[a[1]][pos-1] = a[2]
+		n[a[1]]++
+	}
+	var b strings.Builder
+	for list, name := range map[string]string{"kex": "kexalgorithms", "cipher": "ciphers", "hostkey": "hostkeyalgorithms"} {
+		if n[list] == 0 || n[list] == reported || slices.Contains(lists[list][:n[list]], "") {
+			return "", false
+		}
+		fmt.Fprintf(&b, "%s %s\n", name, strings.Join(lists[list][:n[list]], ","))
+	}
+	return b.String(), true
 }
 
 func firstLine(s string) string {
