@@ -212,7 +212,7 @@ func keyName(name string) bool {
 			// wg pubkey's output and openssl's public halves say so in their
 			// last word; "public" elsewhere in a name says nothing.
 			words := strings.FieldsFunc(strings.ToLower(stem), func(r rune) bool { return r == '-' || r == '_' || r == '.' })
-			return len(words) == 0 || !slices.Contains([]string{"public", "pubkey", "pub"}, words[len(words)-1])
+			return len(words) == 0 || !slices.Contains([]string{"public", "pubkey", "publickey"}, words[len(words)-1])
 		}
 	}
 	return false

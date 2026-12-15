@@ -193,13 +193,8 @@ func NewListener(inner net.Listener, cfg *tls.Config) net.Listener {
 		c := base.Clone()
 		if len(want) == 0 {
 			// Nothing is allowed any more (an exception ended), and that was
-			// reported. Of a caller's config nothing is left to serve; the
-			// listener's own keeps a list no hello can match with what is
-			// not allowed, so the handshake fails as refused.
-			if !own {
-				return nil, errNoGroup
-			}
-			want = cnsaOnly(live.CurvePreferences)
+			// reported. An empty list would be Go's default one.
+			return nil, errNoGroup
 		}
 		c.CurvePreferences = want
 		return c, nil

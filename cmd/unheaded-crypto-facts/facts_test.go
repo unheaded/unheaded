@@ -606,8 +606,8 @@ func TestAFIFODoesNotBlock(t *testing.T) {
 
 func TestOnlyTheLastWordMakesAKeyPublic(t *testing.T) {
 	for name, want := range map[string]bool{
-		"public-api.key": true, "republic.key": true, "public.seed": true, "pubkey-service-key.pem": true, ".key": true, "public.psk": true,
-		"public.key": false, "west_public.key": false, "west-PubKey.key": false, "public_key.pem": false, "svc.public.key.pem": false, "wg0.pub.key": false,
+		"public-api.key": true, "republic.key": true, "public.seed": true, "pubkey-service-key.pem": true, ".key": true, "public.psk": true, "topic-pub.key": true,
+		"public.key": false, "west_public.key": false, "west-PubKey.key": false, "public_key.pem": false, "svc.public.key.pem": false, "west-publickey.key": false,
 	} {
 		if keyName(name) != want {
 			t.Errorf("%s: a private key's name: %v", name, !want)

@@ -844,3 +844,59 @@ func TestARefusedCallersConfigIsCounted(t *testing.T) {
 		t.Errorf("%d refusals reported: %v", len(seen), seen)
 	}
 }
+
+// When the exception for the only group of a config is over, nobody is served
+// by it: not through the listener's own config, whose list would be left
+// empty (Go's default one), and not through a returned one.
+func TestNobodyIsServedAfterTheLastGroupsExceptionEnds(t *testing.T) {
+	cert := strictCert(t)
+	only := func(g ...tls.CurveID) *tls.Config { c := clientCfg(cert); c.CurvePreferences = g; return c }
+	old := func() *tls.Config {
+		c := pqtls.ApplyBrowser(serverCfg(cert))
+		c.CurvePreferences = []tls.CurveID{tls.X25519}
+		return c
+	}
+	// The returned config's groups are kept only where the listener has them,
+	// and this listener has X25519 beside its own.
+	returning := pqtls.ApplyBrowser(serverCfg(cert))
+	returning.CurvePreferences = append(returning.CurvePreferences, tls.X25519)
+	returning.GetConfigForClient = func(*tls.ClientHelloInfo) (*tls.Config, error) { return old(), nil }
+
+	for name, srv := range map[string]*tls.Config{"the listener's own config": old(), "a returned config": returning} {
+		for client, cli := range map[string]*tls.Config{
+			"X25519": only(tls.X25519), "P-256": only(tls.CurveP256), "X25519MLKEM768": only(tls.X25519MLKEM768), "the 1024 hybrid": only(tls.SecP384r1MLKEM1024),
+		} {
+			t.Run(name+", "+client, func(t *testing.T) {
+				pqtls.ResetRefusalLimit()
+				capture(t)
+				refused := 0
+				t.Cleanup(pqtls.OnRefusal(func(pqtls.Refusal) { refused++ }))
+				refuseOnce(t, srv, cli, false)
+				if refused != 1 {
+					t.Errorf("%d refusals reported", refused)
+				}
+			})
+		}
+	}
+}
+
+// The certificate a resumed session is judged by is the last one presented,
+// not the first: after a certificate was replaced, the new one counts.
+func TestAResumedSessionIsJudgedByTheLastCertificate(t *testing.T) {
+	weak, good := p256(t), strictCert(t)
+	served := &good
+	srv := pqtls.ApplyBrowser(&tls.Config{GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return served, nil }})
+	if _, err := pqtest.Handshake(t, srv, clientCfg(good)); err != nil {
+		t.Fatal(err)
+	}
+	served = &weak
+	got, resumed := twice(t, srv, weak)
+	if !resumed || len(got) != 1 {
+		t.Fatalf("resumed %v: %v", resumed, got)
+	}
+	for k := range got {
+		if !strings.Contains(k, `cert_alg="ECDSA-P256"`) {
+			t.Error(k)
+		}
+	}
+}
