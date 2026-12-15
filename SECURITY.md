@@ -152,17 +152,20 @@ Unheaded services implement the following security headers:
 Decisions and their reasons: [ADR-105](docs/adr/ADR-105-pq-hybrid-key-exchange-and-crypto-inventory.md).
 Operator guide: [Post-Quantum Key Exchange](wiki/Post-Quantum-Key-Exchange.md).
 
-**Key exchange: post-quantum on first-party TLS.** Every TLS server and
-client we build runs TLS 1.3, and a client with no ML-KEM is refused, so a
-session recorded today stays confidential. One crypto policy
+**Key exchange: post-quantum on first-party TLS.** Every TLS
+server we build runs TLS 1.3 and refuses a client with no ML-KEM, and so does
+every client we build toward our own servers, so a session recorded today stays
+confidential. One crypto policy
 ([wiki/Crypto-Policy.md](wiki/Crypto-Policy.md)) says what each class of link
-may use; the floor is in code and a host's file can only remove from it:
+may use. The floor is in code: a host's file can remove from it, and can allow
+one named value on one class of link until a date at most 180 days ahead, which
+is counted as an exception and not as allowed:
 
 | Profile | Groups | Used where | A classical-only peer |
 |---|---|---|---|
 | Strict | `SecP384r1MLKEM1024`, `MLKEM1024` | both ends are ours: Wotan gRPC and wotan-client, `pkg/transport/mtls`, every first-party client | handshake fails |
 | Browser | the two above, and `X25519MLKEM768` | listeners browsers and third-party tools reach: every HTTP listener | handshake fails |
-| Outbound | Go's default, hybrids first | other people's servers | their server chooses; counted |
+| Outbound | Go's default, hybrids first; TLS 1.2 or later | other people's servers | their server chooses; counted |
 
 AES-256 comes first on TLS 1.3, and a Strict link refuses any other suite.
 Every handshake, refusal and certificate end is a metric with the policy's

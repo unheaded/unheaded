@@ -177,6 +177,14 @@ promote:
     urgency: ticket
     reason: >-
       The host's crypto facts stopped: nothing above could fire for its files. The digest.
+  - alert: CryptoInventoryStale
+    urgency: ticket
+    reason: >-
+      The daily comparison with the inventory stopped: drift could not show. The digest.
+  - alert: SigningKeyEnding
+    urgency: ticket
+    reason: >-
+      A signer still on ML-DSA-65 within 90 days of the day verifiers refuse it (ADR-159). The digest.
   - alert: CryptoInventoryDrift
     urgency: ticket
     reason: >-

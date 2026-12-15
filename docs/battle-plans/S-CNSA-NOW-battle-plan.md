@@ -445,6 +445,8 @@ Series (all through the repository's own metrics package; every label from a fix
 - [ ] **Step 181** [V] ~1m: nothing new red; else two fixes, then `git revert -m 1`, `[STUCK]`.
 - [ ] **Step 182** [V]: **PHASE 11 EXIT GATE**: merged; `git worktree remove /home/govan/tmp/wt/cnsa-now && git branch -d feat/cnsa-now`.
 
+**Amendments at execution (2026-12-15, Phase 11).** First review (`$S/cnsa-review.md`): 1 high, 8 medium, 14 low. Fixed with tests: all but R-22 (an exception entry matches by path, so a new classical site in a listed file passes that gate; `check-pq-kex` is the gate for TLS sites). Two runbooks that still make P-256 certificates (`pki/ca-compromise-root-rotation`, `security/tls-cert-rotation`) are on the sealed branch.
+
 ## PHASE 12: LIVE ON THE HOSTS, AND THE SITTING'S CHECKLIST (Steps 183-198)
 
 **Goal**: west and east run the new binaries, report their crypto, and alert on it. Certificates and signing keys are not touched (Step 176).
@@ -452,16 +454,27 @@ Series (all through the repository's own metrics package; every label from a fix
 
 - [ ] **Step 183** [B] ~20m: A rehearsal first, touching nothing live: the new code must complete every link on the certificates west has today. Copy west's live certificate directories into a temp directory under `$S` (read with sudo, mode 0700, never printed, deleted after the step) and run Step 65's link test against them: `cd /home/govan/tmp/unheaded && CNSA_E2E_CERT_DIR=$S/live-certs go test -race ./tests/e2e/ -run CNSA -v 2>&1 | tail -14` (the test reads that variable; if Step 65 did not give it one, add it on develop first with its own test).
 - [ ] **Step 184** [V] ~1m: every link completes; group `SecP384r1MLKEM1024`, suite AES-256, `cert_alg` ECDSA-P256 with `verdict="excepted"` once Step 185's exception is in, `below_policy` before.
-- [ ] **Step 185** [S][LIVE] ~5m: West's and east's `/etc/unheaded/crypto-policy.yaml` (0644 root): the shipped file plus one dated exception: `{what: cert ECDSA-P256, link: strict and browser, until: <today + 90 days>, reason: "certificates reissued at the sitting (S-CNSA-NOW Step 192)"}`. Backups are not needed: the file is new.
+- [ ] **Step 185** [S][LIVE] ~10m: The rollout's exceptions (corrected 2026-12-15, review R-04: the first wording would not have loaded, and a policy file that does not load stops the binary). West's and east's `/etc/unheaded/crypto-policy.yaml` (0644 root), dates filled in:
+  ```yaml
+  version: 1
+  profile: cnsa2
+  exceptions:
+    # A new client refuses a server built before the reorder: it settles on AES-128.
+    - {what: TLS_AES_128_GCM_SHA256, link: strict, until: <today + 7 days>, reason: "rollout of S-CNSA-NOW, servers before clients"}
+    # Certificates are from before ADR-159 until the sitting reissues them.
+    - {what: ECDSA-P256, link: strict, until: <today + 90 days>, reason: "certificates reissued at the sitting (S-CNSA-NOW)"}
+    - {what: ECDSA-P256, link: browser, until: <today + 90 days>, reason: "certificates reissued at the sitting (S-CNSA-NOW)"}
+  ```
+  **Containers do not see the host's file:** west's compose override mounts it read-only at `/etc/unheaded/crypto-policy.yaml` in every service that speaks TLS; logstore-writer has a file of its own in the repository (Vector), so its mount is a copy of that with the three entries added. Check before any restart that each file loads: `UNHEADED_CRYPTO_POLICY=<file> go run ./cmd/unheaded-keygen -algo mldsa65 -dir "$(mktemp -d)" probe` prints the date and not an error. When everything runs the new build, remove the AES-128 line.
 - [ ] **Step 186** [S][LIVE] ~1m: Silence and mark: `scripts/monitoring/maintenance.sh 60m && scripts/monitoring/planned-stop.sh all 60m`
-- [ ] **Step 187** [S][LIVE] ~25m: West's containers, one at a time, rollback tags first (`:pre-cnsa-2026-12`). Order: Wotan, then its clients. An old client's Strict list holds all three hybrids, `SecP384r1MLKEM1024` among them, so a new server does not strand an old client and a new client still reaches an old server; the restarts are in one silence all the same. For each: `sudo docker compose build <svc> && sudo docker compose up -d --no-deps <svc>` for `wotan`, `timeguru`, `akira`, `auth`, `dashboard-backend`, `kanban-app`, `cuirass` if it runs, `logstore-writer`, `sword` if it runs; then the monitoring stack's `alert-mailer`. After each: healthy, and `curl -s` its `/metrics` through the path Prometheus uses shows `unheaded_tls_handshakes_total`.
+- [ ] **Step 187** [S][LIVE] ~25m: West's containers, one at a time, rollback tags first (`:pre-cnsa-2026-12`). Order: Wotan, then its clients. An old client's Strict list holds `SecP384r1MLKEM1024`, so a new server does not strand an old client. A new client reaches an old server only under Step 185's AES-128 exception (review R-04). For each: `sudo docker compose build <svc> && sudo docker compose up -d --no-deps <svc>` for `wotan`, `timeguru`, `akira`, `auth`, `dashboard-backend`, `kanban-app`, `cuirass` if it runs, `logstore-writer`, `sword` if it runs; then the monitoring stack's `alert-mailer`. After each: healthy, and `curl -s` its `/metrics` through the path Prometheus uses shows `unheaded_tls_handshakes_total`.
 - [ ] **Step 188** [S][LIVE] ~20m: West's host units, binaries backed up to `/var/backups/cnsa-2026-12/` first: huginn, wiki-server, tyrin, kev-poller, osv-poller, trace-collector, syslog-relay, chaos-controller, zhen-agentd, zhen-ui-front, vor is not ours to rebuild here (its own repository). Install `unheaded-crypto-facts` with its unit and timer, enable the timer; huginn's config gains the `crypto` block.
 - [ ] **Step 189** [S][LIVE] ~20m: East over ssh (the pack's row 5 allows changes there; nothing touches a decoy: check with `ss` inside namespaces, never a connection): its Go units from the same build, binaries backed up on east; `unheaded-crypto-facts` and the huginn block. East's honeypot and watch are rebuilt only if they import `pkg/tls` (`go list -deps ./cmd/honeypot | grep -c unheaded/pkg/tls`): if 0, leave them.
 - [ ] **Step 190** [S][LIVE] ~10m: Rules and routing: Prometheus reloads the rule files from develop (SIGHUP, as on 2026-12-08), Alertmanager its generated config; VictoriaMetrics' scrape list regenerated if a job was added for the facts.
 - [ ] **Step 191** [B][V] ~15m: Fifteen minutes later:
   ```bash
   q(){ curl -s http://127.0.0.1:9090/api/v1/query --data-urlencode "query=$1" | jq -r '.data.result[] | (.metric|to_entries|map(.key+"="+.value)|join(",")) + " " + .value[1]'; }
-  q 'sum by (profile,group,suite,verdict) (unheaded_tls_handshakes_total)'; q 'unheaded_tls_suite_reorder_active == 0'; q 'min(unheaded_tls_cert_not_after_seconds) - time()'; q 'unheaded_wireguard_psk_age_seconds/86400'; q 'unheaded_sshd_kex_classical_offered'; q 'up == 0'
+  q 'sum by (profile,group,suite,verdict) (unheaded_tls_handshakes_total)'; q 'unheaded_tls_suite_reorder_active == 0'; q 'min(unheaded_tls_cert_not_after_seconds) - time()'; q '(time()-unheaded_wireguard_psk_written_seconds)/86400'; q 'unheaded_sshd_kex_classical_offered'; q 'up == 0'
   curl -s http://127.0.0.1:9090/api/v1/alerts | jq -r '.data.alerts[] | select(.state!="inactive") | .labels.alertname + " " + .state' | sort | uniq -c
   ```
   Expect: Strict links on `SecP384r1MLKEM1024` with `TLS_AES_256_GCM_SHA384`; no reorder gauge at 0; the PSK's true age (so `KeyOverAge` pending or firing to the digest: correct, it is FND-016); `classical_offered` 1 on west, 0 on east; no target down but the known one; no failed unit.
@@ -480,7 +493,7 @@ Every step checked, `[STUCK]` or `[STEVIE]`; `go.mod` unchanged; every mutant li
 
 ## APPENDIX A: EMERGENCY PROCEDURES
 
-**A1. After Step 187 two services cannot talk.** Their logs name the alert. A `no_allowed_group` refusal between two of ours means one side is an old build: finish the restart of both. Not that → that service's rollback tag, `sudo docker compose up -d --no-deps <svc>`; the old build offers all three hybrids and speaks to new Strict servers.
+**A1. After Step 187 two services cannot talk.** Their logs name the alert. A `no_allowed_group` refusal between two of ours means one side is an old build: finish the restart of both. Not that → that service's rollback tag, `sudo docker compose up -d --no-deps <svc>`; the old build speaks to new Strict servers, and new clients speak to it only while Step 185's AES-128 exception runs: leave that in until the rollback is undone.
 **A2. `unheaded_tls_suite_reorder_active` is 0 somewhere.** That binary was built without the import (Step 48's test should have caught it) or a Go release changed the internal. Strict links on it refuse: restore its previous build, then fix on a branch.
 **A3. A browser cannot reach a front after Step 187.** It offered no hybrid group (an old browser). The front's log line says so. The fix is the browser; if Stevie needs that browser today, a dated exception for that front's listener in the policy file and a restart of the front.
 **A4. A seal, a cask or a topic that verified yesterday is refused.** Phase 5's promise is broken. Restore the previous binary of the verifier, capture the artefact as a golden test, fix on a branch.

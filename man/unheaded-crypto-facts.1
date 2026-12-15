@@ -1,4 +1,4 @@
-.TH UNHEADED\-CRYPTO\-FACTS 1 "2026-12-15" "unheaded bdcbf8458" "Unheaded Kingdom"
+.TH UNHEADED\-CRYPTO\-FACTS 1 "2026-12-15" "unheaded 7ad9581da" "Unheaded Kingdom"
 .SH NAME
 unheaded\-crypto\-facts \- Write this host's crypto facts (certificates, key ages, sshd, WireGuard) for huginn's textfile directory.
 .SH SYNOPSIS
@@ -12,7 +12,7 @@ Write this host's crypto facts (certificates, key ages, sshd, WireGuard) for hug
 LIST of name=directory, comma\-separated: where certificates and keys are (default tls=/etc/unheaded/tls,well\-tls=/etc/unheaded/well\-tls,keys=/etc/unheaded/keys,alert\-mailer=/etc/unheaded/alert\-mailer,cuirass=/etc/unheaded/cuirass,wireguard=/etc/wireguard)
 .TP
 .B \-\-interface \fIINTERFACES\fR
-WireGuard INTERFACES, comma\-separated; empty for none (default wg0)
+WireGuard INTERFACES, comma\-separated; auto for the ones this host has, empty for none (default auto)
 .TP
 .B \-\-list
 print each certificate and key file with its end or age instead, for a person
@@ -32,7 +32,7 @@ display this help and exit
 .B \-V, \-\-version
 output version information and exit
 .SH NOTES
-Needs root. Private keys are never opened. The series are in wiki/Crypto\-Policy.md.
+Needs root. Files named as private keys are never opened. The series are in wiki/Crypto\-Policy.md.
 Exit codes: 0 written (a source that failed is in the file as a collect error); 1 nothing written; 2 usage.
 .SH EXAMPLES
 .EX

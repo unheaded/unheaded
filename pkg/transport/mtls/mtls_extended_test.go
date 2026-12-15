@@ -4,9 +4,16 @@
 package mtls
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
+	"math/big"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -476,5 +483,26 @@ func TestWritePKIErrorBadDir(t *testing.T) {
 	err = WritePKI("/dev/null/impossible", caCert, caKey, []string{"x"}, 1*time.Hour)
 	if err == nil {
 		t.Fatal("expected error for unwritable dir")
+	}
+}
+
+// A CA from before ADR-159 (ECDSA P-256) still verifies and issues nothing new.
+func TestGenerateServiceCertRefusesAnOldCA(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kb, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = GenerateServiceCert(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: kb}), "svc", time.Hour)
+	if err == nil || !strings.Contains(err.Error(), "ECDSA-P256") {
+		t.Fatalf("a P-256 CA: %v", err)
 	}
 }

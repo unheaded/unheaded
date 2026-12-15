@@ -55,7 +55,10 @@ var (
 		Name: "unheaded_tls_cert_not_after_seconds",
 		Help: "When a loaded certificate ends, as Unix time; the earliest one per label set",
 	}, []string{"role", "kind", "cert_alg"})
-	reorderActive = auto.NewGauge(prom.GaugeOpts{
+	// Registered by observeProcess once it has been measured: a gauge that
+	// said 0 until then would be CryptoSuiteReorderLost's alarm in a process
+	// that has not spoken TLS yet.
+	reorderActive = prom.NewGauge(prom.GaugeOpts{
 		Name: "unheaded_tls_suite_reorder_active",
 		Help: "1 when a default TLS 1.3 handshake in this process settles on AES-256 (pkg/tls/aes256), else 0",
 	})
@@ -167,7 +170,23 @@ func verdict(p *cryptopolicy.Policy, link, version, group, suite, cert string, n
 // that a test can make it fail.
 var countHandshake = func(role, profile string, cs tls.ConnectionState, certAlg string) {
 	version, group, suite, cert := versionLabel(cs.Version), groupLabel(cs.CurveID), suiteLabel(cs.CipherSuite), certLabel(certAlg)
-	handshakes.WithLabelValues(role, profile, version, group, suite, cert, verdict(policy(), profile, version, group, suite, cert, time.Now())).Inc()
+	now := time.Now()
+	v := verdict(policy(), profile, version, group, suite, cert, now)
+	if role == roleServer && len(cs.PeerCertificates) > 0 {
+		// Mutual TLS: the client's certificate is judged as well, and the
+		// worse of the two is what the series says.
+		v = worse(v, verdict(policy(), profile, version, group, suite, certLabel(CertAlg(cs.PeerCertificates[0])), now))
+	}
+	handshakes.WithLabelValues(role, profile, version, group, suite, cert, v).Inc()
+}
+
+func worse(a, b string) string {
+	for _, v := range []string{verdictBelow, verdictExcepted} {
+		if a == v || b == v {
+			return v
+		}
+	}
+	return verdictOK
 }
 
 // guarded runs an observer so that nothing it does reaches the handshake.
@@ -208,7 +227,11 @@ func observe(cfg *tls.Config, profile string) {
 				// A server asks for a client certificate only with ClientAuth
 				// set; a client always sees the server's certificate.
 				if len(cs.PeerCertificates) == 0 || cfg.ClientAuth != tls.NoClientCert {
-					countHandshake(roleServer, profile, cs, own())
+					alg := presentedAlg(cs)
+					if alg == "" {
+						alg = own() // a resumed session presents none
+					}
+					countHandshake(roleServer, profile, cs, alg)
 				} else {
 					countHandshake(roleClient, profile, cs, CertAlg(cs.PeerCertificates[0]))
 				}
@@ -221,8 +244,9 @@ func observe(cfg *tls.Config, profile string) {
 	}
 }
 
-// ownCertAlg is the algorithm of a server config's certificate, "" when it
-// has none of its own, or several of different kinds.
+// ownCertAlg is the algorithm of a config's certificates: the weakest when
+// there are several kinds (which one a session was made with is not known),
+// "" when it has none of its own.
 func ownCertAlg(cfg *tls.Config) string {
 	alg := ""
 	for i := range cfg.Certificates {
@@ -230,11 +254,11 @@ func ownCertAlg(cfg *tls.Config) string {
 		if leaf == nil {
 			return ""
 		}
-		if a := CertAlg(leaf); alg == "" {
-			alg = a
-		} else if alg != a {
-			return ""
+		a := CertAlg(leaf)
+		if ok, _ := policy().Allows(cryptopolicy.LinkStrict, "", "", "", a); !ok {
+			return a
 		}
+		alg = a
 	}
 	return alg
 }
@@ -264,6 +288,7 @@ func observeProcess() {
 		if aes256.Active() {
 			reorderActive.Set(1)
 		}
+		prom.MustRegister(reorderActive)
 		p := policy()
 		source := "file"
 		if p.Source == cryptopolicy.SourceEmbedded {

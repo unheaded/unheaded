@@ -81,7 +81,8 @@ func collect(o options, do runner, now time.Time) string {
 	e.family("unheaded_crypto_key_oldest_seconds", "When the oldest key file of this class and kind was written, as Unix time")
 	e.family("unheaded_crypto_keys", "Private key files on disk, by class and kind")
 	e.family("unheaded_crypto_key_files_exposed", "Private key files others could read or change, by class")
-	e.family("unheaded_crypto_files_skipped", "Files not looked at (past the limit, symlinks) or holding no certificate, by class")
+	e.family("unheaded_crypto_files_skipped", "Symlinks and the like, and certificate files that hold none, by class")
+	e.family("unheaded_crypto_files_over_limit", "Files past the limit of a class, not looked at")
 	for _, c := range o.classes {
 		e.files(scanClass(c))
 	}
@@ -93,7 +94,13 @@ func collect(o options, do runner, now time.Time) string {
 			e.sshd(lists)
 		}
 	}
-	for _, iface := range o.ifaces {
+	ifaces := o.ifaces
+	if o.autoIfaces {
+		var err error
+		ifaces, err = wireguardInterfaces(do)
+		failed("wireguard", err)
+	}
+	for _, iface := range ifaces {
 		err := e.wireguard(do, o.wgDir, iface)
 		failed("wireguard-"+strings.ToLower(iface), err)
 	}
@@ -133,6 +140,7 @@ func (e *exposition) files(f classFacts) {
 	}
 	e.set("unheaded_crypto_key_files_exposed", exposed, "path_class", f.name)
 	e.set("unheaded_crypto_files_skipped", int64(f.skipped+f.unparsed), "path_class", f.name)
+	e.set("unheaded_crypto_files_over_limit", int64(f.overLimit), "path_class", f.name)
 }
 
 func sshdFacts(do runner) (map[string][]string, error) {

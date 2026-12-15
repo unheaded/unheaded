@@ -1,6 +1,6 @@
 # Crypto policy: what the Kingdom's links and signatures may use
 
-*Draft, S-CNSA-NOW (ADR-159, ADR-160; both Proposed). This page grows with the sprint: the policy file and the TLS key-exchange profiles ([[Post-Quantum Key Exchange|Post-Quantum-Key-Exchange]]) read it today; the suite, the certificates, the signatures and the monitoring follow.*
+*Draft, S-CNSA-NOW (ADR-159, ADR-160; both Proposed). Read by the TLS profiles ([[Post-Quantum Key Exchange|Post-Quantum-Key-Exchange]]), the signatures, the alert rules and the inventory.*
 
 One file states what each class of link may negotiate, which signature algorithms sign and verify, and the thresholds the monitoring reads. The profile is CNSA 2.0 (NSA's Commercial National Security Algorithm Suite 2.0): ML-KEM-1024, ML-DSA-87, AES-256, SHA-384. It is the only profile.
 
@@ -48,7 +48,7 @@ exceptions: []
 | `links.strict` | above | a link whose two ends are the Kingdom's own Go binaries | remove values |
 | `links.browser` | above | a listener a browser or a third-party tool reaches. `X25519MLKEM768` is there because browsers offer no 1024 group yet | remove values |
 | `links.outbound.tls` | `1.3`, `1.2` | a client of somebody else's server. Their server chooses; what it chose is counted, never refused. Only versions are stated | remove `1.2` |
-| `signatures.sign` | `ML-DSA-87` | what new signatures are made with | nothing: it is one value |
+| `signatures.sign` | `ML-DSA-87` | what new keys are (`unheaded-keygen -algo mldsa87`). It stops no signer: an installed ML-DSA-65 key goes on signing, warns once in the log, and `SigningKeyEnding` alerts for the last 90 days before verifiers refuse it | nothing to change |
 | `signatures.verify` | `ML-DSA-87`, `ML-DSA-65` | what is still accepted | remove `ML-DSA-65` |
 | `signatures.accept_mldsa65_until` | `2027-06-30` | the last day an ML-DSA-65 key or signature is accepted | make it earlier; never later than 2027-12-31 |
 | `thresholds.cert_expiring_warn` | `30d` | a certificate this close to its end is reported | any value from `cert_expiring_urgent` to `365d` |
@@ -63,6 +63,8 @@ Names are the ones Go prints (`tls.CurveID.String()`, `tls.CipherSuiteName`). Da
 Thresholds are the adopter's to set: they decide what the monitoring reports, and refuse nothing. A threshold looser than shipped (a shorter warning, a longer key age) loads, and is named in the start-up log line so that it is a choice somebody can see.
 
 ## Exceptions
+
+An exception for a certificate names its algorithm (`ECDSA-P256`), one for a suite the suite, one for a group the group.
 
 An exception is a dated allowance for one named value on one class of link, for a client or a tool that cannot do better yet:
 
@@ -90,7 +92,7 @@ CNSA 2.0 asks for AES-256. Go's TLS 1.3 gives no setting for the suite: the orde
 | The reorder | `pkg/tls/aes256`, linked into every binary that can speak TLS, puts Go's two internal TLS 1.3 lists in the order AES-256, ChaCha20-Poly1305, AES-128 when the process starts. Nothing is removed: a client of somebody else's server still agrees on what that server has |
 | How it reaches the lists | `go:linkname`. `crypto/tls` keeps both names reachable on purpose, but they are internals, and a Go release may change them |
 | What does not depend on it | a strict link (both ends the Kingdom's binaries) refuses any suite the policy does not allow, in `VerifyConnection`, which is public API. If a Go release undoes the reorder, strict links fail their handshakes and say which suite they got; they never settle quietly on AES-128 |
-| The self-check | `aes256.Active()` makes one in-memory handshake and reports whether AES-256 was negotiated. It becomes the gauge `unheaded_tls_suite_reorder_active` and an alert with the monitoring phase of the sprint |
+| The self-check | `aes256.Active()` makes one in-memory handshake and reports whether AES-256 was negotiated. It is the gauge `unheaded_tls_suite_reorder_active` (there once the process has spoken TLS) and the alert `CryptoSuiteReorderLost` |
 | Browser listeners | the server's preference decides, so a browser gets AES-256 (every current browser offers it). They refuse no suite: what was negotiated is counted |
 | Rolling out | the server chooses the suite. A new client that reaches a server built before the reorder is offered AES-128 and refuses it: upgrade servers before clients, or give the clients' policy a short exception, `{what: TLS_AES_128_GCM_SHA256, link: strict, until: <a few days>, reason: rollout}` |
 | When it goes | the day Go lets TLS 1.3 suites be ordered: delete the package and keep the check |
@@ -156,7 +158,7 @@ Every service's `/metrics` carries these (ADR-160 layer A). `pkg/tls` and `pkg/c
 | `profile` | `strict`, `browser`, `outbound` |
 | `version` | `1.3`, `1.2`, `other` |
 | `group`, `suite` | the names the policy uses, `none`, `other` |
-| `cert_alg` | the server's certificate: `ML-DSA-87`, `ECDSA-P384`, `ECDSA-P256`, `RSA`, ..., `unknown`, `other` |
+| `cert_alg` | the server's certificate, as it was served (with mutual TLS `verdict` covers the client's too): `ML-DSA-87`, `ECDSA-P384`, `ECDSA-P256`, `RSA`, ..., `unknown`, `other` |
 | `verdict` | `ok`; `excepted` (below the policy, under a running exception); `below_policy` |
 | `reason` | `no_allowed_group`, `version` (the client's offer), `suite` (a strict link that settled on another) |
 | `source` | `embedded`, `file` |
@@ -170,7 +172,7 @@ The host's own crypto, from `unheaded-crypto-facts` (a root timer, every 15 minu
 | `unheaded_crypto_cert_not_after_seconds`, `unheaded_crypto_certs` | `path_class`, `cert_alg`, `kind` (`leaf`, `ca`) | the first certificate to end, and how many there are |
 | `unheaded_crypto_key_oldest_seconds`, `unheaded_crypto_keys` | `path_class`, `kind` | when the oldest private key file was written, and how many there are. `kind`: `service_token_key`, `signing_key`, `tls_key`, `wireguard_psk`, `wireguard_key`, `other` |
 | `unheaded_crypto_key_files_exposed` | `path_class` | key files others could read or change |
-| `unheaded_crypto_dir_readable`, `unheaded_crypto_files_skipped` | `path_class` | whether the directory was read, and what was left out |
+| `unheaded_crypto_dir_readable`, `unheaded_crypto_files_skipped`, `unheaded_crypto_files_over_limit` | `path_class` | whether the directory was read, what was left out (symlinks, files without a certificate), and files past the limit, which alert |
 | `unheaded_sshd_kex_info`, `_cipher_info`, `_mac_info`, `_hostkey_info` | `algorithm`, `position` | what sshd offers, in its order |
 | `unheaded_sshd_kex_classical_offered` | | 1 if a key exchange without a post-quantum part is offered |
 | `unheaded_wireguard_peers`, `unheaded_wireguard_latest_handshake_seconds` | `interface` | peers, and the latest handshake of the most silent one |
@@ -179,7 +181,7 @@ The host's own crypto, from `unheaded-crypto-facts` (a root timer, every 15 minu
 | `huginn_pg_ssl_connections` | `db`, `version`, `cipher` | client connections of the database by what they negotiated |
 | `huginn_pg_setting_info` | `db`, `name`, `value` | the server's TLS settings |
 
-`path_class` is the name a directory has in the program's `--dirs`: `tls`, `well-tls`, `keys`, `alert-mailer`, `cuirass`, `wireguard` unless changed (`systemctl edit unheaded-crypto-facts`). A directory that is not on a host reads 0 in `unheaded_crypto_dir_readable`. No file name, path or key is ever in a series; `sudo unheaded-crypto-facts --list` shows them to a person.
+`path_class` is the name a directory has in the program's `--dirs`: `tls`, `well-tls`, `keys`, `alert-mailer`, `cuirass`, `wireguard` unless changed (`systemctl edit unheaded-crypto-facts`). A directory that is not on a host reads 0 in `unheaded_crypto_dir_readable`. A file named as a private key is never opened; a `.pem` with a key beside its certificate is read for the certificate and counted as a key too. No file name, path or key is ever in a series; `sudo unheaded-crypto-facts --list` shows them to a person.
 
 - Every value is from a fixed list, so a peer cannot make series. Its address is in the log line of a refusal, never in a label: one warning with the address, the profile, the reason and what was offered, at most five a second from one address.
 - A certificate from before ADR-159 (ECDSA P-256) reads `below_policy` until it is reissued. It still works.
@@ -198,8 +200,10 @@ The host's own crypto, from `unheaded-crypto-facts` (a root timer, every 15 minu
 | `KeyOverAge` | a key or pre-shared key is older than `key_max_age` | a signing key: "Rolling a signing key" above. A service key: `unheaded-keygen -rotate`. WireGuard's: `scripts/wireguard/rotate-psk.sh` |
 | `KeyFileExposed` | a private key file is readable or writable by others | treat it as read: replace the key |
 | `CryptoTelemetryAbsent` | a service scraped over TLS reports no crypto series for 30 minutes | it is down, built before ADR-160, or its observer is gone |
-| `CryptoFactsStale` | a host's crypto facts are over 45 minutes old, or a source failed | `journalctl -u unheaded-crypto-facts` |
+| `CryptoFactsStale` | a host's crypto facts are missing or over 45 minutes old, a source failed, or a directory holds more files than are looked at | `journalctl -u unheaded-crypto-facts` |
 | `CryptoInventoryDrift` | the links that run are not the ones the inventory describes | `crypto-inventory reconcile` lists them: an old build is running, or the inventory misses a link |
+| `CryptoInventoryStale` | the daily comparison has not succeeded for three days | `journalctl -u unheaded-crypto-reconcile` |
+| `SigningKeyEnding` | a service still signs with an ML-DSA-65 key within 90 days of `accept_mldsa65_until` | "Rolling a signing key" above, now |
 | `SSHClassicalOffered` (information) | sshd offers a key exchange without a post-quantum part | drop it when every client can do better |
 | `CryptoOutboundClassical` (information) | part of a service's links to other people's servers had no hybrid | nothing: their server chose |
 

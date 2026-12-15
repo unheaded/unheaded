@@ -295,3 +295,13 @@ func FuzzOpen(f *testing.F) {
 		}
 	})
 }
+
+// A key of another length is refused: an empty one would derive a key all the
+// same, and everybody has it.
+func TestValueKeyNeeds32Bytes(t *testing.T) {
+	for _, n := range []int{0, 16, 31, 33} {
+		if _, err := valueKey(make([]byte, n), make([]byte, saltSize), infoValue); err == nil {
+			t.Errorf("a %d-byte key was taken", n)
+		}
+	}
+}

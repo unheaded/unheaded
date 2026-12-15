@@ -86,6 +86,7 @@ groups:
         expr: |
           ((time() - unheaded_crypto_key_oldest_seconds{kind="service_token_key"}) > 31536000)
             or ((time() - unheaded_crypto_key_oldest_seconds{kind="signing_key"}) > 63072000)
+            or ((time() - unheaded_crypto_key_oldest_seconds{kind="other"}) > 63072000)
             or ((time() - unheaded_key_created_seconds) > 63072000)
             or ((time() - unheaded_crypto_key_oldest_seconds{kind="wireguard_psk"}) > 691200)
         for: 1h
@@ -145,12 +146,13 @@ groups:
             or absent(unheaded_crypto_policy_info{job="unheaded-auth"})
             or absent(unheaded_crypto_policy_info{job="wiki-server"})
             or absent(unheaded_crypto_policy_info{job="wotan"})
+            or (up{job=~"akira|dashboard-backend|kanban-app|logstore-writer|timeguru|tyrin|unheaded-auth|wiki-server|wotan"} == 1 unless on (job, instance) unheaded_crypto_policy_info)
         for: 30m
         labels:
           severity: warning
           urgency: none
         annotations:
-          summary: "{{ $labels.job }} reports nothing about its TLS"
+          summary: "{{ $labels.job }}{{ with $labels.instance }} ({{ . }}){{ end }} reports nothing about its TLS"
           description: "The job is scraped over TLS, so its service speaks TLS, and its crypto series are missing: it is down, it was built before ADR-160, or its observer is gone"
           runbook_url: "wiki/Crypto-Policy.md"
 
@@ -158,13 +160,15 @@ groups:
         expr: |
           (time() - unheaded_crypto_facts_last_run_seconds > 2700)
             or (unheaded_crypto_facts_collect_error > 0)
+            or (unheaded_crypto_files_over_limit > 0)
+            or (count by (host) (huginn_textfile_mtime_seconds) unless on (host) unheaded_crypto_facts_last_run_seconds)
         for: 15m
         labels:
           severity: warning
           urgency: none
         annotations:
-          summary: "The crypto facts of {{ $labels.host }} are old or incomplete{{ with $labels.source }}: {{ . }} could not be read{{ end }}"
-          description: "unheaded-crypto-facts.timer runs every 15 minutes. systemctl status unheaded-crypto-facts.timer; journalctl -u unheaded-crypto-facts -n 30 --no-pager"
+          summary: "The crypto facts of {{ $labels.host }} are missing, old or incomplete{{ with $labels.source }}: {{ . }} could not be read{{ end }}{{ with $labels.path_class }}: {{ . }} holds more files than are looked at{{ end }}"
+          description: "Nothing about this host's keys and certificates can alert meanwhile. unheaded-crypto-facts.timer runs every 15 minutes. systemctl status unheaded-crypto-facts.timer; journalctl -u unheaded-crypto-facts -n 30 --no-pager"
           runbook_url: "wiki/Crypto-Policy.md"
 
       - alert: CryptoInventoryDrift
@@ -177,4 +181,29 @@ groups:
         annotations:
           summary: "{{ $value }} live TLS link(s) of {{ $labels.service }} are not in the crypto inventory"
           description: "What is negotiated and what compliance/crypto/cbom.cdx.json says differ: go run ./cmd/crypto-inventory reconcile --prom URL lists them"
+          runbook_url: "wiki/Crypto-Policy.md"
+
+      - alert: CryptoInventoryStale
+        expr: |
+          time() - unheaded_crypto_inventory_checked_seconds > 259200
+        for: 1h
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "The live TLS links have not been compared with the crypto inventory for {{ $value | humanizeDuration }}"
+          description: "unheaded-crypto-reconcile.timer runs daily and writes nothing when it cannot tell. journalctl -u unheaded-crypto-reconcile -n 30 --no-pager"
+          runbook_url: "wiki/Crypto-Policy.md"
+
+      - alert: SigningKeyEnding
+        expr: |
+          (sum by (job, purpose) (increase(unheaded_sig_operations_total{alg="ml-dsa-65",op="sign"}[1d])) > 0)
+            and on () (vector(1814400000) - time() < 7776000)
+        for: 1h
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "{{ $labels.job }} still signs ({{ $labels.purpose }}) with an ML-DSA-65 key, and verifiers stop accepting it after 2027-06-30"
+          description: "Make an ML-DSA-87 key and enrol it beside the old one: wiki/Crypto-Policy.md, Rolling a signing key"
           runbook_url: "wiki/Crypto-Policy.md"

@@ -187,8 +187,11 @@ func GenerateServiceCert(caCertPEM, caKeyPEM []byte, serviceName string, validit
 	if err != nil {
 		return nil, nil, fmt.Errorf("mtls: parse CA cert: %w", err)
 	}
+	if alg := pqtls.CertAlg(caCert); alg != "ML-DSA-87" {
+		return nil, nil, fmt.Errorf("mtls: the CA's key is %s: one from before ADR-159 still verifies, and issues nothing new; make a mesh CA (ML-DSA-87)", alg)
+	}
 
-	// Parse CA key (PKCS #8; SEC1 for a CA made before ADR-159).
+	// Parse CA key (PKCS #8).
 	caKey, err := pqtls.ParseKeyPEM(caKeyPEM)
 	if err != nil {
 		return nil, nil, fmt.Errorf("mtls: parse CA key: %w", err)

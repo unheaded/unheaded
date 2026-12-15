@@ -28,12 +28,12 @@ import (
 // describes.
 
 const (
-	reconcileQuery   = `sum by (job, profile, version, group) (increase(unheaded_tls_handshakes_total[1d])) > 0`
+	reconcileQuery   = `sum by (job, profile, version, group, verdict) (increase(unheaded_tls_handshakes_total[1d])) > 0`
 	reconcileTimeout = 30 * time.Second
 )
 
 // liveLink is one kind of link a job has made.
-type liveLink struct{ job, profile, version, group string }
+type liveLink struct{ job, profile, version, group, verdict string }
 
 // claims is what the inventory says of each class of link: the groups of the
 // strict and browser rows, and whether outbound clients are described at all.
@@ -82,6 +82,11 @@ func readClaims(cbom []byte) (claims, error) {
 // expected says what the inventory has for a link like l, and whether l is
 // it. Strict and browser rows are TLS 1.3 by construction.
 func (c claims) expected(l liveLink) (string, bool) {
+	if l.verdict == "excepted" {
+		// Declared, dated and judged by the process itself: the policy file
+		// of that service says so (Vector's, for logstore-writer).
+		return "a dated exception", true
+	}
 	if l.profile == "outbound" {
 		return "an outbound client row", c.outbound
 	}
@@ -105,7 +110,7 @@ func queryLinks(ctx context.Context, base string) ([]liveLink, error) {
 	}
 	var out []liveLink
 	for _, s := range samples {
-		l := liveLink{s.Metric["job"], s.Metric["profile"], s.Metric["version"], s.Metric["group"]}
+		l := liveLink{s.Metric["job"], s.Metric["profile"], s.Metric["version"], s.Metric["group"], s.Metric["verdict"]}
 		if !reJob.MatchString(l.job) {
 			return nil, fmt.Errorf("the metrics server: a link of job %q", l.job)
 		}
@@ -164,7 +169,7 @@ func cmdReconcile(cbomPath, prom, out string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "reconcile:", err)
 		return 2
 	}
-	cbom, err := os.ReadFile(cbomPath) // #nosec G304 -- operator-named inventory file
+	cbom, err := readNamed(cbomPath)
 	if err != nil {
 		return bad(err)
 	}
@@ -193,20 +198,42 @@ func cmdReconcile(cbomPath, prom, out string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// replaceFile writes a textfile through one beside it, so huginn never reads
-// half of it.
+// readNamed reads the file at path, opened inside its own directory.
+func readNamed(path string) ([]byte, error) {
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }() // read-only
+	return root.ReadFile(filepath.Base(path))
+}
+
+// replaceFile writes a textfile through one beside it, inside its directory,
+// so huginn never reads half of it.
 func replaceFile(path, text string) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".crypto-inventory-*")
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	name := filepath.Base(path)
+	// One daily oneshot writes it, so a fixed name is enough; a run that died
+	// leaves one file, which the next replaces.
+	tmp := "." + name + ".new"
+	if err := root.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
 	_, err = f.WriteString(text)
 	err = errors.Join(err, f.Chmod(0o644), f.Close()) // huginn reads it as its own user
 	if err == nil {
-		err = os.Rename(f.Name(), path)
+		err = root.Rename(tmp, name)
 	}
 	if err != nil {
-		_ = os.Remove(f.Name())
+		_ = root.Remove(tmp)
 	}
 	return err
 }

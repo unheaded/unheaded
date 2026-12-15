@@ -4694,7 +4694,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/tls/pq.go:217:tls-floor",
+      "bom-ref": "pkg/tls/pq.go:218:tls-floor",
       "name": "TLS floor setting",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -4734,7 +4734,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/tls/pq.go:217"
+          "value": "pkg/tls/pq.go:218"
         },
         {
           "name": "unheaded:watch",
@@ -4744,7 +4744,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/tls/pq.go:231:tls-config",
+      "bom-ref": "pkg/tls/pq.go:232:tls-config",
       "name": "TLS config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -4784,7 +4784,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/tls/pq.go:231"
+          "value": "pkg/tls/pq.go:232"
         },
         {
           "name": "unheaded:watch",
@@ -4794,7 +4794,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/tls/pq.go:234:tls-floor",
+      "bom-ref": "pkg/tls/pq.go:235:tls-floor",
       "name": "TLS floor setting",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -4834,7 +4834,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/tls/pq.go:234"
+          "value": "pkg/tls/pq.go:235"
         },
         {
           "name": "unheaded:watch",
@@ -5079,7 +5079,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/transport/mtls/mtls.go:355:tls-config",
+      "bom-ref": "pkg/transport/mtls/mtls.go:358:tls-config",
       "name": "TLS server config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -5119,13 +5119,13 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/transport/mtls/mtls.go:355"
+          "value": "pkg/transport/mtls/mtls.go:358"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/transport/mtls/mtls.go:365:tls-config",
+      "bom-ref": "pkg/transport/mtls/mtls.go:368:tls-config",
       "name": "TLS client config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -5165,7 +5165,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/transport/mtls/mtls.go:365"
+          "value": "pkg/transport/mtls/mtls.go:368"
         }
       ]
     },

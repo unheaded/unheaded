@@ -46,6 +46,7 @@ func TestLintExceptions(t *testing.T) {
 	wg := Asset{Path: "a.conf", Kind: "wireguard", PQStatus: pqPSKStatic}
 	good := Asset{Path: "b.go", Kind: kindTLSConfig, PQStatus: pqHybridStrict}
 	bare := Asset{Path: "c.go", Kind: kindTLSConfig, PQStatus: pqClassical}
+	dunno := Asset{Path: "d.yml", Kind: "proxy-image", PQStatus: pqUnknown}
 	lich := Asset{Path: "cmd/lich-security/campaigns/x.go", Kind: kindTLSConfig, PQStatus: pqClassical}
 	for name, tc := range map[string]struct {
 		assets []Asset
@@ -54,6 +55,7 @@ func TestLintExceptions(t *testing.T) {
 	}{
 		"all covered":             {[]Asset{wg, good, lich}, day, nil},
 		"a classical row, bare":   {[]Asset{wg, bare}, day, []string{"c.go"}},
+		"a row nobody can tell":   {[]Asset{wg, dunno}, day, []string{"d.yml"}},
 		"the entry covers none":   {[]Asset{good}, day, []string{"covers no row"}},
 		"180 days: still good":    {[]Asset{wg}, time.Date(2027, 6, 13, 0, 0, 0, 0, time.UTC), nil},
 		"a day more":              {[]Asset{wg}, time.Date(2027, 6, 14, 0, 0, 0, 0, time.UTC), []string{"last checked"}},

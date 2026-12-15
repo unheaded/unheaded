@@ -5,10 +5,18 @@ package tls_test
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	crand "crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
 	"fmt"
+	"io"
+	"math/big"
 	"math/rand/v2"
 	"net"
+	"os"
+	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -513,4 +521,232 @@ func BenchmarkHandshake(b *testing.B) {
 			pqtls.CountHandshake("server", "strict", cs, "ECDSA-P384")
 		}
 	})
+}
+
+// The server's certificate is judged as it was served, also when the config
+// picks it at the handshake, and a client's is judged too.
+func TestTheServedCertificateIsJudged(t *testing.T) {
+	weak := p256(t)
+	if pqtls.CertAlg(weak.Leaf) != "ECDSA-P256" {
+		t.Fatal("the weak certificate is not P-256")
+	}
+	shake := func(srv, cli *tls.Config) map[string]float64 {
+		return grew(t, "unheaded_tls_handshakes_total", func() {
+			if _, err := pqtest.Handshake(t, srv, cli); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	picked := pqtls.ApplyStrict(&tls.Config{GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return &weak, nil }})
+	got := shake(picked, pqtls.ApplyStrict(clientCfg(weak)))
+	one(t, got, `role="server"`, `cert_alg="ECDSA-P256"`, `verdict="below_policy"`)
+
+	srv, cli := pqtls.ApplyStrict(serverCfg(strictCert(t))), pqtls.ApplyStrict(&tls.Config{InsecureSkipVerify: true})
+	srv.ClientAuth = tls.RequireAnyClientCert
+	cli.Certificates = []tls.Certificate{weak}
+	got = shake(srv, cli)
+	one(t, got, `role="server"`, `cert_alg="ECDSA-P384"`, `verdict="below_policy"`)
+	cli.Certificates = []tls.Certificate{strictCert(t)}
+	got = shake(srv, cli)
+	one(t, got, `role="server"`, `cert_alg="ECDSA-P384"`, `verdict="ok"`)
+}
+
+func certOn(t *testing.T, curve elliptic.Curve) tls.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(curve, crand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		DNSNames: []string{"localhost"}, KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign, IsCA: true, BasicConstraintsValid: true}
+	der, err := x509.CreateCertificate(crand.Reader, tpl, tpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}
+}
+
+func p256(t *testing.T) tls.Certificate       { return certOn(t, elliptic.P256()) }
+func strictCert(t *testing.T) tls.Certificate { return certOn(t, elliptic.P384()) }
+
+// gRPC makes its own TLS listener: what it refuses and the certificate it
+// serves reach the metrics only through ServerTLSConfigToCredentials, where
+// Wotan's, the main strict listener, come from.
+func TestGRPCCredentialsAreObserved(t *testing.T) {
+	defer pqtls.ResetCerts()
+	pqtls.ResetCerts()
+	pqtls.ResetRefusalLimit()
+	capture(t)
+	cert := strictCert(t)
+	creds := pqtls.ServerTLSConfigToCredentials(pqtls.ApplyStrict(serverCfg(cert)))
+	if got := series(t, "unheaded_tls_cert_not_after_seconds"); len(got) != 1 {
+		t.Errorf("the gRPC server's certificate: %v", got)
+	}
+	dial := func(cli *tls.Config) error {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = ln.Close() }()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			if c, err := ln.Accept(); err == nil {
+				if tc, _, err := creds.ServerHandshake(c); err == nil {
+					_ = tc.Close()
+				}
+				_ = c.Close()
+			}
+		}()
+		cli.NextProtos = []string{"h2"}
+		c, err := tls.Dial("tcp", ln.Addr().String(), cli)
+		if err == nil {
+			_ = c.Close()
+		}
+		<-done
+		return err
+	}
+	classical := clientCfg(cert)
+	classical.CurvePreferences = []tls.CurveID{tls.X25519}
+	got := grew(t, "unheaded_tls_refused_total", func() {
+		if dial(classical) == nil {
+			t.Error("a classical client was served")
+		}
+	})
+	one(t, got, `profile="strict"`, `reason="no_allowed_group"`)
+	got = grew(t, "unheaded_tls_handshakes_total", func() {
+		if err := dial(pqtls.ApplyStrict(clientCfg(cert))); err != nil {
+			t.Error(err)
+		}
+	})
+	one(t, got, `role="server"`, `profile="strict"`, `verdict="ok"`)
+}
+
+// A caller's GetConfigForClient may answer with a config that has no profile:
+// the listener's rules still hold for it, and it is counted.
+func TestACallersConfigIsHeldToTheListenersProfile(t *testing.T) {
+	cert := strictCert(t)
+	bare := &tls.Config{Certificates: []tls.Certificate{cert}}
+	cfg := pqtls.ApplyBrowser(serverCfg(cert))
+	cfg.GetConfigForClient = func(*tls.ClientHelloInfo) (*tls.Config, error) { return bare, nil }
+	classical := clientCfg(cert)
+	classical.CurvePreferences = []tls.CurveID{tls.X25519}
+	pqtls.ResetRefusalLimit()
+	capture(t)
+	refuseOnce(t, cfg, classical, false)
+	inner, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln := pqtls.NewListener(inner, cfg)
+	defer func() { _ = ln.Close() }()
+	done := make(chan struct{})
+	got := grew(t, "unheaded_tls_handshakes_total", func() {
+		go func() {
+			defer close(done)
+			if c, err := ln.Accept(); err == nil {
+				_ = c.(*tls.Conn).Handshake()
+				_ = c.Close()
+			}
+		}()
+		c, err := tls.Dial("tcp", inner.Addr().String(), clientCfg(cert))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = c.Close()
+		<-done
+	})
+	one(t, got, `role="server"`, `profile="browser"`)
+	if bare.CurvePreferences != nil || bare.VerifyConnection != nil {
+		t.Error("the caller's own config was changed")
+	}
+}
+
+// The reorder gauge says nothing until it has been measured: 0 before that
+// would be an alarm in a process that has not spoken TLS. A process of its
+// own, since the others here have.
+func TestReorderGaugeWaitsForItsMeasurement(t *testing.T) {
+	if os.Getenv("OBSERVE_FRESH_PROCESS") != "" {
+		if got := series(t, "unheaded_tls_suite_reorder_active"); len(got) != 0 {
+			t.Fatalf("before any TLS: %v", got)
+		}
+		pqtls.ObserveProcess()
+		if got := series(t, "unheaded_tls_suite_reorder_active"); len(got) != 1 {
+			t.Fatalf("after: %v", got)
+		}
+		return
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestReorderGaugeWaitsForItsMeasurement$")
+	cmd.Env = append(os.Environ(), "OBSERVE_FRESH_PROCESS=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// An exception for a suite on strict links ends on its date.
+func TestAnExpiredSuiteExceptionIsOver(t *testing.T) {
+	cs := tls.ConnectionState{Version: tls.VersionTLS13, CipherSuite: tls.TLS_AES_128_GCM_SHA256, CurveID: tls.SecP384r1MLKEM1024}
+	for days, allowed := range map[int]bool{1: true, -2: false} {
+		at := time.Now().UTC().AddDate(0, 0, days)
+		restore := withChangedPolicy(t, func(p *cryptopolicy.Policy) {
+			p.Exceptions = []cryptopolicy.Exception{{What: "TLS_AES_128_GCM_SHA256", Link: "strict", Until: cryptopolicy.Date{Year: at.Year(), Month: at.Month(), Day: at.Day()}, Reason: "rollout"}}
+		})
+		pqtls.ResetRefusalLimit()
+		capture(t)
+		if err := pqtls.ApplyStrict(&tls.Config{}).VerifyConnection(cs); (err == nil) != allowed {
+			t.Errorf("an exception ending in %d days: %v", days, err)
+		}
+		restore()
+	}
+}
+
+// A resumed session shows no certificate; it is still judged by the server's.
+func TestAResumedSessionIsJudged(t *testing.T) {
+	weak := p256(t)
+	srv := pqtls.ApplyBrowser(serverCfg(weak))
+	cli := clientCfg(weak)
+	cli.ClientSessionCache = tls.NewLRUClientSessionCache(1)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := pqtls.NewListener(ln, srv)
+	defer func() { _ = l.Close() }()
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = c.Write([]byte("x")) // after it the client has the ticket
+			_ = c.Close()
+		}
+	}()
+	resumed := false
+	got := grew(t, "unheaded_tls_handshakes_total", func() {
+		for range 2 {
+			c, err := tls.Dial("tcp", ln.Addr().String(), cli)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _ = io.ReadAll(c)
+			resumed = c.ConnectionState().DidResume
+			_ = c.Close()
+		}
+	})
+	if !resumed {
+		t.Fatal("the second connection was not resumed: this test shows nothing")
+	}
+	if len(got) != 1 {
+		t.Fatalf("two connections of one kind: %v", got)
+	}
+	for k, v := range got {
+		if v != 2 || !strings.Contains(k, `cert_alg="ECDSA-P256"`) || !strings.Contains(k, `verdict="below_policy"`) {
+			t.Errorf("%s grew by %v", k, v)
+		}
+	}
 }

@@ -32,6 +32,7 @@ import (
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/gungnir"
 	"unheaded/pkg/sealedcask"
+	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3 (ADR-159)
 )
 
 const (

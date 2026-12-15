@@ -351,21 +351,21 @@ tests:
         exp_alerts:
           - exp_labels: {host: "east", source: "sshd", severity: "warning", urgency: "none"}
             exp_annotations:
-              summary: "The crypto facts of east are old or incomplete: sshd could not be read"
-              description: "unheaded-crypto-facts.timer runs every 15 minutes. systemctl status unheaded-crypto-facts.timer; journalctl -u unheaded-crypto-facts -n 30 --no-pager"
+              summary: "The crypto facts of east are missing, old or incomplete: sshd could not be read"
+              description: "Nothing about this host's keys and certificates can alert meanwhile. unheaded-crypto-facts.timer runs every 15 minutes. systemctl status unheaded-crypto-facts.timer; journalctl -u unheaded-crypto-facts -n 30 --no-pager"
               runbook_url: "wiki/Crypto-Policy.md"
       - eval_time: 75m
         alertname: CryptoFactsStale
         exp_alerts:
           - exp_labels: {host: "east", source: "sshd", severity: "warning", urgency: "none"}
             exp_annotations:
-              summary: "The crypto facts of east are old or incomplete: sshd could not be read"
-              description: "unheaded-crypto-facts.timer runs every 15 minutes. systemctl status unheaded-crypto-facts.timer; journalctl -u unheaded-crypto-facts -n 30 --no-pager"
+              summary: "The crypto facts of east are missing, old or incomplete: sshd could not be read"
+              description: "Nothing about this host's keys and certificates can alert meanwhile. unheaded-crypto-facts.timer runs every 15 minutes. systemctl status unheaded-crypto-facts.timer; journalctl -u unheaded-crypto-facts -n 30 --no-pager"
               runbook_url: "wiki/Crypto-Policy.md"
           - exp_labels: {host: "west", severity: "warning", urgency: "none"}
             exp_annotations:
-              summary: "The crypto facts of west are old or incomplete"
-              description: "unheaded-crypto-facts.timer runs every 15 minutes. systemctl status unheaded-crypto-facts.timer; journalctl -u unheaded-crypto-facts -n 30 --no-pager"
+              summary: "The crypto facts of west are missing, old or incomplete"
+              description: "Nothing about this host's keys and certificates can alert meanwhile. unheaded-crypto-facts.timer runs every 15 minutes. systemctl status unheaded-crypto-facts.timer; journalctl -u unheaded-crypto-facts -n 30 --no-pager"
               runbook_url: "wiki/Crypto-Policy.md"
 
   # Live links the inventory does not have.
@@ -386,4 +386,105 @@ tests:
             exp_annotations:
               summary: "2 live TLS link(s) of wotan are not in the crypto inventory"
               description: "What is negotiated and what compliance/crypto/cbom.cdx.json says differ: go run ./cmd/crypto-inventory reconcile --prom URL lists them"
+              runbook_url: "wiki/Crypto-Policy.md"
+
+  # A host whose huginn forwards textfiles and that has no crypto facts at all.
+  - interval: 1m
+    input_series:
+      - series: 'huginn_textfile_mtime_seconds{host="west",file="host_state.prom"}'
+        values: '1x60'
+      - series: 'huginn_textfile_mtime_seconds{host="east",file="watch.prom"}'
+        values: '1x60'
+      - series: 'unheaded_crypto_facts_last_run_seconds{host="west"}'
+        values: '0+60x60'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: CryptoFactsStale
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: CryptoFactsStale
+        exp_alerts:
+          - exp_labels: {host: "east", severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "The crypto facts of east are missing, old or incomplete"
+              description: "Nothing about this host's keys and certificates can alert meanwhile. unheaded-crypto-facts.timer runs every 15 minutes. systemctl status unheaded-crypto-facts.timer; journalctl -u unheaded-crypto-facts -n 30 --no-pager"
+              runbook_url: "wiki/Crypto-Policy.md"
+
+  # Two hosts run one job and one of them is silent.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="dashboard-backend",instance="a:1"}'
+        values: '1x60'
+      - series: 'up{job="dashboard-backend",instance="b:1"}'
+        values: '1x60'
+      - series: 'unheaded_crypto_policy_info{job="dashboard-backend",instance="a:1",source="embedded"}'
+        values: '1x60'
+      - series: 'unheaded_crypto_policy_info{job="akira",instance="x:1",source="embedded"}'
+        values: '1x60'
+      - series: 'unheaded_crypto_policy_info{job="kanban-app",instance="x:1",source="embedded"}'
+        values: '1x60'
+      - series: 'unheaded_crypto_policy_info{job="logstore-writer",instance="x:1",source="embedded"}'
+        values: '1x60'
+      - series: 'unheaded_crypto_policy_info{job="timeguru",instance="x:1",source="embedded"}'
+        values: '1x60'
+      - series: 'unheaded_crypto_policy_info{job="tyrin",instance="x:1",source="embedded"}'
+        values: '1x60'
+      - series: 'unheaded_crypto_policy_info{job="unheaded-auth",instance="x:1",source="embedded"}'
+        values: '1x60'
+      - series: 'unheaded_crypto_policy_info{job="wiki-server",instance="x:1",source="embedded"}'
+        values: '1x60'
+      - series: 'unheaded_crypto_policy_info{job="wotan",instance="x:1",source="embedded"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 31m
+        alertname: CryptoTelemetryAbsent
+        exp_alerts:
+          - exp_labels: {job: "dashboard-backend", instance: "b:1", severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "dashboard-backend (b:1) reports nothing about its TLS"
+              description: "The job is scraped over TLS, so its service speaks TLS, and its crypto series are missing: it is down, it was built before ADR-160, or its observer is gone"
+              runbook_url: "wiki/Crypto-Policy.md"
+
+  # The daily comparison stopped.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_crypto_inventory_checked_seconds{host="west"}'
+        values: '-259140x200'
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: CryptoInventoryStale
+        exp_alerts: []
+      - eval_time: 62m
+        alertname: CryptoInventoryStale
+        exp_alerts:
+          - exp_labels: {host: "west", severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "The live TLS links have not been compared with the crypto inventory for 3d 1h 1m 0s"
+              description: "unheaded-crypto-reconcile.timer runs daily and writes nothing when it cannot tell. journalctl -u unheaded-crypto-reconcile -n 30 --no-pager"
+              runbook_url: "wiki/Crypto-Policy.md"
+
+  # A signer on an ML-DSA-65 key long before its date (time starts in 1970).
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_sig_operations_total{job="akira",purpose="topic",alg="ml-dsa-65",op="sign",result="ok"}'
+        values: '0+1x200'
+    alert_rule_test:
+      - eval_time: 180m
+        alertname: SigningKeyEnding
+        exp_alerts: []
+
+  # The same within 90 days of it.
+  - interval: 1m
+    start_timestamp: 2027-05-01T00:00:00Z
+    input_series:
+      - series: 'unheaded_sig_operations_total{job="akira",purpose="topic",alg="ml-dsa-65",op="sign",result="ok"}'
+        values: '0+1x200'
+    alert_rule_test:
+      - eval_time: 180m
+        alertname: SigningKeyEnding
+        exp_alerts:
+          - exp_labels: {job: "akira", purpose: "topic", severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "akira still signs (topic) with an ML-DSA-65 key, and verifiers stop accepting it after 2027-06-30"
+              description: "Make an ML-DSA-87 key and enrol it beside the old one: wiki/Crypto-Policy.md, Rolling a signing key"
               runbook_url: "wiki/Crypto-Policy.md"

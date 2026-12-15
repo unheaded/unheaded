@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -126,6 +125,9 @@ func cryptoRules(p *cryptopolicy.Policy, jobs []string) ([]rule, error) {
 		limit := seconds(p.Thresholds.KeyMaxAge[kind])
 		over = append(over, fmt.Sprintf(`((time() - unheaded_crypto_key_oldest_seconds{kind=%q}) > %d)`, kind, limit))
 		if kind == "signing_key" {
+			// A key whose kind cannot be told (no public half beside it, as
+			// for an enrolled ML-DSA-87 key) is held to the longest limit.
+			over = append(over, fmt.Sprintf(`((time() - unheaded_crypto_key_oldest_seconds{kind="other"}) > %d)`, limit))
 			// The signer's own report of the key it holds: the same kind of
 			// key, also where no host collector runs.
 			over = append(over, fmt.Sprintf(`((time() - unheaded_key_created_seconds) > %d)`, limit))
@@ -149,21 +151,29 @@ func cryptoRules(p *cryptopolicy.Policy, jobs []string) ([]rule, error) {
 			"Their server chooses; this is for information"},
 	)
 	// One absent() per job: a job that is gone has no series to say so, and a
-	// federated job's up does not reach Prometheus.
+	// federated job's up does not reach Prometheus. Where up does, each
+	// instance is held to it, so one silent host of two is seen.
 	var absent []string
 	for _, j := range jobs {
 		absent = append(absent, fmt.Sprintf(`absent(unheaded_crypto_policy_info{job=%q})`, j))
 	}
+	absent = append(absent, fmt.Sprintf(`(up{job=~%q} == 1 unless on (job, instance) unheaded_crypto_policy_info)`, strings.Join(jobs, "|")))
 	rules = append(rules,
 		rule{"CryptoTelemetryAbsent", strings.Join(absent, "\n  or "), "30m", "warning",
-			"{{ $labels.job }} reports nothing about its TLS",
+			"{{ $labels.job }}{{ with $labels.instance }} ({{ . }}){{ end }} reports nothing about its TLS",
 			"The job is scraped over TLS, so its service speaks TLS, and its crypto series are missing: it is down, it was built before ADR-160, or its observer is gone"},
-		rule{"CryptoFactsStale", "(time() - unheaded_crypto_facts_last_run_seconds > 2700)\n  or (unheaded_crypto_facts_collect_error > 0)", "15m", "warning",
-			"The crypto facts of {{ $labels.host }} are old or incomplete{{ with $labels.source }}: {{ . }} could not be read{{ end }}",
-			"unheaded-crypto-facts.timer runs every 15 minutes. systemctl status unheaded-crypto-facts.timer; journalctl -u unheaded-crypto-facts -n 30 --no-pager"},
+		rule{"CryptoFactsStale", "(time() - unheaded_crypto_facts_last_run_seconds > 2700)\n  or (unheaded_crypto_facts_collect_error > 0)\n  or (unheaded_crypto_files_over_limit > 0)\n  or (count by (host) (huginn_textfile_mtime_seconds) unless on (host) unheaded_crypto_facts_last_run_seconds)", "15m", "warning",
+			"The crypto facts of {{ $labels.host }} are missing, old or incomplete{{ with $labels.source }}: {{ . }} could not be read{{ end }}{{ with $labels.path_class }}: {{ . }} holds more files than are looked at{{ end }}",
+			"Nothing about this host's keys and certificates can alert meanwhile. unheaded-crypto-facts.timer runs every 15 minutes. systemctl status unheaded-crypto-facts.timer; journalctl -u unheaded-crypto-facts -n 30 --no-pager"},
 		rule{"CryptoInventoryDrift", "unheaded_crypto_inventory_drift > 0", "1h", "warning",
 			"{{ $value }} live TLS link(s) of {{ $labels.service }} are not in the crypto inventory",
 			"What is negotiated and what compliance/crypto/cbom.cdx.json says differ: go run ./cmd/crypto-inventory reconcile --prom URL lists them"},
+		rule{"CryptoInventoryStale", "time() - unheaded_crypto_inventory_checked_seconds > 259200", "1h", "warning",
+			"The live TLS links have not been compared with the crypto inventory for {{ $value | humanizeDuration }}",
+			"unheaded-crypto-reconcile.timer runs daily and writes nothing when it cannot tell. journalctl -u unheaded-crypto-reconcile -n 30 --no-pager"},
+		rule{"SigningKeyEnding", fmt.Sprintf("(sum by (job, purpose) (increase(unheaded_sig_operations_total{alg=\"ml-dsa-65\",op=\"sign\"}[1d])) > 0)\n  and on () (vector(%d) - time() < %d)", p.Signatures.AcceptMLDSA65Until.Time().AddDate(0, 0, 1).Unix(), 90*86400), "1h", "warning",
+			"{{ $labels.job }} still signs ({{ $labels.purpose }}) with an ML-DSA-65 key, and verifiers stop accepting it after " + p.Signatures.AcceptMLDSA65Until.String(),
+			"Make an ML-DSA-87 key and enrol it beside the old one: wiki/Crypto-Policy.md, Rolling a signing key"},
 	)
 	return rules, nil
 }
@@ -209,7 +219,7 @@ func generateRules(top string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	scrape, err := os.ReadFile(filepath.Join(top, scrapeFile)) // #nosec G304 -- a fixed file of the repository
+	scrape, err := readNamed(filepath.Join(top, scrapeFile))
 	if err != nil {
 		return nil, err
 	}
@@ -244,7 +254,7 @@ func cmdRules(root string, check bool, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, "wrote", defaultRules)
 		return 0
 	}
-	have, err := os.ReadFile(filepath.Join(top, defaultRules)) // #nosec G304 -- a fixed file of the repository
+	have, err := readNamed(filepath.Join(top, defaultRules))
 	if err != nil || !bytes.Equal(have, want) {
 		fmt.Fprintf(stderr, "[FAIL] %s is not what %s gives: go run ./cmd/crypto-inventory rules\n", defaultRules, policyFile)
 		return 1

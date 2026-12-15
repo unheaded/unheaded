@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,6 +26,7 @@ const (
 	maxOutput      = 64 << 10
 	maxAlgorithms  = 32 // reported per list
 	maxPeers       = 1024
+	maxInterfaces  = 16
 )
 
 var (
@@ -89,6 +91,25 @@ func parseSSHD(out []byte) (map[string][]string, error) {
 // hybridKex reports an SSH key exchange with a post-quantum part.
 func hybridKex(alg string) bool {
 	return strings.HasPrefix(alg, "mlkem") || strings.HasPrefix(alg, "sntrup761x25519-")
+}
+
+// wireguardInterfaces are the interfaces this host has. One without
+// WireGuard's tools has none, which is no fault.
+func wireguardInterfaces(do runner) ([]string, error) {
+	out, err := do(wgPath, "show", "interfaces")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	list := strings.Fields(string(out))
+	for _, i := range list {
+		if !ifaceRE.MatchString(i) {
+			return nil, fmt.Errorf("wg: %q is not an interface name", i)
+		}
+	}
+	return list[:min(len(list), maxInterfaces)], nil
 }
 
 // parseHandshakes returns, from `wg show IF latest-handshakes`, the number of

@@ -368,3 +368,28 @@ func FuzzPolicy(f *testing.F) {
 		checkWithinFloor(t, p)
 	})
 }
+
+// The exceptions a rollout of ADR-159 needs, as the plan's Step 185 and the
+// wiki write them: they load, and each is found under the name a reader asks
+// for.
+func TestTheRolloutsExceptionsLoad(t *testing.T) {
+	now := time.Now().UTC()
+	day := func(n int) string { return now.AddDate(0, 0, n).Format("2006-01-02") }
+	path := filepath.Join(t.TempDir(), "crypto-policy.yaml")
+	text := "version: 1\nprofile: cnsa2\nexceptions:\n" +
+		"  - {what: TLS_AES_128_GCM_SHA256, link: strict, until: " + day(7) + ", reason: \"rollout, servers before clients\"}\n" +
+		"  - {what: ECDSA-P256, link: strict, until: " + day(90) + ", reason: \"certificates reissued at the sitting\"}\n" +
+		"  - {what: ECDSA-P256, link: browser, until: " + day(90) + ", reason: \"certificates reissued at the sitting\"}\n"
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range [][2]string{{"TLS_AES_128_GCM_SHA256", "strict"}, {"ECDSA-P256", "strict"}, {"ECDSA-P256", "browser"}} {
+		if _, ok := p.Exception(e[0], e[1], now); !ok {
+			t.Errorf("no running exception for %v", e)
+		}
+	}
+}

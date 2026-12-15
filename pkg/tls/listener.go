@@ -163,6 +163,14 @@ func NewListener(inner net.Listener, cfg *tls.Config) net.Listener {
 				return nil, err
 			}
 			if c != nil {
+				// Theirs may have no profile, and then neither the groups nor
+				// the observer: this listener's are put on a copy of it.
+				c = c.Clone()
+				if profile == ProfileStrict {
+					ApplyStrict(c)
+				} else {
+					ApplyBrowser(c)
+				}
 				base, own = c, false
 			}
 		}

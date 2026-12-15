@@ -75,9 +75,12 @@ unheaded_container_running
 unheaded_crypto_cert_not_after_seconds
 unheaded_crypto_facts_collect_error
 unheaded_crypto_facts_last_run_seconds
+unheaded_crypto_files_over_limit
+unheaded_crypto_inventory_checked_seconds
 unheaded_crypto_inventory_drift
 unheaded_crypto_key_files_exposed
 unheaded_crypto_key_oldest_seconds
+unheaded_crypto_policy_info
 unheaded_heartbeat_last_seen_timestamp_seconds
 unheaded_honeypot_auth_attempts_total
 unheaded_honeypot_bait_read_total
@@ -93,6 +96,7 @@ unheaded_module_listener_guard_last_run_timestamp_seconds
 unheaded_module_listener_public_total
 unheaded_planned_stop_until_timestamp_seconds
 unheaded_schedule_last_success_timestamp_seconds
+unheaded_sig_operations_total
 unheaded_ssh_accepted_total
 unheaded_sshd_kex_classical_offered
 unheaded_store_backup_last_success_timestamp_seconds
@@ -114,7 +118,6 @@ vm_daily_series_limit_rows_dropped_total
 vm_hourly_series_limit_rows_dropped_total
 syslog_relay_dropped_total  # only in job syslog-relay
 syslog_relay_unknown_sender_total  # only in job syslog-relay
-unheaded_crypto_policy_info  # only in job akira, dashboard-backend, kanban-app, logstore-writer, timeguru, tyrin, unheaded-auth, wiki-server, wotan
 unheaded_http_request_duration_seconds_bucket  # only in job dashboard-backend, wotan
 unheaded_http_request_duration_seconds_count  # only in job dashboard-backend, wotan
 unheaded_http_requests_total  # only in job dashboard-backend, wotan

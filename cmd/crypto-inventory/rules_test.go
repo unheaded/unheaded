@@ -76,7 +76,7 @@ func TestRulesAreDeterministicAndComplete(t *testing.T) {
 		t.Fatal("the same policy gave two files")
 	}
 	rules := parseRules(t, a)
-	for _, name := range []string{"CryptoBelowPolicy", "CryptoDowngradeRefused", "CryptoSuiteReorderLost", "CertExpiring", "CertExpiringUrgent", "CertExpired", "KeyOverAge", "KeyFileExposed", "SSHClassicalOffered", "CryptoOutboundClassical", "CryptoTelemetryAbsent", "CryptoFactsStale", "CryptoInventoryDrift"} {
+	for _, name := range []string{"CryptoBelowPolicy", "CryptoDowngradeRefused", "CryptoSuiteReorderLost", "CertExpiring", "CertExpiringUrgent", "CertExpired", "KeyOverAge", "KeyFileExposed", "SSHClassicalOffered", "CryptoOutboundClassical", "CryptoTelemetryAbsent", "CryptoFactsStale", "CryptoInventoryDrift", "CryptoInventoryStale", "SigningKeyEnding"} {
 		r, ok := rules[name]
 		if !ok {
 			t.Errorf("no %s", name)
@@ -86,7 +86,7 @@ func TestRulesAreDeterministicAndComplete(t *testing.T) {
 			t.Errorf("%s: %+v", name, r)
 		}
 	}
-	if len(rules) != 13 {
+	if len(rules) != 15 {
 		t.Errorf("%d rules", len(rules))
 	}
 	if e := rules["CryptoTelemetryAbsent"].Expr; !strings.Contains(e, `{job="akira"}`) || !strings.Contains(e, `{job="wotan"}`) || strings.Contains(e, "node") {
@@ -107,9 +107,10 @@ func TestAThresholdChangesOnlyItsRules(t *testing.T) {
 		changed []string
 		has     string
 	}{
-		"cert_expiring_warn: 30d":  {"cert_expiring_warn: 45d", []string{"CertExpiring"}, fmt.Sprint(45 * 86400)},
-		"cert_expiring_urgent: 7d": {"cert_expiring_urgent: 10d", []string{"CertExpiring", "CertExpiringUrgent"}, fmt.Sprint(10 * 86400)},
-		"wireguard_psk: 8d":        {"wireguard_psk: 15d", []string{"KeyOverAge"}, fmt.Sprint(15 * 86400)},
+		"cert_expiring_warn: 30d":          {"cert_expiring_warn: 45d", []string{"CertExpiring"}, fmt.Sprint(45 * 86400)},
+		"cert_expiring_urgent: 7d":         {"cert_expiring_urgent: 10d", []string{"CertExpiring", "CertExpiringUrgent"}, fmt.Sprint(10 * 86400)},
+		"accept_mldsa65_until: 2027-06-30": {"accept_mldsa65_until: 2027-03-31", []string{"SigningKeyEnding"}, fmt.Sprint(time.Date(2027, 4, 1, 0, 0, 0, 0, time.UTC).Unix())},
+		"wireguard_psk: 8d":                {"wireguard_psk: 15d", []string{"KeyOverAge"}, fmt.Sprint(15 * 86400)},
 	} {
 		got, err := rulesWith(t, testScrape, func(s string) string {
 			if !strings.Contains(s, from) {
@@ -153,6 +154,15 @@ func TestRulesRefuse(t *testing.T) {
 
 // ---- reconcile ----
 
+func cbomBytes(t *testing.T) []byte {
+	t.Helper()
+	b, err := os.ReadFile("../../compliance/crypto/cbom.cdx.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
 func repoClaims(t *testing.T) claims {
 	t.Helper()
 	b, err := os.ReadFile("../../compliance/crypto/cbom.cdx.json")
@@ -172,19 +182,23 @@ func TestClaimsOfThisRepository(t *testing.T) {
 		l  liveLink
 		ok bool
 	}{
-		{liveLink{"wotan", "strict", "1.3", "SecP384r1MLKEM1024"}, true},
-		{liveLink{"wotan", "strict", "1.3", "X25519MLKEM768"}, false}, // a build from before ADR-159
-		{liveLink{"kanban-app", "browser", "1.3", "X25519MLKEM768"}, true},
-		{liveLink{"kanban-app", "browser", "1.3", "X25519"}, false},
-		{liveLink{"kanban-app", "browser", "1.2", "X25519MLKEM768"}, false},
-		{liveLink{"kev-poller", "outbound", "1.2", "CurveP256"}, true},
-		{liveLink{"wotan", "preferred", "1.3", "X25519MLKEM768"}, false},
+		{liveLink{"wotan", "strict", "1.3", "SecP384r1MLKEM1024", "ok"}, true},
+		{liveLink{"wotan", "strict", "1.3", "X25519MLKEM768", "ok"}, false}, // a build from before ADR-159
+		{liveLink{"kanban-app", "browser", "1.3", "X25519MLKEM768", "ok"}, true},
+		{liveLink{"kanban-app", "browser", "1.3", "X25519", "ok"}, false},
+		{liveLink{"kanban-app", "browser", "1.2", "X25519MLKEM768", "ok"}, false},
+		{liveLink{"kev-poller", "outbound", "1.2", "CurveP256", "ok"}, true},
+		{liveLink{"wotan", "preferred", "1.3", "X25519MLKEM768", "ok"}, false},
+		{liveLink{"logstore-writer", "browser", "1.3", "X25519", "excepted"}, true}, // Vector's, until its date
+		{liveLink{"logstore-writer", "browser", "1.3", "X25519", "below_policy"}, false},
 	} {
 		if want, ok := c.expected(tc.l); ok != tc.ok {
 			t.Errorf("%+v: %v (%s)", tc.l, ok, want)
 		}
 	}
-	for _, in := range []string{"{}", "not json", `{"components":[{"properties":[{"name":"unheaded:pq-status","value":"hybrid"}]}]}`} {
+	for _, in := range []string{"{}", "not json", `{"components":[{"properties":[{"name":"unheaded:pq-status","value":"hybrid"}]}]}`,
+		// Rows of a peer's, not ours, claim nothing for our links.
+		strings.ReplaceAll(string(cbomBytes(t)), "first-party", "third-party-peer")} {
 		if _, err := readClaims([]byte(in)); err == nil {
 			t.Errorf("%q passed for an inventory", in)
 		}

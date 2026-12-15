@@ -44,6 +44,9 @@ var errOpen = errors.New("encryption: the value does not open (another key, or c
 
 // valueKey derives the AES-256 key of one value.
 func valueKey(master, salt []byte, info string) ([]byte, error) {
+	if len(master) != 32 {
+		return nil, fmt.Errorf("encryption: the key is %d bytes, not 32", len(master))
+	}
 	return hkdf.Key(sha512.New384, master, salt, info, 32)
 }
 

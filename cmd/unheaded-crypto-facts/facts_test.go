@@ -203,8 +203,18 @@ func TestKeyKinds(t *testing.T) {
 	put(t, filepath.Join(dir, "alerts.key"), make([]byte, mlsig.SeedSize), 0o400, 0)
 	put(t, filepath.Join(dir, "server.key"), []byte("xx"), 0o400, 0)
 	put(t, filepath.Join(dir, "server.crt"), []byte("xx"), 0o444, 0)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
 	for name, want := range map[string]string{"alerts.key": keySigning, "server.key": keyTLS, "a-key.pem": keyTLS, "wg0.psk": keyWireGuardPSK, "west_private.key": keyWireGuard, "nobody.key": keyOther} {
-		if got := keyKind(filepath.Join(dir, name)); got != want {
+		info, err := root.Lstat(name)
+		if err != nil {
+			put(t, filepath.Join(dir, name), []byte("xx"), 0o400, 0)
+			info, _ = root.Lstat(name)
+		}
+		if got := keyKind(root, name, info); got != want {
 			t.Errorf("%s: %s, want %s", name, got, want)
 		}
 	}
@@ -213,15 +223,170 @@ func TestKeyKinds(t *testing.T) {
 	}
 }
 
+// Past a limit files are counted, and certificates cannot crowd a key out.
 func TestFilesPerClassAreBounded(t *testing.T) {
 	dir := t.TempDir()
-	for i := range maxFilesPerClass + 30 {
-		put(t, filepath.Join(dir, fmt.Sprintf("k%03d.key", i)), []byte("x"), 0o400, 0)
+	for i := range maxCertsPerClass + 30 {
+		put(t, filepath.Join(dir, fmt.Sprintf("a%03d.pem", i)), []byte("x"), 0o444, 0)
 	}
+	put(t, filepath.Join(dir, "z.key"), []byte("x"), 0o644, 0)
 	put(t, filepath.Join(dir, "a", "b", "deep.key"), []byte("x"), 0o400, 0) // below maxDepth
 	f := scanClass(class{"k", dir})
-	if len(f.keys) != maxFilesPerClass || f.skipped != 30 {
-		t.Fatalf("%d keys, %d skipped", len(f.keys), f.skipped)
+	if len(f.keys) != 1 || !f.keys[0].exposed || f.overLimit != 30 || f.unparsed != maxCertsPerClass {
+		t.Fatalf("%d keys, %d over the limit, %d unparsed", len(f.keys), f.overLimit, f.unparsed)
+	}
+	e := &exposition{}
+	e.family("unheaded_crypto_files_over_limit", "x")
+	e.files(f)
+	has(t, e.String(), `unheaded_crypto_files_over_limit{path_class="k"} 30`)
+}
+
+// The usual names of a private key are stat'ed and judged; a .pem that holds
+// a key beside its certificate is both.
+func TestKeysUnderOtherNames(t *testing.T) {
+	dir := t.TempDir()
+	ca, err := pqtls.NewCA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc, err := ca.IssueCert(pqtls.CertRequest{ServiceName: "svc", TTL: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"key.pem", "privkey.pem", "svc_key.pem"} {
+		put(t, filepath.Join(dir, name), []byte("unread"), 0o000, day)
+	}
+	put(t, filepath.Join(dir, "both.pem"), append(append([]byte{}, sc.CertPEM...), sc.KeyPEM...), 0o644, day)
+	f := scanClass(class{"k", dir})
+	if len(f.keys) != 4 || len(f.certs) != 1 {
+		t.Fatalf("%d keys, %d certificates: %+v", len(f.keys), len(f.certs), f)
+	}
+	for _, k := range f.keys {
+		if k.kind != keyTLS || k.exposed != strings.HasSuffix(k.path, "both.pem") {
+			t.Errorf("%+v", k)
+		}
+	}
+}
+
+// The scanned directories may belong to a service: no link leads this out of
+// them, whether it was there before or is put there while it walks.
+func TestNoLinkLeadsOut(t *testing.T) {
+	ca, err := pqtls.NewCA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	put(t, filepath.Join(outside, "secret.pem"), ca.CertPEM(), 0o644, 0)
+	dir := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(dir, "sub")); err != nil {
+		t.Fatal(err)
+	}
+	if f := scanClass(class{"k", dir}); len(f.certs) != 0 {
+		t.Fatalf("followed a linked directory: %+v", f)
+	}
+
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	put(t, filepath.Join(dir, "svc.pem"), ca.CertPEM(), 0o644, 0)
+	listed, err := root.Lstat("svc.pem")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readSmall(root, "svc.pem", listed); err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(dir, "other.pem"), []byte("another file"), 0o644, 0)
+	for name, target := range map[string]string{"outside": filepath.Join(outside, "secret.pem"), "inside": "other.pem"} {
+		_ = os.Remove(filepath.Join(dir, "svc.pem"))
+		if err := os.Symlink(target, filepath.Join(dir, "svc.pem")); err != nil {
+			t.Fatal(err)
+		}
+		if b, err := readSmall(root, "svc.pem", listed); err == nil {
+			t.Errorf("read %d bytes through a link put %s", len(b), name)
+		}
+	}
+
+	// And under a race: the subdirectory is swapped for a link over and over.
+	race := t.TempDir()
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		sub := filepath.Join(race, "sub")
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			_ = os.Mkdir(sub, 0o755)
+			_ = os.Remove(sub)
+			_ = os.Symlink(outside, sub)
+			_ = os.Remove(sub)
+		}
+	}()
+	for range 20000 {
+		if f := scanClass(class{"k", race}); len(f.certs) != 0 {
+			t.Errorf("the race led out: %+v", f.certs)
+			break
+		}
+	}
+	close(stop)
+	<-done
+}
+
+func TestWireGuardInterfacesAreFound(t *testing.T) {
+	answer := func(out string, err error) runner {
+		return func(path string, args ...string) ([]byte, error) {
+			if path == wgPath && strings.Join(args, " ") == "show interfaces" {
+				return []byte(out), err
+			}
+			return []byte(peerA + "\t5\n"), nil
+		}
+	}
+	for name, tc := range map[string]struct {
+		do       runner
+		peers    bool
+		errorSet string
+	}{
+		"one":            {answer("wg7\n", nil), true, "0"},
+		"none":           {answer("", nil), false, "0"},
+		"no tools":       {answer("", fmt.Errorf("wg: %w", os.ErrNotExist)), false, "0"},
+		"a failure":      {answer("", errors.New("exit status 1")), false, "1"},
+		"a hostile name": {answer("wg0\";x", nil), false, "1"},
+	} {
+		text := collect(options{autoIfaces: true, wgDir: t.TempDir()}, tc.do, now)
+		has(t, text, `unheaded_crypto_facts_collect_error{source="wireguard"} `+tc.errorSet)
+		if got := strings.Contains(text, `unheaded_wireguard_peers{interface="wg7"} 1`); got != tc.peers {
+			t.Errorf("%s: %s", name, text)
+		}
+	}
+}
+
+// The commands get an empty environment, and an endless answer is refused.
+func TestRunIsContained(t *testing.T) {
+	t.Setenv("SECRET_OF_THE_CALLER", "x")
+	out, err := run("/usr/bin/env")
+	if err != nil || strings.Contains(string(out), "SECRET") || !strings.Contains(string(out), "LC_ALL=C") {
+		t.Errorf("%q, %v", out, err)
+	}
+	if out, err := run("/usr/bin/head", "-c", fmt.Sprint(maxOutput+1), "/dev/zero"); err == nil {
+		t.Errorf("%d bytes were taken", len(out))
+	}
+	if _, err := run("/nonexistent/wg"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a missing program: %v", err)
+	}
+}
+
+func TestPSKFileMustBeAFile(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Symlink("/etc/hostname", filepath.Join(dir, "wg0.psk")); err != nil {
+		t.Fatal(err)
+	}
+	if at, err := pskWritten(dir, "wg0"); err == nil {
+		t.Errorf("a link's target: %v", at)
 	}
 }
 

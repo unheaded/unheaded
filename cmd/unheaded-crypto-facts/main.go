@@ -8,8 +8,9 @@
 //
 // It runs as root on a timer (unheaded-crypto-facts.service) because sshd -T,
 // WireGuard and the key directories need privilege and huginn has none.
-// It reads certificates and public keys; private keys and pre-shared keys
-// are only stat'ed. It writes one file and changes nothing else.
+// It reads certificates and public keys. A file named as a private key or a
+// pre-shared key is only stat'ed; a .pem that holds a key beside its
+// certificate is read for the certificate and counted as a key. It writes one file and changes nothing else.
 package main
 
 import (
@@ -35,14 +36,16 @@ const (
 type options struct {
 	classes []class
 	ifaces  []string
-	wgDir   string
-	sshd    bool
+	// autoIfaces asks WireGuard which interfaces there are.
+	autoIfaces bool
+	wgDir      string
+	sshd       bool
 }
 
 func main() {
 	out := flag.String("out", defaultOut, "textfile to write, replaced atomically; - for standard output")
 	dirs := flag.String("dirs", defaultDirs, "`LIST` of name=directory, comma-separated: where certificates and keys are")
-	ifaces := flag.String("interface", "wg0", "WireGuard `INTERFACES`, comma-separated; empty for none")
+	ifaces := flag.String("interface", "auto", "WireGuard `INTERFACES`, comma-separated; auto for the ones this host has, empty for none")
 	wgDir := flag.String("wireguard-dir", "/etc/wireguard", "`DIR` holding <interface>.psk")
 	sshd := flag.Bool("sshd", true, "report what sshd offers (sshd -T)")
 	list := flag.Bool("list", false, "print each certificate and key file with its end or age instead, for a person")
@@ -54,15 +57,15 @@ func main() {
 			"unheaded-crypto-facts --list",
 			"unheaded-crypto-facts --out - --dirs tls=/etc/unheaded/tls",
 		},
-		Details: "Needs root. Private keys are never opened. The series are in wiki/Crypto-Policy.md.\nExit codes: 0 written (a source that failed is in the file as a collect error); 1 nothing written; 2 usage.",
+		Details: "Needs root. Files named as private keys are never opened. The series are in wiki/Crypto-Policy.md.\nExit codes: 0 written (a source that failed is in the file as a collect error); 1 nothing written; 2 usage.",
 	})
 	classes, err := parseClasses(*dirs)
 	if err != nil {
 		cmdline.Fail(cmdline.Spec{Name: "unheaded-crypto-facts"}, "%v", err)
 	}
-	o := options{classes: classes, wgDir: *wgDir, sshd: *sshd}
+	o := options{classes: classes, wgDir: *wgDir, sshd: *sshd, autoIfaces: *ifaces == "auto"}
 	for _, i := range strings.Split(*ifaces, ",") {
-		if i = strings.TrimSpace(i); i == "" {
+		if i = strings.TrimSpace(i); i == "" || o.autoIfaces {
 			continue
 		}
 		if !ifaceRE.MatchString(i) {

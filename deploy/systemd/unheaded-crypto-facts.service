@@ -4,8 +4,8 @@
 # sshd offers, WireGuard's handshakes and the age of its pre-shared key.
 # Root, because sshd -T, WireGuard and the key directories need it and huginn
 # has no privilege; it keeps two capabilities: CAP_NET_ADMIN for `wg show`,
-# CAP_DAC_READ_SEARCH for key directories that belong to a service. Private
-# keys and pre-shared keys are stat'ed, never opened. It writes one file.
+# CAP_DAC_READ_SEARCH for key directories that belong to a service. Files
+# named as private or pre-shared keys are stat'ed, never opened. It writes one file.
 # Other directories, an interface of another name, or none:
 #   sudo systemctl edit unheaded-crypto-facts   (ExecStart= empty, then yours)
 # Install:

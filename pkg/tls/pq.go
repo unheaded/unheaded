@@ -31,7 +31,8 @@ import (
 //     made where the listener is built (NewListener), because Go ignores
 //     the order of CurvePreferences.
 //
-// Both raise a weaker setting, never lower a stronger one. A dated
+// Both raise a weaker version floor. Put over each other, the last one
+// decides the groups. A dated
 // exception in the policy (wiki/Crypto-Policy.md) adds its one group to a
 // profile until its date.
 

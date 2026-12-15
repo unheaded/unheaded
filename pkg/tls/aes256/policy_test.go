@@ -17,7 +17,7 @@ import (
 //
 //	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3 (ADR-159)
 func TestEveryTLSBinaryLinksTheReorder(t *testing.T) {
-	cmd := exec.Command("go", "list", "-f", `{{if eq .Name "main"}}{{.ImportPath}}|{{join .Deps " "}}{{end}}`, "./cmd/...", "./services/...")
+	cmd := exec.Command("go", "list", "-f", `{{if eq .Name "main"}}{{.ImportPath}}|{{join .Deps " "}}{{end}}`, "./cmd/...", "./services/...", "./deploy/...")
 	cmd.Dir = "../../.."
 	cmd.Env = append(os.Environ(), "GOFLAGS=-mod=readonly")
 	out, err := cmd.Output()
