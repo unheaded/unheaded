@@ -259,7 +259,7 @@ func NewServiceAuthenticator(cfg ServiceAuthConfig) (Authenticator, error) {
 	if err != nil {
 		return nil, err
 	}
-	return auditedAuthenticator{canaryGuard{a, canaries, cfg.ServiceName, audit}, audit}, nil
+	return auditedAuthenticator{newCanaryGuard(a, canaries, cfg.ServiceName, audit), audit}, nil
 }
 
 // configuredAuthenticator is NewServiceAuthenticator with no audit trail.

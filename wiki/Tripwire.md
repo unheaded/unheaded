@@ -92,7 +92,9 @@ Loaded on west since 2026-12-01 (`monitoring/prometheus/rules/tripwire.yml`, `de
 | CanaryKeyUsed | The canary key was presented to a service ([[Service-Auth]]) | page, mailed at once |
 | HoneypotDown, TrafficWatchStale | A sensor is quiet | ticket, digest |
 
-**After a monitoring gap.** A touch made while Prometheus scraped nothing fires when the scrapes are back: each counter is compared with its last reading, up to 7 days old. An old count alone no longer fires; until 2026-12-15 a gap or one failed scrape of east paged every decoy that had ever been touched.
+**After a monitoring gap.** A touch made while Prometheus scraped nothing pages when the scrapes are back: each counter is compared with its last reading, up to 7 days old. An old count does not page when it provably is one: the same value, from a process that started when it did before (`unheaded_honeypot_counting_since_seconds`, `unheaded_watch_counting_since_seconds`, a service's `process_start_time_seconds`). Without that proof it pages, so a page can still be false after a gap when a target's labels in `prometheus.yml` changed, when the sampler of the watch restarted in the gap, when the host was unreachable for over 7 days, or when it comes back more than 5 minutes after Prometheus lost its history. Compare the counters on the host with the decoys' journal before you act on it.
+
+Not paged: a touch in the last scrape before Prometheus itself dies, and a restart with the same count again between two scrapes less than 5 minutes apart. The journal has both. Until 2026-12-15 a gap, or one failed scrape, paged every decoy that had ever been touched.
 
 What each asks of you: read the journal on the host it names. A touch from a known address is a person or a job to find; from an unknown one, treat the sender as compromised. A legitimate new flow becomes a profile or a window. The mail carries no attacker text.
 

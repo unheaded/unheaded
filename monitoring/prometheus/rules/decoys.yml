@@ -15,23 +15,32 @@ groups:
     interval: 15s
     rules:
       # Each rule has three branches:
-      #   1. increase(): the counter rose between two scrapes.
-      #   2. It is not what it was when last scraped, up to 7 days ago: it
-      #      moved while nothing was scraped. Comparing with "2 minutes ago"
-      #      instead paged every old counter as new after a gap (2026-12-15
-      #      20:37Z, west out of memory for 9 minutes) and after one failed
-      #      scrape (20:43Z). A count that fell to 0 is a restart, not a touch.
-      #   3. A series not seen in those 7 days, already above zero: a count
-      #      made before the first scrape, or a labelled counter that exists
-      #      only once used. Only once Prometheus has scraped for 5 minutes
-      #      (count(up offset 5m) > 0), for a Prometheus without its history
-      #      (2026-12-04 21:46Z). The cost: a first-ever use within 5 minutes
-      #      of such a start is not paged; every later one is.
+      #   1. The counter rose between two scrapes.
+      #   2. It is above 0 and not what it was when last scraped, up to 7 days
+      #      ago: it moved while nothing was scraped.
+      #   3. It is above 0 and was not there 2 minutes ago: a count made before
+      #      the first scrape, or again after a restart. Not when it is
+      #      provably an old count back from a gap: the same value, from a
+      #      process that started when it did at the last reading, whose start
+      #      time was not scraped 2 minutes ago either. Without that proof it
+      #      pages. (2026-12-15: 9 minutes without scrapes, then one failed
+      #      scrape, paged every decoy ever touched.) And not in the first 5
+      #      minutes of a Prometheus without its history (2026-12-04 21:46Z).
+      # Not caught: a touch in the last scrape before Prometheus itself dies,
+      # if it dies before this is evaluated and mailed; the decoy's journal has
+      # it. A first use in those first 5 minutes. A restart and the same count
+      # again, both between two scrapes less than 5 minutes apart.
       - alert: DecoyBaitTaken
         expr: |
           increase(unheaded_honeypot_bait_taken_total[2m]) > 0
             or (unheaded_honeypot_bait_taken_total != last_over_time(unheaded_honeypot_bait_taken_total[7d] offset 2m)) > 0
-            or ((unheaded_honeypot_bait_taken_total > 0 unless last_over_time(unheaded_honeypot_bait_taken_total[7d] offset 2m)) and on() (count(up offset 5m) > 0))
+            or (
+              (unheaded_honeypot_bait_taken_total > 0 unless unheaded_honeypot_bait_taken_total offset 2m)
+              unless (
+                unheaded_honeypot_bait_taken_total == last_over_time(unheaded_honeypot_bait_taken_total[7d] offset 2m)
+                and on(job, instance, decoy) (unheaded_honeypot_counting_since_seconds == last_over_time(unheaded_honeypot_counting_since_seconds[7d] offset 2m) unless unheaded_honeypot_counting_since_seconds offset 2m)
+              )
+            ) and on() (count(last_over_time(up[7d] offset 5m)) > 0)
         labels:
           severity: critical
           urgency: none
@@ -44,7 +53,13 @@ groups:
         expr: |
           increase(unheaded_honeypot_bait_read_total[2m]) > 0
             or (unheaded_honeypot_bait_read_total != last_over_time(unheaded_honeypot_bait_read_total[7d] offset 2m)) > 0
-            or ((unheaded_honeypot_bait_read_total > 0 unless last_over_time(unheaded_honeypot_bait_read_total[7d] offset 2m)) and on() (count(up offset 5m) > 0))
+            or (
+              (unheaded_honeypot_bait_read_total > 0 unless unheaded_honeypot_bait_read_total offset 2m)
+              unless (
+                unheaded_honeypot_bait_read_total == last_over_time(unheaded_honeypot_bait_read_total[7d] offset 2m)
+                and on(job, instance, decoy) (unheaded_honeypot_counting_since_seconds == last_over_time(unheaded_honeypot_counting_since_seconds[7d] offset 2m) unless unheaded_honeypot_counting_since_seconds offset 2m)
+              )
+            ) and on() (count(last_over_time(up[7d] offset 5m)) > 0)
         labels:
           severity: critical
           urgency: none
@@ -57,7 +72,13 @@ groups:
         expr: |
           increase(unheaded_auth_canary_used_total[2m]) > 0
             or (unheaded_auth_canary_used_total != last_over_time(unheaded_auth_canary_used_total[7d] offset 2m)) > 0
-            or ((unheaded_auth_canary_used_total > 0 unless last_over_time(unheaded_auth_canary_used_total[7d] offset 2m)) and on() (count(up offset 5m) > 0))
+            or (
+              (unheaded_auth_canary_used_total > 0 unless unheaded_auth_canary_used_total offset 2m)
+              unless (
+                unheaded_auth_canary_used_total == last_over_time(unheaded_auth_canary_used_total[7d] offset 2m)
+                and on(job, instance) (process_start_time_seconds == last_over_time(process_start_time_seconds[7d] offset 2m) unless process_start_time_seconds offset 2m)
+              )
+            ) and on() (count(last_over_time(up[7d] offset 5m)) > 0)
         labels:
           severity: critical
           urgency: none

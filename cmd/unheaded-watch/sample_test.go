@@ -75,7 +75,7 @@ func (f *fakeNft) run(_ context.Context, stdin string, argv ...string) ([]byte, 
 
 func sampled(t *testing.T, c Config, f *fakeNft) string {
 	t.Helper()
-	if err := sampleOnce(context.Background(), c, f.run); err != nil {
+	if err := sampleOnce(context.Background(), c, f.run, &epoch{}); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(c.Textfile)
@@ -236,4 +236,47 @@ func FuzzParseNftJSON(f *testing.F) {
 			}
 		}
 	})
+}
+
+// The counters count since the table was loaded, or since this program, which
+// cannot know more, started: one time while neither changes.
+func TestCountingSince(t *testing.T) {
+	var e epoch
+	at := func(s int64) time.Time { return time.Unix(s, 0) }
+	for i, step := range []struct {
+		handle uint64
+		now    int64
+		want   int64
+	}{{37, 100, 100}, {37, 110, 100}, {38, 120, 120}, {38, 130, 120}, {37, 140, 140}} {
+		if e.see(step.handle, at(step.now)); e.since != at(step.want) {
+			t.Errorf("step %d: since %d, want %d", i, e.since.Unix(), step.want)
+		}
+	}
+	c := cfg(t)
+	e = epoch{handle: 4, since: at(500)} // the handle in tableJSON
+	f := &fakeNft{out: []byte(tableJSON)}
+	read := func() string {
+		t.Helper()
+		if err := sampleOnce(t.Context(), c, f.run, &e); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(c.Textfile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	if s := read(); !strings.Contains(s, "\nunheaded_watch_counting_since_seconds 500\n") {
+		t.Errorf("%s", s)
+	}
+	// Nothing read: nothing is said of the counters, and the time stays.
+	out := f.out
+	f.out, f.err = nil, errors.New("nft broke")
+	if s := read(); strings.Contains(s, "counting_since") || e.since != at(500) {
+		t.Errorf("%v %s", e.since, s)
+	}
+	f.out, f.err = out, nil
+	if read(); e.since != at(500) {
+		t.Errorf("one failed sample began a new count: %v", e.since)
+	}
 }

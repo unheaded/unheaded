@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"unheaded/pkg/metrics"
 )
 
 func writeCanaries(t *testing.T, path string, keys ...string) {
@@ -56,6 +58,12 @@ func TestCanaryRefusedAndReported(t *testing.T) {
 		CanaryFile: cf, AuditLog: audit}, ServiceRoutes{})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// There at 0 before any use: CanaryKeyUsed tells a second use after a
+	// restart from the first by it.
+	var series strings.Builder
+	if err := metrics.DefaultRegistry.Gather(&series); err != nil || !strings.Contains(series.String(), `unheaded_auth_canary_used_total{service="canary-svc"} 0`) {
+		t.Errorf("no counter before the first use (%v)", err)
 	}
 	do := func(set func(*http.Request)) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodGet, "/api/v1/x?q=1", nil)
