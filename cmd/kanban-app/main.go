@@ -288,7 +288,7 @@ func (s *Server) buildHandler(authCfg auth.ServiceAuthConfig) (http.Handler, err
 	if err != nil {
 		return nil, fmt.Errorf("static files: %w", err)
 	}
-	index, err := indexHandler(staticFS, s.config.BasePath, http.FileServer(http.FS(staticFS)))
+	index, err := indexHandler(staticFS, s.config.BasePath, httputil.Files(http.FS(staticFS)))
 	if err != nil {
 		return nil, err
 	}
