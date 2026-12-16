@@ -26,11 +26,11 @@ WebSocket push and the API behind the dashboard UI. Bridges eBPF trace data from
 
 1. the hosts of `DASHBOARD_HOSTS`, and loopback;
 2. Docker's resolver, for containers on the dashboard's own networks;
-3. the services that announce themselves on `system.discovery`, if one service alone announces that address. It comes after Docker because a service announces its own address and nothing checks that it is its own.
+3. the services that announce themselves on `system.discovery`, if one service alone announces that address. It comes after Docker because a service announces its own address and nothing checks that it is its own: on a network Docker should know, it counts only once Docker has said that no container has the address. An announcement with a hostname in place of an address is passed over.
 
 Any other address is `unknown`, never a guess. A container on a network the dashboard is not on is named only by its announcement. A service or container that calls itself like a host, or like an address, is not named.
 
-**What leaves the machine.** The dashboard asks Docker's resolver (127.0.0.11) and no other. Docker answers for addresses that are a container's and passes any other question on to the host's DNS servers. So the dashboard asks only about its own private networks, never about a network's first address (the gateway), and takes an answer only under the name of the Docker network itself. What can still be passed on is an address of those networks that no container has (any more), at most once in `DASHBOARD_NAMES_NEGATIVE_TTL`.
+**What leaves the machine.** The dashboard asks Docker's resolver (127.0.0.11) and no other. Docker answers for addresses that are a container's and passes any other question on to the host's DNS servers. So the dashboard asks only about its own private networks, never about a network's first address (Docker's default for the gateway; with another gateway, name it in `DASHBOARD_HOSTS`, which is never looked up), and takes an answer only under the name of the Docker network itself. A hostname in an announcement is not looked up. A Docker network with a dot in its name is not supported. What can still be passed on is an address of those networks that no container has (any more), at most once in `DASHBOARD_NAMES_NEGATIVE_TTL`.
 
 | Key | Default | Meaning |
 |---|---|---|

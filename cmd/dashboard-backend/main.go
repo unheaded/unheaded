@@ -411,16 +411,25 @@ func flowNames(ctx context.Context, wc *wotanClient.Client, hosts []names.Host, 
 	}
 	var services func() []discovery.ServiceEntry
 	if wc != nil && len(cfg.Networks) > 0 {
-		reg, err := discovery.Watch(ctx, wc, "dashboard-backend", discovery.Admit{AllowSubnets: cfg.Networks})
+		reg, err := discovery.Watch(ctx, wc, "dashboard-backend", flowAdmit(cfg))
 		if err != nil {
 			return nil, err
 		}
 		services = reg.ResolveAll
 	}
-	lookup := names.DockerLookup("/etc/resolv.conf")
+	resolvConf, _ := os.ReadFile("/etc/resolv.conf") // without one: not Docker's resolver
+	lookup := names.DockerLookup(resolvConf)
 	log.Info().Int("max", cfg.Max).Dur("ttl", cfg.TTL).Dur("negative_ttl", cfg.NegativeTTL).Int("lookups_per_sec", cfg.LookupsPerSecond).
 		Strs("networks", prefixes(cfg.Networks)).Bool("discovery", services != nil).Bool("docker_dns", lookup != nil).Int("hosts", len(hosts)).Msg("flow names")
 	return names.New(cfg, hosts, services, lookup), nil
+}
+
+// flowAdmit takes announcements from the networks in use, with an address and
+// no hostname. A hostname would be asked of Docker's resolver, which passes
+// what it does not know on to the host's DNS servers: whoever may announce
+// could send names there.
+func flowAdmit(cfg names.Config) discovery.Admit {
+	return discovery.Admit{AllowSubnets: cfg.Networks, Resolve: names.NoHostnames}
 }
 
 func prefixes(ps []netip.Prefix) []string {

@@ -5,10 +5,9 @@ package names
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/netip"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -97,6 +96,15 @@ func TestReverseWithoutAnAnswer(t *testing.T) {
 			t.Errorf("%s: %v", name, got)
 		}
 	}
+	// "No such name" is an answer; a server that could not say is not.
+	for code, none := range map[dnsmessage.RCode]bool{dnsmessage.RCodeNameError: true, dnsmessage.RCodeServerFailure: false, dnsmessage.RCodeRefused: false} {
+		server := dns(t, func(m *dnsmessage.Message) []*dnsmessage.Message {
+			return []*dnsmessage.Message{answerTo(m, func(r *dnsmessage.Message) { r.RCode = code })}
+		})
+		if _, err := reverse(server)(t.Context(), a); err == nil || errors.Is(err, errNoName) != none {
+			t.Errorf("%s: %v", code, err)
+		}
+	}
 	silent := dns(t, func(*dnsmessage.Message) []*dnsmessage.Message { return nil })
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
@@ -109,22 +117,12 @@ func TestReverseWithoutAnAnswer(t *testing.T) {
 // Only where Docker's resolver is the one in use: any other would be asked
 // about addresses that are nobody's business but ours.
 func TestDockerLookupOnlyInDocker(t *testing.T) {
-	file := func(text string) string {
-		p := filepath.Join(t.TempDir(), "resolv.conf")
-		if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return p
-	}
-	if DockerLookup(file("# Docker\nnameserver 127.0.0.11\nsearch .\n")) == nil {
+	if DockerLookup([]byte("# Docker\nnameserver 127.0.0.11\nsearch .\n")) == nil {
 		t.Error("not in Docker")
 	}
 	for _, text := range []string{"", "nameserver 1.1.1.1\n", "# nameserver 127.0.0.11\n", "nameserver 127.0.0.53\n"} {
-		if DockerLookup(file(text)) != nil {
+		if DockerLookup([]byte(text)) != nil {
 			t.Errorf("%q is Docker", text)
 		}
-	}
-	if DockerLookup(filepath.Join(t.TempDir(), "none")) != nil {
-		t.Error("no file is Docker")
 	}
 }

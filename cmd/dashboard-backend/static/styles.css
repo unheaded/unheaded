@@ -527,8 +527,6 @@ body {
 }
 
 .flow-sides {
-    display: flex;
-    justify-content: space-between;
     margin: var(--spacing-xs) var(--spacing-md) 0;
     font-size: 0.75rem;
     color: var(--text-secondary);

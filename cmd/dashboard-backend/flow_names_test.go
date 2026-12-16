@@ -4,6 +4,7 @@
 package main
 
 import (
+	"net/netip"
 	"testing"
 
 	"unheaded/cmd/dashboard-backend/internal/names"
@@ -24,6 +25,11 @@ func TestFlowNamesKnowsTheHosts(t *testing.T) {
 	}
 	if got := r.Names(t.Context(), []string{"192.0.2.1", "192.0.2.9"}); got["192.0.2.1"].Name != "east" || got["192.0.2.9"] != names.Unknown {
 		t.Errorf("%+v", got)
+	}
+	nets := []netip.Prefix{netip.MustParsePrefix("172.28.1.0/24")}
+	a := flowAdmit(names.Config{Networks: nets})
+	if got, err := a.Resolve(t.Context(), "secret.attacker.example"); err == nil || got != nil || len(a.AllowSubnets) != 1 {
+		t.Errorf("a hostname is looked up: %v %v", got, a)
 	}
 	t.Setenv("DASHBOARD_NAMES_MAX", "0")
 	if _, err := flowNames(t.Context(), nil, hosts, logger.New(t.Output())); err == nil {

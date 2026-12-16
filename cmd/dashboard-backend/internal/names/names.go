@@ -10,12 +10,15 @@
 // Docker passes a reverse question it cannot answer (no container has the
 // address) on to the host's DNS servers. So an answer counts only under the
 // name of the Docker network the address is on, and a network's first
-// address, which is its gateway and no container, is not asked for.
+// address, which is its gateway and no container, is not asked for. A network
+// whose own name has a dot in it is not supported: its containers get a name
+// with the first part of the network's, or none.
 package names
 
 import (
 	"container/list"
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -155,11 +158,13 @@ type Resolver struct {
 	order   *list.List                   // the most recently used first
 	pending map[netip.Addr]chan struct{}
 	docker  map[netip.Prefix]string // own address to the name of its Docker network
+	learn   chan struct{}           // held by the lookup that learns one
 }
 
 type answer struct {
 	addr  netip.Addr
 	name  string // "": there is none
+	asked bool   // Docker answered; without it nobody knows whose address it is
 	until time.Time
 }
 
@@ -170,7 +175,7 @@ func New(cfg Config, hosts []Host, services func() []discovery.ServiceEntry, loo
 		cfg: cfg, hosts: map[netip.Addr]string{}, hostName: map[string]bool{"localhost": true, KindUnknown: true}, services: services, lookup: lookup, now: time.Now,
 		limit: rate.NewLimiter(rate.Limit(cfg.LookupsPerSecond), cfg.LookupsPerSecond),
 		cache: map[netip.Addr]*list.Element{}, order: list.New(), pending: map[netip.Addr]chan struct{}{},
-		docker: map[netip.Prefix]string{},
+		docker: map[netip.Prefix]string{}, learn: make(chan struct{}, 1),
 	}
 	for _, h := range hosts {
 		r.hostName[strings.ToLower(h.Name)] = true
@@ -205,12 +210,12 @@ func (r *Resolver) Names(ctx context.Context, addrs []string) map[string]Name {
 		case a.IsLoopback():
 			out[s] = Name{Name: "localhost", Kind: KindHost, Source: "hosts"}
 		default:
-			name, wait := r.cached(a)
+			ans, wait := r.cached(a)
 			if wait != nil {
 				waiting[s], waits = a, append(waits, wait)
 				continue
 			}
-			out[s] = r.either(name, announced[a])
+			out[s] = either(ans, announced[a])
 		}
 	}
 	for _, w := range waits {
@@ -225,7 +230,7 @@ func (r *Resolver) Names(ctx context.Context, addrs []string) map[string]Name {
 		// Not answered yet: unknown, also when somebody announces it. Docker
 		// may be about to say that it is another's.
 		if e, ok := r.cache[a]; ok {
-			out[s] = r.either(e.Value.(*answer).name, announced[a])
+			out[s] = either(*e.Value.(*answer), announced[a])
 		}
 	}
 	return out
@@ -233,12 +238,12 @@ func (r *Resolver) Names(ctx context.Context, addrs []string) map[string]Name {
 
 // either is the container's name if Docker gave one, else the service's. A
 // service announces its address itself, and nothing checks that the address
-// is its own.
-func (r *Resolver) either(dns, announced string) Name {
+// is its own: where Docker should know and has not said, it names nothing.
+func either(dns answer, announced string) Name {
 	switch {
-	case dns != "":
-		return Name{Name: dns, Kind: KindContainer, Source: "dns"}
-	case announced != "":
+	case dns.name != "":
+		return Name{Name: dns.name, Kind: KindContainer, Source: "dns"}
+	case dns.asked && announced != "":
 		return Name{Name: announced, Kind: KindService, Source: "discovery"}
 	}
 	return Unknown
@@ -269,32 +274,44 @@ func (r *Resolver) announced() map[netip.Addr]string {
 	return out
 }
 
-// cached is the kept name of a, "" when there is none. When nothing is known
-// it starts a lookup if one is allowed now, and returns what closes when that
-// one, or the one already under way, has ended.
-func (r *Resolver) cached(a netip.Addr) (string, chan struct{}) {
+// cached is the kept answer for a. When there is none it starts a lookup if
+// one is allowed now, and returns what closes when that one, or the one
+// already under way, has ended.
+func (r *Resolver) cached(a netip.Addr) (answer, chan struct{}) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if e, ok := r.cache[a]; ok {
 		ans := e.Value.(*answer)
 		if r.now().Before(ans.until) {
 			r.order.MoveToFront(e)
-			return ans.name, nil
+			return *ans, nil
 		}
 		r.order.Remove(e)
 		delete(r.cache, a)
 	}
 	if w, ok := r.pending[a]; ok {
-		return "", w
+		return answer{}, w
 	}
 	own, ok := r.own(a)
-	if r.lookup == nil || !ok || !r.inside(a) || a == own.Masked().Addr().Next() || !r.limit.AllowN(r.now(), 1) {
-		return "", nil
+	if r.lookup == nil || !ok {
+		return answer{asked: true}, nil // not Docker's to know: an announcement is all there is
+	}
+	if !r.inside(a) || gateway(own) == a || !r.limit.AllowN(r.now(), 1) {
+		return answer{}, nil
 	}
 	w := make(chan struct{})
 	r.pending[a] = w
 	go r.ask(a, own, w)
-	return "", w
+	return answer{}, w
+}
+
+// gateway is the address Docker gives the host on a network: the first one,
+// unless somebody chose another. The host is named by DASHBOARD_HOSTS.
+func gateway(own netip.Prefix) netip.Addr {
+	if own.Bits() >= own.Addr().BitLen()-1 {
+		return netip.Addr{} // two addresses or one: no gateway among them
+	}
+	return own.Masked().Addr().Next()
 }
 
 // own is this process's own address on the network a is on.
@@ -321,22 +338,25 @@ func (r *Resolver) inside(a netip.Addr) bool {
 func (r *Resolver) ask(a netip.Addr, own netip.Prefix, done chan struct{}) {
 	ctx, cancel := context.WithTimeout(context.Background(), lookupTimeout)
 	defer cancel()
-	name := ""
+	ans := &answer{addr: a}
 	if network := r.networkOf(ctx, own); network != "" {
 		got, err := r.lookup(ctx, a)
 		if err == nil && len(got) == 1 { // several names: which one is a guess
-			name = r.usable(containerName(got[0], network))
+			ans.name = r.usable(containerName(got[0], network))
 		}
+		// A name of Docker's that is not usable is still whose address it is.
+		ans.asked = errors.Is(err, errNoName) || err == nil && (len(got) == 0 || len(got) == 1 && containerName(got[0], network) == "")
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	defer close(done)
 	delete(r.pending, a)
 	ttl := r.cfg.TTL
-	if name == "" {
+	if ans.name == "" {
 		ttl = r.cfg.NegativeTTL
 	}
-	r.cache[a] = r.order.PushFront(&answer{addr: a, name: name, until: r.now().Add(ttl)})
+	ans.until = r.now().Add(ttl)
+	r.cache[a] = r.order.PushFront(ans)
 	for len(r.cache) > r.cfg.Max {
 		last := r.order.Back()
 		r.order.Remove(last)
@@ -345,8 +365,15 @@ func (r *Resolver) ask(a netip.Addr, own netip.Prefix, done chan struct{}) {
 }
 
 // networkOf is what Docker calls the network that own is on. The process's own
-// address is a container's, so this question Docker answers itself.
+// address is a container's, so this question Docker answers itself. One lookup
+// learns it, the others wait for that one.
 func (r *Resolver) networkOf(ctx context.Context, own netip.Prefix) string {
+	select {
+	case r.learn <- struct{}{}:
+		defer func() { <-r.learn }()
+	case <-ctx.Done():
+		return ""
+	}
 	r.mu.Lock()
 	known := r.docker[own]
 	r.mu.Unlock()
@@ -385,6 +412,11 @@ func (r *Resolver) usable(name string) string {
 		return ""
 	}
 	return name
+}
+
+// NoHostnames is a discovery.Admit.Resolve that looks nothing up.
+func NoHostnames(context.Context, string) ([]netip.Addr, error) {
+	return nil, errors.New("hostnames are not resolved here")
 }
 
 // cleanName is s when it reads as a DNS name (with the underscore Docker

@@ -1010,31 +1010,36 @@
         state.flowNodes = Object.values(nodeMap);
     }
 
-    // Where each node goes: hosts on the left, containers and services on the
-    // right, everything unnamed in the middle; each side sorted by name and
-    // evenly spaced. A side with more nodes than fit under each other takes
-    // another column, towards the middle. With nothing in the middle the
-    // sides have its room, for their names.
+    // Where each node goes: hosts on the left, everything unnamed in the
+    // middle, containers and services on the right; each side sorted by name
+    // and evenly spaced. A side takes as many columns as it needs, and more of
+    // them, each with fewer nodes, while a column keeps room for its names.
+    // All columns are equally wide: one unnamed address does not take the
+    // place of twenty containers.
     function layoutFlowNodes(nodes, W, H) {
-        var pos = Object.create(null), top = 34, bottom = 44, minGap = 46;
-        var sides = { left: [], middle: [], right: [] };
+        var pos = Object.create(null), top = 34, bottom = 44, minGap = 46, minWidth = 190, edge = 0.01;
+        var sides = { left: [], middle: [], right: [] }, names = Object.keys(sides);
         nodes.forEach(function(n) { sides[n.kind === 'host' ? 'left' : n.kind === 'unknown' ? 'middle' : 'right'].push(n); });
-        var perColumn = Math.max(1, Math.floor((H - top - bottom) / minGap));
-        var gap = Infinity, roomy = !sides.middle.length;
-        var area = { left: roomy ? [0.02, 0.28] : [0.02, 0.16], middle: [0.24, 0.52], right: roomy ? [0.56, 0.42] : [0.82, 0.16] };
-        Object.keys(sides).forEach(function(side) {
+        var most = Math.max(1, Math.floor((H - top - bottom) / minGap)), per = Math.min(5, most);
+        var total = function() { return names.reduce(function(sum, side) { return sum + Math.ceil(sides[side].length / per); }, 0); };
+        while (per < most && W * (1 - 2 * edge) / total() < minWidth) per++;
+        var w = W * (1 - 2 * edge) / Math.max(1, total()), gap = w, cols = []; // from left to right
+        names.forEach(function(side) {
             var list = sides[side].sort(function(a, b) { return a.label < b.label ? -1 : a.label > b.label ? 1 : a.id < b.id ? -1 : 1; });
             if (!list.length) return;
-            var columns = Math.ceil(list.length / perColumn);
-            var from = area[side][0], width = area[side][1];
-            var rows = Math.ceil(list.length / columns), step = (H - top - bottom) / rows;
-            gap = Math.min(gap, step, W * width / columns);
+            var columns = Math.ceil(list.length / per), rows = Math.ceil(list.length / columns), step = (H - top - bottom) / rows;
+            gap = Math.min(gap, step);
+            // Where there is room, the node and the two lines beneath it stand
+            // in the middle of their place together, and the edges that pass
+            // between two rows do not run through a name.
+            var first = cols.length, lift = step >= 80 ? 12 : 0;
+            for (var c = 0; c < columns; c++) cols.push({ x: W * edge + w * (cols.length + 0.5), w: w, top: top, step: step, rows: rows, lift: lift });
             list.forEach(function(n, i) {
-                var c = Math.floor(i / rows);
-                pos[n.id] = { x: W * (from + width * (c + 0.5) / columns), y: top + step * (i % rows + 0.5), w: W * width / columns, side: side, step: step };
+                var col = first + Math.floor(i / rows);
+                pos[n.id] = { x: cols[col].x, y: top + step * (i % rows + 0.5) - lift, w: w, col: col };
             });
         });
-        return { pos: pos, radius: Math.max(1, Math.min(26, gap * 0.32)) };
+        return { pos: pos, cols: cols, radius: Math.max(1, Math.min(20, gap * 0.32)) };
     }
 
     // As much of text as w pixels hold; a monospace character is 0.6 of its
@@ -1060,31 +1065,44 @@
         });
         return best && count[best] > 1 && count[best] * 2 > named ? best : '';
     }
+    // Not where the rest is another one's name: "unheaded-east" is not "east".
     function nodeLabel(n, w, size, prefix) {
-        var short = prefix && n.label.indexOf(prefix) === 0 && n.label.length * size * 0.6 > w - size * 0.6 ? n.label.slice(prefix.length) : n.label;
-        return fitText(short, w, size);
+        var rest = prefix && n.label.indexOf(prefix) === 0 ? n.label.slice(prefix.length) : '';
+        var taken = rest && Object.keys(state.flowNames).some(function(ip) { return String(endpointName(ip).name).toLowerCase() === rest.toLowerCase(); });
+        return fitText(rest && !taken && n.label.length * size * 0.6 > w - size * 0.6 ? rest : n.label, w, size);
     }
 
-    // The way of an edge from node to node, as points. Two nodes on one side
-    // stand under each other, and a straight line between them would run
-    // through every node in between, as if those were connected: it goes
-    // round them, through the middle of the picture. nth counts the edges of
-    // one pair.
-    function edgePath(p1, p2, nodeR, nth) {
-        var dx = p2.x - p1.x, dy = p2.y - p1.y, len = Math.sqrt(dx * dx + dy * dy) || 1;
-        var clear = nodeR + 10, points = [];
-        if (p1.side !== p2.side) {
-            var nx = -dy / len, ny = dx / len, shift = (nth - 1) * 12, r = clear / len;
-            return [{ x: p1.x + dx * r + nx * shift, y: p1.y + dy * r + ny * shift }, { x: p2.x - dx * r + nx * shift, y: p2.y - dy * r + ny * shift }];
+    // The way of an edge from node to node, as points. A line over a third
+    // node reads as a connection to it, so an edge keeps to where no node can
+    // be: the gutters between the columns, and the channels between the rows
+    // of a column it has to cross. t, from -1 to 1, is the edge's own lane in
+    // them.
+    function edgePath(layout, p1, p2, t) {
+        var cols = layout.cols, r = layout.radius;
+        var start = function(c) { return r + Math.min(10, (c.w / 2 - r) / 2); };
+        // The gutter beside column c: its middle, and the lane off it. At the
+        // picture's edge there is only the column's own half of one.
+        var gutter = function(c, side) {
+            var room = Math.max(0, Math.min(60, c.w / 2 - start(c) - 4)), outer = c === (side < 0 ? cols[0] : cols[cols.length - 1]);
+            return c.x + side * (c.w / 2 - (outer ? room / 2 : 0)) + t * (outer ? room / 2 : room);
+        };
+        var c1 = cols[p1.col], c2 = cols[p2.col], dir = p1.col < p2.col ? 1 : p1.col > p2.col ? -1 : p1.col > 0 && p1.col === cols.length - 1 ? -1 : 1;
+        var y1 = p1.y, y2 = p2.y;
+        if (p1 === p2) { y1 -= r / 3; y2 += r / 3; }
+        var points = [{ x: p1.x + dir * start(c1), y: y1 }, { x: gutter(c1, dir), y: y1 }];
+        for (var k = p1.col + dir; p1.col !== p2.col && k !== p2.col; k += dir) {
+            var c = cols[k], straight = y1 + (y2 - y1) * (c.x - p1.x) / (p2.x - p1.x);
+            var row = Math.max(0, Math.min(c.rows, Math.round((straight - c.top) / c.step)));
+            var y = c.top + c.step * row + t * Math.max(0, Math.min(c.lift ? 5 : 16, c.step / 2 - c.lift - r - 4));
+            points.push({ x: gutter(c, -dir), y: y }, { x: gutter(c, dir), y: y });
         }
-        // Steps apart; the bow must clear the node next to either end.
-        var n = Math.max(1, Math.abs(dy) / (p1.step || 1));
-        var bow = (p1.side === 'right' ? -1 : 1) * ((n < 1.5 ? 24 : 1.4 * clear * n * n / (2 * (n - 1))) + nth * 22);
-        for (var i = 0; i <= 32; i++) {
-            var t = i / 32, p = { x: p1.x + dx * t + 2 * t * (1 - t) * bow, y: p1.y + dy * t };
-            if (Math.hypot(p.x - p1.x, p.y - p1.y) >= clear && Math.hypot(p.x - p2.x, p.y - p2.y) >= clear) points.push(p);
-        }
-        return points.length > 1 ? points : [{ x: p1.x, y: p1.y }, { x: p2.x, y: p2.y }];
+        var back = p1.col === p2.col ? dir : -dir;
+        points.push({ x: gutter(c2, back), y: y2 }, { x: p2.x + back * start(c2), y: y2 });
+        // Without the points that turn nothing.
+        return points.filter(function(p, i) {
+            var a = points[i - 1], b = points[i + 1];
+            return !a || !b || Math.abs((p.x - a.x) * (b.y - a.y) - (p.y - a.y) * (b.x - a.x)) > 0.01;
+        });
     }
 
     // The node under the pointer, whole: a label may be short.
@@ -1144,15 +1162,15 @@
         var pos = layout.pos, nodeR = layout.radius, prefix = sharedPrefix(nodes);
         state.flowLayout = layout;
 
-        // Draw edges (grouped by host-pair, offset parallel edges by port)
-        var pairOffsets = {};
-        edgeArr.slice(0, 30).forEach(function(e) {
+        // Draw edges, each in a lane of its own
+        var shown = edgeArr.slice(0, 30), labels = []; // what is written already: the nodes' two lines first
+        nodes.forEach(function(n) {
+            var p = pos[n.id], half = Math.min(p.w / 2, Math.max(n.label.length * 3.6, 90));
+            labels.push({ x: p.x, y: p.y + nodeR + 12, half: half }, { x: p.x, y: p.y + nodeR + 24, half: half });
+        });
+        shown.forEach(function(e, lane) {
             var p1 = pos[e.src], p2 = pos[e.dst];
             if (!p1 || !p2) return;
-
-            var pairKey = [e.src, e.dst].sort().join('<>');
-            if (!pairOffsets[pairKey]) pairOffsets[pairKey] = 0;
-            var off = pairOffsets[pairKey]++;
 
             // Dominant state
             var domState = '', domCount = 0;
@@ -1160,10 +1178,10 @@
             var color = stateColor(domState);
             var isActive = domState === 'established' || domState === 'syn_sent' || domState === 'syn_recv';
 
-            // Edge width by bytes (1.5 - 7px)
-            var thick = 1.5 + 5.5 * (e.bytes / maxEdgeBytes);
+            // Edge width by bytes (1 - 4px)
+            var thick = 1 + 3 * (e.bytes / maxEdgeBytes);
 
-            var path = edgePath(p1, p2, nodeR, off), last = path[path.length - 1], before = path[path.length - 2];
+            var path = edgePath(layout, p1, p2, (2 * lane + 1) / shown.length - 1), last = path[path.length - 1], before = path[path.length - 2];
             var x2 = last.x, y2 = last.y;
 
             // Draw line
@@ -1172,6 +1190,7 @@
             path.slice(1).forEach(function(p) { ctx.lineTo(p.x, p.y); });
             ctx.strokeStyle = color;
             ctx.lineWidth = thick;
+            ctx.lineJoin = 'round';
             ctx.globalAlpha = isActive ? 0.9 : 0.45;
             if (isActive) ctx.setLineDash([8, 4]);
             ctx.stroke();
@@ -1192,14 +1211,22 @@
             ctx.fill();
             ctx.restore();
 
-            // Edge label
-            var mid = path.length > 2 ? path[path.length >> 1] : { x: (path[0].x + x2) / 2, y: (path[0].y + y2) / 2 };
-            var mx = mid.x, my = mid.y;
+            // Its label goes to the middle of its longest stretch, or of the
+            // next one, where no other label is; with no such place it stays
+            // out (the table has every port).
+            var text = ':' + (portName(e.port) || e.port) + ' (' + e.count + ')', half = text.length * 3 + 3;
+            var spot = path.slice(1).map(function(p, i) {
+                return { x: (p.x + path[i].x) / 2, y: (p.y + path[i].y) / 2 - 5, d: Math.hypot(p.x - path[i].x, p.y - path[i].y) };
+            }).sort(function(a, b) { return b.d - a.d; }).filter(function(s) {
+                return labels.every(function(l) { return Math.abs(l.x - s.x) > l.half + half || Math.abs(l.y - s.y) > 11; });
+            })[0];
+            if (!spot) return;
+            labels.push({ x: spot.x, y: spot.y, half: half });
             ctx.save();
             ctx.font = '10px monospace';
             ctx.textAlign = 'center';
-            ctx.fillStyle = '#777';
-            ctx.fillText(':' + (portName(e.port) || e.port) + ' (' + e.count + ')', mx, my - 5);
+            ctx.fillStyle = '#999';
+            ctx.fillText(text, spot.x, spot.y);
             ctx.restore();
         });
 

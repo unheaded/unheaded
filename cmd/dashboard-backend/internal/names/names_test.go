@@ -26,6 +26,7 @@ type fixture struct {
 	answers map[string][]string
 	entries []discovery.ServiceEntry
 	hang    bool
+	broken  bool
 }
 
 func (f *fixture) set(addr string, names ...string) {
@@ -69,7 +70,10 @@ func fixed(t *testing.T, change func(*Config)) *fixture {
 			if n := f.answers[addr]; n != nil {
 				return n, nil
 			}
-			return nil, errors.New("no such host")
+			if f.broken {
+				return nil, errors.New("server failure")
+			}
+			return nil, errNoName
 		})
 	r.now = func() time.Time { return time.Unix(1_000_000+f.clock.Load(), 0) }
 	f.Resolver = r
@@ -159,6 +163,84 @@ func TestWhoseAnswerItIs(t *testing.T) {
 	defer cancel()
 	if got := f.Names(ctx, []string{"172.28.1.50"})["172.28.1.50"]; got != Unknown {
 		t.Errorf("before Docker's answer: %+v", got)
+	}
+}
+
+// An announcement counts once Docker has said that the address is nobody's:
+// not when it was not asked, and not when it could not say (G3).
+func TestAnAnnouncementWaitsForDocker(t *testing.T) {
+	liar := []discovery.ServiceEntry{{Name: "kanban-app", Address: "172.28.1.2"}}
+	f := fixed(t, func(c *Config) { c.LookupsPerSecond = 1 })
+	f.entries = liar
+	f.one(t, "172.28.1.3") // spends the second's one lookup
+	if got := f.one(t, "172.28.1.2"); got != Unknown || f.asked.Load() != 1 {
+		t.Errorf("not asked: %+v", got)
+	}
+	f = fixed(t, nil)
+	f.entries, f.broken = liar, true
+	if got := f.one(t, "172.28.1.2"); got != Unknown {
+		t.Errorf("Docker could not say: %+v", got)
+	}
+	f.broken = false
+	f.clock.Store(61)
+	if got := f.one(t, "172.28.1.2"); got.Name != "kanban-app" || got.Kind != KindService {
+		t.Errorf("Docker says it is nobody's: %+v", got)
+	}
+	// Two names, or one that passes for a host: somebody has the address.
+	for _, ptr := range [][]string{{"a.net", "b.net"}, {"east.net"}} {
+		f = fixed(t, nil)
+		f.entries = liar
+		f.set("172.28.1.2", ptr...)
+		if got := f.one(t, "172.28.1.2"); got != Unknown {
+			t.Errorf("%v: %+v", ptr, got)
+		}
+	}
+	// The gateway is the host's, whoever announces it.
+	f = fixed(t, nil)
+	f.entries = []discovery.ServiceEntry{{Name: "kanban-app", Address: "172.28.0.1"}}
+	if got := f.one(t, "172.28.0.1"); got != Unknown {
+		t.Errorf("the gateway: %+v", got)
+	}
+}
+
+func TestGateway(t *testing.T) {
+	for own, want := range map[string]string{"172.28.1.11/24": "172.28.1.1", "10.0.0.6/30": "10.0.0.5", "fd00::9/64": "fd00::1", "10.0.0.1/31": "invalid IP", "10.0.0.1/32": "invalid IP"} {
+		if got := gateway(netip.MustParsePrefix(own)); got.String() != want {
+			t.Errorf("%s: %s, want %s", own, got, want)
+		}
+	}
+}
+
+// Many lookups at once ask for the network's name once, and one that cannot
+// be learned does not pile them up.
+func TestTheNetworkIsLearnedOnce(t *testing.T) {
+	own := netip.MustParsePrefix("172.28.1.250/24")
+	var self atomic.Int64
+	hang := make(chan struct{})
+	r := New(Config{Max: 100, TTL: time.Minute, NegativeTTL: time.Minute, LookupsPerSecond: 100, Own: []netip.Prefix{own}, Networks: []netip.Prefix{own.Masked()}}, nil, nil,
+		func(_ context.Context, a netip.Addr) ([]string, error) {
+			if a == own.Addr() {
+				self.Add(1)
+				<-hang
+				return []string{"me.net."}, nil
+			}
+			return []string{"c.net."}, nil
+		})
+	var many []string
+	for i := range 20 {
+		many = append(many, fmt.Sprintf("172.28.1.%d", i+2))
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	r.Names(ctx, many)
+	close(hang)
+	for a, n := range r.Names(t.Context(), many) {
+		if n.Name != "c" {
+			t.Errorf("%s: %+v", a, n)
+		}
+	}
+	if n := self.Load(); n != 1 {
+		t.Errorf("asked %d times what the network is called", n)
 	}
 }
 

@@ -5,12 +5,12 @@ package names
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/binary"
 	"errors"
 	"fmt"
-	"math/rand/v2"
 	"net"
 	"net/netip"
-	"os"
 	"strings"
 
 	"golang.org/x/net/dns/dnsmessage"
@@ -21,23 +21,23 @@ import (
 const dockerDNS = "127.0.0.11"
 
 // DockerLookup asks Docker's embedded resolver, or is nil when the process
-// does not use it (resolvConf: /etc/resolv.conf).
+// does not use it (resolvConf: what /etc/resolv.conf says).
 //
 // It does not go through net.Resolver: that one reads /etc/hosts first, where
 // Docker writes the container's own addresses under its short id, and
 // extra_hosts writes whatever it is told.
-func DockerLookup(resolvConf string) Lookup {
-	b, err := os.ReadFile(resolvConf) // #nosec G304 -- the caller's constant, /etc/resolv.conf
-	if err != nil {
-		return nil
-	}
-	for line := range strings.Lines(string(b)) {
+func DockerLookup(resolvConf []byte) Lookup {
+	for line := range strings.Lines(string(resolvConf)) {
 		if f := strings.Fields(line); len(f) == 2 && f[0] == "nameserver" && f[1] == dockerDNS {
 			return reverse(net.JoinHostPort(dockerDNS, "53"))
 		}
 	}
 	return nil
 }
+
+// errNoName is the answer that nothing has the address. Any other error leaves
+// that open.
+var errNoName = errors.New("no such name")
 
 // reverse is a Lookup that asks server for an address's PTR records, once,
 // over UDP. An answer that does not fit, or is of another question, is none.
@@ -48,7 +48,11 @@ func reverse(server string) Lookup {
 			return nil, fmt.Errorf("the name of %s: %w", addr, err)
 		}
 		question := dnsmessage.Question{Name: name, Type: dnsmessage.TypePTR, Class: dnsmessage.ClassINET}
-		id := uint16(rand.Uint32()) // #nosec G115 G404 -- sixteen random bits that match an answer to its question on loopback, no secret
+		var random [2]byte
+		if _, err := rand.Read(random[:]); err != nil {
+			return nil, err
+		}
+		id := binary.BigEndian.Uint16(random[:])
 		query, err := (&dnsmessage.Message{Header: dnsmessage.Header{ID: id, RecursionDesired: true}, Questions: []dnsmessage.Question{question}}).Pack()
 		if err != nil {
 			return nil, err
@@ -73,6 +77,9 @@ func reverse(server string) Lookup {
 			var m dnsmessage.Message
 			if m.Unpack(buf[:n]) != nil || m.ID != id || !m.Response || len(m.Questions) != 1 || !strings.EqualFold(m.Questions[0].Name.String(), name.String()) {
 				continue // another question's answer; ours may still come
+			}
+			if m.RCode == dnsmessage.RCodeNameError {
+				return nil, errNoName
 			}
 			if m.Truncated || m.RCode != dnsmessage.RCodeSuccess {
 				return nil, errors.New("no answer: " + m.RCode.String())
