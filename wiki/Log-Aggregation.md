@@ -5,7 +5,7 @@ Centralized structured logging via Wotan message bus.
 ## Architecture
 
 1. Every program logs to the journal (below). Vector ships it to the log store, ClickHouse `unheaded_logs.logs`.
-2. The dashboard's Logs page reads the log store (ADR-164, since 2026-12-15): all hosts, the last 90 days, at most 7 days at a time.
+2. The dashboard's Logs page reads the log store (ADR-164, live since 2026-12-16): every host that ships its journal (west; east's shipping is prepared and not installed, below), the last 90 days, at most 7 days at a time.
 3. Services also publish to Wotan's `logs.<service>.<level>` (`zerolog.Hook`). Nobody reads those topics today: the page used to read a ring buffer in the dashboard that nothing filled.
 
 ## Package: `pkg/logagg/`
