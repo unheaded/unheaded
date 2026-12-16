@@ -45,7 +45,7 @@ func writeLatencyStats(t *testing.T, src latencyStatsSource) string {
 func TestLatencyStatsCollector(t *testing.T) {
 	src := &fakeLatencyStats{vals: map[uint32]uint64{
 		0: 10, 1: 9, 2: 8, 3: 7, 4: 6, 5: 5, 6: 4, 7: 3, 8: 2, 9: 1,
-		12: 999, // a key this binary has no name for
+		15: 999, // a key this binary has no name for
 	}}
 	got := writeLatencyStats(t, src)
 	want := `trace_collector_latency_probe_events_total{stat="send_enter"} 10
@@ -58,6 +58,10 @@ trace_collector_latency_probe_events_total{stat="events_sent"} 4
 trace_collector_latency_probe_events_total{stat="events_dropped"} 3
 trace_collector_latency_probe_events_total{stat="map_updates"} 2
 trace_collector_latency_probe_events_total{stat="map_insert_failed"} 1
+trace_collector_latency_probe_events_total{stat="accept_enter"} 0
+trace_collector_latency_probe_events_total{stat="accept_exit"} 0
+trace_collector_latency_probe_events_total{stat="accept_skipped"} 0
+trace_collector_latency_probe_events_total{stat="inflight_failed"} 0
 `
 	if got != want {
 		t.Fatalf("exposition\n got:\n%s\nwant:\n%s", got, want)
@@ -100,10 +104,10 @@ func TestLatencyStatsCollector_ReadError(t *testing.T) {
 	}
 }
 
-// The names are the probe's keys 0-9 in order (ebpf/latency-probe/src).
+// The names are the probe's keys in order (ebpf/latency-probe/src).
 func TestLatencyStatNamesMatchTheProbe(t *testing.T) {
 	want := []string{"send_enter", "send_exit", "recv_enter", "recv_exit", "connect_enter", "connect_exit",
-		"events_sent", "events_dropped", "map_updates", "map_insert_failed"}
+		"events_sent", "events_dropped", "map_updates", "map_insert_failed", "accept_enter", "accept_exit", "accept_skipped", "inflight_failed"}
 	if len(latencyStatNames) != len(want) {
 		t.Fatalf("%d names, want %d", len(latencyStatNames), len(want))
 	}

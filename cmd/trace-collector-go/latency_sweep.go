@@ -15,8 +15,6 @@ package main
 
 import (
 	"context"
-	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"time"
 
@@ -60,77 +58,27 @@ var (
 	})
 )
 
-// latencySweeper reads LATENCY_MAP and publishes each entry that took a new
-// sample since the last sweep. It is used from one goroutine.
+// latencySweeper counts LATENCY_MAP's entries and checks that they are the
+// size this binary was built for. It is used from one goroutine.
 type latencySweeper struct {
-	w       *mapWalker // the batched pass, shared with the flow reader (map_walk.go)
-	rtts    *rttTracker
-	publish func([]byte)
-	now     func() time.Time
-
-	// lastSweepNS is the BPF clock at the start of the last complete sweep (0
-	// before the first). An entry stamped at or before it took no sample
-	// since that sweep read it.
-	lastSweepNS uint64
+	w *mapWalker // the batched pass, shared with the flow reader (map_walk.go)
 }
 
-func newLatencySweeper(m batchedMap, publish func([]byte)) *latencySweeper {
-	return &latencySweeper{
-		w:       newMapWalker("latency", m),
-		rtts:    newRTTTracker(),
-		publish: publish,
-		now:     time.Now,
-	}
+func newLatencySweeper(m batchedMap) *latencySweeper {
+	return &latencySweeper{w: newMapWalker("latency", m)}
 }
 
-// sweep makes one pass over the map. On an error the pass was partial: the
-// tracker keeps what it knew (it must not forget entries the pass did not
-// reach), and the entries gauge and the sweep histogram are left alone.
+// sweep makes one pass over the map. On an error the pass was partial, and
+// the entries gauge and the sweep histogram are left alone.
 func (s *latencySweeper) sweep(ctx context.Context) error {
 	start := time.Now()
-	sweepNS := ktimeNow() // the probe stamps entries on this clock
 	entries, undecodable := 0, 0
-
-	visit := func(key, value []byte) {
+	err := s.w.read(ctx, func(key, value []byte) {
 		entries++
 		if len(key) != LatencyTraceKeySize || len(value) < LatencyEntrySize {
 			undecodable++
-			return
 		}
-		// Most of a full map is threads that are gone or idle. An entry the
-		// probe last stamped at or before the start of the last complete sweep
-		// took no sample since that sweep read it: it is passed over here,
-		// before the tracker hears of it, so it costs no allocation and the
-		// tracker holds only the threads that are measuring now.
-		if s.lastSweepNS != 0 && binary.LittleEndian.Uint64(value[32:40]) <= s.lastSweepNS { // LatencyEntry.LastUpdateNS
-			return
-		}
-		// Only threads with a new measurement since the last sweep; re-sending
-		// every thread's latest RTT each sweep weighted percentiles by threads
-		// x sweeps. An entry stamped after the last sweep began may still have
-		// been read by it, so the sample count decides. Samples is read in
-		// place so a quiet entry costs no decode.
-		if !s.rtts.fresh(key, binary.LittleEndian.Uint64(value[24:32])) {
-			return
-		}
-		lk, err := DecodeLatencyTraceKey(key)
-		if err != nil {
-			undecodable++
-			return
-		}
-		le, err := DecodeLatencyEntry(value)
-		if err != nil {
-			undecodable++
-			return
-		}
-		payload, err := json.Marshal(latencyMapEvent(lk, le, s.now()))
-		if err != nil {
-			return
-		}
-		s.publish(payload)
-	}
-
-	err := s.w.read(ctx, visit)
+	})
 	if undecodable > 0 {
 		latencyDecodeErrors.Add(float64(undecodable))
 	}
@@ -138,8 +86,6 @@ func (s *latencySweeper) sweep(ctx context.Context) error {
 		latencyReaderErrors.WithLabelValues("sweep").Inc()
 		return err
 	}
-	s.rtts.endSweep()
-	s.lastSweepNS = sweepNS
 	latencyMapEntries.Set(float64(entries))
 	latencySweepSeconds.Observe(time.Since(start).Seconds())
 	return nil

@@ -168,7 +168,19 @@ type LatencyEvent struct {
 	TID         uint32           `json:"tid"`
 	LatencyNs   uint64           `json:"latency_ns"`
 	Operation   LatencyOperation `json:"operation"`
+
+	// The trace collector adds the calls of a process up for a while. Buckets
+	// are then how many took about how long (nanoseconds, calls), LowestNs and
+	// HighestNs the ends, and LatencyNs is the last call alone. Without
+	// buckets the event is one call.
+	Buckets   [][2]uint64 `json:"buckets,omitempty"`
+	LowestNs  uint64      `json:"min_rtt_ns,omitempty"`
+	HighestNs uint64      `json:"max_rtt_ns,omitempty"`
 }
+
+// maxLatencyEventBuckets is more than there are lengths of time to tell apart
+// (8 for each power of two).
+const maxLatencyEventBuckets = 1024
 
 // Time returns the event timestamp as time.Time.
 func (e *LatencyEvent) Time() time.Time {
@@ -237,6 +249,9 @@ func ParseLatencyEvent(data []byte) (*LatencyEvent, error) {
 	var e LatencyEvent
 	if err := json.Unmarshal(data, &e); err != nil {
 		return nil, fmt.Errorf("parse latency event: %w", err)
+	}
+	if len(e.Buckets) > maxLatencyEventBuckets {
+		return nil, fmt.Errorf("parse latency event: %d buckets, at most %d", len(e.Buckets), maxLatencyEventBuckets)
 	}
 	return &e, nil
 }

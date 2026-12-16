@@ -33,9 +33,56 @@ type slidingWindow struct {
 	maxSamples int
 }
 
+// latencySample is calls that took about latencyNs, the shortest lowest and
+// the longest highest. One call is all three.
 type latencySample struct {
-	timestamp time.Time
-	latencyNs uint64
+	timestamp       time.Time
+	latencyNs       uint64
+	calls           uint64
+	lowest, highest uint64
+}
+
+// samplesOf is what an event says, shortest first.
+func samplesOf(e *LatencyEvent, at time.Time) []latencySample {
+	out := make([]latencySample, 0, len(e.Buckets)+1)
+	for _, b := range e.Buckets {
+		if b[1] > 0 {
+			out = append(out, latencySample{timestamp: at, latencyNs: b[0], calls: b[1], lowest: b[0], highest: b[0]})
+		}
+	}
+	if len(out) == 0 {
+		return append(out, latencySample{timestamp: at, latencyNs: e.LatencyNs, calls: 1, lowest: e.LatencyNs, highest: e.LatencyNs})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].latencyNs < out[j].latencyNs })
+	// A bucket is near its calls; the ends are known exactly.
+	if e.LowestNs > 0 {
+		out[0].lowest = e.LowestNs
+	}
+	if e.HighestNs > 0 {
+		out[len(out)-1].highest = e.HighestNs
+	}
+	return out
+}
+
+// mergeBack is how far back add looks for a sample to add to: the lengths of
+// time there are in a moment of two hosts whose messages cross.
+const mergeBack = 1024
+
+// add takes a sample in. The collector's messages of one moment share their
+// lengths of time, one message a process: they are kept together, or a busy
+// host would push the older part of the window out.
+func (sw *slidingWindow) add(s latencySample) {
+	for i := len(sw.samples) - 1; i >= max(0, len(sw.samples)-mergeBack); i-- {
+		if o := &sw.samples[i]; o.latencyNs == s.latencyNs && o.timestamp.Equal(s.timestamp) {
+			o.calls += s.calls
+			o.lowest, o.highest = min(o.lowest, s.lowest), max(o.highest, s.highest)
+			return
+		}
+	}
+	sw.samples = append(sw.samples, s)
+	if len(sw.samples) > sw.maxSamples {
+		sw.samples = sw.samples[len(sw.samples)-sw.maxSamples:]
+	}
 }
 
 // NewLatencyHistogram creates a new latency histogram tracker.
@@ -79,17 +126,10 @@ func (lh *LatencyHistogram) Ingest(e *LatencyEvent) {
 		return
 	}
 
-	sample := latencySample{
-		timestamp: observedAt(e.TimestampNs, time.Now()),
-		latencyNs: e.LatencyNs,
-	}
-
-	lh.totalSamples[e.Operation]++
-
-	for _, sw := range opWindows {
-		sw.samples = append(sw.samples, sample)
-		if len(sw.samples) > sw.maxSamples {
-			sw.samples = sw.samples[len(sw.samples)-sw.maxSamples:]
+	for _, s := range samplesOf(e, observedAt(e.TimestampNs, time.Now())) {
+		lh.totalSamples[e.Operation] += s.calls
+		for _, sw := range opWindows {
+			sw.add(s)
 		}
 	}
 }
@@ -137,10 +177,10 @@ func (lh *LatencyHistogram) GetPercentiles(op LatencyOperation, window time.Dura
 	}
 
 	// Collect active samples
-	var values []uint64
+	var values []latencySample
 	for _, s := range sw.samples {
 		if s.timestamp.After(cutoff) {
-			values = append(values, s.latencyNs)
+			values = append(values, s)
 		}
 	}
 
@@ -156,7 +196,7 @@ func (lh *LatencyHistogram) GetCombinedPercentiles(window time.Duration) Percent
 	lh.mu.RLock()
 	defer lh.mu.RUnlock()
 
-	var values []uint64
+	var values []latencySample
 	for _, opWindows := range lh.windows {
 		sw, ok := opWindows[window]
 		if !ok {
@@ -164,30 +204,39 @@ func (lh *LatencyHistogram) GetCombinedPercentiles(window time.Duration) Percent
 		}
 		for _, s := range sw.samples {
 			if s.timestamp.After(cutoff) {
-				values = append(values, s.latencyNs)
+				values = append(values, s)
 			}
 		}
 	}
 	return summarize(window, values)
 }
 
-// summarize sorts values in place and returns their percentiles.
-func summarize(window time.Duration, values []uint64) PercentileResult {
+// summarize sorts values in place and returns their percentiles, over calls:
+// a sample of a thousand calls weighs a thousand times one of a single call.
+func summarize(window time.Duration, values []latencySample) PercentileResult {
 	if len(values) == 0 {
 		return PercentileResult{Window: window, SampleCount: 0}
 	}
 
-	sort.Slice(values, func(i, j int) bool { return values[i] < values[j] })
+	sort.Slice(values, func(i, j int) bool { return values[i].latencyNs < values[j].latencyNs })
 
+	calls, sum := uint64(0), 0.0
+	lowest, highest := values[0].lowest, values[0].highest
+	for _, s := range values {
+		calls += s.calls
+		sum += float64(s.latencyNs) * float64(s.calls)
+		lowest, highest = min(lowest, s.lowest), max(highest, s.highest)
+	}
+	at := func(p float64) uint64 { return min(max(percentile(values, calls, p), lowest), highest) }
 	return PercentileResult{
 		Window:      window,
-		SampleCount: len(values),
-		P50Ns:       percentile(values, 0.50),
-		P90Ns:       percentile(values, 0.90),
-		P99Ns:       percentile(values, 0.99),
-		MinNs:       values[0],
-		MaxNs:       values[len(values)-1],
-		MeanNs:      mean(values),
+		SampleCount: calls,
+		P50Ns:       at(0.50),
+		P90Ns:       at(0.90),
+		P99Ns:       at(0.99),
+		MinNs:       lowest,
+		MaxNs:       highest,
+		MeanNs:      min(max(uint64(sum/float64(calls)), lowest), highest),
 	}
 }
 
@@ -223,7 +272,7 @@ func (lh *LatencyHistogram) Stats() LatencyStats {
 // PercentileResult holds computed percentile values.
 type PercentileResult struct {
 	Window      time.Duration `json:"window"`
-	SampleCount int           `json:"sample_count"`
+	SampleCount uint64        `json:"sample_count"`
 	P50Ns       uint64        `json:"p50_ns"`
 	P90Ns       uint64        `json:"p90_ns"`
 	P99Ns       uint64        `json:"p99_ns"`
@@ -238,27 +287,17 @@ type LatencyStats struct {
 	Windows      []time.Duration   `json:"windows"`
 }
 
-func percentile(sorted []uint64, p float64) uint64 {
+// percentile is the time that p of the calls took at most; sorted holds calls
+// of them.
+func percentile(sorted []latencySample, calls uint64, p float64) uint64 {
 	if len(sorted) == 0 {
 		return 0
 	}
-	idx := int(math.Ceil(p*float64(len(sorted)))) - 1
-	if idx < 0 {
-		idx = 0
+	rank, seen := uint64(math.Ceil(p*float64(calls))), uint64(0)
+	for _, s := range sorted {
+		if seen += s.calls; seen >= rank {
+			return s.latencyNs
+		}
 	}
-	if idx >= len(sorted) {
-		idx = len(sorted) - 1
-	}
-	return sorted[idx]
-}
-
-func mean(values []uint64) uint64 {
-	if len(values) == 0 {
-		return 0
-	}
-	var sum uint64
-	for _, v := range values {
-		sum += v
-	}
-	return sum / uint64(len(values))
+	return sorted[len(sorted)-1].latencyNs
 }

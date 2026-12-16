@@ -2264,11 +2264,32 @@ func (s *Server) handleLatency(w http.ResponseWriter, r *http.Request) {
 	for _, win := range stats.Windows {
 		combined = append(combined, lh.GetCombinedPercentiles(win))
 	}
-	httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{
+	out := map[string]interface{}{
 		"percentiles": lh.GetAllPercentiles(),
 		"combined":    combined,
 		"stats":       stats,
-	})
+	}
+	// What is missing from the numbers, or cannot be in them. Without
+	// VictoriaMetrics the page does not say.
+	// The page asks every 3 s and has the numbers already: no long wait for
+	// this.
+	ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+	defer cancel()
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for key, promql := range map[string]string{"dropped_per_second": qLatencyDropped, "lost_per_second": qLatencyLost, "measured": qLatencyMeasured} {
+		wg.Go(func() {
+			v, err := s.vmBy(ctx, promql, "operation")
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			out[key] = v
+		})
+	}
+	wg.Wait()
+	httputil.WriteJSON(w, http.StatusOK, out)
 }
 
 // handleEBPFStats handles GET /api/v1/ebpf/stats - eBPF program statistics
