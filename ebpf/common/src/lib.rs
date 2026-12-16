@@ -179,6 +179,17 @@ pub enum LatencyOperation {
     TcpAccept = 3,
 }
 
+/// O_NONBLOCK on x86_64 and arm64 (asm-generic/fcntl.h).
+pub const O_NONBLOCK: i32 = 0o4000;
+
+/// Whether an accept with these flags comes back at once when nobody waits.
+/// Only such a call is a latency: one that blocks takes as long as the next
+/// client does to come. The kernel adds the listening file's own flags to the
+/// caller's before it asks the protocol, so this one word says it.
+pub const fn accept_is_nonblocking(flags: i32) -> bool {
+    flags & O_NONBLOCK != 0
+}
+
 /// Syscall audit event from raw tracepoints.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -257,6 +268,14 @@ pub const TCP_FLAG_URG: u8 = 0x20;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accept_flags() {
+        assert!(accept_is_nonblocking(O_NONBLOCK));
+        assert!(accept_is_nonblocking(0o2 | O_NONBLOCK | 0o2000000)); // O_RDWR, O_CLOEXEC
+        assert!(!accept_is_nonblocking(0));
+        assert!(!accept_is_nonblocking(0o2 | 0o2000000));
+    }
 
     // ── TraceId ──────────────────────────────────────────────
 

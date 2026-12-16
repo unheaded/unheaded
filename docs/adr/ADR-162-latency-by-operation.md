@@ -4,7 +4,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 -->
 # ADR-162: Latency by operation: every operation the probe measures reaches the dashboard under its own name
 
-**Status:** Proposed. Stevie's queued fix of 2026-12-11 (ADR and battle plan asked for); plan `docs/battle-plans/S-LATENCY-OPS-battle-plan.md`; nothing is built.
+**Status:** Accepted 2026-12-15 (Stevie: go, on the recommendations, L1 A, L2 A, L3). Built under `docs/battle-plans/S-LATENCY-OPS-battle-plan.md`, merged (`77943c6da`) and live on west 2026-12-16; see "Built".
 **Date:** 2026-12-11
 **Grounded on:** `develop` at `053597ca`; west's trace collector journal, read only, 2026-12-11.
 **Related:** ADR-012 (the verified-instruction ratchet), ADR-161 (the dashboard's flows page).
@@ -45,3 +45,15 @@ Copyright (c) 2024-2026 Stevie Bellis.
 ## Depends on, unblocks
 
 Depends on nothing open. It touches the eBPF object: a root test run on west at the plan's gates.
+
+## Built (S-LATENCY-OPS, 2026-12-15 and 16)
+
+As proposed, with these differences from two reviews (15 findings, none high):
+
+- **The cap is each operation's own** (L3). One budget for all let a flood of sends hide every connect.
+- **Percentiles are over calls.** A message carries how many calls took about how long (at most 1/16 off) and the exact ends. The last call of each process and window, as first built, missed a slow tail of 3% of the calls in 93 of 200 runs.
+- **The page says what is missing:** calls past the cap, calls the probe could not hand over, an operation the host cannot measure (`unheaded_latency_operation_measured`).
+- **Accept needs Linux 6.10.** Before it the flags travel in another way, and the collector does not attach the two programs.
+- **The probe's in-flight map is an LRU**, and a blocking accept forgets a start time that a missed return left behind.
+
+**Live on west, 2026-12-16 19:08Z:** since the collector's start that day the probe had measured 11.25 million calls and handed over 4,681; in the first minutes after, 41,974 of 41,974. P50 in a 60 s window: accept 2 µs, connect 35 µs, recv 1 µs, send 12 µs. East's collector is of an older build, switched off since before this.

@@ -7,8 +7,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -75,7 +77,7 @@ func (f *fakeNft) run(_ context.Context, stdin string, argv ...string) ([]byte, 
 
 func sampled(t *testing.T, c Config, f *fakeNft) string {
 	t.Helper()
-	if err := sampleOnce(context.Background(), c, f.run); err != nil {
+	if err := sampleOnce(context.Background(), c, f.run, &epoch{}); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(c.Textfile)
@@ -236,4 +238,80 @@ func FuzzParseNftJSON(f *testing.F) {
 			}
 		}
 	})
+}
+
+// The counters count since the table was loaded, or since this program, which
+// cannot know more, started: one time while neither changes.
+func TestCountingSince(t *testing.T) {
+	var e epoch
+	at := func(s int64) time.Time { return time.Unix(s, 0) }
+	for i, step := range []struct {
+		handle uint64
+		now    int64
+		want   int64
+	}{{37, 100, 100}, {37, 110, 100}, {38, 120, 120}, {38, 130, 120}, {37, 140, 140}} {
+		if e.see(step.handle, at(step.now)); e.since != at(step.want) {
+			t.Errorf("step %d: since %d, want %d", i, e.since.Unix(), step.want)
+		}
+	}
+	c := cfg(t)
+	e = epoch{handle: 4, since: at(500)} // the handle in tableJSON
+	f := &fakeNft{out: []byte(tableJSON)}
+	read := func() string {
+		t.Helper()
+		if err := sampleOnce(t.Context(), c, f.run, &e); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(c.Textfile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	if s := read(); !strings.Contains(s, "\nunheaded_watch_counting_since_seconds 500\n") {
+		t.Errorf("%s", s)
+	}
+	// Nothing read: nothing is said of the counters, and the time stays.
+	out := f.out
+	f.out, f.err = nil, errors.New("nft broke")
+	if s := read(); strings.Contains(s, "counting_since") || e.since != at(500) {
+		t.Errorf("%v %s", e.since, s)
+	}
+	f.out, f.err = out, nil
+	if read(); e.since != at(500) {
+		t.Errorf("one failed sample began a new count: %v", e.since)
+	}
+}
+
+// Through the loop itself: every sample of one run over one table says the
+// same time, and the first says the run's.
+func TestSamplesShareOneEpoch(t *testing.T) {
+	c := cfg(t)
+	c.Every = 5 * time.Millisecond
+	var said []string
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	start := time.Now().Unix()
+	run := func(context.Context, string, ...string) ([]byte, error) {
+		if b, err := os.ReadFile(c.Textfile); err == nil {
+			for l := range strings.Lines(string(b)) {
+				if strings.HasPrefix(l, "unheaded_watch_counting_since_seconds ") {
+					said = append(said, strings.Fields(l)[1])
+				}
+			}
+		}
+		if time.Now().Unix() > start+1 { // the clock has moved since the first
+			cancel()
+		}
+		return []byte(tableJSON), nil
+	}
+	if err := sample(ctx, c, run, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if len(said) < 2 || said[0] != said[len(said)-1] {
+		t.Fatalf("%d samples, the first says %v and the last %v", len(said), said[:1], said[len(said)-1:])
+	}
+	if n, err := strconv.ParseInt(said[0], 10, 64); err != nil || n < start || n > start+1 {
+		t.Errorf("since %s, started %d (%v)", said[0], start, err)
+	}
 }

@@ -34,13 +34,14 @@
 //   - POST /auth/login, GET /auth/me, POST /auth/logout - browser login
 //     (AUTH_ENABLED=true with AUTH_ISSUER_URL; pkg/bff, ADR-103 §4)
 //   - POST /api/v1/compliance/profile - bind a host to a profile (operator)
-//   - GET /api/v1/verdicts - third-party inventory with its verdicts
-//     (read-only, embedded; ADR-113)
+//   - GET /api/v1/verdicts - the third-party register, live from Tyrin
+//     (read-only; ADR-113, ADR-163)
 package main
 
 import (
 	"context"
 	"embed"
+	"errors"
 	"flag"
 	"fmt"
 	"io/fs"
@@ -56,6 +57,8 @@ import (
 	ebpfPkg "unheaded/cmd/dashboard-backend/internal/ebpf"
 	"unheaded/cmd/dashboard-backend/internal/events"
 	"unheaded/cmd/dashboard-backend/internal/health"
+	"unheaded/cmd/dashboard-backend/internal/logs"
+	"unheaded/cmd/dashboard-backend/internal/logsource"
 	"unheaded/cmd/dashboard-backend/internal/names"
 	"unheaded/cmd/dashboard-backend/internal/server"
 	"unheaded/cmd/dashboard-backend/internal/websocket"
@@ -291,6 +294,20 @@ func main() {
 	// What the flows page calls each address (ADR-161).
 	if config.Names, err = flowNames(ctx, wc, log); err != nil {
 		log.Fatal().Err(err).Msg("flow names")
+	}
+
+	// The log viewer's store (ADR-164). Without one the page says so; a
+	// setting that is wrong stops the start.
+	if config.LogSettings, err = logs.SettingsFromEnv(); err != nil {
+		log.Fatal().Err(err).Msg("log viewer settings")
+	}
+	switch src, err := logsource.FromEnv(); {
+	case errors.Is(err, logsource.ErrNotConfigured):
+		log.Warn().Msg("log viewer: no log store (" + logsource.EnvURL + " and " + logsource.EnvPassword + " are not both set)")
+	case err != nil:
+		log.Fatal().Err(err).Msg("log viewer")
+	default:
+		config.LogSource = src
 	}
 
 	// Create server

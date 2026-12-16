@@ -173,6 +173,14 @@ type canaryGuard struct {
 	audit   func(AuditEvent)
 }
 
+// newCanaryGuard makes the guard, and its counter at 0: a counter that first
+// exists when a canary is used looks, after a restart, like the one from
+// before it, and CanaryKeyUsed could miss the second use.
+func newCanaryGuard(a Authenticator, set *canarySet, service string, audit func(AuditEvent)) canaryGuard {
+	canaryUsed.WithLabelValues(service)
+	return canaryGuard{Authenticator: a, set: set, service: service, audit: audit}
+}
+
 // canaryRecordedKey marks a request whose canary NewServiceChain has already
 // counted and audited, so the guard further in refuses it without counting
 // it twice.

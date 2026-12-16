@@ -41,7 +41,7 @@ function rowHTML(it) {
   if (r) lines += `<div class="rec ${r.verdict}"><span class="lbl">Recommend ${LABEL[r.verdict]} · ${r.tier}</span>${md(r.reason)}${s.v && s.v !== r.verdict ? '<span class="diff">differs from your verdict</span>' : ''}</div>`;
   const btns = V.map(v => `<button type="button" data-v="${v}" aria-pressed="${s.v === v}" ${!writable ? "disabled" : ""}>${LABEL[v]}</button>`).join("");
   const stamp = s.at ? `${LABEL[s.v] || "Cleared"} · ${new Date(s.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : "No verdict yet";
-  return `<div class="row" data-id="${esc(it.id)}" data-v="${s.v || ""}">
+  return `<div class="row${it.id === opened ? " opened" : ""}" data-id="${esc(it.id)}" data-v="${s.v || ""}">
     <div class="info"><div><span class="name">${esc(it.name)}</span>${it.ver ? `<span class="ver">${esc(it.ver)}</span>` : ""}</div>${lines}</div>
     <div class="decide"><div class="seg" role="group" aria-label="Verdict for ${esc(it.name)}">${btns}</div>
       <input class="note-in" id="note-${esc(it.id)}" placeholder="Why (optional)" value="${esc(s.note)}" ${!writable ? "disabled" : ""} aria-label="Reason for ${esc(it.name)}">
@@ -144,6 +144,8 @@ document.querySelectorAll(".chip").forEach(c => c.addEventListener("click", () =
 // develop; absent until the first run.
 async function loadAdvisories() {
   let res;
+  const first = !advShown;
+  advShown = true;
   try { res = await fetch("/api/v1/advisories", { cache: "no-cache" }); } catch { return; }
   if (!res.ok) { ADV = {}; ADVMETA = null; $("#advsrc").textContent = res.status === 404 ? "No advisories report yet." : ""; render(); return; }
   const d = await res.json();
@@ -158,7 +160,31 @@ async function loadAdvisories() {
   const when = d.scanned_at ? new Date(d.scanned_at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "?";
   $("#advsrc").textContent = `Advisories: OSV and CISA KEV against develop ${d.commit ? d.commit.slice(0, 8) : "(commit unknown)"}, scanned ${when}.`;
   render();
+  // It adds boxes above the opened row and moves it away. A later report
+  // must not move the page under a person who reads or types.
+  if (first) showOpened();
 }
+let advShown = false;
+
+// /#item=<id> opens one component: the dashboard's table links here
+// (ADR-163). An id that is not in the register changes nothing.
+let opened = "";
+function openItem() {
+  const m = /^#item=(.+)$/.exec(location.hash);
+  if (!m) return;
+  let id;
+  try { id = decodeURIComponent(m[1]); } catch { return; }
+  if (id === opened || !ITEMS.some(i => i.id === id)) return;
+  opened = id;
+  filter = "all"; $("#q").value = ""; $("#sec").value = "";
+  document.querySelectorAll(".chip").forEach(x => x.setAttribute("aria-pressed", x.dataset.f === "all"));
+  render();
+  showOpened();
+}
+function showOpened() {
+  if (opened) [...document.querySelectorAll(".row")].find(r => r.dataset.id === opened)?.scrollIntoView({ block: "center" });
+}
+window.addEventListener("hashchange", openItem);
 
 let sectionsBuilt = false;
 async function load() {
@@ -188,6 +214,7 @@ async function load() {
   const focused = document.activeElement?.id;
   render();
   if (focused) document.getElementById(focused)?.focus();
+  openItem();
   setStatus(writable ? "Verdicts are live and saved to the log." : "Read-only view: recording a verdict needs an operator or admin login.");
 }
 load();

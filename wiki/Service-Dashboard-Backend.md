@@ -5,7 +5,7 @@ WebSocket push and the API behind the dashboard UI. Bridges eBPF trace data from
 | | |
 |---|---|
 | Container | `unheaded-dashboard` (live on west), port 20000 |
-| Pages | overview (req/s, 5xx %, p50/p95/p99 from `/api/v1/metrics/summary`), flow graph, latency, logs (live tail), `compliance.html`, `verdicts.html` (`/verdicts`: the third-party inventory with Stevie's verdict on each item, read-only; data from `GET /api/v1/verdicts`, which is the dated record `docs/policy/third-party-inventory-2026-10-29.md` embedded in the binary and held to it by a test, ADR-113) |
+| Pages | overview (req/s, 5xx %, p50/p95/p99 from `/api/v1/metrics/summary`), flow graph, latency, logs (live tail), `compliance.html`, `verdicts.html` (`/verdicts`: the third-party register as one table with search, filters, sort and a CSV export, read-only; `GET /api/v1/verdicts` asks [Tyrin](Service-Tyrin) each time, and when Tyrin does not answer the page says so and shows no rows; ADR-163) |
 | Live view | every viewer sees the same live events, one copy per message, no replay on connect |
 | Reads | every metric from VictoriaMetrics (`--vm-url`, compose `http://victoria:8428` on `observe`; the PromQL is in `internal/server/vmqueries.go`); events from Wotan (the eBPF ingestor holds the one subscription to each `traces.*` topic and feeds both the flow graph and the trace view); host details from each host's huginn `/host-summary` when the page asks; service health from its own monitor, every 15 s, the one poller it runs |
 | Keeps | no time series of its own (ADR-147 decision 9): the private scrape store, the metrics aggregator, the 2 s `/health` poller and the host gauges with their VictoriaMetrics push are gone (huginn pushes `host_*` itself) |

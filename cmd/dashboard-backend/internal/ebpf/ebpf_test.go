@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -1163,5 +1164,49 @@ func TestIngestor_BenchTopicIsAPacketTopic(t *testing.T) {
 	pe, ok := events[0].Data.(*PacketEvent)
 	if !ok || pe.TraceID.High != 18446744073709551615 || pe.TraceID.Low != 7 {
 		t.Fatalf("data %#v", events[0].Data)
+	}
+}
+
+// The percentiles are those of the calls, not of the messages (ADR-162's
+// review, R2): one busy process, 3% of its calls slow, as the collector adds
+// them up.
+func TestLatencyHistogram_WeighsByCalls(t *testing.T) {
+	lh := NewLatencyHistogram(LatencyHistogramConfig{})
+	at := uint64(time.Now().Add(-time.Second).UnixNano())
+	for pid := range uint32(20) { // messages of five moments, crossing
+		for w := range uint64(5) {
+			lh.Ingest(&LatencyEvent{TimestampNs: at - w*2_000_000, PID: pid, Operation: OpTcpRecv, LatencyNs: 900,
+				Buckets: [][2]uint64{{503_316_480, 30}, {928, 970}}, LowestNs: 901, HighestNs: 500_000_000})
+		}
+	}
+	p := lh.GetPercentiles(OpTcpRecv, time.Minute)
+	if p.SampleCount != 100_000 || p.P50Ns != 928 || p.P90Ns != 928 || p.P99Ns != 500_000_000 || p.MinNs != 901 || p.MaxNs != 500_000_000 || p.MeanNs < 15_000_000 || p.MeanNs > 15_200_000 {
+		t.Errorf("%+v", p)
+	}
+	if n := len(lh.windows[OpTcpRecv][time.Minute].samples); n != 10 {
+		t.Errorf("%d samples kept for 5 moments of two lengths", n)
+	}
+	if n := lh.Stats().TotalSamples["tcp_recv"]; n != 100_000 {
+		t.Errorf("total %d", n)
+	}
+	// One call is exact; an empty bucket is none; a collector from before
+	// buckets is one call a message.
+	lh = NewLatencyHistogram(LatencyHistogramConfig{})
+	lh.Ingest(&LatencyEvent{TimestampNs: at, Operation: OpTcpConnect, LatencyNs: 1001, Buckets: [][2]uint64{{992, 1}, {5, 0}}, LowestNs: 1001, HighestNs: 1001})
+	if p := lh.GetPercentiles(OpTcpConnect, time.Minute); p.SampleCount != 1 || p.P50Ns != 1001 || p.P99Ns != 1001 || p.MinNs != 1001 || p.MeanNs != 1001 {
+		t.Errorf("one call: %+v", p)
+	}
+	lh.Ingest(&LatencyEvent{TimestampNs: at, Operation: OpTcpAccept, LatencyNs: 7, HighestNs: 900})
+	if p := lh.GetPercentiles(OpTcpAccept, time.Minute); p.SampleCount != 1 || p.MaxNs != 7 {
+		t.Errorf("without buckets: %+v", p)
+	}
+}
+
+func TestParseLatencyEventBoundsItsBuckets(t *testing.T) {
+	for n, ok := range map[int]bool{maxLatencyEventBuckets: true, maxLatencyEventBuckets + 1: false} {
+		raw := `{"operation":"tcp_send","buckets":[` + strings.Repeat(`[1,1],`, n-1) + `[1,1]]}`
+		if e, err := ParseLatencyEvent([]byte(raw)); (err == nil) != ok || (ok && len(e.Buckets) != n) {
+			t.Errorf("%d buckets: %v", n, err)
+		}
 	}
 }

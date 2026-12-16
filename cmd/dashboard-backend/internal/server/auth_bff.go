@@ -39,6 +39,12 @@ var (
 	dashboardReaders = []string{auth.RoleAdmin, auth.RoleOperator, auth.RoleObserver, auth.RoleViewer, auth.RoleService}
 	dashboardWriters = []string{auth.RoleAdmin, auth.RoleOperator, auth.RoleService}
 	profileSwitchers = []string{auth.RoleAdmin, auth.RoleOperator}
+	logReaders       = []string{auth.RoleAdmin, auth.RoleOperator}
+)
+
+const (
+	logsPath       = "/api/v1/logs"
+	logsStreamPath = "/ws/logs"
 )
 
 func dashboardRBAC() *auth.RBACConfig {
@@ -49,6 +55,9 @@ func dashboardRBAC() *auth.RBACConfig {
 			{PathPrefix: complianceProfileSwitchPath, RequiredRoles: profileSwitchers},
 			// The executor's API revert: an admin only (ADR-157).
 			{PathPrefix: executorPrefix, RequiredRoles: []string{auth.RoleAdmin}},
+			// Logs carry names and addresses of people (ADR-164 G4).
+			{PathPrefix: logsPath, RequiredRoles: logReaders},
+			{PathPrefix: logsStreamPath, RequiredRoles: logReaders},
 			// A query is a read sent as POST (it carries a body).
 			{PathPrefix: "/api/v1/metrics/query", Methods: []string{http.MethodPost}, RequiredRoles: dashboardReaders},
 			{PathPrefix: "/api/", Methods: writes, RequiredRoles: dashboardWriters},

@@ -937,6 +937,18 @@
     function latColor(op, ms) { var s = latSLO(op); return ms >= s[1] ? '#ff4757' : ms >= s[0] ? '#ff9800' : ms >= s[0] / 2 ? '#ffd700' : '#00d26a'; }
     // Generic (op-less) latency health color for global figures.
     function latencyHealthColor(ms) { return ms >= 200 ? '#ff4757' : ms >= 50 ? '#ff9800' : ms >= 10 ? '#ffd700' : '#00d26a'; }
+    // A latency, in the unit a person reads it in: an accept takes 2 µs, which
+    // is no "0.00ms". gap stands between the number and its unit.
+    function fmtLatency(ms, gap) {
+        ms = ms > 0 ? ms : 0;
+        gap = gap || '';
+        var us = ms * 1000;
+        if (us >= 999.5 || ms === 0) return ms.toFixed(2) + gap + 'ms';
+        if (us < 0.05) return '<0.1' + gap + 'µs';
+        return us.toFixed(us >= 9.95 ? 0 : 1) + gap + 'µs';
+    }
+    // The same on an axis, where the room is 40 pixels.
+    function axisLatency(ms) { return ms === 0 ? '0' : ms >= 9999.5 ? (ms / 1000).toFixed(0) + 's' : ms >= 9.995 ? ms.toFixed(0) + 'ms' : fmtLatency(ms); }
     var OP_COLORS = { tcp_connect: '#4a9eff', tcp_accept: '#a78bfa', tcp_send: '#4ade80', tcp_recv: '#fbbf24' };
     function opColor(n) { return OP_COLORS[n] || '#888888'; }
 
@@ -1302,13 +1314,13 @@
             heroEl.innerHTML =
                 '<div class="lat-hero-main">' +
                 '<div class="lat-hero-label">Worst operation · p99</div>' +
-                '<div class="lat-hero-value" style="color:' + hc + '">' + worst.p99.toFixed(2) + ' ms</div>' +
+                '<div class="lat-hero-value" style="color:' + hc + '">' + fmtLatency(worst.p99, ' ') + '</div>' +
                 '<div class="lat-hero-op">' + esc(worst.name) + '</div></div>';
         }
         el.latencySummaryGrid.innerHTML =
             kpiTile('Ops over SLO', over + ' / ' + keys.length, over > 0 ? '#ff4757' : '#00d26a') +
-            kpiTile('Global p50', g ? g.p50.toFixed(2) + ' ms' : '--', '') +
-            kpiTile('Global p99', g ? g.p99.toFixed(2) + ' ms' : '--', g ? latencyHealthColor(g.p99) : '') +
+            kpiTile('Global p50', g ? fmtLatency(g.p50, ' ') : '--', '') +
+            kpiTile('Global p99', g ? fmtLatency(g.p99, ' ') : '--', g ? latencyHealthColor(g.p99) : '') +
             kpiTile(fromChecks ? 'Samples (recent checks)' : 'Samples (60s)', formatNumber(samples), '') +
             kpiTile('Active ops', '' + keys.length, '');
     }
@@ -1327,23 +1339,28 @@
             if (!canvas) return;
             var card = canvas.closest ? canvas.closest('.latency-chart-card') : null;
             var op = ops[opName];
-            if (!op) { if (card) card.style.borderLeft = ''; drawEmpty(canvas, opName); return; }
+            var pEl = document.getElementById('percentiles-' + mapping[opName].split('-').pop());
+            if (!op) {
+                if (card) card.style.borderLeft = '';
+                drawEmpty(canvas);
+                if (pEl) pEl.textContent = noLatencyText(opName, data);
+                return;
+            }
             if (card) card.style.borderLeft = '3px solid ' + latColor(opName, op.p99 || 0);
             drawBarChart(canvas, op);
-            var pEl = document.getElementById('percentiles-' + mapping[opName].split('-').pop());
             if (pEl) {
-                var u = op.unit || 'ms';
                 var lowN = (op.sample_count || 0) < 30;
                 pEl.innerHTML =
-                    '<span class="badge p50">P50: ' + (op.p50 || 0).toFixed(2) + u + '</span>' +
-                    '<span class="badge p90">P90: ' + (op.p90 || 0).toFixed(2) + u + '</span>' +
-                    '<span class="badge p99">P99: ' + (op.p99 || 0).toFixed(2) + u + '</span>' +
-                    '<span class="badge n' + (lowN ? ' dim' : '') + '">n=' + formatNumber(op.sample_count || 0) + '</span>';
+                    '<span class="badge p50">P50: ' + fmtLatency(op.p50) + '</span>' +
+                    '<span class="badge p90">P90: ' + fmtLatency(op.p90) + '</span>' +
+                    '<span class="badge p99">P99: ' + fmtLatency(op.p99) + '</span>' +
+                    '<span class="badge n' + (lowN ? ' dim' : '') + '">n=' + formatNumber(op.sample_count || 0) + '</span>' +
+                    notCounted(opName, data).map(function(b) { return '<span class="badge dim" title="' + b[1] + '">' + b[0] + '</span>'; }).join('');
             }
         });
     }
 
-    // P50/P90/P99 bars, health-colored by absolute value, with a ms axis and a
+    // P50/P90/P99 bars, health-colored by absolute value, with a time axis and a
     // dashed mean marker (the backend sends no histogram buckets, so we surface
     // the percentiles + mean we already have).
     function drawBarChart(canvas, op) {
@@ -1359,13 +1376,13 @@
         var maxV = Math.max.apply(null, vals.map(function(v) { return v.value; }).concat([op.mean || 0])) || 1;
         var base = H - 26, top = 22;
 
-        // gridlines + ms axis (left)
+        // gridlines + time axis (left)
         ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.lineWidth = 1;
         ctx.fillStyle = '#6c757d'; ctx.font = '9px monospace'; ctx.textAlign = 'left';
         for (var g = 0; g <= 2; g++) {
             var gy = base - g * (base - top) / 2;
             ctx.beginPath(); ctx.moveTo(32, gy); ctx.lineTo(W - 6, gy); ctx.stroke();
-            ctx.fillText((maxV * g / 2).toFixed(0) + 'ms', 2, gy + 3);
+            ctx.fillText(axisLatency(maxV * g / 2), 2, gy + 3);
         }
 
         var bw = (W - 42) / 7;
@@ -1375,7 +1392,7 @@
             ctx.fillStyle = latencyHealthColor(v.value);
             ctx.fillRect(x, base - bh, bw, bh);
             ctx.fillStyle = '#f8f9fa'; ctx.font = '10px monospace'; ctx.textAlign = 'center';
-            ctx.fillText(v.value.toFixed(1), x + bw / 2, base - bh - 4);
+            ctx.fillText(fmtLatency(v.value), x + bw / 2, base - bh - 4);
             ctx.fillStyle = '#adb5bd';
             ctx.fillText(v.label, x + bw / 2, base + 12);
         });
@@ -1390,12 +1407,31 @@
         }
     }
 
-    function drawEmpty(canvas, label) {
+    // Measured calls a second that are not in the numbers, as [text, why].
+    // What the probe lost has no operation: it stands at every one.
+    function notCounted(op, data) {
+        var out = [];
+        var dropped = (data.dropped_per_second || {})[op] || 0, lost = (data.lost_per_second || {}).any || 0;
+        if (dropped > 0) out.push([formatNumber(Math.ceil(dropped)) + '/s not counted', 'more than the trace collector adds up: TRACE_LATENCY_EVENTS_PER_SEC, or the groups of one window']);
+        if (lost > 0) out.push([formatNumber(Math.ceil(lost)) + '/s lost, of any operation', 'the probe could not hand them to the trace collector: its ring was full']);
+        return out;
+    }
+
+    // Why a panel is empty: the host cannot measure it, no call was measured
+    // just now or yet, or there is no probe at all. Not "there was none": the
+    // collector may be stopped, or past its cap. Never an error: a quiet host
+    // accepts and connects little.
+    function noLatencyText(op, data) {
+        if (data.source) return 'not measured: no eBPF events reach this dashboard';
+        if ((data.measured || {})[op] === 0) return op + ' is not measured on this host';
+        var totals = (data.stats && data.stats.total_samples) || {};
+        return ['no ' + op + ' measured ' + (totals[op] > 0 ? 'in the last 60 s' : 'since the dashboard started')]
+            .concat(notCounted(op, data).map(function(b) { return b[0]; })).join('; ');
+    }
+
+    function drawEmpty(canvas) {
         var _c = fitCanvas(canvas);
-        var ctx = _c.ctx;
-        ctx.clearRect(0, 0, _c.w, _c.h);
-        ctx.fillStyle = '#6c757d'; ctx.font = '12px -apple-system, sans-serif';
-        ctx.textAlign = 'center'; ctx.fillText('No data for ' + label, _c.w / 2, _c.h / 2);
+        _c.ctx.clearRect(0, 0, _c.w, _c.h);
     }
 
     // Accumulate a per-op p99 series (runs every poll, tab open or not).
@@ -1421,12 +1457,12 @@
                 var arr = state.latencyP99Hist[name];
                 var cur = arr.length ? arr[arr.length - 1] : 0;
                 return '<span class="chip"><span class="dot" style="background:' + opColor(name) + '"></span>' +
-                       esc(name) + ' ' + cur.toFixed(1) + 'ms</span>';
+                       esc(name) + ' ' + fmtLatency(cur) + '</span>';
             }).join('');
         }
     }
 
-    // One line per series on a shared y-scale, with a left ms axis.
+    // One line per series on a shared y-scale, with a left time axis.
     function drawMultiLine(canvas, seriesMap, colorFn) {
         var _c = fitCanvas(canvas);
         var ctx = _c.ctx, W = _c.w, H = _c.h, pad = 24;
@@ -1447,7 +1483,7 @@
         for (var g = 0; g <= 3; g++) {
             var gy = pad + g * (H - 2 * pad) / 3;
             ctx.beginPath(); ctx.moveTo(42, gy); ctx.lineTo(W - 6, gy); ctx.stroke();
-            ctx.fillText((maxV * (3 - g) / 3).toFixed(0) + 'ms', 38, gy + 3);
+            ctx.fillText(axisLatency(maxV * (3 - g) / 3), 40, gy + 3);
         }
         names.forEach(function(n) {
             var arr = seriesMap[n];

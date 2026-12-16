@@ -7,7 +7,9 @@
 # latency-probe from the same commit; install both, then restart. The
 # collector refuses an object whose LATENCY_MAP is not the LRU 24/40 layout
 # (one error at start, latency_probe not loaded), so an old object under a new
-# binary is loud, not silent (FND-044).
+# binary is loud, not silent (FND-044). An object that only lacks programs
+# loads: unheaded_latency_operation_measured is 0 for what it cannot measure,
+# and the dashboard says so.
 #   go build -o /tmp/trace-collector-go ./cmd/trace-collector-go
 #   (cd ebpf && CARGO_TARGET_DIR=target/load-gate/default cargo build --release -p packet-marker -p flow-tracker -p latency-probe)
 #   sudo install -m 0755 /tmp/trace-collector-go /usr/local/bin/

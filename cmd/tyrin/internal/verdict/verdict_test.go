@@ -356,3 +356,34 @@ func TestSeedEventsExported(t *testing.T) {
 		t.Fatalf("SeedEvents: %d events, err %v (want 39)", len(ev), err)
 	}
 }
+
+// Without history for a reader that does not show it (ADR-163): everything
+// else is the same, and the page's own state keeps it.
+func TestStateWithoutHistory(t *testing.T) {
+	ts, _ := srv(t, Config{})
+	read := func(path string) (stateResp, string) {
+		t.Helper()
+		res := get(t, ts.URL+path, operator)
+		defer res.Body.Close()
+		var st stateResp
+		if err := json.NewDecoder(res.Body).Decode(&st); err != nil {
+			t.Fatal(err)
+		}
+		return st, res.Header.Get("ETag")
+	}
+	short, shortTag := read("/api/v1/state?history=none")
+	whole, tag := read("/api/v1/state")
+	if shortTag == tag || shortTag == "" {
+		t.Errorf("one ETag for two answers: %s", tag)
+	}
+	events := 0
+	for id, st := range whole.Verdicts {
+		events += len(st.History)
+		if s := short.Verdicts[id]; s.History != nil || s.V != st.V || s.Note != st.Note || s.By != st.By || !s.At.Equal(st.At) {
+			t.Errorf("%s: %+v, want %+v without its history", id, s, st)
+		}
+	}
+	if events == 0 || len(short.Verdicts) != len(whole.Verdicts) {
+		t.Errorf("%d events, %d of %d verdicts", events, len(short.Verdicts), len(whole.Verdicts))
+	}
+}

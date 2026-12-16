@@ -117,6 +117,7 @@ for pkg in "${PKGS[@]}"; do
     (cd "$pkg" && "${SUDO[@]}" env \
         "CARTRIDGE_OBJ=${OBJ_DIR}/cartridge-ebpf" \
         "HOP_OBJ=${OBJ_DIR}/hop-ebpf" \
+        "LATENCY_PROBE_OBJ=${OBJ_DIR}/latency-probe" \
         "HOP_ENFORCE_OBJ=${HOP_ENFORCE_OBJ}" \
         "CART_BIN=${REPO_ROOT}/crates/upc-cartridge/target/release/cart" \
         "HEIMDALL_BPF_DIR=${REPO_ROOT}/crates/heimdall-bpf/target/bpfel-unknown-none/release" \

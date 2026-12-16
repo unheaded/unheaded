@@ -41,7 +41,9 @@ import (
 	"unheaded/cmd/dashboard-backend/internal/events"
 	"unheaded/cmd/dashboard-backend/internal/health"
 	"unheaded/cmd/dashboard-backend/internal/logs"
+	"unheaded/cmd/dashboard-backend/internal/logsource"
 	"unheaded/cmd/dashboard-backend/internal/names"
+	"unheaded/cmd/dashboard-backend/internal/tyrin"
 	"unheaded/cmd/dashboard-backend/internal/websocket"
 	"unheaded/pkg/auth"
 	"unheaded/pkg/bff"
@@ -49,7 +51,6 @@ import (
 	"unheaded/pkg/database"
 	"unheaded/pkg/discovery"
 	"unheaded/pkg/httputil"
-	"unheaded/pkg/logagg"
 	"unheaded/pkg/logger"
 	"unheaded/pkg/metrics"
 	"unheaded/pkg/ports"
@@ -101,6 +102,12 @@ type Config struct {
 	// VizDir is the path to the advanced visualization directory (dashboard/).
 	// When set, files are served under /viz/. Defaults to "" (disabled).
 	VizDir string
+
+	// LogSource is the log store the viewer reads (ADR-164); nil: the
+	// viewer says that none is configured. LogSettings are its live view's;
+	// the zero value is the defaults.
+	LogSource   logsource.Source
+	LogSettings logs.Settings
 
 	// VMUrl is the VictoriaMetrics base URL every metric is read from
 	// (ADR-147 decision 9; e.g. "http://victoria:8428"). Empty: the metric
@@ -266,9 +273,7 @@ type Server struct {
 	traceBuffer *TraceBuffer
 
 	// Log aggregation
-	logBuffer  *logagg.RingBuffer
-	logHandler *logs.LogHandler
-	logStream  *logs.LogStream
+	logs *logs.Viewer // the log store (ADR-164)
 
 	// Stream subscriptions for /api/v1/stream
 	streamSubs   map[chan *StreamMessage]StreamFilter
@@ -301,6 +306,7 @@ type Server struct {
 	// Static file system for embedded dashboard UI
 	staticFS http.FileSystem
 	executor *executorProxy // nil: ZHEN_AGENTD_URL unset, the revert answers 503
+	verdicts verdictsSource // nil: TYRIN_URL unset, /verdicts says so
 
 	// Lifecycle
 	started      bool
@@ -445,9 +451,10 @@ func NewServer(config *Config, log *logger.Logger) (*Server, error) {
 	}
 
 	// Create log aggregation components
-	logBuf := logagg.NewRingBuffer(logagg.DefaultCapacity)
-	logHandler := logs.NewLogHandler(logBuf)
-	logStreamHandler := logs.NewLogStream(logBuf)
+	logSettings := config.LogSettings
+	if logSettings == (logs.Settings{}) {
+		logSettings = logs.DefaultSettings()
+	}
 
 	// Initialize service config loader
 	cfgLoader := discovery.NewServiceConfigLoader()
@@ -461,9 +468,7 @@ func NewServer(config *Config, log *logger.Logger) (*Server, error) {
 		eventStreamer: eventStreamer,
 		ebpfIngestor:  config.EBPFIngestor,
 		traceBuffer:   NewTraceBuffer(1000),
-		logBuffer:     logBuf,
-		logHandler:    logHandler,
-		logStream:     logStreamHandler,
+		logs:          logs.New(config.LogSource, logSettings),
 		streamSubs:    make(map[chan *StreamMessage]StreamFilter),
 		configLoader:  cfgLoader,
 		hosts:         KingdomHosts(),
@@ -488,6 +493,14 @@ func NewServer(config *Config, log *logger.Logger) (*Server, error) {
 
 	// Initialize metrics
 	s.initMetrics()
+
+	// The third-party register (ADR-163); without TYRIN_URL the page says so.
+	switch reg, err := tyrin.FromEnv(auth.LoadServiceAuthConfig("dashboard-backend")); {
+	case err == nil:
+		s.verdicts = reg
+	case !errors.Is(err, tyrin.ErrNotConfigured):
+		return nil, fmt.Errorf("verdicts: %w", err)
+	}
 
 	// The executor's API revert (ADR-157; executor_proxy.go).
 	xp, err := executorProxyFromEnv(auth.LoadServiceAuthConfig("dashboard-backend"))
@@ -626,9 +639,10 @@ func (s *Server) setupRoutes() {
 	s.mux.HandleFunc("/api/v1/aggregated/metrics", s.handleAggregatedMetrics)
 	s.mux.HandleFunc("/api/v1/aggregated/health", s.handleAggregatedHealth)
 
-	// Log aggregation endpoints
-	s.mux.Handle("/api/v1/logs", s.logHandler)
-	s.mux.Handle("/ws/logs", s.logStream)
+	// The log viewer
+	s.mux.HandleFunc(logsPath, s.logs.History)
+	s.mux.HandleFunc(logsPath+"/services", s.logs.Services)
+	s.mux.HandleFunc(logsStreamPath, s.logs.Stream)
 
 	// eBPF endpoints (Campaign 2.2)
 	s.mux.HandleFunc("/api/v1/latency", s.handleLatency)
@@ -669,7 +683,7 @@ func (s *Server) setupRoutes() {
 		}
 	}
 
-	// Third-party inventory and verdicts (ADR-113, read-only).
+	// Third-party register, read from Tyrin (ADR-113, ADR-163).
 	s.mux.HandleFunc("/api/v1/verdicts", s.handleVerdicts)
 
 	// Service config management endpoints (S47)
@@ -2300,11 +2314,32 @@ func (s *Server) handleLatency(w http.ResponseWriter, r *http.Request) {
 	for _, win := range stats.Windows {
 		combined = append(combined, lh.GetCombinedPercentiles(win))
 	}
-	httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{
+	out := map[string]interface{}{
 		"percentiles": lh.GetAllPercentiles(),
 		"combined":    combined,
 		"stats":       stats,
-	})
+	}
+	// What is missing from the numbers, or cannot be in them. Without
+	// VictoriaMetrics the page does not say.
+	// The page asks every 3 s and has the numbers already: no long wait for
+	// this.
+	ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+	defer cancel()
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for key, promql := range map[string]string{"dropped_per_second": qLatencyDropped, "lost_per_second": qLatencyLost, "measured": qLatencyMeasured} {
+		wg.Go(func() {
+			v, err := s.vmBy(ctx, promql, "operation")
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			out[key] = v
+		})
+	}
+	wg.Wait()
+	httputil.WriteJSON(w, http.StatusOK, out)
 }
 
 // handleEBPFStats handles GET /api/v1/ebpf/stats - eBPF program statistics
@@ -2405,6 +2440,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	s.shutdownOnce.Do(func() {
 		s.log.Info().Msg("shutting down dashboard backend")
 		close(s.shutdown)
+		s.logs.Close()
 		if s.bff != nil {
 			s.bff.Close()
 		}
