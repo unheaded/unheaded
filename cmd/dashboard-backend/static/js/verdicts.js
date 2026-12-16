@@ -92,7 +92,8 @@ const Verdicts = {
 
     /** What each filter offers: what the rows hold, and nothing else. */
     values(filter) {
-        if (filter === 'advisories') return ['any', 'exploited', 'none'];
+        // Without a report nothing was checked: "none" would be a claim.
+        if (filter === 'advisories') return this.meta.advisories_at ? ['any', 'exploited', 'none'] : [];
         if (filter !== 'verdict') return this.distinct(filter);
         const known = this.VERDICTS.filter(v => this.rows.some(r => r.verdict === v));
         return this.rows.some(r => !this.VERDICTS.includes(r.verdict)) ? [...known, 'other'] : known;
@@ -148,7 +149,7 @@ const Verdicts = {
     /** The rows of this view, in its order; an empty cell comes last. */
     view() {
         const { key, desc } = this.sort;
-        const value = r => key === 'advisories' ? r.advisories.length : r[key] || '';
+        const value = r => key === 'advisories' ? r.advisories.length : key === 'at' ? Date.parse(r.at) || '' : r[key] || '';
         return this.rows.filter(r => this.matches(r)).sort((a, b) => {
             const x = value(a), y = value(b);
             if ((x === '') !== (y === '')) return x === '' ? 1 : -1;
@@ -227,16 +228,16 @@ const Verdicts = {
     },
 
     /** The view as CSV (RFC 4180). A cell that a spreadsheet would take for a
-     *  formula gets an apostrophe before it. */
+     *  formula gets an apostrophe before it, also one inside a text that the
+     *  spreadsheet might split (at a semicolon, a tab or a line). */
     csv() {
-        const cell = v => {
-            let s = String(v === null || v === undefined ? '' : v);
-            if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
-            return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
-        };
+        const cell = v => '"' + String(v === null || v === undefined ? '' : v)
+            .replace(/(^|[;\t\r\n]\s*)(?=[=+\-@])/g, "$1'").replace(/^(?=[\t\r])/, "'").replace(/"/g, '""') + '"';
+        const checked = Boolean(this.meta.advisories_at);
         const keys = ['id', 'name', 'version', 'section', 'where', 'tier', 'recommendation', 'reason', 'verdict', 'note', 'by', 'at', 'advisories', 'exploited', 'about', 'added'];
         const lines = [keys.join(',')];
-        for (const r of this.view()) lines.push(keys.map(k => cell(k === 'advisories' ? r.advisories.join(' ') : r[k])).join(','));
+        for (const r of this.view()) lines.push(keys.map(k => cell(
+            k === 'advisories' ? (checked ? r.advisories.join(' ') : 'unknown') : k === 'exploited' && !checked ? 'unknown' : r[k])).join(','));
         return lines.join('\r\n') + '\r\n';
     },
 

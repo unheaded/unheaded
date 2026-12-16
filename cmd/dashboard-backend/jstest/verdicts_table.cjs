@@ -94,12 +94,26 @@ h.run({
     on['vd-clear'](); on['vd-csv']();
     for (const start of ['=', '+', '-', '@', '\t']) {
       rows[0].note = start + '1'; on['vd-csv']();
-      check('a cell that starts with ' + JSON.stringify(start), blob.includes(",'" + start + '1,'), true);
+      check('a cell that starts with ' + JSON.stringify(start), blob.includes(`,"'` + start + '1",'), true);
+      rows[0].note = 'x; ' + start + '1\n' + start + '2'; on['vd-csv']();
+      if (start !== '\t') check('and one behind a separator', blob.includes(`"x; '${start}1\n'${start}2"`), true);
     }
+    rows[0].note = '';
+
+    // "When" is a time, not a text.
+    const at = rows.map(r => r.at);
+    ['10:00:00.5Z', '10:00:00.123Z', '10:00:00Z', '11:30:00+02:00'].forEach((t, i) => { rows[i].at = '2026-11-20T' + t; });
+    await reload(); sortBy(8);
+    check('by time', names(), 'EVIL,Beta,alpha,zeta');
+    rows.forEach((r, i) => { r.at = at[i]; });
+    await reload(); sortBy(0);
 
     // No report: the column claims nothing.
     table.advisories_at = null; await reload();
     check('no advisory report', String(trs()[0].children[9].textContent), '?');
+    check('and no filter that claims one', document.getElementById('vd-advisories').children.length, 1);
+    on['vd-csv']();
+    check('nor does the CSV', [blob.split('"unknown","unknown"').length - 1, blob.includes('"false"')].join(), '4,false');
     table.page_url = 'https://tyrin.example'; await reload();
     check('another address of the page', trs()[1].children[0].children[0].href.startsWith('https://tyrin.example/#item='), true);
 

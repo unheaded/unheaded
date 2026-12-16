@@ -936,12 +936,15 @@
     // A latency, in the unit a person reads it in: an accept takes 2 µs, which
     // is no "0.00ms". gap stands between the number and its unit.
     function fmtLatency(ms, gap) {
-        ms = ms || 0;
+        ms = ms > 0 ? ms : 0;
         gap = gap || '';
-        if (ms >= 1 || ms === 0) return ms.toFixed(2) + gap + 'ms';
         var us = ms * 1000;
+        if (us >= 999.5 || ms === 0) return ms.toFixed(2) + gap + 'ms';
+        if (us < 0.05) return '<0.1' + gap + 'µs';
         return us.toFixed(us >= 9.95 ? 0 : 1) + gap + 'µs';
     }
+    // The same on an axis, where the room is 40 pixels.
+    function axisLatency(ms) { return ms === 0 ? '0' : ms >= 9999.5 ? (ms / 1000).toFixed(0) + 's' : ms >= 9.995 ? ms.toFixed(0) + 'ms' : fmtLatency(ms); }
     var OP_COLORS = { tcp_connect: '#4a9eff', tcp_accept: '#a78bfa', tcp_send: '#4ade80', tcp_recv: '#fbbf24' };
     function opColor(n) { return OP_COLORS[n] || '#888888'; }
 
@@ -1307,7 +1310,7 @@
         for (var g = 0; g <= 2; g++) {
             var gy = base - g * (base - top) / 2;
             ctx.beginPath(); ctx.moveTo(32, gy); ctx.lineTo(W - 6, gy); ctx.stroke();
-            ctx.fillText(g ? fmtLatency(maxV * g / 2) : '0', 2, gy + 3);
+            ctx.fillText(axisLatency(maxV * g / 2), 2, gy + 3);
         }
 
         var bw = (W - 42) / 7;
@@ -1408,7 +1411,7 @@
         for (var g = 0; g <= 3; g++) {
             var gy = pad + g * (H - 2 * pad) / 3;
             ctx.beginPath(); ctx.moveTo(42, gy); ctx.lineTo(W - 6, gy); ctx.stroke();
-            ctx.fillText(g < 3 ? fmtLatency(maxV * (3 - g) / 3) : '0', 40, gy + 3);
+            ctx.fillText(axisLatency(maxV * (3 - g) / 3), 40, gy + 3);
         }
         names.forEach(function(n) {
             var arr = seriesMap[n];

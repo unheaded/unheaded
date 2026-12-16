@@ -9,6 +9,7 @@
 package tyrin
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -33,20 +34,27 @@ const (
 	// EnvPageURL is where a browser finds Tyrin's page, when that is not this
 	// dashboard's own host on Tyrin's port.
 	EnvPageURL = "TYRIN_PAGE_URL"
-	// EnvTimeout ends a call that takes too long.
+	// EnvTimeout ends a question that takes too long, of both calls together.
 	EnvTimeout = "TYRIN_TIMEOUT"
 
 	defaultTimeout = 5 * time.Second
 	// maxAnswer is the most of an answer that is read; the register is some
 	// 200 KB today.
 	maxAnswer = 4 << 20
+	// maxRows and maxFindings are the most of a register and of a report that
+	// is read: 235 and some dozens today, and the table's way out is at 5,000
+	// rows (ADR-163). The size alone bounds nothing: four megabytes of {} are
+	// more than a million rows.
+	maxRows     = 5000
+	maxFindings = 20000
 	// audience is Tyrin's name as a service.
 	audience = "tyrin"
 )
 
 var (
-	ErrNotConfigured = errors.New("Tyrin is not configured") //nolint:staticcheck // a name, and shown to a person as it is
-	ErrDown          = errors.New("Tyrin is not answering")  //nolint:staticcheck // likewise
+	ErrNotConfigured = errors.New("Tyrin is not configured")                                                 //nolint:staticcheck // a name, and shown to a person as it is
+	ErrDown          = errors.New("Tyrin is not answering")                                                  //nolint:staticcheck // likewise
+	ErrRefused       = errors.New("Tyrin refuses the dashboard: AUTH_ALLOW_CALLERS, or the trust directory") //nolint:staticcheck // likewise
 	ErrTooLarge      = errors.New("Tyrin's answer is too large")
 )
 
@@ -89,6 +97,7 @@ type Client struct {
 	base      string
 	http      *http.Client
 	authorize func() (string, error)
+	timeout   time.Duration
 	page      string
 	now       func() time.Time
 }
@@ -100,13 +109,13 @@ func FromEnv(cfg auth.ServiceAuthConfig) (*Client, error) {
 		return nil, ErrNotConfigured
 	}
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.User != nil {
+	if err != nil || u.Hostname() == "" || raw != "https://"+u.Host {
 		return nil, fmt.Errorf("%s: want https://host:port and nothing else", EnvURL)
 	}
 	timeout := defaultTimeout
 	if v := os.Getenv(EnvTimeout); v != "" {
-		if timeout, err = time.ParseDuration(v); err != nil || timeout < 100*time.Millisecond || timeout > 30*time.Second {
-			return nil, fmt.Errorf("%s=%q: want a duration from 100ms to 30s", EnvTimeout, v)
+		if timeout, err = time.ParseDuration(v); err != nil || timeout < 100*time.Millisecond || timeout > 25*time.Second {
+			return nil, fmt.Errorf("%s=%q: want a duration from 100ms to 25s", EnvTimeout, v)
 		}
 	}
 	m, err := auth.LoadServiceTokenMinter(cfg.ServiceName, cfg.KeyFile)
@@ -117,7 +126,7 @@ func FromEnv(cfg auth.ServiceAuthConfig) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := newClient(u.String(), &http.Client{Timeout: timeout, Transport: tr}, func() (string, error) { return m.AuthorizationHeader(audience) })
+	c := newClient(raw, &http.Client{Transport: tr}, timeout, func() (string, error) { return m.AuthorizationHeader(audience) })
 	if c.page, err = pageURL(os.Getenv(EnvPageURL)); err != nil {
 		return nil, err
 	}
@@ -137,10 +146,10 @@ func pageURL(raw string) (string, error) {
 	return strings.TrimRight(u.String(), "/"), nil
 }
 
-func newClient(base string, c *http.Client, authorize func() (string, error)) *Client {
+func newClient(base string, c *http.Client, timeout time.Duration, authorize func() (string, error)) *Client {
 	// The token is for this address alone.
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &Client{base: base, http: c, authorize: authorize, now: time.Now}
+	return &Client{base: base, http: c, timeout: timeout, authorize: authorize, now: time.Now}
 }
 
 // get reads one answer into out. found is false for a 404.
@@ -165,6 +174,8 @@ func (c *Client) get(ctx context.Context, path string, out any) (found bool, err
 	switch {
 	case resp.StatusCode == http.StatusNotFound:
 		return false, nil
+	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
+		return false, fmt.Errorf("%w: status %d", ErrRefused, resp.StatusCode)
 	case resp.StatusCode != http.StatusOK:
 		return false, fmt.Errorf("%w: status %d", ErrDown, resp.StatusCode)
 	}
@@ -175,27 +186,50 @@ func (c *Client) get(ctx context.Context, path string, out any) (found bool, err
 	if len(b) > maxAnswer {
 		return false, ErrTooLarge
 	}
-	if err := json.Unmarshal(b, out); err != nil {
+	if err := json.Unmarshal(b, out); errors.Is(err, ErrTooLarge) {
+		return false, ErrTooLarge
+	} else if err != nil {
 		return false, fmt.Errorf("%w: an answer that does not read", ErrDown)
 	}
 	return true, nil
+}
+
+// atMost reads a list of no more than max entries.
+func atMost[T any](b []byte, max int) ([]T, error) {
+	d := json.NewDecoder(bytes.NewReader(b))
+	if t, err := d.Token(); err != nil || t != json.Delim('[') {
+		return nil, err // null is no list; another type has no entries to read
+	}
+	var out []T
+	for d.More() {
+		if len(out) == max {
+			return nil, ErrTooLarge
+		}
+		var v T
+		if err := d.Decode(&v); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+func (l *items) UnmarshalJSON(b []byte) (err error) {
+	*l, err = atMost[item](b, maxRows)
+	return err
+}
+
+func (l *findings) UnmarshalJSON(b []byte) (err error) {
+	*l, err = atMost[finding](b, maxFindings)
+	return err
 }
 
 // What is read of Tyrin's GET /api/v1/state and /api/v1/advisories.
 type (
 	state struct {
 		Snapshot string `json:"snapshot"`
-		Items    []struct {
-			ID    string `json:"id"`
-			Name  string `json:"name"`
-			Ver   string `json:"ver"`
-			Where string `json:"where"`
-			Sec   string `json:"sec"`
-			Date  string `json:"date"`
-			Note  string `json:"note"`
-			CN    string `json:"cn"`
-		} `json:"items"`
-		Recs map[string]struct {
+		Items    items  `json:"items"`
+		Recs     map[string]struct {
 			Verdict string `json:"verdict"`
 			Tier    string `json:"tier"`
 			Reason  string `json:"reason"`
@@ -209,11 +243,24 @@ type (
 	}
 	advisories struct {
 		ScannedAt time.Time `json:"scanned_at"`
-		Findings  []struct {
-			Item string `json:"item"`
-			ID   string `json:"id"`
-			KEV  bool   `json:"kev"`
-		} `json:"findings"`
+		Findings  findings  `json:"findings"`
+	}
+	items []item
+	item  struct {
+		ID    string `json:"id"`
+		Name  string `json:"name"`
+		Ver   string `json:"ver"`
+		Where string `json:"where"`
+		Sec   string `json:"sec"`
+		Date  string `json:"date"`
+		Note  string `json:"note"`
+		CN    string `json:"cn"`
+	}
+	findings []finding
+	finding  struct {
+		Item string `json:"item"`
+		ID   string `json:"id"`
+		KEV  bool   `json:"kev"`
 	}
 )
 
@@ -222,12 +269,15 @@ const Undecided = "undecided"
 
 // Table asks Tyrin for both answers and joins them.
 func (c *Client) Table(ctx context.Context) (*Table, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
 	var st state
-	found, err := c.get(ctx, "/api/v1/state", &st)
+	// Without each verdict's history, which only grows and is not shown.
+	found, err := c.get(ctx, "/api/v1/state?history=none", &st)
 	if err != nil {
 		return nil, err
 	}
-	if !found {
+	if !found || st.Snapshot == "" || len(st.Items) == 0 {
 		return nil, fmt.Errorf("%w: it has no register", ErrDown)
 	}
 	var adv advisories
@@ -237,16 +287,24 @@ func (c *Client) Table(ctx context.Context) (*Table, error) {
 	}
 	out := &Table{GeneratedAt: c.now().UTC(), Inventory: st.Snapshot, PageURL: c.page, PagePort: ports.Tyrin, Rows: make([]Row, 0, len(st.Items))}
 	named, exploited := map[string][]string{}, map[string]bool{}
-	if checked {
+	if checked && !adv.ScannedAt.IsZero() {
 		out.AdvisoriesAt = &adv.ScannedAt
+		seen := map[finding]bool{}
 		for _, f := range adv.Findings {
-			if f.Item != "" && !slices.Contains(named[f.Item], f.ID) {
+			if one := (finding{Item: f.Item, ID: f.ID}); f.Item != "" && !seen[one] {
+				seen[one] = true
 				named[f.Item] = append(named[f.Item], f.ID)
 			}
 			exploited[f.Item] = exploited[f.Item] || f.KEV
 		}
 	}
+	rows := make(map[string]bool, len(st.Items))
 	for _, it := range st.Items {
+		// An id names one component: twice, every advisory would be twice too.
+		if it.ID == "" || rows[it.ID] {
+			return nil, fmt.Errorf("%w: a register with an id twice, or without one", ErrDown)
+		}
+		rows[it.ID] = true
 		rec, v := st.Recs[it.ID], st.Verdicts[it.ID]
 		row := Row{
 			ID: it.ID, Name: it.Name, Version: it.Ver, Section: it.Sec, Where: it.Where, Added: it.Date,

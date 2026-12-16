@@ -86,6 +86,14 @@ func (s *Server) getState(w http.ResponseWriter, r *http.Request) {
 	writable := s.mayWrite(r) == nil
 	// The ETag carries the caller's write right too, so a login changes it.
 	etag := `"` + strconv.FormatUint(seq, 10) + "-" + strconv.FormatBool(writable) + `"`
+	// The dashboard shows no history (ADR-163), and it only grows.
+	if r.URL.Query().Get("history") == "none" {
+		for id, st := range snap {
+			st.History = nil
+			snap[id] = st
+		}
+		etag = strings.TrimSuffix(etag, `"`) + `-short"`
+	}
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Cache-Control", "no-cache, private")
 	if r.Header.Get("If-None-Match") == etag {

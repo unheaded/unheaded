@@ -482,7 +482,6 @@ func NewServer(config *Config, log *logger.Logger) (*Server, error) {
 	// Initialize metrics
 	s.initMetrics()
 
-	// The executor's API revert (ADR-157; executor_proxy.go).
 	// The third-party register (ADR-163); without TYRIN_URL the page says so.
 	switch reg, err := tyrin.FromEnv(auth.LoadServiceAuthConfig("dashboard-backend")); {
 	case err == nil:
@@ -491,6 +490,7 @@ func NewServer(config *Config, log *logger.Logger) (*Server, error) {
 		return nil, fmt.Errorf("verdicts: %w", err)
 	}
 
+	// The executor's API revert (ADR-157; executor_proxy.go).
 	xp, err := executorProxyFromEnv(auth.LoadServiceAuthConfig("dashboard-backend"))
 	if err != nil {
 		return nil, err

@@ -37,6 +37,9 @@ func (s *Server) handleVerdicts(w http.ResponseWriter, r *http.Request) {
 	case err == nil:
 		httputil.WriteJSON(w, http.StatusOK, t)
 	case errors.Is(err, context.Canceled): // nobody is listening
+	case errors.Is(err, tyrin.ErrRefused):
+		s.log.Warn().Err(err).Msg("verdicts")
+		fail(http.StatusBadGateway, tyrin.ErrRefused)
 	case errors.Is(err, tyrin.ErrTooLarge):
 		s.log.Warn().Err(err).Msg("verdicts")
 		fail(http.StatusBadGateway, tyrin.ErrTooLarge)

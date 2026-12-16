@@ -158,7 +158,10 @@ async function loadAdvisories() {
   const when = d.scanned_at ? new Date(d.scanned_at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "?";
   $("#advsrc").textContent = `Advisories: OSV and CISA KEV against develop ${d.commit ? d.commit.slice(0, 8) : "(commit unknown)"}, scanned ${when}.`;
   render();
+  // The first report adds boxes above the opened row and moves it away.
+  if (!advShown) { advShown = true; showOpened(); }
 }
+let advShown = false;
 
 // /#item=<id> opens one component: the dashboard's table links here
 // (ADR-163). An id that is not in the register changes nothing.
@@ -173,7 +176,10 @@ function openItem() {
   filter = "all"; $("#q").value = ""; $("#sec").value = "";
   document.querySelectorAll(".chip").forEach(x => x.setAttribute("aria-pressed", x.dataset.f === "all"));
   render();
-  [...document.querySelectorAll(".row")].find(r => r.dataset.id === id)?.scrollIntoView({ block: "center" });
+  showOpened();
+}
+function showOpened() {
+  if (opened) [...document.querySelectorAll(".row")].find(r => r.dataset.id === opened)?.scrollIntoView({ block: "center" });
 }
 window.addEventListener("hashchange", openItem);
 

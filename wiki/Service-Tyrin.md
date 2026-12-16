@@ -58,8 +58,10 @@ The dashboard's `/verdicts` page reads the register from here with the dashboard
 | Dashboard key | Default | Meaning |
 |---|---|---|
 | `TYRIN_URL` (compose: `DASHBOARD_TYRIN_URL`) | empty: the page says that Tyrin is not configured | Tyrin's address for the dashboard |
-| `TYRIN_TIMEOUT` | `5s` | 100ms to 30s |
+| `TYRIN_TIMEOUT` (compose: `DASHBOARD_TYRIN_TIMEOUT`) | `5s` | for both of its questions together, 100ms to 25s |
 | `TYRIN_PAGE_URL` (compose: `DASHBOARD_TYRIN_PAGE_URL`) | port 20003 of the host the browser is on | where each row's link leads |
+
+The dashboard reads at most 4 MiB, 5,000 components and 20,000 findings an answer, and asks for the state without each verdict's history (`GET /api/v1/state?history=none`). When Tyrin refuses the dashboard, the page says so and names the two settings of step 1.
 
 `/#item=<id>` on Tyrin's page opens one component; the table's rows link there.
 

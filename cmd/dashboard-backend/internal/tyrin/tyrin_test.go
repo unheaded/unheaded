@@ -5,15 +5,19 @@ package tyrin
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"unheaded/pkg/auth"
+	"unheaded/pkg/auth/authtest"
 )
 
 const stateBody = `{"snapshot":"2026-10-29","items":[
@@ -36,7 +40,7 @@ type fakeTyrin struct {
 func (f *fakeTyrin) client(t *testing.T) *Client {
 	t.Helper()
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		f.auth = append(f.auth, r.Method+" "+r.URL.Path+" "+r.Header.Get("Authorization"))
+		f.auth = append(f.auth, r.Method+" "+r.URL.RequestURI()+" "+r.Header.Get("Authorization"))
 		time.Sleep(f.slow)
 		code, body := f.stateCode, f.state
 		if r.URL.Path == "/api/v1/advisories" {
@@ -53,9 +57,7 @@ func (f *fakeTyrin) client(t *testing.T) *Client {
 		_, _ = io.WriteString(w, body)
 	}))
 	t.Cleanup(srv.Close)
-	hc := srv.Client()
-	hc.Timeout = 300 * time.Millisecond
-	return newClient(srv.URL, hc, func() (string, error) { return "Bearer token-for-tyrin", nil })
+	return newClient(srv.URL, srv.Client(), 300*time.Millisecond, func() (string, error) { return "Bearer token-for-tyrin", nil })
 }
 
 func TestTableJoins(t *testing.T) {
@@ -80,6 +82,9 @@ func TestTableJoins(t *testing.T) {
 			t.Errorf("asked %q", a)
 		}
 	}
+	if len(f.auth) != 2 || !strings.Contains(f.auth[0], "/api/v1/state?history=none ") {
+		t.Errorf("asked %q", f.auth)
+	}
 }
 
 func TestNoReportYet(t *testing.T) {
@@ -87,6 +92,69 @@ func TestNoReportYet(t *testing.T) {
 	tb, err := f.client(t).Table(t.Context())
 	if err != nil || tb.AdvisoriesAt != nil || len(tb.Rows) != 3 {
 		t.Errorf("%+v %v", tb, err)
+	}
+	f = &fakeTyrin{state: stateBody, advisories: `{}`} // nor is one without a date
+	if tb, err := f.client(t).Table(t.Context()); err != nil || tb.AdvisoriesAt != nil {
+		t.Errorf("%+v %v", tb, err)
+	}
+}
+
+// What is built from an answer is bounded too, not its size alone.
+func TestALyingTyrinIsBounded(t *testing.T) {
+	many := func(n int, one string) string { return strings.TrimSuffix(strings.Repeat(one+",", n), ",") }
+	items := func(n int) string {
+		var b strings.Builder
+		for i := range n {
+			fmt.Fprintf(&b, `{"id":"c%d"},`, i)
+		}
+		return strings.TrimSuffix(b.String(), ",")
+	}
+	for name, tc := range map[string]struct {
+		f    fakeTyrin
+		want error
+	}{
+		"a million empty rows":   {fakeTyrin{state: `{"snapshot":"x","items":[` + many(1_300_000, "{}") + `]}`}, ErrTooLarge},
+		"one row too many":       {fakeTyrin{state: `{"snapshot":"x","items":[` + items(maxRows+1) + `]}`, advisories: `{}`}, ErrTooLarge},
+		"one finding too many":   {fakeTyrin{state: stateBody, advisories: `{"scanned_at":"2026-12-15T07:20:31Z","findings":[` + many(maxFindings+1, `{}`) + `]}`}, ErrTooLarge},
+		"an id twice":            {fakeTyrin{state: `{"snapshot":"x","items":[{"id":"a"},{"id":"a"}]}`, advisories: `{}`}, ErrDown},
+		"no id":                  {fakeTyrin{state: `{"snapshot":"x","items":[{"name":"a"}]}`, advisories: `{}`}, ErrDown},
+		"any JSON object":        {fakeTyrin{state: `{}`, advisories: `{}`}, ErrDown},
+		"null":                   {fakeTyrin{state: `null`, advisories: `{}`}, ErrDown},
+		"items that are no list": {fakeTyrin{state: `{"snapshot":"x","items":{"id":"a"}}`, advisories: `{}`}, ErrDown},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := tc.f.client(t)
+			c.timeout = 20 * time.Second
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			if tb, err := c.Table(t.Context()); !errors.Is(err, tc.want) || tb != nil {
+				t.Errorf("%v", err)
+			}
+			runtime.ReadMemStats(&after)
+			if mb := (after.TotalAlloc - before.TotalAlloc) >> 20; mb > 64 {
+				t.Errorf("%d MiB allocated for it", mb)
+			}
+		})
+	}
+	// The most that is read is read, and fast: one component with every finding.
+	var b strings.Builder
+	for i := range maxFindings {
+		fmt.Fprintf(&b, `{"item":"c0","id":"G-%d"},`, i)
+	}
+	f := &fakeTyrin{state: `{"snapshot":"x","items":[` + items(maxRows) + `]}`, advisories: `{"scanned_at":"2026-12-15T07:20:31Z","findings":[` + strings.TrimSuffix(b.String(), ",") + `]}`}
+	c, start := f.client(t), time.Now()
+	c.timeout = 20 * time.Second
+	if tb, err := c.Table(t.Context()); err != nil || len(tb.Rows) != maxRows || len(tb.Rows[0].Advisories) != maxFindings || time.Since(start) > 5*time.Second {
+		t.Errorf("%v in %s", err, time.Since(start))
+	}
+}
+
+// The time is for both questions together.
+func TestOneTimeoutForBothCalls(t *testing.T) {
+	f := &fakeTyrin{state: stateBody, advisories: advisoriesBody, slow: 200 * time.Millisecond}
+	start := time.Now()
+	if _, err := f.client(t).Table(t.Context()); !errors.Is(err, ErrDown) || time.Since(start) > 390*time.Millisecond {
+		t.Errorf("%v after %s", err, time.Since(start))
 	}
 }
 
@@ -97,7 +165,7 @@ func TestTyrinDoesNotAnswer(t *testing.T) {
 		want error
 	}{
 		"an error":                     {fakeTyrin{stateCode: 500, state: stateBody}, ErrDown},
-		"refused":                      {fakeTyrin{stateCode: 403, state: stateBody}, ErrDown},
+		"refused":                      {fakeTyrin{stateCode: 403, state: stateBody}, ErrRefused},
 		"a redirect":                   {fakeTyrin{stateCode: 302, state: stateBody, advisories: advisoriesBody}, ErrDown},
 		"no register":                  {fakeTyrin{stateCode: 404}, ErrDown},
 		"not JSON":                     {fakeTyrin{state: "<html>"}, ErrDown},
@@ -138,20 +206,50 @@ func TestPageURL(t *testing.T) {
 }
 
 func TestFromEnv(t *testing.T) {
+	cfg := authtest.New(t, "dashboard-backend").Config("dashboard-backend")
 	if _, err := FromEnv(auth.ServiceAuthConfig{}); !errors.Is(err, ErrNotConfigured) {
 		t.Errorf("%v", err)
 	}
-	for _, u := range []string{"http://tyrin:20003", "https://tyrin:20003/x", "https://u:hunter2@tyrin", "tyrin:20003"} {
+	for _, u := range []string{"http://tyrin:20003", "https://tyrin:20003/x", "https://u:hunter2@tyrin", "tyrin:20003", "https://tyrin:20003#x", "https://tyrin:20003?", "https://tyrin:20003?x=1", "https://:20003", "https://"} {
 		t.Setenv(EnvURL, u)
-		if _, err := FromEnv(auth.ServiceAuthConfig{}); err == nil || errors.Is(err, ErrNotConfigured) || strings.Contains(err.Error(), "hunter2") {
+		if _, err := FromEnv(cfg); err == nil || !strings.Contains(err.Error(), "nothing else") || strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("%s: %v", u, err)
 		}
 	}
 	t.Setenv(EnvURL, "https://tyrin:20003")
-	for _, v := range []string{"5", "1ms", "10m"} {
+	if _, err := FromEnv(auth.ServiceAuthConfig{ServiceName: "dashboard-backend"}); err == nil {
+		t.Error("without a key")
+	}
+	for _, v := range []string{"5", "1ms", "30s"} {
 		t.Setenv(EnvTimeout, v)
-		if _, err := FromEnv(auth.ServiceAuthConfig{}); err == nil || !strings.Contains(err.Error(), EnvTimeout) {
+		if _, err := FromEnv(cfg); err == nil || !strings.Contains(err.Error(), EnvTimeout) {
 			t.Errorf("%s: %v", v, err)
 		}
+	}
+}
+
+// The client that FromEnv makes: its time, its page, and a token that is
+// Tyrin's alone.
+func TestWhatFromEnvMakes(t *testing.T) {
+	f := authtest.New(t, "dashboard-backend")
+	t.Setenv(EnvURL, "https://tyrin:20003/")
+	t.Setenv(EnvTimeout, "2s")
+	t.Setenv(EnvPageURL, "https://page.example/")
+	c, err := FromEnv(f.Config("dashboard-backend"))
+	if err != nil || c.base != "https://tyrin:20003" || c.timeout != 2*time.Second || c.page != "https://page.example" {
+		t.Fatalf("%+v %v", c, err)
+	}
+	authz, err := c.authorize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	part := strings.Split(strings.TrimPrefix(authz, "Bearer "), ".")
+	claims, err := base64.RawURLEncoding.DecodeString(part[1])
+	if err != nil || !strings.Contains(string(claims), `"aud":["tyrin"]`) && !strings.Contains(string(claims), `"aud":"tyrin"`) {
+		t.Errorf("claims %s %v", claims, err)
+	}
+	t.Setenv(EnvPageURL, "javascript:alert(1)")
+	if _, err := FromEnv(f.Config("dashboard-backend")); err == nil {
+		t.Error("a page that is no address")
 	}
 }

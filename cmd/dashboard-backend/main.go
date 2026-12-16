@@ -35,7 +35,7 @@
 //     (AUTH_ENABLED=true with AUTH_ISSUER_URL; pkg/bff, ADR-103 §4)
 //   - POST /api/v1/compliance/profile - bind a host to a profile (operator)
 //   - GET /api/v1/verdicts - the third-party register, live from Tyrin
-//     (read-only, embedded; ADR-113)
+//     (read-only; ADR-113, ADR-163)
 package main
 
 import (

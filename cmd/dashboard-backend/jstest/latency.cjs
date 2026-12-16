@@ -45,8 +45,28 @@ h.run({
     intervals.refreshLatency[0](); await settle();
     check('a few microseconds', /P50: 2\.4µs.*P99: 4\.1µs/.test(html('percentiles-accept')), true);
     check('more of them', /P50: 35µs.*P99: 999µs/.test(html('percentiles-connect')), true);
-    check('the tiles too', tile('Global p50') + ' ' + tile('Global p99'), '12 µs 1000 µs');
+    check('the tiles too', tile('Global p50') + ' ' + tile('Global p99'), '12 µs 1.00 ms');
     check('and the worst one', /999 µs/.test(html('latency-hero')), true);
+    latency = { percentiles: { tcp_accept: win(1, 0.00004, 0.9996) } };
+    intervals.refreshLatency[0](); await settle();
+    check('the edges of the unit', /P50: <0\.1µs.*P99: 1\.00ms/.test(html('percentiles-accept')), true);
+
+    // An axis has 40 pixels: no label begins left of them (10px monospace is
+    // 6 wide, 9px is 5.4).
+    const drawn = [];
+    for (const [id, size] of [['latency-history-canvas', 6], ['latency-chart-send', 5.4]]) {
+      const ctx = new Proxy({ textAlign: 'left' }, { get: (t, k) => k in t ? t[k] : k === 'fillText' ? (s, x) => {
+        drawn.push([id, String(s), t.textAlign === 'right' ? x - size * String(s).length : t.textAlign === 'center' ? 40 : x, t.textAlign === 'left' ? x + size * String(s).length : 0]);
+      } : () => {}, set: (t, k, v) => { t[k] = v; return true; } });
+      document.getElementById(id).getContext = () => ctx;
+    }
+    for (const p99 of [0.004, 0.9, 9.99, 10, 250, 1500, 99999]) {
+      latency = { percentiles: { tcp_send: win(9, p99 / 2, p99) } };
+      for (let i = 0; i < 400; i++) { intervals.refreshLatency[0](); await settle(); if (i > 1 && drawn.some(d => d[0] === 'latency-history-canvas')) break; }
+    }
+    check('labels were drawn on both', new Set(drawn.map(d => d[0])).size, 2);
+    check('none is cut off', JSON.stringify(drawn.filter(d => d[2] < 0 || d[3] > 46)), '[]');
+    check('an axis says ms', drawn.some(d => d[1] === '250ms'), true);
 
     latency = { percentiles: { tcp_send: win(0, 0, 0), tcp_recv: win(0, 0, 0) }, combined: [] };
     intervals.refreshLatency[0](); await settle();
