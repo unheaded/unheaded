@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -235,7 +236,7 @@ func (c *ClickHouse) Query(ctx context.Context, f Filter) ([]Entry, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%w: an answer that is not rows", ErrUnavailable)
 		}
-		e := Entry{ID: r.Entry, Timestamp: time.UnixMilli(ms).UTC(), Host: r.Host, Service: r.Unit, Level: r.Level}
+		e := Entry{ID: r.Entry, Timestamp: time.UnixMilli(ms).UTC(), Host: r.Host, Service: r.Unit, Level: r.Level, Size: len(r.Msg)}
 		e.Message, e.Fields = readMessage(r.Msg)
 		if r.Cut != 0 {
 			e.Message += fmt.Sprintf(" ... (cut at %d bytes)", maxMessage)
@@ -277,7 +278,7 @@ func readMessage(raw string) (string, map[string]any) {
 		var obj map[string]any
 		d := json.NewDecoder(strings.NewReader(raw))
 		d.UseNumber()
-		if d.Decode(&obj) == nil && !d.More() {
+		if d.Decode(&obj) == nil && d.Decode(&struct{}{}) == io.EOF { // and nothing behind it
 			for _, k := range []string{"message", "msg"} {
 				if m, ok := obj[k].(string); ok {
 					for _, seen := range []string{k, "level", "time", "timestamp", "service"} {
@@ -286,12 +287,38 @@ func readMessage(raw string) (string, map[string]any) {
 					if len(obj) == 0 {
 						obj = nil
 					}
+					for k, v := range obj {
+						obj[k] = exact(v)
+					}
 					return clean(m), obj
 				}
 			}
 		}
 	}
 	return clean(raw), nil
+}
+
+// exact makes text of a number that a reader with floating point numbers (a
+// browser, most JSON decoders) would change or refuse.
+func exact(v any) any {
+	switch v := v.(type) {
+	case json.Number:
+		if n, err := v.Int64(); err == nil && n <= 1<<53 && n >= -1<<53 {
+			return v
+		}
+		if f, err := v.Float64(); err != nil || f == math.Trunc(f) {
+			return v.String()
+		}
+	case map[string]any:
+		for k, e := range v {
+			v[k] = exact(e)
+		}
+	case []any:
+		for i, e := range v {
+			v[i] = exact(e)
+		}
+	}
+	return v
 }
 
 // clean leaves text: "\u001b" in a JSON line is an escape character once it is

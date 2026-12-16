@@ -216,6 +216,10 @@ type result struct {
 // than the busiest 90 s there were (3,400 lines, a start of everything).
 const maxPages = 5
 
+// maxBytes ends a look early, by the size of the lines as the store sent
+// them: 32 live views in a flood of long lines must fit the container.
+const maxBytes = 8 << 20
+
 // tail finds the lines that have become readable since it last looked.
 type tail struct {
 	src     logsource.Source
@@ -223,7 +227,7 @@ type tail struct {
 	overlap time.Duration
 	seen    map[string]time.Time // id to time, of what a look can still find
 
-	more    bool      // the last look did not read all there was; said once
+	looked  bool
 	good    time.Time // the last look that worked
 	failing bool
 	// After a stretch without the store, lines come that are as old as it was
@@ -255,8 +259,12 @@ func (t *tail) look(ctx context.Context, now time.Time) result {
 		t.failing, t.until = false, now.Add(t.overlap)
 	}
 	t.good = now
-	res := result{skipped: more && !t.more}
-	t.more = more
+	// Older lines that were not read are news only when the oldest one read
+	// is: in a steady flood they were sent before. A stream's first look says
+	// nothing of them, as the page has the history beside it.
+	_, known := t.seen[oldest(lines)]
+	res := result{skipped: more && !known && t.looked}
+	t.looked = true
 	for _, e := range lines {
 		if _, ok := t.seen[e.ID]; !ok {
 			t.seen[e.ID] = e.Timestamp
@@ -271,13 +279,20 @@ func (t *tail) look(ctx context.Context, now time.Time) result {
 	return res
 }
 
+func oldest(lines []logsource.Entry) string {
+	if len(lines) == 0 {
+		return ""
+	}
+	return lines[0].ID
+}
+
 // read returns the lines since from, oldest first, and whether there are
 // older ones it did not read.
 func (t *tail) read(ctx context.Context, from, now time.Time) (lines []logsource.Entry, more bool, err error) {
 	f := t.filter
 	// A host's clock may run ahead of this one by a little.
 	f.From, f.To = from, now.Add(t.overlap)
-	for range maxPages {
+	for size := 0; size < maxBytes && len(lines) < maxPages*f.Limit; {
 		page, err := t.src.Query(ctx, f)
 		if err != nil {
 			return nil, false, err
@@ -285,6 +300,9 @@ func (t *tail) read(ctx context.Context, from, now time.Time) (lines []logsource
 		lines = append(page, lines...)
 		if len(page) < f.Limit {
 			return lines, false, nil
+		}
+		for _, e := range page {
+			size += e.Size
 		}
 		f.To, f.Before = page[0].Timestamp, page[0].ID
 	}

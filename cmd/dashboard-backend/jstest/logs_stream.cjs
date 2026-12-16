@@ -124,7 +124,7 @@ h.run({
     check('a live view does not hide it', said(), 'streaming; the history did not load: the log store does not answer');
     live().onmessage({ data: JSON.stringify(line('now', '20:00:11')) });
     history = () => [line('then', '20:00:01')];
-    pass(10000); await settle();
+    pass(20000); /* it failed twice */ await settle();
     check('it is tried again', shown(), 'then,now');
     check('and is over', said(), 'streaming');
     const net = global.fetch;
@@ -136,6 +136,57 @@ h.run({
     history = () => [line('slept', '20:00:05')];
     live().onopen(); await settle();
     check('back after a sleep', shown() + ' ' + said(), 'then,slept,now streaming');
+
+    // A live view that flaps while the history loads: one load, then one more.
+    let go; const slow = new Promise(r => { go = r; });
+    global.fetch = url => slow.then(() => net(url));
+    let asked = 0; const counted = global.fetch; global.fetch = url => { asked++; return counted(url); };
+    for (let i = 0; i < 10; i++) live().on.trouble({ data: '{}' });
+    await settle();
+    check('ten flaps, one load', asked, 1);
+    go(); await settle(); await settle();
+    check('and one more after it', asked, 2);
+    global.fetch = net;
+
+    // A history that keeps failing is asked less and less often.
+    history = () => down;
+    live().on.trouble({ data: '{}' }); await settle();
+    const waits = [];
+    for (let i = 0; i < 8; i++) {
+      const ms = Math.max(...[...timers.values()].map(t => t.ms));
+      waits.push(ms / 1000);
+      pass(ms); await settle();
+    }
+    check('longer and longer', waits.join(), '10,20,40,80,160,320,320,320');
+    history = () => [line('then', '20:00:01')];
+    pass(320000); await settle();
+    check('until it loads', said(), 'streaming');
+    history = () => down;
+    live().on.trouble({ data: '{}' }); await settle();
+    check('then from the start', [...timers.values()].some(t => t.ms === 10000), true);
+
+    // Another filter owes nothing to the last one's failure, late or not.
+    history = () => [];
+    let fail; const late = new Promise((_, r) => { fail = r; });
+    global.fetch = () => late;
+    on['log-level:change']();
+    global.fetch = net;
+    on['log-level:change'](); await settle();
+    live().onopen(); fail(new Error('away')); await settle();
+    check('a late failure of the last filter', said(), 'streaming');
+    history = () => down;
+    on['log-level:change'](); await settle();
+    history = () => ({ __status: 401 });
+    live().onerror(); await settle();
+    check('logged out: no timer is left', timers.size, 0);
+    history = () => down;
+    on['log-level:change'](); await settle();
+    history = () => [];
+    on['log-level:change']();
+    check('a new filter has not failed yet', said(), 'connecting...');
+    await settle();
+    live().onopen(); await settle();
+    check('and a new filter starts clean', said(), 'streaming');
 
     live().on.busy({ data: '{}' });
     check('no place', said(), 'too many live views at once; reloading every 10 s');

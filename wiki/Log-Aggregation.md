@@ -29,11 +29,11 @@ Centralized structured logging via Wotan message bus.
 | `GET /ws/logs` | New lines as Server-Sent Events, with the same `service`, `level` and `search`. A line has an `id`: it can come again, and late. Events: `trouble`, `skipped`, `busy`, `renew` |
 
 - **Level** is the program's own where the line carries one (JSON, or a time and then the level), else the journal's. The journal calls everything a container writes to stderr `err`.
-- **Late lines.** Vector sends a batch every 30 s, so a line shows up to 30 s after it was written, and hosts' batches cross. The live view asks every 2 s for the last 90 s and sends what it has not sent yet, up to 5,000 lines a look; with more it says so.
+- **Late lines.** Vector sends a batch every 30 s, so a line shows up to 30 s after it was written, and hosts' batches cross. The live view asks every 2 s for the last 90 s and sends what it has not sent yet, up to 5,000 lines (or about 12 MB) a look; when a batch is larger it says so.
 - **Gaps.** When the store was away, the live view goes back to where it stopped. Whenever it opens again, the page loads the history again (the newest 1,000 lines of the range). A host whose lines come over 90 s late shows there, within 5 minutes.
 - **Long lines** are cut at 4,096 bytes, and the line says so. Control characters are left out.
 - **Who holds how many:** 32 live views at once, 8 a person. One more says so and reloads every 10 s.
-- **Two statuses:** when the history does not load, the status line says it beside the live view's, and the page tries again every 10 s.
+- **Two statuses:** when the history does not load, the status line says it beside the live view's, and the page tries again, after 10 s at first and 5 minutes at most.
 - **The live view ends every 5 minutes** and the page opens another: the login is checked when it opens.
 - **The status line** says `streaming`, or what is wrong: no answer (a proxy on the way may be buffering; the page then reloads every 10 s), the log store does not answer, none is configured, logged out, not allowed.
 - **`unheaded service logs NAME`** reads the same, with an admin's or operator's API key in `UNHEADED_TOKEN`.

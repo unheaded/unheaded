@@ -139,8 +139,21 @@ func TestQueryReadsRows(t *testing.T) {
 {"ts":"1797368398000","lvl":"info","msg":"long","cut":1,"entry":"a"}
 `
 	es, err = f.reader(t).Query(t.Context(), Filter{From: now.Add(-time.Hour), To: now, Limit: 10})
-	if err != nil || len(es) != 2 || es[1].Message != "]52;c;ZXZpbA==[2Jhi\tthere" || es[1].Fields["flow_id"] != json.Number("9007199254740993") || es[0].Message != "long ... (cut at 4096 bytes)" {
+	if err != nil || len(es) != 2 || es[1].Message != "]52;c;ZXZpbA==[2Jhi\tthere" || es[1].Fields["flow_id"] != "9007199254740993" || es[0].Message != "long ... (cut at 4096 bytes)" {
 		t.Errorf("%+v %v", es, err)
+	}
+	for raw, want := range map[string]string{
+		`{"message":"a","n":1e400,"d":{"l":[12345678901234567890,0.25,-3]}}`: `a {"d":{"l":["12345678901234567890",0.25,-3]},"n":"1e400"}`,
+		`{"message":"ok"}} rest`:         `{"message":"ok"}} rest null`,
+		`{"message":"ok"} ] the rest`:    `{"message":"ok"} ] the rest null`,
+		`{"message":"ok"} {"message":1}`: `{"message":"ok"} {"message":1} null`,
+		`{"message":"ok"} ` + "\n":       `ok null`,
+	} {
+		m, fields := readMessage(raw)
+		b, err := json.Marshal(fields)
+		if err != nil || m+" "+string(b) != want {
+			t.Errorf("%q: %q %s %v", raw, m, b, err)
+		}
 	}
 	f.answer = ""
 	if es, err := f.reader(t).Query(t.Context(), Filter{From: now.Add(-time.Hour), To: now, Limit: 10}); err != nil || es == nil || len(es) != 0 {

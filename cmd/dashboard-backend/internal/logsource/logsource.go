@@ -59,6 +59,7 @@ type Entry struct {
 	Level     string         `json:"level"`
 	Message   string         `json:"message"`
 	Fields    map[string]any `json:"fields,omitempty"`
+	Size      int            `json:"-"` // of the line as it was read, in bytes
 }
 
 // Filter says which lines. From is included, To is not; with Before, lines at

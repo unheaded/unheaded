@@ -327,6 +327,41 @@ func TestALargeLateBatchIsReadWhole(t *testing.T) {
 	}
 }
 
+// A flood that is read in time is no loss; a batch that pushes lines out of
+// what one look reads is, also in the middle of a flood. Long lines end a look
+// before they fill the memory.
+func TestWhatIsLostIsSaidAndNothingElse(t *testing.T) {
+	s, t0 := &store{}, time.Now()
+	_, look := looks(s)
+	sent := 0
+	for i := range 120 { // 60 lines/s, 2 s a look
+		at := t0.Add(time.Duration(2*i) * time.Second)
+		for j := range 120 {
+			s.add(logsource.Entry{ID: fmt.Sprintf("%04d-%03d", i, j), Timestamp: at.Add(time.Duration(j-120) * time.Millisecond)})
+		}
+		got := strings.Fields(look(at))
+		if sent += len(got); slices.Contains(got, "skipped") || sent != 120*(i+1) {
+			t.Fatalf("look %d: %d sent of %d, %v", i, sent, 120*(i+1), slices.Contains(got, "skipped"))
+		}
+	}
+	at := t0.Add(240 * time.Second)
+	for j := range 6000 {
+		s.add(logsource.Entry{ID: fmt.Sprintf("late-%04d", j), Timestamp: at.Add(-20 * time.Second)})
+	}
+	if got := strings.Fields(look(at)); !slices.Contains(got, "skipped") {
+		t.Errorf("%d lines of a late batch of 6,000 and not a word", len(got))
+	}
+
+	s = &store{}
+	tl, _ := looks(s)
+	for i := range 5000 {
+		s.add(logsource.Entry{ID: fmt.Sprintf("%04d", i), Timestamp: t0, Size: 4096})
+	}
+	if res := tl.look(t.Context(), t0); len(res.lines) != 3000 || res.skipped {
+		t.Errorf("long lines: %d read, want 3 answers (12 MB); skipped on a first look: %v", len(res.lines), res.skipped)
+	}
+}
+
 // What was written while the store was away comes when it is back, though it
 // is older than the overlap by then, and not all of it at once (R2).
 func TestAGapLongerThanTheOverlapIsFilled(t *testing.T) {

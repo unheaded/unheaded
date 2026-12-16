@@ -12,6 +12,8 @@ const LogViewer = {
     // way (a proxy that buffers); the page then reloads the history instead.
     WATCHDOG_MS: 10000,
     RELOAD_MS: 10000,
+    RELOAD_MAX_MS: 320000, // a history that keeps failing: double up to this
+    LOAD_MS: 15000, // the dashboard gives the store 8 s
     RECONNECT_MS: 5000,
     MAX_ROWS: 1000,
 
@@ -40,6 +42,8 @@ const LogViewer = {
     live: ['connecting', ''], // the live view's status, and what was said
     past: '', // why the history did not load, '' when it did
     opened: false, // a live view of this filter has been open
+    loading: null, // {generation, done}: the history's load under way
+    anew: false, // once more after it
 
     init() {
         const el = id => document.getElementById(id);
@@ -70,6 +74,8 @@ const LogViewer = {
         this.entries = [];
         this.ids = new Set();
         this.past = '';
+        this.pause = this.RELOAD_MS;
+        this.anew = false;
         this.opened = false;
         while (this.output.firstChild) this.output.removeChild(this.output.firstChild);
         this.count();
@@ -105,9 +111,28 @@ const LogViewer = {
     /**
      * Load the history of the filter; when that fails, say so and try again.
      * Returns whether it makes sense to go on: not when logged out, not
-     * allowed, or without a log store.
+     * allowed, or without a log store. One load at a time; anew asks for
+     * another after one that began too early to have it all.
      */
-    async refresh() {
+    refresh(anew) {
+        const generation = this.generation;
+        if (this.loading && this.loading.generation === generation) {
+            this.anew = this.anew || Boolean(anew);
+            return this.loading.done;
+        }
+        const mine = { generation };
+        this.loading = mine;
+        mine.done = this.load().finally(() => {
+            if (this.loading !== mine) return;
+            this.loading = null;
+            if (!this.anew) return;
+            this.anew = false;
+            if (!this.past) this.refresh();
+        });
+        return mine.done;
+    },
+
+    async load() {
         const generation = this.generation;
         clearTimeout(this.later);
         const failed = said => {
@@ -115,14 +140,15 @@ const LogViewer = {
             this.past = said;
             this.say();
             clearTimeout(this.later);
-            if (!this.reload) this.later = setTimeout(() => this.refresh(), this.RELOAD_MS);
+            if (!this.reload) this.later = setTimeout(() => this.refresh(), this.pause);
+            this.pause = Math.min(2 * this.pause, this.RELOAD_MAX_MS);
             return true;
         };
         const ms = { '5m': 300000, '15m': 900000, '1h': 3600000, '24h': 86400000, '7d': 604800000 }[this.timeRange] || 900000;
         const from = new Date(Date.now() - ms).toISOString();
         let resp, body;
         try {
-            resp = await fetch('/api/v1/logs' + this.params({ limit: String(this.MAX_ROWS), from }));
+            resp = await fetch('/api/v1/logs' + this.params({ limit: String(this.MAX_ROWS), from }), { signal: AbortSignal.timeout(this.LOAD_MS) });
             body = await resp.json().catch(() => null);
         } catch {
             return failed('no answer from the dashboard');
@@ -136,6 +162,7 @@ const LogViewer = {
             return failed(said);
         }
         this.past = '';
+        this.pause = this.RELOAD_MS;
         this.say();
         for (const entry of body) this.insert(entry);
         this.shown();
@@ -161,7 +188,7 @@ const LogViewer = {
         es.onopen = mine(() => {
             clearTimeout(this.watchdog);
             this.status('streaming');
-            if (this.opened || this.past) this.refresh();
+            if (this.opened || this.past) this.refresh(true);
             this.opened = true;
         });
         es.onmessage = mine(event => {
@@ -175,7 +202,7 @@ const LogViewer = {
             try { said = JSON.parse(event.data).error || ''; } catch { /* as if it were over */ }
             if (said) { this.status('trouble', said); return; }
             this.status('streaming');
-            this.refresh();
+            this.refresh(true);
         }));
         es.addEventListener('busy', mine(() => this.reloading('busy')));
         es.addEventListener('skipped', mine(() => {
@@ -210,7 +237,6 @@ const LogViewer = {
 
     stop(status, said) {
         this.disconnect();
-        clearTimeout(this.later);
         this.status(status, said);
         return false;
     },
