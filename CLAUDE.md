@@ -156,12 +156,10 @@ Each service calls `discovery.Start(ctx, wc, name, port)` with its one Wotan cli
 
 ### Log Aggregation — "The Chronicler's Well"
 
-**Implementation:** `pkg/logagg/` package with ring buffer (10,000 entry default capacity).
-
-All services publish structured logs to Wotan topic `logs.<service>.<level>`. Log forwarding is handled by a `zerolog.Hook` that captures log events and pushes them to the aggregation ring buffer.
+Every program logs to the journal; Vector ships it to the log store, ClickHouse `unheaded_logs.logs`. The dashboard reads that store as its own read-only user (ADR-164, `cmd/dashboard-backend/internal/logsource`); admin and operator only. Services also publish to Wotan topic `logs.<service>.<level>` (`pkg/logagg/`, a `zerolog.Hook`); nothing reads those topics today. See `wiki/Log-Aggregation.md`.
 
 **Dashboard endpoints:**
-- `GET /api/v1/logs` — query/filter aggregated logs
+- `GET /api/v1/logs` — the newest lines of a filter
 - `SSE /ws/logs` — live tail via Server-Sent Events
 
 ---
@@ -771,7 +769,7 @@ Keep commit messages tight and technical. The git log is a working tool, not a m
 **S36 Four Pillars — COMPLETE:**
 - **Port Authority:** Doom Range migration (all services on 16666-26666)
 - **gRPC-First Transport:** `pkg/wotan-client` — gRPC stream with HTTP polling fallback (the `pkg/transport` `Connect()` cascade had no callers and was deleted 2026-10-26)
-- **Log Aggregation:** `pkg/logagg/` — ring buffer, zerolog hook, dashboard live tail
+- **Log Aggregation:** `pkg/logagg/` — zerolog hook to Wotan; the dashboard reads the log store (ADR-164)
 - **Service Discovery:** `pkg/discovery/` — four-layer discovery (Wotan/port-scan/convention/static)
 
 **Alpha Success Criteria:**

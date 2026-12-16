@@ -41,6 +41,7 @@ package main
 import (
 	"context"
 	"embed"
+	"errors"
 	"flag"
 	"fmt"
 	"io/fs"
@@ -54,6 +55,8 @@ import (
 	ebpfPkg "unheaded/cmd/dashboard-backend/internal/ebpf"
 	"unheaded/cmd/dashboard-backend/internal/events"
 	"unheaded/cmd/dashboard-backend/internal/health"
+	"unheaded/cmd/dashboard-backend/internal/logs"
+	"unheaded/cmd/dashboard-backend/internal/logsource"
 	"unheaded/cmd/dashboard-backend/internal/server"
 	"unheaded/cmd/dashboard-backend/internal/websocket"
 	"unheaded/pkg/cmdline"
@@ -279,6 +282,20 @@ func main() {
 		ingestorConfig := ebpfPkg.DefaultIngestorConfig()
 		config.EBPFIngestor = ebpfPkg.NewIngestor(ingestorConfig, wc, log)
 		log.Info().Str("grpc_addr", transportCfg.WotanGRPCAddr).Msg("eBPF event ingestor configured on the process's Wotan client")
+	}
+
+	// The log viewer's store (ADR-164). Without one the page says so; a
+	// setting that is wrong stops the start.
+	if config.LogSettings, err = logs.SettingsFromEnv(); err != nil {
+		log.Fatal().Err(err).Msg("log viewer settings")
+	}
+	switch src, err := logsource.FromEnv(); {
+	case errors.Is(err, logsource.ErrNotConfigured):
+		log.Warn().Msg("log viewer: no log store (" + logsource.EnvURL + " and " + logsource.EnvPassword + " are not both set)")
+	case err != nil:
+		log.Fatal().Err(err).Msg("log viewer")
+	default:
+		config.LogSource = src
 	}
 
 	// Create server
