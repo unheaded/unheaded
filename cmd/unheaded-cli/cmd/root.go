@@ -72,7 +72,7 @@ type Cluster struct {
 	Endpoint  string `yaml:"endpoint"`
 	WotanAddr string `yaml:"wotan_addr"`
 	Akira     string `yaml:"akira"`     // health consensus API (cmd/akira)
-	Dashboard string `yaml:"dashboard"` // log buffer API (dashboard-backend)
+	Dashboard string `yaml:"dashboard"` // log viewer API (dashboard-backend)
 	TLSCert   string `yaml:"tls_cert"`
 	TLSKey    string `yaml:"tls_key"`
 	TLSCA     string `yaml:"tls_ca"`

@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -38,6 +39,8 @@ func TestPersonaRelay(t *testing.T) {
 	// Something else in the router's file: another persona's name, a series
 	// it has no business with, a huge value, a NaN, a line of garbage.
 	bad := `unheaded_honeypot_connections_total{decoy="router"} 1
+unheaded_honeypot_counting_since_seconds{decoy="router"} 1.7e+09
+unheaded_honeypot_counting_since_seconds{decoy="web"} 5
 unheaded_honeypot_connections_total{decoy="web"} 99
 unheaded_honeypot_bait_read_total{decoy="router",bait="env"} 5
 unheaded_honeypot_bait_taken_total{decoy="router",bait="default-login"} NaN
@@ -59,7 +62,10 @@ garbage
 	for _, want := range []string{
 		`unheaded_honeypot_connections_total{decoy="web"} 3`,
 		`unheaded_honeypot_bait_read_total{bait="env",decoy="web"} 1`,
+		fmt.Sprintf("unheaded_honeypot_counting_since_seconds{decoy=\"web\"} %s\n", strconv.FormatFloat(processStart, 'g', -1, 64)), // what the persona itself wrote
 		`unheaded_honeypot_connections_total{decoy="router"} 1`,
+		`unheaded_honeypot_counting_since_seconds{decoy="router"} 1.7e+09`, // the persona's own, not the honeypot's
+		fmt.Sprintf("unheaded_honeypot_counting_since_seconds{decoy=\"ssh\"} %s\n", strconv.FormatFloat(processStart, 'g', -1, 64)),
 		`unheaded_honeypot_connections_total{decoy="ssh"} 0`,
 		`unheaded_honeypot_bait_taken_total{bait="root-login",decoy="bastion"} 0`,
 	} {
@@ -72,9 +78,9 @@ garbage
 			t.Errorf("%q re-exported", not)
 		}
 	}
-	// The web file's 13 lines all pass; the router's 6 bad ones do not.
-	if v := r.rejected.Value(); v != 6 {
-		t.Errorf("rejected %v, want 6", v)
+	// The web file's 13 lines all pass; the router's 7 bad ones do not.
+	if v := r.rejected.Value(); v != 7 {
+		t.Errorf("rejected %v, want 7", v)
 	}
 	if strings.Count(got, "# HELP unheaded_honeypot_connections_total ") != 1 {
 		t.Error("two HELP lines for one family")

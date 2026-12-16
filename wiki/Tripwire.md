@@ -92,6 +92,19 @@ Loaded on west since 2026-12-01 (`monitoring/prometheus/rules/tripwire.yml`, `de
 | CanaryKeyUsed | The canary key was presented to a service ([[Service-Auth]]) | page, mailed at once |
 | HoneypotDown, TrafficWatchStale | A sensor is quiet | ticket, digest |
 
+**After a monitoring gap.** A touch made while Prometheus scraped nothing pages when the scrapes are back, unless its count was lost (below): each counter is compared with its last reading, up to 7 days old. An old count does not page when it provably is one: the same value, from a process that started when it did before (`unheaded_honeypot_counting_since_seconds`, `unheaded_watch_counting_since_seconds`, a service's `process_start_time_seconds`). Without that proof it pages, so a page can still be false after a gap when a target's labels in `prometheus.yml` changed, when the sampler of the watch restarted in the gap, when the host was unreachable for over 7 days, or when it comes back more than 5 minutes after Prometheus lost its history. Compare the counters on the host with the decoys' journal before you act on it.
+
+Not paged, all rare:
+
+- a touch that was scraped once, just before Prometheus died or stalled for minutes, and so never evaluated or mailed;
+- a touch made in a gap whose count was lost because the process restarted before the next scrape;
+- a restart and the same count again, between two scrapes less than 5 minutes apart;
+- a canary's second use in a gap, at a service restarted since the first use, while that service runs a build from before 2026-12-16 (its counter did not exist until used).
+
+The decoys' journal on the host has each touch; a canary's use is in the service's audit line `auth.canary_used`. Until 2026-12-15 a gap, or one failed scrape, paged every decoy that had ever been touched.
+
+**Restarting the sensors:** the personas first, then `unheaded-honeypot`. The other way round, the missed scrape of the honeypot can page the personas' old counts once.
+
 What each asks of you: read the journal on the host it names. A touch from a known address is a person or a job to find; from an unknown one, treat the sender as compromised. A legitimate new flow becomes a profile or a window. The mail carries no attacker text.
 
 ## Decoy machines (ADR-154)

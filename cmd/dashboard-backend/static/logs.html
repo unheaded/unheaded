@@ -120,6 +120,7 @@
             color: var(--gold);
         }
 
+        .log-level-trace,
         .log-level-debug { color: var(--text-muted); }
         .log-level-info  { color: var(--text-primary); }
         .log-level-warn  { color: var(--status-degraded); }
@@ -132,6 +133,12 @@
 
         .log-msg {
             color: var(--text-primary);
+        }
+
+        .log-note {
+            color: var(--text-muted);
+            font-style: italic;
+            cursor: default;
         }
 
         .log-fields {
@@ -179,6 +186,11 @@
             background-color: var(--gold);
         }
 
+        .live-dot.connecting {
+            background-color: var(--text-muted);
+        }
+
+        .live-dot.error,
         .live-dot.disconnected {
             background-color: var(--status-unhealthy);
         }
@@ -190,6 +202,7 @@
 
         .log-status-streaming   { color: var(--status-healthy); }
         .log-status-connected   { color: var(--gold); }
+        .log-status-connecting  { color: var(--text-muted); }
         .log-status-disconnected { color: var(--status-unhealthy); }
         .log-status-error       { color: var(--status-unhealthy); }
 
@@ -239,7 +252,7 @@
             <div class="header-right">
                 <div class="connection-status">
                     <span class="live-dot disconnected" id="live-dot"></span>
-                    <span id="log-status" class="log-status-disconnected" style="font-size:0.8rem;">connecting...</span>
+                    <span id="log-status" class="log-status-disconnected" style="font-size:0.8rem;"></span>
                 </div>
             </div>
         </header>
@@ -251,12 +264,6 @@
                 <label>Service:</label>
                 <select id="log-service">
                     <option value="">All Services</option>
-                    <option value="wotan">wotan</option>
-                    <option value="timeguru">timeguru</option>
-                    <option value="dashboard-backend">dashboard-backend</option>
-                    <option value="kanban-app">kanban-app</option>
-                    <option value="trace-collector">trace-collector</option>
-                    <option value="unheaded-daemon">unheaded-daemon</option>
                 </select>
 
                 <label>Level:</label>
@@ -271,7 +278,7 @@
                 </select>
 
                 <label>Search:</label>
-                <input type="text" id="log-search" placeholder="full-text search...">
+                <input type="text" id="log-search" placeholder="search the message..." maxlength="200">
 
                 <label>Range:</label>
                 <select id="log-timerange">
@@ -279,7 +286,7 @@
                     <option value="15m" selected>Last 15m</option>
                     <option value="1h">Last 1h</option>
                     <option value="24h">Last 24h</option>
-                    <option value="">All Time</option>
+                    <option value="7d">Last 7d</option>
                 </select>
 
                 <div class="spacer"></div>
@@ -299,11 +306,11 @@
             <span class="status-label">Status:</span>
             <span id="log-status-text">
                 <span class="live-dot disconnected" id="live-dot-bar"></span>
-                <span id="log-status-bar" class="log-status-disconnected">connecting...</span>
+                <span id="log-status-bar" class="log-status-disconnected"></span>
             </span>
             <div class="spacer"></div>
             <span id="log-count">0 entries</span>
-            <span style="color:var(--text-muted);">Buffer: 10,000 lines</span>
+            <span style="color:var(--text-muted);">From the log store; a line can arrive up to 30 s late</span>
         </div>
     </div>
 

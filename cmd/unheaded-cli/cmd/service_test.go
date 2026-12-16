@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"unicode"
 
 	"unheaded/cmd/unheaded-cli/output"
 	"unheaded/pkg/logger"
@@ -76,7 +77,8 @@ func newKingdom(t *testing.T) (*kingdom, *Context, *bytes.Buffer) {
 	})
 	mux.HandleFunc("GET /api/v1/logs", func(w http.ResponseWriter, r *http.Request) {
 		k.logsQ = r.URL.RawQuery
-		json.NewEncoder(w).Encode([]map[string]any{{"timestamp": "2026-10-23T05:00:00Z", "service": "wotan", "level": "info", "message": "topic approved"}})
+		json.NewEncoder(w).Encode([]map[string]any{{"timestamp": "2026-10-23T05:00:00Z", "service": "wotan", "level": "info", "message": "topic approved"},
+			{"timestamp": "2026-10-23T05:00:01Z", "level": "info", "message": "\x1b]52;c;ZXZpbA==\x07\u009b2J one\n2026-10-23T05:00:02Z fatal a line of its own"}})
 	})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		k.mu.Lock()
@@ -273,5 +275,16 @@ func TestStatus_FailsWhenASourceIsDown(t *testing.T) {
 	cfg.Contexts["local"] = Cluster{Name: "local", Endpoint: "http://127.0.0.1:1", Akira: "http://127.0.0.1:1"}
 	if err := showStatus(testContext(cfg)); err == nil {
 		t.Fatal("status with nothing answering exited 0")
+	}
+}
+
+// A log line can hold anything; the terminal gets text, one line a line.
+func TestServiceLogsAreOneLineOfTextEach(t *testing.T) {
+	_, ctx, out := newKingdom(t)
+	if err := run(t, ctx, NewServiceCommand(), "logs", "wotan"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n"); len(got) != 2 || !strings.Contains(got[1], "one 2026-10-23T05:00:02Z fatal") || strings.ContainsFunc(strings.Join(got, ""), unicode.IsControl) {
+		t.Errorf("%q", got)
 	}
 }
