@@ -1124,6 +1124,13 @@ services:
       # file registers it.
       AUTH_BFF_FLOW: "${AUTH_BFF_FLOW:-}"
       AUTH_BFF_REDIRECT_URI: "${DASHBOARD_BFF_REDIRECT_URI:-}"
+      # The /verdicts page reads Tyrin, a host unit (ADR-163): it must listen on
+      # Docker's bridge address (TYRIN_LISTEN) and allow this caller
+      # (AUTH_ALLOW_CALLERS=dashboard-backend). Empty: the page says that
+      # Tyrin is not configured.
+      TYRIN_URL: "${DASHBOARD_TYRIN_URL:-}"   # https://tyrin:20003 (extra_hosts below)
+      TYRIN_TIMEOUT: "${DASHBOARD_TYRIN_TIMEOUT:-}"
+      TYRIN_PAGE_URL: "${DASHBOARD_TYRIN_PAGE_URL:-}"   # where a browser finds it, if not on this host's port 20003
       # The log viewer reads the log store (ADR-164) as a user that can read
       # that one table (config/clickhouse/dashboard-logs-user.sh). Without the
       # password the page says that no log store is configured. Plain HTTP on
@@ -1174,6 +1181,8 @@ services:
       - "${UNHEADED_GATEWAY_BIND:-172.17.0.1}:20000:20000"   # VictoriaMetrics scrape; see victoria
       - "${UNHEADED_OVERLAY_BIND:-127.0.0.3}:20000:20000"   # Prometheus scrape; see victoria
       - "${UNHEADED_LAN_BIND:-127.0.0.4}:20000:20000"
+    extra_hosts:
+      - "tyrin:host-gateway"   # the name in Tyrin's certificate, at the host
     networks:
       - data
       - observe
