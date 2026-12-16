@@ -20,6 +20,26 @@ h.run({
     check('ops over SLO counts only ops with samples', /\/ 2$/.test(tile('Ops over SLO')), true);
     check('hero is the worst op with samples', /tcp_connect/.test(html('latency-hero')), true);
 
+    // Each operation in its own panel, and an empty one says why.
+    latency = {
+      percentiles: { tcp_send: win(50, 1, 2), tcp_recv: win(40, 3, 4), tcp_connect: win(0, 0, 0), tcp_accept: win(0, 0, 0) },
+      stats: { total_samples: { tcp_send: 900, tcp_recv: 800, tcp_connect: 7 } }, dropped_per_second: { tcp_send: 12.3, tcp_recv: 0, tcp_connect: 1 },
+      measured: { tcp_send: 1, tcp_recv: 1, tcp_connect: 1, tcp_accept: 1 },
+    };
+    intervals.refreshLatency[0](); await settle();
+    check('send has its own numbers', /P50: 1\.00ms.*P99: 2\.00ms/.test(html('percentiles-send')), true);
+    check('recv has its own numbers', /P50: 3\.00ms.*P99: 4\.00ms/.test(html('percentiles-recv')), true);
+    check('what was not counted is said', /13\/s not counted/.test(html('percentiles-send')), true);
+    check('and only where it was', /not counted/.test(html('percentiles-recv')), false);
+    check('a quiet operation', text('percentiles-connect'), 'no tcp_connect measured in the last 60 s; 1/s not counted');
+    check('one never seen', text('percentiles-accept'), 'no tcp_accept measured since the dashboard started');
+    latency.measured.tcp_accept = 0;
+    latency.lost_per_second = { any: 0.2 };
+    intervals.refreshLatency[0](); await settle();
+    check('one this host cannot measure', text('percentiles-accept'), 'tcp_accept is not measured on this host');
+    check('what the probe lost is said at each', /1\/s lost, of any operation/.test(html('percentiles-recv')), true);
+    check('at an empty one too', text('percentiles-connect'), 'no tcp_connect measured in the last 60 s; 1/s not counted; 1/s lost, of any operation');
+
     latency = { percentiles: { tcp_send: win(0, 0, 0), tcp_recv: win(0, 0, 0) }, combined: [] };
     intervals.refreshLatency[0](); await settle();
     check('no samples anywhere says so', /No latency data yet/.test(html('latency-hero')), true); // was "0.00 ms"
@@ -30,6 +50,7 @@ h.run({
     intervals.refreshLatency[0](); await settle();
     check('health-check samples are not called 60s', /Samples \(recent checks\)/.test(html('latency-summary-grid')), true); // was "Samples (60s)"
     check('source is named', text('latency-fresh'), 'source: service health checks (no eBPF ingestor)'); // was "--"
+    check('a panel without a probe', text('percentiles-send'), 'not measured: no eBPF events reach this dashboard');
     check('hero is the health check op', /http_health_architect/.test(html('latency-hero')), true);
   }
 });

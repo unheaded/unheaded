@@ -41,6 +41,16 @@ type meter struct {
 	gauges  map[string]bool
 }
 
+// sinceName is since when a decoy's counters count. They start at 0 with the
+// process, so the alerts can tell an old count after a monitoring gap from
+// the same count reached again (monitoring/prometheus/rules/tripwire.yml).
+const (
+	sinceName = "unheaded_honeypot_counting_since_seconds"
+	helpSince = "When the process that counts this decoy's connections started, unix seconds."
+)
+
+var processStart = float64(time.Now().Unix())
+
 func newMeter(decoys []Decoy) *meter {
 	m := &meter{reg: metrics.NewRegistry(), conns: map[string]*metrics.Counter{}, bytes: map[string]*metrics.Counter{},
 		auth: map[string]map[string]*metrics.Counter{}, refused: map[string]*metrics.Counter{}, gauges: map[string]bool{}}
@@ -52,6 +62,7 @@ func newMeter(decoys []Decoy) *meter {
 		m.conns[d.Name] = metrics.NewCounter("unheaded_honeypot_connections_total", helpConns, metrics.Labels{"decoy": d.Name})
 		m.bytes[d.Name] = metrics.NewCounter("unheaded_honeypot_bytes_total", "Bytes a decoy read.", metrics.Labels{"decoy": d.Name})
 		m.reg.MustRegister(m.conns[d.Name])
+		m.reg.MustRegister(metrics.NewFuncGauge(sinceName, helpSince, metrics.Labels{"decoy": d.Name}, func() float64 { return processStart }))
 		m.reg.MustRegister(m.bytes[d.Name])
 		if d.Kind != kindSSH {
 			continue

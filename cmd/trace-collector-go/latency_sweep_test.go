@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"os"
 	"testing"
-	"time"
 
 	ciliumebpf "github.com/cilium/ebpf"
 )
@@ -76,29 +75,18 @@ func latencyEntries(n, keySize int, samples uint64) (keys, values [][]byte) {
 	return keys, values
 }
 
-// newTestSweeper returns a sweeper over m that collects what it publishes.
-func newTestSweeper(m batchedMap) (*latencySweeper, *[][]byte) {
-	var published [][]byte
-	s := newLatencySweeper(m, func(p []byte) { published = append(published, p) })
-	s.now = func() time.Time { return time.Unix(1_700_000_000, 0) }
-	return s, &published
-}
-
 // One sweep of a 10,000 entry map is three batch reads, not 20,000 system
 // calls: the old sweep made two bpf() calls per entry, every 200 ms (FND-044).
 func TestSweepBatches(t *testing.T) {
 	keys, values := latencyEntries(10_000, LatencyTraceKeySize, 1)
 	m := &fakeBatchedMap{keys: keys, values: values, batchSize: latencySweepBatch}
-	s, published := newTestSweeper(m)
+	s := newLatencySweeper(m)
 
 	if err := s.sweep(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if m.batchCalls != 3 || m.walkCalls != 0 {
 		t.Fatalf("batch calls = %d, walks = %d; want 3 and 0", m.batchCalls, m.walkCalls)
-	}
-	if len(*published) != 10_000 {
-		t.Fatalf("published %d entries, want 10000", len(*published))
 	}
 }
 
@@ -108,7 +96,7 @@ func TestSweepFallsBackWhenBatchUnsupported(t *testing.T) {
 	keys, values := latencyEntries(50, LatencyTraceKeySize, 1)
 	m := &fakeBatchedMap{keys: keys, values: values, batchSize: latencySweepBatch,
 		batchErr: fmt.Errorf("map batch lookup: %w", ciliumebpf.ErrNotSupported)}
-	s, published := newTestSweeper(m)
+	s := newLatencySweeper(m)
 	warned := 0
 	s.w.onFallback = func(error) { warned++ }
 
@@ -126,9 +114,6 @@ func TestSweepFallsBackWhenBatchUnsupported(t *testing.T) {
 	if warned != 1 {
 		t.Fatalf("fallback logged %d times, want once", warned)
 	}
-	if len(*published) != 50 {
-		t.Fatalf("published %d entries, want 50 (the first sweep; later ones saw nothing new)", len(*published))
-	}
 }
 
 // West's state before the fix: an object with a 40-byte key under a binary
@@ -137,7 +122,7 @@ func TestSweepFallsBackWhenBatchUnsupported(t *testing.T) {
 func TestSweepCountsDecodeErrors(t *testing.T) {
 	keys, values := latencyEntries(7, 40, 1)
 	m := &fakeBatchedMap{keys: keys, values: values, batchSize: latencySweepBatch}
-	s, published := newTestSweeper(m)
+	s := newLatencySweeper(m)
 	before := latencyDecodeErrors.Value()
 
 	if err := s.sweep(context.Background()); err != nil {
@@ -146,62 +131,28 @@ func TestSweepCountsDecodeErrors(t *testing.T) {
 	if got := latencyDecodeErrors.Value() - before; got != 7 {
 		t.Fatalf("trace_collector_latency_decode_errors_total rose by %v, want 7", got)
 	}
-	if len(*published) != 0 {
-		t.Fatalf("published %d entries that did not decode", len(*published))
-	}
 
 	// A short value is a decode error too.
 	keys, values = latencyEntries(2, LatencyTraceKeySize, 1)
 	values[1] = values[1][:32]
 	m = &fakeBatchedMap{keys: keys, values: values, batchSize: latencySweepBatch}
-	s, published = newTestSweeper(m)
+	s = newLatencySweeper(m)
 	before = latencyDecodeErrors.Value()
 	if err := s.sweep(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if got := latencyDecodeErrors.Value() - before; got != 1 || len(*published) != 1 {
-		t.Fatalf("short value: decode errors +%v, published %d; want +1 and 1", got, len(*published))
+	if got := latencyDecodeErrors.Value() - before; got != 1 {
+		t.Fatalf("short value: decode errors +%v, want +1", got)
 	}
 }
 
 // A sweep that failed part way did not see every entry, so it must not
 // forget the ones it missed: they would all look new on the next sweep.
-func TestSweepPartialErrorKeepsTracker(t *testing.T) {
-	keys, values := latencyEntries(10_000, LatencyTraceKeySize, 1)
-	m := &fakeBatchedMap{keys: keys, values: values, batchSize: latencySweepBatch}
-	s, published := newTestSweeper(m)
-	if err := s.sweep(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	*published = nil
-	gaugeBefore := latencyMapEntries.Value()
-
-	m.batchCalls, m.failAtCall = 0, 2 // the second batch of the next sweep fails
-	err := s.sweep(context.Background())
-	if !errors.Is(err, errMidSweep) {
-		t.Fatalf("err = %v, want the mid-sweep error", err)
-	}
-	if got := len(s.rtts.seen); got != 10_000 {
-		t.Fatalf("tracker holds %d entries after a partial sweep, want all 10000", got)
-	}
-	if latencyMapEntries.Value() != gaugeBefore {
-		t.Fatalf("entries gauge moved to %v on a partial sweep", latencyMapEntries.Value())
-	}
-
-	m.failAtCall = 0
-	if err := s.sweep(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if len(*published) != 0 {
-		t.Fatalf("published %d entries after a partial sweep with no new samples, want 0", len(*published))
-	}
-}
-
 // A cancelled sweep is a partial sweep.
 func TestSweepStopsOnCancel(t *testing.T) {
 	keys, values := latencyEntries(10_000, LatencyTraceKeySize, 1)
 	m := &fakeBatchedMap{keys: keys, values: values, batchSize: latencySweepBatch}
-	s, _ := newTestSweeper(m)
+	s := newLatencySweeper(m)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if err := s.sweep(ctx); !errors.Is(err, context.Canceled) {
@@ -215,53 +166,15 @@ func TestSweepStopsOnCancel(t *testing.T) {
 // Only entries with a new sample since the last sweep go out: re-sending
 // every thread's latest RTT each sweep weighted the dashboard's percentiles
 // by threads x sweeps.
-func TestSweepPublishesOnlyFresh(t *testing.T) {
-	keys, values := latencyEntries(4, LatencyTraceKeySize, 1)
-	m := &fakeBatchedMap{keys: keys, values: values, batchSize: latencySweepBatch}
-	s, published := newTestSweeper(m)
-
-	if err := s.sweep(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if len(*published) != 4 {
-		t.Fatalf("first sweep published %d, want 4", len(*published))
-	}
-	*published = nil
-	if err := s.sweep(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if len(*published) != 0 {
-		t.Fatalf("unchanged sweep published %d, want 0", len(*published))
-	}
-
-	// One thread takes a new sample.
-	e := LatencyEntry{RTTNS: 9000, MinRTTNS: 1000, MaxRTTNS: 9000, Samples: 2, LastUpdateNS: ktimeNow()} // the probe stamps every sample
-	v := e.Encode()
-	m.values[2] = v[:]
-	if err := s.sweep(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if len(*published) != 1 {
-		t.Fatalf("published %d after one new sample, want 1", len(*published))
-	}
-	want := `{"latency_ns":9000,"max_rtt_ns":9000,"min_rtt_ns":1000,"operation":"tcp_send","pid":1000,"samples":2,"tid":3,"timestamp_ns":1700000000000000000,"trace_id":{"high":0,"low":0}}`
-	if got := string((*published)[0]); got != want {
-		t.Fatalf("payload\n got %s\nwant %s", got, want)
-	}
-}
-
 func TestSweepSetsEntriesGauge(t *testing.T) {
 	keys, values := latencyEntries(321, LatencyTraceKeySize, 0) // no samples: nothing is published
 	m := &fakeBatchedMap{keys: keys, values: values, batchSize: 100}
-	s, published := newTestSweeper(m)
+	s := newLatencySweeper(m)
 	if err := s.sweep(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if got := latencyMapEntries.Value(); got != 321 {
 		t.Fatalf("trace_collector_latency_map_entries = %v, want 321", got)
-	}
-	if len(*published) != 0 {
-		t.Fatalf("published %d entries with no samples", len(*published))
 	}
 }
 
@@ -289,26 +202,16 @@ func TestSweepRealLRUMap(t *testing.T) {
 		}
 	}
 
-	seen := map[string]bool{}
-	s := newLatencySweeper(newEBPFLatencyMap(km), func([]byte) {})
+	s := newLatencySweeper(newEBPFLatencyMap(km))
 	s.w.onFallback = func(err error) { t.Fatalf("this kernel refused the batch read: %v", err) }
-	tids := 0
-	s.publish = func(p []byte) { seen[string(p)] = true; tids++ }
+	before := latencyDecodeErrors.Value()
 	if err := s.sweep(context.Background()); err != nil {
 		t.Fatal(err)
-	}
-	if tids != n || len(seen) != n {
-		t.Fatalf("read %d entries (%d distinct) from the kernel map, want %d", tids, len(seen), n)
 	}
 	if got := latencyMapEntries.Value(); got != n {
 		t.Fatalf("entries gauge = %v, want %d", got, n)
 	}
-	// A second sweep reads the same entries and publishes none.
-	tids = 0
-	if err := s.sweep(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if tids != 0 {
-		t.Fatalf("second sweep published %d entries, want 0", tids)
+	if got := latencyDecodeErrors.Value() - before; got != 0 {
+		t.Fatalf("%v entries of the kernel's map are not the size this binary reads", got)
 	}
 }

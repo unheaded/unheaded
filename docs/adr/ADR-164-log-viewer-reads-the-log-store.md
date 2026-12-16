@@ -4,7 +4,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 -->
 # ADR-164: The log viewer reads the log store, and its live tail says what it is doing
 
-**Status:** Proposed. Stevie's queued fix of 2026-12-11 (ADR and battle plan asked for); plan `docs/battle-plans/S-LOG-VIEWER-battle-plan.md`; nothing is built.
+**Status:** Accepted 2026-12-15 (Stevie: go, on the recommendations, G1 A, G2 A, G3 A, G4 B). Built under `docs/battle-plans/S-LOG-VIEWER-battle-plan.md`, merged (`51b37b129`) and live on west 2026-12-16; see "Built".
 **Date:** 2026-12-11
 **Grounded on:** `develop` at `d1a069be`; a logged-in probe of the live dashboard on west, 2026-12-11 17:22Z (`~/.local/state/unheaded/loose-ends/logs-probe.sh`).
 **Related:** ADR-147 decision 5 and ADR-151 (the log store, a setting), ADR-114 (logins), ADR-092 (log shipping).
@@ -67,3 +67,18 @@ Copyright (c) 2024-2026 Stevie Bellis.
 ## Depends on, unblocks
 
 Depends on nothing open. If ADR-151 moves the store to Postgres, the second implementation of `logsource` follows that plan.
+
+## Built (S-LOG-VIEWER, 2026-12-15 and 16)
+
+As proposed, with these differences, most of them from two reviews (22 findings, none high):
+
+- **Lines come late and out of order** (Vector sends a batch every 30 s, each host its own), so a cursor would lose some. Each look reads the last 90 s again, page by page (by time and ID, 5,000 lines or about 12 MB at most), and sends what it has not sent. After a stretch without the store it goes back to where it stopped.
+- **A stream ends after 5 minutes** and the page opens another: the login is checked when it opens. The page loads the history again each time, so a gap is filled.
+- **At most 32 live views, 8 a person.** The refusal is an event (`busy`): EventSource cannot read the body of an error.
+- **The level is the program's own** where the line says it: the journal calls everything on a container's stderr `err`.
+- **The search looks at the line as the page shows it**, without colours and with a JSON message decoded.
+- **The status line has two parts:** how the live view is, and whether the history loaded.
+
+**Live on west, 2026-12-16 17:18Z:** an operator read 1,000 lines in order, each once; a search over 7 days took 0.13 s; the stream stayed open for the 36 s of the probe (it was cut at 30 s before) with its first byte after 3 ms. An observer got 403 from all three endpoints.
+
+**Limits:** the store holds west's journal alone. East's shipping is prepared and not installed (`wiki/Log-Aggregation.md`, "East shipping").

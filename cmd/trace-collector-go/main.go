@@ -689,8 +689,13 @@ func runUnifiedMode(ctx context.Context, healthSrv *transport.HealthServer, tran
 	}
 
 	// Latency probe: use direct cilium/ebpf loader for proper multi-kprobe support.
-	// The standard loader only attaches one kprobe; we need all 6 (3 enter + 3 exit).
+	// The standard loader only attaches one kprobe; we need every one of kprobeAttachments.
 	var directLatencyMap *ciliumebpf.Map
+	var latencyLoader *LatencyKprobeLoader
+	latencyPerSec, err := latencyEventsPerSecFromEnv()
+	if err != nil {
+		log.Fatal().Err(err).Msg("latency events")
+	}
 	if *enableLatencyProbe {
 		progPath := fmt.Sprintf("%s/latency-probe", elfBase)
 		kl, lmap, err := LoadLatencyKprobes(progPath, *allowUntrustedObjs)
@@ -701,7 +706,7 @@ func runUnifiedMode(ctx context.Context, healthSrv *transport.HealthServer, tran
 			log.Error().Err(err).Str("path", progPath).Msg("failed to load latency kprobes via cilium/ebpf; latency_probe NOT loaded")
 		} else {
 			defer kl.Close()
-			directLatencyMap = lmap
+			directLatencyMap, latencyLoader = lmap, kl
 			// The probe's own counters (LATENCY_STATS), read at scrape time.
 			if sm := kl.StatsMap(); sm == nil {
 				log.Warn().Msg("the latency-probe object has no LATENCY_STATS map; its counters are not exported")
@@ -711,7 +716,7 @@ func runUnifiedMode(ctx context.Context, healthSrv *transport.HealthServer, tran
 			programs[2].Loaded = true
 			// Already attached by LoadLatencyKprobes
 			programsLoaded.WithLabelValues("latency_probe").Set(1)
-			log.Info().Msg("latency_probe loaded via cilium/ebpf (all kprobes attached)")
+			log.Info().Int("attached", len(kl.links)).Int("of", len(kprobeAttachments)).Msg("latency_probe loaded via cilium/ebpf")
 		}
 	}
 
@@ -802,48 +807,29 @@ func runUnifiedMode(ctx context.Context, healthSrv *transport.HealthServer, tran
 		log.Info().Dur("interval", *statsInterval).Msg("FLOW_STATS publishing on traces.stats")
 	}
 
-	// Start LatencyReader (latency_probe kprobe maps)
-	if *enableLatencyProbe && programs[2].Loaded {
-		if directLatencyMap != nil {
-			// One batched pass over LATENCY_MAP per interval (latency_sweep.go).
-			sweeper := newLatencySweeper(newEBPFLatencyMap(directLatencyMap), func(payload []byte) {
-				publisher.PublishLatencyEvent(payload)
-			})
-			go func() {
-				ticker := time.NewTicker(*latencySweepEvery)
-				defer ticker.Stop()
-				for {
-					select {
-					case <-ctx.Done():
-						return
-					case <-ticker.C:
-						if err := sweeper.sweep(ctx); err != nil && ctx.Err() == nil {
-							log.Warn().Err(err).Msg("latency sweep did not finish; the next one starts over")
-						}
+	// Latency by operation, from the probe's ring.
+	if err := readLatencyEvents(ctx, latencyLoader, latencyPerSec, func(payload []byte) { publisher.PublishLatencyEvent(payload) }); err != nil {
+		log.Warn().Err(err).Msg("no latency reaches the dashboard")
+	} else {
+		log.Info().Int("events_per_second", latencyPerSec).Dur("window", latencyWindow).Msg("latency events: reading the probe's ring")
+	}
+	// LATENCY_MAP is only counted (latency_sweep.go).
+	if directLatencyMap != nil {
+		sweeper := newLatencySweeper(newEBPFLatencyMap(directLatencyMap))
+		go func() {
+			ticker := time.NewTicker(*latencySweepEvery)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if err := sweeper.sweep(ctx); err != nil && ctx.Err() == nil {
+						log.Warn().Err(err).Msg("latency sweep did not finish; the next one starts over")
 					}
 				}
-			}()
-			log.Info().Dur("interval", *latencySweepEvery).Int("batch", latencySweepBatch).Msg("latency sweep started")
-		} else {
-			// Fallback: use standard loader's map reader
-			latencyConfig := DefaultLatencyReaderConfig()
-			latencyReader := NewLatencyReader(loader, nil, latencyConfig) // published below via TracePublisher
-
-			go latencyReader.Run(ctx)
-
-			go func() {
-				for sample := range latencyReader.Samples() {
-					payload, err := json.Marshal(sample)
-					if err != nil {
-						log.Error().Err(err).Msg("failed to marshal latency sample")
-						continue
-					}
-					publisher.PublishLatencyEvent(payload)
-				}
-			}()
-
-			log.Info().Msg("latency reader started for latency_probe (fallback)")
-		}
+			}
+		}()
 	}
 	// Start correlator GC
 	go correlator.RunGC(ctx)

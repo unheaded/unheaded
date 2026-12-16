@@ -11,17 +11,34 @@ groups:
   - name: tripwire
     interval: 15s
     rules:
-      # Each rule's second branch catches a series born above zero (a count
-      # made before the first scrape, or a labelled counter that exists only
-      # once used). It counts only once Prometheus has scraped for 5 minutes
-      # (count(up offset 5m) > 0): after a restart, Prometheus saw every old
-      # counter as new and paged (2026-12-04 21:46Z, after the 26.04 upgrade,
-      # the drill's counters). The cost: a first-ever use within 5 minutes of
-      # a Prometheus restart is not paged; every later one is (increase).
+      # Each rule has three branches:
+      #   1. The counter rose between two scrapes.
+      #   2. It is above 0 and not what it was when last scraped, up to 7 days
+      #      ago: it moved while nothing was scraped.
+      #   3. It is above 0 and was not there 2 minutes ago: a count made before
+      #      the first scrape, or again after a restart. Not when it is
+      #      provably an old count back from a gap: the same value, from a
+      #      process that started when it did at the last reading, whose start
+      #      time was not scraped 2 minutes ago either. Without that proof it
+      #      pages. (2026-12-15: 9 minutes without scrapes, then one failed
+      #      scrape, paged every decoy ever touched.) And not in the first 5
+      #      minutes of a Prometheus without its history (2026-12-04 21:46Z).
+      # Not caught (wiki/Tripwire.md): a touch that was scraped but not
+      # evaluated and mailed before everything here stalled; one whose count
+      # was lost to a restart before any scrape; a restart and the same count
+      # again between two scrapes less than 5 minutes apart; a first use in
+      # those first 5 minutes.
       - alert: HoneypotTouched
         expr: |
           increase(unheaded_honeypot_connections_total[2m]) > 0
-            or ((unheaded_honeypot_connections_total > 0 unless unheaded_honeypot_connections_total offset 2m) and on() (count(up offset 5m) > 0))
+            or (unheaded_honeypot_connections_total != last_over_time(unheaded_honeypot_connections_total[7d] offset 2m)) > 0
+            or (
+              (unheaded_honeypot_connections_total > 0 unless unheaded_honeypot_connections_total offset 2m)
+              unless (
+                unheaded_honeypot_connections_total == last_over_time(unheaded_honeypot_connections_total[7d] offset 2m)
+                and on(job, instance, decoy) ((unheaded_honeypot_counting_since_seconds == last_over_time(unheaded_honeypot_counting_since_seconds[7d] offset 2m)) > 0 unless unheaded_honeypot_counting_since_seconds offset 2m)
+              )
+            ) and on() (count(last_over_time(up[7d] offset 5m)) > 0)
         labels:
           severity: critical
           urgency: none
@@ -33,7 +50,14 @@ groups:
       - alert: HoneypotCredentialTried
         expr: |
           increase(unheaded_honeypot_auth_attempts_total[2m]) > 0
-            or ((unheaded_honeypot_auth_attempts_total > 0 unless unheaded_honeypot_auth_attempts_total offset 2m) and on() (count(up offset 5m) > 0))
+            or (unheaded_honeypot_auth_attempts_total != last_over_time(unheaded_honeypot_auth_attempts_total[7d] offset 2m)) > 0
+            or (
+              (unheaded_honeypot_auth_attempts_total > 0 unless unheaded_honeypot_auth_attempts_total offset 2m)
+              unless (
+                unheaded_honeypot_auth_attempts_total == last_over_time(unheaded_honeypot_auth_attempts_total[7d] offset 2m)
+                and on(job, instance, decoy) ((unheaded_honeypot_counting_since_seconds == last_over_time(unheaded_honeypot_counting_since_seconds[7d] offset 2m)) > 0 unless unheaded_honeypot_counting_since_seconds offset 2m)
+              )
+            ) and on() (count(last_over_time(up[7d] offset 5m)) > 0)
         labels:
           severity: critical
           urgency: none
@@ -46,9 +70,14 @@ groups:
         expr: |
           (
             increase(unheaded_watch_packets_total{class=~"unexpected_in|unexpected_out|probe_in"}[2m]) > 0
-              or ((unheaded_watch_packets_total{class=~"unexpected_in|unexpected_out|probe_in"} > 0
-                    unless unheaded_watch_packets_total{class=~"unexpected_in|unexpected_out|probe_in"} offset 2m)
-                  and on() (count(up offset 5m) > 0))
+              or (unheaded_watch_packets_total{class=~"unexpected_in|unexpected_out|probe_in"} != last_over_time(unheaded_watch_packets_total{class=~"unexpected_in|unexpected_out|probe_in"}[7d] offset 2m)) > 0
+              or (
+                (unheaded_watch_packets_total{class=~"unexpected_in|unexpected_out|probe_in"} > 0 unless unheaded_watch_packets_total{class=~"unexpected_in|unexpected_out|probe_in"} offset 2m)
+                unless (
+                  unheaded_watch_packets_total{class=~"unexpected_in|unexpected_out|probe_in"} == last_over_time(unheaded_watch_packets_total{class=~"unexpected_in|unexpected_out|probe_in"}[7d] offset 2m)
+                  and on(job, instance) ((unheaded_watch_counting_since_seconds == last_over_time(unheaded_watch_counting_since_seconds[7d] offset 2m)) > 0 unless unheaded_watch_counting_since_seconds offset 2m)
+                )
+              ) and on() (count(last_over_time(up[7d] offset 5m)) > 0)
           )
           and on(host) unheaded_watch_mode{mode="alert"} == 1
         labels:

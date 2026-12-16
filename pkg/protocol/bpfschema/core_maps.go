@@ -642,6 +642,21 @@ const ComplianceAuditRecordSize = 64
 
 // === latency-probe (DP-408) ===
 
+// LatencyEvent mirrors ebpf/common/src/lib.rs LatencyEvent: one measured call,
+// as latency-probe puts it on its LATENCY_EVENTS ring.
+type LatencyEvent struct {
+	TimestampNs uint64    // bpf_ktime_get_ns.
+	TraceID     [2]uint64 // High, then low; zero when the socket has none.
+	PID         uint32
+	TID         uint32
+	LatencyNs   uint64
+	Operation   uint8 // 0 send, 1 recv, 2 connect, 3 accept.
+	_           [7]byte
+}
+
+// LatencyEventSize is the exact wire size.
+const LatencyEventSize = 48
+
 // LatencyTraceKey mirrors ebpf/latency-probe/src/common.rs LatencyTraceKey:
 // one thread's samples under one socket trace id.
 type LatencyTraceKey struct {

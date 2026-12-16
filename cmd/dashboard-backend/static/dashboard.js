@@ -1255,10 +1255,15 @@
             if (!canvas) return;
             var card = canvas.closest ? canvas.closest('.latency-chart-card') : null;
             var op = ops[opName];
-            if (!op) { if (card) card.style.borderLeft = ''; drawEmpty(canvas, opName); return; }
+            var pEl = document.getElementById('percentiles-' + mapping[opName].split('-').pop());
+            if (!op) {
+                if (card) card.style.borderLeft = '';
+                drawEmpty(canvas);
+                if (pEl) pEl.textContent = noLatencyText(opName, data);
+                return;
+            }
             if (card) card.style.borderLeft = '3px solid ' + latColor(opName, op.p99 || 0);
             drawBarChart(canvas, op);
-            var pEl = document.getElementById('percentiles-' + mapping[opName].split('-').pop());
             if (pEl) {
                 var u = op.unit || 'ms';
                 var lowN = (op.sample_count || 0) < 30;
@@ -1266,7 +1271,8 @@
                     '<span class="badge p50">P50: ' + (op.p50 || 0).toFixed(2) + u + '</span>' +
                     '<span class="badge p90">P90: ' + (op.p90 || 0).toFixed(2) + u + '</span>' +
                     '<span class="badge p99">P99: ' + (op.p99 || 0).toFixed(2) + u + '</span>' +
-                    '<span class="badge n' + (lowN ? ' dim' : '') + '">n=' + formatNumber(op.sample_count || 0) + '</span>';
+                    '<span class="badge n' + (lowN ? ' dim' : '') + '">n=' + formatNumber(op.sample_count || 0) + '</span>' +
+                    notCounted(opName, data).map(function(b) { return '<span class="badge dim" title="' + b[1] + '">' + b[0] + '</span>'; }).join('');
             }
         });
     }
@@ -1318,12 +1324,31 @@
         }
     }
 
-    function drawEmpty(canvas, label) {
+    // Measured calls a second that are not in the numbers, as [text, why].
+    // What the probe lost has no operation: it stands at every one.
+    function notCounted(op, data) {
+        var out = [];
+        var dropped = (data.dropped_per_second || {})[op] || 0, lost = (data.lost_per_second || {}).any || 0;
+        if (dropped > 0) out.push([formatNumber(Math.ceil(dropped)) + '/s not counted', 'more than the trace collector adds up: TRACE_LATENCY_EVENTS_PER_SEC, or the groups of one window']);
+        if (lost > 0) out.push([formatNumber(Math.ceil(lost)) + '/s lost, of any operation', 'the probe could not hand them to the trace collector: its ring was full']);
+        return out;
+    }
+
+    // Why a panel is empty: the host cannot measure it, no call was measured
+    // just now or yet, or there is no probe at all. Not "there was none": the
+    // collector may be stopped, or past its cap. Never an error: a quiet host
+    // accepts and connects little.
+    function noLatencyText(op, data) {
+        if (data.source) return 'not measured: no eBPF events reach this dashboard';
+        if ((data.measured || {})[op] === 0) return op + ' is not measured on this host';
+        var totals = (data.stats && data.stats.total_samples) || {};
+        return ['no ' + op + ' measured ' + (totals[op] > 0 ? 'in the last 60 s' : 'since the dashboard started')]
+            .concat(notCounted(op, data).map(function(b) { return b[0]; })).join('; ');
+    }
+
+    function drawEmpty(canvas) {
         var _c = fitCanvas(canvas);
-        var ctx = _c.ctx;
-        ctx.clearRect(0, 0, _c.w, _c.h);
-        ctx.fillStyle = '#6c757d'; ctx.font = '12px -apple-system, sans-serif';
-        ctx.textAlign = 'center'; ctx.fillText('No data for ' + label, _c.w / 2, _c.h / 2);
+        _c.ctx.clearRect(0, 0, _c.w, _c.h);
     }
 
     // Accumulate a per-op p99 series (runs every poll, tab open or not).

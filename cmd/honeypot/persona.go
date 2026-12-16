@@ -248,6 +248,7 @@ func personaSeries(p Persona) []seriesSpec {
 func newPMeter(p Persona) *pmeter {
 	m := &pmeter{reg: metrics.NewRegistry(), refused: map[string]*metrics.Counter{}, auth: map[string]*metrics.Counter{},
 		taken: map[string]*metrics.Counter{}, read: map[string]*metrics.Counter{}}
+	m.reg.MustRegister(metrics.NewFuncGauge(sinceName, helpSince, metrics.Labels{"decoy": p.Name}, func() float64 { return processStart }))
 	for _, sp := range personaSeries(p) {
 		c := metrics.NewCounter(sp.name, sp.help, sp.labels)
 		m.reg.MustRegister(c)

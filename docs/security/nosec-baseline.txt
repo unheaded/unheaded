@@ -82,7 +82,7 @@ cmd/trace-collector-go/correlator.go 2
 cmd/trace-collector-go/enrichment.go 1
 cmd/trace-collector-go/ktime.go 1
 cmd/trace-collector-go/latency_kprobe.go 2
-cmd/trace-collector-go/latency_reader.go 5
+cmd/trace-collector-go/latency_reader.go 3
 cmd/trace-collector-go/main.go 1
 cmd/trace-collector-go/packet_event.go 1
 cmd/trace-collector-go/self_filter.go 1

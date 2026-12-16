@@ -57,6 +57,7 @@ type counter struct{ Packets, Bytes uint64 }
 // state is the table as the kernel has it.
 type state struct {
 	counters map[string]counter
+	handle   uint64                   // the kernel's number for this loading of the table
 	left     map[string]time.Duration // per window, the longest element's time left
 }
 
@@ -69,6 +70,7 @@ func parseTable(b []byte) (state, error) {
 		Nftables []struct {
 			Table *struct {
 				Family, Name string
+				Handle       uint64
 			} `json:"table"`
 			Counter *struct {
 				Name, Table    string
@@ -92,7 +94,9 @@ func parseTable(b []byte) (state, error) {
 	for _, o := range doc.Nftables {
 		switch {
 		case o.Table != nil:
-			seen = seen || o.Table.Name == table && o.Table.Family == "inet"
+			if o.Table.Name == table && o.Table.Family == "inet" {
+				seen, s.handle = true, o.Table.Handle
+			}
 		case o.Counter != nil && o.Counter.Table == table:
 			if _, _, ok := classOf(o.Counter.Name); ok {
 				s.counters[o.Counter.Name] = counter{o.Counter.Packets, o.Counter.Bytes}
@@ -138,13 +142,31 @@ func readTable(ctx context.Context, run nft) (state, error) {
 	return parseTable(b)
 }
 
-// sampleOnce writes the textfile: the counters, or that they cannot be read.
-func sampleOnce(ctx context.Context, c Config, run nft) error {
-	s, err := readTable(ctx, run)
-	return writeFile(c.Textfile, text2prom(c, s, err))
+// epoch is since when this program knows the table's counters to count: a
+// table loaded anew, or this program started anew, begins another. The
+// alerts use it to tell an old count after a monitoring gap from the same
+// count reached again (monitoring/prometheus/rules/tripwire.yml).
+type epoch struct {
+	handle uint64
+	since  time.Time
 }
 
-func text2prom(c Config, s state, err error) string {
+func (e *epoch) see(handle uint64, now time.Time) {
+	if e.since.IsZero() || e.handle != handle {
+		e.handle, e.since = handle, now
+	}
+}
+
+// sampleOnce writes the textfile: the counters, or that they cannot be read.
+func sampleOnce(ctx context.Context, c Config, run nft, e *epoch) error {
+	s, err := readTable(ctx, run)
+	if err == nil {
+		e.see(s.handle, time.Now())
+	}
+	return writeFile(c.Textfile, text2prom(c, s, e.since, err))
+}
+
+func text2prom(c Config, s state, since time.Time, err error) string {
 	var b strings.Builder
 	family := func(name, typ, help string) {
 		fmt.Fprintf(&b, "# HELP %s %s\n# TYPE %s %s\n", name, help, name, typ)
@@ -168,6 +190,8 @@ func text2prom(c Config, s state, err error) string {
 				fmt.Fprintf(&b, "%s{class=%q,direction=%q} %d\n", f.name, class, dir, f.val(s.counters[n]))
 			}
 		}
+		family("unheaded_watch_counting_since_seconds", "gauge", "Since when the counters are known to count: the table's loading or the sampler's start, unix seconds.")
+		fmt.Fprintf(&b, "unheaded_watch_counting_since_seconds %d\n", since.Unix())
 		family("unheaded_watch_window_open", "gauge", "1 while a window is open.")
 		for _, w := range c.Windows {
 			fmt.Fprintf(&b, "unheaded_watch_window_open{window=%q} %d\n", w.Name, b2i(s.left[w.Name] > 0))
@@ -221,9 +245,10 @@ func sample(ctx context.Context, c Config, run nft, stderr io.Writer) error {
 	t := time.NewTicker(c.Every)
 	defer t.Stop()
 	last := ""
+	var e epoch
 	for {
 		msg := ""
-		if err := sampleOnce(ctx, c, run); err != nil {
+		if err := sampleOnce(ctx, c, run, &e); err != nil {
 			msg = err.Error()
 		}
 		if msg != last && msg != "" {
