@@ -3,13 +3,15 @@
 // the right, unnamed addresses in the middle, over the whole width.
 // Run: node flow_layout.cjs ../static/dashboard.js
 const h = require('./harness.cjs');
-const W = 1500, H = 500;
-let drawn = [], texts = [], font = '';
+let W = 1500; const H = 500;
+let drawn = [], texts = [], lines = [], font = '', resized = () => {};
+window.addEventListener = (ev, fn) => { if (ev === 'resize') resized = fn; };
 const canvas = document.getElementById('flow-canvas');
-canvas.parentElement = { clientWidth: W, clientHeight: H };
+canvas.parentElement = { get clientWidth() { return W; }, clientHeight: H };
 canvas.getContext = () => new Proxy({}, { get: (_t, k) => k === 'arc' ? (x, y, r) => drawn.push({ x, y, r })
   : k === 'fillText' ? (text, x, y) => texts.push({ text: String(text), x, y, w: String(text).length * 0.6 * (parseInt(font.replace('bold ', ''), 10) || 10) })
-  : k === 'clearRect' ? () => { drawn = []; texts = []; } : () => ({}), set: (_t, k, v) => { if (k === 'font') font = v; return true; } });
+  : k === 'moveTo' ? (x, y) => lines.push([[x, y]]) : k === 'lineTo' ? (x, y) => lines[lines.length - 1].push([x, y])
+  : k === 'clearRect' ? () => { drawn = []; texts = []; lines = []; } : () => ({}), set: (_t, k, v) => { if (k === 'font') font = v; return true; } });
 
 const flow = (src, dst, dp) => ({ key: { src_addr: src, dst_addr: dst, src_port: 45000, dst_port: dp, protocol: 6 }, bytes_in: 10, packets_in: 1, state: 'closed', last_seen: 1_000_000 });
 let answer = { source: 'ebpf', stats: {}, active_flows: [], names: {}, port_names: {} };
@@ -50,10 +52,64 @@ h.run({
       check(n + ' containers: all inside', inside(), true);
       check(n + ' containers: no label over another', readable(), true);
     }
+    // Containers of one stack, as west has them: an edge between two of them
+    // touches no third one, and no two names read alike.
+    const stack = ['akira', 'alert-mailer', 'alertmanager', 'auth', 'clickhouse', 'coredns', 'dashboard', 'grafana', 'kanban', 'logstore-writer', 'postgres', 'prometheus', 'timeguru', 'traefik', 'vector', 'victoria', 'wotan'];
+    const ip = i => '172.28.1.' + (i + 2), all = {};
+    stack.forEach((n, i) => { all[ip(i)] = { name: 'unheaded-' + n, kind: 'container' }; });
+    const clear = () => {
+      let least = Infinity;
+      for (const l of lines.filter(x => x.length !== 3)) for (const d of drawn) {
+        const ends = [l[0], l[l.length - 1]].map(p => Math.hypot(p[0] - d.x, p[1] - d.y) - d.r);
+        if (Math.min(...ends) < 12) continue; // its own two nodes
+        for (let i = 1; i < l.length; i++) for (let s = 0; s <= 10; s++) {
+          const x = l[i - 1][0] + (l[i][0] - l[i - 1][0]) * s / 10, y = l[i - 1][1] + (l[i][1] - l[i - 1][1]) * s / 10;
+          least = Math.min(least, Math.hypot(x - d.x, y - d.y) - d.r);
+        }
+      }
+      return least;
+    };
+    for (const n of [2, 3, 5, 9]) for (const kind of ['container', 'host']) {
+      const some = {}; for (let i = 0; i < n; i++) some[ip(i)] = { name: all[ip(i)].name, kind };
+      let least = Infinity, drew = 0;
+      for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) if (a !== b) {
+        const others = []; for (let i = 0; i < n; i++) others.push(flow(ip(i), ip(i), 1));
+        await draw([flow(ip(a), ip(b), 5432), ...others], some);
+        least = Math.min(least, clear()); drew += lines.length > 0;
+      }
+      check(n + ' ' + kind + 's: no edge over a third node', least > 0 && drew === n * (n - 1), true);
+    }
+    for (const w of [768, 1000, 1200, 1500]) {
+      W = w; resized();
+      await draw(stack.map((_n, i) => flow(ip(i), ip((i + 1) % stack.length), 80)), all);
+      const labels = texts.filter(t => !/[|:]/.test(t.text) && !t.text.startsWith('source')).map(t => t.text);
+      check('at ' + w + ' every name is there and its own', labels.length + ' ' + new Set(labels).size, '17 17');
+    }
+    // Tight: an unnamed address takes the middle, and the sides are narrow.
+    const named = () => texts.filter(t => !/[|:]/.test(t.text) && !t.text.startsWith('source') && t.text !== '9.9.9.9').map(t => t.text);
+    const ring = list => list.map((_n, i) => flow(ip(i), ip((i + 1) % list.length), 80)).concat(flow('9.9.9.9', ip(0), 80));
+    W = 1000; resized(); await draw(ring(stack), all);
+    check('tight: each name its own', named().length + ' ' + new Set(named()).size, '17 17');
+    check('tight: what they share is left out', named().includes('wotan') && named().includes('kanban'), true);
+    const twins = {}, alike = ['applicationserverone', 'applicationservertwo', 'applicationserversix'];
+    alike.forEach((n, i) => { twins[ip(i)] = { name: n, kind: 'container' }; });
+    W = 600; resized(); await draw(ring(alike), twins);
+    check('tight: names that differ at the end', named().length + ' ' + new Set(named()).size + ' ' + named().every(n => n.includes('\u2026')), '3 3 true');
+    W = 1500; resized(); await draw(stack.map((_n, i) => flow(ip(i), ip((i + 1) % stack.length), 80)), all);
+    check('with room a name is whole', texts.some(t => t.text === 'unheaded-logstore-writer' || t.text === 'logstore-writer'), true);
+    const spot = drawn[0]; canvas.onmousemove({ offsetX: spot.x, offsetY: spot.y });
+    check('under the pointer it is whole', /^unheaded-[a-z-]+ \(container\), 172\.28\.1\.\d+$/.test(canvas.title), true);
+    canvas.onmousemove({ offsetX: 1, offsetY: 1 });
+    check('and beside it nothing', canvas.title, '');
+    const widest = Math.max(...drawn.map(d => d.x)); W = 900; resized();
+    check('a new width is drawn at once', Math.max(...drawn.map(d => d.x)) < widest, true);
+    W = 1500; resized();
+
     await draw([flow('10.0.0.1', '10.0.0.1', 80)], names);
     check('one node', drawn.length, 1);
-    await draw([flow('__proto__', 'constructor', 80)], {});
+    await draw([flow('__proto__', 'constructor', 'toString')], {});
     check('an odd address is an unknown', drawn.length, 2);
+    check('and an odd port is itself', texts.some(t => t.text === ':toString (1)'), true);
     await draw([], {});
     check('no nodes', drawn.length, 0);
   }

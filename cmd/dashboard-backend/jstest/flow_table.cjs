@@ -19,7 +19,7 @@ const flows = [
   flow('8.8.8.8', '10.0.0.1', 53, { bytes_in: 70, packets_in: 100, key: { src_addr: '8.8.8.8', dst_addr: '10.0.0.1', src_port: 5, dst_port: 53, protocol: 17 } }),
   flow('10.0.0.3', '10.0.0.1', 22, { bytes_in: 1, packets_in: 2, last_seen: null }),
 ];
-const names = { '10.0.0.1': { name: 'west', kind: 'host' }, '10.0.0.2': { name: 'east', kind: 'host' }, '10.0.0.3': { name: mark, kind: 'service' }, '172.28.1.5': { name: 'wotan', kind: 'container' } };
+const names = { '10.0.0.1': { name: 'west', kind: 'host', source: 'hosts' }, '10.0.0.2': { name: 'east', kind: 'host', source: 'hosts' }, '10.0.0.3': { name: mark, kind: 'service', source: 'hosts' }, '172.28.1.5': { name: 'wotan', kind: 'container' } };
 let answer = { source: 'ebpf', stats: {}, active_flows: flows, names, port_names: { 18001: 'wotan-grpc', 22: 'ssh' } };
 h.run({
   routes: { '/api/v1/flows': () => answer },
@@ -40,7 +40,7 @@ h.run({
     check('unknown says so', rows()[0][3], 'unknown');
     check('a name is text', [rows()[3][1], String(prop('flow-table-body', 'innerHTML')).includes('<img')].join(), mark + ',false');
 
-    const orders = { 0: '1,2,3,8.8.8.8', 1: '3,2,8.8.8.8,1', 3: '2,8.8.8.8,3,1', 4: '1,2,3,8.8.8.8', 5: '3,2,1,8.8.8.8', 6: '3,8.8.8.8,1,2', 7: '2,1,8.8.8.8,3', 8: '8.8.8.8,2,1,3' };
+    const orders = { 0: '1,2,3,8.8.8.8', 1: '3,2,8.8.8.8,1', 3: '2,8.8.8.8,3,1', 4: '1,2,3,8.8.8.8', 5: '3,2,1,8.8.8.8', 6: '3,8.8.8.8,1,2', 7: '2,1,3,8.8.8.8', 8: '8.8.8.8,2,1,3' };
     for (const [i, want] of Object.entries(orders)) {
       sort(+i);
       check('column ' + i + ' up', srcs(), want);
@@ -57,6 +57,20 @@ h.run({
     answer = Object.assign({}, answer, { active_flows: Array.from({ length: 80 }, (_, i) => flow('10.1.0.' + i, '10.0.0.1', 1, { packets_in: i })) });
     await refresh();
     check('fifty, and it says of how many', rows().length + ' ' + text('flow-table-note'), '50 The first 50 of 80 in this order.');
+    // The same flows in another order, as a Go map gives them: no row moves.
+    const same = answer.active_flows, shown = () => rows().map(r => r[0]).join();
+    for (const i of [0, 4, 7]) {
+      sort(i);
+      const before = shown();
+      for (const turn of [a => a.slice().reverse(), a => a.slice(37).concat(a.slice(0, 37))]) {
+        answer = Object.assign({}, answer, { active_flows: turn(same) });
+        await refresh();
+        check('column ' + i + ': equals stay where they are', shown() === before, true);
+      }
+    }
+    answer = Object.assign({}, answer, { active_flows: flows, names: Object.assign({}, names, { '10.0.0.2': { name: 'x', kind: 'container', source: 'dns' } }) });
+    await refresh(); sort(0);
+    check('the kind is said', prop('flow-table-body', 'children').map(tr => tr.children[1].title).join('|'), 'host, said by undefined|container, said by dns|service, said by undefined|no source names this address'.replace(/undefined/g, 'hosts'));
     answer = { source: 'ebpf', stats: {}, active_flows: flows };
     await refresh();
     check('an answer without names', rows().every(r => r[1] === 'unknown') + ' [' + text('flow-table-note') + ']', 'true []');

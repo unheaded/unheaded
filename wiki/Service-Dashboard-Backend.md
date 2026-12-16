@@ -24,18 +24,21 @@ WebSocket push and the API behind the dashboard UI. Bridges eBPF trace data from
 
 `GET /api/v1/flows` names each endpoint (`names`: address to name, kind and source) and each well-known port (`port_names`, from `pkg/ports`). The first source that knows an address names it (ADR-161):
 
-1. the hosts the dashboard knows (west, east, loopback);
-2. the services that announce themselves on `system.discovery`, if one service alone announces that address;
-3. Docker's resolver, for containers on the dashboard's own networks.
+1. the hosts of `DASHBOARD_HOSTS`, and loopback;
+2. Docker's resolver, for containers on the dashboard's own networks;
+3. the services that announce themselves on `system.discovery`, if one service alone announces that address. It comes after Docker because a service announces its own address and nothing checks that it is its own.
 
-Any other address is `unknown`, never a guess. An address outside the dashboard's own networks is not looked up. A container on a network the dashboard is not on stays `unknown`.
+Any other address is `unknown`, never a guess. A container on a network the dashboard is not on is named only by its announcement. A service or container that calls itself like a host, or like an address, is not named.
+
+**What leaves the machine.** The dashboard asks Docker's resolver (127.0.0.11) and no other. Docker answers for addresses that are a container's and passes any other question on to the host's DNS servers. So the dashboard asks only about its own private networks, never about a network's first address (the gateway), and takes an answer only under the name of the Docker network itself. What can still be passed on is an address of those networks that no container has (any more), at most once in `DASHBOARD_NAMES_NEGATIVE_TTL`.
 
 | Key | Default | Meaning |
 |---|---|---|
+| `DASHBOARD_HOSTS` | empty: this machine alone on the hosts page, and no host named | `west=192.168.13.2,west=172.28.1.1,east=192.168.13.1`: a name once for each address, first the one its huginn answers on (port 9110). Name the gateways of the Docker networks too: traffic between the host and a container shows under them |
 | `DASHBOARD_NAMES_MAX` | 4096 | lookup answers kept |
 | `DASHBOARD_NAMES_TTL` | `10m` | how long a name is kept; after containers are recreated a name can be wrong for this long |
 | `DASHBOARD_NAMES_NEGATIVE_TTL` | `1m` | how long "no name" is kept |
 | `DASHBOARD_NAMES_LOOKUPS_PER_SEC` | 20 | past it an address is `unknown` for now |
 | `DASHBOARD_NAMES_NETWORKS` | the process's own private networks | comma-separated; the networks looked up and taken from announcements |
 
-A value that cannot be used stops the start. The log line `flow names` shows the settings in use. Reading `system.discovery` needs its line in the live `wotan.yaml` (`topics.permissions.dashboard-backend.subscribe`).
+A value that cannot be used stops the start. The log line `flow names` shows the settings in use. The table shows each name's kind and source as a tooltip; the graph, the whole name and address of the node under the pointer. Reading `system.discovery` needs its line in the live `wotan.yaml` (`topics.permissions.dashboard-backend.subscribe`).

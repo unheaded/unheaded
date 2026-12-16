@@ -78,6 +78,9 @@ type Config struct {
 	// the health persister streams on it; nil turns persistence off.
 	WotanClient *wotanClient.Client
 
+	// Hosts are the hosts this dashboard knows (DASHBOARD_HOSTS).
+	Hosts []names.Host
+
 	// Names says what a flow's endpoints are called (ADR-161); nil: nothing
 	// does.
 	Names interface {
@@ -232,12 +235,18 @@ type KingdomHost struct {
 	MetricsURL string `json:"metrics_url"` // e.g. "http://192.168.13.1:16671/metrics"
 }
 
-// KingdomHosts are the hosts this dashboard knows.
-func KingdomHosts() []KingdomHost {
-	return []KingdomHost{
-		{ID: "west", Addr: "192.168.13.2", Type: "bare-metal", MetricsURL: "http://192.168.13.2:9110/host-summary"},
-		{ID: "east", Addr: "192.168.13.1", Type: "bare-metal", MetricsURL: "http://192.168.13.1:9110/host-summary"},
+// kingdomHosts are the hosts page's: each known host as its huginn describes
+// it, or this machine alone when none is named.
+func kingdomHosts(hosts []names.Host) []KingdomHost {
+	if len(hosts) == 0 {
+		return []KingdomHost{{ID: "local", Type: "bare-metal"}}
 	}
+	out := make([]KingdomHost, 0, len(hosts))
+	for _, h := range hosts {
+		addr := h.Addrs[0].String()
+		out = append(out, KingdomHost{ID: h.Name, Addr: addr, Type: "bare-metal", MetricsURL: "http://" + net.JoinHostPort(addr, "9110") + "/host-summary"})
+	}
+	return out
 }
 
 // Server is the main dashboard backend server
@@ -471,7 +480,7 @@ func NewServer(config *Config, log *logger.Logger) (*Server, error) {
 		logs:          logs.New(config.LogSource, logSettings),
 		streamSubs:    make(map[chan *StreamMessage]StreamFilter),
 		configLoader:  cfgLoader,
-		hosts:         KingdomHosts(),
+		hosts:         kingdomHosts(config.Hosts),
 		startedAt:     time.Now(),
 		shutdown:      make(chan struct{}),
 	}

@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"slices"
 	"testing"
 	"time"
@@ -81,5 +82,18 @@ func TestFlowsAreNamed(t *testing.T) {
 	rec := httptest.NewRecorder()
 	if s.handleFlows(rec, httptest.NewRequest(http.MethodGet, "/api/v1/flows", nil)); rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("without an ingestor: %d", rec.Code)
+	}
+}
+
+// The hosts page shows the hosts it is told of, in their order, or this
+// machine; no address is in the code.
+func TestKingdomHosts(t *testing.T) {
+	if got := kingdomHosts(nil); len(got) != 1 || got[0].MetricsURL != "" || got[0].Addr != "" {
+		t.Errorf("%+v", got)
+	}
+	a := netip.MustParseAddr
+	got := kingdomHosts([]names.Host{{Name: "west", Addrs: []netip.Addr{a("192.0.2.2"), a("10.0.0.1")}}, {Name: "six", Addrs: []netip.Addr{a("2001:db8::1")}}})
+	if len(got) != 2 || got[0].ID != "west" || got[0].MetricsURL != "http://192.0.2.2:9110/host-summary" || got[1].MetricsURL != "http://[2001:db8::1]:9110/host-summary" {
+		t.Errorf("%+v", got)
 	}
 }

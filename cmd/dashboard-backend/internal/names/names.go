@@ -2,10 +2,15 @@
 // Copyright (c) 2026 Stevie Bellis.
 
 // Package names says what an address is called, from what the dashboard may
-// already read (ADR-161): the hosts it knows, the services that announce
-// themselves on system.discovery, and the reverse answers of Docker's own
-// resolver. An address none of them names is unknown; a name is never
+// already read (ADR-161): the hosts it is told of, the reverse answers of
+// Docker's own resolver, and the services that announce themselves on
+// system.discovery. An address none of them names is unknown; a name is never
 // derived from a range, a port or the address itself.
+//
+// Docker passes a reverse question it cannot answer (no container has the
+// address) on to the host's DNS servers. So an answer counts only under the
+// name of the Docker network the address is on, and a network's first
+// address, which is its gateway and no container, is not asked for.
 package names
 
 import (
@@ -49,7 +54,8 @@ type Config struct {
 	TTL              time.Duration  // DASHBOARD_NAMES_TTL: how long a name is kept
 	NegativeTTL      time.Duration  // DASHBOARD_NAMES_NEGATIVE_TTL: how long "no name" is kept
 	LookupsPerSecond int            // DASHBOARD_NAMES_LOOKUPS_PER_SEC
-	Networks         []netip.Prefix // DASHBOARD_NAMES_NETWORKS: nothing outside them is looked up
+	Networks         []netip.Prefix // DASHBOARD_NAMES_NETWORKS: nothing outside them is looked up, or taken from an announcement
+	Own              []netip.Prefix // this process's own addresses, each with its network
 }
 
 // lookupTimeout ends one reverse lookup. With LookupsPerSecond it bounds how
@@ -92,6 +98,11 @@ func FromEnv() (Config, error) {
 		}
 		*k.v = d
 	}
+	own, err := ownAddresses()
+	if err != nil {
+		return Config{}, err
+	}
+	c.Own = own
 	if raw := os.Getenv("DASHBOARD_NAMES_NETWORKS"); raw != "" {
 		for s := range strings.SplitSeq(raw, ",") {
 			p, err := netip.ParsePrefix(strings.TrimSpace(s))
@@ -102,18 +113,15 @@ func FromEnv() (Config, error) {
 		}
 		return c, nil
 	}
-	nets, err := ownNetworks()
-	if err != nil {
-		return Config{}, err
+	for _, p := range own {
+		c.Networks = append(c.Networks, p.Masked())
 	}
-	c.Networks = nets
 	return c, nil
 }
 
-// ownNetworks are the networks this process has an address on: the ones
-// whose containers Docker's resolver can name. An address outside them would
-// be asked of whatever DNS server the host uses.
-func ownNetworks() ([]netip.Prefix, error) {
+// ownAddresses are this process's private addresses, each with its network:
+// the networks whose containers Docker's resolver can name.
+func ownAddresses() ([]netip.Prefix, error) {
 	addrs, err := net.InterfaceAddrs()
 	if err != nil {
 		return nil, fmt.Errorf("this process's networks: %w", err)
@@ -124,33 +132,19 @@ func ownNetworks() ([]netip.Prefix, error) {
 		if err != nil || p.Addr().IsLoopback() || p.Addr().IsLinkLocalUnicast() || !p.Addr().IsPrivate() {
 			continue
 		}
-		out = append(out, p.Masked())
+		out = append(out, p)
 	}
 	return out, nil
 }
 
-// Docker is whether this process asks Docker's embedded resolver, the only
-// one whose reverse answers name containers.
-func Docker() bool {
-	b, err := os.ReadFile("/etc/resolv.conf")
-	if err != nil {
-		return false
-	}
-	for line := range strings.Lines(string(b)) {
-		if f := strings.Fields(line); len(f) == 2 && f[0] == "nameserver" && f[1] == "127.0.0.11" {
-			return true
-		}
-	}
-	return false
-}
-
-// Lookup asks a resolver for an address's names (net.Resolver.LookupAddr).
-type Lookup func(ctx context.Context, addr string) ([]string, error)
+// Lookup asks a resolver for an address's names (DockerLookup).
+type Lookup func(ctx context.Context, addr netip.Addr) ([]string, error)
 
 // Resolver names addresses.
 type Resolver struct {
 	cfg      Config
 	hosts    map[netip.Addr]string
+	hostName map[string]bool // in lower case
 	services func() []discovery.ServiceEntry
 	lookup   Lookup
 	limit    *rate.Limiter
@@ -160,6 +154,7 @@ type Resolver struct {
 	cache   map[netip.Addr]*list.Element // of *answer
 	order   *list.List                   // the most recently used first
 	pending map[netip.Addr]chan struct{}
+	docker  map[netip.Prefix]string // own address to the name of its Docker network
 }
 
 type answer struct {
@@ -168,23 +163,22 @@ type answer struct {
 	until time.Time
 }
 
-// New makes a resolver. hosts maps an address to its host's name; services
-// is the discovery view (nil: none); lookup is Docker's resolver (nil: no
-// reverse lookups).
-func New(cfg Config, hosts map[string]string, services func() []discovery.ServiceEntry, lookup Lookup) (*Resolver, error) {
+// New makes a resolver. services is the discovery view (nil: none); lookup is
+// Docker's resolver (nil: no reverse lookups).
+func New(cfg Config, hosts []Host, services func() []discovery.ServiceEntry, lookup Lookup) *Resolver {
 	r := &Resolver{
-		cfg: cfg, hosts: map[netip.Addr]string{}, services: services, lookup: lookup, now: time.Now,
+		cfg: cfg, hosts: map[netip.Addr]string{}, hostName: map[string]bool{"localhost": true, KindUnknown: true}, services: services, lookup: lookup, now: time.Now,
 		limit: rate.NewLimiter(rate.Limit(cfg.LookupsPerSecond), cfg.LookupsPerSecond),
 		cache: map[netip.Addr]*list.Element{}, order: list.New(), pending: map[netip.Addr]chan struct{}{},
+		docker: map[netip.Prefix]string{},
 	}
-	for addr, name := range hosts {
-		a, err := netip.ParseAddr(addr)
-		if err != nil {
-			return nil, fmt.Errorf("host %s: %q is not an address", name, addr)
+	for _, h := range hosts {
+		r.hostName[strings.ToLower(h.Name)] = true
+		for _, a := range h.Addrs {
+			r.hosts[a.Unmap()] = h.Name
 		}
-		r.hosts[a.Unmap()] = name
 	}
-	return r, nil
+	return r
 }
 
 // Names names every address in addrs, keyed as given. It waits for lookups
@@ -210,16 +204,13 @@ func (r *Resolver) Names(ctx context.Context, addrs []string) map[string]Name {
 			out[s] = Name{Name: r.hosts[a], Kind: KindHost, Source: "hosts"}
 		case a.IsLoopback():
 			out[s] = Name{Name: "localhost", Kind: KindHost, Source: "hosts"}
-		case announced[a] != "":
-			out[s] = Name{Name: announced[a], Kind: KindService, Source: "discovery"}
 		default:
 			name, wait := r.cached(a)
-			if name != "" {
-				out[s] = container(name)
-			}
 			if wait != nil {
 				waiting[s], waits = a, append(waits, wait)
+				continue
 			}
+			out[s] = r.either(name, announced[a])
 		}
 	}
 	for _, w := range waits {
@@ -231,17 +222,30 @@ func (r *Resolver) Names(ctx context.Context, addrs []string) map[string]Name {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for s, a := range waiting {
-		if e, ok := r.cache[a]; ok && e.Value.(*answer).name != "" {
-			out[s] = container(e.Value.(*answer).name)
+		// Not answered yet: unknown, also when somebody announces it. Docker
+		// may be about to say that it is another's.
+		if e, ok := r.cache[a]; ok {
+			out[s] = r.either(e.Value.(*answer).name, announced[a])
 		}
 	}
 	return out
 }
 
-func container(name string) Name { return Name{Name: name, Kind: KindContainer, Source: "dns"} }
+// either is the container's name if Docker gave one, else the service's. A
+// service announces its address itself, and nothing checks that the address
+// is its own.
+func (r *Resolver) either(dns, announced string) Name {
+	switch {
+	case dns != "":
+		return Name{Name: dns, Kind: KindContainer, Source: "dns"}
+	case announced != "":
+		return Name{Name: announced, Kind: KindService, Source: "discovery"}
+	}
+	return Unknown
+}
 
-// announced is each announced address's service. Two services at one address
-// (a host's, or a spoofed one) name neither.
+// announced is each announced address's service, on the networks in use. Two
+// services at one address name neither.
 func (r *Resolver) announced() map[netip.Addr]string {
 	if r.services == nil {
 		return nil
@@ -249,8 +253,8 @@ func (r *Resolver) announced() map[netip.Addr]string {
 	out, twice := map[netip.Addr]string{}, map[netip.Addr]bool{}
 	for _, e := range r.services() {
 		a, err := netip.ParseAddr(e.Address)
-		name := cleanName(e.Name)
-		if err != nil || name == "" {
+		name := r.usable(cleanName(e.Name))
+		if err != nil || name == "" || !r.inside(a.Unmap()) {
 			continue
 		}
 		a = a.Unmap()
@@ -283,13 +287,24 @@ func (r *Resolver) cached(a netip.Addr) (string, chan struct{}) {
 	if w, ok := r.pending[a]; ok {
 		return "", w
 	}
-	if r.lookup == nil || !r.inside(a) || !r.limit.AllowN(r.now(), 1) {
+	own, ok := r.own(a)
+	if r.lookup == nil || !ok || !r.inside(a) || a == own.Masked().Addr().Next() || !r.limit.AllowN(r.now(), 1) {
 		return "", nil
 	}
 	w := make(chan struct{})
 	r.pending[a] = w
-	go r.ask(a, w)
+	go r.ask(a, own, w)
 	return "", w
+}
+
+// own is this process's own address on the network a is on.
+func (r *Resolver) own(a netip.Addr) (netip.Prefix, bool) {
+	for _, p := range r.cfg.Own {
+		if p.Contains(a) {
+			return p, true
+		}
+	}
+	return netip.Prefix{}, false
 }
 
 func (r *Resolver) inside(a netip.Addr) bool {
@@ -303,13 +318,15 @@ func (r *Resolver) inside(a netip.Addr) bool {
 
 // ask makes one lookup and keeps its answer. It outlives the request that
 // started it, not lookupTimeout.
-func (r *Resolver) ask(a netip.Addr, done chan struct{}) {
+func (r *Resolver) ask(a netip.Addr, own netip.Prefix, done chan struct{}) {
 	ctx, cancel := context.WithTimeout(context.Background(), lookupTimeout)
 	defer cancel()
-	got, err := r.lookup(ctx, a.String())
 	name := ""
-	if err == nil && len(got) == 1 { // several names: which one is a guess
-		name = containerName(got[0])
+	if network := r.networkOf(ctx, own); network != "" {
+		got, err := r.lookup(ctx, a)
+		if err == nil && len(got) == 1 { // several names: which one is a guess
+			name = r.usable(containerName(got[0], network))
+		}
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -327,14 +344,47 @@ func (r *Resolver) ask(a netip.Addr, done chan struct{}) {
 	}
 }
 
-// containerName is the container in Docker's answer, <container>.<network>.
-func containerName(ptr string) string {
-	s := cleanName(strings.TrimSuffix(ptr, "."))
+// networkOf is what Docker calls the network that own is on. The process's own
+// address is a container's, so this question Docker answers itself.
+func (r *Resolver) networkOf(ctx context.Context, own netip.Prefix) string {
+	r.mu.Lock()
+	known := r.docker[own]
+	r.mu.Unlock()
+	if known != "" {
+		return known
+	}
+	got, err := r.lookup(ctx, own.Addr())
+	if err != nil || len(got) != 1 {
+		return ""
+	}
+	s := cleanName(strings.TrimSuffix(got[0], "."))
 	i := strings.LastIndexByte(s, '.')
 	if i < 0 {
 		return ""
 	}
-	return s[:i]
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.docker[own] = s[i+1:]
+	return s[i+1:]
+}
+
+// containerName is the container in Docker's answer, <container>.<network>.
+// An answer under another name is not Docker's.
+func containerName(ptr, network string) string {
+	s, ok := strings.CutSuffix(cleanName(strings.TrimSuffix(ptr, ".")), "."+network)
+	if !ok {
+		return ""
+	}
+	return s
+}
+
+// usable is name unless it would pass for something else: an address, or one
+// of the hosts.
+func (r *Resolver) usable(name string) string {
+	if isAddr(name) || r.hostName[strings.ToLower(name)] {
+		return ""
+	}
+	return name
 }
 
 // cleanName is s when it reads as a DNS name (with the underscore Docker

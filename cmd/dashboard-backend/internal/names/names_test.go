@@ -45,15 +45,20 @@ func (f *fixture) one(t *testing.T, addr string) Name {
 
 func fixed(t *testing.T, change func(*Config)) *fixture {
 	t.Helper()
-	cfg := Config{Max: 100, TTL: 10 * time.Minute, NegativeTTL: time.Minute, LookupsPerSecond: 500,
-		Networks: []netip.Prefix{netip.MustParsePrefix("172.28.0.0/16"), netip.MustParsePrefix("fd00:d0c0::/32")}}
+	own := []netip.Prefix{netip.MustParsePrefix("172.28.250.250/16"), netip.MustParsePrefix("fd00:d0c0::250/64")}
+	cfg := Config{Max: 100, TTL: 10 * time.Minute, NegativeTTL: time.Minute, LookupsPerSecond: 500, Own: own,
+		Networks: []netip.Prefix{own[0].Masked(), own[1].Masked(), netip.MustParsePrefix("10.7.0.0/24")}}
 	if change != nil {
 		change(&cfg)
 	}
 	f := &fixture{answers: map[string][]string{}}
-	r, err := New(cfg, map[string]string{"192.168.13.1": "east", "172.28.1.99": "west"},
+	r := New(cfg, []Host{{Name: "east", Addrs: addrs("192.168.13.1", "fd00:dead:beef::2")}, {Name: "west", Addrs: addrs("172.28.1.99")}},
 		func() []discovery.ServiceEntry { return f.entries },
-		func(ctx context.Context, addr string) ([]string, error) {
+		func(ctx context.Context, a netip.Addr) ([]string, error) {
+			if a == own[0].Addr() || a == own[1].Addr() { // Docker knows its own container
+				return []string{"unheaded-dashboard.net."}, nil
+			}
+			addr := a.String()
 			f.asked.Add(1)
 			if f.hang {
 				<-ctx.Done()
@@ -66,21 +71,27 @@ func fixed(t *testing.T, change func(*Config)) *fixture {
 			}
 			return nil, errors.New("no such host")
 		})
-	if err != nil {
-		t.Fatal(err)
-	}
 	r.now = func() time.Time { return time.Unix(1_000_000+f.clock.Load(), 0) }
 	f.Resolver = r
 	return f
 }
 
+func addrs(ss ...string) (out []netip.Addr) {
+	for _, s := range ss {
+		out = append(out, netip.MustParseAddr(s))
+	}
+	return out
+}
+
 func TestTheSourcesInOrder(t *testing.T) {
 	f := fixed(t, nil)
 	for _, a := range []string{"172.28.1.5", "172.28.1.6", "172.28.1.7", "172.28.1.99"} {
-		f.set(a, "unheaded-wotan.unheaded-dev_data.")
+		f.set(a, "unheaded-wotan.net.")
 	}
 	f.entries = []discovery.ServiceEntry{
-		{Name: "timeguru", Address: "172.28.1.6"}, {Name: "someone", Address: "172.28.1.99"}, {Name: "someone", Address: "192.168.13.1"},
+		{Name: "timeguru", Address: "172.28.1.6"}, {Name: "akira", Address: "172.28.1.10"}, {Name: "unheaded-kev", Address: "10.7.0.9"},
+		{Name: "one", Address: "172.28.1.11"}, {Name: "two", Address: "172.28.1.11"}, {Name: "far", Address: "203.0.113.5"}, {Name: "East", Address: "172.28.1.12"},
+		{Name: "someone", Address: "172.28.1.99"}, {Name: "someone", Address: "192.168.13.1"},
 		{Name: "one", Address: "172.28.1.7"}, {Name: "two", Address: "172.28.1.7"},
 		{Name: "<b>", Address: "172.28.1.8"}, {Name: "x", Address: "not an address"},
 	}
@@ -90,9 +101,15 @@ func TestTheSourcesInOrder(t *testing.T) {
 		"172.28.1.99":         {"west", KindHost, "hosts"}, // over discovery and DNS
 		"127.0.0.1":           {"localhost", KindHost, "hosts"},
 		"::1":                 {"localhost", KindHost, "hosts"},
-		"172.28.1.6":          {"timeguru", KindService, "discovery"}, // over DNS
+		"fd00:dead:beef::2":   {"east", KindHost, "hosts"},
+		"172.28.1.6":          {"unheaded-wotan", KindContainer, "dns"},   // whoever announces it
+		"172.28.1.10":         {"akira", KindService, "discovery"},        // Docker has no name for it
+		"10.7.0.9":            {"unheaded-kev", KindService, "discovery"}, // a network Docker's resolver does not know
+		"172.28.1.11":         Unknown,                                    // two announce it: neither
+		"172.28.1.12":         Unknown,                                    // a service is not the host it calls itself
+		"203.0.113.5":         Unknown,                                    // announced, but of no network in use
 		"172.28.1.5":          {"unheaded-wotan", KindContainer, "dns"},
-		"172.28.1.7":          {"unheaded-wotan", KindContainer, "dns"}, // two announce it: neither
+		"172.28.1.7":          {"unheaded-wotan", KindContainer, "dns"},
 		"172.28.1.8":          Unknown,
 		"172.28.1.9":          Unknown,
 		"8.8.8.8":             Unknown,
@@ -109,9 +126,39 @@ func TestTheSourcesInOrder(t *testing.T) {
 // owner's PTR record never names it.
 func TestOnlyOwnNetworksAreLookedUp(t *testing.T) {
 	f := fixed(t, nil)
-	f.set("203.0.113.5", "unheaded-wotan.unheaded-dev_data")
-	if got := f.one(t, "203.0.113.5"); got != Unknown || f.asked.Load() != 0 {
-		t.Errorf("%+v after %d lookups", got, f.asked.Load())
+	// Nor a gateway, which is no container: Docker would ask the host's DNS
+	// servers. Nor one of a network this process has no address on.
+	for _, a := range []string{"203.0.113.5", "172.28.0.1", "fd00:d0c0::1", "10.7.0.5", "fe80::1", "0.0.0.0"} {
+		f.set(a, "unheaded-wotan.net")
+		if got := f.one(t, a); got != Unknown || f.asked.Load() != 0 {
+			t.Errorf("%s: %+v after %d lookups", a, got, f.asked.Load())
+		}
+	}
+	g := fixed(t, func(c *Config) { c.Networks = c.Networks[1:] })
+	g.set("172.28.1.5", "a.net")
+	if got := g.one(t, "172.28.1.5"); got != Unknown || g.asked.Load() != 0 {
+		t.Errorf("outside DASHBOARD_NAMES_NETWORKS: %+v after %d lookups", got, g.asked.Load())
+	}
+}
+
+// What Docker passed on to another DNS server does not name a container
+// (the review's F5), and no container passes for a host or an address (F9).
+func TestWhoseAnswerItIs(t *testing.T) {
+	f := fixed(t, nil)
+	for i, ptr := range []string{"laptop.lan.", "unheaded-wotan.other_net.", "net.", "8.8.8.8.net.", "east.net.", "WEST.net.", "localhost.net.", "unknown.net.", "wotan.net.evil."} {
+		a := fmt.Sprintf("172.28.1.%d", 20+i)
+		f.set(a, ptr)
+		if got := f.one(t, a); got != Unknown {
+			t.Errorf("%s became %+v", ptr, got)
+		}
+	}
+	// While Docker has not answered, an announcement does not stand in.
+	f.hang = true
+	f.entries = []discovery.ServiceEntry{{Name: "kanban-app", Address: "172.28.1.50"}}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if got := f.Names(ctx, []string{"172.28.1.50"})["172.28.1.50"]; got != Unknown {
+		t.Errorf("before Docker's answer: %+v", got)
 	}
 }
 
@@ -153,7 +200,7 @@ func TestAnAnswerThatIsNoName(t *testing.T) {
 	if got := f.one(t, "172.28.1.5"); got != Unknown {
 		t.Errorf("two answers became %+v", got)
 	}
-	f.set("172.28.1.6", "my.app_1.unheaded-dev_data.")
+	f.set("172.28.1.6", "my.app_1.net.")
 	if got := f.one(t, "172.28.1.6"); got.Name != "my.app_1" {
 		t.Errorf("%+v", got)
 	}
@@ -258,18 +305,32 @@ func TestFromEnv(t *testing.T) {
 	if c, err := FromEnv(); err != nil || fmt.Sprint(c.Networks) != "[172.28.1.0/24 fd00::/48]" {
 		t.Errorf("%v %v", c.Networks, err)
 	}
-	if _, err := New(Config{}, map[string]string{"east": "east"}, nil, nil); err == nil {
-		t.Error("a host without an address was taken")
+}
+
+func TestHostsFromEnv(t *testing.T) {
+	if h, err := HostsFromEnv(); h != nil || err != nil {
+		t.Errorf("%v %v", h, err)
+	}
+	t.Setenv(EnvHosts, "west=192.168.13.2, west=172.28.1.1,east=192.168.13.1,west=fd00:dead:beef::1")
+	h, err := HostsFromEnv()
+	if err != nil || fmt.Sprint(h) != "[{west [192.168.13.2 172.28.1.1 fd00:dead:beef::1]} {east [192.168.13.1]}]" {
+		t.Errorf("%v %v", h, err)
+	}
+	for _, v := range []string{"west", "west=", "=10.0.0.1", "west=lan", "west=10.0.0.1,", "<b>=10.0.0.1", "10.0.0.9=10.0.0.1", "a=10.0.0.1,b=10.0.0.1", "a=::ffff:10.0.0.1,b=10.0.0.1", "a=0.0.0.0", "a=fe80::1%eth0"} {
+		t.Setenv(EnvHosts, v)
+		if h, err := HostsFromEnv(); err == nil || !strings.Contains(err.Error(), EnvHosts) {
+			t.Errorf("%q: %v %v", v, h, err)
+		}
 	}
 }
 
 func FuzzCleanName(f *testing.F) {
-	for _, s := range []string{"unheaded-wotan.unheaded-dev_data.", "", "a..b", "<script>", "a\x00b", strings.Repeat("a.", 200)} {
+	for _, s := range []string{"unheaded-wotan.net.", "", "a..b", "<script>", "a\x00b", strings.Repeat("a.", 200)} {
 		f.Add(s)
 	}
 	ok := regexp.MustCompile(`^[A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?(\.[A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?)*$`)
 	f.Fuzz(func(t *testing.T, s string) {
-		for _, got := range []string{cleanName(s), containerName(s)} {
+		for _, got := range []string{cleanName(s), containerName(s, "net")} {
 			if got != "" && (len(got) > 253 || !ok.MatchString(got)) {
 				t.Fatalf("%q became %q", s, got)
 			}

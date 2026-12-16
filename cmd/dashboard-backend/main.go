@@ -45,7 +45,6 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
-	"net"
 	"net/netip"
 	"os"
 	"os/signal"
@@ -292,7 +291,10 @@ func main() {
 	defer cancel()
 
 	// What the flows page calls each address (ADR-161).
-	if config.Names, err = flowNames(ctx, wc, log); err != nil {
+	if config.Hosts, err = names.HostsFromEnv(); err != nil {
+		log.Fatal().Err(err).Msg("hosts")
+	}
+	if config.Names, err = flowNames(ctx, wc, config.Hosts, log); err != nil {
 		log.Fatal().Err(err).Msg("flow names")
 	}
 
@@ -399,17 +401,13 @@ func parseAllowedOrigins(origins string) []string {
 	return result
 }
 
-// flowNames builds the resolver of the flows page: the known hosts, the
-// services that announce themselves on system.discovery (read on the
-// process's one Wotan client), and Docker's reverse answers.
-func flowNames(ctx context.Context, wc *wotanClient.Client, log *logger.Logger) (*names.Resolver, error) {
+// flowNames builds the resolver of the flows page: the known hosts, Docker's
+// reverse answers, and the services that announce themselves on
+// system.discovery (read on the process's one Wotan client).
+func flowNames(ctx context.Context, wc *wotanClient.Client, hosts []names.Host, log *logger.Logger) (*names.Resolver, error) {
 	cfg, err := names.FromEnv()
 	if err != nil {
 		return nil, err
-	}
-	hosts := map[string]string{}
-	for _, h := range server.KingdomHosts() {
-		hosts[h.Addr] = h.ID
 	}
 	var services func() []discovery.ServiceEntry
 	if wc != nil && len(cfg.Networks) > 0 {
@@ -419,13 +417,10 @@ func flowNames(ctx context.Context, wc *wotanClient.Client, log *logger.Logger) 
 		}
 		services = reg.ResolveAll
 	}
-	var lookup names.Lookup
-	if names.Docker() {
-		lookup = net.DefaultResolver.LookupAddr
-	}
+	lookup := names.DockerLookup("/etc/resolv.conf")
 	log.Info().Int("max", cfg.Max).Dur("ttl", cfg.TTL).Dur("negative_ttl", cfg.NegativeTTL).Int("lookups_per_sec", cfg.LookupsPerSecond).
-		Strs("networks", prefixes(cfg.Networks)).Bool("discovery", services != nil).Bool("docker_dns", lookup != nil).Msg("flow names")
-	return names.New(cfg, hosts, services, lookup)
+		Strs("networks", prefixes(cfg.Networks)).Bool("discovery", services != nil).Bool("docker_dns", lookup != nil).Int("hosts", len(hosts)).Msg("flow names")
+	return names.New(cfg, hosts, services, lookup), nil
 }
 
 func prefixes(ps []netip.Prefix) []string {
