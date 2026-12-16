@@ -7,8 +7,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -278,5 +280,38 @@ func TestCountingSince(t *testing.T) {
 	f.out, f.err = out, nil
 	if read(); e.since != at(500) {
 		t.Errorf("one failed sample began a new count: %v", e.since)
+	}
+}
+
+// Through the loop itself: every sample of one run over one table says the
+// same time, and the first says the run's.
+func TestSamplesShareOneEpoch(t *testing.T) {
+	c := cfg(t)
+	c.Every = 5 * time.Millisecond
+	var said []string
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	start := time.Now().Unix()
+	run := func(context.Context, string, ...string) ([]byte, error) {
+		if b, err := os.ReadFile(c.Textfile); err == nil {
+			for l := range strings.Lines(string(b)) {
+				if strings.HasPrefix(l, "unheaded_watch_counting_since_seconds ") {
+					said = append(said, strings.Fields(l)[1])
+				}
+			}
+		}
+		if time.Now().Unix() > start+1 { // the clock has moved since the first
+			cancel()
+		}
+		return []byte(tableJSON), nil
+	}
+	if err := sample(ctx, c, run, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if len(said) < 2 || said[0] != said[len(said)-1] {
+		t.Fatalf("%d samples, the first says %v and the last %v", len(said), said[:1], said[len(said)-1:])
+	}
+	if n, err := strconv.ParseInt(said[0], 10, 64); err != nil || n < start || n > start+1 {
+		t.Errorf("since %s, started %d (%v)", said[0], start, err)
 	}
 }

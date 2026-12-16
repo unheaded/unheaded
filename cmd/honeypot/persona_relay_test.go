@@ -62,6 +62,7 @@ garbage
 	for _, want := range []string{
 		`unheaded_honeypot_connections_total{decoy="web"} 3`,
 		`unheaded_honeypot_bait_read_total{bait="env",decoy="web"} 1`,
+		fmt.Sprintf("unheaded_honeypot_counting_since_seconds{decoy=\"web\"} %s\n", strconv.FormatFloat(processStart, 'g', -1, 64)), // what the persona itself wrote
 		`unheaded_honeypot_connections_total{decoy="router"} 1`,
 		`unheaded_honeypot_counting_since_seconds{decoy="router"} 1.7e+09`, // the persona's own, not the honeypot's
 		fmt.Sprintf("unheaded_honeypot_counting_since_seconds{decoy=\"ssh\"} %s\n", strconv.FormatFloat(processStart, 'g', -1, 64)),

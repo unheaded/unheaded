@@ -256,6 +256,10 @@ func TestCanaryOnTheMiddlewarePath(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := mw(okHandler())
+	var series strings.Builder
+	if err := metrics.DefaultRegistry.Gather(&series); err != nil || !strings.Contains(series.String(), `unheaded_auth_canary_used_total{service="canary-mw"} 0`) {
+		t.Errorf("no counter before the first use (%v)", err)
+	}
 	before := canaryUsed.WithLabelValues("canary-mw").Value()
 	r := httptest.NewRequest(http.MethodGet, "/api/v1/x", nil)
 	r.Header.Set("X-API-Key", canary)

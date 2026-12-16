@@ -579,6 +579,112 @@ tests:
       - eval_time: 975s
         alertname: CanaryKeyUsed
         exp_alerts: []
+  # The same gap, and a start time of 0, which is none: no proof, so it pages.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x20 _x35 1x80'
+      - series: 'unheaded_honeypot_bait_taken_total{job="honeypot",instance="e",host="east",decoy="web",bait="b"}'
+        values: '2x20 _x35 2x80'
+      - series: 'unheaded_honeypot_bait_read_total{job="honeypot",instance="e",host="east",decoy="web",bait="env"}'
+        values: '2x20 _x35 2x80'
+      - series: 'unheaded_auth_canary_used_total{job="kanban-app",instance="k",host="west",service="kanban-app"}'
+        values: '2x20 _x35 2x80'
+      - series: 'unheaded_honeypot_counting_since_seconds{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '0x20 _x35 0x80'
+      - series: 'process_start_time_seconds{job="kanban-app",instance="k",host="west"}'
+        values: '0x20 _x35 0x80'
+    alert_rule_test:
+      - eval_time: 825s
+        alertname: DecoyBaitTaken
+        exp_alerts: []
+      - eval_time: 825s
+        alertname: DecoyBaitRead
+        exp_alerts: []
+      - eval_time: 825s
+        alertname: CanaryKeyUsed
+        exp_alerts: []
+      - eval_time: 840s
+        alertname: DecoyBaitTaken
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, bait: b}
+            exp_annotations:
+              summary: "Decoy web on east: someone logged in with its bait (b)"
+              description: "A persona let in the credentials it is baited with; what they type next is logged. journalctl -u unheaded-honeypot@web on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 840s
+        alertname: DecoyBaitRead
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, bait: env}
+            exp_annotations:
+              summary: "Decoy web on east: a planted file was read (env)"
+              description: "Someone is going through a decoy's files. If the bait is env, they hold the canary key: watch for CanaryKeyUsed. journalctl -u unheaded-honeypot@web on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 840s
+        alertname: CanaryKeyUsed
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: kanban-app, instance: k, host: west, service: kanban-app}
+            exp_annotations:
+              summary: "The canary key was presented to kanban-app on west"
+              description: "Nobody is ever given that key: whoever presented it took it from a decoy. It was refused like any unknown key. Where from: the auth.canary_used audit line of kanban-app (wiki/Service-Auth.md)."
+              runbook_url: "wiki/Service-Auth.md"
+      - eval_time: 885s
+        alertname: DecoyBaitTaken
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, bait: b}
+            exp_annotations:
+              summary: "Decoy web on east: someone logged in with its bait (b)"
+              description: "A persona let in the credentials it is baited with; what they type next is logged. journalctl -u unheaded-honeypot@web on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 885s
+        alertname: DecoyBaitRead
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, bait: env}
+            exp_annotations:
+              summary: "Decoy web on east: a planted file was read (env)"
+              description: "Someone is going through a decoy's files. If the bait is env, they hold the canary key: watch for CanaryKeyUsed. journalctl -u unheaded-honeypot@web on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 885s
+        alertname: CanaryKeyUsed
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: kanban-app, instance: k, host: west, service: kanban-app}
+            exp_annotations:
+              summary: "The canary key was presented to kanban-app on west"
+              description: "Nobody is ever given that key: whoever presented it took it from a decoy. It was refused like any unknown key. Where from: the auth.canary_used audit line of kanban-app (wiki/Service-Auth.md)."
+              runbook_url: "wiki/Service-Auth.md"
+      - eval_time: 945s
+        alertname: DecoyBaitTaken
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, bait: b}
+            exp_annotations:
+              summary: "Decoy web on east: someone logged in with its bait (b)"
+              description: "A persona let in the credentials it is baited with; what they type next is logged. journalctl -u unheaded-honeypot@web on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 945s
+        alertname: DecoyBaitRead
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, bait: env}
+            exp_annotations:
+              summary: "Decoy web on east: a planted file was read (env)"
+              description: "Someone is going through a decoy's files. If the bait is env, they hold the canary key: watch for CanaryKeyUsed. journalctl -u unheaded-honeypot@web on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 945s
+        alertname: CanaryKeyUsed
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: kanban-app, instance: k, host: west, service: kanban-app}
+            exp_annotations:
+              summary: "The canary key was presented to kanban-app on west"
+              description: "Nobody is ever given that key: whoever presented it took it from a decoy. It was refused like any unknown key. Where from: the auth.canary_used audit line of kanban-app (wiki/Service-Auth.md)."
+              runbook_url: "wiki/Service-Auth.md"
+      - eval_time: 975s
+        alertname: DecoyBaitTaken
+        exp_alerts: []
+      - eval_time: 975s
+        alertname: DecoyBaitRead
+        exp_alerts: []
+      - eval_time: 975s
+        alertname: CanaryKeyUsed
+        exp_alerts: []
   # One scrape fails (2026-12-15 20:41:27Z); two minutes on, nothing fires.
   - interval: 15s
     input_series:

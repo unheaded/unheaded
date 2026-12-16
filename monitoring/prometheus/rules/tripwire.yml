@@ -23,10 +23,11 @@ groups:
       #      pages. (2026-12-15: 9 minutes without scrapes, then one failed
       #      scrape, paged every decoy ever touched.) And not in the first 5
       #      minutes of a Prometheus without its history (2026-12-04 21:46Z).
-      # Not caught: a touch in the last scrape before Prometheus itself dies,
-      # if it dies before this is evaluated and mailed; the decoy's journal has
-      # it. A first use in those first 5 minutes. A restart and the same count
-      # again, both between two scrapes less than 5 minutes apart.
+      # Not caught (wiki/Tripwire.md): a touch that was scraped but not
+      # evaluated and mailed before everything here stalled; one whose count
+      # was lost to a restart before any scrape; a restart and the same count
+      # again between two scrapes less than 5 minutes apart; a first use in
+      # those first 5 minutes.
       - alert: HoneypotTouched
         expr: |
           increase(unheaded_honeypot_connections_total[2m]) > 0
@@ -35,7 +36,7 @@ groups:
               (unheaded_honeypot_connections_total > 0 unless unheaded_honeypot_connections_total offset 2m)
               unless (
                 unheaded_honeypot_connections_total == last_over_time(unheaded_honeypot_connections_total[7d] offset 2m)
-                and on(job, instance, decoy) (unheaded_honeypot_counting_since_seconds == last_over_time(unheaded_honeypot_counting_since_seconds[7d] offset 2m) unless unheaded_honeypot_counting_since_seconds offset 2m)
+                and on(job, instance, decoy) ((unheaded_honeypot_counting_since_seconds == last_over_time(unheaded_honeypot_counting_since_seconds[7d] offset 2m)) > 0 unless unheaded_honeypot_counting_since_seconds offset 2m)
               )
             ) and on() (count(last_over_time(up[7d] offset 5m)) > 0)
         labels:
@@ -54,7 +55,7 @@ groups:
               (unheaded_honeypot_auth_attempts_total > 0 unless unheaded_honeypot_auth_attempts_total offset 2m)
               unless (
                 unheaded_honeypot_auth_attempts_total == last_over_time(unheaded_honeypot_auth_attempts_total[7d] offset 2m)
-                and on(job, instance, decoy) (unheaded_honeypot_counting_since_seconds == last_over_time(unheaded_honeypot_counting_since_seconds[7d] offset 2m) unless unheaded_honeypot_counting_since_seconds offset 2m)
+                and on(job, instance, decoy) ((unheaded_honeypot_counting_since_seconds == last_over_time(unheaded_honeypot_counting_since_seconds[7d] offset 2m)) > 0 unless unheaded_honeypot_counting_since_seconds offset 2m)
               )
             ) and on() (count(last_over_time(up[7d] offset 5m)) > 0)
         labels:
@@ -74,7 +75,7 @@ groups:
                 (unheaded_watch_packets_total{class=~"unexpected_in|unexpected_out|probe_in"} > 0 unless unheaded_watch_packets_total{class=~"unexpected_in|unexpected_out|probe_in"} offset 2m)
                 unless (
                   unheaded_watch_packets_total{class=~"unexpected_in|unexpected_out|probe_in"} == last_over_time(unheaded_watch_packets_total{class=~"unexpected_in|unexpected_out|probe_in"}[7d] offset 2m)
-                  and on(job, instance) (unheaded_watch_counting_since_seconds == last_over_time(unheaded_watch_counting_since_seconds[7d] offset 2m) unless unheaded_watch_counting_since_seconds offset 2m)
+                  and on(job, instance) ((unheaded_watch_counting_since_seconds == last_over_time(unheaded_watch_counting_since_seconds[7d] offset 2m)) > 0 unless unheaded_watch_counting_since_seconds offset 2m)
                 )
               ) and on() (count(last_over_time(up[7d] offset 5m)) > 0)
           )
