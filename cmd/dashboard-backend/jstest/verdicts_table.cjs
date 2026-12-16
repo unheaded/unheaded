@@ -82,6 +82,11 @@ h.run({
     const all = [evil, ...evil.children, ...evil.children.flatMap(c => c.children)];
     check('no cell is markup', all.some(e => String(e.innerHTML).includes('<img')), false);
     check('the text is there', String(evil.children[0].children[0].textContent), mark);
+    rows[3].verdict = mark; rows[3].id = 'a/b"#?&' + mark; await reload();
+    const bad = trs()[0], parts = [bad, ...bad.children, ...bad.children.flatMap(c => c.children)];
+    check('nor is a verdict', [parts.some(e => String(e.innerHTML).includes('<img')), parts.some(e => e.className === 'badge c-other')].join(), 'false,true');
+    check('nor an id', bad.children[0].children[0].href, 'https://west.example:20003/#item=' + encodeURIComponent(rows[3].id));
+    rows[3].verdict = 'replace'; rows[3].id = 'evil'; await reload();
     const a = trs()[1].children[0].children[0];
     check('a row links to Tyrin', a.href + ' ' + a.rel, 'https://west.example:20003/#item=alpha noopener');
     check('live from when', /^Live from Tyrin at .*the inventory of 2026-10-29\. Advisories checked/.test(text('vd-live')), true);
@@ -98,6 +103,10 @@ h.run({
       rows[0].note = 'x; ' + start + '1\n' + start + '2'; on['vd-csv']();
       if (start !== '\t') check('and one behind a separator', blob.includes(`"x; '${start}1\n'${start}2"`), true);
     }
+    rows[0].note = 'x;"=1+1;y'; on['vd-csv']();
+    check('nor behind a quote', blob.includes(`"x;""'=1+1;y"`), true);
+    rows[0].note = '\n'.repeat(40000); const t1 = process.hrtime.bigint(); on['vd-csv']();
+    check('in no time', Number(process.hrtime.bigint() - t1) / 1e6 < 500, true);
     rows[0].note = '';
 
     // "When" is a time, not a text.

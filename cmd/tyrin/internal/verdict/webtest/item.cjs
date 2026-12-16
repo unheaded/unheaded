@@ -12,7 +12,7 @@ const rows = () => [...get('#groups').innerHTML.matchAll(/<div class="(row[^"]*)
 global.document = { querySelector: get, getElementById: id => get('#' + id), querySelectorAll: s => s === '.row' ? rows() : [], createElement: mk, addEventListener() {}, activeElement: null };
 global.location = { hash: '#item=a%2Fb%22%3Cimg%3E' };
 global.window = { addEventListener: (ev, fn) => { on[ev] = fn; }, location: global.location };
-global.setInterval = () => 0;
+const every = []; global.setInterval = fn => { every.push(fn); return 0; };
 const item = id => ({ id, name: id, ver: '', where: 'go.mod', sec: 'Go modules' });
 const evil = 'a/b"<img>';
 const state = { snapshot: '2026-10-29', rubric: 'r', source: 's', caveats: {}, items: [item('one'), item(evil), item('two')], recs: {}, verdicts: {}, counts: {}, writable: false, seq: 1 };
@@ -34,6 +34,8 @@ const open = () => rows().filter(r => r.cls.includes('opened')).map(r => r.datas
   check('a search that could hide it is cleared', get('#q').value, '');
   for (const hash of ['#item=nobody', '#item=%E0%A4%A', '#item=', '#other', '']) { location.hash = hash; on.hashchange(); }
   check('what names nothing changes nothing', open() + ' ' + scrolled.length, 'two 3');
+  await every[1](); await settle();
+  check('a later report does not move the page', scrolled.length, 3);
   console.log(fails ? fails + ' FAILED' : 'ALL OK');
   process.exit(fails ? 1 : 0);
 })();

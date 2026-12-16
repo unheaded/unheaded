@@ -229,10 +229,11 @@ const Verdicts = {
 
     /** The view as CSV (RFC 4180). A cell that a spreadsheet would take for a
      *  formula gets an apostrophe before it, also one inside a text that the
-     *  spreadsheet might split (at a semicolon, a tab or a line). */
+     *  spreadsheet might split (at a semicolon, a tab or a line), quotes or
+     *  spaces before it or not. */
     csv() {
         const cell = v => '"' + String(v === null || v === undefined ? '' : v)
-            .replace(/(^|[;\t\r\n]\s*)(?=[=+\-@])/g, "$1'").replace(/^(?=[\t\r])/, "'").replace(/"/g, '""') + '"';
+            .replace(/(^|[;\t\r\n][ "']{0,20})(?=[=+\-@])/g, "$1'").replace(/^(?=[\t\r])/, "'").replace(/"/g, '""') + '"';
         const checked = Boolean(this.meta.advisories_at);
         const keys = ['id', 'name', 'version', 'section', 'where', 'tier', 'recommendation', 'reason', 'verdict', 'note', 'by', 'at', 'advisories', 'exploited', 'about', 'added'];
         const lines = [keys.join(',')];

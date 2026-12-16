@@ -197,8 +197,13 @@ func (c *Client) get(ctx context.Context, path string, out any) (found bool, err
 // atMost reads a list of no more than max entries.
 func atMost[T any](b []byte, max int) ([]T, error) {
 	d := json.NewDecoder(bytes.NewReader(b))
-	if t, err := d.Token(); err != nil || t != json.Delim('[') {
-		return nil, err // null is no list; another type has no entries to read
+	switch t, err := d.Token(); {
+	case err != nil:
+		return nil, err
+	case t == nil: // null: Go's empty list
+		return nil, nil
+	case t != json.Delim('['):
+		return nil, errors.New("not a list")
 	}
 	var out []T
 	for d.More() {
@@ -214,6 +219,40 @@ func atMost[T any](b []byte, max int) ([]T, error) {
 	return out, nil
 }
 
+// UnmarshalJSON reads an object of no more than maxRows names.
+func (m *byID[T]) UnmarshalJSON(b []byte) error {
+	d := json.NewDecoder(bytes.NewReader(b))
+	switch t, err := d.Token(); {
+	case err != nil:
+		return err
+	case t == nil:
+		return nil
+	case t != json.Delim('{'):
+		return errors.New("not an object")
+	}
+	out := byID[T]{}
+	for d.More() {
+		k, err := d.Token()
+		if err != nil {
+			return err
+		}
+		name, ok := k.(string)
+		if !ok {
+			return errors.New("not a name")
+		}
+		if len(out) == maxRows {
+			return ErrTooLarge
+		}
+		var v T
+		if err := d.Decode(&v); err != nil {
+			return err
+		}
+		out[name] = v
+	}
+	*m = out
+	return nil
+}
+
 func (l *items) UnmarshalJSON(b []byte) (err error) {
 	*l, err = atMost[item](b, maxRows)
 	return err
@@ -227,19 +266,22 @@ func (l *findings) UnmarshalJSON(b []byte) (err error) {
 // What is read of Tyrin's GET /api/v1/state and /api/v1/advisories.
 type (
 	state struct {
-		Snapshot string `json:"snapshot"`
-		Items    items  `json:"items"`
-		Recs     map[string]struct {
-			Verdict string `json:"verdict"`
-			Tier    string `json:"tier"`
-			Reason  string `json:"reason"`
-		} `json:"recs"`
-		Verdicts map[string]struct {
-			V    string    `json:"v"`
-			Note string    `json:"note"`
-			By   string    `json:"by"`
-			At   time.Time `json:"at"`
-		} `json:"verdicts"`
+		Snapshot string        `json:"snapshot"`
+		Items    items         `json:"items"`
+		Recs     byID[rec]     `json:"recs"`
+		Verdicts byID[verdict] `json:"verdicts"`
+	}
+	byID[T any] map[string]T
+	rec         struct {
+		Verdict string `json:"verdict"`
+		Tier    string `json:"tier"`
+		Reason  string `json:"reason"`
+	}
+	verdict struct {
+		V    string    `json:"v"`
+		Note string    `json:"note"`
+		By   string    `json:"by"`
+		At   time.Time `json:"at"`
 	}
 	advisories struct {
 		ScannedAt time.Time `json:"scanned_at"`

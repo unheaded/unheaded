@@ -109,18 +109,28 @@ func TestALyingTyrinIsBounded(t *testing.T) {
 		}
 		return strings.TrimSuffix(b.String(), ",")
 	}
+	names := func(n int) string {
+		var b strings.Builder
+		for i := range n {
+			fmt.Fprintf(&b, `"%d":{},`, i)
+		}
+		return strings.TrimSuffix(b.String(), ",")
+	}
 	for name, tc := range map[string]struct {
 		f    fakeTyrin
 		want error
 	}{
-		"a million empty rows":   {fakeTyrin{state: `{"snapshot":"x","items":[` + many(1_300_000, "{}") + `]}`}, ErrTooLarge},
-		"one row too many":       {fakeTyrin{state: `{"snapshot":"x","items":[` + items(maxRows+1) + `]}`, advisories: `{}`}, ErrTooLarge},
-		"one finding too many":   {fakeTyrin{state: stateBody, advisories: `{"scanned_at":"2026-12-15T07:20:31Z","findings":[` + many(maxFindings+1, `{}`) + `]}`}, ErrTooLarge},
-		"an id twice":            {fakeTyrin{state: `{"snapshot":"x","items":[{"id":"a"},{"id":"a"}]}`, advisories: `{}`}, ErrDown},
-		"no id":                  {fakeTyrin{state: `{"snapshot":"x","items":[{"name":"a"}]}`, advisories: `{}`}, ErrDown},
-		"any JSON object":        {fakeTyrin{state: `{}`, advisories: `{}`}, ErrDown},
-		"null":                   {fakeTyrin{state: `null`, advisories: `{}`}, ErrDown},
-		"items that are no list": {fakeTyrin{state: `{"snapshot":"x","items":{"id":"a"}}`, advisories: `{}`}, ErrDown},
+		"a million empty rows":      {fakeTyrin{state: `{"snapshot":"x","items":[` + many(1_300_000, "{}") + `]}`}, ErrTooLarge},
+		"one row too many":          {fakeTyrin{state: `{"snapshot":"x","items":[` + items(maxRows+1) + `]}`, advisories: `{}`}, ErrTooLarge},
+		"one finding too many":      {fakeTyrin{state: stateBody, advisories: `{"scanned_at":"2026-12-15T07:20:31Z","findings":[` + many(maxFindings+1, `{}`) + `]}`}, ErrTooLarge},
+		"an id twice":               {fakeTyrin{state: `{"snapshot":"x","items":[{"id":"a"},{"id":"a"}]}`, advisories: `{}`}, ErrDown},
+		"no id":                     {fakeTyrin{state: `{"snapshot":"x","items":[{"name":"a"}]}`, advisories: `{}`}, ErrDown},
+		"any JSON object":           {fakeTyrin{state: `{}`, advisories: `{}`}, ErrDown},
+		"null":                      {fakeTyrin{state: `null`, advisories: `{}`}, ErrDown},
+		"findings that are no list": {fakeTyrin{state: stateBody, advisories: `{"scanned_at":"2026-12-15T07:20:31Z","findings":{"item":"a"}}`}, ErrDown},
+		"verdicts that are a list":  {fakeTyrin{state: `{"snapshot":"x","items":[{"id":"a"}],"verdicts":[]}`, advisories: `{}`}, ErrDown},
+		"names without end":         {fakeTyrin{state: `{"snapshot":"x","items":[{"id":"a"}],"recs":{` + names(300_000) + `}}`, advisories: `{}`}, ErrTooLarge},
+		"items that are no list":    {fakeTyrin{state: `{"snapshot":"x","items":{"id":"a"}}`, advisories: `{}`}, ErrDown},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := tc.f.client(t)
@@ -135,6 +145,11 @@ func TestALyingTyrinIsBounded(t *testing.T) {
 				t.Errorf("%d MiB allocated for it", mb)
 			}
 		})
+	}
+	// No findings is null in Go's JSON: checked, and nothing found.
+	none := &fakeTyrin{state: stateBody, advisories: `{"scanned_at":"2026-12-15T07:20:31Z","findings":null}`}
+	if tb, err := none.client(t).Table(t.Context()); err != nil || tb.AdvisoriesAt == nil || tb.Rows[1].Exploited {
+		t.Errorf("no findings: %+v %v", tb, err)
 	}
 	// The most that is read is read, and fast: one component with every finding.
 	var b strings.Builder

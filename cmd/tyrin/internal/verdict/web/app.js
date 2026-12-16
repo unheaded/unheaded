@@ -144,6 +144,8 @@ document.querySelectorAll(".chip").forEach(c => c.addEventListener("click", () =
 // develop; absent until the first run.
 async function loadAdvisories() {
   let res;
+  const first = !advShown;
+  advShown = true;
   try { res = await fetch("/api/v1/advisories", { cache: "no-cache" }); } catch { return; }
   if (!res.ok) { ADV = {}; ADVMETA = null; $("#advsrc").textContent = res.status === 404 ? "No advisories report yet." : ""; render(); return; }
   const d = await res.json();
@@ -158,8 +160,9 @@ async function loadAdvisories() {
   const when = d.scanned_at ? new Date(d.scanned_at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "?";
   $("#advsrc").textContent = `Advisories: OSV and CISA KEV against develop ${d.commit ? d.commit.slice(0, 8) : "(commit unknown)"}, scanned ${when}.`;
   render();
-  // The first report adds boxes above the opened row and moves it away.
-  if (!advShown) { advShown = true; showOpened(); }
+  // It adds boxes above the opened row and moves it away. A later report
+  // must not move the page under a person who reads or types.
+  if (first) showOpened();
 }
 let advShown = false;
 
