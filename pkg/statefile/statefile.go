@@ -4,6 +4,7 @@
 // Package statefile keeps a service's state as one JSON file, replaced
 // atomically: a crash leaves the old state or the new one, never half of
 // either. For small state only; it rewrites the whole file on every save.
+// WriteFile is the same replacement for a file that is not JSON state.
 package statefile
 
 import (
@@ -49,40 +50,51 @@ func (f *File) Load(v any) (found bool, err error) {
 	return true, nil
 }
 
-// Save writes v: temp file in the same directory, fsync, rename, fsync the
-// directory. The file is 0600 and the directory, if created, 0700.
+// Save writes v with WriteFile. The file is 0600 and the directory, if
+// created, 0700.
 func (f *File) Save(v any) error {
-	dir := filepath.Dir(f.Path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(f.Path), 0o700); err != nil {
 		return err
 	}
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, filepath.Base(f.Path)+".*")
+	return WriteFile(f.Path, data, 0o600)
+}
+
+// syncFile is a variable for the test: what a crash leaves cannot be tried.
+var syncFile = (*os.File).Sync
+
+// WriteFile replaces path with data, all of it or nothing, also over a crash
+// or a power cut: a temporary file of a random name in the same directory,
+// its mode, fsync, rename, fsync of the directory. Without the first fsync a
+// rename can reach the disk before the bytes do, and leave an empty file
+// under the right name. The directory must exist.
+func WriteFile(path string, data []byte, mode os.FileMode) error {
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*")
 	if err != nil {
 		return err
 	}
 	defer func() { _ = os.Remove(tmp.Name()) }() // fails harmlessly after the rename
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
+	_, err = tmp.Write(data)
+	if err == nil {
+		err = tmp.Chmod(mode)
+	}
+	if err == nil {
+		err = syncFile(tmp)
+	}
+	if err := errors.Join(err, tmp.Close()); err != nil {
 		return err
 	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
+	if err := os.Rename(tmp.Name(), path); err != nil {
 		return err
 	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp.Name(), f.Path); err != nil {
-		return err
-	}
-	d, err := os.Open(dir) // #nosec G304 -- the operator-configured state dir
+	d, err := os.Open(dir) // #nosec G304 -- the directory the caller writes to
 	if err != nil {
 		return err
 	}
 	defer func() { _ = d.Close() }()
-	return d.Sync()
+	return syncFile(d)
 }

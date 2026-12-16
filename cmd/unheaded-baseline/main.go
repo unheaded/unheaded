@@ -48,6 +48,7 @@ import (
 	"unheaded/pkg/compliance/crosswalk"
 	"unheaded/pkg/compliance/crosswalk/collect"
 	"unheaded/pkg/compliance/remediation"
+	"unheaded/pkg/statefile"
 	wotanClient "unheaded/pkg/wotan-client"
 )
 
@@ -562,21 +563,7 @@ func writeAtomic(dir, name string, body []byte) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil { // #nosec G301 -- report is not secret
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, "."+name+"-*")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	if _, err := tmp.Write(body); err != nil {
-		return errors.Join(err, tmp.Close())
-	}
-	if err := tmp.Chmod(0o644); err != nil {
-		return errors.Join(err, tmp.Close())
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), filepath.Join(dir, name))
+	return statefile.WriteFile(filepath.Join(dir, name), body, 0o644)
 }
 
 func logf(w io.Writer, format string, args ...any) {

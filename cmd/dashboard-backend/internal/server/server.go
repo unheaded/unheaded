@@ -102,10 +102,6 @@ type Config struct {
 	// When nil, falls back to filesystem-relative "static" directory.
 	StaticFS fs.FS
 
-	// VizDir is the path to the advanced visualization directory (dashboard/).
-	// When set, files are served under /viz/. Defaults to "" (disabled).
-	VizDir string
-
 	// LogSource is the log store the viewer reads (ADR-164); nil: the
 	// viewer says that none is configured. LogSettings are its live view's;
 	// the zero value is the defaults.
@@ -529,8 +525,7 @@ func NewServer(config *Config, log *logger.Logger) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Security headers on every response. No CSP: the dashboard SPA relies on
-	// inline styles/handlers that a strict default-src would break.
+	// Security headers on every response; the CSP is set further out.
 	httpHandler = withSecurityHeaders(httpHandler)
 	// Outermost, so auth rejections are counted too.
 	httpHandler = s.instrumentHTTP(httpHandler)
@@ -716,18 +711,8 @@ func (s *Server) setupRoutes() {
 		staticFS = http.Dir("static")
 	}
 	s.staticFS = staticFS
-	staticHandler := http.FileServer(staticFS)
+	staticHandler := httputil.Files(staticFS)
 	s.mux.Handle("/static/", http.StripPrefix("/static/", staticHandler))
-
-	// Serve advanced visualizations from dashboard/ directory under /viz/ and /dashboard/
-	if s.config.VizDir != "" {
-		vizFS := http.Dir(s.config.VizDir)
-		vizHandler := http.StripPrefix("/viz/", http.FileServer(vizFS))
-		s.mux.Handle("/viz/", vizHandler)
-		// Also serve under /dashboard/ for asset references (css/, js/)
-		dashHandler := http.StripPrefix("/dashboard/", http.FileServer(vizFS))
-		s.mux.Handle("/dashboard/", dashHandler)
-	}
 
 	// Serve dashboard pages
 	s.mux.HandleFunc("/logs", s.handleStaticFile("logs.html"))
@@ -747,7 +732,7 @@ func (s *Server) handleStaticIndex(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.Close() // #nosec G104 -- close on a read/cleanup path; nothing was buffered that a close error could lose
-		http.FileServer(s.staticFS).ServeHTTP(w, r)
+		httputil.Files(s.staticFS).ServeHTTP(w, r)
 		return
 	}
 	s.serveStaticFile(w, r, "index.html")
@@ -1194,11 +1179,14 @@ func (s *Server) handleServicesGet(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// maxServiceConfigBody is far more than a service's configuration takes.
+const maxServiceConfigBody = 256 << 10
+
 // handleServicesPost creates a new service config via POST.
 func (s *Server) handleServicesPost(w http.ResponseWriter, r *http.Request) {
 	var cfg discovery.ServiceConfig
-	if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
-		http.Error(w, fmt.Sprintf("invalid request body: %v", err), http.StatusBadRequest)
+	if code, err := httputil.ReadJSON(w, r, maxServiceConfigBody, &cfg); err != nil {
+		http.Error(w, fmt.Sprintf("invalid request body: %v", err), code)
 		return
 	}
 
@@ -1280,8 +1268,8 @@ func (s *Server) handleServiceByNameGet(w http.ResponseWriter, r *http.Request, 
 
 func (s *Server) handleServiceByNamePut(w http.ResponseWriter, r *http.Request, name string) {
 	var cfg discovery.ServiceConfig
-	if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
-		http.Error(w, fmt.Sprintf("invalid request body: %v", err), http.StatusBadRequest)
+	if code, err := httputil.ReadJSON(w, r, maxServiceConfigBody, &cfg); err != nil {
+		http.Error(w, fmt.Sprintf("invalid request body: %v", err), code)
 		return
 	}
 

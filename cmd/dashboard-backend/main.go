@@ -106,7 +106,6 @@ var (
 	// Service endpoint overrides — defaults to 127.0.0.1 (localhost).
 	// Use --services-file to override with LXD IPs or other endpoints.
 	servicesFile = flag.String("services-file", "", "Path to services endpoint file (name=host:port per line)")
-	vizDir       = flag.String("viz-dir", "", "Path to advanced visualizations directory (dashboard/), served under /viz/")
 
 	// Every metric the page shows is read from VictoriaMetrics (ADR-147
 	// decision 9); the dashboard keeps no series of its own.
@@ -262,7 +261,6 @@ func main() {
 
 		ServiceEndpoints: serviceEndpoints,
 		StaticFS:         dashboardFS,
-		VizDir:           *vizDir,
 		VMUrl:            *vmURL,
 		ComplianceRoot:   *complianceRoot,
 		DevPlaintext:     *devPlaintext,

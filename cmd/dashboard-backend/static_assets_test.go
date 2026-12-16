@@ -78,8 +78,8 @@ func TestStylesheetsLoadOnlyWhatIsServed(t *testing.T) {
 	}
 }
 
-// dashboard/ holds a second copy of the pages (the image copies it to
-// /app/viz). Its stylesheets are held to the same rule against the files
+// dashboard/ holds older pages that no service serves since 2026-12-16
+// (ADR-165 H1), but for the UPC console (cmd/upc-tty-bridge). Their stylesheets are held to the same rule against the files
 // beside them.
 func TestRepoDashboardStylesheetsLoadOnlyWhatIsThere(t *testing.T) {
 	root := filepath.Join("..", "..", "dashboard")

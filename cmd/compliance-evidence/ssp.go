@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"unheaded/pkg/compliance/crosswalk"
+	"unheaded/pkg/statefile"
 )
 
 // The system security plan (M-104): `compliance-evidence ssp` renders the
@@ -214,19 +215,5 @@ func writeFileAtomic(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { // #nosec G301 -- a docs directory, world-readable like the rest of the repo
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".ssp-*.md")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	if _, err := tmp.Write(data); err != nil {
-		return errors.Join(err, tmp.Close())
-	}
-	if err := tmp.Chmod(0o644); err != nil {
-		return errors.Join(err, tmp.Close())
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return statefile.WriteFile(path, data, 0o644)
 }

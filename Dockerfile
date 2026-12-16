@@ -247,8 +247,6 @@ RUN addgroup -S -g 16728 dashboard-backend && \
 WORKDIR /app
 
 COPY --from=builder /build/bin/dashboard-backend /app/dashboard-backend
-# Copy advanced visualization files for --viz-dir
-COPY --from=builder /build/dashboard/ /app/viz/
 
 RUN mkdir -p /data && chown 16728:16728 /data
 
@@ -259,7 +257,7 @@ EXPOSE 20000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
     CMD ["/usr/local/bin/healthprobe", "20000"]
 
-ENTRYPOINT ["/app/dashboard-backend", "--viz-dir", "/app/viz"]
+ENTRYPOINT ["/app/dashboard-backend"]
 
 # ============================================================================
 # STAGE 11: KANBAN-APP - THE META MOMENT (Self-Hosting Proof)

@@ -22,6 +22,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -36,6 +37,7 @@ import (
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/compliance/crosswalk"
 	"unheaded/pkg/compliance/crosswalk/collect"
+	"unheaded/pkg/statefile"
 )
 
 func main() {
@@ -267,21 +269,11 @@ func writeAtomic(path string, recs []crosswalk.Record) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { // #nosec G301 -- evidence is not secret; the dashboard reads it
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".evidence-*.json")
-	if err != nil {
+	var b bytes.Buffer
+	if err := crosswalk.WriteEvidence(&b, recs); err != nil {
 		return err
 	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	if err := crosswalk.WriteEvidence(tmp, recs); err != nil {
-		return errors.Join(err, tmp.Close())
-	}
-	if err := tmp.Chmod(0o644); err != nil {
-		return errors.Join(err, tmp.Close())
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return statefile.WriteFile(path, b.Bytes(), 0o644)
 }
 
 // runBaseline writes compliance/baseline/baseline.yaml from the catalog: the

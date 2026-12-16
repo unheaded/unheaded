@@ -240,7 +240,7 @@ func main() {
 	mux.HandleFunc("/api/v1/kbd/drain", hub.handleKbdDrain)
 	mux.HandleFunc("/metrics", hub.handleMetrics)
 	// Static asset endpoint for xterm.js page (served from ../../dashboard/).
-	mux.Handle("/", http.FileServer(http.Dir("../../dashboard/")))
+	mux.Handle("/", httputil.Files(http.Dir("../../dashboard/")))
 
 	fmt.Fprintf(os.Stderr, "[upc-tty-bridge] listening on %s\n", addr)
 	fmt.Fprintf(os.Stderr, "[upc-tty-bridge] connect: ws://%s/console?instance=222\n", addr)

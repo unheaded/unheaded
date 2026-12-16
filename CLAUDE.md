@@ -295,7 +295,7 @@ unheaded/
 │   ├── containers/       # Per-service configs
 │   └── modules/          # Shared modules (hardening, networking)
 │
-├── dashboard/             # Main dashboard UI
+├── dashboard/             # Older pages, served by nothing but the UPC console (cmd/upc-tty-bridge); the dashboard UI is cmd/dashboard-backend/static
 ├── kanban/               # Kanban app (meta moment)
 ├── pkg/                  # Shared Go packages
 ├── docs/                 # Documentation
