@@ -1173,11 +1173,14 @@ func (s *Server) handleServicesGet(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// maxServiceConfigBody is far more than a service's configuration takes.
+const maxServiceConfigBody = 256 << 10
+
 // handleServicesPost creates a new service config via POST.
 func (s *Server) handleServicesPost(w http.ResponseWriter, r *http.Request) {
 	var cfg discovery.ServiceConfig
-	if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
-		http.Error(w, fmt.Sprintf("invalid request body: %v", err), http.StatusBadRequest)
+	if code, err := httputil.ReadJSON(w, r, maxServiceConfigBody, &cfg); err != nil {
+		http.Error(w, fmt.Sprintf("invalid request body: %v", err), code)
 		return
 	}
 
@@ -1259,8 +1262,8 @@ func (s *Server) handleServiceByNameGet(w http.ResponseWriter, r *http.Request, 
 
 func (s *Server) handleServiceByNamePut(w http.ResponseWriter, r *http.Request, name string) {
 	var cfg discovery.ServiceConfig
-	if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
-		http.Error(w, fmt.Sprintf("invalid request body: %v", err), http.StatusBadRequest)
+	if code, err := httputil.ReadJSON(w, r, maxServiceConfigBody, &cfg); err != nil {
+		http.Error(w, fmt.Sprintf("invalid request body: %v", err), code)
 		return
 	}
 
