@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"runtime"
 	"syscall"
 	"testing"
 	"time"
@@ -206,6 +207,19 @@ func TestLatencyProbeMeasures(t *testing.T) {
 		t.Fatal(err)
 	}
 	go func() {
+		// A start this thread left behind, of a call whose return was missed,
+		// is not this call's.
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		key := struct {
+			PidTgid uint64
+			Op      uint8
+			_       [7]byte
+		}{PidTgid: uint64(pid)<<32 | uint64(syscall.Gettid()), Op: 3}
+		if err := kl.collection.Maps["INFLIGHT"].Put(key, [2]uint64{1, 0}); err != nil {
+			done <- err
+			return
+		}
 		c, _, err := syscall.Accept(fd)
 		if err == nil {
 			_ = syscall.Close(c)

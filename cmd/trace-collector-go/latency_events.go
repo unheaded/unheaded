@@ -47,6 +47,10 @@ const (
 	// still on its way out.
 	latencyWindow = 2 * time.Second
 
+	// maxLatencyHold is the longest a window goes on: what is older would be
+	// shown as of now. Its calls are then counted as dropped.
+	maxLatencyHold = 30 * time.Second
+
 	// maxLatencyGroups and maxLatencyBuckets bound a window's memory: one
 	// group an (operation, process, trace), and in it a bucket for each
 	// length of time that was seen.
@@ -163,8 +167,9 @@ type latencyCollector struct {
 	now     func() time.Time
 
 	groups  map[latencyGroup]*latencySum
-	buckets int   // in all groups
-	second  int64 // the second being counted, and how many of each it had
+	buckets int       // in all groups
+	began   time.Time // the window
+	second  int64     // the second being counted, and how many of each it had
 	taken   [len(latencyOperations)]int
 
 	// What happened since count was last called. A metric by its label costs
@@ -237,6 +242,13 @@ func (c *latencyCollector) count() {
 	c.read, c.dropped, c.badSize, c.badOp = [len(latencyOperations)]uint64{}, [len(latencyOperations)]uint64{}, 0, 0
 }
 
+// take ends the window and begins another.
+func (c *latencyCollector) take(now time.Time) latencyWindowed {
+	w := latencyWindowed{at: now, groups: c.groups}
+	c.groups, c.buckets, c.began = map[latencyGroup]*latencySum{}, 0, now
+	return w
+}
+
 // emit publishes a window, one message a group, as the dashboard's
 // LatencyEvent: how many calls took how long, and the latest, the lowest and
 // the most beside it, stamped with the window's wall-clock time.
@@ -284,16 +296,22 @@ func (c *latencyCollector) run(ctx context.Context, ring latencyRing) {
 		}
 	}()
 	var rec ringbuf.Record
-	next := c.now().Add(latencyWindow)
+	c.began = c.now()
+	next := c.began.Add(latencyWindow)
 	for ctx.Err() == nil {
 		now := c.now()
 		if !now.Before(next) {
-			c.count()
 			select {
 			case out <- latencyWindowed{at: now, groups: c.groups}:
-				c.groups, c.buckets = map[latencyGroup]*latencySum{}, 0
+				c.take(now)
 			default: // the last one is not out yet: this one goes on
+				if now.Sub(c.began) >= maxLatencyHold {
+					for g, s := range c.take(now).groups {
+						c.dropped[g.operation] += s.samples
+					}
+				}
 			}
+			c.count()
 			next = now.Add(latencyWindow)
 		}
 		ring.SetDeadline(next)
@@ -314,14 +332,14 @@ func (c *latencyCollector) run(ctx context.Context, ring latencyRing) {
 }
 
 // readLatencyEvents reads the loaded probe's ring in the background until ctx
-// is done, and says on /metrics which operations it measures.
+// is done, and says on /metrics which operations it measures. A nil kl is a
+// probe that is switched off or was refused: it measures none.
 func readLatencyEvents(ctx context.Context, kl *LatencyKprobeLoader, perSec int, publish func([]byte)) error {
-	for op, name := range latencyOperations {
-		v := 0.0
-		if kl.measures(op) {
-			v = 1
-		}
-		latencyMeasured.WithLabelValues(name).Set(v)
+	for _, name := range latencyOperations {
+		latencyMeasured.WithLabelValues(name).Set(0)
+	}
+	if kl == nil {
+		return errors.New("latency-probe is not loaded")
 	}
 	em := kl.EventsMap()
 	if em == nil {
@@ -330,6 +348,11 @@ func readLatencyEvents(ctx context.Context, kl *LatencyKprobeLoader, perSec int,
 	ring, err := ringbuf.NewReader(em)
 	if err != nil {
 		return fmt.Errorf("read the LATENCY_EVENTS ring: %w", err)
+	}
+	for op, name := range latencyOperations {
+		if kl.measures(op) {
+			latencyMeasured.WithLabelValues(name).Set(1)
+		}
 	}
 	go func() {
 		defer func() { _ = ring.Close() }()

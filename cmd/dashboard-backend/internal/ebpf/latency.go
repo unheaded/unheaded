@@ -64,12 +64,16 @@ func samplesOf(e *LatencyEvent, at time.Time) []latencySample {
 	return out
 }
 
+// mergeBack is how far back add looks for a sample to add to: the lengths of
+// time there are in a moment of two hosts whose messages cross.
+const mergeBack = 1024
+
 // add takes a sample in. The collector's messages of one moment share their
 // lengths of time, one message a process: they are kept together, or a busy
 // host would push the older part of the window out.
 func (sw *slidingWindow) add(s latencySample) {
-	for i := len(sw.samples) - 1; i >= 0 && sw.samples[i].timestamp.Equal(s.timestamp); i-- {
-		if o := &sw.samples[i]; o.latencyNs == s.latencyNs {
+	for i := len(sw.samples) - 1; i >= max(0, len(sw.samples)-mergeBack); i-- {
+		if o := &sw.samples[i]; o.latencyNs == s.latencyNs && o.timestamp.Equal(s.timestamp) {
 			o.calls += s.calls
 			o.lowest, o.highest = min(o.lowest, s.lowest), max(o.highest, s.highest)
 			return
@@ -226,7 +230,7 @@ func summarize(window time.Duration, values []latencySample) PercentileResult {
 	at := func(p float64) uint64 { return min(max(percentile(values, calls, p), lowest), highest) }
 	return PercentileResult{
 		Window:      window,
-		SampleCount: int(min(calls, math.MaxInt32)), // #nosec G115 -- bounded by MaxInt32
+		SampleCount: calls,
 		P50Ns:       at(0.50),
 		P90Ns:       at(0.90),
 		P99Ns:       at(0.99),
@@ -268,7 +272,7 @@ func (lh *LatencyHistogram) Stats() LatencyStats {
 // PercentileResult holds computed percentile values.
 type PercentileResult struct {
 	Window      time.Duration `json:"window"`
-	SampleCount int           `json:"sample_count"`
+	SampleCount uint64        `json:"sample_count"`
 	P50Ns       uint64        `json:"p50_ns"`
 	P90Ns       uint64        `json:"p90_ns"`
 	P99Ns       uint64        `json:"p99_ns"`

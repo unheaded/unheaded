@@ -56,8 +56,7 @@ func collect(t *testing.T, perSec int) (*latencyCollector, func() []publishedLat
 	return c, func() []publishedLatency {
 		t.Helper()
 		c.count()
-		c.emit(latencyWindowed{at: c.now(), groups: c.groups})
-		c.groups, c.buckets = map[latencyGroup]*latencySum{}, 0
+		c.emit(c.take(c.now()))
 		out := make([]publishedLatency, len(raw))
 		for i, b := range raw {
 			if err := json.Unmarshal(b, &out[i]); err != nil {
@@ -223,6 +222,10 @@ func TestLatencyBucketsAreBounded(t *testing.T) {
 	if d := latencyEventsDropped.WithLabelValues("tcp_send").Value() - dropped; d != groups*130-maxLatencyBuckets {
 		t.Errorf("dropped %v", d)
 	}
+	c.add(rawLatencyEvent(0, 1, 1), c.now())
+	if got := flush(); len(got) != 1 {
+		t.Errorf("the next window is full from the start: %+v", got)
+	}
 }
 
 // Past the cap an event costs next to nothing: no allocation at all (R3).
@@ -316,7 +319,7 @@ func TestLatencyRunWaitsAfterAnError(t *testing.T) {
 // A publisher that waits does not hold up the reading, and what is read
 // meanwhile goes out with the next window (R8).
 func TestLatencyASlowPublisherLosesNothing(t *testing.T) {
-	read := latencyEventsRead.WithLabelValues("tcp_recv").Value()
+	read, dropped := latencyEventsRead.WithLabelValues("tcp_recv").Value(), latencyEventsDropped.WithLabelValues("tcp_recv").Value()
 	release, sent := make(chan struct{}), make(chan uint64, 16)
 	c := newLatencyCollector(1<<30, func(b []byte) {
 		<-release
@@ -363,11 +366,36 @@ func TestLatencyASlowPublisherLosesNothing(t *testing.T) {
 		}
 		break
 	}
-	if all := latencyEventsRead.WithLabelValues("tcp_recv").Value() - read; float64(got) != all {
-		t.Errorf("%d calls published of %v read", got, all)
+	// On a slow machine the wait can pass maxLatencyHold of this fast clock:
+	// what was given up then is counted.
+	all, lost := latencyEventsRead.WithLabelValues("tcp_recv").Value()-read, latencyEventsDropped.WithLabelValues("tcp_recv").Value()-dropped
+	if float64(got)+lost != all || got == 0 {
+		t.Errorf("%d calls published and %v dropped of %v read", got, lost, all)
 	}
 	cancel()
 	<-done
+}
+
+// A publisher stuck for minutes: what waited too long is dropped and counted,
+// not shown as of now.
+func TestLatencyAWindowDoesNotWaitForEver(t *testing.T) {
+	dropped := latencyEventsDropped.WithLabelValues("tcp_accept").Value()
+	c := newLatencyCollector(1<<30, func([]byte) { <-t.Context().Done() })
+	start := time.Now()
+	c.now = func() time.Time { return start.Add(100 * time.Since(start)) }
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ring := &fakeRing{records: [][]byte{rawLatencyEvent(3, 1, 10)}}
+	ring.endless.Store(true)
+	go c.run(ctx, ring)
+	for deadline := time.Now().Add(10 * time.Second); latencyEventsDropped.WithLabelValues("tcp_accept").Value() == dropped; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("nothing dropped in 1,000 s of a stuck publisher")
+		}
+	}
+	if d := 100 * time.Since(start); d < maxLatencyHold {
+		t.Errorf("dropped after %s", d)
+	}
 }
 
 func TestLatencyEventsPerSecFromEnv(t *testing.T) {
@@ -440,9 +468,18 @@ func TestWhichOperationsAreMeasured(t *testing.T) {
 			kl.attached[prog] = true
 		}
 	}
-	// An object with no ring says so, after it said what it measures.
-	kl.attached["tcp_accept_enter"] = false
-	if err := readLatencyEvents(t.Context(), kl, 1, nil); err == nil || latencyMeasured.WithLabelValues("tcp_accept").Value() != 0 || latencyMeasured.WithLabelValues("tcp_send").Value() != 1 {
-		t.Errorf("%v", err)
+	// No probe, or one whose ring cannot be read, measures nothing.
+	for _, kl := range []*LatencyKprobeLoader{nil, kl} {
+		for _, name := range latencyOperations {
+			latencyMeasured.WithLabelValues(name).Set(1)
+		}
+		if err := readLatencyEvents(t.Context(), kl, 1, nil); err == nil {
+			t.Error("no error")
+		}
+		for _, name := range latencyOperations {
+			if v := latencyMeasured.WithLabelValues(name).Value(); v != 0 {
+				t.Errorf("%s measured: %v", name, v)
+			}
+		}
 	}
 }

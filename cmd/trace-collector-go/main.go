@@ -808,12 +808,10 @@ func runUnifiedMode(ctx context.Context, healthSrv *transport.HealthServer, tran
 	}
 
 	// Latency by operation, from the probe's ring.
-	if latencyLoader != nil {
-		if err := readLatencyEvents(ctx, latencyLoader, latencyPerSec, func(payload []byte) { publisher.PublishLatencyEvent(payload) }); err != nil {
-			log.Error().Err(err).Msg("no latency reaches the dashboard")
-		} else {
-			log.Info().Int("events_per_second", latencyPerSec).Dur("window", latencyWindow).Msg("latency events: reading the probe's ring")
-		}
+	if err := readLatencyEvents(ctx, latencyLoader, latencyPerSec, func(payload []byte) { publisher.PublishLatencyEvent(payload) }); err != nil {
+		log.Warn().Err(err).Msg("no latency reaches the dashboard")
+	} else {
+		log.Info().Int("events_per_second", latencyPerSec).Dur("window", latencyWindow).Msg("latency events: reading the probe's ring")
 	}
 	// LATENCY_MAP is only counted (latency_sweep.go).
 	if directLatencyMap != nil {

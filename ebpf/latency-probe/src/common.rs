@@ -90,9 +90,8 @@ mod tests {
     }
 
     #[test]
-    fn test_insert_failed_stat_is_next_free_key() {
-        // Keys 0-8 are taken by main.rs (send/recv/connect enter and exit,
-        // events sent and dropped, map updates). 9 is the next free one.
+    fn test_insert_failed_stat_follows_updates() {
+        // main.rs has the other keys: 0-7 and 10-13.
         assert_eq!(STAT_MAP_INSERT_FAILED, 9);
         assert_eq!(STAT_MAP_INSERT_FAILED, STAT_MAP_UPDATES + 1);
         assert!(STAT_MAP_INSERT_FAILED < LATENCY_STATS_ENTRIES);

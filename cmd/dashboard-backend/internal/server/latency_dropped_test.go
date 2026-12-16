@@ -5,8 +5,10 @@ package server
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	ebpfPkg "unheaded/cmd/dashboard-backend/internal/ebpf"
 )
@@ -44,5 +46,23 @@ func TestLatencySaysWhatWasDropped(t *testing.T) {
 	vm.down.Store(true)
 	if d, said := get()["dropped_per_second"]; said {
 		t.Errorf("VictoriaMetrics is down and the answer says %v", d)
+	}
+}
+
+// A VictoriaMetrics that accepts and never answers does not hold the page up.
+func TestLatencyDoesNotWaitForVictoriaMetrics(t *testing.T) {
+	s := newVMServer(t, &fakeVM{})
+	hang := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	t.Cleanup(hang.Close)
+	vm, err := newVMClient(hang.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.vm = vm
+	s.ebpfIngestor = ebpfPkg.NewIngestor(ebpfPkg.DefaultIngestorConfig(), nil, nil)
+	start, rec := time.Now(), httptest.NewRecorder()
+	s.handleLatency(rec, httptest.NewRequest("GET", "/api/v1/latency", nil))
+	if d := time.Since(start); rec.Code != 200 || d > 2*time.Second {
+		t.Errorf("%d after %s", rec.Code, d)
 	}
 }

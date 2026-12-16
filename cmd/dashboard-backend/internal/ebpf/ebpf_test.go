@@ -1173,8 +1173,8 @@ func TestIngestor_BenchTopicIsAPacketTopic(t *testing.T) {
 func TestLatencyHistogram_WeighsByCalls(t *testing.T) {
 	lh := NewLatencyHistogram(LatencyHistogramConfig{})
 	at := uint64(time.Now().Add(-time.Second).UnixNano())
-	for w := range uint64(5) { // a window's messages come one after another
-		for pid := range uint32(20) {
+	for pid := range uint32(20) { // messages of five moments, crossing
+		for w := range uint64(5) {
 			lh.Ingest(&LatencyEvent{TimestampNs: at - w*2_000_000, PID: pid, Operation: OpTcpRecv, LatencyNs: 900,
 				Buckets: [][2]uint64{{503_316_480, 30}, {928, 970}}, LowestNs: 901, HighestNs: 500_000_000})
 		}
