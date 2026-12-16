@@ -57,7 +57,7 @@ type Config struct {
 	TTL              time.Duration  // DASHBOARD_NAMES_TTL: how long a name is kept
 	NegativeTTL      time.Duration  // DASHBOARD_NAMES_NEGATIVE_TTL: how long "no name" is kept
 	LookupsPerSecond int            // DASHBOARD_NAMES_LOOKUPS_PER_SEC
-	Networks         []netip.Prefix // DASHBOARD_NAMES_NETWORKS: nothing outside them is looked up, or taken from an announcement
+	Networks         []netip.Prefix // this process's own, and DASHBOARD_NAMES_NETWORKS beside them: nothing outside them is looked up, or taken from an announcement
 	Own              []netip.Prefix // this process's own addresses, each with its network
 	Announced        bool           // DASHBOARD_NAMES_NETWORKS is set: read the announcements too
 }
@@ -107,6 +107,9 @@ func FromEnv() (Config, error) {
 		return Config{}, err
 	}
 	c.Own = own
+	for _, p := range own {
+		c.Networks = append(c.Networks, p.Masked())
+	}
 	if raw := os.Getenv("DASHBOARD_NAMES_NETWORKS"); raw != "" {
 		for s := range strings.SplitSeq(raw, ",") {
 			p, err := netip.ParsePrefix(strings.TrimSpace(s))
@@ -116,10 +119,6 @@ func FromEnv() (Config, error) {
 			c.Networks = append(c.Networks, p.Masked())
 		}
 		c.Announced = true
-		return c, nil
-	}
-	for _, p := range own {
-		c.Networks = append(c.Networks, p.Masked())
 	}
 	return c, nil
 }

@@ -1229,8 +1229,8 @@
         state.flowLayout = layout;
 
         // Draw the edges with the most bytes. Those that were there before are
-        // routed first and in the same order, so that a line does not move
-        // because another one came or grew.
+        // routed first and in the same order, so that no line moves because
+        // another one grew, and few do because one came or went.
         var shown = edgeArr.filter(function(e) { return pos[e.src] && pos[e.dst]; }).slice(0, 30), before = state.flowRouted || [];
         var rank = function(e) { var i = before.indexOf(e.key); return i < 0 ? before.length : i; };
         shown.sort(function(a, b) { return rank(a) - rank(b) || (a.key < b.key ? -1 : 1); });
@@ -1326,10 +1326,14 @@
             ctx.stroke();
 
             // Its name beneath, then its address when that says more.
-            var small = nodeR < 14, line = small ? 9 : 12;
+            // In a narrow pane a line may pass behind it.
+            var small = nodeR < 14, line = small ? 9 : 12, name = nodeLabel(n, p.w, small ? 9 : 12, prefix);
+            var wide = name.length * (small ? 5.4 : 7.2) + 4;
+            ctx.fillStyle = 'rgba(10, 10, 10, 0.75)';
+            ctx.fillRect(p.x - wide / 2, p.y + nodeR + line - line / 2 - 1, wide, line + 2);
             ctx.fillStyle = '#ddd'; ctx.font = (small ? '9px' : 'bold 12px') + ' monospace';
             ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-            ctx.fillText(nodeLabel(n, p.w, small ? 9 : 12, prefix), p.x, p.y + nodeR + line);
+            ctx.fillText(name, p.x, p.y + nodeR + line);
             if (small) return;
             ctx.fillStyle = '#777'; ctx.font = '9px monospace';
             ctx.fillText(fitText((n.label === n.id ? '' : n.id + ' | ') + n.conns + ' flows | ' + formatBytes(n.bytes), p.w, 9), p.x, p.y + nodeR + 2 * line);

@@ -6,9 +6,13 @@ package main
 import (
 	"net/netip"
 	"testing"
+	"time"
 
 	"unheaded/cmd/dashboard-backend/internal/names"
+	"unheaded/pkg/discovery"
 	"unheaded/pkg/logger"
+	wotanClient "unheaded/pkg/wotan-client"
+	"unheaded/pkg/wotan-client/wotantest"
 )
 
 // The hosts of the environment reach the resolver, and a setting that cannot
@@ -34,5 +38,30 @@ func TestFlowNamesKnowsTheHosts(t *testing.T) {
 	t.Setenv("DASHBOARD_NAMES_MAX", "0")
 	if _, err := flowNames(t.Context(), nil, hosts, logger.New(t.Output())); err == nil {
 		t.Error("a setting that cannot be used")
+	}
+}
+
+// system.discovery is asked for only when DASHBOARD_NAMES_NETWORKS is set: in
+// the compose stack nobody needs it, and Wotan does not allow it there.
+func TestAnnouncementsAreAnOption(t *testing.T) {
+	fake := wotantest.Reserve(t)
+	fake.Start(t)
+	wc, err := wotanClient.NewClient(fake.Addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = wc.Close() }()
+	if _, err := flowNames(t.Context(), wc, nil, logger.New(t.Output())); err != nil {
+		t.Fatal(err)
+	}
+	if wotantest.WaitFor(300*time.Millisecond, func() bool { return len(fake.Joins(discovery.DiscoveryTopic)) > 0 }) {
+		t.Error("joined system.discovery without being told to")
+	}
+	t.Setenv("DASHBOARD_NAMES_NETWORKS", "10.9.0.0/24")
+	if _, err := flowNames(t.Context(), wc, nil, logger.New(t.Output())); err != nil {
+		t.Fatal(err)
+	}
+	if !wotantest.WaitFor(5*time.Second, func() bool { return len(fake.Joins(discovery.DiscoveryTopic)) > 0 }) {
+		t.Error("did not join system.discovery")
 	}
 }

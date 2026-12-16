@@ -404,12 +404,13 @@ func TestFromEnv(t *testing.T) {
 			})
 		}
 	}
+	own := c.Networks
 	if c.Announced {
 		t.Error("announcements are read without being asked for")
 	}
 	t.Setenv("DASHBOARD_NAMES_NETWORKS", "172.28.1.7/24, fd00::/48")
-	if c, err := FromEnv(); err != nil || !c.Announced || fmt.Sprint(c.Networks) != "[172.28.1.0/24 fd00::/48]" {
-		t.Errorf("%v %v", c.Networks, err)
+	if c, err := FromEnv(); err != nil || !c.Announced || fmt.Sprint(c.Networks[len(own):]) != "[172.28.1.0/24 fd00::/48]" || fmt.Sprint(c.Networks[:len(own)]) != fmt.Sprint(own) {
+		t.Errorf("%v %v, want the own networks %v too", c.Networks, err, own)
 	}
 }
 

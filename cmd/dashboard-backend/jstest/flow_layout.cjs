@@ -157,6 +157,9 @@ h.run({
     // A scan: the names stay, and it says how many addresses are not drawn.
     await draw(stack.map((_n, i) => flow(ip(i), ip((i + 1) % 17), 80, 500)).concat(Array.from({ length: 300 }, (_, i) => flow('9.9.' + (i >> 8) + '.' + (i & 255), ip(0), 80, 1 + i))), all);
     check('300 unnamed addresses', [drawn.length, texts.filter(t => t.text.startsWith('unheaded-')).length, texts.some(t => / \| 276 more addresses/.test(t.text))].join(), '41,17,true');
+    check('the ones with the most bytes', [['9.9.1.43', true], ['9.9.1.20', true], ['9.9.1.19', false], ['9.9.0.0', false]].every(([a, is]) => texts.some(t => t.text === a) === is), true);
+    await draw(Array.from({ length: 40 }, (_, i) => flow('9.9.0.' + i, ip(0), 80, 900 + i)).concat(stack.map((_n, i) => flow(ip(i), ip((i + 1) % 17), 80, 5))), all);
+    check('an address left out takes no line from the others', lines.length, 30);
     const fan = []; for (let i = 0; i < 15; i++) fan.push(flow(ip(i), ip(i + 2), 80), flow(ip(16), ip(i), 443));
     await draw(fan, all);
     const tags = texts.filter(t => /^:\S+ \(\d+\)$/.test(t.text));

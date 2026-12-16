@@ -26,7 +26,7 @@ WebSocket push and the API behind the dashboard UI. Bridges eBPF trace data from
 
 1. the hosts of `DASHBOARD_HOSTS`, and loopback;
 2. Docker's resolver, for containers on the dashboard's own networks;
-3. the services that announce themselves on `system.discovery`, **only when `DASHBOARD_NAMES_NETWORKS` is set** and if one service alone announces that address. It comes after Docker because a service announces its own address and nothing checks that it is its own: on a network Docker should know, it counts only once Docker has said that no container has the address. Docker and the hosts' list name everything in the compose stack, so this is off by default. To use it, for services on networks the dashboard is not on: name those networks in `DASHBOARD_NAMES_NETWORKS`, set `DISCOVERY_ADDR` to an IP address at each service (an announcement with a hostname is passed over), and add `"system.discovery"` to `topics.permissions.dashboard-backend.subscribe` in Wotan's configuration.
+3. the services that announce themselves on `system.discovery`, **only when `DASHBOARD_NAMES_NETWORKS` is set** and if one service alone announces that address. It comes after Docker because a service announces its own address and nothing checks that it is its own: on a network Docker should know, it counts only once Docker has said that no container has the address. Docker and the hosts' list name everything in the compose stack, so this is off by default. To use it, for services on networks the dashboard is not on: name those networks in `DASHBOARD_NAMES_NETWORKS` (the dashboard's own stay in use beside them), set `DISCOVERY_ADDR` to an IP address at each service (an announcement with a hostname is passed over), and add `"system.discovery"` to `topics.permissions.dashboard-backend.subscribe` in Wotan's configuration.
 
 Any other address is `unknown`, never a guess. A container on a network the dashboard is not on has no name without 3. A service or container that calls itself like a host, or like an address, is not named.
 
@@ -39,6 +39,6 @@ Any other address is `unknown`, never a guess. A container on a network the dash
 | `DASHBOARD_NAMES_TTL` | `10m` | how long a name is kept; after containers are recreated a name can be wrong for this long |
 | `DASHBOARD_NAMES_NEGATIVE_TTL` | `1m` | how long "no name" is kept |
 | `DASHBOARD_NAMES_LOOKUPS_PER_SEC` | 20 | past it an address is `unknown` for now |
-| `DASHBOARD_NAMES_NETWORKS` | the process's own private networks, and no announcements | comma-separated; the networks looked up and, once this is set, taken from announcements |
+| `DASHBOARD_NAMES_NETWORKS` | empty: the process's own private networks alone, and no announcements | comma-separated; further networks, whose announcements are taken. Setting it switches the announcements on |
 
-A value that cannot be used stops the start. The log line `flow names` shows the settings in use. The table shows each name's kind and source as a tooltip; the graph, the whole name and address of the node under the pointer. The graph draws the 30 connections with the most bytes, and of the addresses without a name the 24 with the most; the table has the rest.
+A value that cannot be used stops the start. The log line `flow names` shows the settings in use. The table shows each name's kind and source as a tooltip; the graph, the whole name and address of the node under the pointer. The graph draws the 30 connections with the most bytes, and of the addresses without a name the 24 with the most. The table shows 50 connections in the order you choose.
