@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"regexp"
 	"strings"
@@ -443,4 +444,22 @@ func FuzzCleanName(f *testing.F) {
 			}
 		}
 	})
+}
+
+// East's unit has no AF_NETLINK: asking for the own addresses fails, and the
+// dashboard starts all the same and names its hosts (2026-12-16).
+func TestWithoutNetlink(t *testing.T) {
+	real := interfaceAddrs
+	t.Cleanup(func() { interfaceAddrs = real })
+	interfaceAddrs = func() ([]net.Addr, error) {
+		return nil, errors.New("netlinkrib: address family not supported by protocol")
+	}
+	c, err := FromEnv()
+	if err != nil || c.OwnUnknown == nil || len(c.Own) != 0 || len(c.Networks) != 0 {
+		t.Fatalf("%+v %v", c, err)
+	}
+	r := New(c, []Host{{Name: "east", Addrs: addrs("192.168.13.1")}}, nil, nil)
+	if got := r.Names(t.Context(), []string{"192.168.13.1", "192.168.13.9"}); got["192.168.13.1"].Name != "east" || got["192.168.13.9"] != Unknown {
+		t.Errorf("%+v", got)
+	}
 }

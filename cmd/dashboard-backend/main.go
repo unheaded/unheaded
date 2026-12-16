@@ -419,6 +419,9 @@ func flowNames(ctx context.Context, wc *wotanClient.Client, hosts []names.Host, 
 	}
 	resolvConf, _ := os.ReadFile("/etc/resolv.conf") // without one: not Docker's resolver
 	lookup := names.DockerLookup(resolvConf)
+	if cfg.OwnUnknown != nil && lookup != nil {
+		log.Warn().Err(cfg.OwnUnknown).Msg("flow names: no container is named")
+	}
 	log.Info().Int("max", cfg.Max).Dur("ttl", cfg.TTL).Dur("negative_ttl", cfg.NegativeTTL).Int("lookups_per_sec", cfg.LookupsPerSecond).
 		Strs("networks", prefixes(cfg.Networks)).Bool("discovery", services != nil).Bool("docker_dns", lookup != nil).Int("hosts", len(hosts)).Msg("flow names")
 	return names.New(cfg, hosts, services, lookup), nil
