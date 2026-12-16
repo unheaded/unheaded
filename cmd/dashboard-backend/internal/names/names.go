@@ -59,6 +59,7 @@ type Config struct {
 	LookupsPerSecond int            // DASHBOARD_NAMES_LOOKUPS_PER_SEC
 	Networks         []netip.Prefix // this process's own, and DASHBOARD_NAMES_NETWORKS beside them: nothing outside them is looked up, or taken from an announcement
 	Own              []netip.Prefix // this process's own addresses, each with its network
+	OwnUnknown       error          // why Own is empty, when it could not be read
 	Announced        bool           // DASHBOARD_NAMES_NETWORKS is set: read the announcements too
 }
 
@@ -102,11 +103,10 @@ func FromEnv() (Config, error) {
 		}
 		*k.v = d
 	}
+	// A hardened unit may not ask for its addresses (no AF_NETLINK). It is no
+	// container then, and the hosts' names need no network.
 	own, err := ownAddresses()
-	if err != nil {
-		return Config{}, err
-	}
-	c.Own = own
+	c.Own, c.OwnUnknown = own, err
 	for _, p := range own {
 		c.Networks = append(c.Networks, p.Masked())
 	}
@@ -123,10 +123,12 @@ func FromEnv() (Config, error) {
 	return c, nil
 }
 
+var interfaceAddrs = net.InterfaceAddrs // the test's way to a unit without AF_NETLINK
+
 // ownAddresses are this process's private addresses, each with its network:
 // the networks whose containers Docker's resolver can name.
 func ownAddresses() ([]netip.Prefix, error) {
-	addrs, err := net.InterfaceAddrs()
+	addrs, err := interfaceAddrs()
 	if err != nil {
 		return nil, fmt.Errorf("this process's networks: %w", err)
 	}
