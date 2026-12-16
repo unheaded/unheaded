@@ -4,8 +4,10 @@
 package statefile
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -30,7 +32,7 @@ func TestRoundTrip(t *testing.T) {
 	if err != nil || fi.Mode().Perm() != 0o600 {
 		t.Errorf("mode %v (%v), want 0600", fi.Mode().Perm(), err)
 	}
-	if left, _ := filepath.Glob(f.Path + ".*"); len(left) != 0 {
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(f.Path), ".state.json.*")); len(left) != 0 {
 		t.Errorf("temp files left: %v", left)
 	}
 }
@@ -59,5 +61,50 @@ func TestSaveFailsWhenDirCannotExist(t *testing.T) {
 	}
 	if err := In(filepath.Join(blocker, "sub"), "state.json").Save(state{}); err == nil {
 		t.Fatal("save under a file succeeded")
+	}
+}
+
+// The bytes are on the disk before the name points at them, and the name
+// after that. When the disk does not take them, the old file stays.
+func TestWriteFileSyncsBeforeItRenames(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "report.json")
+	if err := WriteFile(path, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	real := syncFile
+	t.Cleanup(func() { syncFile = real })
+	var order []string
+	syncFile = func(f *os.File) error {
+		now, _ := os.ReadFile(path)
+		what := "directory"
+		if f.Name() != dir {
+			b, _ := os.ReadFile(f.Name())
+			what = "file " + string(b)
+		}
+		order = append(order, what+" while "+string(now))
+		return real(f)
+	}
+	if err := WriteFile(path, []byte("new"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(order, ", "); got != "file new while old, directory while new" {
+		t.Errorf("synced: %s", got)
+	}
+	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o640 {
+		t.Errorf("mode %v %v", fi.Mode(), err)
+	}
+	syncFile = func(*os.File) error { return errors.New("no space left on device") }
+	if err := WriteFile(path, []byte("newer"), 0o640); err == nil {
+		t.Error("a write the disk did not take succeeded")
+	}
+	if b, _ := os.ReadFile(path); string(b) != "new" {
+		t.Errorf("the old file is %q", b)
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 1 {
+		t.Errorf("left behind: %v", left)
+	}
+	if err := WriteFile(filepath.Join(dir, "none", "x"), nil, 0o600); err == nil {
+		t.Error("wrote into a directory that is not there")
 	}
 }
