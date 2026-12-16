@@ -148,3 +148,1371 @@ tests:
               summary: "The traffic watch on east has written nothing for over a minute"
               description: "systemctl status unheaded-watch-sample on east."
               runbook_url: "wiki/Tripwire.md"
+  # 2026-12-15: west ran out of memory and nothing was scraped for 9 minutes.
+  # The counts and the processes are the ones from before: nothing fires.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x20 _x35 1x80'
+      - series: 'unheaded_honeypot_connections_total{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '2x20 _x35 2x80'
+      - series: 'unheaded_honeypot_auth_attempts_total{job="honeypot",instance="e",host="east",decoy="web",method="password"}'
+        values: '2x20 _x35 2x80'
+      - series: 'unheaded_watch_packets_total{job="huginn",instance="e",host="east",class="unexpected_in",direction="in"}'
+        values: '2x20 _x35 2x80'
+      - series: 'unheaded_honeypot_counting_since_seconds{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '700x20 _x35 700x80'
+      - series: 'unheaded_watch_counting_since_seconds{job="huginn",instance="e",host="east"}'
+        values: '700x20 _x35 700x80'
+      - series: 'unheaded_watch_mode{job="huginn",instance="e",host="east",mode="alert"}'
+        values: '1x900'
+    alert_rule_test:
+      - eval_time: 825s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 825s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 825s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 870s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 870s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 870s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 915s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 915s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 915s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 960s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 960s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 960s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 1005s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 1005s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 1005s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 1050s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 1050s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 1050s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 1095s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 1095s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 1095s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+  # Something moved in that gap: it fires for 2 minutes once scrapes are back.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x20 _x35 1x80'
+      - series: 'unheaded_honeypot_connections_total{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '2x20 _x35 3x80'
+      - series: 'unheaded_honeypot_auth_attempts_total{job="honeypot",instance="e",host="east",decoy="web",method="password"}'
+        values: '2x20 _x35 3x80'
+      - series: 'unheaded_watch_packets_total{job="huginn",instance="e",host="east",class="unexpected_in",direction="in"}'
+        values: '2x20 _x35 3x80'
+      - series: 'unheaded_honeypot_counting_since_seconds{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '700x20 _x35 700x80'
+      - series: 'unheaded_watch_counting_since_seconds{job="huginn",instance="e",host="east"}'
+        values: '700x20 _x35 700x80'
+      - series: 'unheaded_watch_mode{job="huginn",instance="e",host="east",mode="alert"}'
+        values: '1x900'
+    alert_rule_test:
+      - eval_time: 825s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 825s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 825s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 840s
+        alertname: HoneypotTouched
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web}
+            exp_annotations:
+              summary: "Honeypot on east: decoy web was touched"
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 840s
+        alertname: HoneypotCredentialTried
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, method: password}
+            exp_annotations:
+              summary: "Honeypot on east: a password login was tried at decoy web"
+              description: "Who, the HMAC of what they typed, and whether a persona let its bait in: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 840s
+        alertname: EastTrafficUnexpected
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: huginn, instance: e, host: east, class: unexpected_in, direction: in}
+            exp_annotations:
+              summary: "east: traffic nothing allows (unexpected_in)"
+              description: "No peer, profile or open window covers it. Which: journalctl -k -g 'unheaded-watch: ' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 885s
+        alertname: HoneypotTouched
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web}
+            exp_annotations:
+              summary: "Honeypot on east: decoy web was touched"
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 885s
+        alertname: HoneypotCredentialTried
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, method: password}
+            exp_annotations:
+              summary: "Honeypot on east: a password login was tried at decoy web"
+              description: "Who, the HMAC of what they typed, and whether a persona let its bait in: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 885s
+        alertname: EastTrafficUnexpected
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: huginn, instance: e, host: east, class: unexpected_in, direction: in}
+            exp_annotations:
+              summary: "east: traffic nothing allows (unexpected_in)"
+              description: "No peer, profile or open window covers it. Which: journalctl -k -g 'unheaded-watch: ' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 945s
+        alertname: HoneypotTouched
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web}
+            exp_annotations:
+              summary: "Honeypot on east: decoy web was touched"
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 945s
+        alertname: HoneypotCredentialTried
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, method: password}
+            exp_annotations:
+              summary: "Honeypot on east: a password login was tried at decoy web"
+              description: "Who, the HMAC of what they typed, and whether a persona let its bait in: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 945s
+        alertname: EastTrafficUnexpected
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: huginn, instance: e, host: east, class: unexpected_in, direction: in}
+            exp_annotations:
+              summary: "east: traffic nothing allows (unexpected_in)"
+              description: "No peer, profile or open window covers it. Which: journalctl -k -g 'unheaded-watch: ' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 975s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 975s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 975s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+  # Restarted in the gap, and counted up to the same number again: it fires.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x20 _x35 1x80'
+      - series: 'unheaded_honeypot_connections_total{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '2x20 _x35 2x80'
+      - series: 'unheaded_honeypot_auth_attempts_total{job="honeypot",instance="e",host="east",decoy="web",method="password"}'
+        values: '2x20 _x35 2x80'
+      - series: 'unheaded_watch_packets_total{job="huginn",instance="e",host="east",class="unexpected_in",direction="in"}'
+        values: '2x20 _x35 2x80'
+      - series: 'unheaded_honeypot_counting_since_seconds{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '700x20 _x35 950x80'
+      - series: 'unheaded_watch_counting_since_seconds{job="huginn",instance="e",host="east"}'
+        values: '700x20 _x35 950x80'
+      - series: 'unheaded_watch_mode{job="huginn",instance="e",host="east",mode="alert"}'
+        values: '1x900'
+    alert_rule_test:
+      - eval_time: 825s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 825s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 825s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 840s
+        alertname: HoneypotTouched
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web}
+            exp_annotations:
+              summary: "Honeypot on east: decoy web was touched"
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 840s
+        alertname: HoneypotCredentialTried
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, method: password}
+            exp_annotations:
+              summary: "Honeypot on east: a password login was tried at decoy web"
+              description: "Who, the HMAC of what they typed, and whether a persona let its bait in: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 840s
+        alertname: EastTrafficUnexpected
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: huginn, instance: e, host: east, class: unexpected_in, direction: in}
+            exp_annotations:
+              summary: "east: traffic nothing allows (unexpected_in)"
+              description: "No peer, profile or open window covers it. Which: journalctl -k -g 'unheaded-watch: ' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 885s
+        alertname: HoneypotTouched
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web}
+            exp_annotations:
+              summary: "Honeypot on east: decoy web was touched"
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 885s
+        alertname: HoneypotCredentialTried
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, method: password}
+            exp_annotations:
+              summary: "Honeypot on east: a password login was tried at decoy web"
+              description: "Who, the HMAC of what they typed, and whether a persona let its bait in: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 885s
+        alertname: EastTrafficUnexpected
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: huginn, instance: e, host: east, class: unexpected_in, direction: in}
+            exp_annotations:
+              summary: "east: traffic nothing allows (unexpected_in)"
+              description: "No peer, profile or open window covers it. Which: journalctl -k -g 'unheaded-watch: ' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 945s
+        alertname: HoneypotTouched
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web}
+            exp_annotations:
+              summary: "Honeypot on east: decoy web was touched"
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 945s
+        alertname: HoneypotCredentialTried
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, method: password}
+            exp_annotations:
+              summary: "Honeypot on east: a password login was tried at decoy web"
+              description: "Who, the HMAC of what they typed, and whether a persona let its bait in: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 945s
+        alertname: EastTrafficUnexpected
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: huginn, instance: e, host: east, class: unexpected_in, direction: in}
+            exp_annotations:
+              summary: "east: traffic nothing allows (unexpected_in)"
+              description: "No peer, profile or open window covers it. Which: journalctl -k -g 'unheaded-watch: ' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 975s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 975s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 975s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+  # Restarted in the gap, and nothing since.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x20 _x35 1x80'
+      - series: 'unheaded_honeypot_connections_total{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '2x20 _x35 0x80'
+      - series: 'unheaded_honeypot_auth_attempts_total{job="honeypot",instance="e",host="east",decoy="web",method="password"}'
+        values: '2x20 _x35 0x80'
+      - series: 'unheaded_watch_packets_total{job="huginn",instance="e",host="east",class="unexpected_in",direction="in"}'
+        values: '2x20 _x35 0x80'
+      - series: 'unheaded_honeypot_counting_since_seconds{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '700x20 _x35 950x80'
+      - series: 'unheaded_watch_counting_since_seconds{job="huginn",instance="e",host="east"}'
+        values: '700x20 _x35 950x80'
+      - series: 'unheaded_watch_mode{job="huginn",instance="e",host="east",mode="alert"}'
+        values: '1x900'
+    alert_rule_test:
+      - eval_time: 825s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 825s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 825s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 870s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 870s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 870s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 915s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 915s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 915s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 960s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 960s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 960s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 1005s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 1005s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 1005s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 1050s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 1050s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 1050s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 1095s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 1095s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 1095s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+  # The same gap, from a sensor that does not say since when it counts:
+  # without proof that the count is old, it pages.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x20 _x35 1x80'
+      - series: 'unheaded_honeypot_connections_total{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '2x20 _x35 2x80'
+      - series: 'unheaded_honeypot_auth_attempts_total{job="honeypot",instance="e",host="east",decoy="web",method="password"}'
+        values: '2x20 _x35 2x80'
+      - series: 'unheaded_watch_packets_total{job="huginn",instance="e",host="east",class="unexpected_in",direction="in"}'
+        values: '2x20 _x35 2x80'
+      - series: 'unheaded_honeypot_counting_since_seconds{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '_x100'
+      - series: 'unheaded_watch_counting_since_seconds{job="huginn",instance="e",host="east"}'
+        values: '_x100'
+      - series: 'unheaded_watch_mode{job="huginn",instance="e",host="east",mode="alert"}'
+        values: '1x900'
+    alert_rule_test:
+      - eval_time: 825s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 825s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 825s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 840s
+        alertname: HoneypotTouched
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web}
+            exp_annotations:
+              summary: "Honeypot on east: decoy web was touched"
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 840s
+        alertname: HoneypotCredentialTried
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, method: password}
+            exp_annotations:
+              summary: "Honeypot on east: a password login was tried at decoy web"
+              description: "Who, the HMAC of what they typed, and whether a persona let its bait in: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 840s
+        alertname: EastTrafficUnexpected
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: huginn, instance: e, host: east, class: unexpected_in, direction: in}
+            exp_annotations:
+              summary: "east: traffic nothing allows (unexpected_in)"
+              description: "No peer, profile or open window covers it. Which: journalctl -k -g 'unheaded-watch: ' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 885s
+        alertname: HoneypotTouched
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web}
+            exp_annotations:
+              summary: "Honeypot on east: decoy web was touched"
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 885s
+        alertname: HoneypotCredentialTried
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, method: password}
+            exp_annotations:
+              summary: "Honeypot on east: a password login was tried at decoy web"
+              description: "Who, the HMAC of what they typed, and whether a persona let its bait in: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 885s
+        alertname: EastTrafficUnexpected
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: huginn, instance: e, host: east, class: unexpected_in, direction: in}
+            exp_annotations:
+              summary: "east: traffic nothing allows (unexpected_in)"
+              description: "No peer, profile or open window covers it. Which: journalctl -k -g 'unheaded-watch: ' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 945s
+        alertname: HoneypotTouched
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web}
+            exp_annotations:
+              summary: "Honeypot on east: decoy web was touched"
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 945s
+        alertname: HoneypotCredentialTried
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, method: password}
+            exp_annotations:
+              summary: "Honeypot on east: a password login was tried at decoy web"
+              description: "Who, the HMAC of what they typed, and whether a persona let its bait in: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 945s
+        alertname: EastTrafficUnexpected
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: huginn, instance: e, host: east, class: unexpected_in, direction: in}
+            exp_annotations:
+              summary: "east: traffic nothing allows (unexpected_in)"
+              description: "No peer, profile or open window covers it. Which: journalctl -k -g 'unheaded-watch: ' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 975s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 975s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 975s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+  # The same gap, and a start time of 0, which is none: no proof, so it pages.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x20 _x35 1x80'
+      - series: 'unheaded_honeypot_connections_total{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '2x20 _x35 2x80'
+      - series: 'unheaded_honeypot_auth_attempts_total{job="honeypot",instance="e",host="east",decoy="web",method="password"}'
+        values: '2x20 _x35 2x80'
+      - series: 'unheaded_watch_packets_total{job="huginn",instance="e",host="east",class="unexpected_in",direction="in"}'
+        values: '2x20 _x35 2x80'
+      - series: 'unheaded_honeypot_counting_since_seconds{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '0x20 _x35 0x80'
+      - series: 'unheaded_watch_counting_since_seconds{job="huginn",instance="e",host="east"}'
+        values: '0x20 _x35 0x80'
+      - series: 'unheaded_watch_mode{job="huginn",instance="e",host="east",mode="alert"}'
+        values: '1x900'
+    alert_rule_test:
+      - eval_time: 825s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 825s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 825s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 840s
+        alertname: HoneypotTouched
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web}
+            exp_annotations:
+              summary: "Honeypot on east: decoy web was touched"
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 840s
+        alertname: HoneypotCredentialTried
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, method: password}
+            exp_annotations:
+              summary: "Honeypot on east: a password login was tried at decoy web"
+              description: "Who, the HMAC of what they typed, and whether a persona let its bait in: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 840s
+        alertname: EastTrafficUnexpected
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: huginn, instance: e, host: east, class: unexpected_in, direction: in}
+            exp_annotations:
+              summary: "east: traffic nothing allows (unexpected_in)"
+              description: "No peer, profile or open window covers it. Which: journalctl -k -g 'unheaded-watch: ' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 885s
+        alertname: HoneypotTouched
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web}
+            exp_annotations:
+              summary: "Honeypot on east: decoy web was touched"
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 885s
+        alertname: HoneypotCredentialTried
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, method: password}
+            exp_annotations:
+              summary: "Honeypot on east: a password login was tried at decoy web"
+              description: "Who, the HMAC of what they typed, and whether a persona let its bait in: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 885s
+        alertname: EastTrafficUnexpected
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: huginn, instance: e, host: east, class: unexpected_in, direction: in}
+            exp_annotations:
+              summary: "east: traffic nothing allows (unexpected_in)"
+              description: "No peer, profile or open window covers it. Which: journalctl -k -g 'unheaded-watch: ' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 945s
+        alertname: HoneypotTouched
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web}
+            exp_annotations:
+              summary: "Honeypot on east: decoy web was touched"
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 945s
+        alertname: HoneypotCredentialTried
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, method: password}
+            exp_annotations:
+              summary: "Honeypot on east: a password login was tried at decoy web"
+              description: "Who, the HMAC of what they typed, and whether a persona let its bait in: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 945s
+        alertname: EastTrafficUnexpected
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: huginn, instance: e, host: east, class: unexpected_in, direction: in}
+            exp_annotations:
+              summary: "east: traffic nothing allows (unexpected_in)"
+              description: "No peer, profile or open window covers it. Which: journalctl -k -g 'unheaded-watch: ' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 975s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 975s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 975s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+  # One scrape fails (2026-12-15 20:41:27Z); two minutes on, nothing fires.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x120'
+      - series: 'unheaded_honeypot_connections_total{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '2x20 stale 2x80'
+      - series: 'unheaded_honeypot_auth_attempts_total{job="honeypot",instance="e",host="east",decoy="web",method="password"}'
+        values: '2x20 stale 2x80'
+      - series: 'unheaded_watch_packets_total{job="huginn",instance="e",host="east",class="unexpected_in",direction="in"}'
+        values: '2x20 stale 2x80'
+      - series: 'unheaded_honeypot_counting_since_seconds{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '700x20 stale 700x80'
+      - series: 'unheaded_watch_counting_since_seconds{job="huginn",instance="e",host="east"}'
+        values: '700x20 stale 700x80'
+      - series: 'unheaded_watch_mode{job="huginn",instance="e",host="east",mode="alert"}'
+        values: '1x900'
+    alert_rule_test:
+      - eval_time: 300s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 300s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 300s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 345s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 345s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 345s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 390s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 390s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 390s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 435s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 435s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 435s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 480s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 480s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 480s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 525s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 525s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 525s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 570s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 570s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 570s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+  # One scrape fails because it restarted, and it was touched before the next.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x120'
+      - series: 'unheaded_honeypot_connections_total{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '1x20 stale 1x80'
+      - series: 'unheaded_honeypot_auth_attempts_total{job="honeypot",instance="e",host="east",decoy="web",method="password"}'
+        values: '1x20 stale 1x80'
+      - series: 'unheaded_watch_packets_total{job="huginn",instance="e",host="east",class="unexpected_in",direction="in"}'
+        values: '1x20 stale 1x80'
+      - series: 'unheaded_honeypot_counting_since_seconds{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '700x20 stale 800x80'
+      - series: 'unheaded_watch_counting_since_seconds{job="huginn",instance="e",host="east"}'
+        values: '700x20 stale 800x80'
+      - series: 'unheaded_watch_mode{job="huginn",instance="e",host="east",mode="alert"}'
+        values: '1x900'
+    alert_rule_test:
+      - eval_time: 420s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 420s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 420s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 435s
+        alertname: HoneypotTouched
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web}
+            exp_annotations:
+              summary: "Honeypot on east: decoy web was touched"
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 435s
+        alertname: HoneypotCredentialTried
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, method: password}
+            exp_annotations:
+              summary: "Honeypot on east: a password login was tried at decoy web"
+              description: "Who, the HMAC of what they typed, and whether a persona let its bait in: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 435s
+        alertname: EastTrafficUnexpected
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: huginn, instance: e, host: east, class: unexpected_in, direction: in}
+            exp_annotations:
+              summary: "east: traffic nothing allows (unexpected_in)"
+              description: "No peer, profile or open window covers it. Which: journalctl -k -g 'unheaded-watch: ' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 450s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 450s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 450s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 600s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 600s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 600s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+  # First ever, in a gap of 10 minutes and more: it fires once scrapes are back.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x20 _x43 1x80'
+      - series: 'unheaded_honeypot_connections_total{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '_x21 _x43 1x80'
+      - series: 'unheaded_honeypot_auth_attempts_total{job="honeypot",instance="e",host="east",decoy="web",method="password"}'
+        values: '_x21 _x43 1x80'
+      - series: 'unheaded_watch_packets_total{job="huginn",instance="e",host="east",class="unexpected_in",direction="in"}'
+        values: '_x21 _x43 1x80'
+      - series: 'unheaded_honeypot_counting_since_seconds{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '700x20 _x43 700x80'
+      - series: 'unheaded_watch_counting_since_seconds{job="huginn",instance="e",host="east"}'
+        values: '700x20 _x43 700x80'
+      - series: 'unheaded_watch_mode{job="huginn",instance="e",host="east",mode="alert"}'
+        values: '1x900'
+    alert_rule_test:
+      - eval_time: 945s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 945s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 945s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 960s
+        alertname: HoneypotTouched
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web}
+            exp_annotations:
+              summary: "Honeypot on east: decoy web was touched"
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 960s
+        alertname: HoneypotCredentialTried
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, method: password}
+            exp_annotations:
+              summary: "Honeypot on east: a password login was tried at decoy web"
+              description: "Who, the HMAC of what they typed, and whether a persona let its bait in: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 960s
+        alertname: EastTrafficUnexpected
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: huginn, instance: e, host: east, class: unexpected_in, direction: in}
+            exp_annotations:
+              summary: "east: traffic nothing allows (unexpected_in)"
+              description: "No peer, profile or open window covers it. Which: journalctl -k -g 'unheaded-watch: ' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 1005s
+        alertname: HoneypotTouched
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web}
+            exp_annotations:
+              summary: "Honeypot on east: decoy web was touched"
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 1005s
+        alertname: HoneypotCredentialTried
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, method: password}
+            exp_annotations:
+              summary: "Honeypot on east: a password login was tried at decoy web"
+              description: "Who, the HMAC of what they typed, and whether a persona let its bait in: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 1005s
+        alertname: EastTrafficUnexpected
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: huginn, instance: e, host: east, class: unexpected_in, direction: in}
+            exp_annotations:
+              summary: "east: traffic nothing allows (unexpected_in)"
+              description: "No peer, profile or open window covers it. Which: journalctl -k -g 'unheaded-watch: ' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 1065s
+        alertname: HoneypotTouched
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web}
+            exp_annotations:
+              summary: "Honeypot on east: decoy web was touched"
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 1065s
+        alertname: HoneypotCredentialTried
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, method: password}
+            exp_annotations:
+              summary: "Honeypot on east: a password login was tried at decoy web"
+              description: "Who, the HMAC of what they typed, and whether a persona let its bait in: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 1065s
+        alertname: EastTrafficUnexpected
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: huginn, instance: e, host: east, class: unexpected_in, direction: in}
+            exp_annotations:
+              summary: "east: traffic nothing allows (unexpected_in)"
+              description: "No peer, profile or open window covers it. Which: journalctl -k -g 'unheaded-watch: ' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 1095s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 1095s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 1095s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+  # First ever, in a gap of half an hour.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x20 _x120 1x80'
+      - series: 'unheaded_honeypot_connections_total{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '_x21 _x120 1x80'
+      - series: 'unheaded_honeypot_auth_attempts_total{job="honeypot",instance="e",host="east",decoy="web",method="password"}'
+        values: '_x21 _x120 1x80'
+      - series: 'unheaded_watch_packets_total{job="huginn",instance="e",host="east",class="unexpected_in",direction="in"}'
+        values: '_x21 _x120 1x80'
+      - series: 'unheaded_honeypot_counting_since_seconds{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '700x20 _x120 700x80'
+      - series: 'unheaded_watch_counting_since_seconds{job="huginn",instance="e",host="east"}'
+        values: '700x20 _x120 700x80'
+      - series: 'unheaded_watch_mode{job="huginn",instance="e",host="east",mode="alert"}'
+        values: '1x900'
+    alert_rule_test:
+      - eval_time: 2100s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 2100s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 2100s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 2115s
+        alertname: HoneypotTouched
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web}
+            exp_annotations:
+              summary: "Honeypot on east: decoy web was touched"
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 2115s
+        alertname: HoneypotCredentialTried
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, method: password}
+            exp_annotations:
+              summary: "Honeypot on east: a password login was tried at decoy web"
+              description: "Who, the HMAC of what they typed, and whether a persona let its bait in: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 2115s
+        alertname: EastTrafficUnexpected
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: huginn, instance: e, host: east, class: unexpected_in, direction: in}
+            exp_annotations:
+              summary: "east: traffic nothing allows (unexpected_in)"
+              description: "No peer, profile or open window covers it. Which: journalctl -k -g 'unheaded-watch: ' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 2205s
+        alertname: HoneypotTouched
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web}
+            exp_annotations:
+              summary: "Honeypot on east: decoy web was touched"
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 2205s
+        alertname: HoneypotCredentialTried
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, method: password}
+            exp_annotations:
+              summary: "Honeypot on east: a password login was tried at decoy web"
+              description: "Who, the HMAC of what they typed, and whether a persona let its bait in: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 2205s
+        alertname: EastTrafficUnexpected
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: huginn, instance: e, host: east, class: unexpected_in, direction: in}
+            exp_annotations:
+              summary: "east: traffic nothing allows (unexpected_in)"
+              description: "No peer, profile or open window covers it. Which: journalctl -k -g 'unheaded-watch: ' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 2250s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 2250s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 2250s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+  # Two hours without Prometheus (west was off), east unchanged.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x20 _x480 1x80'
+      - series: 'unheaded_honeypot_connections_total{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '2x20 _x480 2x80'
+      - series: 'unheaded_honeypot_auth_attempts_total{job="honeypot",instance="e",host="east",decoy="web",method="password"}'
+        values: '2x20 _x480 2x80'
+      - series: 'unheaded_watch_packets_total{job="huginn",instance="e",host="east",class="unexpected_in",direction="in"}'
+        values: '2x20 _x480 2x80'
+      - series: 'unheaded_honeypot_counting_since_seconds{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '700x20 _x480 700x80'
+      - series: 'unheaded_watch_counting_since_seconds{job="huginn",instance="e",host="east"}'
+        values: '700x20 _x480 700x80'
+      - series: 'unheaded_watch_mode{job="huginn",instance="e",host="east",mode="alert"}'
+        values: '1x900'
+    alert_rule_test:
+      - eval_time: 7500s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 7500s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 7500s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 7545s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 7545s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 7545s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 7590s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 7590s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 7590s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 7635s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 7635s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 7635s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 7680s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 7680s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 7680s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 7725s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 7725s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 7725s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 7770s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 7770s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 7770s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+  # Touched in those hours.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x20 _x480 1x80'
+      - series: 'unheaded_honeypot_connections_total{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '2x20 _x480 3x80'
+      - series: 'unheaded_honeypot_auth_attempts_total{job="honeypot",instance="e",host="east",decoy="web",method="password"}'
+        values: '2x20 _x480 3x80'
+      - series: 'unheaded_watch_packets_total{job="huginn",instance="e",host="east",class="unexpected_in",direction="in"}'
+        values: '2x20 _x480 3x80'
+      - series: 'unheaded_honeypot_counting_since_seconds{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '700x20 _x480 700x80'
+      - series: 'unheaded_watch_counting_since_seconds{job="huginn",instance="e",host="east"}'
+        values: '700x20 _x480 700x80'
+      - series: 'unheaded_watch_mode{job="huginn",instance="e",host="east",mode="alert"}'
+        values: '1x900'
+    alert_rule_test:
+      - eval_time: 7500s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 7500s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 7500s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 7515s
+        alertname: HoneypotTouched
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web}
+            exp_annotations:
+              summary: "Honeypot on east: decoy web was touched"
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 7515s
+        alertname: HoneypotCredentialTried
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, method: password}
+            exp_annotations:
+              summary: "Honeypot on east: a password login was tried at decoy web"
+              description: "Who, the HMAC of what they typed, and whether a persona let its bait in: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 7515s
+        alertname: EastTrafficUnexpected
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: huginn, instance: e, host: east, class: unexpected_in, direction: in}
+            exp_annotations:
+              summary: "east: traffic nothing allows (unexpected_in)"
+              description: "No peer, profile or open window covers it. Which: journalctl -k -g 'unheaded-watch: ' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 7590s
+        alertname: HoneypotTouched
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web}
+            exp_annotations:
+              summary: "Honeypot on east: decoy web was touched"
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 7590s
+        alertname: HoneypotCredentialTried
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, method: password}
+            exp_annotations:
+              summary: "Honeypot on east: a password login was tried at decoy web"
+              description: "Who, the HMAC of what they typed, and whether a persona let its bait in: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 7590s
+        alertname: EastTrafficUnexpected
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: huginn, instance: e, host: east, class: unexpected_in, direction: in}
+            exp_annotations:
+              summary: "east: traffic nothing allows (unexpected_in)"
+              description: "No peer, profile or open window covers it. Which: journalctl -k -g 'unheaded-watch: ' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 7650s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 7650s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 7650s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+  # A gap of 4 minutes, shorter than Prometheus looks back, and a touch in it.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x20 _x15 1x80'
+      - series: 'unheaded_honeypot_connections_total{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '2x20 _x15 3x80'
+      - series: 'unheaded_honeypot_auth_attempts_total{job="honeypot",instance="e",host="east",decoy="web",method="password"}'
+        values: '2x20 _x15 3x80'
+      - series: 'unheaded_watch_packets_total{job="huginn",instance="e",host="east",class="unexpected_in",direction="in"}'
+        values: '2x20 _x15 3x80'
+      - series: 'unheaded_honeypot_counting_since_seconds{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '700x20 _x15 700x80'
+      - series: 'unheaded_watch_counting_since_seconds{job="huginn",instance="e",host="east"}'
+        values: '700x20 _x15 700x80'
+      - series: 'unheaded_watch_mode{job="huginn",instance="e",host="east",mode="alert"}'
+        values: '1x900'
+    alert_rule_test:
+      - eval_time: 525s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 525s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 525s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 540s
+        alertname: HoneypotTouched
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web}
+            exp_annotations:
+              summary: "Honeypot on east: decoy web was touched"
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 540s
+        alertname: HoneypotCredentialTried
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, method: password}
+            exp_annotations:
+              summary: "Honeypot on east: a password login was tried at decoy web"
+              description: "Who, the HMAC of what they typed, and whether a persona let its bait in: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 540s
+        alertname: EastTrafficUnexpected
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: huginn, instance: e, host: east, class: unexpected_in, direction: in}
+            exp_annotations:
+              summary: "east: traffic nothing allows (unexpected_in)"
+              description: "No peer, profile or open window covers it. Which: journalctl -k -g 'unheaded-watch: ' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 600s
+        alertname: HoneypotTouched
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web}
+            exp_annotations:
+              summary: "Honeypot on east: decoy web was touched"
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 600s
+        alertname: HoneypotCredentialTried
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, method: password}
+            exp_annotations:
+              summary: "Honeypot on east: a password login was tried at decoy web"
+              description: "Who, the HMAC of what they typed, and whether a persona let its bait in: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 600s
+        alertname: EastTrafficUnexpected
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: huginn, instance: e, host: east, class: unexpected_in, direction: in}
+            exp_annotations:
+              summary: "east: traffic nothing allows (unexpected_in)"
+              description: "No peer, profile or open window covers it. Which: journalctl -k -g 'unheaded-watch: ' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 645s
+        alertname: HoneypotTouched
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web}
+            exp_annotations:
+              summary: "Honeypot on east: decoy web was touched"
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 645s
+        alertname: HoneypotCredentialTried
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, method: password}
+            exp_annotations:
+              summary: "Honeypot on east: a password login was tried at decoy web"
+              description: "Who, the HMAC of what they typed, and whether a persona let its bait in: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 645s
+        alertname: EastTrafficUnexpected
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: huginn, instance: e, host: east, class: unexpected_in, direction: in}
+            exp_annotations:
+              summary: "east: traffic nothing allows (unexpected_in)"
+              description: "No peer, profile or open window covers it. Which: journalctl -k -g 'unheaded-watch: ' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 675s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 675s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 675s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+  # The counter alone went, its process and its scrapes did not: no gap
+  # explains that, and it pages when it is back.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x200'
+      - series: 'unheaded_honeypot_connections_total{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '2x20 stale _x40 2x80'
+      - series: 'unheaded_honeypot_auth_attempts_total{job="honeypot",instance="e",host="east",decoy="web",method="password"}'
+        values: '2x20 stale _x40 2x80'
+      - series: 'unheaded_watch_packets_total{job="huginn",instance="e",host="east",class="unexpected_in",direction="in"}'
+        values: '2x20 stale _x40 2x80'
+      - series: 'unheaded_honeypot_counting_since_seconds{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '700x200'
+      - series: 'unheaded_watch_counting_since_seconds{job="huginn",instance="e",host="east"}'
+        values: '700x200'
+      - series: 'unheaded_watch_mode{job="huginn",instance="e",host="east",mode="alert"}'
+        values: '1x900'
+    alert_rule_test:
+      - eval_time: 915s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 915s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 915s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 930s
+        alertname: HoneypotTouched
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web}
+            exp_annotations:
+              summary: "Honeypot on east: decoy web was touched"
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 930s
+        alertname: HoneypotCredentialTried
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, method: password}
+            exp_annotations:
+              summary: "Honeypot on east: a password login was tried at decoy web"
+              description: "Who, the HMAC of what they typed, and whether a persona let its bait in: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 930s
+        alertname: EastTrafficUnexpected
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: huginn, instance: e, host: east, class: unexpected_in, direction: in}
+            exp_annotations:
+              summary: "east: traffic nothing allows (unexpected_in)"
+              description: "No peer, profile or open window covers it. Which: journalctl -k -g 'unheaded-watch: ' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 1020s
+        alertname: HoneypotTouched
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web}
+            exp_annotations:
+              summary: "Honeypot on east: decoy web was touched"
+              description: "Nothing legitimate connects to a decoy. Who: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 1020s
+        alertname: HoneypotCredentialTried
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: honeypot, instance: e, host: east, decoy: web, method: password}
+            exp_annotations:
+              summary: "Honeypot on east: a password login was tried at decoy web"
+              description: "Who, the HMAC of what they typed, and whether a persona let its bait in: journalctl -u 'unheaded-honeypot*' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 1020s
+        alertname: EastTrafficUnexpected
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, job: huginn, instance: e, host: east, class: unexpected_in, direction: in}
+            exp_annotations:
+              summary: "east: traffic nothing allows (unexpected_in)"
+              description: "No peer, profile or open window covers it. Which: journalctl -k -g 'unheaded-watch: ' on east."
+              runbook_url: "wiki/Tripwire.md"
+      - eval_time: 1050s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 1050s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 1050s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+  # A Prometheus without its history: every count is new to it, and old.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '_x20 1x80'
+      - series: 'unheaded_honeypot_connections_total{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '_x20 2x80'
+      - series: 'unheaded_honeypot_auth_attempts_total{job="honeypot",instance="e",host="east",decoy="web",method="password"}'
+        values: '_x20 2x80'
+      - series: 'unheaded_watch_packets_total{job="huginn",instance="e",host="east",class="unexpected_in",direction="in"}'
+        values: '_x20 2x80'
+      - series: 'unheaded_honeypot_counting_since_seconds{job="honeypot",instance="e",host="east",decoy="web"}'
+        values: '_x20 700x80'
+      - series: 'unheaded_watch_counting_since_seconds{job="huginn",instance="e",host="east"}'
+        values: '_x20 700x80'
+      - series: 'unheaded_watch_mode{job="huginn",instance="e",host="east",mode="alert"}'
+        values: '1x900'
+    alert_rule_test:
+      - eval_time: 300s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 300s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 300s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 360s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 360s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 360s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 420s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 420s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 420s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 480s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 480s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 480s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 540s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 540s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 540s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
+      - eval_time: 600s
+        alertname: HoneypotTouched
+        exp_alerts: []
+      - eval_time: 600s
+        alertname: HoneypotCredentialTried
+        exp_alerts: []
+      - eval_time: 600s
+        alertname: EastTrafficUnexpected
+        exp_alerts: []
