@@ -69,13 +69,15 @@
         events: [],
         flows: [],
         flowNodes: [],
+        flowNames: {},      // address -> {name, kind, source}, from /api/v1/flows
+        flowPortNames: {},  // port -> name
         flowSource: 'unknown',
         latencyData: {},
         ebpfStats: {},
         ebpfEvents: [],
         ebpfActive: false,
         hosts: [],
-        selectedHost: 'west',
+        selectedHost: '', // the first one, until a person chooses
 
         eventStreamPaused: false,
         eventTopicFilter: '',
@@ -498,6 +500,8 @@
         var flows = data.active_flows || data.flows || data;
         if (!Array.isArray(flows)) flows = [];
         state.flows = flows;
+        state.flowNames = data.names || {};
+        state.flowPortNames = data.port_names || {};
         if (state.flowError) {
             state.flowError = null;
             ['flowGraphCount', 'activeFlowsCount', 'flowBytesSec', 'flowPktsSec'].forEach(function(k) { if (el[k]) el[k].title = ''; });
@@ -951,23 +955,23 @@
     // ======================================================================
     // Flow Graph — Canvas (real eBPF data from /api/v1/flows)
     // ======================================================================
-    var HOST_LABELS = {
-        '192.168.13.1': 'east', '192.168.13.2': 'west',
-        '127.0.0.1': 'localhost', '::1': 'localhost'
-    };
-    var PORT_LABELS = {
-        22: 'ssh', 18000: 'wotan-http', 18001: 'wotan-grpc',
-        20000: 'dashboard', 16670: 'trace-col', 16671: 'trace-metrics',
-        17000: 'daemon', 17001: 'daemon-grpc'
-    };
     var STATE_COLORS = {
         established: '#4a7a4a', syn_sent: '#3a5a8a', syn_recv: '#3a5a8a',
         fin_wait1: '#7a6a3a', fin_wait2: '#7a6a3a', close_wait: '#7a5a3a',
         last_ack: '#7a5a3a', time_wait: '#555', closing: '#7a3a3a', closed: '#6c757d'
     };
     function stateColor(s) { return STATE_COLORS[s] || '#4ecdc4'; }
-    function hostLabel(ip) { return HOST_LABELS[ip] || ip; }
-    function portLabel(p) { return PORT_LABELS[p] || p; }
+    // Names come with the flows (ADR-161); an address or a port without one
+    // is shown as it is.
+    var UNKNOWN_NAME = { name: 'unknown', kind: 'unknown', source: '' };
+    function endpointName(ip) {
+        var names = state.flowNames;
+        return Object.prototype.hasOwnProperty.call(names, ip) ? names[ip] : UNKNOWN_NAME;
+    }
+    function portName(p) {
+        var names = state.flowPortNames;
+        return Object.prototype.hasOwnProperty.call(names, p) ? String(names[p]) : '';
+    }
 
     // Extract flow key fields (handles nested API format)
     function fk(f) {
@@ -985,23 +989,201 @@
 
     function buildFlowNodes(flows) {
         // Group by host IP (not port) for meaningful topology
-        var nodeMap = {};
+        var nodeMap = Object.create(null);
+        var node = function(ip) {
+            if (!nodeMap[ip]) {
+                var n = endpointName(ip);
+                nodeMap[ip] = { id: ip, label: n.kind === 'unknown' ? ip : n.name, kind: n.kind, conns: 0, bytes: 0, established: false };
+            }
+            return nodeMap[ip];
+        };
         flows.forEach(function(f) {
             var k = fk(f);
-            if (k.src && !nodeMap[k.src]) nodeMap[k.src] = { id: k.src, label: hostLabel(k.src), conns: 0, bytes: 0, established: false };
-            if (k.dst && !nodeMap[k.dst]) nodeMap[k.dst] = { id: k.dst, label: hostLabel(k.dst), conns: 0, bytes: 0, established: false };
-            if (k.src) { nodeMap[k.src].conns++; nodeMap[k.src].bytes += fBytes(f); }
-            if (k.dst) { nodeMap[k.dst].conns++; nodeMap[k.dst].bytes += fBytes(f); }
-            if (f.state === 'established') {
-                if (k.src) nodeMap[k.src].established = true;
-                if (k.dst) nodeMap[k.dst].established = true;
-            }
+            [k.src, k.dst].forEach(function(ip) {
+                if (!ip) return;
+                var n = node(ip);
+                n.conns++;
+                n.bytes += fBytes(f);
+                if (f.state === 'established') n.established = true;
+            });
         });
-        state.flowNodes = Object.values(nodeMap);
+        // Of the addresses no source names, the graph draws those with the most
+        // bytes: a scan brings hundreds, and they would leave no room for a name.
+        var all = Object.values(nodeMap), nameless = all.filter(function(n) { return n.kind === 'unknown'; });
+        nameless.sort(function(a, b) { return b.bytes - a.bytes || (a.id < b.id ? -1 : 1); });
+        var left = nameless.slice(MAX_NAMELESS);
+        state.flowNodes = all.filter(function(n) { return left.indexOf(n) < 0; });
+        state.flowNodesLeft = left.length;
+    }
+    var MAX_NAMELESS = 24;
+
+    // Where each node goes: hosts on the left, everything unnamed in the
+    // middle, containers and services on the right; each side sorted by name
+    // and evenly spaced. A side takes as many columns as it needs, and more of
+    // them, each with fewer nodes, while a column keeps room for its names.
+    // All columns are equally wide: one unnamed address does not take the
+    // place of twenty containers.
+    function layoutFlowNodes(nodes, W, H) {
+        var pos = Object.create(null), top = 34, bottom = 44, minGap = 46, minWidth = 190, edge = 0.01;
+        var sides = { left: [], middle: [], right: [] }, names = Object.keys(sides);
+        nodes.forEach(function(n) { sides[n.kind === 'host' ? 'left' : n.kind === 'unknown' ? 'middle' : 'right'].push(n); });
+        var most = Math.max(1, Math.floor((H - top - bottom) / minGap)), per = Math.min(5, most);
+        var total = function() { return names.reduce(function(sum, side) { return sum + Math.ceil(sides[side].length / per); }, 0); };
+        while (per < most && W * (1 - 2 * edge) / total() < minWidth) per++;
+        var w = W * (1 - 2 * edge) / Math.max(1, total()), gap = w, cols = []; // from left to right
+        names.forEach(function(side) {
+            var list = sides[side].sort(function(a, b) { return a.label < b.label ? -1 : a.label > b.label ? 1 : a.id < b.id ? -1 : 1; });
+            if (!list.length) return;
+            var columns = Math.ceil(list.length / per), rows = Math.ceil(list.length / columns), step = (H - top - bottom) / rows;
+            gap = Math.min(gap, step);
+            // Where there is room, the node and the two lines beneath it stand
+            // in the middle of their place together, and the edges that pass
+            // between two rows do not run through a name.
+            var first = cols.length, lift = step >= 80 ? 12 : 0;
+            for (var c = 0; c < columns; c++) cols.push({ x: W * edge + w * (cols.length + 0.5), w: w, top: top, step: step, rows: rows, lift: lift });
+            list.forEach(function(n, i) {
+                var col = first + Math.floor(i / rows);
+                pos[n.id] = { x: cols[col].x, y: top + step * (i % rows + 0.5) - lift, w: w, col: col };
+            });
+        });
+        return { pos: pos, cols: cols, radius: Math.max(1, Math.min(20, gap * 0.32)) };
+    }
+
+    // As much of text as w pixels hold; a monospace character is 0.6 of its
+    // font's size wide. What is left out is the middle: names that differ,
+    // differ at an end.
+    function fitText(text, w, size) {
+        var chars = Math.floor(w / (size * 0.6)) - 1;
+        if (text.length <= chars) return text;
+        if (chars < 4) return '';
+        var head = Math.ceil((chars - 1) / 2);
+        return text.slice(0, head) + '\u2026' + text.slice(text.length - (chars - 1 - head));
+    }
+
+    // What most containers' names begin with ("unheaded-"), or "": where the
+    // room is small, the names go without it.
+    function sharedPrefix(nodes) {
+        var count = Object.create(null), named = 0, best = '';
+        nodes.forEach(function(n) {
+            if (n.kind !== 'container' && n.kind !== 'service') return;
+            named++;
+            var m = /^[^-_.]+[-_.](?=.)/.exec(n.label);
+            if (m) { count[m[0]] = (count[m[0]] || 0) + 1; if (!best || count[m[0]] > count[best]) best = m[0]; }
+        });
+        return best && count[best] > 1 && count[best] * 2 > named ? best : '';
+    }
+    // Not where the rest is another one's name: "unheaded-east" is not "east".
+    function nodeLabel(n, w, size, prefix) {
+        var rest = prefix && n.label.indexOf(prefix) === 0 ? n.label.slice(prefix.length) : '';
+        var known = Object.keys(state.flowNames).map(function(ip) { return endpointName(ip).name; }).concat((state.hosts || []).map(function(h) { return h.id; }));
+        var taken = rest && known.some(function(name) { return String(name).toLowerCase() === rest.toLowerCase(); });
+        return fitText(rest && !taken && n.label.length * size * 0.6 > w - size * 0.6 ? rest : n.label, w, size);
+    }
+
+    // The ways of the edges, as points, in the order given. A line over a third
+    // node reads as a connection to it, so an edge keeps to where no node can
+    // be: the gutters between the columns, and the channels between the rows
+    // of a column it has to cross. Two edges on one line read as a connection
+    // between strangers, so each stretch of an edge takes a track that no
+    // other has there: the plain one if it is free, else the next beside it.
+    function routeEdges(layout, edges) {
+        var cols = layout.cols, r = layout.radius, taken = { across: [], down: [] };
+        // The first track that is free from lo to hi; when none is, the one
+        // with the fewest others. ats are the plain tracks, the best first;
+        // the others lie step apart to either side of them, up to room.
+        var take = function(kind, ats, room, step, lo, hi) {
+            var near = taken[kind].filter(function(t) { return t.lo < hi + 6 && t.hi > lo - 6; });
+            var best = ats[0], fewest = Infinity;
+            ats.forEach(function(at) {
+                for (var d = 0; d <= room + 0.01 && fewest > 0; d += step) {
+                    [at + d, at - d].forEach(function(track) {
+                        var n = fewest > 0 ? near.filter(function(t) { return Math.abs(t.at - track) < step - 0.1; }).length : Infinity;
+                        if (n < fewest) { fewest = n; best = track; }
+                    });
+                }
+            });
+            taken[kind].push({ at: best, lo: lo, hi: hi });
+            return best;
+        };
+        var start = function(c) { return r + Math.min(10, (c.w / 2 - r) / 2); };
+        // Which side of its first node an edge leaves from, and which side of
+        // its last one it comes to.
+        var sides = function(p1, p2) {
+            var dir = p1.col < p2.col ? 1 : p1.col > p2.col ? -1 : p1.col > 0 && p1.col === cols.length - 1 ? -1 : 1;
+            return [dir, p1.col === p2.col ? dir : -dir];
+        };
+        // How many edges end at one height in one gutter, at the nodes on
+        // either side of it: they share the node's height between them. And how
+        // many cross each column.
+        var ends = Object.create(null), crossing = cols.map(function() { return 0; });
+        var place = function(p, side) { return (side > 0 ? p.col : p.col - 1) + ' ' + Math.round(p.y); };
+        edges.forEach(function(e) {
+            var p1 = layout.pos[e.src], p2 = layout.pos[e.dst], side = sides(p1, p2);
+            [place(p1, side[0]), place(p2, side[1])].forEach(function(at) { ends[at] = (ends[at] || 0) + 1; });
+            for (var k = Math.min(p1.col, p2.col) + 1; k < Math.max(p1.col, p2.col); k++) crossing[k]++;
+        });
+        // How far a channel reaches to either side of the line between two rows.
+        var reach = function(c) { return c.lift ? Math.max(7, Math.min(24, c.step / 2 - r - 24)) : Math.max(0, Math.min(16, c.step / 2 - r - 4)); };
+        // The channels of neighbouring columns meet in the gutter between, so
+        // the tracks must do for both: so many to either side of each line.
+        var apart = cols.map(function(c, k) {
+            var wanted = (crossing[k - 1] || 0) + crossing[k] + (crossing[k + 1] || 0);
+            return Math.min(5, reach(c) / Math.max(1, Math.ceil((wanted / (c.rows + 1) - 1) / 2))) || 5;
+        });
+        return edges.map(function(e) {
+            var p1 = layout.pos[e.src], p2 = layout.pos[e.dst], dir = sides(p1, p2)[0], back = sides(p1, p2)[1];
+            var c1 = cols[p1.col], c2 = cols[p2.col], half = c1.w / 2, room = Math.max(0, Math.min(60, half - start(c1) - 4));
+            // The gutter beside column c. At the picture's edge there is only
+            // the column's own half of one.
+            var gutter = function(c, side) {
+                var outer = c === (side < 0 ? cols[0] : cols[cols.length - 1]);
+                return { x: c.x + side * (half - (outer ? room / 2 : 0)), room: outer ? room / 2 : room };
+            };
+            var g1 = gutter(c1, dir), g2 = gutter(c2, back), from = p1.x + dir * start(c1), to = p2.x + back * start(c2);
+            var stepAt = function(p, side) { return Math.max(1, Math.min(5, 2 * r * 0.8 / ends[place(p, side)])); };
+            var end = function(p, x, g, side) {
+                var far = g.x + (g.x > x ? g.room : -g.room);
+                return take('across', [p.y], r * 0.8, stepAt(p, side), Math.min(x, far), Math.max(x, far));
+            };
+            // Two nodes that face each other across one gutter: a straight line.
+            if (Math.abs(p1.col - p2.col) === 1 && Math.abs(p1.y - p2.y) < 1) {
+                var y = take('across', [p1.y], r * 0.8, stepAt(p1, dir), Math.min(from, to), Math.max(from, to));
+                return [{ x: from, y: y }, { x: to, y: y }];
+            }
+            var y1 = end(p1, from, g1, dir), y2 = end(p2, to, g2, back);
+            var points = [{ x: from, y: y1 }], last = y1;
+            var down = function(g, y) {
+                var x = take('down', [g.x], g.room, 5, Math.min(last, y), Math.max(last, y));
+                points.push({ x: x, y: last }, { x: x, y: y });
+                last = y;
+            };
+            for (var k = p1.col + dir; p1.col !== p2.col && k !== p2.col; k += dir) {
+                var c = cols[k], straight = y1 + (y2 - y1) * (c.x - p1.x) / (p2.x - p1.x);
+                var channels = [];
+                for (var row = 0; row <= c.rows; row++) channels.push(c.top + c.step * row);
+                channels.sort(function(a, b) { return Math.abs(a - straight) - Math.abs(b - straight) || a - b; });
+                down(gutter(c, -dir), take('across', channels, reach(c), apart[k], c.x - half - room, c.x + half + room));
+            }
+            down(g2, y2);
+            points.push({ x: to, y: y2 });
+            return points;
+        });
+    }
+
+    // The node under the pointer, whole: a label may be short.
+    function flowNodeAt(x, y) {
+        var layout = state.flowLayout;
+        if (!layout) return '';
+        var hit = state.flowNodes.filter(function(n) {
+            var p = layout.pos[n.id];
+            return p && Math.hypot(p.x - x, p.y - y) <= layout.radius + 6;
+        })[0];
+        return !hit ? '' : hit.label === hit.id ? hit.id : hit.label + ' (' + hit.kind + '), ' + hit.id;
     }
 
     function resizeFlowCanvas() {
         if (!el.flowCanvas) return;
+        el.flowCanvas.onmousemove = function(e) { el.flowCanvas.title = flowNodeAt(e.offsetX, e.offsetY); };
         var wrapper = el.flowCanvas.parentElement;
         el.flowCanvas.width = wrapper.clientWidth;
         el.flowCanvas.height = wrapper.clientHeight || 600;
@@ -1027,7 +1209,7 @@
         }
 
         // Aggregate edges by host-pair + destination port
-        var edges = {};
+        var edges = Object.create(null);
         flows.forEach(function(f) {
             var k = fk(f);
             var ek = k.src + '->' + k.dst + ':' + k.dp;
@@ -1038,33 +1220,27 @@
             e.pkts += fPkts(f);
             e.states[f.state || 'unknown'] = (e.states[f.state || 'unknown'] || 0) + 1;
         });
-        var edgeArr = Object.values(edges).sort(function(a,b) { return b.bytes - a.bytes; });
+        Object.keys(edges).forEach(function(k) { edges[k].key = k; });
+        var edgeArr = Object.values(edges).sort(function(a, b) { return b.bytes - a.bytes || (a.key < b.key ? -1 : 1); });
         var maxEdgeBytes = Math.max(1, edgeArr.length > 0 ? edgeArr[0].bytes : 1);
 
-        // Layout: position nodes
-        var cx = W / 2, cy = H / 2;
-        var pos = {};
-        if (nodes.length <= 2) {
-            nodes.forEach(function(n, i) { pos[n.id] = { x: W * 0.25 + i * W * 0.5, y: cy }; });
-        } else {
-            var radius = Math.min(W, H) * 0.32;
-            nodes.forEach(function(n, i) {
-                var a = (2 * Math.PI * i / nodes.length) - Math.PI / 2;
-                pos[n.id] = { x: cx + radius * Math.cos(a), y: cy + radius * Math.sin(a) };
-            });
-        }
+        var layout = layoutFlowNodes(nodes, W, H);
+        var pos = layout.pos, nodeR = layout.radius, prefix = sharedPrefix(nodes);
+        state.flowLayout = layout;
 
-        var nodeR = Math.max(28, Math.min(45, 40 - nodes.length));
-
-        // Draw edges (grouped by host-pair, offset parallel edges by port)
-        var pairOffsets = {};
-        edgeArr.slice(0, 30).forEach(function(e) {
-            var p1 = pos[e.src], p2 = pos[e.dst];
-            if (!p1 || !p2) return;
-
-            var pairKey = [e.src, e.dst].sort().join('<>');
-            if (!pairOffsets[pairKey]) pairOffsets[pairKey] = 0;
-            var off = pairOffsets[pairKey]++;
+        // Draw the edges with the most bytes. Those that were there before are
+        // routed first and in the same order, so that no line moves because
+        // another one grew, and few do because one came or went.
+        var shown = edgeArr.filter(function(e) { return pos[e.src] && pos[e.dst]; }).slice(0, 30), before = state.flowRouted || [];
+        var rank = function(e) { var i = before.indexOf(e.key); return i < 0 ? before.length : i; };
+        shown.sort(function(a, b) { return rank(a) - rank(b) || (a.key < b.key ? -1 : 1); });
+        state.flowRouted = shown.map(function(e) { return e.key; });
+        var paths = routeEdges(layout, shown), labels = []; // what is drawn already: the nodes and their two lines first
+        nodes.forEach(function(n) {
+            var p = pos[n.id], half = Math.min(p.w / 2, Math.max(n.label.length * 3.6, 90));
+            labels.push({ x: p.x, y: p.y, half: nodeR + 3, high: nodeR + 8 }, { x: p.x, y: p.y + nodeR + 12, half: half, high: 11 }, { x: p.x, y: p.y + nodeR + 24, half: half, high: 11 });
+        });
+        shown.forEach(function(e, nth) {
 
             // Dominant state
             var domState = '', domCount = 0;
@@ -1072,28 +1248,19 @@
             var color = stateColor(domState);
             var isActive = domState === 'established' || domState === 'syn_sent' || domState === 'syn_recv';
 
-            // Edge width by bytes (1.5 - 7px)
-            var thick = 1.5 + 5.5 * (e.bytes / maxEdgeBytes);
+            // Edge width by bytes (1 - 4px)
+            var thick = 1 + 3 * (e.bytes / maxEdgeBytes);
 
-            // Perpendicular offset for parallel edges
-            var dx = p2.x - p1.x, dy = p2.y - p1.y;
-            var len = Math.sqrt(dx*dx + dy*dy) || 1;
-            var nx = -dy/len, ny = dx/len;
-            var shift = (off - 1) * 12;
-
-            // Shorten to not overlap nodes
-            var shrink = nodeR + 10;
-            var r = shrink / len;
-            var x1 = p1.x + dx * r + nx * shift;
-            var y1 = p1.y + dy * r + ny * shift;
-            var x2 = p2.x - dx * r + nx * shift;
-            var y2 = p2.y - dy * r + ny * shift;
+            var path = paths[nth], last = path[path.length - 1], turn = path[path.length - 2];
+            var x2 = last.x, y2 = last.y;
 
             // Draw line
             ctx.save();
-            ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+            ctx.beginPath(); ctx.moveTo(path[0].x, path[0].y);
+            path.slice(1).forEach(function(p) { ctx.lineTo(p.x, p.y); });
             ctx.strokeStyle = color;
             ctx.lineWidth = thick;
+            ctx.lineJoin = 'round';
             ctx.globalAlpha = isActive ? 0.9 : 0.45;
             if (isActive) ctx.setLineDash([8, 4]);
             ctx.stroke();
@@ -1101,7 +1268,8 @@
 
             // Arrow
             var aLen = 8;
-            var ax = dx / len, ay = dy / len;
+            var alen = Math.hypot(x2 - turn.x, y2 - turn.y) || 1;
+            var ax = (x2 - turn.x) / alen, ay = (y2 - turn.y) / alen, nx = -ay, ny = ax;
             ctx.save();
             ctx.beginPath();
             ctx.moveTo(x2, y2);
@@ -1113,13 +1281,27 @@
             ctx.fill();
             ctx.restore();
 
-            // Edge label
-            var mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+            // Its label goes to its longest stretch, or to the next one, where
+            // nothing else is written: in the middle, or beside it. With no
+            // such place it stays out (the table has the port).
+            var text = ':' + (portName(e.port) || e.port) + ' (' + e.count + ')', half = text.length * 3 + 3;
+            var spot = path.slice(1).map(function(p, i) {
+                return { a: path[i], b: p, d: Math.hypot(p.x - path[i].x, p.y - path[i].y) };
+            }).sort(function(a, b) { return b.d - a.d; }).reduce(function(all, s) {
+                return all.concat([0.5, 0.25, 0.75, 0.375, 0.625].map(function(f) {
+                    return { x: s.a.x + (s.b.x - s.a.x) * f, y: s.a.y + (s.b.y - s.a.y) * f - 5 };
+                }));
+            }, []).filter(function(s) {
+                return s.x - half > 0 && s.x + half < W && s.y > 8 &&
+                    labels.every(function(l) { return Math.abs(l.x - s.x) > l.half + half || Math.abs(l.y - s.y) > l.high; });
+            })[0];
+            if (!spot) return;
+            labels.push({ x: spot.x, y: spot.y, half: half, high: 11 });
             ctx.save();
             ctx.font = '10px monospace';
             ctx.textAlign = 'center';
-            ctx.fillStyle = '#777';
-            ctx.fillText(':' + portLabel(e.port) + ' (' + e.count + ')', mx, my - 5);
+            ctx.fillStyle = '#999';
+            ctx.fillText(text, spot.x, spot.y);
             ctx.restore();
         });
 
@@ -1143,53 +1325,109 @@
             ctx.lineWidth = n.established ? 2.5 : 1.5;
             ctx.stroke();
 
-            // Host label
-            ctx.fillStyle = '#ddd'; ctx.font = 'bold 13px monospace';
+            // Its name beneath, then its address when that says more.
+            // In a narrow pane a line may pass behind it.
+            var small = nodeR < 14, line = small ? 9 : 12, name = nodeLabel(n, p.w, small ? 9 : 12, prefix);
+            var wide = name.length * (small ? 5.4 : 7.2) + 4;
+            ctx.fillStyle = 'rgba(10, 10, 10, 0.75)';
+            ctx.fillRect(p.x - wide / 2, p.y + nodeR + line - line / 2 - 1, wide, line + 2);
+            ctx.fillStyle = '#ddd'; ctx.font = (small ? '9px' : 'bold 12px') + ' monospace';
             ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-            ctx.fillText(n.label, p.x, p.y - 5);
-
-            // IP sublabel
-            if (n.label !== n.id) {
-                ctx.fillStyle = '#555'; ctx.font = '9px monospace';
-                ctx.fillText(n.id, p.x, p.y + 9);
-            }
-
-            // Flow count below node
-            ctx.fillStyle = '#666'; ctx.font = '10px monospace';
-            ctx.fillText(n.conns + ' flows | ' + formatBytes(n.bytes), p.x, p.y + nodeR + 14);
+            ctx.fillText(name, p.x, p.y + nodeR + line);
+            if (small) return;
+            ctx.fillStyle = '#777'; ctx.font = '9px monospace';
+            ctx.fillText(fitText((n.label === n.id ? '' : n.id + ' | ') + n.conns + ' flows | ' + formatBytes(n.bytes), p.w, 9), p.x, p.y + nodeR + 2 * line);
         });
 
         // Source indicator
         ctx.save();
         ctx.font = '10px monospace'; ctx.fillStyle = '#444'; ctx.textAlign = 'left';
-        ctx.fillText('source: ' + state.flowSource + ' | ' + flows.length + ' active flows', 10, H - 10);
+        ctx.fillText('source: ' + state.flowSource + ' | ' + flows.length + ' active flows' + (state.flowNodesLeft ? ' | ' + state.flowNodesLeft + ' more addresses without a name are not drawn' : ''), 10, H - 10);
         ctx.restore();
     }
 
-    function renderFlowTable(flows) {
-        if (!el.flowTableBody) return;
-        // Sort by bytes descending
-        var sorted = flows.slice().sort(function(a,b) { return fBytes(b) - fBytes(a); });
-        var html = '';
-        sorted.slice(0, 50).forEach(function(f) {
-            var k = fk(f);
-            var st = f.state || 'unknown';
-            var age = '--';
-            if (f.last_seen) {
-                var s = Math.floor((Date.now() - new Date(f.last_seen).getTime()) / 1000);
-                age = s < 5 ? 'now' : s < 60 ? s + 's' : Math.floor(s/60) + 'm';
-            }
-            html += '<tr>' +
-                '<td>' + esc(k.src + ':' + k.sp) + '</td>' +
-                '<td>' + esc(k.dst + ':' + portLabel(k.dp)) + '</td>' +
-                '<td>' + esc(k.proto === 6 ? 'TCP' : k.proto === 17 ? 'UDP' : 'P' + k.proto) + '</td>' +
-                '<td>' + formatNumber(fPkts(f)) + '</td>' +
-                '<td>' + formatBytes(fBytes(f)) + '</td>' +
-                '<td style="color:' + stateColor(st) + '">' + esc(st) + '</td>' +
-                '<td>' + age + '</td>' +
-                '</tr>';
+    // Active Connections: one row a flow, sorted by any column. A string
+    // sorts by code unit, so the order is the same in every locale.
+    var FLOW_ROWS = 50;
+    // Which flow it is: the order among equals, the same at every refresh. The
+    // answer's own order is not (a Go map's).
+    function flowKey(f) {
+        var k = fk(f);
+        return [k.src, k.sp, k.dst, k.dp, k.proto].join(' ');
+    }
+    function endpointKind(ip) {
+        var n = endpointName(ip);
+        return n.kind === 'unknown' ? 'no source names this address' : n.kind + ', said by ' + n.source;
+    }
+    function endpointLabel(ip, port) {
+        var n = endpointName(ip).name, p = portName(port);
+        return p ? n + ' (' + p + ')' : n;
+    }
+    function flowAge(f) {
+        if (!f.last_seen) return '--';
+        var s = Math.floor((Date.now() - new Date(f.last_seen).getTime()) / 1000);
+        return s < 5 ? 'now' : s < 60 ? s + 's' : Math.floor(s / 60) + 'm';
+    }
+    function protoName(p) { return p === 6 ? 'TCP' : p === 17 ? 'UDP' : 'P' + p; }
+    var FLOW_COLUMNS = [
+        { id: 'src', label: 'Source', value: function(f) { return fk(f).src + ':' + fk(f).sp; } },
+        { id: 'src_name', label: 'Source name', value: function(f) { return endpointLabel(fk(f).src, fk(f).sp); }, title: function(f) { return endpointKind(fk(f).src); } },
+        { id: 'dst', label: 'Destination', value: function(f) { return fk(f).dst + ':' + fk(f).dp; } },
+        { id: 'dst_name', label: 'Destination name', value: function(f) { return endpointLabel(fk(f).dst, fk(f).dp); }, title: function(f) { return endpointKind(fk(f).dst); } },
+        { id: 'proto', label: 'Protocol', value: function(f) { return protoName(fk(f).proto); } },
+        { id: 'packets', label: 'Packets', value: fPkts, text: function(f) { return formatNumber(fPkts(f)); } },
+        { id: 'bytes', label: 'Bytes', value: fBytes, text: function(f) { return formatBytes(fBytes(f)); } },
+        { id: 'state', label: 'State', value: function(f) { return f.state || 'unknown'; }, color: function(f) { return stateColor(f.state || 'unknown'); } },
+        // Ascending is the youngest first.
+        { id: 'age', label: 'Age', value: function(f) { return f.last_seen ? -new Date(f.last_seen).getTime() : Infinity; }, text: flowAge }
+    ];
+    var flowSort = { id: 'bytes', desc: true };
+    var flowHeaders = null;
+
+    function buildFlowHeaders() {
+        var row = document.getElementById('flow-table-head');
+        flowHeaders = FLOW_COLUMNS.map(function(c) {
+            var th = document.createElement('th');
+            th.scope = 'col';
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = c.label;
+            button.addEventListener('click', function() {
+                flowSort = { id: c.id, desc: flowSort.id === c.id && !flowSort.desc };
+                renderFlowTable(state.flows);
+            });
+            th.appendChild(button);
+            row.appendChild(th);
+            return th;
         });
-        el.flowTableBody.innerHTML = html;
+    }
+
+    function renderFlowTable(flows) {
+        var body = el.flowTableBody;
+        if (!body) return;
+        if (!flowHeaders) buildFlowHeaders();
+        var col = FLOW_COLUMNS.filter(function(c) { return c.id === flowSort.id; })[0];
+        FLOW_COLUMNS.forEach(function(c, i) {
+            flowHeaders[i].setAttribute('aria-sort', c !== col ? 'none' : flowSort.desc ? 'descending' : 'ascending');
+        });
+        var keyed = flows.map(function(f) { return { f: f, v: col.value(f), k: flowKey(f) }; });
+        keyed.sort(function(a, b) {
+            var d = a.v < b.v ? -1 : a.v > b.v ? 1 : 0;
+            return (flowSort.desc ? -d : d) || (a.k < b.k ? -1 : a.k > b.k ? 1 : 0);
+        });
+        while (body.firstChild) body.removeChild(body.firstChild);
+        keyed.slice(0, FLOW_ROWS).forEach(function(k) {
+            var tr = document.createElement('tr');
+            FLOW_COLUMNS.forEach(function(c) {
+                var td = document.createElement('td');
+                td.textContent = (c.text || c.value)(k.f);
+                if (c.color) td.style.color = c.color(k.f);
+                if (c.title) td.title = c.title(k.f);
+                tr.appendChild(td);
+            });
+            body.appendChild(tr);
+        });
+        setText(document.getElementById('flow-table-note'), flows.length > FLOW_ROWS ? 'The first ' + FLOW_ROWS + ' of ' + flows.length + ' in this order.' : '');
     }
 
     // ======================================================================

@@ -42,6 +42,7 @@ import (
 	"unheaded/cmd/dashboard-backend/internal/health"
 	"unheaded/cmd/dashboard-backend/internal/logs"
 	"unheaded/cmd/dashboard-backend/internal/logsource"
+	"unheaded/cmd/dashboard-backend/internal/names"
 	"unheaded/cmd/dashboard-backend/internal/tyrin"
 	"unheaded/cmd/dashboard-backend/internal/websocket"
 	"unheaded/pkg/auth"
@@ -76,6 +77,15 @@ type Config struct {
 	// WotanClient is the process's one Wotan client (ADR-147 Phase 7):
 	// the health persister streams on it; nil turns persistence off.
 	WotanClient *wotanClient.Client
+
+	// Hosts are the hosts this dashboard knows (DASHBOARD_HOSTS).
+	Hosts []names.Host
+
+	// Names says what a flow's endpoints are called (ADR-161); nil: nothing
+	// does.
+	Names interface {
+		Names(ctx context.Context, addrs []string) map[string]names.Name
+	}
 	ServiceName string
 
 	// Components
@@ -223,6 +233,20 @@ type KingdomHost struct {
 	Addr       string `json:"addr"`
 	Type       string `json:"type"`        // "bare-metal", "docker", "lxd", "nixos"
 	MetricsURL string `json:"metrics_url"` // e.g. "http://192.168.13.1:16671/metrics"
+}
+
+// kingdomHosts are the hosts page's: each known host as its huginn describes
+// it, or this machine alone when none is named.
+func kingdomHosts(hosts []names.Host) []KingdomHost {
+	if len(hosts) == 0 {
+		return []KingdomHost{{ID: "local", Type: "bare-metal"}}
+	}
+	out := make([]KingdomHost, 0, len(hosts))
+	for _, h := range hosts {
+		addr := h.Addrs[0].String()
+		out = append(out, KingdomHost{ID: h.Name, Addr: addr, Type: "bare-metal", MetricsURL: "http://" + net.JoinHostPort(addr, "9110") + "/host-summary"})
+	}
+	return out
 }
 
 // Server is the main dashboard backend server
@@ -456,12 +480,9 @@ func NewServer(config *Config, log *logger.Logger) (*Server, error) {
 		logs:          logs.New(config.LogSource, logSettings),
 		streamSubs:    make(map[chan *StreamMessage]StreamFilter),
 		configLoader:  cfgLoader,
-		hosts: []KingdomHost{
-			{ID: "west", Addr: "192.168.13.2", Type: "bare-metal", MetricsURL: "http://192.168.13.2:9110/host-summary"},
-			{ID: "east", Addr: "192.168.13.1", Type: "bare-metal", MetricsURL: "http://192.168.13.1:9110/host-summary"},
-		},
-		startedAt: time.Now(),
-		shutdown:  make(chan struct{}),
+		hosts:         kingdomHosts(config.Hosts),
+		startedAt:     time.Now(),
+		shutdown:      make(chan struct{}),
 	}
 
 	// Optional: connect to PostgreSQL (The Well) for health persistence.
@@ -1443,10 +1464,13 @@ func (s *Server) handleFlows(w http.ResponseWriter, r *http.Request) {
 	// Return real eBPF flow data when ingestor is active
 	if s.ebpfIngestor != nil {
 		flows := s.ebpfIngestor.FlowGraph().GetActiveFlows()
+		endpoints, portNames := s.nameFlows(r.Context(), flows)
 		stats := s.ebpfIngestor.FlowGraph().Stats()
 		httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{
 			"source":       "ebpf",
 			"active_flows": flows,
+			"names":        endpoints,
+			"port_names":   portNames,
 			"stats":        stats,
 			"ws_endpoint":  "/ws",
 		})
@@ -1458,6 +1482,31 @@ func (s *Server) handleFlows(w http.ResponseWriter, r *http.Request) {
 		"error":  "ebpf ingestor not active",
 		"detail": "Start trace-collector with --wotan-grpc-addr to enable eBPF flow data.",
 	})
+}
+
+// nameWait is how long a flows answer waits for names not known yet; one that
+// comes later is in the next answer.
+const nameWait = 500 * time.Millisecond
+
+// nameFlows names every endpoint of flows, and every port of theirs that has
+// a name (ADR-161).
+func (s *Server) nameFlows(ctx context.Context, flows []ebpfPkg.ActiveFlow) (map[string]names.Name, map[int]string) {
+	portNames := map[int]string{}
+	addrs := make([]string, 0, 2*len(flows))
+	for _, f := range flows {
+		addrs = append(addrs, f.Key.SrcAddr, f.Key.DstAddr)
+		for _, p := range []int{int(f.Key.SrcPort), int(f.Key.DstPort)} {
+			if n := ports.Name(p); n != "" {
+				portNames[p] = n
+			}
+		}
+	}
+	if s.config.Names == nil {
+		return map[string]names.Name{}, portNames
+	}
+	ctx, cancel := context.WithTimeout(ctx, nameWait)
+	defer cancel()
+	return s.config.Names.Names(ctx, addrs), portNames
 }
 
 // handleStats handles GET /api/v1/stats - dashboard stats

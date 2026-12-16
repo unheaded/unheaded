@@ -1124,6 +1124,17 @@ services:
       # file registers it.
       AUTH_BFF_FLOW: "${AUTH_BFF_FLOW:-}"
       AUTH_BFF_REDIRECT_URI: "${DASHBOARD_BFF_REDIRECT_URI:-}"
+      # The hosts page and the flows page's hosts: name=address, separated by
+      # commas, a name once for each of its addresses, the one its huginn
+      # answers on first. A Docker network's gateway is the host's too. Empty:
+      # this machine alone, and no host is named.
+      DASHBOARD_HOSTS: "${DASHBOARD_HOSTS:-}"
+      # Names on the flows page (ADR-161); empty: the defaults.
+      DASHBOARD_NAMES_MAX: "${DASHBOARD_NAMES_MAX:-}"
+      DASHBOARD_NAMES_TTL: "${DASHBOARD_NAMES_TTL:-}"
+      DASHBOARD_NAMES_NEGATIVE_TTL: "${DASHBOARD_NAMES_NEGATIVE_TTL:-}"
+      DASHBOARD_NAMES_LOOKUPS_PER_SEC: "${DASHBOARD_NAMES_LOOKUPS_PER_SEC:-}"
+      DASHBOARD_NAMES_NETWORKS: "${DASHBOARD_NAMES_NETWORKS:-}"
       # The /verdicts page reads Tyrin, a host unit (ADR-163): it must listen on
       # Docker's bridge address (TYRIN_LISTEN) and allow this caller
       # (AUTH_ALLOW_CALLERS=dashboard-backend). Empty: the page says that

@@ -45,6 +45,7 @@ import (
 	"flag"
 	"fmt"
 	"io/fs"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -57,6 +58,7 @@ import (
 	"unheaded/cmd/dashboard-backend/internal/health"
 	"unheaded/cmd/dashboard-backend/internal/logs"
 	"unheaded/cmd/dashboard-backend/internal/logsource"
+	"unheaded/cmd/dashboard-backend/internal/names"
 	"unheaded/cmd/dashboard-backend/internal/server"
 	"unheaded/cmd/dashboard-backend/internal/websocket"
 	"unheaded/pkg/cmdline"
@@ -284,6 +286,18 @@ func main() {
 		log.Info().Str("grpc_addr", transportCfg.WotanGRPCAddr).Msg("eBPF event ingestor configured on the process's Wotan client")
 	}
 
+	// Start server
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// What the flows page calls each address (ADR-161).
+	if config.Hosts, err = names.HostsFromEnv(); err != nil {
+		log.Fatal().Err(err).Msg("hosts")
+	}
+	if config.Names, err = flowNames(ctx, wc, config.Hosts, log); err != nil {
+		log.Fatal().Err(err).Msg("flow names")
+	}
+
 	// The log viewer's store (ADR-164). Without one the page says so; a
 	// setting that is wrong stops the start.
 	if config.LogSettings, err = logs.SettingsFromEnv(); err != nil {
@@ -310,10 +324,6 @@ func main() {
 	if err := srv.RegisterCollectors(logPublisher.Collectors()...); err != nil {
 		log.Warn().Err(err).Msg("failed to register logagg collectors")
 	}
-
-	// Start server
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 
 	// Service discovery registration
 	critalert.Attach(ctx, wc, "dashboard-backend") // ADR-147 Phase 8: state on /metrics
@@ -389,6 +399,47 @@ func parseAllowedOrigins(origins string) []string {
 		return nil
 	}
 	return result
+}
+
+// flowNames builds the resolver of the flows page: the known hosts, Docker's
+// reverse answers, and, when DASHBOARD_NAMES_NETWORKS says from where, the
+// services that announce themselves on system.discovery (read on the process's
+// one Wotan client). Without it the topic is not asked for: what Docker and
+// the hosts' list do not name, an announcement rarely does.
+func flowNames(ctx context.Context, wc *wotanClient.Client, hosts []names.Host, log *logger.Logger) (*names.Resolver, error) {
+	cfg, err := names.FromEnv()
+	if err != nil {
+		return nil, err
+	}
+	var services func() []discovery.ServiceEntry
+	if wc != nil && cfg.Announced {
+		reg, err := discovery.Watch(ctx, wc, "dashboard-backend", flowAdmit(cfg))
+		if err != nil {
+			return nil, err
+		}
+		services = reg.ResolveAll
+	}
+	resolvConf, _ := os.ReadFile("/etc/resolv.conf") // without one: not Docker's resolver
+	lookup := names.DockerLookup(resolvConf)
+	log.Info().Int("max", cfg.Max).Dur("ttl", cfg.TTL).Dur("negative_ttl", cfg.NegativeTTL).Int("lookups_per_sec", cfg.LookupsPerSecond).
+		Strs("networks", prefixes(cfg.Networks)).Bool("discovery", services != nil).Bool("docker_dns", lookup != nil).Int("hosts", len(hosts)).Msg("flow names")
+	return names.New(cfg, hosts, services, lookup), nil
+}
+
+// flowAdmit takes announcements from the networks in use, with an address and
+// no hostname. A hostname would be asked of Docker's resolver, which passes
+// what it does not know on to the host's DNS servers: whoever may announce
+// could send names there.
+func flowAdmit(cfg names.Config) discovery.Admit {
+	return discovery.Admit{AllowSubnets: cfg.Networks, Resolve: names.NoHostnames}
+}
+
+func prefixes(ps []netip.Prefix) []string {
+	out := make([]string, 0, len(ps))
+	for _, p := range ps {
+		out = append(out, p.String())
+	}
+	return out
 }
 
 // getEventTopics returns the list of Wotan topics to subscribe to

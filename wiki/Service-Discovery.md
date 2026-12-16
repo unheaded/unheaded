@@ -46,8 +46,11 @@ or a library that builds one.
 
 ## The reader
 
-Akira is the one reader (ADR-147 Phase 9, D3 = A): `discovery.Watch` on its
-Wotan client, one stream. An announcement is admitted only when
+Akira reads it to know what to check (ADR-147 Phase 9, D3 = A):
+`discovery.Watch` on its Wotan client, one stream. The dashboard reads it
+only when `DASHBOARD_NAMES_NETWORKS` is set, to name addresses on its flows
+page ([its page](Service-Dashboard-Backend), ADR-161); it takes an IP address
+and no hostname. The rest here is Akira's. An announcement is admitted only when
 
 1. its name is the sender Wotan verified on the publisher's token
    (`verified_sender`), so a service can announce only itself;
