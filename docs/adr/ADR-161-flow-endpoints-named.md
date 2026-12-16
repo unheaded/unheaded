@@ -4,7 +4,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 -->
 # ADR-161: The flow graph and the connections table name each endpoint, from data the Kingdom already holds
 
-**Status:** Proposed. Stevie asked for it on 2026-12-11 and asked for an ADR and a battle plan (`docs/battle-plans/S-FLOW-NAMES-battle-plan.md`); nothing is built. The questions below are his.
+**Status:** Accepted. Stevie asked for it on 2026-12-11 and asked for an ADR and a battle plan (`docs/battle-plans/S-FLOW-NAMES-battle-plan.md`); accepted 2026-12-15 on the recommendations. Built, with the differences under "Built".
 **Date:** 2026-12-11
 **Grounded on:** `develop` at `c538c4d7`; the dashboard and Docker's DNS on west, read only, 2026-12-11.
 **Related:** ADR-147 (one Wotan client a service, topic permissions), ADR-029 (Akira reads `system.discovery`), ADR-114 (the dashboard needs a login for every read).
@@ -64,3 +64,14 @@ Copyright (c) 2024-2026 Stevie Bellis.
 ## Depends on, unblocks
 
 Depends on nothing open. It unblocks nothing; it is the first of the four queued fixes of 2026-12-11.
+
+## Built (S-FLOW-NAMES, 2026-12-15 and 16)
+
+As proposed, with these differences from three reviews (25 findings, none high):
+
+- **Docker comes before `system.discovery`.** A service announces its own address, and nothing checks that it is its own.
+- **`system.discovery` is off unless `DASHBOARD_NAMES_NETWORKS` is set.** Services announce hostnames, Docker names every container on the dashboard's networks, and the hosts have their own list: in the compose stack an announcement names nothing. So the dashboard does not ask for the topic, and the permission of point 5 is not in `configs/wotan.yaml`.
+- **The Security section was wrong in one point.** Docker passes a reverse question it cannot answer on to the host's DNS servers. The dashboard asks Docker's resolver itself, never about a gateway, takes an answer only under the Docker network's own name, and looks up no hostname from an announcement. What is left is in `wiki/Service-Dashboard-Backend.md`, "What leaves the machine".
+- **The hosts come from `DASHBOARD_HOSTS`.** The two addresses of this lab are out of the code. Without the key the hosts page shows the machine it runs on.
+- **The graph is columns of equal width**, more of them when a side has many nodes. An edge runs only where no node can be, on a track of its own: no line crosses a third node, and no two lines read as one. A line keeps its place between refreshes.
+- **A scan does not push the names out:** of the addresses without a name the graph draws the 24 with the most bytes, and says how many it left out.

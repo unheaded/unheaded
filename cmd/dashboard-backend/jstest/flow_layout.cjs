@@ -14,10 +14,11 @@ canvas.getContext = () => new Proxy({}, { get: (_t, k) => k === 'arc' ? (x, y, r
   : k === 'closePath' ? () => lines.pop() // an arrowhead
   : k === 'clearRect' ? () => { drawn = []; texts = []; lines = []; } : () => ({}), set: (_t, k, v) => { if (k === 'font') font = v; return true; } });
 
-const flow = (src, dst, dp) => ({ key: { src_addr: src, dst_addr: dst, src_port: 45000, dst_port: dp, protocol: 6 }, bytes_in: 10, packets_in: 1, state: 'closed', last_seen: 1_000_000 });
+const flow = (src, dst, dp, bytes) => ({ key: { src_addr: src, dst_addr: dst, src_port: 45000, dst_port: dp, protocol: 6 }, bytes_in: bytes || 10, packets_in: 1, state: 'closed', last_seen: 1_000_000 });
+let hosts = [];
 let answer = { source: 'ebpf', stats: {}, active_flows: [], names: {}, port_names: {} };
 h.run({
-  routes: { '/api/v1/flows': () => answer },
+  routes: { '/api/v1/flows': () => answer, '/api/v1/hosts': () => ({ hosts }) },
   steps: async ({ check, settle, intervals, clickTab }) => {
     const draw = async (flows, names, ports) => {
       answer = { source: 'ebpf', stats: {}, active_flows: flows, names: names || {}, port_names: ports || {} };
@@ -79,25 +80,87 @@ h.run({
       for (let i = 0; i < n; i++) add('172.28.1.' + (i + 2), 'unheaded-' + (stack[i] || 'x' + i), 'container');
       for (let i = 0; i < h; i++) add('10.0.0.' + (i + 1), 'host' + i, 'host');
       for (let i = 0; i < u; i++) add('9.9.9.' + (i + 1), '', '');
-      const others = all3.map(a => flow(a, a, 1, { bytes_in: 0 }));
+      const others = all3.map(a => flow(a, a, 1));
       let least = Infinity, drew = 0, out = 0;
       for (const a of all3) for (const b of all3) if (a !== b) {
-        await draw([flow(a, b, 5432), ...others], some);
+        await draw([flow(a, b, 5432, 99), ...others], some);
         least = Math.min(least, clear()); drew += lines.some(l => l.length > 1 && Math.hypot(l[0][0] - l[l.length - 1][0], l[0][1] - l[l.length - 1][1]) > 20);
         out += lines.some(l => l.some(([x, y]) => !(x >= 0 && x <= W && y >= 0 && y <= H)));
       }
       const pairs = all3.length * (all3.length - 1);
       check([n, h, u].join('+') + ' nodes at ' + w + ': no edge over a third', [least > 2, drew === pairs, out].join(), 'true,true,0');
     }
-    // Thirty edges at once: none lies on another's stretch.
+    // What joins two edges into one line makes a connection that is not there:
+    // a stretch of one on a stretch of the other, level or upright. Random
+    // pictures of the stack, the same ones at every run.
+    const joined = () => {
+      let n = 0;
+      const runs = lines.map(l => l.slice(1).map((q, i) => [l[i], q]).filter(([p, q]) => Math.hypot(p[0] - q[0], p[1] - q[1]) > 0.5));
+      for (let a = 0; a < runs.length; a++) for (let b = a + 1; b < runs.length; b++) {
+        n += runs[a].some(([p, q]) => runs[b].some(([t, u]) => [0, 1].some(k => p[k] === q[k] && t[k] === u[k] && Math.abs(p[k] - t[k]) < 2 &&
+          Math.min(Math.max(p[1 - k], q[1 - k]), Math.max(t[1 - k], u[1 - k])) > Math.max(Math.min(p[1 - k], q[1 - k]), Math.min(t[1 - k], u[1 - k])))));
+      }
+      return n;
+    };
+    let seed = 7; const dice = n => { seed = (seed * 48271) % 2147483647; return seed % n; };
     W = 1500; resized();
+    const people = stack.map((_n, i) => ip(i)).concat('10.0.0.1', '10.0.0.2', '9.9.9.9'), crowd = Object.assign({}, names, all);
+    for (const [edges, pictures] of [[4, 100], [12, 100], [30, 40]]) {
+      let bad = 0, whole = 0, under = 0, outside = 0;
+      for (let p = 0; p < pictures; p++) {
+        const fs = people.map(a => flow(a, a, 1, 1));
+        while (fs.length < people.length + edges) { const a = dice(20), b = dice(20); if (a !== b) fs.push(flow(people[a], people[b], 1000 + fs.length, 50 + dice(900))); }
+        await draw(fs, crowd);
+        bad += joined(); whole += lines.length === Math.min(30, fs.length);
+        for (const t of texts.filter(x => /^:\S+ \(\d+\)$/.test(x.text))) {
+          under += drawn.some(d => Math.abs(d.x - t.x) < d.r + t.w / 2 - 1 && Math.abs(d.y - t.y) < d.r + 3);
+          outside += t.x - t.w / 2 < 0 || t.x + t.w / 2 > W || t.y < 5;
+        }
+      }
+      check(edges + ' edges: none joined to another', bad, 0);
+      check(edges + ' edges: all drawn, no port under a node or cut off', [whole, under, outside].join(), pictures + ',0,0');
+    }
+    // Narrower, and one column alone with many ports: nothing under a node,
+    // nothing off the picture.
+    for (const w of [1000, 1280]) {
+      W = w; resized();
+      let under = 0;
+      for (let p = 0; p < 40; p++) {
+        const fs = people.map(a => flow(a, a, 1, 1));
+        while (fs.length < people.length + 20) { const a = dice(20), b = dice(20); if (a !== b) fs.push(flow(people[a], people[b], 1000 + fs.length, 50 + dice(900))); }
+        await draw(fs, crowd);
+        for (const t of texts.filter(x => /^:\S+ \(\d+\)$/.test(x.text))) under += drawn.some(d => Math.abs(d.x - t.x) < d.r + t.w / 2 - 1 && Math.abs(d.y - t.y) < d.r + 3);
+      }
+      check('no port under a node at ' + w, under, 0);
+    }
+    W = 420; resized();
+    await draw(Array.from({ length: 24 }, (_, i) => flow(ip(0), ip(1), 100 + i)), all);
+    check('24 ports between two nodes of one column', [lines.length, lines.every(l => l.every(([x, y]) => x >= 0 && x <= W && y >= 0 && y <= H))].join(), '24,true');
+    W = 1500; resized();
+    // Nodes that face each other: every port and direction a line of its own.
+    const facing = { '10.0.0.1': names['10.0.0.1'], [ip(16)]: all[ip(16)] };
+    await draw([flow('10.0.0.1', ip(16), 18001), flow('10.0.0.1', ip(16), 19000), flow(ip(16), '10.0.0.1', 22)], facing);
+    check('two ports and the way back', [lines.length, joined(), texts.filter(t => /^:(18001|19000|22) /.test(t.text)).length].join(), '3,0,3');
+    const [w1, w2] = [drawn[0], drawn[1]].sort((a, b) => a.x - b.x);
+    check('each between the two, from side to side', lines.every(l => [l[0], l[l.length - 1]].every(p => p[0] > w1.x && p[0] < w2.x)), true);
+    await draw([flow(ip(0), ip(0), 80)], all);
+    check('a node that talks to itself', lines.length + ' ' + (lines[0].length >= 4), '1 true');
+    // A refresh moves nothing: the same flows in another order; and one more
+    // flow moves next to nothing.
+    const ten = Array.from({ length: 10 }, (_, i) => flow(ip(i), ip((i * 5 + 3) % 17), 80 + i)), stay = stack.map((_n, i) => flow(ip(i), ip(i), 1, 1));
+    const sheet = () => lines.map(l => l.map(p => p.map(Math.round).join(' ')).join('|'));
+    await draw(ten.concat(stay), all); const first = sheet();
+    await draw(stay.concat(ten.slice().reverse()), all);
+    check('another order: every line stays', sheet().filter(l => first.includes(l)).length, first.length);
+    await draw(ten.concat(stay, flow(ip(16), ip(2), 443)), all);
+    check('one flow more: nearly every line stays', sheet().filter(l => first.includes(l)).length >= first.length - 2, true);
+    // A scan: the names stay, and it says how many addresses are not drawn.
+    await draw(stack.map((_n, i) => flow(ip(i), ip((i + 1) % 17), 80, 500)).concat(Array.from({ length: 300 }, (_, i) => flow('9.9.' + (i >> 8) + '.' + (i & 255), ip(0), 80, 1 + i))), all);
+    check('300 unnamed addresses', [drawn.length, texts.filter(t => t.text.startsWith('unheaded-')).length, texts.some(t => / \| 276 more addresses/.test(t.text))].join(), '41,17,true');
     const fan = []; for (let i = 0; i < 15; i++) fan.push(flow(ip(i), ip(i + 2), 80), flow(ip(16), ip(i), 443));
     await draw(fan, all);
-    const runs = lines.flatMap((l, e) => l.slice(1).map((q, i) => ({ e, a: l[i], b: q }))).filter(r => r.a[0] === r.b[0] && Math.abs(r.a[1] - r.b[1]) > 1);
-    const over = runs.some(r => runs.some(q => q.e !== r.e && q.a[0] === r.a[0] && Math.min(Math.max(r.a[1], r.b[1]), Math.max(q.a[1], q.b[1])) - Math.max(Math.min(r.a[1], r.b[1]), Math.min(q.a[1], q.b[1])) > 1));
     const tags = texts.filter(t => /^:\S+ \(\d+\)$/.test(t.text));
     check('no label over a label', tags.length > 10 && tags.every(a => tags.every(b => a === b || Math.abs(a.y - b.y) > 10 || Math.abs(a.x - b.x) >= (a.w + b.w) / 2)), true);
-    check('thirty edges, each its own way', lines.length + ' ' + (runs.length > 10) + ' ' + over, '30 true false');
     // One unnamed address does not squeeze the containers.
     await draw(stack.map((_n, i) => flow(ip(i), ip((i + 1) % stack.length), 80)).concat(flow('9.9.9.9', ip(0), 80), flow('9.9.9.9', ip(16), 80), flow(ip(0), ip(16), 80), flow(ip(2), ip(14), 80)), all);
     const whole = texts.filter(t => t.text.startsWith('unheaded-')).length;
@@ -130,6 +193,11 @@ h.run({
     await draw(ring(stack).concat(flow('10.0.0.1', ip(1), 80), flow('172.28.1.200', ip(0), 80), flow('172.28.1.201', ip(0), 80)),
       Object.assign({}, all, names, { '172.28.1.200': { name: 'unheaded-east', kind: 'container' }, '172.28.1.201': { name: 'wotan', kind: 'service' } }, { '172.28.1.5': all[ip(3)], '172.28.1.6': all[ip(4)] }, { '10.0.0.2': { name: 'east', kind: 'host' } }));
     check('a container that would read as a host', named().filter(n => n === 'east').length, 0);
+    // Also when the host has no flow in this answer.
+    const { '10.0.0.2': _east, ...others2 } = names;
+    hosts = [{ id: 'east' }, { id: 'west' }]; for (const fn of intervals.refreshHosts) fn(); await settle();
+    await draw(ring(stack).concat(flow('172.28.1.200', ip(0), 80)), Object.assign({}, all, others2, { '172.28.1.200': { name: 'unheaded-east', kind: 'container' } }));
+    check('nor as one that is quiet now', named().filter(n => n === 'east').length, 0);
     W = 1500; resized(); await draw(stack.map((_n, i) => flow(ip(i), ip((i + 1) % stack.length), 80)), all);
     check('with room a name is whole', texts.some(t => t.text === 'unheaded-logstore-writer' || t.text === 'logstore-writer'), true);
     const spot = drawn[0]; canvas.onmousemove({ offsetX: spot.x, offsetY: spot.y });

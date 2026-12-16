@@ -59,6 +59,7 @@ type Config struct {
 	LookupsPerSecond int            // DASHBOARD_NAMES_LOOKUPS_PER_SEC
 	Networks         []netip.Prefix // DASHBOARD_NAMES_NETWORKS: nothing outside them is looked up, or taken from an announcement
 	Own              []netip.Prefix // this process's own addresses, each with its network
+	Announced        bool           // DASHBOARD_NAMES_NETWORKS is set: read the announcements too
 }
 
 // lookupTimeout ends one reverse lookup. With LookupsPerSecond it bounds how
@@ -114,6 +115,7 @@ func FromEnv() (Config, error) {
 			}
 			c.Networks = append(c.Networks, p.Masked())
 		}
+		c.Announced = true
 		return c, nil
 	}
 	for _, p := range own {
@@ -345,7 +347,7 @@ func (r *Resolver) ask(a netip.Addr, own netip.Prefix, done chan struct{}) {
 			ans.name = r.usable(containerName(got[0], network))
 		}
 		// A name of Docker's that is not usable is still whose address it is.
-		ans.asked = errors.Is(err, errNoName) || err == nil && (len(got) == 0 || len(got) == 1 && containerName(got[0], network) == "")
+		ans.asked = errors.Is(err, errNoName) || err == nil && (len(got) == 0 || len(got) == 1 && !dockers(got[0], network))
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -393,6 +395,11 @@ func (r *Resolver) networkOf(ctx context.Context, own netip.Prefix) string {
 	defer r.mu.Unlock()
 	r.docker[own] = s[i+1:]
 	return s[i+1:]
+}
+
+// dockers is whether an answer is one of Docker's own, whatever it holds.
+func dockers(ptr, network string) bool {
+	return strings.HasSuffix(strings.TrimSuffix(ptr, "."), "."+network)
 }
 
 // containerName is the container in Docker's answer, <container>.<network>.

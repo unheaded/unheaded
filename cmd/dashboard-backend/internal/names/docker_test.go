@@ -60,8 +60,9 @@ func answerTo(m *dnsmessage.Message, change func(*dnsmessage.Message), ptrs ...s
 }
 
 func TestReverseAsksAndReads(t *testing.T) {
-	asked := make(chan string, 4)
+	asked, ids := make(chan string, 4), make(chan uint16, 4)
 	server := dns(t, func(m *dnsmessage.Message) []*dnsmessage.Message {
+		ids <- m.ID
 		asked <- m.Questions[0].Name.String() + " " + m.Questions[0].Type.String()
 		other := answerTo(m, func(r *dnsmessage.Message) {
 			r.Questions = []dnsmessage.Question{{Name: dnsmessage.MustNewName("other."), Type: dnsmessage.TypePTR, Class: dnsmessage.ClassINET}}
@@ -80,6 +81,10 @@ func TestReverseAsksAndReads(t *testing.T) {
 		if q := <-asked; err != nil || strings.Join(got, ",") != "unheaded-wotan.unheaded-dev_data." || q != name {
 			t.Errorf("%s: %v %v, asked for %s", addr, got, err, q)
 		}
+	}
+	// Two questions, two ids: one that can be foreseen can be answered by others.
+	if a, b := <-ids, <-ids; a == b {
+		t.Errorf("both questions have the id %d", a)
 	}
 }
 

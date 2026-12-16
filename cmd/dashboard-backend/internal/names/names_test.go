@@ -187,11 +187,20 @@ func TestAnAnnouncementWaitsForDocker(t *testing.T) {
 		t.Errorf("Docker says it is nobody's: %+v", got)
 	}
 	// Two names, or one that passes for a host: somebody has the address.
-	for _, ptr := range [][]string{{"a.net", "b.net"}, {"east.net"}} {
+	for _, ptr := range [][]string{{"a.net", "b.net"}, {"east.net"}, {"web-.net."}} {
 		f = fixed(t, nil)
 		f.entries = liar
 		f.set("172.28.1.2", ptr...)
 		if got := f.one(t, "172.28.1.2"); got != Unknown {
+			t.Errorf("%v: %+v", ptr, got)
+		}
+	}
+	// An answer that came from elsewhere, or an empty one: no container has it.
+	for _, ptr := range [][]string{{"laptop.lan."}, {}} {
+		f = fixed(t, nil)
+		f.entries = liar
+		f.set("172.28.1.2", ptr...)
+		if got := f.one(t, "172.28.1.2"); got.Name != "kanban-app" {
 			t.Errorf("%v: %+v", ptr, got)
 		}
 	}
@@ -200,6 +209,18 @@ func TestAnAnnouncementWaitsForDocker(t *testing.T) {
 	f.entries = []discovery.ServiceEntry{{Name: "kanban-app", Address: "172.28.0.1"}}
 	if got := f.one(t, "172.28.0.1"); got != Unknown {
 		t.Errorf("the gateway: %+v", got)
+	}
+}
+
+// Each network has its own name, and an answer under the other's is none.
+func TestTwoNetworks(t *testing.T) {
+	a, b := netip.MustParsePrefix("172.28.1.250/24"), netip.MustParsePrefix("172.28.2.250/24")
+	answers := map[string]string{"172.28.1.250": "me.data.", "172.28.2.250": "me.observe.", "172.28.1.5": "wotan.data.", "172.28.2.5": "victoria.observe.", "172.28.2.6": "wotan.data."}
+	r := New(Config{Max: 100, TTL: time.Minute, NegativeTTL: time.Minute, LookupsPerSecond: 100, Own: []netip.Prefix{a, b}, Networks: []netip.Prefix{a.Masked(), b.Masked()}}, nil, nil,
+		func(_ context.Context, a netip.Addr) ([]string, error) { return []string{answers[a.String()]}, nil })
+	got := r.Names(t.Context(), []string{"172.28.1.5", "172.28.2.5", "172.28.2.6"})
+	if got["172.28.1.5"].Name != "wotan" || got["172.28.2.5"].Name != "victoria" || got["172.28.2.6"] != Unknown {
+		t.Errorf("%+v", got)
 	}
 }
 
@@ -383,8 +404,11 @@ func TestFromEnv(t *testing.T) {
 			})
 		}
 	}
+	if c.Announced {
+		t.Error("announcements are read without being asked for")
+	}
 	t.Setenv("DASHBOARD_NAMES_NETWORKS", "172.28.1.7/24, fd00::/48")
-	if c, err := FromEnv(); err != nil || fmt.Sprint(c.Networks) != "[172.28.1.0/24 fd00::/48]" {
+	if c, err := FromEnv(); err != nil || !c.Announced || fmt.Sprint(c.Networks) != "[172.28.1.0/24 fd00::/48]" {
 		t.Errorf("%v %v", c.Networks, err)
 	}
 }

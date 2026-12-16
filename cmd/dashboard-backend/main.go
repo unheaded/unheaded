@@ -402,15 +402,17 @@ func parseAllowedOrigins(origins string) []string {
 }
 
 // flowNames builds the resolver of the flows page: the known hosts, Docker's
-// reverse answers, and the services that announce themselves on
-// system.discovery (read on the process's one Wotan client).
+// reverse answers, and, when DASHBOARD_NAMES_NETWORKS says from where, the
+// services that announce themselves on system.discovery (read on the process's
+// one Wotan client). Without it the topic is not asked for: what Docker and
+// the hosts' list do not name, an announcement rarely does.
 func flowNames(ctx context.Context, wc *wotanClient.Client, hosts []names.Host, log *logger.Logger) (*names.Resolver, error) {
 	cfg, err := names.FromEnv()
 	if err != nil {
 		return nil, err
 	}
 	var services func() []discovery.ServiceEntry
-	if wc != nil && len(cfg.Networks) > 0 {
+	if wc != nil && cfg.Announced {
 		reg, err := discovery.Watch(ctx, wc, "dashboard-backend", flowAdmit(cfg))
 		if err != nil {
 			return nil, err

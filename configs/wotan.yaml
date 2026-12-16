@@ -157,9 +157,10 @@ topics:
         # "ebpf.*.events" stays for ebpf.syscall.events alone: the packet,
         # flow and latency mirrors are gone (Phase 10). metrics.*, health.*,
         # alerts.*, decisions.*, state.* and architecture.* went (no
-        # running publisher), and with them "#". system.discovery: the flows
-        # page names announced services (discovery.Watch, ADR-161).
-        subscribe: ["alerts.critical", "system.discovery", "timeline.*", "tasks.*", "system.health.consensus", "system.health.reports", "traces.*", "ebpf.*.events", "compute.*", "anamnesis.*", "bench.perf.packet"]
+        # running publisher), and with them "#". Where the dashboard is to name
+        # announced services (DASHBOARD_NAMES_NETWORKS, ADR-161), add
+        # "system.discovery" here.
+        subscribe: ["alerts.critical", "timeline.*", "tasks.*", "system.health.consensus", "system.health.reports", "traces.*", "ebpf.*.events", "compute.*", "anamnesis.*", "bench.perf.packet"]
         publish: ["system.discovery", "system.health.reports", "logs.dashboard-backend.*"]
       ebpf-collector:
         publish: ["traces.packet", "traces.latency"]

@@ -1007,8 +1007,15 @@
                 if (f.state === 'established') n.established = true;
             });
         });
-        state.flowNodes = Object.values(nodeMap);
+        // Of the addresses no source names, the graph draws those with the most
+        // bytes: a scan brings hundreds, and they would leave no room for a name.
+        var all = Object.values(nodeMap), nameless = all.filter(function(n) { return n.kind === 'unknown'; });
+        nameless.sort(function(a, b) { return b.bytes - a.bytes || (a.id < b.id ? -1 : 1); });
+        var left = nameless.slice(MAX_NAMELESS);
+        state.flowNodes = all.filter(function(n) { return left.indexOf(n) < 0; });
+        state.flowNodesLeft = left.length;
     }
+    var MAX_NAMELESS = 24;
 
     // Where each node goes: hosts on the left, everything unnamed in the
     // middle, containers and services on the right; each side sorted by name
@@ -1068,40 +1075,98 @@
     // Not where the rest is another one's name: "unheaded-east" is not "east".
     function nodeLabel(n, w, size, prefix) {
         var rest = prefix && n.label.indexOf(prefix) === 0 ? n.label.slice(prefix.length) : '';
-        var taken = rest && Object.keys(state.flowNames).some(function(ip) { return String(endpointName(ip).name).toLowerCase() === rest.toLowerCase(); });
+        var known = Object.keys(state.flowNames).map(function(ip) { return endpointName(ip).name; }).concat((state.hosts || []).map(function(h) { return h.id; }));
+        var taken = rest && known.some(function(name) { return String(name).toLowerCase() === rest.toLowerCase(); });
         return fitText(rest && !taken && n.label.length * size * 0.6 > w - size * 0.6 ? rest : n.label, w, size);
     }
 
-    // The way of an edge from node to node, as points. A line over a third
+    // The ways of the edges, as points, in the order given. A line over a third
     // node reads as a connection to it, so an edge keeps to where no node can
     // be: the gutters between the columns, and the channels between the rows
-    // of a column it has to cross. t, from -1 to 1, is the edge's own lane in
-    // them.
-    function edgePath(layout, p1, p2, t) {
-        var cols = layout.cols, r = layout.radius;
-        var start = function(c) { return r + Math.min(10, (c.w / 2 - r) / 2); };
-        // The gutter beside column c: its middle, and the lane off it. At the
-        // picture's edge there is only the column's own half of one.
-        var gutter = function(c, side) {
-            var room = Math.max(0, Math.min(60, c.w / 2 - start(c) - 4)), outer = c === (side < 0 ? cols[0] : cols[cols.length - 1]);
-            return c.x + side * (c.w / 2 - (outer ? room / 2 : 0)) + t * (outer ? room / 2 : room);
+    // of a column it has to cross. Two edges on one line read as a connection
+    // between strangers, so each stretch of an edge takes a track that no
+    // other has there: the plain one if it is free, else the next beside it.
+    function routeEdges(layout, edges) {
+        var cols = layout.cols, r = layout.radius, taken = { across: [], down: [] };
+        // The first track that is free from lo to hi; when none is, the one
+        // with the fewest others. ats are the plain tracks, the best first;
+        // the others lie step apart to either side of them, up to room.
+        var take = function(kind, ats, room, step, lo, hi) {
+            var near = taken[kind].filter(function(t) { return t.lo < hi + 6 && t.hi > lo - 6; });
+            var best = ats[0], fewest = Infinity;
+            ats.forEach(function(at) {
+                for (var d = 0; d <= room + 0.01 && fewest > 0; d += step) {
+                    [at + d, at - d].forEach(function(track) {
+                        var n = fewest > 0 ? near.filter(function(t) { return Math.abs(t.at - track) < step - 0.1; }).length : Infinity;
+                        if (n < fewest) { fewest = n; best = track; }
+                    });
+                }
+            });
+            taken[kind].push({ at: best, lo: lo, hi: hi });
+            return best;
         };
-        var c1 = cols[p1.col], c2 = cols[p2.col], dir = p1.col < p2.col ? 1 : p1.col > p2.col ? -1 : p1.col > 0 && p1.col === cols.length - 1 ? -1 : 1;
-        var y1 = p1.y, y2 = p2.y;
-        if (p1 === p2) { y1 -= r / 3; y2 += r / 3; }
-        var points = [{ x: p1.x + dir * start(c1), y: y1 }, { x: gutter(c1, dir), y: y1 }];
-        for (var k = p1.col + dir; p1.col !== p2.col && k !== p2.col; k += dir) {
-            var c = cols[k], straight = y1 + (y2 - y1) * (c.x - p1.x) / (p2.x - p1.x);
-            var row = Math.max(0, Math.min(c.rows, Math.round((straight - c.top) / c.step)));
-            var y = c.top + c.step * row + t * Math.max(0, Math.min(c.lift ? 5 : 16, c.step / 2 - c.lift - r - 4));
-            points.push({ x: gutter(c, -dir), y: y }, { x: gutter(c, dir), y: y });
-        }
-        var back = p1.col === p2.col ? dir : -dir;
-        points.push({ x: gutter(c2, back), y: y2 }, { x: p2.x + back * start(c2), y: y2 });
-        // Without the points that turn nothing.
-        return points.filter(function(p, i) {
-            var a = points[i - 1], b = points[i + 1];
-            return !a || !b || Math.abs((p.x - a.x) * (b.y - a.y) - (p.y - a.y) * (b.x - a.x)) > 0.01;
+        var start = function(c) { return r + Math.min(10, (c.w / 2 - r) / 2); };
+        // Which side of its first node an edge leaves from, and which side of
+        // its last one it comes to.
+        var sides = function(p1, p2) {
+            var dir = p1.col < p2.col ? 1 : p1.col > p2.col ? -1 : p1.col > 0 && p1.col === cols.length - 1 ? -1 : 1;
+            return [dir, p1.col === p2.col ? dir : -dir];
+        };
+        // How many edges end at one height in one gutter, at the nodes on
+        // either side of it: they share the node's height between them. And how
+        // many cross each column.
+        var ends = Object.create(null), crossing = cols.map(function() { return 0; });
+        var place = function(p, side) { return (side > 0 ? p.col : p.col - 1) + ' ' + Math.round(p.y); };
+        edges.forEach(function(e) {
+            var p1 = layout.pos[e.src], p2 = layout.pos[e.dst], side = sides(p1, p2);
+            [place(p1, side[0]), place(p2, side[1])].forEach(function(at) { ends[at] = (ends[at] || 0) + 1; });
+            for (var k = Math.min(p1.col, p2.col) + 1; k < Math.max(p1.col, p2.col); k++) crossing[k]++;
+        });
+        // How far a channel reaches to either side of the line between two rows.
+        var reach = function(c) { return c.lift ? Math.max(7, Math.min(24, c.step / 2 - r - 24)) : Math.max(0, Math.min(16, c.step / 2 - r - 4)); };
+        // The channels of neighbouring columns meet in the gutter between, so
+        // the tracks must do for both: so many to either side of each line.
+        var apart = cols.map(function(c, k) {
+            var wanted = (crossing[k - 1] || 0) + crossing[k] + (crossing[k + 1] || 0);
+            return Math.min(5, reach(c) / Math.max(1, Math.ceil((wanted / (c.rows + 1) - 1) / 2))) || 5;
+        });
+        return edges.map(function(e) {
+            var p1 = layout.pos[e.src], p2 = layout.pos[e.dst], dir = sides(p1, p2)[0], back = sides(p1, p2)[1];
+            var c1 = cols[p1.col], c2 = cols[p2.col], half = c1.w / 2, room = Math.max(0, Math.min(60, half - start(c1) - 4));
+            // The gutter beside column c. At the picture's edge there is only
+            // the column's own half of one.
+            var gutter = function(c, side) {
+                var outer = c === (side < 0 ? cols[0] : cols[cols.length - 1]);
+                return { x: c.x + side * (half - (outer ? room / 2 : 0)), room: outer ? room / 2 : room };
+            };
+            var g1 = gutter(c1, dir), g2 = gutter(c2, back), from = p1.x + dir * start(c1), to = p2.x + back * start(c2);
+            var stepAt = function(p, side) { return Math.max(1, Math.min(5, 2 * r * 0.8 / ends[place(p, side)])); };
+            var end = function(p, x, g, side) {
+                var far = g.x + (g.x > x ? g.room : -g.room);
+                return take('across', [p.y], r * 0.8, stepAt(p, side), Math.min(x, far), Math.max(x, far));
+            };
+            // Two nodes that face each other across one gutter: a straight line.
+            if (Math.abs(p1.col - p2.col) === 1 && Math.abs(p1.y - p2.y) < 1) {
+                var y = take('across', [p1.y], r * 0.8, stepAt(p1, dir), Math.min(from, to), Math.max(from, to));
+                return [{ x: from, y: y }, { x: to, y: y }];
+            }
+            var y1 = end(p1, from, g1, dir), y2 = end(p2, to, g2, back);
+            var points = [{ x: from, y: y1 }], last = y1;
+            var down = function(g, y) {
+                var x = take('down', [g.x], g.room, 5, Math.min(last, y), Math.max(last, y));
+                points.push({ x: x, y: last }, { x: x, y: y });
+                last = y;
+            };
+            for (var k = p1.col + dir; p1.col !== p2.col && k !== p2.col; k += dir) {
+                var c = cols[k], straight = y1 + (y2 - y1) * (c.x - p1.x) / (p2.x - p1.x);
+                var channels = [];
+                for (var row = 0; row <= c.rows; row++) channels.push(c.top + c.step * row);
+                channels.sort(function(a, b) { return Math.abs(a - straight) - Math.abs(b - straight) || a - b; });
+                down(gutter(c, -dir), take('across', channels, reach(c), apart[k], c.x - half - room, c.x + half + room));
+            }
+            down(g2, y2);
+            points.push({ x: to, y: y2 });
+            return points;
         });
     }
 
@@ -1155,22 +1220,27 @@
             e.pkts += fPkts(f);
             e.states[f.state || 'unknown'] = (e.states[f.state || 'unknown'] || 0) + 1;
         });
-        var edgeArr = Object.values(edges).sort(function(a,b) { return b.bytes - a.bytes; });
+        Object.keys(edges).forEach(function(k) { edges[k].key = k; });
+        var edgeArr = Object.values(edges).sort(function(a, b) { return b.bytes - a.bytes || (a.key < b.key ? -1 : 1); });
         var maxEdgeBytes = Math.max(1, edgeArr.length > 0 ? edgeArr[0].bytes : 1);
 
         var layout = layoutFlowNodes(nodes, W, H);
         var pos = layout.pos, nodeR = layout.radius, prefix = sharedPrefix(nodes);
         state.flowLayout = layout;
 
-        // Draw edges, each in a lane of its own
-        var shown = edgeArr.slice(0, 30), labels = []; // what is written already: the nodes' two lines first
+        // Draw the edges with the most bytes. Those that were there before are
+        // routed first and in the same order, so that a line does not move
+        // because another one came or grew.
+        var shown = edgeArr.filter(function(e) { return pos[e.src] && pos[e.dst]; }).slice(0, 30), before = state.flowRouted || [];
+        var rank = function(e) { var i = before.indexOf(e.key); return i < 0 ? before.length : i; };
+        shown.sort(function(a, b) { return rank(a) - rank(b) || (a.key < b.key ? -1 : 1); });
+        state.flowRouted = shown.map(function(e) { return e.key; });
+        var paths = routeEdges(layout, shown), labels = []; // what is drawn already: the nodes and their two lines first
         nodes.forEach(function(n) {
             var p = pos[n.id], half = Math.min(p.w / 2, Math.max(n.label.length * 3.6, 90));
-            labels.push({ x: p.x, y: p.y + nodeR + 12, half: half }, { x: p.x, y: p.y + nodeR + 24, half: half });
+            labels.push({ x: p.x, y: p.y, half: nodeR + 3, high: nodeR + 8 }, { x: p.x, y: p.y + nodeR + 12, half: half, high: 11 }, { x: p.x, y: p.y + nodeR + 24, half: half, high: 11 });
         });
-        shown.forEach(function(e, lane) {
-            var p1 = pos[e.src], p2 = pos[e.dst];
-            if (!p1 || !p2) return;
+        shown.forEach(function(e, nth) {
 
             // Dominant state
             var domState = '', domCount = 0;
@@ -1181,7 +1251,7 @@
             // Edge width by bytes (1 - 4px)
             var thick = 1 + 3 * (e.bytes / maxEdgeBytes);
 
-            var path = edgePath(layout, p1, p2, (2 * lane + 1) / shown.length - 1), last = path[path.length - 1], before = path[path.length - 2];
+            var path = paths[nth], last = path[path.length - 1], turn = path[path.length - 2];
             var x2 = last.x, y2 = last.y;
 
             // Draw line
@@ -1198,8 +1268,8 @@
 
             // Arrow
             var aLen = 8;
-            var alen = Math.hypot(x2 - before.x, y2 - before.y) || 1;
-            var ax = (x2 - before.x) / alen, ay = (y2 - before.y) / alen, nx = -ay, ny = ax;
+            var alen = Math.hypot(x2 - turn.x, y2 - turn.y) || 1;
+            var ax = (x2 - turn.x) / alen, ay = (y2 - turn.y) / alen, nx = -ay, ny = ax;
             ctx.save();
             ctx.beginPath();
             ctx.moveTo(x2, y2);
@@ -1211,17 +1281,22 @@
             ctx.fill();
             ctx.restore();
 
-            // Its label goes to the middle of its longest stretch, or of the
-            // next one, where no other label is; with no such place it stays
-            // out (the table has every port).
+            // Its label goes to its longest stretch, or to the next one, where
+            // nothing else is written: in the middle, or beside it. With no
+            // such place it stays out (the table has the port).
             var text = ':' + (portName(e.port) || e.port) + ' (' + e.count + ')', half = text.length * 3 + 3;
             var spot = path.slice(1).map(function(p, i) {
-                return { x: (p.x + path[i].x) / 2, y: (p.y + path[i].y) / 2 - 5, d: Math.hypot(p.x - path[i].x, p.y - path[i].y) };
-            }).sort(function(a, b) { return b.d - a.d; }).filter(function(s) {
-                return labels.every(function(l) { return Math.abs(l.x - s.x) > l.half + half || Math.abs(l.y - s.y) > 11; });
+                return { a: path[i], b: p, d: Math.hypot(p.x - path[i].x, p.y - path[i].y) };
+            }).sort(function(a, b) { return b.d - a.d; }).reduce(function(all, s) {
+                return all.concat([0.5, 0.25, 0.75, 0.375, 0.625].map(function(f) {
+                    return { x: s.a.x + (s.b.x - s.a.x) * f, y: s.a.y + (s.b.y - s.a.y) * f - 5 };
+                }));
+            }, []).filter(function(s) {
+                return s.x - half > 0 && s.x + half < W && s.y > 8 &&
+                    labels.every(function(l) { return Math.abs(l.x - s.x) > l.half + half || Math.abs(l.y - s.y) > l.high; });
             })[0];
             if (!spot) return;
-            labels.push({ x: spot.x, y: spot.y, half: half });
+            labels.push({ x: spot.x, y: spot.y, half: half, high: 11 });
             ctx.save();
             ctx.font = '10px monospace';
             ctx.textAlign = 'center';
@@ -1263,7 +1338,7 @@
         // Source indicator
         ctx.save();
         ctx.font = '10px monospace'; ctx.fillStyle = '#444'; ctx.textAlign = 'left';
-        ctx.fillText('source: ' + state.flowSource + ' | ' + flows.length + ' active flows', 10, H - 10);
+        ctx.fillText('source: ' + state.flowSource + ' | ' + flows.length + ' active flows' + (state.flowNodesLeft ? ' | ' + state.flowNodesLeft + ' more addresses without a name are not drawn' : ''), 10, H - 10);
         ctx.restore();
     }
 
