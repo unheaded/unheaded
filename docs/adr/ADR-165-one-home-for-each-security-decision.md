@@ -4,7 +4,7 @@ Copyright (c) 2026 Stevie Bellis.
 -->
 # ADR-165: One home for each security decision and each shared fact, and a gate that keeps it there
 
-**Status:** Proposed (pitch, parked under ADR-112). Nothing is built; no plan is written.
+**Status:** Proposed (pitch, parked under ADR-112). H1 and H6 are ruled (see Rulings) and are done ahead of any plan; nothing else is built, and no plan is written.
 **Date:** 2026-12-16
 **Grounded on:** `develop` at `db6e3f3f2`; plain reads of the live pages and the attached eBPF programs on west and east, 2026-12-16. The three audits were taken at `a3ab99ea`.
 **Related:**
@@ -99,6 +99,13 @@ No large rename or modernisation pass, no front-end framework, no new third-part
 | H4 | One logging API. `zerolog` is in 85 files, our own `pkg/logger` in 54, the standard library's in 20 (all Zhen) | (A) `zerolog`; (B) the standard library; (C) leave it | **A.** It is the house rule and carries the hook to Wotan. `pkg/logger` retires file by file |
 | H5 | An IPv6 /64 as one client in lockouts | (A) yes; (B) keep the full address | **A.** One host usually holds a /64. The price: people behind one /64 share a budget |
 | H6 | Four small fixes ahead of any plan: the two body limits, kanban's CSP, directory listings, `fsync` in the baseline and evidence writers | (A) now, each a commit with its test; (B) with the rest | **A,** if you call it an exception under ADR-112 point 4. None of them is urgent |
+
+## Rulings (Stevie, 2026-12-16)
+
+- **H1: A.** The dashboard stops serving `/viz/` and `/dashboard/`. The `dashboard/` directory stays in the repository.
+- **H6: A.** The four small fixes go ahead as commits of their own, each with its test: an exception under ADR-112 point 4.
+
+H2 to H5 are open.
 
 ## Order, if it is accepted (a sketch, not a plan)
 
