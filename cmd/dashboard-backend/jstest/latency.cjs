@@ -40,6 +40,14 @@ h.run({
     check('what the probe lost is said at each', /1\/s lost, of any operation/.test(html('percentiles-recv')), true);
     check('at an empty one too', text('percentiles-connect'), 'no tcp_connect measured in the last 60 s; 1/s not counted; 1/s lost, of any operation');
 
+    // As west has them (2026-12-16): microseconds, not "0.00ms".
+    latency = { percentiles: { tcp_accept: win(110, 0.0024, 0.0041), tcp_connect: win(188, 0.0353, 0.999) }, combined: [1e9, 1e10, 6e10].map(w => ({ window: w, sample_count: 298, p50_ns: 12300, p99_ns: 999999 })) };
+    intervals.refreshLatency[0](); await settle();
+    check('a few microseconds', /P50: 2\.4µs.*P99: 4\.1µs/.test(html('percentiles-accept')), true);
+    check('more of them', /P50: 35µs.*P99: 999µs/.test(html('percentiles-connect')), true);
+    check('the tiles too', tile('Global p50') + ' ' + tile('Global p99'), '12 µs 1000 µs');
+    check('and the worst one', /999 µs/.test(html('latency-hero')), true);
+
     latency = { percentiles: { tcp_send: win(0, 0, 0), tcp_recv: win(0, 0, 0) }, combined: [] };
     intervals.refreshLatency[0](); await settle();
     check('no samples anywhere says so', /No latency data yet/.test(html('latency-hero')), true); // was "0.00 ms"
