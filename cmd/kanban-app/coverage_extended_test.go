@@ -185,8 +185,13 @@ func TestSecurityHeadersMiddleware(t *testing.T) {
 	}
 
 	csp := w.Header().Get("Content-Security-Policy")
-	if csp == "" {
-		t.Error("expected Content-Security-Policy header")
+	for _, want := range []string{"default-src 'self'", "script-src 'self'", "base-uri 'self'", "frame-ancestors 'none'", "form-action 'self'"} {
+		if !strings.Contains(csp, want) {
+			t.Errorf("the CSP lacks %s: %s", want, csp)
+		}
+	}
+	if strings.Contains(csp, "unsafe-") {
+		t.Errorf("the CSP allows %s", csp)
 	}
 	hsts := w.Header().Get("Strict-Transport-Security")
 	if hsts == "" {
