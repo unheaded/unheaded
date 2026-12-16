@@ -4,7 +4,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 -->
 # ADR-163: Third-party verdicts as a tool: one live table, searched, sorted and filtered
 
-**Status:** Proposed. Stevie's queued fix of 2026-12-11 (ADR and battle plan asked for, with the DBA consulted); plan `docs/battle-plans/S-VERDICTS-TABLE-battle-plan.md`; nothing is built.
+**Status:** Accepted 2026-12-15 (Stevie: go, on the recommendations). Built under `docs/battle-plans/S-VERDICTS-TABLE-battle-plan.md`, merged (`bdaada396`) and live on west 2026-12-16; see "Built".
 **Date:** 2026-12-11
 **Grounded on:** `develop` at `444cc28b`; the Well's `tyrin` schema and Tyrin's files on west, read only, 2026-12-11; Erda's consultation of the same day (below).
 **Related:** ADR-113 (Tyrin, the verdicts register), ADR-114 (logins), ADR-103 (service tokens), ADR-161 (the sortable table pattern).
@@ -68,3 +68,17 @@ Copyright (c) 2024-2026 Stevie Bellis.
 ## Depends on, unblocks
 
 Depends on Tyrin running (it is, since 2026-12-07).
+
+## Built (S-VERDICTS-TABLE, 2026-12-15 and 16)
+
+As proposed, with these additions from two reviews (19 findings, none high):
+
+- **What is built from Tyrin's answer is bounded**, not its size alone: 5,000 components, each id once, 20,000 findings. A small answer with one id 4,000 times became 103 MiB before.
+- **No report is not "nothing found":** until the first advisory report neither the filter nor the CSV says that a component has none.
+- **Tyrin refusing the dashboard has its own sentence**, which names the settings to look at.
+- **The state is read without each verdict's history** (`?history=none`), which only grows.
+- **The frozen `inventory.json` and its package are gone** from the dashboard.
+
+**Live on west, 2026-12-16 20:11Z:** 235 components, 32 with a verdict, 5 with advisories, in 58 ms; 401 without a login.
+
+**Open:** a row's link loses its `#item=` over the redirect (code) login, which is not switched on; the fix belongs in the login script that every front shares (`pkg/bff/static/auth.js`).
