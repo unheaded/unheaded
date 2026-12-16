@@ -67,11 +67,13 @@ func (m *meter) relayPersonas(c Config, dir string) *relay {
 		if !p.on() {
 			continue
 		}
-		allowed := map[string]bool{}
+		name, since := p.Name, metrics.Labels{"decoy": p.Name}
+		sinceKey := seriesKey(sinceName, since)
+		allowed := map[string]bool{sinceKey: true}
+		m.reg.MustRegister(metrics.NewFuncGauge(sinceName, helpSince, since, func() float64 { return r.value(name, sinceKey, allowed) }))
 		for _, sp := range personaSeries(p) {
 			key := seriesKey(sp.name, sp.labels)
 			allowed[key] = true
-			name := p.Name
 			m.reg.MustRegister(metrics.NewFuncCounter(sp.name, sp.help, sp.labels, func() float64 { return r.value(name, key, allowed) }))
 		}
 	}
