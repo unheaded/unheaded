@@ -4,7 +4,7 @@ Copyright (c) 2026 Stevie Bellis.
 -->
 # ADR-165: One home for each security decision and each shared fact, and a gate that keeps it there
 
-**Status:** Proposed (pitch, parked under ADR-112). H1 and H6 are ruled (see Rulings) and are done ahead of any plan; nothing else is built, and no plan is written.
+**Status:** Proposed (pitch, parked under ADR-112). H1 and H6 are ruled (see Rulings), built and live; nothing else is built, and no plan is written.
 **Date:** 2026-12-16
 **Grounded on:** `develop` at `db6e3f3f2`; plain reads of the live pages and the attached eBPF programs on west and east, 2026-12-16. The three audits were taken at `a3ab99ea`.
 **Related:**
@@ -104,6 +104,8 @@ No large rename or modernisation pass, no front-end framework, no new third-part
 
 - **H1: A.** The dashboard stops serving `/viz/` and `/dashboard/`. The `dashboard/` directory stays in the repository.
 - **H6: A.** The four small fixes go ahead as commits of their own, each with its test: an exception under ADR-112 point 4.
+
+Both are merged (`f1a083174`) and live on west and east since 2026-12-16 23:48Z: `/viz/` and `/dashboard/` answer 404, a service config over 256 KB answers 413, no directory is listed, kanban's policy has `frame-ancestors` and `form-action`, and `unheaded-baseline` syncs its report (the same checks and results before and after on west).
 
 H2 to H5 are open.
 
