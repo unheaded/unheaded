@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -43,18 +44,19 @@ type Settings struct {
 	// checked when a stream opens, and one that lived as long as its page
 	// would outlive a login that has ended.
 	StreamLife time.Duration
-	// MaxStreams is how many tails run at once, each asking the store.
-	MaxStreams int
+	// MaxStreams is how many tails run at once, each asking the store;
+	// MaxStreamsEach is how many of them one person has.
+	MaxStreams, MaxStreamsEach int
 }
 
 // DefaultSettings returns the settings without an environment.
 func DefaultSettings() Settings {
-	return Settings{TailInterval: 2 * time.Second, TailOverlap: 90 * time.Second, Keepalive: 15 * time.Second, StreamLife: 5 * time.Minute, MaxStreams: 32}
+	return Settings{TailInterval: 2 * time.Second, TailOverlap: 90 * time.Second, Keepalive: 15 * time.Second, StreamLife: 5 * time.Minute, MaxStreams: 32, MaxStreamsEach: 8}
 }
 
 // SettingsFromEnv reads DASHBOARD_LOG_TAIL_INTERVAL, _TAIL_OVERLAP,
-// _KEEPALIVE, _STREAM_LIFE (durations) and _MAX_STREAMS. A value that does
-// not parse, or is out of its range, is an error.
+// _KEEPALIVE, _STREAM_LIFE (durations), _MAX_STREAMS and _MAX_STREAMS_EACH. A
+// value that does not parse, or is out of its range, is an error.
 func SettingsFromEnv() (Settings, error) {
 	s := DefaultSettings()
 	for _, d := range []struct {
@@ -77,12 +79,16 @@ func SettingsFromEnv() (Settings, error) {
 		}
 		*d.to = got
 	}
-	if v := os.Getenv("DASHBOARD_LOG_MAX_STREAMS"); v != "" {
+	for key, to := range map[string]*int{"DASHBOARD_LOG_MAX_STREAMS": &s.MaxStreams, "DASHBOARD_LOG_MAX_STREAMS_EACH": &s.MaxStreamsEach} {
+		v := os.Getenv(key)
+		if v == "" {
+			continue
+		}
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 1000 {
-			return Settings{}, fmt.Errorf("DASHBOARD_LOG_MAX_STREAMS=%q: want a number from 1 to 1000", v)
+			return Settings{}, fmt.Errorf("%s=%q: want a number from 1 to 1000", key, v)
 		}
-		s.MaxStreams = n
+		*to = n
 	}
 	return s, nil
 }
@@ -92,15 +98,40 @@ func SettingsFromEnv() (Settings, error) {
 type Viewer struct {
 	src      logsource.Source
 	set      Settings
-	streams  chan struct{}
 	closed   chan struct{}
 	closeOne sync.Once
 	now      func() time.Time
+
+	mu      sync.Mutex
+	streams map[string]int // who to how many
+	open    int            // all of them
 }
 
 // New returns a Viewer of src.
 func New(src logsource.Source, set Settings) *Viewer {
-	return &Viewer{src: src, set: set, streams: make(chan struct{}, set.MaxStreams), closed: make(chan struct{}), now: time.Now}
+	return &Viewer{src: src, set: set, streams: map[string]int{}, closed: make(chan struct{}), now: time.Now}
+}
+
+// enter takes a place for one more stream of who ("": nobody knows, with
+// logins off), and says whether there was one; leave gives it back.
+func (v *Viewer) enter(who string) bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.open >= v.set.MaxStreams || (who != "" && v.streams[who] >= v.set.MaxStreamsEach) {
+		return false
+	}
+	v.open++
+	v.streams[who]++
+	return true
+}
+
+func (v *Viewer) leave(who string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.open--
+	if v.streams[who]--; v.streams[who] == 0 {
+		delete(v.streams, who)
+	}
 }
 
 // Close ends every stream: http.Server.Shutdown waits for them otherwise.
@@ -114,7 +145,7 @@ func fail(w http.ResponseWriter, err error) {
 		return // nobody is listening
 	case errors.Is(err, logsource.ErrFilter):
 		status, text = http.StatusBadRequest, err.Error()
-	case errors.Is(err, logsource.ErrNotConfigured), errors.Is(err, errTooMany):
+	case errors.Is(err, logsource.ErrNotConfigured):
 		text = err.Error()
 	default:
 		log.Warn().Err(err).Msg("logs: read failed")
@@ -151,6 +182,13 @@ func (v *Viewer) History(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
+	// A line Vector sent twice is there twice until ClickHouse merges them.
+	seen := make(map[string]bool, len(lines))
+	lines = slices.DeleteFunc(lines, func(e logsource.Entry) bool {
+		again := seen[e.ID]
+		seen[e.ID] = true
+		return again
+	})
 	w.Header().Set("Cache-Control", "no-store")
 	httputil.WriteJSON(w, http.StatusOK, lines)
 }

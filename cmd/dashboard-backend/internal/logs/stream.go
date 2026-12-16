@@ -13,6 +13,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"unheaded/cmd/dashboard-backend/internal/logsource"
+	"unheaded/pkg/auth"
 )
 
 // Stream serves GET /ws/logs, Server-Sent Events:
@@ -20,6 +21,8 @@ import (
 //	data:             one line (logsource.Entry)
 //	event: trouble    the store did not answer; the stream goes on
 //	event: skipped    more came at once than is read in one look
+//	event: busy       no place for this stream; it ends (EventSource cannot
+//	                  read the body of an error)
 //	event: renew      the stream ends, open another
 //
 // A line can come twice over two streams, or over a stream and the history:
@@ -42,13 +45,13 @@ func (v *Viewer) Stream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.Limit = logsource.MaxLimit
-	select {
-	case v.streams <- struct{}{}:
-		defer func() { <-v.streams }()
-	default:
-		w.Header().Set("Retry-After", "30")
-		fail(w, errTooMany)
-		return
+	who := ""
+	if id := auth.IdentityFromContext(r.Context()); id != nil {
+		who = id.Subject
+	}
+	placed := v.enter(who)
+	if placed {
+		defer v.leave(who)
 	}
 
 	// The server's WriteTimeout is for answers; it cut this one off after
@@ -68,9 +71,13 @@ func (v *Viewer) Stream(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	s := &stream{w: w, rc: rc, keepalive: v.set.Keepalive}
+	s := &stream{w: w, rc: rc, keepalive: v.set.Keepalive, ends: time.Now().Add(v.set.StreamLife), closed: v.closed, ctx: ctx}
 	// A byte at once: a front that buffers passes the headers on with it.
 	if s.send(": open\nretry: 5000\n\n") != nil {
+		return
+	}
+	if !placed {
+		_ = s.send("event: busy\ndata: {\"error\":\"too many live views at once\"}\n\n")
 		return
 	}
 	end := time.NewTimer(v.set.StreamLife)
@@ -80,8 +87,15 @@ func (v *Viewer) Stream(w http.ResponseWriter, r *http.Request) {
 	quiet := time.NewTicker(v.set.Keepalive)
 	defer quiet.Stop()
 
+	// over handles what a write said, and says whether the stream is over.
+	over := func(err error) bool {
+		if errors.Is(err, errEnds) {
+			s.renew()
+		}
+		return err != nil
+	}
 	found := make(chan result, 1)
-	t := tail{src: v.src, filter: f, overlap: v.set.TailOverlap, seen: map[string]time.Time{}}
+	t := newTail(v.src, f, v.set.TailOverlap)
 	for {
 		select {
 		case <-ctx.Done():
@@ -89,10 +103,10 @@ func (v *Viewer) Stream(w http.ResponseWriter, r *http.Request) {
 		case <-v.closed:
 			return
 		case <-end.C:
-			_ = s.send("event: renew\ndata: {}\n\n")
+			s.renew()
 			return
 		case <-quiet.C:
-			if s.send(": keepalive\n\n") != nil {
+			if over(s.send(": keepalive\n\n")) {
 				return
 			}
 		case <-look.C:
@@ -100,7 +114,7 @@ func (v *Viewer) Stream(w http.ResponseWriter, r *http.Request) {
 			// the keepalive, the end or a client that left.
 			go func() { found <- t.look(ctx, v.now()) }()
 		case res := <-found:
-			if s.result(res) != nil {
+			if over(s.result(res)) {
 				return
 			}
 			look.Reset(v.set.TailInterval)
@@ -108,19 +122,41 @@ func (v *Viewer) Stream(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-var errTooMany = errors.New("too many live views at once")
+// errEnds says that the stream's life is over.
+var errEnds = errors.New("the stream's life is over")
 
 // stream writes events, each with a deadline of its own, twice the keepalive:
-// a client that stops reading must not hold the stream and its place.
+// a client that stops reading must not hold the stream and its place. Nor
+// must one that reads slowly outlive the stream's end, where the login is
+// checked again.
 type stream struct {
 	w         http.ResponseWriter
 	rc        *http.ResponseController
 	keepalive time.Duration
+	ends      time.Time
+	closed    <-chan struct{}
+	ctx       context.Context
 	trouble   bool
 }
 
 func (s *stream) send(text string) error {
-	if err := s.rc.SetWriteDeadline(time.Now().Add(2 * s.keepalive)); err != nil {
+	now := time.Now()
+	if !now.Before(s.ends) {
+		return errEnds
+	}
+	by, last := now.Add(2*s.keepalive), s.ends.Add(time.Second)
+	if by.After(last) {
+		by = last
+	}
+	return s.write(text, by)
+}
+
+// renew is the last word, and has a second for it: without it the page sees a
+// broken stream, and opens another all the same.
+func (s *stream) renew() { _ = s.write("event: renew\ndata: {}\n\n", time.Now().Add(time.Second)) }
+
+func (s *stream) write(text string, by time.Time) error {
+	if err := s.rc.SetWriteDeadline(by); err != nil {
 		return err
 	}
 	if _, err := s.w.Write([]byte(text)); err != nil {
@@ -152,6 +188,13 @@ func (s *stream) result(res result) error {
 		}
 	}
 	for _, e := range res.lines {
+		select {
+		case <-s.ctx.Done():
+			return s.ctx.Err()
+		case <-s.closed:
+			return http.ErrServerClosed
+		default:
+		}
 		b, err := json.Marshal(e)
 		if err != nil {
 			continue // a field no JSON holds; the line is in the history
@@ -169,37 +212,81 @@ type result struct {
 	err     error
 }
 
+// maxPages is how many answers one look reads: with 1,000 lines in each, more
+// than the busiest 90 s there were (3,400 lines, a start of everything).
+const maxPages = 5
+
 // tail finds the lines that have become readable since it last looked.
 type tail struct {
 	src     logsource.Source
 	filter  logsource.Filter
 	overlap time.Duration
-	seen    map[string]time.Time // id to time, of the overlap only
-	looked  bool
+	seen    map[string]time.Time // id to time, of what a look can still find
+
+	more    bool      // the last look did not read all there was; said once
+	good    time.Time // the last look that worked
+	failing bool
+	// After a stretch without the store, lines come that are as old as it was
+	// long, and not all at once: until then, each look goes back to here.
+	back, until time.Time
+}
+
+func newTail(src logsource.Source, f logsource.Filter, overlap time.Duration) *tail {
+	return &tail{src: src, filter: f, overlap: overlap, seen: map[string]time.Time{}}
 }
 
 func (t *tail) look(ctx context.Context, now time.Time) result {
-	f := t.filter
-	// A host's clock may run ahead of this one by a little.
-	f.From, f.To = now.Add(-t.overlap), now.Add(t.overlap)
-	lines, err := t.src.Query(ctx, f)
+	if t.good.IsZero() {
+		t.good = now
+	}
+	from := now.Add(-t.overlap)
+	if t.failing || now.Before(t.until) {
+		from = t.back
+	}
+	lines, more, err := t.read(ctx, from, now)
 	if err != nil {
+		if !t.failing && !now.Before(t.until) {
+			t.back = t.good.Add(-t.overlap)
+		}
+		t.failing = true
 		return result{err: err}
 	}
-	var res result
+	if t.failing {
+		t.failing, t.until = false, now.Add(t.overlap)
+	}
+	t.good = now
+	res := result{skipped: more && !t.more}
+	t.more = more
 	for _, e := range lines {
 		if _, ok := t.seen[e.ID]; !ok {
 			t.seen[e.ID] = e.Timestamp
 			res.lines = append(res.lines, e)
 		}
 	}
-	// Full, and not one line known: there were more than one look reads.
-	res.skipped = t.looked && len(lines) == f.Limit && len(res.lines) == len(lines)
-	t.looked = true
 	for id, at := range t.seen {
-		if at.Before(f.From) {
+		if at.Before(from) {
 			delete(t.seen, id)
 		}
 	}
 	return res
+}
+
+// read returns the lines since from, oldest first, and whether there are
+// older ones it did not read.
+func (t *tail) read(ctx context.Context, from, now time.Time) (lines []logsource.Entry, more bool, err error) {
+	f := t.filter
+	// A host's clock may run ahead of this one by a little.
+	f.From, f.To = from, now.Add(t.overlap)
+	for range maxPages {
+		page, err := t.src.Query(ctx, f)
+		if err != nil {
+			return nil, false, err
+		}
+		lines = append(page, lines...)
+		if len(page) < f.Limit {
+			return lines, false, nil
+		}
+		f.To, f.Before = page[0].Timestamp, page[0].ID
+	}
+	return lines, true, nil
 }

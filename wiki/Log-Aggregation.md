@@ -24,24 +24,28 @@ Centralized structured logging via Wotan message bus.
 
 | Endpoint | |
 |---|---|
-| `GET /api/v1/logs` | The newest lines of a filter, oldest first: `service` (a unit, `unheaded-wotan`, or its short name, `wotan`), `level` (`trace` to `fatal`), `search` (in the message, any case, at most 200 bytes), `from`, `to` (RFC 3339 or Unix seconds; the last hour, at most 7 days), `limit` (100, at most 1,000) |
+| `GET /api/v1/logs` | The newest lines of a filter, oldest first: `service` (a unit, `unheaded-wotan`, or its short name, `wotan`), `level` (`trace` to `fatal`), `search` (in the line as the page shows it: without colours, a JSON line's message decoded; any case, at most 200 bytes), `from`, `to` (RFC 3339 or Unix seconds; the last hour, at most 7 days), `limit` (100, at most 1,000) |
 | `GET /api/v1/logs/services` | What has logged in the last day |
-| `GET /ws/logs` | New lines as Server-Sent Events, with the same `service`, `level` and `search`. A line has an `id`: it can come again, and late |
+| `GET /ws/logs` | New lines as Server-Sent Events, with the same `service`, `level` and `search`. A line has an `id`: it can come again, and late. Events: `trouble`, `skipped`, `busy`, `renew` |
 
-- **Level** is the program's own where the line carries one. The journal calls everything a container writes to stderr `err`.
-- **Late lines.** Vector sends a batch every 30 s, so a line shows up to 30 s after it was written, and hosts' batches cross. The live view asks every 2 s for the last 90 s and sends what it has not sent yet.
+- **Level** is the program's own where the line carries one (JSON, or a time and then the level), else the journal's. The journal calls everything a container writes to stderr `err`.
+- **Late lines.** Vector sends a batch every 30 s, so a line shows up to 30 s after it was written, and hosts' batches cross. The live view asks every 2 s for the last 90 s and sends what it has not sent yet, up to 5,000 lines a look; with more it says so.
+- **Gaps.** When the store was away, the live view goes back to where it stopped. Whenever it opens again, the page loads the history again (the newest 1,000 lines of the range). A host whose lines come over 90 s late shows there, within 5 minutes.
+- **Long lines** are cut at 4,096 bytes, and the line says so. Control characters are left out.
+- **Who holds how many:** 32 live views at once, 8 a person. One more says so and reloads every 10 s.
+- **Two statuses:** when the history does not load, the status line says it beside the live view's, and the page tries again every 10 s.
 - **The live view ends every 5 minutes** and the page opens another: the login is checked when it opens.
 - **The status line** says `streaming`, or what is wrong: no answer (a proxy on the way may be buffering; the page then reloads every 10 s), the log store does not answer, none is configured, logged out, not allowed.
 - **`unheaded service logs NAME`** reads the same, with an admin's or operator's API key in `UNHEADED_TOKEN`.
 
-The store is read as `dashboard_logs`, a ClickHouse user that can `SELECT` from that table and nothing else, read-only, 5 s, 256 MiB and 1,000 rows a query (`config/clickhouse/dashboard-logs-user.sh`, run by `clickhouse-schema` on every `up`; `scripts/test-dashboard-logs-user.sh`). Values are request parameters, never part of a statement (`cmd/dashboard-backend/internal/logsource`).
+The store is read as `dashboard_logs`, a ClickHouse user that can `SELECT` from that table and nothing else, read-only, 5 s, 256 MiB and 1,000 rows a query, 512 MiB for all of them (`config/clickhouse/dashboard-logs-user.sh`, run by `clickhouse-schema` on every `up`; `scripts/test-dashboard-logs-user.sh`). Values are request parameters, never part of a statement (`cmd/dashboard-backend/internal/logsource`).
 
 | Key | Default | |
 |---|---|---|
-| `CLICKHOUSE_DASHBOARD_LOGS_PASSWORD` (`.env`) | none | that user's password, at least 24 characters. Empty: no user, and the page says that no log store is configured |
+| `CLICKHOUSE_DASHBOARD_LOGS_PASSWORD` (`.env`) | none | that user's password, at least 24 characters: with a shorter one the user is not made (the `clickhouse-schema` log says so; log shipping goes on) and the page says that the store does not answer. Empty: no user, and the page says that no log store is configured |
 | `DASHBOARD_LOGS_URL`, `DASHBOARD_LOGS_USER`, `DASHBOARD_LOGS_PASSWORD` | set in compose | the dashboard's side of it |
 | `DASHBOARD_LOG_TAIL_INTERVAL`, `DASHBOARD_LOG_TAIL_OVERLAP` | `2s`, `90s` | how often the live view asks, and how far back |
-| `DASHBOARD_LOG_KEEPALIVE`, `DASHBOARD_LOG_STREAM_LIFE`, `DASHBOARD_LOG_MAX_STREAMS` | `15s`, `5m`, `32` | its longest silence, its life, how many at once |
+| `DASHBOARD_LOG_KEEPALIVE`, `DASHBOARD_LOG_STREAM_LIFE`, `DASHBOARD_LOG_MAX_STREAMS`, `DASHBOARD_LOG_MAX_STREAMS_EACH` | `15s`, `5m`, `32`, `8` | its longest silence, its life, how many at once, how many a person |
 
 ## Topic Format
 

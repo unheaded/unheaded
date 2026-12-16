@@ -4,13 +4,16 @@
 package logsource
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -83,7 +86,7 @@ func TestQuerySendsValuesAsParameters(t *testing.T) {
 	f := &fake{}
 	c := f.reader(t)
 	nasty := `'; DROP TABLE x -- \t {limit:UInt32}`
-	if _, err := c.Query(t.Context(), Filter{Service: nasty, Level: "warn", Search: nasty, From: now.Add(-time.Hour), To: now, Limit: 5000}); err != nil {
+	if _, err := c.Query(t.Context(), Filter{Service: nasty, Level: "warn", Search: nasty, From: now.Add(-time.Hour), To: now, Before: nasty, Limit: 5000}); err != nil {
 		t.Fatal(err)
 	}
 	if f.body != queryLines {
@@ -91,7 +94,7 @@ func TestQuerySendsValuesAsParameters(t *testing.T) {
 	}
 	q := f.request.URL.Query()
 	want := map[string]string{
-		"param_service": strings.ReplaceAll(nasty, `\`, `\\`), "param_search": strings.ReplaceAll(nasty, `\`, `\\`), "param_level": "warn",
+		"param_service": strings.ReplaceAll(nasty, `\`, `\\`), "param_search": strings.ReplaceAll(nasty, `\`, `\\`), "param_level": "warn", "param_before": strings.ReplaceAll(nasty, `\`, `\\`),
 		"param_limit": "1000", "param_from": "1797364800000", "param_to": "1797368400000",
 	}
 	for k, v := range want {
@@ -125,11 +128,19 @@ func TestQueryReadsRows(t *testing.T) {
 	if es[0].Message != "{not json" || es[0].Host != "east" || es[0].Fields != nil {
 		t.Errorf("%+v", es[0])
 	}
-	if es[1].Message != "http_request_failed" || len(es[1].Fields) != 1 || es[1].Fields["status_code"] != float64(403) {
+	if es[1].Message != "http_request_failed" || len(es[1].Fields) != 1 || es[1].Fields["status_code"] != json.Number("403") {
 		t.Errorf("a JSON line: %+v", es[1])
 	}
 	if es[2].Message != "2026-12-15T20:59:59Z INF done" || !es[2].Timestamp.Equal(now.Add(-500*time.Millisecond)) {
 		t.Errorf("a console line: %+v", es[2])
+	}
+	// A number as it was written, a decoded escape that is no text, a cut.
+	f.answer = `{"ts":"1797368399000","lvl":"info","msg":"{\"flow_id\":9007199254740993,\"message\":\"\\u001b]52;c;ZXZpbA==\\u0007\\u001b[2J\\u009bhi\\tthere\"}","entry":"b"}
+{"ts":"1797368398000","lvl":"info","msg":"long","cut":1,"entry":"a"}
+`
+	es, err = f.reader(t).Query(t.Context(), Filter{From: now.Add(-time.Hour), To: now, Limit: 10})
+	if err != nil || len(es) != 2 || es[1].Message != "]52;c;ZXZpbA==[2Jhi\tthere" || es[1].Fields["flow_id"] != json.Number("9007199254740993") || es[0].Message != "long ... (cut at 4096 bytes)" {
+		t.Errorf("%+v %v", es, err)
 	}
 	f.answer = ""
 	if es, err := f.reader(t).Query(t.Context(), Filter{From: now.Add(-time.Hour), To: now, Limit: 10}); err != nil || es == nil || len(es) != 0 {
@@ -166,6 +177,46 @@ func TestErrorsNameNoSecretAndNoStatement(t *testing.T) {
 				t.Errorf("%s: %q in %v", name, no, err)
 			}
 		}
+	}
+	// A server that sends without end, or never answers.
+	var sent atomic.Int64
+	stop := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-ClickHouse-User") == "silent" {
+			select {
+			case <-stop:
+			case <-r.Context().Done():
+			}
+			return
+		}
+		for chunk := bytes.Repeat([]byte("\n"), 1<<20); sent.Load() < 100<<20; {
+			n, err := w.Write(chunk)
+			sent.Add(int64(n))
+			if err != nil {
+				return
+			}
+		}
+	}))
+	defer srv.Close()
+	defer close(stop)
+	for _, user := range []string{"endless", "silent"} {
+		c, err := NewClickHouse(srv.URL, user, "p")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.client.Timeout != requestTimeout {
+			t.Errorf("the client waits %s", c.client.Timeout)
+		}
+		c.client.Timeout = 500 * time.Millisecond
+		if user == "endless" {
+			c.client.Timeout = requestTimeout
+		}
+		if _, err := c.Query(t.Context(), Filter{}); !errors.Is(err, ErrUnavailable) {
+			t.Errorf("%s: %v", user, err)
+		}
+	}
+	if n := sent.Load(); n > 64<<20 {
+		t.Errorf("%d MiB of an endless answer were read", n>>20)
 	}
 	c, err := NewClickHouse("http://127.0.0.1:1", "u", "pw-for-the-test")
 	if err != nil {
@@ -235,7 +286,7 @@ func FuzzFilter(f *testing.F) {
 		if _, err := c.Query(t.Context(), fl); err != nil {
 			t.Fatal(err)
 		}
-		if got != queryLines || len(params) != 6 {
+		if got != queryLines || len(params) != 7 {
 			t.Fatalf("%q changed the request: %v\n%s", raw, params, got)
 		}
 		for _, k := range []string{"param_service", "param_search"} {

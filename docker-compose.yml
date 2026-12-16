@@ -585,7 +585,7 @@ services:
         for f in /schema/*.sql; do
           clickhouse-client --host clickhouse --user unheaded --multiquery < "$$f"
         done
-        sh /dashboard-logs-user.sh
+        sh /dashboard-logs-user.sh || echo "the log viewer has no user (above); log shipping goes on" >&2
     volumes:
       - ./config/clickhouse/schema:/schema:ro
       - ./config/clickhouse/dashboard-logs-user.sh:/dashboard-logs-user.sh:ro
@@ -1131,6 +1131,13 @@ services:
       DASHBOARD_LOGS_URL: "http://clickhouse:8123"
       DASHBOARD_LOGS_USER: "dashboard_logs"
       DASHBOARD_LOGS_PASSWORD: "${CLICKHOUSE_DASHBOARD_LOGS_PASSWORD:-}"
+      # Its live view (wiki/Log-Aggregation.md); empty: the defaults.
+      DASHBOARD_LOG_TAIL_INTERVAL: "${DASHBOARD_LOG_TAIL_INTERVAL:-}"
+      DASHBOARD_LOG_TAIL_OVERLAP: "${DASHBOARD_LOG_TAIL_OVERLAP:-}"
+      DASHBOARD_LOG_KEEPALIVE: "${DASHBOARD_LOG_KEEPALIVE:-}"
+      DASHBOARD_LOG_STREAM_LIFE: "${DASHBOARD_LOG_STREAM_LIFE:-}"
+      DASHBOARD_LOG_MAX_STREAMS: "${DASHBOARD_LOG_MAX_STREAMS:-}"
+      DASHBOARD_LOG_MAX_STREAMS_EACH: "${DASHBOARD_LOG_MAX_STREAMS_EACH:-}"
       # The compliance page reads The Well, not the fallback files (FND-007,
       # A-27): unheaded_ops as ops_reader and unheaded_config as config_reader,
       # the read-only roles of migrations 013/014/025. The users are the

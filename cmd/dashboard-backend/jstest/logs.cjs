@@ -25,7 +25,7 @@ h.run({
     check('level', live().url, '/ws/logs?service=unheaded-wotan&level=error');
     await set('log-search', 'input', 'a&b=c');
     check('search', live().url, '/ws/logs?service=unheaded-wotan&level=error&search=a%26b%3Dc');
-    check('the history has them too', [asked().get('service'), asked().get('level'), asked().get('search'), asked().get('limit')].join(), 'unheaded-wotan,error,a&b=c,500');
+    check('the history has them too', [asked().get('service'), asked().get('level'), asked().get('search'), asked().get('limit')].join(), 'unheaded-wotan,error,a&b=c,1000');
     const back = () => Math.round((Date.now() - Date.parse(asked().get('from'))) / 60000);
     check('the last 15 minutes', back(), 15);
     await set('log-timerange', 'change', '7d');

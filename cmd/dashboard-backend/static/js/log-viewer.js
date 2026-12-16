@@ -15,12 +15,14 @@ const LogViewer = {
     RECONNECT_MS: 5000,
     MAX_ROWS: 1000,
 
-    // What the status line says: [class of the dot and the text, text].
+    // What the status line says of the live view: [class of the dot and the
+    // text, text].
     STATUS: {
         connecting: ['connecting', 'connecting...'],
         streaming: ['streaming', 'streaming'],
         disconnected: ['disconnected', 'disconnected, trying again'],
         buffered: ['connected', 'no answer from the live view (a proxy may be buffering); reloading every 10 s'],
+        busy: ['connected', 'too many live views at once; reloading every 10 s'],
         loggedOut: ['disconnected', 'logged out: log in and reload'],
         refused: ['disconnected', 'logs are for admin and operator only'],
         trouble: ['error', 'error']
@@ -35,6 +37,9 @@ const LogViewer = {
     ids: new Set(),
     eventSource: null,
     generation: 0, // of the filter: an answer to an older one is not shown
+    live: ['connecting', ''], // the live view's status, and what was said
+    past: '', // why the history did not load, '' when it did
+    opened: false, // a live view of this filter has been open
 
     init() {
         const el = id => document.getElementById(id);
@@ -64,6 +69,8 @@ const LogViewer = {
         this.generation++;
         this.entries = [];
         this.ids = new Set();
+        this.past = '';
+        this.opened = false;
         while (this.output.firstChild) this.output.removeChild(this.output.firstChild);
         this.count();
         this.connect();
@@ -96,19 +103,29 @@ const LogViewer = {
     },
 
     /**
-     * Load the history of the filter. Returns whether it makes sense to go
-     * on: not when logged out, not allowed, or without a log store.
+     * Load the history of the filter; when that fails, say so and try again.
+     * Returns whether it makes sense to go on: not when logged out, not
+     * allowed, or without a log store.
      */
     async refresh() {
         const generation = this.generation;
+        clearTimeout(this.later);
+        const failed = said => {
+            if (generation !== this.generation) return true;
+            this.past = said;
+            this.say();
+            clearTimeout(this.later);
+            if (!this.reload) this.later = setTimeout(() => this.refresh(), this.RELOAD_MS);
+            return true;
+        };
         const ms = { '5m': 300000, '15m': 900000, '1h': 3600000, '24h': 86400000, '7d': 604800000 }[this.timeRange] || 900000;
         const from = new Date(Date.now() - ms).toISOString();
         let resp, body;
         try {
-            resp = await fetch('/api/v1/logs' + this.params({ limit: '500', from }));
+            resp = await fetch('/api/v1/logs' + this.params({ limit: String(this.MAX_ROWS), from }));
             body = await resp.json().catch(() => null);
         } catch {
-            return true; // the network; the live view says so
+            return failed('no answer from the dashboard');
         }
         if (generation !== this.generation) return true;
         if (resp.status === 401) return this.stop('loggedOut');
@@ -116,15 +133,20 @@ const LogViewer = {
         if (!resp.ok || !Array.isArray(body)) {
             const said = (body && body.error) || ('the dashboard answered ' + resp.status);
             if (said.includes('not configured') || resp.status === 400) return this.stop('trouble', said);
-            this.status('trouble', said);
-            return true;
+            return failed(said);
         }
+        this.past = '';
+        this.say();
         for (const entry of body) this.insert(entry);
         this.shown();
         return true;
     },
 
-    /** Open the live view; quietly when it only renews itself. */
+    /**
+     * Open the live view; quietly when it only renews itself. It begins with
+     * the last 90 s, so what came between two of them is the history's to
+     * fill.
+     */
     connect(quietly) {
         this.disconnect();
         if (!quietly) this.status('connecting');
@@ -133,14 +155,14 @@ const LogViewer = {
         const mine = fn => event => { if (this.eventSource === es) fn(event); };
 
         this.watchdog = setTimeout(mine(() => {
-            this.disconnect();
-            this.status('buffered');
-            this.reload = setInterval(() => this.refresh(), this.RELOAD_MS);
+            this.reloading('buffered');
         }), this.WATCHDOG_MS);
 
         es.onopen = mine(() => {
             clearTimeout(this.watchdog);
             this.status('streaming');
+            if (this.opened || this.past) this.refresh();
+            this.opened = true;
         });
         es.onmessage = mine(event => {
             let entry;
@@ -151,10 +173,13 @@ const LogViewer = {
         es.addEventListener('trouble', mine(event => {
             let said = '';
             try { said = JSON.parse(event.data).error || ''; } catch { /* as if it were over */ }
-            if (said) this.status('trouble', said); else this.status('streaming');
+            if (said) { this.status('trouble', said); return; }
+            this.status('streaming');
+            this.refresh();
         }));
+        es.addEventListener('busy', mine(() => this.reloading('busy')));
         es.addEventListener('skipped', mine(() => {
-            this.note('more lines came at once than the live view reads: reload the page for all of them');
+            this.note('more lines came at once than the live view reads: a narrower filter shows the rest');
         }));
         es.addEventListener('renew', mine(() => this.connect(true)));
         // EventSource does not say why; the history's answer does.
@@ -173,10 +198,19 @@ const LogViewer = {
         clearTimeout(this.watchdog);
         clearTimeout(this.again);
         clearInterval(this.reload);
+        this.reload = null;
+    },
+
+    /** Without a live view: the history again and again. */
+    reloading(status) {
+        this.disconnect();
+        this.status(status);
+        this.reload = setInterval(() => this.refresh(), this.RELOAD_MS);
     },
 
     stop(status, said) {
         this.disconnect();
+        clearTimeout(this.later);
         this.status(status, said);
         return false;
     },
@@ -242,10 +276,26 @@ const LogViewer = {
         this.countEl.textContent = this.entries.length + ' entries';
     },
 
+    /** Set the live view's status. */
     status(name, said) {
-        const [cls, text] = this.STATUS[name];
+        this.live = [name, said || ''];
+        this.say();
+    },
+
+    /**
+     * Say how the live view is, and beside it whether the history is missing:
+     * "streaming" over an empty page is half the truth.
+     */
+    say() {
+        const [name, said] = this.live;
+        let [cls, text] = this.STATUS[name];
+        if (said) text += ': ' + said;
+        if (this.past && ['connecting', 'streaming', 'buffered', 'busy'].includes(name)) {
+            cls = 'error';
+            text += '; the history did not load: ' + this.past;
+        }
         for (const el of this.statusEls) {
-            el.textContent = said ? text + ': ' + said : text;
+            el.textContent = text;
             el.className = 'log-status-' + cls;
         }
         for (const dot of this.dots) dot.className = 'live-dot ' + cls;

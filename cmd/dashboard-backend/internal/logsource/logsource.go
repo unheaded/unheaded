@@ -61,19 +61,23 @@ type Entry struct {
 	Fields    map[string]any `json:"fields,omitempty"`
 }
 
-// Filter says which lines. From is included, To is not.
+// Filter says which lines. From is included, To is not; with Before, lines at
+// To are included whose ID sorts before it, so that the oldest line of one
+// answer (its time and ID) is where the next one goes on.
 type Filter struct {
 	Service string
 	Level   string
 	Search  string
 	From    time.Time
 	To      time.Time
+	Before  string
 	Limit   int
 }
 
 // Source is a log store as the viewer reads it.
 type Source interface {
-	// Query returns the newest Limit lines of the filter, oldest first.
+	// Query returns the newest Limit lines of the filter, oldest first (by
+	// time, then ID). Fewer than Limit means that there are no more.
 	Query(ctx context.Context, f Filter) ([]Entry, error)
 	// Services names what has logged since the given time.
 	Services(ctx context.Context, since time.Time) ([]string, error)

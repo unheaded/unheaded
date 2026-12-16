@@ -65,10 +65,17 @@ SELECT now64(3) - INTERVAL t SECOND, host, 'journald', unit, level, 'operational
  (50, 'east', 'huginn.service', 'info', 'push failed: 50% of C:\\temp\tdone ''quoted'' {search:String}', 'e5'),
  (60, 'west', 'unheaded-kev-poller.service', 'warning', 'ÄRGER in UTF-8', 'e6'),
  (70, 'west', 'sudo', 'notice', '{"no":"level"}', 'e7'),
- (7200, 'west', 'unheaded-wotan', 'info', 'two hours ago', 'e8'));
+ (7200, 'west', 'unheaded-wotan', 'info', 'two hours ago', 'e8'),
+ (10800, 'west', 'unheaded-dashboard', 'err', '\x1b[2m19:09:14.799\x1b[0m \x1b[31mERR\x1b[0m request \x1b[36mservice\x1b[0m=x', 'f1'),
+ (10801, 'west', 'unheaded-auth', 'info', '{"level":"critical","message":"user \\"bob\\" \\u001b[1mleft\\u001b[0m early"}', 'f2'),
+ (10802, 'west', 'unheaded-auth', 'warning', '{"level":"odd","message":"x"}', 'f3'),
+ (10803, 'east', 'kernel', 'crit', 'EXT4-fs error (device sda1)', 'f4'),
+ (10804, 'east', 'kernel', 'info', 'No error found', 'f5'));
+INSERT INTO unheaded_logs.logs (timestamp, host, source, unit, level, retention, message, entry, fields)
+SELECT now64(3) - INTERVAL 4 HOUR, 'west', 'journald', 'loud', 'info', 'operational', repeat(unhex('01'), 4096) || repeat('"', 5000), 'g' || leftPad(toString(number), 4, '0'), '{}' FROM numbers(1500);
 SQL
 
-check "it reads the table" bash -c "[[ \$1 == 8 ]]" _ "$(as -q 'SELECT count() FROM unheaded_logs.logs')"
+check "it reads the table" bash -c "[[ \$1 == 1513 ]]" _ "$(as -q 'SELECT count() FROM unheaded_logs.logs')"
 check "it cannot write it" refused 497 -q "INSERT INTO unheaded_logs.logs (message) VALUES ('x')"
 check "nor empty it" refused 497 -q 'TRUNCATE TABLE unheaded_logs.logs'
 check "nor change it" refused 497 -q 'ALTER TABLE unheaded_logs.logs DROP COLUMN fields'

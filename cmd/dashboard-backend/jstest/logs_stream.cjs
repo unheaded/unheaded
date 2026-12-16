@@ -45,8 +45,10 @@ h.run({
     live().on.trouble({ data: '{"error":"the log store does not answer"}' });
     check('a store in trouble', said(), 'error: the log store does not answer');
     check('the stream is kept', live().closed, undefined);
-    live().on.trouble({ data: '{}' });
+    history = () => [line('b', '20:00:02'), line('gap', '20:00:02.5')];
+    live().on.trouble({ data: '{}' }); await settle();
     check('and over it', said(), 'streaming');
+    check('the history fills what the trouble left out', shown(), 'a,b,gap,c');
     live().on.skipped({ data: '{}' });
     check('skipped lines are said', /more lines came at once/.test(shown()), true);
 
@@ -55,7 +57,9 @@ h.run({
     check('renew opens another', sources.length, n + 1);
     check('and closes the old', sources[n - 1].closed, true);
     check('without a word', said(), 'streaming');
-    live().onopen();
+    let r = reads();
+    live().onopen(); await settle();
+    check('what came in between is the history\'s', reads(), r + 1);
 
     // Lost: try again in 5 s.
     n = sources.length;
@@ -63,6 +67,10 @@ h.run({
     check('a lost stream', said(), 'disconnected, trying again');
     pass(5000);
     check('is tried again', sources.length, n + 1);
+    r = reads();
+    live().onopen(); await settle();
+    check('and the gap is filled', reads(), r + 1);
+    live().onerror(); await settle(); pass(5000);
 
     // Held back: nothing in 10 s.
     const before = reads();
@@ -75,6 +83,15 @@ h.run({
     check('and adds what is new', shown().includes('d'), true);
     live().onopen();
     check('a closed stream says nothing', /^no answer/.test(said()), true);
+
+    // One reload that fails is not the end of it.
+    history = () => ({ __status: 503, error: 'the log store does not answer' });
+    fireIntervals(); await settle();
+    check('a reload that fails', said().endsWith('; the history did not load: the log store does not answer'), true);
+    check('its colour', prop('log-status', 'className'), 'log-status-error');
+    history = () => [];
+    fireIntervals(); await settle();
+    check('and one that works', /reloading every 10 s$/.test(said()), true);
 
     // A filter starts over: page, history, live view, and the reloads end.
     history = () => [line('x', '20:00:09')];
@@ -97,6 +114,32 @@ h.run({
     history = () => [line('stale', '20:00:08')];
     release(); await settle();
     check('a late answer to the last filter', shown(), 'new');
+
+    // The history and the live view fail and work apart, in any order.
+    const down = { __status: 503, error: 'the log store does not answer' };
+    history = () => down;
+    on['log-level:change'](); await settle();
+    check('no history', said(), 'connecting...; the history did not load: the log store does not answer');
+    live().onopen(); await settle();
+    check('a live view does not hide it', said(), 'streaming; the history did not load: the log store does not answer');
+    live().onmessage({ data: JSON.stringify(line('now', '20:00:11')) });
+    history = () => [line('then', '20:00:01')];
+    pass(10000); await settle();
+    check('it is tried again', shown(), 'then,now');
+    check('and is over', said(), 'streaming');
+    const net = global.fetch;
+    global.fetch = () => Promise.reject(new Error('away'));
+    live().onerror(); await settle();
+    check('the network away', said(), 'disconnected, trying again');
+    pass(5000);
+    global.fetch = net;
+    history = () => [line('slept', '20:00:05')];
+    live().onopen(); await settle();
+    check('back after a sleep', shown() + ' ' + said(), 'then,slept,now streaming');
+
+    live().on.busy({ data: '{}' });
+    check('no place', said(), 'too many live views at once; reloading every 10 s');
+    check('the history goes on', liveIntervals(), 1);
 
     for (const [name, answer, want] of [
       ['logged out', { __status: 401 }, 'logged out: log in and reload'],

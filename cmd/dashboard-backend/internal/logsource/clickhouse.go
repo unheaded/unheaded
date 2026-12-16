@@ -31,9 +31,12 @@ const (
 )
 
 const (
-	// maxBody is the most of an answer that is read: MaxLimit rows of 4,096
-	// characters (queryLines) and some.
-	maxBody = 8 << 20
+	// maxBody is the most of an answer that is read: MaxLimit rows of
+	// maxMessage bytes, each written as two at most (queryLines leaves no
+	// control character that takes more), and some.
+	maxBody = 12 << 20
+	// maxMessage is how much of a line is read, as queryLines says.
+	maxMessage = 4096
 	// requestTimeout is longer than the store's own limit (max_execution_time
 	// of the user's profile, 5 s), so its refusal is what is heard.
 	requestTimeout = 8 * time.Second
@@ -84,27 +87,41 @@ func NewClickHouse(addr, user, password string) (*ClickHouse, error) {
 }
 
 // level is a line's level as the page names it: the program's own where the
-// line carries one (zerolog's JSON or console form, the dashboard's console
-// form), else the journal's priority. Beside the messages it is the only
-// place that knows how the programs write.
+// line carries one (zerolog's JSON, or a console line: a time, then the
+// level), else the journal's priority. A word that is no level known here
+// counts as none. Beside the messages it is the only place that knows how the
+// programs write.
 const level = `transform(lower(multiIf(
-    startsWith(message, '{'), if(JSONExtractString(message, 'level') = '', level, JSONExtractString(message, 'level')),
-    match(head, '^\\S+ +(TRC|DBG|INF|WRN|ERR|FTL|PNC|trace|debug|info|warn|error|fatal) '), extract(head, '^\\S+ +([A-Za-z]+) '),
-    level)),
-  ['trc', 'trace', 'dbg', 'debug', 'inf', 'info', 'notice', 'wrn', 'warn', 'warning', 'err', 'error', 'ftl', 'fatal', 'pnc', 'panic', 'crit', 'alert', 'emerg'],
-  ['trace', 'trace', 'debug', 'debug', 'info', 'info', 'info', 'warn', 'warn', 'warn', 'error', 'error', 'fatal', 'fatal', 'fatal', 'fatal', 'fatal', 'fatal', 'fatal'],
-  'info')`
+    startsWith(message, '{'), JSONExtractString(message, 'level'),
+    match(head, '^\\S*\\d:\\d\\d\\S* +(TRC|DBG|INF|WRN|ERR|FTL|PNC|trace|debug|info|warn|error|fatal) '), extract(head, '^\\S+ +([A-Za-z]+) '),
+    '')), ` + levelNames + `, '') AS own, if(own != '', own, transform(lower(level), ` + levelNames + `, 'info'))`
+
+const levelNames = `['trc', 'trace', 'dbg', 'debug', 'inf', 'info', 'notice', 'wrn', 'warn', 'warning', 'err', 'error', 'ftl', 'fatal', 'pnc', 'panic', 'crit', 'critical', 'alert', 'emerg', 'emergency'],
+  ['trace', 'trace', 'debug', 'debug', 'info', 'info', 'info', 'warn', 'warn', 'warn', 'error', 'error', 'fatal', 'fatal', 'fatal', 'fatal', 'fatal', 'fatal', 'fatal', 'fatal', 'fatal']`
+
+// plain is the message without terminal colours, shown is it as the page has
+// it at most: no control character but tab and newline, which take two bytes
+// in JSON where the others take six.
+const (
+	plain = `if(position(message, '\x1b') > 0, replaceRegexpAll(message, '\\x1b\\[[0-9;]*m', ''), message)`
+	shown = `replaceRegexpAll(plain, '[\\x00-\\x08\\x0b-\\x1f\\x7f]', '')`
+	// found looks where a person sees text: in the line, and in a JSON line
+	// also in its message, where a quote is a quote.
+	found = `(positionCaseInsensitiveUTF8(plain, {search:String}) > 0
+    OR (startsWith(message, '{') AND positionCaseInsensitiveUTF8(replaceRegexpAll(concat(JSONExtractString(message, 'message'), ' ', JSONExtractString(message, 'msg')), '\\x1b\\[[0-9;]*m', ''), {search:String}) > 0))`
+)
 
 // The statements, whole. A value reaches them as a parameter of the request
 // ({name:Type}), which ClickHouse parses as a value of that type.
 const (
-	queryLines = `WITH replaceRegexpAll(substring(message, 1, 200), '\\x1b\\[[0-9;]*m', '') AS head, ` + level + ` AS lvl
-SELECT toString(toUnixTimestamp64Milli(timestamp)) AS ts, host, unit, lvl, substring(message, 1, 4096) AS msg, entry
+	queryLines = `WITH ` + plain + ` AS plain, ` + shown + ` AS shown, substring(plain, 1, 200) AS head, ` + level + ` AS lvl
+SELECT toString(toUnixTimestamp64Milli(timestamp)) AS ts, host, unit, lvl, substring(shown, 1, 4096) AS msg, length(shown) > 4096 AS cut, entry
 FROM unheaded_logs.logs
-WHERE timestamp >= fromUnixTimestamp64Milli({from:Int64}) AND timestamp < fromUnixTimestamp64Milli({to:Int64})
+WHERE timestamp >= fromUnixTimestamp64Milli({from:Int64}) AND timestamp <= fromUnixTimestamp64Milli({to:Int64})
+  AND (timestamp, entry) < (fromUnixTimestamp64Milli({to:Int64}), {before:String})
   AND ({service:String} = '' OR unit IN ({service:String}, concat('unheaded-', {service:String}), concat({service:String}, '.service'), concat('unheaded-', {service:String}, '.service')))
   AND ({level:String} = '' OR lvl = {level:String})
-  AND ({search:String} = '' OR positionCaseInsensitiveUTF8(message, {search:String}) > 0)
+  AND ({search:String} = '' OR ` + found + `)
 ORDER BY timestamp DESC, entry DESC
 LIMIT {limit:UInt32}
 FORMAT JSONEachRow`
@@ -195,6 +212,7 @@ type lineRow struct {
 	Unit  string `json:"unit"`
 	Level string `json:"lvl"`
 	Msg   string `json:"msg"`
+	Cut   int    `json:"cut"`
 	Entry string `json:"entry"`
 }
 
@@ -202,7 +220,7 @@ type lineRow struct {
 func (c *ClickHouse) Query(ctx context.Context, f Filter) ([]Entry, error) {
 	b, err := c.do(ctx, queryLines, map[string]string{
 		"from": strconv.FormatInt(f.From.UnixMilli(), 10), "to": strconv.FormatInt(f.To.UnixMilli(), 10),
-		"service": f.Service, "level": f.Level, "search": f.Search, "limit": strconv.Itoa(max(1, min(f.Limit, MaxLimit))),
+		"before": f.Before, "service": f.Service, "level": f.Level, "search": f.Search, "limit": strconv.Itoa(max(1, min(f.Limit, MaxLimit))),
 	})
 	if err != nil {
 		return nil, err
@@ -219,6 +237,9 @@ func (c *ClickHouse) Query(ctx context.Context, f Filter) ([]Entry, error) {
 		}
 		e := Entry{ID: r.Entry, Timestamp: time.UnixMilli(ms).UTC(), Host: r.Host, Service: r.Unit, Level: r.Level}
 		e.Message, e.Fields = readMessage(r.Msg)
+		if r.Cut != 0 {
+			e.Message += fmt.Sprintf(" ... (cut at %d bytes)", maxMessage)
+		}
 		out = append(out, e)
 	}
 	slices.Reverse(out)
@@ -249,12 +270,14 @@ func (c *ClickHouse) Services(ctx context.Context, since time.Time) ([]string, e
 var ansi = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 
 // readMessage is a line's text for a person: a JSON line (zerolog's) is its
-// message and the fields it has beside the ones shown already; terminal
-// colours go.
+// message and the fields it has beside the ones shown already, a number as it
+// was written; terminal colours and control characters go.
 func readMessage(raw string) (string, map[string]any) {
 	if strings.HasPrefix(raw, "{") {
 		var obj map[string]any
-		if json.Unmarshal([]byte(raw), &obj) == nil {
+		d := json.NewDecoder(strings.NewReader(raw))
+		d.UseNumber()
+		if d.Decode(&obj) == nil && !d.More() {
 			for _, k := range []string{"message", "msg"} {
 				if m, ok := obj[k].(string); ok {
 					for _, seen := range []string{k, "level", "time", "timestamp", "service"} {
@@ -263,10 +286,21 @@ func readMessage(raw string) (string, map[string]any) {
 					if len(obj) == 0 {
 						obj = nil
 					}
-					return ansi.ReplaceAllString(m, ""), obj
+					return clean(m), obj
 				}
 			}
 		}
 	}
-	return ansi.ReplaceAllString(raw, ""), nil
+	return clean(raw), nil
+}
+
+// clean leaves text: "\u001b" in a JSON line is an escape character once it is
+// decoded, and the message goes to terminals too (unheaded service logs).
+func clean(s string) string {
+	return strings.Map(func(r rune) rune {
+		if (r < ' ' && r != '\t' && r != '\n') || (r >= 0x7f && r < 0xa0) {
+			return -1
+		}
+		return r
+	}, ansi.ReplaceAllString(s, ""))
 }

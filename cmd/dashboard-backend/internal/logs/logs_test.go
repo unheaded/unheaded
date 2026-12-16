@@ -5,6 +5,7 @@ package logs
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,12 +14,14 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"unheaded/cmd/dashboard-backend/internal/logsource"
+	"unheaded/pkg/auth"
 )
 
 // store is a log store whose lines become readable when add is called.
@@ -29,6 +32,8 @@ type store struct {
 	last  logsource.Filter
 	hold  chan struct{} // while not nil, a Query waits for it or its caller
 	reads int
+
+	breaks int // the read of this number fails
 }
 
 func (s *store) add(es ...logsource.Entry) {
@@ -61,12 +66,18 @@ func (s *store) Query(ctx context.Context, f logsource.Filter) ([]logsource.Entr
 	if s.err != nil {
 		return nil, s.err
 	}
+	if s.reads == s.breaks {
+		return nil, fmt.Errorf("%w: status 500, code 241", logsource.ErrUnavailable)
+	}
 	out := []logsource.Entry{}
 	for _, e := range s.lines {
-		if !e.Timestamp.Before(f.From) && e.Timestamp.Before(f.To) {
+		if !e.Timestamp.Before(f.From) && (e.Timestamp.Before(f.To) || (e.Timestamp.Equal(f.To) && e.ID < f.Before)) {
 			out = append(out, e)
 		}
 	}
+	slices.SortStableFunc(out, func(a, b logsource.Entry) int {
+		return cmp.Or(a.Timestamp.Compare(b.Timestamp), strings.Compare(a.ID, b.ID))
+	})
 	if len(out) > f.Limit {
 		out = out[len(out)-f.Limit:]
 	}
@@ -82,7 +93,7 @@ func line(id string, ago time.Duration) logsource.Entry {
 }
 
 func quick() Settings {
-	return Settings{TailInterval: 20 * time.Millisecond, TailOverlap: time.Minute, Keepalive: 200 * time.Millisecond, StreamLife: time.Minute, MaxStreams: 4}
+	return Settings{TailInterval: 20 * time.Millisecond, TailOverlap: time.Minute, Keepalive: 200 * time.Millisecond, StreamLife: time.Minute, MaxStreams: 4, MaxStreamsEach: 4}
 }
 
 // serve runs v behind a server whose WriteTimeout is 1 s, as the dashboard's
@@ -239,13 +250,166 @@ func TestMoreThanOneLookReadsIsSaid(t *testing.T) {
 	ch, _ := events(t, c, url+"/ws/logs")
 	s.add(line("first", 0))
 	until(t, ch, `"id":"first"`, time.Second)
-	flood := make([]logsource.Entry, logsource.MaxLimit+50)
+	const all = maxPages * logsource.MaxLimit
+	flood := make([]logsource.Entry, all+50)
 	for i := range flood {
 		flood[i] = line(fmt.Sprintf("f%04d", i), 0)
+		flood[i].Timestamp = flood[0].Timestamp.Add(time.Duration(i/100) * time.Millisecond)
 	}
 	s.add(flood...)
-	until(t, ch, "event: skipped", 2*time.Second)
-	until(t, ch, `"id":"f1049"`, 2*time.Second)
+	until(t, ch, "event: skipped", 5*time.Second)
+	before, _ := until(t, ch, `"id":"f5049"`, 5*time.Second)
+	if len(before) != all-1 {
+		t.Errorf("%d lines before the last, want %d", len(before), all-1)
+	}
+	// Said once, not at every look.
+	s.add(line("z", 0))
+	if before, _ := until(t, ch, `"id":"z"`, 5*time.Second); strings.Contains(strings.Join(before, ""), "skipped") {
+		t.Errorf("said again: %q", before)
+	}
+}
+
+// looks runs a tail by hand: each look at a time of its own.
+func looks(s *store) (*tail, func(time.Time) string) {
+	tl := newTail(s, logsource.Filter{Limit: logsource.MaxLimit}, 90*time.Second)
+	return tl, func(at time.Time) string {
+		res := tl.look(context.Background(), at)
+		if res.err != nil {
+			return "failed"
+		}
+		ids := make([]string, 0, len(res.lines))
+		for _, e := range res.lines {
+			ids = append(ids, e.ID)
+		}
+		if res.skipped {
+			ids = append(ids, "skipped")
+		}
+		return strings.Join(ids, " ")
+	}
+}
+
+// A late batch larger than one answer, behind lines that are known: every one
+// of it is sent, also those that share a time (the review's R1).
+func TestALargeLateBatchIsReadWhole(t *testing.T) {
+	s, now := &store{}, time.Now()
+	_, look := looks(s)
+	s.add(logsource.Entry{ID: "west", Timestamp: now.Add(-time.Second)})
+	if got := look(now); got != "west" {
+		t.Fatal(got)
+	}
+	for i := range 1500 {
+		s.add(logsource.Entry{ID: fmt.Sprintf("e%04d", i), Timestamp: now.Add(-30*time.Second + time.Duration(i/700)*time.Millisecond)})
+	}
+	got := strings.Fields(look(now.Add(2 * time.Second)))
+	if len(got) != 1500 || got[0] != "e0000" || got[1499] != "e1499" || !slices.IsSorted(got) {
+		t.Errorf("%d lines, %v", len(got), got[max(0, len(got)-3):])
+	}
+	// An answer that is exactly full is no gap.
+	s = &store{}
+	_, look = looks(s)
+	for i := range logsource.MaxLimit {
+		s.add(logsource.Entry{ID: fmt.Sprintf("e%04d", i), Timestamp: now})
+	}
+	if got := strings.Fields(look(now)); len(got) != logsource.MaxLimit {
+		t.Errorf("exactly full: %d", len(got))
+	}
+	// The second page fails: the look does, and the next one has it all.
+	s = &store{breaks: 2}
+	_, look = looks(s)
+	for i := range 1500 {
+		s.add(logsource.Entry{ID: fmt.Sprintf("e%04d", i), Timestamp: now})
+	}
+	if got := look(now); got != "failed" {
+		t.Errorf("half an answer: %s", got)
+	}
+	if got := strings.Fields(look(now.Add(time.Second))); len(got) != 1500 {
+		t.Errorf("after half an answer: %d", len(got))
+	}
+}
+
+// What was written while the store was away comes when it is back, though it
+// is older than the overlap by then, and not all of it at once (R2).
+func TestAGapLongerThanTheOverlapIsFilled(t *testing.T) {
+	s, t0 := &store{}, time.Now()
+	tl, look := looks(s)
+	sec := func(n int) time.Time { return t0.Add(time.Duration(n) * time.Second) }
+	s.add(logsource.Entry{ID: "a", Timestamp: sec(-100)}, logsource.Entry{ID: "b", Timestamp: sec(-1)})
+	step := func(at int, want string) {
+		t.Helper()
+		if got := look(sec(at)); got != want {
+			t.Errorf("at %d s: %q, want %q", at, got, want)
+		}
+	}
+	step(0, "b")
+	s.fail(logsource.ErrUnavailable)
+	step(2, "failed")
+	step(180, "failed")
+	s.fail(nil)
+	s.add(logsource.Entry{ID: "c", Timestamp: sec(5)})
+	step(182, "c")
+	s.add(logsource.Entry{ID: "d", Timestamp: sec(3)}) // the rest of the backlog
+	step(200, "d")
+	// Away once more while it catches up: it still knows how far back.
+	s.fail(logsource.ErrUnavailable)
+	step(210, "failed")
+	s.fail(nil)
+	s.add(logsource.Entry{ID: "e", Timestamp: sec(4)})
+	step(290, "e")
+	step(379, "")
+	s.add(logsource.Entry{ID: "f", Timestamp: sec(6)}) // too late for the live view; the history has it
+	step(381, "")
+	if len(tl.seen) != 0 {
+		t.Errorf("ids kept: %v", tl.seen)
+	}
+}
+
+// A client that reads slowly does not outlive the stream's end (R6), and a
+// keepalive that falls on the end does not break it.
+func TestASlowReaderDoesNotOutliveTheEnd(t *testing.T) {
+	set := quick()
+	set.StreamLife = 400 * time.Millisecond
+	s := &store{}
+	v := New(s, set)
+	_, url := serve(t, v, false)
+	big := strings.Repeat("x", 64<<10)
+	for i := range 1000 {
+		e := line(fmt.Sprintf("%04d", i), 0)
+		e.Message = big
+		s.add(e)
+	}
+	conn, err := net.Dial("tcp", strings.TrimPrefix(url, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	start := time.Now()
+	_ = conn.SetReadDeadline(start.Add(5 * time.Second)) // the connection stays open after the stream
+	if _, err := io.WriteString(conn, "GET /ws/logs HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for buf := make([]byte, 256<<10); ; time.Sleep(20 * time.Millisecond) {
+			if _, err := conn.Read(buf); err != nil {
+				return
+			}
+		}
+	}()
+	for began := false; !began || open(v) > 0; time.Sleep(5 * time.Millisecond) {
+		began = began || open(v) > 0
+		if d := time.Since(start); d > set.StreamLife+1500*time.Millisecond {
+			t.Fatalf("a stream of %s has lived %s", set.StreamLife, d)
+		}
+	}
+	st := &stream{ends: time.Now(), keepalive: time.Second}
+	if err := st.send(": keepalive\n\n"); !errors.Is(err, errEnds) {
+		t.Errorf("a write at the end: %v, want errEnds (and so a renew)", err)
+	}
+}
+
+func open(v *Viewer) int {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.open
 }
 
 func TestTheStreamsEnd(t *testing.T) {
@@ -274,9 +438,9 @@ func TestTheStreamsEnd(t *testing.T) {
 		until(t, ch, ": open", 2*time.Second)
 		leave()
 	}
-	for deadline := time.Now().Add(3 * time.Second); len(v.streams) > 0; time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(3 * time.Second); open(v) > 0; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatalf("%d streams left", len(v.streams))
+			t.Fatalf("%d streams left", open(v))
 		}
 	}
 
@@ -314,13 +478,13 @@ func TestAClientThatStopsReadingIsLetGo(t *testing.T) {
 		flood[i] = line(fmt.Sprint(i), 0)
 		flood[i].Message = big
 	}
-	for deadline := time.Now().Add(3 * time.Second); len(v.streams) == 0; time.Sleep(5 * time.Millisecond) {
+	for deadline := time.Now().Add(3 * time.Second); open(v) == 0; time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the stream never began")
 		}
 	}
 	s.add(flood...)
-	for deadline := time.Now().Add(5 * time.Second); len(v.streams) > 0; time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(5 * time.Second); open(v) > 0; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("a client that reads nothing still holds its stream")
 		}
@@ -337,28 +501,62 @@ func drained(ch <-chan string) <-chan struct{} {
 	return done
 }
 
+// byQuery logs in whom the request names.
+type byQuery struct{}
+
+func (byQuery) Authenticate(_ context.Context, r *http.Request) (*auth.Identity, error) {
+	return &auth.Identity{Subject: r.URL.Query().Get("who")}, nil
+}
+
 func TestAtMostSoManyStreams(t *testing.T) {
 	set := quick()
-	set.MaxStreams = 2
-	c, url := serve(t, New(&store{}, set), false)
-	for range 2 {
-		ch, _ := events(t, c, url+"/ws/logs")
-		until(t, ch, ": open", time.Second)
+	set.MaxStreams, set.MaxStreamsEach = 3, 2
+	v := New(&store{}, set)
+	mux := http.NewServeMux()
+	mux.Handle("/in", auth.Middleware(byQuery{})(http.HandlerFunc(v.Stream)))
+	mux.HandleFunc("/off", v.Stream)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(func() { v.Close(); srv.Close() })
+	stream := func(who string) (<-chan string, func()) {
+		if who == "" {
+			return events(t, srv.Client(), srv.URL+"/off")
+		}
+		return events(t, srv.Client(), srv.URL+"/in?who="+who)
 	}
-	resp, err := c.Get(url + "/ws/logs")
-	if err != nil {
-		t.Fatal(err)
+	busy := func(who string) {
+		t.Helper()
+		ch, _ := stream(who)
+		if _, got := until(t, ch, "event: busy", time.Second); !strings.Contains(got, "too many") {
+			t.Errorf("%q", got)
+		}
+		if _, ok := <-ch; ok {
+			t.Error("the stream went on")
+		}
 	}
-	b, _ := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusServiceUnavailable || resp.Header.Get("Retry-After") == "" || !strings.Contains(string(b), "too many") {
-		t.Errorf("%d %s", resp.StatusCode, b)
+	ok := func(who string) func() {
+		t.Helper()
+		ch, leave := stream(who)
+		until(t, ch, ": keepalive", time.Second)
+		return leave
 	}
+	leave := ok("ann")
+	ok("ann")
+	busy("ann") // a third of one person
+	ok("ben")
+	busy("cat") // a fourth of all
+	busy("")
+	leave()
+	for deadline := time.Now().Add(2 * time.Second); open(v) > 2; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("a place is not given back")
+		}
+	}
+	ok("") // without logins there is no person to count
 }
 
 func TestWhatIsSeenIsBounded(t *testing.T) {
 	s := &store{}
-	tl := tail{src: s, filter: logsource.Filter{Limit: logsource.MaxLimit}, overlap: time.Minute, seen: map[string]time.Time{}}
+	tl := newTail(s, logsource.Filter{Limit: logsource.MaxLimit}, time.Minute)
 	now := time.Now()
 	for i := range 600 {
 		s.lines = []logsource.Entry{{ID: fmt.Sprint(i), Timestamp: now}}
@@ -380,7 +578,8 @@ func ask(h http.HandlerFunc, method, target string) *httptest.ResponseRecorder {
 
 func TestHistoryAndServices(t *testing.T) {
 	s := &store{}
-	s.add(line("a", time.Minute), line("b", 0))
+	a := line("a", time.Minute)
+	s.add(a, a, line("b", 0)) // a twice, as Vector may send it
 	v := New(s, quick())
 	rec := ask(v.History, "GET", "/api/v1/logs?service=wotan&limit=500")
 	var got []logsource.Entry
@@ -419,18 +618,16 @@ func TestSettingsFromEnv(t *testing.T) {
 	}
 	t.Setenv("DASHBOARD_LOG_TAIL_INTERVAL", "5s")
 	t.Setenv("DASHBOARD_LOG_MAX_STREAMS", "3")
-	if s, err := SettingsFromEnv(); err != nil || s.TailInterval != 5*time.Second || s.MaxStreams != 3 {
+	t.Setenv("DASHBOARD_LOG_MAX_STREAMS_EACH", "2")
+	if s, err := SettingsFromEnv(); err != nil || s.TailInterval != 5*time.Second || s.MaxStreams != 3 || s.MaxStreamsEach != 2 {
 		t.Fatalf("%+v %v", s, err)
 	}
-	for _, kv := range [][2]string{{"DASHBOARD_LOG_TAIL_INTERVAL", "1ms"}, {"DASHBOARD_LOG_TAIL_OVERLAP", "never"}, {"DASHBOARD_LOG_KEEPALIVE", "1h"}, {"DASHBOARD_LOG_STREAM_LIFE", "24h"}, {"DASHBOARD_LOG_MAX_STREAMS", "0"}} {
+	for _, kv := range [][2]string{{"DASHBOARD_LOG_TAIL_INTERVAL", "1ms"}, {"DASHBOARD_LOG_TAIL_OVERLAP", "never"}, {"DASHBOARD_LOG_KEEPALIVE", "1h"}, {"DASHBOARD_LOG_STREAM_LIFE", "24h"}, {"DASHBOARD_LOG_MAX_STREAMS", "0"}, {"DASHBOARD_LOG_MAX_STREAMS_EACH", "x"}} {
 		t.Run(kv[0], func(t *testing.T) {
 			t.Setenv(kv[0], kv[1])
 			if _, err := SettingsFromEnv(); err == nil || !strings.Contains(err.Error(), kv[0]) {
 				t.Errorf("%s=%s: %v", kv[0], kv[1], err)
 			}
 		})
-	}
-	if errors.Is(errTooMany, logsource.ErrUnavailable) {
-		t.Error("the two refusals must read differently")
 	}
 }

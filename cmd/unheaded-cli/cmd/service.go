@@ -12,7 +12,9 @@ import (
 	"net/url"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
+	"unicode"
 
 	"unheaded/cmd/unheaded-cli/output"
 )
@@ -83,7 +85,8 @@ func NewServiceCommand() *Command {
 		Name:  "service",
 		Short: "Service health and logs",
 		Long: `Service health from Akira's consensus (the context's akira endpoint) and
-logs from the dashboard's log buffer (the context's dashboard endpoint).
+logs from the log store, through the dashboard (the context's dashboard
+endpoint).
 
 Deploy, restart and scale fail: no Unheaded service does them yet.`,
 		Aliases:     []string{"svc", "services"},
@@ -192,6 +195,17 @@ type logEntry struct {
 	Fields    map[string]any `json:"fields,omitempty"`
 }
 
+// oneLine makes a log line fit for a terminal: no escape sequence of its own,
+// and no second line that looks like another entry.
+func oneLine(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, s)
+}
+
 func newServiceLogsCommand() *Command {
 	var (
 		tail   int
@@ -249,7 +263,7 @@ func newServiceLogsCommand() *Command {
 				return ctx.Output.Write(entries)
 			}
 			for _, e := range entries {
-				_ = ctx.Output.WriteStringln(fmt.Sprintf("%s %-5s %s", e.Timestamp.Format(time.RFC3339), e.Level, e.Message))
+				_ = ctx.Output.WriteStringln(oneLine(fmt.Sprintf("%s %-5s %s", e.Timestamp.Format(time.RFC3339), e.Level, e.Message)))
 			}
 			return nil
 		},

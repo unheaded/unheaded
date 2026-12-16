@@ -8,7 +8,9 @@
 # too many rows.
 #
 # Run by the clickhouse-schema one-shot on every `docker compose up`, after
-# the schema, as `unheaded` (which manages access). Environment:
+# the schema, as `unheaded` (which manages access). It fails without stopping
+# the one-shot: Vector waits for that, and no log waits for a viewer.
+# Environment:
 #   CLICKHOUSE_PASSWORD       unheaded's
 #   DASHBOARD_LOGS_PASSWORD   the new user's. Empty: there is no such user
 #                             afterwards, and the page says that no log store
@@ -37,6 +39,7 @@ CREATE SETTINGS PROFILE OR REPLACE dashboard_logs SETTINGS
     max_result_rows = 1000,
     result_overflow_mode = 'throw',
     max_memory_usage = 268435456,
+    max_memory_usage_for_user = 536870912,
     max_threads = 2,
     max_concurrent_queries_for_user = 40;
 CREATE USER OR REPLACE dashboard_logs IDENTIFIED WITH sha256_hash BY '$hash' SETTINGS PROFILE 'dashboard_logs';

@@ -4,6 +4,7 @@
 package logsource
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"strings"
@@ -47,7 +48,7 @@ func TestAgainstAClickHouse(t *testing.T) {
 	}{
 		"the last hour, oldest first":   {Filter{}, "e7 e6 e5 e4 e3 e2 e1"},
 		"the newest three":              {Filter{Limit: 3}, "e3 e2 e1"},
-		"a range":                       {Filter{From: at.Add(-3 * time.Hour), To: at.Add(-time.Hour)}, "e8"},
+		"a range":                       {Filter{From: at.Add(-150 * time.Minute), To: at.Add(-time.Hour)}, "e8"},
 		"a service by its unit":         {Filter{Service: "unheaded-wotan"}, "e1"},
 		"a service by its name":         {Filter{Service: "wotan"}, "e1"},
 		"a host unit by its name":       {Filter{Service: "kev-poller"}, "e6"},
@@ -71,9 +72,41 @@ func TestAgainstAClickHouse(t *testing.T) {
 			t.Errorf("%s: %q, want %q", name, got, tc.want)
 		}
 	}
+	// The search finds what the page shows (the review's R3), and the level is
+	// the program's own only where the line says it (R10).
+	for name, tc := range map[string]struct {
+		f    Filter
+		want string
+	}{
+		"across a colour":            {Filter{Search: "service=x"}, "f1"},
+		"a quote in a JSON message":  {Filter{Search: `user "bob"`}, "f2"},
+		"a colour in a JSON message": {Filter{Search: `left early`}, "f2"},
+		"a field of a JSON line":     {Filter{Search: `"level":"odd"`}, "f3"},
+		"error":                      {Filter{Level: "error"}, "f1"},
+		"fatal":                      {Filter{Level: "fatal"}, "f4 f2"},
+		"an unknown level":           {Filter{Level: "warn"}, "f3"},
+		"a sentence is no level":     {Filter{Level: "info"}, "f5"},
+	} {
+		tc.f.From, tc.f.To = at.Add(-190*time.Minute), at.Add(-170*time.Minute)
+		if got := ids(tc.f); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+	// 1,500 lines of one time, the worst there is for the body: page by page,
+	// each once, cut and said so.
+	f := Filter{From: at.Add(-250 * time.Minute), To: at.Add(-230 * time.Minute), Limit: MaxLimit}
+	first, err := c.Query(t.Context(), f)
+	if err != nil || len(first) != MaxLimit || first[0].ID != "g0500" || first[0].Message != strings.Repeat(`"`, maxMessage)+" ... (cut at 4096 bytes)" {
+		t.Fatalf("the first page: %d lines, %v", len(first), err)
+	}
+	f.To, f.Before = first[0].Timestamp, first[0].ID
+	second, err := c.Query(t.Context(), f)
+	if err != nil || len(second) != 500 || second[0].ID != "g0000" || second[499].ID != "g0499" {
+		t.Errorf("the second page: %d lines, %v", len(second), err)
+	}
 	es, err := c.Query(t.Context(), Filter{Service: "wotan", From: at.Add(-time.Hour), To: at.Add(time.Minute), Limit: 1})
 	if err != nil || len(es) != 1 || es[0].Host != "west" || es[0].Service != "unheaded-wotan" || es[0].Level != "warn" ||
-		es[0].Message != "http_request_failed" || es[0].Fields["status_code"] != float64(403) || at.Sub(es[0].Timestamp) > 5*time.Minute || es[0].Timestamp.After(at) {
+		es[0].Message != "http_request_failed" || es[0].Fields["status_code"] != json.Number("403") || at.Sub(es[0].Timestamp) > 5*time.Minute || es[0].Timestamp.After(at) {
 		t.Errorf("a whole line: %+v %v", es, err)
 	}
 	if s, err := c.Services(t.Context(), at.Add(-time.Hour)); err != nil || strings.Join(s, " ") != "huginn.service kernel sudo unheaded-akira unheaded-dashboard unheaded-kev-poller.service unheaded-wotan" {

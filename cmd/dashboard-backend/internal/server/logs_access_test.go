@@ -103,3 +103,31 @@ func TestTheLogStreamThroughTheWholeChain(t *testing.T) {
 		t.Errorf("the stream: %q", got)
 	}
 }
+
+// A stop does not wait for the live views: it ends them.
+func TestShutdownEndsTheLogStreams(t *testing.T) {
+	e := newBFFEnv(t, func(c *Config) { c.LogSource = oneLine{} })
+	op := e.login(t, "dev", "operator")
+	srv := httptest.NewServer(e.h)
+	defer srv.Close()
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/ws/logs", nil)
+	req.AddCookie(op)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	ended := make(chan struct{})
+	go func() { _, _ = io.Copy(io.Discard, resp.Body); close(ended) }()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := e.srv.Shutdown(ctx); err != nil {
+		t.Errorf("Shutdown: %v", err)
+	}
+	select {
+	case <-ended:
+	case <-time.After(3 * time.Second):
+		t.Error("a live view goes on after Shutdown")
+		_ = resp.Body.Close()
+	}
+}
