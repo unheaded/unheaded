@@ -51,7 +51,6 @@ import (
 	"time"
 
 	ciliumebpf "github.com/cilium/ebpf"
-	"github.com/cilium/ebpf/ringbuf"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 
@@ -690,9 +689,9 @@ func runUnifiedMode(ctx context.Context, healthSrv *transport.HealthServer, tran
 	}
 
 	// Latency probe: use direct cilium/ebpf loader for proper multi-kprobe support.
-	// The standard loader only attaches one kprobe; we need all 6 (3 enter + 3 exit).
+	// The standard loader only attaches one kprobe; we need every one of kprobeAttachments.
 	var directLatencyMap *ciliumebpf.Map
-	var latencyRingReader *ringbuf.Reader
+	var latencyLoader *LatencyKprobeLoader
 	latencyPerSec, err := latencyEventsPerSecFromEnv()
 	if err != nil {
 		log.Fatal().Err(err).Msg("latency events")
@@ -707,16 +706,7 @@ func runUnifiedMode(ctx context.Context, healthSrv *transport.HealthServer, tran
 			log.Error().Err(err).Str("path", progPath).Msg("failed to load latency kprobes via cilium/ebpf; latency_probe NOT loaded")
 		} else {
 			defer kl.Close()
-			directLatencyMap = lmap
-			// What each call measured, with its operation (latency_events.go).
-			if em := kl.EventsMap(); em == nil {
-				log.Error().Msg("the latency-probe object has no LATENCY_EVENTS ring: no latency reaches the dashboard")
-			} else if latencyRingReader, err = ringbuf.NewReader(em); err != nil {
-				log.Error().Err(err).Msg("cannot read the LATENCY_EVENTS ring: no latency reaches the dashboard")
-				latencyRingReader = nil
-			} else {
-				defer func() { _ = latencyRingReader.Close() }()
-			}
+			directLatencyMap, latencyLoader = lmap, kl
 			// The probe's own counters (LATENCY_STATS), read at scrape time.
 			if sm := kl.StatsMap(); sm == nil {
 				log.Warn().Msg("the latency-probe object has no LATENCY_STATS map; its counters are not exported")
@@ -726,7 +716,7 @@ func runUnifiedMode(ctx context.Context, healthSrv *transport.HealthServer, tran
 			programs[2].Loaded = true
 			// Already attached by LoadLatencyKprobes
 			programsLoaded.WithLabelValues("latency_probe").Set(1)
-			log.Info().Msg("latency_probe loaded via cilium/ebpf (all kprobes attached)")
+			log.Info().Int("attached", len(kl.links)).Int("of", len(kprobeAttachments)).Msg("latency_probe loaded via cilium/ebpf")
 		}
 	}
 
@@ -818,10 +808,12 @@ func runUnifiedMode(ctx context.Context, healthSrv *transport.HealthServer, tran
 	}
 
 	// Latency by operation, from the probe's ring.
-	if latencyRingReader != nil {
-		collector := newLatencyCollector(latencyPerSec, func(payload []byte) { publisher.PublishLatencyEvent(payload) })
-		go collector.run(ctx, latencyRingReader)
-		log.Info().Int("events_per_second", latencyPerSec).Dur("window", latencyWindow).Msg("latency events: reading the probe's ring")
+	if latencyLoader != nil {
+		if err := readLatencyEvents(ctx, latencyLoader, latencyPerSec, func(payload []byte) { publisher.PublishLatencyEvent(payload) }); err != nil {
+			log.Error().Err(err).Msg("no latency reaches the dashboard")
+		} else {
+			log.Info().Int("events_per_second", latencyPerSec).Dur("window", latencyWindow).Msg("latency events: reading the probe's ring")
+		}
 	}
 	// LATENCY_MAP is only counted (latency_sweep.go).
 	if directLatencyMap != nil {

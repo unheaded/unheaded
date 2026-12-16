@@ -61,6 +61,7 @@ trace_collector_latency_probe_events_total{stat="map_insert_failed"} 1
 trace_collector_latency_probe_events_total{stat="accept_enter"} 0
 trace_collector_latency_probe_events_total{stat="accept_exit"} 0
 trace_collector_latency_probe_events_total{stat="accept_skipped"} 0
+trace_collector_latency_probe_events_total{stat="inflight_failed"} 0
 `
 	if got != want {
 		t.Fatalf("exposition\n got:\n%s\nwant:\n%s", got, want)
@@ -106,7 +107,7 @@ func TestLatencyStatsCollector_ReadError(t *testing.T) {
 // The names are the probe's keys in order (ebpf/latency-probe/src).
 func TestLatencyStatNamesMatchTheProbe(t *testing.T) {
 	want := []string{"send_enter", "send_exit", "recv_enter", "recv_exit", "connect_enter", "connect_exit",
-		"events_sent", "events_dropped", "map_updates", "map_insert_failed", "accept_enter", "accept_exit", "accept_skipped"}
+		"events_sent", "events_dropped", "map_updates", "map_insert_failed", "accept_enter", "accept_exit", "accept_skipped", "inflight_failed"}
 	if len(latencyStatNames) != len(want) {
 		t.Fatalf("%d names, want %d", len(latencyStatNames), len(want))
 	}

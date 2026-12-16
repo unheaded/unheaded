@@ -214,9 +214,16 @@ func (s *Server) vmServiceRows(ctx context.Context) (map[string]*serviceRow, err
 	return rows, nil
 }
 
-// qLatencyDropped is the trace collector's measured calls past its cap a
-// second, by operation.
-const qLatencyDropped = `sum by (operation) (rate(unheaded_latency_events_dropped_total[1m]))`
+// What the trace collector and its probe say of the latency they send:
+// measured calls a second the collector did not add up, by operation; those
+// the probe could not hand over, of hosts whose collector reads them (one
+// from before ADR-162 reads none, and its probe drops nearly all); and
+// whether each operation is measured at all.
+const (
+	qLatencyDropped  = `sum by (operation) (rate(unheaded_latency_events_dropped_total[1m]))`
+	qLatencyLost     = `label_set(sum(rate(trace_collector_latency_probe_events_total{stat="events_dropped"}[1m]) and on (instance) count by (instance) (unheaded_latency_events_read_total)), "operation", "any")`
+	qLatencyMeasured = `max by (operation) (unheaded_latency_operation_measured)`
+)
 
 // vmLatencyPercentiles is /api/v1/latency without BPF: per service, the
 // HTTP request latency the middleware records, as one window in the shape

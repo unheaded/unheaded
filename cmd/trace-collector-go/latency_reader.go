@@ -61,8 +61,6 @@ func (lk *LatencyTraceKey) String() string {
 	return fmt.Sprintf("trace=%x pid=%d tid=%d", lk.TraceID, lk.PID, lk.TID)
 }
 
-// traceHalves returns the trace id as the high and low halves the dashboard's
-// LatencyEvent carries.
 // LatencyEntry mirrors the Rust LatencyEntry struct from latency-probe/src/common.rs.
 // It holds aggregated RTT statistics for one thread under one trace id.
 // Size: 8 + 8 + 8 + 8 + 8 = 40 bytes.

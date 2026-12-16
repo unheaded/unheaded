@@ -235,11 +235,15 @@ func BenchmarkSweepLatency65536(b *testing.B) {
 // BenchmarkLatencyEvent is one event added up: the cost of each measured call
 // on a busy host.
 func BenchmarkLatencyEvent(b *testing.B) {
-	c := newLatencyCollector(1<<30, func([]byte) {})
-	raw := rawLatencyEvent(1, 1000, 1500)
-	b.ReportAllocs()
-	for b.Loop() {
-		c.add(raw)
+	for name, perSec := range map[string]int{"counted": 1 << 30, "past the cap": 1} {
+		b.Run(name, func(b *testing.B) {
+			c := newLatencyCollector(perSec, func([]byte) {})
+			raw, now := rawLatencyEvent(1, 1000, 1500), time.Now()
+			b.ReportAllocs()
+			for b.Loop() {
+				c.add(raw, now)
+			}
+		})
 	}
 }
 

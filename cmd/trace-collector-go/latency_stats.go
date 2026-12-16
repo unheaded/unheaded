@@ -8,7 +8,8 @@
 // The probe counts what it does in a small hash map: kprobe entries and
 // exits, ring buffer events sent and dropped, LATENCY_MAP inserts taken and
 // refused. Nothing read it, so a full ring buffer and a full map were both
-// silent (FND-044). The map is read at scrape time, ten lookups.
+// silent (FND-044). The map is read at scrape time, one
+// lookup a counter.
 
 package main
 
@@ -40,7 +41,8 @@ var latencyStatNames = [...]string{
 	"map_insert_failed",
 	"accept_enter",
 	"accept_exit",
-	"accept_skipped", // it blocks, or took no connection
+	"accept_skipped",  // it blocks, or took no connection
+	"inflight_failed", // a start time the kernel did not take: the call is not measured
 }
 
 const latencyStatsMetric = "trace_collector_latency_probe_events_total"
@@ -72,7 +74,7 @@ func (c *latencyStatsCollector) Describe() *metrics.Desc {
 }
 
 // Write emits the sample lines only; the registry writes HELP and TYPE. All
-// ten are read first: on a read error none is written, because a page with
+// of them are read first: on a read error none is written, because a page with
 // some of them would show the rest as absent or zero.
 func (c *latencyStatsCollector) Write(w io.Writer) error {
 	var vals [len(latencyStatNames)]uint64

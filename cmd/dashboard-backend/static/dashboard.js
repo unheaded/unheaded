@@ -1265,7 +1265,6 @@
             if (card) card.style.borderLeft = '3px solid ' + latColor(opName, op.p99 || 0);
             drawBarChart(canvas, op);
             if (pEl) {
-                var dropped = (data.dropped_per_second || {})[opName] || 0;
                 var u = op.unit || 'ms';
                 var lowN = (op.sample_count || 0) < 30;
                 pEl.innerHTML =
@@ -1273,7 +1272,7 @@
                     '<span class="badge p90">P90: ' + (op.p90 || 0).toFixed(2) + u + '</span>' +
                     '<span class="badge p99">P99: ' + (op.p99 || 0).toFixed(2) + u + '</span>' +
                     '<span class="badge n' + (lowN ? ' dim' : '') + '">n=' + formatNumber(op.sample_count || 0) + '</span>' +
-                    (dropped > 0 ? '<span class="badge dim" title="past the collector\'s TRACE_LATENCY_EVENTS_PER_SEC">' + formatNumber(Math.ceil(dropped)) + '/s not counted</span>' : '');
+                    notCounted(opName, data).map(function(b) { return '<span class="badge dim" title="' + b[1] + '">' + b[0] + '</span>'; }).join('');
             }
         });
     }
@@ -1325,12 +1324,26 @@
         }
     }
 
-    // Why a panel is empty: no call of its kind just now, none yet, or no
-    // probe at all. Never an error: a quiet host accepts and connects little.
+    // Measured calls a second that are not in the numbers, as [text, why].
+    // What the probe lost has no operation: it stands at every one.
+    function notCounted(op, data) {
+        var out = [];
+        var dropped = (data.dropped_per_second || {})[op] || 0, lost = (data.lost_per_second || {}).any || 0;
+        if (dropped > 0) out.push([formatNumber(Math.ceil(dropped)) + '/s not counted', 'more than the trace collector adds up: TRACE_LATENCY_EVENTS_PER_SEC, or the groups of one window']);
+        if (lost > 0) out.push([formatNumber(Math.ceil(lost)) + '/s lost, of any operation', 'the probe could not hand them to the trace collector: its ring was full']);
+        return out;
+    }
+
+    // Why a panel is empty: the host cannot measure it, no call was measured
+    // just now or yet, or there is no probe at all. Not "there was none": the
+    // collector may be stopped, or past its cap. Never an error: a quiet host
+    // accepts and connects little.
     function noLatencyText(op, data) {
         if (data.source) return 'not measured: no eBPF events reach this dashboard';
+        if ((data.measured || {})[op] === 0) return op + ' is not measured on this host';
         var totals = (data.stats && data.stats.total_samples) || {};
-        return totals[op] > 0 ? 'no ' + op + ' in the last 60 s' : 'no ' + op + ' measured since the dashboard started';
+        return ['no ' + op + ' measured ' + (totals[op] > 0 ? 'in the last 60 s' : 'since the dashboard started')]
+            .concat(notCounted(op, data).map(function(b) { return b[0]; })).join('; ');
     }
 
     function drawEmpty(canvas) {

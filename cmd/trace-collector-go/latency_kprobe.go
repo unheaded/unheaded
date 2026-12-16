@@ -11,10 +11,12 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
 	ciliumebpf "github.com/cilium/ebpf"
+	"github.com/cilium/ebpf/btf"
 	"github.com/cilium/ebpf/link"
 
 	"github.com/rs/zerolog/log"
@@ -26,9 +28,37 @@ import (
 type LatencyKprobeLoader struct {
 	collection *ciliumebpf.Collection
 	links      []link.Link
+	attached   map[string]bool // by program name
 }
 
-// kprobeAttachment maps BPF program names to kernel function attach targets.
+// latencyPrograms are the two programs that measure an operation, in the
+// order of latencyOperations.
+var latencyPrograms = [len(latencyOperations)][2]string{
+	{"tcp_sendmsg_enter", "tcp_sendmsg_exit"},
+	{"tcp_recvmsg_enter", "tcp_recvmsg_exit"},
+	{"tcp_connect_enter", "tcp_connect_exit"},
+	{"tcp_accept_enter", "tcp_accept_exit"},
+}
+
+// measures says whether both programs of an operation are attached.
+func (l *LatencyKprobeLoader) measures(op int) bool {
+	return l.attached[latencyPrograms[op][0]] && l.attached[latencyPrograms[op][1]]
+}
+
+// kernelPassesAcceptFlags says whether inet_csk_accept gets its flags the way
+// the probe reads them, in a struct proto_accept_arg (Linux 6.10 and later).
+// Without it every accept would be skipped, and a page would show nothing
+// where it should say "not measured". A kernel without BTF is not judged.
+func kernelPassesAcceptFlags() bool {
+	spec, err := btf.LoadKernelSpec()
+	if err != nil {
+		return true
+	}
+	var arg *btf.Struct
+	return !errors.Is(spec.TypeByName("proto_accept_arg", &arg), btf.ErrNotFound)
+}
+
+// kprobeAttachments maps BPF program names to kernel function attach targets.
 var kprobeAttachments = []struct {
 	progName   string
 	kernelFunc string
@@ -45,7 +75,7 @@ var kprobeAttachments = []struct {
 }
 
 // LoadLatencyKprobes loads the latency-probe ELF and attaches all kprobe functions.
-// Returns the LATENCY_MAP for reading by LatencyReader.
+// Returns the LATENCY_MAP, whose entries are counted (latency_sweep.go).
 // allowUntrusted is --allow-untrusted-ebpf-obj-dir, as for the native loader.
 func LoadLatencyKprobes(elfPath string, allowUntrusted bool) (*LatencyKprobeLoader, *ciliumebpf.Map, error) {
 	if !allowUntrusted {
@@ -87,11 +117,17 @@ func LoadLatencyKprobes(elfPath string, allowUntrusted bool) (*LatencyKprobeLoad
 
 	loader := &LatencyKprobeLoader{
 		collection: coll,
+		attached:   map[string]bool{},
 	}
+	acceptFlags := kernelPassesAcceptFlags()
 
 	// Attach each kprobe/kretprobe function
 	attached := 0
 	for _, ka := range kprobeAttachments {
+		if ka.kernelFunc == "inet_csk_accept" && !acceptFlags {
+			log.Warn().Str("prog", ka.progName).Msg("this kernel is older than 6.10: accept is not measured")
+			continue
+		}
 		prog, ok := coll.Programs[ka.progName]
 		if !ok {
 			log.Warn().Str("prog", ka.progName).Msg("program not found in collection, skipping")
@@ -114,6 +150,7 @@ func LoadLatencyKprobes(elfPath string, allowUntrusted bool) (*LatencyKprobeLoad
 		}
 
 		loader.links = append(loader.links, l)
+		loader.attached[ka.progName] = true
 		attached++
 
 		attachType := "kprobe"

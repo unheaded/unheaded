@@ -19,7 +19,7 @@ Copyright (c) 2026 Stevie Bellis.
 |---|---|---|
 | L1 | read `LATENCY_EVENTS`; the map stays for its counters | the operation is already sent; no frozen layout changes |
 | L2 | accept: enter to exit of `inet_csk_accept`, non-blocking calls only | a blocking call times the wait for a client |
-| L3 | `TRACE_LATENCY_EVENTS_PER_SEC`, default 10,000 | a send-heavy host cannot flood the collector |
+| L3 | `TRACE_LATENCY_EVENTS_PER_SEC`, default 10,000, for each operation (changed in review: one budget for all let a flood of sends hide every connect) | a send-heavy host cannot flood Wotan and the dashboard |
 
 ## LEGEND
 
@@ -144,7 +144,7 @@ S=/home/govan/.local/state/unheaded/latency-ops
 ## APPENDIX A: EMERGENCY PROCEDURES
 
 - **A1. The collector does not start with the new object.** Restore the `.before` binary and ELF, restart, `[STUCK]`. The verifier's message is in the journal.
-- **A2. The ring reader takes too much CPU.** Lower `TRACE_LATENCY_EVENTS_PER_SEC`, restart; the drop counter rises instead.
+- **A2. The ring reader takes too much CPU.** Lowering `TRACE_LATENCY_EVENTS_PER_SEC` helps a little (2 ns an event past it, 40 ns under it); the read itself stays. If that is too much, start the collector with `--enable-latency-probe=false` (check the flag with `--help`): the panels then say that nothing is measured.
 
 ## APPENDIX B: VERIFICATION BLOCKS
 

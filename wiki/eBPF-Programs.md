@@ -106,9 +106,11 @@ Other services' traffic to Wotan is still traced: it is real Kingdom traffic.
 
 ## Latency by operation
 
-`trace-collector-go` reads `LATENCY_EVENTS` as fast as the probe fills it, adds the events up for 2 s by (operation, process, trace ID) and publishes one message a group on `traces.latency`: the latest, the lowest and the highest latency and the number of calls. A busy host costs a few messages and not thousands.
+`trace-collector-go` reads `LATENCY_EVENTS` as fast as the probe fills it, adds the events up for 2 s by (operation, process, trace ID) and publishes one message a group on `traces.latency`: how many calls took about how long (8 lengths of time for each power of two, at most 1/16 off), and the latest, the lowest and the highest latency exactly. A busy host costs a few messages and not thousands, and the dashboard's percentiles are over calls, not over messages. Publishing does not hold up the reading: while a window is still on its way out, the next one goes on.
 
-Past `TRACE_LATENCY_EVENTS_PER_SEC` events (default 10,000) the rest of that second is read, counted and not added up, so that a host that does nothing but send cannot take a core. A window holds at most 8,192 groups.
+`TRACE_LATENCY_EVENTS_PER_SEC` (default 10,000) is how many events of **each** operation are added up in a second: a flood of sends does not hide the one slow connect. The rest is read and counted. The cap bounds memory and messages more than CPU: an event past it costs about 2 ns, one that is added up about 40 ns, beside the read from the ring that both need. A window holds at most 8,192 groups and 65,536 lengths of time.
+
+The dashboard says beside the numbers what is not in them: calls past the cap (`/s not counted`), calls the probe could not hand over (`/s lost`; the ring does not say of which operation), and an operation that is not measured on the host. Accept needs Linux 6.10: before it the kernel passes the flags in another way, and the collector does not attach the two programs.
 
 ## The latency sweep
 
@@ -125,12 +127,13 @@ Series on the collector's `/metrics`:
 | Series | Reads as |
 |---|---|
 | `unheaded_latency_events_read_total{operation}` | measured calls read from the ring |
-| `unheaded_latency_events_dropped_total{operation}` | read and not used: past the number a second, or past the groups of one window |
+| `unheaded_latency_events_dropped_total{operation}` | read and not used: past the number a second, or past what one window holds |
+| `unheaded_latency_operation_measured{operation}` | 1 while the probe measures the operation, 0 when its programs are missing, not attached, or the kernel is too old for accept |
 | `unheaded_latency_events_refused_total{reason}` | records that are no event: `size` (the object and the binary are from different builds) or `operation` |
 | `trace_collector_latency_sweep_seconds` | histogram, the time one complete sweep took |
 | `trace_collector_latency_map_entries` | entries in the map at the last complete sweep; 65,536 is full, which is normal for an LRU after some days |
 | `trace_collector_latency_decode_errors_total` | entries whose key or value was not the size the binary reads; anything but 0 means the object and the binary are from different builds |
-| `trace_collector_latency_probe_events_total{stat}` | the probe's own counters (`LATENCY_STATS`), read at scrape time: `send_enter`, `send_exit`, `recv_enter`, `recv_exit`, `connect_enter`, `connect_exit`, `events_sent`, `events_dropped`, `map_updates`, `map_insert_failed`, `accept_enter`, `accept_exit`, `accept_skipped` (a call that blocks, or took no connection: the time of the first is the wait for a client, not a latency) |
+| `trace_collector_latency_probe_events_total{stat}` | the probe's own counters (`LATENCY_STATS`), read at scrape time: `send_enter`, `send_exit`, `recv_enter`, `recv_exit`, `connect_enter`, `connect_exit`, `events_sent`, `events_dropped`, `map_updates`, `map_insert_failed`, `accept_enter`, `accept_exit`, `accept_skipped` (a call that blocks, or took no connection: the time of the first is the wait for a client, not a latency), `inflight_failed` (a start time the kernel did not take: that call is not measured) |
 | `trace_collector_latency_stats_read_errors_total` | scrapes that could not read `LATENCY_STATS` (the family is left out of that scrape) |
 | `latency_reader_errors_total{operation="sweep"}` | sweeps that did not finish; the next one starts over |
 | `trace_collector_flow_map_entries` | entries in flow_tracker's `FLOWS` map at the last complete read (same batched pass, every second; an LRU of 65,536) |

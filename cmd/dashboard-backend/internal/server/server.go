@@ -2269,10 +2269,12 @@ func (s *Server) handleLatency(w http.ResponseWriter, r *http.Request) {
 		"combined":    combined,
 		"stats":       stats,
 	}
-	// What the collector read and did not add up: the numbers beside it are
-	// of a part then. Without VictoriaMetrics the page does not say.
-	if dropped, err := s.vmBy(r.Context(), qLatencyDropped, "operation"); err == nil {
-		out["dropped_per_second"] = dropped
+	// What is missing from the numbers, or cannot be in them. Without
+	// VictoriaMetrics the page does not say.
+	for key, promql := range map[string]string{"dropped_per_second": qLatencyDropped, "lost_per_second": qLatencyLost, "measured": qLatencyMeasured} {
+		if v, err := s.vmBy(r.Context(), promql, "operation"); err == nil {
+			out[key] = v
+		}
 	}
 	httputil.WriteJSON(w, http.StatusOK, out)
 }

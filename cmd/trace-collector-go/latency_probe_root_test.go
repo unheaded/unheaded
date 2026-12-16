@@ -6,6 +6,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -17,26 +18,84 @@ import (
 	"github.com/cilium/ebpf/ringbuf"
 )
 
-// The probe in the kernel, on this process's own connections: each operation
-// measured under its own name, an accept that does not block among them, and
-// one that blocks not measured. Needs root, a built object, and attaches
-// kprobes for as long as it runs:
-//
-//	go test -c -o /tmp/tc.test ./cmd/trace-collector-go &&
-//	sudo LATENCY_PROBE_OBJ=<latency-probe> /tmp/tc.test -test.run TestLatencyProbeMeasures -test.v
-func TestLatencyProbeMeasures(t *testing.T) {
+func loadLatencyProbe(t *testing.T) *LatencyKprobeLoader {
+	t.Helper()
+	if os.Geteuid() != 0 {
+		t.Skip("needs root (CAP_BPF)")
+	}
 	obj := os.Getenv("LATENCY_PROBE_OBJ")
-	if os.Geteuid() != 0 || obj == "" {
-		t.Skip("needs root and LATENCY_PROBE_OBJ")
+	if obj == "" {
+		t.Skip("latency-probe not built: LATENCY_PROBE_OBJ is unset")
 	}
 	kl, _, err := LoadLatencyKprobes(obj, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer kl.Close()
+	t.Cleanup(kl.Close)
 	if len(kl.links) != len(kprobeAttachments) {
 		t.Fatalf("%d of %d programs attached", len(kl.links), len(kprobeAttachments))
 	}
+	return kl
+}
+
+// What main starts: from the kernel's ring to a published message, for an
+// operation each.
+func TestLatencyProbeReachesThePublisher(t *testing.T) {
+	kl := loadLatencyProbe(t)
+	got := make(chan publishedLatency, 1024)
+	if err := readLatencyEvents(t.Context(), kl, 10000, func(b []byte) {
+		var p publishedLatency
+		if err := json.Unmarshal(b, &p); err != nil {
+			t.Error(err)
+		}
+		if p.PID == uint32(os.Getpid()) {
+			got <- p
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range latencyOperations {
+		if v := latencyMeasured.WithLabelValues(name).Value(); v != 1 {
+			t.Errorf("%s measured: %v", name, v)
+		}
+	}
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	go func() {
+		if c, err := ln.Accept(); err == nil {
+			_, _ = c.Write([]byte("ping"))
+			_ = c.Close()
+		}
+	}()
+	c, err := net.Dial("tcp4", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.ReadFull(c, make([]byte, 4))
+	_ = c.Close()
+	want := map[string]bool{"tcp_send": true, "tcp_recv": true, "tcp_connect": true, "tcp_accept": true}
+	for deadline := time.After(4 * latencyWindow); len(want) > 0; {
+		select {
+		case p := <-got:
+			if p.Samples == 0 || len(p.Buckets) == 0 || p.Lowest == 0 || p.Most < p.Lowest {
+				t.Errorf("%+v", p)
+			}
+			delete(want, p.Operation)
+		case <-deadline:
+			t.Fatalf("nothing published of %v", want)
+		}
+	}
+}
+
+// The probe in the kernel, on this process's own connections: each operation
+// measured under its own name, an accept that does not block among them, and
+// one that blocks not measured. Needs root and a built object, and attaches
+// kprobes for as long as it runs; scripts/test-go-root.sh runs it.
+func TestLatencyProbeMeasures(t *testing.T) {
+	kl := loadLatencyProbe(t)
 	ring, err := ringbuf.NewReader(kl.EventsMap())
 	if err != nil {
 		t.Fatal(err)
@@ -63,7 +122,7 @@ func TestLatencyProbeMeasures(t *testing.T) {
 			}
 			if e.PID == pid {
 				name := latencyOperations[e.Operation]
-				out[name] = append(out[name], time.Duration(e.LatencyNS))
+				out[name] = append(out[name], time.Duration(e.LatencyNs))
 			}
 		}
 	}
@@ -167,5 +226,8 @@ func TestLatencyProbeMeasures(t *testing.T) {
 	}
 	if now, _, err := stats.stat(12); err != nil || now <= skipped {
 		t.Errorf("accept_skipped %d -> %d, %v", skipped, now, err)
+	}
+	if n, _, err := stats.stat(13); err != nil || n != 0 {
+		t.Errorf("inflight_failed %d, %v", n, err)
 	}
 }
