@@ -5,6 +5,8 @@
 const h = require('./harness.cjs');
 let W = 1500; const H = 500;
 let drawn = [], texts = [], lines = [], font = '', resized = () => {};
+// The final picture at once: no glide (flow_glide.cjs has it).
+window.matchMedia = q => ({ matches: /reduce/.test(q), addEventListener() {} });
 window.addEventListener = (ev, fn) => { if (ev === 'resize') resized = fn; };
 const canvas = document.getElementById('flow-canvas');
 canvas.parentElement = { get clientWidth() { return W; }, clientHeight: H };
@@ -19,8 +21,10 @@ let hosts = [];
 let answer = { source: 'ebpf', stats: {}, active_flows: [], names: {}, port_names: {} };
 h.run({
   routes: { '/api/v1/flows': () => answer, '/api/v1/hosts': () => ({ hosts }) },
-  steps: async ({ check, settle, intervals, clickTab }) => {
+  steps: async ({ check, settle, intervals, clickTab, advance }) => {
+    // A new picture each time: the nodes of the last one have stopped lingering.
     const draw = async (flows, names, ports) => {
+      advance(31000);
       answer = { source: 'ebpf', stats: {}, active_flows: flows, names: names || {}, port_names: ports || {} };
       for (const fn of intervals.refreshFlows) fn();
       await settle();
@@ -204,7 +208,8 @@ h.run({
     W = 1500; resized(); await draw(stack.map((_n, i) => flow(ip(i), ip((i + 1) % stack.length), 80)), all);
     check('with room a name is whole', texts.some(t => t.text === 'unheaded-logstore-writer' || t.text === 'logstore-writer'), true);
     const spot = drawn[0]; canvas.onmousemove({ offsetX: spot.x, offsetY: spot.y });
-    check('under the pointer it is whole', /^unheaded-[a-z-]+ \(container\), 172\.28\.1\.\d+$/.test(canvas.title), true);
+    check('under the pointer it is whole, with its address', ['unheaded-', '172.28.1.'].every(p => texts.some(t => t.text.startsWith(p) && t.x > spot.x)), true);
+    check('and the browser\'s slow tooltip is not used', canvas.title, '');
     canvas.onmousemove({ offsetX: 1, offsetY: 1 });
     check('and beside it nothing', canvas.title, '');
     const widest = Math.max(...drawn.map(d => d.x)); W = 900; resized();

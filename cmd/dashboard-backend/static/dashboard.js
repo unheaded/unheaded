@@ -69,6 +69,8 @@
         events: [],
         flows: [],
         flowNodes: [],
+        flowsShown: [],     // the flows the graph and the table show: state.flows, unless paused
+        flowSeen: {},       // address -> {at, node}: when it last had a connection
         flowNames: {},      // address -> {name, kind, source}, from /api/v1/flows
         flowPortNames: {},  // port -> name
         flowSource: 'unknown',
@@ -534,10 +536,12 @@
         setText(el.activeFlowsCount, flows.length);
         setText(el.flowBytesSec, formatBytes(stats.bytes_per_sec || 0));
         setText(el.flowPktsSec, formatNumber(stats.packets_per_sec || 0));
+        if (state.flowPaused) return; // the counters above stay live
         buildFlowNodes(flows);
+        state.flowsShown = flows;
         if (state.activePage === 'flows') {
             renderFlowGraph();
-            renderFlowTable(flows);
+            renderFlowTable();
         }
     }
 
@@ -554,8 +558,9 @@
             if (el[k]) el[k].title = state.flowError;
         });
         buildFlowNodes([]);
+        state.flowsShown = [];
         updateGauges();
-        if (state.activePage === 'flows') { renderFlowGraph(); renderFlowTable([]); }
+        if (state.activePage === 'flows') { renderFlowGraph(); renderFlowTable(); }
     }
 
     function updateLatencyData(data) {
@@ -993,7 +998,7 @@
         var node = function(ip) {
             if (!nodeMap[ip]) {
                 var n = endpointName(ip);
-                nodeMap[ip] = { id: ip, label: n.kind === 'unknown' ? ip : n.name, kind: n.kind, conns: 0, bytes: 0, established: false };
+                nodeMap[ip] = { id: ip, label: n.kind === 'unknown' ? ip : n.name, kind: n.kind, source: n.source, conns: 0, bytes: 0, established: false };
             }
             return nodeMap[ip];
         };
@@ -1007,6 +1012,17 @@
                 if (f.state === 'established') n.established = true;
             });
         });
+        // A node whose connections ended stays, faint, for FLOW_LINGER_MS: a
+        // connection that comes and goes every few seconds does not move the
+        // rest of the picture each time. It keeps the name it had.
+        var now = Date.now(), seen = state.flowSeen;
+        Object.keys(nodeMap).forEach(function(ip) { seen[ip] = { at: now, node: nodeMap[ip] }; });
+        Object.keys(seen).forEach(function(ip) {
+            if (nodeMap[ip]) return;
+            if (now - seen[ip].at > FLOW_LINGER_MS) { delete seen[ip]; return; }
+            var was = seen[ip].node;
+            nodeMap[ip] = { id: ip, label: was.label, kind: was.kind, source: was.source, conns: 0, bytes: 0, established: false, idle: true };
+        });
         // Of the addresses no source names, the graph draws those with the most
         // bytes: a scan brings hundreds, and they would leave no room for a name.
         var all = Object.values(nodeMap), nameless = all.filter(function(n) { return n.kind === 'unknown'; });
@@ -1015,7 +1031,7 @@
         state.flowNodes = all.filter(function(n) { return left.indexOf(n) < 0; });
         state.flowNodesLeft = left.length;
     }
-    var MAX_NAMELESS = 24;
+    var MAX_NAMELESS = 24, FLOW_LINGER_MS = 30000;
 
     // Where each node goes: hosts on the left, everything unnamed in the
     // middle, containers and services on the right; each side sorted by name
@@ -1171,41 +1187,53 @@
     }
 
     // The node under the pointer, whole: a label may be short.
+    // The node under a point of the picture on screen, or null.
     function flowNodeAt(x, y) {
-        var layout = state.flowLayout;
-        if (!layout) return '';
-        var hit = state.flowNodes.filter(function(n) {
-            var p = layout.pos[n.id];
-            return p && Math.hypot(p.x - x, p.y - y) <= layout.radius + 6;
-        })[0];
-        return !hit ? '' : hit.label === hit.id ? hit.id : hit.label + ' (' + hit.kind + '), ' + hit.id;
+        var shown = state.flowShown;
+        if (!shown || shown.empty) return null;
+        return shown.nodes.filter(function(n) {
+            return !n.leaving && Math.hypot(n.x - x, n.y - y) <= n.r + 6;
+        })[0] || null;
     }
 
+    // The canvas holds the screen's pixels, not the page's: on a screen with
+    // two to a page pixel, names and lines are as sharp as the page's text.
+    // Everything is drawn in page pixels (state.flowSize).
     function resizeFlowCanvas() {
-        if (!el.flowCanvas) return;
-        el.flowCanvas.onmousemove = function(e) { el.flowCanvas.title = flowNodeAt(e.offsetX, e.offsetY); };
-        var wrapper = el.flowCanvas.parentElement;
-        el.flowCanvas.width = wrapper.clientWidth;
-        el.flowCanvas.height = wrapper.clientHeight || 600;
+        var canvas = el.flowCanvas;
+        if (!canvas) return;
+        var wrapper = canvas.parentElement, dpr = window.devicePixelRatio || 1;
+        var w = (wrapper && wrapper.clientWidth) || 1200, h = (wrapper && wrapper.clientHeight) || 600;
+        canvas.style.width = w + 'px';
+        canvas.style.height = h + 'px';
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+        state.flowSize = { w: w, h: h, dpr: dpr };
+        canvas.title = '';
+        canvas.onmousemove = function(e) {
+            var n = flowNodeAt(e.offsetX, e.offsetY), id = n ? n.id : null;
+            canvas.style.cursor = n ? 'pointer' : '';
+            if (id !== state.flowHover) { state.flowHover = id; repaintFlows(); }
+        };
+        canvas.onmouseleave = function() {
+            if (state.flowHover) { state.flowHover = null; repaintFlows(); }
+        };
+        canvas.onclick = function(e) {
+            var n = flowNodeAt(e.offsetX, e.offsetY);
+            pinFlowNode(n && n.id !== state.flowPin ? n.id : null);
+        };
+        state.flowShown = null; // a new size is drawn at once, without a glide
         renderFlowGraph();
     }
 
-    function renderFlowGraph() {
-        var canvas = el.flowCanvas;
-        if (!canvas) return;
-        var ctx = canvas.getContext('2d');
-        var W = canvas.width, H = canvas.height;
-        ctx.clearRect(0, 0, W, H);
-
+    // What the graph shows, worked out once a refresh: where each node and
+    // edge is and what is written where. Painting it (paintFlowScene) and
+    // gliding to it (glideFlows) work out nothing.
+    function flowScene(W, H) {
         var nodes = state.flowNodes;
-        var flows = state.flows;
+        var flows = state.flowsShown || [];
         if (nodes.length === 0) {
-            ctx.fillStyle = '#6c757d'; ctx.font = '14px monospace';
-            ctx.textAlign = 'center';
-            ctx.fillText(state.flowError || 'Waiting for eBPF flow data...', W / 2, H / 2);
-            ctx.font = '11px monospace'; ctx.fillStyle = '#555';
-            ctx.fillText('trace-collector -> wotan -> dashboard-backend', W / 2, H / 2 + 24);
-            return;
+            return { empty: state.flowError || 'Waiting for eBPF flow data...', nodes: [], edges: [] };
         }
 
         // Aggregate edges by host-pair + destination port
@@ -1226,7 +1254,6 @@
 
         var layout = layoutFlowNodes(nodes, W, H);
         var pos = layout.pos, nodeR = layout.radius, prefix = sharedPrefix(nodes);
-        state.flowLayout = layout;
 
         // Draw the edges with the most bytes. Those that were there before are
         // routed first and in the same order, so that no line moves because
@@ -1235,51 +1262,16 @@
         var rank = function(e) { var i = before.indexOf(e.key); return i < 0 ? before.length : i; };
         shown.sort(function(a, b) { return rank(a) - rank(b) || (a.key < b.key ? -1 : 1); });
         state.flowRouted = shown.map(function(e) { return e.key; });
-        var paths = routeEdges(layout, shown), labels = []; // what is drawn already: the nodes and their two lines first
+        var paths = routeEdges(layout, shown), labels = []; // what is written already: the nodes and their two lines first
         nodes.forEach(function(n) {
             var p = pos[n.id], half = Math.min(p.w / 2, Math.max(n.label.length * 3.6, 90));
             labels.push({ x: p.x, y: p.y, half: nodeR + 3, high: nodeR + 8 }, { x: p.x, y: p.y + nodeR + 12, half: half, high: 11 }, { x: p.x, y: p.y + nodeR + 24, half: half, high: 11 });
         });
-        shown.forEach(function(e, nth) {
-
+        var sceneEdges = shown.map(function(e, nth) {
             // Dominant state
             var domState = '', domCount = 0;
             for (var s in e.states) { if (e.states[s] > domCount) { domState = s; domCount = e.states[s]; } }
-            var color = stateColor(domState);
-            var isActive = domState === 'established' || domState === 'syn_sent' || domState === 'syn_recv';
-
-            // Edge width by bytes (1 - 4px)
-            var thick = 1 + 3 * (e.bytes / maxEdgeBytes);
-
-            var path = paths[nth], last = path[path.length - 1], turn = path[path.length - 2];
-            var x2 = last.x, y2 = last.y;
-
-            // Draw line
-            ctx.save();
-            ctx.beginPath(); ctx.moveTo(path[0].x, path[0].y);
-            path.slice(1).forEach(function(p) { ctx.lineTo(p.x, p.y); });
-            ctx.strokeStyle = color;
-            ctx.lineWidth = thick;
-            ctx.lineJoin = 'round';
-            ctx.globalAlpha = isActive ? 0.9 : 0.45;
-            if (isActive) ctx.setLineDash([8, 4]);
-            ctx.stroke();
-            ctx.restore();
-
-            // Arrow
-            var aLen = 8;
-            var alen = Math.hypot(x2 - turn.x, y2 - turn.y) || 1;
-            var ax = (x2 - turn.x) / alen, ay = (y2 - turn.y) / alen, nx = -ay, ny = ax;
-            ctx.save();
-            ctx.beginPath();
-            ctx.moveTo(x2, y2);
-            ctx.lineTo(x2 - aLen * ax + aLen * 0.4 * nx, y2 - aLen * ay + aLen * 0.4 * ny);
-            ctx.lineTo(x2 - aLen * ax - aLen * 0.4 * nx, y2 - aLen * ay - aLen * 0.4 * ny);
-            ctx.closePath();
-            ctx.fillStyle = color;
-            ctx.globalAlpha = isActive ? 0.9 : 0.5;
-            ctx.fill();
-            ctx.restore();
+            var path = paths[nth];
 
             // Its label goes to its longest stretch, or to the next one, where
             // nothing else is written: in the middle, or beside it. With no
@@ -1294,56 +1286,273 @@
             }, []).filter(function(s) {
                 return s.x - half > 0 && s.x + half < W && s.y > 8 &&
                     labels.every(function(l) { return Math.abs(l.x - s.x) > l.half + half || Math.abs(l.y - s.y) > l.high; });
-            })[0];
-            if (!spot) return;
-            labels.push({ x: spot.x, y: spot.y, half: half, high: 11 });
+            })[0] || null;
+            if (spot) labels.push({ x: spot.x, y: spot.y, half: half, high: 11 });
+            return {
+                key: e.key, src: e.src, dst: e.dst, path: path, color: stateColor(domState),
+                active: domState === 'established' || domState === 'syn_sent' || domState === 'syn_recv',
+                thick: 1 + 3 * (e.bytes / maxEdgeBytes), text: text, spot: spot, alpha: 1, textAlpha: 1
+            };
+        });
+        var sceneNodes = nodes.map(function(n) {
+            var p = pos[n.id], small = nodeR < 14;
+            return {
+                id: n.id, label: n.label, kind: n.kind, source: n.source || '', conns: n.conns, bytes: n.bytes,
+                established: n.established, idle: !!n.idle, x: p.x, y: p.y, r: nodeR, w: p.w, small: small,
+                name: nodeLabel(n, p.w, small ? 9 : 12, prefix),
+                sub: small ? '' : fitText((n.label === n.id ? '' : n.id + ' | ') + (n.idle ? 'no connection now' : n.conns + ' flows | ' + formatBytes(n.bytes)), p.w, 9),
+                alpha: n.idle ? 0.45 : 1
+            };
+        });
+        return {
+            nodes: sceneNodes, edges: sceneEdges,
+            footer: 'source: ' + state.flowSource + ' | ' + flows.length + ' active flows' +
+                (state.flowNodesLeft ? ' | ' + state.flowNodesLeft + ' more addresses without a name are not drawn' : '') +
+                (state.flowPaused ? ' | paused at ' + state.flowPausedAt : '')
+        };
+    }
+
+    // A new picture glides from the one on screen (FLOW_GLIDE_MS): a node that
+    // stays moves to its new place, one that comes or goes fades, and so does
+    // an edge that takes another way. With reduced motion asked for, or for
+    // the first picture and a new size, it is drawn at once.
+    var FLOW_GLIDE_MS = 300;
+    function renderFlowGraph() {
+        if (!el.flowCanvas) return;
+        if (!state.flowSize) { resizeFlowCanvas(); return; }
+        var target = flowScene(state.flowSize.w, state.flowSize.h), from = state.flowShown;
+        var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        state.flowTarget = target;
+        if (!from || still || from.empty || target.empty) {
+            state.flowFrom = null;
+            showFlowFrame(target);
+            return;
+        }
+        state.flowFrom = from;
+        state.flowGlideStart = null;
+        if (!state.flowGliding) { state.flowGliding = true; window.requestAnimationFrame(glideFlows); }
+    }
+    function glideFlows(ts) {
+        if (!state.flowFrom || state.activePage !== 'flows') { state.flowGliding = false; return; }
+        if (state.flowGlideStart == null) state.flowGlideStart = ts;
+        var p = Math.min(1, Math.max(0, (ts - state.flowGlideStart) / FLOW_GLIDE_MS));
+        if (p < 1) {
+            showFlowFrame(blendScenes(state.flowFrom, state.flowTarget, p * p * (3 - 2 * p)));
+            window.requestAnimationFrame(glideFlows);
+        } else {
+            state.flowFrom = null;
+            state.flowGliding = false;
+            showFlowFrame(state.flowTarget);
+        }
+    }
+    function showFlowFrame(scene) {
+        state.flowShown = scene;
+        paintFlowScene(scene);
+    }
+    // A hover or a click changes only the light: the picture is painted again
+    // as it is. While it glides, the next frame does it.
+    function repaintFlows() {
+        if (state.flowShown && !state.flowGliding) paintFlowScene(state.flowShown);
+    }
+
+    // The picture p of the way from a to b (0 <= p <= 1). What is leaving in
+    // a keeps leaving; a key of b that a has (not leaving) is the same thing.
+    function blendScenes(a, b, p) {
+        var mix = function(u, v) { return u + (v - u) * p; };
+        var was = function(list, id) {
+            var at = Object.create(null);
+            list.forEach(function(x) { if (!x.leaving) at[x[id]] = x; });
+            return at;
+        };
+        var going = function(x) { return Object.assign({}, x, { alpha: x.alpha * (1 - p), textAlpha: (x.textAlpha || 0) * Math.max(0, 1 - p / 0.4), leaving: true }); };
+        var nodesA = was(a.nodes, 'id'), nodesB = was(b.nodes, 'id'), edgesA = was(a.edges, 'key'), edgesB = was(b.edges, 'key');
+        var nodes = [], edges = [];
+        a.nodes.forEach(function(n) { if (n.leaving || !nodesB[n.id]) nodes.push(going(n)); });
+        b.nodes.forEach(function(n) {
+            var o = nodesA[n.id];
+            nodes.push(o ? Object.assign({}, n, { x: mix(o.x, n.x), y: mix(o.y, n.y), r: mix(o.r, n.r), alpha: mix(o.alpha, n.alpha) })
+                : Object.assign({}, n, { alpha: n.alpha * p }));
+        });
+        a.edges.forEach(function(e) {
+            var t = !e.leaving && edgesB[e.key];
+            if (!t || t.path.length !== e.path.length) edges.push(going(e));
+        });
+        // The edge's label comes when it is nearly there.
+        var late = Math.max(0, (p - 0.6) / 0.4);
+        b.edges.forEach(function(e) {
+            var o = edgesA[e.key];
+            if (o && o.path.length === e.path.length) {
+                edges.push(Object.assign({}, e, {
+                    path: e.path.map(function(q, i) { return { x: mix(o.path[i].x, q.x), y: mix(o.path[i].y, q.y) }; }),
+                    thick: mix(o.thick, e.thick), alpha: mix(o.alpha, e.alpha), textAlpha: late
+                }));
+            } else {
+                edges.push(Object.assign({}, e, { alpha: e.alpha * p, textAlpha: late }));
+            }
+        });
+        return {
+            nodes: nodes.filter(function(n) { return n.alpha > 0.01; }),
+            edges: edges.filter(function(e) { return e.alpha > 0.01; }),
+            footer: b.footer
+        };
+    }
+
+    // Which nodes and edges stay lit while one node is hovered or chosen: it,
+    // its edges and the nodes at their other ends.
+    function flowLight(scene, id) {
+        if (!id) return null;
+        var lit = { nodes: Object.create(null), edges: Object.create(null) };
+        lit.nodes[id] = true;
+        scene.edges.forEach(function(e) {
+            if (e.src === id || e.dst === id) { lit.edges[e.key] = true; lit.nodes[e.src] = lit.nodes[e.dst] = true; }
+        });
+        return lit;
+    }
+
+    function paintFlowScene(scene) {
+        var canvas = el.flowCanvas, size = state.flowSize;
+        if (!canvas || !size) return;
+        var ctx = canvas.getContext('2d'), W = size.w, H = size.h;
+        ctx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
+        ctx.clearRect(0, 0, W, H);
+        if (scene.empty) {
+            ctx.fillStyle = '#6c757d'; ctx.font = '14px monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText(scene.empty, W / 2, H / 2);
+            ctx.font = '11px monospace'; ctx.fillStyle = '#555';
+            ctx.fillText('trace-collector -> wotan -> dashboard-backend', W / 2, H / 2 + 24);
+            return;
+        }
+        var lit = flowLight(scene, state.flowHover || state.flowPin);
+        var dim = function(on) { return lit && !on ? 0.12 : 1; };
+
+        scene.edges.forEach(function(e) {
+            var a = e.alpha * dim(lit && lit.edges[e.key]), path = e.path;
+            if (a <= 0.01) return;
+            var last = path[path.length - 1], turn = path[path.length - 2];
+            var x2 = last.x, y2 = last.y;
+
+            // Draw line
+            ctx.save();
+            ctx.beginPath(); ctx.moveTo(path[0].x, path[0].y);
+            path.slice(1).forEach(function(p) { ctx.lineTo(p.x, p.y); });
+            ctx.strokeStyle = e.color;
+            ctx.lineWidth = e.thick;
+            ctx.lineJoin = 'round';
+            ctx.globalAlpha = (e.active ? 0.9 : 0.45) * a;
+            if (e.active) ctx.setLineDash([8, 4]);
+            ctx.stroke();
+            ctx.restore();
+
+            // Arrow
+            var aLen = 8;
+            var alen = Math.hypot(x2 - turn.x, y2 - turn.y) || 1;
+            var ax = (x2 - turn.x) / alen, ay = (y2 - turn.y) / alen, nx = -ay, ny = ax;
+            ctx.save();
+            ctx.beginPath();
+            ctx.moveTo(x2, y2);
+            ctx.lineTo(x2 - aLen * ax + aLen * 0.4 * nx, y2 - aLen * ay + aLen * 0.4 * ny);
+            ctx.lineTo(x2 - aLen * ax - aLen * 0.4 * nx, y2 - aLen * ay - aLen * 0.4 * ny);
+            ctx.closePath();
+            ctx.fillStyle = e.color;
+            ctx.globalAlpha = (e.active ? 0.9 : 0.5) * a;
+            ctx.fill();
+            ctx.restore();
+
+            if (!e.spot || e.textAlpha * a <= 0.01) return;
             ctx.save();
             ctx.font = '10px monospace';
             ctx.textAlign = 'center';
             ctx.fillStyle = '#999';
-            ctx.fillText(text, spot.x, spot.y);
+            ctx.globalAlpha = e.textAlpha * a;
+            ctx.fillText(e.text, e.spot.x, e.spot.y);
             ctx.restore();
         });
 
-        // Draw nodes
-        nodes.forEach(function(n) {
-            var p = pos[n.id]; if (!p) return;
+        scene.nodes.forEach(function(n) {
+            var a = n.alpha * dim(lit && lit.nodes[n.id]);
+            if (a <= 0.01) return;
+            ctx.save();
+            ctx.globalAlpha = a;
 
             // Glow for active hosts
             if (n.established) {
-                ctx.save();
-                ctx.beginPath(); ctx.arc(p.x, p.y, nodeR + 6, 0, 2 * Math.PI);
+                ctx.beginPath(); ctx.arc(n.x, n.y, n.r + 6, 0, 2 * Math.PI);
                 ctx.fillStyle = 'rgba(74,122,74,0.15)';
                 ctx.fill();
-                ctx.restore();
             }
 
-            // Node circle
-            ctx.beginPath(); ctx.arc(p.x, p.y, nodeR, 0, 2 * Math.PI);
+            // Node circle: gold when it is the one chosen
+            ctx.beginPath(); ctx.arc(n.x, n.y, n.r, 0, 2 * Math.PI);
             ctx.fillStyle = '#111'; ctx.fill();
-            ctx.strokeStyle = n.established ? '#4a7a4a' : '#333';
-            ctx.lineWidth = n.established ? 2.5 : 1.5;
+            ctx.strokeStyle = n.id === state.flowPin ? '#d4a843' : n.established ? '#4a7a4a' : '#333';
+            ctx.lineWidth = n.id === state.flowPin || n.established ? 2.5 : 1.5;
+            if (n.idle) ctx.setLineDash([3, 3]);
             ctx.stroke();
+            ctx.setLineDash([]);
 
             // Its name beneath, then its address when that says more.
             // In a narrow pane a line may pass behind it.
-            var small = nodeR < 14, line = small ? 9 : 12, name = nodeLabel(n, p.w, small ? 9 : 12, prefix);
-            var wide = name.length * (small ? 5.4 : 7.2) + 4;
+            var line = n.small ? 9 : 12;
+            var wide = n.name.length * (n.small ? 5.4 : 7.2) + 4;
             ctx.fillStyle = 'rgba(10, 10, 10, 0.75)';
-            ctx.fillRect(p.x - wide / 2, p.y + nodeR + line - line / 2 - 1, wide, line + 2);
-            ctx.fillStyle = '#ddd'; ctx.font = (small ? '9px' : 'bold 12px') + ' monospace';
+            ctx.fillRect(n.x - wide / 2, n.y + n.r + line - line / 2 - 1, wide, line + 2);
+            ctx.fillStyle = '#ddd'; ctx.font = (n.small ? '9px' : 'bold 12px') + ' monospace';
             ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-            ctx.fillText(name, p.x, p.y + nodeR + line);
-            if (small) return;
-            ctx.fillStyle = '#777'; ctx.font = '9px monospace';
-            ctx.fillText(fitText((n.label === n.id ? '' : n.id + ' | ') + n.conns + ' flows | ' + formatBytes(n.bytes), p.w, 9), p.x, p.y + nodeR + 2 * line);
+            ctx.fillText(n.name, n.x, n.y + n.r + line);
+            if (n.sub) {
+                ctx.fillStyle = '#777'; ctx.font = '9px monospace';
+                ctx.fillText(n.sub, n.x, n.y + n.r + 2 * line);
+            }
+            ctx.restore();
         });
 
         // Source indicator
         ctx.save();
         ctx.font = '10px monospace'; ctx.fillStyle = '#444'; ctx.textAlign = 'left';
-        ctx.fillText('source: ' + state.flowSource + ' | ' + flows.length + ' active flows' + (state.flowNodesLeft ? ' | ' + state.flowNodesLeft + ' more addresses without a name are not drawn' : ''), 10, H - 10);
+        ctx.fillText(scene.footer, 10, H - 10);
         ctx.restore();
+
+        // What the hovered node is, at once and in full, beside it.
+        var hover = state.flowHover && scene.nodes.filter(function(n) { return n.id === state.flowHover && !n.leaving; })[0];
+        if (hover) paintFlowTip(ctx, hover, W, H);
+    }
+
+    function paintFlowTip(ctx, n, W, H) {
+        var said = n.kind === 'unknown' ? 'no source names this address' : n.kind + (n.source ? ', said by ' + n.source : '');
+        var tip = [n.label, n.label === n.id ? '' : n.id, said,
+            n.idle ? 'no connection now' : n.conns + ' flows | ' + formatBytes(n.bytes),
+            n.id === state.flowPin ? 'click: show every connection' : 'click: only its connections'].filter(Boolean);
+        var wide = Math.max.apply(null, tip.map(function(t) { return t.length; })) * 6.6 + 16, high = tip.length * 15 + 10;
+        var x = n.x + n.r + 12, y = n.y - high / 2;
+        if (x + wide > W - 4) x = n.x - n.r - 12 - wide;
+        x = Math.max(4, x);
+        y = Math.max(4, Math.min(H - high - 4, y));
+        ctx.save();
+        ctx.fillStyle = 'rgba(17, 17, 17, 0.95)';
+        ctx.fillRect(x, y, wide, high);
+        ctx.strokeStyle = '#d4a843'; ctx.lineWidth = 1;
+        ctx.strokeRect(x + 0.5, y + 0.5, wide - 1, high - 1);
+        ctx.font = '11px monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+        tip.forEach(function(t, i) {
+            ctx.fillStyle = i === 0 ? '#eee' : i === tip.length - 1 ? '#d4a843' : '#aaa';
+            ctx.fillText(t, x + 8, y + 12 + i * 15);
+        });
+        ctx.restore();
+    }
+
+    // One node chosen: the table shows only its connections, and the graph
+    // lights them. null shows every one again.
+    function pinFlowNode(id) {
+        state.flowPin = id;
+        var box = document.getElementById('flow-filter');
+        if (box) {
+            box.hidden = !id;
+            var n = id && endpointName(id);
+            setText(document.getElementById('flow-filter-name'), !id ? '' : n.kind === 'unknown' ? id : n.name + ' (' + id + ')');
+        }
+        renderFlowTable(null, true);
+        repaintFlows();
     }
 
     // Active Connections: one row a flow, sorted by any column. A string
@@ -1394,7 +1603,7 @@
             button.textContent = c.label;
             button.addEventListener('click', function() {
                 flowSort = { id: c.id, desc: flowSort.id === c.id && !flowSort.desc };
-                renderFlowTable(state.flows);
+                renderFlowTable(null, true);
             });
             th.appendChild(button);
             row.appendChild(th);
@@ -1402,10 +1611,18 @@
         });
     }
 
-    function renderFlowTable(flows) {
+    // The rows are kept and changed in place, so a refresh does not take a
+    // selection or the place under the pointer. While the pointer is over
+    // the table its rows stay where they are: one whose connection ended is
+    // greyed, a new one goes below. A sort by a header, or a node chosen in
+    // the graph (force), always puts them in order.
+    function renderFlowTable(flows, force) {
         var body = el.flowTableBody;
         if (!body) return;
         if (!flowHeaders) buildFlowHeaders();
+        flows = flows || state.flowsShown || [];
+        var pin = state.flowPin;
+        if (pin) flows = flows.filter(function(f) { var k = fk(f); return k.src === pin || k.dst === pin; });
         var col = FLOW_COLUMNS.filter(function(c) { return c.id === flowSort.id; })[0];
         FLOW_COLUMNS.forEach(function(c, i) {
             flowHeaders[i].setAttribute('aria-sort', c !== col ? 'none' : flowSort.desc ? 'descending' : 'ascending');
@@ -1415,19 +1632,76 @@
             var d = a.v < b.v ? -1 : a.v > b.v ? 1 : 0;
             return (flowSort.desc ? -d : d) || (a.k < b.k ? -1 : a.k > b.k ? 1 : 0);
         });
-        while (body.firstChild) body.removeChild(body.firstChild);
-        keyed.slice(0, FLOW_ROWS).forEach(function(k) {
-            var tr = document.createElement('tr');
-            FLOW_COLUMNS.forEach(function(c) {
-                var td = document.createElement('td');
-                td.textContent = (c.text || c.value)(k.f);
-                if (c.color) td.style.color = c.color(k.f);
-                if (c.title) td.title = c.title(k.f);
-                tr.appendChild(td);
-            });
-            body.appendChild(tr);
+        var want = keyed.slice(0, FLOW_ROWS), now = Object.create(null);
+        want.forEach(function(x) { now[x.k] = x.f; });
+        var rows = state.flowRows || (state.flowRows = Object.create(null));
+        var hold = state.flowTableHold && !force, order;
+        if (hold) {
+            order = Array.prototype.map.call(body.children, function(tr) { return tr.flowKey; }).filter(function(k) { return rows[k]; });
+            want.forEach(function(x) { if (order.indexOf(x.k) < 0) order.push(x.k); });
+        } else {
+            order = want.map(function(x) { return x.k; });
+        }
+        var keep = Object.create(null);
+        order.forEach(function(k) { keep[k] = true; });
+        // What is not a kept row goes, the page's own whitespace with it.
+        Array.prototype.slice.call(typeof body.childNodes === 'object' && body.childNodes ? body.childNodes : body.children).forEach(function(child) {
+            if (!child.flowKey || !keep[child.flowKey]) body.removeChild(child);
         });
-        setText(document.getElementById('flow-table-note'), flows.length > FLOW_ROWS ? 'The first ' + FLOW_ROWS + ' of ' + flows.length + ' in this order.' : '');
+        Object.keys(rows).forEach(function(k) { if (!keep[k]) delete rows[k]; });
+        order.forEach(function(k, i) {
+            var tr = rows[k];
+            if (!tr) {
+                tr = rows[k] = document.createElement('tr');
+                tr.flowKey = k;
+                FLOW_COLUMNS.forEach(function() { tr.appendChild(document.createElement('td')); });
+            }
+            if (now[k]) fillFlowRow(tr, now[k]);
+            tr.className = now[k] ? '' : 'flow-gone';
+            if (body.children[i] !== tr) body.insertBefore(tr, body.children[i] || null);
+        });
+        var note = flows.length > FLOW_ROWS ? 'The first ' + FLOW_ROWS + ' of ' + flows.length + ' in this order.' : '';
+        if (pin && !flows.length) note = 'No connection of it now.';
+        if (hold) note = (note ? note + ' ' : '') + 'The rows stay in place while the pointer is over the table.';
+        setText(document.getElementById('flow-table-note'), note);
+    }
+    function fillFlowRow(tr, f) {
+        FLOW_COLUMNS.forEach(function(c, i) {
+            var td = tr.children[i], text = String((c.text || c.value)(f));
+            if (String(td.textContent) !== text) td.textContent = text;
+            if (c.color) td.style.color = c.color(f);
+            if (c.title) td.title = c.title(f);
+        });
+    }
+
+    // Pause keeps the graph and the table as they are; the counters above
+    // them stay live. Resume shows the newest data at once.
+    function setupFlowControls() {
+        var pause = document.getElementById('flow-pause');
+        if (pause) {
+            pause.addEventListener('click', function() {
+                state.flowPaused = !state.flowPaused;
+                state.flowPausedAt = new Date().toLocaleTimeString();
+                pause.setAttribute('aria-pressed', state.flowPaused ? 'true' : 'false');
+                pause.textContent = state.flowPaused ? 'Resume' : 'Pause';
+                if (!state.flowPaused) {
+                    buildFlowNodes(state.flows);
+                    state.flowsShown = state.flows;
+                    renderFlowTable();
+                }
+                renderFlowGraph();
+            });
+        }
+        var clear = document.getElementById('flow-filter-clear');
+        if (clear) clear.addEventListener('click', function() { pinFlowNode(null); });
+        var wrap = document.getElementById('flow-table-wrapper');
+        if (wrap) {
+            wrap.addEventListener('mouseenter', function() { state.flowTableHold = true; });
+            wrap.addEventListener('mouseleave', function() { state.flowTableHold = false; renderFlowTable(); });
+        }
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape' && state.flowPin && state.activePage === 'flows') pinFlowNode(null);
+        });
     }
 
     // ======================================================================
@@ -1844,6 +2118,7 @@
         cacheElements();
         setupNavigation();
         setupEventStream();
+        setupFlowControls();
         connectWebSocket();
 
         // Host selector change handler

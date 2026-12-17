@@ -225,25 +225,27 @@
                         <span class="flow-stat">Active Flows: <span id="flow-graph-count">0</span></span>
                         <span class="flow-stat">Bytes/s: <span id="flow-bytes-sec">0</span></span>
                         <span class="flow-stat">Packets/s: <span id="flow-pkts-sec">0</span></span>
+                        <button type="button" id="flow-pause" aria-pressed="false">Pause</button>
                     </div>
                 </div>
                 <div class="flow-graph-wrapper">
                     <canvas id="flow-canvas" width="1200" height="600"></canvas>
                 </div>
-                <p class="flow-sides">From left to right: hosts, addresses no source names, containers and services.</p>
+                <p class="flow-sides">From left to right: hosts, addresses no source names, containers and services. Point at a node to see its connections; click it to keep them lit and list only them below.</p>
                 <div class="flow-legend">
-                    <div class="legend-item"><span class="legend-color" style="background:#4ecdc4"></span><span>TCP</span></div>
-                    <div class="legend-item"><span class="legend-color" style="background:#00d26a"></span><span>UDP</span></div>
-                    <div class="legend-item"><span class="legend-color" style="background:#ff6b6b"></span><span>Error</span></div>
-                    <div class="legend-item"><span class="legend-color" style="background:#ffd700"></span><span>New Flow</span></div>
-                    <div class="legend-item"><span class="legend-color" style="background:#6c757d"></span><span>Closing</span></div>
+                    <div class="legend-item"><span class="legend-color st-established"></span><span>Established (dashed while open)</span></div>
+                    <div class="legend-item"><span class="legend-color st-opening"></span><span>Opening</span></div>
+                    <div class="legend-item"><span class="legend-color st-closing"></span><span>Closing</span></div>
+                    <div class="legend-item"><span class="legend-color st-closed"></span><span>Closed</span></div>
+                    <div class="legend-item"><span>Thicker: more bytes. Faint, dotted ring: no connection now.</span></div>
                 </div>
             </section>
 
             <!-- Flow table below graph -->
             <section class="section section-flow-table">
                 <h2 class="section-title">Active Connections</h2>
-                <div class="flow-table-wrapper">
+                <p class="flow-filter" id="flow-filter" hidden>Only the connections of <strong id="flow-filter-name"></strong> <button type="button" id="flow-filter-clear">Show all</button></p>
+                <div class="flow-table-wrapper" id="flow-table-wrapper">
                     <table class="flow-table" id="flow-table">
                         <thead>
                             <tr id="flow-table-head"></tr>
