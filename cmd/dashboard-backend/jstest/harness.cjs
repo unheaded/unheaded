@@ -16,6 +16,7 @@ function mkEl(id) {
     removeChild(item) { const i = this.children.indexOf(item); if (i >= 0) this.children.splice(i, 1); return item; } };
   return new Proxy(target, { get(t, k) {
     if (k === 'firstChild') return t.children[0] || null;
+    if (k === 'childNodes') return t.children; // no text nodes here
     if (k === 'lastChild') return t.children[t.children.length - 1] || null;
     if (k in t) return typeof t[k] === 'function' ? t[k].bind(t) : t[k];
     if (k === 'getContext') return () => new Proxy({}, { get: () => () => ({ addColorStop(){} }) , set: () => true });

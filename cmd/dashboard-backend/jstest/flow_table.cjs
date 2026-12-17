@@ -51,10 +51,10 @@ h.run({
     sort(8);
     check('again turns it round', srcs() + ' ' + state()[8], '3,1,2,8.8.8.8 d');
     // The pointer over the table holds its rows, but a header click sorts.
-    wrapOn.mouseenter();
+    wrapOn.pointerenter({ pointerType: 'mouse' });
     sort(6);
     check('a header click sorts under the pointer too', srcs(), '3,8.8.8.8,1,2');
-    wrapOn.mouseleave();
+    wrapOn.pointerleave();
     sort(5);
     answer = Object.assign({}, answer, { active_flows: [flow('10.0.0.9', '10.0.0.1', 1, { packets_in: 5 }), ...flows] });
     await refresh();
