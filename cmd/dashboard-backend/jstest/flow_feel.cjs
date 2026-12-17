@@ -40,11 +40,12 @@ const frame = ts => { const run = frames; frames = []; run.forEach(fn => fn(ts))
 
 // The controls' handlers, as a browser would call them.
 const on = {};
-const attrs = {};
 for (const id of ['flow-pause', 'flow-filter-clear', 'flow-table-wrapper']) {
   document.getElementById(id).addEventListener = (ev, fn) => { on[id + ' ' + ev] = fn; };
-  document.getElementById(id).setAttribute = (k, v) => { attrs[id + ' ' + k] = v; };
 }
+const pauseClass = new Set();
+document.getElementById('flow-pause').classList = { toggle: (c, on) => (on ? pauseClass.add(c) : pauseClass.delete(c)), add() {}, remove() {}, contains: c => pauseClass.has(c) };
+document.addEventListener = (ev, fn) => { on['document ' + ev] = fn; };
 
 const flow = (src, dst, dp, o) => Object.assign({ key: { src_addr: src, dst_addr: dst, src_port: 45000, dst_port: dp, protocol: 6 }, bytes_in: 100, packets_in: 1, state: 'established', last_seen: 1_000_000 }, o);
 const names = {
@@ -53,11 +54,13 @@ const names = {
   '172.28.1.7': { name: 'kanban', kind: 'container', source: 'dns' },
 };
 let answer = { source: 'ebpf', stats: {}, active_flows: [], names, port_names: { 18001: 'wotan-grpc' } };
+const ok = { source: 'ebpf', stats: {}, names, port_names: { 18001: 'wotan-grpc' } };
 
 h.run({
   routes: { '/api/v1/flows': () => answer },
   steps: async ({ check, settle, intervals, clickTab, advance, prop }) => {
-    const refresh = async flows => { answer = Object.assign({}, answer, { active_flows: flows }); for (const fn of intervals.refreshFlows) fn(); await settle(); };
+    const refresh = async flows => { answer = Object.assign({}, ok, { active_flows: flows }); for (const fn of intervals.refreshFlows) fn(); await settle(); };
+    const outage = async () => { answer = { __status: 503, error: 'ebpf ingestor not active' }; for (const fn of intervals.refreshFlows) fn(); await settle(); };
     // A node is the circle just above its name (the glow around it is larger).
     const node = label => {
       const t = texts.find(x => x.text === label);
@@ -98,11 +101,17 @@ h.run({
     check('where the layout put it', end !== was && Math.abs(half - was) < Math.abs(end - was), true);
     check('everything whole again', [node('kanban').alpha, texts.find(t => t.text === ':80 (1)').alpha].join(), '1,1');
 
+    // The same flows again: nothing moves, and no label blinks.
+    await refresh(A.concat(flow('10.0.0.1', '172.28.1.7', 80)));
+    const seen = [];
+    for (const ts of [2000, 2060, 2120, 2180, 2240, 2300]) { frame(ts); const t = texts.find(x => x.text === ':wotan-grpc (1)'); seen.push(t ? t.alpha : 0); }
+    check('a label that stays is always there', seen.every(a => a === 1), true);
+
     // Asked for stillness, a new picture comes at once.
     still = true;
     advance(3000); // a refresh later, as in the page
     await refresh(A);
-    check('reduced motion: at once, no frames', [frames.length, !!node('kanban')].join(), '0,true');
+    check('reduced motion: the end at once, no frames', [frames.length, (node('kanban') || {}).alpha].join(), '0,0.45');
 
     // Linger: kanban's connection ended, so it stays, faint, until 30 s are past.
     check('a node whose connection ended stays faint', node('kanban').alpha < 0.5 && texts.some(t => t.text.includes('no connection now')), true);
@@ -138,6 +147,9 @@ h.run({
     canvas.onclick({ offsetX: west.x, offsetY: west.y });
     check('a second click on it too', rows().length, 3);
     canvas.onclick({ offsetX: west.x, offsetY: west.y });
+    on['document keydown']({ key: 'Escape' });
+    check('Escape too', [rows().length, prop('flow-filter', 'hidden')].join(), '3,true');
+    canvas.onclick({ offsetX: west.x, offsetY: west.y });
     canvas.onclick({ offsetX: 2, offsetY: 2 });
     check('and a click where no node is', rows().length, 3);
 
@@ -148,27 +160,69 @@ h.run({
     check('with the new numbers', String(rows()[0].children[6].textContent), '905B');
 
     // Under the pointer the rows hold still.
-    on['flow-table-wrapper mouseenter']();
+    on['flow-table-wrapper pointerenter']({ pointerType: 'mouse' });
     const held = srcs();
     await refresh([flow('10.0.0.2', '172.28.1.6', 4242, { bytes_in: 99999 }), flow('10.0.0.2', '172.28.1.7', 80), flow('10.0.0.9', '172.28.1.7', 80)]);
     check('the order holds under the pointer', srcs().startsWith(held), true);
     check('a row that ended stays, greyed', rows()[0].className, 'flow-gone');
     check('a new one goes below', srcs().endsWith('10.0.0.9'), true);
     check('the note says why', /stay in place/.test(prop('flow-table-note', 'textContent')), true);
-    on['flow-table-wrapper mouseleave']();
+    on['flow-table-wrapper pointerleave']();
     check('leaving the table sorts it', [srcs(), rows().every(tr => tr.className === '')].join(), '10.0.0.2,10.0.0.2,10.0.0.9,true');
+
+    // Held with many flows: at most 50 rows, and a flow still open is not
+    // greyed because it left the first 50.
+    const many = n => Array.from({ length: 70 }, (_, i) => flow('10.1.0.' + i, '172.28.1.5', 80, { bytes_in: (i + n) % 70 }));
+    await refresh(many(0));
+    on['flow-table-wrapper pointerenter']({ pointerType: 'mouse' });
+    for (let n = 1; n < 8; n++) await refresh(many(n * 9));
+    check('held, still at most 50 rows', rows().length, 50);
+    check('held, open flows are not greyed', rows().every(tr => tr.className === ''), true);
+    on['flow-table-wrapper pointerleave']();
+    on['flow-table-wrapper pointerenter']({ pointerType: 'touch' });
+    await refresh(many(3));
+    check('a tap does not hold the table', srcs().split(',')[0], '10.1.0.66');
+    on['flow-table-wrapper pointerleave']();
+    await refresh([flow('10.0.0.1', '172.28.1.5', 18001, { bytes_in: 905 }), flow('10.0.0.2', '172.28.1.6', 4242, { bytes_in: 50 }), flow('10.0.0.2', '172.28.1.7', 80)]);
 
     // Pause: the picture and the table stay; the counters do not.
     on['flow-pause click']();
-    check('pause says so', [prop('flow-pause', 'textContent'), attrs['flow-pause aria-pressed']].join(), 'Resume,true');
+    check('pause says so', [prop('flow-pause', 'textContent'), pauseClass.has('on')].join(), 'Resume,true');
     const pausedRows = srcs();
     await refresh([flow('10.0.0.1', '172.28.1.5', 1)]);
     check('paused, the table stays', srcs(), pausedRows);
     check('paused, the graph stays', !!node('east'), true);
     check('the counter does not', String(prop('flow-graph-count', 'textContent')), '1');
     check('the picture says it is paused', texts.some(t => / paused at /.test(t.text)), true);
+    await outage();
+    check('paused through an outage: the table stays', srcs(), pausedRows);
+    check('and the graph', [node('east') && node('east').alpha].join(), '1');
+    check('the counters say it', String(prop('flow-graph-count', 'textContent')), '--');
+    await refresh([flow('10.0.0.1', '172.28.1.5', 1)]);
     on['flow-pause click']();
-    check('resume shows the newest at once', [srcs(), prop('flow-pause', 'textContent'), attrs['flow-pause aria-pressed']].join(), '10.0.0.1,Pause,false');
+    check('resume shows the newest at once', [srcs(), prop('flow-pause', 'textContent'), pauseClass.has('on')].join(), '10.0.0.1,Pause,false');
+
+    // An outage, not paused: the reason at once, nothing lingering.
+    await outage();
+    check('an outage says so at once', [texts.some(t => t.text === 'ebpf ingestor not active'), arcs.length].join(), 'true,0');
+
+    // A chosen node that leaves the picture dims nothing, and the pointer
+    // that rested on a node that left points at nothing.
+    await refresh(A);
+    const east = node('east');
+    canvas.onclick({ offsetX: east.x, offsetY: east.y });
+    canvas.onmousemove({ offsetX: east.x, offsetY: east.y });
+    advance(31000);
+    await refresh([flow('10.0.0.1', '172.28.1.5', 18001)]);
+    check('a chosen node gone: nothing dimmed', [!!node('east'), node('wotan').alpha].join(), 'false,1');
+    check('nothing under a still pointer', [texts.some(t => t.text === 'click: show every connection'), canvas.style.cursor].join(), 'false,');
+    canvas.onmouseleave();
+    // A scan's addresses that were not drawn do not linger after it.
+    await refresh([flow('10.0.0.1', '172.28.1.5', 18001)].concat(Array.from({ length: 30 }, (_, i) => flow('203.0.113.' + i, '10.0.0.1', 22))));
+    check('a scan: some left out', texts.some(t => / 6 more addresses without a name are not drawn/.test(t.text)), true);
+    advance(3000);
+    await refresh([flow('10.0.0.1', '172.28.1.5', 18001)]);
+    check('after it, those left out do not linger', texts.some(t => /more addresses without a name/.test(t.text)), false);
 
     // The legend: colours from a class, the same as the lines'.
     const dir = path.dirname(process.argv[2]);
@@ -179,5 +233,9 @@ h.run({
     const colour = st => (new RegExp('\\.legend-color\\.st-' + st + ' \\{ background: (#[0-9a-f]+)').exec(css) || [])[1];
     const line = st => (new RegExp(st + ": '(#[0-9a-f]+)'").exec(js) || [])[1];
     check('its colours are the lines\'', [colour('established') === line('established'), colour('opening') === line('syn_sent'), colour('closing') === line('close_wait'), colour('closed') === line('closed')].join(), 'true,true,true,true');
+    check('the backend\'s syn_received is opening', line('syn_received'), line('syn_sent'));
+    check('and anything else has its swatch', colour('new'), (/STATE_COLORS\[s\] \|\| '(#[0-9a-f]+)'/.exec(js) || [])[1]);
+    // An inline canvas leaves room below it, and its wrapper grew by that at each resize.
+    check('the canvas is a block', /\.flow-graph-wrapper canvas \{\s*display: block;/.test(css), true);
   },
 });

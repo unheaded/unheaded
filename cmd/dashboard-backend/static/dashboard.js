@@ -557,9 +557,13 @@
             setText(el[k], '--');
             if (el[k]) el[k].title = state.flowError;
         });
+        // What was there is gone with the source: nothing lingers, and the
+        // reason shows at once. A paused page keeps its picture; Resume shows it.
+        state.flowSeen = {};
+        updateGauges();
+        if (state.flowPaused) return;
         buildFlowNodes([]);
         state.flowsShown = [];
-        updateGauges();
         if (state.activePage === 'flows') { renderFlowGraph(); renderFlowTable(); }
     }
 
@@ -961,7 +965,7 @@
     // Flow Graph — Canvas (real eBPF data from /api/v1/flows)
     // ======================================================================
     var STATE_COLORS = {
-        established: '#4a7a4a', syn_sent: '#3a5a8a', syn_recv: '#3a5a8a',
+        established: '#4a7a4a', syn_sent: '#3a5a8a', syn_recv: '#3a5a8a', syn_received: '#3a5a8a',
         fin_wait1: '#7a6a3a', fin_wait2: '#7a6a3a', close_wait: '#7a5a3a',
         last_ack: '#7a5a3a', time_wait: '#555', closing: '#7a3a3a', closed: '#6c757d'
     };
@@ -1016,7 +1020,6 @@
         // connection that comes and goes every few seconds does not move the
         // rest of the picture each time. It keeps the name it had.
         var now = Date.now(), seen = state.flowSeen;
-        Object.keys(nodeMap).forEach(function(ip) { seen[ip] = { at: now, node: nodeMap[ip] }; });
         Object.keys(seen).forEach(function(ip) {
             if (nodeMap[ip]) return;
             if (now - seen[ip].at > FLOW_LINGER_MS) { delete seen[ip]; return; }
@@ -1027,9 +1030,12 @@
         // bytes: a scan brings hundreds, and they would leave no room for a name.
         var all = Object.values(nodeMap), nameless = all.filter(function(n) { return n.kind === 'unknown'; });
         nameless.sort(function(a, b) { return b.bytes - a.bytes || (a.id < b.id ? -1 : 1); });
-        var left = nameless.slice(MAX_NAMELESS);
-        state.flowNodes = all.filter(function(n) { return left.indexOf(n) < 0; });
-        state.flowNodesLeft = left.length;
+        var left = Object.create(null);
+        nameless.slice(MAX_NAMELESS).forEach(function(n) { left[n.id] = true; });
+        state.flowNodes = all.filter(function(n) { return !left[n.id]; });
+        state.flowNodesLeft = nameless.length > MAX_NAMELESS ? nameless.length - MAX_NAMELESS : 0;
+        // Only a node that was drawn lingers: an address of a scan does not.
+        state.flowNodes.forEach(function(n) { if (!n.idle) seen[n.id] = { at: now, node: n }; });
     }
     var MAX_NAMELESS = 24, FLOW_LINGER_MS = 30000;
 
@@ -1186,7 +1192,6 @@
         });
     }
 
-    // The node under the pointer, whole: a label may be short.
     // The node under a point of the picture on screen, or null.
     function flowNodeAt(x, y) {
         var shown = state.flowShown;
@@ -1211,12 +1216,12 @@
         state.flowSize = { w: w, h: h, dpr: dpr };
         canvas.title = '';
         canvas.onmousemove = function(e) {
-            var n = flowNodeAt(e.offsetX, e.offsetY), id = n ? n.id : null;
-            canvas.style.cursor = n ? 'pointer' : '';
-            if (id !== state.flowHover) { state.flowHover = id; repaintFlows(); }
+            state.flowPointer = { x: e.offsetX, y: e.offsetY };
+            if (rehoverFlows()) repaintFlows();
         };
         canvas.onmouseleave = function() {
-            if (state.flowHover) { state.flowHover = null; repaintFlows(); }
+            state.flowPointer = null;
+            if (rehoverFlows()) repaintFlows();
         };
         canvas.onclick = function(e) {
             var n = flowNodeAt(e.offsetX, e.offsetY);
@@ -1290,7 +1295,7 @@
             if (spot) labels.push({ x: spot.x, y: spot.y, half: half, high: 11 });
             return {
                 key: e.key, src: e.src, dst: e.dst, path: path, color: stateColor(domState),
-                active: domState === 'established' || domState === 'syn_sent' || domState === 'syn_recv',
+                active: domState === 'established' || domState === 'syn_sent' || domState === 'syn_recv' || domState === 'syn_received',
                 thick: 1 + 3 * (e.bytes / maxEdgeBytes), text: text, spot: spot, alpha: 1, textAlpha: 1
             };
         });
@@ -1347,7 +1352,17 @@
     }
     function showFlowFrame(scene) {
         state.flowShown = scene;
+        if (scene === state.flowTarget) rehoverFlows(); // what is under a pointer that stayed still
         paintFlowScene(scene);
+    }
+    // The node under the pointer, from the picture on screen; true when that
+    // changed.
+    function rehoverFlows() {
+        var p = state.flowPointer, n = p ? flowNodeAt(p.x, p.y) : null, id = n ? n.id : null;
+        if (el.flowCanvas) el.flowCanvas.style.cursor = n ? 'pointer' : '';
+        if (id === (state.flowHover || null)) return false;
+        state.flowHover = id;
+        return true;
     }
     // A hover or a click changes only the light: the picture is painted again
     // as it is. While it glides, the next frame does it.
@@ -1382,9 +1397,13 @@
         b.edges.forEach(function(e) {
             var o = edgesA[e.key];
             if (o && o.path.length === e.path.length) {
+                // A label in the same place as before stays; one that moves
+                // comes again when its line is nearly there.
+                var stays = o.spot && e.spot && Math.abs(o.spot.x - e.spot.x) < 0.5 && Math.abs(o.spot.y - e.spot.y) < 0.5;
                 edges.push(Object.assign({}, e, {
                     path: e.path.map(function(q, i) { return { x: mix(o.path[i].x, q.x), y: mix(o.path[i].y, q.y) }; }),
-                    thick: mix(o.thick, e.thick), alpha: mix(o.alpha, e.alpha), textAlpha: late
+                    thick: mix(o.thick, e.thick), alpha: mix(o.alpha, e.alpha),
+                    textAlpha: stays ? mix(o.textAlpha || 0, 1) : late
                 }));
             } else {
                 edges.push(Object.assign({}, e, { alpha: e.alpha * p, textAlpha: late }));
@@ -1400,7 +1419,8 @@
     // Which nodes and edges stay lit while one node is hovered or chosen: it,
     // its edges and the nodes at their other ends.
     function flowLight(scene, id) {
-        if (!id) return null;
+        // A node no longer in the picture lights nothing, and dims nothing.
+        if (!id || !scene.nodes.some(function(n) { return n.id === id && !n.leaving; })) return null;
         var lit = { nodes: Object.create(null), edges: Object.create(null) };
         lit.nodes[id] = true;
         scene.edges.forEach(function(e) {
@@ -1633,19 +1653,19 @@
             return (flowSort.desc ? -d : d) || (a.k < b.k ? -1 : a.k > b.k ? 1 : 0);
         });
         var want = keyed.slice(0, FLOW_ROWS), now = Object.create(null);
-        want.forEach(function(x) { now[x.k] = x.f; });
+        keyed.forEach(function(x) { now[x.k] = x.f; }); // every flow, in the top rows or not
         var rows = state.flowRows || (state.flowRows = Object.create(null));
         var hold = state.flowTableHold && !force, order;
         if (hold) {
             order = Array.prototype.map.call(body.children, function(tr) { return tr.flowKey; }).filter(function(k) { return rows[k]; });
-            want.forEach(function(x) { if (order.indexOf(x.k) < 0) order.push(x.k); });
+            want.forEach(function(x) { if (order.length < FLOW_ROWS && order.indexOf(x.k) < 0) order.push(x.k); });
         } else {
             order = want.map(function(x) { return x.k; });
         }
         var keep = Object.create(null);
         order.forEach(function(k) { keep[k] = true; });
         // What is not a kept row goes, the page's own whitespace with it.
-        Array.prototype.slice.call(typeof body.childNodes === 'object' && body.childNodes ? body.childNodes : body.children).forEach(function(child) {
+        Array.prototype.slice.call(body.childNodes).forEach(function(child) {
             if (!child.flowKey || !keep[child.flowKey]) body.removeChild(child);
         });
         Object.keys(rows).forEach(function(k) { if (!keep[k]) delete rows[k]; });
@@ -1662,7 +1682,7 @@
         });
         var note = flows.length > FLOW_ROWS ? 'The first ' + FLOW_ROWS + ' of ' + flows.length + ' in this order.' : '';
         if (pin && !flows.length) note = 'No connection of it now.';
-        if (hold) note = (note ? note + ' ' : '') + 'The rows stay in place while the pointer is over the table.';
+        if (hold) note = 'The rows stay in place while the pointer is over the table; greyed ones have ended.';
         setText(document.getElementById('flow-table-note'), note);
     }
     function fillFlowRow(tr, f) {
@@ -1682,8 +1702,8 @@
             pause.addEventListener('click', function() {
                 state.flowPaused = !state.flowPaused;
                 state.flowPausedAt = new Date().toLocaleTimeString();
-                pause.setAttribute('aria-pressed', state.flowPaused ? 'true' : 'false');
                 pause.textContent = state.flowPaused ? 'Resume' : 'Pause';
+                pause.classList.toggle('on', state.flowPaused);
                 if (!state.flowPaused) {
                     buildFlowNodes(state.flows);
                     state.flowsShown = state.flows;
@@ -1696,8 +1716,13 @@
         if (clear) clear.addEventListener('click', function() { pinFlowNode(null); });
         var wrap = document.getElementById('flow-table-wrapper');
         if (wrap) {
-            wrap.addEventListener('mouseenter', function() { state.flowTableHold = true; });
-            wrap.addEventListener('mouseleave', function() { state.flowTableHold = false; renderFlowTable(); });
+            // A mouse resting on the table; a tap on a touch screen does not hold it.
+            wrap.addEventListener('pointerenter', function(e) { if (e.pointerType === 'mouse') state.flowTableHold = true; });
+            wrap.addEventListener('pointerleave', function() {
+                if (!state.flowTableHold) return;
+                state.flowTableHold = false;
+                renderFlowTable();
+            });
         }
         document.addEventListener('keydown', function(e) {
             if (e.key === 'Escape' && state.flowPin && state.activePage === 'flows') pinFlowNode(null);

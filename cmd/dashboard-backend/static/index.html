@@ -225,7 +225,7 @@
                         <span class="flow-stat">Active Flows: <span id="flow-graph-count">0</span></span>
                         <span class="flow-stat">Bytes/s: <span id="flow-bytes-sec">0</span></span>
                         <span class="flow-stat">Packets/s: <span id="flow-pkts-sec">0</span></span>
-                        <button type="button" id="flow-pause" aria-pressed="false">Pause</button>
+                        <button type="button" id="flow-pause">Pause</button>
                     </div>
                 </div>
                 <div class="flow-graph-wrapper">
@@ -233,11 +233,12 @@
                 </div>
                 <p class="flow-sides">From left to right: hosts, addresses no source names, containers and services. Point at a node to see its connections; click it to keep them lit and list only them below.</p>
                 <div class="flow-legend">
-                    <div class="legend-item"><span class="legend-color st-established"></span><span>Established (dashed while open)</span></div>
+                    <div class="legend-item"><span class="legend-color st-established"></span><span>Established</span></div>
                     <div class="legend-item"><span class="legend-color st-opening"></span><span>Opening</span></div>
+                    <div class="legend-item"><span class="legend-color st-new"></span><span>New, or not known</span></div>
                     <div class="legend-item"><span class="legend-color st-closing"></span><span>Closing</span></div>
                     <div class="legend-item"><span class="legend-color st-closed"></span><span>Closed</span></div>
-                    <div class="legend-item"><span>Thicker: more bytes. Faint, dotted ring: no connection now.</span></div>
+                    <div class="legend-item"><span>Dashed: opening or open. Thicker: more bytes. Faint, dotted ring: no connection now.</span></div>
                 </div>
             </section>
 

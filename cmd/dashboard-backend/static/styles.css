@@ -1118,6 +1118,7 @@ body {
 }
 
 .flow-graph-wrapper canvas {
+    display: block;
     width: 100%;
     height: 100%;
 }
@@ -1199,8 +1200,9 @@ body {
 .legend-color.st-opening { background: #3a5a8a; }
 .legend-color.st-closing { background: #7a5a3a; }
 .legend-color.st-closed { background: #6c757d; }
+.legend-color.st-new { background: #4ecdc4; }
 
-.flow-controls button[aria-pressed="true"] {
+.flow-controls button.on {
     border-color: var(--gold);
     color: var(--gold);
 }

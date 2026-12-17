@@ -5,7 +5,7 @@
 const h = require('./harness.cjs');
 let W = 1500; const H = 500;
 let drawn = [], texts = [], lines = [], font = '', resized = () => {};
-// The final picture at once: no glide (flow_glide.cjs has it).
+// The final picture at once: no glide (flow_feel.cjs has it).
 window.matchMedia = q => ({ matches: /reduce/.test(q), addEventListener() {} });
 window.addEventListener = (ev, fn) => { if (ev === 'resize') resized = fn; };
 const canvas = document.getElementById('flow-canvas');
@@ -208,8 +208,8 @@ h.run({
     W = 1500; resized(); await draw(stack.map((_n, i) => flow(ip(i), ip((i + 1) % stack.length), 80)), all);
     check('with room a name is whole', texts.some(t => t.text === 'unheaded-logstore-writer' || t.text === 'logstore-writer'), true);
     const spot = drawn[0]; canvas.onmousemove({ offsetX: spot.x, offsetY: spot.y });
-    check('under the pointer it is whole, with its address', ['unheaded-', '172.28.1.'].every(p => texts.some(t => t.text.startsWith(p) && t.x > spot.x)), true);
-    check('and the browser\'s slow tooltip is not used', canvas.title, '');
+    const tip = texts.filter(t => t.x > spot.x);
+    check('under the pointer it is whole, with its address', [tip.some(t => /^unheaded-[a-z-]+$/.test(t.text) && t.text.length > 15), tip.some(t => /^172\.28\.1\.\d+$/.test(t.text))].join(), 'true,true');
     canvas.onmousemove({ offsetX: 1, offsetY: 1 });
     check('and beside it nothing', canvas.title, '');
     const widest = Math.max(...drawn.map(d => d.x)); W = 900; resized();
