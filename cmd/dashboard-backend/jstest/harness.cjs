@@ -10,8 +10,9 @@ const els = {};
 function mkEl(id) {
   const target = { id, textContent: '', innerHTML: '', style: {}, dataset: {}, classList: { add(){}, remove(){}, toggle(){}, contains(){ return false; } },
     children: [], value: '', width: 800, height: 600,
-    insertBefore(item, ref) { const i = this.children.indexOf(ref); i < 0 ? this.children.push(item) : this.children.splice(i, 0, item); return item; },
-    appendChild(item) { this.children.push(item); return item; },
+    // As in a browser, a child already here moves rather than appears twice.
+    insertBefore(item, ref) { const was = this.children.indexOf(item); if (was >= 0) this.children.splice(was, 1); const i = this.children.indexOf(ref); i < 0 ? this.children.push(item) : this.children.splice(i, 0, item); return item; },
+    appendChild(item) { const was = this.children.indexOf(item); if (was >= 0) this.children.splice(was, 1); this.children.push(item); return item; },
     removeChild(item) { const i = this.children.indexOf(item); if (i >= 0) this.children.splice(i, 1); return item; } };
   return new Proxy(target, { get(t, k) {
     if (k === 'firstChild') return t.children[0] || null;

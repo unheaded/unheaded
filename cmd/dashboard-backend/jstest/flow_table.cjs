@@ -21,6 +21,8 @@ const flows = [
 ];
 const names = { '10.0.0.1': { name: 'west', kind: 'host', source: 'hosts' }, '10.0.0.2': { name: 'east', kind: 'host', source: 'hosts' }, '10.0.0.3': { name: mark, kind: 'service', source: 'hosts' }, '172.28.1.5': { name: 'wotan', kind: 'container' } };
 let answer = { source: 'ebpf', stats: {}, active_flows: flows, names, port_names: { 18001: 'wotan-grpc', 22: 'ssh' } };
+const wrapOn = {};
+document.getElementById('flow-table-wrapper').addEventListener = (ev, fn) => { wrapOn[ev] = fn; };
 h.run({
   routes: { '/api/v1/flows': () => answer },
   steps: async ({ check, settle, prop, intervals, clickTab, text }) => {
@@ -48,6 +50,11 @@ h.run({
     }
     sort(8);
     check('again turns it round', srcs() + ' ' + state()[8], '3,1,2,8.8.8.8 d');
+    // The pointer over the table holds its rows, but a header click sorts.
+    wrapOn.mouseenter();
+    sort(6);
+    check('a header click sorts under the pointer too', srcs(), '3,8.8.8.8,1,2');
+    wrapOn.mouseleave();
     sort(5);
     answer = Object.assign({}, answer, { active_flows: [flow('10.0.0.9', '10.0.0.1', 1, { packets_in: 5 }), ...flows] });
     await refresh();

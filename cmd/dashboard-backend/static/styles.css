@@ -1195,6 +1195,44 @@ body {
     outline-offset: 2px;
 }
 
+.legend-color.st-established { background: #4a7a4a; }
+.legend-color.st-opening { background: #3a5a8a; }
+.legend-color.st-closing { background: #7a5a3a; }
+.legend-color.st-closed { background: #6c757d; }
+
+.flow-controls button[aria-pressed="true"] {
+    border-color: var(--gold);
+    color: var(--gold);
+}
+
+.flow-filter {
+    margin: 0 0 var(--spacing-sm);
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+}
+
+.flow-filter button {
+    margin-left: var(--spacing-sm);
+    padding: var(--spacing-xs) var(--spacing-sm);
+    font-size: 0.75rem;
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    cursor: pointer;
+    font-family: var(--font-family);
+}
+
+.flow-filter button:hover,
+.flow-filter button:focus-visible {
+    border-color: var(--gold);
+    color: var(--gold);
+}
+
+.flow-table tr.flow-gone td {
+    opacity: 0.4;
+}
+
 .flow-table th[aria-sort="ascending"] button::after { content: " \2191"; }
 .flow-table th[aria-sort="descending"] button::after { content: " \2193"; }
 
