@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -94,11 +95,16 @@ type ThreatEvent struct {
 	Mitigated   bool      `json:"mitigated"`
 }
 
-// RateLimiter tracks request rates.
+// RateLimiter tracks request rates, a bucket for each key, at most max
+// buckets (DefaultMaxRateBuckets when 0).
 type RateLimiter struct {
 	mu      sync.RWMutex
 	buckets map[string]*bucket
+	max     int
 }
+
+// DefaultMaxRateBuckets is Config.MaxRateBuckets when it is not set.
+const DefaultMaxRateBuckets = 65536
 
 type bucket struct {
 	tokens    int
@@ -130,6 +136,10 @@ type Config struct {
 	MaxRequestBodySize  int64         `json:"max_request_body_size"`
 	EnableThreatLogging bool          `json:"enable_threat_logging"`
 	WotanTopic          string        `json:"wotan_topic"`
+	// MaxRateBuckets caps the rate limiter's buckets, one for each source
+	// address (an IPv6 one by its /64). At the cap, buckets idle for a whole
+	// window are dropped; if none is, a new source is throttled.
+	MaxRateBuckets int `json:"max_rate_buckets"`
 }
 
 // DefaultConfig returns sensible defaults.
@@ -140,6 +150,7 @@ func DefaultConfig() *Config {
 		MaxRequestBodySize:  10 * 1024 * 1024, // 10MB
 		EnableThreatLogging: true,
 		WotanTopic:          "shield.events",
+		MaxRateBuckets:      DefaultMaxRateBuckets,
 	}
 }
 
@@ -157,6 +168,7 @@ func NewService(log *logger.Logger, wotan *wotanClient.Client, cfg *Config) *Ser
 		threats: make([]*ThreatEvent, 0),
 		rateLimiter: &RateLimiter{
 			buckets: make(map[string]*bucket),
+			max:     cfg.MaxRateBuckets,
 		},
 	}
 }
@@ -188,7 +200,7 @@ func (s *Service) Evaluate(ctx context.Context, req *Request) *Decision {
 	}
 
 	// Check rate limit
-	if !s.rateLimiter.Allow(req.SourceIP, s.config.DefaultRateLimit, s.config.RateLimitWindow) {
+	if !s.rateLimiter.Allow(rateKey(req.SourceIP), s.config.DefaultRateLimit, s.config.RateLimitWindow) {
 		decision.Action = ActionThrottle
 		decision.Reason = "rate limit exceeded"
 		decision.RiskScore = 0.7
@@ -380,13 +392,46 @@ func (s *Service) recordBlock() {
 	s.mu.Unlock()
 }
 
-// Allow checks if a request should be allowed based on rate limit.
+// rateKey is the rate limiter's key for a source_ip: the address, an IPv6
+// one by its /64 and without a zone, or "invalid" for anything that is not an
+// address. The field is the caller's, up to the whole body: a key of the
+// string itself made a bucket for each string, kept for ever (review X-04).
+func rateKey(source string) string {
+	addr, err := netip.ParseAddr(source)
+	if err != nil {
+		return "invalid"
+	}
+	addr = addr.Unmap() // PrefixFrom below drops an IPv6 zone
+	if addr.Is4() {
+		return addr.String()
+	}
+	return netip.PrefixFrom(addr, 64).Masked().String()
+}
+
+// Allow checks if a request should be allowed based on rate limit. A new key
+// at the cap first drops the buckets idle for a whole window (a fresh bucket
+// is the same as one of those), and is refused if none was.
 func (rl *RateLimiter) Allow(key string, limit int, window time.Duration) bool {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 
 	b, ok := rl.buckets[key]
 	if !ok {
+		max := rl.max
+		if max <= 0 {
+			max = DefaultMaxRateBuckets
+		}
+		if len(rl.buckets) >= max {
+			now := time.Now()
+			for k, old := range rl.buckets {
+				if now.Sub(old.lastFill) >= old.window {
+					delete(rl.buckets, k)
+				}
+			}
+			if len(rl.buckets) >= max {
+				return false
+			}
+		}
 		b = &bucket{
 			tokens:    limit,
 			lastFill:  time.Now(),

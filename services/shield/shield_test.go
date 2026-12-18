@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -1841,5 +1842,71 @@ func BenchmarkService_Middleware(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		rr := httptest.NewRecorder()
 		wrapped.ServeHTTP(rr, req)
+	}
+}
+
+// X-04: a bucket for each source_ip string, any length, kept for ever.
+// Now the key is an address (IPv6 by its /64, no zone), and whatever is not
+// an address shares one bucket.
+func TestEvaluate_RateKeyIsAnAddress(t *testing.T) {
+	svc := NewService(logger.New(io.Discard), nil, nil)
+	for i := 0; i < 300; i++ {
+		junk := fmt.Sprintf("%d-%s", i, strings.Repeat("z", 1000))
+		svc.Evaluate(context.Background(), &Request{ID: "r", SourceIP: junk})
+	}
+	for i := 0; i < 50; i++ {
+		svc.Evaluate(context.Background(), &Request{ID: "r", SourceIP: fmt.Sprintf("2001:db8:1:2::%x", i)})
+		svc.Evaluate(context.Background(), &Request{ID: "r", SourceIP: fmt.Sprintf("fe80::1%%zone%d", i)})
+	}
+	svc.Evaluate(context.Background(), &Request{ID: "r", SourceIP: "192.0.2.7"})
+	svc.Evaluate(context.Background(), &Request{ID: "r", SourceIP: "::ffff:192.0.2.7"})
+	svc.rateLimiter.mu.RLock()
+	defer svc.rateLimiter.mu.RUnlock()
+	want := []string{"invalid", "2001:db8:1:2::/64", "fe80::/64", "192.0.2.7"}
+	if len(svc.rateLimiter.buckets) != len(want) {
+		t.Fatalf("buckets = %d, want %d", len(svc.rateLimiter.buckets), len(want))
+	}
+	for _, k := range want {
+		if _, ok := svc.rateLimiter.buckets[k]; !ok {
+			t.Errorf("no bucket %q", k)
+		}
+	}
+}
+
+// The map has a cap: past it, buckets idle for a whole window go (a fresh
+// one is the same), and if none is idle a new key is refused.
+func TestRateLimiter_Cap(t *testing.T) {
+	rl := &RateLimiter{buckets: make(map[string]*bucket), max: 4}
+	for i := 0; i < 4; i++ {
+		if !rl.Allow(fmt.Sprint(i), 10, time.Hour) {
+			t.Fatalf("key %d refused under the cap", i)
+		}
+	}
+	if rl.Allow("new", 10, time.Hour) {
+		t.Fatal("a fifth key was let in with none idle")
+	}
+	if !rl.Allow("0", 10, time.Hour) {
+		t.Fatal("a known key was refused at the cap")
+	}
+	if len(rl.buckets) != 4 {
+		t.Fatalf("buckets = %d, want 4", len(rl.buckets))
+	}
+
+	idle := &RateLimiter{buckets: make(map[string]*bucket), max: 4}
+	for i := 0; i < 4; i++ {
+		idle.Allow(fmt.Sprint(i), 10, time.Millisecond)
+	}
+	time.Sleep(5 * time.Millisecond)
+	if !idle.Allow("new", 10, time.Millisecond) {
+		t.Fatal("a new key was refused though every bucket was idle")
+	}
+	if len(idle.buckets) != 1 {
+		t.Fatalf("buckets = %d, want 1 after the sweep", len(idle.buckets))
+	}
+}
+
+func TestDefaultConfig_MaxRateBuckets(t *testing.T) {
+	if got := DefaultConfig().MaxRateBuckets; got != 65536 {
+		t.Fatalf("MaxRateBuckets = %d, want 65536", got)
 	}
 }
