@@ -483,21 +483,29 @@ func TestGatewayIntegration(t *testing.T) {
 		}
 	})
 
-	// X-03: the request metrics name the route's prefix, not the caller's path.
+	// X-03: the request metrics name the route, not the caller's path.
 	t.Run("labels request metrics by route", func(t *testing.T) {
+		for _, p := range []string{"/api/users", "/unknown"} {
+			handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", p, nil))
+			// Y-03: the proxy's backend metrics took the method word too.
+			handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("MADEUPWORD", p, nil))
+		}
 		var buf bytes.Buffer
 		if err := gw.GetMetrics().Gather(&buf); err != nil {
 			t.Fatal(err)
 		}
 		out := buf.String()
-		for _, want := range []string{`path="/api/"`, `path="unmatched"`} {
+		for _, want := range []string{`path="test"`, `path="unmatched"`} {
 			if !strings.Contains(out, want) {
 				t.Errorf("metrics lack %s", want)
 			}
 		}
-		for _, bad := range []string{`path="/api/users"`, `path="/unknown"`} {
+		if !strings.Contains(out, `gateway_backend_requests_total{`) || !strings.Contains(out, `method="OTHER"`) {
+			t.Errorf("no backend series with method OTHER")
+		}
+		for _, bad := range []string{`path="/api/users"`, `path="/unknown"`, `path="/api/"`, `MADEUPWORD`} {
 			if strings.Contains(out, bad) {
-				t.Errorf("metrics carry the caller's path %s", bad)
+				t.Errorf("metrics carry %s", bad)
 			}
 		}
 	})
@@ -563,5 +571,37 @@ func TestGatewayStartStop(t *testing.T) {
 
 	if gw.IsRunning() {
 		t.Error("Gateway should not be running after shutdown")
+	}
+}
+
+// Y-04: a catch-all route (prefix "") is a route, not "unmatched", and a
+// route without a name is "unnamed".
+func TestGateway_RouteLabel(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.Auth.Enabled = false
+	cfg.Wotan.Enabled = false
+	cfg.Routes = []config.RouteConfig{
+		{Name: "api", PathPrefix: "/api/", Backends: []string{"http://127.0.0.1:1"}, Timeout: time.Second},
+		{Name: "all", PathPrefix: "", Backends: []string{"http://127.0.0.1:1"}, Timeout: time.Second},
+	}
+	gw, err := New(cfg, newTestLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{"/api/x": "api", "/anything": "all"} {
+		if got := gw.routeLabel(httptest.NewRequest("GET", path, nil)); got != want {
+			t.Errorf("routeLabel(%s) = %q, want %q", path, got, want)
+		}
+	}
+	cfg.Routes = []config.RouteConfig{{PathPrefix: "/x/", Backends: []string{"http://127.0.0.1:1"}, Timeout: time.Second}}
+	gw, err = New(cfg, newTestLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := gw.routeLabel(httptest.NewRequest("GET", "/x/1", nil)); got != "unnamed" {
+		t.Errorf("unnamed route = %q", got)
+	}
+	if got := gw.routeLabel(httptest.NewRequest("GET", "/y", nil)); got != "" {
+		t.Errorf("no route = %q, want empty", got)
 	}
 }
