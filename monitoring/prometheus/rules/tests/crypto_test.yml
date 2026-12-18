@@ -76,6 +76,131 @@ tests:
         alertname: CryptoDowngradeRefused
         exp_alerts: []
 
+  # Old counts back from failed scrapes are not new (the decoy counts were
+  # taken for new on 2026-12-15): a count equal to the last one seen in 7 days
+  # from a process that started when it did then. One failed scrape leaves a
+  # stale marker, so 8 minutes are enough; here 30 for "quiet" and 8 for "q8".
+  # A process restarted (in a gap or not) that counts the same again is new;
+  # so is a count that rose in a gap, the target's or Prometheus' own.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_tls_refused_total{job="quiet",profile="strict",reason="r"}'
+        values: '5x30 stale _x29 5x60'
+      - series: 'process_start_time_seconds{job="quiet"}'
+        values: '1000x30 stale _x29 1000x60'
+      - series: 'unheaded_tls_refused_total{job="q8",profile="strict",reason="r"}'
+        values: '5x30 stale _x8 5x80'
+      - series: 'process_start_time_seconds{job="q8"}'
+        values: '1000x30 stale _x8 1000x80'
+      - series: 'unheaded_tls_refused_total{job="rose",profile="strict",reason="r"}'
+        values: '5x30 stale _x29 7x60'
+      - series: 'process_start_time_seconds{job="rose"}'
+        values: '1000x30 stale _x29 1000x60'
+      - series: 'unheaded_tls_refused_total{job="restart-in-gap",profile="strict",reason="r"}'
+        values: '5x30 stale _x29 5x60'
+      - series: 'process_start_time_seconds{job="restart-in-gap"}'
+        values: '1000x30 stale _x29 5000x60'
+      - series: 'up{job="prometheus"}'
+        values: '1x130'
+    alert_rule_test:
+      - eval_time: 47m
+        alertname: CryptoDowngradeRefused
+        exp_alerts: []
+      - eval_time: 62m
+        alertname: CryptoDowngradeRefused
+        exp_alerts:
+          - exp_labels: {job: "restart-in-gap", profile: "strict", reason: "r", severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "restart-in-gap refused a peer on a strict link (r)"
+              description: "Both ends of a strict link are the Kingdom's own binaries, so a refusal is an old binary, a wrong configuration, or somebody else. The peer's address and what it offered are in the service's log line \"TLS handshake refused by the crypto policy\""
+              runbook_url: "wiki/Crypto-Policy.md"
+          - exp_labels: {job: "rose", profile: "strict", reason: "r", severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "rose refused a peer on a strict link (r)"
+              description: "Both ends of a strict link are the Kingdom's own binaries, so a refusal is an old binary, a wrong configuration, or somebody else. The peer's address and what it offered are in the service's log line \"TLS handshake refused by the crypto policy\""
+              runbook_url: "wiki/Crypto-Policy.md"
+      - eval_time: 80m
+        alertname: CryptoDowngradeRefused
+        exp_alerts: []
+
+  # No gap: the service restarts and its first refusal is the old count (1).
+  # The old series went stale at the restart; the new one is born with it.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_tls_refused_total{job="again",profile="strict",reason="r"}'
+        values: '1x30 stale _x59 1x40'
+      - series: 'process_start_time_seconds{job="again"}'
+        values: '1000x30 5000x100'
+      - series: 'up{job="prometheus"}'
+        values: '1x130'
+    alert_rule_test:
+      - eval_time: 92m
+        alertname: CryptoDowngradeRefused
+        exp_alerts:
+          - exp_labels: {job: "again", profile: "strict", reason: "r", severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "again refused a peer on a strict link (r)"
+              description: "Both ends of a strict link are the Kingdom's own binaries, so a refusal is an old binary, a wrong configuration, or somebody else. The peer's address and what it offered are in the service's log line \"TLS handshake refused by the crypto policy\""
+              runbook_url: "wiki/Crypto-Policy.md"
+
+  # Prometheus itself down 30 minutes: an old count is not new, one that rose
+  # in the gap is.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_tls_refused_total{job="same",profile="strict",reason="r"}'
+        values: '5x30 _x30 5x60'
+      - series: 'unheaded_tls_refused_total{job="up7",profile="strict",reason="r"}'
+        values: '5x30 _x30 7x60'
+      - series: 'process_start_time_seconds{job="same"}'
+        values: '1000x30 _x30 1000x60'
+      - series: 'process_start_time_seconds{job="up7"}'
+        values: '1000x30 _x30 1000x60'
+      - series: 'up{job="prometheus"}'
+        values: '1x30 _x30 1x60'
+    alert_rule_test:
+      - eval_time: 62m
+        alertname: CryptoDowngradeRefused
+        exp_alerts:
+          - exp_labels: {job: "up7", profile: "strict", reason: "r", severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "up7 refused a peer on a strict link (r)"
+              description: "Both ends of a strict link are the Kingdom's own binaries, so a refusal is an old binary, a wrong configuration, or somebody else. The peer's address and what it offered are in the service's log line \"TLS handshake refused by the crypto policy\""
+              runbook_url: "wiki/Crypto-Policy.md"
+      - eval_time: 77m
+        alertname: CryptoDowngradeRefused
+        exp_alerts: []
+
+  # A Prometheus without its history takes no old count for new.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_tls_refused_total{job="fresh",profile="strict",reason="r"}'
+        values: '5x60'
+      - series: 'process_start_time_seconds{job="fresh"}'
+        values: '1000x60'
+      - series: 'up{job="prometheus"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: CryptoDowngradeRefused
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: CryptoDowngradeRefused
+        exp_alerts: []
+
+  # The same rule makes CryptoBelowPolicy: an old count back from a gap is quiet.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_tls_handshakes_total{job="quiet",profile="strict",verdict="below_policy"}'
+        values: '1x30 stale _x29 1x60'
+      - series: 'process_start_time_seconds{job="quiet"}'
+        values: '1000x30 stale _x29 1000x60'
+      - series: 'up{job="prometheus"}'
+        values: '1x130'
+    alert_rule_test:
+      - eval_time: 62m
+        alertname: CryptoBelowPolicy
+        exp_alerts: []
+
   # The suite order is lost: after ten minutes.
   - interval: 1m
     input_series:

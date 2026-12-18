@@ -64,10 +64,24 @@ func tlsJobs(scrape []byte) ([]string, error) {
 }
 
 // rose is true when a counter went up in window, or appeared: increase()
-// does not see a series born with its first event. The count(up) keeps a
-// Prometheus that has just started from taking every old counter for new.
+// does not see a series born with its first event. A series is not new when
+// its count is the last one seen in the 7 days before AND its process started
+// when it did then: a target whose scrapes failed (one failure leaves a stale
+// marker) comes back with its old counts, which the decoy rules took for new
+// on 2026-12-15; a restarted process counting the same again is new. As in
+// rules/decoys.yml. The last_over_time(up) keeps a Prometheus without its
+// history from taking every old counter for new, and lets one back from a
+// gap of its own see what rose in it. Not caught: a service without
+// process_start_time_seconds (tyrin and wiki-server: ProcSubset=pid hides
+// /proc/stat) that comes back with the same count is still taken for new (a
+// false alert, not a missed one); a target gone longer than 7 days is new
+// again.
 func rose(selector, window string) string {
-	return fmt.Sprintf("(increase(%[1]s[%[2]s]) > 0)\n  or ((%[1]s > 0 unless %[1]s offset %[2]s) and on() (count(up offset %[2]s) > 0))", selector, window)
+	return fmt.Sprintf("(increase(%[1]s[%[2]s]) > 0)\n"+
+		"  or ((%[1]s > 0 unless %[1]s offset %[2]s\n"+
+		"      unless (%[1]s == last_over_time(%[1]s[7d] offset %[2]s)\n"+
+		"        and on(job, instance) ((process_start_time_seconds == last_over_time(process_start_time_seconds[7d] offset %[2]s)) > 0 unless process_start_time_seconds offset %[2]s)))\n"+
+		"    and on() (count(last_over_time(up[7d] offset %[2]s)) > 0))", selector, window)
 }
 
 func seconds(d cryptopolicy.Days) int { return int(d) * 86400 }
