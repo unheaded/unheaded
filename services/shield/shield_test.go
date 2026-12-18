@@ -1176,8 +1176,8 @@ func TestService_Middleware_Throttle(t *testing.T) {
 
 	wrapped := svc.Middleware()(inner)
 
-	// Use the same RemoteAddr for both requests because the rate limiter
-	// keys on the full SourceIP string (which is RemoteAddr in middleware).
+	// The same RemoteAddr for both requests: the rate limiter keys on the
+	// address of SourceIP (RemoteAddr in middleware, port dropped).
 	addr := "10.0.0.1:1111"
 
 	// First request allowed.
@@ -1908,5 +1908,95 @@ func TestRateLimiter_Cap(t *testing.T) {
 func TestDefaultConfig_MaxRateBuckets(t *testing.T) {
 	if got := DefaultConfig().MaxRateBuckets; got != 65536 {
 		t.Fatalf("MaxRateBuckets = %d, want 65536", got)
+	}
+}
+
+// Y-02: Middleware passes RemoteAddr, "ip:port". Each client keeps its own
+// bucket (by address, not by connection), not one shared "invalid" bucket.
+func TestService_Middleware_BucketPerClient(t *testing.T) {
+	svc := newTestService(&Config{DefaultRateLimit: 1, RateLimitWindow: time.Minute})
+	wrapped := svc.Middleware()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	send := func(addr string) int {
+		req := httptest.NewRequest("GET", "/", nil)
+		req.RemoteAddr = addr
+		rr := httptest.NewRecorder()
+		wrapped.ServeHTTP(rr, req)
+		return rr.Code
+	}
+	if c := send("10.0.0.1:1111"); c != http.StatusOK {
+		t.Fatalf("client A first = %d", c)
+	}
+	if c := send("10.0.0.2:2222"); c != http.StatusOK {
+		t.Fatalf("client B first = %d, want 200 (its own bucket)", c)
+	}
+	if c := send("10.0.0.1:3333"); c != http.StatusTooManyRequests {
+		t.Fatalf("client A from a new port = %d, want 429 (same address)", c)
+	}
+	if c := send("[2001:db8::1]:443"); c != http.StatusOK {
+		t.Fatalf("IPv6 client = %d", c)
+	}
+}
+
+func TestRateKey(t *testing.T) {
+	for in, want := range map[string]string{
+		"192.0.2.7":            "192.0.2.7",
+		"192.0.2.7:8080":       "192.0.2.7",
+		"::ffff:192.0.2.7":     "192.0.2.7",
+		"[::ffff:192.0.2.7]:1": "192.0.2.7",
+		"2001:db8:1:2::9":      "2001:db8:1:2::/64",
+		"[2001:db8:1:2::9]:80": "2001:db8:1:2::/64",
+		"[fe80::1%eth0]:80":    "fe80::/64",
+		"":                     "invalid",
+		"host:80":              "invalid",
+	} {
+		if got := rateKey(in); got != want {
+			t.Errorf("rateKey(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// Y-01: at the cap with nothing idle, new keys do not each scan the map:
+// one sweep a window, refusals in between.
+func TestRateLimiter_SweepOncePerWindow(t *testing.T) {
+	rl := &RateLimiter{buckets: make(map[string]*bucket), max: 4}
+	for i := 0; i < 4; i++ {
+		rl.Allow(fmt.Sprint(i), 10, time.Hour)
+	}
+	for i := 0; i < 100; i++ {
+		if rl.Allow(fmt.Sprint("new", i), 10, time.Hour) {
+			t.Fatal("a new key was let in at the cap")
+		}
+	}
+	if rl.sweeps != 1 {
+		t.Fatalf("sweeps = %d, want 1", rl.sweeps)
+	}
+}
+
+// Y-05: a window or limit of 0 or less neither panics nor wipes the map:
+// NewService takes the defaults for them, and Allow refuses.
+func TestService_BadLimits(t *testing.T) {
+	svc := NewService(newTestLogger(), nil, &Config{DefaultRateLimit: -1, RateLimitWindow: 0})
+	d := DefaultConfig()
+	if svc.config.DefaultRateLimit != d.DefaultRateLimit || svc.config.RateLimitWindow != d.RateLimitWindow {
+		t.Fatalf("config = %d/%v, want the defaults", svc.config.DefaultRateLimit, svc.config.RateLimitWindow)
+	}
+	if dec := svc.Evaluate(context.Background(), &Request{ID: "r", SourceIP: "192.0.2.1"}); dec.Action != ActionAllow {
+		t.Fatalf("action = %s", dec.Action)
+	}
+	rl := &RateLimiter{buckets: make(map[string]*bucket), max: 2}
+	rl.Allow("a", 5, time.Hour)
+	rl.Allow("b", 5, time.Hour)
+	for _, w := range []time.Duration{0, -time.Second} {
+		if rl.Allow("c", 5, w) {
+			t.Errorf("window %v allowed", w)
+		}
+	}
+	if rl.Allow("a", 0, time.Hour) {
+		t.Error("limit 0 allowed")
+	}
+	if len(rl.buckets) != 2 {
+		t.Fatalf("buckets = %d, want 2", len(rl.buckets))
 	}
 }

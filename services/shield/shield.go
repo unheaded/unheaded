@@ -98,9 +98,11 @@ type ThreatEvent struct {
 // RateLimiter tracks request rates, a bucket for each key, at most max
 // buckets (DefaultMaxRateBuckets when 0).
 type RateLimiter struct {
-	mu      sync.RWMutex
-	buckets map[string]*bucket
-	max     int
+	mu        sync.RWMutex
+	buckets   map[string]*bucket
+	max       int
+	lastSweep time.Time
+	sweeps    int // sweeps done, for tests
 }
 
 // DefaultMaxRateBuckets is Config.MaxRateBuckets when it is not set.
@@ -158,6 +160,19 @@ func DefaultConfig() *Config {
 func NewService(log *logger.Logger, wotan *wotanClient.Client, cfg *Config) *Service {
 	if cfg == nil {
 		cfg = DefaultConfig()
+	}
+	// A limit or window of 0 or less cannot rate anything (a window of 0
+	// divided by zero): take the defaults, on a copy of the caller's.
+	if cfg.DefaultRateLimit <= 0 || cfg.RateLimitWindow <= 0 {
+		c := *cfg
+		d := DefaultConfig()
+		if c.DefaultRateLimit <= 0 {
+			c.DefaultRateLimit = d.DefaultRateLimit
+		}
+		if c.RateLimitWindow <= 0 {
+			c.RateLimitWindow = d.RateLimitWindow
+		}
+		cfg = &c
 	}
 
 	return &Service{
@@ -399,7 +414,12 @@ func (s *Service) recordBlock() {
 func rateKey(source string) string {
 	addr, err := netip.ParseAddr(source)
 	if err != nil {
-		return "invalid"
+		// Service.Middleware passes RemoteAddr, "ip:port".
+		ap, perr := netip.ParseAddrPort(source)
+		if perr != nil {
+			return "invalid"
+		}
+		addr = ap.Addr()
 	}
 	addr = addr.Unmap() // PrefixFrom below drops an IPv6 zone
 	if addr.Is4() {
@@ -409,9 +429,14 @@ func rateKey(source string) string {
 }
 
 // Allow checks if a request should be allowed based on rate limit. A new key
-// at the cap first drops the buckets idle for a whole window (a fresh bucket
-// is the same as one of those), and is refused if none was.
+// at the cap drops the buckets due a refill (a fresh bucket is the same as
+// one of those), and is refused if none was. That sweep scans the map under
+// the lock, so it runs at most once a window: in between, a new key at the
+// cap is refused at once. A limit or window of 0 or less is refused.
 func (rl *RateLimiter) Allow(key string, limit int, window time.Duration) bool {
+	if limit <= 0 || window <= 0 {
+		return false
+	}
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 
@@ -423,6 +448,11 @@ func (rl *RateLimiter) Allow(key string, limit int, window time.Duration) bool {
 		}
 		if len(rl.buckets) >= max {
 			now := time.Now()
+			if !rl.lastSweep.IsZero() && now.Sub(rl.lastSweep) < window {
+				return false
+			}
+			rl.lastSweep = now
+			rl.sweeps++
 			for k, old := range rl.buckets {
 				if now.Sub(old.lastFill) >= old.window {
 					delete(rl.buckets, k)
