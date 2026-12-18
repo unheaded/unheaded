@@ -211,7 +211,13 @@ h.run({
     const tip = texts.filter(t => t.x > spot.x);
     check('under the pointer it is whole, with its address', [tip.some(t => /^unheaded-[a-z-]+$/.test(t.text) && t.text.length > 15), tip.some(t => /^172\.28\.1\.\d+$/.test(t.text))].join(), 'true,true');
     canvas.onmousemove({ offsetX: 1, offsetY: 1 });
-    check('and beside it nothing', canvas.title, '');
+    check('and beside it nothing', texts.some(t => /^172\.28\.1\.\d+$/.test(t.text)), false);
+    const plain = new Set(texts.map(t => t.text + t.x));
+    const far = drawn.reduce((a, d) => (d.x > a.x ? d : a));
+    canvas.onmousemove({ offsetX: far.x, offsetY: far.y });
+    const box = texts.filter(t => !plain.has(t.text + t.x));
+    check('the box of a node at the right edge stays inside', box.length > 2 && box.every(t => t.x >= 0 && t.x + t.text.length * 6.6 <= W), true);
+    canvas.onmouseleave();
     const widest = Math.max(...drawn.map(d => d.x)); W = 900; resized();
     check('a new width is drawn at once', Math.max(...drawn.map(d => d.x)) < widest, true);
     W = 1500; resized();

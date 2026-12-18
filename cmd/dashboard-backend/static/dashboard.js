@@ -1658,7 +1658,12 @@
         var hold = state.flowTableHold && !force, order;
         if (hold) {
             order = Array.prototype.map.call(body.children, function(tr) { return tr.flowKey; }).filter(function(k) { return rows[k]; });
-            want.forEach(function(x) { if (order.length < FLOW_ROWS && order.indexOf(x.k) < 0) order.push(x.k); });
+            // A new one goes below, or, with no room, where the first ended one was.
+            want.forEach(function(x) {
+                if (order.indexOf(x.k) >= 0) return;
+                if (order.length < FLOW_ROWS) { order.push(x.k); return; }
+                for (var g = 0; g < order.length; g++) { if (!now[order[g]]) { order[g] = x.k; return; } }
+            });
         } else {
             order = want.map(function(x) { return x.k; });
         }
