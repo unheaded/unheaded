@@ -165,6 +165,7 @@ func (g *Gateway) buildHandler() http.Handler {
 	// Logging should be outermost to capture all requests
 	loggingMw := middleware.NewLoggingMiddleware(g.log, g.metrics)
 	loggingMw.SetTrustedProxies(g.cfg.RateLimit.TrustedProxies)
+	loggingMw.SetRouteLabel(g.routeLabel)
 	handler = loggingMw.Handler(handler)
 
 	// Rate limiting
@@ -188,6 +189,21 @@ func (g *Gateway) buildHandler() http.Handler {
 	}
 
 	return handler
+}
+
+// routeLabel is the name of the route that serves r (the proxy's "route"
+// label too), "unnamed" for a route without one, or "" for none: a metric
+// label bounded by the configuration, not by the caller. A prefix would not
+// do: a catch-all route's is "", and two routes may share one.
+func (g *Gateway) routeLabel(r *http.Request) string {
+	rt := g.router.Match(r.URL.Path)
+	switch {
+	case rt == nil:
+		return ""
+	case rt.Config.Name == "":
+		return "unnamed"
+	}
+	return rt.Config.Name
 }
 
 // wotanMiddleware publishes request events to Wotan.

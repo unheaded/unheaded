@@ -35,6 +35,7 @@ import (
 
 	"unheaded/pkg/auth"
 	"unheaded/pkg/cmdline"
+	"unheaded/pkg/httputil"
 	"unheaded/pkg/ports"
 	pb "unheaded/proto/unheaded/v1"
 )
@@ -74,7 +75,7 @@ var (
 	// modern path goes via globalBackend; the variable was assigned but
 	// never read. Removed.)
 
-	// Rate limiters per endpoint
+	// Rate limiters per route pattern (rateLimitMiddleware)
 	rateLimiters = make(map[string]*rate.Limiter)
 	rlMutex      sync.RWMutex
 )
@@ -205,7 +206,7 @@ func newRESTHandler(cfg auth.ServiceAuthConfig) (http.Handler, error) {
 	restHandler := chainMiddleware(mux,
 		loggingMiddleware,
 		authMiddleware,
-		rateLimitMiddleware,
+		rateLimitMiddleware(mux),
 		recoveryMiddleware,
 	)
 	return auth.NewServiceHandler(restHandler, cfg, auth.ServiceRoutes{})
@@ -351,35 +352,40 @@ func authMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-// rateLimitMiddleware enforces per-endpoint rate limiting
-func rateLimitMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Skip rate limiting for health endpoint
-		if r.URL.Path == "/health" {
+// rateLimitMiddleware enforces a rate limit for each of mux's routes, keyed
+// by the route's pattern (httputil.RouteLabel): every path no route serves
+// shares the one "unmatched" limiter. A key of the caller's own path made a
+// limiter for each path ever asked for, kept for ever (review X-02).
+func rateLimitMiddleware(mux *http.ServeMux) Middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// Skip rate limiting for health endpoint
+			if r.URL.Path == "/health" {
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			endpoint := httputil.RouteLabel(mux, r)
+
+			rlMutex.Lock()
+			limiter, exists := rateLimiters[endpoint]
+			if !exists {
+				limiter = rate.NewLimiter(rate.Limit(rateLimitQPS), rateLimitQPS)
+				rateLimiters[endpoint] = limiter
+			}
+			rlMutex.Unlock()
+
+			if !limiter.Allow() {
+				writeJSON(w, http.StatusTooManyRequests, map[string]interface{}{
+					"code":    http.StatusTooManyRequests,
+					"message": "Rate limit exceeded",
+				})
+				return
+			}
+
 			next.ServeHTTP(w, r)
-			return
-		}
-
-		endpoint := r.URL.Path
-
-		rlMutex.Lock()
-		limiter, exists := rateLimiters[endpoint]
-		if !exists {
-			limiter = rate.NewLimiter(rate.Limit(rateLimitQPS), rateLimitQPS)
-			rateLimiters[endpoint] = limiter
-		}
-		rlMutex.Unlock()
-
-		if !limiter.Allow() {
-			writeJSON(w, http.StatusTooManyRequests, map[string]interface{}{
-				"code":    http.StatusTooManyRequests,
-				"message": "Rate limit exceeded",
-			})
-			return
-		}
-
-		next.ServeHTTP(w, r)
-	})
+		})
+	}
 }
 
 // recoveryMiddleware catches panics and returns 500

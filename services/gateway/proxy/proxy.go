@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"unheaded/pkg/httputil"
 	"unheaded/pkg/logger"
 	"unheaded/pkg/metrics"
 	"unheaded/services/gateway/config"
@@ -233,7 +234,7 @@ func (p *ReverseProxy) proxyRequest(w http.ResponseWriter, r *http.Request, back
 		labels := metrics.Labels{
 			"route":   p.cfg.Name,
 			"backend": backend,
-			"method":  r.Method,
+			"method":  httputil.BoundedMethod(r.Method),
 			"status":  statusCodeClass(resp.StatusCode),
 		}
 		p.requestDuration.WithLabels(labels).Observe(duration.Seconds())

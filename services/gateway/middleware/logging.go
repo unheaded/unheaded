@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"time"
 
+	"unheaded/pkg/httputil"
 	"unheaded/pkg/logger"
 	"unheaded/pkg/metrics"
 )
@@ -69,6 +70,25 @@ type LoggingMiddleware struct {
 	durationHist     *metrics.HistogramVec
 	responseSizeHist *metrics.HistogramVec
 	trustedProxies   map[string]bool
+	routeLabel       func(*http.Request) string
+}
+
+// SetRouteLabel names the route that serves a request, as the path label
+// of the request metrics; "" means no route. Without one every request is
+// "unmatched". The caller's own path was the label before: a series for each
+// path ever asked for, kept for ever (review X-03). Call it before serving.
+func (m *LoggingMiddleware) SetRouteLabel(fn func(*http.Request) string) {
+	m.routeLabel = fn
+}
+
+// pathLabel is the route serving r, or "unmatched".
+func (m *LoggingMiddleware) pathLabel(r *http.Request) string {
+	if m.routeLabel != nil {
+		if l := m.routeLabel(r); l != "" {
+			return l
+		}
+	}
+	return "unmatched"
 }
 
 // SetTrustedProxies names the peers whose forwarding headers are believed.
@@ -159,8 +179,8 @@ func (m *LoggingMiddleware) Handler(next http.Handler) http.Handler {
 		// Record metrics
 		if m.metrics != nil {
 			labels := metrics.Labels{
-				"method": r.Method,
-				"path":   normalizePath(r.URL.Path),
+				"method": httputil.BoundedMethod(r.Method),
+				"path":   m.pathLabel(r),
 				"status": statusCodeClass(rw.status),
 			}
 
@@ -169,44 +189,6 @@ func (m *LoggingMiddleware) Handler(next http.Handler) http.Handler {
 			m.responseSizeHist.WithLabels(labels).Observe(float64(rw.size))
 		}
 	})
-}
-
-// normalizePath normalizes a path for metrics labels.
-func normalizePath(path string) string {
-	// Replace numeric path segments with placeholders
-	// e.g., /users/123 -> /users/:id
-	result := make([]byte, 0, len(path))
-	inSegment := false
-	isNumeric := true
-
-	for i := 0; i < len(path); i++ {
-		c := path[i]
-		if c == '/' {
-			if inSegment && isNumeric {
-				result = append(result, ":id"...)
-			}
-			result = append(result, '/')
-			inSegment = false
-			isNumeric = true
-		} else {
-			inSegment = true
-			if c < '0' || c > '9' {
-				isNumeric = false
-			}
-			if !isNumeric {
-				result = append(result, c)
-			}
-		}
-	}
-
-	if inSegment && isNumeric {
-		result = append(result, ":id"...)
-	}
-
-	if len(result) == 0 {
-		return "/"
-	}
-	return string(result)
 }
 
 // statusCodeClass returns the status code class (2xx, 3xx, etc.).

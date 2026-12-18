@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -94,11 +95,18 @@ type ThreatEvent struct {
 	Mitigated   bool      `json:"mitigated"`
 }
 
-// RateLimiter tracks request rates.
+// RateLimiter tracks request rates, a bucket for each key, at most max
+// buckets (DefaultMaxRateBuckets when 0).
 type RateLimiter struct {
-	mu      sync.RWMutex
-	buckets map[string]*bucket
+	mu        sync.RWMutex
+	buckets   map[string]*bucket
+	max       int
+	lastSweep time.Time
+	sweeps    int // sweeps done, for tests
 }
+
+// DefaultMaxRateBuckets is Config.MaxRateBuckets when it is not set.
+const DefaultMaxRateBuckets = 65536
 
 type bucket struct {
 	tokens    int
@@ -121,6 +129,7 @@ type Service struct {
 	// Counters
 	requestsProcessed int64
 	requestsBlocked   int64
+	rateTableFull     int64 // throttled because the rate table was full
 }
 
 // Config holds Shield service configuration.
@@ -130,6 +139,13 @@ type Config struct {
 	MaxRequestBodySize  int64         `json:"max_request_body_size"`
 	EnableThreatLogging bool          `json:"enable_threat_logging"`
 	WotanTopic          string        `json:"wotan_topic"`
+	// MaxRateBuckets caps the rate limiter's buckets, one for each source
+	// address (an IPv6 one by its /64). At the cap, a new source sweeps out
+	// the buckets idle for a whole window, at most once a window; if none
+	// was idle, or the window's sweep has run, it is throttled with the
+	// reason "rate table full" (Stats: rate_table_full) until the next one.
+	// Sources the table already holds are not affected.
+	MaxRateBuckets int `json:"max_rate_buckets"`
 }
 
 // DefaultConfig returns sensible defaults.
@@ -140,6 +156,7 @@ func DefaultConfig() *Config {
 		MaxRequestBodySize:  10 * 1024 * 1024, // 10MB
 		EnableThreatLogging: true,
 		WotanTopic:          "shield.events",
+		MaxRateBuckets:      DefaultMaxRateBuckets,
 	}
 }
 
@@ -147,6 +164,23 @@ func DefaultConfig() *Config {
 func NewService(log *logger.Logger, wotan *wotanClient.Client, cfg *Config) *Service {
 	if cfg == nil {
 		cfg = DefaultConfig()
+	}
+	// A limit or window of 0 or less cannot rate anything (a window of 0
+	// divided by zero), nor a cap of 0: take the defaults, on a copy of the
+	// caller's.
+	if cfg.DefaultRateLimit <= 0 || cfg.RateLimitWindow <= 0 || cfg.MaxRateBuckets <= 0 {
+		c := *cfg
+		d := DefaultConfig()
+		if c.DefaultRateLimit <= 0 {
+			c.DefaultRateLimit = d.DefaultRateLimit
+		}
+		if c.RateLimitWindow <= 0 {
+			c.RateLimitWindow = d.RateLimitWindow
+		}
+		if c.MaxRateBuckets <= 0 {
+			c.MaxRateBuckets = d.MaxRateBuckets
+		}
+		cfg = &c
 	}
 
 	return &Service{
@@ -157,6 +191,7 @@ func NewService(log *logger.Logger, wotan *wotanClient.Client, cfg *Config) *Ser
 		threats: make([]*ThreatEvent, 0),
 		rateLimiter: &RateLimiter{
 			buckets: make(map[string]*bucket),
+			max:     cfg.MaxRateBuckets,
 		},
 	}
 }
@@ -188,7 +223,23 @@ func (s *Service) Evaluate(ctx context.Context, req *Request) *Decision {
 	}
 
 	// Check rate limit
-	if !s.rateLimiter.Allow(req.SourceIP, s.config.DefaultRateLimit, s.config.RateLimitWindow) {
+	switch res := s.rateLimiter.allow(rateKey(req.SourceIP), s.config.DefaultRateLimit, s.config.RateLimitWindow); res {
+	case rateAllowed:
+	case rateTableFull, rateTableFullSwept:
+		if res == rateTableFullSwept {
+			// Once a window at most: the sweep runs that often.
+			s.log.Warn().Int("max_rate_buckets", s.rateLimiter.max).
+				Msg("Rate table full, nothing idle: new sources throttled for a window")
+		}
+		decision.Action = ActionThrottle
+		decision.Reason = "rate table full"
+		decision.RiskScore = 0.7
+		s.recordBlock()
+		s.mu.Lock()
+		s.rateTableFull++
+		s.mu.Unlock()
+		return decision
+	default:
 		decision.Action = ActionThrottle
 		decision.Reason = "rate limit exceeded"
 		decision.RiskScore = 0.7
@@ -380,13 +431,75 @@ func (s *Service) recordBlock() {
 	s.mu.Unlock()
 }
 
-// Allow checks if a request should be allowed based on rate limit.
+// rateKey is the rate limiter's key for a source_ip: the address, an IPv6
+// one by its /64 and without a zone, or "invalid" for anything that is not an
+// address. The field is the caller's, up to the whole body: a key of the
+// string itself made a bucket for each string, kept for ever (review X-04).
+func rateKey(source string) string {
+	addr, err := netip.ParseAddr(source)
+	if err != nil {
+		// Service.Middleware passes RemoteAddr, "ip:port".
+		ap, perr := netip.ParseAddrPort(source)
+		if perr != nil {
+			return "invalid"
+		}
+		addr = ap.Addr()
+	}
+	addr = addr.Unmap() // PrefixFrom below drops an IPv6 zone
+	if addr.Is4() {
+		return addr.String()
+	}
+	return netip.PrefixFrom(addr, 64).Masked().String()
+}
+
+// Allow checks if a request should be allowed based on rate limit. A new key
+// at the cap drops the buckets due a refill (a fresh bucket is the same as
+// one of those), and is refused if none was. That sweep scans the map under
+// the lock, so it runs at most once a window: in between, a new key at the
+// cap is refused at once. A limit or window of 0 or less is refused.
 func (rl *RateLimiter) Allow(key string, limit int, window time.Duration) bool {
+	return rl.allow(key, limit, window) == rateAllowed
+}
+
+// rateResult is what allow decided.
+type rateResult int
+
+const (
+	rateAllowed rateResult = iota
+	rateLimited
+	rateTableFull      // a new key at the cap, between sweeps
+	rateTableFullSwept // a new key at the cap; this call's sweep found nothing idle
+)
+
+func (rl *RateLimiter) allow(key string, limit int, window time.Duration) rateResult {
+	if limit <= 0 || window <= 0 {
+		return rateLimited
+	}
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 
 	b, ok := rl.buckets[key]
 	if !ok {
+		max := rl.max
+		if max <= 0 {
+			max = DefaultMaxRateBuckets
+		}
+		if len(rl.buckets) >= max {
+			now := time.Now()
+			if !rl.lastSweep.IsZero() && now.Sub(rl.lastSweep) < window {
+				return rateTableFull
+			}
+			rl.lastSweep = now
+			rl.sweeps++
+			for k, old := range rl.buckets {
+				if now.Sub(old.lastFill) >= old.window {
+					delete(rl.buckets, k)
+				}
+			}
+			if len(rl.buckets) >= max {
+				return rateTableFullSwept
+			}
+		}
 		b = &bucket{
 			tokens:    limit,
 			lastFill:  time.Now(),
@@ -406,9 +519,9 @@ func (rl *RateLimiter) Allow(key string, limit int, window time.Duration) bool {
 
 	if b.tokens > 0 {
 		b.tokens--
-		return true
+		return rateAllowed
 	}
-	return false
+	return rateLimited
 }
 
 func min(a, b int) int {
@@ -426,6 +539,7 @@ func (s *Service) Stats() map[string]interface{} {
 	return map[string]interface{}{
 		"requests_processed": s.requestsProcessed,
 		"requests_blocked":   s.requestsBlocked,
+		"rate_table_full":    s.rateTableFull,
 		"active_rules":       len(s.rules),
 		"threats_detected":   len(s.threats),
 	}

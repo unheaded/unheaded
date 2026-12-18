@@ -15,6 +15,8 @@ import (
 	"sync"
 	"testing"
 
+	"golang.org/x/time/rate"
+
 	pb "unheaded/proto/unheaded/v1"
 
 	"google.golang.org/grpc"
@@ -408,7 +410,7 @@ func TestRateLimitMiddleware_HealthSkipped(t *testing.T) {
 	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
-	handler := rateLimitMiddleware(inner)
+	handler := rateLimitMiddleware(newTestMux())(inner)
 
 	req := httptest.NewRequest(http.MethodGet, "/health", nil)
 	w := httptest.NewRecorder()
@@ -423,7 +425,7 @@ func TestRateLimitMiddleware_Normal(t *testing.T) {
 	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
-	handler := rateLimitMiddleware(inner)
+	handler := rateLimitMiddleware(newTestMux())(inner)
 
 	// Normal request should pass (rate limit is 1000 QPS)
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/rate-test-"+t.Name(), nil)
@@ -1815,7 +1817,7 @@ func TestFullMiddlewareChain(t *testing.T) {
 	handler := chainMiddleware(mux,
 		loggingMiddleware,
 		authMiddleware,
-		rateLimitMiddleware,
+		rateLimitMiddleware(mux),
 		recoveryMiddleware,
 	)
 
@@ -1977,5 +1979,45 @@ func TestMockPagingSurvivesAnyOffsetAndLimit(t *testing.T) {
 				t.Errorf("dictionaries = %d, want %d", len(l.Dictionaries), tc.dicts)
 			}
 		})
+	}
+}
+
+// X-02: a limiter for each caller's path was kept for ever. Keyed by the
+// mux's pattern, made-up and long paths share one limiter, and two ids of
+// one route share theirs.
+func TestRateLimitMiddleware_KeyedByRoute(t *testing.T) {
+	rlMutex.Lock()
+	rateLimiters = make(map[string]*rate.Limiter)
+	rlMutex.Unlock()
+	mux := newTestMux()
+	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	handler := rateLimitMiddleware(mux)(inner)
+	for i := 0; i < 300; i++ {
+		paths := []string{
+			fmt.Sprintf("/made-up-%d-%s", i, strings.Repeat("x", 2000)),
+			fmt.Sprintf("/api/v1/sophia/dictionaries/%d", i),
+		}
+		for _, p := range paths {
+			handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, p, nil))
+		}
+	}
+	rlMutex.RLock()
+	defer rlMutex.RUnlock()
+	if len(rateLimiters) != 2 {
+		keys := make([]string, 0, len(rateLimiters))
+		for k := range rateLimiters {
+			if len(k) > 60 {
+				k = k[:60]
+			}
+			keys = append(keys, k)
+		}
+		t.Fatalf("limiters = %d, want 2 (one route, one unmatched); some keys: %v", len(rateLimiters), keys[:min(len(keys), 5)])
+	}
+	for _, k := range []string{"unmatched", "GET /api/v1/sophia/dictionaries/{id}"} {
+		if _, ok := rateLimiters[k]; !ok {
+			t.Errorf("no limiter for %q", k)
+		}
 	}
 }

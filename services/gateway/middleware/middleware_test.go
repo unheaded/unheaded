@@ -4,11 +4,13 @@
 package middleware
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +19,7 @@ import (
 	"time"
 
 	"unheaded/pkg/logger"
+	"unheaded/pkg/metrics"
 	"unheaded/services/gateway/config"
 )
 
@@ -938,28 +941,6 @@ func TestClientIP_NoTrustedProxies(t *testing.T) {
 	}
 }
 
-func TestNormalizePath(t *testing.T) {
-	tests := []struct {
-		input string
-		want  string
-	}{
-		{"/users/123", "/users/:id"},
-		{"/users/42/posts/7", "/users/:id/posts/:id"},
-		{"/health", "/health"},
-		{"/api/v1/items", "/api/v1/items"},
-		{"/", "/"},
-		{"", "/"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.input, func(t *testing.T) {
-			got := normalizePath(tt.input)
-			if got != tt.want {
-				t.Fatalf("normalizePath(%q) = %q, want %q", tt.input, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestStatusCodeClass(t *testing.T) {
 	tests := []struct {
 		code int
@@ -1235,5 +1216,63 @@ func TestAuth_JWTRefusals(t *testing.T) {
 		if rr.Code != http.StatusUnauthorized {
 			t.Errorf("%s: got %d, want 401", c.name, rr.Code)
 		}
+	}
+}
+
+// X-03: method and path labels were the caller's own words, so every new
+// method or path was a new series kept for ever. Now the method is one of
+// HTTP's or OTHER, and the path is the route that served it, or unmatched.
+func TestLoggingMiddleware_BoundedLabels(t *testing.T) {
+	reg := metrics.NewRegistry()
+	lm := NewLoggingMiddleware(testLogger(), reg)
+	lm.SetRouteLabel(func(r *http.Request) string {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			return "/api/"
+		}
+		return ""
+	})
+	handler := lm.Handler(okHandler())
+	for i := 0; i < 400; i++ {
+		for _, p := range []string{fmt.Sprintf("/api/x%d", i), fmt.Sprintf("/made-up-%d", i)} {
+			req := httptest.NewRequest(fmt.Sprintf("WORD%d", i), p, nil)
+			handler.ServeHTTP(httptest.NewRecorder(), req)
+			handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, p, nil))
+		}
+	}
+	var buf bytes.Buffer
+	if err := reg.Gather(&buf); err != nil {
+		t.Fatal(err)
+	}
+	series := map[string]bool{}
+	for _, line := range strings.Split(buf.String(), "\n") {
+		if strings.HasPrefix(line, "gateway_requests_total{") {
+			series[line[:strings.LastIndex(line, " ")]] = true
+		}
+	}
+	// GET and OTHER, each on /api/ and unmatched, all 2xx.
+	if len(series) != 4 {
+		t.Fatalf("gateway_requests_total series = %d, want 4", len(series))
+	}
+	for s := range series {
+		if !strings.Contains(s, `path="/api/"`) && !strings.Contains(s, `path="unmatched"`) {
+			t.Errorf("unbounded path label: %s", s)
+		}
+		if !strings.Contains(s, `method="GET"`) && !strings.Contains(s, `method="OTHER"`) {
+			t.Errorf("unbounded method label: %s", s)
+		}
+	}
+}
+
+// Without a route labeller every request is unmatched.
+func TestLoggingMiddleware_NoRouteLabel(t *testing.T) {
+	reg := metrics.NewRegistry()
+	handler := NewLoggingMiddleware(testLogger(), reg).Handler(okHandler())
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/users/123", nil))
+	var buf bytes.Buffer
+	if err := reg.Gather(&buf); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), `path="unmatched"`) {
+		t.Fatalf("want path=\"unmatched\" in:\n%s", buf.String())
 	}
 }
