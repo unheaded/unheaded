@@ -76,6 +76,32 @@ tests:
         alertname: CryptoDowngradeRefused
         exp_alerts: []
 
+  # One target unscraped for 20 minutes while Prometheus scrapes the rest:
+  # an old count back after the gap is not new (it was taken for new, as the
+  # decoy counts were on 2026-12-15). A count that rose in the gap is.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_tls_handshakes_total{job="wotan",profile="strict",verdict="below_policy"}'
+        values: '1x30 _x20 1x30'
+      - series: 'unheaded_tls_handshakes_total{job="akira",profile="strict",verdict="below_policy"}'
+        values: '1x30 _x20 3x30'
+      - series: 'unheaded_tls_refused_total{job="wotan",profile="strict",reason="no_allowed_group"}'
+        values: '2x30 _x20 2x30'
+      - series: 'up{job="prometheus"}'
+        values: '1x90'
+    alert_rule_test:
+      - eval_time: 53m
+        alertname: CryptoBelowPolicy
+        exp_alerts:
+          - exp_labels: {job: "akira", profile: "strict", verdict: "below_policy", severity: "warning", urgency: "none"}
+            exp_annotations:
+              summary: "akira: a strict link is below the crypto policy"
+              description: "TLS , , , certificate , as . The policy does not allow one of them and no exception runs for it. A certificate from before ADR-159 (ECDSA-P256) reads this way until it is reissued"
+              runbook_url: "wiki/Crypto-Policy.md"
+      - eval_time: 53m
+        alertname: CryptoDowngradeRefused
+        exp_alerts: []
+
   # The suite order is lost: after ten minutes.
   - interval: 1m
     input_series:

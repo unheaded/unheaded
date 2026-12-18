@@ -11,7 +11,7 @@ groups:
       - alert: CryptoBelowPolicy
         expr: |
           (increase(unheaded_tls_handshakes_total{verdict="below_policy",profile!="outbound"}[15m]) > 0)
-            or ((unheaded_tls_handshakes_total{verdict="below_policy",profile!="outbound"} > 0 unless unheaded_tls_handshakes_total{verdict="below_policy",profile!="outbound"} offset 15m) and on() (count(up offset 15m) > 0))
+            or ((unheaded_tls_handshakes_total{verdict="below_policy",profile!="outbound"} > 0 unless unheaded_tls_handshakes_total{verdict="below_policy",profile!="outbound"} offset 15m unless (unheaded_tls_handshakes_total{verdict="below_policy",profile!="outbound"} == last_over_time(unheaded_tls_handshakes_total{verdict="below_policy",profile!="outbound"}[7d] offset 15m))) and on() (count(up offset 15m) > 0))
         labels:
           severity: warning
           urgency: none
@@ -23,7 +23,7 @@ groups:
       - alert: CryptoDowngradeRefused
         expr: |
           (increase(unheaded_tls_refused_total{profile="strict"}[15m]) > 0)
-            or ((unheaded_tls_refused_total{profile="strict"} > 0 unless unheaded_tls_refused_total{profile="strict"} offset 15m) and on() (count(up offset 15m) > 0))
+            or ((unheaded_tls_refused_total{profile="strict"} > 0 unless unheaded_tls_refused_total{profile="strict"} offset 15m unless (unheaded_tls_refused_total{profile="strict"} == last_over_time(unheaded_tls_refused_total{profile="strict"}[7d] offset 15m))) and on() (count(up offset 15m) > 0))
         labels:
           severity: warning
           urgency: none

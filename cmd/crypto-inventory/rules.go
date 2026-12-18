@@ -64,10 +64,14 @@ func tlsJobs(scrape []byte) ([]string, error) {
 }
 
 // rose is true when a counter went up in window, or appeared: increase()
-// does not see a series born with its first event. The count(up) keeps a
-// Prometheus that has just started from taking every old counter for new.
+// does not see a series born with its first event. A series is not new when
+// its count is the last one seen in the 7 days before: a target unscraped
+// for longer than window comes back with its old counts, which the decoy
+// rules took for new on 2026-12-15. The count(up) keeps a Prometheus that
+// has just started from taking every old counter for new. Not caught: a
+// restart and the same count again, across a gap longer than window.
 func rose(selector, window string) string {
-	return fmt.Sprintf("(increase(%[1]s[%[2]s]) > 0)\n  or ((%[1]s > 0 unless %[1]s offset %[2]s) and on() (count(up offset %[2]s) > 0))", selector, window)
+	return fmt.Sprintf("(increase(%[1]s[%[2]s]) > 0)\n  or ((%[1]s > 0 unless %[1]s offset %[2]s unless (%[1]s == last_over_time(%[1]s[7d] offset %[2]s))) and on() (count(up offset %[2]s) > 0))", selector, window)
 }
 
 func seconds(d cryptopolicy.Days) int { return int(d) * 86400 }
