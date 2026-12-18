@@ -1110,6 +1110,7 @@ body {
 .flow-graph-wrapper {
     flex: 1;
     min-height: 500px;
+    height: clamp(500px, 65vh, 900px);
     background: var(--bg-card);
     border-radius: var(--radius-md);
     border: 1px solid var(--border-color);

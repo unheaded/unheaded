@@ -10,21 +10,22 @@ const h = require('./harness.cjs');
 const W = 1200, H = 500;
 
 // A canvas that records what is painted and how faint it is.
-let arcs = [], texts = [], strokes = [], transform = null;
+let arcs = [], texts = [], strokes = [], rings = [], transform = null;
 const ctx = (() => {
-  let alpha = 1, stack = [], at = null, font = '';
+  let alpha = 1, stack = [], at = null, font = '', style = '', dash = [], ring = null;
   const self = {
     save() { stack.push(alpha); }, restore() { alpha = stack.pop(); },
     setTransform(...a) { transform = a; },
-    clearRect() { arcs = []; texts = []; strokes = []; },
-    beginPath() { at = null; }, moveTo(x, y) { at = at || { x, y }; }, lineTo() {}, closePath() { at = null; },
-    arc(x, y, r) { arcs.push({ x, y, r, alpha }); },
-    stroke() { if (at) strokes.push({ x: at.x, y: at.y, alpha }); },
+    clearRect() { arcs = []; texts = []; strokes = []; rings = []; },
+    beginPath() { at = null; ring = null; }, moveTo(x, y) { at = at || { x, y }; }, lineTo() {}, closePath() { at = null; },
+    setLineDash(d) { dash = d; },
+    arc(x, y, r) { arcs.push({ x, y, r, alpha }); ring = { x, y, r }; },
+    stroke() { if (at) strokes.push({ x: at.x, y: at.y, alpha, dashed: dash.length > 0, style }); else if (ring) rings.push(Object.assign({ style }, ring)); },
     fillText(text, x, y) { texts.push({ text: String(text), x, y, alpha, font }); },
   };
   return new Proxy(self, {
     get: (t, k) => (k in t ? t[k] : () => ({})),
-    set: (t, k, v) => { if (k === 'globalAlpha') alpha = v; if (k === 'font') font = v; return true; },
+    set: (t, k, v) => { if (k === 'globalAlpha') alpha = v; if (k === 'font') font = v; if (k === 'strokeStyle') style = v; return true; },
   });
 })();
 const canvas = document.getElementById('flow-canvas');
@@ -46,6 +47,7 @@ for (const id of ['flow-pause', 'flow-filter-clear', 'flow-table-wrapper']) {
 const pauseClass = new Set();
 document.getElementById('flow-pause').classList = { toggle: (c, on) => (on ? pauseClass.add(c) : pauseClass.delete(c)), add() {}, remove() {}, contains: c => pauseClass.has(c) };
 document.addEventListener = (ev, fn) => { on['document ' + ev] = fn; };
+window.addEventListener = (ev, fn) => { on['window ' + ev] = fn; };
 
 const flow = (src, dst, dp, o) => Object.assign({ key: { src_addr: src, dst_addr: dst, src_port: 45000, dst_port: dp, protocol: 6 }, bytes_in: 100, packets_in: 1, state: 'established', last_seen: 1_000_000 }, o);
 const names = {
@@ -101,6 +103,22 @@ h.run({
     check('where the layout put it', end !== was && Math.abs(half - was) < Math.abs(end - was), true);
     check('everything whole again', [node('kanban').alpha, texts.find(t => t.text === ':80 (1)').alpha].join(), '1,1');
 
+    // A new size mid-glide: the end at once, and the glide stops.
+    await refresh(A);
+    frame(1500);
+    on['window resize']();
+    const kanbanNow = node('kanban');
+    frame(1550);
+    check('a resize mid-glide draws the end at once', [kanbanNow && kanbanNow.alpha, frames.length].join(), '0.45,0');
+    // Leaving the page mid-glide stops it; coming back draws the end.
+    await refresh(A.concat(flow('10.0.0.1', '172.28.1.7', 80)));
+    frame(1600);
+    clickTab('overview');
+    frame(1650);
+    check('leaving the page mid-glide stops it', frames.length, 0);
+    clickTab('flows');
+    check('back on the page: the end at once', [node('kanban').alpha, frames.length].join(), '1,0');
+
     // The same flows again: nothing moves, and no label blinks.
     await refresh(A.concat(flow('10.0.0.1', '172.28.1.7', 80)));
     const seen = [];
@@ -139,6 +157,7 @@ h.run({
     check('a click keeps only its connections', srcs(), '10.0.0.1');
     check('and says whose', [prop('flow-filter', 'hidden'), prop('flow-filter-name', 'textContent')].join(), 'false,west (10.0.0.1)');
     check('the graph stays lit without the pointer', node('east').alpha < 0.2, true);
+    check('the chosen node has a gold ring', rings.filter(r => Math.abs(r.x - west.x) < 1 && Math.abs(r.y - west.y) < 1).some(r => r.style === '#d4a843'), true);
     await refresh(A.concat(flow('10.0.0.2', '172.28.1.7', 80)));
     check('a refresh keeps the choice', srcs(), '10.0.0.1');
     on['flow-filter-clear click']();
@@ -178,6 +197,20 @@ h.run({
     for (let n = 1; n < 8; n++) await refresh(many(n * 9));
     check('held, still at most 50 rows', rows().length, 50);
     check('held, open flows are not greyed', rows().every(tr => tr.className === ''), true);
+    // Held: a flow still open that falls out of the first 50 keeps its row,
+    // ungreyed, and is not pushed out by one that rose into them.
+    on['flow-table-wrapper pointerleave']();
+    const plain = Array.from({ length: 70 }, (_, i) => flow('10.1.0.' + i, '172.28.1.5', 80, { bytes_in: i }));
+    await refresh(plain);
+    on['flow-table-wrapper pointerenter']({ pointerType: 'mouse' });
+    await refresh(plain.map((f, i) => (i === 69 ? Object.assign({}, f, { bytes_in: 0 }) : i === 0 ? Object.assign({}, f, { bytes_in: 1000 }) : f)));
+    const r69 = rows().find(tr => String(tr.children[0].textContent).startsWith('10.1.0.69:'));
+    check('held, a flow that fell out of the first 50 keeps its row', [!!r69, r69 && r69.className].join(), 'true,');
+    // Full and held: a new flow takes an ended one's place.
+    await refresh(many(70).slice(0, 69).concat(flow('10.9.9.9', '172.28.1.5', 80, { bytes_in: 999 })));
+    const ended = rows().filter(tr => tr.className === 'flow-gone').length;
+    check('full and held, a new flow still shows', [rows().length, srcs().includes('10.9.9.9')].join(), '50,true');
+    check('in an ended one\'s place', ended < 50, true);
     on['flow-table-wrapper pointerleave']();
     on['flow-table-wrapper pointerenter']({ pointerType: 'touch' });
     await refresh(many(3));
@@ -234,6 +267,8 @@ h.run({
     const line = st => (new RegExp(st + ": '(#[0-9a-f]+)'").exec(js) || [])[1];
     check('its colours are the lines\'', [colour('established') === line('established'), colour('opening') === line('syn_sent'), colour('closing') === line('close_wait'), colour('closed') === line('closed')].join(), 'true,true,true,true');
     check('the backend\'s syn_received is opening', line('syn_received'), line('syn_sent'));
+    await refresh([flow('10.0.0.1', '172.28.1.5', 18001, { state: 'syn_received' })]);
+    check('and dashed as one', strokes.length > 0 && strokes.every(s => s.dashed && s.style === line('syn_sent')), true);
     check('and anything else has its swatch', colour('new'), (/STATE_COLORS\[s\] \|\| '(#[0-9a-f]+)'/.exec(js) || [])[1]);
     // An inline canvas leaves room below it, and its wrapper grew by that at each resize.
     check('the canvas is a block', /\.flow-graph-wrapper canvas \{\s*display: block;/.test(css), true);
