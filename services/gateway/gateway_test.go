@@ -4,11 +4,13 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -478,6 +480,25 @@ func TestGatewayIntegration(t *testing.T) {
 
 		if rec.Code != http.StatusNotFound {
 			t.Errorf("Expected 404, got %d", rec.Code)
+		}
+	})
+
+	// X-03: the request metrics name the route's prefix, not the caller's path.
+	t.Run("labels request metrics by route", func(t *testing.T) {
+		var buf bytes.Buffer
+		if err := gw.GetMetrics().Gather(&buf); err != nil {
+			t.Fatal(err)
+		}
+		out := buf.String()
+		for _, want := range []string{`path="/api/"`, `path="unmatched"`} {
+			if !strings.Contains(out, want) {
+				t.Errorf("metrics lack %s", want)
+			}
+		}
+		for _, bad := range []string{`path="/api/users"`, `path="/unknown"`} {
+			if strings.Contains(out, bad) {
+				t.Errorf("metrics carry the caller's path %s", bad)
+			}
 		}
 	})
 }

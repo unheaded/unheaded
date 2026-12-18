@@ -165,6 +165,7 @@ func (g *Gateway) buildHandler() http.Handler {
 	// Logging should be outermost to capture all requests
 	loggingMw := middleware.NewLoggingMiddleware(g.log, g.metrics)
 	loggingMw.SetTrustedProxies(g.cfg.RateLimit.TrustedProxies)
+	loggingMw.SetRouteLabel(g.routeLabel)
 	handler = loggingMw.Handler(handler)
 
 	// Rate limiting
@@ -188,6 +189,15 @@ func (g *Gateway) buildHandler() http.Handler {
 	}
 
 	return handler
+}
+
+// routeLabel is the path prefix of the route that serves r, or "" for none:
+// a metric label bounded by the configuration, not by the caller.
+func (g *Gateway) routeLabel(r *http.Request) string {
+	if rt := g.router.Match(r.URL.Path); rt != nil {
+		return rt.Config.PathPrefix
+	}
+	return ""
 }
 
 // wotanMiddleware publishes request events to Wotan.
