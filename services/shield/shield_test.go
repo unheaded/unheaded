@@ -2000,3 +2000,37 @@ func TestService_BadLimits(t *testing.T) {
 		t.Fatalf("buckets = %d, want 2", len(rl.buckets))
 	}
 }
+
+// Z-02: a refusal because the table is full is told apart from a source's
+// own limit: its own reason and its own count in Stats.
+func TestEvaluate_TableFullIsVisible(t *testing.T) {
+	svc := newTestService(&Config{DefaultRateLimit: 1, RateLimitWindow: time.Hour, MaxRateBuckets: 2})
+	ev := func(ip string) *Decision {
+		return svc.Evaluate(context.Background(), &Request{ID: "r", SourceIP: ip})
+	}
+	ev("192.0.2.1")
+	ev("192.0.2.2")
+	if d := ev("192.0.2.1"); d.Reason != "rate limit exceeded" {
+		t.Fatalf("own limit reason = %q", d.Reason)
+	}
+	for i := 0; i < 3; i++ {
+		d := ev(fmt.Sprintf("198.51.100.%d", i))
+		if d.Action != ActionThrottle || d.Reason != "rate table full" {
+			t.Fatalf("new source at the cap: %s %q", d.Action, d.Reason)
+		}
+	}
+	st := svc.Stats()
+	if st["rate_table_full"] != int64(3) {
+		t.Fatalf("rate_table_full = %v, want 3", st["rate_table_full"])
+	}
+	if st["requests_blocked"] != int64(4) {
+		t.Fatalf("requests_blocked = %v, want 4", st["requests_blocked"])
+	}
+}
+
+func TestNewService_DefaultCap(t *testing.T) {
+	svc := newTestService(&Config{DefaultRateLimit: 5, RateLimitWindow: time.Minute})
+	if svc.rateLimiter.max != DefaultMaxRateBuckets || svc.config.MaxRateBuckets != DefaultMaxRateBuckets {
+		t.Fatalf("cap = %d/%d, want %d", svc.rateLimiter.max, svc.config.MaxRateBuckets, DefaultMaxRateBuckets)
+	}
+}
