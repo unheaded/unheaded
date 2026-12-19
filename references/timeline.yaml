@@ -1,5 +1,5 @@
 version: 1.0.0
-last_updated: 2026-12-11T15:24:41.566047Z
+last_updated: 2026-12-19T02:43:27.293091Z
 status: alpha
 phases:
   - id: phase-0
@@ -89,6 +89,7 @@ phases:
       - phase-3-item-8625dc72
       - phase-3-item-26b5cb87
       - phase-3-item-8d7e3a35
+      - phase-3-item-e09a47bf
       - phase-3-item-020526f9
       - phase-3-item-ef2bf6a0
       - phase-3-item-5d165ac5
@@ -460,6 +461,11 @@ milestones:
     status: completed
     progress: 100
     description: '**Branches home, plans for the backlog (2026-12-02 → 12-11).** Five battle plans forged 2026-12-10 for an unattended agent (`docs/battle-plans/SPRINT-SERIES-2026-12-10.md`). S-HOMECOMING closed 2026-12-11: every branch outside develop merged after the whole suite and every gate in a clean worktree. The compose lane (a pid limit and the env slice for every container), the Zhen executor with its real revert (off; no unit turns it on) and the hop checks'' enforce over the four classes (lab build only, ADR-125). ADR-154''s decoy machines live on east since 2026-12-01. Tyrin (ADR-113) live on west since 2026-12-07. S-KEY-GATE (ADR-157: an admin''s login needs a security key, our own WebAuthn verifier) built on `feat/key-gate`, in review; its drill with real keys is Stevie''s. Proposed, parked: ADR-159 (CNSA 2.0 as the built-in crypto profile) and ADR-160 (crypto observability).'
+  - id: phase-3-item-e09a47bf
+    name: CNSA 2.0 as far as tools allow, four dashboard pages, scrape gaps closed
+    status: completed
+    progress: 100
+    description: '**CNSA 2.0 as far as tools allow, four dashboard pages, scrape gaps closed (2026-12-12 → 12-19).** S-CNSA-NOW merged and live 2026-12-15 (ADR-159, ADR-160): every handshake, refusal, certificate end and signature is a metric, alert rules are generated from the crypto policy, new keys are ML-DSA-87, and what cannot meet the profile is listed in `compliance/crypto/exceptions.yaml`. Live on west 12-16: the Logs page (S-LOG-VIEWER, ADR-164), the Latency page (S-LATENCY-OPS), Tyrin''s verdicts table (S-VERDICTS-TABLE) and names on the Flows page (S-FLOW-NAMES, also on east), with ADR-165 H1 and H6; the Flows page''s feel was reworked on Stevie''s word 12-18. Scrape gaps: a decoy or crypto counter back from a monitoring gap is no longer taken for new when its count and its process''s start time are those seen before (tripwire fix live 12-16, crypto rules 12-18), and since 12-19 services under `ProcSubset=pid` (tyrin, wiki-server) publish that start time too. Older review lows closed: one rate limiter per route in protocol-api, bounded request-metric labels in the gateway, a capped rate table keyed by address in shield. Proposed, parked: ADR-165 H2 to H5 (one home for each security decision).'
   - id: phase-3-item-020526f9
     name: Resolved since this list was written:* Captain Track call
     status: completed
