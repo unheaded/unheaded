@@ -208,8 +208,8 @@ func TestProcessStartTime_WithoutProcStat(t *testing.T) {
 	if math.Abs(got-want) > 1 {
 		t.Errorf("start time without /proc/stat %f, with it %f: want within 1 s", got, want)
 	}
-	// Read once and kept, so the series stays one value for the process's
-	// life: the alert rules compare it across scrapes.
+	// The alert rules compare it across scrapes. NewProcessCollector reads
+	// it once; a second read here agrees all the same.
 	again, err := processStartTime(hidden)
 	if err != nil || math.Abs(again-got) > 1 {
 		t.Errorf("second read %f (%v), first %f", again, err, got)
