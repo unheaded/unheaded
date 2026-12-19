@@ -11,6 +11,8 @@ import (
 	"os"
 	"strconv"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 const processSupported = true
@@ -136,22 +138,62 @@ func parseProcStatBytes(data []byte) (procStat, error) {
 	return st, nil
 }
 
-// readProcessStartTime is boot time (btime in /proc/stat) plus the process's
-// start offset in ticks.
+// readProcessStartTime is boot time plus the process's start offset in ticks.
 func readProcessStartTime() (float64, error) {
-	st, err := readSelfStat()
+	return processStartTime(os.ReadFile)
+}
+
+// processStartTime takes boot time from btime in /proc/stat, as client_golang
+// does. A unit with ProcSubset=pid (tyrin, wiki-server) hides /proc/stat but
+// not /proc/self/stat; there boot time comes from the clocks instead, so the
+// series is still published: the alert rules that tell an old count after a
+// scrape gap from a new one need it (wiki/Tripwire.md, wiki/Crypto-Policy.md).
+func processStartTime(readFile func(string) ([]byte, error)) (float64, error) {
+	const self = "/proc/self/stat"
+	data, err := readFile(self)
+	if err != nil {
+		return 0, fmt.Errorf("read %s: %w", self, err)
+	}
+	st, err := parseProcStatBytes(data)
 	if err != nil {
 		return 0, err
 	}
-	data, err := os.ReadFile("/proc/stat")
-	if err != nil {
-		return 0, fmt.Errorf("read /proc/stat: %w", err)
-	}
-	btime, err := parseBtime(data)
+	btime, err := bootTime(readFile)
 	if err != nil {
 		return 0, err
 	}
 	return startTime(btime, st.starttime), nil
+}
+
+func bootTime(readFile func(string) ([]byte, error)) (uint64, error) {
+	data, err := readFile("/proc/stat")
+	if err != nil {
+		bt, cerr := clockBootTime()
+		if cerr != nil {
+			return 0, fmt.Errorf("read /proc/stat: %w; %w", err, cerr)
+		}
+		return bt, nil
+	}
+	return parseBtime(data)
+}
+
+// clockBootTime is the wall-clock time of boot in whole seconds: realtime
+// less the time since boot, CLOCK_BOOTTIME, the clock the kernel counts
+// starttime in (sleep included). The kernel's btime is the same difference,
+// truncated, so the two agree to within a second at a boundary.
+func clockBootTime() (uint64, error) {
+	var rt, bt unix.Timespec
+	if err := unix.ClockGettime(unix.CLOCK_REALTIME, &rt); err != nil {
+		return 0, fmt.Errorf("clock_gettime realtime: %w", err)
+	}
+	if err := unix.ClockGettime(unix.CLOCK_BOOTTIME, &bt); err != nil {
+		return 0, fmt.Errorf("clock_gettime boottime: %w", err)
+	}
+	d := rt.Nano() - bt.Nano()
+	if d <= 0 {
+		return 0, fmt.Errorf("clock_gettime: realtime %d ns not after boottime %d ns", rt.Nano(), bt.Nano())
+	}
+	return uint64(d / 1e9), nil
 }
 
 func startTime(btime, starttimeTicks uint64) float64 {

@@ -185,6 +185,62 @@ func TestStartTime_BootTimePlusTicks(t *testing.T) {
 	}
 }
 
+// A unit with ProcSubset=pid (tyrin, wiki-server) hides /proc/stat, and with
+// it btime. /proc/self/stat stays readable, so the start time must still be
+// published: from the clocks.
+func TestProcessStartTime_WithoutProcStat(t *testing.T) {
+	want, err := processStartTime(os.ReadFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hidden := func(path string) ([]byte, error) {
+		if path == "/proc/stat" {
+			return nil, os.ErrNotExist
+		}
+		return os.ReadFile(path)
+	}
+	got, err := processStartTime(hidden)
+	if err != nil {
+		t.Fatalf("/proc/stat hidden: %v; want the start time from the clocks", err)
+	}
+	// btime is whole seconds on both paths; they may differ by one when the
+	// boot instant sits on a second's edge.
+	if math.Abs(got-want) > 1 {
+		t.Errorf("start time without /proc/stat %f, with it %f: want within 1 s", got, want)
+	}
+	// Read once and kept, so the series stays one value for the process's
+	// life: the alert rules compare it across scrapes.
+	again, err := processStartTime(hidden)
+	if err != nil || math.Abs(again-got) > 1 {
+		t.Errorf("second read %f (%v), first %f", again, err, got)
+	}
+}
+
+func TestClockBootTime_MatchesProcStat(t *testing.T) {
+	data, err := os.ReadFile("/proc/stat")
+	if err != nil {
+		t.Skipf("no /proc/stat here: %v", err)
+	}
+	want, err := parseBtime(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := clockBootTime()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := int64(got) - int64(want); d < -1 || d > 1 {
+		t.Errorf("boot time from the clocks %d, /proc/stat btime %d", got, want)
+	}
+}
+
+func TestProcessStartTime_SelfStatUnreadable(t *testing.T) {
+	none := func(string) ([]byte, error) { return nil, os.ErrPermission }
+	if _, err := processStartTime(none); err == nil {
+		t.Error("/proc/self/stat unreadable: want error, no invented start time")
+	}
+}
+
 func keys(m map[string]*family) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {

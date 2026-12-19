@@ -72,10 +72,10 @@ func tlsJobs(scrape []byte) ([]string, error) {
 // rules/decoys.yml. The last_over_time(up) keeps a Prometheus without its
 // history from taking every old counter for new, and lets one back from a
 // gap of its own see what rose in it. Not caught: a service without
-// process_start_time_seconds (tyrin and wiki-server: ProcSubset=pid hides
-// /proc/stat) that comes back with the same count is still taken for new (a
-// false alert, not a missed one); a target gone longer than 7 days is new
-// again.
+// process_start_time_seconds that comes back with the same count is still
+// taken for new (a false alert, not a missed one; pkg/metrics publishes it
+// under ProcSubset=pid too, from the clocks); a target gone longer than 7
+// days is new again.
 func rose(selector, window string) string {
 	return fmt.Sprintf("(increase(%[1]s[%[2]s]) > 0)\n"+
 		"  or ((%[1]s > 0 unless %[1]s offset %[2]s\n"+
