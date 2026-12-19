@@ -315,9 +315,16 @@ func TestInstrument_RealServerHijackAndDeadline(t *testing.T) {
 		}
 		resp.Body.Close()
 	}
+	// A hijacked handler's client has its 101 before the handler returns,
+	// and the middleware counts the request only then: wait for it.
+	ws := `unheaded_http_requests_total{method="GET",path="/ws",service="t_realsrv",status="101"} 1`
 	out := scrapeService(t, svc)
+	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(out, ws) && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+		out = scrapeService(t, svc)
+	}
 	for _, want := range []string{
-		`unheaded_http_requests_total{method="GET",path="/ws",service="t_realsrv",status="101"} 1`,
+		ws,
 		`unheaded_http_requests_total{method="GET",path="/deadline",service="t_realsrv",status="200"} 1`,
 	} {
 		if !strings.Contains(out, want) {
