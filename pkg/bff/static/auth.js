@@ -184,10 +184,21 @@
     background: '#1f6feb', color: '#fff', cursor: 'pointer', font: 'inherit'
   };
 
+  // returnHash is the page's fragment when it is one a link to an item can
+  // hold (/#item=<id> with the id percent-encoded, as the pages write it),
+  // else nothing: the fragment never reaches a server, so the page has to
+  // carry it across the issuer's login itself. No slash: the front's
+  // redirect cleans slashes as a path. A percent sign only as %XX: a bare
+  // one fails the front's check and would lose the whole return path.
+  function returnHash() {
+    var h = String(location.hash || '');
+    return h.length <= 201 && /^#(?:[A-Za-z0-9._~:@=-]|%[0-9A-Fa-f]{2})+$/.test(h) ? h : '';
+  }
+
   function showLogin(message) {
     if (codeFlow) {
       // The issuer's own page takes the password (AUTH_BFF_FLOW=code).
-      window.location.assign(BASE + '/auth/start?return=' + encodeURIComponent(location.pathname + location.search));
+      window.location.assign(BASE + '/auth/start?return=' + encodeURIComponent(location.pathname + location.search + returnHash()));
       return;
     }
     if (panel) {

@@ -82,3 +82,5 @@ As proposed, with these additions from two reviews (19 findings, none high):
 **Live on west, 2026-12-16 20:11Z:** 235 components, 32 with a verdict, 5 with advisories, in 58 ms; 401 without a login.
 
 **Open:** a row's link loses its `#item=` over the redirect (code) login, which is not switched on; the fix belongs in the login script that every front shares (`pkg/bff/static/auth.js`).
+
+**Closed 2026-12-22 (S-ROLL-CALL):** in code mode `auth.js` adds the page's fragment to the return path it asks the front for, when the fragment is a plain item link (`#` and up to 200 of `A-Z a-z 0-9 . _ ~ : @ = % / -`); the front's `safeReturn` already kept one. Not rolled out by itself: it goes with each front's next image.

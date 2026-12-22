@@ -231,8 +231,15 @@ func TestCodeFlowReturnPath(t *testing.T) {
 	a.is.AddUser(t, "dev", "operator")
 	a.cf.LogIn("dev")
 	for ret, want := range map[string]string{
-		"/board":                        "/board",
-		"/a/b?c=d":                      "/a/b?c=d",
+		"/board":   "/board",
+		"/a/b?c=d": "/a/b?c=d",
+		// A link to one item comes back with its fragment (auth.js sends
+		// it; no server ever sees a fragment otherwise).
+		"/#item=pkg%3Agolang%2Fx%40v1": "/#item=pkg%3Agolang%2Fx%40v1",
+		"/x?y=1#item=abc":              "/x?y=1#item=abc",
+		// A fragment names no origin, whatever it holds (http.Redirect
+		// cleans the slashes on the way).
+		"/#//evil.example":              "/#/evil.example",
 		"":                              "/",
 		"https://evil.example/x":        "/",
 		"http://evil.example":           "/",

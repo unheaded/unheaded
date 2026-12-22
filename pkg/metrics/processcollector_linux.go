@@ -165,16 +165,23 @@ func processStartTime(readFile func(string) ([]byte, error)) (float64, error) {
 	return startTime(btime, st.starttime), nil
 }
 
+// bootTime is /proc/stat's btime, or the clocks' when that file cannot be
+// read (ProcSubset=pid hides it) or holds no usable btime line.
 func bootTime(readFile func(string) ([]byte, error)) (uint64, error) {
 	data, err := readFile("/proc/stat")
 	if err != nil {
-		bt, cerr := clockBootTime()
-		if cerr != nil {
-			return 0, fmt.Errorf("read /proc/stat: %w; %w", err, cerr)
+		err = fmt.Errorf("read /proc/stat: %w", err)
+	} else {
+		var bt uint64
+		if bt, err = parseBtime(data); err == nil {
+			return bt, nil
 		}
-		return bt, nil
 	}
-	return parseBtime(data)
+	bt, cerr := clockBootTime()
+	if cerr != nil {
+		return 0, fmt.Errorf("%w; %w", err, cerr)
+	}
+	return bt, nil
 }
 
 // clockBootTime is the wall-clock time of boot in whole seconds: realtime

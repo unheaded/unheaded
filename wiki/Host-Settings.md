@@ -39,8 +39,8 @@ Run with no argument, the script checks the repository instead: every manifest p
 | `OVERLAY_IF` | `wg0` | the WireGuard overlay |
 | `LXD_IF`, `DOCKER_IF`, `DOCKER_BR_IF` | `lxdbr0`, `docker0`, `br-*` | container bridges |
 | `ADMIN_V4` | `192.168.69.132` | the one LAN host let in to LXD's API (`LXD_API_TCP`, 8443) |
-| `SSH_TCP`, `LAN_TCP` | 7375; ssh, 80, 443, 18888, 16666, 20000 to 20002, 20103 | what the LAN may reach on the host |
-| `LAN_FWD_PORTS` | 53, 3000, 3001, 16666, 20000 to 20002, 20103 | Docker-published ports the LAN may reach |
+| `SSH_TCP`, `LAN_TCP` | 7375; ssh, 80, 443, 18888, 20000 to 20003, 20103 | what the LAN may reach on the host |
+| `LAN_FWD_PORTS` | 53, 3000, 3001, 20000 to 20002, 20103 | Docker-published ports the LAN may reach |
 | `SCRAPE_TCP`, `TO_PEER_TCP` | 8428, 9100, 9110, 9323, 16666-26666; 9100, 9110, 16666-26666 | bridges to the host; containers to the second host |
 | `LXD_UDP`, `LXD_DNS_TCP`, `SYSLOG_PORT` | 53 and 67; 53; 514 | containers to the LXD bridge |
 
