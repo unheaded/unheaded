@@ -10,6 +10,9 @@
 # runs in its venv: 44 names by decision pack 2026-11-18 row 30, and scipy (Stevie, 2026-11-24).
 # go_components raised 2026-11-24 (148 to 150): otel/trace 1.47.0 for GO-2026-6974 brings otel/log and, for a
 # test, go.yaml.in/yaml/v3 (Stevie). golang.org/x/term is in go.sum only, so it is not counted.
+# python_components lowered 2026-12-22 (106 to 61): the Zhen web UI's memory match moved to Postgres full-text
+# search and its embedder left (sentence-transformers, transformers, huggingface-hub, torch, numpy and what only
+# they pulled in: 45 names; Stevie, 2026-12-22, "Remove entirely").
 go_components=150
 rust_components=317
-python_components=106
+python_components=61

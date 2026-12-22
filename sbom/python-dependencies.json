@@ -5,40 +5,32 @@
   "name": "unheaded-python-dependencies",
   "documentNamespace": "https://github.com/unheaded/unheaded/sbom/python",
   "creationInfo": {
-    "created": "2026-12-14T00:00:00Z",
+    "created": "2026-12-22T00:00:00Z",
     "creators": [
       "Tool: python-dist-info-reader",
       "Organization: Unheaded"
     ]
   },
   "summary": {
-    "licensesCarried": 64,
-    "totalPackages": 113,
+    "licensesCarried": 63,
+    "totalPackages": 65,
     "licenseSummary": {
-      "MIT": 22,
-      "MIT License": 15,
-      "BSD-3-Clause": 13,
-      "Other/Proprietary License": 13,
-      "Apache Software License": 11,
-      "Apache-2.0": 9,
-      "BSD License": 7,
-      "Apache-2.0 OR BSD-2-Clause": 2,
+      "MIT": 17,
+      "MIT License": 10,
+      "Apache Software License": 8,
+      "BSD-3-Clause": 7,
+      "Apache-2.0": 6,
+      "BSD License": 2,
       "BSD-2-Clause": 2,
       "GPL-3.0-or-later": 2,
-      "ISC License (ISCL)": 2,
       "Mozilla Public License 2.0 (MPL 2.0)": 2,
-      "Apache 2.0 License": 1,
-      "Apache-2.0 AND CNRI-Python": 1,
+      "Unknown": 2,
+      "Apache-2.0 OR BSD-2-Clause": 1,
       "Apache-2.0 OR BSD-3-Clause": 1,
-      "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0": 1,
       "GNU Library or Lesser General Public License (LGPL)": 1,
-      "LicenseRef-NVIDIA-Proprietary": 1,
-      "LicenseRef-NVIDIA-SOFTWARE-LICENSE": 1,
+      "ISC License (ISCL)": 1,
       "MIT AND BSD-3-Clause": 1,
       "MIT-0": 1,
-      "MPL-2.0 AND MIT": 1,
-      "NVIDIA Proprietary Software": 1,
-      "PSF-2.0": 1,
       "Python Software Foundation License": 1
     },
     "manifests": [
@@ -50,27 +42,19 @@
   },
   "packages": [
     {
-      "package": "annotated-doc",
-      "version": "0.0.4",
-      "license": "MIT",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
       "package": "ansible-core",
       "version": "2.22.1",
       "license": "GPL-3.0-or-later",
+      "found_in": [
+        ".github/ci-python/requirements.txt"
+      ],
       "licenseFilesName": [
         "AGPL",
         "GPL",
         "GPL-3.0",
         "LGPL"
       ],
-      "found_in": [
-        ".github/ci-python/requirements.txt"
-      ]
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "anthropic",
@@ -82,21 +66,13 @@
       "licenseCarried": "2026-11-25"
     },
     {
-      "package": "anyio",
-      "version": "4.15.1",
-      "license": "MIT",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
       "package": "attrs",
       "version": "26.1.0",
       "license": "MIT",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "bandit",
@@ -104,7 +80,8 @@
       "license": "Apache-2.0",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "blinker",
@@ -121,7 +98,8 @@
       "license": "BSD-2-Clause",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "cachecontrol",
@@ -129,7 +107,8 @@
       "license": "Apache-2.0",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "certifi",
@@ -138,7 +117,8 @@
       "found_in": [
         ".github/ci-python/requirements.txt",
         "raft/runtime/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "cffi",
@@ -146,7 +126,8 @@
       "license": "MIT-0",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "charset-normalizer",
@@ -163,7 +144,8 @@
       "license": "MIT",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "click",
@@ -180,36 +162,20 @@
       "license": "Apache-2.0 OR BSD-3-Clause",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
-    },
-    {
-      "package": "cuda-bindings",
-      "version": "12.9.4",
-      "license": "LicenseRef-NVIDIA-SOFTWARE-LICENSE",
-      "found_in": [
-        "raft/runtime/requirements.txt"
       ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "cuda-pathfinder",
-      "version": "1.4.2",
-      "license": "Apache-2.0",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseCarried": "2026-11-25"
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "cyclonedx-python-lib",
       "version": "11.12.0",
       "license": "Apache Software License",
+      "found_in": [
+        ".github/ci-python/requirements.txt"
+      ],
       "licenseFilesName": [
         "GPL"
       ],
-      "found_in": [
-        ".github/ci-python/requirements.txt"
-      ]
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "datasets",
@@ -226,7 +192,8 @@
       "license": "Python Software Foundation License",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "faiss-cpu",
@@ -242,9 +209,9 @@
       "version": "4.3.2",
       "license": "MIT",
       "found_in": [
-        ".github/ci-python/requirements.txt",
-        "raft/runtime/requirements.txt"
-      ]
+        ".github/ci-python/requirements.txt"
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "Flask",
@@ -257,67 +224,14 @@
       "licenseCarried": "2026-11-25"
     },
     {
-      "package": "fsspec",
-      "version": "2026.6.0",
-      "license": "BSD-3-Clause",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "h11",
-      "version": "0.16.0",
-      "license": "MIT License",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "hf-xet",
-      "version": "1.4.2",
-      "license": "Apache-2.0",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "httpcore",
-      "version": "1.0.9",
-      "license": "BSD-3-Clause",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "httpx",
-      "version": "0.28.1",
-      "license": "BSD License",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "huggingface-hub",
-      "version": "1.7.1",
-      "license": "Apache Software License",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
       "package": "idna",
       "version": "3.20",
       "license": "BSD-3-Clause",
       "found_in": [
         ".github/ci-python/requirements.txt",
         "raft/runtime/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "iniconfig",
@@ -325,7 +239,8 @@
       "license": "MIT",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "itsdangerous",
@@ -343,16 +258,8 @@
       "found_in": [
         ".github/ci-python/requirements.txt",
         "raft/runtime/requirements.txt"
-      ]
-    },
-    {
-      "package": "joblib",
-      "version": "1.5.3",
-      "license": "BSD-3-Clause",
-      "found_in": [
-        "raft/runtime/requirements.txt"
       ],
-      "licenseCarried": "2026-11-25"
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "jsonschema",
@@ -360,7 +267,8 @@
       "license": "MIT",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "jsonschema-specifications",
@@ -368,7 +276,8 @@
       "license": "MIT",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "langchain-text-splitters",
@@ -385,16 +294,8 @@
       "license": "Apache-2.0",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
-    },
-    {
-      "package": "markdown-it-py",
-      "version": "4.0.0",
-      "license": "MIT License",
-      "found_in": [
-        "raft/runtime/requirements.txt"
       ],
-      "licenseCarried": "2026-11-25"
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "markdown-it-py",
@@ -402,7 +303,8 @@
       "license": "MIT License",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "markupsafe",
@@ -419,25 +321,17 @@
       "license": "BSD-3-Clause",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "mdurl",
       "version": "0.1.2",
       "license": "MIT License",
       "found_in": [
-        ".github/ci-python/requirements.txt",
-        "raft/runtime/requirements.txt"
-      ]
-    },
-    {
-      "package": "mpmath",
-      "version": "1.3.0",
-      "license": "BSD License",
-      "found_in": [
-        "raft/runtime/requirements.txt"
+        ".github/ci-python/requirements.txt"
       ],
-      "licenseCarried": "2026-11-25"
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "msgpack",
@@ -445,214 +339,8 @@
       "license": "Apache-2.0",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
-    },
-    {
-      "package": "networkx",
-      "version": "3.6.1",
-      "license": "BSD-3-Clause",
-      "found_in": [
-        "raft/runtime/requirements.txt"
       ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "numpy",
-      "version": "2.4.3",
-      "license": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0",
-      "found_in": [
-        "raft/requirements.txt",
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseFilesName": [
-        "AGPL",
-        "GPL",
-        "GPL-3.0",
-        "LGPL"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "nvidia-cublas-cu12",
-      "version": "12.8.4.1",
-      "license": "Other/Proprietary License",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseFilesName": [
-        "GPL",
-        "LGPL"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "nvidia-cuda-cupti-cu12",
-      "version": "12.8.90",
-      "license": "Other/Proprietary License",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseFilesName": [
-        "GPL",
-        "LGPL"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "nvidia-cuda-nvrtc-cu12",
-      "version": "12.8.93",
-      "license": "Other/Proprietary License",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseFilesName": [
-        "GPL",
-        "LGPL"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "nvidia-cuda-runtime-cu12",
-      "version": "12.8.90",
-      "license": "Other/Proprietary License",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseFilesName": [
-        "GPL",
-        "LGPL"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "nvidia-cudnn-cu12",
-      "version": "9.10.2.21",
-      "license": "Other/Proprietary License",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "nvidia-cufft-cu12",
-      "version": "11.3.3.83",
-      "license": "Other/Proprietary License",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseFilesName": [
-        "GPL",
-        "LGPL"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "nvidia-cufile-cu12",
-      "version": "1.13.1.3",
-      "license": "Other/Proprietary License",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseFilesName": [
-        "GPL",
-        "LGPL"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "nvidia-curand-cu12",
-      "version": "10.3.9.90",
-      "license": "Other/Proprietary License",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseFilesName": [
-        "GPL",
-        "LGPL"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "nvidia-cusolver-cu12",
-      "version": "11.7.3.90",
-      "license": "Other/Proprietary License",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseFilesName": [
-        "GPL",
-        "LGPL"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "nvidia-cusparse-cu12",
-      "version": "12.5.8.93",
-      "license": "Other/Proprietary License",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseFilesName": [
-        "GPL",
-        "LGPL"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "nvidia-cusparselt-cu12",
-      "version": "0.7.1",
-      "license": "NVIDIA Proprietary Software",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "nvidia-nccl-cu12",
-      "version": "2.27.5",
-      "license": "Other/Proprietary License",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "nvidia-nvjitlink-cu12",
-      "version": "12.8.93",
-      "license": "Other/Proprietary License",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseFilesName": [
-        "GPL",
-        "LGPL"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "nvidia-nvshmem-cu12",
-      "version": "3.4.5",
-      "license": "LicenseRef-NVIDIA-Proprietary",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseFilesName": [
-        "GPL",
-        "LGPL"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "nvidia-nvtx-cu12",
-      "version": "12.8.90",
-      "license": "Other/Proprietary License",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseFilesName": [
-        "GPL"
-      ],
-      "licenseCarried": "2026-11-25"
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "packageurl-python",
@@ -660,16 +348,8 @@
       "license": "MIT License",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
-    },
-    {
-      "package": "packaging",
-      "version": "26.0",
-      "license": "Apache-2.0 OR BSD-2-Clause",
-      "found_in": [
-        "raft/runtime/requirements.txt"
       ],
-      "licenseCarried": "2026-11-25"
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "packaging",
@@ -677,7 +357,8 @@
       "license": "Apache-2.0 OR BSD-2-Clause",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "pathspec",
@@ -685,7 +366,8 @@
       "license": "Mozilla Public License 2.0 (MPL 2.0)",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "peft",
@@ -700,12 +382,13 @@
       "package": "pip",
       "version": "26.2.1",
       "license": "MIT",
+      "found_in": [
+        ".github/ci-python/requirements.txt"
+      ],
       "licenseFilesName": [
         "GPL"
       ],
-      "found_in": [
-        ".github/ci-python/requirements.txt"
-      ]
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "pip-api",
@@ -713,7 +396,8 @@
       "license": "Apache Software License",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "pip-audit",
@@ -721,7 +405,8 @@
       "license": "Apache Software License",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "pip-requirements-parser",
@@ -729,7 +414,8 @@
       "license": "MIT",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "platformdirs",
@@ -737,7 +423,8 @@
       "license": "MIT",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "pluggy",
@@ -745,7 +432,8 @@
       "license": "MIT License",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "psycopg2-binary",
@@ -766,7 +454,8 @@
       "license": "Apache Software License",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "pycparser",
@@ -774,7 +463,8 @@
       "license": "BSD-3-Clause",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "pygments",
@@ -784,7 +474,8 @@
         ".github/ci-python/requirements.txt",
         "raft/requirements.txt",
         "raft/runtime/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "pyparsing",
@@ -792,7 +483,8 @@
       "license": "MIT",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "pytest",
@@ -809,7 +501,8 @@
       "license": "MIT",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "PyYAML",
@@ -823,8 +516,9 @@
     },
     {
       "package": "pyyaml",
-      "version": "6.0.4",
-      "license": "MIT License",
+      "version": "6.0.5",
+      "license": "Unknown",
+      "licenseNotRead": "not installed in a venv read",
       "found_in": [
         ".github/ci-python/requirements.txt"
       ]
@@ -835,16 +529,8 @@
       "license": "MIT",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
-    },
-    {
-      "package": "regex",
-      "version": "2026.2.28",
-      "license": "Apache-2.0 AND CNRI-Python",
-      "found_in": [
-        "raft/runtime/requirements.txt"
       ],
-      "licenseCarried": "2026-11-25"
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "requests",
@@ -854,7 +540,8 @@
         ".github/ci-python/requirements.txt",
         "raft/requirements.txt",
         "raft/runtime/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "resolvelib",
@@ -862,16 +549,8 @@
       "license": "ISC License (ISCL)",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
-    },
-    {
-      "package": "rich",
-      "version": "14.3.3",
-      "license": "MIT License",
-      "found_in": [
-        "raft/runtime/requirements.txt"
       ],
-      "licenseCarried": "2026-11-25"
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "rich",
@@ -879,7 +558,8 @@
       "license": "MIT License",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "rpds-py",
@@ -887,85 +567,17 @@
       "license": "MIT",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "ruff",
-      "version": "0.17.6",
-      "license": "MIT",
+      "version": "0.17.7",
+      "license": "Unknown",
+      "licenseNotRead": "not installed in a venv read",
       "found_in": [
         ".github/ci-python/requirements.txt"
       ]
-    },
-    {
-      "package": "safetensors",
-      "version": "0.8.0",
-      "license": "Apache Software License",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "scikit-learn",
-      "version": "1.8.0",
-      "license": "BSD-3-Clause",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseFilesName": [
-        "GPL",
-        "GPL-3.0"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "scipy",
-      "version": "1.17.1",
-      "license": "BSD License",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseFilesName": [
-        "AGPL",
-        "GPL",
-        "GPL-3.0",
-        "LGPL"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "sentence-transformers",
-      "version": "5.7.0",
-      "license": "Apache-2.0",
-      "found_in": [
-        "raft/requirements.txt",
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "setuptools",
-      "version": "84.1.0",
-      "license": "MIT",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseFilesName": [
-        "GPL",
-        "LGPL",
-        "LGPL-3.0"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "shellingham",
-      "version": "1.5.4",
-      "license": "ISC License (ISCL)",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseCarried": "2026-11-25"
     },
     {
       "package": "sortedcontainers",
@@ -973,7 +585,8 @@
       "license": "Apache Software License",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "stevedore",
@@ -981,34 +594,8 @@
       "license": "Apache-2.0",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
-    },
-    {
-      "package": "sympy",
-      "version": "1.14.0",
-      "license": "BSD License",
-      "found_in": [
-        "raft/runtime/requirements.txt"
       ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "threadpoolctl",
-      "version": "3.6.0",
-      "license": "BSD License",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "tokenizers",
-      "version": "0.23.2",
-      "license": "Apache Software License",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseCarried": "2026-11-25"
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "tomli",
@@ -1016,7 +603,8 @@
       "license": "MIT",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "tomli-w",
@@ -1024,54 +612,8 @@
       "license": "MIT License",
       "found_in": [
         ".github/ci-python/requirements.txt"
-      ]
-    },
-    {
-      "package": "torch",
-      "version": "2.10.0",
-      "license": "BSD-3-Clause",
-      "found_in": [
-        "raft/requirements.txt",
-        "raft/runtime/requirements.txt"
       ],
-      "licenseFilesName": [
-        "AGPL",
-        "GPL",
-        "GPL-2.0",
-        "GPL-3.0",
-        "LGPL",
-        "LGPL-2.1",
-        "LGPL-3.0"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "tqdm",
-      "version": "4.67.3",
-      "license": "MPL-2.0 AND MIT",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "transformers",
-      "version": "5.17.0",
-      "license": "Apache 2.0 License",
-      "found_in": [
-        "raft/requirements.txt",
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "triton",
-      "version": "3.6.0",
-      "license": "MIT License",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseCarried": "2026-11-25"
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "trl",
@@ -1083,34 +625,14 @@
       "licenseCarried": "2026-11-25"
     },
     {
-      "package": "typer",
-      "version": "0.24.1",
-      "license": "MIT",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
-      "package": "typing-extensions",
-      "version": "4.16.0",
-      "license": "PSF-2.0",
-      "found_in": [
-        "raft/runtime/requirements.txt"
-      ],
-      "licenseFilesName": [
-        "GPL"
-      ],
-      "licenseCarried": "2026-11-25"
-    },
-    {
       "package": "urllib3",
       "version": "2.8.0",
       "license": "MIT",
       "found_in": [
         ".github/ci-python/requirements.txt",
         "raft/runtime/requirements.txt"
-      ]
+      ],
+      "licenseCarried": "2026-12-14"
     },
     {
       "package": "werkzeug",
@@ -1125,15 +647,16 @@
       "package": "yamllint",
       "version": "1.38.0",
       "license": "GPL-3.0-or-later",
+      "found_in": [
+        ".github/ci-python/requirements.txt"
+      ],
       "licenseFilesName": [
         "AGPL",
         "GPL",
         "GPL-3.0",
         "LGPL"
       ],
-      "found_in": [
-        ".github/ci-python/requirements.txt"
-      ]
+      "licenseCarried": "2026-12-14"
     }
   ]
 }
