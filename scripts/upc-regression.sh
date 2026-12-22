@@ -626,8 +626,10 @@ fi
 # Its own object and verifier budget (never loaded by Doom or xv6). The
 # root-gated pkg/cartridge tests load it through cilium/ebpf (bpftool cannot
 # open Aya's legacy maps section), print processed-insn counts and fail any
-# program over 500,000; the rest of the package's root tests run cartridges
-# through BPF_PROG_TEST_RUN (no attach).
+# program over its budget for the running kernel, or any kernel with no row
+# in pkg/cartridge/verifier-budget.tsv (ADR-108 addendum 2026-12-07); the
+# rest of the package's root tests run cartridges through BPF_PROG_TEST_RUN
+# (no attach).
 echo "[3/3] cartridge-ebpf (load + verifier gate + cartridge tests)"
 if ! cargo_build_ok ebpf_cargo_build -p cartridge-ebpf; then
   fail "cartridge-ebpf build"
@@ -647,7 +649,7 @@ else
       if [ -z "$n" ]; then fail "cartridge $prog: no verifier count"
       elif [ -z "$b" ]; then fail "cartridge $prog verifier $n insns: no budget for kernel $KMM (pkg/cartridge/verifier-budget.tsv), cartridges held"
       elif [ "$n" -le "$b" ]; then pass "cartridge $prog verifier $n insns (<= $b on $KMM)"
-      else fail "cartridge $prog verifier $n insns (> $b on $KMM)"; fi
+      else fail "cartridge $prog verifier $n insns (> $b, the $KMM row of pkg/cartridge/verifier-budget.tsv)"; fi
     done
     if grep -aq '^PASS$' <<<"$COUT" && ! grep -aq -- '--- FAIL' <<<"$COUT"; then
       pass "pkg/cartridge root tests ($(grep -ac -- '--- PASS' <<<"$COUT") passed)"
