@@ -107,11 +107,6 @@ case "$password" in
         ;;
 esac
 
-root="$(cd "$(dirname "$0")/.." && pwd -P)"
-# The memory embedder's pin: public constants, the same ones raft/start-zhen.sh exports.
-# shellcheck source=scripts/lib/model-pins.sh
-. "$root/scripts/lib/model-pins.sh"
-
 umask 077
 tmp="$(mktemp "$out.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
@@ -126,8 +121,6 @@ trap 'rm -f "$tmp"' EXIT
     printf 'ZHEN_DB_SSLMODE=verify-full\n'
     printf 'ZHEN_DB_SSLROOTCERT=/etc/unheaded/well-tls/ca.crt\n'
     printf 'ZHEN_ALLOWED_HOSTS=%s\n' "$allowed_hosts"
-    printf 'ZHEN_EMBEDDER_SHA256=%s\n' "$EMBEDDER_SHA256"
-    printf 'ZHEN_EMBEDDER_REVISION=%s\n' "$EMBEDDER_REVISION"
 } >"$tmp"
 password=""
 
@@ -142,4 +135,4 @@ mv -f "$tmp" "$out"
 trap - EXIT
 
 echo "wrote $out, mode 0640, $owner_note"
-echo "keys: ZHEN_DB_PASSWORD ZHEN_DB_NAME ZHEN_BOARD_DB_NAME ZHEN_DB_HOSTZHEN_DB_PORT ZHEN_DB_SSLMODE ZHEN_DB_SSLROOTCERT ZHEN_ALLOWED_HOSTS ZHEN_EMBEDDER_SHA256 ZHEN_EMBEDDER_REVISION"
+echo "keys: ZHEN_DB_PASSWORD ZHEN_DB_NAME ZHEN_BOARD_DB_NAME ZHEN_DB_HOSTZHEN_DB_PORT ZHEN_DB_SSLMODE ZHEN_DB_SSLROOTCERT ZHEN_ALLOWED_HOSTS"

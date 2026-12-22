@@ -43,8 +43,8 @@ grep -qx 'ZHEN_DB_SSLROOTCERT=/etc/unheaded/well-tls/ca.crt' "$tmp/zhen-app.env"
 grep -qx 'ZHEN_DB_NAME=unheaded_zhen' "$tmp/zhen-app.env" || fail "ZHEN_DB_NAME"
 grep -qx 'ZHEN_BOARD_DB_NAME=unheaded_app' "$tmp/zhen-app.env" || fail "ZHEN_BOARD_DB_NAME"
 grep -qx 'ZHEN_ALLOWED_HOSTS=west.lan,10.10.20.2' "$tmp/zhen-app.env" || fail "ZHEN_ALLOWED_HOSTS"
-grep -Eqx 'ZHEN_EMBEDDER_SHA256=[0-9a-f]{64}' "$tmp/zhen-app.env" || fail "ZHEN_EMBEDDER_SHA256"
-grep -Eqx 'ZHEN_EMBEDDER_REVISION=[0-9a-f]{40}' "$tmp/zhen-app.env" || fail "ZHEN_EMBEDDER_REVISION"
+# No embedder since 2026-12-22: no pin is written for one.
+if grep -q 'EMBEDDER' "$tmp/zhen-app.env"; then fail "an embedder pin was written; the app loads no embedder"; fi
 if grep -q 'OPS_READER\|other-fixture-value' "$tmp/zhen-app.env"; then fail "another key's value was copied"; fi
 
 if grep -qF "$secret" "$tmp/stdout" "$tmp/stderr"; then fail "the password was printed"; fi

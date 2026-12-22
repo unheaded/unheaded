@@ -3,9 +3,8 @@
 # Copyright (c) 2026 Stevie Bellis.
 #
 # model-pins.sh — the sha256 of every model file Zhen loads (RT-15).
-# Sourced by scripts/switch-model.sh (GGUFs for llama-server) and
-# raft/start-zhen.sh (the memory embedder, exported to raft/scripts/zhen_rag.py
-# as ZHEN_EMBEDDER_SHA256 / ZHEN_EMBEDDER_REVISION).
+# Sourced by scripts/switch-model.sh (GGUFs for llama-server). The web UI's
+# memory embedder had a pin here until 2026-12-22; the app loads no model now.
 #
 # A GGUF swapped on disk, or a different quant under the same name, is never
 # loaded: switch-model.sh hashes the file and refuses on mismatch (exit 4).
@@ -21,12 +20,6 @@ DEEPSEEK_LITE_Q4_SHA256="603bd3f8a0281d16571da7c08bd661ee17ff0d1be6fcbd1b42242da
 MODEL_SHA256[deepseek]="$DEEPSEEK_LITE_Q4_SHA256"
 MODEL_SHA256[deepseek-cpu]="$DEEPSEEK_LITE_Q4_SHA256"
 MODEL_SHA256[qwen-coder-14b]="2946d28c9e1bb2bcae6d42e8678863a31775df6f740315c7d7e6d6b6411f5937"  # Qwen2.5-Coder-14B-Instruct-Q4_K_M.gguf
-
-# Memory embedder: sentence-transformers/all-MiniLM-L6-v2, model.safetensors
-# of Hugging Face snapshot EMBEDDER_REVISION (the blob Hugging Face names by
-# this same sha256).
-EMBEDDER_REVISION="1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
-EMBEDDER_SHA256="53aa51172d142c89d9012cce15ae4d6cc0ca6895895114379cacb4fab128d9db"
 
 # verify_model_pin <key> <file>: 0 = the file's sha256 is the key's pin,
 # 4 = it differs, 5 = the key has no pin, 6 = the file cannot be hashed.
