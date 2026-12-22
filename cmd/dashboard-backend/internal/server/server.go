@@ -287,6 +287,8 @@ type Server struct {
 
 	// readyState caches /ready's answer (ready.go)
 	readyState readiness
+	// topology caches /api/v1/topology's answer (topology.go)
+	topology topologyState
 
 	// Trace pipeline buffer (last 1000 events from traces.* topics)
 	traceBuffer *TraceBuffer
@@ -475,6 +477,13 @@ func NewServer(config *Config, log *logger.Logger) (*Server, error) {
 		logSettings = logs.DefaultSettings()
 	}
 
+	// The topology's window, bound and cache (ADR-076); a value that cannot
+	// be used stops the start.
+	topoSet, err := topologySettingsFromEnv()
+	if err != nil {
+		return nil, fmt.Errorf("topology: %w", err)
+	}
+
 	// Initialize service config loader
 	cfgLoader := discovery.NewServiceConfigLoader()
 
@@ -494,6 +503,7 @@ func NewServer(config *Config, log *logger.Logger) (*Server, error) {
 		startedAt:     time.Now(),
 		shutdown:      make(chan struct{}),
 	}
+	s.topology.set = topoSet
 
 	// Optional: connect to PostgreSQL (The Well) for health persistence.
 	// Without credentials the dashboard works identically, in memory only.
@@ -678,6 +688,9 @@ func (s *Server) setupRoutes() {
 
 	// Host metrics endpoint
 	s.mux.HandleFunc("/api/v1/hosts", s.handleHosts)
+
+	// Hosts, services and which is on which (ADR-076, re-scoped)
+	s.mux.HandleFunc(topologyPath, s.handleTopology)
 
 	// Compliance crosswalk (ADR-097).
 	var cs *complianceSource

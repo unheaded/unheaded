@@ -28,6 +28,8 @@
 //   - GET /api/v1/health - System health overview
 //   - GET /api/v1/health/{name} - Service health details
 //   - GET /api/v1/flows - Packet flow info
+//   - GET /api/v1/topology - hosts, services and which service is on which
+//     host (read-only, admin and operator; ADR-076 as re-scoped)
 //   - GET /api/v1/stats - Dashboard statistics
 //   - WS /ws - WebSocket for real-time updates
 //   - WS /ws/metrics - WebSocket for metrics streaming
