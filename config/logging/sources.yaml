@@ -1342,7 +1342,7 @@ sources:
     canary: "none: device decides"
     owner: sentinel
     status: "blocked:D7"
-    note: "router / access point (70:58:a4:9b:a9:50); Stevie names the model and whether it can send syslog"
+    note: "router / access point; Stevie names the model and whether it can send syslog"
   - id: device:192.168.69.148
     host: device:192.168.69.148
     kind: syslog-device
@@ -1352,7 +1352,7 @@ sources:
     canary: "none: device decides"
     owner: sentinel
     status: "blocked:D7"
-    note: "unnamed LAN device (64:69:4e:1a:0f:cf); Stevie names it"
+    note: "unnamed LAN device; Stevie names it"
   - id: device:192.168.69.132
     host: device:192.168.69.132
     kind: syslog-device
