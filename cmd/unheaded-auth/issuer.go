@@ -574,6 +574,7 @@ func (s *issuer) login(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.now()
 	roles, extra := u.roles, map[string]string(nil)
+	enrolOnly := false
 	if s.needsKey(u) {
 		if len(u.keys) >= s.cfg.MFAMinKeys {
 			// The password is right, and the key decides. This attempt's
@@ -587,12 +588,13 @@ func (s *issuer) login(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			loginsTotal.WithLabelValues("mfa_required").Inc()
-			writeJSON(w, http.StatusOK, map[string]any{"mfa_required": true, "ticket": t, "public_key": s.mfaOptions(u, chal), "keys_needed": s.cfg.MFAMinKeys})
+			writeJSON(w, http.StatusOK, map[string]any{"mfa_required": true, "ticket": t, "public_key": s.mfaOptions(u, chal), "keys_needed": s.cfg.MFAMinKeys, "key_names": keyNames(u)})
 			return
 		}
 		// Step 78 [DECIDE]: too few keys. A token with no role, good only
 		// for enrolling one: no admin power without a key.
 		roles, extra = nil, map[string]string{"mfa": auth.MFAEnrol}
+		enrolOnly = true
 		mfaEnrolOnly.Inc()
 	}
 	s.lock.success(req.Username, src)
@@ -610,6 +612,9 @@ func (s *issuer) login(w http.ResponseWriter, r *http.Request) {
 		"token_type":   "Bearer",
 		"expires_in":   int(tokenLifetime.Seconds()),
 	}
+	if enrolOnly {
+		answer["key_names"] = keyNames(u)
+	}
 	// A raised floor locks nobody out. Only here, with the password in hand,
 	// can anything know one is short: say so, and let the login stand.
 	if utf8.RuneCountInString(req.Password) < minPasswordLen {
@@ -619,6 +624,18 @@ func (s *issuer) login(w http.ResponseWriter, r *http.Request) {
 		answer["password_below_floor"] = true
 	}
 	writeJSON(w, http.StatusOK, answer)
+}
+
+// keyNames are the names of u's enrolled keys, never nil. /login says them
+// to a user who needs a key, and only here, after a right password: with
+// the key step's options (which already name each key's credential id) and
+// with the enrol-only token. The "Add a security key" window shows them.
+func keyNames(u user) []string {
+	names := make([]string, 0, len(u.keys))
+	for _, k := range u.keys {
+		names = append(names, k.name)
+	}
+	return names
 }
 
 // pwOutcome is what the password step decided.

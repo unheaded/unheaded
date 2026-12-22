@@ -162,3 +162,66 @@ func TestKeys_LaterKeyNeedsATouch(t *testing.T) {
 		t.Fatalf("touch: %d %s", rec.Code, rec.Body)
 	}
 }
+
+// The "Add a security key" window names the enrolled keys (Stevie,
+// 2026-12-17). A front passes the issuer's names on only from
+// /auth/keys/begin, which needs a session and the password again: never
+// from the login, and never on a refusal.
+func TestKeys_EnrolledNamesOnlyAfterSessionAndPassword(t *testing.T) {
+	a := newApp(t, nil)
+	pw := a.is.AddKeyUser(t, "boss", "admin")
+	a.is.SetKeyNames("boss", "yk5", "<b>x</b>", "has space", strings.Repeat("n", 33), "")
+
+	// The login's own key step: the options, no names.
+	rec := a.do(http.MethodPost, "/auth/login", loginBody("boss", pw), withXRW())
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"mfa_required":true`) {
+		t.Fatalf("login: %d %s", rec.Code, rec.Body)
+	}
+	if strings.Contains(rec.Body.String(), "yk5") || strings.Contains(rec.Body.String(), `"keys"`) {
+		t.Fatalf("the login answer names the enrolled keys: %s", rec.Body)
+	}
+	sc := sessionCookie(t, a.do(http.MethodPost, "/auth/mfa", assertionsBody(bfftest.GoodAssertion), withXRW(), withCookie(pendingCookie(t, rec))))
+
+	// With the session and the password: the names a key can have, as JSON
+	// strings; the others are dropped.
+	body, _ := json.Marshal(map[string]string{"password": pw})
+	rec = a.do(http.MethodPost, "/auth/keys/begin", string(body), withXRW(), withCookie(sc))
+	var out struct {
+		TouchRequired bool     `json:"touch_required"`
+		Keys          []string `json:"keys"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusOK || !out.TouchRequired {
+		t.Fatalf("begin: %d %s", rec.Code, rec.Body)
+	}
+	if len(out.Keys) != 2 || out.Keys[0] != "yk5" || out.Keys[1] != "<b>x</b>" {
+		t.Fatalf("keys %q, want yk5 and <b>x</b>", out.Keys)
+	}
+
+	// A wrong password, or no session: no names.
+	wrong, _ := json.Marshal(map[string]string{"password": "not the password"})
+	if rec := a.do(http.MethodPost, "/auth/keys/begin", string(wrong), withXRW(), withCookie(sc)); rec.Code != http.StatusUnauthorized || strings.Contains(rec.Body.String(), "yk5") {
+		t.Fatalf("wrong password: %d %s", rec.Code, rec.Body)
+	}
+	if rec := a.do(http.MethodPost, "/auth/keys/begin", string(body), withXRW()); rec.Code != http.StatusUnauthorized || strings.Contains(rec.Body.String(), "yk5") {
+		t.Fatalf("no session: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// An account under the floor (no key yet): the names come with the
+// enrolment's options, an empty list when there is none; an issuer that
+// names nothing leaves the field out, so the window claims nothing.
+func TestKeys_EnrolledNamesForAFirstKey(t *testing.T) {
+	a := newApp(t, nil)
+	pw := a.is.AddUser(t, "nokey", "admin")
+	sc := sessionCookie(t, a.do(http.MethodPost, "/auth/login", loginBody("nokey", pw), withXRW()))
+	body, _ := json.Marshal(map[string]string{"password": pw, "code": "AAAA-BBBB"})
+	rec := a.do(http.MethodPost, "/auth/keys/begin", string(body), withXRW(), withCookie(sc))
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `"keys"`) {
+		t.Fatalf("an issuer that names no keys: %d %s", rec.Code, rec.Body)
+	}
+	a.is.SetKeyNames("nokey")
+	rec = a.do(http.MethodPost, "/auth/keys/begin", string(body), withXRW(), withCookie(sc))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"keys":[]`) {
+		t.Fatalf("no key yet: %d %s", rec.Code, rec.Body)
+	}
+}

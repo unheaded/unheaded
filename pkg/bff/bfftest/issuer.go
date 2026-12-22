@@ -56,6 +56,10 @@ type user struct {
 	password string
 	roles    []string
 	key      bool // needs a security key after the password (ADR-157)
+	// keyNames, when named, is /login's key_names after a right password,
+	// as the real issuer says it for a user who needs a key.
+	keyNames []string
+	named    bool
 }
 
 // GoodAssertion is the client_data_json the test issuer takes as a good
@@ -144,6 +148,16 @@ func (is *Issuer) AddUser(t testing.TB, name string, roles ...string) string {
 	is.users[name] = user{password: pw, roles: roles}
 	is.mu.Unlock()
 	return pw
+}
+
+// SetKeyNames makes /login name these enrolled keys for name after a right
+// password ("key_names"); with no names, an empty list.
+func (is *Issuer) SetKeyNames(name string, names ...string) {
+	is.mu.Lock()
+	defer is.mu.Unlock()
+	u := is.users[name]
+	u.keyNames, u.named = append([]string{}, names...), true
+	is.users[name] = u
 }
 
 // AddKeyUser is AddUser for a user who needs a security key: /login answers
@@ -285,8 +299,12 @@ func (is *Issuer) login(w http.ResponseWriter, r *http.Request) {
 		is.mu.Lock()
 		is.tickets[ticket] = req.Username + "\x00" + aud
 		is.mu.Unlock()
-		httputil.WriteJSON(w, http.StatusOK, map[string]any{"mfa_required": true, "ticket": ticket, "keys_needed": 1,
-			"public_key": map[string]any{"challenge": "Y2hhbGxlbmdl", "rpId": "demo.unheaded.org"}})
+		answer := map[string]any{"mfa_required": true, "ticket": ticket, "keys_needed": 1,
+			"public_key": map[string]any{"challenge": "Y2hhbGxlbmdl", "rpId": "demo.unheaded.org"}}
+		if u.named {
+			answer["key_names"] = u.keyNames
+		}
+		httputil.WriteJSON(w, http.StatusOK, answer)
 		return
 	}
 	tok, err := is.sign(req.Username, aud, is.Lifetime, u.roles, "pwd")
@@ -294,5 +312,9 @@ func (is *Issuer) login(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
-	httputil.WriteJSON(w, http.StatusOK, map[string]any{"access_token": tok, "token_type": "Bearer", "expires_in": int(is.Lifetime.Seconds())})
+	answer := map[string]any{"access_token": tok, "token_type": "Bearer", "expires_in": int(is.Lifetime.Seconds())}
+	if u.named {
+		answer["key_names"] = u.keyNames
+	}
+	httputil.WriteJSON(w, http.StatusOK, answer)
 }
