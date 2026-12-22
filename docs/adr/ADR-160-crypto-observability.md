@@ -4,7 +4,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 -->
 # ADR-160: Crypto observability: every handshake, certificate and key is measured, logged and alerted on against one policy
 
-**Status:** Proposed (pitch, parked under ADR-112). One ruling recorded 2026-12-10; layer A is built (2026-12-15, "Built"), layer B is not. 2026-12-22: layer A is live on west and east since 2026-12-15 (S-CNSA-NOW Phase 12).
+**Status:** Proposed (pitch, parked under ADR-112). One ruling recorded 2026-12-10; layer A is built (2026-12-15, "Built"), its views too (2026-12-22), layer B is not. 2026-12-22: layer A is live on west and east since 2026-12-15 (S-CNSA-NOW Phase 12).
 
 *2026-12-14: S-CNSA-NOW builds the part tools allow now (ADR-159 ruling 5: layer A); status stays Proposed until Stevie accepts.*
 
@@ -133,6 +133,22 @@ Phase 12. The series, labels and alerts: `wiki/Crypto-Policy.md`.
   inventory.
 
 Layer B and its questions stay as they are. Nothing of it is built.
+
+## Built (2026-12-22): the views
+
+- The Grafana board `config/grafana/provisioning/dashboards/kingdom/10_crypto.json`
+  (uid `unheaded-crypto`): certificate ends, key ages against their limits,
+  links against the inventory, classical key exchange offered and used,
+  handshakes by the policy's verdict.
+- The dashboard's front-page tile, from `GET /api/v1/crypto/summary`: the same
+  expressions, in four lines. It judges by the process's crypto policy.
+- A test holds the board to the tile's expressions, to the shipped policy's
+  thresholds and to series a program writes
+  (`cmd/dashboard-backend/internal/server/crypto_board_test.go`).
+
+Where the views are described: `wiki/Crypto-Policy.md`, "Views". The board is
+a file, not generated: a threshold changed in the policy fails that test until
+the board follows. Layer B is still not built.
 
 ## Open questions
 

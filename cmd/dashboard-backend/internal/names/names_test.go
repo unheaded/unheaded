@@ -463,3 +463,34 @@ func TestWithoutNetlink(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+// The topology reads the same announcements under the same rules: a usable
+// name at an address inside the networks in use (ADR-076).
+func TestAnnouncedIsTheAdmittedDiscoveryView(t *testing.T) {
+	f := fixed(t, nil)
+	seen := time.Unix(1_000_000, 0)
+	f.entries = []discovery.ServiceEntry{
+		{Name: "kanban-app", Address: "172.28.1.2", Port: 20001, Health: "healthy", LastSeen: seen, Metadata: map[string]string{"k": "v"}},
+		{Name: "mapped", Address: "::ffff:10.7.0.9", Port: 1},
+		{Name: "outside", Address: "203.0.113.7", Port: 1},
+		{Name: "by-name", Address: "evil.example", Port: 1},
+		{Name: "east", Address: "172.28.1.3", Port: 1},     // passes for a host
+		{Name: "10.7.0.1", Address: "172.28.1.4", Port: 1}, // passes for an address
+		{Name: "<script>", Address: "172.28.1.5", Port: 1}, // would end up on a page
+		{Name: "", Address: "172.28.1.6", Port: 1},
+	}
+	got, on := f.Announced()
+	if !on || len(got) != 2 {
+		t.Fatalf("on %v, %+v", on, got)
+	}
+	if got[0].Name != "kanban-app" || got[0].Address != "172.28.1.2" || got[0].Port != 20001 || got[0].Health != "healthy" || !got[0].LastSeen.Equal(seen) || got[0].Metadata != nil {
+		t.Errorf("%+v", got[0])
+	}
+	if got[1].Name != "mapped" || got[1].Address != "10.7.0.9" {
+		t.Errorf("%+v", got[1])
+	}
+	none := New(Config{Max: 1}, nil, nil, nil)
+	if got, on := none.Announced(); on || got != nil {
+		t.Errorf("without a discovery view: on %v, %+v", on, got)
+	}
+}

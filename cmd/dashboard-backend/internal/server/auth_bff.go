@@ -28,7 +28,8 @@ import (
 //   - Every /api/ call and every WebSocket needs an identity. Reads take any
 //     of admin, operator, observer, viewer, service; writes take admin,
 //     operator or service; the compliance profile switch takes admin or
-//     operator. Logs and service details are not public.
+//     operator. Logs, and the topology drawn from the log store, take
+//     admin or operator. Service details are not public.
 //   - A WebSocket handshake from a foreign Origin is refused (403) before
 //     authentication, then the cookie (or a token) is checked.
 
@@ -58,6 +59,9 @@ func dashboardRBAC() *auth.RBACConfig {
 			// Logs carry names and addresses of people (ADR-164 G4).
 			{PathPrefix: logsPath, RequiredRoles: logReaders},
 			{PathPrefix: logsStreamPath, RequiredRoles: logReaders},
+			// The topology is drawn from the log store: whoever may not read
+			// that does not learn from here which unit logs on which host.
+			{PathPrefix: topologyPath, RequiredRoles: logReaders},
 			// A query is a read sent as POST (it carries a body).
 			{PathPrefix: "/api/v1/metrics/query", Methods: []string{http.MethodPost}, RequiredRoles: dashboardReaders},
 			{PathPrefix: "/api/", Methods: writes, RequiredRoles: dashboardWriters},

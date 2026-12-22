@@ -117,6 +117,18 @@
                 </div>
             </section>
 
+            <!-- Crypto tile (ADR-160): /api/v1/crypto/summary, the expressions of
+                 the Grafana board "Crypto". "--" is no answer, never zero. -->
+            <section class="section section-crypto">
+                <h2 class="section-title">Crypto</h2>
+                <div class="crypto-tile" id="crypto-tile">
+                    <div class="crypto-row"><span class="crypto-label">Certificates</span><span class="crypto-value" id="crypto-certs">--</span></div>
+                    <div class="crypto-row"><span class="crypto-label">Keys</span><span class="crypto-value" id="crypto-keys">--</span></div>
+                    <div class="crypto-row"><span class="crypto-label">Links</span><span class="crypto-value" id="crypto-links">--</span></div>
+                    <div class="crypto-row"><span class="crypto-label">Key exchange</span><span class="crypto-value" id="crypto-kex">--</span></div>
+                </div>
+            </section>
+
             <!-- eBPF Stats + Gauges -->
             <!-- System Resources: full-width band, 14 host gauges (2x7), JS-built from GAUGE_DEFS -->
             <section class="section section-gauges">

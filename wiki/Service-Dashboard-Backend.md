@@ -6,6 +6,7 @@ WebSocket push and the API behind the dashboard UI. Bridges eBPF trace data from
 |---|---|
 | Container | `unheaded-dashboard` (live on west), port 20000 |
 | Pages | overview (req/s, 5xx %, p50/p95/p99 from `/api/v1/metrics/summary`), flow graph, latency, logs (live tail), `compliance.html`, `verdicts.html` (`/verdicts`: the third-party register as one table with search, filters, sort and a CSV export, read-only; `GET /api/v1/verdicts` asks [Tyrin](Service-Tyrin) each time, and when Tyrin does not answer the page says so and shows no rows; ADR-163) |
+| Crypto tile | on the overview: certificates, keys, links and key exchange in four lines, from `GET /api/v1/crypto/summary` (below) |
 | Live view | every viewer sees the same live events, one copy per message, no replay on connect |
 | Reads | every metric from VictoriaMetrics (`--vm-url`, compose `http://victoria:8428` on `observe`; the PromQL is in `internal/server/vmqueries.go`); events from Wotan (the eBPF ingestor holds the one subscription to each `traces.*` topic and feeds both the flow graph and the trace view); host details from each host's huginn `/host-summary` when the page asks; service health from its own monitor, every 15 s, the one poller it runs |
 | Keeps | no time series of its own (ADR-147 decision 9): the private scrape store, the metrics aggregator, the 2 s `/health` poller and the host gauges with their VictoriaMetrics push are gone (huginn pushes `host_*` itself) |
@@ -14,11 +15,94 @@ WebSocket push and the API behind the dashboard UI. Bridges eBPF trace data from
 | Writes to The Well | `ops_writer`: Akira's health state (`service_health_current` / `_transitions`) |
 | Memory | `GOMEMLIMIT` set; ~210-235 MiB plateau after the 2026-09 OOM fixes |
 | Login | `AUTH_ENABLED=true` with `AUTH_ISSUER_URL`: people log in on the page (`/auth/login`, [unheaded-auth](Service-Auth)) and hold an HttpOnly session cookie. Every `/api/` call and WebSocket then needs a login (viewer reads, operator writes) or a service token (`AUTH_ALLOW_CALLERS=unheaded-cli`); the pages themselves stay open |
+| Ready | `GET /ready` (no login) is 200 when every dependency this host is configured for answers, else 503 with `failed` and `checks` (`ok` or `down` for `well`, `wotan`, `victoriametrics`; the answer is kept for `--ready-cache`, 5 s). A Wotan that is configured and does not answer is `down`; so is one whose client could not be built |
+| A host without Wotan | says so: `DASHBOARD_WOTAN=absent` (below). An address that is empty or does not answer never means it |
 | Compliance profile switch | `POST /api/v1/compliance/profile` `{host, profile, mode, reason}`: admin or operator login only, actor = the login; writes as `config_admin` (`WELL_CONFIG_ADMIN_PASSWORD`, not set in compose: 503 until it is) |
 
 ---
 
 > **Source:** [cmd/dashboard-backend/](../cmd/dashboard-backend/)
+
+## A host without Wotan
+
+`DASHBOARD_WOTAN=absent` in the dashboard's environment says that this host runs no Wotan by plan (east). Unset is a host with one; any other value, or `absent` beside `--wotan`, `--wotan-grpc-addr`, `WOTAN_ADDR`, `WOTAN_HTTP_ADDR` or `WOTAN_GRPC_ADDR`, stops the start with the reason.
+
+With it:
+
+- no Wotan client is built and nothing subscribes or retries: no event stream, no eBPF ingestor, no health persistence, no log forwarding, no discovery announcement or names, no health report to Akira, no critical-alert state on `/metrics` (`unheaded_critical_alerts_state` is not exported: nobody could send this host one, so it claims neither `ok` nor `unknown`), and no service token is loaded for Wotan;
+- the start logs it once, at info level: `Wotan absent by configuration: ...` with `setting=DASHBOARD_WOTAN=absent`;
+- `/ready` has `"wotan": "absent"` in `checks` and does not fail for it; the other dependencies count as before;
+- what only the bus feeds answers 503 `{"error":"wotan absent","detail":"...","wotan":"absent"}`: `/api/v1/events`, `/api/v1/events/summary`, `/api/v1/flows`, `/api/v1/ebpf/events`, `/api/v1/traces`. Never 200 with an empty list;
+- `/api/v1/ebpf/stats` keeps its inactive shape (`"active": false`) with `"wotan": "absent"` and the reason in `message`; `/api/v1/stats` and `/api/v1/aggregated` carry `"events": {"wotan": "absent"}`; `/api/v1/topology` carries `"wotan": "absent"` and its discovery source is `absent`;
+- the health monitor has no default `wotan` target (it would be unhealthy for ever); a services file that names a Wotan on another host is still followed;
+- `/api/v1/latency` answers from VictoriaMetrics, as it does on any host without the eBPF ingestor; health, hosts, metrics, logs, compliance and verdicts do not use the bus.
+
+Without it nothing changes: a Wotan that is down makes `/ready` 503 `wotan: down`, and the client keeps retrying.
+
+On a host unit the line goes into the unit's drop-in (`deploy/systemd/unheaded-dashboard.service.d/east.conf` has it) or into `/etc/unheaded/dashboard.env`:
+
+```
+Environment=DASHBOARD_WOTAN=absent
+```
+
+## Topology
+
+`GET /api/v1/topology` answers which hosts and services there are and which service is on which host (ADR-076 as re-scoped 2026-10-27). Read-only, GET only, no parameters. It needs a login as admin or operator: it is drawn from the log store, and whoever may not read that (ADR-164) does not learn from here which unit logs where. A service token gets 403.
+
+Two sources, the ones the re-scope names, and no other:
+
+| Source | What it gives | State in `sources` |
+|---|---|---|
+| `logs` | which unit has logged on which host in the last `DASHBOARD_TOPOLOGY_WINDOW`: one read of `unheaded_logs.logs` as the dashboard's read-only log user (`GROUP BY host, unit`; no line is read, and no view or other object is made in ClickHouse) | `ok`, `not configured` (no `DASHBOARD_LOGS_URL` and password), `unavailable` (the store did not answer; the reason is in the dashboard's log only) |
+| `discovery` | `pkg/discovery`'s live registry, when the dashboard holds one (`DASHBOARD_NAMES_NETWORKS`, below): what services announce of themselves, under the rules of the flows page (an address inside the networks in use, a usable name) | `ok`, `off`, `absent` (a host with `DASHBOARD_WOTAN=absent`) |
+
+The hosts of `DASHBOARD_HOSTS` are listed with their addresses whatever the sources say. A source that is off or down empties its part and never fails the other: the answer is always 200 with `hosts`, `services` and `links` as lists.
+
+```json
+{
+  "generated_at": "2026-12-22T21:30:00Z",
+  "window_seconds": 900,
+  "hosts": [{"name": "west", "addrs": ["192.168.13.2"], "sources": ["configured", "logs"]}],
+  "services": [{"name": "wotan", "sources": ["discovery", "logs"]}],
+  "links": [
+    {"service": "wotan", "host": "west", "source": "discovery", "address": "192.168.13.2", "port": 18000, "health": "healthy", "last_seen": "2026-12-22T21:29:50Z"},
+    {"service": "wotan", "host": "west", "source": "logs", "unit": "unheaded-wotan", "lines": 120, "last_seen": "2026-12-22T21:29:58Z"}
+  ],
+  "sources": {"logs": {"state": "ok"}, "discovery": {"state": "ok"}},
+  "truncated": false
+}
+```
+
+- A link is "this service is on this host" and who says so. There is no service-to-service link: neither source knows one (the flows page shows connections).
+- A service's name is its unit without `unheaded-` and `.service`, as the log viewer's filter reads it; the unit itself is in the link. Every unit that logged is listed, the host's own (`sshd`, `sudo`) too. Where a service announces itself under another name than its unit (`dashboard-backend`, `unheaded-dashboard`) it is two entries.
+- A link from an announcement has a `host` only when the announced address is one of `DASHBOARD_HOSTS`; the address is the service's own claim.
+- Names are cut at 128 bytes and carry no control characters. `truncated` is true when a source held more than `DASHBOARD_TOPOLOGY_MAX` rows; the first by name are kept.
+- Nothing is stored. An answer is kept in memory for `DASHBOARD_TOPOLOGY_CACHE`, so the log store is asked at most once in it however many people ask.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `DASHBOARD_TOPOLOGY_WINDOW` | `15m` | how far back a unit's lines count as "it runs there"; `1m` to `24h` |
+| `DASHBOARD_TOPOLOGY_MAX` | 500 | the most rows from each source; 1 to 999 (the log user's ClickHouse profile ends a result at 1000 rows) |
+| `DASHBOARD_TOPOLOGY_CACHE` | `15s` | how long an answer is kept; `1s` to `10m` |
+
+A value that cannot be used stops the start. The dashboard has no OpenAPI document (`api/openapi.yaml` is protocol-api's); this page is its API reference.
+
+## Crypto summary
+
+`GET /api/v1/crypto/summary` feeds the overview's **Crypto** tile (ADR-160; the Grafana board *Crypto* runs the same expressions, [Crypto-Policy](Crypto-Policy), "Views"). Read-only, GET only, any login that may read the dashboard. Each call reads VictoriaMetrics, as the other tiles' routes do; the page asks once a minute.
+
+| Part | What it says | From |
+|---|---|---|
+| `certificates` | per host, the days until the first certificate on its disk ends, the soonest first, and its `state`: `ok`, `expiring` (inside `cert_expiring_warn`), `urgent` (inside `cert_expiring_urgent`), `expired` | `unheaded_crypto_cert_not_after_seconds` |
+| `keys` | the oldest key per host, directory and kind against `key_max_age` of its kind: how many were `compared`, how many are `over_limit`, how many are of a kind `without_limit`, and the `worst` by share of their limit. A key whose kind cannot be told (`other`) is held to the signing key's limit, as the alert `KeyOverAge` does | `unheaded_crypto_key_oldest_seconds` |
+| `links` | how many services were compared with the crypto inventory, which run a link it does not list (`drifting`), and the seconds since the comparison (`null`: none reported) | `unheaded_crypto_inventory_drift`, `_checked_seconds` |
+| `classical` | the hosts whose sshd offers a key exchange without a post-quantum part, of how many that report; TLS handshakes of the last day without one, and all of them (`null`: none counted) | `unheaded_sshd_kex_classical_offered`, `unheaded_tls_handshakes_total` |
+| `policy` | the limits it judged by: the crypto policy of the dashboard's own process, read at start | `pkg/cryptopolicy` |
+
+- VictoriaMetrics down, not configured, or one of the seven answers failing: 503 `{"error":"victoriametrics unavailable"}`. The tile then shows `--` with the reason, not its last numbers.
+- Nothing reported is empty lists and `null`, and the tile says so ("no host reports its certificates"); it is never "0 over".
+- Each list holds at most 10 entries; the counts beside them are whole. Names are cut at 128 bytes and carry no control characters.
+- No file name, path or key is in the answer: the series carry none.
 
 ## Names on the flows page
 
