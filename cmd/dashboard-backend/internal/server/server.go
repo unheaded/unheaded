@@ -129,6 +129,10 @@ type Config struct {
 	// ReadyCache how long its answer is kept (default 5s).
 	ReadyTimeout time.Duration
 	ReadyCache   time.Duration
+
+	// LLMEnergyCache is how long /api/v1/llm/energy keeps an answer before
+	// the Well's view is read again (-llm-energy-cache, default 1m).
+	LLMEnergyCache time.Duration
 }
 
 // DefaultConfig returns default server configuration
@@ -301,6 +305,8 @@ type Server struct {
 	complianceMetrics *complianceMetrics
 	// compliance is the crosswalk source (nil without ComplianceRoot).
 	compliance *complianceSource
+	// energy serves ADR-120's figure from the Well's reporting view.
+	energy *llmEnergy
 	// bff is the browser login (nil unless auth is on with AUTH_ISSUER_URL).
 	bff *bff.BFF
 
@@ -668,15 +674,22 @@ func (s *Server) setupRoutes() {
 	// Host metrics endpoint
 	s.mux.HandleFunc("/api/v1/hosts", s.handleHosts)
 
+	// The Well as ops_reader, one connection for both readers below. No
+	// password set means no connection attempt (FND-007).
+	opsWell := well.NewLazy(well.OpsConfigFromEnv(), 30*time.Second)
+	opsWell.Env = "WELL_OPS_PASSWORD (WELL_OPS_USER defaults to ops_reader)"
+
+	// Estimated energy of today's LLM requests (ADR-120).
+	s.energy = newLLMEnergy(opsWell, s.config.LLMEnergyCache, s.log)
+	s.mux.HandleFunc(llmEnergyPath, s.energy.handle)
+
 	// Compliance crosswalk (ADR-097).
 	var cs *complianceSource
 	if s.config.ComplianceRoot != "" {
-		// The Well as ops_reader: the dashboard only reads compliance data.
-		// No password set means no connection attempt (FND-007): files only.
+		// The dashboard only reads compliance data: files only without the Well.
 		cs = &complianceSource{root: s.config.ComplianceRoot, evidencePath: s.config.ComplianceEvidence,
-			ops:    well.NewLazy(well.OpsConfigFromEnv(), 30*time.Second),
+			ops:    opsWell,
 			config: well.NewLazy(well.ConfigFromEnv(), 30*time.Second)}
-		cs.ops.Env = "WELL_OPS_PASSWORD (WELL_OPS_USER defaults to ops_reader)"
 		cs.config.Env = "WELL_CONFIG_PASSWORD (WELL_CONFIG_USER defaults to config_reader)"
 		// The profile switch writes as config_admin; without its password
 		// switching answers 503 and nothing else changes.

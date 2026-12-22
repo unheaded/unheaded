@@ -16,6 +16,15 @@
 #  5b. the energy columns (044): a local estimate is stored, a row without
 #      one reads NULL and '', and the CHECKs refuse an unknown method, a
 #      figure without a method, a method without a figure, a negative figure;
+#  5c. the reporting view llm_energy_daily (074): recorded in the ledger,
+#      owned by well_ops_owner, granted to ops_reader and not to PUBLIC;
+#      one row per UTC day, backend, model and task family; joules summed
+#      over the requests that carry an estimate, and both ratios divided by
+#      those, not by all requests; a day with estimates on no row reads
+#      NULL, never 0; NaN and Infinity (which 044's CHECK lets in) and
+#      unsent requests are left out; nobody writes through the view; the
+#      dashboard's statement (cmd/dashboard-backend, build tag wellint)
+#      reads it as ops_reader (WELL_TEST_OPS_READER_DSN);
 #   6. pkg/claudebridge's Well integration test (build tag wellint) runs
 #      one bridge turn against the fake Claude API with the Well auditor
 #      writing to this server as ops_writer (WELL_TEST_DSN): one row per
@@ -29,7 +38,7 @@
 #
 #   scripts/well/test-llm-requests.sh [--sql-only] [image]   # default postgres:16.15-alpine
 #
-# --sql-only skips 6, 6b and 7 (no Go toolchain needed).
+# --sql-only skips 6, 6b, 7 and the Go half of 5c (no Go toolchain needed).
 #
 # WELL_MIGRATIONS_DIR (default db/migrations) points the bootstrap at
 # another copy of the migrations, so a provocation can be tested.
@@ -131,6 +140,58 @@ refused "unknown energy_method" login ops_writer "$OPS_PW" "$EROW VALUES (now(),
 refused "figure without a method" login ops_writer "$OPS_PW" "$EROW VALUES (now(), 'zhen-agentd', 'local', 'm', 'e3', 0, 1, true, 0, '')"
 refused "method without a figure" login ops_writer "$OPS_PW" "$EROW VALUES (now(), 'zhen-agentd', 'local', 'm', 'e4', 0, 1, true, NULL, 'gpu_sampled')"
 refused "negative figure" login ops_writer "$OPS_PW" "$EROW VALUES (now(), 'zhen-agentd', 'local', 'm', 'e5', 0, 1, true, -1, 'gpu_sampled')"
+
+# 5c. The reporting view (074). Its rows are written on two fixed days, so
+# the rows above (now()) are not in them.
+[[ "$(sq "SELECT count(*) FROM well_schema_migrations WHERE filename = '074_ops_llm_energy_daily.sql'")" == 1 ]] &&
+	pass "bootstrap recorded 074 in unheaded_ops" || fail "074 not in the unheaded_ops ledger"
+[[ "$(sq "SELECT pg_get_userbyid(relowner) || ' ' || relkind::text FROM pg_class WHERE oid = 'llm_energy_daily'::regclass")" == "well_ops_owner v" ]] &&
+	pass "llm_energy_daily is a view of well_ops_owner" || fail "llm_energy_daily owner or kind"
+got="$(sq "SELECT string_agg(grantee || ':' || privilege_type, ',' ORDER BY grantee, privilege_type) FROM information_schema.role_table_grants WHERE table_name = 'llm_energy_daily' AND grantee NOT IN ('well_ops_owner', 'unheaded')")"
+[[ "$got" == "ops_reader:SELECT" ]] && pass "the view is granted to ops_reader for SELECT and to nobody else" || fail "view grants: $got"
+VROW="INSERT INTO llm_requests (occurred_at, source_service, backend, model_requested, model_served, task_family, conversation_id, iteration, duration_ms, sent, output_tokens, energy_joules_est, energy_method)"
+D1="'2026-01-15 12:00:00+00'"
+ok "view rows: two local estimates" login ops_writer "$OPS_PW" "$VROW VALUES
+	($D1, 'zhen-agentd', 'local', 'q', 'qwen-7b', 'fam', 'v1', 0, 1, true, 100, 40, 'gpu_sampled'),
+	($D1, 'zhen-agentd', 'local', 'q', 'qwen-7b', 'fam', 'v2', 0, 1, true, 300, 60, 'gpu_sampled')"
+ok "view rows: a local request with no estimate, and one never sent" login ops_writer "$OPS_PW" "$VROW VALUES
+	($D1, 'zhen-agentd', 'local', 'q', 'qwen-7b', 'fam', 'v3', 0, 1, true, 500, NULL, ''),
+	($D1, 'zhen-agentd', 'local', 'q', 'qwen-7b', 'fam', 'v4', 0, 1, false, 0, NULL, '')"
+ok "view rows: two claude requests (no estimate)" login ops_writer "$OPS_PW" "$VROW VALUES
+	($D1, 'zhen-claude', 'claude', 'claude-opus-5-5', 'claude-opus-5-5', '', 'v5', 1, 1, true, 900, NULL, ''),
+	($D1, 'zhen-claude', 'claude', 'claude-opus-5-5', 'claude-opus-5-5', '', 'v6', 2, 1, true, 900, NULL, '')"
+# 23:30 on the 15th in UTC-6 is 05:30 on the 16th in UTC; no model_served.
+ok "view rows: a late evening west of UTC" login ops_writer "$OPS_PW" "$VROW VALUES
+	('2026-01-15 23:30:00-06', 'zhen-agentd', 'local', 'fallback-m', '', '', 'v7', 0, 1, true, 0, 7, 'gpu_sampled')"
+# 044's CHECK lets NaN and Infinity in (both pass >= 0). If a later
+# migration refuses them these inserts fail, and the counts below follow.
+odd=0
+login ops_writer "$OPS_PW" "$VROW VALUES ($D1, 'zhen-agentd', 'local', 'q', 'qwen-7b', 'fam', 'v8', 0, 1, true, 50, 'NaN', 'gpu_sampled')" >/dev/null 2>&1 && odd=$((odd + 1))
+login ops_writer "$OPS_PW" "$VROW VALUES ($D1, 'zhen-agentd', 'local', 'q', 'qwen-7b', 'fam', 'v9', 0, 1, true, 50, 'Infinity', 'gpu_sampled')" >/dev/null 2>&1 && odd=$((odd + 1))
+VSEL="SELECT day, backend, model, task_family, requests, requests_with_estimate, energy_joules_est, output_tokens_with_estimate, joules_per_request, joules_per_1k_output_tokens FROM llm_energy_daily"
+got="$(login ops_reader "$RD_PW" "$VSEL WHERE day = '2026-01-15' AND backend = 'local'")"
+[[ "$got" == "2026-01-15|local|qwen-7b|fam|$((3 + odd))|2|100|400|50|250" ]] &&
+	pass "local day: 100 J over the 2 estimated of $((3 + odd)) sent, 50 J per request, 250 J per 1,000 output tokens ($odd non-finite figure(s) left out)" ||
+	fail "local day: $got"
+got="$(login ops_reader "$RD_PW" "$VSEL WHERE day = '2026-01-15' AND backend = 'claude'")"
+[[ "$got" == "2026-01-15|claude|claude-opus-5-5||2|0||0||" ]] && pass "a day with no estimate reads NULL joules and NULL ratios, never 0" || fail "claude day: $got"
+got="$(login ops_reader "$RD_PW" "$VSEL WHERE day = '2026-01-16'")"
+[[ "$got" == "2026-01-16|local|fallback-m||1|1|7|0|7|" ]] && pass "the day is the UTC day; no served model falls back to the requested one; no tokens, no per-token figure" || fail "UTC day: $got"
+[[ "$(login ops_reader "$RD_PW" "SELECT count(*) FROM llm_energy_daily WHERE day = '2025-06-01'")" == 0 ]] && pass "a day with no request has no row" || fail "empty day"
+refused "ops_reader INSERT through the view" login ops_reader "$RD_PW" "INSERT INTO llm_energy_daily (day, backend, model, task_family) VALUES ('2026-01-15', 'local', 'm', '')"
+refused "ops_reader DELETE through the view" login ops_reader "$RD_PW" "DELETE FROM llm_energy_daily"
+refused "owner UPDATE through the view" sq "SET ROLE well_ops_owner; UPDATE llm_energy_daily SET requests = 0"
+refused "ops_writer SELECT of the view (no grant)" login ops_writer "$OPS_PW" "SELECT count(*) FROM llm_energy_daily"
+if ((GO)); then
+	export WELL_TEST_OPS_READER_DSN="postgres://ops_reader:$RD_PW@127.0.0.1:$PORT/unheaded_ops?sslmode=disable"
+	if (cd "$R" && go test -count=1 -tags wellint ./cmd/dashboard-backend/internal/server/ -run '^TestWellLLMEnergy$' -v >"$TMP/go-energy.out" 2>&1) &&
+		grep -q '^--- PASS: TestWellLLMEnergy' "$TMP/go-energy.out"; then
+		pass "go test -tags wellint ./cmd/dashboard-backend/internal/server -run TestWellLLMEnergy (as ops_reader)"
+	else
+		fail "the dashboard's energy statement as ops_reader"; tail -25 "$TMP/go-energy.out" | sed 's/^/    /'
+	fi
+	unset WELL_TEST_OPS_READER_DSN
+fi
 
 # 6. Go integration test against this server.
 if ((GO)); then
