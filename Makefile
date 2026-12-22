@@ -455,17 +455,20 @@ release: clean all test ## Build release artifacts
 
 ##@ Utilities
 
-install-hooks: ## Install git pre-commit hook (gofmt + go vet on staged changes)
+install-hooks: ## Install the git hooks: pre-commit (gofmt + go vet on staged changes), commit-msg (Kanban card trailer, ADR-038), post-commit
 	@mkdir -p .git/hooks
 	@ln -sf ../../scripts/git-hooks/pre-commit .git/hooks/pre-commit
+	@ln -sf ../../scripts/git-hooks/commit-msg .git/hooks/commit-msg
 	@ln -sf ../../scripts/git-hooks/post-commit .git/hooks/post-commit
 	@ln -sf ../../scripts/git-hooks/post-commit .git/hooks/post-merge
-	@chmod +x scripts/git-hooks/pre-commit scripts/git-hooks/post-commit
-	@echo "[hooks] pre-commit, post-commit, post-merge installed"
+	@chmod +x scripts/git-hooks/pre-commit scripts/git-hooks/commit-msg scripts/git-hooks/post-commit
+	@echo "[hooks] pre-commit, commit-msg, post-commit, post-merge installed"
 
-test-hooks: ## Self-test the pre-commit hook (drift/clean/empty cases)
+test-hooks: ## Self-test the git hooks and the Kanban commit scanner (throwaway repositories)
 	@bash scripts/git-hooks/test-pre-commit.sh
 	@bash scripts/git-hooks/test-post-commit.sh
+	@bash scripts/git-hooks/test-commit-msg.sh
+	@bash scripts/test-kanban-git-link.sh
 	@bash scripts/test-vor-export-source.sh
 
 fmt: ## Format all code

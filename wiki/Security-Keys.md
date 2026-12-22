@@ -66,6 +66,7 @@ Rules in `monitoring/prometheus/rules/detection.yml`, group `security-keys`; Vic
 | AuthMFAReset | A user's keys were all removed on the host. | If nobody meant to, treat it as an incident (`runbooks/security/incident-response.yaml`). |
 | AuthKeyCounterRegressed | A key's signature counter did not go up: a cloned key, or a replayed assertion. The login was refused. | Remove that credential (`user key del`), enrol the key again or a new one, and read the issuer's log lines for the user and source around the alert. |
 | AuthMFAFailures | More than 10 failed key steps in 10 minutes. | Someone holds a password without the key: the issuer's log names the users; change the password. |
+| AuthUsersFileRefused | The issuer has refused its users file for 5 minutes and runs on the last one that loaded: a key removed in the refused file still logs in. A ticket in the daily digest. | Read `auth.users_file_refused` in the issuer's log and repair the file ([Service-Auth](Service-Auth#alert-authusersfilerefused)). |
 | AuthMFAStateReset | The issuer started with keys enrolled and no `mfa-state.json`. Every counter starts again from 0, so a cloned key would pass once. | Restore the file from backup if it was lost; otherwise note it and let the next logins set the counters. |
 
 ## Reverting an executor write

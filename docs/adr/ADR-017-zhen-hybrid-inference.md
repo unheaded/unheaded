@@ -1,6 +1,6 @@
 # ADR-017: Zhen Hybrid Inference — Context Window Optimization + Claude API Handoff (Deferred)
 
-**Status:** Accepted — Local optimization complete. Claude API SCRAPPED (2026-04-03), replaced by MCP route via ADR-019 Champion.
+**Status:** Accepted — Local optimization complete. Claude API SCRAPPED (2026-04-03), replaced by MCP route via ADR-019 Champion. Direct Claude API revived by ADR-104 (2026-10-23, next line).
 
 **2026-10-23 Update:** The "scrapped" decision below is reversed by ADR-104 (Proposed): Zhen now also calls the Claude API directly through `pkg/claudebridge`, with the Kingdom's tools behind the Champion gate. The MCP direction described below (Claude Code calling Zhen's tools) is unchanged. How the two brains share one gate, one audit and one privacy tier, and which tasks go where, is ADR-106 (Proposed).
 

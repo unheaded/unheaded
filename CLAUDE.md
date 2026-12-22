@@ -802,7 +802,7 @@ Keep commit messages tight and technical. The git log is a working tool, not a m
 - S67-S69 Multi-agent swarm: Observability stack, Suricata IDS (removed 2026-10-22), alternate routing (81 files)
 - AF_XDP: retired 2026-11-04 (DP-205); XDP/TC with the supervised loader is the data plane. The old 920K pps figure was a Python `sendto` ceiling (M-090)
 - DOOM-on-Monad: Computational completeness proof
-- Zhen Layer 0 (crates/zhend/): single-node gRPC only (DP-209), with UDP gossip; 106 tests green. The QUIC server, the Monad bridge, the topology observer and the strata snapshot history were written and never spawned; they left the repo 2026-11-21 and are archived with their history in `unheaded-zhend-subsystems` (ADR-152, parked, says how one comes back)
+- Zhen Layer 0 (crates/zhend/): single-node gRPC only (DP-209), with UDP gossip; 106 tests green. Not run as a service: nothing starts it, `zhen-agentd` is the daemon that runs; the code stays and CI tests it (ADR-021 status note, 2026-12-22). The QUIC server, the Monad bridge, the topology observer and the strata snapshot history were written and never spawned; they left the repo 2026-11-21 and are archived with their history in `unheaded-zhend-subsystems` (ADR-152, parked, says how one comes back)
 - EAST bare metal: Online, P2P link live, BPF flow graph cross-host
 - ADR Sweep (2026-04-03): All 27 ADRs resolved (19 accepted, 4 deferred, 1 in-progress, 1 pipe dream)
 - Zhen Champion (pkg/champion/): Trust Level 1+2, sandboxed file R/W, Kanban CRUD, action logging, snapshots (18 tests)
