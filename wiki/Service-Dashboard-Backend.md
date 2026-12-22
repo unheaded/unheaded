@@ -6,6 +6,7 @@ WebSocket push and the API behind the dashboard UI. Bridges eBPF trace data from
 |---|---|
 | Container | `unheaded-dashboard` (live on west), port 20000 |
 | Pages | overview (req/s, 5xx %, p50/p95/p99 from `/api/v1/metrics/summary`), flow graph, latency, logs (live tail), `compliance.html`, `verdicts.html` (`/verdicts`: the third-party register as one table with search, filters, sort and a CSV export, read-only; `GET /api/v1/verdicts` asks [Tyrin](Service-Tyrin) each time, and when Tyrin does not answer the page says so and shows no rows; ADR-163) |
+| Crypto tile | on the overview: certificates, keys, links and key exchange in four lines, from `GET /api/v1/crypto/summary` (below) |
 | Live view | every viewer sees the same live events, one copy per message, no replay on connect |
 | Reads | every metric from VictoriaMetrics (`--vm-url`, compose `http://victoria:8428` on `observe`; the PromQL is in `internal/server/vmqueries.go`); events from Wotan (the eBPF ingestor holds the one subscription to each `traces.*` topic and feeds both the flow graph and the trace view); host details from each host's huginn `/host-summary` when the page asks; service health from its own monitor, every 15 s, the one poller it runs |
 | Keeps | no time series of its own (ADR-147 decision 9): the private scrape store, the metrics aggregator, the 2 s `/health` poller and the host gauges with their VictoriaMetrics push are gone (huginn pushes `host_*` itself) |
@@ -85,6 +86,23 @@ The hosts of `DASHBOARD_HOSTS` are listed with their addresses whatever the sour
 | `DASHBOARD_TOPOLOGY_CACHE` | `15s` | how long an answer is kept; `1s` to `10m` |
 
 A value that cannot be used stops the start. The dashboard has no OpenAPI document (`api/openapi.yaml` is protocol-api's); this page is its API reference.
+
+## Crypto summary
+
+`GET /api/v1/crypto/summary` feeds the overview's **Crypto** tile (ADR-160; the Grafana board *Crypto* runs the same expressions, [Crypto-Policy](Crypto-Policy), "Views"). Read-only, GET only, any login that may read the dashboard. Each call reads VictoriaMetrics, as the other tiles' routes do; the page asks once a minute.
+
+| Part | What it says | From |
+|---|---|---|
+| `certificates` | per host, the days until the first certificate on its disk ends, the soonest first, and its `state`: `ok`, `expiring` (inside `cert_expiring_warn`), `urgent` (inside `cert_expiring_urgent`), `expired` | `unheaded_crypto_cert_not_after_seconds` |
+| `keys` | the oldest key per host, directory and kind against `key_max_age` of its kind: how many were `compared`, how many are `over_limit`, how many are of a kind `without_limit`, and the `worst` by share of their limit. A key whose kind cannot be told (`other`) is held to the signing key's limit, as the alert `KeyOverAge` does | `unheaded_crypto_key_oldest_seconds` |
+| `links` | how many services were compared with the crypto inventory, which run a link it does not list (`drifting`), and the seconds since the comparison (`null`: none reported) | `unheaded_crypto_inventory_drift`, `_checked_seconds` |
+| `classical` | the hosts whose sshd offers a key exchange without a post-quantum part, of how many that report; TLS handshakes of the last day without one, and all of them (`null`: none counted) | `unheaded_sshd_kex_classical_offered`, `unheaded_tls_handshakes_total` |
+| `policy` | the limits it judged by: the crypto policy of the dashboard's own process, read at start | `pkg/cryptopolicy` |
+
+- VictoriaMetrics down, not configured, or one of the seven answers failing: 503 `{"error":"victoriametrics unavailable"}`. The tile then shows `--` with the reason, not its last numbers.
+- Nothing reported is empty lists and `null`, and the tile says so ("no host reports its certificates"); it is never "0 over".
+- Each list holds at most 10 entries; the counts beside them are whole. Names are cut at 128 bytes and carry no control characters.
+- No file name, path or key is in the answer: the series carry none.
 
 ## Names on the flows page
 
