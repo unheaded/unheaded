@@ -84,7 +84,7 @@ findings:
     exposure: LAN and P2P link only (assumed)
     lockout: high
     step: 5
-    accepted: {reason: "DP-11, Stevie 2026-11-03: there is no laptop key, so east keeps password login beside keys, with fail2ban and a key preferred", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "DP-11, Stevie 2026-11-03: there is no laptop key, so east keeps password login beside keys, with fail2ban and a key preferred; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: prove key login for govan from west in a second session, keep a session open, then disable; sshd -t before reload
 
   - source: "host-sshd:east:kbdinteractiveauthentication=no"
@@ -94,7 +94,7 @@ findings:
     exposure: goes with passwordauthentication on the same host
     lockout: high
     step: 5
-    accepted: {reason: "DP-11, Stevie 2026-11-03: there is no laptop key, so east keeps password login beside keys, with fail2ban and a key preferred", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "DP-11, Stevie 2026-11-03: there is no laptop key, so east keeps password login beside keys, with fail2ban and a key preferred; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: KbdInteractiveAuthentication no, in the same change as PasswordAuthentication no
 
   - source: "host-sshd:west:kbdinteractiveauthentication=no"
@@ -103,7 +103,7 @@ findings:
     opened: 2026-09-30
     lockout: high
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: >-
       Add Stevie's public key to the operator account, prove a key login, then KbdInteractiveAuthentication no. Stevie
       has physical access (2026-09-30)
@@ -662,7 +662,7 @@ findings:
     exposure: traefik config in the repo; the edge is not running on west today. api.insecure is published on 127.0.0.1:21000 only (operator-local)
     lockout: none
     step: 7
-    accepted: {reason: "Stevie 2026-09-30: develop mode, no internet-facing edge node; Let's Encrypt once one exists", compensating: "traefik runs on no host today and its dashboard binds 127.0.0.1 only", accepted_on: 2026-09-30, until: 2026-12-29}
+    accepted: {reason: "Stevie 2026-09-30: develop mode, no internet-facing edge node; Let's Encrypt once one exists; renewed by Stevie 2026-12-22", compensating: "traefik runs on no host today and its dashboard binds 127.0.0.1 only", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: >-
       Decided (Stevie 2026-09-30): nothing until an edge goes internet-facing, then Let's Encrypt. Not a flag flip. The dashboard and kanban routers carry no TLS and websecure has no entrypoint TLS, so the
       edge has no TLS to serve yet; a redirect alone would 404 both. Order: pick a certificate source, enable TLS
@@ -713,7 +713,7 @@ findings:
     opened: 2026-09-30
     lockout: none
     step: 4
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: LoginGraceTime 60 in the 00-unheaded.conf drop-in (CIS 5.1.13)
 
   - source: "host-sshd:west:disableforwarding=yes"
@@ -723,7 +723,7 @@ findings:
     exposure: CIS Level 2 only; turns off agent, TCP and X11 forwarding
     lockout: low
     step: 4
-    accepted: {reason: "Stevie 2026-09-30: develop environment, ssh forwarding may be used", compensating: "CIS Level 1 Server does not require it; key-only login (step 5) limits who can forward", accepted_on: 2026-09-30, until: 2026-12-29}
+    accepted: {reason: "Stevie 2026-09-30: develop environment, ssh forwarding may be used; renewed by Stevie 2026-12-22", compensating: "CIS Level 1 Server does not require it; key-only login (step 5) limits who can forward", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: first find out whether Stevie or any script uses ssh -L/-R/-A to west; if so, accept (Level 1 does not require it)
 
   - source: "host-sshd:east:disableforwarding=yes"
@@ -733,7 +733,7 @@ findings:
     exposure: CIS Level 2 only
     lockout: low
     step: 4
-    accepted: {reason: "Stevie 2026-09-30: develop environment, ssh forwarding may be used", compensating: "CIS Level 1 Server does not require it; key-only login (step 5) limits who can forward", accepted_on: 2026-09-30, until: 2026-12-29}
+    accepted: {reason: "Stevie 2026-09-30: develop environment, ssh forwarding may be used; renewed by Stevie 2026-12-22", compensating: "CIS Level 1 Server does not require it; key-only login (step 5) limits who can forward", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: first find out whether anything uses ssh -L/-R/-A to east; if so, accept (Level 1 does not require it)
 
   # --- CIS 1.1.1.x kernel modules and 5.1.1 sshd_config modes (2026-09-30) ----
@@ -745,7 +745,7 @@ findings:
     exposure: world-readable sshd configuration (no secrets in it, but CIS 5.1.1 wants 0600)
     lockout: none
     step: 4
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: chmod 600 /etc/ssh/sshd_config /etc/ssh/sshd_config.d/99-unheaded.conf (and any drop-in created later, including 00-unheaded.conf)
 
   # --- CIS 1.1.2.x mounts (2026-09-30) ------------------------------------
@@ -1153,7 +1153,7 @@ findings:
     exposure: "physical console access only"
     lockout: high
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "grub-mkpasswd-pbkdf2, a superuser in /etc/grub.d/40_custom, --unrestricted on the default menu entries so unattended boots still work, update-grub; the password goes in the operator's password manager. Without --unrestricted every boot waits for the password"
 
   - source: "host-probe:west:sudo-logfile"
@@ -1162,7 +1162,7 @@ findings:
     opened: 2026-09-30
     lockout: none
     step: 3
-    accepted: {reason: "sudo-rs (Ubuntu 25.10) has no logfile setting (visudo rejects it); CIS 5.2.3 cannot be met as written", compensating: "sudo-rs logs every command with user, cwd and command line to auth.log (syslog tag sudo)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "sudo-rs (Ubuntu 25.10) has no logfile setting (visudo rejects it); CIS 5.2.3 cannot be met as written; renewed by Stevie 2026-12-22", compensating: "sudo-rs logs every command with user, cwd and command line to auth.log (syslog tag sudo)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "/etc/sudoers.d/00-unheaded (0440): Defaults logfile=\"/var/log/sudo.log\"; visudo -cf before installing"
 
   - source: "host-probe:east:apparmor-profiles-enforced"
@@ -1181,7 +1181,7 @@ findings:
     exposure: "physical console access only"
     lockout: high
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "grub-mkpasswd-pbkdf2, a superuser in /etc/grub.d/40_custom, --unrestricted on the default menu entries so unattended boots still work, update-grub; the password goes in the operator's password manager. Without --unrestricted every boot waits for the password"
 
   - source: "host-probe:east:sudo-logfile"
@@ -1190,7 +1190,7 @@ findings:
     opened: 2026-09-30
     lockout: none
     step: 3
-    accepted: {reason: "sudo-rs (Ubuntu 25.10) has no logfile setting (visudo rejects it); CIS 5.2.3 cannot be met as written", compensating: "sudo-rs logs every command with user, cwd and command line to auth.log (syslog tag sudo)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "sudo-rs (Ubuntu 25.10) has no logfile setting (visudo rejects it); CIS 5.2.3 cannot be met as written; renewed by Stevie 2026-12-22", compensating: "sudo-rs logs every command with user, cwd and command line to auth.log (syslog tag sudo)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "/etc/sudoers.d/00-unheaded (0440): Defaults logfile=\"/var/log/sudo.log\"; visudo -cf before installing"
 
   # --- CIS 5.4 password and account policy (2026-09-30) ----------------------
@@ -1201,7 +1201,7 @@ findings:
     opened: 2026-09-30
     lockout: low
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "PASS_MAX_DAYS 365 in /etc/login.defs and chage -M 365 on accounts with a password; with key-only ssh the password is used for sudo, so expiry means a yearly password change, not a lockout"
 
   - source: "host-probe:west:pw-inactive"
@@ -1210,7 +1210,7 @@ findings:
     opened: 2026-09-30
     lockout: none
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "useradd -D -f 45 and chage --inactive 45 on accounts with a password"
 
   - source: "host-probe:west:shell-tmout"
@@ -1219,7 +1219,7 @@ findings:
     opened: 2026-09-30
     lockout: none
     step: 4
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "/etc/profile.d/00-unheaded-tmout.sh: readonly TMOUT=900; export TMOUT. Long interactive jobs belong in tmux or systemd-run, which TMOUT does not end"
 
   - source: "host-probe:east:pw-max-days"
@@ -1228,7 +1228,7 @@ findings:
     opened: 2026-09-30
     lockout: low
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "PASS_MAX_DAYS 365 in /etc/login.defs and chage -M 365 on accounts with a password; with key-only ssh the password is used for sudo, so expiry means a yearly password change, not a lockout"
 
   - source: "host-probe:east:pw-inactive"
@@ -1237,7 +1237,7 @@ findings:
     opened: 2026-09-30
     lockout: none
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "useradd -D -f 45 and chage --inactive 45 on accounts with a password"
 
   - source: "host-probe:east:shell-tmout"
@@ -1246,7 +1246,7 @@ findings:
     opened: 2026-09-30
     lockout: none
     step: 4
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "/etc/profile.d/00-unheaded-tmout.sh: readonly TMOUT=900; export TMOUT. Long interactive jobs belong in tmux or systemd-run, which TMOUT does not end"
 
   # --- CIS 5.1 sshd algorithms, access, banner (2026-09-30) ----------------
@@ -1257,7 +1257,7 @@ findings:
     opened: 2026-09-30
     lockout: low
     step: 4
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com,hmac-sha2-512,hmac-sha2-256 in 00-unheaded.conf; every current OpenSSH client supports these; test a second session before closing the first"
 
   - source: "host-probe:west:sshd-maxstartups"
@@ -1266,7 +1266,7 @@ findings:
     opened: 2026-09-30
     lockout: none
     step: 4
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "MaxStartups 10:30:60 in 00-unheaded.conf"
 
   - source: "host-probe:west:sshd-banner"
@@ -1275,7 +1275,7 @@ findings:
     opened: 2026-09-30
     lockout: none
     step: 4
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "Banner /etc/issue.net with an authorised-use notice and no OS or version details (CIS 1.6.x covers the file's content)"
 
   - source: "host-probe:west:sshd-access"
@@ -1284,7 +1284,7 @@ findings:
     opened: 2026-09-30
     lockout: high
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "AllowGroups sshusers in 00-unheaded.conf after creating the group and adding govan; prove a second login before reloading. An empty or wrong group is a lockout"
 
   - source: "host-probe:east:sshd-banner"
@@ -1293,7 +1293,7 @@ findings:
     opened: 2026-09-30
     lockout: none
     step: 4
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "Banner /etc/issue.net with an authorised-use notice and no OS or version details (CIS 1.6.x covers the file's content)"
 
   - source: "host-probe:east:sshd-access"
@@ -1302,7 +1302,7 @@ findings:
     opened: 2026-09-30
     lockout: high
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "AllowGroups sshusers in 00-unheaded.conf after creating the group and adding govan; prove a second login before reloading. An empty or wrong group is a lockout"
 
   # --- CIS 1.6 banners, 3.1 wireless (2026-09-30) ---------------------------
@@ -1397,7 +1397,7 @@ findings:
     opened: 2026-10-01
     lockout: low
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "apt install libpam-pwquality (pam-auth-update adds pam_pwquality to common-password)"
 
   - source: "host-probe:west:pam-faillock-enabled"
@@ -1406,7 +1406,7 @@ findings:
     opened: 2026-10-01
     lockout: high
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "pam-auth-update profile for pam_faillock (preauth/authfail in common-auth, account line); test sudo in a second root shell first"
 
   - source: "host-probe:west:pam-faillock-unlock"
@@ -1415,7 +1415,7 @@ findings:
     opened: 2026-10-01
     lockout: high
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "unlock_time = 900 in /etc/security/faillock.conf (with pam_faillock enabled)"
 
   - source: "host-probe:west:pam-faillock-deny"
@@ -1424,7 +1424,7 @@ findings:
     opened: 2026-10-01
     lockout: high
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "deny = 4 (or fewer) in /etc/security/faillock.conf once pam_faillock is enabled"
 
   - source: "host-probe:west:pam-pwquality-enabled"
@@ -1433,7 +1433,7 @@ findings:
     opened: 2026-10-01
     lockout: low
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "comes with libpam-pwquality via pam-auth-update"
 
   - source: "host-probe:west:pam-pwq-difok"
@@ -1442,7 +1442,7 @@ findings:
     opened: 2026-10-01
     lockout: low
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "difok = 2 in /etc/security/pwquality.conf"
 
   - source: "host-probe:west:pam-pwq-minlen"
@@ -1451,7 +1451,7 @@ findings:
     opened: 2026-10-01
     lockout: low
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "minlen = 15 in /etc/security/pwquality.conf"
 
   - source: "host-probe:west:pam-pwq-maxrepeat"
@@ -1460,7 +1460,7 @@ findings:
     opened: 2026-10-01
     lockout: low
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "maxrepeat = 3 in /etc/security/pwquality.conf"
 
   - source: "host-probe:west:pam-pwq-maxsequence"
@@ -1469,7 +1469,7 @@ findings:
     opened: 2026-10-01
     lockout: low
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "maxsequence = 3 in /etc/security/pwquality.conf"
 
   - source: "host-probe:west:pam-pwq-dictcheck"
@@ -1478,7 +1478,7 @@ findings:
     opened: 2026-10-01
     lockout: low
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "dictcheck defaults to 1; passes once pam_pwquality is enabled"
 
   - source: "host-probe:west:pam-pwq-enforcing"
@@ -1487,7 +1487,7 @@ findings:
     opened: 2026-10-01
     lockout: low
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "enforcing defaults to 1; passes once pam_pwquality is enabled"
 
   - source: "host-probe:west:pam-pwq-enforce-root"
@@ -1496,7 +1496,7 @@ findings:
     opened: 2026-10-01
     lockout: low
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "enforce_for_root in /etc/security/pwquality.conf"
 
   - source: "host-probe:west:pam-pwhistory-enabled"
@@ -1505,7 +1505,7 @@ findings:
     opened: 2026-10-01
     lockout: low
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "pam_pwhistory line in common-password (remember=24 enforce_for_root use_authtok), via a pam-auth-update profile"
 
   - source: "host-probe:west:pam-pwhistory-remember"
@@ -1514,7 +1514,7 @@ findings:
     opened: 2026-10-01
     lockout: low
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "remember=24 on the pam_pwhistory line or in /etc/security/pwhistory.conf"
 
   - source: "host-probe:west:pam-pwhistory-enforce-root"
@@ -1523,7 +1523,7 @@ findings:
     opened: 2026-10-01
     lockout: low
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "enforce_for_root on the pam_pwhistory line"
 
   - source: "host-probe:west:pam-pwhistory-authtok"
@@ -1532,7 +1532,7 @@ findings:
     opened: 2026-10-01
     lockout: low
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "use_authtok on the pam_pwhistory line"
 
   - source: "host-probe:west:pam-unix-no-nullok"
@@ -1541,7 +1541,7 @@ findings:
     opened: 2026-10-01
     lockout: high
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "remove nullok from pam_unix through a local pam-auth-update profile (hand edits to common-auth are overwritten by pam-auth-update); no account has an empty password today (7.2.2 passes)"
 
   - source: "host-probe:west:pam-unix-authtok"
@@ -1550,7 +1550,7 @@ findings:
     opened: 2026-10-01
     lockout: high
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "use_authtok on the password pam_unix line (set automatically once pam_pwquality precedes it)"
 
   - source: "host-probe:east:pkg-pam-pwquality"
@@ -1559,7 +1559,7 @@ findings:
     opened: 2026-10-01
     lockout: low
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "apt install libpam-pwquality (pam-auth-update adds pam_pwquality to common-password)"
 
   - source: "host-probe:east:pam-faillock-enabled"
@@ -1568,7 +1568,7 @@ findings:
     opened: 2026-10-01
     lockout: high
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "pam-auth-update profile for pam_faillock (preauth/authfail in common-auth, account line); test sudo in a second root shell first"
 
   - source: "host-probe:east:pam-faillock-unlock"
@@ -1577,7 +1577,7 @@ findings:
     opened: 2026-10-01
     lockout: high
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "unlock_time = 900 in /etc/security/faillock.conf (with pam_faillock enabled)"
 
   - source: "host-probe:east:pam-faillock-deny"
@@ -1586,7 +1586,7 @@ findings:
     opened: 2026-10-01
     lockout: high
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "deny = 4 (or fewer) in /etc/security/faillock.conf once pam_faillock is enabled"
 
   - source: "host-probe:east:pam-pwquality-enabled"
@@ -1595,7 +1595,7 @@ findings:
     opened: 2026-10-01
     lockout: low
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "comes with libpam-pwquality via pam-auth-update"
 
   - source: "host-probe:east:pam-pwq-difok"
@@ -1604,7 +1604,7 @@ findings:
     opened: 2026-10-01
     lockout: low
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "difok = 2 in /etc/security/pwquality.conf"
 
   - source: "host-probe:east:pam-pwq-minlen"
@@ -1613,7 +1613,7 @@ findings:
     opened: 2026-10-01
     lockout: low
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "minlen = 15 in /etc/security/pwquality.conf"
 
   - source: "host-probe:east:pam-pwq-maxrepeat"
@@ -1622,7 +1622,7 @@ findings:
     opened: 2026-10-01
     lockout: low
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "maxrepeat = 3 in /etc/security/pwquality.conf"
 
   - source: "host-probe:east:pam-pwq-maxsequence"
@@ -1631,7 +1631,7 @@ findings:
     opened: 2026-10-01
     lockout: low
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "maxsequence = 3 in /etc/security/pwquality.conf"
 
   - source: "host-probe:east:pam-pwq-dictcheck"
@@ -1640,7 +1640,7 @@ findings:
     opened: 2026-10-01
     lockout: low
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "dictcheck defaults to 1; passes once pam_pwquality is enabled"
 
   - source: "host-probe:east:pam-pwq-enforcing"
@@ -1649,7 +1649,7 @@ findings:
     opened: 2026-10-01
     lockout: low
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "enforcing defaults to 1; passes once pam_pwquality is enabled"
 
   - source: "host-probe:east:pam-pwq-enforce-root"
@@ -1658,7 +1658,7 @@ findings:
     opened: 2026-10-01
     lockout: low
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "enforce_for_root in /etc/security/pwquality.conf"
 
   - source: "host-probe:east:pam-pwhistory-enabled"
@@ -1667,7 +1667,7 @@ findings:
     opened: 2026-10-01
     lockout: low
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "pam_pwhistory line in common-password (remember=24 enforce_for_root use_authtok), via a pam-auth-update profile"
 
   - source: "host-probe:east:pam-pwhistory-remember"
@@ -1676,7 +1676,7 @@ findings:
     opened: 2026-10-01
     lockout: low
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "remember=24 on the pam_pwhistory line or in /etc/security/pwhistory.conf"
 
   - source: "host-probe:east:pam-pwhistory-enforce-root"
@@ -1685,7 +1685,7 @@ findings:
     opened: 2026-10-01
     lockout: low
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "enforce_for_root on the pam_pwhistory line"
 
   - source: "host-probe:east:pam-pwhistory-authtok"
@@ -1694,7 +1694,7 @@ findings:
     opened: 2026-10-01
     lockout: low
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "use_authtok on the pam_pwhistory line"
 
   - source: "host-probe:east:pam-unix-no-nullok"
@@ -1703,7 +1703,7 @@ findings:
     opened: 2026-10-01
     lockout: high
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "remove nullok from pam_unix through a local pam-auth-update profile (hand edits to common-auth are overwritten by pam-auth-update); no account has an empty password today (7.2.2 passes)"
 
   - source: "host-probe:east:pam-unix-authtok"
@@ -1712,7 +1712,7 @@ findings:
     opened: 2026-10-01
     lockout: high
     step: 5
-    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-10-01, until: 2026-12-30}
+    accepted: {reason: "Stevie 2026-10-01: lab environment, SSH and passwords stay as they are; reported, not changed; renewed by Stevie 2026-12-22", compensating: "reachable only from the home LAN and the west-east P2P link; the ISP edge drops unsolicited inbound (FND-004)", accepted_on: 2026-12-22, until: 2027-03-22}
     plan: "use_authtok on the password pam_unix line (set automatically once pam_pwquality precedes it)"
 
   # --- ADR-099 phase 5: applied fixes recorded in the host journal (2026-10-01)
