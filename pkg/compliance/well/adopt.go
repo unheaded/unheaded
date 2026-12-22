@@ -43,7 +43,11 @@ type AdoptReport struct {
 // keys limits it to those entries; empty means every entry that differs. A
 // key the register does not hold is an error before anything is written. It
 // is not one transaction: a failure part way leaves the rows before it
-// written, and running it again completes the rest.
+// written, the report returned with the error names them, and running it
+// again completes the rest. Nor is a row read and written under one lock: a
+// change made to that row by someone else in between is overwritten. Only
+// the entry is compared, as Sync does: a row whose repeated columns
+// (accepted_until and the like) were changed by hand reads as the same.
 func AdoptFindings(ctx context.Context, repoDir string, opsDB *sql.DB, actor, reason string, keys []string, dryRun bool) (*AdoptReport, error) {
 	if err := checkWho(actor, reason); err != nil {
 		return nil, err
@@ -69,7 +73,7 @@ func AdoptFindings(ctx context.Context, repoDir string, opsDB *sql.DB, actor, re
 		}
 		want, err := json.Marshal(e)
 		if err != nil {
-			return nil, err
+			return rep, err
 		}
 		var have []byte
 		err = opsDB.QueryRowContext(ctx, `SELECT entry FROM compliance_findings WHERE key = $1`, e.Key()).Scan(&have)
@@ -78,11 +82,11 @@ func AdoptFindings(ctx context.Context, repoDir string, opsDB *sql.DB, actor, re
 			continue
 		}
 		if err != nil {
-			return nil, fmt.Errorf("finding %s: %w", e.Key(), err)
+			return rep, fmt.Errorf("finding %s: %w", e.Key(), err)
 		}
 		fields, err := differingFields(have, want)
 		if err != nil {
-			return nil, fmt.Errorf("finding %s: %w", e.Key(), err)
+			return rep, fmt.Errorf("finding %s: %w", e.Key(), err)
 		}
 		if len(fields) == 0 {
 			rep.Same++

@@ -44,14 +44,21 @@ async function returnFor(page, hash) {
     ['https://h:20003/', '/'],
     ['https://h:20003/x?y=1', '/x?y=1'],
     // The dashboard's verdicts table links to one item on Tyrin's page.
-    ['https://h:20003/#item=pkg:golang/golang.org/x/sys@v0.31.0', '/#item=pkg:golang/golang.org/x/sys@v0.31.0'],
+    ['https://h:20003/#item=pkg%3Agolang%2Fgolang.org%2Fx%2Fsys%40v0.31.0', '/#item=pkg%3Agolang%2Fgolang.org%2Fx%2Fsys%40v0.31.0'],
+    ['https://h:20003/#item=pkg:npm@1.2.3', '/#item=pkg:npm@1.2.3'],
     ['https://h:20003/x?y=1#item=abc-1_2.3~4', '/x?y=1#item=abc-1_2.3~4'],
     ['https://h:20003/#item=a%2Fb', '/#item=a%2Fb'],
   ]) {
     assert.strictEqual(await returnFor(page), want, page);
   }
+  // Exactly 200 characters after the '#' pass; 201 do not (above).
+  assert.strictEqual(await returnFor('https://h:20003/x', '#' + 'a'.repeat(200)), '/x#' + 'a'.repeat(200), '200');
   // Anything else in a fragment is dropped, never passed on.
-  for (const hash of ['#item=<script>', '#a b', '#item="x"', '#item=a\\b', '#item=a\nb', '#' + 'a'.repeat(201), '#', '', 'item=1']) {
+  // A slash would be cleaned as a path by the front's redirect
+  // (/#x/../auth/logout would land on /auth/logout); a bare percent sign
+  // fails the front's check, which would then drop the path and query too.
+  for (const hash of ['#item=<script>', '#a b', '#item="x"', '#item=a\\b', '#item=a\nb', '#' + 'a'.repeat(201), '#', '', 'item=1',
+    '#item=a/b', '#x/../auth/logout', '#//evil.example', '#item=50%', '#item=%2', '#item=%zz', '#<x>#item=1', '#item=1#<x>']) {
     assert.strictEqual(await returnFor('https://h:20003/x?y=1', hash), '/x?y=1', JSON.stringify(hash));
   }
 })().catch((e) => { console.error(e); process.exit(1); });

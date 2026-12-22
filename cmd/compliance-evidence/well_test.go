@@ -48,8 +48,8 @@ func TestWellFindingsNeedsAReasonAndTheWell(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "unheaded_ops") {
 		t.Fatalf("got %v, want a loud unheaded_ops failure (writes never fall back)", err)
 	}
-	if err := runWell([]string{"findings", "-reason", "r", "extra"}, io.Discard); err == nil {
-		t.Error("an operand accepted")
+	if err := runWell([]string{"findings", "-reason", "r", "extra"}, io.Discard); err == nil || !strings.Contains(err.Error(), "usage:") {
+		t.Errorf("an operand: got %v, want the usage and nothing opened", err)
 	}
 }
 
@@ -59,14 +59,21 @@ func TestRenderAdopt(t *testing.T) {
 		Same:    7,
 		Absent:  []string{"FND-099"},
 	}
-	out := renderAdopt(r, true)
+	out := renderAdopt(r, true, false)
 	for _, want := range []string{"dry run (nothing written)", "1 differ, 7 the same, 1 not in The Well", "changed: host-sshd:west:x11forwarding=no (accepted, plan)", "absent: FND-099"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in\n%s", want, out)
 		}
 	}
-	if out := renderAdopt(r, false); !strings.Contains(out, "well findings: written") {
+	if out := renderAdopt(r, false, false); !strings.Contains(out, "well findings: written\n") {
 		t.Errorf("a real run reads:\n%s", out)
+	}
+	// A run that ended at an error never reads as a whole one.
+	if out := renderAdopt(r, false, true); strings.Contains(out, "well findings: written\n") || !strings.Contains(out, "stopped at an error: the rows below were written before it") {
+		t.Errorf("a stopped run reads:\n%s", out)
+	}
+	if out := renderAdopt(r, true, true); !strings.Contains(out, "nothing written") || !strings.Contains(out, "stopped at an error") {
+		t.Errorf("a stopped dry run reads:\n%s", out)
 	}
 }
 

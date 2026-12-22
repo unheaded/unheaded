@@ -142,18 +142,25 @@ func runWellFindings(args []string, stdout io.Writer) error {
 	defer ops.Close()
 	rep, err := well.AdoptFindings(ctx, *repoDir, ops, operator(), *reason, keys, *dry)
 	if rep != nil {
-		if _, werr := io.WriteString(stdout, renderAdopt(rep, *dry)); werr != nil && err == nil {
+		if _, werr := io.WriteString(stdout, renderAdopt(rep, *dry, err != nil)); werr != nil && err == nil {
 			err = werr
 		}
 	}
 	return err
 }
 
-func renderAdopt(r *well.AdoptReport, dry bool) string {
+// renderAdopt prints a report. stopped says the run ended at an error: the
+// counts then cover only the entries reached before it.
+func renderAdopt(r *well.AdoptReport, dry, stopped bool) string {
 	var b strings.Builder
 	verb := "written"
-	if dry {
+	switch {
+	case dry && stopped:
+		verb = "dry run (nothing written), stopped at an error: the entries below are the ones reached before it"
+	case dry:
 		verb = "dry run (nothing written)"
+	case stopped:
+		verb = "stopped at an error: the rows below were written before it, the rest were not"
 	}
 	fmt.Fprintf(&b, "well findings: %s\n  %d differ, %d the same, %d not in The Well (well sync seeds those)\n", verb, len(r.Changed), r.Same, len(r.Absent))
 	for _, c := range r.Changed {

@@ -31,15 +31,23 @@ OBJ_DIR="${LOAD_GATE}/default/bpfel-unknown-none/release"
 HOP_ENFORCE_OBJ="${LOAD_GATE}/hop-enforce/bpfel-unknown-none/release/hop-ebpf"
 # Objects older than a source are stale: a test would judge yesterday's
 # program (2026-12-11: TestHopScope's enforce rows failed on objects from
-# before the hop merge). target/ is build output, never a source.
+# before the hop merge). target/ is build output, never a source. The stamp
+# is written after every build this script starts: cargo gives an object
+# whose inputs did not change its old time back, so the object's own time
+# alone would call for a rebuild on every run after an unrelated edit.
+BUILT_STAMP="${LOAD_GATE}/.test-go-root-built"
 stale_objects() {
-    local obj newer
+    local obj ref newer
     for obj in "${OBJ_DIR}/hop-ebpf" "${HOP_ENFORCE_OBJ}"; do
         [[ -f "$obj" ]] || continue
+        ref="$obj"
+        if [[ -f "$BUILT_STAMP" && "$BUILT_STAMP" -nt "$obj" ]]; then
+            ref="$BUILT_STAMP"
+        fi
         newer="$(find "${REPO_ROOT}/ebpf" -path "${REPO_ROOT}/ebpf/target" -prune -o \
-            -type f \( -name '*.rs' -o -name 'Cargo.toml' -o -name 'Cargo.lock' \) -newer "$obj" -print -quit)"
+            -type f \( -name '*.rs' -o -name 'Cargo.toml' -o -name 'Cargo.lock' \) -newer "$ref" -print -quit)"
         if [[ -n "$newer" ]]; then
-            echo "== eBPF objects under ${LOAD_GATE} are older than ${newer#"${REPO_ROOT}"/}; rebuilding them"
+            echo "== eBPF objects under ${LOAD_GATE} are older than ${newer#"${REPO_ROOT}"/}; building them again"
             return 0
         fi
     done
@@ -55,6 +63,7 @@ if [[ ! -f "${OBJ_DIR}/hop-ebpf" || ! -f "${HOP_ENFORCE_OBJ}" ]]; then
         echo "[FAIL] check-ebpf-loads.sh did not leave objects under ${LOAD_GATE}" >&2
         exit 1
     fi
+    touch "$BUILT_STAMP"
 fi
 
 SUDO=()
