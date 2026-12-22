@@ -4,7 +4,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 -->
 # ADR-160: Crypto observability: every handshake, certificate and key is measured, logged and alerted on against one policy
 
-**Status:** Proposed (pitch, parked under ADR-112). One ruling recorded 2026-12-10; layer A is built (2026-12-15, "Built"), layer B is not.
+**Status:** Proposed (pitch, parked under ADR-112). One ruling recorded 2026-12-10; layer A is built (2026-12-15, "Built"), layer B is not. 2026-12-22: layer A is live on west and east since 2026-12-15 (S-CNSA-NOW Phase 12).
 
 *2026-12-14: S-CNSA-NOW builds the part tools allow now (ADR-159 ruling 5: layer A); status stays Proposed until Stevie accepts.*
 

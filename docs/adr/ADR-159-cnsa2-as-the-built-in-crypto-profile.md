@@ -4,7 +4,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 -->
 # ADR-159: CNSA 2.0 is the built-in crypto profile; what cannot meet it is listed, isolated and watched
 
-**Status:** Proposed (pitch, parked under ADR-112). Four rulings recorded 2026-12-10; the part tools allow is built (2026-12-15, "Built").
+**Status:** Proposed (pitch, parked under ADR-112). Four rulings recorded 2026-12-10; the part tools allow is built (2026-12-15, "Built"). 2026-12-22: that part is live on west and east since 2026-12-15 (S-CNSA-NOW Phase 12).
 
 *2026-12-14: S-CNSA-NOW builds the part tools allow now (ruling 5); status stays Proposed until Stevie accepts.*
 
