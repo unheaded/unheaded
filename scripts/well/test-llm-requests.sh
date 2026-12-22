@@ -178,6 +178,9 @@ got="$(login ops_reader "$RD_PW" "$VSEL WHERE day = '2026-01-15' AND backend = '
 got="$(login ops_reader "$RD_PW" "$VSEL WHERE day = '2026-01-16'")"
 [[ "$got" == "2026-01-16|local|fallback-m||1|1|7|0|7|" ]] && pass "the day is the UTC day; no served model falls back to the requested one; no tokens, no per-token figure" || fail "UTC day: $got"
 [[ "$(login ops_reader "$RD_PW" "SELECT count(*) FROM llm_energy_daily WHERE day = '2025-06-01'")" == 0 ]] && pass "a day with no request has no row" || fail "empty day"
+# The query wiki/Zhen-Audit.md gives a person with psql: joules per request by model.
+got="$(login ops_reader "$RD_PW" "SELECT model, sum(energy_joules_est) / NULLIF(sum(requests_with_estimate), 0) FROM llm_energy_daily WHERE day > (now() AT TIME ZONE 'UTC')::date - 7 AND backend = 'local' GROUP BY 1 ORDER BY 1")"
+[[ "$got" == "m|40.5"$'\n'"qwen-7b|" ]] && pass "the wiki's query runs as ops_reader (this week: m at 40.5 J per request, qwen-7b with no estimate)" || fail "the wiki's query: $got"
 refused "ops_reader INSERT through the view" login ops_reader "$RD_PW" "INSERT INTO llm_energy_daily (day, backend, model, task_family) VALUES ('2026-01-15', 'local', 'm', '')"
 refused "ops_reader DELETE through the view" login ops_reader "$RD_PW" "DELETE FROM llm_energy_daily"
 refused "owner UPDATE through the view" sq "SET ROLE well_ops_owner; UPDATE llm_energy_daily SET requests = 0"
