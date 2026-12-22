@@ -184,10 +184,19 @@
     background: '#1f6feb', color: '#fff', cursor: 'pointer', font: 'inherit'
   };
 
+  // returnHash is the page's fragment when it is one a link to an item can
+  // hold (/#item=<id>, as the browser percent-encodes it), else nothing: the
+  // fragment never reaches a server, so the page has to carry it across the
+  // issuer's login itself.
+  function returnHash() {
+    var h = String(location.hash || '');
+    return /^#[A-Za-z0-9._~:@=%/-]{1,200}$/.test(h) ? h : '';
+  }
+
   function showLogin(message) {
     if (codeFlow) {
       // The issuer's own page takes the password (AUTH_BFF_FLOW=code).
-      window.location.assign(BASE + '/auth/start?return=' + encodeURIComponent(location.pathname + location.search));
+      window.location.assign(BASE + '/auth/start?return=' + encodeURIComponent(location.pathname + location.search + returnHash()));
       return;
     }
     if (panel) {

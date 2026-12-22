@@ -32,3 +32,16 @@ func TestAuthJSKeys(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 }
+
+// TestAuthJSReturn runs testdata/authjs_return.cjs under node: in code mode
+// the return path carries the page's fragment when it is a plain item link,
+// and nothing else from a fragment.
+func TestAuthJSReturn(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not installed")
+	}
+	if out, err := exec.Command(node, "testdata/authjs_return.cjs", "static/auth.js").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
