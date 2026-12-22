@@ -165,9 +165,9 @@ T=/home/govan/.local/state/unheaded/tools
 - [x] **Step 24** [B] ~3m: east. The decoys answer over the overlay and nothing was touched while west was blind: `curl -s --max-time 5 'http://[fd00:dead:beef::2]:19150/metrics' | grep -c honeypot`; `ssh govan@east "journalctl -u 'unheaded-honeypot@*' --since 2026-12-19 --no-pager | tail -20"`; then `ssh govan@east 'sudo systemctl start unheaded-well-offsite-check; systemctl --failed --no-legend'` once Step 20's set has been copied.
 - [x] **Step 25** [V]: the decoy counts on east are what its journal explains. A count with no journal line → STOP, this is a real page: tell Stevie at once.
 - [x] **Step 26** [B] ~2m: `curl -s http://127.0.0.1:9093/api/v2/alerts | jq -r '.[].labels.alertname' | sort | uniq -c`. The known set: `AlertPipelineHeartbeat`, `ComplianceFindingsOverdue`, `ComplianceFindingsUntriaged`, `KeyOverAge`, `SSHClassicalOffered`; for some hours `ErrorBudgetBurn` (D1) and `UnitRestartLoop` for zhen-agentd. Anything else is named in the hand-off.
-- [ ] **Step 27** [S][B] ~1m, 70 minutes after Step 14: `sudo systemctl start unheaded-ioc-audit; systemctl is-failed unheaded-ioc-audit`
-- [ ] **Step 28** [W] ~10m: `$S/outage.txt`: F2 to F4 with their journal lines; down from 2026-12-19T18:09Z to the minute of Step 15; the newest set of each store before and after (`sudo find /srv/backups -maxdepth 3 -name LATEST -exec sh -c 'echo "$1: $(cat "$1")"' _ {} \;`); what recovery said (Step 16); that the git mirror to east ran before the stop (`ssh govan@east` and the mirror's newest ref date).
-- [ ] **Step 29** [V]: **PHASE 1 EXIT GATE**: Steps 15, 17, 21, 22, 25 hold and `$S/outage.txt` is written.
+- [x] **Step 27** [S][B] ~1m, 70 minutes after Step 14: `sudo systemctl start unheaded-ioc-audit; systemctl is-failed unheaded-ioc-audit`
+- [x] **Step 28** [W] ~10m: `$S/outage.txt`: F2 to F4 with their journal lines; down from 2026-12-19T18:09Z to the minute of Step 15; the newest set of each store before and after (`sudo find /srv/backups -maxdepth 3 -name LATEST -exec sh -c 'echo "$1: $(cat "$1")"' _ {} \;`); what recovery said (Step 16); that the git mirror to east ran before the stop (`ssh govan@east` and the mirror's newest ref date).
+- [x] **Step 29** [V]: **PHASE 1 EXIT GATE**: Steps 15, 17, 21, 22, 25 hold and `$S/outage.txt` is written.
 
 **Definition of done**: every step run or `[STUCK]` with its log; no store started on damaged data; the known alert set only.
 
