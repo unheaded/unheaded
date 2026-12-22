@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"sort"
 
 	"github.com/lib/pq"
@@ -326,4 +327,21 @@ func jsonEqual(a, b []byte) (bool, error) {
 	xa, _ := json.Marshal(x)
 	ya, _ := json.Marshal(y)
 	return bytes.Equal(xa, ya), nil
+}
+
+// loadRegister reads the repository's catalog and findings register.
+func loadRegister(repoDir string) (*crosswalk.Catalog, *crosswalk.Register, error) {
+	cat, err := crosswalk.LoadFS(os.DirFS(repoDir), "compliance/catalog/frameworks", "compliance/catalog/controls.yaml")
+	if err != nil {
+		return nil, nil, err
+	}
+	raw, err := os.ReadFile(repoDir + "/compliance/findings/register.yaml") // #nosec G304 -- fixed path under the operator's repo dir
+	if err != nil {
+		return nil, nil, err
+	}
+	reg, err := crosswalk.LoadRegister(raw, cat)
+	if err != nil {
+		return nil, nil, err
+	}
+	return cat, reg, nil
 }
