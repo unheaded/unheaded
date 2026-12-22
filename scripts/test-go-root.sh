@@ -29,6 +29,25 @@ OBJ_DIR="${LOAD_GATE}/default/bpfel-unknown-none/release"
 # tests/hopchecks' enforce rows need the hop-enforce build (ADR-125): the
 # default object refuses enforce.
 HOP_ENFORCE_OBJ="${LOAD_GATE}/hop-enforce/bpfel-unknown-none/release/hop-ebpf"
+# Objects older than a source are stale: a test would judge yesterday's
+# program (2026-12-11: TestHopScope's enforce rows failed on objects from
+# before the hop merge). target/ is build output, never a source.
+stale_objects() {
+    local obj newer
+    for obj in "${OBJ_DIR}/hop-ebpf" "${HOP_ENFORCE_OBJ}"; do
+        [[ -f "$obj" ]] || continue
+        newer="$(find "${REPO_ROOT}/ebpf" -path "${REPO_ROOT}/ebpf/target" -prune -o \
+            -type f \( -name '*.rs' -o -name 'Cargo.toml' -o -name 'Cargo.lock' \) -newer "$obj" -print -quit)"
+        if [[ -n "$newer" ]]; then
+            echo "== eBPF objects under ${LOAD_GATE} are older than ${newer#"${REPO_ROOT}"/}; rebuilding them"
+            return 0
+        fi
+    done
+    return 1
+}
+if stale_objects; then
+    rm -f "${OBJ_DIR}/hop-ebpf" "${HOP_ENFORCE_OBJ}"
+fi
 if [[ ! -f "${OBJ_DIR}/hop-ebpf" || ! -f "${HOP_ENFORCE_OBJ}" ]]; then
     echo "== no eBPF objects under ${LOAD_GATE}; building them with check-ebpf-loads.sh"
     if ! "${REPO_ROOT}/scripts/check-ebpf-loads.sh" >/dev/null 2>&1 ||
