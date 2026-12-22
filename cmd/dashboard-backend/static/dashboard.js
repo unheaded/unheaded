@@ -30,7 +30,8 @@
             latency: '/api/v1/latency',
             ebpfStats: '/api/v1/ebpf/stats',
             ebpfEvents: '/api/v1/ebpf/events',
-            hosts: '/api/v1/hosts'
+            hosts: '/api/v1/hosts',
+            llmEnergy: '/api/v1/llm/energy'
         },
 
         refreshIntervals: {
@@ -42,7 +43,9 @@
             ebpfStats: 5000,
             ebpfEvents: 2000,
             hosts: 5000,
-            summary: 5000
+            summary: 5000,
+            // The backend keeps an answer for a minute (-llm-energy-cache).
+            llmEnergy: 60000
         },
 
         charts: { maxDataPoints: 60 },
@@ -125,6 +128,9 @@
         el.errorRate5xx = document.getElementById('error-rate-5xx');
         el.latencyP95 = document.getElementById('latency-p95');
         el.latencyP95Card = document.getElementById('metric-p95-latency');
+        el.llmEnergy = document.getElementById('llm-energy');
+        el.llmEnergyDetail = document.getElementById('llm-energy-detail');
+        el.llmEnergyCard = document.getElementById('metric-llm-energy');
         el.servicesGrid = document.getElementById('services-grid');
 
         el.statPackets = document.getElementById('stat-packets');
@@ -332,6 +338,7 @@
     function refreshEBPFEvents() { fetchJSON(CONFIG.api.ebpfEvents + '?limit=1000&after_seq=' + state.ebpfSeq, updateEBPFEvents); }
     function refreshHosts()      { fetchJSON(CONFIG.api.hosts,      updateHostsData); }
     function refreshSummary()    { fetchJSON(CONFIG.api.summary,    updateSummaryData); }
+    function refreshLLMEnergy()  { fetchJSON(CONFIG.api.llmEnergy,  updateLLMEnergyData, llmEnergyUnavailable); }
 
     // ======================================================================
     // Data Handlers
@@ -359,6 +366,49 @@
                   ' scraped targets over ~' + Math.round(data.window_seconds) + 's'
                 : 'No scrape pairs yet';
         }
+    }
+
+    // ADR-120's card. A figure is a finite number that is not negative;
+    // anything else from the answer is "no data", and every word goes in as
+    // text. Joules are over the requests that carry an estimate, which the
+    // title sets beside the number sent.
+    function isFigure(v) { return typeof v === 'number' && isFinite(v) && v >= 0; }
+    function joules(v) { return (v < 10 ? v.toFixed(1) : String(Math.round(v))) + ' J'; }
+    function countOf(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
+    var LLM_ENERGY_WHAT = 'Estimated (ADR-120): GPU power sampled while each local request ran.';
+
+    function llmEnergyNoData(detail, title) {
+        setText(el.llmEnergy, 'no data');
+        setText(el.llmEnergyDetail, detail);
+        if (el.llmEnergyCard) el.llmEnergyCard.title = title || LLM_ENERGY_WHAT;
+    }
+
+    function updateLLMEnergyData(data) {
+        var t = data && data.today;
+        var day = (data && typeof data.day === 'string' ? data.day : 'today') + ' (UTC)';
+        var from = data && typeof data.view === 'string' ? ' View ' + data.view + '.' : '';
+        if (!t) { llmEnergyNoData('no LLM request today (UTC)', LLM_ENERGY_WHAT + ' ' + day + '.' + from); return; }
+        var sent = isFigure(t.requests) ? t.requests : null;
+        var est = isFigure(t.requests_with_estimate) ? t.requests_with_estimate : 0;
+        if (!isFigure(t.energy_joules_est) || est < 1 || !isFigure(t.joules_per_request)) {
+            llmEnergyNoData(sent === null ? 'no usable figure' : countOf(sent, 'request') + ' today, none with an estimate',
+                LLM_ENERGY_WHAT + ' ' + day + '.' + from);
+            return;
+        }
+        setText(el.llmEnergy, joules(t.energy_joules_est));
+        setText(el.llmEnergyDetail, 'over ' + countOf(est, 'request') + ', ' + t.joules_per_request.toFixed(1) + ' J per request');
+        if (el.llmEnergyCard) {
+            el.llmEnergyCard.title = LLM_ENERGY_WHAT + ' ' + est + ' of ' + (sent === null ? '?' : sent) +
+                ' requests on ' + day + ' carry an estimate' +
+                (isFigure(t.joules_per_1k_output_tokens) ? '; ' + t.joules_per_1k_output_tokens.toFixed(1) + ' J per 1,000 output tokens' : '') +
+                '.' + from;
+        }
+    }
+
+    // A 503: the Well is away or holds no view yet. The last figure goes.
+    function llmEnergyUnavailable(status, body) {
+        var why = body && typeof body.error === 'string' ? body.error.replace(/^no data: /, '') : 'the figure cannot be read (' + status + ')';
+        llmEnergyNoData(why);
     }
 
     function updateHealthData(data) {
@@ -2169,6 +2219,7 @@
         refreshEBPFEvents();
         refreshHosts();
         refreshSummary();
+        refreshLLMEnergy();
 
         state.pollIntervals = [
             setInterval(refreshHealth, CONFIG.refreshIntervals.health),
@@ -2180,6 +2231,7 @@
             setInterval(refreshEBPFEvents, CONFIG.refreshIntervals.ebpfEvents),
             setInterval(refreshHosts, CONFIG.refreshIntervals.hosts),
             setInterval(refreshSummary, CONFIG.refreshIntervals.summary),
+            setInterval(refreshLLMEnergy, CONFIG.refreshIntervals.llmEnergy),
             setInterval(updateTimestamp, 1000)
         ];
         // A 401 that came back before the intervals existed.

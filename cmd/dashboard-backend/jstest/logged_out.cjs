@@ -10,8 +10,8 @@ h.run({
   routes: { '/api/v1/': () => ({ __status: 401 }) },
   steps: async ({ fetched, text, check, advance, settle, ws, fireIntervals, liveIntervals }) => {
     const first = fetched.length;
-    check('the first round', first, 9);
-    for (let i = 0; i < 2; i++) { // past the longest refresh interval (15 s), twice
+    check('the first round', first, 10); // one fetch per poller at load; the LLM energy card is the tenth
+    for (let i = 0; i < 2; i++) { // two more rounds: fireIntervals runs every live interval, whatever its period
       advance(16000);
       fireIntervals();
       await settle();
