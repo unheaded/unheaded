@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# unheaded-wire-compliance: the wire compliance plane (ADR-127),
+# `compliance-evidence wire --serve`, reading the AUDIT_LOG ring that
+# compliance_xdp writes (unheaded-wire-compliance-xdp.service). Every packet
+# the program judges is one 64-byte record; the plane turns the records into
+# a score, an audit list and /metrics.
+#
+# Lab namespace only (Stevie, 2026-12-22): it runs in lab127 beside the
+# program, so WIRE_LISTEN (default 127.0.0.1:19015) is the namespace's own
+# loopback, and nothing on the host or the network can reach it. Read it with
+#   sudo ip netns exec lab127 curl -s http://127.0.0.1:19015/metrics
+# Auth is off, which the plane allows on a loopback address only.
+#
+# No capability. The plane opens one pin and nothing else of bpffs:
+# BindPaths= hands it AUDIT_LOG alone, as /run/unheaded-wire-compliance/AUDIT_LOG.
+# The pin is this account's (the kernel half runs as the same account: one
+# service, two processes), so opening it needs no privilege; the program's
+# other maps, SERVICE_POLICIES among them, are not in this unit's view.
+# The ring is opened once, at start. BindsTo= stops the plane with the kernel
+# half, and starting the plane starts the kernel half first; a ring that
+# cannot be opened leaves the plane serving with compliance_audit_ring_up 0,
+# so check that gauge after a start.
+#
+# Install (root; users and the pin directory first):
+#   sudo install -m 0644 deploy/sysusers.d/unheaded.conf /etc/sysusers.d/ && sudo systemd-sysusers
+#   sudo install -m 0644 deploy/tmpfiles.d/unheaded-wire-compliance.conf /etc/tmpfiles.d/
+#   sudo systemd-tmpfiles --create /etc/tmpfiles.d/unheaded-wire-compliance.conf
+#   scripts/build-binaries.sh --out bin/release compliance-evidence
+#   cargo build --release --locked --manifest-path cmd/ebpf-loader/Cargo.toml
+#   (cd ebpf && CARGO_TARGET_DIR=target/load-gate/default cargo build --release -p compliance-ebpf)
+#   sudo install -m 0755 -o root -g root bin/release/compliance-evidence cmd/ebpf-loader/target/release/ebpf-loader /usr/local/bin/
+#   sudo install -D -m 0644 -o root -g root ebpf/target/load-gate/default/bpfel-unknown-none/release/compliance-ebpf /usr/local/lib/unheaded/ebpf/compliance-ebpf
+#   sudo install -D -m 0755 scripts/lab-netns.sh /usr/local/libexec/unheaded/lab-netns.sh
+#   sudo install -m 0644 deploy/systemd/wire-compliance.env.example /etc/unheaded/wire-compliance.env
+#   sudo cp deploy/systemd/unheaded-lab-netns@.service deploy/systemd/unheaded-wire-compliance-xdp.service deploy/systemd/unheaded-wire-compliance.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl start unheaded-wire-compliance
+# Not enabled at boot: a lab is started by name. Stop both halves with
+#   sudo systemctl stop unheaded-wire-compliance-xdp
+
+[Unit]
+Description=Unheaded wire compliance plane (compliance-evidence wire --serve, in lab127, ADR-127)
+Documentation=https://github.com/unheaded/unheaded/blob/develop/wiki/Compliance-Paperwork.md
+BindsTo=unheaded-wire-compliance-xdp.service
+After=unheaded-wire-compliance-xdp.service
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/unheaded/wire-compliance.env
+Environment=WIRE_LISTEN=127.0.0.1:19015
+ExecStart=/usr/local/bin/compliance-evidence wire --serve --listen ${WIRE_LISTEN} --audit-ring /run/unheaded-wire-compliance/AUDIT_LOG
+TimeoutStopSec=15s
+# No Restart=: the ring is opened once, and a plane that fell over is looked at.
+
+# Memory ceiling: GOMEMLIMIT = MemoryHigh, so the Go GC works harder before
+# the cgroup throttles or OOM-kills. The plane keeps at most 10,000 violations
+# and a bounded audit list.
+MemoryMax=256M
+MemoryHigh=230M
+MemorySwapMax=0
+TasksMax=64
+Environment=GOMEMLIMIT=230MiB
+
+User=unheaded-wire-compliance
+Group=unheaded-wire-compliance
+UMask=0077
+NetworkNamespacePath=/run/netns/lab127
+CapabilityBoundingSet=
+AmbientCapabilities=
+RuntimeDirectory=unheaded-wire-compliance
+RuntimeDirectoryMode=0750
+BindPaths=/sys/fs/bpf/unheaded/compliance-ebpf/AUDIT_LOG:/run/unheaded-wire-compliance/AUDIT_LOG
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+# It runs no program.
+NoExecPaths=/
+ExecPaths=/usr/local/bin/compliance-evidence
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @reboot @module @swap
+SystemCallFilter=bpf
+SystemCallErrorNumber=EPERM

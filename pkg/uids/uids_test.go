@@ -176,6 +176,10 @@ var hostOnly = map[string]string{
 	// hop-ebpf in observe mode: deploy/systemd/unheaded-hop.service (ADR-125,
 	// Stevie 2026-12-22). The account owns the pins of its own maps.
 	"hop": "unheaded-hop",
+	// The wire compliance plane and its kernel half, in the lab namespace:
+	// deploy/systemd/unheaded-wire-compliance{,-xdp}.service (ADR-127, Stevie
+	// 2026-12-22).
+	"wire-compliance": "unheaded-wire-compliance",
 }
 
 // composeOnly lists services that exist only in compose files (or as the

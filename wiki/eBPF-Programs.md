@@ -27,6 +27,8 @@ Workspace members of `ebpf/Cargo.toml` (GPL-2.0-only):
 | `monad-cpu-ebpf` | XDP | The UPC: MBC interpreter (Doom, xv6) |
 | `firewall-ebpf`, `maglev-ebpf`, `canary-ebpf`, `qos-ebpf`, `failover-ebpf`, `compliance-ebpf`, `nfv-ebpf`, `version-ebpf`, `anomaly-ebpf` | XDP | Monad CPU applications (apps 03-12) |
 
+`compliance-ebpf` is the one of these a unit loads: `ebpf-loader --only compliance-ebpf`, in the lab namespace `lab127` only ([[Compliance Paperwork|Compliance-Paperwork]], "Wire compliance in the lab"). It drops, with empty maps too.
+
 Shared crates: `common`, `monad-common`, `pqc-common`. `trace-collector-go` loads packet-marker, flow-tracker and latency-probe on west and east ([[Systemd Units|Systemd-Units]]).
 
 ### `unheaded hop`

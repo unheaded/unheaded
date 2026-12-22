@@ -14,6 +14,7 @@
 //!   - syscall-tracer: raw tracepoints on sys_enter/sys_exit
 //!   - monad-cpu:      XDP Monad CPU for Doom-over-IPv6 (MBC execution engine)
 //!   - hop-ebpf:       XDP per-hop Monad processing; only with --only hop-ebpf
+//!   - compliance-ebpf: XDP wire compliance (ADR-127); only with --only compliance-ebpf
 
 use std::path::PathBuf;
 
@@ -120,6 +121,7 @@ fn main() -> Result<()> {
             "monad-cpu" => load_monad_cpu(&cli),
             "shield-ebpf" => load_shield(&cli),
             "hop-ebpf" => load_hop(&cli),
+            "compliance-ebpf" => load_compliance(&cli),
             other => {
                 warn!("Unknown program: {}, skipping", other);
                 continue;
@@ -643,7 +645,7 @@ fn load_shield(cli: &Cli) -> Result<Ebpf> {
 }
 
 // ---------------------------------------------------------------------------
-// hop-ebpf: XDP
+// hop-ebpf, compliance-ebpf: one XDP program, every map pinned
 // ---------------------------------------------------------------------------
 
 /// Outside the default program set: `--only hop-ebpf` is the one way in. Pin
@@ -652,33 +654,50 @@ fn load_shield(cli: &Cli) -> Result<Ebpf> {
 /// an error: `unheaded hop rules apply` writes through these pins, so a stale
 /// one left by an earlier load would take rules this object never reads.
 fn load_hop(cli: &Cli) -> Result<Ebpf> {
-    let path = cli.obj_dir.join("hop-ebpf");
-    info!("Loading hop-ebpf from {}", path.display());
+    load_pinned_xdp(cli, "hop-ebpf", "hop_xdp")
+}
+
+/// Outside the default program set: `--only compliance-ebpf` is the one way
+/// in (ADR-127). Pins are held as load_hop holds them: the wire compliance
+/// plane reads AUDIT_LOG through its pin, and a stale one would be a ring no
+/// program writes. This program drops: a blocked pair in SERVICE_POLICIES, and
+/// with every map empty a Monad whose classification bits say sensitive or
+/// sovereign PII without the ENCRYPT flag. Attach it where that is meant.
+fn load_compliance(cli: &Cli) -> Result<Ebpf> {
+    load_pinned_xdp(cli, "compliance-ebpf", "compliance_xdp")
+}
+
+/// Load `object`, attach its XDP program `program` to the interface and pin
+/// every map under `<pin base>/<object>/`.
+fn load_pinned_xdp(cli: &Cli, object: &str, program: &str) -> Result<Ebpf> {
+    let path = cli.obj_dir.join(object);
+    info!("Loading {} from {}", object, path.display());
 
     // The same refusal the pin loop below would give, before anything is
     // loaded or attached.
     if let Some(base) = pin_base(cli) {
-        refuse_stale_pins(&base.join("hop-ebpf"))?;
+        refuse_stale_pins(&base.join(object))?;
     }
 
     let mut ebpf = if let Some(ref pin_path) = cli.map_pin_path {
-        let hop_pin = pin_path.join("hop-ebpf");
-        std::fs::create_dir_all(&hop_pin)
-            .with_context(|| format!("Failed to create {}", hop_pin.display()))?;
+        let pin_dir = pin_path.join(object);
+        std::fs::create_dir_all(&pin_dir)
+            .with_context(|| format!("Failed to create {}", pin_dir.display()))?;
         EbpfLoader::new()
-            .map_pin_path(&hop_pin)
+            .map_pin_path(&pin_dir)
             .load_file(&path)
-            .context("Failed to parse hop-ebpf ELF with map pinning")?
+            .with_context(|| format!("Failed to parse {} ELF with map pinning", object))?
     } else {
-        Ebpf::load_file(&path).context("Failed to parse hop-ebpf ELF")?
+        Ebpf::load_file(&path).with_context(|| format!("Failed to parse {} ELF", object))?
     };
 
     let xdp: &mut Xdp = ebpf
-        .program_mut("hop_xdp")
-        .context("program 'hop_xdp' not found in hop-ebpf ELF")?
+        .program_mut(program)
+        .with_context(|| format!("program '{}' not found in {} ELF", program, object))?
         .try_into()?;
 
-    xdp.load().context("Failed to load hop_xdp into kernel")?;
+    xdp.load()
+        .with_context(|| format!("Failed to load {} into kernel", program))?;
 
     let flags = if cli.xdp_skb_mode {
         XdpFlags::SKB_MODE
@@ -687,7 +706,7 @@ fn load_hop(cli: &Cli) -> Result<Ebpf> {
     };
 
     xdp.attach(&cli.interface, flags)
-        .with_context(|| format!("Failed to attach hop_xdp XDP to {}", cli.interface))?;
+        .with_context(|| format!("Failed to attach {} XDP to {}", program, cli.interface))?;
 
     let mode = if cli.xdp_skb_mode {
         "SKB/generic"
@@ -695,14 +714,14 @@ fn load_hop(cli: &Cli) -> Result<Ebpf> {
         "native"
     };
     info!(
-        "  hop_xdp attached to {} (XDP, mode={})",
-        cli.interface, mode
+        "  {} attached to {} (XDP, mode={})",
+        program, cli.interface, mode
     );
 
     if let Some(pin_base) = pin_base(cli) {
-        let hop_pin_dir = pin_base.join("hop-ebpf");
-        std::fs::create_dir_all(&hop_pin_dir)
-            .with_context(|| format!("Failed to create {}", hop_pin_dir.display()))?;
+        let pin_dir = pin_base.join(object);
+        std::fs::create_dir_all(&pin_dir)
+            .with_context(|| format!("Failed to create {}", pin_dir.display()))?;
 
         for (map_name, map) in ebpf.maps_mut() {
             // .rodata.cst8 and the like are the object's constants, not state,
@@ -710,7 +729,7 @@ fn load_hop(cli: &Cli) -> Result<Ebpf> {
             if map_name.starts_with('.') {
                 continue;
             }
-            let pin = hop_pin_dir.join(map_name);
+            let pin = pin_dir.join(map_name);
             map.pin(&pin)
                 .with_context(|| format!("Failed to pin map {} at {}", map_name, pin.display()))?;
             info!("  pinned map {} → {}", map_name, pin.display());
