@@ -371,8 +371,15 @@ func (w *WellStore) RecordLogin(ctx context.Context, id int64, issuer string, at
 	}
 	// No row changed: nobody, or a person bound to another issuer.
 	var one int
-	if qerr := w.db.QueryRowContext(ctx, `SELECT 1 FROM identity.users WHERE id = $1`, id).Scan(&one); qerr != nil {
-		return classify(qerr)
+	qerr := classify(w.db.QueryRowContext(ctx, `SELECT 1 FROM identity.users WHERE id = $1`, id).Scan(&one))
+	if errors.Is(qerr, ErrNotFound) {
+		return qerr
+	}
+	if qerr != nil {
+		// The write matched nothing and the Well will not say why. The
+		// caller lets a login through when the Well merely does not
+		// answer, so this must read as the refusal it most likely is.
+		return fmt.Errorf("%w: no row changed and the account could not be read: %v", ErrIssuer, qerr)
 	}
 	return ErrIssuer
 }

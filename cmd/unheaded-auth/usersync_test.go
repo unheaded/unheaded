@@ -168,6 +168,75 @@ func TestChangedUsersFileRefusedKeepsTheOld(t *testing.T) {
 	}
 }
 
+// A refusal that was not the file's fault (the review of 2026-12-22 ran the
+// issuer out of descriptors) must not be kept as "looked at": the same file
+// is read again at the next look, and the key removed in it is then gone.
+func TestRefusedUsersFileIsReadAgain(t *testing.T) {
+	r := newMFARig(t, nil)
+	logs := captureLog(t)
+	if c, _, errs := runKey(t, "key", "del", "boss", "k1", "--users-file", r.f.usersFile); c != 0 {
+		t.Fatalf("key del: %s", errs)
+	}
+	real := loadUsersForIssuer
+	t.Cleanup(func() { loadUsersForIssuer = real })
+	loadUsersForIssuer = func(string) (map[string]user, error) { return nil, os.ErrPermission }
+	for range 2 {
+		r.iss.syncUsers() // refused twice, the file unchanged
+	}
+	if usersFileRefused.Value() != 1 {
+		t.Fatal("unheaded_auth_users_file_refused is not 1 after a refused load")
+	}
+	if n := strings.Count(logs.String(), "users file changed and was refused"); n != 1 {
+		t.Fatalf("one file refused twice was logged %d times, want once:\n%s", n, logs)
+	}
+	loadUsersForIssuer = real
+	_, out := r.first(t, "boss")
+	if code, _ := r.second(t, out["ticket"].(string), assertionOf(r.k1, challengeOf(t, out))); code != 401 {
+		t.Fatalf("the removed key after a refusal that has passed: %d, want 401 (the file must be read again though it did not change)", code)
+	}
+	if usersFileRefused.Value() != 0 {
+		t.Fatal("unheaded_auth_users_file_refused stays 1 after the file loaded")
+	}
+}
+
+// Every part of a stamp counts: a repair by chown changes only the owner
+// and the change time, a restore from a copy may change only the inode.
+func TestFileStampTellsVersionsApart(t *testing.T) {
+	base := fileStamp{seen: true, dev: 1, ino: 2, mtime: 3, ctime: 4, size: 5, mode: 0o600, uid: 6, gid: 7}
+	for name, change := range map[string]func(*fileStamp){
+		"seen": func(s *fileStamp) { s.seen = false }, "dev": func(s *fileStamp) { s.dev++ },
+		"ino": func(s *fileStamp) { s.ino++ }, "mtime": func(s *fileStamp) { s.mtime++ },
+		"ctime": func(s *fileStamp) { s.ctime++ }, "size": func(s *fileStamp) { s.size++ },
+		"mode": func(s *fileStamp) { s.mode = 0o640 }, "uid": func(s *fileStamp) { s.uid++ },
+		"gid": func(s *fileStamp) { s.gid++ },
+	} {
+		other := base
+		change(&other)
+		if other == base {
+			t.Errorf("a stamp that differs in %s reads as the same file", name)
+		}
+	}
+	// A real file: its stamp has every part, and a chmod (which moves
+	// only mode and change time) is another version.
+	f := filepath.Join(t.TempDir(), "users.json")
+	if err := os.WriteFile(f, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	one := stampOf(f)
+	if !one.seen || one.ino == 0 || one.ctime == 0 || one.mtime == 0 || one.size != 2 {
+		t.Fatalf("stamp of a real file: %+v", one)
+	}
+	if err := os.Chmod(f, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if stampOf(f) == one {
+		t.Fatal("a chmod left the stamp unchanged")
+	}
+	if (stampOf(filepath.Join(t.TempDir(), "absent")) != fileStamp{}) {
+		t.Fatal("a missing file has a stamp")
+	}
+}
+
 // A file that group or others can read is refused when it changes, as it is
 // at start; and a file that is gone keeps the users already loaded.
 func TestChangedUsersFileUnreadableKeepsTheOld(t *testing.T) {

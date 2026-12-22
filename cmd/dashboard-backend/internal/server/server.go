@@ -491,9 +491,7 @@ func NewServer(config *Config, log *logger.Logger) (*Server, error) {
 	// stack starts, and one failed ping at start used to leave persistence
 	// off and /ready at 503 until someone restarted the container
 	// (2026-12-22, eight and a half hours).
-	s.wellConnect = func(ctx context.Context) (*sql.DB, error) {
-		return database.Connect(ctx, database.OpsWriterConfig())
-	}
+	s.wellConnect = connectWell
 	wellDB, wellErr := s.wellConnect(context.Background())
 	switch {
 	case wellErr == nil:
@@ -811,12 +809,7 @@ func (s *Server) Start(ctx context.Context) error {
 	// Akira's health reports into The Well (service_health_current and
 	// _transitions), when The Well is connected. Its own stream, not the
 	// UI event stream: every check of every service would flood the page.
-	switch {
-	case s.wellRetry:
-		go s.connectWellLater(ctx, wellRetryFirst, wellRetryMax)
-	case s.well.Load() != nil && s.persistsHealth():
-		go s.persistHealthReports(ctx)
-	}
+	s.startWell(ctx)
 
 	// Start event streamer
 	if err := s.eventStreamer.Start(ctx); err != nil {
@@ -2500,7 +2493,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		}
 
 		// Close Postgres connection (The Well)
-		if well := s.well.Load(); well != nil {
+		if well := s.well.Swap(nil); well != nil {
 			if err := well.db.Close(); err != nil {
 				s.log.Error().Err(err).Msg("postgres (well) close error")
 			} else {
@@ -3196,17 +3189,47 @@ func (s *Server) setWell(db *sql.DB) {
 	s.well.Store(&wellConn{db: db, bridge: database.NewWotanBridge(db)})
 }
 
+// stopping: the server is shutting down, or ctx has ended.
+func (s *Server) stopping(ctx context.Context) bool {
+	select {
+	case <-s.shutdown:
+		return true
+	default:
+		return ctx.Err() != nil
+	}
+}
+
 // persistsHealth: there is a Wotan client to read the health reports from.
 func (s *Server) persistsHealth() bool {
 	return s.config.WotanAddr != "" && s.config.WotanClient != nil
 }
 
+// connectWell opens The Well as the dashboard's writer; a test puts another
+// in its place before NewServer.
+var connectWell = func(ctx context.Context) (*sql.DB, error) {
+	return database.Connect(ctx, database.OpsWriterConfig())
+}
+
+// startWell is Start's part for The Well: stream the health reports into
+// it, or first wait for it when it did not answer as the server was built.
+func (s *Server) startWell(ctx context.Context) {
+	switch {
+	case s.wellRetry:
+		go s.connectWellLater(ctx, wellRetryFirst, wellRetryMax)
+	case s.well.Load() != nil && s.persistsHealth():
+		go s.persistHealthReports(ctx)
+	}
+}
+
 // How long connectWellLater waits between tries: doubling from the first
-// to the cap.
+// to the cap. Every wellRetrySay-th failure is logged again, so a wrong
+// password or TLS setting, which no wait repairs, stays visible.
 const (
-	wellRetryFirst = 5 * time.Second
-	wellRetryMax   = time.Minute
+	wellRetryMax = time.Minute
+	wellRetrySay = 10
 )
+
+var wellRetryFirst = 5 * time.Second // a variable for the test of Start's part
 
 // connectWellLater is the retry for a Well that did not answer when the
 // server was built. It tries until one connection works or ctx ends, logs
@@ -3218,21 +3241,32 @@ func (s *Server) connectWellLater(ctx context.Context, first, max time.Duration)
 		select {
 		case <-ctx.Done():
 			return
+		case <-s.shutdown:
+			return
 		case <-time.After(wait):
 		}
 		db, err := s.wellConnect(ctx)
 		if err != nil {
 			failures++
+			if failures%wellRetrySay == 0 {
+				s.log.Warn().Err(err).Int("failed_attempts", failures).Msg("Postgres still unavailable — health persistence still waits for it")
+			}
 			if wait *= 2; wait > max {
 				wait = max
 			}
 			continue
 		}
-		if ctx.Err() != nil { // stopped while connecting: nobody would close it
+		if s.stopping(ctx) { // stopped while connecting: nobody would close it
 			_ = db.Close()
 			return
 		}
 		s.setWell(db)
+		if s.stopping(ctx) { // Shutdown may have looked just before the store
+			if well := s.well.Swap(nil); well != nil {
+				_ = well.db.Close()
+			}
+			return
+		}
 		s.log.Info().Int("failed_attempts", failures).Msg("Postgres connected — health persistence enabled (The Well)")
 		if s.persistsHealth() {
 			s.persistHealthReports(ctx)

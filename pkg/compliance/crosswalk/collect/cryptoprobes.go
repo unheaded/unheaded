@@ -202,7 +202,15 @@ func (f cryptoFacts) fresh(stamp, file, writer string, maxAge time.Duration) (bo
 	if len(at) != 1 || len(at[0].labels) != 0 {
 		return false, fmt.Sprintf("no facts: %s is missing or does not say when it was written (%s): not checked", file, writer)
 	}
-	age := time.Duration(f.now-at[0].value) * time.Second
+	// A stamp of eighteen digits would wrap a Duration and could land
+	// inside the limit: anything past a century either way is refused as
+	// seconds.
+	const century = 100 * 365 * 24 * 3600
+	secs := f.now - at[0].value
+	if secs > century || secs < -century {
+		return false, fmt.Sprintf("%s says it was written %d s from the host's clock (limit %s; %s): not checked", file, secs, humanAge(maxAge), writer)
+	}
+	age := time.Duration(secs) * time.Second
 	if age > maxAge || age < -cryptoClockSlack {
 		return false, fmt.Sprintf("%s is %s old (limit %s; %s): not checked", file, humanAge(age), humanAge(maxAge), writer)
 	}

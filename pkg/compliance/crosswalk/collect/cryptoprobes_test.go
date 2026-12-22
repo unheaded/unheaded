@@ -86,6 +86,22 @@ func TestCryptoProbesAreCentralAndReadOnly(t *testing.T) {
 	}
 }
 
+// A stamp so far from the clock that the difference in nanoseconds wraps
+// must not come out as a small age (review of 2026-12-22).
+func TestCryptoFactsFreshRefusesAnAbsurdStamp(t *testing.T) {
+	const now = 1_797_950_000
+	for _, stamp := range []int64{now - 18_446_744_074, now + 18_446_744_073} {
+		f := cryptoFacts{now: now, samples: []cryptoSample{{name: "stamp", value: stamp}}}
+		if ok, why := f.fresh("stamp", "file.prom", "a.timer", 45*time.Minute); ok || !strings.Contains(why, "not checked") {
+			t.Errorf("a stamp of %d against a clock of %d: fresh = %v (%s), want refused", stamp, int64(now), ok, why)
+		}
+	}
+	f := cryptoFacts{now: now, samples: []cryptoSample{{name: "stamp", value: now - 60}}}
+	if ok, why := f.fresh("stamp", "file.prom", "a.timer", 45*time.Minute); !ok {
+		t.Errorf("a stamp a minute old: refused (%s)", why)
+	}
+}
+
 func TestCryptoCertNotUrgent(t *testing.T) {
 	judge := Probes["crypto-cert-not-urgent"].Judge
 	far := cfCert("tls", "ECDSA-P256", "ca", 4000*cfDay)

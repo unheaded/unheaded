@@ -59,9 +59,11 @@ findings:
         Stevie, 2026-12-22: close on the drill evidence. mailer.mode is send since 2026-11-15
         (observability/alerting/policy.yaml). Page-urgency mails reached him: the decoy drills of 2026-12-01 and
         2026-12-03 (CanaryKeyUsed paged 26 s after the canary's second use), and he reported the false decoy pages of
-        2026-12-15 20:37-20:44Z himself, from his inbox. Re-runnable: host-probe:west:alert-route (the chain is up)
-        and unheaded_alert_mailer_messages_total{outcome="sent",urgency="page"} on alert-mailer's /metrics (2 since
-        the restore of 2026-12-22).
+        2026-12-15 20:37-20:44Z himself, from his inbox. These were intrusion pages, not the SLO page the verify
+        line names: the same mailer, relay and inbox, which is what this finding doubted. What can be run again:
+        host-probe:west:alert-route (the chain is up, not that a mail arrived), and
+        scripts/monitoring/test-alert-path.sh (a firing rule reaches the mailer). Delivery to the inbox itself has
+        no check that runs without him.
 
   - id: FND-004
     title: >-

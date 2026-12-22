@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"syscall"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -29,7 +30,11 @@ import (
 // A changed file that cannot be used (unreadable, open to group or others,
 // malformed) is refused as at SIGHUP and at any reload before this: the
 // users already loaded stay in force, the refusal is logged once for that
-// file, and unheaded_auth_users_file_refused is 1 until a good load.
+// file, and unheaded_auth_users_file_refused is 1 until a good load. A
+// refused file is read again at every look, changed or not: the refusal
+// may not have been the file's fault (no descriptor left), and a repair
+// may be one the stamp would not show. Until it loads, a key removed in it
+// still logs in: the gauge and the log line are how an operator sees that.
 
 // usersPollInterval is how often the watcher looks at the users file.
 const usersPollInterval = 10 * time.Second
@@ -42,29 +47,34 @@ var usersFileRefused = auto.NewGauge(prom.GaugeOpts{
 	Help: "1 while the users file on disk is one the issuer refused (unreadable, open to others or malformed) and the users loaded before it stay in force",
 })
 
-// fileStamp is what the file system says of one version of a file. A nil
-// info is a file that could not be examined.
-type fileStamp struct{ info os.FileInfo }
+// fileStamp is what the file system says of one version of a file: the
+// inode (a file renamed into place, as the host commands write it, is
+// another), the modification and change times, size, mode and owner. The
+// zero value is a file that could not be examined. Two stamps are the same
+// version when they are equal (==). A rewrite in place of the same size
+// within the file system's timestamp step is not told apart; SIGHUP loads
+// whatever the stamp says.
+type fileStamp struct {
+	seen         bool
+	dev, ino     uint64
+	mtime, ctime int64 // nanoseconds
+	size         int64
+	mode         os.FileMode
+	uid, gid     uint32
+}
 
 func stampOf(path string) fileStamp {
 	info, err := os.Stat(path) // #nosec G703 -- the operator-configured users file
 	if err != nil {
 		return fileStamp{}
 	}
-	return fileStamp{info: info}
-}
-
-// same reports whether b is the version a is: the same inode (a file
-// renamed into place, as the host commands write it, is another), the same
-// modification time, size and mode. A rewrite in place of the same size
-// within the file system's timestamp step is not told apart; SIGHUP loads
-// whatever the stamp says.
-func (a fileStamp) same(b fileStamp) bool {
-	if a.info == nil || b.info == nil {
-		return a.info == nil && b.info == nil
+	st := fileStamp{seen: true, mtime: info.ModTime().UnixNano(), size: info.Size(), mode: info.Mode()}
+	if sys, ok := info.Sys().(*syscall.Stat_t); ok {
+		st.dev, st.ino = sys.Dev, sys.Ino
+		st.ctime = sys.Ctim.Nano()
+		st.uid, st.gid = sys.Uid, sys.Gid
 	}
-	return os.SameFile(a.info, b.info) && a.info.ModTime().Equal(b.info.ModTime()) &&
-		a.info.Size() == b.info.Size() && a.info.Mode() == b.info.Mode()
+	return st
 }
 
 // syncUsers loads the users file again if it is not the file last looked
@@ -74,12 +84,15 @@ func (s *issuer) syncUsers() {
 	s.reloadMu.Lock()
 	defer s.reloadMu.Unlock()
 	now := stampOf(s.cfg.UsersFile)
-	if now.same(s.usersStamp) {
+	if !s.usersRefused && now == s.usersStamp {
 		return
 	}
+	told := s.usersRefused && now == s.refusedStamp // this version's refusal is already in the log
 	if err := s.reloadLocked(now); err != nil {
-		log.Error().Err(err).Str("file", s.cfg.UsersFile).Str("event", "auth.users_file_refused").
-			Msg("users file changed and was refused; keeping the users already loaded")
+		if !told {
+			log.Error().Err(err).Str("file", s.cfg.UsersFile).Str("event", "auth.users_file_refused").
+				Msg("users file changed and was refused; keeping the users already loaded, and reading it again at every look")
+		}
 		return
 	}
 	log.Info().Str("file", s.cfg.UsersFile).Msg("users file changed: reloaded")

@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"unheaded/pkg/database"
 )
 
 func readyServer(t *testing.T, checks ...readyCheck) *Server {
@@ -184,6 +186,46 @@ func TestTheWellIsWaitedForWhenItDoesNotAnswerAtStart(t *testing.T) {
 	t.Cleanup(func() { _ = well.db.Close() })
 	if err := wellCheck(); errors.Is(err, errNotConnected) {
 		t.Fatal("after: /ready still answers not connected; it must ping the pool")
+	}
+}
+
+// The wiring: a Well that is configured and does not answer as the server
+// is built is marked for the wait, Start's part begins it, and a Well with
+// no credentials is left alone (review of 2026-12-22: both lines could be
+// deleted with every test green).
+func TestAWellThatDoesNotAnswerAtStartIsWaitedForByStart(t *testing.T) {
+	real := connectWell
+	t.Cleanup(func() { connectWell = real })
+	var tries atomic.Int32
+	connectWell = func(context.Context) (*sql.DB, error) {
+		if tries.Add(1) == 1 {
+			return nil, errors.New("database ping: pq: the database system is starting up (57P03)")
+		}
+		return sql.Open("postgres", "host=127.0.0.1 port=1 sslmode=disable")
+	}
+	s := newTestServer(t)
+	if !s.wellRetry || s.well.Load() != nil {
+		t.Fatalf("after a failed connection at start: wellRetry %v, well %v; want marked for the wait", s.wellRetry, s.well.Load())
+	}
+	s.config.WotanAddr = "" // no stream to keep the goroutine alive
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	first := wellRetryFirst
+	wellRetryFirst = time.Millisecond
+	defer func() { wellRetryFirst = first }()
+	s.startWell(ctx)
+	deadline := time.Now().Add(5 * time.Second)
+	for s.well.Load() == nil {
+		if time.Now().After(deadline) {
+			t.Fatal("Start's part never connected the Well that came back")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	t.Cleanup(func() { _ = s.well.Load().db.Close() })
+
+	connectWell = func(context.Context) (*sql.DB, error) { return nil, database.ErrMissingCredentials }
+	if n := newTestServer(t); n.wellRetry {
+		t.Fatal("a Well with no credentials is waited for; it is not configured")
 	}
 }
 

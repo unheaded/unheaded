@@ -51,7 +51,7 @@ sudo unheaded-auth user key list <user> --users-file /etc/unheaded/auth/users.js
 sudo unheaded-auth user key del <user> <key-name> --users-file /etc/unheaded/auth/users.json
 ```
 
-A removed key stops working at the next login: the running issuer reads the users file again when it changes, and no signal or restart is needed ([Service-Auth](Service-Auth), Users). A token already issued with that key lasts until it expires (15 minutes).
+A removed key stops working at the next login: the running issuer reads the users file again when it changes, and no signal or restart is needed as long as the file loads. A file the issuer refuses (unreadable to it, open to group or others, malformed) keeps the users already loaded, the removed key among them, until it loads: `unheaded_auth_users_file_refused` is 1 and the log has one `auth.users_file_refused` line; the issuer reads a refused file again every ten seconds and at every login, so a repair (a `chown`, for example) needs no signal either ([Service-Auth](Service-Auth), Users). A token already issued with that key lasts until it expires (15 minutes).
 
 ## Breakglass
 

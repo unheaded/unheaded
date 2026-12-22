@@ -151,8 +151,10 @@ type issuer struct {
 	resetMu sync.Mutex
 	resets  *resetLedger // the mfa_reset_at counted per user (usersync.go)
 
-	reloadMu   sync.Mutex // one load of the users file at a time
-	usersStamp fileStamp  // the users file as last looked at, loaded or refused
+	reloadMu     sync.Mutex // one load of the users file at a time
+	usersStamp   fileStamp  // the users file as last loaded
+	usersRefused bool       // the last load was refused: the next look reads the file again
+	refusedStamp fileStamp  // the file that was refused, so its refusal is logged once
 
 	mu    sync.RWMutex
 	users map[string]user
@@ -338,15 +340,19 @@ func (s *issuer) ReloadUsers() error {
 // is tried once and not at every login, and a file replaced between the
 // look and the read is read again at the next look. Called with reloadMu.
 func (s *issuer) reloadLocked(stamp fileStamp) (err error) {
-	s.usersStamp = stamp
 	defer func() {
+		// A stamp is kept as loaded only after its load worked: a refusal
+		// kept as "looked at" would never be tried again (review of
+		// 2026-12-22), and the key removed in that file would stay.
 		if err != nil {
+			s.usersRefused, s.refusedStamp = true, stamp
 			usersFileRefused.Set(1)
 		} else {
+			s.usersRefused, s.usersStamp = false, stamp
 			usersFileRefused.Set(0)
 		}
 	}()
-	users, err := loadUsers(s.cfg.UsersFile)
+	users, err := loadUsersForIssuer(s.cfg.UsersFile)
 	if err != nil {
 		return err
 	}
@@ -371,6 +377,9 @@ func (s *issuer) reloadLocked(stamp fileStamp) (err error) {
 	s.mu.Unlock()
 	return nil
 }
+
+// loadUsersForIssuer is loadUsers; a test puts a failing read in its place.
+var loadUsersForIssuer = loadUsers
 
 // Handler is the issuer's HTTP surface.
 func (s *issuer) Handler() http.Handler {
