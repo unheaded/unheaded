@@ -14,15 +14,9 @@ No network: requests.post is replaced by a recorder.
 
 import json
 import sys
-import types
 from pathlib import Path
 
 import pytest
-
-if 'sentence_transformers' not in sys.modules:
-    _st = types.ModuleType('sentence_transformers')
-    _st.SentenceTransformer = lambda *a, **kw: object()
-    sys.modules['sentence_transformers'] = _st
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / 'raft' / 'scripts'))

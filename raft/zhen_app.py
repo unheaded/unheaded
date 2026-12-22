@@ -12,10 +12,12 @@ retrieval flows through vor (cs serve at :20110). Inference is the same
 llama-server qwen-coder-7b binary the Go agent uses (:8081). Conversation
 memory still persists to The Well (zhen_memories + zhen_conversations).
 
-Memory recall is now display-only (T1 closure): cached matches surface
-in the response as a side-channel ("matched_memory") but never bypass
-the live LLM call. /api/v1/corpus/stats and /api/v1/teach return 410-
-shaped deprecation responses — vor is the substrate now, not FAISS.
+Memory recall is display-only (T1 closure): a match surfaces in the
+response as a side-channel ("matched_memory") and never bypasses the
+live LLM call. The match is Postgres full-text search, the statement
+zhen-agentd's recall runs; no embedder is loaded (2026-12-22).
+/api/v1/corpus/stats and /api/v1/teach return 410-shaped deprecation
+responses — vor is the substrate now, not FAISS.
 
 Architecture spec:    ~/.claude/plans/synthetic-stirring-pudding.md
 Battle plan:          docs/battle-plans/WAVE15-ZHENAI-REWIRE.md
@@ -26,8 +28,8 @@ Auxiliary roadmap:    docs/adr/ADR-056-pgvector-auxiliary-corpus-sharding.md
 Features (post-rewire):
 - Local inference via llama.cpp at :8081 (qwen-coder-7b q4_k_m, ROCm GPU)
 - Retrieval via vor at :20110 (1847+ Unheaded sheets, source-trust labeled)
-- Conversation memory in zhen_memories (cosine recall, display-only)
-- Conversation history in zhen_conversations (full-text + semantic)
+- Conversation memory in zhen_memories (full-text recall, display-only)
+- Conversation history in zhen_conversations (full-text, any-word fallback)
 - Runbook execution via /api/v1/runbooks/<name>/execute (Phase 2: gates
   through cmd/zhen-agentd for Champion enforcement)
 - File-read sandbox via /api/v1/champion/read
@@ -436,7 +438,7 @@ def _check_memories_table():
         return
     try:
         cur = pg_conn.cursor()
-        cur.execute("SELECT id, question, answer, embedding, source, model, created_at FROM zhen_memories LIMIT 0")
+        cur.execute("SELECT id, question, answer, source, model, created_at FROM zhen_memories LIMIT 0")
         cur.close()
     except Exception as e:
         log.warning(f"[zhen] zhen_memories missing or incomplete (run well-migrate, ADR-101): {e}")
@@ -486,50 +488,38 @@ def _pg_log(role, content, sources='[]', model='', tokens_input=0, tokens_output
         pg_conn = _pg_connect()
 
 
-def _recall_semantic(search_term, days=30, k=20):
-    """Semantic search fallback for recall — embed the query, search conversations via cosine similarity."""
-    if pg_conn is None or rag is None:
+# `recall <topic>` and `what did we decide about <topic>` first ask for the
+# phrase or every word. When that finds nothing, this asks for ANY word,
+# closest first: the words plainto_tsquery keeps (stemmed, stop words
+# dropped), joined with OR. The question is bound as text and Postgres builds
+# the query from its own parse of it, so an operator typed into the question
+# is never one. An embedder ranked this fallback until 2026-12-22.
+CONVERSATION_ANY_WORD_SQL = """
+    WITH q AS (
+        SELECT NULLIF(replace(plainto_tsquery('english', %(q)s)::text, ' & ', ' | '), '')::tsquery AS any_word
+    )
+    SELECT c.role, c.content, c.model, c.created_at
+      FROM zhen_conversations c, q
+     WHERE c.created_at > NOW() - make_interval(days => %(days)s)
+       AND length(c.content) > 20
+       AND c.search_vector @@ q.any_word
+     ORDER BY ts_rank(c.search_vector, q.any_word) DESC, c.created_at DESC
+     LIMIT %(k)s"""
+
+
+def _recall_any_word(search_term, days=30, k=20):
+    """Conversation rows that share any word with search_term, closest first.
+    Empty when the Well is away, nothing matches or the statement fails."""
+    if pg_conn is None:
         return []
     try:
-        import numpy as np
-        # Embed the search term
-        q_emb = rag.embedding_model.encode(search_term, convert_to_numpy=True).astype('float32')
-
-        # Fetch recent conversations from The Well
         cur = pg_conn.cursor()
-        cur.execute(
-            """SELECT role, content, model, created_at
-               FROM zhen_conversations
-               WHERE created_at > NOW() - INTERVAL '%s days'
-                 AND length(content) > 20
-               ORDER BY created_at DESC
-               LIMIT 500""",
-            (days,),
-        )
+        cur.execute(CONVERSATION_ANY_WORD_SQL, {'q': search_term, 'days': days, 'k': k})
         rows = cur.fetchall()
         cur.close()
-
-        if not rows:
-            return []
-
-        # Embed all conversation content and rank by similarity
-        contents = [r[1] for r in rows]
-        c_embs = rag.embedding_model.encode(contents, convert_to_numpy=True, batch_size=64).astype('float32')
-
-        # Cosine similarity
-        q_norm = q_emb / (np.linalg.norm(q_emb) + 1e-10)
-        c_norms = c_embs / (np.linalg.norm(c_embs, axis=1, keepdims=True) + 1e-10)
-        scores = c_norms @ q_norm
-
-        # Top-k by similarity (threshold 0.3)
-        top_idx = np.argsort(scores)[::-1][:k]
-        results = []
-        for idx in top_idx:
-            if scores[idx] > 0.3:
-                results.append(rows[idx])
-        return results
+        return rows
     except Exception as e:
-        log.warning(f"[zhen] Semantic recall failed: {e}")
+        log.warning(f"[zhen] Any-word recall failed: {e}")
         return []
 
 
@@ -549,39 +539,44 @@ def _memory_provenance(question, created_at):
     }
 
 
-def _search_memories(question, threshold=0.9):
-    """Search zhen_memories for a cached answer using embedding similarity."""
-    if pg_conn is None or rag is None:
+# The memory match is zhen-agentd's recall, statement for statement
+# (cmd/zhen-agentd/memory.go, pgMemoryStore.Recall), so this side note and
+# zhen-cli's /recall rank alike: every word of the question must be in the
+# stored question or answer (plainto_tsquery ANDs them), best ts_rank first,
+# newest first on a tie. raft/tests/test_zhen_memory_recall.py fails when the
+# two statements or the two caps differ. The app asks the Well itself, on the
+# connection and role (app_zhen) it already holds, and not the daemon: no
+# second service has to be up, configured with a memory store and reachable
+# before a chat answer can be shown.
+MEMORY_RECALL_SQL = """
+    SELECT id, question, answer, COALESCE(source, ''), COALESCE(model, ''), created_at,
+           ts_rank(to_tsvector('english', question || ' ' || answer), plainto_tsquery('english', %(q)s)) AS score
+      FROM zhen_memories
+     WHERE to_tsvector('english', question || ' ' || answer) @@ plainto_tsquery('english', %(q)s)
+     ORDER BY score DESC, created_at DESC
+     LIMIT %(k)s"""
+# zhen-agentd refuses a longer recall query (maxRecallQueryBytes); here a
+# longer question simply has no side note.
+MEMORY_RECALL_MAX_QUERY_BYTES = 512
+
+
+def _search_memories(question):
+    """The best stored memory for question, or None. Display-only (T1): the
+    caller shows it beside the live answer and never instead of it. A failure
+    here is no match, never an error on the chat path."""
+    q = (question or '').strip()
+    if pg_conn is None or not q or len(q.encode('utf-8')) > MEMORY_RECALL_MAX_QUERY_BYTES:
         return None
     try:
         cur = pg_conn.cursor()
-        cur.execute("SELECT id, question, answer, embedding, model, created_at FROM zhen_memories ORDER BY created_at DESC LIMIT 200")
+        cur.execute(MEMORY_RECALL_SQL, {'q': q, 'k': 1})
         rows = cur.fetchall()
         cur.close()
         if not rows:
             return None
-
-        # Embed the query
-        import numpy as np
-        q_emb = rag.embedding_model.encode(question, convert_to_numpy=True).astype('float32')
-
-        best_match = None
-        best_sim = 0.0
-        for row in rows:
-            mem_id, mem_q, mem_a, mem_emb_bytes, mem_model, mem_created = row
-            if mem_emb_bytes is None:
-                continue
-            mem_emb = np.frombuffer(mem_emb_bytes, dtype='float32')
-            # Cosine similarity
-            sim = float(np.dot(q_emb, mem_emb) / (np.linalg.norm(q_emb) * np.linalg.norm(mem_emb) + 1e-8))
-            if sim > best_sim:
-                best_sim = sim
-                best_match = {'id': mem_id, 'question': mem_q, 'answer': mem_a, 'model': mem_model, 'similarity': sim,
-                              **_memory_provenance(mem_q, mem_created)}
-
-        if best_match and best_match['similarity'] >= threshold:
-            return best_match
-        return None
+        mem_id, mem_q, mem_a, mem_source, mem_model, mem_created, score = rows[0]
+        return {'id': mem_id, 'question': mem_q, 'answer': mem_a, 'source': mem_source, 'model': mem_model,
+                'score': float(score), **_memory_provenance(mem_q, mem_created)}
     except Exception as e:
         log.warning(f"[zhen] Memory search failed: {e}")
         return None
@@ -1163,11 +1158,11 @@ backend {svc_name}_back
             cur.close()
 
             if not rows:
-                # B3: Semantic search fallback — use embedding similarity on conversation content
-                rows = _recall_semantic(search_term, days)
+                # Fallback: any word of the topic, closest first.
+                rows = _recall_any_word(search_term, days)
                 if not rows:
                     return {'answer': f'No conversations found matching "{search_term}" in the last {days} days.', 'model': 'command', 'tokens_used': 0, 'sources': []}, True
-                lines = [f'**Found {len(rows)} messages via semantic search for "{search_term}" (last {days} days):**\n']
+                lines = [f'**Found {len(rows)} messages matching any word of "{search_term}" (last {days} days):**\n']
             else:
                 lines = [f'**Found {len(rows)} messages matching "{search_term}" (last {days} days):**\n']
 
@@ -1207,11 +1202,11 @@ backend {svc_name}_back
             cur.close()
 
             if not rows:
-                # Semantic fallback for decisions
-                rows = _recall_semantic(f"decided {topic}", days=90, k=10)
+                # Fallback: any word of the topic, closest first.
+                rows = _recall_any_word(f"decided {topic}", days=90, k=10)
                 if not rows:
                     return {'answer': f'No decisions found about "{topic}" in conversation history.\n\nTry `recall {topic}` for a broader search.', 'model': 'command', 'tokens_used': 0, 'sources': []}, True
-                lines = [f'**Decisions about "{topic}" (via semantic search):**\n']
+                lines = [f'**Decisions about "{topic}" (matching any word):**\n']
             else:
                 lines = [f'**Decisions about "{topic}":**\n']
             for role, content, model, created_at in rows:
@@ -1252,7 +1247,7 @@ def query():
     try:
         # WAVE15: memory recall is DISPLAY-ONLY (T1 closure).
         #
-        # Pre-rewire behavior: cosine similarity >= 0.9 returned the cached
+        # Pre-rewire behavior: a close enough match returned the cached
         # answer and BYPASSED the live LLM. That was T1 (stored prompt
         # injection via memory replay) by construction — a poisoned prior
         # turn could be cached and replayed without going through the gate.
@@ -1567,11 +1562,11 @@ def switch_model():
 
 @app.route('/api/v1/stats', methods=['GET'])
 def stats():
-    """Backend + memory-embedder stats — WAVE15 rewire shape.
+    """Backend and memory-match stats — WAVE15 rewire shape.
 
     Pre-rewire reported FAISS index size and per-ring chunk counts.
-    Post-rewire vor is the substrate; the only local index we keep is
-    the small all-MiniLM-L6-v2 model used for memory-cache cosine recall.
+    Post-rewire vor is the substrate and the app keeps no index or model
+    of its own: the memory match is a full-text query in the Well.
     """
     if not rag:
         return jsonify({'error': 'RAG not initialized'}), 503
@@ -1616,8 +1611,7 @@ def stats():
         'vor_health':        vor_health,
         'inference_url':     rag.inference_url,
         'inference_model':   inference_model,
-        'memory_embedder':   'all-MiniLM-L6-v2',
-        'memory_dim':        384,
+        'memory_match':      'postgres full-text (english)',
         'local_max_tokens':  rag.local_max_tokens,
         'memory_recall':     'display-only (T1 closed)',
     })
@@ -2125,16 +2119,14 @@ def remember():
         return jsonify({'error': 'question and answer required'}), 400
 
     try:
-        # Embed the question for future similarity matching
-        embedding = rag.embedding_model.encode(question, convert_to_numpy=True).astype('float32')
-        emb_bytes = embedding.tobytes()
-
+        # No embedding is written (2026-12-22): recall reads question and
+        # answer. The column stays, NULL in new rows.
         cur = pg_conn.cursor()
         cur.execute(
-            """INSERT INTO zhen_memories (question, answer, embedding, source, model)
-               VALUES (%s, %s, %s, 'user', %s)
+            """INSERT INTO zhen_memories (question, answer, source, model)
+               VALUES (%s, %s, 'user', %s)
                RETURNING id""",
-            (question, answer, emb_bytes, model),
+            (question, answer, model),
         )
         mem_id = cur.fetchone()[0]
         cur.close()

@@ -9,15 +9,9 @@ urlopen would otherwise open file:// and read local files. If this guard goes, t
 unjustified, and these tests fail."""
 
 import sys
-import types
 from pathlib import Path
 
 import pytest
-
-if 'sentence_transformers' not in sys.modules:
-    _st = types.ModuleType('sentence_transformers')
-    _st.SentenceTransformer = lambda *a, **kw: object()
-    sys.modules['sentence_transformers'] = _st
 
 RAFT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAFT / 'scripts'))

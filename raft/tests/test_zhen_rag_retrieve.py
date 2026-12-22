@@ -22,18 +22,10 @@ helpers.
 """
 
 import sys
-import types
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 import pytest
-
-# zhen_rag imports sentence-transformers at module load for memory recall,
-# which retrieve() never touches. Stub it so the unit tier stays offline.
-if 'sentence_transformers' not in sys.modules:
-    _st = types.ModuleType('sentence_transformers')
-    _st.SentenceTransformer = lambda *a, **kw: object()
-    sys.modules['sentence_transformers'] = _st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 

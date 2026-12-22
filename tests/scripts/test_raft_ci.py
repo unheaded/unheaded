@@ -12,7 +12,7 @@ REPO = Path(__file__).resolve().parents[2]
 
 # Left out of the job on purpose. Each needs what CI does not install.
 LEFT_OUT = {
-    "test_memory_poison.py": "imports zhen_rag, which needs sentence-transformers; the job only compiles it",
+    "test_memory_poison.py": "integration tier: needs the running web UI, a login and the Well; the job only compiles it",
 }
 
 
