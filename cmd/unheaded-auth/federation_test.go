@@ -30,10 +30,14 @@ type fedRig struct {
 	store *identity.Cached
 }
 
-// switchable answers ErrWellDown while down.
+// switchable answers ErrWellDown while down. raced, when set, is the issuer
+// another process binds a row to between this one's read and its write.
 type switchable struct {
 	identity.Store
-	down bool
+	down  bool
+	raced string
+	// unrecorded: the login's own write does not reach the Well.
+	unrecorded bool
 }
 
 func (s *switchable) Lookup(ctx context.Context, p, sub string) (identity.User, error) {
@@ -50,11 +54,17 @@ func (s *switchable) ByName(ctx context.Context, n string) (identity.User, error
 	return s.Store.ByName(ctx, n)
 }
 
-func (s *switchable) Touch(ctx context.Context, id int64, at time.Time) error {
+func (s *switchable) RecordLogin(ctx context.Context, id int64, issuer string, at time.Time) error {
 	if s.down {
 		return identity.ErrWellDown
 	}
-	return s.Store.Touch(ctx, id, at)
+	if s.unrecorded {
+		return identity.ErrWellDown
+	}
+	if s.raced != "" {
+		_ = s.Store.RecordLogin(ctx, id, s.raced, at)
+	}
+	return s.Store.RecordLogin(ctx, id, issuer, at)
 }
 
 func (s *switchable) AppendEvent(ctx context.Context, e identity.Event) error {
