@@ -32,7 +32,7 @@ With it:
 - the start logs it once, at info level: `Wotan absent by configuration: ...` with `setting=DASHBOARD_WOTAN=absent`;
 - `/ready` has `"wotan": "absent"` in `checks` and does not fail for it; the other dependencies count as before;
 - what only the bus feeds answers 503 `{"error":"wotan absent","detail":"...","wotan":"absent"}`: `/api/v1/events`, `/api/v1/events/summary`, `/api/v1/flows`, `/api/v1/ebpf/events`, `/api/v1/traces`. Never 200 with an empty list;
-- `/api/v1/ebpf/stats` keeps its inactive shape (`"active": false`) with `"wotan": "absent"` and the reason in `message`; `/api/v1/stats` and `/api/v1/aggregated` carry `"events": {"wotan": "absent"}`;
+- `/api/v1/ebpf/stats` keeps its inactive shape (`"active": false`) with `"wotan": "absent"` and the reason in `message`; `/api/v1/stats` and `/api/v1/aggregated` carry `"events": {"wotan": "absent"}`; `/api/v1/topology` carries `"wotan": "absent"` and its discovery source is `absent`;
 - the health monitor has no default `wotan` target (it would be unhealthy for ever); a services file that names a Wotan on another host is still followed;
 - `/api/v1/latency` answers from VictoriaMetrics, as it does on any host without the eBPF ingestor; health, hosts, metrics, logs, compliance and verdicts do not use the bus.
 
@@ -43,6 +43,48 @@ On a host unit the line goes into the unit's drop-in (`deploy/systemd/unheaded-d
 ```
 Environment=DASHBOARD_WOTAN=absent
 ```
+
+## Topology
+
+`GET /api/v1/topology` answers which hosts and services there are and which service is on which host (ADR-076 as re-scoped 2026-10-27). Read-only, GET only, no parameters. It needs a login as admin or operator: it is drawn from the log store, and whoever may not read that (ADR-164) does not learn from here which unit logs where. A service token gets 403.
+
+Two sources, the ones the re-scope names, and no other:
+
+| Source | What it gives | State in `sources` |
+|---|---|---|
+| `logs` | which unit has logged on which host in the last `DASHBOARD_TOPOLOGY_WINDOW`: one read of `unheaded_logs.logs` as the dashboard's read-only log user (`GROUP BY host, unit`; no line is read, and no view or other object is made in ClickHouse) | `ok`, `not configured` (no `DASHBOARD_LOGS_URL` and password), `unavailable` (the store did not answer; the reason is in the dashboard's log only) |
+| `discovery` | `pkg/discovery`'s live registry, when the dashboard holds one (`DASHBOARD_NAMES_NETWORKS`, below): what services announce of themselves, under the rules of the flows page (an address inside the networks in use, a usable name) | `ok`, `off`, `absent` (a host with `DASHBOARD_WOTAN=absent`) |
+
+The hosts of `DASHBOARD_HOSTS` are listed with their addresses whatever the sources say. A source that is off or down empties its part and never fails the other: the answer is always 200 with `hosts`, `services` and `links` as lists.
+
+```json
+{
+  "generated_at": "2026-12-22T21:30:00Z",
+  "window_seconds": 900,
+  "hosts": [{"name": "west", "addrs": ["192.168.13.2"], "sources": ["configured", "logs"]}],
+  "services": [{"name": "wotan", "sources": ["discovery", "logs"]}],
+  "links": [
+    {"service": "wotan", "host": "west", "source": "discovery", "address": "192.168.13.2", "port": 18000, "health": "healthy", "last_seen": "2026-12-22T21:29:50Z"},
+    {"service": "wotan", "host": "west", "source": "logs", "unit": "unheaded-wotan", "lines": 120, "last_seen": "2026-12-22T21:29:58Z"}
+  ],
+  "sources": {"logs": {"state": "ok"}, "discovery": {"state": "ok"}},
+  "truncated": false
+}
+```
+
+- A link is "this service is on this host" and who says so. There is no service-to-service link: neither source knows one (the flows page shows connections).
+- A service's name is its unit without `unheaded-` and `.service`, as the log viewer's filter reads it; the unit itself is in the link. Every unit that logged is listed, the host's own (`sshd`, `sudo`) too. Where a service announces itself under another name than its unit (`dashboard-backend`, `unheaded-dashboard`) it is two entries.
+- A link from an announcement has a `host` only when the announced address is one of `DASHBOARD_HOSTS`; the address is the service's own claim.
+- Names are cut at 128 bytes and carry no control characters. `truncated` is true when a source held more than `DASHBOARD_TOPOLOGY_MAX` rows; the first by name are kept.
+- Nothing is stored. An answer is kept in memory for `DASHBOARD_TOPOLOGY_CACHE`, so the log store is asked at most once in it however many people ask.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `DASHBOARD_TOPOLOGY_WINDOW` | `15m` | how far back a unit's lines count as "it runs there"; `1m` to `24h` |
+| `DASHBOARD_TOPOLOGY_MAX` | 500 | the most rows from each source; 1 to 999 (the log user's ClickHouse profile ends a result at 1000 rows) |
+| `DASHBOARD_TOPOLOGY_CACHE` | `15s` | how long an answer is kept; `1s` to `10m` |
+
+A value that cannot be used stops the start. The dashboard has no OpenAPI document (`api/openapi.yaml` is protocol-api's); this page is its API reference.
 
 ## Names on the flows page
 
