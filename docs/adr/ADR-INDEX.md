@@ -85,7 +85,7 @@ Counted from the Full Index by the first word of each status (2026-10-26; ADR-09
 | [018](ADR-018-zhen-raft-training-battle-plan.md) | RAFT Training Pipeline | **Superseded** by ADR-030 (forge) + ADR-036 (distillation) | 2026-03-16 |
 | [019](ADR-019-zhen-champion-agent.md) | Zhen Champion Agent | Accepted (Phase 1 complete 2026-04-03; Phase 2 without the corvée duties: the repository's schedule file holds no health round or Kanban sweep; Level 2 amendment accepted 2026-11-03) | 2026-03-16 |
 | [020](ADR-020-kanban-bug-fixes.md) | Kanban Bug Fixes | Accepted (All 8 fixed) | 2026-03-19 |
-| [021](ADR-021-zhen-layer0-substrate.md) | Zhen Layer 0 Substrate | Accepted (133 tests) | 2026-03-28 |
+| [021](ADR-021-zhen-layer0-substrate.md) | Zhen Layer 0 Substrate | Accepted (133 tests, 2026-04-03); not run (2026-12-22, Stevie's ruling): superseded as a running service by `zhen-agentd`; the code stays in `crates/zhend` and CI keeps testing it | 2026-03-28 |
 | [022](ADR-022-pihole-docker-to-lxd.md) | Pi-hole Docker → LXD | **Implemented** (Pi-hole in LXD, project default) | 2026-03-29 |
 | [023](ADR-023-wotan-virtual-memory.md) | Wotan Virtual Memory | **Superseded** by ADR-074 | 2026-03-30 |
 | [024](ADR-024-zhen-runbook-automation.md) | Runbook Automation | Accepted (102 runbook files under `runbooks/`, counted 2026-12-22) | 2026-04-02 |

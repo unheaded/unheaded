@@ -34,7 +34,7 @@ Every program is loaded through the kernel verifier in CI (`cmd/ebpf-load-check`
 | `xv6-mbc` | The UPC kernel and userland (Unheaded-authored since Phase 2.4) ([[Linux-on-UPC]]) |
 | `heimdall-bpf` | kprobe scaffold for Mímir's Law ([[Mimirs-Law]]) |
 | `lich-fuzz` | The Lich: fuzzing for the protocol and eBPF programs ([[LICH-Campaigns]]) |
-| `zhend` | Zhen Layer 0: single-node gRPC store (DP-209) with UDP gossip. Its QUIC server, Monad bridge, topology observer and strata snapshot history were never spawned and were archived in `unheaded-zhend-subsystems` on 2026-11-21 (ADR-152) |
+| `zhend` | Zhen Layer 0: single-node gRPC store (DP-209) with UDP gossip. Its QUIC server, Monad bridge, topology observer and strata snapshot history were never spawned and were archived in `unheaded-zhend-subsystems` on 2026-11-21 (ADR-152). Not run: no unit, Compose service or package starts it; `zhen-agentd` is the Zhen daemon that runs (ADR-021, status note 2026-12-22). CI builds and tests the crate |
 | `objtrust` (`unheaded-objtrust`) | Whether an eBPF object on disk may be loaded: the Rust twin of `pkg/ebpf/objtrust`, called by `ebpf-loader`, `ebpf-load-check`, `upc-bootctl` and the `ebpf-collector` collector before they read an object |
 | `svc-token` (`unheaded-svc-token`) | EdDSA service tokens for Rust binaries, byte for byte the ones `pkg/auth` mints (ADR-103); used by the `ebpf-collector` collector ([[Service-Auth]]) |
 | `upc-cartridge` | Host side of MBC cartridges: the `.cart` format, the validator, the `cart` tool ([[UPC-Cartridges]]) |
