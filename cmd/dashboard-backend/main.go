@@ -130,7 +130,14 @@ func main() {
 		Purpose:  "Serve the Kingdom dashboard API and WebSocket feed.",
 		Examples: []string{"dashboard-backend", "dashboard-backend --listen :20000 --services-file services.yaml"},
 	})
-	wotanClient.InitServiceIdentity("dashboard-backend") // ADR-103 §6: every Wotan call carries dashboard-backend's service token
+	// A host without Wotan says so (DASHBOARD_WOTAN=absent,
+	// wiki/Service-Dashboard-Backend.md): no client, no subscription, and
+	// /ready names the bus "absent". Nothing else means it: an address that
+	// is empty or does not answer is a bus that is down.
+	wotanAbsent, wotanSettingErr := server.WotanAbsentFromEnv()
+	if !wotanAbsent {
+		wotanClient.InitServiceIdentity("dashboard-backend") // ADR-103 §6: every Wotan call carries dashboard-backend's service token
+	}
 
 	// Setup logging using Kingdom's native logger
 	logConfig := logger.DefaultConfig()
@@ -154,6 +161,15 @@ func main() {
 		Str("git_commit", GitCommit).
 		Msg("starting dashboard backend")
 
+	// A value that is not "absent", or the setting beside a Wotan address,
+	// stops the start.
+	if wotanSettingErr == nil {
+		wotanSettingErr = absentConflict(wotanAbsent, *wotanAddr, *wotanGRPCAddr, os.Getenv)
+	}
+	if wotanSettingErr != nil {
+		log.Fatal().Err(wotanSettingErr).Msg("wotan setting")
+	}
+
 	// Initialize transport configuration
 	transportCfg := transport.DefaultConfig()
 	transport.ConfigFromEnv(&transportCfg)
@@ -167,25 +183,31 @@ func main() {
 	if *wotanGRPCAddr != "" {
 		transportCfg.WotanGRPCAddr = *wotanGRPCAddr
 	}
+	if wotanAbsent {
+		wotanHTTP = "" // the defaults name a bus this host does not have
+	}
 
 	// Create transport health server
 	healthSrv := transport.NewHealthServer("dashboard-backend")
 
-	log.Info().
-		Str("grpc_addr", transportCfg.WotanGRPCAddr).
-		Str("http_addr", transportCfg.WotanHTTPAddr).
-		Str("transport", string(transportCfg.Type)).
-		Msg("transport config initialized")
+	if !wotanAbsent { // absent: the server says so, once (Start)
+		log.Info().
+			Str("grpc_addr", transportCfg.WotanGRPCAddr).
+			Str("http_addr", transportCfg.WotanHTTPAddr).
+			Str("transport", string(transportCfg.Type)).
+			Msg("transport config initialized")
+	}
 
 	// The process's one Wotan client (ADR-147 Phase 7): the eBPF ingestor,
 	// the event streamer, the health persister, log forwarding, discovery
 	// and health reports share it. A live view: streams start at the live
 	// position, not with Wotan's held history.
-	wc, err := transport.NewWotanClient(transportCfg, wotanClient.WithLiveStreams())
-	if err != nil {
+	wc, err := wotanClientFor(wotanAbsent, transportCfg)
+	switch {
+	case err != nil:
 		log.Warn().Err(err).Msg("Wotan client: events, eBPF ingestion, health persistence, log forwarding, discovery and health reports off")
 		healthSrv.SetGRPCStatus(false)
-	} else {
+	case wc != nil:
 		defer func() { _ = wc.Close() }() // process exit: nothing buffered that a close error could lose
 	}
 
@@ -226,6 +248,7 @@ func main() {
 		ListenAddr:   *listenAddr,
 		WotanAddr:    wotanHTTP,
 		WotanClient:  wc,
+		WotanAbsent:  wotanAbsent,
 		ServiceName:  "dashboard-backend",
 		ReadTimeout:  30 * time.Second,
 		WriteTimeout: 30 * time.Second,
@@ -252,6 +275,7 @@ func main() {
 		EventsConfig: &events.Config{
 			WotanAddr:         wotanHTTP,
 			Client:            wc,
+			Absent:            wotanAbsent,
 			ServiceName:       "dashboard-backend",
 			Topics:            getEventTopics(),
 			BufferSize:        1000,
@@ -325,8 +349,10 @@ func main() {
 
 	// Service discovery registration
 	critalert.Attach(ctx, wc, "dashboard-backend") // ADR-147 Phase 8: state on /metrics
-	discovery.Start(ctx, wc, "dashboard-backend", ports.PortOf(*listenAddr, ports.DashboardBackend))
-	healthreport.StartService(ctx, wc, "dashboard-backend", healthreport.HealthURL(*listenAddr, ports.PortOf(*listenAddr, ports.DashboardBackend))) // ADR-029: a vote on Akira's ballot
+	if !wotanAbsent {                              // absent: nobody to announce to or report to, and one line has said so
+		discovery.Start(ctx, wc, "dashboard-backend", ports.PortOf(*listenAddr, ports.DashboardBackend))
+		healthreport.StartService(ctx, wc, "dashboard-backend", healthreport.HealthURL(*listenAddr, ports.PortOf(*listenAddr, ports.DashboardBackend))) // ADR-029: a vote on Akira's ballot
+	}
 
 	// Profiling. Off unless PPROF_ADDR is set, and it must be a loopback address
 	// (anything else is refused): reach it inside the container with
@@ -376,6 +402,40 @@ func main() {
 	}
 
 	log.Info().Msg("dashboard backend stopped")
+}
+
+// wotanClientFor is the process's one Wotan client (ADR-147 Phase 7), or none
+// on a host that says it has no bus. A live view: streams start at the live
+// position, not with Wotan's held history.
+func wotanClientFor(absent bool, cfg transport.Config) (*wotanClient.Client, error) {
+	if absent {
+		return nil, nil
+	}
+	return transport.NewWotanClient(cfg, wotanClient.WithLiveStreams())
+}
+
+// absentConflict refuses DASHBOARD_WOTAN=absent beside a Wotan address: the
+// host has a bus or it has none, and whoever wrote both is asked which.
+func absentConflict(absent bool, flagAddr, flagGRPCAddr string, getenv func(string) string) error {
+	if !absent {
+		return nil
+	}
+	var set []string
+	if flagAddr != "" {
+		set = append(set, "--wotan")
+	}
+	if flagGRPCAddr != "" {
+		set = append(set, "--wotan-grpc-addr")
+	}
+	for _, k := range []string{"WOTAN_ADDR", "WOTAN_HTTP_ADDR", "WOTAN_GRPC_ADDR"} {
+		if getenv(k) != "" {
+			set = append(set, k)
+		}
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s=%s beside %s: a host has Wotan or it has none; remove one", server.EnvWotan, server.WotanAbsentValue, strings.Join(set, ", "))
 }
 
 // parseAllowedOrigins splits a comma-separated origins string.

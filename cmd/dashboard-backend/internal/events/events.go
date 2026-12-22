@@ -69,6 +69,10 @@ const (
 type Config struct {
 	// WotanAddr is the Wotan server address
 	WotanAddr string
+	// Absent says this host runs no Wotan on purpose (DASHBOARD_WOTAN=absent):
+	// Start then starts nothing, so nothing subscribes or retries. An empty
+	// WotanAddr alone never means that.
+	Absent bool
 	// Client is the process's one Wotan client (ADR-147 Phase 7); the
 	// streamer joins and streams its topics on it and never closes it.
 	Client *wotanClient.Client
@@ -107,7 +111,10 @@ func (c *Config) Validate() error {
 	if c == nil {
 		return ErrNilConfig
 	}
-	if c.WotanAddr == "" {
+	switch {
+	case c.Absent && (c.WotanAddr != "" || c.Client != nil):
+		return errors.New("wotan is set absent and has an address or a client: one or the other")
+	case !c.Absent && c.WotanAddr == "":
 		return errors.New("wotan address cannot be empty")
 	}
 	if c.ServiceName == "" {
@@ -349,6 +356,9 @@ func NewStreamer(config *Config, log *logger.Logger) (*Streamer, error) {
 
 // Start starts the event streamer
 func (s *Streamer) Start(ctx context.Context) error {
+	if s.config.Absent { // no bus here: the buffer stays empty, the readers say why
+		return nil
+	}
 	s.runMu.Lock()
 	if s.running {
 		s.runMu.Unlock()

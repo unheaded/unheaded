@@ -10,6 +10,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -136,7 +137,8 @@ func TestReadyWithAWellConfiguredButNotConnected(t *testing.T) {
 	s.started = true
 	t.Setenv("WELL_PASSWORD", "x")
 	failed, checks := s.ready(time.Now())
-	if len(failed) != 1 || failed[0] != "well" || checks["well"] != "down" {
+	// The test server's bus (an address, no client) fails beside it.
+	if !slices.Contains(failed, "well") || checks["well"] != "down" {
 		t.Fatalf("failed %v checks %v", failed, checks)
 	}
 }

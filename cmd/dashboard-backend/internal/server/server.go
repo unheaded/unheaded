@@ -77,6 +77,10 @@ type Config struct {
 	// WotanClient is the process's one Wotan client (ADR-147 Phase 7):
 	// the health persister streams on it; nil turns persistence off.
 	WotanClient *wotanClient.Client
+	// WotanAbsent says this host runs no Wotan on purpose
+	// (DASHBOARD_WOTAN=absent, wotan_absent.go): no address, no client,
+	// nothing subscribes, and /ready does not fail for it.
+	WotanAbsent bool
 
 	// Hosts are the hosts this dashboard knows (DASHBOARD_HOSTS).
 	Hosts []names.Host
@@ -156,8 +160,11 @@ func (c *Config) Validate() error {
 	if c.WriteTimeout == 0 {
 		c.WriteTimeout = 15 * time.Second
 	}
-	if c.WotanAddr == "" {
-		return errors.New("wotan address required")
+	switch {
+	case c.WotanAbsent && (c.WotanAddr != "" || c.WotanClient != nil):
+		return errors.New("wotan is set absent and has an address or a client: one or the other")
+	case !c.WotanAbsent && c.WotanAddr == "":
+		return errors.New("wotan address required (a host without Wotan says so: " + EnvWotan + "=" + WotanAbsentValue + ")")
 	}
 	if c.ServiceName == "" {
 		c.ServiceName = "dashboard-backend"
@@ -174,7 +181,11 @@ func (c *Config) Validate() error {
 		c.EventsConfig = events.DefaultConfig()
 		c.EventsConfig.WotanAddr = c.WotanAddr
 		c.EventsConfig.Client = c.WotanClient
+		c.EventsConfig.Absent = c.WotanAbsent
 		c.EventsConfig.ServiceName = c.ServiceName
+	}
+	if c.EventsConfig.Absent != c.WotanAbsent {
+		return errors.New("the event streamer and the server disagree on whether this host has Wotan")
 	}
 	return nil
 }
@@ -788,10 +799,23 @@ func (s *Server) Start(ctx context.Context) error {
 		Str("addr", s.config.ListenAddr).
 		Str("wotan", s.config.WotanAddr).
 		Msg("starting dashboard backend")
+	if s.config.WotanAbsent {
+		// The one line about it: nothing below connects, subscribes or retries.
+		s.log.Info().Str("setting", EnvWotan+"="+WotanAbsentValue).
+			Msg("Wotan absent by configuration: no client and no subscription; events, eBPF flows, traces, health persistence, log forwarding, discovery and health reports are off on this host")
+	}
 
 	// Register Kingdom services with the health monitor: its 15 s round is
 	// the one poller (ADR-147 Phase 13; metrics come from VictoriaMetrics).
-	s.healthMonitor.RegisterKingdomServices(s.config.ServiceEndpoints)
+	// On a host that says it has no bus the default "wotan" target is left
+	// out: it would be unhealthy for ever and hold the dashboard at
+	// "unhealthy" (as the default gateway target did). A services file that
+	// names a Wotan is followed.
+	var noDefault []string
+	if s.config.WotanAbsent {
+		noDefault = []string{"wotan"}
+	}
+	s.healthMonitor.RegisterKingdomServices(s.config.ServiceEndpoints, noDefault...)
 	// A module's health targets follow its switch (ADR-149): read from
 	// /run/unheaded/modules at start and every 30 s.
 	go s.syncModuleTargets(ctx, moduleSyncInterval)
@@ -1334,6 +1358,9 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	eventType := r.URL.Query().Get("type")
 	severity := r.URL.Query().Get("severity")
 	source := r.URL.Query().Get("source")
+	if s.busAbsent(w) {
+		return
+	}
 
 	filter := &events.EventFilter{
 		Limit: limit,
@@ -1364,6 +1391,9 @@ func (s *Server) handleEventsSummary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if s.busAbsent(w) {
+		return
+	}
 	summary := s.eventStreamer.GetSummary()
 
 	httputil.WriteJSON(w, http.StatusOK, summary)
@@ -1476,6 +1506,9 @@ func (s *Server) handleFlows(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if s.busAbsent(w) {
+		return
+	}
 	// eBPF ingestor not active
 	httputil.WriteJSON(w, http.StatusServiceUnavailable, map[string]interface{}{
 		"error":  "ebpf ingestor not active",
@@ -1516,7 +1549,10 @@ func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
 	}
 
 	systemHealth := s.healthMonitor.GetSystemHealth()
-	eventStats := s.eventStreamer.GetStats()
+	var eventStats any = s.eventStreamer.GetStats()
+	if s.config.WotanAbsent {
+		eventStats = absentPart()
+	}
 
 	s.streamSubsMu.RLock()
 	streamClients := len(s.streamSubs)
@@ -1701,6 +1737,9 @@ func (s *Server) handleTraces(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if s.busAbsent(w) {
+		return
+	}
 	// Fallback: return buffered trace events from the traces.* pipeline
 	limit := 100
 	if query.Limit > 0 && query.Limit <= 1000 {
@@ -1762,7 +1801,10 @@ func (s *Server) handleAggregated(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	systemHealth := s.healthMonitor.GetSystemHealth()
-	eventSummary := s.eventStreamer.GetSummary()
+	var eventSummary any = s.eventStreamer.GetSummary()
+	if s.config.WotanAbsent {
+		eventSummary = absentPart()
+	}
 
 	// Get health aggregator status if available
 	var healthAggStatus *SystemHealthStatus
@@ -2360,6 +2402,14 @@ func (s *Server) handleEBPFStats(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
 	if s.ebpfIngestor == nil {
+		if s.config.WotanAbsent { // the page's "inactive" shape, with the reason
+			httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{
+				"active":  false,
+				"wotan":   WotanAbsentValue,
+				"message": wotanAbsentDetail,
+			})
+			return
+		}
 		httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{
 			"active":  false,
 			"message": "eBPF ingestor not active. Start trace-collector to get real stats.",
@@ -2385,6 +2435,9 @@ func (s *Server) handleEBPFEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
 	if s.ebpfIngestor == nil {
+		if s.busAbsent(w) {
+			return
+		}
 		httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{
 			"events": []interface{}{},
 			"count":  0,

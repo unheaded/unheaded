@@ -179,6 +179,11 @@ func TestHandleReady_NotStarted(t *testing.T) {
 
 func TestHandleReady_Started(t *testing.T) {
 	srv := newStartedTestServer(t)
+	// The test server names a Wotan address and holds no client: since
+	// 2026-12-22 that is a bus that cannot be used and fails /ready
+	// (wotan_absent_test.go). This test is about a started server whose
+	// dependencies answer.
+	srv.readyState.list = func() []readyCheck { return nil }
 	req := httptest.NewRequest(http.MethodGet, "/ready", nil)
 	w := httptest.NewRecorder()
 	srv.handleReady(w, req)
