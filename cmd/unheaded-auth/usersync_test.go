@@ -149,7 +149,7 @@ func TestChangedUsersFileRefusedKeepsTheOld(t *testing.T) {
 	if usersFileRefused.Value() != 1 {
 		t.Fatal("unheaded_auth_users_file_refused is not 1 while the file on disk is refused")
 	}
-	if n := strings.Count(logs.String(), "users file changed and was refused"); n != 1 {
+	if n := strings.Count(logs.String(), "auth.users_file_refused"); n != 1 {
 		t.Fatalf("the refusal was logged %d times, want once:\n%s", n, logs)
 	}
 	// The repaired file, one key fewer: taken at the next login.
@@ -186,7 +186,7 @@ func TestRefusedUsersFileIsReadAgain(t *testing.T) {
 	if usersFileRefused.Value() != 1 {
 		t.Fatal("unheaded_auth_users_file_refused is not 1 after a refused load")
 	}
-	if n := strings.Count(logs.String(), "users file changed and was refused"); n != 1 {
+	if n := strings.Count(logs.String(), "auth.users_file_refused"); n != 1 {
 		t.Fatalf("one file refused twice was logged %d times, want once:\n%s", n, logs)
 	}
 	loadUsersForIssuer = real
@@ -196,6 +196,32 @@ func TestRefusedUsersFileIsReadAgain(t *testing.T) {
 	}
 	if usersFileRefused.Value() != 0 {
 		t.Fatal("unheaded_auth_users_file_refused stays 1 after the file loaded")
+	}
+}
+
+// A refused file first met by SIGHUP is in the log too, once, and a second,
+// different bad file is logged as well (second review, 2026-12-22).
+func TestRefusalIsLoggedOncePerVersionByEveryRoad(t *testing.T) {
+	r := newMFARig(t, nil)
+	logs := captureLog(t)
+	count := func() int { return strings.Count(logs.String(), "auth.users_file_refused") }
+	if err := os.WriteFile(r.f.usersFile, []byte(`{"users":[`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.iss.ReloadUsers(); err == nil {
+		t.Fatal("SIGHUP's reload took a malformed file")
+	}
+	r.iss.syncUsers()
+	r.iss.syncUsers()
+	if n := count(); n != 1 {
+		t.Fatalf("a bad file met by SIGHUP and then twice by a look: logged %d times, want once", n)
+	}
+	if err := os.WriteFile(r.f.usersFile, []byte(`{"users": 7, "x": [`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.iss.syncUsers()
+	if n := count(); n != 2 {
+		t.Fatalf("a second, different bad file: %d lines in all, want 2", n)
 	}
 }
 

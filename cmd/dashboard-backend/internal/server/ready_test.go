@@ -229,6 +229,29 @@ func TestAWellThatDoesNotAnswerAtStartIsWaitedForByStart(t *testing.T) {
 	}
 }
 
+// Start itself begins the wait (second review: the call could be deleted
+// from Start with every test green).
+func TestStartWaitsForAWellThatDidNotAnswer(t *testing.T) {
+	real, first := connectWell, wellRetryFirst
+	t.Cleanup(func() { connectWell, wellRetryFirst = real, first })
+	wellRetryFirst = time.Millisecond
+	var tries atomic.Int32
+	connectWell = func(context.Context) (*sql.DB, error) {
+		if tries.Add(1) == 1 {
+			return nil, errors.New("database ping: pq: the database system is starting up (57P03)")
+		}
+		return sql.Open("postgres", "host=127.0.0.1 port=1 sslmode=disable")
+	}
+	s := newStartedTestServer(t)
+	deadline := time.Now().Add(5 * time.Second)
+	for s.well.Load() == nil {
+		if time.Now().After(deadline) {
+			t.Fatal("a started server never connected the Well that came back")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+}
+
 func TestWaitingForTheWellEndsWithTheServer(t *testing.T) {
 	s := newTestServer(t)
 	ctx, cancel := context.WithCancel(context.Background())

@@ -336,11 +336,18 @@ func (s *issuer) ReloadUsers() error {
 
 // reloadLocked is the one load of the users file: the start, SIGHUP, an
 // enrolment and syncUsers all come through it. stamp is the file as seen
-// just before the read; it is kept whatever the outcome, so a refused file
-// is tried once and not at every login, and a file replaced between the
-// look and the read is read again at the next look. Called with reloadMu.
+// just before the read; it is kept as loaded only when the load worked, so
+// a refused file is read again at the next look, and a file replaced
+// between the look and the read is read again too. A refusal is logged
+// here, once for each refused version, whichever caller met it first.
+// Called with reloadMu.
 func (s *issuer) reloadLocked(stamp fileStamp) (err error) {
+	told := s.usersRefused && stamp == s.refusedStamp // this version's refusal is already in the log
 	defer func() {
+		if err != nil && !told {
+			log.Error().Err(err).Str("file", s.cfg.UsersFile).Str("event", "auth.users_file_refused").
+				Msg("users file refused; keeping the users already loaded, and reading it again at every look")
+		}
 		// A stamp is kept as loaded only after its load worked: a refusal
 		// kept as "looked at" would never be tried again (review of
 		// 2026-12-22), and the key removed in that file would stay.

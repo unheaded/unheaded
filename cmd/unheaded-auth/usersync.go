@@ -87,13 +87,8 @@ func (s *issuer) syncUsers() {
 	if !s.usersRefused && now == s.usersStamp {
 		return
 	}
-	told := s.usersRefused && now == s.refusedStamp // this version's refusal is already in the log
 	if err := s.reloadLocked(now); err != nil {
-		if !told {
-			log.Error().Err(err).Str("file", s.cfg.UsersFile).Str("event", "auth.users_file_refused").
-				Msg("users file changed and was refused; keeping the users already loaded, and reading it again at every look")
-		}
-		return
+		return // logged by reloadLocked, once for this version
 	}
 	log.Info().Str("file", s.cfg.UsersFile).Msg("users file changed: reloaded")
 }

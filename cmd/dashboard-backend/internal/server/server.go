@@ -3294,7 +3294,11 @@ func (s *Server) persistHealthReports(ctx context.Context) {
 			s.log.Warn().Err(err).Msg("health persistence: cannot stream health reports; retrying")
 		} else {
 			s.log.Info().Str("topic", database.HealthReportTopic).Msg("health persistence: streaming into The Well")
-			gate.consume(ctx, ch, s.well.Load().bridge.HandleHealthReport)
+			well := s.well.Load()
+			if well == nil { // Shutdown took it
+				return
+			}
+			gate.consume(ctx, ch, well.bridge.HandleHealthReport)
 		}
 		select {
 		case <-ctx.Done():
