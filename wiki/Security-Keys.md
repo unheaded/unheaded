@@ -26,7 +26,9 @@ A user who needs a key and has fewer than `AUTH_MFA_MIN_KEYS` gets a token with 
 
 ## Enrolling
 
-In the browser: the badge's **Security keys** button. The user types the password again, then touches the new key.
+In the browser: the badge's **Security keys** button opens the "Add a security key" window. It says the steps, the host command that gives the one-time code (with the user's name; the users file is left as "the deployment's users file", since it differs per deployment), and that a second key needs a touch of the first. The user types the password again, then touches the new key.
+
+The window names the keys already enrolled only after the password is typed: the issuer's `/login` answers a right password of a user who needs a key with `key_names`, and the front passes them on from `/auth/keys/begin` (a session and the password), never from the login itself. Someone who knows only a user name learns nothing; someone who has the password already gets each key's credential id in the key step's options. The page shows the names as text.
 
 - **A key below the floor** (the first, and each one up to `AUTH_MFA_MIN_KEYS`): also a one-time code read on the host. Until the account has enough keys no key step can be passed, so nothing else proves the host's consent.
   ```bash
