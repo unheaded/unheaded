@@ -316,7 +316,11 @@ fi
 # 13. The web UI's memory match and its any-word recall (raft/zhen_app.py),
 #     the statements themselves, as app_zhen. Runs with or without --sql-only.
 if [[ -n "${ZHEN_APP_PYTHON:-}" ]]; then
+	# The app connects when it is imported, by default to localhost:5432 (on
+	# a Well host, the live one). Name a host that does not exist, whatever
+	# the caller's shell exports; the test itself connects to this server.
 	if (cd "$R" && WELL_TEST_ZHEN_DSN="postgres://app_zhen:$ZPW@127.0.0.1:$PORT/unheaded_zhen?sslmode=disable" \
+		ZHEN_DB_HOST=/nonexistent/unheaded-well-proof ZHEN_DB_PORT=5432 ZHEN_DB_PASSWORD='' \
 		"$ZHEN_APP_PYTHON" -m pytest -p no:cacheprovider -q -rs raft/tests/test_zhen_memory_recall.py -k test_live_ranking_as_app_zhen >"$TMP/py.out" 2>&1) &&
 		grep -q '^1 passed' "$TMP/py.out"; then
 		pass "pytest raft/tests/test_zhen_memory_recall.py -k test_live_ranking_as_app_zhen"

@@ -76,6 +76,18 @@ def _go_const(name):
     return int(m.group(1))
 
 
+# ── the unit tier and the Well ──────────────────────────────────────────
+
+def test_the_unit_tier_dials_no_well():
+    """conftest.py: importing the app in a test must not reach localhost:5432,
+    which on a host that runs the Well is the live one."""
+    host = os.environ.get('ZHEN_DB_HOST', '')
+    assert host, 'raft/tests/conftest.py did not run: importing zhen_app dials localhost:5432'
+    if os.environ.get('ZHEN_TESTS_WELL') == 'none':  # the caller named no host: the default applies
+        assert host.startswith('/') and not os.path.exists(host), 'not a dead socket directory: ' + host
+        assert zhen_app.pg_conn is None and zhen_app.board_conn is None
+
+
 # ── one ranking for both surfaces ───────────────────────────────────────
 
 def test_the_statement_is_zhen_agentds_recall():
