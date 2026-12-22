@@ -102,7 +102,7 @@ Counted from the Full Index by the first word of each status (2026-10-26; ADR-09
 | [035](ADR-035-wotan-active-passive-redundancy.md) | Wotan Active-Passive Redundancy (WAL replication, Akira failover; PostgreSQL persistence withdrawn 2026-11-09) | **Accepted** (reinstated by DP-214, 2026-11-03; amended 2026-11-18: on the two-host pair a bus per host, nothing replicated, ADR-150 choice 6) | 2026-04-05 |
 | [036](ADR-036-claude-distillation-training.md) | Claude Distillation Training Data | **Withdrawn** | 2026-04-05 |
 | [037](ADR-037-zhenai-unified-champion.md) | Zhenai Unified Champion (The Armor) | **Superseded** in part by ADR-106 and ADR-149 (2026-11-21); the rest is parked under ADR-112, never started as written | 2026-04-05 |
-| [038](ADR-038-kanban-git-audit-trail.md) | Kanban GUID → Git Commit Audit | **Accepted (dormant 2026-10-27)** | 2026-04-05 |
+| [038](ADR-038-kanban-git-audit-trail.md) | Kanban GUID → Git Commit Audit | **Accepted**; the trailer hook exists since 2026-12-22 (`scripts/git-hooks/commit-msg`, `make install-hooks`; dormant 2026-10-27 to 2026-12-22) | 2026-04-05 |
 | [69420](ADR-69420-kingdom-bgp-and-unheaded-os.md) | BGP Sleipnir + Unheaded OS | **Accepted**; Phase 1 deferred under ADR-112's plan freeze, revisited when it lifts (2026-11-21; was "end of Age 2 (Q4 2026)"); the OS half continues in ADR-148 (parked) | 2026-03-18 |
 | [039](ADR-039-cs-precision-reference-service.md) | CS Precision Reference Service | In Progress (2026-12-11: Phase 2 done (`vor`, 20110), Phase 1 moved to `unheaded-forge`) | 2026-04-05 |
 | [040](ADR-040-kubernetes-ecosystem-strategy.md) | Kubernetes Ecosystem Strategy | **Deferred** (ADR-047; decision 43) | 2026-04-05 |

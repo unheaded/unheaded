@@ -35,7 +35,14 @@ The **Runbooks** button lists every runbook in `runbooks/MANIFEST.sha256` (categ
 
 **Agent run block.** The card modal shows the newest `zhen_agent_runs` row for the card: run id, mode (interactive, overnight, scheduled), status and check, the `zhen/<card>` branch with a copyable `git log --oneline zhen/<card>` (a scheduled run has none), head commit, the review note's path on the agentd host, and Stevie's review reason. `app_kanban` reads only those columns (migration 041; not the error text, cost or lease). Before 041 is applied the read is refused and cards show no agent run (one warning in the log).
 
-ADR-038's commit-trailer hook is dormant: `zhen_agent_runs` links agent commits to cards; `scripts/kanban-git-link.sh` stays a manual scanner for `Task:` trailers.
+## What the GUID is for
+
+Every card has a GUID (`kanban_tasks.guid`, made by the Well when the card is created; read-only in the card's modal, click to select it). It is the card's name outside the board: a commit whose message has the line `Task: <guid>` belongs to that card (ADR-038), and the modal lists those commits under "Linked Commits" (hash, subject, date). Agent commits are linked another way, through `zhen_agent_runs` (the agent run block above).
+
+- **Stating a card.** `KANBAN_TASK=<guid> git commit ...` for one commit, or `git config branch.<branch>.kanbanTask <guid>` for every commit on a branch (the environment wins; `KANBAN_TASK=none` skips one commit). The `commit-msg` hook, `scripts/git-hooks/commit-msg`, then writes `Task: <guid>` at the start of the message's trailer block, so the message still ends with the lines it ended with. Install it with `make install-hooks`, once per clone; linked worktrees share it. With no card stated the message is untouched. The hook never guesses a card, never blocks a commit (a value that is not a GUID costs one line on stderr), uses no network, and leaves alone a merge, a commit replayed by rebase, cherry-pick or revert, and any message that already has a `Task:` line. A line typed by hand counts the same.
+- **Feeding the board.** `scripts/kanban-git-link.sh [--since=<when>]` (default one month) reads those lines from `git log --all`, only reading git, and appends each commit to its card's `commits`, once; a GUID no card has links nothing. `--print` lists what it would link and touches no database. It reaches the Well through psql: `KANBAN_LINK_PSQL` (the command) when set, else `docker exec -i $DOCKER_PG_CONTAINER psql -U $WELL_USER -d $WELL_DB` (defaults `unheaded-postgres`, `unheaded`, `unheaded_app`). Commit values travel as psql variables, never as SQL text. Run it by hand or through the runbook `infra/kanban-git-link`; nothing in the repository runs it on a timer.
+
+Tests: `make test-hooks` (`scripts/git-hooks/test-commit-msg.sh`, `scripts/test-kanban-git-link.sh`; throwaway repositories, a stub for psql).
 
 ## Where cards come from
 
