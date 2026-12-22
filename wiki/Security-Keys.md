@@ -47,12 +47,13 @@ On the host only; there is no route for it.
 ```bash
 sudo unheaded-auth user key list <user> --users-file /etc/unheaded/auth/users.json
 sudo unheaded-auth user key del <user> <key-name> --users-file /etc/unheaded/auth/users.json
-sudo systemctl kill -s HUP unheaded-auth   # or restart the compose service: the issuer reloads users
 ```
+
+A removed key stops working at the next login: the running issuer reads the users file again when it changes, and no signal or restart is needed ([Service-Auth](Service-Auth), Users). A token already issued with that key lasts until it expires (15 minutes).
 
 ## Breakglass
 
-A lost key, or every key: `sudo unheaded-auth user mfa reset <user>` removes all of the user's keys (it asks for the word `reset`, or `--yes`). The next login gives the enrol-only token, and the user enrols again with a host code. The issuer counts the reset at its next reload (`unheaded_auth_mfa_resets_total`) and alert **AuthMFAReset** fires.
+A lost key, or every key: `sudo unheaded-auth user mfa reset <user>` removes all of the user's keys (it asks for the word `reset`, or `--yes`). The next login gives the enrol-only token, and the user enrols again with a host code. The running issuer sees the reset within 10 s, or at its next start if it was down or was restarted: it writes the audit event `auth.mfa_reset`, counts it (`unheaded_auth_mfa_resets_total`), and alert **AuthMFAReset** fires. What it has counted is kept in `AUTH_STATE_DIR/mfa-resets.json`. The first start with no such file (the first start of a version that keeps it, or a lost state directory) takes the resets already in the users file as its baseline and counts none of them.
 
 ## Alerts
 
