@@ -10,6 +10,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 **Amended:** 2026-11-21: the Scope ruling for FND-033 is recorded under "Scope ruling 2026-11-21"; it is not built.
 **Amended:** 2026-11-24: a packet at the CONFIG key 3 hop limit is dropped in every build ("Hop limit 2026-11-24").
 **Amended:** 2026-12-10: the Scope ruling is built in the `hop-enforce` object only ("Built 2026-12-10"); enforce is still refused.
+**Amended:** 2026-12-22: a unit loads the default object in observe mode, in a lab namespace ("Observe unit 2026-12-22"); built in the repository, not yet run on a host.
 **Related:** FND-025, DP-716, DP-715, ADR-012 (verifier budget), ADR-119 (the PQC fast path; its fact 2 on flow labels), `docs/protocol/RFC-EDITOR-REQUESTS-WH.md`, S-TRUE-WIRE progress "E8".
 
 ## The pitch (decision pack, DP-716)
@@ -116,3 +117,19 @@ Verified instructions of `hop_xdp`, kernel 7.0.0-44: default 136,142 (unchanged)
 
 Still true: `hoprules.EnforceBlockers` names FND-031, FND-033 and FND-035, so `unheaded hop mode` refuses enforce, and the packaged object runs key 4 = 2 as observe. The two consequences named above now hold in the code: an enforcing hop drops every ring its rules file does not list, and a `packet_chaos` experiment cannot cross an enforcing hop. FND-033 stays open: its verify text says "Stevie rules", and whether the row 41 ruling meets that is his.
 
+## Observe unit 2026-12-22
+
+Stevie, 2026-12-22: observe mode on west. Checks run, count and emit; nothing may drop because of a check. Built in the repository that day; the root steps on west are a separate, attended run, and this section says what the repository holds, not that it has run.
+
+`deploy/systemd/unheaded-hop.service` runs `ebpf-loader --only hop-ebpf` as the account `unheaded-hop` (uid 16797; CAP_BPF, CAP_NET_ADMIN, CAP_PERFMON), then `unheaded hop rules apply` and `unheaded hop mode observe`, the one writer of key 4. It installs the default object. The pins live in the account's own directory under bpffs and are removed on stop. The interface is a setting, `HOP_IFACE`.
+
+Where it attaches: the lab namespace `lab125` (`unheaded-lab-netns@125.service`), on the veth `steel125-n`. Shield is loaded nowhere, so no interface of west carries a Monad, and `hop_xdp` passes a packet with none untouched: on a real interface observe mode would count nothing. In the lab the frames are `steel-echo monad-send`'s, deploy ring 0, and the rules file holds one validator for (hop 0, ring 0). A real interface is a second step that needs Stevie's word: it shares no interface with the trace collector's XDP program, and it rewrites every Monad it sees (hop count, CRC).
+
+This amends two sentences above, which are not edited:
+
+- "Nothing loads hop-ebpf in production today" (Consequences) stays true: a lab namespace is not production. "No unit loads it" is no longer true of the repository.
+- "`unheaded hop mode` is the one writer in the tree" stays true and is now also true on a host: the pins are the unit's account's, and the pin check refuses every other caller, root included. `unheaded hop status` is new and reads only: the mode, the hop id, the hop limit and STATS by name, which nothing exported or read outside `tests/hopchecks`.
+
+On the hop limit ("Hop limit 2026-11-24"): the unit leaves key 3 unset, the maps are new and empty at each start, and `hop status` prints the limit, so "no cap" is something a person can read. Two more drops the default object makes whatever key 4 says were not named in this ADR: a `SETTINGS` entry without its capability bit and a `DOS_STATE` entry at level 2. Nothing in the tree writes either map. And one drop the header comment promises does not happen: a flow action of DROP passes, because `apply_flow_action` returns false for it (STATS 11 never counts).
+
+`wiki/eBPF-Programs.md`, "The hop unit (observe mode)".
