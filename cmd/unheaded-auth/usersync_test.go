@@ -4,16 +4,12 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/rs/zerolog"
-	"github.com/rs/zerolog/log"
 )
 
 // Review finding F6 of S-KEY-GATE (closed 2026-12-22): what the host
@@ -26,16 +22,6 @@ func confirmReset(t *testing.T) {
 	prev := readConfirmWord
 	readConfirmWord = func() (string, error) { return "reset", nil }
 	t.Cleanup(func() { readConfirmWord = prev })
-}
-
-// captureLog collects the issuer's log lines for one test.
-func captureLog(t *testing.T) *bytes.Buffer {
-	t.Helper()
-	var buf bytes.Buffer
-	old := log.Logger
-	log.Logger = zerolog.New(&buf)
-	t.Cleanup(func() { log.Logger = old })
-	return &buf
 }
 
 // A key removed at the host no longer logs in, and the other still does
