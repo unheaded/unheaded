@@ -1818,6 +1818,40 @@ body {
     white-space: pre-line;
 }
 
+/* The crypto tile (ADR-160): four lines of words and numbers. */
+.crypto-tile {
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    padding: var(--spacing-sm);
+}
+
+.crypto-row {
+    display: flex;
+    gap: var(--spacing-sm);
+    padding: 0.2rem 0;
+}
+
+.crypto-label {
+    flex: 0 0 7.5rem;
+    font-size: 0.7rem;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding-top: 0.1rem;
+}
+
+.crypto-value {
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+}
+
+.crypto-value.crypto-ok { color: #00d26a; }
+.crypto-value.crypto-warn { color: #ff9800; }
+.crypto-value.crypto-bad { color: #ff4757; }
+
 .disk-bar-wrap {
     display: flex;
     align-items: center;
