@@ -5,7 +5,7 @@ Copyright (c) 2026 Stevie Bellis.
 # S-ROLL-CALL BATTLE PLAN: 20 Phases, 168 Steps
 
 **Date**: 2026-12-22
-**Status**: forged 2026-12-22; nothing executed.
+**Status**: forged 2026-12-22. Phases 0 and 1 run the same day on Stevie's word ("Restore only"): the Kingdom is up. Phase 2 run as far as the calendar allows (Steps 35 and 36 wait for 12-23). Q1, Q2 and Q3 answered. The rest is not started.
 **Sprint**: S-ROLL-CALL. Every open item in `~/tmp/next.md`, the git history since 2026-12-10 and the session memory, called once by name and put in one order. Stevie, 2026-12-22: "review next.md, git history, your memory - roll into battle plan". That word lifts ADR-112's freeze for this plan only; a new idea found while executing becomes a parked `Proposed` ADR, never scope.
 **Prerequisite**: develop `1f5406903` or later, clean but for `?? demos/doom/`; west's hold on.
 **Target**:
@@ -45,7 +45,7 @@ This plan re-authors nothing. Where a step belongs to an older plan it names tha
 | F7 | East | up 28 days; one failed unit, `unheaded-well-offsite-check` (no new set from west) |
 | F8 | West's hold | `hold=true`, lock held |
 | F9 | `/etc/unheaded/crypto-policy.yaml` on west | `TLS_AES_128_GCM_SHA256` on strict links `until: 2026-12-22`; P-256 on strict and browser links until 2027-03-15 |
-| F10 | `compliance/findings/register.yaml` | about 30 acceptances end 2026-12-29 or 2026-12-30 (Step 38 counts them) |
+| F10 | `compliance/findings/register.yaml` | 60 acceptances end 2026-12-29 or 2026-12-30 (Step 38: 53 lab SSH and password rows, 2 east password login, 2 ssh forwarding, 2 sudo-rs logfile, 1 traefik certificate) |
 | F11 | Nightly backup sets | none can exist for 12-20 and 12-21 |
 
 ## Rulings that already cover this plan
@@ -83,9 +83,9 @@ Four at a time, each with a recommendation. None blocks Lane U.
 
 | Round | # | Question | Recommendation |
 |---|---|---|---|
-| 1 | Q1 | What happened to west on 2026-12-19 18:09Z: a power cut, or his hand? | it decides how S-LOG-WEEK-2 is planned (a reboot moves the week's end) |
-| 1 | Q2 | The acceptances that end 12-29 and 12-30: renew with the same reasons, fix, or let them lapse? | renew the lab ones to 2027-03-31; the two sudo-rs rows have no fix until sudo-rs has a logfile setting |
-| 1 | Q3 | The RTC: may `sudo hwclock --systohc --utc` be run once NTP is in sync (Step 113 reads it first)? | yes; five of the last six boots started six hours in the past |
+| 1 | Q1 | What happened to west on 2026-12-19 18:09Z: a power cut, or his hand? | **Answered 2026-12-22: his hand.** No power risk to plan the week around |
+| 1 | Q2 | The acceptances that end 12-29 and 12-30: renew with the same reasons, fix, or let them lapse? | **Answered 2026-12-22: renew.** He was offered 2027-03-31; the register allows 90 days (`maxAcceptance`), so all 60 run from 2026-12-22 to 2027-03-22. Branch `chore/renew-acceptances` |
+| 1 | Q3 | The RTC: may `sudo hwclock --systohc --utc` be run once NTP is in sync (Step 113 reads it first)? | **Answered 2026-12-22: read first.** Read: `LocalRTC=no`, chrony has `rtcsync`, and the RTC is right in UTC while west runs. So the command would change nothing: something outside Linux puts local time into the RTC while west is off or as it starts (the firmware, or another system on the machine). His to look at |
 | 1 | Q4 | Roll the start-time fix to the six other binaries whose units set `ProcSubset=pid` (honeypot, syslog-relay, osv-poller, watch-sample, zhen-ui-front, tyrin-enrich), and with it the canary counter at 0 (tripwire review G1)? | yes, one batch a host, each with its rollback copy, east's binaries first tried under the unit's restrictions |
 | 2 | Q5 | The 12-17 "later" list: (1) the "Add a security key" window says the steps, where the code comes from and which keys are enrolled; (4) Pi-hole's stale local records go; (6) `DISCOVERY_ADDR` on the eight host units that announce `west` | all three, (1) before the drill |
 | 2 | Q6 | `deploy/docker/daemon.json` (adopters' default) against west's Pi-hole-first file | a DNS setting of `install-prerequisites.sh`; the shipped default unchanged |
@@ -134,37 +134,37 @@ T=/home/govan/.local/state/unheaded/tools
 
 **Goal**: the table "State found" still holds. **Time**: 10 minutes.
 
-- [ ] **Step 1** [B]: `mkdir -p $S && cd $R && git status --short && git log -1 --format='%h %G? %s' && git rev-list --count origin/develop..develop`
-- [ ] **Step 2** [V]: F1 holds, or develop is later only by this plan's commits.
-- [ ] **Step 3** [B]: `cd $R && git log --format='%G?' origin/develop..develop | sort | uniq -c`. Anything but `G` is listed in the hand-off for a re-sign before the push.
-- [ ] **Step 4** [B]: gpg: `cd $R && git commit-tree -S 'HEAD^{tree}' -m probe </dev/null >/dev/null 2>&1 && echo GPG_OK || echo GPG_LOCKED`. Locked: commit with `--no-gpg-sign` and say so; do not stall.
-- [ ] **Step 5** [B]: `~/tmp/west-hold/west-hold --status`. Expect `hold=true`. Never changed here.
-- [ ] **Step 6** [B]: `timedatectl show -p NTPSynchronized --value; journalctl -b 0 --no-pager -t chronyd | grep -m1 'System clock wrong'; journalctl --list-boots --no-pager | tail -3` to `$S/preflight.txt`.
-- [ ] **Step 7** [B]: `sudo docker ps --format '{{.Names}} {{.Status}}' | sort | tee $S/containers.before | wc -l; systemctl --failed --no-legend | tee $S/failed.before | wc -l; systemctl --user --failed --no-legend`
-- [ ] **Step 8** [B]: `timeout 12 ssh -o BatchMode=yes govan@east 'uptime; systemctl --failed --no-legend; systemctl --user --failed --no-legend'`
-- [ ] **Step 9** [V]: **PHASE 0 EXIT GATE**: `$S/preflight.txt` holds Steps 1 to 8. The stack already up (someone restored it) → skip to Step 16.
+- [x] **Step 1** [B]: `mkdir -p $S && cd $R && git status --short && git log -1 --format='%h %G? %s' && git rev-list --count origin/develop..develop`
+- [x] **Step 2** [V]: F1 holds, or develop is later only by this plan's commits.
+- [x] **Step 3** [B]: `cd $R && git log --format='%G?' origin/develop..develop | sort | uniq -c`. Anything but `G` is listed in the hand-off for a re-sign before the push.
+- [x] **Step 4** [B]: gpg: `cd $R && git commit-tree -S 'HEAD^{tree}' -m probe </dev/null >/dev/null 2>&1 && echo GPG_OK || echo GPG_LOCKED`. Locked: commit with `--no-gpg-sign` and say so; do not stall.
+- [x] **Step 5** [B]: `~/tmp/west-hold/west-hold --status`. Expect `hold=true`. Never changed here.
+- [x] **Step 6** [B]: `timedatectl show -p NTPSynchronized --value; journalctl -b 0 --no-pager -t chronyd | grep -m1 'System clock wrong'; journalctl --list-boots --no-pager | tail -3` to `$S/preflight.txt`.
+- [x] **Step 7** [B]: `sudo docker ps --format '{{.Names}} {{.Status}}' | sort | tee $S/containers.before | wc -l; systemctl --failed --no-legend | tee $S/failed.before | wc -l; systemctl --user --failed --no-legend`
+- [x] **Step 8** [B]: `timeout 12 ssh -o BatchMode=yes govan@east 'uptime; systemctl --failed --no-legend; systemctl --user --failed --no-legend'`
+- [x] **Step 9** [V]: **PHASE 0 EXIT GATE**: `$S/preflight.txt` holds Steps 1 to 8. The stack already up (someone restored it) → skip to Step 16.
 
 ## PHASE 1: THE KINGDOM COMES BACK AFTER THE HARD STOP (Steps 10-29)
 
 **Goal**: every container and host unit runs, every store says what it recovered, the backups are current, and the outage is on record. **Prerequisite**: Phase 0. **Time**: 30 minutes, then one rerun 70 minutes later. **Agent**: coordinator, sudo.
 
-- [ ] **Step 10** [B][LIVE] ~1m: the mark first (lesson of 12-11: it must reach Prometheus before its first evaluations). `cd $R && scripts/monitoring/planned-stop.sh all 15m && scripts/monitoring/planned-stop.sh --list`. Undo: it ends by itself. [DECIDE] D1.
-- [ ] **Step 11** [S][B][LIVE] ~2m: monitoring. `cd $R/monitoring && sudo docker compose up -d --no-build 2>&1 | tail -3; until curl -sf http://127.0.0.1:9093/-/ready >/dev/null; do sleep 3; done; echo ALERTMANAGER_READY`. Undo: `sudo docker compose stop -t 60`.
-- [ ] **Step 12** [B][LIVE] ~1m: `cd $R && scripts/monitoring/maintenance.sh 15m "restore after the hard stop of 2026-12-19"`
-- [ ] **Step 13** [B] ~1m: no container is recreated for a changed definition (the trap of 12-14): `cd $R && git diff --stat 72800f2a6..HEAD -- docker-compose.yml docker/ monitoring/docker-compose.yml | tail -3`. Expect nothing. Something listed → read it before Step 14 and name the containers it will recreate in the hand-off.
-- [ ] **Step 14** [S][B][LIVE] ~4m: the main stack. Pi-hole must answer first (Docker resolves through it since 12-17): `dig +short +time=2 @10.10.20.252 west | head -1`; then `cd $R && sudo docker compose up -d --no-build 2>&1 | tail -4`. Undo: `sudo docker compose stop -t 60`.
-- [ ] **Step 15** [V] ~3m: `sleep 120; sudo docker ps --format '{{.Names}} {{.Status}}' | grep -v healthy`. Expect only `unheaded-coredns` and `unheaded-vector` (no health check, on purpose); 17 containers in all.
-- [ ] **Step 16** [S][B] ~5m: what each store said about the unclean stop, to `$S/recovery.txt`: `cd $R && sudo docker compose ps --format '{{.Service}}' | sort`; then for the Postgres and ClickHouse services `sudo docker compose logs --since 20m <service> 2>&1 | grep -i -E 'recover|redo|replay|corrupt|invalid|broken|detach|PANIC|FATAL' | tail -20`; the same in `$R/monitoring` for Prometheus and VictoriaMetrics.
-- [ ] **Step 17** [V]: recovery ended clean in each (Postgres "database system is ready", no ClickHouse part detached as broken). Not so → Appendix A1. Do not delete data.
-- [ ] **Step 18** [S][B][LIVE] ~2m: host units. `sudo systemctl reset-failed; sudo systemctl start unheaded-zhen.target zhen-agentd unheaded-tyrin unheaded-wiki-server unheaded-trace-collector; sudo systemctl restart haproxy unheaded-tyrin unheaded-kev-poller` (the last three started on the boot clock or before their address existed). Undo: `systemctl stop` of the same.
-- [ ] **Step 19** [B] ~1m: `systemctl list-timers --all --no-legend 'unheaded-*' | wc -l; systemctl is-active unheaded-baseline.path`. Expect 17 and `active`.
-- [ ] **Step 20** [S][B] ~6m: the reruns. `sudo systemctl start unheaded-well-backup unheaded-zhen-backup unheaded-clickhouse-backup unheaded-well-retention unheaded-health-sweep unheaded-crypto-reconcile`; VictoriaMetrics' backup counts series at now minus 120 s, so `sleep 150; sudo systemctl start unheaded-victoria-backup`.
-- [ ] **Step 21** [V]: `systemctl --failed --no-legend; systemctl --user --failed --no-legend`. Expect nothing (ioc-audit is Step 27).
-- [ ] **Step 22** [B] ~1m: `curl -s http://127.0.0.1:9090/api/v1/targets | jq -r '.data.activeTargets | "\(map(select(.health=="up"))|length)/\(length)"'`. Expect `19/19`.
-- [ ] **Step 23** [D] ~10m: a target down → that unit's journal or container's log; restart tyrin and the host haproxy once more; a second failure is `[STUCK]` with the log lines.
-- [ ] **Step 24** [B] ~3m: east. The decoys answer over the overlay and nothing was touched while west was blind: `curl -s --max-time 5 'http://[fd00:dead:beef::2]:19150/metrics' | grep -c honeypot`; `ssh govan@east "journalctl -u 'unheaded-honeypot@*' --since 2026-12-19 --no-pager | tail -20"`; then `ssh govan@east 'sudo systemctl start unheaded-well-offsite-check; systemctl --failed --no-legend'` once Step 20's set has been copied.
-- [ ] **Step 25** [V]: the decoy counts on east are what its journal explains. A count with no journal line → STOP, this is a real page: tell Stevie at once.
-- [ ] **Step 26** [B] ~2m: `curl -s http://127.0.0.1:9093/api/v2/alerts | jq -r '.[].labels.alertname' | sort | uniq -c`. The known set: `AlertPipelineHeartbeat`, `ComplianceFindingsOverdue`, `ComplianceFindingsUntriaged`, `KeyOverAge`, `SSHClassicalOffered`; for some hours `ErrorBudgetBurn` (D1) and `UnitRestartLoop` for zhen-agentd. Anything else is named in the hand-off.
+- [x] **Step 10** [B][LIVE] ~1m: the mark first (lesson of 12-11: it must reach Prometheus before its first evaluations). `cd $R && scripts/monitoring/planned-stop.sh all 15m && scripts/monitoring/planned-stop.sh --list`. Undo: it ends by itself. [DECIDE] D1.
+- [x] **Step 11** [S][B][LIVE] ~2m: monitoring. `cd $R/monitoring && sudo docker compose up -d --no-build 2>&1 | tail -3; until curl -sf http://127.0.0.1:9093/-/ready >/dev/null; do sleep 3; done; echo ALERTMANAGER_READY`. Undo: `sudo docker compose stop -t 60`.
+- [x] **Step 12** [B][LIVE] ~1m: `cd $R && scripts/monitoring/maintenance.sh 15m "restore after the hard stop of 2026-12-19"`
+- [x] **Step 13** [B] ~1m: no container is recreated for a changed definition (the trap of 12-14): `cd $R && git diff --stat 72800f2a6..HEAD -- docker-compose.yml docker/ monitoring/docker-compose.yml | tail -3`. Expect nothing. Something listed → read it before Step 14 and name the containers it will recreate in the hand-off.
+- [x] **Step 14** [S][B][LIVE] ~4m: the main stack. Pi-hole must answer first (Docker resolves through it since 12-17): `dig +short +time=2 @10.10.20.252 west | head -1`; then `cd $R && sudo docker compose up -d --no-build 2>&1 | tail -4`. Undo: `sudo docker compose stop -t 60`. After a hard stop Postgres syncs its whole data directory on `sdb` first (about 90 s on 12-22) and compose gives up with "container unheaded-postgres is unhealthy": wait for `sudo docker inspect -f '{{.State.Health.Status}}' unheaded-postgres` to read `healthy`, then the same `up -d` again.
+- [x] **Step 15** [V] ~3m: `sleep 120; sudo docker ps --format '{{.Names}} {{.Status}}' | grep -v healthy`. Expect only `unheaded-coredns` and `unheaded-vector` (no health check, on purpose); 17 containers in all.
+- [x] **Step 16** [S][B] ~5m: what each store said about the unclean stop, to `$S/recovery.txt`: `cd $R && sudo docker compose ps --format '{{.Service}}' | sort`; then for the Postgres and ClickHouse services `sudo docker compose logs --since 20m <service> 2>&1 | grep -i -E 'recover|redo|replay|corrupt|invalid|broken|detach|PANIC|FATAL' | tail -20`; the same in `$R/monitoring` for Prometheus and VictoriaMetrics. On 12-22 `docker logs unheaded-postgres` read forward showed nothing after 12-18 while `--tail` showed the day's lines; the proof used instead was a full `pg_dump` of every database (the Well backup of Step 20).
+- [x] **Step 17** [V]: recovery ended clean in each (Postgres "database system is ready", no ClickHouse part detached as broken). Not so → Appendix A1. Do not delete data.
+- [x] **Step 18** [S][B][LIVE] ~2m: host units. `sudo systemctl reset-failed; sudo systemctl start unheaded-zhen.target zhen-agentd unheaded-tyrin unheaded-wiki-server unheaded-trace-collector; sudo systemctl restart haproxy unheaded-tyrin unheaded-kev-poller` (the last three started on the boot clock or before their address existed). Undo: `systemctl stop` of the same.
+- [x] **Step 19** [B] ~1m: `systemctl list-timers --all --no-legend 'unheaded-*' | wc -l; systemctl is-active unheaded-baseline.path`. Expect 17 and `active`.
+- [x] **Step 20** [S][B] ~6m: the reruns. `sudo systemctl start unheaded-well-backup unheaded-clickhouse-backup unheaded-well-retention unheaded-health-sweep unheaded-crypto-reconcile`, and only when the Well's backup has ended `sudo systemctl start unheaded-zhen-backup` (beside it, it fails with "too many connections for role well_backup"); VictoriaMetrics' backup counts series at now minus 120 s, so `sleep 150; sudo systemctl start unheaded-victoria-backup`.
+- [x] **Step 21** [V]: `systemctl --failed --no-legend; systemctl --user --failed --no-legend`. Expect nothing (ioc-audit is Step 27).
+- [x] **Step 22** [B] ~1m: `curl -s http://127.0.0.1:9090/api/v1/targets | jq -r '.data.activeTargets | "\(map(select(.health=="up"))|length)/\(length)"'`. Expect `19/19`.
+- [x] **Step 23** [D] ~10m: a target down → that unit's journal or container's log; restart tyrin and the host haproxy once more; a second failure is `[STUCK]` with the log lines.
+- [x] **Step 24** [B] ~3m: east. The decoys answer over the overlay and nothing was touched while west was blind: `curl -s --max-time 5 'http://[fd00:dead:beef::2]:19150/metrics' | grep -c honeypot`; `ssh govan@east "journalctl -u 'unheaded-honeypot@*' --since 2026-12-19 --no-pager | tail -20"`; then `ssh govan@east 'sudo systemctl start unheaded-well-offsite-check; systemctl --failed --no-legend'` once Step 20's set has been copied.
+- [x] **Step 25** [V]: the decoy counts on east are what its journal explains. A count with no journal line → STOP, this is a real page: tell Stevie at once.
+- [x] **Step 26** [B] ~2m: `curl -s http://127.0.0.1:9093/api/v2/alerts | jq -r '.[].labels.alertname' | sort | uniq -c`. The known set: `AlertPipelineHeartbeat`, `ComplianceFindingsOverdue`, `ComplianceFindingsUntriaged`, `KeyOverAge`, `SSHClassicalOffered`; for some hours `ErrorBudgetBurn` (D1) and `UnitRestartLoop` for zhen-agentd. Anything else is named in the hand-off.
 - [ ] **Step 27** [S][B] ~1m, 70 minutes after Step 14: `sudo systemctl start unheaded-ioc-audit; systemctl is-failed unheaded-ioc-audit`
 - [ ] **Step 28** [W] ~10m: `$S/outage.txt`: F2 to F4 with their journal lines; down from 2026-12-19T18:09Z to the minute of Step 15; the newest set of each store before and after (`sudo find /srv/backups -maxdepth 3 -name LATEST -exec sh -c 'echo "$1: $(cat "$1")"' _ {} \;`); what recovery said (Step 16); that the git mirror to east ran before the stop (`ssh govan@east` and the mirror's newest ref date).
 - [ ] **Step 29** [V]: **PHASE 1 EXIT GATE**: Steps 15, 17, 21, 22, 25 hold and `$S/outage.txt` is written.
@@ -175,16 +175,18 @@ T=/home/govan/.local/state/unheaded/tools
 
 **Goal**: the AES-128 allowance ended without a refused link; every other date is listed with its owner. **Prerequisite**: Phase 1. **Time**: 40 minutes.
 
-- [ ] **Step 30** [S][R] ~2m: `sudo grep -n 'until' /etc/unheaded/crypto-policy.yaml /etc/unheaded/crypto-policy.logstore-writer.yaml; ssh govan@east 'sudo grep -n until /etc/unheaded/crypto-policy*.yaml'` to `$S/dated.txt`. No value but the dates is printed.
-- [ ] **Step 31** [R] ~5m: where the date is applied: `cd $R && grep -n -i 'until' pkg/cryptopolicy/*.go | grep -v _test | head -20`. At load only, or at each handshake? East's programs have run since before 12-22; write which it is.
-- [ ] **Step 32** [B] ~2m: a restarted service counts the entry as expired in its start-up line: `sudo journalctl -b 0 -u unheaded-tyrin --no-pager | grep -i -m3 -E 'expired|crypto policy'`
-- [ ] **Step 33** [B] ~16m: after 15 minutes of running, `. $T/q.sh; q 'increase(unheaded_tls_refused_total[15m]) > 0'; q 'increase(unheaded_tls_handshakes_total[15m]) > 0' | grep -c AES_128`
-- [ ] **Step 34** [V]: no refusal that names a suite; no AES-128 handshake on a strict link, west or east. One found → name both ends, do NOT extend the date (an exception's date is Stevie's), write it first in the hand-off, skip Steps 35 and 36.
-- [ ] **Step 35** [S][B][LIVE] ~3m: [DECIDE] D2. `sudo cp -p /etc/unheaded/crypto-policy.yaml /var/backups/crypto-policy.yaml.before-2026-12-22 && sudo sed -i '/TLS_AES_128_GCM_SHA256, link: strict, until: 2026-12-22/d' /etc/unheaded/crypto-policy.yaml && sudo grep -c AES_128 /etc/unheaded/crypto-policy.yaml`. Expect 0. The same on east if Step 30 found the line there. Undo: copy the backup back.
-- [ ] **Step 36** [V] ~3m: the file still loads: with the loader's own check if a command has one (`grep -rn 'cryptopolicy\.Load' cmd/ | head -3`), else `sudo python3 -I -c 'import yaml; print(len(yaml.safe_load(open("/etc/unheaded/crypto-policy.yaml"))["exceptions"]))'`. Expect 2. No restart is made for it.
-- [ ] **Step 37** [B] ~2m: the calendar's gates: `cd $R && MAX_AGE_DAYS=7 scripts/check-timeline-freshness.sh --check; echo timeline=$?; scripts/check-tool-freshness.sh > $S/tool-freshness.txt 2>&1; echo tools=$?`. A red one is Step 77 or 78.
-- [ ] **Step 38** [B] ~2m: the acceptances: `cd $R && grep -c 'until: 2026-12-\(29\|30\)' compliance/findings/register.yaml; grep 'until: 2026-12-\(29\|30\)' compliance/findings/register.yaml | sed 's/.*reason: "\([^"]*\)".*until: \([0-9-]*\).*/\2 | \1/' | sort | uniq -c` to `$S/acceptances.txt`.
-- [ ] **Step 39** [B] ~2m: certificates inside 45 days: `. $T/q.sh; q '(min by (job) (unheaded_tls_cert_not_after_seconds) - time()) < 86400*45'`. Expect nothing.
+Read on 12-22: an exception is over from the day after its date, in UTC (`Date.Over`), and is asked at each handshake (`Policy.Exception(what, link, now)`), so a running program needs no restart. The allowance is live through 12-22; Steps 35 and 36 run on or after 12-23. The line is in three files: west's `crypto-policy.yaml` and `crypto-policy.logstore-writer.yaml`, east's `crypto-policy.yaml`. On 12-22 no program on west or east had ever negotiated AES-128 since its start (every handshake `TLS_AES_256_GCM_SHA384`), and nothing was refused.
+
+- [x] **Step 30** [S][R] ~2m: `sudo grep -n 'until' /etc/unheaded/crypto-policy.yaml /etc/unheaded/crypto-policy.logstore-writer.yaml; ssh govan@east 'sudo grep -n until /etc/unheaded/crypto-policy*.yaml'` to `$S/dated.txt`. No value but the dates is printed.
+- [x] **Step 31** [R] ~5m: where the date is applied: `cd $R && grep -n -i 'until' pkg/cryptopolicy/*.go | grep -v _test | head -20`. At load only, or at each handshake? East's programs have run since before 12-22; write which it is.
+- [x] **Step 32** [B] ~2m: a restarted service counts the entry as expired in its start-up line: `sudo journalctl -b 0 -u unheaded-tyrin --no-pager | grep -i -m3 -E 'expired|crypto policy'`
+- [x] **Step 33** [B] ~16m: after 15 minutes of running, `. $T/q.sh; q 'increase(unheaded_tls_refused_total[15m]) > 0'; q 'increase(unheaded_tls_handshakes_total[15m]) > 0' | grep -c AES_128`
+- [x] **Step 34** [V]: no refusal that names a suite; no AES-128 handshake on a strict link, west or east. One found → name both ends, do NOT extend the date (an exception's date is Stevie's), write it first in the hand-off, skip Steps 35 and 36.
+- [ ] **Step 35** [S][B][LIVE] ~3m: [DECIDE] D2. on or after 2026-12-23, for each of west's two files (`F=crypto-policy.yaml`, then `F=crypto-policy.logstore-writer.yaml`): `sudo cp -p /etc/unheaded/$F /var/backups/$F.before-2026-12-23 && sudo sed -i '/TLS_AES_128_GCM_SHA256, link: strict, until: 2026-12-22/d' /etc/unheaded/$F && sudo grep -c AES_128 /etc/unheaded/$F`. Expect 0. The same for east's one file. Undo: copy the backup back.
+- [ ] **Step 36** [V] ~3m: the file still loads: with the loader's own check if a command has one (`grep -rn 'cryptopolicy\.Load' cmd/ | head -3`), else `sudo python3 -I -c 'import yaml; print(len(yaml.safe_load(open("/etc/unheaded/crypto-policy.yaml"))["exceptions"]))'`. Expect 2 (3 for the logstore-writer file, which keeps Vector's). No restart is made for it.
+- [x] **Step 37** [B] ~2m: the calendar's gates: `cd $R && MAX_AGE_DAYS=7 scripts/check-timeline-freshness.sh --check; echo timeline=$?; scripts/check-tool-freshness.sh > $S/tool-freshness.txt 2>&1; echo tools=$?`. A red one is Step 77 or 78.
+- [x] **Step 38** [B] ~2m: the acceptances: `cd $R && grep -c 'until: 2026-12-\(29\|30\)' compliance/findings/register.yaml; grep 'until: 2026-12-\(29\|30\)' compliance/findings/register.yaml | sed 's/.*reason: "\([^"]*\)".*until: \([0-9-]*\).*/\2 | \1/' | sort | uniq -c` to `$S/acceptances.txt`.
+- [x] **Step 39** [B] ~2m: certificates inside 45 days: `. $T/q.sh; q '(min by (job) (unheaded_tls_cert_not_after_seconds) - time()) < 86400*45'`. Expect nothing.
 - [ ] **Step 40** [W] ~5m: this file's "Dated" table corrected to what Steps 30 to 39 found.
 - [ ] **Step 41** [V]: **PHASE 2 EXIT GATE**: `$S/dated.txt` and `$S/acceptances.txt` written; Step 34 holds or is first in the hand-off.
 
@@ -249,7 +251,7 @@ T=/home/govan/.local/state/unheaded/tools
 
 - [ ] **Step 76** [B] ~1m: `cat $S/tool-freshness.txt | tail -15`
 - [ ] **Step 77** [W][C] ~15m: timeline: one entry, 2026-12-19 to today (the hard stop, the restore, this plan), with its JSON and YAML mirrors as the last entry was made (`git show --stat fe6c202af`).
-- [ ] **Step 78** [W][C] ~30m: each tool past its cooldown: the pin and its sha256 from the project's own release; rerun the gates that use it. A tool inside its cooldown waits.
+- [ ] **Step 78** [W][C] ~30m: each tool past its cooldown: the pin and its sha256 from the project's own release; rerun the gates that use it. A tool inside its cooldown waits. On 12-22: oxlint 1.98.0 and pyyaml 6.0.5. Also new that day, red on a clean tree: `check-python-audit` names `transformers` CVE-2026-145808 (`raft/requirements.txt` pins 5.17.0): bump to the fixed version and relock, or a line in `docs/policy/python-audit-accepted.txt` with a finding, which is Stevie's.
 
 ### Verify, review, merge
 
@@ -271,7 +273,7 @@ T=/home/govan/.local/state/unheaded/tools
 - [ ] **Step 89** [W] ~25m: `$S/triage.md`: one row a finding: id, what, since when, the evidence today, my proposal (fix, accept until a date with a reason, or close with the evidence that passes).
 - [ ] **Step 90** [W] ~10m: the same file, second table: Step 38's acceptances by reason and date, with a proposal for each group.
 - [ ] **Step 91** [DECIDE]: D8. Without his word the register stays; on 12-29 and 12-30 the acceptances lapse and the counts rise, which is what the register is for.
-- [ ] **Step 92** [W]: with his word (Q2): the register edit on a branch, then the whole suite (lesson of 12-11: Go tests outside `compliance/` read the register), a merge under ruling 3.
+- [x] **Step 92** [W]: with his word (Q2): the register edit on a branch, then the whole suite (lesson of 12-11: Go tests outside `compliance/` read the register), a merge under ruling 3. Done 2026-12-22: 60 acceptances, `accepted_on` 2026-12-22, `until` 2027-03-22; suite 250 ok, 0 FAIL, `ci-local` at the 12-19 baseline; merged `6cba03709` (its tree is the verified one). **Not done, and a live write to the Well:** the page and `unheaded_compliance_findings_*` read the register from the Well, so the new dates count only after `compliance-evidence well sync` (`-dry-run` first), before 12-29.
 - [ ] **Step 93** [V]: **PHASE 6 EXIT GATE**: `$S/triage.md` written; the register's `git diff` is empty unless Step 92 ran.
 
 ## PHASE 7: WHAT AN AGENT MAY READY BEFORE HE SITS DOWN (Steps 94-102)
@@ -322,7 +324,7 @@ Each sitting opens with a planned-stop mark and a maintenance silence when it ch
 - [ ] **Step 110** [B] after the push: the branches hold nothing develop lacks: `for b in fix/old-lows fix/crypto-rules-scrape-gap; do git log --oneline --cherry-pick --right-only develop...$b | wc -l; done`. Expect 0 and 0. Then `git worktree remove ~/tmp/wt/start-time; git worktree remove ~/tmp/wt/old-lows; git worktree remove ~/tmp/wt/crypto-gap; git branch -D fix/old-lows fix/crypto-rules-scrape-gap; git update-ref -d refs/backup/develop-before-resign`. `~/tmp/wt/cnsa-prereview` stays: it is `$C`.
 - [ ] **Step 111** [STEVIE]: the pages, each the last open step of its plan: `/logs` (S-LOG-VIEWER Step 76), the four latency panels (S-LATENCY-OPS Step 69), `/verdicts` (S-VERDICTS-TABLE Step 64), Flows with its names (S-FLOW-NAMES Step 87) and how it feels now (ADR-161's note of 12-18). Login: `~/tmp/dashboard-login.txt`.
 - [ ] **Step 112** [DOC-UPDATE]: his word on each page into that plan's box and Status line.
-- [ ] **Step 113** [B]: the clock, read only: `timedatectl show -p LocalRTC -p NTPSynchronized; sudo hwclock --show --utc; grep -n rtcsync /etc/chrony/chrony.conf /etc/chrony/conf.d/* 2>/dev/null`. Then Q3: on his yes, `sudo hwclock --systohc --utc`, and the next boot shows whether it held. If the firmware puts local time back at every power loss, the firmware setting is his.
+- [x] **Step 113** [B]: the clock, read only: `timedatectl show -p LocalRTC -p NTPSynchronized; sudo hwclock --show --utc; grep -n rtcsync /etc/chrony/chrony.conf /etc/chrony/conf.d/* 2>/dev/null`. Read 2026-12-22 05:10Z: `LocalRTC=no`, `rtcsync` on, RTC equal to UTC to the second. Linux keeps it right; it comes back six hours behind only across a power-off. [STEVIE]: the firmware's clock setting, or whatever else runs on the machine while the Kingdom's system is down.
 - [ ] **Step 114** [STEVIE]: round 1 of the asks (Q1 to Q4), then the others as he has time; each answer goes into this file's table and the plan or ADR it belongs to.
 - [ ] **Step 115** [V]: **SITTING 0 GATE**: origin/develop equals develop; four boxes ticked or their findings written as cards.
 
@@ -454,7 +456,7 @@ A fresh agent, with no part in the code. Give it the commit range, not a conclus
 systemd-run --user --scope --quiet -p MemoryHigh=6G -p MemoryMax=7G -p MemorySwapMax=1G -p CPUWeight=20 -p IOWeight=20 env V_DIR=$S ~/.local/state/unheaded/run-verify.sh $C $TAG; tail -30 $S/$TAG.out
 ```
 
-**Allowed reds (the baseline of 2026-12-19):** gosec 27; `pkg/cartridge` as root; the meta-gate's `check-sbom-trend`. Suite: 250 ok, 0 FAIL. A `FAIL` that passes alone three times with `-count=3` is a flake: name it and go on. `-count=N` reuses the metrics registry, so do not judge `pkg/httputil` by it.
+**Allowed reds (the baseline of 2026-12-19):** gosec 27; `pkg/cartridge` as root; the meta-gate's `check-sbom-trend`. Since 2026-12-22 the meta-gate also reports `check-python-audit` and `check-tool-freshness` as failing on a clean tree until Step 78 is done (it then says "3 gate(s) did not bite"). Suite: 250 ok, 0 FAIL. A `FAIL` that passes alone three times with `-count=3` is a flake: name it and go on. `-count=N` reuses the metrics registry, so do not judge `pkg/httputil` by it.
 
 **PromQL:** `. $T/q.sh; q '<query>'`. `check-prometheus-rules.sh` takes 8 minutes.
 
