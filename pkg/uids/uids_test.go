@@ -173,6 +173,9 @@ var hostOnly = map[string]string{
 	// seed, 0400, /var/lib/unheaded-compliance-seal) on west and reseals the
 	// baseline snapshot by hand (S-EVIDENCE-RUNS DE3, Stevie 2026-11-13).
 	"compliance-seal": "unheaded-compliance-seal",
+	// hop-ebpf in observe mode: deploy/systemd/unheaded-hop.service (ADR-125,
+	// Stevie 2026-12-22). The account owns the pins of its own maps.
+	"hop": "unheaded-hop",
 }
 
 // composeOnly lists services that exist only in compose files (or as the

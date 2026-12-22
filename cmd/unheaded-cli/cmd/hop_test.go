@@ -452,3 +452,107 @@ func TestHopRulesApply_PruneChecksFlowZeroInTheFileAlone(t *testing.T) {
 		t.Errorf("a refusal made %d writes and %d deletes", writes, deletes)
 	}
 }
+
+// readOnlyPins swaps the status opener for one that serves the given maps
+// and records every path asked for.
+func readOnlyPins(t *testing.T, held map[string]*fakePin) *[]string {
+	t.Helper()
+	var asked []string
+	old := openHopMapReadOnly
+	openHopMapReadOnly = func(path string) (hopMap, error) {
+		asked = append(asked, path)
+		p, ok := held[path]
+		if !ok {
+			return nil, fmt.Errorf("open %s: %w", path, os.ErrNotExist)
+		}
+		return p, nil
+	}
+	t.Cleanup(func() { openHopMapReadOnly = old })
+	return &asked
+}
+
+func le(key uint32, value uint64) (string, []byte) {
+	return string(binary.LittleEndian.AppendUint32(nil, key)), binary.LittleEndian.AppendUint64(nil, value)
+}
+
+func pinHolding(path string, entries ...[2]uint64) *fakePin {
+	p := &fakePin{path: path, entries: map[string][]byte{}}
+	for _, e := range entries {
+		k, v := le(uint32(e[0]), e[1]) // #nosec G115 -- test keys are small
+		p.entries[k] = v
+	}
+	return p
+}
+
+// `hop status` is how the counters are read: STATS 15 to 18 by name, and the
+// mode beside them. It opens the two maps it reads and writes to neither.
+func TestHopStatus_PrintsModeAndCounters(t *testing.T) {
+	writers := fakePins(t)
+	held := map[string]*fakePin{
+		"/pins/CONFIG": pinHolding("/pins/CONFIG", [2]uint64{4, 1}, [2]uint64{0, 9}),
+		"/pins/STATS":  pinHolding("/pins/STATS", [2]uint64{0, 41}, [2]uint64{3, 2}, [2]uint64{15, 2}, [2]uint64{16, 1}),
+	}
+	asked := readOnlyPins(t, held)
+	ctx := testContext(DefaultConfig())
+	if err := run(t, ctx, NewHopCommand(), "status", "--pin-dir", "/pins"); err != nil {
+		t.Fatal(err)
+	}
+	out := testBuf.String()
+	for _, want := range []string{
+		"check mode: observe\n",
+		"hop id: 9\n",
+		"hop limit: none\n",
+		"packets_total 41\n",
+		"monad_found 2\n",
+		"checks_run 2\n",
+		"checks_failed 1\n",
+		"checks_enforced 0\n",
+		"checks_enforce_refused 0\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if len(*asked) != 2 {
+		t.Errorf("opened %v, want CONFIG and STATS once each", *asked)
+	}
+	for path, p := range held {
+		if len(p.writes) != 0 || len(p.deleted) != 0 {
+			t.Errorf("status wrote to %s", path)
+		}
+		if p.closed != 1 {
+			t.Errorf("%s closed %d times", path, p.closed)
+		}
+	}
+	if len(writers) != 0 {
+		t.Errorf("status went through the writers' opener: %v", writers)
+	}
+}
+
+// A hop limit is the one thing in the default object that drops whatever the
+// mode says, so status says when one is set.
+func TestHopStatus_SaysWhenAHopLimitIsSet(t *testing.T) {
+	readOnlyPins(t, map[string]*fakePin{
+		"/pins/CONFIG": pinHolding("/pins/CONFIG", [2]uint64{3, 8}),
+		"/pins/STATS":  pinHolding("/pins/STATS"),
+	})
+	ctx := testContext(DefaultConfig())
+	if err := run(t, ctx, NewHopCommand(), "status", "--pin-dir", "/pins"); err != nil {
+		t.Fatal(err)
+	}
+	out := testBuf.String()
+	if !strings.Contains(out, "check mode: off\n") || !strings.Contains(out, "hop limit: 8 (a packet at or over it is dropped in every mode)\n") {
+		t.Errorf("output:\n%s", out)
+	}
+}
+
+func TestHopStatus_NoPinsIsAnErrorNamingThePin(t *testing.T) {
+	readOnlyPins(t, map[string]*fakePin{})
+	err := run(t, testContext(DefaultConfig()), NewHopCommand(), "status", "--pin-dir", "/pins")
+	if err == nil || !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "/pins/CONFIG") {
+		t.Fatalf("err = %v, want not-exist naming /pins/CONFIG", err)
+	}
+	if err := run(t, testContext(DefaultConfig()), NewHopCommand(), "status", "extra"); err == nil {
+		t.Error("an operand was accepted")
+	}
+}

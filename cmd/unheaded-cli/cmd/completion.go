@@ -92,7 +92,7 @@ _unheaded_completions() {
     local secret_commands="get set delete list rotate generate"
     local apikey_commands="create list revoke"
     local session_commands="list revoke revoke-all"
-    local hop_commands="rules mode"
+    local hop_commands="rules mode status"
     local network_commands="policy route inspect"
     local policy_commands="list create delete apply"
     local route_commands="list add delete"
@@ -248,6 +248,7 @@ _unheaded() {
     hop_commands=(
         "rules:Write hop check rules to hop-ebpf's maps"
         "mode:Set hop-ebpf's check mode: off or observe (enforce is refused here and by the packaged object)"
+        "status:Print hop-ebpf's check mode and counters (reads only)"
     )
 
     _arguments -C \
@@ -343,6 +344,7 @@ complete -c unheaded -f -n "__fish_use_subcommand" -a "observe" -d "Manage obser
 complete -c unheaded -f -n "__fish_use_subcommand" -a "token" -d "Print a 5-minute service token for one service (for curl)"
 complete -c unheaded -f -n "__fish_use_subcommand" -a "hop" -d "Manage hop-ebpf's checks"
 complete -c unheaded -f -n "__fish_seen_subcommand_from hop" -a "rules" -d "Write hop check rules to hop-ebpf's maps"
+complete -c unheaded -f -n "__fish_seen_subcommand_from hop" -a "status" -d "Print hop-ebpf's check mode and counters (reads only)"
 complete -c unheaded -f -n "__fish_seen_subcommand_from hop" -a "mode" -d "Set hop-ebpf's check mode: off or observe (enforce is refused here and by the packaged object)"
 
 # Container subcommands

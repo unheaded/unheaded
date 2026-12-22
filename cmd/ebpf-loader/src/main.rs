@@ -160,6 +160,11 @@ fn main() -> Result<()> {
         let _ = tx.send(());
     })
     .context("Failed to set the signal handler")?;
+
+    // Everything is attached and pinned, and a stop signal now runs the
+    // cleanup: a unit of Type=notify goes on to its ExecStartPost from here.
+    notify_ready();
+
     let _ = rx.recv();
 
     info!("Detaching all programs...");
@@ -173,6 +178,39 @@ fn main() -> Result<()> {
     info!("Done.");
 
     Ok(())
+}
+
+/// Say READY=1 on systemd's notify socket (sd_notify(3)), if there is one.
+/// A unit of Type=notify then starts what comes after the load (the mode
+/// writer, a ring reader) only once the pins exist. Without NOTIFY_SOCKET
+/// this does nothing; a socket that cannot be reached is logged and the
+/// loader goes on, because the programs are already attached.
+fn notify_ready() {
+    use std::os::linux::net::SocketAddrExt;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::net::{SocketAddr, UnixDatagram};
+
+    let Some(target) = std::env::var_os("NOTIFY_SOCKET") else {
+        return;
+    };
+    let bytes = target.as_bytes();
+    // "@name" is a socket in the abstract namespace, anything else a path.
+    let addr = match bytes.first() {
+        Some(b'@') => SocketAddr::from_abstract_name(&bytes[1..]),
+        _ => SocketAddr::from_pathname(&target),
+    };
+    let sent = addr.and_then(|addr| {
+        let sock = UnixDatagram::unbound()?;
+        sock.send_to_addr(b"READY=1", &addr)
+    });
+    match sent {
+        Ok(_) => info!("Told the service manager the load is complete (READY=1)"),
+        Err(e) => warn!(
+            "NOTIFY_SOCKET {} could not be told READY=1: {}",
+            target.to_string_lossy(),
+            e
+        ),
+    }
 }
 
 /// Map program name to ELF filename (most match 1:1 except monad-cpu → monad-cpu-ebpf).

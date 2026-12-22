@@ -1827,3 +1827,21 @@ sources:
     canary: http-get
     owner: developer
     status: "blocked:FND-001"
+  - id: unit/unheaded-hop
+    host: west
+    kind: journal-unit
+    match: unheaded-hop.service
+    retention: operational
+    max_silence: n/a
+    canary: "none: excluded"
+    owner: architect
+    status: "excluded:unit file only; not installed on any host (ADR-125 observe mode, built 2026-12-22; the root steps are the attended session's). Once it runs it logs at start, reload and stop only, so no silence bound fits"
+  - id: unit/unheaded-lab-netns
+    host: west
+    kind: journal-unit
+    match: unheaded-lab-netns@.service
+    retention: operational
+    max_silence: n/a
+    canary: "none: excluded"
+    owner: architect
+    status: "excluded:unit file only; not installed on any host. A oneshot that makes a lab namespace: one line per start and stop, so no silence bound fits"

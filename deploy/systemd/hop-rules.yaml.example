@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# /etc/unheaded/hop-rules.yaml (0644 root:root): the checks unheaded-hop.service
+# runs (pkg/hoprules gives the format; wiki/eBPF-Programs.md, "unheaded hop").
+# A ring with no validator runs no check, so with an empty file checks_run
+# never moves.
+#
+# This one is the lab's: hop 0 is a hop whose CONFIG key 0 was never set, and
+# namespace 0 is the deploy ring of the frames `steel-echo monad-send` writes
+# (Shield, which stamps ring 1, is loaded nowhere). A frame passes: version 1,
+# and a CRC, which a CUSTOM packet lacks. To see a failed check counted and
+# not dropped, set both versions to 2 and reload the unit.
+validators:
+  - hop: 0
+    namespace: 0
+    version_min: 1
+    version_max: 1
+    require_crc: true

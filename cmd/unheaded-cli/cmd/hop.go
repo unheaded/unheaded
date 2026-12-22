@@ -34,18 +34,34 @@ var openHopMap = func(path string) (hopMap, error) {
 	return ebpf.OpenPinnedMapNamed(path, filepath.Base(path))
 }
 
+// openHopMapReadOnly opens one pinned map for `hop status`, which only reads.
+// It does not hold the pin to an owner: a unit that loads hop-ebpf as its own
+// account owns the pins, and for root reading the counters they are then
+// neither root's nor the caller's. A reader of a wrong pin shows wrong
+// numbers and changes nothing; every writer goes through openHopMap. Tests
+// replace it.
+var openHopMapReadOnly = func(path string) (hopMap, error) {
+	return ebpf.OpenPinnedMap(path)
+}
+
 // pinnedWriter is a hoprules.MapWriter and MapReader over the pins in dir. A
-// map is opened the first time it is used; Close releases them all.
+// map is opened the first time it is used; Close releases them all. opener is
+// openHopMap unless set.
 type pinnedWriter struct {
-	dir  string
-	maps map[string]hopMap
+	dir    string
+	maps   map[string]hopMap
+	opener func(path string) (hopMap, error)
 }
 
 func (w *pinnedWriter) open(mapName string) (hopMap, error) {
 	if m, ok := w.maps[mapName]; ok {
 		return m, nil
 	}
-	m, err := openHopMap(filepath.Join(w.dir, mapName))
+	opener := w.opener
+	if opener == nil {
+		opener = openHopMap
+	}
+	m, err := opener(filepath.Join(w.dir, mapName))
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +137,55 @@ func NewHopCommand() *Command {
 	}
 	cmd.AddCommand(rules)
 	cmd.AddCommand(newHopModeCommand())
+	cmd.AddCommand(newHopStatusCommand())
 	return cmd
+}
+
+// newHopStatusCommand creates `hop status`: the check mode, the hop id, the
+// hop limit and every STATS counter by name, read from the pins. It is the
+// reader of checks_run, checks_failed, checks_enforced and
+// checks_enforce_refused (STATS 15 to 18, ADR-125), which nothing exports.
+// It writes nothing.
+func newHopStatusCommand() *Command {
+	var pinDir string
+	flags := flag.NewFlagSet("status", flag.ContinueOnError)
+	flags.StringVar(&pinDir, "pin-dir", defaultHopPinDir, "Directory holding hop-ebpf's pinned maps")
+
+	return &Command{
+		Name:  "status",
+		Short: "Print hop-ebpf's check mode and counters (reads only)",
+		Usage: "unheaded hop status [--pin-dir <dir>]",
+		Flags: flags,
+		RunFunc: func(ctx *Context, args []string) error {
+			if len(args) > 0 {
+				return &UsageError{fmt.Sprintf("unexpected argument %q\nTry 'unheaded hop status --help' for more information.", args[0])}
+			}
+			r := &pinnedWriter{dir: pinDir, maps: make(map[string]hopMap), opener: openHopMapReadOnly}
+			defer r.Close()
+			st, err := hoprules.ReadStatus(r)
+			if err != nil {
+				return err
+			}
+			limit := "none"
+			if st.MaxHops != 0 {
+				limit = fmt.Sprintf("%d (a packet at or over it is dropped in every mode)", st.MaxHops)
+			}
+			lines := []string{
+				"check mode: " + st.Mode.String(),
+				fmt.Sprintf("hop id: %d", st.HopID),
+				"hop limit: " + limit,
+			}
+			for _, c := range st.Counters {
+				lines = append(lines, fmt.Sprintf("%s %d", c.Name, c.Value))
+			}
+			for _, l := range lines {
+				if err := ctx.Output.WriteStringln(l); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}
 }
 
 // newHopModeCommand creates `hop mode`, the one writer of CONFIG key 4 in the

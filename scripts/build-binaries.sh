@@ -52,6 +52,7 @@ zhen-ui-front       ./cmd/zhen-ui-front
 wiki-server         ./cmd/wiki-server
 tyrin               ./cmd/tyrin
 osv-poller          ./cmd/osv-poller
+unheaded-cli        ./cmd/unheaded-cli
 "
 # Run by a unit but not built here: an upstream release binary.
 THIRD_PARTY="node_exporter vor"
@@ -60,6 +61,7 @@ THIRD_PARTY="node_exporter vor"
 # binary            crate
 CARGO="
 upc-bootctl         cmd/upc-bootctl
+ebpf-loader         cmd/ebpf-loader
 "
 
 pkg_of() { awk -v n="$1" 'NF == 2 && $1 == n { print $2 }' <<<"$MAP"; }
