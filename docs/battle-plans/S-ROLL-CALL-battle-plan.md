@@ -5,7 +5,7 @@ Copyright (c) 2026 Stevie Bellis.
 # S-ROLL-CALL BATTLE PLAN: 20 Phases, 168 Steps
 
 **Date**: 2026-12-22
-**Status**: forged 2026-12-22. Phases 0 and 1 run the same day on Stevie's word ("Restore only"): the Kingdom is up. Phase 2 run as far as the calendar allows (Steps 35 and 36 wait for 12-23). Q1, Q2 and Q3 answered. The rest is not started.
+**Status**: forged 2026-12-22. Phases 0 and 1 run the same day on Stevie's word ("Restore only"): the Kingdom is up. Phase 2 run as far as the calendar allows (Steps 35 and 36 wait for 12-23). Q1, Q2 and Q3 answered. Lane U started that night on his word ("/loop on pending battle plans - going to bed, churn unattended applying your recommendations to any potential prompts"): Phases 3, 5 and 6 are done and merged (`ac1210125`), Phase 4 handed to him by its own rule, Phase 7 in part. See "What the night of 2026-12-22 did" at the end.
 **Sprint**: S-ROLL-CALL. Every open item in `~/tmp/next.md`, the git history since 2026-12-10 and the session memory, called once by name and put in one order. Stevie, 2026-12-22: "review next.md, git history, your memory - roll into battle plan". That word lifts ADR-112's freeze for this plan only; a new idea found while executing becomes a parked `Proposed` ADR, never scope.
 **Prerequisite**: develop `1f5406903` or later, clean but for `?? demos/doom/`; west's hold on.
 **Target**:
@@ -86,7 +86,7 @@ Four at a time, each with a recommendation. None blocks Lane U.
 | 1 | Q1 | What happened to west on 2026-12-19 18:09Z: a power cut, or his hand? | **Answered 2026-12-22: his hand.** No power risk to plan the week around |
 | 1 | Q2 | The acceptances that end 12-29 and 12-30: renew with the same reasons, fix, or let them lapse? | **Answered 2026-12-22: renew.** He was offered 2027-03-31; the register allows 90 days (`maxAcceptance`), so all 60 run from 2026-12-22 to 2027-03-22. Branch `chore/renew-acceptances` |
 | 1 | Q3 | The RTC: may `sudo hwclock --systohc --utc` be run once NTP is in sync (Step 113 reads it first)? | **Answered 2026-12-22: read first.** Read: `LocalRTC=no`, chrony has `rtcsync`, and the RTC is right in UTC while west runs. So the command would change nothing: something outside Linux puts local time into the RTC while west is off or as it starts (the firmware, or another system on the machine). His to look at |
-| 1 | Q4 | Roll the start-time fix to the six other binaries whose units set `ProcSubset=pid` (honeypot, syslog-relay, osv-poller, watch-sample, zhen-ui-front, tyrin-enrich), and with it the canary counter at 0 (tripwire review G1)? | yes, one batch a host, each with its rollback copy, east's binaries first tried under the unit's restrictions |
+| 1 | Q4 | Roll the start-time fix to the six other binaries whose units set `ProcSubset=pid` (honeypot, syslog-relay, osv-poller, watch-sample, zhen-ui-front, tyrin-enrich), and with it the canary counter at 0 (tripwire review G1)? | **Taken on the recommendation, west only (2026-12-22 night):** tyrin, wiki-server, syslog-relay, osv-poller and zhen-ui-front run develop `ac1210125` (rollback `/var/backups/roll-call-2026-12/`). East's honeypot and watch-sample were NOT rolled: the tripwire rules read the decoys' own `counting_since` gauge, not the process start time, so the gain is a digest line at most, against touching decoys in alert mode with nobody awake. With east's next rollout, or on his word |
 | 2 | Q5 | The 12-17 "later" list: (1) the "Add a security key" window says the steps, where the code comes from and which keys are enrolled; (4) Pi-hole's stale local records go; (6) `DISCOVERY_ADDR` on the eight host units that announce `west` | all three, (1) before the drill |
 | 2 | Q6 | `deploy/docker/daemon.json` (adopters' default) against west's Pi-hole-first file | a DNS setting of `install-prerequisites.sh`; the shipped default unchanged |
 | 2 | Q7 | Does east ship its logs to west (prepared in `wiki/Log-Aggregation.md`, never installed)? | yes, after S-LOG-WEEK-2 closes, so the week measures one host |
@@ -194,25 +194,25 @@ Read on 12-22: an exception is over from the day after its date, in UTC (`Date.O
 
 **Goal**: `6eea4c96d`, `04eea799c` and `5eda55515` are read by someone who did not write them. They are merged and live on west with a self-review only. **Time**: 1 to 2 hours.
 
-- [ ] **Step 42** [B] ~1m: `cd $R && git worktree add -b chore/roll-call $W develop && git show --stat --format='%h %s' 6eea4c96d 04eea799c 5eda55515 | grep -v '^$'`
-- [ ] **Step 43** [B] ~40m: one fresh reviewer, Appendix B's brief, output `$S/start-time-review.md`, last line `VERDICT: ready` or `VERDICT: not ready`. Nothing heavy runs beside it.
-- [ ] **Step 44** [V]: ready with nothing medium or higher → Step 50. Else Step 45.
-- [ ] **Step 45** [TEST] ~30m: each finding medium or higher gets a test in `$W`, seen red.
-- [ ] **Step 46** [W] ~30m: the fix.
-- [ ] **Step 47** [B][V] ~5m: `cd $W && go test -race -count=1 ./pkg/metrics/... ./pkg/httputil/...`; each test's mutant red.
-- [ ] **Step 48** [C]: commit.
-- [ ] **Step 49** [B] ~30m: a second reviewer only if the first found a high.
-- [ ] **Step 50** [W] ~5m: lows: fixed in `$W`, or listed in the hand-off with the reason.
-- [ ] **Step 51** [V]: **PHASE 3 EXIT GATE**: the last review reads ready. A changed `pkg/metrics` means tyrin and wiki-server are rebuilt at Step 85.
+- [x] **Step 42** [B] ~1m: `cd $R && git worktree add -b chore/roll-call $W develop && git show --stat --format='%h %s' 6eea4c96d 04eea799c 5eda55515 | grep -v '^$'`
+- [x] **Step 43** [B] ~40m: one fresh reviewer, Appendix B's brief, output `$S/start-time-review.md`, last line `VERDICT: ready` or `VERDICT: not ready`. Nothing heavy runs beside it.
+- [x] **Step 44** [V]: ready with nothing medium or higher → Step 50. Else Step 45.
+- [x] **Step 45** [TEST] ~30m: each finding medium or higher gets a test in `$W`, seen red.
+- [x] **Step 46** [W] ~30m: the fix.
+- [x] **Step 47** [B][V] ~5m: `cd $W && go test -race -count=1 ./pkg/metrics/... ./pkg/httputil/...`; each test's mutant red.
+- [x] **Step 48** [C]: commit.
+- [x] **Step 49** [B] ~30m: a second reviewer only if the first found a high.
+- [x] **Step 50** [W] ~5m: lows: fixed in `$W`, or listed in the hand-off with the reason.
+- [x] **Step 51** [V]: **PHASE 3 EXIT GATE**: the last review reads ready. A changed `pkg/metrics` means tyrin and wiki-server are rebuilt at Step 85.
 
 ## PHASE 4: S-CNSA-NOW STEP 154, THE THREE CONTROLS (Steps 52-60)
 
 **Goal**: `UH-PQC-04`, `UH-PKI-01`, `UH-PKI-02` are in the catalog with probes on the live series, or handed to Stevie if the catalog has no state for a new control. The plan's own step, word for word. **Time**: 1 hour.
 
-- [ ] **Step 52** [R] ~10m: `cd $W && sed -n 1378,1470p compliance/catalog/controls.yaml`: how `UH-PQC-01` to `03` are written, and the catalog's state for a control that is new and not attested.
-- [ ] **Step 53** [B] ~2m: the series exist: `. $T/q.sh; q 'count by (__name__) ({__name__=~"unheaded_tls_handshakes_total|unheaded_tls_cert_not_after_seconds|unheaded_crypto_cert_not_after_seconds|unheaded_crypto_key_oldest_seconds"})'`
-- [ ] **Step 54** [DECIDE]: the state exists → Step 55. It does not → add nothing, write the three under "For Stevie", go to Step 59. Override only if he has named a state.
-- [ ] **Step 55** [R] ~5m: the gate that reads the catalog: `grep -ln 'controls.yaml' scripts/*.sh scripts/compliance/*.sh | head`
+- [x] **Step 52** [R] ~10m: `cd $W && sed -n 1378,1470p compliance/catalog/controls.yaml`: how `UH-PQC-01` to `03` are written, and the catalog's state for a control that is new and not attested.
+- [x] **Step 53** [B] ~2m: the series exist: `. $T/q.sh; q 'count by (__name__) ({__name__=~"unheaded_tls_handshakes_total|unheaded_tls_cert_not_after_seconds|unheaded_crypto_cert_not_after_seconds|unheaded_crypto_key_oldest_seconds"})'`
+- [x] **Step 54** [DECIDE]: the state exists → Step 55. It does not → add nothing, write the three under "For Stevie", go to Step 59. Override only if he has named a state.
+- [x] **Step 55** [R] ~5m: the gate that reads the catalog: `grep -ln 'controls.yaml' scripts/*.sh scripts/compliance/*.sh | head`
 - [ ] **Step 56** [W] ~20m: the three controls: live key exchange matches policy; no certificate inside its urgent window; no key over age.
 - [ ] **Step 57** [B][V] ~5m: Step 55's gates green; `go test -race -count=1 $(go list ./... | grep -i complian)`.
 - [ ] **Step 58** [DOC-UPDATE] ~5m: `S-CNSA-NOW-battle-plan.md` Step 154's box and its two notes; the control count wherever a document states one (`grep -rn 'controls' wiki/Compliance*.md | head`).
@@ -225,56 +225,56 @@ Read on 12-22: an exception is over from the day after its date, in UTC (`Date.O
 
 ### The ADR index's counts (stale at 149 since ADR-152)
 
-- [ ] **Step 61** [B] ~2m: `cd $W && awk -F'|' '/^\| \[/{print $4}' docs/adr/ADR-INDEX.md | sed 's/[*]//g; s/^ *//' | awk '{print tolower($1)}' | sort | uniq -c; grep -c '^| \[' docs/adr/ADR-INDEX.md`
-- [ ] **Step 62** [W] ~15m: the counts table and one dated line in its note (recounted through ADR-165). The index's own rule: the first word of each status, case and trailing punctuation ignored.
-- [ ] **Step 63** [V]: the rows sum to the Total, and the Total is Step 61's row count.
-- [ ] **Step 64** [C]: commit.
+- [x] **Step 61** [B] ~2m: `cd $W && awk -F'|' '/^\| \[/{print $4}' docs/adr/ADR-INDEX.md | sed 's/[*]//g; s/^ *//' | awk '{print tolower($1)}' | sort | uniq -c; grep -c '^| \[' docs/adr/ADR-INDEX.md`
+- [x] **Step 62** [W] ~15m: the counts table and one dated line in its note (recounted through ADR-165). The index's own rule: the first word of each status, case and trailing punctuation ignored.
+- [x] **Step 63** [V]: the rows sum to the Total, and the Total is Step 61's row count.
+- [x] **Step 64** [C]: commit.
 
 ### `scripts/test-go-root.sh` reuses stale eBPF objects (the trap of 12-11)
 
-- [ ] **Step 65** [R] ~5m: `grep -n 'load-gate\|EBPF_LOAD_TARGET_DIR' scripts/test-go-root.sh`
-- [ ] **Step 66** [W] ~20m: rebuild when any file under `ebpf/` is newer than the objects (`find ebpf -newer <object> -name '*.rs' -print -quit`); say so in one line when it rebuilds.
-- [ ] **Step 67** [B][V] ~10m: touch one source, run with a fresh `EBPF_LOAD_TARGET_DIR`: the rebuild line appears; run again: it does not. `shellcheck scripts/test-go-root.sh`.
-- [ ] **Step 68** [C]: commit.
+- [x] **Step 65** [R] ~5m: `grep -n 'load-gate\|EBPF_LOAD_TARGET_DIR' scripts/test-go-root.sh`
+- [x] **Step 66** [W] ~20m: rebuild when any file under `ebpf/` is newer than the objects (`find ebpf -newer <object> -name '*.rs' -print -quit`); say so in one line when it rebuilds.
+- [x] **Step 67** [B][V] ~10m: touch one source, run with a fresh `EBPF_LOAD_TARGET_DIR`: the rebuild line appears; run again: it does not. `shellcheck scripts/test-go-root.sh`.
+- [x] **Step 68** [C]: commit.
 
 ### A verdicts link loses `#item=` across the redirect login
 
-- [ ] **Step 69** [R] ~10m: `grep -rn 'location.hash\|#item=' cmd/dashboard-backend/static/js/ cmd/tyrin/ pkg/bff/ | head -20`: where the fragment goes when the front sends the browser to the issuer.
-- [ ] **Step 70** [TEST] ~20m: a jstest case: a page opened with `#item=<id>` and no session comes back from login with the same fragment. Red.
-- [ ] **Step 71** [W] ~30m: keep the fragment in `sessionStorage` under a fixed key before the redirect, restore it once after, checked against `^#item=[A-Za-z0-9._:@/-]{1,200}$`, deleted on read. DOM calls only.
-- [ ] **Step 72** [B][V] ~5m: jstest and `check-js-lint` green; a fragment that fails the pattern is dropped (a second case).
-- [ ] **Step 73** [DECIDE]: D4, no rollout of its own; it goes out with the dashboard's next image.
-- [ ] **Step 74** [C]: commit.
-- [ ] **Step 75** [V]: the three parts above are committed, tree clean.
+- [x] **Step 69** [R] ~10m: `grep -rn 'location.hash\|#item=' cmd/dashboard-backend/static/js/ cmd/tyrin/ pkg/bff/ | head -20`: where the fragment goes when the front sends the browser to the issuer.
+- [x] **Step 70** [TEST] ~20m: a jstest case: a page opened with `#item=<id>` and no session comes back from login with the same fragment. Red.
+- [x] **Step 71** [W] ~30m: keep the fragment in `sessionStorage` under a fixed key before the redirect, restore it once after, checked against `^#item=[A-Za-z0-9._:@/-]{1,200}$`, deleted on read. DOM calls only.
+- [x] **Step 72** [B][V] ~5m: jstest and `check-js-lint` green; a fragment that fails the pattern is dropped (a second case).
+- [x] **Step 73** [DECIDE]: D4, no rollout of its own; it goes out with the dashboard's next image.
+- [x] **Step 74** [C]: commit.
+- [x] **Step 75** [V]: the three parts above are committed, tree clean.
 
 ### What Step 37 found
 
-- [ ] **Step 76** [B] ~1m: `cat $S/tool-freshness.txt | tail -15`
-- [ ] **Step 77** [W][C] ~15m: timeline: one entry, 2026-12-19 to today (the hard stop, the restore, this plan), with its JSON and YAML mirrors as the last entry was made (`git show --stat fe6c202af`).
-- [ ] **Step 78** [W][C] ~30m: each tool past its cooldown: the pin and its sha256 from the project's own release; rerun the gates that use it. A tool inside its cooldown waits. On 12-22: oxlint 1.98.0 and pyyaml 6.0.5. Also new that day, red on a clean tree: `check-python-audit` names `transformers` CVE-2026-145808 (`raft/requirements.txt` pins 5.17.0): bump to the fixed version and relock, or a line in `docs/policy/python-audit-accepted.txt` with a finding, which is Stevie's.
+- [x] **Step 76** [B] ~1m: `cat $S/tool-freshness.txt | tail -15`
+- [x] **Step 77** [W][C] ~15m: timeline: one entry, 2026-12-19 to today (the hard stop, the restore, this plan), with its JSON and YAML mirrors as the last entry was made (`git show --stat fe6c202af`).
+- [x] **Step 78** [W][C] ~30m: each tool past its cooldown: the pin and its sha256 from the project's own release; rerun the gates that use it. A tool inside its cooldown waits. On 12-22: oxlint 1.98.0 and pyyaml 6.0.5. Also new that day, red on a clean tree: `check-python-audit` names `transformers` CVE-2026-145808 (`raft/requirements.txt` pins 5.17.0): bump to the fixed version and relock, or a line in `docs/policy/python-audit-accepted.txt` with a finding, which is Stevie's.
 
 ### Verify, review, merge
 
-- [ ] **Step 79** [B] ~1m: `cd $W && git merge --no-edit develop 2>&1 | tail -1; git diff --stat develop...chore/roll-call -- monitoring/prometheus/rules | wc -l`. Expect 0: a merge into develop is a rules rollout on west, and this branch must not be one.
-- [ ] **Step 80** [B] ~45m: `git -C $C checkout -q --detach chore/roll-call`, then Appendix C's heavy run with `TAG=final`.
-- [ ] **Step 81** [V]: `$S/final.out`: suite 0 FAIL; only the allowed reds (Appendix C). A new red → fix on the branch, rerun.
-- [ ] **Step 82** [B] ~40m: one fresh reviewer over `git diff develop...chore/roll-call`, Appendix B's brief, output `$S/roll-call-review.md`.
-- [ ] **Step 83** [V]: `VERDICT: ready`, nothing medium or higher open. Else fix with tests, Step 80 again, one more review.
-- [ ] **Step 84** [B] ~1m: the merge, alone in its command: `cd $R && git merge --no-ff --no-edit -S chore/roll-call 2>/dev/null || git merge --no-ff --no-edit --no-gpg-sign chore/roll-call`
-- [ ] **Step 85** [B][V] ~45m: `git -C $C checkout -q --detach develop`, Appendix C's heavy run with `TAG=merged`: the baseline again. Only if Step 51 said so: [S][LIVE] tyrin and wiki-server rebuilt from develop (`CGO_ENABLED=0 go build -trimpath`), the running ones copied to `/var/backups/roll-call-2026-12/` first, both restarted, `process_start_time_seconds` equal to systemd's. Undo: the copies back, restart.
-- [ ] **Step 86** [V]: **PHASE 5 EXIT GATE**: develop holds the merge, `$S/merged.out` is the baseline, `git status --short` shows only `?? demos/doom/`.
+- [x] **Step 79** [B] ~1m: `cd $W && git merge --no-edit develop 2>&1 | tail -1; git diff --stat develop...chore/roll-call -- monitoring/prometheus/rules | wc -l`. Expect 0: a merge into develop is a rules rollout on west, and this branch must not be one.
+- [x] **Step 80** [B] ~45m: `git -C $C checkout -q --detach chore/roll-call`, then Appendix C's heavy run with `TAG=final`.
+- [x] **Step 81** [V]: `$S/final.out`: suite 0 FAIL; only the allowed reds (Appendix C). A new red → fix on the branch, rerun.
+- [x] **Step 82** [B] ~40m: one fresh reviewer over `git diff develop...chore/roll-call`, Appendix B's brief, output `$S/roll-call-review.md`.
+- [x] **Step 83** [V]: `VERDICT: ready`, nothing medium or higher open. Else fix with tests, Step 80 again, one more review.
+- [x] **Step 84** [B] ~1m: the merge, alone in its command: `cd $R && git merge --no-ff --no-edit -S chore/roll-call 2>/dev/null || git merge --no-ff --no-edit --no-gpg-sign chore/roll-call`
+- [x] **Step 85** [B][V] ~45m: `git -C $C checkout -q --detach develop`, Appendix C's heavy run with `TAG=merged`: the baseline again. Only if Step 51 said so: [S][LIVE] tyrin and wiki-server rebuilt from develop (`CGO_ENABLED=0 go build -trimpath`), the running ones copied to `/var/backups/roll-call-2026-12/` first, both restarted, `process_start_time_seconds` equal to systemd's. Undo: the copies back, restart.
+- [x] **Step 86** [V]: **PHASE 5 EXIT GATE**: develop holds the merge, `$S/merged.out` is the baseline, `git status --short` shows only `?? demos/doom/`.
 
 ## PHASE 6: TRIAGE ON PAPER (Steps 87-93)
 
 **Goal**: Stevie can answer Q2 and clear two alerts in one reading. Nothing in the register changes. **Time**: 1 hour.
 
-- [ ] **Step 87** [B] ~2m: `cd $R && grep -n 'alert:\|expr:' monitoring/prometheus/rules/compliance.yml | head -20; . $T/q.sh; q 'unheaded_compliance_findings_overdue'; q '{__name__=~"unheaded_compliance_findings_.*"}'`
-- [ ] **Step 88** [R] ~15m: which findings the two counts name: the register's header comment for its fields, then the rows that are overdue or have no triage, as the dashboard counts them (`grep -rn 'findings_overdue\|findings_untriaged' cmd/dashboard-backend pkg | head`).
-- [ ] **Step 89** [W] ~25m: `$S/triage.md`: one row a finding: id, what, since when, the evidence today, my proposal (fix, accept until a date with a reason, or close with the evidence that passes).
-- [ ] **Step 90** [W] ~10m: the same file, second table: Step 38's acceptances by reason and date, with a proposal for each group.
-- [ ] **Step 91** [DECIDE]: D8. Without his word the register stays; on 12-29 and 12-30 the acceptances lapse and the counts rise, which is what the register is for.
+- [x] **Step 87** [B] ~2m: `cd $R && grep -n 'alert:\|expr:' monitoring/prometheus/rules/compliance.yml | head -20; . $T/q.sh; q 'unheaded_compliance_findings_overdue'; q '{__name__=~"unheaded_compliance_findings_.*"}'`
+- [x] **Step 88** [R] ~15m: which findings the two counts name: the register's header comment for its fields, then the rows that are overdue or have no triage, as the dashboard counts them (`grep -rn 'findings_overdue\|findings_untriaged' cmd/dashboard-backend pkg | head`).
+- [x] **Step 89** [W] ~25m: `$S/triage.md`: one row a finding: id, what, since when, the evidence today, my proposal (fix, accept until a date with a reason, or close with the evidence that passes).
+- [x] **Step 90** [W] ~10m: the same file, second table: Step 38's acceptances by reason and date, with a proposal for each group.
+- [x] **Step 91** [DECIDE]: D8. Without his word the register stays; on 12-29 and 12-30 the acceptances lapse and the counts rise, which is what the register is for.
 - [x] **Step 92** [W]: with his word (Q2): the register edit on a branch, then the whole suite (lesson of 12-11: Go tests outside `compliance/` read the register), a merge under ruling 3. Done 2026-12-22: 60 acceptances, `accepted_on` 2026-12-22, `until` 2027-03-22; suite 250 ok, 0 FAIL, `ci-local` at the 12-19 baseline; merged `6cba03709` (its tree is the verified one). **Not done, and a live write to the Well:** the page and `unheaded_compliance_findings_*` read the register from the Well, so the new dates count only after `compliance-evidence well sync` (`-dry-run` first), before 12-29.
-- [ ] **Step 93** [V]: **PHASE 6 EXIT GATE**: `$S/triage.md` written; the register's `git diff` is empty unless Step 92 ran.
+- [x] **Step 93** [V]: **PHASE 6 EXIT GATE**: `$S/triage.md` written; the register's `git diff` is empty unless Step 92 ran.
 
 ## PHASE 7: WHAT AN AGENT MAY READY BEFORE HE SITS DOWN (Steps 94-102)
 
@@ -285,7 +285,7 @@ Read on 12-22: an exception is over from the day after its date, in UTC (`Date.O
 - [ ] **Step 96** [B] ~20m: S-LOG-WEEK-2's Phase 2 reads, Steps 39 to 45. Output `$S/lw2-reads.txt`.
 - [ ] **Step 97** [W] ~20m: what moved since 12-11 (kernel 7.0.0-48, Docker's DNS through Pi-hole, sshd on 7375, 17 timers, the stores after a hard stop): only if an assumption changed, a new dated file beside each of `progress/S-WEST-GROUND-reverify-2026-12.md` and `progress/S-LOG-WEEK-2-reverify-2026-12.md`. The 12-11 files are not edited.
 - [ ] **Step 98** [B] ~50m: the sealed branch, for sitting 1: in `~/tmp/wt/cnsa-sealed`, `git merge --no-edit develop`, then Appendix C's heavy run in `$C` at its tip with `TAG=sealed`. NOT merged into develop: the merge voids his seal on `runbooks/MANIFEST.sha256` until he seals again, and live runbook runs are refused meanwhile.
-- [ ] **Step 99** [W] ~15m: `deploy/nftables/west.nft` loses 16666 from `LAN_TCP` and `LAN_FWD_PORTS` (decision pack row 13, due before S-WEST-GROUND Step 192), on a branch `chore/west-nft-16666` with its gate; merged under ruling 3. Installed nowhere: the install is sitting 5.
+- [x] **Step 99** [W] ~15m: `deploy/nftables/west.nft` loses 16666 from `LAN_TCP` and `LAN_FWD_PORTS` (decision pack row 13, due before S-WEST-GROUND Step 192), on a branch `chore/west-nft-16666` with its gate; merged under ruling 3. Installed nowhere: the install is sitting 5.
 - [ ] **Step 100** [W] ~10m: `$S/sittings.md`: for each of Phases 9 to 18, what he needs at hand, how long, what stops, the first command.
 - [ ] **Step 101** [C]: commit what Steps 97 and 99 wrote.
 - [ ] **Step 102** [V]: **PHASE 7 EXIT GATE**: three read files, `sealed.out` at the baseline, `$S/sittings.md`.
@@ -467,3 +467,18 @@ systemd-run --user --scope --quiet -p MemoryHigh=6G -p MemoryMax=7G -p MemorySwa
 ---
 
 *S-ROLL-CALL, forged 2026-12-22. 20 phases, 168 steps: 108 an agent can run, 60 that wait for Stevie's chair.*
+
+## What the night of 2026-12-22 did (Lane U, unattended)
+
+| Phase | Result |
+|---|---|
+| 3 | The start-time fix reviewed by a fresh reader: `VERDICT: ready`, six lows (`roll-call/start-time-review.md`). L1 (nothing pinned "read once") and L2 (no fallback when `/proc/stat` is readable without `btime`) fixed with tests. Recorded, not fixed: L3 a process started before chrony's step keeps a start time 6 h early for life; L4 `httputil.Instrument` counts after the handler returns and not in a defer, so a panicking handler is never counted; L5 the tests cannot tell `CLOCK_BOOTTIME` from `CLOCK_MONOTONIC` on a host that never suspends; L6 a stall between the two clock reads |
+| 4 | Step 54's rule applied: the catalog has no state for a new, unattested control and no evidence kind that reads a series, so nothing was added. The three controls want three host probes (the reconcile's last result, certificate ends, key ages), which is new evidence and new open findings: Stevie's word |
+| 5 | Merged `ac1210125` (tree verified: suite 250 ok / 0 FAIL, `ci-local` at the 12-19 baseline, meta-gate naming only `check-sbom-trend` and `check-python-audit`): the ADR index recounted (162), `test-go-root.sh` rebuilds stale eBPF objects, a link to one item keeps its fragment across the issuer's login, oxlint 1.98.0 and pyyaml 6.0.5, the timeline entry, `west.nft` without 16666, and `compliance-evidence well findings`. Branch review `VERDICT: ready`, nine lows, four fixed (`roll-call/roll-call-review.md`). The first heavy run named two reds of the branch's own that `ci-local` does not run: `check-nosec-ratchet` (per file) and `gen-man`; fixed, run again |
+| 5, not done | `transformers` CVE-2026-145808 (`check-python-audit` stays red): the flaw is in `transformers serve`, which nothing here runs; the pin is transitive in `raft/runtime/requirements.txt`, the lock of the live Zhen venv, so a bump means rebuilding that venv with a recall smoke test, and the accepted list may only shrink. His sitting |
+| 6 | `roll-call/triage.md`: the 11 untriaged and the 8 overdue, each with a proposal. The register is unchanged by it |
+| The Well | Found weeks behind the repository: `well sync` (dry run first) seeded 51 findings, 6 controls, 6 fixes and 1 profile and refreshed 19 controls; open findings 156 to 184, overdue 3 to 8, the repository's truth. Then `well findings` wrote the 116 rows whose triage differed, the 60 renewed acceptances among them; a second run finds 0. One divergence is left on purpose: `profile:lab-hardened` (profiles are the Well's) |
+| 7 | Step 99 done (in the merge). Steps 95 to 97 (the pre-sitting reads) not run: they are best taken on the day of a sitting; the 12-11 re-verifications stand, with kernel 7.0.0-48, Docker's DNS through Pi-hole, sshd on 7375 and 17 timers as the known changes. Step 98 (the sealed branch) see `~/tmp/next.md` |
+| Live | West: tyrin, wiki-server, syslog-relay, osv-poller, zhen-ui-front from `ac1210125`; each scraped one publishes a start time equal to systemd's; listeners unchanged; 19/19. Rollback: `/var/backups/roll-call-2026-12/`, then restart the unit |
+
+**Lessons for the next plan.** `ci-local` runs neither `check-nosec-ratchet` nor `gen-man`: a moved `#nosec` line or a changed `cmdline.Spec` text needs both before the heavy run. After any merge that changes `compliance/catalog/` or adds a register entry: `compliance-evidence well sync`; after a triage edit: `well findings` (`wiki/Security.md`). A reviewer is told to create its findings file first and is given a time box: the first one of the night wrote nothing in 95 minutes.
