@@ -5,6 +5,8 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -13,6 +15,13 @@ import (
 	"time"
 
 	"unheaded/cmd/tyrin/internal/advisory"
+	"unheaded/cmd/tyrin/internal/signed"
+	"unheaded/cmd/tyrin/internal/vex"
+	"unheaded/pkg/crypto/mlsig"
+	"unheaded/pkg/gungnir"
+	"unheaded/pkg/metrics"
+	"unheaded/pkg/threatfeed/match"
+	"unheaded/pkg/threatfeed/osv"
 )
 
 // Only the page shell is served before auth: exactly three paths, GET or
@@ -28,6 +37,8 @@ func TestIsShell(t *testing.T) {
 		{"POST", "/", false},
 		{"GET", "/api/v1/state", false},
 		{"GET", "/api/v1/export.md", false},
+		{"GET", "/api/v1/export", false},
+		{"GET", "/api/v1/audit", false},
 		{"GET", "/metrics", false},
 		{"GET", "/app.js/", false},
 		{"GET", "/%61pp.js", false},
@@ -45,10 +56,20 @@ func TestLoadConfig(t *testing.T) {
 	t.Setenv("TYRIN_STORE", "")
 	t.Setenv("TYRIN_READ_ONLY", "")
 	t.Setenv("TYRIN_LOG_LEVEL", "")
+	t.Setenv("TYRIN_EXPORT_KEY_FILE", "")
 	c, err := loadConfig()
 	if err != nil || len(c.listen) != 1 || c.listen[0] != ":20003" || c.store != "well" || c.readOnly || c.level != "info" {
 		t.Fatalf("defaults: %+v %v", c, err)
 	}
+	if c.exportKey != "/etc/unheaded/keys/tyrin-export.key" {
+		t.Fatalf("default export key = %q", c.exportKey)
+	}
+	t.Run("export key", func(t *testing.T) {
+		t.Setenv("TYRIN_EXPORT_KEY_FILE", "/srv/keys/x.key")
+		if c, err := loadConfig(); err != nil || c.exportKey != "/srv/keys/x.key" {
+			t.Fatalf("%+v %v", c, err)
+		}
+	})
 	t.Run("list", func(t *testing.T) {
 		t.Setenv("TYRIN_LISTEN", "127.0.0.1:20003, 172.17.0.1:20003")
 		c, err := loadConfig()
@@ -164,5 +185,222 @@ func TestHeadCommit(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(root, ".git", "HEAD"), []byte(h+"\n"), 0o600)
 	if got := headCommit(root); got != h {
 		t.Fatalf("detached: %q", got)
+	}
+}
+
+func advisoryReport() advisory.Report {
+	return advisory.Report{
+		ScannedAt: time.Date(2026, 12, 22, 7, 15, 0, 0, time.UTC), Commit: strings.Repeat("ab", 20),
+		OSV: map[string]time.Time{osv.EcoGo: time.Unix(1, 0)}, Components: 3,
+		Findings: []advisory.Finding{{Item: "Go_github.com-gorilla-websocket", Finding: match.Finding{KEV: true, ID: "GO-2026-6278",
+			Aliases: []string{"CVE-2026-11111"}, Ecosystem: osv.EcoGo, Package: "github.com/gorilla/websocket", Version: "1.5.3", FixedIn: "1.5.4", Source: "go.mod"}}},
+	}
+}
+
+// The export key is read from a file on the host and nowhere else. No file:
+// no signer, and the service still starts. A file others can read, or one
+// that is not a key, stops the start.
+func TestLoadExportSigner(t *testing.T) {
+	dir := t.TempDir()
+	if s, err := loadExportSigner(filepath.Join(dir, "absent.key")); err != nil || s != nil {
+		t.Fatalf("no key file: signer %v, err %v; want neither", s, err)
+	}
+	priv, err := mlsig.GenerateKey(mlsig.MLDSA87)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pem, err := mlsig.MarshalPrivateKeyPEM(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	good := filepath.Join(dir, "tyrin-export.key")
+	if err := os.WriteFile(good, pem, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	s, err := loadExportSigner(good)
+	if err != nil || s == nil {
+		t.Fatalf("a good key: %v %v", s, err)
+	}
+	if !bytes.Equal(s.PublicKey(), priv.Public().Bytes()) {
+		t.Fatal("the signer is not the file's key")
+	}
+	// The key's age is published under the purpose its signatures are
+	// counted under (evidence), so the crypto rules can pair the two.
+	var m bytes.Buffer
+	if err := metrics.DefaultRegistry.Gather(&m); err != nil {
+		t.Fatal(err)
+	}
+	aged := false
+	for _, l := range strings.Split(m.String(), "\n") {
+		if strings.HasPrefix(l, "unheaded_key_created_seconds{") && strings.Contains(l, `purpose="evidence"`) && strings.Contains(l, `alg="ml-dsa-87"`) {
+			aged = true
+		}
+	}
+	if !aged {
+		t.Fatal(`no unheaded_key_created_seconds{purpose="evidence",alg="ml-dsa-87"} after the export key was loaded`)
+	}
+	open := filepath.Join(dir, "open.key")
+	if err := os.WriteFile(open, pem, 0o644); err != nil { // the test's point: a key file others can read
+		t.Fatal(err)
+	}
+	if _, err := loadExportSigner(open); err == nil {
+		t.Fatal("a key file group and others can read is accepted")
+	}
+	junk := filepath.Join(dir, "junk.key")
+	_ = os.WriteFile(junk, []byte("not a key"), 0o400)
+	if _, err := loadExportSigner(junk); err == nil {
+		t.Fatal("a file that is no key is accepted")
+	}
+}
+
+func TestVEXHandlers(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "advisories.json")
+	priv, err := mlsig.GenerateKey(mlsig.MLDSA87)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sg, err := gungnir.NewSignerWithID(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := newVEXServer(path, sg)
+	get := func(v *vexServer, signedDoc bool) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		if signedDoc {
+			v.signed(w, httptest.NewRequest("GET", "/api/v1/vex.signed", nil))
+		} else {
+			v.plain(w, httptest.NewRequest("GET", "/api/v1/vex", nil))
+		}
+		return w
+	}
+	for _, sd := range []bool{false, true} {
+		if w := get(v, sd); w.Code != 404 || !strings.Contains(w.Body.String(), "tyrin enrich") {
+			t.Fatalf("no report (signed=%v): %d %s", sd, w.Code, w.Body.String())
+		}
+	}
+	if err := advisory.Write(path, advisoryReport()); err != nil {
+		t.Fatal(err)
+	}
+	w := get(v, false)
+	if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "application/vnd.cyclonedx+json") || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("vex: %d %q %q", w.Code, w.Header().Get("Content-Type"), w.Header().Get("Cache-Control"))
+	}
+	doc := w.Body.Bytes()
+	if err := vex.Validate(doc); err != nil {
+		t.Fatalf("the served VEX does not validate: %v", err)
+	}
+	if !bytes.Contains(doc, []byte("GO-2026-6278")) || !bytes.Contains(doc, []byte("pkg:golang/github.com/gorilla/websocket@v1.5.3")) {
+		t.Fatalf("vex = %s", doc)
+	}
+	// The signed form carries exactly that document and verifies.
+	ws := get(v, true)
+	if ws.Code != 200 {
+		t.Fatalf("vex.signed: %d %s", ws.Code, ws.Body.String())
+	}
+	payload, info, err := signed.Open(ws.Body.Bytes(), priv.Public(), signed.PurposeVEX)
+	if err != nil || !bytes.Equal(payload, doc) || info.Algorithm != "ml-dsa-87" {
+		t.Fatalf("signed VEX: %v, same document=%v, %+v", err, bytes.Equal(payload, doc), info)
+	}
+	if _, _, err := signed.Open(ws.Body.Bytes(), priv.Public(), signed.PurposeVerdicts); err == nil {
+		t.Fatal("the signed VEX opens as a verdict set")
+	}
+	if bytes.Contains(ws.Body.Bytes(), []byte(base64.StdEncoding.EncodeToString(priv.Seed()))) {
+		t.Fatal("the signed VEX holds the private seed")
+	}
+	// Asked again with the report unchanged: the same bytes, signed once.
+	if again := get(v, true); !bytes.Equal(again.Body.Bytes(), ws.Body.Bytes()) {
+		t.Fatal("the same report was signed twice")
+	}
+	// A new report is read again (its mtime moves).
+	r := advisoryReport()
+	r.Findings[0].ID = "GO-2026-9999"
+	if err := advisory.Write(path, r); err != nil {
+		t.Fatal(err)
+	}
+	later := time.Now().Add(time.Minute)
+	_ = os.Chtimes(path, later, later)
+	if w := get(v, false); !bytes.Contains(w.Body.Bytes(), []byte("GO-2026-9999")) {
+		t.Fatalf("new report not read: %s", w.Body.String())
+	}
+	if w := get(v, true); w.Code != 200 || bytes.Equal(w.Body.Bytes(), ws.Body.Bytes()) {
+		t.Fatal("the signed VEX did not follow the new report")
+	}
+	// A host with no export key serves the document and says why not the
+	// signed one.
+	bare := newVEXServer(path, nil)
+	if w := get(bare, false); w.Code != 200 {
+		t.Fatalf("vex without a key: %d", w.Code)
+	}
+	if w := get(bare, true); w.Code != 503 || !strings.Contains(w.Body.String(), "TYRIN_EXPORT_KEY_FILE") {
+		t.Fatalf("vex.signed without a key: %d %s", w.Code, w.Body.String())
+	}
+	// A report that does not read is an error, not an empty VEX.
+	_ = os.WriteFile(path, []byte("{"), 0o600)
+	evenLater := later.Add(time.Minute)
+	_ = os.Chtimes(path, evenLater, evenLater)
+	if w := get(v, false); w.Code != 500 {
+		t.Fatalf("bad report: %d", w.Code)
+	}
+}
+
+func TestVEXCommand(t *testing.T) {
+	dir := t.TempDir()
+	report := filepath.Join(dir, "advisories.json")
+	var out, errb bytes.Buffer
+	if code := run([]string{"vex", "-advisories", report}, &out, &errb); code != 1 || !strings.Contains(errb.String(), "tyrin:") {
+		t.Fatalf("no report: code %d, stderr %q", code, errb.String())
+	}
+	if err := advisory.Write(report, advisoryReport()); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if code := run([]string{"vex", "-advisories", report}, &out, &errb); code != 0 {
+		t.Fatalf("vex: code %d, stderr %q", code, errb.String())
+	}
+	if err := vex.Validate(bytes.TrimSpace(out.Bytes())); err != nil || !bytes.Contains(out.Bytes(), []byte("GO-2026-6278")) {
+		t.Fatalf("vex printed %q (%v)", out.String(), err)
+	}
+	file := filepath.Join(dir, "vex.cdx.json")
+	out.Reset()
+	if code := run([]string{"vex", "-advisories", report, "-out", file}, &out, &errb); code != 0 {
+		t.Fatalf("vex -out: %d %q", code, errb.String())
+	}
+	b, err := os.ReadFile(file)
+	if err != nil || vex.Validate(bytes.TrimSpace(b)) != nil || !strings.Contains(out.String(), "1 advisories") {
+		t.Fatalf("vex -out wrote %q (%v), said %q", b, err, out.String())
+	}
+}
+
+// The three routes fed by the enrichment report are mounted, GET only, and
+// none of them is one of the page's open files.
+func TestAdvisoryRoutesAreMounted(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "advisories.json")
+	if err := advisory.Write(path, advisoryReport()); err != nil {
+		t.Fatal(err)
+	}
+	priv, err := mlsig.GenerateKey(mlsig.MLDSA87)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sg, err := gungnir.NewSignerWithID(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	registerAdvisories(mux, path, sg)
+	for _, p := range []string{"/api/v1/advisories", "/api/v1/vex", "/api/v1/vex.signed"} {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", p, nil))
+		if w.Code != 200 {
+			t.Errorf("GET %s: %d", p, w.Code)
+		}
+		w = httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", p, strings.NewReader("{}")))
+		if w.Code != http.StatusMethodNotAllowed {
+			t.Errorf("POST %s: %d, want 405", p, w.Code)
+		}
+		if isShell(httptest.NewRequest("GET", p, nil)) {
+			t.Errorf("%s is served before auth", p)
+		}
 	}
 }
