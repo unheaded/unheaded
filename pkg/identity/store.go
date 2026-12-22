@@ -5,9 +5,12 @@
 // identity provider (ADR-158, S-FEDERATE Phase 4): the Well's schema
 // identity (migrations 068, 069), a memory store with the same rules for
 // tests, and a cache that lets a known person log in for an hour while
-// the Well does not answer. A person is (provider, subject); their Kingdom
-// name is "<provider>:<subject>", which no local name can be. Nothing is
-// ever written from the cache.
+// the Well does not answer. A person is (provider, subject) at the issuer
+// that vouched for them: the row keeps that issuer, and a login whose
+// issuer is another's is refused (review F6), so a provider id pointed at
+// another issuer does not hand its accounts over. Their Kingdom name is
+// "<provider>:<subject>", which no local name can be. Nothing is ever
+// written from the cache.
 package identity
 
 import (
@@ -37,7 +40,14 @@ var (
 	ErrCapPublic = errors.New("identity: public accounts are at the cap")
 	// ErrCapDisable: the provider used its disables for the hour.
 	ErrCapDisable = errors.New("identity: the provider's disables this hour are at the cap")
+	// ErrIssuer: the account is bound to another issuer than the one that
+	// vouches now (review F6). Never adopted, never re-bound.
+	ErrIssuer = errors.New("identity: the account belongs to another issuer")
 )
+
+// MaxIssuer bounds an issuer identifier, in bytes (the column's CHECK
+// counts characters, which are never more).
+const MaxIssuer = 1024
 
 // Status and assurance values.
 const (
@@ -86,9 +96,16 @@ func SubjectHash(provider, subject string) []byte {
 
 // User is one federated person.
 type User struct {
-	ID          int64
-	Provider    string
-	Subject     string
+	ID       int64
+	Provider string
+	Subject  string
+	// Issuer is the issuer that vouched for this person: the verified iss
+	// of the ID token at the login that made or first used the account
+	// (an OAuth-only provider's configured issuer; the provider's
+	// configured issuer for an account made over SCIM). "" for an account
+	// nobody has logged in to since it was made by a host command or
+	// before migration 073: RecordLogin binds it.
+	Issuer      string
 	Name        string
 	DisplayName string
 	Email       string
@@ -118,10 +135,22 @@ type Key struct {
 	Added      time.Time
 }
 
+// IssuerHolds is nil when a person vouched for by issuer may be this user:
+// the user is bound to that issuer, or to none yet. ErrIssuer otherwise,
+// and for an empty issuer. The comparison is exact, as the iss claim's is.
+func (u User) IssuerHolds(issuer string) error {
+	if issuer == "" || (u.Issuer != "" && u.Issuer != issuer) {
+		return ErrIssuer
+	}
+	return nil
+}
+
 // NewUser is a user to create.
 type NewUser struct {
-	Provider    string
-	Subject     string
+	Provider string
+	Subject  string
+	// Issuer binds the new account; "" leaves it to the first login.
+	Issuer      string
 	DisplayName string
 	Email       string
 	Assurance   string // "" is oidc
@@ -151,7 +180,11 @@ type Store interface {
 	SetRoles(ctx context.Context, id int64, roles []string) error
 	Disable(ctx context.Context, id int64, at time.Time) error
 	Enable(ctx context.Context, id int64) error
-	Touch(ctx context.Context, id int64, at time.Time) error
+	// RecordLogin records a login at at by the person issuer vouched for:
+	// last_login_at, and the issuer on a row that has none, in one step.
+	// ErrIssuer when the row is bound to another issuer; nothing changes
+	// then. ErrInvalid for an empty or oversized issuer.
+	RecordLogin(ctx context.Context, id int64, issuer string, at time.Time) error
 	CountCreatedSince(ctx context.Context, provider string, since time.Time) (int, error)
 	CountUsers(ctx context.Context, provider string) (int, error)
 	AppendEvent(ctx context.Context, e Event) error
@@ -221,7 +254,7 @@ func checkNew(u NewUser) (NewUser, error) {
 	if !ValidProvider(u.Provider) {
 		return u, fmt.Errorf("%w: provider id %q", ErrInvalid, u.Provider)
 	}
-	if u.Subject == "" || len(u.Subject) > 255 || len(u.DisplayName) > 255 || len(u.Email) > 320 || len(u.ExternalID) > 255 || len(u.UserName) > 255 {
+	if u.Subject == "" || len(u.Subject) > 255 || len(u.DisplayName) > 255 || len(u.Email) > 320 || len(u.ExternalID) > 255 || len(u.UserName) > 255 || len(u.Issuer) > MaxIssuer {
 		return u, fmt.Errorf("%w: a field out of bounds", ErrInvalid)
 	}
 	if u.Assurance == "" {
@@ -372,7 +405,7 @@ func (m *MemStore) Create(_ context.Context, nu NewUser, reason, source string) 
 	}
 	m.next++
 	now := m.now()
-	u := &User{ID: m.next, Provider: nu.Provider, Subject: nu.Subject, Name: Name(nu.Provider, nu.Subject), DisplayName: nu.DisplayName,
+	u := &User{ID: m.next, Provider: nu.Provider, Subject: nu.Subject, Issuer: nu.Issuer, Name: Name(nu.Provider, nu.Subject), DisplayName: nu.DisplayName,
 		Email: nu.Email, Status: StatusActive, Assurance: nu.Assurance, Public: nu.Public, ExternalID: nu.ExternalID, UserName: nu.UserName, Roles: nu.Roles, CreatedAt: now}
 	m.users[u.ID] = u
 	m.events = append(m.events, memEvent{Event{Provider: nu.Provider, Subject: nu.Subject, Kind: EventCreated, Reason: reason, Source: source}, now})
@@ -489,9 +522,30 @@ func (m *MemStore) Enable(_ context.Context, id int64) error {
 	return m.set(id, func(u *User) { u.Status = StatusActive })
 }
 
-// Touch implements Store.
-func (m *MemStore) Touch(_ context.Context, id int64, at time.Time) error {
-	return m.set(id, func(u *User) { u.LastLoginAt = at })
+// checkIssuer refuses an issuer no login can carry.
+func checkIssuer(issuer string) error {
+	if issuer == "" || len(issuer) > MaxIssuer {
+		return fmt.Errorf("%w: an issuer is 1 to %d bytes", ErrInvalid, MaxIssuer)
+	}
+	return nil
+}
+
+// RecordLogin implements Store.
+func (m *MemStore) RecordLogin(_ context.Context, id int64, issuer string, at time.Time) error {
+	if err := checkIssuer(issuer); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	u, ok := m.users[id]
+	if !ok {
+		return ErrNotFound
+	}
+	if err := u.IssuerHolds(issuer); err != nil {
+		return err
+	}
+	u.Issuer, u.LastLoginAt = issuer, at
+	return nil
 }
 
 // CountCreatedSince implements Store.
@@ -787,6 +841,17 @@ func (c *Cached) DisableCapped(ctx context.Context, id int64, provider, reason, 
 		return err
 	}
 	c.change(id, func(u *User) { u.Status = StatusDisabled })
+	return nil
+}
+
+// RecordLogin implements Store, and gives the cached entry the issuer the
+// Well now holds: a person bound here is held to that issuer from the
+// cache too.
+func (c *Cached) RecordLogin(ctx context.Context, id int64, issuer string, at time.Time) error {
+	if err := c.Store.RecordLogin(ctx, id, issuer, at); err != nil {
+		return err
+	}
+	c.change(id, func(u *User) { u.Issuer, u.LastLoginAt = issuer, at })
 	return nil
 }
 

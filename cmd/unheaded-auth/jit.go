@@ -107,7 +107,7 @@ func (s *issuer) admit(w http.ResponseWriter, r *http.Request, p *fedProvider, w
 	if len(email) > 320 {
 		email = ""
 	}
-	nu := identity.NewUser{Provider: p.ID, Subject: who.Subject, DisplayName: clip(who.Name, 255), Email: email,
+	nu := identity.NewUser{Provider: p.ID, Subject: who.Subject, Issuer: who.Issuer, DisplayName: clip(who.Name, 255), Email: email,
 		Assurance: identity.AssuranceOIDC, Roles: mappedRoles(p, who.Groups)}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
@@ -118,7 +118,8 @@ func (s *issuer) admit(w http.ResponseWriter, r *http.Request, p *fedProvider, w
 	case errors.Is(err, identity.ErrCapTotal):
 		return refuse("cap_total", http.StatusServiceUnavailable, "This sign-in is not accepting new accounts now. Ask an administrator.")
 	case errors.Is(err, identity.ErrExists):
-		// Another login of the same person won the race: theirs stands.
+		// Another login of the same person won the race: theirs stands
+		// (the caller holds it to this login's issuer, as any found account).
 		if u, err = s.fed.store.Lookup(ctx, p.ID, who.Subject); err == nil {
 			return u, true
 		}

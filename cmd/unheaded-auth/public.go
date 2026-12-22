@@ -48,7 +48,7 @@ func (s *issuer) admitPublic(w http.ResponseWriter, r *http.Request, p *fedProvi
 		roles = append(roles, p.PublicRole)
 	}
 	// No e-mail is kept for a public account, whatever the token says.
-	nu := identity.NewUser{Provider: p.ID, Subject: who.Subject, DisplayName: clip(who.Name, 255), Assurance: identity.AssuranceOIDC, Public: true, Roles: roles}
+	nu := identity.NewUser{Provider: p.ID, Subject: who.Subject, Issuer: who.Issuer, DisplayName: clip(who.Name, 255), Assurance: identity.AssuranceOIDC, Public: true, Roles: roles}
 	if p.Kind != "oidc" {
 		nu.Assurance = identity.AssuranceOAuth
 	}

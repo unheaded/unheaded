@@ -277,6 +277,10 @@ func checkProvider(e providerEntry, issuerURL string, publicSignin bool) (*fedPr
 	if err != nil {
 		return nil, fmt.Errorf("issuer: %w", err)
 	}
+	if len(e.Issuer) > identity.MaxIssuer {
+		// Every account keeps its issuer (review F6).
+		return nil, fmt.Errorf("issuer: at most %d bytes", identity.MaxIssuer)
+	}
 	if e.ClientID == "" {
 		return nil, errors.New("no client_id")
 	}

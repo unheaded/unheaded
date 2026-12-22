@@ -70,11 +70,11 @@ func runStoreSuite(t *testing.T, s Store) {
 	if err := s.Enable(ctx, u.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Touch(ctx, u.ID, now); err != nil {
+	if err := s.RecordLogin(ctx, u.ID, "https://idp.example", now); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.Lookup(ctx, "acme", "00u1"); got.Status != StatusActive || !got.LastLoginAt.Equal(now) {
-		t.Fatalf("after Enable and Touch: %+v", got)
+		t.Fatalf("after Enable and RecordLogin: %+v", got)
 	}
 
 	// Public and OAuth-only users: observer at most.
@@ -386,11 +386,11 @@ func (d *downStore) Create(ctx context.Context, u NewUser, reason, source string
 	return d.Store.Create(ctx, u, reason, source)
 }
 
-func (d *downStore) Touch(ctx context.Context, id int64, at time.Time) error {
+func (d *downStore) RecordLogin(ctx context.Context, id int64, issuer string, at time.Time) error {
 	if d.down {
 		return ErrWellDown
 	}
-	return d.Store.Touch(ctx, id, at)
+	return d.Store.RecordLogin(ctx, id, issuer, at)
 }
 
 func TestCacheServesKnownUsersWhileTheWellIsDown(t *testing.T) {
@@ -417,8 +417,8 @@ func TestCacheServesKnownUsersWhileTheWellIsDown(t *testing.T) {
 	if _, err := c.Create(ctx, NewUser{Provider: "acme", Subject: "new"}, "x", ""); !errors.Is(err, ErrWellDown) {
 		t.Fatalf("a write with the Well down: %v", err)
 	}
-	if err := c.Touch(ctx, u.ID, clock); !errors.Is(err, ErrWellDown) {
-		t.Fatalf("a touch with the Well down: %v", err)
+	if err := c.RecordLogin(ctx, u.ID, "https://idp.example", clock); !errors.Is(err, ErrWellDown) {
+		t.Fatalf("a login recorded with the Well down: %v", err)
 	}
 	clock = clock.Add(61 * time.Minute)
 	if _, err := c.Lookup(ctx, "acme", "00u1"); !errors.Is(err, ErrWellDown) {
@@ -467,5 +467,185 @@ func TestCacheFollowsItsOwnWrites(t *testing.T) {
 	got, err := c.Lookup(ctx, "acme", "w1")
 	if err != nil || got.Status != StatusDisabled || strings.Join(got.Roles, ",") != "viewer" || !got.FromCache {
 		t.Fatalf("from the cache after a disable: %+v %v", got, err)
+	}
+}
+
+// Review F6: an account belongs to the issuer that vouched for it, not to
+// whoever holds its subject at the issuer a provider id names today. Run
+// against the memory store here and against the Well (build tag wellint).
+func runIssuerSuite(t *testing.T, s Store, p string) {
+	t.Helper()
+	ctx := context.Background()
+	const a, b = "https://idp-a.example", "https://idp-b.example/realms/x"
+	t0 := time.Now().UTC().Truncate(time.Second)
+	same := func(what string, id int64, issuer string, last time.Time, roles ...string) {
+		t.Helper()
+		got, err := s.ByID(ctx, id)
+		if err != nil || got.Issuer != issuer || !got.LastLoginAt.Equal(last) || !slices.Equal(got.Roles, roles) || got.Status != StatusActive {
+			t.Fatalf("%s: %+v %v; want issuer %q, last login %v, roles %v", what, got, err, issuer, last, roles)
+		}
+	}
+
+	// An account made at a first login keeps the issuer that vouched.
+	u, err := s.Create(ctx, NewUser{Provider: p, Subject: "s1", Issuer: a, Roles: []string{"operator"}}, "jit", "")
+	if err != nil || u.Issuer != a {
+		t.Fatalf("created %+v %v", u, err)
+	}
+	for what, f := range map[string]func() (User, error){
+		"Lookup": func() (User, error) { return s.Lookup(ctx, p, "s1") },
+		"ByName": func() (User, error) { return s.ByName(ctx, Name(p, "s1")) },
+		"ByID":   func() (User, error) { return s.ByID(ctx, u.ID) },
+	} {
+		if got, err := f(); err != nil || got.Issuer != a {
+			t.Fatalf("%s: issuer %q %v", what, got.Issuer, err)
+		}
+	}
+	if l, err := s.List(ctx, p); err != nil || len(l) != 1 || l[0].Issuer != a {
+		t.Fatalf("List: %+v %v", l, err)
+	}
+	// The same issuer again: the login is recorded.
+	if err := s.RecordLogin(ctx, u.ID, a, t0); err != nil {
+		t.Fatal(err)
+	}
+	same("a second login from the same issuer", u.ID, a, t0, "operator")
+	// Another issuer with the same subject: refused, and the row is as it was.
+	if err := s.RecordLogin(ctx, u.ID, b, t0.Add(time.Hour)); !errors.Is(err, ErrIssuer) {
+		t.Fatalf("a login from another issuer: %v", err)
+	}
+	same("after the refused login", u.ID, a, t0, "operator")
+
+	// A row from before the column (no issuer) is bound by its next login,
+	// and held to that issuer from then on.
+	leg, err := s.Create(ctx, NewUser{Provider: p, Subject: "legacy", Roles: []string{"viewer"}}, "host command", "host")
+	if err != nil || leg.Issuer != "" {
+		t.Fatalf("a user without an issuer: %+v %v", leg, err)
+	}
+	if err := s.RecordLogin(ctx, leg.ID, a, t0); err != nil {
+		t.Fatal(err)
+	}
+	same("a legacy row after its first login", leg.ID, a, t0, "viewer")
+	if err := s.RecordLogin(ctx, leg.ID, b, t0.Add(time.Hour)); !errors.Is(err, ErrIssuer) {
+		t.Fatalf("another issuer after the bind: %v", err)
+	}
+	same("a legacy row after the refused login", leg.ID, a, t0, "viewer")
+	if err := s.RecordLogin(ctx, leg.ID, a, t0.Add(2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	same("a legacy row's later login", leg.ID, a, t0.Add(2*time.Hour), "viewer")
+
+	// A login always names its issuer; nobody is bound to "".
+	un, err := s.Create(ctx, NewUser{Provider: p, Subject: "unbound"}, "host command", "host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecordLogin(ctx, un.ID, "", t0); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a login without an issuer: %v", err)
+	}
+	if err := s.RecordLogin(ctx, un.ID, "https://"+strings.Repeat("x", MaxIssuer), t0); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("an issuer past %d bytes: %v", MaxIssuer, err)
+	}
+	same("after two refused issuers", un.ID, "", time.Time{})
+	if err := s.RecordLogin(ctx, 1<<40, a, t0); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a login of nobody: %v", err)
+	}
+	if _, err := s.Create(ctx, NewUser{Provider: p, Subject: "long", Issuer: "https://" + strings.Repeat("x", MaxIssuer)}, "x", ""); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a new user with an issuer past %d bytes: %v", MaxIssuer, err)
+	}
+
+	// The capped creations keep the issuer too.
+	if c, err := s.CreateCapped(ctx, NewUser{Provider: p, Subject: "capped", Issuer: b}, "jit", "", 100, 100, time.Now()); err != nil || c.Issuer != b {
+		t.Fatalf("CreateCapped: %+v %v", c, err)
+	}
+	if c, err := s.CreatePublic(ctx, NewUser{Provider: p, Subject: "pub", Issuer: b}, "public", "", 100, 100, 1000, time.Now()); err != nil || c.Issuer != b || !c.Public {
+		t.Fatalf("CreatePublic: %+v %v", c, err)
+	}
+	// (Swept again, so the count of public accounts other checks cap is theirs.)
+	if gone, err := s.DeleteIdlePublic(ctx, p, time.Now().Add(time.Hour)); err != nil || len(gone) != 1 {
+		t.Fatalf("sweeping the public account: %+v %v", gone, err)
+	}
+
+	// Two issuers racing for an unbound row: one wins, every login from the
+	// other is refused, and the row holds the winner.
+	race, err := s.Create(ctx, NewUser{Provider: p, Subject: "race"}, "host command", "host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	type res struct {
+		issuer string
+		err    error
+	}
+	out := make(chan res, 20)
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			iss := a
+			if i%2 == 1 {
+				iss = b
+			}
+			out <- res{iss, s.RecordLogin(ctx, race.ID, iss, t0)}
+		}(i)
+	}
+	wg.Wait()
+	close(out)
+	won, _ := s.ByID(ctx, race.ID)
+	if won.Issuer != a && won.Issuer != b {
+		t.Fatalf("the raced row is bound to %q", won.Issuer)
+	}
+	for r := range out {
+		switch {
+		case r.issuer == won.Issuer && r.err != nil:
+			t.Errorf("a login from the winning issuer: %v", r.err)
+		case r.issuer != won.Issuer && !errors.Is(r.err, ErrIssuer):
+			t.Errorf("a login from the losing issuer: %v", r.err)
+		}
+	}
+}
+
+func TestMemStoreIssuer(t *testing.T) { runIssuerSuite(t, NewMemStore(time.Now), "iss") }
+
+func TestIssuerHolds(t *testing.T) {
+	for _, c := range []struct {
+		stored, presented string
+		want              error
+	}{
+		{"https://a.example", "https://a.example", nil},
+		{"", "https://a.example", nil}, // not bound yet: RecordLogin binds it
+		{"https://a.example", "https://b.example", ErrIssuer},
+		{"https://a.example", "https://a.example/", ErrIssuer}, // compared as they are, like the iss claim
+		{"https://a.example", "", ErrIssuer},
+		{"", "", ErrIssuer},
+	} {
+		if err := (User{Issuer: c.stored}).IssuerHolds(c.presented); !errors.Is(err, c.want) || (c.want == nil && err != nil) {
+			t.Errorf("stored %q, presented %q: %v, want %v", c.stored, c.presented, err, c.want)
+		}
+	}
+}
+
+// The cache keeps the issuer, and follows a bind made through it: a person
+// served from the cache while the Well is down is held to their issuer.
+func TestCacheKeepsTheIssuer(t *testing.T) {
+	ctx := context.Background()
+	ds := &downStore{Store: NewMemStore(time.Now)}
+	c := NewCached(ds, time.Now)
+	const a, b = "https://idp-a.example", "https://idp-b.example"
+	u, _ := c.Create(ctx, NewUser{Provider: "acme", Subject: "legacy"}, "x", "")
+	if got, err := c.Lookup(ctx, "acme", "legacy"); err != nil || got.Issuer != "" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if err := c.RecordLogin(ctx, u.ID, a, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RecordLogin(ctx, u.ID, b, time.Now()); !errors.Is(err, ErrIssuer) {
+		t.Fatalf("another issuer through the cache: %v", err)
+	}
+	ds.down = true
+	got, err := c.Lookup(ctx, "acme", "legacy")
+	if err != nil || !got.FromCache || got.Issuer != a {
+		t.Fatalf("from the cache after the bind: %+v %v", got, err)
+	}
+	if err := got.IssuerHolds(b); !errors.Is(err, ErrIssuer) {
+		t.Fatalf("another issuer against the cached person: %v", err)
 	}
 }
