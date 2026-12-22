@@ -44,6 +44,8 @@ Already written, from series 2026-11-15, and waiting on ruling 4:
 | S-EAST-PAIR (plan 6, ADR-150) | Not forged: needs hardware Stevie adds, and plans 4 and 5 closed. S-EAST-AUTH did its narrow first part |
 | ADR-151 (the log store is a setting) | Its plan follows plan 5's verdict |
 
+**2026-12-22:** what this series still waits for (the S-CNSA-NOW sitting and its Step 154, the S-KEY-GATE drill, S-FEDERATE's Phase 12, and the three rows above) is put in one order, with the residue found since, in `S-ROLL-CALL-battle-plan.md`.
+
 ## Order
 
 ```
