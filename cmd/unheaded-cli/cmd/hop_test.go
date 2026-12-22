@@ -475,10 +475,16 @@ func le(key uint32, value uint64) (string, []byte) {
 	return string(binary.LittleEndian.AppendUint32(nil, key)), binary.LittleEndian.AppendUint64(nil, value)
 }
 
-func pinHolding(path string, entries ...[2]uint64) *fakePin {
+// kv is one u32 -> u64 entry of CONFIG or STATS.
+type kv struct {
+	k uint32
+	v uint64
+}
+
+func pinHolding(path string, entries ...kv) *fakePin {
 	p := &fakePin{path: path, entries: map[string][]byte{}}
 	for _, e := range entries {
-		k, v := le(uint32(e[0]), e[1]) // #nosec G115 -- test keys are small
+		k, v := le(e.k, e.v)
 		p.entries[k] = v
 	}
 	return p
@@ -489,8 +495,8 @@ func pinHolding(path string, entries ...[2]uint64) *fakePin {
 func TestHopStatus_PrintsModeAndCounters(t *testing.T) {
 	writers := fakePins(t)
 	held := map[string]*fakePin{
-		"/pins/CONFIG": pinHolding("/pins/CONFIG", [2]uint64{4, 1}, [2]uint64{0, 9}),
-		"/pins/STATS":  pinHolding("/pins/STATS", [2]uint64{0, 41}, [2]uint64{3, 2}, [2]uint64{15, 2}, [2]uint64{16, 1}),
+		"/pins/CONFIG": pinHolding("/pins/CONFIG", kv{4, 1}, kv{0, 9}),
+		"/pins/STATS":  pinHolding("/pins/STATS", kv{0, 41}, kv{3, 2}, kv{15, 2}, kv{16, 1}),
 	}
 	asked := readOnlyPins(t, held)
 	ctx := testContext(DefaultConfig())
@@ -533,7 +539,7 @@ func TestHopStatus_PrintsModeAndCounters(t *testing.T) {
 // mode says, so status says when one is set.
 func TestHopStatus_SaysWhenAHopLimitIsSet(t *testing.T) {
 	readOnlyPins(t, map[string]*fakePin{
-		"/pins/CONFIG": pinHolding("/pins/CONFIG", [2]uint64{3, 8}),
+		"/pins/CONFIG": pinHolding("/pins/CONFIG", kv{3, 8}),
 		"/pins/STATS":  pinHolding("/pins/STATS"),
 	})
 	ctx := testContext(DefaultConfig())
