@@ -268,8 +268,11 @@ type Server struct {
 	viewerPacketsDropped atomic.Int64
 
 	// PostgreSQL health persistence (optional — nil when Postgres unavailable)
-	wellDB     *sql.DB
-	wellBridge *database.WotanBridge
+	// well is nil until The Well is connected. wellRetry: it is configured
+	// but did not answer at start, so Start keeps trying (wellConnect).
+	well        atomic.Pointer[wellConn]
+	wellRetry   bool
+	wellConnect func(context.Context) (*sql.DB, error)
 
 	// readyState caches /ready's answer (ready.go)
 	readyState readiness
@@ -482,14 +485,25 @@ func NewServer(config *Config, log *logger.Logger) (*Server, error) {
 	}
 
 	// Optional: connect to PostgreSQL (The Well) for health persistence.
-	// If unavailable the dashboard works identically — in-memory only.
-	wellDB, wellErr := database.Connect(context.Background(), database.OpsWriterConfig())
-	if wellErr != nil {
-		log.Warn().Err(wellErr).Msg("Postgres unavailable — health persistence disabled")
-	} else {
-		s.wellDB = wellDB
-		s.wellBridge = database.NewWotanBridge(wellDB)
+	// Without credentials the dashboard works identically, in memory only.
+	// With them, a Well that does not answer yet is waited for (Start):
+	// after a hard stop Postgres recovers for a minute or two while the
+	// stack starts, and one failed ping at start used to leave persistence
+	// off and /ready at 503 until someone restarted the container
+	// (2026-12-22, eight and a half hours).
+	s.wellConnect = func(ctx context.Context) (*sql.DB, error) {
+		return database.Connect(ctx, database.OpsWriterConfig())
+	}
+	wellDB, wellErr := s.wellConnect(context.Background())
+	switch {
+	case wellErr == nil:
+		s.setWell(wellDB)
 		log.Info().Msg("Postgres connected — health persistence enabled (The Well)")
+	case errors.Is(wellErr, database.ErrMissingCredentials):
+		log.Warn().Err(wellErr).Msg("Postgres unavailable — health persistence disabled")
+	default:
+		s.wellRetry = true
+		log.Warn().Err(wellErr).Msg("Postgres unavailable — health persistence waits for it, retrying in the background")
 	}
 
 	// The log buffer starts empty. It used to be seeded with startup lines
@@ -797,7 +811,10 @@ func (s *Server) Start(ctx context.Context) error {
 	// Akira's health reports into The Well (service_health_current and
 	// _transitions), when The Well is connected. Its own stream, not the
 	// UI event stream: every check of every service would flood the page.
-	if s.wellBridge != nil && s.config.WotanAddr != "" && s.config.WotanClient != nil {
+	switch {
+	case s.wellRetry:
+		go s.connectWellLater(ctx, wellRetryFirst, wellRetryMax)
+	case s.well.Load() != nil && s.persistsHealth():
 		go s.persistHealthReports(ctx)
 	}
 
@@ -1407,7 +1424,8 @@ func (s *Server) handleHealthHistory(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if s.wellBridge == nil {
+	well := s.well.Load()
+	if well == nil {
 		httputil.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{
 			"error": "health persistence unavailable (Postgres not connected)",
 		})
@@ -1426,7 +1444,7 @@ func (s *Server) handleHealthHistory(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	history, err := s.wellBridge.QueryHealthHistory(r.Context(), service, limit)
+	history, err := well.bridge.QueryHealthHistory(r.Context(), service, limit)
 	if err != nil {
 		s.log.Error().Err(err).Str("service", service).Msg("health history query failed")
 		http.Error(w, "internal server error", http.StatusInternalServerError)
@@ -2482,8 +2500,8 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		}
 
 		// Close Postgres connection (The Well)
-		if s.wellDB != nil {
-			if err := s.wellDB.Close(); err != nil {
+		if well := s.well.Load(); well != nil {
+			if err := well.db.Close(); err != nil {
 				s.log.Error().Err(err).Msg("postgres (well) close error")
 			} else {
 				s.log.Info().Msg("Postgres (The Well) connection closed")
@@ -3167,6 +3185,62 @@ func fetchURL(ctx context.Context, url string) (string, error) {
 	return string(body), nil
 }
 
+// wellConn is The Well as the dashboard uses it: the pool and the bridge
+// that writes Akira's health reports through it.
+type wellConn struct {
+	db     *sql.DB
+	bridge *database.WotanBridge
+}
+
+func (s *Server) setWell(db *sql.DB) {
+	s.well.Store(&wellConn{db: db, bridge: database.NewWotanBridge(db)})
+}
+
+// persistsHealth: there is a Wotan client to read the health reports from.
+func (s *Server) persistsHealth() bool {
+	return s.config.WotanAddr != "" && s.config.WotanClient != nil
+}
+
+// How long connectWellLater waits between tries: doubling from the first
+// to the cap.
+const (
+	wellRetryFirst = 5 * time.Second
+	wellRetryMax   = time.Minute
+)
+
+// connectWellLater is the retry for a Well that did not answer when the
+// server was built. It tries until one connection works or ctx ends, logs
+// the recovery only (the first failure is already logged), and then does
+// what Start does with a Well connected from the beginning.
+func (s *Server) connectWellLater(ctx context.Context, first, max time.Duration) {
+	wait, failures := first, 1 // the one at start
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		db, err := s.wellConnect(ctx)
+		if err != nil {
+			failures++
+			if wait *= 2; wait > max {
+				wait = max
+			}
+			continue
+		}
+		if ctx.Err() != nil { // stopped while connecting: nobody would close it
+			_ = db.Close()
+			return
+		}
+		s.setWell(db)
+		s.log.Info().Int("failed_attempts", failures).Msg("Postgres connected — health persistence enabled (The Well)")
+		if s.persistsHealth() {
+			s.persistHealthReports(ctx)
+		}
+		return
+	}
+}
+
 // persistHealthReports streams system.health.reports into The Well until
 // ctx ends, reconnecting after any failure. A report the gate or the bridge
 // refuses is counted and skipped; the bridge ignores anything older than what
@@ -3186,7 +3260,7 @@ func (s *Server) persistHealthReports(ctx context.Context) {
 			s.log.Warn().Err(err).Msg("health persistence: cannot stream health reports; retrying")
 		} else {
 			s.log.Info().Str("topic", database.HealthReportTopic).Msg("health persistence: streaming into The Well")
-			gate.consume(ctx, ch, s.wellBridge.HandleHealthReport)
+			gate.consume(ctx, ch, s.well.Load().bridge.HandleHealthReport)
 		}
 		select {
 		case <-ctx.Done():

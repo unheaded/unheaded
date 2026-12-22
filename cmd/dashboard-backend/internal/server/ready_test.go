@@ -5,6 +5,7 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -130,11 +131,78 @@ func TestReadyEndsWhenADependencyHangs(t *testing.T) {
 
 func TestReadyWithAWellConfiguredButNotConnected(t *testing.T) {
 	s := newTestServer(t)
-	s.started, s.wellDB = true, nil
+	s.started = true
 	t.Setenv("WELL_PASSWORD", "x")
 	failed, checks := s.ready(time.Now())
 	if len(failed) != 1 || failed[0] != "well" || checks["well"] != "down" {
 		t.Fatalf("failed %v checks %v", failed, checks)
+	}
+}
+
+// The restore of 2026-12-22: Postgres was still recovering when the
+// dashboard started, one ping failed, and nothing tried again.
+func TestTheWellIsWaitedForWhenItDoesNotAnswerAtStart(t *testing.T) {
+	s := newTestServer(t)
+	s.started = true
+	t.Setenv("WELL_PASSWORD", "x")
+	if s.persistsHealth() {
+		t.Skip("the test server has a Wotan client; the stream would not end")
+	}
+	var tries atomic.Int32
+	s.wellConnect = func(context.Context) (*sql.DB, error) {
+		if tries.Add(1) < 3 {
+			return nil, errors.New("database ping: pq: the database system is starting up (57P03)")
+		}
+		return sql.Open("postgres", "host=127.0.0.1 port=1 sslmode=disable") // opens nothing until used
+	}
+	wellCheck := func() error {
+		for _, c := range s.readyChecks() {
+			if c.name == "well" {
+				return c.run(context.Background())
+			}
+		}
+		t.Fatal("no well check")
+		return nil
+	}
+	if err := wellCheck(); !errors.Is(err, errNotConnected) {
+		t.Fatalf("before: %v, want not connected", err)
+	}
+	done := make(chan struct{})
+	go func() {
+		s.connectWellLater(context.Background(), time.Millisecond, 4*time.Millisecond)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("still trying after 5 s")
+	}
+	well := s.well.Load()
+	if well == nil || well.bridge == nil || tries.Load() != 3 {
+		t.Fatalf("well %v after %d tries, want connected at the third", well, tries.Load())
+	}
+	t.Cleanup(func() { _ = well.db.Close() })
+	if err := wellCheck(); errors.Is(err, errNotConnected) {
+		t.Fatal("after: /ready still answers not connected; it must ping the pool")
+	}
+}
+
+func TestWaitingForTheWellEndsWithTheServer(t *testing.T) {
+	s := newTestServer(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	var tries atomic.Int32
+	s.wellConnect = func(context.Context) (*sql.DB, error) {
+		tries.Add(1)
+		cancel() // the server stops while this try is under way
+		return sql.Open("postgres", "host=127.0.0.1 port=1 sslmode=disable")
+	}
+	s.connectWellLater(ctx, time.Millisecond, time.Millisecond)
+	if s.well.Load() != nil || tries.Load() != 1 {
+		t.Fatalf("well %v after %d tries: a connection made during the stop must be closed, not kept", s.well.Load(), tries.Load())
+	}
+	s.connectWellLater(ctx, time.Millisecond, time.Millisecond) // already stopped: no try at all
+	if tries.Load() != 1 {
+		t.Fatalf("%d tries after the stop", tries.Load())
 	}
 }
 
