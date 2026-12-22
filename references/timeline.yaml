@@ -1,5 +1,5 @@
 version: 1.0.0
-last_updated: 2026-12-19T02:43:27.293091Z
+last_updated: 2026-12-22T06:23:45.843533Z
 status: alpha
 phases:
   - id: phase-0
@@ -90,6 +90,7 @@ phases:
       - phase-3-item-26b5cb87
       - phase-3-item-8d7e3a35
       - phase-3-item-e09a47bf
+      - phase-3-item-cfeed9a8
       - phase-3-item-020526f9
       - phase-3-item-ef2bf6a0
       - phase-3-item-5d165ac5
@@ -466,6 +467,11 @@ milestones:
     status: completed
     progress: 100
     description: '**CNSA 2.0 as far as tools allow, four dashboard pages, scrape gaps closed (2026-12-12 → 12-19).** S-CNSA-NOW merged and live 2026-12-15 (ADR-159, ADR-160): every handshake, refusal, certificate end and signature is a metric, alert rules are generated from the crypto policy, new keys are ML-DSA-87, and what cannot meet the profile is listed in `compliance/crypto/exceptions.yaml`. Live on west 12-16: the Logs page (S-LOG-VIEWER, ADR-164), the Latency page (S-LATENCY-OPS), Tyrin''s verdicts table (S-VERDICTS-TABLE) and names on the Flows page (S-FLOW-NAMES, also on east), with ADR-165 H1 and H6; the Flows page''s feel was reworked on Stevie''s word 12-18. Scrape gaps: a decoy or crypto counter back from a monitoring gap is no longer taken for new when its count and its process''s start time are those seen before (tripwire fix live 12-16, crypto rules 12-18), and since 12-19 services under `ProcSubset=pid` (tyrin, wiki-server) publish that start time too. Older review lows closed: one rate limiter per route in protocol-api, bounded request-metric labels in the gateway, a capped rate table keyed by address in shield. Proposed, parked: ADR-165 H2 to H5 (one home for each security decision).'
+  - id: phase-3-item-cfeed9a8
+    name: Back after a hard stop, and one order for what is left
+    status: completed
+    progress: 100
+    description: '**Back after a hard stop, and one order for what is left (2026-12-19 → 12-22).** West was powered off on 2026-12-19 with the Kingdom running and stayed off for about 59 hours; on 12-22 the stack was restored (Postgres synced its data directory and came back clean, a full dump of every database passed, no store lost a part; no backup sets exist for 12-20 and 12-21). `S-ROLL-CALL` (`docs/battle-plans/S-ROLL-CALL-battle-plan.md`) puts every open item of the 2026-12-10 series and the residue since into one order: what an agent runs, and Stevie''s sittings (certificates and signing keys, the key gate drill, the providers, S-WEST-GROUND, PostgreSQL 18, S-LOG-WEEK-2). Done from it: 60 risk acceptances renewed to 2027-03-22; the ADR index recounted (162 rows); `test-go-root.sh` rebuilds eBPF objects older than their sources; a link to one item keeps its fragment across the issuer''s login (ADR-163); oxlint and pyyaml pins. The AES-128 allowance on strict links ran out on 12-22; no running program had negotiated AES-128 since its start.'
   - id: phase-3-item-020526f9
     name: Resolved since this list was written:* Captain Track call
     status: completed
