@@ -48,6 +48,7 @@ import (
 	"unheaded/pkg/auth"
 	"unheaded/pkg/bff"
 	"unheaded/pkg/compliance/well"
+	"unheaded/pkg/cryptopolicy"
 	"unheaded/pkg/database"
 	"unheaded/pkg/discovery"
 	"unheaded/pkg/httputil"
@@ -289,6 +290,9 @@ type Server struct {
 	readyState readiness
 	// topology caches /api/v1/topology's answer (topology.go)
 	topology topologyState
+	// cryptoPolicy is the policy the crypto tile judges by: this process's
+	// (crypto_summary.go; a test puts another in its place).
+	cryptoPolicy func() *cryptopolicy.Policy
 
 	// Trace pipeline buffer (last 1000 events from traces.* topics)
 	traceBuffer *TraceBuffer
@@ -504,6 +508,10 @@ func NewServer(config *Config, log *logger.Logger) (*Server, error) {
 		shutdown:      make(chan struct{}),
 	}
 	s.topology.set = topoSet
+	// The crypto policy of this process, read once (a file that does not
+	// load stops the start, as for every reader of it).
+	policy := cryptopolicy.Process()
+	s.cryptoPolicy = func() *cryptopolicy.Policy { return policy }
 
 	// Optional: connect to PostgreSQL (The Well) for health persistence.
 	// Without credentials the dashboard works identically, in memory only.
@@ -691,6 +699,9 @@ func (s *Server) setupRoutes() {
 
 	// Hosts, services and which is on which (ADR-076, re-scoped)
 	s.mux.HandleFunc(topologyPath, s.handleTopology)
+
+	// The crypto tile's numbers (ADR-160, "Views")
+	s.mux.HandleFunc(cryptoSummaryPath, s.handleCryptoSummary)
 
 	// Compliance crosswalk (ADR-097).
 	var cs *complianceSource
