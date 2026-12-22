@@ -108,7 +108,7 @@ func main() {
 			{Name: "snapshot", Purpose: "sealed baseline snapshot"},
 			{Name: "ansible", Purpose: "render Ansible from the catalog"},
 			{Name: "profile", Purpose: "control profiles in the Well"},
-			{Name: "well", Purpose: "sync the catalog into the Well"},
+			{Name: "well", Purpose: "sync the catalog into the Well; carry findings triage to it"},
 			{Name: "baseline", Purpose: "host baseline"},
 			{Name: "wire", Purpose: "wire compliance plane, off unless --serve (ADR-127)"},
 		},

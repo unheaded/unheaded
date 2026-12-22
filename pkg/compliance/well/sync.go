@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"sort"
 
 	"github.com/lib/pq"
@@ -74,15 +73,7 @@ func Sync(ctx context.Context, repoDir string, cfgDB, opsDB *sql.DB, actor strin
 	if err != nil {
 		return nil, err
 	}
-	cat, err := crosswalk.LoadFS(os.DirFS(repoDir), "compliance/catalog/frameworks", "compliance/catalog/controls.yaml")
-	if err != nil {
-		return nil, err
-	}
-	raw, err := os.ReadFile(repoDir + "/compliance/findings/register.yaml") // #nosec G304 -- fixed path under the operator's repo dir
-	if err != nil {
-		return nil, err
-	}
-	reg, err := crosswalk.LoadRegister(raw, cat)
+	cat, reg, err := loadRegister(repoDir)
 	if err != nil {
 		return nil, err
 	}
