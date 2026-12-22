@@ -1,4 +1,4 @@
-.TH TYRIN 1 "2026-12-07" "unheaded 0d2fc7bb" "Unheaded Kingdom"
+.TH TYRIN 1 "2026-12-22" "unheaded 945afc375" "Unheaded Kingdom"
 .SH NAME
 tyrin \- Keep the verdicts on every third\-party dependency, and check a checkout against them.
 .SH SYNOPSIS
@@ -18,10 +18,16 @@ print the decisions as markdown (\-log FILE; no FILE: the seed verdicts)
 print the direct dependencies of a checkout and their drift from the inventory, as JSON (\-root DIR)
 .TP
 .B check
-exit 1 when a checkout uses a dependency whose verdict is cut (\-root DIR, \-log FILE, \-require\-verdict, \-json)
+exit 1 when a checkout uses a dependency whose verdict is cut; the verdicts are the Well's, or a signed export's, or the seed's when neither is there (\-root DIR, \-export FILE, \-export\-key FILE, \-log FILE, \-well\-timeout D, \-require\-verdict, \-json)
 .TP
 .B enrich
 write the advisories that touch a checkout's pins, from the OSV copy and KEV (\-root DIR, \-osv\-dir DIR, \-kev FILE, \-out FILE)
+.TP
+.B verify
+check the signature of a signed export or signed VEX against a public key (\-key FILE, \-print) FILE
+.TP
+.B vex
+write the advisories report as a CycloneDX 1.6 VEX document (\-advisories FILE, \-out FILE)
 .SH OPTIONS
 .TP
 .B \-h, \-\-help
@@ -32,9 +38,12 @@ output version information and exit
 .SH EXIT STATUS
 Exit codes: 0 ok, 1 failure or a gate violation, 2 usage or configuration error.
 serve needs AUTH_ENABLED=true: every call needs a login, an API key or a service token, and a verdict needs a person with admin or operator.
+check says on stderr where its verdicts came from. A signed export that is there and does not verify is a failure, never a reason to use the seed.
 .SH EXAMPLES
 .EX
 tyrin check \-root .
+tyrin check \-root . \-export docs/policy/third\-party\-verdicts.json \-export\-key tyrin\-export.pub
+tyrin verify \-key /etc/unheaded/keys/tyrin\-export.pub third\-party\-verdicts.json
 tyrin export \-log /var/lib/unheaded/tyrin/verdicts.jsonl
 .EE
 .SH SEE ALSO

@@ -4,7 +4,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 -->
 # ADR-113: Third-party verdicts as a Kingdom service ("_____", name TBD)
 
-**Status:** Proposed (pitch, parked under ADR-112). Brainstorm before acceptance; nothing is built. Addenda 2026-10-30: accuracy check, SBOM documentation, daily project + environment checks. Update 2026-11-15: a second draft merged and checked against the repository; wanted in alpha, low priority. 2026-12-11: merged into develop (`1b3ac20e`) and live on west since 2026-12-07 (`unheaded-tyrin`, with the daily enrichment timer). Acceptance is Stevie's.
+**Status:** Proposed (pitch, parked under ADR-112). Brainstorm before acceptance; nothing is built. Addenda 2026-10-30: accuracy check, SBOM documentation, daily project + environment checks. Update 2026-11-15: a second draft merged and checked against the repository; wanted in alpha, low priority. 2026-12-11: merged into develop (`1b3ac20e`) and live on west since 2026-12-07 (`unheaded-tyrin`, with the daily enrichment timer). 2026-12-22: the gate's sources, the signed export, the audit table and the VEX output are built on `rc3-tyrin` (status note at the end), not live. Acceptance is Stevie's.
 **Date:** 2026-10-30
 **Grounded on:** `churn/2026-10-30` at `efa90e18`
 **Related:**
@@ -495,3 +495,28 @@ Stevie, 2026-12-08: "add to tyrin adr/work ability to list and watch other packa
   - An entry in an ecosystem that isn't fetched shows "not fetched", not "no advisories".
 - **Watching:** an advisory new since the last run goes into the daily digest (one digest mail a day), never a mail of its own. Metric `unheaded_tyrin_watched_advisories`.
 - **When a watched package becomes a dependency,** the scanner finds its pin and the entry shows "now pinned", so the two views never disagree.
+
+## Status 2026-12-22: the gate's sources, the signed export, the audit table, VEX
+
+Stevie, 2026-12-22: build the half of this ADR that was decided and never built. A comb of the ADR against the code found four things. They are built on branch `rc3-tyrin`; nothing is on a host. The gate still warns only: no enforce switch was added or changed.
+
+| Decided here | Built as | Where |
+|---|---|---|
+| R5: the gate reads the service's verdicts; CI, which cannot reach the Well, reads a signed export | `tyrin check` reads, in order: `-log`, a signed export (`-export`, signature first, then content), the Well with the service's own login, the seed in the binary. It names the source on stderr, and the reason when it fell back to the seed. An export that is there and does not verify fails the gate | `cmd/tyrin/source.go`, `wellstore.ReadCurrent` |
+| R5, R6: `GET /api/v1/export`, the signed JSON; accuracy requirement 9 | The verdict set in an envelope, sealed by `pkg/gungnir` (an evidence seal, purpose `tyrin-verdicts-v1`); `tyrin verify` checks one. The key is a file on the host (`TYRIN_EXPORT_KEY_FILE`); no route serves a key | `cmd/tyrin/internal/signed`, `internal/verdict/export.go`, `server.go` |
+| R8: writes are always audited, in a `verdict_audit` table in the schema, append-only | Migration 075: one row per verdict row, written by a trigger in the verdict's transaction, with the Well's clock, the authenticated subject, how the login was proved and its roles, and the database login. `GET /api/v1/audit` for a person with admin or operator | `db/migrations/075_config_tyrin_verdict_audit.sql`, `scripts/well/test-tyrin-audit.sh`, `internal/wellstore` |
+| Accuracy requirement 1 and the daily run's step 3: VEX for vulnerability status | `GET /api/v1/vex`, `/api/v1/vex.signed` and `tyrin vex`: the advisories report as CycloneDX 1.6 VEX, components named as `sbom/*.json` names them | `cmd/tyrin/internal/vex` |
+
+Where the build departs from the wording above, and why:
+
+- **ML-DSA-87, not ML-DSA-65.** R5 and requirement 9 say ML-DSA-65 through `pkg/gungnir`. Since ADR-159 a key made now is ML-DSA-87, and `pkg/gungnir` signs with whichever the key is. An ML-DSA-65 key still works until the crypto policy's `accept_mldsa65_until`.
+- **The audit row is the database's, not the service's.** R8 has the service write it. A trigger writes it instead: a binary from before 075, or `psql` by hand, is audited too, and `tyrin_svc` needs no right to write the table, so it cannot forge a row. The settings that carry the login's method and roles follow 019's `well.change_reason`.
+- **The export carries no author and no note.** R5 puts the file in the repository, which is public. The gate needs the item and its verdict; who and why stay in the store and the audit table.
+- **The gate may read the Well directly.** Requirement 3 sends every other consumer through the service. `tyrin check` is the service's own binary with the service's own login (`tyrin_svc`), reading one view; no other role gained a grant. Everything else, CI included, reads the signed export.
+- **Every VEX entry is `in_triage`.** The daily run's step 3 wants affected, not affected, fixed or under investigation, with a reason. A version match gives only the last. Recording a person's assessment needs a write path and a table, and question 12 (who writes VEX statements) is open.
+
+Still open from this ADR, unchanged by this note: the signed `audit.tyrin.verdict` event on Wotan (R6, R8); `GET /api/v1/items` and `POST /api/v1/runs` (R6) with the `scan`, `occurrence` and `finding` tables; the CycloneDX component inventory, SPDX and the generated inventory document (accuracy requirement 1); the completeness gate (3); the environment collectors and the daily diff; the method document; the watchlist (2026-12-08). New questions:
+
+19. Where does CI take the export's public key from? A key committed beside the export can be changed by the same pull request that changes the export.
+20. An older export still verifies. Should the gate refuse one older than some age, or one whose sequence number went backwards?
+21. Audit rows are never removed. Is 455 days (ADR-092) a floor, as built, or should rows past it go?
