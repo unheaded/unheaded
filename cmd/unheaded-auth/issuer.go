@@ -148,8 +148,11 @@ type issuer struct {
 	codes     *codes              // issued authorization codes (token.go)
 	fed       *federation         // the adopter's providers (federation.go); nil without
 
-	resetMu   sync.Mutex
-	resetSeen map[string]time.Time // mfa_reset_at per user at the last load
+	resetMu sync.Mutex
+	resets  *resetLedger // the mfa_reset_at counted per user (usersync.go)
+
+	reloadMu   sync.Mutex // one load of the users file at a time
+	usersStamp fileStamp  // the users file as last looked at, loaded or refused
 
 	mu    sync.RWMutex
 	users map[string]user
@@ -256,6 +259,10 @@ func newIssuer(cfg issuerConfig) (*issuer, error) {
 	if err != nil {
 		return nil, err
 	}
+	resets, err := loadResetLedger(filepath.Join(cfg.StateDir, mfaResetsFile))
+	if err != nil {
+		return nil, err
+	}
 	s := &issuer{
 		cfg:       cfg,
 		priv:      priv,
@@ -266,6 +273,7 @@ func newIssuer(cfg issuerConfig) (*issuer, error) {
 		tickets:   newTickets(),
 		enrols:    newEnrolments(),
 		mfa:       st,
+		resets:    resets,
 		asserts:   newOpenAsserts(),
 	}
 	if len(cfg.MFAVerifiers) > 0 {
@@ -319,6 +327,25 @@ func (s *issuer) noticeLostState() {
 // ReloadUsers re-reads the users file. On error the users already loaded
 // stay in force.
 func (s *issuer) ReloadUsers() error {
+	s.reloadMu.Lock()
+	defer s.reloadMu.Unlock()
+	return s.reloadLocked(stampOf(s.cfg.UsersFile))
+}
+
+// reloadLocked is the one load of the users file: the start, SIGHUP, an
+// enrolment and syncUsers all come through it. stamp is the file as seen
+// just before the read; it is kept whatever the outcome, so a refused file
+// is tried once and not at every login, and a file replaced between the
+// look and the read is read again at the next look. Called with reloadMu.
+func (s *issuer) reloadLocked(stamp fileStamp) (err error) {
+	s.usersStamp = stamp
+	defer func() {
+		if err != nil {
+			usersFileRefused.Set(1)
+		} else {
+			usersFileRefused.Set(0)
+		}
+	}()
 	users, err := loadUsers(s.cfg.UsersFile)
 	if err != nil {
 		return err
@@ -619,6 +646,7 @@ func (s *issuer) passwordStep(r *http.Request, username, password, src string) (
 		s.lock.abandon(username, src)
 		return user{}, pwBusy, 0
 	}
+	s.syncUsers()
 	s.mu.RLock()
 	u, known := s.users[username]
 	dummy := s.dummy

@@ -1405,7 +1405,8 @@ services:
   # hybrid ML-KEM only, certificate from scripts/gen-dev-certs.sh; S-IRON-GATE
   # Phase 8 replaced -dev-plaintext). The users file and key come from
   # scripts/gen-dev-keys.sh (gitignored; run it with sudo so uid 16735 can
-  # read both). Reload users: docker compose kill -s HUP auth.
+  # read both). A changed users file is read again by itself; at once with
+  # docker compose kill -s HUP auth.
   auth:
     <<: *ground
     logging: *journald-logging
