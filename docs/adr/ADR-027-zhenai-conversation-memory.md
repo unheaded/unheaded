@@ -1,5 +1,7 @@
 # ADR-027: Zhenai Conversation Memory — Persistent Cross-Session Recall
 
+**Status (2026-12-22):** Superseded in part: the embedder is gone and recall is Postgres full-text search. See "Superseded in part 2026-12-22" at the end. The next line is the 2026-04-04 status, kept as written.
+
 **Status:** Accepted (implemented 2026-04-04: semantic recall + browser; `zhen_memories` in The Well)
 **Date:** 2026-04-03
 **Deciders:** Captain, Architect, Developer
@@ -136,3 +138,17 @@ This creates a **flywheel**: conversations → training data → better model �
   - Mitigate: consolidation includes "still valid?" check, expired decisions flagged
 - Memory pollution: low-quality conversations dilute search
   - Mitigate: "Remember" flag for validated answers, weight flagged memories higher
+
+## Superseded in part 2026-12-22
+
+Stevie, 2026-12-22: "Remove entirely". What this ADR calls Layer 2 (each turn embedded with all-MiniLM-L6-v2, semantic search) and the embedding recall over `zhen_memories` that was built from it are superseded. Layers 1 and 3 stand as written.
+
+**What replaced it.** The web UI's memory match (`raft/zhen_app.py` `_search_memories`) is Postgres full-text search over a memory's question and answer: the statement `cmd/zhen-agentd/memory.go` `pgMemoryStore.Recall` already ran for `zhen-cli /recall`, so both surfaces rank alike, and a test fails when the two statements differ. The `recall <topic>` and `what did we decide about <topic>` commands keep their first pass over `zhen_conversations.search_vector`; their second pass, which embedded the newest 500 turns on every miss, is an any-word full-text query ranked by `ts_rank`. The match is still display-only (threat model T1).
+
+**Why.** sentence-transformers, transformers, huggingface-hub, torch and numpy were in the web UI's runtime lock for this one display-only feature, with 45 package names behind them, the NVIDIA wheels among them. transformers carries CVE-2026-145808, and its fixed releases need a package that is not admitted (ADR-096). The Go daemon already recalled from the same table without an embedder.
+
+**What it costs.** Full-text recall matches words, not meaning: every word of the question, stemmed, must be in the stored row, so a rewording in other words finds nothing where the embedder found a neighbour.
+
+**What is left behind.** The column `zhen_memories.embedding` (BYTEA) and the vectors older rows hold; nothing reads or writes them. Migration 052's `well:ignore embedding-bytea` comment still describes the old Python ranking; an applied migration is not edited. Dropping the column is a destructive migration and waits for Stevie. ADR-122 (a Go embedding path, parked) and ADR-037's Phase 4 (a Rust embedding engine) have nothing left to replace.
+
+Undo: restore the five packages in `raft/runtime/requirements.in`, relock, and revert the commit `c6e1ff243`; rows written in between have no embedding and would not match until embedded.

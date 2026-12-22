@@ -173,6 +173,8 @@ Its five migration phases against develop at `08f4f961`, as a first reading; a l
 | 4. Rust embedding engine (ONNX Runtime, FAISS) | Not built, and its premise is gone: the FAISS pipeline was retired on 2026-05-02 and retrieval goes through vor on 20110. Parked |
 | 5. Single binary, one unit, one package | Not done, and ADR-149 goes the other way: several units behind `unheaded-zhen.target`. Parked |
 
+2026-12-22, Phase 4: sentence-transformers itself left the repository (ADR-027, "Superseded in part 2026-12-22"); the web UI's memory match is Postgres full-text search, so there is no Python embedder for a Rust engine to replace.
+
 The "Performance Gains (Expected)" table above was never measured; no figure in it describes a running system.
 
 Undo: strike this section and the 2026-11-21 status line, and set the index rows back to "Planned".

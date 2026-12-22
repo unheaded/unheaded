@@ -25,8 +25,9 @@ done
 # Create the venv (one-time)
 python3 -m venv ~/.venv/zhen
 source ~/.venv/zhen/bin/activate
-pip install flask flask-cors psycopg2-binary pyyaml \
-            sentence-transformers torch  # ~2 GB; for memory-recall embeddings
+# The app's hash lock: Flask, requests, Pygments, PyYAML, psycopg2 and what
+# they need. No model library: memory recall is a full-text query in the Well.
+pip install --require-hashes --no-deps --only-binary=:all: -r raft/runtime/requirements.txt
 
 # Web UI is a Flask app:
 cd raft
@@ -98,7 +99,6 @@ The full stack is designed to run with **zero internet egress**. The
 adopter pre-downloads:
 
 - GGUF model weights (one-time, ~5-10 GB depending on model)
-- Sentence-transformers embedder (one-time, ~80 MB)
 - `bellistech/vor` source (clone once)
 
 Then deploys to an air-gapped network. The
