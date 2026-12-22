@@ -244,6 +244,21 @@ func Load(path string) (*Policy, error) {
 	return p, nil
 }
 
+// Parse reads a policy document that is already in memory, such as a host's
+// file as a compliance probe carried it, under the rules of Load: laid over
+// the shipped defaults, strict, nothing outside the floor. source names
+// where it came from.
+func Parse(raw []byte, source string) (*Policy, error) {
+	if len(raw) > maxFileBytes {
+		return nil, fmt.Errorf("%s is larger than %d bytes", source, maxFileBytes)
+	}
+	p, err := parse(raw, source, time.Now())
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", source, err)
+	}
+	return p, nil
+}
+
 var logOnce sync.Once
 
 // FromEnv is the policy a binary runs under: the file UNHEADED_CRYPTO_POLICY

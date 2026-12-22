@@ -42,7 +42,7 @@ const (
 
 var fedLogins = auto.NewCounterVec(prom.CounterOpts{
 	Name: "unheaded_auth_fed_logins_total",
-	Help: "Logins with an adopter's identity provider by provider and result (ok, mfa_required, enrol_only, unknown, disabled, refused, unavailable, expired, mixup)",
+	Help: "Logins with an adopter's identity provider by provider and result (ok, mfa_required, enrol_only, unknown, disabled, issuer, refused, unavailable, expired, mixup)",
 }, []string{"provider", "result"})
 
 // federation is the issuer's half of ADR-158.
@@ -262,6 +262,26 @@ func (s *issuer) refuseFed(w http.ResponseWriter, r *http.Request, provider, sub
 	s.errorPage(w, status, msg)
 }
 
+// refuseIssuer refuses a login the provider vouches for with an issuer the
+// account is not bound to (review F6): the provider id was pointed at
+// another issuer while its accounts exist, and the same subject there is
+// another person. The account is never given over and never re-bound; the
+// refusal is an event in the Well and a line an operator can find.
+func (s *issuer) refuseIssuer(w http.ResponseWriter, r *http.Request, u identity.User, presented string) {
+	logIssuerMismatch(u, presented, "login")
+	s.refuseFed(w, r, u.Provider, u.Subject, "issuer", http.StatusForbidden, "This account cannot be used with this sign-in provider as it is set up now. Ask an administrator.")
+}
+
+// logIssuerMismatch is the operator's line for an account met through
+// another issuer than its own, whatever met it (login, scim, backchannel).
+func logIssuerMismatch(u identity.User, presented, path string) {
+	log.Error().Str("event", "auth.fed_issuer_mismatch").Str("provider", u.Provider).
+		Str("subject_sha256", subjectHashHex(u.Provider, u.Subject)).Str("bound_issuer", u.Issuer).Str("issuer", presented).Str("path", path).
+		Msg("refused: this account is bound to another issuer than the one provider " + u.Provider +
+			" names now. A provider id was pointed at another issuer while its accounts exist; nobody is given them. " +
+			"Give the new issuer its own provider id (wiki/Identity-Providers.md, \"Changing a provider's issuer\")")
+}
+
 func subjectHashHex(provider, subject string) string {
 	if subject == "" {
 		return ""
@@ -334,22 +354,40 @@ func (s *issuer) fedCallback(w http.ResponseWriter, r *http.Request) {
 		s.errorPage(w, http.StatusInternalServerError, "Sign-in failed. Try again later.")
 		return
 	}
+	// The account, found or just made, is this person's only at the issuer
+	// it is bound to (review F6); checked before anything is written or
+	// said about it. An account bound to none yet is bound in fedLoggedIn.
+	if err := u.IssuerHolds(who.Issuer); err != nil {
+		s.refuseIssuer(w, r, u, who.Issuer)
+		return
+	}
 	if u.Status != identity.StatusActive {
 		s.refuseFed(w, r, id, who.Subject, "disabled", http.StatusForbidden, "This account is disabled here.")
 		return
 	}
 	u = s.rereadRoles(ctx, p, who, u, sourceAddr(r))
 	u = boundByMode(p, u)
-	s.fedLoggedIn(w, r, st.req, ac.Value, ar, u, now)
+	s.fedLoggedIn(w, r, st.req, ac.Value, ar, u, who.Issuer, now)
 }
 
 // fedLoggedIn hands a known, active federated user over to the code issue,
-// through the key step when their roles ask for one.
-func (s *issuer) fedLoggedIn(w http.ResponseWriter, r *http.Request, req, csrf string, ar authReq, u identity.User, now time.Time) {
+// through the key step when their roles ask for one. issuer is the one that
+// vouched for this login: recording the login binds an account that has
+// none to it, and refuses when another issuer bound it meanwhile.
+func (s *issuer) fedLoggedIn(w http.ResponseWriter, r *http.Request, req, csrf string, ar authReq, u identity.User, issuer string, now time.Time) {
 	src := sourceAddr(r)
 	wctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
 	defer cancel()
-	if err := s.fed.store.Touch(wctx, u.ID, now); err != nil {
+	switch err := s.fed.store.RecordLogin(wctx, u.ID, issuer, now); {
+	case errors.Is(err, identity.ErrIssuer), errors.Is(err, identity.ErrInvalid):
+		if bound, lerr := s.fed.store.ByID(wctx, u.ID); lerr == nil {
+			u.Issuer = bound.Issuer
+		}
+		s.refuseIssuer(w, r, u, issuer)
+		return
+	case err != nil:
+		// The Well does not answer: a known person still logs in (the
+		// cache), and an account with no issuer is bound at a later login.
 		log.Warn().Err(err).Msg("last login not recorded")
 	}
 	if err := s.fed.store.AppendEvent(wctx, identity.Event{Provider: u.Provider, Subject: u.Subject, Kind: identity.EventLogin, Source: src}); err != nil {
@@ -464,6 +502,7 @@ func isFederatedName(name string) bool {
 // does not answer).
 func (s *issuer) keyUser(name string) (user, bool) {
 	if !isFederatedName(name) {
+		s.syncUsers()
 		s.mu.RLock()
 		u, ok := s.users[name]
 		s.mu.RUnlock()

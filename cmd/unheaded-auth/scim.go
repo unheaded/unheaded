@@ -354,7 +354,25 @@ func (s *issuer) scimFind(ctx context.Context, w http.ResponseWriter, c *scimCal
 		return identity.User{}, false
 	}
 	c.sub = u.Subject
+	// Nor is a person bound to another issuer than the provider names now.
+	if !s.scimIssuerHolds(c, u) {
+		scimError(w, http.StatusNotFound, "", "no such user")
+		return identity.User{}, false
+	}
 	return u, true
+}
+
+// scimIssuerHolds reports whether u is a person of the issuer this provider
+// names now (or bound to none yet). When not, the call is recorded and
+// logged for the operator, and the caller answers; nothing is changed.
+func (s *issuer) scimIssuerHolds(c *scimCall, u identity.User) bool {
+	if u.IssuerHolds(c.p.rp.Issuer) == nil {
+		return true
+	}
+	c.sub = u.Subject
+	logIssuerMismatch(u, c.p.rp.Issuer, "scim")
+	s.scimAudit(c, "issuer")
+	return false
 }
 
 func storeError(s *issuer, w http.ResponseWriter, c *scimCall, err error) {
@@ -399,6 +417,13 @@ func (s *issuer) scimUsers(ctx context.Context, w http.ResponseWriter, r *http.R
 			storeError(s, w, c, err)
 			return
 		}
+		// People bound to another issuer are not this provider's (review F6).
+		n := len(users)
+		users = slices.DeleteFunc(users, func(u identity.User) bool { return u.IssuerHolds(c.p.rp.Issuer) != nil })
+		if n != len(users) {
+			log.Error().Str("event", "auth.fed_issuer_mismatch").Str("provider", c.p.ID).Int("accounts", n-len(users)).Str("issuer", c.p.rp.Issuer).Str("path", "scim").
+				Msg("SCIM list: accounts bound to another issuer than the one this provider names now were left out (wiki/Identity-Providers.md, \"Changing a provider's issuer\")")
+		}
 		start, _ := strconv.Atoi(q.Get("startIndex"))
 		if start < 1 {
 			start = 1
@@ -423,7 +448,14 @@ func (s *issuer) scimUsers(ctx context.Context, w http.ResponseWriter, r *http.R
 		c.sub = su.ExternalID
 		// A person made at first login has no externalId yet: the provider
 		// naming their subject adopts them (no new account, no cap spent).
-		if ex, lerr := s.fed.store.Lookup(ctx, c.p.ID, su.ExternalID); lerr == nil && ex.ExternalID == "" {
+		// Never a person bound to another issuer than the provider's (review
+		// F6): their subject at this issuer is somebody else.
+		ex, lerr := s.fed.store.Lookup(ctx, c.p.ID, su.ExternalID)
+		if lerr == nil && !s.scimIssuerHolds(c, ex) {
+			scimError(w, http.StatusConflict, "uniqueness", "this externalId is an account of another issuer at this provider id; an administrator decides")
+			return
+		}
+		if lerr == nil && ex.ExternalID == "" {
 			s.scimAdoptByPost(ctx, w, c, ex, su, now)
 			return
 		}
@@ -431,7 +463,9 @@ func (s *issuer) scimUsers(ctx context.Context, w http.ResponseWriter, r *http.R
 		if c.p.DefaultRole != "" {
 			roles = append(roles, c.p.DefaultRole)
 		}
-		u, err := s.fed.store.CreateCapped(ctx, identity.NewUser{Provider: c.p.ID, Subject: su.ExternalID, ExternalID: su.ExternalID, UserName: su.UserName,
+		// Bound from the start to the issuer this provider names: the one
+		// whose tokens will carry this subject.
+		u, err := s.fed.store.CreateCapped(ctx, identity.NewUser{Provider: c.p.ID, Subject: su.ExternalID, Issuer: c.p.rp.Issuer, ExternalID: su.ExternalID, UserName: su.UserName,
 			DisplayName: su.DisplayName, Email: su.PrimaryEmail(), Assurance: identity.AssuranceOIDC, Roles: roles},
 			"scim", c.src, c.p.MaxNewPerHour, c.p.MaxUsers, now)
 		if err != nil {

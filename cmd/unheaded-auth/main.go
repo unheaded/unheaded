@@ -16,7 +16,8 @@
 //
 // TLS comes from pkg/tls (UNHEADED_TLS_*), hybrid ML-KEM only (ADR-105).
 // Without it, only /health, /ready and /metrics answer, unless
-// -dev-plaintext. SIGHUP re-reads the users file.
+// -dev-plaintext. The users file is read again when it changes on disk
+// (usersync.go); SIGHUP reads it at once.
 package main
 
 import (
@@ -171,6 +172,7 @@ func runServer(args []string, stderr io.Writer) int {
 	defer stop()
 	iss.watchProviders(ctx)
 	iss.watchPublic(ctx, true)
+	iss.watchUsers(ctx, usersPollInterval)
 	hup := make(chan os.Signal, 1)
 	signal.Notify(hup, syscall.SIGHUP)
 	go func() {

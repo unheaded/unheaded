@@ -1,6 +1,6 @@
 # Crypto policy: what the Kingdom's links and signatures may use
 
-*Draft, S-CNSA-NOW (ADR-159, ADR-160; both Proposed). Read by the TLS profiles ([[Post-Quantum Key Exchange|Post-Quantum-Key-Exchange]]), the signatures, the alert rules and the inventory.*
+*Draft, S-CNSA-NOW (ADR-159, ADR-160; both Proposed). Read by the TLS profiles ([[Post-Quantum Key Exchange|Post-Quantum-Key-Exchange]]), the signatures, the alert rules, the inventory and three compliance probes.*
 
 One file states what each class of link may negotiate, which signature algorithms sign and verify, and the thresholds the monitoring reads. The profile is CNSA 2.0 (NSA's Commercial National Security Algorithm Suite 2.0): ML-KEM-1024, ML-DSA-87, AES-256, SHA-384. It is the only profile.
 
@@ -210,6 +210,20 @@ The host's own crypto, from `unheaded-crypto-facts` (a root timer, every 15 minu
 | `SigningKeyEnding` | a scraped service holds an ML-DSA-65 key to sign with (or, where it reports no key age, signed with one in the last day) within 90 days of `accept_mldsa65_until` | "Rolling a signing key" above, now |
 | `SSHClassicalOffered` (information) | sshd offers a key exchange without a post-quantum part | drop it when every client can do better |
 | `CryptoOutboundClassical` (information) | part of a service's links to other people's servers had no hybrid | nothing: their server chose |
+
+## Controls
+
+Three controls in `compliance/catalog/controls.yaml` read the files the two timers write, through host probes (`pkg/compliance/crosswalk/collect/cryptoprobes.go`). `compliance-evidence` runs them, on its own host and over SSH; the host agent does not (they are not in the baseline). Each fails, never passes, when its file is missing or as old as its `Stale` alert calls old.
+
+| Control | Probe | Hosts | Reads | Fails when |
+|---|---|---|---|---|
+| `UH-PKI-01` | `crypto-cert-not-urgent` | west, east | `unheaded_crypto_cert_not_after_seconds` in `crypto_facts.prom` | a certificate on disk ends within `cert_expiring_urgent`, or has ended |
+| `UH-PKI-02` | `crypto-key-age` | west, east | `unheaded_crypto_key_oldest_seconds` in `crypto_facts.prom` | a key file is older than `key_max_age` for its kind; `other` is held to `signing_key`, as in `KeyOverAge`; `tls_key` and `wireguard_key` have no limit |
+| `UH-PQC-04` | `crypto-links-reconciled` | west | `unheaded_crypto_inventory_drift` in `crypto_inventory.prom` | the daily comparison counts a live TLS link the inventory does not have |
+
+- The thresholds are the probed host's: the probe carries `/etc/unheaded/crypto-policy.yaml` back and `pkg/cryptopolicy` loads it. No file: the shipped ones. A file that cannot be read or does not load fails the probe. A threshold looser than shipped passes what it allows, and the evidence detail says which. The alert rules come from the repository's policy, so a host whose file changes a threshold has a probe and an alert that judge by different numbers until its rules are generated from that file (Alerts, above).
+- Also a failure: crypto facts over 45 minutes old, a comparison over 3 days old, a directory with more files than are looked at, no certificate (or no key of a limited kind) named at all.
+- Not read by these: certificates and signing keys a process loaded from somewhere else (the alerts read those from each service's `/metrics`), and, for `UH-PQC-04`, anything but the TLS version and key-exchange group of the links VictoriaMetrics counted. It compares with the inventory, not with the policy file; a check of the handshake series against the policy needs an evidence kind that reads a metric series, and there is none yet.
 
 ## Where the profile cannot be met yet
 

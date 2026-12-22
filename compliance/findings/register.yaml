@@ -53,6 +53,17 @@ findings:
       stack is up on west as a test cut; the daily digest mailed once through an Alertmanager silence (15:01 UTC), so
       mailer.mode is dry-run again at Stevie's word until S-E1-LIVE Steps 81-83 and 102-109 run with him
     decision: 'SMTP relay: personal Gmail (Stevie 2026-10-27, short-term; Workspace account later). Left dry-run 2026-10-27'
+    resolved:
+      on: 2026-12-22
+      evidence: >-
+        Stevie, 2026-12-22: close on the drill evidence. mailer.mode is send since 2026-11-15
+        (observability/alerting/policy.yaml). Page-urgency mails reached him: the decoy drills of 2026-12-01 and
+        2026-12-03 (CanaryKeyUsed paged 26 s after the canary's second use), and he reported the false decoy pages of
+        2026-12-15 20:37-20:44Z himself, from his inbox. These were intrusion pages, not the SLO page the verify
+        line names: the same mailer, relay and inbox, which is what this finding doubted. What can be run again:
+        host-probe:west:alert-route (the chain is up, not that a mail arrived), and
+        scripts/monitoring/test-alert-path.sh (a firing rule reaches the mailer). Delivery to the inbox itself has
+        no check that runs without him.
 
   - id: FND-004
     title: >-
@@ -203,6 +214,14 @@ findings:
     decision: >-
       stopgap applied 2026-10-27; the host setting LXD relies on stays until an LXD test says changing it is safe
       (Stevie, decision 6)
+    resolved:
+      on: 2026-12-22
+      evidence: >-
+        Stevie, 2026-12-22: close if the check is clean. Both hosts are on Ubuntu 26.04 (resolute). The verify
+        commands, run 2026-12-22 on west and east: pro fix CVE-2026-53266 --dry-run and pro fix CVE-2026-53362
+        --dry-run each report "resolved". Ubuntu's tracker gives 7.0.0-31.31 as the fixed kernel for both in resolute;
+        the running kernels are 7.0.0-48.48 (west) and 7.0.0-44.44 (east). The ebtables stopgap of 2026-10-27 stays
+        in place (nothing here uses ebtables).
 
   - id: FND-013
     title: >-

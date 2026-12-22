@@ -185,6 +185,28 @@ func TestALooserThresholdIsAllowedAndReported(t *testing.T) {
 	}
 }
 
+// Parse is Load for a document already in memory: the same defaults under
+// it, the same refusals, the same size limit, and the source in the error.
+func TestParse(t *testing.T) {
+	p, err := Parse([]byte(head+"thresholds: {cert_expiring_urgent: 3d}\n"), "a host's file")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Thresholds.CertExpiringUrgent != 3 || p.Thresholds.KeyMaxAge["wireguard_psk"] != 8 || p.Source != "a host's file" {
+		t.Fatalf("thresholds %+v from %q: want the document's value over the shipped ones", p.Thresholds, p.Source)
+	}
+	for doc, want := range map[string]string{
+		head + "links: {strict: {groups: [X25519]}}\n": "outside the floor",
+		head + "thresholdz: {}\n":                      "thresholdz",
+		"":                                             "no policy in the file",
+		head + strings.Repeat("# filler\n", maxFileBytes/8): "larger than",
+	} {
+		if _, err := Parse([]byte(doc), "a host's file"); err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "a host's file") {
+			t.Errorf("Parse(%.40q) = %v, want an error naming the source and %q", doc, err, want)
+		}
+	}
+}
+
 func TestExceptions(t *testing.T) {
 	ok := head + `exceptions:
   - {what: X25519, link: browser, until: 2027-03-01, reason: "Vector 0.43.1 links OpenSSL 3.0"}

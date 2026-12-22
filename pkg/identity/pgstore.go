@@ -15,7 +15,7 @@ import (
 )
 
 // WellStore is the Store in the Well: schema identity in unheaded_config,
-// as identity_svc (migrations 068, 069). Parameterized queries only; every
+// as identity_svc (migrations 068, 069, 073). Parameterized queries only; every
 // call has the caller's deadline.
 type WellStore struct {
 	db *sql.DB
@@ -52,14 +52,14 @@ func classify(err error) error {
 	return fmt.Errorf("%w: %v", ErrWellDown, err)
 }
 
-const userCols = `u.id, u.provider, u.subject, u.name, u.display_name, u.email, u.status, u.assurance, u.public,
+const userCols = `u.id, u.provider, u.subject, coalesce(u.issuer, ''), u.name, u.display_name, u.email, u.status, u.assurance, u.public,
 	coalesce(u.external_id, ''), coalesce(u.user_name, ''), u.created_at, coalesce(u.last_login_at, 'epoch'::timestamptz),
 	coalesce((SELECT array_agg(r.role ORDER BY r.role) FROM identity.user_roles r WHERE r.user_id = u.id), '{}')`
 
 func scanUser(row interface{ Scan(...any) error }) (User, error) {
 	var u User
 	var roles pq.StringArray
-	err := row.Scan(&u.ID, &u.Provider, &u.Subject, &u.Name, &u.DisplayName, &u.Email, &u.Status, &u.Assurance, &u.Public,
+	err := row.Scan(&u.ID, &u.Provider, &u.Subject, &u.Issuer, &u.Name, &u.DisplayName, &u.Email, &u.Status, &u.Assurance, &u.Public,
 		&u.ExternalID, &u.UserName, &u.CreatedAt, &u.LastLoginAt, &roles)
 	if err != nil {
 		return User{}, classify(err)
@@ -358,9 +358,30 @@ func (w *WellStore) Enable(ctx context.Context, id int64) error {
 	return w.update(ctx, `UPDATE identity.users SET status = 'active', disabled_at = NULL WHERE id = $1`, id)
 }
 
-// Touch implements Store.
-func (w *WellStore) Touch(ctx context.Context, id int64, at time.Time) error {
-	return w.update(ctx, `UPDATE identity.users SET last_login_at = $2 WHERE id = $1`, id, at)
+// RecordLogin implements Store in one statement: the row is changed only
+// while it has no issuer or this one, so two issuers racing for an unbound
+// row cannot both have it, and a bound row is never re-bound.
+func (w *WellStore) RecordLogin(ctx context.Context, id int64, issuer string, at time.Time) error {
+	if err := checkIssuer(issuer); err != nil {
+		return err
+	}
+	err := w.update(ctx, `UPDATE identity.users SET last_login_at = $2, issuer = coalesce(issuer, $3) WHERE id = $1 AND (issuer IS NULL OR issuer = $3)`, id, at, issuer)
+	if !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	// No row changed: nobody, or a person bound to another issuer.
+	var one int
+	qerr := classify(w.db.QueryRowContext(ctx, `SELECT 1 FROM identity.users WHERE id = $1`, id).Scan(&one))
+	if errors.Is(qerr, ErrNotFound) {
+		return qerr
+	}
+	if qerr != nil {
+		// The write matched nothing and the Well will not say why. The
+		// caller lets a login through when the Well merely does not
+		// answer, so this must read as the refusal it most likely is.
+		return fmt.Errorf("%w: no row changed and the account could not be read: %v", ErrIssuer, qerr)
+	}
+	return ErrIssuer
 }
 
 // CountCreatedSince implements Store.
@@ -385,9 +406,9 @@ func (w *WellStore) AppendEvent(ctx context.Context, e Event) error {
 // insertUser writes a checked user, its roles and its created event.
 func insertUser(ctx context.Context, tx *sql.Tx, nu NewUser, reason, source string) error {
 	var id int64
-	err := tx.QueryRowContext(ctx, `INSERT INTO identity.users (provider, subject, name, display_name, email, assurance, public, external_id, user_name)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
-		nu.Provider, nu.Subject, Name(nu.Provider, nu.Subject), nu.DisplayName, nu.Email, nu.Assurance, nu.Public, nullable(nu.ExternalID), nullable(nu.UserName)).Scan(&id)
+	err := tx.QueryRowContext(ctx, `INSERT INTO identity.users (provider, subject, name, display_name, email, assurance, public, external_id, user_name, issuer)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+		nu.Provider, nu.Subject, Name(nu.Provider, nu.Subject), nu.DisplayName, nu.Email, nu.Assurance, nu.Public, nullable(nu.ExternalID), nullable(nu.UserName), nullable(nu.Issuer)).Scan(&id)
 	if err != nil {
 		return classify(err)
 	}

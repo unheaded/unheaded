@@ -1461,6 +1461,110 @@ controls:
       nist-csf-2: [PR.DS-02]
       iso27001-2022: [A.8.24]
 
+  - id: UH-PQC-04
+    title: The TLS links that ran in the last day negotiate what the crypto inventory states
+    statement: >-
+      On west, whose VictoriaMetrics holds the handshake counters of every
+      scraped service (east's among them), crypto-inventory reconcile
+      (unheaded-crypto-reconcile.timer, daily) compares the TLS version and
+      key-exchange group of each kind of link counted in the last day
+      (unheaded_tls_handshakes_total) with the rows the crypto inventory has
+      for that class of link, and writes per service how many kinds it does
+      not have. The probe crypto-links-reconciled passes when that
+      comparison is at most three days old (the age at which
+      CryptoInventoryStale fires), names at least one service and counts 0
+      for each; a missing or older file fails. A link its own process judged
+      a dated exception of its crypto policy counts as stated. It reads the
+      verdict that program wrote, not the handshakes. Not covered:
+      certificates and cipher suites (the alert CryptoBelowPolicy),
+      outbound links beyond having a row, SSH (UH-PQC-03), WireGuard, the
+      PostgreSQL driver, and a service nobody scrapes.
+    rationale: >-
+      The crypto policy's key-exchange lists reach this check through the
+      inventory, whose strict and browser groups mirror the TLS profiles the
+      code builds from the policy and which UH-PQC-01's gate holds current.
+      What this adds is that the running builds negotiate what that code
+      says: an old binary or a link no row describes shows as drift.
+      SC-8(1), SC-12, SC-13; 800-171 03.13.08; CSF PR.DS-02; ISO A.8.24.
+      The comparison uses the inventory copy installed on the host, which a
+      deployment replaces: a copy older than the repository's can differ
+      from it. A probe on the handshake series themselves, judged against
+      the policy, needs an evidence kind that reads a metric series
+      (S-CNSA-NOW Step 154).
+    freshness_days: 1
+    evidence:
+      - {kind: host-probe, ref: "west:crypto-links-reconciled"}
+    mappings:
+      nist-800-53r5: [SC-8(1), SC-12, SC-13]
+      nist-800-171r3: ["03.13.08"]
+      nist-csf-2: [PR.DS-02]
+      iso27001-2022: [A.8.24]
+
+  # --- Certificates and keys on a host's disk (ADR-160) ----------------------
+
+  - id: UH-PKI-01
+    title: No certificate on a host is inside its urgent window
+    statement: >-
+      On west and east, no certificate file in the directories
+      unheaded-crypto-facts reads (its --dirs: /etc/unheaded/tls, well-tls,
+      keys, alert-mailer, cuirass and /etc/wireguard unless changed) ends
+      within thresholds.cert_expiring_urgent of that host's crypto policy
+      (/etc/unheaded/crypto-policy.yaml; no file: the shipped 7d), or has
+      ended. The probe crypto-cert-not-urgent reads the end times the root
+      timer wrote into crypto_facts.prom and the host's policy file. It
+      fails, never passes, when the facts are missing or over 45 minutes
+      old (the age at which CryptoFactsStale fires), name no certificate,
+      left files unlooked at, or the policy file does not load. A
+      certificate a process loaded from elsewhere (a container's own mount)
+      is not on this list; the alert CertExpiringUrgent reads those from
+      each service.
+    rationale: >-
+      Cryptographic key establishment and management (SC-12) includes
+      replacing a certificate before it ends: one that ends takes its link
+      down or is waved through. ISO A.8.24 use of cryptography, which
+      covers key and certificate lifetimes. The window is the adopter's
+      threshold; a host file with a shorter one than shipped passes with
+      that said in the detail.
+    freshness_days: 1
+    evidence:
+      - {kind: host-probe, ref: "west:crypto-cert-not-urgent"}
+      - {kind: host-probe, ref: "east:crypto-cert-not-urgent"}
+    mappings:
+      nist-800-53r5: [SC-12]
+      iso27001-2022: [A.8.24]
+
+  - id: UH-PKI-02
+    title: No key on a host is older than the crypto policy allows
+    statement: >-
+      On west and east, the oldest key file of each kind in the directories
+      unheaded-crypto-facts reads is no older than thresholds.key_max_age
+      of that host's crypto policy for its kind (shipped: wireguard_psk 8d,
+      service_token_key 365d, signing_key 730d; a key whose kind cannot be
+      told is held to the signing key's limit, as the alert KeyOverAge
+      does). TLS private keys and WireGuard's own key have no limit in the
+      policy and are not judged. The probe crypto-key-age reads when each
+      file was written from crypto_facts.prom (the file is stat'ed, never
+      opened) and the host's policy file. It fails, never passes, when the
+      facts are missing or over 45 minutes old, name no key of a limited
+      kind, left files unlooked at, or the policy file does not load. A
+      signing key a service holds elsewhere is not on this list
+      (unheaded_key_created_seconds, in KeyOverAge). Fails today: the
+      WireGuard pre-shared key west and east share was last rotated
+      2026-10-27, and its weekly timer waits on FND-016.
+    rationale: >-
+      Key management (SC-12): a key has a stated lifetime and is replaced
+      within it. ISO A.8.24 use of cryptography, key management included.
+      The age is the file's, so a key copied into place reads as new; the
+      limits are the adopter's thresholds, and one longer than shipped
+      passes with that said in the detail.
+    freshness_days: 1
+    evidence:
+      - {kind: host-probe, ref: "west:crypto-key-age"}
+      - {kind: host-probe, ref: "east:crypto-key-age"}
+    mappings:
+      nist-800-53r5: [SC-12]
+      iso27001-2022: [A.8.24]
+
   - id: UH-EVID-01
     title: Build evidence is signed and verifiable
     statement: >-

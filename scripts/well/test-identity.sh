@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Stevie Bellis.
 #
-# Checks the schema identity (db/migrations/068, 069; ADR-158, S-FEDERATE
-# Phase 4) on a throwaway PostgreSQL server bootstrapped by db/init.sh from
+# Checks the schema identity (db/migrations/068, 069, 073; ADR-158,
+# S-FEDERATE Phase 4) on a throwaway PostgreSQL server bootstrapped by db/init.sh from
 # the manifest, never the real Well:
 #   1. the bootstrap records 068 in postgres and 069 in unheaded_config; the
 #      tables belong to identity_owner;
@@ -18,10 +18,17 @@
 #      '<provider>:<subject>': a name without ':' or with another subject is
 #      refused; (provider, subject), name and (provider, external_id) are
 #      unique;
+#  5b. a user keeps the issuer that vouched for it (073, review F6): the
+#      column is nullable text, a row written without it is NULL, the
+#      service binds it, an empty or oversized issuer is refused, and the
+#      file runs a second time without changing a bound row;
 #   6. identity_svc reads no other schema (tyrin) and nothing in the other
 #      databases' tables;
 #   7. pkg/identity's Well store (build tag wellint) against the same server
-#      as identity_svc (WELL_TEST_IDENTITY_DSN).
+#      as identity_svc (WELL_TEST_IDENTITY_DSN): the store's contract, the
+#      races, and the issuer rule (first login stores it, the same issuer
+#      logs in again, another is refused and the row unchanged, a row from
+#      before 073 is bound at its first login).
 #
 #   scripts/well/test-identity.sh [--sql-only] [image]   # default postgres:16.15-alpine
 #
@@ -90,6 +97,8 @@ H32="'\\x$(printf 'ab%.0s' $(seq 1 32))'"
 	pass "bootstrap recorded 068 in postgres" || fail "068 not in postgres's ledger"
 [[ "$(sc "SELECT count(*) FROM well_schema_migrations WHERE filename = '069_config_identity.sql'")" == 1 ]] &&
 	pass "bootstrap recorded 069 in unheaded_config" || fail "069 not in unheaded_config's ledger"
+[[ "$(sc "SELECT count(*) FROM well_schema_migrations WHERE filename = '073_config_identity_issuer.sql'")" == 1 ]] &&
+	pass "bootstrap recorded 073 in unheaded_config" || fail "073 not in unheaded_config's ledger"
 for t in users user_roles user_keys provider_state events; do
 	[[ "$(sc "SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'identity.$t'::regclass")" == identity_owner ]] &&
 		pass "identity.$t owned by identity_owner" || fail "identity.$t owner"
@@ -164,6 +173,23 @@ U2=$(id "$(user acme 00u2)")
 refused "the same external_id twice at one provider" id "UPDATE identity.users SET external_id = 'ext-1' WHERE id = $U2"
 U3=$(id "$(user other 00u1)")
 ok "the same external_id at another provider" id "UPDATE identity.users SET external_id = 'ext-1' WHERE id = $U3"
+
+# 5b. The issuer a user is bound to (073).
+[[ "$(sc "SELECT is_nullable || ' ' || data_type FROM information_schema.columns WHERE table_schema = 'identity' AND table_name = 'users' AND column_name = 'issuer'")" == "YES text" ]] &&
+	pass "identity.users.issuer is nullable text" || fail "identity.users.issuer shape"
+[[ "$(sc "SELECT convalidated FROM pg_constraint WHERE conname = 'users_issuer_check' AND conrelid = 'identity.users'::regclass")" == t ]] &&
+	pass "users_issuer_check is validated" || fail "users_issuer_check not validated"
+[[ "$(id "SELECT issuer IS NULL FROM identity.users WHERE id = $U2")" == t ]] &&
+	pass "a row written without an issuer is NULL" || fail "an issuer appeared by itself"
+ok "identity_svc binds an unbound user" id "UPDATE identity.users SET issuer = 'https://idp.acme.example' WHERE id = $U2 AND issuer IS NULL"
+ok "identity_svc inserts a bound user" id "INSERT INTO identity.users (provider, subject, name, issuer) VALUES ('acme', '00u4', 'acme:00u4', 'https://idp.acme.example')"
+refused "an empty issuer" id "UPDATE identity.users SET issuer = '' WHERE id = $U3"
+refused "an issuer past 1024 characters" id "UPDATE identity.users SET issuer = 'https://' || repeat('x', 1024) WHERE id = $U3"
+ok "073 runs a second time" "${DOCKER[@]}" exec -i "$N" psql -X -q -v ON_ERROR_STOP=1 -U unheaded -d unheaded_config -f /migrations/073_config_identity_issuer.sql
+[[ "$(id "SELECT issuer FROM identity.users WHERE id = $U2")" == https://idp.acme.example ]] &&
+	pass "a bound user is still bound after 073 ran again" || fail "073 run again changed a bound row"
+[[ "$(sc "SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'identity.users'::regclass")" == identity_owner ]] &&
+	pass "identity.users still owned by identity_owner" || fail "identity.users owner after 073"
 
 # 6. Nothing else.
 refused "identity_svc reads tyrin" id "SELECT count(*) FROM tyrin.component"

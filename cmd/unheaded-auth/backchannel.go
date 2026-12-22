@@ -127,6 +127,19 @@ func (s *issuer) backchannelLogout(w http.ResponseWriter, r *http.Request) {
 		refuse(http.StatusBadRequest, "replayed", "a jti seen in the last ten minutes")
 		return
 	}
+	// The subject names this provider's person only at the issuer their
+	// account is bound to (review F6): another issuer's logout of the same
+	// subject ends nobody's sessions. An account bound to no issuer yet,
+	// and a Well that does not answer, leave the logout as it was: ending
+	// sessions is the safe side.
+	if known, lerr := s.fed.store.Lookup(ctx, p.ID, c.Sub); lerr == nil && known.IssuerHolds(c.Iss) != nil {
+		logIssuerMismatch(known, c.Iss, "backchannel")
+		if err := s.fed.store.AppendEvent(ctx, identity.Event{Provider: p.ID, Subject: c.Sub, Kind: identity.EventRefused, Reason: "backchannel issuer", Source: sourceAddr(r)}); err != nil {
+			log.Warn().Err(err).Msg("identity event not recorded")
+		}
+		refuse(http.StatusBadRequest, "refused", "the account is bound to another issuer")
+		return
+	}
 	u := identity.User{Provider: p.ID, Subject: c.Sub, Name: identity.Name(p.ID, c.Sub)}
 	s.revokeFederated(ctx, u, "fed:"+p.ID)
 	if err := s.fed.store.AppendEvent(ctx, identity.Event{Provider: p.ID, Subject: c.Sub, Kind: identity.EventLogout, Reason: "backchannel", Source: sourceAddr(r)}); err != nil {

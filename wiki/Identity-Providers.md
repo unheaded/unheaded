@@ -7,7 +7,7 @@ People can sign in to the Kingdom with an account they already have at your iden
 ## What you need first
 
 - The issuer as a provider to the fronts: `AUTH_CLIENTS_FILE` (the fronts in code mode, `AUTH_BFF_FLOW=code`). A provider login always happens inside a front's login. See [[Service-Auth|Service-Auth]].
-- The schema `identity` in the Well (migrations 068 to 070) and the issuer's password for it, `IDENTITY_WELL_PASSWORD` (set with `scripts/well/set-role-passwords.sh`). In the compose stack the issuer takes it from `.env`, and the providers and clients files live beside the users file in `configs/auth/` (the issuer's `/etc/unheaded/auth`), owned by uid 16735, mode 0600.
+- The schema `identity` in the Well (migrations 068 to 070 and 073) and the issuer's password for it, `IDENTITY_WELL_PASSWORD` (set with `scripts/well/set-role-passwords.sh`). In the compose stack the issuer takes it from `.env`, and the providers and clients files live beside the users file in `configs/auth/` (the issuer's `/etc/unheaded/auth`), owned by uid 16735, mode 0600.
 - At your provider: an application (client) whose redirect URI is `https://<issuer>/federation/<id>/callback`, exactly.
 
 ## The providers file
@@ -92,7 +92,7 @@ providers:
 
 ## Who may sign in
 
-A person is the pair (provider, subject), the provider's `sub` claim: never an e-mail address or a username. Their Kingdom name is `<provider>:<subject>`, which no local name can be (local names never contain `:`). The display name and e-mail are kept for display only.
+A person is the pair (provider, subject), the provider's `sub` claim, at the issuer that vouched for them: never an e-mail address or a username. The account keeps that issuer (the verified `iss` of the ID token; the Well's `identity.users.issuer`, migration 073), and a login whose provider id and `sub` match an account but whose issuer is another is refused ([Changing a provider's issuer](#changing-a-providers-issuer)). Their Kingdom name is `<provider>:<subject>`, which no local name can be (local names never contain `:`). The display name and e-mail are kept for display only.
 
 ```sh
 # On the host, as a user who can read IDENTITY_WELL_PASSWORD:
@@ -106,6 +106,31 @@ unheaded-auth fed user enrol-code acme:00u1a2b3c4               # for an admin's
 In the compose stack the same commands run inside the issuer's container, where the binary is `/app/unheaded-auth`: `sudo docker exec unheaded-auth /app/unheaded-auth fed user list`.
 
 A person not in the table is shown "This account is not known here" and an event is recorded. A disabled person is refused. Removing a role or disabling someone takes effect at their next login; tokens already issued end within 15 minutes.
+
+## Changing a provider's issuer
+
+A provider id is only a name in the providers file. The same `sub` at another issuer is another person, so every account is bound to the issuer that vouched for it:
+
+| The account was made by | It is bound |
+|---|---|
+| a first login (`jit`, public sign-in) | when it is made, to the `iss` of that login's ID token (an OAuth-only kind: to the provider's configured issuer, which is its `authorize_url` unless `issuer` is set) |
+| SCIM | when it is made, to the `issuer` the provider's entry names then |
+| `fed user add`, or anything before migration 073 | at its first login after 073, in the same statement that records the login |
+
+`unheaded-auth fed user list` shows the issuer in its own column, and `-` for an account not bound yet.
+
+**The rule: never point an existing provider id at another issuer. Give the new issuer its own id.** That means any change to `issuer` at all, a trailing `/` included: the value is compared as it is. If you do it anyway:
+
+- A login is refused with "This account cannot be used with this sign-in provider as it is set up now" (403). Nobody is given the account, and it is never re-bound. The log has an error line with `event: auth.fed_issuer_mismatch`, the provider, a hash of the subject, `bound_issuer` and `issuer`; the Well has a `refused` event with reason `issuer`; `unheaded_auth_fed_logins_total{result="issuer"}` counts it.
+- SCIM does not see the account (404 by id, left out of lists, 409 when a POST names its `externalId`), and changes nothing on it. A refused call's event has a reason ending in `issuer`.
+- A back-channel logout for that `sub` is refused (400) and ends nobody's sessions.
+- Setting `issuer` back to the old value makes all of it work again: nothing was changed on those accounts.
+
+**Before migration 073 there was no such binding.** If you already have people, apply 073 and let each of them sign in once before you ever change a provider's `issuer`: an account nobody has signed in to since then is bound by whoever signs in to it first. Accounts that were never used are better disabled (`fed user disable`) before such a change. When you do move to another issuer, also rotate the old id's SCIM token (`unheaded-auth scim token rotate <id>`) or switch its `scim.enabled` off, so the old provider cannot go on making accounts.
+
+Moving people to a new issuer is a new provider entry with a new id. They get new accounts there (first login, SCIM or `fed user add`) and new Kingdom names (`<new id>:<sub>`); disable the old ones. There is no command that re-binds an account, on purpose.
+
+Apply migration 073 before the issuer that needs it starts: without the column every federated sign-in fails with an error, none is let through.
 
 **Admins and security keys.** A federated user holding `admin` passes the same security key step as a local admin ([[Security-Keys|Security-Keys]]). Their keys are kept in the Well against their Kingdom name. Until they have one, they get a token with no role that can only enrol a key; the first key needs a one-time code from `fed user enrol-code` (there is no password to type), and each later key a fresh touch of an enrolled one.
 
@@ -194,7 +219,7 @@ In the Well, schema `identity` (database `unheaded_config`, owner `identity_owne
 
 | Table | Holds |
 |---|---|
-| `users` | provider, subject, Kingdom name, display name, e-mail (display only), status, assurance, created and last-login times |
+| `users` | provider, subject, the issuer the account is bound to (empty until its first login when a host command made it), Kingdom name, display name, e-mail (display only), status, assurance, created and last-login times |
 | `user_roles` | the person's Kingdom roles; a public or OAuth-only person can hold `observer` or `guest` at most, enforced by the database |
 | `user_keys` | a federated admin's security keys (the counters stay in the issuer's state directory) |
 | `events` | append-only: login, created, role, disabled, enabled, refused, with the provider, a SHA-256 of the person, the source and the reason |
@@ -242,6 +267,7 @@ Each row of ADR-158's tables has a test that fails if the defence is taken away 
 | DNS or TLS tampering, SSRF | https only, pinned CA, no private address unless `allow_private`, no redirect | `TestPrivateAddressNeedsAllowPrivate`, `TestCheckAddr` |
 | Strangers creating accounts, account floods | `jit` off; tenants required; caps under a lock | `TestJITTenants`, `TestJITCaps`, the cap race on PostgreSQL |
 | Linking by e-mail (nOAuth), a federated name equal to a local one | (`iss`, `sub`) only; names hold `:` | `TestEmailNeverLinks`, `TestFederatedNeverLocal` |
+| A provider id pointed at another issuer, where someone holds an existing account's `sub` | the account keeps its issuer; another issuer's login, SCIM call or logout is refused, and nothing is re-bound | `TestFederatedAccountKeepsItsIssuer`, `TestFederatedIssuerRaceIsRefused`, `TestSCIMIssuer`, `TestBackChannelLogoutIssuer`, `TestMemStoreIssuer`, `TestWellIssuer` on PostgreSQL |
 | Login CSRF, a stolen code, an open redirect | state bound to the browser; PKCE; return paths on the front's own origin | `TestAuthorizeLoginNeedsTheCSRFCookie`, `TestCodeWrongVerifierConsumesIt`, `FuzzReturnPath` |
 | `admin` through a group | the security key on top | `TestJITDefaultRoleAndAdmin`, `TestFederatedAdminNeedsTheKey` |
 | A stolen SCIM token, filter injection, other providers' users, mass deletion | per-provider hashed token, constant time, `allow_from`; a fixed grammar; scoped queries; the pause | `TestSCIMAuthentication`, `TestSCIMUsers`, `TestSCIMScope`, `TestSCIMPause` |
@@ -279,7 +305,7 @@ A federated login's token has `sub` = `<provider>:<subject>`, the roles from the
 
 ## Metrics
 
-`unheaded_auth_fed_logins_total{provider,result}` (ok, mfa_required, enrol_only, unknown, disabled, refused, unavailable, expired, mixup) and `unheaded_auth_fed_provider_up{provider}`.
+`unheaded_auth_fed_logins_total{provider,result}` (ok, mfa_required, enrol_only, unknown, disabled, issuer, refused, unavailable, expired, mixup) and `unheaded_auth_fed_provider_up{provider}`. `issuer`: the account is bound to another issuer than the provider names now ([Changing a provider's issuer](#changing-a-providers-issuer)).
 
 ---
 

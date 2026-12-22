@@ -300,3 +300,45 @@ func counterValue(t *testing.T, name string) float64 {
 }
 
 var _ = webauthn.AlgES256
+
+// The "Add a security key" window names the enrolled keys (Stevie,
+// 2026-12-17). /login says them only with a right password and only for a
+// user who needs a key: with the key step's options, and with the
+// enrol-only token. Nobody else's answer holds them.
+func TestLoginNamesEnrolledKeysOnlyAfterThePassword(t *testing.T) {
+	r := newMFARig(t, nil)
+	names := func(out map[string]any) []string {
+		t.Helper()
+		raw, ok := out["key_names"].([]any)
+		if !ok {
+			t.Fatalf("key_names is %T (%v), want a list", out["key_names"], out["key_names"])
+		}
+		var s []string
+		for _, n := range raw {
+			s = append(s, n.(string))
+		}
+		return s
+	}
+	_, out := r.first(t, "boss")
+	if got := names(out); len(got) != 2 || got[0] != "k1" || got[1] != "k2" {
+		t.Fatalf("boss: key_names %v, want k1 k2", got)
+	}
+	// No key yet: the enrol-only token, and an empty list, not null.
+	_, out = r.first(t, "nokey")
+	if out["access_token"] == nil || len(names(out)) != 0 {
+		t.Fatalf("nokey: %v", out)
+	}
+	// A user who needs no key: no such field.
+	_, out = r.first(t, "dev")
+	if _, has := out["key_names"]; has || out["access_token"] == nil {
+		t.Fatalf("dev: %v", out)
+	}
+	// A wrong password, and a user who does not exist: the same answer,
+	// and no names.
+	for _, body := range []string{`{"username":"boss","password":"not the password"}`, `{"username":"nobody","password":"not the password"}`} {
+		resp, out := login(t, r.ts, body)
+		if resp.StatusCode != http.StatusUnauthorized || len(out) != 1 || out["error"] != "invalid_credentials" {
+			t.Fatalf("%s: %d %v", body, resp.StatusCode, out)
+		}
+	}
+}

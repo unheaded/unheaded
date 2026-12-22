@@ -131,6 +131,7 @@ func (s *issuer) assertBegin(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "challenge must be 32 bytes, base64url"})
 		return
 	}
+	s.syncUsers()
 	s.mu.RLock()
 	u, known := s.users[req.User]
 	s.mu.RUnlock()
@@ -186,6 +187,7 @@ func (s *issuer) assertVerify(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "temporarily_locked"})
 		return
 	}
+	s.syncUsers()
 	s.mu.RLock()
 	u, known := s.users[req.User]
 	s.mu.RUnlock()

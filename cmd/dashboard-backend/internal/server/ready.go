@@ -48,10 +48,10 @@ var errNotConnected = errors.New("not connected")
 func (s *Server) readyChecks() []readyCheck {
 	var out []readyCheck
 	// The Well is used when a password is set; a connection refused at start
-	// (wellDB nil) is then an outage, not a missing option.
-	switch {
-	case s.wellDB != nil:
-		out = append(out, readyCheck{"well", s.wellDB.PingContext})
+	// (no connection yet) is then an outage, not a missing option.
+	switch well := s.well.Load(); {
+	case well != nil:
+		out = append(out, readyCheck{"well", well.db.PingContext})
 	case os.Getenv("WELL_PASSWORD") != "":
 		out = append(out, readyCheck{"well", func(context.Context) error { return errNotConnected }})
 	}

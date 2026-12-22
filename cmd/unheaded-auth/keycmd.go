@@ -28,11 +28,14 @@ import (
 // breakglass that removes them all. They run on the host as the issuer's
 // account or root; nothing here is reachable over the network.
 
+// defaultStateDir is AUTH_STATE_DIR's default; a variable so no test writes
+// to the host's.
+var defaultStateDir = "/var/lib/unheaded/auth"
+
 const (
-	defaultStateDir = "/var/lib/unheaded/auth"
-	mfaStateFile    = "mfa-state.json"
-	enrolCodesFile  = "enrol-codes.json"
-	enrolCodeTTL    = 10 * time.Minute
+	mfaStateFile   = "mfa-state.json"
+	enrolCodesFile = "enrol-codes.json"
+	enrolCodeTTL   = 10 * time.Minute
 	// enrolCodeBytes is 200 bits from crypto/rand: 40 base32 characters,
 	// shown as 10 groups of 4.
 	enrolCodeBytes = 25
@@ -180,7 +183,7 @@ func keyDel(usersPath, name, keyName string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "unheaded-auth: write %s: %v\n", usersPath, err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "removed key %s of %s; reload the issuer (SIGHUP)\n", keyName, name)
+	fmt.Fprintf(stdout, "removed key %s of %s; a running issuer reads the file again before its next login\n", keyName, name)
 	return 0
 }
 
@@ -273,6 +276,6 @@ func mfaReset(usersPath, name string, yes bool, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "unheaded-auth: write %s: %v\n", usersPath, err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "removed %d keys of %s; reload the issuer (SIGHUP). %s now logs in with the password and can only enrol a key.\n", n, name, name)
+	fmt.Fprintf(stdout, "removed %d keys of %s; a running issuer reads the file again before its next login, and counts the reset (alert AuthMFAReset). %s now logs in with the password and can only enrol a key.\n", n, name, name)
 	return 0
 }

@@ -137,13 +137,18 @@ func runFed(args []string, stdout, stderr io.Writer) int {
 			return fail(err)
 		}
 		tw := tabwriter.NewWriter(stdout, 0, 2, 2, ' ', 0)
-		fmt.Fprintln(tw, "NAME\tSTATUS\tROLES\tKEYS\tLAST LOGIN\tDISPLAY")
+		fmt.Fprintln(tw, "NAME\tSTATUS\tROLES\tKEYS\tLAST LOGIN\tISSUER\tDISPLAY")
 		for _, u := range l {
 			last := "never"
 			if !u.LastLoginAt.IsZero() {
 				last = u.LastLoginAt.UTC().Format(time.RFC3339)
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\t%s\n", u.Name, u.Status, strings.Join(u.Roles, ","), len(u.Keys), last, u.DisplayName)
+			// The issuer the account is bound to; "-" until its first login.
+			bound := "-"
+			if u.Issuer != "" {
+				bound = u.Issuer
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\t%s\t%s\n", u.Name, u.Status, strings.Join(u.Roles, ","), len(u.Keys), last, bound, u.DisplayName)
 		}
 		_ = tw.Flush()
 	case "disable", "enable":

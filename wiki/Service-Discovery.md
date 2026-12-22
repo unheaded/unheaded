@@ -40,6 +40,15 @@ retries in the background (1 s doubling to 1 min), logging only the first
 failure and the recovery. Until 2026-10-22 every caller passed a nil
 connection, so nothing ever registered.
 
+A host unit has no container name to announce: without `DISCOVERY_ADDR`
+it announces the host's name, which the reader then looks up at the
+resolver every sweep and refuses (outside `discover.subnets`). Set
+`DISCOVERY_ADDR` to the host's overlay address in the unit's environment
+file. On west since 2026-12-22: `chaos-controller`
+(`/etc/unheaded/chaos/chaos.env`) and `trace-collector`
+(`/etc/unheaded/trace-collector.env`), the two host units that announce;
+the lookups of `west` at the Pi-hole (about 940 an hour) stopped with it.
+
 The same client carries the service's health reports and its logs;
 `pkg/wotan-client/policy_test.go` fails a binary that builds a second client
 or a library that builds one.

@@ -26,7 +26,9 @@ A user who needs a key and has fewer than `AUTH_MFA_MIN_KEYS` gets a token with 
 
 ## Enrolling
 
-In the browser: the badge's **Security keys** button. The user types the password again, then touches the new key.
+In the browser: the badge's **Security keys** button opens the "Add a security key" window. It says the steps, the host command that gives the one-time code (with the user's name; the users file is left as "the deployment's users file", since it differs per deployment), and that a second key needs a touch of the first. The user types the password again, then touches the new key.
+
+The window names the keys already enrolled only after the password is typed: the issuer's `/login` answers a right password of a user who needs a key with `key_names`, and the front passes them on from `/auth/keys/begin` (a session and the password), never from the login itself. Someone who knows only a user name learns nothing; someone who has the password already gets each key's credential id in the key step's options. The page shows the names as text.
 
 - **A key below the floor** (the first, and each one up to `AUTH_MFA_MIN_KEYS`): also a one-time code read on the host. Until the account has enough keys no key step can be passed, so nothing else proves the host's consent.
   ```bash
@@ -47,12 +49,13 @@ On the host only; there is no route for it.
 ```bash
 sudo unheaded-auth user key list <user> --users-file /etc/unheaded/auth/users.json
 sudo unheaded-auth user key del <user> <key-name> --users-file /etc/unheaded/auth/users.json
-sudo systemctl kill -s HUP unheaded-auth   # or restart the compose service: the issuer reloads users
 ```
+
+A removed key stops working at the next login: the running issuer reads the users file again when it changes, and no signal or restart is needed as long as the file loads. A file the issuer refuses (unreadable to it, open to group or others, malformed) keeps the users already loaded, the removed key among them, until it loads: `unheaded_auth_users_file_refused` is 1 and the log has one `auth.users_file_refused` line; the issuer reads a refused file again every ten seconds and at every login, so a repair (a `chown`, for example) needs no signal either ([Service-Auth](Service-Auth), Users). A token already issued with that key lasts until it expires (15 minutes).
 
 ## Breakglass
 
-A lost key, or every key: `sudo unheaded-auth user mfa reset <user>` removes all of the user's keys (it asks for the word `reset`, or `--yes`). The next login gives the enrol-only token, and the user enrols again with a host code. The issuer counts the reset at its next reload (`unheaded_auth_mfa_resets_total`) and alert **AuthMFAReset** fires.
+A lost key, or every key: `sudo unheaded-auth user mfa reset <user>` removes all of the user's keys (it asks for the word `reset`, or `--yes`). The next login gives the enrol-only token, and the user enrols again with a host code. The running issuer sees the reset within 10 s, or at its next start if it was down or was restarted: it writes the audit event `auth.mfa_reset`, counts it (`unheaded_auth_mfa_resets_total`), and alert **AuthMFAReset** fires. What it has counted is kept in `AUTH_STATE_DIR/mfa-resets.json`. The first start with no such file (the first start of a version that keeps it, or a lost state directory) takes the resets already in the users file as its baseline and counts none of them.
 
 ## Alerts
 

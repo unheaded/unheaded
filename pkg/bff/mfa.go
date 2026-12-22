@@ -33,7 +33,9 @@ import (
 // sessions keep none), then relays the issuer's enrolment calls; an account
 // that already has a key answers that login with a key step, so a later key
 // needs a touch of an enrolled one (POST /auth/keys/touch). Listing and
-// removing keys are host commands (ADR-157 section 2), not front routes.
+// removing keys are host commands (ADR-157 section 2), not front routes;
+// /auth/keys/begin passes on the names of the user's keys when the issuer
+// says them, for the page's "Add a security key" window.
 
 const (
 	pendingLoginTTL = 2 * time.Minute
@@ -167,6 +169,46 @@ type issuerReply struct {
 	KeysNeeded  int             `json:"keys_needed"`
 	EnrolTicket string          `json:"enrol_ticket"`
 	Enrolled    string          `json:"enrolled"`
+	// KeyNames: the user's enrolled keys, which /login says after a right
+	// password to a user who needs a key; nil from an issuer that does not.
+	KeyNames []string `json:"key_names"`
+}
+
+// Bounds on the key names a front passes on: the issuer's own (a user has
+// at most eight keys; a name is 1 to 32 printable characters, no space).
+const (
+	maxShownKeys   = 8
+	maxKeyNameSize = 32
+)
+
+// shownKeyNames is what a front passes on of the issuer's key names: nil
+// when the issuer named none, else the names a key can have, never nil.
+// The browser shows them as text (auth.js).
+func shownKeyNames(in []string) []string {
+	if in == nil {
+		return nil
+	}
+	out := make([]string, 0, len(in))
+	for _, n := range in {
+		ok := n != "" && len(n) <= maxKeyNameSize
+		for i := 0; ok && i < len(n); i++ {
+			ok = n[i] >= 0x21 && n[i] <= 0x7e
+		}
+		if ok && len(out) < maxShownKeys {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// withKeyNames adds "keys" to an answer of /auth/keys/begin when the
+// issuer named the user's keys. Only that route calls it: it has checked
+// the session and the issuer has just taken the password.
+func withKeyNames(answer map[string]any, names []string) map[string]any {
+	if shown := shownKeyNames(names); shown != nil {
+		answer["keys"] = shown
+	}
+	return answer
 }
 
 // issuerPost posts body to the issuer at path (with bearer when given) and
@@ -313,10 +355,10 @@ func (b *BFF) keysBegin(w http.ResponseWriter, r *http.Request) {
 		if !b.startPending(w, pending{kind: pendingEnrolTouch, client: client, user: id.Subject, ticket: reply.Ticket}, pendingEnrolTTL) {
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"touch_required": true, "public_key": reply.PublicKey})
+		writeJSON(w, http.StatusOK, withKeyNames(map[string]any{"touch_required": true, "public_key": reply.PublicKey}, reply.KeyNames))
 		return
 	}
-	b.enrolBeginWith(w, r, client, id.Subject, reply.AccessToken, req.Password, req.Code)
+	b.enrolBeginWith(w, r, client, id.Subject, reply.AccessToken, req.Password, req.Code, reply.KeyNames)
 }
 
 // keysTouch is POST <base>/auth/keys/touch {assertions, password}: the touch
@@ -343,10 +385,11 @@ func (b *BFF) keysTouch(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "mfa_failed"})
 		return
 	}
-	b.enrolBeginWith(w, r, p.client, p.user, reply.AccessToken, req.Password, "")
+	// The names went to the page with the touch it has just made.
+	b.enrolBeginWith(w, r, p.client, p.user, reply.AccessToken, req.Password, "", nil)
 }
 
-func (b *BFF) enrolBeginWith(w http.ResponseWriter, r *http.Request, client, user, tok, password, code string) {
+func (b *BFF) enrolBeginWith(w http.ResponseWriter, r *http.Request, client, user, tok, password, code string, names []string) {
 	body := map[string]string{"password": password}
 	if code != "" {
 		body["code"] = code
@@ -360,7 +403,7 @@ func (b *BFF) enrolBeginWith(w http.ResponseWriter, r *http.Request, client, use
 	if !b.startPending(w, pending{kind: pendingEnrolFinish, client: client, user: user, ticket: reply.EnrolTicket, token: tok}, pendingEnrolTTL) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"public_key": reply.PublicKey})
+	writeJSON(w, http.StatusOK, withKeyNames(map[string]any{"public_key": reply.PublicKey}, names))
 }
 
 type finishBody struct {

@@ -56,6 +56,54 @@ func TestWellDisableRace(t *testing.T) {
 	runDisableRace(t, s, "wdrace")
 }
 
+// Review F6 against the Well: the issuer is stored at a first login, the
+// same issuer logs in again, another issuer is refused and the row is as it
+// was, an unbound row is bound by its first login, and two issuers racing
+// for an unbound row cannot both have it (migration 073).
+func TestWellIssuer(t *testing.T) {
+	s, _ := wellStore(t)
+	runIssuerSuite(t, s, "f6-issuer") // not under "w": the suite above counts those
+}
+
+// A row written the way the issuer wrote it before migration 073 (no
+// issuer column named) is NULL there, reads as unbound, and is bound by
+// the next login in the UPDATE that records that login.
+func TestWellIssuerLegacyRow(t *testing.T) {
+	s, db := wellStore(t)
+	ctx := context.Background()
+	var id int64
+	if err := db.QueryRowContext(ctx, `INSERT INTO identity.users (provider, subject, name) VALUES ('f6-legacy', '00u-old', 'f6-legacy:00u-old') RETURNING id`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	var null bool
+	if err := db.QueryRowContext(ctx, `SELECT issuer IS NULL FROM identity.users WHERE id = $1`, id).Scan(&null); err != nil || !null {
+		t.Fatalf("a row from before 073: issuer IS NULL = %v %v", null, err)
+	}
+	if u, err := s.Lookup(ctx, "f6-legacy", "00u-old"); err != nil || u.Issuer != "" || !u.LastLoginAt.IsZero() {
+		t.Fatalf("read as unbound: %+v %v", u, err)
+	}
+	const a, b = "https://idp-a.example", "https://idp-b.example"
+	at := time.Now().UTC().Truncate(time.Second)
+	if err := s.RecordLogin(ctx, id, a, at); err != nil {
+		t.Fatal(err)
+	}
+	var stored string
+	var last time.Time
+	if err := db.QueryRowContext(ctx, `SELECT issuer, last_login_at FROM identity.users WHERE id = $1`, id).Scan(&stored, &last); err != nil || stored != a || !last.Equal(at) {
+		t.Fatalf("after the first login: issuer %q, last login %v, %v", stored, last, err)
+	}
+	if err := s.RecordLogin(ctx, id, b, at.Add(time.Hour)); !errors.Is(err, ErrIssuer) {
+		t.Fatalf("another issuer: %v", err)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT issuer, last_login_at FROM identity.users WHERE id = $1`, id).Scan(&stored, &last); err != nil || stored != a || !last.Equal(at) {
+		t.Fatalf("after the refused login: issuer %q, last login %v, %v", stored, last, err)
+	}
+	// The column's CHECK: never an empty issuer, whoever writes it.
+	if _, err := db.ExecContext(ctx, `UPDATE identity.users SET issuer = '' WHERE id = $1`, id); err == nil {
+		t.Fatal("an empty issuer was stored")
+	}
+}
+
 func TestWellDownIsErrWellDown(t *testing.T) {
 	db, err := sql.Open("postgres", "postgres://identity_svc:x@127.0.0.1:1/unheaded_config?sslmode=disable&connect_timeout=1")
 	if err != nil {
