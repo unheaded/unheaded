@@ -15,6 +15,7 @@
 #   AuthKeyCounterRegressed  unheaded_auth_mfa_counter_regressed_total
 #   AuthMFAFailures          unheaded_auth_mfa_total{result}
 #   AuthMFAStateReset        unheaded_auth_mfa_state_reset_total
+#   AuthUsersFileRefused     unheaded_auth_users_file_refused
 #   AuthCodeReuse            unheaded_auth_codes_total{result="replayed"}
 #   AuthFedAccountsBurst     unheaded_auth_fed_accounts_created_total
 #   AuthFedCapReached        unheaded_auth_fed_accounts_refused_total{reason=~"cap_.*"}
@@ -171,6 +172,23 @@ groups:
           summary: "The issuer's security key state file was missing at start"
           description: "Restore mfa-state.json from backup if it was lost; until then every key's counter starts from 0"
           runbook_url: "wiki/Security-Keys.md"
+
+      # The users file on disk is one the issuer refuses (unreadable to it,
+      # open to group or others, malformed, gone): the users loaded before
+      # stay in force, so a user or key removed in the refused file still
+      # logs in (S-KEY-GATE review F6, cmd/unheaded-auth/usersync.go). The
+      # host commands cannot leave such a file; a hand edit can. 5 minutes,
+      # so an edit repaired at once says nothing.
+      - alert: AuthUsersFileRefused
+        expr: max by (host) (unheaded_auth_users_file_refused) == 1
+        for: 5m
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "The issuer on {{ $labels.host }} refuses its users file and runs on the last one that loaded"
+          description: "Logins go on with the users loaded before. An edit since then, a removed user or key for one, is NOT in force. The issuer's log names the error (auth.users_file_refused): fix the file; it is read again within 10 s, no signal needed"
+          runbook_url: "wiki/Service-Auth.md"
 
       # S-FEDERATE (ADR-158). An authorization code presented twice: a
       # stolen code, or a front retrying. The first token stands 15 minutes.

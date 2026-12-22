@@ -261,6 +261,10 @@ promote:
     urgency: ticket
     reason: >-
       The issuer's counters started again from 0; restore the state file if it was lost. The digest.
+  - alert: AuthUsersFileRefused
+    urgency: ticket
+    reason: >-
+      The issuer refuses its users file and runs on the last good one, so a removed user or key still logs in; it showed only in the issuer's log (S-KEY-GATE review F6). The digest.
   - alert: HoneypotDown
     urgency: ticket
     reason: >-
