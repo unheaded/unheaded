@@ -29,7 +29,7 @@ WebSocket push and the API behind the dashboard UI. Bridges eBPF trace data from
 
 With it:
 
-- no Wotan client is built and nothing subscribes or retries: no event stream, no eBPF ingestor, no health persistence, no log forwarding, no discovery announcement or names, no health report to Akira, and no service token is loaded for Wotan;
+- no Wotan client is built and nothing subscribes or retries: no event stream, no eBPF ingestor, no health persistence, no log forwarding, no discovery announcement or names, no health report to Akira, no critical-alert state on `/metrics` (`unheaded_critical_alerts_state` is not exported: nobody could send this host one, so it claims neither `ok` nor `unknown`), and no service token is loaded for Wotan;
 - the start logs it once, at info level: `Wotan absent by configuration: ...` with `setting=DASHBOARD_WOTAN=absent`;
 - `/ready` has `"wotan": "absent"` in `checks` and does not fail for it; the other dependencies count as before;
 - what only the bus feeds answers 503 `{"error":"wotan absent","detail":"...","wotan":"absent"}`: `/api/v1/events`, `/api/v1/events/summary`, `/api/v1/flows`, `/api/v1/ebpf/events`, `/api/v1/traces`. Never 200 with an empty list;

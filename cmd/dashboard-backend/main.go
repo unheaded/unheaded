@@ -353,11 +353,7 @@ func main() {
 	}
 
 	// Service discovery registration
-	critalert.Attach(ctx, wc, "dashboard-backend") // ADR-147 Phase 8: state on /metrics
-	if !wotanAbsent {                              // absent: nobody to announce to or report to, and one line has said so
-		discovery.Start(ctx, wc, "dashboard-backend", ports.PortOf(*listenAddr, ports.DashboardBackend))
-		healthreport.StartService(ctx, wc, "dashboard-backend", healthreport.HealthURL(*listenAddr, ports.PortOf(*listenAddr, ports.DashboardBackend))) // ADR-029: a vote on Akira's ballot
-	}
+	joinBus(ctx, wotanAbsent, wc, *listenAddr)
 
 	// Profiling. Off unless PPROF_ADDR is set, and it must be a loopback address
 	// (anything else is refused): reach it inside the container with
@@ -417,6 +413,22 @@ func wotanClientFor(absent bool, cfg transport.Config) (*wotanClient.Client, err
 		return nil, nil
 	}
 	return transport.NewWotanClient(cfg, wotanClient.WithLiveStreams())
+}
+
+// joinBus makes the process a member of the bus: the critical-alert state
+// on /metrics (ADR-147 Phase 8), its announcement on system.discovery, and
+// its vote on Akira's ballot (ADR-029). On a host that says it has no bus it
+// does none of them: there is nobody to hear, to announce to or to report
+// to, the start has said so once, and no "ok" is claimed about alerts that
+// nobody could send.
+func joinBus(ctx context.Context, absent bool, wc *wotanClient.Client, listen string) {
+	if absent {
+		return
+	}
+	port := ports.PortOf(listen, ports.DashboardBackend)
+	critalert.Attach(ctx, wc, "dashboard-backend")
+	discovery.Start(ctx, wc, "dashboard-backend", port)
+	healthreport.StartService(ctx, wc, "dashboard-backend", healthreport.HealthURL(listen, port))
 }
 
 // absentConflict refuses DASHBOARD_WOTAN=absent beside a Wotan address: the

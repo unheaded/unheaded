@@ -4,10 +4,13 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"unheaded/cmd/dashboard-backend/internal/server"
+	"unheaded/pkg/metrics"
 	"unheaded/pkg/transport"
 )
 
@@ -63,5 +66,25 @@ func TestAbsentBesideAnAddressIsRefused(t *testing.T) {
 		case c.refusedNaming != "" && (err == nil || !strings.Contains(err.Error(), c.refusedNaming) || !strings.Contains(err.Error(), server.EnvWotan)):
 			t.Errorf("%s: err %v, want a refusal naming %s and %s", c.name, err, c.refusedNaming, server.EnvWotan)
 		}
+	}
+}
+
+// On a host without a bus the process joins nothing, and claims nothing
+// about critical alerts nobody could send it: no
+// unheaded_critical_alerts_state series, where a process with a bus exports
+// one from its start.
+func TestAnAbsentBusClaimsNoCriticalAlertState(t *testing.T) {
+	page := func() string {
+		rec := httptest.NewRecorder()
+		metrics.HandlerFor(metrics.DefaultRegistry).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+		return rec.Body.String()
+	}
+	joinBus(t.Context(), true, nil, ":20000")
+	if strings.Contains(page(), "unheaded_critical_alerts_state{") {
+		t.Fatal("a host without a bus exports a critical-alert state")
+	}
+	joinBus(t.Context(), false, nil, ":20000") // no client: tracked, never firing
+	if !strings.Contains(page(), `unheaded_critical_alerts_state{state="ok"} 1`) {
+		t.Fatal("a host with a bus exports no critical-alert state")
 	}
 }
