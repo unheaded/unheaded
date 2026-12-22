@@ -12,7 +12,8 @@
 # test, go.yaml.in/yaml/v3 (Stevie). golang.org/x/term is in go.sum only, so it is not counted.
 # python_components lowered 2026-12-22 (106 to 61): the Zhen web UI's memory match moved to Postgres full-text
 # search and its embedder left (sentence-transformers, transformers, huggingface-hub, torch, numpy and what only
-# they pulled in: 45 names; Stevie, 2026-12-22, "Remove entirely").
+# they pulled in: 45 names; Stevie, 2026-12-22, "Remove entirely"). The same day 61 to 58: datasets, peft and trl,
+# Hugging Face's training packages, which nothing imports since training moved to unheaded-forge.
 go_components=150
 rust_components=317
-python_components=61
+python_components=58

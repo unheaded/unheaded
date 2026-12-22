@@ -192,9 +192,6 @@ this entire surface. See `docs/security/python-deps-unscanned-2026-08-04.md`.
 | psycopg2-binary | 2.9.11 | GNU Library or Lesser General Public License (LGPL) | The Well (PostgreSQL) client |
 | faiss-cpu | 1.13.2 | MIT AND BSD-3-Clause | Vector index |
 | langchain-text-splitters | 1.1.2 | MIT License | Corpus chunking |
-| datasets | 5.0.1 | Apache Software License | RAFT fine-tuning pipeline |
-| peft | 0.18.1 | Apache Software License | RAFT fine-tuning pipeline |
-| trl | 0.29.0 | Apache-2.0 | RAFT fine-tuning pipeline |
 | anthropic | 0.84.0 | MIT License | Claude API client |
 | PyYAML | 6.0.3 | MIT License | Runbook / config parsing |
 | pytest | 9.0.3 | MIT | Tests |
@@ -206,7 +203,9 @@ file the repo tracks; some of it is in the GPL family. `sbom/SBOM.md` names it.
 
 The Zhen web UI loads no embedder since 2026-12-22: its memory match is a full-text query in the
 Well. sentence-transformers, transformers, huggingface-hub, torch and numpy, and what only they
-pulled in (the NVIDIA wheels among them), left both requirement files that day.
+pulled in (the NVIDIA wheels among them), left both requirement files that day, and so did
+Hugging Face's training packages datasets, peft and trl, which nothing here imports since
+training moved to `unheaded-forge` (2026-11-04).
 
 **psycopg2:** its metadata says LGPL, and its LICENSE file says version 3 or later,
 with exceptions. It is called from Python at runtime, never linked into a Go or Rust

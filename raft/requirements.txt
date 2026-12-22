@@ -17,6 +17,9 @@
 # is Postgres full-text search, so sentence-transformers, transformers, torch
 # and numpy left this file (transformers with an open CVE whose fixed releases
 # need a package that is not admitted). The app's hash lock is raft/runtime/.
+# datasets, peft and trl, Hugging Face's training packages, left with them:
+# nothing here imports them since training moved to unheaded-forge
+# (2026-11-04), and installing peft or trl installs transformers and torch.
 
 # --- web + API surface -------------------------------------------------------
 Flask==3.1.3
@@ -29,11 +32,6 @@ psycopg2-binary==2.9.11
 # --- retrieval / RAG ---------------------------------------------------------
 faiss-cpu==1.13.2
 langchain-text-splitters==1.1.2
-
-# --- model training ----------------------------------------------------------
-datasets==5.0.1
-peft==0.18.1
-trl==0.29.0
 
 # --- agent -------------------------------------------------------------------
 anthropic==0.84.0

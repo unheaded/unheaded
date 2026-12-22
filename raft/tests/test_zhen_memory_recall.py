@@ -169,7 +169,7 @@ def test_the_runtime_requirements_name_no_embedder_package():
             if m:
                 names.add(re.sub(r'[-_.]+', '-', m.group(1).lower()))
     assert not names & {'sentence-transformers', 'huggingface-hub', 'transformers', 'torch', 'numpy',
-                        'tokenizers', 'safetensors', 'hf-xet'}
+                        'tokenizers', 'safetensors', 'hf-xet', 'datasets', 'peft', 'trl'}
 
 
 def test_the_pipeline_holds_no_embedding_model(monkeypatch):

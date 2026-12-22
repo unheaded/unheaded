@@ -446,7 +446,6 @@ pypi charset-normalizer
 pypi click
 pypi cryptography
 pypi cyclonedx-python-lib
-pypi datasets
 pypi defusedxml
 pypi faiss-cpu
 pypi filelock
@@ -466,7 +465,6 @@ pypi msgpack
 pypi packageurl-python
 pypi packaging
 pypi pathspec
-pypi peft
 pypi pip
 pypi pip-api
 pypi pip-audit
@@ -490,7 +488,6 @@ pypi sortedcontainers
 pypi stevedore
 pypi tomli
 pypi tomli-w
-pypi trl
 pypi urllib3
 pypi werkzeug
 pypi yamllint

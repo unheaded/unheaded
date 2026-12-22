@@ -12,14 +12,14 @@
     ]
   },
   "summary": {
-    "licensesCarried": 63,
-    "totalPackages": 65,
+    "licensesCarried": 60,
+    "totalPackages": 62,
     "licenseSummary": {
       "MIT": 17,
       "MIT License": 10,
-      "Apache Software License": 8,
       "BSD-3-Clause": 7,
-      "Apache-2.0": 6,
+      "Apache Software License": 6,
+      "Apache-2.0": 5,
       "BSD License": 2,
       "BSD-2-Clause": 2,
       "GPL-3.0-or-later": 2,
@@ -176,15 +176,6 @@
         "GPL"
       ],
       "licenseCarried": "2026-12-14"
-    },
-    {
-      "package": "datasets",
-      "version": "5.0.1",
-      "license": "Apache Software License",
-      "found_in": [
-        "raft/requirements.txt"
-      ],
-      "licenseCarried": "2026-11-25"
     },
     {
       "package": "defusedxml",
@@ -368,15 +359,6 @@
         ".github/ci-python/requirements.txt"
       ],
       "licenseCarried": "2026-12-14"
-    },
-    {
-      "package": "peft",
-      "version": "0.18.1",
-      "license": "Apache Software License",
-      "found_in": [
-        "raft/requirements.txt"
-      ],
-      "licenseCarried": "2026-11-25"
     },
     {
       "package": "pip",
@@ -614,15 +596,6 @@
         ".github/ci-python/requirements.txt"
       ],
       "licenseCarried": "2026-12-14"
-    },
-    {
-      "package": "trl",
-      "version": "0.29.0",
-      "license": "Apache-2.0",
-      "found_in": [
-        "raft/requirements.txt"
-      ],
-      "licenseCarried": "2026-11-25"
     },
     {
       "package": "urllib3",

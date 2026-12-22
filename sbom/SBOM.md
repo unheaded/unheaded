@@ -13,7 +13,7 @@ outside these lists are in `THIRD_PARTY.md`.
 |-----------|-------|--------|-------------------|-------------|
 | Go | 169 | 15 | 33 | `sbom/go-dependencies.json` |
 | Rust | 317 external, 40 workspace | | 0 | `sbom/rust-dependencies.json` |
-| Python | 65 | | 2 | `sbom/python-dependencies.json`, from the manifests below; no venv is read (PYTHON_VENV unset) |
+| Python | 62 | | 2 | `sbom/python-dependencies.json`, from the manifests below; no venv is read (PYTHON_VENV unset) |
 | JavaScript | 4 | | 4 | `sbom/javascript-dependencies.json`, CDN-loaded files; nothing is installed |
 
 Go modules read: `unheaded`, `unheaded/tools/gosec`.
@@ -111,9 +111,9 @@ file may only quote such a license, or cover one bundled binary.
 |---------|-------|
 | MIT | 17 |
 | MIT License | 10 |
-| Apache Software License | 8 |
 | BSD-3-Clause | 7 |
-| Apache-2.0 | 6 |
+| Apache Software License | 6 |
+| Apache-2.0 | 5 |
 | BSD License | 2 |
 | BSD-2-Clause | 2 |
 | GPL-3.0-or-later | 2 |
@@ -182,7 +182,7 @@ file may only quote such a license, or cover one bundled binary.
 
 ## GPL boundary
 
-REVIEW: Stevie ruled 2026-11-06: GPL-family CI tools are fine because they do not ship, and NVIDIA's proprietary wheels stay out of anything shipped. A package below that ships, or that is new since that ruling, is still for a person to rule on. Licenses that name the GPL family: r-efi 5.3.0 (MIT OR Apache-2.0 OR LGPL-2.1-or-later), r-efi 6.0.0 (MIT OR Apache-2.0 OR LGPL-2.1-or-later), ansible-core 2.22.1 (GPL-3.0-or-later), psycopg2-binary 2.9.11 (GNU Library or Lesser General Public License (LGPL)), yamllint 1.38.0 (GPL-3.0-or-later). Named in a package's own license files, not its license field: cyclonedx-python-lib 11.12.0 (GPL), pip 26.2.1 (GPL). 33 of 169 Go modules, 0 of 317 Rust crates, 2 of 65 Python packages and 4 of 4 JavaScript files are not read. 63 Python licenses are carried from an earlier read of the same versions (no venv here holds them).
+REVIEW: Stevie ruled 2026-11-06: GPL-family CI tools are fine because they do not ship, and NVIDIA's proprietary wheels stay out of anything shipped. A package below that ships, or that is new since that ruling, is still for a person to rule on. Licenses that name the GPL family: r-efi 5.3.0 (MIT OR Apache-2.0 OR LGPL-2.1-or-later), r-efi 6.0.0 (MIT OR Apache-2.0 OR LGPL-2.1-or-later), ansible-core 2.22.1 (GPL-3.0-or-later), psycopg2-binary 2.9.11 (GNU Library or Lesser General Public License (LGPL)), yamllint 1.38.0 (GPL-3.0-or-later). Named in a package's own license files, not its license field: cyclonedx-python-lib 11.12.0 (GPL), pip 26.2.1 (GPL). 33 of 169 Go modules, 0 of 317 Rust crates, 2 of 62 Python packages and 4 of 4 JavaScript files are not read. 60 Python licenses are carried from an earlier read of the same versions (no venv here holds them).
 
 This report reads licenses. It does not rule on whether they fit with
 GPL-3.0-or-later. "Name the GPL family" includes a crate offering the LGPL as
