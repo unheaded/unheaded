@@ -117,7 +117,7 @@ A list is added with `scripts/pihole-add-list.sh <url> "<comment>"`, started det
 
 Two things learned on 2026-11-21: the Pi-hole refuses a client everything for at least ten seconds once it passes 1,000 queries a minute (`dns.rateLimit`), so a check that asks about every used name must be spaced; and a blocklist blocks telemetry hosts under domains that matter (`collector.github.com`), which is what it is for.
 
-Its local DNS records are host data too (`pihole-FTL --config dns.hosts` inside the instance). On 2026-12-22 nine records that pointed nowhere were removed (the five role services removed in 2026-11, and four `10.10.10.x` names of a bridge that no longer exists); the file as it was is `/etc/pihole/config_backups/pihole.toml.before-stale-records-2026-12-22` in the instance. `lxc.west` (10.0.3.1) is still there and its bridge is gone as well.
+Its local DNS records are host data too (`pihole-FTL --config dns.hosts` inside the instance). On 2026-12-22 nine records that pointed nowhere were removed (the five role services removed in 2026-11, and four `10.10.10.x` names of a bridge that no longer exists); the file as it was is `/etc/pihole/config_backups/pihole.toml.before-stale-records-2026-12-22` in the instance. `lxc.west` (10.0.3.1, a bridge that is gone as well) was removed the same evening (`pihole.toml.before-lxc-west-2026-12-22` beside the first copy).
 
 ## East's own settings (2026-12-22)
 
