@@ -92,7 +92,7 @@ Supports: UH-BACKUP-01.
 - The cryptographic inventory (`compliance/crypto/cbom.cdx.json`) is regenerated and gated for staleness and classical key exchange.
 - Keys are held by the owner; custody is listed in the contingency plan.
 
-Supports: UH-TLS-01, UH-PQC-01, UH-PQC-02, UH-PQC-03, UH-EVID-01.
+Supports: UH-TLS-01, UH-PQC-01, UH-PQC-02, UH-PQC-03, UH-PQC-04, UH-PKI-01, UH-PKI-02, UH-EVID-01.
 
 ## 11. Exceptions
 

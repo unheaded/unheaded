@@ -109,7 +109,7 @@ First-party links use the CNSA 2.0 algorithms and sizes; the exceptions are list
 
 ## Compliance
 
-Controls `UH-PQC-01` (inventory current), `UH-PQC-02` (first-party KEX hybrid), `UH-PQC-03` (host SSH hybrid-only; fails until E2) and `UH-EVID-01` (signed build evidence) in `compliance/catalog/controls.yaml`.
+Controls `UH-PQC-01` (inventory current), `UH-PQC-02` (first-party KEX hybrid), `UH-PQC-03` (host SSH hybrid-only; fails until E2), `UH-PQC-04` (the last day's TLS links are the inventory's; west's daily comparison) and `UH-EVID-01` (signed build evidence) in `compliance/catalog/controls.yaml`. Certificates and key ages on a host's disk: `UH-PKI-01`, `UH-PKI-02` ([[Crypto Policy|Crypto-Policy]], Controls).
 
 ---
 
