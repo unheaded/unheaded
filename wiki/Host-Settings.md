@@ -117,6 +117,19 @@ A list is added with `scripts/pihole-add-list.sh <url> "<comment>"`, started det
 
 Two things learned on 2026-11-21: the Pi-hole refuses a client everything for at least ten seconds once it passes 1,000 queries a minute (`dns.rateLimit`), so a check that asks about every used name must be spaced; and a blocklist blocks telemetry hosts under domains that matter (`collector.github.com`), which is what it is for.
 
+Its local DNS records are host data too (`pihole-FTL --config dns.hosts` inside the instance). On 2026-12-22 nine records that pointed nowhere were removed (the five role services removed in 2026-11, and four `10.10.10.x` names of a bridge that no longer exists); the file as it was is `/etc/pihole/config_backups/pihole.toml.before-stale-records-2026-12-22` in the instance. `lxc.west` (10.0.3.1) is still there and its bridge is gone as well.
+
+## East's own settings (2026-12-22)
+
+Two values on east are set by hand and are in no manifest yet:
+
+| File | Value | Why |
+|---|---|---|
+| `/etc/issue` | the same one line as `/etc/issue.net`, no OS name | `host-probe:east:banner-issue`; the 26.04 upgrade had put the release name back |
+| `/etc/sudoers.d/10-secure-path` | `Defaults secure_path` without `/snap/bin` | `host-probe:east:root-path`: snap is not installed on east, so root's PATH named a directory that does not exist. West keeps `/snap/bin` (it exists there) |
+
+Backups of what was there: `/var/backups/roll-call-2026-12/` on east. To undo the second, remove the drop-in.
+
 ## A second host
 
 1. Copy `deploy/host-settings/west.tsv` to `<host>.tsv` and keep only the rows the host has.

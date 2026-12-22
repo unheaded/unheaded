@@ -75,6 +75,8 @@ Loading a table resets its counters. On a remote host, arm a revert first: `sudo
 3. `install -d -m 775 -g unheaded-watch /var/lib/unheaded/textfile`, and `textfile_dir` in `/etc/huginn.yaml`.
 4. Render both tables, then `systemctl enable --now unheaded-nft-table@honeypot unheaded-nft-table@watch unheaded-honeypot unheaded-watch-sample`.
 
+Build both with `CGO_ENABLED=0` (`scripts/build-binaries.sh` does): the honeypot units set `NoExecPaths=/` and allow only their own file, so a binary that needs the dynamic loader dies at exec with "Permission denied" although `honeypot check` passes from a shell (the first try of the 2026-12-22 rollout; the roll script put the old binaries back).
+
 Privileges: the honeypot has no capability and may execute nothing but itself; the sampler has `CAP_NET_ADMIN` and no network; the loader is `unheaded-nft` with `CAP_NET_ADMIN`. Proof in a real kernel: `sudo scripts/test-tripwire-nft.sh`.
 
 ## Alerts
