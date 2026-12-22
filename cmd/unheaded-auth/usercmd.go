@@ -199,7 +199,7 @@ func userAdd(path, name, roleList string, pwStdin bool, stdin io.Reader, stdout,
 		fmt.Fprintf(stderr, "unheaded-auth: write %s: %v\n", path, err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "added %s (%s) to %s; reload the issuer (SIGHUP) to use it\n", name, strings.Join(roles, ","), path)
+	fmt.Fprintf(stdout, "added %s (%s) to %s; a running issuer reads the file again before its next login\n", name, strings.Join(roles, ","), path)
 	if os.Geteuid() == 0 {
 		fmt.Fprintf(stdout, "  the issuer reads this file as its own account: chown unheaded-auth:unheaded-auth %s if root created it\n", path)
 	}
@@ -242,6 +242,6 @@ func userDel(path, name string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "unheaded-auth: write %s: %v\n", path, err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "removed %s from %s; reload the issuer (SIGHUP). Tokens already issued stay valid until they expire (15 min).\n", name, path)
+	fmt.Fprintf(stdout, "removed %s from %s; a running issuer reads the file again before its next login. Tokens already issued stay valid until they expire (15 min).\n", name, path)
 	return 0
 }

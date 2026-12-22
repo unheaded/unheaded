@@ -502,6 +502,7 @@ func isFederatedName(name string) bool {
 // does not answer).
 func (s *issuer) keyUser(name string) (user, bool) {
 	if !isFederatedName(name) {
+		s.syncUsers()
 		s.mu.RLock()
 		u, ok := s.users[name]
 		s.mu.RUnlock()

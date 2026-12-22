@@ -148,8 +148,11 @@ type issuer struct {
 	codes     *codes              // issued authorization codes (token.go)
 	fed       *federation         // the adopter's providers (federation.go); nil without
 
-	resetMu   sync.Mutex
-	resetSeen map[string]time.Time // mfa_reset_at per user at the last load
+	resetMu sync.Mutex
+	resets  *resetLedger // the mfa_reset_at counted per user (usersync.go)
+
+	reloadMu   sync.Mutex // one load of the users file at a time
+	usersStamp fileStamp  // the users file as last looked at, loaded or refused
 
 	mu    sync.RWMutex
 	users map[string]user
@@ -256,6 +259,10 @@ func newIssuer(cfg issuerConfig) (*issuer, error) {
 	if err != nil {
 		return nil, err
 	}
+	resets, err := loadResetLedger(filepath.Join(cfg.StateDir, mfaResetsFile))
+	if err != nil {
+		return nil, err
+	}
 	s := &issuer{
 		cfg:       cfg,
 		priv:      priv,
@@ -266,6 +273,7 @@ func newIssuer(cfg issuerConfig) (*issuer, error) {
 		tickets:   newTickets(),
 		enrols:    newEnrolments(),
 		mfa:       st,
+		resets:    resets,
 		asserts:   newOpenAsserts(),
 	}
 	if len(cfg.MFAVerifiers) > 0 {
@@ -319,6 +327,25 @@ func (s *issuer) noticeLostState() {
 // ReloadUsers re-reads the users file. On error the users already loaded
 // stay in force.
 func (s *issuer) ReloadUsers() error {
+	s.reloadMu.Lock()
+	defer s.reloadMu.Unlock()
+	return s.reloadLocked(stampOf(s.cfg.UsersFile))
+}
+
+// reloadLocked is the one load of the users file: the start, SIGHUP, an
+// enrolment and syncUsers all come through it. stamp is the file as seen
+// just before the read; it is kept whatever the outcome, so a refused file
+// is tried once and not at every login, and a file replaced between the
+// look and the read is read again at the next look. Called with reloadMu.
+func (s *issuer) reloadLocked(stamp fileStamp) (err error) {
+	s.usersStamp = stamp
+	defer func() {
+		if err != nil {
+			usersFileRefused.Set(1)
+		} else {
+			usersFileRefused.Set(0)
+		}
+	}()
 	users, err := loadUsers(s.cfg.UsersFile)
 	if err != nil {
 		return err
@@ -547,6 +574,7 @@ func (s *issuer) login(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.now()
 	roles, extra := u.roles, map[string]string(nil)
+	enrolOnly := false
 	if s.needsKey(u) {
 		if len(u.keys) >= s.cfg.MFAMinKeys {
 			// The password is right, and the key decides. This attempt's
@@ -560,12 +588,13 @@ func (s *issuer) login(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			loginsTotal.WithLabelValues("mfa_required").Inc()
-			writeJSON(w, http.StatusOK, map[string]any{"mfa_required": true, "ticket": t, "public_key": s.mfaOptions(u, chal), "keys_needed": s.cfg.MFAMinKeys})
+			writeJSON(w, http.StatusOK, map[string]any{"mfa_required": true, "ticket": t, "public_key": s.mfaOptions(u, chal), "keys_needed": s.cfg.MFAMinKeys, "key_names": keyNames(u)})
 			return
 		}
 		// Step 78 [DECIDE]: too few keys. A token with no role, good only
 		// for enrolling one: no admin power without a key.
 		roles, extra = nil, map[string]string{"mfa": auth.MFAEnrol}
+		enrolOnly = true
 		mfaEnrolOnly.Inc()
 	}
 	s.lock.success(req.Username, src)
@@ -583,6 +612,9 @@ func (s *issuer) login(w http.ResponseWriter, r *http.Request) {
 		"token_type":   "Bearer",
 		"expires_in":   int(tokenLifetime.Seconds()),
 	}
+	if enrolOnly {
+		answer["key_names"] = keyNames(u)
+	}
 	// A raised floor locks nobody out. Only here, with the password in hand,
 	// can anything know one is short: say so, and let the login stand.
 	if utf8.RuneCountInString(req.Password) < minPasswordLen {
@@ -592,6 +624,18 @@ func (s *issuer) login(w http.ResponseWriter, r *http.Request) {
 		answer["password_below_floor"] = true
 	}
 	writeJSON(w, http.StatusOK, answer)
+}
+
+// keyNames are the names of u's enrolled keys, never nil. /login says them
+// to a user who needs a key, and only here, after a right password: with
+// the key step's options (which already name each key's credential id) and
+// with the enrol-only token. The "Add a security key" window shows them.
+func keyNames(u user) []string {
+	names := make([]string, 0, len(u.keys))
+	for _, k := range u.keys {
+		names = append(names, k.name)
+	}
+	return names
 }
 
 // pwOutcome is what the password step decided.
@@ -619,6 +663,7 @@ func (s *issuer) passwordStep(r *http.Request, username, password, src string) (
 		s.lock.abandon(username, src)
 		return user{}, pwBusy, 0
 	}
+	s.syncUsers()
 	s.mu.RLock()
 	u, known := s.users[username]
 	dummy := s.dummy

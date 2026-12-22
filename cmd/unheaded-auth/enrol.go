@@ -54,7 +54,7 @@ var (
 	}, []string{"result"})
 	mfaResets = auto.NewCounter(prom.CounterOpts{
 		Name: "unheaded_auth_mfa_resets_total",
-		Help: "Users whose keys were all removed with `unheaded-auth user mfa reset`, seen at a reload",
+		Help: "Users whose keys were all removed with `unheaded-auth user mfa reset`, counted when the issuer next reads the users file or starts",
 	})
 	mfaStateReset = auto.NewCounter(prom.CounterOpts{
 		Name: "unheaded_auth_mfa_state_reset_total",
@@ -347,26 +347,4 @@ func (s *issuer) addKey(user string, rec keyRecord) error {
 		return err
 	}
 	return s.ReloadUsers()
-}
-
-// noticeResets counts each user whose keys were reset since the last load.
-// Called with the new users, before they replace the old.
-func (s *issuer) noticeResets(users map[string]user) {
-	s.resetMu.Lock()
-	defer s.resetMu.Unlock()
-	if s.resetSeen == nil {
-		s.resetSeen = map[string]time.Time{}
-		for name, u := range users { // the first load sets the baseline
-			s.resetSeen[name] = u.resetAt
-		}
-		return
-	}
-	for name, u := range users {
-		if !u.resetAt.IsZero() && u.resetAt.After(s.resetSeen[name]) {
-			mfaResets.Inc()
-			log.Warn().Str("user", name).Time("reset_at", u.resetAt).Str("event", "auth.mfa_reset").
-				Msg("every security key of this user was removed at the host (user mfa reset)")
-		}
-		s.resetSeen[name] = u.resetAt
-	}
 }

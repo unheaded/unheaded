@@ -45,3 +45,17 @@ func TestAuthJSReturn(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 }
+
+// TestAuthJSEnrol runs testdata/authjs_enrol.cjs under node: the "Add a
+// security key" window says the steps, where the one-time code comes from
+// and that a second key needs a touch of the first, and names the enrolled
+// keys only from what the server sends after the password, as text.
+func TestAuthJSEnrol(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not installed")
+	}
+	if out, err := exec.Command(node, "testdata/authjs_enrol.cjs", "static/auth.js").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}

@@ -13,7 +13,8 @@
 //   - shows who is logged in, with a logout button (from /auth/me);
 //   - when the login needs a security key (ADR-157), asks the browser for
 //     it (navigator.credentials.get) and posts the result to /auth/mfa;
-//   - a "Security keys" panel to enrol one (navigator.credentials.create).
+//   - a "Security keys" panel to enrol one (navigator.credentials.create),
+//     which says the steps and where the one-time code comes from.
 // /auth/me answering 404 means auth is off on this service: nothing shows.
 (function () {
   'use strict';
@@ -310,8 +311,34 @@
 
   var keysPanel = null;
 
-  // showKeys is the "Security keys" panel: the password again, the host's
-  // one-time code (only for an account without a key yet), and a name.
+  // enrolCommand is what an operator runs on the host for a one-time code.
+  // The user's name goes in only when it is a plain local name. The users
+  // file differs from one deployment to the next and is not known here.
+  function enrolCommand(sub) {
+    var u = /^[a-z0-9][a-z0-9._@-]{0,63}$/.test(String(sub || '')) ? String(sub) : '<user>';
+    return 'sudo docker exec unheaded-auth /app/unheaded-auth user key enrol-code ' + u +
+      ' --users-file <the deployment\'s users file>';
+  }
+
+  // keyNames is the server's list of enrolled key names, or null when it
+  // sent none. The names are shown with textContent only.
+  function keyNames(body) {
+    if (!body || !Array.isArray(body.keys)) {
+      return null;
+    }
+    return body.keys.filter(function (k) { return typeof k === 'string' && k.length > 0 && k.length <= 32; }).slice(0, 8);
+  }
+
+  function enrolledText(names) {
+    if (names.length === 0) {
+      return 'Keys enrolled for this account: none yet.';
+    }
+    return 'Keys enrolled for this account: ' + names.join(', ') + '.';
+  }
+
+  // showKeys is the "Add a security key" window: what to do, where the
+  // one-time code comes from, which keys are enrolled (the server says so
+  // only after the password), then the password, the code and a name.
   function showKeys(me) {
     if (keysPanel) {
       keysPanel.style.display = 'flex';
@@ -324,17 +351,43 @@
     });
     var form = el('form', {
       background: '#161b22', color: '#e6edf3', padding: '24px', borderRadius: '10px',
-      width: '320px', font: '14px system-ui, sans-serif', boxShadow: '0 8px 32px rgba(0,0,0,0.5)'
+      width: '460px', maxWidth: '92vw', maxHeight: '90vh', overflowY: 'auto', boxSizing: 'border-box',
+      font: '14px system-ui, sans-serif', boxShadow: '0 8px 32px rgba(0,0,0,0.5)'
     });
     form.appendChild(el('h2', { margin: '0 0 12px', fontSize: '18px' }, 'Add a security key'));
-    var status = el('p', { minHeight: '1em', margin: '0 0 8px' }, '');
+    var para = { margin: '0 0 8px', lineHeight: '1.4' };
+    var steps = el('ol', { margin: '0 0 12px', paddingLeft: '20px', lineHeight: '1.4' });
+    [
+      'Type your password.',
+      'If this account has no key yet, type the one-time code. See below for where it comes from.',
+      'Give the new key a name, for example yubikey-1. No spaces, 32 characters at most.',
+      'Press Add key.',
+      'If a key is already enrolled, the browser asks for that key first. Touch it.',
+      'The browser then asks for the new key. Plug it in and touch it.'
+    ].forEach(function (t) { steps.appendChild(el('li', null, t)); });
+    form.appendChild(steps);
+    form.appendChild(el('p', para, 'The one-time code comes from the host. An operator runs this there:'));
+    form.appendChild(el('pre', {
+      margin: '0 0 8px', padding: '8px', borderRadius: '6px', background: '#0d1117',
+      whiteSpace: 'pre-wrap', wordBreak: 'break-all', font: '12px ui-monospace, monospace'
+    }, enrolCommand(me.sub)));
+    form.appendChild(el('p', para, 'The users file is the one the issuer was started with. ' +
+      'If the issuer does not run in a container, run unheaded-auth itself with the same arguments. ' +
+      'The command prints a code that is good for 10 minutes and for one key.'));
+    form.appendChild(el('p', para, 'Adding a second key needs a touch of the first. ' +
+      'Enrol one key, then press Add key again with the first key at hand. No code is needed then.'));
+    var enrolled = el('p', para, hasKey ?
+      'You logged in with a security key, so at least one is enrolled. The names appear here after you type your password.' :
+      'The names of the keys already enrolled appear here after you type your password.');
+    form.appendChild(enrolled);
+    var status = el('p', { minHeight: '1em', margin: '0 0 8px', fontWeight: '600' }, '');
     var pass = el('input', inputStyle);
     pass.type = 'password';
     pass.autocomplete = 'current-password';
     pass.required = true;
     pass.placeholder = 'password';
     var code = el('input', inputStyle);
-    code.placeholder = 'one-time code from the host';
+    code.placeholder = 'one-time code from the host (first key only)';
     code.autocomplete = 'off';
     var name = el('input', inputStyle);
     name.placeholder = 'a name for this key';
@@ -350,9 +403,7 @@
     row.appendChild(submit);
     form.appendChild(status);
     form.appendChild(pass);
-    if (!hasKey) {
-      form.appendChild(code);
-    }
+    form.appendChild(code);
     form.appendChild(name);
     form.appendChild(row);
     function fail(text) {
@@ -366,21 +417,29 @@
         return;
       }
       submit.disabled = true;
+      status.textContent = '';
       var pw = pass.value;
       var begin = { password: pw };
-      if (!hasKey && code.value) {
+      if (code.value) {
         begin.code = code.value;
       }
+      var known = null;
       postJSON('/auth/keys/begin', begin).then(function (r) {
         if (!r.ok) {
-          throw new Error(r.status === 429 ? 'Too many attempts. Wait a minute.' : 'Refused: check the password and the code.');
+          throw new Error(r.status === 429 ? 'Too many attempts. Wait a minute.' :
+            'Refused. Check the password. A first key also needs a fresh one-time code.');
         }
         return r.json();
       }).then(function (body) {
+        known = keyNames(body);
+        if (known) {
+          enrolled.textContent = enrolledText(known);
+        }
         if (!body.touch_required) {
           return body;
         }
-        status.textContent = 'Touch a key you already have.';
+        status.textContent = known && known.length === 1 ? 'Touch the key that is already enrolled.' :
+          'Touch a key that is already enrolled.';
         return assertions(body.public_key, 1).then(function (as) {
           return postJSON('/auth/keys/touch', { assertions: as, password: pw });
         }).then(function (r) {
@@ -390,7 +449,7 @@
           return r.json();
         });
       }).then(function (body) {
-        status.textContent = 'Now touch the new key.';
+        status.textContent = 'Now plug in the new key and touch it.';
         return navigator.credentials.create(createOptions(body.public_key));
       }).then(function (c) {
         return postJSON('/auth/keys/finish', {
@@ -403,7 +462,15 @@
         if (!r.ok) {
           throw new Error('The key was not enrolled.');
         }
-        fail('Key enrolled. It is asked for at the next login.');
+        return r.json();
+      }).then(function (body) {
+        var added = body && typeof body.enrolled === 'string' ? body.enrolled : name.value;
+        if (known) {
+          enrolled.textContent = enrolledText(known.concat([added]));
+        }
+        code.value = '';
+        name.value = '';
+        fail('Key enrolled. It is asked for at the next login. To add another, type your password and press Add key again.');
       }).catch(function (e) {
         pass.value = '';
         fail(e && e.message ? e.message : 'The key was not enrolled.');

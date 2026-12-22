@@ -136,6 +136,8 @@ Decisions taken while building, each recorded in the plan:
 
 Waits for Stevie: the RP name's DNS and certificate (Q5), enrolling the two keys, the settings of plan Step 187, and the drill.
 
+2026-12-22: F6 closed (first review, low; accepted for fixing by Stevie the same day). Section 2's "removing a key" and "writes an audit event and sends an immediate mail" now hold without a SIGHUP and across a restart. The issuer reads the users file again when it changes on disk, before every login step and every 10 s, through the load SIGHUP uses; a changed file it cannot use keeps the users already loaded, as at SIGHUP (`unheaded_auth_users_file_refused`). The last reset counted for each user is kept in `AUTH_STATE_DIR/mfa-resets.json`; a start with no such file is the baseline and counts nothing. Not closed by this: a reset followed by the first start that has no record yet, and the alert's `increase()` when the counter before and after a restart are equal (the log event is written either way). `cmd/unheaded-auth/usersync.go`, `wiki/Service-Auth.md`.
+
 ## Questions (as asked)
 
 - **Q1. Which roles need a key?** Recommended: `admin` only. Operators can write to the board but cannot revert or approve. The alternative is `admin,operator`.
