@@ -216,6 +216,67 @@ func TestProcessStartTime_WithoutProcStat(t *testing.T) {
 	}
 }
 
+// The rules compare the start time across scrapes with ==, so a process must
+// publish one value for its whole life: the collector serves what it read at
+// construction and never reads again. A recomputed value could move with the
+// clock (an NTP step, the two clock reads of the fallback).
+func TestProcessCollector_StartTimeIsReadOnce(t *testing.T) {
+	pc := NewProcessCollector("")
+	if pc.startTimeErr != nil {
+		t.Skipf("no start time here: %v", pc.startTimeErr)
+	}
+	const pinned = 1234567890 // not this process's start: only a field read can publish it
+	pc.startTime = pinned
+	reg := NewRegistry()
+	if err := pc.Register(reg); err != nil {
+		t.Fatal(err)
+	}
+	for scrape := 1; scrape <= 2; scrape++ {
+		var buf bytes.Buffer
+		if err := reg.Gather(&buf); err != nil {
+			t.Fatal(err)
+		}
+		f := parseExposition(t, buf.String())["process_start_time_seconds"]
+		if f == nil || len(f.samples) != 1 {
+			t.Fatalf("scrape %d: no single process_start_time_seconds sample", scrape)
+		}
+		for _, v := range f.samples {
+			if v != pinned {
+				t.Errorf("scrape %d: start time %f, want the value read at construction (%d)", scrape, v, pinned)
+			}
+		}
+	}
+}
+
+// A /proc/stat that can be read but holds no usable btime line (a filtered
+// or mocked proc) is the same case as a hidden one: the clocks answer.
+func TestProcessStartTime_ProcStatWithoutBtime(t *testing.T) {
+	want, err := processStartTime(os.ReadFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{
+		"no btime line":      "cpu  1 2 3 4\nctxt 5\nprocesses 6\n",
+		"empty":              "",
+		"btime not a number": "cpu  1 2 3 4\nbtime soon\n",
+	} {
+		odd := func(path string) ([]byte, error) {
+			if path == "/proc/stat" {
+				return []byte(content), nil
+			}
+			return os.ReadFile(path)
+		}
+		got, err := processStartTime(odd)
+		if err != nil {
+			t.Errorf("%s: %v; want the start time from the clocks", name, err)
+			continue
+		}
+		if math.Abs(got-want) > 1 {
+			t.Errorf("%s: start time %f, with a whole /proc/stat %f: want within 1 s", name, got, want)
+		}
+	}
+}
+
 func TestClockBootTime_MatchesProcStat(t *testing.T) {
 	data, err := os.ReadFile("/proc/stat")
 	if err != nil {
