@@ -51,12 +51,15 @@ type gateOpts struct {
 }
 
 // wellConfigured reports whether this process has the service's login to the
-// Well. wellReader reads the current verdicts with it. Both are replaced in
-// tests.
+// Well. wellReader reads the current verdicts with it. This package's tests
+// replace both before any of them runs (testmain_test.go), so that no test
+// dials a Well it did not name: the default address is the live one's.
 var (
-	wellConfigured = func() bool { return os.Getenv("TYRIN_WELL_PASSWORD") != "" }
+	wellConfigured = wellPasswordSet
 	wellReader     = readWell
 )
+
+func wellPasswordSet() bool { return os.Getenv("TYRIN_WELL_PASSWORD") != "" }
 
 // readWell reads every current verdict from the Well as tyrin_svc, over one
 // connection, with the certificate checked as `tyrin serve` checks it. It

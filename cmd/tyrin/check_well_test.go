@@ -128,6 +128,10 @@ func TestCheckAgainstARealWell(t *testing.T) {
 	t.Setenv("TYRIN_WELL_DB", name)
 	t.Setenv("TYRIN_WELL_SSLMODE", "disable") // a loopback throwaway; the default stays verify-full
 	t.Setenv("TYRIN_WELL_PASSWORD", pass)
+	// This test, and no other, uses the binary's own reader: the address
+	// above is the throwaway server's.
+	stubWell(t, false, readWell)
+	wellConfigured = wellPasswordSet
 	dir := checkout(t)
 
 	// The Well answers: its verdict decides (keep), where the seed says cut.
