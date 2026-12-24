@@ -79,7 +79,13 @@ func TestAReplyThatIsNoAnswer(t *testing.T) {
 		},
 	} {
 		seen := 0
-		c := client(t, func(w http.ResponseWriter, r *http.Request) { seen++; h(w, r) }, time.Minute)
+		c := client(t, func(w http.ResponseWriter, r *http.Request) {
+			if seen++; seen > 3 { // a redirect followed ends here
+				_, _ = io.WriteString(w, `{}`)
+				return
+			}
+			h(w, r)
+		}, time.Minute)
 		if reply, err := c.Confirm(t.Context(), gatetest.Operator(), "t"); !errors.Is(err, ErrBadReply) {
 			t.Errorf("%s: %d %.40s %v", name, reply.Status, reply.Body, err)
 		}
