@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -43,11 +44,11 @@ func (f *front) appProbe(probe, contentType string, statuses ...int) http.Handle
 		w.Header().Set("Content-Type", contentType)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.WriteHeader(status)
-		_, _ = w.Write(body)
+		_, _ = body.WriteTo(w) // JSON or plain text, said above, and nothing sniffs it
 	}
 }
 
-func (f *front) askApp(ctx context.Context, probe string, statuses []int) (int, []byte, error) {
+func (f *front) askApp(ctx context.Context, probe string, statuses []int) (int, *bytes.Reader, error) {
 	ctx, cancel := context.WithTimeout(ctx, appProbeTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://localhost"+probe, http.NoBody)
@@ -67,7 +68,7 @@ func (f *front) askApp(ctx context.Context, probe string, statuses []int) (int, 
 		if err == nil && len(body) > appProbeMaxBody {
 			err = errors.New("the answer is longer than a probe's may be")
 		}
-		return s, body, err
+		return s, bytes.NewReader(body), err
 	}
 	return 0, nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 }

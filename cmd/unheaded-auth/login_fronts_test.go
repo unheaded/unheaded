@@ -96,6 +96,7 @@ var notFronts = map[string]string{
 	"raft/tests/test_zhen_paths.py":                 "a test's environment filter",
 	"raft/tests/test_zhen_login.py":                 "the tests of raft/zhen_login.py",
 	"scripts/zhen-dev.sh":                           "starts zhen-ui-front, a counted front, with the key it was given",
+	"tests/scripts/test_zhen_dev.sh":                "the test of scripts/zhen-dev.sh",
 	"scripts/write-front-session-env.sh":            "writes the key into the env file of zhen-ui-front, a counted front",
 	"tests/scripts/test_write_front_session_env.sh": "the test of scripts/write-front-session-env.sh",
 }

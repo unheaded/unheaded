@@ -19,7 +19,8 @@
 # file; scripts/write-front-session-env.sh writes it, with the Well role's
 # password unseen). Without that file nobody can log in: the app
 # that unheaded-zhen-app.service starts has no login of its own. With it the
-# front needs its own service key, and zhen-agentd must name it in ZHEN_UI_FRONTS and AUTH_ALLOW_CALLERS:
+# front needs its own service key, and zhen-agentd must name it in
+# ZHEN_UI_FRONTS and AUTH_ALLOW_CALLERS:
 #   sudo unheaded-keygen -owner unheaded-zhen-ui-front zhen-ui-front
 #   sudo install -m 0444 /etc/unheaded/keys/zhen-ui-front.pub /etc/unheaded/trust.d/
 # With its login on the front talks to three things, on loopback
