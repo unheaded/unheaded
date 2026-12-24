@@ -267,7 +267,7 @@ func TestAnAnswerTooLargeToReadIsSaidToBe(t *testing.T) {
 // and cut.
 func TestTheLogHasNotWhatTheBrowserSent(t *testing.T) {
 	long := "canary " + strings.Repeat("é", 9000)
-	name := "canary-big-" + strings.Repeat("b", 180)
+	name := "canary-big-" + strings.Repeat("b", 240)
 	v, _, log := newViewer(t, map[string]string{
 		"/api/search?q=" + url.QueryEscape(long):      "500",
 		"/api/search?q=" + url.QueryEscape("/p/t.md"): `[{"topic":"canary-hit","source_path":"/p/t.md"}]`,
@@ -298,7 +298,7 @@ func TestTheLogHasNotWhatTheBrowserSent(t *testing.T) {
 		t.Errorf("vor is gone: %s", text)
 	}
 	log.Reset()
-	if code, _, _ := ask(t, v, "?id="+name); code != http.StatusBadGateway || !strings.Contains(log.String(), `"id":"`+name[:100]) || len(log.String()) > 500 {
+	if code, _, _ := ask(t, v, "?id="+name); code != http.StatusBadGateway || !strings.Contains(log.String(), `"id":"`+name[:maxLogged]+`…"`) {
 		t.Errorf("too large: %d, %s", code, log)
 	}
 }

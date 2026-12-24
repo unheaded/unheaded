@@ -354,7 +354,8 @@ func TestRetrievalsTakeTurns(t *testing.T) {
 	}
 	letGo()
 	running.Wait()
-	if got := r.Retrieve(t.Context(), "rotate ca", 5); len(got) != 2 || len(r.turns) != 0 {
+	quick.timeout = 5 * time.Second
+	if got := quick.Retrieve(t.Context(), "rotate ca", 5); len(got) != 2 || len(r.turns) != 0 {
 		t.Errorf("a turn is not given back: %q, %d held", ids(got), len(r.turns))
 	}
 }

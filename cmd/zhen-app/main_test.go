@@ -456,6 +456,12 @@ func TestWithoutTheCAOnlyTheProbesAreDown(t *testing.T) {
 	defer up.Close()
 	secure := httptest.NewUnstartedServer(up.Config.Handler)
 	secure.Config.ErrorLog = stdlog.New(io.Discard, "", 0)
+	var called atomic.Int32
+	secure.Config.ConnState = func(_ net.Conn, s http.ConnState) {
+		if s == http.StateNew {
+			called.Add(1)
+		}
+	}
 	secure.StartTLS()
 	defer secure.Close()
 	missing, garbage := filepath.Join(t.TempDir(), "none.pem"), filepath.Join(t.TempDir(), "x.pem")
@@ -486,8 +492,8 @@ func TestWithoutTheCAOnlyTheProbesAreDown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := probes.Up(t.Context(), secure.URL, up.URL); !slices.Equal(got, []bool{false, true}) {
-		t.Errorf("https, http: %v", got)
+	if got := probes.Up(t.Context(), secure.URL, up.URL); !slices.Equal(got, []bool{false, true}) || called.Load() != 0 {
+		t.Errorf("https, http: %v, and %d calls over https with nothing to check the other side by", got, called.Load())
 	}
 	if _, _, err := build(garbage); err == nil {
 		t.Error("a file that is no CA was taken")
