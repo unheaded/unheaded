@@ -4,7 +4,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 -->
 # ADR-114: User authentication for every web page, and which outside libraries (if any) it may use
 
-**Status:** Proposed (pitch, parked under ADR-112), except N5. N5 (server-side sessions in the Well) left the park on Stevie's ruling of 2026-11-18 (decision pack row 44) and is built, behind a switch that nothing shipped turns on: see "Amendment 2026-11-21" at the end. Everything else here is still a brainstorm with nothing built. 2026-12-11: N5 is live on west for the three `pkg/bff` fronts (dashboard-backend, kanban-app, wiki-server): migrations 055 and 056 applied, each front logs in as its own `bff_*` role, each proved by a probe login that survived a restart and ended on a revoke (S-LOOSE-ENDS Phase 3). Tyrin stays in memory until it has a role.
+**Status:** Proposed (pitch, parked under ADR-112), except N5. N5 (server-side sessions in the Well) left the park on Stevie's ruling of 2026-11-18 (decision pack row 44) and is built, behind a switch that nothing shipped turns on: see "Amendment 2026-11-21" at the end. Everything else here is still a brainstorm with nothing built. 2026-12-11: N5 is live on west for the three `pkg/bff` fronts (dashboard-backend, kanban-app, wiki-server): migrations 055 and 056 applied, each front logs in as its own `bff_*` role, each proved by a probe login that survived a restart and ended on a revoke (S-LOOSE-ENDS Phase 3). Tyrin stays in memory until it has a role. 2026-12-24: the role exists (migration 076) and the Zhen web UI's front can keep sessions too; built, on nowhere: see "Note 2026-12-24" at the end.
 **Date:** 2026-10-30
 **Grounded on:** `churn/2026-10-30` at `49eb2fca`
 **Related:**
@@ -382,3 +382,42 @@ Nothing above is withdrawn. These were added or tightened before the branch merg
 | Revocations recorded no actor | `revoked_by` on the row: `logout`, `login`, `limit`, or `cli:` and the user and host of the command. A note, not a proof, except that the Well refuses a front writing the command line's name. The audit table of cross-cutting 6 is still not built. |
 
 Still as the amendment says, and worth knowing: there is no command that revokes everyone; a polling page never idles out, so for an open dashboard tab only the maximum age ends the session; `pkg/bff` has no trusted-proxy setting, so behind a reverse proxy its per-address budgets are one budget for everybody.
+
+## Note 2026-12-24: N5 for Tyrin and the Zhen web UI (as built, on nowhere)
+
+Stevie's word of 2026-12-24 (fifth round): build sessions kept in the Well for the Zhen chat and Tyrin. No decision above is changed; this records what was found and what is now built. Nothing is switched on by the merge.
+
+**Why each of the two behaved as it did.**
+
+- **Tyrin** was configuration and one missing role. It always built its login with `pkg/bff` and so took `AUTH_SESSION_STORE`; nothing set it, and migration 055 made a session role for three fronts only, so `AUTH_SESSION_STORE=well` would have stopped Tyrin at start (no role `bff_tyrin`). In memory its sessions also ended with the issuer's token, every 15 minutes, not only at a restart.
+- **The Zhen web UI** was code, as "Not built" above says. Its login was `raft/zhen_login.py`, a second implementation of the contract in the app's memory, and `cmd/zhen-ui-front` did no login at all. The session held the person's own issuer token because zhen-agentd judged every call by it, so it could not outlive that token: 15 minutes.
+
+**What is built.**
+
+| Piece | Where |
+|---|---|
+| Session roles `bff_tyrin`, `bff_zhen_ui_front`, each with 056's grant on the view and nothing else | `db/migrations/076_app_bff_front_roles.sql`; proof `scripts/well/test-bff-front-roles.sh` |
+| Tyrin: no code needed beyond a testable `loginFront`; tests for the keys, and against a real PostgreSQL | `cmd/tyrin` |
+| The front logs people in with `pkg/bff` when its env file names an issuer; same keys, lifetimes, revocation, logout and Well-down behaviour as the other fronts | `cmd/zhen-ui-front/login.go` |
+| The front names the person to the app behind it on every proxied request | `pkg/bff/forward.go` (`ForwardIdentity`) |
+| The app takes the front's word instead of keeping a session; its own login is untouched and runs when the front names nobody | `raft/zhen_login.py` `front_session`, three lines in `raft/zhen_app.py` |
+| zhen-agentd takes a named front's token as the person's | `cmd/zhen-agentd/uifronts.go`, `ZHEN_UI_FRONTS` |
+| The env files, written unseen | `scripts/write-front-session-env.sh`, `deploy/systemd/zhen-ui-front.env.example` |
+| How to run it | `wiki/Service-Auth.md`, "Server-side sessions" and "The Zhen web UI's front" |
+
+**The one new trust, and it is Stevie's to review.** With the session kept by the front there is no issuer token after the login, so zhen-agentd can no longer judge the person by one. The front signs the person, their roles and amr into its own service token (`act`), and zhen-agentd, for a front named in `ZHEN_UI_FRONTS` and for nobody else, takes the call as that person's and holds the person's roles to the rules of every caller. Until now `act` granted nothing outside the API revert (ADR-157, `ZHEN_REVERT_FRONTS`), which trusts a front the same way for one call. So whoever holds the front's key can speak to zhen-agentd for any person with any role; before, that took a person's password. The front already ended TLS and saw every password. The alternatives were a token exchange at the issuer (the issuer mints a person's token on a front's word: the same trust, placed in the issuer) or leaving Zhen out. The list is empty by default.
+
+**Choices taken, each reviewable.**
+
+1. The front's login is off until a host names an issuer in `/etc/unheaded/zhen-ui-front.env`; the shipped unit names none. Rollback is removing the key.
+2. The front and the app are one login, never two: with the front's login on, nothing under `/auth/` reaches the app. The login budgets count them once (3 and 5 on both sides; the sums stay 11 and 29).
+3. Each front keeps its own Well role. `bff_tyrin` is not `tyrin_svc`, `bff_zhen_ui_front` is not `app_zhen`.
+4. A Well that is down means no login and no session, as amendment choice 2 decided for the other fronts. Nothing falls back to memory.
+5. The front's token for zhen-agentd is minted for each request and lasts five minutes; a single call of the app that starts later than that after its request began would be refused by the daemon.
+
+**Not built.**
+
+- A security-key step on the Zhen page: an account whose login needs a key cannot log in there (the page says so). The app's own login could not do it either.
+- `AUTH_BFF_FLOW=code` at the Zhen front (refused at start).
+- The scripts that log in to the Zhen UI (`scripts/zhen-lan-proof.sh`, `scripts/run-coding-gate-via-webui.sh`, `eval/memory-ablation/run.sh`) do not send `X-Requested-With`, which the front's login asks for.
+- Room in the Well's connection budget for two more pools of 2 (`docs/architecture/THE_WELL_OPERATIONS.md`).

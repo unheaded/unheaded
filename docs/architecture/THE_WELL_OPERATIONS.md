@@ -183,8 +183,10 @@ it) opens a pool of its own for sessions:
 | dashboard-backend sessions (`pkg/bff/sessions`) | bff_dashboard_backend | 2 (role limit 3) |
 | kanban-app sessions | bff_kanban_app | 2 (role limit 3) |
 | wiki-server sessions | bff_wiki_server | 2 (role limit 3) |
+| tyrin sessions (migration 076) | bff_tyrin | 2 (role limit 3) |
+| zhen-ui-front sessions (migration 076; only when the front logs people in) | bff_zhen_ui_front | 2 (role limit 3) |
 
-All three on make the sum 48 of 47: with Tyrin running, turn on at most two (2026-12-07). Until 2026-11-24 kanban-app's and
+All three on make the sum 48 of 47: with Tyrin running, turn on at most two (2026-12-07). All three have been on on west since 2026-12-11, so the table is one over on paper already. Tyrin's and the Zhen front's pools (2026-12-24, on nowhere yet) would make it 52 of 47. The sum is of every pool full at once; a session pool holds its 2 connections open once it has used them. Before those two are switched on, make the room: lower a pool, or raise `max_connections` (a restart of the Well). Until 2026-11-24 kanban-app's and
 dashboard-backend's pools were 10 each and the sum was 52; Stevie lowered
 both to 7. `pkg/database` reads `WELL_MAX_OPEN_CONNS` (1 to 100, 10 when
 unset; anything else stops the service at start). Compose sets 7 for these
