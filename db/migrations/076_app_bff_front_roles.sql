@@ -53,6 +53,11 @@ BEGIN
     END IF;
 END $$;
 
+-- A role of either name that was there before is brought down to a plain
+-- login. Its connection limit is left: set-role-limits.sh owns that.
+ALTER ROLE bff_tyrin LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; -- well:ignore provisioning-in-ledger attributes only, of a role this file makes; no password, no grant
+ALTER ROLE bff_zhen_ui_front LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; -- well:ignore provisioning-in-ledger attributes only, of a role this file makes; no password, no grant
+
 GRANT CONNECT ON DATABASE unheaded_app TO bff_tyrin, bff_zhen_ui_front;
 
 GRANT SELECT, INSERT, UPDATE (last_used_at, expires_at, revoked_at, revoked_by), DELETE ON bff_sessions_own

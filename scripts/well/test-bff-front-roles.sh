@@ -7,7 +7,8 @@
 # bootstrapped by db/init.sh from the manifest, never the real Well:
 #   1. the bootstrap records 076 in unheaded_app; both roles exist with a
 #      connection limit of 3, are no superuser and no member of anything,
-#      and the file can be applied a second time;
+#      and the file can be applied a second time, which takes any attribute
+#      beyond a login from a role that was there before;
 #   2. each role (a real TCP login) writes and reads its own front's session
 #      through the view; neither reads or writes the table; neither sees the
 #      other's rows, nor a 055 front's, and a 055 front sees neither's;
@@ -115,7 +116,12 @@ is "and nothing on any other relation there" 0 \
 	"$(sq "SELECT count(*) FROM information_schema.role_table_grants WHERE grantee IN ('bff_tyrin', 'bff_zhen_ui_front') AND table_name <> 'bff_sessions_own'")"
 is "the update grant is the four moving columns" "expires_at,last_used_at,revoked_at,revoked_by" \
 	"$(sq "SELECT string_agg(column_name, ',' ORDER BY column_name) FROM information_schema.column_privileges WHERE grantee = 'bff_tyrin' AND table_name = 'bff_sessions_own' AND privilege_type = 'UPDATE'")"
+DB=postgres sq "ALTER ROLE bff_tyrin CREATEDB CREATEROLE BYPASSRLS REPLICATION CONNECTION LIMIT 7; ALTER ROLE bff_zhen_ui_front SUPERUSER" >/dev/null
 ok "the file applies a second time" "${DOCKER[@]}" exec -i "$N" psql -X -q -v ON_ERROR_STOP=1 -U unheaded -d unheaded_app -f /migrations/076_app_bff_front_roles.sql
+is "a role that was there before with more than it needs is brought down to a plain login; its limit stays the host's" \
+	"bff_tyrin:7,bff_zhen_ui_front:3" \
+	"$(DB=postgres sq "SELECT string_agg(rolname || ':' || rolconnlimit, ',' ORDER BY rolname) FROM pg_roles WHERE rolname IN ('bff_tyrin', 'bff_zhen_ui_front') AND rolcanlogin AND NOT (rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls OR rolreplication)")"
+DB=postgres sq "ALTER ROLE bff_tyrin CONNECTION LIMIT 3" >/dev/null
 
 # 2. Each front writes and reads its own; nobody else does.
 ok "tyrin INSERT its own session" tyrin "$(row 1 tyrin)"
