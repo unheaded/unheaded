@@ -189,3 +189,33 @@ Close the kanban item `ebpf-aya-upgrade-mn05` as **NOT REQUIRED**. The userspace
 - Phase A inventory commands: see "Smoke-test recipe" section above.
 - Marshal drain shift `references/battle-plan-marshal-drain-2026-05-08.md` Wave aya-0.13.x.
 - Closes parking-lot entry `[STUCK-RENEW] aya 0.13.x major-version migration` from `references/marshal-parked-2026-05-07.md`.
+
+---
+
+## Addendum 2026-12-24: upstream moved; the upgrade waits on two new crates
+
+Round 5 (`feat/r5-aya`), crates.io read on 2026-12-24. The watch item above ("a future `aya-ebpf 0.2`") has happened. The status line stands until Stevie decides.
+
+| crate | in the lock files | newest published | note |
+|---|---|---|---|
+| `aya-ebpf` | 0.1.1 (2024-10-09) | 0.3.0 (2026-10-31) | 0.2.0 2026-06-24, 0.2.1 2026-06-30; 0.1.2 is yanked |
+| `aya-ebpf-macros` | 0.1.2 (2025-11-17) | 0.4.0 (2026-10-27) | |
+| `aya-ebpf-bindings` | 0.1.2 (2025-11-17) | 0.3.0 (2026-10-29) | |
+| `aya-ebpf-cty` | 0.2.3 (2025-11-17) | 0.4.0 (2026-10-27) | |
+| `aya-build` | 0.1.3 (2025-11-17) | 0.2.1 (2026-10-16) | build script helper of the four above |
+| `aya` (userspace) | 0.13.1 (2024-11-01) | 0.16.0 (2026-10-28) | 0.14.0 2026-06-24, 0.15.0 2026-10-27; 0.13.2 is yanked |
+| `aya-obj` | 0.2.1 (2024-11-01) | 0.6.0 (2026-10-27) | |
+| `bpf-linker` (tool) | 0.10.2 (2026-02-27) | 0.13.0 (2026-11-02) | pinned on purpose: 0.11 dropped the rustc LLVM proxy (`static-analysis.yml`) |
+
+There is still no `aya-ebpf 0.13`. Every lock file holds the newest version that is not yanked of the release line its manifest names, so `cargo update` moves no aya crate.
+
+**Why nothing was bumped.** Measured with `cargo update -p` on a copy of the tree:
+
+- `aya-ebpf` 0.2.1 or 0.3.0, in `ebpf/`, `cmd/ebpf-collector/ebpf-programs` and `crates/heimdall-bpf`: `aya-build` 0.2 brings `rustc_version` 0.4.1 and `which` 8.0.7 (with `libc`). `rustc_version` and `which` are in no lock file of this repository and not in `docs/policy/dependency-baseline.txt`. They run on the build host only (the build script looks for `rustup` and reads the `rustc` channel); nothing of them reaches a BPF object.
+- `aya` 0.14.0, 0.15.0 or 0.16.0: `scopeguard` 1.2.0 enters the lock files of `cmd/ebpf-loader`, `cmd/ebpf-load-check` and `cmd/upc-bootctl`. It is already in the baseline (through `cmd/ebpf-collector` and `crates/zhend`). `cmd/ebpf-collector` alone takes 0.16.0 with no new name; it was left at 0.13.1 so the four loaders keep one version.
+
+A new name needs an admission (ADR-096 §2). None was made.
+
+**The card's blocker is the map-definition style, not the version.** `bpftool gen skeleton` (bpftool 7.7.0, libbpf 1.7; opens the object, loads nothing) on today's objects: `libbpf: elf: legacy map definitions in 'maps' section are not supported by libbpf v1.0+`. So `scripts/load-ebpf.sh` (`bpftool prog load`; `make pin-ebpf`, `make load-ebpf`) cannot load them. In `aya-ebpf` 0.3.0 `#[map]` still writes the legacy `maps` section; BTF maps are a separate opt-in (`#[btf_map]`, `aya_ebpf::btf_maps`, section `.maps`, since 0.2.0). A version bump leaves all 149 map definitions legacy. Moving them means BTF in every object (see the `--btf` note in `ebpf/.cargo/config.toml`) and BTF map decoding in `pkg/ebpf`, which reads 20- and 28-byte definitions only. The loaders in use (aya 0.13.1, `pkg/ebpf`, cilium/ebpf) read the legacy section, which is why nothing is broken.
+
+**What the bump will change in the sources** (read from the 0.3.0 source, not compiled): map methods return `i32` errors where they returned `c_long`/`i64` (`insert`, `remove`, `push`, `output`); `Queue::pop` returns `Result<Option<T>, i32>`; `ProgramArray::tail_call` returns `()` (three call sites, in `nfv-ebpf` and `monad-cpu-ebpf`); `RetProbeContext::ret` returns `T`, not `Option<T>`; `FromPtRegs` bounds became `Argument`; MSRV 1.98. Phases A to F above remain the recipe.
