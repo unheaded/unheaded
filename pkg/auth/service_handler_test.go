@@ -108,6 +108,66 @@ func TestNewServiceHandler_WritesAndReads(t *testing.T) {
 	}
 }
 
+// ServicePolicies is what the chain enforces, for a caller judged a second
+// time under another name: the defaults or the override, and the closing
+// rule after either.
+func TestServicePolicies(t *testing.T) {
+	judge := func(cfg RBACConfig, method, path string, roles ...string) int {
+		t.Helper()
+		h := Middleware(fixedIdentity{&Identity{Subject: "dev", Roles: roles}})(RBACMiddleware(cfg)(okHandler()))
+		return doReq(h, method, path, "")
+	}
+	def := ServicePolicies("svc", nil)
+	if def.ServiceName != "svc" {
+		t.Errorf("service name %q", def.ServiceName)
+	}
+	for _, c := range []struct {
+		method, path, role string
+		want               int
+	}{
+		{http.MethodGet, "/api/v1/x", RoleViewer, http.StatusOK},
+		{http.MethodPost, "/api/v1/x", RoleViewer, http.StatusForbidden},
+		{http.MethodPost, "/api/v1/x", RoleOperator, http.StatusOK},
+		{http.MethodGet, "/api/v1/x", RoleGuest, http.StatusForbidden},
+		// The closing rule: a write no policy names.
+		{http.MethodPost, "/timeline", RoleObserver, http.StatusForbidden},
+		{http.MethodDelete, "/timeline", RoleAdmin, http.StatusOK},
+		{http.MethodGet, "/api/v1/admin/x", RoleOperator, http.StatusForbidden},
+	} {
+		if got := judge(def, c.method, c.path, c.role); got != c.want {
+			t.Errorf("default: %s %s as %s: %d, want %d", c.method, c.path, c.role, got, c.want)
+		}
+	}
+	// An override replaces the defaults and still gets the closing rule.
+	own := ServicePolicies("svc", &RBACConfig{ServiceName: "own", Policies: []EndpointPolicy{{PathPrefix: "/api/v1/", RequiredRoles: []string{RoleAdmin}}}})
+	if got := judge(own, http.MethodGet, "/api/v1/x", RoleOperator); got != http.StatusForbidden {
+		t.Errorf("override: GET /api/v1/x as operator: %d, want 403", got)
+	}
+	if got := judge(own, http.MethodPost, "/elsewhere", RoleViewer); got != http.StatusForbidden {
+		t.Errorf("override: the closing rule is missing: POST /elsewhere as viewer: %d", got)
+	}
+	if got := judge(own, http.MethodGet, "/elsewhere", RoleViewer); got != http.StatusOK {
+		t.Errorf("override: GET /elsewhere as viewer: %d, want 200 (no default policy in it)", got)
+	}
+	if n := len(DefaultServicePolicies("svc").Policies); len(def.Policies) != n+1 {
+		t.Errorf("default: %d policies, want the %d defaults and the closing rule", len(def.Policies), n)
+	}
+	// The caller's own list is not written into, spare room or not.
+	mine := make([]EndpointPolicy, 1, 4)
+	mine[0] = EndpointPolicy{PathPrefix: "/api/v1/", RequiredRoles: []string{RoleAdmin}}
+	_ = ServicePolicies("svc", &RBACConfig{Policies: mine})
+	if spare := mine[:2][1]; spare.PathPrefix != "" {
+		t.Errorf("the closing rule was appended into the caller's slice: %+v", spare)
+	}
+}
+
+// fixedIdentity is an Authenticator that answers one identity.
+type fixedIdentity struct{ id *Identity }
+
+func (f fixedIdentity) Authenticate(context.Context, *http.Request) (*Identity, error) {
+	return f.id, nil
+}
+
 // An observer (read-only) identity may read but not write, also outside
 // /api/v1/, where DefaultServicePolicies has no write rule of its own.
 func TestNewServiceHandler_ObserverCannotWriteAnywhere(t *testing.T) {
