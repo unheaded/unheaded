@@ -56,7 +56,7 @@ func TestPoolCaps(t *testing.T) {
 	const (
 		claudeReview = 2 + 2 // zhen-claude review: runs and cards, openWellDB caps each at 2
 		claudeQueue  = 2     // a second zhen-claude: confirm, or a session with -confirm queue
-		webApp       = 2     // raft/zhen_app.py: Zhen's rows and the board's reads (REV-2)
+		webApp       = 2     // cmd/zhen-app: Zhen's rows and the board's reads, one connection each (REV-2)
 		operator     = 1     // one psql as app_zhen
 	)
 	need := daemon[0] + daemon[1] + night[0] + night[1] + claudeReview + claudeQueue + webApp + operator

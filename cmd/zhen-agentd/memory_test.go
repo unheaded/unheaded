@@ -9,12 +9,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"unheaded/pkg/champion"
+	"unheaded/pkg/zhenmemory"
 )
 
 // S-CHAMPION-HARDENING Step 209 (ADR-059 Phase 2b): zhen-cli's /recall and
@@ -182,5 +184,30 @@ func TestPGMemoryStore_Live(t *testing.T) {
 	}
 	if len(rows) == 0 || rows[0].ID != id || rows[0].Source != "ui:test" {
 		t.Fatalf("recall %+v, want row %d first", rows, id)
+	}
+}
+
+// TestRecallIsTheSharedStatement: the recall here and the web UI's side note
+// (cmd/zhen-app) are one statement and one cap, pkg/zhenmemory's. The text
+// stays written out in memory.go while raft/tests/test_zhen_memory_recall.py
+// reads it there; when that test goes, Recall takes the constant.
+func TestRecallIsTheSharedStatement(t *testing.T) {
+	src, err := os.ReadFile("memory.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	squash := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	m := regexp.MustCompile("(?s)\\) Recall\\(.*?QueryContext\\(ctx, `(.*?)`").FindSubmatch(src)
+	if m == nil {
+		t.Fatal("no statement found in Recall")
+	}
+	if got, want := squash(string(m[1])), squash(zhenmemory.RecallSQL); got != want {
+		t.Errorf("Recall runs\n%s\nzhenmemory.RecallSQL is\n%s", got, want)
+	}
+	if n := strings.Count(string(src), "ts_rank("); n != 1 {
+		t.Errorf("memory.go ranks in %d places, want Recall alone", n)
+	}
+	if maxRecallQueryBytes != zhenmemory.MaxQueryBytes {
+		t.Errorf("the daemon matches up to %d bytes, zhenmemory %d", maxRecallQueryBytes, zhenmemory.MaxQueryBytes)
 	}
 }
