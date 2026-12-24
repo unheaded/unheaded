@@ -43,6 +43,7 @@ import (
 
 const (
 	// Timeout bounds one call, whatever deadline the caller's context has.
+	// WithTimeout sets another.
 	Timeout = 5 * time.Second
 
 	// MaxResponseBytes bounds the body of a search or a topic. vor's longest
@@ -142,8 +143,9 @@ func (o SearchOptions) query(q string) string {
 
 // Client talks to one vor. Safe for concurrent use.
 type Client struct {
-	base string
-	http *http.Client
+	base    string
+	http    *http.Client
+	timeout time.Duration
 }
 
 // New returns a Client for the vor at baseURL, such as
@@ -160,7 +162,17 @@ func New(baseURL string, hc *http.Client) (*Client, error) {
 	if hc == nil {
 		hc = &http.Client{Timeout: Timeout}
 	}
-	return &Client{base: base, http: hc}, nil
+	return &Client{base: base, http: hc, timeout: Timeout}, nil
+}
+
+// WithTimeout returns a copy of c whose calls are bounded by d and not by
+// Timeout. d must be over 0.
+func (c *Client) WithTimeout(d time.Duration) *Client {
+	hc := *c.http
+	if hc.Timeout != 0 {
+		hc.Timeout = d
+	}
+	return &Client{base: c.base, http: &hc, timeout: d}
 }
 
 // Search returns vor's hits for q, in vor's order. No hits is an empty
@@ -295,7 +307,7 @@ func validCategory(s string) bool {
 // "vor is down" (status 0).
 func (c *Client) get(ctx context.Context, pathAndQuery string, limit int64, v any) (int, error) {
 	endpoint, _, _ := strings.Cut(pathAndQuery, "?")
-	ctx, cancel := context.WithTimeout(ctx, Timeout)
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+pathAndQuery, nil)
 	if err != nil {
