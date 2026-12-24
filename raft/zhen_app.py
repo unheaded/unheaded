@@ -251,10 +251,13 @@ def _session_cookie_name():
 
 def _current_session():
     # The front's word first: when it logs people in it keeps the session and
-    # this app has none (zhen_login.front_session).
-    fronted = zhen_login.front_session(request.headers)
-    if fronted is not None:
-        return fronted
+    # this app has none (zhen_login.front_session). Its word only: a peer the
+    # kernel does not name as the front's account (zhen_socket.Fronted) names
+    # nobody, whatever headers it sends.
+    if request.environ.get(zhen_socket.FRONT_PEER_KEY) is True:
+        fronted = zhen_login.front_session(request.headers)
+        if fronted is not None:
+            return fronted
     return LOGIN.sessions.get(request.cookies.get(_session_cookie_name(), ''))
 
 

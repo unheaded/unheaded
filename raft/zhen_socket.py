@@ -17,7 +17,11 @@ app may believe three things it is told here:
   share one budget and one of them could spend it for all;
 - who is logged in, when the front does the login (X-Unheaded-User,
   X-Unheaded-Roles, X-Unheaded-Act-Token; zhen_login.front_session). The
-  front deletes a client's copies of these too.
+  front deletes a client's copies of these too. This one is believed only of
+  a peer the kernel says is the front's account (SO_PEERCRED: the group of
+  the socket's setgid directory, and not this app's own account): the app's
+  account can open the socket too, and must not be able to name a person
+  to itself.
 
 No other forwarding header is read, here or in zhen_app.py.
 """
@@ -26,6 +30,7 @@ import os
 import signal
 import socket
 import stat
+import struct
 import sys
 
 from werkzeug.serving import make_server
@@ -35,6 +40,9 @@ SOCKET_ENV = 'ZHEN_UI_SOCKET'
 # host (deploy/systemd/README.md#zhen-ui-front), never by the app.
 DEFAULT_SOCKET = '/run/unheaded-zhen-ui/app.sock'
 CLIENT_ADDR_KEY = 'HTTP_X_UNHEADED_CLIENT_ADDR'
+# True in a request's environ when its peer on the socket is the front's
+# account. Absent or False anywhere else (a test client, another server).
+FRONT_PEER_KEY = 'zhen.front_peer'
 # What a request without the front's header is charged to: a local account
 # that opened the socket itself.
 LOCAL_PEER = '<local>'
@@ -152,14 +160,40 @@ def client_addr(value):
     return str(addr)
 
 
-class Fronted:
-    """WSGI wrapper for requests off the socket: https, and the client address
-    the front recorded. Wrap the app only where it is served on the socket."""
+def peer_cred(sock):
+    """(pid, uid, gid) of the process at the other end of a Unix socket, as the
+    kernel recorded them at connect, or None where that cannot be had."""
+    try:
+        raw = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize('3i'))
+        return struct.unpack('3i', raw)
+    except (AttributeError, OSError, struct.error):
+        return None
 
-    def __init__(self, app):
+
+def peer_is_front(cred, front_gid, own_uid):
+    """Whether a peer is the front's account: its group is the group of the
+    socket's setgid directory (the front's own, of which it is the only
+    member) and it is not this app's own account. With no setgid directory
+    (front_gid None: only this account can open the socket) nobody is."""
+    if cred is None or front_gid is None:
+        return False
+    _pid, uid, gid = cred
+    return gid == front_gid and uid != own_uid
+
+
+class Fronted:
+    """WSGI wrapper for requests off the socket: https, the client address the
+    front recorded, and whether the peer is the front's account. Wrap the app
+    only where it is served on the socket."""
+
+    def __init__(self, app, front_gid=None):
         self.app = app
+        self.front_gid = front_gid
 
     def __call__(self, environ, start_response):
+        # Set here whatever a request carried: environ keys are the server's.
+        environ[FRONT_PEER_KEY] = peer_is_front(
+            peer_cred(environ.get('werkzeug.socket')), self.front_gid, os.geteuid())
         environ['wsgi.url_scheme'] = 'https'
         environ['REMOTE_ADDR'] = client_addr(environ.get(CLIENT_ADDR_KEY, ''))
         environ['REMOTE_PORT'] = 0
@@ -174,8 +208,11 @@ def make(app, path):
     """A threaded server for app on the Unix socket at path."""
     sock = bind(path)
     try:
+        # The front's group is the group of a setgid socket directory (bind).
+        directory = os.lstat(os.path.dirname(path))
+        front_gid = directory.st_gid if directory.st_mode & stat.S_ISGID else None
         # fd= keeps Werkzeug from unlinking and re-binding the path itself.
-        return make_server('unix://' + path, 0, Fronted(app), threaded=True, fd=sock.fileno())
+        return make_server('unix://' + path, 0, Fronted(app, front_gid), threaded=True, fd=sock.fileno())
     finally:
         sock.close()  # the server holds its own duplicate
 

@@ -461,6 +461,12 @@ def test_the_daemon_sees_the_person_not_the_ui(client, world):
     assert 'x-api-key' not in {k.lower() for k in call[2]}
 
 
+# Through Flask's test client there is no socket and no peer: these tests say
+# the peer was the front's account, as zhen_socket.Fronted says of a real one
+# (raft/tests/test_zhen_socket.py holds that end).
+FRONT = {zhen_socket.FRONT_PEER_KEY: True}
+
+
 def _fronted(user='stevie', roles='operator', token='front.act.token'):  # nosec B107 - fixture token
     h = {}
     if user is not None:
@@ -478,7 +484,7 @@ def test_the_fronts_word_is_the_login_when_the_front_logs_people_in(client, worl
     # person, never with a key of this app's.
     world.daemon = lambda req: _Reply({'status': 'ok'})
     r = client.post('/api/v1/kanban/create', base_url=LOCAL, json={'task': {'id': 'x'}},
-                    headers={**_page_headers(client), **_fronted()})
+                    headers={**_page_headers(client), **_fronted()}, environ_overrides=FRONT)
     assert r.status_code == 200
     call = next(c for c in world.calls if c[0] == 'daemon')
     assert _bearer(call) == 'Bearer front.act.token'
@@ -489,19 +495,35 @@ def test_the_fronts_word_is_the_login_when_the_front_logs_people_in(client, worl
     assert client.get('/api/v1/stats', base_url=LOCAL).status_code == 401
 
 
+def test_the_same_headers_from_anyone_but_the_front_name_nobody(client, world):
+    # The app's own account can open the socket too. What it sends under the
+    # front's names is not the front's word: no peer flag, or one that is not
+    # exactly True, and the request is nobody's.
+    for environ in (None, {zhen_socket.FRONT_PEER_KEY: False}, {zhen_socket.FRONT_PEER_KEY: 'yes'}):
+        r = client.get('/api/v1/stats', base_url=LOCAL, headers=_fronted('stevie', 'admin'), environ_overrides=environ)
+        assert r.status_code == 401, environ
+        r = client.post('/api/v1/kanban/create', base_url=LOCAL, json={'task': {'id': 'x'}},
+                        headers={**_page_headers(client), **_fronted('stevie', 'admin')}, environ_overrides=environ)
+        assert r.status_code == 401, environ
+    assert not [c for c in world.calls if c[0] == 'daemon']
+    # And with the front's word the same read is served.
+    assert client.get('/api/v1/stats', base_url=LOCAL, headers=_fronted('stevie', 'admin'),
+                      environ_overrides=FRONT).status_code != 401
+
+
 def test_the_fronts_person_is_held_to_their_roles(client, world):
     r = client.post('/api/v1/kanban/create', base_url=LOCAL, json={'task': {'id': 'x'}},
-                    headers={**_page_headers(client), **_fronted('watcher', 'viewer')})
+                    headers={**_page_headers(client), **_fronted('watcher', 'viewer')}, environ_overrides=FRONT)
     assert r.status_code == 403
     assert not [c for c in world.calls if c[0] == 'daemon']
     r = client.post('/api/v1/kanban/create', base_url=LOCAL, json={'task': {'id': 'x'}},
-                    headers={**_page_headers(client), **_fronted('nobody', '')})
+                    headers={**_page_headers(client), **_fronted('nobody', '')}, environ_overrides=FRONT)
     assert r.status_code == 403
 
 
 def test_the_front_does_not_excuse_the_csrf_guard(client, world):
     r = client.post('/api/v1/kanban/create', base_url=LOCAL, json={'task': {'id': 'x'}},
-                    headers={'Origin': 'https://evil.example', 'Sec-Fetch-Site': 'cross-site', **_fronted()})
+                    headers={'Origin': 'https://evil.example', 'Sec-Fetch-Site': 'cross-site', **_fronted()}, environ_overrides=FRONT)
     assert r.status_code == 403
     assert not [c for c in world.calls if c[0] == 'daemon']
 
@@ -518,7 +540,7 @@ def test_the_front_does_not_excuse_the_csrf_guard(client, world):
 ])
 def test_half_a_person_is_nobody(client, world, headers):
     assert zhen_login.front_session(headers) is None
-    assert client.get('/api/v1/stats', base_url=LOCAL, headers=headers).status_code == 401
+    assert client.get('/api/v1/stats', base_url=LOCAL, headers=headers, environ_overrides=FRONT).status_code == 401
 
 
 def test_the_fronts_person_reads_as_the_front_wrote_it():
