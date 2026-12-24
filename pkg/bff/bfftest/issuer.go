@@ -59,7 +59,9 @@ type user struct {
 	// keyNames, when named, is /login's key_names after a right password,
 	// as the real issuer says it for a user who needs a key.
 	keyNames []string
-	named    bool
+	// belowFloor: /login says the password is shorter than asked for now.
+	belowFloor bool
+	named      bool
 }
 
 // GoodAssertion is the client_data_json the test issuer takes as a good
@@ -148,6 +150,16 @@ func (is *Issuer) AddUser(t testing.TB, name string, roles ...string) string {
 	is.users[name] = user{password: pw, roles: roles}
 	is.mu.Unlock()
 	return pw
+}
+
+// SetBelowFloor makes /login say, after a right password, that it is shorter
+// than the issuer asks for now ("password_below_floor").
+func (is *Issuer) SetBelowFloor(name string) {
+	is.mu.Lock()
+	defer is.mu.Unlock()
+	u := is.users[name]
+	u.belowFloor = true
+	is.users[name] = u
 }
 
 // SetKeyNames makes /login name these enrolled keys for name after a right
@@ -315,6 +327,9 @@ func (is *Issuer) login(w http.ResponseWriter, r *http.Request) {
 	answer := map[string]any{"access_token": tok, "token_type": "Bearer", "expires_in": int(is.Lifetime.Seconds())}
 	if u.named {
 		answer["key_names"] = u.keyNames
+	}
+	if u.belowFloor {
+		answer["password_below_floor"] = true
 	}
 	httputil.WriteJSON(w, http.StatusOK, answer)
 }

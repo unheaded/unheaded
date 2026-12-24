@@ -406,7 +406,7 @@ func sessionRoles(roles []string) (kept, dropped []string, err error) {
 // loginServerSide finishes a login whose token has verified: it ends the
 // session the browser presented, if any, writes a new record under a new
 // id and sets the cookie. The token is not kept.
-func (b *BFF) loginServerSide(w http.ResponseWriter, r *http.Request, id *auth.Identity, client string) {
+func (b *BFF) loginServerSide(w http.ResponseWriter, r *http.Request, id *auth.Identity, client string, belowFloor bool) {
 	roles, dropped, err := sessionRoles(id.Roles)
 	if err != nil || !sessions.ValidSubject(id.Subject) {
 		log.Error().Err(err).Str("service", b.cfg.ServiceName).Str("source", client).
@@ -476,7 +476,7 @@ func (b *BFF) loginServerSide(w http.ResponseWriter, r *http.Request, id *auth.I
 		ev = ev.Int("ended_oldest", ended).Int("per_user_cap", b.sess.maxPerUser)
 	}
 	ev.Msg("bff: login")
-	writeJSON(w, http.StatusOK, b.serverMeBody(s))
+	writeJSON(w, http.StatusOK, withFloorNotice(b.serverMeBody(s), belowFloor))
 }
 
 func (b *BFF) serverMeBody(s sessions.Session) map[string]any {

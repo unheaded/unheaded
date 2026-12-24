@@ -1507,3 +1507,34 @@ func TestServerSession_NoSecretReachesTheLog(t *testing.T) {
 		t.Error("the login line no longer names the session by its short id")
 	}
 }
+
+// The issuer says so when the password just taken is shorter than it asks
+// for now. Every front passes that on in the answer of the login, with both
+// kinds of session, and nowhere else: /auth/me knows no password.
+func TestLogin_PassesOnTheShortPasswordNotice(t *testing.T) {
+	for _, mode := range []string{"", bff.SessionStoreDevMemory} {
+		a := newApp(t, func(c *bff.Config) {
+			if mode != "" {
+				c.SessionStore, c.DevPlaintext = mode, true
+			}
+		})
+		for _, short := range []bool{false, true} {
+			user := fmt.Sprintf("u-%v", short)
+			pw := a.is.AddUser(t, user, "operator")
+			if short {
+				a.is.SetBelowFloor(user)
+			}
+			rec := a.do(http.MethodPost, "/auth/login", loginBody(user, pw), withXRW())
+			if rec.Code != http.StatusOK {
+				t.Fatalf("store %q: login %d %s", mode, rec.Code, rec.Body)
+			}
+			if got := strings.Contains(rec.Body.String(), `"password_below_floor":true`); got != short {
+				t.Errorf("store %q, short %v: login answered %s", mode, short, rec.Body)
+			}
+			me := a.do(http.MethodGet, "/auth/me", "", withCookie(sessionCookie(t, rec)))
+			if me.Code != http.StatusOK || strings.Contains(me.Body.String(), "password_below_floor") {
+				t.Errorf("store %q: /auth/me %d %s", mode, me.Code, me.Body)
+			}
+		}
+	}
+}

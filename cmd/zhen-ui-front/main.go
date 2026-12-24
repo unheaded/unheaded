@@ -63,7 +63,7 @@ const (
 	serviceName = "zhen-ui-front"
 
 	defaultSocket   = "/run/unheaded-zhen-ui/app.sock"
-	defaultTimeout  = 8 * time.Minute // the app's slowest call waits 420 s on the model
+	defaultTimeout  = 11 * time.Minute // the app's slowest call, a confirmed runbook, waits 620 s on zhen-agentd
 	defaultMaxBody  = 4 << 20
 	defaultMaxConns = 256
 

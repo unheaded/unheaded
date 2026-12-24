@@ -616,12 +616,13 @@ func (b *BFF) login(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, status, map[string]string{"error": msg})
 		return
 	}
-	b.finishLogin(w, r, reply.AccessToken, client)
+	b.finishLogin(w, r, reply, client)
 }
 
 // finishLogin turns the issuer's token into a session: after a password, or
 // after the security key step.
-func (b *BFF) finishLogin(w http.ResponseWriter, r *http.Request, tok, client string) {
+func (b *BFF) finishLogin(w http.ResponseWriter, r *http.Request, reply issuerReply, client string) {
+	tok := reply.AccessToken
 	id, err := b.verify(r.Context(), tok)
 	if err != nil {
 		log.Error().Err(err).Str("service", b.cfg.ServiceName).Msg("bff: the issuer's token did not verify")
@@ -631,7 +632,7 @@ func (b *BFF) finishLogin(w http.ResponseWriter, r *http.Request, tok, client st
 	if b.sess != nil {
 		// The token has done its work: it proved who logged in. It is not
 		// kept, and the session does not end with it.
-		b.loginServerSide(w, r, id, client)
+		b.loginServerSide(w, r, id, client, reply.BelowFloor)
 		return
 	}
 	life, err := tokenLife(tok, b.now())
@@ -658,7 +659,17 @@ func (b *BFF) finishLogin(w http.ResponseWriter, r *http.Request, tok, client st
 	}
 	b.setSessionCookie(w, sid, int(life/time.Second))
 	log.Info().Str("service", b.cfg.ServiceName).Str("user", id.Subject).Strs("roles", id.Roles).Str("amr", id.Extra["amr"]).Str("source", client).Msg("bff: login")
-	writeJSON(w, http.StatusOK, meBodyAMR(id.Subject, id.Roles, expires, splitAMR(id.Extra["amr"])))
+	writeJSON(w, http.StatusOK, withFloorNotice(meBodyAMR(id.Subject, id.Roles, expires, splitAMR(id.Extra["amr"])), reply.BelowFloor))
+}
+
+// withFloorNotice adds the issuer's "this password is shorter than what is
+// asked for now" to the answer of a login, and only of a login: it is known
+// only with the password in hand.
+func withFloorNotice(answer map[string]any, below bool) map[string]any {
+	if below {
+		answer["password_below_floor"] = true
+	}
+	return answer
 }
 
 // setSessionCookie is the one place the session cookie is written: at a
