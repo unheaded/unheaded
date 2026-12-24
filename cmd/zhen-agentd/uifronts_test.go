@@ -7,15 +7,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"unheaded/pkg/auth"
 	"unheaded/pkg/auth/authtest"
@@ -104,34 +101,15 @@ func newFrontWorldWith(t *testing.T, fronts, revert []string) *frontWorld {
 
 // main itself builds the chain with the gate behind it (listenerChain, not
 // listenerAuth alone): the real binary exits 2 on a list that cannot work,
-// which only the gate's builder knows how to refuse. Runs main in a child
-// process (this test binary re-executed), as the unauthenticated-start test
-// does; the child opens nothing before it exits.
+// which only the gate's builder knows how to refuse. The child opens nothing
+// before it exits.
 func TestMain_BuildsTheChainWithTheGate(t *testing.T) {
-	if os.Getenv("ZHEN_AGENTD_GATE_CHILD") == "1" {
-		flag.CommandLine = flag.NewFlagSet("zhen-agentd", flag.ExitOnError)
-		os.Args = append([]string{"zhen-agentd"}, strings.Fields(os.Getenv("ZHEN_AGENTD_MAIN_ARGS"))...)
-		main()
-		return
-	}
-	var env []string
-	for _, kv := range os.Environ() {
-		// No setting of this host's daemon, and no Well, reaches the child.
-		if !strings.HasPrefix(kv, "AUTH_") && !strings.HasPrefix(kv, "ZHEN_") && !strings.HasPrefix(kv, "WELL_") {
-			env = append(env, kv)
-		}
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestMain_BuildsTheChainWithTheGate$") // #nosec G204 -- re-executes this test binary
-	cmd.Env = append(env, "ZHEN_AGENTD_GATE_CHILD=1", "ZHEN_AGENTD_MAIN_ARGS=-port 1 -project-root "+t.TempDir(),
+	out, code := runMain(t, "-port 1 -project-root "+t.TempDir(),
 		"AUTH_ENABLED=true", "AUTH_API_KEYS=k", "AUTH_ALLOW_CALLERS=unheaded-cli", envUIFronts+"="+uiFront)
-	out, err := cmd.CombinedOutput()
-	var ee *exec.ExitError
-	if !errors.As(err, &ee) || ee.ExitCode() != 2 {
-		t.Fatalf("a front named and not let in: exit %v, want 2\n%s", err, out)
+	if code != 2 {
+		t.Fatalf("a front named and not let in: exit %d, want 2\n%s", code, out)
 	}
-	if !strings.Contains(string(out), envUIFronts+" names "+uiFront) || !strings.Contains(string(out), "AUTH_ALLOW_CALLERS") {
+	if !strings.Contains(out, envUIFronts+" names "+uiFront) || !strings.Contains(out, "AUTH_ALLOW_CALLERS") {
 		t.Fatalf("the refusal does not say what is wrong:\n%s", out)
 	}
 }
