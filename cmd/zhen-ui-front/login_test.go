@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"path/filepath"
 	"strings"
@@ -37,22 +38,81 @@ type loginWorld struct {
 	issuer *bfftest.Issuer
 	keys   *authtest.Fixture
 	agentd *auth.EdDSAVerifier
+	daemon *fakeDaemon
 	mem    *sessions.Mem
 	now    atomic.Int64 // unix seconds; 0: the real clock
 }
 
+// What zhen-agentd does with a token of the front's that names a person.
+const (
+	daemonSees    = "sees the person"        // the front is named in ZHEN_UI_FRONTS
+	daemonOld     = "serves it as the front" // a daemon from before the gate, or act ignored
+	daemonRefuses = "refuses it"             // 403: not named, or not let in
+	daemonUnready = "is not ready"           // 503
+)
+
+// fakeDaemon is zhen-agentd's whoami: it verifies the front's token as the
+// daemon does (the audience is the daemon's name, written out here) and
+// answers in one of the ways a real one can.
+type fakeDaemon struct {
+	srv   *httptest.Server
+	mode  atomic.Value // one of the daemon* constants
+	asked atomic.Int64
+	as    atomic.Value // the act of the last question
+}
+
+func newFakeDaemon(t *testing.T, v *auth.EdDSAVerifier) *fakeDaemon {
+	t.Helper()
+	d := &fakeDaemon{}
+	d.mode.Store(daemonSees)
+	d.as.Store("")
+	d.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/whoami" {
+			http.NotFound(w, r)
+			return
+		}
+		d.asked.Add(1)
+		id, err := v.Authenticate(r.Context(), r)
+		if err != nil {
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+		d.as.Store(id.Extra["act"])
+		w.Header().Set("Content-Type", "application/json")
+		switch d.mode.Load() {
+		case daemonSees:
+			if id.Extra["act_roles"] != "viewer" {
+				http.Error(w, "Forbidden", http.StatusForbidden) // whoami is a read: a role that reads
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"subject": id.Extra["act"], "roles": []string{"viewer"}, "principal": "ui:" + id.Extra["act"]})
+		case daemonOld:
+			_ = json.NewEncoder(w).Encode(map[string]any{"subject": id.Subject, "roles": []string{"service"}, "principal": "ui:" + id.Subject})
+		case daemonRefuses:
+			http.Error(w, "Forbidden", http.StatusForbidden)
+		default:
+			http.Error(w, "starting", http.StatusServiceUnavailable)
+		}
+	}))
+	t.Cleanup(d.srv.Close)
+	return d
+}
+
 func newLoginWorld(t *testing.T) *loginWorld {
 	t.Helper()
-	keys := authtest.New(t, actTarget, serviceName)
+	// "zhen-agentd", not the front's own constant: the daemon verifies the
+	// audience by its name, and a front that minted for another name must
+	// fail here.
+	keys := authtest.New(t, "zhen-agentd", serviceName)
 	td, err := auth.NewTrustDir(keys.Trust)
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := auth.NewEdDSAVerifier(auth.EdDSAVerifierConfig{Trust: td, Issuer: auth.EdDSAServiceIssuer, Audience: actTarget, AllowCallers: []string{serviceName}})
+	v, err := auth.NewEdDSAVerifier(auth.EdDSAVerifierConfig{Trust: td, Issuer: auth.EdDSAServiceIssuer, Audience: "zhen-agentd", AllowCallers: []string{serviceName}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &loginWorld{t: t, issuer: bfftest.NewIssuer(t, serviceName), keys: keys, agentd: v, mem: sessions.NewMem()}
+	return &loginWorld{t: t, issuer: bfftest.NewIssuer(t, serviceName), keys: keys, agentd: v, daemon: newFakeDaemon(t, v), mem: sessions.NewMem()}
 }
 
 func (w *loginWorld) clock() time.Time {
@@ -82,7 +142,7 @@ func (w *loginWorld) front(app *fakeApp, store sessions.Store) *testFront {
 	if store == nil {
 		store = w.mem.Front(serviceName)
 	}
-	lg, err := newLogin(w.config(store), w.keyFile())
+	lg, err := newLogin(w.config(store), w.keyFile(), w.daemon.srv.URL)
 	if err != nil {
 		w.t.Fatalf("newLogin: %v", err)
 	}
@@ -237,7 +297,7 @@ func TestLogin_TheFrontLogsInAndNamesThePerson(t *testing.T) {
 
 	// A page request: the app learns who, and never sees the session id.
 	req, _ := http.NewRequest(http.MethodGet, "https://"+f.addr+"/api/v1/stats", nil)
-	req.Header.Set("Cookie", "zhen_csrf=abc; "+cookie.Name+"="+cookie.Value+"; theme=dark")
+	req.Header.Set("Cookie", "zhen_csrf=abc; "+cookie.Name+"="+cookie.Value+"; theme=dark; "+cookie.Name+"-mfa=pending")
 	req.Header.Set(bff.HeaderForwardedUser, "root")
 	req.Header.Set(bff.HeaderForwardedRoles, "admin")
 	resp, err := f.client().Do(req)
@@ -256,7 +316,7 @@ func TestLogin_TheFrontLogsInAndNamesThePerson(t *testing.T) {
 		t.Fatalf("%s = %q", bff.HeaderForwardedRoles, v)
 	}
 	if c := got.Header.Get("Cookie"); c != "zhen_csrf=abc; theme=dark" {
-		t.Fatalf("Cookie to the app %q: the session id must stay at the front, the rest must pass", c)
+		t.Fatalf("Cookie to the app %q: the session id and the pending key step's cookie must stay at the front, the rest must pass", c)
 	}
 	// The token is the front's, for zhen-agentd, with the person in act.
 	call, _ := http.NewRequest(http.MethodGet, "http://agentd.invalid/api/v1/whoami", nil)
@@ -615,7 +675,7 @@ func TestLogin_FailureBudgetsAreTheZhenLogins(t *testing.T) {
 	// A host may set its own, with the keys every front reads.
 	cfg := w.config(w.mem.Front(serviceName))
 	cfg.ClientUserLoginFailures, cfg.ClientLoginFailures = 1, 4
-	lg, err := newLogin(cfg, w.keyFile())
+	lg, err := newLogin(cfg, w.keyFile(), w.daemon.srv.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -631,6 +691,7 @@ func TestLoginFromEnv(t *testing.T) {
 	// listens on port 9.
 	t.Setenv("WELL_HOST", "127.0.0.1")
 	t.Setenv("WELL_PORT", "9")
+	t.Setenv(envAgentdURL, w.daemon.srv.URL)
 	for _, k := range []string{"AUTH_ISSUER_URL", "AUTH_BFF_DEV_PLAINTEXT", bff.EnvSessionStore, "AUTH_SESSION_WELL_PASSWORD",
 		bff.EnvSessionIdle, bff.EnvSessionMaxAge, bff.EnvClientUserLoginFailures, bff.EnvClientLoginFailures, "AUTH_KEY_FILE", bff.EnvFlow} {
 		t.Setenv(k, "")
@@ -735,5 +796,205 @@ func TestRunRefusesABrokenLogin(t *testing.T) {
 	err = run(ctx, config{listens: []netip.AddrPort{listen}, metrics: listen, socket: "/nonexistent/app.sock", timeout: time.Second, maxBody: 1, maxConns: 1}, zerolog.Nop())
 	if err == nil || errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "login") {
 		t.Fatalf("run with a login it cannot build: %v, want a refusal that says login", err)
+	}
+}
+
+// The front logs nobody in on a zhen-agentd that would not take its word:
+// one that serves a person-naming call as the front itself (a daemon from
+// before the gate) or refuses it (the front not named in ZHEN_UI_FRONTS,
+// or not let in). The front does not start, and says what to set.
+func TestLogin_TheDaemonMustTakeTheFrontsWord(t *testing.T) {
+	w := newLoginWorld(t)
+	for _, mode := range []string{daemonOld, daemonRefuses} {
+		w.daemon.mode.Store(mode)
+		lg, err := newLogin(w.config(w.mem.Front(serviceName)), w.keyFile(), w.daemon.srv.URL)
+		if err == nil {
+			lg.close()
+			t.Fatalf("a zhen-agentd that %s: the front's login was built", mode)
+		}
+		for _, want := range []string{"ZHEN_UI_FRONTS=zhen-ui-front", "AUTH_ALLOW_CALLERS", w.daemon.srv.URL + "/api/v1/whoami"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("a zhen-agentd that %s: the refusal lacks %q: %v", mode, want, err)
+			}
+		}
+	}
+	// What it asked: as a person, a reader, with a token zhen-agentd's own
+	// verifier takes (audience zhen-agentd, this front's key).
+	if got := w.daemon.as.Load(); got != proofSubject {
+		t.Fatalf("the question named %q, want the probe person %q", got, proofSubject)
+	}
+	// The same through run: no listener is opened on such a daemon.
+	cert := pqtest.SelfSigned(t)
+	certFile, keyFile := pqtest.WritePEM(t, t.TempDir(), cert)
+	for k, v := range map[string]string{pqtls.EnvCert: certFile, pqtls.EnvKeyFile: keyFile, "AUTH_ISSUER_URL": w.issuer.URL,
+		"AUTH_KEY_FILE": w.keyFile(), envAgentdURL: w.daemon.srv.URL, bff.EnvSessionStore: bff.SessionStoreDevMemory,
+		"AUTH_BFF_DEV_PLAINTEXT": "", bff.EnvFlow: "", bff.EnvSessionIdle: "", bff.EnvSessionMaxAge: ""} {
+		t.Setenv(k, v)
+	}
+	listen, err := parseBindAddr("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err = run(ctx, config{listens: []netip.AddrPort{listen}, metrics: listen, socket: "/nonexistent/app.sock", timeout: time.Second, maxBody: 1, maxConns: 1}, zerolog.Nop())
+	if err == nil || !strings.Contains(err.Error(), "ZHEN_UI_FRONTS") {
+		t.Fatalf("run on a zhen-agentd that refuses the front: %v, want a refusal naming ZHEN_UI_FRONTS", err)
+	}
+}
+
+// A zhen-agentd that does not answer yet does not stop the front (it may
+// come up later), and nobody is logged in until it has confirmed: no login,
+// no /auth/me, and a session from before names nobody to the app.
+func TestLogin_NobodyIsLoggedInUntilTheDaemonConfirms(t *testing.T) {
+	w := newLoginWorld(t)
+	start := time.Now().Truncate(time.Second)
+	w.now.Store(start.Unix())
+	w.mem.SetClock(w.clock)
+	app := startApp(t, 0o600)
+	pw := w.issuer.AddUser(t, "dev", "operator")
+	cookie := w.front(app, nil).logIn(t, "dev", pw) // a session from when all was well
+
+	for _, mode := range []string{daemonUnready, "is not listening"} {
+		url := w.daemon.srv.URL
+		if mode == daemonUnready {
+			w.daemon.mode.Store(daemonUnready)
+		} else {
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			url = "http://" + ln.Addr().String()
+			_ = ln.Close()
+		}
+		lg, err := newLogin(w.config(w.mem.Front(serviceName)), w.keyFile(), url)
+		if err != nil {
+			t.Fatalf("a zhen-agentd that %s stopped the front: %v", mode, err)
+		}
+		t.Cleanup(lg.close)
+		if lg.unconfirmed == nil {
+			t.Fatalf("a zhen-agentd that %s counts as confirmed", mode)
+		}
+		var warned atomic.Int64
+		lg.warn = func(error) { warned.Add(1) }
+		f := startFrontWithLogin(t, app.socket, lg)
+
+		body, _ := json.Marshal(map[string]string{"username": "dev", "password": pw})
+		before := app.count()
+		if r := f.call(t, http.MethodPost, "/auth/login", string(body), nil, xrw); r.status != http.StatusServiceUnavailable || !strings.Contains(r.body, "login_unavailable") {
+			t.Fatalf("%s: login: %d %s, want 503 login_unavailable", mode, r.status, r.body)
+		}
+		if r := f.call(t, http.MethodGet, "/auth/me", "", cookie, nil); r.status != http.StatusUnauthorized {
+			t.Fatalf("%s: /auth/me on a session from before: %d, want 401", mode, r.status)
+		}
+		if app.count() != before {
+			t.Fatalf("%s: a login route reached the app", mode)
+		}
+		f.call(t, http.MethodGet, "/api/v1/stats", "", cookie, nil)
+		if got := who(t, app); got != "" {
+			t.Fatalf("%s: the app was told %q by a front the daemon has not confirmed", mode, got)
+		}
+		if warned.Load() == 0 {
+			t.Errorf("%s: nothing was said about it", mode)
+		}
+		// A person may always end their session.
+		if r := f.call(t, http.MethodPost, "/auth/logout", "", nil, xrw); r.status != http.StatusNoContent {
+			t.Errorf("%s: logout: %d", mode, r.status)
+		}
+	}
+
+	// The daemon comes up and takes the front's word: no restart needed.
+	w.daemon.mode.Store(daemonUnready)
+	lg, err := newLogin(w.config(w.mem.Front(serviceName)), w.keyFile(), w.daemon.srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(lg.close)
+	f := startFrontWithLogin(t, app.socket, lg)
+	w.daemon.mode.Store(daemonSees)
+	f.call(t, http.MethodGet, "/api/v1/stats", "", cookie, nil)
+	if who(t, app) != "" {
+		t.Fatal("a failed answer was asked again at once: the daemon would be asked on every request of an outage")
+	}
+	w.now.Store(start.Add(proofRetry + time.Second).Unix())
+	f.call(t, http.MethodGet, "/api/v1/stats", "", cookie, nil)
+	if who(t, app) != "dev" {
+		t.Fatalf("after the daemon confirmed, the app was told %q", who(t, app))
+	}
+	if c := f.logIn(t, "dev", pw); c == nil {
+		t.Fatal("no login after the daemon confirmed")
+	}
+}
+
+// The daemon's word is asked again: a yes is good for proofTTL and no
+// longer, so a daemon swapped for one that serves the call as the front is
+// noticed while the front runs.
+func TestLogin_TheDaemonIsAskedAgain(t *testing.T) {
+	w := newLoginWorld(t)
+	start := time.Now().Truncate(time.Second)
+	w.now.Store(start.Unix())
+	w.mem.SetClock(w.clock)
+	app := startApp(t, 0o600)
+	f := w.front(app, nil)
+	cookie := f.logIn(t, "dev", w.issuer.AddUser(t, "dev", "operator"))
+	told := func() string {
+		t.Helper()
+		f.call(t, http.MethodGet, "/api/v1/stats", "", cookie, nil)
+		return who(t, app)
+	}
+	if told() != "dev" {
+		t.Fatal("not forwarded on a daemon that confirms")
+	}
+	asked := w.daemon.asked.Load()
+	for i := 0; i < 5; i++ {
+		told()
+	}
+	if got := w.daemon.asked.Load(); got != asked {
+		t.Fatalf("the daemon was asked %d more times inside %v: once is enough", got-asked, proofTTL)
+	}
+
+	w.daemon.mode.Store(daemonOld)
+	if told() != "dev" {
+		t.Fatal("a yes did not last its time")
+	}
+	w.now.Store(start.Add(proofTTL + time.Second).Unix())
+	if got := told(); got != "" {
+		t.Fatalf("on a daemon that now serves the call as the front, the app was told %q", got)
+	}
+	body, _ := json.Marshal(map[string]string{"username": "dev", "password": "x"})
+	if r := f.call(t, http.MethodPost, "/auth/login", string(body), nil, xrw); r.status != http.StatusServiceUnavailable {
+		t.Fatalf("login on such a daemon: %d, want 503", r.status)
+	}
+
+	w.daemon.mode.Store(daemonSees)
+	w.now.Store(start.Add(proofTTL + proofRetry + 2*time.Second).Unix())
+	if told() != "dev" {
+		t.Fatal("not forwarded again after the daemon confirmed again")
+	}
+}
+
+func TestAgentdBase(t *testing.T) {
+	for raw, want := range map[string]string{
+		"":                              "http://127.0.0.1:20111",
+		"http://127.0.0.1:20111/":       "http://127.0.0.1:20111",
+		"http://localhost:20111":        "http://localhost:20111",
+		"http://[::1]:20111":            "http://[::1]:20111",
+		"https://agentd.internal:20111": "https://agentd.internal:20111",
+	} {
+		u, err := agentdBase(raw)
+		if err != nil || u.String() != want {
+			t.Errorf("agentdBase(%q) = %v, %v; want %s", raw, u, err, want)
+		}
+	}
+	for _, raw := range []string{
+		"http://10.0.0.5:20111",        // the token would cross a network in the clear
+		"http://agentd.internal:20111", // a name is not loopback
+		"http://127.0.0.1.evil.example:20111",
+		"ftp://127.0.0.1:20111", "127.0.0.1:20111", "http://", "http://127.0.0.1:20111/api", "http://127.0.0.1:20111?x=1",
+		"http://user@127.0.0.1:20111", "file:///etc/passwd",
+	} {
+		if u, err := agentdBase(raw); err == nil {
+			t.Errorf("agentdBase(%q) = %v, want a refusal", raw, u)
+		}
 	}
 }

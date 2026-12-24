@@ -139,7 +139,8 @@ var frontSpec = cmdline.Spec{
 		"Forwarding headers from clients are dropped; the app gets the TCP peer in X-Unheaded-Client-Addr.\n" +
 		"With AUTH_ISSUER_URL set the front logs people in itself (the routes under /auth/, as the other login\n" +
 		"fronts; AUTH_SESSION_STORE=well keeps sessions in the Well) and names the person to the app in\n" +
-		"X-Unheaded-User, X-Unheaded-Roles and X-Unheaded-Act-Token, the last signed with AUTH_KEY_FILE.",
+		"X-Unheaded-User, X-Unheaded-Roles and X-Unheaded-Act-Token, the last signed with AUTH_KEY_FILE. It logs\n" +
+		"nobody in until zhen-agentd (ZHEN_AGENTD_URL) answers that it takes this front's word for a person.",
 }
 
 type config struct {
@@ -251,7 +252,8 @@ func parseBindAddr(s string) (netip.AddrPort, error) {
 // names. It reads no switch that could turn TLS off or widen key exchange:
 // UNHEADED_TLS_ENABLED, UNHEADED_TLS_PROFILE and the mTLS variables other
 // services honour do nothing here. No client certificate is asked for; the
-// client is a browser and the app's login is the identity.
+// client is a browser and the login (the app's, or the front's own) is the
+// identity.
 func loadTLS(getenv func(string) string) (*tls.Config, error) {
 	certFile := strings.TrimSpace(getenv(pqtls.EnvCert))
 	keyFile := strings.TrimSpace(getenv(pqtls.EnvKeyFile))
@@ -719,6 +721,11 @@ func run(ctx context.Context, cfg config, log zerolog.Logger) error {
 	defer lg.close()
 	f := newFront(cfg, log)
 	f.login = lg
+	if lg != nil {
+		lg.warn = func(err error) {
+			f.quiet.Warn().Err(err).Msg("zhen-agentd has not confirmed that it takes this front's word for a person; nobody is logged in or named to the app")
+		}
+	}
 	var lns []net.Listener
 	for _, a := range cfg.listens {
 		ln, err := listenFront(ctx, a)
@@ -746,8 +753,15 @@ func run(ctx context.Context, cfg config, log zerolog.Logger) error {
 	log.Info().Str("version", frontSpec.VersionString()).Strs("listen", addrStrings(cfg.listens)).
 		Str("socket", cfg.socket).Stringer("metrics", cfg.metrics).Bool("login", lg != nil).
 		Msg("serving TLS 1.3, post-quantum key exchange only")
-	if lg == nil {
+	switch {
+	case lg == nil:
 		log.Info().Msg("no AUTH_ISSUER_URL: the app behind this front logs people in")
+	case lg.unconfirmed != nil:
+		log.Warn().Err(lg.unconfirmed).Str("whoami", lg.proof.whoami).
+			Msg("zhen-agentd has not confirmed that it takes this front's word for a person; nobody is logged in until it does (asked again on the next request)")
+	default:
+		log.Info().Str("whoami", lg.proof.whoami).Str("asked_as", proofSubject).
+			Msg("zhen-agentd confirms it takes this front's word for a person")
 	}
 
 	select {

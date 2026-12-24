@@ -31,7 +31,8 @@ import (
 // token of the front's own for zhen-agentd with the person as its act
 // claim, which the app presents on the calls it makes for that person.
 // zhen-agentd takes such a token only from a front it names
-// (ZHEN_UI_FRONTS). Nothing under /auth/ reaches the app, so there is one
+// (ZHEN_UI_FRONTS), and the front logs nobody in until the daemon has said
+// so (proof.go). Nothing under /auth/ reaches the app, so there is one
 // login on this origin and not two.
 //
 // What the front decides is who; what that person may do stays with the
@@ -59,6 +60,13 @@ type login struct {
 	authn  auth.Authenticator
 	minter *auth.ServiceTokenMinter
 	routes http.Handler
+	// proof is zhen-agentd's word that it takes this front's word.
+	proof *daemonProof
+	// unconfirmed is why the daemon had not confirmed at start, when the
+	// front started all the same (it did not answer); nil once it had.
+	unconfirmed error
+	// warn is told each time a request found the daemon unconfirmed.
+	warn func(error)
 }
 
 // loginFromEnv is nil when no issuer is configured: the app logs people in.
@@ -68,7 +76,7 @@ func loginFromEnv() (*login, error) {
 	if !cfg.Enabled() {
 		return nil, nil
 	}
-	return newLogin(cfg, keyFileFromEnv())
+	return newLogin(cfg, keyFileFromEnv(), os.Getenv(envAgentdURL))
 }
 
 // keyFileFromEnv is the front's service key: AUTH_KEY_FILE, or where
@@ -81,7 +89,7 @@ func keyFileFromEnv() string {
 	return filepath.Join(auth.DefaultKeyDir, serviceName+".key")
 }
 
-func newLogin(cfg bff.Config, keyFile string) (*login, error) {
+func newLogin(cfg bff.Config, keyFile, agentdURL string) (*login, error) {
 	// The front serves TLS and nothing else, so its cookie is always
 	// Secure. The switch that drops Secure has no meaning here.
 	if cfg.DevPlaintext {
@@ -104,11 +112,23 @@ func newLogin(cfg bff.Config, keyFile string) (*login, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the front's service key (AUTH_KEY_FILE, %s): %w; make one with `unheaded-keygen -owner unheaded-zhen-ui-front %s` and put its .pub in zhen-agentd's trust.d", keyFile, err, serviceName)
 	}
+	proof, err := newDaemonProof(agentdURL, m, cfg.Now)
+	if err != nil {
+		return nil, err
+	}
+	// Asked before the issuer or the Well: a daemon that answers and does
+	// not take this front's word stops the front here. One that does not
+	// answer yet is asked again later, and nobody is logged in meanwhile.
+	asked := proof.confirmed(context.Background())
+	var wrong errNotThePerson
+	if errors.As(asked, &wrong) {
+		return nil, fmt.Errorf("%w (%s): %s. Until then the front logs nobody in", asked, proof.whoami, howToFix)
+	}
 	b, err := bff.New(cfg)
 	if err != nil {
 		return nil, err
 	}
-	return &login{b: b, authn: b.Authenticator(), minter: m, routes: b.Handler()}, nil
+	return &login{b: b, authn: b.Authenticator(), minter: m, routes: b.Handler(), proof: proof, unconfirmed: asked, warn: func(error) {}}, nil
 }
 
 func (l *login) close() {
@@ -138,6 +158,22 @@ func (l *login) serveAuth(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	// Nobody logs in, and nobody counts as logged in, while zhen-agentd
+	// has not confirmed that it takes this front's word for a person. A
+	// logout is always taken, and the scripts are only scripts.
+	switch r.URL.Path {
+	case "/auth/logout", "/auth/auth.js", "/auth/nav.js":
+	default:
+		if err := l.proof.confirmed(r.Context()); err != nil {
+			l.warn(err)
+			if r.URL.Path == "/auth/me" {
+				refuse(w, http.StatusUnauthorized, "no_session")
+				return
+			}
+			refuse(w, http.StatusServiceUnavailable, "login_unavailable")
+			return
+		}
+	}
 	l.routes.ServeHTTP(w, r)
 }
 
@@ -153,7 +189,8 @@ type forwardedKey struct{}
 
 // identify resolves a request's session to the headers that name its
 // person to the app. Nobody logged in (no cookie, an ended or revoked
-// session, a Well that cannot be asked) is an empty set and no error: the
+// session, a Well that cannot be asked, a zhen-agentd that has not
+// confirmed it takes this front's word) is an empty set and no error: the
 // app's own guard answers such a request. errNeedsRequestedWith and a
 // person the front cannot vouch for whole are errors, and the request is
 // not proxied.
@@ -164,6 +201,14 @@ func (l *login) identify(r *http.Request) (forwarded, error) {
 		return nil, errNeedsRequestedWith
 	case err != nil:
 		id = nil
+	}
+	if id != nil {
+		// The token about to be forwarded is worth what the daemon makes
+		// of it: unless it has said "the person", name nobody.
+		if err := l.proof.confirmed(r.Context()); err != nil {
+			l.warn(err)
+			id = nil
+		}
 	}
 	scratch := &http.Request{Header: http.Header{}}
 	if err := bff.ForwardIdentity(scratch, id, l.minter, actTarget); err != nil {
@@ -186,9 +231,11 @@ func setForwarded(out *http.Request, ctx context.Context) {
 	}
 }
 
-// dropCookie removes the cookie called name from a request's Cookie
-// headers and leaves every other pair as the client sent it. The session
-// id is the front's; the app has no use for it and never sees it.
+// dropCookie removes the front's own cookies from a request's Cookie
+// headers and leaves every other pair as the client sent it: the session
+// cookie called name and any cookie whose name starts with it (the pending
+// security-key step's, name+"-mfa"). They are the front's; the app has no
+// use for them and never sees them.
 func dropCookie(h http.Header, name string) {
 	lines := h.Values("Cookie")
 	if len(lines) == 0 {
@@ -203,7 +250,7 @@ func dropCookie(h http.Header, name string) {
 				continue
 			}
 			n, _, _ := strings.Cut(pair, "=")
-			if strings.TrimSpace(n) == name {
+			if strings.HasPrefix(strings.TrimSpace(n), name) {
 				continue
 			}
 			kept = append(kept, pair)

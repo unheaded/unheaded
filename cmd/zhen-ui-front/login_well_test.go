@@ -51,6 +51,7 @@ func TestLogin_SessionsInTheWellSurviveARestart(t *testing.T) {
 	t.Setenv(bff.EnvSessionStore, bff.SessionStoreWell)
 	t.Setenv("AUTH_ISSUER_URL", w.issuer.URL)
 	t.Setenv("AUTH_KEY_FILE", w.keyFile())
+	t.Setenv(envAgentdURL, w.daemon.srv.URL)
 	userPW := w.issuer.AddUser(t, "dev", "operator")
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)

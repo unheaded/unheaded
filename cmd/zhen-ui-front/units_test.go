@@ -176,7 +176,7 @@ func TestUnitLeavesTheLoginToTheHost(t *testing.T) {
 	}
 	for _, key := range []string{"AUTH_ISSUER_URL", pqtls.EnvCACert, bff.EnvSessionStore, "AUTH_SESSION_WELL_PASSWORD", "WELL_HOST", "WELL_PORT", "WELL_SSLROOTCERT",
 		bff.EnvSessionIdle, bff.EnvSessionMaxAge, bff.EnvSessionRetention, bff.EnvSessionMaxPerUser, bff.EnvSessionMaxClockSkew, bff.EnvSessionMissBudget,
-		bff.EnvClientUserLoginFailures, bff.EnvClientLoginFailures, "AUTH_KEY_FILE"} {
+		bff.EnvClientUserLoginFailures, bff.EnvClientLoginFailures, "AUTH_KEY_FILE", envAgentdURL} {
 		if !regexp.MustCompile(`(?m)^(# )?` + regexp.QuoteMeta(key) + `=`).Match(raw) {
 			t.Errorf("zhen-ui-front.env.example does not list %s", key)
 		}
