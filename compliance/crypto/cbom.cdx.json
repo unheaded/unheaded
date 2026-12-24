@@ -631,7 +631,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "cmd/tyrin/main.go:44:sig-import",
+      "bom-ref": "cmd/tyrin/main.go:45:sig-import",
       "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
         "assetType": "algorithm",
@@ -668,7 +668,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "cmd/tyrin/main.go:44"
+          "value": "cmd/tyrin/main.go:45"
         }
       ]
     },
