@@ -640,6 +640,10 @@ func TestLoginFromEnv(t *testing.T) {
 	if lg != nil || err != nil {
 		t.Fatalf("no issuer: %v %v, want no login and no error", lg, err)
 	}
+	// The key is where unheaded-keygen puts it unless the unit says otherwise.
+	if got := keyFileFromEnv(); got != "/etc/unheaded/keys/zhen-ui-front.key" {
+		t.Fatalf("the default key file is %q", got)
+	}
 
 	t.Setenv("AUTH_ISSUER_URL", w.issuer.URL)
 	t.Setenv("AUTH_KEY_FILE", filepath.Join(t.TempDir(), "absent.key"))

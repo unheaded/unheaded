@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path"
+	"path/filepath"
 	"strings"
 
 	"unheaded/pkg/auth"
@@ -66,7 +68,17 @@ func loginFromEnv() (*login, error) {
 	if !cfg.Enabled() {
 		return nil, nil
 	}
-	return newLogin(cfg, auth.LoadServiceAuthConfig(serviceName).KeyFile)
+	return newLogin(cfg, keyFileFromEnv())
+}
+
+// keyFileFromEnv is the front's service key: AUTH_KEY_FILE, or where
+// unheaded-keygen puts it. The key is the one setting of a service's auth
+// this front reads: it verifies nobody's token and keeps no auth audit log.
+func keyFileFromEnv() string {
+	if f := strings.TrimSpace(os.Getenv("AUTH_KEY_FILE")); f != "" {
+		return f
+	}
+	return filepath.Join(auth.DefaultKeyDir, serviceName+".key")
 }
 
 func newLogin(cfg bff.Config, keyFile string) (*login, error) {
