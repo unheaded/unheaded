@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Pi-hole container (LXD, west): local addition to the container's own
+# AppArmor profile for rsyslogd (/etc/apparmor.d/usr.sbin.rsyslogd, Ubuntu
+# 24.04). Installed as /etc/apparmor.d/local/usr.sbin.rsyslogd, which that
+# profile includes.
+#
+#   lxc file push deploy/pihole/apparmor-local-rsyslogd pihole/etc/apparmor.d/local/usr.sbin.rsyslogd --mode 0644
+#   lxc exec pihole -- apparmor_parser -r /etc/apparmor.d/usr.sbin.rsyslogd
+#   lxc exec pihole -- sh -c 'systemctl stop rsyslog syslog.socket; systemctl start syslog.socket rsyslog'
+#   lxc exec pihole -- sh -c 'logger -t probe hello; sleep 3; grep -c "probe.*hello" /var/log/syslog'   # 1
+#
+# The socket must be made again, not only rsyslog restarted: a socket keeps
+# the profile it was handed over under, so the old one goes on refusing
+# (seen 2026-12-24: reload and restart alone changed nothing). After a boot
+# the profile is loaded before the socket exists and nothing more is needed.
+#
+# Why: on a host kernel 7.0 a datagram sent to a socket that a confined
+# process holds is checked against that process's profile by the socket's
+# path. The 24.04 profile names neither path, so journald's forward to
+# rsyslog and rsyslog's own lines to the journal were both refused
+# (host /var/log/audit/audit.log: apparmor="DENIED" operation="sendmsg"
+# profile="rsyslogd" name="/run/systemd/journal/syslog" requested_mask="r").
+# The container's /var/log/syslog stayed empty and nothing of its journal
+# reached the relay (source pihole/journal). Found 2026-12-24.
+#
+# Undo: empty the file, then the same apparmor_parser and stop/start.
+
+/run/systemd/journal/syslog rw,
+/run/systemd/journal/dev-log rw,
