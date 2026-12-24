@@ -1,7 +1,7 @@
 # Third-Party Dependencies and GPL Boundary
 
 **Project:** Unheaded Kingdom
-**Last updated:** 2026-12-14 (tables matched to `sbom/`, licenses as read by `scripts/generate-sbom.sh`)
+**Last updated:** 2026-12-22 (tables matched to `sbom/`, licenses as read by `scripts/generate-sbom.sh`)
 **Main license:** GPL-3.0-or-later (see `/LICENSE`)
 **Canonical third-party inventory location:** This file
 
@@ -191,22 +191,21 @@ this entire surface. See `docs/security/python-deps-unscanned-2026-08-04.md`.
 | Pygments | 2.21.0 | BSD-2-Clause | Syntax highlighting of code in Zhen answers, server-side (`raft/zhen_highlight.py`) |
 | psycopg2-binary | 2.9.11 | GNU Library or Lesser General Public License (LGPL) | The Well (PostgreSQL) client |
 | faiss-cpu | 1.13.2 | MIT AND BSD-3-Clause | Vector index |
-| sentence-transformers | 5.7.0 | Apache-2.0 | Memory embedder (all-MiniLM-L6-v2) |
 | langchain-text-splitters | 1.1.2 | MIT License | Corpus chunking |
-| numpy | 2.4.3 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | Numerics |
-| torch | 2.10.0 | BSD-3-Clause | Training + inference |
-| transformers | 5.17.0 | Apache 2.0 License | RAFT fine-tuning pipeline |
-| datasets | 5.0.1 | Apache Software License | RAFT fine-tuning pipeline |
-| peft | 0.18.1 | Apache Software License | RAFT fine-tuning pipeline |
-| trl | 0.29.0 | Apache-2.0 | RAFT fine-tuning pipeline |
 | anthropic | 0.84.0 | MIT License | Claude API client |
 | PyYAML | 6.0.3 | MIT License | Runbook / config parsing |
 | pytest | 9.0.3 | MIT | Tests |
 
-Each license is the installed package's own metadata in `~/.venv/zhen`, as written, read by
-`scripts/generate-sbom.sh`. The whole venv, including what these pull in, is in
-`sbom/python-dependencies.json`, with every other requirements file the repo tracks;
-some of it is in the GPL family and some is proprietary. `sbom/SBOM.md` names both.
+Each license is the installed package's own metadata in `~/.venv/zhen` (retired 2026-12-07), as
+written, read by `scripts/generate-sbom.sh`. The app's hash lock (`raft/runtime/requirements.txt`),
+including what these pull in, is in `sbom/python-dependencies.json`, with every other requirements
+file the repo tracks; some of it is in the GPL family. `sbom/SBOM.md` names it.
+
+The Zhen web UI loads no embedder since 2026-12-22: its memory match is a full-text query in the
+Well. sentence-transformers, transformers, huggingface-hub, torch and numpy, and what only they
+pulled in (the NVIDIA wheels among them), left both requirement files that day, and so did
+Hugging Face's training packages datasets, peft and trl, which nothing here imports since
+training moved to `unheaded-forge` (2026-11-04).
 
 **psycopg2:** its metadata says LGPL, and its LICENSE file says version 3 or later,
 with exceptions. It is called from Python at runtime, never linked into a Go or Rust

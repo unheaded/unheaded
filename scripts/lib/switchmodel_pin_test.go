@@ -93,8 +93,8 @@ func TestVerifyModelPin_Codes(t *testing.T) {
 	}
 }
 
-// Every model key switch-model.sh can load has a well-formed pin, and the
-// embedder pin and revision are well-formed.
+// Every model key switch-model.sh can load has a well-formed pin, and no
+// embedder pin is left (the web UI loads no embedder since 2026-12-22).
 func TestModelPins_EveryModelKeyPinned(t *testing.T) {
 	src, err := os.ReadFile(filepath.Join("..", "switch-model.sh"))
 	if err != nil {
@@ -114,12 +114,11 @@ func TestModelPins_EveryModelKeyPinned(t *testing.T) {
 			t.Errorf("MODEL_SHA256[%s] = %q, want 64 lower-case hex", k[1], out)
 		}
 	}
-	out, err := exec.Command("bash", "-c", `. ./model-pins.sh; printf '%s %s' "$EMBEDDER_SHA256" "$EMBEDDER_REVISION"`).Output()
+	out, err := exec.Command("bash", "-c", `. ./model-pins.sh; printf '%s%s' "${EMBEDDER_SHA256:-}" "${EMBEDDER_REVISION:-}"`).Output()
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := strings.Fields(string(out))
-	if len(f) != 2 || !hex64.MatchString(f[0]) || !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(f[1]) {
-		t.Errorf("embedder pin/revision malformed: %q", out)
+	if len(out) != 0 {
+		t.Errorf("an embedder pin is set in model-pins.sh: %q", out)
 	}
 }

@@ -8,6 +8,8 @@ Copyright (c) 2024-2026 Stevie Bellis.
 **Date:** 2026-11-04
 **Related:** ADR-056, ADR-057, DP-216, RT-15 (the embedder pin).
 
+**Note 2026-12-22:** the Python embedder this ADR left in place was removed that day (Stevie: "Remove entirely"; ADR-027, "Superseded in part 2026-12-22"). The web UI's memory match is Postgres full-text search and no embedder runs anywhere in Zhen, so no swap is pending and the RT-15 embedder pin and `raft/tests/test_zhen_embedder_pin.py` named below no longer exist. The measurements stay as the record for a later attempt at vectors.
+
 ## Why it is parked
 
 DP-216 chose a Go service on llama-server's embeddings endpoint, with the Python embedder retiring at parity. Round 4 deferred the swap: the Python embedder stays in `raft/scripts/zhen_rag.py`, there is no third unit and no embeddings port, and S-ZHEN-POLISH's code index is lexical only. This ADR keeps what was measured so the swap starts from it.

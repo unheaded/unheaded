@@ -4,8 +4,8 @@
 # Python tests for raft/ — the WAVE15-rewired Zhenai web UI.
 # Runs the unit-tier pytest suite (test_action_manager.py uses MagicMock
 # and runs fully offline). The integration-tier test_memory_poison.py
-# is gated behind a WELL_DSN env variable so it skips cleanly in CI
-# without a live PostgreSQL + sentence-transformers stack.
+# skips cleanly in CI: it needs the running web UI, a login and a live
+# PostgreSQL. The app loads no embedder and no model library (2026-12-22).
 
 name: raft (Python)
 
@@ -15,12 +15,14 @@ on:
       - 'raft/**'
       - 'pkg/zhenrag/testdata/**'
       - 'pkg/zhencapture/redact_patterns.json'
+      - 'cmd/zhen-agentd/memory.go'
       - '.github/workflows/raft-python.yml'
   pull_request:
     paths:
       - 'raft/**'
       - 'pkg/zhenrag/testdata/**'
       - 'pkg/zhencapture/redact_patterns.json'
+      - 'cmd/zhen-agentd/memory.go'
       - '.github/workflows/raft-python.yml'
   workflow_dispatch:
 
@@ -42,37 +44,38 @@ jobs:
 
       - name: Install minimal deps
         # Pinned versions match what raft/zhen_app.py imports at runtime
-        # on Stevie's dev box. sentence-transformers + torch are
-        # NOT installed here — they're only required by the integration
-        # tier (test_memory_poison.py), which we skip in this job.
+        # (raft/runtime/requirements.in). psycopg2 is not installed: the
+        # unit tier fakes the connection, and the one test that wants a
+        # real Well (test_zhen_memory_recall.py, WELL_TEST_ZHEN_DSN) skips.
         run: |
           python -m pip install pip==26.2.1
-          # numpy: test_zhen_memory_provenance.py builds embeddings with it
-          # (added 2026-10-27); same pin as raft/requirements.txt.
-          pip install pytest==8.4.2 flask==3.1.3 flask-cors==4.0.2 pyyaml==6.0.3 pygments==2.21.0 requests==2.34.2 numpy==2.4.3
+          pip install pytest==8.4.2 flask==3.1.3 flask-cors==4.0.2 pyyaml==6.0.3 pygments==2.21.0 requests==2.34.2
 
-      - name: Run unit tier (offline, no DB, no embedder)
+      - name: Run unit tier (offline, no DB)
         run: |
           # test_action_manager.py is fully MagicMock-based.
-          # test_memory_poison.py imports zhen_rag → sentence-transformers,
-          # so it's excluded from this job. Run it locally with the
-          # webapp + Well online, or via a future integration workflow.
-          # test_zhen_rag_retrieve.py stubs sentence-transformers and fakes vor.
+          # test_memory_poison.py is the integration tier, so it's excluded
+          # from this job. Run it locally with the webapp + Well online,
+          # or via a future integration workflow.
+          # test_zhen_rag_retrieve.py fakes vor.
           # test_zhen_prompt.py pins the direct chat path's prompt bytes to
-          # pkg/zhenrag's pre-move goldens (same stub, no network).
+          # pkg/zhenrag's pre-move goldens (no network).
+          # test_zhen_memory_recall.py holds the memory match to
+          # zhen-agentd's recall statement (cmd/zhen-agentd/memory.go) and
+          # fails if an embedder package is imported or pinned again.
           # test_zhen_page_policy.py reads the pages and static files and the
           # headers the app sends with them: no browser, nothing listens.
           # test_zhen_paths.py imports the app in a fresh interpreter per case
-          # (the paths are fixed at import), with the same stub.
+          # (the paths are fixed at import).
           # Every raft/tests/test_*.py is listed here or named as left out in
           # tests/scripts/test_raft_ci.py, which fails on one that is neither.
-          pytest raft/tests/test_zhen_login.py raft/tests/test_zhen_page_policy.py raft/tests/test_action_manager.py raft/tests/test_zhen_highlight.py raft/tests/test_zhen_markdown.py raft/tests/test_zhen_rag_retrieve.py raft/tests/test_zhen_prompt.py raft/tests/test_zhen_embedder_pin.py raft/tests/test_zhen_scheduler_client.py raft/tests/test_zhen_rag_strip.py raft/tests/test_zhen_memory_provenance.py raft/tests/test_zhen_redact.py raft/tests/test_zhen_app_pg_log.py raft/tests/test_zhen_socket.py raft/tests/test_zhen_url_scheme.py raft/tests/test_zhen_db_tls.py raft/tests/test_zhen_db_routing.py raft/tests/test_zhen_app_gate.py raft/tests/test_zhen_agentd_proxy.py raft/tests/test_zhen_paths.py -v --tb=short
+          pytest raft/tests/test_zhen_login.py raft/tests/test_zhen_page_policy.py raft/tests/test_action_manager.py raft/tests/test_zhen_highlight.py raft/tests/test_zhen_markdown.py raft/tests/test_zhen_rag_retrieve.py raft/tests/test_zhen_prompt.py raft/tests/test_zhen_memory_recall.py raft/tests/test_zhen_scheduler_client.py raft/tests/test_zhen_rag_strip.py raft/tests/test_zhen_memory_provenance.py raft/tests/test_zhen_redact.py raft/tests/test_zhen_app_pg_log.py raft/tests/test_zhen_socket.py raft/tests/test_zhen_url_scheme.py raft/tests/test_zhen_db_tls.py raft/tests/test_zhen_db_routing.py raft/tests/test_zhen_app_gate.py raft/tests/test_zhen_agentd_proxy.py raft/tests/test_zhen_paths.py -v --tb=short
 
       - name: Confirm test_memory_poison.py imports cleanly (syntax only)
         # We don't execute the integration test in CI, but we DO want
         # CI to fail if its file becomes syntactically broken or its
         # import surface drifts. py_compile catches both without
-        # pulling in the heavyweight deps the test runs against.
+        # the running stack the test needs.
         run: |
           python -m py_compile raft/tests/test_memory_poison.py
           echo "  ✓ raft/tests/test_memory_poison.py compiles cleanly"

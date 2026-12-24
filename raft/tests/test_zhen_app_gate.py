@@ -3,8 +3,8 @@
 
 """zhen_app.py: the chat path's gate (M-036) and the CSRF interim (T8).
 
-Imports the Flask app with sentence-transformers stubbed (no model load) and
-drives it with Flask's test client: nothing listens, no daemon or model runs.
+Imports the Flask app and drives it with Flask's test client: nothing
+listens, no daemon or model runs.
 
 CSRF (threat model T8, interim until the Go port): a request that changes
 state must come from this UI's own origin and echo the per-session zhen_csrf
@@ -21,11 +21,6 @@ import types
 from pathlib import Path
 
 import pytest
-
-if 'sentence_transformers' not in sys.modules:
-    _st = types.ModuleType('sentence_transformers')
-    _st.SentenceTransformer = lambda *a, **kw: object()
-    sys.modules['sentence_transformers'] = _st
 
 RAFT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAFT / 'scripts'))

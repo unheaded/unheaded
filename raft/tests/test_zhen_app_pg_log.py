@@ -8,13 +8,7 @@ policy v1 §11). A fake connection records the INSERT; no Postgres runs.
 
 import json
 import sys
-import types
 from pathlib import Path
-
-if 'sentence_transformers' not in sys.modules:
-    _st = types.ModuleType('sentence_transformers')
-    _st.SentenceTransformer = lambda *a, **kw: object()
-    sys.modules['sentence_transformers'] = _st
 
 RAFT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAFT / 'scripts'))

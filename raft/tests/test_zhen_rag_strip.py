@@ -4,13 +4,7 @@
 turn re-sent to the model must not carry a {"tool_call": ...} object, at any
 nesting depth, while the prose around it survives."""
 import sys
-import types
 from pathlib import Path
-
-if 'sentence_transformers' not in sys.modules:
-    _st = types.ModuleType('sentence_transformers')
-    _st.SentenceTransformer = lambda *a, **kw: object()
-    sys.modules['sentence_transformers'] = _st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 

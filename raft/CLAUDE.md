@@ -11,10 +11,12 @@ The app (`zhen_app.py`) listens on a Unix socket and nowhere else. WAVE15
 - **Retrieval**: `vor` (`cs serve`) on `:20110` — 1847+ Unheaded markdown
   topics + curated cheatsheets, source-trust labeled. Replaces the
   legacy 1.76M-vector Mistral-era FAISS index.
-- **Memory**: `sentence-transformers/all-MiniLM-L6-v2` (local, ~80 MB)
-  embeds new questions for cosine recall against `zhen_memories`.
-  Memory recall is **display-only** (T1 closure): cached matches surface
-  as side-channel data; the live LLM call always runs.
+- **Memory**: a question is matched against `zhen_memories` with Postgres
+  full-text search, the statement `cmd/zhen-agentd`'s recall runs
+  (`MEMORY_RECALL_SQL`; a test holds the two together). No embedder and no
+  model library is loaded (since 2026-12-22). Memory recall is
+  **display-only** (T1 closure): a match surfaces as side-channel data;
+  the live LLM call always runs.
 - **Mutations**: chat-driven kingdom-altering actions
   (`/api/v1/runbooks/<n>/execute`, future kanban-from-chat) route
   through `cmd/zhen-agentd /api/v1/tool/exec` for `pkg/champion` gating
@@ -64,7 +66,7 @@ poisoned — see [`eval/coding-gate/probe-2026-05-02/A1-source-poison.md`](../ev
 | `/api/v1/skill/<name>` | GET | get skill content |
 | `/api/v1/source` | GET | a vor topic in full: raw `content`, plus `html`, `outline` and `notes` from `zhen_markdown.py` (`html` is null when the sheet is too large to render) |
 | `/view/source` | GET | the source viewer: constant page `pages/source-view.html` with its own Content-Security-Policy; script and styles in `static/source-view.*` |
-| `/api/v1/stats` | GET | backend + memory-embedder stats |
+| `/api/v1/stats` | GET | backend stats; `memory_match` names the full-text match |
 | `/api/v1/corpus/stats` | GET | **deprecated** post-WAVE15 (returns deprecation message; was the 6+ min Werkzeug deadlock cause) |
 | `/api/v1/teach` | POST | **deprecated** (returns 410); to add content drop a markdown file under `~/.config/vor/sources/<source>/` |
 

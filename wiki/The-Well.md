@@ -29,7 +29,7 @@ The Well is Unheaded's PostgreSQL: one Postgres 16 cluster with three databases,
 | `unheaded_config` | kingdom_config (+ history), service registry, compliance catalogue | `well_config_owner` |
 | `postgres` | `pg_stat_statements` only | `unheaded` |
 
-`unheaded_ops.llm_requests` (030) holds one append-only row per model request from either Zhen brain: counts, cost and timing, never text; written by `ops_writer` when `zhen-claude`/`zhen-agentd` run with `-audit-well`; rows are never deleted; the retention job measures when it needs time partitions (see Retention below). See [[Zhen Audit|Zhen-Audit]].
+`unheaded_ops.llm_requests` (030) holds one append-only row per model request from either Zhen brain: counts, cost and timing, never text; written by `ops_writer` when `zhen-claude`/`zhen-agentd` run with `-audit-well`; rows are never deleted; the retention job measures when it needs time partitions (see Retention below). The view `llm_energy_daily` (074) reports its estimated joules per UTC day, backend, model and task family to `ops_reader` (ADR-120). See [[Zhen Audit|Zhen-Audit]].
 
 Each database has its own `well_schema_migrations` ledger. Applied on west through 061 (2026-11-25) except 055 and 056, which wait until sessions move to the Well (ADR-114) and are skipped in a scratch copy of the MANIFEST. A batch is `scripts/well/batch-apply.sh --dry-run --from NNN`, then without `--dry-run` (rollback: `scripts/well/batch-rollback.sh <backup dir>`; proof: `scripts/well/test-batch-apply.sh`). The legacy `unheaded` database was dropped on 2026-10-15; its final dump is archived in `~/backups/well/2026-10-15/`.
 

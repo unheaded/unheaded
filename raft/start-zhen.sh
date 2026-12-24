@@ -220,12 +220,6 @@ else
     export ZHEN_AGENTD_URL="${ZHEN_AGENTD_URL:-http://localhost:20111}"
     export ZHEN_MODEL="${ZHEN_MODEL:-qwen2.5-coder-7b-instruct}"
     export VOR_URL="${VOR_URL:-http://localhost:20110}"
-    # Memory-embedder pin (RT-15): RAGPipeline hashes the cached weights and
-    # refuses to start when they are not the pinned file.
-    # shellcheck source=../scripts/lib/model-pins.sh
-    . "$HOME/tmp/unheaded/scripts/lib/model-pins.sh"
-    export ZHEN_EMBEDDER_SHA256="${ZHEN_EMBEDDER_SHA256:-$EMBEDDER_SHA256}"
-    export ZHEN_EMBEDDER_REVISION="${ZHEN_EMBEDDER_REVISION:-$EMBEDDER_REVISION}"
     if [[ -z "${AUTH_ISSUER_URL:-}" ]]; then
         echo "  ! AUTH_ISSUER_URL unset: nobody can log in, so every route but the page and /health answers 401"
     fi

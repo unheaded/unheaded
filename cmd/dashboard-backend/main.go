@@ -124,6 +124,7 @@ var (
 	// its answer is kept for a moment.
 	readyTimeout = flag.Duration("ready-timeout", time.Second, "longest one /ready check of a dependency may take")
 	readyCache   = flag.Duration("ready-cache", 5*time.Second, "how long a /ready answer is kept before the dependencies are asked again")
+	energyCache  = flag.Duration("llm-energy-cache", time.Minute, "how long /api/v1/llm/energy keeps an answer before the Well's view llm_energy_daily is read again (ADR-120)")
 
 	// Browser login (ADR-103 §4, pkg/bff): AUTH_ENABLED=true + AUTH_ISSUER_URL.
 	devPlaintext = flag.Bool("dev-plaintext", false, "compose before internal TLS only: login cookie without Secure, issuer over plain http (also AUTH_BFF_DEV_PLAINTEXT=true)")
@@ -295,6 +296,7 @@ func main() {
 		DevPlaintext:     *devPlaintext,
 		ReadyTimeout:     *readyTimeout,
 		ReadyCache:       *readyCache,
+		LLMEnergyCache:   *energyCache,
 		ComplianceEvidence: func() string {
 			if *complianceEvidence != "" || *complianceRoot == "" {
 				return *complianceEvidence

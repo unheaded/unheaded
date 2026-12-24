@@ -33,15 +33,15 @@ Threats not closed today are **not** hidden in fine print. The whole point of th
 | **T1** | Stored prompt injection via memory replay | HIGH | ✅ CLOSED | commit `f9311d29` (WAVE15 Phase 1) |
 | **T2** | Cross-user memory exfiltration (multi-tenant) | MEDIUM | 🟠 OPEN — DOCUMENTED | single-user posture today |
 | **T3** | SSRF / open-redirect via source viewer | MEDIUM | ✅ CLOSED | commit `f9311d29` rewired `/api/v1/source` to vor topic API |
-| **T4** | Embedding-model integrity (poisoning) | LOW | 🟡 RESIDUAL | model pinned, no swap recipe |
+| **T4** | Embedding-model integrity (poisoning) | LOW | ✅ CLOSED 2026-12-22: no embedding model is loaded | commit `c6e1ff243`; `raft/tests/test_zhen_memory_recall.py` |
 | **T5** | SSE long-poll DoS | LOW | ✅ CLOSED | rate-limit + per-IP token bucket |
 | **T6** | UI bypasses Champion (chat displays / mutations execute) | CRITICAL | ✅ CLOSED in code 2026-10-27 (S-CLEAN-SLATE M-036): chat via `/api/v1/agent/ask`, no direct fall-back; coding-gate re-run pending — see entry below | commits `93e32ccd` (mutation), `f9311d29` (chat) |
 | **T7** | Conversation history smuggles tool-call templates | MEDIUM | ✅ CLOSED | `_strip_tool_call_json` in `raft/scripts/zhen_rag.py` |
 | **T8** | CSRF on browser-served state-changing endpoints | MEDIUM | 🟡 INTERIM 2026-10-27: double-submit token (SameSite=Strict cookie + `X-Zhen-CSRF`) on browser POSTs | `raft/zhen_app.py:_csrf_guard`, `_login_guard`; login 2026-11-06 (F4, H5) |
 | **T9** | SSE / WebSocket auth confusion (cookie vs bearer) | MEDIUM | 🟡 RESIDUAL | JWT bearer for daemon; cookie path for webui |
-| **T10** | Embedding-as-leakage (raw vectors logged or backed up) | LOW | ✅ CLOSED | embeddings never logged; PG bytea encrypted at rest in production |
+| **T10** | Embedding-as-leakage (raw vectors logged or backed up) | LOW | ✅ CLOSED | embeddings never logged; none written since 2026-12-22, older rows keep theirs (see the entry) |
 
-Categorical breakdown: **5 CLOSED · 2 RESIDUAL · 2 OPEN-DOCUMENTED · 0 UNADDRESSED.**
+Categorical breakdown, counted from the table 2026-12-22: **7 CLOSED (T6 in code) · 1 RESIDUAL (T9) · 1 INTERIM (T8) · 1 OPEN-DOCUMENTED (T2) · 0 UNADDRESSED.** The line before that day read 5, 2, 2, 0 and did not add up to the ten rows.
 
 T6 is the most consequential entry in the catalog. It is detailed in full below.
 
@@ -122,6 +122,8 @@ Browser action
 
 ## T1 — Stored prompt injection via memory replay
 
+**Updated 2026-12-22** (commit `c6e1ff243`, ADR-027's note of that date): the match is Postgres full-text search, the statement zhen-agentd's recall runs; no embedder is involved. Still display-only, and now held by a unit test that runs in CI: `raft/tests/test_zhen_memory_recall.py::test_a_matched_memory_never_replaces_the_live_answer` stores a tool-call template as a memory's answer and fails if the route's answer is anything but the live model's. The question reaches Postgres as a bound parameter to `plainto_tsquery`, which reads it as plain text: an operator typed into a question is not one.
+
 **Status:** ✅ CLOSED
 **Severity:** HIGH
 **Original vector:** `raft/zhen_app.py:_search_memories` returned a cached answer when cosine similarity ≥ 0.9, **bypassing the LLM**. A poisoned prior turn could be cached and replayed, smuggling tool-call templates or confidently-wrong content past the agent loop.
@@ -166,7 +168,9 @@ Since vor's rename the directory is `~/.config/vor/sources/` (2026-11-12).
 
 ## T4 — Embedding-model integrity
 
-**Status:** 🟡 RESIDUAL
+**Updated 2026-12-22** (commit `c6e1ff243`): the web UI loads no embedding model, so there is no model file to swap. sentence-transformers, transformers, huggingface-hub, torch and numpy left `raft/runtime/requirements.in` and its lock; the sha256 pin (RT-15, `scripts/lib/model-pins.sh`, added after this entry was written) went with the model. What decides a memory match now is Postgres's `english` text-search configuration, part of the Well's server and covered by its own controls. Whoever can write a row to `zhen_memories` can still make it match questions that use its words; the match is display-only (T1). The text below is the entry as it stood, kept as the record.
+
+**Status:** ✅ CLOSED (2026-12-22; was 🟡 RESIDUAL)
 **Severity:** LOW
 **Original vector:** A swap of `all-MiniLM-L6-v2` for a different embedding model could shift semantic-similarity behavior in `zhen_memories`. Adversarial inputs that miss the threshold under the new model could surface as memory hits.
 
@@ -236,6 +240,8 @@ Since vor's rename the directory is `~/.config/vor/sources/` (2026-11-12).
 
 ## T10 — Embedding-as-leakage
 
+**Updated 2026-12-22** (commit `c6e1ff243`): `/api/v1/remember` stores no embedding any more; a new row's `embedding` is NULL. The column is not dropped and rows written before that day keep their 384 floats, in the Well and in every backup set that holds them. Clearing them is a destructive migration and Stevie's decision; until then the closure below is unchanged for those rows.
+
 **Status:** ✅ CLOSED
 **Severity:** LOW
 **Original vector:** Stored embeddings (in `zhen_memories.embedding`) are 384 floats per memory. With access to the database, an attacker can use cosine similarity to infer semantic content of prior conversations even without the plaintext.
@@ -299,4 +305,5 @@ The point is to never let "OPEN" status hide. Public-repo posture means a securi
 Quarterly; owner Stevie. Cadence set 2026-10-27 (S-WELL-SPRING Phase 11,
 M-205); the first review under it is due by 2027-01-27. Last reviewed
 2026-10-27, S-WELL-SPRING Phase 11: cadence added only, contents not
-re-assessed in that pass. Changed since this model was written: S-CHAMPION-HARDENING Phases 1-7 and 10 hardened `pkg/champion` (trust allowlist, confirm tokens, openat2 sandbox) and zhen-agentd now refuses to start without auth; check T1-T6 against them.
+re-assessed in that pass. 2026-12-22: T1, T4 and T10 updated for the removal
+of the web UI's memory embedder; nothing else re-assessed. Changed since this model was written: S-CHAMPION-HARDENING Phases 1-7 and 10 hardened `pkg/champion` (trust allowlist, confirm tokens, openat2 sandbox) and zhen-agentd now refuses to start without auth; check T1-T6 against them.

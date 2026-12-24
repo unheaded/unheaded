@@ -74,9 +74,9 @@ go build -o bin/zhen-agent   ./cmd/zhen-agent/
 go build -o bin/zhen-agentd  ./cmd/zhen-agentd/
 go build -o bin/shield       ./cmd/shield/
 
-# Python web UI requires the venv at ~/.venv/zhen with flask, flask-cors,
-# psycopg2-binary, sentence-transformers (for memory recall):
-pip install -r raft/requirements.txt   # when filed; see BUILD.md
+# Python web UI requires a venv built from its hash lock (flask, requests,
+# pygments, pyyaml, psycopg2-binary; no model library). See BUILD.md:
+pip install --require-hashes --no-deps --only-binary=:all: -r raft/runtime/requirements.txt
 
 # Bring up the stack:
 ./raft/start-zhen.sh
