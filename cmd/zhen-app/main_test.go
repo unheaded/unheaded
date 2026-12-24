@@ -439,6 +439,44 @@ func TestTheWellsRoutesAreBuilt(t *testing.T) {
 	}
 }
 
+// TestTheHighlighterIsOnItsRoutes: the stylesheet before login, the blocks
+// after it, a viewer's too, and a body no longer than the setting.
+func TestTheHighlighterIsOnItsRoutes(t *testing.T) {
+	const body = `{"blocks": [{"lang": "go", "code": "func"}, {"lang": "x", "code": "func"}]}`
+	cfg := mustLoad(t, map[string]string{"ZHEN_MAX_BODY_BYTES": "100"})
+	for _, c := range []struct {
+		who          gate.Person
+		method, path string
+		body         string
+		status       int
+		want         string
+	}{
+		{nil, http.MethodGet, "/api/v1/highlight.css", "", http.StatusOK, ".msg.zhen pre code .hl-k"},
+		{nil, http.MethodPost, "/api/v1/highlight", body, http.StatusUnauthorized, "login_required"},
+		{gatetest.Viewer(), http.MethodPost, "/api/v1/highlight", body, http.StatusOK, `{"html":["\u003cspan class=\"hl-k\"\u003efunc\u003c/span\u003e",null]}`},
+		{gatetest.Operator(), http.MethodPost, "/api/v1/highlight", body + strings.Repeat(" ", 100), http.StatusRequestEntityTooLarge, "body_too_large"},
+	} {
+		h, err := newHandler(cfg, noWellStore(t, cfg), func(*http.Request) (gate.Person, bool) { return c.who, c.who != nil }, zerolog.Nop())
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Sent as the page sends it: same origin, with the token in both places.
+		r := httptest.NewRequest(c.method, "http://localhost"+c.path, strings.NewReader(c.body))
+		for k, v := range map[string]string{
+			"Content-Type": "application/json", "Origin": "https://localhost", "Sec-Fetch-Site": "same-origin",
+			"X-Requested-With": "unheaded", "X-Zhen-CSRF": "t", "Cookie": "zhen_csrf=t",
+		} {
+			r.Header.Set(k, v)
+		}
+		r = r.WithContext(listen.NewContext(r.Context(), listen.Request{Scheme: "https", Client: "203.0.113.7", Front: true}))
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != c.status || !strings.Contains(w.Body.String(), c.want) {
+			t.Errorf("%s %s: %d %.200s", c.method, c.path, w.Code, w.Body)
+		}
+	}
+}
+
 // TestNoProgramImportsTheTestPerson: gatetest answers for anyone.
 func TestNoProgramImportsTheTestPerson(t *testing.T) {
 	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {

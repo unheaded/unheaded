@@ -30,6 +30,7 @@ import (
 	"unheaded/cmd/zhen-app/internal/agentd"
 	"unheaded/cmd/zhen-app/internal/front"
 	"unheaded/cmd/zhen-app/internal/gate"
+	"unheaded/cmd/zhen-app/internal/highlight"
 	"unheaded/cmd/zhen-app/internal/listen"
 	"unheaded/cmd/zhen-app/internal/ops"
 	"unheaded/cmd/zhen-app/internal/web"
@@ -134,6 +135,9 @@ func newHandler(cfg config, db *well.Store, who func(*http.Request) (gate.Person
 
 			// A confirmed call may be a live runbook: its limit is that one's.
 			"POST /api/v1/agent/confirm": ops.Confirm(daemon, log),
+
+			"GET /api/v1/highlight.css": highlight.Stylesheet(),
+			"POST /api/v1/highlight":    highlight.Handler(int64(cfg.MaxBodyBytes)),
 		},
 	})
 }
