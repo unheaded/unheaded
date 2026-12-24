@@ -344,9 +344,15 @@ func (s *scanner) isKey(w string, end int, bol bool) bool {
 		if end < len(s.text) && s.text[end] == '+' {
 			end++
 		}
-		return end < len(s.text) && s.text[end] == s.lang.key.mark && !strings.ContainsFunc(w, func(r rune) bool {
-			return r < utf8.RuneSelf && !isWord(byte(r))
-		})
+		if end >= len(s.text) || s.text[end] != s.lang.key.mark {
+			return false
+		}
+		for i := range len(w) {
+			if w[i] < utf8.RuneSelf && !isWord(w[i]) {
+				return false
+			}
+		}
+		return true
 	case lineStart:
 		return bol && s.keyMark(end) && !continues(s.text, s.at)
 	default:
