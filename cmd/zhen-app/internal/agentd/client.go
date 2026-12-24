@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
 	"sync"
@@ -185,7 +186,8 @@ type call struct {
 	// limit refuses it.
 	urgent bool
 	// finish: the call changes something, and the daemon does its work inside
-	// the request, so a closed tab must not stop it halfway. A stopping app
+	// the request, so a closed tab must neither stop it halfway nor keep it from
+	// being sent. A stopping app
 	// waits for it (ZHEN_STOP_GRACE) and then does cut it.
 	finish bool
 }
@@ -210,15 +212,22 @@ func (c *Client) do(ctx context.Context, who Caller, q call) (Reply, error) {
 	return c.send(ctx, who, q)
 }
 
-// send is do for a caller that has a place.
+// send is do for a caller that has a place. The person is asked for their
+// token once, before anything waits: the front names them only while their
+// request lasts, and a stop that is sent again, or a change that waits its
+// turn, outlives a closed tab.
 func (c *Client) send(ctx context.Context, who Caller, q call) (Reply, error) {
+	token, err := c.token(ctx, who, q)
+	if err != nil {
+		return Reply{}, err
+	}
 	if q.finish {
 		ctx = context.WithoutCancel(ctx)
 	}
 	ctx, cancel := context.WithTimeout(ctx, q.limit)
 	defer cancel()
 	for began := time.Now(); q.urgent; {
-		reply, err := c.once(ctx, who, q)
+		reply, err := c.once(ctx, token, q)
 		if reply.Status != http.StatusTooManyRequests || time.Since(began) >= stopWithin {
 			return reply, err
 		}
@@ -231,11 +240,23 @@ func (c *Client) send(ctx context.Context, who Caller, q call) (Reply, error) {
 	if err := c.pace.Wait(ctx); err != nil {
 		return Reply{}, ErrFull // its turn does not come inside its limit
 	}
-	return c.once(ctx, who, q)
+	return c.once(ctx, token, q)
+}
+
+// token is the headers that make a call to q's path who's.
+func (c *Client) token(ctx context.Context, who Caller, q call) (http.Header, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.cfg.BaseURL+q.path, http.NoBody)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrUnreachable, outbound.Reason(err))
+	}
+	if err := who.Authorize(req); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
+	}
+	return req.Header, nil
 }
 
 // once is one request.
-func (c *Client) once(ctx context.Context, who Caller, q call) (Reply, error) {
+func (c *Client) once(ctx context.Context, token http.Header, q call) (Reply, error) {
 	method, body := http.MethodGet, io.Reader(http.NoBody)
 	if !q.read {
 		b, err := encode(q.body)
@@ -248,9 +269,7 @@ func (c *Client) once(ctx context.Context, who Caller, q call) (Reply, error) {
 	if err != nil {
 		return Reply{}, fmt.Errorf("%w: %w", ErrUnreachable, outbound.Reason(err))
 	}
-	if err := who.Authorize(req); err != nil {
-		return Reply{}, fmt.Errorf("%w: %w", ErrUnreachable, err)
-	}
+	maps.Copy(req.Header, token)
 	if !q.read {
 		req.Header.Set("Content-Type", "application/json")
 	}
