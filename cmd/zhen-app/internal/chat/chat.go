@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"net/http"
 	"strings"
@@ -73,6 +74,8 @@ type Config struct {
 	// to the model what it runs on.
 	Model, ServedBy string
 	TrustLevel      int
+	// Proc is where the kernel's meminfo is. nil: /proc.
+	Proc fs.FS
 
 	MaxBodyBytes, MaxQuestionBytes, MaxFileBytes, MaxTurnBytes, MaxAskBytes int
 

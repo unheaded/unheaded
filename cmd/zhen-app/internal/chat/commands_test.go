@@ -43,7 +43,8 @@ func TestHelpOffersOnlyWhatTheWebUIDoes(t *testing.T) {
 				t.Errorf("%q offers %s", q, gone)
 			}
 		}
-		for _, there := range []string{"/runbook exec", "/schedule resume", "`trust level`", "`recall <topic>`", "`what did we decide about <X>`", "`generate nginx|systemd|haproxy <service> [port]`", "`emergency stop`"} {
+		for _, there := range []string{"/runbook exec", "/schedule resume", "`trust level`", "`recall <topic>`", "`what did we decide about <X>`", "`generate nginx|systemd|haproxy <service> [port]`", "`emergency stop`", "`kingdom status`", "`health` / `status`", "`drift check` / `bailiff`",
+			"`/schedule add ioc-audit 24h security/ioc-audit`"} {
 			if !strings.Contains(answer, there) {
 				t.Errorf("%q does not offer %s", q, there)
 			}
@@ -147,6 +148,13 @@ func TestScheduleCommandsAreCallsIntoTheDaemon(t *testing.T) {
 			t.Errorf("%q: %+v\n%s", c.question, call, got)
 		}
 	}
+	// A runbook that is not approved is refused in the daemon's own words.
+	const refusal = `runbooks/a/b.yaml is not approved: metadata.status is "draft"`
+	b.daemon.status, b.daemon.reply = http.StatusInternalServerError, `{"status":"error","reason":"runbooks/a/b.yaml is not approved: metadata.status is \"draft\""}`
+	if got := b.command("schedule b every 6h"); got != "Schedule error (500): "+refusal {
+		t.Errorf("refused: %q", got)
+	}
+	b.daemon.status = http.StatusOK
 	if strings.Contains(b.command("emergency stop"), "until `resume schedules`") {
 		t.Error("the emergency stop names a command that does not resume")
 	}
@@ -179,17 +187,20 @@ func TestASchedulerThatIsAwayIsSaid(t *testing.T) {
 
 // raft/tests/test_zhen_scheduler_client.py, its two cases of format_list.
 func TestTheScheduleIsShown(t *testing.T) {
+	// champion.RunbookApproval's sentence, as long as it gets for a path of 100.
+	refusal := "runbooks/data/" + strings.Repeat("c", 86) + ".yaml is not approved: the file is not valid YAML (" + strings.Repeat("y", 160) +
+		") (a live run or a schedule needs metadata.status approved, approved_by and approved_at: ADR-024)"
 	b := newBench(t)
 	b.daemon.other["/api/v1/scheduler/list"] = `{"jobs":[
 		{"name":"a","runbook":"observe/a","every":"6h","enabled":true,"last_status":"failed","last_error":"` + strings.Repeat("e", 200) + `"},
 		{"name":"b","runbook":"data/b","every":"weekly@sun@03:00","enabled":false},
-		{"name":"c","runbook":"data/c","every":"1h","enabled":true,"refused":"runbooks/data/c.yaml is not approved","note":"Held back, not run."}],
+		{"name":"c","runbook":"data/c","every":"1h","enabled":true,"refused":"` + refusal + `","note":"Held back, not run."}],
 		"paused":true,"config":"/etc/unheaded/zhen/schedules.yaml"}`
 	want := "**Scheduled Jobs (3):**\n\n" +
 		"  ● `a` — `observe/a` 6h [ENABLED] last: failed (" + strings.Repeat("e", 120) + ")\n" +
 		"  ○ `b` — `data/b` weekly@sun@03:00 [disabled] last: never run\n" +
 		"  ○ `c` — `data/c` 1h [REFUSED, not run] last: never run\n" +
-		"      refused: runbooks/data/c.yaml is not approved\n" +
+		"      refused: " + refusal + "\n" +
 		"      Held back, not run.\n" +
 		"\n**Paused** (emergency stop): no job starts until `/schedule resume` in `zhen-cli`.\n" +
 		"\nScheduler: `zhen-agentd -scheduler` (config /etc/unheaded/zhen/schedules.yaml)."
