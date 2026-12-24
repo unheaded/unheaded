@@ -13,6 +13,7 @@ import (
 
 	"unheaded/pkg/auth"
 	"unheaded/pkg/auth/authtest"
+	"unheaded/pkg/bff"
 )
 
 const (
@@ -125,6 +126,28 @@ func TestPersonGate_ANamedFrontSpeaksForThePerson(t *testing.T) {
 	// take the person for the front, or for any service.
 	if w.seen.ServiceSubject() != "" || w.seen.HasRole(auth.RoleService) {
 		t.Fatalf("the person still counts as a service: %+v", w.seen)
+	}
+}
+
+// The seam itself: what cmd/zhen-ui-front puts on a proxied request
+// (bff.ForwardIdentity), presented by the app as its bearer, is taken here
+// as that person.
+func TestPersonGate_TakesWhatTheFrontForwards(t *testing.T) {
+	w := newFrontWorld(t, uiFront)
+	proxied := httptest.NewRequest(http.MethodPost, "http://app.invalid/api/v1/query", nil)
+	session := &auth.Identity{Subject: "dev", Roles: []string{"viewer"}, Extra: map[string]string{"auth_method": "session", "amr": "pwd"}}
+	if err := bff.ForwardIdentity(proxied, session, w.keys.Minter(uiFront), "zhen-agentd"); err != nil {
+		t.Fatal(err)
+	}
+	bearer := "Bearer " + proxied.Header.Get(bff.HeaderForwardedToken)
+	if code := w.do(http.MethodGet, "/api/v1/whoami", bearer); code != http.StatusNoContent {
+		t.Fatalf("a viewer's read with the forwarded token: %d", code)
+	}
+	if w.who != "ui:dev" || len(w.seen.Roles) != 1 || w.seen.Roles[0] != "viewer" || w.seen.Extra["amr"] != "pwd" {
+		t.Fatalf("taken as %q %+v", w.who, w.seen)
+	}
+	if code := w.do(http.MethodPost, "/api/v1/agent/ask", bearer); code != http.StatusForbidden {
+		t.Fatalf("a viewer's write with the forwarded token: %d, want 403", code)
 	}
 }
 
