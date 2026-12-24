@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"regexp"
@@ -123,6 +124,29 @@ func TestMemoryRemember_DirectUserStoresThroughGate(t *testing.T) {
 	}
 	if len(mem.rows) != 1 || mem.rows[0].Source != "ui:stevie" {
 		t.Fatalf("rows %+v, want one from ui:stevie", mem.rows)
+	}
+}
+
+// A memory outlives a conversation and is shown to anyone who asks something
+// like it, so what is stored holds no secret, wherever in the row it stood and
+// however long the text before a cut.
+func TestMemoryRemember_StoresNoSecret(t *testing.T) {
+	mem := &fakeMemStore{}
+	srv := memServer(t, mem)
+	key := "sk-ant-" + strings.Repeat("a1", 12)
+	rec := as("stevie", srv.handleMemoryRemember, http.MethodPost, "/api/v1/memory/remember",
+		map[string]any{"question": "why does password=hunter2222 fail?", "answer": "use " + key + " instead", "model": strings.Repeat("m", 30) + " " + key})
+	if rec.Code != http.StatusOK || len(mem.rows) != 1 {
+		t.Fatalf("remember: %d %s, %d rows", rec.Code, rec.Body.String(), len(mem.rows))
+	}
+	row := fmt.Sprintf("%+v", mem.rows[0])
+	for _, leak := range []string{"hunter2222", "sk-ant-a1"} {
+		if strings.Contains(row, leak) {
+			t.Errorf("%q was stored: %s", leak, row)
+		}
+	}
+	if !strings.Contains(mem.rows[0].Question, "why does") || !strings.Contains(mem.rows[0].Answer, "instead") {
+		t.Errorf("the rest of the text is gone: %s", row)
 	}
 }
 

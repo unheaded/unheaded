@@ -160,6 +160,10 @@ var secretWords = map[string]bool{
 // camel finds where the words of accessToken and IDToken meet.
 var camel = regexp.MustCompile(`([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])`)
 
+// NamesSecret reports whether a value under key in structured data is a secret
+// whatever it looks like: {"password": "hunter2222"}.
+func NamesSecret(key string) bool { return namesSecret(key) }
+
 // namesSecret reports whether key ends in one of secretWords, or the patterns
 // would take what follows "key=".
 func namesSecret(key string) bool {
