@@ -7,11 +7,19 @@ package runbooks
 
 import (
 	"cmp"
+	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"slices"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
+
+// maxBytes is the most of one file that is read. The longest runbook of the
+// repository is a small part of it.
+const maxBytes = 1 << 20
 
 // Runbook is one file of the tree.
 type Runbook struct {
@@ -74,4 +82,46 @@ func Find(list []Runbook, name string) (Runbook, bool) {
 		return Runbook{}, false
 	}
 	return list[i], true
+}
+
+// Read is the text of one runbook of the list. Like List it follows no link
+// out of dir, whatever stands there by now.
+func Read(dir string, r Runbook) ([]byte, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	f, err := root.Open(r.Path + ".yaml")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	b, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > maxBytes {
+		return nil, fmt.Errorf("%s.yaml is over %d bytes", r.Path, maxBytes)
+	}
+	return b, nil
+}
+
+// Metadata is what a runbook says of itself. A field it leaves out is "".
+type Metadata struct {
+	Name        string `yaml:"name"`
+	Description string `yaml:"description"`
+	Risk        string `yaml:"risk"`
+	Duration    string `yaml:"estimated_duration"`
+}
+
+// Describe reads a runbook's metadata.
+func Describe(text []byte) (Metadata, error) {
+	var doc struct {
+		Metadata Metadata `yaml:"metadata"`
+	}
+	if err := yaml.Unmarshal(text, &doc); err != nil {
+		return Metadata{}, err
+	}
+	return doc.Metadata, nil
 }
