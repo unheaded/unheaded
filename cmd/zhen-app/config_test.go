@@ -194,7 +194,7 @@ func TestARetiredSettingStopsTheProgram(t *testing.T) { // X10
 		refuses(t, "ZHEN_PROXY_VIA_AGENTD", v, "retired")
 	}
 	refuses(t, "ZHEN_AGENTD_NO_AUTH", "1", "retired")
-	refuses(t, "ZHEN_AGENTD_API_KEY", "uhk_canary-4417", "retired")
+	refuses(t, "ZHEN_AGENTD_API_KEY", "canary", "retired")
 	refuses(t, "ZHEN_BIND_ADDR", "10.10.20.1", "retired")
 	if _, err := load(map[string]string{"ZHEN_AGENTD_API_KEY": "canary-4417"}); err == nil || strings.Contains(err.Error(), "canary") {
 		t.Errorf("the error repeats the key: %v", err)
