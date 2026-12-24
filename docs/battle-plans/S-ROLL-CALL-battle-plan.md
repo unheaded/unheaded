@@ -525,3 +525,19 @@ Stevie's answers: three rounds on 2026-12-22 evening, a fourth on 2026-12-24. Fi
 **What the reviews caught before anything was installed.** Tyrin's new binary opened the key directory, which is 0711, and would not have started on a host. Migration 075's functions left `pg_temp` out of their path. A question with a lone surrogate was a 500 in the Zhen app. The Zhen front held the issuer's lockout at 10 and 25 since 12-07, when it became 12 and 30: the test that should have said so looked for names that no longer existed.
 
 **Lessons.** Per-package tests are not the suite: the first whole run found two repository-wide policy tests, two gosec findings and two stale inventories. `docker` needs no sudo on west, so a test that dials `localhost:5432` or runs `docker exec unheaded-postgres` reaches the live Well; two agents' tests did (nothing read or written). West runs on UTC: a timer meant for the night needs a zone. A helper that polls for a running unit misses one that ends at once.
+
+## What the fifth round did (2026-12-24, on Stevie's word)
+
+| Item | Result |
+|---|---|
+| Sessions in the Well for Tyrin and the Zhen web UI (ADR-114 N5) | Migration 076; live on west 17:23Z to 17:31Z, proven with a temporary account at each front (ADR-114, note of 2026-12-24). The review found that a half-set host would have run every person's call as the front itself: zhen-agentd now refuses a service that names a person unless it is a named front, and the front logs nobody in until the daemon confirms |
+| Zhen runs only an approved runbook (ADR-024) | `champion.RunbookApproval`, asked by the Champion and the scheduler; live on west 17:28Z. A job whose runbook is not approved is held and listed with the reason. Hand runs and platform timers are as before (`--require-approved` is set nowhere) |
+| Runbook review | `docs/runbooks/RUNBOOK-REVIEW-2026-12-24.md`: 102 read; 14 to approve as they are, 65 to fix first, 16 to retire, 7 his call; twelve questions. No runbook changed |
+| eBPF library upgrade | Not done, on his word: the newer lines need crates the repository does not have (ADR-065, addendum) |
+| Alert mailer | `/metrics` no longer waits for a mail in flight; live on west 17:26Z |
+| Pi-hole's journal | Arrives since 06:40Z (`deploy/pihole/apparmor-local-rsyslogd`) |
+| PostgreSQL 18 | Steps 154 and 155 above |
+| The Zhen chat in Go (ADR-032) | `S-ZHEN-GO`, in work |
+| Plans, not to be run before the freeze lifts for each | `S-MONITOR-MONITORS` (ADR-116), `S-TRACE-GRANT` (ADR-155), `S-ADMIN-PAGE` (ADR-139) |
+
+Whole run on `2cf695940`: suite 252 ok, 0 FAIL; reds as known (gosec 27, `pkg/cartridge` as root, `check-sbom-trend`). Rollback copies: `/var/backups/round5-2026-12/`, `/var/backups/unheaded-env/`, image tag `unheaded/alert-mailer:pre-round5`, pre-batch `/srv/backups/unheaded-well/pre-batch-20261224T172304Z`.

@@ -4,7 +4,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 -->
 # ADR-114: User authentication for every web page, and which outside libraries (if any) it may use
 
-**Status:** Proposed (pitch, parked under ADR-112), except N5. N5 (server-side sessions in the Well) left the park on Stevie's ruling of 2026-11-18 (decision pack row 44) and is built, behind a switch that nothing shipped turns on: see "Amendment 2026-11-21" at the end. Everything else here is still a brainstorm with nothing built. 2026-12-11: N5 is live on west for the three `pkg/bff` fronts (dashboard-backend, kanban-app, wiki-server): migrations 055 and 056 applied, each front logs in as its own `bff_*` role, each proved by a probe login that survived a restart and ended on a revoke (S-LOOSE-ENDS Phase 3). Tyrin stays in memory until it has a role. 2026-12-24: the role exists (migration 076) and the Zhen web UI's front can keep sessions too; built, on nowhere: see "Note 2026-12-24" at the end.
+**Status:** Proposed (pitch, parked under ADR-112), except N5. N5 (server-side sessions in the Well) left the park on Stevie's ruling of 2026-11-18 (decision pack row 44) and is built, behind a switch that nothing shipped turns on (on for every front on west since 2026-12-24): see "Amendment 2026-11-21" and the note of 2026-12-24 at the end. Everything else here is still a brainstorm with nothing built. 2026-12-11: N5 is live on west for the three `pkg/bff` fronts (dashboard-backend, kanban-app, wiki-server): migrations 055 and 056 applied, each front logs in as its own `bff_*` role, each proved by a probe login that survived a restart and ended on a revoke (S-LOOSE-ENDS Phase 3). Tyrin stays in memory until it has a role. 2026-12-24: the role exists (migration 076) and the Zhen web UI's front can keep sessions too; built, on nowhere: see "Note 2026-12-24" at the end.
 **Date:** 2026-10-30
 **Grounded on:** `churn/2026-10-30` at `49eb2fca`
 **Related:**
@@ -383,7 +383,7 @@ Nothing above is withdrawn. These were added or tightened before the branch merg
 
 Still as the amendment says, and worth knowing: there is no command that revokes everyone; a polling page never idles out, so for an open dashboard tab only the maximum age ends the session; `pkg/bff` has no trusted-proxy setting, so behind a reverse proxy its per-address budgets are one budget for everybody.
 
-## Note 2026-12-24: N5 for Tyrin and the Zhen web UI (as built, on nowhere)
+## Note 2026-12-24: N5 for Tyrin and the Zhen web UI (as built; on west since the same day)
 
 Stevie's word of 2026-12-24 (fifth round): build sessions kept in the Well for the Zhen chat and Tyrin. No decision above is changed; this records what was found and what is now built. Nothing is switched on by the merge.
 
@@ -423,3 +423,5 @@ Stevie's word of 2026-12-24 (fifth round): build sessions kept in the Well for t
 - `AUTH_BFF_FLOW=code` at the Zhen front (refused at start).
 - The scripts that log in to the Zhen UI (`scripts/zhen-lan-proof.sh`, `scripts/run-coding-gate-via-webui.sh`, `eval/memory-ablation/run.sh`) do not send `X-Requested-With`, which the front's login asks for.
 - Room in the Well's connection budget for two more pools of 2 (`docs/architecture/THE_WELL_OPERATIONS.md`).
+
+**On west, 2026-12-24 17:23Z to 17:31Z.** Migration 076; Tyrin's sessions in the Well; the Zhen front logs people in, with `ZHEN_UI_FRONTS=zhen-ui-front` at zhen-agentd and the audience `zhen-ui-front` at the issuer. Proven with a temporary account at each front: a login, one row, the session alive after the front's restart (and the app's), ended by a revoke and by a logout, 403 without `X-Requested-With`; at the Zhen front also 401 for identity headers a client sends itself, and the daemon's audit trail naming the person `via zhen-ui-front`. East has neither front.
