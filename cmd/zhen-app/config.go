@@ -6,6 +6,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"path/filepath"
 	"regexp"
@@ -136,9 +137,15 @@ func loadConfig(socket string, lookup lookupFunc) (config, error) {
 		MaxSavedBytes:    e.integer("ZHEN_MAX_SAVED_BYTES", 32<<10, 1, maxCap),
 	}
 	for h := range strings.SplitSeq(e.str("ZHEN_ALLOWED_HOSTS", ""), ",") {
-		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
-			c.AllowedHosts = append(c.AllowedHosts, h)
+		if h = strings.ToLower(strings.TrimSpace(h)); h == "" {
+			continue
 		}
+		// A port or a bracket would never match, and the browser's 403 would
+		// say to set what is already set.
+		if _, err := netip.ParseAddr(h); err != nil && !hostName.MatchString(h) {
+			e.fail("ZHEN_ALLOWED_HOSTS", fmt.Sprintf("holds names and addresses, with no port, no brackets and no scheme; got %q", h))
+		}
+		c.AllowedHosts = append(c.AllowedHosts, h)
 	}
 	// The deployment CA, for the services reached over https: the same two
 	// settings every service reads.
@@ -246,22 +253,29 @@ func (e *env) absPath(key string) string {
 
 // serviceURL is a base URL without its trailing slash. The scheme is checked
 // here, once, so no later call can be pointed at anything but http or https.
-// The value is not repeated: it can carry a password.
+// The value is not repeated: one refused may hold a password.
 func (e *env) serviceURL(key, def string) string {
 	v, set := e.lookup(key)
 	if !set {
 		return def
 	}
-	if !httpURL(v) {
-		e.fail(key, "must be an http:// or https:// URL with a host")
+	if !httpURL(v) || strings.ContainsAny(v, "?#") {
+		e.fail(key, "must be an http:// or https:// URL with a host, and no user, password, query or fragment")
 	}
 	return strings.TrimRight(v, "/")
 }
 
+// httpURL refuses any "@": a URL with a user in it carries a secret, and one
+// whose password holds a "/" parses as another host with the rest as a path.
 func httpURL(v string) bool {
+	if strings.Contains(v, "@") {
+		return false
+	}
 	u, err := url.Parse(v)
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != ""
 }
+
+var hostName = regexp.MustCompile(`^[a-z0-9_]([a-z0-9._-]*[a-z0-9_])?$`)
 
 var targetName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 
@@ -276,7 +290,7 @@ func (e *env) targets(key string, def []healthTarget) []healthTarget {
 		name, target, _ := strings.Cut(strings.TrimSpace(pair), "=")
 		twice := slices.ContainsFunc(out, func(h healthTarget) bool { return h.Name == name })
 		if !targetName.MatchString(name) || !httpURL(target) || twice {
-			e.fail(key, "must be name=url pairs with commas between them: a name once, of a-z, 0-9, - and _, and an http:// or https:// URL")
+			e.fail(key, "must be name=url pairs with commas between them: a name once, of a-z, 0-9, - and _, and an http:// or https:// URL with no user in it")
 			return nil
 		}
 		out = append(out, healthTarget{Name: name, URL: target})
@@ -284,7 +298,7 @@ func (e *env) targets(key string, def []healthTarget) []healthTarget {
 	return out
 }
 
-// origin is a URL's scheme and host, for the log: no user, path or query.
+// origin is a checked URL's scheme and host, for the log: no path or query.
 func origin(v string) string {
 	u, err := url.Parse(v)
 	if err != nil {

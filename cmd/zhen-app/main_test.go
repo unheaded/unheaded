@@ -25,6 +25,7 @@ import (
 
 	"unheaded/cmd/zhen-app/internal/gate"
 	"unheaded/cmd/zhen-app/internal/gate/gatetest"
+	"unheaded/cmd/zhen-app/internal/listen"
 	"unheaded/cmd/zhen-app/internal/web"
 )
 
@@ -57,7 +58,9 @@ func child(t *testing.T, env ...string) (*exec.Cmd, *bytes.Buffer) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	t.Cleanup(cancel)
 	cmd := exec.CommandContext(ctx, os.Args[0])
-	cmd.Env = append([]string{childEnv + "=1"}, env...)
+	// Under -coverprofile the child is a coverage build too, and one without
+	// GOCOVERDIR adds a line of its own to stderr.
+	cmd.Env = append([]string{childEnv + "=1", "GOCOVERDIR=" + t.TempDir()}, env...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	return cmd, &stderr
@@ -101,15 +104,19 @@ func start(t *testing.T, socket string, env ...string) (*exec.Cmd, *bytes.Buffer
 func TestAStoppedProcessTakesItsSocketWithIt(t *testing.T) {
 	const canary = "canary-7731"
 	socket := filepath.Join(rundir(t), "app.sock")
-	cmd, stderr, resp := start(t, socket, "ZHEN_DB_PASSWORD="+canary, "ZHEN_AGENTD_URL=http://u:"+canary+"@localhost:20111")
+	cmd, stderr, resp := start(t, socket, "ZHEN_DB_PASSWORD="+canary, "ZHEN_ALLOWED_HOSTS=zhen.test",
+		"ZHEN_AGENTD_URL=http://localhost:20111/"+canary, "VOR_URL=http://localhost:20110/"+canary, "ZHEN_INFERENCE_URL=http://localhost:8081/"+canary,
+		"ZHEN_HEALTH_TARGETS=x=http://localhost:1/"+canary)
 	body, err := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
 	if err != nil || resp.StatusCode != http.StatusOK ||
 		strings.TrimSpace(string(body)) != `{"status":"degraded","rag_ready":false,"well_connected":false,"error":null}` {
 		t.Fatalf("/health: %d %s %v", resp.StatusCode, body, err)
 	}
-	for target, want := range map[string]int{"/": 200, "/static/chat.js": 200, "/view/source": 401, "/api/v1/stats": 401, "/x": 404} {
-		resp, err := client(socket).Get("http://localhost" + target)
+	for target, want := range map[string]int{"http://zhen.test/health": 200, "http://other.test/health": 403,
+		"http://localhost/": 200, "http://localhost/static/chat.js": 200, "http://localhost/view/source": 401,
+		"http://localhost/api/v1/stats": 401, "http://localhost/x": 404} {
+		resp, err := client(socket).Get(target)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -133,7 +140,8 @@ func TestAStoppedProcessTakesItsSocketWithIt(t *testing.T) {
 	if err := json.Unmarshal([]byte(first), &line); err != nil {
 		t.Fatalf("the start line is no JSON: %q", first)
 	}
-	if line["service"] != "zhen-app" || line["socket"] != socket || line["agentd"] != "http://localhost:20111" || line["well_password_set"] != true {
+	if line["service"] != "zhen-app" || line["socket"] != socket || line["agentd"] != "http://localhost:20111" ||
+		line["vor"] != "http://localhost:20110" || line["inference"] != "http://localhost:8081" || line["well_password_set"] != true {
 		t.Errorf("start line %v", line)
 	}
 	if strings.Contains(stderr.String(), canary) {
@@ -165,7 +173,7 @@ func TestASecondCopyDoesNotStart(t *testing.T) {
 	_, _, resp := start(t, socket)
 	_ = resp.Body.Close()
 	cmd, stderr := child(t, "ZHEN_UI_SOCKET="+socket)
-	if err := cmd.Run(); err == nil || !strings.Contains(stderr.String(), "already has a listener") {
+	if err := cmd.Run(); err == nil || !strings.Contains(stderr.String(), "locked by another copy") || strings.Count(stderr.String(), "\n") != 1 {
 		t.Errorf("%v, %s", err, stderr)
 	}
 	resp, err := client(socket).Get("http://localhost/health")
@@ -175,16 +183,72 @@ func TestASecondCopyDoesNotStart(t *testing.T) {
 	_ = resp.Body.Close()
 }
 
-// TestTheServerHasItsLimits: the longest call the app makes must fit inside
-// the time a response may take.
+// TestTheServerHasItsLimits: nothing a client does slowly holds a connection
+// without end, and the longest call the app makes fits inside the time a
+// response may take, after the slowest upload.
 func TestTheServerHasItsLimits(t *testing.T) {
-	cfg := mustLoad(t, map[string]string{"ZHEN_RUNBOOK_TIMEOUT": "2h"})
-	srv := newServer(cfg, http.NotFoundHandler(), zerolog.New(io.Discard))
-	if srv.ReadHeaderTimeout <= 0 || srv.ReadTimeout <= 0 || srv.IdleTimeout <= 30*time.Second || srv.MaxHeaderBytes <= 32<<10 {
-		t.Errorf("limits %+v", srv)
+	const longest = 2 * time.Hour
+	srv := newServer(mustLoad(t, map[string]string{"ZHEN_RUNBOOK_TIMEOUT": longest.String()}), http.NotFoundHandler(), zerolog.New(io.Discard))
+	for name, c := range map[string]struct{ got, low, high time.Duration }{
+		"ReadHeaderTimeout": {srv.ReadHeaderTimeout, time.Second, 10 * time.Second},
+		"ReadTimeout":       {srv.ReadTimeout, 30 * time.Second, 2 * time.Minute},
+		"IdleTimeout":       {srv.IdleTimeout, 31 * time.Second, 5 * time.Minute}, // the front's is 30 s
+		// Its clock starts at the end of the headers, so the upload is in it.
+		"WriteTimeout": {srv.WriteTimeout, longest + srv.ReadTimeout + time.Second, longest + srv.ReadTimeout + time.Minute},
+	} {
+		if c.got < c.low || c.got > c.high {
+			t.Errorf("%s is %s, want %s to %s", name, c.got, c.low, c.high)
+		}
 	}
-	if srv.WriteTimeout <= 2*time.Hour {
-		t.Errorf("WriteTimeout %s is inside the runbook limit", srv.WriteTimeout)
+	if srv.MaxHeaderBytes <= 32<<10 || srv.MaxHeaderBytes > 128<<10 { // over the front's own cap
+		t.Errorf("MaxHeaderBytes %d", srv.MaxHeaderBytes)
+	}
+	if p := srv.Protocols; p == nil || !p.HTTP1() || p.HTTP2() || p.UnencryptedHTTP2() {
+		t.Errorf("protocols %v, want HTTP/1 alone", p)
+	}
+	if !srv.DisableGeneralOptionsHandler {
+		t.Error("OPTIONS * does not reach the gate")
+	}
+}
+
+// TestASlowUploadIsCut: bytes that keep coming do not move the deadline. The
+// server is the app's, its limit made short.
+func TestASlowUploadIsCut(t *testing.T) {
+	const limit = 300 * time.Millisecond
+	read := make(chan error, 1)
+	srv := newServer(mustLoad(t, nil), http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		_, err := io.Copy(io.Discard, r.Body)
+		read <- err
+	}), zerolog.New(io.Discard))
+	srv.ReadTimeout = min(srv.ReadTimeout, limit)
+	socket := filepath.Join(rundir(t), "app.sock")
+	ln, err := listen.Bind(socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = ln.Serve(srv) }()
+	defer func() { _ = srv.Close() }()
+	c, err := net.Dial("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	if _, err := io.WriteString(c, "POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 1000000\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	for began := time.Now(); ; time.Sleep(20 * time.Millisecond) {
+		_, _ = c.Write([]byte("x"))
+		select {
+		case err := <-read:
+			if !errors.Is(err, os.ErrDeadlineExceeded) {
+				t.Errorf("the upload ended with %v", err)
+			}
+			return
+		default:
+		}
+		if time.Since(began) > 20*limit {
+			t.Fatal("a slow upload is still being read")
+		}
 	}
 }
 
@@ -192,7 +256,7 @@ func TestTheServerHasItsLimits(t *testing.T) {
 // builds it (raft/tests/test_zhen_page_policy.py).
 func TestTheChatPageSendsItsPolicyBeforeAndAfterLogin(t *testing.T) {
 	for name, who := range map[string]gate.Person{"before": nil, "after": gatetest.Operator()} {
-		h, err := newHandler(mustLoad(t, nil), func(*http.Request) gate.Person { return who })
+		h, err := newHandler(mustLoad(t, nil), func(*http.Request) (gate.Person, bool) { return who, who != nil })
 		if err != nil {
 			t.Fatal(err)
 		}

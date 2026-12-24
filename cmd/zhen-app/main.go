@@ -35,12 +35,16 @@ const (
 	serviceName = "zhen-app"
 
 	readHeaderTimeout = 5 * time.Second
-	readTimeout       = 60 * time.Second
+	// readTimeout is for the whole request, its body too, from its first
+	// byte: a slow upload does not move it. It does not run while a handler
+	// waits for an answer.
+	readTimeout = 60 * time.Second
 	// idleTimeout is longer than the front keeps an idle connection (30 s),
 	// so the front closes first and never sends on one the app is closing.
 	idleTimeout = 90 * time.Second
-	// writeSlack is what a response may take past the longest call it waits
-	// for.
+	// writeSlack is what a response may take past the upload and the longest
+	// call it waits for. The clock for all three starts at the end of the
+	// headers.
 	writeSlack = 30 * time.Second
 	// maxHeaderBytes is over the front's own cap (32 KiB): the front adds
 	// the person's token to what a browser sent.
@@ -84,7 +88,7 @@ func parseFlags(args []string, stdout, stderr io.Writer) (string, error) {
 // newHandler is the whole app but for what the listener adds: every route
 // that is built, behind the gate. identify is who a request is from; nil, and
 // everyone is a stranger.
-func newHandler(cfg config, identify func(*http.Request) gate.Person) (http.Handler, error) {
+func newHandler(cfg config, identify func(*http.Request) (gate.Person, bool)) (http.Handler, error) {
 	chat, err := web.Page(web.ChatPage)
 	if err != nil {
 		return nil, err
@@ -119,7 +123,7 @@ func newServer(cfg config, h http.Handler, log zerolog.Logger) *http.Server {
 		Protocols:         h1,
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
-		WriteTimeout:      cfg.longestCall() + writeSlack,
+		WriteTimeout:      readTimeout + cfg.longestCall() + writeSlack,
 		IdleTimeout:       idleTimeout,
 		MaxHeaderBytes:    maxHeaderBytes,
 		// "OPTIONS *" goes to the gate like everything else.

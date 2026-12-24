@@ -98,9 +98,10 @@ func Table() []Route {
 type Config struct {
 	// AllowedHosts are the names and addresses browsers use past loopback.
 	AllowedHosts []string
-	// Identify is who a request is from, or nil for a stranger. Nil itself:
-	// everyone is a stranger.
-	Identify func(*http.Request) Person
+	// Identify is who a request is from, and whether it is from anyone: only
+	// true lets a person in, so a nil in the first is nobody whatever its
+	// type. Without an Identify everyone is a stranger.
+	Identify func(*http.Request) (Person, bool)
 	// Handlers are the routes that are built, by Route.String. A route with
 	// none answers 501.
 	Handlers map[string]http.Handler
@@ -108,7 +109,7 @@ type Config struct {
 
 type gate struct {
 	hosts    map[string]bool
-	identify func(*http.Request) Person
+	identify func(*http.Request) (Person, bool)
 	// mux has one pattern a path and no method: it finds the endpoint, and
 	// the endpoint judges the method after the person.
 	mux *http.ServeMux
@@ -122,8 +123,11 @@ type endpoint struct {
 	handler map[string]http.Handler
 }
 
-// New is the whole app behind the gate. Every response carries the closed
-// policy (web.Closed) unless a page sets its own.
+// New is the whole app behind the gate. Every response it gives carries the
+// closed policy (web.Closed) unless a page sets its own. The few net/http
+// gives by itself, before any handler, do not: 400, 417, 431 and 501 for a
+// request it cannot read. They are its own fixed plain text, with nothing of
+// the request in them.
 func New(cfg Config) (http.Handler, error) {
 	g := &gate{
 		hosts:    map[string]bool{"localhost": true, "127.0.0.1": true, "::1": true},
@@ -209,10 +213,11 @@ func (e *endpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	route, ok := e.routes[method]
 	if open := e.open || ok && route.Open; !open {
 		var who Person
+		known := false
 		if e.gate.identify != nil {
-			who = e.gate.identify(r)
+			who, known = e.gate.identify(r)
 		}
-		if who == nil {
+		if !known || who == nil {
 			httputil.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "login_required", "login": "/auth/login"})
 			return
 		}

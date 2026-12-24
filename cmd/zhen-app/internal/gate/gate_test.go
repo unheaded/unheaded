@@ -64,7 +64,7 @@ func app(t *testing.T, who gate.Person, hosts ...string) (http.Handler, *[]strin
 	}
 	h, err := gate.New(gate.Config{
 		AllowedHosts: append([]string{"zhen.test"}, hosts...),
-		Identify:     func(*http.Request) gate.Person { return who },
+		Identify:     func(*http.Request) (gate.Person, bool) { return who, who != nil },
 		Handlers:     handlers,
 	})
 	if err != nil {
@@ -229,6 +229,25 @@ func TestNobodyIsKnownWithoutIdentify(t *testing.T) {
 	}
 }
 
+// TestATypedNilIsNobody: an interface that holds a nil of some type is not
+// nil, so the second result is what lets a person in.
+func TestATypedNilIsNobody(t *testing.T) {
+	for name, identify := range map[string]func(*http.Request) (gate.Person, bool){
+		"a typed nil":        func(*http.Request) (gate.Person, bool) { return (*gatetest.Person)(nil), false },
+		"nil, and yes":       func(*http.Request) (gate.Person, bool) { return nil, true },
+		"a person, and no":   func(*http.Request) (gate.Person, bool) { return gatetest.Operator(), false },
+		"nobody, both ways ": func(*http.Request) (gate.Person, bool) { return nil, false },
+	} {
+		h, err := gate.New(gate.Config{AllowedHosts: []string{"zhen.test"}, Identify: identify})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if w := ask(h, http.MethodGet, "/api/v1/stats", nil); w.Code != http.StatusUnauthorized {
+			t.Errorf("%s: %d", name, w.Code)
+		}
+	}
+}
+
 func TestAnOpenRouteAnswersAnyone(t *testing.T) {
 	h, ran := app(t, nil)
 	for _, route := range openRoutes {
@@ -286,7 +305,7 @@ func TestAHandlerKnowsThePersonAndTheName(t *testing.T) {
 	var who gate.Person
 	var name string
 	h, err := gate.New(gate.Config{
-		Identify: func(*http.Request) gate.Person { return gatetest.Operator() },
+		Identify: func(*http.Request) (gate.Person, bool) { return gatetest.Operator(), true },
 		Handlers: map[string]http.Handler{"GET /api/v1/runbooks/<name>": http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 			who, name = gate.PersonFrom(r.Context()), r.PathValue("name")
 		})},
@@ -341,7 +360,7 @@ func TestAPersonAskingWithTheWrongMethodIsTold(t *testing.T) {
 }
 
 func TestARouteNotBuiltSaysSo(t *testing.T) {
-	h, err := gate.New(gate.Config{Identify: func(*http.Request) gate.Person { return gatetest.Operator() }})
+	h, err := gate.New(gate.Config{Identify: func(*http.Request) (gate.Person, bool) { return gatetest.Operator(), true }})
 	if err != nil {
 		t.Fatal(err)
 	}

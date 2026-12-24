@@ -113,10 +113,25 @@ func TestServiceURLsGoThroughTheGuard(t *testing.T) {
 
 func TestAURLsErrorDoesNotRepeatIt(t *testing.T) {
 	const canary = "canary-4417"
-	for _, v := range []string{"ftp://u:" + canary + "@h/", "http://u:" + canary + "@h\x7f/", canary} {
-		_, err := load(map[string]string{"ZHEN_AGENTD_URL": v})
+	for _, v := range []string{
+		"ftp://h/" + canary, "http://h\x7f/" + canary, canary,
+		// A user or a password: refused, however it reads. The second and
+		// third parse as the host bob:4417 and as a path.
+		"http://u:" + canary + "@h/", "http://bob:4417/" + canary + "@h/", "http://h/" + canary + "@x", "http://" + canary + "@h",
+		"http://u:p%2F" + canary + "@h/", "http://h/?token=" + canary, "http://h/#" + canary,
+	} {
+		for key := range urlSettings {
+			_, err := load(map[string]string{key: v})
+			if err == nil || strings.Contains(err.Error(), canary) || strings.Contains(err.Error(), "4417") || !strings.Contains(err.Error(), key) {
+				t.Errorf("%s=%s: %v", key, v, err)
+			}
+		}
+		if strings.Contains(v, "?") || strings.Contains(v, "#") {
+			continue // a health target is asked as it is written
+		}
+		_, err := load(map[string]string{"ZHEN_HEALTH_TARGETS": "a=" + v})
 		if err == nil || strings.Contains(err.Error(), canary) {
-			t.Errorf("%v", err)
+			t.Errorf("ZHEN_HEALTH_TARGETS=a=%s: %v", v, err)
 		}
 	}
 }
@@ -235,7 +250,7 @@ func TestTheDefaults(t *testing.T) {
 
 func TestTheSettingsAreRead(t *testing.T) {
 	cfg := mustLoad(t, map[string]string{
-		"ZHEN_UI_SOCKET": "/run/x/app.sock", "ZHEN_ALLOWED_HOSTS": " West.LAN ,, 10.10.20.1",
+		"ZHEN_UI_SOCKET": "/run/x/app.sock", "ZHEN_ALLOWED_HOSTS": " West.LAN ,, 10.10.20.1, FD00::1, a_b-c.lan",
 		"UNHEADED_TLS_ENABLED": "true", "UNHEADED_TLS_CA_CERT": "/etc/ca.pem",
 		"ZHEN_DB_HOST": "well.test", "ZHEN_DB_PORT": "6432", "ZHEN_DB_USER": "u", "ZHEN_DB_PASSWORD": "p", "ZHEN_DB_NAME": "n",
 		"ZHEN_BOARD_DB_NAME": "b", "ZHEN_DB_SSLMODE": "verify-full", "ZHEN_DB_SSLROOTCERT": "/etc/well.crt",
@@ -245,7 +260,7 @@ func TestTheSettingsAreRead(t *testing.T) {
 		"ZHEN_MODEL_SWITCH_TIMEOUT": "5s", "ZHEN_KANBAN_TIMEOUT": "6s", "ZHEN_SCHEDULER_TIMEOUT": "7s", "ZHEN_PROBE_TIMEOUT": "8s",
 		"ZHEN_MAX_BODY_BYTES": "1", "ZHEN_MAX_QUESTION_BYTES": "2", "ZHEN_MAX_FILE_BYTES": "3", "ZHEN_MAX_ASK_BYTES": "4", "ZHEN_MAX_SAVED_BYTES": "5",
 	})
-	if !slices.Equal(cfg.AllowedHosts, []string{"west.lan", "10.10.20.1"}) {
+	if !slices.Equal(cfg.AllowedHosts, []string{"west.lan", "10.10.20.1", "fd00::1", "a_b-c.lan"}) {
 		t.Errorf("hosts %q", cfg.AllowedHosts)
 	}
 	if !slices.Equal(cfg.HealthTargets, []healthTarget{{"a", "http://h:1/health"}, {"b-2", "https://h2/x?y=z"}}) {
@@ -270,6 +285,7 @@ func TestTheSettingsAreRead(t *testing.T) {
 func TestABadSettingStopsTheProgram(t *testing.T) {
 	for key, bad := range map[string][]string{
 		"ZHEN_UI_SOCKET":        {"app.sock", "127.0.0.1:20103"},
+		"ZHEN_ALLOWED_HOSTS":    {"[fd00::1]", "zhen.lan:20103", "10.10.20.1:20103", "ok.lan,https://zhen.lan", "a b", "u@h", "zhen.lan/", "*"},
 		"ZHEN_DB_PORT":          {"0", "65536", "-1", "five"},
 		"ZHEN_DB_SSLMODE":       {"disable", "allow", "prefer", "REQUIRE", "x"},
 		"ZHEN_LOCAL_MAX_TOKENS": {"0", "-1", "many"},
