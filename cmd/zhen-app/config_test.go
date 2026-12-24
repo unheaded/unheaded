@@ -232,6 +232,7 @@ func TestTheDefaults(t *testing.T) {
 		SchedulerTimeout: 30 * time.Second, ProbeTimeout: 2 * time.Second,
 		MaxBodyBytes: 1 << 20, MaxQuestionBytes: 8 << 10, MaxFileBytes: 24 << 10, MaxTurnBytes: 4 << 10, MaxAskBytes: 60 << 10, MaxSavedBytes: 32 << 10,
 		StopGrace: 18 * time.Second, MaxCalls: 16, MaxCallsPerPerson: 4,
+		MaxLargeAnswers: 2,
 	}
 	targets := cfg.HealthTargets
 	cfg.HealthTargets = nil
@@ -262,6 +263,7 @@ func TestTheSettingsAreRead(t *testing.T) {
 		"ZHEN_MODEL_SWITCH_TIMEOUT": "5s", "ZHEN_KANBAN_TIMEOUT": "6s", "ZHEN_SCHEDULER_TIMEOUT": "7s", "ZHEN_PROBE_TIMEOUT": "8s",
 		"ZHEN_MAX_BODY_BYTES": "1", "ZHEN_MAX_QUESTION_BYTES": "2", "ZHEN_MAX_FILE_BYTES": "3", "ZHEN_MAX_ASK_BYTES": "4", "ZHEN_MAX_SAVED_BYTES": "5",
 		"ZHEN_MAX_TURN_BYTES": "6", "ZHEN_STOP_GRACE": "9s", "ZHEN_MAX_CALLS": "7", "ZHEN_MAX_CALLS_PER_PERSON": "8",
+		"ZHEN_MAX_LARGE_ANSWERS": "9",
 	})
 	if !slices.Equal(cfg.AllowedHosts, []string{"west.lan", "10.10.20.1", "fd00::1", "a_b-c.lan"}) {
 		t.Errorf("hosts %q", cfg.AllowedHosts)
@@ -280,6 +282,7 @@ func TestTheSettingsAreRead(t *testing.T) {
 		ModelSwitchTimeout: 5 * time.Second, KanbanTimeout: 6 * time.Second, SchedulerTimeout: 7 * time.Second, ProbeTimeout: 8 * time.Second,
 		MaxBodyBytes: 1, MaxQuestionBytes: 2, MaxFileBytes: 3, MaxAskBytes: 4, MaxSavedBytes: 5,
 		MaxTurnBytes: 6, StopGrace: 9 * time.Second, MaxCalls: 7, MaxCallsPerPerson: 8,
+		MaxLargeAnswers: 9,
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("got  %+v\nwant %+v", cfg, want)
@@ -304,6 +307,7 @@ func TestABadSettingStopsTheProgram(t *testing.T) {
 		"ZHEN_STOP_GRACE":           {"0s", "18"},
 		"ZHEN_MAX_CALLS":            {"0", "-1", "1025"},
 		"ZHEN_MAX_CALLS_PER_PERSON": {"0"},
+		"ZHEN_MAX_LARGE_ANSWERS":    {"0", "-1", "65", "two"},
 	} {
 		for _, v := range bad {
 			refuses(t, key, v)

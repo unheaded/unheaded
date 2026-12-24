@@ -36,6 +36,7 @@ import (
 	"unheaded/cmd/zhen-app/internal/listen"
 	"unheaded/cmd/zhen-app/internal/ops"
 	"unheaded/cmd/zhen-app/internal/outbound"
+	"unheaded/cmd/zhen-app/internal/slots"
 	"unheaded/cmd/zhen-app/internal/web"
 	"unheaded/cmd/zhen-app/internal/well"
 	"unheaded/pkg/cmdline"
@@ -142,6 +143,7 @@ func newRoutes(cfg config, db *well.Store, daemon *agentd.Client, who func(*http
 	if err != nil {
 		return nil, err
 	}
+	large := slots.New(cfg.MaxLargeAnswers)
 	return gate.New(gate.Config{
 		AllowedHosts: cfg.AllowedHosts,
 		Identify:     who,
@@ -168,9 +170,9 @@ func newRoutes(cfg config, db *well.Store, daemon *agentd.Client, who func(*http
 			"POST /api/v1/agent/confirm": ops.Confirm(daemon, log),
 
 			"GET /api/v1/highlight.css": highlight.Stylesheet(),
-			"POST /api/v1/highlight":    highlight.Handler(int64(cfg.MaxBodyBytes)),
+			"POST /api/v1/highlight":    large.Hold(highlight.Handler(int64(cfg.MaxBodyBytes))),
 
-			"GET /api/v1/source": sheets,
+			"GET /api/v1/source": large.Hold(sheets),
 		},
 	})
 }

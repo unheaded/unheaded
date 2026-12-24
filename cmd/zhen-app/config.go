@@ -61,6 +61,10 @@ type config struct {
 	// MaxCalls is how many calls into zhen-agentd may run at once,
 	// MaxCallsPerPerson how many of them for one person.
 	MaxCalls, MaxCallsPerPerson int
+
+	// MaxLargeAnswers is how many sheets and coloured bodies are in memory
+	// at once. The unit's memory ceiling is measured with the default.
+	MaxLargeAnswers int
 }
 
 // wellConfig is the Well as the role app_zhen. No password: no Well, and the
@@ -159,6 +163,8 @@ func loadConfig(socket string, lookup lookupFunc) (config, error) {
 		StopGrace:         e.duration("ZHEN_STOP_GRACE", 18*time.Second),
 		MaxCalls:          e.integer("ZHEN_MAX_CALLS", 16, 1, 1<<10),
 		MaxCallsPerPerson: e.integer("ZHEN_MAX_CALLS_PER_PERSON", 4, 1, 1<<10),
+
+		MaxLargeAnswers: e.integer("ZHEN_MAX_LARGE_ANSWERS", 2, 1, 64),
 	}
 	if c.Well.Password != "" && c.Well.SSLMode != "require" && c.Well.SSLRootCert == "" {
 		e.fail("ZHEN_DB_SSLROOTCERT", "is not given, and ZHEN_DB_SSLMODE "+c.Well.SSLMode+" checks the database server against it: "+

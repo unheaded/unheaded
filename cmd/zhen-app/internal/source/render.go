@@ -23,6 +23,7 @@
 package source
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"html"
@@ -61,6 +62,7 @@ const (
 	noteFailed    = "This sheet could not be rendered. The raw text is shown."
 	noteNotText   = "This sheet's content is not text. There is nothing to show."
 	noteRemoved   = "%d control or text-direction character(s) were removed from the rendered view. The raw view still has them."
+	noteInvisible = "%d invisible character(s), such as zero-width spaces, are in this text."
 	noteTime      = "Rendering ran out of time. The rest of the sheet is shown as plain text."
 	noteNodes     = "This sheet has too many parts to render them all. The rest is shown as plain text."
 	noteDeep      = "Lists or quotes nested past the limit are shown as plain text."
@@ -103,7 +105,7 @@ type Renderer struct {
 	highlight Highlighter
 	lim       limits
 
-	busy sync.Mutex // held while rendering: a sheet can cost a second and 100 MB
+	turn chan struct{} // holds one while rendering: a sheet can cost a second and 100 MB
 
 	mu    sync.Mutex
 	cache []cacheEntry // the last used first
@@ -121,7 +123,7 @@ type cacheEntry struct {
 
 // NewRenderer returns a Renderer. With a nil highlighter all code is plain.
 func NewRenderer(h Highlighter) *Renderer {
-	return &Renderer{highlight: h, lim: limits{doc: maxDoc, html: maxHTML, cache: maxCacheBytes, time: maxTime}}
+	return &Renderer{highlight: h, turn: make(chan struct{}, 1), lim: limits{doc: maxDoc, html: maxHTML, cache: maxCacheBytes, time: maxTime}}
 }
 
 func cacheKeyOf(src string, highlight bool) cacheKey {
@@ -130,7 +132,9 @@ func cacheKeyOf(src string, highlight bool) cacheKey {
 
 // Render renders one sheet. highlight false keeps the highlighter away from
 // the text: the caller says so for a sheet that is not from a trusted source.
-func (r *Renderer) Render(src string, highlight bool) Result {
+// Once ctx is over nobody waits for the sheet: it is not rendered, and the
+// Result is empty.
+func (r *Renderer) Render(ctx context.Context, src string, highlight bool) Result {
 	if len(src) > r.lim.doc {
 		return unrendered(noteLarge)
 	}
@@ -138,8 +142,14 @@ func (r *Renderer) Render(src string, highlight bool) Result {
 	if res := r.cached(key); res != nil {
 		return *res
 	}
-	r.busy.Lock()
-	defer r.busy.Unlock()
+	select {
+	case r.turn <- struct{}{}:
+		defer func() { <-r.turn }()
+	case <-ctx.Done():
+	}
+	if ctx.Err() != nil {
+		return Result{}
+	}
 	if res := r.cached(key); res != nil {
 		return *res
 	}
@@ -209,6 +219,8 @@ func (r *Renderer) render(src string, highlight bool) Result {
 		}
 	}
 	note(w.removed > 0, noteRemoved, w.removed)
+	n := countInvisible(out)
+	note(n > 0, noteInvisible, n)
 	note(cut.Time, noteTime)
 	note(cut.Nodes, noteNodes)
 	note(cut.Depth, noteDeep)
@@ -260,6 +272,21 @@ func hidden(r rune) bool {
 		return true
 	}
 	return false
+}
+
+// countInvisible counts the characters that draw nothing and are not taken
+// out: some scripts need a few. The two joiners and the variation selectors
+// of ordinary emoji are not counted.
+func countInvisible(s string) (n int) {
+	for _, r := range s {
+		switch {
+		case r < 0xad, r == 0x200c, r == 0x200d, r >= 0xfe00 && r <= 0xfe0f:
+		case r == 0x2800, unicode.In(r, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) &&
+			!unicode.Is(unicode.Prepended_Concatenation_Mark, r):
+			n++
+		}
+	}
+	return n
 }
 
 // tags and attrs are all the markup there is. static/source-view.js has the

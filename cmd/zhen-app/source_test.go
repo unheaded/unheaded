@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -76,5 +77,16 @@ func TestTheViewersCodeIsColoured(t *testing.T) {
 		if strings.Contains(got.HTML, `<span class="hl-k">func</span>`) != want {
 			t.Errorf("%s: coloured is not %v: %s", tr, want, got.HTML)
 		}
+	}
+}
+
+// TestTheViewerAsksVorAsTheChatDoes: over https with the deployment's CA, so
+// one that cannot be read stops the program.
+func TestTheViewerAsksVorAsTheChatDoes(t *testing.T) {
+	cfg := mustLoad(t, map[string]string{"VOR_URL": "https://vor.test"})
+	t.Setenv("UNHEADED_TLS_ENABLED", "true")
+	t.Setenv("UNHEADED_TLS_CA_CERT", filepath.Join(t.TempDir(), "none.pem"))
+	if _, err := newSource(cfg); err == nil || !strings.Contains(err.Error(), "VOR_URL") {
+		t.Errorf("the viewer took https with no CA to trust: %v", err)
 	}
 }

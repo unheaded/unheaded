@@ -4,6 +4,7 @@
 package source
 
 import (
+	"context"
 	"fmt"
 	"html"
 	"io"
@@ -13,6 +14,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -169,7 +172,7 @@ func patient() *Renderer {
 // look renders src, and fails the test on anything outside the allow-list.
 func look(t *testing.T, src string) (page, Result) {
 	t.Helper()
-	res := patient().Render(src, true)
+	res := patient().Render(context.Background(), src, true)
 	if res.HTML == nil {
 		t.Fatalf("not rendered: %v", res.Notes)
 	}
@@ -546,15 +549,15 @@ func TestNestingPastTheLimitIsPlainText(t *testing.T) {
 
 func TestOversizeSheetIsNotRendered(t *testing.T) {
 	r := patient()
-	if res := r.Render(strings.Repeat("x", r.lim.doc+1), true); res.HTML != nil || len(res.Notes) != 1 || res.Outline == nil {
+	if res := r.Render(context.Background(), strings.Repeat("x", r.lim.doc+1), true); res.HTML != nil || len(res.Notes) != 1 || res.Outline == nil {
 		t.Errorf("%+v", res)
 	}
-	if res := r.Render(strings.Repeat("x", r.lim.doc), true); res.HTML == nil {
+	if res := r.Render(context.Background(), strings.Repeat("x", r.lim.doc), true); res.HTML == nil {
 		t.Errorf("at the limit: %+v", res.Notes)
 	}
 	// A small sheet that renders large is not sent either.
 	r.lim.html = 100
-	if res := r.Render(strings.Repeat("#\n", 40), true); res.HTML != nil || len(res.Notes) != 1 || len(res.Outline) != 0 {
+	if res := r.Render(context.Background(), strings.Repeat("#\n", 40), true); res.HTML != nil || len(res.Notes) != 1 || len(res.Outline) != 0 {
 		t.Errorf("%+v", res)
 	}
 }
@@ -570,7 +573,7 @@ func TestEmptySheetRendersEmpty(t *testing.T) {
 func TestNoTimeLeftKeepsEveryWord(t *testing.T) {
 	r := patient()
 	r.lim.time = 1
-	res := r.Render("---\nk: v\n---\n# Head\n\npara **bold** word\n\n- item\n\n```\ncode <x>\n```\n", true)
+	res := r.Render(context.Background(), "---\nk: v\n---\n# Head\n\npara **bold** word\n\n- item\n\n```\ncode <x>\n```\n", true)
 	p, bad := audit(*res.HTML)
 	if bad != "" || !slices.Contains(res.Notes, noteTime) {
 		t.Errorf("%s, notes %q", bad, res.Notes)
@@ -625,9 +628,49 @@ func TestHighlighterIsNotBelieved(t *testing.T) {
 		},
 		"a panic": func(string, string) (string, bool) { panic("lexer") },
 	} {
-		res := NewRenderer(h).Render("```sh\nif [ 1 < 2 ]\n```", true)
+		res := NewRenderer(h).Render(context.Background(), "```sh\nif [ 1 < 2 ]\n```", true)
 		if res.HTML == nil || !strings.Contains(*res.HTML, "<pre><code>if [ 1 &lt; 2 ]</code></pre>") {
 			t.Errorf("%s: %v", name, res)
+		}
+	}
+}
+
+// What draws nothing stays, for some scripts and emoji need it, and is
+// counted. Emoji and their joiners are not.
+func TestInvisibleCharactersAreCounted(t *testing.T) {
+	const eight = "\u200b\u2060\u00ad\u115f\u3164\u180e\u2800\U000e0100"
+	p, res := look(t, "a"+eight+"b &#x200b; `c\u200bd`")
+	if !strings.Contains(p.text, "a"+eight+"b") || !slices.Equal(res.Notes, []string{fmt.Sprintf(noteInvisible, 10)}) {
+		t.Errorf("%q, notes %q", p.text, res.Notes)
+	}
+	if _, res := look(t, "\U0001f469\u200d\U0001f4bb \u2764\ufe0f \u0645\u06cc\u200c\u062e \u06dd \u00e9"); len(res.Notes) != 0 {
+		t.Errorf("emoji and Persian: %q", res.Notes)
+	}
+}
+
+// Three limits that no other test holds.
+
+func TestATitleHasNoHiddenCharacters(t *testing.T) {
+	p, res := look(t, `[a](https://x.example "one&#x202e;two")`)
+	if !strings.Contains(p.html, `title="onetwo"`) || !slices.Contains(res.Notes, fmt.Sprintf(noteRemoved, 1)) {
+		t.Errorf("%s, notes %q", p.html, res.Notes)
+	}
+}
+
+func TestALinkPastTheDepthIsItsText(t *testing.T) {
+	const deep = maxInlineDepth + 8
+	p, _ := look(t, strings.Repeat("![", deep)+"[t](https://x.example)"+strings.Repeat("](y)", deep))
+	if strings.Contains(p.html, "md-nolink") || strings.Count(p.html, "md-image") != maxInlineDepth || !strings.Contains(p.text, "t https://x.example") {
+		t.Error(p.html)
+	}
+}
+
+func TestNoColoursPastTheDeadline(t *testing.T) {
+	const span = `<span class="hl-k">x</span>`
+	for left, want := range map[time.Duration]string{time.Minute: span, -time.Second: "x"} {
+		w := &writer{deadline: time.Now().Add(left), highlight: func(string, string) (string, bool) { return span, true }}
+		if got := w.coloured("x", "sh"); got != want || w.late != (left < 0) {
+			t.Errorf("%s left: %q, late %v", left, got, w.late)
 		}
 	}
 }
@@ -635,10 +678,10 @@ func TestHighlighterIsNotBelieved(t *testing.T) {
 func TestNoHighlighterAndNoWishForOne(t *testing.T) {
 	called := false
 	r := NewRenderer(func(_, c string) (string, bool) { called = true; return html.EscapeString(c), true })
-	if r.Render("```sh\nx\n```", false); called {
+	if r.Render(context.Background(), "```sh\nx\n```", false); called {
 		t.Error("the highlighter was reached for a sheet that is not to be coloured")
 	}
-	if res := NewRenderer(nil).Render("```sh\necho\n```", true); res.HTML == nil || !strings.Contains(*res.HTML, "<code>echo</code>") || len(res.Notes) != 0 {
+	if res := NewRenderer(nil).Render(context.Background(), "```sh\necho\n```", true); res.HTML == nil || !strings.Contains(*res.HTML, "<code>echo</code>") || len(res.Notes) != 0 {
 		t.Errorf("%+v", res)
 	}
 }
@@ -650,7 +693,7 @@ func TestCacheKeepsTheHighlightChoiceApart(t *testing.T) {
 	for _, first := range []bool{true, false} {
 		r := patient()
 		for _, colour := range []bool{first, !first, first} {
-			if got := strings.Contains(*r.Render(src, colour).HTML, "hl-k"); got != colour {
+			if got := strings.Contains(*r.Render(context.Background(), src, colour).HTML, "hl-k"); got != colour {
 				t.Errorf("first %v, asked %v, coloured %v", first, colour, got)
 			}
 		}
@@ -660,25 +703,25 @@ func TestCacheKeepsTheHighlightChoiceApart(t *testing.T) {
 func TestCacheHoldsTwentyFourRenderings(t *testing.T) {
 	r := patient()
 	sheet := func(n int) string { return fmt.Sprintf("sheet %d", n) }
-	first := r.Render(sheet(0), true)
-	if again := r.Render(sheet(0), true); again.HTML != first.HTML {
+	first := r.Render(context.Background(), sheet(0), true)
+	if again := r.Render(context.Background(), sheet(0), true); again.HTML != first.HTML {
 		t.Error("rendered twice")
 	}
 	for n := range 24 {
-		r.Render(sheet(n), true)
-		r.Render(sheet(0), true) // used, so not the oldest
+		r.Render(context.Background(), sheet(n), true)
+		r.Render(context.Background(), sheet(0), true) // used, so not the oldest
 	}
-	if r.Render(sheet(0), true).HTML != first.HTML {
+	if r.Render(context.Background(), sheet(0), true).HTML != first.HTML {
 		t.Error("a rendering in use was dropped")
 	}
-	r.Render(sheet(24), true)
+	r.Render(context.Background(), sheet(24), true)
 	if len(r.cache) != 24 || r.cached(cacheKeyOf(sheet(1), true)) != nil || r.cached(cacheKeyOf(sheet(2), true)) == nil {
 		t.Errorf("%d held", len(r.cache))
 	}
 	// And no more than so many bytes.
 	r.lim.cache = 3000
 	for n := range 10 {
-		r.Render(strings.Repeat("y", 900+n), true)
+		r.Render(context.Background(), strings.Repeat("y", 900+n), true)
 	}
 	total := 0
 	for _, e := range r.cache {
@@ -692,25 +735,70 @@ func TestCacheHoldsTwentyFourRenderings(t *testing.T) {
 func TestATimedOutRenderingIsNotCached(t *testing.T) {
 	r := patient()
 	r.lim.time = 1
-	if res := r.Render("a", true); !slices.Contains(res.Notes, noteTime) {
+	if res := r.Render(context.Background(), "a", true); !slices.Contains(res.Notes, noteTime) {
 		t.Fatalf("%+v", res)
 	}
 	r.lim.time = time.Minute
-	if res := r.Render("a", true); len(res.Notes) != 0 {
+	if res := r.Render(context.Background(), "a", true); len(res.Notes) != 0 {
 		t.Errorf("%+v", res)
 	}
 }
 
-func TestRenderingsAtOnce(t *testing.T) {
-	r := patient()
-	done := make(chan Result)
-	for n := range 16 {
-		go func() { done <- r.Render(fmt.Sprintf("# %d", n%4), n%2 == 0) }()
-	}
-	for range 16 {
-		if res := <-done; res.HTML == nil {
-			t.Error("not rendered")
+// TestOneRenderingAtATime: a rendering costs up to 100 MB, so the second
+// request waits.
+func TestOneRenderingAtATime(t *testing.T) {
+	var inside, most atomic.Int32
+	r := NewRenderer(func(_, c string) (string, bool) {
+		if n := inside.Add(1); n > most.Load() {
+			most.Store(n)
 		}
+		time.Sleep(5 * time.Millisecond)
+		inside.Add(-1)
+		return html.EscapeString(c), true
+	})
+	var all sync.WaitGroup
+	for n := range 16 {
+		all.Go(func() {
+			if res := r.Render(context.Background(), fmt.Sprintf("```sh\n%d\n```", n), true); res.HTML == nil {
+				t.Error("not rendered")
+			}
+		})
+	}
+	all.Wait()
+	if n := most.Load(); n != 1 {
+		t.Errorf("%d renderings at once", n)
+	}
+}
+
+// TestASheetNobodyWaitsForIsNotRendered: one whose browser left before its
+// turn, or while it waited for it.
+func TestASheetNobodyWaitsForIsNotRendered(t *testing.T) {
+	calls := 0
+	r := NewRenderer(func(_, c string) (string, bool) { calls++; return html.EscapeString(c), true })
+	const src = "```sh\nx\n```"
+	ctx, leave := context.WithCancel(context.Background())
+	leave()
+	for range 50 { // the turn is free, and select picks either
+		if res := r.Render(ctx, src, true); res.HTML != nil || calls != 0 {
+			t.Fatalf("rendered: %+v, %d calls", res, calls)
+		}
+	}
+	r.turn <- struct{}{} // another sheet has the turn, and keeps it
+	ctx, leave = context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer leave()
+	left := make(chan Result)
+	go func() { left <- r.Render(ctx, src, true) }()
+	select {
+	case res := <-left:
+		if res.HTML != nil || calls != 0 {
+			t.Errorf("rendered: %+v, %d calls", res, calls)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("it still waits for its turn")
+	}
+	<-r.turn
+	if res := r.Render(context.Background(), src, true); res.HTML == nil || calls != 1 {
+		t.Errorf("the turn is lost, or an empty result was kept: %+v", res)
 	}
 }
 
@@ -745,7 +833,7 @@ func TestCostlySheetsAreBoundedAndClean(t *testing.T) {
 		}
 		r := NewRenderer(fakeHighlight)
 		start := time.Now()
-		res := r.Render(src, true)
+		res := r.Render(context.Background(), src, true)
 		if d := time.Since(start); d > slow*2*r.lim.time {
 			t.Errorf("%s took %s", name, d)
 		}
@@ -820,7 +908,7 @@ func FuzzRender(f *testing.F) {
 	f.Fuzz(func(t *testing.T, src string) {
 		r := NewRenderer(fakeHighlight)
 		start := time.Now()
-		res := r.Render(src, true)
+		res := r.Render(context.Background(), src, true)
 		if d := time.Since(start); d > 2*r.lim.time {
 			t.Fatalf("took %s", d)
 		}
