@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Stevie Bellis.
+
+package agentd
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"unheaded/cmd/zhen-app/internal/gate/gatetest"
+)
+
+func client(t *testing.T, h http.HandlerFunc, limit time.Duration) *Client {
+	t.Helper()
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	return New(Config{BaseURL: srv.URL, ConfirmTimeout: limit})
+}
+
+func TestConfirmIsThePersonsCall(t *testing.T) {
+	var got *http.Request
+	var body []byte
+	c := client(t, func(w http.ResponseWriter, r *http.Request) {
+		got = r
+		body, _ = io.ReadAll(r.Body)
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"status":"denied","reason":"another person's"}`)
+	}, time.Minute)
+	reply, err := c.Confirm(t.Context(), gatetest.Operator(), "pend-1")
+	if err != nil || reply.Status != http.StatusForbidden || string(reply.Body) != `{"status":"denied","reason":"another person's"}` {
+		t.Fatalf("%d %s %v", reply.Status, reply.Body, err)
+	}
+	if got.Method != http.MethodPost || got.URL.Path != "/api/v1/agent/confirm" || got.Header.Get("Authorization") != "Bearer test-olga" ||
+		got.Header.Get("Content-Type") != "application/json" || got.Header.Get("X-Api-Key") != "" || string(body) != `{"token":"pend-1"}` {
+		t.Errorf("%s %s %v %s", got.Method, got.URL, got.Header, body)
+	}
+}
+
+type refuses struct{}
+
+func (refuses) Authorize(*http.Request) error { return errors.New("not this one") }
+
+func TestACallWithNobodyBehindItIsNotSent(t *testing.T) {
+	c := client(t, func(http.ResponseWriter, *http.Request) { t.Error("the daemon was called") }, time.Minute)
+	for _, who := range []Caller{nil, refuses{}} {
+		if _, err := c.Confirm(t.Context(), who, "pend-1"); !errors.Is(err, ErrUnreachable) {
+			t.Errorf("%v: %v", who, err)
+		}
+	}
+}
+
+func TestAReplyThatIsNoAnswer(t *testing.T) {
+	for name, h := range map[string]http.HandlerFunc{
+		"a redirect": func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "/elsewhere", http.StatusTemporaryRedirect)
+		},
+		"no JSON":        func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "<html>") },
+		"nothing":        func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) },
+		"no JSON object": func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `["ok"]`) },
+		"two objects":    func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{} {}`) },
+		"over the cap": func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, `{"x":"`+strings.Repeat("a", maxReply)+`"}`)
+		},
+	} {
+		seen := 0
+		c := client(t, func(w http.ResponseWriter, r *http.Request) { seen++; h(w, r) }, time.Minute)
+		if reply, err := c.Confirm(t.Context(), gatetest.Operator(), "t"); !errors.Is(err, ErrBadReply) {
+			t.Errorf("%s: %d %.40s %v", name, reply.Status, reply.Body, err)
+		}
+		if seen != 1 {
+			t.Errorf("%s: %d calls; a redirect is not followed", name, seen)
+		}
+	}
+	// Just under the cap is an answer.
+	c := client(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"x":"`+strings.Repeat("a", maxReply-8)+`"}`)
+	}, time.Minute)
+	if _, err := c.Confirm(t.Context(), gatetest.Operator(), "t"); err != nil {
+		t.Errorf("a reply of the cap's size: %v", err)
+	}
+}
+
+func TestADaemonThatDoesNotAnswer(t *testing.T) {
+	hold := make(chan struct{})
+	c := client(t, func(http.ResponseWriter, *http.Request) { <-hold }, 100*time.Millisecond)
+	t.Cleanup(func() { close(hold) }) // before the server's own Close
+	began := time.Now()
+	if _, err := c.Confirm(t.Context(), gatetest.Operator(), "t"); !errors.Is(err, ErrUnreachable) || time.Since(began) > 10*time.Second {
+		t.Errorf("after %s: %v", time.Since(began), err)
+	}
+	gone := New(Config{BaseURL: "http://127.0.0.1:1", ConfirmTimeout: time.Second})
+	if _, err := gone.Confirm(t.Context(), gatetest.Operator(), "canary-88"); !errors.Is(err, ErrUnreachable) || strings.Contains(err.Error(), "canary") {
+		t.Errorf("nothing listens: %v", err)
+	}
+}
+
+// TestAConfirmedCallIsNotEndedByAClosedTab: the daemon runs what was
+// confirmed inside this request, so ending it would stop a runbook halfway.
+func TestAConfirmedCallIsNotEndedByAClosedTab(t *testing.T) {
+	entered, left := make(chan struct{}), make(chan struct{})
+	c := client(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		close(entered)
+		<-left
+		select {
+		case <-r.Context().Done():
+			t.Error("the daemon's request was cancelled")
+		case <-time.After(200 * time.Millisecond):
+		}
+		_, _ = io.WriteString(w, `{"status":"ok"}`)
+	}, time.Minute)
+	ctx, leave := context.WithCancel(t.Context())
+	go func() { <-entered; leave(); close(left) }()
+	if reply, err := c.Confirm(ctx, gatetest.Operator(), "t"); err != nil || reply.Status != http.StatusOK {
+		t.Errorf("%d, %v", reply.Status, err)
+	}
+}

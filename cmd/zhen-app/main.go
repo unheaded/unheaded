@@ -17,18 +17,24 @@ import (
 	"fmt"
 	"io"
 	stdlog "log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/rs/zerolog"
 
+	"unheaded/cmd/zhen-app/internal/agentd"
+	"unheaded/cmd/zhen-app/internal/front"
 	"unheaded/cmd/zhen-app/internal/gate"
 	"unheaded/cmd/zhen-app/internal/listen"
+	"unheaded/cmd/zhen-app/internal/ops"
 	"unheaded/cmd/zhen-app/internal/web"
 	"unheaded/pkg/cmdline"
+	pqtls "unheaded/pkg/tls"
 )
 
 const (
@@ -50,6 +56,7 @@ const (
 	// the person's token to what a browser sent.
 	maxHeaderBytes = 64 << 10
 	shutdownGrace  = 10 * time.Second
+	dialTimeout    = 5 * time.Second
 	// errorLogBurst is how many of net/http's own complaints are logged a
 	// minute.
 	errorLogBurst = 10
@@ -86,9 +93,8 @@ func parseFlags(args []string, stdout, stderr io.Writer) (string, error) {
 }
 
 // newHandler is the whole app but for what the listener adds: every route
-// that is built, behind the gate. identify is who a request is from; nil, and
-// everyone is a stranger.
-func newHandler(cfg config, identify func(*http.Request) (gate.Person, bool)) (http.Handler, error) {
+// that is built, behind the gate. who says whom a request is from.
+func newHandler(cfg config, who func(*http.Request) (gate.Person, bool), log zerolog.Logger) (http.Handler, error) {
 	chat, err := web.Page(web.ChatPage)
 	if err != nil {
 		return nil, err
@@ -101,9 +107,14 @@ func newHandler(cfg config, identify func(*http.Request) (gate.Person, bool)) (h
 	if err != nil {
 		return nil, err
 	}
+	toDaemon, err := transport(cfg.AgentdURL)
+	if err != nil {
+		return nil, fmt.Errorf("ZHEN_AGENTD_URL: %w", err)
+	}
+	daemon := agentd.New(agentd.Config{BaseURL: cfg.AgentdURL, Transport: toDaemon, ConfirmTimeout: cfg.RunbookTimeout})
 	return gate.New(gate.Config{
 		AllowedHosts: cfg.AllowedHosts,
-		Identify:     identify,
+		Identify:     who,
 		Handlers: map[string]http.Handler{
 			"GET /":            chat,
 			"GET /view/source": source,
@@ -111,8 +122,29 @@ func newHandler(cfg config, identify func(*http.Request) (gate.Person, bool)) (h
 			// Neither the retrieval nor the Well is built yet, and /health
 			// says so.
 			"GET /health": gate.Health(func() gate.HealthState { return gate.HealthState{} }),
+			// A confirmed call may be a live runbook: its limit is that one's.
+			"POST /api/v1/agent/confirm": ops.Confirm(daemon, log),
 		},
 	})
+}
+
+// transport is for calls to one service of this deployment: over https it
+// trusts the deployment CA when there is one (UNHEADED_TLS_ENABLED), and it
+// uses no proxy, whatever the environment names.
+func transport(base string) (*http.Transport, error) {
+	if !strings.HasPrefix(strings.ToLower(base), "https:") {
+		return &http.Transport{
+			DialContext:         (&net.Dialer{Timeout: dialTimeout}).DialContext,
+			MaxIdleConnsPerHost: 4,
+			IdleConnTimeout:     30 * time.Second,
+		}, nil
+	}
+	tr, err := pqtls.TransportFromEnv()
+	if err != nil {
+		return nil, err
+	}
+	tr.Proxy = nil
+	return tr, nil
 }
 
 func newServer(cfg config, h http.Handler, log zerolog.Logger) *http.Server {
@@ -133,7 +165,7 @@ func newServer(cfg config, h http.Handler, log zerolog.Logger) *http.Server {
 }
 
 func run(ctx context.Context, cfg config, log zerolog.Logger) error {
-	h, err := newHandler(cfg, nil)
+	h, err := newHandler(cfg, front.Person, log)
 	if err != nil {
 		return err
 	}

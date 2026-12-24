@@ -23,6 +23,7 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"unheaded/cmd/zhen-app/internal/front"
 	"unheaded/cmd/zhen-app/internal/gate"
 	"unheaded/cmd/zhen-app/internal/gate/gatetest"
 	"unheaded/cmd/zhen-app/internal/listen"
@@ -256,7 +257,7 @@ func TestASlowUploadIsCut(t *testing.T) {
 // builds it (raft/tests/test_zhen_page_policy.py).
 func TestTheChatPageSendsItsPolicyBeforeAndAfterLogin(t *testing.T) {
 	for name, who := range map[string]gate.Person{"before": nil, "after": gatetest.Operator()} {
-		h, err := newHandler(mustLoad(t, nil), func(*http.Request) (gate.Person, bool) { return who, who != nil })
+		h, err := newHandler(mustLoad(t, nil), func(*http.Request) (gate.Person, bool) { return who, who != nil }, zerolog.Nop())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -282,6 +283,95 @@ func TestTheChatPageSendsItsPolicyBeforeAndAfterLogin(t *testing.T) {
 				t.Errorf("%s: Cache-Control %q", target, w.Header().Get("Cache-Control"))
 			}
 		}
+	}
+}
+
+// TestThePersonTheFrontNamesReachesTheDaemon runs the app as run builds it,
+// on a socket, with this process as its peer: not the front, so nobody. The
+// same request marked as the front's goes through to zhen-agentd.
+func TestThePersonTheFrontNamesReachesTheDaemon(t *testing.T) {
+	var bearers []string
+	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		bearers = append(bearers, r.Header.Get("Authorization"))
+		_, _ = io.WriteString(w, `{"status":"ok"}`)
+	}))
+	defer daemon.Close()
+	socket := filepath.Join(rundir(t), "app.sock")
+	_, _, resp := start(t, socket, "ZHEN_AGENTD_URL="+daemon.URL)
+	_ = resp.Body.Close()
+
+	ask := func() *http.Request {
+		r, err := http.NewRequest(http.MethodPost, "http://localhost/api/v1/agent/confirm", strings.NewReader(`{"token":"pend-1"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for k, v := range map[string]string{
+			"Origin": "https://localhost", "Cookie": "zhen_csrf=t", "X-Zhen-CSRF": "t", "Content-Type": "application/json",
+			"X-Unheaded-User": "stevie", "X-Unheaded-Roles": "admin", "X-Unheaded-Act-Token": "act.stevie",
+		} {
+			r.Header.Set(k, v)
+		}
+		return r
+	}
+	resp, err := client(socket).Do(ask())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized || len(bearers) != 0 {
+		t.Errorf("a peer that is not the front: %d, the daemon heard %q", resp.StatusCode, bearers)
+	}
+
+	h, err := newHandler(mustLoad(t, map[string]string{"ZHEN_AGENTD_URL": daemon.URL}), front.Person, zerolog.Nop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := ask()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r.WithContext(listen.NewContext(r.Context(), listen.Request{Scheme: "https", Client: "203.0.113.7", Front: true})))
+	if w.Code != http.StatusOK || len(bearers) != 1 || bearers[0] != "Bearer act.stevie" {
+		t.Errorf("the front: %d %s, the daemon heard %q", w.Code, w.Body, bearers)
+	}
+}
+
+// TestCallsOutUseNoProxy: a person's token goes to the daemon and to no
+// proxy the environment names; TLS on with a CA that cannot be read is an
+// error before the socket is bound.
+func TestCallsOutUseNoProxy(t *testing.T) {
+	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:9")
+	for _, url := range []string{"http://127.0.0.1:1", "https://agentd.test"} {
+		tr, err := transport(url)
+		if err != nil || tr.Proxy != nil {
+			t.Errorf("%s: a proxy is used (%v)", url, err)
+		}
+	}
+	t.Setenv("UNHEADED_TLS_ENABLED", "true")
+	t.Setenv("UNHEADED_TLS_CA_CERT", filepath.Join(t.TempDir(), "none.pem"))
+	if _, err := transport("https://agentd.test"); err == nil {
+		t.Error("https with no CA to trust was taken")
+	}
+	if _, err := transport("http://127.0.0.1:1"); err != nil {
+		t.Errorf("plain http on this host needs no CA: %v", err)
+	}
+}
+
+// TestTheAppHasNoLogin: the front does it (contract, outcome F). The app
+// builds no login front, keeps no session and holds no service key.
+func TestTheAppHasNoLogin(t *testing.T) {
+	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		for _, bad := range []string{`"unheaded/pkg/bff"`, `"unheaded/pkg/auth"`, "AUTH_", "X-API-Key", "__Host-"} {
+			if strings.Contains(string(b), bad) {
+				t.Errorf("%s holds %s", path, bad)
+			}
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 
