@@ -443,11 +443,141 @@ func TestARunningAppIsNotDisplaced(t *testing.T) {
 	mustBind(t, path)
 	before := inode(t, path)
 	_, err := Bind(path)
-	if err == nil || !strings.Contains(err.Error(), "already has a listener") {
+	if err == nil || !strings.Contains(err.Error(), "locked by another copy") {
 		t.Errorf("a second bind: %v", err)
 	}
 	if after := inode(t, path); after != before {
 		t.Error("the running app's socket was replaced")
+	}
+}
+
+// The Python app takes no lock: what it listens on is found by asking.
+func TestAListenerWithoutTheLockIsNotDisplaced(t *testing.T) {
+	path := filepath.Join(rundir(t), "app.sock")
+	other, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = other.Close() }()
+	before := inode(t, path)
+	if _, err := Bind(path); err == nil || !strings.Contains(err.Error(), "already has a listener") {
+		t.Errorf("a bind over it: %v", err)
+	}
+	if after := inode(t, path); after != before {
+		t.Error("its socket was replaced")
+	}
+	// The refusal let go of the lock.
+	_ = other.Close()
+	mustBind(t, path)
+}
+
+// A listener whose queue is full answers neither yes nor "connection
+// refused". Only the second makes a socket dead.
+func TestASocketThatCannotBeAskedIsLeftAlone(t *testing.T) {
+	path := filepath.Join(rundir(t), "app.sock")
+	fd, err := syscall.Socket(syscall.AF_UNIX, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = syscall.Close(fd) }()
+	if err := errors.Join(syscall.Bind(fd, &syscall.SockaddrUnix{Name: path}), syscall.Listen(fd, 0)); err != nil {
+		t.Fatal(err)
+	}
+	for full := false; !full; {
+		c, err := net.DialTimeout("unix", path, 100*time.Millisecond)
+		if err == nil {
+			defer func() { _ = c.Close() }()
+		}
+		full = err != nil
+	}
+	before := inode(t, path)
+	if _, err := Bind(path); err == nil || !strings.Contains(err.Error(), "cannot be probed") {
+		t.Errorf("a bind over it: %v", err)
+	}
+	if !exists(path) || inode(t, path) != before {
+		t.Error("the busy listener's socket was removed")
+	}
+}
+
+func TestOfManyCopiesStartedAtOnceOneBinds(t *testing.T) {
+	d := rundir(t)
+	path := filepath.Join(d, "app.sock")
+	for round := range 50 {
+		dead(t, path)
+		const copies = 4
+		got, gate := make(chan *Listener, copies), make(chan struct{})
+		for range copies {
+			go func() {
+				<-gate
+				ln, _ := Bind(path)
+				got <- ln
+			}()
+		}
+		close(gate)
+		var bound []*Listener
+		for range copies {
+			if ln := <-got; ln != nil {
+				bound = append(bound, ln)
+			}
+		}
+		if len(bound) != 1 {
+			t.Errorf("round %d: %d copies bound", round, len(bound))
+		} else if c, err := net.Dial("unix", path); err != nil {
+			t.Errorf("round %d: the one that bound cannot be reached: %v", round, err)
+		} else {
+			_ = c.Close()
+		}
+		for _, ln := range bound {
+			_ = ln.Close()
+		}
+		_ = os.Remove(path)
+	}
+}
+
+func TestTheLockFileIsThisAccountsAlone(t *testing.T) {
+	d := rundir(t)
+	if err := syscall.Chmod(d, 0o2750); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(d, "app.sock")
+	mustBind(t, path)
+	if got := mode(t, path+lockSuffix); got != 0o600 {
+		t.Errorf("mode %04o, want 0600", got)
+	}
+	// A link in its place is not followed.
+	d = rundir(t)
+	path = filepath.Join(d, "app.sock")
+	if err := os.Symlink(filepath.Join(d, "elsewhere"), path+lockSuffix); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Bind(path); err == nil || exists(filepath.Join(d, "elsewhere")) {
+		t.Errorf("a lock through a symlink: %v", err)
+	}
+}
+
+// aclDefault is a default ACL that gives the group nothing: a socket made in
+// the directory is then 0600, and the front could not open it.
+var aclDefault = []byte{
+	2, 0, 0, 0, // version
+	0x01, 0, 7, 0, 0xff, 0xff, 0xff, 0xff, // the owner
+	0x04, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, // the group
+	0x20, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, // others
+}
+
+func TestASocketWithAnotherModeIsNotServed(t *testing.T) {
+	d := rundir(t)
+	if err := syscall.Chmod(d, 0o2750); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Setxattr(d, "system.posix_acl_default", aclDefault, 0); err != nil {
+		t.Skipf("this filesystem takes no ACL: %v", err)
+	}
+	path := filepath.Join(d, "app.sock")
+	if _, err := Bind(path); err == nil || !strings.Contains(err.Error(), "mode is 0600, expected 0660") {
+		t.Errorf("a socket the front cannot open: %v", err)
+	}
+	if exists(path) {
+		t.Error("the socket was left behind")
 	}
 }
 
@@ -460,6 +590,30 @@ func TestAStoppedAppTakesItsSocketWithIt(t *testing.T) {
 	}
 	if exists(path) {
 		t.Error("the socket is still there")
+	}
+	mustBind(t, path) // and the next copy may start
+}
+
+func TestAStoppingAppLeavesAnothersSocket(t *testing.T) {
+	d := rundir(t)
+	path := filepath.Join(d, "app.sock")
+	ln := mustBind(t, path)
+	if err := os.Rename(path, filepath.Join(d, "moved")); err != nil {
+		t.Fatal(err)
+	}
+	other, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = other.Close() }()
+	if err := ln.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(path) {
+		t.Error("another's socket was removed")
+	}
+	if err := ln.Close(); !errors.Is(err, net.ErrClosed) {
+		t.Errorf("a second Close: %v", err)
 	}
 }
 
@@ -617,7 +771,10 @@ func TestAPeerThatIsNotTheFrontIsMarkedSoOnTheSocket(t *testing.T) {
 	// This test's own process is the app's account: it can open the socket
 	// and is not the front. Nothing it sends changes that.
 	path := served(t)
-	for _, h := range [][]string{nil, {"X-Unheaded-User: root", "X-Unheaded-Front: true", "Front: true"}} {
+	for _, h := range [][]string{nil, {
+		"X-Unheaded-User: root", "X-Unheaded-Roles: admin", "X-Unheaded-Amr: pwd,hwk", "X-Unheaded-Act-Token: a.b.c",
+		ClientAddrHeader + ": 203.0.113.7", "X-Unheaded-Front: true", "Front: true",
+	}} {
 		if who(t, path, h...).Front {
 			t.Errorf("%v: believed as the front", h)
 		}
