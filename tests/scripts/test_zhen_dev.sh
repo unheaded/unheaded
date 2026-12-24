@@ -64,7 +64,13 @@ hasnt 'setpriv .*bin/zhen-app'
 # ── with the daemon, and what is up said ─────────────────────────────────
 printf '%s\n' http://127.0.0.1:8081/health http://127.0.0.1:20110/api/health >"$tmp/up"
 plan -gated
-has "^start zhen-agentd: $PWD/bin/release/zhen-agentd -host 127\.0\.0\.1 -port 20111 -project-root $PWD -no-auth\$"
+has "^start zhen-agentd: $PWD/bin/release/zhen-agentd -host 127\.0\.0\.1 -port 20111 -rate-limit [0-9]+ -rate-burst [0-9]+ -project-root $PWD -no-auth\$"
+# As its unit has them: the app alone sends more than the daemon's own default.
+for flag in -rate-limit -rate-burst; do
+	in_unit="$(sed -n "s/^ *$flag \([0-9]*\) .*/\1/p" deploy/systemd/zhen-agentd.service)"
+	[ -n "$in_unit" ] || fail "zhen-agentd.service has no $flag"
+	has "^start zhen-agentd: .* $flag $in_unit "
+done
 has '^llama-server: up'
 has '^vor: up'
 [ "$(printf '%s\n' "$out" | grep -E '^start ' | cut -d' ' -f2 | tr '\n' ' ')" = 'zhen-agentd: zhen-app: zhen-ui-front: ' ] || fail "order: $out"
