@@ -29,6 +29,7 @@ type fakeDB struct {
 	answers []answer
 	pings   int
 	pingErr error
+	hung    bool // every call waits for its context
 }
 
 type call struct {
@@ -70,6 +71,29 @@ func (f *fakeDB) pinged() int {
 	return f.pings
 }
 
+func (f *fakeDB) hang() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.hung = true
+}
+
+// wait returns at once, or when a hung server's caller gives up. A caller
+// with no deadline waits 20 s, longer than any test allows.
+func (f *fakeDB) wait(ctx context.Context) error {
+	f.mu.Lock()
+	hung := f.hung
+	f.mu.Unlock()
+	if !hung {
+		return nil
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(20 * time.Second):
+		return nil
+	}
+}
+
 func (f *fakeDB) take(sql string, args []driver.NamedValue) (answer, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -94,35 +118,46 @@ type fakeConn struct{ f *fakeDB }
 func (c fakeConn) Prepare(string) (driver.Stmt, error) { return nil, errors.New("not prepared") }
 func (c fakeConn) Close() error                        { return nil }
 func (c fakeConn) Begin() (driver.Tx, error)           { return nil, errors.New("no transaction") }
-func (c fakeConn) Ping(context.Context) error {
+func (c fakeConn) Ping(ctx context.Context) error {
+	if err := c.f.wait(ctx); err != nil {
+		return err
+	}
 	c.f.mu.Lock()
 	defer c.f.mu.Unlock()
 	c.f.pings++
 	return c.f.pingErr
 }
 
-func (c fakeConn) QueryContext(_ context.Context, sql string, args []driver.NamedValue) (driver.Rows, error) {
+func (c fakeConn) QueryContext(ctx context.Context, sql string, args []driver.NamedValue) (driver.Rows, error) {
 	a, err := c.f.take(sql, args)
+	if err == nil {
+		err = c.f.wait(ctx)
+	}
 	if err != nil {
 		return nil, err
 	}
-	return &fakeRows{rows: a.rows}, nil
+	r := &fakeRows{rows: a.rows}
+	if len(a.rows) > 0 {
+		r.columns = make([]string, len(a.rows[0]))
+	}
+	return r, nil
 }
 
-func (c fakeConn) ExecContext(_ context.Context, sql string, args []driver.NamedValue) (driver.Result, error) {
+func (c fakeConn) ExecContext(ctx context.Context, sql string, args []driver.NamedValue) (driver.Result, error) {
 	_, err := c.f.take(sql, args)
+	if err == nil {
+		err = c.f.wait(ctx)
+	}
 	return driver.RowsAffected(1), err
 }
 
-type fakeRows struct{ rows [][]driver.Value }
-
-func (r *fakeRows) Columns() []string {
-	if len(r.rows) == 0 {
-		return nil
-	}
-	return make([]string, len(r.rows[0]))
+type fakeRows struct {
+	rows    [][]driver.Value
+	columns []string
 }
-func (r *fakeRows) Close() error { return nil }
+
+func (r *fakeRows) Columns() []string { return r.columns }
+func (r *fakeRows) Close() error      { return nil }
 func (r *fakeRows) Next(dest []driver.Value) error {
 	if len(r.rows) == 0 {
 		return io.EOF

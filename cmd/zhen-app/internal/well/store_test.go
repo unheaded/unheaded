@@ -7,10 +7,13 @@ import (
 	"context"
 	"database/sql/driver"
 	"errors"
+	"net"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rs/zerolog"
 
 	"unheaded/pkg/database"
 	"unheaded/pkg/zhenmemory"
@@ -26,9 +29,9 @@ func TestTwoPoolsOneRoleOneConnectionEach(t *testing.T) {
 		t.Fatal("not connected")
 	}
 	want := database.Config{Host: "well.test", Port: "6432", User: "app_zhen", Password: "canary-7731", DBName: "unheaded_zhen",
-		SSLMode: "verify-full", SSLRootCert: "/etc/well/ca.crt"}
+		SSLMode: "verify-full", SSLRootCert: "/etc/well/ca.crt", IOTimeout: 3 * time.Second} // the statements' 2 s and one more
 	board := want
-	board.DBName = "unheaded_app"
+	board.DBName, board.ReadOnly = "unheaded_app", true
 	if !reflect.DeepEqual(b.dialled, []database.Config{want, board}) {
 		t.Errorf("dialled %+v", b.dialled)
 	}
@@ -115,6 +118,155 @@ func TestAWellThatIsDownAtStartIsFoundLater(t *testing.T) {
 	}
 	if got := strings.Count(b.log.String(), "\n"); got != 2 {
 		t.Errorf("one line when it goes and one when it comes, got %d:\n%s", got, b.log)
+	}
+}
+
+// ── a server that does not answer ───────────────────────────────────────
+
+// inTime runs f and fails when it takes longer than most.
+func inTime(t *testing.T, what string, most time.Duration, f func()) {
+	t.Helper()
+	done := make(chan struct{})
+	start := time.Now()
+	go func() { defer close(done); f() }()
+	select {
+	case <-done:
+	case <-time.After(most):
+		t.Fatalf("%s: still waiting after %s", what, time.Since(start))
+	}
+}
+
+// TestASilentServerCostsOneTimeout, through the real dial: a server that
+// accepts and says nothing.
+func TestASilentServerCostsOneTimeout(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	cfg := testConfig()
+	cfg.Host, cfg.Port, cfg.Timeout = "127.0.0.1", ln.Addr().(*net.TCPAddr).Port, 200*time.Millisecond
+	st, err := Open(cfg, zerolog.Nop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inTime(t, "the first question", cfg.Timeout+ioSlack+2*time.Second, func() {
+		if st.SideNote(t.Context(), "x") != nil {
+			t.Error("a note from nowhere")
+		}
+	})
+	inTime(t, "the next ones", 500*time.Millisecond, func() {
+		for range 5 {
+			st.SideNote(t.Context(), "x")
+			st.Save(t.Context(), Turn{Role: "user", Content: "x"})
+			if st.Connected() {
+				t.Error("connected to a silent server")
+			}
+		}
+	})
+	inTime(t, "Close", 500*time.Millisecond, func() { _ = st.Close() })
+}
+
+// TestAHungServerCostsOneTimeout: a statement, a write and a ping each end by
+// themselves, the Well is gone at once and is not asked again for ten seconds.
+func TestAHungServerCostsOneTimeout(t *testing.T) {
+	for what, ask := range map[string]func(*bench){
+		"query": func(b *bench) { b.SideNote(t.Context(), "x") },
+		"exec":  func(b *bench) { b.Save(t.Context(), Turn{Role: "user", Content: "x"}) },
+		"ping":  func(b *bench) { b.clock = b.clock.Add(pingEvery); b.Connected() },
+	} {
+		cfg := testConfig()
+		cfg.Timeout = 100 * time.Millisecond
+		b := newBench(t, cfg)
+		if !b.Connected() {
+			t.Fatal("not connected")
+		}
+		b.zhen.hang()
+		pings := b.zhen.pinged()
+		inTime(t, what, 5*time.Second, func() { ask(b) })
+		inTime(t, "after a hung "+what, 50*time.Millisecond, func() {
+			if b.Connected() || b.SideNote(t.Context(), "x") != nil || b.zhen.pinged() != pings {
+				t.Errorf("%s: a hung Well is asked again", what)
+			}
+		})
+	}
+}
+
+// TestATurnOutwaitsASlowRead: a read that holds the one connection does not
+// cost another person their turn, and a read that waits in vain is no news of
+// the Well.
+func TestATurnOutwaitsASlowRead(t *testing.T) {
+	cfg := testConfig()
+	cfg.Timeout = 300 * time.Millisecond
+	b := newBench(t, cfg)
+	db := b.Store.zhen.ready()
+	held, err := db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.zhen.calls = nil
+	saved := make(chan struct{})
+	go func() { defer close(saved); b.Save(t.Context(), Turn{Role: "user", Content: "x"}) }()
+	inTime(t, "a read that waits", 5*time.Second, func() {
+		if _, err := b.runs(t.Context(), 1); !errors.Is(err, errAway) {
+			t.Errorf("a read with no connection: %v", err)
+		}
+	})
+	if !b.Connected() {
+		t.Error("a busy Well is taken for a lost one")
+	}
+	time.Sleep(cfg.Timeout / 2) // past the read's time, inside the turn's
+	_ = held.Close()
+	inTime(t, "the turn", 5*time.Second, func() { <-saved })
+	if n := len(b.zhen.asked()); n != 1 {
+		t.Errorf("%d turns saved", n)
+	}
+}
+
+func TestABrowserThatLeftIsNoNewsOfTheWell(t *testing.T) {
+	b := up(t)
+	pings := b.zhen.pinged()
+	b.zhen.hang()
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := b.runs(ctx, 1); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("%v", err)
+	}
+	if !b.Connected() || b.zhen.pinged() != pings {
+		t.Error("the Well is doubted")
+	}
+}
+
+// TestAStaleConnectionIsReplacedUnseen: the server restarted while the
+// connection was idle.
+func TestAStaleConnectionIsReplacedUnseen(t *testing.T) {
+	b := up(t)
+	b.zhen.fails(driver.ErrBadConn).queue(memoryRow())
+	if b.SideNote(t.Context(), "x") == nil || len(b.zhen.asked()) != 2 {
+		t.Error("a stale connection cost a question")
+	}
+	b.zhen.fails(driver.ErrBadConn)
+	b.Save(t.Context(), Turn{Role: "user", Content: "x"})
+	if len(b.zhen.asked()) != 4 {
+		t.Error("a stale connection cost a turn")
+	}
+}
+
+func TestAWrongPasswordIsNoWell(t *testing.T) {
+	for _, code := range []string{"28P01", "3D000"} {
+		b := up(t)
+		b.zhen.fails(refusal(code))
+		if _, err := b.runs(t.Context(), 1); !errors.Is(err, errAway) {
+			t.Errorf("%s: %v", code, err)
+		}
+	}
+}
+
+func TestARowThatDoesNotFitIsNotQuoted(t *testing.T) {
+	b := up(t)
+	b.zhen.queue([]driver.Value{"canary-9914", "x", "x", "x", "x", "x", when, when, "x"})
+	if _, err := b.runs(t.Context(), 1); !errors.Is(err, errRefused) || !strings.Contains(b.log.String(), "columns") || strings.Contains(b.log.String(), "canary") {
+		t.Errorf("%v, log %s", err, b.log)
 	}
 }
 

@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const testBody = 1 << 10
+const testBody, testSaved = 1 << 10, 200
 
 // routes are this package's handlers under their routes.
 func routes(s *Store) map[string]http.Handler {
@@ -25,7 +25,7 @@ func routes(s *Store) map[string]http.Handler {
 		"GET /api/v1/audit/recent":         http.HandlerFunc(s.RecentActions),
 		"GET /api/v1/runbooks/recent":      http.HandlerFunc(s.RecentRuns),
 		"GET /api/v1/kanban/summary":       http.HandlerFunc(s.BoardSummary),
-		"POST /api/v1/remember":            s.Remember(testBody),
+		"POST /api/v1/remember":            s.Remember(testBody, testSaved),
 		"POST /api/v1/forget":              s.Forget(testBody),
 	}
 }
@@ -278,6 +278,35 @@ func TestRemember(t *testing.T) {
 	}
 	if got := squash(calls[0].sql); got != "INSERT INTO zhen_memories (question, answer, source, model) VALUES ($1, $2, 'user', $3) RETURNING id" {
 		t.Errorf("statement %s", got)
+	}
+}
+
+// TestRememberIsRedacted: a memory has no end date and is shown to everyone.
+func TestRememberIsRedacted(t *testing.T) {
+	b := up(t)
+	b.zhen.queue([]driver.Value{int64(1)})
+	ask(t, b.Store, "POST /api/v1/remember", `{"question":"who is `+mail+`?","answer":"password=hun\u0000ter2222","model":"m`+strings.Repeat("m", 40)+` `+mail+`\u0000"}`)
+	want := []any{"who is " + redactedMail + "?", "password=[REDACTED:assignment]", "m" + strings.Repeat("m", 40) + " " + redactedMail[:8]}
+	if calls := b.zhen.asked(); len(calls) != 1 || !reflect.DeepEqual(calls[0].args, want) {
+		t.Errorf("asked %q", calls)
+	}
+}
+
+// TestRememberHasASize: one memory too large for a tsvector turns every side
+// note off, and zhen-agentd's recall with it.
+func TestRememberHasASize(t *testing.T) {
+	b := up(t)
+	b.zhen.queue([]driver.Value{int64(1)})
+	fits := `{"question":"é","answer":"` + strings.Repeat("a", testSaved-2) + `"}`
+	if status, got := ask(t, b.Store, "POST /api/v1/remember", fits); status != 200 {
+		t.Errorf("%d bytes: %d %s", testSaved, status, got)
+	}
+	status, got := ask(t, b.Store, "POST /api/v1/remember", strings.Replace(fits, "é", "éa", 1))
+	if want := `{"error":"This question and answer are too long to remember: 201 bytes, and at most 200 are kept."}`; status != 413 || got != want {
+		t.Errorf("%d %s", status, got)
+	}
+	if n := len(b.zhen.asked()); n != 1 {
+		t.Errorf("%d statements", n)
 	}
 }
 

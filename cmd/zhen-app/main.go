@@ -134,7 +134,7 @@ func newHandler(cfg config, db *well.Store, who func(*http.Request) (gate.Person
 			"GET /api/v1/audit/recent":         http.HandlerFunc(db.RecentActions),
 			"GET /api/v1/runbooks/recent":      http.HandlerFunc(db.RecentRuns),
 			"GET /api/v1/kanban/summary":       http.HandlerFunc(db.BoardSummary),
-			"POST /api/v1/remember":            db.Remember(cfg.MaxBodyBytes),
+			"POST /api/v1/remember":            db.Remember(cfg.MaxBodyBytes, cfg.MaxSavedBytes),
 			"POST /api/v1/forget":              db.Forget(cfg.MaxBodyBytes),
 
 			// A confirmed call may be a live runbook: its limit is that one's.
@@ -202,11 +202,13 @@ func run(ctx context.Context, cfg config, log zerolog.Logger) error {
 	srv := newServer(cfg, h, log)
 	log.Info().Str("version", spec.VersionString()).Str("socket", cfg.Socket).Strs("allowed_hosts", cfg.AllowedHosts).
 		Str("vor", origin(cfg.VorURL)).Str("inference", origin(cfg.InferenceURL)).Str("agentd", origin(cfg.AgentdURL)).
-		Str("well", cfg.Well.Host).Bool("well_password_set", cfg.Well.Password != "").Bool("well_connected", db.Connected()).
+		Str("well", cfg.Well.Host).Bool("well_password_set", cfg.Well.Password != "").
 		Str("project_root", cfg.ProjectRoot).Int("trust_level", cfg.TrustLevel).
 		Msg("serving on the Unix socket; TLS, the TCP port and the login are zhen-ui-front's")
 	failed := make(chan error, 1)
 	go func() { failed <- ln.Serve(srv) }()
+	// The first contact with the Well, for the log: nobody waits for it.
+	go db.Connected()
 	select {
 	case err := <-failed:
 		return err

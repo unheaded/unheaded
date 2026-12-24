@@ -22,6 +22,9 @@ import (
 const (
 	maxTimeout = 24 * time.Hour
 	maxCap     = 64 << 20
+	// maxSaved keeps one saved text inside a tsvector (under 1 MiB), whose
+	// words can take more room than the text did.
+	maxSaved = 256 << 10
 )
 
 // config is every setting of the app, read once at start. The names are
@@ -112,7 +115,7 @@ func loadConfig(socket string, lookup lookupFunc) (config, error) {
 			Password:    e.secret("ZHEN_DB_PASSWORD"),
 			Name:        e.str("ZHEN_DB_NAME", "unheaded_zhen"),
 			BoardName:   e.str("ZHEN_BOARD_DB_NAME", "unheaded_app"),
-			SSLMode:     e.oneOf("ZHEN_DB_SSLMODE", "require", "verify-ca", "verify-full"),
+			SSLMode:     e.oneOf("ZHEN_DB_SSLMODE", "verify-full", "verify-ca", "require"),
 			SSLRootCert: e.str("ZHEN_DB_SSLROOTCERT", ""),
 			Timeout:     e.duration("ZHEN_DB_TIMEOUT", 5*time.Second),
 		},
@@ -136,7 +139,11 @@ func loadConfig(socket string, lookup lookupFunc) (config, error) {
 		MaxQuestionBytes: e.integer("ZHEN_MAX_QUESTION_BYTES", 8<<10, 1, maxCap),
 		MaxFileBytes:     e.integer("ZHEN_MAX_FILE_BYTES", 24<<10, 1, maxCap),
 		MaxAskBytes:      e.integer("ZHEN_MAX_ASK_BYTES", 60<<10, 1, maxCap),
-		MaxSavedBytes:    e.integer("ZHEN_MAX_SAVED_BYTES", 32<<10, 1, maxCap),
+		MaxSavedBytes:    e.integer("ZHEN_MAX_SAVED_BYTES", 32<<10, 1, maxSaved),
+	}
+	if c.Well.Password != "" && c.Well.SSLMode != "require" && c.Well.SSLRootCert == "" {
+		e.fail("ZHEN_DB_SSLROOTCERT", "is not set, and ZHEN_DB_SSLMODE="+c.Well.SSLMode+" checks the database server against it: "+
+			"name the CA's file, or set ZHEN_DB_SSLMODE=require to connect to whatever server answers")
 	}
 	for h := range strings.SplitSeq(e.str("ZHEN_ALLOWED_HOSTS", ""), ",") {
 		if h = strings.ToLower(strings.TrimSpace(h)); h == "" {

@@ -14,10 +14,13 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"errors"
+	"net"
 	"net/http"
 	"os"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -27,6 +30,15 @@ import (
 
 func live(t *testing.T) *Store {
 	t.Helper()
+	st := open(t, livePort(t), 5*time.Second)
+	if !st.Connected() || st.board.ready() == nil {
+		t.Fatal("no connection to the throwaway server")
+	}
+	return st
+}
+
+func livePort(t *testing.T) int {
+	t.Helper()
 	port, err := strconv.Atoi(os.Getenv("WELL_TEST_ZHEN_APP_PORT"))
 	if err != nil {
 		t.Skip("WELL_TEST_ZHEN_APP_PORT not set (run scripts/well/test-zhen-app.sh)")
@@ -34,16 +46,18 @@ func live(t *testing.T) *Store {
 	if port == 5432 {
 		t.Fatal("5432 is the live Well's port")
 	}
+	return port
+}
+
+func open(t *testing.T, port int, timeout time.Duration) *Store {
+	t.Helper()
 	st, err := Open(Config{Host: "127.0.0.1", Port: port, User: "app_zhen", Password: os.Getenv("WELL_TEST_ZHEN_APP_PASSWORD"),
 		Name: "unheaded_zhen", BoardName: "unheaded_app", SSLMode: "verify-full", SSLRootCert: os.Getenv("WELL_TEST_ZHEN_APP_CA"),
-		Timeout: 5 * time.Second}, zerolog.New(zerolog.NewTestWriter(t)))
+		Timeout: timeout}, zerolog.New(zerolog.NewTestWriter(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if !st.Connected() || st.board.ready() == nil {
-		t.Fatal("no connection to the throwaway server")
-	}
 	return st
 }
 
@@ -76,9 +90,12 @@ func TestWell_OneTLSConnectionEach(t *testing.T) {
 		for db.Stats().WaitCount == 0 && ctx.Err() == nil {
 			time.Sleep(5 * time.Millisecond)
 		}
+		// Those an earlier test closed may still be going.
 		var open int
-		if err := held.QueryRowContext(ctx, `SELECT count(*) FROM pg_stat_activity WHERE usename = current_user AND datname = current_database()`).Scan(&open); err != nil {
-			t.Fatal(err)
+		for deadline := time.Now().Add(10 * time.Second); open != 1 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			if err := held.QueryRowContext(ctx, `SELECT count(*) FROM pg_stat_activity WHERE usename = current_user AND datname = current_database()`).Scan(&open); err != nil {
+				t.Fatal(err)
+			}
 		}
 		if open != 1 {
 			t.Errorf("%s: %d connections with a second statement waiting, want 1", name, open)
@@ -201,7 +218,7 @@ func TestWell_RecallFallsBackToAnyWord(t *testing.T) {
 func TestWell_EveryStatementRuns(t *testing.T) {
 	st, ctx := live(t), t.Context()
 	st.Save(ctx, Turn{Role: "user", Content: "one row at least"})
-	if err := st.zhen.exec(ctx, "two actions", `
+	if err := st.zhen.exec(ctx, "two actions", time.Second, `
 		INSERT INTO zhen_actions (session_id, action_type, status, intent, parameters, triggered_by)
 		VALUES ('qa', 'runbook.execute', 'completed', 'health sweep', '{"name": "sweep"}', 'zhen'), ('qa', 'file.read', 'planned', 'look', '{}', 'user')`); err != nil {
 		t.Fatal(err)
@@ -240,12 +257,161 @@ func TestWell_EveryStatementRuns(t *testing.T) {
 func TestWell_TheRoleCannotCreateATable(t *testing.T) {
 	st := live(t)
 	for _, p := range []*pool{st.zhen, st.board} {
-		_, err := p.ready().ExecContext(t.Context(), `CREATE TABLE zhen_app_scratch (x int)`)
-		var e *pq.Error
-		if !errors.As(err, &e) || e.Code != "42501" {
+		// In a transaction that may write: the board's are read-only of themselves.
+		tx, err := p.ready().BeginTx(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = tx.ExecContext(t.Context(), `CREATE TABLE zhen_app_scratch (x int)`)
+		_ = tx.Rollback()
+		if !isCode(err, "42501") {
 			t.Errorf("%s: %v, want insufficient_privilege", p.cfg.DBName, err)
 		}
 	}
+}
+
+func isCode(err error, code pq.ErrorCode) bool {
+	var e *pq.Error
+	return errors.As(err, &e) && e.Code == code
+}
+
+// TestWell_TheBoardIsReadOnly: app_zhen may move a card (migration 032), and
+// this program may not.
+func TestWell_TheBoardIsReadOnly(t *testing.T) {
+	st := live(t)
+	const move = `UPDATE kanban_tasks SET progress = progress WHERE id = 'card-1'`
+	if _, err := st.board.ready().ExecContext(t.Context(), move); !isCode(err, "25006") {
+		t.Errorf("%v, want read_only_sql_transaction", err)
+	}
+	if err := st.board.exec(t.Context(), "move a card", time.Second, move); !errors.Is(err, errRefused) {
+		t.Errorf("%v, want errRefused", err)
+	}
+}
+
+// proxy passes bytes to the server until it is frozen. What it carried then
+// stays open and silent for good; thaw lets new connections through.
+type proxy struct {
+	ln     net.Listener
+	mu     sync.Mutex
+	frozen bool
+	pipes  []*atomic.Bool
+}
+
+func newProxy(t *testing.T, server int) *proxy {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	p := &proxy{ln: ln}
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			s, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(server)))
+			if err != nil {
+				_ = c.Close()
+				return
+			}
+			t.Cleanup(func() { _, _ = c.Close(), s.Close() })
+			dead := new(atomic.Bool)
+			p.mu.Lock()
+			dead.Store(p.frozen)
+			p.pipes = append(p.pipes, dead)
+			p.mu.Unlock()
+			pass := func(to, from net.Conn) {
+				b := make([]byte, 32<<10)
+				for {
+					n, err := from.Read(b)
+					if err != nil && !dead.Load() {
+						_ = to.Close()
+					}
+					if err != nil {
+						return
+					}
+					if !dead.Load() {
+						_, _ = to.Write(b[:n])
+					}
+				}
+			}
+			go pass(c, s)
+			go pass(s, c)
+		}
+	}()
+	return p
+}
+
+func (p *proxy) set(frozen bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.frozen = frozen
+	for _, dead := range p.pipes {
+		dead.Store(dead.Load() || frozen)
+	}
+}
+
+// TestWell_AFrozenServerCostsOneTimeout: the server goes silent under open
+// connections and comes back.
+func TestWell_AFrozenServerCostsOneTimeout(t *testing.T) {
+	p := newProxy(t, livePort(t))
+	st := open(t, p.ln.Addr().(*net.TCPAddr).Port, time.Second)
+	var skip atomic.Int64
+	for _, pool := range []*pool{st.zhen, st.board} {
+		pool.now = func() time.Time { return time.Now().Add(time.Duration(skip.Load())) }
+	}
+	routes := []string{"GET /api/v1/conversations", "GET /api/v1/kanban/summary"}
+	for _, target := range routes {
+		if status, body := ask(t, st, target, ""); status != http.StatusOK || strings.Contains(body, "not connected") {
+			t.Fatalf("%s through the proxy: %d %s", target, status, body)
+		}
+	}
+	p.set(true)
+	for _, target := range routes {
+		inTime(t, target+" of a frozen server", time.Second+ioSlack+time.Second, func() {
+			if status, body := ask(t, st, target, ""); status != awayAnswer[target].status || body != awayAnswer[target].body {
+				t.Errorf("%s, frozen: %d %s", target, status, body)
+			}
+		})
+	}
+	inTime(t, "what follows", 200*time.Millisecond, func() {
+		if st.Connected() {
+			t.Error("/health still says connected")
+		}
+		for _, target := range routes {
+			ask(t, st, target, "")
+		}
+		st.Save(t.Context(), Turn{Role: "user", Content: "x"})
+	})
+	p.set(false)
+	skip.Store(int64(pingEvery))
+	inTime(t, "the return", 5*time.Second, func() {
+		if !st.Connected() {
+			t.Error("not connected again")
+		}
+		for _, target := range routes {
+			if status, body := ask(t, st, target, ""); status != http.StatusOK || strings.Contains(body, "not connected") {
+				t.Errorf("%s, back: %d %s", target, status, body)
+			}
+		}
+	})
+}
+
+// TestWell_ASlowStatementIsCancelled, and the server that said so is not lost.
+func TestWell_ASlowStatementIsCancelled(t *testing.T) {
+	st := open(t, livePort(t), time.Second)
+	inTime(t, "a slow statement", 3*time.Second, func() {
+		if err := st.zhen.exec(t.Context(), "sleep", time.Second, `SELECT pg_sleep(20)`); !errors.Is(err, errAway) {
+			t.Errorf("%v", err)
+		}
+	})
+	inTime(t, "after it", time.Second, func() {
+		if !st.Connected() {
+			t.Error("a server that cancelled a statement is taken for a silent one")
+		}
+	})
 }
 
 func TestWell_AnEndedConnectionIsReplaced(t *testing.T) {

@@ -225,7 +225,7 @@ func TestTheDefaults(t *testing.T) {
 		Socket: listen.DefaultSocket,
 		VorURL: "http://localhost:20110", InferenceURL: "http://localhost:8081", AgentdURL: "http://localhost:20111",
 		Well: wellConfig{Host: "localhost", Port: 5432, User: "app_zhen", Name: "unheaded_zhen", BoardName: "unheaded_app",
-			SSLMode: "require", Timeout: 5 * time.Second},
+			SSLMode: "verify-full", Timeout: 5 * time.Second},
 		Model: "qwen2.5-coder-7b-instruct", LocalMaxTokens: 2048, TrustLevel: 2, ServedBy: "local llama-server",
 		VorTimeout: 60 * time.Second, SourceTimeout: 5 * time.Second, AskTimeout: 300 * time.Second,
 		RunbookTimeout: 620 * time.Second, ModelSwitchTimeout: 420 * time.Second, KanbanTimeout: 60 * time.Second,
@@ -296,7 +296,7 @@ func TestABadSettingStopsTheProgram(t *testing.T) {
 		"ZHEN_PROBE_TIMEOUT":    {"0"},
 		"ZHEN_DB_TIMEOUT":       {"0s", "5"},
 		"ZHEN_MAX_BODY_BYTES":   {"0", "-1", "1MiB", "1000000000000"},
-		"ZHEN_MAX_SAVED_BYTES":  {"0"},
+		"ZHEN_MAX_SAVED_BYTES":  {"0", "262145"}, // a tsvector holds under 1 MiB
 	} {
 		for _, v := range bad {
 			refuses(t, key, v)
@@ -305,6 +305,23 @@ func TestABadSettingStopsTheProgram(t *testing.T) {
 	refuses(t, "UNHEADED_TLS_ENABLED", "true", "UNHEADED_TLS_CA_CERT")
 	if cfg := mustLoad(t, map[string]string{"UNHEADED_TLS_ENABLED": "false", "UNHEADED_TLS_CA_CERT": "/x"}); cfg.TLSCACert != "" {
 		t.Error("a CA is used with TLS off")
+	}
+}
+
+// TestTheWellIsVerifiedUnlessToldOtherwise: with a password, a mode that
+// checks the server's certificate needs the CA to check it against.
+func TestTheWellIsVerifiedUnlessToldOtherwise(t *testing.T) {
+	for _, mode := range []string{"", "verify-full", "verify-ca"} {
+		if _, err := load(map[string]string{"ZHEN_DB_PASSWORD": "canary-7731", "ZHEN_DB_SSLMODE": mode}); err == nil ||
+			!strings.Contains(err.Error(), "ZHEN_DB_SSLROOTCERT") || strings.Contains(err.Error(), "canary") {
+			t.Errorf("mode %q and no CA: %v", mode, err)
+		}
+	}
+	if c := mustLoad(t, map[string]string{"ZHEN_DB_PASSWORD": "p", "ZHEN_DB_SSLROOTCERT": "/ca.crt"}); c.Well.SSLMode != "verify-full" {
+		t.Errorf("mode %q", c.Well.SSLMode)
+	}
+	if c := mustLoad(t, map[string]string{"ZHEN_DB_PASSWORD": "p", "ZHEN_DB_SSLMODE": "require"}); c.Well.SSLMode != "require" {
+		t.Errorf("mode %q", c.Well.SSLMode)
 	}
 }
 
