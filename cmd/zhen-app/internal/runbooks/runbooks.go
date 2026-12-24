@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Stevie Bellis.
 
-// Package runbooks lists the runbooks of a project. A name is looked up in
-// the list; it is never made part of a path or of a pattern.
+// Package runbooks lists the runbooks of a project. A runbook has one name, its
+// path under runbooks/, as zhen-agentd and the schedule name it; what the file
+// calls itself is shown and never looked up. A name is looked up in the list;
+// it is never made part of a path or of a pattern.
 package runbooks
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -23,13 +26,14 @@ const maxBytes = 1 << 20
 
 // Runbook is one file of the tree.
 type Runbook struct {
-	// Path is where it is under the tree, without ".yaml".
+	// Path is where it is under the tree, without ".yaml": its name.
 	Path string
 	// Category is the first directory of Path, or "".
 	Category string
-	// Name is the file's, without ".yaml".
-	Name string
 }
+
+// file is the last element of the path.
+func (r Runbook) file() string { return r.Path[strings.LastIndexByte(r.Path, '/')+1:] }
 
 // List is every runbook under dir, in the order of their paths. A link that
 // leads out of the tree is not one, and neither is a dot file. dir "" is no
@@ -61,7 +65,6 @@ func List(dir string) ([]Runbook, error) {
 			return nil
 		}
 		r := Runbook{Path: strings.TrimSuffix(path, ".yaml")}
-		r.Name = r.Path[strings.LastIndexByte(r.Path, '/')+1:]
 		if category, _, ok := strings.Cut(r.Path, "/"); ok {
 			r.Category = category
 		}
@@ -75,13 +78,31 @@ func List(dir string) ([]Runbook, error) {
 	return out, nil
 }
 
-// Find is the first runbook of the list with exactly that name.
-func Find(list []Runbook, name string) (Runbook, bool) {
-	i := slices.IndexFunc(list, func(r Runbook) bool { return r.Name == name })
-	if i < 0 {
-		return Runbook{}, false
+// ErrUnknown: no runbook of the list has the name.
+var ErrUnknown = errors.New("no such runbook")
+
+// Find is the runbook of exactly that name. The last element alone will do, for
+// that is what the page asks for, as long as one file has it: another error
+// than ErrUnknown says which have.
+func Find(list []Runbook, name string) (Runbook, error) {
+	is := Runbook.file
+	if strings.Contains(name, "/") {
+		is = func(r Runbook) string { return r.Path }
 	}
-	return list[i], true
+	var found []Runbook
+	var paths []string
+	for _, r := range list {
+		if is(r) == name {
+			found, paths = append(found, r), append(paths, r.Path)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return Runbook{}, ErrUnknown
+	case 1:
+		return found[0], nil
+	}
+	return Runbook{}, fmt.Errorf("more than one runbook is called %s: %s", name, strings.Join(paths, ", "))
 }
 
 // Read is the text of one runbook of the list. Like List it follows no link
@@ -113,6 +134,14 @@ type Metadata struct {
 	Description string `yaml:"description"`
 	Risk        string `yaml:"risk"`
 	Duration    string `yaml:"estimated_duration"`
+}
+
+// OtherName is what r calls itself, or "" when that is its own name.
+func (m Metadata) OtherName(r Runbook) string {
+	if m.Name == r.Path || m.Name == r.file() {
+		return ""
+	}
+	return m.Name
 }
 
 // Describe reads a runbook's metadata.

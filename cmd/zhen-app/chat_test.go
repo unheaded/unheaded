@@ -112,7 +112,7 @@ func TestAQuestionThroughTheWholeApp(t *testing.T) {
 	if !slices.Contains(s.asked, "GET /target") {
 		t.Errorf("asked %q", s.asked)
 	}
-	if _, got := post(t, env, "/api/v1/query", `{"question":"runbooks"}`); !strings.Contains(got["answer"].(string), "  - reload\n") {
+	if _, got := post(t, env, "/api/v1/query", `{"question":"runbooks"}`); !strings.Contains(got["answer"].(string), "  - wotan/reload\n") {
 		t.Errorf("%v", got["answer"])
 	}
 	if _, got := post(t, env, "/api/v1/query", `{"question":"trust"}`); !strings.Contains(got["answer"].(string), "Level: 3") {

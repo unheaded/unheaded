@@ -148,6 +148,8 @@ if unit_active zhen-agentd.service || port_bound 20111; then
 	left zhen-agentd "$agentd" zhen-agentd.service
 elif [ "$gated" = 1 ]; then
 	need "$agentd" "Build it: make binaries"
+	# The limits are the unit's: with the defaults of the program (5 and 10) the
+	# app alone (ZHEN_CALLS_PER_SECOND) would be refused.
 	# It runs with the auth this environment has (wiki/Service-Auth.md) and
 	# without any only on loopback, where nobody is logged in.
 	auth=()
@@ -160,7 +162,7 @@ elif [ "$gated" = 1 ]; then
 	else
 		auth=(-no-auth)
 	fi
-	start zhen-agentd "$agentd" -host 127.0.0.1 -port 20111 -project-root "$REPO" "${auth[@]}"
+	start zhen-agentd "$agentd" -host 127.0.0.1 -port 20111 -rate-limit 10 -rate-burst 25 -project-root "$REPO" "${auth[@]}"
 	wait_for zhen-agentd http://127.0.0.1:20111/health
 else
 	echo "zhen-agentd: not running; chat and every change answer 503 (-gated starts it)"

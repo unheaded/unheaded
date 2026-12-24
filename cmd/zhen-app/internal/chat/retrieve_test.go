@@ -5,6 +5,7 @@ package chat
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -160,7 +161,7 @@ func (f *fakeVor) retriever(t *testing.T, timeout time.Duration, log io.Writer) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewRetriever(vor, timeout, zerolog.New(log))
+	return NewRetriever(vor, timeout, 2, zerolog.New(log))
 }
 
 func retrieve(t *testing.T, f *fakeVor, q string, k int) []string {
@@ -310,11 +311,52 @@ func TestAVorThatFailsIsNoSourceAndNoError(t *testing.T) {
 		t.Errorf("no listing, word by word: %q, fetched %q", got, f.fetched)
 	}
 	vor, _ := vorclient.New("http://127.0.0.1:1", &http.Client{Transport: &http.Transport{}})
-	if got := NewRetriever(vor, time.Minute, zerolog.New(&log)).Retrieve(t.Context(), "canary wotan", 5); got != nil {
+	if got := NewRetriever(vor, time.Minute, 1, zerolog.New(&log)).Retrieve(t.Context(), "canary wotan", 5); got != nil {
 		t.Errorf("nobody listens: %q", ids(got))
 	}
 	if n := strings.Count(log.String(), "\n"); n != 3 || strings.Contains(log.String(), "canary") || !strings.Contains(log.String(), "connection refused") {
 		t.Errorf("%d lines:\n%s", n, &log)
+	}
+}
+
+// TestRetrievalsTakeTurns: sixteen questions at once over a dozen sheets of
+// 4 MB each were more than the unit's memory.
+func TestRetrievalsTakeTurns(t *testing.T) {
+	var log bytes.Buffer
+	f := &fakeVor{hold: make(chan struct{})}
+	letGo := sync.OnceFunc(func() { close(f.hold) })
+	r := f.retriever(t, time.Minute, &log)
+	t.Cleanup(letGo) // before the server's own Close
+	var running sync.WaitGroup
+	for range 2 {
+		running.Go(func() {
+			if got := r.Retrieve(t.Context(), "rotate ca", 5); len(got) != 2 {
+				t.Errorf("with a turn: %q", ids(got))
+			}
+		})
+	}
+	for deadline := time.Now().Add(5 * time.Second); len(r.turns) != 2; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("two do not run at once")
+		}
+	}
+	// A third waits for one, no longer than for vor; a reader who left does not.
+	quick := *r
+	quick.timeout = 100 * time.Millisecond
+	began := time.Now()
+	if got := quick.Retrieve(t.Context(), "wotan", 5); got != nil || time.Since(began) > 3*time.Second || strings.Count(log.String(), "no turn") != 1 {
+		t.Errorf("a third: %q after %s, log %s", ids(got), time.Since(began), &log)
+	}
+	gone, leave := context.WithCancel(t.Context())
+	leave()
+	if got := r.Retrieve(gone, "wotan", 5); got != nil || strings.Count(log.String(), "\n") != 1 {
+		t.Errorf("for nobody: %q, log %s", ids(got), &log)
+	}
+	letGo()
+	running.Wait()
+	quick.timeout = 5 * time.Second
+	if got := quick.Retrieve(t.Context(), "rotate ca", 5); len(got) != 2 || len(r.turns) != 0 {
+		t.Errorf("a turn is not given back: %q, %d held", ids(got), len(r.turns))
 	}
 }
 

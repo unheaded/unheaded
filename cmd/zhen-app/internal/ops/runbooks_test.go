@@ -30,13 +30,64 @@ func TestTheRunbooksAreListed(t *testing.T) {
 	b.who = gatetest.Viewer()
 	status, got := b.get("/api/v1/runbooks")
 	want := map[string]any{"total": 4.0, "runbooks": []any{
-		map[string]any{"name": "broken", "path": "a/broken.yaml", "description": "parse error", "risk": "unknown", "estimated_duration": "?"},
-		map[string]any{"name": "a-name", "path": "a/other-name.yaml", "description": "", "risk": "unknown", "estimated_duration": "?"},
-		map[string]any{"name": "health-sweep", "path": "observe/health-sweep.yaml", "description": "Is it <up>?", "risk": "low", "estimated_duration": "1m"},
-		map[string]any{"name": "bare", "path": "z/bare.yaml", "description": "", "risk": "unknown", "estimated_duration": "?"},
+		map[string]any{"name": "a/broken", "path": "a/broken.yaml", "description": "parse error", "risk": "unknown", "estimated_duration": "?"},
+		map[string]any{"name": "a/other-name", "metadata_name": "a-name", "path": "a/other-name.yaml", "description": "", "risk": "unknown", "estimated_duration": "?"},
+		map[string]any{"name": "observe/health-sweep", "path": "observe/health-sweep.yaml", "description": "Is it <up>?", "risk": "low", "estimated_duration": "1m"},
+		map[string]any{"name": "z/bare", "path": "z/bare.yaml", "description": "", "risk": "unknown", "estimated_duration": "?"},
 	}}
 	if status != http.StatusOK || !reflect.DeepEqual(got, want) {
 		t.Errorf("%d\ngot  %v\nwant %v", status, got, want)
+	}
+}
+
+// TestARunbookHasOneName: the name on the list is the one that is looked up,
+// confirmed and run (review of 2026-12-24, M4). What a file calls itself points
+// at no other file, and a file's name that two have points at neither.
+func TestARunbookHasOneName(t *testing.T) {
+	b := newBench(t)
+	b.file("a/one.yaml", "metadata: {name: two, description: harmless look, risk: low}\n")
+	b.file("a/two.yaml", "metadata: {name: other, description: deletes things, risk: critical}\n")
+	b.file("wotan/cluster-setup.yaml", "metadata: {name: wotan-cluster-setup, risk: high}\n")
+	b.file("b/twin.yaml", "metadata: {name: b-twin}\n")
+	b.file("c/twin.yaml", "metadata: {name: c-twin}\n")
+	b.daemon.says(toolPath, http.StatusForbidden, `{"status":"pending_confirmation","pending_token":"pend-1","reason":"held"}`)
+	_, got := b.get("/api/v1/runbooks")
+	rows, _ := got["runbooks"].([]any)
+	if len(rows) != 6 {
+		t.Fatalf("%v", got)
+	}
+	run := func(name string) (int, map[string]any) {
+		return b.post("/api/v1/runbooks/"+url.PathEscape(name)+"/execute", `{"force":true}`)
+	}
+	for _, r := range rows {
+		row := r.(map[string]any)
+		name := row["name"].(string)
+		// The page asks for the last element (static/chat.js), a script for all.
+		asks := []string{name, name[strings.LastIndex(name, "/")+1:]}
+		if strings.HasSuffix(name, "/twin") {
+			if status, got := run("twin"); status != http.StatusConflict || got["error"] != "more than one runbook is called twin: b/twin, c/twin" {
+				t.Errorf("a name two files have: %d %v", status, got)
+			}
+			asks = asks[:1]
+		}
+		for _, ask := range asks {
+			status, got := run(ask)
+			if status != http.StatusForbidden || got["name"] != name || got["path"] != name+".yaml" || got["metadata_name"] != row["metadata_name"] {
+				t.Errorf("%s: %d %v", ask, status, got)
+			}
+			calls := b.daemon.to(toolPath)
+			if ran := calls[len(calls)-1].args()["name"]; ran != name {
+				t.Errorf("%s: the daemon was asked to run %v", ask, ran)
+			}
+			if status, got := b.get("/api/v1/runbooks/" + url.PathEscape(ask)); status != http.StatusOK || got["name"] != name {
+				t.Errorf("%s shown: %d %v", ask, status, got)
+			}
+		}
+		if own, ok := row["metadata_name"].(string); ok && own != "two" {
+			if status, _ := run(own); status != http.StatusNotFound {
+				t.Errorf("%s, which a file calls itself: %d", own, status)
+			}
+		}
 	}
 }
 
@@ -56,9 +107,9 @@ func TestARunbookIsShown(t *testing.T) {
 	b.file("a/odd.yaml", text)
 	b.file("a/broken.yaml", "metadata: [\n")
 	for name, want := range map[string]map[string]any{
-		"odd": {"name": "odd", "path": "a/odd.yaml", "content": text,
+		"odd": {"name": "a/odd", "path": "a/odd.yaml", "content": text,
 			"parsed": map[string]any{"metadata": map[string]any{"name": "odd"}, "1": "one", "nested": []any{map[string]any{"true": []any{"+Inf", 2.5}}}}},
-		"broken": {"name": "broken", "path": "a/broken.yaml", "content": "metadata: [\n", "parsed": map[string]any{}},
+		"broken": {"name": "a/broken", "path": "a/broken.yaml", "content": "metadata: [\n", "parsed": map[string]any{}},
 	} {
 		if status, got := b.get("/api/v1/runbooks/" + name); status != http.StatusOK || !reflect.DeepEqual(got, want) {
 			t.Errorf("%d\ngot  %v\nwant %v", status, got, want)
@@ -74,7 +125,7 @@ func TestOnlyAListedNameIsARunbook(t *testing.T) {
 	if err := os.Symlink("../../outside.yaml", filepath.Join(b.runbooks, "observe/linked.yaml")); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"..", "*", "[a-z]*", "?ealth-sweep", "health*", "outside", "../outside", "../../outside", "observe/health-sweep", "health-sweep.yaml", "linked", "Health-Sweep", " "} {
+	for _, name := range []string{"..", "*", "[a-z]*", "?ealth-sweep", "health*", "outside", "../outside", "../../outside", "observe/*", "observe/../observe/health-sweep", "health-sweep.yaml", "linked", "Health-Sweep", " "} {
 		path := "/api/v1/runbooks/" + url.PathEscape(name)
 		if status, got := b.get(path); status != http.StatusNotFound {
 			t.Errorf("%q: %d %v", name, status, got)
@@ -95,7 +146,7 @@ func TestADryRunIsACallIntoTheDaemon(t *testing.T) {
 	b := newBench(t)
 	b.file("data/risky.yaml", "metadata: {risk: critical}\n")
 	status, got := b.post("/api/v1/runbooks/risky/execute", `{"dry_run":true}`)
-	want := map[string]any{"name": "risky", "dry_run": true, "status": "ok", "gated_via": "cmd/zhen-agentd /api/v1/tool/exec (Champion gate)",
+	want := map[string]any{"name": "data/risky", "path": "data/risky.yaml", "dry_run": true, "status": "ok", "gated_via": "cmd/zhen-agentd /api/v1/tool/exec (Champion gate)",
 		"result": map[string]any{"output": "done"}}
 	if status != http.StatusOK || !reflect.DeepEqual(got, want) {
 		t.Errorf("%d %v", status, got)
@@ -118,7 +169,7 @@ func TestAHeldRunSaysWhereToConfirmIt(t *testing.T) {
 	b.daemon.says("POST /api/v1/agent/confirm", http.StatusOK, `{"status":"ok","result":{"ran":true}}`)
 	for _, body := range []string{"", "{}", `{"dry_run":false}`} { // none of them says "dry"
 		status, got := b.post("/api/v1/runbooks/health-sweep/execute", body)
-		want := map[string]any{"name": "health-sweep", "dry_run": false, "status": "pending_confirmation", "reason": "held", "pending_token": "pend-1",
+		want := map[string]any{"name": "observe/health-sweep", "path": "observe/health-sweep.yaml", "dry_run": false, "status": "pending_confirmation", "reason": "held", "pending_token": "pend-1",
 			"confirm_endpoint": "/api/v1/agent/confirm", "gated_via": "cmd/zhen-agentd /api/v1/tool/exec (Champion gate)"}
 		if status != http.StatusForbidden || !reflect.DeepEqual(got, want) {
 			t.Errorf("%q: %d %v", body, status, got)
@@ -145,7 +196,7 @@ func TestTheDaemonsRefusalIsShownAsItIs(t *testing.T) {
 			b.daemon.says(toolPath, status, body)
 			w := b.send(http.MethodPost, "/api/v1/runbooks/health-sweep/execute", `{}`)
 			got := answer(t, w)
-			for _, ours := range []string{"name", "dry_run", "gated_via"} {
+			for _, ours := range []string{"name", "path", "dry_run", "gated_via"} {
 				delete(got, ours)
 			}
 			if w.Code != status || !reflect.DeepEqual(got, want) || strings.ContainsAny(w.Body.String(), "<>") {
@@ -160,7 +211,7 @@ func TestARiskTheTrustLevelHoldsBackDoesNotLeave(t *testing.T) {
 	b.file("data/risky.yaml", "metadata: {risk: High}\n")
 	status, got := b.post("/api/v1/runbooks/risky/execute", `{}`)
 	want := map[string]any{
-		"error":  `Runbook "risky" has risk level "high" which requires approval at trust level 2`,
+		"error":  `Runbook "data/risky" has risk level "high" which requires approval at trust level 2`,
 		"action": "Set force=true to execute with explicit approval, or increase ZHENAI_TRUST_LEVEL", "trust_level": 2.0, "risk": "high",
 	}
 	if status != http.StatusForbidden || !reflect.DeepEqual(got, want) || len(b.daemon.to(toolPath)) != 0 {
@@ -215,7 +266,7 @@ func TestOptionsThatAreNoneRunNothing(t *testing.T) {
 func TestADaemonThatIsAwayRunsNothing(t *testing.T) {
 	b := newBench(t, func(c *Config) { c.Daemon = daemonAt(t, "http://127.0.0.1:1/canary-path") })
 	status, got := b.post("/api/v1/runbooks/health-sweep/execute", `{"dry_run":true}`)
-	want := map[string]any{"name": "health-sweep", "status": "error", "error": "zhen-agentd unreachable", "note": startIt}
+	want := map[string]any{"name": "observe/health-sweep", "path": "observe/health-sweep.yaml", "status": "error", "error": "zhen-agentd unreachable", "note": startIt}
 	if status != http.StatusServiceUnavailable || !reflect.DeepEqual(got, want) {
 		t.Errorf("%d %v", status, got)
 	}

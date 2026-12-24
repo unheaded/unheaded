@@ -4,6 +4,7 @@
 package runbooks
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -40,15 +41,54 @@ func TestTheRunbooksOfATree(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := List(root)
-	want := []Runbook{{"a-b/y", "a-b", "y"}, {"a/deep/er", "a", "er"}, {"a/z", "a", "z"}, {"observe/health-sweep", "observe", "health-sweep"},
-		{"observe/inside", "observe", "inside"}, {"top", "", "top"}}
+	want := []Runbook{{"a-b/y", "a-b"}, {"a/deep/er", "a"}, {"a/z", "a"}, {"observe/health-sweep", "observe"}, {"observe/inside", "observe"}, {"top", ""}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("%v\ngot  %+v\nwant %+v", err, got, want)
 	}
-	for name, known := range map[string]bool{"health-sweep": true, "z": true, "linked": false, "outside": false, "../outside": false, "..": false, "*": false,
-		"health*": false, "[a-z]*": false, "?ealth-sweep": false, "a/z": false, "": false, "dir": false} {
-		if r, ok := Find(got, name); ok != known || ok && r.Name != name {
-			t.Errorf("%q: %+v, %v", name, r, ok)
+	for name, path := range map[string]string{"observe/health-sweep": "observe/health-sweep", "health-sweep": "observe/health-sweep", "z": "a/z", "a/z": "a/z", "top": "top",
+		"er": "a/deep/er", "a/deep/er": "a/deep/er", "deep/er": "", "linked": "", "outside": "", "../outside": "", "..": "", "*": "", "a/*": "", "health*": "", "[a-z]*": "",
+		"?ealth-sweep": "", "": "", "dir": "", "/top": "", "a/": "", "a//z": "", "a/z.yaml": "", "a-b/z": ""} {
+		if r, err := Find(got, name); r.Path != path || (err == nil) != (path != "") || err != nil && !errors.Is(err, ErrUnknown) {
+			t.Errorf("%q: %+v, %v", name, r, err)
+		}
+	}
+}
+
+// TestAFilesNameThatIsNotOneRunbooks: the page asks for the last element of a
+// path, so one that two files have is neither, wherever they are.
+func TestAFilesNameThatIsNotOneRunbooks(t *testing.T) {
+	list := []Runbook{{"a/two", "a"}, {"b/two", "b"}, {"one", ""}, {"z/one", "z"}}
+	for name, says := range map[string]string{"two": "a/two, b/two", "one": "one, z/one"} {
+		if r, err := Find(list, name); err == nil || errors.Is(err, ErrUnknown) || !strings.Contains(err.Error(), says) || r != (Runbook{}) {
+			t.Errorf("%s: %+v, %v", name, r, err)
+		}
+	}
+	for _, path := range []string{"a/two", "b/two", "z/one"} {
+		if r, err := Find(list, path); err != nil || r.Path != path {
+			t.Errorf("%s: %+v, %v", path, r, err)
+		}
+	}
+}
+
+// TestEveryRunbookOfThisRepositoryRunsFromThePage: the page takes the name on
+// the list and asks for its last element, so no two files may share one.
+func TestEveryRunbookOfThisRepositoryRunsFromThePage(t *testing.T) {
+	list, err := List("../../../../runbooks")
+	if err != nil || len(list) < 10 {
+		t.Fatalf("%d runbooks, %v", len(list), err)
+	}
+	for _, r := range list {
+		if got, err := Find(list, r.file()); err != nil || got != r {
+			t.Errorf("%s: %+v, %v", r.Path, got, err)
+		}
+	}
+}
+
+func TestTheNameARunbookGivesItself(t *testing.T) {
+	r := Runbook{Path: "wotan/cluster-setup", Category: "wotan"}
+	for name, want := range map[string]string{"": "", "cluster-setup": "", "wotan/cluster-setup": "", "wotan-cluster-setup": "wotan-cluster-setup", "setup": "setup"} {
+		if got := (Metadata{Name: name}).OtherName(r); got != want {
+			t.Errorf("%q: %q, want %q", name, got, want)
 		}
 	}
 }

@@ -64,6 +64,16 @@ func TestADaemonWithNoModelsIsAnEmptyList(t *testing.T) {
 	}
 }
 
+// TestTheDaemonsSentenceIsCutInTheLog: it can be as long as an answer.
+func TestTheDaemonsSentenceIsCutInTheLog(t *testing.T) {
+	b := newBench(t)
+	b.daemon.says(modelsPath, http.StatusBadGateway, `{"error":"why it failed `+strings.Repeat("x", 100<<10)+`"}`)
+	_, _ = b.get("/api/v1/models")
+	if line := b.log.String(); !strings.Contains(line, "HTTP 502: why it failed xxx") || len(line) > 2*maxReason {
+		t.Errorf("%d bytes: %.300s", len(line), line)
+	}
+}
+
 func TestAModelIsSwitchedThroughTheDaemon(t *testing.T) {
 	b := newBench(t)
 	b.daemon.says(toolPath, http.StatusOK, `{"status":"ok","result":{"key":"qwen-14b"}}`)

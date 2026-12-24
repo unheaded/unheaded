@@ -44,7 +44,7 @@ var oneOfEach = map[string]struct {
 	"GET /api/v1/models":                   {"/api/v1/models", "", 200, `"current":"m-7b"`},
 	"POST /api/v1/models/switch":           {"/api/v1/models/switch", `{"key":"m-14b"}`, 403, "pending_confirmation"},
 	"GET /api/v1/runbooks":                 {"/api/v1/runbooks", "", 200, `"total":3`},
-	"GET /api/v1/runbooks/<name>":          {"/api/v1/runbooks/reload", "", 200, `"name":"reload"`},
+	"GET /api/v1/runbooks/<name>":          {"/api/v1/runbooks/reload", "", 200, `"name":"wotan/reload"`},
 	"POST /api/v1/runbooks/<name>/execute": {"/api/v1/runbooks/reload/execute", `{"dry_run":true}`, 200, "would run"},
 	"POST /api/v1/agent/confirm":           {"/api/v1/agent/confirm", `{"token":"p-1"}`, 200, `"status":"ok"`},
 	"POST /api/v1/kanban/create":           {"/api/v1/kanban/create", `{"task":{"id":"card-1"}}`, 200, "card-1"},

@@ -5,12 +5,15 @@ package web
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"maps"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -450,6 +453,33 @@ func TestThePageKeepsTheQuestionWhenTheSessionHasEnded(t *testing.T) {
 	holds(t, "the login handler", login, []string{"loadedLoggedIn"}, nil)
 	if n := strings.Count(login, "location.reload()"); n != 1 {
 		t.Errorf("the login handler reloads the page in %d places", n)
+	}
+}
+
+// The server cleans the name a model gave a file (internal/ops, fileName), and
+// the page saves it under what the server says, in each of the ways a header
+// can say it.
+func TestThePageSavesAFileUnderTheServersName(t *testing.T) {
+	js := read(t, "static/chat.js")
+	holds(t, "the download", function(t, js, "downloadFile"), []string{"a.download = savedName(r.headers.get('Content-Disposition'));"}, []string{"a.download = filename"})
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("no node here: the name's reading is not run")
+	}
+	names := []string{"a.txt", "a b.txt", `say "hi" \\ there.txt`, "naïve; x.txt", "100%.txt"}
+	var headers []string
+	for _, n := range names {
+		headers = append(headers, mime.FormatMediaType("attachment", map[string]string{"filename": n}))
+	}
+	names, headers = append(names, "output.txt", "output.txt"), append(headers, "attachment", "")
+	in, err := json.Marshal(headers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(node, "-e", function(t, js, "savedName")+"\nconsole.log(JSON.stringify("+string(in)+".map(savedName)))").Output()
+	var got []string
+	if err != nil || json.Unmarshal(out, &got) != nil || !slices.Equal(got, names) {
+		t.Errorf("%q, %v\nwant %q\nfrom %q", got, err, names, headers)
 	}
 }
 

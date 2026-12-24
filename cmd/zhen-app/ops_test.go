@@ -154,7 +154,7 @@ func TestTheStateEndsAtTheProbesSetting(t *testing.T) {
 }
 
 // TestTheProbesGoWhereTheSettingsSay: they follow no redirect, and an https
-// target needs a CA that can be read before the app starts.
+// target with a CA's file that holds none stops the app before it starts.
 func TestTheProbesGoWhereTheSettingsSay(t *testing.T) {
 	elsewhere := false
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -176,10 +176,13 @@ func TestTheProbesGoWhereTheSettingsSay(t *testing.T) {
 		t.Errorf("%d %s, a redirect was followed: %v", w.Code, w.Body, elsewhere)
 	}
 	ca := filepath.Join(t.TempDir(), "none.pem")
+	if err := os.WriteFile(ca, []byte("no certificate"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("UNHEADED_TLS_ENABLED", "true")
 	t.Setenv("UNHEADED_TLS_CA_CERT", ca)
 	cfg = mustLoad(t, map[string]string{"UNHEADED_TLS_ENABLED": "true", "UNHEADED_TLS_CA_CERT": ca})
 	if _, err := newHandler(cfg, noWellStore(t, cfg), front.Person, zerolog.Nop()); err == nil || !strings.Contains(err.Error(), "ZHEN_HEALTH_TARGETS") {
-		t.Errorf("no CA to read: %v", err)
+		t.Errorf("a file that holds no CA: %v", err)
 	}
 }

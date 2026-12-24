@@ -89,10 +89,11 @@ var requests = map[string][]request{
 	"GET /api/v1/models":               {{name: "good", path: "/api/v1/models"}, {name: "another host", path: "/api/v1/models", header: otherHost}},
 	"POST /api/v1/models/switch":       {{name: "good", path: "/api/v1/models/switch", body: `{"key":"m-14b"}`}, {name: "no key", path: "/api/v1/models/switch", body: `{}`}, {name: "an unknown key", path: "/api/v1/models/switch", body: `{"key":"x"}`}},
 	"GET /api/v1/runbooks":             {{name: "good", path: "/api/v1/runbooks"}, {name: "another host", path: "/api/v1/runbooks", header: otherHost}},
-	"GET /api/v1/runbooks/<name>":      {{name: "good", path: "/api/v1/runbooks/reload"}, {name: "no such name", path: "/api/v1/runbooks/none"}, {name: "a pattern", path: "/api/v1/runbooks/*"}, {name: "one that does not parse", path: "/api/v1/runbooks/broken"}},
+	"GET /api/v1/runbooks/<name>": {{name: "good", path: "/api/v1/runbooks/reload"}, {name: "no such name", path: "/api/v1/runbooks/none"}, {name: "a pattern", path: "/api/v1/runbooks/*"}, {name: "one that does not parse", path: "/api/v1/runbooks/broken"},
+		{name: "by its path", path: "/api/v1/runbooks/wotan%2Freload"}, {name: "by what it calls itself", path: "/api/v1/runbooks/observe-setup"}},
 	"POST /api/v1/runbooks/<name>/execute": {{name: "good", path: "/api/v1/runbooks/reload/execute", body: `{"dry_run":true}`}, {name: "live", path: "/api/v1/runbooks/reload/execute", body: `{}`},
 		{name: "a high risk", path: "/api/v1/runbooks/ioc-audit/execute", body: `{}`}, {name: "a High risk", path: "/api/v1/runbooks/capital/execute", body: `{}`}, {name: "a flag that is none", path: "/api/v1/runbooks/reload/execute", body: `{"dry_run":"no"}`},
-		{name: "no object", path: "/api/v1/runbooks/reload/execute", body: `[1]`}, {name: "forced", path: "/api/v1/runbooks/ioc-audit/execute", body: `{"force":true}`}, {name: "no such name", path: "/api/v1/runbooks/none/execute", body: `{}`}},
+		{name: "no object", path: "/api/v1/runbooks/reload/execute", body: `[1]`}, {name: "forced", path: "/api/v1/runbooks/ioc-audit/execute", body: `{"force":true}`}, {name: "of another name", path: "/api/v1/runbooks/setup/execute", body: `{"dry_run":true}`}, {name: "no such name", path: "/api/v1/runbooks/none/execute", body: `{}`}},
 	"POST /api/v1/agent/confirm": {{name: "good", path: "/api/v1/agent/confirm", body: `{"token":"p-1"}`}, {name: "no token", path: "/api/v1/agent/confirm", body: `{}`}, {name: "another token", path: "/api/v1/agent/confirm", body: `{"token":"p-2"}`}},
 	"POST /api/v1/kanban/create": {{name: "good", path: "/api/v1/kanban/create", body: `{"task":{"id":"card-1","title":"A <card>"}}`}, {name: "no id", path: "/api/v1/kanban/create", body: `{"task":{}}`}, {name: "a number as its id", path: "/api/v1/kanban/create", body: `{"task":{"id":3}}`},
 		{name: "a long card", path: "/api/v1/kanban/create", body: `{"task":{"id":"card-1","title":"` + strings.Repeat("x", 61<<10) + `"}}`}},
@@ -356,7 +357,7 @@ func TestParityWithThePython(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(run) })
 	w := newWorld(t)
-	for name, text := range map[string]string{"broken": "metadata: [\n", "capital": "metadata:\n  name: capital\n  risk: High\n"} {
+	for name, text := range map[string]string{"broken": "metadata: [\n", "capital": "metadata:\n  name: capital\n  risk: High\n", "setup": "metadata:\n  name: observe-setup\n  risk: low\n"} {
 		if err := os.WriteFile(filepath.Join(w.root, "runbooks", "observe", name+".yaml"), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -557,7 +558,7 @@ var purposes = []purpose{
 	{"X19", "GET /api/v1/source", "no label", []string{".trust value"}},
 	{"X20", "GET /api/v1/system/state", "*", []string{".llama_server.model value"}},
 	{"X21", "GET /api/v1/runbooks/<name>", "*", []string{".path value"}},
-	{"X21", "GET /api/v1/runbooks", "good", []string{".runbooks[0].name value", ".runbooks[0].estimated_duration new", ".runbooks[0].risk new"}},
+	{"X21", "GET /api/v1/runbooks", "good", []string{".runbooks[0].estimated_duration new", ".runbooks[0].risk new"}},
 	{"X22", "POST /api/v1/runbooks/<name>/execute", "a flag that is none", []string{"status 200 to 400", ".dry_run gone", ".gated_via gone", ".name gone", ".result gone", ".status gone", ".error new", oneLess}},
 	{"X22", "POST /api/v1/kanban/create", "a number as its id", []string{"status 200 to 400", ".result gone", ".status value", ".error new", oneLess}},
 	{"X23", "POST /api/v1/runbooks/<name>/execute", "a High risk", []string{".confirm_endpoint gone", ".dry_run gone", ".gated_via gone", ".name gone", ".pending_token gone", ".reason gone", ".status gone",
@@ -573,6 +574,15 @@ var purposes = []purpose{
 	{"X27", "POST /api/v1/query", "a NUL", noAnswer("status 200 to 400", ".matched_memory gone", oneLess)},
 	{"X30", "POST /api/v1/query", "*", []string{"daemon.goal heading", "daemon.tainted new: true"}},
 	{"X31", "POST /api/v1/query", "the daemon says 429: says: emergency stop", []string{"the same call to the daemon again"}},
+	{"X32", "GET /api/v1/runbooks", "good", []string{".runbooks[0].name value", ".runbooks[1].name value", ".runbooks[2].name value", ".runbooks[2].metadata_name new",
+		".runbooks[3].name value", ".runbooks[4].name value", ".runbooks[5].name value"}},
+	{"X32", "GET /api/v1/runbooks/<name>", "*", []string{".name value"}},
+	{"X32", "GET /api/v1/runbooks/<name>", "by its path", []string{"status 404 to 200", htmlToJSON, "body"}},
+	{"X32", "POST /api/v1/runbooks/<name>/execute", "*", []string{".name value", ".path new"}},
+	{"X32", "POST /api/v1/runbooks/<name>/execute", "of another name", []string{".metadata_name new"}},
+	{"X32", "POST /api/v1/runbooks/<name>/execute", "a high risk", []string{".error value"}},
+	{"X32", "POST /api/v1/query", "says: list runbooks", []string{".answer value"}},
+	{"X32", "POST /api/v1/query", "says: run reload", []string{".answer value"}},
 	{"X28", "POST /api/v1/generate-file", "a backslash", []string{`Content-Disposition attachment; filename="dir\\a.txt" to attachment; filename=a.txt`}},
 }
 

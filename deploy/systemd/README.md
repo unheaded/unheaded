@@ -308,6 +308,10 @@ sudo install -m 0644 deploy/tmpfiles.d/unheaded-zhen-ui.conf /etc/tmpfiles.d/
 sudo systemd-tmpfiles --create /etc/tmpfiles.d/unheaded-zhen-ui.conf
 ```
 
+The `.deb` packages do it themselves: `unheaded-zhen-app` ships the line under
+`/usr/lib/tmpfiles.d/`, and the directory is made when the second of the two
+packages is installed, for it takes both accounts.
+
 The app's environment file, `/etc/unheaded/zhen-app.env` (0640
 `root:unheaded-zhen-app`), holds the Well's password for `app_zhen`. Root
 writes it unseen with `scripts/write-zhen-app-env.sh --db-host HOST:PORT`;

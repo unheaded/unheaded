@@ -45,20 +45,21 @@ type Question struct {
 	MaxTurns    int     `json:"max_turns"`
 	Temperature float64 `json:"temperature"`
 	RandomSeed  int     `json:"seed"`
-	// Tainted says that Goal holds more than the person's question. The daemon
-	// then holds the first change of the run for a person too. A daemon from
-	// before the field does not know it, and holds only what comes after a
-	// tool's output.
+	// Tainted says that the model is given more than the person's own words.
+	// The daemon then holds the first change of the run for a person too. A
+	// daemon from before the field does not know it, and holds only what comes
+	// after a tool's output.
 	Tainted bool `json:"tainted"`
 }
 
-// NewQuestion is a question with the settings the web UI asks with.
+// NewQuestion is a question with the settings the web UI asks with. Every one is
+// tainted: the daemon puts retrieved sheets before the goal, whatever is in it,
+// so a change the model makes from the web chat always waits for a person.
 func NewQuestion(goal, question string) Question {
-	tainted := goal != question
 	if r := []rune(question); len(r) > maxSeedRunes {
 		question = string(r[:maxSeedRunes])
 	}
-	return Question{Goal: goal, Seed: question, K: 5, MaxTokens: 600, MaxTurns: 4, Temperature: 0, RandomSeed: 42, Tainted: tainted}
+	return Question{Goal: goal, Seed: question, K: 5, MaxTokens: 600, MaxTurns: 4, Temperature: 0, RandomSeed: 42, Tainted: true}
 }
 
 // Size is how many bytes the daemon is sent.

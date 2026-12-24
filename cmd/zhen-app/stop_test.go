@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -134,6 +135,77 @@ func TestAStoppingAppWaitsForWhatRuns(t *testing.T) {
 		}
 		close(hold)
 		daemon.Close()
+	}
+}
+
+// TestAClosedTabDropsNoStopAndNoChange: the front names a person only while
+// their request lasts, and an emergency stop that the daemon's rate limit
+// refuses, or a change that waits its turn, is sent after that. A question
+// nobody waits for is not.
+func TestAClosedTabDropsNoStopAndNoChange(t *testing.T) {
+	var closed atomic.Bool
+	refused, took := make(chan struct{}, 64), make(chan string, 64)
+	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		if r.Method != http.MethodPost {
+			_, _ = io.WriteString(w, `{}`)
+			return
+		}
+		if r.URL.Path == "/api/v1/scheduler/pause" && !closed.Load() {
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = io.WriteString(w, `{"error":"rate limit exceeded"}`)
+			refused <- struct{}{}
+			return
+		}
+		took <- r.URL.Path + " " + r.Header.Get("Authorization")
+		_, _ = io.WriteString(w, `{"status":"ok"}`)
+	}))
+	t.Cleanup(daemon.Close)
+	var log lockedBuffer
+	cfg := mustLoad(t, map[string]string{"ZHEN_AGENTD_URL": daemon.URL, "VOR_URL": "http://127.0.0.1:1", "ZHEN_INFERENCE_URL": "http://127.0.0.1:1", "ZHEN_CALLS_PER_SECOND": "1"})
+	h, err := newHandler(cfg, noWellStore(t, cfg), front.Person, zerolog.New(&log))
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := func(ctx context.Context, target, body string) {
+		h.ServeHTTP(httptest.NewRecorder(), asTheFront(http.MethodPost, "http://localhost"+target, body).WithContext(
+			listen.NewContext(ctx, listen.Request{Scheme: "https", Client: "203.0.113.7", Front: true})))
+	}
+	heard := func() string { // every call is over when it is asked
+		select {
+		case got := <-took:
+			return got
+		default:
+			return "nothing"
+		}
+	}
+	var tabs sync.WaitGroup
+	tabs.Go(func() {
+		ctx, closeTab := context.WithCancel(t.Context())
+		go func() { <-refused; closed.Store(true); closeTab() }()
+		send(ctx, "/api/v1/query", `{"question":"emergency stop"}`)
+	})
+	tabs.Wait()
+	if got := heard(); got != "/api/v1/scheduler/pause Bearer act.stevie" {
+		t.Errorf("after the tab was closed the daemon got %q", got)
+	}
+	for range 2 { // the turns there are at once
+		send(t.Context(), "/api/v1/agent/confirm", `{"token":"a"}`)
+		heard()
+	}
+	for target, body := range map[string]string{"/api/v1/kanban/create": `{"task":{"id":"c"}}`, "/api/v1/query": `{"question":"what is wotan"}`} {
+		tabs.Go(func() {
+			ctx, closeTab := context.WithTimeout(t.Context(), 100*time.Millisecond)
+			defer closeTab()
+			send(ctx, target, body)
+		})
+	}
+	tabs.Wait()
+	if len(took) != 1 {
+		t.Fatalf("%d calls were made for closed tabs, want the change alone: %s", len(took), log.String())
+	}
+	if got := heard(); got != "/api/v1/tool/exec Bearer act.stevie" {
+		t.Errorf("a change that waited its turn: the daemon got %q", got)
 	}
 }
 

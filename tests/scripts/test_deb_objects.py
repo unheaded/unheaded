@@ -54,9 +54,10 @@ def stand_in(path, body):
 @pytest.fixture(scope="module")
 def tree(tmp_path_factory):
     root = tmp_path_factory.mktemp("debs") / "tree"
-    for d in ("scripts", "deploy/systemd", "deploy/sysusers.d", "runbooks", "man"):
+    for d in ("scripts", "deploy/systemd", "deploy/sysusers.d", "deploy/tmpfiles.d", "runbooks", "man"):
         shutil.copytree(REPO / d, root / d, ignore=shutil.ignore_patterns("__pycache__"))
-    for f in ("configs/wotan.yaml", "compliance/retention/classes.yaml", "config/logging/sources.yaml"):
+    for f in ("configs/wotan.yaml", "compliance/retention/classes.yaml", "config/logging/sources.yaml",
+              "compliance/crypto/cbom.cdx.json"):
         (root / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(REPO / f, root / f)
     (root / "ebpf").mkdir()
@@ -117,6 +118,16 @@ def test_no_other_package_ships_an_object(built):
         pkg = deb.name.split("_")[0]
         if pkg not in SHIPPED and not deb.name.endswith("_all.deb"):
             assert not [n for n in contents(built[0], pkg) if n.startswith(OBJECT_DIR)], pkg
+
+
+def test_the_zhen_apps_package_alone_ships_its_socket_directorys_line(built):
+    line = "usr/lib/tmpfiles.d/unheaded-zhen-ui.conf"
+    assert contents(built[0], "unheaded-zhen-app")[line] == ("-rw-r--r--", "root/root")
+    assert line not in contents(built[0], "unheaded-zhen-ui-front")
+    for pkg in ("unheaded-zhen-app", "unheaded-zhen-ui-front"):
+        deb = built[0] / f"{pkg}_{VERSION}_amd64.deb"
+        script = subprocess.run(["dpkg-deb", "-I", str(deb), "postinst"], capture_output=True, text=True, timeout=60, check=True).stdout
+        assert 'systemd-tmpfiles --create "$TMPFILES/unheaded-zhen-ui.conf"' in script, pkg
 
 
 def test_objects_are_built_locked_and_in_release_from_their_own_crate(built):

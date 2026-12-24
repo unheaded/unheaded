@@ -66,7 +66,10 @@ TimeoutStopSec=20s
 
 # The root-owned copy of runbooks/ is under this directory.
 Environment=ZHEN_PROJECT_ROOT=/usr/local/share/unheaded/zhen
-# The deployment CA, for a service below that is given an https:// URL.
+# The deployment CA, for a service below that is given an https:// URL and for
+# the health targets, which are https:// by default. Without its file those
+# count as down and the app starts; a VOR_URL or ZHEN_AGENTD_URL over https
+# needs it.
 Environment=UNHEADED_TLS_ENABLED=true
 Environment=UNHEADED_TLS_CA_CERT=/etc/unheaded/tls/ca.pem
 ReadOnlyPaths=-/etc/unheaded/tls/ca.pem
@@ -83,8 +86,10 @@ EnvironmentFile=/etc/unheaded/zhen-app.env
 
 # Measured 2026-12-24: 72M at most for questions, sheets and coloured code one
 # after another; 266M for 20 of the largest sheets and 20 of the largest
-# coloured bodies at once beside 16 questions. Raise all three, by 100M for each
-# more, with ZHEN_MAX_LARGE_ANSWERS. No swap.
+# coloured bodies at once beside 16 questions; 430M for 16 questions and 8
+# contexts of four people at once over twelve sheets of 4 MB, the largest vor
+# has. Raise all three, by 100M for each more, with ZHEN_MAX_LARGE_ANSWERS and
+# ZHEN_MAX_SEARCHES. No swap.
 MemoryMax=512M
 MemoryHigh=460M
 MemorySwapMax=0
@@ -92,7 +97,12 @@ Environment=GOMEMLIMIT=414MiB
 TasksMax=256
 LimitNOFILE=4096
 
-# Sandbox (deploy/systemd/README.md#isolation).
+# Sandbox (deploy/systemd/README.md#isolation). Left out on purpose, whatever
+# `systemd-analyze security` says: PrivateUsers=, which hides the front's group
+# from the check of who is on the socket (SO_PEERCRED), so that nobody would be
+# logged in; ProcSubset=pid, which hides /proc/meminfo from `kingdom status`.
+# ReadWritePaths= needs its directory at every start: the tmpfiles.d line above
+# makes it at boot, and the .deb ships that line.
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

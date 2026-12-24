@@ -14,8 +14,16 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"unheaded/cmd/zhen-app/internal/outbound"
 	"unheaded/pkg/httputil"
 	"unheaded/pkg/vorclient"
+)
+
+const (
+	// linesLogged is how many lines a minute the viewer writes about vor.
+	linesLogged = 10
+	// maxLogged is how much of a sheet's name or path is in one, in characters.
+	maxLogged = 200
 )
 
 // Config is what the viewer is built from.
@@ -35,7 +43,7 @@ type Config struct {
 type Viewer struct {
 	vor    *vorclient.Client
 	render func(ctx context.Context, src string, highlight bool) Result
-	log    zerolog.Logger
+	log    zerolog.Logger // at most linesLogged a minute
 }
 
 // New returns a Viewer for the vor at cfg.VorURL.
@@ -44,7 +52,7 @@ func New(cfg Config) (*Viewer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Viewer{vor: vor.WithTimeout(cfg.Timeout), render: NewRenderer(cfg.Highlight).Render, log: cfg.Log}, nil
+	return &Viewer{vor: vor.WithTimeout(cfg.Timeout), render: NewRenderer(cfg.Highlight).Render, log: cfg.Log.Sample(&zerolog.BurstSampler{Burst: linesLogged, Period: time.Minute})}, nil
 }
 
 // trusted are the labels static/source-view.js calls trusted. Code in any
@@ -97,11 +105,11 @@ func (v *Viewer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, vorclient.ErrNotFound):
 		refuse(w, http.StatusNotFound, "no such topic")
 	case errors.Is(err, vorclient.ErrTooLarge):
-		v.log.Warn().Err(err).Str("id", id).Str("path", path).Msg("source viewer: vor's answer is not shown")
+		v.log.Warn().Str("id", clip(id)).Str("path", clip(path)).Msg("source viewer: vor's answer is too large and is not shown")
 		refuse(w, http.StatusBadGateway, "the retrieval service's answer is too large to show")
 	case err != nil:
 		if r.Context().Err() == nil { // else the browser left
-			v.log.Warn().Err(err).Str("id", id).Str("path", path).Msg("source viewer: vor did not answer")
+			v.log.Warn().Str("reason", reason(err)).Msg("source viewer: vor did not answer")
 		}
 		refuse(w, http.StatusServiceUnavailable, "the retrieval service did not answer")
 	default:
@@ -114,6 +122,25 @@ func (v *Viewer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Category: t.Category, Content: t.Content, HTML: res.HTML, Outline: res.Outline, Notes: res.Notes, TotalMatches: 1,
 		})
 	}
+}
+
+// clip is the first maxLogged characters of s, for the log.
+func clip(s string) string {
+	if r := []rune(s); len(r) > maxLogged {
+		return string(r[:maxLogged]) + "…"
+	}
+	return s
+}
+
+// reason is why vor did not answer, without the name or the path that was asked
+// for: they are what a browser sent. vorclient writes "vor <endpoint>: <why>",
+// and the endpoint, being escaped, holds no space.
+func reason(err error) string {
+	why := outbound.Reason(err).Error()
+	if strings.HasPrefix(why, "vor /") {
+		_, why, _ = strings.Cut(why, ": ")
+	}
+	return why
 }
 
 func refuse(w http.ResponseWriter, status int, word string) {

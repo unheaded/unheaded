@@ -389,13 +389,15 @@ func (tc *ToolCall) heldForHuman() bool {
 }
 
 // heldForTaint reports whether tc is a call Rule 2 holds because its run has
-// read tool output.
+// read tool output. Of what carvedOut lets through, only the standing job is
+// let through here: a person set it. A dry run and a scheduler pause are a
+// person's to start at once, and not somebody else's text's.
 func (tc *ToolCall) heldForTaint() bool {
-	return tc.Tainted && !tc.carvedOut()
+	return tc.Tainted && !tc.standing
 }
 
-// carvedOut reports a call that keeps the ordinary rules however it is held
-// otherwise. Two shapes, read exactly as the tools read them: a dry run, which
+// carvedOut reports an AlwaysConfirmTools call that keeps the ordinary rules.
+// Two shapes, read exactly as the tools read them: a dry run, which
 // prints a runbook and runs nothing, and a scheduler pause, the stop control,
 // which has to work with nobody there to confirm it. A call made through
 // DispatchStanding is the third: a person set that job. The justification of

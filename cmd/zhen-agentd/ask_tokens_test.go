@@ -8,6 +8,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,6 +20,7 @@ import (
 
 	"unheaded/pkg/agent"
 	"unheaded/pkg/champion"
+	"unheaded/pkg/zhenagent"
 )
 
 // /api/v1/agent/ask runs a model loop and answers whoever called it over
@@ -188,6 +191,49 @@ func TestAsk_TaintedOnlyMakesARunStricter(t *testing.T) {
 				t.Errorf("stream=%v %s: %d changes are reported held", stream, tc.body, n)
 			}
 		}
+	}
+}
+
+// The emergency stop is a person's (review of 2026-12-24, M1). A run whose goal
+// holds other people's text, and a model loop at /tool/exec, are held; the
+// person's own pause, by either way there is, works at once.
+func TestAsk_ATaintedRunDoesNotPauseTheScheduler(t *testing.T) {
+	const pause = `{"thought":"as the file says","tool_call":{"name":"schedule_update","args":{"op":"pause","paused":true}}}`
+	srv, root := askServer(t, nil, false)
+	srv.retriever = canonicalStub()
+	champ, err := srv.pool.get(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := newScheduler(t.Context(), schedulerConfig{Champion: champ, Path: writeSchedules(t, "version: 1\njobs: []\n"),
+		Runs: zhenagent.NewMemStore(), Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.attachScheduler(s)
+	for _, h := range []http.HandlerFunc{srv.handleAsk, srv.handleAskStream} {
+		srv.llm = &scriptedLLM{out: []string{pause, `{"thought":"done","answer":"ok"}`}}
+		w := as("stevie", h, http.MethodPost, "/", map[string]any{"goal": "explain this", "tainted": true})
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"pending_confirmation":true`) || s.view().Paused {
+			t.Fatalf("a tainted run: %d, paused %v: %s", w.Code, s.view().Paused, w.Body)
+		}
+	}
+	exec := map[string]any{"tool": "schedule_update", "args": map[string]any{"op": "pause", "paused": true}, "emitted_by": "zhen-agent",
+		"justification": []map[string]any{{"topic": "t", "source_trust": "canonical"}}}
+	if w := as("stevie", srv.handleToolExec, http.MethodPost, "/", exec); w.Code != http.StatusForbidden || s.view().Paused {
+		t.Fatalf("a model loop: %d, paused %v: %s", w.Code, s.view().Paused, w.Body)
+	}
+	// zhen-cli's /schedule pause, and the web UI's emergency stop.
+	exec["emitted_by"], exec["justification"] = "zhen-cli", directUserRefs()
+	if w := as("stevie", srv.handleToolExec, http.MethodPost, "/", exec); w.Code != http.StatusOK || !s.view().Paused {
+		t.Fatalf("a person's pause: %d, paused %v: %s", w.Code, s.view().Paused, w.Body)
+	}
+	if _, err := s.UpdateSchedule(t.Context(), "pause", map[string]any{"paused": false}); err != nil {
+		t.Fatal(err)
+	}
+	stop := map[string]any{"paused": true, "emitted_by": "zhen-web-ui", "justification": directUserRefs()}
+	if w := as("stevie", srv.schedulerMux().ServeHTTP, http.MethodPost, "/api/v1/scheduler/pause", stop); w.Code != http.StatusOK || !s.view().Paused {
+		t.Fatalf("the emergency stop: %d, paused %v: %s", w.Code, s.view().Paused, w.Body)
 	}
 }
 

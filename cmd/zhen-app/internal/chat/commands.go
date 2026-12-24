@@ -7,6 +7,7 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -17,6 +18,7 @@ import (
 	"unheaded/cmd/zhen-app/internal/agentd"
 	"unheaded/cmd/zhen-app/internal/gate"
 	"unheaded/cmd/zhen-app/internal/runbooks"
+	"unheaded/pkg/zhenrag"
 )
 
 const helpText = "**Zhenai Commands** (no LLM needed):\n" + `
@@ -101,8 +103,12 @@ func (c *Chat) command(ctx context.Context, who gate.Person, question string) (a
 		// A live run answers to a person at the daemon's gate, and a chat line
 		// is no such answer. Only a listed name makes this a command.
 		if len(rest) > 0 {
-			if r, known := runbooks.Find(c.runbooks(), rest[len(rest)-1]); known {
-				return "Runbooks do not run from chat. Use `zhen-cli`: `/runbook exec " + r.Name + "`, then `/confirm <token>`.", true
+			r, err := runbooks.Find(c.runbooks(), rest[len(rest)-1])
+			switch {
+			case err == nil:
+				return "Runbooks do not run from chat. Use `zhen-cli`: `/runbook exec " + r.Path + "`, then `/confirm <token>`.", true
+			case !errors.Is(err, runbooks.ErrUnknown):
+				return "Runbooks do not run from chat, and " + err.Error() + ".", true
 			}
 		}
 	case "generate":
@@ -136,7 +142,14 @@ func (c *Chat) listRunbooks() string {
 		if names[category] == nil {
 			categories = append(categories, category)
 		}
-		names[category] = append(names[category], r.Name)
+		name := r.Path // the one /runbook exec takes
+		if text, err := runbooks.Read(c.cfg.RunbooksDir, r); err == nil {
+			about, _ := runbooks.Describe(text)
+			if other := about.OtherName(r); other != "" {
+				name += " (calls itself " + zhenrag.OneLine(other, maxPathRunes) + ")"
+			}
+		}
+		names[category] = append(names[category], name)
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "**%d runbooks available:**\n\n", len(list))
