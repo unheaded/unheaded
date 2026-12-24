@@ -30,6 +30,7 @@ func TestRender(t *testing.T) {
 		{"table", "| a | b |\n|:--|--:|\n| 1 | `x|y` |\n", "<table>\n<thead>\n<tr>\n<th style=\"text-align:left\">a</th>\n<th style=\"text-align:right\">b</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td style=\"text-align:left\">1</td>\n<td style=\"text-align:right\"><code>x|y</code></td>\n</tr>\n</tbody>\n</table>\n"},
 		{"link", `[a](/x "t") ![i](p.png)` + "\n", `<p><a href="/x" title="t">a</a> <img src="p.png" alt="i"></p>` + "\n"},
 		{"reference", "[a][r] and [r]\n\n[r]: /dest\n", `<p><a href="/dest">a</a> and <a href="/dest">r</a></p>` + "\n"},
+		{"no reference to an open angle bracket", "[a]:<\n\n[b]: <c\n", "<p>[a]:&lt;</p>\n<p>[b]: &lt;c</p>\n"},
 		{"autolinks", "<https://a.example/x> www.b.example. see c@d.example\n", `<p><a href="https://a.example/x">https://a.example/x</a> <a href="http://www.b.example">www.b.example</a>. see <a href="mailto:c@d.example">c@d.example</a></p>` + "\n"},
 		{"no bare localhost", "http://localhost:20001\n", "<p>http://localhost:20001</p>\n"},
 		{"escapes and entities", `\*not\* &amp; &copy; &bogus;` + "\n", "<p>*not* &amp; © &amp;bogus;</p>\n"},
