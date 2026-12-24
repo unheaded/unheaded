@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	stdlog "log"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -134,7 +135,11 @@ func newRoutes(cfg config, db *well.Store, daemon *agentd.Client, who func(*http
 	if err != nil {
 		return nil, err
 	}
-	talk, err := newChat(cfg, db, daemon, log)
+	probes, err := newProbes(cfg)
+	if err != nil {
+		return nil, err
+	}
+	talk, err := newChat(cfg, db, daemon, probes, log)
 	if err != nil {
 		return nil, err
 	}
@@ -142,54 +147,71 @@ func newRoutes(cfg config, db *well.Store, daemon *agentd.Client, who func(*http
 	if err != nil {
 		return nil, err
 	}
-	return gate.New(gate.Config{
-		AllowedHosts: cfg.AllowedHosts,
-		Identify:     who,
-		Handlers: map[string]http.Handler{
-			"GET /":            chatPage,
-			"GET /view/source": source,
-			"GET /static/":     static,
-			// Ready is that the app serves. Whether vor and the model do is
-			// behind the login (/api/v1/system/state).
-			"GET /health": gate.Health(func() gate.HealthState { return gate.HealthState{RAGReady: true, WellConnected: db.Connected()} }),
+	handlers := newOps(cfg, db, daemon, probes, log).Handlers()
+	maps.Copy(handlers, map[string]http.Handler{
+		"GET /":            chatPage,
+		"GET /view/source": source,
+		"GET /static/":     static,
+		// Ready is that the app serves. Whether vor and the model do is
+		// behind the login (/api/v1/system/state).
+		"GET /health": gate.Health(func() gate.HealthState { return gate.HealthState{RAGReady: true, WellConnected: db.Connected()} }),
 
-			"POST /api/v1/query":   http.HandlerFunc(talk.Query),
-			"POST /api/v1/search":  http.HandlerFunc(talk.Search),
-			"POST /api/v1/context": http.HandlerFunc(talk.Context),
+		"POST /api/v1/query":   http.HandlerFunc(talk.Query),
+		"POST /api/v1/search":  http.HandlerFunc(talk.Search),
+		"POST /api/v1/context": http.HandlerFunc(talk.Context),
 
-			"GET /api/v1/conversations":        http.HandlerFunc(db.Conversations),
-			"GET /api/v1/conversations/search": http.HandlerFunc(db.SearchConversations),
-			"GET /api/v1/audit/recent":         http.HandlerFunc(db.RecentActions),
-			"GET /api/v1/runbooks/recent":      http.HandlerFunc(db.RecentRuns),
-			"GET /api/v1/kanban/summary":       http.HandlerFunc(db.BoardSummary),
-			"POST /api/v1/remember":            db.Remember(cfg.MaxBodyBytes, cfg.MaxSavedBytes),
-			"POST /api/v1/forget":              db.Forget(cfg.MaxBodyBytes),
+		"GET /api/v1/conversations":        http.HandlerFunc(db.Conversations),
+		"GET /api/v1/conversations/search": http.HandlerFunc(db.SearchConversations),
+		"GET /api/v1/audit/recent":         http.HandlerFunc(db.RecentActions),
+		"GET /api/v1/runbooks/recent":      http.HandlerFunc(db.RecentRuns),
+		"GET /api/v1/kanban/summary":       http.HandlerFunc(db.BoardSummary),
+		"POST /api/v1/remember":            db.Remember(cfg.MaxBodyBytes, cfg.MaxSavedBytes),
+		"POST /api/v1/forget":              db.Forget(cfg.MaxBodyBytes),
 
-			"POST /api/v1/agent/confirm": ops.Confirm(daemon, log),
+		"GET /api/v1/highlight.css": highlight.Stylesheet(),
+		"POST /api/v1/highlight":    highlight.Handler(int64(cfg.MaxBodyBytes)),
 
-			"GET /api/v1/highlight.css": highlight.Stylesheet(),
-			"POST /api/v1/highlight":    highlight.Handler(int64(cfg.MaxBodyBytes)),
+		"GET /api/v1/source": sheets,
+	})
+	return gate.New(gate.Config{AllowedHosts: cfg.AllowedHosts, Identify: who, Handlers: handlers})
+}
 
-			"GET /api/v1/source": sheets,
-		},
+// newProbes asks who is up, and what model is loaded: the services that the
+// settings name, each inside ZHEN_PROBE_TIMEOUT. No request names one.
+func newProbes(cfg config) (outbound.Probes, error) {
+	urls := []string{cfg.VorURL, cfg.InferenceURL, cfg.AgentdURL}
+	for _, t := range cfg.HealthTargets {
+		urls = append(urls, t.URL)
+	}
+	tr, err := transport(urls...)
+	if err != nil {
+		return outbound.Probes{}, fmt.Errorf("ZHEN_HEALTH_TARGETS: %w", err)
+	}
+	return outbound.Probes{Client: &http.Client{Transport: tr, CheckRedirect: outbound.NoRedirect}, Timeout: cfg.ProbeTimeout}, nil
+}
+
+// newOps is the operator's surface.
+func newOps(cfg config, db *well.Store, daemon *agentd.Client, probes outbound.Probes, log zerolog.Logger) *ops.Ops {
+	var targets []ops.Target
+	for _, t := range cfg.HealthTargets {
+		targets = append(targets, ops.Target(t))
+	}
+	return ops.New(ops.Config{
+		Daemon: daemon, Probes: probes, Connected: db.Connected,
+		VorURL: cfg.VorURL, InferenceURL: cfg.InferenceURL, AgentdURL: cfg.AgentdURL, Targets: targets,
+		RunbooksDir: cfg.RunbooksDir(), Model: cfg.Model, LocalMaxTokens: cfg.LocalMaxTokens, TrustLevel: cfg.TrustLevel,
+		MaxBodyBytes: cfg.MaxBodyBytes, Log: log,
 	})
 }
 
 // newChat is the chat, with vor for its sources and the daemon for its
-// answers. Its probes ask the services that ZHEN_HEALTH_TARGETS names.
-func newChat(cfg config, db *well.Store, daemon *agentd.Client, log zerolog.Logger) (*chat.Chat, error) {
-	client := func(setting string, urls ...string) (*http.Client, error) {
-		tr, err := transport(urls...)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", setting, err)
-		}
-		return &http.Client{Transport: tr, CheckRedirect: outbound.NoRedirect}, nil
-	}
-	toVor, err := client("VOR_URL", cfg.VorURL)
+// answers.
+func newChat(cfg config, db *well.Store, daemon *agentd.Client, probes outbound.Probes, log zerolog.Logger) (*chat.Chat, error) {
+	toVor, err := transport(cfg.VorURL)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("VOR_URL: %w", err)
 	}
-	vor, err := vorclient.New(cfg.VorURL, toVor)
+	vor, err := vorclient.New(cfg.VorURL, &http.Client{Transport: toVor, CheckRedirect: outbound.NoRedirect})
 	if err != nil {
 		return nil, fmt.Errorf("VOR_URL: %w", err)
 	}
@@ -201,17 +223,8 @@ func newChat(cfg config, db *well.Store, daemon *agentd.Client, log zerolog.Logg
 	for _, t := range cfg.HealthTargets {
 		health = append(health, chat.Target{Label: t.Name, URL: t.URL})
 	}
-	probed := []string{cfg.InferenceURL}
-	for _, t := range health {
-		probed = append(probed, t.URL)
-	}
-	toProbes, err := client("ZHEN_HEALTH_TARGETS", probed...)
-	if err != nil {
-		return nil, err
-	}
 	return chat.New(chat.Config{
-		Retriever: chat.NewRetriever(vor, cfg.VorTimeout, log), Daemon: daemon, Well: db,
-		Probes:       outbound.Probes{Client: toProbes, Timeout: cfg.ProbeTimeout},
+		Retriever: chat.NewRetriever(vor, cfg.VorTimeout, log), Daemon: daemon, Well: db, Probes: probes,
 		InferenceURL: cfg.InferenceURL, Health: health, RunbooksDir: cfg.RunbooksDir(),
 		Model: cfg.Model, ServedBy: cfg.ServedBy, TrustLevel: cfg.TrustLevel,
 		MaxBodyBytes: cfg.MaxBodyBytes, MaxQuestionBytes: cfg.MaxQuestionBytes, MaxFileBytes: cfg.MaxFileBytes,
@@ -275,7 +288,7 @@ func run(ctx context.Context, cfg config, log zerolog.Logger) error {
 	}
 	defer func() { _ = ln.Close() }() // and with it the socket's file
 	log.Info().Str("version", spec.VersionString()).Str("socket", cfg.Socket).Strs("allowed_hosts", cfg.AllowedHosts).
-		Str("vor", origin(cfg.VorURL)).Str("inference", origin(cfg.InferenceURL)).Str("agentd", origin(cfg.AgentdURL)).
+		Str("vor", outbound.Origin(cfg.VorURL)).Str("inference", outbound.Origin(cfg.InferenceURL)).Str("agentd", outbound.Origin(cfg.AgentdURL)).
 		Str("well", cfg.Well.Host).Bool("well_password_set", cfg.Well.Password != "").
 		Str("project_root", cfg.ProjectRoot).Int("trust_level", cfg.TrustLevel).
 		Msg("serving on the Unix socket; TLS, the TCP port and the login are zhen-ui-front's")
