@@ -114,6 +114,7 @@ func (c *Client) Ask(ctx context.Context, who Caller, q Question) (Answer, error
 }
 
 func (c *Client) gateIsDown(say gateError, cause error) error {
+	c.unavailable.Add(1)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.down {

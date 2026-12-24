@@ -61,6 +61,8 @@ type Store struct {
 	session string
 	// redact cleans a turn before the insert. An error saves nothing.
 	redact func(Turn) (Turn, error)
+
+	saved, refused, noWell atomic.Uint64 // turns
 }
 
 // Open checks the settings. It dials nothing: the first question does.

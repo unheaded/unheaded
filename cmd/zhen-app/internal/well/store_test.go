@@ -371,6 +371,25 @@ func TestAFailedSaveIsALogLineWithoutTheText(t *testing.T) {
 	}
 }
 
+// TestTheTurnsAreCounted by what became of each.
+func TestTheTurnsAreCounted(t *testing.T) {
+	turn := Turn{Role: "user", Content: "x"}
+	b := up(t)
+	b.Save(t.Context(), turn, turn)
+	b.zhen.fails(refusal("22001"))
+	b.Save(t.Context(), turn)
+	b.Store.redact = func(Turn) (Turn, error) { return Turn{}, errors.New("no rules") }
+	b.Save(t.Context(), turn)
+	if got, want := b.Saves(), (Saves{Saved: 2, Refused: 2}); got != want {
+		t.Errorf("%+v, want %+v", got, want)
+	}
+	n := noWell(t)
+	n.Save(t.Context(), turn)
+	if got, want := n.Saves(), (Saves{NoWell: 1}); got != want {
+		t.Errorf("without a Well: %+v, want %+v", got, want)
+	}
+}
+
 func TestABrowserThatLeftDoesNotLoseTheTurn(t *testing.T) {
 	b := up(t)
 	ctx, cancel := context.WithCancel(t.Context())

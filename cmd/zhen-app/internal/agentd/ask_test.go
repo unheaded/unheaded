@@ -163,6 +163,9 @@ func TestOneLineAnOutage(t *testing.T) {
 			t.Fatalf("after %d: %d lines, want %d\n%s", step.status, got, step.lines, &log)
 		}
 	}
+	if got := c.Unavailable(); got != 4 { // one a question, not one an outage
+		t.Errorf("%d questions had no gate, want 4", got)
+	}
 	if strings.Contains(log.String(), "canary") || !strings.Contains(log.String(), "the gate is required (HTTP 502)") {
 		t.Errorf("log %s", &log)
 	}
