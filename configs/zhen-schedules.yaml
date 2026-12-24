@@ -17,10 +17,11 @@
 #
 # Every job names a runbook (category/name under runbooks/) that is
 # approved: metadata.status approved with approved_by and approved_at
-# (ADR-024 "Authorship and approval"). Anything else, a runbook with no
-# status included, is refused: the daemon does not start on a file that
-# names one (a disabled job counts), and a job whose runbook lost its
-# approval fails its run without executing. Each run is one Kanban
+# (ADR-024 "Authorship and approval"). A job that names anything else, a
+# runbook with no status included, is refused and not run: the daemon
+# starts, warns once, lists the job with the reason, and asks again at each
+# of its slots, so it runs by itself once the runbook is approved. A file
+# that does not parse stops the daemon. Each run is one Kanban
 # card (type scheduled-run) and one zhen_agent_runs row (mode scheduled).
 # The heartbeat is built in (zhen_scheduler_heartbeat_timestamp_seconds,
 # every 60 s); it is not a job.
@@ -33,7 +34,7 @@ jobs: []
 
   # Weekly consolidation (the step's starting job). Out of the file since
   # 2026-12-24: data/conversation-memory-maintenance has no
-  # metadata.status, so the job no longer loads. It was disabled before
+  # metadata.status, so the job would be refused. It was disabled before
   # that: its steps run `sudo docker exec unheaded-postgres psql`, which the
   # unit's NoNewPrivileges refuses and which no longer reaches the Well
   # (TLS-only, per-role logins). Bring it back (and make `jobs:` a list

@@ -67,6 +67,19 @@ import (
 // (metadata.status approved with approved_by and approved_at: ADR-024
 // "Authorship and approval", champion.RunbookApproval); the approval is
 // checked when a job is loaded or added and again before every run.
+//
+// A job whose runbook cannot be read or is not approved is refused, not
+// fatal: the daemon starts, the job is held (listed with the reason, never
+// run, zhen_scheduler_job_refused 1, one WARN and one denied
+// runbook.schedule action when it becomes so), checked again at each of
+// its slots, and runs by itself from the slot at which its runbook is
+// approved. That holds for a job from the file and from the state overlay
+// alike, and for a job that was fine and lost its approval (that slot is a
+// failed run; the later ones are quiet). Until 2026-12-24 a draft or a stub
+// named in the file stopped the daemon, API and gate included; a merge or
+// an approval edit must not be able to do that. A schedule file that does
+// not parse still does. Adding a job (schedule_update) for such a runbook
+// stays an error: that is a person asking, and the answer is no.
 
 const (
 	topicSchedulerHeartbeat = "zhen.scheduler.heartbeat"
@@ -95,6 +108,11 @@ var (
 	schedulerLastSuccess = auto.NewGaugeVec(prom.GaugeOpts{
 		Name: "zhen_scheduler_job_last_success_timestamp_seconds",
 		Help: "Unix time of a scheduled job's last successful run, kept across restarts. For a job that has never succeeded: when the scheduler first loaded it.",
+	}, []string{"schedule"})
+	// A rule can read it: max by (schedule) (zhen_scheduler_job_refused) == 1.
+	schedulerJobRefused = auto.NewGaugeVec(prom.GaugeOpts{
+		Name: "zhen_scheduler_job_refused",
+		Help: "1 while a scheduled job is held back because its runbook cannot be read or is not approved (ADR-024), else 0. A refused job is listed, never run, and checked again at each slot.",
 	}, []string{"schedule"})
 	schedulerRecordFailures = auto.NewCounterVec(prom.CounterOpts{
 		Name: "zhen_scheduler_record_failures_total",
@@ -252,6 +270,8 @@ type schedChampion interface {
 	DispatchStanding(ctx context.Context, tc champion.ToolCall) (any, error)
 	RunbookShow(ctx context.Context, name string) (string, error)
 	RunbookList(ctx context.Context) ([]string, error)
+	// ScheduleRefused writes the denied runbook.schedule action.
+	ScheduleRefused(ctx context.Context, job, runbook string, cause error)
 }
 
 type schedulerConfig struct {
@@ -277,7 +297,12 @@ type jobState struct {
 	lastStatus  string
 	lastError   string
 	lastStarted time.Time
+	// refused is why the job is held back ("": it is not). Set by recheck.
+	refused string
 }
+
+// refusedNote is what a listing says under a refused job.
+const refusedNote = "Held back, not run. Checked again at each slot: it runs by itself once its runbook is approved (metadata.status approved, approved_by, approved_at, manifest written and sealed). To drop the job: schedule remove."
 
 // scheduleState is the -schedules-state overlay, and what the scheduler
 // remembers across restarts: when each job last started (catch_up) and
@@ -358,25 +383,24 @@ func newScheduler(ctx context.Context, cfg schedulerConfig) (*scheduler, error) 
 		if removed[j.Name] {
 			continue
 		}
-		if err := s.checkRunbook(ctx, j.Runbook); err != nil {
-			return nil, fmt.Errorf("job %s: %w", j.Name, err)
-		}
 		cad, _ := parseCadence(j.Every)
 		s.jobs[j.Name] = &jobState{scheduleJob: j, cad: cad, source: "config", next: s.firstDue(j, cad, now)}
 	}
-	// Added jobs were checked when added; one whose runbook is no longer
-	// approved is skipped (logged), not fatal: the file is the base.
+	// A job added at run time was approved when it was added. An entry that
+	// is not a job at all (a state file edited by hand) is skipped; one
+	// whose runbook is refused today is held like a job from the file.
 	for _, j := range s.state.Added {
 		if err := validateJob(j); err != nil {
 			cfg.Log.Warn("scheduler_state_job_skipped", "job", j.Name, "error", err.Error())
 			continue
 		}
-		if err := s.checkRunbook(ctx, j.Runbook); err != nil {
-			cfg.Log.Warn("scheduler_state_job_skipped", "job", j.Name, "error", err.Error())
-			continue
-		}
 		cad, _ := parseCadence(j.Every)
 		s.jobs[j.Name] = &jobState{scheduleJob: j, cad: cad, source: "added", next: s.firstDue(j, cad, now)}
+	}
+	// Judged once the schedule is whole, so a file job that an added one of
+	// the same name replaces is not reported.
+	for _, name := range s.namesLocked() {
+		_ = s.recheck(ctx, name, s.jobs[name].Runbook, "load")
 	}
 	s.paused = s.state.Paused
 	s.mu.Lock()
@@ -456,6 +480,44 @@ func (s *scheduler) checkRunbook(ctx context.Context, name string) error {
 	return champion.RunbookApproval(name+".yaml", []byte(body), s.cfg.Now())
 }
 
+// recheck asks checkRunbook for job's runbook and records the answer on the
+// job: refused with the reason, or not. A change is logged, and a job that
+// becomes refused is one WARN naming job, runbook and the state found, plus
+// one denied runbook.schedule action in the Champion's log; a job that
+// stays refused is silent. when is load or slot.
+func (s *scheduler) recheck(ctx context.Context, job, runbook, when string) error {
+	err := s.checkRunbook(ctx, runbook)
+	reason := ""
+	if err != nil {
+		reason = err.Error()
+	}
+	s.mu.Lock()
+	js := s.jobs[job]
+	if js == nil || js.Runbook != runbook { // removed or replaced meanwhile
+		s.mu.Unlock()
+		return err
+	}
+	was, source := js.refused, js.source
+	js.refused = reason
+	schedulerJobRefused.WithLabelValues(job).Set(b2f(reason != ""))
+	s.mu.Unlock()
+	switch {
+	case reason != "" && was == "":
+		s.cfg.Log.Warn("scheduler_job_refused", "job", job, "runbook", runbook, "source", source, "when", when, "reason", reason)
+		s.cfg.Champion.ScheduleRefused(ctx, job, runbook, err)
+	case reason == "" && was != "":
+		s.cfg.Log.Info("scheduler_job_no_longer_refused", "job", job, "runbook", runbook, "source", source, "was", was)
+	}
+	return err
+}
+
+func b2f(b bool) float64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
 // loop ticks until ctx ends, then waits for a run in flight.
 func (s *scheduler) loop(ctx context.Context, every time.Duration) {
 	if every <= 0 {
@@ -478,7 +540,11 @@ func (s *scheduler) loop(ctx context.Context, every time.Duration) {
 // wait blocks until the jobs started by earlier ticks have finished.
 func (s *scheduler) wait() { s.wg.Wait() }
 
-type dueJob struct{ name, runbook string }
+type dueJob struct {
+	name, runbook string
+	refused       bool // held back at this slot: ask again, run only if the answer changed
+	enabled       bool
+}
 
 // tick beats and starts the due jobs.
 func (s *scheduler) tick(ctx context.Context) {
@@ -489,8 +555,10 @@ func (s *scheduler) tick(ctx context.Context) {
 	if !s.paused && !s.busy {
 		for _, name := range s.namesLocked() {
 			j := s.jobs[name]
-			if j.isEnabled() && !now.Before(j.next) {
-				due = append(due, dueJob{name: j.Name, runbook: j.Runbook})
+			// A refused job keeps its slots, enabled or not: the slot is
+			// when it is asked about again.
+			if (j.isEnabled() || j.refused != "") && !now.Before(j.next) {
+				due = append(due, dueJob{name: j.Name, runbook: j.Runbook, refused: j.refused != "", enabled: j.isEnabled()})
 				j.next = j.cad.next(now)
 			}
 		}
@@ -522,7 +590,13 @@ func (s *scheduler) tick(ctx context.Context) {
 	go func() {
 		defer s.wg.Done()
 		for _, j := range due {
-			s.runJob(ctx, j)
+			// Held back: no card, no run row, until the answer changes.
+			if j.refused && (s.recheck(ctx, j.name, j.runbook, "slot") != nil || !j.enabled) {
+				continue
+			}
+			if j.enabled {
+				s.runJob(ctx, j)
+			}
 		}
 		s.mu.Lock()
 		s.busy = false
@@ -638,7 +712,7 @@ func (s *scheduler) runJob(ctx context.Context, j dueJob) {
 
 // execute re-checks the runbook's approval and runs it through the gate.
 func (s *scheduler) execute(ctx context.Context, j dueJob, refs []champion.Reference) error {
-	if err := s.checkRunbook(ctx, j.runbook); err != nil {
+	if err := s.recheck(ctx, j.name, j.runbook, "slot"); err != nil {
 		return err
 	}
 	out, err := s.cfg.Champion.DispatchStanding(ctx, champion.ToolCall{Name: "runbook_execute",
@@ -698,6 +772,10 @@ type jobView struct {
 	LastStatus  string     `json:"last_status,omitempty"`
 	LastError   string     `json:"last_error,omitempty"`
 	LastStarted *time.Time `json:"last_started,omitempty"`
+	// Refused is why the job is held back and not run; Note says what
+	// happens next. Both are absent for a job that runs.
+	Refused string `json:"refused,omitempty"`
+	Note    string `json:"note,omitempty"`
 }
 
 type schedulerView struct {
@@ -722,9 +800,27 @@ func (s *scheduler) view() schedulerView {
 	return v
 }
 
+// summary is the start line: how many jobs, and how many of them are held.
+func (s *scheduler) summary() string {
+	jobs := s.view().Jobs
+	refused := 0
+	for _, j := range jobs {
+		if j.Refused != "" {
+			refused++
+		}
+	}
+	if refused == 0 {
+		return fmt.Sprintf("%d job(s)", len(jobs))
+	}
+	return fmt.Sprintf("%d job(s), %d refused and not run (GET /api/v1/scheduler/list says why)", len(jobs), refused)
+}
+
 func (j *jobState) viewLocked() jobView {
 	jv := jobView{Name: j.Name, Runbook: j.Runbook, Every: j.Every, Enabled: j.isEnabled(), CatchUp: j.CatchUp, Source: j.source, NextDue: j.next,
-		LastRun: j.lastRun, LastStatus: j.lastStatus, LastError: j.lastError}
+		LastRun: j.lastRun, LastStatus: j.lastStatus, LastError: j.lastError, Refused: j.refused}
+	if j.refused != "" {
+		jv.Note = refusedNote
+	}
 	if !j.lastStarted.IsZero() {
 		t := j.lastStarted
 		jv.LastStarted = &t
@@ -770,6 +866,7 @@ func (s *scheduler) UpdateSchedule(ctx context.Context, op string, args map[stri
 			js.lastRun, js.lastStatus, js.lastError, js.lastStarted = old.lastRun, old.lastStatus, old.lastError, old.lastStarted
 		}
 		s.jobs[j.Name] = js
+		schedulerJobRefused.WithLabelValues(j.Name).Set(0)
 		s.state.Added = append(withoutJob(s.state.Added, j.Name), j)
 		s.state.Removed = withoutName(s.state.Removed, j.Name)
 		s.rememberLocked(s.cfg.Now())
@@ -786,6 +883,7 @@ func (s *scheduler) UpdateSchedule(ctx context.Context, op string, args map[stri
 			return nil, fmt.Errorf("no scheduled job %q", name)
 		}
 		delete(s.jobs, name)
+		schedulerJobRefused.DeletePartialMatch(prom.Labels{"schedule": name})
 		s.state.Added = withoutJob(s.state.Added, name)
 		if js.source == "config" {
 			s.state.Removed = append(withoutName(s.state.Removed, name), name)

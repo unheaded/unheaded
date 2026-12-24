@@ -78,11 +78,17 @@ def format_list(view):
     lines = [f'**Scheduled Jobs ({len(jobs)}):**\n']
     for j in jobs:
         on = j.get('enabled')
+        refused = j.get('refused')
+        state = 'REFUSED, not run' if refused else 'ENABLED' if on else 'disabled'
         last = j.get('last_status') or 'never run'
-        line = f'  {"●" if on else "○"} `{j.get("name")}` — `{j.get("runbook")}` {j.get("every")} [{"ENABLED" if on else "disabled"}] last: {last}'
+        line = f'  {"●" if on and not refused else "○"} `{j.get("name")}` — `{j.get("runbook")}` {j.get("every")} [{state}] last: {last}'
         if j.get('last_error'):
             line += f' ({j["last_error"][:120]})'
         lines.append(line)
+        if refused:
+            lines.append(f'      refused: {refused[:300]}')
+            if j.get('note'):
+                lines.append(f'      {j["note"][:300]}')
     if view.get('paused'):
         lines.append('\n**Paused** (emergency stop): no job starts until `resume schedules`.')
     lines.append('\nScheduler: `zhen-agentd -scheduler` (config ' + str(view.get('config', '?')) + ').')

@@ -89,7 +89,9 @@ ExecStart=/usr/local/bin/zhen-agentd \
     -schedules-state /var/lib/zhen-agentd/schedules-state.json
 # The scheduler (S-CHAMPION-HARDENING Phase 8) runs the approved runbooks in
 # /etc/unheaded/zhen/schedules.yaml (root:zhen-agentd 0640, read-only here)
-# from -project-root's runbooks/ and scripts/run-runbook.py. Run-time
+# from -project-root's runbooks/ and scripts/run-runbook.py. A job whose
+# runbook is not approved is held and listed, and does not stop the daemon;
+# a file that does not parse does (wiki/Zhen-AI.md "Scheduler"). Run-time
 # changes (web UI `schedule`/`unschedule`/`emergency stop`) persist to
 # -schedules-state under StateDirectory. Its heartbeat gauge reaches
 # Prometheus through -metrics-addr (ZHEN_METRICS_ADDR in the env file).

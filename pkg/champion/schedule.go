@@ -48,3 +48,23 @@ func (c *Champion) ScheduleUpdate(ctx context.Context, op string, args map[strin
 	c.completeAction(ctx, actionID, "completed", fmt.Sprintf("schedule %s %s", op, summarizeArgs(args)), "", time.Since(start))
 	return out, nil
 }
+
+// ScheduleRefused records, as one denied runbook.schedule row in the action
+// log, that the scheduler holds a job back because its runbook cannot be
+// read or is not approved (cause is checkRunbook's error, for an unapproved
+// runbook RunbookApproval's sentence). It is the row a refused
+// runbook_execute leaves, for a job that never got as far as one; it
+// decides nothing and changes nothing. A log that cannot take the row is
+// counted (champion_audit_write_failures_total) and does not undo the
+// refusal: the job stays held.
+func (c *Champion) ScheduleRefused(ctx context.Context, job, runbook string, cause error) {
+	reason := "refused"
+	if cause != nil {
+		reason = cause.Error()
+	}
+	id, err := c.logAction(ctx, "runbook.schedule", fmt.Sprintf("Scheduled job %s: runbook %s", job, runbook), "scheduler")
+	if err != nil {
+		return
+	}
+	c.completeAction(ctx, id, "denied", summarizeArgs(map[string]any{"job": job, "name": runbook}), reason, 0)
+}

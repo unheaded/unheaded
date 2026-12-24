@@ -370,7 +370,7 @@ func main() {
 			fatal("scheduler: %v", err)
 		}
 		srv.attachScheduler(sch)
-		fmt.Fprintf(os.Stderr, "zhen-agentd: scheduler on: %d job(s) from %s\n", len(sch.view().Jobs), sch.cfg.Path)
+		fmt.Fprintf(os.Stderr, "zhen-agentd: scheduler on: %s from %s\n", sch.summary(), sch.cfg.Path)
 		go func() { defer close(schedDone); sch.loop(schedCtx, defaultSchedulerTick) }()
 	} else {
 		close(schedDone)
