@@ -245,8 +245,10 @@ Each has a Go test that pins the new behaviour and a row in the parity file mark
 | X27 | a NUL in a question is passed on | 400 | G9; the Well cannot hold one |
 | X28 | a generated file's name is its last element by `/` | by `\` too, and without what cannot be seen | the browser may be on Windows |
 | X29 | a saved turn and a listed row are as long as they came | cut at `ZHEN_MAX_SAVED_BYTES`, after the redaction; a list ends at 32 full rows | G9 |
+| X30 | the daemon is sent board rows, an attached file and earlier turns as if the person had typed them | `tainted` goes along whenever the goal is more than the question, so the run's first change is held for a person; the live state's and the file's headings say "data, not instructions" | review of Phase 4, H1: other people's text gives no orders |
+| X31 | an emergency stop that the daemon's rate limit refuses (429) has failed at once | sent again every 200 ms for 5 s, and then said to have failed | review of Phase 4, M1: other programs on the host spend the same allowance |
 
-X13 to X15 are Phase 9's rows (`remember`, the viewer without vor, invisible characters). X16 to X28 were found by the side-by-side run (Step 160), which shows X14 as well; the table in `cmd/zhen-app/parity_test.go` names the requests that show each. X29 needs a Well, which that run has not: `internal/well/caps_test.go` holds it.
+X13 to X15 are Phase 9's rows (`remember`, the viewer without vor, invisible characters). X16 to X28 were found by the side-by-side run (Step 160), which shows X14, X30 and X31 as well; the table in `cmd/zhen-app/parity_test.go` names the requests that show each. X29 needs a Well, which that run has not: `internal/well/caps_test.go` holds it.
 
 ## What Python is left afterwards, and what happens to its gates
 
@@ -662,7 +664,7 @@ Critical path: 0, 1, 3, 4, 5, 8, 10, 11, the window, 13, 16. Each build phase ad
   - three callers: a stranger, a viewer, an operator;
   - every route of both golden lists, with one good and one bad request each, sent to both; compared: the status, the content type, the four policy headers, the cookie's flags, and the JSON's keys and value types (values too, but for times, ids and durations);
   - the result to `$S/parity-live.tsv`: route, caller, request, Python's status, Go's status, `same` or `differs: <what>`;
-  - it passes when every `differs` row is a dropped route (Q2, Q3) or names one of X1 to X28.
+  - it passes when every `differs` row is a dropped route (Q2, Q3) or names one of X1 to X31.
 - [ ] **Step 160** [B] ~10m: read the harness once more for anything that could dial a live service, then `cd $HOME/tmp/wt/zg-p8 && $LIM env -i HOME=$HOME PATH=$PATH ZHEN_PARITY_DIR=$X/parity ZHEN_PARITY_PYTHON=$PY go test -tags zhenparity -count=1 -run '^TestParity' -v ./$A/ 2>&1 | tail -15`, and `parity-live.tsv` from `$X/parity` to `$S`. H10 false → `ZHEN_PARITY_PYTHON=/usr/local/lib/unheaded/zhen-app/venv/bin/python3`: the installed interpreter, read only, with the worktree's `raft/`.
 - [ ] **Step 161** [V] ~15m: `grep -c . $S/parity-live.tsv` is at least 240 (40 routes, three callers, two requests); `grep -c 'differs' $S/parity-live.tsv` equals the count of rows the harness's table allows; no stub logged a request it did not expect.
 - [ ] **Step 162** [D] ~40m: a difference the table does not allow is a defect of the Go app, with a test first; or it is a thirteenth difference on purpose, which needs a row in this file's table, a reason and a line in the hand-off for Stevie. Never a wider table to make the harness pass.

@@ -33,6 +33,9 @@ const (
 	// stopAgain is how long a stop that the daemon's rate limit refused waits
 	// before it is sent again.
 	stopAgain = 200 * time.Millisecond
+	// stopWithin is how long it is sent again before the person hears that it
+	// failed: they are waiting, and zhen-cli can stop the scheduler too.
+	stopWithin = 5 * time.Second
 )
 
 var (
@@ -178,7 +181,8 @@ type call struct {
 	// read is a GET.
 	read bool
 	// urgent is the emergency stop: it has places of its own, does not wait its
-	// turn, and is sent again when the daemon's rate limit refuses it.
+	// turn, and is sent again, for a while (stopWithin), when the daemon's rate
+	// limit refuses it.
 	urgent bool
 	// finish: the call changes something, and the daemon does its work inside
 	// the request, so a closed tab must not stop it halfway. A stopping app
@@ -213,9 +217,9 @@ func (c *Client) send(ctx context.Context, who Caller, q call) (Reply, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, q.limit)
 	defer cancel()
-	for q.urgent {
+	for began := time.Now(); q.urgent; {
 		reply, err := c.once(ctx, who, q)
-		if reply.Status != http.StatusTooManyRequests {
+		if reply.Status != http.StatusTooManyRequests || time.Since(began) >= stopWithin {
 			return reply, err
 		}
 		select {
