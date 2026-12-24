@@ -5,7 +5,7 @@ Copyright (c) 2026 Stevie Bellis.
 # S-ZHEN-GO BATTLE PLAN: 17 Phases, 292 Steps
 
 **Date**: 2026-12-24
-**Status**: forged 2026-12-24, paper only. Nothing is built. Phase 0 waits for `feat/r5-sessions` to be merged into develop.
+**Status**: Phases 0 to 11 done 2026-12-24. The Go app runs on west since 22:59:32Z, proven with a temporary account, the real daemon, Well, vor and model; the rollback to Python was rehearsed both ways. In the window of Phase 12 until 2026-12-31; Phase 13 (Python leaves the repository) waits for it, for one use by Stevie and for round 1 of the asks.
 **Sprint**: S-ZHEN-GO. The Zhen web chat (`raft/zhen_app.py` and its modules) is rewritten in Go as `cmd/zhen-app`, and Python leaves the runtime (ADR-032). Stevie, 2026-12-24: "rewrite the Python chat app in Go and retire Python from the runtime (15 locked packages go). The longest item here, several nights." That word lifts ADR-112's freeze for this plan only; a new idea found while executing becomes a parked `Proposed` ADR, never scope.
 **Prerequisite**: develop `14a48116f` or later with `feat/r5-sessions` merged; tree clean but for `?? demos/doom/`; west's hold on.
 **Target**:

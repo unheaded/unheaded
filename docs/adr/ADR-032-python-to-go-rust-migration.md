@@ -113,3 +113,7 @@ Go and Rust binaries are statically compiled — no runtime dependencies, no pip
   - Mitigate: benchmark early, fall back to custom Rust FAISS-equivalent if needed
 - MCP specification may evolve — Go implementation needs to track changes
   - Mitigate: MCP is simple JSON-RPC, changes are minimal
+
+## Note 2026-12-24: the web chat is Go
+
+The Zhen web UI's app is `cmd/zhen-app` (S-ZHEN-GO), on west since that day; login is the front's (`cmd/zhen-ui-front`). The Flask app under `raft/` stays, in the repository and on west, until the rollback window ends on 2026-12-31; then Phase 13 of the plan removes it with its lock. Still Python on a host after that: `scripts/run-runbook.py`, which runs every runbook, and `scripts/module_binds.py`.
