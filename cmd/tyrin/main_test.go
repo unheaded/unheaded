@@ -439,3 +439,45 @@ func TestAdvisoryRoutesAreMounted(t *testing.T) {
 		}
 	}
 }
+
+// tyrin vex -out writes beside the file and renames: a second run replaces
+// the first, and nothing else is left in the directory.
+func TestWriteVEXToAFile(t *testing.T) {
+	dir := t.TempDir()
+	report := filepath.Join(dir, "in", "advisories.json")
+	if err := os.Mkdir(filepath.Dir(report), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := advisory.Write(report, advisoryReport()); err != nil {
+		t.Fatal(err)
+	}
+	outDir := filepath.Join(dir, "out")
+	if err := os.Mkdir(outDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(outDir, "vex.cdx.json")
+	if err := os.WriteFile(out, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var said bytes.Buffer
+	if err := writeVEX(&said, report, out); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(b, []byte(`"CycloneDX"`)) || !strings.Contains(said.String(), out) {
+		t.Fatalf("wrote %.80q, said %q", b, said.String())
+	}
+	left, err := os.ReadDir(outDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 1 {
+		t.Fatalf("%d files in the directory, want the document alone: %v", len(left), left)
+	}
+	if err := writeVEX(&said, report, filepath.Join(dir, "absent", "x.json")); err == nil {
+		t.Fatal("a directory that is not there was accepted")
+	}
+}

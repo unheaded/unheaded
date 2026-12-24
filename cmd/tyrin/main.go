@@ -11,6 +11,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -699,19 +700,26 @@ func writeVEX(w io.Writer, report, out string) error {
 		_, err := w.Write(b)
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(out), ".vex.")
+	dir, err := os.OpenRoot(filepath.Dir(out))
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	if _, err := tmp.Write(b); err != nil {
-		_ = tmp.Close()
+	defer dir.Close()
+	name := filepath.Base(out)
+	tmp := "." + name + "." + rand.Text()
+	f, err := dir.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
 		return err
 	}
-	if err := tmp.Close(); err != nil {
-		return err
+	_, err = f.Write(b)
+	if cerr := f.Close(); err == nil {
+		err = cerr
 	}
-	if err := os.Rename(tmp.Name(), out); err != nil {
+	if err == nil {
+		err = dir.Rename(tmp, name)
+	}
+	if err != nil {
+		_ = dir.Remove(tmp)
 		return err
 	}
 	_, err = fmt.Fprintf(w, "tyrin vex: %d advisories -> %s\n", n, out)
