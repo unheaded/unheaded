@@ -667,7 +667,12 @@ type askRequest struct {
 	// Question is the person's question alone, when Goal wraps it in a
 	// preamble. It seeds retrieval in place of Goal (agent.Config
 	// RetrieveQuery); empty means Goal does.
-	Question    string  `json:"question,omitempty"`
+	Question string `json:"question,omitempty"`
+	// Tainted says that Goal holds text that is not the person's own question:
+	// rows, a file, earlier turns. The run then starts as one that has read
+	// tool output (agent.Config Tainted): its first change is held. It can
+	// only make a run stricter; without it nothing changes.
+	Tainted     bool    `json:"tainted,omitempty"`
 	ProjectRoot string  `json:"project_root,omitempty"` // overrides default; must equal server's project_root for now
 	SessionID   string  `json:"session_id,omitempty"`
 	K           int     `json:"k,omitempty"`
@@ -784,6 +789,7 @@ func (s *server) handleAsk(w http.ResponseWriter, r *http.Request) {
 		Seed:          req.Seed,
 		Principal:     requestPrincipal(r), // RT-03: pending tokens bind to the caller
 		RetrieveQuery: strings.TrimSpace(req.Question),
+		Tainted:       req.Tainted,
 	}
 	if !s.askTokens {
 		cfg.OnPending = s.askPending(champ, req.SessionID)
@@ -968,6 +974,7 @@ func (s *server) handleAskStream(w http.ResponseWriter, r *http.Request) {
 		Seed:          req.Seed,
 		Principal:     requestPrincipal(r), // RT-03: pending tokens bind to the caller
 		RetrieveQuery: strings.TrimSpace(req.Question),
+		Tainted:       req.Tainted,
 	}
 	if !s.askTokens {
 		cfg.OnPending = s.askPending(champ, req.SessionID)

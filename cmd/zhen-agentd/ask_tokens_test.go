@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -140,5 +142,75 @@ func TestAsk_QuestionSeedsRetrieval(t *testing.T) {
 				t.Errorf("stream=%v question=%q: retrieval seeded with %q; want [%q]", stream, tc.question, rec.calls, tc.want)
 			}
 		}
+	}
+}
+
+// "tainted" says that the goal holds text the person did not write. The run's
+// first change is then held. No value of it lets a run do more than one without
+// it: a change after an observation is held whatever the body says, and one that
+// is no boolean is refused, not read as false.
+func TestAsk_TaintedOnlyMakesARunStricter(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		for _, tc := range []struct {
+			body         string // after the goal
+			first, after bool   // held
+			status       int
+		}{
+			{``, false, true, http.StatusOK},
+			{`,"tainted":true`, true, true, http.StatusOK},
+			{`,"tainted":false`, false, true, http.StatusOK},
+			{`,"tainted":null`, false, true, http.StatusOK},
+			{`,"tainted":"true"`, true, true, http.StatusBadRequest},
+			{`,"tainted":1`, true, true, http.StatusBadRequest},
+		} {
+			srv, root := askServer(t, nil, false)
+			srv.retriever = canonicalStub()
+			call := func(name string) string {
+				return fmt.Sprintf(`{"thought":"write","tool_call":{"name":"write_file","args":{"path":%q,"content":"x"}}}`, filepath.Join(root, name))
+			}
+			srv.llm = &scriptedLLM{out: []string{call("first"), call("after"), `{"thought":"done","answer":"ok"}`}}
+			w := httptest.NewRecorder()
+			r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"goal":"tidy up"`+tc.body+`}`))
+			if stream {
+				srv.handleAskStream(w, r)
+			} else {
+				srv.handleAsk(w, r)
+			}
+			if w.Code != tc.status {
+				t.Errorf("stream=%v %s: status %d: %s", stream, tc.body, w.Code, w.Body)
+			}
+			for name, held := range map[string]bool{"first": tc.first, "after": tc.after} {
+				if _, err := os.Stat(filepath.Join(root, name)); (err != nil) != held {
+					t.Errorf("stream=%v %s: the %s change was held: %v, want %v", stream, tc.body, name, err != nil, held)
+				}
+			}
+			if n := strings.Count(w.Body.String(), `"pending_confirmation":true`); tc.status == http.StatusOK && (n == 2) != tc.first {
+				t.Errorf("stream=%v %s: %d changes are reported held", stream, tc.body, n)
+			}
+		}
+	}
+}
+
+// The daemon's own document has every field of the body.
+func TestAsk_TheDocumentHasEveryField(t *testing.T) {
+	var doc struct {
+		Components struct {
+			Schemas map[string]struct {
+				Properties map[string]struct{ Type string }
+			}
+		}
+	}
+	if err := json.Unmarshal(openapiSpec, &doc); err != nil {
+		t.Fatal(err)
+	}
+	have := doc.Components.Schemas["AskRequest"].Properties
+	for f := range reflect.TypeFor[askRequest]().Fields() {
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if have[name].Type == "" {
+			t.Errorf("openapi.json does not describe %q", name)
+		}
+	}
+	if have["tainted"].Type != "boolean" {
+		t.Errorf("tainted is a %q", have["tainted"].Type)
 	}
 }
