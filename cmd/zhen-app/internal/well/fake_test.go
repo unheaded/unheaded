@@ -179,7 +179,7 @@ type bench struct {
 
 func testConfig() Config {
 	return Config{Host: "well.test", Port: 6432, User: "app_zhen", Password: "canary-7731", Name: "unheaded_zhen",
-		BoardName: "unheaded_app", SSLMode: "require", Timeout: 2 * time.Second}
+		BoardName: "unheaded_app", SSLMode: "require", Timeout: 2 * time.Second, MaxSaved: testSaved}
 }
 
 // newBench opens a Store whose dial never leaves the process.

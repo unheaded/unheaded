@@ -57,7 +57,7 @@ type config struct {
 	// inside the unit's TimeoutStopSec.
 	StopGrace time.Duration
 
-	MaxBodyBytes, MaxQuestionBytes, MaxFileBytes, MaxTurnBytes, MaxAskBytes, MaxSavedBytes int
+	MaxBodyBytes, MaxQuestionBytes, MaxFileBytes, MaxTurnBytes, MaxAskBytes int
 
 	// MaxCalls is how many calls into zhen-agentd may run at once,
 	// MaxCallsPerPerson how many of them for one person.
@@ -78,6 +78,7 @@ type wellConfig struct {
 	SSLMode         string
 	SSLRootCert     string
 	Timeout         time.Duration // a statement's, and a dial's
+	MaxSaved        int           // bytes of one saved text
 }
 
 // healthTarget is one service the status views probe.
@@ -138,6 +139,7 @@ func loadConfig(socket string, lookup lookupFunc) (config, error) {
 			SSLMode:     e.oneOf("ZHEN_DB_SSLMODE", "verify-full", "verify-ca", "require"),
 			SSLRootCert: e.str("ZHEN_DB_SSLROOTCERT", ""),
 			Timeout:     e.duration("ZHEN_DB_TIMEOUT", 5*time.Second),
+			MaxSaved:    e.integer("ZHEN_MAX_SAVED_BYTES", 32<<10, 1, maxSaved),
 		},
 		ProjectRoot:    e.absPath("ZHEN_PROJECT_ROOT"),
 		Model:          e.str("ZHEN_MODEL", "qwen2.5-coder-7b-instruct"),
@@ -160,7 +162,6 @@ func loadConfig(socket string, lookup lookupFunc) (config, error) {
 		MaxFileBytes:     e.integer("ZHEN_MAX_FILE_BYTES", 24<<10, 1, maxCap),
 		MaxTurnBytes:     e.integer("ZHEN_MAX_TURN_BYTES", 4<<10, 1, maxCap),
 		MaxAskBytes:      e.integer("ZHEN_MAX_ASK_BYTES", 60<<10, 1, maxAsk),
-		MaxSavedBytes:    e.integer("ZHEN_MAX_SAVED_BYTES", 32<<10, 1, maxSaved),
 
 		StopGrace:         e.duration("ZHEN_STOP_GRACE", 18*time.Second),
 		MaxCalls:          e.integer("ZHEN_MAX_CALLS", 16, 1, 1<<10),

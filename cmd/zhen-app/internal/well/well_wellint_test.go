@@ -53,7 +53,7 @@ func open(t *testing.T, port int, timeout time.Duration) *Store {
 	t.Helper()
 	st, err := Open(Config{Host: "127.0.0.1", Port: port, User: "app_zhen", Password: os.Getenv("WELL_TEST_ZHEN_APP_PASSWORD"),
 		Name: "unheaded_zhen", BoardName: "unheaded_app", SSLMode: "verify-full", SSLRootCert: os.Getenv("WELL_TEST_ZHEN_APP_CA"),
-		Timeout: timeout}, zerolog.New(zerolog.NewTestWriter(t)))
+		Timeout: timeout, MaxSaved: 32 << 10}, zerolog.New(zerolog.NewTestWriter(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestWell_ARowArrivesRedacted(t *testing.T) {
 	word := tag()
 	st.Save(t.Context(), Turn{Role: "user", Content: word + " mail jane@example.org, key sk-ant-" + strings.Repeat("z", 24) + "\x00"},
 		Turn{Role: "assistant", Content: word + " answer", Sources: `[{"preview":"cc bob@example.com\u0000"}]`, Model: strings.Repeat("m", 300), Elapsed: time.Second})
-	rows, err := st.conversations(t.Context(), "read back", searchSQL, true, word, 10)
+	rows, err := st.conversations(t.Context(), "read back", searchSQL, true, word, st.maxSaved, 10)
 	if err != nil || len(rows) != 2 {
 		t.Fatalf("%d rows, %v", len(rows), err)
 	}
@@ -251,6 +251,45 @@ func TestWell_EveryStatementRuns(t *testing.T) {
 		if !strings.Contains(c[0], c[1]) {
 			t.Errorf("%s: no %q in\n%s", name, c[1], c[0])
 		}
+	}
+}
+
+// TestWell_ALongRowIsCut: by the server, whoever wrote it, and JSON that is
+// too long is left out.
+func TestWell_ALongRowIsCut(t *testing.T) {
+	st, ctx, word := live(t), t.Context(), tag()
+	const most = 32 << 10
+	long := word + " " + strings.Repeat("é ", most)
+	if err := st.zhen.exec(ctx, "a long turn", time.Second, `INSERT INTO zhen_conversations (session_id, role, content, sources, model) VALUES ('qa', 'user', $1, to_jsonb(ARRAY[$1::text]), '')`, long); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.zhen.exec(ctx, "a long action", time.Second, `
+		INSERT INTO zhen_actions (session_id, action_type, status, intent, parameters, triggered_by, result_summary, error)
+		VALUES ('qa', 'runbook.execute', 'completed', $1, jsonb_build_object('x', $1::text), 'zhen', $1, $1)`, long); err != nil {
+		t.Fatal(err)
+	}
+	found, err := st.conversations(ctx, "read it", searchSQL, true, word, st.maxSaved, 1)
+	if err != nil || len(found) != 1 || len(found[0].Content) > most || len(found[0].Content) < most-1 || string(found[0].Sources) != "[]" {
+		t.Errorf("%d rows, %v", len(found), err)
+	}
+	acts, err := st.actions(ctx, "runbook", 1)
+	if err != nil || len(acts) != 1 || len(acts[0].Intent) > most || len(acts[0].ResultSummary) > most || len(acts[0].Error) > most || string(acts[0].Parameters) != `{"left_out": "too long"}` {
+		t.Errorf("%d actions, %v", len(acts), err)
+	}
+	if got, _ := st.Command(ctx, "recall "+word); !strings.Contains(got, word) || len(got) > 1000 {
+		t.Errorf("recall: %d bytes", len(got))
+	}
+	// Many of them end the list early, and the connection is still good.
+	for range listTexts + 5 {
+		if err := st.zhen.exec(ctx, "a long turn", time.Second, `INSERT INTO zhen_conversations (session_id, role, content, model) VALUES ('qa', 'user', $1, '')`, word+strings.Repeat(" a", most/2)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if found, err := st.conversations(ctx, "list them", conversationsSQL, false, st.maxSaved, 200); err != nil || len(found) != listTexts {
+		t.Errorf("%d rows, %v", len(found), err)
+	}
+	if !st.Connected() {
+		t.Error("the connection is gone")
 	}
 }
 

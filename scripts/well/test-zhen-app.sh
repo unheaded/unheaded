@@ -13,7 +13,8 @@
 #   4. the side note ranks as zhen-agentd's recall does, and `recall <topic>`
 #      falls back to any word, the closest row first; text is never a query;
 #   5. every route's statement runs: conversations, search, audit, runbook
-#      runs, the board's counts (from unheaded_app), remember, forget;
+#      runs, the board's counts (from unheaded_app), remember, forget; a long
+#      row is cut by the server and a list of them ends early;
 #   6. app_zhen cannot create a table in either database, and the board's
 #      connection cannot write at all;
 #   7. a connection the server ends is replaced; a server that freezes under
@@ -95,7 +96,7 @@ export WELL_TEST_ZHEN_APP_PORT="$PORT" WELL_TEST_ZHEN_APP_PASSWORD="$ZPW" WELL_T
 status=0
 (cd "$R" && go test -count=1 -p 1 -race -tags wellint -run '^TestWell_' -v ./cmd/zhen-app/ ./cmd/zhen-app/internal/well/) >"$TMP/go.out" 2>&1 || status=$?
 for name in OneTLSConnectionEach ARowArrivesRedacted TheSideNoteRanksAsTheDaemonsRecall RecallFallsBackToAnyWord \
-	EveryStatementRuns TheRoleCannotCreateATable TheBoardIsReadOnly AnEndedConnectionIsReplaced \
+	EveryStatementRuns ALongRowIsCut TheRoleCannotCreateATable TheBoardIsReadOnly AnEndedConnectionIsReplaced \
 	AFrozenServerCostsOneTimeout ASlowStatementIsCancelled TheProgramConnects RememberIsHeldToItsSettings; do
 	if grep -q "^--- PASS: TestWell_$name " "$TMP/go.out"; then pass "$name"; else fail "$name"; fi
 done

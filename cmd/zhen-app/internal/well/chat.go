@@ -17,6 +17,9 @@ const (
 	recallUsage  = "Usage: `recall <topic>` or `recall last week`"
 	decidedUsage = "Usage: `what did we decide about <topic>?`"
 	awayText     = "The Well is not connected — conversation history unavailable."
+
+	// quotedRunes is the most of a message an answer quotes.
+	quotedRunes = 300
 )
 
 // Command answers the two chat commands that read past conversations,
@@ -89,7 +92,7 @@ func (s *Store) decided(ctx context.Context, topic string) string {
 	case len(found) == 0:
 		return fmt.Sprintf("No decisions found about \"%s\" in conversation history.\n\nTry `recall %s` for a broader search.", topic, topic)
 	}
-	return quote(fmt.Sprintf(`**Decisions about "%s"%s:**`, topic, how), found, 300, false)
+	return quote(fmt.Sprintf(`**Decisions about "%s"%s:**`, topic, how), found, quotedRunes, false)
 }
 
 // anyWord is the rows that share a word with topic. A failure is no rows.

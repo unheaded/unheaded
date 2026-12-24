@@ -25,7 +25,7 @@ func routes(s *Store) map[string]http.Handler {
 		"GET /api/v1/audit/recent":         http.HandlerFunc(s.RecentActions),
 		"GET /api/v1/runbooks/recent":      http.HandlerFunc(s.RecentRuns),
 		"GET /api/v1/kanban/summary":       http.HandlerFunc(s.BoardSummary),
-		"POST /api/v1/remember":            s.Remember(testBody, testSaved),
+		"POST /api/v1/remember":            s.Remember(testBody),
 		"POST /api/v1/forget":              s.Forget(testBody),
 	}
 }
@@ -201,7 +201,7 @@ func TestSearchConversations(t *testing.T) {
 	if status != 200 || body != want {
 		t.Errorf("%d\n%s\nwant\n%s", status, body, want)
 	}
-	if calls := b.zhen.asked(); !reflect.DeepEqual(calls, []call{{searchSQL, []any{"') OR wotan\uFFFD", int64(20)}}}) {
+	if calls := b.zhen.asked(); !reflect.DeepEqual(calls, []call{{searchSQL, []any{"') OR wotan\uFFFD", int64(testSaved), int64(20)}}}) {
 		t.Errorf("asked %q", calls)
 	}
 	for _, q := range []string{"", "?q=", "?q=%20%00"} {
@@ -228,7 +228,7 @@ func TestRecentActions(t *testing.T) {
 		t.Errorf("%d %s", status, body)
 	}
 	calls := b.zhen.asked()
-	if !reflect.DeepEqual(calls[0].args, []any{"%", int64(25)}) || !reflect.DeepEqual(calls[1].args, []any{hostile + "%", int64(3)}) ||
+	if !reflect.DeepEqual(calls[0].args, []any{"%", int64(testSaved), int64(25)}) || !reflect.DeepEqual(calls[1].args, []any{hostile + "%", int64(testSaved), int64(3)}) ||
 		calls[0].sql != actionsSQL || calls[1].sql != actionsSQL {
 		t.Errorf("asked %q", calls)
 	}
