@@ -2,7 +2,7 @@
 
 Small signed MBC network functions run per flow by the UPC interpreter on
 the packet path. Decision record: [ADR-108](../docs/adr/ADR-108-mbc-cartridges.md)
-(Proposed). Third client of the [UPC programmatic API](UPC-Overview), after
+(Accepted). Third client of the [UPC programmatic API](UPC-Overview), after
 Doom and xv6.
 
 ## What
@@ -51,10 +51,11 @@ upc-cartridgectl --pubkey LAB.pub swap pass --from 0 --to 1
 upc-cartridgectl down
 ```
 
-The registry is Sophia (`--sophia URL`, category `cartridge`, root key
-`0x15`; records written before the assignment under `x-cartridge` are still
-read) or a file-backed directory (`--registry-dir`, default
-`/var/lib/unheaded/cartridges`). Every `load` verifies the seal and runs the
+The registry is a file-backed directory (`--registry-dir`, default
+`/var/lib/unheaded/cartridges`); `--sophia` is refused since the Sophia
+service was removed (ADR-147 decision 7). `up` takes `-allow-untrusted-obj`
+for an object in a build tree, and refuses on a kernel with no verifier
+budget (below). Every `load` verifies the seal and runs the
 validator on the exact bytes it then writes.
 
 ## Metrics
@@ -140,12 +141,46 @@ Fuzz targets `fuzz_cart_differential` and `fuzz_cart_image` live in
 commands and the LICH-015 hand-off:
 [`tomb/lich/UPC-CARTRIDGE-HOOKS.md`](../tomb/lich/UPC-CARTRIDGE-HOOKS.md).
 
-## Budgets and costs (2026-10-23)
+## Verifier budget per kernel
 
-| Program | Verifier processed insns | Gate |
+The verifier's count for the same object depends on the kernel, so the budget
+is one row per kernel in `pkg/cartridge/verifier-budget.tsv` (ADR-108, addendum
+2026-12-07):
+
+| Program | Kernel 6.17 (2026-10-23) | Kernel 7.0 (2026-12-07 on 7.0.0-44; 2026-12-16 on 7.0.0-48) |
 |---|---|---|
-| `cart_xdp` | 42,743 | 500,000 |
-| `cart_tick` | 146,897 | 500,000 |
+| `cart_xdp` | 42,743, budget 500,000 | 245,185, **no row** |
+| `cart_tick` | 146,897, budget 500,000 | 834,229, **no row** |
+
+The 7.0 counts are recorded where every program's are, in
+`docs/policy/ebpf-insns-baseline.tsv`, and pass that file's own gate (under
+900,000, ADR-012). They are over ADR-108's 500,000, and the addendum holds a
+7.0 row until the growth is understood: so no cartridge runs on 7.0.
+
+A row is `kernel<TAB>cart_xdp<TAB>cart_tick<TAB>reason`: the kernel's
+major.minor alone (`7.0`; a longer key is refused), a budget of 1 to 1,000,000
+for each program, and the reason the row may exist. The table is compiled
+into the binaries that read it.
+
+What refuses on a kernel with no row, and what does not:
+
+| | Without a row |
+|---|---|
+| `upc-cartridgectl up` | Loads, checks, unpins, exits 1. The refusal names the running kernel, the key a row needs, the file, and the two counts it has just measured. |
+| `TestLoad_VerifierBudget` (pkg/cartridge, as root) | Fails with the same text, after logging `VERIFIER cart_xdp processed N insns` and the same for `cart_tick`. |
+| `scripts/upc-regression.sh`, stage 3 | Two `no budget for kernel` lines and `pkg/cartridge root tests`: REGRESSION. `scripts/test-go-root.sh` fails with it. |
+| Every other root test of pkg/cartridge (the three cartridges, the three-engine differential, replay, the benchmarks) | Runs: `BPF_PROG_TEST_RUN`, nothing attached, no budget check. |
+| `upc-cartridgectl load`, `serve`, `pump` on pins that already exist | Run: only `up` checks. |
+| `scripts/check-ebpf-insns.sh` | Passes: it has its own 7.0 rows. |
+
+To give a kernel a row: measure as root (the two `VERIFIER` lines, or the
+refusal of `up`), add the row with its reason, change the two tests in
+`pkg/cartridge/budget_test.go` that assert 7.0 has none (`TestEmbeddedBudget`,
+`TestCheckBudget`), rebuild `upc-cartridgectl` and the test binary, and record
+the row in ADR-108 with a dated section. The budget numbers and the reason are
+Stevie's.
+
+## Costs (2026-10-23, kernel 6.17)
 
 `scripts/upc-regression.sh` load-tests the object as its third variant.
 One interpreted instruction costs about 3-7 ns on west (4 steps per

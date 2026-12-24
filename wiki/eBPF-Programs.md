@@ -22,23 +22,26 @@ Workspace members of `ebpf/Cargo.toml` (GPL-2.0-only):
 | `latency-probe` | kprobe / kretprobe | TCP latency (RTT) |
 | `syscall-tracer` | raw tracepoint | Syscall auditing |
 | `shield-ebpf` | XDP + TC | Protocol Shield: Monad stamp/validate at the boundary |
-| `hop-ebpf` | XDP | Per-hop Monad processing; validator, key and retry checks, off by default; enforce runs as observe unless built with `hop-enforce`, which only the test object is (ADR-125). In that build an enforcing hop also drops a bad CRC, a CHAOS-flagged packet and a ring with no validator; a packet at the CONFIG key 3 hop limit drops in every build |
+| `hop-ebpf` | XDP | Per-hop Monad processing; validator, key and retry checks, off by default; enforce runs as observe unless built with `hop-enforce`, which only the test object is (ADR-125). In that build an enforcing hop also drops a bad CRC, a CHAOS-flagged packet and a ring with no validator; a packet at the CONFIG key 3 hop limit drops in every build. `unheaded-hop.service` loads it in observe mode ([The hop unit](#the-hop-unit-observe-mode)) |
 | `yaldabaoth-ebpf` | TC egress | Chaos: corrupt, delay, duplicate or truncate registered flows |
 | `monad-cpu-ebpf` | XDP | The UPC: MBC interpreter (Doom, xv6) |
 | `firewall-ebpf`, `maglev-ebpf`, `canary-ebpf`, `qos-ebpf`, `failover-ebpf`, `compliance-ebpf`, `nfv-ebpf`, `version-ebpf`, `anomaly-ebpf` | XDP | Monad CPU applications (apps 03-12) |
+
+`compliance-ebpf` is the one of these a unit loads: `ebpf-loader --only compliance-ebpf`, in the lab namespace `lab127` only ([[Compliance Paperwork|Compliance-Paperwork]], "Wire compliance in the lab"). It drops, with empty maps too.
 
 Shared crates: `common`, `monad-common`, `pqc-common`. `trace-collector-go` loads packet-marker, flow-tracker and latency-probe on west and east ([[Systemd Units|Systemd-Units]]).
 
 ### `unheaded hop`
 
-The CLI writes hop-ebpf's check maps, pinned under `/sys/fs/bpf/unheaded/hop-ebpf` (`--pin-dir` changes it). Both commands need CAP_BPF.
+The CLI writes hop-ebpf's check maps, pinned under `/sys/fs/bpf/unheaded/hop-ebpf` (`--pin-dir` changes it), and reads its counters. The two writers need CAP_BPF. The binary is built and installed as `unheaded-cli` (`scripts/build-binaries.sh --out DIR unheaded-cli`); it calls itself `unheaded`.
 
 | Command | Does |
 |---------|------|
 | `unheaded hop rules apply --file <rules.yaml>` | Adds or replaces the validators, HMAC keys and retry entries in a rules file (`pkg/hoprules` gives the format). Without `--prune` nothing is removed. The check mode stays as it is, so rules written while it is off do nothing. |
 | `... --prune` | Off by default. After the file's entries have landed, deletes what `HOP_VALIDATORS`, `HMAC_KEYS` and `RETRY_TOKENS` hold and the file does not, validators first, and prints one `deleted` line per entry. `CONFIG` (the mode) is never pruned. The flow-0 check then reads the file alone. Deleting a validator removes a check: it happens only on this flag. |
 | `... --dry-run` | Runs every check, prints `would apply` with the counts and, with `--prune`, one `would delete` line per entry, and changes nothing. Run it before a first `--prune` on a host. |
-| `unheaded hop mode <off\|observe\|enforce>` | Sets the check mode (CONFIG key 4). `enforce` is refused until `hoprules.EnforceBlockers` is empty (today FND-031, FND-033, FND-035), and the packaged object runs enforce as observe anyway (ADR-125). |
+| `unheaded hop mode <off\|observe\|enforce>` | Sets the check mode (CONFIG key 4). `enforce` is refused until `hoprules.EnforceBlockers` is empty (today FND-031 and FND-035), and the packaged object runs enforce as observe anyway (ADR-125). |
+| `unheaded hop status` | Prints the check mode, the hop id (CONFIG key 0), the hop limit (CONFIG key 3) and every `STATS` counter by the object's own name, one `name value` a line. Reads only, and from any owner's pins: the writers' pin checks below do not apply to it. Nothing exports these counters; this is how they are read. |
 
 #### Flow 0 (FND-035)
 
@@ -59,9 +62,50 @@ The key file is read and checked, and its bytes go no further: the `HMAC_KEYS` e
 
 A secret manager that hands out its files through a symlinked directory (`/run/secrets` under some of them) needs the directory's real path in `key_file`.
 
+### The hop unit (observe mode)
+
+`unheaded-hop.service` loads hop-ebpf with its maps pinned, writes a rules file and sets the check mode to observe (ADR-125; Stevie's word 2026-12-22 covers observe only). Observe runs the checks, counts them and reports a failure as an ANOMALY event; no packet is dropped because of a check. Three things keep it that way: the unit installs the default object, which runs an enforce setting as observe; `hop mode` refuses enforce, so `HOP_CHECK_MODE=enforce` fails the start; and the pins are the unit's own account's, so `hop mode` and `hop rules apply` in any other hand, root's included, are refused by the pin check above.
+
+| Setting (`/etc/unheaded/hop.env`, from `deploy/systemd/hop.env.example`) | Default | What |
+|---|---|---|
+| `HOP_IFACE` | none: required | The interface `hop_xdp` attaches to. West: `steel125-n`, in the lab namespace. |
+| `HOP_XDP_FLAG` | `--xdp-skb-mode` | Generic XDP, the only mode a veth or a bridge has. Empty asks for native. |
+| `HOP_RULES` | `/etc/unheaded/hop-rules.yaml` | The rules file, written at start and on `systemctl reload unheaded-hop` (adds and replaces; a restart starts from empty maps). From `deploy/systemd/hop-rules.yaml.example`. A ring with no validator runs no check. |
+| `HOP_CHECK_MODE` | `observe` | `off` or `observe`. |
+
+The namespace is the drop-in `unheaded-hop.service.d/lab-netns.conf`: `lab125`, made by `unheaded-lab-netns@125.service` (`scripts/lab-netns.sh`: both ends of the veth pair `steel125-n` and `steel125-h` inside it, no link to the root namespace).
+
+**Why a lab namespace.** `hop_xdp` passes a packet with no Monad untouched: not IPv6, no Hop-by-Hop header, or no option 0x3E, and it returns `XDP_PASS` after counting `packets_total`, `packets_ipv6` and `packets_hbh`. Shield, which stamps the Monad, is loaded nowhere, so on every real interface of west `monad_found` and `checks_run` would stay 0, at the price of generic XDP on live traffic. In `lab125` the frames are `steel-echo monad-send`'s, and whatever the program does to them harms nothing.
+
+**What attaching to a real interface would mean** (the second step; it needs Stevie's word, and Shield or another source of Monads on that interface to be worth it):
+
+- An interface holds one XDP program. `br-unhe-data` is the trace collector's (`packet_marker`), in generic mode; a second attach, generic or native, is refused by the kernel. Hop needs another interface.
+- Generic mode (`--xdp-skb-mode`) runs after the kernel has built the packet's buffer and may copy every packet that lacks headroom: a cost on each packet of the interface, Monad or not. Native mode needs driver support, which a bridge does not have, and some drivers reset their queues at attach, which a link carrying SSH notices.
+- `wg0` hands XDP packets with no Ethernet header; `hop_xdp` reads one anyway, finds no IPv6 EtherType where it looks and passes the packet unseen.
+- A packet with a Monad is rewritten in place: hop count plus one, flags from its flow action, CRC recomputed.
+- Three paths drop whatever the mode: the hop limit (CONFIG key 3; "at the limit" is a Monad whose hop count is at or over it, so a limit of 1 drops every Monad after its first hop), a `SETTINGS` entry without its capability bit, and a `DOS_STATE` entry at level 2. All three are unset by default and nothing in the tree writes them; `hop status` prints the limit, and a hop left alone keeps `hop limit: none`.
+
+To move: remove the drop-in, set `HOP_IFACE`, restart. A flow action of DROP does not drop today (`apply_flow_action` returns false for it and `action_drop` never counts).
+
+**Reading it.**
+
+```
+sudo unheaded-cli hop status
+```
+
+`checks_run` (STATS 15) counts packets a validator judged, `checks_failed` (16) those that failed, `checks_enforced` (17) drops, which stay 0 in this object, and `checks_enforce_refused` (18) failures under an enforce setting the object ran as observe. `monad_found` counts packets with a Monad; `packets_hbh` also counts the kernel's own multicast-listener reports, which carry a Hop-by-Hop header and no Monad. The unit logs to the journal at start (`hop_xdp attached to … mode=SKB/generic`, one `pinned map` line a map, `applied 1 validators, …`, `check mode set to observe`), at reload and at stop.
+
+**Stopping it.** `sudo systemctl stop unheaded-hop` detaches the program (the loader drops its link on SIGTERM) and removes the pins, so the next start is not refused as stale. `sudo systemctl disable --now unheaded-hop unheaded-lab-netns@125` also removes the namespace. A start that fails part way (a rules file that does not parse, a refused mode) ends the same way: detached, no pins.
+
+### Lab namespaces
+
+`scripts/lab-netns.sh up|down|status N` (root; `unheaded-lab-netns@N.service`) makes `lab<N>`: `steel<N>-n` for a program and `steel<N>-h` for a sender, both inside, nothing else. The names are the ones `steel-echo monad-send` and `monad-count` accept. It never touches a namespace not named `lab<N>`; `upc0` is the UPC's. `scripts/test-lab-netns.sh` runs the script for real without root, in a throwaway user namespace, and with `STEEL_ECHO=<binary>` sends frames from one end to the other. In use: 125 (hop-ebpf, ADR-125), 127 (compliance-ebpf, ADR-127).
+
 ### `ebpf-loader` and signals
 
 `cmd/ebpf-loader` holds the programs' link handles until it is told to stop. SIGINT, SIGTERM and SIGHUP all run the same cleanup: the handles are dropped, which detaches the programs, and the `--pid-file` is removed. Before 2026-11-21 only SIGINT did, so a unit stopped by systemd (SIGTERM) skipped the cleanup and left its PID file. SIGKILL still skips it.
+
+Once everything is attached and pinned the loader says `READY=1` on `$NOTIFY_SOCKET` (sd_notify), so a unit of `Type=notify` runs its `ExecStartPost`, and starts the units ordered after it, only when the pins exist. With no socket it says nothing; a socket it cannot reach is logged and the load stands.
 
 ### `ebpf-loader` and pins left by an earlier load
 
@@ -71,7 +115,7 @@ Pins outlive the loader: stopping it detaches the programs and leaves the pin fi
 - a `<pin base>/trace_events` link that points anywhere but `<pin base>/shield-ebpf/ANAMNESIS`;
 - a map that cannot be pinned, or a link that cannot be made, after the load.
 
-The message names the pin. The loader never removes pins itself, because another loader may be running on them. Before a start, and in any deploy step that carries this loader to a host for the first time: check that no loader is running, then `rm -r` the program's pin directory (`ls /sys/fs/bpf/unheaded/shield-ebpf` shows whether there is anything to remove). No unit runs `ebpf-loader` today; it is a tool.
+The message names the pin. The loader never removes pins itself, because another loader may be running on them. Before a start, and in any deploy step that carries this loader to a host for the first time: check that no loader is running, then `rm -r` the program's pin directory (`ls /sys/fs/bpf/unheaded/shield-ebpf` shows whether there is anything to remove). `unheaded-hop.service` does this for its own directory in `ExecStopPost`: one unit owns those pins, so no other loader can be running on them. By hand `ebpf-loader` is a tool.
 
 ## Not tracing ourselves
 

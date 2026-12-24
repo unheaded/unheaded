@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# unheaded-lab-netns@<N>: the lab network namespace lab<N> (scripts/lab-netns.sh):
+# both ends of one veth pair inside it, steel<N>-n for the program and
+# steel<N>-h for the sender, and no link to the root namespace. An eBPF
+# program sees its first packets here (hop-ebpf in lab125, ADR-125;
+# compliance-ebpf in lab127, ADR-127): whatever it drops or rewrites was never
+# going anywhere. The root namespace is not changed, and upc0 (the UPC's,
+# unheaded-upc-netns.service) is not touched.
+#
+# Install (root):
+#   sudo install -D -m 0755 scripts/lab-netns.sh /usr/local/libexec/unheaded/lab-netns.sh
+#   sudo cp deploy/systemd/unheaded-lab-netns@.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now unheaded-lab-netns@125
+# Undo: sudo systemctl disable --now unheaded-lab-netns@125 (ExecStop removes
+# lab125, and with it the pair and any program attached to it).
+
+[Unit]
+Description=Unheaded lab network namespace lab%i (isolated veth pair steel%i-n, steel%i-h)
+Documentation=https://github.com/unheaded/unheaded/blob/develop/wiki/eBPF-Programs.md
+After=network-pre.target
+Before=network.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/libexec/unheaded/lab-netns.sh up %i
+ExecStop=/usr/local/libexec/unheaded/lab-netns.sh down %i
+
+# Root by necessity (netns add, veth inside the new namespace); confine what
+# does not need a mount namespace. No ProtectSystem/ProtectHome/PrivateTmp/
+# PrivateDevices/ProtectKernel*/ProtectControlGroups: each gives the unit a
+# private mount namespace, `ip netns add` then bind-mounts /run/netns/lab%i
+# inside it, and the host sees a name with no namespace behind it (measured
+# on unheaded-upc-netns.service, 2026-10-28).
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# unheaded-wire-compliance-xdp: the kernel half of the wire compliance plane
+# (ADR-127). ebpf-loader attaches compliance_xdp to WIRE_IFACE and pins its
+# maps; unheaded-wire-compliance.service, the plane, reads the AUDIT_LOG ring
+# through its pin and is bound to this unit.
+#
+# Lab namespace only (Stevie, 2026-12-22): NetworkNamespacePath= is in the
+# unit, not in a drop-in, because this program drops. A pair blocked in
+# SERVICE_POLICIES is dropped, and with every map empty so is a Monad whose
+# classification bits (scratch[0] & 3) say sensitive or sovereign PII without
+# the ENCRYPT flag: the UPC's trigger frames and stress-cannon's keep counters
+# in that byte. In lab127 the only frames are the ones a person sends from
+# steel127-h, and nothing links the namespace to the root namespace
+# (unheaded-lab-netns@127.service, scripts/lab-netns.sh). A real interface
+# needs Stevie's word and a policy writer, which does not exist
+# (wiki/Compliance-Paperwork.md, "Wire compliance in the lab").
+#
+# Runs as unheaded-wire-compliance with the capabilities unheaded-hop.service
+# names, for the same reasons: CAP_BPF, CAP_NET_ADMIN, CAP_PERFMON. Its pin
+# directory is its own (deploy/tmpfiles.d/unheaded-wire-compliance.conf) and
+# reaches the unit through BindPaths=; ExecStopPost removes the pins, because
+# the loader refuses to start on pins an earlier load left. Type=notify: the
+# loader says READY=1 once the program is attached and the pins are made, and
+# the plane, ordered after this unit, starts only then.
+#
+# Install: the header of unheaded-wire-compliance.service has every step.
+
+[Unit]
+Description=Unheaded wire compliance, kernel half (compliance-ebpf in lab127, ADR-127)
+Documentation=https://github.com/unheaded/unheaded/blob/develop/wiki/Compliance-Paperwork.md
+Requires=unheaded-lab-netns@127.service
+After=unheaded-lab-netns@127.service systemd-sysusers.service systemd-tmpfiles-setup.service
+
+[Service]
+Type=notify
+NotifyAccess=main
+# No default interface. A missing file fails the start.
+EnvironmentFile=/etc/unheaded/wire-compliance.env
+# Generic XDP, the mode the lab's veth is run in, unless the file empties
+# WIRE_XDP_FLAG to ask for native.
+Environment=WIRE_XDP_FLAG=--xdp-skb-mode
+ExecStart=/usr/local/bin/ebpf-loader --only compliance-ebpf --interface ${WIRE_IFACE} --obj-dir /usr/local/lib/unheaded/ebpf --map-pin-path /run/unheaded-wire-compliance-xdp $WIRE_XDP_FLAG
+ExecStopPost=/usr/bin/find /run/unheaded-wire-compliance-xdp/compliance-ebpf -mindepth 1 -maxdepth 1 -type f -delete
+TimeoutStartSec=90s
+TimeoutStopSec=30s
+# No Restart=: a load that fails says why once and stays failed.
+
+# The maps (about 3 MiB, the 2 MiB audit ring among them) and the verifier's
+# working memory at load are charged to this unit.
+MemoryMax=256M
+MemoryHigh=230M
+MemorySwapMax=0
+TasksMax=64
+
+User=unheaded-wire-compliance
+Group=unheaded-wire-compliance
+UMask=0077
+NetworkNamespacePath=/run/netns/lab127
+CapabilityBoundingSet=CAP_BPF CAP_NET_ADMIN CAP_PERFMON
+AmbientCapabilities=CAP_BPF CAP_NET_ADMIN CAP_PERFMON
+RuntimeDirectory=unheaded-wire-compliance-xdp
+RuntimeDirectoryMode=0750
+BindPaths=/sys/fs/bpf/unheaded/compliance-ebpf:/run/unheaded-wire-compliance-xdp/compliance-ebpf
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @reboot @module @swap
+SystemCallFilter=bpf
+SystemCallErrorNumber=EPERM

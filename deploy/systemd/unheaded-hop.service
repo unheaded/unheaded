@@ -1,0 +1,133 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# unheaded-hop: hop-ebpf with its checks in observe mode (ADR-125). ebpf-loader
+# attaches hop_xdp to HOP_IFACE and pins its maps; `unheaded-cli hop` then
+# writes the rules file and sets the check mode. Observe counts and reports a
+# failed check and drops nothing because of one. The object is the default
+# build, which runs an enforce setting as observe, and `hop mode` refuses
+# enforce: a HOP_CHECK_MODE of enforce fails the start.
+#
+# Where it attaches is a setting, /etc/unheaded/hop.env (hop.env.example):
+#   HOP_IFACE=steel125-n
+# On west it runs in the lab namespace lab125, through the drop-in
+# unheaded-hop.service.d/lab-netns.conf: Shield is loaded nowhere, so no real
+# interface carries a Monad, and hop_xdp passes a packet with none untouched.
+# A real interface is a second step that needs Stevie's word
+# (wiki/eBPF-Programs.md, "The hop unit").
+#
+# What may drop here, whatever the mode: a packet at the CONFIG key 3 hop
+# limit, a SETTINGS entry without its capability bit, a DOS_STATE entry at
+# level 2. Nothing in the tree writes any of the three, and the maps are new
+# and empty at every start.
+#
+# Runs as unheaded-hop with three capabilities:
+#   CAP_BPF       map create, program load
+#   CAP_NET_ADMIN an XDP program's load and its attach
+#   CAP_PERFMON   the verifier's privileged pointer rules; hop_xdp has only
+#                 been verified as root (the load gate), and monad_cpu fails
+#                 EACCES without it (unheaded-upc-bootctl@.service)
+# /sys/fs/bpf is root 0700, so the account cannot reach a pin by path.
+# deploy/tmpfiles.d/unheaded-hop.conf makes /sys/fs/bpf/unheaded/hop-ebpf its
+# own, and BindPaths= hands the unit that one directory as
+# /run/unheaded-hop/hop-ebpf. The pins are the account's (0600), so the unit
+# is the one writer of rules and mode on a host: `unheaded-cli hop rules
+# apply` and `hop mode` refuse a pin that is neither root's nor the caller's,
+# root's hand included. Root reads: `sudo unheaded-cli hop status`.
+#
+# Type=notify: the loader says READY=1 once the program is attached and the
+# pins are made, and the two ExecStartPost run only then. Either failing
+# fails the start; systemd then stops the loader (the program detaches) and
+# ExecStopPost removes the pins, so nothing stays attached half configured.
+# ExecStopPost also runs on every stop: the loader refuses to start on pins
+# an earlier load left, and never removes pins itself.
+#
+# New rules: edit the file, then `systemctl reload unheaded-hop` (adds and
+# replaces; nothing is removed). A restart starts from empty maps, so after
+# one the maps hold exactly the file.
+#
+# Install (root; users and the pin directory first):
+#   sudo install -m 0644 deploy/sysusers.d/unheaded.conf /etc/sysusers.d/ && sudo systemd-sysusers
+#   sudo install -m 0644 deploy/tmpfiles.d/unheaded-hop.conf /etc/tmpfiles.d/
+#   sudo systemd-tmpfiles --create /etc/tmpfiles.d/unheaded-hop.conf
+#   scripts/build-binaries.sh --out bin/release unheaded-cli
+#   cargo build --release --locked --manifest-path cmd/ebpf-loader/Cargo.toml
+#   (cd ebpf && CARGO_TARGET_DIR=target/load-gate/default cargo build --release -p hop-ebpf)
+#   sudo install -m 0755 -o root -g root bin/release/unheaded-cli cmd/ebpf-loader/target/release/ebpf-loader /usr/local/bin/
+#   sudo install -D -m 0644 -o root -g root ebpf/target/load-gate/default/bpfel-unknown-none/release/hop-ebpf /usr/local/lib/unheaded/ebpf/hop-ebpf
+#   sudo install -m 0644 deploy/systemd/hop.env.example /etc/unheaded/hop.env
+#   sudo install -m 0644 deploy/systemd/hop-rules.yaml.example /etc/unheaded/hop-rules.yaml
+#   sudo cp deploy/systemd/unheaded-hop.service /etc/systemd/system/
+#   sudo install -D -m 0644 deploy/systemd/unheaded-hop.service.d/lab-netns.conf /etc/systemd/system/unheaded-hop.service.d/lab-netns.conf
+#   sudo systemctl daemon-reload && sudo systemctl enable --now unheaded-hop
+# The object stays root-owned in a root-owned directory: the loader refuses
+# any other. Build it with no cargo feature: the default object is the one
+# that cannot drop on a failed check.
+
+[Unit]
+Description=Unheaded hop checks, observe mode (hop-ebpf, ADR-125)
+Documentation=https://github.com/unheaded/unheaded/blob/develop/wiki/eBPF-Programs.md
+After=systemd-sysusers.service systemd-tmpfiles-setup.service
+
+[Service]
+Type=notify
+NotifyAccess=main
+# No default interface: a host names its own. A missing file fails the start.
+EnvironmentFile=/etc/unheaded/hop.env
+# Generic XDP unless the file empties HOP_XDP_FLAG (native needs driver
+# support; a veth and a bridge have generic only).
+Environment=HOP_XDP_FLAG=--xdp-skb-mode
+Environment=HOP_CHECK_MODE=observe
+Environment=HOP_RULES=/etc/unheaded/hop-rules.yaml
+ExecStart=/usr/local/bin/ebpf-loader --only hop-ebpf --interface ${HOP_IFACE} --obj-dir /usr/local/lib/unheaded/ebpf --map-pin-path /run/unheaded-hop $HOP_XDP_FLAG
+ExecStartPost=/usr/local/bin/unheaded-cli hop rules apply --pin-dir /run/unheaded-hop/hop-ebpf --file ${HOP_RULES}
+ExecStartPost=/usr/local/bin/unheaded-cli hop mode --pin-dir /run/unheaded-hop/hop-ebpf ${HOP_CHECK_MODE}
+ExecReload=/usr/local/bin/unheaded-cli hop rules apply --pin-dir /run/unheaded-hop/hop-ebpf --file ${HOP_RULES}
+ExecStopPost=/usr/bin/find /run/unheaded-hop/hop-ebpf -mindepth 1 -maxdepth 1 -type f -delete
+TimeoutStartSec=90s
+TimeoutStopSec=30s
+# No Restart=: a load that fails says why once and stays failed.
+
+# Memory ceiling: the maps (about 30 MiB, the 8 MiB event ring among them) and
+# the verifier's working memory at load are charged to this unit. GOMEMLIMIT
+# is for unheaded-cli, the Go half.
+MemoryMax=512M
+MemoryHigh=460M
+MemorySwapMax=0
+TasksMax=64
+Environment=GOMEMLIMIT=460MiB
+
+User=unheaded-hop
+Group=unheaded-hop
+UMask=0077
+CapabilityBoundingSet=CAP_BPF CAP_NET_ADMIN CAP_PERFMON
+AmbientCapabilities=CAP_BPF CAP_NET_ADMIN CAP_PERFMON
+RuntimeDirectory=unheaded-hop
+RuntimeDirectoryMode=0750
+BindPaths=/sys/fs/bpf/unheaded/hop-ebpf:/run/unheaded-hop/hop-ebpf
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @reboot @module @swap
+SystemCallFilter=bpf
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target
