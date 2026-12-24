@@ -60,8 +60,18 @@ func TestAReplyThatIsNoAnswer(t *testing.T) {
 		"a redirect": func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/elsewhere", http.StatusTemporaryRedirect)
 		},
-		"no JSON":        func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "<html>") },
-		"nothing":        func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) },
+		"no JSON": func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "<html>") },
+		"nothing": func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) },
+		"a redirect with a body": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Location", "/elsewhere")
+			w.WriteHeader(http.StatusFound)
+			_, _ = io.WriteString(w, `{"status":"ok"}`)
+		},
+		"null": func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "null") },
+		// Cut at the cap, this one would still parse.
+		"over the cap with blanks": func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, `{"status":"ok"}`+strings.Repeat(" ", maxReply))
+		},
 		"no JSON object": func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `["ok"]`) },
 		"two objects":    func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{} {}`) },
 		"over the cap": func(w http.ResponseWriter, _ *http.Request) {
@@ -90,9 +100,18 @@ func TestADaemonThatDoesNotAnswer(t *testing.T) {
 	hold := make(chan struct{})
 	c := client(t, func(http.ResponseWriter, *http.Request) { <-hold }, 100*time.Millisecond)
 	t.Cleanup(func() { close(hold) }) // before the server's own Close
-	began := time.Now()
-	if _, err := c.Confirm(t.Context(), gatetest.Operator(), "t"); !errors.Is(err, ErrUnreachable) || time.Since(began) > 10*time.Second {
-		t.Errorf("after %s: %v", time.Since(began), err)
+	ended := make(chan error, 1)
+	go func() {
+		_, err := c.Confirm(context.Background(), gatetest.Operator(), "t")
+		ended <- err
+	}()
+	select {
+	case err := <-ended:
+		if !errors.Is(err, ErrUnreachable) {
+			t.Errorf("a daemon that does not answer: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("a call past its limit is still waiting")
 	}
 	gone := New(Config{BaseURL: "http://127.0.0.1:1", ConfirmTimeout: time.Second})
 	if _, err := gone.Confirm(t.Context(), gatetest.Operator(), "canary-88"); !errors.Is(err, ErrUnreachable) || strings.Contains(err.Error(), "canary") {

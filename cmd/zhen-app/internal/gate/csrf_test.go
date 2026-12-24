@@ -5,6 +5,7 @@ package gate_test
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -58,6 +59,37 @@ func TestAPostWithoutTheTokenIsRefused(t *testing.T) {
 		page("Cookie", "zhen_csrf=", "X-Zhen-CSRF", ""),
 	} {
 		tries(t, header, http.StatusForbidden)
+	}
+}
+
+// An empty token matches an empty cookie, and proves nothing.
+func TestAnEmptyTokenIsNoToken(t *testing.T) {
+	h, ran := app(t, gatetest.Operator())
+	w := askWith(h, http.MethodPost, "/api/v1/remember", func(r *http.Request) {
+		for k, v := range page("Cookie", "zhen_csrf=") {
+			r.Header.Set(k, v)
+		}
+		r.Header.Set("X-Zhen-CSRF", "")
+	})
+	if w.Code != http.StatusForbidden || len(*ran) != 0 {
+		t.Errorf("%d, ran %v", w.Code, *ran)
+	}
+}
+
+// Only the listener says what scheme a request came by. One that did not
+// come off it has no origin to match.
+func TestARequestOffNoSocketHasNoOrigin(t *testing.T) {
+	h, ran := app(t, gatetest.Operator())
+	for _, origin := range []string{"https://zhen.test", "http://zhen.test", "://zhen.test", "//zhen.test"} {
+		r := httptest.NewRequest(http.MethodPost, "http://zhen.test/api/v1/remember", nil)
+		for k, v := range page("Origin", origin) {
+			r.Header.Set(k, v)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusForbidden || len(*ran) != 0 {
+			t.Errorf("%s: %d, ran %v", origin, w.Code, *ran)
+		}
 	}
 }
 
