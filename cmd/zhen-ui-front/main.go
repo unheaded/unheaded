@@ -137,6 +137,7 @@ var frontSpec = cmdline.Spec{
 		"front refuses to start. There is no plaintext mode, and UNHEADED_TLS_PROFILE is not read: key exchange is\n" +
 		"hybrid ML-KEM only, so a client without it fails the handshake. The socket must not be open to other users.\n" +
 		"Forwarding headers from clients are dropped; the app gets the TCP peer in X-Unheaded-Client-Addr.\n" +
+		"The app's own /ready and /metrics are 404 on --listen; --metrics serves them as /app/ready and /app/metrics.\n" +
 		"With AUTH_ISSUER_URL set the front logs people in itself (the routes under /auth/, as the other login\n" +
 		"fronts; AUTH_SESSION_STORE=well keeps sessions in the Well) and names the person to the app in\n" +
 		"X-Unheaded-User, X-Unheaded-Roles and X-Unheaded-Act-Token, the last signed with AUTH_KEY_FILE. It logs\n" +
@@ -172,7 +173,7 @@ func parseFlags(args []string, stdout, stderr io.Writer) (config, error) {
 	defaultMetrics := netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), ports.ZhenUIFrontMetrics).String()
 	fs := flag.NewFlagSet(serviceName, flag.ContinueOnError)
 	fs.Var(&listens, "listen", "IP:PORT to serve TLS on, repeatable; no wildcard address (default "+defaultListen+")")
-	fs.StringVar(&metric, "metrics", defaultMetrics, "loopback IP:PORT for /metrics, /health and /ready, plain HTTP")
+	fs.StringVar(&metric, "metrics", defaultMetrics, "loopback IP:PORT for /metrics, /health and /ready, and the app's /app/metrics and /app/ready, plain HTTP")
 	fs.StringVar(&c.socket, "socket", defaultSocket, "the app's Unix socket")
 	fs.DurationVar(&c.timeout, "timeout", defaultTimeout, "time the app has to start answering a request")
 	fs.Int64Var(&c.maxBody, "max-body", defaultMaxBody, "request body cap in bytes")
@@ -310,6 +311,7 @@ type front struct {
 	quiet     zerolog.Logger // burst-limited: one line per failure would follow a flood
 	m         *frontMetrics
 	transport *http.Transport
+	probes    *http.Transport // the front's own questions: they wait for no request's connection
 	slots     chan struct{}
 	// login is the front's own login; nil: the app behind it logs people in.
 	login *login
@@ -334,6 +336,7 @@ func newFront(cfg config, log zerolog.Logger) *front {
 		ResponseHeaderTimeout: cfg.timeout,
 		ExpectContinueTimeout: time.Second,
 	}
+	f.probes = &http.Transport{DialContext: f.dialApp, DisableKeepAlives: true, DisableCompression: true, MaxResponseHeaderBytes: maxHeaderBytes}
 	return f
 }
 
@@ -497,6 +500,10 @@ func (f *front) handler() http.Handler {
 			bff.ServeNavJS(w, r)
 			return
 		}
+		if isAppProbe(r.URL.Path) {
+			refuse(w, http.StatusNotFound, "not_found")
+			return
+		}
 		// The front's own login owns /auth and everything under it,
 		// however the path is spelled: none of it is proxied.
 		if f.login != nil && ownsPath(r.URL.Path) {
@@ -653,8 +660,8 @@ func (f *front) ready(ctx context.Context) error {
 	return conn.Close()
 }
 
-// opsHandler is the loopback listener: health, readiness and metrics. It
-// proxies nothing.
+// opsHandler is the loopback listener: health, readiness and metrics, the
+// front's own and, under /app/, the app's. Nothing else of the app is here.
 func (f *front) opsHandler() http.Handler {
 	answer := func(w http.ResponseWriter, status int, state string) {
 		w.Header().Set("Content-Type", "application/json")
@@ -673,6 +680,8 @@ func (f *front) opsHandler() http.Handler {
 		}
 		answer(w, http.StatusOK, "ready")
 	})
+	mux.Handle("GET /app/ready", f.appProbe("/ready", "application/json", http.StatusOK, http.StatusServiceUnavailable))
+	mux.Handle("GET /app/metrics", f.appProbe("/metrics", "text/plain; version=0.0.4; charset=utf-8", http.StatusOK))
 	return mux
 }
 
