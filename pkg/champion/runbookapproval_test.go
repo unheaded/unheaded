@@ -5,6 +5,7 @@ package champion
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -13,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 )
 
@@ -35,10 +37,14 @@ func rbMeta(meta string) string {
 // depends on the day it is judged (the table's day is approvalNow); only
 // the tests with a fixed clock read those.
 type approvalState struct {
-	Name  string `json:"name"`
-	Body  string `json:"body"`
-	Want  string `json:"want"`
-	Clock bool   `json:"clock"`
+	Name    string `json:"name"`
+	Body    string `json:"body"`
+	BodyB64 string `json:"body_b64"` // for bytes that are not text (another encoding, a stray byte)
+	Want    string `json:"want"`
+	Clock   bool   `json:"clock"`
+	// Malformed: approved by the rule, refused live because a section does
+	// not have runbook/v1's shape (ErrRunbookMalformed).
+	Malformed bool `json:"malformed"`
 }
 
 func loadApprovalStates(t *testing.T) []approvalState {
@@ -51,8 +57,18 @@ func loadApprovalStates(t *testing.T) []approvalState {
 	if err := json.Unmarshal(raw, &rows); err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) < 60 {
+	if len(rows) < 130 {
 		t.Fatalf("%d rows in the table: truncated?", len(rows))
+	}
+	for i := range rows {
+		if rows[i].BodyB64 == "" {
+			continue
+		}
+		b, err := base64.StdEncoding.DecodeString(rows[i].BodyB64)
+		if err != nil {
+			t.Fatalf("%s: %v", rows[i].Name, err)
+		}
+		rows[i].Body = string(b)
 	}
 	return rows
 }
@@ -85,13 +101,15 @@ func TestRunbookApproval_EveryState(t *testing.T) {
 	}
 }
 
-// The date is a calendar day in the zone of the clock handed in: the day
-// itself passes from its first second, the day after does not pass at the
-// last second before it.
-func TestRunbookApproval_FutureIsByCalendarDay(t *testing.T) {
+// approved_at is a UTC day, whatever zone the clock handed in is set to:
+// the day itself passes from its first UTC second, and not a second before,
+// on a host east of Greenwich where it is already that day as on one west
+// of it.
+func TestRunbookApproval_FutureIsByUTCDay(t *testing.T) {
 	t.Parallel()
 	body := []byte(rbMeta("  status: approved\n  approved_by: stevie\n  approved_at: \"2026-12-24\"\n"))
 	east := time.FixedZone("east", 13*3600)
+	west := time.FixedZone("west", -11*3600)
 	for _, tc := range []struct {
 		now  time.Time
 		pass bool
@@ -99,28 +117,34 @@ func TestRunbookApproval_FutureIsByCalendarDay(t *testing.T) {
 		{time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC), true},
 		{time.Date(2026, 12, 23, 23, 59, 59, 0, time.UTC), false},
 		{time.Date(2031, 1, 1, 0, 0, 0, 0, time.UTC), true},
-		// 2026-12-23 12:00Z is already the 24th at UTC+13.
-		{time.Date(2026, 12, 24, 1, 0, 0, 0, east), true},
-		{time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC), false},
+		// 01:00 on the 24th at UTC+13 is still the 23rd, 12:00 UTC.
+		{time.Date(2026, 12, 24, 1, 0, 0, 0, east), false},
+		{time.Date(2026, 12, 24, 13, 0, 0, 0, east), true},
+		// 14:00 on the 23rd at UTC-11 is already the 24th, 01:00 UTC.
+		{time.Date(2026, 12, 23, 14, 0, 0, 0, west), true},
+		{time.Date(2026, 12, 23, 12, 0, 0, 0, west), false},
 	} {
 		err := RunbookApproval("infra/x.yaml", body, tc.now)
 		if (err == nil) != tc.pass {
 			t.Errorf("now %s: err = %v, want pass=%v", tc.now.Format(time.RFC3339), err, tc.pass)
 		}
+		if err != nil && !strings.Contains(err.Error(), "is in the future (today is 2026-12-23, UTC)") {
+			t.Errorf("now %s: %q does not say what today is", tc.now.Format(time.RFC3339), err)
+		}
 	}
 }
 
 // committedApproved is every runbook under runbooks/ the gate lets run
-// live or be scheduled. An approval is an edit to this list: add the file
-// here in the commit that approves it.
+// live or be scheduled, today or on any later day. An approval is an edit
+// to this list: add the file here in the commit that approves it.
 var committedApproved = []string{
 	"security/ioc-audit.yaml",
 }
 
-func TestRunbookApproval_CommittedTree(t *testing.T) {
-	t.Parallel()
-	dir := filepath.Join("..", "..", "runbooks")
-	tree := os.DirFS(dir)
+// approvedIn judges every *.yaml of tree at now and returns the approved
+// ones, sorted, and how many it read. A refusal must be the gate's sentence.
+func approvedIn(t *testing.T, tree fs.FS, now time.Time) ([]string, int) {
+	t.Helper()
 	var got []string
 	total := 0
 	err := fs.WalkDir(tree, ".", func(rel string, d fs.DirEntry, err error) error {
@@ -135,7 +159,7 @@ func TestRunbookApproval_CommittedTree(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		aerr := RunbookApproval(rel, body, time.Now())
+		aerr := RunbookApproval(rel, body, now)
 		if aerr == nil {
 			got = append(got, rel)
 		} else if !errors.Is(aerr, ErrRunbookStatusNotApproved) || !strings.Contains(aerr.Error(), "runbooks/"+rel) {
@@ -146,12 +170,48 @@ func TestRunbookApproval_CommittedTree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	sort.Strings(got)
+	return got, total
+}
+
+// farAhead is a clock no approved_at is after: a post-dated approval is
+// approved by it. The tree is held to that reading, so an approval dated
+// next week is in the list (or fails this test) today, not when its day
+// comes.
+func farAhead() time.Time { return time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC) }
+
+func TestRunbookApproval_CommittedTree(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join("..", "..", "runbooks")
+	tree := os.DirFS(dir)
+	ever, total := approvedIn(t, tree, farAhead())
 	if total < 50 {
 		t.Fatalf("walked %d runbooks under %s: wrong directory?", total, dir)
 	}
-	sort.Strings(got)
-	if strings.Join(got, "\n") != strings.Join(committedApproved, "\n") {
-		t.Errorf("approved runbooks under runbooks/:\n  got  %v\n  want %v\nAn approval (or its withdrawal) is a deliberate change to committedApproved.", got, committedApproved)
+	if strings.Join(ever, "\n") != strings.Join(committedApproved, "\n") {
+		t.Errorf("approved runbooks under runbooks/:\n  got  %v\n  want %v\nAn approval (or its withdrawal) is a deliberate change to committedApproved.", ever, committedApproved)
+	}
+	today, _ := approvedIn(t, tree, time.Now())
+	if strings.Join(today, "\n") != strings.Join(ever, "\n") {
+		t.Errorf("a runbook under runbooks/ carries an approval dated after today (UTC):\n  approved today %v\n  approved later %v", today, ever)
+	}
+}
+
+// The tree test sees an approval that is not in force yet.
+func TestRunbookApproval_APostDatedApprovalIsSeenToday(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	tree := fstest.MapFS{
+		"security/now.yaml":   {Data: []byte(rbMeta("  status: approved\n  approved_by: stevie\n  approved_at: \"2026-12-24\"\n"))},
+		"security/later.yaml": {Data: []byte(rbMeta("  status: approved\n  approved_by: stevie\n  approved_at: \"2026-12-25\"\n"))},
+		"security/far.yaml":   {Data: []byte(rbMeta("  status: approved\n  approved_by: stevie\n  approved_at: \"9999-12-31\"\n"))},
+		"security/never.yaml": {Data: []byte(rbMeta("  status: draft\n"))},
+		"security/notes.md":   {Data: []byte("status: approved\n")},
+	}
+	today, total := approvedIn(t, tree, now)
+	ever, _ := approvedIn(t, tree, farAhead())
+	if total != 4 || strings.Join(today, " ") != "security/now.yaml" || strings.Join(ever, " ") != "security/far.yaml security/later.yaml security/now.yaml" {
+		t.Errorf("read %d; today %v, ever %v", total, today, ever)
 	}
 }
 
@@ -168,6 +228,12 @@ func TestRunbookExecute_LiveNeedsApproval(t *testing.T) {
 		c, store, _ := rbRoot(t, "infra/x", tc.Body, entry("infra/x"))
 		res, err := c.RunbookExecute(context.Background(), "infra/x", false)
 		last := store.actions[len(store.actions)-1]
+		if tc.Malformed {
+			if !errors.Is(err, ErrRunbookMalformed) || !strings.Contains(err.Error(), "infra/x.yaml") || last.Status != "denied" {
+				t.Errorf("%s: err = %v, action %q; want ErrRunbookMalformed, denied", tc.Name, err, last.Status)
+			}
+			continue
+		}
 		if tc.Want == "" {
 			if err != nil || res == nil || !strings.Contains(res.Output, "RAN ") {
 				t.Errorf("%s: approved runbook did not run: %v", tc.Name, err)

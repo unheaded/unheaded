@@ -150,9 +150,9 @@ func TestRunbookExecute_ApprovedButMalformedRefused(t *testing.T) {
 		name, body string
 		want       error
 	}{
-		{"command twice in a step", head + "steps:\n  - name: look\n    action: shell\n    command: echo first\n    command: echo second\n", ErrRunbookMalformed},
-		{"steps twice", head + "steps:\n  - name: look\n    command: echo first\nsteps:\n  - name: other\n    command: echo second\n", ErrRunbookMalformed},
-		{"action twice in a step", head + "steps:\n  - name: look\n    action: manual\n    command: echo first\n    action: shell\n", ErrRunbookMalformed},
+		{"command twice in a step", head + "steps:\n  - name: look\n    action: shell\n    command: echo first\n    command: echo second\n", ErrRunbookStatusNotApproved},
+		{"steps twice", head + "steps:\n  - name: look\n    command: echo first\nsteps:\n  - name: other\n    command: echo second\n", ErrRunbookStatusNotApproved},
+		{"action twice in a step", head + "steps:\n  - name: look\n    action: manual\n    command: echo first\n    action: shell\n", ErrRunbookStatusNotApproved},
 		{"steps is a mapping", head + "steps:\n  look:\n    command: echo first\n", ErrRunbookMalformed},
 		{"rollback is a scalar", head + "steps:\n  - name: look\n    command: echo first\nrollback: undo\n", ErrRunbookMalformed},
 	} {
