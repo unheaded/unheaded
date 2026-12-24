@@ -67,6 +67,9 @@ const (
 // ErrNotFound means vor has no topic of the name asked for.
 var ErrNotFound = errors.New("vor: topic not found")
 
+// ErrTooLarge means vor's reply is longer than this package reads.
+var ErrTooLarge = errors.New("the reply is too large")
+
 // Hit is one row of GET /api/search: a line of a topic that matched. Several
 // hits can share a topic, and a topic name is unique only within its category.
 type Hit struct {
@@ -149,7 +152,8 @@ type Client struct {
 }
 
 // New returns a Client for the vor at baseURL, such as
-// "http://127.0.0.1:20110". A nil hc means a client of its own.
+// "http://127.0.0.1:20110". A nil hc means a client of its own, which
+// follows no redirect: vor sends none, and one could point anywhere.
 func New(baseURL string, hc *http.Client) (*Client, error) {
 	base := strings.TrimRight(baseURL, "/")
 	u, err := url.Parse(base)
@@ -160,7 +164,10 @@ func New(baseURL string, hc *http.Client) (*Client, error) {
 		return nil, fmt.Errorf("vor URL %q: want http://host:port", baseURL)
 	}
 	if hc == nil {
-		hc = &http.Client{Timeout: Timeout}
+		hc = &http.Client{
+			Timeout:       Timeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}
 	}
 	return &Client{base: base, http: hc, timeout: Timeout}, nil
 }
@@ -323,7 +330,7 @@ func (c *Client) get(ctx context.Context, pathAndQuery string, limit int64, v an
 		return resp.StatusCode, err
 	}
 	if int64(len(body)) > limit {
-		return resp.StatusCode, fmt.Errorf("vor %s: response exceeds %d bytes", endpoint, limit)
+		return resp.StatusCode, fmt.Errorf("vor %s: %w: over %d bytes", endpoint, ErrTooLarge, limit)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return resp.StatusCode, fmt.Errorf("vor %s: HTTP %d", endpoint, resp.StatusCode)

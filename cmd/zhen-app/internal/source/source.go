@@ -94,6 +94,9 @@ func (v *Viewer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusNotFound, "no such source")
 	case errors.Is(err, vorclient.ErrNotFound):
 		refuse(w, http.StatusNotFound, "no such topic")
+	case errors.Is(err, vorclient.ErrTooLarge):
+		v.log.Warn().Err(err).Str("id", id).Str("path", path).Msg("source viewer: vor's answer is not shown")
+		refuse(w, http.StatusBadGateway, "the retrieval service's answer is too large to show")
 	case err != nil:
 		if r.Context().Err() == nil { // else the browser left
 			v.log.Warn().Err(err).Str("id", id).Str("path", path).Msg("source viewer: vor did not answer")

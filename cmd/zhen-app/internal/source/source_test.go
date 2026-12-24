@@ -19,6 +19,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"unheaded/cmd/zhen-app/internal/gate"
+	"unheaded/pkg/vorclient"
 )
 
 // vor is a stand-in for the retrieval service: it answers by request URI and
@@ -249,6 +250,15 @@ func TestAFailureOfVorIsAFixedWord(t *testing.T) {
 	back.answers["/api/topics/x"] = `{"name":"x`
 	if code, _, _ := ask(t, v, "?id=x"); code != http.StatusServiceUnavailable {
 		t.Errorf("half a reply: %d", code)
+	}
+}
+
+// vor answered, so "did not answer" would be wrong, and so would a retry.
+func TestAnAnswerTooLargeToReadIsSaidToBe(t *testing.T) {
+	v, _, log := newViewer(t, map[string]string{"/api/topics/x": topic(t, map[string]any{"name": "x", "content": strings.Repeat("<", vorclient.MaxResponseBytes/6)})})
+	code, r, _ := ask(t, v, "?id=x")
+	if code != http.StatusBadGateway || r.Error != "the retrieval service's answer is too large to show" || !strings.Contains(log.String(), `"id":"x"`) {
+		t.Errorf("%d %q, log %s", code, r.Error, log)
 	}
 }
 
