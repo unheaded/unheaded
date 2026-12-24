@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"strings"
+	"time"
 )
 
 // ErrMissingCredentials is returned by Connect when no user or password is
@@ -85,6 +86,15 @@ type Config struct {
 	// The CA that signed the server's certificate (WELL_SSLROOTCERT), as a
 	// file path. Empty means none is configured.
 	SSLRootCert string
+	// IOTimeout is how long the server may take to answer one request in full,
+	// the connection's own handshakes included; then the connection is given
+	// up. Zero: no limit, and a server that goes silent holds its caller, since
+	// the driver does not hold a context to a read. Set it a little over the
+	// longest statement's own timeout, so that a slow statement is cancelled and
+	// only a silent server costs the connection.
+	IOTimeout time.Duration
+	// ReadOnly makes every transaction of the connection read-only.
+	ReadOnly bool
 }
 
 // DSN returns the PostgreSQL connection string. Every value is quoted, so
@@ -97,6 +107,9 @@ func (c Config) DSN() string {
 	)
 	if c.SSLRootCert != "" {
 		dsn += " sslrootcert=" + quoteDSN(c.SSLRootCert)
+	}
+	if c.ReadOnly {
+		dsn += " default_transaction_read_only='on'"
 	}
 	return dsn
 }

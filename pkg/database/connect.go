@@ -71,7 +71,7 @@ func Connect(ctx context.Context, cfg Config) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("postgres", cfg.DSN())
+	db, err := openDB(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("database open: %w", err)
 	}
