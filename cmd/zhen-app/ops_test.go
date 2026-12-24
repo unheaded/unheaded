@@ -152,3 +152,34 @@ func TestTheStateEndsAtTheProbesSetting(t *testing.T) {
 		t.Errorf("%d after %s", w.Code, took)
 	}
 }
+
+// TestTheProbesGoWhereTheSettingsSay: they follow no redirect, and an https
+// target needs a CA that can be read before the app starts.
+func TestTheProbesGoWhereTheSettingsSay(t *testing.T) {
+	elsewhere := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/elsewhere" {
+			elsewhere = true
+			return
+		}
+		http.Redirect(w, r, "/elsewhere", http.StatusFound)
+	}))
+	defer srv.Close()
+	cfg := mustLoad(t, (&services{}).env(srv.URL, nil))
+	h, err := newHandler(cfg, noWellStore(t, cfg), front.Person, zerolog.Nop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, asTheFront(http.MethodGet, "http://localhost/api/v1/system/state", ""))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"thing":null`) || elsewhere {
+		t.Errorf("%d %s, a redirect was followed: %v", w.Code, w.Body, elsewhere)
+	}
+	ca := filepath.Join(t.TempDir(), "none.pem")
+	t.Setenv("UNHEADED_TLS_ENABLED", "true")
+	t.Setenv("UNHEADED_TLS_CA_CERT", ca)
+	cfg = mustLoad(t, map[string]string{"UNHEADED_TLS_ENABLED": "true", "UNHEADED_TLS_CA_CERT": ca})
+	if _, err := newHandler(cfg, noWellStore(t, cfg), front.Person, zerolog.Nop()); err == nil || !strings.Contains(err.Error(), "ZHEN_HEALTH_TARGETS") {
+		t.Errorf("no CA to read: %v", err)
+	}
+}

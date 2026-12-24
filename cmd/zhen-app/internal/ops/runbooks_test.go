@@ -178,9 +178,12 @@ func TestARiskTheTrustLevelHoldsBackDoesNotLeave(t *testing.T) {
 				text = "metadata: {name: x}\n"
 			}
 			b.file("data/x.yaml", text)
-			status, _ := b.post("/api/v1/runbooks/x/execute", `{}`)
+			status, got := b.post("/api/v1/runbooks/x/execute", `{}`)
 			if want := strings.Contains(held, risk); (status == http.StatusForbidden) != want {
 				t.Errorf("level %d, %s: %d", level, risk, status)
+			}
+			if risk == "none" && level == 1 && got["risk"] != "medium" {
+				t.Errorf("no risk is %v", got["risk"])
 			}
 		}
 		// One that cannot be read here is for the daemon to judge.
