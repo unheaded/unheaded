@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Stevie Bellis.
 
 // Package gate is the one way into the Zhen web app: the table of its
-// routes, the Host allowlist, and the guard that lets a person past.
+// routes, the Host allowlist, the check that a write comes from this
+// origin's page, and the guard that lets a person past, in that order.
 //
 // A route is closed unless the table opens it, and a closed one answers 401
 // before its handler is entered. A route added later is closed until it is
@@ -24,8 +25,7 @@ import (
 )
 
 // Person is who a request is from. What stands behind it is the front's word
-// (internal/listen says which peer may give it); the handlers know no more
-// than this.
+// (internal/front); the handlers know no more than this.
 type Person interface {
 	// Subject is the login name.
 	Subject() string
@@ -45,6 +45,9 @@ type Route struct {
 	Open bool
 	// ReadPost: a POST that only reads, so a viewer may send it.
 	ReadPost bool
+	// Scripted: a write a request with no browser header may make, so a
+	// script can ask a question. It still needs a login.
+	Scripted bool
 }
 
 // String is the route as testdata/routes.golden and
@@ -58,6 +61,7 @@ func (r Route) String() string {
 func Table() []Route {
 	const get, post = http.MethodGet, http.MethodPost
 	return []Route{
+		// The page, and with it the token its script sends back (csrf.go).
 		{Method: get, Path: "/", Open: true},
 		{Method: get, Path: "/health", Open: true},
 		// The page shell loads these before anyone has logged in.
@@ -68,7 +72,7 @@ func Table() []Route {
 		{Method: get, Path: "/api/v1/source"},
 		{Method: post, Path: "/api/v1/highlight", ReadPost: true},
 
-		{Method: post, Path: "/api/v1/query"},
+		{Method: post, Path: "/api/v1/query", Scripted: true},
 		{Method: post, Path: "/api/v1/search", ReadPost: true},
 		{Method: post, Path: "/api/v1/context", ReadPost: true},
 
@@ -160,6 +164,9 @@ func New(cfg Config) (http.Handler, error) {
 		default:
 			built++
 		}
+		if r.Path == "/" {
+			h = givesToken(h)
+		}
 		e.open = e.open && r.Open
 		e.routes[r.Method], e.handler[r.Method] = r, h
 	}
@@ -211,6 +218,10 @@ func (e *endpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		method = http.MethodGet
 	}
 	route, ok := e.routes[method]
+	if !readOnly(r.Method) && !fromThisPage(r) && !(route.Scripted && noBrowser(r)) {
+		refuse(w, http.StatusForbidden, csrfRefusal)
+		return
+	}
 	if open := e.open || ok && route.Open; !open {
 		var who Person
 		known := false

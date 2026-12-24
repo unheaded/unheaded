@@ -172,31 +172,18 @@ func Bind(path string) (*Listener, error) {
 // takeLock holds path exclusively until the file is closed, which the end of
 // the process does too.
 func takeLock(path string) (*os.File, error) {
-	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
+	fd, err := syscall.Open(path, syscall.O_RDWR|syscall.O_CREAT|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0o600)
 	if err != nil {
-		return nil, fmt.Errorf("lock: %w", err)
-	}
-	raw, err := f.SyscallConn()
-	if err == nil {
-		var lockErr error
-		err = raw.Control(func(fd uintptr) {
-			if fd > maxFD {
-				lockErr = syscall.EBADF
-				return
-			}
-			lockErr = syscall.Flock(int(fd), syscall.LOCK_EX|syscall.LOCK_NB)
-		})
-		err = errors.Join(err, lockErr)
-	}
-	switch {
-	case errors.Is(err, syscall.EWOULDBLOCK):
-		_ = f.Close()
-		return nil, fmt.Errorf("%s is locked by another copy; is the app running?", path)
-	case err != nil:
-		_ = f.Close()
 		return nil, fmt.Errorf("lock %s: %w", path, err)
 	}
-	return f, nil
+	if err := syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = syscall.Close(fd)
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, fmt.Errorf("%s is locked by another copy; is the app running?", path)
+		}
+		return nil, fmt.Errorf("lock %s: %w", path, err)
+	}
+	return os.NewFile(uintptr(fd), path), nil
 }
 
 // bindLocked is Bind with the lock held.
@@ -307,6 +294,12 @@ func From(ctx context.Context) Request {
 	return Request{Client: LocalPeer}
 }
 
+// NewContext is ctx with what a listener knows of a request. Serve calls it
+// for every request; a test calls it in place of a socket.
+func NewContext(ctx context.Context, in Request) context.Context {
+	return context.WithValue(ctx, requestKey{}, in)
+}
+
 // Serve runs srv on the socket until srv is shut down. It is the one way to
 // serve on it: it sets srv's ConnContext and wraps its Handler, so every
 // request has its Request.
@@ -319,7 +312,7 @@ func (l *Listener) Serve(srv *http.Server) error {
 	srv.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		front, _ := r.Context().Value(frontKey{}).(bool)
 		in := Request{Scheme: "https", Client: ClientAddr(r.Header.Values(ClientAddrHeader)), Front: front}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), requestKey{}, in)))
+		next.ServeHTTP(w, r.WithContext(NewContext(r.Context(), in)))
 	})
 	return srv.Serve(l)
 }
