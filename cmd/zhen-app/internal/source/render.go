@@ -62,6 +62,7 @@ const (
 	noteFailed    = "This sheet could not be rendered. The raw text is shown."
 	noteNotText   = "This sheet's content is not text. There is nothing to show."
 	noteRemoved   = "%d control or text-direction character(s) were removed from the rendered view. The raw view still has them."
+	noteInvisible = "%d invisible character(s), such as zero-width spaces, are in this text."
 	noteTime      = "Rendering ran out of time. The rest of the sheet is shown as plain text."
 	noteNodes     = "This sheet has too many parts to render them all. The rest is shown as plain text."
 	noteDeep      = "Lists or quotes nested past the limit are shown as plain text."
@@ -218,6 +219,8 @@ func (r *Renderer) render(src string, highlight bool) Result {
 		}
 	}
 	note(w.removed > 0, noteRemoved, w.removed)
+	n := countInvisible(out)
+	note(n > 0, noteInvisible, n)
 	note(cut.Time, noteTime)
 	note(cut.Nodes, noteNodes)
 	note(cut.Depth, noteDeep)
@@ -269,6 +272,21 @@ func hidden(r rune) bool {
 		return true
 	}
 	return false
+}
+
+// countInvisible counts the characters that draw nothing and are not taken
+// out: some scripts need a few. The two joiners and the variation selectors
+// of ordinary emoji are not counted.
+func countInvisible(s string) (n int) {
+	for _, r := range s {
+		switch {
+		case r < 0xad, r == 0x200c, r == 0x200d, r >= 0xfe00 && r <= 0xfe0f:
+		case r == 0x2800, unicode.In(r, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) &&
+			!unicode.Is(unicode.Prepended_Concatenation_Mark, r):
+			n++
+		}
+	}
+	return n
 }
 
 // tags and attrs are all the markup there is. static/source-view.js has the

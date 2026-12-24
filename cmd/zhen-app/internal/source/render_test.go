@@ -635,6 +635,19 @@ func TestHighlighterIsNotBelieved(t *testing.T) {
 	}
 }
 
+// What draws nothing stays, for some scripts and emoji need it, and is
+// counted. Emoji and their joiners are not.
+func TestInvisibleCharactersAreCounted(t *testing.T) {
+	const eight = "\u200b\u2060\u00ad\u115f\u3164\u180e\u2800\U000e0100"
+	p, res := look(t, "a"+eight+"b &#x200b; `c\u200bd`")
+	if !strings.Contains(p.text, "a"+eight+"b") || !slices.Equal(res.Notes, []string{fmt.Sprintf(noteInvisible, 10)}) {
+		t.Errorf("%q, notes %q", p.text, res.Notes)
+	}
+	if _, res := look(t, "\U0001f469\u200d\U0001f4bb \u2764\ufe0f \u0645\u06cc\u200c\u062e \u06dd \u00e9"); len(res.Notes) != 0 {
+		t.Errorf("emoji and Persian: %q", res.Notes)
+	}
+}
+
 // Three limits that no other test holds.
 
 func TestATitleHasNoHiddenCharacters(t *testing.T) {
