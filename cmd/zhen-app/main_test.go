@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -608,6 +609,42 @@ func TestTheLargeAnswersShareTheSlots(t *testing.T) {
 	all.Wait()
 	if code := ask(t.Context(), http.MethodPost, colour); code != http.StatusOK {
 		t.Errorf("after them: %d", code)
+	}
+}
+
+// TestTheRetrievalsAreCounted: ZHEN_MAX_SEARCHES is how many ask vor at once,
+// a question's too, which waits for its turn and is not refused.
+func TestTheRetrievalsAreCounted(t *testing.T) {
+	var now, most atomic.Int32
+	vor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if n := now.Add(1); n > most.Load() {
+			most.Store(n)
+		}
+		time.Sleep(50 * time.Millisecond)
+		now.Add(-1)
+		_, _ = io.WriteString(w, `[]`)
+	}))
+	defer vor.Close()
+	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{"answer":"a"}`) }))
+	defer daemon.Close()
+	cfg := mustLoad(t, map[string]string{"VOR_URL": vor.URL, "ZHEN_AGENTD_URL": daemon.URL, "ZHEN_INFERENCE_URL": daemon.URL, "ZHEN_MAX_SEARCHES": "1"})
+	h, err := newHandler(cfg, noWellStore(t, cfg), front.Person, zerolog.Nop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all sync.WaitGroup
+	for range 3 {
+		all.Go(func() {
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, asTheFront(http.MethodPost, "http://localhost/api/v1/query", `{"question":"wotan"}`))
+			if w.Code != http.StatusOK {
+				t.Errorf("%d %s", w.Code, w.Body)
+			}
+		})
+	}
+	all.Wait()
+	if most.Load() != 1 {
+		t.Errorf("%d questions asked vor at once", most.Load())
 	}
 }
 

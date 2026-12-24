@@ -142,7 +142,7 @@ Every setting is read from the environment once, at start; a bad one stops the p
 | `ZHEN_MAX_CALLS` | 16 | Calls into zhen-agentd. One more gets 503. The emergency stop and the reads have as many again to themselves |
 | `ZHEN_MAX_CALLS_PER_PERSON` | 4 | Of those, for one person. One more gets 429 |
 | `ZHEN_CALLS_PER_SECOND` | 8 | Calls into zhen-agentd a second, twice as many at once; the others wait their turn, the emergency stop does not. Keep it under the daemon's `-rate-limit` and twice it under `-rate-burst` (10 and 25 in its unit) |
-| `ZHEN_MAX_SEARCHES` | 4 | 1 to 64: `POST /api/v1/search` and `/api/v1/context` at once. One that finds no place within 5 s gets 503 |
+| `ZHEN_MAX_SEARCHES` | 4 | 1 to 64: `POST /api/v1/search` and `/api/v1/context` at once; one that finds no place within 5 s gets 503. As many retrievals from vor run at once, a question's too, which waits for its turn inside `ZHEN_VOR_TIMEOUT` and then has no sources. For each more, give the unit's `MemoryMax`, `MemoryHigh` and `GOMEMLIMIT` 100 MB |
 | `ZHEN_MAX_SEARCHES_PER_PERSON` | 2 | Of those, for one person. One more gets 429 |
 | `ZHEN_MAX_LARGE_ANSWERS` | 2 | 1 to 64: rendered sheets (`GET /api/v1/source`) and coloured bodies (`POST /api/v1/highlight`) in memory. One that finds no place within 5 s gets 503 with `Retry-After`. For each more, give the unit's `MemoryMax`, `MemoryHigh` and `GOMEMLIMIT` 100 MB |
 
@@ -169,7 +169,7 @@ curl -s http://127.0.0.1:20112/app/metrics
 
 No Prometheus job scrapes them: 20112 is loopback only.
 
-**Memory.** `MemoryMax=512M`, measured 2026-12-24: 72 MB for questions, sheets and coloured code one after another, 266 MB for 20 of the largest sheets and 20 of the largest coloured bodies at once beside 16 questions.
+**Memory.** `MemoryMax=512M`, measured 2026-12-24: 72 MB for questions, sheets and coloured code one after another, 266 MB for 20 of the largest sheets and 20 of the largest coloured bodies at once beside 16 questions, 430 MB for 16 questions and 8 contexts at once over twelve sheets of 4 MB, the most the app reads of one (the largest on west is 378 KB).
 
 **Without a unit.** `scripts/zhen-dev.sh` starts the app and the front from `bin/` for development (`make build-zhen`); `--dry-run` prints what it would start.
 

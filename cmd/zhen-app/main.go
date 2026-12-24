@@ -234,7 +234,7 @@ func newChat(cfg config, db *well.Store, daemon *agentd.Client, probes outbound.
 		health = append(health, chat.Target{Label: t.Name, URL: t.URL})
 	}
 	return chat.New(chat.Config{
-		Retriever: chat.NewRetriever(vor, cfg.VorTimeout, log), Daemon: daemon, Well: db, Probes: probes,
+		Retriever: chat.NewRetriever(vor, cfg.VorTimeout, cfg.MaxSearches, log), Daemon: daemon, Well: db, Probes: probes,
 		InferenceURL: cfg.InferenceURL, Health: health, RunbooksDir: cfg.RunbooksDir(),
 		Model: cfg.Model, ServedBy: cfg.ServedBy, TrustLevel: cfg.TrustLevel,
 		MaxBodyBytes: cfg.MaxBodyBytes, MaxQuestionBytes: cfg.MaxQuestionBytes, MaxFileBytes: cfg.MaxFileBytes,

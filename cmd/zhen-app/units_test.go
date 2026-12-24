@@ -157,8 +157,10 @@ func TestTheUnitsMemory(t *testing.T) {
 	if soft < 100 || soft >= high || high >= most {
 		t.Errorf("GOMEMLIMIT %d, MemoryHigh %d, MemoryMax %d: want them in that order", soft, high, most)
 	}
-	if v, ok := env["ZHEN_MAX_LARGE_ANSWERS"]; ok {
-		t.Errorf("ZHEN_MAX_LARGE_ANSWERS=%s: the unit's ceiling was measured with the default", v)
+	for _, key := range []string{"ZHEN_MAX_LARGE_ANSWERS", "ZHEN_MAX_SEARCHES"} {
+		if v, ok := env[key]; ok {
+			t.Errorf("%s=%s: the unit's ceiling was measured with the default", key, v)
+		}
 	}
 }
 

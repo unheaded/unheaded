@@ -83,8 +83,10 @@ EnvironmentFile=/etc/unheaded/zhen-app.env
 
 # Measured 2026-12-24: 72M at most for questions, sheets and coloured code one
 # after another; 266M for 20 of the largest sheets and 20 of the largest
-# coloured bodies at once beside 16 questions. Raise all three, by 100M for each
-# more, with ZHEN_MAX_LARGE_ANSWERS. No swap.
+# coloured bodies at once beside 16 questions; 430M for 16 questions and 8
+# contexts of four people at once over twelve sheets of 4 MB, the largest vor
+# has. Raise all three, by 100M for each more, with ZHEN_MAX_LARGE_ANSWERS and
+# ZHEN_MAX_SEARCHES. No swap.
 MemoryMax=512M
 MemoryHigh=460M
 MemorySwapMax=0

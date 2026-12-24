@@ -40,13 +40,16 @@ type Retriever struct {
 	index   *vorquery.Index
 	listed  *listing
 	timeout time.Duration
+	turns   chan struct{} // one is held by each retrieval that runs
 	log     zerolog.Logger
 }
 
-// NewRetriever returns a Retriever whose every retrieval ends at timeout.
-func NewRetriever(vor *vorclient.Client, timeout time.Duration, log zerolog.Logger) *Retriever {
+// NewRetriever returns a Retriever whose every retrieval ends at timeout, its
+// wait for a turn included. atOnce run at once: a retrieval reads a dozen
+// sheets whole to choose from them, and vor's largest are 4 MiB.
+func NewRetriever(vor *vorclient.Client, timeout time.Duration, atOnce int, log zerolog.Logger) *Retriever {
 	listed := &listing{vor: vor.WithTimeout(timeout)}
-	return &Retriever{vor: listed.vor, index: vorquery.NewIndex(listed), listed: listed, timeout: timeout, log: log}
+	return &Retriever{vor: listed.vor, index: vorquery.NewIndex(listed), listed: listed, timeout: timeout, turns: make(chan struct{}, atOnce), log: log}
 }
 
 // listing is vor's listing for the index, and remembers which category each
@@ -92,6 +95,15 @@ func (r *Retriever) Retrieve(ctx context.Context, question string, k int) []Sour
 	caller := ctx
 	ctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
+	select {
+	case r.turns <- struct{}{}:
+		defer func() { <-r.turns }()
+	case <-ctx.Done():
+		if caller.Err() == nil {
+			r.log.Warn().Msg("no turn to ask vor came in time; the question has no sources")
+		}
+		return nil
+	}
 	categories := map[string]string{} // a topic's, as its first hit has it
 	search := func(ctx context.Context, q string) ([]vorquery.Topic, error) {
 		hits, err := r.vor.Search(ctx, q, vorclient.SearchOptions{})
