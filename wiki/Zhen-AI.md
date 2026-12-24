@@ -141,13 +141,30 @@ jobs:
 
 A job may name only an approved runbook: `metadata.status: approved` with
 `approved_by` and `approved_at` (ADR-024 "Authorship and approval"; the rule
-is the Champion's, `champion.RunbookApproval`, see [[Runbooks]]). Anything
-else, a runbook with no status included (allowed until 2026-12-24), makes the
-file refuse to load, so the daemon does not start: a disabled job counts. The
-approval is checked again when a job is added and before every run; a job
-whose runbook lost it fails its run without executing, and a job added at run
-time is left out at the next start. The shipped file holds no job: the one
-approved runbook runs on a platform timer.
+is the Champion's, `champion.RunbookApproval`, see [[Runbooks]]). The shipped
+file holds no job: the one approved runbook runs on a platform timer.
+
+**A refused job.** A job whose runbook is anything else (no status, allowed
+until 2026-12-24; a draft or a stub, which until then stopped the daemon; a
+runbook that cannot be read) is held and not run. The daemon starts. This is
+the same for a job from the file, one added at run time, and a disabled one.
+
+- Reported once, when it becomes refused: a WARN line `scheduler_job_refused`
+  (job, runbook, source, reason) and a denied `runbook.schedule` action in
+  `zhen_actions`. A restart reports it again.
+- Listed with the reason: `GET /api/v1/scheduler/list` (`refused`, `note`) and
+  `list schedules` in the web UI. The start line in the journal counts them.
+- `zhen_scheduler_job_refused{schedule}` is 1 (0 for a job that runs).
+- Asked again at each of its slots, so it runs by itself from the first slot
+  after its runbook is approved. To drop it instead: `/schedule remove <name>`.
+- A job whose runbook loses its approval while the daemon runs fails that run
+  without executing (a card in review), then is held. While the scheduler is
+  paused nothing is asked.
+
+`/schedule add` for such a runbook is an error, and a schedule file or state
+file that does not parse still stops the daemon.
+
+**Cadence.**
 Times are the host's local time; an interval counts from the last run, with no
 catch-up burst after downtime. A job with `catch_up: true` is the exception: the
 time of its last run is kept in `-schedules-state`, and when the daemon starts
