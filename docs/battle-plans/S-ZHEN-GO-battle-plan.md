@@ -228,23 +228,22 @@ Each has a Go test that pins the new behaviour and a row in the parity file mark
 | X10 | `/api/v1/query` with `ZHEN_PROXY_VIA_AGENTD=0` talks to the model directly | the key is refused at start with a line that says it is retired | D3 |
 | X11 | no `/ready`, no `/metrics` | both, on the socket (D11) | D11 |
 | X12 | the text sent to the daemon is overwritten, not built up: with live state present (always, when the model answers `/v1/models`) an attached file is lost, and from the second turn on the prior turns replace both | live state, the attached file, the prior turns and the question, in that order, each under its cap | D9 |
-| X13 | what Flask refuses or trips over (no JSON, a list for an object, a wrong method, no such path or file) is an HTML page, 400 to 500 | JSON with one word, 400, 404 or 405 | every answer of the API is JSON, and bad input is no 500 |
-| X14 | a path that is no route is 401 to a stranger; `//health` is served; `OPTIONS` answers 200 | 404, 404 and 405 | what is not in the route table is not there (Step 37) |
-| X15 | a `limit` that is no number is a 500 before the Well is looked at | the Well's own answer first; with a Well, 400 | G10: the same answer from every route without a Well |
-| X16 | vor away: the viewer says 404 by id and 500 by path | 503; 502 for an answer too large to show; 503 when the slots are taken | an outage is not "no such sheet" |
-| X17 | a sheet with no trust label is called `canonical` | no label, and its code is not coloured | G17: unknown is not trusted |
-| X18 | `system/state` names the model with `.gguf`, `stats` without | without, in both | one name for one model |
-| X19 | a runbook's `path` is absolute; one that does not parse is listed as `x.yaml` with no risk | the path under `runbooks/`; `x`, risk `unknown` | the host's layout is not the page's business; the name is the one the look-up takes |
-| X20 | a `dry_run` that is no boolean counts as true, a card's id may be a number | 400, nothing leaves | a wrong type is a mistake, not a choice |
-| X21 | `risk: High` is not held back | compared in lower case | the check is a courtesy, but not one for a spelling |
-| X22 | `help` offers what the app does not have; a paused schedule names a chat command that cannot resume it | what there is; `/schedule resume` in `zhen-cli` | Q4 |
-| X23 | a bare `recall` goes to the model; `generate` with a bad port is a 500 | the usage line | a command that is not whole says how it goes |
-| X24 | an `http://` Origin of this host is taken with the token | refused | the front serves https alone |
-| X25 | a NUL in a question is passed on | 400 | G9; the Well cannot hold one |
-| X26 | a generated file's name is its last element by `/` | by `\` too, and without what cannot be seen | the browser may be on Windows |
-| X27 | what is saved and listed has no size; `remember` is not redacted | redacted, cut or refused at `ZHEN_MAX_SAVED_BYTES`; a list ends at 32 full rows | G8, G9 |
+| X16 | what Flask refuses or trips over (no JSON, a list for an object, a wrong method, no such path or file) is an HTML page, 400 to 500 | JSON with one word, 400, 404 or 405 | every answer of the API is JSON, and bad input is no 500 |
+| X17 | a path that is no route is 401 to a stranger; `//health` is served; `OPTIONS` answers 200 | 404, 404 and 405 | what is not in the route table is not there (Step 37) |
+| X18 | a `limit` that is no number is a 500 before the Well is looked at | the Well's own answer first; with a Well, 400 | G10: the same answer from every route without a Well |
+| X19 | a sheet with no trust label is called `canonical` | no label, and its code is not coloured | G17: unknown is not trusted |
+| X20 | `system/state` names the model with `.gguf`, `stats` without | without, in both | one name for one model |
+| X21 | a runbook's `path` is absolute; one that does not parse is listed as `x.yaml` with no risk | the path under `runbooks/`; `x`, risk `unknown` | the host's layout is not the page's business; the name is the one the look-up takes |
+| X22 | a `dry_run` that is no boolean counts as true, a card's id may be a number | 400, nothing leaves | a wrong type is a mistake, not a choice |
+| X23 | `risk: High` is not held back | compared in lower case | the check is a courtesy, but not one for a spelling |
+| X24 | `help` offers what the app does not have; a paused schedule names a chat command that cannot resume it | what there is; `/schedule resume` in `zhen-cli` | Q4 |
+| X25 | a bare `recall` goes to the model; `generate` with a bad port is a 500 | the usage line | a command that is not whole says how it goes |
+| X26 | an `http://` Origin of this host is taken with the token | refused | the front serves https alone |
+| X27 | a NUL in a question is passed on | 400 | G9; the Well cannot hold one |
+| X28 | a generated file's name is its last element by `/` | by `\` too, and without what cannot be seen | the browser may be on Windows |
+| X29 | a saved turn and a listed row are as long as they came | cut at `ZHEN_MAX_SAVED_BYTES`, after the redaction; a list ends at 32 full rows | G9 |
 
-X13 to X26 were found by the side-by-side run (Step 160); the table in `cmd/zhen-app/parity_test.go` names the requests that show each. X27 needs a Well, which that run has not: `internal/well/caps_test.go` holds it.
+X13 to X15 are Phase 9's rows (`remember`, the viewer without vor, invisible characters). X16 to X28 were found by the side-by-side run (Step 160), which shows X14 as well; the table in `cmd/zhen-app/parity_test.go` names the requests that show each. X29 needs a Well, which that run has not: `internal/well/caps_test.go` holds it.
 
 ## What Python is left afterwards, and what happens to its gates
 
@@ -660,7 +659,7 @@ Critical path: 0, 1, 3, 4, 5, 8, 10, 11, the window, 13, 16. Each build phase ad
   - three callers: a stranger, a viewer, an operator;
   - every route of both golden lists, with one good and one bad request each, sent to both; compared: the status, the content type, the four policy headers, the cookie's flags, and the JSON's keys and value types (values too, but for times, ids and durations);
   - the result to `$S/parity-live.tsv`: route, caller, request, Python's status, Go's status, `same` or `differs: <what>`;
-  - it passes when every `differs` row is a dropped route (Q2, Q3) or names one of X1 to X26.
+  - it passes when every `differs` row is a dropped route (Q2, Q3) or names one of X1 to X28.
 - [ ] **Step 160** [B] ~10m: read the harness once more for anything that could dial a live service, then `cd $HOME/tmp/wt/zg-p8 && $LIM env -i HOME=$HOME PATH=$PATH ZHEN_PARITY_DIR=$X/parity ZHEN_PARITY_PYTHON=$PY go test -tags zhenparity -count=1 -run '^TestParity' -v ./$A/ 2>&1 | tail -15`, and `parity-live.tsv` from `$X/parity` to `$S`. H10 false → `ZHEN_PARITY_PYTHON=/usr/local/lib/unheaded/zhen-app/venv/bin/python3`: the installed interpreter, read only, with the worktree's `raft/`.
 - [ ] **Step 161** [V] ~15m: `grep -c . $S/parity-live.tsv` is at least 240 (40 routes, three callers, two requests); `grep -c 'differs' $S/parity-live.tsv` equals the count of rows the harness's table allows; no stub logged a request it did not expect.
 - [ ] **Step 162** [D] ~40m: a difference the table does not allow is a defect of the Go app, with a test first; or it is a thirteenth difference on purpose, which needs a row in this file's table, a reason and a line in the hand-off for Stevie. Never a wider table to make the harness pass.
