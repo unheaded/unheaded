@@ -149,6 +149,7 @@ func TestASlowClientLosesTheSlot(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		defer func() { _ = c.Close() }() // or srv.Close waits for it
 		_, _ = fmt.Fprint(c, request)
 		<-entered
 		start := time.Now()
@@ -158,10 +159,9 @@ func TestASlowClientLosesTheSlot(t *testing.T) {
 		}
 		_ = resp.Body.Close()
 		if d := time.Since(start); resp.StatusCode != http.StatusOK || d > 10*time.Second {
-			t.Errorf("a client that %s: the next got %d after %s", name, resp.StatusCode, d)
+			t.Fatalf("a client that %s: the next got %d after %s", name, resp.StatusCode, d)
 		}
 		<-entered
-		_ = c.Close()
 	}
 	// The clocks are for the transfers, not for the work between them.
 	for _, body := range []io.Reader{nil, strings.NewReader("whole")} {

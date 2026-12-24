@@ -482,12 +482,14 @@ func TestTheHighlighterIsOnItsRoutes(t *testing.T) {
 // before anything is asked or read, and there are as many as the setting says.
 func TestTheLargeAnswersShareTheSlots(t *testing.T) {
 	asked, answer := make(chan struct{}, 8), make(chan struct{})
+	open := sync.OnceFunc(func() { close(answer) })
 	vor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		asked <- struct{}{}
 		<-answer
 		_, _ = w.Write([]byte(`{"name":"x","content":"x"}`))
 	}))
 	defer vor.Close()
+	defer open()
 	cfg := mustLoad(t, map[string]string{"VOR_URL": vor.URL, "ZHEN_SOURCE_TIMEOUT": "1m", "ZHEN_MAX_LARGE_ANSWERS": "3"})
 	h, err := newHandler(cfg, noWellStore(t, cfg), func(*http.Request) (gate.Person, bool) { return gatetest.Viewer(), true }, zerolog.Nop())
 	if err != nil {
@@ -512,7 +514,11 @@ func TestTheLargeAnswersShareTheSlots(t *testing.T) {
 		})
 	}
 	for range 3 {
-		<-asked
+		select {
+		case <-asked:
+		case <-time.After(20 * time.Second):
+			t.Fatal("fewer than three got a slot")
+		}
 	}
 	for target, method := range map[string]string{sheet: http.MethodGet, colour: http.MethodPost, "/api/v1/highlight.css": http.MethodGet} {
 		ctx, leave := context.WithTimeout(t.Context(), 50*time.Millisecond) // shorter than the wait for a slot
@@ -528,7 +534,7 @@ func TestTheLargeAnswersShareTheSlots(t *testing.T) {
 	if len(asked) != 0 {
 		t.Error("vor was asked for a sheet that had no slot")
 	}
-	close(answer)
+	open()
 	all.Wait()
 	if code := ask(t.Context(), http.MethodPost, colour); code != http.StatusOK {
 		t.Errorf("after them: %d", code)
