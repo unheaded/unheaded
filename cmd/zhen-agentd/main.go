@@ -139,10 +139,13 @@ func main() {
 			fmt.Fprintf(os.Stderr, "zhen-agentd: %v (ADR-149: a module listens on loopback or an allowlisted private address)\n", err)
 			os.Exit(2)
 		}
-		mw, err := listenerAuth(auth.LoadServiceAuthConfig("zhen-agentd"), *noAuth, *host)
+		mw, fronts, err := listenerChain(auth.LoadServiceAuthConfig("zhen-agentd"), *noAuth, *host, os.Getenv)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "zhen-agentd: %v\n", err)
 			os.Exit(2)
+		}
+		if len(fronts) > 0 {
+			fmt.Fprintf(os.Stderr, "zhen-agentd: %s: a call by %s is taken as the person its token names, with that person's roles\n", envUIFronts, strings.Join(fronts, ", "))
 		}
 		authMW = mw
 	}
