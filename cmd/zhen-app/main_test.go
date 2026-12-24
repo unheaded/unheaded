@@ -525,7 +525,7 @@ func TestTheHighlighterIsOnItsRoutes(t *testing.T) {
 		{nil, http.MethodGet, "/api/v1/highlight.css", "", http.StatusOK, ".msg.zhen pre code .hl-k"},
 		{nil, http.MethodPost, "/api/v1/highlight", body, http.StatusUnauthorized, "login_required"},
 		{gatetest.Viewer(), http.MethodPost, "/api/v1/highlight", body, http.StatusOK, `{"html":["\u003cspan class=\"hl-k\"\u003efunc\u003c/span\u003e",null]}`},
-		{gatetest.Operator(), http.MethodPost, "/api/v1/highlight", body + strings.Repeat(" ", 100), http.StatusRequestEntityTooLarge, "body_too_large"},
+		{gatetest.Operator(), http.MethodPost, "/api/v1/highlight", body + strings.Repeat(" ", 100), http.StatusRequestEntityTooLarge, "ZHEN_MAX_BODY_BYTES"},
 	} {
 		h, err := newHandler(cfg, noWellStore(t, cfg), func(*http.Request) (gate.Person, bool) { return c.who, c.who != nil }, zerolog.Nop())
 		if err != nil {

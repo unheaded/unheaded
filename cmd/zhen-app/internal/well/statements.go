@@ -19,6 +19,9 @@ import (
 
 // Every statement of the app, but for zhenmemory.RecallSQL. unheaded_zhen
 // unless it reads kanban_tasks, which is in unheaded_app.
+//
+// The rows are other programs' too, and older than this one's caps: a text is
+// cut by the server, before it is sent, and JSON that is too long is left out.
 const (
 	memoriesShapeSQL = `SELECT id, question, answer, source, model, created_at FROM zhen_memories LIMIT 0`
 
@@ -28,21 +31,27 @@ const (
 		VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8)`
 
 	conversationsSQL = `
-		SELECT id, session_id, role, content, sources, model, tokens_input, tokens_output, elapsed_ms, created_at
+		SELECT id, session_id, role, left(content, $1::int),
+		       CASE WHEN octet_length(sources::text) <= $1::int THEN sources ELSE '[]'::jsonb END,
+		       model, tokens_input, tokens_output, elapsed_ms, created_at
 		  FROM zhen_conversations
 		 ORDER BY created_at DESC
-		 LIMIT $1`
+		 LIMIT $2`
 
 	searchSQL = `
-		SELECT id, session_id, role, content, sources, model, tokens_input, tokens_output, elapsed_ms, created_at,
+		SELECT id, session_id, role, left(content, $2::int),
+		       CASE WHEN octet_length(sources::text) <= $2::int THEN sources ELSE '[]'::jsonb END,
+		       model, tokens_input, tokens_output, elapsed_ms, created_at,
 		       ts_rank(search_vector, websearch_to_tsquery('english', $1)) AS rank
 		  FROM zhen_conversations
 		 WHERE search_vector @@ websearch_to_tsquery('english', $1)
 		 ORDER BY rank DESC, created_at DESC
-		 LIMIT $2`
+		 LIMIT $3`
 
+	// recallSQL and the two after it read one character more than an answer
+	// quotes (quotedRunes).
 	recallSQL = `
-		SELECT role, content, model, created_at
+		SELECT role, left(content, 301), model, created_at
 		  FROM zhen_conversations
 		 WHERE created_at > NOW() - make_interval(days => $1)
 		   AND (content ILIKE $2 OR search_vector @@ websearch_to_tsquery('english', $3))
@@ -50,7 +59,7 @@ const (
 		 LIMIT 20`
 
 	decidedSQL = `
-		SELECT role, content, model, created_at
+		SELECT role, left(content, 301), model, created_at
 		  FROM zhen_conversations
 		 WHERE (content ILIKE $1 OR search_vector @@ websearch_to_tsquery('english', $2))
 		   AND (role = 'assistant' OR content ILIKE ANY (ARRAY['%decided%', '%decision%', '%chose%', '%accepted%', '%approved%', '%agreed%']))
@@ -65,7 +74,7 @@ const (
 		WITH q AS (
 		    SELECT NULLIF(replace(plainto_tsquery('english', $1)::text, ' & ', ' | '), '')::tsquery AS any_word
 		)
-		SELECT c.role, c.content, c.model, c.created_at
+		SELECT c.role, left(c.content, 301), c.model, c.created_at
 		  FROM zhen_conversations c, q
 		 WHERE c.created_at > NOW() - make_interval(days => $2)
 		   AND length(c.content) > 20
@@ -78,27 +87,31 @@ const (
 
 	// actionsSQL takes the type's prefix as a LIKE pattern: "%" is every type.
 	actionsSQL = `
-		SELECT id, action_type, status, intent, parameters, result_summary, error, triggered_by, planned_at, completed_at, elapsed_ms
+		SELECT id, action_type, status, left(intent, $2::int),
+		       CASE WHEN octet_length(parameters::text) <= $2::int THEN parameters ELSE '{"left_out": "too long"}'::jsonb END,
+		       left(result_summary, $2::int), left(error, $2::int), triggered_by, planned_at, completed_at, elapsed_ms
 		  FROM zhen_actions
 		 WHERE action_type LIKE $1
 		 ORDER BY id DESC
-		 LIMIT $2`
+		 LIMIT $3`
 
 	runsSQL = `
-		SELECT id, status, intent, parameters, result_summary, error, planned_at, completed_at, elapsed_ms
+		SELECT id, status, left(intent, $1::int),
+		       CASE WHEN octet_length(parameters::text) <= $1::int THEN parameters ELSE '{"left_out": "too long"}'::jsonb END,
+		       left(result_summary, $1::int), left(error, $1::int), planned_at, completed_at, elapsed_ms
 		  FROM zhen_actions
 		 WHERE action_type = 'runbook.execute'
 		 ORDER BY id DESC
-		 LIMIT $1`
+		 LIMIT $2`
 
 	actionsContextSQL = `
-		SELECT id, action_type, status, intent, triggered_by, to_char(planned_at, 'YYYY-MM-DD HH24:MI:SS')
+		SELECT id, action_type, status, left(intent, 500), triggered_by, to_char(planned_at, 'YYYY-MM-DD HH24:MI:SS')
 		  FROM zhen_actions
 		 ORDER BY id DESC
 		 LIMIT 15`
 
 	runsContextSQL = `
-		SELECT id, status, intent, elapsed_ms, to_char(planned_at, 'YYYY-MM-DD HH24:MI:SS')
+		SELECT id, status, left(intent, 500), elapsed_ms, to_char(planned_at, 'YYYY-MM-DD HH24:MI:SS')
 		  FROM zhen_actions
 		 WHERE action_type = 'runbook.execute'
 		 ORDER BY id DESC
@@ -112,7 +125,7 @@ const (
 		 ORDER BY status`
 
 	boardRecentSQL = `
-		SELECT id, title, status, owner, progress, updated_at
+		SELECT id, left(title, 500), status, owner, progress, updated_at
 		  FROM kanban_tasks
 		 WHERE deleted_at IS NULL AND archived_at IS NULL
 		 ORDER BY updated_at DESC
@@ -121,13 +134,17 @@ const (
 	// boardListsSQL is the newest twelve cards of each column.
 	boardListsSQL = `
 		SELECT status, id, title, owner, progress
-		  FROM (SELECT status, id, title, owner, progress,
+		  FROM (SELECT status, id, left(title, 500) AS title, owner, progress,
 		               row_number() OVER (PARTITION BY status ORDER BY updated_at DESC) AS n
 		          FROM kanban_tasks
 		         WHERE deleted_at IS NULL AND archived_at IS NULL) newest
 		 WHERE n <= 12
 		 ORDER BY status, n`
 )
+
+// listTexts is how many texts of the longest kind a list may hold. One that is
+// full ends early: two hundred long rows are more than the app has room for.
+const listTexts = 32
 
 // The columns' widths (migration 052).
 const (
@@ -164,6 +181,10 @@ func (s *Store) Save(ctx context.Context, turns ...Turn) {
 			continue
 		}
 		// Cut after the rules: half a secret would no longer match.
+		t.Content = cut(t.Content, s.maxSaved)
+		if len(t.Sources) > s.maxSaved { // half a list is no JSON
+			t.Sources = "[]"
+		}
 		err = s.zhen.exec(ctx, "save a turn", saveWait*s.zhen.timeout, saveSQL, s.session, t.Role, t.Content, t.Sources,
 			clip(t.Model, conversationModelRunes), t.TokensIn, t.TokensOut, t.Elapsed.Milliseconds())
 		switch {
@@ -217,6 +238,7 @@ func (s *Store) SideNote(ctx context.Context, question string) *Memory {
 		if err := r.Scan(&m.ID, &m.Question, &m.Answer, &m.Source, &m.Model, &created, &m.Score); err != nil {
 			return err
 		}
+		m.Question, m.Answer = cut(m.Question, s.maxSaved), cut(m.Answer, s.maxSaved)
 		date := "unknown date"
 		if created.Valid {
 			date = created.Time.UTC().Format(time.DateOnly)
@@ -272,7 +294,7 @@ type conversation struct {
 
 // conversations runs one of the two lists; the search has a rank as well.
 func (s *Store) conversations(ctx context.Context, what, statement string, ranked bool, args ...any) ([]conversation, error) {
-	out := []conversation{}
+	out, room := []conversation{}, listTexts*s.maxSaved
 	err := s.zhen.query(ctx, what, statement, func(r *sql.Rows) error {
 		var c conversation
 		var sources []byte
@@ -288,10 +310,29 @@ func (s *Store) conversations(ctx context.Context, what, statement string, ranke
 		if s := bytes.TrimSpace(sources); len(s) == 0 || s[0] != '[' {
 			c.Sources = json.RawMessage("[]")
 		}
+		c.Content = cut(c.Content, s.maxSaved)
 		out = append(out, c)
-		return nil
+		return spend(&room, len(c.Content)+len(c.Sources))
 	}, args...)
 	return out, err
+}
+
+// spend takes n bytes from a list's room, and ends the list when there is
+// none left.
+func spend(room *int, n int) error {
+	if *room -= n; *room <= 0 {
+		return errEnough
+	}
+	return nil
+}
+
+// fit cuts the texts of an action.
+func (s *Store) fit(a *action) (size int) {
+	for _, t := range []*string{&a.Intent, &a.ResultSummary, &a.Error} {
+		*t = cut(*t, s.maxSaved)
+		size += len(*t)
+	}
+	return size + len(a.Parameters)
 }
 
 // action is a row of zhen_actions. The list of runs has no type and no
@@ -311,7 +352,7 @@ type action struct {
 }
 
 func (s *Store) actions(ctx context.Context, prefix string, limit int) ([]action, error) {
-	out := []action{}
+	out, room := []action{}, listTexts*s.maxSaved
 	err := s.zhen.query(ctx, "list actions", actionsSQL, func(r *sql.Rows) error {
 		a := action{ActionType: new(string), TriggeredBy: new(string)}
 		var parameters []byte
@@ -320,14 +361,15 @@ func (s *Store) actions(ctx context.Context, prefix string, limit int) ([]action
 			return err
 		}
 		a.Parameters = parameters
+		size := s.fit(&a)
 		out = append(out, a)
-		return nil
-	}, prefix+"%", limit)
+		return spend(&room, size)
+	}, prefix+"%", s.maxSaved, limit)
 	return out, err
 }
 
 func (s *Store) runs(ctx context.Context, limit int) ([]action, error) {
-	out := []action{}
+	out, room := []action{}, listTexts*s.maxSaved
 	err := s.zhen.query(ctx, "list runbook runs", runsSQL, func(r *sql.Rows) error {
 		var a action
 		var parameters []byte
@@ -336,9 +378,10 @@ func (s *Store) runs(ctx context.Context, limit int) ([]action, error) {
 			return err
 		}
 		a.Parameters = parameters
+		size := s.fit(&a)
 		out = append(out, a)
-		return nil
-	}, limit)
+		return spend(&room, size)
+	}, s.maxSaved, limit)
 	return out, err
 }
 
@@ -414,6 +457,17 @@ func (s stamp) MarshalJSON() ([]byte, error) {
 // text is s as PostgreSQL can hold it: UTF-8 with no NUL.
 func text(s string) string {
 	return strings.ReplaceAll(strings.ToValidUTF8(s, string(utf8.RuneError)), "\x00", "")
+}
+
+// cut is the most of s that is n bytes and no broken character.
+func cut(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return strings.Clone(s[:n])
 }
 
 // clip is the first n characters of s.

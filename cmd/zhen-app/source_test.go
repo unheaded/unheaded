@@ -86,7 +86,7 @@ func TestTheViewerAsksVorAsTheChatDoes(t *testing.T) {
 	cfg := mustLoad(t, map[string]string{"VOR_URL": "https://vor.test"})
 	t.Setenv("UNHEADED_TLS_ENABLED", "true")
 	t.Setenv("UNHEADED_TLS_CA_CERT", filepath.Join(t.TempDir(), "none.pem"))
-	if _, err := newSource(cfg); err == nil || !strings.Contains(err.Error(), "VOR_URL") {
+	if _, err := newSource(cfg, zerolog.Nop()); err == nil || !strings.Contains(err.Error(), "VOR_URL") {
 		t.Errorf("the viewer took https with no CA to trust: %v", err)
 	}
 }

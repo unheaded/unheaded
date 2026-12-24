@@ -51,6 +51,9 @@ type Config struct {
 	// Timeout is the longest a statement may take, and a dial. A server that
 	// goes silent costs its caller a second more.
 	Timeout time.Duration
+	// MaxSaved is the most bytes of one text that are saved, and that are read
+	// back of a row somebody else wrote.
+	MaxSaved int
 }
 
 // Store is the two databases.
@@ -60,7 +63,8 @@ type Store struct {
 	// session is this run of the program: every row it saves carries it.
 	session string
 	// redact cleans a turn before the insert. An error saves nothing.
-	redact func(Turn) (Turn, error)
+	redact   func(Turn) (Turn, error)
+	maxSaved int
 
 	saved, refused, noWell atomic.Uint64 // turns
 }
@@ -71,6 +75,9 @@ func Open(cfg Config, log zerolog.Logger) (*Store, error) {
 	case "require", "verify-ca", "verify-full":
 	default:
 		return nil, fmt.Errorf("ZHEN_DB_SSLMODE must be require, verify-ca or verify-full; got %q", cfg.SSLMode)
+	}
+	if cfg.MaxSaved < 1 {
+		return nil, errors.New("ZHEN_MAX_SAVED_BYTES must be at least 1")
 	}
 	open := func(db, shape string, readOnly bool) *pool {
 		return &pool{
@@ -85,7 +92,7 @@ func Open(cfg Config, log zerolog.Logger) (*Store, error) {
 		zhen: open(cfg.Name, memoriesShapeSQL, false),
 		// app_zhen may move a card (migration 032); this program only reads them.
 		board: open(cfg.BoardName, "", true),
-		log:   log, session: uuid.NewString(), redact: redactTurn,
+		log:   log, session: uuid.NewString(), redact: redactTurn, maxSaved: cfg.MaxSaved,
 	}, nil
 }
 
@@ -109,6 +116,8 @@ var (
 	errAway    = errors.New("the Well is not connected")
 	errRefused = errors.New("the Well refused the statement")
 	errBusy    = errors.New("the connection is in use") // away, to a caller
+	// errEnough is a scan's way to say that it wants no more rows.
+	errEnough = errors.New("no more rows")
 )
 
 // pool is one database, one connection.
@@ -223,7 +232,9 @@ func (p *pool) query(ctx context.Context, what, statement string, scan func(*sql
 		}
 		defer func() { _ = rows.Close() }()
 		for rows.Next() {
-			if err := scan(rows); err != nil {
+			if err := scan(rows); errors.Is(err, errEnough) {
+				return nil
+			} else if err != nil {
 				// The error quotes the value.
 				p.log.Error().Str("statement", what).Msg("a row does not have the columns this version reads")
 				return errRefused

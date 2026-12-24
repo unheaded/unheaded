@@ -79,7 +79,7 @@ func (s *Store) Conversations(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rows, err := s.conversations(r.Context(), "list conversations", conversationsSQL, false, limit)
+	rows, err := s.conversations(r.Context(), "list conversations", conversationsSQL, false, s.maxSaved, limit)
 	if err != nil {
 		noConversations.failed(w, err)
 		return
@@ -104,7 +104,7 @@ func (s *Store) SearchConversations(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rows, err := s.conversations(r.Context(), "search conversations", searchSQL, true, q, limit)
+	rows, err := s.conversations(r.Context(), "search conversations", searchSQL, true, q, s.maxSaved, limit)
 	if err != nil {
 		noResults.failed(w, err)
 		return
@@ -184,9 +184,9 @@ func (a away) body(w http.ResponseWriter, r *http.Request, most int, v any) bool
 }
 
 // Remember is POST /api/v1/remember: it keeps a question and its answer. A
-// body may be maxBody bytes, the two texts together maxSaved: PostgreSQL makes
-// no tsvector of a very large text, and one such row fails every recall.
-func (s *Store) Remember(maxBody, maxSaved int) http.Handler {
+// body may be maxBody bytes, the two texts together Config.MaxSaved: PostgreSQL
+// makes no tsvector of a very large text, and one such row fails every recall.
+func (s *Store) Remember(maxBody int) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.zhen.ready() == nil {
 			noRemember.failed(w, errAway)
@@ -201,9 +201,9 @@ func (s *Store) Remember(maxBody, maxSaved int) http.Handler {
 			noRemember.refuse(w, http.StatusBadRequest, "question and answer required")
 			return
 		}
-		if n := len(question) + len(answer); n > maxSaved {
+		if n := len(question) + len(answer); n > s.maxSaved {
 			noRemember.refuse(w, http.StatusRequestEntityTooLarge,
-				fmt.Sprintf("This question and answer are too long to remember: %d bytes, and at most %d are kept.", n, maxSaved))
+				fmt.Sprintf("This question and answer are too long to remember: %d bytes, and at most %d are kept.", n, s.maxSaved))
 			return
 		}
 		id, err := s.remember(r.Context(), question, answer, text(in.Model))
