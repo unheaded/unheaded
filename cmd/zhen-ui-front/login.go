@@ -69,7 +69,7 @@ type login struct {
 	warn func(error)
 }
 
-// loginFromEnv is nil when no issuer is configured: the app logs people in.
+// loginFromEnv is nil when no issuer is configured: a login is then the app's.
 // A configuration it cannot use is an error, and the front does not start.
 func loginFromEnv() (*login, error) {
 	cfg := bff.ConfigFromEnv(serviceName)

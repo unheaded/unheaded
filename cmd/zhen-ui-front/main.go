@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2024-2026 Stevie Bellis.
 
-// zhen-ui-front terminates TLS for the Zhen web UI and proxies to the Flask
+// zhen-ui-front terminates TLS for the Zhen web UI and proxies to the
 // app's Unix socket (ADR-138). The listener is TLS 1.3 with hybrid ML-KEM
 // key exchange only (pkg/tls Strict): a client that offers only classical
 // groups fails the handshake. Python's ssl cannot refuse such a client, so
@@ -17,8 +17,8 @@
 // With AUTH_ISSUER_URL set the front also logs people in (login.go, pkg/bff;
 // ADR-114 N5): it answers everything under /auth/ itself, keeps the session
 // (in the Well with AUTH_SESSION_STORE=well) and names the person to the app
-// on each request, in X-Unheaded- headers no client can send. Unset, the app
-// behind it does the login, as before.
+// on each request, in X-Unheaded- headers no client can send. Unset, a login is
+// the app's: the Python app has one, cmd/zhen-app has none.
 //
 // Everything a client sends is hostile: methods are an allowlist, the header
 // block and the body are capped, every phase has a deadline, connections are
@@ -313,7 +313,7 @@ type front struct {
 	transport *http.Transport
 	probes    *http.Transport // the front's own questions: they wait for no request's connection
 	slots     chan struct{}
-	// login is the front's own login; nil: the app behind it logs people in.
+	// login is the front's own login; nil: a login is the app's, if it has one.
 	login *login
 }
 
@@ -763,7 +763,7 @@ func run(ctx context.Context, cfg config, log zerolog.Logger) error {
 		Msg("serving TLS 1.3, post-quantum key exchange only")
 	switch {
 	case lg == nil:
-		log.Info().Msg("no AUTH_ISSUER_URL: the app behind this front logs people in")
+		log.Info().Msg("no AUTH_ISSUER_URL: this front logs nobody in; the Python app behind one does it itself, zhen-app has no login and answers 401")
 	case lg.unconfirmed != nil:
 		log.Warn().Err(lg.unconfirmed).Str("whoami", lg.proof.whoami).
 			Msg("zhen-agentd has not confirmed that it takes this front's word for a person; nobody is logged in until it does (asked again on the next request)")
