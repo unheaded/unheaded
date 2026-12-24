@@ -41,6 +41,7 @@ var searches = map[string][]sheet{
 		hit("Junos-Stale", worktree+"/networking")},
 	"steps":     {hit("pki-overview", "docs/security"), hit("junos-interfaces", "networking")},
 	"associate": {hit("junos-architecture", "networking")},
+	"service":   {hit("Service-Wotan", "")}, // vor does not say where it is
 	"twins":     {hit("twins", "b"), hit("twins", "a")},
 }
 
@@ -80,6 +81,7 @@ type fakeVor struct {
 	topics     []sheet
 	raw        map[string]string // a topic's whole reply
 	hold       chan struct{}     // every call waits for it
+	delay      time.Duration     // every call takes it
 	unexpected []string
 }
 
@@ -87,6 +89,7 @@ func (f *fakeVor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if f.hold != nil {
 		<-f.hold
 	}
+	time.Sleep(f.delay)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if r.Method != http.MethodGet || r.Header.Get("Authorization") != "" {
@@ -165,6 +168,11 @@ func retrieve(t *testing.T, f *fakeVor, q string, k int) []string {
 	return ids(f.retriever(t, time.Minute, io.Discard).Retrieve(t.Context(), q, k))
 }
 
+func retrieveIn(t *testing.T, f *fakeVor, timeout time.Duration, q string) []string {
+	t.Helper()
+	return ids(f.retriever(t, timeout, io.Discard).Retrieve(t.Context(), q, 50))
+}
+
 func ids(sources []Source) []string {
 	var out []string
 	for _, s := range sources {
@@ -201,6 +209,11 @@ func TestAWorktreeCopyIsNoSource(t *testing.T) {
 	}
 	if !slices.Contains(ids(got), "Service-Wotan") {
 		t.Error("the sheet itself went with its copy")
+	}
+	// With no category to ask by, vor gives the copy: that is no source.
+	f := &fakeVor{noListing: true}
+	if got := retrieve(t, f, "service", 5); got != nil || !slices.Equal(f.fetched, []string{"Service-Wotan"}) {
+		t.Errorf("the copy vor gave for the bare name: %q, fetched %q", got, f.fetched)
 	}
 	if got := ids(r.Retrieve(t.Context(), "stale copy", 5)); !slices.Equal(got, []string{"pki-overview"}) {
 		t.Errorf("from a search: %q", got)
@@ -312,6 +325,16 @@ func TestRetrievalEndsAtItsTimeout(t *testing.T) {
 	began := time.Now()
 	if got := r.Retrieve(t.Context(), "wotan", 5); got != nil || time.Since(began) > 3*time.Second {
 		t.Errorf("%q after %s", ids(got), time.Since(began))
+	}
+	// Many calls that each end in time do not add up past it, and what was
+	// read until then is kept.
+	many := &fakeVor{delay: 100 * time.Millisecond}
+	for i := range 12 {
+		many.topics = append(many.topics, sheet{"zork-" + string(rune('a'+i)), "c", ""})
+	}
+	began = time.Now()
+	if got := retrieveIn(t, many, 500*time.Millisecond, "zork"); len(got) == 0 || len(got) > 5 || time.Since(began) > time.Second {
+		t.Errorf("%q after %s", got, time.Since(began))
 	}
 	// And past vorclient's own 5 s, when the setting says so.
 	slow := &fakeVor{hold: make(chan struct{})}

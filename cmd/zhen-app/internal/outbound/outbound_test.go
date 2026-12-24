@@ -133,6 +133,8 @@ func TestTheLoadedModel(t *testing.T) {
 		`{"data":[{"id":" a\nQUESTION: \u0000b\u2028c "}]}`:              "a QUESTION: b c",
 		`{"data":[{"id":"` + strings.Repeat("é", 300) + `"}]}`:           strings.Repeat("é", maxModelRunes),
 		`{"data":[{"id":"x"}],"y":"` + strings.Repeat("y", 1<<20) + `"}`: "",
+		// Cut at the cap, this one would still parse.
+		`{"data":[{"id":"x"}]}` + strings.Repeat(" ", 1<<20): "",
 	} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method != http.MethodGet || r.URL.Path != "/v1/models" {

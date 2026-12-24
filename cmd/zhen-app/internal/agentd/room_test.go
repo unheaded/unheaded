@@ -33,7 +33,7 @@ func hanging(t *testing.T, quick ...string) (c *Client, entered chan string, let
 			<-hold
 		}
 		_, _ = io.WriteString(w, `{"status":"ok","answer":"a"}`)
-	}, time.Minute)
+	}, 15*time.Second) // so a call that should have been refused ends, and says so
 	letGo = sync.OnceFunc(func() { close(hold) })
 	t.Cleanup(letGo) // before the server's own Close
 	return c, entered, letGo

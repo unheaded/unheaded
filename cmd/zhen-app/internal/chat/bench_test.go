@@ -137,7 +137,7 @@ func (f *fakeWell) RunsContext(context.Context) string    { return f.runs }
 func clientAt(t *testing.T, base string, log zerolog.Logger) *agentd.Client {
 	t.Helper()
 	c, err := agentd.New(agentd.Config{BaseURL: base, Transport: &http.Transport{}, MaxCalls: 4, MaxCallsPerPerson: 2, Log: log,
-		Limits: agentd.Limits{Ask: time.Minute, Scheduler: time.Minute}})
+		Limits: agentd.Limits{Ask: time.Minute, Scheduler: time.Minute, Runbook: time.Minute, ModelSwitch: time.Minute, Kanban: time.Minute}})
 	if err != nil {
 		t.Fatal(err)
 	}
