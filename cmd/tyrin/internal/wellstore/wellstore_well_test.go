@@ -60,6 +60,12 @@ func freshDB(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Never the live Well: 065 makes cluster-wide roles and some tests set
+	// tyrin_svc's password, which the live service logs in with. A throwaway
+	// server is on a port docker picked, the live one on 5432.
+	if p := u.Port(); p == "" || p == "5432" {
+		t.Fatalf("TYRIN_TEST_DSN names port %q, the live Well's: give these tests a throwaway server (scripts/well/test-tyrin-audit.sh starts one)", p)
+	}
 	b := make([]byte, 6)
 	if _, err := rand.Read(b); err != nil {
 		t.Fatal(err)
@@ -96,15 +102,23 @@ func openDB(t *testing.T, dsn string) *sql.DB {
 	return db
 }
 
-// migrate applies 065 (roles) and 066 (schema) to the database dsn names:
-// their grant names unheaded_config, here it is the test's own database.
+// migrate applies 065 (roles), 066 (schema) and 075 (audit) to the database
+// dsn names: their grant names unheaded_config, here it is the test's own
+// database.
 func migrate(t *testing.T, db *sql.DB, dsn string) {
+	t.Helper()
+	migrateFiles(t, db, dsn, "065_tyrin_roles.sql", "066_config_tyrin.sql", auditFile)
+}
+
+const auditFile = "075_config_tyrin_verdict_audit.sql"
+
+func migrateFiles(t *testing.T, db *sql.DB, dsn string, files ...string) {
 	t.Helper()
 	u, err := url.Parse(dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"065_tyrin_roles.sql", "066_config_tyrin.sql"} {
+	for _, f := range files {
 		b, err := os.ReadFile(filepath.Join(repo, "db", "migrations", f))
 		if err != nil {
 			t.Fatal(err)
@@ -500,19 +514,29 @@ func TestAppendOnly(t *testing.T) {
 	if _, err := wellstore.OpenSeeded(ctxT(t), db, cat, seed); err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{
-		`UPDATE tyrin.verdict SET note = 'x'`,
-		`DELETE FROM tyrin.verdict`,
-		`TRUNCATE tyrin.verdict`,
+	// Since 075 the audit table references the verdicts, so a plain TRUNCATE
+	// of them is refused before any trigger (0A000); with CASCADE it reaches
+	// the triggers of both tables, which refuse it.
+	for q, code := range map[string]string{
+		`UPDATE tyrin.verdict SET note = 'x'`:        "23001",
+		`DELETE FROM tyrin.verdict`:                  "23001",
+		`TRUNCATE tyrin.verdict`:                     "0A000",
+		`TRUNCATE tyrin.verdict CASCADE`:             "23001",
+		`UPDATE tyrin.verdict_audit SET actor = 'x'`: "23001",
+		`DELETE FROM tyrin.verdict_audit`:            "23001",
+		`TRUNCATE tyrin.verdict_audit`:               "23001",
 	} {
 		_, err := db.ExecContext(ctxT(t), q)
 		var pe *pq.Error
-		if !errors.As(err, &pe) || pe.Code != "23001" {
-			t.Fatalf("%s: err = %v, want restrict_violation", q, err)
+		if !errors.As(err, &pe) || string(pe.Code) != code {
+			t.Fatalf("%s: err = %v, want code %s", q, err, code)
 		}
 	}
 	if n := count(t, db, "tyrin.verdict"); n != len(seed) {
 		t.Fatalf("rows = %d", n)
+	}
+	if n := count(t, db, "tyrin.verdict_audit"); n != len(seed) {
+		t.Fatalf("audit rows = %d", n)
 	}
 }
 
@@ -585,5 +609,297 @@ func TestServiceRoleBounds(t *testing.T) {
 	}
 	if n := count(t, admin, "tyrin.verdict"); n != len(seed)+1 {
 		t.Fatalf("rows = %d, want %d", n, len(seed)+1)
+	}
+}
+
+// A Well without 075 is refused: the service promises an audit row for every
+// verdict, and without the table or its trigger there is none (ADR-113 R8).
+func TestSchemaNeedsAudit(t *testing.T) {
+	dsn := freshDB(t)
+	db := openDB(t, dsn)
+	cat := catalog(t)
+	migrateFiles(t, db, dsn, "065_tyrin_roles.sql", "066_config_tyrin.sql")
+	if _, err := wellstore.OpenSeeded(ctxT(t), db, cat, nil); !errors.Is(err, wellstore.ErrSchema) {
+		t.Fatalf("before 075: %v, want ErrSchema", err)
+	}
+	migrateFiles(t, db, dsn, auditFile)
+	if _, err := wellstore.OpenSeeded(ctxT(t), db, cat, nil); err != nil {
+		t.Fatalf("after 075: %v", err)
+	}
+	for _, q := range []string{
+		`ALTER TABLE tyrin.verdict DISABLE TRIGGER verdict_audit_insert`,
+		`ALTER TABLE tyrin.verdict ENABLE TRIGGER verdict_audit_insert; ALTER TABLE tyrin.verdict_audit DISABLE TRIGGER verdict_audit_no_update_delete`,
+	} {
+		if _, err := db.ExecContext(ctxT(t), q); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := wellstore.OpenSeeded(ctxT(t), db, cat, nil); !errors.Is(err, wellstore.ErrSchema) {
+			t.Fatalf("after %q: %v, want ErrSchema", q, err)
+		}
+	}
+}
+
+type auditRow struct {
+	verdictID                                    int64
+	item, old, new, actor, method, roles, dbRole string
+	oldNull, noteChanged                         bool
+	at                                           time.Time
+}
+
+func lastAudit(t *testing.T, db *sql.DB) auditRow {
+	t.Helper()
+	var r auditRow
+	var old sql.NullString
+	err := db.QueryRowContext(ctxT(t), `
+SELECT verdict_id, component_id, old_verdict, new_verdict, note_changed, actor, auth_method, actor_roles, db_role, at
+FROM tyrin.verdict_audit ORDER BY id DESC LIMIT 1`).Scan(&r.verdictID, &r.item, &old, &r.new, &r.noteChanged, &r.actor, &r.method, &r.roles, &r.dbRole, &r.at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.old, r.oldNull = old.String, !old.Valid
+	return r
+}
+
+// A changed verdict writes exactly one audit row, with the caller; an
+// unchanged one writes none; the seed is marked as the seed.
+func TestAuditOneRowPerChange(t *testing.T) {
+	db, cat, seed, _ := setup(t)
+	s, err := wellstore.OpenSeeded(ctxT(t), db, cat, seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, db, "tyrin.verdict_audit"); n != len(seed) {
+		t.Fatalf("audit rows after the seed = %d, want %d", n, len(seed))
+	}
+	if n := count(t, db, "tyrin.verdict_audit WHERE auth_method = 'seed'"); n != len(seed) {
+		t.Fatalf("seed rows marked 'seed' = %d, want %d", n, len(seed))
+	}
+	var dbUser string
+	if err := db.QueryRowContext(ctxT(t), `SELECT session_user`).Scan(&dbUser); err != nil {
+		t.Fatal(err)
+	}
+
+	id := undecided(cat, seed, 1)[0]
+	e := verdict.Event{ID: id, V: verdict.VerdictKeep, Note: "why", By: "stevie@example", At: time.Now().Add(-48 * time.Hour)}
+	before := time.Now().Add(-time.Minute)
+	if _, changed, err := s.RecordAs(e, verdict.Origin{Method: "session", Roles: []string{"operator", "admin"}}); err != nil || !changed {
+		t.Fatalf("record: changed=%v err=%v", changed, err)
+	}
+	if n := count(t, db, "tyrin.verdict_audit"); n != len(seed)+1 {
+		t.Fatalf("audit rows after one change = %d, want %d", n, len(seed)+1)
+	}
+	r := lastAudit(t, db)
+	if r.actor != e.By || r.item != id || !r.oldNull || r.new != "keep" || !r.noteChanged {
+		t.Fatalf("audit row = %+v", r)
+	}
+	if r.method != "session" || r.roles != "admin,operator" || r.dbRole != dbUser {
+		t.Fatalf("audit row login = %q %q %q, want session, admin,operator, %s", r.method, r.roles, r.dbRole, dbUser)
+	}
+	if r.at.Before(before) {
+		t.Fatalf("audit time %s is the writer's (%s), not the Well's", r.at, e.At)
+	}
+	var vid int64
+	if err := db.QueryRowContext(ctxT(t), `SELECT max(id) FROM tyrin.verdict`).Scan(&vid); err != nil || vid != r.verdictID {
+		t.Fatalf("audit row names verdict %d, the verdict is %d (%v)", r.verdictID, vid, err)
+	}
+
+	// The same verdict and note again: no verdict row, so no audit row.
+	if _, changed, err := s.RecordAs(e, verdict.Origin{Method: "apikey"}); err != nil || changed {
+		t.Fatalf("same again: changed=%v err=%v", changed, err)
+	}
+	if n := count(t, db, "tyrin.verdict_audit"); n != len(seed)+1 {
+		t.Fatalf("audit rows after a no-op = %d", n)
+	}
+
+	// A second change by someone else, through an API key, with no roles named.
+	e2 := verdict.Event{ID: id, V: verdict.VerdictCut, Note: "why", By: "muck", At: time.Now()}
+	if _, changed, err := s.RecordAs(e2, verdict.Origin{Method: "apikey"}); err != nil || !changed {
+		t.Fatalf("second: changed=%v err=%v", changed, err)
+	}
+	r = lastAudit(t, db)
+	if r.actor != "muck" || r.old != "keep" || r.oldNull || r.new != "cut" || r.noteChanged || r.method != "apikey" || r.roles != "" {
+		t.Fatalf("second audit row = %+v", r)
+	}
+	// Record, the store's plain form, says nothing of the login.
+	if _, changed, err := s.Record(verdict.Event{ID: id, V: verdict.VerdictKeep, By: "it", At: time.Now()}); err != nil || !changed {
+		t.Fatalf("plain: changed=%v err=%v", changed, err)
+	}
+	if r = lastAudit(t, db); r.method != "unknown" || r.actor != "it" {
+		t.Fatalf("plain record audit row = %+v", r)
+	}
+	// A method that is not a short token is not written as given.
+	if _, _, err := s.RecordAs(verdict.Event{ID: id, V: verdict.VerdictCut, By: "it", At: time.Now()}, verdict.Origin{Method: "x'; DROP TABLE tyrin.verdict; --", Roles: []string{"a,b", "ok"}}); err != nil {
+		t.Fatal(err)
+	}
+	if r = lastAudit(t, db); r.method != "unknown" || r.roles != "ok" {
+		t.Fatalf("hostile origin audit row = %+v", r)
+	}
+	if n, v := count(t, db, "tyrin.verdict_audit"), count(t, db, "tyrin.verdict"); n != v {
+		t.Fatalf("audit rows %d, verdict rows %d", n, v)
+	}
+
+	// Audit reads newest first, bounded, with a cursor.
+	rows, err := s.Audit(ctxT(t), 2, 0)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("Audit(2): %d rows, %v", len(rows), err)
+	}
+	if rows[0].ID <= rows[1].ID || rows[0].Item != id || rows[0].Actor != "it" || rows[0].New != verdict.VerdictCut || rows[0].Old == nil || *rows[0].Old != verdict.VerdictKeep {
+		t.Fatalf("Audit rows = %+v", rows)
+	}
+	older, err := s.Audit(ctxT(t), 1000, rows[1].ID)
+	if err != nil || len(older) != len(seed)+2 {
+		t.Fatalf("Audit before %d: %d rows, %v; want %d", rows[1].ID, len(older), err, len(seed)+2)
+	}
+	for _, o := range older {
+		if o.ID >= rows[1].ID {
+			t.Fatalf("cursor returned row %d, not before %d", o.ID, rows[1].ID)
+		}
+	}
+	if first := older[len(older)-1]; first.Method != "seed" || first.Old != nil {
+		t.Fatalf("oldest row = %+v", first)
+	}
+	// A limit outside 1..MaxAuditPage is the bound, not zero rows and not
+	// an error.
+	for _, limit := range []int{wellstore.MaxAuditPage + 5000, 0, -3} {
+		if all, err := s.Audit(ctxT(t), limit, 0); err != nil || len(all) != len(seed)+4 {
+			t.Fatalf("Audit(%d): %d rows, %v", limit, len(all), err)
+		}
+	}
+}
+
+// The verdict and its audit row are one transaction: when the audit row
+// cannot be written, Record fails and no verdict is added.
+func TestAuditSameTransaction(t *testing.T) {
+	db, cat, seed, _ := setup(t)
+	s, err := wellstore.OpenSeeded(ctxT(t), db, cat, seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctxT(t), `ALTER TABLE tyrin.verdict_audit ADD CONSTRAINT it_block CHECK (actor <> 'blocked') NOT VALID`); err != nil {
+		t.Fatal(err)
+	}
+	id := undecided(cat, seed, 1)[0]
+	_, seq0 := s.Snapshot()
+	if _, changed, err := s.RecordAs(verdict.Event{ID: id, V: verdict.VerdictKeep, By: "blocked", At: time.Now()}, verdict.Origin{Method: "session"}); err == nil || changed {
+		t.Fatalf("record with a refused audit row: changed=%v err=%v", changed, err)
+	}
+	if n := count(t, db, "tyrin.verdict"); n != len(seed) {
+		t.Fatalf("verdict rows = %d, want %d: a verdict was kept without its audit row", n, len(seed))
+	}
+	if snap, seq := s.Snapshot(); seq != seq0 || snap[id].V != "" {
+		t.Fatalf("snapshot moved: seq %d -> %d, %+v", seq0, seq, snap[id])
+	}
+}
+
+// ReadCurrent is what the gate reads: every current, non-empty verdict, with
+// no write and no catalog.
+func TestReadCurrent(t *testing.T) {
+	db, cat, seed, dsn := setup(t)
+	if _, _, err := wellstore.ReadCurrent(ctxT(t), db); err != nil {
+		t.Fatalf("empty schema: %v", err)
+	}
+	s, err := wellstore.OpenSeeded(ctxT(t), db, cat, seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := undecided(cat, seed, 1)[0]
+	if _, _, err := s.Record(ev(id, verdict.VerdictCut, "", time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	cleared := seed[0].ID
+	if _, _, err := s.Record(ev(cleared, verdict.VerdictNone, "cleared", time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	rows, vrows := count(t, db, "tyrin.verdict"), count(t, db, "tyrin.verdict_audit")
+	got, seq, err := wellstore.ReadCurrent(ctxT(t), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, wantSeq := s.Snapshot()
+	want := map[string]string{}
+	for k, st := range snap {
+		if st.V != verdict.VerdictNone {
+			want[k] = string(st.V)
+		}
+	}
+	if !reflect.DeepEqual(got, want) || seq != wantSeq {
+		t.Fatalf("ReadCurrent = %d verdicts seq %d, want %d seq %d", len(got), seq, len(want), wantSeq)
+	}
+	if got[id] != "cut" {
+		t.Fatalf("%s = %q, want cut", id, got[id])
+	}
+	if _, ok := got[cleared]; ok {
+		t.Fatalf("a cleared verdict (%s) is in the gate's set", cleared)
+	}
+	if count(t, db, "tyrin.verdict") != rows || count(t, db, "tyrin.verdict_audit") != vrows {
+		t.Fatal("ReadCurrent wrote")
+	}
+	// A database without the schema is an error, never an empty set.
+	if _, _, err := wellstore.ReadCurrent(ctxT(t), openDB(t, freshDB(t))); !errors.Is(err, wellstore.ErrSchema) {
+		t.Fatalf("no schema: %v, want ErrSchema", err)
+	}
+	// It is within tyrin_svc's rights.
+	pw := make([]byte, 16)
+	if _, err := rand.Read(pw); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctxT(t), "ALTER ROLE tyrin_svc PASSWORD "+pq.QuoteLiteral(hex.EncodeToString(pw))); err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(dsn)
+	u.User = url.UserPassword("tyrin_svc", hex.EncodeToString(pw))
+	if m, _, err := wellstore.ReadCurrent(ctxT(t), openDB(t, u.String())); err != nil || len(m) != len(want) {
+		t.Fatalf("as tyrin_svc: %d verdicts, %v", len(m), err)
+	}
+}
+
+// tyrin_svc reads the audit table and cannot write, change or remove a row
+// of it: the rows are the database's.
+func TestServiceRoleAuditBounds(t *testing.T) {
+	admin, cat, seed, dsn := setup(t)
+	pw := make([]byte, 16)
+	if _, err := rand.Read(pw); err != nil {
+		t.Fatal(err)
+	}
+	pass := hex.EncodeToString(pw)
+	if _, err := admin.ExecContext(ctxT(t), "ALTER ROLE tyrin_svc PASSWORD "+pq.QuoteLiteral(pass)); err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.User = url.UserPassword("tyrin_svc", pass)
+	svc := openDB(t, u.String())
+	s, err := wellstore.OpenSeeded(ctxT(t), svc, cat, seed)
+	if err != nil {
+		t.Fatalf("open as tyrin_svc: %v", err)
+	}
+	id := undecided(cat, seed, 1)[0]
+	if _, changed, err := s.RecordAs(ev(id, verdict.VerdictKeep, "as svc", time.Now()), verdict.Origin{Method: "jwks", Roles: []string{"admin"}}); err != nil || !changed {
+		t.Fatalf("record as tyrin_svc: %v %v", changed, err)
+	}
+	if r := lastAudit(t, admin); r.dbRole != "tyrin_svc" || r.method != "jwks" || r.actor != "it" {
+		t.Fatalf("audit row = %+v", r)
+	}
+	if rows, err := s.Audit(ctxT(t), 5, 0); err != nil || len(rows) != 5 {
+		t.Fatalf("tyrin_svc reads the audit: %d rows, %v", len(rows), err)
+	}
+	for _, q := range []string{
+		`INSERT INTO tyrin.verdict_audit (verdict_id, component_id, new_verdict, note_changed, actor, auth_method, db_role) SELECT max(id) + 1000, '` + id + `', 'keep', false, 'forged', 'session', 'tyrin_svc' FROM tyrin.verdict`,
+		`UPDATE tyrin.verdict_audit SET actor = 'x'`,
+		`DELETE FROM tyrin.verdict_audit`,
+		`TRUNCATE tyrin.verdict_audit`,
+		`ALTER TABLE tyrin.verdict DISABLE TRIGGER verdict_audit_insert`,
+		`DROP TRIGGER verdict_audit_insert ON tyrin.verdict`,
+	} {
+		_, err := svc.ExecContext(ctxT(t), q)
+		var pe *pq.Error
+		if !errors.As(err, &pe) || (pe.Code != "42501" && pe.Code != "23001") {
+			t.Errorf("%s as tyrin_svc: err = %v, want refused", q, err)
+		}
+	}
+	if n := count(t, admin, "tyrin.verdict_audit"); n != len(seed)+1 {
+		t.Fatalf("audit rows = %d, want %d", n, len(seed)+1)
 	}
 }

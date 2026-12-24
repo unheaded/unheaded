@@ -39,6 +39,29 @@ Writes are queued (1024 records per sink) and never block a model call. A full q
 
 These are estimates. The figure covers the whole card, so concurrent work inflates it; a request right after another undercounts; sampling misses spikes; wall power is higher than the sensor; a CPU-served model reads near zero, and CPU energy is not sampled. Local and Claude cannot be compared until a defensible Claude figure exists.
 
+### The reporting view and the figure
+
+`unheaded_ops.llm_energy_daily` (migration 074) is the view over those rows: one row per UTC day, `backend`, `model` (`model_served`, or `model_requested` when the server named none) and `task_family`. Nothing is stored; `ops_reader` reads it and nobody writes through it.
+
+| Column | Meaning | Unit |
+|---|---|---|
+| `requests` | requests sent that day (`sent`; one refused before it left is not counted) | count |
+| `requests_with_estimate` | those that carry a usable estimate | count |
+| `energy_joules_est` | their energy, summed; NULL when none has an estimate, never 0 | joules (watt-seconds) |
+| `output_tokens_with_estimate` | output tokens of those requests | tokens |
+| `joules_per_request` | `energy_joules_est / requests_with_estimate` | J per request |
+| `joules_per_1k_output_tokens` | `1000 * energy_joules_est / output_tokens_with_estimate`; NULL when that is 0 | J per 1,000 output tokens |
+
+Both ratios divide by the requests that have an estimate, so Claude rows and rows from before 044 lower no average. A stored figure that is not a number is read as no estimate: 044's `>= 0` lets NaN and Infinity in. Quality from the routing evals, which ADR-120 wants beside the joules, is not in the view: the evals are files.
+
+The dashboard's Overview shows it as one card, "LLM energy today (estimated)": the joules of the UTC day, the number of requests they cover and joules per request; the card's title adds how many requests were sent, joules per 1,000 output tokens and the view's name. With no request today, or none with an estimate, the card says "no data" and why, never 0. The page asks `GET /api/v1/llm/energy` once a minute (any logged-in reader); dashboard-backend reads the view as `ops_reader` and keeps the answer for `--llm-energy-cache` (default 1m), so the view is read at most once per interval. See [[Service Dashboard Backend|Service-Dashboard-Backend]].
+
+```sql
+-- joules per request by model, last 7 days (ops_reader)
+SELECT model, sum(energy_joules_est) / NULLIF(sum(requests_with_estimate), 0) AS joules_per_request
+  FROM llm_energy_daily WHERE day > (now() AT TIME ZONE 'UTC')::date - 7 AND backend = 'local' GROUP BY 1;
+```
+
 ## Queries
 
 ```sql

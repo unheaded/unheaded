@@ -5,10 +5,118 @@ package verdict
 
 import (
 	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
+	"time"
 )
+
+// ExportFormat is the format of the verdict set a gate reads (ADR-113 R5).
+const ExportFormat = "tyrin-verdicts/v1"
+
+// MaxExportVerdicts bounds a verdict set read back.
+const MaxExportVerdicts = 100_000
+
+// Export is the verdict set as it is signed and published: every item's
+// current verdict that is not cleared, and where and when the set was read.
+// It carries what a gate needs and no more: no author and no note (those are
+// in the store, its audit table and the markdown export).
+type Export struct {
+	Format      string          `json:"format"`
+	GeneratedAt time.Time       `json:"generated_at"`
+	Source      string          `json:"source"` // the store it was read from: well, jsonl, memory
+	Seq         uint64          `json:"seq"`    // the store's sequence number at that moment
+	Snapshot    string          `json:"catalog_snapshot"`
+	Rubric      string          `json:"rubric"`
+	Items       int             `json:"items"` // items in the catalog, decided or not
+	Verdicts    []ExportVerdict `json:"verdicts"`
+}
+
+// ExportVerdict is one item's current verdict.
+type ExportVerdict struct {
+	ID string    `json:"id"`
+	V  Verdict   `json:"v"`
+	At time.Time `json:"at"`
+}
+
+// BuildExport makes the verdict set of a snapshot, sorted by item ID.
+func BuildExport(c *Catalog, snap map[string]State, seq uint64, source string, at time.Time) Export {
+	ex := Export{Format: ExportFormat, GeneratedAt: at.UTC().Truncate(time.Second), Source: source, Seq: seq,
+		Snapshot: c.Snapshot, Rubric: c.Rubric, Items: len(c.Items), Verdicts: []ExportVerdict{}}
+	for id, st := range snap {
+		if st.V != VerdictNone {
+			ex.Verdicts = append(ex.Verdicts, ExportVerdict{ID: id, V: st.V, At: st.At.UTC()})
+		}
+	}
+	sort.Slice(ex.Verdicts, func(i, j int) bool { return ex.Verdicts[i].ID < ex.Verdicts[j].ID })
+	return ex
+}
+
+// JSON is the export's one encoding: the bytes that are signed.
+func (e Export) JSON() ([]byte, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(e); err != nil {
+		return nil, err
+	}
+	return bytes.TrimRight(b.Bytes(), "\n"), nil
+}
+
+// Map is the export as a gate reads it: item ID to keep, replace or cut.
+func (e Export) Map() map[string]string {
+	m := make(map[string]string, len(e.Verdicts))
+	for _, v := range e.Verdicts {
+		m[v.ID] = string(v.V)
+	}
+	return m
+}
+
+// ParseExport reads a verdict set strictly: one object, no unknown field,
+// the format this code writes, every verdict keep, replace or cut, no item
+// twice. A gate calls it after the signature is verified: a signature says
+// who wrote the bytes, not that they are well-formed.
+func ParseExport(b []byte) (Export, error) {
+	var e Export
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&e); err != nil {
+		return Export{}, fmt.Errorf("verdict export: %w", err)
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return Export{}, errors.New("verdict export: data after the document")
+	}
+	if e.Format != ExportFormat {
+		return Export{}, fmt.Errorf("verdict export: format %q, want %q", e.Format, ExportFormat)
+	}
+	if e.GeneratedAt.IsZero() || e.Source == "" {
+		return Export{}, errors.New("verdict export: no generation time or source")
+	}
+	if len(e.Verdicts) > MaxExportVerdicts {
+		return Export{}, fmt.Errorf("verdict export: %d verdicts, limit %d", len(e.Verdicts), MaxExportVerdicts)
+	}
+	seen := make(map[string]bool, len(e.Verdicts))
+	for i, v := range e.Verdicts {
+		if v.ID == "" || len(v.ID) > MaxIDBytes {
+			return Export{}, fmt.Errorf("verdict export: verdict %d: bad id", i)
+		}
+		if seen[v.ID] {
+			return Export{}, fmt.Errorf("verdict export: %q twice", v.ID)
+		}
+		seen[v.ID] = true
+		if v.V == VerdictNone || !v.V.Valid() {
+			return Export{}, fmt.Errorf("verdict export: %q has verdict %q", v.ID, v.V)
+		}
+	}
+	if e.Verdicts == nil {
+		e.Verdicts = []ExportVerdict{}
+	}
+	return e, nil
+}
 
 // WriteMarkdown renders the current decisions as a markdown document:
 // decided rows per section, rows where the verdict differs from the

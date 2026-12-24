@@ -62,4 +62,35 @@ mode file says `audit`. Turning it on needs a 7-day audit soak (`docs/compliance
 
 ## Wire compliance plane
 
-`compliance-evidence wire` is off: without `--serve` it says so and exits. `--serve` runs the plane on `127.0.0.1:19015` (ADR-127); any other address needs `AUTH_ENABLED=true`. `--audit-ring PATH` consumes a pinned `compliance-ebpf` `AUDIT_LOG`. With no packets evaluated the API answers `no_data: true` and a score of 0, never 100. No unit runs it, nothing loads `compliance_xdp` yet, and the plane adds nothing to the evidence file.
+`compliance-evidence wire` is off: without `--serve` it says so and exits. `--serve` runs the plane on `127.0.0.1:19015` (ADR-127); any other address needs `AUTH_ENABLED=true`. `--audit-ring PATH` consumes a pinned `compliance-ebpf` `AUDIT_LOG`. With no packets evaluated the API answers `no_data: true` and a score of 0, never 100. On a host nothing runs it; in the lab namespace two units do (next section). The plane adds nothing to the evidence file.
+
+### Wire compliance in the lab
+
+Stevie's word of 2026-12-22: on, in the lab network namespace on west only. Two units, one account (`unheaded-wire-compliance`, uid 16798), both inside `lab127` (`unheaded-lab-netns@127.service`: the veth pair `steel127-n`, `steel127-h` and no link to the root namespace; [[eBPF Programs|eBPF-Programs]], "Lab namespaces"):
+
+| Unit | Runs | Holds |
+|---|---|---|
+| `unheaded-wire-compliance-xdp.service` | `ebpf-loader --only compliance-ebpf` on `WIRE_IFACE`, maps pinned in the account's own `/sys/fs/bpf/unheaded/compliance-ebpf` (`deploy/tmpfiles.d/unheaded-wire-compliance.conf`), removed on stop | CAP_BPF, CAP_NET_ADMIN, CAP_PERFMON |
+| `unheaded-wire-compliance.service` | `compliance-evidence wire --serve --listen ${WIRE_LISTEN} --audit-ring <the AUDIT_LOG pin>`; bound to the unit above, so stopping that one stops both | no capability; of bpffs it sees the one pin |
+
+| Setting (`/etc/unheaded/wire-compliance.env`, from `deploy/systemd/wire-compliance.env.example`) | Default | What |
+|---|---|---|
+| `WIRE_IFACE` | none: required | The interface `compliance_xdp` attaches to. `steel127-n`. |
+| `WIRE_XDP_FLAG` | `--xdp-skb-mode` | Generic XDP. Empty asks for native. |
+| `WIRE_LISTEN` | `127.0.0.1:19015` | The plane's address, on the namespace's own loopback: the host cannot reach it. Anything but loopback needs `AUTH_ENABLED=true`. |
+
+**What the program does to a packet.** It judges an IPv6 frame whose Hop-by-Hop header carries a Monad (option 0x3E, 20 bytes) and passes everything else unseen. Each judged packet is one 64-byte `AUDIT_LOG` record, allow or block, and a block is a drop. It blocks a service pair marked 2 in `SERVICE_POLICIES` and, with every map empty, a Monad whose classification (`scratch[0] & 3`) is sensitive or sovereign PII (2 or 3) without the ENCRYPT flag. That second rule is why it is not attached where other Monad traffic runs: the UPC's trigger frames keep a trace id in that byte. Nothing in the tree writes `SERVICE_POLICIES`; the plane's own policy API keeps its policies in memory and does not reach the kernel map (ADR-127, "Not done here"). In the lab a block is written by hand with `bpftool`, as root.
+
+**Seeing a verdict.** `steel-echo monad-send --iface steel127-h` writes frames the program judges (service ids 1 and 2 unless `--src-svc`, `--dst-svc` say otherwise). Then, from the host:
+
+```
+sudo ip netns exec lab127 curl -s http://127.0.0.1:19015/metrics
+sudo ip netns exec lab127 curl -s http://127.0.0.1:19015/api/v1/compliance/score
+sudo ip netns exec lab127 curl -s http://127.0.0.1:19015/api/v1/compliance/audit
+```
+
+`compliance_audit_ring_up 1` says the ring is being read (0: the pin could not be opened at start; restart the plane after the kernel half). `compliance_total_packets` is every judged packet, `compliance_violations_total` the blocked ones the plane still holds (at most 10,000), `compliance_score_pct` the share allowed, and `compliance_no_data 1` means no packet yet, whatever the score says. The program's own counters are in the pinned `STATS` map (keys 0 to 6: packets seen, allowed, blocked, policy, PII or zone, encryption, audit records): `sudo bpftool map dump pinned /sys/fs/bpf/unheaded/compliance-ebpf/STATS`.
+
+**Stopping.** `sudo systemctl stop unheaded-wire-compliance-xdp` stops the plane, detaches the program and removes the pins; `sudo systemctl stop unheaded-lab-netns@127` removes the namespace. Neither unit is enabled at boot.
+
+A real interface needs Stevie's word, a writer for `SERVICE_POLICIES`, and an answer to the classification rule above.

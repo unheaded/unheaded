@@ -7,7 +7,7 @@ The working rules for changing Unheaded code. The full guide is `CLAUDE.md` at t
 - Work on **`develop`**; batches are promoted to `staging`, then `main` (ADR-089). `main` is old: check `develop` before calling something "not done".
 - Conventional Commits: `type(scope): subject`, a body that says what and why, and a `Co-Authored-By:` trailer when Claude helped. No slogans, sign-off mantras or marketing words in commit messages.
 - Commits are GPG-signed. Claude commits; Stevie pushes.
-- `make install-hooks` installs the pre-commit hook (gofmt + go vet on staged files).
+- `make install-hooks` installs the pre-commit hook (gofmt + go vet on staged files) and the commit-msg hook, which adds a `Task: <guid>` trailer when you state a Kanban card ([[Service-Kanban-App]], "What the GUID is for").
 
 ## Build and test
 

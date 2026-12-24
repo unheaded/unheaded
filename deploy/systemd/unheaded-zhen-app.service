@@ -10,9 +10,9 @@
 #     sudo install -d -m 0755 /usr/local/lib/unheaded/zhen-app /usr/local/share/unheaded/zhen
 #     git archive develop raft | sudo tar -x -C /usr/local/lib/unheaded/zhen-app
 #     git archive develop runbooks skills | sudo tar -x -C /usr/local/share/unheaded/zhen
-#   its Python environment, /usr/local/lib/unheaded/zhen-app/venv
-#   the memory embedder's snapshot in /var/lib/unheaded-zhen-app/hf/hub (the
-#     unit is offline: nothing is fetched at run time)
+#   its Python environment, /usr/local/lib/unheaded/zhen-app/venv, from the
+#     hash lock raft/runtime/requirements.txt (no model library: the memory
+#     match is a query in the Well, nothing is fetched at run time)
 #   the socket directory: sudo install -m 0644 deploy/tmpfiles.d/unheaded-zhen-ui.conf /etc/tmpfiles.d/
 #     && sudo systemd-tmpfiles --create /etc/tmpfiles.d/unheaded-zhen-ui.conf
 #   the environment file, written unseen: sudo scripts/write-zhen-app-env.sh --db-host HOST:PORT
@@ -60,11 +60,7 @@ TimeoutStopSec=20s
 # _project_root): runbooks and skills are a root-owned copy.
 Environment=ZHEN_PROJECT_ROOT=/usr/local/share/unheaded/zhen
 Environment=ZHEN_UI_SOCKET=/run/unheaded-zhen-ui/app.sock
-# The memory embedder is read from the state directory and never fetched.
 Environment=HOME=/var/lib/unheaded-zhen-app
-Environment=HF_HOME=/var/lib/unheaded-zhen-app/hf
-Environment=HF_HUB_OFFLINE=1
-Environment=TRANSFORMERS_OFFLINE=1
 # Login: the built-in issuer, over TLS with the deployment CA.
 Environment=AUTH_ISSUER_URL=https://auth:19020
 Environment=UNHEADED_TLS_ENABLED=true
@@ -74,7 +70,7 @@ ReadOnlyPaths=-/etc/unheaded/tls/ca.pem
 Environment=VOR_URL=http://127.0.0.1:20110
 Environment=ZHEN_INFERENCE_URL=http://127.0.0.1:8081
 Environment=ZHEN_AGENTD_URL=http://127.0.0.1:20111
-# The Well's password, the allowed Host names and the embedder pin: a file
+# The Well's password and the allowed Host names: a file
 # root writes unseen (scripts/write-zhen-app-env.sh), 0640 root:unheaded-zhen-app.
 # Keys: deploy/systemd/zhen-app.env.example. Its values win over the
 # Environment= lines above. No leading "-": without the file the unit fails,
@@ -84,7 +80,9 @@ EnvironmentFile=/etc/unheaded/zhen-app.env
 StateDirectory=unheaded-zhen-app
 StateDirectoryMode=0700
 
-# torch and the embedder take about 1.5 GB once loaded. No swap.
+# Sized when torch and an embedder were loaded (about 1.5 GB). Neither is
+# since 2026-12-22 and the app has not been measured without them: lower
+# these in a drop-in once it has. No swap.
 MemoryMax=3G
 MemoryHigh=2700M
 MemorySwapMax=0
@@ -110,8 +108,9 @@ RestrictNamespaces=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
 RemoveIPC=yes
-# MemoryDenyWriteExecute is left off: torch maps code at run time on some
-# CPUs. Turn it on in a drop-in if the app starts with it.
+# MemoryDenyWriteExecute is left off: torch mapped code at run time on some
+# CPUs. torch is gone (2026-12-22) and the app has not been started with it
+# on yet: turn it on in a drop-in if the app starts with it.
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 # Loopback only. vor, the model, the daemon, the issuer and the Well's
 # published port are all on this host. A Well or an issuer on another host
@@ -123,7 +122,8 @@ CapabilityBoundingSet=
 AmbientCapabilities=
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
-# @resources is not denied, unlike the Go units: torch sets thread affinity.
+# @resources is not denied, unlike the Go units: torch set thread affinity.
+# Not yet tried denied without torch.
 SystemCallFilter=~@privileged @reboot @module @swap
 SystemCallErrorNumber=EPERM
 

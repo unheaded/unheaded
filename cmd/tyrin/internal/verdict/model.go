@@ -9,6 +9,7 @@ package verdict
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -99,11 +100,80 @@ type State struct {
 	History []Event   `json:"history"`
 }
 
+// Origin is what the service knows of the login behind a verdict besides its
+// subject (Event.By): how the caller proved who they are and the roles that
+// proof carried. It goes into the audit row of the verdict (ADR-113 R8), not
+// into the verdict.
+type Origin struct {
+	Method string   // pkg/auth's auth_method: session, apikey, jwks; seed for the seed
+	Roles  []string // the caller's roles
+}
+
+// OriginUnknown is the method recorded for a writer that names none.
+const OriginUnknown = "unknown"
+
+// Clean returns the origin as it is stored: the method when it is a short
+// lowercase token and OriginUnknown otherwise, and the role names that are
+// plain tokens, sorted and joined by commas, cut to MaxRolesRunes.
+func (o Origin) Clean() (method, roles string) {
+	method = o.Method
+	if !token(method, 32, false) {
+		method = OriginUnknown
+	}
+	var keep []string
+	for _, r := range o.Roles {
+		if token(r, 64, true) {
+			keep = append(keep, r)
+		}
+	}
+	sort.Strings(keep)
+	roles = strings.Join(keep, ",")
+	if len(roles) > MaxRolesRunes {
+		roles = roles[:MaxRolesRunes] // ASCII by construction
+	}
+	return method, roles
+}
+
+// token reports whether s is 1 to max characters of a-z, 0-9, '_' and '-'
+// (and, for a role, A-Z, '.' and ':').
+func token(s string, max int, role bool) bool {
+	if s == "" || len(s) > max {
+		return false
+	}
+	for _, c := range []byte(s) {
+		switch {
+		case c >= 'a' && c <= 'z', c >= '0' && c <= '9', c == '_', c == '-':
+		case role && (c >= 'A' && c <= 'Z' || c == '.' || c == ':'):
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// AuditRow is one row of the audit table: who changed which verdict, and
+// when. Old is nil when the item had no verdict row before.
+type AuditRow struct {
+	ID          int64     `json:"id"`
+	At          time.Time `json:"at"` // the Well's clock
+	VerdictID   int64     `json:"verdict_id"`
+	Item        string    `json:"item"`
+	Old         *Verdict  `json:"old"`
+	New         Verdict   `json:"new"`
+	NoteChanged bool      `json:"note_changed"`
+	Actor       string    `json:"actor"`
+	Method      string    `json:"auth_method"`
+	Roles       string    `json:"actor_roles"`
+	DBRole      string    `json:"db_role"`
+}
+
 // Limits on user input. Hostile by default.
 const (
 	MaxNoteRunes = 1000
 	MaxByRunes   = 255 // OIDC sub may be up to 255
 	MaxIDBytes   = 200
+	// MaxRolesRunes is the audit table's bound on the joined role names.
+	MaxRolesRunes = 255
 )
 
 var (

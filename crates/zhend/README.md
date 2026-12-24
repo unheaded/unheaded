@@ -2,6 +2,8 @@
 
 **Layer 0 — Anti-fragile knowledge substrate for the Unheaded Protocol.**
 
+Status (2026-12-22, ADR-021): built and tested in CI; not run as a service. Nothing in the Kingdom starts `zhend`; `cmd/zhen-agentd` is the Zhen daemon that runs.
+
 The Library that cannot burn.
 
 ---

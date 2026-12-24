@@ -56,3 +56,14 @@ Migration 044, `pkg/energy`, three local request sites; writers fall back to 030
 From `docs/battle-plans/DECISION-PACK-2026-11-18.md`.
 
 - Accepted as built (Stevie Bellis: "Accept all eight"): what the "Built" section above lists. The reporting view is still not built, and open question 3 (energy as a routing input) stays open until a defensible Claude figure exists.
+
+## Built 2026-12-22: the reporting view and one figure
+
+Stevie, 2026-12-22: build the smallest honest version of "one reporting view and one figure".
+
+- **The view.** Migration 074, `unheaded_ops.llm_energy_daily`: per UTC day, backend, model and task family, the requests sent, those with an estimate, their joules, joules per request and joules per 1,000 output tokens. The grouping is this ADR's (backend, model, task family) with the day added. Ratios divide by the requests that carry an estimate; no estimate is NULL, never 0. Read by `ops_reader`. Proof: `scripts/well/test-llm-requests.sh` step 5c.
+- **The figure.** On the dashboard, as "Honest limits" above says ("The dashboard labels them estimated"): a card on the Overview, "LLM energy today (estimated)", fed by `GET /api/v1/llm/energy` on dashboard-backend, behind its login. The Zhen web UI was considered and not used: it runs on no host since 2026-12-07, and its role `app_zhen` has no way into `unheaded_ops`, so a figure there would have meant a new grant or a new hop. dashboard-backend already reads `unheaded_ops` as `ops_reader`.
+- **Still not built.** Quality from the routing evals beside the joules: the evals are files (`eval/two-brains`), not rows in the Well, so the view cannot join them. Water. Energy as a routing input (open question 3).
+- **Found on the way.** 044's `energy_joules_est >= 0` admits NaN and Infinity (in PostgreSQL both compare greater than any number). The view and the route read such a figure as no estimate. Refusing them at the table is a new CHECK in a later migration.
+
+Detail: `wiki/Zhen-Audit.md`, "The reporting view and the figure".

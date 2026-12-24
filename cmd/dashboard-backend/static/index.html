@@ -114,6 +114,30 @@
                             <div class="metric-label">p95 Latency</div>
                         </div>
                     </div>
+                    <!-- ADR-120: estimated joules of today's (UTC) local LLM
+                         requests, from the Well's view llm_energy_daily
+                         through /api/v1/llm/energy. "no data" means none,
+                         never zero. -->
+                    <div class="metric-card" id="metric-llm-energy" title="Estimated energy of today's LLM requests (ADR-120)">
+                        <div class="metric-icon">&#x26A1;</div>
+                        <div class="metric-content">
+                            <div class="metric-value" id="llm-energy">--</div>
+                            <div class="metric-label">LLM energy today (estimated)</div>
+                            <div class="metric-detail" id="llm-energy-detail"></div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Crypto tile (ADR-160): /api/v1/crypto/summary, the expressions of
+                 the Grafana board "Crypto". "--" is no answer, never zero. -->
+            <section class="section section-crypto">
+                <h2 class="section-title">Crypto</h2>
+                <div class="crypto-tile" id="crypto-tile">
+                    <div class="crypto-row"><span class="crypto-label">Certificates</span><span class="crypto-value" id="crypto-certs">--</span></div>
+                    <div class="crypto-row"><span class="crypto-label">Keys</span><span class="crypto-value" id="crypto-keys">--</span></div>
+                    <div class="crypto-row"><span class="crypto-label">Links</span><span class="crypto-value" id="crypto-links">--</span></div>
+                    <div class="crypto-row"><span class="crypto-label">Key exchange</span><span class="crypto-value" id="crypto-kex">--</span></div>
                 </div>
             </section>
 

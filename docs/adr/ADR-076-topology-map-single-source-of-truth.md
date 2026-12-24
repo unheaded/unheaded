@@ -306,3 +306,25 @@ re-scoped to one read endpoint and no new daemon:
   small follow-on, not part of this ADR.
 
 The Build & Wire Plan above is historical.
+
+## Built (2026-12-22): the endpoint of the amendment
+
+`GET /api/v1/topology` is in dashboard-backend (`cmd/dashboard-backend/internal/server/topology.go`;
+shape, bounds and keys in `wiki/Service-Dashboard-Backend.md`). The amendment
+was read at its narrowest:
+
+- "A ClickHouse view" is one read of `unheaded_logs.logs` by the dashboard's
+  existing read-only log user (which unit logged on which host in a window),
+  not a `VIEW` object: no schema change, no new grant, no new store.
+- `pkg/discovery`'s live registry is the one the dashboard already holds for
+  the flows page when `DASHBOARD_NAMES_NETWORKS` is set; no second
+  subscription and no new Wotan permission. Without it that source says `off`.
+- Those two and `DASHBOARD_HOSTS` are the only sources: not the health
+  monitor's targets, not Akira's consensus, not the eBPF flow graph. Links are
+  service-on-host; neither source knows a link between two services.
+- Admin and operator only, because the answer is drawn from the log store
+  (ADR-164).
+
+Not built: `/viz/topology.html`, and the join of unit names with announced
+names (decision 4's one identity space). Status stays Proposed until Stevie
+accepts.

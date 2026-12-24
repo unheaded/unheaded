@@ -45,9 +45,9 @@ ISSUER_TIMEOUT = 15  # argon2id is slow on purpose
 SESSION_ID_BYTES = 32
 
 # The issuer's lockout sees only this backend's address, and every login front
-# on the host shares it. The dashboard, the board and the wiki each spend 2
-# and 6 from that address (pkg/bff); with this UI's 3 and 5 the sums are 9 and
-# 23, under the issuer's 10 and 25, so one client cannot lock a username on
+# on the host shares it. The dashboard, the board, the wiki and Tyrin each
+# spend 2 and 6 from that address (pkg/bff); with this UI's 3 and 5 the sums
+# are 11 and 29, under the issuer's 12 and 30, so one client cannot lock a username on
 # every UI. Four fronts did not fit the 2026-11-09 numbers (five tries here),
 # so each was shrunk (decision pack 2026-11-18, row 28). These are the
 # defaults; AUTH_BFF_USER_LOGIN_FAILURES and AUTH_BFF_CLIENT_LOGIN_FAILURES
@@ -64,8 +64,8 @@ ENV_CLIENT_FAILURES = 'AUTH_BFF_CLIENT_LOGIN_FAILURES'
 # that alone lets a client reach the issuer's lock protects nobody. That the
 # sum over every front on the host stays under them too is the operator's to
 # keep when a budget is set on a host (wiki/Service-Auth.md, Login budgets).
-ISSUER_PAIR_LOCKOUT = 10
-ISSUER_SOURCE_LOCKOUT = 25
+ISSUER_PAIR_LOCKOUT = 12
+ISSUER_SOURCE_LOCKOUT = 30
 MAX_TRACKED_KEYS = 10000
 
 

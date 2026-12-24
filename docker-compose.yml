@@ -1156,6 +1156,11 @@ services:
       DASHBOARD_LOG_STREAM_LIFE: "${DASHBOARD_LOG_STREAM_LIFE:-}"
       DASHBOARD_LOG_MAX_STREAMS: "${DASHBOARD_LOG_MAX_STREAMS:-}"
       DASHBOARD_LOG_MAX_STREAMS_EACH: "${DASHBOARD_LOG_MAX_STREAMS_EACH:-}"
+      # GET /api/v1/topology (ADR-076, wiki/Service-Dashboard-Backend.md);
+      # empty: the defaults (15m, 500, 15s).
+      DASHBOARD_TOPOLOGY_WINDOW: "${DASHBOARD_TOPOLOGY_WINDOW:-}"
+      DASHBOARD_TOPOLOGY_MAX: "${DASHBOARD_TOPOLOGY_MAX:-}"
+      DASHBOARD_TOPOLOGY_CACHE: "${DASHBOARD_TOPOLOGY_CACHE:-}"
       # The compliance page reads The Well, not the fallback files (FND-007,
       # A-27): unheaded_ops as ops_reader and unheaded_config as config_reader,
       # the read-only roles of migrations 013/014/025. The users are the

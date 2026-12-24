@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+# commit-msg: ties a commit to a Kanban card (ADR-038).
+#
+# When the author states a card, the message gets the trailer
+#     Task: <the card's GUID>
+# at the start of its trailer block, so a message still ends with the lines
+# it ended with. scripts/kanban-git-link.sh reads that trailer from git log
+# and files the commit under the card's `commits`; the card's modal lists it.
+#
+# A card is stated in one of two ways, the first that is set:
+#   KANBAN_TASK=<guid> git commit ...                this commit
+#   git config branch.<branch>.kanbanTask <guid>     every commit on <branch>
+# KANBAN_TASK=none (or empty, but set) states no card for this commit even on
+# a branch that has one. The GUID is in the card's modal on the board.
+#
+# What it never does:
+#   - guess a card: no branch-name parsing, no lookup, no network;
+#   - block a commit: every path exits 0, and a value that is not a GUID
+#     costs one line on stderr and no trailer;
+#   - touch a message that already names a card (a `Task: <guid>` line of its
+#     own anywhere in it): so `--amend` adds nothing twice and a card typed
+#     by hand wins;
+#   - touch a merge, or a commit replayed by rebase, cherry-pick or revert:
+#     those messages belong to other commits.
+#
+# Bypass: `git commit --no-verify`. Install: `make install-hooks`.
+# Tests: scripts/git-hooks/test-commit-msg.sh.
+
+msg="${1:-}"
+[[ -n "$msg" && -f "$msg" && -w "$msg" ]] || exit 0
+
+# The card: the environment when the variable is set at all, else the branch.
+if [[ -n "${KANBAN_TASK+set}" ]]; then
+	card="$KANBAN_TASK"
+	from=KANBAN_TASK
+	[[ -n "$card" && "$card" != none ]] || exit 0
+else
+	branch="$(git symbolic-ref -q --short HEAD 2>/dev/null)" || exit 0
+	[[ -n "$branch" ]] || exit 0
+	card="$(git config --get "branch.$branch.kanbantask" 2>/dev/null)" || exit 0
+	from="branch.$branch.kanbanTask"
+	[[ -n "$card" && "$card" != none ]] || exit 0
+fi
+
+# Only a GUID goes into a message; nothing else is ever interpreted.
+guid='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+if [[ ! "$card" =~ $guid ]]; then
+	echo "commit-msg: $from is not a card GUID; no Task trailer added" >&2
+	exit 0
+fi
+card="${card,,}"
+
+# A merge, or a message replayed from another commit: not ours to stamp.
+gitdir="$(git rev-parse --git-dir 2>/dev/null)" || exit 0
+for state in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply; do
+	[[ ! -e "$gitdir/$state" ]] || exit 0
+done
+
+# The part of the file that is the message: up to the scissors line of
+# `git commit -v`, without comment lines.
+cc="$(git config --get core.commentChar 2>/dev/null)"
+[[ "${#cc}" == 1 ]] || cc='#'
+text="$(awk -v cc="$cc" '
+	index($0, cc " ------------------------ >8 ------------------------") == 1 { exit }
+	substr($0, 1, 1) == cc { next }
+	{ print }' "$msg" 2>/dev/null)" || exit 0
+
+# Nothing but comments: git aborts that commit itself.
+[[ "$text" =~ [^[:space:]] ]] || exit 0
+# The message already names a card.
+if grep -qiE '^Task:[[:space:]]*[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}[[:space:]]*$' <<<"$text"; then
+	exit 0
+fi
+
+tmp="$msg.kanban-task.$$"
+trap 'rm -f -- "$tmp"' EXIT
+if git interpret-trailers --where start --if-exists addIfDifferent --if-missing add \
+	--trailer "Task: $card" <"$msg" >"$tmp" 2>/dev/null &&
+	[[ -s "$tmp" ]] && grep -qxF "Task: $card" "$tmp"; then
+	cat -- "$tmp" >"$msg" 2>/dev/null
+fi
+exit 0

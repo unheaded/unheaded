@@ -20,7 +20,7 @@ git clone https://github.com/unheaded/unheaded.git
 cd unheaded
 go mod download
 go build ./...
-make install-hooks   # local pre-commit hook: gofmt + go vet on staged changes
+make install-hooks   # local hooks: gofmt + go vet on staged changes; a Task: trailer when you state a Kanban card
 ```
 
 ## Build & Test

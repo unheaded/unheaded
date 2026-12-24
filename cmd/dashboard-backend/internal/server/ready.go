@@ -42,7 +42,10 @@ type readiness struct {
 	list   func() []readyCheck // nil: the server's own (tests set it)
 }
 
-var errNotConnected = errors.New("not connected")
+var (
+	errNotConnected = errors.New("not connected")
+	errNoClient     = errors.New("no client: Wotan is configured and its client could not be built")
+)
 
 // readyChecks lists the dependencies this process is configured to use.
 func (s *Server) readyChecks() []readyCheck {
@@ -51,12 +54,20 @@ func (s *Server) readyChecks() []readyCheck {
 	// (no connection yet) is then an outage, not a missing option.
 	switch well := s.well.Load(); {
 	case well != nil:
-		out = append(out, readyCheck{"well", well.db.PingContext})
+		out = append(out, readyCheck{name: "well", run: well.db.PingContext})
 	case os.Getenv("WELL_PASSWORD") != "":
-		out = append(out, readyCheck{"well", func(context.Context) error { return errNotConnected }})
+		out = append(out, readyCheck{name: "well", run: func(context.Context) error { return errNotConnected }})
 	}
-	if wc := s.config.WotanClient; wc != nil {
-		out = append(out, readyCheck{"wotan", func(context.Context) error {
+	switch wc := s.config.WotanClient; {
+	case s.config.WotanAbsent:
+		// Said on purpose (DASHBOARD_WOTAN=absent): nothing to test; ready
+		// puts it in the answer as "absent" (readyAbsent).
+	case wc == nil:
+		// An address and no client is a bus that cannot be used, not a host
+		// without one: only the setting says that.
+		out = append(out, readyCheck{name: "wotan", run: func(context.Context) error { return errNoClient }})
+	default:
+		out = append(out, readyCheck{name: "wotan", run: func(context.Context) error {
 			h := wc.Health()
 			if len(h.Streams) == 0 && !h.GRPCHealthy {
 				return errors.New("no stream and gRPC is not healthy")
@@ -70,12 +81,21 @@ func (s *Server) readyChecks() []readyCheck {
 		}})
 	}
 	if s.vm != nil {
-		out = append(out, readyCheck{"victoriametrics", func(ctx context.Context) error {
+		out = append(out, readyCheck{name: "victoriametrics", run: func(ctx context.Context) error {
 			_, err := s.vm.Instant(ctx, "vector(1)")
 			return err
 		}})
 	}
 	return out
+}
+
+// readyAbsent names the dependencies this host says it does not have: each is
+// in /ready's answer as "absent" and fails nothing.
+func (s *Server) readyAbsent() []string {
+	if s.config.WotanAbsent {
+		return []string{"wotan"}
+	}
+	return nil
 }
 
 // ready returns the failing dependencies by name and every check's state,
@@ -127,12 +147,16 @@ func (s *Server) ready(now time.Time) (failed []string, checks map[string]string
 			s.log.Warn().Err(errs[i]).Str("dependency", c.name).Msg("not ready")
 		}
 	}
+	for _, name := range s.readyAbsent() {
+		r.checks[name] = WotanAbsentValue
+	}
 	sort.Strings(r.failed)
 	return r.failed, r.checks
 }
 
 // handleReady answers 200 when the server has started and every configured
-// dependency answers, else 503 naming the ones that do not.
+// dependency answers, else 503 naming the ones that do not. A dependency the
+// host says it does not have is in "checks" as "absent" and fails nothing.
 func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
 	if !s.started {
 		httputil.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{

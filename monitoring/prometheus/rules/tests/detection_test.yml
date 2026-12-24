@@ -272,3 +272,35 @@ tests:
               summary: "Public sign-in is on: strangers can get an observer account"
               description: "Meant only for a demo Kingdom with no real data (the DPIA's row R9); turn it off with public_signin: false"
               runbook_url: "wiki/Identity-Providers.md"
+
+  # The users file (S-KEY-GATE review F6): the issuer refuses the file on
+  # disk from 20m to 39m and loads it at 40m. Quiet for the first 5 minutes
+  # of a refusal, so an edit repaired at once (60m to 62m) never fires.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_auth_users_file_refused{job="unheaded-auth",host="west",instance="auth:19020"}'
+        values: '0x19 1x19 0x19 1x2 0x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AuthUsersFileRefused
+        exp_alerts: []
+      - eval_time: 24m
+        alertname: AuthUsersFileRefused
+        exp_alerts: []
+      - eval_time: 26m
+        alertname: AuthUsersFileRefused
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, host: west}
+            exp_annotations:
+              summary: "The issuer on west refuses its users file and runs on the last one that loaded"
+              description: "Logins go on with the users loaded before. An edit since then, a removed user or key for one, is NOT in force. The issuer's log names the error (auth.users_file_refused): fix the file; it is read again within 10 s, no signal needed"
+              runbook_url: "wiki/Service-Auth.md"
+      - eval_time: 45m
+        alertname: AuthUsersFileRefused
+        exp_alerts: []
+      - eval_time: 62m
+        alertname: AuthUsersFileRefused
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: AuthUsersFileRefused
+        exp_alerts: []

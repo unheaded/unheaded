@@ -6,7 +6,15 @@
 # Install (users first: deploy/sysusers.d/unheaded.conf, see its header):
 #   llama-server outside any home, with its libraries beside it:
 #     cd <the llama.cpp checkout> && sudo cmake --install build --prefix /opt/unheaded/llama
-#     ldd /opt/unheaded/llama/bin/llama-server    # nothing under /home, no "not found"
+#     LD_LIBRARY_PATH=/opt/unheaded/llama/lib ldd /opt/unheaded/llama/bin/llama-server
+#                                                 # nothing under /home, no "not found"
+#   A build tree that never built its tests stops that install part-way (west,
+#   2026-12-22). Then install the three directories the server needs, and
+#   libllama, which that build leaves in build/bin:
+#     for d in build/src build/tools/mtmd build/tools/server; do
+#       sudo cmake --install "$d" --prefix /opt/unheaded/llama; done
+#     sudo install -m 0644 build/bin/libllama.so.0.* /opt/unheaded/llama/lib/
+#     sudo ldconfig -n /opt/unheaded/llama/lib
 #   sudo cp deploy/systemd/unheaded-llama.service /etc/systemd/system/
 #   sudo systemctl daemon-reload
 #   sudo systemctl start unheaded-llama.service
@@ -48,6 +56,10 @@ UMask=0077
 Environment=HIP_VISIBLE_DEVICES=0
 Environment=HSA_OVERRIDE_GFX_VERSION=11.0.1
 Environment=HOME=/var/lib/unheaded-llama
+# llama.cpp's install leaves the binary without a run path, so its own
+# libraries (libllama, libmtmd, libggml*) are found here. ROCm's are found
+# through the host's ld.so configuration.
+Environment=LD_LIBRARY_PATH=/opt/unheaded/llama/lib
 StateDirectory=unheaded-llama
 StateDirectoryMode=0700
 WorkingDirectory=/var/lib/unheaded-llama

@@ -239,6 +239,19 @@ const (
 	// unheaded-osv-poller). It reaches OSV's bucket and writes its own state
 	// and one textfile, nothing else.
 	OSVPoller = 16794
+	// Hop is hop-ebpf in observe mode (ADR-125): the host unit
+	// deploy/systemd/unheaded-hop.service, account unheaded-hop. It loads one
+	// XDP program, owns the pins of that program's maps
+	// (/sys/fs/bpf/unheaded/hop-ebpf) and is their one writer on a host.
+	Hop = 16797
+	// WireCompliance is the wire compliance plane (ADR-127) and its kernel
+	// half: deploy/systemd/unheaded-wire-compliance.service
+	// (`compliance-evidence wire --serve`, no capability) and
+	// unheaded-wire-compliance-xdp.service (the loader of compliance-ebpf),
+	// account unheaded-wire-compliance. One service in two processes: the
+	// account owns the pins of the program's maps, and the plane's unit is
+	// handed the AUDIT_LOG pin alone.
+	WireCompliance = 16798
 )
 
 // Third-party image UIDs. These are NOT ours to choose: each image ships data
@@ -294,6 +307,8 @@ var Registry = map[string]int{
 	"wiki-server":       WikiServer,
 	"tyrin":             Tyrin,
 	"osv-poller":        OSVPoller,
+	"hop":               Hop,
+	"wire-compliance":   WireCompliance,
 	"vor-refresh":       VorRefresh,
 	"all-in-one-dev":    AllInOneDev,
 

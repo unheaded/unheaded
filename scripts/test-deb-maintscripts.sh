@@ -220,10 +220,14 @@ unit_bins() { # every /usr/local/bin binary a unit runs, minus third-party and c
 	# are named here, not read from build-binaries.sh's THIRD_PARTY: vor lives
 	# in its own repository, and a binary built here must not drop out of this
 	# check by joining that list.
-	local cargo
+	# A unit fixed to a lab network namespace (NetworkNamespacePath=
+	# /run/netns/lab<N>, e.g. unheaded-wire-compliance) is installed by hand for
+	# a lab run and is not packaged either; its header has the install command.
+	local cargo units
+	mapfile -t units < <(grep -LE '^NetworkNamespacePath=/run/netns/lab[0-9]+$' "$REPO_ROOT"/deploy/systemd/*.service)
 	cargo="$(awk '/^CARGO="/{f=1;next} f&&/^"/{f=0} f&&NF==2{print $1}' "$REPO_ROOT/scripts/build-binaries.sh")"
 	sed -n 's|^ExecStart=-\{0,1\}/usr/local/bin/\([A-Za-z0-9._-]*\).*|\1|p' \
-		"$REPO_ROOT"/deploy/systemd/*.service | grep -vxF -e node_exporter -e vor | grep -vxF -e "${cargo:-/}" | sort -u
+		"${units[@]}" | grep -vxF -e node_exporter -e vor | grep -vxF -e "${cargo:-/}" | sort -u
 }
 expect "every unit's binary is packaged, and nothing else" \
 	"$(printf '%s\n' "${DEB_SERVICES[@]}" | sort -u)" "$(unit_bins)"

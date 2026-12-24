@@ -921,10 +921,15 @@ var serviceHealthPaths = map[string]string{
 
 // RegisterKingdomServices registers the standard Kingdom services for monitoring.
 // If overrides is non-nil, entries override the default addresses (format: "host:port").
-func (m *Monitor) RegisterKingdomServices(overrides map[string]string) {
+// A name in noDefault has no default target (a service this host says it does
+// not run); an override that names it still registers it.
+func (m *Monitor) RegisterKingdomServices(overrides map[string]string, noDefault ...string) {
 	endpoints := make(map[string]string, len(DefaultServiceEndpoints))
 	for k, v := range DefaultServiceEndpoints {
 		endpoints[k] = v
+	}
+	for _, name := range noDefault {
+		delete(endpoints, name)
 	}
 	for k, v := range overrides {
 		endpoints[k] = v

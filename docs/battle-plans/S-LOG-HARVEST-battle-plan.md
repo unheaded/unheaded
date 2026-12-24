@@ -457,33 +457,34 @@ This plan builds on what already exists. It doesn't reinvent it.
   - File lines go to the relay only, not also into the container's `/var/log/syslog` (the DNS log is personal data). The container's own syslog has a separate memory queue that drops when full, so local logging never waits on the relay.
   - Results on the file as committed: burst 1505 of 1505, relay down 12 s 8050 of 8050, relay restart 2000 of 2000, rsyslog restart 3000 of 3000, rsyslog stopped while the relay is down 998 of 1000 (the batch in hand). Never more than 150 a second.
   - Not done: `rsyslogd -N1` on the container's 8.2312.0 (Step 153). rsyslogd is AppArmor-confined on west and in the container, so the tests ran the host binary in a container with no network.
-- [ ] **Step 151** [B] ~2m: Check that rsyslog in the container has imfile (it's part of the rsyslog package; check, don't install).
+- [x] **Step 151** [B] ~2m: Check that rsyslog in the container has imfile (it's part of the rsyslog package; check, don't install).
   ```bash
   sudo -n /snap/bin/lxc exec pihole -- sh -c 'ls /usr/lib/x86_64-linux-gnu/rsyslog/ | grep -E "imfile|omfwd" ; rsyslogd -v | head -1'
   ```
-- [ ] **Step 152** [V] ~1m: imfile is present (omfwd is built in). If it's missing → STOP and ask Stevie (it would be a package change).
-- [ ] **Step 153** [S] ~3m: Push the config and validate it **before** restarting.
+- [x] **Step 152** [V] ~1m: imfile is present (omfwd is built in). If it's missing → STOP and ask Stevie (it would be a package change).
+- [x] **Step 153** [S] ~3m: Push the config and validate it **before** restarting.
   ```bash
   sudo -n /snap/bin/lxc file push deploy/pihole/60-unheaded-forward.conf pihole/etc/rsyslog.d/60-unheaded-forward.conf --mode 0644
   sudo -n /snap/bin/lxc exec pihole -- rsyslogd -N1 2>&1 | tail -3
   ```
-- [ ] **Step 154** [V] ~1m: `rsyslogd: End of config validation run. Bye.` with no errors.
-- [ ] **Step 155** [D] ~3m: An imfile permission error → the files are `pihole:pihole 0640`, and rsyslog in the container runs as `syslog`. The fix is `usermod -aG pihole syslog` inside the container (Stevie OK: a group membership change in the container) or a `$PrivDropToUser` change. Don't chmod the files: Pi-hole's logrotate re-creates them.
-- [ ] **Step 156** [S] ~1m: `sudo -n /snap/bin/lxc exec pihole -- systemctl restart rsyslog && sudo -n /snap/bin/lxc exec pihole -- systemctl is-active rsyslog`
+- [x] **Step 154** [V] ~1m: `rsyslogd: End of config validation run. Bye.` with no errors.
+- [x] **Step 155** [D] ~3m: An imfile permission error → the files are `pihole:pihole 0640`, and rsyslog in the container runs as `syslog`. The fix is `usermod -aG pihole syslog` inside the container (Stevie OK: a group membership change in the container) or a `$PrivDropToUser` change. Don't chmod the files: Pi-hole's logrotate re-creates them.
+- [x] **Step 156** [S] ~1m: `sudo -n /snap/bin/lxc exec pihole -- systemctl restart rsyslog && sudo -n /snap/bin/lxc exec pihole -- systemctl is-active rsyslog`
 - [ ] **Step 157** [C] ~1m: Commit `deploy/pihole/60-unheaded-forward.conf` and the sources.yaml entries `pihole/dns`, `pihole/ftl`, `pihole/web` and `pihole/journal` (match = 10.10.20.252 + tag).
-- [ ] **Step 158** [B] ~2m: DNS canary: query a name through Pi-hole that's unique and harmless (`.invalid` never leaves Pi-hole for the internet as a real name; it gets NXDOMAIN locally or upstream).
+- [x] **Step 158** [B] ~2m: DNS canary: query a name through Pi-hole that's unique and harmless (`.invalid` never leaves Pi-hole for the internet as a real name; it gets NXDOMAIN locally or upstream).
   ```bash
   T=lh-$(date +%s); dig +short @10.10.20.252 "$T.canary.invalid" >/dev/null 2>&1 || getent hosts "$T.canary.invalid"; echo $T
   ```
-- [ ] **Step 159** [B] ~2m:
+- [x] **Step 159** [B] ~2m:
   ```bash
   sudo -n docker exec unheaded-clickhouse clickhouse-client -q "SELECT unit, retention, message FROM unheaded_logs.logs WHERE timestamp > now() - INTERVAL 5 MINUTE AND message LIKE '%$T%' FORMAT TSV"
   ```
-- [ ] **Step 160** [V] ~1m: A `pihole/dns` row (unit = the relay's `UNHEADED_SOURCE`, host `pihole`) with the query, `retention=operational` from the row, not the facility.
-- [ ] **Step 161** [B] ~3m: Durability. Stop the relay for 60 s, send a canary, start the relay → the canary arrives (rsyslog's disk queue held it).
-- [ ] **Step 162** [V] ~1m: It arrived exactly once.
+- [x] **Step 160** [V] ~1m: A `pihole/dns` row (unit = the relay's `UNHEADED_SOURCE`, host `pihole`) with the query, `retention=operational` from the row, not the facility.
+- [x] **Step 161** [B] ~3m: Durability. Stop the relay for 60 s, send a canary, start the relay → the canary arrives (rsyslog's disk queue held it).
+- [x] **Step 162** [V] ~1m: It arrived exactly once.
   Note 2026-11-10: the canary waits in rsyslog's memory queue or in the log file, not on disk (Step 150). TCP has no acknowledgement, so a line written to the socket as the relay stops can be lost and a batch can arrive twice; Step 164d fills a loss.
 - [ ] **Step 163** [V] ~1m: **PHASE 6 EXIT GATE.** All four Pi-hole sources have rows, the DNS canary works end to end, and the queue survives a relay restart.
+  Run 2026-12-22 20:57Z to 21:01Z (Stevie's word that day, S-ROLL-CALL third round): Steps 151 to 162 pass. imfile is present (8.2312.0), `rsyslogd -N1` is clean, `syslog` joined group `pihole` (Step 155), the DNS canary arrived as `pihole/dns`, host `pihole`, retention `operational`, and a canary sent while the relay was stopped for 60 s arrived exactly once; the relay dropped nothing. **The gate does not hold yet: two of four sources have rows.** `pihole/web` has none because nobody has opened the admin UI since. `pihole/journal` has none because the container's journald has handed its rsyslog nothing since the boot of 2026-12-22 (`/var/log/syslog` in the container is empty since 03:42Z; `logger` reaches the journal and not rsyslog; journald logged "Forwarding to syslog missed 2106 messages" at 03:42:50Z): older than the forward and not caused by it, cause not found.
 - [ ] **Step 164** [C] ~1m: Commit `[PLAN S-LOG-HARVEST] Steps 141-164: Pi-hole ships`.
 
 ### The old history (Steps 164a–164f, added 2026-11-10, lettered so the numbering holds)

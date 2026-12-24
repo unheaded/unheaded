@@ -44,6 +44,11 @@
 #      unheaded_zhen,
 #      zhen-agentd's kanban store as app_kanban; a skipped one counts as
 #      a failure.
+#  13. with ZHEN_APP_PYTHON set (a Python that has pytest, psycopg2 and
+#      raft/runtime/requirements.txt): the web UI's memory match, the same
+#      full-text statement as zhen-agentd's recall, and its any-word recall
+#      over zhen_conversations run as app_zhen and rank as the app says
+#      (raft/tests/test_zhen_memory_recall.py); unset, the step says NOT RUN.
 #
 #   scripts/well/test-zhen-agent-runs.sh [--sql-only] [--keep] [image]   # default postgres:16.15-alpine
 #
@@ -306,6 +311,24 @@ if ((GO)); then
 		fail "zhen-agentd kanban store"; tail -25 "$TMP/go.out" | sed 's/^/    /'
 	fi
 	unset WELL_TEST_APP_DSN WELL_TEST_ZHEN_DSN WELL_TEST_KANBAN_DSN WELL_TEST_KANBAN_ZHEN_DSN
+fi
+
+# 13. The web UI's memory match and its any-word recall (raft/zhen_app.py),
+#     the statements themselves, as app_zhen. Runs with or without --sql-only.
+if [[ -n "${ZHEN_APP_PYTHON:-}" ]]; then
+	# The app connects when it is imported, by default to localhost:5432 (on
+	# a Well host, the live one). Name a host that does not exist, whatever
+	# the caller's shell exports; the test itself connects to this server.
+	if (cd "$R" && WELL_TEST_ZHEN_DSN="postgres://app_zhen:$ZPW@127.0.0.1:$PORT/unheaded_zhen?sslmode=disable" \
+		ZHEN_DB_HOST=/nonexistent/unheaded-well-proof ZHEN_DB_PORT=5432 ZHEN_DB_PASSWORD='' \
+		"$ZHEN_APP_PYTHON" -m pytest -p no:cacheprovider -q -rs raft/tests/test_zhen_memory_recall.py -k test_live_ranking_as_app_zhen >"$TMP/py.out" 2>&1) &&
+		grep -q '^1 passed' "$TMP/py.out"; then
+		pass "pytest raft/tests/test_zhen_memory_recall.py -k test_live_ranking_as_app_zhen"
+	else
+		fail "the web UI's memory match as app_zhen"; tail -25 "$TMP/py.out" | sed 's/^/    /'
+	fi
+else
+	echo "[NOT RUN] the web UI's memory match as app_zhen: set ZHEN_APP_PYTHON to a Python with pytest, psycopg2 and raft/runtime/requirements.txt"
 fi
 
 if ((KEEP)); then

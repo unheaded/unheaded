@@ -6,6 +6,7 @@ package verdict
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -109,9 +110,21 @@ func (c *Catalog) ItemsJSON() json.RawMessage { return c.itemsRaw }
 // VerdictStore is what the server needs from a verdict backend. Implemented
 // by *Store (JSONL log) and wellstore.Store (PostgreSQL).
 type VerdictStore interface {
-	Record(Event) (State, bool, error)
+	// RecordAs appends a verdict and says how its author logged in. The Well
+	// store writes that into the verdict's audit row; the JSONL log, whose
+	// lines are their own record of who and when, does not keep it.
+	RecordAs(Event, Origin) (State, bool, error)
 	Snapshot() (map[string]State, uint64)
+	// Source names the backend in an export: "well", "jsonl" or "memory".
+	Source() string
 	Close() error
+}
+
+// AuditReader is a store that keeps an audit table (the Well store).
+type AuditReader interface {
+	// Audit returns at most limit rows, newest first; before > 0 returns
+	// only rows with a smaller id.
+	Audit(ctx context.Context, limit int, before int64) ([]AuditRow, error)
 }
 
 // SeedEvents returns the embedded verdict events (the 2026-11-15 audit),
@@ -236,6 +249,18 @@ func (s *Store) apply(e Event) {
 	st.History = append(st.History, e)
 	s.seq++
 }
+
+// Source is "jsonl" for a log on disk and "memory" without one.
+func (s *Store) Source() string {
+	if s.path == "" {
+		return "memory"
+	}
+	return "jsonl"
+}
+
+// RecordAs is Record: the log line (id, verdict, note, by, at) is this
+// store's whole record, and the origin is not kept.
+func (s *Store) RecordAs(e Event, _ Origin) (State, bool, error) { return s.Record(e) }
 
 // Record appends a verdict. It is idempotent: an event that matches the
 // current verdict and note is not written, and changed=false is returned.

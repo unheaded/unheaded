@@ -1,6 +1,16 @@
 # ADR-038: Kanban Task GUID → Git Commit Audit Trail
 
-## Status: ACCEPTED, DORMANT (2026-10-27)
+## Status: ACCEPTED; trailer hook built 2026-12-22 (dormant 2026-10-27 to 2026-12-22)
+
+2026-12-22 (Stevie's ruling: "Install the hook"): the hook exists and is
+installed per clone with `make install-hooks`. `scripts/git-hooks/commit-msg` writes `Task: <guid>` when the
+author states a card (`KANBAN_TASK=<guid>`, or `git config
+branch.<branch>.kanbanTask <guid>`); it never guesses one and never blocks a
+commit. `scripts/kanban-git-link.sh` passes commit values to psql as
+variables (it pasted the subject into the statement before) and has
+`--print`. How to use both: `wiki/Service-Kanban-App.md`, "What the GUID is
+for". The paragraph below is the 2026-10-27 status, kept as written; the
+agent-run link it describes stays.
 
 Dormant since 2026-10-27 (S-CHAMPION-HARDENING Step 222): the
 `zhen_agent_runs` row (migration 032; `branch` = `zhen/<card>`, `card_id`)

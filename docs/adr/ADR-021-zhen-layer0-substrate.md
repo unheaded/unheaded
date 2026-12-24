@@ -1,12 +1,14 @@
 # ADR-XXXX: Zhen — Layer 0 Anti-Fragile Knowledge Substrate
 
-**Status:** ACCEPTED — 133 tests passing (2026-04-03). PQ crypto Phase 1 complete, gossip core operational.  
+**Status:** ACCEPTED — 133 tests passing (2026-04-03). PQ crypto Phase 1 complete, gossip core operational. **Not run** (2026-12-22, Stevie's ruling): superseded as a running service by `zhen-agentd`; the code stays and CI keeps testing it.  
 **Date:** 2026-03-28  
 **Author:** Muck (Dworkin)  
 **Deciders:** Captain, Architect, Micromanager, Scientist  
 **Skills Consulted:** Architect, Scientist, Lore, Busboy, Developer
 
 > **Note (2026-11-21).** Four parts of the implementation below were written and never spawned by the daemon: the QUIC server (`api/quic.rs`), the Monad bridge (`monad/`), the topology observer (`li/topology.rs`) and the strata snapshot history (`li/strata.rs`). They were moved out of `crates/zhend` and are archived with their history in `unheaded-zhend-subsystems` (decision pack 2026-11-18, row 36). `quinn` and `rustls` left the crate with them. zhend keeps its single-node gRPC path and gossip. ADR-152 (parked) records how one comes back. The text below is as it was written.
+>
+> **Status note (2026-12-22, by Stevie's ruling: "Not run: say so").** `zhend` runs nowhere: no systemd unit, Compose service or package starts it, and no host imports the crate's own `nix/module.nix`. As a running service it is superseded by `zhen-agentd` (`deploy/systemd/zhen-agentd.service`), the Zhen daemon that runs. The code stays in `crates/zhend`; CI keeps building and testing it (`.github/workflows/ci.yml`, `make test-rust-zhend`). The decision below is unchanged.
 
 ---
 

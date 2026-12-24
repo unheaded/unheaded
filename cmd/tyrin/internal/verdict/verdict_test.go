@@ -166,8 +166,9 @@ func TestConcurrentRecords(t *testing.T) {
 	wg.Wait()
 }
 
-// testAuth authenticates from test headers: X-Test-Sub, X-Test-Role and
-// X-Test-Service (a service token's identity). No header: unauthenticated.
+// testAuth authenticates from test headers: X-Test-Sub, X-Test-Role,
+// X-Test-Method (pkg/auth's auth_method) and X-Test-Service (a service
+// token's identity). No header: unauthenticated.
 type testAuth struct{}
 
 func (testAuth) Authenticate(_ context.Context, r *http.Request) (*auth.Identity, error) {
@@ -176,6 +177,9 @@ func (testAuth) Authenticate(_ context.Context, r *http.Request) (*auth.Identity
 		return nil, auth.ErrUnauthenticated
 	}
 	id := &auth.Identity{Subject: sub, Roles: []string{r.Header.Get("X-Test-Role")}, Extra: map[string]string{}}
+	if m := r.Header.Get("X-Test-Method"); m != "" {
+		id.Extra["auth_method"] = m
+	}
 	if r.Header.Get("X-Test-Service") != "" {
 		id.Extra["auth_method"] = "eddsa"
 	}

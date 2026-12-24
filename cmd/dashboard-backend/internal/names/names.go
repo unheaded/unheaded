@@ -260,12 +260,10 @@ func (r *Resolver) announced() map[netip.Addr]string {
 	}
 	out, twice := map[netip.Addr]string{}, map[netip.Addr]bool{}
 	for _, e := range r.services() {
-		a, err := netip.ParseAddr(e.Address)
-		name := r.usable(cleanName(e.Name))
-		if err != nil || name == "" || !r.inside(a.Unmap()) {
+		a, name, ok := r.admitted(e)
+		if !ok {
 			continue
 		}
-		a = a.Unmap()
 		if was, ok := out[a]; ok && was != name {
 			twice[a] = true
 		}
@@ -275,6 +273,38 @@ func (r *Resolver) announced() map[netip.Addr]string {
 		delete(out, a)
 	}
 	return out
+}
+
+// admitted is an announcement's address and name when both can be used: an
+// address inside the networks in use, and a name that reads as one and does
+// not pass for a host or an address.
+func (r *Resolver) admitted(e discovery.ServiceEntry) (netip.Addr, string, bool) {
+	a, err := netip.ParseAddr(e.Address)
+	name := r.usable(cleanName(e.Name))
+	if err != nil || name == "" || !r.inside(a.Unmap()) {
+		return netip.Addr{}, "", false
+	}
+	return a.Unmap(), name, true
+}
+
+// Announced is the discovery view as this resolver takes it, for the
+// topology (ADR-076): each announcement that is admitted, its address in
+// plain form and without its metadata. on is false when there is no
+// discovery view (DASHBOARD_NAMES_NETWORKS unset, or no Wotan client). What
+// it lists is what services say of themselves: nothing checks an address.
+func (r *Resolver) Announced() (entries []discovery.ServiceEntry, on bool) {
+	if r.services == nil {
+		return nil, false
+	}
+	entries = []discovery.ServiceEntry{}
+	for _, e := range r.services() {
+		a, name, ok := r.admitted(e)
+		if !ok {
+			continue
+		}
+		entries = append(entries, discovery.ServiceEntry{Name: name, Address: a.String(), Port: e.Port, Health: e.Health, LastSeen: e.LastSeen})
+	}
+	return entries, true
 }
 
 // cached is the kept answer for a. When there is none it starts a lookup if

@@ -4,6 +4,7 @@
 package verdict
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -11,10 +12,14 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/rs/zerolog"
 
+	"unheaded/cmd/tyrin/internal/signed"
 	"unheaded/pkg/auth"
+	"unheaded/pkg/gungnir"
 	"unheaded/pkg/httputil"
 )
 
@@ -28,6 +33,9 @@ type Config struct {
 	// Log receives one line per recorded verdict (info) and per refused
 	// write (debug): ADR-113 R8.
 	Log zerolog.Logger
+	// Signer signs the verdict set at /api/v1/export (TYRIN_EXPORT_KEY_FILE).
+	// Nil: the route answers 503 and names the key; nothing else changes.
+	Signer *gungnir.Signer
 }
 
 // Server is the API and page. Authentication, RBAC, security headers and
@@ -38,6 +46,10 @@ type Server struct {
 	cat   *Catalog
 	store VerdictStore
 	cfg   Config
+
+	exportMu  sync.Mutex // one signature per verdict set, however many ask
+	exportSeq uint64
+	exportEnv []byte
 }
 
 // NewServer wires the catalog and store.
@@ -46,6 +58,13 @@ func NewServer(cat *Catalog, store VerdictStore, cfg Config) *Server {
 }
 
 const maxBody = 16 << 10
+
+// Bounds of GET /api/v1/audit: the rows of one answer.
+const (
+	DefaultAuditPage = 100
+	MaxAuditPage     = 1000
+	auditTimeout     = 5 * time.Second
+)
 
 // StaticPaths are the page's files: open to anyone, they hold no data.
 var StaticPaths = []string{"/app.css", "/app.js"}
@@ -59,6 +78,8 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("GET /app.js", static)
 	mux.HandleFunc("GET /api/v1/state", s.getState)
 	mux.HandleFunc("GET /api/v1/export.md", s.getExport)
+	mux.HandleFunc("GET /api/v1/export", s.getSignedExport)
+	mux.HandleFunc("GET /api/v1/audit", s.getAudit)
 	mux.HandleFunc("POST /api/v1/verdicts/{id}", s.postVerdict)
 }
 
@@ -111,6 +132,118 @@ func (s *Server) getExport(w http.ResponseWriter, _ *http.Request) {
 	snap, _ := s.store.Snapshot()
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 	_ = WriteMarkdown(w, s.cat, snap)
+}
+
+// NoExportKey is what a signed route answers on a host with no export key.
+const NoExportKey = "no export key on this host: make one (unheaded-keygen -algo mldsa87 -owner unheaded-tyrin tyrin-export) and name it in TYRIN_EXPORT_KEY_FILE"
+
+// getSignedExport serves the verdict set in a signed envelope (ADR-113 R5,
+// R6): what a gate reads where it cannot reach the service. Any caller who
+// may read the state may read it. It is signed once per verdict set, so
+// asking again costs no signature.
+func (s *Server) getSignedExport(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Signer == nil {
+		httputil.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": NoExportKey})
+		return
+	}
+	env, seq, err := s.signedExport()
+	if err != nil {
+		s.cfg.Log.Error().Err(err).Msg("sign the verdict export")
+		httputil.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not sign the export"})
+		return
+	}
+	etag := `"export-` + strconv.FormatUint(seq, 10) + `"`
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Cache-Control", "no-cache, private")
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Disposition", `attachment; filename="third-party-verdicts.json"`)
+	_, _ = w.Write(env)
+}
+
+func (s *Server) signedExport() ([]byte, uint64, error) {
+	s.exportMu.Lock()
+	defer s.exportMu.Unlock()
+	snap, seq := s.store.Snapshot()
+	if s.exportEnv != nil && seq == s.exportSeq {
+		return s.exportEnv, seq, nil
+	}
+	payload, err := BuildExport(s.cat, snap, seq, s.store.Source(), now()).JSON()
+	if err != nil {
+		return nil, 0, err
+	}
+	env, err := signed.Sign(s.cfg.Signer, signed.PurposeVerdicts, payload)
+	if err != nil {
+		return nil, 0, err
+	}
+	s.exportSeq, s.exportEnv = seq, env
+	s.cfg.Log.Info().Str("event", "tyrin.export").Uint64("seq", seq).Int("bytes", len(env)).Msg("verdict export signed")
+	return env, seq, nil
+}
+
+var errAuditReaders = errors.New("the audit rows are for a logged-in person with admin or operator")
+
+// getAudit serves the audit table, newest first: who changed which verdict
+// and when (ADR-113 R8). It names people, so it is for the people who may
+// change a verdict, not for every reader and never for a service.
+func (s *Server) getAudit(w http.ResponseWriter, r *http.Request) {
+	id := auth.IdentityFromContext(r.Context())
+	if id == nil || id.Subject == "" || id.ServiceSubject() != "" || (!id.HasRole("admin") && !id.HasRole("operator")) {
+		httputil.WriteJSON(w, http.StatusForbidden, map[string]string{"error": errAuditReaders.Error()})
+		return
+	}
+	ar, ok := s.store.(AuditReader)
+	if !ok {
+		httputil.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "this store keeps no audit table (TYRIN_STORE=" + s.store.Source() + "): its log is the record"})
+		return
+	}
+	q := r.URL.Query()
+	limit, before := DefaultAuditPage, int64(0)
+	if v, given, err := oneInt(q["limit"]); err != nil || (given && v < 1) {
+		httputil.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "limit: a number from 1 to " + strconv.Itoa(MaxAuditPage)})
+		return
+	} else if given {
+		limit = int(min(v, MaxAuditPage))
+	}
+	if v, given, err := oneInt(q["before"]); err != nil || (given && v < 1) {
+		httputil.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "before: the id of an audit row"})
+		return
+	} else if given {
+		before = v
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), auditTimeout)
+	defer cancel()
+	rows, err := ar.Audit(ctx, limit, before)
+	if err != nil {
+		s.cfg.Log.Error().Err(err).Msg("read the audit table")
+		httputil.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "the audit table does not answer"})
+		return
+	}
+	if len(rows) > limit {
+		rows = rows[:limit]
+	}
+	var next int64
+	if len(rows) == limit && limit > 0 {
+		next = rows[len(rows)-1].ID
+	}
+	s.cfg.Log.Debug().Str("event", "tyrin.audit.read").Str("by", id.Subject).Int("rows", len(rows)).Msg("audit read")
+	w.Header().Set("Cache-Control", "no-store")
+	httputil.WriteJSON(w, http.StatusOK, map[string]any{"rows": rows, "next_before": next})
+}
+
+// oneInt reads a query parameter given at most once as a decimal number.
+func oneInt(vs []string) (v int64, given bool, err error) {
+	switch len(vs) {
+	case 0:
+		return 0, false, nil
+	case 1:
+		v, err = strconv.ParseInt(vs[0], 10, 64)
+		return v, true, err
+	}
+	return 0, true, errors.New("given twice")
 }
 
 type postReq struct {
@@ -170,7 +303,10 @@ func (s *Server) postVerdict(w http.ResponseWriter, r *http.Request) {
 	}
 	id := auth.IdentityFromContext(r.Context())
 	e := Event{ID: r.PathValue("id"), V: req.V, Note: req.Note, By: id.Subject, At: now()}
-	st, changed, err := s.store.Record(e)
+	// How the caller logged in and with which roles goes into the verdict's
+	// audit row, from the verified identity, never from the request.
+	origin := Origin{Method: id.Extra["auth_method"], Roles: id.Roles}
+	st, changed, err := s.store.RecordAs(e, origin)
 	switch {
 	case errors.Is(err, ErrUnknownID):
 		httputil.WriteJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
@@ -184,8 +320,9 @@ func (s *Server) postVerdict(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if changed {
+		method, _ := origin.Clean()
 		s.cfg.Log.Info().Str("event", "tyrin.verdict").Str("id", e.ID).Str("v", string(e.V)).
-			Str("by", e.By).Int("note_chars", len([]rune(e.Note))).Msg("verdict recorded")
+			Str("by", e.By).Str("auth_method", method).Int("note_chars", len([]rune(e.Note))).Msg("verdict recorded")
 	}
 	httputil.WriteJSON(w, http.StatusOK, map[string]any{"changed": changed, "state": st})
 }

@@ -4,6 +4,11 @@
 # cart_tick 146,897 on 6.17 and 834,229 on 7.0, byte-identical object.
 # A kernel with no row here runs no cartridge: upc-cartridgectl up refuses and
 # scripts/upc-regression.sh fails. Add a row only after the count on that
-# kernel is understood, with the reason. Key: the kernel's major.minor.
+# kernel is understood, with the reason. Key: the kernel's major.minor and
+# nothing more (7.0, not 7.0.0-48-generic: a longer key is refused, it would
+# match no kernel). Fields are separated by one tab each. The table is
+# compiled into upc-cartridgectl and the pkg/cartridge tests: rebuild both
+# after a change. How to measure and what else changes with a new row:
+# wiki/UPC-Cartridges.md, "Verifier budget per kernel".
 # kernel	cart_xdp	cart_tick	reason
 6.17	500000	500000	ADR-108 as accepted (measured 42,743 and 146,897)

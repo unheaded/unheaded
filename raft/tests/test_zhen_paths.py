@@ -8,8 +8,7 @@ person whose home that was. A unit under its own account (ProtectHome=yes) sets
 ZHEN_PROJECT_ROOT; unset, every path keeps the value it had.
 
 The paths are fixed at import, so each case imports the app in a fresh
-interpreter with sentence-transformers stubbed, as the other suites do in
-process. Nothing listens and no model loads.
+interpreter. Nothing listens and no model loads.
 """
 
 import json
@@ -24,10 +23,7 @@ import pytest
 RAFT = Path(__file__).resolve().parents[1]
 
 _PROBE = r'''
-import json, sys, types
-st = types.ModuleType('sentence_transformers')
-st.SentenceTransformer = lambda *a, **kw: object()
-sys.modules['sentence_transformers'] = st
+import json, sys
 sys.path.insert(0, sys.argv[1] + '/scripts')
 sys.path.insert(0, sys.argv[1])
 import zhen_app

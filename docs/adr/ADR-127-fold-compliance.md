@@ -55,3 +55,17 @@ Neither is a daemon today. `wire --serve` runs in the foreground; a unit is a la
 From `docs/battle-plans/DECISION-PACK-2026-11-18.md`.
 
 - Accepted as built (Stevie Bellis: "Accept all eight"): `compliance-evidence wire`, off unless `--serve`, with the honest score. Acceptance turns nothing on: no unit, timer or compose service passes `--serve`. Everything under "Not done here" and the three open questions above stay as they are.
+
+## Lab 2026-12-22
+
+Stevie, 2026-12-22: switch it on in the lab network namespace on west only, not on a real interface. Built in the repository that day; the root steps on west are a separate, attended run, and this section says what the repository holds, not that it has run.
+
+This amends three lines above, which are not edited:
+
+- "No unit, timer or compose service passes `--serve`": one unit does, `deploy/systemd/unheaded-wire-compliance.service`, inside the namespace `lab127`, listening on that namespace's loopback.
+- "attaching `compliance_xdp` anywhere, a unit, a uid" (Not done here): `cmd/ebpf-loader --only compliance-ebpf` attaches it and pins its maps (stale pins refused, as for hop-ebpf); `unheaded-wire-compliance-xdp.service` runs the loader on `WIRE_IFACE` in `lab127`; the account is `unheaded-wire-compliance` (uid 16798). Writing `SERVICE_POLICIES`, a Wotan identity and its topics stay not done.
+- "Who may open the `AUDIT_LOG` pin. Root only today": the service's own account. The kernel half pins the maps in a directory of its own under bpffs, and the plane's unit is handed the `AUDIT_LOG` pin alone through `BindPaths=`; the plane holds no capability and cannot reach the other maps by path. Both halves are one account. `EventsGID` (a second account reading one ring by group) was not needed for one service.
+
+Why the namespace is in the unit and not a setting: with every map empty the program drops a Monad whose classification bits (`scratch[0] & 3`) are 2 or 3 without the ENCRYPT flag, and other senders keep counters in that byte (open question 1). In `lab127` both ends of the veth pair are inside the namespace and the only frames are a person's.
+
+Open question 3 (who loads it, on which interface) is answered for the lab only. A real interface needs Stevie's word, a policy writer and open question 1 settled. `wiki/Compliance-Paperwork.md`, "Wire compliance in the lab".

@@ -189,6 +189,17 @@ The host's own crypto, from `unheaded-crypto-facts` (a root timer, every 15 minu
 - A certificate from before ADR-159 (ECDSA P-256) reads `below_policy` until it is reissued. It still works.
 - Not counted: clients on Go's default transport that reach nothing but loopback, the PostgreSQL driver, SSH, and anything that is not one of our Go binaries. Layer B of ADR-160 is for those.
 
+## Views
+
+Two views of the same expressions, so a number on one is the number on the other (a test holds them together, `cmd/dashboard-backend/internal/server/crypto_board_test.go`):
+
+| | |
+|---|---|
+| Grafana board **Crypto: Certificates, Keys and Links** | `config/grafana/provisioning/dashboards/kingdom/10_crypto.json`, uid `unheaded-crypto`: the first certificate to end per host (and each certificate on disk, and those a service has loaded), each key's age as a share of its limit, the services whose live links the inventory does not list and when that was last compared, where sshd offers a key exchange without a post-quantum part, TLS handshakes without one, handshakes by group and by the policy's verdict, and the age of each host's crypto facts |
+| The dashboard's front page, tile **Crypto** | four lines in words and numbers from `GET /api/v1/crypto/summary` ([Service-Dashboard-Backend](Service-Dashboard-Backend)): certificates, keys, links, key exchange |
+| Limits | the tile judges by the crypto policy of the dashboard's own process (this page, "Where it is read"), read at start. The board is a file: its colours and its key limits are the shipped policy's `cert_expiring_urgent`, `cert_expiring_warn` and `key_max_age`, and the test fails when `config/crypto-policy.yaml` changes and the board does not. A host whose own file has other thresholds sees them on the tile and not on the board, as with the generated alert rules |
+| Not in either | the signers' own reports of their keys (`unheaded_key_created_seconds`; the alert `KeyOverAge` reads them), PostgreSQL's TLS (`huginn_pg_ssl_connections`), and anything layer B of ADR-160 would see |
+
 ## Alerts
 
 `monitoring/prometheus/rules/crypto.yml` is generated from this policy: `go run ./cmd/crypto-inventory rules` after a change to a threshold or to the `https` jobs of `config/victoria/scrape.yml` (`scripts/check-crypto-inventory.sh` fails until then). A host whose own policy file has other thresholds than the repository's needs its rules generated from that file. None is mailed at once; they reach the daily digest, except the two marked information.

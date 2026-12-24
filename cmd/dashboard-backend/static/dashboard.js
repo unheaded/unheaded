@@ -30,7 +30,9 @@
             latency: '/api/v1/latency',
             ebpfStats: '/api/v1/ebpf/stats',
             ebpfEvents: '/api/v1/ebpf/events',
-            hosts: '/api/v1/hosts'
+            hosts: '/api/v1/hosts',
+            crypto: '/api/v1/crypto/summary',
+            llmEnergy: '/api/v1/llm/energy'
         },
 
         refreshIntervals: {
@@ -42,7 +44,10 @@
             ebpfStats: 5000,
             ebpfEvents: 2000,
             hosts: 5000,
-            summary: 5000
+            summary: 5000,
+            crypto: 60000, // the host facts behind it change every 15 minutes
+            // The backend keeps an answer for a minute (-llm-energy-cache).
+            llmEnergy: 60000
         },
 
         charts: { maxDataPoints: 60 },
@@ -125,7 +130,14 @@
         el.errorRate5xx = document.getElementById('error-rate-5xx');
         el.latencyP95 = document.getElementById('latency-p95');
         el.latencyP95Card = document.getElementById('metric-p95-latency');
+        el.llmEnergy = document.getElementById('llm-energy');
+        el.llmEnergyDetail = document.getElementById('llm-energy-detail');
+        el.llmEnergyCard = document.getElementById('metric-llm-energy');
         el.servicesGrid = document.getElementById('services-grid');
+        el.cryptoCerts = document.getElementById('crypto-certs');
+        el.cryptoKeys = document.getElementById('crypto-keys');
+        el.cryptoLinks = document.getElementById('crypto-links');
+        el.cryptoKex = document.getElementById('crypto-kex');
 
         el.statPackets = document.getElementById('stat-packets');
         el.statFlows = document.getElementById('stat-flows');
@@ -332,6 +344,8 @@
     function refreshEBPFEvents() { fetchJSON(CONFIG.api.ebpfEvents + '?limit=1000&after_seq=' + state.ebpfSeq, updateEBPFEvents); }
     function refreshHosts()      { fetchJSON(CONFIG.api.hosts,      updateHostsData); }
     function refreshSummary()    { fetchJSON(CONFIG.api.summary,    updateSummaryData); }
+    function refreshCrypto()     { fetchJSON(CONFIG.api.crypto,     updateCryptoData, cryptoUnavailable); }
+    function refreshLLMEnergy()  { fetchJSON(CONFIG.api.llmEnergy,  updateLLMEnergyData, llmEnergyUnavailable); }
 
     // ======================================================================
     // Data Handlers
@@ -359,6 +373,149 @@
                   ' scraped targets over ~' + Math.round(data.window_seconds) + 's'
                 : 'No scrape pairs yet';
         }
+    }
+
+    // The crypto tile (ADR-160): four facts from /api/v1/crypto/summary, the
+    // expressions of the Grafana board "Crypto". Each line is words and
+    // numbers; its colour is ok, a note (warn) or bad. Nothing reported is
+    // said, and reads as a note: it is not "0 over".
+    var CRYPTO_ROWS = ['cryptoCerts', 'cryptoKeys', 'cryptoLinks', 'cryptoKex'];
+
+    function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+
+    function cryptoAgo(seconds) {
+        if (seconds < 3600) return plural(Math.round(seconds / 60), 'min', 'min');
+        if (seconds < 172800) return Math.round(seconds / 3600) + ' h';
+        return plural(Math.round(seconds / 86400), 'day', 'days');
+    }
+
+    function setCryptoRow(key, text, level) {
+        var e = el[key];
+        if (!e) return;
+        e.textContent = text; // text only: a host or service name is never markup
+        e.title = '';
+        e.className = 'crypto-value crypto-' + level;
+    }
+
+    function cryptoCertsLine(c, policy) {
+        var hosts = c.hosts || [];
+        if (hosts.length === 0) return { text: 'no host reports its certificates', level: 'warn' };
+        var level = 'ok';
+        var parts = hosts.map(function(h) {
+            var d = Math.round(Math.abs(h.days_left));
+            if (h.state === 'expired') { level = 'bad'; return h.host + ' EXPIRED ' + (d === 0 ? 'today' : plural(d, 'day', 'days') + ' ago'); }
+            var t = h.host + ' in ' + (d === 0 ? 'under a day' : plural(d, 'day', 'days'));
+            if (h.state === 'urgent') { level = 'bad'; return t + ' (urgent, inside ' + policy.cert_expiring_urgent_days + ')'; }
+            if (h.state === 'expiring') { if (level === 'ok') level = 'warn'; return t + ' (inside ' + policy.cert_expiring_warn_days + ')'; }
+            return t;
+        });
+        if (c.count > hosts.length) parts.push('and ' + plural(c.count - hosts.length, 'more host', 'more hosts'));
+        return { text: 'first to end: ' + parts.join(' \u00b7 '), level: level };
+    }
+
+    function cryptoKeysLine(k) {
+        if (!(k.compared > 0)) return { text: 'no key with a limit is reported', level: 'warn' };
+        var name = function(x) { return x.kind + ' on ' + x.host + ', ' + Math.round(x.age_days) + ' of ' + x.limit_days + ' days'; };
+        var worst = k.worst || [];
+        var text = k.over_limit + ' of ' + k.compared + ' over their limit';
+        if (k.over_limit > 0) {
+            text += ': ' + worst.filter(function(x) { return x.over; }).slice(0, 3).map(name).join('; ');
+        } else if (worst.length > 0) {
+            text += '; fullest: ' + name(worst[0]);
+        }
+        if (k.without_limit > 0) text += ' \u00b7 ' + k.without_limit + ' of a kind without a limit';
+        return { text: text, level: k.over_limit > 0 ? 'bad' : 'ok' };
+    }
+
+    function cryptoLinksLine(l) {
+        var checked = typeof l.checked_age_seconds === 'number';
+        if (!(l.services > 0) && !checked) return { text: 'no comparison with the inventory is reported', level: 'warn' };
+        var text = l.drifting_count > 0
+            ? l.drifting_count + ' of ' + plural(l.services, 'service', 'services') + ' run a link the inventory does not list: ' + (l.drifting || []).join(', ')
+            : 'all ' + plural(l.services, 'service', 'services') + ' run what the inventory lists';
+        text += ' \u00b7 ' + (checked ? 'compared ' + cryptoAgo(l.checked_age_seconds) + ' ago' : 'never compared');
+        return { text: text, level: l.drifting_count > 0 ? 'bad' : (checked ? 'ok' : 'warn') };
+    }
+
+    function cryptoKexLine(c) {
+        var sshd, level = 'ok';
+        if (!(c.sshd_reporting > 0)) { sshd = 'no host reports its sshd'; level = 'warn'; }
+        else if (c.sshd_count > 0) { sshd = 'sshd offers a classical key exchange on ' + (c.sshd_hosts || []).join(', ') + ' (' + c.sshd_count + ' of ' + plural(c.sshd_reporting, 'host', 'hosts') + ')'; level = 'warn'; }
+        else sshd = 'sshd offers none without a post-quantum part (' + plural(c.sshd_reporting, 'host', 'hosts') + ')';
+        var tls;
+        if (typeof c.tls_handshakes_1d !== 'number') { tls = 'no TLS handshake counted'; level = 'warn'; }
+        else {
+            var classical = Math.round(c.tls_classical_1d || 0);
+            if (classical > 0) level = 'warn';
+            tls = classical + ' of ' + formatNumber(Math.round(c.tls_handshakes_1d)) + ' TLS handshakes in 24 h without one';
+        }
+        return { text: sshd + ' \u00b7 ' + tls, level: level };
+    }
+
+    function updateCryptoData(data) {
+        var lines = {
+            cryptoCerts: cryptoCertsLine(data.certificates || {}, data.policy || {}),
+            cryptoKeys: cryptoKeysLine(data.keys || {}),
+            cryptoLinks: cryptoLinksLine(data.links || {}),
+            cryptoKex: cryptoKexLine(data.classical || {})
+        };
+        CRYPTO_ROWS.forEach(function(k) { setCryptoRow(k, lines[k].text, lines[k].level); });
+    }
+
+    // /api/v1/crypto/summary answers 503 without VictoriaMetrics. The last
+    // numbers do not stay: a tile that is not being fed says so.
+    function cryptoUnavailable(status, body) {
+        var why = (body && body.error) ? body.error : 'crypto summary unavailable (HTTP ' + status + ')';
+        CRYPTO_ROWS.forEach(function(k) {
+            var e = el[k];
+            if (!e) return;
+            e.textContent = '--';
+            e.title = why;
+            e.className = 'crypto-value';
+        });
+    }
+
+    // ADR-120's card. A figure is a finite number that is not negative;
+    // anything else from the answer is "no data", and every word goes in as
+    // text. Joules are over the requests that carry an estimate, which the
+    // title sets beside the number sent.
+    function isFigure(v) { return typeof v === 'number' && isFinite(v) && v >= 0; }
+    function joules(v) { return (v < 10 ? v.toFixed(1) : String(Math.round(v))) + ' J'; }
+    function countOf(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
+    var LLM_ENERGY_WHAT = 'Estimated (ADR-120): GPU power sampled while each local request ran.';
+
+    function llmEnergyNoData(detail, title) {
+        setText(el.llmEnergy, 'no data');
+        setText(el.llmEnergyDetail, detail);
+        if (el.llmEnergyCard) el.llmEnergyCard.title = title || LLM_ENERGY_WHAT;
+    }
+
+    function updateLLMEnergyData(data) {
+        var t = data && data.today;
+        var day = (data && typeof data.day === 'string' ? data.day : 'today') + ' (UTC)';
+        var from = data && typeof data.view === 'string' ? ' View ' + data.view + '.' : '';
+        if (!t) { llmEnergyNoData('no LLM request today (UTC)', LLM_ENERGY_WHAT + ' ' + day + '.' + from); return; }
+        var sent = isFigure(t.requests) ? t.requests : null;
+        var est = isFigure(t.requests_with_estimate) ? t.requests_with_estimate : 0;
+        if (!isFigure(t.energy_joules_est) || est < 1 || !isFigure(t.joules_per_request)) {
+            llmEnergyNoData(sent === null ? 'no usable figure' : countOf(sent, 'request') + ' today, none with an estimate',
+                LLM_ENERGY_WHAT + ' ' + day + '.' + from);
+            return;
+        }
+        setText(el.llmEnergy, joules(t.energy_joules_est));
+        setText(el.llmEnergyDetail, 'over ' + countOf(est, 'request') + ', ' + t.joules_per_request.toFixed(1) + ' J per request');
+        if (el.llmEnergyCard) {
+            el.llmEnergyCard.title = LLM_ENERGY_WHAT + ' ' + est + ' of ' + (sent === null ? '?' : sent) +
+                ' requests on ' + day + ' carry an estimate' +
+                (isFigure(t.joules_per_1k_output_tokens) ? '; ' + t.joules_per_1k_output_tokens.toFixed(1) + ' J per 1,000 output tokens' : '') +
+                '.' + from;
+        }
+    }
+
+    // A 503: the Well is away or holds no view yet. The last figure goes.
+    function llmEnergyUnavailable(status, body) {
+        var why = body && typeof body.error === 'string' ? body.error.replace(/^no data: /, '') : 'the figure cannot be read (' + status + ')';
+        llmEnergyNoData(why);
     }
 
     function updateHealthData(data) {
@@ -2169,6 +2326,8 @@
         refreshEBPFEvents();
         refreshHosts();
         refreshSummary();
+        refreshCrypto();
+        refreshLLMEnergy();
 
         state.pollIntervals = [
             setInterval(refreshHealth, CONFIG.refreshIntervals.health),
@@ -2180,6 +2339,8 @@
             setInterval(refreshEBPFEvents, CONFIG.refreshIntervals.ebpfEvents),
             setInterval(refreshHosts, CONFIG.refreshIntervals.hosts),
             setInterval(refreshSummary, CONFIG.refreshIntervals.summary),
+            setInterval(refreshCrypto, CONFIG.refreshIntervals.crypto),
+            setInterval(refreshLLMEnergy, CONFIG.refreshIntervals.llmEnergy),
             setInterval(updateTimestamp, 1000)
         ];
         // A 401 that came back before the intervals existed.

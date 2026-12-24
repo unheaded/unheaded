@@ -48,6 +48,7 @@ import (
 	"unheaded/pkg/auth"
 	"unheaded/pkg/bff"
 	"unheaded/pkg/compliance/well"
+	"unheaded/pkg/cryptopolicy"
 	"unheaded/pkg/database"
 	"unheaded/pkg/discovery"
 	"unheaded/pkg/httputil"
@@ -77,6 +78,10 @@ type Config struct {
 	// WotanClient is the process's one Wotan client (ADR-147 Phase 7):
 	// the health persister streams on it; nil turns persistence off.
 	WotanClient *wotanClient.Client
+	// WotanAbsent says this host runs no Wotan on purpose
+	// (DASHBOARD_WOTAN=absent, wotan_absent.go): no address, no client,
+	// nothing subscribes, and /ready does not fail for it.
+	WotanAbsent bool
 
 	// Hosts are the hosts this dashboard knows (DASHBOARD_HOSTS).
 	Hosts []names.Host
@@ -129,6 +134,10 @@ type Config struct {
 	// ReadyCache how long its answer is kept (default 5s).
 	ReadyTimeout time.Duration
 	ReadyCache   time.Duration
+
+	// LLMEnergyCache is how long /api/v1/llm/energy keeps an answer before
+	// the Well's view is read again (-llm-energy-cache, default 1m).
+	LLMEnergyCache time.Duration
 }
 
 // DefaultConfig returns default server configuration
@@ -156,8 +165,11 @@ func (c *Config) Validate() error {
 	if c.WriteTimeout == 0 {
 		c.WriteTimeout = 15 * time.Second
 	}
-	if c.WotanAddr == "" {
-		return errors.New("wotan address required")
+	switch {
+	case c.WotanAbsent && (c.WotanAddr != "" || c.WotanClient != nil):
+		return errors.New("wotan is set absent and has an address or a client: one or the other")
+	case !c.WotanAbsent && c.WotanAddr == "":
+		return errors.New("wotan address required (a host without Wotan says so: " + EnvWotan + "=" + WotanAbsentValue + ")")
 	}
 	if c.ServiceName == "" {
 		c.ServiceName = "dashboard-backend"
@@ -174,7 +186,11 @@ func (c *Config) Validate() error {
 		c.EventsConfig = events.DefaultConfig()
 		c.EventsConfig.WotanAddr = c.WotanAddr
 		c.EventsConfig.Client = c.WotanClient
+		c.EventsConfig.Absent = c.WotanAbsent
 		c.EventsConfig.ServiceName = c.ServiceName
+	}
+	if c.EventsConfig.Absent != c.WotanAbsent {
+		return errors.New("the event streamer and the server disagree on whether this host has Wotan")
 	}
 	return nil
 }
@@ -276,6 +292,11 @@ type Server struct {
 
 	// readyState caches /ready's answer (ready.go)
 	readyState readiness
+	// topology caches /api/v1/topology's answer (topology.go)
+	topology topologyState
+	// cryptoPolicy is the policy the crypto tile judges by: this process's
+	// (crypto_summary.go; a test puts another in its place).
+	cryptoPolicy func() *cryptopolicy.Policy
 
 	// Trace pipeline buffer (last 1000 events from traces.* topics)
 	traceBuffer *TraceBuffer
@@ -301,6 +322,8 @@ type Server struct {
 	complianceMetrics *complianceMetrics
 	// compliance is the crosswalk source (nil without ComplianceRoot).
 	compliance *complianceSource
+	// energy serves ADR-120's figure from the Well's reporting view.
+	energy *llmEnergy
 	// bff is the browser login (nil unless auth is on with AUTH_ISSUER_URL).
 	bff *bff.BFF
 
@@ -464,6 +487,13 @@ func NewServer(config *Config, log *logger.Logger) (*Server, error) {
 		logSettings = logs.DefaultSettings()
 	}
 
+	// The topology's window, bound and cache (ADR-076); a value that cannot
+	// be used stops the start.
+	topoSet, err := topologySettingsFromEnv()
+	if err != nil {
+		return nil, fmt.Errorf("topology: %w", err)
+	}
+
 	// Initialize service config loader
 	cfgLoader := discovery.NewServiceConfigLoader()
 
@@ -483,6 +513,11 @@ func NewServer(config *Config, log *logger.Logger) (*Server, error) {
 		startedAt:     time.Now(),
 		shutdown:      make(chan struct{}),
 	}
+	s.topology.set = topoSet
+	// The crypto policy of this process, read once (a file that does not
+	// load stops the start, as for every reader of it).
+	policy := cryptopolicy.Process()
+	s.cryptoPolicy = func() *cryptopolicy.Policy { return policy }
 
 	// Optional: connect to PostgreSQL (The Well) for health persistence.
 	// Without credentials the dashboard works identically, in memory only.
@@ -668,15 +703,28 @@ func (s *Server) setupRoutes() {
 	// Host metrics endpoint
 	s.mux.HandleFunc("/api/v1/hosts", s.handleHosts)
 
+	// Hosts, services and which is on which (ADR-076, re-scoped)
+	s.mux.HandleFunc(topologyPath, s.handleTopology)
+
+	// The crypto tile's numbers (ADR-160, "Views")
+	s.mux.HandleFunc(cryptoSummaryPath, s.handleCryptoSummary)
+
+	// The Well as ops_reader, one connection for both readers below. No
+	// password set means no connection attempt (FND-007).
+	opsWell := well.NewLazy(well.OpsConfigFromEnv(), 30*time.Second)
+	opsWell.Env = "WELL_OPS_PASSWORD (WELL_OPS_USER defaults to ops_reader)"
+
+	// Estimated energy of today's LLM requests (ADR-120).
+	s.energy = newLLMEnergy(opsWell, s.config.LLMEnergyCache, s.log)
+	s.mux.HandleFunc(llmEnergyPath, s.energy.handle)
+
 	// Compliance crosswalk (ADR-097).
 	var cs *complianceSource
 	if s.config.ComplianceRoot != "" {
-		// The Well as ops_reader: the dashboard only reads compliance data.
-		// No password set means no connection attempt (FND-007): files only.
+		// The dashboard only reads compliance data: files only without the Well.
 		cs = &complianceSource{root: s.config.ComplianceRoot, evidencePath: s.config.ComplianceEvidence,
-			ops:    well.NewLazy(well.OpsConfigFromEnv(), 30*time.Second),
+			ops:    opsWell,
 			config: well.NewLazy(well.ConfigFromEnv(), 30*time.Second)}
-		cs.ops.Env = "WELL_OPS_PASSWORD (WELL_OPS_USER defaults to ops_reader)"
 		cs.config.Env = "WELL_CONFIG_PASSWORD (WELL_CONFIG_USER defaults to config_reader)"
 		// The profile switch writes as config_admin; without its password
 		// switching answers 503 and nothing else changes.
@@ -788,10 +836,23 @@ func (s *Server) Start(ctx context.Context) error {
 		Str("addr", s.config.ListenAddr).
 		Str("wotan", s.config.WotanAddr).
 		Msg("starting dashboard backend")
+	if s.config.WotanAbsent {
+		// The one line about it: nothing below connects, subscribes or retries.
+		s.log.Info().Str("setting", EnvWotan+"="+WotanAbsentValue).
+			Msg("Wotan absent by configuration: no client and no subscription; events, eBPF flows, traces, health persistence, log forwarding, discovery and health reports are off on this host")
+	}
 
 	// Register Kingdom services with the health monitor: its 15 s round is
 	// the one poller (ADR-147 Phase 13; metrics come from VictoriaMetrics).
-	s.healthMonitor.RegisterKingdomServices(s.config.ServiceEndpoints)
+	// On a host that says it has no bus the default "wotan" target is left
+	// out: it would be unhealthy for ever and hold the dashboard at
+	// "unhealthy" (as the default gateway target did). A services file that
+	// names a Wotan is followed.
+	var noDefault []string
+	if s.config.WotanAbsent {
+		noDefault = []string{"wotan"}
+	}
+	s.healthMonitor.RegisterKingdomServices(s.config.ServiceEndpoints, noDefault...)
 	// A module's health targets follow its switch (ADR-149): read from
 	// /run/unheaded/modules at start and every 30 s.
 	go s.syncModuleTargets(ctx, moduleSyncInterval)
@@ -1334,6 +1395,9 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	eventType := r.URL.Query().Get("type")
 	severity := r.URL.Query().Get("severity")
 	source := r.URL.Query().Get("source")
+	if s.busAbsent(w) {
+		return
+	}
 
 	filter := &events.EventFilter{
 		Limit: limit,
@@ -1364,6 +1428,9 @@ func (s *Server) handleEventsSummary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if s.busAbsent(w) {
+		return
+	}
 	summary := s.eventStreamer.GetSummary()
 
 	httputil.WriteJSON(w, http.StatusOK, summary)
@@ -1476,6 +1543,9 @@ func (s *Server) handleFlows(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if s.busAbsent(w) {
+		return
+	}
 	// eBPF ingestor not active
 	httputil.WriteJSON(w, http.StatusServiceUnavailable, map[string]interface{}{
 		"error":  "ebpf ingestor not active",
@@ -1516,7 +1586,10 @@ func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
 	}
 
 	systemHealth := s.healthMonitor.GetSystemHealth()
-	eventStats := s.eventStreamer.GetStats()
+	var eventStats any = s.eventStreamer.GetStats()
+	if s.config.WotanAbsent {
+		eventStats = absentPart()
+	}
 
 	s.streamSubsMu.RLock()
 	streamClients := len(s.streamSubs)
@@ -1701,6 +1774,9 @@ func (s *Server) handleTraces(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if s.busAbsent(w) {
+		return
+	}
 	// Fallback: return buffered trace events from the traces.* pipeline
 	limit := 100
 	if query.Limit > 0 && query.Limit <= 1000 {
@@ -1762,7 +1838,10 @@ func (s *Server) handleAggregated(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	systemHealth := s.healthMonitor.GetSystemHealth()
-	eventSummary := s.eventStreamer.GetSummary()
+	var eventSummary any = s.eventStreamer.GetSummary()
+	if s.config.WotanAbsent {
+		eventSummary = absentPart()
+	}
 
 	// Get health aggregator status if available
 	var healthAggStatus *SystemHealthStatus
@@ -2360,6 +2439,14 @@ func (s *Server) handleEBPFStats(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
 	if s.ebpfIngestor == nil {
+		if s.config.WotanAbsent { // the page's "inactive" shape, with the reason
+			httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{
+				"active":  false,
+				"wotan":   WotanAbsentValue,
+				"message": wotanAbsentDetail,
+			})
+			return
+		}
 		httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{
 			"active":  false,
 			"message": "eBPF ingestor not active. Start trace-collector to get real stats.",
@@ -2385,6 +2472,9 @@ func (s *Server) handleEBPFEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
 	if s.ebpfIngestor == nil {
+		if s.busAbsent(w) {
+			return
+		}
 		httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{
 			"events": []interface{}{},
 			"count":  0,

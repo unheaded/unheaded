@@ -15,8 +15,8 @@ containers running, which is the mistake ADR-093 rule 4 names.
 | classification | meaning | count |
 |---|---|---|
 | CONTAINER | built into the container image | 11 |
-| SUPERVISED | referenced by a systemd unit, Nix module or K8s manifest | 27 |
-| TOOL | invoked by a script, runbook or Makefile, not supervised | 25 |
+| SUPERVISED | referenced by a systemd unit, Nix module or K8s manifest | 28 |
+| TOOL | invoked by a script, runbook or Makefile, not supervised | 24 |
 | ORPHAN | referenced by nothing outside its own directory | 19 |
 | **total** | every Go `main` package (`go list`) plus Rust/C roots under `cmd/`, `services/*/cmd/` | **82** |
 
@@ -47,7 +47,7 @@ that keeping them stays a decision.
 | `cmd/depaudit` | TOOL |
 | `cmd/ebpf-collector` | TOOL |
 | `cmd/ebpf-load-check` | TOOL |
-| `cmd/ebpf-loader` | TOOL |
+| `cmd/ebpf-loader` | SUPERVISED |
 | `cmd/gjallarhorn-listener` | ORPHAN |
 | `cmd/gjallarhorn-sender` | ORPHAN |
 | `cmd/healthprobe` | CONTAINER |
