@@ -8,10 +8,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
+	"unheaded/pkg/bff"
 	pqtls "unheaded/pkg/tls"
 	"unheaded/pkg/uids"
 )
@@ -145,5 +147,42 @@ func TestUnitTLSEnvironment(t *testing.T) {
 	}
 	if _, ok := env["GOMEMLIMIT"]; !ok {
 		t.Error("GOMEMLIMIT is not set")
+	}
+}
+
+// The login is a host's choice. The unit reads an optional environment file
+// and itself names no issuer and no session store: installed alone it leaves
+// the front what it was, and the login budgets' ledger counts a unit that
+// sets the issuer key (cmd/unheaded-auth login_fronts_test.go).
+func TestUnitLeavesTheLoginToTheHost(t *testing.T) {
+	svc := directives(t, serviceUnit)
+	if got := one(t, svc, "EnvironmentFile"); got != "-/etc/unheaded/zhen-ui-front.env" {
+		t.Errorf("EnvironmentFile=%s, want the optional /etc/unheaded/zhen-ui-front.env", got)
+	}
+	for _, e := range svc["Environment"] {
+		k, _, _ := strings.Cut(e, "=")
+		if strings.HasPrefix(k, "AUTH_") || strings.HasPrefix(k, "WELL_") {
+			t.Errorf("Environment=%s: the login's keys belong in the host's environment file", k)
+		}
+	}
+	// What the login reaches is on loopback, which the unit already allows.
+	if got := one(t, svc, "IPAddressAllow"); got != "localhost" {
+		t.Errorf("IPAddressAllow=%s", got)
+	}
+	// The example lists every key the binary's login reads from that file.
+	raw, err := os.ReadFile(filepath.Join(filepath.Dir(serviceUnit), "zhen-ui-front.env.example"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"AUTH_ISSUER_URL", pqtls.EnvCACert, bff.EnvSessionStore, "AUTH_SESSION_WELL_PASSWORD", "WELL_HOST", "WELL_PORT", "WELL_SSLROOTCERT",
+		bff.EnvSessionIdle, bff.EnvSessionMaxAge, bff.EnvSessionRetention, bff.EnvSessionMaxPerUser, bff.EnvSessionMaxClockSkew, bff.EnvSessionMissBudget,
+		bff.EnvClientUserLoginFailures, bff.EnvClientLoginFailures, "AUTH_KEY_FILE", envAgentdURL} {
+		if !regexp.MustCompile(`(?m)^(# )?` + regexp.QuoteMeta(key) + `=`).Match(raw) {
+			t.Errorf("zhen-ui-front.env.example does not list %s", key)
+		}
+	}
+	// And no value that could be a credential.
+	if m := regexp.MustCompile(`(?m)^AUTH_SESSION_WELL_PASSWORD=(.+)$`).FindSubmatch(raw); m != nil {
+		t.Errorf("zhen-ui-front.env.example gives AUTH_SESSION_WELL_PASSWORD a value")
 	}
 }

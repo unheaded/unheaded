@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -82,11 +83,35 @@ var foreignFronts = []foreignFront{{
 	unit:      "unheaded-zhen-app.service",
 }}
 
+// ownBudget is a Go front whose default budgets are its own and not
+// pkg/bff's, read from its source as NAME = <int> lines.
+type ownBudget struct {
+	source, perUser, perClient string
+	// oneLoginWith names a foreign front this one stands in front of. The
+	// two are then one login on a host, counted once at the larger budget:
+	// with its own login on, zhen-ui-front answers everything under /auth/
+	// and the app's login is never reached (cmd/zhen-ui-front
+	// TestLogin_NoAuthPathReachesTheApp); with it off the front logs nobody
+	// in and spends nothing.
+	oneLoginWith string
+}
+
+var ownBudgets = map[string]ownBudget{
+	"zhen-ui-front": {
+		source:       "cmd/zhen-ui-front/login.go",
+		perUser:      "defaultUserLoginFailures",
+		perClient:    "defaultClientLoginFailures",
+		oneLoginWith: "unheaded-zhen-app",
+	},
+}
+
 // notFronts are files outside Go that name the issuer key and log nobody in.
 var notFronts = map[string]string{
-	"raft/start-zhen.sh":            "hands the key to zhen_app.py, whose login is raft/zhen_login.py",
-	"raft/tests/test_zhen_paths.py": "a test's environment filter",
-	"raft/tests/test_zhen_login.py": "the tests of raft/zhen_login.py",
+	"raft/start-zhen.sh":                            "hands the key to zhen_app.py, whose login is raft/zhen_login.py",
+	"raft/tests/test_zhen_paths.py":                 "a test's environment filter",
+	"raft/tests/test_zhen_login.py":                 "the tests of raft/zhen_login.py",
+	"scripts/write-front-session-env.sh":            "writes the key into the env file of zhen-ui-front, a counted front",
+	"tests/scripts/test_write_front_session_env.sh": "the test of scripts/write-front-session-env.sh",
 }
 
 // unitBinary reads the binary a unit starts: a unit that sets the issuer key
@@ -99,13 +124,19 @@ var repo = os.DirFS(repoRoot)
 
 func foreignBudget(t *testing.T, f foreignFront, name string) int {
 	t.Helper()
-	raw, err := fs.ReadFile(repo, f.source)
+	return sourceBudget(t, f.source, name)
+}
+
+// sourceBudget reads a NAME = <int> line from a source file, indented or not.
+func sourceBudget(t *testing.T, source, name string) int {
+	t.Helper()
+	raw, err := fs.ReadFile(repo, source)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(name) + `\s*=\s*(\d+)\s*$`).FindSubmatch(raw)
+	m := regexp.MustCompile(`(?m)^[ \t]*` + regexp.QuoteMeta(name) + `\s*=\s*(\d+)\s*$`).FindSubmatch(raw)
 	if m == nil {
-		t.Fatalf("%s not found in %s", name, f.source)
+		t.Fatalf("%s not found in %s", name, source)
 	}
 	n, err := strconv.Atoi(string(m[1]))
 	if err != nil {
@@ -144,12 +175,63 @@ func ledger(t *testing.T) *budgetLedger {
 	t.Helper()
 	l := &budgetLedger{}
 	for _, f := range goFronts(t) {
-		l.add(f.Name, bff.DefaultClientUserLoginFailures, bff.DefaultClientLoginFailures)
+		perUser, perClient, with := goFrontBudgets(t, f.Name)
+		name := f.Name
+		if with != "" {
+			name += " (one login with " + with + ")"
+		}
+		l.add(name, perUser, perClient)
 	}
-	for _, f := range foreignFronts {
+	for name := range ownBudgets {
+		if !slices.ContainsFunc(goFronts(t), func(f bfftest.Front) bool { return f.Name == name }) {
+			t.Errorf("ownBudgets lists %s, which builds no BFF: take it out", name)
+		}
+	}
+	for _, f := range foreignFrontsAlone(t) {
 		l.add(f.name, foreignBudget(t, f, f.perUser), foreignBudget(t, f, f.perClient))
 	}
 	return l
+}
+
+// goFrontBudgets are the default budgets of one Go front: pkg/bff's, or its
+// own (ownBudgets). For a front that is one login with a foreign front the
+// larger of each pair counts, and with names that foreign front.
+func goFrontBudgets(t *testing.T, name string) (perUser, perClient int, with string) {
+	t.Helper()
+	own, ok := ownBudgets[name]
+	if !ok {
+		return bff.DefaultClientUserLoginFailures, bff.DefaultClientLoginFailures, ""
+	}
+	perUser, perClient = sourceBudget(t, own.source, own.perUser), sourceBudget(t, own.source, own.perClient)
+	if own.oneLoginWith == "" {
+		return perUser, perClient, ""
+	}
+	for _, other := range foreignFronts {
+		if other.name == own.oneLoginWith {
+			return max(perUser, foreignBudget(t, other, other.perUser)), max(perClient, foreignBudget(t, other, other.perClient)), other.name
+		}
+	}
+	t.Fatalf("%s is one login with %s, which is not in foreignFronts", name, own.oneLoginWith)
+	return 0, 0, ""
+}
+
+// foreignFrontsAlone are the foreign fronts that are a login of their own:
+// not the ones a Go front stands in front of, which are counted with it.
+func foreignFrontsAlone(t *testing.T) []foreignFront {
+	t.Helper()
+	behind := map[string]bool{}
+	for _, f := range goFronts(t) {
+		if own, ok := ownBudgets[f.Name]; ok && own.oneLoginWith != "" {
+			behind[own.oneLoginWith] = true
+		}
+	}
+	var out []foreignFront
+	for _, f := range foreignFronts {
+		if !behind[f.name] {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // The sum of every front's budgets stays strictly under the issuer's two
@@ -304,6 +386,59 @@ func TestLoginFronts_ShippedConfigurationRunsOnlyCountedFronts(t *testing.T) {
 	}
 }
 
+// issuerAudiences reads the -audiences list a shipped file starts the issuer
+// with: the unit's ExecStart argument, or the compose command's list item.
+var issuerAudiences = regexp.MustCompile(`(?m)^[^#\n]*-audiences(?:",\s*"|[ =])([a-z0-9,-]+)`)
+
+// A login asks the issuer for its front's own name as the audience, and an
+// issuer started without that name answers 400: a login that fails for
+// everyone and says nothing of why. The host unit and the compose service
+// each offer every front in the tree, and the same list, so a front works
+// whichever of the two runs.
+func TestLoginFronts_BothShippedIssuersOfferEveryFront(t *testing.T) {
+	want := map[string]bool{defaultAudience: true}
+	for _, f := range goFronts(t) {
+		want[f.Name] = true
+	}
+	for _, f := range foreignFronts {
+		raw, err := fs.ReadFile(repo, f.source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := regexp.MustCompile(`(?m)^AUDIENCE = '([a-z0-9-]+)'$`).FindSubmatch(raw)
+		if m == nil {
+			t.Fatalf("%s: no AUDIENCE line: which audience does its login ask for?", f.source)
+		}
+		want[string(m[1])] = true
+	}
+	offered := map[string][]string{}
+	for _, file := range []string{"deploy/systemd/unheaded-auth.service", "docker-compose.yml"} {
+		raw, err := fs.ReadFile(repo, file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all := issuerAudiences.FindAllSubmatch(raw, -1)
+		if len(all) != 1 {
+			t.Fatalf("%s: %d -audiences lists, want the issuer's one", file, len(all))
+		}
+		got := strings.Split(string(all[0][1]), ",")
+		// The first is the default, for a login that names none.
+		if got[0] != defaultAudience {
+			t.Errorf("%s: the first audience is %q, want %q", file, got[0], defaultAudience)
+		}
+		for _, name := range sortedKeys(want) {
+			if !slices.Contains(got, name) {
+				t.Errorf("%s: -audiences lacks %s: a login there is refused with 400", file, name)
+			}
+		}
+		sort.Strings(got)
+		offered[file] = got
+	}
+	if unit, compose := offered["deploy/systemd/unheaded-auth.service"], offered["docker-compose.yml"]; !slices.Equal(unit, compose) {
+		t.Errorf("the unit offers %v and compose %v: keep them one list", unit, compose)
+	}
+}
+
 // unitSets reports whether a unit file sets key in an Environment= line, in
 // any of systemd's spellings: Environment=KEY=v, Environment="KEY=v", and
 // either among other assignments on the line.
@@ -427,7 +562,8 @@ func sortedKeys(m map[string]bool) []string {
 }
 
 // The sum, proved against the running code: one client address fails on
-// every front as often as each lets it, the Zhen app's share included, and
+// every front as often as each lets it, the Zhen login's share included
+// (once: at its front or at its app, never both on one host), and
 // the issuer's lock on the fronts' shared address still does not fall, so
 // another client logs in. One front per binary bfftest.GoFronts finds.
 func TestLoginFronts_OneClientOnEveryFrontCannotLockOutAUser(t *testing.T) {
@@ -439,7 +575,7 @@ func TestLoginFronts_OneClientOnEveryFrontCannotLockOutAUser(t *testing.T) {
 			bffLogin(t, h, attacker, "dev", "wrong")
 		}
 	}
-	for _, f := range foreignFronts {
+	for _, f := range foreignFrontsAlone(t) {
 		for i := 0; i < foreignBudget(t, f, f.perUser); i++ {
 			issuerLogin(t, ts.URL, "dev", "wrong")
 		}
@@ -458,7 +594,7 @@ func TestLoginFronts_OneClientOnEveryFrontCannotLockOutEveryone(t *testing.T) {
 			bffLogin(t, h, attacker, fmt.Sprintf("nobody-%d", i), "wrong")
 		}
 	}
-	for _, f := range foreignFronts {
+	for _, f := range foreignFrontsAlone(t) {
 		for i := 0; i < foreignBudget(t, f, f.perClient); i++ {
 			issuerLogin(t, ts.URL, fmt.Sprintf("zhen-nobody-%d", i), "wrong")
 		}
@@ -479,7 +615,12 @@ func frontsBehindOneIssuer(t *testing.T, fronts []bfftest.Front) (*testServer, [
 	ts, _ := serve(t, newFixture(t), func(c *issuerConfig) { c.Audiences = audiences })
 	var hs []http.Handler
 	for _, f := range fronts {
-		b, err := bff.New(bff.Config{ServiceName: f.Name, IssuerURL: ts.URL, DevPlaintext: true})
+		// Each front at the budgets it ships with. A front that is one
+		// login with a foreign one spends the larger of the two here; the
+		// foreign one's own share is then not added again.
+		perUser, perClient, _ := goFrontBudgets(t, f.Name)
+		b, err := bff.New(bff.Config{ServiceName: f.Name, IssuerURL: ts.URL, DevPlaintext: true,
+			ClientUserLoginFailures: perUser, ClientLoginFailures: perClient})
 		if err != nil {
 			t.Fatal(err)
 		}

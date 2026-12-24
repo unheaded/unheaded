@@ -55,7 +55,7 @@ The three questions, as answered and built:
 - The front looks the socket up with `os.OpenRoot` and `Lstat` (no symlink followed) and refuses to start on one with any permission bit for others.
 - The directory is one tmpfiles.d line, as root, because it names the account the app runs as. The unit cannot make it.
 
-**What the app believes.** Every request on the socket is https (`wsgi.url_scheme`), because nothing but the front can open it. The app reads no `X-Forwarded-*` header and has no ProxyFix. The one thing it takes from the front is the client address, `X-Unheaded-Client-Addr`.
+**What the app believes.** Every request on the socket is https (`wsgi.url_scheme`), because nothing but the front can open it. The app reads no `X-Forwarded-*` header and has no ProxyFix. The one thing it takes from the front is the client address, `X-Unheaded-Client-Addr`. (Since 2026-12-24 also who is logged in, when the front does the login, and only from a peer the kernel names as the front's account: ADR-114, "Note 2026-12-24".)
 
 **Headers.** The front deletes, before proxying, every client header that states where a request came from or how it arrived: `Forwarded`, `X-Forwarded-*`, `X-Real-IP`, `X-Client-IP`, `X-Cluster-Client-IP`, `True-Client-IP`, `X-HTTPS`, `X-Scheme`, `X-URL-Scheme`, `Front-End-Https`, `X-Original-URL`, `X-Rewrite-URL`, `X-Original-Host`, `X-Host`, any `X-Unheaded-*`, and `Upgrade`. Underscore spellings count as the hyphen ones, since WSGI folds them together. It then sets `X-Unheaded-Client-Addr` from the TCP peer. The app's `Server` header is dropped from responses.
 

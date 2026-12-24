@@ -80,6 +80,7 @@ type mintOptions struct {
 	actor      string
 	actorRoles []string
 	actorAMR   []string
+	fresh      bool
 }
 
 // maxActorList bounds the act claim's roles and amr lists.
@@ -106,6 +107,15 @@ func WithActorFactors(roles, amr []string) MintOption {
 		o.actorRoles = append([]string(nil), roles...)
 		o.actorAMR = append([]string(nil), amr...)
 	}
+}
+
+// Fresh mints a new token with its whole lifetime ahead of it, instead of
+// the cached one, which may be within serviceTokenRefresh of its end. For a
+// token this service does not spend itself: a login front hands one to the
+// app behind it, which presents it later in the same request. The cache is
+// neither read nor written.
+func Fresh() MintOption {
+	return func(o *mintOptions) { o.fresh = true }
 }
 
 // validActorList: at most maxActorList names, each a valid actor string
@@ -159,7 +169,7 @@ func (m *ServiceTokenMinter) Mint(target string, opts ...MintOption) (string, er
 	now := m.clock()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if c, ok := m.cache[key]; ok && now.Before(c.exp.Add(-serviceTokenRefresh)) {
+	if c, ok := m.cache[key]; ok && !o.fresh && now.Before(c.exp.Add(-serviceTokenRefresh)) {
 		return c.token, nil
 	}
 	exp := now.Add(EdDSAServiceTokenTTL)
@@ -174,6 +184,9 @@ func (m *ServiceTokenMinter) Mint(target string, opts ...MintOption) (string, er
 	})
 	if err != nil {
 		return "", err
+	}
+	if o.fresh {
+		return tok, nil
 	}
 	if len(m.cache) >= maxMinterTargets {
 		for k, c := range m.cache {

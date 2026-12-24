@@ -439,14 +439,13 @@ func serve(cat *verdict.Catalog) error {
 		AnonymousFrom: authCfg.AnonymousFrom,
 		SourceGated:   []string{"/metrics"},
 	}
-	if bcfg := bff.ConfigFromEnv(serviceName); bcfg.Enabled() {
-		b, err := bff.New(bcfg)
-		if err != nil {
-			return fmt.Errorf("login: %w", err)
-		}
-		defer b.Close()
-		mux.Handle("/auth/", b.Handler())
-		routes.Authenticators = []auth.Authenticator{b.Authenticator()}
+	login, err := loginFront(mux)
+	if err != nil {
+		return fmt.Errorf("login: %w", err)
+	}
+	if login != nil {
+		defer login.Close()
+		routes.Authenticators = []auth.Authenticator{login.Authenticator()}
 	} else {
 		log.Warn().Msg("no AUTH_ISSUER_URL: no browser login; the API needs an API key or a service token")
 	}
@@ -505,6 +504,28 @@ func serve(cat *verdict.Catalog) error {
 	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return hs.Shutdown(sctx)
+}
+
+// loginFront mounts the browser login (pkg/bff) under /auth/ when the
+// environment names an issuer (AUTH_ISSUER_URL), and returns it; nil without
+// one. Where a session lives is pkg/bff's keys, as on every login front:
+// unset, in this process's memory and ending with the issuer's token
+// (15 minutes, and at a restart); AUTH_SESSION_STORE=well, a row in the Well
+// under Tyrin's own session role bff_tyrin (migration 076, never tyrin_svc),
+// which outlives a restart and can be listed and revoked
+// (wiki/Service-Auth.md, "Server-side sessions"). A store it cannot use is an
+// error and Tyrin does not start; nothing falls back to memory.
+func loginFront(mux *http.ServeMux) (*bff.BFF, error) {
+	cfg := bff.ConfigFromEnv(serviceName)
+	if !cfg.Enabled() {
+		return nil, nil
+	}
+	b, err := bff.New(cfg)
+	if err != nil {
+		return nil, err
+	}
+	mux.Handle("/auth/", b.Handler())
+	return b, nil
 }
 
 // isShell is a GET or HEAD of the page itself: exactly /, /app.js or

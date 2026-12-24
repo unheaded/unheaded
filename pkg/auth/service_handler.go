@@ -37,6 +37,12 @@ type ServiceRoutes struct {
 	// without a credential, judged by r.RemoteAddr alone (never a header).
 	// Empty: everyone, as before (S-WEST-GROUND, ADR-147 decision 16).
 	AnonymousFrom []netip.Prefix
+	// Audit, when set, is where the chain's decisions go, in place of the
+	// one NewServiceAudit(cfg) would open. For a service that makes auth
+	// decisions of its own behind the chain and must record them in the
+	// same trail through the same writer (cmd/zhen-agentd's person gate):
+	// it calls NewServiceAudit once and hands the result to both.
+	Audit func(AuditEvent)
 	// SourceGated are path prefixes, matched like OpenPaths, that are open
 	// (as OpenPaths, OpenReads or /health, /ready, /metrics would make them)
 	// only to AnonymousFrom; any other caller needs a credential.
@@ -92,6 +98,26 @@ func (routes ServiceRoutes) GatesRequest(r *http.Request) bool {
 // writeMethods are what a write role guards wherever no policy is more
 // specific.
 var writeMethods = []string{http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch}
+
+// ServicePolicies are the roles a service's chain holds a caller to: override
+// when given, DefaultServicePolicies(serviceName) otherwise, and after
+// either the closing rule, that a write on any path no policy names needs
+// admin, operator or service. NewServiceChain enforces exactly these. They
+// are exported for the one case where a caller is judged a second time: a
+// service that lets a named front speak for a person holds that person to
+// the same rules (cmd/zhen-agentd, ZHEN_UI_FRONTS).
+func ServicePolicies(serviceName string, override *RBACConfig) RBACConfig {
+	cfg := DefaultServicePolicies(serviceName)
+	if override != nil {
+		cfg = *override
+	}
+	policies := make([]EndpointPolicy, 0, len(cfg.Policies)+1)
+	policies = append(policies, cfg.Policies...)
+	policies = append(policies, EndpointPolicy{PathPrefix: "/", Methods: writeMethods,
+		RequiredRoles: []string{RoleAdmin, RoleOperator, RoleService}})
+	cfg.Policies = policies
+	return cfg
+}
 
 // NewServiceHandler wraps h with a service's auth: authentication
 // (NewServiceAuthenticator: EdDSA service tokens from trust.d checked
@@ -160,9 +186,12 @@ func NewServiceChain(cfg ServiceAuthConfig, routes ServiceRoutes) (func(http.Han
 	if cfg.anonymousFromErr != nil {
 		return nil, cfg.anonymousFromErr
 	}
-	audit, err := NewServiceAudit(cfg)
-	if err != nil {
-		return nil, err
+	audit := routes.Audit
+	if audit == nil {
+		var err error
+		if audit, err = NewServiceAudit(cfg); err != nil {
+			return nil, err
+		}
 	}
 	list := append([]Authenticator(nil), routes.Authenticators...)
 	a, err := configuredAuthenticator(cfg)
@@ -181,15 +210,7 @@ func NewServiceChain(cfg ServiceAuthConfig, routes ServiceRoutes) (func(http.Han
 	// The canary guard stands before every authenticator (ADR-154).
 	authed := auditedAuthenticator{newCanaryGuard(&MultiAuthenticator{Authenticators: list}, canaries, cfg.ServiceName, audit), audit}
 	authn := SkipAuthPaths(Middleware(authed), "/health", "/ready", "/metrics")
-	rbacCfg := DefaultServicePolicies(cfg.ServiceName)
-	if routes.RBAC != nil {
-		rbacCfg = *routes.RBAC
-	}
-	policies := make([]EndpointPolicy, 0, len(rbacCfg.Policies)+1)
-	policies = append(policies, rbacCfg.Policies...)
-	policies = append(policies, EndpointPolicy{PathPrefix: "/", Methods: writeMethods,
-		RequiredRoles: []string{RoleAdmin, RoleOperator, RoleService}})
-	rbacCfg.Policies = policies
+	rbacCfg := ServicePolicies(cfg.ServiceName, routes.RBAC)
 	if rbacCfg.AuditFunc == nil {
 		rbacCfg.AuditFunc = audit
 	}

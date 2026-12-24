@@ -9,6 +9,13 @@
 # Host settings in /etc/unheaded/tyrin.env (root 0600; systemd reads it before
 # dropping to the account): TYRIN_WELL_PASSWORD, WELL_HOST, WELL_SSLROOTCERT,
 # AUTH_ISSUER_URL (the browser login), and TYRIN_LISTEN to listen elsewhere.
+# A login lasts as long as the issuer's token (15 minutes) and dies with the
+# process unless that file also holds AUTH_SESSION_STORE=well and
+# AUTH_SESSION_WELL_PASSWORD, the password of Tyrin's session role bff_tyrin
+# (migration 076; not tyrin_svc): scripts/write-front-session-env.sh tyrin
+# writes both, unseen. Keys and limits: wiki/Service-Auth.md, "Server-side
+# sessions". The session pool is 2 more connections to the Well, beside the
+# 2 of WELL_MAX_OPEN_CONNS below.
 #
 # Install:
 #   sudo systemd-sysusers                      # account unheaded-tyrin 16793

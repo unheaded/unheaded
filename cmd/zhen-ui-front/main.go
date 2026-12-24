@@ -14,6 +14,12 @@
 // drops every forwarding header a client sends. The one header it sets is
 // the TCP peer's address, which the app's login limiter keys on.
 //
+// With AUTH_ISSUER_URL set the front also logs people in (login.go, pkg/bff;
+// ADR-114 N5): it answers everything under /auth/ itself, keeps the session
+// (in the Well with AUTH_SESSION_STORE=well) and names the person to the app
+// on each request, in X-Unheaded- headers no client can send. Unset, the app
+// behind it does the login, as before.
+//
 // Everything a client sends is hostile: methods are an allowlist, the header
 // block and the body are capped, every phase has a deadline, connections are
 // counted, and errors to the client say nothing about the host.
@@ -130,7 +136,11 @@ var frontSpec = cmdline.Spec{
 	Details: "The certificate and key are the files UNHEADED_TLS_CERT and UNHEADED_TLS_KEY_FILE name; without both the\n" +
 		"front refuses to start. There is no plaintext mode, and UNHEADED_TLS_PROFILE is not read: key exchange is\n" +
 		"hybrid ML-KEM only, so a client without it fails the handshake. The socket must not be open to other users.\n" +
-		"Forwarding headers from clients are dropped; the app gets the TCP peer in X-Unheaded-Client-Addr.",
+		"Forwarding headers from clients are dropped; the app gets the TCP peer in X-Unheaded-Client-Addr.\n" +
+		"With AUTH_ISSUER_URL set the front logs people in itself (the routes under /auth/, as the other login\n" +
+		"fronts; AUTH_SESSION_STORE=well keeps sessions in the Well) and names the person to the app in\n" +
+		"X-Unheaded-User, X-Unheaded-Roles and X-Unheaded-Act-Token, the last signed with AUTH_KEY_FILE. It logs\n" +
+		"nobody in until zhen-agentd (ZHEN_AGENTD_URL) answers that it takes this front's word for a person.",
 }
 
 type config struct {
@@ -242,7 +252,8 @@ func parseBindAddr(s string) (netip.AddrPort, error) {
 // names. It reads no switch that could turn TLS off or widen key exchange:
 // UNHEADED_TLS_ENABLED, UNHEADED_TLS_PROFILE and the mTLS variables other
 // services honour do nothing here. No client certificate is asked for; the
-// client is a browser and the app's login is the identity.
+// client is a browser and the login (the app's, or the front's own) is the
+// identity.
 func loadTLS(getenv func(string) string) (*tls.Config, error) {
 	certFile := strings.TrimSpace(getenv(pqtls.EnvCert))
 	keyFile := strings.TrimSpace(getenv(pqtls.EnvKeyFile))
@@ -300,6 +311,8 @@ type front struct {
 	m         *frontMetrics
 	transport *http.Transport
 	slots     chan struct{}
+	// login is the front's own login; nil: the app behind it logs people in.
+	login *login
 }
 
 func newFront(cfg config, log zerolog.Logger) *front {
@@ -421,6 +434,12 @@ func (f *front) handler() http.Handler {
 			if addr := clientAddr(pr.In.RemoteAddr); addr != "" {
 				pr.Out.Header[clientAddrHeader] = []string{addr}
 			}
+			if f.login != nil {
+				// Who is logged in, by the front's word alone: the loop
+				// above removed whatever the client sent under these names.
+				setForwarded(pr.Out, pr.In.Context())
+				dropCookie(pr.Out.Header, f.login.b.CookieName())
+			}
 		},
 		Transport: f.transport,
 		ModifyResponse: func(resp *http.Response) error {
@@ -446,9 +465,23 @@ func (f *front) handler() http.Handler {
 				delete(r.Header, name)
 			}
 		}
+		ctx := r.Context()
+		if f.login != nil {
+			who, err := f.login.identify(r)
+			switch {
+			case errors.Is(err, errNeedsRequestedWith):
+				refuse(w, http.StatusForbidden, err.Error())
+				return
+			case err != nil:
+				f.quiet.Error().Err(err).Msg("a session's person cannot be named to the app; request refused")
+				refuse(w, http.StatusInternalServerError, "this login cannot be forwarded")
+				return
+			}
+			ctx = withForwarded(ctx, who)
+		}
 		state := &bodyState{}
 		r.Body = cappedBody{ReadCloser: http.MaxBytesReader(w, r.Body, f.cfg.maxBody), state: state}
-		proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), bodyStateKey{}, state)))
+		proxy.ServeHTTP(w, r.WithContext(context.WithValue(ctx, bodyStateKey{}, state)))
 	})
 	// The Kingdom menu (pkg/bff) is the front's own: the app behind it has
 	// no copy, and the page loads it from this origin like every other app.
@@ -464,13 +497,32 @@ func (f *front) handler() http.Handler {
 			bff.ServeNavJS(w, r)
 			return
 		}
+		// The front's own login owns /auth and everything under it,
+		// however the path is spelled: none of it is proxied.
+		if f.login != nil && ownsPath(r.URL.Path) {
+			f.login.serveAuth(w, r)
+			return
+		}
 		checked.ServeHTTP(w, r)
 	})
 	// The mux is only the label source: one pattern each, so one path series.
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /auth/nav.js", bff.ServeNavJS)
+	if f.login != nil {
+		mux.Handle("/auth/", checked)
+	}
 	mux.Handle("/", checked)
 	return svchttp.NewServiceMetrics(serviceName).Instrument(mux, served)
+}
+
+// refuse answers a request the front will not proxy, in the app's JSON shape.
+func refuse(w http.ResponseWriter, status int, msg string) {
+	h := w.Header()
+	h.Set("Content-Type", "application/json")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(status)
+	_, _ = fmt.Fprintf(w, "{\"error\":%q}\n", msg)
 }
 
 // upstreamError answers for a request the app did not. The client learns the
@@ -660,7 +712,20 @@ func run(ctx context.Context, cfg config, log zerolog.Logger) error {
 	if err != nil {
 		return err
 	}
+	// Before any listener: a front that came up without the login it was
+	// told to do would hand every request to an app that expects it to.
+	lg, err := loginFromEnv()
+	if err != nil {
+		return fmt.Errorf("login: %w", err)
+	}
+	defer lg.close()
 	f := newFront(cfg, log)
+	f.login = lg
+	if lg != nil {
+		lg.warn = func(err error) {
+			f.quiet.Warn().Err(err).Msg("zhen-agentd has not confirmed that it takes this front's word for a person; nobody is logged in or named to the app")
+		}
+	}
 	var lns []net.Listener
 	for _, a := range cfg.listens {
 		ln, err := listenFront(ctx, a)
@@ -686,8 +751,18 @@ func run(ctx context.Context, cfg config, log zerolog.Logger) error {
 		go func() { failed <- pqtls.Serve(srv, ln) }() // this package's listener: a 1024-capable client gets a 1024 group
 	}
 	log.Info().Str("version", frontSpec.VersionString()).Strs("listen", addrStrings(cfg.listens)).
-		Str("socket", cfg.socket).Stringer("metrics", cfg.metrics).
+		Str("socket", cfg.socket).Stringer("metrics", cfg.metrics).Bool("login", lg != nil).
 		Msg("serving TLS 1.3, post-quantum key exchange only")
+	switch {
+	case lg == nil:
+		log.Info().Msg("no AUTH_ISSUER_URL: the app behind this front logs people in")
+	case lg.unconfirmed != nil:
+		log.Warn().Err(lg.unconfirmed).Str("whoami", lg.proof.whoami).
+			Msg("zhen-agentd has not confirmed that it takes this front's word for a person; nobody is logged in until it does (asked again on the next request)")
+	default:
+		log.Info().Str("whoami", lg.proof.whoami).Str("asked_as", proofSubject).
+			Msg("zhen-agentd confirms it takes this front's word for a person")
+	}
 
 	select {
 	case <-ctx.Done():

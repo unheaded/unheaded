@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"unheaded/pkg/auth"
 )
@@ -157,12 +159,9 @@ func TestMain_RefusesToStartUnauthenticated(t *testing.T) {
 		"no token":          "-port 1 -project-root " + t.TempDir(),
 		"-no-auth off loop": "-no-auth -host 0.0.0.0 -port 1 -project-root " + t.TempDir(),
 	} {
-		cmd := exec.Command(os.Args[0], "-test.run=^TestMain_RefusesToStartUnauthenticated$") // #nosec G204 -- re-executes this test binary
-		cmd.Env = append(cleanAuthEnv(), "ZHEN_AGENTD_MAIN_CHILD=1", "ZHEN_AGENTD_MAIN_ARGS="+args)
-		out, err := cmd.CombinedOutput()
-		var ee *exec.ExitError
-		if !errors.As(err, &ee) || ee.ExitCode() != 2 {
-			t.Errorf("%s: exit %v, want 2\n%s", name, err, out)
+		out, code := runMain(t, args)
+		if code != 2 {
+			t.Errorf("%s: exit %d, want 2\n%s", name, code, out)
 		}
 		if name == "no token" && !strings.Contains(string(out), "no auth token set") {
 			t.Errorf("%s: output lacks the reason:\n%s", name, out)
@@ -170,13 +169,29 @@ func TestMain_RefusesToStartUnauthenticated(t *testing.T) {
 	}
 }
 
-// cleanAuthEnv is the test's environment without AUTH_* variables.
-func cleanAuthEnv() []string {
-	var env []string
+// runMain runs main with args in a child process (this test binary, whose
+// TestMain_RefusesToStartUnauthenticated is main when it is the child) and
+// returns what it printed and its exit code. No setting of this host's
+// daemon and no Well reaches the child, only env.
+func runMain(t *testing.T, args string, env ...string) (string, int) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestMain_RefusesToStartUnauthenticated$") // #nosec G204 -- re-executes this test binary
 	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "AUTH_") {
-			env = append(env, kv)
+		if !strings.HasPrefix(kv, "AUTH_") && !strings.HasPrefix(kv, "ZHEN_") && !strings.HasPrefix(kv, "WELL_") {
+			cmd.Env = append(cmd.Env, kv)
 		}
 	}
-	return env
+	cmd.Env = append(append(cmd.Env, "ZHEN_AGENTD_MAIN_CHILD=1", "ZHEN_AGENTD_MAIN_ARGS="+args), env...)
+	out, err := cmd.CombinedOutput()
+	var ee *exec.ExitError
+	switch {
+	case err == nil:
+		return string(out), 0
+	case errors.As(err, &ee):
+		return string(out), ee.ExitCode()
+	}
+	t.Fatalf("running main in a child: %v", err)
+	return "", 0
 }

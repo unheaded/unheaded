@@ -637,6 +637,11 @@ jobs:
       - name: Browser sessions table and the Well session store
         run: ./scripts/well/test-bff-sessions.sh --with-go
 
+      # ADR-114 N5 for Tyrin and the Zhen web UI's front: their session roles
+      # (076), and both binaries' own logins against the same server.
+      - name: Session roles of two more fronts, and their logins in the Well
+        run: ./scripts/well/test-bff-front-roles.sh --with-go
+
       # S-WELL-SPRING Phase 3: slo_definitions (040), alert-policy
       # -sync-well and the -check drift leg against this throwaway Well.
       - name: SLO definitions table and the alert-policy Well leg
