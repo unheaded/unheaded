@@ -97,6 +97,10 @@ func newHandler(cfg config, identify func(*http.Request) gate.Person) (http.Hand
 	if err != nil {
 		return nil, err
 	}
+	sheets, err := newSource(cfg)
+	if err != nil {
+		return nil, err
+	}
 	return gate.New(gate.Config{
 		AllowedHosts: cfg.AllowedHosts,
 		Identify:     identify,
@@ -104,6 +108,9 @@ func newHandler(cfg config, identify func(*http.Request) gate.Person) (http.Hand
 			"GET /":            chat,
 			"GET /view/source": source,
 			"GET /static/":     static,
+
+			"GET /api/v1/source": sheets,
+
 			// Neither the retrieval nor the Well is built yet, and /health
 			// says so.
 			"GET /health": gate.Health(func() gate.HealthState { return gate.HealthState{} }),
