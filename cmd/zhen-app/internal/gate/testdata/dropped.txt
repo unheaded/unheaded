@@ -1,0 +1,13 @@
+GET /api/v1/approvals	Q3: an in-memory list; held calls and /api/v1/agent/confirm replaced it
+GET /api/v1/champion/health	Q3: probes ports nothing listens on
+GET /api/v1/corpus/stats	Q2: a deprecation text; the page does not call it
+GET /api/v1/skill/<name>	Q3: reads .skill zip files; nothing calls it
+GET /api/v1/skills	Q3: reads .skill zip files; nothing calls it
+GET /auth/me	contract, outcome F: the front serves it (cmd/zhen-ui-front, pkg/bff)
+POST /api/v1/approvals	Q3: an in-memory list; held calls and /api/v1/agent/confirm replaced it
+POST /api/v1/approvals/<int:approval_id>/approve	Q3: an in-memory list; held calls and /api/v1/agent/confirm replaced it
+POST /api/v1/approvals/<int:approval_id>/deny	Q3: an in-memory list; held calls and /api/v1/agent/confirm replaced it
+POST /api/v1/champion/read	Q3: a file reader with its own deny list; zhen-mcp's file_read is the gated one
+POST /api/v1/teach	Q2: answers 410 since May; the page does not call it
+POST /auth/login	contract, outcome F: the front serves it (cmd/zhen-ui-front, pkg/bff)
+POST /auth/logout	contract, outcome F: the front serves it (cmd/zhen-ui-front, pkg/bff)

@@ -25,7 +25,9 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"unheaded/cmd/zhen-app/internal/gate"
 	"unheaded/cmd/zhen-app/internal/listen"
+	"unheaded/cmd/zhen-app/internal/web"
 	"unheaded/pkg/cmdline"
 )
 
@@ -79,11 +81,34 @@ func parseFlags(args []string, stdout, stderr io.Writer) (string, error) {
 	return *socket, nil
 }
 
-// newHandler is the whole app but for what the listener adds.
-func newHandler(config) (http.Handler, error) {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	return mux, nil
+// newHandler is the whole app but for what the listener adds: every route
+// that is built, behind the gate. identify is who a request is from; nil, and
+// everyone is a stranger.
+func newHandler(cfg config, identify func(*http.Request) gate.Person) (http.Handler, error) {
+	chat, err := web.Page(web.ChatPage)
+	if err != nil {
+		return nil, err
+	}
+	source, err := web.Page(web.SourcePage)
+	if err != nil {
+		return nil, err
+	}
+	static, err := web.Static()
+	if err != nil {
+		return nil, err
+	}
+	return gate.New(gate.Config{
+		AllowedHosts: cfg.AllowedHosts,
+		Identify:     identify,
+		Handlers: map[string]http.Handler{
+			"GET /":            chat,
+			"GET /view/source": source,
+			"GET /static/":     static,
+			// Neither the retrieval nor the Well is built yet, and /health
+			// says so.
+			"GET /health": gate.Health(func() gate.HealthState { return gate.HealthState{} }),
+		},
+	})
 }
 
 func newServer(cfg config, h http.Handler, log zerolog.Logger) *http.Server {
@@ -104,7 +129,7 @@ func newServer(cfg config, h http.Handler, log zerolog.Logger) *http.Server {
 }
 
 func run(ctx context.Context, cfg config, log zerolog.Logger) error {
-	h, err := newHandler(cfg)
+	h, err := newHandler(cfg, nil)
 	if err != nil {
 		return err
 	}

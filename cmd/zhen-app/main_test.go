@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,6 +22,10 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
+
+	"unheaded/cmd/zhen-app/internal/gate"
+	"unheaded/cmd/zhen-app/internal/gate/gatetest"
+	"unheaded/cmd/zhen-app/internal/web"
 )
 
 // childEnv makes this test binary run main instead of the tests, so a test
@@ -96,8 +101,19 @@ func TestAStoppedProcessTakesItsSocketWithIt(t *testing.T) {
 	cmd, stderr, resp := start(t, socket, "ZHEN_DB_PASSWORD="+canary, "ZHEN_AGENTD_URL=http://u:"+canary+"@localhost:20111")
 	body, err := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
-	if err != nil || resp.StatusCode != http.StatusOK {
+	if err != nil || resp.StatusCode != http.StatusOK ||
+		strings.TrimSpace(string(body)) != `{"status":"degraded","rag_ready":false,"well_connected":false,"error":null}` {
 		t.Fatalf("/health: %d %s %v", resp.StatusCode, body, err)
+	}
+	for target, want := range map[string]int{"/": 200, "/static/chat.js": 200, "/view/source": 401, "/api/v1/stats": 401, "/x": 404} {
+		resp, err := client(socket).Get("http://localhost" + target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("%s: %d, want %d", target, resp.StatusCode, want)
+		}
 	}
 	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
@@ -166,5 +182,55 @@ func TestTheServerHasItsLimits(t *testing.T) {
 	}
 	if srv.WriteTimeout <= 2*time.Hour {
 		t.Errorf("WriteTimeout %s is inside the runbook limit", srv.WriteTimeout)
+	}
+}
+
+// TestTheChatPageSendsItsPolicyBeforeAndAfterLogin, on the app as main
+// builds it (raft/tests/test_zhen_page_policy.py).
+func TestTheChatPageSendsItsPolicyBeforeAndAfterLogin(t *testing.T) {
+	for name, who := range map[string]gate.Person{"before": nil, "after": gatetest.Operator()} {
+		h, err := newHandler(mustLoad(t, nil), func(*http.Request) gate.Person { return who })
+		if err != nil {
+			t.Fatal(err)
+		}
+		for target, want := range map[string]string{
+			"/": web.PageCSP, "/view/source?id=x": web.PageCSP, "/health": web.ClosedCSP, "/static/chat.js": web.ClosedCSP,
+			"/api/v1/stats": web.ClosedCSP, "/api/v1/highlight.css": web.ClosedCSP, "/no-such-route": web.ClosedCSP,
+		} {
+			if who == nil && target == "/view/source?id=x" {
+				want = web.ClosedCSP // a stranger gets the refusal, not the page
+			}
+			r := httptest.NewRequest(http.MethodGet, "http://localhost"+target, nil)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if got := w.Header().Values("Content-Security-Policy"); len(got) != 1 || got[0] != want {
+				t.Errorf("%s login, %s: policy %q, want %q", name, target, got, want)
+			}
+			for k, v := range map[string]string{"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY"} {
+				if got := w.Header().Get(k); got != v {
+					t.Errorf("%s login, %s: %s %q", name, target, k, got)
+				}
+			}
+			if strings.HasPrefix(target, "/api/") && w.Header().Get("Cache-Control") != "no-store" {
+				t.Errorf("%s: Cache-Control %q", target, w.Header().Get("Cache-Control"))
+			}
+		}
+	}
+}
+
+// TestNoProgramImportsTheTestPerson: gatetest answers for anyone.
+func TestNoProgramImportsTheTestPerson(t *testing.T) {
+	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if strings.Contains(string(b), "internal/gate/gatetest\"") {
+			t.Errorf("%s imports gatetest", path)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

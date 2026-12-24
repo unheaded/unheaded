@@ -1,0 +1,310 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Stevie Bellis.
+
+// Package gate is the one way into the Zhen web app: the table of its
+// routes, the Host allowlist, and the guard that lets a person past.
+//
+// A route is closed unless the table opens it, and a closed one answers 401
+// before its handler is entered. A route added later is closed until it is
+// listed as open; a handler for a route that is not in the table stops the
+// program.
+package gate
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/netip"
+	"path"
+	"slices"
+	"strings"
+
+	"unheaded/cmd/zhen-app/internal/web"
+	"unheaded/pkg/httputil"
+)
+
+// Person is who a request is from. What stands behind it is the front's word
+// (internal/listen says which peer may give it); the handlers know no more
+// than this.
+type Person interface {
+	// Subject is the login name.
+	Subject() string
+	Roles() []string
+	// CanWrite is true for an operator or an admin.
+	CanWrite() bool
+	// Authorize makes req, a call into zhen-agentd, this person's.
+	Authorize(req *http.Request) error
+}
+
+// Route is one method on one path.
+type Route struct {
+	Method string
+	// Path is a net/http pattern without its method. "/" is the root alone.
+	Path string
+	// Open: answered before a login.
+	Open bool
+	// ReadPost: a POST that only reads, so a viewer may send it.
+	ReadPost bool
+}
+
+// String is the route as testdata/routes.golden and
+// scripts/zhen-lan-proof.sh write it: a value in the path is <name>.
+func (r Route) String() string {
+	return r.Method + " " + strings.NewReplacer("{", "<", "}", ">").Replace(r.Path)
+}
+
+// Table is every route of the app. The login routes are not here: the front
+// serves them.
+func Table() []Route {
+	const get, post = http.MethodGet, http.MethodPost
+	return []Route{
+		{Method: get, Path: "/", Open: true},
+		{Method: get, Path: "/health", Open: true},
+		// The page shell loads these before anyone has logged in.
+		{Method: get, Path: "/static/", Open: true},
+		{Method: get, Path: "/api/v1/highlight.css", Open: true},
+
+		{Method: get, Path: "/view/source"},
+		{Method: get, Path: "/api/v1/source"},
+		{Method: post, Path: "/api/v1/highlight", ReadPost: true},
+
+		{Method: post, Path: "/api/v1/query"},
+		{Method: post, Path: "/api/v1/search", ReadPost: true},
+		{Method: post, Path: "/api/v1/context", ReadPost: true},
+
+		{Method: get, Path: "/api/v1/audit/recent"},
+		{Method: get, Path: "/api/v1/conversations"},
+		{Method: get, Path: "/api/v1/conversations/search"},
+		{Method: get, Path: "/api/v1/kanban/summary"},
+		{Method: get, Path: "/api/v1/runbooks/recent"},
+		{Method: post, Path: "/api/v1/remember"},
+		{Method: post, Path: "/api/v1/forget"},
+
+		{Method: get, Path: "/api/v1/stats"},
+		{Method: get, Path: "/api/v1/system/state"},
+		{Method: get, Path: "/api/v1/trust"},
+		{Method: get, Path: "/api/v1/models"},
+		{Method: post, Path: "/api/v1/models/switch"},
+		{Method: get, Path: "/api/v1/runbooks"},
+		{Method: get, Path: "/api/v1/runbooks/{name}"},
+		{Method: post, Path: "/api/v1/runbooks/{name}/execute"},
+		{Method: post, Path: "/api/v1/agent/confirm"},
+		{Method: post, Path: "/api/v1/kanban/create"},
+		{Method: post, Path: "/api/v1/generate-file"},
+	}
+}
+
+// Config is what the gate is built from.
+type Config struct {
+	// AllowedHosts are the names and addresses browsers use past loopback.
+	AllowedHosts []string
+	// Identify is who a request is from, or nil for a stranger. Nil itself:
+	// everyone is a stranger.
+	Identify func(*http.Request) Person
+	// Handlers are the routes that are built, by Route.String. A route with
+	// none answers 501.
+	Handlers map[string]http.Handler
+}
+
+type gate struct {
+	hosts    map[string]bool
+	identify func(*http.Request) Person
+	// mux has one pattern a path and no method: it finds the endpoint, and
+	// the endpoint judges the method after the person.
+	mux *http.ServeMux
+}
+
+// endpoint is one path and what it does for each method.
+type endpoint struct {
+	gate    *gate
+	open    bool // every route on it is
+	routes  map[string]Route
+	handler map[string]http.Handler
+}
+
+// New is the whole app behind the gate. Every response carries the closed
+// policy (web.Closed) unless a page sets its own.
+func New(cfg Config) (http.Handler, error) {
+	g := &gate{
+		hosts:    map[string]bool{"localhost": true, "127.0.0.1": true, "::1": true},
+		identify: cfg.Identify,
+		mux:      http.NewServeMux(),
+	}
+	for _, h := range cfg.AllowedHosts {
+		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
+			g.hosts[h] = true
+		}
+	}
+	endpoints, built := map[string]*endpoint{}, 0
+	for _, r := range Table() {
+		e := endpoints[r.Path]
+		if e == nil {
+			e = &endpoint{gate: g, open: true, routes: map[string]Route{}, handler: map[string]http.Handler{}}
+			endpoints[r.Path] = e
+			pattern := r.Path
+			if pattern == "/" {
+				pattern = "/{$}" // the root alone, not every path
+			}
+			g.mux.Handle(pattern, e)
+		}
+		h, ok := cfg.Handlers[r.String()]
+		switch {
+		case !ok:
+			h = http.HandlerFunc(notBuilt)
+		case h == nil:
+			return nil, fmt.Errorf("gate: the handler for %s is nil", r)
+		default:
+			built++
+		}
+		e.open = e.open && r.Open
+		e.routes[r.Method], e.handler[r.Method] = r, h
+	}
+	if built != len(cfg.Handlers) {
+		for name := range cfg.Handlers {
+			if !slices.ContainsFunc(Table(), func(r Route) bool { return r.String() == name }) {
+				return nil, fmt.Errorf("gate: a handler for %s, which is not in the route table", name)
+			}
+		}
+	}
+	return web.Closed(g), nil
+}
+
+func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// A browser on a name that was made to resolve here is not this origin.
+	if !g.hostAllowed(r.Host) {
+		refuse(w, http.StatusForbidden, "Host not allowed: set ZHEN_ALLOWED_HOSTS to serve this name")
+		return
+	}
+	if !g.known(r) {
+		refuse(w, http.StatusNotFound, "not_found")
+		return
+	}
+	g.mux.ServeHTTP(w, r)
+}
+
+// known reports whether the request's path is one of the table's exactly as
+// it is written. ServeMux would answer another spelling of one ("//health",
+// "/static") with a redirect.
+func (g *gate) known(r *http.Request) bool {
+	p := r.URL.Path
+	if !strings.HasPrefix(p, "/") {
+		return false
+	}
+	clean := path.Clean(p)
+	if strings.HasSuffix(p, "/") && clean != "/" {
+		clean += "/"
+	}
+	if p != clean {
+		return false
+	}
+	_, pattern := g.mux.Handler(r)
+	return pattern != "" && (!strings.HasSuffix(pattern, "/") || strings.HasPrefix(p, pattern))
+}
+
+func (e *endpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	method := r.Method
+	if method == http.MethodHead {
+		method = http.MethodGet
+	}
+	route, ok := e.routes[method]
+	if open := e.open || ok && route.Open; !open {
+		var who Person
+		if e.gate.identify != nil {
+			who = e.gate.identify(r)
+		}
+		if who == nil {
+			httputil.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "login_required", "login": "/auth/login"})
+			return
+		}
+		if !readOnly(r.Method) && !route.ReadPost && !who.CanWrite() {
+			httputil.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden", "detail": "this needs an operator or admin login"})
+			return
+		}
+		r = r.WithContext(context.WithValue(r.Context(), personKey{}, who))
+	}
+	if !ok {
+		w.Header().Set("Allow", e.allow())
+		refuse(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		return
+	}
+	e.handler[method].ServeHTTP(w, r)
+}
+
+func (e *endpoint) allow() string {
+	var out []string
+	for m := range e.routes {
+		out = append(out, m)
+		if m == http.MethodGet {
+			out = append(out, http.MethodHead)
+		}
+	}
+	slices.Sort(out)
+	return strings.Join(out, ", ")
+}
+
+func readOnly(method string) bool {
+	return method == http.MethodGet || method == http.MethodHead || method == http.MethodOptions
+}
+
+type personKey struct{}
+
+// PersonFrom is who the guard let in on a closed route, or nil.
+func PersonFrom(ctx context.Context) Person {
+	who, _ := ctx.Value(personKey{}).(Person)
+	return who
+}
+
+func refuse(w http.ResponseWriter, status int, word string) {
+	httputil.WriteJSON(w, status, map[string]string{"error": word})
+}
+
+// notBuilt stands in for a route whose handler has not come yet.
+func notBuilt(w http.ResponseWriter, _ *http.Request) {
+	refuse(w, http.StatusNotImplemented, "not_built")
+}
+
+// hostAllowed reports whether a Host header names one of the allowed hosts,
+// with any port. Anything that is not a name or an address in brackets, and
+// then at most a port, is not.
+func (g *gate) hostAllowed(host string) bool {
+	name, port, _ := strings.Cut(host, ":")
+	if rest, ok := strings.CutPrefix(host, "["); ok {
+		var after string
+		name, after, ok = strings.Cut(rest, "]")
+		if addr, err := netip.ParseAddr(name); !ok || err != nil || !addr.Is6() {
+			return false
+		}
+		if port, ok = strings.CutPrefix(after, ":"); !ok && after != "" {
+			return false
+		}
+	}
+	return strings.Trim(port, "0123456789") == "" && g.hosts[strings.ToLower(name)]
+}
+
+// HealthState is what /health may say.
+type HealthState struct {
+	RAGReady, WellConnected, StartupFailed bool
+}
+
+// Health is open before login, so it says four things and no reason: the
+// text of a failure is on /api/v1/system/state, behind the login.
+func Health(state func() HealthState) http.Handler {
+	type body struct {
+		Status        string  `json:"status"`
+		RAGReady      bool    `json:"rag_ready"`
+		WellConnected bool    `json:"well_connected"`
+		Error         *string `json:"error"`
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		s := state()
+		b := body{Status: "degraded", RAGReady: s.RAGReady, WellConnected: s.WellConnected}
+		if s.RAGReady {
+			b.Status = "ok"
+		}
+		if s.StartupFailed {
+			word := "startup_failed"
+			b.Error = &word
+		}
+		httputil.WriteJSON(w, http.StatusOK, b)
+	})
+}
