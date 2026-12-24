@@ -396,8 +396,8 @@ The authority is S-KEY-GATE Steps 186 to 192, with the corrections of 12-14 in `
 
 [DECIDE] D7, asked as Q12. If he says "after", this phase moves behind Phase 18.
 
-- [ ] **Step 154** [B]: a restore drill of the newest Well set into a throwaway PostgreSQL 18, every database, row counts against the live ones.
-- [ ] **Step 155** [W]: the window's own short plan (FND-015; the sealed runbook of Step 119 carries the 1024 hybrid for PostgreSQL 18): the steps, the undo, how long the Well is down. For his reading before the window.
+- [x] **Step 154** [B]: a restore drill of the newest Well set into a throwaway PostgreSQL 18, every database, row counts against the live ones. Done 2026-12-24 06:33Z: set `2026-12-24/well-033944Z` on 18.3, PASS, 4 databases, 76 tables, 824,498 rows, 50 s; and the runbook's own proof on 18.6 at its pinned digest, 27 checks passed.
+- [x] **Step 155** [W]: the window's own short plan (FND-015; the sealed runbook of Step 119 carries the 1024 hybrid for PostgreSQL 18): the steps, the undo, how long the Well is down. For his reading before the window. Written 2026-12-24: `docs/battle-plans/progress/S-ROLL-CALL-pg18-window-2026-12-24.md`, with six places where the sealed runbook no longer matches west.
 - [ ] **Step 156** [STEVIE][S][LIVE]: the window.
 - [ ] **Step 157** [V]: every service that reads the Well is healthy; sessions survive; the Well's TLS negotiates the 1024 hybrid; the backups run.
 - [ ] **Step 158** [V]: **PHASE 17 EXIT GATE**: FND-015's row; S-CNSA-NOW's sitting item 6.
