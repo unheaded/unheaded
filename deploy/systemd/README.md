@@ -316,7 +316,8 @@ The front's own environment file, `/etc/unheaded/zhen-ui-front.env` (0600
 root), is optional. With an issuer in it the front logs people in itself and
 can keep sessions in the Well (ADR-114 N5): root writes it unseen with
 `scripts/write-front-session-env.sh zhen-ui-front --well HOST:PORT --issuer
-URL`, `--off` takes the login out again, and
+URL`, `--off` takes the login out again, the file each run replaces is kept
+in `/var/backups/unheaded-env` (0700), and
 `deploy/systemd/zhen-ui-front.env.example` lists its keys and what must be in
 place first. `wiki/Service-Auth.md`, "The Zhen web UI's front".
 

@@ -15,12 +15,13 @@
 # output names the keys written and nothing else.
 #
 # Usage (as root):
-#   scripts/write-front-session-env.sh FRONT [--well HOST:PORT] [--issuer URL] [--ca FILE]
-#   scripts/write-front-session-env.sh FRONT --off
+#   scripts/write-front-session-env.sh FRONT [--well HOST:PORT] [--issuer URL] [--ca FILE] [--backup-dir DIR]
+#   scripts/write-front-session-env.sh FRONT --off [--backup-dir DIR]
 #
 #   FRONT            tyrin or zhen-ui-front
 #   --well HOST:PORT where the Well listens for this host (IPv6 in brackets).
-#                    Needed unless the file already holds WELL_HOST
+#                    Needed unless the file already holds WELL_HOST. Tyrin's
+#                    verdicts are read from the same WELL_HOST and WELL_PORT
 #   --issuer URL     zhen-ui-front only: the issuer the front logs people in
 #                    at (AUTH_ISSUER_URL, https). Needed unless the file
 #                    already holds it. Naming an issuer is what makes the
@@ -28,27 +29,41 @@
 #   --ca FILE        zhen-ui-front only: the CA that signed the issuer's
 #                    certificate (UNHEADED_TLS_CA_CERT); default
 #                    /etc/unheaded/tls/ca.pem unless the file already holds one
-#   --off            take the session keys out again: AUTH_SESSION_STORE and
-#                    AUTH_SESSION_WELL_PASSWORD, and for zhen-ui-front
-#                    AUTH_ISSUER_URL too (the app logs people in again)
+#   --off            take the session keys out again: every AUTH_SESSION_* line,
+#                    the limits a person added included (a front does not start
+#                    on a limit without a store). For zhen-ui-front the issuer,
+#                    its CA and the Well's address too: the app logs people in
+#                    again and the front uses none of them. Tyrin keeps WELL_*:
+#                    its verdicts are read through them
+#   --backup-dir DIR where the file it replaces is kept; default
+#                    /var/backups/unheaded-env. Made 0700 if it is not there;
+#                    one that others can enter is refused
 #
 # Every other line of an existing file is kept as it is. The file it replaces
-# is kept beside it as <file>.before-sessions-<UTC time>, same mode and
-# owner: that copy is the rollback. A new file is 0600 root:root; an existing
-# one keeps its mode and owner. systemd reads the file as root before it
-# drops to the service's account.
+# is kept in the backup directory as <file>.before-sessions-<UTC time>.<random>,
+# 0600, and the script says where: that copy is the exact rollback, and it
+# holds whatever password the file held.
+#
+# The file ends 0600 root:root whatever it was before: it holds a password, and
+# only systemd reads it, as root, before it drops to the service's account
+# (EnvironmentFile= in unheaded-tyrin.service and
+# unheaded-zhen-ui-front.service). Neither service opens the file itself, so no
+# group is given it. A target that is a symbolic link is refused: replacing it
+# would leave the file it names as it was.
 #
 # For the test (tests/scripts/test_write_front_session_env.sh), not for a host:
 #   --compose-env FILE     read the password from FILE
 #   --out FILE             write FILE; root is then not required
 #
-# Exit: 0 written, 1 refused (no compose.env, no password in it, a password
-# systemd would alter), 2 usage.
+# Exit: 0 written (or --off and there is no file), 1 refused (no compose.env,
+# no password in it, a password one of its readers would alter, a link, a
+# backup directory others can enter), 2 usage.
 
 set -euo pipefail
 
 me=write-front-session-env
 compose_env=/etc/unheaded/compose.env
+backup_dir=/var/backups/unheaded-env
 out=""
 front=""
 well=""
@@ -58,7 +73,7 @@ off=0
 test_mode=0
 
 usage() {
-    echo "usage: $me.sh tyrin|zhen-ui-front [--well HOST:PORT] [--issuer URL] [--ca FILE] | --off" >&2
+    echo "usage: $me.sh tyrin|zhen-ui-front [--well HOST:PORT] [--issuer URL] [--ca FILE] | --off; either with [--backup-dir DIR]" >&2
     exit 2
 }
 
@@ -68,9 +83,10 @@ while [ $# -gt 0 ]; do
         --issuer) issuer="${2:-}"; shift 2 || usage ;;
         --ca) ca="${2:-}"; shift 2 || usage ;;
         --off) off=1; shift ;;
+        --backup-dir) backup_dir="${2:-}"; shift 2 || usage ;;
         --compose-env) compose_env="${2:-}"; test_mode=1; shift 2 || usage ;;
         --out) out="${2:-}"; test_mode=1; shift 2 || usage ;;
-        -h|--help) sed -n '5,45p' "$0"; exit 0 ;;
+        -h|--help) sed -n '5,/^$/p' "$0"; exit 0 ;;
         -*) echo "$me: unknown argument $1" >&2; exit 2 ;;
         *) [ -z "$front" ] || usage; front="$1"; shift ;;
     esac
@@ -120,13 +136,28 @@ case "$ca" in
     *) echo "$me: --ca must be an absolute path" >&2; exit 2 ;;
 esac
 
+case "$backup_dir" in
+    /*) ;;
+    *) echo "$me: --backup-dir must be an absolute path" >&2; exit 2 ;;
+esac
+
 if [ "$test_mode" = 0 ] && [ "$(id -u)" != 0 ]; then
     echo "$me: run as root (it reads $compose_env and writes $out)" >&2
     exit 2
 fi
 
-# has KEY: the existing file sets KEY to something.
-has() { [ -f "$out" ] && grep -q "^$1=." "$out"; }
+if [ -L "$out" ]; then
+    echo "$me: $out is a symbolic link; run this on the file it names, or make it a file. Nothing written" >&2
+    exit 1
+fi
+if [ "$off" = 1 ] && [ ! -e "$out" ]; then
+    echo "$out does not exist: there are no session keys to take out"
+    exit 0
+fi
+
+# has KEY: the existing file sets KEY to something. systemd takes a key with
+# white space around it, so this does too.
+has() { [ -f "$out" ] && grep -qE "^[[:space:]]*$1[[:space:]]*=[[:space:]]*[^[:space:]]" "$out"; }
 
 password=""
 if [ "$off" = 0 ]; then
@@ -151,12 +182,16 @@ if [ "$off" = 0 ]; then
         echo "$me: $password_key is missing or empty in $compose_env; nothing written. Make one, add it there, and set it on the Well with scripts/well/set-role-passwords.sh" >&2
         exit 1
     fi
-    # systemd's EnvironmentFile treats quotes, backslashes, whitespace and a
-    # leading comment mark specially. A password with one would reach the
-    # front changed, and the Well would refuse it with no hint why.
+    # Three readers take this value: systemd's EnvironmentFile, compose, and a
+    # shell that sources compose.env for set-role-passwords.sh. Each alters
+    # something (quotes, backslashes, white space, #, $, a backquote, ;, &), and
+    # a password with one would reach the front other than it reached the Well,
+    # which would then refuse it with no hint why. Only characters all three
+    # take as they are get through; a value that runs over several lines still
+    # has its opening quote here, and does not.
     case "$password" in
-        *[[:space:]\"\'\\\#]*)
-            echo "$me: $password_key has a character systemd's EnvironmentFile would alter (a quote, a backslash, a space or #); rotate it to one without, then run this again. Nothing written" >&2
+        *[!A-Za-z0-9._+/=:@%,-]*)
+            echo "$me: $password_key has a character that systemd, compose or a shell would alter (a quote, a dollar sign, a backslash, a space, a newline, # and the like); rotate it to letters, digits and ._+/=:@%,- then run this again. Nothing written" >&2
             exit 1
             ;;
     esac
@@ -171,31 +206,60 @@ if [ "$off" = 0 ]; then
     fi
 fi
 
-# The keys this run sets or removes; every other line is kept.
+# The keys this run sets or removes; every other line is kept. The last one is
+# a pattern: a limit left behind without a store stops the front.
 managed="AUTH_SESSION_STORE AUTH_SESSION_WELL_PASSWORD"
 if [ "$off" = 1 ]; then
-    [ "$front" = zhen-ui-front ] && managed="$managed AUTH_ISSUER_URL"
+    managed="AUTH_SESSION_*"
+    [ "$front" = zhen-ui-front ] && managed="AUTH_ISSUER_URL UNHEADED_TLS_CA_CERT WELL_HOST WELL_PORT WELL_SSLROOTCERT $managed"
 else
     [ -n "$well" ] && managed="$managed WELL_HOST WELL_PORT"
     [ -n "$issuer" ] && managed="$managed AUTH_ISSUER_URL"
     [ -n "$ca" ] && managed="$managed UNHEADED_TLS_CA_CERT"
 fi
+set -f # the pattern is matched against keys, never against file names
 is_managed() {
     local k
-    for k in $managed; do [ "$k" = "$1" ] && return 0; done
+    for k in $managed; do
+        # shellcheck disable=SC2254 # $k is a pattern on purpose
+        case "$1" in $k) return 0 ;; esac
+    done
     return 1
 }
+# key_of LINE: the key a line sets, white space around it dropped as systemd
+# drops it; empty for a line that sets none.
+key_of() {
+    local k="${1%%=*}"
+    [ "$k" != "$1" ] || return 0
+    k="${k#"${k%%[![:space:]]*}"}"
+    printf '%s' "${k%"${k##*[![:space:]]}"}"
+}
+
+# The backup directory, before anything is written: it will hold passwords.
+if [ -f "$out" ]; then
+    if [ ! -e "$backup_dir" ] && [ ! -L "$backup_dir" ]; then
+        (umask 077 && mkdir -p -- "$backup_dir")
+    fi
+    # stat does not follow a link, so a linked directory (0777) is refused too.
+    if [ ! -d "$backup_dir" ] || [ "$(stat -c %u -- "$backup_dir")" != "$(id -u)" ] ||
+        [ $((0$(stat -c %a -- "$backup_dir") & 077)) != 0 ]; then
+        echo "$me: $backup_dir must be a directory of this account's that nobody else can enter (0700): the file kept there holds passwords. Nothing written" >&2
+        exit 1
+    fi
+fi
 
 umask 077
-tmp="$(mktemp "$out.XXXXXX")"
+tmp="$(mktemp "$out.XXXXXX")" # 0600 and this account's, and it stays so
 trap 'rm -f "$tmp"' EXIT
 
 written=""
+removed=""
 {
     if [ -f "$out" ]; then
         while IFS= read -r line || [ -n "$line" ]; do
-            key="${line%%=*}"
-            if [ "$key" != "$line" ] && is_managed "$key"; then
+            key="$(key_of "$line")"
+            if [ -n "$key" ] && is_managed "$key"; then
+                case " $removed " in *" $key "*) ;; *) removed="$removed $key" ;; esac
                 continue
             fi
             printf '%s\n' "$line"
@@ -225,22 +289,25 @@ password=""
 
 note="mode 0600"
 if [ -f "$out" ]; then
-    # The file being replaced is the rollback: kept beside it, as it was.
-    keep="$out.before-sessions-$(date -u +%Y%m%dT%H%M%SZ)"
-    cp -p "$out" "$keep"
-    chmod --reference="$out" "$tmp"
-    if [ "$(id -u)" = 0 ]; then chown --reference="$out" "$tmp"; fi
-    note="mode and owner as before; the file it replaces is kept as $keep"
-else
-    chmod 0600 "$tmp"
+    # The file being replaced is the rollback. mktemp: 0600, and never a name
+    # that is taken, so a second run in the same second loses nothing.
+    keep="$(mktemp "$backup_dir/${out##*/}.before-sessions-$(date -u +%Y%m%dT%H%M%SZ).XXXXXX")"
+    cat -- "$out" >"$keep"
+    was="$(stat -c %a -- "$out")"
+    if [ $((0$was & 077)) != 0 ]; then
+        note="mode 0600 (it was 0$was: whoever that let in could read what it held)"
+    fi
 fi
-mv -f "$tmp" "$out"
+mv -f -- "$tmp" "$out"
 trap - EXIT
 
 if [ "$off" = 1 ]; then
     echo "wrote $out without its session keys, $note"
-    echo "removed:$(printf ' %s' $managed)"
+    echo "removed:${removed:- nothing, there were none}"
 else
     echo "wrote $out, $note"
     echo "keys:$written"
+fi
+if [ -n "${keep:-}" ]; then
+    echo "the file it replaces, passwords included, is kept as $keep (0600); delete it once the change has proved itself"
 fi
