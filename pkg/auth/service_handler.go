@@ -37,6 +37,12 @@ type ServiceRoutes struct {
 	// without a credential, judged by r.RemoteAddr alone (never a header).
 	// Empty: everyone, as before (S-WEST-GROUND, ADR-147 decision 16).
 	AnonymousFrom []netip.Prefix
+	// Audit, when set, is where the chain's decisions go, in place of the
+	// one NewServiceAudit(cfg) would open. For a service that makes auth
+	// decisions of its own behind the chain and must record them in the
+	// same trail through the same writer (cmd/zhen-agentd's person gate):
+	// it calls NewServiceAudit once and hands the result to both.
+	Audit func(AuditEvent)
 	// SourceGated are path prefixes, matched like OpenPaths, that are open
 	// (as OpenPaths, OpenReads or /health, /ready, /metrics would make them)
 	// only to AnonymousFrom; any other caller needs a credential.
@@ -180,9 +186,12 @@ func NewServiceChain(cfg ServiceAuthConfig, routes ServiceRoutes) (func(http.Han
 	if cfg.anonymousFromErr != nil {
 		return nil, cfg.anonymousFromErr
 	}
-	audit, err := NewServiceAudit(cfg)
-	if err != nil {
-		return nil, err
+	audit := routes.Audit
+	if audit == nil {
+		var err error
+		if audit, err = NewServiceAudit(cfg); err != nil {
+			return nil, err
+		}
 	}
 	list := append([]Authenticator(nil), routes.Authenticators...)
 	a, err := configuredAuthenticator(cfg)

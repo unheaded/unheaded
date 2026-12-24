@@ -161,6 +161,41 @@ func TestServicePolicies(t *testing.T) {
 	}
 }
 
+// A service that keeps a trail of its own decisions hands the chain its
+// audit function: the chain's decisions land there and nowhere else.
+func TestNewServiceChain_UsesTheAuditItIsGiven(t *testing.T) {
+	cfg, bearer := serviceHandlerFixture(t)
+	cfg.AuditLog = filepath.Join(t.TempDir(), "never-opened", "audit.log") // a path NewServiceAudit could not open
+	var got []AuditEvent
+	h, err := NewServiceHandler(okHandler(), cfg, ServiceRoutes{Audit: func(e AuditEvent) { got = append(got, e) }})
+	if err != nil {
+		t.Fatalf("with an audit function given, the chain still opened its own: %v", err)
+	}
+	if c := doReq(h, http.MethodPost, "/api/v1/x", bearer("caller")); c != http.StatusOK {
+		t.Fatalf("an allowed call: %d", c)
+	}
+	if c := doReq(h, http.MethodPost, "/api/v1/x", bearer("other")); c != http.StatusForbidden {
+		t.Fatalf("a caller not on the list: %d", c)
+	}
+	var kinds []string
+	for _, e := range got {
+		kinds = append(kinds, e.EventType+":"+e.Result+":"+e.Subject)
+	}
+	joined := strings.Join(kinds, " ")
+	for _, want := range []string{AuditAuthenticated + ":allowed:caller", AuditRBACAllowed + ":allowed:caller"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("the given audit function did not get %q; it got: %s", want, joined)
+		}
+	}
+	if !strings.Contains(joined, ":denied:") {
+		t.Errorf("the refusal of a caller not on the list did not reach the given audit function: %s", joined)
+	}
+	// Without one, the unusable path is an error as before.
+	if _, err := NewServiceHandler(okHandler(), cfg, ServiceRoutes{}); err == nil {
+		t.Fatal("an audit log that cannot be opened was accepted")
+	}
+}
+
 // fixedIdentity is an Authenticator that answers one identity.
 type fixedIdentity struct{ id *Identity }
 
