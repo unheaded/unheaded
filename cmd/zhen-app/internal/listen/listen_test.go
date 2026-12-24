@@ -41,7 +41,12 @@ func rundir(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(d) })
+	t.Cleanup(func() {
+		// A test may have left it one this account cannot write.
+		if err := errors.Join(syscall.Chmod(d, 0o700), os.RemoveAll(d)); err != nil {
+			t.Error(err)
+		}
+	})
 	if err := syscall.Chmod(d, 0o700); err != nil {
 		t.Fatal(err)
 	}
