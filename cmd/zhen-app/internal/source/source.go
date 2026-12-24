@@ -32,7 +32,7 @@ type Config struct {
 // has no login of its own: internal/gate stands before it.
 type Viewer struct {
 	vor    *vorclient.Client
-	render func(src string, highlight bool) Result
+	render func(ctx context.Context, src string, highlight bool) Result
 	log    zerolog.Logger
 }
 
@@ -100,7 +100,10 @@ func (v *Viewer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		refuse(w, http.StatusServiceUnavailable, "the retrieval service did not answer")
 	default:
-		res := v.tryRender(t)
+		res := v.tryRender(r.Context(), t)
+		if r.Context().Err() != nil {
+			return // the browser left, and res may be empty
+		}
 		httputil.WriteJSON(w, http.StatusOK, body{
 			ID: t.Name, Source: t.SourcePath, Type: t.SourceKind, Trust: t.SourceTrust, Label: t.SourceLabel, Title: t.Title,
 			Category: t.Category, Content: t.Content, HTML: res.HTML, Outline: res.Outline, Notes: res.Notes, TotalMatches: 1,
@@ -155,7 +158,7 @@ func shape(err error) error {
 }
 
 // tryRender: a fault in the renderer must not make a sheet unreadable.
-func (v *Viewer) tryRender(t *vorclient.Topic) (res Result) {
+func (v *Viewer) tryRender(ctx context.Context, t *vorclient.Topic) (res Result) {
 	defer func() {
 		if p := recover(); p != nil {
 			// A panic's value can hold a part of the sheet; the runtime's own
@@ -168,5 +171,5 @@ func (v *Viewer) tryRender(t *vorclient.Topic) (res Result) {
 			res = unrendered(noteFailed)
 		}
 	}()
-	return v.render(t.Content, trusted[t.SourceTrust])
+	return v.render(ctx, t.Content, trusted[t.SourceTrust])
 }

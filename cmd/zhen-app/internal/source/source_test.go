@@ -5,6 +5,7 @@ package source
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -212,7 +213,7 @@ func TestAnIDOrAPathIsRequired(t *testing.T) {
 
 func TestAFailedRendererLeavesTheRawText(t *testing.T) {
 	v, _, log := newViewer(t, map[string]string{"/api/topics/x": `{"name":"x","content":"plain words"}`})
-	v.render = func(string, bool) Result { panic("renderer bug") }
+	v.render = func(context.Context, string, bool) Result { panic("renderer bug") }
 	code, r, _ := ask(t, v, "?id=x")
 	if code != 200 || r.HTML != nil || r.Content != "plain words" || !slices.Equal(r.Notes, []string{noteFailed}) || r.Outline == nil {
 		t.Errorf("%d %+v", code, r)
@@ -281,5 +282,21 @@ func TestBothRoutesNeedALogin(t *testing.T) {
 		if w.Code != http.StatusUnauthorized || len(back.asked) != 0 {
 			t.Errorf("%s: %d, vor was asked %q", target, w.Code, back.asked)
 		}
+	}
+}
+
+// TestAReaderWhoLeftGetsNoAnswer: the browser goes while vor is asked.
+func TestAReaderWhoLeftGetsNoAnswer(t *testing.T) {
+	v, _, _ := newViewer(t, map[string]string{"/api/topics/x": `{"name":"x","content":"# x"}`})
+	ctx, leave := context.WithCancel(t.Context())
+	inner := v.render
+	v.render = func(ctx context.Context, src string, highlight bool) Result {
+		leave()
+		return inner(ctx, src, highlight)
+	}
+	w := httptest.NewRecorder()
+	v.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/source?id=x", nil).WithContext(ctx))
+	if w.Body.Len() != 0 {
+		t.Errorf("written for nobody: %s", w.Body)
 	}
 }

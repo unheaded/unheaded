@@ -23,6 +23,7 @@
 package source
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"html"
@@ -103,7 +104,7 @@ type Renderer struct {
 	highlight Highlighter
 	lim       limits
 
-	busy sync.Mutex // held while rendering: a sheet can cost a second and 100 MB
+	turn chan struct{} // holds one while rendering: a sheet can cost a second and 100 MB
 
 	mu    sync.Mutex
 	cache []cacheEntry // the last used first
@@ -121,7 +122,7 @@ type cacheEntry struct {
 
 // NewRenderer returns a Renderer. With a nil highlighter all code is plain.
 func NewRenderer(h Highlighter) *Renderer {
-	return &Renderer{highlight: h, lim: limits{doc: maxDoc, html: maxHTML, cache: maxCacheBytes, time: maxTime}}
+	return &Renderer{highlight: h, turn: make(chan struct{}, 1), lim: limits{doc: maxDoc, html: maxHTML, cache: maxCacheBytes, time: maxTime}}
 }
 
 func cacheKeyOf(src string, highlight bool) cacheKey {
@@ -130,7 +131,9 @@ func cacheKeyOf(src string, highlight bool) cacheKey {
 
 // Render renders one sheet. highlight false keeps the highlighter away from
 // the text: the caller says so for a sheet that is not from a trusted source.
-func (r *Renderer) Render(src string, highlight bool) Result {
+// Once ctx is over nobody waits for the sheet: it is not rendered, and the
+// Result is empty.
+func (r *Renderer) Render(ctx context.Context, src string, highlight bool) Result {
 	if len(src) > r.lim.doc {
 		return unrendered(noteLarge)
 	}
@@ -138,8 +141,14 @@ func (r *Renderer) Render(src string, highlight bool) Result {
 	if res := r.cached(key); res != nil {
 		return *res
 	}
-	r.busy.Lock()
-	defer r.busy.Unlock()
+	select {
+	case r.turn <- struct{}{}:
+		defer func() { <-r.turn }()
+	case <-ctx.Done():
+	}
+	if ctx.Err() != nil {
+		return Result{}
+	}
 	if res := r.cached(key); res != nil {
 		return *res
 	}
