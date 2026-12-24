@@ -250,6 +250,11 @@ def _session_cookie_name():
 
 
 def _current_session():
+    # The front's word first: when it logs people in it keeps the session and
+    # this app has none (zhen_login.front_session).
+    fronted = zhen_login.front_session(request.headers)
+    if fronted is not None:
+        return fronted
     return LOGIN.sessions.get(request.cookies.get(_session_cookie_name(), ''))
 
 

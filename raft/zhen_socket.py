@@ -7,14 +7,17 @@ TLS 1.3 with hybrid ML-KEM key exchange only and proxies to this socket, so a
 request that reaches the app arrived over that profile or came from an account
 that can open the socket: the app's own, and the front's through the group of
 a setgid directory. Nobody else can connect, which is the whole reason the
-app may believe two things it is told here:
+app may believe three things it is told here:
 
 - every request is https (wsgi.url_scheme), so the session cookie is Secure
   and carries the __Host- prefix;
 - the client's address is the front's X-Unheaded-Client-Addr, which the front
   sets from the TCP peer after deleting any copy the client sent. The login
   failure budget is per client address, so without it every browser would
-  share one budget and one of them could spend it for all.
+  share one budget and one of them could spend it for all;
+- who is logged in, when the front does the login (X-Unheaded-User,
+  X-Unheaded-Roles, X-Unheaded-Act-Token; zhen_login.front_session). The
+  front deletes a client's copies of these too.
 
 No other forwarding header is read, here or in zhen_app.py.
 """

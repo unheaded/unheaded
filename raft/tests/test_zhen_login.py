@@ -283,6 +283,13 @@ def test_budget_sums_stay_under_the_issuers_limits():
     # TestLoginFronts_BudgetsFitTheIssuerLockout.
     fronts = _go_fronts()
     assert {'dashboard-backend', 'kanban-app', 'wiki-server'} <= set(fronts), fronts
+    # zhen-ui-front is this UI's own front: when it logs people in it answers
+    # /auth/ itself and this app's login is never reached, so the two are one
+    # login and are counted once. That holds only while their budgets are equal.
+    assert 'zhen-ui-front' in fronts, fronts
+    fronts.remove('zhen-ui-front')
+    assert _go_const('cmd/zhen-ui-front/login.go', 'defaultUserLoginFailures') == zhen_login.CLIENT_USER_FAILURES
+    assert _go_const('cmd/zhen-ui-front/login.go', 'defaultClientLoginFailures') == zhen_login.CLIENT_FAILURES
     per_user = _go_const('pkg/bff/failures.go', 'DefaultClientUserLoginFailures')
     per_client = _go_const('pkg/bff/failures.go', 'DefaultClientLoginFailures')
     pair = _go_const('cmd/unheaded-auth/lockout.go', 'defaultFailuresPerPair')
@@ -452,6 +459,77 @@ def test_the_daemon_sees_the_person_not_the_ui(client, world):
     call = next(c for c in world.calls if c[0] == 'daemon')
     assert _bearer(call) == 'Bearer ' + next(iter(world.tokens))
     assert 'x-api-key' not in {k.lower() for k in call[2]}
+
+
+def _fronted(user='stevie', roles='operator', token='front.act.token'):  # nosec B107 - fixture token
+    h = {}
+    if user is not None:
+        h['X-Unheaded-User'] = user
+    if roles is not None:
+        h['X-Unheaded-Roles'] = roles
+    if token is not None:
+        h['X-Unheaded-Act-Token'] = token
+    return h
+
+
+def test_the_fronts_word_is_the_login_when_the_front_logs_people_in(client, world):
+    # zhen-ui-front with its own login (ADR-114 N5): no session here, no
+    # issuer asked, and the daemon is called with the front's token for the
+    # person, never with a key of this app's.
+    world.daemon = lambda req: _Reply({'status': 'ok'})
+    r = client.post('/api/v1/kanban/create', base_url=LOCAL, json={'task': {'id': 'x'}},
+                    headers={**_page_headers(client), **_fronted()})
+    assert r.status_code == 200
+    call = next(c for c in world.calls if c[0] == 'daemon')
+    assert _bearer(call) == 'Bearer front.act.token'
+    assert 'x-api-key' not in {k.lower() for k in call[2]}
+    assert not [c for c in world.calls if c[0] in ('issuer', 'whoami')]
+    assert not world.login.sessions._by_key
+    # Nothing lingers: the next request without the front's word is nobody's.
+    assert client.get('/api/v1/stats', base_url=LOCAL).status_code == 401
+
+
+def test_the_fronts_person_is_held_to_their_roles(client, world):
+    r = client.post('/api/v1/kanban/create', base_url=LOCAL, json={'task': {'id': 'x'}},
+                    headers={**_page_headers(client), **_fronted('watcher', 'viewer')})
+    assert r.status_code == 403
+    assert not [c for c in world.calls if c[0] == 'daemon']
+    r = client.post('/api/v1/kanban/create', base_url=LOCAL, json={'task': {'id': 'x'}},
+                    headers={**_page_headers(client), **_fronted('nobody', '')})
+    assert r.status_code == 403
+
+
+def test_the_front_does_not_excuse_the_csrf_guard(client, world):
+    r = client.post('/api/v1/kanban/create', base_url=LOCAL, json={'task': {'id': 'x'}},
+                    headers={'Origin': 'https://evil.example', 'Sec-Fetch-Site': 'cross-site', **_fronted()})
+    assert r.status_code == 403
+    assert not [c for c in world.calls if c[0] == 'daemon']
+
+
+@pytest.mark.parametrize('headers', [
+    _fronted(token=None),            # a name the front did not sign for
+    _fronted(user=None),             # a token for nobody
+    _fronted(user=''),
+    _fronted(token='  '),
+    _fronted(user='ste vie'),
+    _fronted(user='st%20evie'),      # a space, percent-encoded
+    _fronted(user='%ff'),            # not UTF-8
+    _fronted(token='two tokens'),
+])
+def test_half_a_person_is_nobody(client, world, headers):
+    assert zhen_login.front_session(headers) is None
+    assert client.get('/api/v1/stats', base_url=LOCAL, headers=headers).status_code == 401
+
+
+def test_the_fronts_person_reads_as_the_front_wrote_it():
+    s = zhen_login.front_session(_fronted('d%C3%A9v%252F%2Cx@example.org', 'admin,operator'), now=lambda: 1000)
+    assert s.subject == 'dév%2F,x@example.org'
+    assert s.roles == ('admin', 'operator')
+    assert s.token == 'front.act.token'
+    assert s.expires == 1000 + zhen_login.FRONT_TOKEN_LIFE
+    assert zhen_login.can_write(s)
+    assert zhen_login.front_session(_fronted(roles=None)).roles == ()
+    assert zhen_login.front_session({}) is None
 
 
 def test_the_ui_holds_no_daemon_key(monkeypatch):
@@ -638,4 +716,8 @@ def test_the_page_offers_login_and_redeems_through_this_origin():
     assert "'/auth/login'" in page
     assert "'/auth/logout'" in page
     assert "'/api/v1/agent/confirm'" in page
+    # The front's own login (pkg/bff) refuses a login, a logout and a write
+    # on the session cookie without this header.
+    assert "headers.set('X-Requested-With', 'unheaded')" in page
+    assert 'mfa_required' in page
     assert ':20111' not in page
