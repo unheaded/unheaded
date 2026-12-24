@@ -289,14 +289,15 @@ func FuzzParseLimited(f *testing.F) {
 	f.Fuzz(func(t *testing.T, in []byte, nodes uint16, small uint8) {
 		n := int(small) + 1
 		doc, _ := ParseLimited(in, Limits{Nodes: int(nodes) + 1, Depth: n, Run: 16 * n, Marks: n, Scan: 4 * n, Columns: n})
-		// Every letter and digit of the input is still in the tree. Entities
-		// and ordered list markers change theirs, so inputs with either are
-		// not judged.
+		if out := render(doc); liveTag.MatchString(out) {
+			t.Fatalf("live markup from %q: %s", in, out)
+		}
+		// Every letter of the input is still in the tree. Not judged: entities,
+		// which become other letters; digits, for a list's markers; and the
+		// label of "[text][label]", which is in the tree once, in its
+		// Definition.
 		s := string(in)
-		if strings.ContainsAny(s, "&0123456789") || liveTag.MatchString(render(doc)) {
-			if liveTag.MatchString(render(doc)) {
-				t.Fatalf("live markup from %q: %s", in, render(doc))
-			}
+		if strings.Contains(s, "&") || strings.Contains(s, "][") {
 			return
 		}
 		got := letters(allText(doc))
