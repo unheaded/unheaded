@@ -163,6 +163,59 @@ func TestTooManyQuestionsAtOnce(t *testing.T) {
 	ended.Wait()
 }
 
+// TestARefusedQuestionCostsNothing: the place is taken before the memory, the
+// probes and vor are asked, and held to the end.
+func TestARefusedQuestionCostsNothing(t *testing.T) {
+	entered, hold := make(chan struct{}, 9), make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		entered <- struct{}{}
+		<-hold
+		_, _ = w.Write([]byte(`{"answer":"a"}`))
+	}))
+	defer slow.Close()
+	b := newBench(t, func(c *Config) { c.Daemon = clientOf(t, slow.URL) })
+	var ended sync.WaitGroup
+	for range 2 {
+		ended.Go(func() { _, _ = b.ask("wotan") })
+		<-entered
+	}
+	cost := func() [3]int {
+		b.llama.mu.Lock()
+		defer b.llama.mu.Unlock()
+		return [3]int{len(b.well.noted), len(b.llama.asked), len(b.vor.searched) + len(b.vor.fetched)}
+	}
+	before := cost()
+	for range 40 {
+		if code, _ := b.ask("wotan status"); code != http.StatusTooManyRequests {
+			t.Errorf("%d", code)
+		}
+	}
+	if after := cost(); after != before {
+		t.Errorf("the memory, llama-server and vor were asked %v times, before the refused ones %v", after, before)
+	}
+	if n := strings.Count(b.log.String(), "\n"); n == 0 || n > 10 {
+		t.Errorf("%d lines for 40 refused questions", n)
+	}
+	close(hold)
+	ended.Wait()
+	if code, _ := b.ask("wotan"); code != http.StatusOK {
+		t.Errorf("the places did not come back: %d", code)
+	}
+}
+
+// TestAQuestionTooLongGivesItsPlaceBack, as every way out does.
+func TestAQuestionTooLongGivesItsPlaceBack(t *testing.T) {
+	b := newBench(t)
+	for range 3 { // two places
+		if code, _ := b.ask("q", "file_content", strings.Repeat("\x01", 20<<10)); code != http.StatusRequestEntityTooLarge {
+			t.Errorf("%d", code)
+		}
+	}
+	if got := b.cfg.Daemon.Running(); len(got) != 0 {
+		t.Errorf("running %q", got)
+	}
+}
+
 // ── what the model is given (X12) ───────────────────────────────────────
 
 const identity = "## Identity (authoritative)\ninference_model: Qwen2.5-Coder-7B\nserved_by: a big box\npersona: zhen (真爱), chat surface of the Unheaded Kingdom\n"

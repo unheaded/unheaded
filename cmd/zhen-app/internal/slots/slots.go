@@ -31,6 +31,11 @@ const (
 type Slots struct {
 	taken              chan struct{}
 	patience, transfer time.Duration
+
+	each   int // 0: no limit for one person
+	person func(*http.Request) string
+	mu     sync.Mutex
+	own    map[string]int // a person's requests, those that wait among them
 }
 
 // New returns n slots.
@@ -38,14 +43,52 @@ func New(n int) *Slots {
 	return &Slots{taken: make(chan struct{}, n), patience: patience, transfer: transfer}
 }
 
+// PerPerson bounds how many requests one person, as named by person, has
+// running or waiting: one more is 429 at once.
+func (s *Slots) PerPerson(each int, person func(*http.Request) string) *Slots {
+	s.each, s.person, s.own = each, person, map[string]int{}
+	return s
+}
+
+// enter counts a request as its person's, until leave.
+func (s *Slots) enter(r *http.Request) (leave func(), ok bool) {
+	if s.each == 0 {
+		return func() {}, true
+	}
+	who := s.person(r)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.own[who] >= s.each {
+		return nil, false
+	}
+	s.own[who]++
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.own[who]--; s.own[who] == 0 {
+			delete(s.own, who)
+		}
+	}, true
+}
+
+// refuse is an answer to try again later.
+func refuse(w http.ResponseWriter, status int, why string) {
+	w.Header().Set("Retry-After", strconv.Itoa(int(patience/time.Second)))
+	httputil.WriteJSON(w, status, map[string]string{"error": why})
+}
+
 // Hold is h with a slot held from before its first line until its answer is
 // written. With none free in time the answer is 503.
 func (s *Slots) Hold(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		leave, ok := s.enter(r)
+		if !ok {
+			refuse(w, http.StatusTooManyRequests, "you have too many of these requests running already: wait for one to end, then send this again")
+			return
+		}
+		defer leave()
 		if !s.take(r.Context()) {
-			w.Header().Set("Retry-After", strconv.Itoa(int(patience/time.Second)))
-			httputil.WriteJSON(w, http.StatusServiceUnavailable,
-				map[string]string{"error": "the app is busy with other large answers; try again in a few seconds"})
+			refuse(w, http.StatusServiceUnavailable, "the app is busy with other large answers; try again in a few seconds")
 			return
 		}
 		defer func() { <-s.taken }()

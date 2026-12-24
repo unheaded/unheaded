@@ -82,14 +82,22 @@ type Config struct {
 	Log zerolog.Logger
 }
 
+// refusalsLogged is how many questions a minute that found no place are in the
+// log: a page that asks in a loop would fill it.
+const refusalsLogged = 10
+
 // Chat is the handlers of the chat.
 type Chat struct {
 	cfg     Config
 	history *history
+	full    zerolog.Logger // for the questions that found no place
 }
 
 // New returns a Chat.
-func New(cfg Config) *Chat { return &Chat{cfg: cfg, history: newHistory(cfg.MaxTurnBytes)} }
+func New(cfg Config) *Chat {
+	return &Chat{cfg: cfg, history: newHistory(cfg.MaxTurnBytes),
+		full: cfg.Log.Sample(&zerolog.BurstSampler{Burst: refusalsLogged, Period: time.Minute})}
+}
 
 // object is a JSON answer; its keys are written in order of name.
 type object map[string]any
@@ -172,6 +180,15 @@ func (c *Chat) Query(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The place comes before the work: a question that is refused has asked
+	// neither the Well, nor the probes, nor vor.
+	place, err := c.cfg.Daemon.Place(who)
+	if err != nil {
+		c.noAnswer(w, who, err)
+		return
+	}
+	defer place.Leave()
+
 	// For the page alone: a memory that went to the model could tell it what
 	// to do (threat T1).
 	memory := c.cfg.Well.SideNote(ctx, in.Question)
@@ -189,7 +206,7 @@ func (c *Chat) Query(w http.ResponseWriter, r *http.Request) {
 	for _, s := range c.cfg.Retriever.Retrieve(ctx, in.Question, maxSources) {
 		sources = append(sources, cited{ID: s.ID, Source: s.Source, Type: s.Type, Preview: clip(s.Content, maxPreviewRunes), Distance: s.Distance})
 	}
-	answer, err := c.cfg.Daemon.Ask(ctx, who, ask)
+	answer, err := place.Ask(ctx, ask)
 	if err != nil {
 		if ctx.Err() == nil { // else nobody is there to read it
 			c.noAnswer(w, who, err)
@@ -217,9 +234,12 @@ func (c *Chat) Query(w http.ResponseWriter, r *http.Request) {
 func (c *Chat) noAnswer(w http.ResponseWriter, who gate.Person, err error) {
 	status, sentence := agentd.Refusal(err)
 	body := object{"error": sentence}
-	if errors.Is(err, agentd.ErrGate) {
+	switch {
+	case errors.Is(err, agentd.ErrGate):
 		body["gate"] = "zhen-agentd"
-	} else {
+	case errors.Is(err, agentd.ErrPersonFull), errors.Is(err, agentd.ErrFull):
+		c.full.Warn().Err(err).Str("subject", who.Subject()).Msg("a question was refused")
+	default:
 		c.cfg.Log.Warn().Err(err).Str("subject", who.Subject()).Msg("a question was not answered")
 	}
 	httputil.WriteJSON(w, status, body)

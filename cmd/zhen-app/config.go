@@ -62,6 +62,14 @@ type config struct {
 	// MaxCalls is how many calls into zhen-agentd may run at once,
 	// MaxCallsPerPerson how many of them for one person.
 	MaxCalls, MaxCallsPerPerson int
+	// CallsPerSecond is under zhen-agentd's own limit for one address
+	// (-rate-limit), so that the emergency stop always has room there.
+	CallsPerSecond int
+
+	// MaxSearches is how many searches and contexts may run at once,
+	// MaxSearchesPerPerson how many of them for one person. One can hold a
+	// dozen sheets of 4 MiB.
+	MaxSearches, MaxSearchesPerPerson int
 
 	// MaxLargeAnswers is how many sheets and coloured bodies are in memory
 	// at once. The unit's memory ceiling is measured with the default.
@@ -93,9 +101,10 @@ func (c config) RunbooksDir() string {
 
 // longestCall is the longest a request may wait for what it calls. A question
 // is several calls: the status views, the Well's statements, the sources and
-// the answer.
+// the answer. Of the statements five are reads, which wait for the connection
+// as long as they may run, and two are turns, which wait three times as long.
 func (c config) longestCall() time.Duration {
-	question := 2*c.ProbeTimeout + 8*c.Well.Timeout + c.VorTimeout + c.AskTimeout
+	question := 2*c.ProbeTimeout + (5*2+2*4)*c.Well.Timeout + c.VorTimeout + c.AskTimeout
 	return max(question, c.VorTimeout, c.SourceTimeout, c.AskTimeout, c.RunbookTimeout, c.ModelSwitchTimeout,
 		c.KanbanTimeout, c.SchedulerTimeout, c.ProbeTimeout, c.Well.Timeout)
 }
@@ -166,7 +175,11 @@ func loadConfig(socket string, lookup lookupFunc) (config, error) {
 		MaxCalls:          e.integer("ZHEN_MAX_CALLS", 16, 1, 1<<10),
 		MaxCallsPerPerson: e.integer("ZHEN_MAX_CALLS_PER_PERSON", 4, 1, 1<<10),
 
-		MaxLargeAnswers: e.integer("ZHEN_MAX_LARGE_ANSWERS", 2, 1, 64),
+		CallsPerSecond: e.integer("ZHEN_CALLS_PER_SECOND", 8, 1, 1000),
+
+		MaxLargeAnswers:      e.integer("ZHEN_MAX_LARGE_ANSWERS", 2, 1, 64),
+		MaxSearches:          e.integer("ZHEN_MAX_SEARCHES", 4, 1, 64),
+		MaxSearchesPerPerson: e.integer("ZHEN_MAX_SEARCHES_PER_PERSON", 2, 1, 64),
 	}
 	if c.Well.Password != "" && c.Well.SSLMode != "require" && c.Well.SSLRootCert == "" {
 		e.fail("ZHEN_DB_SSLROOTCERT", "is not given, and ZHEN_DB_SSLMODE "+c.Well.SSLMode+" checks the database server against it: "+

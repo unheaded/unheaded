@@ -117,7 +117,8 @@ func newDaemon(cfg config, log zerolog.Logger) (*agentd.Client, error) {
 		return nil, fmt.Errorf("ZHEN_AGENTD_URL: %w", err)
 	}
 	return agentd.New(agentd.Config{
-		BaseURL: cfg.AgentdURL, Transport: tr, MaxCalls: cfg.MaxCalls, MaxCallsPerPerson: cfg.MaxCallsPerPerson, Log: log,
+		BaseURL: cfg.AgentdURL, Transport: tr, MaxCalls: cfg.MaxCalls, MaxCallsPerPerson: cfg.MaxCallsPerPerson,
+		CallsPerSecond: cfg.CallsPerSecond, Log: log,
 		Limits: agentd.Limits{Ask: cfg.AskTimeout, Runbook: cfg.RunbookTimeout, ModelSwitch: cfg.ModelSwitchTimeout,
 			Kanban: cfg.KanbanTimeout, Scheduler: cfg.SchedulerTimeout, Probe: cfg.ProbeTimeout},
 	})
@@ -149,6 +150,13 @@ func newRoutes(cfg config, db *well.Store, daemon *agentd.Client, who func(*http
 		return nil, err
 	}
 	large := slots.New(cfg.MaxLargeAnswers)
+	// The gate lets nobody without a login as far as these.
+	searches := slots.New(cfg.MaxSearches).PerPerson(cfg.MaxSearchesPerPerson, func(r *http.Request) string {
+		if p := gate.PersonFrom(r.Context()); p != nil {
+			return p.Subject()
+		}
+		return ""
+	})
 	handlers := newOps(cfg, db, daemon, probes, log).Handlers()
 	maps.Copy(handlers, map[string]http.Handler{
 		"GET /":            chatPage,
@@ -159,8 +167,8 @@ func newRoutes(cfg config, db *well.Store, daemon *agentd.Client, who func(*http
 		"GET /health": gate.Health(func() gate.HealthState { return gate.HealthState{RAGReady: true, WellConnected: db.Connected()} }),
 
 		"POST /api/v1/query":   http.HandlerFunc(talk.Query),
-		"POST /api/v1/search":  http.HandlerFunc(talk.Search),
-		"POST /api/v1/context": http.HandlerFunc(talk.Context),
+		"POST /api/v1/search":  searches.Hold(http.HandlerFunc(talk.Search)),
+		"POST /api/v1/context": searches.Hold(http.HandlerFunc(talk.Context)),
 
 		"GET /api/v1/conversations":        http.HandlerFunc(db.Conversations),
 		"GET /api/v1/conversations/search": http.HandlerFunc(db.SearchConversations),

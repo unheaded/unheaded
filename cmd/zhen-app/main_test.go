@@ -611,6 +611,58 @@ func TestTheLargeAnswersShareTheSlots(t *testing.T) {
 	}
 }
 
+// TestTheSearchesAreCounted: search and context share their slots, one person
+// has not all of them, and a question needs none.
+func TestTheSearchesAreCounted(t *testing.T) {
+	asked, answer := make(chan struct{}, 64), make(chan struct{})
+	open := sync.OnceFunc(func() { close(answer) })
+	vor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked <- struct{}{}
+		<-answer
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	defer vor.Close()
+	defer open()
+	cfg := mustLoad(t, map[string]string{"VOR_URL": vor.URL, "ZHEN_MAX_SEARCHES": "3", "ZHEN_MAX_SEARCHES_PER_PERSON": "2"})
+	h, err := newHandler(cfg, noWellStore(t, cfg), func(r *http.Request) (gate.Person, bool) {
+		return gatetest.Person{Name: r.Header.Get("Who"), RoleList: []string{"observer"}}, true
+	}, zerolog.Nop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := func(ctx context.Context, who, target string) int {
+		r := httptest.NewRequest(http.MethodPost, "http://localhost"+target, strings.NewReader(`{"query":"wotan","task":"wotan"}`))
+		for k, v := range map[string]string{"Who": who, "Content-Type": "application/json", "Origin": "https://localhost", "X-Zhen-CSRF": "t", "Cookie": "zhen_csrf=t"} {
+			r.Header.Set(k, v)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r.WithContext(listen.NewContext(ctx, listen.Request{Scheme: "https", Client: "203.0.113.7", Front: true})))
+		return w.Code
+	}
+	const search, sheets = "/api/v1/search", "/api/v1/context"
+	var all sync.WaitGroup
+	for _, c := range [][2]string{{"vic", search}, {"vic", sheets}, {"ann", search}} {
+		all.Go(func() {
+			if code := ask(t.Context(), c[0], c[1]); code != http.StatusOK {
+				t.Errorf("%v: %d", c, code)
+			}
+		})
+		<-asked
+	}
+	for _, target := range []string{search, sheets} {
+		if code := ask(t.Context(), "vic", target); code != http.StatusTooManyRequests {
+			t.Errorf("a third of one person, %s: %d", target, code)
+		}
+		ctx, leave := context.WithTimeout(t.Context(), 50*time.Millisecond) // shorter than the wait for a slot
+		if code := ask(ctx, "eve", target); code != http.StatusServiceUnavailable {
+			t.Errorf("a fourth, %s: %d", target, code)
+		}
+		leave()
+	}
+	open()
+	all.Wait()
+}
+
 // TestNoProgramImportsTheTestPerson: gatetest answers for anyone.
 func TestNoProgramImportsTheTestPerson(t *testing.T) {
 	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
