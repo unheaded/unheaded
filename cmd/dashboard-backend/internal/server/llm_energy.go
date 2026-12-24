@@ -6,13 +6,13 @@ package server
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"math"
 	"net/http"
 	"sync"
 	"time"
 
 	"unheaded/pkg/compliance/well"
+	"unheaded/pkg/httputil"
 	"unheaded/pkg/logger"
 )
 
@@ -210,17 +210,15 @@ func (e *llmEnergy) handle(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	resp, err := e.answer(r.Context())
 	if err != nil {
 		// The reason stays in the log: it can name a host or a role.
 		e.log.Warn().Err(err).Msg("llm energy: the view was not read")
-		w.WriteHeader(http.StatusServiceUnavailable)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": llmEnergyNoData})
+		httputil.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": llmEnergyNoData})
 		return
 	}
-	_ = json.NewEncoder(w).Encode(resp)
+	httputil.WriteJSON(w, http.StatusOK, resp)
 }
 
 // answer returns the cached answer while it is fresh and for the same UTC

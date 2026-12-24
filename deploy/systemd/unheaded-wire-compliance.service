@@ -68,6 +68,10 @@ CapabilityBoundingSet=
 AmbientCapabilities=
 RuntimeDirectory=unheaded-wire-compliance
 RuntimeDirectoryMode=0750
+# Writable under ProtectSystem=strict, for a listener with auth on: set
+# AUTH_AUDIT_LOG=/var/log/unheaded/wire-compliance/auth-audit.log
+LogsDirectory=unheaded/wire-compliance
+LogsDirectoryMode=0750
 BindPaths=/sys/fs/bpf/unheaded/compliance-ebpf/AUDIT_LOG:/run/unheaded-wire-compliance/AUDIT_LOG
 
 NoNewPrivileges=yes
