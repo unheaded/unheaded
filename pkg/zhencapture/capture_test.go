@@ -141,7 +141,7 @@ func TestRedactJSON_AKeyNamesASecret(t *testing.T) {
 		`{"aws_secret_access_key":"x"}`:                     `{"aws_secret_access_key":` + gone + `}`,
 		`{"secret":["one",{"name":"two"}],"n":"three"}`:     `{"n":"three","secret":[` + gone + `,{"name":` + gone + `}]}`,
 		`{"password":"","secret":null,"passwd":true}`:       `{"passwd":true,"password":"","secret":null}`,
-		`{"password_hint":"the dog","passwords":"a"}`:       `{"password_hint":"the dog","passwords":"a"}`,
+		`{"password_hint":"the dog","passwords":"a"}`:       `{"password_hint":"the dog","passwords":` + gone + `}`,
 		`{"password":"[REDACTED:anthropic_key]"}`:           `{"password":"[REDACTED:anthropic_key]"}`,
 		`{"preview":"x","source":"wiki/Secrets.md","id":1}`: `{"id":1,"preview":"x","source":"wiki/Secrets.md"}`,
 		`{"password":"[REDACTED:x] hunter2222"}`:            `{"password":` + gone + `}`,
@@ -153,6 +153,41 @@ func TestRedactJSON_AKeyNamesASecret(t *testing.T) {
 		}
 		if again := RedactJSON(got); again != got {
 			t.Errorf("a second pass changed %s to %s", got, again)
+		}
+	}
+}
+
+// TestRedactJSON_WhichKeysNameASecret, by the word a key ends in and not by its
+// letters: a count of tokens is no token.
+func TestRedactJSON_WhichKeysNameASecret(t *testing.T) {
+	for _, k := range []string{
+		"token", "Token", "id_token", "idToken", "IDToken", "session_token", "sessionToken", "bot-token", "csrf_token", "x-auth-token", "authtoken", "accesstoken",
+		"aws_session_token", "access_token", "refreshToken",
+		"authorization", "Authorization", "proxy-authorization", "HTTP_AUTHORIZATION", "cookie", "Cookie", "Set-Cookie", "cookies", "session_cookie",
+		"secret_key", "secretKey", "SECRET_KEY", "secret-key", "SecretKey", "secretkey", "FLASK_SECRET_KEY", "access_key", "accessKey", "signing_key", "encryption_key",
+		"secret", "secrets", "passwords", "passcode", "credential", "credentials", "jwt", "dsn", "connection_string", "connectionString",
+		"password", "db_passwd", "pwd", "passphrase", "api_key", "apiKey", "apikey", "private_key", "client_secret", " token ", "auth.token",
+	} {
+		in, err := json.Marshal(map[string]string{k: "abc"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := RedactJSON(string(in)); !strings.Contains(got, "[REDACTED:assignment]") || strings.Contains(got, "abc") {
+			t.Errorf("%s passes: %s", in, got)
+		}
+	}
+	for _, k := range []string{
+		"tokens", "tokens_used", "tokens_input", "tokens_output", "token_count", "tokenCount", "max_tokens", "maxTokens", "total_tokens", "token_limit", "token_type", "tokenizer",
+		"authorization_url", "authorized", "author", "auth", "cookie_policy", "cookie_name", "cookieless",
+		"key", "keys", "key_id", "access_key_id", "public_key", "primary_key", "keyboard", "monkey", "secretary", "secret_key_rotated", "password_hint",
+		"pass", "passed", "bypass", "first_pass", "compass", "id", "source", "type", "preview", "distance", "",
+	} {
+		in, err := json.Marshal(map[string]any{k: 17, k + " ": "abc"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := RedactJSON(string(in)); strings.Contains(got, "REDACTED") {
+			t.Errorf("%s is harmless: %s", in, got)
 		}
 	}
 }
