@@ -220,7 +220,7 @@ Each has a Go test that pins the new behaviour and a row in the parity file mark
 | X2 | chat history is keyed by the `session_id` the browser sends, default `default`: two people share one history | keyed by login subject and session id | D9 |
 | X3 | the model list is parsed from `scripts/switch-model.sh` under the project root; the unit's root holds only runbooks and skills, so the list is empty | zhen-agentd's `/api/v1/models` | D9 |
 | X4 | port literals for other services, several stale | `ZHEN_HEALTH_TARGETS` | D9, Q4 |
-| X5 | no cap on a question or an attached file; the daemon then refuses a body over 64 KiB with its own error | caps with a 413 that says which (G9) | D9 |
+| X5 | no cap on a question, an attached file or a card; the daemon then refuses a body over 64 KiB with its own error | caps with a 413 that says which (G9) | D9 |
 | X6 | `str(e)` in a JSON error | a fixed word | D9 |
 | X7 | unset `ZHEN_PROJECT_ROOT` means `~/tmp/unheaded` | unset means no runbook routes | D9 |
 | X8 | highlighting for every language Pygments knows | eleven | D6 |
@@ -228,6 +228,23 @@ Each has a Go test that pins the new behaviour and a row in the parity file mark
 | X10 | `/api/v1/query` with `ZHEN_PROXY_VIA_AGENTD=0` talks to the model directly | the key is refused at start with a line that says it is retired | D3 |
 | X11 | no `/ready`, no `/metrics` | both, on the socket (D11) | D11 |
 | X12 | the text sent to the daemon is overwritten, not built up: with live state present (always, when the model answers `/v1/models`) an attached file is lost, and from the second turn on the prior turns replace both | live state, the attached file, the prior turns and the question, in that order, each under its cap | D9 |
+| X13 | what Flask refuses or trips over (no JSON, a list for an object, a wrong method, no such path or file) is an HTML page, 400 to 500 | JSON with one word, 400, 404 or 405 | every answer of the API is JSON, and bad input is no 500 |
+| X14 | a path that is no route is 401 to a stranger; `//health` is served; `OPTIONS` answers 200 | 404, 404 and 405 | what is not in the route table is not there (Step 37) |
+| X15 | a `limit` that is no number is a 500 before the Well is looked at | the Well's own answer first; with a Well, 400 | G10: the same answer from every route without a Well |
+| X16 | vor away: the viewer says 404 by id and 500 by path | 503; 502 for an answer too large to show; 503 when the slots are taken | an outage is not "no such sheet" |
+| X17 | a sheet with no trust label is called `canonical` | no label, and its code is not coloured | G17: unknown is not trusted |
+| X18 | `system/state` names the model with `.gguf`, `stats` without | without, in both | one name for one model |
+| X19 | a runbook's `path` is absolute; one that does not parse is listed as `x.yaml` with no risk | the path under `runbooks/`; `x`, risk `unknown` | the host's layout is not the page's business; the name is the one the look-up takes |
+| X20 | a `dry_run` that is no boolean counts as true, a card's id may be a number | 400, nothing leaves | a wrong type is a mistake, not a choice |
+| X21 | `risk: High` is not held back | compared in lower case | the check is a courtesy, but not one for a spelling |
+| X22 | `help` offers what the app does not have; a paused schedule names a chat command that cannot resume it | what there is; `/schedule resume` in `zhen-cli` | Q4 |
+| X23 | a bare `recall` goes to the model; `generate` with a bad port is a 500 | the usage line | a command that is not whole says how it goes |
+| X24 | an `http://` Origin of this host is taken with the token | refused | the front serves https alone |
+| X25 | a NUL in a question is passed on | 400 | G9; the Well cannot hold one |
+| X26 | a generated file's name is its last element by `/` | by `\` too, and without what cannot be seen | the browser may be on Windows |
+| X27 | what is saved and listed has no size; `remember` is not redacted | redacted, cut or refused at `ZHEN_MAX_SAVED_BYTES`; a list ends at 32 full rows | G8, G9 |
+
+X13 to X26 were found by the side-by-side run (Step 160); the table in `cmd/zhen-app/parity_test.go` names the requests that show each. X27 needs a Well, which that run has not: `internal/well/caps_test.go` holds it.
 
 ## What Python is left afterwards, and what happens to its gates
 
@@ -636,18 +653,18 @@ Critical path: 0, 1, 3, 4, 5, 8, 10, 11, the window, 13, 16. Each build phase ad
 - [ ] **Step 156** [TEST][W] ~40m: G14, `TestLogsCarryNoSecret` over the whole app: a run through login, a wrong login, a chat question, a remember, a source view and a Well that refuses its password, with canary strings as the password, the token, the session cookie, the CSRF token, the Well's password, the question, the answer and the file content. The captured log holds none of them. It does hold the subject, the client address, the route pattern, a status, sizes and durations.
 - [ ] **Step 157** [TEST][V] ~30m: G10 over the whole app: with no Well, a table of every route and its status; chat answers and saves nothing; `/health` says `well_connected: false` and `status: ok`; no route is a 500. And the Well coming back is seen within 10 s without a restart.
 - [ ] **Step 158** [TEST][V] ~20m: the three structure tests in `$A/structure_test.go`: no file of the binary calls `net.Listen` or `net.ListenTCP` with a TCP network (G12); none imports `os/exec` (G16); none imports `pkg/localllm` or names `/v1/chat/completions` or `/completion` (G5).
-- [ ] **Step 159** [W] ~90m: the side-by-side harness, `$A/internal/paritytest/parity_test.go`, build tag `zhenparity`, run only when `ZHEN_PARITY_PYTHON` names an interpreter:
+- [ ] **Step 159** [W] ~90m: the side-by-side harness, `$A/parity_test.go` (in package `main`, which alone can build the whole app), build tag `zhenparity`, run only when `ZHEN_PARITY_PYTHON` names an interpreter:
   - four stubs on loopback ports the system picks: an issuer, zhen-agentd, vor, llama-server, with fixed answers;
   - the Go app on `$X/parity/go.sock` and `raft/zhen_app.py` from the worktree on `$X/parity/py.sock`, each with the same settings, a fixture project root with three runbooks, and `ZHEN_DB_HOST` set to an empty directory under `$X`. The harness refuses to start either app if that value does not begin with `$X`: neither can reach the Well;
   - the harness speaks the socket the way the front does (`X-Unheaded-Client-Addr`, and whatever `contract.md` answer 7 lists);
   - three callers: a stranger, a viewer, an operator;
   - every route of both golden lists, with one good and one bad request each, sent to both; compared: the status, the content type, the four policy headers, the cookie's flags, and the JSON's keys and value types (values too, but for times, ids and durations);
   - the result to `$S/parity-live.tsv`: route, caller, request, Python's status, Go's status, `same` or `differs: <what>`;
-  - it passes when every `differs` row is a dropped route (Q2, Q3) or names one of X1 to X12.
-- [ ] **Step 160** [B] ~10m: read the harness once more for anything that could dial a live service, then `cd $HOME/tmp/wt/zg-p8 && env -i HOME=$HOME PATH=$PATH X=$X PYTHONDONTWRITEBYTECODE=1 ZHEN_PARITY_PYTHON=$PY $LIM go test -tags zhenparity -count=1 ./$A/internal/paritytest/ 2>&1 | tail -15`. H10 false → `ZHEN_PARITY_PYTHON=/usr/local/lib/unheaded/zhen-app/venv/bin/python3`: the installed interpreter, read only, with the worktree's `raft/`.
+  - it passes when every `differs` row is a dropped route (Q2, Q3) or names one of X1 to X26.
+- [ ] **Step 160** [B] ~10m: read the harness once more for anything that could dial a live service, then `cd $HOME/tmp/wt/zg-p8 && $LIM env -i HOME=$HOME PATH=$PATH ZHEN_PARITY_DIR=$X/parity ZHEN_PARITY_PYTHON=$PY go test -tags zhenparity -count=1 -run '^TestParity' -v ./$A/ 2>&1 | tail -15`, and `parity-live.tsv` from `$X/parity` to `$S`. H10 false → `ZHEN_PARITY_PYTHON=/usr/local/lib/unheaded/zhen-app/venv/bin/python3`: the installed interpreter, read only, with the worktree's `raft/`.
 - [ ] **Step 161** [V] ~15m: `grep -c . $S/parity-live.tsv` is at least 240 (40 routes, three callers, two requests); `grep -c 'differs' $S/parity-live.tsv` equals the count of rows the harness's table allows; no stub logged a request it did not expect.
 - [ ] **Step 162** [D] ~40m: a difference the table does not allow is a defect of the Go app, with a test first; or it is a thirteenth difference on purpose, which needs a row in this file's table, a reason and a line in the hand-off for Stevie. Never a wider table to make the harness pass.
-- [ ] **Step 163** [W] ~20m: `scripts/zhen-lan-proof.sh`: `ZHEN_ROUTES` defaults to `$A/internal/gate/testdata/routes.golden`; its open list is the six, and a Go test (`TestLanProofOpenListIsOurs`) holds the script's `is_open` equal to the table's; `/ready` and `/metrics` must answer 404 through the front.
+- [ ] **Step 163** [W] ~20m: `scripts/zhen-lan-proof.sh`: `ZHEN_ROUTES` defaults to `$A/internal/gate/testdata/routes.golden`; its open list is the table's four, and a Go test (`TestLanProofOpenListIsOurs`) holds the script's `is_open` equal to the table's; `/ready` and `/metrics` must answer 404 through the front.
 - [ ] **Step 164** [B][V] ~3m: `bash tests/scripts/test_zhen_lan_proof.sh 2>&1 | tail -3`; `scripts/zhen-lan-proof.sh --dry-run https://127.0.0.1:20103 | wc -l` is three lines a route.
 - [ ] **Step 165** [B][V] ~5m: the count: `cat $S/parity-p*.tsv | cut -f1 | sort -u | wc -l` is 320 and `cut -f3 $S/parity-p*.tsv | cut -d: -f1 | sort | uniq -c` shows only `carried`, `changed`, `dropped`. A Python test in no file is a missed behaviour: find its phase, write its test.
 - [ ] **Step 166** [B][V] ~20m: mutants to `$S/p8-mutants.txt`: one for each cap, the canary left in one log line, the read-only table's one write, and every `MISSING` of Step 152 now `red`.
@@ -789,7 +806,7 @@ U=https://localhost:20103
 - [ ] **Step 243** [W] ~20m: what generated the Python prompt module: `git rm -rq pkg/zhenrag/python.go pkg/zhenrag/gen`; the `go:generate` line in `pkg/zhenrag/doc.go`; the tests that compared the generated file (`pkg/zhenrag/zhenrag_test.go`, `cmd/zhen-rag/main_test.go`); `scripts/check-well-lint.sh`'s exclusion of it. `SystemPrompt`'s `Web` mode goes only if `grep -rn 'zhenrag.Web' cmd pkg` finds no caller.
 - [ ] **Step 244** [B][W] ~15m: on Q10's yes: `git rm -q raft/requirements.txt raft/scripts/action_manager.py`; `scripts/check-gates-can-fail.sh`'s two provocations (the functions at lines 917 and 935) append to `.github/ci-python/requirements.txt` instead; `scripts/test-generate-sbom.sh`'s three lines that name the file; `scripts/generate-sbom.sh`'s comment.
 - [ ] **Step 245** [B] ~10m: Q11, what else is under `raft/`: `git ls-files raft | while read -r f; do printf '%s\t%s\n' "$(git grep -l -F "$f" -- . ':!raft' ':!docs/battle-plans' ':!docs/sessions' ':!docs/security' | wc -l)" "$f"; done | sort -n | tee $S/raft-rest.tsv`. A file with no reference is deleted; one with a reference is listed in the report with the file that names it; a `DEMO_*.md` he wants kept moves under `docs/`.
-- [ ] **Step 246** [W] ~40m: the Go tests that read Python: `TestWebFilesMatchPython`, `TestGoldenCoversPython`, `TestBudgetsMatchPython` and the package `$A/internal/paritytest` are deleted (their last output is in `$S`); `cmd/unheaded-auth/login_fronts_test.go`'s `notFronts` rows; `scripts/lib/moveout_residue_test.go` (lines 61-68 and 251-378 read `raft/zhen_app.py`, `start-zhen.sh` and `pages/chat.html`: each check is pointed at the file that now holds the thing it guards, or removed with the reason in the commit); `pkg/ports/retired_ports_test.go`'s `raft/*.py` glob; `cmd/zhen-agentd/pools_test.go`'s comment. Fixture strings that only spell a path (`pkg/codeindex`, `cmd/tyrin`) stay.
+- [ ] **Step 246** [W] ~40m: the Go tests that read Python: `TestWebFilesMatchPython`, `TestGoldenCoversPython`, `TestBudgetsMatchPython` and `$A/parity_test.go` with `$A/testdata/parity_driver.py` are deleted (their last output is in `$S`); `cmd/unheaded-auth/login_fronts_test.go`'s `notFronts` rows; `scripts/lib/moveout_residue_test.go` (lines 61-68 and 251-378 read `raft/zhen_app.py`, `start-zhen.sh` and `pages/chat.html`: each check is pointed at the file that now holds the thing it guards, or removed with the reason in the commit); `pkg/ports/retired_ports_test.go`'s `raft/*.py` glob; `cmd/zhen-agentd/pools_test.go`'s comment. Fixture strings that only spell a path (`pkg/codeindex`, `cmd/tyrin`) stay.
 - [ ] **Step 247** [W] ~30m: the scripts: `scripts/well/test-zhen-agent-runs.sh` step 13 (`ZHEN_APP_PYTHON`) calls `scripts/well/test-zhen-app.sh`'s Go test instead; `scripts/zhen-lan-proof.sh`'s comments; `scripts/switch-model.sh` line 572; `scripts/run-coding-gate-via-webui.sh`; `eval/memory-ablation/run.sh` lines 25 and 87 (`scripts/zhen-dev.sh`); `tests/scripts/test_zhen_lan_proof.sh`.
 - [ ] **Step 248** [W] ~10m: CI's words: bandit's B310 note in `static-analysis.yml` names the file that still needs it; `scripts/check-ruff.sh`'s comment; `scripts/ci-python-lock.sh`'s header.
 - [ ] **Step 249** [B][V] ~6m: `cd $HOME/tmp/wt/zg-p13 && $LIM go build ./... && go vet ./$A/... ./pkg/zhenrag/... ./cmd/zhen-rag/... ./cmd/unheaded-auth/... ./pkg/ports/... ./scripts/lib/...`
@@ -898,7 +915,7 @@ A fresh agent with no part in the code. Give it the range, never a conclusion. I
 
 **Second brief (Phase 8, the whole app as an attacker).**
 
-> The same rules. You have the built binary and the stubs of `cmd/zhen-app/internal/paritytest`. You are, in turn: a stranger on the LAN with no account; a logged-in viewer; a page on another origin in an operator's browser; a vor sheet from an `external` source; a memory someone saved last week; a local account on the host that is neither the app's nor the front's. For each, write what you tried against each gate G1 to G17 of Appendix E and what answered. A gate you could not attack is not "holds": say why you could not. Same output, same last line.
+> The same rules. You have the built binary and the stubs of `cmd/zhen-app/world_test.go`. You are, in turn: a stranger on the LAN with no account; a logged-in viewer; a page on another origin in an operator's browser; a vor sheet from an `external` source; a memory someone saved last week; a local account on the host that is neither the app's nor the front's. For each, write what you tried against each gate G1 to G17 of Appendix E and what answered. A gate you could not attack is not "holds": say why you could not. Same output, same last line.
 
 ## APPENDIX C: QUICK REFERENCE
 
