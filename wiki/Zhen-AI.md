@@ -105,7 +105,7 @@ Every setting is read from the environment once, at start; a bad one stops the p
 | `VOR_URL` | `http://localhost:20110` | Retrieval |
 | `ZHEN_INFERENCE_URL` | `http://localhost:8081` | llama-server: which model is loaded and whether it is up. The app never asks it for an answer |
 | `ZHEN_AGENTD_URL` | `http://localhost:20111` | zhen-agentd: every question and everything a person changes |
-| `ZHEN_HEALTH_TARGETS` | kanban, wiki, dashboard and wotan on this host | `name=url` pairs, comma separated, that the status views probe |
+| `ZHEN_HEALTH_TARGETS` | kanban, wiki, dashboard and wotan on this host, over https where `UNHEADED_TLS_ENABLED` is `true` | `name=url` pairs, comma separated, that the status views probe |
 | **The Well** | | |
 | `ZHEN_DB_PASSWORD` | unset | For `app_zhen`. Unset: read-only, questions are answered and nothing is saved |
 | `ZHEN_DB_HOST` | `localhost` | |
