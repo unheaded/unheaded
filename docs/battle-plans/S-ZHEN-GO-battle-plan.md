@@ -249,7 +249,7 @@ Each has a Go test that pins the new behaviour and a row in the parity file mark
 | X31 | an emergency stop that the daemon's rate limit refuses (429) has failed at once | sent again every 200 ms for 5 s, and then said to have failed | review of Phase 4, M1: other programs on the host spend the same allowance |
 | X32 | a runbook is listed by what it calls itself and looked up by its file's name, first match wins; the chat names the file alone, which `/runbook exec` does not take | its name is its path under `runbooks/` in the list, the answers and the chat, and what is run; `metadata_name` beside it when the file calls itself something else; the file's name alone is looked up too, and refused (409) when two files have it | review of Phase 8, M4: a confirmation named another runbook than the one that ran, and three were listed under a name that is a 404 |
 
-X13 to X15 are Phase 9's rows (`remember`, the viewer without vor, invisible characters). X16 to X28 were found by the side-by-side run (Step 160), which shows X14, X30 and X31 as well; the table in `cmd/zhen-app/parity_test.go` names the requests that show each. X29 needs a Well, which that run has not: `internal/well/caps_test.go` holds it.
+X13 to X15 are Phase 9's rows (`remember`, the viewer without vor, invisible characters). X16 to X28 were found by the side-by-side run (Step 160), which shows X14 and X30 to X32 as well; the table in `cmd/zhen-app/parity_test.go` names the requests that show each. X29 needs a Well, which that run has not: `internal/well/caps_test.go` holds it.
 
 ## What Python is left afterwards, and what happens to its gates
 
