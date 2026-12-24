@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -28,15 +29,18 @@ import (
 	"github.com/rs/zerolog"
 
 	"unheaded/cmd/zhen-app/internal/agentd"
+	"unheaded/cmd/zhen-app/internal/chat"
 	"unheaded/cmd/zhen-app/internal/front"
 	"unheaded/cmd/zhen-app/internal/gate"
 	"unheaded/cmd/zhen-app/internal/highlight"
 	"unheaded/cmd/zhen-app/internal/listen"
 	"unheaded/cmd/zhen-app/internal/ops"
+	"unheaded/cmd/zhen-app/internal/outbound"
 	"unheaded/cmd/zhen-app/internal/web"
 	"unheaded/cmd/zhen-app/internal/well"
 	"unheaded/pkg/cmdline"
 	pqtls "unheaded/pkg/tls"
+	"unheaded/pkg/vorclient"
 )
 
 const (
@@ -118,7 +122,7 @@ func newDaemon(cfg config, log zerolog.Logger) (*agentd.Client, error) {
 }
 
 func newRoutes(cfg config, db *well.Store, daemon *agentd.Client, who func(*http.Request) (gate.Person, bool), log zerolog.Logger) (http.Handler, error) {
-	chat, err := web.Page(web.ChatPage)
+	chatPage, err := web.Page(web.ChatPage)
 	if err != nil {
 		return nil, err
 	}
@@ -130,15 +134,24 @@ func newRoutes(cfg config, db *well.Store, daemon *agentd.Client, who func(*http
 	if err != nil {
 		return nil, err
 	}
+	talk, err := newChat(cfg, db, daemon, log)
+	if err != nil {
+		return nil, err
+	}
 	return gate.New(gate.Config{
 		AllowedHosts: cfg.AllowedHosts,
 		Identify:     who,
 		Handlers: map[string]http.Handler{
-			"GET /":            chat,
+			"GET /":            chatPage,
 			"GET /view/source": source,
 			"GET /static/":     static,
-			// The retrieval is not built yet, and /health says so.
-			"GET /health": gate.Health(func() gate.HealthState { return gate.HealthState{WellConnected: db.Connected()} }),
+			// Ready is that the app serves. Whether vor and the model do is
+			// behind the login (/api/v1/system/state).
+			"GET /health": gate.Health(func() gate.HealthState { return gate.HealthState{RAGReady: true, WellConnected: db.Connected()} }),
+
+			"POST /api/v1/query":   http.HandlerFunc(talk.Query),
+			"POST /api/v1/search":  http.HandlerFunc(talk.Search),
+			"POST /api/v1/context": http.HandlerFunc(talk.Context),
 
 			"GET /api/v1/conversations":        http.HandlerFunc(db.Conversations),
 			"GET /api/v1/conversations/search": http.HandlerFunc(db.SearchConversations),
@@ -156,11 +169,55 @@ func newRoutes(cfg config, db *well.Store, daemon *agentd.Client, who func(*http
 	})
 }
 
-// transport is for calls to one service of this deployment: over https it
-// trusts the deployment CA when there is one (UNHEADED_TLS_ENABLED), and it
-// uses no proxy, whatever the environment names.
-func transport(base string) (*http.Transport, error) {
-	if !strings.HasPrefix(strings.ToLower(base), "https:") {
+// newChat is the chat, with vor for its sources and the daemon for its
+// answers. Its probes ask the services that ZHEN_HEALTH_TARGETS names.
+func newChat(cfg config, db *well.Store, daemon *agentd.Client, log zerolog.Logger) (*chat.Chat, error) {
+	client := func(setting string, urls ...string) (*http.Client, error) {
+		tr, err := transport(urls...)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", setting, err)
+		}
+		return &http.Client{Transport: tr, CheckRedirect: outbound.NoRedirect}, nil
+	}
+	toVor, err := client("VOR_URL", cfg.VorURL)
+	if err != nil {
+		return nil, err
+	}
+	vor, err := vorclient.New(cfg.VorURL, toVor)
+	if err != nil {
+		return nil, fmt.Errorf("VOR_URL: %w", err)
+	}
+	health := []chat.Target{
+		{Label: "vor (retrieval)", URL: cfg.VorURL + "/api/health"},
+		{Label: "llama-server (LLM)", URL: cfg.InferenceURL + "/health"},
+		{Label: "zhen-agentd (gate)", URL: cfg.AgentdURL + "/health"},
+	}
+	for _, t := range cfg.HealthTargets {
+		health = append(health, chat.Target{Label: t.Name, URL: t.URL})
+	}
+	probed := []string{cfg.InferenceURL}
+	for _, t := range health {
+		probed = append(probed, t.URL)
+	}
+	toProbes, err := client("ZHEN_HEALTH_TARGETS", probed...)
+	if err != nil {
+		return nil, err
+	}
+	return chat.New(chat.Config{
+		Retriever: chat.NewRetriever(vor, cfg.VorTimeout, log), Daemon: daemon, Well: db,
+		Probes:       outbound.Probes{Client: toProbes, Timeout: cfg.ProbeTimeout},
+		InferenceURL: cfg.InferenceURL, Health: health, RunbooksDir: cfg.RunbooksDir(),
+		Model: cfg.Model, ServedBy: cfg.ServedBy, TrustLevel: cfg.TrustLevel,
+		MaxBodyBytes: cfg.MaxBodyBytes, MaxQuestionBytes: cfg.MaxQuestionBytes, MaxFileBytes: cfg.MaxFileBytes,
+		MaxTurnBytes: cfg.MaxTurnBytes, MaxAskBytes: cfg.MaxAskBytes, Log: log,
+	}), nil
+}
+
+// transport is for calls to services of this deployment: where one is over
+// https it trusts the deployment CA when there is one (UNHEADED_TLS_ENABLED),
+// and it uses no proxy, whatever the environment names.
+func transport(urls ...string) (*http.Transport, error) {
+	if !slices.ContainsFunc(urls, func(u string) bool { return strings.HasPrefix(strings.ToLower(u), "https:") }) {
 		return &http.Transport{
 			DialContext:         (&net.Dialer{Timeout: dialTimeout}).DialContext,
 			MaxIdleConnsPerHost: 4,

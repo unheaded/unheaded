@@ -173,7 +173,9 @@ func TestTheLimitsAreWired(t *testing.T) {
 		return w
 	}
 	for key, c := range map[string]struct{ target, body string }{
-		"ZHEN_RUNBOOK_TIMEOUT": {"/api/v1/agent/confirm", `{"token":"t"}`},
+		"ZHEN_RUNBOOK_TIMEOUT":   {"/api/v1/agent/confirm", `{"token":"t"}`},
+		"ZHEN_ASK_TIMEOUT":       {"/api/v1/query", `{"question":"wotan"}`},
+		"ZHEN_SCHEDULER_TIMEOUT": {"/api/v1/query", `{"question":"emergency stop"}`},
 	} {
 		began := time.Now()
 		w := ask(map[string]string{key: "150ms"}, c.target, c.body)

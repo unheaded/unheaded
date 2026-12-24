@@ -120,7 +120,7 @@ func TestAStoppedProcessTakesItsSocketWithIt(t *testing.T) {
 	body, err := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
 	if err != nil || resp.StatusCode != http.StatusOK ||
-		strings.TrimSpace(string(body)) != `{"status":"degraded","rag_ready":false,"well_connected":false,"error":null}` {
+		strings.TrimSpace(string(body)) != `{"status":"ok","rag_ready":true,"well_connected":false,"error":null}` {
 		t.Fatalf("/health: %d %s %v", resp.StatusCode, body, err)
 	}
 	for target, want := range map[string]int{"http://zhen.test/health": 200, "http://other.test/health": 403,
@@ -368,10 +368,15 @@ func TestCallsOutUseNoProxy(t *testing.T) {
 			t.Errorf("%s: a proxy is used (%v)", url, err)
 		}
 	}
+	if tr, err := transport("http://127.0.0.1:1", "https://agentd.test"); err != nil || tr.TLSClientConfig != nil && tr.TLSClientConfig.InsecureSkipVerify {
+		t.Errorf("a mixed list: %v", err)
+	}
 	t.Setenv("UNHEADED_TLS_ENABLED", "true")
 	t.Setenv("UNHEADED_TLS_CA_CERT", filepath.Join(t.TempDir(), "none.pem"))
-	if _, err := transport("https://agentd.test"); err == nil {
-		t.Error("https with no CA to trust was taken")
+	for _, urls := range [][]string{{"https://agentd.test"}, {"http://127.0.0.1:1", "HTTPS://agentd.test"}} {
+		if _, err := transport(urls...); err == nil {
+			t.Errorf("%q with no CA to trust was taken", urls)
+		}
 	}
 	if _, err := transport("http://127.0.0.1:1"); err != nil {
 		t.Errorf("plain http on this host needs no CA: %v", err)
@@ -426,7 +431,7 @@ func TestTheWellsRoutesAreBuilt(t *testing.T) {
 		"GET /api/v1/kanban/summary":       `503 {"error":"The Well not connected"}`,
 		"POST /api/v1/remember":            `503 {"error":"The Well is not connected — cannot persist memories"}`,
 		"POST /api/v1/forget":              `503 {"error":"The Well is not connected"}`,
-		"GET /health":                      `200 {"status":"degraded","rag_ready":false,"well_connected":false,"error":null}`,
+		"GET /health":                      `200 {"status":"ok","rag_ready":true,"well_connected":false,"error":null}`,
 	} {
 		method, path, _ := strings.Cut(target, " ")
 		w := httptest.NewRecorder()
