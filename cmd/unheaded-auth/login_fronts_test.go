@@ -386,6 +386,59 @@ func TestLoginFronts_ShippedConfigurationRunsOnlyCountedFronts(t *testing.T) {
 	}
 }
 
+// issuerAudiences reads the -audiences list a shipped file starts the issuer
+// with: the unit's ExecStart argument, or the compose command's list item.
+var issuerAudiences = regexp.MustCompile(`(?m)^[^#\n]*-audiences(?:",\s*"|[ =])([a-z0-9,-]+)`)
+
+// A login asks the issuer for its front's own name as the audience, and an
+// issuer started without that name answers 400: a login that fails for
+// everyone and says nothing of why. The host unit and the compose service
+// each offer every front in the tree, and the same list, so a front works
+// whichever of the two runs.
+func TestLoginFronts_BothShippedIssuersOfferEveryFront(t *testing.T) {
+	want := map[string]bool{defaultAudience: true}
+	for _, f := range goFronts(t) {
+		want[f.Name] = true
+	}
+	for _, f := range foreignFronts {
+		raw, err := fs.ReadFile(repo, f.source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := regexp.MustCompile(`(?m)^AUDIENCE = '([a-z0-9-]+)'$`).FindSubmatch(raw)
+		if m == nil {
+			t.Fatalf("%s: no AUDIENCE line: which audience does its login ask for?", f.source)
+		}
+		want[string(m[1])] = true
+	}
+	offered := map[string][]string{}
+	for _, file := range []string{"deploy/systemd/unheaded-auth.service", "docker-compose.yml"} {
+		raw, err := fs.ReadFile(repo, file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all := issuerAudiences.FindAllSubmatch(raw, -1)
+		if len(all) != 1 {
+			t.Fatalf("%s: %d -audiences lists, want the issuer's one", file, len(all))
+		}
+		got := strings.Split(string(all[0][1]), ",")
+		// The first is the default, for a login that names none.
+		if got[0] != defaultAudience {
+			t.Errorf("%s: the first audience is %q, want %q", file, got[0], defaultAudience)
+		}
+		for _, name := range sortedKeys(want) {
+			if !slices.Contains(got, name) {
+				t.Errorf("%s: -audiences lacks %s: a login there is refused with 400", file, name)
+			}
+		}
+		sort.Strings(got)
+		offered[file] = got
+	}
+	if unit, compose := offered["deploy/systemd/unheaded-auth.service"], offered["docker-compose.yml"]; !slices.Equal(unit, compose) {
+		t.Errorf("the unit offers %v and compose %v: keep them one list", unit, compose)
+	}
+}
+
 // unitSets reports whether a unit file sets key in an Environment= line, in
 // any of systemd's spellings: Environment=KEY=v, Environment="KEY=v", and
 // either among other assignments on the line.
