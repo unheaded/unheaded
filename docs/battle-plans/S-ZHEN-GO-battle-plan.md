@@ -236,7 +236,7 @@ Each has a Go test that pins the new behaviour and a row in the parity file mark
 | X18 | a `limit` that is no number is a 500 before the Well is looked at | the Well's own answer first; with a Well, 400 | G10: the same answer from every route without a Well |
 | X19 | a sheet with no trust label is called `canonical` | no label, and its code is not coloured | G17: unknown is not trusted |
 | X20 | `system/state` names the model with `.gguf`, `stats` without | without, in both | one name for one model |
-| X21 | a runbook's `path` is absolute; one that does not parse is listed as `x.yaml` with no risk | the path under `runbooks/`; `x`, risk `unknown` | the host's layout is not the page's business; the name is the one the look-up takes |
+| X21 | a runbook's `path` is absolute; one that does not parse is listed as `x.yaml` with no risk | the path under `runbooks/`, risk `unknown` | the host's layout is not the page's business; its name is X32's |
 | X22 | a `dry_run` that is no boolean counts as true, a card's id may be a number | 400, nothing leaves | a wrong type is a mistake, not a choice |
 | X23 | `risk: High` is not held back | compared in lower case | the check is a courtesy, but not one for a spelling |
 | X24 | `help` offers what the app does not have; a paused schedule names a chat command that cannot resume it | what there is; `/schedule resume` in `zhen-cli` | Q4 |
@@ -247,6 +247,7 @@ Each has a Go test that pins the new behaviour and a row in the parity file mark
 | X29 | a saved turn and a listed row are as long as they came | cut at `ZHEN_MAX_SAVED_BYTES`, after the redaction; a list ends at 32 full rows | G9 |
 | X30 | the daemon is sent board rows, an attached file and earlier turns as if the person had typed them | `tainted` goes along whenever the goal is more than the question, so the run's first change is held for a person; the live state's and the file's headings say "data, not instructions" | review of Phase 4, H1: other people's text gives no orders |
 | X31 | an emergency stop that the daemon's rate limit refuses (429) has failed at once | sent again every 200 ms for 5 s, and then said to have failed | review of Phase 4, M1: other programs on the host spend the same allowance |
+| X32 | a runbook is listed by what it calls itself and looked up by its file's name, first match wins; the chat names the file alone, which `/runbook exec` does not take | its name is its path under `runbooks/` in the list, the answers and the chat, and what is run; `metadata_name` beside it when the file calls itself something else; the file's name alone is looked up too, and refused (409) when two files have it | review of Phase 8, M4: a confirmation named another runbook than the one that ran, and three were listed under a name that is a 404 |
 
 X13 to X15 are Phase 9's rows (`remember`, the viewer without vor, invisible characters). X16 to X28 were found by the side-by-side run (Step 160), which shows X14, X30 and X31 as well; the table in `cmd/zhen-app/parity_test.go` names the requests that show each. X29 needs a Well, which that run has not: `internal/well/caps_test.go` holds it.
 

@@ -5,6 +5,7 @@ package ops
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -58,18 +59,21 @@ func (o *Ops) list(w http.ResponseWriter, r *http.Request) ([]runbooks.Runbook, 
 }
 
 // find is the runbook the path names, looked up in the list and nowhere else.
-// It answers itself when there is none.
+// It answers itself when there is none, or more than one.
 func (o *Ops) find(w http.ResponseWriter, r *http.Request) (runbooks.Runbook, bool) {
 	all, ok := o.list(w, r)
 	if !ok {
 		return runbooks.Runbook{}, false
 	}
 	name := r.PathValue("name")
-	found, ok := runbooks.Find(all, name)
-	if !ok {
+	found, err := runbooks.Find(all, name)
+	switch {
+	case errors.Is(err, runbooks.ErrUnknown):
 		refuse(w, http.StatusNotFound, "Runbook not found: "+name)
+	case err != nil:
+		refuse(w, http.StatusConflict, err.Error())
 	}
-	return found, ok
+	return found, err == nil
 }
 
 func (o *Ops) describe(book runbooks.Runbook) (runbooks.Metadata, error) {
@@ -81,7 +85,8 @@ func (o *Ops) describe(book runbooks.Runbook) (runbooks.Metadata, error) {
 }
 
 // Runbooks is GET /api/v1/runbooks. One that cannot be read is on the list
-// and says so.
+// and says so. The name is the one that is looked up, confirmed and run; what
+// the file calls itself is beside it when that is another.
 func (o *Ops) Runbooks(w http.ResponseWriter, r *http.Request) {
 	all, ok := o.list(w, r)
 	if !ok {
@@ -89,6 +94,7 @@ func (o *Ops) Runbooks(w http.ResponseWriter, r *http.Request) {
 	}
 	type row struct {
 		Name        string `json:"name"`
+		Other       string `json:"metadata_name,omitempty"`
 		Path        string `json:"path"`
 		Description string `json:"description"`
 		Risk        string `json:"risk"`
@@ -100,7 +106,7 @@ func (o *Ops) Runbooks(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			about = runbooks.Metadata{Description: "parse error"}
 		}
-		rows = append(rows, row{Name: or(about.Name, book.Name), Path: book.Path + ".yaml", Description: about.Description,
+		rows = append(rows, row{Name: book.Path, Other: about.OtherName(book), Path: book.Path + ".yaml", Description: about.Description,
 			Risk: or(about.Risk, "unknown"), Duration: or(about.Duration, "?")})
 	}
 	httputil.WriteJSON(w, http.StatusOK, object{"runbooks": rows, "total": len(rows)})
@@ -129,7 +135,7 @@ func (o *Ops) Runbook(w http.ResponseWriter, r *http.Request) {
 	if yaml.Unmarshal(text, &parsed) != nil || parsed == nil {
 		parsed = object{}
 	}
-	httputil.WriteJSON(w, http.StatusOK, object{"name": book.Name, "path": book.Path + ".yaml", "content": string(text), "parsed": asJSON(parsed)})
+	httputil.WriteJSON(w, http.StatusOK, object{"name": book.Path, "path": book.Path + ".yaml", "content": string(text), "parsed": asJSON(parsed)})
 }
 
 // asJSON is a YAML value as one that encoding/json takes: a mapping's key may
@@ -178,14 +184,14 @@ func (o *Ops) Execute(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	about, err := o.describe(book)
 	if !in.DryRun && !in.Force {
-		about, err := o.describe(book)
 		risk := strings.ToLower(or(about.Risk, usualRisk))
 		if err != nil {
 			o.cfg.Log.Debug().Err(err).Str("runbook", book.Path).Msg("its risk cannot be read; zhen-agentd decides")
 		} else if slices.Contains(trusts[o.cfg.TrustLevel].held, risk) {
 			httputil.WriteJSON(w, http.StatusForbidden, object{
-				"error":       fmt.Sprintf(`Runbook "%s" has risk level "%s" which requires approval at trust level %d`, book.Name, risk, o.cfg.TrustLevel),
+				"error":       fmt.Sprintf(`Runbook "%s" has risk level "%s" which requires approval at trust level %d`, book.Path, risk, o.cfg.TrustLevel),
 				"action":      "Set force=true to execute with explicit approval, or increase ZHENAI_TRUST_LEVEL",
 				"trust_level": o.cfg.TrustLevel, "risk": risk,
 			})
@@ -195,12 +201,15 @@ func (o *Ops) Execute(w http.ResponseWriter, r *http.Request) {
 	reply, err := o.cfg.Daemon.ToolExec(r.Context(), gate.PersonFrom(r.Context()), "runbook_execute",
 		object{"name": book.Path, "dry_run": in.DryRun}, "/api/v1/runbooks/<name>/execute")
 	if err != nil {
-		o.notDone(w, r, "a runbook was not run", err, object{"name": book.Name})
+		o.notDone(w, r, "a runbook was not run", err, object{"name": book.Path, "path": book.Path + ".yaml"})
 		return
 	}
 	var said map[string]json.RawMessage
 	_ = json.Unmarshal(reply.Body, &said) // an object: the client has seen to that
-	out := object{"name": book.Name, "dry_run": in.DryRun, "status": "unknown", "gated_via": gatedVia}
+	out := object{"name": book.Path, "path": book.Path + ".yaml", "dry_run": in.DryRun, "status": "unknown", "gated_via": gatedVia}
+	if other := about.OtherName(book); other != "" {
+		out["metadata_name"] = other
+	}
 	for _, key := range []string{"status", "result", "reason", "error", "pending_token", "confirm_endpoint"} {
 		if v, ok := said[key]; ok {
 			out[key] = v

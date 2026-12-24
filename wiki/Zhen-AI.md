@@ -148,6 +148,8 @@ Every setting is read from the environment once, at start; a bad one stops the p
 
 Retired: `ZHEN_BIND_ADDR` (no TCP port, ADR-138), `ZHEN_PROXY_VIA_AGENTD` (no way to the model but the gate), `ZHEN_AGENTD_API_KEY` and `ZHEN_AGENTD_NO_AUTH` (the app has no key; a call carries the person's token). Set, each stops the program.
 
+**Runbooks.** A runbook has one name, its path under `runbooks/` without `.yaml` (`wotan/cluster-setup`): in the list, on the confirmation and in the run, as zhen-agentd, the schedule and `/runbook exec` have it. `metadata_name` stands beside it when the file calls itself something else, and is never looked up. A route also takes the file's name alone (`cluster-setup`), and answers 409 when two files have it.
+
 **Stopping.** zhen-agentd does its work inside the call, so a call that is cut stops halfway. At SIGTERM the app waits `ZHEN_STOP_GRACE` for the calls that run, names them in the log, and names those it then cuts: kind, person, age. A live runbook may take 620 s and neither the grace nor the unit waits for that.
 
 **Probes.** On the front's loopback listener, not through TLS:

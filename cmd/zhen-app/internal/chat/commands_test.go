@@ -5,6 +5,8 @@ package chat
 
 import (
 	"net/http"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -54,11 +56,23 @@ func TestHelpOffersOnlyWhatTheWebUIDoes(t *testing.T) {
 
 func TestTheRunbooksAreListed(t *testing.T) {
 	b := newBench(t)
-	want := "**3 runbooks available:**\n\n\n**observe/** (2)\n  - disk\n  - health-sweep\n\n**wotan/** (1)\n  - reload\n\nTo run one: `zhen-cli`, `/runbook exec <name>`"
+	want := "**3 runbooks available:**\n\n\n**observe/** (2)\n  - observe/disk\n  - observe/health-sweep\n\n**wotan/** (1)\n  - wotan/reload\n\nTo run one: `zhen-cli`, `/runbook exec <name>`"
 	for _, q := range []string{"list runbooks", "show runbooks", "Runbooks"} {
 		if got := b.command(q); got != want {
 			t.Errorf("%q: %q", q, got)
 		}
+	}
+	// What a file calls itself stands beside its path, on the same line.
+	for path, text := range map[string]string{"observe/disk.yaml": "metadata: {name: \"full\\n  - forged\"}", "wotan/reload.yaml": "metadata: {name: reload}", "observe/health-sweep.yaml": "metadata: [", "wotan/twin.yaml": "", "observe/twin.yaml": ""} {
+		if err := os.WriteFile(filepath.Join(b.cfg.RunbooksDir, path), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := b.command("runbooks"); !strings.Contains(got, "\n  - observe/disk (calls itself full - forged)\n  - observe/health-sweep\n  - observe/twin\n") || !strings.Contains(got, "\n  - wotan/reload\n") {
+		t.Errorf("names: %q", got)
+	}
+	if got := b.command("run twin"); !strings.Contains(got, "observe/twin, wotan/twin") || strings.Contains(got, "exec twin") {
+		t.Errorf("a name two files have: %q", got)
 	}
 	if got := newBench(t, func(c *Config) { c.RunbooksDir = "" }).command("runbooks"); !strings.Contains(got, "ZHEN_PROJECT_ROOT") {
 		t.Errorf("no root: %q", got)
@@ -72,15 +86,15 @@ func TestTheRunbooksAreListed(t *testing.T) {
 // raft/tests/test_zhen_app_gate.py: chat runs nothing.
 func TestARunbookDoesNotRunFromChat(t *testing.T) {
 	b := newBench(t)
-	for _, q := range []string{"run health-sweep", "execute health-sweep", "run --dry health-sweep", "Run --dry-run Health-Sweep"} {
-		if got := b.command(q); got != "Runbooks do not run from chat. Use `zhen-cli`: `/runbook exec health-sweep`, then `/confirm <token>`." {
+	for _, q := range []string{"run health-sweep", "execute health-sweep", "run --dry health-sweep", "Run --dry-run Health-Sweep", "run observe/health-sweep"} {
+		if got := b.command(q); got != "Runbooks do not run from chat. Use `zhen-cli`: `/runbook exec observe/health-sweep`, then `/confirm <token>`." {
 			t.Errorf("%q: %q", q, got)
 		}
 	}
 	if got := b.daemon.paths(); got != nil {
 		t.Errorf("the daemon was called: %q", got)
 	}
-	for _, q := range []string{"run ../outside", "run ../../outside", "run *", "execute **/*", "run the tests please", "run observe/health-sweep", "running health-sweep"} {
+	for _, q := range []string{"run ../outside", "run ../../outside", "run *", "execute **/*", "run the tests please", "run a/health-sweep", "running health-sweep"} {
 		if _, got := b.ask(q); got["from_command"] != nil {
 			t.Errorf("%q is a command: %v", q, got["answer"])
 		}
