@@ -20,6 +20,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rs/zerolog"
+
 	"unheaded/cmd/zhen-app/internal/web"
 	"unheaded/pkg/httputil"
 )
@@ -98,6 +100,9 @@ func Table() []Route {
 	}
 }
 
+// usualBody is the most a request may send when Config does not say.
+const usualBody = 1 << 20
+
 // Config is what the gate is built from.
 type Config struct {
 	// AllowedHosts are the names and addresses browsers use past loopback.
@@ -109,9 +114,16 @@ type Config struct {
 	// Handlers are the routes that are built, by Route.String. A route with
 	// none answers 501.
 	Handlers map[string]http.Handler
+	// MaxBodyBytes is the most bytes a request's body may have, on every
+	// route. A handler may take less. 0: 1 MiB.
+	MaxBodyBytes int
+	// Log has a line for each request (logs).
+	Log zerolog.Logger
 }
 
 type gate struct {
+	maxBody  int64
+	logs     logs
 	hosts    map[string]bool
 	identify func(*http.Request) (Person, bool)
 	// mux has one pattern a path and no method: it finds the endpoint, and
@@ -122,7 +134,8 @@ type gate struct {
 // endpoint is one path and what it does for each method.
 type endpoint struct {
 	gate    *gate
-	open    bool // every route on it is
+	path    string // as a route is written
+	open    bool   // every route on it is
 	routes  map[string]Route
 	handler map[string]http.Handler
 }
@@ -137,6 +150,11 @@ func New(cfg Config) (http.Handler, error) {
 		hosts:    map[string]bool{"localhost": true, "127.0.0.1": true, "::1": true},
 		identify: cfg.Identify,
 		mux:      http.NewServeMux(),
+		maxBody:  int64(cfg.MaxBodyBytes),
+		logs:     newLogs(cfg.Log),
+	}
+	if g.maxBody < 1 {
+		g.maxBody = usualBody
 	}
 	for _, h := range cfg.AllowedHosts {
 		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
@@ -150,7 +168,7 @@ func New(cfg Config) (http.Handler, error) {
 	for _, r := range Table() {
 		e := endpoints[r.Path]
 		if e == nil {
-			e = &endpoint{gate: g, open: true, routes: map[string]Route{}, handler: map[string]http.Handler{}}
+			e = &endpoint{gate: g, path: Route{Path: r.Path}.String()[1:], open: true, routes: map[string]Route{}, handler: map[string]http.Handler{}}
 			endpoints[r.Path] = e
 			pattern := r.Path
 			if pattern == "/" {
@@ -184,6 +202,15 @@ func New(cfg Config) (http.Handler, error) {
 }
 
 func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// On net/http's own writer, which it tells to close the connection. A
+	// request without a body keeps none.
+	if r.Body != nil && r.Body != http.NoBody {
+		r.Body = http.MaxBytesReader(w, r.Body, g.maxBody)
+	}
+	g.logs.follow(w, r, g.judge)
+}
+
+func (g *gate) judge(w http.ResponseWriter, r *http.Request) {
 	// A browser on a name that was made to resolve here is not this origin.
 	if !g.hostAllowed(r.Host) {
 		refuse(w, http.StatusForbidden, "Host not allowed: set ZHEN_ALLOWED_HOSTS to serve this name")
@@ -221,11 +248,16 @@ func (e *endpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		method = http.MethodGet
 	}
 	route, ok := e.routes[method]
+	line := entryOf(r)
+	line.open = e.open || ok && route.Open
+	if line.route = e.path; ok {
+		line.route = route.String()
+	}
 	if !readOnly(r.Method) && !fromThisPage(r) && !(route.Scripted && noBrowser(r)) {
 		refuse(w, http.StatusForbidden, csrfRefusal)
 		return
 	}
-	if open := e.open || ok && route.Open; !open {
+	if !line.open {
 		var who Person
 		known := false
 		if e.gate.identify != nil {
@@ -235,6 +267,7 @@ func (e *endpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			httputil.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "login_required", "login": "/auth/login"})
 			return
 		}
+		line.subject = who.Subject()
 		if !readOnly(r.Method) && !route.ReadPost && !who.CanWrite() {
 			httputil.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden", "detail": "this needs an operator or admin login"})
 			return
@@ -244,6 +277,10 @@ func (e *endpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		w.Header().Set("Allow", e.allow())
 		refuse(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		return
+	}
+	if r.ContentLength > e.gate.maxBody {
+		refuse(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("the request is over %d bytes (ZHEN_MAX_BODY_BYTES)", e.gate.maxBody))
 		return
 	}
 	e.handler[method].ServeHTTP(w, r)

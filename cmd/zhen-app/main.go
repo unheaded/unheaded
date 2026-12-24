@@ -144,7 +144,7 @@ func newRoutes(cfg config, db *well.Store, daemon *agentd.Client, who func(*http
 	if err != nil {
 		return nil, err
 	}
-	sheets, err := newSource(cfg)
+	sheets, err := newSource(cfg, log)
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +167,7 @@ func newRoutes(cfg config, db *well.Store, daemon *agentd.Client, who func(*http
 		"GET /api/v1/audit/recent":         http.HandlerFunc(db.RecentActions),
 		"GET /api/v1/runbooks/recent":      http.HandlerFunc(db.RecentRuns),
 		"GET /api/v1/kanban/summary":       http.HandlerFunc(db.BoardSummary),
-		"POST /api/v1/remember":            db.Remember(cfg.MaxBodyBytes, cfg.MaxSavedBytes),
+		"POST /api/v1/remember":            db.Remember(cfg.MaxBodyBytes),
 		"POST /api/v1/forget":              db.Forget(cfg.MaxBodyBytes),
 
 		"GET /api/v1/highlight.css": highlight.Stylesheet(),
@@ -175,7 +175,7 @@ func newRoutes(cfg config, db *well.Store, daemon *agentd.Client, who func(*http
 
 		"GET /api/v1/source": large.Hold(sheets),
 	})
-	return gate.New(gate.Config{AllowedHosts: cfg.AllowedHosts, Identify: who, Handlers: handlers})
+	return gate.New(gate.Config{AllowedHosts: cfg.AllowedHosts, Identify: who, Handlers: handlers, MaxBodyBytes: cfg.MaxBodyBytes, Log: log})
 }
 
 // newProbes asks who is up, and what model is loaded: the services that the
