@@ -11,6 +11,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"unheaded/pkg/crypto/mlsig/mlsigtest"
@@ -22,7 +23,7 @@ import (
 // seed, not the public key, so nothing the daemon holds can make one.
 func TestSealRunbooks_TheGateAcceptsWhatItWrites(t *testing.T) {
 	root := t.TempDir()
-	body := []byte("metadata:\n  name: x\nsteps: []\n")
+	body := []byte("metadata:\n  name: x\n  status: approved\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\nsteps: []\n")
 	sum := sha256.Sum256(body)
 	for p, b := range map[string][]byte{
 		"runbooks/x.yaml":          body,
@@ -61,8 +62,12 @@ func TestSealRunbooks_TheGateAcceptsWhatItWrites(t *testing.T) {
 	if rc := run([]string{"seal-runbooks", "-key", seedPath, "-project-root", root}, nil, &out, &errOut); rc != 0 {
 		t.Fatalf("rc %d: %s", rc, errOut.String())
 	}
-	if _, err := c.RunbookExecute(context.Background(), "x", false); errors.Is(err, champion.ErrRunbookManifestUnsealed) {
+	res, err := c.RunbookExecute(context.Background(), "x", false)
+	if err != nil {
 		t.Fatalf("after sealing: %v", err)
+	}
+	if res.ExitCode != 0 || !strings.Contains(res.Output, "ran") {
+		t.Fatalf("after sealing: exit %d, output %q; want the runner's", res.ExitCode, res.Output)
 	}
 	if rc := run([]string{"seal-runbooks", "-key", pubPath, "-project-root", root}, nil, &out, &errOut); rc == 0 {
 		t.Fatal("the public key sealed something")
