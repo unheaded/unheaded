@@ -26,7 +26,7 @@ DEB_SERVICES=(
 	timeguru
 	unheaded-auth heimdall-daemon sword chaos-controller anomaly kev-poller
 	trace-collector-go unheaded-baseline huginn zhen-agentd well-retention
-	syslog-relay zhen-ui-front wiki-server unheaded-aide tyrin osv-poller
+	syslog-relay zhen-ui-front zhen-app wiki-server unheaded-aide tyrin osv-poller
 	unheaded-crypto-facts crypto-inventory
 )
 
@@ -116,7 +116,9 @@ deb_objects() {
 # wotanClient.InitServiceIdentity). Empty: the binary holds no service key
 # (huginn reports to Prometheus only; well-retention logs in to the Well
 # with a password; syslog-relay authenticates to nothing; zhen-ui-front holds
-# a TLS certificate and no service key, the app behind it does the login;
+# a TLS certificate, and a service key only on a host that turns its login on,
+# which makes one by hand; zhen-app calls zhen-agentd with the token the front
+# hands it for each person;
 # wiki-server verifies tokens and sessions and mints none; unheaded-aide
 # runs aide and talks to no service; osv-poller reaches OSV's public bucket
 # and no Kingdom service; unheaded-crypto-facts writes a file;
@@ -125,7 +127,7 @@ deb_identity_for() {
 	case "$1" in
 	heimdall-daemon) echo heimdall ;;
 	trace-collector-go) echo trace-collector ;;
-	huginn | well-retention | syslog-relay | zhen-ui-front | wiki-server | unheaded-aide | osv-poller | unheaded-crypto-facts | crypto-inventory) ;;
+	huginn | well-retention | syslog-relay | zhen-ui-front | zhen-app | wiki-server | unheaded-aide | osv-poller | unheaded-crypto-facts | crypto-inventory) ;;
 	*) echo "$1" ;;
 	esac
 }
@@ -181,6 +183,22 @@ deb_depends() {
 	echo "$d"
 }
 
+# deb_recommends BINARY: the Recommends: line's value, or nothing. akira's
+# cert-expiry check runs a runbook; zhen-app lists them.
+deb_recommends() {
+	case "$1" in
+	akira | zhen-app) echo unheaded-configs ;;
+	esac
+}
+
+# deb_unit_paths: a repo unit on stdin, with the paths a package installs to.
+# zhen-app's project root is where unheaded-configs puts runbooks/.
+deb_unit_paths() {
+	sed -e 's|/usr/local/bin/|/opt/unheaded/bin/|g' \
+		-e 's|^Environment=ZHEN_PROJECT_ROOT=/usr/local/share/unheaded/zhen$|Environment=ZHEN_PROJECT_ROOT=/opt/unheaded|' \
+		-e 's|/usr/local/share/unheaded/|/opt/unheaded/share/|g'
+}
+
 # deb_control REPO_ROOT: debian/control, one stanza per package (the dh tree;
 # debian/rules builds through scripts/build-all-debs.sh).
 deb_control() {
@@ -216,7 +234,7 @@ EOF
 		echo "Package: $(deb_pkg_name "$svc")"
 		echo "Architecture: amd64"
 		echo "Depends: ${d//\$\{VERSION\}/\$\{binary:Version\}}"
-		[ "$svc" != akira ] || echo "Recommends: unheaded-configs"
+		[ -z "$(deb_recommends "$svc")" ] || echo "Recommends: $(deb_recommends "$svc")"
 		former="$(deb_former_pkgs "$svc")"
 		if [ -n "$former" ]; then
 			echo "Conflicts: $former"

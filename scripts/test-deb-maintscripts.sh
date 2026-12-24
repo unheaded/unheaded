@@ -304,6 +304,26 @@ expect "zhen-ui-front's postinst requires its cert and key, and no CA" \
 	"/etc/unheaded/tls/zhen-ui-front/zhen-ui-front.pem /etc/unheaded/tls/zhen-ui-front/zhen-ui-front-key.pem "
 expect "the front's unit holds no capability and names no CA or profile" \
 	"$(grep -cE '^(AmbientCapabilities=|CapabilityBoundingSet=.+|Environment=UNHEADED_TLS_(PROFILE|CA_CERT|MTLS_ENABLED)=)' "$REPO_ROOT/deploy/systemd/unheaded-zhen-ui-front.service" || true)" "0"
+# The app behind the front (S-ZHEN-GO): a socket, the front's word for who is
+# logged in, and an environment file only root writes.
+ZA="$REPO_ROOT/deploy/systemd/$(deb_unit_for zhen-app)"
+expect "zhen-app ships its own unit" "$(deb_unit_for zhen-app)" "unheaded-zhen-app.service"
+expect "zhen-app holds no service key" "$(deb_identity_for zhen-app)" ""
+expect "zhen-app's postinst requires the CA, and no cert or key" "$(deb_tls_files "$ZA")" "/etc/unheaded/tls/ca.pem"
+expect "the app's unit holds no capability and may bind no port" \
+	"$(grep -cE '^(AmbientCapabilities=.+|CapabilityBoundingSet=.+|SocketBindAllow=)' "$ZA" || true)" "0"
+expect "the app's environment file is required" "$(sed -n 's/^EnvironmentFile=//p' "$ZA")" "/etc/unheaded/zhen-app.env"
+expect "the package does not ship it" "$(deb_conffile_paths zhen-app)$(deb_data_files zhen-app)" ""
+expect "zhen-app's package reads the runbooks where unheaded-configs puts them" \
+	"$(deb_unit_paths <"$ZA" | grep -E '^(ExecStart|Environment=ZHEN_PROJECT_ROOT)=' | sort | tr '\n' ' ') $(deb_recommends zhen-app)" \
+	"Environment=ZHEN_PROJECT_ROOT=/opt/unheaded ExecStart=/opt/unheaded/bin/zhen-app --socket /run/unheaded-zhen-ui/app.sock  unheaded-configs"
+expect "no packaged unit names a path under /usr/local" \
+	"$(for svc in "${DEB_SERVICES[@]}"; do for u in $(deb_unit_for "$svc") $(deb_extra_units "$svc"); do deb_unit_paths <"$REPO_ROOT/deploy/systemd/$u" | grep -v '^#' | grep -oE '/usr/local/(bin|share/unheaded)[^ ]*' || true; done; done)" ""
+gen postinst-zhen-app deb_postinst --pkg unheaded-zhen-app --unit "$(deb_unit_for zhen-app)"
+expect "zhen-app postinst: account, reload, try-restart; no key, nothing enabled or started" "$(run postinst-zhen-app configure 1.0.0)" \
+	"systemd-sysusers /usr/lib/sysusers.d/unheaded-zhen-app.conf
+systemctl daemon-reload
+systemctl try-restart unheaded-zhen-app.service"
 expect "the release workflow packages through build-all-debs.sh (one copy)" \
 	"$(grep -c '^ *\./scripts/build-all-debs\.sh ' "$REPO_ROOT/.github/workflows/release.yml")" "1"
 expect "the release workflow writes no maintainer scripts of its own" \

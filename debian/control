@@ -138,6 +138,13 @@ Depends: libc6
 Description: Unheaded Zhen UI front: hybrid-only TLS 1.3 to the app's socket
  Binary zhen-ui-front, unit unheaded-zhen-ui-front.service.
 
+Package: unheaded-zhen-app
+Architecture: amd64
+Depends: libc6
+Recommends: unheaded-configs
+Description: Unheaded Zhen web UI app (Unix socket; the TLS front is zhen-ui-front)
+ Binary zhen-app, unit unheaded-zhen-app.service.
+
 Package: unheaded-wiki-server
 Architecture: amd64
 Depends: libc6

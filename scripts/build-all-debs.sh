@@ -172,7 +172,7 @@ for svc in "${DEB_SERVICES[@]}"; do
     EXTRA=()
     read -r -a EXTRA <<<"$(deb_extra_units "$svc")"
     for u in "$UNIT" "${EXTRA[@]}"; do
-        sed 's|/usr/local/bin/|/opt/unheaded/bin/|g; s|/usr/local/share/unheaded/|/opt/unheaded/share/|g' "$PROJECT_ROOT/deploy/systemd/$u" >"$P/etc/systemd/system/$u"
+        deb_unit_paths <"$PROJECT_ROOT/deploy/systemd/$u" >"$P/etc/systemd/system/$u"
     done
 
     # The service's own nologin account (one line of deploy/sysusers.d/unheaded.conf).
@@ -186,7 +186,8 @@ for svc in "${DEB_SERVICES[@]}"; do
     [[ -s "$P/usr/lib/sysusers.d/${PKG_NAME}.conf" ]] || { echo "  FAIL: $svc: User=$SVC_USER not in deploy/sysusers.d/unheaded.conf" >&2; exit 1; }
 
     EXTRA_FIELDS=""
-    [[ "$svc" != akira ]] || EXTRA_FIELDS="Recommends: unheaded-configs"
+    RECOMMENDS="$(deb_recommends "$svc")"
+    [[ -z "$RECOMMENDS" ]] || EXTRA_FIELDS="Recommends: $RECOMMENDS"
     FORMER_PKG="$(deb_former_pkgs "$svc")"
     if [[ -n "$FORMER_PKG" ]]; then
         EXTRA_FIELDS="${EXTRA_FIELDS:+$EXTRA_FIELDS

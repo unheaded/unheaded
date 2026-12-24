@@ -228,6 +228,9 @@ Each has a Go test that pins the new behaviour and a row in the parity file mark
 | X10 | `/api/v1/query` with `ZHEN_PROXY_VIA_AGENTD=0` talks to the model directly | the key is refused at start with a line that says it is retired | D3 |
 | X11 | no `/ready`, no `/metrics` | both, on the socket (D11) | D11 |
 | X12 | the text sent to the daemon is overwritten, not built up: with live state present (always, when the model answers `/v1/models`) an attached file is lost, and from the second turn on the prior turns replace both | live state, the attached file, the prior turns and the question, in that order, each under its cap | D9 |
+| X13 | `POST /api/v1/remember` stores question and answer as they came, of any length | redacted as a conversation is, and together at most `ZHEN_MAX_SAVED_BYTES`, else 413 | review of Phase 3 |
+| X14 | the source viewer with vor down, busy, or with an answer over the client's cap | 503, 503 with `Retry-After`, 502, each with its own sentence | review of Phases 6 and 7 |
+| X15 | invisible characters in a sheet are shown as nothing | counted in a note above the sheet | review of Phases 6 and 7 |
 
 ## What Python is left afterwards, and what happens to its gates
 
@@ -915,16 +918,20 @@ systemd-run --user --scope --quiet -p MemoryHigh=6G -p MemoryMax=7G -p MemorySwa
 |---|---|---|
 | `--socket`, `ZHEN_UI_SOCKET` | `/run/unheaded-zhen-ui/app.sock` | the one listener |
 | `ZHEN_ALLOWED_HOSTS` | empty (loopback names only) | Host names served |
-| `AUTH_ISSUER_URL`, `AUTH_BFF_USER_LOGIN_FAILURES` (3), `AUTH_BFF_CLIENT_LOGIN_FAILURES` (5), `AUTH_BFF_DEV_PLAINTEXT`, `AUTH_SESSION_*` | as `pkg/bff` and `contract.md` | login |
-| `UNHEADED_TLS_ENABLED`, `UNHEADED_TLS_CA_CERT` | unset | the CA for the issuer and the daemon |
+| `AUTH_*` | not read | the front logs people in (`contract.md`, outcome F); set, they do not stop the app |
+| `UNHEADED_TLS_ENABLED`, `UNHEADED_TLS_CA_CERT` | unset | the CA for a service given as `https://` |
 | `VOR_URL`, `ZHEN_INFERENCE_URL`, `ZHEN_AGENTD_URL` | loopback 20110, 8081, 20111 | http or https only |
-| `ZHEN_DB_HOST`, `ZHEN_DB_PORT`, `ZHEN_DB_USER`, `ZHEN_DB_PASSWORD`, `ZHEN_DB_NAME`, `ZHEN_BOARD_DB_NAME`, `ZHEN_DB_SSLMODE`, `ZHEN_DB_SSLROOTCERT` | as the env example | the Well; no password means read-only |
+| `ZHEN_DB_HOST`, `ZHEN_DB_PORT`, `ZHEN_DB_USER`, `ZHEN_DB_PASSWORD`, `ZHEN_DB_NAME`, `ZHEN_BOARD_DB_NAME`, `ZHEN_DB_SSLMODE`, `ZHEN_DB_SSLROOTCERT` | as the env example | the Well; no password means read-only. The TLS mode's default is `verify-full` (new), and a password with no CA file then stops the program |
+| `ZHEN_DB_TIMEOUT` (new) | 5s | a statement's longest, and a dial's |
 | `ZHEN_PROJECT_ROOT` | unset: no runbook routes | where `runbooks/` is |
 | `ZHEN_MODEL`, `ZHEN_LOCAL_MAX_TOKENS`, `ZHENAI_TRUST_LEVEL` (2) | as today | labels and the courtesy check |
 | `ZHEN_HEALTH_TARGETS` (new) | kanban, wiki, dashboard, wotan from `pkg/ports` | `name=url` pairs probed by the status views |
 | `ZHEN_SERVED_BY` (new) | `local llama-server` | the identity block's "served by" text |
 | `ZHEN_VOR_TIMEOUT` (60s), `ZHEN_SOURCE_TIMEOUT` (5s), `ZHEN_ASK_TIMEOUT` (300s), `ZHEN_RUNBOOK_TIMEOUT` (620s), `ZHEN_MODEL_SWITCH_TIMEOUT` (420s), `ZHEN_KANBAN_TIMEOUT` (60s), `ZHEN_SCHEDULER_TIMEOUT` (30s), `ZHEN_PROBE_TIMEOUT` (2s) (new as settings) | Python's literals | outbound limits |
-| `ZHEN_MAX_BODY_BYTES` (1 MiB), `ZHEN_MAX_QUESTION_BYTES` (8 KiB), `ZHEN_MAX_FILE_BYTES` (24 KiB), `ZHEN_MAX_ASK_BYTES` (60 KiB), `ZHEN_MAX_SAVED_BYTES` (32 KiB) (new) | as written | G9 |
+| `ZHEN_MAX_BODY_BYTES` (1 MiB), `ZHEN_MAX_QUESTION_BYTES` (8 KiB), `ZHEN_MAX_FILE_BYTES` (24 KiB), `ZHEN_MAX_TURN_BYTES` (4 KiB, of each earlier turn), `ZHEN_MAX_ASK_BYTES` (60 KiB, at most 64), `ZHEN_MAX_SAVED_BYTES` (32 KiB, at most 256) (new) | as written | G9 |
+| `ZHEN_MAX_CALLS` (16), `ZHEN_MAX_CALLS_PER_PERSON` (4) (new) | as written | calls into zhen-agentd at once |
+| `ZHEN_MAX_LARGE_ANSWERS` (new) | 2 | rendered sheets and coloured bodies in memory at once; the unit's ceilings go with it |
+| `ZHEN_STOP_GRACE` (new) | 18s | how long a stop waits for what runs; under the unit's `TimeoutStopSec` |
 | `ZHEN_BIND_ADDR`, `ZHEN_PROXY_VIA_AGENTD`, `ZHEN_AGENTD_API_KEY`, `ZHEN_AGENTD_NO_AUTH` | none | retired: set, the program stops and says so |
 
 **Lessons this plan carries.** `docker` needs no sudo on west, so a test that dials `localhost:5432` or a script that runs `docker exec unheaded-postgres` reaches the live Well: read first, run with `env -i`. Per-package tests are not the suite: the repository-wide policy tests, `check-nosec-ratchet` and `gen-man` run at Step 193. A binary under a unit is built with `CGO_ENABLED=0` and tried under the unit's own restrictions before the switch. A reviewer creates its file first. `date -u` before a time goes into a record. West runs on UTC.
@@ -974,7 +981,7 @@ Each is a test that exists by Phase 8 and a mutant that turns it red (`$S/gates.
 | G5 | Chat only through zhen-agentd; the gate down is a 503; the binary holds no code that asks the model for a completion | Steps 96, 158 | 4, 8 |
 | G6 | Memory is display only: a stored memory never enters what the daemon receives and dispatches nothing | Step 99 | 4 |
 | G7 | A `{"tool_call": ...}` object in an earlier turn is stripped at any depth before the turn is replayed | Steps 86, 96 | 4 |
-| G8 | Every row to `zhen_conversations` goes through `pkg/zhencapture`'s one pattern file, its JSON too; a redactor failure saves nothing; every pattern in the file has a test case | Steps 66, 72 | 3 |
+| G8 | Every row to `zhen_conversations` and `zhen_memories` goes through `pkg/zhencapture`'s one pattern file, its JSON too; a redactor failure saves nothing; every pattern in the file has a test case | Steps 66, 72 | 3 |
 | G9 | Size caps on what comes in, what goes to the daemon, what is saved and what is read back, each a setting | Step 153 | 8 |
 | G10 | No database means read-only: chat answers, nothing is saved, no route is a 500 | Steps 72, 157 | 3, 8 |
 | G11 | Pages: the page policy and the closed policy; `nosniff`; no inline code; no other host; constant pages | Step 34 | 1 |

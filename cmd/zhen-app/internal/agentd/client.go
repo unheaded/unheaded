@@ -16,6 +16,7 @@ import (
 	"io"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -98,6 +99,8 @@ type Client struct {
 	// all of that hangs: the emergency stop, and the reads.
 	work, control *room
 
+	unavailable atomic.Uint64 // questions that could not be gated
+
 	mu   sync.Mutex
 	down bool // the last question could not be gated, and the log says so
 }
@@ -122,6 +125,10 @@ func New(cfg Config) (*Client, error) {
 // Running names the calls that are running now, oldest first: what a stopping
 // app cuts.
 func (c *Client) Running() []string { return append(c.work.list(), c.control.list()...) }
+
+// Unavailable is how many questions had no answer because the daemon was away,
+// refused or failed (ErrGate), since the start.
+func (c *Client) Unavailable() uint64 { return c.unavailable.Load() }
 
 // Reply is the daemon's own status and body, a refusal included.
 type Reply struct {

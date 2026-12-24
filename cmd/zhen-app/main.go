@@ -284,6 +284,9 @@ func run(ctx context.Context, cfg config, log zerolog.Logger) error {
 	if err != nil {
 		return err
 	}
+	if h, err = withProbes(cfg, db, daemon, h); err != nil {
+		return err
+	}
 	ln, err := listen.Bind(cfg.Socket)
 	if err != nil {
 		return err

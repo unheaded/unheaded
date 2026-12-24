@@ -40,8 +40,8 @@ Since WAVE15 (2026-05) retrieval is `vor` (`vor serve`, :20110), not the old FAI
 | Piece | Where |
 |---|---|
 | Web UI + RAG (Flask) | `raft/zhen_app.py`, on a Unix socket only (`ZHEN_UI_SOCKET`, default `/run/unheaded-zhen-ui/app.sock`). Its two pages (`raft/pages/chat.html` at `/`, `raft/pages/source-view.html` at `/view/source`) are constant files with no inline script, style or handler; scripts and styles are in `raft/static/`. Both are sent with one Content-Security-Policy (`default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`), and every other response with `default-src 'none'`. No page loads anything from another host: fonts are the system's, and no font file is in the repository (bringing the typefaces back means font files with a licence row, which is Stevie's call, and `font-src 'self'` in `_PAGE_CSP`). `raft/tests/test_zhen_page_policy.py` fails on an external font, script or style, on an inline handler, or on a page without the policy |
-| Web UI in Go (S-ZHEN-GO, not in service yet) | `cmd/zhen-app`, on the same socket. `ZHEN_MAX_LARGE_ANSWERS` (default 2, 1 to 64) is how many rendered sheets (`GET /api/v1/source`) and coloured bodies (`POST /api/v1/highlight`) are in memory at once; a request that finds no place within 5 s gets 503 with `Retry-After`. Each can take about 100 MB: raise the unit's `MemoryMax` and `GOMEMLIMIT` with it |
-| Web UI TLS front | `cmd/zhen-ui-front` (port 20103, ADR-138): TLS 1.3 with hybrid ML-KEM key exchange only, no plaintext mode; `/metrics`, `/health`, `/ready` on `127.0.0.1:20112`. A client needs `X25519MLKEM768`: a current browser, curl on OpenSSL 3.5 or later. With `AUTH_ISSUER_URL` in `/etc/unheaded/zhen-ui-front.env` the front also logs people in (`pkg/bff`) and, with `AUTH_SESSION_STORE=well`, keeps the session in the Well: a login then lasts until idle 30 minutes or 12 hours, outlives a restart of the front and of the app, and can be revoked. The front names the person to the app on each request, and zhen-agentd takes the front's token as that person's only with `ZHEN_UI_FRONTS=zhen-ui-front` ([[Service-Auth]], "The Zhen web UI's front"). Without the key the app logs people in, 15 minutes a login |
+| Web UI in Go (S-ZHEN-GO, not in service yet) | `cmd/zhen-app`, on the same socket, with the same two pages and policy: [the web app](#the-web-app-zhen-app). The shipped unit starts it |
+| Web UI TLS front | `cmd/zhen-ui-front` (port 20103, ADR-138): TLS 1.3 with hybrid ML-KEM key exchange only, no plaintext mode; `/metrics`, `/health`, `/ready` on `127.0.0.1:20112`, and there the app's own `/app/metrics` and `/app/ready`, which TLS does not serve. A client needs `X25519MLKEM768`: a current browser, curl on OpenSSL 3.5 or later. With `AUTH_ISSUER_URL` in `/etc/unheaded/zhen-ui-front.env` the front also logs people in (`pkg/bff`) and, with `AUTH_SESSION_STORE=well`, keeps the session in the Well: a login then lasts until idle 30 minutes or 12 hours, outlives a restart of the front and of the app, and can be revoked. The front names the person to the app on each request, and zhen-agentd takes the front's token as that person's only with `ZHEN_UI_FRONTS=zhen-ui-front` ([[Service-Auth]], "The Zhen web UI's front"). Without the key the app logs people in, 15 minutes a login |
 | Champion (gated actions: kanban, files, runbooks, model switch) | `pkg/champion/` (ADR-019) |
 | Agent daemon | `cmd/zhen-agentd` (actions + kanban in The Well as `app_zhen`). The web UI's chat goes through it (`/api/v1/agent/ask`): with the daemon down the UI answers 503 "the gate is required", never falling back to llama-server. The daemon refuses to start without auth (`AUTH_API_KEYS`, or `-no-auth` on loopback only); a logged-in person's calls carry their token from the issuer, so the daemon needs `AUTH_OIDC_ISSUER_URL` and `unheaded-auth -audiences` must list `zhen-agentd` (`raft/start-zhen.sh -gated` sets the first from `AUTH_ISSUER_URL`). Everything but the page, `/health`, the highlighter and `/auth/*` takes a login; writes take an operator or admin role; a held runbook or model switch is redeemed at the UI's `/api/v1/agent/confirm`. The UI holds no key into the daemon. Every login crosses `zhen-ui-front`'s TLS; the app has no TLS or TCP listener of its own and takes from the front only the client address (`X-Unheaded-Client-Addr`, which the front overwrites) and, when the front does the login, who is logged in; no other forwarding header. A run that has read tool output is held for a person before any change outside a `zhen/*` worktree, and a live runbook needs `runbooks/MANIFEST.sha256` sealed by a person (`scripts/runbook-manifest.sh --seal`). Browser POSTs carry a CSRF token; the UI sets no CORS headers |
 | CLI | `cmd/zhen-cli` (ADR-059) |
@@ -87,6 +87,86 @@ shows the server as failed). `scripts/check-zhen-mcp.sh` runs the handshake
 Claude Code performs against a fresh build; CI runs it. The Python server
 (`raft/zhen_mcp_server.py`) was retired 2026-10-27 (S-CHAMPION-HARDENING
 Phase 10).
+
+## The web app (`zhen-app`)
+
+`cmd/zhen-app` is the web UI's app: one static binary with the pages and scripts in it, on one Unix socket, as `unheaded-zhen-app` (`deploy/systemd/unheaded-zhen-app.service`). It binds no TCP port and holds no key. `zhen-ui-front` must do the login: the app believes the front's word for who is logged in, from the front's account and no other ([[Service-Auth]], "The Zhen web UI's front"), and behind a front with no login every route but the page and `/health` answers 401.
+
+Every setting is read from the environment once, at start; a bad one stops the program with one line that names the key. The unit sets some, `/etc/unheaded/zhen-app.env` the rest and wins (`scripts/write-zhen-app-env.sh`, `deploy/systemd/zhen-app.env.example`). `AUTH_*` keys are not read. The Python app reads the same file, so going back to it changes no setting.
+
+| Setting | Default | What |
+|---|---|---|
+| `ZHEN_UI_SOCKET` | `/run/unheaded-zhen-ui/app.sock` | The one listener; `--socket` wins over it. The host makes the directory |
+| `ZHEN_ALLOWED_HOSTS` | empty | Names and addresses browsers use past loopback, comma separated, no port. Any other Host gets 403 |
+| `ZHEN_PROJECT_ROOT` | unset | The directory that holds `runbooks/`. Unset: no runbook routes. Set without one: not ready |
+| `UNHEADED_TLS_ENABLED` | unset | `true`: services reached over `https://` are checked against the next setting |
+| `UNHEADED_TLS_CA_CERT` | unset | The deployment CA's file |
+| **What it calls** | | `http://` or `https://`, no user in the URL. A person's token crosses plain http to this host only |
+| `VOR_URL` | `http://localhost:20110` | Retrieval |
+| `ZHEN_INFERENCE_URL` | `http://localhost:8081` | llama-server: which model is loaded and whether it is up. The app never asks it for an answer |
+| `ZHEN_AGENTD_URL` | `http://localhost:20111` | zhen-agentd: every question and everything a person changes |
+| `ZHEN_HEALTH_TARGETS` | kanban, wiki, dashboard and wotan on this host, over https where `UNHEADED_TLS_ENABLED` is `true` | `name=url` pairs, comma separated, that the status views probe |
+| **The Well** | | |
+| `ZHEN_DB_PASSWORD` | unset | For `app_zhen`. Unset: read-only, questions are answered and nothing is saved |
+| `ZHEN_DB_HOST` | `localhost` | |
+| `ZHEN_DB_PORT` | 5432 | |
+| `ZHEN_DB_USER` | `app_zhen` | |
+| `ZHEN_DB_NAME` | `unheaded_zhen` | Conversations, memories, actions: one connection |
+| `ZHEN_BOARD_DB_NAME` | `unheaded_app` | The board's cards: one connection, read-only |
+| `ZHEN_DB_SSLMODE` | `verify-full` | Or `verify-ca`, or `require`, which connects to whatever server answers |
+| `ZHEN_DB_SSLROOTCERT` | unset | The Well's CA. With a password and either `verify-` mode, the program does not start without it |
+| `ZHEN_DB_TIMEOUT` | 5s | A statement's longest, and a dial's. A server that goes silent costs one caller a second more, and is then away for ten seconds |
+| **Labels** | | |
+| `ZHEN_MODEL` | `qwen2.5-coder-7b-instruct` | The name on an answer; `@agentd` is added |
+| `ZHEN_SERVED_BY` | `local llama-server` | What the model is told it is served by |
+| `ZHEN_LOCAL_MAX_TOKENS` | 2048 | Shown in the statistics |
+| `ZHENAI_TRUST_LEVEL` | 2 | 1 to 3: what the app offers. The Champion decides |
+| **Longest waits** | | |
+| `ZHEN_VOR_TIMEOUT` | 60s | A question's whole retrieval |
+| `ZHEN_SOURCE_TIMEOUT` | 5s | One sheet for the source viewer |
+| `ZHEN_ASK_TIMEOUT` | 300s | An answer |
+| `ZHEN_RUNBOOK_TIMEOUT` | 620s | A runbook, and a held call once it is confirmed |
+| `ZHEN_MODEL_SWITCH_TIMEOUT` | 420s | |
+| `ZHEN_KANBAN_TIMEOUT` | 60s | A new card |
+| `ZHEN_SCHEDULER_TIMEOUT` | 30s | A change to the schedule, the emergency stop too |
+| `ZHEN_PROBE_TIMEOUT` | 2s | Is a service up, which models are there. `/ready` waits 1 s at most |
+| `ZHEN_STOP_GRACE` | 18s | At a stop, for what is still running. Keep it under the unit's `TimeoutStopSec` (20s) |
+| **Sizes** | | Over one is a 413 that names it |
+| `ZHEN_MAX_BODY_BYTES` | 1 MiB | A request |
+| `ZHEN_MAX_QUESTION_BYTES` | 8 KiB | |
+| `ZHEN_MAX_FILE_BYTES` | 24 KiB | The attached file |
+| `ZHEN_MAX_TURN_BYTES` | 4 KiB | Of each earlier turn that goes with a question; the rest is cut |
+| `ZHEN_MAX_ASK_BYTES` | 60 KiB | What zhen-agentd is sent. At most 64 KiB, the daemon's own cap |
+| `ZHEN_MAX_SAVED_BYTES` | 32 KiB | A remembered question and answer together. At most 256 KiB |
+| **How many at once** | | |
+| `ZHEN_MAX_CALLS` | 16 | Calls into zhen-agentd. One more gets 503. The emergency stop and the reads have as many again to themselves |
+| `ZHEN_MAX_CALLS_PER_PERSON` | 4 | Of those, for one person. One more gets 429 |
+| `ZHEN_MAX_LARGE_ANSWERS` | 2 | 1 to 64: rendered sheets (`GET /api/v1/source`) and coloured bodies (`POST /api/v1/highlight`) in memory. One that finds no place within 5 s gets 503 with `Retry-After`. For each more, give the unit's `MemoryMax`, `MemoryHigh` and `GOMEMLIMIT` 100 MB |
+
+Retired: `ZHEN_BIND_ADDR` (no TCP port, ADR-138), `ZHEN_PROXY_VIA_AGENTD` (no way to the model but the gate), `ZHEN_AGENTD_API_KEY` and `ZHEN_AGENTD_NO_AUTH` (the app has no key; a call carries the person's token). Set, each stops the program.
+
+**Stopping.** zhen-agentd does its work inside the call, so a call that is cut stops halfway. At SIGTERM the app waits `ZHEN_STOP_GRACE` for the calls that run, names them in the log, and names those it then cuts: kind, person, age. A live runbook may take 620 s and neither the grace nor the unit waits for that.
+
+**Probes.** On the front's loopback listener, not through TLS:
+
+```bash
+curl -s http://127.0.0.1:20112/app/ready     # {"status":"ready","degraded":["model"]}
+curl -s http://127.0.0.1:20112/app/metrics
+```
+
+`/app/ready` is 200 while the app serves and names what is away in `degraded`: `well`, `zhen-agentd`, `vor`, `model`. It is 503 when `ZHEN_PROJECT_ROOT` holds no `runbooks/`. 502 is the front's: the app did not answer within 2 s. `/health` says whether the app is up and the Well connected, and is the one of the three a browser can reach. The metrics are `unheaded_http_requests_total` and `unheaded_http_request_duration_seconds` with `service="zhen-app"`, and:
+
+| Metric | What |
+|---|---|
+| `unheaded_zhen_app_well_connected` | 1 while Zhen's database answers |
+| `unheaded_zhen_app_gate_unavailable_total` | Questions with no answer because zhen-agentd was away, refused or failed |
+| `unheaded_zhen_app_conversations_saved_total{result}` | Questions and answers by what became of each: `saved`, `refused` (by the redactor or the server), `no_well` |
+
+No Prometheus job scrapes them: 20112 is loopback only.
+
+**Memory.** `MemoryMax=512M`, measured 2026-12-24: 72 MB for questions, sheets and coloured code one after another, 266 MB for 20 of the largest sheets and 20 of the largest coloured bodies at once beside 16 questions.
+
+**Without a unit.** `scripts/zhen-dev.sh` starts the app and the front from `bin/` for development (`make build-zhen`); `--dry-run` prints what it would start.
 
 ## Source shard
 
@@ -261,6 +341,7 @@ Well refused. Events also go to `audit_events` and Wotan `zhen.agent.runs`
 | Script | What |
 |---|---|
 | `scripts/write-zhen-app-env.sh --db-host HOST:PORT` | As root: writes `/etc/unheaded/zhen-app.env` for `unheaded-zhen-app.service`, copying `APP_ZHEN_PASSWORD` from `/etc/unheaded/compose.env` without ever printing it or passing it as an argument |
+| `scripts/zhen-dev.sh [-gated] [--dry-run]` | Starts `bin/zhen-app` and `bin/zhen-ui-front` for development (and `bin/release/zhen-agentd` with `-gated`), one PID file a process; leaves an active unit alone. `raft/start-zhen.sh` does the same for the Python app |
 | `scripts/zhen-lan-proof.sh [--dry-run] BASE_URL` | Proves no Zhen route answers a stranger (D-01): every route in `raft/tests/zhen_routes.golden` off the open list must answer 401 or 403 bare, same-origin without a session, and cross-site |
 | `scripts/zhen-agent-preflight.sh` | `make zhen-agent-up`'s check before launch: `bin/zhen-agent`, vor at `VOR_URL`, llama-server at `LLAMA_URL`, the vor sources directory |
 | `scripts/vor-fuzz.sh` | Quick parser fuzz of vor's `GET /api/search?q=`; every input, status and body head to a CSV |

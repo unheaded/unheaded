@@ -27,6 +27,7 @@ Every binary under `cmd/`, grouped by role. Ports are in [[Port Registry|Port-Re
 | `syslog-relay` | Receives syslog over UDP and TCP and writes each message to the local journal (ADR-124); socket-activated on 514 | [[Systemd-Units]] |
 | `logstore-writer` | Inserts the journal rows Vector posts into the Well's `unheaded_ops.log_events`, capped (S-E1-LIVE Evening 16) | [[Log-Aggregation]] |
 | `zhen-ui-front` | Terminates hybrid-only TLS 1.3 for the Zhen web UI and proxies to its Unix socket (ADR-138) | [[Zhen-AI]] |
+| `zhen-app` | The Zhen web UI's app behind that front: pages and API on one Unix socket, no port, no key (S-ZHEN-GO) | [[Zhen-AI]] |
 
 Timeguru builds from `services/timeguru`: [[Service-Timeguru]]. architect, captain, micromanager and the monad and sophia services were removed in 2026-11 (ADR-147) and archived in `unheaded-role-services`.
 

@@ -8,6 +8,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -159,12 +160,33 @@ func (s *Store) Save(ctx context.Context, turns ...Turn) {
 		t, err := s.redact(t)
 		if err != nil {
 			s.log.Error().Err(err).Msg("a turn was not saved: it could not be redacted")
+			s.refused.Add(1)
 			continue
 		}
 		// Cut after the rules: half a secret would no longer match.
-		_ = s.zhen.exec(ctx, "save a turn", saveWait*s.zhen.timeout, saveSQL, s.session, t.Role, t.Content, t.Sources,
+		err = s.zhen.exec(ctx, "save a turn", saveWait*s.zhen.timeout, saveSQL, s.session, t.Role, t.Content, t.Sources,
 			clip(t.Model, conversationModelRunes), t.TokensIn, t.TokensOut, t.Elapsed.Milliseconds())
+		switch {
+		case err == nil:
+			s.saved.Add(1)
+		case errors.Is(err, errAway):
+			s.noWell.Add(1)
+		default:
+			s.refused.Add(1)
+		}
 	}
+}
+
+// Saves is what became of the turns given to Save since the start.
+type Saves struct {
+	Saved   uint64
+	Refused uint64 // by the redactor, or by the server
+	NoWell  uint64
+}
+
+// Saves counts them.
+func (s *Store) Saves() Saves {
+	return Saves{Saved: s.saved.Load(), Refused: s.refused.Load(), NoWell: s.noWell.Load()}
 }
 
 // Memory is a stored answer shown beside a live one. It is display only: it

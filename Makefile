@@ -112,17 +112,22 @@ build-zhen-mcp: ## Build zhen-mcp (Zhen's MCP server for Claude Code; scripts/zh
 	@mkdir -p $(BINARY_DIR)
 	cd cmd/zhen-mcp && go build $(GO_BUILD_FLAGS) -ldflags "$(GO_LDFLAGS)" -o ../../$(BINARY_DIR)/zhen-mcp
 
-build-zhen-ui-front: ## Build zhen-ui-front (hybrid-only TLS 1.3 front for the Zhen web UI, ADR-138; raft/start-zhen.sh runs it)
+build-zhen-ui-front: ## Build zhen-ui-front (hybrid-only TLS 1.3 front for the Zhen web UI, ADR-138; scripts/zhen-dev.sh and raft/start-zhen.sh run it)
 	@echo "Building zhen-ui-front..."
 	@mkdir -p $(BINARY_DIR)
 	cd cmd/zhen-ui-front && go build $(GO_BUILD_FLAGS) -ldflags "$(GO_LDFLAGS)" -o ../../$(BINARY_DIR)/zhen-ui-front
+
+build-zhen-app: ## Build zhen-app (the Zhen web UI's app, behind zhen-ui-front; scripts/zhen-dev.sh runs it)
+	@echo "Building zhen-app..."
+	@mkdir -p $(BINARY_DIR)
+	cd cmd/zhen-app && go build $(GO_BUILD_FLAGS) -ldflags "$(GO_LDFLAGS)" -o ../../$(BINARY_DIR)/zhen-app
 
 build-zhen-codeindex: ## Build zhen-codeindex (Zhen's source shard, refreshed by scripts/git-hooks/post-commit)
 	@echo "Building zhen-codeindex..."
 	@mkdir -p $(BINARY_DIR)
 	cd cmd/zhen-codeindex && go build $(GO_BUILD_FLAGS) -ldflags "$(GO_LDFLAGS)" -o ../../$(BINARY_DIR)/zhen-codeindex
 
-build-zhen: build-zhen-rag build-zhen-agent build-zhen-agentd build-zhen-mcp build-zhen-ui-front build-zhen-codeindex ## Build the optional Zhen module's binaries (ADR-149)
+build-zhen: build-zhen-rag build-zhen-agent build-zhen-agentd build-zhen-mcp build-zhen-ui-front build-zhen-app build-zhen-codeindex ## Build the optional Zhen module's binaries (ADR-149)
 
 zhen-agent-up: build-zhen-agent ## Build zhen-agent + verify prerequisites (vor, llama-server)
 	@./scripts/zhen-agent-preflight.sh
