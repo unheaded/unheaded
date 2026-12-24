@@ -158,20 +158,18 @@ func (c *Chat) runbooksText() string {
 }
 
 func (c *Chat) healthText(ctx context.Context) string {
-	urls := make([]string, len(c.cfg.Health))
-	for i, t := range c.cfg.Health {
-		urls[i] = t.URL
-	}
 	text := "## Backend health (live)"
-	for i, up := range c.cfg.Probes.Up(ctx, urls...) {
+	for _, s := range c.services(ctx) {
 		state := "DOWN"
-		if up {
+		switch {
+		case s.name == theWell && s.up:
+			state = "connected"
+		case s.name == theWell:
+			state = "disconnected"
+		case s.up:
 			state = "ok"
 		}
-		text += "\n  - " + c.cfg.Health[i].Label + ": " + state
+		text += "\n  - " + s.name + ": " + state
 	}
-	if c.cfg.Well.Connected() {
-		return text + "\n  - the well (PG): connected"
-	}
-	return text + "\n  - the well (PG): disconnected"
+	return text
 }

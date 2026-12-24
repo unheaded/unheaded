@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"unheaded/cmd/zhen-app/internal/listen"
+	"unheaded/cmd/zhen-app/internal/ops"
 	"unheaded/pkg/ports"
 )
 
@@ -116,6 +117,7 @@ var retired = []struct{ key, why string }{
 // repeats a value that may hold a secret.
 func loadConfig(socket string, lookup lookupFunc) (config, error) {
 	e := &env{lookup: lookup}
+	secure := e.str("UNHEADED_TLS_ENABLED", "") == "true"
 	for _, r := range retired {
 		if e.str(r.key, "") != "" {
 			e.fail(r.key, "is retired: "+r.why+". Unset it")
@@ -142,7 +144,7 @@ func loadConfig(socket string, lookup lookupFunc) (config, error) {
 		LocalMaxTokens: e.integer("ZHEN_LOCAL_MAX_TOKENS", 2048, 1, 1<<24),
 		TrustLevel:     e.integer("ZHENAI_TRUST_LEVEL", 2, 1, 3),
 		ServedBy:       e.str("ZHEN_SERVED_BY", "local llama-server"),
-		HealthTargets:  e.targets("ZHEN_HEALTH_TARGETS", defaultHealthTargets()),
+		HealthTargets:  e.targets("ZHEN_HEALTH_TARGETS", defaultHealthTargets(secure)),
 
 		VorTimeout:         e.duration("ZHEN_VOR_TIMEOUT", 60*time.Second),
 		SourceTimeout:      e.duration("ZHEN_SOURCE_TIMEOUT", 5*time.Second),
@@ -185,7 +187,7 @@ func loadConfig(socket string, lookup lookupFunc) (config, error) {
 	}
 	// The deployment CA, for the services reached over https: the same two
 	// settings every service reads.
-	if e.str("UNHEADED_TLS_ENABLED", "") == "true" {
+	if secure {
 		if c.TLSCACert = e.absPath("UNHEADED_TLS_CA_CERT"); c.TLSCACert == "" {
 			e.fail("UNHEADED_TLS_ENABLED", "is true but UNHEADED_TLS_CA_CERT is not set")
 		}
@@ -204,8 +206,16 @@ func loadConfig(socket string, lookup lookupFunc) (config, error) {
 
 func loopbackURL(host string, port int) string { return fmt.Sprintf("http://%s:%d", host, port) }
 
-func defaultHealthTargets() []healthTarget {
-	health := func(port int) string { return loopbackURL("127.0.0.1", port) + "/health" }
+// defaultHealthTargets are on this host. Where the deployment has TLS on, so
+// have they, and they answer no plain http.
+func defaultHealthTargets(secure bool) []healthTarget {
+	health := func(port int) string {
+		u := loopbackURL("127.0.0.1", port) + "/health"
+		if secure {
+			u = "https" + strings.TrimPrefix(u, "http")
+		}
+		return u
+	}
 	return []healthTarget{
 		{"kanban", health(ports.KanbanApp)},
 		{"wiki", health(ports.WikiServer)},
@@ -325,6 +335,10 @@ func (e *env) targets(key string, def []healthTarget) []healthTarget {
 	for pair := range strings.SplitSeq(v, ",") {
 		name, target, _ := strings.Cut(strings.TrimSpace(pair), "=")
 		twice := slices.ContainsFunc(out, func(h healthTarget) bool { return h.Name == name })
+		if ops.OwnSlot(name) {
+			e.fail(key, fmt.Sprintf("may not name a target %q: the status view has that name for something of its own", name))
+			return nil
+		}
 		if !targetName.MatchString(name) || !httpURL(target) || twice {
 			e.fail(key, "must be name=url pairs with commas between them: a name once, of a-z, 0-9, - and _, and an http:// or https:// URL with no user in it")
 			return nil
@@ -332,13 +346,4 @@ func (e *env) targets(key string, def []healthTarget) []healthTarget {
 		out = append(out, healthTarget{Name: name, URL: target})
 	}
 	return out
-}
-
-// origin is a checked URL's scheme and host, for the log: no path or query.
-func origin(v string) string {
-	u, err := url.Parse(v)
-	if err != nil {
-		return ""
-	}
-	return u.Scheme + "://" + u.Host
 }

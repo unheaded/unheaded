@@ -22,7 +22,7 @@ const helpText = "**Zhenai Commands** (no LLM needed):\n" + `
 **Operations:**
 - ` + "`kingdom status`" + ` — services, memory, disk
 - ` + "`health` / `status`" + ` — service health sweep
-- ` + "`drift check` / `bailiff`" + ` — which services should run and do not
+- ` + "`drift check` / `bailiff`" + ` — which services should answer and do not
 - ` + "`trust level`" + ` — show current trust level
 
 **Runbooks:**
@@ -33,6 +33,7 @@ const helpText = "**Zhenai Commands** (no LLM needed):\n" + `
 - ` + "`list schedules`" + ` — show all scheduled jobs and their last run
 - ` + "`emergency stop`" + ` — pause the scheduler at once
 - To change the schedule or resume: ` + "`zhen-cli`, `/schedule add`, `/schedule remove` or `/schedule resume`, then `/confirm <token>`" + `
+- Example: ` + "`/schedule add ioc-audit 24h security/ioc-audit`" + `
 
 **Memory:**
 - ` + "`recall <topic>`" + ` — search past conversations
@@ -43,6 +44,10 @@ const helpText = "**Zhenai Commands** (no LLM needed):\n" + `
 
 Type anything else to ask Zhenai. The answer comes from the model, through zhen-agentd's gate.`
 
+// maxRefusal is over the longest sentence the daemon has for a job it holds
+// back: a runbook's path and why it is not approved.
+const maxRefusal = 600
+
 // command answers a question that is one of the chat's commands, as Markdown,
 // without the model. ok is false for any other question.
 func (c *Chat) command(ctx context.Context, who gate.Person, question string) (answer string, ok bool) {
@@ -51,6 +56,12 @@ func (c *Chat) command(ctx context.Context, who gate.Person, question string) (a
 	switch q {
 	case "help", "commands", "list commands", "?":
 		return helpText, true
+	case "kingdom status", "kingdom", "full status", "dashboard":
+		return c.kingdomCommand(ctx), true
+	case "health", "service health", "check health", "status":
+		return c.healthCommand(ctx), true
+	case "drift check", "bailiff", "check drift", "drift":
+		return c.driftCommand(ctx), true
 	case "list runbooks", "show runbooks", "runbooks":
 		return c.listRunbooks(), true
 	case "list schedules", "schedules", "show schedules":
@@ -181,9 +192,9 @@ func (c *Chat) listSchedules(ctx context.Context, who gate.Person) string {
 		}
 		b.WriteString("\n")
 		if j.Refused != "" {
-			b.WriteString("      refused: " + clip(j.Refused, 300) + "\n")
+			b.WriteString("      refused: " + clip(j.Refused, maxRefusal) + "\n")
 			if j.Note != "" {
-				b.WriteString("      " + clip(j.Note, 300) + "\n")
+				b.WriteString("      " + clip(j.Note, maxRefusal) + "\n")
 			}
 		}
 	}

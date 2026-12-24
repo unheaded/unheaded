@@ -251,6 +251,15 @@ func TestTheDefaults(t *testing.T) {
 	}
 }
 
+// TestTheHealthTargetsFollowTheDeploymentsTLS: with it on, the services speak
+// no plain http.
+func TestTheHealthTargetsFollowTheDeploymentsTLS(t *testing.T) {
+	cfg := mustLoad(t, map[string]string{"UNHEADED_TLS_ENABLED": "true", "UNHEADED_TLS_CA_CERT": "/etc/ca.pem"})
+	if want := (healthTarget{Name: "wotan", URL: "https://127.0.0.1:18000/health"}); len(cfg.HealthTargets) != 4 || cfg.HealthTargets[3] != want {
+		t.Errorf("%+v", cfg.HealthTargets)
+	}
+}
+
 func TestTheSettingsAreRead(t *testing.T) {
 	cfg := mustLoad(t, map[string]string{
 		"ZHEN_UI_SOCKET": "/run/x/app.sock", "ZHEN_ALLOWED_HOSTS": " West.LAN ,, 10.10.20.1, FD00:0:0::1, a_b-c.lan",
@@ -297,7 +306,7 @@ func TestABadSettingStopsTheProgram(t *testing.T) {
 		"ZHEN_DB_SSLMODE":           {"disable", "allow", "prefer", "REQUIRE", "x"},
 		"ZHEN_LOCAL_MAX_TOKENS":     {"0", "-1", "many"},
 		"ZHENAI_TRUST_LEVEL":        {"0", "4", "two"},
-		"ZHEN_HEALTH_TARGETS":       {"kanban", "kanban=file:///etc/passwd", "=http://h/", "a b=http://h/", "a=http://h/,a=http://i/", ","},
+		"ZHEN_HEALTH_TARGETS":       {"kanban", "kanban=file:///etc/passwd", "=http://h/", "a b=http://h/", "a=http://h/,a=http://i/", ",", "a=http://h/,webui=http://i/", "vor=http://h/"},
 		"ZHEN_ASK_TIMEOUT":          {"0s", "-1s", "300", "soon", "25h"},
 		"ZHEN_PROBE_TIMEOUT":        {"0"},
 		"ZHEN_DB_TIMEOUT":           {"0s", "5"},

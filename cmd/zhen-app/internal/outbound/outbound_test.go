@@ -158,3 +158,41 @@ func TestTheLoadedModel(t *testing.T) {
 		}
 	}
 }
+
+func TestWhatAServiceSaysOfItself(t *testing.T) {
+	for body, want := range map[string]string{
+		`{"status":"ok"}`: `{"status":"ok"}`, "{}": "{}", "": "", "OK": "", "[1]": "", "null": "", "7": "", `{"a":"` + strings.Repeat("x", maxHealthReply) + `"}`: "",
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, body) }))
+		if got, up := probes().Health(t.Context(), srv.URL); string(got) != want || !up {
+			t.Errorf("%.20q: %q, %v", body, got, up)
+		}
+		srv.Close()
+	}
+	sick := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = io.WriteString(w, `{"status":"ok"}`)
+	}))
+	defer sick.Close()
+	for _, target := range []string{sick.URL, "http://127.0.0.1:1"} {
+		if got, up := probes().Health(t.Context(), target); got != nil || up {
+			t.Errorf("%s: %q, %v", target, got, up)
+		}
+		if name, up := probes().Model(t.Context(), target); name != "" || up {
+			t.Errorf("%s: model %q, %v", target, name, up)
+		}
+	}
+	empty := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{"data":[]}`) }))
+	defer empty.Close()
+	if name, up := probes().Model(t.Context(), empty.URL); name != "" || !up {
+		t.Errorf("nothing loaded: %q, %v", name, up)
+	}
+}
+
+func TestAnOriginHoldsNoPathAndNoQuery(t *testing.T) {
+	for in, want := range map[string]string{"https://h:1/canary?key=canary": "https://h:1", "http://[::1]:2": "http://[::1]:2", "http://a b": ""} {
+		if got := Origin(in); got != want {
+			t.Errorf("%s: %q", in, got)
+		}
+	}
+}

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Stevie Bellis.
 
-// Package ops is the operator's surface: what a person changes, each a call
-// into zhen-agentd in their name.
+// Package ops is the operator's surface. What a person changes is a call into
+// zhen-agentd in their name, and the daemon's gate decides it: a check here
+// comes before that one and stands in for none of it. The rest are views: of
+// the runbooks, the models and what is up.
 package ops
 
 import (

@@ -23,10 +23,14 @@ import (
 
 const (
 	maxModelsReply = 1 << 20
+	maxHealthReply = 64 << 10
 	maxModelRunes  = 200
 )
 
-var errNoHTTP = errors.New("the answer was no usable HTTP")
+var (
+	errNoHTTP = errors.New("the answer was no usable HTTP")
+	errLong   = errors.New("the answer is longer than is read")
+)
 
 // Reason is err for the log, without the URL that was called, which can hold
 // a question or a secret, and without what the other side sent: net/http
@@ -72,19 +76,43 @@ func (p Probes) Up(ctx context.Context, urls ...string) []bool {
 	return up
 }
 
+// Health is what a service says of itself at target: a JSON object, or nil
+// when it answers with a 2xx and something else. up is false when it does not.
+func (p Probes) Health(ctx context.Context, target string) (says json.RawMessage, up bool) {
+	b, err := p.get(ctx, target, maxHealthReply)
+	if err != nil {
+		return nil, errors.Is(err, errLong)
+	}
+	var object map[string]json.RawMessage
+	if json.Unmarshal(b, &object) != nil || object == nil {
+		return nil, true
+	}
+	return b, true
+}
+
 // LoadedModel is the name of the model llama-server at base has loaded, as
 // one short line, or "" when it does not say.
 func (p Probes) LoadedModel(ctx context.Context, base string) string {
+	name, _ := p.Model(ctx, base)
+	return name
+}
+
+// Model is LoadedModel, and whether llama-server answers at all: it may have
+// nothing loaded.
+func (p Probes) Model(ctx context.Context, base string) (name string, up bool) {
 	b, err := p.get(ctx, base+"/v1/models", maxModelsReply)
 	var reply struct {
 		Data []struct {
 			ID string `json:"id"`
 		} `json:"data"`
 	}
-	if err != nil || json.Unmarshal(b, &reply) != nil || len(reply.Data) == 0 {
-		return ""
+	if err != nil {
+		return "", false
 	}
-	name := strings.Map(func(c rune) rune {
+	if json.Unmarshal(b, &reply) != nil || len(reply.Data) == 0 {
+		return "", true
+	}
+	name = strings.Map(func(c rune) rune {
 		if unicode.IsSpace(c) {
 			return ' '
 		} else if !unicode.IsPrint(c) {
@@ -96,7 +124,17 @@ func (p Probes) LoadedModel(ctx context.Context, base string) string {
 	if r := []rune(name); len(r) > maxModelRunes {
 		name = string(r[:maxModelRunes])
 	}
-	return name
+	return name, true
+}
+
+// Origin is the scheme and host of a checked URL, for the log and the page: a
+// path or a query may hold a secret.
+func Origin(checked string) string {
+	u, err := url.Parse(checked)
+	if err != nil {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
 }
 
 // get reads the body of a 2xx, of at most most bytes. With most 0 the body is
@@ -121,7 +159,7 @@ func (p Probes) get(ctx context.Context, target string, most int64) ([]byte, err
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, most+1))
 	if err == nil && int64(len(b)) > most {
-		err = errNoHTTP
+		err = errLong
 	}
 	return b, err
 }
