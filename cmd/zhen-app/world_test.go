@@ -6,7 +6,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -33,13 +32,15 @@ type world struct {
 	mu sync.Mutex
 	// asked is every request, and strange those the app has no reason to make.
 	asked, strange []string
+	// posts are what the daemon was sent, each with its path.
+	posts []string
 	// answer is what the model says, and refuse what the daemon answers every
 	// POST with instead, when it is set.
 	answer string
 	refuse func(w http.ResponseWriter, body string)
 }
 
-// sheets are vor's. The last is another's text.
+// sheets are vor's. ext is another's text, and bare has no label at all.
 var sheets = map[string]map[string]any{
 	"wotan": {"name": "wotan", "category": "wiki", "title": "Wotan", "source_path": "wiki/wotan.md", "source_kind": "markdown", "source_trust": "canonical",
 		"source_label": "unheaded", "content": "# Wotan\n\nThe *message* bus of the [kingdom](https://example.org/).\n\n- one\n- two\n\n```go\nfunc main() {}\n```\n"},
@@ -47,6 +48,7 @@ var sheets = map[string]map[string]any{
 		"source_trust": "canonical", "source_label": "unheaded", "content": "The wotan service."},
 	"ext": {"name": "ext", "category": "other", "title": "Ext", "source_path": "other/ext.md", "source_kind": "markdown", "source_trust": "external",
 		"source_label": "elsewhere", "content": "Text with <script>alert(1)</script> and `code`.\n"},
+	"bare": {"name": "bare", "category": "other", "title": "Bare", "source_path": "other/bare.md", "content": "Plain text.\n"},
 }
 
 func newWorld(t *testing.T) *world {
@@ -119,7 +121,7 @@ func (w *world) asVor(rw http.ResponseWriter, r *http.Request) bool {
 		return say(rw, http.StatusOK, map[string]any{"status": "ok", "topics": len(sheets)})
 	case r.URL.Path == "/api/topics":
 		var all []map[string]any
-		for _, n := range []string{"wotan", "Service-Wotan", "ext"} {
+		for _, n := range []string{"wotan", "Service-Wotan", "ext", "bare"} {
 			all = append(all, map[string]any{"name": n, "category": sheets[n]["category"]})
 		}
 		return say(rw, http.StatusOK, all)
@@ -165,6 +167,9 @@ func (w *world) asDaemon(rw http.ResponseWriter, r *http.Request) bool {
 	}
 	b, _ := io.ReadAll(r.Body)
 	w.mu.Lock()
+	if r.Method == http.MethodPost {
+		w.posts = append(w.posts, r.URL.Path+" "+string(b))
+	}
 	refuse, answer := w.refuse, w.answer
 	w.mu.Unlock()
 	if refuse != nil && r.Method == http.MethodPost {
@@ -198,7 +203,7 @@ func (w *world) asDaemon(rw http.ResponseWriter, r *http.Request) bool {
 		}
 		return say(rw, http.StatusNotFound, map[string]string{"status": "error", "reason": "unknown token"})
 	case "GET /api/v1/scheduler/list":
-		return say(rw, http.StatusOK, map[string]any{"config": "/etc/s.yaml", "jobs": []map[string]any{{"name": "a", "runbook": "wotan/reload", "every": "30m", "enabled": true}}})
+		return say(rw, http.StatusOK, map[string]any{"config": "/etc/s.yaml", "paused": true, "jobs": []map[string]any{{"name": "a", "runbook": "wotan/reload", "every": "30m", "enabled": true}}})
 	case "POST /api/v1/scheduler/pause":
 		return say(rw, http.StatusOK, map[string]string{"status": "ok"})
 	case "POST /api/v1/scheduler/add", "POST /api/v1/scheduler/remove":
@@ -276,12 +281,4 @@ func send(t *testing.T, c *http.Client, r *http.Request) (*http.Response, string
 		t.Fatalf("%s %s: %v", r.Method, r.URL.Path, err)
 	}
 	return resp, string(b)
-}
-
-func jsonOf(v any) string {
-	b, err := json.Marshal(v)
-	if err != nil {
-		panic(fmt.Sprint(err)) // a test's own literal
-	}
-	return string(b)
 }
