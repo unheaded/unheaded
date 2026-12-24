@@ -88,7 +88,8 @@ func (s *Store) Conversations(w http.ResponseWriter, r *http.Request) {
 }
 
 // SearchConversations is GET /api/v1/conversations/search: full-text search,
-// best match first.
+// best match first. The rows are under two keys: "results", as the Python app
+// has always answered, and "conversations", which is the one the page reads.
 func (s *Store) SearchConversations(w http.ResponseWriter, r *http.Request) {
 	if s.zhen.ready() == nil {
 		noResults.failed(w, errAway)
@@ -108,7 +109,7 @@ func (s *Store) SearchConversations(w http.ResponseWriter, r *http.Request) {
 		noResults.failed(w, err)
 		return
 	}
-	httputil.WriteJSON(w, http.StatusOK, object{"query": q, "results": rows, "total": len(rows)})
+	httputil.WriteJSON(w, http.StatusOK, object{"query": q, "results": rows, "conversations": rows, "total": len(rows)})
 }
 
 // RecentActions is GET /api/v1/audit/recent: the newest audit rows, of the

@@ -194,7 +194,10 @@ func TestSearchConversations(t *testing.T) {
 	b := up(t)
 	b.zhen.queue(turnRow(0.5))
 	status, body := ask(t, b.Store, "GET /api/v1/conversations/search?q=%20%27)%20OR%20wotan%00%ff%20", "")
-	want := `{"query":"') OR wotan` + "\uFFFD" + `","results":[{"id":3,"session_id":"s-1","role":"user",` + turnJSON + `,"rank":0.5}],"total":1}`
+	rows := `[{"id":3,"session_id":"s-1","role":"user",` + turnJSON + `,"rank":0.5}]`
+	// The page reads "conversations" (static/chat.js, loadHistory). The Python
+	// answered "results" alone, so its search showed nothing.
+	want := `{"conversations":` + rows + `,"query":"') OR wotan` + "\uFFFD" + `","results":` + rows + `,"total":1}`
 	if status != 200 || body != want {
 		t.Errorf("%d\n%s\nwant\n%s", status, body, want)
 	}
@@ -206,7 +209,7 @@ func TestSearchConversations(t *testing.T) {
 			t.Errorf("%q: %d %s", q, status, body)
 		}
 	}
-	if status, body := ask(t, b.Store, "GET /api/v1/conversations/search?q=none", ""); status != 200 || body != `{"query":"none","results":[],"total":0}` {
+	if status, body := ask(t, b.Store, "GET /api/v1/conversations/search?q=none", ""); status != 200 || body != `{"conversations":[],"query":"none","results":[],"total":0}` {
 		t.Errorf("%d %s", status, body)
 	}
 }
