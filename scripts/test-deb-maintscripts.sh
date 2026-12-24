@@ -20,7 +20,7 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
 mkdir "$T/bin" "$T/keys" "$T/tls" "$T/migrate"
-for tool in systemd-sysusers unheaded-keygen; do
+for tool in systemd-sysusers systemd-tmpfiles unheaded-keygen; do
 	printf '#!/bin/sh\necho "%s $*" >>"%s/calls"\n' "$tool" "$T" >"$T/bin/$tool"
 	chmod +x "$T/bin/$tool"
 done
@@ -38,10 +38,10 @@ chmod +x "$T/bin/systemctl"
 export UNHEADED_DEB_MIGRATE_DIR="$T/migrate"
 # No baseline report unless a test writes one (the host's own must not count).
 export UNHEADED_BASELINE_REPORT="$T/no-report.json"
-# The generated postinst names its keygen and key directory on two lines of
-# its own; point them at the fake tool and a temp dir.
+# The generated postinst names its keygen, its key directory and the tmpfiles.d
+# directory on lines of their own; point them at the fake tool and temp dirs.
 fake_paths() {
-	sed -e "s|^KEYGEN=.*|KEYGEN=$T/bin/unheaded-keygen|" -e "s|^KEYDIR=.*|KEYDIR=$T/keys|"
+	sed -e "s|^KEYGEN=.*|KEYGEN=$T/bin/unheaded-keygen|" -e "s|^KEYDIR=.*|KEYDIR=$T/keys|" -e "s|^TMPFILES=.*|TMPFILES=$T/tmpfiles.d|"
 }
 gen() { # gen NAME FUNC ARGS...: write the generated script to $T/NAME
 	"${@:2}" | fake_paths >"$T/$1"
@@ -319,11 +319,29 @@ expect "zhen-app's package reads the runbooks where unheaded-configs puts them" 
 	"Environment=ZHEN_PROJECT_ROOT=/opt/unheaded ExecStart=/opt/unheaded/bin/zhen-app --socket /run/unheaded-zhen-ui/app.sock  unheaded-configs"
 expect "no packaged unit names a path under /usr/local" \
 	"$(for svc in "${DEB_SERVICES[@]}"; do for u in $(deb_unit_for "$svc") $(deb_extra_units "$svc"); do deb_unit_paths <"$REPO_ROOT/deploy/systemd/$u" | grep -v '^#' | grep -oE '/usr/local/(bin|share/unheaded)[^ ]*' || true; done; done)" ""
-gen postinst-zhen-app deb_postinst --pkg unheaded-zhen-app --unit "$(deb_unit_for zhen-app)"
-expect "zhen-app postinst: account, reload, try-restart; no key, nothing enabled or started" "$(run postinst-zhen-app configure 1.0.0)" \
+# The socket directory both units need (their ReadWritePaths= names it): the
+# app's package has the tmpfiles.d line, and whichever of the two is installed
+# last makes the directory, for it names both accounts.
+expect "zhen-app's package ships the socket directory's line, the front's does not" \
+	"$(deb_tmpfiles zhen-app) | $(deb_tmpfiles zhen-ui-front) | $(deb_tmpfiles wotan)" "unheaded-zhen-ui.conf ship | unheaded-zhen-ui.conf | "
+expect "build-all-debs.sh ships it and hands it to the postinst" \
+	"$(grep -cE '(deploy/tmpfiles.d/\$TMPFILES_NAME" "\$P/usr/lib/tmpfiles.d/\$TMPFILES_NAME"|ARGS\+=\(--tmpfiles "\$TMPFILES_NAME"\))' "$REPO_ROOT/scripts/build-all-debs.sh")" "2"
+read -r ZT _ <<<"$(deb_tmpfiles zhen-app)"
+expect "the line is for the directory of the unit's socket" \
+	"$(awk '$1 == "d" { print $2 }' "$REPO_ROOT/deploy/tmpfiles.d/$ZT")" "$(sed -n 's/^ReadWritePaths=//p' "$ZA")"
+gen postinst-zhen-app deb_postinst --pkg unheaded-zhen-app --unit "$(deb_unit_for zhen-app)" --tmpfiles "$ZT"
+mkdir "$T/tmpfiles.d"
+: >"$T/tmpfiles.d/$ZT"
+expect "zhen-app postinst: account, directory, reload, try-restart; no key, nothing enabled or started" "$(run postinst-zhen-app configure 1.0.0)" \
 	"systemd-sysusers /usr/lib/sysusers.d/unheaded-zhen-app.conf
+systemd-tmpfiles --create $T/tmpfiles.d/$ZT
 systemctl daemon-reload
 systemctl try-restart unheaded-zhen-app.service"
+printf '#!/bin/sh\nexit 65\n' >"$T/bin/systemd-tmpfiles"
+expect "without the front's account the install goes on and says so" "$(run postinst-zhen-app configure 1.0.0 | tail -n 1) $(grep -c 'unheaded-zhen-app: .*both accounts' "$T/stderr")" \
+	"systemctl try-restart unheaded-zhen-app.service 1"
+rm "$T/tmpfiles.d/$ZT"
+expect "the front's postinst without the app's package makes nothing" "$(run postinst-zhen-app configure 1.0.0 | grep -c tmpfiles || true) $(cat "$T/stderr")" "0 "
 expect "the release workflow packages through build-all-debs.sh (one copy)" \
 	"$(grep -c '^ *\./scripts/build-all-debs\.sh ' "$REPO_ROOT/.github/workflows/release.yml")" "1"
 expect "the release workflow writes no maintainer scripts of its own" \

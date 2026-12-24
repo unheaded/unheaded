@@ -20,12 +20,14 @@
 DEB_MIGRATE_DIR=/var/lib/unheaded/deb-migrate
 
 # deb_postinst --pkg PKG --unit UNIT [--identity ID --owner USER]
-#              [--require FILE]... [--former UNIT]...
+#              [--tmpfiles NAME] [--require FILE]... [--former UNIT]...
 # On configure: create the service's account from its sysusers.d line; with
 # --identity, create the service's Ed25519 key pair if it has none (ADR-103:
 # `unheaded-keygen -owner USER ID`, from the unheaded-keygen package every
 # such package depends on; an existing key is never touched, rotation is an
-# operator step, deploy/systemd/README.md#keys-adr-103); reload units; carry
+# operator step, deploy/systemd/README.md#keys-adr-103); with --tmpfiles, make
+# what /usr/lib/tmpfiles.d/NAME says, if a package has put it there (the install
+# goes on when an account it names is still missing); reload units; carry
 # a former unit's enabled/active state over to UNIT (preinst recorded it);
 # then restart UNIT if it was running, so an upgrade runs the new binary
 # (a stopped service stays stopped, nothing is ever enabled on a fresh
@@ -34,11 +36,12 @@ DEB_MIGRATE_DIR=/var/lib/unheaded/deb-migrate
 # and restarting it into that refusal would take a running service down. So
 # with one missing, postinst says which and leaves the unit as it is.
 deb_postinst() {
-	local pkg="" unit="" identity="" owner="" require="" former=""
+	local pkg="" unit="" identity="" owner="" tmpfiles="" require="" former=""
 	while [ $# -gt 0 ]; do
 		case "$1" in
 		--pkg) pkg=$2 ;;
 		--unit) unit=$2 ;;
+		--tmpfiles) tmpfiles=$2 ;;
 		--identity) identity=$2 ;;
 		--owner) owner=$2 ;;
 		--require) require="$require $2" ;;
@@ -49,7 +52,14 @@ deb_postinst() {
 	done
 	[ -n "$pkg" ] && [ -n "$unit" ] || { echo "deb_postinst: --pkg and --unit are required" >&2; return 2; }
 	[ -z "$identity" ] || [ -n "$owner" ] || { echo "deb_postinst: --identity needs --owner" >&2; return 2; }
-	local keygen="" tls="" carry="" restart
+	local keygen="" dirs="" tls="" carry="" restart
+	if [ -n "$tmpfiles" ]; then
+		dirs="	if [ -e \"\$TMPFILES/$tmpfiles\" ]; then
+		systemd-tmpfiles --create \"\$TMPFILES/$tmpfiles\" ||
+			echo \"$pkg: $tmpfiles was not applied: it needs both accounts it names; installing the other package makes the directory\" >&2
+	fi
+"
+	fi
 	if [ -n "$identity" ]; then
 		keygen="	if [ ! -e \"\$KEYDIR/$identity.key\" ]; then
 		\"\$KEYGEN\" -owner $owner $identity
@@ -98,11 +108,12 @@ ready() {
 set -e
 KEYGEN=/opt/unheaded/bin/unheaded-keygen
 KEYDIR=/etc/unheaded/keys
+TMPFILES=/usr/lib/tmpfiles.d
 MIGRATE=\${UNHEADED_DEB_MIGRATE_DIR:-$DEB_MIGRATE_DIR}/$pkg
 ${tls}case "\$1" in
 configure)
 	systemd-sysusers /usr/lib/sysusers.d/$pkg.conf
-${keygen}	systemctl daemon-reload
+${keygen}${dirs}	systemctl daemon-reload
 ${carry}${restart}	;;
 esac
 SCRIPT

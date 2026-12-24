@@ -89,6 +89,17 @@ deb_data_files() {
 	esac
 }
 
+# deb_tmpfiles BINARY: "NAME ship" for the deploy/tmpfiles.d file that makes a
+# directory the unit needs, NAME alone when another package ships it. Installed
+# as /usr/lib/tmpfiles.d/NAME; the postinst of each package that names it runs
+# it, since the line can need the accounts of more than one.
+deb_tmpfiles() {
+	case "$1" in
+	zhen-app) echo unheaded-zhen-ui.conf ship ;;
+	zhen-ui-front) echo unheaded-zhen-ui.conf ;;
+	esac
+}
+
 # Where a package puts the eBPF objects its binary loads. dpkg installs them
 # root-owned, which is what pkg/ebpf/objtrust asks of an object and its
 # directories. Yaldabaoth's DefaultObject is here; heimdall takes it as --bpf-dir.
