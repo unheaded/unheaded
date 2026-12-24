@@ -507,3 +507,27 @@ func TestValidCategory(t *testing.T) {
 		}
 	}
 }
+
+// WithTimeout goes both ways past the default, and leaves the client it was
+// made from alone.
+func TestWithTimeout(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(100 * time.Millisecond)
+		_, _ = w.Write([]byte(`{"name":"bash"}`))
+	}))
+	defer srv.Close()
+	c, err := New(srv.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.WithTimeout(time.Millisecond).Topic(t.Context(), "bash"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("1 ms: %v", err)
+	}
+	if _, err := c.Topic(t.Context(), "bash"); err != nil {
+		t.Errorf("the client itself: %v", err)
+	}
+	long := c.WithTimeout(time.Minute)
+	if long.timeout != time.Minute || long.http.Timeout != time.Minute || c.timeout != Timeout || c.http.Timeout != Timeout {
+		t.Errorf("timeouts %s and %s, the first client %s and %s", long.timeout, long.http.Timeout, c.timeout, c.http.Timeout)
+	}
+}

@@ -115,6 +115,10 @@ func newHandler(cfg config, db *well.Store, who func(*http.Request) (gate.Person
 		return nil, fmt.Errorf("ZHEN_AGENTD_URL: %w", err)
 	}
 	daemon := agentd.New(agentd.Config{BaseURL: cfg.AgentdURL, Transport: toDaemon, ConfirmTimeout: cfg.RunbookTimeout})
+	sheets, err := newSource(cfg)
+	if err != nil {
+		return nil, err
+	}
 	return gate.New(gate.Config{
 		AllowedHosts: cfg.AllowedHosts,
 		Identify:     who,
@@ -138,6 +142,8 @@ func newHandler(cfg config, db *well.Store, who func(*http.Request) (gate.Person
 
 			"GET /api/v1/highlight.css": highlight.Stylesheet(),
 			"POST /api/v1/highlight":    highlight.Handler(int64(cfg.MaxBodyBytes)),
+
+			"GET /api/v1/source": sheets,
 		},
 	})
 }
