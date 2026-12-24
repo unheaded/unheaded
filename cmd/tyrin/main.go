@@ -4,7 +4,9 @@
 // Command tyrin is the Kingdom's third-party verdicts register (ADR-113): the
 // inventory of every outside dependency, the rubric's recommendation for each,
 // and an append-only log of keep / replace / cut verdicts, served as a page
-// and an API behind the Kingdom's login, and checked against a checkout.
+// and an API behind the Kingdom's login, and checked against a checkout. It
+// signs the verdict set for a gate that cannot reach it, keeps who changed
+// which verdict, and writes its advisories as a CycloneDX VEX document.
 package main
 
 import (
@@ -32,12 +34,16 @@ import (
 
 	"unheaded/cmd/tyrin/internal/advisory"
 	"unheaded/cmd/tyrin/internal/collect"
+	"unheaded/cmd/tyrin/internal/signed"
 	"unheaded/cmd/tyrin/internal/verdict"
+	"unheaded/cmd/tyrin/internal/vex"
 	"unheaded/cmd/tyrin/internal/wellstore"
 	"unheaded/pkg/auth"
 	"unheaded/pkg/bff"
 	"unheaded/pkg/cmdline"
+	"unheaded/pkg/crypto/mlsig"
 	"unheaded/pkg/database"
+	"unheaded/pkg/gungnir"
 	"unheaded/pkg/httputil"
 	"unheaded/pkg/metrics"
 	"unheaded/pkg/ports"
@@ -54,12 +60,20 @@ var spec = cmdline.Spec{
 		{Name: "serve", Purpose: "serve the page and the API (configuration from the environment; wiki/Service-Tyrin.md)"},
 		{Name: "export", Purpose: "print the decisions as markdown (-log FILE; no FILE: the seed verdicts)"},
 		{Name: "scan", Purpose: "print the direct dependencies of a checkout and their drift from the inventory, as JSON (-root DIR)"},
-		{Name: "check", Purpose: "exit 1 when a checkout uses a dependency whose verdict is cut (-root DIR, -log FILE, -require-verdict, -json)"},
+		{Name: "check", Purpose: "exit 1 when a checkout uses a dependency whose verdict is cut; the verdicts are the Well's, or a signed export's, or the seed's when neither is there (-root DIR, -export FILE, -export-key FILE, -log FILE, -well-timeout D, -require-verdict, -json)"},
 		{Name: "enrich", Purpose: "write the advisories that touch a checkout's pins, from the OSV copy and KEV (-root DIR, -osv-dir DIR, -kev FILE, -out FILE)"},
+		{Name: "verify", Purpose: "check the signature of a signed export or signed VEX against a public key (-key FILE, -print) FILE"},
+		{Name: "vex", Purpose: "write the advisories report as a CycloneDX 1.6 VEX document (-advisories FILE, -out FILE)"},
 	},
-	Examples: []string{"tyrin check -root .", "tyrin export -log /var/lib/unheaded/tyrin/verdicts.jsonl"},
+	Examples: []string{
+		"tyrin check -root .",
+		"tyrin check -root . -export docs/policy/third-party-verdicts.json -export-key tyrin-export.pub",
+		"tyrin verify -key /etc/unheaded/keys/tyrin-export.pub third-party-verdicts.json",
+		"tyrin export -log /var/lib/unheaded/tyrin/verdicts.jsonl",
+	},
 	Details: "Exit codes: 0 ok, 1 failure or a gate violation, 2 usage or configuration error.\n" +
-		"serve needs AUTH_ENABLED=true: every call needs a login, an API key or a service token, and a verdict needs a person with admin or operator.",
+		"serve needs AUTH_ENABLED=true: every call needs a login, an API key or a service token, and a verdict needs a person with admin or operator.\n" +
+		"check says on stderr where its verdicts came from. A signed export that is there and does not verify is a failure, never a reason to use the seed.",
 }
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -95,6 +109,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		kevFile  *string
 		outPath  *string
 		commit   *string
+		expPath  *string
+		expKey   *string
+		wellWait *time.Duration
+		pubKey   *string
+		printDoc *bool
+		advPath  *string
 	)
 	switch cmd {
 	case "serve":
@@ -104,7 +124,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		root = fs.String("root", ".", "the checkout to scan")
 	case "check":
 		root = fs.String("root", ".", "the checkout to scan")
-		logPath = fs.String("log", "", "the verdict log (JSONL); empty: the seed verdicts only")
+		logPath = fs.String("log", "", "a verdict log (JSONL) to read instead of the Well")
+		expPath = fs.String("export", "", "a signed export of the Well's verdicts to read instead of the Well (GET /api/v1/export)")
+		expKey = fs.String("export-key", "", "the public key the export must verify against (default $TYRIN_EXPORT_PUBKEY, then "+defaultExportPub+")")
+		wellWait = fs.Duration("well-timeout", defaultWellTimeout, "how long the Well may take to answer before the seed is used")
 		reqVerd = fs.Bool("require-verdict", false, "a dependency with no verdict is an error too")
 		asJSON = fs.Bool("json", false, "print the violations as JSON")
 		warnPin = fs.Bool("warn-unpinned", true, "warn on a workflow action not pinned to a commit SHA")
@@ -115,6 +138,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		kevFile = fs.String("kev", "/var/lib/unheaded/threat-feeds/cisa-kev/latest.json", "kev-poller's catalog; empty for none")
 		outPath = fs.String("out", defaultAdvisories, "the report to write")
 		commit = fs.String("commit", "", "the commit scanned; empty reads the checkout's HEAD")
+	case "verify":
+		sub.Operands, sub.MinArgs, sub.MaxArgs = "FILE", 1, 1
+		pubKey = fs.String("key", "", "the public key to verify against (default $TYRIN_EXPORT_PUBKEY, then "+defaultExportPub+")")
+		printDoc = fs.Bool("print", false, "print the verified document instead of a summary")
+	case "vex":
+		advPath = fs.String("advisories", defaultAdvisories, "the advisories report tyrin enrich wrote")
+		outPath = fs.String("out", "", "the file to write; empty prints the document")
 	default:
 		return cmdline.ReportUnknownCommand(stderr, spec, cmd)
 	}
@@ -124,6 +154,25 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fail := func(err error) int {
 		_, _ = fmt.Fprintln(stderr, "tyrin:", err)
 		return 1
+	}
+	switch cmd {
+	case "verify":
+		if err := verifyFile(stdout, fs.Arg(0), exportPubPath(*pubKey), *printDoc); err != nil {
+			return fail(err)
+		}
+		return 0
+	case "vex":
+		if err := writeVEX(stdout, *advPath, *outPath); err != nil {
+			return fail(err)
+		}
+		return 0
+	case "check":
+		if *logPath != "" && *expPath != "" {
+			return cmdline.ReportUsageError(stderr, sub, "-log and -export are two sources: name one")
+		}
+		if *wellWait <= 0 || *wellWait > maxWellTimeout {
+			return cmdline.ReportUsageError(stderr, sub, "-well-timeout %s: more than 0 and at most %s", *wellWait, maxWellTimeout)
+		}
 	}
 	cat, err := verdict.LoadCatalog()
 	if err != nil {
@@ -189,18 +238,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	// check
-	st, err := openReadStore(cat, *logPath)
+	verdicts, from, err := gateVerdicts(cat, gateOpts{logPath: *logPath, exportPath: *expPath, exportKey: *expKey, wellTimeout: *wellWait})
 	if err != nil {
 		return fail(err)
 	}
-	defer st.Close()
-	snap, _ := st.Snapshot()
-	verdicts := make(map[string]string, len(snap))
-	for id, s := range snap {
-		if s.V != verdict.VerdictNone {
-			verdicts[id] = string(s.V)
-		}
-	}
+	// Which verdict set decided, on stderr so stdout stays the violations.
+	_, _ = fmt.Fprintln(stderr, "tyrin check:", from)
 	res, err := collect.Scan(*root, collect.Options{})
 	if err != nil {
 		return fail(err)
@@ -257,9 +300,16 @@ type config struct {
 	readOnly bool     // TYRIN_READ_ONLY=true refuses every write
 	level    string   // TYRIN_LOG_LEVEL: info (default) or debug (ADR-113 R8)
 	// advisories is the enrichment report `tyrin enrich` writes
-	// (TYRIN_ADVISORIES); serve shows it at /api/v1/advisories.
+	// (TYRIN_ADVISORIES); serve shows it at /api/v1/advisories and, as a
+	// VEX document, at /api/v1/vex.
 	advisories string
+	// exportKey is the ML-DSA private key that signs /api/v1/export and
+	// /api/v1/vex.signed (TYRIN_EXPORT_KEY_FILE). No file there: those two
+	// routes answer 503 and everything else works.
+	exportKey string
 }
+
+const defaultExportKey = "/etc/unheaded/keys/tyrin-export.key"
 
 func loadConfig() (config, error) {
 	c := config{
@@ -268,6 +318,7 @@ func loadConfig() (config, error) {
 		logPath:    envOr("TYRIN_LOG", "/var/lib/unheaded/tyrin/verdicts.jsonl"),
 		level:      envOr("TYRIN_LOG_LEVEL", "info"),
 		advisories: envOr("TYRIN_ADVISORIES", defaultAdvisories),
+		exportKey:  envOr("TYRIN_EXPORT_KEY_FILE", defaultExportKey),
 	}
 	switch v := os.Getenv("TYRIN_READ_ONLY"); v {
 	case "", "false":
@@ -350,9 +401,20 @@ func serve(cat *verdict.Catalog) error {
 	}
 	defer store.Close()
 
-	srv := verdict.NewServer(cat, store, verdict.Config{ReadOnly: cfg.readOnly, Log: log})
+	// The key that signs the export and the VEX comes from a file on this
+	// host, never from the repository; without one the service still serves.
+	signer, err := loadExportSigner(cfg.exportKey)
+	if err != nil {
+		return fmt.Errorf("TYRIN_EXPORT_KEY_FILE: %w", err)
+	}
+	if signer == nil {
+		log.Warn().Str("key_file", cfg.exportKey).Msg("no export key: /api/v1/export and /api/v1/vex.signed answer 503 (unheaded-keygen -algo mldsa87 -owner unheaded-tyrin tyrin-export)")
+	}
+
+	srv := verdict.NewServer(cat, store, verdict.Config{ReadOnly: cfg.readOnly, Log: log, Signer: signer})
 	mux := http.NewServeMux()
 	srv.Register(mux)
+	registerAdvisories(mux, cfg.advisories, signer)
 	mux.HandleFunc("/health", httputil.ProbeMethods(func(w http.ResponseWriter, _ *http.Request) {
 		httputil.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok", "service": serviceName})
 	}))
@@ -368,7 +430,6 @@ func serve(cat *verdict.Catalog) error {
 		httputil.WriteJSON(w, http.StatusOK, map[string]string{"status": "ready", "service": serviceName, "store": cfg.store})
 	}))
 	mux.Handle("/metrics", metrics.Handler())
-	mux.Handle("GET /api/v1/advisories", advisoriesHandler(cfg.advisories))
 	mux.HandleFunc("/auth/auth.js", bff.ServeAuthJS)
 	mux.HandleFunc("/auth/nav.js", bff.ServeNavJS)
 
@@ -431,7 +492,7 @@ func serve(cat *verdict.Catalog) error {
 		go func() { errc <- utls.Serve(hs, ln) }()
 	}
 	log.Info().Strs("listen", cfg.listen).Bool("tls", tlsOn).Str("store", cfg.store).Bool("read_only", cfg.readOnly).
-		Int("items", len(cat.Items)).Msg("tyrin serving")
+		Bool("export_key", signer != nil).Int("items", len(cat.Items)).Msg("tyrin serving")
 	select {
 	case err := <-errc:
 		if !errors.Is(err, http.ErrServerClosed) {
@@ -533,4 +594,196 @@ func advisoriesHandler(path string) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(cache)
 	})
+}
+
+// loadExportSigner reads the export key. No file at path is no signer and no
+// error; a file that is there must be a private key only its owner can read
+// (gungnir.LoadSeedFile), or the service does not start.
+func loadExportSigner(path string) (*gungnir.Signer, error) {
+	ok, err := exists(path)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, nil
+	}
+	priv, err := gungnir.LoadSeedFile(path)
+	if err != nil {
+		return nil, err
+	}
+	s, err := gungnir.NewSignerWithID(priv)
+	if err != nil {
+		return nil, err
+	}
+	// Its signatures are counted as evidence (pkg/gungnir); the key's age
+	// is published under the same purpose, so the crypto rules pair them.
+	return s.For(mlsig.PurposeEvidence), nil
+}
+
+// verifyFile checks a signed export or signed VEX against the public key at
+// key, then prints one line about it, or with printDoc the document itself.
+// Nothing of the file is printed before it verifies.
+func verifyFile(w io.Writer, file, key string, printDoc bool) error {
+	pub, err := mlsig.LoadPublicKeyFile(key)
+	if err != nil {
+		return fmt.Errorf("the public key to verify with: %w", err)
+	}
+	env, err := readBounded(file, signed.MaxEnvelope)
+	if err != nil {
+		return err
+	}
+	// The envelope says what it is; the signature decides whether it is.
+	purpose, err := signed.Purpose(env)
+	if err != nil {
+		return fmt.Errorf("%s: %w", file, err)
+	}
+	payload, info, err := signed.Open(env, pub, purpose)
+	if err != nil {
+		return fmt.Errorf("%s does not verify against %s: %w", file, key, err)
+	}
+	what := ""
+	switch purpose {
+	case signed.PurposeVerdicts:
+		ex, err := verdict.ParseExport(payload)
+		if err != nil {
+			return fmt.Errorf("%s is signed but does not read: %w", file, err)
+		}
+		what = fmt.Sprintf("%d verdicts, seq %d of the %s store, generated %s", len(ex.Verdicts), ex.Seq, ex.Source, ex.GeneratedAt.UTC().Format(time.RFC3339))
+	case signed.PurposeVEX:
+		if err := vex.Validate(payload); err != nil {
+			return fmt.Errorf("%s is signed but does not read: %w", file, err)
+		}
+		what = "a CycloneDX VEX document"
+	}
+	if printDoc {
+		_, err := w.Write(append(payload, '\n'))
+		return err
+	}
+	_, err = fmt.Fprintf(w, "tyrin verify: ok: %s (%s), signed %s by key %s (%s)\n", purpose, what, info.SignedAt.Format(time.RFC3339), info.KeyID, info.Algorithm)
+	return err
+}
+
+// registerAdvisories mounts what is served from the enrichment report: the
+// report itself, and the same findings as a CycloneDX VEX document, plain
+// and signed. All three sit behind the auth chain like the rest of the API.
+func registerAdvisories(mux *http.ServeMux, report string, signer *gungnir.Signer) {
+	mux.Handle("GET /api/v1/advisories", advisoriesHandler(report))
+	vx := newVEXServer(report, signer)
+	mux.HandleFunc("GET /api/v1/vex", vx.plain)
+	mux.HandleFunc("GET /api/v1/vex.signed", vx.signed)
+}
+
+// vexOf builds the VEX document of the advisories report at path.
+func vexOf(path string) ([]byte, int, error) {
+	r, err := advisory.Load(path)
+	if err != nil {
+		return nil, 0, err
+	}
+	d, err := vex.Build(r, cmdline.Version)
+	if err != nil {
+		return nil, 0, err
+	}
+	b, err := d.JSON()
+	return b, len(d.Vulnerabilities), err
+}
+
+// writeVEX prints the VEX document of a report, or writes it to out through
+// a temporary file beside it.
+func writeVEX(w io.Writer, report, out string) error {
+	b, n, err := vexOf(report)
+	if err != nil {
+		return err
+	}
+	b = append(b, '\n')
+	if out == "" {
+		_, err := w.Write(b)
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(out), ".vex.")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	if _, err := tmp.Write(b); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp.Name(), out); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(w, "tyrin vex: %d advisories -> %s\n", n, out)
+	return err
+}
+
+// vexServer serves the advisories report as a CycloneDX VEX document, plain
+// and in a signed envelope. Both are made once per report: the document
+// again only when the file changes, its signature once per document.
+type vexServer struct {
+	path   string
+	signer *gungnir.Signer
+
+	mu  sync.Mutex
+	mod time.Time
+	doc []byte
+	env []byte // the signed envelope of doc; nil until asked for
+}
+
+func newVEXServer(path string, signer *gungnir.Signer) *vexServer {
+	return &vexServer{path: path, signer: signer}
+}
+
+// load returns the current document, building it when the report changed.
+// The caller holds v.mu.
+func (v *vexServer) load(w http.ResponseWriter) bool {
+	fi, err := os.Stat(v.path)
+	if err != nil {
+		httputil.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "no advisories report yet (tyrin enrich writes it daily)"})
+		return false
+	}
+	if v.doc == nil || !fi.ModTime().Equal(v.mod) {
+		b, _, err := vexOf(v.path)
+		if err != nil {
+			httputil.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "the advisories report does not read as a VEX document"})
+			return false
+		}
+		v.doc, v.env, v.mod = b, nil, fi.ModTime()
+	}
+	return true
+}
+
+func (v *vexServer) plain(w http.ResponseWriter, _ *http.Request) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if !v.load(w) {
+		return
+	}
+	w.Header().Set("Content-Type", "application/vnd.cyclonedx+json; version=1.6")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(v.doc)
+}
+
+func (v *vexServer) signed(w http.ResponseWriter, _ *http.Request) {
+	if v.signer == nil {
+		httputil.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": verdict.NoExportKey})
+		return
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if !v.load(w) {
+		return
+	}
+	if v.env == nil {
+		env, err := signed.Sign(v.signer, signed.PurposeVEX, v.doc)
+		if err != nil {
+			httputil.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not sign the VEX document"})
+			return
+		}
+		v.env = env
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(v.env)
 }
