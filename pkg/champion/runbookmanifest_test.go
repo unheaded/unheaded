@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -391,34 +392,45 @@ func TestScanRunbook_ReadsPreconditionsAndChecks(t *testing.T) {
 	}
 }
 
-// Reading the checks refuses no runbook on the manifest that ran before.
-func TestScanRunbook_RepositoryRunbooksStayRunnable(t *testing.T) {
+// Every runbook on the committed manifest reads as runbook/v1 for the
+// strict reader, so approving one cannot run into ErrRunbookMalformed; and
+// every committed runbook that is approved passes all the checks a live run
+// makes on its content, against the committed manifest.
+func TestCommittedRunbooks_ReadAsRunbookV1AndTheApprovedOnesPass(t *testing.T) {
 	root := filepath.Join("..", "..", "runbooks")
 	raw, err := os.ReadFile(filepath.Join(root, RunbookManifestFile))
 	if err != nil {
-		t.Skipf("no manifest: %v", err)
+		t.Fatalf("no manifest: %v", err)
 	}
 	manifest, err := parseRunbookManifest(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(manifest) < 50 {
+		t.Fatalf("%d runbooks on the manifest: wrong file?", len(manifest))
+	}
+	tree := os.DirFS(root)
+	passed := 0
 	for name := range manifest {
-		body, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name))) // #nosec G304 -- names from the repository's manifest
+		body, err := fs.ReadFile(tree, name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		hits, err := scanRunbook(body)
-		if err != nil {
-			t.Errorf("%s: %v", name, err)
-			continue
+		if _, err := scanRunbook(body); err != nil {
+			t.Errorf("%s does not read as runbook/v1: %v", name, err)
 		}
-		if RunbookApproval(name, body, time.Now()) == nil {
-			continue
+		approved := RunbookApproval(name, body, time.Now()) == nil
+		err = judgeRunbookBytes(name, body, manifest, time.Now())
+		switch {
+		case approved && err != nil:
+			t.Errorf("%s is approved and listed, and a live run would refuse it: %v", name, err)
+		case !approved && !errors.Is(err, ErrRunbookStatusNotApproved):
+			t.Errorf("%s is not approved, and the refusal is %v", name, err)
+		case approved:
+			passed++
 		}
-		for _, h := range hits {
-			if strings.HasPrefix(h, "preconditions/") || strings.HasPrefix(h, "verification/") {
-				t.Errorf("%s: %s", name, h)
-			}
-		}
+	}
+	if passed != len(committedApproved) {
+		t.Errorf("%d committed runbooks pass a live run's content checks, want the %d of committedApproved", passed, len(committedApproved))
 	}
 }
