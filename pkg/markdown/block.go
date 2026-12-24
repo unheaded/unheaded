@@ -280,7 +280,7 @@ func (p *parser) blocks(lines []string, depth int) []*Node {
 		case strings.HasPrefix(strings.TrimLeft(l, " "), ">") && depth < maxDepth:
 			var inner []string
 			var fence fenceState
-			for i < len(lines) {
+			for i < len(lines) && !p.over() {
 				x := expandTabs(lines[i])
 				t := strings.TrimLeft(x, " ")
 				if indent(x) <= 3 && strings.HasPrefix(t, ">") {
@@ -351,7 +351,7 @@ func (p *parser) list(lines []string, i, depth int) (*Node, int) {
 		var fence fenceState
 		fence.add(content[0])
 		i++
-		for i < len(lines) {
+		for i < len(lines) && !p.over() {
 			x := expandTabs(lines[i])
 			if blank(x) {
 				content = append(content, "")

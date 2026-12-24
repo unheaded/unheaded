@@ -215,6 +215,8 @@ func hostile() map[string]string {
 	shapes := map[string]string{
 		"lazy quote":         "> a\n" + fill("b\n"),
 		"lazy item":          "- a\n" + fill("b\n"),
+		"lazy quote, deep":   strings.Repeat("> ", 15) + "a\n" + fill("   <\n"),
+		"lazy item, deep":    strings.Repeat("- ", 15) + "a\n" + fill("</b\n"),
 		"wide padded table":  cols + strings.Repeat("|\n", size/4),
 		"64 columns":         strings.Repeat("|a", 64) + "|\n" + strings.Repeat("|-", 64) + "|\n" + fill("|\n"),
 		"closers":            fill("a* "),
@@ -278,6 +280,18 @@ func TestParseLimitedIsBounded(t *testing.T) {
 		// One run of inline text may be read before the count is looked at.
 		if n := count(doc); n > lim.Nodes+DefaultLimits.Run {
 			t.Errorf("%s: %d nodes", name, n)
+		}
+	}
+}
+
+// The time can run out while a quote's or an item's lines are gathered: each
+// line is still in the tree, once.
+func TestTimeUpInALazyLineLosesNoLine(t *testing.T) {
+	const lines = 200_000 / raceSlowdown
+	for _, mark := range []string{"> ", "- "} {
+		doc, cut := ParseLimited([]byte(strings.Repeat(mark, 15)+"a\n"+strings.Repeat("   <z\n", lines)), Limits{Time: 50 * time.Millisecond})
+		if n := strings.Count(allText(doc), "<z"); n != lines || !cut.Time {
+			t.Errorf("%q: %d of %d lines, cut %+v", mark, n, lines, cut)
 		}
 	}
 }
