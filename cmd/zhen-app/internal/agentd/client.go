@@ -15,10 +15,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/rs/zerolog"
+	"golang.org/x/time/rate"
 
 	"unheaded/cmd/zhen-app/internal/outbound"
 )
@@ -27,6 +29,9 @@ const (
 	confirmPath = "/api/v1/agent/confirm"
 	modelsPath  = "/api/v1/models"
 	maxReply    = 1 << 20
+	// stopAgain is how long a stop that the daemon's rate limit refused waits
+	// before it is sent again.
+	stopAgain = 200 * time.Millisecond
 )
 
 var (
@@ -40,6 +45,8 @@ var (
 	ErrPersonFull = errors.New("you have too many calls running in zhen-agentd already: wait for one to end, then send this again")
 	// ErrFull: the app has as many calls running as it may have.
 	ErrFull = errors.New("too many calls are running in zhen-agentd: try again in a moment")
+
+	errNobody = fmt.Errorf("%w: a call with nobody behind it is not sent", ErrUnreachable)
 )
 
 // Refusal is what the browser is told of an error of this package: a status
@@ -87,16 +94,22 @@ type Config struct {
 	// MaxCalls is how many calls may run at once, MaxCallsPerPerson how many
 	// of them for one person.
 	MaxCalls, MaxCallsPerPerson int
-	Log                         zerolog.Logger
+	// CallsPerSecond is how many calls are sent a second, and twice as many at
+	// once after a pause; the others wait their turn. 0 is no limit. The daemon
+	// has a limit for each address and the app is one address: under it, there
+	// is always room left for the emergency stop, which waits for nothing.
+	CallsPerSecond int
+	Log            zerolog.Logger
 }
 
 // Client is safe for concurrent use.
 type Client struct {
 	cfg  Config
 	http *http.Client
-	// work is what a person starts. control is what must get through while
-	// all of that hangs: the emergency stop, and the reads.
-	work, control *room
+	// work is what a person starts, reads what they look at while that hangs,
+	// and stops the emergency stop, which must get through whatever hangs.
+	work, reads, stops *room
+	pace               *rate.Limiter
 
 	mu   sync.Mutex
 	down bool // the last question could not be gated, and the log says so
@@ -110,18 +123,26 @@ func New(cfg Config) (*Client, error) {
 	if cfg.MaxCalls < 1 || cfg.MaxCallsPerPerson < 1 {
 		return nil, errors.New("agentd: the most calls at once must be at least 1")
 	}
+	pace := rate.NewLimiter(rate.Inf, 0)
+	if n := cfg.CallsPerSecond; n > 0 {
+		pace = rate.NewLimiter(rate.Limit(n), 2*n)
+	}
 	return &Client{
-		cfg: cfg,
+		cfg:  cfg,
+		pace: pace,
 		// A person's token goes where it was sent and nowhere else.
-		http:    &http.Client{Transport: cfg.Transport, CheckRedirect: outbound.NoRedirect},
-		work:    newRoom(cfg.MaxCalls, cfg.MaxCallsPerPerson),
-		control: newRoom(cfg.MaxCalls, cfg.MaxCallsPerPerson),
+		http:  &http.Client{Transport: cfg.Transport, CheckRedirect: outbound.NoRedirect},
+		work:  newRoom(cfg.MaxCalls, cfg.MaxCallsPerPerson),
+		reads: newRoom(cfg.MaxCalls, cfg.MaxCallsPerPerson),
+		stops: newRoom(cfg.MaxCalls, cfg.MaxCallsPerPerson),
 	}, nil
 }
 
 // Running names the calls that are running now, oldest first: what a stopping
 // app cuts.
-func (c *Client) Running() []string { return append(c.work.list(), c.control.list()...) }
+func (c *Client) Running() []string {
+	return slices.Concat(c.work.list(), c.reads.list(), c.stops.list())
+}
 
 // Reply is the daemon's own status and body, a refusal included.
 type Reply struct {
@@ -149,7 +170,8 @@ type call struct {
 	body  any
 	// read is a GET.
 	read bool
-	// urgent has a place of its own beside a person's other calls.
+	// urgent is the emergency stop: it has places of its own, does not wait its
+	// turn, and is sent again when the daemon's rate limit refuses it.
 	urgent bool
 	// finish: the call changes something, and the daemon does its work inside
 	// the request, so a closed tab must not stop it halfway. A stopping app
@@ -160,22 +182,49 @@ type call struct {
 // do sends one call as who.
 func (c *Client) do(ctx context.Context, who Caller, q call) (Reply, error) {
 	if who == nil {
-		return Reply{}, fmt.Errorf("%w: a call with nobody behind it is not sent", ErrUnreachable)
+		return Reply{}, errNobody
 	}
 	places := c.work
-	if q.read || q.urgent {
-		places = c.control
+	switch {
+	case q.urgent:
+		places = c.stops
+	case q.read:
+		places = c.reads
 	}
 	leave, err := places.enter(who.Subject(), q.name)
 	if err != nil {
 		return Reply{}, err
 	}
 	defer leave()
+	return c.send(ctx, who, q)
+}
+
+// send is do for a caller that has a place.
+func (c *Client) send(ctx context.Context, who Caller, q call) (Reply, error) {
 	if q.finish {
 		ctx = context.WithoutCancel(ctx)
 	}
 	ctx, cancel := context.WithTimeout(ctx, q.limit)
 	defer cancel()
+	for q.urgent {
+		reply, err := c.once(ctx, who, q)
+		if reply.Status != http.StatusTooManyRequests {
+			return reply, err
+		}
+		select {
+		case <-ctx.Done():
+			return reply, err
+		case <-time.After(stopAgain):
+		}
+	}
+	if err := c.pace.Wait(ctx); err != nil {
+		return Reply{}, ErrFull // its turn does not come inside its limit
+	}
+	return c.once(ctx, who, q)
+}
+
+// once is one request.
+func (c *Client) once(ctx context.Context, who Caller, q call) (Reply, error) {
 	method, body := http.MethodGet, io.Reader(http.NoBody)
 	if !q.read {
 		b, err := encode(q.body)

@@ -159,7 +159,7 @@ func TestOneLineAnOutage(t *testing.T) {
 	var log bytes.Buffer
 	c := clientAt(t, srv.URL, time.Minute, &log)
 	for _, step := range []struct{ status, lines int }{
-		{200, 0}, {502, 1}, {502, 1}, {403, 1}, {200, 2}, {200, 2}, {503, 3}, {200, 4},
+		{200, 0}, {502, 1}, {502, 1}, {403, 2}, {200, 3}, {200, 3}, {503, 4}, {200, 5},
 	} {
 		status = step.status
 		_, _ = c.Ask(t.Context(), gatetest.Operator(), NewQuestion("canary-goal", "canary-question"))
@@ -169,6 +169,31 @@ func TestOneLineAnOutage(t *testing.T) {
 	}
 	if strings.Contains(log.String(), "canary") || !strings.Contains(log.String(), "the gate is required (HTTP 502)") {
 		t.Errorf("log %s", &log)
+	}
+}
+
+// TestOnePersonRefusedIsNoOutage: the log names them, and not that the gate is
+// down and up again.
+func TestOnePersonRefusedIsNoOutage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "Bearer test-eve" {
+			w.WriteHeader(http.StatusForbidden)
+		}
+		_, _ = io.WriteString(w, `{"answer":"a"}`)
+	}))
+	defer srv.Close()
+	var log bytes.Buffer
+	c := clientAt(t, srv.URL, time.Minute, &log)
+	for range 3 {
+		if _, err := c.Ask(t.Context(), named("eve"), NewQuestion("q", "q")); !errors.Is(err, ErrGate) {
+			t.Errorf("%v", err)
+		}
+		if _, err := c.Ask(t.Context(), named("olga"), NewQuestion("q", "q")); err != nil {
+			t.Errorf("%v", err)
+		}
+	}
+	if got := log.String(); strings.Count(got, "\n") != 3 || strings.Count(got, `"subject":"eve"`) != 3 || strings.Contains(got, "gates questions again") {
+		t.Errorf("log %s", got)
 	}
 }
 
