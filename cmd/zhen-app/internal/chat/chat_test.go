@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -380,14 +381,32 @@ func TestTheHistoryIsBounded(t *testing.T) {
 			t.Errorf("cut inside a character: %q", q)
 		}
 	}
-	for i := range 99 {
-		h.add(key(strings.Repeat("s", i+1)), "q", "a")
+}
+
+// TestOnePersonPushesOutNobodyElse: the page has a new session at each load. A
+// person's eleventh takes the place of their own oldest; the hundred and first
+// of all takes the oldest of all.
+func TestOnePersonPushesOutNobodyElse(t *testing.T) {
+	h := newHistory(10)
+	at := func(person string, i int) session { return session{person, strconv.Itoa(i)} }
+	h.add(at("olga", 0), "q", "a")
+	for i := range 200 {
+		h.add(at("ann", i), "q", "a")
 	}
-	if h.last(key("a"), 1) == nil {
-		t.Error("the hundredth session pushed one out")
+	if h.last(at("olga", 0), 1) == nil {
+		t.Error("ann's sessions pushed olga's out")
 	}
-	h.add(session{"ann", "a"}, "q", "a")
-	if h.last(key("a"), 1) != nil || h.last(key("s"), 1) == nil || h.last(session{"ann", "a"}, 1) == nil || len(h.sessions) != 100 || len(h.order) != 100 {
+	if h.last(at("ann", 189), 1) != nil || h.last(at("ann", 190), 1) == nil || h.last(at("ann", 199), 1) == nil || len(h.sessions) != 11 || len(h.order) != 11 {
+		t.Errorf("%d sessions, and not ann's ten newest", len(h.sessions))
+	}
+	for i := range 89 {
+		h.add(at("p"+strconv.Itoa(i/10), i), "q", "a")
+	}
+	if len(h.sessions) != 100 || h.last(at("olga", 0), 1) == nil {
+		t.Errorf("%d sessions, and the hundredth pushed one out", len(h.sessions))
+	}
+	h.add(at("eve", 0), "q", "a")
+	if h.last(at("olga", 0), 1) != nil || h.last(at("ann", 190), 1) == nil || h.last(at("eve", 0), 1) == nil || len(h.sessions) != 100 || len(h.order) != 100 {
 		t.Errorf("%d sessions, and not the oldest went", len(h.sessions))
 	}
 }

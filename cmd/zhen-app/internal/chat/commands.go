@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"unheaded/cmd/zhen-app/internal/agentd"
 	"unheaded/cmd/zhen-app/internal/gate"
@@ -48,13 +49,31 @@ Type anything else to ask Zhenai. The answer comes from the model, through zhen-
 // back: a runbook's path and why it is not approved.
 const maxRefusal = 600
 
+// interval is how often a job may run, as zhen-agentd writes it: 30m, 6h,
+// daily@03:00, weekly@sun@03:00. The daemon says what is wrong with one.
+var interval = regexp.MustCompile(`^([0-9]+[mh]|(daily|weekly)@\S+)$`)
+
+// plain is a line as a command's words: without the space and the punctuation
+// round each, so that "emergency stop!" stops.
+func plain(line string) string {
+	var words []string
+	for _, w := range strings.Fields(line) {
+		if w = strings.TrimFunc(w, func(c rune) bool { return !unicode.IsLetter(c) && !unicode.IsNumber(c) }); w != "" {
+			words = append(words, w)
+		}
+	}
+	return strings.Join(words, " ")
+}
+
 // command answers a question that is one of the chat's commands, as Markdown,
 // without the model. ok is false for any other question.
 func (c *Chat) command(ctx context.Context, who gate.Person, question string) (answer string, ok bool) {
 	q := strings.ToLower(question)
-	first, rest, _ := strings.Cut(q, " ")
-	switch q {
-	case "help", "commands", "list commands", "?":
+	if q == "?" {
+		return helpText, true
+	}
+	switch plain(q) {
+	case "help", "commands", "list commands":
 		return helpText, true
 	case "kingdom status", "kingdom", "full status", "dashboard":
 		return c.kingdomCommand(ctx), true
@@ -76,29 +95,27 @@ func (c *Chat) command(ctx context.Context, who gate.Person, question string) (a
 	case "trust":
 		return c.trust(), true
 	}
-	switch first {
+	words := strings.Fields(q)
+	switch first, rest := words[0], words[1:]; first {
 	case "run", "execute":
 		// A live run answers to a person at the daemon's gate, and a chat line
 		// is no such answer. Only a listed name makes this a command.
-		if words := strings.Fields(rest); len(words) > 0 {
-			if r, known := runbooks.Find(c.runbooks(), words[len(words)-1]); known {
+		if len(rest) > 0 {
+			if r, known := runbooks.Find(c.runbooks(), rest[len(rest)-1]); known {
 				return "Runbooks do not run from chat. Use `zhen-cli`: `/runbook exec " + r.Name + "`, then `/confirm <token>`.", true
 			}
 		}
 	case "generate":
-		return generate(strings.Fields(rest)), true
+		return generate(rest), true
 	case "schedule":
-		if words := strings.Fields(rest); len(words) > 0 && strings.Contains(rest, "every") {
-			every := "30m"
-			if len(words) > 2 {
-				every = words[len(words)-1]
-			}
-			return c.schedule(ctx, who, words[0], every), true
+		// Nothing looser: an everyday sentence can begin with these words.
+		if len(rest) == 3 && rest[1] == "every" && interval.MatchString(rest[2]) {
+			return c.schedule(ctx, who, rest[0], rest[2]), true
 		}
 	case "unschedule":
-		if name := strings.TrimSpace(rest); name != "" {
-			reply, err := c.cfg.Daemon.Unschedule(ctx, who, name)
-			return c.scheduled(who, reply, err, "Unschedule error", "Unscheduled `"+name+"`."), true
+		if len(rest) == 1 {
+			reply, err := c.cfg.Daemon.Unschedule(ctx, who, rest[0])
+			return c.scheduled(who, reply, err, "Unschedule error", "Unscheduled `"+rest[0]+"`."), true
 		}
 	}
 	if strings.Contains(q, "trust level") {
@@ -154,7 +171,7 @@ func (c *Chat) scheduled(who gate.Person, reply agentd.Reply, err error, failed,
 		c.cfg.Log.Warn().Err(err).Str("subject", who.Subject()).Msg("a schedule command was not carried out")
 		return fmt.Sprintf("%s (%d): %s", failed, status, sentence)
 	case reply.Status != http.StatusOK:
-		return fmt.Sprintf("%s (%d): %s", failed, reply.Status, reply.Reason())
+		return fmt.Sprintf("%s (%d): %s", failed, reply.Status, clip(reply.Reason(), maxRefusal))
 	}
 	return done
 }
