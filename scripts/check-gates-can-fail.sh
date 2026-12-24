@@ -770,6 +770,17 @@ provoke_well_bff_sessions() {
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_well_bff_front_roles() {
+    # Contract (ADR-114 N5, note of 2026-12-24): the two later fronts' roles
+    # reach the view of their own rows and nothing else. Grant one of them
+    # the table, and it reads every front's sessions.
+    local f="db/migrations/076_app_bff_front_roles.sql"
+    backup "${f}"
+    grep -q '^GRANT SELECT, INSERT, UPDATE .* ON bff_sessions_own$' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+    printf '\nGRANT SELECT ON bff_sessions TO bff_tyrin;\n' >>"${REPO_ROOT}/${f}"
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_well_identity() {
     # Contract (S-FEDERATE Step 77): a public or OAuth-only user holds
     # observer or guest at most. Drop the role-row trigger from 069, so
@@ -1622,6 +1633,7 @@ well/test-zhen-captures|provoke_well_zhen_captures|slow|the one-label-per-source
 well/test-api-keys|provoke_well_api_keys|slow|the 366-day expiry cap on api_keys turned into CHECK (true) in 036 (needs docker)
 well/test-identity|provoke_well_identity|slow|the role-row trigger dropped from 069, so a public user can be made admin (needs docker)
 well/test-bff-sessions|provoke_well_bff_sessions|slow|the check option dropped from bff_sessions_own in 056, so one front can write a session in another's name (needs docker)
+well/test-bff-front-roles|provoke_well_bff_front_roles|slow|the sessions table granted to bff_tyrin in 076, so one front can read every front's sessions (needs docker)
 check-ebpf-loads|provoke_ebpf_loads|slow|canary-ebpf with its bounds-check black_box removed, a real verifier rejection (needs sudo)
 test-go-root|provoke_go_root|slow|pkg/ebpf OpenPinnedMap no longer refuses a per-CPU map, which only a root test reaches (needs sudo)
 test-honeypot-personas|provoke_honeypot_personas|slow|the decoy machines' egress table rendered with policy accept, so a persona can start a flow out (needs sudo)
