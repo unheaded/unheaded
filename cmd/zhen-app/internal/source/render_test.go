@@ -210,6 +210,10 @@ func TestHeadingsGetPrefixedUniqueIDsAndAnOutline(t *testing.T) {
 	if !slices.Equal(res.Outline, want) {
 		t.Errorf("outline %+v", res.Outline)
 	}
+	// A number that a heading of its own has is not given again.
+	if q, _ := look(t, "# T 1\n# T\n# T\n"); !slices.Equal(q.ids, []string{"md-t-1", "md-t", "md-t-2"}) {
+		t.Errorf("%v", q.ids)
+	}
 	var ids []string
 	for _, h := range res.Outline {
 		ids = append(ids, h.ID)
@@ -408,6 +412,9 @@ func TestALinkIsNeverInsideALink(t *testing.T) {
 		}
 	}
 	look(t, "[a [b](https://c.example) d](https://e.example)")
+	if p, _ := look(t, "[a <https://b.example> c](https://d.example)"); p.text != "a https://b.example c" {
+		t.Errorf("an address in a link's text: %q", p.text)
+	}
 	if p, _ := look(t, "[![x [y](javascript:z)](a.png)](https://y.example)"); !strings.Contains(p.text, "javascript:z") {
 		t.Errorf("an address is lost: %s", p.html)
 	}
@@ -416,6 +423,11 @@ func TestALinkIsNeverInsideALink(t *testing.T) {
 func TestClassifyFailsClosed(t *testing.T) {
 	if k, _ := classify("https://a.example"); k != linkFollow {
 		t.Error("https is not followed")
+	}
+	for _, dest := range []string{"//evil.example/x", `\\evil.example\x`} {
+		if k, _ := classify(dest); k != linkBlocked {
+			t.Errorf("%q takes the page's scheme and is not refused: %v", dest, k)
+		}
 	}
 	for _, dest := range []string{
 		"", " ", "javascript:x", "https:", "http:///", "weird", "a:b", "\x00https://a.example", "https://a.example/b c",
@@ -607,6 +619,7 @@ func TestHighlighterIsNotBelieved(t *testing.T) {
 			return `</span>` + html.EscapeString(c) + `<span class="hl-k">`, true
 		},
 		"lost text": func(c, _ string) (string, bool) { return html.EscapeString(c[1:]), true },
+		"lost end":  func(c, _ string) (string, bool) { return html.EscapeString(c[:len(c)-1]), true },
 		"deep": func(c, _ string) (string, bool) {
 			return strings.Repeat(`<span class="hl-k">`, 600) + html.EscapeString(c) + strings.Repeat("</span>", 600), true
 		},

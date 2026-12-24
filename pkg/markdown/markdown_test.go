@@ -22,6 +22,8 @@ func TestRender(t *testing.T) {
 		{"fence", "```go\nx := 1 < 2\n```\n", `<pre><code class="language-go">x := 1 &lt; 2` + "\n</code></pre>\n"},
 		{"indented code", "    a\n    b\n", "<pre><code>a\nb\n</code></pre>\n"},
 		{"quote", "> a\nlazy\n", "<blockquote>\n<p>a\nlazy</p>\n</blockquote>\n"},
+		{"an open fence ends with its quote", "> ```\na\n", "<blockquote>\n<pre><code></code></pre>\n</blockquote>\n<p>a</p>\n"},
+		{"an open fence ends with its item", "- ```\na\n", "<ul>\n<li>\n<pre><code></code></pre>\n</li>\n</ul>\n<p>a</p>\n"},
 		{"tight list", "- a\n- b\n", "<ul>\n<li>a</li>\n<li>b</li>\n</ul>\n"},
 		{"loose list", "- a\n\n- b\n", "<ul>\n<li>\n<p>a</p>\n</li>\n<li>\n<p>b</p>\n</li>\n</ul>\n"},
 		{"ordered", "3. a\n4. b\n", "<ol start=\"3\">\n<li>a</li>\n<li>b</li>\n</ol>\n"},

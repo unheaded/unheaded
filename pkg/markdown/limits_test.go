@@ -4,6 +4,7 @@
 package markdown
 
 import (
+	"fmt"
 	"maps"
 	"strings"
 	"testing"
@@ -141,6 +142,25 @@ func TestParseLimitedCutsAndKeepsTheRest(t *testing.T) {
 		if !found {
 			t.Errorf("%s: no Plain node holds %q: %s", c.name, c.plain, render(doc))
 		}
+	}
+}
+
+// The rows after a cut are in the Plain node, each once.
+func TestACutTableLosesAndRepeatsNoRow(t *testing.T) {
+	var src strings.Builder
+	src.WriteString("[r]: /d\n[s]: /d\nwords\n|h|\n|-|\n")
+	for k := range 40 {
+		fmt.Fprintf(&src, "|row%d.|\n", k)
+	}
+	doc, cut := ParseLimited([]byte(src.String()), Limits{Nodes: 30})
+	all := allText(doc)
+	for k := range 40 {
+		if n := strings.Count(all, fmt.Sprintf("row%d.", k)); n != 1 {
+			t.Errorf("row %d is there %d times", k, n)
+		}
+	}
+	if !cut.Nodes || len(collect(doc, TableRow)) < 3 || len(collect(doc, Plain)) != 1 {
+		t.Errorf("cut %+v: %s", cut, render(doc))
 	}
 }
 
