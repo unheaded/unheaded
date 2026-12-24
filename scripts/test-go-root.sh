@@ -146,6 +146,8 @@ for pkg in "${PKGS[@]}"; do
         "CARTRIDGE_OBJ=${OBJ_DIR}/cartridge-ebpf" \
         "HOP_OBJ=${OBJ_DIR}/hop-ebpf" \
         "LATENCY_PROBE_OBJ=${OBJ_DIR}/latency-probe" \
+        "PACKET_MARKER_OBJ=${OBJ_DIR}/packet-marker" \
+        "FLOW_TRACKER_OBJ=${OBJ_DIR}/flow-tracker" \
         "HOP_ENFORCE_OBJ=${HOP_ENFORCE_OBJ}" \
         "CART_BIN=${REPO_ROOT}/crates/upc-cartridge/target/release/cart" \
         "HEIMDALL_BPF_DIR=${REPO_ROOT}/crates/heimdall-bpf/target/bpfel-unknown-none/release" \
@@ -155,7 +157,7 @@ for pkg in "${PKGS[@]}"; do
         grep -B2 -A8 -- '--- FAIL' "$log" | head -40 >&2 || tail -20 "$log" >&2
         echo "[FAIL] ${pkg} (exit ${rc})"
         fail=1
-    elif grep -E -q 'needs root \(CAP_BPF\)|not built|not found|missing' <(grep -B1 -- '--- SKIP' "$log"); then
+    elif grep -E -q 'needs root \(CAP_BPF\)|not built|not found|missing|to a built' <(grep -B1 -- '--- SKIP' "$log"); then
         grep -B1 -- '--- SKIP' "$log" >&2
         echo "[FAIL] ${pkg}: a root test skipped, so it did not run"
         fail=1
