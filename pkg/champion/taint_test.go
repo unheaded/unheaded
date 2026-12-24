@@ -6,6 +6,7 @@ package champion
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -43,25 +44,54 @@ func TestTaint_HoldsAMutatingCallWhateverItsChain(t *testing.T) {
 	}
 }
 
-// The three carve-outs stay: each only simulates, stops, or runs what a person
-// set beforehand. The ordinary rules still apply to them.
-func TestTaint_LeavesTheCarveOuts(t *testing.T) {
+// What AlwaysConfirmTools lets through unasked is a person's: their dry run and
+// their emergency stop. A run that has read somebody else's text gets neither
+// (review of 2026-12-24, M1: an attached file paused the scheduler), whatever
+// its chain, and the scheduler does not hear of it.
+func TestTaint_HoldsWhatAPersonMayDoAtOnce(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []ToolCall{
 		{Name: "runbook_execute", Args: map[string]any{"name": "infra/safe", "dry_run": true}},
 		{Name: "schedule_update", Args: map[string]any{"op": "pause", "paused": true}},
-		{Name: "runbook_execute", Args: map[string]any{"name": "infra/safe"}, standing: true},
 	} {
-		tc.Tainted = true
-		tc.Justification = []Reference{canonicalRef("t")}
 		c, _ := newTestChampion(t)
+		sched := &recScheduler{}
+		c.WithScheduleUpdater(sched)
+		for _, ref := range []Reference{canonicalRef("t"), {Topic: "t", SourceTrust: "direct-user"}, externalRef("t", "x")} {
+			tc.Tainted, tc.Justification = true, []Reference{ref}
+			_, err := c.Dispatch(ctx, tc)
+			var ge *GateError
+			if !errors.As(err, &ge) || !ge.PendingConfirmation() {
+				t.Errorf("tainted %s %v on %s: %v", tc.Name, tc.Args, ref.SourceTrust, err)
+			}
+		}
+		if len(sched.ops) != 0 {
+			t.Errorf("a tainted %s reached the scheduler: %v", tc.Name, sched.ops)
+		}
+		// The person's own is still immediate.
+		tc.Tainted, tc.Justification = false, []Reference{{Topic: "user-typed-schedule-command", SourceTrust: "direct-user"}}
 		if d, err := c.AcceptToolCall(ctx, tc); err != nil || !d.Allow {
-			t.Errorf("%s %v: %+v %v", tc.Name, tc.Args, d, err)
+			t.Errorf("a person's %s %v: %+v %v", tc.Name, tc.Args, d, err)
 		}
-		tc.Justification = []Reference{externalRef("t", "x")}
-		if d, _ := c.AcceptToolCall(ctx, tc); !d.PendingConfirmation {
-			t.Errorf("%s %v on an untrusted chain was not held: %+v", tc.Name, tc.Args, d)
+		if tc.Name == "schedule_update" {
+			if _, err := c.Dispatch(ctx, tc); err != nil || len(sched.ops) != 1 {
+				t.Errorf("a person's stop: %v, %v reached the scheduler", err, sched.ops)
+			}
 		}
+	}
+}
+
+// A job a person set beforehand has its confirmation, so taint does not hold
+// it. The ordinary rules still apply.
+func TestTaint_LeavesAStandingJob(t *testing.T) {
+	c, _ := newTestChampion(t)
+	tc := ToolCall{Name: "runbook_execute", Args: map[string]any{"name": "infra/safe"}, standing: true, Tainted: true, Justification: []Reference{canonicalRef("t")}}
+	if d, err := c.AcceptToolCall(context.Background(), tc); err != nil || !d.Allow {
+		t.Errorf("a standing job: %+v %v", d, err)
+	}
+	tc.Justification = []Reference{externalRef("t", "x")}
+	if d, _ := c.AcceptToolCall(context.Background(), tc); !d.PendingConfirmation {
+		t.Errorf("on an untrusted chain it was not held: %+v", d)
 	}
 }
 
