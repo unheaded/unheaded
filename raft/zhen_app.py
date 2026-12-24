@@ -565,9 +565,12 @@ def _search_memories(question):
     caller shows it beside the live answer and never instead of it. A failure
     here is no match, never an error on the chat path."""
     q = (question or '').strip()
-    if pg_conn is None or not q or len(q.encode('utf-8')) > MEMORY_RECALL_MAX_QUERY_BYTES:
+    if pg_conn is None or not q:
         return None
     try:
+        # In the try: JSON may carry a lone surrogate, which does not encode.
+        if len(q.encode('utf-8')) > MEMORY_RECALL_MAX_QUERY_BYTES:
+            return None
         cur = pg_conn.cursor()
         cur.execute(MEMORY_RECALL_SQL, {'q': q, 'k': 1})
         rows = cur.fetchall()

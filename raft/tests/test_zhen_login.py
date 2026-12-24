@@ -285,8 +285,8 @@ def test_budget_sums_stay_under_the_issuers_limits():
     assert {'dashboard-backend', 'kanban-app', 'wiki-server'} <= set(fronts), fronts
     per_user = _go_const('pkg/bff/failures.go', 'DefaultClientUserLoginFailures')
     per_client = _go_const('pkg/bff/failures.go', 'DefaultClientLoginFailures')
-    pair = _go_const('cmd/unheaded-auth/lockout.go', 'maxFailuresPerPair')
-    source = _go_const('cmd/unheaded-auth/lockout.go', 'maxFailuresPerSource')
+    pair = _go_const('cmd/unheaded-auth/lockout.go', 'defaultFailuresPerPair')
+    source = _go_const('cmd/unheaded-auth/lockout.go', 'defaultFailuresPerSource')
     user_sum = len(fronts) * per_user + zhen_login.CLIENT_USER_FAILURES
     client_sum = len(fronts) * per_client + zhen_login.CLIENT_FAILURES
     assert user_sum < pair, f'{fronts} at {per_user} each plus this UI: {user_sum}, issuer locks at {pair}'
@@ -320,15 +320,15 @@ def test_unset_budgets_are_the_defaults():
 def test_this_front_knows_the_issuers_limits():
     # A budget that alone reaches the issuer's lock is refused at start; that
     # needs the issuer's numbers, which must be the issuer's.
-    assert zhen_login.ISSUER_PAIR_LOCKOUT == _go_const('cmd/unheaded-auth/lockout.go', 'maxFailuresPerPair')
-    assert zhen_login.ISSUER_SOURCE_LOCKOUT == _go_const('cmd/unheaded-auth/lockout.go', 'maxFailuresPerSource')
+    assert zhen_login.ISSUER_PAIR_LOCKOUT == _go_const('cmd/unheaded-auth/lockout.go', 'defaultFailuresPerPair')
+    assert zhen_login.ISSUER_SOURCE_LOCKOUT == _go_const('cmd/unheaded-auth/lockout.go', 'defaultFailuresPerSource')
     assert zhen_login.ISSUER_PAIR_LOCKOUT == _go_const('pkg/bff/failures.go', 'IssuerPairLockout')
     assert zhen_login.ISSUER_SOURCE_LOCKOUT == _go_const('pkg/bff/failures.go', 'IssuerSourceLockout')
 
 
 @pytest.mark.parametrize('env', [
-    {'AUTH_BFF_USER_LOGIN_FAILURES': '10', 'AUTH_BFF_CLIENT_LOGIN_FAILURES': '12'},
-    {'AUTH_BFF_USER_LOGIN_FAILURES': '2', 'AUTH_BFF_CLIENT_LOGIN_FAILURES': '25'},
+    {'AUTH_BFF_USER_LOGIN_FAILURES': '12', 'AUTH_BFF_CLIENT_LOGIN_FAILURES': '14'},
+    {'AUTH_BFF_USER_LOGIN_FAILURES': '2', 'AUTH_BFF_CLIENT_LOGIN_FAILURES': '30'},
     {'AUTH_BFF_CLIENT_LOGIN_FAILURES': '400'},
 ])
 def test_a_budget_that_alone_reaches_the_issuers_limit_stops_login(env):
@@ -339,7 +339,7 @@ def test_a_budget_that_alone_reaches_the_issuers_limit_stops_login(env):
 def test_a_budget_just_under_the_issuers_limits_is_taken():
     login = zhen_login.Login.from_env('http://127.0.0.1:20111', environ={
         'AUTH_ISSUER_URL': 'https://issuer.test',
-        'AUTH_BFF_USER_LOGIN_FAILURES': '9', 'AUTH_BFF_CLIENT_LOGIN_FAILURES': '24'})
+        'AUTH_BFF_USER_LOGIN_FAILURES': '11', 'AUTH_BFF_CLIENT_LOGIN_FAILURES': '29'})
     assert login.config_error() is None
 
 

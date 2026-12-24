@@ -153,6 +153,14 @@ def test_a_blank_or_overlong_question_asks_the_well_nothing(monkeypatch):
     assert zhen_app._search_memories('x' * cap) is not None
 
 
+def test_a_lone_surrogate_is_no_match_not_an_error(monkeypatch):
+    # JSON can carry one, and it does not encode to UTF-8.
+    conn = _Conn([ROW])
+    monkeypatch.setattr(zhen_app, 'pg_conn', conn)
+    assert zhen_app._search_memories('restart ' + chr(0xD800) + ' wotan') is None
+    assert conn.calls == []
+
+
 def test_the_match_needs_no_rag_pipeline(monkeypatch):
     monkeypatch.setattr(zhen_app, 'pg_conn', _Conn([ROW]))
     monkeypatch.setattr(zhen_app, 'rag', None)
