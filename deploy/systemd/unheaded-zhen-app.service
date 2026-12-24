@@ -8,7 +8,8 @@
 # Install (users first: deploy/sysusers.d/unheaded.conf, see its header):
 #   the app's code, outside any home:
 #     sudo install -d -m 0755 /usr/local/lib/unheaded/zhen-app /usr/local/share/unheaded/zhen
-#     git archive develop raft | sudo tar -x -C /usr/local/lib/unheaded/zhen-app
+#     git archive develop raft pkg/zhencapture/redact_patterns.json | sudo tar -x -C /usr/local/lib/unheaded/zhen-app
+#       (without the redaction rules the app saves no conversation, and says so)
 #     git archive develop runbooks skills | sudo tar -x -C /usr/local/share/unheaded/zhen
 #   its Python environment, /usr/local/lib/unheaded/zhen-app/venv, from the
 #     hash lock raft/runtime/requirements.txt (no model library: the memory

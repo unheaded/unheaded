@@ -1752,16 +1752,26 @@ sources:
     owner: architect
     status: gap
     note: "installed on west 2026-11-12 (a host unit on loopback 20110)"
-  - id: unit/unheaded-llama
+  - id: west/unheaded-llama
     host: west
     kind: journal-unit
     match: unheaded-llama.service
     retention: operational
     max_silence: n/a
-    canary: "none: excluded"
+    canary: "none: runs when started"
     owner: architect
-    status: "excluded:unit file only; not installed on any host"
-    note: "S-ZHEN-FRONT Phase 10 installs it on west (attended), disabled; it becomes a west/ entry with status gap then"
+    status: shipped
+    note: "Started by hand or for the night (unheaded-llama-night), so no silence bound fits. Installed on west 2026-12-24, lines seen in the log store that day"
+  - id: west/unheaded-llama-night
+    host: west
+    kind: journal-unit
+    match: unheaded-llama-night.service
+    retention: operational
+    max_silence: n/a
+    canary: "none: runs when started"
+    owner: architect
+    status: shipped
+    note: "Starts and stops the model around the overnight worker: a few lines a night. Installed on west 2026-12-24, lines seen in the log store that day"
   - id: unit/unheaded-vor-refresh
     host: west
     kind: journal-unit
@@ -1790,16 +1800,16 @@ sources:
     canary: "none: excluded"
     owner: architect
     status: "excluded:unit file only; installed by S-ZHEN-SWITCH Phase 8B, part of the Zhen switch (ADR-149)"
-  - id: unit/unheaded-zhen-app
+  - id: west/unheaded-zhen-app
     host: west
     kind: journal-unit
     match: unheaded-zhen-app.service
     retention: operational
     max_silence: n/a
-    canary: "none: excluded"
+    canary: "none: runs when started"
     owner: architect
-    status: "excluded:unit file only; not installed on any host"
-    note: "S-ZHEN-FRONT Phase 10 installs it on west (attended), disabled; it becomes a west/ entry with status gap then"
+    status: shipped
+    note: "Started by hand, so no silence bound fits. Installed on west 2026-12-24, lines seen in the log store that day"
   - id: unit/unheaded-zhen-module
     host: west
     kind: journal-unit
@@ -1827,39 +1837,43 @@ sources:
     canary: http-get
     owner: developer
     status: "blocked:FND-001"
-  - id: unit/unheaded-hop
+  - id: west/unheaded-hop
     host: west
     kind: journal-unit
     match: unheaded-hop.service
     retention: operational
     max_silence: n/a
-    canary: "none: excluded"
+    canary: "none: runs when started"
     owner: architect
-    status: "excluded:unit file only; not installed on any host (ADR-125 observe mode, built 2026-12-22; the root steps are the attended session's). Once it runs it logs at start, reload and stop only, so no silence bound fits"
-  - id: unit/unheaded-lab-netns
+    status: shipped
+    note: "ADR-125, observe mode in lab125: it logs at start, reload and stop only, so no silence bound fits. Installed on west 2026-12-24, lines seen in the log store that day"
+  - id: west/unheaded-lab-netns
     host: west
     kind: journal-unit
     match: unheaded-lab-netns@.service
     retention: operational
     max_silence: n/a
-    canary: "none: excluded"
+    canary: "none: runs when started"
     owner: architect
-    status: "excluded:unit file only; not installed on any host. A oneshot that makes a lab namespace: one line per start and stop, so no silence bound fits"
-  - id: unit/unheaded-wire-compliance
+    status: shipped
+    note: "A oneshot that makes a lab namespace: one line per start and stop. Installed on west 2026-12-24, lines seen in the log store that day"
+  - id: west/unheaded-wire-compliance
     host: west
     kind: journal-unit
     match: unheaded-wire-compliance.service
     retention: operational
     max_silence: n/a
-    canary: "none: excluded"
+    canary: "none: runs when started"
     owner: moatghost
-    status: "excluded:unit file only; not installed on any host (ADR-127 in the lab namespace, built 2026-12-22; the root steps are the attended session's). A lab plane started by name: it logs at start and on a refused ring record, so no silence bound fits"
-  - id: unit/unheaded-wire-compliance-xdp
+    status: shipped
+    note: "ADR-127 in lab127, started by name: it logs at start and on a refused ring record. Installed on west 2026-12-24, lines seen in the log store that day"
+  - id: west/unheaded-wire-compliance-xdp
     host: west
     kind: journal-unit
     match: unheaded-wire-compliance-xdp.service
     retention: operational
     max_silence: n/a
-    canary: "none: excluded"
+    canary: "none: runs when started"
     owner: moatghost
-    status: "excluded:unit file only; not installed on any host. The loader of compliance-ebpf in the lab namespace: it logs at start and stop only"
+    status: shipped
+    note: "The loader of compliance-ebpf in lab127: it logs at start and stop only. Installed on west 2026-12-24, lines seen in the log store that day"
