@@ -19,12 +19,17 @@ const API = '';  // Same origin
         const method = (init.method || 'GET').toUpperCase();
         const url = new URL(typeof input === 'string' ? input : input.url, location.href);
         if (method !== 'GET' && method !== 'HEAD' && url.origin === location.origin) {
+            const headers = new Headers(init.headers || {});
+            // When zhen-ui-front does the login (pkg/bff) it asks for this
+            // on login, logout and every state-changing request that rides
+            // on the session cookie, as the other fronts do. A cross-site
+            // page cannot set it. The app itself ignores it.
+            headers.set('X-Requested-With', 'unheaded');
             const m = document.cookie.match(/(?:^|; )zhen_csrf=([^;]+)/);
             if (m) {
-                const headers = new Headers(init.headers || {});
                 headers.set('X-Zhen-CSRF', decodeURIComponent(m[1]));
-                init = Object.assign({}, init, { headers: headers });
             }
+            init = Object.assign({}, init, { headers: headers });
         }
         return realFetch(input, init).then(function (resp) {
             if (resp.status === 401 && url.origin === location.origin && !url.pathname.startsWith('/auth/')) {
@@ -75,6 +80,12 @@ document.getElementById('login-form').addEventListener('submit', async (ev) => {
     pw.value = '';
     btn.disabled = false;
     const body = await r.json().catch(() => ({}));
+    if (r.ok && body.mfa_required) {
+        // The front's login answers 200 and asks for a security key. This
+        // page has no key step: say so instead of reloading into the panel.
+        errEl.textContent = 'this account logs in with a security key, which this page cannot ask for';
+        return;
+    }
     if (r.ok) {
         if (body.password_below_floor) {
             alert('Your password is shorter than the 15 characters now asked for. It still works: please have it replaced.');
@@ -84,9 +95,10 @@ document.getElementById('login-form').addEventListener('submit', async (ev) => {
             location.reload();
             return;
         }
-        // The session ended while the page was in use (a login lasts 15
-        // minutes). Keep the page and what is typed in it, and fetch again
-        // what needed a login.
+        // The session ended while the page was in use (15 minutes when
+        // the app keeps it; idle 30 minutes or 12 hours in all when the
+        // front keeps it in the Well). Keep the page and what is typed in
+        // it, and fetch again what needed a login.
         fetch(API + '/auth/me').then(m => m.ok ? m.json().then(showWho) : showLogin()).catch(showLogin);
         refreshStats();
         return;

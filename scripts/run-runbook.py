@@ -12,6 +12,8 @@ Reads a runbook YAML file and executes steps sequentially with:
 - Rollback on failure
 - Dry-run mode for validation
 - Steps with `host:` run only on that host (exit 2 elsewhere)
+- --require-approved (or RUNBOOK_REQUIRE_APPROVED=1): a live run only of a
+  runbook its author approved (off unless asked for)
 
 Usage:
   python3 scripts/run-runbook.py runbooks/observe/service-health-sweep.yaml
@@ -20,6 +22,7 @@ Usage:
 """
 
 import argparse
+import datetime
 import ipaddress
 import json
 import os
@@ -47,6 +50,265 @@ LOCAL_HOST = socket.gethostname().split(".")[0].lower()
 def load_runbook(path):
     with open(path) as f:
         return yaml.safe_load(f)
+
+
+# --require-approved: the approval rule of ADR-024 "Authorship and approval",
+# as the Champion applies it to a live run (pkg/champion/runbookapproval.go,
+# RunbookApproval, the rule's home; this is its copy for a run by hand, and
+# pkg/champion/testdata/runbook-approval-states.json holds both to the same
+# rows). Approved means: UTF-8 with LF or CRLF line ends and no directive, one
+# YAML document, one metadata mapping whose keys are plain strings, and in
+# it, each written once and as a string,
+#
+#   status: approved
+#   approved_by: <a name>
+#   approved_at: "YYYY-MM-DD"   (not after today, UTC)
+#
+# The file is read as YAML nodes, so what counts is what is written: a value
+# that arrives through an alias, a merge key, a second document, a duplicated
+# key (yaml.safe_load keeps the last one) or another type is not an approval,
+# nor is one in a file where any other mapping writes a key twice.
+# A value is judged by its text before its type, so the answer does not
+# depend on YAML 1.1 (here) or 1.2 (the Champion) resolving the scalar.
+REQUIRE_APPROVED_ENV = "RUNBOOK_REQUIRE_APPROVED"
+APPROVAL_NEEDS = "a live run needs metadata.status approved, approved_by and approved_at: ADR-024"
+MAX_RUNBOOK_NESTING = 64  # champion.MaxRunbookNesting
+MAX_APPROVER_BYTES = 64
+_LETTERS = "A-Za-z\u00c0-\u1fff\u3040-\ud7ff"  # any script; no invisible, spacing or direction characters
+_APPROVER = re.compile(f"[{_LETTERS}][{_LETTERS}0-9._@-]*( [{_LETTERS}0-9._@-]+)*")
+_NOT_APPROVERS = {"y", "n", "yes", "no", "on", "off", "true", "false", "null"}
+_ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_YAML_STR = "tag:yaml.org,2002:str"
+_YAML_MAP = "tag:yaml.org,2002:map"
+
+
+class _AliasNode(yaml.Node):
+    """An alias, kept as itself instead of the node it names."""
+    id = "alias"
+
+
+class _ApprovalLoader(yaml.SafeLoader):
+    """Composes nodes the way yaml.v3 hands them to the Champion: an alias
+    stays an alias (one that names nothing fails in yaml.safe_load), a scalar under the
+    non-specific tag `!` is a string when quoted, and nesting is capped."""
+
+    _depth = 0
+
+    def compose_node(self, parent, index):
+        if self._depth > MAX_RUNBOOK_NESTING:
+            raise yaml.YAMLError(f"nests deeper than {MAX_RUNBOOK_NESTING} levels")
+        if self.check_event(yaml.AliasEvent):
+            event = self.get_event()
+            return _AliasNode("!alias", event.anchor, event.start_mark, event.end_mark)
+        # Quoted only: a plain scalar under `!` keeps its resolved type.
+        bang = self.check_event(yaml.ScalarEvent) and self.peek_event().tag == "!" and self.peek_event().style
+        self._depth += 1
+        try:
+            node = super().compose_node(parent, index)
+        finally:
+            self._depth -= 1
+        if bang:
+            node.tag = _YAML_STR
+        return node
+
+
+def _bytes_state(raw):
+    """Why raw is not text a person, a diff and a YAML parser read alike, or ""."""
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return "the file is not UTF-8"
+    if text.startswith("\ufeff"):
+        return "the file starts with a byte-order mark"
+    if any(c in text for c in "\x85\u2028\u2029") or re.search(r"\r(?!\n)", text):
+        return "the file holds a line break other than LF or CRLF"
+    if text.startswith("%") or "\n%" in text:
+        return "the file holds a YAML directive"
+    return ""
+
+
+def _plain_mapping(node):
+    return isinstance(node, yaml.MappingNode) and node.tag == _YAML_MAP
+
+
+def _plain_keys(mapping):
+    return all(isinstance(k, yaml.ScalarNode) and k.tag == _YAML_STR for k, _ in mapping.value)
+
+
+def _mapping_value(mapping, key):
+    """The value written under key, and how many times the key is written."""
+    value, n = None, 0
+    for k, v in mapping.value:
+        if isinstance(k, yaml.ScalarNode) and k.value == key:
+            if n == 0:
+                value = v
+            n += 1
+    return value, n
+
+
+def _meta_scalar(meta, key):
+    """(text, is_string, problem) for one metadata key that must be a scalar."""
+    v, n = _mapping_value(meta, key)
+    if n == 0:
+        return None, False, f"metadata.{key} is missing"
+    if n > 1:
+        return None, False, f"metadata.{key} is given twice"
+    if not isinstance(v, yaml.ScalarNode):
+        return None, False, f"metadata.{key} is not a string"
+    return v.value, v.tag == _YAML_STR, ""
+
+
+def _invalid_yaml(e):
+    return "the file is not valid YAML (" + " ".join(f"{type(e).__name__}: {e}".split())[:160] + ")"
+
+
+def _keys_state(node):
+    """Why some mapping in node, at any depth, does not say one thing per key,
+    or "": a key written twice (yaml.safe_load keeps the last) or an alias."""
+    if isinstance(node, yaml.MappingNode):
+        seen = set()
+        for k, _ in node.value:
+            if isinstance(k, _AliasNode):
+                return "the file writes a key through an alias"
+            if isinstance(k, yaml.ScalarNode):
+                if k.value in seen:
+                    return f"the key {json.dumps(k.value)} is given twice in one mapping"
+                seen.add(k.value)
+        children = [n for pair in node.value for n in pair]
+    elif isinstance(node, yaml.SequenceNode):
+        children = node.value
+    else:
+        return ""
+    for child in children:
+        state = _keys_state(child)
+        if state:
+            return state
+    return ""
+
+
+def approval_state(raw, today):
+    """"" when raw (a runbook's bytes) is approved on the UTC day today, else what is wrong."""
+    state = _bytes_state(raw)
+    if state:
+        return state
+    try:
+        loader = _ApprovalLoader(raw.decode("utf-8"))
+        try:
+            loader.get_event()  # stream start
+            if loader.check_event(yaml.StreamEndEvent):
+                return "the file is empty"
+            doc = loader.compose_document()
+            if not loader.check_event(yaml.StreamEndEvent):
+                return "the file holds more than one YAML document"
+        finally:
+            loader.dispose()
+    except yaml.YAMLError as e:
+        if "nests deeper" in str(e):
+            return f"the file nests deeper than {MAX_RUNBOOK_NESTING} levels"
+        return _invalid_yaml(e)
+    except (RecursionError, ValueError) as e:
+        return _invalid_yaml(e)
+    if not _plain_mapping(doc):
+        return "the document is not a mapping"
+    if not _plain_keys(doc):
+        return "the document holds a key that is not a plain string"
+    meta, n = _mapping_value(doc, "metadata")
+    if n == 0:
+        return "metadata is missing"
+    if n > 1:
+        return "metadata is given twice"
+    if not _plain_mapping(meta):
+        return "metadata is not a mapping"
+    if not _plain_keys(meta):
+        return "metadata holds a key that is not a plain string"
+    status, is_string, problem = _meta_scalar(meta, "status")
+    if problem:
+        return problem
+    if status != "approved":
+        return "metadata.status is " + json.dumps(status)
+    if not is_string:
+        return "metadata.status is not a string"
+    by, is_string, problem = _meta_scalar(meta, "approved_by")
+    if problem:
+        return "metadata.status is approved but " + problem
+    if not by.strip(" \t\r\n"):
+        return "metadata.status is approved but metadata.approved_by is empty"
+    if len(by.encode("utf-8")) > MAX_APPROVER_BYTES or not _APPROVER.fullmatch(by) or by.lower() in _NOT_APPROVERS:
+        return f"metadata.status is approved but metadata.approved_by {json.dumps(by)} is not a name"
+    if not is_string:
+        return "metadata.status is approved but metadata.approved_by is not a string"
+    at, is_string, problem = _meta_scalar(meta, "approved_at")
+    if problem:
+        return "metadata.status is approved but " + problem.replace(
+            "is not a string", "is not a quoted ISO date (YYYY-MM-DD)")
+    try:
+        if not _ISO_DATE.fullmatch(at):
+            raise ValueError(at)
+        day = datetime.date(int(at[0:4]), int(at[5:7]), int(at[8:10]))
+    except ValueError:
+        return f"metadata.status is approved but metadata.approved_at {json.dumps(at)} is not an ISO date (YYYY-MM-DD)"
+    if not is_string:
+        return "metadata.status is approved but metadata.approved_at is not a quoted ISO date (YYYY-MM-DD)"
+    if day > today:
+        return (f"metadata.status is approved but metadata.approved_at {at} is in the future "
+                f"(today is {today.isoformat()}, UTC)")
+    return _keys_state(doc)
+
+
+def _shape_state(runbook):
+    """Why a section is not what runbook/v1 says, or "": a list of mappings
+    whose name and commands are scalars (rollback: also {steps: [...]}), as the
+    Champion's strict reader asks (pkg/champion, scanRunbook); and env a
+    mapping, parameters a list, which only this program reads."""
+    rollback = runbook.get("rollback")
+    if isinstance(rollback, dict):
+        rollback = rollback.get("steps")
+    for name, entries in (("preconditions", runbook.get("preconditions")), ("steps", runbook.get("steps")),
+                          ("rollback", rollback), ("verification", runbook.get("verification"))):
+        if entries is None:
+            continue
+        if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
+            return f"it does not read as runbook/v1: {name} is not a list of mappings"
+        for e in entries:
+            for key in ("name", "action", "command", "verify", "check"):
+                if isinstance(e.get(key), (list, dict)):
+                    return f"it does not read as runbook/v1: {key} in {name} is not a string"
+    if not isinstance(runbook.get("env", {}), dict):
+        return "it does not read as runbook/v1: env is not a mapping"
+    if not isinstance(runbook.get("parameters") or [], list):
+        return "it does not read as runbook/v1: parameters is not a list"
+    return ""
+
+
+def approved_runbook(raw, today):
+    """(runbook, "") when raw is approved, else (None, the state found). It
+    takes the bytes and never a path: what is judged is what is parsed, and
+    what is parsed is what runs. The parsed runbook must say approved too,
+    so the runner never executes a reading of the file the rule did not see."""
+    state = approval_state(raw, today)
+    if state:
+        return None, state
+    try:
+        runbook = yaml.safe_load(raw.decode("utf-8"))
+    except (yaml.YAMLError, RecursionError, ValueError, TypeError) as e:
+        return None, _invalid_yaml(e)
+    meta = runbook.get("metadata") if isinstance(runbook, dict) else None
+    if not isinstance(meta, dict) or meta.get("status") != "approved":
+        return None, "the runner does not read metadata.status as approved"
+    state = _shape_state(runbook)
+    return (None, state) if state else (runbook, "")
+
+
+def require_approved_from_env(env=None):
+    """RUNBOOK_REQUIRE_APPROVED: 1/true/yes/on turns the rule on, unset, empty
+    or 0/false/no/off leaves it off. Anything else is an error (None): a
+    mistyped value must not read as off."""
+    v = (os.environ if env is None else env).get(REQUIRE_APPROVED_ENV, "").strip().lower()
+    if v in ("1", "true", "yes", "on"):
+        return True
+    if v in ("", "0", "false", "no", "off"):
+        return False
+    return None
 
 
 def expand_env(s, env):
@@ -557,13 +819,31 @@ def main():
     parser.add_argument("runbook", help="Path to runbook YAML file")
     parser.add_argument("--dry-run", action="store_true", help="Validate without executing")
     parser.add_argument("--step", type=int, default=0, help="Start from step N (0-indexed)")
+    parser.add_argument("--require-approved", action="store_true",
+                        help="Refuse a live run unless metadata.status is approved, with approved_by and a past "
+                             f"approved_at (ADR-024); a dry run is not affected. Also: {REQUIRE_APPROVED_ENV}=1")
     args = parser.parse_args()
+
+    from_env = require_approved_from_env()
+    if from_env is None:
+        print(f"ERROR: {REQUIRE_APPROVED_ENV}={os.environ.get(REQUIRE_APPROVED_ENV)!r}: want 1 or 0")
+        sys.exit(2)
+    require_approved = args.require_approved or from_env
 
     if not os.path.exists(args.runbook):
         print(f"ERROR: Runbook not found: {args.runbook}")
         sys.exit(1)
 
-    runbook = load_runbook(args.runbook)
+    if require_approved and not args.dry_run:
+        # One read; from here on only the bytes are used.
+        with open(args.runbook, "rb") as f:
+            raw = f.read()
+        runbook, state = approved_runbook(raw, datetime.datetime.now(datetime.UTC).date())
+        if state:
+            print(f"REFUSED: {args.runbook} is not approved: {state} (--require-approved: {APPROVAL_NEEDS})")
+            sys.exit(1)
+    else:
+        runbook = load_runbook(args.runbook)
     meta = runbook.get("metadata", {})
     env_vars = runbook.get("env", {})
 

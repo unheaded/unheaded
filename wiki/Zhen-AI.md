@@ -31,7 +31,7 @@ Since WAVE15 (2026-05) retrieval is `vor` (`vor serve`, :20110), not the old FAI
 - **Inference:** llama.cpp `llama-server` with a model chosen from the UI's selector (ADR-060). Keys come from `scripts/switch-model.sh`: `qwen-7b`, `deepseek`, `deepseek-cpu`, `qwen-coder-14b`. A swap goes through a Champion-gated `model_switch`.
 - **Model pins:** every GGUF's sha256 is pinned in `scripts/lib/model-pins.sh` (`MODEL_SHA256[<key>]`). A swap, and `switch-model.sh --dry-run <key>`, hashes the file and refuses with exit 4 when it differs or the key has no pin; `--check` stays a fast fit-only answer and hashes nothing. Adding a model = put the file in `/var/zhen/models`, add its `MODEL_FILE`/`MODEL_FLAGS`/`MODEL_NAME` in `switch-model.sh` and its hash in `model-pins.sh`. `--no-verify` is for local experiments only; it is logged (stderr and syslog tag `switch-model`). The web UI's memory embedder had a pin here until 2026-12-22; the app loads no model now and `ZHEN_EMBEDDER_SHA256`/`ZHEN_EMBEDDER_REVISION` are read by nothing.
 - **System prompt:** one copy, `pkg/zhenrag` (`SystemPrompt(Chat|Web|Agent)`), used by `cmd/zhen-rag`, `cmd/zhen-cli`, `pkg/agent` and, through the generated `raft/scripts/zhen_prompt_generated.py`, the web UI. The destructive-verb list the prompts name and the Champion's Rule 3 regexp come from the same table (`zhenrag.Verbs`). After editing either, run `go generate ./pkg/zhenrag/...` and `make coding-gate-ci`; `go run ./pkg/zhenrag/gen -dump chat|web|agent` prints a rendered prompt.
-- **Runbooks before execute:** a live `runbook_execute` runs only a runbook whose sha256 is in `runbooks/MANIFEST.sha256` (`scripts/runbook-manifest.sh --write` after editing a runbook; `scripts/check-runbooks.sh` fails CI when it is stale), needs that manifest sealed by a person (`scripts/runbook-manifest.sh --seal`, verified with `/etc/unheaded/zhen/runbook-manifest.pub` or `ZHEN_RUNBOOK_MANIFEST_KEY`: absolute, outside every sandbox root, in a directory others cannot write), refuses an unapproved runbook whose executed commands match the destructive-verb pattern, and runs a private copy of the bytes it checked. Dry runs skip all four.
+- **Runbooks before execute:** a live `runbook_execute` runs only a runbook whose sha256 is in `runbooks/MANIFEST.sha256` (`scripts/runbook-manifest.sh --write` after editing a runbook; `scripts/check-runbooks.sh` fails CI when it is stale), needs that manifest sealed by a person (`scripts/runbook-manifest.sh --seal`, verified with `/etc/unheaded/zhen/runbook-manifest.pub` or `ZHEN_RUNBOOK_MANIFEST_KEY`: absolute, outside every sandbox root, in a directory others cannot write), refuses a runbook that is not approved (`metadata.status: approved` with `approved_by` and a quoted `approved_at` not after today, each written once: `champion.RunbookApproval`, [[Runbooks]] "Who may run what"; when the refused runbook would also execute a command matching the destructive-verb pattern, the refusal names it), and runs a private copy of the bytes it checked. Dry runs skip all four.
 - **Training (back burner):** the Rust LoRA trainer moved to `unheaded-forge` 2026-11-04: training is unworkable on west. Mistral-7B was the original target; on the 14 GB APU it never learned (Wave 10D).
 - **Results so far:** WAVE12 Kingdom RAFT LoRA cut held-out eval loss from 21.10 to 6.78 (ADR-050). WAVE13 Phase 2's quality verdict was **RETRAIN**: 0 of 8 prompts better than base (ADR-051). The WAVE14 retrain (≥ 3 epochs) is still pending.
 
@@ -40,9 +40,9 @@ Since WAVE15 (2026-05) retrieval is `vor` (`vor serve`, :20110), not the old FAI
 | Piece | Where |
 |---|---|
 | Web UI + RAG (Flask) | `raft/zhen_app.py`, on a Unix socket only (`ZHEN_UI_SOCKET`, default `/run/unheaded-zhen-ui/app.sock`). Its two pages (`raft/pages/chat.html` at `/`, `raft/pages/source-view.html` at `/view/source`) are constant files with no inline script, style or handler; scripts and styles are in `raft/static/`. Both are sent with one Content-Security-Policy (`default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`), and every other response with `default-src 'none'`. No page loads anything from another host: fonts are the system's, and no font file is in the repository (bringing the typefaces back means font files with a licence row, which is Stevie's call, and `font-src 'self'` in `_PAGE_CSP`). `raft/tests/test_zhen_page_policy.py` fails on an external font, script or style, on an inline handler, or on a page without the policy |
-| Web UI TLS front | `cmd/zhen-ui-front` (port 20103, ADR-138): TLS 1.3 with hybrid ML-KEM key exchange only, no plaintext mode; `/metrics`, `/health`, `/ready` on `127.0.0.1:20112`. A client needs `X25519MLKEM768`: a current browser, curl on OpenSSL 3.5 or later |
+| Web UI TLS front | `cmd/zhen-ui-front` (port 20103, ADR-138): TLS 1.3 with hybrid ML-KEM key exchange only, no plaintext mode; `/metrics`, `/health`, `/ready` on `127.0.0.1:20112`. A client needs `X25519MLKEM768`: a current browser, curl on OpenSSL 3.5 or later. With `AUTH_ISSUER_URL` in `/etc/unheaded/zhen-ui-front.env` the front also logs people in (`pkg/bff`) and, with `AUTH_SESSION_STORE=well`, keeps the session in the Well: a login then lasts until idle 30 minutes or 12 hours, outlives a restart of the front and of the app, and can be revoked. The front names the person to the app on each request, and zhen-agentd takes the front's token as that person's only with `ZHEN_UI_FRONTS=zhen-ui-front` ([[Service-Auth]], "The Zhen web UI's front"). Without the key the app logs people in, 15 minutes a login |
 | Champion (gated actions: kanban, files, runbooks, model switch) | `pkg/champion/` (ADR-019) |
-| Agent daemon | `cmd/zhen-agentd` (actions + kanban in The Well as `app_zhen`). The web UI's chat goes through it (`/api/v1/agent/ask`): with the daemon down the UI answers 503 "the gate is required", never falling back to llama-server. The daemon refuses to start without auth (`AUTH_API_KEYS`, or `-no-auth` on loopback only); a logged-in person's calls carry their token from the issuer, so the daemon needs `AUTH_OIDC_ISSUER_URL` and `unheaded-auth -audiences` must list `zhen-agentd` (`raft/start-zhen.sh -gated` sets the first from `AUTH_ISSUER_URL`). Everything but the page, `/health`, the highlighter and `/auth/*` takes a login; writes take an operator or admin role; a held runbook or model switch is redeemed at the UI's `/api/v1/agent/confirm`. The UI holds no key into the daemon. Every login crosses `zhen-ui-front`'s TLS; the app has no TLS or TCP listener of its own and takes only the client address from the front (`X-Unheaded-Client-Addr`, which the front overwrites), no other forwarding header. A run that has read tool output is held for a person before any change outside a `zhen/*` worktree, and a live runbook needs `runbooks/MANIFEST.sha256` sealed by a person (`scripts/runbook-manifest.sh --seal`). Browser POSTs carry a CSRF token; the UI sets no CORS headers |
+| Agent daemon | `cmd/zhen-agentd` (actions + kanban in The Well as `app_zhen`). The web UI's chat goes through it (`/api/v1/agent/ask`): with the daemon down the UI answers 503 "the gate is required", never falling back to llama-server. The daemon refuses to start without auth (`AUTH_API_KEYS`, or `-no-auth` on loopback only); a logged-in person's calls carry their token from the issuer, so the daemon needs `AUTH_OIDC_ISSUER_URL` and `unheaded-auth -audiences` must list `zhen-agentd` (`raft/start-zhen.sh -gated` sets the first from `AUTH_ISSUER_URL`). Everything but the page, `/health`, the highlighter and `/auth/*` takes a login; writes take an operator or admin role; a held runbook or model switch is redeemed at the UI's `/api/v1/agent/confirm`. The UI holds no key into the daemon. Every login crosses `zhen-ui-front`'s TLS; the app has no TLS or TCP listener of its own and takes from the front only the client address (`X-Unheaded-Client-Addr`, which the front overwrites) and, when the front does the login, who is logged in; no other forwarding header. A run that has read tool output is held for a person before any change outside a `zhen/*` worktree, and a live runbook needs `runbooks/MANIFEST.sha256` sealed by a person (`scripts/runbook-manifest.sh --seal`). Browser POSTs carry a CSRF token; the UI sets no CORS headers |
 | CLI | `cmd/zhen-cli` (ADR-059) |
 | Claude API bridge (`-route auto`: local model first, Claude on failure) | `cmd/zhen-claude`, `pkg/claudebridge` (ADR-104) |
 | Training capture (opt-in, redacted JSONL) | `pkg/zhencapture` ([format](../docs/architecture/zhen-capture.md)) |
@@ -132,16 +132,39 @@ writes it):
 ```yaml
 version: 1
 jobs:
-  - name: service-health-sweep          # [a-z0-9-]{1,64}
-    runbook: observe/service-health-sweep # category/name under runbooks/
+  - name: example-check                 # [a-z0-9-]{1,64}
+    runbook: observe/example-check      # category/name under runbooks/, approved
     every: 6h                           # <N>m|<N>h (5m..744h), daily@HH:MM, weekly@sun@HH:MM
     enabled: true                       # default
     catch_up: false                     # default; true: a slot the daemon was down for runs at the next start
 ```
 
-A job may name only a runbook whose `metadata.status` is `approved`, or that
-carries no status (ADR-024 "Authorship and approval"). A draft or stub makes
-the file refuse to load, and the status is checked again before every run.
+A job may name only an approved runbook: `metadata.status: approved` with
+`approved_by` and `approved_at` (ADR-024 "Authorship and approval"; the rule
+is the Champion's, `champion.RunbookApproval`, see [[Runbooks]]). The shipped
+file holds no job: the one approved runbook runs on a platform timer.
+
+**A refused job.** A job whose runbook is anything else (no status, allowed
+until 2026-12-24; a draft or a stub, which until then stopped the daemon; a
+runbook that cannot be read) is held and not run. The daemon starts. This is
+the same for a job from the file, one added at run time, and a disabled one.
+
+- Reported once, when it becomes refused: a WARN line `scheduler_job_refused`
+  (job, runbook, source, reason) and a denied `runbook.schedule` action in
+  `zhen_actions`. A restart reports it again.
+- Listed with the reason: `GET /api/v1/scheduler/list` (`refused`, `note`) and
+  `list schedules` in the web UI. The start line in the journal counts them.
+- `zhen_scheduler_job_refused{schedule}` is 1 (0 for a job that runs).
+- Asked again at each of its slots, so it runs by itself from the first slot
+  after its runbook is approved. To drop it instead: `/schedule remove <name>`.
+- A job whose runbook loses its approval while the daemon runs fails that run
+  without executing (a card in review), then is held. While the scheduler is
+  paused nothing is asked.
+
+`/schedule add` for such a runbook is an error, and a schedule file or state
+file that does not parse still stops the daemon.
+
+**Cadence.**
 Times are the host's local time; an interval counts from the last run, with no
 catch-up burst after downtime. A job with `catch_up: true` is the exception: the
 time of its last run is kept in `-schedules-state`, and when the daemon starts

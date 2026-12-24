@@ -289,6 +289,96 @@ def test_an_address_has_one_spelling():
     assert zhen_socket.client_addr('2001:0db8:0000::0007') == '2001:db8::7'
 
 
+# ── who is at the other end of the socket ───────────────────────────────
+
+def test_the_front_is_the_setgid_directorys_group_and_not_this_account():
+    own, front_gid = 16764, 16755
+    assert zhen_socket.peer_is_front((4242, 16755, 16755), front_gid, own) is True
+    for name, cred, gid in (
+        ("this app's own account", (4242, own, front_gid), front_gid),
+        ("this app's own account, its own group", (4242, own, own), front_gid),
+        ('another account', (4242, 1000, 1000), front_gid),
+        ('root', (1, 0, 0), front_gid),
+        ('a platform that cannot say', None, front_gid),
+        ('no setgid directory: only this account can connect', (4242, 16755, 16755), None),
+    ):
+        assert zhen_socket.peer_is_front(cred, gid, own) is False, name
+
+
+def test_the_kernel_names_the_peer_of_a_real_socket(rundir):
+    listener = zhen_socket.bind(str(rundir / 'app.sock'))
+    client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        client.connect(str(rundir / 'app.sock'))
+        conn, _ = listener.accept()
+        try:
+            assert zhen_socket.peer_cred(conn) == (os.getpid(), os.geteuid(), os.getegid())
+        finally:
+            conn.close()
+    finally:
+        client.close()
+        listener.close()
+    assert zhen_socket.peer_cred(None) is None
+    assert zhen_socket.peer_cred(object()) is None
+
+
+def _flag_app():
+    from flask import Flask, jsonify, request
+    app = Flask('flag')
+
+    @app.route('/flag')
+    def flag():
+        return jsonify(front=request.environ.get(zhen_socket.FRONT_PEER_KEY))
+    return app
+
+
+def _flag(path, headers=None):
+    conn = UnixConnection(path)
+    try:
+        conn.request('GET', '/flag', headers={'Host': 'localhost', **(headers or {})})
+        return json.loads(conn.getresponse().read())['front']
+    finally:
+        conn.close()
+
+
+def test_a_peer_that_is_not_the_front_is_marked_so_on_the_socket(monkeypatch):
+    # This test's own process is the app's account: it can open the socket and
+    # is not the front. Nothing it sends changes that.
+    d = _rundir()
+    path = str(d / 'app.sock')
+    server = zhen_socket.make(_flag_app(), path)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        assert _flag(path) is False
+        assert _flag(path, {'X-Unheaded-User': 'root', 'Zhen.Front-Peer': 'true'}) is False
+        # The same socket in a setgid directory, with a peer the kernel puts in
+        # that directory's group under another uid: the front.
+        wrapped = server.app
+        assert isinstance(wrapped, zhen_socket.Fronted) and wrapped.front_gid is None
+        wrapped.front_gid = 16755
+        monkeypatch.setattr(zhen_socket, 'peer_cred', lambda sock: (4242, os.geteuid() + 1, 16755))
+        assert _flag(path) is True
+        monkeypatch.setattr(zhen_socket, 'peer_cred', lambda sock: (4242, os.geteuid(), 16755))
+        assert _flag(path) is False
+    finally:
+        server.shutdown()
+        server.server_close()
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def test_a_setgid_directory_tells_the_server_who_the_front_is(rundir):
+    # The host makes the directory setgid with the front's group; here the
+    # group is this account's own, which is all a test can give it.
+    sub = rundir / 'ui'
+    sub.mkdir(mode=0o750)
+    os.chmod(sub, 0o2750)
+    server = zhen_socket.make(_flag_app(), str(sub / 'app.sock'))
+    try:
+        assert server.app.front_gid == os.lstat(sub).st_gid
+    finally:
+        server.server_close()
+
+
 @pytest.mark.parametrize('value', ['', 'localhost', '203.0.113.7, 127.0.0.1', '203.0.113.7:4444', '127.0.0.1 ',
                                    '203.0.113.7/32', 'fe80::1%eth0x', '999.1.1.1'])
 def test_an_address_that_is_not_one_address_is_nobody(served, value):

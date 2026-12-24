@@ -14,6 +14,21 @@
 #   sudo systemctl daemon-reload
 #   sudo systemctl enable unheaded-zhen-ui-front.service (the switch starts it: unheaded-zhen.target, ADR-149)
 #
+# The front's own login (ADR-114 N5) is off until a host names an issuer in
+# /etc/unheaded/zhen-ui-front.env (keys: zhen-ui-front.env.example beside this
+# file; scripts/write-front-session-env.sh writes it, with the Well role's
+# password unseen). Without that file the app behind the front logs people in,
+# as before. With it the front needs its own service key, and zhen-agentd must
+# name it in ZHEN_UI_FRONTS and AUTH_ALLOW_CALLERS:
+#   sudo unheaded-keygen -owner unheaded-zhen-ui-front zhen-ui-front
+#   sudo install -m 0444 /etc/unheaded/keys/zhen-ui-front.pub /etc/unheaded/trust.d/
+# With its login on the front talks to three things, on loopback
+# (IPAddressAllow below): the issuer, the Well, and zhen-agentd, which it
+# asks who it takes this front for (GET /api/v1/whoami, ZHEN_AGENTD_URL,
+# default http://127.0.0.1:20111). It logs nobody in until the answer is
+# the person, and does not start on an answer that is not. One of the three
+# elsewhere needs its address in a drop-in's IPAddressAllow.
+#
 # A LAN listener is a host's drop-in: a second --listen with the interface's
 # address, its subnet in IPAddressAllow, and the firewall rule (Stevie's).
 # The port stays on SocketBindAllow as it is.
@@ -50,11 +65,20 @@ Environment=GOMEMLIMIT=115MiB
 # TLS (ADR-138, ADR-105; deploy/systemd/README.md#tls). ENABLED is for the
 # package's postinst, which reads it to find the files this unit needs; the
 # front itself ignores it and never serves without TLS. No CA and no mTLS:
-# the client is a browser and the app's login is the identity.
+# the client is a browser and the login is the identity (the app's, or the
+# front's own when the env file below names an issuer).
 Environment=UNHEADED_TLS_ENABLED=true
 Environment=UNHEADED_TLS_CERT=/etc/unheaded/tls/zhen-ui-front/zhen-ui-front.pem
 Environment=UNHEADED_TLS_KEY_FILE=/etc/unheaded/tls/zhen-ui-front/zhen-ui-front-key.pem
 ReadOnlyPaths=-/etc/unheaded/tls/zhen-ui-front
+
+# The login, if this host turns it on: AUTH_ISSUER_URL, the session keys
+# and the issuer's CA come from this file and from nowhere in the unit, so
+# the unit by itself changes nothing. Read by systemd as root; the file may
+# hold a password and stays 0600 root. The front's service key is
+# /etc/unheaded/keys/zhen-ui-front.key unless AUTH_KEY_FILE there says
+# otherwise.
+EnvironmentFile=-/etc/unheaded/zhen-ui-front.env
 
 User=unheaded-zhen-ui-front
 Group=unheaded-zhen-ui-front
@@ -97,8 +121,10 @@ SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources @reboot @module @swap
 SystemCallErrorNumber=EPERM
 
-# It binds its two ports and talks IP to nobody else; the app is a Unix
-# socket. Enforced in the kernel, in front of the front's own checks.
+# It binds its two ports and the app is a Unix socket. Without its own
+# login it talks IP to nobody; with it, to the issuer, the Well and
+# zhen-agentd, on loopback. Enforced in the kernel, in front of the front's
+# own checks.
 SocketBindDeny=any
 SocketBindAllow=tcp:20103
 SocketBindAllow=tcp:20112

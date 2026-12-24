@@ -130,6 +130,10 @@ unheaded_ops     074_ops_llm_energy_daily.sql
 # written by a trigger in the verdict's own transaction (ADR-113 R8); the
 # table is tyrin_owner's, hence the superuser.
 unheaded_config  075_config_tyrin_verdict_audit.sql superuser
+# ADR-114 N5 for two more login fronts: a session role each for Tyrin and the
+# Zhen web UI's front, with 056's grant on the view and nothing else. One file
+# makes the roles and grants them, hence the superuser.
+unheaded_app     076_app_bff_front_roles.sql superuser
 
 # The pre-split single-database schema, superseded by 003/004/005: applying
 # it would put a fourth copy of kanban_tasks, timeline_milestones and

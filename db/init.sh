@@ -99,6 +99,9 @@ set_password log_writer     LOG_WRITER_PASSWORD
 set_password bff_dashboard_backend BFF_DASHBOARD_BACKEND_PASSWORD
 set_password bff_kanban_app BFF_KANBAN_APP_PASSWORD
 set_password bff_wiki_server BFF_WIKI_SERVER_PASSWORD
+# Two more fronts (076): Tyrin and the Zhen web UI's front.
+set_password bff_tyrin BFF_TYRIN_PASSWORD
+set_password bff_zhen_ui_front BFF_ZHEN_UI_FRONT_PASSWORD
 # Tyrin, the third-party verdicts register (065, ADR-113).
 set_password tyrin_svc      TYRIN_WELL_PASSWORD
 # Federated users (068, ADR-158): the issuer's login to schema identity.

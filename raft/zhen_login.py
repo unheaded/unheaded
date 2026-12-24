@@ -28,7 +28,7 @@ import time
 import urllib.error
 import urllib.request
 from collections import namedtuple
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 log = logging.getLogger('zhen.login')
 
@@ -93,6 +93,35 @@ def budgets_from_env(env):
 OPERATOR_ROLES = frozenset({'admin', 'operator'})
 
 Session = namedtuple('Session', 'token subject roles expires')
+
+# When zhen-ui-front logs people in itself (AUTH_ISSUER_URL in its unit;
+# cmd/zhen-ui-front/login.go, ADR-114 N5) it keeps the session, answers
+# everything under /auth/ and names the person on each request it proxies
+# (pkg/bff ForwardIdentity). The names are the front's: it deletes every
+# X-Unheaded- header a client sends before it sets its own, and nothing but
+# the front can open this app's socket (zhen_socket.py).
+FRONT_USER_HEADER = 'X-Unheaded-User'
+FRONT_ROLES_HEADER = 'X-Unheaded-Roles'
+FRONT_TOKEN_HEADER = 'X-Unheaded-Act-Token'
+# The front's token lasts five minutes from the request it came with.
+FRONT_TOKEN_LIFE = 300
+
+
+def front_session(headers, now=time.time):
+    """The person the front vouches for on this request, as a Session, or None
+    when it names nobody. The token is the front's own for zhen-agentd, with
+    the person signed into it: the daemon judges the person by it (its
+    ZHEN_UI_FRONTS). A name without a token, or a token without a name, is
+    nobody: a person arrives whole or not at all."""
+    token = headers.get(FRONT_TOKEN_HEADER, '').strip()
+    try:
+        subject = unquote(headers.get(FRONT_USER_HEADER, ''), errors='strict')
+    except UnicodeDecodeError:
+        return None
+    if not subject or not token or any(c.isspace() for c in subject + token):
+        return None
+    roles = tuple(r for r in headers.get(FRONT_ROLES_HEADER, '').split(',') if r)
+    return Session(token, subject, roles, now() + FRONT_TOKEN_LIFE)
 
 
 def _loopback_host(host):

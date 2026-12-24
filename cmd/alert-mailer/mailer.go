@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -146,6 +147,37 @@ type Mailer struct {
 	st        state
 	count     func(urgency, outcome string)
 	started   time.Time // the pipeline's grace runs from here after a start
+	gauges    atomic.Pointer[Gauges]
+}
+
+// Gauges is what /metrics shows of the mailer's state.
+type Gauges struct {
+	SentToday    int
+	MaxPerDay    int
+	OpenTickets  int
+	PipelineLast time.Time
+}
+
+// publish copies the gauges out of the state. Called with m.mu held, last in
+// every method that changes the state.
+func (m *Mailer) publish() {
+	m.rollDay()
+	maxDay, _ := m.caps()
+	m.gauges.Store(&Gauges{SentToday: m.st.Sent, MaxPerDay: maxDay, OpenTickets: len(m.st.Tickets), PipelineLast: m.st.PipelineLast})
+}
+
+// Gauges never waits for a mail in flight. Page and Tick hold m.mu across the
+// whole conversation with the relay, which is up to a minute when the relay
+// does not answer and longer while Alertmanager retries; a scrape that waited
+// made the mailer look down exactly then. With the lock free the copy is
+// refreshed first (the day may have turned with no webhook in between); with
+// it held the last copy is returned, which is the state before that mail.
+func (m *Mailer) Gauges() Gauges {
+	if m.mu.TryLock() {
+		m.publish()
+		m.mu.Unlock()
+	}
+	return *m.gauges.Load()
 }
 
 // NewMailer loads state from dir (an empty state when there is none).
@@ -167,6 +199,7 @@ func NewMailer(cfg Settings, send Sender, dir string, now func() time.Time) (*Ma
 	if m.st.Tickets == nil {
 		m.st.Tickets = map[string]Alert{}
 	}
+	m.publish()
 	return m, nil
 }
 
@@ -291,6 +324,7 @@ func (m *Mailer) deliverCapped(msg Message, pastCap bool) (string, error) {
 func (m *Mailer) Page(w Webhook) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	defer m.publish()
 	if m.cfg.digestOnly() {
 		// Only the alerts on the immediate list are mailed now; the rest
 		// are kept, as tickets are, and lead the digest.
@@ -375,6 +409,7 @@ func (m *Mailer) Page(w Webhook) error {
 func (m *Mailer) Ticket(w Webhook) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	defer m.publish()
 	m.keep(w.Alerts, false)
 	return m.save()
 }
@@ -418,6 +453,7 @@ func (m *Mailer) keep(alerts []Alert, urgent bool) {
 func (m *Mailer) PipelineSeen() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	defer m.publish()
 	now := m.now()
 	m.st.PipelineLast = now
 	if m.st.PipelineAlerted && m.cfg.digestOnly() {
@@ -496,6 +532,7 @@ func (m *Mailer) pipelineLastText() string {
 func (m *Mailer) Tick() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	defer m.publish()
 	if err := m.pipelineCheck(); err != nil {
 		return err
 	}

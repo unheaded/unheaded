@@ -144,7 +144,7 @@
     "/api/v1/scheduler/add": {
       "post": {
         "summary": "Add or replace a scheduled runbook job",
-        "description": "Schedules an approved runbook (status approved, or no status) on a cadence: <N>m or <N>h (5m..744h), daily@HH:MM, weekly@<sun..sat>@HH:MM; with catch_up a slot the daemon was down for runs at the next start. A bare runbook name resolves to its one category/name. Persists to -schedules-state. Runs the mutating tool schedule_update through the Champion gate exactly as /api/v1/tool/exec does: a direct-user justification gets a 403 with a pending_token, and the change happens when that token is redeemed at /api/v1/agent/confirm by the same principal; an agent loop gets no token.",
+        "description": "Schedules an approved runbook (metadata.status approved, approved_by and approved_at; anything else is an error) on a cadence: <N>m or <N>h (5m..744h), daily@HH:MM, weekly@<sun..sat>@HH:MM; with catch_up a slot the daemon was down for runs at the next start. A bare runbook name resolves to its one category/name. Persists to -schedules-state. Runs the mutating tool schedule_update through the Champion gate exactly as /api/v1/tool/exec does: a direct-user justification gets a 403 with a pending_token, and the change happens when that token is redeemed at /api/v1/agent/confirm by the same principal; an agent loop gets no token.",
         "security": [
           {
             "ApiKey": []
@@ -454,7 +454,7 @@
     "/api/v1/scheduler/list": {
       "get": {
         "summary": "The live schedule",
-        "description": "Jobs with their cadence, source (config or added), next due time and last run (id, status, error); whether the scheduler is paused or running a job; the last tick.",
+        "description": "Jobs with their cadence, source (config or added), next due time and last run (id, status, error); for a job held back because its runbook is not approved, refused (why) and note (what happens next); whether the scheduler is paused or running a job; the last tick.",
         "security": [
           {
             "ApiKey": []
@@ -497,6 +497,14 @@
                               "config",
                               "added"
                             ]
+                          },
+                          "refused": {
+                            "type": "string",
+                            "description": "Why the job is held back and not run; absent for a job that runs"
+                          },
+                          "note": {
+                            "type": "string",
+                            "description": "With refused: what happens next"
                           },
                           "next_due": {
                             "type": "string",
@@ -550,7 +558,7 @@
       },
       "post": {
         "summary": "The live schedule",
-        "description": "Jobs with their cadence, source (config or added), next due time and last run (id, status, error); whether the scheduler is paused or running a job; the last tick.",
+        "description": "Jobs with their cadence, source (config or added), next due time and last run (id, status, error); for a job held back because its runbook is not approved, refused (why) and note (what happens next); whether the scheduler is paused or running a job; the last tick.",
         "security": [
           {
             "ApiKey": []
@@ -593,6 +601,14 @@
                               "config",
                               "added"
                             ]
+                          },
+                          "refused": {
+                            "type": "string",
+                            "description": "Why the job is held back and not run; absent for a job that runs"
+                          },
+                          "note": {
+                            "type": "string",
+                            "description": "With refused: what happens next"
                           },
                           "next_due": {
                             "type": "string",

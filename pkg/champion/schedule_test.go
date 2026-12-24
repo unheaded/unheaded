@@ -8,6 +8,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 type recScheduler struct {
@@ -108,5 +109,35 @@ func TestScheduleUpdate_Refusals(t *testing.T) {
 	}
 	if _, err := confirmedCall(t, c, ToolCall{Name: "schedule_update", Args: map[string]any{}, Justification: directUser()}); err == nil || !strings.Contains(err.Error(), `"op"`) {
 		t.Fatalf("missing op: %v", err)
+	}
+}
+
+// The scheduler's refusal of a job is a denied runbook.schedule row with
+// the cause as its error; a store that is down does not panic or block.
+func TestScheduleRefused_IsADeniedActionRow(t *testing.T) {
+	store := &mockStore{}
+	c, err := New(Config{ProjectRoot: t.TempDir()}, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cause := RunbookApproval("observe/x.yaml", []byte("metadata:\n  name: x\n"), time.Now())
+	c.ScheduleRefused(context.Background(), "nightly", "observe/x", cause)
+	if len(store.actions) != 1 {
+		t.Fatalf("%d rows, want one", len(store.actions))
+	}
+	a := store.actions[0]
+	if a.ActionType != "runbook.schedule" || a.Status != "denied" || a.Error != cause.Error() || a.TriggeredBy != "scheduler" ||
+		!strings.Contains(a.Intent, "nightly") || !strings.Contains(a.Intent, "observe/x") {
+		t.Errorf("row = %+v", a)
+	}
+	// A log that is down is counted; the call returns.
+	before := auditFailures("log")
+	down, err := New(Config{ProjectRoot: t.TempDir()}, downStore{logErr: errors.New("well unreachable")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	down.ScheduleRefused(context.Background(), "nightly", "observe/x", cause)
+	if auditFailures("log") != before+1 {
+		t.Error("a refusal the log could not take was not counted")
 	}
 }

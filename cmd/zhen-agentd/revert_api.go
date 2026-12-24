@@ -357,7 +357,7 @@ func buildRevertAPI(x *executor, snaps champion.SnapshotStore) (*revertAPI, erro
 		return nil, errors.New("the API revert needs the Well's snapshot store")
 	}
 	a := &revertAPI{root: x.root, snaps: lister, newChampion: x.newChampion, audit: x.audit, now: time.Now,
-		fronts: strings.FieldsFunc(os.Getenv(envRevertFronts), func(r rune) bool { return r == ',' || r == ' ' })}
+		fronts: splitFronts(os.Getenv(envRevertFronts))}
 	if len(a.fronts) == 0 {
 		a.keys = issuerKeys{}
 		return a, nil

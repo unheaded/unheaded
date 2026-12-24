@@ -15,6 +15,9 @@ audit path. What changed from this ADR:
   `/etc/unheaded/zhen/schedules.yaml`) replaces `raft/schedule.json`; cadences
   are `<N>m|<N>h`, `daily@HH:MM`, `weekly@<day>@HH:MM`. Only approved
   runbooks (or ones with no status) may be scheduled (ADR-024).
+  (Note 2026-12-24: a runbook with no status is refused too, and a refused
+  job is held and listed, it does not stop the daemon; see ADR-024,
+  "Authorship and approval", the note of that date.)
 - Execution: `runbook_execute` through the Champion gate (manifest hash,
   destructive scan, audit row); a non-zero exit, including a failed
   `verification:` section, is a failed run.

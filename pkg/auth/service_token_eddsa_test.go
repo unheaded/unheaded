@@ -111,6 +111,60 @@ func TestServiceTokenMinter_Claims(t *testing.T) {
 	}
 }
 
+// A token handed to another process to spend later (a login front gives
+// the app behind it one per request) must have its whole lifetime ahead of
+// it: a cached one may be 30 s from its end.
+func TestServiceTokenMinter_Fresh(t *testing.T) {
+	f := newEdDSAFixture(t, "zhen-ui-front")
+	clk := &fakeClock{t: time.Unix(1_800_000_000, 0)}
+	m := newMinter(t, f, "zhen-ui-front", clk.now)
+	exp := func(tok string) int64 {
+		t.Helper()
+		payload, _, _, err := verifyEdDSA(tok, f.trust.LookupName)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return decodeClaims(t, payload).Exp
+	}
+
+	cached, err := m.Mint("zhen-agentd", WithActor("dev"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	clk.add(4 * time.Minute)
+	again, err := m.Mint("zhen-agentd", WithActor("dev"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again != cached {
+		t.Fatal("without Fresh the cached token is reused")
+	}
+	fresh, err := m.Mint("zhen-agentd", WithActor("dev"), Fresh())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left := exp(fresh) - clk.now().Unix(); left != int64(EdDSAServiceTokenTTL/time.Second) {
+		t.Fatalf("a fresh token has %d s left, want the whole %v", left, EdDSAServiceTokenTTL)
+	}
+	// Fresh neither reads the cache nor replaces what is in it.
+	if after, _ := m.Mint("zhen-agentd", WithActor("dev")); after != cached {
+		t.Fatal("Fresh replaced the cached token")
+	}
+	c := decodeClaimsOf(t, f, fresh)
+	if c.Act == nil || c.Act.Sub != "dev" || c.Sub != "zhen-ui-front" || c.Aud != "zhen-agentd" {
+		t.Fatalf("fresh token claims %+v", c)
+	}
+}
+
+func decodeClaimsOf(t *testing.T, f *eddsaFixture, tok string) *JWTClaims {
+	t.Helper()
+	payload, _, _, err := verifyEdDSA(tok, f.trust.LookupName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return decodeClaims(t, payload)
+}
+
 func TestNewServiceTokenMinter_RefusesBadInput(t *testing.T) {
 	f := newEdDSAFixture(t, "a", "b")
 	for name, fn := range map[string]func() (*ServiceTokenMinter, error){

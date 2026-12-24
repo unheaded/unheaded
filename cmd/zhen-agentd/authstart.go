@@ -73,6 +73,12 @@ var errNoAuthToken = errors.New("no auth token set; set AUTH_ENABLED=true with A
 // else is an error and the daemon exits 2 rather than serve the gate's
 // API to whoever can reach it.
 func listenerAuth(cfg auth.ServiceAuthConfig, noAuth bool, host string) (func(http.Handler) http.Handler, error) {
+	return listenerAuthWith(cfg, noAuth, host, nil)
+}
+
+// listenerAuthWith is listenerAuth writing its decisions to audit, the
+// trail the person gate shares (uifronts.go); nil: the chain opens its own.
+func listenerAuthWith(cfg auth.ServiceAuthConfig, noAuth bool, host string, audit func(auth.AuditEvent)) (func(http.Handler) http.Handler, error) {
 	if noAuth {
 		if cfg.Enabled {
 			return nil, errors.New("-no-auth conflicts with AUTH_ENABLED=true; pass one or the other")
@@ -93,7 +99,7 @@ func listenerAuth(cfg auth.ServiceAuthConfig, noAuth bool, host string) (func(ht
 	// writes (ask, confirm, tool exec, remember): those need admin,
 	// operator or service. /health, /ready, /metrics and the spec are open,
 	// so clients can learn how to authenticate.
-	mw, err := auth.NewServiceChain(cfg, auth.ServiceRoutes{OpenPaths: []string{"/api/v1/openapi.json"}})
+	mw, err := auth.NewServiceChain(cfg, auth.ServiceRoutes{OpenPaths: []string{"/api/v1/openapi.json"}, Audit: audit})
 	if errors.Is(err, auth.ErrNoCredentials) {
 		return nil, errNoAuthToken
 	}

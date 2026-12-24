@@ -98,3 +98,16 @@ def test_format_list():
     ], 'paused': True, 'config': '/etc/unheaded/zhen/schedules.yaml'})
     assert 'Scheduled Jobs (2)' in text and 'verification: 0/1 passed' in text
     assert 'never run' in text and 'Paused' in text
+
+
+def test_format_list_shows_a_refused_job_and_why():
+    text = sc.format_list({'jobs': [
+        {'name': 'a', 'runbook': 'observe/a', 'every': '6h', 'enabled': True},
+        {'name': 'b', 'runbook': 'data/b', 'every': '1h', 'enabled': True,
+         'refused': 'runbooks/data/b.yaml is not approved: metadata.status is missing', 'note': 'Held back, not run.'},
+    ], 'config': 'x'})
+    a, b, why, note = [ln for ln in text.splitlines() if ln.startswith('  ')]
+    assert '● `a`' in a and '[ENABLED]' in a
+    assert '○ `b`' in b and '[REFUSED, not run]' in b and 'ENABLED' not in b
+    assert why.strip() == 'refused: runbooks/data/b.yaml is not approved: metadata.status is missing'
+    assert note.strip() == 'Held back, not run.'

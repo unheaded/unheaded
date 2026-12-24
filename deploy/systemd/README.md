@@ -312,6 +312,15 @@ The app's environment file, `/etc/unheaded/zhen-app.env` (0640
 writes it unseen with `scripts/write-zhen-app-env.sh --db-host HOST:PORT`;
 `deploy/systemd/zhen-app.env.example` lists its keys.
 
+The front's own environment file, `/etc/unheaded/zhen-ui-front.env` (0600
+root), is optional. With an issuer in it the front logs people in itself and
+can keep sessions in the Well (ADR-114 N5): root writes it unseen with
+`scripts/write-front-session-env.sh zhen-ui-front --well HOST:PORT --issuer
+URL`, `--off` takes the login out again, the file each run replaces is kept
+in `/var/backups/unheaded-env` (0700), and
+`deploy/systemd/zhen-ui-front.env.example` lists its keys and what must be in
+place first. `wiki/Service-Auth.md`, "The Zhen web UI's front".
+
 Owner: the app's account, the only one that can create the socket. Group:
 the front's own, with the setgid bit, so the socket is born in that group
 and the app gives it 0660. Mode 2750: no other account reaches the

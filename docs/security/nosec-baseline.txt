@@ -144,6 +144,7 @@ cmd/zhen-eval/runbook.go 4
 cmd/zhen-eval/runbook_test.go 5
 cmd/zhen-mcp/tools.go 1
 cmd/zhen-rag/main.go 1
+cmd/zhen-ui-front/proof.go 2
 demos/mbc/boot_demo/build.go 17
 demos/mbc/fuzix_compat/build.go 5
 demos/mbc/minikernel/build.go 11
@@ -182,7 +183,6 @@ pkg/champion/champion_test.go 1
 pkg/champion/modelstatus.go 1
 pkg/champion/modelswap.go 3
 pkg/champion/runbookmanifest.go 3
-pkg/champion/runbookmanifest_test.go 1
 pkg/champion/runbookseal.go 2
 pkg/champion/runcheck.go 1
 pkg/champion/safeopen_linux.go 1

@@ -213,6 +213,28 @@ model at the bar. A live `runbook_execute` additionally needs the runbook's
 sha256 in `runbooks/MANIFEST.sha256` (regenerate with
 `scripts/runbook-manifest.sh --write` after any runbook edit).
 
+**Note 2026-12-24 (enforcement; the policy above is unchanged).** Until this
+date no code asked for the approval as such. The Champion asked for it only
+of a runbook whose executed commands matched the destructive-verb pattern,
+and the scheduler accepted any runbook with no `status`; of 102 runbooks, 54
+would have run live to the end of every check (the runner's refusal of a
+draft included) and 52 from the schedule, with one approved (the runbook
+review of 2026-12-24, finding 1). Since this date
+`champion.RunbookApproval` (`pkg/champion/runbookapproval.go`; ADR-165) is the
+one rule: one YAML document, one `metadata` mapping, and in it, each written
+once and as a string, `status: approved`, `approved_by` a name and
+`approved_at: "YYYY-MM-DD"` not after today, UTC (`wiki/Runbooks.md` has it
+in full). The Champion asks it for every live `runbook_execute`, on the bytes
+the manifest check hashed; the scheduler asks it when a job is loaded or
+added and before every run, and holds a job that fails it instead of
+stopping the daemon. A runbook with no `status`, a `draft` and a `stub` are
+refused alike, and `approved_by` may be any name (who may approve stays the rule
+above, held by the manifest's seal, not by a name in code). Not changed: a
+dry run, and `scripts/run-runbook.py` run by hand or by a platform timer,
+which refuses a `draft` and runs the rest. The runner has a Python copy of
+the rule as an opt-in (`--require-approved`, `RUNBOOK_REQUIRE_APPROVED=1`),
+set nowhere; one table of states tests both.
+
 ## Consequences
 
 ### Positive
