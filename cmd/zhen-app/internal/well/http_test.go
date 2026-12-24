@@ -285,7 +285,7 @@ func TestRemember(t *testing.T) {
 func TestRememberIsRedacted(t *testing.T) {
 	b := up(t)
 	b.zhen.queue([]driver.Value{int64(1)})
-	ask(t, b.Store, "POST /api/v1/remember", `{"question":"who is `+mail+`?","answer":"password=hun\u0000ter2222","model":"m`+strings.Repeat("m", 40)+` `+mail+`\u0000"}`)
+	ask(t, b.Store, "POST /api/v1/remember", `{"question":"who is `+mail+`?","answer":"password=hun\u0000ter2222","model":"m\u0000`+strings.Repeat("m", 40)+` `+mail+`"}`)
 	want := []any{"who is " + redactedMail + "?", "password=[REDACTED:assignment]", "m" + strings.Repeat("m", 40) + " " + redactedMail[:8]}
 	if calls := b.zhen.asked(); len(calls) != 1 || !reflect.DeepEqual(calls[0].args, want) {
 		t.Errorf("asked %q", calls)

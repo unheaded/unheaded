@@ -142,8 +142,8 @@ func loadConfig(socket string, lookup lookupFunc) (config, error) {
 		MaxSavedBytes:    e.integer("ZHEN_MAX_SAVED_BYTES", 32<<10, 1, maxSaved),
 	}
 	if c.Well.Password != "" && c.Well.SSLMode != "require" && c.Well.SSLRootCert == "" {
-		e.fail("ZHEN_DB_SSLROOTCERT", "is not set, and ZHEN_DB_SSLMODE="+c.Well.SSLMode+" checks the database server against it: "+
-			"name the CA's file, or set ZHEN_DB_SSLMODE=require to connect to whatever server answers")
+		e.fail("ZHEN_DB_SSLROOTCERT", "is not given, and ZHEN_DB_SSLMODE "+c.Well.SSLMode+" checks the database server against it: "+
+			"name the CA's file, or choose ZHEN_DB_SSLMODE=require, which connects to whatever server answers")
 	}
 	for h := range strings.SplitSeq(e.str("ZHEN_ALLOWED_HOSTS", ""), ",") {
 		if h = strings.ToLower(strings.TrimSpace(h)); h == "" {

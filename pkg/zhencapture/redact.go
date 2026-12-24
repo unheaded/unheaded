@@ -110,12 +110,12 @@ func redactValue(v any, secret bool) any {
 	switch x := v.(type) {
 	case string:
 		if x = redactText(x); secret && x != "" && !oneTag.MatchString(x) {
-			return secretValue
+			return underSecretKey
 		}
 		return x
 	case json.Number:
 		if secret {
-			return secretValue
+			return underSecretKey
 		}
 		return x
 	case []any:
@@ -142,7 +142,7 @@ func redactValue(v any, secret bool) any {
 	}
 }
 
-const secretValue = "[REDACTED:assignment]"
+const underSecretKey = "[REDACTED:assignment]"
 
 var oneTag = regexp.MustCompile(`^\[REDACTED:[a-z_]+\]$`)
 

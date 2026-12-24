@@ -221,6 +221,8 @@ func TestTheAppServesWhateverTheWellDoes(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Error("the app does not stop while the Well is silent")
+		_ = cmd.Process.Kill()
+		<-stopped
 	}
 }
 
