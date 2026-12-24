@@ -733,6 +733,9 @@ func run(ctx context.Context, cfg config, log zerolog.Logger) error {
 		lg.warn = func(err error) {
 			f.quiet.Warn().Err(err).Msg("zhen-agentd has not confirmed that it takes this front's word for a person; nobody is logged in or named to the app")
 		}
+		lg.proof.late = func(err error, until time.Time) {
+			f.quiet.Warn().Err(err).Time("until", until).Msg("zhen-agentd does not say again that it takes this front's word for a person; its last yes holds until then")
+		}
 	}
 	var lns []net.Listener
 	for _, a := range cfg.listens {

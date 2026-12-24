@@ -5,11 +5,11 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -38,10 +38,16 @@ import (
 //     line that says what to set. No answer at all (the daemon is not up
 //     yet) does not: the front serves, and logs nobody in.
 //   - While it runs: nobody is logged in and nobody is named to the app
-//     unless the daemon has confirmed within proofTTL. The question is
-//     asked again when that has run out, so a daemon swapped for an older
-//     one, or one whose list lost the front, is noticed within a minute. A
-//     failed answer is not asked again for proofRetry.
+//     unless the daemon has confirmed. A yes is asked for again after
+//     proofTTL, so a daemon swapped for an older one, or one whose list lost
+//     the front, is noticed within a minute: any answer but the person ends
+//     it at once. A failed answer is not asked again for proofRetry.
+//   - A daemon that is busy (429), not ready (5xx) or silent has not taken
+//     its yes back. Its limit is by address, so any program on this host can
+//     make it busy. The last yes then holds until proofGrace after it was
+//     given, and the question is put every proofRetry; after that nobody is
+//     logged in, as at a start without an answer. What a silent daemon might
+//     have become meanwhile is found out by its first answer.
 const (
 	// envAgentdURL names zhen-agentd, as the app's own unit does.
 	envAgentdURL = "ZHEN_AGENTD_URL"
@@ -49,6 +55,7 @@ const (
 	// account, no session, and whoami changes nothing.
 	proofSubject = "zhen-ui-front-probe"
 	proofTTL     = time.Minute
+	proofGrace   = 15 * time.Minute
 	proofRetry   = 5 * time.Second
 	proofTimeout = 5 * time.Second
 	maxWhoami    = 16 << 10
@@ -73,6 +80,12 @@ func (e errNotThePerson) Error() string {
 	return fmt.Sprintf("zhen-agentd took a call of this front that names a person as %q, not as the person", e.subject)
 }
 
+// errNoUse is no usable answer: the daemon is busy, not ready or silent. It
+// says nothing of whether the daemon takes this front's word.
+type errNoUse struct{ error }
+
+func (e errNoUse) Unwrap() error { return e.error }
+
 // howToFix is what an operator sets when the answer is not the person.
 const howToFix = "name this front there: ZHEN_UI_FRONTS=" + serviceName + " and " + serviceName +
 	" in AUTH_ALLOW_CALLERS (/etc/zhen-agentd.env), its .pub in the daemon's trust directory, and a zhen-agentd that knows ZHEN_UI_FRONTS"
@@ -85,7 +98,12 @@ type daemonProof struct {
 	minter *auth.ServiceTokenMinter
 	now    func() time.Time
 
+	// late is told, when it is set, each time an old yes is gone on with: why
+	// there is no new one, and until when.
+	late func(err error, until time.Time)
+
 	mu        sync.Mutex
+	lastYes   time.Time // zero: none, or taken back
 	goodUntil time.Time
 	badUntil  time.Time
 	lastErr   error
@@ -141,7 +159,8 @@ func newDaemonProof(agentdURL string, m *auth.ServiceTokenMinter, now func() tim
 }
 
 // ask puts the question once. Nil: the daemon takes this front's word. An
-// errNotThePerson: it answered otherwise. Any other error: no usable answer.
+// errNotThePerson: it answered otherwise. An errNoUse: no usable answer. Any
+// other error: the question could not be put, or not to this daemon.
 func (p *daemonProof) ask(ctx context.Context) error {
 	tok, err := p.minter.Mint(actTarget, auth.WithActor(proofSubject), auth.WithActorFactors([]string{auth.RoleViewer}, nil), auth.Fresh())
 	if err != nil {
@@ -157,17 +176,18 @@ func (p *daemonProof) ask(ctx context.Context) error {
 	req.Header.Set("Authorization", "Bearer "+tok)
 	resp, err := p.client.Do(req) // #nosec G704 -- see the request above
 	if err != nil {
-		var ne net.Error
-		if errors.As(err, &ne) || errors.Is(err, context.DeadlineExceeded) {
-			return fmt.Errorf("zhen-agentd does not answer: %w", err)
+		// Somebody answers there who is not the daemon the CA knows.
+		var cert *tls.CertificateVerificationError
+		if errors.As(err, &cert) {
+			return err
 		}
-		return err
+		return errNoUse{fmt.Errorf("zhen-agentd does not answer: %w", err)}
 	}
 	defer func() { _ = resp.Body.Close() }()
 	switch {
 	case resp.StatusCode == http.StatusOK:
 	case resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests:
-		return fmt.Errorf("zhen-agentd is not ready (%d)", resp.StatusCode)
+		return errNoUse{fmt.Errorf("zhen-agentd is busy or not ready (%d)", resp.StatusCode)}
 	default:
 		return errNotThePerson{status: resp.StatusCode}
 	}
@@ -183,9 +203,10 @@ func (p *daemonProof) ask(ctx context.Context) error {
 	return nil
 }
 
-// confirmed reports whether the daemon has said, within proofTTL, that it
-// takes this front's word; it asks when it does not know. An error means
-// nobody is logged in and nobody is named to the app.
+// confirmed reports whether the daemon has said that it takes this front's
+// word: within proofTTL, or within proofGrace when it has given no usable
+// answer since. It asks when it does not know. An error means nobody is logged
+// in and nobody is named to the app.
 func (p *daemonProof) confirmed(ctx context.Context) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -200,10 +221,21 @@ func (p *daemonProof) confirmed(ctx context.Context) error {
 	// waiting behind this lock.
 	err := p.ask(context.WithoutCancel(ctx))
 	now = p.now()
-	if err != nil {
-		p.goodUntil, p.badUntil, p.lastErr = time.Time{}, now.Add(proofRetry), err
-		return err
+	if err == nil {
+		p.lastYes, p.goodUntil, p.badUntil, p.lastErr = now, now.Add(proofTTL), time.Time{}, nil
+		return nil
 	}
-	p.goodUntil, p.badUntil, p.lastErr = now.Add(proofTTL), time.Time{}, nil
-	return nil
+	var noUse errNoUse
+	if end := p.lastYes.Add(proofGrace); errors.As(err, &noUse) && now.Before(end) {
+		p.goodUntil = now.Add(proofRetry)
+		if end.Before(p.goodUntil) {
+			p.goodUntil = end
+		}
+		if p.late != nil {
+			p.late(err, end)
+		}
+		return nil
+	}
+	p.lastYes, p.goodUntil, p.badUntil, p.lastErr = time.Time{}, time.Time{}, now.Add(proofRetry), err
+	return err
 }
