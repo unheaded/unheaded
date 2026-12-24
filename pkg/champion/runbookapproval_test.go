@@ -120,25 +120,21 @@ var committedApproved = []string{
 func TestRunbookApproval_CommittedTree(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join("..", "..", "runbooks")
+	tree := os.DirFS(dir)
 	var got []string
 	total := 0
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(tree, ".", func(rel string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if !d.Type().IsRegular() || !strings.HasSuffix(p, ".yaml") {
+		if !d.Type().IsRegular() || !strings.HasSuffix(rel, ".yaml") {
 			return nil
 		}
 		total++
-		body, err := os.ReadFile(p) // #nosec G304 -- the repository's own runbooks
+		body, err := fs.ReadFile(tree, rel)
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(dir, p)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
 		aerr := RunbookApproval(rel, body, time.Now())
 		if aerr == nil {
 			got = append(got, rel)
