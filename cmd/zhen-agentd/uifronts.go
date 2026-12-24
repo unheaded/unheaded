@@ -6,9 +6,14 @@ package main
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
+	"os"
+	"path"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"unheaded/pkg/auth"
 )
@@ -22,9 +27,8 @@ import (
 // service token instead, as the act claim with the person's roles and amr
 // (bff.ForwardIdentity), and the app behind it presents that.
 //
-// By default act is a note and grants nothing (ADR-103). For a front named
-// in ZHEN_UI_FRONTS, and for no other caller, the daemon takes the call as
-// the person's:
+// For a front named in ZHEN_UI_FRONTS, and for no other caller, the daemon
+// takes the call as the person's:
 //
 //   - the identity every handler sees is the person (subject, roles, amr),
 //     so a held call binds to "ui:"+person as it did with the person's own
@@ -44,24 +48,47 @@ import (
 //
 // A front is on this list or on ZHEN_REVERT_FRONTS, not both: the revert
 // asks the front and the person separately.
+//
+// A service that names a person is never taken as a plain service. A caller
+// that AUTH_ALLOW_CALLERS lets in and that this list does not name (the key
+// unset or misspelt) would otherwise run every person's call as itself:
+// role service, one principal for all of them, nobody's own roles asked.
+// Such a call is refused with 403, the audit trail has it, and one line a
+// minute on stderr names the key to set. The one exception is a front in
+// ZHEN_REVERT_FRONTS on the revert's own routes, which judge the pair
+// themselves. A daemon older than this gate cannot refuse, which is why
+// the front asks GET /api/v1/whoami who the daemon takes it for before it
+// logs anyone in (cmd/zhen-ui-front, proof.go).
+//
+// What is on record: every decision about the person is in the auth audit
+// trail under the person's name (authenticated, rbac_allowed, rbac_denied),
+// with the front that spoke for them in the reason. The chain's own records
+// of the same request are the front's, as for any service.
+//
+// One limit of the order: the chain judges the front's token first, as a
+// service, so a path the service role is refused (/api/v1/admin) is refused
+// to a person behind a front whatever their role. The daemon has no such
+// route.
 const envUIFronts = "ZHEN_UI_FRONTS"
 
-// uiFrontsFromEnv reads ZHEN_UI_FRONTS (commas or spaces). A list that
-// cannot work is an error, and the daemon does not start: a name that is no
-// service identity, auth off, a front the caller allowlist keeps out, or
-// one that is also a revert front.
+// splitFronts reads a list of fronts: commas or spaces.
+func splitFronts(s string) []string {
+	return strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' })
+}
+
+// uiFrontsFromEnv reads ZHEN_UI_FRONTS. A list that cannot work is an
+// error, and the daemon does not start: a name that is no service identity,
+// auth off, a front the caller allowlist keeps out, or one that is also a
+// revert front.
 func uiFrontsFromEnv(getenv func(string) string, authOn bool, allowCallers []string) ([]string, error) {
-	split := func(s string) []string {
-		return strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' })
-	}
-	fronts := split(getenv(envUIFronts))
+	fronts := splitFronts(getenv(envUIFronts))
 	if len(fronts) == 0 {
 		return nil, nil
 	}
 	if !authOn {
 		return nil, fmt.Errorf("%s names fronts and the listener runs with -no-auth: a front is known by its service token, which nothing would check", envUIFronts)
 	}
-	revert := split(getenv(envRevertFronts))
+	revert := splitFronts(getenv(envRevertFronts))
 	for _, f := range fronts {
 		switch {
 		case !auth.ValidKeyName(f):
@@ -75,17 +102,79 @@ func uiFrontsFromEnv(getenv func(string) string, authOn bool, allowCallers []str
 	return fronts, nil
 }
 
+// gateWarn is where the gate tells the operator what to set: stderr, so the
+// journal. A variable so a test can read it.
+var gateWarn = func(line string) { fmt.Fprintln(os.Stderr, line) }
+
+// gateWarnEvery bounds the line to one a minute per caller: a page that
+// polls must not fill the journal.
+const gateWarnEvery = time.Minute
+
+// The two results of an audit record, as pkg/auth writes them.
+const (
+	auditAllowed = "allowed"
+	auditDenied  = "denied"
+)
+
+// personGate stands between the auth chain and the handlers.
+type personGate struct {
+	service string
+	ui      []string
+	revert  []string
+	audit   func(auth.AuditEvent)
+	now     func() time.Time
+
+	mu     sync.Mutex
+	warned map[string]time.Time
+}
+
+// newPersonGate is the gate for the fronts that speak for a person (ui) and
+// the fronts of the API revert. audit is the chain's own trail; nil keeps
+// no record (tests of the gate alone).
+func newPersonGate(service string, ui, revert []string, audit func(auth.AuditEvent)) *personGate {
+	if audit == nil {
+		audit = func(auth.AuditEvent) {}
+	}
+	return &personGate{service: service, ui: ui, revert: revert, audit: audit, now: time.Now, warned: map[string]time.Time{}}
+}
+
+// event is an audit record of r.
+func gateEvent(r *http.Request, kind, result, subject, reason string) auth.AuditEvent {
+	ip := r.RemoteAddr
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		ip = host
+	}
+	return auth.AuditEvent{EventType: kind, Result: result, Subject: subject, Endpoint: r.URL.Path, Method: r.Method, IP: ip, Reason: reason}
+}
+
+// via names the front in a record's reason.
+func via(front, reason string) string {
+	if reason == "" {
+		return "via " + front
+	}
+	return reason + "; via " + front
+}
+
 // frontPerson turns a named front's identity into the person it speaks
 // for. It runs behind the auth chain, which has verified the front's token.
-type frontPerson struct{}
+type frontPerson struct {
+	audit func(auth.AuditEvent)
+}
 
-func (frontPerson) Authenticate(_ context.Context, r *http.Request) (*auth.Identity, error) {
+func (p frontPerson) record(e auth.AuditEvent) {
+	if p.audit != nil {
+		p.audit(e)
+	}
+}
+
+func (p frontPerson) Authenticate(_ context.Context, r *http.Request) (*auth.Identity, error) {
 	front := auth.IdentityFromContext(r.Context())
 	if front == nil {
 		return nil, auth.ErrUnauthenticated
 	}
 	person := front.Extra["act"]
 	if person == "" {
+		p.record(gateEvent(r, auth.AuditUnauthorized, auditDenied, front.Subject, "named in "+envUIFronts+" and its token names no person"))
 		return nil, fmt.Errorf("%w: %s is named in %s and its token names no person", auth.ErrForbidden, front.Subject, envUIFronts)
 	}
 	var roles []string
@@ -99,35 +188,89 @@ func (frontPerson) Authenticate(_ context.Context, r *http.Request) (*auth.Ident
 	if amr := front.Extra["act_amr"]; amr != "" {
 		extra["amr"] = amr
 	}
+	p.record(gateEvent(r, auth.AuditAuthenticated, auditAllowed, person, via(front.Subject, "")))
 	return &auth.Identity{Subject: person, Roles: roles, Extra: extra}, nil
 }
 
-// personGate stands between the auth chain and the handlers. A call by a
-// front named in fronts goes on as the person in its token, judged by that
-// person's roles; every other call passes as it came.
-func personGate(serviceName string, fronts []string) func(http.Handler) http.Handler {
-	asPerson := auth.Middleware(frontPerson{})
-	rules := auth.RBACMiddleware(auth.ServicePolicies(serviceName, nil))
-	return func(next http.Handler) http.Handler {
-		person := asPerson(rules(next))
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// ServiceSubject: only an identity proved by a service's own
-			// key. A person or an API key that carries a front's name is
-			// not a front.
-			id := auth.IdentityFromContext(r.Context())
-			if id == nil || !slices.Contains(fronts, id.ServiceSubject()) {
-				next.ServeHTTP(w, r)
-				return
-			}
-			person.ServeHTTP(w, r)
-		})
+// underRevert reports whether a request path is one of the API revert's,
+// once dot segments are gone.
+func underRevert(p string) bool {
+	return strings.HasPrefix(path.Clean("/"+p)+"/", revertCallPrefix)
+}
+
+// refuse answers a service that names a person and is not named here.
+func (g *personGate) refuse(w http.ResponseWriter, r *http.Request, caller string) {
+	g.audit(gateEvent(r, auth.AuditUnauthorized, auditDenied, caller,
+		"its token names a person (act) and it is not in "+envUIFronts))
+	g.mu.Lock()
+	now := g.now()
+	last, seen := g.warned[caller]
+	say := !seen || now.Sub(last) >= gateWarnEvery
+	if say {
+		g.warned[caller] = now
 	}
+	g.mu.Unlock()
+	if say {
+		gateWarn(fmt.Sprintf("zhen-agentd: refused (403): %s's token names a person (act) and %s is not named in %s; "+
+			"if it is the web UI's front and may speak for the people it logs in, set %s=%s (it is already in AUTH_ALLOW_CALLERS). "+
+			"A service that names a person is never served as itself",
+			caller, caller, envUIFronts, envUIFronts, caller))
+	}
+	writeJSONError(w, http.StatusForbidden, "a service token that names a person is taken only from a front named in %s", envUIFronts)
+}
+
+// wrap puts the gate in front of next. A call by a front named in ui goes
+// on as the person in its token, judged by that person's roles and
+// recorded under that person's name. A service that names no person, and
+// every caller that is no service, passes as it came. A service that names
+// a person and is not named is refused, but for a revert front on the
+// revert's routes.
+func (g *personGate) wrap(next http.Handler) http.Handler {
+	persons := make(map[string]http.Handler, len(g.ui))
+	for _, front := range g.ui {
+		rules := auth.ServicePolicies(g.service, nil)
+		rules.AuditFunc = func(e auth.AuditEvent) {
+			e.Reason = via(front, e.Reason)
+			g.audit(e)
+		}
+		persons[front] = auth.Middleware(frontPerson{audit: g.audit})(auth.RBACMiddleware(rules)(next))
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// ServiceSubject: only an identity proved by a service's own key.
+		// A person or an API key that carries a front's name is no front.
+		id := auth.IdentityFromContext(r.Context())
+		caller := id.ServiceSubject()
+		person, named := persons[caller]
+		switch {
+		case caller == "":
+			next.ServeHTTP(w, r)
+		case named:
+			person.ServeHTTP(w, r)
+		case id.Extra["act"] == "":
+			next.ServeHTTP(w, r)
+		case slices.Contains(g.revert, caller) && underRevert(r.URL.Path):
+			next.ServeHTTP(w, r)
+		default:
+			g.refuse(w, r, caller)
+		}
+	})
 }
 
 // listenerChain is listenerAuth with the person gate behind it: what the
-// listener's handlers sit behind. It also returns the fronts named.
+// listener's handlers sit behind. It also returns the fronts named. With
+// auth on the gate is always there, a front named or not: it is what
+// refuses a service that names a person and is not named.
 func listenerChain(cfg auth.ServiceAuthConfig, noAuth bool, host string, getenv func(string) string) (func(http.Handler) http.Handler, []string, error) {
-	mw, err := listenerAuth(cfg, noAuth, host)
+	// One trail for the chain and the gate, through one writer.
+	var audit func(auth.AuditEvent)
+	if cfg.Enabled && !noAuth {
+		a, err := auth.NewServiceAudit(cfg)
+		if err != nil {
+			return nil, nil, err
+		}
+		audit = a
+	}
+	mw, err := listenerAuthWith(cfg, noAuth, host, audit)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -135,9 +278,9 @@ func listenerChain(cfg auth.ServiceAuthConfig, noAuth bool, host string, getenv 
 	if err != nil {
 		return nil, nil, err
 	}
-	if len(fronts) == 0 {
-		return mw, nil, nil
+	if mw == nil {
+		return nil, nil, nil
 	}
-	gate := personGate(cfg.ServiceName, fronts)
-	return func(h http.Handler) http.Handler { return mw(gate(h)) }, fronts, nil
+	gate := newPersonGate(cfg.ServiceName, fronts, splitFronts(getenv(envRevertFronts)), audit)
+	return func(h http.Handler) http.Handler { return mw(gate.wrap(h)) }, fronts, nil
 }

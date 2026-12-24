@@ -5,11 +5,17 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"flag"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"unheaded/pkg/auth"
 	"unheaded/pkg/auth/authtest"
@@ -25,23 +31,57 @@ const (
 // person gate behind it, and a handler that records who the daemon took
 // the caller for.
 type frontWorld struct {
-	t    *testing.T
-	keys *authtest.Fixture
-	h    http.Handler
-	seen *auth.Identity
-	who  string // requestPrincipal of the last request served
-	hits int
+	t     *testing.T
+	keys  *authtest.Fixture
+	h     http.Handler
+	seen  *auth.Identity
+	who   string // requestPrincipal of the last request served
+	hits  int
+	real  http.Handler // the daemon's own whoami behind the same chain
+	audit string       // AUTH_AUDIT_LOG
+	warns []string     // what the gate said on stderr
 }
 
 func newFrontWorld(t *testing.T, fronts ...string) *frontWorld {
+	return newFrontWorldWith(t, fronts, nil)
+}
+
+// auditLines are the auth audit log's records about subject.
+func (w *frontWorld) auditLines(subject string) []auth.AuditEvent {
+	w.t.Helper()
+	raw, err := os.ReadFile(w.audit)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	var out []auth.AuditEvent
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		var e auth.AuditEvent
+		if err := json.Unmarshal([]byte(line), &e); err != nil {
+			w.t.Fatalf("audit line %q: %v", line, err)
+		}
+		if e.Subject == subject {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func newFrontWorldWith(t *testing.T, fronts, revert []string) *frontWorld {
 	t.Helper()
-	w := &frontWorld{t: t, keys: authtest.New(t, "zhen-agentd", uiFront, otherFront)}
+	w := &frontWorld{t: t, keys: authtest.New(t, "zhen-agentd", uiFront, otherFront), audit: filepath.Join(t.TempDir(), "auth-audit.log")}
 	cfg := w.keys.Config("zhen-agentd", uiFront, otherFront)
+	cfg.AuditLog = w.audit
+	old := gateWarn
+	gateWarn = func(line string) { w.warns = append(w.warns, line) }
+	t.Cleanup(func() { gateWarn = old })
 	// As main builds it: the chain, and the gate behind it from the
 	// environment.
 	mw, named, err := listenerChain(cfg, false, "127.0.0.1", func(k string) string {
-		if k == envUIFronts {
+		switch k {
+		case envUIFronts:
 			return strings.Join(fronts, ",")
+		case envRevertFronts:
+			return strings.Join(revert, ",")
 		}
 		return ""
 	})
@@ -58,7 +98,42 @@ func newFrontWorld(t *testing.T, fronts ...string) *frontWorld {
 		rw.WriteHeader(http.StatusNoContent)
 	})
 	w.h = mw(inner)
+	w.real = mw(http.HandlerFunc((&server{}).handleWhoami))
 	return w
+}
+
+// main itself builds the chain with the gate behind it (listenerChain, not
+// listenerAuth alone): the real binary exits 2 on a list that cannot work,
+// which only the gate's builder knows how to refuse. Runs main in a child
+// process (this test binary re-executed), as the unauthenticated-start test
+// does; the child opens nothing before it exits.
+func TestMain_BuildsTheChainWithTheGate(t *testing.T) {
+	if os.Getenv("ZHEN_AGENTD_GATE_CHILD") == "1" {
+		flag.CommandLine = flag.NewFlagSet("zhen-agentd", flag.ExitOnError)
+		os.Args = append([]string{"zhen-agentd"}, strings.Fields(os.Getenv("ZHEN_AGENTD_MAIN_ARGS"))...)
+		main()
+		return
+	}
+	var env []string
+	for _, kv := range os.Environ() {
+		// No setting of this host's daemon, and no Well, reaches the child.
+		if !strings.HasPrefix(kv, "AUTH_") && !strings.HasPrefix(kv, "ZHEN_") && !strings.HasPrefix(kv, "WELL_") {
+			env = append(env, kv)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestMain_BuildsTheChainWithTheGate$") // #nosec G204 -- re-executes this test binary
+	cmd.Env = append(env, "ZHEN_AGENTD_GATE_CHILD=1", "ZHEN_AGENTD_MAIN_ARGS=-port 1 -project-root "+t.TempDir(),
+		"AUTH_ENABLED=true", "AUTH_API_KEYS=k", "AUTH_ALLOW_CALLERS=unheaded-cli", envUIFronts+"="+uiFront)
+	out, err := cmd.CombinedOutput()
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) || ee.ExitCode() != 2 {
+		t.Fatalf("a front named and not let in: exit %v, want 2\n%s", err, out)
+	}
+	if !strings.Contains(string(out), envUIFronts+" names "+uiFront) || !strings.Contains(string(out), "AUTH_ALLOW_CALLERS") {
+		t.Fatalf("the refusal does not say what is wrong:\n%s", out)
+	}
 }
 
 // The daemon does not start on a list that cannot work.
@@ -207,27 +282,158 @@ func TestPersonGate_ANamedFrontIsNobodyByItself(t *testing.T) {
 	}
 }
 
-// Everyone else is who they were. A service that is not named keeps its own
-// name whatever its token says of a person (act is a note, ADR-103), and
-// with no front named the gate changes nothing at all.
-func TestPersonGate_OthersAreUntouched(t *testing.T) {
-	w := newFrontWorld(t, uiFront)
-	if code := w.do(http.MethodPost, "/api/v1/agent/ask", w.token(otherFront, "dev", []string{"viewer"}, nil)); code != http.StatusNoContent {
-		t.Fatalf("a service not named in the list: %d", code)
+// A service that names a person is never taken as a plain service. Allowed
+// in by AUTH_ALLOW_CALLERS but not named in ZHEN_UI_FRONTS (the key unset or
+// misspelt on a host), its call would otherwise run as the service itself:
+// role service, one principal for every person, the person's own roles
+// never asked. It is refused, and the daemon says which key to set.
+func TestPersonGate_AServiceThatNamesAPersonIsNamedOrRefused(t *testing.T) {
+	// One world at a time: each takes the gate's stderr line for itself.
+	for name, make := range map[string]func() *frontWorld{
+		"no front named at all":   func() *frontWorld { return newFrontWorld(t) },
+		"another front is named":  func() *frontWorld { return newFrontWorld(t, otherFront) },
+		"named for reverts alone": func() *frontWorld { return newFrontWorldWith(t, nil, []string{uiFront}) },
+	} {
+		w := make()
+		for _, c := range []struct{ method, path string }{
+			{http.MethodPost, "/api/v1/agent/ask"}, {http.MethodGet, "/api/v1/whoami"}, {http.MethodPost, "/api/v1/tool/exec"},
+		} {
+			before := w.hits
+			code := w.do(c.method, c.path, w.token(uiFront, "dev", []string{"admin"}, []string{"pwd"}))
+			if code != http.StatusForbidden || w.hits != before {
+				t.Errorf("%s: %s %s by a front that names a person and is not in %s: %d (served: %t), want 403",
+					name, c.method, c.path, envUIFronts, code, w.hits != before)
+			}
+		}
+		// One line for the operator, however many calls: it names the
+		// caller and the key.
+		if len(w.warns) != 1 || !strings.Contains(w.warns[0], uiFront) || !strings.Contains(w.warns[0], envUIFronts+"="+uiFront) {
+			t.Errorf("%s: what the daemon said: %q, want one line naming %s=%s", name, w.warns, envUIFronts, uiFront)
+		}
+		// And the audit trail has each refusal, under the front's name.
+		denied := 0
+		for _, e := range w.auditLines(uiFront) {
+			if e.Result == "denied" && strings.Contains(e.Reason, envUIFronts) {
+				denied++
+			}
+		}
+		if denied != 3 {
+			t.Errorf("%s: %d audit records of the refusal, want 3: %+v", name, denied, w.auditLines(uiFront))
+		}
 	}
-	if w.who != "ui:"+otherFront || w.seen.Extra["act"] != "dev" || !w.seen.HasRole(auth.RoleService) {
-		t.Fatalf("a service not named became %q (%+v)", w.who, w.seen)
-	}
-	if code := w.do(http.MethodGet, "/api/v1/whoami", ""); code != http.StatusUnauthorized {
-		t.Fatalf("no credential: %d", code)
-	}
+}
 
-	off := newFrontWorld(t)
-	if code := off.do(http.MethodPost, "/api/v1/agent/ask", off.token(uiFront, "dev", []string{"viewer"}, nil)); code != http.StatusNoContent {
-		t.Fatalf("with no front named: %d", code)
+// Everyone who names no person is who they were: a plain service token is
+// that service, named front or not, and no credential is still 401.
+func TestPersonGate_APlainServiceIsUntouched(t *testing.T) {
+	for name, fronts := range map[string][]string{"a front named": {uiFront}, "none named": nil} {
+		w := newFrontWorld(t, fronts...)
+		if code := w.do(http.MethodPost, "/api/v1/agent/ask", w.token(otherFront, "", nil, nil)); code != http.StatusNoContent {
+			t.Fatalf("%s: a plain service token: %d", name, code)
+		}
+		if w.who != "ui:"+otherFront || !w.seen.HasRole(auth.RoleService) || w.seen.ServiceSubject() != otherFront {
+			t.Fatalf("%s: a plain service became %q (%+v)", name, w.who, w.seen)
+		}
+		if code := w.do(http.MethodGet, "/api/v1/whoami", ""); code != http.StatusUnauthorized {
+			t.Fatalf("%s: no credential: %d", name, code)
+		}
+		if len(w.warns) != 0 {
+			t.Errorf("%s: the gate complained about a plain service: %q", name, w.warns)
+		}
 	}
-	if off.who != "ui:"+uiFront {
-		t.Fatalf("with no front named the front's call became %q", off.who)
+}
+
+// The API revert is the one other place a service names a person: a front
+// in ZHEN_REVERT_FRONTS reaches the revert's two routes with its act claim
+// (the revert judges the pair itself), and nothing else.
+func TestPersonGate_ARevertFrontNamesAPersonAtTheRevertOnly(t *testing.T) {
+	w := newFrontWorldWith(t, []string{uiFront}, []string{otherFront})
+	tok := w.token(otherFront, "root", []string{"admin"}, []string{"pwd", "hwk"})
+	if code := w.do(http.MethodGet, revertCallPrefix+"7/revert-challenge", tok); code != http.StatusNoContent {
+		t.Fatalf("a revert front at the revert: %d", code)
+	}
+	if w.seen.ServiceSubject() != otherFront || w.seen.Extra["act"] != "root" || w.seen.Extra["act_amr"] != "pwd,hwk" {
+		t.Fatalf("the revert no longer gets the front and its act claim: %+v", w.seen)
+	}
+	// The routes are the revert fronts', not every caller's: another service
+	// that names a person is refused there as anywhere.
+	other := newFrontWorldWith(t, []string{uiFront}, nil)
+	if code := other.do(http.MethodGet, revertCallPrefix+"7/revert-challenge", other.token(otherFront, "root", []string{"admin"}, []string{"pwd", "hwk"})); code != http.StatusForbidden || other.hits != 0 {
+		t.Errorf("a service that is no revert front, naming a person at the revert: %d (served: %t), want 403", code, other.hits != 0)
+	}
+	for _, target := range []string{"/api/v1/agent/ask", "/api/v1/tool/exec", revertCallPrefix + "../../agent/ask", "/api/v1/executor/actionsX"} {
+		before := w.hits
+		if code := w.do(http.MethodPost, target, tok); code != http.StatusForbidden || w.hits != before {
+			t.Errorf("a revert front naming a person at %s: %d (served: %t), want 403", target, code, w.hits != before)
+		}
+	}
+}
+
+// What the person was allowed and refused is on record under the person's
+// name, with the front that spoke for them: the daemon's audit trail of a
+// person is not the front's.
+func TestPersonGate_ThePersonIsInTheAuditTrail(t *testing.T) {
+	w := newFrontWorld(t, uiFront)
+	viewer := w.token(uiFront, "mallory", []string{"viewer"}, []string{"pwd"})
+	if code := w.do(http.MethodPost, "/api/v1/tool/exec", viewer); code != http.StatusForbidden {
+		t.Fatalf("a viewer's write: %d", code)
+	}
+	if code := w.do(http.MethodGet, "/api/v1/whoami", viewer); code != http.StatusNoContent {
+		t.Fatalf("a viewer's read: %d", code)
+	}
+	var denied, allowed, authenticated int
+	for _, e := range w.auditLines("mallory") {
+		if !strings.Contains(e.Reason, uiFront) {
+			t.Errorf("a record of the person does not name the front that spoke for them: %+v", e)
+		}
+		switch {
+		case e.EventType == auth.AuditRBACDenied && e.Result == "denied" && e.Method == http.MethodPost && e.Endpoint == "/api/v1/tool/exec":
+			denied++
+		case e.EventType == auth.AuditRBACAllowed && e.Result == "allowed" && e.Endpoint == "/api/v1/whoami":
+			allowed++
+		case e.EventType == auth.AuditAuthenticated && e.Result == "allowed":
+			authenticated++
+		}
+	}
+	if denied != 1 || allowed != 1 || authenticated != 2 {
+		t.Fatalf("mallory in the audit trail: %d denied, %d allowed, %d authenticated; want 1, 1, 2: %+v", denied, allowed, authenticated, w.auditLines("mallory"))
+	}
+	// A named front with no person: refused, and on record as the front's.
+	if code := w.do(http.MethodGet, "/api/v1/whoami", w.token(uiFront, "", nil, nil)); code != http.StatusForbidden {
+		t.Fatalf("the front alone: %d", code)
+	}
+	found := false
+	for _, e := range w.auditLines(uiFront) {
+		if e.Result == "denied" && strings.Contains(e.Reason, "names no person") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("the refusal of a named front with no person is not in the audit trail: %+v", w.auditLines(uiFront))
+	}
+}
+
+// What cmd/zhen-ui-front asks before it lets anyone log in: GET whoami with
+// a token that names a person. Named, the daemon answers with that person;
+// not named, it refuses. (A daemon older than this gate answers 200 with
+// the front's own name, which is what the front's check exists to catch.)
+func TestWhoami_AnswersThePersonAFrontNames(t *testing.T) {
+	ask := func(w *frontWorld) (int, whoamiResponse) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/whoami", nil)
+		req.Header.Set("Authorization", w.token(uiFront, "front-probe", []string{"viewer"}, nil))
+		rec := httptest.NewRecorder()
+		w.real.ServeHTTP(rec, req)
+		var out whoamiResponse
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return rec.Code, out
+	}
+	code, who := ask(newFrontWorld(t, uiFront))
+	if code != http.StatusOK || who.Subject != "front-probe" || who.Principal != "ui:front-probe" || len(who.Roles) != 1 || who.Roles[0] != "viewer" {
+		t.Fatalf("named: %d %+v, want the person", code, who)
+	}
+	if code, who := ask(newFrontWorld(t)); code != http.StatusForbidden || who.Subject != "" {
+		t.Fatalf("not named: %d %+v, want 403 and nobody", code, who)
 	}
 }
 
@@ -241,7 +447,7 @@ func TestPersonGate_OnlyAServiceKeyMakesAFront(t *testing.T) {
 		rw.WriteHeader(http.StatusNoContent)
 	})
 	h := auth.Middleware(fixedID{&auth.Identity{Subject: uiFront, Roles: []string{"operator"},
-		Extra: map[string]string{"auth_method": "oidc", "act": "root", "act_roles": "admin"}}})(personGate("zhen-agentd", []string{uiFront})(inner))
+		Extra: map[string]string{"auth_method": "oidc", "act": "root", "act_roles": "admin"}}})(newPersonGate("zhen-agentd", []string{uiFront}, nil, nil).wrap(inner))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/agent/ask", nil))
 	if rec.Code != http.StatusNoContent {
