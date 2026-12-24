@@ -111,6 +111,15 @@ func TestTheLimitsHoldOnTheRoute(t *testing.T) {
 	}
 }
 
+// TestEntriesPastTheLimitAreCountedNotKept, or a body of a million costs a
+// million blocks.
+func TestEntriesPastTheLimitAreCountedNotKept(t *testing.T) {
+	blocks, n, ok := decodeBlocks([]byte(`{"blocks": [0` + strings.Repeat(",0", 999) + `]}`))
+	if !ok || n != 1000 || len(blocks) != MaxBlocks {
+		t.Errorf("%v: %d counted, %d kept", ok, n, len(blocks))
+	}
+}
+
 // ── the stylesheet ──────────────────────────────────────────────────────
 
 func css(t *testing.T) string {
