@@ -130,6 +130,43 @@ func TestRedactJSON(t *testing.T) {
 	}
 }
 
+// TestRedactJSON_AKeyNamesASecret: the text {"password":"..."} is caught by
+// Redact, so the document is too, whatever the value looks like.
+func TestRedactJSON_AKeyNamesASecret(t *testing.T) {
+	const gone = `"[REDACTED:assignment]"`
+	for in, want := range map[string]string{
+		`{"password":"hunter2222"}`:                         `{"password":` + gone + `}`,
+		`{"DB_Password":"a b, c"}`:                          `{"DB_Password":` + gone + `}`, // whole, not its first word
+		`{"client_secret":"abc","api-key":12345678}`:        `{"api-key":` + gone + `,"client_secret":` + gone + `}`,
+		`{"aws_secret_access_key":"x"}`:                     `{"aws_secret_access_key":` + gone + `}`,
+		`{"secret":["one",{"name":"two"}],"n":"three"}`:     `{"n":"three","secret":[` + gone + `,{"name":` + gone + `}]}`,
+		`{"password":"","secret":null,"passwd":true}`:       `{"passwd":true,"password":"","secret":null}`,
+		`{"password_hint":"the dog","passwords":"a"}`:       `{"password_hint":"the dog","passwords":"a"}`,
+		`{"password":"[REDACTED:anthropic_key]"}`:           `{"password":"[REDACTED:anthropic_key]"}`,
+		`{"preview":"x","source":"wiki/Secrets.md","id":1}`: `{"id":1,"preview":"x","source":"wiki/Secrets.md"}`,
+		`{"password":"[REDACTED:x] hunter2222"}`:            `{"password":` + gone + `}`,
+		`{"on a@example.org":"kept"}`:                       `{"on [REDACTED:email]":"kept"}`,
+	} {
+		got := RedactJSON(in)
+		if got != want {
+			t.Errorf("RedactJSON(%s)\n got %s\nwant %s", in, got, want)
+		}
+		if again := RedactJSON(got); again != got {
+			t.Errorf("a second pass changed %s to %s", got, again)
+		}
+	}
+}
+
+// TestRedactJSON_KeysThatBecomeEqualKeepTheirValues, the same way every time.
+func TestRedactJSON_KeysThatBecomeEqualKeepTheirValues(t *testing.T) {
+	const want = `{"[REDACTED:email]":"b","[REDACTED:email] (2)":"a","[REDACTED:email] (3)":"c","[REDACTED:email] (4)":"d"}`
+	for range 200 {
+		if got := RedactJSON(`{"c@example.org":"d","b@example.org":"c","a@example.org":"b","[REDACTED:email] (2)":"a"}`); got != want {
+			t.Fatalf("got  %s\nwant %s", got, want)
+		}
+	}
+}
+
 func TestRedactIsIdempotent(t *testing.T) {
 	in := "password=" + fake("", 12, "q") + " and " + fake("sk-ant-", 20, "r")
 	once, _ := Redact(in)

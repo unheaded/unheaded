@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -79,10 +81,13 @@ func Redact(s string) (string, int) {
 	return s, n
 }
 
-// RedactJSON redacts every string of a JSON document, keys included, each on
-// its own, and returns it compact. NULs are dropped: one inside a secret would
-// hide it, and PostgreSQL's jsonb takes none. Anything that is not one JSON
-// document becomes "[]" and never passes through as it came.
+// RedactJSON redacts every string of a JSON document, keys included, and
+// returns it compact. A key that names a secret ("password") takes the strings
+// and numbers under it with it, as Redact takes the value of password=...; two
+// keys that become equal are numbered, so no value is lost. NULs are dropped:
+// one inside a secret would hide it, and PostgreSQL's jsonb takes none.
+// Anything that is not one JSON document becomes "[]" and never passes through
+// as it came.
 func RedactJSON(doc string) string {
 	dec := json.NewDecoder(strings.NewReader(doc))
 	dec.UseNumber()
@@ -93,31 +98,58 @@ func RedactJSON(doc string) string {
 	if _, err := dec.Token(); err != io.EOF {
 		return "[]"
 	}
-	out, err := json.Marshal(redactValue(v))
+	out, err := json.Marshal(redactValue(v, false))
 	if err != nil {
 		return "[]"
 	}
 	return string(out)
 }
 
-func redactValue(v any) any {
+// redactValue cleans v; secret says that a key above it names one.
+func redactValue(v any, secret bool) any {
 	switch x := v.(type) {
 	case string:
-		return redactText(x)
+		if x = redactText(x); secret && x != "" && !oneTag.MatchString(x) {
+			return secretValue
+		}
+		return x
+	case json.Number:
+		if secret {
+			return secretValue
+		}
+		return x
 	case []any:
 		for i, sub := range x {
-			x[i] = redactValue(sub)
+			x[i] = redactValue(sub, secret)
 		}
 		return x
 	case map[string]any:
 		out := make(map[string]any, len(x))
-		for k, sub := range x {
-			out[redactText(k)] = redactValue(sub)
+		for _, k := range slices.Sorted(maps.Keys(x)) {
+			clean := redactText(k)
+			name := clean
+			for n := 2; ; n++ {
+				if _, taken := out[name]; !taken {
+					break
+				}
+				name = fmt.Sprintf("%s (%d)", clean, n)
+			}
+			out[name] = redactValue(x[k], secret || namesSecret(k))
 		}
 		return out
 	default:
 		return v
 	}
+}
+
+const secretValue = "[REDACTED:assignment]"
+
+var oneTag = regexp.MustCompile(`^\[REDACTED:[a-z_]+\]$`)
+
+// namesSecret reports whether the patterns would take what follows "key=".
+func namesSecret(key string) bool {
+	value := strings.Repeat("x", 40) // aws_secret wants 40 characters
+	return !strings.Contains(redactText(key+"="+value), value)
 }
 
 func redactText(s string) string {
