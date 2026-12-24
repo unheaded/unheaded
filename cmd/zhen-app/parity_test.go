@@ -33,8 +33,8 @@ import (
 	"github.com/rs/zerolog"
 )
 
-// one is a request, by the name it has in the result.
-type one struct {
+// request is one, by the name it has in the result.
+type request struct {
 	name, path, body string
 	header           map[string]string
 }
@@ -45,13 +45,13 @@ var (
 	noToken     = map[string]string{"X-Zhen-CSRF": ""}
 )
 
-func chatSays(question string) one {
-	return one{name: "says: " + question, path: "/api/v1/query", body: `{"question":"` + question + `"}`}
+func chatSays(question string) request {
+	return request{name: "says: " + question, path: "/api/v1/query", body: `{"question":"` + question + `"}`}
 }
 
 // requests are at least one that is taken and one that is not for every route
 // of both lists.
-var requests = map[string][]one{
+var requests = map[string][]request{
 	"GET /":                     {{name: "good", path: "/"}, {name: "a new browser", path: "/", header: map[string]string{"Cookie": ""}}, {name: "another host", path: "/", header: otherHost}},
 	"GET /health":               {{name: "good", path: "/health"}, {name: "another host", path: "/health", header: otherHost}},
 	"GET /static/":              {{name: "good", path: "/static/chat.js"}, {name: "style", path: "/static/chat.css"}, {name: "no such file", path: "/static/none.js"}},
@@ -374,7 +374,7 @@ func TestParityWithThePython(t *testing.T) {
 	py, g := client(pySocket), client(goSocket)
 	used, rows, differs := map[string]bool{}, 0, 0
 	var tsv strings.Builder
-	compare := func(route string, who caller, q one) {
+	compare := func(route string, who caller, q request) {
 		method, _, _ := strings.Cut(route, " ")
 		ask := func(c *http.Client) said {
 			r := from(t, who.person, who.roles, method, q.path, q.body)
@@ -420,12 +420,12 @@ func TestParityWithThePython(t *testing.T) {
 			}
 		}
 	}
-	compare("POST /api/v1/query", caller{"operator 2", "oscar", "operator"}, one{name: "another's session", path: "/api/v1/query", body: `{"question":"and wotan now","session_id":"script"}`})
+	compare("POST /api/v1/query", caller{"operator 2", "oscar", "operator"}, request{name: "another's session", path: "/api/v1/query", body: `{"question":"and wotan now","session_id":"script"}`})
 	for _, who := range callers {
 		for _, method := range []string{"GET", "HEAD", "OPTIONS", "PUT", "DELETE"} {
-			compare(method+" (no route)", who, one{name: "no such path", path: "/api/v1/none", body: ""})
-			compare(method+" (no route)", who, one{name: "a closed path", path: "/api/v1/query"})
-			compare(method+" (no route)", who, one{name: "an unclean path", path: "//health"})
+			compare(method+" (no route)", who, request{name: "no such path", path: "/api/v1/none", body: ""})
+			compare(method+" (no route)", who, request{name: "a closed path", path: "/api/v1/query"})
+			compare(method+" (no route)", who, request{name: "an unclean path", path: "//health"})
 		}
 	}
 	// The operator again, with a daemon that will not, and with nobody there.
@@ -457,7 +457,7 @@ func TestParityWithThePython(t *testing.T) {
 			{"GET /api/v1/models", "good"}, {"GET /api/v1/stats", "good"}, {"GET /api/v1/system/state", "good"},
 			{"GET /api/v1/source", "good"}, {"GET /api/v1/source", "by path"}, {"POST /api/v1/search", "good"}, {"POST /api/v1/context", "good"},
 		} {
-			i := slices.IndexFunc(requests[c.route], func(q one) bool { return q.name == c.request })
+			i := slices.IndexFunc(requests[c.route], func(q request) bool { return q.name == c.request })
 			q := requests[c.route][i]
 			q.name = how.name + ": " + q.name
 			q.body = strings.Replace(q.body, `"session_id":"s"`, `"session_id":"`+how.name+`"`, 1) // nothing said before
