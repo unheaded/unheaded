@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -32,16 +33,20 @@ import (
 //     runbooks/MANIFEST.sha256, the committed set
 //     (scripts/runbook-manifest.sh writes it; CI fails when it is stale),
 //     whose bytes must carry a good seal (runbookseal.go);
-//  2. scans the commands run-runbook.py would execute (steps, rollback and
-//     verification entries that are not `action: manual`: their `command`
-//     and `verify`) with the same DestructivePattern as Rule 3, and refuses
-//     a match unless the runbook is approved (metadata.status: approved
-//     with a non-empty approved_by, which only Stevie sets: ADR-024 §6);
+//  2. asks RunbookApproval (runbookapproval.go, the one home of the rule)
+//     whether those bytes carry the author's approval: metadata.status
+//     approved, approved_by, approved_at. Anything else is refused. When
+//     the refused runbook would also execute a destructive command
+//     (steps, rollback and verification entries that are not
+//     `action: manual`: their `command` and `verify`, matched with Rule 3's
+//     DestructivePattern), the refusal names those commands too. The scan
+//     decides nothing: until 2026-12-24 it was the only place approval was
+//     asked for, and every runbook without such a command ran unapproved;
 //  3. hands run-runbook.py a private copy of the bytes it verified, so a
 //     file swapped after the check is not what runs.
 //
-// A dry run reads the runbook in place and skips all three: it executes
-// nothing (run-runbook.py --dry-run), and tests/runbooks drives it.
+// A dry run reads the runbook in place and skips all three, whatever the
+// runbook's status: it executes nothing (run-runbook.py --dry-run), and tests/runbooks drives it.
 // ------------------------------------------------------------------
 
 // RunbookManifestFile is the manifest's name inside runbooks/.
@@ -51,9 +56,9 @@ const RunbookManifestFile = "MANIFEST.sha256"
 // manifest, not listed, or a different sha256).
 var ErrRunbookUnapproved = errors.New("runbook does not match runbooks/" + RunbookManifestFile)
 
-// ErrRunbookDestructive means the runbook would execute a destructive command
-// and is not approved.
-var ErrRunbookDestructive = errors.New("runbook executes a destructive command and is not approved")
+// ErrRunbookDestructive is joined to ErrRunbookStatusNotApproved when the
+// refused runbook would also execute a destructive command.
+var ErrRunbookDestructive = errors.New("it would execute a destructive command")
 
 // parseRunbookManifest reads sha256sum output ("<hex>  <path>", or
 // "<hex> *<path>" in binary mode). Paths are relative to runbooks/ and must
@@ -86,10 +91,6 @@ func parseRunbookManifest(raw []byte) (map[string]string, error) {
 
 // runbookDoc is the part of runbook/v1 the scan reads.
 type runbookDoc struct {
-	Metadata struct {
-		Status     string `yaml:"status"`
-		ApprovedBy string `yaml:"approved_by"`
-	} `yaml:"metadata"`
 	Preconditions []runbookStep `yaml:"preconditions"`
 	Steps         []runbookStep `yaml:"steps"`
 	Rollback      yaml.Node     `yaml:"rollback"` // a list, or {description, steps: [...]}
@@ -155,18 +156,12 @@ func scanRunbook(body []byte) ([]string, error) {
 	return hits, nil
 }
 
-func runbookApproved(body []byte) bool {
-	var d runbookDoc
-	if yaml.Unmarshal(body, &d) != nil {
-		return false
-	}
-	return d.Metadata.Status == "approved" && strings.TrimSpace(d.Metadata.ApprovedBy) != ""
-}
-
 // verifyRunbookForExec applies the three checks above to a live execution
 // and returns the path run-runbook.py should read plus a cleanup func. For
 // a dry run it returns runbookPath unchanged. relName is the runbook's path
-// relative to runbooks/ ("infra/kernel-upgrade.yaml").
+// relative to runbooks/ ("infra/kernel-upgrade.yaml"). The file is read
+// once: body is what was hashed, what RunbookApproval judges and what is
+// written to the private copy.
 func (c *Champion) verifyRunbookForExec(runbookPath, relName string, dryRun bool) (string, func(), error) {
 	noop := func() {}
 	if dryRun {
@@ -196,12 +191,11 @@ func (c *Champion) verifyRunbookForExec(runbookPath, relName string, dryRun bool
 	if want != hex.EncodeToString(sum[:]) {
 		return "", noop, fmt.Errorf("%w: %s changed since the manifest was written", ErrRunbookUnapproved, relName)
 	}
-	hits, err := scanRunbook(body)
-	if err != nil {
+	if err := RunbookApproval(filepath.ToSlash(relName), body, time.Now()); err != nil {
+		if hits, _ := scanRunbook(body); len(hits) > 0 {
+			return "", noop, fmt.Errorf("%w; %w: %s", err, ErrRunbookDestructive, strings.Join(hits, "; "))
+		}
 		return "", noop, err
-	}
-	if len(hits) > 0 && !runbookApproved(body) {
-		return "", noop, fmt.Errorf("%w: %s", ErrRunbookDestructive, strings.Join(hits, "; "))
 	}
 	dir, err := os.MkdirTemp("", "champion-runbook-")
 	if err != nil {

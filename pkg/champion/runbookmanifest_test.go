@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"unheaded/pkg/gungnir"
 )
@@ -81,10 +82,14 @@ func entry(name string) func(string) string {
 	return func(sum string) string { return sum + "  " + name + ".yaml\n" }
 }
 
+// safeRunbook is approved: nothing else runs live (runbookapproval.go).
 const safeRunbook = `apiVersion: runbook/v1
 kind: Runbook
 metadata:
   name: safe
+  status: approved
+  approved_by: stevie
+  approved_at: "2026-11-18"
 steps:
   - name: look
     action: shell
@@ -222,8 +227,11 @@ func TestRunbookExecute_DestructiveUnapprovedRefused(t *testing.T) {
 		body := strings.Replace(destructiveRunbook, "%s\n", status+"\n", 1)
 		c, store, _ := rbRoot(t, "data/wipe", body, entry("data/wipe"))
 		_, err := c.RunbookExecute(context.Background(), "data/wipe", false)
-		if !errors.Is(err, ErrRunbookDestructive) {
-			t.Fatalf("status %q: err = %v, want ErrRunbookDestructive", status, err)
+		if !errors.Is(err, ErrRunbookDestructive) || !errors.Is(err, ErrRunbookStatusNotApproved) {
+			t.Fatalf("status %q: err = %v, want ErrRunbookStatusNotApproved and ErrRunbookDestructive", status, err)
+		}
+		if !strings.Contains(err.Error(), `steps/clear: "rm -rf"`) {
+			t.Errorf("status %q: %q does not name the destructive command", status, err)
 		}
 		if got := store.actions[len(store.actions)-1]; got.Status != "denied" {
 			t.Errorf("status %q: action %+v, want denied", status, got)
@@ -233,7 +241,7 @@ func TestRunbookExecute_DestructiveUnapprovedRefused(t *testing.T) {
 
 func TestRunbookExecute_DestructiveApprovedRuns(t *testing.T) {
 	needPython(t)
-	body := strings.Replace(destructiveRunbook, "%s\n", "  status: approved\n  approved_by: stevie\n", 1)
+	body := strings.Replace(destructiveRunbook, "%s\n", "  status: approved\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\n", 1)
 	c, _, _ := rbRoot(t, "data/wipe", body, entry("data/wipe"))
 	if _, err := c.RunbookExecute(context.Background(), "data/wipe", false); err != nil {
 		t.Fatalf("approved runbook refused: %v", err)
@@ -404,7 +412,7 @@ func TestScanRunbook_RepositoryRunbooksStayRunnable(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 			continue
 		}
-		if runbookApproved(body) {
+		if RunbookApproval(name, body, time.Now()) == nil {
 			continue
 		}
 		for _, h := range hits {

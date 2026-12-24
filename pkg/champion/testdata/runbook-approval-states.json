@@ -1,0 +1,353 @@
+[
+  {
+    "name": "approved",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": ""
+  },
+  {
+    "name": "approved today",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: stevie\n  approved_at: \"2026-12-24\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": ""
+  },
+  {
+    "name": "approved, single quotes and a comment",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: 'approved'   # by hand\n  approved_by: stevie\n  approved_at: '2026-11-18'\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": ""
+  },
+  {
+    "name": "approved, flow mapping",
+    "body": "metadata: {name: x, status: approved, approved_by: stevie, approved_at: \"2026-11-18\"}\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": ""
+  },
+  {
+    "name": "no status",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "metadata.status is missing"
+  },
+  {
+    "name": "no status, but an approver and a date",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "metadata.status is missing"
+  },
+  {
+    "name": "draft",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: draft\n  approved_by: \"\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "metadata.status is \"draft\""
+  },
+  {
+    "name": "draft with an approver and a date",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: draft\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "metadata.status is \"draft\""
+  },
+  {
+    "name": "stub",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: stub\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "metadata.status is \"stub\""
+  },
+  {
+    "name": "another value",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: reviewed\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "metadata.status is \"reviewed\""
+  },
+  {
+    "name": "empty string",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: \"\"\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "metadata.status is \"\""
+  },
+  {
+    "name": "null",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status:\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "not a string"
+  },
+  {
+    "name": "a boolean",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: true\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "not a string"
+  },
+  {
+    "name": "a list",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: [approved]\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "not a string"
+  },
+  {
+    "name": "a mapping",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: {approved: true}\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "not a string"
+  },
+  {
+    "name": "an alias",
+    "body": "x: &a approved\napiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: *a\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "not a string"
+  },
+  {
+    "name": "a foreign tag",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: !mine approved\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "not a string"
+  },
+  {
+    "name": "capital A",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: Approved\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "metadata.status is \"Approved\""
+  },
+  {
+    "name": "upper case",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: APPROVED\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "metadata.status is \"APPROVED\""
+  },
+  {
+    "name": "leading space",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: \" approved\"\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "metadata.status is \" approved\""
+  },
+  {
+    "name": "trailing space",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: \"approved \"\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "metadata.status is \"approved \""
+  },
+  {
+    "name": "trailing newline",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: |\n    approved\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "metadata.status is \"approved\\n\""
+  },
+  {
+    "name": "trailing tab",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: \"approved\\t\"\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "metadata.status is \"approved\\t\""
+  },
+  {
+    "name": "a non-breaking space",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: \"approved\u00a0\"\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "metadata.status is"
+  },
+  {
+    "name": "key in capitals",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  Status: approved\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "metadata.status is missing"
+  },
+  {
+    "name": "key with a space",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  \"status \": approved\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "metadata.status is missing"
+  },
+  {
+    "name": "status twice, approved last",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: draft\n  status: approved\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "metadata.status is given twice"
+  },
+  {
+    "name": "status twice, approved first",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\n  status: draft\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "metadata.status is given twice"
+  },
+  {
+    "name": "status twice, both approved",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\n  status: approved\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "metadata.status is given twice"
+  },
+  {
+    "name": "approved_by twice",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\n  approved_by: \"\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "metadata.approved_by is given twice"
+  },
+  {
+    "name": "approved_at twice",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\n  approved_at: \"2999-01-01\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "metadata.approved_at is given twice"
+  },
+  {
+    "name": "metadata twice",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\nmetadata:\n  name: x\n  status: draft\n",
+    "want": "metadata is given twice"
+  },
+  {
+    "name": "metadata twice, approved last",
+    "body": "metadata:\n  name: x\n  status: draft\napiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "metadata is given twice"
+  },
+  {
+    "name": "status in a second document",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n---\nmetadata:\n  status: approved\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\n",
+    "want": "more than one YAML document"
+  },
+  {
+    "name": "approved, then a second document",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n---\nmetadata:\n  status: draft\n",
+    "want": "more than one YAML document"
+  },
+  {
+    "name": "approved, then an empty second document",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n---\n",
+    "want": "more than one YAML document"
+  },
+  {
+    "name": "approved, then a broken second document",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n---\nmetadata: [\n",
+    "want": "more than one YAML document"
+  },
+  {
+    "name": "status at the top level",
+    "body": "status: approved\napproved_by: stevie\napproved_at: \"2026-11-18\"\napiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "metadata.status is missing"
+  },
+  {
+    "name": "status under another key",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  lifecycle:\n    status: approved\n    approved_by: stevie\n    approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "metadata.status is missing"
+  },
+  {
+    "name": "status in a step",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n  - name: s\n    status: approved\n    approved_by: stevie\n    approved_at: \"2026-11-18\"\n",
+    "want": "metadata.status is missing"
+  },
+  {
+    "name": "status only through a merge key",
+    "body": "base: &b {status: approved, approved_by: stevie, approved_at: \"2026-11-18\"}\nmetadata:\n  <<: *b\n  name: x\nsteps: []\n",
+    "want": "metadata.status is missing"
+  },
+  {
+    "name": "metadata is an alias",
+    "body": "base: &b {status: approved, approved_by: stevie, approved_at: \"2026-11-18\"}\nmetadata: *b\nsteps: []\n",
+    "want": "metadata is not a mapping"
+  },
+  {
+    "name": "metadata is a list",
+    "body": "metadata:\n  - status: approved\nsteps: []\n",
+    "want": "metadata is not a mapping"
+  },
+  {
+    "name": "no metadata",
+    "body": "steps: []\n",
+    "want": "metadata is missing"
+  },
+  {
+    "name": "no approver",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "approved_by is missing"
+  },
+  {
+    "name": "empty approver",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: \"\"\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "approved_by is empty"
+  },
+  {
+    "name": "blank approver",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: \"  \"\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "approved_by is empty"
+  },
+  {
+    "name": "null approver",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by:\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "approved_by is not a string"
+  },
+  {
+    "name": "approver is a list",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: [stevie]\n  approved_at: \"2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "approved_by is not a string"
+  },
+  {
+    "name": "no date",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: stevie\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "approved_at is missing"
+  },
+  {
+    "name": "empty date",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: stevie\n  approved_at: \"\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "not an ISO date"
+  },
+  {
+    "name": "a word for a date",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: stevie\n  approved_at: yesterday\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "not an ISO date"
+  },
+  {
+    "name": "day first",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: stevie\n  approved_at: \"18-11-2026\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "not an ISO date"
+  },
+  {
+    "name": "no such day",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: stevie\n  approved_at: \"2026-02-30\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "not an ISO date"
+  },
+  {
+    "name": "month 13",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: stevie\n  approved_at: \"2026-13-01\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "not an ISO date"
+  },
+  {
+    "name": "a date with a time",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: stevie\n  approved_at: \"2026-11-18T10:00:00Z\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "not an ISO date"
+  },
+  {
+    "name": "a date with a space",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: stevie\n  approved_at: \"2026-11-18 \"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "not an ISO date"
+  },
+  {
+    "name": "an unquoted date",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: stevie\n  approved_at: 2026-11-18\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "not a quoted"
+  },
+  {
+    "name": "a number for a date",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: stevie\n  approved_at: 20261118\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "not a quoted"
+  },
+  {
+    "name": "a short month",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: stevie\n  approved_at: \"2026-1-08\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "not an ISO date"
+  },
+  {
+    "name": "a two-digit year",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: stevie\n  approved_at: \"26-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "not an ISO date"
+  },
+  {
+    "name": "a signed year",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: stevie\n  approved_at: \"+2026-11-18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "not an ISO date"
+  },
+  {
+    "name": "slashes",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: stevie\n  approved_at: \"2026/11/18\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "not an ISO date"
+  },
+  {
+    "name": "tomorrow",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: stevie\n  approved_at: \"2026-12-25\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "in the future",
+    "clock": true
+  },
+  {
+    "name": "a far year",
+    "body": "apiVersion: runbook/v1\nkind: Runbook\nmetadata:\n  name: x\n  status: approved\n  approved_by: stevie\n  approved_at: \"9999-12-31\"\nsteps:\n  - name: look\n    action: shell\n    command: echo hello\n",
+    "want": "in the future"
+  },
+  {
+    "name": "empty file",
+    "body": "",
+    "want": "empty"
+  },
+  {
+    "name": "only a comment",
+    "body": "# nothing\n",
+    "want": "empty"
+  },
+  {
+    "name": "not YAML",
+    "body": "metadata: [\n",
+    "want": "not valid YAML"
+  },
+  {
+    "name": "a list at the top",
+    "body": "- metadata:\n    status: approved\n",
+    "want": "not a mapping"
+  },
+  {
+    "name": "a scalar at the top",
+    "body": "approved\n",
+    "want": "not a mapping"
+  }
+]

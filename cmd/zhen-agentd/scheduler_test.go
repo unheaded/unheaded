@@ -42,12 +42,22 @@ type fakeSchedChampion struct {
 	standing bool // inside DispatchStanding
 }
 
+// approvedLines is the approval a schedulable runbook carries; the date is
+// before t0, the tests' clock.
+const approvedLines = "  status: approved\n  approved_by: stevie\n  approved_at: \"2026-10-01\"\n"
+
 func newFakeSchedChampion() *fakeSchedChampion {
 	return &fakeSchedChampion{
 		runbooks: map[string]string{
-			"observe/service-health-sweep":           "metadata:\n  name: service-health-sweep\nsteps: []\n",
-			"data/conversation-memory-maintenance":   "metadata:\n  name: conversation-memory-maintenance\nsteps: []\n",
-			"observe/approved-one":                   "metadata:\n  name: approved-one\n  status: approved\n  approved_by: stevie\nsteps: []\n",
+			"observe/service-health-sweep":           "metadata:\n  name: service-health-sweep\n" + approvedLines + "steps: []\n",
+			"data/conversation-memory-maintenance":   "metadata:\n  name: conversation-memory-maintenance\n" + approvedLines + "steps: []\n",
+			"observe/approved-one":                   "metadata:\n  name: approved-one\n" + approvedLines + "steps: []\n",
+			"observe/no-status":                      "metadata:\n  name: no-status\nsteps: []\n",
+			"observe/no-approver":                    "metadata:\n  name: no-approver\n  status: approved\n  approved_at: \"2026-10-01\"\nsteps: []\n",
+			"observe/no-date":                        "metadata:\n  name: no-date\n  status: approved\n  approved_by: stevie\nsteps: []\n",
+			"observe/approved-tomorrow":              "metadata:\n  name: approved-tomorrow\n  status: approved\n  approved_by: stevie\n  approved_at: \"2026-10-28\"\nsteps: []\n",
+			"observe/status-twice":                   "metadata:\n  name: status-twice\n  status: draft\n" + approvedLines + "steps: []\n",
+			"observe/capital-a":                      "metadata:\n  name: capital-a\n  status: Approved\n  approved_by: stevie\n  approved_at: \"2026-10-01\"\nsteps: []\n",
 			"network/air-gap-egress-validation":      "metadata:\n  name: air-gap-egress-validation\n  status: stub\nsteps: []\n",
 			"security/mcp-write-exec-enablement":     "metadata:\n  name: mcp-write-exec-enablement\n  status: draft\n  approved_by: \"\"\nsteps: []\n",
 			"wotan/active-active-cutover-unparsable": "metadata: [\n",
@@ -381,33 +391,122 @@ jobs:
 	}
 }
 
-// Only approved runbooks (or ones that carry no status) may be scheduled:
-// a draft or stub is refused at load, and a runbook that went back to
-// draft fails its run without executing.
+// Only an approved runbook may be scheduled (champion.RunbookApproval, the
+// rule a live run answers to): one with no status, a draft, a stub, an
+// approval without approver or date, a date after the scheduler's clock, a
+// duplicated key or another spelling is refused when the file loads, when a
+// job is added, and before a run.
 func TestScheduler_OnlyApprovedRunbooks(t *testing.T) {
 	f := newFakeSchedChampion()
-	for _, rb := range []string{"security/mcp-write-exec-enablement", "network/air-gap-egress-validation", "wotan/active-active-cutover-unparsable", "observe/no-such"} {
+	at := func() time.Time { return t0 }
+	refused := map[string]string{
+		"observe/no-status":                      "runbooks/observe/no-status.yaml is not approved: metadata.status is missing",
+		"security/mcp-write-exec-enablement":     `runbooks/security/mcp-write-exec-enablement.yaml is not approved: metadata.status is "draft"`,
+		"network/air-gap-egress-validation":      `runbooks/network/air-gap-egress-validation.yaml is not approved: metadata.status is "stub"`,
+		"observe/no-approver":                    "metadata.approved_by is missing",
+		"observe/no-date":                        "metadata.approved_at is missing",
+		"observe/approved-tomorrow":              "metadata.approved_at 2026-10-28 is in the future",
+		"observe/status-twice":                   "metadata.status is given twice",
+		"observe/capital-a":                      `metadata.status is "Approved"`,
+		"wotan/active-active-cutover-unparsable": "not valid YAML",
+		"observe/no-such":                        "runbook not found",
+	}
+	for rb, want := range refused {
+		// At load.
 		_, err := newScheduler(context.Background(), schedulerConfig{
 			Champion: f, Path: writeSchedules(t, "version: 1\njobs:\n  - name: x\n    runbook: "+rb+"\n    every: 1h\n"),
-			Runs: zhenagent.NewMemStore(), Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+			Runs: zhenagent.NewMemStore(), Now: at, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		})
-		if err == nil {
-			t.Errorf("%s: schedule accepted", rb)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s at load: err = %v, want %q", rb, err, want)
+		}
+		if rb != "observe/no-such" && !errors.Is(err, champion.ErrRunbookStatusNotApproved) {
+			t.Errorf("%s at load: err = %v, want the Champion's refusal", rb, err)
+		}
+		// A disabled job is judged too: enabling it later must not be the
+		// first time anybody looks.
+		if _, err := newScheduler(context.Background(), schedulerConfig{
+			Champion: f, Path: writeSchedules(t, "version: 1\njobs:\n  - name: x\n    runbook: "+rb+"\n    every: 1h\n    enabled: false\n"),
+			Runs: zhenagent.NewMemStore(), Now: at, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		}); err == nil {
+			t.Errorf("%s at load, disabled: schedule accepted", rb)
 		}
 	}
 
+	// When a job is added (schedule_update).
 	s, clk, _, _ := newTestScheduler(t, oneJob, f)
-	f.mu.Lock()
-	f.runbooks["observe/service-health-sweep"] = "metadata:\n  name: service-health-sweep\n  status: draft\n  approved_by: \"\"\n"
-	f.mu.Unlock()
-	clk.set(t0.Add(time.Hour))
-	s.tick(context.Background())
-	s.wait()
-	if got := f.executed(); len(got) != 0 {
-		t.Fatalf("a draft runbook ran: %v", got)
+	ctx := context.Background()
+	for rb, want := range refused {
+		_, err := s.UpdateSchedule(ctx, "add", map[string]any{"name": "x", "runbook": rb, "every": "1h"})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s added: err = %v, want %q", rb, err, want)
+		}
 	}
-	if j := s.view().Jobs[0]; j.LastStatus != zhenagent.StatusFailed || !strings.Contains(j.LastError, "draft") {
-		t.Errorf("job = %+v", j)
+	if n := len(s.view().Jobs); n != 1 {
+		t.Fatalf("%d jobs after the refused adds, want the one from the file", n)
+	}
+
+	// Before a run: the approval was there at load and is gone at the slot.
+	for i, body := range []string{
+		"metadata:\n  name: service-health-sweep\nsteps: []\n",
+		"metadata:\n  name: service-health-sweep\n  status: draft\n  approved_by: \"\"\n",
+		"metadata:\n  name: service-health-sweep\n  status: approved\n  approved_by: stevie\n  approved_at: \"2026-12-31\"\nsteps: []\n",
+	} {
+		f.mu.Lock()
+		f.runbooks["observe/service-health-sweep"] = body
+		f.mu.Unlock()
+		clk.set(t0.Add(time.Duration(i+1) * time.Hour))
+		s.tick(ctx)
+		s.wait()
+		if got := f.executed(); len(got) != 0 {
+			t.Fatalf("an unapproved runbook ran: %v (%q)", got, body)
+		}
+		if j := s.view().Jobs[0]; j.LastStatus != zhenagent.StatusFailed || !strings.Contains(j.LastError, "runbooks/observe/service-health-sweep.yaml is not approved") {
+			t.Errorf("job = %+v (%q)", j, body)
+		}
+	}
+	// Approved again: the next slot runs.
+	f.mu.Lock()
+	f.runbooks["observe/service-health-sweep"] = "metadata:\n  name: service-health-sweep\n" + approvedLines + "steps: []\n"
+	f.mu.Unlock()
+	clk.set(t0.Add(4 * time.Hour))
+	s.tick(ctx)
+	s.wait()
+	if got := f.executed(); len(got) != 1 {
+		t.Fatalf("executed = %v, want the approved runbook once", got)
+	}
+}
+
+// A job added at run time is kept in the state file. When its runbook is
+// no longer approved at the next start, the job is left out (the daemon
+// still starts: the schedule file is the base), and it is back when the
+// approval is.
+func TestScheduler_AddedJobSkippedWhenApprovalIsGone(t *testing.T) {
+	f := newFakeSchedChampion()
+	cfg := writeSchedules(t, "version: 1\njobs: []\n")
+	state := filepath.Join(t.TempDir(), "state.json")
+	mk := func() *scheduler {
+		s, err := newScheduler(context.Background(), schedulerConfig{Champion: f, Path: cfg, StatePath: state, Runs: zhenagent.NewMemStore(),
+			Now: func() time.Time { return t0 }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if _, err := mk().UpdateSchedule(context.Background(), "add", map[string]any{"name": "approved-one", "every": "1h"}); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(mk().view().Jobs); n != 1 {
+		t.Fatalf("%d jobs after a restart, want the added one", n)
+	}
+	approved := f.runbooks["observe/approved-one"]
+	f.runbooks["observe/approved-one"] = "metadata:\n  name: approved-one\nsteps: []\n"
+	if jobs := mk().view().Jobs; len(jobs) != 0 {
+		t.Fatalf("a job whose runbook lost its approval was loaded: %+v", jobs)
+	}
+	f.runbooks["observe/approved-one"] = approved
+	if n := len(mk().view().Jobs); n != 1 {
+		t.Fatalf("%d jobs once the runbook is approved again, want 1", n)
 	}
 }
 
@@ -767,7 +866,7 @@ func TestScheduler_StandingJobRunsPastTheHoldAModelLoopDoesNot(t *testing.T) {
 		t.Skip("python3 not installed")
 	}
 	srv, root := toolExecServer(t, nil)
-	body := []byte("metadata:\n  name: sweep\nsteps: []\n")
+	body := []byte("metadata:\n  name: sweep\n  status: approved\n  approved_by: stevie\n  approved_at: \"2026-11-18\"\nsteps: []\n")
 	marker := filepath.Join(root, "ran")
 	sum := sha256.Sum256(body)
 	for p, b := range map[string][]byte{
@@ -818,7 +917,10 @@ func TestSchedulerEndpoints(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, "runbooks", "observe"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "runbooks", "observe", "service-health-sweep.yaml"), []byte("metadata:\n  name: service-health-sweep\nsteps: []\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "runbooks", "observe", "service-health-sweep.yaml"), []byte("metadata:\n  name: service-health-sweep\n"+approvedLines+"steps: []\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "runbooks", "observe", "no-status.yaml"), []byte("metadata:\n  name: no-status\nsteps: []\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	post := func(path string, body map[string]any) (int, map[string]any) {
@@ -862,6 +964,15 @@ func TestSchedulerEndpoints(t *testing.T) {
 	}
 	if code, out := post("/api/v1/scheduler/add", map[string]any{"name": "service-health-sweep", "every": "1h", "emitted_by": "zhen-agent", "justification": directUserRefs()}); code == http.StatusOK {
 		t.Errorf("an agent loop added a schedule: %d %v", code, out)
+	}
+	if len(s.view().Jobs) != 0 {
+		t.Fatal("a refused add changed the schedule")
+	}
+	// A person's confirmed schedule_update does not put an unapproved
+	// runbook on the schedule either.
+	if code, out := confirmed("/api/v1/scheduler/add", map[string]any{"name": "no-status", "every": "1h", "emitted_by": "zhen-web-ui", "justification": directUserRefs()}); code == http.StatusOK ||
+		!strings.Contains(fmt.Sprint(out["reason"]), "runbooks/observe/no-status.yaml is not approved: metadata.status is missing") {
+		t.Errorf("confirmed add of a runbook with no status: %d %v", code, out)
 	}
 	if len(s.view().Jobs) != 0 {
 		t.Fatal("a refused add changed the schedule")
@@ -922,7 +1033,9 @@ func TestKanbanDSN_PrefersTheBoardsWriter(t *testing.T) {
 }
 
 // The shipped configs/zhen-schedules.yaml loads against the repository's
-// runbooks: every job names a runbook that exists and may be scheduled.
+// runbooks: every job in it names a runbook that exists and is approved.
+// It may hold no job at all: the one approved runbook (security/ioc-audit)
+// runs on the platform's timer, not Zhen's.
 func TestShippedSchedules(t *testing.T) {
 	repo, err := filepath.Abs("../..")
 	if err != nil {
@@ -932,12 +1045,8 @@ func TestShippedSchedules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := newScheduler(context.Background(), schedulerConfig{Champion: champ, Path: filepath.Join(repo, "configs", "zhen-schedules.yaml"),
-		Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
-	if err != nil {
+	if _, err := newScheduler(context.Background(), schedulerConfig{Champion: champ, Path: filepath.Join(repo, "configs", "zhen-schedules.yaml"),
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}); err != nil {
 		t.Fatalf("configs/zhen-schedules.yaml: %v", err)
-	}
-	if len(s.view().Jobs) == 0 {
-		t.Error("no jobs")
 	}
 }

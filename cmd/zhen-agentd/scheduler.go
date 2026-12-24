@@ -63,9 +63,10 @@ import (
 // direct-user reference naming the schedule: the job is Stevie's standing
 // instruction, written in a root-owned file or added by him through the
 // gate, so the runbook goes through Champion.DispatchStanding, the one route
-// past the hold on runbook_execute. Only runbooks that are approved, or carry no status at all, may
-// be scheduled (ADR-024 "Authorship and approval"); the status is checked
-// when a job is loaded or added and again before every run.
+// past the hold on runbook_execute. Only approved runbooks may be scheduled
+// (metadata.status approved with approved_by and approved_at: ADR-024
+// "Authorship and approval", champion.RunbookApproval); the approval is
+// checked when a job is loaded or added and again before every run.
 
 const (
 	topicSchedulerHeartbeat = "zhen.scheduler.heartbeat"
@@ -245,24 +246,6 @@ func (c cadence) next(t time.Time) time.Time {
 	return d
 }
 
-// runbookApproved is the scheduling rule: a runbook with no
-// metadata.status (the reviewed pre-policy set) or status approved.
-// draft, stub and anything else are refused.
-func runbookApproved(body string) error {
-	var doc struct {
-		Metadata struct {
-			Status *string `yaml:"status"`
-		} `yaml:"metadata"`
-	}
-	if err := yaml.Unmarshal([]byte(body), &doc); err != nil {
-		return fmt.Errorf("unparsable runbook: %w", err)
-	}
-	if doc.Metadata.Status == nil || *doc.Metadata.Status == "approved" {
-		return nil
-	}
-	return fmt.Errorf("status %q: only an approved runbook (or one with no status) may be scheduled (ADR-024)", *doc.Metadata.Status)
-}
-
 // schedChampion is what the scheduler needs of the Champion.
 type schedChampion interface {
 	Dispatch(ctx context.Context, tc champion.ToolCall) (any, error)
@@ -382,7 +365,7 @@ func newScheduler(ctx context.Context, cfg schedulerConfig) (*scheduler, error) 
 		s.jobs[j.Name] = &jobState{scheduleJob: j, cad: cad, source: "config", next: s.firstDue(j, cad, now)}
 	}
 	// Added jobs were checked when added; one whose runbook is no longer
-	// schedulable is skipped (logged), not fatal: the file is the base.
+	// approved is skipped (logged), not fatal: the file is the base.
 	for _, j := range s.state.Added {
 		if err := validateJob(j); err != nil {
 			cfg.Log.Warn("scheduler_state_job_skipped", "job", j.Name, "error", err.Error())
@@ -460,16 +443,17 @@ func (s *scheduler) rememberLocked(now time.Time) bool {
 }
 
 // checkRunbook reads the runbook through the Champion (path rules, symlink
-// refusal) and applies the scheduling rule.
+// refusal) and asks the Champion's approval rule, the one a live run
+// answers to (champion.RunbookApproval, ADR-165): only an approved runbook
+// may be scheduled. This is the early answer, when a job is loaded or added
+// and before a run is started; the run itself is judged again inside
+// runbook_execute, on the bytes the manifest check hashed.
 func (s *scheduler) checkRunbook(ctx context.Context, name string) error {
 	body, err := s.cfg.Champion.RunbookShow(ctx, name)
 	if err != nil {
 		return fmt.Errorf("runbook %s: %w", name, err)
 	}
-	if err := runbookApproved(body); err != nil {
-		return fmt.Errorf("runbook %s: %w", name, err)
-	}
-	return nil
+	return champion.RunbookApproval(name+".yaml", []byte(body), s.cfg.Now())
 }
 
 // loop ticks until ctx ends, then waits for a run in flight.
@@ -652,7 +636,7 @@ func (s *scheduler) runJob(ctx context.Context, j dueJob) {
 	s.mu.Unlock()
 }
 
-// execute re-checks the runbook's status and runs it through the gate.
+// execute re-checks the runbook's approval and runs it through the gate.
 func (s *scheduler) execute(ctx context.Context, j dueJob, refs []champion.Reference) error {
 	if err := s.checkRunbook(ctx, j.runbook); err != nil {
 		return err

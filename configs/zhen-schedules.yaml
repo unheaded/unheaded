@@ -15,26 +15,31 @@
 #                                 runs at the next start instead of being
 #                                 skipped: "daily, whenever the host is on"
 #
-# Every job names a runbook (category/name under runbooks/) whose
-# metadata.status is approved, or that carries no status (the pre-policy
-# set); a draft or stub is refused when the file loads and again before
-# every run (ADR-024 "Authorship and approval"). Each run is one Kanban
+# Every job names a runbook (category/name under runbooks/) that is
+# approved: metadata.status approved with approved_by and approved_at
+# (ADR-024 "Authorship and approval"). Anything else, a runbook with no
+# status included, is refused: the daemon does not start on a file that
+# names one (a disabled job counts), and a job whose runbook lost its
+# approval fails its run without executing. Each run is one Kanban
 # card (type scheduled-run) and one zhen_agent_runs row (mode scheduled).
 # The heartbeat is built in (zhen_scheduler_heartbeat_timestamp_seconds,
 # every 60 s); it is not a job.
 version: 1
-jobs:
+jobs: []
   # Platform checks are not Zhen's. The health sweep and the IOC audit run
   # on the platform's timers (deploy/systemd/unheaded-health-sweep.timer,
   # unheaded-ioc-audit.timer, ADR-149). Zhen may run a runbook when asked;
   # it is not their clock.
 
-  # Weekly consolidation (the step's starting job). Disabled: its steps run
-  # `sudo docker exec unheaded-postgres psql`, which the unit's
-  # NoNewPrivileges refuses and which no longer reaches the Well (TLS-only,
-  # per-role logins). Enable after the runbook talks to the Well as a
-  # least-privilege role. No metadata.status.
-  - name: conversation-memory-maintenance
-    runbook: data/conversation-memory-maintenance
-    every: weekly@sun@03:00
-    enabled: false
+  # Weekly consolidation (the step's starting job). Out of the file since
+  # 2026-12-24: data/conversation-memory-maintenance has no
+  # metadata.status, so the job no longer loads. It was disabled before
+  # that: its steps run `sudo docker exec unheaded-postgres psql`, which the
+  # unit's NoNewPrivileges refuses and which no longer reaches the Well
+  # (TLS-only, per-role logins). Bring it back (and make `jobs:` a list
+  # again) after the runbook talks to the Well as a least-privilege role
+  # and Stevie has approved it.
+  # - name: conversation-memory-maintenance
+  #   runbook: data/conversation-memory-maintenance
+  #   every: weekly@sun@03:00
+  #   enabled: false
