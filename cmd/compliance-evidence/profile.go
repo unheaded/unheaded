@@ -48,7 +48,7 @@ func openWell(ctx context.Context, repoDir string) (well.Store, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	db, err := database.Connect(ctx, well.ConfigFromEnv())
+	db, err := database.Connect(ctx, jobLimit(well.ConfigFromEnv()))
 	if err != nil {
 		return nil, nil, fmt.Errorf("connect to The Well (unheaded_config; set WELL_CONFIG_USER and WELL_CONFIG_PASSWORD): %w", err)
 	}

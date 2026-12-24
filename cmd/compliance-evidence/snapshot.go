@@ -47,7 +47,7 @@ func runSnapshot(args []string, stdout io.Writer) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	store, why, err := well.Open(ctx, *repoDir, well.ConfigFromEnv())
+	store, why, err := well.Open(ctx, *repoDir, jobLimit(well.ConfigFromEnv()))
 	if err != nil {
 		return err
 	}

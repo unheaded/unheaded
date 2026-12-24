@@ -6,7 +6,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -458,7 +457,7 @@ func federationFromEnv() (issuerConfig, func(), error) {
 	if err := database.CheckVerifiedTLS(dcfg, false); err != nil {
 		return c, noop, fmt.Errorf("the identity store: %w", err)
 	}
-	db, err := sql.Open("postgres", dcfg.DSN())
+	db, err := database.OpenDSN(dcfg.DSN())
 	if err != nil {
 		return c, noop, err
 	}
@@ -469,7 +468,7 @@ func federationFromEnv() (issuerConfig, func(), error) {
 	// as the same role on unheaded_app.
 	acfg := dcfg
 	acfg.DBName = envOr("IDENTITY_WELL_APP_DB", "unheaded_app")
-	adb, err := sql.Open("postgres", acfg.DSN())
+	adb, err := database.OpenDSN(acfg.DSN())
 	if err != nil {
 		_ = db.Close()
 		return c, noop, err

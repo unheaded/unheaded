@@ -17,6 +17,7 @@ import (
 
 	"unheaded/pkg/audit/storage"
 	"unheaded/pkg/claudebridge"
+	"unheaded/pkg/database"
 	wotanClient "unheaded/pkg/wotan-client"
 )
 
@@ -74,7 +75,7 @@ func checkAuditEnv(o *options) error {
 
 // openWellDB opens and pings the Well. A variable so tests can stub it.
 var openWellDB = func(ctx context.Context, dsn string) (*sql.DB, error) {
-	db, err := sql.Open("postgres", dsn)
+	db, err := database.OpenDSN(dsn)
 	if err != nil {
 		return nil, err
 	}

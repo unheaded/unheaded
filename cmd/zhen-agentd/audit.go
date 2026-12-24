@@ -5,7 +5,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"os"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"unheaded/pkg/audit/storage"
 	"unheaded/pkg/champion"
 	"unheaded/pkg/claudebridge"
+	"unheaded/pkg/database"
 	wotanClient "unheaded/pkg/wotan-client"
 )
 
@@ -114,7 +114,7 @@ func buildAgentdAudit(ctx context.Context, wantWell, wantWotan bool) (*agentdAud
 }
 
 func agentdWellAuditor(ctx context.Context, dsn string, a *agentdAudit) (*claudebridge.WellAuditor, error) {
-	db, err := sql.Open("postgres", dsn)
+	db, err := database.OpenDSN(dsn)
 	if err != nil {
 		return nil, err
 	}

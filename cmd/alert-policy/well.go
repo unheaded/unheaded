@@ -171,7 +171,9 @@ var errNoWellDB = errors.New("WELL_DB is not set: -sync-well writes to the Well 
 // openWell connects as configured by the environment. Callers check
 // WELL_DB first.
 func openWell(ctx context.Context) (*sql.DB, error) {
-	db, err := database.Connect(ctx, database.OpsWriterConfig())
+	cfg := database.OpsWriterConfig()
+	cfg.IOTimeout = 3 * time.Minute // over the 2 minutes a sync may take
+	db, err := database.Connect(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("WELL_DB is set but the Well is not usable: %w", err)
 	}

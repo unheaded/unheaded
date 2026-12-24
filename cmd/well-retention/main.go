@@ -158,6 +158,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		Password:    pw,
 		SSLMode:     getenv("WELL_SSLMODE", "require"),
 		SSLRootCert: getenv("WELL_SSLROOTCERT", ""),
+		// A statement may take -statement-timeout, and is cancelled then.
+		IOTimeout: *stmtTimeout + 30*time.Second,
 	}
 	appCfg, opsCfg, zhenCfg := base, base, base
 	appCfg.DBName = getenv("WELL_APP_DB", dbApp)
