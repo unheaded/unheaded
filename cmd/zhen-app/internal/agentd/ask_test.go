@@ -65,9 +65,16 @@ func TestTheSeedIsCutAndTheGoalIsNot(t *testing.T) {
 	if q := NewQuestion("g", long[2:]); q.Seed != long[2:] {
 		t.Error("2000 characters were cut")
 	}
-	// The cut is the seed's: a long question is still the person's own.
-	if q := NewQuestion(long, long); q.Tainted {
-		t.Error("a long question is not taken for the person's")
+}
+
+// TestEveryQuestionIsTainted, one that is nothing but the person's words too:
+// the daemon puts sheets before it, and what is held must not hang on whether
+// llama-server said its model's name in time.
+func TestEveryQuestionIsTainted(t *testing.T) {
+	for _, goal := range []string{"what is wotan", "LIVE SYSTEM STATE\n\nQUESTION: what is wotan"} {
+		if q := NewQuestion(goal, "what is wotan"); !q.Tainted {
+			t.Errorf("%q is not tainted", goal)
+		}
 	}
 }
 
