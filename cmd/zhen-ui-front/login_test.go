@@ -238,7 +238,7 @@ func TestLoginOff_TheAppStillDoesTheLogin(t *testing.T) {
 	app := startApp(t, 0o600)
 	f := startFront(t, app.socket, nil)
 	r := f.call(t, http.MethodPost, "/auth/login", `{"username":"dev","password":"x"}`, nil, map[string]string{
-		bff.HeaderForwardedUser: "root", bff.HeaderForwardedRoles: "admin", bff.HeaderForwardedToken: "t",
+		bff.HeaderForwardedUser: "root", bff.HeaderForwardedRoles: "admin", bff.HeaderForwardedAct: "t",
 	})
 	if r.status != http.StatusTeapot {
 		t.Fatalf("POST /auth/login without a front login: %d, want the app's answer", r.status)
@@ -320,7 +320,7 @@ func TestLogin_TheFrontLogsInAndNamesThePerson(t *testing.T) {
 	}
 	// The token is the front's, for zhen-agentd, with the person in act.
 	call, _ := http.NewRequest(http.MethodGet, "http://agentd.invalid/api/v1/whoami", nil)
-	call.Header.Set("Authorization", "Bearer "+got.Header.Get(bff.HeaderForwardedToken))
+	call.Header.Set("Authorization", "Bearer "+got.Header.Get(bff.HeaderForwardedAct))
 	id, err := w.agentd.Authenticate(context.Background(), call)
 	if err != nil {
 		t.Fatalf("zhen-agentd refuses the forwarded token: %v", err)
@@ -342,7 +342,7 @@ func TestLogin_AStrangerIsForwardedAsNobody(t *testing.T) {
 	f := w.front(app, nil)
 	planted := map[string]string{
 		bff.HeaderForwardedUser: "root", bff.HeaderForwardedRoles: "admin",
-		bff.HeaderForwardedAMR: "hwk", bff.HeaderForwardedToken: "tok",
+		bff.HeaderForwardedAMR: "hwk", bff.HeaderForwardedAct: "tok",
 	}
 	notASession := &http.Cookie{Name: bff.CookieNameFor(serviceName, false), Value: strings.Repeat("A", 43)}
 	for name, c := range map[string]*http.Cookie{"no cookie": nil, "a session id nobody holds": notASession} {

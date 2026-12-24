@@ -1336,7 +1336,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "cmd/zhen-ui-front/main.go:263:tls-config",
+      "bom-ref": "cmd/zhen-ui-front/main.go:274:tls-config",
       "name": "TLS server config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -1376,7 +1376,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "cmd/zhen-ui-front/main.go:263"
+          "value": "cmd/zhen-ui-front/main.go:274"
         }
       ]
     },

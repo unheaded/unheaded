@@ -192,7 +192,7 @@ func TestPersonGate_TakesWhatTheFrontForwards(t *testing.T) {
 	if err := bff.ForwardIdentity(proxied, session, w.keys.Minter(uiFront), "zhen-agentd"); err != nil {
 		t.Fatal(err)
 	}
-	bearer := "Bearer " + proxied.Header.Get(bff.HeaderForwardedToken)
+	bearer := "Bearer " + proxied.Header.Get(bff.HeaderForwardedAct)
 	if code := w.do(http.MethodGet, "/api/v1/whoami", bearer); code != http.StatusNoContent {
 		t.Fatalf("a viewer's read with the forwarded token: %d", code)
 	}

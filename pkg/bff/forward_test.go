@@ -60,9 +60,9 @@ func TestForwardIdentity(t *testing.T) {
 			t.Errorf("%s = %q, want %q", h, got, want)
 		}
 	}
-	tok := out.Header.Get(bff.HeaderForwardedToken)
+	tok := out.Header.Get(bff.HeaderForwardedAct)
 	if tok == "" || strings.Contains(tok, " ") {
-		t.Fatalf("%s = %q, want a bare token", bff.HeaderForwardedToken, tok)
+		t.Fatalf("%s = %q, want a bare token", bff.HeaderForwardedAct, tok)
 	}
 	// What the app presents is the front's own service token: the service
 	// it calls sees the front as the caller and the person in act.
@@ -97,9 +97,9 @@ func TestForwardIdentity_TokenIsFresh(t *testing.T) {
 		if err := bff.ForwardIdentity(out, sessionIdentity("dev", "pwd", "operator"), m, "zhen-agentd"); err != nil {
 			t.Fatal(err)
 		}
-		parts := strings.Split(out.Header.Get(bff.HeaderForwardedToken), ".")
+		parts := strings.Split(out.Header.Get(bff.HeaderForwardedAct), ".")
 		if len(parts) != 3 {
-			t.Fatalf("token %q", out.Header.Get(bff.HeaderForwardedToken))
+			t.Fatalf("token %q", out.Header.Get(bff.HeaderForwardedAct))
 		}
 		raw, err := base64.RawURLEncoding.DecodeString(parts[1])
 		if err != nil {
@@ -178,7 +178,7 @@ func TestForwardIdentity_EscapesTheName(t *testing.T) {
 		t.Fatalf("%s = %q", bff.HeaderForwardedUser, got)
 	}
 	call := httptest.NewRequest(http.MethodGet, "http://zhen-agentd.invalid/", nil)
-	call.Header.Set("Authorization", "Bearer "+out.Header.Get(bff.HeaderForwardedToken))
+	call.Header.Set("Authorization", "Bearer "+out.Header.Get(bff.HeaderForwardedAct))
 	if id, err := v.Authenticate(context.Background(), call); err != nil || id.Extra["act"] != "dév%2F,x@example.org" {
 		t.Fatalf("act: %v %+v", err, id)
 	}

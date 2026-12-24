@@ -22,7 +22,7 @@ import (
 //   - HeaderForwardedRoles: the session's roles, comma-joined.
 //   - HeaderForwardedAMR: the session's factors, comma-joined (pwd, hwk);
 //     absent when the front has none on record.
-//   - HeaderForwardedToken: a service token of the front's for the one
+//   - HeaderForwardedAct: a service token of the front's for the one
 //     service the app calls, with the person as its signed "act" claim
 //     (roles and amr with it). The app presents it as its bearer; the
 //     service that receives it decides whether this front may speak for a
@@ -37,12 +37,12 @@ const (
 	HeaderForwardedUser  = "X-Unheaded-User"
 	HeaderForwardedRoles = "X-Unheaded-Roles"
 	HeaderForwardedAMR   = "X-Unheaded-Amr"
-	HeaderForwardedToken = "X-Unheaded-Act-Token"
+	HeaderForwardedAct   = "X-Unheaded-Act-Token"
 )
 
 // ForwardedHeaders are the headers ForwardIdentity owns.
 func ForwardedHeaders() []string {
-	return []string{HeaderForwardedUser, HeaderForwardedRoles, HeaderForwardedAMR, HeaderForwardedToken}
+	return []string{HeaderForwardedUser, HeaderForwardedRoles, HeaderForwardedAMR, HeaderForwardedAct}
 }
 
 // ForwardIdentity names id on out, a request a login front is about to
@@ -74,6 +74,6 @@ func ForwardIdentity(out *http.Request, id *auth.Identity, m *auth.ServiceTokenM
 	if len(amr) > 0 {
 		out.Header.Set(HeaderForwardedAMR, strings.Join(amr, ","))
 	}
-	out.Header.Set(HeaderForwardedToken, tok)
+	out.Header.Set(HeaderForwardedAct, tok)
 	return nil
 }

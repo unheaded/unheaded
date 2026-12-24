@@ -149,12 +149,13 @@ func (p *daemonProof) ask(ctx context.Context) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, proofTimeout)
 	defer cancel()
+	// #nosec G704 -- whoami is ZHEN_AGENTD_URL from the host's settings, checked by agentdBase (https, or http to loopback) before this exists; no part of it comes from a request
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.whoami, nil)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+tok)
-	resp, err := p.client.Do(req)
+	resp, err := p.client.Do(req) // #nosec G704 -- see the request above
 	if err != nil {
 		var ne net.Error
 		if errors.As(err, &ne) || errors.Is(err, context.DeadlineExceeded) {

@@ -521,8 +521,7 @@ func refuse(w http.ResponseWriter, status int, msg string) {
 	h.Set("Content-Type", "application/json")
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(status)
-	_, _ = fmt.Fprintf(w, "{\"error\":%q}\n", msg)
+	svchttp.WriteJSON(w, status, map[string]string{"error": msg})
 }
 
 // upstreamError answers for a request the app did not. The client learns the
