@@ -89,6 +89,10 @@ func renderBlock(b *strings.Builder, n *Node, tight bool) {
 		b.WriteString("</" + tag + ">\n")
 	case Table:
 		renderTable(b, n)
+	case Plain:
+		b.WriteString("<pre><code>")
+		esc(b, n.Literal)
+		b.WriteString("</code></pre>\n")
 	case HTMLBlock:
 		b.WriteString("<!-- raw HTML omitted -->\n")
 	}

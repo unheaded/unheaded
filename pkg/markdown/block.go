@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // MaxInput bounds what Parse reads; the rest is dropped. The largest wiki
@@ -22,6 +23,11 @@ func Parse(src []byte) *Node {
 	if len(src) > MaxInput {
 		src = src[:MaxInput]
 	}
+	return (&parser{refs: map[string]ref{}}).parse(src)
+}
+
+func (p *parser) parse(src []byte) *Node {
+	start := time.Now()
 	s := strings.ReplaceAll(string(src), "\r\n", "\n")
 	s = strings.ReplaceAll(s, "\r", "\n")
 	s = strings.ReplaceAll(s, "\x00", "�")
@@ -29,12 +35,13 @@ func Parse(src []byte) *Node {
 	if len(lines) > 0 && lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
 	}
-	p := &parser{refs: map[string]ref{}}
 	// Reference definitions may come after their use: a first pass collects
-	// them, the second builds the tree.
+	// them, the second builds the tree. The first may use half the time.
 	p.collectOnly = true
+	p.begin(start, p.lim.Time/2)
 	p.blocks(lines, 0)
 	p.collectOnly = false
+	p.begin(start, p.lim.Time)
 	doc := &Node{Kind: Document, Children: p.blocks(lines, 0)}
 	ids := map[string]int{}
 	Walk(doc, func(n *Node, entering bool) WalkStatus {
@@ -51,6 +58,15 @@ type ref struct{ dest, title string }
 type parser struct {
 	refs        map[string]ref
 	collectOnly bool
+
+	// limited is ParseLimited; the rest is its account.
+	limited   bool
+	lim       Limits
+	cut       Cut
+	deadline  time.Time
+	asked     int // calls of over
+	nodes     int
+	refBudget int // bytes that reference links may still add
 }
 
 var (
@@ -190,10 +206,23 @@ func interrupts(l string) bool {
 
 func (p *parser) blocks(lines []string, depth int) []*Node {
 	var out []*Node
+	if p.limited && depth > p.lim.Depth {
+		p.cut.Depth = true
+		return plain(out, lines)
+	}
 	for i := 0; i < len(lines); {
+		if p.over() {
+			return plain(out, lines[i:])
+		}
 		l := expandTabs(lines[i])
+		if blank(l) {
+			i++
+			continue
+		}
+		p.nodes++
 		switch {
-		case blank(l):
+		case p.long(l):
+			out = plain(out, lines[i:i+1])
 			i++
 		case indent(l) >= 4:
 			var code []string
@@ -250,6 +279,7 @@ func (p *parser) blocks(lines []string, depth int) []*Node {
 			i++
 		case strings.HasPrefix(strings.TrimLeft(l, " "), ">") && depth < maxDepth:
 			var inner []string
+			var fence fenceState
 			for i < len(lines) {
 				x := expandTabs(lines[i])
 				t := strings.TrimLeft(x, " ")
@@ -259,12 +289,14 @@ func (p *parser) blocks(lines []string, depth int) []*Node {
 						t = t[1:]
 					}
 					inner = append(inner, t)
+					fence.add(t)
 					i++
 					continue
 				}
 				// A lazy line carries on the quote's paragraph.
-				if !blank(x) && len(inner) > 0 && !blank(inner[len(inner)-1]) && !interrupts(x) && !openFence(inner) {
+				if !blank(x) && len(inner) > 0 && !blank(inner[len(inner)-1]) && fence == "" && !p.breaks(x) {
 					inner = append(inner, x)
+					fence.add(x)
 					i++
 					continue
 				}
@@ -272,7 +304,7 @@ func (p *parser) blocks(lines []string, depth int) []*Node {
 			}
 			out = append(out, &Node{Kind: BlockQuote, Children: p.blocks(inner, depth+1)})
 		case htmlStart(l) != 0:
-			kind := htmlStart(l)
+			kind, first := htmlStart(l), i
 			for i < len(lines) {
 				x := lines[i]
 				i++
@@ -283,7 +315,7 @@ func (p *parser) blocks(lines []string, depth int) []*Node {
 					break
 				}
 			}
-			out = append(out, &Node{Kind: HTMLBlock})
+			out = append(out, &Node{Kind: HTMLBlock, Literal: strings.Join(lines[first:i], "\n")})
 		default:
 			if ok, _, _, _, _, _ := listMarker(l); ok && depth < maxDepth {
 				var n *Node
@@ -297,28 +329,13 @@ func (p *parser) blocks(lines []string, depth int) []*Node {
 	return out
 }
 
-// openFence reports whether lines end inside an unclosed code fence.
-func openFence(lines []string) bool {
-	var fence string
-	for _, l := range lines {
-		t := strings.TrimSpace(l)
-		if fence == "" {
-			if m := reFence.FindStringSubmatch(l); m != nil {
-				fence = m[2]
-			}
-		} else if strings.HasPrefix(t, fence[:1]) && strings.Trim(t, fence[:1]) == "" && len(t) >= len(fence) {
-			fence = ""
-		}
-	}
-	return fence != ""
-}
-
 func (p *parser) list(lines []string, i, depth int) (*Node, int) {
 	first := expandTabs(lines[i])
 	_, ordered, delim, start, _, _ := listMarker(first)
 	list := &Node{Kind: List, Ordered: ordered, Start: start, Tight: true}
 	sawBlankBetween := false
-	for i < len(lines) {
+	for i < len(lines) && !p.over() {
+		p.nodes++
 		l := expandTabs(lines[i])
 		ok, ord, d, _, width, _ := listMarker(l)
 		if !ok || ord != ordered || d != delim {
@@ -331,24 +348,29 @@ func (p *parser) list(lines []string, i, depth int) (*Node, int) {
 		if width > len(l) {
 			content[0] = ""
 		}
+		var fence fenceState
+		fence.add(content[0])
 		i++
 		for i < len(lines) {
 			x := expandTabs(lines[i])
 			if blank(x) {
 				content = append(content, "")
+				fence.add("")
 				i++
 				continue
 			}
 			if indent(x) >= width {
 				content = append(content, x[width:])
+				fence.add(x[width:])
 				i++
 				continue
 			}
 			// A lazy line carries on the item's paragraph.
 			last := content[len(content)-1]
-			if !blank(last) && !interrupts(x) && !openFence(content) && !reSetext2.MatchString(x) {
+			if !blank(last) && fence == "" && !p.breaks(x) && !reSetext2.MatchString(x) {
 				if ok2, _, _, _, _, _ := listMarker(x); !ok2 {
 					content = append(content, x)
+					fence.add(x)
 					i++
 					continue
 				}
@@ -428,18 +450,22 @@ func taskMarker(l string) (int, string, bool) {
 
 func (p *parser) paragraph(lines []string, i int, out []*Node, depth int) ([]*Node, int) {
 	var para []string
-	for i < len(lines) {
+	first := i
+	for i < len(lines) && !p.over() {
 		l := expandTabs(lines[i])
 		if blank(l) {
 			break
 		}
 		if len(para) > 0 {
+			if p.long(l) {
+				break
+			}
 			if reSetext1.MatchString(l) || (reSetext2.MatchString(l) && !p.allRefs(para)) {
 				level := 1
 				if !reSetext1.MatchString(l) {
 					level = 2
 				}
-				para = p.stripRefs(para)
+				out, para = p.stripRefs(out, para)
 				i++
 				if len(para) == 0 {
 					out = append(out, &Node{Kind: Paragraph, Children: p.inlines(strings.TrimSpace(l))})
@@ -455,10 +481,12 @@ func (p *parser) paragraph(lines []string, i int, out []*Node, depth int) ([]*No
 		para = append(para, l)
 		i++
 	}
-	para = p.stripRefs(para)
+	read := len(para)
+	out, para = p.stripRefs(out, para)
 	if len(para) == 0 {
 		return out, i
 	}
+	first += read - len(para) // the line of para[0]
 	// GitHub tables: a delimiter row under a header row with as many cells.
 	for k := 1; k < len(para); k++ {
 		if !reDelimRow.MatchString(para[k]) || !strings.Contains(para[k-1], "|") && !strings.Contains(para[k], "|") {
@@ -466,7 +494,7 @@ func (p *parser) paragraph(lines []string, i int, out []*Node, depth int) ([]*No
 		}
 		aligns := delimAligns(para[k])
 		head := splitRow(para[k-1])
-		if len(head) != len(aligns) {
+		if len(head) != len(aligns) || p.limited && len(aligns) > p.lim.Columns {
 			continue
 		}
 		if k-1 > 0 {
@@ -474,11 +502,14 @@ func (p *parser) paragraph(lines []string, i int, out []*Node, depth int) ([]*No
 		}
 		t := &Node{Kind: Table, Aligns: aligns}
 		t.Children = append(t.Children, p.row(head, aligns, true))
-		for _, r := range para[k+1:] {
+		for j, r := range para[k+1:] {
+			if p.over() {
+				return append(out, t), first + k + 1 + j
+			}
 			t.Children = append(t.Children, p.row(splitRow(r), aligns, false))
 		}
 		// Rows after the paragraph's end that still look like rows.
-		for i < len(lines) && !blank(lines[i]) && !interrupts(expandTabs(lines[i])) && strings.Contains(lines[i], "|") {
+		for i < len(lines) && !p.over() && !blank(lines[i]) && !p.breaks(expandTabs(lines[i])) && strings.Contains(lines[i], "|") {
 			t.Children = append(t.Children, p.row(splitRow(expandTabs(lines[i])), aligns, false))
 			i++
 		}
@@ -503,8 +534,16 @@ func trimAll(ls []string) []string {
 }
 
 func (p *parser) row(cells []string, aligns []Align, header bool) *Node {
+	p.nodes++
 	r := &Node{Kind: TableRow, Header: header}
+	if last := len(aligns) - 1; p.limited && len(cells) > len(aligns) {
+		cells = append(cells[:last:last], strings.Join(cells[last:], "|"))
+	}
 	for c := range aligns {
+		if p.limited && c >= len(cells) {
+			break
+		}
+		p.nodes++
 		cell := &Node{Kind: TableCell, Align: aligns[c]}
 		if c < len(cells) {
 			cell.Children = p.inlines(strings.TrimSpace(cells[c]))
@@ -573,8 +612,9 @@ func splitRow(l string) []string {
 }
 
 // stripRefs removes link reference definitions from the start of a
-// paragraph, recording them.
-func (p *parser) stripRefs(para []string) []string {
+// paragraph, recording them. ParseLimited keeps their lines, in out.
+func (p *parser) stripRefs(out []*Node, para []string) (nodes []*Node, rest []string) {
+	all := para
 	for len(para) > 0 {
 		m := reRefDef.FindStringSubmatch(para[0])
 		if m == nil {
@@ -594,7 +634,10 @@ func (p *parser) stripRefs(para []string) []string {
 		}
 		para = para[1:]
 	}
-	return para
+	if defs := all[:len(all)-len(para)]; p.limited && len(defs) > 0 {
+		out = append(out, &Node{Kind: Definition, Literal: strings.Join(defs, "\n")})
+	}
+	return out, para
 }
 
 func (p *parser) allRefs(para []string) bool {

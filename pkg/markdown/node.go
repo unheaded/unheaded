@@ -22,6 +22,11 @@
 //
 // Parse gives a tree that callers may change before Render: wiki-server
 // rewrites link destinations and removes dead links (Walk, Link, Unlink).
+// The tree holds raw HTML as text (HTMLBlock, RawHTML), so a caller with a
+// renderer of its own must escape every Literal.
+//
+// ParseLimited is for text that is hostile and shown whole: its time and its
+// tree are bounded, and what Markdown hides is kept.
 package markdown
 
 // Kind is a node's type.
@@ -51,6 +56,11 @@ const (
 	HardBreak
 	SoftBreak
 	RawHTML
+	// Plain is text that was not read, past a limit of ParseLimited.
+	Plain
+	// Definition is the lines of link reference definitions; only
+	// ParseLimited gives it, and Render writes nothing for it.
+	Definition
 )
 
 // Align is a table column's alignment.
@@ -69,7 +79,9 @@ type Node struct {
 	Kind     Kind
 	Children []*Node
 
-	Literal string // Text, CodeSpan and CodeBlock content
+	// Literal is the content of Text, CodeSpan and CodeBlock, and the source
+	// of HTMLBlock, RawHTML, Plain and Definition.
+	Literal string
 	Level   int    // Heading level 1..6
 	ID      string // Heading id
 	Info    string // CodeBlock info string (its first word is the language)
