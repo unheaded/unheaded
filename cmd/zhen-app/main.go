@@ -26,6 +26,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"unheaded/cmd/zhen-app/internal/gate"
+	"unheaded/cmd/zhen-app/internal/highlight"
 	"unheaded/cmd/zhen-app/internal/listen"
 	"unheaded/cmd/zhen-app/internal/web"
 	"unheaded/pkg/cmdline"
@@ -104,6 +105,10 @@ func newHandler(cfg config, identify func(*http.Request) gate.Person) (http.Hand
 			"GET /":            chat,
 			"GET /view/source": source,
 			"GET /static/":     static,
+
+			"GET /api/v1/highlight.css": highlight.Stylesheet(),
+			"POST /api/v1/highlight":    highlight.Handler(int64(cfg.MaxBodyBytes)),
+
 			// Neither the retrieval nor the Well is built yet, and /health
 			// says so.
 			"GET /health": gate.Health(func() gate.HealthState { return gate.HealthState{} }),
