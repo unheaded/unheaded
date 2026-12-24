@@ -140,6 +140,9 @@ func New(cfg Config) (http.Handler, error) {
 	}
 	for _, h := range cfg.AllowedHosts {
 		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
+			if addr, err := netip.ParseAddr(h); err == nil {
+				h = addr.String()
+			}
 			g.hosts[h] = true
 		}
 	}
@@ -287,9 +290,11 @@ func (g *gate) hostAllowed(host string) bool {
 	if rest, ok := strings.CutPrefix(host, "["); ok {
 		var after string
 		name, after, ok = strings.Cut(rest, "]")
-		if addr, err := netip.ParseAddr(name); !ok || err != nil || !addr.Is6() {
+		addr, err := netip.ParseAddr(name)
+		if !ok || err != nil || !addr.Is6() || addr.Zone() != "" {
 			return false
 		}
+		name = addr.String()
 		if port, ok = strings.CutPrefix(after, ":"); !ok && after != "" {
 			return false
 		}

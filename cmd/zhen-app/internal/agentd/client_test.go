@@ -4,6 +4,7 @@
 package agentd
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -13,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rs/zerolog"
+
 	"unheaded/cmd/zhen-app/internal/gate/gatetest"
 )
 
@@ -20,7 +23,32 @@ func client(t *testing.T, h http.HandlerFunc, limit time.Duration) *Client {
 	t.Helper()
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return New(Config{BaseURL: srv.URL, ConfirmTimeout: limit})
+	return clientAt(t, srv.URL, limit, io.Discard)
+}
+
+// clientAt is a client of base whose every call may take limit.
+func clientAt(t *testing.T, base string, limit time.Duration, log io.Writer) *Client {
+	t.Helper()
+	c, err := New(Config{BaseURL: base, Transport: &http.Transport{}, MaxCalls: 4, MaxCallsPerPerson: 2, Log: zerolog.New(log),
+		Limits: Limits{Ask: limit, Runbook: limit, ModelSwitch: limit, Kanban: limit, Scheduler: limit, Probe: limit}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// TestAClientNeedsATransport: the default one takes a proxy from the
+// environment, and the person's token with it.
+func TestAClientNeedsATransport(t *testing.T) {
+	for name, cfg := range map[string]Config{
+		"no transport": {MaxCalls: 1, MaxCallsPerPerson: 1},
+		"no calls":     {Transport: &http.Transport{}, MaxCallsPerPerson: 1},
+		"none each":    {Transport: &http.Transport{}, MaxCalls: 1},
+	} {
+		if _, err := New(cfg); err == nil {
+			t.Errorf("%s was taken", name)
+		}
+	}
 }
 
 func TestConfirmIsThePersonsCall(t *testing.T) {
@@ -43,6 +71,8 @@ func TestConfirmIsThePersonsCall(t *testing.T) {
 }
 
 type refuses struct{}
+
+func (refuses) Subject() string { return "nobody" }
 
 func (refuses) Authorize(*http.Request) error { return errors.New("not this one") }
 
@@ -74,6 +104,10 @@ func TestAReplyThatIsNoAnswer(t *testing.T) {
 		},
 		"no JSON object": func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `["ok"]`) },
 		"two objects":    func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{} {}`) },
+		"a status no answer has": func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(999)
+			_, _ = io.WriteString(w, `{"status":"ok"}`)
+		},
 		"over the cap": func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = io.WriteString(w, `{"x":"`+strings.Repeat("a", maxReply)+`"}`)
 		},
@@ -119,9 +153,31 @@ func TestADaemonThatDoesNotAnswer(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Error("a call past its limit is still waiting")
 	}
-	gone := New(Config{BaseURL: "http://127.0.0.1:1", ConfirmTimeout: time.Second})
+	gone := clientAt(t, "http://127.0.0.1:1/canary-path", time.Second, io.Discard)
 	if _, err := gone.Confirm(t.Context(), gatetest.Operator(), "canary-88"); !errors.Is(err, ErrUnreachable) || strings.Contains(err.Error(), "canary") {
 		t.Errorf("nothing listens: %v", err)
+	}
+}
+
+// TestAReplyIsNotReadPastItsCap counts what the daemon got to send: refusing
+// a long reply after reading all of it would hold all of it.
+func TestAReplyIsNotReadPastItsCap(t *testing.T) {
+	const slack = 8 << 20 // what the sockets between the two may hold
+	sent := make(chan int, 1)
+	c := client(t, func(w http.ResponseWriter, _ *http.Request) {
+		chunk, n := bytes.Repeat([]byte(" "), 64<<10), 0
+		for ; n < maxReply+4*slack; n += len(chunk) {
+			if _, err := w.Write(chunk); err != nil {
+				break
+			}
+		}
+		sent <- n
+	}, time.Minute)
+	if _, err := c.Confirm(t.Context(), gatetest.Operator(), "t"); !errors.Is(err, ErrBadReply) {
+		t.Errorf("a reply without end: %v", err)
+	}
+	if n := <-sent; n > maxReply+slack {
+		t.Errorf("the daemon got to send %d bytes", n)
 	}
 }
 

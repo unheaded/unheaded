@@ -326,6 +326,19 @@ func TestAPersonIsLetInAndAViewerDoesNotWrite(t *testing.T) {
 	}
 }
 
+// TestAViewerWritesWithNoMethod: the routes that write are POSTs today. One
+// that comes with another method is closed to a viewer before it is built.
+func TestAViewerWritesWithNoMethod(t *testing.T) {
+	for _, method := range []string{http.MethodPut, http.MethodDelete, http.MethodPatch, "BREW"} {
+		for _, path := range []string{"/api/v1/conversations", "/api/v1/runbooks/x", "/api/v1/search"} {
+			h, ran := app(t, gatetest.Viewer())
+			if w := ask(h, method, path, page()); w.Code != http.StatusForbidden || errorOf(t, w) != "forbidden" || len(*ran) != 0 {
+				t.Errorf("%s %s: %d, ran %v", method, path, w.Code, *ran)
+			}
+		}
+	}
+}
+
 func TestAHandlerKnowsThePersonAndTheName(t *testing.T) {
 	var who gate.Person
 	var name string
@@ -447,12 +460,18 @@ func TestAnAddressTheFrontListensOnIsServedOnceItIsListed(t *testing.T) {
 	if w := ask(h, http.MethodGet, "/health", header); w.Code != http.StatusForbidden {
 		t.Errorf("before it is listed: %d", w.Code)
 	}
-	h, _ = app(t, nil, "10.10.20.1", " FD00::1 ")
+	h, _ = app(t, nil, "10.10.20.1", " FD00:0:0::1 ")
 	if w := ask(h, http.MethodGet, "/health", header); w.Code != http.StatusOK {
 		t.Errorf("once it is listed: %d", w.Code)
 	}
 	if w := ask(h, http.MethodGet, "/health", map[string]string{"Host": "[fd00::1]:20103"}); w.Code != http.StatusOK {
 		t.Errorf("a listed IPv6 address: %d", w.Code)
+	}
+	if w := ask(h, http.MethodGet, "/health", map[string]string{"Host": "[fd00:0::0:1]"}); w.Code != http.StatusOK {
+		t.Errorf("the same address, spelled another way: %d", w.Code)
+	}
+	if w := ask(h, http.MethodGet, "/health", map[string]string{"Host": "[fd00::1%25eth0]"}); w.Code != http.StatusForbidden {
+		t.Errorf("an address with a zone: %d", w.Code)
 	}
 }
 

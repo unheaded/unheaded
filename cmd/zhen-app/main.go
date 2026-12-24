@@ -57,7 +57,6 @@ const (
 	// maxHeaderBytes is over the front's own cap (32 KiB): the front adds
 	// the person's token to what a browser sent.
 	maxHeaderBytes = 64 << 10
-	shutdownGrace  = 10 * time.Second
 	dialTimeout    = 5 * time.Second
 	// errorLogBurst is how many of net/http's own complaints are logged a
 	// minute.
@@ -98,6 +97,27 @@ func parseFlags(args []string, stdout, stderr io.Writer) (string, error) {
 // that is built, behind the gate. db is the Well; who says whom a request is
 // from.
 func newHandler(cfg config, db *well.Store, who func(*http.Request) (gate.Person, bool), log zerolog.Logger) (http.Handler, error) {
+	daemon, err := newDaemon(cfg, log)
+	if err != nil {
+		return nil, err
+	}
+	return newRoutes(cfg, db, daemon, who, log)
+}
+
+// newDaemon is the client of zhen-agentd, with every call's limit.
+func newDaemon(cfg config, log zerolog.Logger) (*agentd.Client, error) {
+	tr, err := transport(cfg.AgentdURL)
+	if err != nil {
+		return nil, fmt.Errorf("ZHEN_AGENTD_URL: %w", err)
+	}
+	return agentd.New(agentd.Config{
+		BaseURL: cfg.AgentdURL, Transport: tr, MaxCalls: cfg.MaxCalls, MaxCallsPerPerson: cfg.MaxCallsPerPerson, Log: log,
+		Limits: agentd.Limits{Ask: cfg.AskTimeout, Runbook: cfg.RunbookTimeout, ModelSwitch: cfg.ModelSwitchTimeout,
+			Kanban: cfg.KanbanTimeout, Scheduler: cfg.SchedulerTimeout, Probe: cfg.ProbeTimeout},
+	})
+}
+
+func newRoutes(cfg config, db *well.Store, daemon *agentd.Client, who func(*http.Request) (gate.Person, bool), log zerolog.Logger) (http.Handler, error) {
 	chat, err := web.Page(web.ChatPage)
 	if err != nil {
 		return nil, err
@@ -110,11 +130,6 @@ func newHandler(cfg config, db *well.Store, who func(*http.Request) (gate.Person
 	if err != nil {
 		return nil, err
 	}
-	toDaemon, err := transport(cfg.AgentdURL)
-	if err != nil {
-		return nil, fmt.Errorf("ZHEN_AGENTD_URL: %w", err)
-	}
-	daemon := agentd.New(agentd.Config{BaseURL: cfg.AgentdURL, Transport: toDaemon, ConfirmTimeout: cfg.RunbookTimeout})
 	return gate.New(gate.Config{
 		AllowedHosts: cfg.AllowedHosts,
 		Identify:     who,
@@ -133,7 +148,6 @@ func newHandler(cfg config, db *well.Store, who func(*http.Request) (gate.Person
 			"POST /api/v1/remember":            db.Remember(cfg.MaxBodyBytes),
 			"POST /api/v1/forget":              db.Forget(cfg.MaxBodyBytes),
 
-			// A confirmed call may be a live runbook: its limit is that one's.
 			"POST /api/v1/agent/confirm": ops.Confirm(daemon, log),
 
 			"GET /api/v1/highlight.css": highlight.Stylesheet(),
@@ -184,7 +198,11 @@ func run(ctx context.Context, cfg config, log zerolog.Logger) error {
 		return err
 	}
 	defer func() { _ = db.Close() }()
-	h, err := newHandler(cfg, db, front.Person, log)
+	daemon, err := newDaemon(cfg, log)
+	if err != nil {
+		return err
+	}
+	h, err := newRoutes(cfg, db, daemon, front.Person, log)
 	if err != nil {
 		return err
 	}
@@ -193,12 +211,19 @@ func run(ctx context.Context, cfg config, log zerolog.Logger) error {
 		return err
 	}
 	defer func() { _ = ln.Close() }() // and with it the socket's file
-	srv := newServer(cfg, h, log)
 	log.Info().Str("version", spec.VersionString()).Str("socket", cfg.Socket).Strs("allowed_hosts", cfg.AllowedHosts).
 		Str("vor", origin(cfg.VorURL)).Str("inference", origin(cfg.InferenceURL)).Str("agentd", origin(cfg.AgentdURL)).
 		Str("well", cfg.Well.Host).Bool("well_password_set", cfg.Well.Password != "").Bool("well_connected", db.Connected()).
 		Str("project_root", cfg.ProjectRoot).Int("trust_level", cfg.TrustLevel).
 		Msg("serving on the Unix socket; TLS, the TCP port and the login are zhen-ui-front's")
+	return serve(ctx, cfg, ln, newServer(cfg, h, log), daemon, log)
+}
+
+// serve runs srv until ctx is over and then lets what is running end. The
+// daemon does its work inside a call, so a call that is still open when the
+// grace is over is cut, and with it a confirmed runbook: the log then says
+// whose.
+func serve(ctx context.Context, cfg config, ln *listen.Listener, srv *http.Server, daemon *agentd.Client, log zerolog.Logger) error {
 	failed := make(chan error, 1)
 	go func() { failed <- ln.Serve(srv) }()
 	select {
@@ -206,9 +231,14 @@ func run(ctx context.Context, cfg config, log zerolog.Logger) error {
 		return err
 	case <-ctx.Done():
 	}
-	stop, cancel := context.WithTimeout(context.Background(), shutdownGrace)
+	if calls := daemon.Running(); len(calls) > 0 {
+		log.Info().Strs("calls", calls).Str("at_most", cfg.StopGrace.String()).Msg("stopping once these calls into zhen-agentd have ended")
+	}
+	stop, cancel := context.WithTimeout(context.Background(), cfg.StopGrace)
 	defer cancel()
 	if err := srv.Shutdown(stop); err != nil {
+		log.Warn().Strs("calls", daemon.Running()).Str("waited", cfg.StopGrace.String()).
+			Msg("stopped with requests open: these calls into zhen-agentd are cut, and a runbook among them stops halfway")
 		_ = srv.Close()
 	}
 	return nil

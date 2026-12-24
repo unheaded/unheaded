@@ -217,6 +217,11 @@ func TestTheServerHasItsLimits(t *testing.T) {
 			t.Errorf("%s is %s, want %s to %s", name, c.got, c.low, c.high)
 		}
 	}
+	// A question is several calls one after the other.
+	q := newServer(mustLoad(t, map[string]string{"ZHEN_ASK_TIMEOUT": "1h", "ZHEN_VOR_TIMEOUT": "2h"}), http.NotFoundHandler(), zerolog.New(io.Discard))
+	if q.WriteTimeout < 3*time.Hour+q.ReadTimeout {
+		t.Errorf("a question that takes 3 h is cut after %s", q.WriteTimeout)
+	}
 	if srv.MaxHeaderBytes <= 32<<10 || srv.MaxHeaderBytes > 128<<10 { // over the front's own cap
 		t.Errorf("MaxHeaderBytes %d", srv.MaxHeaderBytes)
 	}

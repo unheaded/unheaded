@@ -6,7 +6,6 @@
 package ops
 
 import (
-	"errors"
 	"net/http"
 	"strings"
 
@@ -42,16 +41,13 @@ func Confirm(daemon *agentd.Client, log zerolog.Logger) http.Handler {
 		who := gate.PersonFrom(r.Context())
 		reply, err := daemon.Confirm(r.Context(), who, token)
 		if err != nil {
-			status, word := http.StatusServiceUnavailable, agentd.ErrUnreachable
-			if errors.Is(err, agentd.ErrBadReply) {
-				status, word = http.StatusBadGateway, agentd.ErrBadReply
-			}
+			status, sentence := agentd.Refusal(err)
 			line := log.Warn().Err(err)
 			if who != nil {
 				line = line.Str("subject", who.Subject())
 			}
 			line.Msg("a held call was not redeemed")
-			fail(w, status, word.Error())
+			fail(w, status, sentence)
 			return
 		}
 		httputil.WriteJSON(w, reply.Status, reply.Body)
