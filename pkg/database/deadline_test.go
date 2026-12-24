@@ -66,6 +66,83 @@ func TestConnect_ASilentServerCostsOneIOTimeout(t *testing.T) {
 	}
 }
 
+// TestConnect_ALoginOfManyStepsHasOneIOTimeout: a server that answers each step
+// just in time and always wants another. Once connected, each request has the
+// limit to itself again.
+func TestConnect_ALoginOfManyStepsHasOneIOTimeout(t *testing.T) {
+	const limit = 800 * time.Millisecond
+	message := func(kind byte, body ...byte) []byte {
+		return append([]byte{kind, 0, 0, 0, byte(4 + len(body))}, body...)
+	}
+	password, ok, ready := message('R', 0, 0, 0, 3), message('R', 0, 0, 0, 0), message('Z', 'I')
+	for name, c := range map[string]struct {
+		steps int           // passwords asked for before the login is done
+		wait  time.Duration // before each answer
+		in    bool
+	}{
+		"a login without end": {1 << 20, limit * 9 / 10, false},
+		// Two answers after 0.3 limits make the login and the ping's comes after
+		// 0.6: over one limit in all, and none too late.
+		"a login in time": {1, limit * 3 / 10, true},
+	} {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = ln.Close() })
+		go func() {
+			for {
+				conn, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				go func() {
+					defer conn.Close()
+					buf := make([]byte, 4096)
+					for step := 0; ; step++ {
+						if _, err := conn.Read(buf); err != nil {
+							return
+						}
+						time.Sleep(c.wait)
+						switch {
+						case step < c.steps:
+							_, _ = conn.Write(password)
+						case step == c.steps:
+							_, _ = conn.Write(append(append([]byte{}, ok...), ready...))
+						default: // the ping: an empty query
+							time.Sleep(limit * 3 / 10)
+							_, _ = conn.Write(append(message('I'), ready...))
+						}
+					}
+				}()
+			}
+		}()
+		_, port, err := net.SplitHostPort(ln.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := wellConfig(port, "disable", "")
+		cfg.IOTimeout = limit
+		done := make(chan error, 1)
+		start := time.Now()
+		go func() {
+			db, err := Connect(t.Context(), cfg)
+			if err == nil {
+				_ = db.Close()
+			}
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			if took := time.Since(start); (err == nil) != c.in || took > 4*limit {
+				t.Errorf("%s: %v after %s", name, err, took)
+			}
+		case <-time.After(10 * limit):
+			t.Errorf("%s: still connecting after %s", name, 10*limit)
+		}
+	}
+}
+
 // TestDeadlineConn_TheAnswerIsTimedFromTheRequest: a server that sends a byte
 // now and then does not hold a caller, and each request has its own time.
 func TestDeadlineConn_TheAnswerIsTimedFromTheRequest(t *testing.T) {
