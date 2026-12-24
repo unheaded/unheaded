@@ -45,7 +45,7 @@ func TestAQuestionIsThePersonsCall(t *testing.T) {
 		t.Errorf("%s %s %v", got.Method, got.URL, got.Header)
 	}
 	want := map[string]any{"goal": "before\n\nwhat is wotan", "question": "what is wotan", "k": 5.0, "max_tokens": 600.0,
-		"max_turns": 4.0, "temperature": 0.0, "seed": 42.0}
+		"max_turns": 4.0, "temperature": 0.0, "seed": 42.0, "tainted": true}
 	if len(body) != len(want) {
 		t.Errorf("sent %v", body)
 	}
@@ -64,6 +64,10 @@ func TestTheSeedIsCutAndTheGoalIsNot(t *testing.T) {
 	}
 	if q := NewQuestion("g", long[2:]); q.Seed != long[2:] {
 		t.Error("2000 characters were cut")
+	}
+	// The cut is the seed's: a long question is still the person's own.
+	if q := NewQuestion(long, long); q.Tainted {
+		t.Error("a long question is not taken for the person's")
 	}
 }
 
