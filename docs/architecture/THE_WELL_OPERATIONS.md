@@ -174,7 +174,7 @@ renew with `--renew`).
 A new pooled client means a new row here first; PgBouncer only when the
 sum no longer fits.
 
-**Not in the total; they fit it.** A login front
+**Not in the total, and with them the sum is over.** A login front
 that runs with `AUTH_SESSION_STORE=well` (ADR-114 N5; nothing shipped sets
 it) opens a pool of its own for sessions:
 
@@ -186,7 +186,7 @@ it) opens a pool of its own for sessions:
 | tyrin sessions (migration 076) | bff_tyrin | 2 (role limit 3) |
 | zhen-ui-front sessions (migration 076; only when the front logs people in) | bff_zhen_ui_front | 2 (role limit 3) |
 
-All three on make the sum 48 of 47: with Tyrin running, turn on at most two (2026-12-07). All three have been on on west since 2026-12-11, so the table is one over on paper already. Tyrin's and the Zhen front's pools (2026-12-24, on nowhere yet) would make it 52 of 47. The sum is of every pool full at once; a session pool holds its 2 connections open once it has used them. Before those two are switched on, make the room: lower a pool, or raise `max_connections` (a restart of the Well). Until 2026-11-24 kanban-app's and
+All three on make the sum 48 of 47: with Tyrin running, turn on at most two (2026-12-07). All three have been on on west since 2026-12-11, so the table is one over on paper already. Tyrin's and the Zhen front's pools (2026-12-24, on nowhere yet) would make it 52 of 47. The sum is of every pool full at once; a session pool holds its 2 connections open once it has used them. Measured on west on 2026-12-24 with the first three on (`huginn_pg_connections` in VictoriaMetrics; unheaded_app, unheaded_config and unheaded_ops, not unheaded_zhen, and a scrape misses short peaks): 10 connections, 16 at most in 14 days. So the overrun is on paper; if the limit were met, a front that gets no connection answers a login with 503, and a job that opens late, the nightly backup first, is the one refused. Make the room at the Well's next planned restart: raise `max_connections`, or lower a pool. Until 2026-11-24 kanban-app's and
 dashboard-backend's pools were 10 each and the sum was 52; Stevie lowered
 both to 7. `pkg/database` reads `WELL_MAX_OPEN_CONNS` (1 to 100, 10 when
 unset; anything else stops the service at start). Compose sets 7 for these

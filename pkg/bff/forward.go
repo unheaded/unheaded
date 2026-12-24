@@ -30,8 +30,9 @@ import (
 //
 // The app may believe them only because of how they arrive: the front
 // deletes every client header under these names before it sets its own, and
-// nothing but the front can open the app's socket. A front that proxies
-// over a network must not use this.
+// the app asks the kernel who is at the other end of its socket and believes
+// them only of the front's account (raft/zhen_socket.py). A front that
+// proxies over a network must not use this.
 const (
 	HeaderForwardedUser  = "X-Unheaded-User"
 	HeaderForwardedRoles = "X-Unheaded-Roles"
