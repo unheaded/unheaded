@@ -189,6 +189,33 @@ func TestWhatAServiceSaysOfItself(t *testing.T) {
 	}
 }
 
+// TestAnAnswerIsNotReadPastItsCap counts what a service got to send: refusing
+// a long answer after reading all of it would hold all of it.
+func TestAnAnswerIsNotReadPastItsCap(t *testing.T) {
+	const slack = 8 << 20 // what the sockets between the two may hold
+	sent := make(chan int, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		chunk, n := []byte(strings.Repeat(" ", 64<<10)), 0
+		for ; n < maxModelsReply+4*slack; n += len(chunk) {
+			if _, err := w.Write(chunk); err != nil {
+				break
+			}
+		}
+		sent <- n
+	}))
+	defer srv.Close()
+	slow := probes()
+	slow.Timeout = 20 * time.Second
+	for name, ask := range map[string]func(){
+		"health": func() { slow.Health(t.Context(), srv.URL) }, "model": func() { slow.Model(t.Context(), srv.URL) }, "up": func() { slow.Up(t.Context(), srv.URL) },
+	} {
+		ask()
+		if n := <-sent; n > maxModelsReply+slack {
+			t.Errorf("%s: %d bytes were sent", name, n)
+		}
+	}
+}
+
 func TestAnOriginHoldsNoPathAndNoQuery(t *testing.T) {
 	for in, want := range map[string]string{"https://h:1/canary?key=canary": "https://h:1", "http://[::1]:2": "http://[::1]:2", "http://a b": ""} {
 		if got := Origin(in); got != want {

@@ -43,10 +43,10 @@ def _guard(event, args):
 sys.addaudithook(_guard)
 sys.path.insert(0, RAFT)
 
-import zhen_socket  # noqa: E402
+import zhen_socket
 
 zhen_socket.peer_is_front = lambda *_: True
 
-import zhen_app  # noqa: E402
+import zhen_app
 
 zhen_socket.serve(zhen_app.app)

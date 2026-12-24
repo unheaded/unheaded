@@ -52,7 +52,7 @@ func chatSays(question string) one {
 // requests are at least one that is taken and one that is not for every route
 // of both lists.
 var requests = map[string][]one{
-	"GET /":                     {{name: "good", path: "/"}, {name: "another host", path: "/", header: otherHost}},
+	"GET /":                     {{name: "good", path: "/"}, {name: "a new browser", path: "/", header: map[string]string{"Cookie": ""}}, {name: "another host", path: "/", header: otherHost}},
 	"GET /health":               {{name: "good", path: "/health"}, {name: "another host", path: "/health", header: otherHost}},
 	"GET /static/":              {{name: "good", path: "/static/chat.js"}, {name: "style", path: "/static/chat.css"}, {name: "no such file", path: "/static/none.js"}},
 	"GET /api/v1/highlight.css": {{name: "good", path: "/api/v1/highlight.css"}, {name: "another host", path: "/api/v1/highlight.css", header: otherHost}},
