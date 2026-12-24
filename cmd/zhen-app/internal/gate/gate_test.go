@@ -19,6 +19,7 @@ import (
 
 	"unheaded/cmd/zhen-app/internal/gate"
 	"unheaded/cmd/zhen-app/internal/gate/gatetest"
+	"unheaded/cmd/zhen-app/internal/listen"
 	"unheaded/cmd/zhen-app/internal/web"
 )
 
@@ -64,7 +65,7 @@ func app(t *testing.T, who gate.Person, hosts ...string) (http.Handler, *[]strin
 	}
 	h, err := gate.New(gate.Config{
 		AllowedHosts: append([]string{"zhen.test"}, hosts...),
-		Identify:     func(*http.Request) gate.Person { return who },
+		Identify:     func(*http.Request) (gate.Person, bool) { return who, who != nil },
 		Handlers:     handlers,
 	})
 	if err != nil {
@@ -74,19 +75,42 @@ func app(t *testing.T, who gate.Person, hosts ...string) (http.Handler, *[]strin
 }
 
 func ask(h http.Handler, method, target string, header map[string]string) *httptest.ResponseRecorder {
+	return askWith(h, method, target, func(r *http.Request) {
+		for k, v := range header {
+			if k == "Host" {
+				r.Host = v
+				continue
+			}
+			r.Header.Set(k, v)
+		}
+	})
+}
+
+// askWith asks as the front would hand the request on: off the socket.
+func askWith(h http.Handler, method, target string, change func(*http.Request)) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, "http://zhen.test/", nil)
 	r.Host = "zhen.test"
 	r.URL.Path, r.URL.RawQuery, _ = strings.Cut(target, "?")
-	for k, v := range header {
-		if k == "Host" {
-			r.Host = v
-			continue
-		}
-		r.Header.Set(k, v)
-	}
+	change(r)
+	r = r.WithContext(listen.NewContext(r.Context(), listen.Request{Scheme: "https", Client: "203.0.113.7"}))
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	return w
+}
+
+// page is what this origin's page sends with a request that changes
+// something, and more: extra replaces or, with "", removes a header.
+func page(extra ...string) map[string]string {
+	h := map[string]string{
+		"Origin": "https://zhen.test", "Sec-Fetch-Site": "same-origin", "Cookie": "zhen_csrf=tok-1", "X-Zhen-CSRF": "tok-1",
+		"X-Requested-With": "unheaded",
+	}
+	for i := 0; i < len(extra); i += 2 {
+		if h[extra[i]] = extra[i+1]; extra[i+1] == "" {
+			delete(h, extra[i])
+		}
+	}
+	return h
 }
 
 func errorOf(t *testing.T, w *httptest.ResponseRecorder) string {
@@ -118,9 +142,10 @@ func concrete(path string) string { return regexp.MustCompile(`<[^>]+>`).Replace
 
 var strangers = map[string]map[string]string{
 	"no headers":              nil,
-	"same origin, no session": {"Origin": "https://zhen.test", "Sec-Fetch-Site": "same-origin", "Cookie": "zhen_csrf=abc", "X-Zhen-CSRF": "abc", "X-Requested-With": "unheaded"},
+	"same origin, no session": page(),
 	"cross site":              {"Origin": "http://evil.test", "Sec-Fetch-Site": "cross-site"},
 	"names itself":            {"X-Unheaded-User": "root", "X-Unheaded-Roles": "admin", "X-Unheaded-Act-Token": "x", "Authorization": "Bearer x"},
+	"a forged session":        page("Cookie", "zhen_csrf=tok-1; __Host-unheaded_session_zhen_ui_front="+strings.Repeat("A", 43)),
 }
 
 // ── the route list: what is open cannot drift ───────────────────────────
@@ -199,7 +224,7 @@ func TestEveryRouteButTheOpenOnesRefusesAStranger(t *testing.T) {
 				closedPolicy(t, route, w)
 			}
 		}
-		if got := errorOf(t, ask(h, method, concrete(path), nil)); got != "login_required" {
+		if got := errorOf(t, ask(h, method, concrete(path), page())); got != "login_required" {
 			t.Errorf("%s: error %q", route, got)
 		}
 	}
@@ -223,8 +248,27 @@ func TestNobodyIsKnownWithoutIdentify(t *testing.T) {
 		if r.Open {
 			want = http.StatusNotImplemented
 		}
-		if w := ask(h, r.Method, concrete(strings.Fields(r.String())[1]), nil); w.Code != want {
+		if w := ask(h, r.Method, concrete(strings.Fields(r.String())[1]), page()); w.Code != want {
 			t.Errorf("%s: %d, want %d", r, w.Code, want)
+		}
+	}
+}
+
+// TestATypedNilIsNobody: an interface that holds a nil of some type is not
+// nil, so the second result is what lets a person in.
+func TestATypedNilIsNobody(t *testing.T) {
+	for name, identify := range map[string]func(*http.Request) (gate.Person, bool){
+		"a typed nil":        func(*http.Request) (gate.Person, bool) { return (*gatetest.Person)(nil), false },
+		"nil, and yes":       func(*http.Request) (gate.Person, bool) { return nil, true },
+		"a person, and no":   func(*http.Request) (gate.Person, bool) { return gatetest.Operator(), false },
+		"nobody, both ways ": func(*http.Request) (gate.Person, bool) { return nil, false },
+	} {
+		h, err := gate.New(gate.Config{AllowedHosts: []string{"zhen.test"}, Identify: identify})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if w := ask(h, http.MethodGet, "/api/v1/stats", nil); w.Code != http.StatusUnauthorized {
+			t.Errorf("%s: %d", name, w.Code)
 		}
 	}
 }
@@ -248,7 +292,7 @@ func TestAnOpenRouteAnswersAnyone(t *testing.T) {
 	// Open for reading only: no other method reaches a handler.
 	*ran = nil
 	for _, path := range []string{"/", "/health", "/static/chat.js"} {
-		w := ask(h, http.MethodPost, path, nil)
+		w := ask(h, http.MethodPost, path, page())
 		if w.Code != http.StatusMethodNotAllowed || w.Header().Get("Allow") != "GET, HEAD" || errorOf(t, w) != "method_not_allowed" {
 			t.Errorf("POST %s: %d, Allow %q", path, w.Code, w.Header().Get("Allow"))
 		}
@@ -264,7 +308,7 @@ func TestAPersonIsLetInAndAViewerDoesNotWrite(t *testing.T) {
 		_, path, _ := strings.Cut(r.String(), " ")
 		for _, who := range []gatetest.Person{gatetest.Viewer(), gatetest.Operator()} {
 			h, ran := app(t, who)
-			w := ask(h, r.Method, concrete(path), nil)
+			w := ask(h, r.Method, concrete(path), page())
 			if r.Method == http.MethodPost && !r.ReadPost && !who.CanWrite() {
 				writes++
 				if w.Code != http.StatusForbidden || errorOf(t, w) != "forbidden" || len(*ran) != 0 {
@@ -286,7 +330,7 @@ func TestAHandlerKnowsThePersonAndTheName(t *testing.T) {
 	var who gate.Person
 	var name string
 	h, err := gate.New(gate.Config{
-		Identify: func(*http.Request) gate.Person { return gatetest.Operator() },
+		Identify: func(*http.Request) (gate.Person, bool) { return gatetest.Operator(), true },
 		Handlers: map[string]http.Handler{"GET /api/v1/runbooks/<name>": http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 			who, name = gate.PersonFrom(r.Context()), r.PathValue("name")
 		})},
@@ -330,7 +374,7 @@ func TestAPathNotInTheTableIsNotFound(t *testing.T) {
 func TestAPersonAskingWithTheWrongMethodIsTold(t *testing.T) {
 	h, ran := app(t, gatetest.Operator())
 	for path, allow := range map[string]string{"/api/v1/stats": "GET, HEAD", "/api/v1/query": "POST", "/api/v1/runbooks/recent": "GET, HEAD"} {
-		w := ask(h, http.MethodPut, path, nil)
+		w := ask(h, http.MethodPut, path, page())
 		if w.Code != http.StatusMethodNotAllowed || w.Header().Get("Allow") != allow {
 			t.Errorf("PUT %s: %d, Allow %q", path, w.Code, w.Header().Get("Allow"))
 		}
@@ -341,11 +385,11 @@ func TestAPersonAskingWithTheWrongMethodIsTold(t *testing.T) {
 }
 
 func TestARouteNotBuiltSaysSo(t *testing.T) {
-	h, err := gate.New(gate.Config{Identify: func(*http.Request) gate.Person { return gatetest.Operator() }})
+	h, err := gate.New(gate.Config{Identify: func(*http.Request) (gate.Person, bool) { return gatetest.Operator(), true }})
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := ask(h, http.MethodPost, "/api/v1/query", map[string]string{"Host": "localhost"})
+	w := ask(h, http.MethodPost, "/api/v1/query", map[string]string{"Host": "localhost"}) // a script: no browser header
 	if w.Code != http.StatusNotImplemented || errorOf(t, w) != "not_built" {
 		t.Errorf("%d %s", w.Code, w.Body)
 	}

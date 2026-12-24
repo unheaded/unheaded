@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Stevie Bellis.
 
 // Package gate is the one way into the Zhen web app: the table of its
-// routes, the Host allowlist, and the guard that lets a person past.
+// routes, the Host allowlist, the check that a write comes from this
+// origin's page, and the guard that lets a person past, in that order.
 //
 // A route is closed unless the table opens it, and a closed one answers 401
 // before its handler is entered. A route added later is closed until it is
@@ -24,8 +25,7 @@ import (
 )
 
 // Person is who a request is from. What stands behind it is the front's word
-// (internal/listen says which peer may give it); the handlers know no more
-// than this.
+// (internal/front); the handlers know no more than this.
 type Person interface {
 	// Subject is the login name.
 	Subject() string
@@ -45,6 +45,9 @@ type Route struct {
 	Open bool
 	// ReadPost: a POST that only reads, so a viewer may send it.
 	ReadPost bool
+	// Scripted: a write a request with no browser header may make, so a
+	// script can ask a question. It still needs a login.
+	Scripted bool
 }
 
 // String is the route as testdata/routes.golden and
@@ -58,6 +61,7 @@ func (r Route) String() string {
 func Table() []Route {
 	const get, post = http.MethodGet, http.MethodPost
 	return []Route{
+		// The page, and with it the token its script sends back (csrf.go).
 		{Method: get, Path: "/", Open: true},
 		{Method: get, Path: "/health", Open: true},
 		// The page shell loads these before anyone has logged in.
@@ -68,7 +72,7 @@ func Table() []Route {
 		{Method: get, Path: "/api/v1/source"},
 		{Method: post, Path: "/api/v1/highlight", ReadPost: true},
 
-		{Method: post, Path: "/api/v1/query"},
+		{Method: post, Path: "/api/v1/query", Scripted: true},
 		{Method: post, Path: "/api/v1/search", ReadPost: true},
 		{Method: post, Path: "/api/v1/context", ReadPost: true},
 
@@ -98,9 +102,10 @@ func Table() []Route {
 type Config struct {
 	// AllowedHosts are the names and addresses browsers use past loopback.
 	AllowedHosts []string
-	// Identify is who a request is from, or nil for a stranger. Nil itself:
-	// everyone is a stranger.
-	Identify func(*http.Request) Person
+	// Identify is who a request is from, and whether it is from anyone: only
+	// true lets a person in, so a nil in the first is nobody whatever its
+	// type. Without an Identify everyone is a stranger.
+	Identify func(*http.Request) (Person, bool)
 	// Handlers are the routes that are built, by Route.String. A route with
 	// none answers 501.
 	Handlers map[string]http.Handler
@@ -108,7 +113,7 @@ type Config struct {
 
 type gate struct {
 	hosts    map[string]bool
-	identify func(*http.Request) Person
+	identify func(*http.Request) (Person, bool)
 	// mux has one pattern a path and no method: it finds the endpoint, and
 	// the endpoint judges the method after the person.
 	mux *http.ServeMux
@@ -122,8 +127,11 @@ type endpoint struct {
 	handler map[string]http.Handler
 }
 
-// New is the whole app behind the gate. Every response carries the closed
-// policy (web.Closed) unless a page sets its own.
+// New is the whole app behind the gate. Every response it gives carries the
+// closed policy (web.Closed) unless a page sets its own. The few net/http
+// gives by itself, before any handler, do not: 400, 417, 431 and 501 for a
+// request it cannot read. They are its own fixed plain text, with nothing of
+// the request in them.
 func New(cfg Config) (http.Handler, error) {
 	g := &gate{
 		hosts:    map[string]bool{"localhost": true, "127.0.0.1": true, "::1": true},
@@ -155,6 +163,9 @@ func New(cfg Config) (http.Handler, error) {
 			return nil, fmt.Errorf("gate: the handler for %s is nil", r)
 		default:
 			built++
+		}
+		if r.Path == "/" {
+			h = givesToken(h)
 		}
 		e.open = e.open && r.Open
 		e.routes[r.Method], e.handler[r.Method] = r, h
@@ -207,12 +218,17 @@ func (e *endpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		method = http.MethodGet
 	}
 	route, ok := e.routes[method]
+	if !readOnly(r.Method) && !fromThisPage(r) && !(route.Scripted && noBrowser(r)) {
+		refuse(w, http.StatusForbidden, csrfRefusal)
+		return
+	}
 	if open := e.open || ok && route.Open; !open {
 		var who Person
+		known := false
 		if e.gate.identify != nil {
-			who = e.gate.identify(r)
+			who, known = e.gate.identify(r)
 		}
-		if who == nil {
+		if !known || who == nil {
 			httputil.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "login_required", "login": "/auth/login"})
 			return
 		}

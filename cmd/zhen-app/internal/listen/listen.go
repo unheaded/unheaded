@@ -33,6 +33,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -56,6 +57,8 @@ const (
 	// maxPath keeps the path inside sockaddr_un's 108 bytes with its NUL.
 	maxPath      = 107
 	probeTimeout = 2 * time.Second
+	// lockSuffix names the lock file beside the socket.
+	lockSuffix = ".lock"
 	// maxFD bounds a descriptor before it is narrowed to the int getsockopt
 	// takes.
 	maxFD = 1<<31 - 1
@@ -105,11 +108,30 @@ type group struct {
 	set bool
 }
 
-// Listener is the bound socket. Closing it removes the socket's file.
+// Listener is the bound socket. Closing it removes the socket's file, if the
+// file is still the one it made, and lets the next copy start.
 type Listener struct {
 	*net.UnixListener
+	path  string
+	made  fs.FileInfo // the socket's file, as Bind left it
+	lock  *os.File
+	close sync.Once
 	front group
 	peer  func(net.Conn) *syscall.Ucred
+}
+
+// Close stops listening. The app never deletes what it did not make: another
+// file that has come to the path stays.
+func (l *Listener) Close() error {
+	err := net.ErrClosed
+	l.close.Do(func() {
+		if now, statErr := os.Lstat(l.path); statErr == nil && os.SameFile(now, l.made) {
+			_ = os.Remove(l.path)
+		}
+		err = l.UnixListener.Close()
+		_ = l.lock.Close() // last: until here no other copy looks at the path
+	})
+	return err
 }
 
 // Bind binds and listens on the Unix socket at path.
@@ -121,6 +143,11 @@ type Listener struct {
 // umask at bind, so there is no moment the socket is wider. Never a bit for
 // others.
 //
+// A lock file beside the socket is held from before the path is looked at
+// until the socket is gone, so of two copies started at once one binds and
+// the other is refused. The file is this account's alone (0600) and stays:
+// removing it would let two copies lock two files of the same name.
+//
 // The umask is the process's: call Bind before anything else makes files.
 func Bind(path string) (*Listener, error) {
 	if err := CheckPath(path); err != nil {
@@ -130,28 +157,61 @@ func Bind(path string) (*Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := clearStale(path); err != nil {
+	lock, err := takeLock(path + lockSuffix)
+	if err != nil {
 		return nil, err
 	}
+	ln, made, err := bindLocked(path, front.set)
+	if err != nil {
+		_ = lock.Close()
+		return nil, err
+	}
+	return &Listener{UnixListener: ln, path: path, made: made, lock: lock, front: front, peer: peerCred}, nil
+}
+
+// takeLock holds path exclusively until the file is closed, which the end of
+// the process does too.
+func takeLock(path string) (*os.File, error) {
+	fd, err := syscall.Open(path, syscall.O_RDWR|syscall.O_CREAT|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("lock %s: %w", path, err)
+	}
+	if err := syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = syscall.Close(fd)
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, fmt.Errorf("%s is locked by another copy; is the app running?", path)
+		}
+		return nil, fmt.Errorf("lock %s: %w", path, err)
+	}
+	return os.NewFile(uintptr(fd), path), nil
+}
+
+// bindLocked is Bind with the lock held.
+func bindLocked(path string, setgid bool) (*net.UnixListener, fs.FileInfo, error) {
+	if err := clearStale(path); err != nil {
+		return nil, nil, err
+	}
 	want, mask := fs.FileMode(0o600), 0o177
-	if front.set {
+	if setgid {
 		want, mask = 0o660, 0o117
 	}
 	old := syscall.Umask(mask)
 	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	syscall.Umask(old)
 	if err != nil {
-		return nil, fmt.Errorf("bind: %w", err)
+		return nil, nil, fmt.Errorf("bind: %w", err)
 	}
 	fi, err := os.Lstat(path)
 	if err == nil && fi.Mode().Perm() != want {
+		// A default ACL on the directory can take the front's bits away.
 		err = fmt.Errorf("mode is %04o, expected %04o", fi.Mode().Perm(), want)
 	}
 	if err != nil {
 		_ = ln.Close()
-		return nil, fmt.Errorf("socket %s: %w", path, err)
+		return nil, nil, fmt.Errorf("socket %s: %w", path, err)
 	}
-	return &Listener{UnixListener: ln, front: front, peer: peerCred}, nil
+	ln.SetUnlinkOnClose(false) // Listener.Close looks first
+	return ln, fi, nil
 }
 
 // checkDirectory judges the socket's directory as lstat sees it, and names
@@ -234,6 +294,12 @@ func From(ctx context.Context) Request {
 	return Request{Client: LocalPeer}
 }
 
+// NewContext is ctx with what a listener knows of a request. Serve calls it
+// for every request; a test calls it in place of a socket.
+func NewContext(ctx context.Context, in Request) context.Context {
+	return context.WithValue(ctx, requestKey{}, in)
+}
+
 // Serve runs srv on the socket until srv is shut down. It is the one way to
 // serve on it: it sets srv's ConnContext and wraps its Handler, so every
 // request has its Request.
@@ -246,7 +312,7 @@ func (l *Listener) Serve(srv *http.Server) error {
 	srv.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		front, _ := r.Context().Value(frontKey{}).(bool)
 		in := Request{Scheme: "https", Client: ClientAddr(r.Header.Values(ClientAddrHeader)), Front: front}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), requestKey{}, in)))
+		next.ServeHTTP(w, r.WithContext(NewContext(r.Context(), in)))
 	})
 	return srv.Serve(l)
 }

@@ -365,6 +365,94 @@ func TestEveryElementTheChatScriptWiresIsInThePage(t *testing.T) {
 	}
 }
 
+// function is the source of one top-level function of the script, to the
+// next one.
+func function(t *testing.T, js, name string) string {
+	t.Helper()
+	starts := regexp.MustCompile(`(?m)^(?:async )?function (\w+)\(`).FindAllStringSubmatchIndex(js, -1)
+	for i, m := range starts {
+		if js[m[2]:m[3]] != name {
+			continue
+		}
+		if i+1 < len(starts) {
+			return js[m[0]:starts[i+1][0]]
+		}
+		return js[m[0]:]
+	}
+	t.Fatalf("the script has no function %s", name)
+	return ""
+}
+
+// between is the text from one mark to the next.
+func between(t *testing.T, text, from, to string) string {
+	t.Helper()
+	_, rest, ok := strings.Cut(text, from)
+	got, _, ok2 := strings.Cut(rest, to)
+	if !ok || !ok2 {
+		t.Fatalf("no %q before %q", from, to)
+	}
+	return got
+}
+
+const (
+	loginStart = "getElementById('login-form').addEventListener('submit'"
+	loginEnd   = "getElementById('login-logout').addEventListener"
+)
+
+// holds checks a piece of the script for what it must and must not hold.
+func holds(t *testing.T, what, text string, must, not []string) {
+	t.Helper()
+	for _, s := range must {
+		if !strings.Contains(text, s) {
+			t.Errorf("%s does not hold %s", what, s)
+		}
+	}
+	for _, s := range not {
+		if strings.Contains(text, s) {
+			t.Errorf("%s holds %s", what, s)
+		}
+	}
+}
+
+// Every state-changing request of the page carries the app's token and the
+// header the front asks for; login, logout and the redeem of a held call go
+// to this origin and nothing goes to the daemon.
+func TestThePageSendsItsHeadersOnSameOriginPosts(t *testing.T) {
+	js := read(t, "static/chat.js")
+	holds(t, "the fetch wrapper", between(t, js, "window.fetch = function", "return realFetch"),
+		[]string{"X-Zhen-CSRF", "zhen_csrf", "headers.set('X-Requested-With', 'unheaded')"}, nil)
+	holds(t, "the page", read(t, "pages/chat.html")+js,
+		[]string{"'/auth/login'", "'/auth/logout'", "'/api/v1/agent/confirm'", "mfa_required"}, []string{":20111"})
+}
+
+// D-03: stats need a login and were fetched once at page load, so the
+// sidebar showed "?" after logging in. One refreshStats, called at load and
+// from the login handler; before login it says so.
+func TestThePageRefetchesStatsAfterLogin(t *testing.T) {
+	js := read(t, "static/chat.js")
+	const fetch = "fetch(API + '/api/v1/stats')"
+	holds(t, "refreshStats", function(t, js, "refreshStats"), []string{fetch, "log in to see"}, []string{"'?'"})
+	holds(t, "checkHealth", function(t, js, "checkHealth"), []string{"refreshStats()"}, []string{fetch})
+	_, welcome, ok := strings.Cut(js, "// Welcome")
+	if !ok {
+		t.Fatal("the script has no welcome")
+	}
+	holds(t, "the welcome", welcome, []string{"refreshStats()"}, []string{fetch, "|| '?'"})
+	holds(t, "the login handler", between(t, js, loginStart, loginEnd), []string{"refreshStats()"}, nil)
+}
+
+// D-03: a 401 on the chat send puts the question back in the box and sends
+// nothing again by itself; only the first login of a page load reloads it.
+func TestThePageKeepsTheQuestionWhenTheSessionHasEnded(t *testing.T) {
+	js := read(t, "static/chat.js")
+	holds(t, "the 401 branch", between(t, function(t, js, "ask"), "r.status === 401", "return;"), []string{"qInput.value = question"}, []string{"qInput.value = ''", "ask(", "fetch("})
+	login := between(t, js, loginStart, loginEnd)
+	holds(t, "the login handler", login, []string{"loadedLoggedIn"}, nil)
+	if n := strings.Count(login, "location.reload()"); n != 1 {
+		t.Errorf("the login handler reloads the page in %d places", n)
+	}
+}
+
 // The tabs are shown and hidden with the hidden attribute. The stylesheet
 // sets display on the views, which would show a hidden one without this rule.
 func TestAHiddenViewStaysHidden(t *testing.T) {
