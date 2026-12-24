@@ -50,10 +50,13 @@ func rundir(t *testing.T) string {
 	return d
 }
 
-// child is this program, with nothing of the test's own environment.
+// child is this program, with nothing of the test's own environment. It is
+// killed after 30 s: one that should have refused to start serves for ever.
 func child(t *testing.T, env ...string) (*exec.Cmd, *bytes.Buffer) {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), os.Args[0])
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	t.Cleanup(cancel)
+	cmd := exec.CommandContext(ctx, os.Args[0])
 	cmd.Env = append([]string{childEnv + "=1"}, env...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -395,20 +396,34 @@ func TestASymlinkAtThePathIsLeftAlone(t *testing.T) {
 	if exists(target) {
 		t.Error("the link was followed")
 	}
+	// Nor is a link to a dead socket a dead socket.
+	dead(t, target)
+	if _, err := Bind(path); err == nil {
+		t.Error("bound over a symlink to a dead socket")
+	}
+	if got, err := os.Readlink(path); err != nil || got != target {
+		t.Errorf("the link reads %q, %v", got, err)
+	}
 }
 
-func TestADeadSocketIsReplaced(t *testing.T) {
-	path := filepath.Join(rundir(t), "app.sock")
+// dead leaves a socket at path that nobody listens on: a crash.
+func dead(t *testing.T, path string) {
+	t.Helper()
 	mask := syscall.Umask(0)
-	old, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	syscall.Umask(mask)
 	if err != nil {
 		t.Fatal(err)
 	}
-	old.SetUnlinkOnClose(false) // the file left behind: a crash
-	if err := old.Close(); err != nil {
+	ln.SetUnlinkOnClose(false)
+	if err := ln.Close(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestADeadSocketIsReplaced(t *testing.T) {
+	path := filepath.Join(rundir(t), "app.sock")
+	dead(t, path)
 	if got := mode(t, path); got != 0o777 {
 		t.Fatalf("the dead socket is %04o", got)
 	}
@@ -475,6 +490,9 @@ func TestAnAddressHasOneSpelling(t *testing.T) {
 func TestAnAddressThatIsNotOneAddressIsNobody(t *testing.T) {
 	// Never loopback by default: a request that names no client gets no
 	// loopback allowance.
+	if _, err := netip.ParseAddr(LocalPeer); err == nil {
+		t.Errorf("%q is an address", LocalPeer)
+	}
 	path := served(t)
 	for _, value := range []string{
 		"", "localhost", "203.0.113.7, 127.0.0.1", "203.0.113.7:4444", "127.0.0.1 ",
