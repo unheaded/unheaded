@@ -265,20 +265,7 @@ func main() {
 		nil, []string{"urgency", "outcome"})
 	reg.MustRegister(msgs)
 	m.count = func(u, o string) { msgs.WithLabels(metrics.Labels{"urgency": u, "outcome": o}).Inc() }
-	reg.MustRegister(metrics.NewFuncGauge("unheaded_alert_mailer_sent_today", "Mails counted against today's cap", nil,
-		func() float64 { return float64(m.Status(false).SentToday) }))
-	reg.MustRegister(metrics.NewFuncGauge("unheaded_alert_mailer_max_per_day", "Today's daily cap (mailer.max_per_day, or mailer.run_days.max_per_day on a listed run day)", nil,
-		func() float64 { return float64(m.Status(false).MaxPerDay) }))
-	reg.MustRegister(metrics.NewFuncGauge("unheaded_alert_mailer_open_tickets", "Tickets waiting for the next digest", nil,
-		func() float64 { return float64(m.Status(false).OpenTickets) }))
-	reg.MustRegister(metrics.NewFuncGauge("unheaded_alert_mailer_pipeline_last_seen_timestamp_seconds",
-		"Unix time of the last AlertPipelineHeartbeat Alertmanager handed over (0: none since start of state)", nil,
-		func() float64 {
-			if t := m.PipelineLast(); !t.IsZero() {
-				return float64(t.UnixNano()) / 1e9
-			}
-			return 0
-		}))
+	registerMailerGauges(reg, m)
 	if hb != nil {
 		reg.MustRegister(hb.Gauge())
 	}
@@ -381,6 +368,25 @@ func webhookTokenFromEnv(getenv func(string) string) (*[32]byte, error) {
 	}
 	sum := sha256.Sum256(tok)
 	return &sum, nil
+}
+
+// registerMailerGauges puts the mailer's state on /metrics. Every gauge reads
+// Mailer.Gauges, which does not wait for a mail in flight.
+func registerMailerGauges(reg *metrics.Registry, m *Mailer) {
+	reg.MustRegister(metrics.NewFuncGauge("unheaded_alert_mailer_sent_today", "Mails counted against today's cap", nil,
+		func() float64 { return float64(m.Gauges().SentToday) }))
+	reg.MustRegister(metrics.NewFuncGauge("unheaded_alert_mailer_max_per_day", "Today's daily cap (mailer.max_per_day, or mailer.run_days.max_per_day on a listed run day)", nil,
+		func() float64 { return float64(m.Gauges().MaxPerDay) }))
+	reg.MustRegister(metrics.NewFuncGauge("unheaded_alert_mailer_open_tickets", "Tickets waiting for the next digest", nil,
+		func() float64 { return float64(m.Gauges().OpenTickets) }))
+	reg.MustRegister(metrics.NewFuncGauge("unheaded_alert_mailer_pipeline_last_seen_timestamp_seconds",
+		"Unix time of the last AlertPipelineHeartbeat Alertmanager handed over (0: none since start of state)", nil,
+		func() float64 {
+			if t := m.Gauges().PipelineLast; !t.IsZero() {
+				return float64(t.UnixNano()) / 1e9
+			}
+			return 0
+		}))
 }
 
 // bearer refuses a request whose "Authorization: Bearer" token does not hash
