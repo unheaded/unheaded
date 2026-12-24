@@ -503,3 +503,25 @@ He cached gpg (the 17 commits re-signed), confirmed the 04:29Z login was his, an
 | The comb he asked for instead of a staging promotion | `~/.local/state/unheaded/roll-call/comb.md`: 17 things decided and built that have never run for him, the Kanban board unfed since 11-11, east's dashboard not ready since at least 12-12, Zhen's web UI with no app behind it, 30 index rows that contradict the code |
 
 **Lessons.** Build anything that goes under a unit with `NoExecPaths=/` with `CGO_ENABLED=0` (`scripts/build-binaries.sh` does): `honeypot check` passes from a shell and the unit dies at exec. After a restore, sweep `/ready`: a healthy container and an up target said nothing about a dashboard that had given up on the Well. Two agents on one package each add the same test helper: build and vet the merge before trusting it. `date -u` before writing a time into a record: three of mine were three hours off.
+
+## What the third and fourth rounds did (2026-12-22 to 2026-12-24)
+
+Stevie's answers: three rounds on 2026-12-22 evening, a fourth on 2026-12-24. Five agent branches, four of them independently reviewed (reports and reviews in `~/.local/state/unheaded/roll-call/rc3-*`), merged as `d272b3667`: suite 252 ok, 0 FAIL, gosec 27, `check-python-audit` green again, reds left: `pkg/cartridge` as root, `check-sbom-trend`.
+
+| Item | Outcome |
+|---|---|
+| Hugging Face packages | Removed; the Zhen app's memory match is Postgres full-text; the runtime lock went from 65 names to 15 |
+| Dashboard | Live on west and east: `/api/v1/topology`, the crypto tile and board (ADR-160), energy per LLM request (ADR-120, migration 074). East says `DASHBOARD_WOTAN=absent` and is ready for the first time since 12-12 |
+| Issuer and dashboard of the day before | Rolled 2026-12-22 with migration 073 |
+| Tyrin (ADR-113) | Live: the gate reads the Well, signed export (key made), audit rows (migration 075, 39 backfilled), VEX. Warn-only |
+| Hop checks (ADR-125), wire compliance (ADR-127) | First runs on a host, in lab namespaces; both ADRs have the numbers |
+| Cartridges on 7.0 (ADR-108) | Dropped for now (Stevie, 2026-12-24); the hold of 2026-12-07 stays |
+| Zhen | The web chat is installed, off at boot. The overnight worker is on, local model only, 01:00 to 07:00 America/Chicago; it needs a card handed over |
+| Pi-hole | `pihole/dns` and `pihole/ftl` in the log store; `lxc.west` gone; the container's own journal still does not arrive |
+| Issuer's users file | `AuthUsersFileRefused`, loaded |
+| Paper | ADR index, zhend's status, the MAC redaction, the ADR-038 hook (installed on his checkout) |
+| Kanban | Fed again (97 cards); the 54 `done` cards checked, 40 changed on his word |
+
+**What the reviews caught before anything was installed.** Tyrin's new binary opened the key directory, which is 0711, and would not have started on a host. Migration 075's functions left `pg_temp` out of their path. A question with a lone surrogate was a 500 in the Zhen app. The Zhen front held the issuer's lockout at 10 and 25 since 12-07, when it became 12 and 30: the test that should have said so looked for names that no longer existed.
+
+**Lessons.** Per-package tests are not the suite: the first whole run found two repository-wide policy tests, two gosec findings and two stale inventories. `docker` needs no sudo on west, so a test that dials `localhost:5432` or runs `docker exec unheaded-postgres` reaches the live Well; two agents' tests did (nothing read or written). West runs on UTC: a timer meant for the night needs a zone. A helper that polls for a running unit misses one that ends at once.

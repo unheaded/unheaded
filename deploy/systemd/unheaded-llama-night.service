@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+# llama-server for Zhen's overnight worker, on a host where the model is not
+# started at boot: started just before the window, stopped after the run, and
+# left alone when it was already running (scripts/llama-night.sh).
+#
+# Root: it starts and stops one system unit and asks one user's service
+# manager whether the worker still runs. It opens no socket and reads no secret.
+#
+# Install:
+#   sudo install -D -m 0755 scripts/llama-night.sh /usr/local/libexec/unheaded/llama-night.sh
+#   echo 'ZHEN_NIGHT_USER=<the user whose zhen-agentd-overnight.timer is enabled>' | sudo tee /etc/unheaded/llama-night.env
+#   sudo cp deploy/systemd/unheaded-llama-night.{service,timer} /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now unheaded-llama-night.timer
+# The worker's timer must be enabled too: systemd forgets the last start of a
+# unit nothing refers to, and the helper would then wait its ten minutes.
+
+[Unit]
+Description=llama-server for Zhen's overnight worker: started for the night, stopped after it
+Documentation=https://github.com/unheaded/unheaded/blob/develop/wiki/Zhen-Agents.md
+
+[Service]
+Type=exec
+EnvironmentFile=/etc/unheaded/llama-night.env
+ExecStart=/usr/local/libexec/unheaded/llama-night.sh
+RuntimeMaxSec=7h
+TimeoutStopSec=60s
+MemoryMax=64M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native

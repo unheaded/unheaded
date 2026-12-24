@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+# Just before the overnight window (01:00, deploy/systemd/user/
+# zhen-agentd-overnight.timer). The time is the host's; a host that runs on UTC
+# sets both timers in the operator's zone with a drop-in
+# (OnCalendar=*-*-* 00:57 America/Chicago; wiki/Zhen-Agents.md).
+
+[Unit]
+Description=Start llama-server just before Zhen's overnight window
+
+[Timer]
+OnCalendar=*-*-* 00:57
+AccuracySec=5s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

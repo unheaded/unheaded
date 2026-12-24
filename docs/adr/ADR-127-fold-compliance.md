@@ -69,3 +69,7 @@ This amends three lines above, which are not edited:
 Why the namespace is in the unit and not a setting: with every map empty the program drops a Monad whose classification bits (`scratch[0] & 3`) are 2 or 3 without the ENCRYPT flag, and other senders keep counters in that byte (open question 1). In `lab127` both ends of the veth pair are inside the namespace and the only frames are a person's.
 
 Open question 3 (who loads it, on which interface) is answered for the lab only. A real interface needs Stevie's word, a policy writer and open question 1 settled. `wiki/Compliance-Paperwork.md`, "Wire compliance in the lab".
+
+## First packets, 2026-12-24
+
+On west, in `lab127`, by the attended session: eight frames judged. Four between services 1 and 2: allowed. Four between 3 and 4, against one policy written by hand into the lab's own map: blocked, dropped before the tap, and listed by `/api/v1/compliance/violations`. The plane read all eight from the audit ring with no capability: `compliance_total_packets 8`, `compliance_score_pct 50.00`, ring errors 0. Torn down after; nothing in the root namespace changed. Nothing in the tree writes `SERVICE_POLICIES` yet.

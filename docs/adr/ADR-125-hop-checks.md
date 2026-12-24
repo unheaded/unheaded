@@ -133,3 +133,7 @@ This amends two sentences above, which are not edited:
 On the hop limit ("Hop limit 2026-11-24"): the unit leaves key 3 unset, the maps are new and empty at each start, and `hop status` prints the limit, so "no cap" is something a person can read. Two more drops the default object makes whatever key 4 says were not named in this ADR: a `SETTINGS` entry without its capability bit and a `DOS_STATE` entry at level 2. Nothing in the tree writes either map. And one drop the header comment promises does not happen: a flow action of DROP passes, because `apply_flow_action` returns false for it (STATS 11 never counts).
 
 `wiki/eBPF-Programs.md`, "The hop unit (observe mode)".
+
+## First run on a host, 2026-12-24
+
+On west (kernel 7.0.0-48), in `lab125`, observe mode, by the attended session: `hop_xdp` attached to `steel125-n` in generic XDP by `ebpf-loader` under the unit's sandbox and three capabilities. Five frames with a Monad sent: `monad_found 5`, `checks_run 5`, `checks_failed 0`, `checks_enforced 0`, all five received behind the program with a valid CRC. `bpftool net show` in the root namespace was the same before and after. The unit runs, not enabled at boot. A real interface stays a second step and Stevie's word.
