@@ -57,6 +57,7 @@ type wellConfig struct {
 	Name, BoardName string
 	SSLMode         string
 	SSLRootCert     string
+	Timeout         time.Duration // a statement's, and a dial's
 }
 
 // healthTarget is one service the status views probe.
@@ -73,7 +74,7 @@ func (c config) RunbooksDir() string {
 // longestCall is the longest outbound call a request may wait for.
 func (c config) longestCall() time.Duration {
 	return max(c.VorTimeout, c.SourceTimeout, c.AskTimeout, c.RunbookTimeout, c.ModelSwitchTimeout,
-		c.KanbanTimeout, c.SchedulerTimeout, c.ProbeTimeout)
+		c.KanbanTimeout, c.SchedulerTimeout, c.ProbeTimeout, c.Well.Timeout)
 }
 
 // lookupFunc is os.LookupEnv.
@@ -112,6 +113,7 @@ func loadConfig(socket string, lookup lookupFunc) (config, error) {
 			BoardName:   e.str("ZHEN_BOARD_DB_NAME", "unheaded_app"),
 			SSLMode:     e.oneOf("ZHEN_DB_SSLMODE", "require", "verify-ca", "verify-full"),
 			SSLRootCert: e.str("ZHEN_DB_SSLROOTCERT", ""),
+			Timeout:     e.duration("ZHEN_DB_TIMEOUT", 5*time.Second),
 		},
 		ProjectRoot:    e.absPath("ZHEN_PROJECT_ROOT"),
 		Model:          e.str("ZHEN_MODEL", "qwen2.5-coder-7b-instruct"),
