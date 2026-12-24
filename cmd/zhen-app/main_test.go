@@ -618,7 +618,10 @@ func TestTheSearchesAreCounted(t *testing.T) {
 	open := sync.OnceFunc(func() { close(answer) })
 	vor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		asked <- struct{}{}
-		<-answer
+		select {
+		case <-answer:
+		case <-time.After(10 * time.Second): // a request that should have been refused
+		}
 		_, _ = w.Write([]byte(`[]`))
 	}))
 	defer vor.Close()
@@ -647,7 +650,11 @@ func TestTheSearchesAreCounted(t *testing.T) {
 				t.Errorf("%v: %d", c, code)
 			}
 		})
-		<-asked
+		select {
+		case <-asked:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%v got no slot", c)
+		}
 	}
 	for _, target := range []string{search, sheets} {
 		if code := ask(t.Context(), "vic", target); code != http.StatusTooManyRequests {

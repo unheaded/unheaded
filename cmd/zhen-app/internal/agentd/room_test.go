@@ -236,6 +236,30 @@ func TestTheAppStaysUnderTheDaemonsLimit(t *testing.T) {
 	}
 }
 
+// TestAStopDoesNotWaitItsTurn: with every turn of the next seconds given away.
+func TestAStopDoesNotWaitItsTurn(t *testing.T) {
+	base, _, _ := limited(t, 1000, 1000)
+	c, err := New(Config{BaseURL: base, Transport: &http.Transport{}, MaxCalls: 16, MaxCallsPerPerson: 8, CallsPerSecond: 1, Log: zerolog.Nop(),
+		Limits: Limits{Scheduler: time.Minute, Probe: time.Minute}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, leave := context.WithCancel(t.Context())
+	var waiting sync.WaitGroup
+	for range 8 { // two are sent at once, the last in six seconds
+		waiting.Go(func() { _, _ = c.Schedules(ctx, named("olga")) })
+	}
+	for len(c.Running()) != 6 {
+		time.Sleep(time.Millisecond)
+	}
+	began := time.Now()
+	if reply, err := c.PauseScheduler(t.Context(), named("olga"), true); err != nil || reply.Status != http.StatusOK || time.Since(began) > 3*time.Second {
+		t.Errorf("%d %v after %s", reply.Status, err, time.Since(began))
+	}
+	leave()
+	waiting.Wait()
+}
+
 // TestAStopIsSentAgain: other programs share the app's address at the daemon
 // and can have spent its allowance. No other call is repeated.
 func TestAStopIsSentAgain(t *testing.T) {

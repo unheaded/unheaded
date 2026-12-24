@@ -100,7 +100,10 @@ func TestOnePersonHasNotEverySlot(t *testing.T) {
 	entered, let := make(chan struct{}, 8), make(chan struct{})
 	h := s.Hold(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		entered <- struct{}{}
-		<-let
+		select {
+		case <-let:
+		case <-time.After(10 * time.Second): // a request that should have been refused
+		}
 	}))
 	ask := func(who string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, "/", nil)
