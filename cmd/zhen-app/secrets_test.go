@@ -9,6 +9,7 @@ import (
 	stdlog "log"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -138,6 +139,21 @@ func TestLogsCarryNoSecret(t *testing.T) {
 		}
 	}
 
+	// The source viewer writes its own line, when vor fails.
+	bad := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { rw.WriteHeader(http.StatusInternalServerError) }))
+	t.Cleanup(bad.Close)
+	for _, vor := range []string{bad.URL, "http://127.0.0.1:1"} {
+		socket := rundir(t) + "/app.sock"
+		env := w.env(nil)
+		env["VOR_URL"] = vor
+		serveAsTheFrontSeesIt(t, socket, mustLoad(t, env), log)
+		for _, q := range []string{"id=" + path, "path=" + path} {
+			if got, _ := send(t, client(socket), from(t, "stevie", "operator", "GET", "/api/v1/source?"+q, "")); got.StatusCode != http.StatusServiceUnavailable {
+				t.Errorf("a source without vor: %d", got.StatusCode)
+			}
+		}
+	}
+
 	// The run did what it was to do.
 	if passwords, _ := closed.seen(); !slices.Contains(passwords, wellPass) {
 		t.Error("the Well was not asked with its password")
@@ -161,7 +177,7 @@ func TestLogsCarryNoSecret(t *testing.T) {
 			t.Errorf("the log holds %s: %.400s", secret, line)
 		}
 	}
-	for _, says := range []string{"28P01", "42501", "gate is required", "a question was not answered"} { // what went wrong is said
+	for _, says := range []string{"28P01", "42501", "gate is required", "a question was not answered", "vor did not answer"} { // what went wrong is said
 		if !strings.Contains(text, says) {
 			t.Errorf("the log says nothing of %q", says)
 		}

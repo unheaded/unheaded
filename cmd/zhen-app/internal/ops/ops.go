@@ -23,6 +23,7 @@ import (
 	"unheaded/cmd/zhen-app/internal/gate"
 	"unheaded/cmd/zhen-app/internal/outbound"
 	"unheaded/pkg/httputil"
+	"unheaded/pkg/zhenrag"
 )
 
 const (
@@ -31,6 +32,9 @@ const (
 	// takes less than the other 4.
 	maxCall     = 60 << 10
 	maxFileName = 100 // runes
+	// maxReason is how much of a sentence of the daemon's the log takes: the
+	// longest it has for a runbook, as in the chat (maxRefusal).
+	maxReason = 600
 
 	startIt = "Start the daemon: `sudo systemctl start zhen-agentd`"
 )
@@ -166,7 +170,7 @@ func (o *Ops) models(r *http.Request) (keys []string, active string, reply agent
 func (o *Ops) Models(w http.ResponseWriter, r *http.Request) {
 	keys, active, reply, err := o.models(r)
 	if err == nil && reply.Status != http.StatusOK {
-		err = fmt.Errorf("HTTP %d: %s", reply.Status, reply.Reason())
+		err = fmt.Errorf("HTTP %d: %s", reply.Status, zhenrag.OneLine(reply.Reason(), maxReason))
 	}
 	if err != nil {
 		o.warn(r, err, "zhen-agentd did not list the models")

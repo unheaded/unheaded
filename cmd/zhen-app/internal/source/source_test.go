@@ -262,6 +262,47 @@ func TestAnAnswerTooLargeToReadIsSaidToBe(t *testing.T) {
 	}
 }
 
+// TestTheLogHasNotWhatTheBrowserSent: a request can hold 32 KiB of it, and a
+// page asks again. A sheet that is too large is named, for it is one of vor's,
+// and cut.
+func TestTheLogHasNotWhatTheBrowserSent(t *testing.T) {
+	long := "canary " + strings.Repeat("é", 9000)
+	name := "canary-big-" + strings.Repeat("b", 180)
+	v, _, log := newViewer(t, map[string]string{
+		"/api/search?q=" + url.QueryEscape(long):      "500",
+		"/api/search?q=" + url.QueryEscape("/p/t.md"): `[{"topic":"canary-hit","source_path":"/p/t.md"}]`,
+		"/api/topics/canary-hit":                      "500",
+		"/api/topics/" + url.PathEscape(long):         `{"name":"x`,
+		"/api/topics/" + name:                         topic(t, map[string]any{"name": name, "content": strings.Repeat("<", vorclient.MaxResponseBytes/6)}),
+	})
+	for query, reason := range map[string]string{
+		"?id=" + url.QueryEscape(long): "unexpected end of JSON input", "?path=" + url.QueryEscape(long): "HTTP 500", "?path=/p/t.md": "HTTP 500",
+	} {
+		log.Reset()
+		if code, _, _ := ask(t, v, query); code != http.StatusServiceUnavailable {
+			t.Errorf("%.30s: %d", query, code)
+		}
+		if line := log.String(); !strings.Contains(line, reason) || strings.Contains(line, "canary") || len(line) > 300 {
+			t.Errorf("%.30s: %d bytes: %.400s", query, len(line), line)
+		}
+	}
+	gone, err := New(Config{VorURL: "http://127.0.0.1:1", Timeout: time.Second, Log: zerolog.New(log)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	log.Reset()
+	for range 3 * linesLogged {
+		_, _, _ = ask(t, gone, "?id=canary")
+	}
+	if text := log.String(); strings.Count(text, "\n") != linesLogged || !strings.Contains(text, "connection refused") || strings.Contains(text, "canary") {
+		t.Errorf("vor is gone: %s", text)
+	}
+	log.Reset()
+	if code, _, _ := ask(t, v, "?id="+name); code != http.StatusBadGateway || !strings.Contains(log.String(), `"id":"`+name[:100]) || len(log.String()) > 500 {
+		t.Errorf("too large: %d, %s", code, log)
+	}
+}
+
 func TestTheTimeoutIsTheSettings(t *testing.T) {
 	back := &vor{answers: map[string]string{"/api/topics/x": `{"name":"x"}`}, wait: 300 * time.Millisecond}
 	srv := httptest.NewServer(back)
