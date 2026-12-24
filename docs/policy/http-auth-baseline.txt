@@ -16,6 +16,11 @@ cmd/steel-echo/serve.go
 cmd/syslog-relay/main.go
 cmd/upc-cartridgectl/main_linux.go
 cmd/upc-tty-bridge/main.go
+# cmd/zhen-app: one Unix socket, no port. Who is asking is zhen-ui-front's word
+# (pkg/bff, pkg/auth there), believed of that account alone by the kernel's peer
+# credentials; internal/gate closes every route it does not list as open
+# (S-ZHEN-GO contract, outcome F).
+cmd/zhen-app/main.go
 deploy/sophia-eye/sophia-gateway/main.go
 pkg/httputil/pprof.go
 pkg/tls/server.go

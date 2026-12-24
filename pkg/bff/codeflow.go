@@ -306,7 +306,7 @@ func (b *BFF) callback(w http.ResponseWriter, r *http.Request) {
 	// The session is made by the same code as a password login; its JSON
 	// answer is caught here, and the browser is sent back instead.
 	rec := &captureWriter{h: http.Header{}, code: http.StatusOK}
-	b.finishLogin(rec, r, tok, client)
+	b.finishLogin(rec, r, issuerReply{AccessToken: tok}, client)
 	if rec.code != http.StatusOK {
 		callbackRefused(w, rec.code, "Sign-in succeeded but no session could be made. Try again later.")
 		return

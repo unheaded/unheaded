@@ -1,0 +1,30 @@
+.TH ZHEN\-APP 1 "2026-12-24" "unheaded cf78cdbac" "Unheaded Kingdom"
+.SH NAME
+zhen\-app \- Serve the Zhen web UI's pages and API on a Unix socket, behind zhen\-ui\-front (ADR\-138).
+.SH SYNOPSIS
+.B zhen\-app
+[\fIOPTION\fR]...
+.SH DESCRIPTION
+Serve the Zhen web UI's pages and API on a Unix socket, behind zhen\-ui\-front (ADR\-138).
+.SH OPTIONS
+.TP
+.B \-\-socket \fISTRING\fR
+the Unix socket to serve on; without it ZHEN_UI_SOCKET names the socket (default /run/unheaded\-zhen\-ui/app.sock)
+.TP
+.B \-h, \-\-help
+display this help and exit
+.TP
+.B \-V, \-\-version
+output version information and exit
+.SH NOTES
+Every other setting is read from the environment once, at start; a bad one stops the program and names
+its key (wiki/Zhen\-AI.md). The app binds no TCP port: ZHEN_BIND_ADDR is retired, and so are
+ZHEN_PROXY_VIA_AGENTD, ZHEN_AGENTD_API_KEY and ZHEN_AGENTD_NO_AUTH. Set, each stops the program.
+The socket's directory must exist and be writable by its owner only. In a setgid directory the
+directory's group may connect, and that group's account is taken as the front.
+.SH EXAMPLES
+.EX
+zhen\-app \-\-socket /run/unheaded\-zhen\-ui/app.sock
+.EE
+.SH SEE ALSO
+.BR unheaded (1)

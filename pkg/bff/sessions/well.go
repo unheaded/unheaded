@@ -274,6 +274,14 @@ func (w *wellStore) Sweep(ctx context.Context, endedBefore time.Time, limit int)
 
 func (w *wellStore) Close() error { return w.db.Close() }
 
+// wellIOTimeout is how long the Well may take to answer one request in full.
+// The driver does not hold wellQueryTimeout to a read, so without this a Well
+// that accepts and goes silent held every login page's requests for ever, two
+// connections at a time. It is over wellQueryTimeout: a slow statement is
+// cancelled, and only a silent server costs the connection. A variable so a
+// test need not wait.
+var wellIOTimeout = wellQueryTimeout + 2*time.Second
+
 // EnvWellDevUnverified is the key that, set to "true", lets a front's session store connect
 // to a Well on another host with sslmode require, that is, without checking
 // the Well's certificate. For a development stack with no CA. It logs a
@@ -299,6 +307,7 @@ func connectWellStore(ctx context.Context, front string) (Store, error) {
 	if err := database.CheckVerifiedTLS(cfg, os.Getenv(EnvWellDevUnverified) == "true"); err != nil {
 		return nil, fmt.Errorf("sessions: the Well, as %s: %w (set AUTH_SESSION_WELL_SSLMODE=verify-full with WELL_SSLROOTCERT; %s=true admits require for a development stack)", WellRole(front), err, EnvWellDevUnverified)
 	}
+	cfg.IOTimeout = wellIOTimeout
 	db, err := database.Connect(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("sessions: the Well, as %s (AUTH_SESSION_WELL_PASSWORD, AUTH_SESSION_WELL_SSLMODE, WELL_SSLROOTCERT): %w", WellRole(front), err)
@@ -379,7 +388,9 @@ func NewWellAdmin(ctx context.Context, db *sql.DB) (Admin, error) {
 // OpenWellAdmin connects as database.AppAuthConfig (AUTH_WELL_PASSWORD,
 // WELL_HOST, ...), the login unheaded-cli apikey uses, with one connection.
 func OpenWellAdmin(ctx context.Context) (Admin, error) {
-	db, err := database.Connect(ctx, database.AppAuthConfig())
+	cfg := database.AppAuthConfig()
+	cfg.IOTimeout = wellIOTimeout
+	db, err := database.Connect(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("sessions: the Well, as app_auth (set AUTH_WELL_PASSWORD): %w", err)
 	}

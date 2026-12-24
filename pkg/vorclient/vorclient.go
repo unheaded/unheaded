@@ -43,6 +43,7 @@ import (
 
 const (
 	// Timeout bounds one call, whatever deadline the caller's context has.
+	// WithTimeout sets another.
 	Timeout = 5 * time.Second
 
 	// MaxResponseBytes bounds the body of a search or a topic. vor's longest
@@ -65,6 +66,9 @@ const (
 
 // ErrNotFound means vor has no topic of the name asked for.
 var ErrNotFound = errors.New("vor: topic not found")
+
+// ErrTooLarge means vor's reply is longer than this package reads.
+var ErrTooLarge = errors.New("the reply is too large")
 
 // Hit is one row of GET /api/search: a line of a topic that matched. Several
 // hits can share a topic, and a topic name is unique only within its category.
@@ -142,12 +146,14 @@ func (o SearchOptions) query(q string) string {
 
 // Client talks to one vor. Safe for concurrent use.
 type Client struct {
-	base string
-	http *http.Client
+	base    string
+	http    *http.Client
+	timeout time.Duration
 }
 
 // New returns a Client for the vor at baseURL, such as
-// "http://127.0.0.1:20110". A nil hc means a client of its own.
+// "http://127.0.0.1:20110". A nil hc means a client of its own, which
+// follows no redirect: vor sends none, and one could point anywhere.
 func New(baseURL string, hc *http.Client) (*Client, error) {
 	base := strings.TrimRight(baseURL, "/")
 	u, err := url.Parse(base)
@@ -158,9 +164,22 @@ func New(baseURL string, hc *http.Client) (*Client, error) {
 		return nil, fmt.Errorf("vor URL %q: want http://host:port", baseURL)
 	}
 	if hc == nil {
-		hc = &http.Client{Timeout: Timeout}
+		hc = &http.Client{
+			Timeout:       Timeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}
 	}
-	return &Client{base: base, http: hc}, nil
+	return &Client{base: base, http: hc, timeout: Timeout}, nil
+}
+
+// WithTimeout returns a copy of c whose calls are bounded by d and not by
+// Timeout. d must be over 0.
+func (c *Client) WithTimeout(d time.Duration) *Client {
+	hc := *c.http
+	if hc.Timeout != 0 {
+		hc.Timeout = d
+	}
+	return &Client{base: c.base, http: &hc, timeout: d}
 }
 
 // Search returns vor's hits for q, in vor's order. No hits is an empty
@@ -295,7 +314,7 @@ func validCategory(s string) bool {
 // "vor is down" (status 0).
 func (c *Client) get(ctx context.Context, pathAndQuery string, limit int64, v any) (int, error) {
 	endpoint, _, _ := strings.Cut(pathAndQuery, "?")
-	ctx, cancel := context.WithTimeout(ctx, Timeout)
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+pathAndQuery, nil)
 	if err != nil {
@@ -311,7 +330,7 @@ func (c *Client) get(ctx context.Context, pathAndQuery string, limit int64, v an
 		return resp.StatusCode, err
 	}
 	if int64(len(body)) > limit {
-		return resp.StatusCode, fmt.Errorf("vor %s: response exceeds %d bytes", endpoint, limit)
+		return resp.StatusCode, fmt.Errorf("vor %s: %w: over %d bytes", endpoint, ErrTooLarge, limit)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return resp.StatusCode, fmt.Errorf("vor %s: HTTP %d", endpoint, resp.StatusCode)

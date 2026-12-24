@@ -29,8 +29,8 @@ SYFT_SHA256="8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8" #
 GRYPE_VERSION="0.124.0"
 GRYPE_SHA256="eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe" # grype_<v>_linux_amd64.tar.gz
 
-COSIGN_VERSION="3.1.6"
-COSIGN_SHA256="318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6" # cosign-linux-amd64 (bare binary; cosign_checksums.txt)
+COSIGN_VERSION="3.1.7"
+COSIGN_SHA256="51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe" # cosign-linux-amd64 (bare binary; cosign_checksums.txt)
 
 
 BUF_VERSION="1.76.0"

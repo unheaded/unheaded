@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -20,14 +21,16 @@ func fake(prefix string, n int, fill string) string {
 	return prefix + strings.Repeat(fill, n)
 }
 
-func TestRedact(t *testing.T) {
+type redactCase struct {
+	name, in  string
+	gone      []string // must not survive
+	keep      []string // must survive
+	wantCount int
+}
+
+func redactCases() []redactCase {
 	pem := "-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEow" + strings.Repeat("A", 40) + "\n-----END " + "RSA PRIVATE KEY-----"
-	cases := []struct {
-		name, in  string
-		gone      []string // must not survive
-		keep      []string // must survive
-		wantCount int
-	}{
+	return []redactCase{
 		{"anthropic", "key " + fake("sk-ant-api03-", 30, "x") + " end", []string{"sk-ant-api03-xxx"}, []string{"key ", " end", "[REDACTED:anthropic_key]"}, 1},
 		{"openai", "OPENAI=" + fake("sk-proj-", 30, "Z"), []string{"ZZZZZZZZ"}, []string{"[REDACTED:openai_key]"}, 1},
 		{"aws access key", "id " + fake("AKIA", 16, "Q") + ".", []string{"AKIAQQQ"}, []string{"[REDACTED:aws_access_key]."}, 1},
@@ -35,6 +38,7 @@ func TestRedact(t *testing.T) {
 		{"pem block", "before\n" + pem + "\nafter", []string{"MIIEow", "AAAA"}, []string{"before\n[REDACTED:private_key]\nafter"}, 1},
 		{"pem unterminated", "x " + "-----BEGIN " + "PRIVATE KEY-----\nMIIE" + strings.Repeat("B", 30), []string{"MIIE", "BBBB"}, []string{"x [REDACTED:private_key]"}, 1},
 		{"github", "tok " + fake("ghp_", 36, "a"), []string{"ghp_aaaa"}, []string{"[REDACTED:github_token]"}, 1},
+		{"github fine-grained", "tok " + fake("github_pat_", 30, "b"), []string{"pat_bbbb"}, []string{"tok [REDACTED:github_token]"}, 1},
 		{"slack", fake("xoxb-", 20, "1"), []string{"xoxb-111"}, []string{"[REDACTED:slack_token]"}, 1},
 		{"jwt", "eyJ" + fake("", 12, "h") + ".eyJ" + fake("", 12, "p") + "." + fake("", 12, "s"), []string{"eyJhhh"}, []string{"[REDACTED:jwt]"}, 1},
 		{"bearer", "Authorization: Bearer " + fake("", 24, "t"), []string{"tttttttt"}, []string{"Authorization: Bearer [REDACTED:bearer]"}, 1},
@@ -47,7 +51,10 @@ func TestRedact(t *testing.T) {
 		{"url password then host", "https://bob:" + fake("", 10, "s") + "@git.example.com/x", []string{"ssssss"}, []string{"https://bob:[REDACTED:url_password]@git.example.com/x"}, 1},
 		{"at-sign without a domain untouched", "@stevie and user@localhost", nil, []string{"@stevie and user@localhost"}, 0},
 	}
-	for _, c := range cases {
+}
+
+func TestRedact(t *testing.T) {
+	for _, c := range redactCases() {
 		t.Run(c.name, func(t *testing.T) {
 			got, n := Redact(c.in)
 			for _, g := range c.gone {
@@ -64,6 +71,134 @@ func TestRedact(t *testing.T) {
 				t.Errorf("count = %d, want %d (%q)", n, c.wantCount, got)
 			}
 		})
+	}
+}
+
+// TestEveryPatternHasACase: each pattern in redact_patterns.json is met by a
+// case above that no other pattern of its name meets, so taking a line out of
+// the file turns TestRedact red.
+func TestEveryPatternHasACase(t *testing.T) {
+	raw, err := os.ReadFile("redact_patterns.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ps, err := loadPatterns(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, p := range ps {
+		held := slices.ContainsFunc(redactCases(), func(c redactCase) bool {
+			for j, other := range ps {
+				if other.name == p.name && other.re.MatchString(c.in) != (i == j) {
+					return false
+				}
+			}
+			return slices.ContainsFunc(c.keep, func(k string) bool { return strings.Contains(k, "[REDACTED:"+p.name+"]") })
+		})
+		// A closed private key block also meets the pattern for an open one.
+		if !held && !(p.name == "private_key" && i == 0) {
+			t.Errorf("pattern %d (%s) has no case of its own", i, p.name)
+		}
+	}
+}
+
+func TestRedactJSON(t *testing.T) {
+	pem := "-----BEGIN " + "PRIVATE KEY-----\nMIIE" + strings.Repeat("B", 30) + "\n-----END " + "PRIVATE KEY-----"
+	doc, err := json.Marshal([]any{
+		map[string]any{"preview": "mail a.b@example.org", "n": 3, "deep": []any{map[string]any{"x": "c@example.org"}}},
+		map[string]any{"preview": `x "` + pem + `" y`, "on d@example.org": nil},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for in, want := range map[string]string{
+		string(doc): `[{"deep":[{"x":"[REDACTED:email]"}],"n":3,"preview":"mail [REDACTED:email]"},` +
+			`{"on [REDACTED:email]":null,"preview":"x \"[REDACTED:private_key]\" y"}]`,
+		`"a@example.org"`:                  `"[REDACTED:email]"`,
+		`{"id":12345678901234567890}`:      `{"id":12345678901234567890}`, // not through a float
+		`["a@exam\u0000ple.org"]`:          `["[REDACTED:email]"]`,        // a NUL hides nothing, and jsonb takes none
+		` [1.50, true, null, ""] `:         `[1.50,true,null,""]`,
+		"not json":                         "[]",
+		"":                                 "[]",
+		`["a@example.org"`:                 "[]",
+		`[] "a@example.org"`:               "[]", // two documents are none
+		`{"a":"b"} trailing a@example.org`: "[]",
+	} {
+		if got := RedactJSON(in); got != want {
+			t.Errorf("RedactJSON(%q)\n got %s\nwant %s", in, got, want)
+		}
+	}
+}
+
+// TestRedactJSON_AKeyNamesASecret: the text {"password":"..."} is caught by
+// Redact, so the document is too, whatever the value looks like.
+func TestRedactJSON_AKeyNamesASecret(t *testing.T) {
+	const gone = `"[REDACTED:assignment]"`
+	for in, want := range map[string]string{
+		`{"password":"hunter2222"}`:                         `{"password":` + gone + `}`,
+		`{"DB_Password":"a b, c"}`:                          `{"DB_Password":` + gone + `}`, // whole, not its first word
+		`{"client_secret":"abc","api-key":12345678}`:        `{"api-key":` + gone + `,"client_secret":` + gone + `}`,
+		`{"aws_secret_access_key":"x"}`:                     `{"aws_secret_access_key":` + gone + `}`,
+		`{"secret":["one",{"name":"two"}],"n":"three"}`:     `{"n":"three","secret":[` + gone + `,{"name":` + gone + `}]}`,
+		`{"password":"","secret":null,"passwd":true}`:       `{"passwd":true,"password":"","secret":null}`,
+		`{"password_hint":"the dog","passwords":"a"}`:       `{"password_hint":"the dog","passwords":` + gone + `}`,
+		`{"password":"[REDACTED:anthropic_key]"}`:           `{"password":"[REDACTED:anthropic_key]"}`,
+		`{"preview":"x","source":"wiki/Secrets.md","id":1}`: `{"id":1,"preview":"x","source":"wiki/Secrets.md"}`,
+		`{"password":"[REDACTED:x] hunter2222"}`:            `{"password":` + gone + `}`,
+		`{"on a@example.org":"kept"}`:                       `{"on [REDACTED:email]":"kept"}`,
+	} {
+		got := RedactJSON(in)
+		if got != want {
+			t.Errorf("RedactJSON(%s)\n got %s\nwant %s", in, got, want)
+		}
+		if again := RedactJSON(got); again != got {
+			t.Errorf("a second pass changed %s to %s", got, again)
+		}
+	}
+}
+
+// TestRedactJSON_WhichKeysNameASecret, by the word a key ends in and not by its
+// letters: a count of tokens is no token.
+func TestRedactJSON_WhichKeysNameASecret(t *testing.T) {
+	for _, k := range []string{
+		"token", "Token", "id_token", "idToken", "IDToken", "session_token", "sessionToken", "bot-token", "csrf_token", "x-auth-token", "authtoken", "accesstoken",
+		"aws_session_token", "access_token", "refreshToken",
+		"authorization", "Authorization", "proxy-authorization", "HTTP_AUTHORIZATION", "cookie", "Cookie", "Set-Cookie", "cookies", "session_cookie",
+		"secret_key", "secretKey", "SECRET_KEY", "secret-key", "SecretKey", "secretkey", "FLASK_SECRET_KEY", "access_key", "accessKey", "signing_key", "encryption_key",
+		"secret", "secrets", "passwords", "passcode", "credential", "credentials", "jwt", "dsn", "connection_string", "connectionString",
+		"password", "db_passwd", "pwd", "passphrase", "api_key", "apiKey", "apikey", "private_key", "client_secret", " token ", "auth.token",
+	} {
+		in, err := json.Marshal(map[string]string{k: "abc"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := RedactJSON(string(in)); !strings.Contains(got, "[REDACTED:assignment]") || strings.Contains(got, "abc") {
+			t.Errorf("%s passes: %s", in, got)
+		}
+	}
+	for _, k := range []string{
+		"tokens", "tokens_used", "tokens_input", "tokens_output", "token_count", "tokenCount", "max_tokens", "maxTokens", "total_tokens", "token_limit", "token_type", "tokenizer",
+		"authorization_url", "authorized", "author", "auth", "cookie_policy", "cookie_name", "cookieless",
+		"key", "keys", "key_id", "access_key_id", "public_key", "primary_key", "keyboard", "monkey", "secretary", "secret_key_rotated", "password_hint",
+		"pass", "passed", "bypass", "first_pass", "compass", "id", "source", "type", "preview", "distance", "",
+	} {
+		in, err := json.Marshal(map[string]any{k: 17, k + " ": "abc"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := RedactJSON(string(in)); strings.Contains(got, "REDACTED") {
+			t.Errorf("%s is harmless: %s", in, got)
+		}
+	}
+}
+
+// TestRedactJSON_KeysThatBecomeEqualKeepTheirValues, the same way every time.
+func TestRedactJSON_KeysThatBecomeEqualKeepTheirValues(t *testing.T) {
+	const want = `{"[REDACTED:email]":"b","[REDACTED:email] (2)":"a","[REDACTED:email] (3)":"c","[REDACTED:email] (4)":"d"}`
+	for range 200 {
+		if got := RedactJSON(`{"c@example.org":"d","b@example.org":"c","a@example.org":"b","[REDACTED:email] (2)":"a"}`); got != want {
+			t.Fatalf("got  %s\nwant %s", got, want)
+		}
 	}
 }
 

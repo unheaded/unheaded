@@ -1,0 +1,39 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (c) 2026 Stevie Bellis. */
+
+/* The classes internal/highlight writes, for code in Zhen's answers and in
+   the source viewer. The colours are the pages' dark palette, lifted for
+   contrast on the code background. A class here and one in classNames go
+   together; a test holds them to it. */
+
+/* comments, a preprocessor's line */
+.msg.zhen pre code .hl-c, .md-body pre code .hl-c { color: #777777; font-style: italic; }
+.msg.zhen pre code .hl-cp, .md-body pre code .hl-cp { color: #8a6aaa; }
+
+/* words: keyword, type, constant, operator */
+.msg.zhen pre code .hl-k, .md-body pre code .hl-k { color: #ff7a2e; }
+.msg.zhen pre code .hl-kt, .md-body pre code .hl-kt { color: #d9a066; }
+.msg.zhen pre code .hl-kc, .md-body pre code .hl-kc { color: #b394d6; }
+.msg.zhen pre code .hl-ow, .md-body pre code .hl-ow { color: #ff7a2e; }
+
+/* names: builtin, function, class, decorator, a mapping's key, a setting, variable */
+.msg.zhen pre code .hl-nb, .md-body pre code .hl-nb { color: #8fb0d0; }
+.msg.zhen pre code .hl-nf, .md-body pre code .hl-nf { color: #8fb0d0; }
+.msg.zhen pre code .hl-nc, .md-body pre code .hl-nc { color: #8fb0d0; font-weight: bold; }
+.msg.zhen pre code .hl-nd, .md-body pre code .hl-nd { color: #b394d6; }
+.msg.zhen pre code .hl-nt, .md-body pre code .hl-nt { color: #ff7a2e; }
+.msg.zhen pre code .hl-na, .md-body pre code .hl-na { color: #d9a066; }
+.msg.zhen pre code .hl-nv, .md-body pre code .hl-nv { color: #c9a0c9; }
+
+/* strings, the escapes and variables in them, numbers */
+.msg.zhen pre code .hl-s, .md-body pre code .hl-s { color: #8fbf7f; }
+.msg.zhen pre code .hl-se, .md-body pre code .hl-se { color: #d9a066; }
+.msg.zhen pre code .hl-si, .md-body pre code .hl-si { color: #d9a066; }
+.msg.zhen pre code .hl-m, .md-body pre code .hl-m { color: #b394d6; }
+
+/* a diff's lines, a terminal's prompt */
+.msg.zhen pre code .hl-gi, .md-body pre code .hl-gi { color: #8fbf7f; }
+.msg.zhen pre code .hl-gd, .md-body pre code .hl-gd { color: #e07a7a; }
+.msg.zhen pre code .hl-gh, .md-body pre code .hl-gh { color: #c9c9c9; font-weight: bold; }
+.msg.zhen pre code .hl-gu, .md-body pre code .hl-gu { color: #8fb0d0; }
+.msg.zhen pre code .hl-gp, .md-body pre code .hl-gp { color: #777777; }

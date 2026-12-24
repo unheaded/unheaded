@@ -8,7 +8,7 @@ switch: unheaded-zhen.target
 units:
   - {unit: zhen-agentd.service,            memory_max: 512M, tasks_max: 512}
   - {unit: unheaded-zhen-ui-front.service, memory_max: 128M}
-  - {unit: unheaded-zhen-app.service,      memory_max: 3G,   tasks_max: 256}
+  - {unit: unheaded-zhen-app.service,      memory_max: 512M, tasks_max: 256}
   - {unit: unheaded-llama.service,         memory_max: 6G,   tasks_max: 256}
 ports: [8081, 20103, 20111, 20112]
 # Timers in the switch: they fire only while the module is on.

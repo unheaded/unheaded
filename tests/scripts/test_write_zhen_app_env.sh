@@ -62,6 +62,10 @@ want="$(grep -oE '^[A-Z_]+=' deploy/systemd/zhen-app.env.example | sort)"
 got="$(grep -oE '^[A-Z_]+=' "$tmp/zhen-app.env" | sort)"
 [ "$want" = "$got" ] || fail "keys differ from deploy/systemd/zhen-app.env.example"
 
+# The last line names each of them, apart from the next (two ran together once).
+said="$(sed -n 's/^keys: //p' "$tmp/stdout" | tr ' ' '\n' | sed 's/$/=/' | sort)"
+[ "$said" = "$got" ] || fail "the keys it names are not the keys it wrote"
+
 # ── an IPv6 Well, and a quoted password ──────────────────────────────────
 printf 'APP_ZHEN_PASSWORD="%s"\n' "$secret" >"$tmp/compose.env"
 run --db-host '[fd00:dead:beef::1]:5433' >"$tmp/stdout" 2>"$tmp/stderr" || fail "IPv6 --db-host refused: $(cat "$tmp/stderr")"

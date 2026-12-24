@@ -172,6 +172,9 @@ type issuerReply struct {
 	// KeyNames: the user's enrolled keys, which /login says after a right
 	// password to a user who needs a key; nil from an issuer that does not.
 	KeyNames []string `json:"key_names"`
+	// BelowFloor: the password just taken is shorter than the issuer asks
+	// for now. The login stands; the page may say so.
+	BelowFloor bool `json:"password_below_floor"`
 }
 
 // Bounds on the key names a front passes on: the issuer's own (a user has
@@ -319,7 +322,7 @@ func (b *BFF) loginMFA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b.failures.success(p.client, p.user)
-	b.finishLogin(w, r, reply.AccessToken, p.client)
+	b.finishLogin(w, r, reply, p.client)
 }
 
 // keysBegin is POST <base>/auth/keys/begin {password[, code]}: the first

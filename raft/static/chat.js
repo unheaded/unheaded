@@ -587,6 +587,16 @@ function addHistory(q) {
 }
 
 // --- Download file ---
+// savedName is the name the server gave the file. The one that was asked for is
+// the model's, and the server cleans it.
+function savedName(sent) {
+    const coded = /filename\*=utf-8''([^;]+)/i.exec(sent || '');
+    if (coded) return decodeURIComponent(coded[1]);
+    const plain = /filename=(?:"((?:[^"\\]|\\.)*)"|([^;]+))/i.exec(sent || '');
+    if (!plain) return 'output.txt';
+    return plain[1] === undefined ? plain[2] : plain[1].replace(/\\(.)/g, '$1');
+}
+
 async function downloadFile(filename, content) {
     try {
         const r = await fetch(API + '/api/v1/generate-file', {
@@ -599,7 +609,7 @@ async function downloadFile(filename, content) {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = filename;
+        a.download = savedName(r.headers.get('Content-Disposition'));
         a.click();
         URL.revokeObjectURL(url);
     } catch(e) {

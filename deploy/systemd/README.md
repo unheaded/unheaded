@@ -24,8 +24,8 @@ manually with `sudo docker compose up grafana -d` when you want dashboards.
 | `unheaded-kanban.service`       | 20001         |                                    |
 | `unheaded-daemon.service`       | 17000, 17001  | Control plane / drift detection    |
 | `unheaded-akira.service`        | 19100         | Health monitor                     |
-| `unheaded-zhen-ui-front.service` | 20103, 20112 (loopback, /metrics) | TLS front of the Zhen web UI (ADR-138): hybrid-only TLS 1.3 to the app's Unix socket; see [zhen-ui-front](#zhen-ui-front) |
-| `unheaded-zhen-app.service` | none (Unix socket `/run/unheaded-zhen-ui/app.sock`) | The Zhen web UI's app (`raft/zhen_app.py`) as `unheaded-zhen-app` (uid 16764); reached only through the front above. Shipped disabled; see [zhen-ui-front](#zhen-ui-front) |
+| `unheaded-zhen-ui-front.service` | 20103, 20112 (loopback: its /metrics and the app's) | TLS front of the Zhen web UI (ADR-138): hybrid-only TLS 1.3 to the app's Unix socket; see [zhen-ui-front](#zhen-ui-front) |
+| `unheaded-zhen-app.service` | none (Unix socket `/run/unheaded-zhen-ui/app.sock`) | The Zhen web UI's app (`cmd/zhen-app`) as `unheaded-zhen-app` (uid 16764); reached only through the front above. Shipped disabled; see [zhen-ui-front](#zhen-ui-front) |
 | `unheaded-llama.service` | 8081 (loopback) | llama-server for Zhen as `unheaded-llama` (uid 16792, groups `render` and `video`): the GPU and one loopback port, nothing else. Shipped disabled |
 | `unheaded-wiki-server.service` | 20002 (loopback; a drop-in adds addresses) | The wiki over TLS, behind the dashboard's login (pkg/bff) when `/etc/unheaded/wiki-server.env` names `AUTH_ISSUER_URL`; vor search when vor runs on the host; see [wiki-server](#wiki-server) |
 | `unheaded-auth.service`         | 19020         | Built-in OIDC issuer (ADR-103, `wiki/Service-Auth.md`); needs its key, a users file and TLS (`UNHEADED_TLS_*` in `/etc/unheaded/auth.env`), see the unit's header |
@@ -291,13 +291,14 @@ By hand: `scripts/vor-export-source.sh /var/zhen/vor-source/unheaded develop`.
 UI from a browser: TLS 1.3 with hybrid ML-KEM key exchange only
 (`X25519MLKEM768`), no plaintext mode and no profile switch. It proxies to
 the app's Unix socket, `/run/unheaded-zhen-ui/app.sock`. The app
-(`raft/zhen_app.py`) binds that socket and no TCP port. It has its own unit
-and account: `unheaded-zhen-app.service`, as `unheaded-zhen-app` (uid 16764),
-with the model beside it in `unheaded-llama.service` as `unheaded-llama`
-(uid 16792, groups `render` and `video`). Both ship disabled and are not
-started by an install; the install steps are in each unit's header.
-`raft/start-zhen.sh` still starts the app by hand as the person who runs it,
-and leaves alone whatever a unit already runs.
+(`cmd/zhen-app`, one static binary) binds that socket and no TCP port. It has
+its own unit and account: `unheaded-zhen-app.service`, as `unheaded-zhen-app`
+(uid 16764), with the model beside it in `unheaded-llama.service` as
+`unheaded-llama` (uid 16792, groups `render` and `video`). Both ship disabled
+and are not started by an install; the install steps are in each unit's header.
+By hand, as the person who runs it, `scripts/zhen-dev.sh` starts the app and
+the front, and `raft/start-zhen.sh` the Python app this one replaces. Each
+leaves alone whatever a unit already runs.
 
 The socket directory is the one step the units cannot do. One tmpfiles.d
 line, kept in the repo, as root:
@@ -307,16 +308,23 @@ sudo install -m 0644 deploy/tmpfiles.d/unheaded-zhen-ui.conf /etc/tmpfiles.d/
 sudo systemd-tmpfiles --create /etc/tmpfiles.d/unheaded-zhen-ui.conf
 ```
 
+The `.deb` packages do it themselves: `unheaded-zhen-app` ships the line under
+`/usr/lib/tmpfiles.d/`, and the directory is made when the second of the two
+packages is installed, for it takes both accounts.
+
 The app's environment file, `/etc/unheaded/zhen-app.env` (0640
 `root:unheaded-zhen-app`), holds the Well's password for `app_zhen`. Root
 writes it unseen with `scripts/write-zhen-app-env.sh --db-host HOST:PORT`;
-`deploy/systemd/zhen-app.env.example` lists its keys.
+`deploy/systemd/zhen-app.env.example` lists its keys, and
+`wiki/Zhen-AI.md`, "The web app", what each does. The Python app reads the same
+file, so going back to it is its unit file and nothing else.
 
 The front's own environment file, `/etc/unheaded/zhen-ui-front.env` (0600
 root), is optional. With an issuer in it the front logs people in itself and
 can keep sessions in the Well (ADR-114 N5): root writes it unseen with
 `scripts/write-front-session-env.sh zhen-ui-front --well HOST:PORT --issuer
-URL`, `--off` takes the login out again, the file each run replaces is kept
+URL`, `--off` takes the login out again (the app has none of its own, so
+behind such a front it answers 401), the file each run replaces is kept
 in `/var/backups/unheaded-env` (0700), and
 `deploy/systemd/zhen-ui-front.env.example` lists its keys and what must be in
 place first. `wiki/Service-Auth.md`, "The Zhen web UI's front".
@@ -326,8 +334,8 @@ the front's own, with the setgid bit, so the socket is born in that group
 and the app gives it 0660. Mode 2750: no other account reaches the
 directory. The front is the group's only member and neither account joins
 the other's group. Without the setgid bit the socket is 0600 and only the
-app's account opens it, which is the dev layout of `raft/start-zhen.sh`
-(app and front as one account, directory under `$XDG_RUNTIME_DIR`). The
+app's account opens it, which is the dev layout of `scripts/zhen-dev.sh`
+and `raft/start-zhen.sh` (app and front as one account, directory under `$XDG_RUNTIME_DIR`). The
 front refuses a socket with any bit for others; the app refuses a directory
 its group or others can write.
 
@@ -346,7 +354,10 @@ front refuses a non-loopback address for them. `/ready` is 200 while the app
 answers on its socket: `zhen-mcp`'s `service_health`, the dashboard's
 `zhenai` row and the runbooks probe it. Akira's `zhenai` target goes through
 the front instead (`https://localhost:20103/health`, the app's own answer,
-checked against the deployment CA). No Prometheus job scrapes 20112: the
+checked against the deployment CA). `/app/ready` and `/app/metrics` there are
+the app's own, asked for over its socket with a 2 s limit: `/app/ready` names
+what the app is without. The TLS listener answers 404 to `/ready` and
+`/metrics`, and the app does too for a request that carries a browser's address. No Prometheus job scrapes 20112: the
 scrapers reach hosts over the overlay, and this listener is loopback only.
 
 A client must offer the hybrid group: a current browser, a Go client, curl

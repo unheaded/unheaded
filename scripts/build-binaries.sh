@@ -49,6 +49,7 @@ unheaded-auth       ./cmd/unheaded-auth
 well-retention      ./cmd/well-retention
 syslog-relay        ./cmd/syslog-relay
 zhen-ui-front       ./cmd/zhen-ui-front
+zhen-app            ./cmd/zhen-app
 wiki-server         ./cmd/wiki-server
 tyrin               ./cmd/tyrin
 osv-poller          ./cmd/osv-poller

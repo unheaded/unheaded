@@ -103,13 +103,15 @@ func (p *parser) inlines(s string) []*Node {
 		return nil
 	}
 	ip := &iparser{p: p, s: s}
-	ip.run()
+	if s != "" && (p.long(s) || p.over() || !ip.run()) {
+		return []*Node{{Kind: Text, Literal: s}}
+	}
 	ip.processEmphasis(nil)
 	var out []*Node
 	for it := ip.list.head; it != nil; it = it.next {
 		out = append(out, it.n)
 	}
-	return mergeText(out)
+	return p.merge(out)
 }
 
 type iparser struct {
@@ -122,6 +124,9 @@ type iparser struct {
 	brackets *delim // the bracket stack alone (top), so ']' finds its opener at once
 	// openLinks counts the active link openers on the stack.
 	openLinks int
+	// marks and opened count the emphasis runs and the brackets read, for
+	// Limits.Marks.
+	marks, opened int
 }
 
 func (ip *iparser) flush() {
@@ -131,9 +136,13 @@ func (ip *iparser) flush() {
 	}
 }
 
-func (ip *iparser) run() {
+// run reads the marks. It reports false when a limit stopped it.
+func (ip *iparser) run() bool {
 	s := ip.s
-	for ip.pos < len(s) {
+	for step := 1; ip.pos < len(s); step++ {
+		if step%32 == 0 && ip.p.over() {
+			return false
+		}
 		c := s[ip.pos]
 		switch c {
 		case '\\':
@@ -181,6 +190,11 @@ func (ip *iparser) run() {
 		case '*', '_', '~':
 			ip.delimRun(c)
 		case '[':
+			if !ip.mayOpen() {
+				ip.text.WriteByte('[')
+				ip.pos++
+				continue
+			}
 			ip.flush()
 			it := ip.list.push(&Node{Kind: Text, Literal: "["})
 			ip.delims = &delim{it: it, ch: '[', active: true, prev: ip.delims, prevBracket: ip.brackets}
@@ -188,7 +202,7 @@ func (ip *iparser) run() {
 			ip.openLinks++
 			ip.pos++
 		case '!':
-			if ip.pos+1 < len(s) && s[ip.pos+1] == '[' {
+			if ip.pos+1 < len(s) && s[ip.pos+1] == '[' && ip.mayOpen() {
 				ip.flush()
 				it := ip.list.push(&Node{Kind: Text, Literal: "!["})
 				ip.delims = &delim{it: it, ch: '[', image: true, active: true, prev: ip.delims, prevBracket: ip.brackets}
@@ -221,6 +235,16 @@ func (ip *iparser) run() {
 		}
 	}
 	ip.flush()
+	return true
+}
+
+// mayOpen counts one more bracket, and reports whether it is to be read.
+func (ip *iparser) mayOpen() bool {
+	if ip.p.limited && ip.opened >= ip.p.lim.Marks {
+		return false
+	}
+	ip.opened++
+	return true
 }
 
 func (ip *iparser) skipSpaces() {
@@ -242,9 +266,10 @@ func (ip *iparser) bareURL() bool {
 	if ip.inLinkText() {
 		return false
 	}
-	m := reWWW.FindString(ip.s[ip.pos:])
-	if m == "" {
-		return false
+	in := ip.p.window(ip.s, ip.pos)
+	m := reWWW.FindString(in)
+	if m == "" || len(m) == len(in) && ip.pos+len(in) < len(ip.s) {
+		return false // none, or one that goes on past the window
 	}
 	// Trailing punctuation is not part of the link, nor an unbalanced ')'.
 	for len(m) > 0 {
@@ -347,7 +372,7 @@ func (ip *iparser) codeSpan() {
 }
 
 func (ip *iparser) angle() {
-	rest := ip.s[ip.pos:]
+	rest := ip.p.window(ip.s, ip.pos)
 	if m := reAutoURI.FindStringSubmatch(rest); m != nil {
 		ip.flush()
 		ip.list.push(&Node{Kind: Link, Dest: m[1], AutoLink: true, Children: []*Node{{Kind: Text, Literal: m[1]}}})
@@ -362,7 +387,7 @@ func (ip *iparser) angle() {
 	}
 	if m := reRawTag.FindString(rest); m != "" {
 		ip.flush()
-		ip.list.push(&Node{Kind: RawHTML})
+		ip.list.push(&Node{Kind: RawHTML, Literal: m})
 		ip.pos += len(m)
 		return
 	}
@@ -391,7 +416,7 @@ func (ip *iparser) delimRun(c byte) {
 		canOpen = leftFlank && (!rightFlank || isPunct(before))
 		canClose = rightFlank && (!leftFlank || isPunct(after))
 	}
-	if c == '~' && n > 2 {
+	if ip.marks++; c == '~' && n > 2 || ip.p.limited && ip.marks > ip.p.lim.Marks {
 		ip.text.WriteString(s[start:ip.pos])
 		return
 	}
@@ -429,7 +454,7 @@ func (ip *iparser) closeBracket() {
 		if label == "" {
 			label = ip.textBetween(opener.it)
 		}
-		if r, found := ip.p.refs[normLabel(label)]; found {
+		if r, found := ip.p.refs[normLabel(label)]; found && ip.p.expand(r) {
 			dest, title, ok = r.dest, r.title, true
 		} else {
 			ip.pos = save
@@ -453,7 +478,7 @@ func (ip *iparser) closeBracket() {
 		ip.list.remove(it)
 		it = next
 	}
-	node.Children = mergeText(node.Children)
+	node.Children = ip.p.merge(node.Children)
 	opener.it.n = node
 	ip.removeDelim(opener)
 	if kind == Link {
@@ -497,8 +522,8 @@ func literalOf(n *Node) string {
 
 // linkTail reads "(dest "title")" at the position after ']'.
 func (ip *iparser) linkTail() (dest, title string, ok bool) {
-	s := ip.s
 	i := ip.pos
+	s := ip.s[:i+len(ip.p.window(ip.s, i))]
 	if i >= len(s) || s[i] != '(' {
 		return "", "", false
 	}
@@ -656,7 +681,7 @@ func (ip *iparser) processEmphasis(bottom *delim) {
 				ip.list.remove(it)
 				it = next
 			}
-			wrap.Children = mergeText(wrap.Children)
+			wrap.Children = ip.p.merge(wrap.Children)
 			opener.count -= use
 			closer.count -= use
 			opener.it.n.Literal = opener.it.n.Literal[:opener.count]
@@ -688,6 +713,13 @@ func (ip *iparser) processEmphasis(bottom *delim) {
 	}
 	keep = bottom
 	ip.delims = keep
+}
+
+// merge is mergeText, with what is left counted.
+func (p *parser) merge(ns []*Node) []*Node {
+	out := mergeText(ns)
+	p.nodes += len(out)
+	return out
 }
 
 // mergeText joins adjacent text nodes (each run once, so long runs stay

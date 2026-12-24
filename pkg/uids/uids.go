@@ -189,7 +189,7 @@ const (
 	Kenoma     = 16761
 	Pleroma    = 16762
 	Yaldabaoth = 16763 // chaos-controller (host account unheaded-chaos)
-	// ZhenApp is the Zhen web UI's Flask app (raft/zhen_app.py): host unit
+	// ZhenApp is the Zhen web UI's app (cmd/zhen-app): host unit
 	// unheaded-zhen-app.service only (account unheaded-zhen-app; S-ZHEN-FRONT,
 	// D-05). It is a Kingdom service, but that tier (16720-16759) is full:
 	// S-WIKI-VOR took its last number, 16758, for unheaded-vor-refresh on the

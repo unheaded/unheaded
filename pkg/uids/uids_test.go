@@ -156,7 +156,7 @@ var hostOnly = map[string]string{
 	"syslog-relay": "unheaded-syslog-relay",
 	// The retrieval corpus server: deploy/systemd/unheaded-vor.service (DP-712).
 	"vor": "unheaded-vor",
-	// The Zhen web UI's Flask app: deploy/systemd/unheaded-zhen-app.service
+	// The Zhen web UI's app: deploy/systemd/unheaded-zhen-app.service
 	// (S-ZHEN-FRONT, D-05).
 	"zhen-app": "unheaded-zhen-app",
 	// llama-server for Zhen, on the GPU: deploy/systemd/unheaded-llama.service

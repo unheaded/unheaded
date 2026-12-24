@@ -507,3 +507,73 @@ func TestValidCategory(t *testing.T) {
 		}
 	}
 }
+
+// WithTimeout goes both ways past the default, and leaves the client it was
+// made from alone.
+func TestWithTimeout(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(100 * time.Millisecond)
+		_, _ = w.Write([]byte(`{"name":"bash"}`))
+	}))
+	defer srv.Close()
+	c, err := New(srv.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.WithTimeout(time.Millisecond).Topic(t.Context(), "bash"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("1 ms: %v", err)
+	}
+	if _, err := c.Topic(t.Context(), "bash"); err != nil {
+		t.Errorf("the client itself: %v", err)
+	}
+	long := c.WithTimeout(time.Minute)
+	if long.timeout != time.Minute || long.http.Timeout != time.Minute || c.timeout != Timeout || c.http.Timeout != Timeout {
+		t.Errorf("timeouts %s and %s, the first client %s and %s", long.timeout, long.http.Timeout, c.timeout, c.http.Timeout)
+	}
+}
+
+// TestAReplyIsReadToItsCapAndNoFurther: one that never ends, and one that is
+// good JSON up to the cap.
+func TestAReplyIsReadToItsCapAndNoFurther(t *testing.T) {
+	t.Parallel()
+	sent := make(chan int, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"name":"x"}`))
+		n, blanks := 0, []byte(strings.Repeat(" ", 1<<20))
+		for err := error(nil); err == nil && n < 64<<20; n += len(blanks) {
+			_, err = w.Write(blanks)
+		}
+		sent <- n
+	}))
+	defer srv.Close()
+	c, err := New(srv.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.WithTimeout(time.Minute).Topic(t.Context(), "x"); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("error %v, want ErrTooLarge", err)
+	}
+	if n := <-sent; n >= 64<<20 {
+		t.Errorf("all %d bytes were read", n)
+	}
+}
+
+func TestARedirectIsNotFollowed(t *testing.T) {
+	t.Parallel()
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("the other server was asked")
+		_, _ = w.Write([]byte(`{"name":"x"}`))
+	}))
+	defer other.Close()
+	srv := httptest.NewServer(http.RedirectHandler(other.URL, http.StatusFound))
+	defer srv.Close()
+	c, err := New(srv.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []*Client{c, c.WithTimeout(time.Second)} {
+		if topic, err := c.Topic(t.Context(), "x"); err == nil || topic != nil {
+			t.Errorf("got %+v, %v", topic, err)
+		}
+	}
+}

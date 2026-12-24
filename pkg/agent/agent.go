@@ -72,6 +72,11 @@ type Config struct {
 	// retrieved and nothing else: the goal the model sees, the references
 	// the gate sees and every later retrieval are unchanged.
 	RetrieveQuery string
+	// Tainted says that the goal holds text the person did not write in this
+	// question: rows of a database, a file, earlier turns. The run then starts
+	// as one that has read tool output, so its first change is held too. False
+	// loosens nothing: the first observation still taints the run.
+	Tainted bool
 }
 
 func (c *Config) defaulted() Config {
@@ -242,10 +247,11 @@ func (a *Agent) Stream(ctx context.Context, goal string, cb TurnCallback) (*Resu
 	}
 
 	res := &Result{}
-	// tainted turns true with the first observation fed back: from then on
-	// the model has read text the justification chain knows nothing about, so
-	// the gate holds what it asks to change (H3).
-	tainted := false
+	// tainted turns true with the first observation fed back, or is from the
+	// start for a goal that holds other people's text: from then on the model
+	// has read text the justification chain knows nothing about, so the gate
+	// holds what it asks to change (H3).
+	tainted := a.cfg.Tainted
 	for turn := 0; turn < a.cfg.MaxTurns; turn++ {
 		// 3. LLM call.
 		raw, err := a.llm.Complete(ctx, messages, a.cfg.MaxTokens, a.cfg.Temperature, a.cfg.Seed)

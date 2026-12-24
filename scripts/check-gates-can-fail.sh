@@ -1461,6 +1461,17 @@ provoke_well_zhen_conversations() {
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_well_zhen_app() {
+    # Contract (S-ZHEN-GO gate G8): what a person typed reaches
+    # zhen_conversations only through pkg/zhencapture. Drop the redaction of
+    # a turn's text from the web app.
+    local f="cmd/zhen-app/internal/well/well.go"
+    backup "${f}"
+    sed -i '/^\tt.Content, _ = zhencapture.Redact(t.Content)$/d' "${REPO_ROOT}/${f}"
+    ! grep -q 'Redact(t.Content)' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_well_zhen_database() {
     # Contract (S-ZHEN-SWITCH Step 196, ADR-149): 053 drops Zhen's tables
     # from unheaded_app only after their rows were copied. Turn the
@@ -1658,6 +1669,7 @@ well/test-logstore-budget|provoke_well_logstore_budget|slow|logstore-measure.sh 
 well/test-slo-definitions|provoke_well_slo_definitions|slow|the objective-in-(0,1) CHECK turned into CHECK (true) in 040 (needs docker)
 well/test-deploy-journal|provoke_well_deploy_journal|slow|chaos_journal's UPDATE/DELETE trigger removed from 039 (needs docker)
 well/test-zhen-conversations|provoke_well_zhen_conversations|slow|the web-or-cli CHECK on zhen_conversations.client turned into CHECK (true) in 052 (needs docker)
+well/test-zhen-app|provoke_well_zhen_app|slow|cmd/zhen-app no longer redacting a turn's text before the insert (needs docker, go and openssl)
 well/test-zhen-database|provoke_well_zhen_database|slow|053's refusal to drop zhen tables whose rows were not copied turned into IF false (needs docker)
 check-ebpf-insns|provoke_ebpf_insns|slow|shield-ebpf's verified-instruction baseline cut by 20 %, so today's counts read as 25 % growth (needs sudo on the baseline's kernel; in CI on any other, the recorded numbers)
 check-spdx|provoke_spdx|fast|a tracked .rs file with no SPDX header

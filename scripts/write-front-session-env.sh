@@ -32,8 +32,9 @@
 #   --off            take the session keys out again: every AUTH_SESSION_* line,
 #                    the limits a person added included (a front does not start
 #                    on a limit without a store). For zhen-ui-front the issuer,
-#                    its CA and the Well's address too: the app logs people in
-#                    again and the front uses none of them. Tyrin keeps WELL_*:
+#                    its CA and the Well's address too: the front uses none
+#                    of them and logs nobody in (the Python app then does it
+#                    itself; cmd/zhen-app answers 401). Tyrin keeps WELL_*:
 #                    its verdicts are read through them
 #   --backup-dir DIR where the file it replaces is kept; default
 #                    /var/backups/unheaded-env. Made 0700 if it is not there;

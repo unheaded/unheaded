@@ -167,12 +167,15 @@ for svc in "${DEB_SERVICES[@]}"; do
     read -r DATA_SRC DATA_NAME <<<"$(deb_data_files "$svc")"
     [[ -z "$DATA_SRC" ]] || install -D -m 0644 "$PROJECT_ROOT/$DATA_SRC" "$P/opt/unheaded/share/$DATA_NAME"
 
+    read -r TMPFILES_NAME TMPFILES_SHIP <<<"$(deb_tmpfiles "$svc")"
+    [[ -z "$TMPFILES_SHIP" ]] || install -D -m 0644 "$PROJECT_ROOT/deploy/tmpfiles.d/$TMPFILES_NAME" "$P/usr/lib/tmpfiles.d/$TMPFILES_NAME"
+
     # The repo's units (own account, sandbox) under their repo names, binary
     # path moved to where the package puts it.
     EXTRA=()
     read -r -a EXTRA <<<"$(deb_extra_units "$svc")"
     for u in "$UNIT" "${EXTRA[@]}"; do
-        sed 's|/usr/local/bin/|/opt/unheaded/bin/|g; s|/usr/local/share/unheaded/|/opt/unheaded/share/|g' "$PROJECT_ROOT/deploy/systemd/$u" >"$P/etc/systemd/system/$u"
+        deb_unit_paths <"$PROJECT_ROOT/deploy/systemd/$u" >"$P/etc/systemd/system/$u"
     done
 
     # The service's own nologin account (one line of deploy/sysusers.d/unheaded.conf).
@@ -186,7 +189,8 @@ for svc in "${DEB_SERVICES[@]}"; do
     [[ -s "$P/usr/lib/sysusers.d/${PKG_NAME}.conf" ]] || { echo "  FAIL: $svc: User=$SVC_USER not in deploy/sysusers.d/unheaded.conf" >&2; exit 1; }
 
     EXTRA_FIELDS=""
-    [[ "$svc" != akira ]] || EXTRA_FIELDS="Recommends: unheaded-configs"
+    RECOMMENDS="$(deb_recommends "$svc")"
+    [[ -z "$RECOMMENDS" ]] || EXTRA_FIELDS="Recommends: $RECOMMENDS"
     FORMER_PKG="$(deb_former_pkgs "$svc")"
     if [[ -n "$FORMER_PKG" ]]; then
         EXTRA_FIELDS="${EXTRA_FIELDS:+$EXTRA_FIELDS
@@ -206,6 +210,7 @@ Replaces: $FORMER_PKG"
     ARGS=(--pkg "$PKG_NAME" --unit "$UNIT")
     ID="$(deb_identity_for "$svc")"
     [[ -z "$ID" ]] || ARGS+=(--identity "$ID" --owner "$SVC_USER")
+    [[ -z "$TMPFILES_NAME" ]] || ARGS+=(--tmpfiles "$TMPFILES_NAME")
     while read -r f; do
         [[ -z "$f" ]] || ARGS+=(--require "$f")
     done < <(deb_tls_files "$UNIT_SRC")

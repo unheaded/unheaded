@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	stdlog "log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -49,6 +50,9 @@ const (
 	daemonOld     = "serves it as the front" // a daemon from before the gate, or act ignored
 	daemonRefuses = "refuses it"             // 403: not named, or not let in
 	daemonUnready = "is not ready"           // 503
+	daemonBusy    = "is busy"                // 429, from its limit for this host's address
+	daemonHangsUp = "hangs up"               // no answer
+	daemonUnknown = "does not know it"       // 401: the front's key is not trusted any more
 )
 
 // fakeDaemon is zhen-agentd's whoami: it verifies the front's token as the
@@ -90,6 +94,12 @@ func newFakeDaemon(t *testing.T, v *auth.EdDSAVerifier) *fakeDaemon {
 			_ = json.NewEncoder(w).Encode(map[string]any{"subject": id.Subject, "roles": []string{"service"}, "principal": "ui:" + id.Subject})
 		case daemonRefuses:
 			http.Error(w, "Forbidden", http.StatusForbidden)
+		case daemonUnknown:
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		case daemonBusy:
+			http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
+		case daemonHangsUp:
+			panic(http.ErrAbortHandler)
 		default:
 			http.Error(w, "starting", http.StatusServiceUnavailable)
 		}
@@ -970,6 +980,124 @@ func TestLogin_TheDaemonIsAskedAgain(t *testing.T) {
 	w.now.Store(start.Add(proofTTL + proofRetry + 2*time.Second).Unix())
 	if told() != "dev" {
 		t.Fatal("not forwarded again after the daemon confirmed again")
+	}
+}
+
+// A daemon that is busy or away for a while has not taken its yes back (review
+// of 2026-12-24, M3: any program on the host could spend the daemon's allowance
+// for this address, and with it end every login and the emergency stop). The
+// last yes holds for proofGrace, and not a moment of it once the daemon says
+// anything else.
+func TestLogin_ABusyDaemonLogsNobodyOut(t *testing.T) {
+	for _, away := range []string{daemonBusy, daemonUnready, daemonHangsUp} {
+		w := newLoginWorld(t)
+		start := time.Now().Truncate(time.Second)
+		at := func(d time.Duration) { w.now.Store(start.Add(d).Unix()) }
+		at(0)
+		w.mem.SetClock(w.clock)
+		app := startApp(t, 0o600)
+		f := w.front(app, nil)
+		var late, warned atomic.Int64
+		f.front.login.proof.late = func(err error, until time.Time) {
+			if err == nil || !until.Equal(start.Add(proofGrace)) {
+				t.Errorf("%s: late says %v until %v", away, err, until)
+			}
+			late.Add(1)
+		}
+		f.front.login.warn = func(error) { warned.Add(1) }
+		pw := w.issuer.AddUser(t, "dev", "operator")
+		cookie := f.logIn(t, "dev", pw)
+		told := func() string {
+			t.Helper()
+			f.call(t, http.MethodPost, "/api/v1/query", `{"question":"emergency stop"}`, cookie, xrw)
+			return who(t, app)
+		}
+		w.daemon.mode.Store(away)
+		for _, d := range []time.Duration{proofTTL + time.Second, 5 * time.Minute, proofGrace - time.Second} {
+			at(d)
+			if got := told(); got != "dev" {
+				t.Fatalf("a daemon that %s, %v after its yes: the app was told %q", away, d, got)
+			}
+			asked := w.daemon.asked.Load()
+			told()
+			if got := w.daemon.asked.Load(); got != asked {
+				t.Errorf("a daemon that %s is asked on every request", away)
+			}
+			if r := f.call(t, http.MethodGet, "/auth/me", "", cookie, nil); r.status != http.StatusOK {
+				t.Errorf("a daemon that %s, %v after its yes: /auth/me %d", away, d, r.status)
+			}
+			if away != daemonHangsUp {
+				f.logIn(t, "dev", pw)
+			}
+		}
+		if late.Load() != 3 || warned.Load() != 0 {
+			t.Errorf("a daemon that %s: said %d times that its yes is old, %d times that there is none", away, late.Load(), warned.Load())
+		}
+		// The bound: nobody is logged in from here.
+		at(proofGrace)
+		if got := told(); got != "" {
+			t.Fatalf("a daemon that %s, %v after its yes: the app was told %q", away, proofGrace, got)
+		}
+		at(proofGrace + 5*time.Minute)
+		if told() != "" || warned.Load() == 0 {
+			t.Fatalf("a daemon that %s for longer: somebody is logged in, or nothing was said", away)
+		}
+		w.daemon.mode.Store(daemonSees)
+		at(proofGrace + 5*time.Minute + proofRetry)
+		if told() != "dev" {
+			t.Fatalf("not named again after the daemon that %s confirmed", away)
+		}
+	}
+}
+
+// What the proof is for: an answer that is not the person ends every login at
+// once, also when it comes after a while of none, and no later silence brings
+// the old yes back.
+func TestLogin_AnotherAnswerEndsTheOldYes(t *testing.T) {
+	for _, wrong := range []string{daemonOld, daemonRefuses, daemonUnknown} {
+		w := newLoginWorld(t)
+		start := time.Now().Truncate(time.Second)
+		at := func(d time.Duration) { w.now.Store(start.Add(d).Unix()) }
+		at(0)
+		w.mem.SetClock(w.clock)
+		app := startApp(t, 0o600)
+		f := w.front(app, nil)
+		cookie := f.logIn(t, "dev", w.issuer.AddUser(t, "dev", "operator"))
+		told := func(d time.Duration, mode string) string {
+			t.Helper()
+			at(d)
+			w.daemon.mode.Store(mode)
+			f.call(t, http.MethodGet, "/api/v1/stats", "", cookie, nil)
+			return who(t, app)
+		}
+		now := proofTTL + time.Second
+		if told(now, daemonBusy) != "dev" {
+			t.Fatal("a busy daemon ended the login")
+		}
+		if got := told(now+proofRetry, wrong); got != "" {
+			t.Errorf("a daemon that %s: the app was told %q", wrong, got)
+		}
+		if got := told(now+2*proofRetry, daemonBusy); got != "" {
+			t.Errorf("a daemon that %s and then is busy: the app was told %q", wrong, got)
+		}
+		if told(now+3*proofRetry, daemonSees) != "dev" {
+			t.Error("not named again after a new yes")
+		}
+	}
+	// Whoever answers with a certificate the CA did not sign is not the daemon.
+	w := newLoginWorld(t)
+	lg := w.front(startApp(t, 0o600), nil).front.login
+	other := httptest.NewUnstartedServer(http.NotFoundHandler())
+	other.Config.ErrorLog = stdlog.New(io.Discard, "", 0)
+	other.StartTLS()
+	t.Cleanup(other.Close)
+	p, err := newDaemonProof(other.URL, lg.minter, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.lastYes = time.Now()
+	if p.confirmed(t.Context()) == nil {
+		t.Error("the old yes holds for a stranger at the daemon's address")
 	}
 }
 
