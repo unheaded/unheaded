@@ -197,6 +197,41 @@ func advisoryReport() advisory.Report {
 	}
 }
 
+// /etc/unheaded/keys is 0711 root: the service may open its own key there and
+// may not list the directory. Asking for a key must work in such a directory,
+// or the service does not start on a host (review 2026-12-24, H1).
+func TestLoadExportSignerInAnUnlistableDirectory(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root lists every directory")
+	}
+	dir := t.TempDir()
+	k, err := mlsig.GenerateKey(mlsig.MLDSA87)
+	if err != nil {
+		t.Fatal(err)
+	}
+	good := filepath.Join(dir, "tyrin-export.key")
+	pem, err := mlsig.MarshalPrivateKeyPEM(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(good, pem, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o100); err != nil { // search, no read
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if _, err := os.ReadDir(dir); err == nil {
+		t.Fatal("the directory can be listed: the test proves nothing")
+	}
+	if s, err := loadExportSigner(filepath.Join(dir, "absent.key")); err != nil || s != nil {
+		t.Fatalf("no key file: signer %v, err %v; want neither", s, err)
+	}
+	if s, err := loadExportSigner(good); err != nil || s == nil {
+		t.Fatalf("a key that is there: signer %v, err %v", s, err)
+	}
+}
+
 // The export key is read from a file on the host and nowhere else. No file:
 // no signer, and the service still starts. A file others can read, or one
 // that is not a key, stops the start.

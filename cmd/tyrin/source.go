@@ -86,22 +86,15 @@ func exportPubPath(flagValue string) string {
 }
 
 // exists reports whether path names a file; any other error than "not
-// there" is returned.
+// there" is returned. It asks for the file and never opens the directory:
+// /etc/unheaded/keys is 0711, so a service may name its key there and may
+// not list what else is.
 func exists(path string) (bool, error) {
-	dir, err := os.OpenRoot(filepath.Dir(path))
+	_, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
-	if err != nil {
-		return false, err
-	}
-	defer dir.Close()
-	if _, err := dir.Stat(filepath.Base(path)); errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	} else if err != nil {
-		return false, err
-	}
-	return true, nil
+	return err == nil, err
 }
 
 // readBounded reads a file of at most max bytes, opened inside its own
@@ -208,6 +201,9 @@ func gateVerdicts(cat *verdict.Catalog, o gateOpts) (verdicts map[string]string,
 			return nil, "", fmt.Errorf("the export %s is signed but does not read: %w", o.exportPath, err)
 		}
 		m := ex.Map()
+		if len(m) == 0 {
+			return nil, "", fmt.Errorf("the export %s holds no verdict: a gate that read it would pass everything", o.exportPath)
+		}
 		return m, fmt.Sprintf("verdicts from the signed export %s (%d verdicts, seq %d of the %s store, generated %s, key %s, %s)",
 			o.exportPath, len(m), ex.Seq, ex.Source, ex.GeneratedAt.UTC().Format(time.RFC3339), info.KeyID, info.Algorithm), nil
 	}
@@ -220,6 +216,9 @@ func gateVerdicts(cat *verdict.Catalog, o gateOpts) (verdicts map[string]string,
 	m, seq, err := wellReader(ctx)
 	if err != nil {
 		return seed("the Well was not read: " + err.Error())
+	}
+	if len(m) == 0 { // migrated, and no service has seeded it yet
+		return seed("the Well holds no verdict yet")
 	}
 	return m, fmt.Sprintf("verdicts from the Well (%d verdicts, seq %d)", len(m), seq), nil
 }

@@ -341,3 +341,22 @@ func TestVerifyCommand(t *testing.T) {
 		}
 	}
 }
+
+// A source that answers with no verdict at all would pass everything. An
+// empty Well (migrated, never seeded) is the seed, said so; an empty export
+// is an error, as any export that cannot be used.
+func TestCheckTakesNoVerdictsForNoAnswer(t *testing.T) {
+	dir := checkout(t)
+	stubWell(t, true, func(context.Context) (map[string]string, uint64, error) {
+		return map[string]string{}, 0, nil
+	})
+	code, out, errs := check(t, "-root", dir)
+	if code != 1 || !strings.Contains(out, seedCut) || !strings.Contains(errs, "the Well holds no verdict yet") || !strings.Contains(errs, "verdicts from the seed") {
+		t.Fatalf("an empty Well: code %d, violations %q, stderr %q; want the seed's", code, out, errs)
+	}
+	s, pub := exportKey(t)
+	file := signedExport(t, s, nil)
+	if code, out, errs := check(t, "-root", dir, "-export", file, "-export-key", pub); code != 1 || out != "" || !strings.Contains(errs, "holds no verdict") || strings.Contains(errs, "verdicts from") {
+		t.Fatalf("an empty export: code %d, violations %q, stderr %q; want an error and no other source", code, out, errs)
+	}
+}

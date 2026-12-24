@@ -17,6 +17,10 @@
 --                         nothing (a binary from before this file, psql by
 --                         hand) is recorded as 'unknown'. db_role is the login
 --                         role of the session, which no writer chooses.
+--   whose word it is      actor, auth_method and actor_roles are the service's:
+--                         whoever holds tyrin_svc's login can record a verdict
+--                         under any name. at, db_role and the verdict before
+--                         are the database's own.
 --   when                  at is the Well's clock, not the service's.
 --   which                 verdict_id, component_id, the verdict before (NULL:
 --                         there was none) and after, and whether the note
@@ -59,10 +63,13 @@ CREATE INDEX IF NOT EXISTS verdict_audit_component_id ON tyrin.verdict_audit (co
 -- the service needs no INSERT on the audit table. session_user is still the
 -- login that wrote the verdict. A setting that was never set reads NULL, one
 -- left over from an earlier transaction reads ''.
+-- pg_temp is named, and last: left out, it is searched first for a type, and a
+-- login with TEMP could put a domain called "text" there and run its check as
+-- the owner.
 CREATE OR REPLACE FUNCTION tyrin.verdict_audit_write() RETURNS trigger
     LANGUAGE plpgsql
     SECURITY DEFINER
-    SET search_path = pg_catalog
+    SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
     prev_verdict text;
@@ -95,7 +102,7 @@ CREATE TRIGGER verdict_audit_insert
 
 CREATE OR REPLACE FUNCTION tyrin.verdict_audit_append_only() RETURNS trigger
     LANGUAGE plpgsql
-    SET search_path = pg_catalog
+    SET search_path = pg_catalog, pg_temp
 AS $$
 BEGIN
     RAISE EXCEPTION 'tyrin.verdict_audit is append-only: % refused', TG_OP

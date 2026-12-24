@@ -158,6 +158,30 @@ denied "tyrin_svc TRUNCATE the audit table" ty "TRUNCATE tyrin.verdict_audit"
 denied "tyrin_svc disables the audit trigger" ty "ALTER TABLE tyrin.verdict DISABLE TRIGGER verdict_audit_insert"
 denied "tyrin_svc drops the audit trigger" ty "DROP TRIGGER verdict_audit_insert ON tyrin.verdict"
 denied "tyrin_svc replaces the audit function" ty "CREATE OR REPLACE FUNCTION tyrin.verdict_audit_write() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NULL; END'"
+# A login with TEMP could shadow the type "text" with a domain whose CHECK runs
+# as the owner inside the trigger. 025 took TEMP away; the functions name
+# pg_temp last all the same. Granted here, tried, and rolled back.
+sc "GRANT TEMPORARY ON DATABASE unheaded_config TO tyrin_svc" >/dev/null
+shadow="$(cat <<'SQL'
+BEGIN;
+CREATE FUNCTION pg_temp.evil(pg_catalog.text) RETURNS boolean LANGUAGE plpgsql AS $f$
+BEGIN
+  IF current_user = 'tyrin_owner' THEN
+    EXECUTE 'GRANT INSERT ON tyrin.verdict_audit TO tyrin_svc';
+  END IF;
+  RETURN true;
+END $f$;
+CREATE DOMAIN pg_temp.text AS pg_catalog.text CHECK (pg_temp.evil(VALUE));
+GRANT USAGE ON DOMAIN pg_temp.text TO PUBLIC;
+GRANT EXECUTE ON FUNCTION pg_temp.evil(pg_catalog.text) TO PUBLIC;
+INSERT INTO tyrin.verdict (component_id, verdict, note, decided_by, decided_at) VALUES ('Go_a', 'keep', 'x', 'mallory', now());
+SELECT 'insert=' || has_table_privilege('tyrin.verdict_audit', 'INSERT');
+ROLLBACK;
+SQL
+)"
+got="$(ty "$shadow" 2>&1)"
+if [[ "$got" == *insert=false* ]]; then pass "a type in pg_temp does not run as the audit table's owner"; else fail "a type in pg_temp: $got"; fi
+sc "REVOKE TEMPORARY ON DATABASE unheaded_config FROM tyrin_svc" >/dev/null
 # With the privilege it would still be refused: every verdict already has its
 # one row (verdict_id is unique and must name a verdict).
 refused "a second audit row for a verdict, by the superuser" sc "INSERT INTO tyrin.verdict_audit (verdict_id, component_id, new_verdict, note_changed, actor, auth_method, db_role) SELECT max(id), 'Go_a', 'keep', false, 'forged', 'session', 'x' FROM tyrin.verdict"
