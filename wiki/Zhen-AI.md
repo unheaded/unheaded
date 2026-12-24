@@ -128,7 +128,7 @@ Every setting is read from the environment once, at start; a bad one stops the p
 | `ZHEN_RUNBOOK_TIMEOUT` | 620s | A runbook, and a held call once it is confirmed |
 | `ZHEN_MODEL_SWITCH_TIMEOUT` | 420s | |
 | `ZHEN_KANBAN_TIMEOUT` | 60s | A new card |
-| `ZHEN_SCHEDULER_TIMEOUT` | 30s | A change to the schedule, the emergency stop too |
+| `ZHEN_SCHEDULER_TIMEOUT` | 30s | A change to the schedule, the emergency stop too. A stop that the daemon's rate limit refuses is sent again for 5 s and then said to have failed |
 | `ZHEN_PROBE_TIMEOUT` | 2s | Is a service up, which models are there. `/ready` waits 1 s at most |
 | `ZHEN_STOP_GRACE` | 18s | At a stop, for what is still running. Keep it under the unit's `TimeoutStopSec` (20s) |
 | **Sizes** | | Over one is a 413 that names it |

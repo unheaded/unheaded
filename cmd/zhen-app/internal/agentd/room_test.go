@@ -284,6 +284,22 @@ func TestAStopIsSentAgain(t *testing.T) {
 	}
 }
 
+// TestAStopThatFailsIsSaidSoon: the person waits for the answer, and has
+// another way to stop the scheduler. The call's own limit is far longer.
+func TestAStopThatFailsIsSaidSoon(t *testing.T) {
+	var asked atomic.Int64
+	c := client(t, func(w http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = io.WriteString(w, `{"error":"rate limit exceeded"}`)
+	}, 20*time.Second)
+	began := time.Now()
+	reply, err := c.PauseScheduler(t.Context(), named("olga"), true)
+	if took := time.Since(began); err != nil || reply.Reason() != "rate limit exceeded" || took < 3*time.Second || took > 8*time.Second || asked.Load() < 10 {
+		t.Errorf("%d %q %v after %s, sent %d times", reply.Status, reply.Reason(), err, took, asked.Load())
+	}
+}
+
 // TestAPlaceIsTakenBeforeTheQuestionIsReady, and is one of the person's.
 func TestAPlaceIsTakenBeforeTheQuestionIsReady(t *testing.T) {
 	c := client(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{"answer":"a"}`) }, time.Minute)
