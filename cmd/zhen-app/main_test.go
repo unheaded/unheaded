@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -474,6 +475,63 @@ func TestTheHighlighterIsOnItsRoutes(t *testing.T) {
 		if w.Code != c.status || !strings.Contains(w.Body.String(), c.want) {
 			t.Errorf("%s %s: %d %.200s", c.method, c.path, w.Code, w.Body)
 		}
+	}
+}
+
+// TestTheLargeAnswersShareTheSlots: a sheet and a coloured body take a slot
+// before anything is asked or read, and there are as many as the setting says.
+func TestTheLargeAnswersShareTheSlots(t *testing.T) {
+	asked, answer := make(chan struct{}, 8), make(chan struct{})
+	vor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked <- struct{}{}
+		<-answer
+		_, _ = w.Write([]byte(`{"name":"x","content":"x"}`))
+	}))
+	defer vor.Close()
+	cfg := mustLoad(t, map[string]string{"VOR_URL": vor.URL, "ZHEN_SOURCE_TIMEOUT": "1m", "ZHEN_MAX_LARGE_ANSWERS": "3"})
+	h, err := newHandler(cfg, noWellStore(t, cfg), func(*http.Request) (gate.Person, bool) { return gatetest.Viewer(), true }, zerolog.Nop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := func(ctx context.Context, method, target string) int {
+		r := httptest.NewRequest(method, "http://localhost"+target, strings.NewReader(`{"blocks": []}`))
+		for k, v := range map[string]string{"Content-Type": "application/json", "Origin": "https://localhost", "X-Zhen-CSRF": "t", "Cookie": "zhen_csrf=t"} {
+			r.Header.Set(k, v)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r.WithContext(listen.NewContext(ctx, listen.Request{Scheme: "https", Client: "203.0.113.7", Front: true})))
+		return w.Code
+	}
+	const sheet, colour = "/api/v1/source?id=x", "/api/v1/highlight"
+	var all sync.WaitGroup
+	for range 3 {
+		all.Go(func() {
+			if code := ask(t.Context(), http.MethodGet, sheet); code != http.StatusOK {
+				t.Errorf("a sheet with a slot: %d", code)
+			}
+		})
+	}
+	for range 3 {
+		<-asked
+	}
+	for target, method := range map[string]string{sheet: http.MethodGet, colour: http.MethodPost, "/api/v1/highlight.css": http.MethodGet} {
+		ctx, leave := context.WithTimeout(t.Context(), 50*time.Millisecond) // shorter than the wait for a slot
+		want := http.StatusServiceUnavailable
+		if strings.HasSuffix(target, ".css") {
+			want = http.StatusOK
+		}
+		if code := ask(ctx, method, target); code != want {
+			t.Errorf("%s with the slots taken: %d, want %d", target, code, want)
+		}
+		leave()
+	}
+	if len(asked) != 0 {
+		t.Error("vor was asked for a sheet that had no slot")
+	}
+	close(answer)
+	all.Wait()
+	if code := ask(t.Context(), http.MethodPost, colour); code != http.StatusOK {
+		t.Errorf("after them: %d", code)
 	}
 }
 

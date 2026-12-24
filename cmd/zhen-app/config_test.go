@@ -231,6 +231,7 @@ func TestTheDefaults(t *testing.T) {
 		RunbookTimeout: 620 * time.Second, ModelSwitchTimeout: 420 * time.Second, KanbanTimeout: 60 * time.Second,
 		SchedulerTimeout: 30 * time.Second, ProbeTimeout: 2 * time.Second,
 		MaxBodyBytes: 1 << 20, MaxQuestionBytes: 8 << 10, MaxFileBytes: 24 << 10, MaxAskBytes: 60 << 10, MaxSavedBytes: 32 << 10,
+		MaxLargeAnswers: 2,
 	}
 	targets := cfg.HealthTargets
 	cfg.HealthTargets = nil
@@ -260,6 +261,7 @@ func TestTheSettingsAreRead(t *testing.T) {
 		"ZHEN_VOR_TIMEOUT":    "1s", "ZHEN_SOURCE_TIMEOUT": "2s", "ZHEN_ASK_TIMEOUT": "3s", "ZHEN_RUNBOOK_TIMEOUT": "4s",
 		"ZHEN_MODEL_SWITCH_TIMEOUT": "5s", "ZHEN_KANBAN_TIMEOUT": "6s", "ZHEN_SCHEDULER_TIMEOUT": "7s", "ZHEN_PROBE_TIMEOUT": "8s",
 		"ZHEN_MAX_BODY_BYTES": "1", "ZHEN_MAX_QUESTION_BYTES": "2", "ZHEN_MAX_FILE_BYTES": "3", "ZHEN_MAX_ASK_BYTES": "4", "ZHEN_MAX_SAVED_BYTES": "5",
+		"ZHEN_MAX_LARGE_ANSWERS": "6",
 	})
 	if !slices.Equal(cfg.AllowedHosts, []string{"west.lan", "10.10.20.1", "fd00::1", "a_b-c.lan"}) {
 		t.Errorf("hosts %q", cfg.AllowedHosts)
@@ -277,6 +279,7 @@ func TestTheSettingsAreRead(t *testing.T) {
 		VorTimeout: time.Second, SourceTimeout: 2 * time.Second, AskTimeout: 3 * time.Second, RunbookTimeout: 4 * time.Second,
 		ModelSwitchTimeout: 5 * time.Second, KanbanTimeout: 6 * time.Second, SchedulerTimeout: 7 * time.Second, ProbeTimeout: 8 * time.Second,
 		MaxBodyBytes: 1, MaxQuestionBytes: 2, MaxFileBytes: 3, MaxAskBytes: 4, MaxSavedBytes: 5,
+		MaxLargeAnswers: 6,
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("got  %+v\nwant %+v", cfg, want)
@@ -285,18 +288,19 @@ func TestTheSettingsAreRead(t *testing.T) {
 
 func TestABadSettingStopsTheProgram(t *testing.T) {
 	for key, bad := range map[string][]string{
-		"ZHEN_UI_SOCKET":        {"app.sock", "127.0.0.1:20103"},
-		"ZHEN_ALLOWED_HOSTS":    {"[fd00::1]", "zhen.lan:20103", "10.10.20.1:20103", "ok.lan,https://zhen.lan", "a b", "u@h", "zhen.lan/", "*"},
-		"ZHEN_DB_PORT":          {"0", "65536", "-1", "five"},
-		"ZHEN_DB_SSLMODE":       {"disable", "allow", "prefer", "REQUIRE", "x"},
-		"ZHEN_LOCAL_MAX_TOKENS": {"0", "-1", "many"},
-		"ZHENAI_TRUST_LEVEL":    {"0", "4", "two"},
-		"ZHEN_HEALTH_TARGETS":   {"kanban", "kanban=file:///etc/passwd", "=http://h/", "a b=http://h/", "a=http://h/,a=http://i/", ","},
-		"ZHEN_ASK_TIMEOUT":      {"0s", "-1s", "300", "soon", "25h"},
-		"ZHEN_PROBE_TIMEOUT":    {"0"},
-		"ZHEN_DB_TIMEOUT":       {"0s", "5"},
-		"ZHEN_MAX_BODY_BYTES":   {"0", "-1", "1MiB", "1000000000000"},
-		"ZHEN_MAX_SAVED_BYTES":  {"0"},
+		"ZHEN_UI_SOCKET":         {"app.sock", "127.0.0.1:20103"},
+		"ZHEN_ALLOWED_HOSTS":     {"[fd00::1]", "zhen.lan:20103", "10.10.20.1:20103", "ok.lan,https://zhen.lan", "a b", "u@h", "zhen.lan/", "*"},
+		"ZHEN_DB_PORT":           {"0", "65536", "-1", "five"},
+		"ZHEN_DB_SSLMODE":        {"disable", "allow", "prefer", "REQUIRE", "x"},
+		"ZHEN_LOCAL_MAX_TOKENS":  {"0", "-1", "many"},
+		"ZHENAI_TRUST_LEVEL":     {"0", "4", "two"},
+		"ZHEN_HEALTH_TARGETS":    {"kanban", "kanban=file:///etc/passwd", "=http://h/", "a b=http://h/", "a=http://h/,a=http://i/", ","},
+		"ZHEN_ASK_TIMEOUT":       {"0s", "-1s", "300", "soon", "25h"},
+		"ZHEN_PROBE_TIMEOUT":     {"0"},
+		"ZHEN_DB_TIMEOUT":        {"0s", "5"},
+		"ZHEN_MAX_BODY_BYTES":    {"0", "-1", "1MiB", "1000000000000"},
+		"ZHEN_MAX_SAVED_BYTES":   {"0"},
+		"ZHEN_MAX_LARGE_ANSWERS": {"0", "-1", "65", "two"},
 	} {
 		for _, v := range bad {
 			refuses(t, key, v)

@@ -47,6 +47,10 @@ type config struct {
 	KanbanTimeout, SchedulerTimeout, ProbeTimeout time.Duration
 
 	MaxBodyBytes, MaxQuestionBytes, MaxFileBytes, MaxAskBytes, MaxSavedBytes int
+
+	// MaxLargeAnswers is how many sheets and coloured bodies are in memory
+	// at once. The unit's memory ceiling is measured with the default.
+	MaxLargeAnswers int
 }
 
 // wellConfig is the Well as the role app_zhen. No password: no Well, and the
@@ -137,6 +141,8 @@ func loadConfig(socket string, lookup lookupFunc) (config, error) {
 		MaxFileBytes:     e.integer("ZHEN_MAX_FILE_BYTES", 24<<10, 1, maxCap),
 		MaxAskBytes:      e.integer("ZHEN_MAX_ASK_BYTES", 60<<10, 1, maxCap),
 		MaxSavedBytes:    e.integer("ZHEN_MAX_SAVED_BYTES", 32<<10, 1, maxCap),
+
+		MaxLargeAnswers: e.integer("ZHEN_MAX_LARGE_ANSWERS", 2, 1, 64),
 	}
 	for h := range strings.SplitSeq(e.str("ZHEN_ALLOWED_HOSTS", ""), ",") {
 		if h = strings.ToLower(strings.TrimSpace(h)); h == "" {
