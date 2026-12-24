@@ -15,7 +15,8 @@
 #   5. every route's statement runs: conversations, search, audit, runbook
 #      runs, the board's counts (from unheaded_app), remember, forget;
 #   6. app_zhen cannot create a table in either database;
-#   7. a connection the server ends is replaced.
+#   7. a connection the server ends is replaced;
+#   8. the program itself, set up from its environment, says it is connected.
 # A skipped Go test counts as a failure.
 #
 #   scripts/well/test-zhen-app.sh [image]   # default postgres:16.15-alpine
@@ -85,18 +86,18 @@ fi
 sq unheaded_app "DELETE FROM kanban_tasks; INSERT INTO kanban_tasks (id, title, status, owner, progress)
 	SELECT 'card-' || n, 'card ' || n, CASE WHEN n <= 14 THEN 'todo' ELSE 'done' END, 'zhen', n FROM generate_series(1, 15) n" >/dev/null
 
-# 2-7. The app's own code against it. No name here is skipped quietly.
+# 2-8. The app's own code against it. No name here is skipped quietly.
 export WELL_TEST_ZHEN_APP_PORT="$PORT" WELL_TEST_ZHEN_APP_PASSWORD="$ZPW" WELL_TEST_ZHEN_APP_CA="$TMP/tls/server.crt"
 status=0
-(cd "$R" && go test -count=1 -p 1 -race -tags wellint -run '^TestWell_' -v ./cmd/zhen-app/internal/well/) >"$TMP/go.out" 2>&1 || status=$?
+(cd "$R" && go test -count=1 -p 1 -race -tags wellint -run '^TestWell_' -v ./cmd/zhen-app/ ./cmd/zhen-app/internal/well/) >"$TMP/go.out" 2>&1 || status=$?
 for name in OneTLSConnectionEach ARowArrivesRedacted TheSideNoteRanksAsTheDaemonsRecall RecallFallsBackToAnyWord \
-	EveryStatementRuns TheRoleCannotCreateATable AnEndedConnectionIsReplaced; do
+	EveryStatementRuns TheRoleCannotCreateATable AnEndedConnectionIsReplaced TheProgramConnects; do
 	if grep -q "^--- PASS: TestWell_$name " "$TMP/go.out"; then pass "$name"; else fail "$name"; fi
 done
 if ((status == 0)) && ! grep -q '^--- SKIP' "$TMP/go.out"; then
-	pass "go test -tags wellint ./cmd/zhen-app/internal/well/"
+	pass "go test -tags wellint ./cmd/zhen-app/ ./cmd/zhen-app/internal/well/"
 else
-	fail "go test -tags wellint ./cmd/zhen-app/internal/well/"
+	fail "go test -tags wellint ./cmd/zhen-app/ ./cmd/zhen-app/internal/well/"
 	grep -vE '^(=== |--- PASS)' "$TMP/go.out" | tail -20 | sed 's/^/    /'
 fi
 

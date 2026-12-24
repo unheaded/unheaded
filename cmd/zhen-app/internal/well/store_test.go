@@ -80,11 +80,11 @@ func TestConnectedIsAPingNoOlderThanTenSeconds(t *testing.T) {
 	b := up(t)
 	first := b.zhen.pinged()
 	b.zhen.setPing(errors.New("connection refused"))
-	b.clock = b.clock.Add(pingEvery - time.Millisecond)
+	b.clock = b.clock.Add(10*time.Second - time.Millisecond)
 	if !b.Connected() || b.zhen.pinged() != first {
 		t.Fatalf("a fresh check was repeated: %d pings", b.zhen.pinged()-first)
 	}
-	b.clock = b.clock.Add(time.Millisecond)
+	b.clock = b.clock.Add(time.Millisecond) // ten seconds
 	if b.Connected() {
 		t.Fatal("still connected 10 s after the server went")
 	}
@@ -186,6 +186,15 @@ func TestARowIsRedactedBeforeTheInsert(t *testing.T) {
 				t.Errorf("a secret reached the Well: %q", s)
 			}
 		}
+	}
+}
+
+// TestAModelNameIsCutAfterTheRules: half an address would not match them.
+func TestAModelNameIsCutAfterTheRules(t *testing.T) {
+	b := up(t)
+	b.Save(t.Context(), Turn{Role: "assistant", Content: "x", Model: strings.Repeat("m ", 45) + mail})
+	if got := b.zhen.asked()[0].args[4]; got != strings.Repeat("m ", 45)+redactedMail[:10] {
+		t.Errorf("model %q", got)
 	}
 }
 

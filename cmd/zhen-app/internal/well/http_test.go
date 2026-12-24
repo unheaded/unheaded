@@ -85,6 +85,16 @@ func TestReadOnlyWithoutAWell(t *testing.T) {
 		}
 	}
 	check(t, "no password", noWell(t))
+	// The Well comes first: what else is wrong with a request does not matter.
+	for target, like := range map[string]string{
+		"GET /api/v1/conversations?limit=x": "GET /api/v1/conversations", "GET /api/v1/conversations/search": "GET /api/v1/conversations/search?q=x",
+		"GET /api/v1/audit/recent?limit=x": "GET /api/v1/audit/recent", "GET /api/v1/runbooks/recent?limit=x": "GET /api/v1/runbooks/recent",
+		"POST /api/v1/remember": "POST /api/v1/remember", "POST /api/v1/forget": "POST /api/v1/forget",
+	} {
+		if status, got := ask(t, noWell(t).Store, target, "not json"); status != awayAnswer[like].status || got != awayAnswer[like].body {
+			t.Errorf("a bad request, %s: %d %s", target, status, got)
+		}
+	}
 	down := newBench(t, testConfig())
 	down.dialErr = errors.New("connection refused")
 	check(t, "down", down)
