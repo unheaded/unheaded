@@ -158,7 +158,7 @@ func TestTheLimitsAnswerPlainAndNeverAnError(t *testing.T) {
 	}
 
 	small := block{info: "python", code: "x", ok: true}
-	if got := shown(highlightBlocks(slices.Repeat([]block{small}, MaxBlocks), MaxBlocks+2)); got != strings.Repeat("y", MaxBlocks)+"--" {
+	if got := shown(highlightBlocks(slices.Repeat([]block{small}, MaxBlocks+2), MaxBlocks+3)); got != strings.Repeat("y", MaxBlocks)+"---" {
 		t.Errorf("blocks: %s", got)
 	}
 
@@ -231,7 +231,7 @@ func TestWhatEachLanguageColours(t *testing.T) {
 		{"yaml", "- a: 'x: ''y'\n  \"k\": \"\\n\"\n- - -1\n- no way", "- ⟨nt:a⟩: ⟨s:'x: ''y'⟩\n  ⟨nt:\"k\"⟩: ⟨s:\"⟩⟨se:\\n⟩⟨s:\"⟩\n- - ⟨m:-1⟩\n- no way"},
 		{"yaml", "run: |-\n  if x: y\n\n  # z\nb: >=1\nc: >\n d", "⟨nt:run⟩: |-\n⟨s:  if x: y\n\n  # z\n⟩⟨nt:b⟩: >=1\n⟨nt:c⟩: >\n⟨s: d⟩"},
 		{"yaml", "a: {b: 1, c: [x, no, 'y']}\nd: &e !!str f\ng: *e\n<<: *e", "⟨nt:a⟩: {⟨nt:b⟩: ⟨m:1⟩, ⟨nt:c⟩: [x, ⟨kc:no⟩, ⟨s:'y'⟩]}\n⟨nt:d⟩: ⟨nv:&e⟩ ⟨kt:!!str⟩ f\n⟨nt:g⟩: ⟨nv:*e⟩\n⟨nt:<<⟩: ⟨nv:*e⟩"},
-		{"yaml", "a: [\n  b: 1,\n  2\n]\nc: 1\n---\nd:", "⟨nt:a⟩: [\n  ⟨nt:b⟩: ⟨m:1⟩,\n  ⟨m:2⟩\n]\n⟨nt:c⟩: ⟨m:1⟩\n---\n⟨nt:d⟩:"},
+		{"yaml", "a: [\n  b: 1,\n  2\n]\nc: 1\n---\nd: x, e: f", "⟨nt:a⟩: [\n  ⟨nt:b⟩: ⟨m:1⟩,\n  ⟨m:2⟩\n]\n⟨nt:c⟩: ⟨m:1⟩\n---\n⟨nt:d⟩: x, e: f"},
 
 		// JSON
 		{"json", `{"a\n" : [1, -2.5e+3, "b:", true, null]}`, `{⟨nt:"a⟩⟨se:\n⟩⟨nt:"⟩ : [⟨m:1⟩, -⟨m:2.5e+3⟩, ⟨s:"b:"⟩, ⟨kc:true⟩, ⟨kc:null⟩]}`},
@@ -275,7 +275,7 @@ func TestWhatIsANumber(t *testing.T) {
 	for text, want := range map[string]bool{
 		"0": true, "42": true, "1_000": true, "3.14": true, "10.10.20.1": true, "1e5": true, "1e-5": true, "2E+3": true, "0x1f": true, "0XFFul": true,
 		"0x1p-2": true, "0b101": true, "0o17": true, "64k": true, "10ms": true, "5MiB": true, "1u8": true, "7usize": true, "2f32": true, "1.5f": true, "0xffu8": true,
-		"1561467a4": false, "1f3c9ab": false, "0x": false, "0xzz": false, "3rdparty_name": false, "12é": false, "1e5x9": false, "0b": false,
+		"1561467a4": false, "1f3c9ab": false, "0x": false, "0xzz": false, "3rdparty_name": false, "12é": false, "1e5x9": false, "1a8": false, "12abcdef": false, "0b": false,
 	} {
 		if end, ok := number(text, 0); ok != want || end != len(text) {
 			t.Errorf("%s: %t, %d of %d", text, ok, end, len(text))

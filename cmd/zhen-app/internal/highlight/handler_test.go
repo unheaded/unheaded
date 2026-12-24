@@ -97,6 +97,11 @@ func TestTheLimitsHoldOnTheRoute(t *testing.T) {
 	if s := shown(answer(t, post("application/json", list(append(full, block(1))...)))); s != "yyyy-" {
 		t.Errorf("total: %s", s)
 	}
+	// An entry that is no block does not count towards it.
+	bad := strings.Replace(block(MaxBlockBytes), `"python"`, "1", 1)
+	if s := shown(answer(t, post("application/json", list(append(slices.Repeat([]string{bad}, len(full)), block(1))...)))); s != "----y" {
+		t.Errorf("total with entries that are no blocks: %s", s)
+	}
 	// As many entries as a body can hold: each is null, none is an error.
 	if got := answer(t, post("application/json", list(slices.Repeat([]string{"0"}, 400000)...))); len(got) != 400000 || slices.ContainsFunc(got, func(s *string) bool { return s != nil }) {
 		t.Errorf("%d entries", len(got))
