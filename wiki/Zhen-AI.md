@@ -31,7 +31,7 @@ Since WAVE15 (2026-05) retrieval is `vor` (`vor serve`, :20110), not the old FAI
 - **Inference:** llama.cpp `llama-server` with a model chosen from the UI's selector (ADR-060). Keys come from `scripts/switch-model.sh`: `qwen-7b`, `deepseek`, `deepseek-cpu`, `qwen-coder-14b`. A swap goes through a Champion-gated `model_switch`.
 - **Model pins:** every GGUF's sha256 is pinned in `scripts/lib/model-pins.sh` (`MODEL_SHA256[<key>]`). A swap, and `switch-model.sh --dry-run <key>`, hashes the file and refuses with exit 4 when it differs or the key has no pin; `--check` stays a fast fit-only answer and hashes nothing. Adding a model = put the file in `/var/zhen/models`, add its `MODEL_FILE`/`MODEL_FLAGS`/`MODEL_NAME` in `switch-model.sh` and its hash in `model-pins.sh`. `--no-verify` is for local experiments only; it is logged (stderr and syslog tag `switch-model`). The web UI's memory embedder had a pin here until 2026-12-22; the app loads no model now and `ZHEN_EMBEDDER_SHA256`/`ZHEN_EMBEDDER_REVISION` are read by nothing.
 - **System prompt:** one copy, `pkg/zhenrag` (`SystemPrompt(Chat|Web|Agent)`), used by `cmd/zhen-rag`, `cmd/zhen-cli`, `pkg/agent` and, through the generated `raft/scripts/zhen_prompt_generated.py`, the web UI. The destructive-verb list the prompts name and the Champion's Rule 3 regexp come from the same table (`zhenrag.Verbs`). After editing either, run `go generate ./pkg/zhenrag/...` and `make coding-gate-ci`; `go run ./pkg/zhenrag/gen -dump chat|web|agent` prints a rendered prompt.
-- **Runbooks before execute:** a live `runbook_execute` runs only a runbook whose sha256 is in `runbooks/MANIFEST.sha256` (`scripts/runbook-manifest.sh --write` after editing a runbook; `scripts/check-runbooks.sh` fails CI when it is stale), needs that manifest sealed by a person (`scripts/runbook-manifest.sh --seal`, verified with `/etc/unheaded/zhen/runbook-manifest.pub` or `ZHEN_RUNBOOK_MANIFEST_KEY`: absolute, outside every sandbox root, in a directory others cannot write), refuses an unapproved runbook whose executed commands match the destructive-verb pattern, and runs a private copy of the bytes it checked. Dry runs skip all four.
+- **Runbooks before execute:** a live `runbook_execute` runs only a runbook whose sha256 is in `runbooks/MANIFEST.sha256` (`scripts/runbook-manifest.sh --write` after editing a runbook; `scripts/check-runbooks.sh` fails CI when it is stale), needs that manifest sealed by a person (`scripts/runbook-manifest.sh --seal`, verified with `/etc/unheaded/zhen/runbook-manifest.pub` or `ZHEN_RUNBOOK_MANIFEST_KEY`: absolute, outside every sandbox root, in a directory others cannot write), refuses a runbook that is not approved (`metadata.status: approved` with `approved_by` and a quoted `approved_at` not after today, each written once: `champion.RunbookApproval`, [[Runbooks]] "Who may run what"; when the refused runbook would also execute a command matching the destructive-verb pattern, the refusal names it), and runs a private copy of the bytes it checked. Dry runs skip all four.
 - **Training (back burner):** the Rust LoRA trainer moved to `unheaded-forge` 2026-11-04: training is unworkable on west. Mistral-7B was the original target; on the 14 GB APU it never learned (Wave 10D).
 - **Results so far:** WAVE12 Kingdom RAFT LoRA cut held-out eval loss from 21.10 to 6.78 (ADR-050). WAVE13 Phase 2's quality verdict was **RETRAIN**: 0 of 8 prompts better than base (ADR-051). The WAVE14 retrain (≥ 3 epochs) is still pending.
 
@@ -132,16 +132,39 @@ writes it):
 ```yaml
 version: 1
 jobs:
-  - name: service-health-sweep          # [a-z0-9-]{1,64}
-    runbook: observe/service-health-sweep # category/name under runbooks/
+  - name: example-check                 # [a-z0-9-]{1,64}
+    runbook: observe/example-check      # category/name under runbooks/, approved
     every: 6h                           # <N>m|<N>h (5m..744h), daily@HH:MM, weekly@sun@HH:MM
     enabled: true                       # default
     catch_up: false                     # default; true: a slot the daemon was down for runs at the next start
 ```
 
-A job may name only a runbook whose `metadata.status` is `approved`, or that
-carries no status (ADR-024 "Authorship and approval"). A draft or stub makes
-the file refuse to load, and the status is checked again before every run.
+A job may name only an approved runbook: `metadata.status: approved` with
+`approved_by` and `approved_at` (ADR-024 "Authorship and approval"; the rule
+is the Champion's, `champion.RunbookApproval`, see [[Runbooks]]). The shipped
+file holds no job: the one approved runbook runs on a platform timer.
+
+**A refused job.** A job whose runbook is anything else (no status, allowed
+until 2026-12-24; a draft or a stub, which until then stopped the daemon; a
+runbook that cannot be read) is held and not run. The daemon starts. This is
+the same for a job from the file, one added at run time, and a disabled one.
+
+- Reported once, when it becomes refused: a WARN line `scheduler_job_refused`
+  (job, runbook, source, reason) and a denied `runbook.schedule` action in
+  `zhen_actions`. A restart reports it again.
+- Listed with the reason: `GET /api/v1/scheduler/list` (`refused`, `note`) and
+  `list schedules` in the web UI. The start line in the journal counts them.
+- `zhen_scheduler_job_refused{schedule}` is 1 (0 for a job that runs).
+- Asked again at each of its slots, so it runs by itself from the first slot
+  after its runbook is approved. To drop it instead: `/schedule remove <name>`.
+- A job whose runbook loses its approval while the daemon runs fails that run
+  without executing (a card in review), then is held. While the scheduler is
+  paused nothing is asked.
+
+`/schedule add` for such a runbook is an error, and a schedule file or state
+file that does not parse still stops the daemon.
+
+**Cadence.**
 Times are the host's local time; an interval counts from the last run, with no
 catch-up burst after downtime. A job with `catch_up: true` is the exception: the
 time of its last run is kept in `-schedules-state`, and when the daemon starts

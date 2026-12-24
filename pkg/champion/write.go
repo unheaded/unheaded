@@ -713,12 +713,15 @@ func (c *Champion) RunbookExecute(ctx context.Context, name string, dryRun bool)
 		return nil, err
 	}
 
-	// RT-08: manifest hash, destructive-command scan, and a private copy of
-	// the verified bytes for a live run (runbookmanifest.go).
+	// RT-08: manifest hash, the approval rule, and a private copy of the
+	// verified bytes for a live run (runbookmanifest.go).
 	execPath, cleanup, err := c.verifyRunbookForExec(runbookPath, rel, dryRun)
 	if err != nil {
 		c.completeAction(ctx, actionID, "denied",
 			summarizeArgs(map[string]any{"name": name}), err.Error(), time.Since(start))
+		if errors.Is(err, ErrRunbookStatusNotApproved) {
+			return nil, err // the sentence names the file itself
+		}
 		return nil, fmt.Errorf("runbook %q: %w", name, err)
 	}
 	defer cleanup()
