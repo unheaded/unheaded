@@ -7,7 +7,9 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"io"
 	"regexp"
+	"strings"
 )
 
 // redactPatterns lives in a JSON file so a non-Go capture writer can read
@@ -75,4 +77,50 @@ func Redact(s string) (string, int) {
 		s = p.re.ReplaceAllString(s, p.repl)
 	}
 	return s, n
+}
+
+// RedactJSON redacts every string of a JSON document, keys included, each on
+// its own, and returns it compact. NULs are dropped: one inside a secret would
+// hide it, and PostgreSQL's jsonb takes none. Anything that is not one JSON
+// document becomes "[]" and never passes through as it came.
+func RedactJSON(doc string) string {
+	dec := json.NewDecoder(strings.NewReader(doc))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return "[]"
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return "[]"
+	}
+	out, err := json.Marshal(redactValue(v))
+	if err != nil {
+		return "[]"
+	}
+	return string(out)
+}
+
+func redactValue(v any) any {
+	switch x := v.(type) {
+	case string:
+		return redactText(x)
+	case []any:
+		for i, sub := range x {
+			x[i] = redactValue(sub)
+		}
+		return x
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, sub := range x {
+			out[redactText(k)] = redactValue(sub)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
+func redactText(s string) string {
+	out, _ := Redact(strings.ReplaceAll(s, "\x00", ""))
+	return out
 }

@@ -33,6 +33,7 @@ import (
 	"unheaded/cmd/zhen-app/internal/listen"
 	"unheaded/cmd/zhen-app/internal/ops"
 	"unheaded/cmd/zhen-app/internal/web"
+	"unheaded/cmd/zhen-app/internal/well"
 	"unheaded/pkg/cmdline"
 	pqtls "unheaded/pkg/tls"
 )
@@ -93,8 +94,9 @@ func parseFlags(args []string, stdout, stderr io.Writer) (string, error) {
 }
 
 // newHandler is the whole app but for what the listener adds: every route
-// that is built, behind the gate. who says whom a request is from.
-func newHandler(cfg config, who func(*http.Request) (gate.Person, bool), log zerolog.Logger) (http.Handler, error) {
+// that is built, behind the gate. db is the Well; who says whom a request is
+// from.
+func newHandler(cfg config, db *well.Store, who func(*http.Request) (gate.Person, bool), log zerolog.Logger) (http.Handler, error) {
 	chat, err := web.Page(web.ChatPage)
 	if err != nil {
 		return nil, err
@@ -119,9 +121,17 @@ func newHandler(cfg config, who func(*http.Request) (gate.Person, bool), log zer
 			"GET /":            chat,
 			"GET /view/source": source,
 			"GET /static/":     static,
-			// Neither the retrieval nor the Well is built yet, and /health
-			// says so.
-			"GET /health": gate.Health(func() gate.HealthState { return gate.HealthState{} }),
+			// The retrieval is not built yet, and /health says so.
+			"GET /health": gate.Health(func() gate.HealthState { return gate.HealthState{WellConnected: db.Connected()} }),
+
+			"GET /api/v1/conversations":        http.HandlerFunc(db.Conversations),
+			"GET /api/v1/conversations/search": http.HandlerFunc(db.SearchConversations),
+			"GET /api/v1/audit/recent":         http.HandlerFunc(db.RecentActions),
+			"GET /api/v1/runbooks/recent":      http.HandlerFunc(db.RecentRuns),
+			"GET /api/v1/kanban/summary":       http.HandlerFunc(db.BoardSummary),
+			"POST /api/v1/remember":            db.Remember(cfg.MaxBodyBytes),
+			"POST /api/v1/forget":              db.Forget(cfg.MaxBodyBytes),
+
 			// A confirmed call may be a live runbook: its limit is that one's.
 			"POST /api/v1/agent/confirm": ops.Confirm(daemon, log),
 		},
@@ -165,7 +175,12 @@ func newServer(cfg config, h http.Handler, log zerolog.Logger) *http.Server {
 }
 
 func run(ctx context.Context, cfg config, log zerolog.Logger) error {
-	h, err := newHandler(cfg, front.Person, log)
+	db, err := well.Open(well.Config(cfg.Well), log)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	h, err := newHandler(cfg, db, front.Person, log)
 	if err != nil {
 		return err
 	}
@@ -177,7 +192,7 @@ func run(ctx context.Context, cfg config, log zerolog.Logger) error {
 	srv := newServer(cfg, h, log)
 	log.Info().Str("version", spec.VersionString()).Str("socket", cfg.Socket).Strs("allowed_hosts", cfg.AllowedHosts).
 		Str("vor", origin(cfg.VorURL)).Str("inference", origin(cfg.InferenceURL)).Str("agentd", origin(cfg.AgentdURL)).
-		Str("well", cfg.Well.Host).Bool("well_password_set", cfg.Well.Password != "").
+		Str("well", cfg.Well.Host).Bool("well_password_set", cfg.Well.Password != "").Bool("well_connected", db.Connected()).
 		Str("project_root", cfg.ProjectRoot).Int("trust_level", cfg.TrustLevel).
 		Msg("serving on the Unix socket; TLS, the TCP port and the login are zhen-ui-front's")
 	failed := make(chan error, 1)

@@ -685,6 +685,10 @@ jobs:
       - name: Zhen conversations' client column (045, 052)
         run: ./scripts/well/test-zhen-conversations.sh
 
+      # S-ZHEN-GO Phase 3: cmd/zhen-app's statements as app_zhen, over TLS.
+      - name: The Zhen web app's side of the Well
+        run: ./scripts/well/test-zhen-app.sh
+
       - name: Zhen's own database (051-053)
         run: ./scripts/well/test-zhen-database.sh
 

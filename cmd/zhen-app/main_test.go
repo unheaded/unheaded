@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -28,6 +29,7 @@ import (
 	"unheaded/cmd/zhen-app/internal/gate/gatetest"
 	"unheaded/cmd/zhen-app/internal/listen"
 	"unheaded/cmd/zhen-app/internal/web"
+	"unheaded/cmd/zhen-app/internal/well"
 )
 
 // childEnv makes this test binary run main instead of the tests, so a test
@@ -52,6 +54,13 @@ func rundir(t *testing.T) string {
 	return d
 }
 
+// noWell is a database host that is not there. The default is localhost:5432,
+// which on a host that runs the Well is the live one.
+const (
+	noWellDir = "/nonexistent/unheaded-zhen-app-tests-dial-no-well"
+	noWell    = "ZHEN_DB_HOST=" + noWellDir
+)
+
 // child is this program, with nothing of the test's own environment. It is
 // killed after 30 s: one that should have refused to start serves for ever.
 func child(t *testing.T, env ...string) (*exec.Cmd, *bytes.Buffer) {
@@ -61,7 +70,7 @@ func child(t *testing.T, env ...string) (*exec.Cmd, *bytes.Buffer) {
 	cmd := exec.CommandContext(ctx, os.Args[0])
 	// Under -coverprofile the child is a coverage build too, and one without
 	// GOCOVERDIR adds a line of its own to stderr.
-	cmd.Env = append([]string{childEnv + "=1", "GOCOVERDIR=" + t.TempDir()}, env...)
+	cmd.Env = append([]string{childEnv + "=1", noWell, "GOCOVERDIR=" + t.TempDir()}, env...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	return cmd, &stderr
@@ -136,14 +145,21 @@ func TestAStoppedProcessTakesItsSocketWithIt(t *testing.T) {
 		t.Errorf("the socket is still there: %v", err)
 	}
 	// One line says what started, as JSON, with no secret in it.
-	first, _, _ := strings.Cut(stderr.String(), "\n")
 	var line map[string]any
-	if err := json.Unmarshal([]byte(first), &line); err != nil {
-		t.Fatalf("the start line is no JSON: %q", first)
+	for l := range strings.Lines(stderr.String()) {
+		if err := json.Unmarshal([]byte(l), &line); err != nil {
+			t.Fatalf("a log line is no JSON: %q", l)
+		}
+		if line["socket"] != nil {
+			break
+		}
 	}
 	if line["service"] != "zhen-app" || line["socket"] != socket || line["agentd"] != "http://localhost:20111" ||
-		line["vor"] != "http://localhost:20110" || line["inference"] != "http://localhost:8081" || line["well_password_set"] != true {
+		line["vor"] != "http://localhost:20110" || line["inference"] != "http://localhost:8081" || line["well_password_set"] != true || line["well_connected"] != false {
 		t.Errorf("start line %v", line)
+	}
+	if !strings.Contains(stderr.String(), "dial unix "+noWellDir) {
+		t.Errorf("the test's program did not dial the directory that is not there: %s", stderr)
 	}
 	if strings.Contains(stderr.String(), canary) {
 		t.Errorf("a secret is in the log: %s", stderr)
@@ -257,7 +273,8 @@ func TestASlowUploadIsCut(t *testing.T) {
 // builds it (raft/tests/test_zhen_page_policy.py).
 func TestTheChatPageSendsItsPolicyBeforeAndAfterLogin(t *testing.T) {
 	for name, who := range map[string]gate.Person{"before": nil, "after": gatetest.Operator()} {
-		h, err := newHandler(mustLoad(t, nil), func(*http.Request) (gate.Person, bool) { return who, who != nil }, zerolog.Nop())
+		cfg := mustLoad(t, nil) // no password: no Well
+		h, err := newHandler(cfg, noWellStore(t, cfg), func(*http.Request) (gate.Person, bool) { return who, who != nil }, zerolog.Nop())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -322,7 +339,8 @@ func TestThePersonTheFrontNamesReachesTheDaemon(t *testing.T) {
 		t.Errorf("a peer that is not the front: %d, the daemon heard %q", resp.StatusCode, bearers)
 	}
 
-	h, err := newHandler(mustLoad(t, map[string]string{"ZHEN_AGENTD_URL": daemon.URL}), front.Person, zerolog.Nop())
+	cfg := mustLoad(t, map[string]string{"ZHEN_AGENTD_URL": daemon.URL})
+	h, err := newHandler(cfg, noWellStore(t, cfg), front.Person, zerolog.Nop())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -372,6 +390,52 @@ func TestTheAppHasNoLogin(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// noWellStore is the store of an app with no database password: it dials
+// nothing.
+func noWellStore(t *testing.T, cfg config) *well.Store {
+	t.Helper()
+	db, err := well.Open(well.Config(cfg.Well), zerolog.Nop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
+
+// TestTheWellsRoutesAreBuilt: with no Well each route of internal/well says so
+// itself, and none is the table's 501.
+func TestTheWellsRoutesAreBuilt(t *testing.T) {
+	cfg := mustLoad(t, nil)
+	h, err := newHandler(cfg, noWellStore(t, cfg), func(*http.Request) (gate.Person, bool) { return gatetest.Operator(), true }, zerolog.Nop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for target, want := range map[string]string{
+		"GET /api/v1/conversations":        `200 {"conversations":[],"error":"The Well is not connected"}`,
+		"GET /api/v1/conversations/search": `200 {"error":"The Well is not connected","results":[]}`,
+		"GET /api/v1/audit/recent":         `503 {"error":"The Well not connected","rows":[]}`,
+		"GET /api/v1/runbooks/recent":      `503 {"error":"The Well not connected","rows":[]}`,
+		"GET /api/v1/kanban/summary":       `503 {"error":"The Well not connected"}`,
+		"POST /api/v1/remember":            `503 {"error":"The Well is not connected — cannot persist memories"}`,
+		"POST /api/v1/forget":              `503 {"error":"The Well is not connected"}`,
+		"GET /health":                      `200 {"status":"degraded","rag_ready":false,"well_connected":false,"error":null}`,
+	} {
+		method, path, _ := strings.Cut(target, " ")
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(method, "http://localhost"+path, strings.NewReader("{}"))
+		r = r.WithContext(listen.NewContext(r.Context(), listen.Request{Scheme: "https", Client: "203.0.113.7", Front: true}))
+		if method == http.MethodPost {
+			for k, v := range map[string]string{"Origin": "https://localhost", "Cookie": "zhen_csrf=t", "X-Zhen-CSRF": "t", "Content-Type": "application/json"} {
+				r.Header.Set(k, v)
+			}
+		}
+		h.ServeHTTP(w, r)
+		if got := strconv.Itoa(w.Code) + " " + strings.TrimSpace(w.Body.String()); got != want {
+			t.Errorf("%s: %s, want %s", target, got, want)
+		}
 	}
 }
 
