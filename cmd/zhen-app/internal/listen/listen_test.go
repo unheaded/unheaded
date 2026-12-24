@@ -540,9 +540,14 @@ func TestTheLockFileIsThisAccountsAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(d, "app.sock")
-	mustBind(t, path)
+	ln := mustBind(t, path)
 	if got := mode(t, path+lockSuffix); got != 0o600 {
 		t.Errorf("mode %04o, want 0600", got)
+	}
+	// It stays: a copy that waits on the file would hold the lock of one that
+	// is gone, beside a third that made a new one.
+	if err := ln.Close(); err != nil || !exists(path+lockSuffix) {
+		t.Errorf("the lock file is gone with its copy (%v)", err)
 	}
 	// A link in its place is not followed.
 	d = rundir(t)

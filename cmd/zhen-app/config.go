@@ -22,6 +22,9 @@ import (
 const (
 	maxTimeout = 24 * time.Hour
 	maxCap     = 64 << 20
+	// maxAsk is zhen-agentd's own cap: it cuts a longer request short and
+	// then cannot read it.
+	maxAsk = 64 << 10
 )
 
 // config is every setting of the app, read once at start. The names are
@@ -46,7 +49,15 @@ type config struct {
 	VorTimeout, SourceTimeout, AskTimeout, RunbookTimeout, ModelSwitchTimeout,
 	KanbanTimeout, SchedulerTimeout, ProbeTimeout time.Duration
 
-	MaxBodyBytes, MaxQuestionBytes, MaxFileBytes, MaxAskBytes, MaxSavedBytes int
+	// StopGrace is how long a stopping app waits for what is running. It fits
+	// inside the unit's TimeoutStopSec.
+	StopGrace time.Duration
+
+	MaxBodyBytes, MaxQuestionBytes, MaxFileBytes, MaxTurnBytes, MaxAskBytes, MaxSavedBytes int
+
+	// MaxCalls is how many calls into zhen-agentd may run at once,
+	// MaxCallsPerPerson how many of them for one person.
+	MaxCalls, MaxCallsPerPerson int
 }
 
 // wellConfig is the Well as the role app_zhen. No password: no Well, and the
@@ -72,9 +83,12 @@ func (c config) RunbooksDir() string {
 	return filepath.Join(c.ProjectRoot, "runbooks")
 }
 
-// longestCall is the longest outbound call a request may wait for.
+// longestCall is the longest a request may wait for what it calls. A question
+// is several calls: the status views, the Well's statements, the sources and
+// the answer.
 func (c config) longestCall() time.Duration {
-	return max(c.VorTimeout, c.SourceTimeout, c.AskTimeout, c.RunbookTimeout, c.ModelSwitchTimeout,
+	question := 2*c.ProbeTimeout + 8*c.Well.Timeout + c.VorTimeout + c.AskTimeout
+	return max(question, c.VorTimeout, c.SourceTimeout, c.AskTimeout, c.RunbookTimeout, c.ModelSwitchTimeout,
 		c.KanbanTimeout, c.SchedulerTimeout, c.ProbeTimeout, c.Well.Timeout)
 }
 
@@ -135,8 +149,13 @@ func loadConfig(socket string, lookup lookupFunc) (config, error) {
 		MaxBodyBytes:     e.integer("ZHEN_MAX_BODY_BYTES", 1<<20, 1, maxCap),
 		MaxQuestionBytes: e.integer("ZHEN_MAX_QUESTION_BYTES", 8<<10, 1, maxCap),
 		MaxFileBytes:     e.integer("ZHEN_MAX_FILE_BYTES", 24<<10, 1, maxCap),
-		MaxAskBytes:      e.integer("ZHEN_MAX_ASK_BYTES", 60<<10, 1, maxCap),
+		MaxTurnBytes:     e.integer("ZHEN_MAX_TURN_BYTES", 4<<10, 1, maxCap),
+		MaxAskBytes:      e.integer("ZHEN_MAX_ASK_BYTES", 60<<10, 1, maxAsk),
 		MaxSavedBytes:    e.integer("ZHEN_MAX_SAVED_BYTES", 32<<10, 1, maxCap),
+
+		StopGrace:         e.duration("ZHEN_STOP_GRACE", 18*time.Second),
+		MaxCalls:          e.integer("ZHEN_MAX_CALLS", 16, 1, 1<<10),
+		MaxCallsPerPerson: e.integer("ZHEN_MAX_CALLS_PER_PERSON", 4, 1, 1<<10),
 	}
 	for h := range strings.SplitSeq(e.str("ZHEN_ALLOWED_HOSTS", ""), ",") {
 		if h = strings.ToLower(strings.TrimSpace(h)); h == "" {
@@ -144,8 +163,10 @@ func loadConfig(socket string, lookup lookupFunc) (config, error) {
 		}
 		// A port or a bracket would never match, and the browser's 403 would
 		// say to set what is already set.
-		if _, err := netip.ParseAddr(h); err != nil && !hostName.MatchString(h) {
-			e.fail("ZHEN_ALLOWED_HOSTS", fmt.Sprintf("holds names and addresses, with no port, no brackets and no scheme; got %q", h))
+		if addr, err := netip.ParseAddr(h); err == nil && addr.Zone() == "" {
+			h = addr.String() // as a browser spells it
+		} else if err == nil || !hostName.MatchString(h) {
+			e.fail("ZHEN_ALLOWED_HOSTS", fmt.Sprintf("holds names and addresses, with no port, no brackets, no zone and no scheme; got %q", h))
 		}
 		c.AllowedHosts = append(c.AllowedHosts, h)
 	}

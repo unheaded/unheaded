@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -28,15 +29,18 @@ import (
 	"github.com/rs/zerolog"
 
 	"unheaded/cmd/zhen-app/internal/agentd"
+	"unheaded/cmd/zhen-app/internal/chat"
 	"unheaded/cmd/zhen-app/internal/front"
 	"unheaded/cmd/zhen-app/internal/gate"
 	"unheaded/cmd/zhen-app/internal/highlight"
 	"unheaded/cmd/zhen-app/internal/listen"
 	"unheaded/cmd/zhen-app/internal/ops"
+	"unheaded/cmd/zhen-app/internal/outbound"
 	"unheaded/cmd/zhen-app/internal/web"
 	"unheaded/cmd/zhen-app/internal/well"
 	"unheaded/pkg/cmdline"
 	pqtls "unheaded/pkg/tls"
+	"unheaded/pkg/vorclient"
 )
 
 const (
@@ -57,7 +61,6 @@ const (
 	// maxHeaderBytes is over the front's own cap (32 KiB): the front adds
 	// the person's token to what a browser sent.
 	maxHeaderBytes = 64 << 10
-	shutdownGrace  = 10 * time.Second
 	dialTimeout    = 5 * time.Second
 	// errorLogBurst is how many of net/http's own complaints are logged a
 	// minute.
@@ -98,7 +101,28 @@ func parseFlags(args []string, stdout, stderr io.Writer) (string, error) {
 // that is built, behind the gate. db is the Well; who says whom a request is
 // from.
 func newHandler(cfg config, db *well.Store, who func(*http.Request) (gate.Person, bool), log zerolog.Logger) (http.Handler, error) {
-	chat, err := web.Page(web.ChatPage)
+	daemon, err := newDaemon(cfg, log)
+	if err != nil {
+		return nil, err
+	}
+	return newRoutes(cfg, db, daemon, who, log)
+}
+
+// newDaemon is the client of zhen-agentd, with every call's limit.
+func newDaemon(cfg config, log zerolog.Logger) (*agentd.Client, error) {
+	tr, err := transport(cfg.AgentdURL)
+	if err != nil {
+		return nil, fmt.Errorf("ZHEN_AGENTD_URL: %w", err)
+	}
+	return agentd.New(agentd.Config{
+		BaseURL: cfg.AgentdURL, Transport: tr, MaxCalls: cfg.MaxCalls, MaxCallsPerPerson: cfg.MaxCallsPerPerson, Log: log,
+		Limits: agentd.Limits{Ask: cfg.AskTimeout, Runbook: cfg.RunbookTimeout, ModelSwitch: cfg.ModelSwitchTimeout,
+			Kanban: cfg.KanbanTimeout, Scheduler: cfg.SchedulerTimeout, Probe: cfg.ProbeTimeout},
+	})
+}
+
+func newRoutes(cfg config, db *well.Store, daemon *agentd.Client, who func(*http.Request) (gate.Person, bool), log zerolog.Logger) (http.Handler, error) {
+	chatPage, err := web.Page(web.ChatPage)
 	if err != nil {
 		return nil, err
 	}
@@ -110,11 +134,10 @@ func newHandler(cfg config, db *well.Store, who func(*http.Request) (gate.Person
 	if err != nil {
 		return nil, err
 	}
-	toDaemon, err := transport(cfg.AgentdURL)
+	talk, err := newChat(cfg, db, daemon, log)
 	if err != nil {
-		return nil, fmt.Errorf("ZHEN_AGENTD_URL: %w", err)
+		return nil, err
 	}
-	daemon := agentd.New(agentd.Config{BaseURL: cfg.AgentdURL, Transport: toDaemon, ConfirmTimeout: cfg.RunbookTimeout})
 	sheets, err := newSource(cfg)
 	if err != nil {
 		return nil, err
@@ -123,11 +146,16 @@ func newHandler(cfg config, db *well.Store, who func(*http.Request) (gate.Person
 		AllowedHosts: cfg.AllowedHosts,
 		Identify:     who,
 		Handlers: map[string]http.Handler{
-			"GET /":            chat,
+			"GET /":            chatPage,
 			"GET /view/source": source,
 			"GET /static/":     static,
-			// The retrieval is not built yet, and /health says so.
-			"GET /health": gate.Health(func() gate.HealthState { return gate.HealthState{WellConnected: db.Connected()} }),
+			// Ready is that the app serves. Whether vor and the model do is
+			// behind the login (/api/v1/system/state).
+			"GET /health": gate.Health(func() gate.HealthState { return gate.HealthState{RAGReady: true, WellConnected: db.Connected()} }),
+
+			"POST /api/v1/query":   http.HandlerFunc(talk.Query),
+			"POST /api/v1/search":  http.HandlerFunc(talk.Search),
+			"POST /api/v1/context": http.HandlerFunc(talk.Context),
 
 			"GET /api/v1/conversations":        http.HandlerFunc(db.Conversations),
 			"GET /api/v1/conversations/search": http.HandlerFunc(db.SearchConversations),
@@ -137,7 +165,6 @@ func newHandler(cfg config, db *well.Store, who func(*http.Request) (gate.Person
 			"POST /api/v1/remember":            db.Remember(cfg.MaxBodyBytes),
 			"POST /api/v1/forget":              db.Forget(cfg.MaxBodyBytes),
 
-			// A confirmed call may be a live runbook: its limit is that one's.
 			"POST /api/v1/agent/confirm": ops.Confirm(daemon, log),
 
 			"GET /api/v1/highlight.css": highlight.Stylesheet(),
@@ -148,11 +175,55 @@ func newHandler(cfg config, db *well.Store, who func(*http.Request) (gate.Person
 	})
 }
 
-// transport is for calls to one service of this deployment: over https it
-// trusts the deployment CA when there is one (UNHEADED_TLS_ENABLED), and it
-// uses no proxy, whatever the environment names.
-func transport(base string) (*http.Transport, error) {
-	if !strings.HasPrefix(strings.ToLower(base), "https:") {
+// newChat is the chat, with vor for its sources and the daemon for its
+// answers. Its probes ask the services that ZHEN_HEALTH_TARGETS names.
+func newChat(cfg config, db *well.Store, daemon *agentd.Client, log zerolog.Logger) (*chat.Chat, error) {
+	client := func(setting string, urls ...string) (*http.Client, error) {
+		tr, err := transport(urls...)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", setting, err)
+		}
+		return &http.Client{Transport: tr, CheckRedirect: outbound.NoRedirect}, nil
+	}
+	toVor, err := client("VOR_URL", cfg.VorURL)
+	if err != nil {
+		return nil, err
+	}
+	vor, err := vorclient.New(cfg.VorURL, toVor)
+	if err != nil {
+		return nil, fmt.Errorf("VOR_URL: %w", err)
+	}
+	health := []chat.Target{
+		{Label: "vor (retrieval)", URL: cfg.VorURL + "/api/health"},
+		{Label: "llama-server (LLM)", URL: cfg.InferenceURL + "/health"},
+		{Label: "zhen-agentd (gate)", URL: cfg.AgentdURL + "/health"},
+	}
+	for _, t := range cfg.HealthTargets {
+		health = append(health, chat.Target{Label: t.Name, URL: t.URL})
+	}
+	probed := []string{cfg.InferenceURL}
+	for _, t := range health {
+		probed = append(probed, t.URL)
+	}
+	toProbes, err := client("ZHEN_HEALTH_TARGETS", probed...)
+	if err != nil {
+		return nil, err
+	}
+	return chat.New(chat.Config{
+		Retriever: chat.NewRetriever(vor, cfg.VorTimeout, log), Daemon: daemon, Well: db,
+		Probes:       outbound.Probes{Client: toProbes, Timeout: cfg.ProbeTimeout},
+		InferenceURL: cfg.InferenceURL, Health: health, RunbooksDir: cfg.RunbooksDir(),
+		Model: cfg.Model, ServedBy: cfg.ServedBy, TrustLevel: cfg.TrustLevel,
+		MaxBodyBytes: cfg.MaxBodyBytes, MaxQuestionBytes: cfg.MaxQuestionBytes, MaxFileBytes: cfg.MaxFileBytes,
+		MaxTurnBytes: cfg.MaxTurnBytes, MaxAskBytes: cfg.MaxAskBytes, Log: log,
+	}), nil
+}
+
+// transport is for calls to services of this deployment: where one is over
+// https it trusts the deployment CA when there is one (UNHEADED_TLS_ENABLED),
+// and it uses no proxy, whatever the environment names.
+func transport(urls ...string) (*http.Transport, error) {
+	if !slices.ContainsFunc(urls, func(u string) bool { return strings.HasPrefix(strings.ToLower(u), "https:") }) {
 		return &http.Transport{
 			DialContext:         (&net.Dialer{Timeout: dialTimeout}).DialContext,
 			MaxIdleConnsPerHost: 4,
@@ -190,7 +261,11 @@ func run(ctx context.Context, cfg config, log zerolog.Logger) error {
 		return err
 	}
 	defer func() { _ = db.Close() }()
-	h, err := newHandler(cfg, db, front.Person, log)
+	daemon, err := newDaemon(cfg, log)
+	if err != nil {
+		return err
+	}
+	h, err := newRoutes(cfg, db, daemon, front.Person, log)
 	if err != nil {
 		return err
 	}
@@ -199,12 +274,19 @@ func run(ctx context.Context, cfg config, log zerolog.Logger) error {
 		return err
 	}
 	defer func() { _ = ln.Close() }() // and with it the socket's file
-	srv := newServer(cfg, h, log)
 	log.Info().Str("version", spec.VersionString()).Str("socket", cfg.Socket).Strs("allowed_hosts", cfg.AllowedHosts).
 		Str("vor", origin(cfg.VorURL)).Str("inference", origin(cfg.InferenceURL)).Str("agentd", origin(cfg.AgentdURL)).
 		Str("well", cfg.Well.Host).Bool("well_password_set", cfg.Well.Password != "").Bool("well_connected", db.Connected()).
 		Str("project_root", cfg.ProjectRoot).Int("trust_level", cfg.TrustLevel).
 		Msg("serving on the Unix socket; TLS, the TCP port and the login are zhen-ui-front's")
+	return serve(ctx, cfg, ln, newServer(cfg, h, log), daemon, log)
+}
+
+// serve runs srv until ctx is over and then lets what is running end. The
+// daemon does its work inside a call, so a call that is still open when the
+// grace is over is cut, and with it a confirmed runbook: the log then says
+// whose.
+func serve(ctx context.Context, cfg config, ln *listen.Listener, srv *http.Server, daemon *agentd.Client, log zerolog.Logger) error {
 	failed := make(chan error, 1)
 	go func() { failed <- ln.Serve(srv) }()
 	select {
@@ -212,9 +294,14 @@ func run(ctx context.Context, cfg config, log zerolog.Logger) error {
 		return err
 	case <-ctx.Done():
 	}
-	stop, cancel := context.WithTimeout(context.Background(), shutdownGrace)
+	if calls := daemon.Running(); len(calls) > 0 {
+		log.Info().Strs("calls", calls).Str("at_most", cfg.StopGrace.String()).Msg("stopping once these calls into zhen-agentd have ended")
+	}
+	stop, cancel := context.WithTimeout(context.Background(), cfg.StopGrace)
 	defer cancel()
 	if err := srv.Shutdown(stop); err != nil {
+		log.Warn().Strs("calls", daemon.Running()).Str("waited", cfg.StopGrace.String()).
+			Msg("stopped with requests open: these calls into zhen-agentd are cut, and a runbook among them stops halfway")
 		_ = srv.Close()
 	}
 	return nil

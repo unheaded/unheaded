@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -48,7 +49,16 @@ func (d *daemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // user logged in at the front.
 func redeem(t *testing.T, base, user, roles, body string, log io.Writer) *httptest.ResponseRecorder {
 	t.Helper()
-	c := agentd.New(agentd.Config{BaseURL: base, ConfirmTimeout: 10 * time.Second})
+	c, err := agentd.New(agentd.Config{BaseURL: base, Transport: &http.Transport{}, MaxCalls: 4, MaxCallsPerPerson: 1,
+		Limits: agentd.Limits{Runbook: 10 * time.Second}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return redeemWith(t, c, user, roles, body, log)
+}
+
+func redeemWith(t *testing.T, c *agentd.Client, user, roles, body string, log io.Writer) *httptest.ResponseRecorder {
+	t.Helper()
 	h, err := gate.New(gate.Config{Identify: front.Person, Handlers: map[string]http.Handler{
 		"POST /api/v1/agent/confirm": Confirm(c, zerolog.New(log)),
 	}})
@@ -150,13 +160,23 @@ func TestARedeemNeedsAToken(t *testing.T) {
 func TestADaemonThatIsAwayIsSaidInAFixedWord(t *testing.T) {
 	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "<html>secret detail") }))
 	defer bad.Close()
+	noHTTP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		c, _, err := http.NewResponseController(w).Hijack()
+		if err == nil {
+			_, _ = io.WriteString(c, "HTTP/1.1 canary-garbage\r\n\r\n")
+			_ = c.Close()
+		}
+	}))
+	defer noHTTP.Close()
 	for base, want := range map[string]struct {
 		code int
 		word string
 	}{
-		"http://127.0.0.1:1": {http.StatusServiceUnavailable, "zhen-agentd unreachable"},
-		"http://10.0.0.9:1":  {http.StatusServiceUnavailable, "zhen-agentd unreachable"}, // refused: the token would cross in the clear
-		bad.URL:              {http.StatusBadGateway, "zhen-agentd gave no usable answer"},
+		// The setting's path can hold a secret, and so can what is no HTTP.
+		"http://127.0.0.1:1/canary-path": {http.StatusServiceUnavailable, "zhen-agentd unreachable"},
+		noHTTP.URL:                       {http.StatusServiceUnavailable, "zhen-agentd unreachable"},
+		"http://10.0.0.9:1":              {http.StatusServiceUnavailable, "zhen-agentd unreachable"}, // refused: the token would cross in the clear
+		bad.URL:                          {http.StatusBadGateway, "zhen-agentd gave no usable answer"},
 	} {
 		var log bytes.Buffer
 		w := redeem(t, base, "stevie", "operator", `{"token":"canary-31"}`, &log)
@@ -170,4 +190,58 @@ func TestADaemonThatIsAwayIsSaidInAFixedWord(t *testing.T) {
 			t.Errorf("%s: log %q", base, line)
 		}
 	}
+}
+
+// TestTheDaemonsAnswerIsJSONAndNothingElse: its bytes reach a browser with no
+// tag in them, and none of its headers do.
+func TestTheDaemonsAnswerIsJSONAndNothingElse(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set("Set-Cookie", "__Host-x=1; Secure; Path=/")
+		w.Header().Set("Location", "https://evil.test/")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"status":"denied","reason":"<script>alert(1)</script>"}`)
+	}))
+	defer srv.Close()
+	w := redeem(t, srv.URL, "stevie", "operator", `{"token":"pend-1"}`, io.Discard)
+	if w.Code != http.StatusForbidden || answer(t, w)["reason"] != "<script>alert(1)</script>" || strings.Contains(w.Body.String(), "<") {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
+	if got := w.Header(); got.Get("Content-Type") != "application/json" || got.Get("Set-Cookie") != "" || got.Get("Location") != "" {
+		t.Errorf("headers %v", got)
+	}
+}
+
+// TestConfirmsAreBounded: a daemon that hangs holds a person's calls and not
+// the app's descriptors.
+func TestConfirmsAreBounded(t *testing.T) {
+	entered, hold := make(chan struct{}), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		entered <- struct{}{}
+		<-hold
+		_, _ = io.WriteString(w, `{"status":"ok"}`)
+	}))
+	defer srv.Close()
+	c, err := agentd.New(agentd.Config{BaseURL: srv.URL, Transport: &http.Transport{}, MaxCalls: 2, MaxCallsPerPerson: 1,
+		Limits: agentd.Limits{Runbook: 10 * time.Second}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ended sync.WaitGroup
+	for _, who := range []string{"stevie", "olga"} {
+		ended.Go(func() {
+			if w := redeemWith(t, c, who, "operator", `{"token":"x"}`, io.Discard); w.Code != http.StatusOK {
+				t.Errorf("%s: %d", who, w.Code)
+			}
+		})
+		<-entered
+	}
+	for who, want := range map[string]int{"olga": http.StatusTooManyRequests, "ann": http.StatusServiceUnavailable} {
+		w := redeemWith(t, c, who, "operator", `{"token":"x"}`, io.Discard)
+		if got := answer(t, w); w.Code != want || !strings.Contains(got["error"].(string), "too many calls") {
+			t.Errorf("%s: %d %v", who, w.Code, got)
+		}
+	}
+	close(hold)
+	ended.Wait()
 }

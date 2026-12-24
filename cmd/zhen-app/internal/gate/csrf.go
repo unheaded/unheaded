@@ -16,9 +16,11 @@ import (
 // What a cross-site page can ride is the person's browser and its login
 // cookie. GET / gives the browser a random token in a SameSite=Strict
 // cookie, and the page's script echoes it in a header on every request that
-// changes something. A page of another origin can neither read the cookie
-// nor set the header. The request must come from this origin besides
-// (Origin, Sec-Fetch-Site): a token never excuses another origin.
+// changes something: the sender could read this host's cookies. A cookie
+// belongs to a host and not to an origin, so another service on another port
+// of this host can read and set it too. What tells the ports apart is the
+// Origin check (Origin, Sec-Fetch-Site): a token never excuses another
+// origin.
 //
 // The front asks for a header of its own on such a request
 // (X-Requested-With, pkg/bff). This check does not rest on that one, nor on
@@ -67,7 +69,7 @@ func givesToken(next http.Handler) http.Handler {
 		if c, err := r.Cookie(CSRFCookie); err != nil || c.Value == "" {
 			var b [32]byte
 			_, _ = rand.Read(b[:]) // it never fails: the runtime stops the program instead
-			// #nosec G124 -- Secure and SameSite=Strict always; not HttpOnly because the page's script reads it, and it is no session: it proves an origin and nothing else
+			// #nosec G124 -- Secure and SameSite=Strict always; not HttpOnly because the page's script reads it, and it is no session: it shows that the sender reads this host's cookies and nothing else, and the Origin check does the rest
 			http.SetCookie(w, &http.Cookie{
 				Name: CSRFCookie, Value: base64.RawURLEncoding.EncodeToString(b[:]), Path: "/",
 				Secure: true, SameSite: http.SameSiteStrictMode,
