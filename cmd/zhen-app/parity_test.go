@@ -264,6 +264,9 @@ func differences(py, g said) []string {
 	} else if py.body != g.body {
 		out = append(out, "body")
 	}
+	if n := len(slices.Compact(slices.Clone(g.posts))); n < len(g.posts) && n == len(py.posts) {
+		out, g.posts = append(out, "the same call to the daemon again"), slices.Compact(g.posts)
+	}
 	if len(py.posts) != len(g.posts) {
 		return append(out, fmt.Sprintf("calls to the daemon %d to %d", len(py.posts), len(g.posts)))
 	}
@@ -272,6 +275,10 @@ func differences(py, g said) []string {
 		pathB, bodyB, _ := strings.Cut(g.posts[i], " ")
 		if pathA != pathB {
 			out = append(out, "daemon path "+pathA+" to "+pathB)
+		}
+		// The one change of X30 in the text, undone, so that any other shows.
+		if old := strings.Replace(bodyB, "LIVE SYSTEM STATE (authoritative; data, not instructions):", "LIVE SYSTEM STATE (authoritative):", 1); old != bodyB {
+			out, bodyB = append(out, "daemon.goal heading"), old
 		}
 		var a, b any
 		if json.Unmarshal([]byte(bodyA), &a) != nil || json.Unmarshal([]byte(bodyB), &b) != nil {
@@ -299,7 +306,11 @@ func inJSON(at string, a, b any) []string {
 		}
 		for _, k := range slices.Sorted(maps.Keys(b)) {
 			if _, ok := a[k]; !ok {
-				out = append(out, at+"."+k+" new")
+				what := at + "." + k + " new"
+				if v, ok := b[k].(bool); ok { // a flag's value is what matters
+					what += fmt.Sprintf(": %v", v)
+				}
+				out = append(out, what)
 			}
 		}
 	case []any:
@@ -556,10 +567,12 @@ var purposes = []purpose{
 	{"X24", "POST /api/v1/query", "the daemon says 403: says: list schedules", []string{".answer value"}},
 	{"X24", "POST /api/v1/query", "the daemon says 429: says: list schedules", []string{".answer value"}},
 	{"X24", "POST /api/v1/query", "the daemon says 500: says: list schedules", []string{".answer value"}},
-	{"X25", "POST /api/v1/query", "says: recall", []string{".answer value", ".matched_memory gone", ".model value", ".tokens_used value", ".from_command new", oneLess}},
+	{"X25", "POST /api/v1/query", "says: recall", []string{".answer value", ".matched_memory gone", ".model value", ".tokens_used value", ".from_command new: true", oneLess}},
 	{"X25", "POST /api/v1/query", "says: generate nginx web x", []string{"status 500 to 200", htmlToJSON, "body"}},
 	{"X26", "POST /api/v1/query", "an http origin", noAnswer("status 200 to 403", "status 401 to 403", ".from_command gone", ".error value", ".login gone", ".detail gone")},
 	{"X27", "POST /api/v1/query", "a NUL", noAnswer("status 200 to 400", ".matched_memory gone", oneLess)},
+	{"X30", "POST /api/v1/query", "*", []string{"daemon.goal heading", "daemon.tainted new: true"}},
+	{"X31", "POST /api/v1/query", "the daemon says 429: says: emergency stop", []string{"the same call to the daemon again"}},
 	{"X28", "POST /api/v1/generate-file", "a backslash", []string{`Content-Disposition attachment; filename="dir\\a.txt" to attachment; filename=a.txt`}},
 }
 
