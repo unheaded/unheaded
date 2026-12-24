@@ -148,7 +148,7 @@ func reparsed(out string) (bad string) {
 
 // fakeHighlight colours the word "echo" and "print", in any language but
 // "none".
-func fakeHighlight(code, info string) (string, bool) {
+func fakeHighlight(info, code string) (string, bool) {
 	if info == "none" {
 		return "", false
 	}
@@ -606,21 +606,21 @@ func TestHighlightLimits(t *testing.T) {
 // never the text, and never lets markup through.
 func TestHighlighterIsNotBelieved(t *testing.T) {
 	for name, h := range map[string]Highlighter{
-		"markup": func(c, _ string) (string, bool) { return html.EscapeString(c) + "<script>x</script>", true },
-		"an attribute": func(c, _ string) (string, bool) {
+		"markup": func(_, c string) (string, bool) { return html.EscapeString(c) + "<script>x</script>", true },
+		"an attribute": func(_, c string) (string, bool) {
 			return `<span class="hl-k" id="x">` + html.EscapeString(c) + `</span>`, true
 		},
-		"another class": func(c, _ string) (string, bool) {
+		"another class": func(_, c string) (string, bool) {
 			return `<span class="sv-bar">` + html.EscapeString(c) + `</span>`, true
 		},
-		"unescaped": func(c, _ string) (string, bool) { return c, true },
-		"left open": func(c, _ string) (string, bool) { return `<span class="hl-k">` + html.EscapeString(c), true },
-		"closed twice": func(c, _ string) (string, bool) {
+		"unescaped": func(_, c string) (string, bool) { return c, true },
+		"left open": func(_, c string) (string, bool) { return `<span class="hl-k">` + html.EscapeString(c), true },
+		"closed twice": func(_, c string) (string, bool) {
 			return `</span>` + html.EscapeString(c) + `<span class="hl-k">`, true
 		},
-		"lost text": func(c, _ string) (string, bool) { return html.EscapeString(c[1:]), true },
-		"lost end":  func(c, _ string) (string, bool) { return html.EscapeString(c[:len(c)-1]), true },
-		"deep": func(c, _ string) (string, bool) {
+		"lost text": func(_, c string) (string, bool) { return html.EscapeString(c[1:]), true },
+		"lost end":  func(_, c string) (string, bool) { return html.EscapeString(c[:len(c)-1]), true },
+		"deep": func(_, c string) (string, bool) {
 			return strings.Repeat(`<span class="hl-k">`, 600) + html.EscapeString(c) + strings.Repeat("</span>", 600), true
 		},
 		"a panic": func(string, string) (string, bool) { panic("lexer") },
@@ -634,7 +634,7 @@ func TestHighlighterIsNotBelieved(t *testing.T) {
 
 func TestNoHighlighterAndNoWishForOne(t *testing.T) {
 	called := false
-	r := NewRenderer(func(c, _ string) (string, bool) { called = true; return html.EscapeString(c), true })
+	r := NewRenderer(func(_, c string) (string, bool) { called = true; return html.EscapeString(c), true })
 	if r.Render("```sh\nx\n```", false); called {
 		t.Error("the highlighter was reached for a sheet that is not to be coloured")
 	}

@@ -72,7 +72,7 @@ const (
 // opening fence. The answer is the code through html.EscapeString with only
 // <span class="hl-..."> around parts of it, or false to leave it plain. An
 // answer that is anything else is not used.
-type Highlighter func(code, info string) (string, bool)
+type Highlighter func(info, code string) (string, bool)
 
 // Heading is one line of the outline.
 type Heading struct {
@@ -504,20 +504,20 @@ func (w *writer) coloured(code, info string) string {
 		return plain
 	}
 	w.highlighted += len(code)
-	if out, ok := tryHighlight(w.highlight, code, info); ok && onlySpans(out, plain) {
+	if out, ok := tryHighlight(w.highlight, info, code); ok && onlySpans(out, plain) {
 		return out
 	}
 	return plain
 }
 
 // tryHighlight: a fault in a lexer costs the colours, not the sheet.
-func tryHighlight(h Highlighter, code, info string) (out string, ok bool) {
+func tryHighlight(h Highlighter, info, code string) (out string, ok bool) {
 	defer func() {
 		if recover() != nil {
 			ok = false
 		}
 	}()
-	return h(code, info)
+	return h(info, code)
 }
 
 var hlSpan = regexp.MustCompile(`^<span class="hl-[a-z0-9]+">`)
