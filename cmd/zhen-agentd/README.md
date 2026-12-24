@@ -39,6 +39,7 @@ kill -TERM <pid>      # or just ^C in foreground
 |-------|------|---------|-------|
 | `goal` | string | (required) | the user goal |
 | `question` | string | "" | optional: what the person typed, when `goal` wraps it in history or system state. Seeds retrieval in place of `goal` and changes nothing else |
+| `tainted` | bool | false | set it when `goal` holds text that is not the person's own question: rows, a file, earlier turns, live state. The run then starts as one that has read tool output, so its first change is held too. It only makes a run stricter: a change after an observation is held whatever this says |
 | `project_root` | string | "" | optional — must equal the daemon's bound `-project-root` if set |
 | `session_id` | string | auto-generated | for audit-log correlation |
 | `k` | int | 5 | top-K topics for seed retrieval |

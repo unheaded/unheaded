@@ -45,14 +45,20 @@ type Question struct {
 	MaxTurns    int     `json:"max_turns"`
 	Temperature float64 `json:"temperature"`
 	RandomSeed  int     `json:"seed"`
+	// Tainted says that Goal holds more than the person's question. The daemon
+	// then holds the first change of the run for a person too. A daemon from
+	// before the field does not know it, and holds only what comes after a
+	// tool's output.
+	Tainted bool `json:"tainted"`
 }
 
 // NewQuestion is a question with the settings the web UI asks with.
 func NewQuestion(goal, question string) Question {
+	tainted := goal != question
 	if r := []rune(question); len(r) > maxSeedRunes {
 		question = string(r[:maxSeedRunes])
 	}
-	return Question{Goal: goal, Seed: question, K: 5, MaxTokens: 600, MaxTurns: 4, Temperature: 0, RandomSeed: 42}
+	return Question{Goal: goal, Seed: question, K: 5, MaxTokens: 600, MaxTurns: 4, Temperature: 0, RandomSeed: 42, Tainted: tainted}
 }
 
 // Size is how many bytes the daemon is sent.
@@ -70,22 +76,58 @@ type Answer struct {
 	Tokens int
 }
 
-// Ask puts a question to the model through the daemon's gate, as who. It ends
-// with ctx: nobody reads the answer to a closed tab, and there is one model
-// for everybody.
+// Place is one of a person's places for a call, held for a question from
+// before the work of putting it together.
+type Place struct {
+	c     *Client
+	who   Caller
+	leave func()
+}
+
+// Place takes a place for a question of who's, or says that there is none
+// (ErrPersonFull, ErrFull). The caller must Leave it.
+func (c *Client) Place(who Caller) (*Place, error) {
+	if who == nil {
+		return nil, errNobody
+	}
+	leave, err := c.work.enter(who.Subject(), "question")
+	if err != nil {
+		return nil, err
+	}
+	return &Place{c: c, who: who, leave: leave}, nil
+}
+
+// Leave gives the place back.
+func (p *Place) Leave() { p.leave() }
+
+// Ask is Place.Ask for a question that is ready.
+func (c *Client) Ask(ctx context.Context, who Caller, q Question) (Answer, error) {
+	p, err := c.Place(who)
+	if err != nil {
+		return Answer{}, err
+	}
+	defer p.Leave()
+	return p.Ask(ctx, q)
+}
+
+// Ask puts a question to the model through the daemon's gate. It ends with
+// ctx: nobody reads the answer to a closed tab, and there is one model for
+// everybody.
 //
 // An error is ErrGate when the daemon is away, refuses, is full or fails. The
-// log has one line when that begins and one when it is over, however many ask.
-func (c *Client) Ask(ctx context.Context, who Caller, q Question) (Answer, error) {
-	reply, err := c.do(ctx, who, call{name: "question", path: askPath, limit: c.cfg.Limits.Ask, body: q})
+// log has one line when that begins and one when it is over, however many ask,
+// and one for each question it refuses because of who asks.
+func (p *Place) Ask(ctx context.Context, q Question) (Answer, error) {
+	c := p.c
+	reply, err := c.send(ctx, p.who, call{path: askPath, limit: c.cfg.Limits.Ask, body: q})
 	switch {
-	case errors.Is(err, ErrPersonFull) || errors.Is(err, ErrFull):
+	case errors.Is(err, ErrFull):
 		return Answer{}, err // never sent: it says nothing of the daemon
 	case ctx.Err() != nil:
 		return Answer{}, ctx.Err()
 	case reply.Status == http.StatusUnauthorized, reply.Status == http.StatusForbidden:
 		return Answer{}, c.gateIsDown(gateError(fmt.Sprintf("zhen-agentd refused the web UI (HTTP %d): check the login's role "+
-			"and the daemon's ZHEN_UI_FRONTS", reply.Status)), err)
+			"and the daemon's ZHEN_UI_FRONTS", reply.Status)), refusedPerson(p.who.Subject()))
 	case reply.Status == http.StatusTooManyRequests, reply.Status >= 500:
 		return Answer{}, c.gateIsDown(gateError(fmt.Sprintf("%s (HTTP %d)", gateDown, reply.Status)), err)
 	case errors.Is(err, ErrUnreachable):
@@ -113,10 +155,21 @@ func (c *Client) Ask(ctx context.Context, who Caller, q Question) (Answer, error
 	return a, nil
 }
 
+// refusedPerson is the subject whose question the daemon did not take. It is
+// their login's trouble, or a setting's: the gate is up.
+type refusedPerson string
+
+func (r refusedPerson) Error() string { return "refused " + string(r) }
+
 func (c *Client) gateIsDown(say gateError, cause error) error {
 	c.unavailable.Add(1)
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	var who refusedPerson
+	if errors.As(cause, &who) {
+		c.cfg.Log.Warn().Str("subject", string(who)).Msg(string(say))
+		return say
+	}
 	if !c.down {
 		c.down = true
 		c.cfg.Log.Warn().AnErr("reason", cause).Msg(string(say))

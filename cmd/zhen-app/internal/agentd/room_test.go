@@ -8,11 +8,16 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/rs/zerolog"
+	"golang.org/x/time/rate"
 
 	"unheaded/cmd/zhen-app/internal/gate/gatetest"
 )
@@ -105,22 +110,209 @@ func TestTheEmergencyStopHasAPlaceOfItsOwn(t *testing.T) {
 	ended.Wait()
 }
 
-// TestTheReadsAreBoundedToo: what has a place of its own has not every place.
-func TestTheReadsAreBoundedToo(t *testing.T) {
-	c, entered, letGo := hanging(t)
+// TestTheEmergencyStopWaitsForNoRead, one's own or another's, and for no
+// resume, which looks like it.
+func TestTheEmergencyStopWaitsForNoRead(t *testing.T) {
+	stops := make(chan struct{}, 64)
+	entered, hold := make(chan struct{}, 64), make(chan struct{})
+	c := client(t, func(w http.ResponseWriter, r *http.Request) {
+		if b, _ := io.ReadAll(r.Body); strings.Contains(string(b), `"paused":true`) {
+			stops <- struct{}{}
+		} else {
+			entered <- struct{}{}
+			<-hold
+		}
+		_, _ = io.WriteString(w, `{"status":"ok"}`)
+	}, 15*time.Second)
+	letGo := sync.OnceFunc(func() { close(hold) })
+	t.Cleanup(letGo)
 	var ended sync.WaitGroup
-	for range 2 {
-		ended.Go(func() { _, _ = c.PauseScheduler(t.Context(), named("olga"), true) })
+	hang := func(call func()) {
+		ended.Go(call)
 		<-entered
 	}
-	if _, err := c.Models(t.Context(), named("olga")); !errors.Is(err, ErrPersonFull) {
-		t.Errorf("a third: %v", err)
+	for _, who := range []string{"olga", "olga", "ann", "ann"} {
+		hang(func() { _, _ = c.Schedules(t.Context(), named(who)) })
+		hang(func() { _, _ = c.PauseScheduler(t.Context(), named(who), false) })
 	}
-	if got := c.Running(); len(got) != 2 {
+	for _, who := range []string{"olga", "eve"} {
+		if reply, err := c.PauseScheduler(t.Context(), named(who), true); err != nil || reply.Status != http.StatusOK {
+			t.Errorf("%s's emergency stop: %d %v", who, reply.Status, err)
+		}
+	}
+	if len(stops) != 2 {
+		t.Errorf("the daemon heard %d stops", len(stops))
+	}
+	letGo()
+	ended.Wait()
+}
+
+// TestTheReadsAndTheStopsAreBoundedToo: what has a place of its own has not
+// every place.
+func TestTheReadsAndTheStopsAreBoundedToo(t *testing.T) {
+	c, entered, letGo := hanging(t)
+	var ended sync.WaitGroup
+	stop := func() error { _, err := c.PauseScheduler(t.Context(), named("olga"), true); return err }
+	read := func() error { _, err := c.Models(t.Context(), named("olga")); return err }
+	for _, call := range []func() error{stop, stop, read, read} {
+		ended.Go(func() { _ = call() })
+		<-entered
+	}
+	for name, call := range map[string]func() error{"stop": stop, "read": read} {
+		if err := call(); !errors.Is(err, ErrPersonFull) {
+			t.Errorf("a third %s: %v", name, err)
+		}
+	}
+	if got := c.Running(); len(got) != 4 {
 		t.Errorf("running %q", got)
 	}
 	letGo()
 	ended.Wait()
+}
+
+// limited is a daemon with zhen-agentd's limit for one address: rate calls a
+// second and burst at once. It counts what it refuses.
+func limited(t *testing.T, perSecond, burst int) (base string, refused *atomic.Int32, spend func()) {
+	t.Helper()
+	bucket := rate.NewLimiter(rate.Limit(perSecond), burst)
+	refused = &atomic.Int32{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		if !bucket.Allow() {
+			refused.Add(1)
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = io.WriteString(w, `{"error":"rate limit exceeded"}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"status":"ok","answer":"a"}`)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL, refused, func() {
+		for bucket.Allow() {
+		}
+	}
+}
+
+// TestTheAppStaysUnderTheDaemonsLimit: one person with many quick calls. The
+// daemon refuses none, so it has room for the stop, and another person's call
+// waits a moment and is made.
+func TestTheAppStaysUnderTheDaemonsLimit(t *testing.T) {
+	base, refused, _ := limited(t, 50, 100)
+	c, err := New(Config{BaseURL: base, Transport: &http.Transport{}, MaxCalls: 16, MaxCallsPerPerson: 4, CallsPerSecond: 40, Log: zerolog.Nop(),
+		Limits: Limits{Ask: time.Minute, Scheduler: time.Minute, Probe: time.Minute}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var loops sync.WaitGroup
+	began, done := time.Now(), make(chan struct{})
+	for range 4 {
+		loops.Go(func() {
+			for {
+				select {
+				case <-done:
+					return
+				default:
+					_, _ = c.Schedules(t.Context(), named("olga"))
+				}
+			}
+		})
+	}
+	for time.Since(began) < 2*time.Second {
+		for name, call := range map[string]func() (Reply, error){
+			"a stop": func() (Reply, error) { return c.PauseScheduler(t.Context(), named("ann"), true) },
+			"a read": func() (Reply, error) { return c.Models(t.Context(), named("ann")) },
+		} {
+			start := time.Now()
+			if reply, err := call(); err != nil || reply.Status != http.StatusOK || time.Since(start) > 5*time.Second {
+				t.Errorf("%s: %d %v after %s", name, reply.Status, err, time.Since(start))
+			}
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	close(done)
+	loops.Wait()
+	if n := refused.Load(); n != 0 {
+		t.Errorf("the daemon refused %d calls", n)
+	}
+}
+
+// TestAStopDoesNotWaitItsTurn: with every turn of the next seconds given away.
+func TestAStopDoesNotWaitItsTurn(t *testing.T) {
+	base, _, _ := limited(t, 1000, 1000)
+	c, err := New(Config{BaseURL: base, Transport: &http.Transport{}, MaxCalls: 16, MaxCallsPerPerson: 8, CallsPerSecond: 1, Log: zerolog.Nop(),
+		Limits: Limits{Scheduler: time.Minute, Probe: time.Minute}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, leave := context.WithCancel(t.Context())
+	var waiting sync.WaitGroup
+	for range 8 { // two are sent at once, the last in six seconds
+		waiting.Go(func() { _, _ = c.Schedules(ctx, named("olga")) })
+	}
+	for len(c.Running()) != 6 {
+		time.Sleep(time.Millisecond)
+	}
+	began := time.Now()
+	if reply, err := c.PauseScheduler(t.Context(), named("olga"), true); err != nil || reply.Status != http.StatusOK || time.Since(began) > 3*time.Second {
+		t.Errorf("%d %v after %s", reply.Status, err, time.Since(began))
+	}
+	leave()
+	waiting.Wait()
+}
+
+// TestAStopIsSentAgain: other programs share the app's address at the daemon
+// and can have spent its allowance. No other call is repeated.
+func TestAStopIsSentAgain(t *testing.T) {
+	base, refused, spend := limited(t, 4, 1)
+	c := clientAt(t, base, 20*time.Second, io.Discard)
+	spend()
+	if reply, err := c.PauseScheduler(t.Context(), named("olga"), true); err != nil || reply.Status != http.StatusOK || refused.Load() == 0 {
+		t.Errorf("a stop: %d %v, refused %d times", reply.Status, err, refused.Load())
+	}
+	spend()
+	n := refused.Load()
+	if reply, err := c.PauseScheduler(t.Context(), named("olga"), false); err != nil || reply.Status != http.StatusTooManyRequests || refused.Load() != n+1 {
+		t.Errorf("a resume: %d %v, refused %d times", reply.Status, err, refused.Load()-n)
+	}
+	// And it ends: with a daemon that refuses it for good, at the call's limit.
+	base, refused, spend = limited(t, 1, 1)
+	never := clientAt(t, base, 500*time.Millisecond, io.Discard)
+	spend()
+	began := time.Now()
+	if reply, _ := never.PauseScheduler(t.Context(), named("olga"), true); reply.Status != http.StatusTooManyRequests || time.Since(began) > 5*time.Second || refused.Load() < 2 {
+		t.Errorf("%d after %s", reply.Status, time.Since(began))
+	}
+}
+
+// TestAPlaceIsTakenBeforeTheQuestionIsReady, and is one of the person's.
+func TestAPlaceIsTakenBeforeTheQuestionIsReady(t *testing.T) {
+	c := client(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{"answer":"a"}`) }, time.Minute)
+	first, err := c.Place(named("olga"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := c.Place(named("olga"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Place(named("olga")); !errors.Is(err, ErrPersonFull) {
+		t.Errorf("a third: %v", err)
+	}
+	if got := c.Running(); len(got) != 2 || !strings.HasPrefix(got[0], "question for olga, ") {
+		t.Errorf("running %q", got)
+	}
+	// Every place is taken, and the question asked from one needs no other.
+	if a, err := first.Ask(t.Context(), NewQuestion("q", "q")); err != nil || a.Text != "a" {
+		t.Errorf("%+v %v", a, err)
+	}
+	first.Leave()
+	second.Leave()
+	if got := c.Running(); len(got) != 0 {
+		t.Errorf("still running: %q", got)
+	}
+	if _, err := c.Place(nil); err == nil {
+		t.Error("nobody has a place")
+	}
 }
 
 func TestWhatTheBrowserIsTold(t *testing.T) {

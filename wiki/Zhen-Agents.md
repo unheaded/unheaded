@@ -172,3 +172,5 @@ The worker never starts, stops or swaps a model. Finding the lease held, it defe
 ## /api/v1/agent/ask and approval tokens
 
 `/ask` runs a model loop and answers whoever called it over HTTP, which may itself be a model. Its refused-pending writes are therefore treated like any agent loop's: queued in the Well with `-confirm-queue` (the trace carries only the queue id; Stevie decides with `zhen-claude confirm`), otherwise denied. No token is returned. `-ask-tokens` restores the old behaviour for a listener no model can reach.
+
+**`tainted`.** The gate holds a run's changes once the model has read tool output, because that text is not the person's. A caller that puts such text into `goal` itself (card titles, a file, earlier turns, live state) sends `"tainted": true`, and the run's first change is held as well. The field only makes a run stricter: `false` is the same as leaving it out, a change after an observation is held either way, and a value that is no boolean is a 400. `cmd/zhen-app` sets it on every question that carries more than the question. A daemon from before the field ignores it and holds nothing more, so roll out the daemon first, then the app.

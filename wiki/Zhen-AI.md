@@ -141,6 +141,9 @@ Every setting is read from the environment once, at start; a bad one stops the p
 | **How many at once** | | |
 | `ZHEN_MAX_CALLS` | 16 | Calls into zhen-agentd. One more gets 503. The emergency stop and the reads have as many again to themselves |
 | `ZHEN_MAX_CALLS_PER_PERSON` | 4 | Of those, for one person. One more gets 429 |
+| `ZHEN_CALLS_PER_SECOND` | 8 | Calls into zhen-agentd a second, twice as many at once; the others wait their turn, the emergency stop does not. Keep it under the daemon's `-rate-limit` and twice it under `-rate-burst` (10 and 25 in its unit) |
+| `ZHEN_MAX_SEARCHES` | 4 | 1 to 64: `POST /api/v1/search` and `/api/v1/context` at once. One that finds no place within 5 s gets 503 |
+| `ZHEN_MAX_SEARCHES_PER_PERSON` | 2 | Of those, for one person. One more gets 429 |
 | `ZHEN_MAX_LARGE_ANSWERS` | 2 | 1 to 64: rendered sheets (`GET /api/v1/source`) and coloured bodies (`POST /api/v1/highlight`) in memory. One that finds no place within 5 s gets 503 with `Retry-After`. For each more, give the unit's `MemoryMax`, `MemoryHigh` and `GOMEMLIMIT` 100 MB |
 
 Retired: `ZHEN_BIND_ADDR` (no TCP port, ADR-138), `ZHEN_PROXY_VIA_AGENTD` (no way to the model but the gate), `ZHEN_AGENTD_API_KEY` and `ZHEN_AGENTD_NO_AUTH` (the app has no key; a call carries the person's token). Set, each stops the program.

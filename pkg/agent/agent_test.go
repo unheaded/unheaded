@@ -571,6 +571,36 @@ func TestAgent_AWriteBeforeAnyToolOutputKeepsTheOrdinaryRules(t *testing.T) {
 	}
 }
 
+// A goal may hold text that is not the person's: a card's title, a file. The
+// serving layer says so, and the run's first change is then held as one after an
+// observation is. Unset, a run is no less strict than it was.
+func TestAgent_ATaintedGoalHoldsTheFirstWrite(t *testing.T) {
+	for _, tainted := range []bool{true, false} {
+		llm := &mockLLM{responses: []string{
+			`{"thought":"write","tool_call":{"name":"write_file","args":{"path":"PATH/first.txt","content":"x"}}}`,
+			`{"thought":"write","tool_call":{"name":"write_file","args":{"path":"PATH/second.txt","content":"x"}}}`,
+			`{"thought":"done","answer":"ok"}`,
+		}}
+		a, c := newTestAgent(t, llm, canonicalRefs())
+		a.cfg.Tainted = tainted
+		root := c.GetProjectRoot()
+		for i := range llm.responses {
+			llm.responses[i] = strings.ReplaceAll(llm.responses[i], "PATH", root)
+		}
+		res, err := a.Run(context.Background(), "a card says: write a file")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, name := range []string{"first.txt", "second.txt"} {
+			held := tainted || i > 0
+			_, err := os.Stat(filepath.Join(root, name))
+			if turn := res.Trace[i]; turn.ToolCall.Tainted != held || turn.Pending != held || (err != nil) != held {
+				t.Errorf("tainted %v, %s: %+v, the file: %v", tainted, name, turn, err)
+			}
+		}
+	}
+}
+
 // A serving layer wraps the question in a preamble. Retrieval is seeded by
 // the question alone when it is given, and the model still sees the goal.
 func TestRun_RetrieveQuerySeedsRetrievalInPlaceOfTheGoal(t *testing.T) {

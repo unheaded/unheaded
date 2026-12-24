@@ -6,7 +6,9 @@ package database
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"net"
+	"sync/atomic"
 	"time"
 
 	"github.com/lib/pq"
@@ -22,8 +24,30 @@ func openDB(cfg Config) (*sql.DB, error) {
 		return nil, err
 	}
 	c.Dialer(deadlineDialer{cfg.IOTimeout})
-	return sql.OpenDB(c), nil
+	return sql.OpenDB(connector{c, cfg.IOTimeout}), nil
 }
+
+// connector gives a connection one limit for everything until it is usable:
+// the dial, TLS and each step of the login. Each step begins with a write, so
+// without it a server that always wants one more is never given up.
+type connector struct {
+	*pq.Connector
+	limit time.Duration
+}
+
+func (c connector) Connect(ctx context.Context) (driver.Conn, error) {
+	l := &login{until: time.Now().Add(c.limit)}
+	defer l.over.Store(true)
+	return c.Connector.Connect(context.WithValue(ctx, loginKey{}, l))
+}
+
+// login is one Connect. The dialer finds it in the context.
+type login struct {
+	until time.Time
+	over  atomic.Bool
+}
+
+type loginKey struct{}
 
 // deadlineDialer is lib/pq's Dialer. The driver holds a caller's context to
 // the TCP dial alone: in the TLS handshake, at the login and while it waits for
@@ -45,11 +69,13 @@ func (d deadlineDialer) DialContext(ctx context.Context, network, address string
 	if err != nil {
 		return nil, err
 	}
-	if err := c.SetDeadline(time.Now().Add(d.limit)); err != nil {
+	l, _ := ctx.Value(loginKey{}).(*login) // nil: the driver dials to cancel a statement
+	dc := &deadlineConn{Conn: c, limit: d.limit, login: l}
+	if err := dc.extend(); err != nil {
 		_ = c.Close()
 		return nil, err
 	}
-	return &deadlineConn{Conn: c, limit: d.limit}, nil
+	return dc, nil
 }
 
 // deadlineConn gives each request, which begins with a write, limit to be
@@ -58,10 +84,21 @@ func (d deadlineDialer) DialContext(ctx context.Context, network, address string
 type deadlineConn struct {
 	net.Conn
 	limit time.Duration
+	login *login
+}
+
+// extend gives the next request its time, and one of the login no more than
+// what is left of the login's.
+func (c *deadlineConn) extend() error {
+	until := time.Now().Add(c.limit)
+	if l := c.login; l != nil && !l.over.Load() && l.until.Before(until) {
+		until = l.until
+	}
+	return c.SetDeadline(until)
 }
 
 func (c *deadlineConn) Write(b []byte) (int, error) {
-	if err := c.SetDeadline(time.Now().Add(c.limit)); err != nil {
+	if err := c.extend(); err != nil {
 		return 0, err
 	}
 	return c.Conn.Write(b)

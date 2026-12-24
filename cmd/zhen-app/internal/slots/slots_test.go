@@ -92,6 +92,46 @@ func TestTheSlotIsHeldUntilTheAnswerIsWritten(t *testing.T) {
 	}
 }
 
+// TestOnePersonHasNotEverySlot: what one runs and waits for is bounded, so
+// another finds a slot.
+func TestOnePersonHasNotEverySlot(t *testing.T) {
+	s := New(3).PerPerson(2, func(r *http.Request) string { return r.Header.Get("Who") })
+	s.patience = time.Minute
+	entered, let := make(chan struct{}, 8), make(chan struct{})
+	h := s.Hold(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		entered <- struct{}{}
+		select {
+		case <-let:
+		case <-time.After(10 * time.Second): // a request that should have been refused
+		}
+	}))
+	ask := func(who string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/", nil)
+		r.Header.Set("Who", who)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	var all sync.WaitGroup
+	for _, who := range []string{"vic", "vic", "ann"} {
+		all.Go(func() {
+			if w := ask(who); w.Code != http.StatusOK {
+				t.Errorf("%s: %d", who, w.Code)
+			}
+		})
+		<-entered
+	}
+	if w := ask("vic"); w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "5" ||
+		strings.TrimSpace(w.Body.String()) != `{"error":"you have too many of these requests running already: wait for one to end, then send this again"}` {
+		t.Errorf("a third of one person: %d %s", w.Code, w.Body)
+	}
+	close(let)
+	all.Wait()
+	if w := ask("vic"); w.Code != http.StatusOK || len(s.own) != 0 {
+		t.Errorf("after them: %d, %v are counted still", w.Code, s.own)
+	}
+}
+
 func TestAPanicGivesTheSlotBack(t *testing.T) {
 	s := New(1)
 	h := s.Hold(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("a fault") }))

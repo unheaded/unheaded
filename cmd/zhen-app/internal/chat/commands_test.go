@@ -244,3 +244,50 @@ func TestAQuestionThatOnlyLooksLikeACommand(t *testing.T) {
 		t.Error("a question changed the schedule")
 	}
 }
+
+// TestAStopIsUnderstood: with punctuation, in capitals, with a space too many,
+// it is the stop, and no question that the model may answer with "stopped".
+func TestAStopIsUnderstood(t *testing.T) {
+	b := newBench(t)
+	for _, q := range []string{"emergency stop!", "EMERGENCY STOP!!!", "Emergency  stop", "emergency\tstop.", "stop all.", "`kill all`", "**emergency stop**", "\"stop all\"", "emergency stop\u200b", "¡emergency stop!"} {
+		if got := b.command(q); !strings.HasPrefix(got, "**EMERGENCY STOP**: ") {
+			t.Errorf("%q: %q", q, got)
+		}
+		if call := b.daemon.last(t); call.path != "POST /api/v1/scheduler/pause" || call.body["paused"] != true {
+			t.Errorf("%q: %+v", q, call)
+		}
+	}
+	for q, want := range map[string]string{"list schedules?": "Schedule", "Help!": "**Zhenai Commands**", "trust?": "**Zhenai Trust Level", " list   runbooks ": "**3 runbooks"} {
+		if got := b.command(q); !strings.Contains(got, want) {
+			t.Errorf("%q: %q", q, got)
+		}
+	}
+}
+
+// TestAnEverydaySentenceSchedulesNothing: a schedule is one name, the word
+// every and one interval the daemon knows, and nothing else.
+func TestAnEverydaySentenceSchedulesNothing(t *testing.T) {
+	b := newBench(t)
+	for _, q := range []string{"Schedule the team lunch: everyone brings food", "schedule lunch every friday", "schedule lunch every", "schedule everything", "schedule a b every 6h",
+		"schedule a every 6 hours", "schedule a at 6h", "schedule a every 6h please", "Unschedule the team lunch", "unschedule a\nb", "unschedule"} {
+		b.ask(q, "session_id", q)
+		if call := b.daemon.last(t); call.path != "POST /api/v1/agent/ask" || call.body["question"] != q {
+			t.Errorf("%q did not reach the model: %+v", q, call)
+		}
+	}
+	for q, every := range map[string]string{"schedule a every 6h": "6h", "Schedule a\tevery 30m": "30m", "schedule a every daily@03:00": "daily@03:00", "schedule a every weekly@sun@03:00": "weekly@sun@03:00"} {
+		b.ask(q)
+		if call := b.daemon.last(t); call.path != "POST /api/v1/scheduler/add" || call.body["name"] != "a" || call.body["every"] != every {
+			t.Errorf("%q: %+v", q, call)
+		}
+	}
+}
+
+// TestALongReasonIsCut: it is the daemon's own text, and it is quoted.
+func TestALongReasonIsCut(t *testing.T) {
+	b := newBench(t)
+	b.daemon.status, b.daemon.reply = http.StatusInternalServerError, `{"status":"error","reason":"`+strings.Repeat("é", 100000)+`"}`
+	if got := b.command("schedule a every 6h"); got != "Schedule error (500): "+strings.Repeat("é", 600) {
+		t.Errorf("%d bytes: %.80s", len(got), got)
+	}
+}

@@ -89,7 +89,7 @@ func (c *Client) PauseScheduler(ctx context.Context, who Caller, paused bool) (R
 
 func (c *Client) scheduler(ctx context.Context, who Caller, op string, body map[string]any) (Reply, error) {
 	body["justification"], body["emitted_by"] = byHand("user-typed-schedule-command", "chat: "+op), emittedBy
-	return c.do(ctx, who, call{name: "schedule " + op, path: schedulerPath + op, limit: c.cfg.Limits.Scheduler, body: body, finish: true, urgent: op == "pause"})
+	return c.do(ctx, who, call{name: "schedule " + op, path: schedulerPath + op, limit: c.cfg.Limits.Scheduler, body: body, finish: true, urgent: body["paused"] == true})
 }
 
 // Job is one scheduled runbook.

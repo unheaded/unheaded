@@ -4,6 +4,7 @@
 package chat
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -14,6 +15,8 @@ import (
 const (
 	maxTurns    = 2 * 10 // a question and its answer are two
 	maxSessions = 100
+	// maxSessionsEach is one person's. The page has a new one at each load.
+	maxSessionsEach = 10
 	// replayedTurns is how many of them go along with the next question.
 	replayedTurns = 2 * 2
 )
@@ -47,20 +50,35 @@ func (h *history) last(s session, n int) []turn {
 	return append([]turn(nil), turns[max(0, len(turns)-n):]...)
 }
 
-// add keeps a question and its answer. A new session pushes the oldest out.
+// add keeps a question and its answer. A new session past a person's own number
+// pushes out their oldest, and one past the number of all the oldest of all.
 func (h *history) add(s session, question, answer string) {
 	pair := []turn{{"user", h.clean(question)}, {"assistant", h.clean(answer)}}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if _, known := h.sessions[s]; !known {
-		if len(h.order) >= maxSessions {
-			delete(h.sessions, h.order[0])
-			h.order = append([]session(nil), h.order[1:]...)
+		var own []int // where the person's others are in the order
+		for i, o := range h.order {
+			if o.person == s.person {
+				own = append(own, i)
+			}
+		}
+		switch {
+		case len(own) >= maxSessionsEach:
+			h.drop(own[0])
+		case len(h.order) >= maxSessions:
+			h.drop(0)
 		}
 		h.order = append(h.order, s)
 	}
 	turns := append(h.sessions[s], pair...)
 	h.sessions[s] = append([]turn(nil), turns[max(0, len(turns)-maxTurns):]...)
+}
+
+// drop forgets the session at i of the order.
+func (h *history) drop(i int) {
+	delete(h.sessions, h.order[i])
+	h.order = slices.Delete(h.order, i, i+1)
 }
 
 // clean strips before it cuts: half a payload no longer looks like one.

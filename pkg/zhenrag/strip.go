@@ -4,6 +4,7 @@
 package zhenrag
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 )
@@ -15,12 +16,23 @@ const strippedMark = "[tool_call payload stripped]"
 const ws = `[\s\v\x{1c}-\x{1f}\x{85}\p{Z}]*`
 
 var (
-	// encoding/json, which reads the model's answer, takes a key in any case.
-	toolCallKey = regexp.MustCompile(`(?i)"tool_call"` + ws + `:`)
+	// encoding/json, which reads the model's answer, takes a key in any case
+	// and with any of its characters escaped.
+	toolCallKey = regexp.MustCompile(`(?i)"` + escapable("tool_call") + `"` + ws + `:`)
 	// objectOpens is a brace of JSON, and not one of code or prose.
 	objectOpens = regexp.MustCompile(`^\{` + ws + `"`)
 	valueOpens  = regexp.MustCompile(`^` + ws + `[{\[]`)
 )
+
+// escapable matches an ASCII word each character of which may be its JSON
+// escape, of either case: "t", "\u0074" and "\u0054".
+func escapable(word string) string {
+	var b strings.Builder
+	for _, c := range word {
+		fmt.Fprintf(&b, `(?:%s|\\u00%02x|\\u00%02x)`, regexp.QuoteMeta(string(c)), strings.ToLower(string(c)), strings.ToUpper(string(c)))
+	}
+	return b.String()
+}
 
 // StripToolCallJSON replaces every JSON object of s that has a "tool_call"
 // key, wherever the key stands in it and however deep the object is, by a
@@ -29,7 +41,7 @@ var (
 //
 // It is for an earlier answer that goes back to the model, which would
 // otherwise find a finished tool call to copy (threat T7). The output holds
-// no "tool_call" followed by a colon, in any case. Its time is linear in len(s).
+// no "tool_call" followed by a colon, in any case or spelling. Its time is linear in len(s).
 func StripToolCallJSON(s string) string {
 	var out strings.Builder
 	for {

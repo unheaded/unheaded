@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -19,7 +20,9 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"unheaded/cmd/zhen-app/internal/agentd"
 	"unheaded/cmd/zhen-app/internal/front"
+	"unheaded/cmd/zhen-app/internal/gate/gatetest"
 	"unheaded/cmd/zhen-app/internal/listen"
 )
 
@@ -183,4 +186,41 @@ func TestTheLimitsAreWired(t *testing.T) {
 			t.Errorf("%s: %d after %s", key, w.Code, took)
 		}
 	}
+}
+
+// TestTheCallsAreCountedByTheirSettings: how many at once in all, how many of
+// them for one person, and how many a second.
+func TestTheCallsAreCountedByTheirSettings(t *testing.T) {
+	entered, hold := make(chan struct{}, 9), make(chan struct{})
+	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		entered <- struct{}{}
+		<-hold
+		_, _ = io.WriteString(w, `{"status":"ok"}`)
+	}))
+	t.Cleanup(daemon.Close)
+	letGo := sync.OnceFunc(func() { close(hold) })
+	t.Cleanup(letGo)
+	cfg := mustLoad(t, map[string]string{"ZHEN_AGENTD_URL": daemon.URL, "ZHEN_MAX_CALLS": "3", "ZHEN_MAX_CALLS_PER_PERSON": "2", "ZHEN_CALLS_PER_SECOND": "1"})
+	c, err := newDaemon(cfg, zerolog.Nop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	who := func(name string) gatetest.Person { return gatetest.Person{Name: name} }
+	var ended sync.WaitGroup
+	began := time.Now()
+	for _, name := range []string{"olga", "olga", "ann"} { // two at once, and the third after a second
+		ended.Go(func() { _, _ = c.Confirm(t.Context(), who(name), "t") })
+		<-entered
+	}
+	if took := time.Since(began); took < 800*time.Millisecond || took > 10*time.Second {
+		t.Errorf("three calls at one a second were sent in %s", took)
+	}
+	if _, err := c.Confirm(t.Context(), who("olga"), "t"); !errors.Is(err, agentd.ErrPersonFull) {
+		t.Errorf("a third of one person: %v", err)
+	}
+	if _, err := c.Confirm(t.Context(), who("eve"), "t"); !errors.Is(err, agentd.ErrFull) {
+		t.Errorf("a fourth: %v", err)
+	}
+	letGo()
+	ended.Wait()
 }

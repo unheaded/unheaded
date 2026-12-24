@@ -87,8 +87,8 @@ type Config struct {
 	// file path. Empty means none is configured.
 	SSLRootCert string
 	// IOTimeout is how long the server may take to answer one request in full,
-	// the connection's own handshakes included; then the connection is given
-	// up. Zero: no limit, and a server that goes silent holds its caller, since
+	// and for a connect as a whole (dial, TLS, login); then the connection is
+	// given up. Zero: no limit, and a server that goes silent holds its caller, since
 	// the driver does not hold a context to a read. Set it a little over the
 	// longest statement's own timeout, so that a slow statement is cancelled and
 	// only a silent server costs the connection.

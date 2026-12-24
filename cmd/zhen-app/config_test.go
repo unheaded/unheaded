@@ -232,7 +232,7 @@ func TestTheDefaults(t *testing.T) {
 		SchedulerTimeout: 30 * time.Second, ProbeTimeout: 2 * time.Second,
 		MaxBodyBytes: 1 << 20, MaxQuestionBytes: 8 << 10, MaxFileBytes: 24 << 10, MaxTurnBytes: 4 << 10, MaxAskBytes: 60 << 10, MaxSavedBytes: 32 << 10,
 		StopGrace: 18 * time.Second, MaxCalls: 16, MaxCallsPerPerson: 4,
-		MaxLargeAnswers: 2,
+		MaxLargeAnswers: 2, CallsPerSecond: 8, MaxSearches: 4, MaxSearchesPerPerson: 2,
 	}
 	targets := cfg.HealthTargets
 	cfg.HealthTargets = nil
@@ -272,7 +272,7 @@ func TestTheSettingsAreRead(t *testing.T) {
 		"ZHEN_MODEL_SWITCH_TIMEOUT": "5s", "ZHEN_KANBAN_TIMEOUT": "6s", "ZHEN_SCHEDULER_TIMEOUT": "7s", "ZHEN_PROBE_TIMEOUT": "8s",
 		"ZHEN_MAX_BODY_BYTES": "1", "ZHEN_MAX_QUESTION_BYTES": "2", "ZHEN_MAX_FILE_BYTES": "3", "ZHEN_MAX_ASK_BYTES": "4", "ZHEN_MAX_SAVED_BYTES": "5",
 		"ZHEN_MAX_TURN_BYTES": "6", "ZHEN_STOP_GRACE": "9s", "ZHEN_MAX_CALLS": "7", "ZHEN_MAX_CALLS_PER_PERSON": "8",
-		"ZHEN_MAX_LARGE_ANSWERS": "9",
+		"ZHEN_MAX_LARGE_ANSWERS": "9", "ZHEN_CALLS_PER_SECOND": "10", "ZHEN_MAX_SEARCHES": "11", "ZHEN_MAX_SEARCHES_PER_PERSON": "12",
 	})
 	if !slices.Equal(cfg.AllowedHosts, []string{"west.lan", "10.10.20.1", "fd00::1", "a_b-c.lan"}) {
 		t.Errorf("hosts %q", cfg.AllowedHosts)
@@ -291,7 +291,7 @@ func TestTheSettingsAreRead(t *testing.T) {
 		ModelSwitchTimeout: 5 * time.Second, KanbanTimeout: 6 * time.Second, SchedulerTimeout: 7 * time.Second, ProbeTimeout: 8 * time.Second,
 		MaxBodyBytes: 1, MaxQuestionBytes: 2, MaxFileBytes: 3, MaxAskBytes: 4, MaxSavedBytes: 5,
 		MaxTurnBytes: 6, StopGrace: 9 * time.Second, MaxCalls: 7, MaxCallsPerPerson: 8,
-		MaxLargeAnswers: 9,
+		MaxLargeAnswers: 9, CallsPerSecond: 10, MaxSearches: 11, MaxSearchesPerPerson: 12,
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("got  %+v\nwant %+v", cfg, want)
@@ -317,6 +317,10 @@ func TestABadSettingStopsTheProgram(t *testing.T) {
 		"ZHEN_MAX_CALLS":            {"0", "-1", "1025"},
 		"ZHEN_MAX_CALLS_PER_PERSON": {"0"},
 		"ZHEN_MAX_LARGE_ANSWERS":    {"0", "-1", "65", "two"},
+		"ZHEN_CALLS_PER_SECOND":     {"0", "-1", "1001", "1.5"},
+		"ZHEN_MAX_SEARCHES":         {"0", "65"},
+
+		"ZHEN_MAX_SEARCHES_PER_PERSON": {"0", "65"},
 	} {
 		for _, v := range bad {
 			refuses(t, key, v)
@@ -394,5 +398,17 @@ func TestTheCommandLine(t *testing.T) {
 		if !strings.HasPrefix(out.String(), c.stdout) || (c.stdout == "") != (out.Len() == 0) || errOut.String() != c.stderr {
 			t.Errorf("%v: stdout %q, stderr %q", c.args, out.String(), errOut.String())
 		}
+	}
+}
+
+// TestAQuestionMayTakeAsLongAsItsParts: the server gives up on a response at
+// longestCall and a little more, and it must not before the parts have.
+func TestAQuestionMayTakeAsLongAsItsParts(t *testing.T) {
+	c := config{VorTimeout: 3 * time.Second, AskTimeout: 5 * time.Second, ProbeTimeout: time.Millisecond}
+	c.Well.Timeout = time.Second
+	// Five reads, each waiting its turn and then running, and two turns, which
+	// wait three times as long (internal/well).
+	if got, want := c.longestCall(), 26*time.Second+2*time.Millisecond; got != want {
+		t.Errorf("%s, want %s", got, want)
 	}
 }
