@@ -29,7 +29,9 @@ func rbMeta(meta string) string {
 // runbook's bytes and the piece of the state the refusal must name (""
 // means the runbook is approved). The file is the one table of the rule;
 // cmd/zhen-agentd's scheduler tests meet a part of it through the fake
-// Champion. clock marks a row whose verdict
+// Champion, and tests/runbooks/test_draft_status.py holds run-runbook.py
+// --require-approved to the same rows: a row added here binds both. clock
+// marks a row whose verdict
 // depends on the day it is judged (the table's day is approvalNow); only
 // the tests with a fixed clock read those.
 type approvalState struct {

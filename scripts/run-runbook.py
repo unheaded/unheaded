@@ -12,6 +12,8 @@ Reads a runbook YAML file and executes steps sequentially with:
 - Rollback on failure
 - Dry-run mode for validation
 - Steps with `host:` run only on that host (exit 2 elsewhere)
+- --require-approved (or RUNBOOK_REQUIRE_APPROVED=1): a live run only of a
+  runbook its author approved (off unless asked for)
 
 Usage:
   python3 scripts/run-runbook.py runbooks/observe/service-health-sweep.yaml
@@ -20,6 +22,7 @@ Usage:
 """
 
 import argparse
+import datetime
 import ipaddress
 import json
 import os
@@ -47,6 +50,122 @@ LOCAL_HOST = socket.gethostname().split(".")[0].lower()
 def load_runbook(path):
     with open(path) as f:
         return yaml.safe_load(f)
+
+
+# --require-approved: the approval rule of ADR-024 "Authorship and approval",
+# as the Champion applies it to a live run (pkg/champion/runbookapproval.go,
+# RunbookApproval, the rule's home; this is its copy for a run by hand, and
+# pkg/champion/testdata/runbook-approval-states.json holds both to the same
+# rows). Approved means: one YAML document, one metadata mapping, and in it,
+# each written once and as a string,
+#
+#   status: approved
+#   approved_by: <non-empty>
+#   approved_at: "YYYY-MM-DD"   (not after today)
+#
+# The file is read as YAML nodes, so what counts is what is written: a value
+# that arrives through an alias, a merge key, a second document, a duplicated
+# key (yaml.safe_load keeps the last one) or another type is not an approval.
+REQUIRE_APPROVED_ENV = "RUNBOOK_REQUIRE_APPROVED"
+APPROVAL_NEEDS = "a live run needs metadata.status approved, approved_by and approved_at: ADR-024"
+_ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_YAML_STR = "tag:yaml.org,2002:str"
+
+
+class _AliasNode(yaml.Node):
+    """An alias, kept as itself instead of the node it names."""
+    id = "alias"
+
+
+class _ApprovalLoader(yaml.SafeLoader):
+    def compose_node(self, parent, index):
+        if self.check_event(yaml.AliasEvent):
+            event = self.get_event()
+            return _AliasNode("!alias", event.anchor, event.start_mark, event.end_mark)
+        return super().compose_node(parent, index)
+
+
+def _mapping_value(mapping, key):
+    """The value written under key, and how many times the key is written."""
+    value, n = None, 0
+    for k, v in mapping.value:
+        if isinstance(k, yaml.ScalarNode) and k.value == key:
+            if n == 0:
+                value = v
+            n += 1
+    return value, n
+
+
+def _meta_string(meta, key):
+    """(value, problem) for one metadata key that must be a string."""
+    v, n = _mapping_value(meta, key)
+    if n == 0:
+        return None, f"metadata.{key} is missing"
+    if n > 1:
+        return None, f"metadata.{key} is given twice"
+    if not isinstance(v, yaml.ScalarNode) or v.tag != _YAML_STR:
+        return None, f"metadata.{key} is not a string"
+    return v.value, ""
+
+
+def approval_state(raw, today):
+    """"" when raw (a runbook's bytes) is approved on the day today, else what is wrong."""
+    loader = _ApprovalLoader(raw)
+    try:
+        loader.get_event()  # stream start
+        if loader.check_event(yaml.StreamEndEvent):
+            return "the file is empty"
+        doc = loader.compose_document()
+        if not loader.check_event(yaml.StreamEndEvent):
+            return "the file holds more than one YAML document"
+    except yaml.YAMLError as e:
+        return "the file is not valid YAML (" + " ".join(str(e).split())[:160] + ")"
+    finally:
+        loader.dispose()
+    if not isinstance(doc, yaml.MappingNode):
+        return "the document is not a mapping"
+    meta, n = _mapping_value(doc, "metadata")
+    if n == 0:
+        return "metadata is missing"
+    if n > 1:
+        return "metadata is given twice"
+    if not isinstance(meta, yaml.MappingNode):
+        return "metadata is not a mapping"
+    status, problem = _meta_string(meta, "status")
+    if problem:
+        return problem
+    if status != "approved":
+        return "metadata.status is " + json.dumps(status)
+    by, problem = _meta_string(meta, "approved_by")
+    if problem:
+        return "metadata.status is approved but " + problem
+    if not by.strip():
+        return "metadata.status is approved but metadata.approved_by is empty"
+    at, problem = _meta_string(meta, "approved_at")
+    if problem:
+        return "metadata.status is approved but " + problem.replace(
+            "is not a string", "is not a quoted ISO date (YYYY-MM-DD)")
+    try:
+        if not _ISO_DATE.fullmatch(at):
+            raise ValueError(at)
+        day = datetime.date(int(at[0:4]), int(at[5:7]), int(at[8:10]))
+    except ValueError:
+        return f"metadata.status is approved but metadata.approved_at {json.dumps(at)} is not an ISO date (YYYY-MM-DD)"
+    if day > today:
+        return f"metadata.status is approved but metadata.approved_at {at} is in the future"
+    return ""
+
+
+def require_approved_from_env(env=None):
+    """RUNBOOK_REQUIRE_APPROVED: 1/true/yes/on turns the rule on, unset, empty
+    or 0/false/no/off leaves it off. Anything else is an error (None): a
+    mistyped value must not read as off."""
+    v = (os.environ if env is None else env).get(REQUIRE_APPROVED_ENV, "").strip().lower()
+    if v in ("1", "true", "yes", "on"):
+        return True
+    if v in ("", "0", "false", "no", "off"):
+        return False
+    return None
 
 
 def expand_env(s, env):
@@ -557,13 +676,32 @@ def main():
     parser.add_argument("runbook", help="Path to runbook YAML file")
     parser.add_argument("--dry-run", action="store_true", help="Validate without executing")
     parser.add_argument("--step", type=int, default=0, help="Start from step N (0-indexed)")
+    parser.add_argument("--require-approved", action="store_true",
+                        help="Refuse a live run unless metadata.status is approved, with approved_by and a past "
+                             f"approved_at (ADR-024); a dry run is not affected. Also: {REQUIRE_APPROVED_ENV}=1")
     args = parser.parse_args()
+
+    from_env = require_approved_from_env()
+    if from_env is None:
+        print(f"ERROR: {REQUIRE_APPROVED_ENV}={os.environ.get(REQUIRE_APPROVED_ENV)!r}: want 1 or 0")
+        sys.exit(2)
+    require_approved = args.require_approved or from_env
 
     if not os.path.exists(args.runbook):
         print(f"ERROR: Runbook not found: {args.runbook}")
         sys.exit(1)
 
-    runbook = load_runbook(args.runbook)
+    if require_approved and not args.dry_run:
+        # One read: the bytes judged are the bytes parsed and run.
+        with open(args.runbook, "rb") as f:
+            raw = f.read()
+        state = approval_state(raw, datetime.datetime.now().astimezone().date())
+        if state:
+            print(f"REFUSED: {args.runbook} is not approved: {state} (--require-approved: {APPROVAL_NEEDS})")
+            sys.exit(1)
+        runbook = yaml.safe_load(raw)
+    else:
+        runbook = load_runbook(args.runbook)
     meta = runbook.get("metadata", {})
     env_vars = runbook.get("env", {})
 

@@ -31,7 +31,10 @@ import (
 // job is loaded or added and before every run. Nothing else in Go reads
 // metadata.status to allow a run. scripts/run-runbook.py, run by hand or by
 // a platform timer, is outside this gate: it refuses a draft and runs the
-// rest.
+// rest, unless it is started with --require-approved (or
+// RUNBOOK_REQUIRE_APPROVED=1), which applies a copy of this rule in Python.
+// The two are held together by testdata/runbook-approval-states.json: this
+// package and tests/runbooks/test_draft_status.py judge the same rows.
 //
 // The file is read as YAML nodes, not into a struct, so that what counts
 // is what is written: one document, one metadata mapping, each of the

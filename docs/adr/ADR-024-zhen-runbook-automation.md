@@ -229,7 +229,8 @@ runbook with no `status`, a `draft` and a `stub` are refused alike, and
 `approved_by` may be any non-empty name (who may approve stays the rule
 above, held by the manifest's seal, not by a name in code). Not changed: a
 dry run, and `scripts/run-runbook.py` run by hand or by a platform timer,
-which refuses a `draft` and runs the rest.
+which refuses a `draft` and runs the rest. The runner has the same rule as
+an opt-in (`--require-approved`, `RUNBOOK_REQUIRE_APPROVED=1`), set nowhere.
 
 ## Consequences
 
