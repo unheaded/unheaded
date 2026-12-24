@@ -54,7 +54,10 @@ func rundir(t *testing.T) string {
 
 // noWell is a database host that is not there. The default is localhost:5432,
 // which on a host that runs the Well is the live one.
-const noWell = "ZHEN_DB_HOST=/nonexistent/unheaded-zhen-app-tests-dial-no-well"
+const (
+	noWellDir = "/nonexistent/unheaded-zhen-app-tests-dial-no-well"
+	noWell    = "ZHEN_DB_HOST=" + noWellDir
+)
 
 // child is this program, with nothing of the test's own environment. It is
 // killed after 30 s: one that should have refused to start serves for ever.
@@ -145,6 +148,9 @@ func TestAStoppedProcessTakesItsSocketWithIt(t *testing.T) {
 	}
 	if line["service"] != "zhen-app" || line["socket"] != socket || line["agentd"] != "http://localhost:20111" || line["well_password_set"] != true || line["well_connected"] != false {
 		t.Errorf("start line %v", line)
+	}
+	if !strings.Contains(stderr.String(), "dial unix "+noWellDir) {
+		t.Errorf("the test's program did not dial the directory that is not there: %s", stderr)
 	}
 	if strings.Contains(stderr.String(), canary) {
 		t.Errorf("a secret is in the log: %s", stderr)
