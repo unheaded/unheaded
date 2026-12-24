@@ -16,10 +16,12 @@ package well
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -30,8 +32,13 @@ import (
 	"unheaded/pkg/zhencapture"
 )
 
-// pingEvery is how old the last word on a connection may be.
-const pingEvery = 10 * time.Second
+const (
+	// pingEvery is how old the last word on a connection may be.
+	pingEvery = 10 * time.Second
+	// ioSlack is what the connection's own limit has over a statement's: a slow
+	// statement is cancelled, and only a silent server costs the connection.
+	ioSlack = time.Second
+)
 
 // Config is where the Well is. No password: no Well.
 type Config struct {
@@ -41,7 +48,8 @@ type Config struct {
 	Name, BoardName string
 	SSLMode         string
 	SSLRootCert     string
-	// Timeout is the longest a statement, or a dial, may take.
+	// Timeout is the longest a statement may take, and a dial. A server that
+	// goes silent costs its caller a second more.
 	Timeout time.Duration
 }
 
@@ -62,17 +70,20 @@ func Open(cfg Config, log zerolog.Logger) (*Store, error) {
 	default:
 		return nil, fmt.Errorf("ZHEN_DB_SSLMODE must be require, verify-ca or verify-full; got %q", cfg.SSLMode)
 	}
-	open := func(db, shape string) *pool {
+	open := func(db, shape string, readOnly bool) *pool {
 		return &pool{
 			shape: shape, timeout: cfg.Timeout, dial: database.Connect, now: time.Now,
 			log: log.With().Str("database", db).Logger(),
 			cfg: database.Config{Host: cfg.Host, Port: strconv.Itoa(cfg.Port), User: cfg.User, Password: cfg.Password,
-				DBName: db, SSLMode: cfg.SSLMode, SSLRootCert: cfg.SSLRootCert},
+				DBName: db, SSLMode: cfg.SSLMode, SSLRootCert: cfg.SSLRootCert,
+				IOTimeout: cfg.Timeout + ioSlack, ReadOnly: readOnly},
 		}
 	}
 	return &Store{
-		zhen: open(cfg.Name, memoriesShapeSQL), board: open(cfg.BoardName, ""),
-		log: log, session: uuid.NewString(), redact: redactTurn,
+		zhen: open(cfg.Name, memoriesShapeSQL, false),
+		// app_zhen may move a card (migration 032); this program only reads them.
+		board: open(cfg.BoardName, "", true),
+		log:   log, session: uuid.NewString(), redact: redactTurn,
 	}, nil
 }
 
@@ -80,7 +91,8 @@ func Open(cfg Config, log zerolog.Logger) (*Store, error) {
 // than ten seconds.
 func (s *Store) Connected() bool { return s.zhen.ready() != nil }
 
-// Close ends both connections for good.
+// Close ends both connections for good. It does not wait for a server that is
+// silent.
 func (s *Store) Close() error { return errors.Join(s.zhen.close(), s.board.close()) }
 
 func redactTurn(t Turn) (Turn, error) {
@@ -94,6 +106,7 @@ func redactTurn(t Turn) (Turn, error) {
 var (
 	errAway    = errors.New("the Well is not connected")
 	errRefused = errors.New("the Well refused the statement")
+	errBusy    = errors.New("the connection is in use") // away, to a caller
 )
 
 // pool is one database, one connection.
@@ -110,7 +123,7 @@ type pool struct {
 	up      bool
 	asked   bool      // checked at least once
 	checked time.Time // zero: check before the next use
-	closed  bool
+	closed  atomic.Bool
 }
 
 // ready is the database, or nil when it does not answer.
@@ -120,7 +133,7 @@ func (p *pool) ready() *sql.DB {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.closed {
+	if p.closed.Load() {
 		return nil
 	}
 	// A statement that holds the one connection will tell by itself, and a
@@ -128,6 +141,9 @@ func (p *pool) ready() *sql.DB {
 	busy := p.up && p.db.Stats().InUse > 0
 	if !busy && p.now().Sub(p.checked) >= pingEvery {
 		p.check()
+	}
+	if p.closed.Load() { // while the check ran
+		_ = p.end()
 	}
 	if !p.up {
 		return nil
@@ -165,17 +181,31 @@ func (p *pool) check() {
 	}
 }
 
-// doubt makes the next use check first.
-func (p *pool) doubt() {
+// gone takes a failed statement's word. A server that said nothing in time is
+// away until the next check is due, so it costs one caller one timeout; after
+// anything else the next use checks first.
+func (p *pool) gone(hung bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if hung {
+		p.up, p.checked = false, p.now()
+		return
+	}
 	p.checked = time.Time{}
 }
 
 func (p *pool) close() error {
-	p.mu.Lock()
+	p.closed.Store(true)
+	if !p.mu.TryLock() {
+		return nil // a check is under way; ready cleans up after it
+	}
 	defer p.mu.Unlock()
-	p.closed, p.up = true, false
+	return p.end()
+}
+
+// end closes the database. p.mu is held.
+func (p *pool) end() error {
+	p.up = false
 	if p.db == nil {
 		return nil
 	}
@@ -184,51 +214,75 @@ func (p *pool) close() error {
 
 // query runs a statement and gives each row to scan. what names it in the log.
 func (p *pool) query(ctx context.Context, what, statement string, scan func(*sql.Rows) error, args ...any) error {
-	db := p.ready()
-	if db == nil {
-		return errAway
-	}
-	limited, cancel := context.WithTimeout(ctx, p.timeout)
-	defer cancel()
-	rows, err := db.QueryContext(limited, statement, args...)
-	if err != nil {
-		return p.failed(ctx, what, err)
-	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		if err := scan(rows); err != nil {
-			// The error quotes the value.
-			p.log.Error().Str("statement", what).Msg("a row does not have the columns this version reads")
-			return errRefused
+	return p.with(ctx, what, p.timeout, func(ctx context.Context, c *sql.Conn) error {
+		rows, err := c.QueryContext(ctx, statement, args...)
+		if err != nil {
+			return err
 		}
-	}
-	return p.failed(ctx, what, rows.Err())
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			if err := scan(rows); err != nil {
+				// The error quotes the value.
+				p.log.Error().Str("statement", what).Msg("a row does not have the columns this version reads")
+				return errRefused
+			}
+		}
+		return rows.Err()
+	})
 }
 
-func (p *pool) exec(ctx context.Context, what, statement string, args ...any) error {
+// exec runs a statement that has no rows. It waits up to wait for the
+// connection.
+func (p *pool) exec(ctx context.Context, what string, wait time.Duration, statement string, args ...any) error {
+	return p.with(ctx, what, wait, func(ctx context.Context, c *sql.Conn) error {
+		_, err := c.ExecContext(ctx, statement, args...)
+		return err
+	})
+}
+
+// with runs f on the pool's connection. The wait for it is counted by itself:
+// a statement has its whole time however long another held the connection.
+func (p *pool) with(caller context.Context, what string, wait time.Duration, f func(context.Context, *sql.Conn) error) error {
 	db := p.ready()
 	if db == nil {
 		return errAway
 	}
-	limited, cancel := context.WithTimeout(ctx, p.timeout)
-	defer cancel()
-	_, err := db.ExecContext(limited, statement, args...)
-	return p.failed(ctx, what, err)
-}
-
-// failed sorts a statement's error: the server's refusal, or no server.
-func (p *pool) failed(caller context.Context, what string, err error) error {
+	once := func() (hung bool, err error) {
+		waiting, stop := context.WithTimeout(caller, wait)
+		defer stop()
+		c, err := db.Conn(waiting)
+		if err != nil {
+			if waiting.Err() != nil && db.Stats().InUse > 0 {
+				return false, errBusy
+			}
+			return waiting.Err() != nil, err
+		}
+		defer func() { _ = c.Close() }()
+		limited, cancel := context.WithTimeout(caller, p.timeout)
+		defer cancel()
+		err = f(limited, c)
+		return limited.Err() != nil, err
+	}
+	hung, err := once()
+	if errors.Is(err, driver.ErrBadConn) && !hung {
+		// The server closed the connection while it was idle.
+		hung, err = once()
+	}
 	switch {
-	case err == nil:
-		return nil
+	case err == nil || errors.Is(err, errRefused):
+		return err
 	case caller.Err() != nil: // the browser left; that says nothing of the Well
 		return caller.Err()
+	case errors.Is(err, errBusy): // whoever holds the connection will tell
+		p.log.Warn().Str("statement", what).Msg("the Well is busy; a statement gave up waiting")
+		return errAway
 	case refused(err):
 		p.log.Warn().Str("statement", what).Str("reason", reason(err)).Msg("the Well refused a statement")
 		return errRefused
 	}
-	p.doubt()
 	p.log.Warn().Str("statement", what).Str("reason", reason(err)).Msg("the Well did not answer a statement")
+	var said *pq.Error
+	p.gone(hung && !errors.As(err, &said))
 	return errAway
 }
 

@@ -14,9 +14,13 @@
 #      falls back to any word, the closest row first; text is never a query;
 #   5. every route's statement runs: conversations, search, audit, runbook
 #      runs, the board's counts (from unheaded_app), remember, forget;
-#   6. app_zhen cannot create a table in either database;
-#   7. a connection the server ends is replaced;
-#   8. the program itself, set up from its environment, says it is connected.
+#   6. app_zhen cannot create a table in either database, and the board's
+#      connection cannot write at all;
+#   7. a connection the server ends is replaced; a server that freezes under
+#      open connections costs one timeout, and is found when it is back; a slow
+#      statement is cancelled;
+#   8. the program itself, set up from its environment, says it is connected,
+#      and holds a saved answer to its settings.
 # A skipped Go test counts as a failure.
 #
 #   scripts/well/test-zhen-app.sh [image]   # default postgres:16.15-alpine
@@ -91,7 +95,8 @@ export WELL_TEST_ZHEN_APP_PORT="$PORT" WELL_TEST_ZHEN_APP_PASSWORD="$ZPW" WELL_T
 status=0
 (cd "$R" && go test -count=1 -p 1 -race -tags wellint -run '^TestWell_' -v ./cmd/zhen-app/ ./cmd/zhen-app/internal/well/) >"$TMP/go.out" 2>&1 || status=$?
 for name in OneTLSConnectionEach ARowArrivesRedacted TheSideNoteRanksAsTheDaemonsRecall RecallFallsBackToAnyWord \
-	EveryStatementRuns TheRoleCannotCreateATable AnEndedConnectionIsReplaced TheProgramConnects; do
+	EveryStatementRuns TheRoleCannotCreateATable TheBoardIsReadOnly AnEndedConnectionIsReplaced \
+	AFrozenServerCostsOneTimeout ASlowStatementIsCancelled TheProgramConnects RememberIsHeldToItsSettings; do
 	if grep -q "^--- PASS: TestWell_$name " "$TMP/go.out"; then pass "$name"; else fail "$name"; fi
 done
 if ((status == 0)) && ! grep -q '^--- SKIP' "$TMP/go.out"; then

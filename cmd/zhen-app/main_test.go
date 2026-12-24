@@ -114,7 +114,7 @@ func start(t *testing.T, socket string, env ...string) (*exec.Cmd, *bytes.Buffer
 func TestAStoppedProcessTakesItsSocketWithIt(t *testing.T) {
 	const canary = "canary-7731"
 	socket := filepath.Join(rundir(t), "app.sock")
-	cmd, stderr, resp := start(t, socket, "ZHEN_DB_PASSWORD="+canary, "ZHEN_ALLOWED_HOSTS=zhen.test",
+	cmd, stderr, resp := start(t, socket, "ZHEN_DB_PASSWORD="+canary, "ZHEN_DB_SSLMODE=require", "ZHEN_ALLOWED_HOSTS=zhen.test",
 		"ZHEN_AGENTD_URL=http://localhost:20111/"+canary, "VOR_URL=http://localhost:20110/"+canary, "ZHEN_INFERENCE_URL=http://localhost:8081/"+canary,
 		"ZHEN_HEALTH_TARGETS=x=http://localhost:1/"+canary)
 	body, err := io.ReadAll(resp.Body)
@@ -155,7 +155,7 @@ func TestAStoppedProcessTakesItsSocketWithIt(t *testing.T) {
 		}
 	}
 	if line["service"] != "zhen-app" || line["socket"] != socket || line["agentd"] != "http://localhost:20111" ||
-		line["vor"] != "http://localhost:20110" || line["inference"] != "http://localhost:8081" || line["well_password_set"] != true || line["well_connected"] != false {
+		line["vor"] != "http://localhost:20110" || line["inference"] != "http://localhost:8081" || line["well_password_set"] != true {
 		t.Errorf("start line %v", line)
 	}
 	if !strings.Contains(stderr.String(), "dial unix "+noWellDir) {
@@ -163,6 +163,66 @@ func TestAStoppedProcessTakesItsSocketWithIt(t *testing.T) {
 	}
 	if strings.Contains(stderr.String(), canary) {
 		t.Errorf("a secret is in the log: %s", stderr)
+	}
+}
+
+// TestTheAppServesWhateverTheWellDoes: a database server that accepts and says
+// nothing is asked at the start, and nobody waits for it.
+func TestTheAppServesWhateverTheWellDoes(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	asked := make(chan struct{})
+	go func() {
+		if c, err := ln.Accept(); err == nil {
+			defer c.Close()
+			close(asked)
+			<-t.Context().Done()
+		}
+	}()
+	_, port, err := net.SplitHostPort(ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	socket := filepath.Join(rundir(t), "app.sock")
+	cmd, stderr := child(t, "ZHEN_UI_SOCKET="+socket, "ZHEN_DB_HOST=127.0.0.1", "ZHEN_DB_PORT="+port, "ZHEN_DB_PASSWORD=p",
+		"ZHEN_DB_SSLMODE=require", "ZHEN_DB_TIMEOUT=1h")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	select {
+	case <-asked:
+	case <-time.After(10 * time.Second):
+		t.Error("the Well was not asked at the start")
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		resp, err := client(socket).Get("http://localhost/")
+		if err == nil {
+			_ = resp.Body.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the page waits for the Well: %v", err)
+		}
+	}
+	// And it stops when told to, though the question is still open.
+	stopped := make(chan error, 1)
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	go func() { stopped <- cmd.Wait() }()
+	select {
+	case err := <-stopped:
+		if err != nil {
+			t.Errorf("SIGTERM: %v\n%s", err, stderr)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("the app does not stop while the Well is silent")
+		_ = cmd.Process.Kill()
+		<-stopped
 	}
 }
 

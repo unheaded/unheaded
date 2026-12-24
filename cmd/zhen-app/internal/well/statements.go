@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"unheaded/pkg/zhencapture"
 	"unheaded/pkg/zhenmemory"
 )
 
@@ -133,6 +134,10 @@ const (
 	memoryModelRunes       = 50
 )
 
+// saveWait is how many statements' time a turn waits for the connection: a slow
+// read does not cost another person what they said.
+const saveWait = 3
+
 // Turn is one message of a conversation, to be saved.
 type Turn struct {
 	Role    string // "user" or "assistant"
@@ -157,7 +162,7 @@ func (s *Store) Save(ctx context.Context, turns ...Turn) {
 			continue
 		}
 		// Cut after the rules: half a secret would no longer match.
-		_ = s.zhen.exec(ctx, "save a turn", saveSQL, s.session, t.Role, t.Content, t.Sources,
+		_ = s.zhen.exec(ctx, "save a turn", saveWait*s.zhen.timeout, saveSQL, s.session, t.Role, t.Content, t.Sources,
 			clip(t.Model, conversationModelRunes), t.TokensIn, t.TokensOut, t.Elapsed.Milliseconds())
 	}
 }
@@ -315,7 +320,12 @@ func (s *Store) runs(ctx context.Context, limit int) ([]action, error) {
 	return out, err
 }
 
+// remember keeps an answer, redacted: a memory has no end date and is shown to
+// everyone who asks alike.
 func (s *Store) remember(ctx context.Context, question, answer, model string) (int64, error) {
+	question, _ = zhencapture.Redact(question)
+	answer, _ = zhencapture.Redact(answer)
+	model, _ = zhencapture.Redact(model)
 	var id int64
 	err := s.zhen.query(ctx, "remember", rememberSQL, func(r *sql.Rows) error { return r.Scan(&id) },
 		question, answer, clip(model, memoryModelRunes))
@@ -323,7 +333,7 @@ func (s *Store) remember(ctx context.Context, question, answer, model string) (i
 }
 
 func (s *Store) forget(ctx context.Context, id int64) error {
-	return s.zhen.exec(ctx, "forget", forgetSQL, id)
+	return s.zhen.exec(ctx, "forget", s.zhen.timeout, forgetSQL, id)
 }
 
 func (s *Store) boardCounts(ctx context.Context) (map[string]int64, error) {

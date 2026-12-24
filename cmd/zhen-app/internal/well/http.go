@@ -184,8 +184,9 @@ func (a away) body(w http.ResponseWriter, r *http.Request, most int, v any) bool
 }
 
 // Remember is POST /api/v1/remember: it keeps a question and its answer. A
-// body may be maxBody bytes.
-func (s *Store) Remember(maxBody int) http.Handler {
+// body may be maxBody bytes, the two texts together maxSaved: PostgreSQL makes
+// no tsvector of a very large text, and one such row fails every recall.
+func (s *Store) Remember(maxBody, maxSaved int) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.zhen.ready() == nil {
 			noRemember.failed(w, errAway)
@@ -198,6 +199,11 @@ func (s *Store) Remember(maxBody int) http.Handler {
 		question, answer := strings.TrimSpace(text(in.Question)), strings.TrimSpace(text(in.Answer))
 		if question == "" || answer == "" {
 			noRemember.refuse(w, http.StatusBadRequest, "question and answer required")
+			return
+		}
+		if n := len(question) + len(answer); n > maxSaved {
+			noRemember.refuse(w, http.StatusRequestEntityTooLarge,
+				fmt.Sprintf("This question and answer are too long to remember: %d bytes, and at most %d are kept.", n, maxSaved))
 			return
 		}
 		id, err := s.remember(r.Context(), question, answer, text(in.Model))
