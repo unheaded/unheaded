@@ -100,7 +100,7 @@ Every setting is read from the environment once, at start; a bad one stops the p
 | `ZHEN_ALLOWED_HOSTS` | empty | Names and addresses browsers use past loopback, comma separated, no port. Any other Host gets 403 |
 | `ZHEN_PROJECT_ROOT` | unset | The directory that holds `runbooks/`. Unset: no runbook routes. Set without one: not ready |
 | `UNHEADED_TLS_ENABLED` | unset | `true`: services reached over `https://` are checked against the next setting |
-| `UNHEADED_TLS_CA_CERT` | unset | The deployment CA's file |
+| `UNHEADED_TLS_CA_CERT` | unset | The deployment CA's file. Not there at start: the health targets over `https://` count as down, and a `VOR_URL` or `ZHEN_AGENTD_URL` over `https://` stops the program |
 | **What it calls** | | `http://` or `https://`, no user in the URL. A person's token crosses plain http to this host only |
 | `VOR_URL` | `http://localhost:20110` | Retrieval |
 | `ZHEN_INFERENCE_URL` | `http://localhost:8081` | llama-server: which model is loaded and whether it is up. The app never asks it for an answer |

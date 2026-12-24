@@ -66,7 +66,10 @@ TimeoutStopSec=20s
 
 # The root-owned copy of runbooks/ is under this directory.
 Environment=ZHEN_PROJECT_ROOT=/usr/local/share/unheaded/zhen
-# The deployment CA, for a service below that is given an https:// URL.
+# The deployment CA, for a service below that is given an https:// URL and for
+# the health targets, which are https:// by default. Without its file those
+# count as down and the app starts; a VOR_URL or ZHEN_AGENTD_URL over https
+# needs it.
 Environment=UNHEADED_TLS_ENABLED=true
 Environment=UNHEADED_TLS_CA_CERT=/etc/unheaded/tls/ca.pem
 ReadOnlyPaths=-/etc/unheaded/tls/ca.pem
@@ -94,7 +97,12 @@ Environment=GOMEMLIMIT=414MiB
 TasksMax=256
 LimitNOFILE=4096
 
-# Sandbox (deploy/systemd/README.md#isolation).
+# Sandbox (deploy/systemd/README.md#isolation). Left out on purpose, whatever
+# `systemd-analyze security` says: PrivateUsers=, which hides the front's group
+# from the check of who is on the socket (SO_PEERCRED), so that nobody would be
+# logged in; ProcSubset=pid, which hides /proc/meminfo from `kingdom status`.
+# ReadWritePaths= needs its directory at every start: the tmpfiles.d line above
+# makes it at boot, and the .deb ships that line.
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

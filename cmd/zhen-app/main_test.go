@@ -10,12 +10,14 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	stdlog "log"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -442,6 +444,58 @@ func TestCallsOutUseNoProxy(t *testing.T) {
 	}
 	if _, err := transport("http://127.0.0.1:1"); err != nil {
 		t.Errorf("plain http on this host needs no CA: %v", err)
+	}
+}
+
+// TestWithoutTheCAOnlyTheProbesAreDown: the unit turns TLS on, and all that is
+// https:// by default is four health targets. A host without the CA's file gets
+// an app that says they are down. What carries a question or a person's token
+// still needs the CA, and a file that is no CA is a mistake.
+func TestWithoutTheCAOnlyTheProbesAreDown(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{}`) }))
+	defer up.Close()
+	secure := httptest.NewUnstartedServer(up.Config.Handler)
+	secure.Config.ErrorLog = stdlog.New(io.Discard, "", 0)
+	secure.StartTLS()
+	defer secure.Close()
+	missing, garbage := filepath.Join(t.TempDir(), "none.pem"), filepath.Join(t.TempDir(), "x.pem")
+	if err := os.WriteFile(garbage, []byte("no certificate"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	build := func(ca string, more ...string) (config, *lockedBuffer, error) {
+		env := map[string]string{"UNHEADED_TLS_ENABLED": "true", "UNHEADED_TLS_CA_CERT": ca, "VOR_URL": up.URL, "ZHEN_AGENTD_URL": up.URL, "ZHEN_INFERENCE_URL": up.URL,
+			"ZHEN_HEALTH_TARGETS": "kanban=" + secure.URL + "/health,wiki=" + up.URL + "/health"}
+		for i := 0; i < len(more); i += 2 {
+			env[more[i]] = more[i+1]
+		}
+		for k, v := range env {
+			t.Setenv(k, v)
+		}
+		cfg, log := mustLoad(t, env), &lockedBuffer{}
+		_, err := newHandler(cfg, noWellStore(t, cfg), front.Person, zerolog.New(log))
+		return cfg, log, err
+	}
+	cfg, log, err := build(missing)
+	if err != nil {
+		t.Fatalf("the app does not start: %v", err)
+	}
+	if text := log.String(); !strings.Contains(text, "none.pem") || !strings.Contains(text, "count as down") {
+		t.Errorf("log %s", text)
+	}
+	probes, err := newProbes(cfg, zerolog.Nop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := probes.Up(t.Context(), secure.URL, up.URL); !slices.Equal(got, []bool{false, true}) {
+		t.Errorf("https, http: %v", got)
+	}
+	if _, _, err := build(garbage); err == nil {
+		t.Error("a file that is no CA was taken")
+	}
+	for _, key := range []string{"VOR_URL", "ZHEN_AGENTD_URL"} {
+		if _, _, err := build(missing, key, secure.URL); err == nil {
+			t.Errorf("%s over https with no CA was taken", key)
+		}
 	}
 }
 

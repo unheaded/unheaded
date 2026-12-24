@@ -16,6 +16,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	stdlog "log"
 	"maps"
 	"net"
@@ -137,7 +138,7 @@ func newRoutes(cfg config, db *well.Store, daemon *agentd.Client, who func(*http
 	if err != nil {
 		return nil, err
 	}
-	probes, err := newProbes(cfg)
+	probes, err := newProbes(cfg, log)
 	if err != nil {
 		return nil, err
 	}
@@ -187,17 +188,37 @@ func newRoutes(cfg config, db *well.Store, daemon *agentd.Client, who func(*http
 }
 
 // newProbes asks who is up, and what model is loaded: the services that the
-// settings name, each inside ZHEN_PROBE_TIMEOUT. No request names one.
-func newProbes(cfg config) (outbound.Probes, error) {
+// settings name, each inside ZHEN_PROBE_TIMEOUT. No request names one. Without
+// the deployment CA's file those over https count as down: they carry nothing
+// and are shown and no more, so the app starts.
+func newProbes(cfg config, log zerolog.Logger) (outbound.Probes, error) {
 	urls := []string{cfg.VorURL, cfg.InferenceURL, cfg.AgentdURL}
 	for _, t := range cfg.HealthTargets {
 		urls = append(urls, t.URL)
 	}
+	var tr http.RoundTripper
 	tr, err := transport(urls...)
+	if errors.Is(err, fs.ErrNotExist) {
+		log.Warn().Err(err).Msg("the services of ZHEN_HEALTH_TARGETS over https count as down until the app is started with the CA's file in place")
+		var plain *http.Transport
+		if plain, err = transport(); err == nil {
+			tr = withoutCA{plain}
+		}
+	}
 	if err != nil {
 		return outbound.Probes{}, fmt.Errorf("ZHEN_HEALTH_TARGETS: %w", err)
 	}
 	return outbound.Probes{Client: &http.Client{Transport: tr, CheckRedirect: outbound.NoRedirect}, Timeout: cfg.ProbeTimeout}, nil
+}
+
+// withoutCA makes no https call: there is nothing to check the other side by.
+type withoutCA struct{ plain http.RoundTripper }
+
+func (t withoutCA) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Scheme != "http" {
+		return nil, errors.New("no CA to check an https service by")
+	}
+	return t.plain.RoundTrip(r)
 }
 
 // newOps is the operator's surface.
