@@ -18,6 +18,7 @@ services:
   # 19001-19005 retired 2026-11 (ADR-147 decision 7). Not reused.
   timeguru:              { port: 19000, proto: http,      lore_name: hourglass }
   cuirass:               { port: 19006, proto: http,      lore_name: cuirass }
+  warden:                { port: 19132, proto: http,      lore_name: warden }
 applications:
   dashboard-backend:     { port: 20000, proto: http,      lore_name: visor }
   kanban-app:            { port: 20001, proto: http,      lore_name: herald }

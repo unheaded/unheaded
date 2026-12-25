@@ -27,6 +27,7 @@ type subcommand struct {
 }
 
 var subcommands = []subcommand{
+	{"run", "look at every row of this host each interval and say what is missing", runRun},
 	{"check", "read the registry and count its rows by host and kind", runCheck},
 }
 

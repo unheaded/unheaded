@@ -183,6 +183,7 @@
 - [[Overlay Network|Overlay-Network]]
 - [[Alerting]]
 - [[Expectations]]
+- [[Warden|Service-Warden]]
 - [[Systemd Units|Systemd-Units]]
 - [[Tripwire]]
 - [[Host Settings|Host-Settings]]

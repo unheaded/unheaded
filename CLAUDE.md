@@ -1209,6 +1209,7 @@ All Unheaded services use high ports to avoid conflicts with standard dev tools 
 | kev-poller | 19120 | HTTP | CISA KEV feed poller (ADR-055) |
 | alert-mailer | 19130 | HTTP | Alertmanager webhook to mail |
 | alert-mailer heartbeat | 19131 | HTTP | `/heartbeat/{host}` dead-man switch only (loopback until `HEARTBEAT_LISTEN`) |
+| warden | 19132 | HTTP | `/health` and `/ready` of the host's watcher of expected signals (ADR-116), loopback only; uid 16766 |
 | dashboard-backend | 20000 | HTTP/WS | Observability |
 | kanban-app | 20001 | HTTP/WS | User Interface |
 | haproxy-edge | 21080/21443/21404 | HTTP/HTTPS/Stats | Edge LB: TLS term, rate limiting |

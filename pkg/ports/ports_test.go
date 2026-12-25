@@ -79,6 +79,7 @@ func allPorts(t *testing.T) map[string]int {
 		"KEVPoller":            KEVPoller,
 		"AlertMailer":          AlertMailer,
 		"AlertMailerHeartbeat": AlertMailerHeartbeat,
+		"Warden":               Warden,
 		"LogstoreWriter":       LogstoreWriter,
 		"HeimdallMetrics":      HeimdallMetrics,
 	}

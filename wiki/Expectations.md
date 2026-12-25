@@ -4,7 +4,7 @@ Every signal the Kingdom expects to see has a row in `config/monitoring/expectat
 
 `pkg/expectations` reads the file, `scripts/check-expectations.sh` is the gate, and `go run ./cmd/warden check` counts the rows. Log sources stay in `config/logging/sources.yaml` ([[Log Aggregation|Log-Aggregation]]) and come in by inclusion: one list, not two.
 
-**State (2026-12-25).** The registry and its gate exist, and so do the series that rows needed and nobody made (readiness as a gauge, the board's freshness, user timers, scheduled CI runs, Alertmanager's counters: [[Alerting]], "Series made for it"). The rules made from it, the warden that reads units, files and pages on each host, and the daily line are later phases of S-MONITOR-MONITORS. Until one is built, the rows it will judge count as *unwatched*, never as *covered*.
+**State (2026-12-25).** The registry and its gate exist; so do the series that rows needed and nobody made (readiness as a gauge, the board's freshness, user timers, scheduled CI runs, Alertmanager's counters: [[Alerting]], "Series made for it"), and the warden that reads units, files and pages on a host ([[Warden|Service-Warden]]), which is installed on no host yet. The rules made from the registry and the daily line are other phases of S-MONITOR-MONITORS. Until an evaluator is built, and for a warden until its host is `live`, the rows it will judge count as *unwatched*, never as *covered*.
 
 ## A row
 
@@ -53,6 +53,7 @@ By kind:
 | `over` | series | With `form: over`, the PromQL that is true when there is too much of it. `max_silence` is then how long it must hold, as `for:` in a rule, and has to be given. It must read the series of `match`, with the same `host` or `instance` label, compare it with something, close its brackets and hold no comment: such a row has no absence to be missed by, so one that is about nothing would be quiet for ever |
 | `produced_by` | series, volume, file | The unit or container that makes it |
 | `min_volume` | file, volume | file: the least size in bytes. volume: the least median worth judging |
+| `account` | file | The account that writes the file: a name of the host's own accounts, or a number. A file anybody else owns is missing; a directory many accounts may write to makes that worth saying. An account the host does not have is refused when its warden starts. Left out, the owner is not asked |
 | `volume` | volume | The row's own baseline, in place of `defaults.volume` |
 | `series` | job | The scheduler's last-success series; its label `schedule` is the `match` |
 | `refused` | job `*` | The series that is there for every job, 1 for a refused one |
@@ -229,7 +230,7 @@ A `scope: user` timer belongs to another account's manager, which the warden can
 
 ### file
 
-`match` is an absolute path on the host. Missing: it is not there, older than `max_silence`, or smaller than `min_volume` bytes. Will be judged by the warden and, for a textfile, by a rule on `huginn_textfile_mtime_seconds`.
+`match` is an absolute path on the host. Missing: it is not there, empty, older than `max_silence`, smaller than `min_volume` bytes, or not owned by its `account`. Will be judged by the warden and, for a textfile, by a rule on `huginn_textfile_mtime_seconds`.
 
 1. `ls -l <path>`
 2. The unit in `produced_by`: `systemctl status`, `journalctl -u`.

@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"unheaded/pkg/uids"
 )
 
 // Config is the huginn YAML configuration. All fields are optional; missing
@@ -25,6 +27,10 @@ type Config struct {
 	// TextfileDir holds <name>.prom files other jobs write (textfile.go);
 	// empty disables it.
 	TextfileDir string `yaml:"textfile_dir"`
+	// TextfileWardenUID is the account whose files in TextfileDir may carry
+	// the warden's series (unheaded_expectation_*, unheaded_warden_*): the
+	// warden's own. From any other file those lines are dropped.
+	TextfileWardenUID uint32 `yaml:"textfile_warden_uid"`
 }
 
 type CollectionConfig struct {
@@ -64,8 +70,9 @@ func (d *duration) UnmarshalYAML(value *yaml.Node) error {
 
 func defaultConfig() Config {
 	return Config{
-		Listen:    "127.0.0.1:9110",
-		HostLabel: "",
+		Listen:            "127.0.0.1:9110",
+		HostLabel:         "",
+		TextfileWardenUID: uids.Warden,
 		Collection: CollectionConfig{
 			Interval:        duration{10 * time.Second},
 			DiskInterval:    duration{30 * time.Second},

@@ -31,18 +31,18 @@ type Evaluator struct {
 // evaluators is who judges each kind. A phase that builds one sets Built in
 // the same commit; until then the rows it would judge count as unwatched.
 var evaluators = map[string][]Evaluator{
-	KindScrape:    {{InStack, "ExpectedScrapeDown", 2, false}, {InWarden, "TestProvoke_Scrape", 4, false}},
+	KindScrape:    {{InStack, "ExpectedScrapeDown", 2, false}, {InWarden, "TestProvoke_Scrape", 4, true}},
 	KindSeries:    {{InStack, "ExpectedSeriesAbsent", 2, false}, {InStack, "ExpectedSeriesStale", 2, false}, {InStack, "ExpectedSeriesOver", 2, false}},
-	KindUnit:      {{InWarden, "TestProvoke_Unit", 4, false}},
-	KindContainer: {{InWarden, "TestProvoke_Container", 4, false}},
-	KindTimer:     {{InWarden, "TestProvoke_Timer", 4, false}},
-	KindFile:      {{InStack, "ExpectedSeriesStale", 2, false}, {InWarden, "TestProvoke_File", 4, false}},
+	KindUnit:      {{InWarden, "TestProvoke_Unit", 4, true}},
+	KindContainer: {{InWarden, "TestProvoke_Container", 4, true}},
+	KindTimer:     {{InWarden, "TestProvoke_Timer", 4, true}},
+	KindFile:      {{InStack, "ExpectedSeriesStale", 2, false}, {InWarden, "TestProvoke_File", 4, true}},
 	KindArtifact:  {{InCI, "scripts/check-artifact-freshness.sh", 7, false}},
-	KindReady:     {{InStack, "ServiceNotReady", 2, false}, {InWarden, "TestProvoke_Ready", 4, false}},
-	KindPage:      {{InWarden, "TestProvoke_Page", 4, false}},
-	KindLogSource: {{InStack, "ExpectedLogSourceSilent", 2, false}, {InWarden, "TestProvoke_LogSource", 4, false}},
+	KindReady:     {{InStack, "ServiceNotReady", 2, false}, {InWarden, "TestProvoke_Ready", 4, true}},
+	KindPage:      {{InWarden, "TestProvoke_Page", 4, true}},
+	KindLogSource: {{InStack, "ExpectedLogSourceSilent", 2, false}, {InWarden, "TestProvoke_LogSource", 4, true}},
 	KindVolume:    {{InStack, "ExpectedVolumeDrop", 2, false}},
-	KindJob:       {{InStack, "ExpectedJobLate", 2, false}, {InWarden, "TestProvoke_Job", 4, false}},
+	KindJob:       {{InStack, "ExpectedJobLate", 2, false}, {InWarden, "TestProvoke_Job", 4, true}},
 	KindWorkflow:  {{InStack, "ExpectedRunMissing", 2, false}},
 	KindHeartbeat: {{InStack, "HeartbeatMissing", 0, true}, {InMailer, "unheaded_beat_state", 5, false}},
 	KindDelivery:  {{InStack, "DeliveryReceiptMissing", 6, false}},
@@ -99,6 +99,13 @@ func (f *File) possible(r Row) []Evaluator {
 		}
 	}
 	return out
+}
+
+// ForWarden reports whether a warden is among those that could judge this
+// row, built or not, live or not: the rows cmd/warden must be able to look at
+// on the host that watches the row's, or refuse to start.
+func (f *File) ForWarden(r Row) bool {
+	return slices.ContainsFunc(f.possible(r), func(e Evaluator) bool { return e.Where == InWarden })
 }
 
 // Evaluators returns who judges this row today: built, and for a warden live

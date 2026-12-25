@@ -105,6 +105,7 @@ cmd/unheaded-keygen/main.go 2
 cmd/unheaded-remediate/main.go 2
 cmd/unheaded-watch/config.go 2
 cmd/unheaded-watch/sample.go 1
+cmd/warden/eval_unit.go 1
 cmd/upc-cartridgectl/main_linux.go 2
 cmd/upc-cartridgectl/metrics.go 1
 cmd/upc-cartridgectl/prepare.go 2

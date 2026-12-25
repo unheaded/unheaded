@@ -53,7 +53,7 @@ func TestCollectTextfiles(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "sub.prom"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	files, ok := collectTextfiles(dir, "west")
+	files, ok := collectTextfiles(dir, "west", uint32(os.Getuid()))
 	if !ok || len(files) != 1 || files[0].Name != "well_backup.prom" || files[0].Rejected != 1 || len(files[0].Lines) != 2 {
 		t.Fatalf("got %+v, %v", files, ok)
 	}
@@ -71,7 +71,51 @@ func TestCollectTextfiles(t *testing.T) {
 	if strings.Contains(out, "half") || strings.Contains(out, "b{") {
 		t.Errorf("read a temp or non-.prom file:\n%s", out)
 	}
-	if _, ok := collectTextfiles(filepath.Join(dir, "missing"), "west"); ok {
+	if _, ok := collectTextfiles(filepath.Join(dir, "missing"), "west", 0); ok {
 		t.Error("missing directory reported ok")
+	}
+}
+
+// Every writer of the textfile directory can put a line under any name into
+// a file of its own. What the warden says of a host (ADR-116) is taken from
+// the warden's own account's files only: a line "nothing is missing" from
+// anybody else is dropped and counted.
+func TestWardenSeriesOnlyFromTheWardensOwnFile(t *testing.T) {
+	dir := t.TempDir()
+	body := "# HELP unheaded_expectation_missing x\n# TYPE unheaded_expectation_missing gauge\n" +
+		"unheaded_expectation_missing{signal=\"west/unit/x\",kind=\"unit\"} 0\n" +
+		"unheaded_warden_last_cycle_timestamp_seconds 1798000000\n" +
+		"unheaded_warden_signals{state=\"missing\"} 0\n" +
+		"unheaded_wardenish_total 1\nother_metric 2\n"
+	for _, name := range []string{"warden.prom", "forged.prom"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	me := uint32(os.Getuid())
+	// The files are this test's own: as the warden's account, all of it passes.
+	files, ok := collectTextfiles(dir, "west", me)
+	if !ok || len(files) != 2 || files[0].Rejected != 0 || len(files[0].Lines) != 7 {
+		t.Fatalf("the warden's own files: %+v", files)
+	}
+	// As anybody else's, the warden's series are dropped, line and comment,
+	// and the rest of the file stands.
+	files, ok = collectTextfiles(dir, "west", me+1)
+	if !ok || len(files) != 2 {
+		t.Fatalf("%+v, %v", files, ok)
+	}
+	for _, f := range files {
+		if f.Rejected != 5 || len(f.Lines) != 2 {
+			t.Errorf("%s: %d rejected, lines %q; want the five lines of the warden's series dropped", f.Name, f.Rejected, f.Lines)
+		}
+		for _, l := range f.Lines {
+			if strings.Contains(l, "unheaded_expectation_") || strings.Contains(l, "unheaded_warden_") {
+				t.Errorf("%s: a line of the warden's series was forwarded from a file that is not the warden's: %s", f.Name, l)
+			}
+		}
+	}
+	out := promTextTextfiles("west", files, true)
+	if !strings.Contains(out, "unheaded_wardenish_total{host=\"west\"} 1") || !strings.Contains(out, "huginn_textfile_rejected_lines{host=\"west\",file=\"forged.prom\"} 5") {
+		t.Errorf("what is forwarded:\n%s", out)
 	}
 }

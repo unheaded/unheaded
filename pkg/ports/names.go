@@ -46,6 +46,7 @@ var names = map[int]string{
 
 	AlertMailer:          "alert-mailer",
 	AlertMailerHeartbeat: "alert-mailer-heartbeat",
+	Warden:               "warden",
 
 	LogstoreWriter: "logstore-writer",
 

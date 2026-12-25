@@ -16,6 +16,10 @@ cmd/steel-echo/serve.go
 cmd/syslog-relay/main.go
 cmd/upc-cartridgectl/main_linux.go
 cmd/upc-tty-bridge/main.go
+# cmd/warden: 127.0.0.1 only (any other address is refused at the start), and
+# only /health and /ready, which every service leaves open. It takes no
+# request that changes or reveals anything (ADR-116, wiki/Service-Warden.md).
+cmd/warden/run.go
 # cmd/zhen-app: one Unix socket, no port. Who is asking is zhen-ui-front's word
 # (pkg/bff, pkg/auth there), believed of that account alone by the kernel's peer
 # credentials; internal/gate closes every route it does not list as open

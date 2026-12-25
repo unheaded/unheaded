@@ -55,6 +55,7 @@ tyrin               ./cmd/tyrin
 osv-poller          ./cmd/osv-poller
 unheaded-cli        ./cmd/unheaded-cli
 compliance-evidence ./cmd/compliance-evidence
+warden              ./cmd/warden
 "
 # Run by a unit but not built here: an upstream release binary.
 THIRD_PARTY="node_exporter vor"
