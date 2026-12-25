@@ -34,6 +34,25 @@ func wantUntouched(t *testing.T, outside string) {
 	}
 }
 
+// descriptorsOn counts this process's open descriptors on dir itself.
+func descriptorsOn(t *testing.T, dir string) int {
+	t.Helper()
+	fds, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		t.Skipf("no /proc/self/fd to count descriptors in: %v", err)
+	}
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
+	n := 0
+	for _, fd := range fds {
+		if target, err := os.Readlink(filepath.Join("/proc/self/fd", fd.Name())); err == nil && target == dir {
+			n++
+		}
+	}
+	return n
+}
+
 // A live file that is a link out of its directory is refused, relative or
 // absolute, to a file that is there or to one that is not: the trail is not
 // started anywhere but in the directory it was given.
@@ -54,6 +73,9 @@ func TestRotatingFile_LiveFileLinkOutOfTheDirectoryIsRefused(t *testing.T) {
 				t.Fatal("a link out of the log directory was followed")
 			}
 			wantUntouched(t, outside)
+			if n := descriptorsOn(t, dir); n != 0 {
+				t.Fatalf("the refusal left %d descriptors on the log directory", n)
+			}
 			if _, err := os.Stat(filepath.Join(filepath.Dir(dir), "not-there")); !os.IsNotExist(err) {
 				t.Fatalf("a file was made outside the log directory: %v", err)
 			}
@@ -163,6 +185,9 @@ func TestRotatingFile_ReplacedDirectoryIsFollowedAndSaid(t *testing.T) {
 	if n := strings.Count(buf.String(), "\n"); n != 1 {
 		t.Fatalf("%d lines on stderr for one replacement: %q", n, buf.String())
 	}
+	if n := descriptorsOn(t, dir) + descriptorsOn(t, old); n != 1 {
+		t.Fatalf("%d descriptors on the two directories after the move, want one, on the new one", n)
+	}
 	// Every event is in one directory or the other, once.
 	all := heldLines(t, filepath.Join(old, "audit.log"), 3) + heldLines(t, path, 3)
 	for i := 0; i < 8; i++ {
@@ -218,15 +243,23 @@ func TestRotatingFile_RemovedDirectoryKeepsWritingThenResumes(t *testing.T) {
 
 // The directory is held for as long as the file is, and let go with it.
 func TestRotatingFile_CloseLetsTheDirectoryGo(t *testing.T) {
-	f, err := openRotatingFile(filepath.Join(t.TempDir(), "audit.log"), 100, 3)
+	dir := t.TempDir()
+	f, err := openRotatingFile(filepath.Join(dir, "audit.log"), 20, 3)
 	if err != nil {
 		t.Fatal(err)
+	}
+	writeLines(t, f, 0, 20) // rotations, each of which looks at the directory again
+	if n := descriptorsOn(t, dir); n != 1 {
+		t.Fatalf("%d descriptors on the log directory while the log is open, want the one root", n)
 	}
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.dir.Stat("."); err == nil {
 		t.Fatal("the log directory is still held after Close")
+	}
+	if n := descriptorsOn(t, dir); n != 0 {
+		t.Fatalf("%d descriptors on the log directory after Close", n)
 	}
 }
 
