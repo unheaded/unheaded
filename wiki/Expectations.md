@@ -306,7 +306,7 @@ Every other one is a row of `config/logging/sources.yaml`; its signal is `<host>
 
 ### workflow
 
-`match` is a file in `.github/workflows` with a schedule. Missing: no run has finished for twice its period. Counted, not named, until CI is fixed (ADR-147 decision 4). Judged by `ExpectedRunMissing` on `unheaded_ci_run_finished_timestamp_seconds` with the workflow's `name:`; the five rows say `rule_held` until that series is on west.
+`match` is a file in `.github/workflows` with a schedule. Missing: no run has finished for twice its period. Counted, not named, until CI is fixed (ADR-147 decision 4). Judged by `ExpectedRunMissing` on `unheaded_ci_run_finished_timestamp_seconds{workflow="<match>"}`; the five rows say `rule_held` until that series is on west.
 
 1. The repository's Actions page: GitHub switches off a schedule after 60 days without a commit.
 2. The last run's log.
@@ -356,7 +356,7 @@ Every alert carries `signal`, `kind`, `host` and `finding` from the registry, `u
 | `--retention`, `WARDEN_RULES_RETENTION` | 30d | how far back a rule may read |
 | `--node-job`, `WARDEN_RULES_NODE_JOB` | `node_exporter` | the scrape job whose `node_boot_time_seconds` says when a host was up; the host's `scrape` row of that job gives the instance |
 
-`monitoring/prometheus/keep-extra.txt` holds what the keep list cannot find by itself: `up`, which for a job that only VictoriaMetrics scrapes is a scraped series of the federation job, and a module's series that huginn carries.
+`monitoring/prometheus/keep-extra.txt` holds what the keep list cannot find by itself: `up`, which for a job that only VictoriaMetrics scrapes is a scraped series of the federation job. A module's series that a platform's job carries (huginn's textfiles) is kept by the script: only a series that the module's rules pin to the module's own scrape job stays off the list.
 
 ### What a rule can say of hours up
 

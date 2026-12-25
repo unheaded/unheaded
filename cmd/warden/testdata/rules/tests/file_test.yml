@@ -10,13 +10,14 @@ evaluation_interval: 1m
 tests:
   # The timer that writes host_state.prom stops at 10m; huginn still reads
   # the file. Five minutes of age and five of hold: quiet at 14m and 18m,
-  # firing at 25m. East's file of the same name is another host's.
+  # firing at 25m. East's file of the same name is written every minute and
+  # is another host's: a fresh one there must not hide west's old one.
   - interval: 1m
     input_series:
       - series: 'huginn_textfile_mtime_seconds{job="huginn",host="west",exported_host="west",file="host_state.prom"}'
         values: '0+60x10 600x60'
       - series: 'huginn_textfile_mtime_seconds{job="huginn",host="east",exported_host="east",file="host_state.prom"}'
-        values: '0x70'
+        values: '0+60x70'
       - series: 'huginn_textfile_mtime_seconds{job="huginn",host="west",exported_host="west",file="other.prom"}'
         values: '0x70'
     alert_rule_test:

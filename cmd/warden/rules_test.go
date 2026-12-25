@@ -28,7 +28,6 @@ const fixtures = "testdata/rules"
 func fixtureTree() tree {
 	return tree{
 		Federated: map[string]bool{"kanban-app": true},
-		Workflows: map[string]string{"nightly.yml": "Nightly", "weekly.yml": "Weekly scan"},
 		Named:     func(string) bool { return true },
 	}
 }
@@ -558,16 +557,12 @@ func TestSeriesIn(t *testing.T) {
 	}
 }
 
-// A workflow's runs carry its name, not its file's: the tree says which.
-func TestWorkflowIsReadByItsName(t *testing.T) {
+// A workflow's runs carry its file's name, as the registry does
+// (scripts/monitoring/ci-status-textfile.sh): the row's match is the label.
+func TestWorkflowIsReadByItsFile(t *testing.T) {
 	rules := all(generate(t, "workflow"))
-	if r := find(t, rules, "west/workflow/nightly", "late"); !strings.Contains(r.Expr, `workflow="Nightly"`) || !strings.Contains(r.Expr, "> 172800") {
-		t.Errorf("nightly: its name, twice its period:\n%s", r.Expr)
-	}
-	tr := fixtureTree()
-	delete(tr.Workflows, "nightly.yml")
-	if _, errs := buildRules(loadFixture(t, "workflow"), tr, defaultOptions()); len(errs) == 0 || !strings.Contains(errs[0].Error(), "nightly.yml") {
-		t.Errorf("a workflow the tree does not hold, and: %v", errs)
+	if r := find(t, rules, "west/workflow/nightly", "late"); !strings.Contains(r.Expr, `unheaded_ci_run_finished_timestamp_seconds{workflow="nightly.yml"}`) || !strings.Contains(r.Expr, "> 172800") {
+		t.Errorf("nightly: its file, twice its period:\n%s", r.Expr)
 	}
 }
 
@@ -808,7 +803,6 @@ func TestNamedInTheTree(t *testing.T) {
 		"config/monitoring/external-series.txt": "# other people's\nnode_thing_seconds  # the node exporter\n",
 		"monitoring/prometheus/prometheus.yml":  "scrape_configs:\n  - job_name: a\n",
 		"config/victoria/scrape.yml":            "scrape_configs:\n  - job_name: a\n  - job_name: b\n",
-		".github/workflows/n.yml":               "name: Nightly\non: {schedule: [{cron: '0 6 * * *'}]}\n",
 	} {
 		p := filepath.Join(root, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
@@ -833,8 +827,8 @@ func TestNamedInTheTree(t *testing.T) {
 	if !tr.External["node_thing_seconds"] || len(tr.External) != 1 {
 		t.Errorf("external: %v", tr.External)
 	}
-	if !tr.Federated["b"] || tr.Federated["a"] || tr.Workflows["n.yml"] != "Nightly" {
-		t.Errorf("federated %v, workflows %v", tr.Federated, tr.Workflows)
+	if !tr.Federated["b"] || tr.Federated["a"] {
+		t.Errorf("federated %v", tr.Federated)
 	}
 	// Without Prometheus' own scrape file nobody knows which job is federated.
 	if err := os.Remove(filepath.Join(root, "monitoring/prometheus/prometheus.yml")); err != nil {

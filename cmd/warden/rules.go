@@ -175,9 +175,6 @@ type tree struct {
 	// Federated are the scrape jobs that only VictoriaMetrics has: their up
 	// reaches Prometheus as a scraped series of the federation job.
 	Federated map[string]bool
-	// Workflows is the name: of each workflow file. GitHub's runs carry the
-	// name, the registry the file.
-	Workflows map[string]string
 	// Named reports whether the tree makes a series: its name stands in a
 	// program's source, a script, a unit or a config file.
 	Named func(series string) bool
@@ -607,12 +604,8 @@ func (b *builder) job(r expectations.Row) {
 }
 
 func (b *builder) workflow(r expectations.Row) {
-	name, ok := b.t.Workflows[r.Match]
-	if !ok || name == "" {
-		b.bad(r, "the tree has no workflow %s with a name: its runs cannot be told from another's", r.Match)
-		return
-	}
-	b.aged(r, alertRun, "late", sel(seriesRunDone, eq("workflow", name)), "the last finished run of "+r.Match)
+	// The label is the workflow's file, as the row's match is.
+	b.aged(r, alertRun, "late", sel(seriesRunDone, eq("workflow", r.Match)), "the last finished scheduled run of "+r.Match)
 }
 
 // warden makes the rules that read a live warden's series (D9): one for each
@@ -807,7 +800,7 @@ func producerFile(rel string) bool {
 
 // readTree reads what the generator needs of the repository at root.
 func readTree(root string) (tree, error) {
-	t := tree{Federated: map[string]bool{}, Workflows: map[string]string{}, External: map[string]bool{}}
+	t := tree{Federated: map[string]bool{}, External: map[string]bool{}}
 	// Everything is read through the repository's own root: a link in it
 	// cannot lead out of it.
 	dir, err := os.OpenRoot(root)
@@ -847,20 +840,6 @@ func readTree(root string) (tree, error) {
 		if !own[j] {
 			t.Federated[j] = true
 		}
-	}
-	flows, _ := fs.Glob(repo, ".github/workflows/*.y*ml")
-	for _, p := range flows {
-		raw, err := fs.ReadFile(repo, p)
-		if err != nil {
-			return t, err
-		}
-		var doc struct {
-			Name string `yaml:"name"`
-		}
-		if err := yaml.Unmarshal(raw, &doc); err != nil {
-			return t, fmt.Errorf("%s: %w", p, err)
-		}
-		t.Workflows[path.Base(p)] = doc.Name
 	}
 	raw, err := fs.ReadFile(repo, externalTxt)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {

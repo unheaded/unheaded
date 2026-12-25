@@ -11,13 +11,14 @@ rule_files:
 evaluation_interval: 1m
 tests:
   # The weekly report last succeeded at t=0. Twice its period is 14 days:
-  # quiet at 13d; at 14d the hold; firing at 15d.
+  # quiet at 13d; at 14d the hold; firing at 15d. Another job of the same
+  # scheduler succeeds every hour and must not hide it.
   - interval: 1h
     input_series:
       - series: 'zhen_scheduler_job_last_success_timestamp_seconds{job="zhen-agentd",host="west",schedule="weekly-report"}'
         values: '0x400'
       - series: 'zhen_scheduler_job_last_success_timestamp_seconds{job="zhen-agentd",host="west",schedule="other"}'
-        values: '0x400'
+        values: '0+3600x400'
     alert_rule_test:
       - eval_time: 13d
         alertname: ExpectedJobLate

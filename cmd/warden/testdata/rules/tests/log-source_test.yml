@@ -108,6 +108,32 @@ tests:
         alertname: ExpectedLogSourceSilent
         exp_alerts: *pihole_absent
 
+  # West boots at t=0 and the Pi-hole's counter is there at once, with what
+  # was waiting, and then does not move: the same grace for "silent" as for
+  # "not there". Quiet at 24m, firing at 35m.
+  - interval: 10m
+    input_series:
+      - series: 'node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}'
+        values: '0x300'
+      - *west
+      - *app
+      - *web
+      - *journal
+      - series: 'unheaded_log_lines_total{job="vector",host="pihole",unit="pihole/dns",level="info"}'
+        values: '40x300'
+    alert_rule_test:
+      - eval_time: 24m
+        alertname: ExpectedLogSourceSilent
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: ExpectedLogSourceSilent
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: pihole/log-source/any, kind: log-source, host: pihole, finding: silent}
+            exp_annotations:
+              summary: "no log line of pihole for 30m: no line of the Pi-hole reaches west, from any source"
+              description: "pihole/log-source/any: unheaded_log_lines_total{host=\"pihole\"} did not move in 30m, and west booted longer ago than 30m"
+              runbook_url: "wiki/Expectations.md#log-source"
+
   # The application logged its last line before t=0; west is up all the
   # time and everything else ships. Six hours of hours up are six hours by
   # the wall clock: quiet at 5h30m, firing at 6h30m.

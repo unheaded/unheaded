@@ -11,13 +11,14 @@ evaluation_interval: 1m
 tests:
   # The sweep last succeeded at t=0 and fails ever since, or does not run.
   # Quiet at 1d; at 2d the hold of 30m; firing at 3d. Another job of the
-  # same scheduler is as old and is not this row's.
+  # same scheduler succeeds every hour: it is not this row's and must not
+  # hide it.
   - interval: 1h
     input_series:
       - series: 'sweeper_job_last_success_timestamp_seconds{job="sweeper",schedule="sweep"}'
         values: '0x400'
       - series: 'sweeper_job_last_success_timestamp_seconds{job="sweeper",schedule="other"}'
-        values: '0x400'
+        values: '0+3600x400'
     alert_rule_test:
       - eval_time: 1d
         alertname: ExpectedJobLate

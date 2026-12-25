@@ -17,8 +17,8 @@ package main
 //     never counted has no series.
 //
 // The series of the first case are made from each row's own selector, not
-// from the rule's expression: a rule that reads another series than its row
-// names fires there.
+// from the rule's expression: a twin that asks for a series its row does not
+// name fires there.
 
 import (
 	"bytes"

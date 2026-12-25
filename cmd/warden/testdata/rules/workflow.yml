@@ -11,7 +11,7 @@ groups:
     rules:
       - alert: ExpectedRunMissing
         expr: |
-          time() - max(max_over_time(unheaded_ci_run_finished_timestamp_seconds{workflow="Nightly"}[2d])) > 172800
+          time() - max(max_over_time(unheaded_ci_run_finished_timestamp_seconds{workflow="nightly.yml"}[2d])) > 172800
         for: 30m
         labels:
           severity: warning
@@ -21,12 +21,12 @@ groups:
           host: west
           finding: late
         annotations:
-          summary: "the last finished run of nightly.yml is older than 2d: the nightly checks did not run: what they would have found is not known"
-          description: "west/workflow/nightly: the newest value of unheaded_ci_run_finished_timestamp_seconds{workflow=\"Nightly\"} is {{ $value | humanizeDuration }} old; it may be 2d"
+          summary: "the last finished scheduled run of nightly.yml is older than 2d: the nightly checks did not run: what they would have found is not known"
+          description: "west/workflow/nightly: the newest value of unheaded_ci_run_finished_timestamp_seconds{workflow=\"nightly.yml\"} is {{ $value | humanizeDuration }} old; it may be 2d"
           runbook_url: "wiki/Expectations.md#workflow"
       - alert: ExpectedRunMissing
         expr: |
-          absent_over_time(unheaded_ci_run_finished_timestamp_seconds{workflow="Nightly"}[2d])
+          absent_over_time(unheaded_ci_run_finished_timestamp_seconds{workflow="nightly.yml"}[2d])
         for: 30m
         labels:
           severity: warning
@@ -36,6 +36,6 @@ groups:
           host: west
           finding: absent
         annotations:
-          summary: "the last finished run of nightly.yml has not been there for 2d: the nightly checks did not run: what they would have found is not known"
-          description: "west/workflow/nightly: no sample of unheaded_ci_run_finished_timestamp_seconds{workflow=\"Nightly\"} for 2d: its age is not known"
+          summary: "the last finished scheduled run of nightly.yml has not been there for 2d: the nightly checks did not run: what they would have found is not known"
+          description: "west/workflow/nightly: no sample of unheaded_ci_run_finished_timestamp_seconds{workflow=\"nightly.yml\"} for 2d: its age is not known"
           runbook_url: "wiki/Expectations.md#workflow"

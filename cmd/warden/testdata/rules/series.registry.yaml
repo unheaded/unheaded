@@ -38,7 +38,7 @@ expectations:
     absence: "nobody feeds the board: what it shows is weeks old and looks current"
     owner: stevie
     runbook: wiki/Expectations.md#series
-    match: kanban_board_last_change_timestamp_seconds
+    match: unheaded_kanban_board_last_change_timestamp_seconds
     form: timestamp
     cadence: 7d
     max_silence: 14d
