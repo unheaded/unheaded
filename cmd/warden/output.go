@@ -124,7 +124,8 @@ func printSnapshot(out io.Writer, s snapshot) {
 }
 
 // beatSender takes what a cycle found to the mailers. Nothing is behind it
-// until Phase 6 of S-MONITOR-MONITORS builds the sender.
+// until Phase 6 of S-MONITOR-MONITORS builds the sender: the warden's own
+// field is nil, and a nil sender is not called.
 type beatSender interface {
 	Send(b expectations.Beat) error
 }

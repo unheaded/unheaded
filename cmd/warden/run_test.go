@@ -194,8 +194,12 @@ func TestReadyOnlyAfterAFullCycle(t *testing.T) {
 		t.Errorf("/metrics is served (%d): the warden's figures go through the textfile only", code)
 	}
 	resp, err := http.Post(srv.URL+"/ready", "text/plain", nil)
-	if err != nil || resp.StatusCode != http.StatusMethodNotAllowed {
-		t.Errorf("POST /ready: %v %v", err, resp.StatusCode)
+	if err != nil {
+		t.Fatalf("POST /ready: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Errorf("POST /ready: %d, want 405", resp.StatusCode)
 	}
 }
 

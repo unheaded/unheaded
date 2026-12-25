@@ -127,7 +127,7 @@ func parseShow(out []byte, n int, timer bool) ([]unitState, error) {
 			switch {
 			case k == "Id":
 				if !unitName.MatchString(v) {
-					err = errors.New("Id is no unit name")
+					err = errors.New("the Id is no unit name")
 				}
 			case k == "LoadState":
 				err = word(&u.load)
@@ -141,18 +141,18 @@ func parseShow(out []byte, n int, timer bool) ([]unitState, error) {
 				err = word(&u.result)
 			case k == "NRestarts" && !timer:
 				if _, e := strconv.ParseUint(v, 10, 32); e != nil {
-					err = errors.New("NRestarts is no number")
+					err = errors.New("the count of restarts is no number")
 				}
 			case k == "Unit" && timer:
 				if v != "" && !unitName.MatchString(v) {
-					err = errors.New("Unit is no unit name")
+					err = errors.New("the unit a timer starts is no unit name")
 				}
 				u.unit = v
 			case k == "LastTriggerUSec" && timer:
 				if m := unixStamp.FindStringSubmatch(v); m != nil {
 					u.trigger, _ = strconv.ParseInt(m[1], 10, 64)
 				} else if v != "" {
-					err = errors.New("LastTriggerUSec is no Unix time")
+					err = errors.New("the last trigger is no Unix time")
 				}
 			default:
 				err = errors.New("a property that was not asked for")

@@ -267,3 +267,34 @@ func TestPrintSnapshot(t *testing.T) {
 		}
 	}
 }
+
+// sent keeps the beats a warden hands over.
+type sent struct{ beats []expectations.Beat }
+
+func (s *sent) Send(b expectations.Beat) error {
+	s.beats = append(s.beats, b)
+	return nil
+}
+
+// The sender, when Phase 6 puts one behind the interface, gets one beat a
+// finished cycle, numbered from 1, also for a cycle that could not be
+// written down; with none, nothing is called.
+func TestEveryFinishedCycleIsHandedToTheSender(t *testing.T) {
+	h := newHost(t)
+	h.start(unitRow("app", "enabled"))
+	h.units["app.service"] = running
+	h.finish() // no sender: nothing to call, nothing to crash
+	out := &sent{}
+	h.w.beats = out
+	h.finish()
+	h.w.cfg.stateDir = h.path("state/gone")
+	_ = h.w.finish(h.w.cycle(t.Context()))
+	if len(out.beats) != 2 || out.beats[0].Sequence != 1 || out.beats[1].Sequence != 2 || out.beats[1].Checked != 2 || out.beats[1].Host != "west" {
+		t.Fatalf("beats handed over: %+v", out.beats)
+	}
+	for _, b := range out.beats {
+		if _, err := b.Encode(); err != nil {
+			t.Errorf("a beat that does not hold: %v", err)
+		}
+	}
+}

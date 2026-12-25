@@ -137,7 +137,9 @@ func parseLabels(l string) (map[string]string, string, bool) {
 				v.WriteByte(c)
 			}
 		}
-		if _, twice := labels[name]; !closed || twice || v.Len() > maxPromLabelValue {
+		// A value with no closing quote runs to the end of the line, where
+		// neither a comma nor a brace follows: it is refused just below.
+		if _, twice := labels[name]; twice || v.Len() > maxPromLabelValue {
 			return nil, "", false
 		}
 		labels[name] = v.String()

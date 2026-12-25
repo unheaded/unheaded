@@ -351,6 +351,13 @@ func (w *warden) finish(s snapshot) error {
 		w.log.Info().Msg("the cycle is written down again")
 	}
 	w.saveFailed = err != nil
+	if w.beats != nil {
+		// Told whether or not it could be written down: a full disk is no
+		// reason for the other host to hear nothing. A beat that does not
+		// arrive is the receiver's to notice.
+		w.seq++
+		_ = w.beats.Send(s.beat(w.seq, expectations.AlertPath{State: expectations.PathUnknown}))
+	}
 	return err
 }
 

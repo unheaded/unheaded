@@ -108,6 +108,11 @@ type warden struct {
 	records      map[string]*record
 	stateRefused bool
 	saveFailed   bool
+
+	// beats is where a finished cycle is told to the mailers, and seq its
+	// number within this run. nil until Phase 6.
+	beats beatSender
+	seq   uint64
 }
 
 // cycle looks at every row once and settles what it saw against what it
