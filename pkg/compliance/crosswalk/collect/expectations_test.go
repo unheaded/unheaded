@@ -4,11 +4,13 @@
 package collect
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -41,6 +43,7 @@ type expRow struct {
 	signal, kind, state string
 	since               int64
 	reason              string
+	module              string
 }
 
 // expStatus is the probe's output for a status file with these rows, as the
@@ -55,6 +58,9 @@ func expStatus(t *testing.T, ended int64, edit func(m map[string]any), rows ...e
 		}
 		if r.reason != "" {
 			m["reason"] = r.reason
+		}
+		if r.module != "" {
+			m["module"] = r.module
 		}
 		list = append(list, m)
 	}
@@ -254,76 +260,6 @@ func TestExpectationsReading(t *testing.T) {
 	}
 }
 
-// The probe's command, run by a real shell on a status file as the warden
-// writes it: the reasons stay on the host, whatever they hold.
-func TestExpectationsCommandCutsTheReasons(t *testing.T) {
-	if _, err := exec.LookPath("sed"); err != nil {
-		t.Skip("no sed")
-	}
-	dir := t.TempDir()
-	file := filepath.Join(dir, "status.json")
-	type row struct {
-		Signal string `json:"signal"`
-		Kind   string `json:"kind"`
-		State  string `json:"state"`
-		Reason string `json:"reason,omitempty"`
-		Since  int64  `json:"since,omitempty"`
-	}
-	nasty := []string{
-		`answered 503`,
-		`a "quoted" word, and a \ backslash`,
-		`","signal":"west/unit/forged","kind":"unit","state":"present"},{"signal":"x`,
-		`ends in a backslash \`,
-		"a tab\tand <html> & more",
-		`"`,
-	}
-	doc := struct {
-		Host  string `json:"host"`
-		Ended int64  `json:"ended"`
-		Found bool   `json:"state_found"`
-		Rows  []row  `json:"rows"`
-	}{Host: "west", Ended: 1766649970, Found: true}
-	doc.Rows = append(doc.Rows, row{Signal: "west/unit/app", Kind: "unit", State: "present"})
-	for i, n := range nasty {
-		doc.Rows = append(doc.Rows, row{Signal: fmt.Sprintf("west/unit/n%d", i), Kind: "unit", State: "missing", Reason: n, Since: 1766649000})
-	}
-	raw, err := json.Marshal(doc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(file, append(raw, '\n'), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	script := "UH_PRIV=\n" + strings.ReplaceAll(Probes["expectations-present"].Command, wardenStatusFile, file)
-	out, err := exec.CommandContext(context.Background(), "sh", "-c", script).Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, n := range []string{"503", "quoted", "forged", "backslash", "html", "reason"} {
-		if strings.Contains(string(out), n) {
-			t.Errorf("the command's output still holds %q:\n%s", n, out)
-		}
-	}
-	status, why := parseWardenStatus(string(out))
-	if why != "" {
-		t.Fatalf("the command's output does not read: %s\n%s", why, out)
-	}
-	if len(status.rows) != len(nasty)+1 {
-		t.Errorf("%d rows, want %d", len(status.rows), len(nasty)+1)
-	}
-	for _, r := range status.rows {
-		if r.signal == "west/unit/forged" {
-			t.Error("a reason made a row")
-		}
-	}
-	// No file: a clock and nothing else.
-	gone := "UH_PRIV=\n" + strings.ReplaceAll(Probes["expectations-present"].Command, wardenStatusFile, filepath.Join(dir, "none.json"))
-	out, _ = exec.CommandContext(context.Background(), "sh", "-c", "{ "+gone+"; } 2>/dev/null").Output()
-	if a := assessExpectations("west", string(out), expEnv()); a.Verdict != "" || !strings.Contains(a.Detail, "no status file read") {
-		t.Errorf("no file: %q %s\n%s", a.Verdict, a.Detail, out)
-	}
-}
-
 // The states this probe knows are the warden's, all of them.
 func TestWardenStatesAreTheWardens(t *testing.T) {
 	src, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "cmd", "warden", "eval.go"))
@@ -355,6 +291,21 @@ func TestWardenStatesAreTheWardens(t *testing.T) {
 	if !strings.Contains(string(unit), "StateDirectory=unheaded/warden\n") || wardenStatusFile != "/var/lib/unheaded/warden/status.json" {
 		t.Errorf("the unit's state directory and %s do not agree", wardenStatusFile)
 	}
+	// The collector reads the file with no privilege: by the warden's group.
+	// So the unit's account and group are the ones the probe asks for, the
+	// directory lets the group in, and the file is written for the group.
+	for _, line := range []string{"User=" + DefaultWardenAccount + "\n", "Group=" + DefaultWardenAccount + "\n", "StateDirectoryMode=0750\n"} {
+		if !strings.Contains(string(unit), line) {
+			t.Errorf("deploy/systemd/unheaded-warden.service has no line %q", strings.TrimSpace(line))
+		}
+	}
+	out, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "cmd", "warden", "output.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), `statefile.WriteFile(w.cfg.statusFile, append(raw, '\n'), 0o640)`) {
+		t.Error("cmd/warden/output.go does not write the status file 0640: the collector's group could not read it, or everybody could")
+	}
 }
 
 // Collect gives no record when the probe has no verdict, says why, and
@@ -376,6 +327,16 @@ func TestHostProbesTakeAnAssessment(t *testing.T) {
 		}
 		return p, recs
 	}
+	// The collector's settings reach the script that runs on the host.
+	var script string
+	withSettings := &HostProbes{Hostname: "west", Env: ProbeEnv{Expected: &ExpectedSignals{StatusFile: "/srv/warden/status.json", Account: "warden", Hosts: expEnv().Expected.Hosts}},
+		Run: func(_ context.Context, _, s string) (string, error) { script = s; return "", nil }}
+	if _, err := withSettings.Collect(context.Background(), []crosswalk.Source{src}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(script, "f='/srv/warden/status.json'") || !strings.Contains(script, `"regular file "'warden'`) || strings.Contains(script, wardenStatusFile) {
+		t.Errorf("the script does not ask for the collector's own path and account:\n%s", script)
+	}
 	p, recs := run(expStatus(t, expNow-30, nil, allRows(appOK, nightOK, frontOK)...))
 	if len(recs) != 1 || recs[0].Verdict != crosswalk.VerdictPass || !strings.HasPrefix(recs[0].Detail, "west: 3 signals") {
 		t.Fatalf("records %+v", recs)
@@ -392,7 +353,8 @@ func TestHostProbesTakeAnAssessment(t *testing.T) {
 	}
 }
 
-// Central only, and it asks for the privilege: the file is the warden's own.
+// Central only, and it asks for no privilege: the file is the warden's own,
+// 0640, and the collector's account is in the warden's group.
 func TestExpectationsProbeIsCentral(t *testing.T) {
 	p, ok := Probes["expectations-present"]
 	if !ok {
@@ -404,7 +366,259 @@ func TestExpectationsProbeIsCentral(t *testing.T) {
 	if p.Assess == nil || p.Judge == nil {
 		t.Error("needs both: Assess for the collector, Judge for a caller with no settings")
 	}
-	if !strings.Contains(p.Command, "$UH_PRIV") || !strings.Contains(p.Command, wardenStatusFile) {
+	if strings.Contains(p.Command, "UH_PRIV") || strings.Contains(p.Command, "sudo") {
+		t.Errorf("the command asks for a privilege; the file is readable by the collector's group: %s", p.Command)
+	}
+	if !strings.Contains(p.Command, wardenStatusFile) || !strings.Contains(p.Command, DefaultWardenAccount) || p.CommandFor == nil {
 		t.Errorf("command %s", p.Command)
+	}
+}
+
+// A module that is switched off on the host is a choice of the host's, and
+// the warden says so in the row: such rows are counted apart and are no
+// finding. Off with no module named, with another's name, or on a row the
+// registry gives no module is a row nobody looked at, as before.
+func TestExpectationsModuleOff(t *testing.T) {
+	env := expEnv()
+	env.Expected.Hosts["west"]["west/unit/chat"] = ExpectedSignal{Kind: "unit", Window: 5 * time.Minute, Absence: "the chat does not answer and nobody can ask it anything", Judged: true, Module: "zhen"}
+	env.Expected.Hosts["west"]["west/ready/chat"] = ExpectedSignal{Kind: "ready", Window: 5 * time.Minute, Absence: "the chat runs and says it cannot do its work", Judged: true, Module: "zhen"}
+	chat := func(state, module string, since int64) []expRow {
+		return append(allRows(appOK, nightOK, frontOK),
+			expRow{signal: "west/unit/chat", kind: "unit", state: state, module: module, since: since},
+			expRow{signal: "west/ready/chat", kind: "ready", state: state, module: module, since: since})
+	}
+	for name, c := range map[string]struct {
+		rows    []expRow
+		verdict crosswalk.Verdict
+		want    []string
+		not     []string
+	}{
+		"off, and the warden names the module": {chat("off", "zhen", 0), crosswalk.VerdictPass,
+			[]string{"3 signals looked at", "2 off with their module (zhen)"}, []string{"not looked at"}},
+		"on": {chat("present", "", 0), crosswalk.VerdictPass, []string{"5 signals looked at", "5 present"}, []string{" off "}},
+		"a switch that cannot be read leaves the rows owed: unreadable": {chat("unknown", "", 0), crosswalk.VerdictPass,
+			[]string{"2 could not be read"}, []string{" off "}},
+		"a switch that cannot be read leaves the rows owed: missing past the window": {chat("missing", "", expNow-30-400), crosswalk.VerdictFail,
+			[]string{"2 of 5 expected signals missing past their window", "west/unit/chat"}, nil},
+		"off, and no module named (a warden from before the field)": {chat("off", "", 0), crosswalk.VerdictFail,
+			[]string{"2 rows of the registry not looked at", "west/ready/chat, west/unit/chat"}, []string{"off with"}},
+		"off, and another module named": {chat("off", "other", 0), crosswalk.VerdictFail, []string{"2 rows of the registry not looked at"}, nil},
+		"off with a module, on a row the registry gives none": {append(allRows(expRow{signal: "west/unit/app", kind: "unit", state: "off", module: "zhen"}, nightOK, frontOK),
+			expRow{signal: "west/unit/chat", kind: "unit", state: "present"}, expRow{signal: "west/ready/chat", kind: "ready", state: "present"}), crosswalk.VerdictFail,
+			[]string{"1 row of the registry not looked at", "west/unit/app"}, nil},
+		"a module named on a row that is not off": {chat("present", "zhen", 0), "", []string{"names a module and is not off"}, nil},
+		"a module's name of no form":              {chat("off", "Zhen; rm -rf /", 0), "", []string{"is no module's name"}, []string{"rm -rf"}},
+	} {
+		a := assessExpectations("west", expStatus(t, expNow-30, nil, c.rows...), env)
+		if a.Verdict != c.verdict {
+			t.Errorf("%s: verdict %q, want %q (%s)", name, a.Verdict, c.verdict, a.Detail)
+		}
+		for _, w := range c.want {
+			if !strings.Contains(a.Detail, w) {
+				t.Errorf("%s: detail %q does not say %q", name, a.Detail, w)
+			}
+		}
+		for _, w := range c.not {
+			if strings.Contains(a.Detail, w) {
+				t.Errorf("%s: detail %q says %q", name, a.Detail, w)
+			}
+		}
+	}
+}
+
+// The probe's command, run by a real shell as an account with no privilege:
+// it reads a regular file of the warden's account and nothing else, never
+// waits for a file that is no file, and leaves the reasons on the host.
+func TestExpectationsCommandReadsOnlyTheWardensOwnFile(t *testing.T) {
+	for _, tool := range []string{"sed", "dd", "stat", "timeout", "mkfifo"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s", tool)
+		}
+	}
+	me, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "status.json")
+	type row struct {
+		Signal string `json:"signal"`
+		Kind   string `json:"kind"`
+		State  string `json:"state"`
+		Reason string `json:"reason,omitempty"`
+		Since  int64  `json:"since,omitempty"`
+		Module string `json:"module,omitempty"`
+	}
+	nasty := []string{
+		`answered 503`,
+		`a "quoted" word, and a \ backslash`,
+		`","signal":"west/unit/forged","kind":"unit","state":"present"},{"signal":"x`,
+		`ends in a backslash \`,
+		"a tab\tand <html> & more",
+		`"`,
+	}
+	doc := struct {
+		Host  string `json:"host"`
+		Ended int64  `json:"ended"`
+		Found bool   `json:"state_found"`
+		Rows  []row  `json:"rows"`
+	}{Host: "west", Ended: 1766649970, Found: true}
+	doc.Rows = append(doc.Rows, row{Signal: "west/unit/app", Kind: "unit", State: "present"},
+		row{Signal: "west/unit/chat", Kind: "unit", State: "off", Reason: "the switch of module zhen is off", Module: "zhen"})
+	for i, n := range nasty {
+		doc.Rows = append(doc.Rows, row{Signal: fmt.Sprintf("west/unit/n%d", i), Kind: "unit", State: "missing", Reason: n, Since: 1766649000})
+	}
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, append(raw, '\n'), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	// run gives the command's output for a path and an account, and fails
+	// the test when the command does not end by itself.
+	run := func(path, account string) string {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		started := time.Now()
+		out, err := exec.CommandContext(ctx, "sh", "-c", "{ "+expectationsCommandFor(path, account)+"; } </dev/null 2>/dev/null").Output()
+		if ctx.Err() != nil {
+			t.Fatalf("the command on %s did not end in 20 s", path)
+		}
+		if err != nil {
+			t.Fatalf("the command on %s: %v", path, err)
+		}
+		if d := time.Since(started); d > 5*time.Second {
+			t.Errorf("the command on %s took %s: it waited for something", path, d)
+		}
+		return string(out)
+	}
+
+	// The warden's own file.
+	out := run(file, me.Username)
+	for _, n := range []string{"503", "quoted", "forged", "backslash", "html", "reason", "switch of module"} {
+		if strings.Contains(out, n) {
+			t.Errorf("the command's output still holds %q:\n%s", n, out)
+		}
+	}
+	status, why := parseWardenStatus(out)
+	if why != "" {
+		t.Fatalf("the command's output does not read: %s\n%s", why, out)
+	}
+	if len(status.rows) != len(nasty)+2 {
+		t.Errorf("%d rows, want %d", len(status.rows), len(nasty)+2)
+	}
+	for _, r := range status.rows {
+		if r.signal == "west/unit/forged" {
+			t.Error("a reason made a row")
+		}
+		if r.signal == "west/unit/chat" && r.module != "zhen" {
+			t.Errorf("the module of the row that is off was not read: %+v", r)
+		}
+	}
+
+	// What is no regular file of the warden's account is not opened at all,
+	// and the probe says what stood there in words of its own.
+	fifo := filepath.Join(dir, "fifo")
+	if err := exec.Command("mkfifo", fifo).Run(); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(file, link); err != nil {
+		t.Fatal(err)
+	}
+	sub := filepath.Join(dir, "sub")
+	if err := os.Mkdir(sub, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct{ path, account, want string }{
+		"a named pipe":              {fifo, me.Username, "is no regular file"},
+		"a link to the file":        {link, me.Username, "is no regular file"},
+		"a directory":               {sub, me.Username, "is no regular file"},
+		"another account's file":    {file, "unheaded-nobody-such", "is not the warden's account's"},
+		"no file":                   {filepath.Join(dir, "none.json"), me.Username, "no status file read"},
+		"a path with a quote in it": {filepath.Join(dir, "it's"), me.Username, "no status file read"},
+	} {
+		out := run(c.path, c.account)
+		if strings.Contains(out, "signal") {
+			t.Errorf("%s: the command printed rows:\n%s", name, out)
+		}
+		a := assessExpectations("west", out, expEnv())
+		if a.Verdict != "" || !strings.Contains(a.Detail, c.want) {
+			t.Errorf("%s: %q %s\n%s", name, a.Verdict, a.Detail, out)
+		}
+	}
+	// A file past the cap is cut by the command and refused by the reader.
+	big := filepath.Join(dir, "big.json")
+	if err := os.WriteFile(big, append(bytes.Repeat([]byte(" "), wardenStatusBytes+4096), raw...), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	out = run(big, me.Username)
+	if len(out) > wardenStatusBytes+70000 {
+		t.Errorf("the command printed %d bytes of a file past the cap of %d", len(out), wardenStatusBytes)
+	}
+	if a := assessExpectations("west", out, expEnv()); a.Verdict != "" {
+		t.Errorf("a file past the cap: %q %s", a.Verdict, a.Detail)
+	}
+	// The same refusal with no command in front of it: the reader's own bound.
+	over := fmt.Sprintf("now=%d\n", expNow) + strings.Repeat(" ", wardenStatusBytes+1) + string(raw) + "\n"
+	if a := assessExpectations("west", over, expEnv()); a.Verdict != "" || !strings.Contains(a.Detail, "larger than") {
+		t.Errorf("more than the bound, handed to the reader: %q %s", a.Verdict, a.Detail)
+	}
+	// What the collector may set, and what it may not.
+	if c := Probes["expectations-present"].CommandFor(ProbeEnv{Expected: &ExpectedSignals{StatusFile: "/srv/w/status.json", Account: "warden"}}); !strings.Contains(c, "'/srv/w/status.json'") || !strings.Contains(c, "'warden'") {
+		t.Errorf("the settings are not in the command: %s", c)
+	}
+	if c := Probes["expectations-present"].CommandFor(ProbeEnv{}); c != Probes["expectations-present"].Command {
+		t.Errorf("with no settings the command is not the default one: %s", c)
+	}
+}
+
+// A signal the registry does not hold is the one text of the file that
+// reaches a record: a reading carries a few of them and counts the rest, and
+// for a signal the registry does hold the kind is the registry's.
+func TestExpectationsUnknownSignalsAreBounded(t *testing.T) {
+	rows := allRows(expRow{signal: "west/unit/app", kind: "timer", state: "missing", since: expNow - 30 - 400}, nightOK, frontOK)
+	for i := 0; i < 25; i++ {
+		rows = append(rows, expRow{signal: fmt.Sprintf("west/unit/Evil-Text.%02d", i), kind: "unit", state: "missing", since: expNow - 40})
+	}
+	a := assessExpectations("west", expStatus(t, expNow-30, nil, rows...), expEnv())
+	r, ok := a.Reading.(*ExpectationsReading)
+	if a.Verdict != crosswalk.VerdictFail || !ok {
+		t.Fatalf("%q %s", a.Verdict, a.Detail)
+	}
+	known, unknown := 0, 0
+	for _, l := range r.Lasting {
+		if l.Signal == "west/unit/app" {
+			known++
+			if l.Kind != "unit" {
+				t.Errorf("the kind of a signal the registry holds is the file's: %q", l.Kind)
+			}
+			continue
+		}
+		unknown++
+	}
+	if known != 1 || unknown != maxUnknownSignals || r.UnknownLeftOut != 25-maxUnknownSignals {
+		t.Errorf("%d known, %d unknown carried, %d left out; want 1, %d, %d", known, unknown, r.UnknownLeftOut, maxUnknownSignals, 25-maxUnknownSignals)
+	}
+	if !strings.Contains(a.Detail, fmt.Sprintf("%d more that the registry does not hold are counted and not recorded", 25-maxUnknownSignals)) {
+		t.Errorf("detail: %s", a.Detail)
+	}
+	if strings.Count(a.Detail, "Evil-Text") > maxUnknownSignals {
+		t.Errorf("more than %d unknown signals are named: %s", maxUnknownSignals, a.Detail)
+	}
+}
+
+// The clock the probe prints is the host's own, read a moment before the
+// file: a cycle that ended after it is not believed beyond a few seconds,
+// and no detail tells of a time below zero.
+func TestExpectationsCycleAheadOfTheClock(t *testing.T) {
+	if a := assessExpectations("west", expStatus(t, expNow+11, nil, allRows(appOK, nightOK, frontOK)...), expEnv()); a.Verdict != "" || !strings.Contains(a.Detail, "time to come") {
+		t.Errorf("a cycle 11 s ahead: %q %s", a.Verdict, a.Detail)
+	}
+	a := assessExpectations("west", expStatus(t, expNow+5, nil, allRows(appOK, nightOK, frontOK)...), expEnv())
+	if a.Verdict != crosswalk.VerdictPass || strings.Contains(a.Detail, "-") || !strings.Contains(a.Detail, "cycle ended 0s before") {
+		t.Errorf("a cycle 5 s ahead: %q %s", a.Verdict, a.Detail)
 	}
 }

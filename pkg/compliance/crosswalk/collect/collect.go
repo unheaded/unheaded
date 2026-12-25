@@ -753,6 +753,9 @@ type Probe struct {
 	// that is neither a pass nor a fail). Judge stays the judgement for a
 	// caller with no host and no settings.
 	Assess func(host, out string, env ProbeEnv) Assessment
+	// CommandFor, when set, gives the command in place of Command for a
+	// collector that has settings; Command stays what runs with none.
+	CommandFor func(env ProbeEnv) string
 	// Baseline marks a probe of host configuration, which the host agent
 	// also evaluates (ADR-098). Operational probes (backup recency, which
 	// depends on the operator's $HOME) stay central-only.
@@ -1109,7 +1112,11 @@ func (p *HostProbes) Collect(ctx context.Context, sources []crosswalk.Source) ([
 			if !seen[c.probe] {
 				seen[c.probe] = true
 				// stdin is the script itself (RunScript): no probe may read it.
-				fmt.Fprintf(&b, "echo @@%s %s; { %s; } </dev/null 2>/dev/null\n", tag, c.probe, Probes[c.probe].Command)
+				command := Probes[c.probe].Command
+				if f := Probes[c.probe].CommandFor; f != nil {
+					command = f(p.Env)
+				}
+				fmt.Fprintf(&b, "echo @@%s %s; { %s; } </dev/null 2>/dev/null\n", tag, c.probe, command)
 			}
 		}
 		b.WriteString("exit 0\n")

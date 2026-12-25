@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -34,14 +35,29 @@ import (
 //	           is known then, and that is never a pass: the control stays
 //	           not assessed, and a pass on record grows stale
 //
-// Of the file, only each row's signal, kind, state and first-seen time leave
-// the host: the command cuts every reason away, because a reason may hold
-// what a unit or a service said. A detail, and a record made from a reading,
-// hold signal ids, the registry's own sentences, times and counts.
+// A row of a module whose switch is off on the host is neither: the warden
+// leaves it out and names the module in the row, and such rows are counted
+// apart. Off with no module named, or on a row the registry gives no module,
+// is a row nobody looked at.
+//
+// Of the file, only each row's signal, kind, state, first-seen time and
+// module leave the host: the command cuts every reason away, because a
+// reason may hold what a unit or a service said. A detail, and a record made
+// from a reading, hold signal ids, the registry's own sentences, times and
+// counts. The one text of the file that can reach either is a signal id the
+// registry does not hold; a reading carries ten of those at most.
+//
+// No privilege: the warden writes the file 0640 into a directory its group
+// may enter, and the collector's account is in that group (wiki/Expectations.md,
+// "The record"). The command never opens what is not a regular file owned by
+// the warden's account (a link, a named pipe and a directory are named by
+// their kind and left alone), opens it without waiting and without
+// following a link, reads at most the cap and is cut after ten seconds.
 //
 // Central only, like the crypto probes: time-driven, and judged with the
-// collector's registry. The path is the unit's (StateDirectory=); a host
-// that moves --status-file has no file where this looks, and no record.
+// collector's registry. The path and the account are the unit's unless the
+// collector is told others (EXPECTATIONS_STATUS_FILE,
+// EXPECTATIONS_WARDEN_ACCOUNT); a host whose file is elsewhere has no record.
 const (
 	wardenStatusFile = "/var/lib/unheaded/warden/status.json"
 	// wardenStatusBytes is the most of the file a probe carries: west's is
@@ -50,19 +66,59 @@ const (
 	// DefaultWardenStatusMaxAge is three of the warden's default intervals
 	// (WARDEN_INTERVAL, 1m): older than that the file says nothing of now.
 	DefaultWardenStatusMaxAge = 3 * time.Minute
-	// wardenClockSlack: a time this far after the host's own clock says the
-	// clock or the file is wrong, and nothing is judged.
-	wardenClockSlack = 5 * time.Minute
+	// wardenClockSlack: the clock the command prints is the host's own, read
+	// a moment before the file. A cycle that ended further after it than
+	// this says the clock or the file is wrong, and nothing is judged.
+	wardenClockSlack = 10 * time.Second
+	// wardenReadSeconds is the time limit of the command's one read.
+	wardenReadSeconds = 10
 	// expectationsNamed bounds the signal ids one detail names.
 	expectationsNamed = 10
+	// maxUnknownSignals bounds the missing signals a reading carries that
+	// the registry does not hold.
+	maxUnknownSignals = 10
+	// DefaultWardenAccount is the account of deploy/systemd/unheaded-warden.service.
+	DefaultWardenAccount = "unheaded-warden"
 )
 
-// expectationsCommand prints the host's clock and the status file without
-// its reasons. A reason is a JSON string: inside it a quote is always behind
-// a backslash, so the pattern ends at the string's own closing quote and
-// nothing a reason holds can pass for a row.
-var expectationsCommand = fmt.Sprintf(`echo "now=$(date +%%s)"; $UH_PRIV head -c %d %s | sed -E 's/,"reason":"([^"\\]|\\.)*"//g'; echo`,
-	wardenStatusBytes+1, wardenStatusFile)
+// cutReasons is the sed that takes every reason out of the status file. A
+// reason is a JSON string: inside it a quote is always behind a backslash,
+// so the pattern ends at the string's own closing quote and nothing a reason
+// holds can pass for a row.
+const cutReasons = `sed -E 's/,"reason":"([^"\\]|\\.)*"//g'`
+
+var (
+	statusPathRe = regexp.MustCompile(`^/[A-Za-z0-9._@+-]+(/[A-Za-z0-9._@+-]+)*$`)
+	accountRe    = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+	moduleRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
+	// statSaidRe: what `stat -c '%F %U'` prints for something that is there.
+	statSaidRe = regexp.MustCompile(`^([a-z][a-z ]{1,40}) ([a-z_][a-z0-9_-]{0,31}|[0-9]{1,10})$`)
+)
+
+// ValidStatusSettings reports whether a status file's path and an account's
+// name may go into the probe's command.
+func ValidStatusSettings(file, account string) bool {
+	return statusPathRe.MatchString(file) && !strings.Contains(file, "..") && accountRe.MatchString(account)
+}
+
+// expectationsCommandFor is the probe's command for one status file and the
+// account that must own it. It prints the host's clock; then, for a regular
+// file of that account, the file without its reasons; for anything else that
+// stands at the path, one line "found=<what stat said>" and nothing of it.
+// stat does not follow a link and opens nothing. dd opens without waiting
+// (a named pipe put there after the stat gives no byte) and without
+// following a link, reads the cap at most, and timeout ends it whatever it
+// met. Nothing here needs a privilege.
+func expectationsCommandFor(file, account string) string {
+	blocks := wardenStatusBytes/65536 + 1
+	return fmt.Sprintf(`echo "now=$(date +%%s)"; f=%s; s=$(stat -c '%%F %%U' -- "$f" 2>/dev/null); `+
+		`if [ "$s" = "regular file "%s ]; then timeout %d dd if="$f" iflag=nonblock,nofollow bs=65536 count=%d 2>/dev/null | %s; `+
+		`elif [ -n "$s" ]; then echo "found=$s"; fi; echo`,
+		shQuote(file), shQuote(account), wardenReadSeconds, blocks, cutReasons)
+}
+
+// expectationsCommand is the command with the unit's own path and account.
+var expectationsCommand = expectationsCommandFor(wardenStatusFile, DefaultWardenAccount)
 
 func init() {
 	Probes["expectations-present"] = Probe{
@@ -74,6 +130,21 @@ func init() {
 			return a.Verdict == crosswalk.VerdictPass, a.Detail
 		},
 		Assess: assessExpectations,
+		CommandFor: func(env ProbeEnv) string {
+			file, account := wardenStatusFile, DefaultWardenAccount
+			if e := env.Expected; e != nil {
+				if e.StatusFile != "" {
+					file = e.StatusFile
+				}
+				if e.Account != "" {
+					account = e.Account
+				}
+			}
+			if !ValidStatusSettings(file, account) {
+				return expectationsCommand // LoadExpectedSignals refuses such settings; this is the last line
+			}
+			return expectationsCommandFor(file, account)
+		},
 	}
 }
 
@@ -86,6 +157,10 @@ type ExpectedSignal struct {
 	// Judged: the row is expected and a warden is among those that judge
 	// it, so the host's warden must have looked at it.
 	Judged bool
+	// Module is the optional module the row belongs to (modules/<name>).
+	// While its switch is off on the host the warden leaves the row out and
+	// says so; that is a choice of the host's, not a row nobody looked at.
+	Module string
 }
 
 // ExpectedSignals is the registry as the probe needs it.
@@ -94,22 +169,43 @@ type ExpectedSignals struct {
 	MaxAge time.Duration
 	// Hosts: for each host with a warden, the rows it answers for, by signal.
 	Hosts map[string]map[string]ExpectedSignal
+	// StatusFile and Account: where a host's warden keeps its status file
+	// and the account that must own it. Empty: the unit's own.
+	StatusFile, Account string
 }
 
-// LoadExpectedSignals reads the registry of the repository at repoDir.
-func LoadExpectedSignals(repoDir string, maxAge time.Duration) (*ExpectedSignals, error) {
+// StatusSettings is what the collector may be told about the hosts' wardens:
+// how old a status file may be, where it is and whose it must be. Zero
+// values are the unit's own.
+type StatusSettings struct {
+	MaxAge        time.Duration
+	File, Account string
+}
+
+// LoadExpectedSignals reads the registry of the repository at repoDir. A
+// path or an account that could not stand in the probe's command is refused.
+func LoadExpectedSignals(repoDir string, set StatusSettings) (*ExpectedSignals, error) {
+	if set.File == "" {
+		set.File = wardenStatusFile
+	}
+	if set.Account == "" {
+		set.Account = DefaultWardenAccount
+	}
+	if !ValidStatusSettings(set.File, set.Account) {
+		return nil, fmt.Errorf("status file %q of account %q: the path must be absolute and plain, the account an account's name", set.File, set.Account)
+	}
 	f, err := expectations.Load(filepath.Join(repoDir, "config", "monitoring", "expectations.yaml"), expectations.Options{Root: repoDir})
 	if err != nil {
 		return nil, err
 	}
-	e := &ExpectedSignals{MaxAge: maxAge, Hosts: map[string]map[string]ExpectedSignal{}}
+	e := &ExpectedSignals{MaxAge: set.MaxAge, StatusFile: set.File, Account: set.Account, Hosts: map[string]map[string]ExpectedSignal{}}
 	for host, h := range f.Hosts {
 		if h.Warden == expectations.WardenNone {
 			continue
 		}
 		rows := map[string]ExpectedSignal{}
 		for _, r := range f.WatchedFrom(host) {
-			rows[r.Signal] = ExpectedSignal{Kind: r.Kind, Window: r.MaxSilence.Duration(), Absence: r.Absence, Judged: r.Owed() && f.ForWarden(r)}
+			rows[r.Signal] = ExpectedSignal{Kind: r.Kind, Window: r.MaxSilence.Duration(), Absence: r.Absence, Judged: r.Owed() && f.ForWarden(r), Module: r.Module}
 		}
 		e.Hosts[host] = rows
 	}
@@ -138,6 +234,9 @@ type ExpectationsReading struct {
 	// SinceKnown: the warden carried its first-seen times over its last
 	// start. When false a finding may be older than the file says.
 	SinceKnown bool
+	// UnknownLeftOut: missing signals the registry does not hold, beyond
+	// the few a reading carries. They are counted, never recorded.
+	UnknownLeftOut int
 }
 
 // Assessment is what a probe with an Assess says: a verdict, or none.
@@ -165,6 +264,7 @@ var wardenStates = map[string]bool{
 type wardenRow struct {
 	signal, kind, state string
 	since               int64
+	module              string
 }
 
 type wardenStatus struct {
@@ -185,8 +285,20 @@ func parseWardenStatus(out string) (wardenStatus, string) {
 		return s, "the host gave no clock: nothing was read"
 	}
 	s.now = now
+	if said, ok := strings.CutPrefix(strings.TrimSpace(rest), "found="); ok {
+		// Something stands at the path that the command did not open. What
+		// stat said of it is the host's text: it is taken only in stat's form.
+		m := statSaidRe.FindStringSubmatch(said)
+		switch {
+		case m == nil:
+			return s, "what stands at the status file's path is no regular file of the warden's account: it was not opened"
+		case m[1] != "regular file":
+			return s, "what stands at the status file's path is no regular file (" + m[1] + "): it was not opened"
+		}
+		return s, "the status file is not the warden's account's (it is " + m[2] + "'s): it was not opened"
+	}
 	if strings.TrimSpace(rest) == "" {
-		return s, "no status file read at " + wardenStatusFile + ": the warden is not installed, has not finished a cycle, keeps its file elsewhere, or the collector may not read it"
+		return s, "no status file read: the warden is not installed, has not finished a cycle, keeps its file elsewhere, or the collector's account is not in the warden's group"
 	}
 	if len(rest) > wardenStatusBytes {
 		return s, fmt.Sprintf("the status file does not read: larger than %d bytes", wardenStatusBytes)
@@ -223,6 +335,8 @@ func parseWardenStatus(out string) (wardenStatus, string) {
 				err = json.Unmarshal(raw, &r.state)
 			case "since":
 				err = json.Unmarshal(raw, &r.since)
+			case "module":
+				err = json.Unmarshal(raw, &r.module)
 			default:
 				// A reason that was not cut away, or a field of a newer
 				// warden: what it holds is not this probe's to carry.
@@ -242,6 +356,13 @@ func parseWardenStatus(out string) (wardenStatus, string) {
 		}
 		if _, ok := wardenStates[r.state]; !ok {
 			return s, fmt.Sprintf("%s: its state in the status file is no state a warden writes", r.signal)
+		}
+		switch {
+		case r.module == "":
+		case !moduleRe.MatchString(r.module):
+			return s, fmt.Sprintf("%s: what the status file names as its module is no module's name", r.signal)
+		case r.state != "off":
+			return s, fmt.Sprintf("%s names a module and is not off: not a status a warden writes", r.signal)
 		}
 		seen[r.signal] = true
 		s.rows = append(s.rows, r)
@@ -281,9 +402,17 @@ func assessExpectations(host, out string, env ProbeEnv) Assessment {
 
 	reading := &ExpectationsReading{Host: s.host, SeenAt: time.Unix(s.ended, 0).UTC(), States: map[string]string{}, SinceKnown: s.found && !s.refuse}
 	counts := map[string]int{}
-	young := 0
+	young, unknownSignals := 0, 0
+	// offWith: the rows the warden left out because their module is off, by
+	// module, where the registry gives the row that very module.
+	offWith := map[string]int{}
+	offOK := map[string]bool{}
 	for _, r := range s.rows {
 		reading.States[r.signal] = r.state
+		if e, ok := registry[r.signal]; ok && r.state == "off" && r.module != "" && r.module == e.Module {
+			offWith[r.module]++
+			offOK[r.signal] = true
+		}
 		if looked := wardenStates[r.state]; looked {
 			counts[r.state]++
 		}
@@ -298,6 +427,13 @@ func assessExpectations(host, out string, env ProbeEnv) Assessment {
 		}
 		e, known := registry[r.signal]
 		if !known {
+			// The one text of the file that can reach a record. A reading
+			// carries a few and counts the rest: whoever writes the file
+			// cannot fill a table that nobody may empty.
+			if unknownSignals++; unknownSignals > maxUnknownSignals {
+				reading.UnknownLeftOut++
+				continue
+			}
 			e = ExpectedSignal{Kind: r.kind, Absence: "not in the registry the collector reads: no window is known for it"}
 		}
 		// By the cycle's own time, not the probe's: the file says what was
@@ -306,7 +442,8 @@ func assessExpectations(host, out string, env ProbeEnv) Assessment {
 			young++
 			continue
 		}
-		reading.Lasting = append(reading.Lasting, LastingFinding{Signal: r.signal, Kind: r.kind, FirstSeen: time.Unix(r.since, 0).UTC(), Window: e.Window, Absence: e.Absence})
+		// The kind is the registry's for a signal it holds, never the file's.
+		reading.Lasting = append(reading.Lasting, LastingFinding{Signal: r.signal, Kind: e.Kind, FirstSeen: time.Unix(r.since, 0).UTC(), Window: e.Window, Absence: e.Absence})
 	}
 	sort.SliceStable(reading.Lasting, func(i, j int) bool {
 		a, b := reading.Lasting[i], reading.Lasting[j]
@@ -319,7 +456,7 @@ func assessExpectations(host, out string, env ProbeEnv) Assessment {
 	// looked at: a host's copy of the registry that is behind hides the rest.
 	var notLooked []string
 	for signal, e := range registry {
-		if e.Judged && !wardenStates[reading.States[signal]] {
+		if e.Judged && !wardenStates[reading.States[signal]] && !offOK[signal] {
 			notLooked = append(notLooked, signal)
 		}
 	}
@@ -339,6 +476,9 @@ func assessExpectations(host, out string, env ProbeEnv) Assessment {
 			}
 			parts = append(parts, fmt.Sprintf("%d of %d expected signals missing past %s window: %s%s", n, looked, plural(n, "its", "their"), strings.Join(named, "; "), more(n)))
 		}
+		if n := reading.UnknownLeftOut; n > 0 {
+			parts = append(parts, fmt.Sprintf("%d more that the registry does not hold are counted and not recorded", n))
+		}
 		if n := len(notLooked); n > 0 {
 			parts = append(parts, fmt.Sprintf("%d %s of the registry not looked at by %s's warden (its copy of the registry is behind, or it leaves them to somebody else): %s%s",
 				n, plural(n, "row", "rows"), safeHost(s.host), strings.Join(notLooked[:min(n, expectationsNamed)], ", "), more(n)))
@@ -352,7 +492,17 @@ func assessExpectations(host, out string, env ProbeEnv) Assessment {
 		return noRecord("how long %d missing %s been missing is not known: the warden's first-seen times began anew at its last start", young, plural(young, "signal has", "signals have"))
 	}
 	detail := fmt.Sprintf("%d signals looked at by the warden, cycle ended %s before the probe: none missing past its window; %d present, %d waiting for a manual start, %d could not be read, %d missing inside its window",
-		looked, time.Duration(s.now-s.ended)*time.Second, counts["present"], counts["manual"], counts["unknown"], young)
+		looked, time.Duration(max(s.now-s.ended, 0))*time.Second, counts["present"], counts["manual"], counts["unknown"], young)
+	if len(offWith) > 0 {
+		var mods []string
+		n := 0
+		for m, c := range offWith {
+			mods = append(mods, m)
+			n += c
+		}
+		sort.Strings(mods)
+		detail += fmt.Sprintf("; %d off with %s module (%s)", n, plural(n, "its", "their"), strings.Join(mods, ", "))
+	}
 	if !reading.SinceKnown {
 		detail += "; first-seen times began anew at the warden's last start"
 	}
