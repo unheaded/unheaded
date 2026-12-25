@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"sync"
+
+	"unheaded/pkg/auth/internal/once"
 )
 
 // One of each for a process.
@@ -49,13 +51,9 @@ type sharedEntry[V any] struct {
 	shown    string // the settings in words
 }
 
-// sharedTables is every table, so a test can start from a process that
-// holds nothing (forgetShared).
-var sharedTables []interface{ forget() }
-
 func newShared[V any](what string) *shared[V] {
 	s := &shared[V]{what: what, held: map[string]sharedEntry[V]{}}
-	sharedTables = append(sharedTables, s)
+	once.Register(s.forget)
 	return s
 }
 
@@ -97,38 +95,34 @@ func (s *shared[V]) forget() {
 }
 
 // forgetShared empties every table: for a test that needs a process which
-// has built nothing yet. Nothing is closed; a test closes what it opened.
-func forgetShared() {
-	for _, t := range sharedTables {
-		t.forget()
-	}
-}
+// has built nothing yet (other packages' tests reach it as authtest.Isolate).
+// Nothing is closed but the audit trails; a test closes what it opened.
+func forgetShared() { once.ForgetAll() }
 
-// fileDestination is how a file is told from another: the directory it is
-// in, with every link on the way resolved, and its name as written. The file
-// need not be there yet. Two names of one file by hard links are two
-// destinations.
-func fileDestination(path string) string {
+// writtenPath is the destination of a thing that is read: the path as the
+// caller wrote it, made absolute and cleaned, with no link resolved.
+//
+// There are two rules for telling one file from another in this package,
+// and the difference is the point.
+//
+// What is read (a trust directory, an API-key file, a canary file, a
+// service's key file) is one for a spelling. A road that names it through a
+// link reads through that link at every reload, so when an operator points
+// the link elsewhere (a new set of keys, a store with a key revoked) that
+// road follows, as it did when every road had a reader of its own. Were the
+// link resolved for the table, the road would share the reader of whoever
+// asked first and go on reading the old place for ever: a revocation it
+// would have seen, missed. Two spellings of one file are two readers, which
+// costs a second read and loses nothing.
+//
+// What is written, the audit trail, is one for a file, under every name it
+// has (auditTrails: its directory's device and inode, the live file's). Two
+// writers on one file rotate it under one another and events are lost, so
+// there the names must come to one.
+func writtenPath(path string) string {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return filepath.Clean(path)
-	}
-	dir, name := filepath.Split(abs)
-	if real, err := filepath.EvalSymlinks(dir); err == nil {
-		dir = real
-	}
-	return filepath.Join(dir, name)
-}
-
-// dirDestination is fileDestination for a directory: its own links resolved
-// too.
-func dirDestination(path string) string {
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return filepath.Clean(path)
-	}
-	if real, err := filepath.EvalSymlinks(abs); err == nil {
-		return real
 	}
 	return abs
 }

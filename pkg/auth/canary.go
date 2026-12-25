@@ -54,7 +54,7 @@ type canarySet struct {
 	mu      sync.Mutex
 	reads   int // times the file was read or looked at, for the tests
 	hashes  map[[sha256.Size]byte]struct{}
-	mtime   time.Time
+	seen    os.FileInfo // the file the hashes were read from, as it was then
 	checked time.Time
 }
 
@@ -71,7 +71,7 @@ func loadCanaries(path string) (*canarySet, error) {
 	if path == "" {
 		return &canarySet{hashes: map[[sha256.Size]byte]struct{}{}}, nil
 	}
-	s, built, err := canarySets.get(fileDestination(path), "", "", func() (*canarySet, error) {
+	s, built, err := canarySets.get(writtenPath(path), "", "", func() (*canarySet, error) {
 		s := &canarySet{path: path, hashes: map[[sha256.Size]byte]struct{}{}}
 		if err := s.read(true); err != nil {
 			return nil, err
@@ -89,7 +89,7 @@ func loadCanaries(path string) (*canarySet, error) {
 // read loads the file into the set. s.mu is held, or s is not shared yet.
 func (s *canarySet) read(first bool) error {
 	s.reads++
-	h, mtime, err := readCanaryFile(s.path)
+	h, seen, err := readCanaryFile(s.path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		if first {
@@ -98,21 +98,21 @@ func (s *canarySet) read(first bool) error {
 	case err != nil:
 		return fmt.Errorf("auth: AUTH_CANARY_FILE: %w", err)
 	default:
-		s.hashes, s.mtime = h, mtime
+		s.hashes, s.seen = h, seen
 	}
 	s.checked = time.Now()
 	return nil
 }
 
-func readCanaryFile(path string) (map[[sha256.Size]byte]struct{}, time.Time, error) {
+func readCanaryFile(path string) (map[[sha256.Size]byte]struct{}, os.FileInfo, error) {
 	f, err := os.Open(path) // #nosec G304 -- the operator names the file
 	if err != nil {
-		return nil, time.Time{}, err
+		return nil, nil, err
 	}
 	defer func() { _ = f.Close() }()
 	st, err := f.Stat()
 	if err != nil {
-		return nil, time.Time{}, err
+		return nil, nil, err
 	}
 	out := map[[sha256.Size]byte]struct{}{}
 	sc := bufio.NewScanner(io.LimitReader(f, maxCanaryBytes))
@@ -123,14 +123,14 @@ func readCanaryFile(path string) (map[[sha256.Size]byte]struct{}, time.Time, err
 		}
 		b, err := hex.DecodeString(line)
 		if err != nil || len(b) != sha256.Size || line != strings.ToLower(line) {
-			return nil, time.Time{}, fmt.Errorf("%s:%d: not a lower-case hex SHA-256", path, n)
+			return nil, nil, fmt.Errorf("%s:%d: not a lower-case hex SHA-256", path, n)
 		}
 		out[[sha256.Size]byte(b)] = struct{}{}
 	}
 	if err := sc.Err(); err != nil {
-		return nil, time.Time{}, err
+		return nil, nil, err
 	}
-	return out, st.ModTime(), nil
+	return out, st, nil
 }
 
 // refresh rereads the file when it changed, at most every canaryRecheck. A
@@ -143,15 +143,24 @@ func (s *canarySet) refresh() {
 	s.checked = time.Now()
 	s.reads++
 	st, err := os.Stat(s.path)
-	if err != nil || st.ModTime().Equal(s.mtime) {
+	if err != nil || s.unchanged(st) {
 		return
 	}
-	h, mtime, err := readCanaryFile(s.path)
+	h, seen, err := readCanaryFile(s.path)
 	if err != nil {
 		log.Error().Err(err).Msg("auth: canary file unreadable; keeping the last good set")
 		return
 	}
-	s.hashes, s.mtime = h, mtime
+	s.hashes, s.seen = h, seen
+}
+
+// unchanged reports whether the file at the path is the one the hashes were
+// read from, untouched: the same file, of the same size and time. The time
+// alone is not enough: a path that leads to another file now (a link that
+// was moved, a file renamed into place) can hold one written in the same
+// tick of the clock.
+func (s *canarySet) unchanged(now os.FileInfo) bool {
+	return s.seen != nil && os.SameFile(now, s.seen) && now.Size() == s.seen.Size() && now.ModTime().Equal(s.seen.ModTime())
 }
 
 // match says whether r presents a canary anywhere a key can be: any header,

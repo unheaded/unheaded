@@ -38,7 +38,7 @@ func NewFileAPIKeyStore(path string, opts ...APIKeyStoreOption) (APIKeyStore, er
 	if path == "" {
 		return nil, errors.New("auth: API key store path is empty")
 	}
-	f, _, err := fileKeyStores.get(fileDestination(path), "", "", func() (*fileAPIKeys, error) {
+	f, _, err := fileKeyStores.get(writtenPath(path), "", "", func() (*fileAPIKeys, error) {
 		return &fileAPIKeys{path: filepath.Clean(path)}, nil
 	})
 	if err != nil {

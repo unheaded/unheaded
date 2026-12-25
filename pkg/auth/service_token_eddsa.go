@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"unheaded/pkg/auth/internal/once"
 )
 
 const (
@@ -65,7 +67,8 @@ func NewServiceTokenMinter(name string, priv ed25519.PrivateKey, kid string, clo
 // file (checked as LoadPrivateKey checks it, so a group/other-readable file
 // is refused).
 //
-// One process has one minter for a key file: every caller gets the same one,
+// One process has one minter for a key file as its path is written
+// (writtenPath): every caller gets the same one,
 // so the private key is read once and there is one cache of tokens for each
 // target. A service used to hold one for each client it built (the BFF, the
 // Wotan client, a proxy), each with the key in memory and a token of its own
@@ -88,15 +91,9 @@ func LoadServiceTokenMinter(name, keyFile string) (*ServiceTokenMinter, error) {
 	}
 	defer func() { _ = f.Close() }() // read-only
 	stamp := fileStamp{size: st.Size(), mtime: st.ModTime(), ino: inodeOf(st)}
+	destination := writtenPath(keyFile)
 	keyMinters.mu.Lock()
 	defer keyMinters.mu.Unlock()
-	destination, seen := keyMinters.spelled[keyFile]
-	if !seen {
-		// Resolving the links on the way costs more than the rest of a load:
-		// once for a spelling.
-		destination = fileDestination(keyFile)
-		keyMinters.spelled[keyFile] = destination
-	}
 	held := keyMinters.held[destination]
 	if held != nil {
 		if held.minter.name != name {
@@ -126,20 +123,19 @@ type heldMinter struct {
 
 // minterTable is the process's minters by key file.
 type minterTable struct {
-	mu      sync.Mutex
-	held    map[string]*heldMinter
-	spelled map[string]string // a key file as a caller wrote it -> its destination
+	mu   sync.Mutex
+	held map[string]*heldMinter
 }
 
 func (t *minterTable) forget() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.held, t.spelled = map[string]*heldMinter{}, map[string]string{}
+	t.held = map[string]*heldMinter{}
 }
 
 var keyMinters = func() *minterTable {
-	t := &minterTable{held: map[string]*heldMinter{}, spelled: map[string]string{}}
-	sharedTables = append(sharedTables, t)
+	t := &minterTable{held: map[string]*heldMinter{}}
+	once.Register(t.forget)
 	return t
 }()
 

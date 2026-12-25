@@ -263,8 +263,8 @@ type TrustDir struct {
 const trustReloadInterval = 30 * time.Second
 
 // trustDirs is the process's trust directories: one set of keys and one
-// reload interval for a directory, whoever asks for it and however its path
-// is spelled.
+// reload interval for a directory as its path is written (writtenPath says
+// why a link is not resolved).
 var trustDirs = newShared[*TrustDir]("trust directory")
 
 // NewTrustDir gives the process's set of keys for the trust directory at
@@ -279,7 +279,7 @@ var trustDirs = newShared[*TrustDir]("trust directory")
 // reads the directory anew, as it did when each caller had its own: a later
 // caller sees the directory as it is, and is told if it has gone bad.
 func NewTrustDir(path string) (*TrustDir, error) {
-	td, built, err := trustDirs.get(dirDestination(path), "", "", func() (*TrustDir, error) {
+	td, built, err := trustDirs.get(writtenPath(path), "", "", func() (*TrustDir, error) {
 		td := &TrustDir{path: path, now: time.Now}
 		if err := td.Reload(); err != nil {
 			return nil, err

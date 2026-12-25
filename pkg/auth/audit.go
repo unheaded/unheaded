@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 
+	"unheaded/pkg/auth/internal/once"
 	"unheaded/pkg/metrics/auto"
 	"unheaded/pkg/metrics/prom"
 )
@@ -271,6 +272,19 @@ var serviceTrails = struct {
 	sync.Mutex
 	byName map[string]*AuditLogger
 }{byName: map[string]*AuditLogger{}}
+
+// A process that is asked to forget what it holds (a test's start and end)
+// closes its trails: they hold a file and a directory, or a descriptor.
+func init() {
+	once.Register(func() {
+		serviceTrails.Lock()
+		defer serviceTrails.Unlock()
+		for _, l := range serviceTrails.byName {
+			_ = l.Close()
+		}
+		serviceTrails.byName = map[string]*AuditLogger{}
+	})
+}
 
 // errAuditTrailOfAnother is two service names asking for one trail.
 var errAuditTrailOfAnother = errors.New("one audit trail, two service names")

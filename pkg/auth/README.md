@@ -124,18 +124,26 @@ is inside the constructor (`once.go`), so no caller hands anything on.
 | Thing | Constructor | One for | Stays the caller's own |
 |---|---|---|---|
 | The Well's API-key store | `OpenAPIKeyStore("well")` | login, host, port and database: one pool, 2 connections | the store's clock option |
-| API-key file | `NewFileAPIKeyStore` | the file (its directory's links resolved) | the clock option |
-| OIDC issuer's keys | `NewJWKSVerifier` | the issuer URL and the HTTP client | audience, lifetime cap |
-| Trust directory | `NewTrustDir` | the directory (links resolved) | the verifier's allowlist and audience |
-| Canary file | (`NewServiceChain`, `NewServiceAuthenticator`) | the file | the guard's service name and trail |
-| Service token minter | `LoadServiceTokenMinter` | the key file | nothing: one key is one identity |
-| Audit trail | `NewServiceAudit` | the file or stream | nothing: one process is one service |
+| API-key file | `NewFileAPIKeyStore` | the path as written | the clock option |
+| OIDC issuer's keys | `NewJWKSVerifier` | the issuer URL and the HTTP client | audience, lifetime cap, refetch budget |
+| Trust directory | `NewTrustDir` | the path as written | the verifier's allowlist and audience |
+| Canary file | (`NewServiceChain`, `NewServiceAuthenticator`) | the path as written | the guard's service name and trail |
+| Service token minter | `LoadServiceTokenMinter` | the key file's path as written | nothing: one key is one identity |
+| Audit trail | `NewServiceAudit` | the file under every name, or the stream | nothing: one process is one service |
 
 What is shared only reads. What decides whom to let in stays with the road that
 was configured, so sharing never widens trust: two verifiers over one trust
 directory keep their own allowlists; two verifiers of one issuer keep their own
 audience. Keys fetched by one HTTP client are never given to a verifier told to
-use another: another client is another source.
+use another: another client is another source, and a source holds the client it
+is told by.
+
+A thing that is read is one for its path as written (made absolute and cleaned,
+no link resolved). A road that names a directory or file through a link reads
+through the link at every reload, so when the link is pointed elsewhere that
+road follows; two spellings of one file are two readers. The audit trail is the
+other way: it is written, two writers on one file lose events, so it is one for
+a file under every name (`once.go`, `writtenPath`).
 
 The same destination asked for with other settings is refused at start, in a
 line that names both and no secret: another password, sslmode or CA for the
@@ -146,8 +154,14 @@ Each constructor still looks at its file or directory when called (permissions,
 content), so a later caller is told when it has gone bad. A minter's key file is
 opened and its size, time and inode compared at every `LoadServiceTokenMinter`:
 a key replaced on disk is read by the next call and never changes under a minter
-already held, as before. The unknown-`kid` refetch (one every 30 s) is the
-issuer's for the whole process.
+already held, as before.
+
+An issuer's keys and their fetch are shared; the refetch for an unknown `kid`
+is each verifier's own, one every 30 s, so unknown `kid`s sent to one road do not
+hold back a new key on another, and the key one road fetches is every road's.
+For a process the forced refetches at one issuer are held to 8 in any 30 s
+(`jwksForcedPerInterval`), however many verifiers it builds; no binary in the
+tree builds more than three for one issuer.
 
 The Well's pool is never closed: `APIKeyStore` has no `Close` and no service's
 shutdown reaches its authenticators. It ends with the process.
@@ -156,6 +170,11 @@ Outside this package nothing may build one of these by another road
 (`TestNobodyElseBuildsWhatAProcessHasOneOf`): `NewServiceTokenMinter`,
 `NewWellAPIKeyStore`, `database.AppAuthConfig` (but the session admin tool's own
 login), or an empty `TrustDir`, `JWKSVerifier` or `ServiceTokenMinter`.
+
+The tables last as long as the process. A test of another package that starts
+an issuer, or asks for one destination with two sets of settings on purpose,
+calls `authtest.Isolate(t)` first; it is a test's only (the same rule fails a
+non-test file that names it).
 
 ### Common Interface
 

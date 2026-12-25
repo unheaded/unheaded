@@ -99,7 +99,9 @@ func TestNewTrustDir_OneForADirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, spelling := range []string{cfg.TrustDir, linked, cfg.TrustDir + "/.", linked + "//"} {
+	t.Chdir(filepath.Dir(cfg.TrustDir))
+	relative := filepath.Base(cfg.TrustDir)
+	for _, spelling := range []string{cfg.TrustDir, relative, cfg.TrustDir + "/.", cfg.TrustDir + "//", "./" + relative + "/"} {
 		again, err := NewTrustDir(spelling)
 		if err != nil {
 			t.Fatal(err)
@@ -108,14 +110,14 @@ func TestNewTrustDir_OneForADirectory(t *testing.T) {
 			t.Errorf("%s is a second set of keys for the same directory", spelling)
 		}
 	}
-	if got := one.reads.Load(); got != 5 {
-		t.Fatalf("the directory was read %d times for five asks, want 5: each sees it as it is", got)
+	if got := one.reads.Load(); got != 6 {
+		t.Fatalf("the directory was read %d times for six asks, want 6: each sees it as it is", got)
 	}
 	// Two verifiers of two roads, after the reload interval: one read.
 	clock := time.Now()
 	one.now = func() time.Time { return clock }
 	clock = clock.Add(trustReloadInterval + time.Second)
-	other, err := NewTrustDir(linked) // the second road's
+	other, err := NewTrustDir(relative) // the second road's
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,6 +145,7 @@ func TestNewTrustDir_OneForADirectory(t *testing.T) {
 	if held, built := trustDirs.count(); held != 1 || built != 1 {
 		t.Fatalf("the process holds %d trust directories, built %d", held, built)
 	}
+	_ = linked // another spelling is another reader: TestSharedReaders_ASpellingReadsItsOwnPath
 }
 
 // Sharing the keys widens nobody's trust: two verifiers over the one set
@@ -197,7 +200,8 @@ func TestLoadCanaries_OneForAFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	two, err := loadCanaries(filepath.Join(linked, "canary.sha256"))
+	_ = linked // another spelling is another reader: TestSharedReaders_ASpellingReadsItsOwnPath
+	two, err := loadCanaries(dir + "/./canary.sha256")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +258,8 @@ func TestNewFileAPIKeyStore_OneReadOfAFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	late, err := NewFileAPIKeyStore(filepath.Join(linked, "apikeys.jsonl"), WithAPIKeyClock(func() time.Time { return t0.Add(2 * time.Hour) }))
+	_ = linked // another spelling is another reader: TestSharedReaders_ASpellingReadsItsOwnPath
+	late, err := NewFileAPIKeyStore(dir+"//apikeys.jsonl", WithAPIKeyClock(func() time.Time { return t0.Add(2 * time.Hour) }))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -419,8 +424,8 @@ func TestWellAPIKeyStore_OnePoolAProcess(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	time.Sleep(50 * time.Millisecond) // a third connection would have been opened by now
-	if got := well.opened.Load(); got != wellKeyStoreConns {
-		t.Fatalf("%d connections to the Well under a burst down two roads, want %d", got, wellKeyStoreConns)
+	if got := well.opened.Load(); got != 2 {
+		t.Fatalf("%d connections to the Well under a burst down two roads, want 2", got)
 	}
 	close(well.hold)
 	wg.Wait()
@@ -544,8 +549,8 @@ func TestJWKS_OneSourceAnIssuer(t *testing.T) {
 			t.Fatalf("unpublished kid: %v", err)
 		}
 	}
-	if got := fi.requests.Load() - before; got != 2 {
-		t.Fatalf("50 unknown kids down two verifiers made %d requests at the issuer, want one refetch (2)", got)
+	if got := fi.requests.Load() - before; got != 4 {
+		t.Fatalf("50 unknown kids down two verifiers made %d requests at the issuer, want one refetch for each verifier (4)", got)
 	}
 	// Other settings for the same issuer and client: refused when asked for.
 	if _, err := NewJWKSVerifier(fi.srv.URL, "tyrin", nil, time.Minute); err == nil {
@@ -601,7 +606,8 @@ func TestLoadServiceTokenMinter_OneForAKeyFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, spelling := range []string{keyFile, filepath.Join(linked, "svc.key"), keys + "/./svc.key"} {
+	t.Chdir(keys)
+	for _, spelling := range []string{keyFile, "svc.key", keys + "/./svc.key"} {
 		for i := 0; i < 3; i++ {
 			again, err := LoadServiceTokenMinter("svc", spelling)
 			if err != nil {
@@ -682,9 +688,10 @@ func TestLoadServiceTokenMinter_OneForAKeyFile(t *testing.T) {
 	if rotated == one || rotated.kid == one.kid {
 		t.Fatal("a load after the key was replaced gave the minter of the old key")
 	}
-	if again, err := LoadServiceTokenMinter("svc", filepath.Join(linked, "svc.key")); err != nil || again != rotated {
+	if again, err := LoadServiceTokenMinter("svc", "./svc.key"); err != nil || again != rotated {
 		t.Fatalf("the next load is not the new key's minter (%v)", err)
 	}
+	_ = linked // another spelling is another reader: TestSharedReaders_ASpellingReadsItsOwnPath
 	if got := privateKeyReads.Load() - reads; got != 1 {
 		t.Fatalf("the replaced key was read %d times for two loads, want 1", got)
 	}
@@ -806,8 +813,8 @@ func TestServiceRoads_OneOfEach(t *testing.T) {
 		}
 		roads[i%len(roads)](r)
 	}
-	if got := fi.requests.Load(); got != 4 {
-		t.Errorf("100 unknown kids down %d roads made %d requests at the issuer, want 4 (the first fetch and one refetch)", len(roads), got)
+	if got := fi.requests.Load(); got != 10 {
+		t.Errorf("100 unknown kids down %d roads made %d requests at the issuer, want 10 (the first fetch, and one refetch for each road)", len(roads), got)
 	}
 	if got := well.opened.Load(); got > wellKeyStoreConns {
 		t.Errorf("%d connections to the Well for %d roads, want at most %d", got, len(roads), wellKeyStoreConns)
@@ -834,7 +841,9 @@ func TestServiceRoads_OneOfEach(t *testing.T) {
 //     but in pkg/database (which defines it) and in the session admin's own
 //     connection (pkg/bff/sessions, a command-line tool's login);
 //   - a TrustDir, JWKSVerifier or ServiceTokenMinter made as a literal or
-//     with new: an empty one that no table knows.
+//     with new: an empty one that no table knows;
+//   - authtest.Isolate, which empties the tables: a test's, never a
+//     program's.
 func TestNobodyElseBuildsWhatAProcessHasOneOf(t *testing.T) {
 	root := filepath.Join("..", "..")
 	own, err := filepath.Abs(".")
@@ -902,10 +911,23 @@ func secondConstructorFaults(fset *token.FileSet, f *ast.File, rel string) []str
 		}
 		return ""
 	}
+	authtestName := "" // what this file calls pkg/auth/authtest, if it imports it
+	for _, imp := range f.Imports {
+		if strings.Trim(imp.Path.Value, `"`) == "unheaded/pkg/auth/authtest" {
+			authtestName = "authtest"
+			if imp.Name != nil {
+				authtestName = imp.Name.Name
+			}
+		}
+	}
 	ast.Inspect(f, func(n ast.Node) bool {
 		switch v := n.(type) {
 		case *ast.Ident:
 			switch v.Name {
+			case "Isolate":
+				if authtestName != "" {
+					out = append(out, fmt.Sprintf("%s: authtest.Isolate is named outside a test: it empties what the process holds one of", fset.Position(v.Pos())))
+				}
 			case "NewServiceTokenMinter":
 				out = append(out, fmt.Sprintf("%s: NewServiceTokenMinter is named: a service's minter comes from auth.LoadServiceTokenMinter, one for its key in the process", fset.Position(v.Pos())))
 			case "NewWellAPIKeyStore":
@@ -966,6 +988,15 @@ func f() *JWKSVerifier { return &JWKSVerifier{} }`,
 		"an empty minter with new": `package x
 import "unheaded/pkg/auth"
 func f() *auth.ServiceTokenMinter { return new(auth.ServiceTokenMinter) }`,
+		"the tables emptied by a program": `package x
+import (
+	"testing"
+	"unheaded/pkg/auth/authtest"
+)
+func f() { authtest.Isolate(new(testing.T)) }`,
+		"the tables emptied by a program, under another import name, as a value": `package x
+import at "unheaded/pkg/auth/authtest"
+var forget = at.Isolate`,
 	}
 	for how, src := range faulty {
 		fset := token.NewFileSet()
