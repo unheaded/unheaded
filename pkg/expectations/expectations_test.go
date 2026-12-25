@@ -486,6 +486,10 @@ func TestPossibleFollowsTheRow(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("%s: %v, want %v", s, got, want)
 		}
+		// The warden asks this to know its own rows.
+		if mine := slices.ContainsFunc(want, func(n string) bool { return strings.HasPrefix(n, "TestProvoke_") }); f.ForWarden(r) != mine {
+			t.Errorf("%s: ForWarden is %v, want %v", s, f.ForWarden(r), mine)
+		}
 	}
 }
 

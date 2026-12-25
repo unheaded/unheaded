@@ -202,8 +202,16 @@ const (
 	// No unit, no login; account unheaded-compliance-seal. Not the evidence
 	// build key's account (BuildKey): two keys, two custodies. The next free
 	// number after ZhenApp, checked in this file, sysusers and west's and
-	// east's passwd on 2026-11-15. Next free after it: 16766.
+	// east's passwd on 2026-11-15.
 	ComplianceSeal = 16765
+	// Warden is cmd/warden, the host's watcher of expected signals (ADR-116):
+	// host unit deploy/systemd/unheaded-warden.service only, account
+	// unheaded-warden, on west and on east. No capability, no group: it reads
+	// what any account may read, plus the textfile directory by ACL. The next
+	// free number after ComplianceSeal, checked in this file, sysusers and
+	// west's passwd on 2026-12-25 (east was not read). Next free after it:
+	// 16767.
+	Warden = 16766
 )
 
 // Infrastructure tier (16780-16799). Workloads that hold host-level access —
@@ -333,6 +341,7 @@ var Registry = map[string]int{
 	"chaos-controller": Yaldabaoth,
 	"zhen-app":         ZhenApp,
 	"compliance-seal":  ComplianceSeal,
+	"warden":           Warden,
 
 	"void-collector":    VoidCollector,
 	"vllm":              VLLM,

@@ -84,6 +84,8 @@ on_hosts:
   series/crypto-facts: [west, east]
   series/memory-pressure: [west, east]
   series/warden-cycle: [west, east]
+  unit/unheaded-warden: [west, east]
+  ready/warden: [west, east]
   heartbeat/mailer: [west, east]
   file/textfile-crypto-facts: [west, east]
 
@@ -2642,9 +2644,8 @@ expectations:
     absence: "the warden of west has stopped looking: every unit, timer, file and page on west may be gone unseen"
     owner: stevie
     runbook: wiki/Expectations.md#series
-    status: "planned: the warden is Phase 4 of S-MONITOR-MONITORS"
-    since: "2026-12-25"
     decided: ADR-116 R7
+    note: "written through huginn's textfile; a rule on it exists only while west's warden is live (D9)"
   - signal: east/series/warden-cycle
     host: east
     kind: series
@@ -3096,3 +3097,49 @@ expectations:
     runbook: wiki/Expectations.md#job
     decided: S-MONITOR-MONITORS preflight, case i
     note: "every job the running daemon has, from its own copy of the schedule and from those added at run time; 14d is twice the longest period, a week"
+
+  # === lane warden (S-MONITOR-MONITORS Phase 4): the warden's own rows ========
+  # The unit, and its /ready on loopback: 503 until a whole cycle has ended and been
+  # written down, and again when the cycles stop. What it writes is west/series/warden-cycle.
+  - signal: west/unit/unheaded-warden
+    host: west
+    kind: unit
+    match: unheaded-warden.service
+    boot: enabled
+    absence: "nothing on west looks for a unit, timer, file or page that is gone: what stops is not said until somebody asks"
+    owner: stevie
+    runbook: wiki/Expectations.md#unit
+    decided: ADR-116 R3
+    note: "its own warden judges it only while it runs; its absence is seen by the series row, and from the other host by the beat (Phase 6)"
+  - signal: west/ready/warden
+    host: west
+    kind: ready
+    match: cmd/warden
+    url: "http://127.0.0.1:19132/ready"
+    absence: "the warden of west runs and has not finished a cycle, or cannot write down what it found"
+    owner: stevie
+    runbook: wiki/Expectations.md#ready
+    decided: ADR-116 R3
+    note: "no readiness gauge: its figures go through the textfile only (D5), so the series row speaks for it in the stack"
+  - signal: east/unit/unheaded-warden
+    host: east
+    kind: unit
+    match: unheaded-warden.service
+    boot: enabled
+    absence: nothing on east looks for a unit, timer or file that is gone
+    owner: stevie
+    runbook: wiki/Expectations.md#unit
+    status: "planned: the warden reaches east at the sitting of S-MONITOR-MONITORS Phase 12"
+    since: "2026-12-25"
+    decided: ADR-116 R3
+  - signal: east/ready/warden
+    host: east
+    kind: ready
+    match: cmd/warden
+    url: "http://127.0.0.1:19132/ready"
+    absence: "the warden of east runs and has not finished a cycle, or cannot write down what it found"
+    owner: stevie
+    runbook: wiki/Expectations.md#ready
+    status: "planned: the warden reaches east at the sitting of S-MONITOR-MONITORS Phase 12"
+    since: "2026-12-25"
+    decided: ADR-116 R3

@@ -1976,3 +1976,27 @@ sources:
     status: shipped
     since: "2026-12-25"
     note: "The loader of compliance-ebpf in lab127: it logs at start and stop only. Installed on west 2026-12-24, lines seen in the log store that day"
+  # The warden (ADR-116, S-MONITOR-MONITORS Phase 4). Its lines are the record of what was
+  # missing and when: one when a finding opens, one when it clears, one at each start.
+  - id: west/unheaded-warden
+    host: west
+    kind: journal-unit
+    match: unheaded-warden.service
+    retention: audit
+    max_silence: 14d
+    canary: "none: a line at each start and for each finding; the window is the expectation"
+    owner: architect
+    status: gap
+    since: "2026-12-25"
+    note: "Not installed yet: S-MONITOR-MONITORS Step 198 installs it on west; shipped once its lines are seen in the log store. 14d of host-up hours: west is not up that long without a boot, and each start logs a line"
+  - id: east/unheaded-warden
+    host: east
+    kind: journal-unit
+    match: unheaded-warden.service
+    retention: audit
+    max_silence: 14d
+    canary: "none: a line at each start and for each finding; the window is the expectation"
+    owner: architect
+    status: gap
+    since: "2026-12-25"
+    note: "Not installed yet: the sitting of S-MONITOR-MONITORS Phase 12 installs it on east, which has no shipper"

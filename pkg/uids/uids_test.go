@@ -180,6 +180,9 @@ var hostOnly = map[string]string{
 	// deploy/systemd/unheaded-wire-compliance{,-xdp}.service (ADR-127, Stevie
 	// 2026-12-22).
 	"wire-compliance": "unheaded-wire-compliance",
+	// The watcher of expected signals: deploy/systemd/unheaded-warden.service
+	// (ADR-116, S-MONITOR-MONITORS Phase 4).
+	"warden": "unheaded-warden",
 }
 
 // composeOnly lists services that exist only in compose files (or as the
