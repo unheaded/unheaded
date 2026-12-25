@@ -1,0 +1,13 @@
+{
+  "_comment": "An answer of GET /repos/{owner}/{repo}/actions/runs?branch=develop in the shape GitHub's REST API gives, cut to the fields ci-status-textfile.sh reads. Written by hand for test-ci-status-textfile.sh: the test never asks the network.",
+  "total_count": 7,
+  "workflow_runs": [
+    {"name": "Static Analysis", "path": ".github/workflows/static-analysis.yml", "event": "push", "status": "in_progress", "conclusion": null, "created_at": "2026-12-24T12:00:00Z", "updated_at": "2026-12-24T12:00:05Z"},
+    {"name": "Static Analysis", "path": ".github/workflows/static-analysis.yml", "event": "push", "status": "completed", "conclusion": "failure", "created_at": "2026-12-24T08:00:00Z", "updated_at": "2026-12-24T08:20:00Z"},
+    {"name": "CodeQL", "path": ".github/workflows/codeql.yml", "event": "push", "status": "completed", "conclusion": "cancelled", "created_at": "2026-12-24T11:00:00Z", "updated_at": "2026-12-24T11:01:00Z"},
+    {"name": "CodeQL", "path": ".github/workflows/codeql.yml", "event": "push", "status": "completed", "conclusion": "success", "created_at": "2026-12-24T09:00:00Z", "updated_at": "2026-12-24T09:30:00Z"},
+    {"name": "GPL Boundary Check", "path": ".github/workflows/gpl-boundary.yml", "event": "push", "status": "completed", "conclusion": "success", "created_at": "2026-12-24T09:00:00Z", "updated_at": "2026-12-24T09:02:00Z"},
+    {"name": "GPL Boundary Check", "path": ".github/workflows/gpl-boundary.yml", "event": "push", "status": "completed", "conclusion": "failure", "created_at": "2026-12-23T09:00:00Z", "updated_at": "2026-12-23T09:02:00Z"},
+    {"name": "Odd \"name\" \\ here", "path": ".github/workflows/odd.yml", "event": "push", "status": "completed", "conclusion": "success", "created_at": "2026-12-24T08:00:00Z", "updated_at": "2026-12-24T08:01:00Z"}
+  ]
+}
