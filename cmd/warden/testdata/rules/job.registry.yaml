@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# A registry for cmd/warden's rule tests: the job kind: a module's job (case i), a platform's, and the row for every running job. The rule file made from it is
+# beside it and is tested by promtool (tests/, scripts/check-prometheus-rules.sh).
+schema: unheaded.monitoring.expectations/v1
+defaults:
+  heartbeat_max_silence: 10m
+  timer_factor: 2
+  daily_max_silence: 26h
+  ready_max_silence: 5m
+  gap_max_age: 30d
+  review_after: 90d
+  host_up_limit: 14d
+  boot_grace: 30m
+  ceilings: {scrape: 1d, series: 1d, unit: 1d, container: 1d, artifact: 30d, ready: 1d, page: 1d, log-source: 14d, volume: 1d, job: 14d, heartbeat: 1d, delivery: 3d, stated: 7d}
+  volume: {below: 0.10, of: median, over: 7d, min_days: 4}
+hosts:
+  west: {warden: planned}
+  east: {warden: planned}
+  pihole: {warden: none, watched_by: west}
+include:
+  log_sources: sources.yaml
+expectations:
+  - signal: west/job/weekly-report
+    host: west
+    kind: job
+    absence: "the weekly report was not written: the scheduler ticks and its job fails"
+    owner: stevie
+    runbook: wiki/Expectations.md#job
+    match: weekly-report
+    cadence: 7d
+    series: zhen_scheduler_job_last_success_timestamp_seconds
+    module: zhen
+  - signal: west/job/sweep
+    host: west
+    kind: job
+    absence: "the daily sweep did not succeed"
+    owner: stevie
+    runbook: wiki/Expectations.md#job
+    match: sweep
+    cadence: 1d
+    series: sweeper_job_last_success_timestamp_seconds
+  - signal: west/job/any
+    host: west
+    kind: job
+    absence: "a job of the running scheduler is refused or late"
+    owner: stevie
+    runbook: wiki/Expectations.md#job
+    match: "*"
+    max_silence: 14d
+    series: zhen_scheduler_job_last_success_timestamp_seconds
+    refused: zhen_scheduler_job_refused
+    url: http://127.0.0.1:20111/metrics
+    module: zhen

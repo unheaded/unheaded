@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# generated from config/monitoring/expectations.yaml; do not edit.
+# Regenerate: go run ./cmd/warden rules, then scripts/gen-prom-keep-list.py.
+# One alert a row that a rule can judge, with a twin for the series that is
+# not there (ADR-116). Every one is urgency "none"; which ones reach the
+# digest is observability/alerting/policy.yaml's promote list. What each
+# means: wiki/Expectations.md, "The alerts".
+groups:
+  - name: expectations-file
+    interval: 1m
+    rules:
+      - alert: ExpectedSeriesStale
+        expr: |
+          time() - max(max_over_time(huginn_textfile_mtime_seconds{file="host_state.prom",host="west"}[5m])) > 300
+        for: 5m
+        labels:
+          severity: warning
+          urgency: none
+          signal: "west/file/textfile-host-state"
+          kind: file
+          host: west
+          finding: stale
+        annotations:
+          summary: "the textfile host_state.prom on west is older than 5m: the list of running containers is old: alerts on it read yesterday"
+          description: "west/file/textfile-host-state: the newest value of huginn_textfile_mtime_seconds{file=\"host_state.prom\",host=\"west\"} is {{ $value | humanizeDuration }} old; it may be 5m"
+          runbook_url: "wiki/Expectations.md#file"
+      - alert: ExpectedSeriesStale
+        expr: |
+          absent_over_time(huginn_textfile_mtime_seconds{file="host_state.prom",host="west"}[5m])
+        for: 5m
+        labels:
+          severity: warning
+          urgency: none
+          signal: "west/file/textfile-host-state"
+          kind: file
+          host: west
+          finding: absent
+        annotations:
+          summary: "the textfile host_state.prom on west has not been there for 5m: the list of running containers is old: alerts on it read yesterday"
+          description: "west/file/textfile-host-state: no sample of huginn_textfile_mtime_seconds{file=\"host_state.prom\",host=\"west\"} for 5m: its age is not known"
+          runbook_url: "wiki/Expectations.md#file"

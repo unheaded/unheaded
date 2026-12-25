@@ -1,0 +1,91 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# A registry for cmd/warden's rule tests: the series kind, its three forms. The rule file made from it is
+# beside it and is tested by promtool (tests/, scripts/check-prometheus-rules.sh).
+schema: unheaded.monitoring.expectations/v1
+defaults:
+  heartbeat_max_silence: 10m
+  timer_factor: 2
+  daily_max_silence: 26h
+  ready_max_silence: 5m
+  gap_max_age: 30d
+  review_after: 90d
+  host_up_limit: 14d
+  boot_grace: 30m
+  ceilings: {scrape: 1d, series: 1d, unit: 1d, container: 1d, artifact: 30d, ready: 1d, page: 1d, log-source: 14d, volume: 1d, job: 14d, heartbeat: 1d, delivery: 3d, stated: 7d}
+  volume: {below: 0.10, of: median, over: 7d, min_days: 4}
+hosts:
+  west: {warden: planned}
+  east: {warden: planned}
+  pihole: {warden: none, watched_by: west}
+include:
+  log_sources: sources.yaml
+expectations:
+  - signal: west/series/boot
+    host: west
+    kind: series
+    absence: "nobody is told that west booted, and the digest's boot line is empty"
+    owner: stevie
+    runbook: wiki/Expectations.md#series
+    match: unheaded_host_boot_timestamp_seconds
+    form: present
+    max_silence: 15m
+    produced_by: unheaded-boot-event.service
+  - signal: west/series/board-change
+    host: west
+    kind: series
+    absence: "nobody feeds the board: what it shows is weeks old and looks current"
+    owner: stevie
+    runbook: wiki/Expectations.md#series
+    match: kanban_board_last_change_timestamp_seconds
+    form: timestamp
+    cadence: 7d
+    max_silence: 14d
+    produced_by: unheaded-kanban
+  - signal: west/series/host-state
+    host: west
+    kind: series
+    absence: "which containers run is not known: the boot line and the container alerts read an old answer"
+    owner: stevie
+    runbook: wiki/Expectations.md#series
+    match: unheaded_host_state_last_run_timestamp_seconds
+    form: timestamp
+    cadence: 1m
+    max_silence: 5m
+    produced_by: unheaded-host-state.service
+  - signal: west/series/mail-refused
+    host: west
+    kind: series
+    absence: "the relay refuses the mailer's mail: alerts are made and reach nobody"
+    owner: stevie
+    runbook: wiki/Expectations.md#series
+    match: 'unheaded_alert_mailer_messages_total{outcome="failed"}'
+    form: over
+    max_silence: 1m
+    over: 'sum(increase(unheaded_alert_mailer_messages_total{outcome="failed"}[1h])) > 0'
+    produced_by: unheaded-alert-mailer
+  - signal: west/series/planned
+    host: west
+    kind: series
+    absence: "the thing that is planned and not there does not report"
+    owner: stevie
+    runbook: wiki/Expectations.md#series
+    match: planned_last_run_timestamp_seconds
+    form: timestamp
+    cadence: 1d
+    produced_by: planned.service
+    status: "planned: comes with a later phase"
+    since: "2026-12-25"
+  - signal: west/series/held
+    host: west
+    kind: series
+    absence: "the thing whose series is not on the host yet does not report"
+    owner: stevie
+    runbook: wiki/Expectations.md#series
+    match: held_last_run_timestamp_seconds
+    form: timestamp
+    cadence: 1d
+    produced_by: held.service
+    rule_held: its producer is installed at the rollout
+    rule_held_since: "2026-12-25"

@@ -1,0 +1,127 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# promtool test rules hostup_test.yml (from this directory)
+#
+# A row with clock: host-up, made from ../hostup.registry.yaml: the night's
+# job, due every day west is up, silent for 3 days of hours up at most. A
+# rule cannot add up the hours since the last run. It says what it knows:
+# nothing new while west was up for 3 days inside the last 3, 6 or 12 days,
+# and 14 days by the wall clock whatever west did.
+#
+# One sample every ten minutes. The scrape row of the node exporter is in
+# this fixture for its boot time; its own alert is tested in scrape_test.yml.
+rule_files:
+  - ../hostup.yml
+evaluation_interval: 10m
+tests:
+  # West up all the time, the job last ran at t=0. Three days of hours up
+  # are three days by the wall clock: quiet at 2d23h, firing at 3d1h.
+  - interval: 10m
+    input_series:
+      - series: 'node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}'
+        values: '-100000x2200'
+      - series: 'night_last_success_timestamp_seconds{job="huginn",host="west"}'
+        values: '0x2200'
+    alert_rule_test:
+      - eval_time: 2d23h
+        alertname: ExpectedSeriesStale
+        exp_alerts: []
+      - eval_time: 3d1h
+        alertname: ExpectedSeriesStale
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/series/night, kind: series, host: west, finding: stale}
+            exp_annotations: &old
+              summary: "west/series/night is older than 3d of hours up, or than 14d: the night's work did not run on the nights west was up"
+              description: "west/series/night: the newest value of night_last_success_timestamp_seconds is too old: 3d in which west was up, or 14d by the wall clock"
+              runbook_url: "wiki/Expectations.md#series"
+
+  # West is up for 13 hours of every 24. After three days by the wall clock
+  # it has been up for 39 hours: quiet, where a wall-clock rule would fire
+  # (5d6h). Inside six days it has been up for more than three: firing once
+  # the last run is six days old (6d8h).
+  - interval: 10m
+    input_series:
+      - series: 'node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}'
+        values: '0x77 _x66 0x77 _x66 0x77 _x66 0x77 _x66 0x77 _x66 0x77 _x66 0x77 _x66 0x77 _x66'
+      - series: 'night_last_success_timestamp_seconds{job="huginn",host="west"}'
+        values: '0x77 _x66 0x77 _x66 0x77 _x66 0x77 _x66 0x77 _x66 0x77 _x66 0x77 _x66 0x77 _x66'
+    alert_rule_test:
+      - eval_time: 3d6h
+        alertname: ExpectedSeriesStale
+        exp_alerts: []
+      - eval_time: 5d6h
+        alertname: ExpectedSeriesStale
+        exp_alerts: []
+      - eval_time: 6d8h
+        alertname: ExpectedSeriesStale
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/series/night, kind: series, host: west, finding: stale}
+            exp_annotations: *old
+
+  # West is up for two hours a day: in twelve days that is one day of hours
+  # up, never three. The hours alone would hide a dead job for months: the
+  # hard end is 14 days by the wall clock. Quiet at 13d1h, firing at 14d1h.
+  - interval: 10m
+    input_series:
+      - series: 'node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}'
+        values: '0x11 _x132 0x11 _x132 0x11 _x132 0x11 _x132 0x11 _x132 0x11 _x132 0x11 _x132 0x11 _x132 0x11 _x132 0x11 _x132 0x11 _x132 0x11 _x132 0x11 _x132 0x11 _x132 0x11 _x132 0x11 _x132'
+      - series: 'night_last_success_timestamp_seconds{job="huginn",host="west"}'
+        values: '0x11 _x132 0x11 _x132 0x11 _x132 0x11 _x132 0x11 _x132 0x11 _x132 0x11 _x132 0x11 _x132 0x11 _x132 0x11 _x132 0x11 _x132 0x11 _x132 0x11 _x132 0x11 _x132 0x11 _x132 0x11 _x132'
+    alert_rule_test:
+      - eval_time: 13d1h
+        alertname: ExpectedSeriesStale
+        exp_alerts: []
+      - eval_time: 14d1h
+        alertname: ExpectedSeriesStale
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/series/night, kind: series, host: west, finding: stale}
+            exp_annotations: *old
+
+  # The job runs every day west is up: its gauge follows the clock. Quiet.
+  - interval: 10m
+    input_series:
+      - series: 'node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}'
+        values: '-100000x2200'
+      - series: 'night_last_success_timestamp_seconds{job="huginn",host="west"}'
+        values: '0+600x2200'
+    alert_rule_test:
+      - eval_time: 7d
+        alertname: ExpectedSeriesStale
+        exp_alerts: []
+      - eval_time: 15d
+        alertname: ExpectedSeriesStale
+        exp_alerts: []
+
+  # Nothing says when west was up (the node exporter is not scraped): the
+  # spans cannot be judged, the hard end still can. Quiet at 6d, firing at
+  # 14d1h.
+  - interval: 10m
+    input_series:
+      - series: 'night_last_success_timestamp_seconds{job="huginn",host="west"}'
+        values: '0x2200'
+    alert_rule_test:
+      - eval_time: 6d
+        alertname: ExpectedSeriesStale
+        exp_alerts: []
+      - eval_time: 14d1h
+        alertname: ExpectedSeriesStale
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/series/night, kind: series, host: west, finding: stale}
+            exp_annotations: *old
+
+  # The gauge was never there: no age to judge, and that is said.
+  - interval: 10m
+    input_series:
+      - series: 'node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}'
+        values: '-100000x300'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ExpectedSeriesStale
+        exp_alerts: []
+      - eval_time: 1h
+        alertname: ExpectedSeriesStale
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/series/night, kind: series, host: west, finding: absent}
+            exp_annotations:
+              summary: "west/series/night has not been there for 14d: the night's work did not run on the nights west was up"
+              description: "west/series/night: no sample of night_last_success_timestamp_seconds for 14d: its age is not known"
+              runbook_url: "wiki/Expectations.md#series"

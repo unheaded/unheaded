@@ -1,0 +1,115 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# promtool test rules warden_test.yml (from this directory)
+#
+# ExpectationMissing and ExpectationsNotEvaluated, made from
+# ../warden.registry.yaml, where west's warden is live and east's is planned
+# (D9): rules that read a warden's series exist for west only. West's warden
+# answers for six rows: five of its own and the Pi-hole's journal, which it
+# reads from the relay. East's unit has no rule whatever its warden says.
+rule_files:
+  - ../warden.yml
+evaluation_interval: 1m
+tests:
+  # The warden finds the application's unit missing at 10m. Two evaluations:
+  # quiet at 11m, firing at 13m. The unit started by hand is not missing.
+  # East's warden says the same of east's unit: no rule reads it.
+  - interval: 1m
+    input_series:
+      - &present {series: 'unheaded_warden_signals{job="huginn",host="west",state="present"}', values: '5x60'}
+      - &missing {series: 'unheaded_warden_signals{job="huginn",host="west",state="missing"}', values: '1x60'}
+      - series: 'unheaded_expectation_missing{job="huginn",host="west",signal="west/unit/app",kind="unit"}'
+        values: '0x9 1x50'
+      - series: 'unheaded_expectation_missing{job="huginn",host="west",signal="west/unit/byhand",kind="unit"}'
+        values: '0x60'
+      - series: 'unheaded_expectation_missing{job="huginn",host="east",signal="east/unit/app",kind="unit"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: ExpectationMissing
+        exp_alerts: []
+      - eval_time: 13m
+        alertname: ExpectationMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/unit/app, kind: unit, host: west, finding: missing}
+            exp_annotations:
+              summary: "the warden of west finds west/unit/app missing: the application is down and nobody can log in"
+              description: "west/unit/app: unheaded_expectation_missing{signal=\"west/unit/app\"} is 1"
+              runbook_url: "wiki/Expectations.md#unit"
+      - eval_time: 13m
+        alertname: ExpectationsNotEvaluated
+        exp_alerts: []
+
+  # The Pi-hole's journal, which west's warden reads from the relay.
+  - interval: 1m
+    input_series:
+      - *present
+      - *missing
+      - series: 'unheaded_expectation_missing{job="huginn",host="west",signal="pihole/log-source/journal",kind="log-source"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ExpectationMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: pihole/log-source/journal, kind: log-source, host: pihole, finding: missing}
+            exp_annotations:
+              summary: "the warden of west finds pihole/log-source/journal missing: no line from journal on pihole reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+              description: "pihole/log-source/journal: unheaded_expectation_missing{signal=\"pihole/log-source/journal\"} is 1"
+              runbook_url: "wiki/Expectations.md#log-source"
+
+  # The warden runs with an old copy of the registry: it looks at four
+  # signals, and the registry holds six for it. What it does not look at
+  # cannot be missing. Five minutes of it: quiet at 4m, firing at 7m.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_warden_signals{job="huginn",host="west",state="present"}'
+        values: '4x60'
+      - series: 'unheaded_warden_signals{job="huginn",host="west",state="missing"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ExpectationsNotEvaluated
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: ExpectationsNotEvaluated
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/warden/signals, kind: warden, host: west, finding: fewer}
+            exp_annotations:
+              summary: "the warden of west looks at fewer signals than the registry holds for it: what is missing on west goes unsaid, and nothing in the stack knows"
+              description: "west/warden/signals: the sum of unheaded_warden_signals{host=\"west\"} is 4; the registry holds 6 rows a warden answers for there"
+              runbook_url: "wiki/Expectations.md#expectationsnotevaluated"
+
+  # The warden is stopped at 10m and its textfile is taken away: it reports
+  # nothing. East's warden reporting does not stand in for west's.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_warden_signals{job="huginn",host="west",state="present"}'
+        values: '6x10 _x60'
+      - series: 'unheaded_warden_signals{job="huginn",host="east",state="present"}'
+        values: '9x70'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: ExpectationsNotEvaluated
+        exp_alerts: []
+      - eval_time: 18m
+        alertname: ExpectationsNotEvaluated
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/warden/signals, kind: warden, host: west, finding: absent}
+            exp_annotations:
+              summary: "the warden of west reports nothing: what is missing on west goes unsaid, and nothing in the stack knows"
+              description: "west/warden/signals: no sample of unheaded_warden_signals{host=\"west\"} for 5m"
+              runbook_url: "wiki/Expectations.md#expectationsnotevaluated"
+
+  # Six signals looked at, none missing: quiet.
+  - interval: 1m
+    input_series:
+      - *present
+      - *missing
+      - series: 'unheaded_expectation_missing{job="huginn",host="west",signal="west/unit/app",kind="unit"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ExpectationMissing
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: ExpectationsNotEvaluated
+        exp_alerts: []

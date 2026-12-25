@@ -355,6 +355,21 @@ action item is an `M-###`, a finding, or "done: <commit>".
 
 `config/monitoring/expectations.yaml` lists what must be seen on each host, how long it may be missing and what that means (ADR-116); a unit, timer, job, page or backup with no row fails CI. [[Expectations]] has the fields and the counts.
 
+Rules are generated from it (`go run ./cmd/warden rules`), one alert a row that a rule can judge, each with a twin for the series that is not there:
+
+| Alert | Speaks for | Urgency |
+|---|---|---|
+| `ExpectedScrapeDown` | a scrape job down or gone | none (soak), then ticket |
+| `ExpectedSeriesAbsent`, `ExpectedSeriesStale`, `ExpectedSeriesOver` | a series by its form: not there, a time too old, too much | none (soak), then ticket |
+| `ServiceNotReady` | a service that is up and says it is not ready, or says nothing | none (soak), then ticket |
+| `ExpectedLogSourceSilent` | a log source past its own window; a host's whole log for 30m | none (soak), then ticket |
+| `ExpectedVolumeDrop` | a volume under a tenth of its usual for the hour | none (soak), then ticket |
+| `ExpectedJobLate` | a scheduler's job with no success inside twice its period, or none ever | none (soak), then ticket |
+| `ExpectedRunMissing` | a scheduled workflow that did not run | none (soak), then ticket |
+| `ExpectationMissing`, `ExpectationsNotEvaluated` | what a live warden finds missing; a live warden that looks at too little or reports nothing | none (soak), then ticket |
+
+Each carries `signal`, `kind`, `host` and `finding`. Every one is `urgency: none`; a promotion is a `promote:` entry in the policy, by alert name, after the soak week (ADR-116, D8). Eight rows of form `over` repeat a hand-written alert of this page (`AlertMailVolumeHigh`, `VectorBufferFilling`, `VectorSinkDroppingEvents`, `HostMemoryPressure` and others): until one of each pair goes, both show. `scripts/check-monitors-can-fail.sh` fails an alert, hand-written or generated, that no test fires. [[Expectations]], "The rules".
+
 ## Every alert has a runbook
 
 Every alert, generated or hand-written, carries `annotations.runbook_url`

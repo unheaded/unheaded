@@ -5,10 +5,11 @@
 // (ADR-116, config/monitoring/expectations.yaml, pkg/expectations).
 //
 //	warden check [--host H]     read the registry and count what it holds
+//	warden rules [--check]      write the Prometheus rules the registry gives
 //
 // Each subcommand is one file and one line of the table below.
 //
-// Exit codes: 0 done, 1 the registry does not hold, 2 usage.
+// Exit codes: 0 done, 1 the registry does not hold or a rule file is stale, 2 usage.
 package main
 
 import (
@@ -28,6 +29,7 @@ type subcommand struct {
 
 var subcommands = []subcommand{
 	{"check", "read the registry and count its rows by host and kind", runCheck},
+	{"rules", "write the Prometheus rules of the registry, or check them", runRules},
 }
 
 func spec() cmdline.Spec {
@@ -35,8 +37,8 @@ func spec() cmdline.Spec {
 		Name:     "warden",
 		Purpose:  "Watch this host for the signals the registry expects (ADR-116).",
 		Operands: "COMMAND [OPTION]...",
-		Examples: []string{"warden check", "warden check --host east"},
-		Details:  "Exit codes: 0 done, 1 the registry does not hold, 2 usage.",
+		Examples: []string{"warden check", "warden check --host east", "warden rules --check"},
+		Details:  "Exit codes: 0 done, 1 the registry does not hold or a rule file is stale, 2 usage.",
 	}
 	for _, c := range subcommands {
 		s.Commands = append(s.Commands, cmdline.Command{Name: c.name, Purpose: c.purpose})

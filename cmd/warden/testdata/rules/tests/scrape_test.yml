@@ -1,0 +1,172 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# promtool test rules scrape_test.yml (from this directory)
+#
+# ExpectedScrapeDown, made from ../scrape.registry.yaml: a job that answers
+# no scrape, a job that is gone, and a federated job whose absence is its own
+# only while the federation works.
+rule_files:
+  - ../scrape.yml
+evaluation_interval: 1m
+tests:
+  # West's node exporter stops answering at 11m. All five minutes of the
+  # window must be down, then two evaluations: quiet at 14m and 16m, firing
+  # at 18m. East's target is another row's and stays up: nothing for it.
+  - interval: 1m
+    input_series:
+      - &fed {series: 'up{job="victoria-federate",instance="[fd00::1]:8428",host="west"}', values: '1x40'}
+      - &board {series: 'up{job="kanban-app",instance="host.docker.internal:20001"}', values: '1x40'}
+      - &relay {series: 'up{job="syslog-relay",instance="[fd00::1]:9599",host="west"}', values: '1x40'}
+      - series: 'up{job="node_exporter",instance="[fd00::1]:9100"}'
+        values: '1x10 0x20'
+      - series: 'up{job="node_exporter",instance="[fd00::2]:9100"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+      - eval_time: 18m
+        alertname: ExpectedScrapeDown
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/scrape/node, kind: scrape, host: west, finding: down, job: node_exporter, instance: "[fd00::1]:9100"}
+            exp_annotations:
+              summary: "job node_exporter ([fd00::1]:9100) on west has answered no scrape for 5m: nothing about west's disk, memory and clock is known"
+              description: "west/scrape/node: every sample of up{job=\"node_exporter\",instance=\"[fd00::1]:9100\"} in 5m is 0"
+              runbook_url: "wiki/Expectations.md#scrape"
+
+  # A flap: down for three minutes, up again. Never the whole window: quiet.
+  - interval: 1m
+    input_series:
+      - *fed
+      - *board
+      - *relay
+      - series: 'up{job="node_exporter",instance="[fd00::1]:9100"}'
+        values: '1x10 0x2 1x20'
+    alert_rule_test:
+      - eval_time: 13m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+
+  # The target is taken out of the scrape file at 10m: no series says "down".
+  # The twin fires once nothing has come for the window and two evaluations.
+  - interval: 1m
+    input_series:
+      - *fed
+      - *board
+      - *relay
+      - series: 'up{job="node_exporter",instance="[fd00::1]:9100"}'
+        values: '1x10 _x20'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+      - eval_time: 18m
+        alertname: ExpectedScrapeDown
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/scrape/node, kind: scrape, host: west, finding: absent, job: node_exporter, instance: "[fd00::1]:9100"}
+            exp_annotations:
+              summary: "job node_exporter ([fd00::1]:9100) on west is not among the targets: nothing about west's disk, memory and clock is known"
+              description: "west/scrape/node: no sample of up{job=\"node_exporter\",instance=\"[fd00::1]:9100\"} for 5m: the target is gone from the scrape configuration, or was never there"
+              runbook_url: "wiki/Expectations.md#scrape"
+
+  # The relay's row has its own window, 10m: down from 1m on, quiet at 9m,
+  # firing at 13m.
+  - interval: 1m
+    input_series:
+      - *fed
+      - *board
+      - &node {series: 'up{job="node_exporter",instance="[fd00::1]:9100"}', values: '1x40'}
+      - series: 'up{job="syslog-relay",instance="[fd00::1]:9599",host="west"}'
+        values: '1 0x20'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+      - eval_time: 13m
+        alertname: ExpectedScrapeDown
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/scrape/relay, kind: scrape, host: west, finding: down, job: syslog-relay, instance: "[fd00::1]:9599"}
+            exp_annotations:
+              summary: "job syslog-relay on west has answered no scrape for 10m: what the syslog relay drops and refuses is not counted"
+              description: "west/scrape/relay: every sample of up{job=\"syslog-relay\"} in 10m is 0"
+              runbook_url: "wiki/Expectations.md#scrape"
+
+  # The board's job is VictoriaMetrics' alone: its up comes by federation.
+  # VictoriaMetrics never had the job (or lost it) while the federation
+  # works: the twin fires. This is the state of six jobs on west before the
+  # keep list let their up through.
+  - interval: 1m
+    input_series:
+      - *fed
+      - *relay
+      - *node
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: ExpectedScrapeDown
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/scrape/board, kind: scrape, host: west, finding: absent, job: kanban-app}
+            exp_annotations:
+              summary: "job kanban-app on west is not among the targets: the board's own figures stop: its canary alarm reads nothing"
+              description: "west/scrape/board: no sample of up{job=\"kanban-app\"} for 5m while the federation from VictoriaMetrics worked: VictoriaMetrics does not scrape the job"
+              runbook_url: "wiki/Expectations.md#scrape"
+
+  # The federation itself is down, or gone: the board's up cannot come, and
+  # that is the federation row's finding. One alert a cause: quiet here.
+  - interval: 1m
+    input_series:
+      - *relay
+      - *node
+      - series: 'up{job="victoria-federate",instance="[fd00::1]:8428",host="west"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - *relay
+      - *node
+      - series: 'unrelated'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+
+  # The board answers VictoriaMetrics' scrape with nothing: up 0, federated.
+  - interval: 1m
+    input_series:
+      - *fed
+      - *relay
+      - *node
+      - series: 'up{job="kanban-app",instance="host.docker.internal:20001"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ExpectedScrapeDown
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/scrape/board, kind: scrape, host: west, finding: down, job: kanban-app, instance: "host.docker.internal:20001"}
+            exp_annotations:
+              summary: "job kanban-app on west has answered no scrape for 5m: the board's own figures stop: its canary alarm reads nothing"
+              description: "west/scrape/board: every sample of up{job=\"kanban-app\"} in 5m is 0"
+              runbook_url: "wiki/Expectations.md#scrape"
+
+  # Everything up: nothing.
+  - interval: 1m
+    input_series:
+      - *fed
+      - *board
+      - *relay
+      - *node
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []

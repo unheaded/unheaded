@@ -1,0 +1,171 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# promtool test rules expectations-over_test.yml (from this directory)
+#
+# ExpectedSeriesOver in ../expectations.yml: the rows of form over, each with
+# an expression of its own that a person wrote in the registry
+# (config/monitoring/expectations.yaml). The generated test beside this one
+# (expectations_test.yml) proves that all of them are quiet while nothing
+# counts; this one proves, by hand, that each can fire: a row that makes its
+# own rule unable to fire is otherwise found by nobody.
+# scripts/check-monitors-can-fail.sh fails a row of form over that has no
+# case here.
+rule_files:
+  - ../expectations.yml
+evaluation_interval: 1m
+tests:
+  # west/series/memory-pressure, east/series/memory-pressure: each host by
+  # its own node exporter. West stalls for a fifth of every second from 10m
+  # on; east for a hundredth. Ten minutes of it: quiet at 15m, firing at 30m,
+  # for west alone.
+  - interval: 1m
+    input_series:
+      - series: 'node_pressure_memory_stalled_seconds_total{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}'
+        values: '0x10 12+12x40'
+      - series: 'node_pressure_memory_stalled_seconds_total{job="node_exporter",instance="[fd00:dead:beef::2]:9100"}'
+        values: '0+0.6x50'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ExpectedSeriesOver
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: ExpectedSeriesOver
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/series/memory-pressure, kind: series, host: west, finding: over, job: node_exporter, instance: "[fd00:dead:beef::1]:9100"}
+            exp_annotations:
+              summary: "west/series/memory-pressure has held for 10m: west stands still for a tenth of the time, waiting for memory: something has run away and everything on it is slow"
+              description: "west/series/memory-pressure: the row's own expression is true: rate(node_pressure_memory_stalled_seconds_total{instance=\"[fd00:dead:beef::1]:9100\"}[5m]) > 0.10"
+              runbook_url: "wiki/Expectations.md#series"
+  - interval: 1m
+    input_series:
+      - series: 'node_pressure_memory_stalled_seconds_total{job="node_exporter",instance="[fd00:dead:beef::2]:9100"}'
+        values: '0+12x50'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ExpectedSeriesOver
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: east/series/memory-pressure, kind: series, host: east, finding: over, job: node_exporter, instance: "[fd00:dead:beef::2]:9100"}
+            exp_annotations:
+              summary: "east/series/memory-pressure has held for 10m: east stands still for a tenth of the time, waiting for memory: something has run away and everything on it is slow"
+              description: "east/series/memory-pressure: the row's own expression is true: rate(node_pressure_memory_stalled_seconds_total{instance=\"[fd00:dead:beef::2]:9100\"}[5m]) > 0.10"
+              runbook_url: "wiki/Expectations.md#series"
+
+  # west/series/alert-mail-volume (DP-710): three mails inside an hour. Two
+  # are the digest and one page: quiet at 20m. The third leaves at 30m:
+  # firing at 33m.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",outcome="sent"}'
+        values: '0x9 1x9 2x9 3x40'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: ExpectedSeriesOver
+        exp_alerts: []
+      - eval_time: 33m
+        alertname: ExpectedSeriesOver
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/series/alert-mail-volume, kind: series, host: west, finding: over}
+            exp_annotations:
+              summary: "west/series/alert-mail-volume has held for 1m: more mail left than the digest and its caps explain: an alert is looping, or somebody else uses the sender"
+              description: "west/series/alert-mail-volume: the row's own expression is true: sum(increase(unheaded_alert_mailer_messages_total{outcome=~\"sent|capped-hour\"}[1h])) >= 3"
+              runbook_url: "wiki/Expectations.md#series"
+
+  # west/series/mail-refused: the relay refuses a mail at 11m. The counter
+  # was at 0 before (the mailer makes it at its start).
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",outcome="failed"}'
+        values: '0x10 1x40'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ExpectedSeriesOver
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: ExpectedSeriesOver
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/series/mail-refused, kind: series, host: west, finding: over}
+            exp_annotations:
+              summary: "west/series/mail-refused has held for 1m: the relay refused a mail: what it said has not reached you"
+              description: "west/series/mail-refused: the row's own expression is true: sum(increase(unheaded_alert_mailer_messages_total{outcome=\"failed\"}[1h])) > 0"
+              runbook_url: "wiki/Expectations.md#series"
+
+  # west/series/rule-failures: one rule group fails to evaluate from 10m on.
+  - interval: 1m
+    input_series:
+      - series: 'prometheus_rule_evaluation_failures_total{job="prometheus",rule_group="/etc/prometheus/rules/host.yml;host"}'
+        values: '0x10 1+1x40'
+      - series: 'prometheus_rule_evaluation_failures_total{job="prometheus",rule_group="/etc/prometheus/rules/logs.yml;logs"}'
+        values: '0x50'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ExpectedSeriesOver
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: ExpectedSeriesOver
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/series/rule-failures, kind: series, host: west, finding: over}
+            exp_annotations:
+              summary: "west/series/rule-failures has held for 1m: an alert rule cannot be evaluated, so what it watches can break in silence"
+              description: "west/series/rule-failures: the row's own expression is true: sum(increase(prometheus_rule_evaluation_failures_total[15m])) > 0"
+              runbook_url: "wiki/Expectations.md#series"
+
+  # west/series/alert-handover-errors: Alertmanager refuses what Prometheus
+  # hands it, from 10m on. Ten minutes of it: quiet at 15m, firing at 25m.
+  - interval: 1m
+    input_series:
+      - series: 'prometheus_notifications_errors_total{job="prometheus",alertmanager="http://alertmanager:9093/api/v2/alerts"}'
+        values: '0x10 1+1x40'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ExpectedSeriesOver
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: ExpectedSeriesOver
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/series/alert-handover-errors, kind: series, host: west, finding: over}
+            exp_annotations:
+              summary: "west/series/alert-handover-errors has held for 10m: Prometheus could not hand an alert to Alertmanager"
+              description: "west/series/alert-handover-errors: the row's own expression is true: sum(increase(prometheus_notifications_errors_total[15m])) > 0"
+              runbook_url: "wiki/Expectations.md#series"
+
+  # west/series/vector-buffer: the ClickHouse sink's buffer is 90 % full
+  # from 10m on (256 MiB is the whole of it). Another sink's buffer is not
+  # this row's.
+  - interval: 1m
+    input_series:
+      - series: 'vector_buffer_byte_size{job="vector",component_id="clickhouse",host="west"}'
+        values: '20000x10 241591939x40'
+      - series: 'vector_buffer_byte_size{job="vector",component_id="well_logs",host="west"}'
+        values: '260000000x50'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ExpectedSeriesOver
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: ExpectedSeriesOver
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/series/vector-buffer, kind: series, host: west, finding: over}
+            exp_annotations:
+              summary: "west/series/vector-buffer has held for 10m: the log store does not take lines as fast as they come; soon they are dropped"
+              description: "west/series/vector-buffer: the row's own expression is true: max(vector_buffer_byte_size{job=\"vector\",component_id=\"clickhouse\"}) / 268435488 > 0.8"
+              runbook_url: "wiki/Expectations.md#series"
+
+  # west/series/vector-dropped: Vector makes this counter at the first
+  # discard, so it appears above 0 and rises: firing while it rises. Before
+  # the first discard there is no series, and that is quiet (the generated
+  # test's second case).
+  - interval: 1m
+    input_series:
+      - series: 'vector_buffer_discarded_events_total{job="vector",component_id="well_logs",host="west"}'
+        values: '_x10 5+5x40'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ExpectedSeriesOver
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: ExpectedSeriesOver
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/series/vector-dropped, kind: series, host: west, finding: over}
+            exp_annotations:
+              summary: "west/series/vector-dropped has held for 1m: log lines were thrown away and cannot be had back"
+              description: "west/series/vector-dropped: the row's own expression is true: sum(increase(vector_buffer_discarded_events_total{job=\"vector\"}[5m])) > 0"
+              runbook_url: "wiki/Expectations.md#series"

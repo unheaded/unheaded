@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# A registry for cmd/warden's rule tests: the scrape kind. The rule file made from it is
+# beside it and is tested by promtool (tests/, scripts/check-prometheus-rules.sh).
+schema: unheaded.monitoring.expectations/v1
+defaults:
+  heartbeat_max_silence: 10m
+  timer_factor: 2
+  daily_max_silence: 26h
+  ready_max_silence: 5m
+  gap_max_age: 30d
+  review_after: 90d
+  host_up_limit: 14d
+  boot_grace: 30m
+  ceilings: {scrape: 1d, series: 1d, unit: 1d, container: 1d, artifact: 30d, ready: 1d, page: 1d, log-source: 14d, volume: 1d, job: 14d, heartbeat: 1d, delivery: 3d, stated: 7d}
+  volume: {below: 0.10, of: median, over: 7d, min_days: 4}
+hosts:
+  west: {warden: planned}
+  east: {warden: planned}
+  pihole: {warden: none, watched_by: west}
+include:
+  log_sources: sources.yaml
+expectations:
+  - signal: west/scrape/node
+    host: west
+    kind: scrape
+    absence: "nothing about west's disk, memory and clock is known"
+    owner: stevie
+    runbook: wiki/Expectations.md#scrape
+    match: node_exporter
+    instance: '[fd00::1]:9100'
+  - signal: west/scrape/board
+    host: west
+    kind: scrape
+    absence: "the board's own figures stop: its canary alarm reads nothing"
+    owner: stevie
+    runbook: wiki/Expectations.md#scrape
+    match: kanban-app
+  - signal: west/scrape/relay
+    host: west
+    kind: scrape
+    absence: "what the syslog relay drops and refuses is not counted"
+    owner: stevie
+    runbook: wiki/Expectations.md#scrape
+    match: syslog-relay
+    max_silence: 10m
+  - signal: east/scrape/trace
+    host: east
+    kind: scrape
+    absence: "no trace of east's packets is counted"
+    owner: stevie
+    runbook: wiki/Expectations.md#scrape
+    match: trace-collector
+    instance: '[fd00::2]:16671'
+    status: "waived: the unit is switched off on east"
+    since: "2026-12-25"

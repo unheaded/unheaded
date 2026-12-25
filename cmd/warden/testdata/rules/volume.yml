@@ -1,0 +1,99 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# generated from config/monitoring/expectations.yaml; do not edit.
+# Regenerate: go run ./cmd/warden rules, then scripts/gen-prom-keep-list.py.
+# One alert a row that a rule can judge, with a twin for the series that is
+# not there (ADR-116). Every one is urgency "none"; which ones reach the
+# digest is observability/alerting/policy.yaml's promote list. What each
+# means: wiki/Expectations.md, "The alerts".
+groups:
+  - name: expectations-volume
+    interval: 1m
+    rules:
+      - alert: ExpectedVolumeDrop
+        expr: |
+          max(unheaded_well_backup_size_bytes)
+          < 0.5 * (quantile(0.5,
+            label_replace(max(unheaded_well_backup_size_bytes offset 1d), "day", "1", "", "")
+            or label_replace(max(unheaded_well_backup_size_bytes offset 2d), "day", "2", "", "")
+            or label_replace(max(unheaded_well_backup_size_bytes offset 3d), "day", "3", "", "")
+          ) >= 3000000)
+          and on () (count(
+            label_replace(max(unheaded_well_backup_size_bytes offset 1d), "day", "1", "", "")
+            or label_replace(max(unheaded_well_backup_size_bytes offset 2d), "day", "2", "", "")
+            or label_replace(max(unheaded_well_backup_size_bytes offset 3d), "day", "3", "", "")
+          ) >= 2)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: none
+          signal: "west/volume/backup-size"
+          kind: volume
+          host: west
+          finding: drop
+        annotations:
+          summary: "west/volume/backup-size is under 0.5 of what it usually is at this hour: the Well's backup set is half of what it was: a database is missing from it"
+          description: "west/volume/backup-size: unheaded_well_backup_size_bytes is {{ $value | humanize }}: under 0.5 of its median at this hour on the last 3 days (2 needed, a median of 3000000 at least)"
+          runbook_url: "wiki/Expectations.md#volume"
+      - alert: ExpectedVolumeDrop
+        expr: |
+          absent_over_time(unheaded_well_backup_size_bytes[1h])
+        for: 30m
+        labels:
+          severity: warning
+          urgency: none
+          signal: "west/volume/backup-size"
+          kind: volume
+          host: west
+          finding: absent
+        annotations:
+          summary: "west/volume/backup-size has not been there for 1h: the Well's backup set is half of what it was: a database is missing from it"
+          description: "west/volume/backup-size: no sample of unheaded_well_backup_size_bytes for 1h: gone is not low"
+          runbook_url: "wiki/Expectations.md#volume"
+      - alert: ExpectedVolumeDrop
+        expr: |
+          (sum(increase(unheaded_log_lines_total{host="west"}[1h])) and on () count(unheaded_log_lines_total{host="west"} offset 1h))
+          < 0.1 * (quantile(0.5,
+            label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 1d)) and on () count(unheaded_log_lines_total{host="west"} offset 25h)), "day", "1", "", "")
+            or label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 2d)) and on () count(unheaded_log_lines_total{host="west"} offset 49h)), "day", "2", "", "")
+            or label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 3d)) and on () count(unheaded_log_lines_total{host="west"} offset 73h)), "day", "3", "", "")
+            or label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 4d)) and on () count(unheaded_log_lines_total{host="west"} offset 97h)), "day", "4", "", "")
+            or label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 5d)) and on () count(unheaded_log_lines_total{host="west"} offset 121h)), "day", "5", "", "")
+            or label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 6d)) and on () count(unheaded_log_lines_total{host="west"} offset 145h)), "day", "6", "", "")
+            or label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 7d)) and on () count(unheaded_log_lines_total{host="west"} offset 169h)), "day", "7", "", "")
+          ) >= 190)
+          and on () (count(
+            label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 1d)) and on () count(unheaded_log_lines_total{host="west"} offset 25h)), "day", "1", "", "")
+            or label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 2d)) and on () count(unheaded_log_lines_total{host="west"} offset 49h)), "day", "2", "", "")
+            or label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 3d)) and on () count(unheaded_log_lines_total{host="west"} offset 73h)), "day", "3", "", "")
+            or label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 4d)) and on () count(unheaded_log_lines_total{host="west"} offset 97h)), "day", "4", "", "")
+            or label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 5d)) and on () count(unheaded_log_lines_total{host="west"} offset 121h)), "day", "5", "", "")
+            or label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 6d)) and on () count(unheaded_log_lines_total{host="west"} offset 145h)), "day", "6", "", "")
+            or label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 7d)) and on () count(unheaded_log_lines_total{host="west"} offset 169h)), "day", "7", "", "")
+          ) >= 4)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: none
+          signal: "west/volume/log-lines"
+          kind: volume
+          host: west
+          finding: drop
+        annotations:
+          summary: "west/volume/log-lines is under 0.1 of what it usually is at this hour: west logs a tenth of what it does at this hour: something stopped talking"
+          description: "west/volume/log-lines: the rise of unheaded_log_lines_total{host=\"west\"} in 1h is {{ $value | humanize }}: under 0.1 of its median at this hour on the last 7 days (4 needed, a median of 190 at least)"
+          runbook_url: "wiki/Expectations.md#volume"
+      - alert: ExpectedVolumeDrop
+        expr: |
+          absent_over_time(unheaded_log_lines_total{host="west"}[1h])
+        for: 30m
+        labels:
+          severity: warning
+          urgency: none
+          signal: "west/volume/log-lines"
+          kind: volume
+          host: west
+          finding: absent
+        annotations:
+          summary: "west/volume/log-lines has not been there for 1h: west logs a tenth of what it does at this hour: something stopped talking"
+          description: "west/volume/log-lines: no sample of unheaded_log_lines_total{host=\"west\"} for 1h: gone is not low"
+          runbook_url: "wiki/Expectations.md#volume"

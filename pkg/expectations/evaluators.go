@@ -31,17 +31,17 @@ type Evaluator struct {
 // evaluators is who judges each kind. A phase that builds one sets Built in
 // the same commit; until then the rows it would judge count as unwatched.
 var evaluators = map[string][]Evaluator{
-	KindScrape:    {{InStack, "ExpectedScrapeDown", 2, false}, {InWarden, "TestProvoke_Scrape", 4, false}},
-	KindSeries:    {{InStack, "ExpectedSeriesAbsent", 2, false}, {InStack, "ExpectedSeriesStale", 2, false}, {InStack, "ExpectedSeriesOver", 2, false}},
+	KindScrape:    {{InStack, "ExpectedScrapeDown", 2, true}, {InWarden, "TestProvoke_Scrape", 4, false}},
+	KindSeries:    {{InStack, "ExpectedSeriesAbsent", 2, true}, {InStack, "ExpectedSeriesStale", 2, true}, {InStack, "ExpectedSeriesOver", 2, true}},
 	KindUnit:      {{InWarden, "TestProvoke_Unit", 4, false}},
 	KindContainer: {{InWarden, "TestProvoke_Container", 4, false}},
 	KindTimer:     {{InWarden, "TestProvoke_Timer", 4, false}},
-	KindFile:      {{InStack, "ExpectedSeriesStale", 2, false}, {InWarden, "TestProvoke_File", 4, false}},
+	KindFile:      {{InStack, "ExpectedSeriesStale", 2, true}, {InWarden, "TestProvoke_File", 4, false}},
 	KindArtifact:  {{InCI, "scripts/check-artifact-freshness.sh", 7, false}},
 	KindReady:     {{InStack, "ServiceNotReady", 2, false}, {InWarden, "TestProvoke_Ready", 4, false}},
 	KindPage:      {{InWarden, "TestProvoke_Page", 4, false}},
-	KindLogSource: {{InStack, "ExpectedLogSourceSilent", 2, false}, {InWarden, "TestProvoke_LogSource", 4, false}},
-	KindVolume:    {{InStack, "ExpectedVolumeDrop", 2, false}},
+	KindLogSource: {{InStack, "ExpectedLogSourceSilent", 2, true}, {InWarden, "TestProvoke_LogSource", 4, false}},
+	KindVolume:    {{InStack, "ExpectedVolumeDrop", 2, true}},
 	KindJob:       {{InStack, "ExpectedJobLate", 2, false}, {InWarden, "TestProvoke_Job", 4, false}},
 	KindWorkflow:  {{InStack, "ExpectedRunMissing", 2, false}},
 	KindHeartbeat: {{InStack, "HeartbeatMissing", 0, true}, {InMailer, "unheaded_beat_state", 5, false}},
@@ -115,6 +115,11 @@ func (f *File) Evaluators(r Row) []Evaluator {
 	}
 	return out
 }
+
+// Possible returns who could judge this row, built or not, live or not: what
+// the row itself leaves open. The rule generator asks it which rows a live
+// warden answers for.
+func (f *File) Possible(r Row) []Evaluator { return f.possible(r) }
 
 // rulesPhase is the phase of S-MONITOR-MONITORS whose alerts are generated
 // from the registry (cmd/warden, rules.go). The others in the stack are

@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# generated from config/monitoring/expectations.yaml; do not edit.
+# Regenerate: go run ./cmd/warden rules, then scripts/gen-prom-keep-list.py.
+# One alert a row that a rule can judge, with a twin for the series that is
+# not there (ADR-116). Every one is urgency "none"; which ones reach the
+# digest is observability/alerting/policy.yaml's promote list. What each
+# means: wiki/Expectations.md, "The alerts".
+groups:
+  - name: expectations-scrape
+    interval: 1m
+    rules:
+      - alert: ExpectedScrapeDown
+        expr: |
+          max_over_time(up{job="node_exporter",instance="[fd00::1]:9100"}[5m]) == 0
+        for: 2m
+        labels:
+          severity: warning
+          urgency: none
+          signal: "west/scrape/node_exporter"
+          kind: scrape
+          host: west
+          finding: down
+        annotations:
+          summary: "job node_exporter ([fd00::1]:9100) on west has answered no scrape for 5m: nothing about west's disk, memory and clock is known"
+          description: "west/scrape/node_exporter: every sample of up{job=\"node_exporter\",instance=\"[fd00::1]:9100\"} in 5m is 0"
+          runbook_url: "wiki/Expectations.md#scrape"
+      - alert: ExpectedScrapeDown
+        expr: |
+          absent_over_time(up{job="node_exporter",instance="[fd00::1]:9100"}[5m])
+        for: 2m
+        labels:
+          severity: warning
+          urgency: none
+          signal: "west/scrape/node_exporter"
+          kind: scrape
+          host: west
+          finding: absent
+        annotations:
+          summary: "job node_exporter ([fd00::1]:9100) on west is not among the targets: nothing about west's disk, memory and clock is known"
+          description: "west/scrape/node_exporter: no sample of up{job=\"node_exporter\",instance=\"[fd00::1]:9100\"} for 5m: the target is gone from the scrape configuration, or was never there"
+          runbook_url: "wiki/Expectations.md#scrape"
+
+  - name: expectations-series
+    interval: 1m
+    rules:
+      - alert: ExpectedSeriesStale
+        expr: |
+          (
+            max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}[3d:10m])) >= 432
+            and on () (time() - max(max_over_time(night_last_success_timestamp_seconds[14d])) > 259200)
+          )
+          or
+          (
+            max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}[6d:10m])) >= 432
+            and on () (time() - max(max_over_time(night_last_success_timestamp_seconds[14d])) > 518400)
+          )
+          or
+          (
+            max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}[12d:10m])) >= 432
+            and on () (time() - max(max_over_time(night_last_success_timestamp_seconds[14d])) > 1036800)
+          )
+          or
+          (
+            time() - max(max_over_time(night_last_success_timestamp_seconds[14d])) > 1209600
+          )
+        for: 30m
+        labels:
+          severity: warning
+          urgency: none
+          signal: "west/series/night"
+          kind: series
+          host: west
+          finding: stale
+        annotations:
+          summary: "west/series/night is older than 3d of hours up, or than 14d: the night's work did not run on the nights west was up"
+          description: "west/series/night: the newest value of night_last_success_timestamp_seconds is too old: 3d in which west was up, or 14d by the wall clock"
+          runbook_url: "wiki/Expectations.md#series"
+      - alert: ExpectedSeriesStale
+        expr: |
+          absent_over_time(night_last_success_timestamp_seconds[14d])
+        for: 30m
+        labels:
+          severity: warning
+          urgency: none
+          signal: "west/series/night"
+          kind: series
+          host: west
+          finding: absent
+        annotations:
+          summary: "west/series/night has not been there for 14d: the night's work did not run on the nights west was up"
+          description: "west/series/night: no sample of night_last_success_timestamp_seconds for 14d: its age is not known"
+          runbook_url: "wiki/Expectations.md#series"

@@ -1,0 +1,180 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# promtool test rules series_test.yml (from this directory)
+#
+# ExpectedSeriesAbsent, ExpectedSeriesStale and ExpectedSeriesOver, made
+# from ../series.registry.yaml. A gauge that holds a Unix time is fresh here
+# when its value is the test's own clock: '0+60xN' at one sample a minute.
+rule_files:
+  - ../series.yml
+evaluation_interval: 1m
+tests:
+  # Case (f): the board was last changed at t=0 and its gauge keeps saying
+  # so. Quiet at 13 days; at 14 days the boot's grace (30m) still holds it;
+  # firing after. The planned row and the held row have no rule: their
+  # series are nowhere in this test and nothing fires for them. The mailer
+  # has never been refused, so that counter has no series: quiet too.
+  # (One sample every five minutes: promtool reads 10000 samples at most in
+  # one query, and 14 days of a sample a minute are twice that.)
+  - interval: 5m
+    input_series:
+      - series: 'kanban_board_last_change_timestamp_seconds{job="kanban-app"}'
+        values: '0x4400'
+      - series: 'unheaded_host_state_last_run_timestamp_seconds{job="huginn",host="west"}'
+        values: '0+300x4400'
+      - series: 'unheaded_host_boot_timestamp_seconds{job="huginn",host="west"}'
+        values: '1x4400'
+    alert_rule_test:
+      - eval_time: 13d
+        alertname: ExpectedSeriesStale
+        exp_alerts: []
+      - eval_time: 14d10m
+        alertname: ExpectedSeriesStale
+        exp_alerts: []
+      - eval_time: 15d
+        alertname: ExpectedSeriesStale
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/series/board-change, kind: series, host: west, finding: stale}
+            exp_annotations:
+              summary: "west/series/board-change is older than 14d: nobody feeds the board: what it shows is weeks old and looks current"
+              description: "west/series/board-change: the newest value of kanban_board_last_change_timestamp_seconds is 15d 0h 0m 0s old; it may be 14d"
+              runbook_url: "wiki/Expectations.md#series"
+      - eval_time: 15d
+        alertname: ExpectedSeriesAbsent
+        exp_alerts: []
+      - eval_time: 15d
+        alertname: ExpectedSeriesOver
+        exp_alerts: []
+
+  # The board's gauge is not there at all: its age is not known, and that
+  # is said, after the hold.
+  - interval: 1m
+    input_series:
+      - &state {series: 'unheaded_host_state_last_run_timestamp_seconds{job="huginn",host="west"}', values: '0+60x120'}
+      - &boot {series: 'unheaded_host_boot_timestamp_seconds{job="huginn",host="west"}', values: '1x120'}
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ExpectedSeriesStale
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: ExpectedSeriesStale
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/series/board-change, kind: series, host: west, finding: absent}
+            exp_annotations:
+              summary: "west/series/board-change has not been there for 14d: nobody feeds the board: what it shows is weeks old and looks current"
+              description: "west/series/board-change: no sample of kanban_board_last_change_timestamp_seconds for 14d: its age is not known"
+              runbook_url: "wiki/Expectations.md#series"
+
+  # The host-state timer stops at 10m: the gauge stays and its value stops
+  # moving. Five minutes of age, five of hold: quiet at 14m and 18m, firing
+  # at 25m, when the value is 15 minutes old.
+  - interval: 1m
+    input_series:
+      - &board {series: 'kanban_board_last_change_timestamp_seconds{job="kanban-app"}', values: '0+60x120'}
+      - *boot
+      - series: 'unheaded_host_state_last_run_timestamp_seconds{job="huginn",host="west"}'
+        values: '0+60x10 600x110'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: ExpectedSeriesStale
+        exp_alerts: []
+      - eval_time: 18m
+        alertname: ExpectedSeriesStale
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: ExpectedSeriesStale
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/series/host-state, kind: series, host: west, finding: stale}
+            exp_annotations:
+              summary: "west/series/host-state is older than 5m: which containers run is not known: the boot line and the container alerts read an old answer"
+              description: "west/series/host-state: the newest value of unheaded_host_state_last_run_timestamp_seconds is 15m 0s old; it may be 5m"
+              runbook_url: "wiki/Expectations.md#series"
+
+  # The textfile is gone at 10m (huginn drops the series): no value is old,
+  # none is there. The twin says it; the stale rule has nothing to read.
+  - interval: 1m
+    input_series:
+      - *board
+      - *boot
+      - series: 'unheaded_host_state_last_run_timestamp_seconds{job="huginn",host="west"}'
+        values: '0+60x10 _x110'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: ExpectedSeriesStale
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: ExpectedSeriesStale
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/series/host-state, kind: series, host: west, finding: absent}
+            exp_annotations:
+              summary: "west/series/host-state has not been there for 5m: which containers run is not known: the boot line and the container alerts read an old answer"
+              description: "west/series/host-state: no sample of unheaded_host_state_last_run_timestamp_seconds for 5m: its age is not known"
+              runbook_url: "wiki/Expectations.md#series"
+
+  # form: present. The boot event's series is gone from 10m on: absent for
+  # its window (15m) at 25m, held for the window again, firing at 45m.
+  - interval: 1m
+    input_series:
+      - *board
+      - *state
+      - series: 'unheaded_host_boot_timestamp_seconds{job="huginn",host="west"}'
+        values: '1x10 _x110'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ExpectedSeriesAbsent
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: ExpectedSeriesAbsent
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: ExpectedSeriesAbsent
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/series/boot, kind: series, host: west, finding: absent}
+            exp_annotations:
+              summary: "west/series/boot has not been there for 15m: nobody is told that west booted, and the digest's boot line is empty"
+              description: "west/series/boot: no sample of unheaded_host_boot_timestamp_seconds for 15m"
+              runbook_url: "wiki/Expectations.md#series"
+
+  # form: over. The relay refuses a mail at 11m: the counter is made then.
+  # A minute's hold: quiet at 9m, firing at 14m. A counter of another
+  # outcome moves all the time and is not this row's.
+  - interval: 1m
+    input_series:
+      - *board
+      - *state
+      - *boot
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",outcome="failed"}'
+        values: '_x10 1 2x100'
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",outcome="sent"}'
+        values: '0+1x120'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ExpectedSeriesOver
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: ExpectedSeriesOver
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/series/mail-refused, kind: series, host: west, finding: over}
+            exp_annotations:
+              summary: "west/series/mail-refused has held for 1m: the relay refuses the mailer's mail: alerts are made and reach nobody"
+              description: "west/series/mail-refused: the row's own expression is true: sum(increase(unheaded_alert_mailer_messages_total{outcome=\"failed\"}[1h])) > 0"
+              runbook_url: "wiki/Expectations.md#series"
+
+  # The counter is there and never moves, or was never made: quiet. A rule
+  # on too much has no twin for "not there".
+  - interval: 1m
+    input_series:
+      - *board
+      - *state
+      - *boot
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",outcome="failed"}'
+        values: '3x120'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: ExpectedSeriesOver
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: ExpectedSeriesStale
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: ExpectedSeriesAbsent
+        exp_alerts: []

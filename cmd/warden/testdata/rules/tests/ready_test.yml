@@ -1,0 +1,140 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# promtool test rules ready_test.yml (from this directory)
+#
+# ServiceNotReady, made from ../ready.registry.yaml: the gauge a service
+# makes of its own /ready. Case (a): west's dashboard answered /ready 503 for
+# eight hours with its container healthy and its target up. Case (b): east's
+# said "wotan down" for ten days. The row that only the warden can ask and
+# the row whose rule is held back have no rule here.
+rule_files:
+  - ../ready.yml
+evaluation_interval: 1m
+tests:
+  # Case (a): west's dashboard is up and says 0 from 10m on. Five minutes of
+  # it and two evaluations: quiet at 14m, firing at 20m. East's is ready.
+  - interval: 1m
+    input_series:
+      - &up_w {series: 'up{job="dashboard-backend",instance="[fd00::1]:20000",service="dashboard-backend"}', values: '1x60'}
+      - &up_e {series: 'up{job="dashboard-backend",instance="[fd00::2]:20000",service="dashboard-backend"}', values: '1x60'}
+      - &up_b {series: 'up{job="kanban-app",instance="host.docker.internal:20001"}', values: '1x60'}
+      - &ready_e {series: 'unheaded_service_ready{job="dashboard-backend",instance="[fd00::2]:20000",service="dashboard-backend"}', values: '1x60'}
+      - &ready_b {series: 'unheaded_service_ready{job="kanban-app",instance="host.docker.internal:20001",service="kanban"}', values: '1x60'}
+      - series: 'unheaded_service_ready{job="dashboard-backend",instance="[fd00::1]:20000",service="dashboard-backend"}'
+        values: '1x10 0x50'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: ServiceNotReady
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/ready/dashboard-backend, kind: ready, host: west, finding: not-ready, job: dashboard-backend, instance: "[fd00::1]:20000", service: dashboard-backend}
+            exp_annotations:
+              summary: "dashboard-backend on west has said for 5m that it is not ready: the dashboard answers and cannot do its work: pages are empty or old"
+              description: "west/ready/dashboard-backend: every sample of unheaded_service_ready{job=\"dashboard-backend\",service=\"dashboard-backend\",instance=\"[fd00::1]:20000\"} in 5m is 0: its own /ready does not answer 200"
+              runbook_url: "wiki/Expectations.md#ready"
+
+  # Case (b): east's dashboard has said 0 for as long as anyone looked.
+  - interval: 1m
+    input_series:
+      - *up_w
+      - *up_e
+      - *up_b
+      - &ready_w {series: 'unheaded_service_ready{job="dashboard-backend",instance="[fd00::1]:20000",service="dashboard-backend"}', values: '1x60'}
+      - *ready_b
+      - series: 'unheaded_service_ready{job="dashboard-backend",instance="[fd00::2]:20000",service="dashboard-backend"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ServiceNotReady
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: east/ready/dashboard-backend, kind: ready, host: east, finding: not-ready, job: dashboard-backend, instance: "[fd00::2]:20000", service: dashboard-backend}
+            exp_annotations:
+              summary: "dashboard-backend on east has said for 5m that it is not ready: east's dashboard answers and cannot do its work: pages are empty or old"
+              description: "east/ready/dashboard-backend: every sample of unheaded_service_ready{job=\"dashboard-backend\",service=\"dashboard-backend\",instance=\"[fd00::2]:20000\"} in 5m is 0: its own /ready does not answer 200"
+              runbook_url: "wiki/Expectations.md#ready"
+
+  # West's dashboard is scraped and its gauge is not there (an image older
+  # than the gauge, a mux with no /ready): up, and nothing says whether it
+  # can do its work. No data is not "ready".
+  - interval: 1m
+    input_series:
+      - *up_w
+      - *up_e
+      - *up_b
+      - *ready_e
+      - *ready_b
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: ServiceNotReady
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/ready/dashboard-backend, kind: ready, host: west, finding: no-gauge, job: dashboard-backend, instance: "[fd00::1]:20000", service: dashboard-backend}
+            exp_annotations:
+              summary: "dashboard-backend on west is up and reports no readiness: the dashboard answers and cannot do its work: pages are empty or old"
+              description: "west/ready/dashboard-backend: up{job=\"dashboard-backend\",instance=\"[fd00::1]:20000\"} was 1 for 5m and no sample of unheaded_service_ready{job=\"dashboard-backend\",service=\"dashboard-backend\",instance=\"[fd00::1]:20000\"} came: nothing says whether it can do its work"
+              runbook_url: "wiki/Expectations.md#ready"
+
+  # West's dashboard is down, or its target is gone: no gauge either. That
+  # is the scrape's finding (ExpectedScrapeDown), one alert a cause: quiet.
+  - interval: 1m
+    input_series:
+      - *up_e
+      - *up_b
+      - *ready_e
+      - *ready_b
+      - series: 'up{job="dashboard-backend",instance="[fd00::1]:20000",service="dashboard-backend"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ServiceNotReady
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - *up_e
+      - *up_b
+      - *ready_e
+      - *ready_b
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ServiceNotReady
+        exp_alerts: []
+
+  # The board's job comes by federation, with its own instance: its gauge
+  # is gone while its target is up.
+  - interval: 1m
+    input_series:
+      - *up_w
+      - *up_e
+      - *up_b
+      - *ready_w
+      - *ready_e
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ServiceNotReady
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/ready/board, kind: ready, host: west, finding: no-gauge, job: kanban-app, instance: "host.docker.internal:20001"}
+            exp_annotations:
+              summary: "kanban on west is up and reports no readiness: the board answers and cannot read its cards"
+              description: "west/ready/board: up{job=\"kanban-app\"} was 1 for 5m and no sample of unheaded_service_ready{job=\"kanban-app\",service=\"kanban\"} came: nothing says whether it can do its work"
+              runbook_url: "wiki/Expectations.md#ready"
+
+  # Everyone up and ready; a flap of three minutes is not five: quiet.
+  - interval: 1m
+    input_series:
+      - *up_w
+      - *up_e
+      - *up_b
+      - *ready_e
+      - *ready_b
+      - series: 'unheaded_service_ready{job="dashboard-backend",instance="[fd00::1]:20000",service="dashboard-backend"}'
+        values: '1x10 0x2 1x40'
+    alert_rule_test:
+      - eval_time: 13m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: ServiceNotReady
+        exp_alerts: []

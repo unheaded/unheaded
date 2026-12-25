@@ -1,0 +1,282 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# generated from config/monitoring/expectations.yaml; do not edit.
+# Regenerate: go run ./cmd/warden rules, then scripts/gen-prom-keep-list.py.
+# One alert a row that a rule can judge, with a twin for the series that is
+# not there (ADR-116). Every one is urgency "none"; which ones reach the
+# digest is observability/alerting/policy.yaml's promote list. What each
+# means: wiki/Expectations.md, "The alerts".
+groups:
+  - name: expectations-scrape
+    interval: 1m
+    rules:
+      - alert: ExpectedScrapeDown
+        expr: |
+          max_over_time(up{job="node_exporter",instance="[fd00::1]:9100"}[5m]) == 0
+        for: 2m
+        labels:
+          severity: warning
+          urgency: none
+          signal: "west/scrape/node_exporter"
+          kind: scrape
+          host: west
+          finding: down
+        annotations:
+          summary: "job node_exporter ([fd00::1]:9100) on west has answered no scrape for 5m: nothing about west's disk, memory and clock is known"
+          description: "west/scrape/node_exporter: every sample of up{job=\"node_exporter\",instance=\"[fd00::1]:9100\"} in 5m is 0"
+          runbook_url: "wiki/Expectations.md#scrape"
+      - alert: ExpectedScrapeDown
+        expr: |
+          absent_over_time(up{job="node_exporter",instance="[fd00::1]:9100"}[5m])
+        for: 2m
+        labels:
+          severity: warning
+          urgency: none
+          signal: "west/scrape/node_exporter"
+          kind: scrape
+          host: west
+          finding: absent
+        annotations:
+          summary: "job node_exporter ([fd00::1]:9100) on west is not among the targets: nothing about west's disk, memory and clock is known"
+          description: "west/scrape/node_exporter: no sample of up{job=\"node_exporter\",instance=\"[fd00::1]:9100\"} for 5m: the target is gone from the scrape configuration, or was never there"
+          runbook_url: "wiki/Expectations.md#scrape"
+
+  - name: expectations-log-source
+    interval: 5m
+    rules:
+      - alert: ExpectedLogSourceSilent
+        expr: |
+          (
+            (
+              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}[1d:10m])) >= 144
+              and on () (time() - max(max_over_time(syslog_relay_source_last_seen_timestamp_seconds{source="pihole/journal"}[14d])) > 86400)
+            )
+            or
+            (
+              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}[2d:10m])) >= 144
+              and on () (time() - max(max_over_time(syslog_relay_source_last_seen_timestamp_seconds{source="pihole/journal"}[14d])) > 172800)
+            )
+            or
+            (
+              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}[4d:10m])) >= 144
+              and on () (time() - max(max_over_time(syslog_relay_source_last_seen_timestamp_seconds{source="pihole/journal"}[14d])) > 345600)
+            )
+            or
+            (
+              time() - max(max_over_time(syslog_relay_source_last_seen_timestamp_seconds{source="pihole/journal"}[14d])) > 1209600
+            )
+          )
+          and on () (sum(increase(unheaded_log_lines_total{host="pihole"}[30m])) > 0)
+        for: 10m
+        labels:
+          severity: warning
+          urgency: none
+          signal: "pihole/log-source/journal"
+          kind: log-source
+          host: pihole
+          finding: silent
+        annotations:
+          summary: "the last line from journal on pihole is older than 24h of hours up, or than 14d: no line from journal on pihole reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+          description: "pihole/log-source/journal: the newest value of syslog_relay_source_last_seen_timestamp_seconds{source=\"pihole/journal\"} is too old: 24h in which west was up, or 14d by the wall clock"
+          runbook_url: "wiki/Expectations.md#log-source"
+      - alert: ExpectedLogSourceSilent
+        expr: |
+          (
+            absent_over_time(syslog_relay_source_last_seen_timestamp_seconds{source="pihole/journal"}[14d])
+          )
+          and on () (sum(increase(unheaded_log_lines_total{host="pihole"}[30m])) > 0)
+        for: 10m
+        labels:
+          severity: warning
+          urgency: none
+          signal: "pihole/log-source/journal"
+          kind: log-source
+          host: pihole
+          finding: absent
+        annotations:
+          summary: "the last line from journal on pihole has not been there for 14d: no line from journal on pihole reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+          description: "pihole/log-source/journal: no sample of syslog_relay_source_last_seen_timestamp_seconds{source=\"pihole/journal\"} for 14d: its age is not known"
+          runbook_url: "wiki/Expectations.md#log-source"
+      - alert: ExpectedLogSourceSilent
+        expr: |
+          (
+            (
+              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}[6h:10m])) >= 36
+              unless on () (
+                sum(changes(unheaded_log_lines_total{host="west",unit="app.service"}[6h])) > 0
+                or max_over_time(count(present_over_time(unheaded_log_lines_total{host="west",unit="app.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="app.service"}[10m] offset 10m))[6h:10m]) > 0
+              )
+            )
+            or
+            (
+              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}[12h:10m])) >= 36
+              unless on () (
+                sum(changes(unheaded_log_lines_total{host="west",unit="app.service"}[12h])) > 0
+                or max_over_time(count(present_over_time(unheaded_log_lines_total{host="west",unit="app.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="app.service"}[10m] offset 10m))[12h:10m]) > 0
+              )
+            )
+            or
+            (
+              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}[1d:10m])) >= 36
+              unless on () (
+                sum(changes(unheaded_log_lines_total{host="west",unit="app.service"}[1d])) > 0
+                or max_over_time(count(present_over_time(unheaded_log_lines_total{host="west",unit="app.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="app.service"}[10m] offset 10m))[1d:10m]) > 0
+              )
+            )
+            or
+            (
+              count(present_over_time(unheaded_log_lines_total{host="west",unit="app.service"}[14d])) > 0
+              unless on () (
+                sum(changes(unheaded_log_lines_total{host="west",unit="app.service"}[14d])) > 0
+                or max_over_time(count(present_over_time(unheaded_log_lines_total{host="west",unit="app.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="app.service"}[10m] offset 10m))[14d:10m]) > 0
+              )
+            )
+          )
+          and on () (sum(increase(unheaded_log_lines_total{host="west"}[30m])) > 0)
+        for: 10m
+        labels:
+          severity: warning
+          urgency: none
+          signal: "west/log-source/app"
+          kind: log-source
+          host: west
+          finding: silent
+        annotations:
+          summary: "no line from app on west for 6h of hours up, or for 14d: no line from app on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+          description: "west/log-source/app: unheaded_log_lines_total{host=\"west\",unit=\"app.service\"} neither moved nor got a new series while west was up for 6h, or in 14d by the wall clock"
+          runbook_url: "wiki/Expectations.md#log-source"
+      - alert: ExpectedLogSourceSilent
+        expr: |
+          (
+            absent_over_time(unheaded_log_lines_total{host="west",unit="app.service"}[14d])
+          )
+          and on () (sum(increase(unheaded_log_lines_total{host="west"}[30m])) > 0)
+        for: 10m
+        labels:
+          severity: warning
+          urgency: none
+          signal: "west/log-source/app"
+          kind: log-source
+          host: west
+          finding: absent
+        annotations:
+          summary: "no line from app on west in 14d at all: no line from app on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+          description: "west/log-source/app: no sample of unheaded_log_lines_total{host=\"west\",unit=\"app.service\"} for 14d: zero lines is not quiet"
+          runbook_url: "wiki/Expectations.md#log-source"
+      - alert: ExpectedLogSourceSilent
+        expr: |
+          (
+            (
+              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}[7d:10m])) >= 1008
+              unless on () (
+                sum(changes(unheaded_log_lines_total{host="west",unit="u-web"}[7d])) > 0
+                or max_over_time(count(present_over_time(unheaded_log_lines_total{host="west",unit="u-web"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="u-web"}[10m] offset 10m))[7d:10m]) > 0
+              )
+            )
+            or
+            (
+              count(present_over_time(unheaded_log_lines_total{host="west",unit="u-web"}[14d])) > 0
+              unless on () (
+                sum(changes(unheaded_log_lines_total{host="west",unit="u-web"}[14d])) > 0
+                or max_over_time(count(present_over_time(unheaded_log_lines_total{host="west",unit="u-web"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="u-web"}[10m] offset 10m))[14d:10m]) > 0
+              )
+            )
+          )
+          and on () (sum(increase(unheaded_log_lines_total{host="west"}[30m])) > 0)
+        for: 10m
+        labels:
+          severity: warning
+          urgency: none
+          signal: "west/log-source/compose-web"
+          kind: log-source
+          host: west
+          finding: silent
+        annotations:
+          summary: "no line from compose-web on west for 7d of hours up, or for 14d: no line from compose-web on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+          description: "west/log-source/compose-web: unheaded_log_lines_total{host=\"west\",unit=\"u-web\"} neither moved nor got a new series while west was up for 7d, or in 14d by the wall clock"
+          runbook_url: "wiki/Expectations.md#log-source"
+      - alert: ExpectedLogSourceSilent
+        expr: |
+          (
+            absent_over_time(unheaded_log_lines_total{host="west",unit="u-web"}[14d])
+          )
+          and on () (sum(increase(unheaded_log_lines_total{host="west"}[30m])) > 0)
+        for: 10m
+        labels:
+          severity: warning
+          urgency: none
+          signal: "west/log-source/compose-web"
+          kind: log-source
+          host: west
+          finding: absent
+        annotations:
+          summary: "no line from compose-web on west in 14d at all: no line from compose-web on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+          description: "west/log-source/compose-web: no sample of unheaded_log_lines_total{host=\"west\",unit=\"u-web\"} for 14d: zero lines is not quiet"
+          runbook_url: "wiki/Expectations.md#log-source"
+
+  - name: expectations-log-source-host
+    interval: 1m
+    rules:
+      - alert: ExpectedLogSourceSilent
+        expr: |
+          sum(increase(unheaded_log_lines_total{host="pihole"}[30m])) == 0
+          unless on () (time() - node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"} < 1800)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: none
+          signal: "pihole/log-source/any"
+          kind: log-source
+          host: pihole
+          finding: silent
+        annotations:
+          summary: "no log line of pihole for 30m: no line of the Pi-hole reaches west, from any source"
+          description: "pihole/log-source/any: unheaded_log_lines_total{host=\"pihole\"} did not move in 30m, and west booted longer ago than 30m"
+          runbook_url: "wiki/Expectations.md#log-source"
+      - alert: ExpectedLogSourceSilent
+        expr: |
+          absent_over_time(unheaded_log_lines_total{host="pihole"}[30m])
+          unless on () (time() - node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"} < 1800)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: none
+          signal: "pihole/log-source/any"
+          kind: log-source
+          host: pihole
+          finding: absent
+        annotations:
+          summary: "no log series of pihole at all for 30m: no line of the Pi-hole reaches west, from any source"
+          description: "pihole/log-source/any: no sample of unheaded_log_lines_total{host=\"pihole\"} for 30m, and west booted longer ago than 30m"
+          runbook_url: "wiki/Expectations.md#log-source"
+      - alert: ExpectedLogSourceSilent
+        expr: |
+          sum(increase(unheaded_log_lines_total{host="west"}[30m])) == 0
+          unless on () (time() - node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"} < 1800)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: none
+          signal: "west/log-source/any"
+          kind: log-source
+          host: west
+          finding: silent
+        annotations:
+          summary: "no log line of west for 30m: no line of west reaches the log store, from any source"
+          description: "west/log-source/any: unheaded_log_lines_total{host=\"west\"} did not move in 30m, and west booted longer ago than 30m"
+          runbook_url: "wiki/Expectations.md#log-source"
+      - alert: ExpectedLogSourceSilent
+        expr: |
+          absent_over_time(unheaded_log_lines_total{host="west"}[30m])
+          unless on () (time() - node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"} < 1800)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: none
+          signal: "west/log-source/any"
+          kind: log-source
+          host: west
+          finding: absent
+        annotations:
+          summary: "no log series of west at all for 30m: no line of west reaches the log store, from any source"
+          description: "west/log-source/any: no sample of unheaded_log_lines_total{host=\"west\"} for 30m, and west booted longer ago than 30m"
+          runbook_url: "wiki/Expectations.md#log-source"
