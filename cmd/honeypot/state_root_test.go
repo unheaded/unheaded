@@ -304,3 +304,156 @@ func TestWriteMetricsFailureIsLoggedNotFatal(t *testing.T) {
 		t.Fatalf(`a file named "-" was written: %v`, err)
 	}
 }
+
+// holdName puts a directory that holds a file at path: nothing can be made
+// under that name and nothing can clear it.
+func holdName(t *testing.T, path string) {
+	t.Helper()
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(path, "x"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func noTemporaryLeft(t *testing.T, dir string) {
+	t.Helper()
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range ents {
+		if strings.Contains(e.Name(), ".tmp") {
+			t.Fatalf("temporary file left behind: %s", e.Name())
+		}
+	}
+}
+
+// A key is written under a temporary name and takes its own name only when
+// it is whole: a process killed between making a key and writing it used to
+// leave an empty file under the key's name, and no later start worked. So a
+// start that cannot use the temporary name fails with nothing under the
+// key's name, and whatever a killed start left under the temporary name is
+// cleared, a planted link as itself.
+func TestKeysTakeTheirNameOnlyWhenWhole(t *testing.T) {
+	t.Run("the temporary name cannot be used", func(t *testing.T) {
+		dir := t.TempDir()
+		holdName(t, filepath.Join(dir, "password-hmac.key.tmp"))
+		if _, err := loadKeys(dir); err == nil || !strings.Contains(err.Error(), "password-hmac.key.tmp") {
+			t.Fatalf("err = %v, want a failure that names the temporary file", err)
+		}
+		if _, err := os.Lstat(filepath.Join(dir, "password-hmac.key")); !os.IsNotExist(err) {
+			t.Fatalf("a key was made under its own name without the temporary one: %v", err)
+		}
+	})
+	for _, left := range []string{"a cut-short file", "../neighbour", "password-hmac.key", "nowhere"} {
+		t.Run("left under the temporary name: "+left, func(t *testing.T) {
+			dir, outside := stateWithNeighbour(t)
+			tmp := filepath.Join(dir, "ssh-host-ed25519.seed.tmp")
+			if left == "a cut-short file" {
+				if err := os.WriteFile(tmp, []byte("cut"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.Symlink(left, tmp); err != nil {
+				t.Fatal(err)
+			}
+			k1, err := loadKeys(dir)
+			if err != nil {
+				t.Fatalf("what a killed start left stops the next one: %v", err)
+			}
+			neighbourUntouched(t, outside)
+			noTemporaryLeft(t, dir)
+			if _, err := os.Lstat(filepath.Join(dir, "nowhere")); !os.IsNotExist(err) {
+				t.Fatalf("a file was made through a dangling link: %v", err)
+			}
+			for _, name := range []string{"ssh-host-ed25519.seed", "password-hmac.key"} {
+				if b := regularFile(t, filepath.Join(dir, name)); len(b) != 32 {
+					t.Fatalf("%s is %d bytes", name, len(b))
+				}
+				st, _ := os.Stat(filepath.Join(dir, name))
+				if sys, ok := st.Sys().(*syscall.Stat_t); !ok || sys.Nlink != 1 || st.Mode().Perm() != 0o600 {
+					t.Fatalf("%s: mode %v, the temporary name still links to it or it is not 0600", name, st.Mode())
+				}
+			}
+			k2, err := loadKeys(dir)
+			if err != nil || !bytes.Equal(k1.mac, k2.mac) {
+				t.Fatalf("the key is not kept: %v", err)
+			}
+		})
+	}
+}
+
+// A key that is there but cut short (what a killed start of an older build
+// left) is refused with what to do about it.
+func TestKeysCutShortSayWhatToDo(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "ssh-host-ed25519.seed"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := loadKeys(dir)
+	if err == nil || !strings.Contains(err.Error(), "ssh-host-ed25519.seed: 0 bytes, want 32") || !strings.Contains(err.Error(), "remove it") {
+		t.Fatalf("refusal = %v, want the size and what to do", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "ssh-host-ed25519.seed")); len(b) != 0 {
+		t.Fatal("the refused key was written over")
+	}
+}
+
+// The canary takes its name only when whole, like a key, and a canary that
+// is there but not one says what to do.
+func TestCanaryTakesItsNameOnlyWhenWhole(t *testing.T) {
+	dir := t.TempDir()
+	holdName(t, filepath.Join(dir, "canary.key.tmp"))
+	if _, err := loadCanary(dir); err == nil || !strings.Contains(err.Error(), "canary.key.tmp") {
+		t.Fatalf("err = %v, want a failure that names the temporary file", err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "canary.key")); !os.IsNotExist(err) {
+		t.Fatalf("a canary was made under its own name without the temporary one: %v", err)
+	}
+	dir, outside := stateWithNeighbour(t)
+	if err := os.Symlink("../neighbour", filepath.Join(dir, "canary.key.tmp")); err != nil {
+		t.Fatal(err)
+	}
+	key, err := loadCanary(dir)
+	if err != nil {
+		t.Fatalf("what a killed start left stops the next one: %v", err)
+	}
+	neighbourUntouched(t, outside)
+	noTemporaryLeft(t, dir)
+	if k := regularFile(t, filepath.Join(dir, "canary.key")); strings.TrimSpace(string(k)) != key {
+		t.Fatal("canary.key does not hold the canary")
+	}
+	if again, err := loadCanary(dir); err != nil || again != key {
+		t.Fatalf("the canary is not kept: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "canary.key"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadCanary(dir); err == nil || !strings.Contains(err.Error(), "not a uhk_ key") || !strings.Contains(err.Error(), "remove it") {
+		t.Fatalf("refusal = %v, want what is wrong and what to do", err)
+	}
+}
+
+// A hash that cannot take its name leaves no temporary file behind.
+func TestCanaryHashFailureLeavesNoTemporary(t *testing.T) {
+	dir := t.TempDir()
+	holdName(t, filepath.Join(dir, "canary.sha256"))
+	if _, err := loadCanary(dir); err == nil {
+		t.Fatal("a hash was written over a directory")
+	}
+	noTemporaryLeft(t, dir)
+}
+
+// A metrics file that cannot take its name is a line in the log, and no
+// temporary file is left behind for the next write to trip on.
+func TestWriteMetricsRenameFailureLeavesNoTemporary(t *testing.T) {
+	ps, log := testPersona(t, threePersonas, "web")
+	run := t.TempDir()
+	holdName(t, filepath.Join(run, "metrics.prom"))
+	ps.writeMetrics(filepath.Join(run, "metrics.prom"))
+	if !strings.Contains(log.String(), "metrics file") {
+		t.Fatalf("no word in the log: %s", log.String())
+	}
+	noTemporaryLeft(t, run)
+}

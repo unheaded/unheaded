@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"strings"
 )
@@ -52,10 +53,7 @@ func loadCanary(dir string) (string, error) {
 
 func writeCanaryFiles(root *os.Root) (string, error) {
 	const name, hash, tmp = "canary.key", "canary.sha256", "canary.sha256.tmp"
-	key, err := makeCanary(root, name)
-	if errors.Is(err, os.ErrExist) {
-		key, err = readCanary(root, name)
-	}
+	key, err := canaryKey(root, name)
 	if err != nil {
 		return "", err
 	}
@@ -72,28 +70,33 @@ func writeCanaryFiles(root *os.Root) (string, error) {
 		return "", errors.Join(err, root.Remove(tmp))
 	}
 	if err := root.Rename(tmp, hash); err != nil {
-		return "", err
+		return "", errors.Join(err, root.Remove(tmp))
 	}
 	return key, nil
 }
 
-func makeCanary(root *os.Root, name string) (string, error) {
-	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return "", err
+// canaryKey reads the canary called name in root, or makes it.
+func canaryKey(root *os.Root, name string) (string, error) {
+	if _, err := root.Lstat(name); errors.Is(err, fs.ErrNotExist) {
+		key, err := makeCanary(root, name)
+		if !errors.Is(err, errOwnFileThere) {
+			return key, err
+		}
 	}
+	return readCanary(root, name)
+}
+
+// makeCanary makes a new canary under name, whole or not at all (makeOwnFile).
+func makeCanary(root *os.Root, name string) (string, error) {
 	var b [32]byte
 	if _, err := rand.Read(b[:]); err != nil {
-		return "", errors.Join(err, f.Close(), root.Remove(name))
+		return "", err
 	}
 	key := canaryPrefix + base64.RawURLEncoding.EncodeToString(b[:])
-	if _, err := io.WriteString(f, key+"\n"); err != nil {
-		return "", errors.Join(err, f.Close(), root.Remove(name))
+	if err := makeOwnFile(root, name, []byte(key+"\n")); err != nil {
+		return "", err
 	}
-	if err := f.Sync(); err != nil {
-		return "", errors.Join(err, f.Close(), root.Remove(name))
-	}
-	return key, f.Close()
+	return key, nil
 }
 
 func readCanary(root *os.Root, name string) (string, error) {
@@ -108,7 +111,7 @@ func readCanary(root *os.Root, name string) (string, error) {
 	}
 	key := strings.TrimSpace(string(b))
 	if !canaryShape(key) {
-		return "", fmt.Errorf("%s: not a uhk_ key", name)
+		return "", fmt.Errorf("%s: not a uhk_ key: remove it to have a new one made (canary.sha256 changes with it)", name)
 	}
 	return key, nil
 }

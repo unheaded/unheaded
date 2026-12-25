@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"syscall"
 
@@ -95,26 +96,50 @@ func openOwnFile(root *os.Root, name string) (*os.File, error) {
 	return f, nil
 }
 
+// errOwnFileThere is makeOwnFile finding the name taken.
+var errOwnFileThere = errors.New("already there")
+
+// makeOwnFile makes name in root holding data, 0600, whole or not at all. The
+// bytes go to a temporary name, are synced, and the file then takes its name
+// by a hard link, which never replaces what is there: a start killed halfway
+// leaves a temporary file the next one clears (a planted link as itself, and
+// O_EXCL makes the file anew), not an empty key that stops every later start;
+// and of two starts at once, the second reads the first one's key
+// (errOwnFileThere) instead of putting its own over it.
+func makeOwnFile(root *os.Root, name string, data []byte) error {
+	tmp := name + ".tmp"
+	_ = root.Remove(tmp)
+	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, werr := f.Write(data)
+	if err := errors.Join(werr, f.Sync(), f.Close()); err != nil {
+		return errors.Join(err, root.Remove(tmp))
+	}
+	err = root.Link(tmp, name)
+	if errors.Is(err, fs.ErrExist) {
+		err = errOwnFileThere
+	}
+	return errors.Join(err, root.Remove(tmp))
+}
+
 // keyFile reads the size-byte key called name in root, or makes it.
 func keyFile(root *os.Root, name string, size int) ([]byte, error) {
-	f, err := root.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
-	if err == nil {
+	if _, err := root.Lstat(name); errors.Is(err, fs.ErrNotExist) {
 		b := make([]byte, size)
 		if _, err := rand.Read(b); err != nil {
-			return nil, errors.Join(err, f.Close(), root.Remove(name))
+			return nil, err
 		}
-		if _, err := f.Write(b); err != nil {
-			return nil, errors.Join(err, f.Close(), root.Remove(name))
+		err := makeOwnFile(root, name, b)
+		if err == nil {
+			return b, nil
 		}
-		if err := f.Sync(); err != nil {
-			return nil, errors.Join(err, f.Close(), root.Remove(name))
+		if !errors.Is(err, errOwnFileThere) {
+			return nil, err
 		}
-		return b, f.Close()
 	}
-	if !errors.Is(err, os.ErrExist) {
-		return nil, err
-	}
-	f, err = openOwnFile(root, name)
+	f, err := openOwnFile(root, name)
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +149,9 @@ func keyFile(root *os.Root, name string, size int) ([]byte, error) {
 		return nil, err
 	}
 	if len(b) != size {
-		return nil, fmt.Errorf("%s: %d bytes, want %d", name, len(b), size)
+		// What a build that wrote keys under their own name left when it was
+		// killed between making the file and writing it.
+		return nil, fmt.Errorf("%s: %d bytes, want %d: remove it to have a new one made", name, len(b), size)
 	}
 	return b, nil
 }
