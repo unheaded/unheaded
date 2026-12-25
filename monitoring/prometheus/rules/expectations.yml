@@ -2177,36 +2177,41 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[2d:10m])) >= 288
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="auditd.service"}[2d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="auditd.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="auditd.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[2d:10m]) > 0
+              (
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[2d:10m])) >= 288
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="auditd.service"}[2d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="auditd.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="auditd.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[2d:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[4d:10m])) >= 288
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="auditd.service"}[4d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="auditd.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="auditd.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[4d:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[8d:10m])) >= 288
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="auditd.service"}[8d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="auditd.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="auditd.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[8d:10m]) > 0
+                  )
+                )
               )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[4d:10m])) >= 288
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="auditd.service"}[4d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="auditd.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="auditd.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[4d:10m]) > 0
-              )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[8d:10m])) >= 288
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="auditd.service"}[8d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="auditd.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="auditd.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[8d:10m]) > 0
-              )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="auditd.service"}[14d])) > 0)
             )
             or
             (
@@ -2255,14 +2260,17 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[7d:10m])) >= 1008
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="chrony.service"}[7d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="chrony.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="chrony.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[7d:10m]) > 0
+              (
+                max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[7d:10m])) >= 1008
+                unless on () (
+                  sum(changes(unheaded_log_lines_total{host="west",unit="chrony.service"}[7d])) > 0
+                  or max_over_time((
+                    count(present_over_time(unheaded_log_lines_total{host="west",unit="chrony.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="chrony.service"}[10m] offset 10m))
+                    and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                  )[7d:10m]) > 0
+                )
               )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="chrony.service"}[14d])) > 0)
             )
             or
             (
@@ -2311,36 +2319,41 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[6h:10m])) >= 36
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-akira"}[6h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-akira"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-akira"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[6h:10m]) > 0
+              (
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[6h:10m])) >= 36
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-akira"}[6h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-akira"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-akira"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[6h:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[12h:10m])) >= 36
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-akira"}[12h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-akira"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-akira"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[12h:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[1d:10m])) >= 36
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-akira"}[1d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-akira"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-akira"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[1d:10m]) > 0
+                  )
+                )
               )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[12h:10m])) >= 36
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-akira"}[12h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-akira"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-akira"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[12h:10m]) > 0
-              )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[1d:10m])) >= 36
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-akira"}[1d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-akira"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-akira"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[1d:10m]) > 0
-              )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-akira"}[14d])) > 0)
             )
             or
             (
@@ -2389,14 +2402,17 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[14d:10m])) >= 2016
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-auth"}[14d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-auth"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-auth"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[14d:10m]) > 0
+              (
+                max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[14d:10m])) >= 2016
+                unless on () (
+                  sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-auth"}[14d])) > 0
+                  or max_over_time((
+                    count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-auth"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-auth"}[10m] offset 10m))
+                    and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                  )[14d:10m]) > 0
+                )
               )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-auth"}[28d])) > 0)
             )
             or
             (
@@ -2445,36 +2461,41 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[6h:10m])) >= 36
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-dashboard"}[6h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-dashboard"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-dashboard"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[6h:10m]) > 0
+              (
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[6h:10m])) >= 36
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-dashboard"}[6h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-dashboard"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-dashboard"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[6h:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[12h:10m])) >= 36
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-dashboard"}[12h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-dashboard"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-dashboard"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[12h:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[1d:10m])) >= 36
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-dashboard"}[1d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-dashboard"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-dashboard"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[1d:10m]) > 0
+                  )
+                )
               )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[12h:10m])) >= 36
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-dashboard"}[12h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-dashboard"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-dashboard"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[12h:10m]) > 0
-              )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[1d:10m])) >= 36
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-dashboard"}[1d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-dashboard"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-dashboard"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[1d:10m]) > 0
-              )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-dashboard"}[14d])) > 0)
             )
             or
             (
@@ -2523,36 +2544,41 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[6h:10m])) >= 36
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-kanban"}[6h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-kanban"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-kanban"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[6h:10m]) > 0
+              (
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[6h:10m])) >= 36
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-kanban"}[6h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-kanban"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-kanban"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[6h:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[12h:10m])) >= 36
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-kanban"}[12h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-kanban"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-kanban"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[12h:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[1d:10m])) >= 36
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-kanban"}[1d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-kanban"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-kanban"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[1d:10m]) > 0
+                  )
+                )
               )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[12h:10m])) >= 36
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-kanban"}[12h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-kanban"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-kanban"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[12h:10m]) > 0
-              )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[1d:10m])) >= 36
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-kanban"}[1d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-kanban"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-kanban"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[1d:10m]) > 0
-              )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-kanban"}[14d])) > 0)
             )
             or
             (
@@ -2601,14 +2627,17 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[7d:10m])) >= 1008
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-logstore-writer"}[7d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-logstore-writer"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-logstore-writer"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[7d:10m]) > 0
+              (
+                max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[7d:10m])) >= 1008
+                unless on () (
+                  sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-logstore-writer"}[7d])) > 0
+                  or max_over_time((
+                    count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-logstore-writer"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-logstore-writer"}[10m] offset 10m))
+                    and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                  )[7d:10m]) > 0
+                )
               )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-logstore-writer"}[14d])) > 0)
             )
             or
             (
@@ -2657,36 +2686,41 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[6h:10m])) >= 36
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-timeguru"}[6h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-timeguru"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-timeguru"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[6h:10m]) > 0
+              (
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[6h:10m])) >= 36
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-timeguru"}[6h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-timeguru"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-timeguru"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[6h:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[12h:10m])) >= 36
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-timeguru"}[12h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-timeguru"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-timeguru"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[12h:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[1d:10m])) >= 36
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-timeguru"}[1d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-timeguru"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-timeguru"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[1d:10m]) > 0
+                  )
+                )
               )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[12h:10m])) >= 36
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-timeguru"}[12h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-timeguru"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-timeguru"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[12h:10m]) > 0
-              )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[1d:10m])) >= 36
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-timeguru"}[1d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-timeguru"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-timeguru"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[1d:10m]) > 0
-              )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-timeguru"}[14d])) > 0)
             )
             or
             (
@@ -2735,36 +2769,41 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[6h:10m])) >= 36
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-wotan"}[6h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-wotan"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-wotan"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[6h:10m]) > 0
+              (
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[6h:10m])) >= 36
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-wotan"}[6h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-wotan"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-wotan"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[6h:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[12h:10m])) >= 36
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-wotan"}[12h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-wotan"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-wotan"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[12h:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[1d:10m])) >= 36
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-wotan"}[1d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-wotan"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-wotan"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[1d:10m]) > 0
+                  )
+                )
               )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[12h:10m])) >= 36
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-wotan"}[12h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-wotan"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-wotan"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[12h:10m]) > 0
-              )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[1d:10m])) >= 36
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-wotan"}[1d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-wotan"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-wotan"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[1d:10m]) > 0
-              )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-wotan"}[14d])) > 0)
             )
             or
             (
@@ -2813,36 +2852,41 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[3d:10m])) >= 432
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="containerd.service"}[3d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="containerd.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="containerd.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[3d:10m]) > 0
+              (
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[3d:10m])) >= 432
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="containerd.service"}[3d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="containerd.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="containerd.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[3d:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[6d:10m])) >= 432
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="containerd.service"}[6d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="containerd.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="containerd.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[6d:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[12d:10m])) >= 432
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="containerd.service"}[12d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="containerd.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="containerd.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[12d:10m]) > 0
+                  )
+                )
               )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[6d:10m])) >= 432
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="containerd.service"}[6d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="containerd.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="containerd.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[6d:10m]) > 0
-              )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[12d:10m])) >= 432
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="containerd.service"}[12d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="containerd.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="containerd.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[12d:10m]) > 0
-              )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="containerd.service"}[14d])) > 0)
             )
             or
             (
@@ -2891,36 +2935,41 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[2d:10m])) >= 288
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="docker.service"}[2d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="docker.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="docker.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[2d:10m]) > 0
+              (
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[2d:10m])) >= 288
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="docker.service"}[2d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="docker.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="docker.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[2d:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[4d:10m])) >= 288
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="docker.service"}[4d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="docker.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="docker.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[4d:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[8d:10m])) >= 288
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="docker.service"}[8d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="docker.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="docker.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[8d:10m]) > 0
+                  )
+                )
               )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[4d:10m])) >= 288
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="docker.service"}[4d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="docker.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="docker.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[4d:10m]) > 0
-              )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[8d:10m])) >= 288
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="docker.service"}[8d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="docker.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="docker.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[8d:10m]) > 0
-              )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="docker.service"}[14d])) > 0)
             )
             or
             (
@@ -2969,14 +3018,17 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[14d:10m])) >= 2016
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="fail2ban.service"}[14d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="fail2ban.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="fail2ban.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[14d:10m]) > 0
+              (
+                max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[14d:10m])) >= 2016
+                unless on () (
+                  sum(changes(unheaded_log_lines_total{host="west",unit="fail2ban.service"}[14d])) > 0
+                  or max_over_time((
+                    count(present_over_time(unheaded_log_lines_total{host="west",unit="fail2ban.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="fail2ban.service"}[10m] offset 10m))
+                    and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                  )[14d:10m]) > 0
+                )
               )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="fail2ban.service"}[28d])) > 0)
             )
             or
             (
@@ -3025,14 +3077,17 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[14d:10m])) >= 2016
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="frr.service"}[14d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="frr.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="frr.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[14d:10m]) > 0
+              (
+                max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[14d:10m])) >= 2016
+                unless on () (
+                  sum(changes(unheaded_log_lines_total{host="west",unit="frr.service"}[14d])) > 0
+                  or max_over_time((
+                    count(present_over_time(unheaded_log_lines_total{host="west",unit="frr.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="frr.service"}[10m] offset 10m))
+                    and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                  )[14d:10m]) > 0
+                )
               )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="frr.service"}[28d])) > 0)
             )
             or
             (
@@ -3081,14 +3136,17 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[14d:10m])) >= 2016
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="haproxy.service"}[14d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="haproxy.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="haproxy.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[14d:10m]) > 0
+              (
+                max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[14d:10m])) >= 2016
+                unless on () (
+                  sum(changes(unheaded_log_lines_total{host="west",unit="haproxy.service"}[14d])) > 0
+                  or max_over_time((
+                    count(present_over_time(unheaded_log_lines_total{host="west",unit="haproxy.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="haproxy.service"}[10m] offset 10m))
+                    and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                  )[14d:10m]) > 0
+                )
               )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="haproxy.service"}[28d])) > 0)
             )
             or
             (
@@ -3137,14 +3195,17 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[14d:10m])) >= 2016
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="huginn.service"}[14d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="huginn.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="huginn.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[14d:10m]) > 0
+              (
+                max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[14d:10m])) >= 2016
+                unless on () (
+                  sum(changes(unheaded_log_lines_total{host="west",unit="huginn.service"}[14d])) > 0
+                  or max_over_time((
+                    count(present_over_time(unheaded_log_lines_total{host="west",unit="huginn.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="huginn.service"}[10m] offset 10m))
+                    and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                  )[14d:10m]) > 0
+                )
               )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="huginn.service"}[28d])) > 0)
             )
             or
             (
@@ -3193,36 +3254,41 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[3d:10m])) >= 432
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="kernel"}[3d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="kernel"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="kernel"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[3d:10m]) > 0
+              (
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[3d:10m])) >= 432
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="kernel"}[3d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="kernel"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="kernel"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[3d:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[6d:10m])) >= 432
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="kernel"}[6d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="kernel"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="kernel"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[6d:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[12d:10m])) >= 432
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="kernel"}[12d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="kernel"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="kernel"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[12d:10m]) > 0
+                  )
+                )
               )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[6d:10m])) >= 432
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="kernel"}[6d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="kernel"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="kernel"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[6d:10m]) > 0
-              )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[12d:10m])) >= 432
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="kernel"}[12d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="kernel"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="kernel"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[12d:10m]) > 0
-              )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="kernel"}[14d])) > 0)
             )
             or
             (
@@ -3271,14 +3337,17 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[7d:10m])) >= 1008
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="lldpd.service"}[7d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="lldpd.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="lldpd.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[7d:10m]) > 0
+              (
+                max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[7d:10m])) >= 1008
+                unless on () (
+                  sum(changes(unheaded_log_lines_total{host="west",unit="lldpd.service"}[7d])) > 0
+                  or max_over_time((
+                    count(present_over_time(unheaded_log_lines_total{host="west",unit="lldpd.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="lldpd.service"}[10m] offset 10m))
+                    and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                  )[7d:10m]) > 0
+                )
               )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="lldpd.service"}[14d])) > 0)
             )
             or
             (
@@ -3327,14 +3396,17 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[14d:10m])) >= 2016
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="nginx.service"}[14d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="nginx.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="nginx.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[14d:10m]) > 0
+              (
+                max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[14d:10m])) >= 2016
+                unless on () (
+                  sum(changes(unheaded_log_lines_total{host="west",unit="nginx.service"}[14d])) > 0
+                  or max_over_time((
+                    count(present_over_time(unheaded_log_lines_total{host="west",unit="nginx.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="nginx.service"}[10m] offset 10m))
+                    and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                  )[14d:10m]) > 0
+                )
               )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="nginx.service"}[28d])) > 0)
             )
             or
             (
@@ -3383,14 +3455,17 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[7d:10m])) >= 1008
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="snap.lxd.daemon.service"}[7d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="snap.lxd.daemon.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="snap.lxd.daemon.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[7d:10m]) > 0
+              (
+                max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[7d:10m])) >= 1008
+                unless on () (
+                  sum(changes(unheaded_log_lines_total{host="west",unit="snap.lxd.daemon.service"}[7d])) > 0
+                  or max_over_time((
+                    count(present_over_time(unheaded_log_lines_total{host="west",unit="snap.lxd.daemon.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="snap.lxd.daemon.service"}[10m] offset 10m))
+                    and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                  )[7d:10m]) > 0
+                )
               )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="snap.lxd.daemon.service"}[14d])) > 0)
             )
             or
             (
@@ -3439,14 +3514,17 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[7d:10m])) >= 1008
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="ssh.service"}[7d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="ssh.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="ssh.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[7d:10m]) > 0
+              (
+                max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[7d:10m])) >= 1008
+                unless on () (
+                  sum(changes(unheaded_log_lines_total{host="west",unit="ssh.service"}[7d])) > 0
+                  or max_over_time((
+                    count(present_over_time(unheaded_log_lines_total{host="west",unit="ssh.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="ssh.service"}[10m] offset 10m))
+                    and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                  )[7d:10m]) > 0
+                )
               )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="ssh.service"}[14d])) > 0)
             )
             or
             (
@@ -3495,36 +3573,41 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[26h:10m])) >= 156
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-baseline.service"}[26h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-baseline.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-baseline.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[26h:10m]) > 0
+              (
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[26h:10m])) >= 156
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-baseline.service"}[26h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-baseline.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-baseline.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[26h:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[52h:10m])) >= 156
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-baseline.service"}[52h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-baseline.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-baseline.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[52h:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[104h:10m])) >= 156
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-baseline.service"}[104h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-baseline.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-baseline.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[104h:10m]) > 0
+                  )
+                )
               )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[52h:10m])) >= 156
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-baseline.service"}[52h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-baseline.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-baseline.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[52h:10m]) > 0
-              )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[104h:10m])) >= 156
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-baseline.service"}[104h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-baseline.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-baseline.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[104h:10m]) > 0
-              )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-baseline.service"}[14d])) > 0)
             )
             or
             (
@@ -3573,14 +3656,17 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[14d:10m])) >= 2016
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-chaos-controller.service"}[14d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-chaos-controller.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-chaos-controller.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[14d:10m]) > 0
+              (
+                max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[14d:10m])) >= 2016
+                unless on () (
+                  sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-chaos-controller.service"}[14d])) > 0
+                  or max_over_time((
+                    count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-chaos-controller.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-chaos-controller.service"}[10m] offset 10m))
+                    and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                  )[14d:10m]) > 0
+                )
               )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-chaos-controller.service"}[28d])) > 0)
             )
             or
             (
@@ -3629,36 +3715,41 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[26h:10m])) >= 156
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-clickhouse-backup.service"}[26h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-clickhouse-backup.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-clickhouse-backup.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[26h:10m]) > 0
+              (
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[26h:10m])) >= 156
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-clickhouse-backup.service"}[26h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-clickhouse-backup.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-clickhouse-backup.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[26h:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[52h:10m])) >= 156
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-clickhouse-backup.service"}[52h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-clickhouse-backup.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-clickhouse-backup.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[52h:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[104h:10m])) >= 156
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-clickhouse-backup.service"}[104h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-clickhouse-backup.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-clickhouse-backup.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[104h:10m]) > 0
+                  )
+                )
               )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[52h:10m])) >= 156
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-clickhouse-backup.service"}[52h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-clickhouse-backup.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-clickhouse-backup.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[52h:10m]) > 0
-              )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[104h:10m])) >= 156
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-clickhouse-backup.service"}[104h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-clickhouse-backup.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-clickhouse-backup.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[104h:10m]) > 0
-              )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-clickhouse-backup.service"}[14d])) > 0)
             )
             or
             (
@@ -3707,36 +3798,41 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[26h:10m])) >= 156
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-crypto-reconcile.service"}[26h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-crypto-reconcile.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-crypto-reconcile.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[26h:10m]) > 0
+              (
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[26h:10m])) >= 156
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-crypto-reconcile.service"}[26h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-crypto-reconcile.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-crypto-reconcile.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[26h:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[52h:10m])) >= 156
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-crypto-reconcile.service"}[52h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-crypto-reconcile.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-crypto-reconcile.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[52h:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[104h:10m])) >= 156
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-crypto-reconcile.service"}[104h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-crypto-reconcile.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-crypto-reconcile.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[104h:10m]) > 0
+                  )
+                )
               )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[52h:10m])) >= 156
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-crypto-reconcile.service"}[52h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-crypto-reconcile.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-crypto-reconcile.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[52h:10m]) > 0
-              )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[104h:10m])) >= 156
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-crypto-reconcile.service"}[104h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-crypto-reconcile.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-crypto-reconcile.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[104h:10m]) > 0
-              )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-crypto-reconcile.service"}[14d])) > 0)
             )
             or
             (
@@ -3785,36 +3881,41 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[12h:10m])) >= 72
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-health-sweep.service"}[12h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-health-sweep.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-health-sweep.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[12h:10m]) > 0
+              (
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[12h:10m])) >= 72
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-health-sweep.service"}[12h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-health-sweep.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-health-sweep.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[12h:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[1d:10m])) >= 72
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-health-sweep.service"}[1d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-health-sweep.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-health-sweep.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[1d:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[2d:10m])) >= 72
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-health-sweep.service"}[2d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-health-sweep.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-health-sweep.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[2d:10m]) > 0
+                  )
+                )
               )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[1d:10m])) >= 72
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-health-sweep.service"}[1d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-health-sweep.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-health-sweep.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[1d:10m]) > 0
-              )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[2d:10m])) >= 72
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-health-sweep.service"}[2d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-health-sweep.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-health-sweep.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[2d:10m]) > 0
-              )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-health-sweep.service"}[14d])) > 0)
             )
             or
             (
@@ -3863,36 +3964,41 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[26h:10m])) >= 156
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-ioc-audit.service"}[26h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-ioc-audit.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-ioc-audit.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[26h:10m]) > 0
+              (
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[26h:10m])) >= 156
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-ioc-audit.service"}[26h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-ioc-audit.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-ioc-audit.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[26h:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[52h:10m])) >= 156
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-ioc-audit.service"}[52h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-ioc-audit.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-ioc-audit.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[52h:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[104h:10m])) >= 156
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-ioc-audit.service"}[104h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-ioc-audit.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-ioc-audit.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[104h:10m]) > 0
+                  )
+                )
               )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[52h:10m])) >= 156
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-ioc-audit.service"}[52h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-ioc-audit.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-ioc-audit.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[52h:10m]) > 0
-              )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[104h:10m])) >= 156
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-ioc-audit.service"}[104h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-ioc-audit.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-ioc-audit.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[104h:10m]) > 0
-              )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-ioc-audit.service"}[14d])) > 0)
             )
             or
             (
@@ -3941,36 +4047,41 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[6h:10m])) >= 36
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-kev-poller.service"}[6h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-kev-poller.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-kev-poller.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[6h:10m]) > 0
+              (
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[6h:10m])) >= 36
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-kev-poller.service"}[6h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-kev-poller.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-kev-poller.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[6h:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[12h:10m])) >= 36
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-kev-poller.service"}[12h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-kev-poller.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-kev-poller.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[12h:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[1d:10m])) >= 36
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-kev-poller.service"}[1d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-kev-poller.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-kev-poller.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[1d:10m]) > 0
+                  )
+                )
               )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[12h:10m])) >= 36
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-kev-poller.service"}[12h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-kev-poller.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-kev-poller.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[12h:10m]) > 0
-              )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[1d:10m])) >= 36
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-kev-poller.service"}[1d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-kev-poller.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-kev-poller.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[1d:10m]) > 0
-              )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-kev-poller.service"}[14d])) > 0)
             )
             or
             (
@@ -4019,36 +4130,41 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[2d:10m])) >= 288
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-osv-poller.service"}[2d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-osv-poller.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-osv-poller.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[2d:10m]) > 0
+              (
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[2d:10m])) >= 288
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-osv-poller.service"}[2d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-osv-poller.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-osv-poller.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[2d:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[4d:10m])) >= 288
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-osv-poller.service"}[4d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-osv-poller.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-osv-poller.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[4d:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[8d:10m])) >= 288
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-osv-poller.service"}[8d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-osv-poller.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-osv-poller.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[8d:10m]) > 0
+                  )
+                )
               )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[4d:10m])) >= 288
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-osv-poller.service"}[4d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-osv-poller.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-osv-poller.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[4d:10m]) > 0
-              )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[8d:10m])) >= 288
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-osv-poller.service"}[8d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-osv-poller.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-osv-poller.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[8d:10m]) > 0
-              )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-osv-poller.service"}[14d])) > 0)
             )
             or
             (
@@ -4097,14 +4213,17 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[8d:10m])) >= 1152
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-store-drill.service"}[8d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-store-drill.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-store-drill.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[8d:10m]) > 0
+              (
+                max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[8d:10m])) >= 1152
+                unless on () (
+                  sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-store-drill.service"}[8d])) > 0
+                  or max_over_time((
+                    count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-store-drill.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-store-drill.service"}[10m] offset 10m))
+                    and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                  )[8d:10m]) > 0
+                )
               )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-store-drill.service"}[16d])) > 0)
             )
             or
             (
@@ -4153,14 +4272,17 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[14d:10m])) >= 2016
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-trace-collector.service"}[14d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-trace-collector.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-trace-collector.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[14d:10m]) > 0
+              (
+                max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[14d:10m])) >= 2016
+                unless on () (
+                  sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-trace-collector.service"}[14d])) > 0
+                  or max_over_time((
+                    count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-trace-collector.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-trace-collector.service"}[10m] offset 10m))
+                    and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                  )[14d:10m]) > 0
+                )
               )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-trace-collector.service"}[28d])) > 0)
             )
             or
             (
@@ -4209,36 +4331,41 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[2d:10m])) >= 288
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-tyrin-enrich.service"}[2d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-tyrin-enrich.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-tyrin-enrich.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[2d:10m]) > 0
+              (
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[2d:10m])) >= 288
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-tyrin-enrich.service"}[2d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-tyrin-enrich.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-tyrin-enrich.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[2d:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[4d:10m])) >= 288
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-tyrin-enrich.service"}[4d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-tyrin-enrich.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-tyrin-enrich.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[4d:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[8d:10m])) >= 288
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-tyrin-enrich.service"}[8d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-tyrin-enrich.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-tyrin-enrich.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[8d:10m]) > 0
+                  )
+                )
               )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[4d:10m])) >= 288
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-tyrin-enrich.service"}[4d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-tyrin-enrich.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-tyrin-enrich.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[4d:10m]) > 0
-              )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[8d:10m])) >= 288
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-tyrin-enrich.service"}[8d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-tyrin-enrich.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-tyrin-enrich.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[8d:10m]) > 0
-              )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-tyrin-enrich.service"}[14d])) > 0)
             )
             or
             (
@@ -4287,36 +4414,41 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[26h:10m])) >= 156
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-victoria-backup.service"}[26h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-victoria-backup.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-victoria-backup.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[26h:10m]) > 0
+              (
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[26h:10m])) >= 156
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-victoria-backup.service"}[26h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-victoria-backup.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-victoria-backup.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[26h:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[52h:10m])) >= 156
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-victoria-backup.service"}[52h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-victoria-backup.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-victoria-backup.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[52h:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[104h:10m])) >= 156
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-victoria-backup.service"}[104h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-victoria-backup.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-victoria-backup.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[104h:10m]) > 0
+                  )
+                )
               )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[52h:10m])) >= 156
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-victoria-backup.service"}[52h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-victoria-backup.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-victoria-backup.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[52h:10m]) > 0
-              )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[104h:10m])) >= 156
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-victoria-backup.service"}[104h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-victoria-backup.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-victoria-backup.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[104h:10m]) > 0
-              )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-victoria-backup.service"}[14d])) > 0)
             )
             or
             (
@@ -4365,36 +4497,41 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[26h:10m])) >= 156
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-well-backup.service"}[26h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-backup.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-backup.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[26h:10m]) > 0
+              (
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[26h:10m])) >= 156
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-well-backup.service"}[26h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-backup.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-backup.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[26h:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[52h:10m])) >= 156
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-well-backup.service"}[52h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-backup.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-backup.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[52h:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[104h:10m])) >= 156
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-well-backup.service"}[104h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-backup.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-backup.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[104h:10m]) > 0
+                  )
+                )
               )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[52h:10m])) >= 156
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-well-backup.service"}[52h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-backup.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-backup.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[52h:10m]) > 0
-              )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[104h:10m])) >= 156
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-well-backup.service"}[104h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-backup.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-backup.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[104h:10m]) > 0
-              )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-backup.service"}[14d])) > 0)
             )
             or
             (
@@ -4443,14 +4580,17 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[8d:10m])) >= 1152
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-well-drill.service"}[8d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-drill.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-drill.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[8d:10m]) > 0
+              (
+                max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[8d:10m])) >= 1152
+                unless on () (
+                  sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-well-drill.service"}[8d])) > 0
+                  or max_over_time((
+                    count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-drill.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-drill.service"}[10m] offset 10m))
+                    and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                  )[8d:10m]) > 0
+                )
               )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-drill.service"}[16d])) > 0)
             )
             or
             (
@@ -4499,36 +4639,41 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[2d:10m])) >= 288
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-well-offsite.service"}[2d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-offsite.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-offsite.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[2d:10m]) > 0
+              (
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[2d:10m])) >= 288
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-well-offsite.service"}[2d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-offsite.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-offsite.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[2d:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[4d:10m])) >= 288
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-well-offsite.service"}[4d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-offsite.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-offsite.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[4d:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[8d:10m])) >= 288
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-well-offsite.service"}[8d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-offsite.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-offsite.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[8d:10m]) > 0
+                  )
+                )
               )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[4d:10m])) >= 288
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-well-offsite.service"}[4d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-offsite.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-offsite.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[4d:10m]) > 0
-              )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[8d:10m])) >= 288
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-well-offsite.service"}[8d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-offsite.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-offsite.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[8d:10m]) > 0
-              )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-offsite.service"}[14d])) > 0)
             )
             or
             (
@@ -4577,14 +4722,17 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[14d:10m])) >= 2016
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-well-retention.service"}[14d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-retention.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-retention.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[14d:10m]) > 0
+              (
+                max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[14d:10m])) >= 2016
+                unless on () (
+                  sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-well-retention.service"}[14d])) > 0
+                  or max_over_time((
+                    count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-retention.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-retention.service"}[10m] offset 10m))
+                    and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                  )[14d:10m]) > 0
+                )
               )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-well-retention.service"}[28d])) > 0)
             )
             or
             (
@@ -4633,36 +4781,41 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[26h:10m])) >= 156
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-zhen-backup.service"}[26h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-zhen-backup.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-zhen-backup.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[26h:10m]) > 0
+              (
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[26h:10m])) >= 156
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-zhen-backup.service"}[26h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-zhen-backup.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-zhen-backup.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[26h:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[52h:10m])) >= 156
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-zhen-backup.service"}[52h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-zhen-backup.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-zhen-backup.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[52h:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[104h:10m])) >= 156
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-zhen-backup.service"}[104h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-zhen-backup.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-zhen-backup.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[104h:10m]) > 0
+                  )
+                )
               )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[52h:10m])) >= 156
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-zhen-backup.service"}[52h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-zhen-backup.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-zhen-backup.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[52h:10m]) > 0
-              )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[104h:10m])) >= 156
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-zhen-backup.service"}[104h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-zhen-backup.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-zhen-backup.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[104h:10m]) > 0
-              )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-zhen-backup.service"}[14d])) > 0)
             )
             or
             (
@@ -4711,14 +4864,17 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[14d:10m])) >= 2016
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="zhen-agentd.service"}[14d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="zhen-agentd.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="zhen-agentd.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[14d:10m]) > 0
+              (
+                max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[14d:10m])) >= 2016
+                unless on () (
+                  sum(changes(unheaded_log_lines_total{host="west",unit="zhen-agentd.service"}[14d])) > 0
+                  or max_over_time((
+                    count(present_over_time(unheaded_log_lines_total{host="west",unit="zhen-agentd.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="zhen-agentd.service"}[10m] offset 10m))
+                    and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                  )[14d:10m]) > 0
+                )
               )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="zhen-agentd.service"}[28d])) > 0)
             )
             or
             (

@@ -506,6 +506,11 @@ func TestHostUpSaysOnlyWhatARuleKnows(t *testing.T) {
 	if !strings.Contains(r.Expr, `count(present_over_time(unheaded_log_lines_total{host="west",unit="app.service"}[10m] offset 14d)) > 0`) {
 		t.Errorf("app: the hard end does not ask for a count that is 14 days old:\n%s", r.Expr)
 	}
+	// Silent is said of a source that was seen inside the hard end; one that
+	// never was is the twin's alone.
+	if !strings.Contains(r.Expr, `and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="app.service"}[14d])) > 0)`) {
+		t.Errorf("app: silent does not ask whether the source was ever seen:\n%s", r.Expr)
+	}
 	// While the host ships nothing at all, that is the any row's finding.
 	if !strings.Contains(r.Expr, `sum(increase(unheaded_log_lines_total{host="west"}[30m])) > 0`) {
 		t.Errorf("app: no guard on the host still shipping:\n%s", r.Expr)

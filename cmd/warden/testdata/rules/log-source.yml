@@ -102,36 +102,41 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}[6h:10m])) >= 36
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="app.service"}[6h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="app.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="app.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[6h:10m]) > 0
+              (
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}[6h:10m])) >= 36
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="app.service"}[6h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="app.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="app.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[6h:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}[12h:10m])) >= 36
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="app.service"}[12h])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="app.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="app.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[12h:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}[1d:10m])) >= 36
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="app.service"}[1d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="app.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="app.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[1d:10m]) > 0
+                  )
+                )
               )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}[12h:10m])) >= 36
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="app.service"}[12h])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="app.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="app.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[12h:10m]) > 0
-              )
-            )
-            or
-            (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}[1d:10m])) >= 36
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="app.service"}[1d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="app.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="app.service"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[1d:10m]) > 0
-              )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="app.service"}[14d])) > 0)
             )
             or
             (
@@ -180,14 +185,17 @@ groups:
         expr: |
           (
             (
-              max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}[7d:10m])) >= 1008
-              unless on () (
-                sum(changes(unheaded_log_lines_total{host="west",unit="u-web"}[7d])) > 0
-                or max_over_time((
-                  count(present_over_time(unheaded_log_lines_total{host="west",unit="u-web"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="u-web"}[10m] offset 10m))
-                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
-                )[7d:10m]) > 0
+              (
+                max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}[7d:10m])) >= 1008
+                unless on () (
+                  sum(changes(unheaded_log_lines_total{host="west",unit="u-web"}[7d])) > 0
+                  or max_over_time((
+                    count(present_over_time(unheaded_log_lines_total{host="west",unit="u-web"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="u-web"}[10m] offset 10m))
+                    and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                  )[7d:10m]) > 0
+                )
               )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="u-web"}[14d])) > 0)
             )
             or
             (

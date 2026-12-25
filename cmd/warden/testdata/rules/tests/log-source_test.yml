@@ -240,12 +240,18 @@ tests:
         exp_alerts: []
       - eval_time: 20m
         alertname: ExpectedLogSourceSilent
-        exp_alerts:
+        exp_alerts: &app_absent
           - exp_labels: {severity: warning, urgency: none, signal: west/log-source/app, kind: log-source, host: west, finding: absent, unit: app.service}
             exp_annotations:
               summary: "no line from app on west in 14d at all: no line from app on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
               description: "west/log-source/app: no sample of unheaded_log_lines_total{host=\"west\",unit=\"app.service\"} for 14d: zero lines is not quiet"
               runbook_url: "wiki/Expectations.md#log-source"
+      # Seven hours on west has been up for the application's six, and
+      # nothing came: but "silent" is said of a source that was seen, and
+      # this one never was. One cause, one alert.
+      - eval_time: 7h
+        alertname: ExpectedLogSourceSilent
+        exp_alerts: *app_absent
 
   # Case (e): the Pi-hole's journal reached the relay last at t=0; its DNS
   # log still comes, so the Pi-hole ships. 24 hours of west up: quiet at 23h,

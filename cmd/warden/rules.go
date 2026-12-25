@@ -587,11 +587,17 @@ func (b *builder) logSource(r expectations.Row) {
 			indent(fmt.Sprintf("and on () (%s)", seen)),
 			fmt.Sprintf(")[%s:%s]) > 0", window(span), window(step)))
 	}
-	var parts []string
+	var parts, spans []string
 	if boot := b.bootSeries(r); boot != "" {
 		for _, span := range b.spans(r) {
-			parts = append(parts, lines(upFor(boot, span, w), "unless on () (", indent(came(span)), ")"))
+			spans = append(spans, lines(upFor(boot, span, w), "unless on () (", indent(came(span)), ")"))
 		}
+	}
+	if len(spans) > 0 {
+		// Silent is said of a source that was seen inside the hard end. One
+		// that never was is the twin's finding alone: one alert a cause.
+		parts = append(parts, lines("(", indent(anyOf(spans)), ")",
+			fmt.Sprintf("and on () (count(present_over_time(%s[%s])) > 0)", l, window(end))))
 	}
 	// The hard end: the count was there that long ago and nothing came since.
 	// A count that is younger than that says nothing of the time before it.
