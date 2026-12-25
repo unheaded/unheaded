@@ -54,9 +54,9 @@ func printCounts(w io.Writer, f *expectations.File, only string, now time.Time) 
 	sort.Strings(hosts)
 	t := tabwriter.NewWriter(w, 0, 8, 2, ' ', 0)
 	line := func(host, kind string, c expectations.Count) {
-		_, _ = fmt.Fprintf(t, "%s\t%s\t%d\t%d\t%d\t%d\t%d\n", host, kind, c.Total(), c.Covered, c.Planned, c.Waived, c.Gap)
+		_, _ = fmt.Fprintf(t, "%s\t%s\t%d\t%d\t%d\t%d\t%d\t%d\n", host, kind, c.Total(), c.Covered, c.Unwatched, c.Planned, c.Waived, c.Gap)
 	}
-	_, _ = fmt.Fprintln(t, "HOST\tKIND\tROWS\tCOVERED\tPLANNED\tWAIVED\tGAP")
+	_, _ = fmt.Fprintln(t, "HOST\tKIND\tROWS\tCOVERED\tUNWATCHED\tPLANNED\tWAIVED\tGAP")
 	var all expectations.Count
 	for _, h := range hosts {
 		var sum expectations.Count
@@ -73,12 +73,16 @@ func printCounts(w io.Writer, f *expectations.File, only string, now time.Time) 
 		line("all", "all", all)
 	}
 	_ = t.Flush()
-	_, _ = fmt.Fprintln(w, "Covered: something evaluates it today. Planned: expected, or meant to be, and nothing does yet.")
-	old := 0
-	for _, r := range f.OldGaps(now) {
-		if only == "" || r.Host == only {
-			old++
+	_, _ = fmt.Fprintln(w, "Covered: something evaluates it today. Unwatched: expected, and nothing does yet. Planned, waived: the row's own status.")
+	count := func(rows []expectations.Row) (n int) {
+		for _, r := range rows {
+			if only == "" || r.Host == only {
+				n++
+			}
 		}
+		return n
 	}
-	_, _ = fmt.Fprintf(w, "Log sources known not to arrive for longer than %s: %d\n", f.Defaults.GapMaxAge, old)
+	_, _ = fmt.Fprintf(w, "Started by hand, so named and not missing while stopped: %d\n", count(f.ByHand()))
+	_, _ = fmt.Fprintf(w, "Log sources known not to arrive for longer than %s: %d\n", f.Defaults.GapMaxAge, count(f.OldGaps(now)))
+	_, _ = fmt.Fprintf(w, "Planned or waived for longer than %s, to be looked at again: %d\n", f.Defaults.ReviewAfter, count(f.ToReview(now)))
 }

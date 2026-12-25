@@ -134,12 +134,18 @@ type VolumeRule struct {
 // Defaults are the windows of a row that names none (Stevie, 2026-11-03,
 // answer 4). Every one must be set in the file: none is assumed here.
 type Defaults struct {
-	HeartbeatMaxSilence Window     `yaml:"heartbeat_max_silence"`
-	TimerFactor         int        `yaml:"timer_factor"`
-	DailyMaxSilence     Window     `yaml:"daily_max_silence"`
-	ReadyMaxSilence     Window     `yaml:"ready_max_silence"`
-	GapMaxAge           Window     `yaml:"gap_max_age"`
-	Volume              VolumeRule `yaml:"volume"`
+	HeartbeatMaxSilence Window `yaml:"heartbeat_max_silence"`
+	TimerFactor         int    `yaml:"timer_factor"`
+	DailyMaxSilence     Window `yaml:"daily_max_silence"`
+	ReadyMaxSilence     Window `yaml:"ready_max_silence"`
+	GapMaxAge           Window `yaml:"gap_max_age"`
+	// ReviewAfter is how long a row may stay planned or waived before it is
+	// named again.
+	ReviewAfter Window `yaml:"review_after"`
+	// Ceilings bound max_silence by kind, for a row that has no cadence to be
+	// held against: a unit that may be down for a year is never missing.
+	Ceilings map[string]Window `yaml:"ceilings"`
+	Volume   VolumeRule        `yaml:"volume"`
 }
 
 // The states of a host's warden.
@@ -148,6 +154,37 @@ const (
 	WardenLive    = "live"
 	WardenNone    = "none" // the host has none; WatchedBy names who looks
 )
+
+// ceilingKinds are the kinds whose rows may have no cadence.
+var ceilingKinds = []string{
+	KindScrape, KindSeries, KindUnit, KindContainer, KindArtifact, KindReady, KindPage,
+	KindLogSource, KindVolume, KindJob, KindHeartbeat, KindDelivery,
+}
+
+// Day is a date, YYYY-MM-DD.
+type Day string
+
+// Time is the start of the day, UTC, or the zero time for no day.
+func (d Day) Time() time.Time {
+	t, err := time.Parse(time.DateOnly, string(d))
+	if err != nil {
+		return time.Time{}
+	}
+	return t
+}
+
+// check refuses what is not a day, and one that has begun nowhere yet: an age
+// counted from it would never be reached.
+func (d Day) check() error {
+	t, err := time.Parse(time.DateOnly, string(d))
+	if err != nil {
+		return fmt.Errorf("since %q is not a day, YYYY-MM-DD", string(d))
+	}
+	if t.After(time.Now().Add(logsources.AheadOfUTC)) {
+		return fmt.Errorf("since %s has not come yet", d)
+	}
+	return nil
+}
 
 // Host is one entry under hosts:.
 type Host struct {
@@ -175,26 +212,33 @@ type Row struct {
 	Runbook    string `yaml:"runbook"`
 	Urgency    string `yaml:"urgency"` // none | ticket
 	Status     string `yaml:"status"`  // expected | planned: <why> | waived: <why>
+	Since      Day    `yaml:"since"`   // planned, waived: the day that was last decided; a gap: first known
 	Decided    string `yaml:"decided"`
 	Note       string `yaml:"note"`
 	// Module is the optional module the row belongs to (modules/<name>,
 	// ADR-149): nothing is owed while its switch is off.
 	Module string `yaml:"module"`
+	// Clock is what max_silence counts: wall (every hour) or host-up (only the
+	// hours the host was up; for a log source, was shipping).
+	Clock string `yaml:"clock"`
 
 	Boot       string      `yaml:"boot"`        // unit, container: enabled | manual
 	Scope      string      `yaml:"scope"`       // unit, timer: system (default) | user
 	Outside    string      `yaml:"outside"`     // unit, timer, container: why the tree holds no file for it
+	Runtime    string      `yaml:"runtime"`     // container: docker (default) | lxd
 	Form       string      `yaml:"form"`        // series: present | timestamp | over; volume: counter | gauge
 	Over       string      `yaml:"over"`        // series, form over: the PromQL that is true when there is too much
 	ProducedBy string      `yaml:"produced_by"` // series, volume, file: the unit or container that makes it
 	MinVolume  float64     `yaml:"min_volume"`  // file: bytes; volume: the least median worth judging
 	Volume     *VolumeRule `yaml:"volume"`      // volume: this row's own baseline
 	Series     string      `yaml:"series"`      // job: the scheduler's last-success series
+	Refused    string      `yaml:"refused"`     // job "*": the series that is there for every job, 1 for a refused one
 
-	URL          string `yaml:"url"`           // scrape, ready, page: what the host's warden asks
+	URL          string `yaml:"url"`           // scrape, ready, page, job "*": what the host's warden asks
 	TLSName      string `yaml:"tls_name"`      // ... and the name its certificate must carry, when not the address
 	ExpectStatus []int  `yaml:"expect_status"` // page: statuses that mean present, besides the kind's own
-	DependsOn    string `yaml:"depends_on"`    // ready, page: a row started by hand; nothing is owed while it is not
+	DependsOn    string `yaml:"depends_on"`    // ready: a row started by hand; nothing is owed while it is not
+	Behind       string `yaml:"behind"`        // page: a row started by hand; while it is not, the page is named as waiting for it
 	Service      string `yaml:"service"`       // ready: the service label of its readiness gauge
 	Job          string `yaml:"job"`           // ready: the scrape job that carries the gauge
 	Instance     string `yaml:"instance"`      // scrape, ready: one target of a job that has several
@@ -204,9 +248,8 @@ type Row struct {
 	Mirrors   string   `yaml:"mirrors"`   // artifact: the document it is a copy of
 
 	// Set for a row taken in from the log sources.
-	LogKind string    `yaml:"-"` // journal-unit, syslog-device, ...
-	LogID   string    `yaml:"-"` // the id in sources.yaml, which the relay's gauge carries
-	Since   time.Time `yaml:"-"` // the day a gap was first known
+	LogKind string `yaml:"-"` // journal-unit, syslog-device, ...
+	LogID   string `yaml:"-"` // the id in sources.yaml, which the relay's gauge carries
 }
 
 // File is the registry.
@@ -215,7 +258,11 @@ type File struct {
 	Defaults Defaults        `yaml:"defaults"`
 	Hosts    map[string]Host `yaml:"hosts"`
 	Include  Include         `yaml:"include"`
-	Rows     []Row           `yaml:"expectations"`
+	// OnHosts names, for every <kind>/<name> on more than one host and every
+	// instance of a template unit, the hosts that must have the row: the tree
+	// cannot tell where a unit is installed.
+	OnHosts map[string][]string `yaml:"on_hosts"`
+	Rows    []Row               `yaml:"expectations"`
 }
 
 // Options says where a registry is being read.
@@ -321,6 +368,12 @@ func (f *File) fill(r *Row) {
 	if (r.Kind == KindUnit || r.Kind == KindTimer) && r.Scope == "" {
 		r.Scope = "system"
 	}
+	if r.Kind == KindContainer && r.Runtime == "" {
+		r.Runtime = "docker"
+	}
+	if r.Clock == "" {
+		r.Clock = ClockWall
+	}
 	if r.MaxSilence != "" {
 		return
 	}
@@ -347,6 +400,12 @@ func (f *File) fill(r *Row) {
 	}
 }
 
+// The values of clock.
+const (
+	ClockWall   = "wall"
+	ClockHostUp = "host-up"
+)
+
 // StatusExpected is the status of a row that is owed.
 const StatusExpected = "expected"
 
@@ -354,7 +413,7 @@ var (
 	hostRe      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 	signalRe    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}/[a-z][a-z-]{0,15}/[A-Za-z0-9][A-Za-z0-9@._-]{0,63}$`)
 	dottedQuad  = regexp.MustCompile(`[0-9]{1,3}(\.[0-9]{1,3}){3}`)
-	unitRe      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9@:._-]*\.(service|path|socket|target)$`)
+	unitRe      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9@:._-]*\.(service|path|socket|target|slice|mount)$`)
 	timerRe     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9@:._-]*\.timer$`)
 	containerRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
 	seriesRe    = regexp.MustCompile(`^[a-zA-Z_:][a-zA-Z0-9_:]*(\{[^{}]*\})?$`)
@@ -378,6 +437,8 @@ var forKinds = []struct {
 	{"cadence", func(r Row) bool { return r.Cadence != "" }, []string{KindTimer, KindFile, KindSeries, KindArtifact, KindJob, KindWorkflow}},
 	{"boot", func(r Row) bool { return r.Boot != "" }, []string{KindUnit, KindContainer}},
 	{"scope", func(r Row) bool { return r.Scope != "" }, []string{KindUnit, KindTimer}},
+	{"runtime", func(r Row) bool { return r.Runtime != "" }, []string{KindContainer}},
+	{"clock host-up", func(r Row) bool { return r.Clock == ClockHostUp }, []string{KindTimer, KindSeries, KindFile, KindJob, KindLogSource}},
 	{"outside", func(r Row) bool { return r.Outside != "" }, []string{KindUnit, KindTimer, KindContainer}},
 	{"form", func(r Row) bool { return r.Form != "" }, []string{KindSeries, KindVolume}},
 	{"over", func(r Row) bool { return r.Over != "" }, []string{KindSeries}},
@@ -385,10 +446,12 @@ var forKinds = []struct {
 	{"min_volume", func(r Row) bool { return r.MinVolume != 0 }, []string{KindFile, KindVolume}},
 	{"volume", func(r Row) bool { return r.Volume != nil }, []string{KindVolume}},
 	{"series", func(r Row) bool { return r.Series != "" }, []string{KindJob}},
-	{"url", func(r Row) bool { return r.URL != "" }, []string{KindScrape, KindReady, KindPage}},
+	{"refused", func(r Row) bool { return r.Refused != "" }, []string{KindJob}},
+	{"url", func(r Row) bool { return r.URL != "" }, []string{KindScrape, KindReady, KindPage, KindJob}},
 	{"tls_name", func(r Row) bool { return r.TLSName != "" }, []string{KindScrape, KindReady, KindPage}},
 	{"expect_status", func(r Row) bool { return len(r.ExpectStatus) > 0 }, []string{KindPage}},
-	{"depends_on", func(r Row) bool { return r.DependsOn != "" }, []string{KindReady, KindPage}},
+	{"depends_on", func(r Row) bool { return r.DependsOn != "" }, []string{KindReady}},
+	{"behind", func(r Row) bool { return r.Behind != "" }, []string{KindPage}},
 	{"service", func(r Row) bool { return r.Service != "" }, []string{KindReady}},
 	{"job", func(r Row) bool { return r.Job != "" }, []string{KindReady}},
 	{"instance", func(r Row) bool { return r.Instance != "" }, []string{KindScrape, KindReady}},
@@ -406,9 +469,20 @@ func (f *File) validateHead() []error {
 	}{
 		{"heartbeat_max_silence", d.HeartbeatMaxSilence}, {"daily_max_silence", d.DailyMaxSilence},
 		{"ready_max_silence", d.ReadyMaxSilence}, {"gap_max_age", d.GapMaxAge},
+		{"review_after", d.ReviewAfter},
 	} {
 		if _, err := ParseWindow(string(w.v)); err != nil {
 			errs = append(errs, fmt.Errorf("defaults.%s: %w", w.name, err))
+		}
+	}
+	for _, k := range ceilingKinds {
+		if _, err := ParseWindow(string(d.Ceilings[k])); err != nil {
+			errs = append(errs, fmt.Errorf("defaults.ceilings.%s: %w", k, err))
+		}
+	}
+	for _, k := range sortedKeys(d.Ceilings) {
+		if !slices.Contains(ceilingKinds, k) {
+			errs = append(errs, fmt.Errorf("defaults.ceilings: %q is no kind that takes one", k))
 		}
 	}
 	if d.TimerFactor < 1 || d.TimerFactor > 10 {
@@ -473,10 +547,13 @@ func (f *File) Validate(root string) []error {
 			errs = append(errs, fmt.Errorf("%s: duplicate signal", where))
 		}
 		seen[r.Signal] = true
-		if r.DependsOn != "" {
-			d, ok := f.Row(r.DependsOn)
+		for _, l := range []struct{ field, signal string }{{"depends_on", r.DependsOn}, {"behind", r.Behind}} {
+			if l.signal == "" {
+				continue
+			}
+			d, ok := f.Row(l.signal)
 			if !ok || d.Host != r.Host || d.Boot != BootManual || !d.Owed() {
-				errs = append(errs, fmt.Errorf("%s: depends_on %q is not an expected row of the same host with boot: manual; nothing else excuses an absence", where, r.DependsOn))
+				errs = append(errs, fmt.Errorf("%s: %s %q is not an expected row of the same host with boot: manual; nothing else explains an absence", where, l.field, l.signal))
 			}
 		}
 		if root != "" {
@@ -539,8 +616,11 @@ func (f *File) validateRow(r Row) []error {
 	default:
 		bad("urgency %q is not none or ticket", r.Urgency)
 	}
-	if err := checkStatus(r.Status); err != nil {
+	if err := checkStatus(r.Status, r.Since); err != nil {
 		errs = append(errs, err)
+	}
+	if r.Clock != ClockWall && r.Clock != ClockHostUp {
+		bad("clock %q is not wall or host-up", r.Clock)
 	}
 	for _, k := range forKinds {
 		if k.set(r) && !slices.Contains(k.kinds, r.Kind) {
@@ -550,16 +630,19 @@ func (f *File) validateRow(r Row) []error {
 	if r.Module != "" && !hostRe.MatchString(r.Module) {
 		bad("module %q is not a module's name", r.Module)
 	}
-	errs = append(errs, r.validateWindows()...)
+	errs = append(errs, r.validateWindows(f.Defaults.Ceilings[r.Kind].Duration())...)
 	errs = append(errs, r.validateByKind()...)
 	if len(errs) == 0 && r.Owed() && len(f.possible(r)) == 0 {
-		bad("nothing could ever evaluate it: %s", howEvaluated[r.Kind])
+		bad("nothing could ever evaluate it: %s", f.whyNot(r))
 	}
 	return errs
 }
 
-func checkStatus(s string) error {
+func checkStatus(s string, since Day) error {
 	if s == StatusExpected {
+		if since != "" {
+			return errors.New("since means nothing for an expected row")
+		}
 		return nil
 	}
 	word, why, ok := strings.Cut(s, ":")
@@ -569,16 +652,36 @@ func checkStatus(s string) error {
 	if len(strings.TrimSpace(why)) < 8 {
 		return fmt.Errorf("status %q needs a reason: a waiver stays in sight", s)
 	}
-	return nil
+	if since == "" {
+		return fmt.Errorf("status %s needs since: <YYYY-MM-DD>, the day it was decided, or it is never looked at again", word)
+	}
+	return since.check()
 }
 
-func (r Row) validateWindows() []error {
+// needCadence are the kinds judged by a time of last success or of last
+// change: without a period nothing says which age is too old.
+func (r Row) needCadence() bool {
+	switch r.Kind {
+	case KindTimer, KindFile, KindWorkflow:
+		return true
+	case KindJob:
+		return r.Match != AnyJob
+	case KindSeries:
+		return r.Form == "timestamp"
+	}
+	return false
+}
+
+func (r Row) validateWindows(ceiling time.Duration) []error {
 	var errs []error
 	cad, cadErr := time.Duration(0), error(nil)
 	if r.Cadence != "" {
 		if cad, cadErr = ParseWindow(string(r.Cadence)); cadErr != nil {
 			errs = append(errs, fmt.Errorf("cadence: %w", cadErr))
 		}
+	}
+	if r.Cadence == "" && r.Owed() && r.needCadence() {
+		return []error{fmt.Errorf("a %s row needs its cadence", strings.TrimSpace(r.Kind+" "+r.Form))}
 	}
 	if r.MaxSilence == "" {
 		switch {
@@ -598,6 +701,9 @@ func (r Row) validateWindows() []error {
 	}
 	if cad > 0 && sil > max(maxPeriods*cad, 24*time.Hour) {
 		errs = append(errs, fmt.Errorf("max_silence %s is more than %d times its cadence %s: it could hardly ever be missing", r.MaxSilence, maxPeriods, r.Cadence))
+	}
+	if cad == 0 && ceiling > 0 && sil > ceiling { // validateHead names a ceiling left out
+		errs = append(errs, fmt.Errorf("max_silence %s is over the ceiling of its kind, %s (defaults.ceilings): it could hardly ever be missing", r.MaxSilence, windowOf(ceiling)))
 	}
 	return errs
 }
@@ -633,27 +739,35 @@ func (r Row) validateByKind() []error {
 	}
 	switch r.Kind {
 	case KindUnit:
-		matches(unitRe, "a .service, .path, .socket or .target unit")
+		matches(unitRe, "a .service, .path, .socket, .target, .slice or .mount unit")
+		if r.Owed() && template(r.Match) == r.Match && strings.Contains(r.Match, "@") {
+			bad("match %q is a template: only an instance of it can run", r.Match)
+		}
 		oneOf("scope", r.Scope, "system", "user")
 		if r.Owed() {
 			oneOf("boot", r.Boot, BootEnabled, BootManual)
 		}
 	case KindContainer:
 		matches(containerRe, "a container name")
+		oneOf("runtime", r.Runtime, "docker", "lxd")
+		if r.Runtime == "lxd" && r.Outside == "" {
+			bad("an lxd container is in no compose file: outside: says what makes it")
+		}
 		if r.Owed() {
 			oneOf("boot", r.Boot, BootEnabled, BootManual)
 		}
 	case KindTimer:
 		matches(timerRe, "a .timer unit")
 		oneOf("scope", r.Scope, "system", "user")
-		if r.Cadence == "" && r.Owed() {
-			bad("a timer needs its cadence")
-		}
 	case KindSeries:
 		matches(seriesRe, "a series name with at most one set of label matchers")
 		oneOf("form", r.Form, "present", "timestamp", "over")
 		if (r.Form == "over") != (strings.TrimSpace(r.Over) != "") {
 			bad("form over and an over: expression go together")
+		} else if r.Form == "over" {
+			if err := checkOver(r.Over, r.Match); err != nil {
+				bad("over: %w", err)
+			}
 		}
 		if r.ProducedBy == "" {
 			bad("produced_by is empty: name the unit or container that makes it")
@@ -698,13 +812,21 @@ func (r Row) validateByKind() []error {
 		if (r.Job == "") != (r.Service == "") {
 			bad("job and service go together: the scrape job that carries the gauge, and its label")
 		}
+		if r.Kind == KindReady && r.URL != "" && !strings.HasSuffix(r.URL, "/ready") {
+			bad("url %q does not end in /ready: a program that is alive and cannot do its work answers 200 on /health", r.URL)
+		}
 	case KindJob:
-		matches(nameRe, "a job name")
+		if r.Match != AnyJob {
+			matches(nameRe, "a job name")
+		}
 		if !seriesRe.MatchString(r.Series) {
 			bad("series %q is not the scheduler's last-success series", r.Series)
 		}
-		if r.Cadence == "" && r.Owed() {
-			bad("a job needs its cadence")
+		if (r.Match == AnyJob) != (r.Refused != "" && r.URL != "") || (r.Refused == "") != (r.URL == "") {
+			bad("url: and refused: go with match \"*\", and it needs both: where the running scheduler lists its jobs")
+		}
+		if r.Refused != "" && !seriesRe.MatchString(r.Refused) {
+			bad("refused %q is not a series", r.Refused)
 		}
 	case KindWorkflow:
 		if !nameRe.MatchString(r.Match) || (path.Ext(r.Match) != ".yml" && path.Ext(r.Match) != ".yaml") {
@@ -716,6 +838,50 @@ func (r Row) validateByKind() []error {
 		matches(nameRe, "a scrape job")
 	}
 	return errs
+}
+
+// AnyJob is the match of the row that stands for every job a running scheduler
+// has, those added at run time among them.
+const AnyJob = "*"
+
+var (
+	promString = regexp.MustCompile(`"(\\.|[^"\\])*"|'(\\.|[^'\\])*'`)
+	promWord   = regexp.MustCompile(`[a-zA-Z_:][a-zA-Z0-9_:]*`)
+	promLabels = regexp.MustCompile(`\{[^{}]*\}`)
+	compareRe  = regexp.MustCompile(`[<>]|==|!=`)
+)
+
+// checkOver refuses an expression that cannot be about match. A row of form
+// over has no absence to be missed by, so one that is about nothing would be
+// quiet for ever. It is no PromQL parser: promtool reads the rule made from it.
+func checkOver(expr, match string) error {
+	bare := promString.ReplaceAllString(expr, "")
+	var open []rune
+	for _, c := range bare {
+		switch c {
+		case '(', '[', '{':
+			open = append(open, c)
+		case ')', ']', '}':
+			if len(open) == 0 || open[len(open)-1] != map[rune]rune{')': '(', ']': '[', '}': '{'}[c] {
+				return errors.New("its brackets or quotes do not close")
+			}
+			open = open[:len(open)-1]
+		case '"', '\'':
+			return errors.New("its brackets or quotes do not close")
+		}
+	}
+	name := promWord.FindString(match)
+	bare = promLabels.ReplaceAllString(bare, "")
+	if !slices.Contains(promWord.FindAllString(bare, -1), name) {
+		return fmt.Errorf("it does not read %s, the series of match", name)
+	}
+	if len(open) > 0 {
+		return errors.New("its brackets or quotes do not close")
+	}
+	if !compareRe.MatchString(bare) {
+		return errors.New("it compares nothing, so it is true whenever the series exists")
+	}
+	return nil
 }
 
 // checkURL holds what a warden may be told to ask: an address, never a name
@@ -811,28 +977,29 @@ func (f *File) includeLogSources(sources []logsources.Source) []error {
 		host, name := logHost(s)
 		r := Row{
 			Signal: host + "/" + KindLogSource + "/" + name, Host: host, Kind: KindLogSource, Match: s.Match,
-			Owner: s.Owner, Runbook: logSourceRunbook, Urgency: "none", Note: s.Note, LogKind: s.Kind, LogID: s.ID,
+			Owner: s.Owner, Runbook: logSourceRunbook, Urgency: "none", Note: s.Note, LogKind: s.Kind, LogID: s.ID, Clock: ClockHostUp,
 			Absence: fmt.Sprintf("no line from %s on %s reaches the log store: what it did meanwhile can be read on its own host only, if at all", name, host),
 		}
 		switch {
 		case s.Status != "shipped":
 			r.Status = "gap: " + s.Status
-			since, err := time.Parse(time.DateOnly, s.Since)
-			if err != nil {
+			if s.Since == "" { // what is there, logsources has checked
 				errs = append(errs, fmt.Errorf("%s: status %s needs since: <YYYY-MM-DD>, or its age is never told", where, s.Status))
 			}
-			r.Since = since
+			r.Since = Day(s.Since)
 		case s.MaxSilence == "n/a":
 			r.Status = "waived: ships, but logs too seldom for a silence to mean anything (max_silence n/a)"
 		default:
 			r.Status = StatusExpected
 			r.MaxSilence = Window(s.MaxSilence)
-			if _, err := ParseWindow(s.MaxSilence); err != nil {
-				errs = append(errs, fmt.Errorf("%s: max_silence: %w", where, err))
+			if err := r.validateWindows(f.Defaults.Ceilings[KindLogSource].Duration()); len(err) > 0 {
+				errs = append(errs, fmt.Errorf("%s: %w", where, errors.Join(err...)))
 			}
 		}
 		if _, ok := f.Hosts[host]; !ok {
 			errs = append(errs, fmt.Errorf("%s: host %q is not under hosts:", where, host))
+		} else if r.Owed() && len(f.possible(r)) == 0 {
+			errs = append(errs, fmt.Errorf("%s: shipped, and nothing could ever evaluate it: %s", where, f.whyNot(r)))
 		}
 		if !ValidSignal(r.Signal) {
 			errs = append(errs, fmt.Errorf("%s: signal %q is not <host>/<kind>/<name>", where, r.Signal))
@@ -899,13 +1066,40 @@ func (r Row) Reason() string {
 // OldGaps returns the log sources that have been a known gap for longer than
 // defaults.gap_max_age at now, the oldest first.
 func (f *File) OldGaps(now time.Time) []Row {
+	return f.older(now, f.Defaults.GapMaxAge, func(r Row) bool { return r.State() == StateGap })
+}
+
+// ToReview returns the rows that have been planned or waived for longer than
+// defaults.review_after at now, the oldest first: what was going to be built,
+// or did not matter, is looked at again. A log source that ships and logs too
+// seldom to be judged has no day and is not among them.
+func (f *File) ToReview(now time.Time) []Row {
+	return f.older(now, f.Defaults.ReviewAfter, func(r Row) bool {
+		return r.Kind != KindLogSource && (r.State() == StatePlanned || r.State() == StateWaived)
+	})
+}
+
+func (f *File) older(now time.Time, age Window, want func(Row) bool) []Row {
 	var out []Row
 	for _, r := range f.Rows {
-		if r.State() == StateGap && now.Sub(r.Since) > f.Defaults.GapMaxAge.Duration() {
+		if want(r) && now.Sub(r.Since.Time()) > age.Duration() {
 			out = append(out, r)
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Since.Before(out[j].Since) })
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Since < out[j].Since })
+	return out
+}
+
+// ByHand returns the owed rows that a person has to start, and the ready and
+// page rows that hang on one. While it is not started they are named, not
+// reported missing.
+func (f *File) ByHand() []Row {
+	var out []Row
+	for _, r := range f.Rows {
+		if r.Owed() && (r.Boot == BootManual || r.DependsOn != "" || r.Behind != "") {
+			out = append(out, r)
+		}
+	}
 	return out
 }
 

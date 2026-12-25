@@ -18,6 +18,7 @@ import (
 // a temporary directory and not kept under testdata/, where the gates that
 // read unit files, workflows and Go servers would take it for the real thing.
 var smallTree = map[string]string{
+	"deploy/systemd/poller.service":          "[Service]\nType=simple\n",
 	"deploy/systemd/app.service":             "[Service]\nType=simple\n",
 	"deploy/systemd/netns@.service":          "[Service]\nType=oneshot\nRemainAfterExit=yes\n",
 	"deploy/systemd/well-backup.service":     "[Service]\nType=oneshot\n",
@@ -25,11 +26,14 @@ var smallTree = map[string]string{
 	"deploy/systemd/README.md":               "not a unit",
 	"deploy/systemd/user/evidence.service":   "[Service]\nType=oneshot\n",
 	"deploy/systemd/user/evidence.timer":     "[Timer]\nOnUnitActiveSec=2h\n",
+	"systemd/shutdown.service":               "[Service]\nType=oneshot\nRemainAfterExit=yes\n",
+	"docker/compose.over.yml":                "services:\n  web: {environment: {A: b}}\n  edge: {container_name: u-edge}\n",
 	"docker-compose.yml":                     "services:\n  web: {container_name: u-web}\n",
 	"monitoring/docker-compose.yml":          "name: mon\nservices:\n  init: {image: x}\n",
 	"monitoring/prometheus/prometheus.yml":   "scrape_configs:\n  - job_name: node\n    static_configs: [{targets: ['a:1', 'b:1']}]\n",
 	"config/victoria/scrape.yml":             "scrape_configs:\n  - job_name: node\n    static_configs: [{targets: ['c:1']}]\n  - job_name: web\n    static_configs: [{targets: ['w:1']}]\n",
 	"modules/zhen/module.yaml":               "name: zhen\n",
+	"modules/zhen/units/zed.service":         "[Service]\nType=simple\n",
 	"modules/zhen/prometheus/scrape/z.yml":   "scrape_configs:\n  - job_name: zed\n    static_configs: [{targets: ['z:1']}]\n",
 	".github/workflows/nightly.yml":          "on:\n  schedule:\n    - cron: '0 6 * * *'\njobs: {}\n",
 	".github/workflows/push.yml":             "on: [push]\njobs: {}\n",
@@ -44,13 +48,25 @@ var smallTree = map[string]string{
 	"services/bus/bus.go":                    "package bus\n\nfunc f() { http.ListenAndServe(a, b) }\n",
 	"configs/zhen-schedules.yaml":            "jobs:\n  - {name: sweep, runbook: a/b, every: weekly@sun@03:00}\n",
 	"wiki/Page.md":                           "# Page\n\n## Unit\n",
-	"sources.yaml":                           goodSources,
+	"config/logging/sources.yaml":            goodSources,
 	"config/monitoring/expectations.yaml":    "",
 	"scripts/lib/not-a-generator/gen-x/a.sh": "",
 }
 
+var eastPoller = strings.ReplaceAll(row("unit", "poller", "match: poller.service\nboot: enabled"), "west", "east")
+
+const anyJob = "match: \"*\"\nseries: x_last_success_timestamp_seconds\nrefused: x_refused\nurl: http://127.0.0.1:1/metrics\nmax_silence: 14d"
+
 func smallRegistry() string {
-	return goodHead + unitRow +
+	head := strings.Replace(goodHead, "log_sources: sources.yaml", "log_sources: config/logging/sources.yaml", 1)
+	head = strings.Replace(head, "expectations:\n", "on_hosts:\n  unit/poller: [west, east]\n  unit/netns-1: [west]\nexpectations:\n", 1)
+	return head + unitRow +
+		row("unit", "poller", "match: poller.service\nboot: enabled") +
+		eastPoller +
+		row("unit", "shutdown", "match: shutdown.service\nboot: enabled") +
+		row("unit", "zed", "match: zed.service\nboot: enabled\nmodule: zhen") +
+		row("container", "edge", "match: u-edge\nstatus: \"waived: another edge runs\"") +
+		row("job", "any", anyJob) +
 		row("unit", "netns-1", "match: netns@1.service\nboot: manual") +
 		row("timer", "well-backup", "match: well-backup.timer\ncadence: 1d") +
 		row("file", "well-latest", "match: /b/LATEST\ncadence: 1d\nproduced_by: well-backup.service") +
@@ -106,7 +122,7 @@ func noOverrides(t *testing.T) {
 func TestOverrides(t *testing.T) {
 	noOverrides(t)
 	fields := func(tr Tree) [][]string {
-		return [][]string{{tr.Registry}, {tr.UnitsDir}, tr.Compose, tr.Scrape, {tr.Workflows}, {tr.Scripts}, tr.Programs, tr.Schedules}
+		return [][]string{{tr.Registry}, tr.UnitsDirs, tr.Compose, tr.Scrape, {tr.Workflows}, {tr.Scripts}, tr.Programs, tr.Schedules}
 	}
 	plain := fields(TreeFromEnv("/r"))
 	for i, e := range overrides {
@@ -163,10 +179,30 @@ func TestMissingRowIsNamed(t *testing.T) {
 		edit func(map[string]string)
 		want string
 	}{
-		"long-running unit":        {put("deploy/systemd/probe.service", "[Service]\nType=simple\n"), "probe.service has no unit row"},
-		"oneshot with no timer":    {put("deploy/systemd/probe.service", "[Service]\nType=oneshot\n"), "probe.service has no unit row"},
-		"path unit":                {put("deploy/systemd/probe.path", "[Path]\n"), "probe.path has no unit row"},
-		"socket":                   {put("deploy/systemd/probe.socket", "[Socket]\n"), "probe.socket has no unit row"},
+		"long-running unit":       {put("deploy/systemd/probe.service", "[Service]\nType=simple\n"), "probe.service has no unit row"},
+		"oneshot with no timer":   {put("deploy/systemd/probe.service", "[Service]\nType=oneshot\n"), "probe.service has no unit row"},
+		"path unit":               {put("deploy/systemd/probe.path", "[Path]\n"), "probe.path has no unit row"},
+		"socket":                  {put("deploy/systemd/probe.socket", "[Socket]\n"), "probe.socket has no unit row"},
+		"slice":                   {put("deploy/systemd/probe.slice", "[Slice]\n"), "probe.slice has no unit row"},
+		"mount":                   {put("deploy/systemd/probe.mount", "[Mount]\n"), "probe.mount has no unit row"},
+		"unit in systemd/":        {put("systemd/probe.service", "[Service]\n"), "probe.service has no unit row"},
+		"unit of a module":        {put("modules/other/deep/er/probe.service", "[Service]\n"), "probe.service has no unit row"},
+		"compose under docker/":   {put("docker/a/docker-compose.probe.yml", "services:\n  p: {container_name: u-probe}\n"), "u-probe has no container row"},
+		"same name, own project":  {put("monitoring/docker-compose.yml", "name: mon\nservices:\n  init: {image: x}\n  web: {image: x}\n"), "mon-web-1 has no container row"},
+		"compose under deploy/":   {put("deploy/a/docker-compose.yml", "name: a\nservices:\n  p: {}\n"), "a-p-1 has no container row"},
+		"gen script, deeper":      {put("scripts/lib/gen-probe.sh", ""), "scripts/lib/gen-probe.sh writes something"},
+		"page template":           {put("cmd/tool/ui/page.tmpl", ""), "cmd/tool serves pages"},
+		"bare listener":           {put("cmd/tool/serve.go", "package main\n\nvar l, _ = net.Listen(a, b)\n"), "cmd/tool serves something and has no ready row"},
+		"textfile":                {put("deploy/systemd/app.service", "[Service]\nType=simple\nReadWritePaths=/var/lib/x/textfile\n"), "app.service makes something"},
+		"any job":                 {drop(row("job", "any", anyJob), ""), "no job row with match"},
+		"one host of a pair":      {drop(eastPoller, ""), "east/unit/poller is in on_hosts and has no row"},
+		"a pair not listed":       {drop("  unit/poller: [west, east]\n", ""), "unit/poller has rows on east, west"},
+		"a third host not listed": {drop("  unit/poller: [west, east]\n", "  unit/poller: [west]\n"), "unit/poller has rows on east, west"},
+		"an instance not listed":  {drop("  unit/netns-1: [west]\n", ""), "unit/netns-1 has rows on west"},
+		"another list of sources": {func(f map[string]string) {
+			f["sources.yaml"] = goodSources
+			drop("log_sources: config/logging/sources.yaml", "log_sources: sources.yaml")(f)
+		}, "include.log_sources"},
 		"user service":             {put("deploy/systemd/user/probe.service", "[Service]\n"), "user unit probe.service has no unit row"},
 		"system timer":             {put("deploy/systemd/probe.timer", "[Timer]\n"), "system timer probe.timer has no timer row"},
 		"user timer":               {put("deploy/systemd/user/probe.timer", "[Timer]\n"), "user timer probe.timer has no timer row"},
@@ -199,7 +235,7 @@ func TestMissingRowIsNamed(t *testing.T) {
 			}
 		})
 	}
-	for _, kind := range []string{"backup", "drill", "offsite", "mirror"} {
+	for _, kind := range []string{"backup", "drill", "offsite", "mirror", "snapshot"} {
 		err := coverageOf(t, smallRepo(t, func(f map[string]string) {
 			f["deploy/systemd/x-"+kind+".service"] = "[Service]\nType=oneshot\n"
 			f["deploy/systemd/x-"+kind+".timer"] = "[Timer]\n"
@@ -232,6 +268,9 @@ func TestStaleRowIsNamed(t *testing.T) {
 		"mirror":           {row("artifact", "x", "match: docs/list.md\nmirrors: docs/gone.md\nmax_silence: 7d"), "stale: no docs/gone.md"},
 		"generator":        {row("artifact", "x", "match: docs/list.md\ngenerator: scripts/gone.sh\ninputs: [cmd]\nmax_silence: 7d"), "stale: no generator"},
 		"producer":         {row("series", "x", "match: s\nform: present\nmax_silence: 1h\nproduced_by: gone.service"), "stale: produced_by gone.service"},
+		"producer's timer": {row("file", "x", "match: /b/x\ncadence: 7d\nproduced_by: well-backup.service"), "well-backup.timer fires every 24h"},
+		"of which host":    {row("series", "x", "match: s\nform: present\nmax_silence: 1h\nproduced_by: poller.service"), "poller.service runs on east, west"},
+		"workflow's cron":  {row("workflow", "x", "match: nightly.yml\ncadence: 30d"), "runs every 24h"},
 		"module":           {row("unit", "x", "match: app.service\nboot: enabled\nmodule: gone"), "stale: no module gone"},
 		"needless outside": {row("unit", "x", "match: app.service\nboot: enabled\noutside: the distribution's own"), "is in the tree"},
 		"oneshot as owed":  {row("unit", "x", "match: well-backup.service\nboot: enabled"), "ends after each run"},
@@ -266,7 +305,7 @@ func TestNothingToReadIsNotAPass(t *testing.T) {
 	empty := t.TempDir()
 	write(t, empty, "e.yml", "{}\n")
 	for name, change := range map[string]func(*Tree){
-		"units":     func(t *Tree) { t.UnitsDir = empty },
+		"units":     func(t *Tree) { t.UnitsDirs = []string{empty} },
 		"compose":   func(t *Tree) { t.Compose = []string{filepath.Join(empty, "e.yml")} },
 		"scrape":    func(t *Tree) { t.Scrape = []string{filepath.Join(empty, "e.yml")} },
 		"workflows": func(t *Tree) { t.Workflows = filepath.Join(root, "docs") },
@@ -353,5 +392,33 @@ func TestBuiltIsTrue(t *testing.T) {
 	}
 	if !slices.ContainsFunc(EvaluatedBy(KindHeartbeat), func(e Evaluator) bool { return e.Built }) {
 		t.Error("HeartbeatMissing exists and nothing is built")
+	}
+}
+
+// A file that is there and cannot be read is a finding: it may hold the thing
+// nobody has a row for. A link out of the directory stands for one here; it
+// is refused for root too.
+func TestUnreadableFileIsNotAPass(t *testing.T) {
+	for name, want := range map[string]string{
+		"deploy/systemd/probe.service": "units:", "systemd/probe.service": "units:", "cmd/tool/probe.go": "programs:",
+		".github/workflows/probe.yml": "workflows:",
+	} {
+		root := smallRepo(t, nil)
+		if err := os.Symlink("/etc/hostname", filepath.Join(root, filepath.FromSlash(name))); err != nil {
+			t.Fatal(err)
+		}
+		if err := coverageOf(t, root); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: not readable, and: %v", name, err)
+		}
+	}
+}
+
+func TestCronPeriod(t *testing.T) {
+	for cron, want := range map[string]time.Duration{
+		"0 6 * * *": 24 * time.Hour, "41 4 * * 2": 7 * 24 * time.Hour, "0 6 1 * *": 0, "*/5 * * * *": 0, "0 6 * * 1-5": 0, "x": 0,
+	} {
+		if got := cronPeriod(cron); got != want {
+			t.Errorf("%q: %v, want %v", cron, got, want)
+		}
 	}
 }

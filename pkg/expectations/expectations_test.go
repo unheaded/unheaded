@@ -19,6 +19,8 @@ defaults:
   daily_max_silence: 26h
   ready_max_silence: 5m
   gap_max_age: 30d
+  review_after: 90d
+  ceilings: {scrape: 1d, series: 1d, unit: 1d, container: 1d, artifact: 30d, ready: 1d, page: 1d, log-source: 14d, volume: 1d, job: 14d, heartbeat: 1d, delivery: 3d}
   volume: {below: 0.10, of: median, over: 7d, min_days: 4}
 hosts:
   west: {warden: planned}
@@ -36,6 +38,16 @@ const unitRow = `  - signal: west/unit/app
     match: app.service
     boot: enabled
     absence: the application is down and nobody can log in
+    owner: stevie
+    runbook: wiki/Page.md#unit
+`
+
+const manualRow = `  - signal: west/unit/byhand
+    host: west
+    kind: unit
+    match: byhand.service
+    boot: manual
+    absence: the thing started by hand is not started
     owner: stevie
     runbook: wiki/Page.md#unit
 `
@@ -85,13 +97,17 @@ func mustLoad(t *testing.T, registry string) *File {
 	return f
 }
 
-// row builds one valid row of a kind from the unit row's common fields.
+// row builds one valid row of a kind from the unit row's common fields; a
+// planned or waived one gets a day unless rest gives its own.
 func row(kind, name, rest string) string {
 	r := "  - signal: west/" + kind + "/" + name + "\n    host: west\n    kind: " + kind + `
     absence: the thing this stands for does not work any more
     owner: stevie
     runbook: wiki/Page.md#unit
 `
+	if (strings.Contains(rest, "status: \"planned") || strings.Contains(rest, "status: \"waived")) && !strings.Contains(rest, "since:") {
+		rest += "\nsince: \"2026-12-01\""
+	}
 	for _, l := range strings.Split(rest, "\n") {
 		if l != "" {
 			r += "    " + l + "\n"
@@ -141,68 +157,105 @@ func TestRefused(t *testing.T) {
 		return strings.Replace(s, old, new, 1)
 	}
 	with := func(rows ...string) string { return goodHead + unitRow + strings.Join(rows, "") }
+	ready := "match: cmd/app\nurl: https://127.0.0.1:20000/ready"
 	page := "match: cmd/app\nurl: https://127.0.0.1:20000/"
 	for name, c := range map[string]struct{ text, want string }{
-		"unknown field":          {sub("    owner: stevie", "    onwer: stevie"), "onwer"},
-		"unknown default":        {sub("timer_factor: 2", "timer_factr: 2"), "timer_factr"},
-		"schema":                 {sub("expectations/v1", "expectations/v2"), "schema"},
-		"no rows":                {goodHead, "vacuously"},
-		"two documents":          {sub("expectations:\n", "expectations:\n") + "---\nschema: x\n", "more than one document"},
-		"unknown kind":           {with(row("rumour", "a", "match: a")), "kind"},
-		"duplicate":              {with(unitRow), "duplicate signal"},
-		"other host":             {sub("signal: west/", "signal: east/"), "does not start with its own host"},
-		"other kind":             {sub("signal: west/unit/", "signal: west/timer/"), "does not start with its own host"},
-		"unknown host":           {strings.ReplaceAll(sub("host: west", "host: north"), "west/unit", "north/unit"), "not under hosts"},
-		"address in a signal":    {sub("west/unit/app", "west/unit/10.0.0.1"), "no address"},
-		"window without unit":    {with(row("unit", "b", "match: b.service\nboot: enabled\nmax_silence: 5")), "max_silence"},
-		"window in seconds":      {with(row("unit", "b", "match: b.service\nboot: enabled\nmax_silence: 90s")), "max_silence"},
-		"window zero":            {with(row("unit", "b", "match: b.service\nboot: enabled\nmax_silence: 0m")), "is zero"},
-		"window endless":         {with(row("unit", "b", "match: b.service\nboot: enabled\nmax_silence: 999d")), "400d"},
-		"default zero":           {sub("gap_max_age: 30d", "gap_max_age: 0d"), "defaults.gap_max_age"},
-		"default left out":       {sub("  daily_max_silence: 26h\n", ""), "defaults.daily_max_silence"},
-		"factor":                 {sub("timer_factor: 2", "timer_factor: 0"), "timer_factor"},
-		"baseline":               {sub("below: 0.10", "below: 1.5"), "below"},
-		"baseline days":          {sub("min_days: 4", "min_days: 9"), "min_days"},
-		"window under cadence":   {with(row("timer", "b", "match: b.timer\ncadence: 1d\nmax_silence: 1h")), "shorter than its cadence"},
-		"window of a year":       {with(row("timer", "b", "match: b.timer\ncadence: 1d\nmax_silence: 365d")), "times its cadence"},
-		"timer without cadence":  {with(row("timer", "b", "match: b.timer\nmax_silence: 1h")), "needs its cadence"},
-		"no window at all":       {with(row("series", "b", "match: b\nform: present\nproduced_by: x")), "max_silence is empty"},
-		"short absence":          {sub("the application is down and nobody can log in", "it is down"), "absence"},
-		"absence is the signal":  {sub("the application is down and nobody can log in", "west/unit/app"), "absence"},
-		"absence of two lines":   {sub("the application is down and nobody can log in", `"the application is down\nand nobody can log in"`), "one line"},
-		"no owner":               {sub("    owner: stevie\n", ""), "owner"},
-		"waived without reason":  {with(row("unit", "b", "match: b.service\nstatus: waived")), "status"},
-		"waived, reason empty":   {with(row("unit", "b", "match: b.service\nstatus: \"waived:  \"")), "needs a reason"},
-		"planned without reason": {with(row("unit", "b", "match: b.service\nstatus: \"planned:\"")), "needs a reason"},
-		"status gap by hand":     {with(row("unit", "b", "match: b.service\nstatus: \"gap: I say so, truly\"")), "status"},
-		"urgency page":           {with(row("unit", "b", "match: b.service\nboot: enabled\nurgency: page")), "Stevie's word"},
-		"urgency other":          {with(row("unit", "b", "match: b.service\nboot: enabled\nurgency: loud")), "urgency"},
-		"runbook file":           {sub("wiki/Page.md#unit", "wiki/Nowhere.md"), "names no file"},
-		"runbook section":        {sub("wiki/Page.md#unit", "wiki/Page.md#nowhere"), "no section"},
-		"runbook left out":       {sub("    runbook: wiki/Page.md#unit\n", ""), "names no file"},
-		"runbook outside":        {sub("wiki/Page.md#unit", "../../etc/passwd"), "names no file"},
-		"unit without boot":      {sub("    boot: enabled\n", ""), "boot"},
-		"option as a unit":       {sub("match: app.service", "match: --all.service"), "match"},
-		"field of another kind":  {sub("    boot: enabled\n", "    boot: enabled\n    min_volume: 3\n"), "min_volume means nothing"},
-		"warden word":            {sub("west: {warden: planned}", "west: {warden: yes-please}"), "warden"},
-		"nobody watches":         {sub("pihole: {warden: none, watched_by: west}", "pihole: {warden: none}"), "watched_by"},
-		"log source by hand":     {with(row("log-source", "b", "match: b")), "one list, not two"},
-		"no include":             {sub("  log_sources: sources.yaml", "  log_sources: \"\""), "include.log_sources is empty"},
-		"include missing":        {sub("log_sources: sources.yaml", "log_sources: other.yaml"), "include.log_sources"},
-		"page without url":       {with(row("page", "b", "match: cmd/app")), "nothing could ever evaluate it"},
-		"ready without a way":    {with(row("ready", "b", "match: cmd/app")), "nothing could ever evaluate it"},
-		"url by name":            {with(row("page", "b", "match: cmd/app\nurl: https://example.org:443/")), "IP address"},
-		"url with a login":       {with(row("page", "b", "match: cmd/app\nurl: https://a:b@127.0.0.1:1/")), "only"},
-		"500 as presence":        {with(row("page", "b", page+"\nexpect_status: [502]")), "expect_status"},
-		"depends on nothing":     {with(row("page", "b", page+"\ndepends_on: west/unit/none")), "depends_on"},
-		"depends on enabled":     {with(row("page", "b", page+"\ndepends_on: west/unit/app")), "depends_on"},
-		"file, relative":         {with(row("file", "b", "match: a/b\ncadence: 1d\nproduced_by: x")), "clean absolute path"},
-		"file, dotdot":           {with(row("file", "b", "match: /a/../b\ncadence: 1d\nproduced_by: x")), "clean absolute path"},
-		"file, no producer":      {with(row("file", "b", "match: /a/b\ncadence: 1d")), "produced_by"},
-		"series, form":           {with(row("series", "b", "match: b\nmax_silence: 1h\nproduced_by: x")), "form"},
-		"series, over alone":     {with(row("series", "b", "match: b\nform: over\nproduced_by: x")), "over:"},
-		"volume, no floor":       {with(row("volume", "b", "match: b\nform: gauge\nmax_silence: 1h\nproduced_by: x")), "min_volume"},
-		"artifact, no inputs":    {with(row("artifact", "b", "match: docs/a.md\nmax_silence: 7d")), "inputs"},
+		"unknown field":           {sub("    owner: stevie", "    onwer: stevie"), "onwer"},
+		"unknown default":         {sub("timer_factor: 2", "timer_factr: 2"), "timer_factr"},
+		"schema":                  {sub("expectations/v1", "expectations/v2"), "schema"},
+		"no rows":                 {goodHead, "vacuously"},
+		"two documents":           {sub("expectations:\n", "expectations:\n") + "---\nschema: x\n", "more than one document"},
+		"unknown kind":            {with(row("rumour", "a", "match: a")), "kind"},
+		"duplicate":               {with(unitRow), "duplicate signal"},
+		"other host":              {sub("signal: west/", "signal: east/"), "does not start with its own host"},
+		"other kind":              {sub("signal: west/unit/", "signal: west/timer/"), "does not start with its own host"},
+		"unknown host":            {strings.ReplaceAll(sub("host: west", "host: north"), "west/unit", "north/unit"), "not under hosts"},
+		"address in a signal":     {sub("west/unit/app", "west/unit/10.0.0.1"), "no address"},
+		"window without unit":     {with(row("unit", "b", "match: b.service\nboot: enabled\nmax_silence: 5")), "max_silence"},
+		"window in seconds":       {with(row("unit", "b", "match: b.service\nboot: enabled\nmax_silence: 90s")), "max_silence"},
+		"window zero":             {with(row("unit", "b", "match: b.service\nboot: enabled\nmax_silence: 0m")), "is zero"},
+		"window endless":          {with(row("unit", "b", "match: b.service\nboot: enabled\nmax_silence: 999d")), "400d"},
+		"default zero":            {sub("gap_max_age: 30d", "gap_max_age: 0d"), "defaults.gap_max_age"},
+		"default left out":        {sub("  daily_max_silence: 26h\n", ""), "defaults.daily_max_silence"},
+		"factor":                  {sub("timer_factor: 2", "timer_factor: 0"), "timer_factor"},
+		"baseline":                {sub("below: 0.10", "below: 1.5"), "below"},
+		"baseline days":           {sub("min_days: 4", "min_days: 9"), "min_days"},
+		"window under cadence":    {with(row("timer", "b", "match: b.timer\ncadence: 1d\nmax_silence: 1h")), "shorter than its cadence"},
+		"window of a year":        {with(row("timer", "b", "match: b.timer\ncadence: 1d\nmax_silence: 365d")), "times its cadence"},
+		"timer without cadence":   {with(row("timer", "b", "match: b.timer\nmax_silence: 1h")), "needs its cadence"},
+		"no window at all":        {with(row("series", "b", "match: b\nform: present\nproduced_by: x")), "max_silence is empty"},
+		"short absence":           {sub("the application is down and nobody can log in", "it is down"), "absence"},
+		"absence is the signal":   {sub("the application is down and nobody can log in", "west/unit/app"), "absence"},
+		"absence of two lines":    {sub("the application is down and nobody can log in", `"the application is down\nand nobody can log in"`), "one line"},
+		"no owner":                {sub("    owner: stevie\n", ""), "owner"},
+		"waived without reason":   {with(row("unit", "b", "match: b.service\nstatus: waived")), "status"},
+		"waived, reason empty":    {with(row("unit", "b", "match: b.service\nstatus: \"waived:  \"")), "needs a reason"},
+		"planned without reason":  {with(row("unit", "b", "match: b.service\nstatus: \"planned:\"")), "needs a reason"},
+		"status gap by hand":      {with(row("unit", "b", "match: b.service\nstatus: \"gap: I say so, truly\"")), "status"},
+		"urgency page":            {with(row("unit", "b", "match: b.service\nboot: enabled\nurgency: page")), "Stevie's word"},
+		"urgency other":           {with(row("unit", "b", "match: b.service\nboot: enabled\nurgency: loud")), "urgency"},
+		"runbook file":            {sub("wiki/Page.md#unit", "wiki/Nowhere.md"), "names no file"},
+		"runbook section":         {sub("wiki/Page.md#unit", "wiki/Page.md#nowhere"), "no section"},
+		"runbook left out":        {sub("    runbook: wiki/Page.md#unit\n", ""), "names no file"},
+		"runbook outside":         {sub("wiki/Page.md#unit", "../../etc/passwd"), "names no file"},
+		"unit without boot":       {sub("    boot: enabled\n", ""), "boot"},
+		"option as a unit":        {sub("match: app.service", "match: --all.service"), "match"},
+		"field of another kind":   {sub("    boot: enabled\n", "    boot: enabled\n    min_volume: 3\n"), "min_volume means nothing"},
+		"warden word":             {sub("west: {warden: planned}", "west: {warden: yes-please}"), "warden"},
+		"nobody watches":          {sub("pihole: {warden: none, watched_by: west}", "pihole: {warden: none}"), "watched_by"},
+		"log source by hand":      {with(row("log-source", "b", "match: b")), "one list, not two"},
+		"no include":              {sub("  log_sources: sources.yaml", "  log_sources: \"\""), "include.log_sources is empty"},
+		"include missing":         {sub("log_sources: sources.yaml", "log_sources: other.yaml"), "include.log_sources"},
+		"page without url":        {with(row("page", "b", "match: cmd/app")), "nothing could ever evaluate it"},
+		"ready without a way":     {with(row("ready", "b", "match: cmd/app")), "nothing could ever evaluate it"},
+		"url by name":             {with(row("page", "b", "match: cmd/app\nurl: https://example.org:443/")), "IP address"},
+		"url with a login":        {with(row("page", "b", "match: cmd/app\nurl: https://a:b@127.0.0.1:1/")), "only"},
+		"500 as presence":         {with(row("page", "b", page+"\nexpect_status: [502]")), "expect_status"},
+		"depends on nothing":      {with(row("page", "b", page+"\ndepends_on: west/unit/none")), "depends_on"},
+		"depends on enabled":      {with(row("page", "b", page+"\ndepends_on: west/unit/app")), "depends_on"},
+		"file, relative":          {with(row("file", "b", "match: a/b\ncadence: 1d\nproduced_by: x")), "clean absolute path"},
+		"file, dotdot":            {with(row("file", "b", "match: /a/../b\ncadence: 1d\nproduced_by: x")), "clean absolute path"},
+		"file, no producer":       {with(row("file", "b", "match: /a/b\ncadence: 1d")), "produced_by"},
+		"series, form":            {with(row("series", "b", "match: b\nmax_silence: 1h\nproduced_by: x")), "form"},
+		"series, over alone":      {with(row("series", "b", "match: b\nform: over\nproduced_by: x")), "over:"},
+		"volume, no floor":        {with(row("volume", "b", "match: b\nform: gauge\nmax_silence: 1h\nproduced_by: x")), "min_volume"},
+		"page excused":            {with(manualRow, row("page", "b", page+"\ndepends_on: west/unit/byhand")), "depends_on means nothing for a page row"},
+		"depends on another host": {with(strings.ReplaceAll(manualRow, "west", "east"), row("ready", "b", ready+"\ndepends_on: east/unit/byhand")), "same host"},
+		"depends on a waived one": {with(row("unit", "byhand", "match: byhand.service\nboot: manual\nstatus: \"waived: nobody starts it\"\nsince: \"2026-12-25\""), row("ready", "b", ready+"\ndepends_on: west/unit/byhand")), "same host"},
+		"unit of 400 days":        {with(row("unit", "b", "match: b.service\nboot: enabled\nmax_silence: 400d")), "ceiling"},
+		"scrape of 2 days":        {with(row("scrape", "b", "match: b\nmax_silence: 2d")), "ceiling"},
+		"series of 400 days":      {with(row("series", "b", "match: b\nform: present\nproduced_by: x\nmax_silence: 400d")), "ceiling"},
+		"eleven periods":          {with(row("timer", "b", "match: b.timer\ncadence: 1d\nmax_silence: 11d")), "times its cadence"},
+		"timestamp, no cadence":   {with(row("series", "b", "match: b\nform: timestamp\nproduced_by: x\nmax_silence: 26h")), "needs its cadence"},
+		"file, no cadence":        {with(row("file", "b", "match: /a/b\nproduced_by: x\nmax_silence: 26h")), "needs its cadence"},
+		"over: a constant":        {with(row("series", "b", "match: b_total\nform: over\nproduced_by: x\nover: vector(0) > 1")), "does not read b_total"},
+		"over: no expression":     {with(row("series", "b", "match: b_total\nform: over\nproduced_by: x\nover: \"never ever((\"")), "does not read b_total"},
+		"over: name in a string":  {with(row("series", "b", "match: b_total\nform: over\nproduced_by: x\nover: 'x{a=\"b_total\"} > 1'")), "does not read b_total"},
+		"over: open bracket":      {with(row("series", "b", "match: b_total\nform: over\nproduced_by: x\nover: sum(increase(b_total[1h]) > 0")), "brackets"},
+		"over: open string":       {with(row("series", "b", "match: b_total\nform: over\nproduced_by: x\nover: 'b_total{a=\"x} > 0'")), "brackets"},
+		"over: compares nothing":  {with(row("series", "b", "match: b_total\nform: over\nproduced_by: x\nover: rate(b_total[5m])")), "compares"},
+		"unit of the Pi-hole":     {with(strings.ReplaceAll(row("unit", "b", "match: b.service\nboot: enabled"), "west", "pihole")), "nothing could ever evaluate it"},
+		"file of a device":        {with(strings.ReplaceAll(row("file", "b", "match: /a/b\ncadence: 1d\nproduced_by: x"), "west", "lan")), "nothing could ever evaluate it"},
+		"ready asks for health":   {with(row("ready", "b", "match: cmd/app\nurl: https://127.0.0.1:20000/health")), "/ready"},
+		"a bare template owed":    {with(row("unit", "b", "match: b@.service\nboot: enabled")), "instance"},
+		"waived, no day":          {with(row("unit", "b", "match: b.service\nstatus: \"waived: an example, never started\"\nsince: \"\"")), "needs since"},
+		"planned, no day":         {with(row("unit", "b", "match: b.service\nstatus: \"planned: installed some day\"\nsince: \"\"")), "needs since"},
+		"planned, no such day":    {with(row("unit", "b", "match: b.service\nstatus: \"planned: installed some day\"\nsince: \"2026-02-30\"")), "not a day"},
+		"planned from tomorrow":   {with(row("unit", "b", "match: b.service\nstatus: \"planned: installed some day\"\nsince: \"2999-01-01\"")), "not come yet"},
+		"expected, with a day":    {with(row("unit", "b", "match: b.service\nboot: enabled\nsince: \"2026-12-01\"")), "since means nothing"},
+		"no review":               {sub("  review_after: 90d\n", ""), "defaults.review_after"},
+		"no ceiling":              {sub("unit: 1d, ", ""), "defaults.ceilings.unit"},
+		"ceiling of no kind":      {sub("unit: 1d,", "unit: 1d, rumour: 1d,"), "rumour"},
+		"behind nothing":          {with(row("page", "b", page+"\nbehind: west/unit/none")), "behind"},
+		"behind an enabled unit":  {with(row("page", "b", page+"\nbehind: west/unit/app")), "behind"},
+		"clock word":              {with(row("timer", "b", "match: b.timer\ncadence: 1d\nclock: moon")), "clock"},
+		"clock of a unit":         {with(row("unit", "b", "match: b.service\nboot: enabled\nclock: host-up")), "clock host-up means nothing"},
+		"runtime word":            {with(row("container", "b", "match: b\nboot: enabled\nruntime: podman\noutside: made by hand")), "runtime"},
+		"lxd, made by nobody":     {with(row("container", "b", "match: b\nboot: enabled\nruntime: lxd")), "outside"},
+		"any job, no list":        {with(row("job", "b", "match: \"*\"\nseries: s\nmax_silence: 8d")), "lists its jobs"},
+		"any job, no window":      {with(row("job", "b", "match: \"*\"\nseries: s\nrefused: r\nurl: http://127.0.0.1:1/metrics")), "max_silence is empty"},
+		"a named job, with url":   {with(row("job", "b", "match: b\ncadence: 1d\nseries: s\nrefused: r\nurl: http://127.0.0.1:1/metrics")), "lists its jobs"},
+		"artifact, no inputs":     {with(row("artifact", "b", "match: docs/a.md\nmax_silence: 7d")), "inputs"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, err := loadText(t, c.text)
@@ -235,11 +288,13 @@ func TestEveryFindingIsNamedAtOnce(t *testing.T) {
 
 func TestIncludeIsNeverSkipped(t *testing.T) {
 	for name, c := range map[string]struct{ sources, want string }{
-		"not YAML":         {"sources: [", "include.log_sources"},
-		"empty":            {"schema: unheaded.logging.sources/v1\nsources: []\n", "vacuously"},
-		"a bad row":        {strings.Replace(goodSources, "max_silence: 6h", "max_silence: soon", 1), "max_silence"},
-		"zero window":      {strings.Replace(goodSources, "max_silence: 6h", "max_silence: 0h", 1), "is zero"},
-		"gap with no date": {strings.Replace(goodSources, `, since: "2026-11-03"`, "", 1), "since"},
+		"not YAML":             {"sources: [", "include.log_sources"},
+		"empty":                {"schema: unheaded.logging.sources/v1\nsources: []\n", "vacuously"},
+		"a bad row":            {strings.Replace(goodSources, "max_silence: 6h", "max_silence: soon", 1), "max_silence"},
+		"zero window":          {strings.Replace(goodSources, "max_silence: 6h", "max_silence: 0h", 1), "is zero"},
+		"shipped, unjudged":    {strings.Replace(goodSources, "kind: journal-unit", "kind: file", 1), "nothing could ever evaluate it"},
+		"gap from tomorrow on": {strings.Replace(goodSources, "2026-11-03", "2999-01-01", 1), "not come yet"},
+		"gap with no date":     {strings.Replace(goodSources, `, since: "2026-11-03"`, "", 1), "since"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := fixture(t, goodHead+unitRow, c.sources)
@@ -335,7 +390,7 @@ func TestEveryKindHasAnEvaluator(t *testing.T) {
 	}
 }
 
-// An expected row that nothing evaluates yet is planned in the counts, never
+// An expected row that nothing evaluates yet is unwatched in the counts, never
 // covered; a warden that is built but not live on the host covers nothing.
 func TestCountsNeverCallAnUnwatchedRowCovered(t *testing.T) {
 	text := goodHead + unitRow +
@@ -343,7 +398,7 @@ func TestCountsNeverCallAnUnwatchedRowCovered(t *testing.T) {
 		row("unit", "p", "match: p.service\nstatus: \"planned: installed by Phase 4\"") +
 		row("heartbeat", "beat", "match: beat_seconds")
 	f := mustLoad(t, text)
-	if got, want := f.Counts()["west"][KindUnit], (Count{Planned: 2, Waived: 1}); got != want {
+	if got, want := f.Counts()["west"][KindUnit], (Count{Unwatched: 1, Planned: 1, Waived: 1}); got != want {
 		t.Errorf("units = %+v, want %+v", got, want)
 	}
 	if got, want := f.Counts()["west"][KindHeartbeat], (Count{Covered: 1}); got != want {
@@ -356,7 +411,7 @@ func TestCountsNeverCallAnUnwatchedRowCovered(t *testing.T) {
 	was := evaluators[KindUnit]
 	t.Cleanup(func() { evaluators[KindUnit] = was })
 	evaluators[KindUnit] = []Evaluator{{InWarden, "x", 4, true}}
-	if got, want := f.Counts()["west"][KindUnit], (Count{Planned: 2, Waived: 1}); got != want {
+	if got, want := f.Counts()["west"][KindUnit], (Count{Unwatched: 1, Planned: 1, Waived: 1}); got != want {
 		t.Errorf("warden built, host planned: %+v, want %+v", got, want)
 	}
 	f = mustLoad(t, strings.Replace(text, "west: {warden: planned}", "west: {warden: live}", 1))
@@ -370,12 +425,20 @@ func TestPossibleFollowsTheRow(t *testing.T) {
 		row("file", "prom", "match: /t/a.prom\ncadence: 1d\nproduced_by: x")+
 		row("file", "other", "match: /b/LATEST\ncadence: 1d\nproduced_by: x")+
 		row("series", "s", "match: s\nform: timestamp\ncadence: 1d\nproduced_by: x")+
+		row("series", "p", "match: s\nform: present\nmax_silence: 1h\nproduced_by: x")+
+		row("series", "o", "match: s\nform: over\nover: s > 1\nproduced_by: x")+
+		row("job", "one", "match: one\ncadence: 1d\nseries: s")+
+		row("job", "any", "match: \"*\"\nseries: s\nrefused: r\nurl: http://127.0.0.1:1/metrics\nmax_silence: 14d")+
 		row("ready", "gauge", "match: cmd/a\njob: a\nservice: a")+
 		row("ready", "asked", "match: cmd/b\nurl: http://127.0.0.1:1/ready"))
 	for s, want := range map[string][]string{
 		"west/file/prom":        {"ExpectedSeriesStale", "TestProvoke_File"},
 		"west/file/other":       {"TestProvoke_File"},
 		"west/series/s":         {"ExpectedSeriesStale"},
+		"west/series/p":         {"ExpectedSeriesAbsent"},
+		"west/series/o":         {"ExpectedSeriesOver"},
+		"west/job/one":          {"ExpectedJobLate"},
+		"west/job/any":          {"TestProvoke_Job"},
 		"west/ready/gauge":      {"ServiceNotReady"},
 		"west/ready/asked":      {"TestProvoke_Ready"},
 		"west/log-source/app":   {"ExpectedLogSourceSilent"},
@@ -389,5 +452,38 @@ func TestPossibleFollowsTheRow(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("%s: %v, want %v", s, got, want)
 		}
+	}
+}
+
+// What was planned or waived is named again after defaults.review_after, and a
+// row that a person starts is counted, never silent.
+func TestReviewAndByHand(t *testing.T) {
+	f := mustLoad(t, goodHead+unitRow+manualRow+
+		row("unit", "old", "match: old.service\nstatus: \"planned: installed some day\"\nsince: \"2026-09-01\"")+
+		row("unit", "older", "match: older.service\nstatus: \"waived: an example, never started\"\nsince: \"2026-08-01\"")+
+		row("unit", "new", "match: new.service\nstatus: \"planned: installed some day\"\nsince: \"2026-12-01\"")+
+		row("ready", "r", "match: cmd/app\nurl: https://127.0.0.1:20000/ready\ndepends_on: west/unit/byhand")+
+		row("page", "p", "match: cmd/app\nurl: https://127.0.0.1:20000/\nbehind: west/unit/byhand"))
+	names := func(rows []Row) (out []string) {
+		for _, r := range rows {
+			out = append(out, r.Signal)
+		}
+		return out
+	}
+	now := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
+	if got, want := names(f.ToReview(now)), []string{"west/unit/older", "west/unit/old"}; !slices.Equal(got, want) {
+		t.Errorf("ToReview = %v, want %v", got, want)
+	}
+	if got, want := names(f.ByHand()), []string{"west/unit/byhand", "west/ready/r", "west/page/p"}; !slices.Equal(got, want) {
+		t.Errorf("ByHand = %v, want %v", got, want)
+	}
+	if r, _ := f.Row("west/page/p"); !r.Owed() {
+		t.Error("a page with a hand-started unit behind it is not owed")
+	}
+	if r, _ := f.Row("west/log-source/app"); r.Clock != ClockHostUp {
+		t.Errorf("a log source counts by %q: its host may be off", r.Clock)
+	}
+	if r, _ := f.Row("west/unit/app"); r.Clock != ClockWall {
+		t.Errorf("clock left out reads %q", r.Clock)
 	}
 }

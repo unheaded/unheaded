@@ -26,7 +26,7 @@ import (
 type Tree struct {
 	Root      string   // the repository: artifacts and their inputs
 	Registry  string   // EXPECTATIONS_FILE
-	UnitsDir  string   // EXPECTATIONS_UNITS_DIR; user units in its user/ directory
+	UnitsDirs []string // EXPECTATIONS_UNITS_DIR, a list; user units in its user/ directory
 	Compose   []string // EXPECTATIONS_COMPOSE, separated by colons, as every list here
 	Scrape    []string // EXPECTATIONS_SCRAPE
 	Workflows string   // EXPECTATIONS_WORKFLOWS
@@ -62,11 +62,40 @@ func TreeFromEnv(root string) Tree {
 			}
 		}
 	}
+	units := []string{"deploy/systemd", "systemd"}
+	// The gate must not depend on where a module keeps its unit files.
+	_ = filepath.WalkDir(filepath.Join(root, "modules"), func(p string, d fs.DirEntry, err error) error {
+		dir := filepath.Dir(p)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return nil
+		case err != nil:
+			dir = p // Coverage reads it again, and says what is wrong with it
+		case d.IsDir() || !slices.Contains(unitExts, path.Ext(p)):
+			return nil
+		}
+		if rel, err := filepath.Rel(root, dir); err == nil && !slices.Contains(units, rel) {
+			units = append(units, rel)
+		}
+		return nil
+	})
+	// Every compose file a host can be started from; the main one first, since
+	// the others may be laid over it.
+	compose := []string{"docker-compose.yml", "monitoring/docker-compose.yml"}
+	for _, pat := range []string{"docker/*compose*.y*ml", "docker/*/*compose*.y*ml", "deploy/*/*compose*.y*ml"} {
+		if found, err := filepath.Glob(filepath.Join(root, filepath.FromSlash(pat))); err == nil {
+			for _, p := range found {
+				if rel, err := filepath.Rel(root, p); err == nil {
+					compose = append(compose, rel)
+				}
+			}
+		}
+	}
 	return Tree{
 		Root:      root,
 		Registry:  one("EXPECTATIONS_FILE", "config", "monitoring", "expectations.yaml"),
-		UnitsDir:  one("EXPECTATIONS_UNITS_DIR", "deploy", "systemd"),
-		Compose:   list("EXPECTATIONS_COMPOSE", "docker-compose.yml", "monitoring/docker-compose.yml"),
+		UnitsDirs: list("EXPECTATIONS_UNITS_DIR", units...),
+		Compose:   list("EXPECTATIONS_COMPOSE", compose...),
 		Scrape:    list("EXPECTATIONS_SCRAPE", scrape...),
 		Workflows: one("EXPECTATIONS_WORKFLOWS", ".github", "workflows"),
 		Scripts:   one("EXPECTATIONS_SCRIPTS", "scripts"),
@@ -81,11 +110,26 @@ type unitFile struct {
 	scope   string // system | user
 	oneshot bool   // Type=oneshot with no RemainAfterExit: gone between runs
 	period  time.Duration
+	writes  bool // to the textfile directory: a figure somebody reads
 }
+
+var unitExts = []string{".service", ".timer", ".path", ".socket", ".target", ".slice", ".mount"}
 
 func (u unitFile) stem() string { return strings.TrimSuffix(u.name, path.Ext(u.name)) }
 
-func readUnits(dir string) ([]unitFile, error) {
+func readUnits(dirs []string) ([]unitFile, error) {
+	var out []unitFile
+	for _, dir := range dirs {
+		us, err := readUnitDir(dir)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, us...)
+	}
+	return out, nil
+}
+
+func readUnitDir(dir string) ([]unitFile, error) {
 	var out []unitFile
 	for _, d := range []struct{ dir, scope string }{{dir, "system"}, {filepath.Join(dir, "user"), "user"}} {
 		entries, err := os.ReadDir(d.dir)
@@ -96,7 +140,7 @@ func readUnits(dir string) ([]unitFile, error) {
 			return nil, err
 		}
 		for _, e := range entries {
-			if e.IsDir() || !slices.Contains([]string{".service", ".timer", ".path", ".socket", ".target"}, path.Ext(e.Name())) {
+			if e.IsDir() || !slices.Contains(unitExts, path.Ext(e.Name())) {
 				continue
 			}
 			raw, err := readIn(d.dir, e.Name())
@@ -107,6 +151,9 @@ func readUnits(dir string) ([]unitFile, error) {
 			var typ, remain string
 			var cals, actives []string
 			for _, line := range strings.Split(string(raw), "\n") {
+				if l := strings.TrimSpace(line); !strings.HasPrefix(l, "#") && strings.Contains(l, "/textfile") {
+					u.writes = true
+				}
 				k, v, _ := strings.Cut(strings.TrimSpace(line), "=")
 				v = strings.TrimSpace(v)
 				switch strings.TrimSpace(k) {
@@ -174,9 +221,12 @@ func timerPeriod(calendars, actives []string) time.Duration {
 	}
 }
 
-// readCompose returns the container of every service.
+// readCompose returns the container of every service. A service that names no
+// container, image or build and that an earlier file has is that one, changed
+// by an overlay.
 func readCompose(files []string) ([]string, error) {
 	var out []string
+	seen := map[string]bool{}
 	for _, file := range files {
 		raw, err := readBounded(file)
 		if err != nil {
@@ -185,7 +235,9 @@ func readCompose(files []string) ([]string, error) {
 		var doc struct {
 			Name     string `yaml:"name"`
 			Services map[string]struct {
-				ContainerName string `yaml:"container_name"`
+				ContainerName string    `yaml:"container_name"`
+				Image         string    `yaml:"image"`
+				Build         yaml.Node `yaml:"build"`
 			} `yaml:"services"`
 		}
 		if err := yaml.Unmarshal(raw, &doc); err != nil {
@@ -195,7 +247,12 @@ func readCompose(files []string) ([]string, error) {
 			return nil, fmt.Errorf("%s: no services; refusing to pass vacuously", file)
 		}
 		for _, name := range sortedKeys(doc.Services) {
-			c := doc.Services[name].ContainerName
+			svc := doc.Services[name]
+			c := svc.ContainerName
+			if c == "" && svc.Image == "" && svc.Build.IsZero() && seen[name] {
+				continue
+			}
+			seen[name] = true
 			if c == "" { // what compose calls it: <project>-<service>-1
 				project := doc.Name
 				if project == "" {
@@ -255,8 +312,27 @@ func readScrape(files []string) (map[string]scrapeJob, error) {
 	return jobs, nil
 }
 
-// readWorkflows returns the workflow files that have a schedule.
-func readWorkflows(dir string) (scheduled []string, err error) {
+// cronPeriod reads the two forms this repository uses, daily and weekly; 0 is
+// any other, whose cadence then stands unchecked.
+func cronPeriod(cron string) time.Duration {
+	f := strings.Fields(cron)
+	num := func(s string) bool { _, err := strconv.Atoi(s); return err == nil }
+	if len(f) != 5 || !num(f[0]) || !num(f[1]) || f[2] != "*" || f[3] != "*" {
+		return 0
+	}
+	switch {
+	case f[4] == "*":
+		return 24 * time.Hour
+	case num(f[4]):
+		return 7 * 24 * time.Hour
+	}
+	return 0
+}
+
+// readWorkflows returns the workflow files that have a schedule, and how often
+// each runs (0 when it has several, or one of a form that is not read).
+func readWorkflows(dir string) (map[string]time.Duration, error) {
+	scheduled := map[string]time.Duration{}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
@@ -280,7 +356,16 @@ func readWorkflows(dir string) (scheduled []string, err error) {
 		if doc.On.Kind == yaml.MappingNode {
 			for i := 0; i < len(doc.On.Content); i += 2 {
 				if doc.On.Content[i].Value == "schedule" {
-					scheduled = append(scheduled, e.Name())
+					var crons []struct {
+						Cron string `yaml:"cron"`
+					}
+					if err := doc.On.Content[i+1].Decode(&crons); err != nil {
+						return nil, fmt.Errorf("%s: schedule: %w", e.Name(), err)
+					}
+					scheduled[e.Name()] = 0
+					if len(crons) == 1 {
+						scheduled[e.Name()] = cronPeriod(crons[0].Cron)
+					}
 				}
 			}
 		}
@@ -291,17 +376,24 @@ func readWorkflows(dir string) (scheduled []string, err error) {
 	return scheduled, nil
 }
 
-// readGenerators returns every scripts/gen-* and scripts/generate-* (D13).
+// readGenerators returns every gen-* and generate-* under scripts/ (D13).
 func readGenerators(dir string) ([]string, error) {
-	entries, err := os.ReadDir(dir)
+	var out []string
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(dir, p)
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() && (strings.HasPrefix(d.Name(), "gen-") || strings.HasPrefix(d.Name(), "generate-")) {
+			out = append(out, "scripts/"+filepath.ToSlash(rel))
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
-	}
-	var out []string
-	for _, e := range entries {
-		if !e.IsDir() && (strings.HasPrefix(e.Name(), "gen-") || strings.HasPrefix(e.Name(), "generate-")) {
-			out = append(out, "scripts/"+e.Name())
-		}
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("%s: no gen-* or generate-* script; refusing to pass vacuously", dir)
@@ -311,13 +403,14 @@ func readGenerators(dir string) ([]string, error) {
 
 var (
 	htmlRe     = regexp.MustCompile(`(?i)<!doctype html|<html[ >]`)
-	listenerRe = regexp.MustCompile(`\bhttp\.Server\{|\.(ListenAndServe|ListenAndServeTLS|Serve|ServeTLS)\(`)
+	listenerRe = regexp.MustCompile(`\bhttp\.Server\{|\.(ListenAndServe|ListenAndServeTLS|Serve|ServeTLS)\(|\bnet\.Listen[A-Za-z]*\(`)
 )
 
 // readPrograms walks cmd/ and services/ and returns every program, those that
 // serve something (any x.Serve(...): cmd/unheaded-auth gets its server from
-// pkg/tls, so its own source holds no http.Server), and those that hold a page: an *.html file, or a Go source
-// that writes one (cmd/wiki-server and cmd/unheaded-auth have no file).
+// pkg/tls, so its own source holds no http.Server; or a bare net.Listen), and
+// those that hold a page: an *.html file or a template, or a Go source that
+// writes one (cmd/wiki-server and cmd/unheaded-auth have no file).
 func readPrograms(dirs []string) (all, listeners, fronts map[string]bool, err error) {
 	all, listeners, fronts = map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, dir := range dirs {
@@ -341,7 +434,7 @@ func readPrograms(dirs []string) (all, listeners, fronts map[string]bool, err er
 				return nil // a file beside the programs
 			}
 			key := base + "/" + prog
-			if path.Ext(rest) == ".html" {
+			if slices.Contains([]string{".html", ".htm", ".gohtml", ".tmpl"}, path.Ext(rest)) {
 				fronts[key] = true
 			}
 			if path.Ext(rest) != ".go" || strings.HasSuffix(rest, "_test.go") {
@@ -412,7 +505,14 @@ func (j schedJob) period() time.Duration {
 
 // producerRe names the units whose work is a file or a time of last success
 // somewhere: a timer that fires proves nothing about what it left behind.
-var producerRe = regexp.MustCompile(`backup|drill|offsite|mirror`)
+var producerRe = regexp.MustCompile(`backup|drill|offsite|mirror|snapshot`)
+
+// hostMatcher finds a label matcher that says which host a series is of.
+var hostMatcher = regexp.MustCompile(`[{,]\s*(host|exported_host|instance)\s*=~?\s*"[^"]`)
+
+// theSources is the one list of log sources (ADR-123 question 10). The include
+// may not name another: a short copy would be as valid and miss the rest.
+const theSources = "config/logging/sources.yaml"
 
 // template is a unit's file name: foo@bar.service is made from foo@.service.
 func template(unit string) string {
@@ -430,7 +530,7 @@ func Coverage(t Tree, f *File) []error {
 	var errs []error
 	miss := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
 
-	units, err := readUnits(t.UnitsDir)
+	units, err := readUnits(t.UnitsDirs)
 	if err != nil {
 		miss("units: %w", err)
 	}
@@ -486,6 +586,11 @@ func Coverage(t Tree, f *File) []error {
 		}
 	}
 
+	if f.Include.LogSources != theSources {
+		miss("include.log_sources is %q, not %s", f.Include.LogSources, theSources)
+	}
+	errs = append(errs, checkHosts(f)...)
+
 	// The tree against the registry.
 	timers := map[string]bool{}
 	unitFiles := map[string]unitFile{}
@@ -511,7 +616,7 @@ func Coverage(t Tree, f *File) []error {
 			}
 			miss("%s %s %s has no unit row", u.scope, what, u.name)
 		}
-		if path.Ext(u.name) == ".service" && producerRe.MatchString(u.name) && !named["producer"][u.name] {
+		if path.Ext(u.name) == ".service" && (u.writes || producerRe.MatchString(u.name)) && !named["producer"][u.name] {
 			miss("%s makes something, and no file or series row has produced_by: %s", u.name, u.name)
 		}
 	}
@@ -533,7 +638,7 @@ func Coverage(t Tree, f *File) []error {
 			}
 		}
 	}
-	for _, w := range workflows {
+	for _, w := range sortedKeys(workflows) {
 		if !named[KindWorkflow][w] {
 			miss("scheduled workflow %s has no workflow row", w)
 		}
@@ -558,6 +663,9 @@ func Coverage(t Tree, f *File) []error {
 			miss("scheduler job %s has no job row", j.Name)
 		}
 	}
+	if !named[KindJob][AnyJob] {
+		miss("no job row with match %q: a job added to the running scheduler would be seen by nobody", AnyJob)
+	}
 	for _, h := range sortedKeys(f.Hosts) {
 		if f.Hosts[h].Warden != WardenNone && !named[KindHeartbeat][h] {
 			miss("host %s has no heartbeat row", h)
@@ -565,6 +673,20 @@ func Coverage(t Tree, f *File) []error {
 	}
 
 	// The registry against the tree.
+	runsOn := map[string][]string{} // a service's file name: the hosts with a row for it or its timer
+	for _, r := range f.Rows {
+		if r.Kind != KindUnit && r.Kind != KindTimer {
+			continue
+		}
+		p := template(r.Match)
+		if r.Kind == KindTimer {
+			p = strings.TrimSuffix(p, ".timer") + ".service"
+		}
+		if !slices.Contains(runsOn[p], r.Host) {
+			runsOn[p] = append(runsOn[p], r.Host)
+			slices.Sort(runsOn[p])
+		}
+	}
 	for _, r := range f.Rows {
 		stale := func(format string, a ...any) {
 			errs = append(errs, fmt.Errorf("%s: "+format, append([]any{r.Signal}, a...)...))
@@ -607,8 +729,10 @@ func Coverage(t Tree, f *File) []error {
 				stale("scrape job %s has %d targets: name one with instance:", r.Match, len(j.targets))
 			}
 		case KindWorkflow:
-			if !slices.Contains(workflows, r.Match) {
+			if p, ok := workflows[r.Match]; !ok {
 				stale("stale: no scheduled workflow %s", r.Match)
+			} else if p != 0 && r.Cadence.Duration() != 0 && p != r.Cadence.Duration() {
+				stale("cadence %s, and the workflow runs every %s", r.Cadence, p)
 			}
 		case KindPage, KindReady:
 			if !programs[r.Match] {
@@ -622,6 +746,9 @@ func Coverage(t Tree, f *File) []error {
 				}
 			}
 		case KindJob:
+			if r.Match == AnyJob {
+				continue // the running scheduler's own list, which the tree does not have
+			}
 			i := slices.IndexFunc(jobs, func(j schedJob) bool { return j.Name == r.Match })
 			if i < 0 {
 				stale("stale: no scheduler job %s", r.Match)
@@ -644,6 +771,15 @@ func Coverage(t Tree, f *File) []error {
 				continue // what makes it may not be built either
 			}
 			p := template(r.ProducedBy)
+			if on := runsOn[p]; r.Kind != KindFile && len(on) > 1 && !hostMatcher.MatchString(r.Match) {
+				stale("%s runs on %s: match must say host= or instance=, or one hides the other", p, strings.Join(on, ", "))
+			}
+			for _, scope := range []string{"system ", "user "} {
+				t := strings.TrimSuffix(p, path.Ext(p)) + ".timer"
+				if u := unitFiles[scope+t]; u.period != 0 && r.Cadence.Duration() != 0 && r.Cadence.Duration() != max(u.period, time.Minute) {
+					stale("cadence %s, and %s fires every %s", r.Cadence, t, u.period)
+				}
+			}
 			if _, sys := unitFiles["system "+p]; !sys {
 				if _, user := unitFiles["user "+p]; !user && !slices.Contains(containers, r.ProducedBy) {
 					stale("stale: produced_by %s is no unit file and no compose container", r.ProducedBy)
@@ -652,5 +788,39 @@ func Coverage(t Tree, f *File) []error {
 		}
 	}
 	sort.SliceStable(errs, func(i, j int) bool { return errs[i].Error() < errs[j].Error() })
+	return errs
+}
+
+// checkHosts holds on_hosts and the rows together, both ways. The tree does
+// not say where a unit is installed or which instances of a template run, so
+// without the list one row of a pair could go and nothing would notice.
+func checkHosts(f *File) []error {
+	var errs []error
+	have := map[string][]string{} // <kind>/<name>: hosts
+	instance := map[string]bool{}
+	for _, r := range f.Rows {
+		if r.Kind == KindLogSource {
+			continue // sources.yaml is its own list
+		}
+		_, key, _ := strings.Cut(r.Signal, "/")
+		have[key] = append(have[key], r.Host)
+		if r.Kind == KindUnit && template(r.Match) != r.Match {
+			instance[key] = true
+		}
+	}
+	for _, key := range sortedKeys(f.OnHosts) {
+		for _, h := range f.OnHosts[key] {
+			if !slices.Contains(have[key], h) {
+				errs = append(errs, fmt.Errorf("%s/%s is in on_hosts and has no row", h, key))
+			}
+		}
+	}
+	for _, key := range sortedKeys(have) {
+		hosts, listed := have[key], f.OnHosts[key]
+		slices.Sort(hosts)
+		if (len(hosts) > 1 || instance[key]) && slices.ContainsFunc(hosts, func(h string) bool { return !slices.Contains(listed, h) }) {
+			errs = append(errs, fmt.Errorf("%s has rows on %s: on_hosts must list them", key, strings.Join(hosts, ", ")))
+		}
+	}
 	return errs
 }

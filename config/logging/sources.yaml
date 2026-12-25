@@ -853,28 +853,28 @@ sources:
     status: gap
     since: "2026-11-03"
     note: "D4: ships once vector-east is installed (Step 170)"
-  - id: east/unheaded-dashboard-backend
+  - id: east/unheaded-dashboard
     host: east
     kind: journal-unit
-    match: unheaded-dashboard-backend.service
+    match: unheaded-dashboard.service
     retention: operational
     max_silence: 6h
     canary: http-get
     owner: developer
     status: gap
     since: "2026-11-03"
-    note: "D4: ships once vector-east is installed (Step 170)"
-  - id: east/unheaded-kanban-app
+    note: "the unit that runs since 2026-12-07, before that unheaded-dashboard-backend.service. D4: ships once vector-east is installed (Step 170)"
+  - id: east/unheaded-kanban
     host: east
     kind: journal-unit
-    match: unheaded-kanban-app.service
+    match: unheaded-kanban.service
     retention: operational
     max_silence: 6h
     canary: http-get
     owner: developer
     status: gap
     since: "2026-11-03"
-    note: "D4: ships once vector-east is installed (Step 170)"
+    note: "the unit that runs since 2026-12-07, before that unheaded-kanban-app.service. D4: ships once vector-east is installed (Step 170)"
   - id: east/unheaded-kev-poller
     host: east
     kind: journal-unit
@@ -1712,24 +1712,28 @@ sources:
     status: gap
     since: "2026-11-24"
     note: "D4: ships once vector-east is installed (Step 170); ADR-153"
-  - id: unit/unheaded-honeypot-persona
+  - id: east/unheaded-honeypot-persona
     host: east
     kind: journal-unit
     match: unheaded-honeypot@.service
     retention: audit
     max_silence: n/a
-    canary: "none: excluded"
+    canary: "none: a decoy is quiet until somebody touches it"
     owner: sentinel
-    status: "excluded:unit file only, on feat/decoy-hosts; installed nowhere (ADR-154, built off 2026-12-01). Once a persona runs, its logins, typed commands and bait reads are audit records and ship with the honeypot's (D4: 90 days)"
-  - id: unit/unheaded-honeypot-net
+    status: gap
+    since: "2026-12-01"
+    note: "live on east since 2026-12-01 (router, bastion, web; wiki/Tripwire.md, ADR-154): logins, typed commands and bait reads are audit records and stay in east's own journal until vector-east is installed (Step 170), then ship with the honeypot's (D4: 90 days)"
+  - id: east/unheaded-honeypot-net
     host: east
     kind: journal-unit
     match: unheaded-honeypot-net@.service
     retention: operational
     max_silence: n/a
-    canary: "none: excluded"
+    canary: "none: one line a start and a stop"
     owner: sentinel
-    status: "excluded:unit file only; installed nowhere (ADR-154). A oneshot that makes a persona's namespace: one line per start and stop, so no silence bound fits"
+    status: gap
+    since: "2026-12-01"
+    note: "live on east since 2026-12-01 (ADR-154): the oneshot that makes a persona's namespace; ships once vector-east is installed (Step 170), and no silence bound fits it"
   - id: east/unheaded-watch-sample
     host: east
     kind: journal-unit
@@ -1771,24 +1775,6 @@ sources:
     canary: "none: excluded"
     owner: architect
     status: "excluded:installed on east as unheaded-unheaded-daemon.service (see east/unheaded-unheaded-daemon); deploy name differs"
-  - id: unit/unheaded-dashboard
-    host: west
-    kind: journal-unit
-    match: unheaded-dashboard.service
-    retention: operational
-    max_silence: n/a
-    canary: "none: excluded"
-    owner: architect
-    status: "excluded:installed on east as unheaded-dashboard-backend.service (see east/unheaded-dashboard-backend); deploy name differs"
-  - id: unit/unheaded-kanban
-    host: west
-    kind: journal-unit
-    match: unheaded-kanban.service
-    retention: operational
-    max_silence: n/a
-    canary: "none: excluded"
-    owner: architect
-    status: "excluded:installed on east as unheaded-kanban-app.service (see east/unheaded-kanban-app); deploy name differs"
   - id: west/unheaded-health-sweep
     host: west
     kind: journal-unit

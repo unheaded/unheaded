@@ -51,6 +51,10 @@ type Source struct {
 	Burst int `yaml:"burst"`
 }
 
+// AheadOfUTC is the farthest a local clock is ahead of UTC: a day written
+// today, anywhere, has begun by now plus this.
+const AheadOfUTC = 14 * time.Hour
+
 // SyslogKind is the kind of a row the syslog relay accepts (ADR-124).
 const SyslogKind = "syslog-device"
 
@@ -141,8 +145,10 @@ func Validate(sources []Source) []error {
 			errs = append(errs, fmt.Errorf("%s: an excluded source needs a reason, not %q", where, s.Status))
 		}
 		if s.Since != "" {
-			if _, err := time.Parse(time.DateOnly, s.Since); err != nil {
+			if day, err := time.Parse(time.DateOnly, s.Since); err != nil {
 				errs = append(errs, fmt.Errorf("%s: since %q is not a day, YYYY-MM-DD", where, s.Since))
+			} else if day.After(time.Now().Add(AheadOfUTC)) {
+				errs = append(errs, fmt.Errorf("%s: since %s has not come yet: its age would never be told", where, s.Since))
 			}
 		}
 		if s.Rate < 0 || s.Burst < 0 {

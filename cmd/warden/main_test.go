@@ -10,6 +10,9 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
+
+	"unheaded/pkg/expectations"
 )
 
 const repo = "../.."
@@ -71,5 +74,48 @@ func TestCheckRefusesABadRegistry(t *testing.T) {
 	}
 	if code, _, _ := call("check", "--root", repo, "--registry", bad+".gone"); code != 1 {
 		t.Errorf("a missing registry: exit %d", code)
+	}
+}
+
+// The columns are the figures the registry exists to give: each count stands
+// under its own heading.
+func TestCountsStandUnderTheirHeading(t *testing.T) {
+	f := &expectations.File{Hosts: map[string]expectations.Host{"west": {Warden: "planned"}}}
+	add := func(n int, r expectations.Row) {
+		for range n {
+			r.Host = "west"
+			f.Rows = append(f.Rows, r)
+		}
+	}
+	f.Defaults.GapMaxAge, f.Defaults.ReviewAfter = "30d", "90d"
+	add(1, expectations.Row{Kind: "heartbeat", Status: "expected"}) // HeartbeatMissing judges it
+	add(2, expectations.Row{Kind: "unit", Status: "expected", Boot: "manual"})
+	add(3, expectations.Row{Kind: "unit", Status: "planned: some day", Since: "2026-09-01"})
+	add(4, expectations.Row{Kind: "unit", Status: "waived: a demo", Since: "2026-12-20"})
+	add(5, expectations.Row{Kind: "log-source", Status: "gap: gap", Since: "2026-11-01"})
+	var b bytes.Buffer
+	printCounts(&b, f, "", time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC))
+	lines := strings.Split(b.String(), "\n")
+	head, all := strings.Fields(lines[0]), []string(nil)
+	for _, l := range lines {
+		if strings.HasPrefix(l, "all ") {
+			all = strings.Fields(l)
+		}
+	}
+	got := map[string]string{}
+	for i, h := range head {
+		if i < len(all) {
+			got[h] = all[i]
+		}
+	}
+	for h, want := range map[string]string{"ROWS": "15", "COVERED": "1", "UNWATCHED": "2", "PLANNED": "3", "WAIVED": "4", "GAP": "5"} {
+		if got[h] != want {
+			t.Errorf("%s = %q, want %s in:\n%s", h, got[h], want, b.String())
+		}
+	}
+	for _, l := range []string{"while stopped: 2\n", "longer than 30d: 5\n", "looked at again: 3\n"} {
+		if !strings.Contains(b.String(), l) {
+			t.Errorf("no line ends in %q:\n%s", l, b.String())
+		}
 	}
 }

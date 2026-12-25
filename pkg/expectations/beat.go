@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -33,18 +35,28 @@ const (
 // carries counts, signal ids and times: no log text, no address, no reason in
 // free words. The receiver judges silence by its own clock; the times in here
 // are for people.
+//
+// Validate knows only what is in the beat. Two things are the receiver's to
+// hold: that Host and the signals' hosts are the sender its token names (and
+// those it watches), and that Checked is what its own registry says that host
+// has to check.
 type Beat struct {
 	Host     string `json:"host"`
 	BootID   string `json:"boot_id"`
 	Sequence uint64 `json:"seq"` // from 1, moves forward within a boot
-	Checked  int    `json:"checked"`
-	Missing  int    `json:"missing"`
-	Unknown  int    `json:"unknown"` // could not be read: never counted as present
+	// Checked is every row the warden went through: those present, and the
+	// Missing, Unknown and Waiting ones. A beat that checked nothing is refused.
+	Checked int `json:"checked"`
+	Missing int `json:"missing"`
+	Unknown int `json:"unknown"` // could not be read: never counted as present
+	// Waiting are rows whose unit or container is started by hand and is not:
+	// the row itself, and a page that has it behind. Neither present nor missing.
+	Waiting int `json:"waiting"`
 	// Findings are the missing signals, the longest missing first, at most
 	// MaxBeatFindings; Missing is the true number.
 	Findings []BeatFinding `json:"findings,omitempty"`
-	// Manual are the rows with boot: manual that are not started, at most
-	// MaxBeatFindings.
+	// Manual are the waiting rows, at most MaxBeatFindings; Waiting is the true
+	// number. The daily line names them for as long as they wait.
 	Manual []string  `json:"manual,omitempty"`
 	Path   AlertPath `json:"alert_path"`
 	// DigestDay is the UTC day of the last digest the relay accepted from the
@@ -83,21 +95,26 @@ func (b Beat) Validate() error {
 	if b.Sequence == 0 {
 		bad("seq is 0")
 	}
-	if b.Checked < 0 || b.Checked > maxSignals || b.Missing < 0 || b.Unknown < 0 ||
-		b.Missing > b.Checked || b.Unknown > b.Checked-b.Missing {
-		bad("counts do not add up: checked %d, missing %d, unknown %d", b.Checked, b.Missing, b.Unknown)
+	if b.Checked == 0 {
+		bad("nothing was checked: that is no good news")
+	}
+	if b.Checked < 0 || b.Checked > maxSignals || min(b.Missing, b.Unknown, b.Waiting) < 0 ||
+		max(b.Missing, b.Unknown, b.Waiting) > maxSignals || b.Missing+b.Unknown+b.Waiting > b.Checked {
+		bad("counts do not add up: checked %d, missing %d, unknown %d, waiting %d", b.Checked, b.Missing, b.Unknown, b.Waiting)
 	}
 	if want := min(b.Missing, MaxBeatFindings); len(b.Findings) != want {
 		bad("%d findings for %d missing, want %d", len(b.Findings), b.Missing, want)
 	}
-	if len(b.Manual) > MaxBeatFindings {
-		bad("%d manual rows, at most %d", len(b.Manual), MaxBeatFindings)
+	if want := min(b.Waiting, MaxBeatFindings); len(b.Manual) != want {
+		bad("%d manual rows for %d waiting, want %d", len(b.Manual), b.Waiting, want)
 	}
 	seen := map[string]bool{}
 	id := func(s string) {
 		switch {
 		case !ValidSignal(s):
 			bad("a signal id is malformed")
+		case !slices.Contains(Kinds, strings.Split(s, "/")[1]):
+			bad("a signal id has a kind that is none")
 		case seen[s]:
 			bad("signal %s is named twice", s)
 		}
@@ -148,7 +165,7 @@ func (b Beat) Encode() ([]byte, error) {
 }
 
 // DecodeBeat reads one beat from r: never more than the bound, no unknown
-// field, nothing after the object. Its errors carry no text of the sender's.
+// field, nothing after the object, every count there and once. Its errors carry no text of the sender's.
 func DecodeBeat(r io.Reader) (Beat, error) {
 	raw, err := io.ReadAll(io.LimitReader(r, MaxBeatBytes+1))
 	if err != nil {
@@ -168,6 +185,11 @@ func DecodeBeat(r io.Reader) (Beat, error) {
 	}
 	if err := b.Validate(); err != nil {
 		return Beat{}, fmt.Errorf("beat: %w", err)
+	}
+	// A count left out reads as 0 and a field given twice as its last value:
+	// only what Encode writes is a beat.
+	if want, err := json.Marshal(b); err != nil || !bytes.Equal(raw, want) {
+		return Beat{}, errors.New("beat: not in the form Encode writes: a field is left out, given twice or out of order")
 	}
 	return b, nil
 }

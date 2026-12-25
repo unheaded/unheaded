@@ -4,6 +4,7 @@
 package expectations
 
 import (
+	"fmt"
 	"path"
 	"slices"
 )
@@ -28,7 +29,7 @@ type Evaluator struct {
 }
 
 // evaluators is who judges each kind. A phase that builds one sets Built in
-// the same commit; until then the rows it would judge count as planned.
+// the same commit; until then the rows it would judge count as unwatched.
 var evaluators = map[string][]Evaluator{
 	KindScrape:    {{InStack, "ExpectedScrapeDown", 2, false}, {InWarden, "TestProvoke_Scrape", 4, false}},
 	KindSeries:    {{InStack, "ExpectedSeriesAbsent", 2, false}, {InStack, "ExpectedSeriesStale", 2, false}, {InStack, "ExpectedSeriesOver", 2, false}},
@@ -41,16 +42,25 @@ var evaluators = map[string][]Evaluator{
 	KindPage:      {{InWarden, "TestProvoke_Page", 4, false}},
 	KindLogSource: {{InStack, "ExpectedLogSourceSilent", 2, false}, {InWarden, "TestProvoke_LogSource", 4, false}},
 	KindVolume:    {{InStack, "ExpectedVolumeDrop", 2, false}},
-	KindJob:       {{InStack, "ExpectedJobLate", 2, false}},
+	KindJob:       {{InStack, "ExpectedJobLate", 2, false}, {InWarden, "TestProvoke_Job", 4, false}},
 	KindWorkflow:  {{InStack, "ExpectedRunMissing", 2, false}},
 	KindHeartbeat: {{InStack, "HeartbeatMissing", 0, true}, {InMailer, "unheaded_beat_state", 5, false}},
 	KindDelivery:  {{InStack, "DeliveryReceiptMissing", 6, false}},
 }
 
-// howEvaluated is what a row must carry for something to be able to judge it.
-var howEvaluated = map[string]string{
-	KindReady: "a ready row needs url: (the host's warden asks it) or job: and service: (the scrape that carries its gauge)",
-	KindPage:  "a page row needs url:, the front's own listener",
+// whyNot says what is wrong with a row that no evaluator could judge.
+func (f *File) whyNot(r Row) string {
+	switch {
+	case f.Hosts[r.Host].Warden == WardenNone && r.Kind != KindLogSource:
+		return fmt.Sprintf("%s has no warden, and another host's cannot look at a %s there", r.Host, r.Kind)
+	case r.Kind == KindReady:
+		return "a ready row needs url: (the host's warden asks it) or job: and service: (the scrape that carries its gauge)"
+	case r.Kind == KindPage:
+		return "a page row needs url:, the front's own listener"
+	case r.Kind == KindLogSource:
+		return "no counter and no gauge carries a source of kind " + r.LogKind
+	}
+	return "no evaluator fits what the row says"
 }
 
 // EvaluatedBy names who judges a kind. It is never empty for a kind in Kinds.
@@ -65,6 +75,8 @@ func (f *File) possible(r Row) []Evaluator {
 	for _, e := range evaluators[r.Kind] {
 		ok := true
 		switch {
+		case e.Where == InWarden && r.Kind != KindLogSource && f.Hosts[r.Host].Warden == WardenNone:
+			ok = false // systemctl, stat and a loopback address mean the warden's own host
 		case r.Kind == KindSeries:
 			ok = e.Name == map[string]string{"present": "ExpectedSeriesAbsent", "timestamp": "ExpectedSeriesStale", "over": "ExpectedSeriesOver"}[r.Form]
 		case r.Kind == KindScrape && e.Where == InWarden, r.Kind == KindReady && e.Where == InWarden, r.Kind == KindPage:
@@ -77,6 +89,8 @@ func (f *File) possible(r Row) []Evaluator {
 			ok = slices.Contains([]string{"journal-unit", "journal-container", "syslog-device"}, r.LogKind)
 		case r.Kind == KindLogSource && e.Where == InWarden: // the relay's own gauge
 			ok = r.LogKind == "syslog-device"
+		case r.Kind == KindJob: // the stack knows the periods of the tree's jobs, the running scheduler all its jobs
+			ok = (e.Where == InWarden) == (r.Match == AnyJob)
 		}
 		if ok {
 			out = append(out, e)
@@ -117,17 +131,17 @@ func (r Row) State() string {
 
 // Count is how the rows of one host and kind stand. Covered are the ones
 // something evaluates; a row that is expected and that nothing evaluates yet
-// is Planned, never Covered.
+// is Unwatched, never Covered; Planned are those whose own status says so.
 type Count struct {
-	Covered, Planned, Waived, Gap int
+	Covered, Unwatched, Planned, Waived, Gap int
 }
 
 // Total is every row counted.
-func (c Count) Total() int { return c.Covered + c.Planned + c.Waived + c.Gap }
+func (c Count) Total() int { return c.Covered + c.Unwatched + c.Planned + c.Waived + c.Gap }
 
 // Add returns the sum of two counts.
 func (c Count) Add(o Count) Count {
-	return Count{c.Covered + o.Covered, c.Planned + o.Planned, c.Waived + o.Waived, c.Gap + o.Gap}
+	return Count{c.Covered + o.Covered, c.Unwatched + o.Unwatched, c.Planned + o.Planned, c.Waived + o.Waived, c.Gap + o.Gap}
 }
 
 // Counts returns the count of every host and kind that has a row.
@@ -149,7 +163,7 @@ func (f *File) Counts() map[string]map[string]Count {
 			if len(f.Evaluators(r)) > 0 {
 				c.Covered++
 			} else {
-				c.Planned++
+				c.Unwatched++
 			}
 		}
 		out[r.Host][r.Kind] = c

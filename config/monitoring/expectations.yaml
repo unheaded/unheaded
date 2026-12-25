@@ -9,10 +9,13 @@
 # signal:   <host>/<kind>/<name>, unique
 # absence:  what it means that this is missing, in words for a person
 # status:   expected (the default) | "planned: <why>" | "waived: <why>"; the last
-#           two satisfy the gate, are evaluated by nothing, and are counted apart
+#           two satisfy the gate, are evaluated by nothing, are counted apart,
+#           and carry since:, the day they were last decided. Once that is older
+#           than defaults.review_after they are named again: write why anew, with
+#           today's date, or change the row.
 # urgency:  none (the default) until a soak week; ticket after it; never page here
 #
-# A row that is expected and that nothing evaluates yet counts as planned
+# A row that is expected and that nothing evaluates yet counts as unwatched
 # (`go run ./cmd/warden check`), never as covered.
 #
 # A lane that adds rows adds a block of its own at the end of the file.
@@ -25,6 +28,9 @@ defaults:
   daily_max_silence: 26h    # ... and a daily one for this long
   ready_max_silence: 5m     # units, containers, scrapes, readiness, pages
   gap_max_age: 30d          # a log source may be a known gap this long before it is named
+  review_after: 90d         # ... and a row planned or waived this long before it is looked at again
+  # The longest max_silence of a row with no cadence. One with a cadence may have ten times that.
+  ceilings: {scrape: 1d, series: 1d, unit: 1d, container: 1d, artifact: 30d, ready: 1d, page: 1d, log-source: 14d, volume: 1d, job: 14d, heartbeat: 1d, delivery: 3d}
   volume: {below: 0.10, of: median, over: 7d, min_days: 4}
 
 # warden: planned | live | none. Rules that read a warden's series exist only
@@ -37,6 +43,47 @@ hosts:
 
 include:
   log_sources: config/logging/sources.yaml  # one list, not two (ADR-123 question 10)
+
+
+# What must have a row on which host: the tree cannot say where a unit is
+# installed, nor which instances of a template run. Everything that has rows on
+# two hosts, and every instance, stands here; the gate holds both ways, so a row
+# of a pair cannot go without a word.
+on_hosts:
+  unit/huginn: [west, east]
+  unit/node-exporter: [west, east]
+  unit/unheaded-kev-poller: [west, east]
+  unit/unheaded-chaos-controller: [west, east]
+  unit/unheaded-chaos-guard: [west, east]
+  unit/unheaded-trace-collector: [west, east]
+  unit/unheaded-baseline-path: [west, east]
+  unit/unheaded-lab-netns-125: [west]
+  unit/wg-quick-wg0: [west, east]
+  unit/unheaded-honeypot-router: [east]
+  unit/unheaded-honeypot-net-router: [east]
+  unit/unheaded-honeypot-bastion: [east]
+  unit/unheaded-honeypot-net-bastion: [east]
+  unit/unheaded-honeypot-web: [east]
+  unit/unheaded-honeypot-net-web: [east]
+  unit/unheaded-nft-table-watch: [east]
+  unit/unheaded-nft-table-honeypot: [east]
+  timer/unheaded-baseline: [west, east]
+  timer/unheaded-crypto-facts: [west, east]
+  scrape/node_exporter: [west, east]
+  scrape/huginn: [west, east]
+  scrape/trace-collector: [west, east]
+  scrape/kev-poller: [west, east]
+  scrape/dashboard-backend: [west, east]
+  ready/dashboard-backend: [west, east]
+  ready/kanban-app: [west, east]
+  ready/kev-poller: [west, east]
+  ready/chaos-controller: [west, east]
+  series/kev-feed: [west, east]
+  series/crypto-facts: [west, east]
+  series/memory-pressure: [west, east]
+  series/warden-cycle: [west, east]
+  heartbeat/mailer: [west, east]
+  file/textfile-crypto-facts: [west, east]
 
 expectations:
   # === west: units ============================================================
@@ -199,6 +246,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#unit
     status: "waived: a boot on demand that ends by itself"
+    since: "2026-12-25"
   - signal: west/unit/unheaded-well-offsite
     host: west
     kind: unit
@@ -207,6 +255,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#unit
     status: "waived: runs after each good backup and ends; west/series/well-offsite judges what it leaves behind"
+    since: "2026-12-25"
   - signal: west/unit/docker
     host: west
     kind: unit
@@ -227,6 +276,53 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#unit
 
+  - signal: west/unit/auditd
+    host: west
+    kind: unit
+    match: auditd.service
+    boot: enabled
+    outside: the distribution's package; its rules come from deploy/ansible
+    absence: "who changed what on west is no longer recorded, and the trail has a hole"
+    owner: stevie
+    runbook: wiki/Expectations.md#unit
+  - signal: west/unit/chrony
+    host: west
+    kind: unit
+    match: chrony.service
+    boot: enabled
+    outside: the distribution's package
+    absence: "west's clock drifts: a token, a certificate or a log line is then early or late"
+    owner: stevie
+    runbook: wiki/Expectations.md#unit
+  - signal: west/unit/ssh-socket
+    host: west
+    kind: unit
+    match: ssh.socket
+    boot: enabled
+    outside: the distribution's package; its ports are an override on the host
+    absence: nobody can log in to west from another machine
+    owner: stevie
+    runbook: wiki/Expectations.md#unit
+  - signal: west/unit/kingdom-shutdown
+    host: west
+    kind: unit
+    match: kingdom-shutdown.service
+    boot: enabled
+    absence: "west goes down without the planned-stop mark and without stopping the stack in order: every reboot looks like an outage"
+    owner: stevie
+    runbook: wiki/Expectations.md#unit
+    note: from systemd/, not deploy/systemd; it is active from boot on and does its work when it stops
+  - signal: west/unit/kingdom-startup
+    host: west
+    kind: unit
+    match: kingdom-startup.service
+    absence: the stack does not start by itself after a boot
+    owner: stevie
+    runbook: wiki/Expectations.md#unit
+    status: "waived: disabled on purpose, west does not start the stack at boot"
+    since: "2026-12-25"
+    decided: ADR-150 answer 15
+
   # The Zhen module on west (ADR-149): owed only while its switch is on.
   - signal: west/unit/unheaded-zhen-target
     host: west
@@ -236,6 +332,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#unit
     status: "waived: it is the switch itself; off is a choice, and the rows with module: zhen follow it"
+    since: "2026-12-25"
   - signal: west/unit/unheaded-zhen-module
     host: west
     kind: unit
@@ -295,6 +392,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#unit
     status: "waived: runs in compose on west (west/container/auth)"
+    since: "2026-12-25"
   - signal: west/unit/unheaded-sword-unit
     host: west
     kind: unit
@@ -303,6 +401,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#unit
     status: "waived: runs in compose, and only during a deploy (S-WATCH-TRUE, W1)"
+    since: "2026-12-25"
   - signal: west/unit/unheaded-daemon-unit
     host: west
     kind: unit
@@ -311,6 +410,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#unit
     status: "waived: west runs no Cuirass until a tenant is placed (ADR-147 decisions 7 and 14)"
+    since: "2026-12-25"
   - signal: west/unit/unheaded-anomaly
     host: west
     kind: unit
@@ -319,6 +419,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#unit
     status: "planned: installed on no host (ADR-108)"
+    since: "2026-12-25"
   - signal: west/unit/unheaded-heimdall
     host: west
     kind: unit
@@ -327,6 +428,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#unit
     status: "planned: no host runs it until its key custody is decided (S-IRON-GATE E2)"
+    since: "2026-12-25"
   - signal: west/unit/unheaded-nft
     host: west
     kind: unit
@@ -335,6 +437,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#unit
     status: "planned: installed when west's ruleset is confirmed (S-WEST-GROUND sitting 5)"
+    since: "2026-12-25"
   - signal: west/unit/unheaded-vor-refresh
     host: west
     kind: unit
@@ -343,6 +446,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#unit
     status: "planned: installed by S-WIKI-VOR Phase 8, attended"
+    since: "2026-12-25"
   - signal: west/unit/unheaded-vor-refresh-path
     host: west
     kind: unit
@@ -351,6 +455,45 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#unit
     status: "planned: installed by S-WIKI-VOR Phase 8, attended"
+    since: "2026-12-25"
+
+  # Slices: names for the accounting, with no limit in them (ADR-147 decision 13).
+  - signal: west/unit/unheaded-slice
+    host: west
+    kind: unit
+    match: unheaded.slice
+    absence: what the whole stack uses is not added up
+    owner: stevie
+    runbook: wiki/Expectations.md#unit
+    status: "waived: a slice is there while something runs in it, and nothing stops when it is gone"
+    since: "2026-12-25"
+  - signal: west/unit/unheaded-host-slice
+    host: west
+    kind: unit
+    match: unheaded-host.slice
+    absence: what the units of every host use is not added up
+    owner: stevie
+    runbook: wiki/Expectations.md#unit
+    status: "waived: a slice is there while something runs in it, and nothing stops when it is gone"
+    since: "2026-12-25"
+  - signal: west/unit/unheaded-env-slice
+    host: west
+    kind: unit
+    match: unheaded-env.slice
+    absence: what the containers and the units of west alone use is not added up
+    owner: stevie
+    runbook: wiki/Expectations.md#unit
+    status: "waived: a slice is there while something runs in it, and nothing stops when it is gone"
+    since: "2026-12-25"
+  - signal: west/unit/tenant-slice
+    host: west
+    kind: unit
+    match: tenant.slice
+    absence: what other programs use is not added up
+    owner: stevie
+    runbook: wiki/Expectations.md#unit
+    status: "waived: empty until ADR-147 plan 7; nothing runs in it"
+    since: "2026-12-25"
 
   # === east: units ============================================================
   # From wiki/Systemd-Units.md, wiki/Tripwire.md, S-EAST-AUTH and what west scrapes of
@@ -520,7 +663,8 @@ expectations:
     absence: nobody checks east's services from east
     owner: stevie
     runbook: wiki/Expectations.md#unit
-    note: "a 1.0.0 package that ran on 2026-11-26; whether it still runs was not established: read it at the east sitting"
+    status: "planned: a 1.0.0 package ran on 2026-11-26; whether it still does is read at the east sitting (Phase 12)"
+    since: "2026-12-25"
   - signal: east/unit/wg-quick-wg0
     host: east
     kind: unit
@@ -538,6 +682,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#unit
     status: "waived: installed and switched off on east; its old build waits for S-EAST-PAIR"
+    since: "2026-12-25"
   - signal: east/unit/unheaded-wotan
     host: east
     kind: unit
@@ -546,6 +691,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#unit
     status: "planned: east runs no Wotan until S-EAST-PAIR (ADR-150)"
+    since: "2026-12-25"
     decided: D14
   - signal: east/unit/unheaded-timeguru
     host: east
@@ -555,6 +701,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#unit
     status: "waived: disabled on east 2026-11-10 with its Wotan (S-E1-LIVE Step 99)"
+    since: "2026-12-25"
   - signal: east/unit/vector-east
     host: east
     kind: unit
@@ -563,6 +710,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#unit
     status: "planned: prepared, not installed (S-LOG-HARVEST Step 170; after S-LOG-WEEK-2)"
+    since: "2026-12-25"
 
   # === containers of west =====================================================
   # docker-compose.yml, then monitoring/docker-compose.yml. boot: enabled means owed
@@ -688,6 +836,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#container
     status: "waived: exits 0 by design"
+    since: "2026-12-25"
   - signal: west/container/clickhouse-schema
     host: west
     kind: container
@@ -696,6 +845,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#container
     status: "waived: exits 0 by design"
+    since: "2026-12-25"
   - signal: west/container/cuirass
     host: west
     kind: container
@@ -704,6 +854,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#container
     status: "waived: compose profile lxd, off until a tenant is placed (ADR-147 decision 14)"
+    since: "2026-12-25"
   - signal: west/container/sword
     host: west
     kind: container
@@ -712,6 +863,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#container
     status: "waived: compose profile deploy, up only during a deploy"
+    since: "2026-12-25"
   - signal: west/container/prometheus
     host: west
     kind: container
@@ -744,6 +896,139 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#container
     status: "waived: exits 0 by design"
+    since: "2026-12-25"
+
+  # docker/ and deploy/: compose files a person starts, over the main one or alone.
+  - signal: west/container/haproxy-edge
+    host: west
+    kind: container
+    match: unheaded-haproxy-edge
+    absence: nothing listens on 21080 and 21443
+    owner: stevie
+    runbook: wiki/Expectations.md#container
+    status: "waived: the optional second edge (wiki/Load-Balancers.md); Traefik is the one that runs; stopped since 2026-10"
+    since: "2026-12-25"
+  - signal: west/container/haproxy-internal
+    host: west
+    kind: container
+    match: unheaded-haproxy-internal
+    absence: the second edge has no way to the services
+    owner: stevie
+    runbook: wiki/Expectations.md#container
+    status: "waived: the optional second edge (wiki/Load-Balancers.md); Traefik is the one that runs; stopped since 2026-10"
+    since: "2026-12-25"
+  - signal: west/container/nginx-wotan
+    host: west
+    kind: container
+    match: unheaded-nginx-wotan
+    absence: the second edge cannot reach the bus
+    owner: stevie
+    runbook: wiki/Expectations.md#container
+    status: "waived: the optional second edge (wiki/Load-Balancers.md); Traefik is the one that runs"
+    since: "2026-12-25"
+  - signal: west/container/nginx-dashboard
+    host: west
+    kind: container
+    match: unheaded-nginx-dashboard
+    absence: the second edge cannot reach the dashboard
+    owner: stevie
+    runbook: wiki/Expectations.md#container
+    status: "waived: the optional second edge (wiki/Load-Balancers.md); Traefik is the one that runs"
+    since: "2026-12-25"
+  - signal: west/container/nginx-kanban
+    host: west
+    kind: container
+    match: unheaded-nginx-kanban
+    absence: the second edge cannot reach the board
+    owner: stevie
+    runbook: wiki/Expectations.md#container
+    status: "waived: the optional second edge (wiki/Load-Balancers.md); Traefik is the one that runs"
+    since: "2026-12-25"
+  - signal: west/container/nginx-gateway
+    host: west
+    kind: container
+    match: unheaded-nginx-gateway
+    absence: the second edge has no front page to hand on
+    owner: stevie
+    runbook: wiki/Expectations.md#container
+    status: "waived: the optional second edge (wiki/Load-Balancers.md); Traefik is the one that runs"
+    since: "2026-12-25"
+  - signal: west/container/wireguard
+    host: west
+    kind: container
+    match: unheaded-wireguard
+    absence: the tunnel in a container is down
+    owner: stevie
+    runbook: wiki/Expectations.md#container
+    status: "waived: the tunnel west uses is wg-quick@wg0, which has a row"
+    since: "2026-12-25"
+  - signal: west/container/sophia-volume-init
+    host: west
+    kind: container
+    match: sophia-eye-volume-init-1
+    absence: the volumes of Sophia-eye have the wrong owner
+    owner: stevie
+    runbook: wiki/Expectations.md#container
+    status: "waived: a one-shot that exits 0 by design"
+    since: "2026-12-25"
+  - signal: west/container/sophia-qdrant
+    host: west
+    kind: container
+    match: sophia-qdrant
+    absence: Sophia-eye finds nothing in its corpus
+    owner: stevie
+    runbook: wiki/Expectations.md#container
+    status: "waived: a stack of its own, started by hand; not on west on 2026-12-25"
+    since: "2026-12-25"
+  - signal: west/container/sophia-embeddings
+    host: west
+    kind: container
+    match: sophia-embeddings
+    absence: Sophia-eye cannot read a new text
+    owner: stevie
+    runbook: wiki/Expectations.md#container
+    status: "waived: a stack of its own, started by hand; not on west on 2026-12-25"
+    since: "2026-12-25"
+  - signal: west/container/sophia-webui
+    host: west
+    kind: container
+    match: sophia-webui
+    absence: the page of Sophia-eye does not open
+    owner: stevie
+    runbook: wiki/Expectations.md#container
+    status: "waived: a stack of its own, started by hand; not on west on 2026-12-25"
+    since: "2026-12-25"
+  - signal: west/container/sophia-gateway
+    host: west
+    kind: container
+    match: sophia-gateway
+    absence: the page of Sophia-eye gets no answers
+    owner: stevie
+    runbook: wiki/Expectations.md#container
+    status: "waived: a stack of its own, started by hand; not on west on 2026-12-25"
+    since: "2026-12-25"
+  - signal: west/container/sophia-prometheus
+    host: west
+    kind: container
+    match: sophia-prometheus
+    absence: Sophia-eye is not measured
+    owner: stevie
+    runbook: wiki/Expectations.md#container
+    status: "waived: a stack of its own, started by hand; not on west on 2026-12-25"
+    since: "2026-12-25"
+
+  # LXD. No file in the tree makes these: the list is kept by hand.
+  - signal: west/container/pihole
+    host: west
+    kind: container
+    match: pihole
+    runtime: lxd
+    boot: enabled
+    outside: "made by hand in LXD's default project"
+    absence: "the house has no name server and no blocklist: every device waits for names, and the DNS log stops"
+    owner: stevie
+    runbook: wiki/Expectations.md#container
+    note: "running means /sys/fs/cgroup/lxc.payload.pihole is there; LXD's socket is not opened for this"
 
   # === timers =================================================================
   # cadence is the unit file's (the gate compares them); the window is twice that, or
@@ -899,9 +1184,12 @@ expectations:
     match: unheaded-llama-night.timer
     module: zhen
     cadence: "1d"
+    max_silence: "3d"
+    clock: host-up
     absence: the night worker finds no model and does no card
     owner: stevie
     runbook: wiki/Expectations.md#timer
+    note: "not caught up after a night with west off (Persistent=false), so only the hours west was up count: between two of its slots there were at most 46 of them in 29 days"
   - signal: west/timer/unheaded-host-settings
     host: west
     kind: timer
@@ -911,6 +1199,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#timer
     status: "planned: installed by S-WEST-GROUND Phase 8, attended"
+    since: "2026-12-25"
   - signal: west/timer/unheaded-aide-check
     host: west
     kind: timer
@@ -920,6 +1209,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#timer
     status: "planned: installed by S-EVIDENCE-RUNS, attended; runs only once a database of the files exists"
+    since: "2026-12-25"
   - signal: west/timer/unheaded-wg-psk-rotate
     host: west
     kind: timer
@@ -929,6 +1219,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#timer
     status: "planned: disabled until its root key on east is decided (FND-016, S-QUANTUM-ARMOR E3)"
+    since: "2026-12-25"
 
   # The operator's own timers on west (deploy/systemd/user/).
   - signal: west/timer/unheaded-compliance-evidence
@@ -971,9 +1262,12 @@ expectations:
     scope: user
     module: zhen
     cadence: "1d"
+    max_silence: "3d"
+    clock: host-up
     absence: Zhen does no card at night
     owner: stevie
     runbook: wiki/Expectations.md#timer
+    note: "not caught up after a night with west off (Persistent=false), so only the hours west was up count: between two of its slots there were at most 46 of them in 29 days"
   - signal: west/timer/unheaded-logstore-measure
     host: west
     kind: timer
@@ -984,6 +1278,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#timer
     status: "planned: enabled only during a measured week (S-LOG-WEEK-2 Step 54)"
+    since: "2026-12-25"
 
   # east
   - signal: east/timer/unheaded-heartbeat
@@ -1108,6 +1403,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#scrape
     status: "waived: the unit is switched off on east; VictoriaMetrics asks it and reads up 0"
+    since: "2026-12-25"
   - signal: west/scrape/kev-poller
     host: west
     kind: scrape
@@ -1286,6 +1582,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     status: "planned: east's board has no Well and no scrape; whether it calls itself ready is read at the east sitting"
+    since: "2026-12-25"
   - signal: west/ready/wotan
     host: west
     kind: ready
@@ -1454,10 +1751,11 @@ expectations:
     url: "http://127.0.0.1:20111/ready"
     service: zhen-agentd
     job: zhen-agentd
-    depends_on: west/unit/unheaded-llama
     absence: Zhen's daemon runs and cannot reach vor or its model, so it can do no work
     owner: stevie
     runbook: wiki/Expectations.md#ready
+    status: "planned: /ready is one answer for vor and for llama, and llama runs only by hand or at night; Phase 3 of S-MONITOR-MONITORS gives a gauge that tells them apart"
+    since: "2026-12-25"
   - signal: west/ready/huginn
     host: west
     kind: ready
@@ -1466,6 +1764,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     status: "planned: it has no /ready; Phase 3 of S-MONITOR-MONITORS gives it a gauge of its own"
+    since: "2026-12-25"
   - signal: east/ready/honeypot
     host: east
     kind: ready
@@ -1474,8 +1773,18 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     status: "planned: it has no /ready; Phase 3 of S-MONITOR-MONITORS gives it a gauge of its own"
+    since: "2026-12-25"
 
   # Programs that serve something and that nothing asks.
+  - signal: west/ready/gjallarhorn-listener
+    host: west
+    kind: ready
+    match: cmd/gjallarhorn-listener
+    absence: the trigger packets of a bootstrap are heard by nobody
+    owner: stevie
+    runbook: wiki/Expectations.md#ready
+    status: "waived: a lab tool that reads packets from a socket and answers nobody; no unit starts it"
+    since: "2026-12-25"
   - signal: west/ready/sword
     host: west
     kind: ready
@@ -1484,6 +1793,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     status: "waived: runs only during a deploy (S-WATCH-TRUE, W1)"
+    since: "2026-12-25"
   - signal: west/ready/unheaded-daemon
     host: west
     kind: ready
@@ -1492,6 +1802,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     status: "waived: west runs no Cuirass until a tenant is placed (ADR-147 decision 14)"
+    since: "2026-12-25"
   - signal: west/ready/steel-echo
     host: west
     kind: ready
@@ -1500,6 +1811,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     status: "waived: a demo that lives only inside a deploy or a game day"
+    since: "2026-12-25"
   - signal: west/ready/heimdall-daemon
     host: west
     kind: ready
@@ -1508,6 +1820,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     status: "waived: no host runs it (S-IRON-GATE E2)"
+    since: "2026-12-25"
   - signal: west/ready/protocol-api
     host: west
     kind: ready
@@ -1516,6 +1829,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     status: "waived: no host runs it"
+    since: "2026-12-25"
   - signal: west/ready/routing-health
     host: west
     kind: ready
@@ -1524,6 +1838,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     status: "waived: no host runs it"
+    since: "2026-12-25"
   - signal: west/ready/shield
     host: west
     kind: ready
@@ -1532,6 +1847,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     status: "waived: no host runs it as a service"
+    since: "2026-12-25"
   - signal: west/ready/upc-cartridgectl
     host: west
     kind: ready
@@ -1540,6 +1856,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     status: "waived: started by hand in the lab only"
+    since: "2026-12-25"
   - signal: west/ready/upc-tty-bridge
     host: west
     kind: ready
@@ -1548,6 +1865,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     status: "waived: started by hand in the lab only"
+    since: "2026-12-25"
   - signal: west/ready/compliance-evidence
     host: west
     kind: ready
@@ -1556,6 +1874,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     status: "waived: listens inside the lab namespace only (ADR-127); its unit row speaks for it"
+    since: "2026-12-25"
   - signal: west/ready/lich-mcp
     host: west
     kind: ready
@@ -1564,6 +1883,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     status: "waived: speaks over stdin and stdout to the program that starts it, no listener"
+    since: "2026-12-25"
   - signal: west/ready/zhen-mcp
     host: west
     kind: ready
@@ -1572,6 +1892,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     status: "waived: speaks over stdin and stdout to the program that starts it, no listener"
+    since: "2026-12-25"
   - signal: west/ready/anomaly
     host: west
     kind: ready
@@ -1580,6 +1901,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     status: "waived: no host runs it (ADR-108)"
+    since: "2026-12-25"
   - signal: west/ready/compliance
     host: west
     kind: ready
@@ -1588,6 +1910,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     status: "waived: a package of cmd/compliance-evidence, lab only"
+    since: "2026-12-25"
   - signal: west/ready/firewall
     host: west
     kind: ready
@@ -1596,6 +1919,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     status: "waived: no host runs it"
+    since: "2026-12-25"
   - signal: west/ready/gateway
     host: west
     kind: ready
@@ -1604,6 +1928,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     status: "waived: no host runs it; Traefik is the door"
+    since: "2026-12-25"
   - signal: west/ready/keymgmt
     host: west
     kind: ready
@@ -1612,6 +1937,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     status: "waived: no host runs it"
+    since: "2026-12-25"
   - signal: west/ready/loadbalancer
     host: west
     kind: ready
@@ -1620,6 +1946,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     status: "waived: no host runs it"
+    since: "2026-12-25"
   - signal: west/ready/nfv
     host: west
     kind: ready
@@ -1628,6 +1955,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     status: "waived: no host runs it"
+    since: "2026-12-25"
   - signal: west/ready/qos
     host: west
     kind: ready
@@ -1636,6 +1964,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     status: "waived: no host runs it"
+    since: "2026-12-25"
   - signal: west/ready/selfheal
     host: west
     kind: ready
@@ -1644,6 +1973,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     status: "waived: no host runs it"
+    since: "2026-12-25"
   - signal: west/ready/version
     host: west
     kind: ready
@@ -1652,6 +1982,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     status: "waived: no host runs it"
+    since: "2026-12-25"
 
   # === pages ==================================================================
   # A GET through the front a person uses: 502, 503, 504 or no answer is a finding; 200, a
@@ -1694,11 +2025,11 @@ expectations:
     match: cmd/zhen-app
     module: zhen
     url: "https://127.0.0.1:20103/"
-    depends_on: west/unit/unheaded-zhen-app
+    behind: west/unit/unheaded-zhen-app
     absence: "the chat page does not open: the front answers and nothing is behind it"
     owner: stevie
     runbook: wiki/Expectations.md#page
-    note: it stood like this for weeks before 2026-12-22 and nothing said so; asked through the front, not the socket
+    note: "asked through the front, which runs from boot on. While the chat is not started the page is named as waiting for a manual start, every day it lasts; it stood like that for weeks before 2026-12-22 and nothing said so"
   - signal: west/page/sign-in
     host: west
     kind: page
@@ -1707,6 +2038,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#page
     status: "waived: /authorize answers 404 while no client is registered, and today each front has its own login; west/ready/unheaded-auth speaks for the service"
+    since: "2026-12-25"
   - signal: east/page/decoys
     host: east
     kind: page
@@ -1715,6 +2047,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#page
     status: "waived: the pages of the decoys are bait; asking for one would be counted as a touch and mailed at once (ADR-153)"
+    since: "2026-12-25"
 
   # === last successes, and other series =======================================
   # What a timer or a poller leaves behind. The windows are those of the rules and SLOs
@@ -1723,6 +2056,7 @@ expectations:
     host: west
     kind: series
     match: unheaded_well_backup_last_success_timestamp_seconds
+    cadence: "1d"
     form: timestamp
     max_silence: "26h"
     produced_by: unheaded-well-backup.service
@@ -1734,10 +2068,11 @@ expectations:
     host: west
     kind: series
     match: unheaded_well_offsite_last_success_timestamp_seconds
+    cadence: "1d"
     form: timestamp
     max_silence: "26h"
     produced_by: unheaded-well-offsite.service
-    absence: "the copy of the Well outside this machine is more than a day old: a fire or a thief takes the rest"
+    absence: "the copy of the Well outside this machine is more than a day old: a dead disk or a lost west takes the rest with it"
     owner: stevie
     runbook: wiki/Expectations.md#series
     note: the well-backups SLO
@@ -1745,17 +2080,19 @@ expectations:
     host: west
     kind: series
     match: unheaded_well_drill_last_success_timestamp_seconds
+    cadence: "7d"
     form: timestamp
     max_silence: "8d"
     produced_by: unheaded-well-drill.service
     absence: no backup of the Well has been restored for over a week, so none is known to be good
     owner: stevie
     runbook: wiki/Expectations.md#series
-    note: the well-backups SLO
+    note: "the well-backups SLO; 8d is the live rule's value. West was off long enough for 8.4 days between two drills in 2026-12: after such a boot the row shows until the timer has caught up"
   - signal: west/series/clickhouse-backup
     host: west
     kind: series
     match: "unheaded_store_backup_last_success_timestamp_seconds{store=\"clickhouse\"}"
+    cadence: "1d"
     form: timestamp
     max_silence: "26h"
     produced_by: unheaded-clickhouse-backup.service
@@ -1767,6 +2104,7 @@ expectations:
     host: west
     kind: series
     match: "unheaded_store_backup_last_success_timestamp_seconds{store=\"victoria\"}"
+    cadence: "1d"
     form: timestamp
     max_silence: "26h"
     produced_by: unheaded-victoria-backup.service
@@ -1778,28 +2116,31 @@ expectations:
     host: west
     kind: series
     match: "unheaded_store_drill_last_success_timestamp_seconds{store=\"clickhouse\"}"
+    cadence: "7d"
     form: timestamp
     max_silence: "8d"
     produced_by: unheaded-store-drill.service
     absence: no backup of the log store has been restored for over a week
     owner: stevie
     runbook: wiki/Expectations.md#series
-    note: StoreDrillLate
+    note: "StoreDrillLate; 8d is the live rule's value. West was off long enough for 8.4 days between two drills in 2026-12: after such a boot the row shows until the timer has caught up"
   - signal: west/series/victoria-drill
     host: west
     kind: series
     match: "unheaded_store_drill_last_success_timestamp_seconds{store=\"victoria\"}"
+    cadence: "7d"
     form: timestamp
     max_silence: "8d"
     produced_by: unheaded-store-drill.service
     absence: no backup of the metrics has been restored for over a week
     owner: stevie
     runbook: wiki/Expectations.md#series
-    note: StoreDrillLate
+    note: "StoreDrillLate; 8d is the live rule's value. West was off long enough for 8.4 days between two drills in 2026-12: after such a boot the row shows until the timer has caught up"
   - signal: west/series/zhen-backup
     host: west
     kind: series
     match: unheaded_zhen_backup_last_success_timestamp_seconds
+    cadence: "1d"
     module: zhen
     form: timestamp
     max_silence: "26h"
@@ -1812,6 +2153,7 @@ expectations:
     host: west
     kind: series
     match: unheaded_git_mirror_last_success_timestamp_seconds
+    cadence: "30m"
     form: timestamp
     max_silence: "6h"
     produced_by: unheaded-git-mirror.service
@@ -1823,6 +2165,7 @@ expectations:
     host: east
     kind: series
     match: unheaded_well_offsite_check_last_success_timestamp_seconds
+    cadence: "1d"
     form: timestamp
     max_silence: "26h"
     produced_by: unheaded-well-offsite-check.service
@@ -1830,10 +2173,12 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#series
     status: "planned: the check leaves no time of its last success; until it does, its timer row speaks for it"
+    since: "2026-12-25"
   - signal: west/series/well-retention
     host: west
     kind: series
     match: unheaded_well_retention_last_success_timestamp_seconds
+    cadence: "7d"
     form: timestamp
     max_silence: "14d"
     produced_by: unheaded-well-retention.service
@@ -1845,6 +2190,7 @@ expectations:
     host: west
     kind: series
     match: "unheaded_schedule_last_success_timestamp_seconds{schedule=\"ioc-audit\"}"
+    cadence: "1d"
     form: timestamp
     max_silence: "3d"
     produced_by: unheaded-ioc-audit.service
@@ -1856,6 +2202,7 @@ expectations:
     host: west
     kind: series
     match: "unheaded_schedule_last_success_timestamp_seconds{schedule=\"service-health-sweep\"}"
+    cadence: "6h"
     form: timestamp
     max_silence: "1d"
     produced_by: unheaded-health-sweep.service
@@ -1867,6 +2214,7 @@ expectations:
     host: west
     kind: series
     match: "unheaded_schedule_last_success_timestamp_seconds{schedule=\"osv-poller\"}"
+    cadence: "1d"
     form: timestamp
     max_silence: "2d"
     produced_by: unheaded-osv-poller.service
@@ -1877,7 +2225,8 @@ expectations:
   - signal: west/series/kev-feed
     host: west
     kind: series
-    match: unheaded_kev_last_success_timestamp_seconds
+    match: "unheaded_kev_last_success_timestamp_seconds{instance=\"[fd00:dead:beef::1]:19120\"}"
+    cadence: "4h"
     form: timestamp
     max_silence: "6h"
     produced_by: unheaded-kev-poller.service
@@ -1885,10 +2234,23 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#series
     note: the kev-feed SLO
+  - signal: east/series/kev-feed
+    host: east
+    kind: series
+    match: "unheaded_kev_last_success_timestamp_seconds{instance=\"[fd00:dead:beef::2]:19120\"}"
+    cadence: "4h"
+    form: timestamp
+    max_silence: "6h"
+    produced_by: unheaded-kev-poller.service
+    absence: "east's copy of the known-exploited list is old, and west's fresh one hides it on a shared graph"
+    owner: stevie
+    runbook: wiki/Expectations.md#series
+    note: the kev-feed SLO
   - signal: west/series/host-state
     host: west
     kind: series
     match: unheaded_host_state_last_run_timestamp_seconds
+    cadence: "1m"
     form: timestamp
     max_silence: "5m"
     produced_by: unheaded-host-state.service
@@ -1900,6 +2262,7 @@ expectations:
     host: west
     kind: series
     match: unheaded_user_units_last_run_timestamp_seconds
+    cadence: "5m"
     form: timestamp
     max_silence: "30m"
     produced_by: unheaded-user-units.service
@@ -1911,6 +2274,7 @@ expectations:
     host: west
     kind: series
     match: unheaded_module_listener_guard_last_run_timestamp_seconds
+    cadence: "5m"
     form: timestamp
     max_silence: "30m"
     produced_by: unheaded-module-guard.service
@@ -1921,7 +2285,8 @@ expectations:
   - signal: west/series/baseline
     host: west
     kind: series
-    match: unheaded_baseline_last_run_timestamp_seconds
+    match: "unheaded_baseline_last_run_timestamp_seconds{host=\"west\"}"
+    cadence: "5m"
     form: timestamp
     max_silence: "15m"
     produced_by: unheaded-baseline.service
@@ -1933,6 +2298,7 @@ expectations:
     host: west
     kind: series
     match: "unheaded_crypto_facts_last_run_seconds{host=\"west\"}"
+    cadence: "15m"
     form: timestamp
     max_silence: "45m"
     produced_by: unheaded-crypto-facts.service
@@ -1944,6 +2310,7 @@ expectations:
     host: east
     kind: series
     match: "unheaded_crypto_facts_last_run_seconds{host=\"east\"}"
+    cadence: "15m"
     form: timestamp
     max_silence: "45m"
     produced_by: unheaded-crypto-facts.service
@@ -1955,6 +2322,7 @@ expectations:
     host: west
     kind: series
     match: unheaded_crypto_inventory_checked_seconds
+    cadence: "1d"
     form: timestamp
     max_silence: "3d"
     produced_by: unheaded-crypto-reconcile.service
@@ -1966,6 +2334,7 @@ expectations:
     host: west
     kind: series
     match: unheaded_ci_run_checked_timestamp_seconds
+    cadence: "10m"
     form: timestamp
     max_silence: "2h"
     produced_by: unheaded-ci-status.service
@@ -1977,6 +2346,7 @@ expectations:
     host: west
     kind: series
     match: unheaded_compliance_evidence_newest_timestamp_seconds
+    cadence: "2h"
     form: timestamp
     max_silence: "6h"
     produced_by: unheaded-compliance-evidence.service
@@ -2001,6 +2371,7 @@ expectations:
     host: west
     kind: series
     match: kanban_board_last_change_timestamp_seconds
+    cadence: "7d"
     form: timestamp
     max_silence: "14d"
     produced_by: unheaded-kanban
@@ -2008,11 +2379,13 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#series
     status: "planned: its series comes in Phase 3 of S-MONITOR-MONITORS"
+    since: "2026-12-25"
     note: it was fed by nobody for six weeks in late 2026
   - signal: west/series/zhen-scheduler
     host: west
     kind: series
     match: zhen_scheduler_heartbeat_timestamp_seconds
+    cadence: "1m"
     module: zhen
     form: timestamp
     max_silence: "15m"
@@ -2021,6 +2394,85 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#series
     note: ZhenSchedulerStalled; its jobs have job rows of their own, and configs/zhen-schedules.yaml holds none today
+
+  # What the other writers of the textfile directory leave.
+  - signal: west/series/host-boot
+    host: west
+    kind: series
+    match: unheaded_host_boot_timestamp_seconds
+    form: present
+    max_silence: "15m"
+    produced_by: unheaded-boot-event.service
+    absence: "why west last went down is not known: a crash and a planned reboot look the same"
+    owner: stevie
+    runbook: wiki/Expectations.md#series
+    note: written once a boot, read for as long as the host is up
+  - signal: west/series/module-zhen
+    host: west
+    kind: series
+    match: "unheaded_module_enabled{module=\"zhen\"}"
+    module: zhen
+    form: present
+    max_silence: "15m"
+    produced_by: unheaded-zhen-module.service
+    absence: "whether Zhen is switched on is not known, and what hangs on that switch is judged wrongly"
+    owner: stevie
+    runbook: wiki/Expectations.md#series
+  - signal: west/series/host-settings
+    host: west
+    kind: series
+    match: unheaded_host_settings_checked_timestamp_seconds
+    form: timestamp
+    cadence: "1d"
+    max_silence: "2d"
+    produced_by: unheaded-host-settings.service
+    absence: west's settings have not been compared with the repository's
+    owner: stevie
+    runbook: wiki/Expectations.md#series
+    status: "planned: installed by S-WEST-GROUND Phase 8, attended"
+    since: "2026-12-25"
+  - signal: west/series/aide-check
+    host: west
+    kind: series
+    match: unheaded_aide_last_run_timestamp_seconds
+    form: timestamp
+    cadence: "7d"
+    max_silence: "14d"
+    produced_by: unheaded-aide-check.service
+    absence: no system file of west has been compared with its known state for two weeks
+    owner: stevie
+    runbook: wiki/Expectations.md#series
+    status: "planned: installed by S-EVIDENCE-RUNS, attended; runs only once a database of the files exists"
+    since: "2026-12-25"
+
+  # A review agent's stuck compiler held west in its cgroup for two hours on 2026-12-24;
+  # HostMemoryPressure fired, and nobody looked for an hour and a half.
+  - signal: west/series/memory-pressure
+    host: west
+    kind: series
+    match: "node_pressure_memory_stalled_seconds_total{instance=\"[fd00:dead:beef::1]:9100\"}"
+    form: over
+    over: "rate(node_pressure_memory_stalled_seconds_total{instance=\"[fd00:dead:beef::1]:9100\"}[5m]) > 0.10"
+    produced_by: node-exporter.service
+    absence: "west stands still for a tenth of the time, waiting for memory: something has run away and everything on it is slow"
+    owner: stevie
+    runbook: wiki/Expectations.md#series
+    urgency: ticket
+    decided: S-MONITOR-MONITORS preflight, case j
+    note: "the expression of HostMemoryPressure, whose urgency is none; ticket because it has run since before this row, and the finding was that nobody read it"
+  - signal: east/series/memory-pressure
+    host: east
+    kind: series
+    match: "node_pressure_memory_stalled_seconds_total{instance=\"[fd00:dead:beef::2]:9100\"}"
+    form: over
+    over: "rate(node_pressure_memory_stalled_seconds_total{instance=\"[fd00:dead:beef::2]:9100\"}[5m]) > 0.10"
+    produced_by: node-exporter.service
+    absence: "east stands still for a tenth of the time, waiting for memory: something has run away and everything on it is slow"
+    owner: stevie
+    runbook: wiki/Expectations.md#series
+    urgency: ticket
+    decided: S-MONITOR-MONITORS preflight, case j
+    note: "the expression of HostMemoryPressure, whose urgency is none; ticket because it has run since before this row, and the finding was that nobody read it"
   - signal: east/series/traffic-watch
     host: east
     kind: series
@@ -2072,6 +2524,7 @@ expectations:
     host: west
     kind: series
     match: unheaded_alert_mailer_pipeline_last_seen_timestamp_seconds
+    cadence: "5m"
     form: timestamp
     max_silence: "20m"
     produced_by: unheaded-alert-mailer
@@ -2112,6 +2565,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#series
     status: "planned: Prometheus does not scrape Alertmanager until Phase 3 of S-MONITOR-MONITORS"
+    since: "2026-12-25"
     decided: ADR-116 R7
   - signal: west/series/vector-buffer
     host: west
@@ -2141,6 +2595,7 @@ expectations:
     host: west
     kind: series
     match: "unheaded_warden_last_cycle_timestamp_seconds{host=\"west\"}"
+    cadence: "1m"
     form: timestamp
     max_silence: "5m"
     produced_by: unheaded-warden.service
@@ -2148,11 +2603,13 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#series
     status: "planned: the warden is Phase 4 of S-MONITOR-MONITORS"
+    since: "2026-12-25"
     decided: ADR-116 R7
   - signal: east/series/warden-cycle
     host: east
     kind: series
     match: "unheaded_warden_last_cycle_timestamp_seconds{host=\"east\"}"
+    cadence: "1m"
     form: timestamp
     max_silence: "5m"
     produced_by: unheaded-warden.service
@@ -2160,6 +2617,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#series
     status: "planned: the warden is Phase 4 of S-MONITOR-MONITORS, on east in Phase 12"
+    since: "2026-12-25"
     decided: ADR-116 R7
   - signal: west/series/heimdall-lost-events
     host: west
@@ -2172,11 +2630,13 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#series
     status: "planned: no host runs Heimdall (S-IRON-GATE E2)"
+    since: "2026-12-25"
     decided: D14
   - signal: west/series/log-sink-hello
     host: west
     kind: series
     match: unheaded_logsink_hello_timestamp_seconds
+    cadence: "5m"
     form: timestamp
     max_silence: "15m"
     produced_by: unheaded-vector
@@ -2184,6 +2644,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#series
     status: "planned: ADR-123, after the log store is ruled; the name of the series is not settled"
+    since: "2026-12-25"
     decided: D14
   - signal: west/heartbeat/mailer
     host: west
@@ -2193,6 +2654,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#heartbeat
     status: "planned: nothing outside west listens for west until east runs a mailer (Phase 12)"
+    since: "2026-12-25"
   - signal: east/heartbeat/mailer
     host: east
     kind: heartbeat
@@ -2209,6 +2671,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#delivery
     status: "planned: the receipt is Phase 6 of S-MONITOR-MONITORS"
+    since: "2026-12-25"
 
   # === files ==================================================================
   # Files a host keeps and another program relies on.
@@ -2216,6 +2679,7 @@ expectations:
     host: west
     kind: file
     match: /srv/backups/unheaded-well/LATEST
+    cadence: "1d"
     max_silence: "26h"
     min_volume: 1
     produced_by: unheaded-well-backup.service
@@ -2227,6 +2691,7 @@ expectations:
     host: east
     kind: file
     match: /var/backups/unheaded-well-west/sets/LATEST
+    cadence: "1d"
     max_silence: "36h"
     min_volume: 1
     produced_by: unheaded-well-offsite.service
@@ -2238,6 +2703,7 @@ expectations:
     host: west
     kind: file
     match: /var/lib/unheaded/textfile/host_state.prom
+    cadence: "1m"
     max_silence: "5m"
     produced_by: unheaded-host-state.service
     absence: the state of containers and units is old, and every container row with it
@@ -2247,6 +2713,7 @@ expectations:
     host: west
     kind: file
     match: /var/lib/unheaded/textfile/unheaded_baseline.prom
+    cadence: "5m"
     max_silence: "15m"
     produced_by: unheaded-baseline.service
     absence: the baseline report is old
@@ -2256,6 +2723,7 @@ expectations:
     host: west
     kind: file
     match: /var/lib/unheaded/textfile/module_listeners.prom
+    cadence: "5m"
     max_silence: "30m"
     produced_by: unheaded-module-guard.service
     absence: the list of module listeners is old
@@ -2265,6 +2733,7 @@ expectations:
     host: west
     kind: file
     match: /var/lib/unheaded/textfile/user_units_1000.prom
+    cadence: "5m"
     max_silence: "30m"
     produced_by: unheaded-user-units.service
     absence: the state of the operator's units is old, and every user timer row with it
@@ -2274,6 +2743,7 @@ expectations:
     host: west
     kind: file
     match: /var/lib/unheaded/textfile/crypto_facts.prom
+    cadence: "15m"
     max_silence: "45m"
     produced_by: unheaded-crypto-facts.service
     absence: the ages of keys and certificates are old figures
@@ -2283,6 +2753,7 @@ expectations:
     host: east
     kind: file
     match: /var/lib/unheaded/textfile/crypto_facts.prom
+    cadence: "15m"
     max_silence: "45m"
     produced_by: unheaded-crypto-facts.service
     absence: the ages of keys and certificates on east are old figures
@@ -2292,6 +2763,7 @@ expectations:
     host: east
     kind: file
     match: /var/lib/unheaded/textfile/watch.prom
+    cadence: "1m"
     max_silence: "5m"
     produced_by: unheaded-watch-sample.service
     absence: "the traffic counts of east are old: the watch sees nothing new"
@@ -2390,7 +2862,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#artifact
     decided: ADR-116 R6
-    note: R6 says daily (ADR-113); weekly until something regenerates it by itself
+    note: "ADR-116 R6 asks for daily (ADR-113); it stays at 7d because nothing regenerates it by itself: a person runs the generator"
   - signal: west/artifact/timeline
     host: west
     kind: artifact
@@ -2491,6 +2963,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#artifact
     status: "waived: secrets for a development stack, kept out of git; not a document"
+    since: "2026-12-25"
   - signal: west/artifact/dev-keys
     host: west
     kind: artifact
@@ -2500,6 +2973,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#artifact
     status: "waived: secrets for a development stack, kept out of git; not a document"
+    since: "2026-12-25"
   - signal: west/artifact/haproxy-dev-cert
     host: west
     kind: artifact
@@ -2509,6 +2983,7 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#artifact
     status: "waived: secrets for a development stack, kept out of git; not a document"
+    since: "2026-12-25"
 
   # === scheduled workflows ====================================================
   # Counted, and not named in the mail while ADR-147 decision 4 stands (Q15).
@@ -2562,3 +3037,17 @@ expectations:
   # configs/zhen-schedules.yaml holds none (jobs: []) since 2026-12-24. A job added there
   # needs a row here: kind job, its cadence, module zhen, and series
   # zhen_scheduler_job_last_success_timestamp_seconds.
+  - signal: west/job/scheduler-any
+    host: west
+    kind: job
+    match: "*"
+    module: zhen
+    series: zhen_scheduler_job_last_success_timestamp_seconds
+    refused: zhen_scheduler_job_refused
+    url: "http://127.0.0.1:20111/metrics"
+    max_silence: "14d"
+    absence: "a job somebody added to the scheduler is refused or never succeeds, and it looks as if it ran: two jobs stood like that for weeks in 2026"
+    owner: stevie
+    runbook: wiki/Expectations.md#job
+    decided: S-MONITOR-MONITORS preflight, case i
+    note: "every job the running daemon has, from its own copy of the schedule and from those added at run time; 14d is twice the longest period, a week"
