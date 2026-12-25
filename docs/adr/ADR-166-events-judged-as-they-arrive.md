@@ -4,7 +4,7 @@ Copyright (c) 2026 Stevie Bellis.
 -->
 # ADR-166: Events judged as they arrive: a level that shifts and stays is said once, with what changed
 
-**Status:** Proposed (pitch, parked under ADR-112). In brainstorm between Stevie and Claude; nothing is built, no plan exists. Once this ADR is final it gets a battle plan of its own.
+**Status:** Proposed (pitch, parked under ADR-112). In brainstorm between Stevie and Claude: round 1 answered 2026-12-25, a fresh-session brainstorm comes before any plan. Nothing is built, no plan exists. Once this ADR is final it gets a battle plan of its own.
 **Date:** 2026-12-25
 **Related:** ADR-116 (monitor the monitors: a signal that goes missing), ADR-100 (alert mail, one digest a day), ADR-117 (Prometheus stays until a native evaluator exists), ADR-123 (the log store), ADR-161 and ADR-162 (flows and latency from eBPF), ADR-155 (tracing by grant), ADR-147 (every service earns its place).
 
@@ -136,6 +136,15 @@ Round 1, served 2026-12-25. Answers go under "Stevie's answers" with their date;
 4. Whether a seasonal baseline has enough history on a lab that is powered off most nights.
 5. Whether "what changed" can be trusted: the nearest deploy is a suspect, not a cause.
 
-## Stevie's answers
+## Stevie's answers, 2026-12-25 (round 1: B1 to B4)
 
-(none yet beyond the ask)
+| # | Answer | What it settles |
+|---|---|---|
+| B1 | All four, "and more": it "felt deeply wired into the architecture sort of like joints throughout the human skeletal system", and "how light weight it was for how efficient and powerful it was - it sets a high bar for how code in an environment should operate and perform bloat free 0 noise - config as code" | the bar: every event judged at once, checks in a few lines, one view of current state, little sent. Also two properties that are not features: it is part of the structure, not a tool beside it, and it is small for what it does. Both are requirements of this ADR |
+| B2 | "Rules first, engine after" | layer 1 before layer 2 |
+| B3 | Unsure. Puppet was liked "because you could break away from the puppet language and write ruby to fill in the gaps… maybe we do something similar". Riemann's configuration was hard to read and to edit: small edits were possible, a new check was mostly a copy of a similar one | not settled. Two findings: an escape hatch into real code is wanted, and the common case must be readable by someone who has not learned a language. Rows for the common case with a hatch beneath is the form that fits both; what the hatch is (Go compiled in, a small language, an MBC cartridge) is open |
+| B4 | A section in the daily digest; mail at once if it looks like intrusion; a Kanban card per shift is "ok idea" | digest and the intrusion class; the card is a maybe |
+
+And on the whole: "I feel like this is still a little too early to make any major design decisions- we may want to do a 0 context fresh session brainstorm at a later date before drafting the battle plan".
+
+**So:** no further rounds for now. B5 to B12 stay open. Before a battle plan is drafted, one brainstorm in a fresh session that has read nothing but this ADR, so the sketch above is questioned by someone who did not write it.
