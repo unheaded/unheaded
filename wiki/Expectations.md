@@ -4,7 +4,7 @@ Every signal the Kingdom expects to see has a row in `config/monitoring/expectat
 
 `pkg/expectations` reads the file, `scripts/check-expectations.sh` is the gate, and `go run ./cmd/warden check` counts the rows. Log sources stay in `config/logging/sources.yaml` ([[Log Aggregation|Log-Aggregation]]) and come in by inclusion: one list, not two.
 
-**State (2026-12-25).** The registry and its gate exist; so do the series that rows needed and nobody made (readiness as a gauge, the board's freshness, user timers, scheduled CI runs, Alertmanager's counters: [[Alerting]], "Series made for it"), the Prometheus rules made from the registry ([The rules](#the-rules); every generated alert is `urgency: none`), and the warden that reads units, files and pages on a host ([[Warden|Service-Warden]]), which is installed on no host yet. The daily line is a later phase of S-MONITOR-MONITORS. Until an evaluator is built, and for a warden until its host is `live`, the rows it will judge count as *unwatched*, never as *covered*.
+**State (2026-12-25).** The registry and its gate exist; so do the series that rows needed and nobody made (readiness as a gauge, the board's freshness, user timers, scheduled CI runs, Alertmanager's counters: [[Alerting]], "Series made for it"), the Prometheus rules made from the registry ([The rules](#the-rules); every generated alert is `urgency: none`), the warden that reads units, files and pages on a host ([[Warden|Service-Warden]]), which is installed on no host yet, and the gate that judges generated documents ([artifact](#artifact)). The daily line is a later phase of S-MONITOR-MONITORS. Until an evaluator is built, and for a warden until its host is `live`, the rows it will judge count as *unwatched*, never as *covered*.
 
 ## A row
 
@@ -68,6 +68,7 @@ By kind:
 | `generator` | artifact | The script that writes it |
 | `inputs` | artifact | What it is made from |
 | `mirrors` | artifact | The document it is a copy of |
+| `compare` | artifact | The command that makes the document anew without writing it and fails when the tree's copy differs: a script under `scripts/` and up to four `--flags`, nothing else (the gate runs the words as they stand, never through a shell). A row with one is judged by it alone; a row without one can only be dated |
 
 An unknown field, a field on the wrong kind, a duplicate signal and a second YAML document are refused. So is a string that is not one line of valid text: a control character, or one of the line breaks YAML knows beside the newline (U+0085, U+2028, U+2029). Every string of a row goes into a generated rule file, and a file that does not parse silences every rule in it. Every fault is named in one run.
 
@@ -130,6 +131,7 @@ The daily line says the known gaps in one sentence with their count, not by name
 | `--root` | `.` | the repository; empty for an installed copy, where runbook links are not checked |
 | `--registry`, `WARDEN_REGISTRY` | `config/monitoring/expectations.yaml` under `--root` | the file |
 | `--log-sources`, `WARDEN_LOG_SOURCES` | the registry's `include.log_sources` | the log sources, where the include's path is not there |
+| `--artifacts` | off | print the `artifact` rows a line each for `scripts/check-artifact-freshness.sh` and count nothing; exit 1, with no line printed, when the list does not hold both ways ([artifact](#artifact)) |
 
 ## Waive or plan a row
 
@@ -246,11 +248,28 @@ Backups: [[Well Backups|Well-Backups]].
 
 ### artifact
 
-`match` is a document in the repository. Missing: it is not there, or its `inputs` changed and it did not follow inside `max_silence`; a copy no longer says what the document it `mirrors` says. Will be judged in CI. The rows stand under west by convention.
+`match` is a document in the repository. Missing: it is not there, it is not what its generator would write now, or its `inputs` changed and it did not follow inside `max_silence`; a copy no longer says what the document it `mirrors` says. Judged in CI by `scripts/check-artifact-freshness.sh`, for every expected row. The rows stand under west by convention.
 
-1. `git log -1 -- <match>` against `git log -1 -- <inputs>`
-2. Run its `generator`, or the command in `note`.
-3. Read the diff before committing it.
+| The row has | Judged how | Fails when |
+|---|---|---|
+| `compare` | the command is run, with `CI` unset and no input; `.py` by `python3` | it exits other than 0, or does not end inside `ARTIFACT_COMPARE_TIMEOUT` (900 s). The date of the document is not asked: a commit that only touches it changes nothing |
+| no `compare`, with `inputs` or `mirrors` | by git, with T the document's last commit | *behind*: the newest commit to an input (or to the original) is newer than T by more than `max_silence`. *Did not follow*: the first such commit after T is older than HEAD by more than `max_silence` |
+| `mirrors`, both Markdown | besides the above, the table rows of the two by their first cell (the text of a link) | a row is in one and not in the other, or the original has no table row |
+| any | the document is in the tree and in git | it is not |
+
+A dated row is the weak kind: a commit that touches the document makes it young again, whatever it says. Every run names the rows it could only date (today the SBOM, the timeline, the findings register and the wiki's ADR index, which is also held by its rows), and the planned and waived ones, which it does not judge. Times are commit times and "now" is HEAD's, so the verdict is the tree's and not the day's. The gate also holds the list both ways before it judges anything (`go run ./cmd/warden check --artifacts`, which prints the rows it reads): a `gen-*` or `generate-*` script with no row, and a row whose `generator` or `compare` is gone, fail with no row judged. A shallow clone is refused: every path's last commit is the same one there.
+
+| Setting | Default | |
+|---|---|---|
+| `ARTIFACT_MAX_AGE_DAYS` | none | tightens every window to at most this many days; it never loosens one. Below zero nothing holds |
+| `ARTIFACT_COMPARE_TIMEOUT` | 900 | seconds one `compare` may take |
+| `ARTIFACT_ROOT` | this repository | the tree to judge |
+
+A bare run checks; `--report` prints the same and exits 0. `scripts/test-check-artifact-freshness.sh` holds the gate to this on throwaway repositories. `scripts/check-timeline-freshness.sh` stays ADR-052's own gate for the timeline.
+
+1. The gate's line names the document and what it is behind, each with its commit; for a compared row, the last lines of the command's own output.
+2. Run its `generator`, its `compare` without the checking flag, or the command in `note`.
+3. Read the diff before committing it. A hand-kept document (the timeline, the register) is read against its inputs and edited, not touched.
 
 ### ready
 

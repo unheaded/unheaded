@@ -11,4 +11,3 @@
 # name                                  built by
 unheaded_beat_state                     # Phase 5, the mailer's judgement of a beat
 DeliveryReceiptMissing                  # Phase 6, the receipt of an accepted mail
-scripts/check-artifact-freshness.sh     # Phase 7, generated documents

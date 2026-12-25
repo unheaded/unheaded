@@ -82,7 +82,7 @@ func smallRegistry() string {
 		row("scrape", "web", "match: web") +
 		row("scrape", "zed", "match: zed\nmodule: zhen") +
 		row("workflow", "nightly", "match: nightly.yml\ncadence: 1d") +
-		row("artifact", "list", "match: docs/list.md\ngenerator: scripts/gen-list.sh\ninputs: [cmd/tool]\nmax_silence: 7d") +
+		row("artifact", "list", "match: docs/list.md\ngenerator: scripts/gen-list.sh\ninputs: [cmd/tool]\nmax_silence: 7d\ncompare: scripts/gen-list.sh --check") +
 		row("page", "web", "match: cmd/web\nurl: https://127.0.0.1:20000/") +
 		row("ready", "web", "match: cmd/web\nurl: https://127.0.0.1:20000/ready\njob: web\nservice: web") +
 		row("ready", "bus", "match: services/bus\nstatus: \"waived: no host runs it\"") +
@@ -273,6 +273,7 @@ func TestStaleRowIsNamed(t *testing.T) {
 		"artifact's input":       {row("artifact", "x", "match: docs/list.md\ninputs: [gone]\nmax_silence: 7d"), "stale: no gone"},
 		"mirror":                 {row("artifact", "x", "match: docs/list.md\nmirrors: docs/gone.md\nmax_silence: 7d"), "stale: no docs/gone.md"},
 		"generator":              {row("artifact", "x", "match: docs/list.md\ngenerator: scripts/gone.sh\ninputs: [cmd]\nmax_silence: 7d"), "stale: no generator"},
+		"compare":                {row("artifact", "x", "match: docs/list.md\ninputs: [cmd]\nmax_silence: 7d\ncompare: scripts/gone.sh --check"), "stale: no scripts/gone.sh to compare it with"},
 		"producer":               {row("series", "x", "match: s\nform: present\nmax_silence: 1h\nproduced_by: gone.service"), "stale: produced_by gone.service"},
 		"stated, by a container": {row("series", "x", "match: s\nform: timestamp\ncadence: 40d\nmax_silence: 400d\nproduced_by: u-web"), "held against nothing in the tree"},
 		"stated, planned":        {row("series", "x", "match: s\nform: timestamp\ncadence: 1d\nproduced_by: u-web\nstatus: \"planned: some day, truly\""), "held against nothing in the tree"},

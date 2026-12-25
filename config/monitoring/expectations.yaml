@@ -2880,8 +2880,10 @@ expectations:
     note: "1.1 GB"
 
   # === generated and mirrored documents =======================================
-  # Judged in CI (Phase 7): inputs changed, and the document did not follow inside the
-  # window. The host is west by convention; the documents live in the repository.
+  # Judged in CI by scripts/check-artifact-freshness.sh: a row with compare: by that
+  # command, which makes the document anew without writing it; any other by git, inputs
+  # changed and the document did not follow inside the window. The host is west by
+  # convention; the documents live in the repository.
   - signal: west/artifact/sbom
     host: west
     kind: artifact
@@ -2911,6 +2913,7 @@ expectations:
     match: references/timeline.json
     max_silence: "1d"
     mirrors: references/timeline.md
+    compare: scripts/timeline-mirrors.py --check
     absence: timeguru and the board show an older timeline than the one people read
     owner: stevie
     runbook: wiki/Expectations.md#artifact
@@ -2920,6 +2923,7 @@ expectations:
     match: references/timeline.yaml
     max_silence: "1d"
     mirrors: references/timeline.md
+    compare: scripts/timeline-mirrors.py --check
     absence: the tools read an older timeline than the one people read
     owner: stevie
     runbook: wiki/Expectations.md#artifact
@@ -2939,6 +2943,7 @@ expectations:
     match: compliance/crypto/cbom.cdx.json
     max_silence: "7d"
     inputs: [pkg/tls, pkg/crypto, compliance/crypto/hosts]
+    compare: scripts/check-crypto-inventory.sh
     absence: the crypto inventory does not list what the code uses
     owner: stevie
     runbook: wiki/Expectations.md#artifact
@@ -2960,6 +2965,7 @@ expectations:
     match: docs/LIVE-PATHS.md
     max_silence: "7d"
     inputs: [cmd, deploy/systemd]
+    compare: scripts/live-path-inventory.sh
     absence: the list of what runs names programs that are gone, or misses new ones
     owner: stevie
     runbook: wiki/Expectations.md#artifact
@@ -2971,6 +2977,7 @@ expectations:
     max_silence: "7d"
     generator: scripts/gen-man.sh
     inputs: [cmd]
+    compare: scripts/gen-man.sh
     absence: the manual pages describe options the programs do not have
     owner: stevie
     runbook: wiki/Expectations.md#artifact
@@ -2982,6 +2989,7 @@ expectations:
     max_silence: "1d"
     generator: scripts/gen-prom-keep-list.py
     inputs: [monitoring/prometheus/rules]
+    compare: scripts/gen-prom-keep-list.py --check
     absence: a new alert rule reads a series Prometheus throws away, and can never fire
     owner: stevie
     runbook: wiki/Expectations.md#artifact

@@ -30,7 +30,7 @@ done < <(
     find monitoring/prometheus/rules cmd/warden/testdata/rules -type f \( -name '*.yml' -o -name '*.yaml' \)
     find modules -type f -path '*/prometheus/rules/*' -name '*.yml'
     find cmd/warden cmd/alert-mailer -maxdepth 1 -type f -name '*_test.go'
-    echo cmd/warden/rules.go pkg/expectations/evaluators.go scripts/check-gates-can-fail.sh docs/policy/monitors-unprovoked.txt | tr ' ' '\n'
+    echo cmd/warden/rules.go pkg/expectations/evaluators.go scripts/check-gates-can-fail.sh scripts/check-artifact-freshness.sh docs/policy/monitors-unprovoked.txt | tr ' ' '\n'
 )
 
 fail=0

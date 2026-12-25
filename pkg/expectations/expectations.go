@@ -274,6 +274,11 @@ type Row struct {
 	Generator string   `yaml:"generator"` // artifact: the script that writes it
 	Inputs    []string `yaml:"inputs"`    // artifact: what it is made from
 	Mirrors   string   `yaml:"mirrors"`   // artifact: the document it is a copy of
+	// Compare is the command of the repository that makes the document anew
+	// without writing it and fails when what stands in the tree differs: a
+	// script under scripts/ and its flags. An artifact without one can only
+	// be dated (scripts/check-artifact-freshness.sh).
+	Compare string `yaml:"compare"`
 
 	// Set for a row taken in from the log sources.
 	LogKind string `yaml:"-"` // journal-unit, syslog-device, ...
@@ -448,6 +453,9 @@ var (
 	programRe   = regexp.MustCompile(`^(cmd|services)/[a-z0-9][a-z0-9-]*$`)
 	nameRe      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.@-]*$`)
 	accountRe   = regexp.MustCompile(`^([a-z_][a-z0-9_-]{0,31}|[0-9]{1,10})$`)
+	// artifactCompareRe: what an artifact's compare may be. No "..", nothing a shell
+	// would read: the gate runs the words as they stand.
+	artifactCompareRe = regexp.MustCompile(`^scripts/[A-Za-z0-9][A-Za-z0-9_-]*(/[A-Za-z0-9][A-Za-z0-9_-]*)*(\.[a-z]{1,4})?( --[a-z][a-z0-9-]*){0,4}$`)
 )
 
 // ValidSignal reports whether s has the form <host>/<kind>/<name>, short
@@ -499,6 +507,7 @@ var forKinds = []struct {
 	{"generator", func(r Row) bool { return r.Generator != "" }, []string{KindArtifact}},
 	{"inputs", func(r Row) bool { return len(r.Inputs) > 0 }, []string{KindArtifact}},
 	{"mirrors", func(r Row) bool { return r.Mirrors != "" }, []string{KindArtifact}},
+	{"compare", func(r Row) bool { return r.Compare != "" }, []string{KindArtifact}},
 }
 
 func (f *File) validateHead() []error {
@@ -671,6 +680,7 @@ func (f *File) validateRow(r Row) []error {
 		{"series", r.Series, 300}, {"refused", r.Refused, 300}, {"url", r.URL, 300}, {"tls_name", r.TLSName, 200},
 		{"depends_on", r.DependsOn, 200}, {"behind", r.Behind, 200}, {"service", r.Service, 200}, {"job", r.Job, 200},
 		{"instance", r.Instance, 200}, {"generator", r.Generator, 300}, {"mirrors", r.Mirrors, 300},
+		{"compare", r.Compare, 300},
 	}
 	for _, in := range r.Inputs {
 		texts = append(texts, struct {
@@ -929,6 +939,11 @@ func (r Row) validateByKind() []error {
 		}
 		if r.Match == "" {
 			bad("match is empty")
+		}
+		// The gate runs it: a script of the repository and flags, never a
+		// line for a shell.
+		if r.Compare != "" && !artifactCompareRe.MatchString(r.Compare) {
+			bad("compare %q is not a script under scripts/ with its flags (scripts/<name> [--flag]...)", r.Compare)
 		}
 		if r.Owed() && len(r.Inputs) == 0 && r.Mirrors == "" {
 			bad("an artifact needs inputs: or mirrors:, or its age says nothing")

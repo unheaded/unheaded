@@ -451,6 +451,46 @@ provoke_test_monitors_can_fail() {
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_artifact_freshness() {
+    # Contract (ADR-116 R6): a mirror holds the rows of its original. Take
+    # ADR-116's own row out of the wiki's copy of the index.
+    local f="wiki/ADR-Index.md"
+    backup "${f}"
+    sed -i '/^| \[116\](/d' "${REPO_ROOT}/${f}"
+    ! grep -q '^| \[116\](' "${REPO_ROOT}/${f}" || { echo "provocation anchor still in ${f}" >&2; return 1; }
+    grep -q '^| \[116\](' "${REPO_ROOT}/docs/adr/ADR-INDEX.md" || { echo "provocation anchor missing in docs/adr/ADR-INDEX.md" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_artifact_freshness_compare() {
+    # Contract: a document with a compare is what its generator writes now,
+    # whatever its date. Take a series out of the keep list.
+    local f="monitoring/prometheus/rule-series.txt"
+    backup "${f}"
+    sed -i '0,/^up$/{/^up$/d}' "${REPO_ROOT}/${f}"
+    ! grep -q '^up$' "${REPO_ROOT}/${f}" || { echo "provocation anchor still in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_artifact_freshness_no_row() {
+    # Contract: a script that writes a document by its name has an artifact
+    # row. Drop in a generator nothing lists.
+    local f="scripts/gen-zzz-probe.sh"
+    backup "${f}"
+    printf '#!/bin/sh\n' > "${REPO_ROOT}/${f}"
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_test_artifact_freshness() {
+    # Contract: the gate's own test fails a gate that no longer calls a
+    # document behind its input.
+    local f="scripts/check-artifact-freshness.sh"
+    backup "${f}"
+    sed -i 's/^\tif \[ \$((newest_ts - art_ts)) -gt "\$window" \]; then$/\tif false; then/' "${REPO_ROOT}/${f}"
+    grep -q '^	if false; then$' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_haproxy_cfg() {
     # Contract (S-CLEAN-SLATE M-035): both haproxy configs pass `haproxy -c`.
     # Restore the original bug: the internal config logging X-Trace-Id with
@@ -1638,6 +1678,10 @@ check-expectations|provoke_expectations|fast|a systemd timer with no row in conf
 check-monitors-can-fail|provoke_monitors_can_fail|fast|an alert rule with no test that fires it
 check-monitors-can-fail|provoke_monitors_empty_case|fast|an alert whose only test expects nothing (exp_alerts: [])
 check-monitors-can-fail|provoke_monitors_list_grows|fast|a new evaluator excused by a new line in docs/policy/monitors-unprovoked.txt
+check-artifact-freshness|provoke_artifact_freshness|fast|a row of docs/adr/ADR-INDEX.md taken out of its mirror, wiki/ADR-Index.md
+check-artifact-freshness|provoke_artifact_freshness_compare|fast|a series taken out of the keep list, which its generator would write (a compared row)
+check-artifact-freshness|provoke_artifact_freshness_no_row|fast|a scripts/gen-* script with no artifact row in the registry
+test-check-artifact-freshness|provoke_test_artifact_freshness|fast|the freshness gate no longer calling a document behind its input
 test-check-monitors-can-fail|provoke_test_monitors_can_fail|fast|the monitors gate taking an empty exp_alerts for a firing case
 check-haproxy-cfg|provoke_haproxy_cfg|slow|req.hdr(X-Trace-Id) restored in the internal haproxy config's log-format (needs docker)
 check-compose-hardening|provoke_compose_hardening|fast|dashboard-backend with read_only removed

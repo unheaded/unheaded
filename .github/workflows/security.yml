@@ -170,6 +170,14 @@ jobs:
       - name: Every monitor can fail
         run: ./scripts/check-monitors-can-fail.sh && ./scripts/test-check-monitors-can-fail.sh
 
+      # ADR-116 R6: every generated or mirrored document of the registry still
+      # says what the tree says: compared with what its generator writes where
+      # the row names a compare, dated by git otherwise (the whole history is
+      # needed: this job fetches it). Beside the registry's other gates, not
+      # in timeline-drift-guard.yml, which sets up no Go.
+      - name: Generated documents are fresh
+        run: ./scripts/check-artifact-freshness.sh && ./scripts/test-check-artifact-freshness.sh
+
       # S-CLEAN-SLATE M-035: both haproxy configs parse under the image the
       # load-balancer compose file pins (they did not, unnoticed, for months).
       - name: haproxy configs parse (haproxy -c)
