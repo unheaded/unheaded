@@ -33,10 +33,12 @@ services:
     extra_hosts:
       - "alert-mailer:host-gateway"
     # The base file waits for the compose mailer to be healthy; here there is
-    # none to wait for.
-    depends_on: !override
-      volume-init:
-        condition: service_completed_successfully
+    # none to wait for. (required: false and no YAML tag: the gates read
+    # every compose file with a plain parser.)
+    depends_on:
+      alert-mailer:
+        condition: service_healthy
+        required: false
 
   prometheus:
     extra_hosts:

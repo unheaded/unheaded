@@ -15,8 +15,8 @@ containers running, which is the mistake ADR-093 rule 4 names.
 | classification | meaning | count |
 |---|---|---|
 | CONTAINER | built into the container image | 11 |
-| SUPERVISED | referenced by a systemd unit, Nix module or K8s manifest | 30 |
-| TOOL | invoked by a script, runbook or Makefile, not supervised | 24 |
+| SUPERVISED | referenced by a systemd unit, Nix module or K8s manifest | 31 |
+| TOOL | invoked by a script, runbook or Makefile, not supervised | 23 |
 | ORPHAN | referenced by nothing outside its own directory | 19 |
 | **total** | every Go `main` package (`go list`) plus Rust/C roots under `cmd/`, `services/*/cmd/` | **84** |
 
@@ -34,7 +34,7 @@ that keeping them stays a decision.
 | `arch/mbc/userspace/uname` | ORPHAN |
 | `arch/mbc/userspace/uptime` | ORPHAN |
 | `cmd/akira` | CONTAINER |
-| `cmd/alert-mailer` | TOOL |
+| `cmd/alert-mailer` | SUPERVISED |
 | `cmd/alert-policy` | TOOL |
 | `cmd/anomaly` | SUPERVISED |
 | `cmd/cask-verify` | TOOL |
