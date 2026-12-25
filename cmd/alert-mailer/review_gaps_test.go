@@ -566,15 +566,21 @@ func TestTheBeatsListenerIsBounded(t *testing.T) {
 	if _, err := waits.Write([]byte("GET / HTTP/1.1\r\n\r\n")); err != nil {
 		t.Fatal(err)
 	}
-	if closedBy(waits, 300*time.Millisecond) {
+	// Plain text to a TLS listener is answered with an alert or a closed line,
+	// so anything at all says that the connection was taken.
+	taken := func(d time.Duration) bool {
+		_ = waits.SetReadDeadline(time.Now().Add(d))
+		n, err := waits.Read(make([]byte, 16))
+		var ne net.Error
+		timedOut := errors.As(err, &ne) && ne.Timeout()
+		return n > 0 || (err != nil && !timedOut)
+	}
+	if taken(300 * time.Millisecond) {
 		t.Error("a fourth connection is served while three are held: BEAT_MAX_CONNS is not on the listener")
 	}
 	_ = first.Close()
-	if !closedBy(waits, 3*time.Second) { // plain text to a TLS listener: answered with an alert or closed
-		_ = waits.SetReadDeadline(time.Now().Add(time.Second))
-		if n, _ := waits.Read(make([]byte, 16)); n == 0 {
-			t.Error("the connection that waited was not taken when one was closed")
-		}
+	if !taken(3 * time.Second) {
+		t.Error("the connection that waited was not taken when one was closed")
 	}
 }
 
