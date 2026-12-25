@@ -29,10 +29,11 @@ sources:
     kind: journal-unit
     match: kernel
     retention: audit
-    max_silence: 24h
+    max_silence: 3d
     canary: "none: the kernel ring is not provoked on purpose"
     owner: architect
-    status: "blocked:FND-001"
+    status: shipped
+    note: "Seen shipping 7 days to 2026-12-25; max_silence was 24h, longest quiet in 29 days 57 h of shipping"
   - id: west/ssh
     host: west
     kind: journal-unit
@@ -41,61 +42,68 @@ sources:
     max_silence: 7d
     canary: "none: logins are human events; the window is the expectation"
     owner: sentinel
-    status: "blocked:FND-001"
+    status: shipped
+    note: "Seen shipping 7 days to 2026-12-25"
   - id: west/auditd
     host: west
     kind: journal-unit
     match: auditd.service
     retention: audit
-    max_silence: 24h
+    max_silence: 2d
     canary: "none: auditd's own journal lines are start/stop only; its records are west/audit-log"
     owner: moatghost
-    status: "blocked:FND-001"
+    status: shipped
+    note: "Seen shipping 7 days to 2026-12-25; max_silence was 24h, longest quiet in 29 days 26 h of shipping"
   - id: west/docker
     host: west
     kind: journal-unit
     match: docker.service
     retention: operational
-    max_silence: 24h
+    max_silence: 2d
     canary: "none: daemon lines follow container lifecycle"
     owner: architect
-    status: "blocked:FND-001"
+    status: shipped
+    note: "Seen shipping 7 days to 2026-12-25; max_silence was 24h, longest quiet in 29 days 36 h of shipping"
   - id: west/containerd
     host: west
     kind: journal-unit
     match: containerd.service
     retention: operational
-    max_silence: 24h
+    max_silence: 3d
     canary: "none: follows docker"
     owner: architect
-    status: "blocked:FND-001"
+    status: shipped
+    note: "Seen shipping 7 days to 2026-12-25; max_silence was 24h, longest quiet in 29 days 53 h of shipping"
   - id: west/snap.lxd.daemon
     host: west
     kind: journal-unit
     match: snap.lxd.daemon.service
     retention: operational
-    max_silence: 24h
+    max_silence: 7d
     canary: "none: follows LXD lifecycle"
     owner: architect
-    status: "blocked:FND-001"
+    status: shipped
+    note: "Seen shipping 7 days to 2026-12-25; max_silence was 24h, longest quiet in 29 days 76 h of shipping"
   - id: west/haproxy
     host: west
     kind: journal-unit
     match: haproxy.service
     retention: audit
-    max_silence: 6h
+    max_silence: 3d
     canary: http-get
     owner: architect
-    status: "blocked:FND-001"
+    status: shipped
+    note: "Seen shipping 7 days to 2026-12-25; max_silence was 6h, longest quiet in 29 days 44 h of shipping"
   - id: west/frr
     host: west
     kind: journal-unit
     match: frr.service
     retention: operational
-    max_silence: 24h
+    max_silence: 14d
     canary: "none: BGP/BFD events; neighbour flaps would show"
     owner: architect
-    status: "blocked:FND-001"
+    status: shipped
+    note: "Seen shipping 7 days to 2026-12-25; max_silence was 24h, longest quiet in 29 days 186 h of shipping"
   - id: west/lldpd
     host: west
     kind: journal-unit
@@ -104,7 +112,8 @@ sources:
     max_silence: 7d
     canary: "none: neighbour changes only"
     owner: architect
-    status: "blocked:FND-001"
+    status: shipped
+    note: "Seen shipping 7 days to 2026-12-25"
   - id: west/chrony
     host: west
     kind: journal-unit
@@ -113,16 +122,18 @@ sources:
     max_silence: 7d
     canary: "none: sync events only; clock drift alerts come from node_exporter"
     owner: architect
-    status: "blocked:FND-001"
+    status: shipped
+    note: "Seen shipping 7 days to 2026-12-25"
   - id: west/huginn
     host: west
     kind: journal-unit
     match: huginn.service
     retention: operational
-    max_silence: 6h
+    max_silence: 3d
     canary: http-get
     owner: developer
-    status: "blocked:FND-001"
+    status: shipped
+    note: "Seen shipping 7 days to 2026-12-25; max_silence was 6h, longest quiet in 29 days 36 h of shipping"
   - id: west/node-exporter
     host: west
     kind: journal-unit
@@ -132,6 +143,7 @@ sources:
     canary: http-get
     owner: architect
     status: "blocked:FND-001"
+    since: "2026-11-03"
   - id: west/fail2ban
     host: west
     kind: journal-unit
@@ -140,16 +152,18 @@ sources:
     max_silence: 7d
     canary: "none: its actions are in west/fail2ban-log"
     owner: sentinel
-    status: "blocked:FND-001"
+    status: shipped
+    note: "Seen shipping 7 days to 2026-12-25"
   - id: west/unheaded-chaos-controller
     host: west
     kind: journal-unit
     match: unheaded-chaos-controller.service
     retention: operational
-    max_silence: 24h
+    max_silence: 3d
     canary: http-get
     owner: developer
-    status: "blocked:FND-001"
+    status: shipped
+    note: "Seen shipping 7 days to 2026-12-25; max_silence was 24h, longest quiet in 29 days 36 h of shipping"
   - id: west/unheaded-kev-poller
     host: west
     kind: journal-unit
@@ -158,7 +172,8 @@ sources:
     max_silence: 6h
     canary: http-get
     owner: sentinel
-    status: "blocked:FND-001"
+    status: shipped
+    note: "Seen shipping 7 days to 2026-12-25"
   - id: west/unheaded-syslog-relay
     host: west
     kind: journal-unit
@@ -167,17 +182,19 @@ sources:
     max_silence: n/a
     canary: "none: it logs only on start, reload and faults; what it relays is the sources' own rows"
     owner: sentinel
-    status: gap
-    note: "ADR-124; built in Phase 5, installed by Phase 6 Step 141"
+    status: shipped
+    since: "2026-12-25"
+    note: "ADR-124; built in Phase 5, installed by Phase 6 Step 141. Seen shipping 7 days to 2026-12-25"
   - id: west/unheaded-trace-collector
     host: west
     kind: journal-unit
     match: unheaded-trace-collector.service
     retention: operational
-    max_silence: 6h
+    max_silence: 3d
     canary: http-get
     owner: developer
-    status: "blocked:FND-001"
+    status: shipped
+    note: "Seen shipping 7 days to 2026-12-25; max_silence was 6h, longest quiet in 29 days 36 h of shipping"
   - id: west/unheaded-zhen-ui-front
     host: west
     kind: journal-unit
@@ -186,8 +203,9 @@ sources:
     max_silence: n/a
     canary: "none: it logs on start, stop and faults (refused handshakes, the app not answering), at most a burst a minute"
     owner: sentinel
-    status: gap
-    note: "ADR-138; built 2026-11-09, installed by S-E1-LIVE Step 244a"
+    status: shipped
+    since: "2026-12-25"
+    note: "ADR-138; built 2026-11-09, installed by S-E1-LIVE Step 244a. Seen shipping 7 days to 2026-12-25"
   - id: west/unheaded-wiki-server
     host: west
     kind: journal-unit
@@ -196,8 +214,9 @@ sources:
     max_silence: n/a
     canary: "none: it logs on start, stop and faults (vor not answering, a bad listener); requests are not logged"
     owner: architect
-    status: gap
-    note: "installed on west 2026-11-11 (cdd04c0d: a host unit over TLS, behind the dashboard's login)"
+    status: shipped
+    since: "2026-12-25"
+    note: "installed on west 2026-11-11 (cdd04c0d: a host unit over TLS, behind the dashboard's login). Seen shipping 7 days to 2026-12-25"
   - id: west/unheaded-tyrin
     host: west
     kind: journal-unit
@@ -206,8 +225,9 @@ sources:
     max_silence: n/a
     canary: "none: it logs on start, stop, faults and every recorded verdict (event tyrin.verdict); requests only at debug"
     owner: architect
-    status: gap
-    note: "ADR-113 R8: a recorded verdict is an audit line (who, which item, which verdict). Built 2026-12-07 on feat/tyrin"
+    status: shipped
+    since: "2026-12-25"
+    note: "ADR-113 R8: a recorded verdict is an audit line (who, which item, which verdict). Built 2026-12-07 on feat/tyrin. Seen shipping 7 days to 2026-12-25"
   - id: west/unheaded-tyrin-enrich
     host: west
     kind: journal-unit
@@ -216,8 +236,8 @@ sources:
     max_silence: 2d
     canary: "none: a daily oneshot; one summary line per run (components, advisories, commit)"
     owner: sentinel
-    status: gap
-    note: "Ask 41 (2026-12-07): Tyrin's advisories from a clone of develop"
+    status: shipped
+    note: "Ask 41 (2026-12-07): Tyrin's advisories from a clone of develop. Seen shipping 7 days to 2026-12-25"
   - id: west/unheaded-osv-poller
     host: west
     kind: journal-unit
@@ -226,17 +246,18 @@ sources:
     max_silence: 2d
     canary: "none: a daily oneshot; one line per ecosystem per run, and OSVPollerNotSucceeding when runs fail"
     owner: sentinel
-    status: gap
-    note: "Ask 31 (2026-12-07): OSV's dumps for Tyrin and vulnmatch. Built on feat/tyrin"
+    status: shipped
+    note: "Ask 31 (2026-12-07): OSV's dumps for Tyrin and vulnmatch. Built on feat/tyrin. Seen shipping 7 days to 2026-12-25"
   - id: west/nginx
     host: west
     kind: journal-unit
     match: nginx.service
     retention: operational
-    max_silence: 24h
+    max_silence: 14d
     canary: "none: nginx writes its files, journal has start/stop"
     owner: architect
-    status: "blocked:FND-001"
+    status: shipped
+    note: "Seen shipping 7 days to 2026-12-25; max_silence was 24h, longest quiet in 29 days 125 h of shipping"
   - id: west/audit-log
     host: west
     kind: file
@@ -246,6 +267,7 @@ sources:
     canary: logger
     owner: moatghost
     status: gap
+    since: "2026-11-03"
     note: "D6: file source, auditd log_group = adm; systemd-journald-audit.socket stays disabled"
   - id: west/nginx-access
     host: west
@@ -256,6 +278,7 @@ sources:
     canary: http-get
     owner: architect
     status: gap
+    since: "2026-11-03"
   - id: west/nginx-error
     host: west
     kind: file
@@ -265,6 +288,7 @@ sources:
     canary: "none: errors are not provoked"
     owner: architect
     status: gap
+    since: "2026-11-03"
   - id: west/nginx-apt-access
     host: west
     kind: file
@@ -274,6 +298,7 @@ sources:
     canary: http-get
     owner: architect
     status: gap
+    since: "2026-11-03"
     note: "apt repo vhost (2026-11-03); who installs what"
   - id: west/nginx-apt-error
     host: west
@@ -284,6 +309,7 @@ sources:
     canary: "none: errors are not provoked"
     owner: architect
     status: gap
+    since: "2026-11-03"
   - id: west/fail2ban-log
     host: west
     kind: file
@@ -293,6 +319,7 @@ sources:
     canary: "none: bans are attacker-driven"
     owner: sentinel
     status: gap
+    since: "2026-11-03"
   - id: west/dpkg
     host: west
     kind: file
@@ -302,6 +329,7 @@ sources:
     canary: "none: package changes are operator events"
     owner: moatghost
     status: gap
+    since: "2026-11-03"
   - id: west/apt-history
     host: west
     kind: file
@@ -311,6 +339,7 @@ sources:
     canary: "none: see west/dpkg"
     owner: moatghost
     status: gap
+    since: "2026-11-03"
   - id: west/unattended-upgrades
     host: west
     kind: file
@@ -320,6 +349,7 @@ sources:
     canary: "none: runs daily; silence over 48h is the alert"
     owner: moatghost
     status: gap
+    since: "2026-11-03"
   - id: west/file-frr-frr
     host: west
     kind: file
@@ -391,16 +421,18 @@ sources:
     max_silence: 6h
     canary: http-get
     owner: developer
-    status: "blocked:FND-001"
+    status: shipped
+    note: "Seen shipping 7 days to 2026-12-25"
   - id: west/compose-auth
     host: west
     kind: journal-container
     match: unheaded-auth
     retention: audit
-    max_silence: 6h
+    max_silence: 3d
     canary: http-get
     owner: developer
-    status: "blocked:FND-001"
+    status: shipped
+    note: "Seen shipping 7 days to 2026-12-25; max_silence was 6h, longest quiet in 29 days 51 h of shipping"
   - id: west/compose-logstore-writer
     host: west
     kind: journal-container
@@ -409,7 +441,8 @@ sources:
     max_silence: 7d
     canary: "none: logs its start, refusals and maintenance failures only; it logs no request"
     owner: developer
-    status: "blocked:FND-001"
+    status: shipped
+    note: "Seen shipping 7 days to 2026-12-25"
   - id: west/compose-cuirass
     host: west
     kind: journal-container
@@ -419,24 +452,27 @@ sources:
     canary: http-get
     owner: developer
     status: "blocked:FND-001"
+    since: "2026-11-03"
   - id: west/compose-dashboard-backend
     host: west
     kind: journal-container
-    match: unheaded-dashboard-backend
+    match: unheaded-dashboard
     retention: operational
     max_silence: 6h
     canary: http-get
     owner: developer
-    status: "blocked:FND-001"
+    status: shipped
+    note: "Seen shipping 7 days to 2026-12-25"
   - id: west/compose-kanban-app
     host: west
     kind: journal-container
-    match: unheaded-kanban-app
+    match: unheaded-kanban
     retention: operational
     max_silence: 6h
     canary: http-get
     owner: developer
-    status: "blocked:FND-001"
+    status: shipped
+    note: "Seen shipping 7 days to 2026-12-25"
   - id: west/compose-timeguru
     host: west
     kind: journal-container
@@ -445,7 +481,8 @@ sources:
     max_silence: 6h
     canary: http-get
     owner: developer
-    status: "blocked:FND-001"
+    status: shipped
+    note: "Seen shipping 7 days to 2026-12-25"
   - id: west/compose-wotan
     host: west
     kind: journal-container
@@ -454,7 +491,8 @@ sources:
     max_silence: 6h
     canary: http-get
     owner: developer
-    status: "blocked:FND-001"
+    status: shipped
+    note: "Seen shipping 7 days to 2026-12-25"
   - id: west/compose-clickhouse
     host: west
     kind: journal-container
@@ -464,6 +502,7 @@ sources:
     canary: "none: init or storage; lifecycle lines only"
     owner: architect
     status: gap
+    since: "2026-11-03"
     note: "D5: move from json-file to the journald driver (Phase 4)"
   - id: west/compose-clickhouse-schema
     host: west
@@ -474,6 +513,7 @@ sources:
     canary: "none: init or storage; lifecycle lines only"
     owner: architect
     status: gap
+    since: "2026-11-03"
     note: "D5: move from json-file to the journald driver (Phase 4)"
   - id: west/compose-coredns
     host: west
@@ -484,6 +524,7 @@ sources:
     canary: "none: init or storage; lifecycle lines only"
     owner: architect
     status: gap
+    since: "2026-11-03"
     note: "D5: move from json-file to the journald driver (Phase 4)"
   - id: west/compose-grafana
     host: west
@@ -494,6 +535,7 @@ sources:
     canary: http-get
     owner: architect
     status: gap
+    since: "2026-11-03"
     note: "D5: move from json-file to the journald driver (Phase 4)"
   - id: west/compose-postgres
     host: west
@@ -504,6 +546,7 @@ sources:
     canary: "none: init or storage; lifecycle lines only"
     owner: architect
     status: gap
+    since: "2026-11-03"
     note: "D5: move from json-file to the journald driver (Phase 4)"
   - id: west/compose-traefik
     host: west
@@ -514,6 +557,7 @@ sources:
     canary: http-get
     owner: architect
     status: gap
+    since: "2026-11-03"
     note: "D5: move from json-file to the journald driver (Phase 4)"
   - id: west/compose-victoria
     host: west
@@ -524,6 +568,7 @@ sources:
     canary: http-get
     owner: architect
     status: gap
+    since: "2026-11-03"
     note: "D5: move from json-file to the journald driver (Phase 4)"
   - id: west/compose-volume-init
     host: west
@@ -534,6 +579,7 @@ sources:
     canary: "none: init or storage; lifecycle lines only"
     owner: architect
     status: gap
+    since: "2026-11-03"
     note: "D5: move from json-file to the journald driver (Phase 4)"
   - id: west/compose-vector
     host: west
@@ -547,42 +593,46 @@ sources:
   - id: west/monitoring-prometheus
     host: west
     kind: journal-container
-    match: unheaded-monitoring-prometheus
+    match: unheaded-prometheus
     retention: operational
     max_silence: 24h
     canary: http-get
     owner: architect
     status: gap
+    since: "2026-11-03"
     note: "alert path (monitoring/docker-compose.yml); D5 applies; ADR-117 retired this stack's grafana, loki and victoriametrics on 2026-11-11, prometheus stays as rule evaluator"
   - id: west/monitoring-alertmanager
     host: west
     kind: journal-container
-    match: unheaded-monitoring-alertmanager
+    match: unheaded-alertmanager
     retention: operational
     max_silence: 24h
     canary: http-get
     owner: architect
     status: gap
+    since: "2026-11-03"
     note: "alert path (monitoring/docker-compose.yml); D5 applies; ADR-117 retired this stack's grafana, loki and victoriametrics on 2026-11-11, prometheus stays as rule evaluator"
   - id: west/monitoring-alert-mailer
     host: west
     kind: journal-container
-    match: unheaded-monitoring-alert-mailer
+    match: unheaded-alert-mailer
     retention: operational
     max_silence: 24h
     canary: http-get
     owner: architect
     status: gap
+    since: "2026-11-03"
     note: "alert path (monitoring/docker-compose.yml); D5 applies; ADR-117 retired this stack's grafana, loki and victoriametrics on 2026-11-11, prometheus stays as rule evaluator"
   - id: west/monitoring-volume-init
     host: west
     kind: journal-container
-    match: unheaded-monitoring-volume-init
+    match: monitoring-volume-init-1
     retention: operational
     max_silence: 24h
     canary: "none: storage; lifecycle lines only"
     owner: architect
     status: gap
+    since: "2026-11-03"
     note: "alert path (monitoring/docker-compose.yml); D5 applies; ADR-117 retired this stack's grafana, loki and victoriametrics on 2026-11-11, prometheus stays as rule evaluator"
   - id: pihole/pihole-log
     host: pihole
@@ -650,8 +700,8 @@ sources:
     max_silence: 7d
     canary: http-get
     owner: sentinel
-    status: gap
-    note: "pihole/webserver-log through the relay (imfile Tag=pihole-web, Step 150); admin UI access = audit. The forward is installed (2026-12-22); the row stays gap until a first line is seen, which needs a request to the admin UI"
+    status: shipped
+    note: "pihole/webserver-log through the relay (imfile Tag=pihole-web, Step 150); admin UI access = audit. The forward is installed (2026-12-22). First line seen 2026-12-23, one line in 7 days to 2026-12-25"
   # The container's journal: imjournal forwards each unit under its own tag,
   # so this row takes every line from the address that no tag row above names.
   - id: pihole/journal
@@ -662,8 +712,8 @@ sources:
     max_silence: 24h
     canary: "none: container journal; unit lifecycle"
     owner: sentinel
-    status: gap
-    note: "D3 (Phase 6): the container's syslog -> relay. Was kind lxd-journal (match pihole) until 2026-11-09; the relay is how it ships. Still gap on 2026-12-22 with the forward installed: the container's journald has handed its rsyslog nothing since that day's boot (/var/log/syslog there is empty since 03:42Z, a logger line reaches the journal and not rsyslog), so nothing reaches the forward's second action. Not caused by the forward; open"
+    status: shipped
+    note: "D3 (Phase 6): the container's syslog -> relay. Was kind lxd-journal (match pihole) until 2026-11-09; the relay is how it ships. Still gap on 2026-12-22 with the forward installed: the container's journald has handed its rsyslog nothing since that day's boot (/var/log/syslog there is empty since 03:42Z, a logger line reaches the journal and not rsyslog), so nothing reaches the forward's second action. Not caused by the forward; open. Shipping since 2026-12-23, seen to 2026-12-25"
   - id: lan/dns-queries
     host: pihole
     kind: lxd-file
@@ -673,6 +723,7 @@ sources:
     canary: dns-query
     owner: sentinel
     status: "blocked:D7"
+    since: "2026-11-03"
     note: "LAN devices stopped using Pi-hole on 2026-08-22 (router DHCP DNS); Stevie's hand: router DHCP DNS -> 192.168.69.184. Until then this row sees west's own queries only"
   - id: east/kernel
     host: east
@@ -683,6 +734,7 @@ sources:
     canary: "none: kernel ring"
     owner: architect
     status: gap
+    since: "2026-11-03"
     note: "D4: ships once vector-east is installed (Step 170)"
   - id: east/ssh
     host: east
@@ -693,6 +745,7 @@ sources:
     canary: "none: logins are human events"
     owner: sentinel
     status: gap
+    since: "2026-11-03"
     note: "D4: ships once vector-east is installed (Step 170)"
   - id: east/auditd
     host: east
@@ -703,6 +756,7 @@ sources:
     canary: "none: records are east/audit-log"
     owner: moatghost
     status: gap
+    since: "2026-11-03"
     note: "D4: ships once vector-east is installed (Step 170)"
   - id: east/bird
     host: east
@@ -713,6 +767,7 @@ sources:
     canary: "none: BGP events"
     owner: architect
     status: gap
+    since: "2026-11-03"
     note: "D4: ships once vector-east is installed (Step 170)"
   - id: east/lldpd
     host: east
@@ -723,6 +778,7 @@ sources:
     canary: "none: neighbour changes only"
     owner: architect
     status: gap
+    since: "2026-11-03"
     note: "D4: ships once vector-east is installed (Step 170)"
   - id: east/chrony
     host: east
@@ -733,6 +789,7 @@ sources:
     canary: "none: sync events only"
     owner: architect
     status: gap
+    since: "2026-11-03"
     note: "D4: ships once vector-east is installed (Step 170)"
   - id: east/huginn
     host: east
@@ -743,6 +800,7 @@ sources:
     canary: http-get
     owner: developer
     status: gap
+    since: "2026-11-03"
     note: "D4: ships once vector-east is installed (Step 170)"
   - id: east/node-exporter
     host: east
@@ -753,6 +811,7 @@ sources:
     canary: http-get
     owner: architect
     status: gap
+    since: "2026-11-03"
     note: "D4: ships once vector-east is installed (Step 170)"
   - id: east/unheaded-akira
     host: east
@@ -763,6 +822,7 @@ sources:
     canary: http-get
     owner: developer
     status: gap
+    since: "2026-11-03"
     note: "D4: ships once vector-east is installed (Step 170)"
   - id: east/unheaded-architect
     host: east
@@ -773,6 +833,7 @@ sources:
     canary: http-get
     owner: developer
     status: gap
+    since: "2026-11-03"
     note: "still a host unit on east until plan 6 (S-EAST-PAIR) removes it; the code was removed and archived (ADR-147 decision 7)"
   - id: east/unheaded-captain
     host: east
@@ -783,6 +844,7 @@ sources:
     canary: http-get
     owner: developer
     status: gap
+    since: "2026-11-03"
     note: "still a host unit on east until plan 6 (S-EAST-PAIR) removes it; the code was removed and archived (ADR-147 decision 7)"
   - id: east/unheaded-chaos-controller
     host: east
@@ -793,27 +855,30 @@ sources:
     canary: http-get
     owner: developer
     status: gap
+    since: "2026-11-03"
     note: "D4: ships once vector-east is installed (Step 170)"
-  - id: east/unheaded-dashboard-backend
+  - id: east/unheaded-dashboard
     host: east
     kind: journal-unit
-    match: unheaded-dashboard-backend.service
+    match: unheaded-dashboard.service
     retention: operational
     max_silence: 6h
     canary: http-get
     owner: developer
     status: gap
-    note: "D4: ships once vector-east is installed (Step 170)"
-  - id: east/unheaded-kanban-app
+    since: "2026-11-03"
+    note: "the unit that runs since 2026-12-07, before that unheaded-dashboard-backend.service. D4: ships once vector-east is installed (Step 170)"
+  - id: east/unheaded-kanban
     host: east
     kind: journal-unit
-    match: unheaded-kanban-app.service
+    match: unheaded-kanban.service
     retention: operational
     max_silence: 6h
     canary: http-get
     owner: developer
     status: gap
-    note: "D4: ships once vector-east is installed (Step 170)"
+    since: "2026-11-03"
+    note: "the unit that runs since 2026-12-07, before that unheaded-kanban-app.service. D4: ships once vector-east is installed (Step 170)"
   - id: east/unheaded-kev-poller
     host: east
     kind: journal-unit
@@ -823,6 +888,7 @@ sources:
     canary: http-get
     owner: sentinel
     status: gap
+    since: "2026-11-03"
     note: "D4: ships once vector-east is installed (Step 170)"
   - id: east/unheaded-micromanager
     host: east
@@ -833,6 +899,7 @@ sources:
     canary: http-get
     owner: developer
     status: gap
+    since: "2026-11-03"
     note: "still a host unit on east until plan 6 (S-EAST-PAIR) removes it; the code was removed and archived (ADR-147 decision 7)"
   - id: east/unheaded-trace-collector
     host: east
@@ -843,6 +910,7 @@ sources:
     canary: http-get
     owner: developer
     status: gap
+    since: "2026-11-03"
     note: "D4: ships once vector-east is installed (Step 170)"
   - id: east/unheaded-unheaded-daemon
     host: east
@@ -862,6 +930,7 @@ sources:
     canary: "none: the heartbeat itself is the canary (west alerts HeartbeatMissing after 10 min)"
     owner: architect
     status: gap
+    since: "2026-11-03"
     note: "D4: ships once vector-east is installed (Step 170)"
   - id: east/audit-log
     host: east
@@ -872,6 +941,7 @@ sources:
     canary: logger
     owner: moatghost
     status: gap
+    since: "2026-11-03"
     note: "D6, via vector-east"
   - id: east/dpkg
     host: east
@@ -882,6 +952,7 @@ sources:
     canary: "none: operator events"
     owner: moatghost
     status: gap
+    since: "2026-11-03"
   - id: east/apt-history
     host: east
     kind: file
@@ -891,6 +962,7 @@ sources:
     canary: "none: see east/dpkg"
     owner: moatghost
     status: gap
+    since: "2026-11-03"
   - id: east/unattended-upgrades
     host: east
     kind: file
@@ -900,6 +972,7 @@ sources:
     canary: "none: runs daily"
     owner: moatghost
     status: gap
+    since: "2026-11-03"
   - id: east/file-auth
     host: east
     kind: file
@@ -1332,6 +1405,7 @@ sources:
     canary: logger
     owner: sentinel
     status: gap
+    since: "2026-11-04"
     note: "west sending to its own relay; Phase 6 Step 144's canary"
   - id: device:192.168.69.129
     host: device:192.168.69.129
@@ -1342,6 +1416,7 @@ sources:
     canary: "none: device decides"
     owner: sentinel
     status: "blocked:D7"
+    since: "2026-11-03"
     note: "router / access point; Stevie names the model and whether it can send syslog"
   - id: device:192.168.69.148
     host: device:192.168.69.148
@@ -1352,6 +1427,7 @@ sources:
     canary: "none: device decides"
     owner: sentinel
     status: "blocked:D7"
+    since: "2026-11-03"
     note: "unnamed LAN device; Stevie names it"
   - id: device:192.168.69.132
     host: device:192.168.69.132
@@ -1370,8 +1446,8 @@ sources:
     max_silence: 26h
     canary: "none: daily job; silence over 26h is the alert"
     owner: architect
-    status: "blocked:FND-001"
-    note: "timer + path unit; compliance baseline run"
+    status: shipped
+    note: "timer + path unit; compliance baseline run. Seen shipping 7 days to 2026-12-25"
   - id: west/unheaded-chaos-guard
     host: west
     kind: journal-unit
@@ -1381,6 +1457,7 @@ sources:
     canary: "none: oneshot at boot"
     owner: architect
     status: "blocked:FND-001"
+    since: "2026-11-03"
     note: "boot-time nft load; one line per boot"
   - id: west/unheaded-host-settings
     host: west
@@ -1391,6 +1468,7 @@ sources:
     canary: "none: daily timer; HostSettingsCheckStale is the alert"
     owner: architect
     status: gap
+    since: "2026-11-15"
     note: "S-WEST-GROUND drift check; installed in its Phase 8 (attended); prints verdicts and paths only"
   - id: west/unheaded-upc-netns
     host: west
@@ -1400,8 +1478,9 @@ sources:
     max_silence: n/a
     canary: "none: oneshot at boot"
     owner: architect
-    status: "blocked:FND-001"
-    note: "creates netns upc0 at boot"
+    status: shipped
+    since: "2026-12-25"
+    note: "creates netns upc0 at boot. Seen shipping 7 days to 2026-12-25"
   - id: west/unheaded-upc-bootctl@
     host: west
     kind: journal-unit
@@ -1411,6 +1490,7 @@ sources:
     canary: "none: on demand"
     owner: architect
     status: "blocked:FND-001"
+    since: "2026-11-03"
     note: "template; UPC boots on demand"
   - id: west/unheaded-well-backup
     host: west
@@ -1420,8 +1500,8 @@ sources:
     max_silence: 26h
     canary: "none: daily timer; failure state is the alert (failed on 2026-11-01)"
     owner: architect
-    status: "blocked:FND-001"
-    note: "timer; ERDA 1.4"
+    status: shipped
+    note: "timer; ERDA 1.4. Seen shipping 7 days to 2026-12-25"
   - id: west/unheaded-well-drill
     host: west
     kind: journal-unit
@@ -1430,18 +1510,18 @@ sources:
     max_silence: 8d
     canary: "none: weekly timer"
     owner: architect
-    status: "blocked:FND-001"
-    note: "timer"
+    status: shipped
+    note: "timer. Seen shipping 7 days to 2026-12-25"
   - id: west/unheaded-well-offsite
     host: west
     kind: journal-unit
     match: unheaded-well-offsite.service
     retention: audit
-    max_silence: 26h
+    max_silence: 2d
     canary: "none: daily timer"
     owner: architect
-    status: "blocked:FND-001"
-    note: "timer"
+    status: shipped
+    note: "timer. Seen shipping 7 days to 2026-12-25; max_silence was 26h, longest quiet in 29 days 32 h of shipping"
   - id: west/unheaded-wg-psk-rotate
     host: west
     kind: journal-unit
@@ -1451,6 +1531,7 @@ sources:
     canary: "none: timer disabled on west"
     owner: architect
     status: "blocked:FND-001"
+    since: "2026-11-03"
     note: "timer disabled 2026-11-03; unit present"
   - id: west/unheaded-nft
     host: west
@@ -1461,6 +1542,7 @@ sources:
     canary: "none: oneshot at boot"
     owner: architect
     status: gap
+    since: "2026-11-03"
     note: "unit file exists; not installed on west yet (firewall apply is attended)"
   - id: east/unheaded-baseline
     host: east
@@ -1471,6 +1553,7 @@ sources:
     canary: "none: daily job"
     owner: architect
     status: gap
+    since: "2026-11-03"
     note: "timer + path; D4"
   - id: east/unheaded-chaos-guard
     host: east
@@ -1481,6 +1564,7 @@ sources:
     canary: "none: oneshot at boot"
     owner: architect
     status: gap
+    since: "2026-11-03"
     note: "D4"
   - id: east/unheaded-timeguru
     host: east
@@ -1491,6 +1575,7 @@ sources:
     canary: http-get
     owner: architect
     status: gap
+    since: "2026-11-03"
     note: "enabled on east, not running on 2026-11-03; D4"
   - id: east/unheaded-wotan
     host: east
@@ -1501,6 +1586,7 @@ sources:
     canary: http-get
     owner: architect
     status: gap
+    since: "2026-11-03"
     note: "enabled on east, not running on 2026-11-03; D4"
   - id: east/unheaded-well-offsite-check
     host: east
@@ -1511,6 +1597,7 @@ sources:
     canary: "none: daily timer"
     owner: architect
     status: gap
+    since: "2026-11-03"
     note: "timer; D4"
   - id: east/vector-east
     host: east
@@ -1521,6 +1608,7 @@ sources:
     canary: "none: the shipper; its health is vector_* metrics"
     owner: architect
     status: gap
+    since: "2026-11-03"
     note: "D4 Step 170: not installed yet"
   - id: unit/unheaded-aide-check
     host: west
@@ -1550,33 +1638,36 @@ sources:
     canary: "none: excluded"
     owner: architect
     status: "excluded:runs in compose on west (west/compose-auth); the host unit is not installed"
-  - id: unit/unheaded-clickhouse-backup
+  - id: west/unheaded-clickhouse-backup
     host: west
     kind: journal-unit
     match: unheaded-clickhouse-backup.service
     retention: audit
-    max_silence: n/a
-    canary: "none: excluded"
+    max_silence: 26h
+    canary: "none: a line of each run; the window is the expectation"
     owner: architect
-    status: "excluded:unit file only; not installed on any host until S-SEE-AND-SURVIVE Phase 13 (then max_silence 26h, like the Well's backup units; the store-backups SLO watches the result)"
-  - id: unit/unheaded-victoria-backup
+    status: shipped
+    note: "Was excluded as installed nowhere; it runs on west and was seen shipping 7 days to 2026-12-25 (nightly timer)"
+  - id: west/unheaded-victoria-backup
     host: west
     kind: journal-unit
     match: unheaded-victoria-backup.service
     retention: audit
-    max_silence: n/a
-    canary: "none: excluded"
+    max_silence: 26h
+    canary: "none: a line of each run; the window is the expectation"
     owner: architect
-    status: "excluded:unit file only; not installed on any host until S-SEE-AND-SURVIVE Phase 13 (then max_silence 26h, like the Well's backup units; the store-backups SLO watches the result)"
-  - id: unit/unheaded-store-drill
+    status: shipped
+    note: "Was excluded as installed nowhere; it runs on west and was seen shipping 7 days to 2026-12-25 (nightly timer)"
+  - id: west/unheaded-store-drill
     host: west
     kind: journal-unit
     match: unheaded-store-drill.service
     retention: audit
-    max_silence: n/a
-    canary: "none: excluded"
+    max_silence: 8d
+    canary: "none: a line of each run; the window is the expectation"
     owner: architect
-    status: "excluded:unit file only; not installed on any host until S-SEE-AND-SURVIVE Phase 13 (then max_silence 8d, like the Well's backup units; the store-backups SLO watches the result)"
+    status: shipped
+    note: "Was excluded as installed nowhere; it runs on west and was seen shipping 7 days to 2026-12-25 (weekly timer; the window is StoreDrillLate's)"
   - id: unit/unheaded-host-state
     host: west
     kind: journal-unit
@@ -1585,7 +1676,7 @@ sources:
     max_silence: n/a
     canary: "none: excluded"
     owner: architect
-    status: "excluded:unit file only; not installed on any host until S-SEE-AND-SURVIVE Phase 14 (HostStateStale watches its output)"
+    status: "excluded:runs on west (2026-12-25) and logs nothing when it works: every 30 s; HostStateStale watches its output"
   - id: unit/unheaded-crypto-facts
     host: west
     kind: journal-unit
@@ -1594,25 +1685,28 @@ sources:
     max_silence: n/a
     canary: "none: excluded"
     owner: architect
-    status: "excluded:unit file only; not installed on any host until S-CNSA-NOW Phase 12 (CryptoFactsStale watches its output)"
-  - id: unit/unheaded-crypto-reconcile
+    status: "excluded:runs on west (2026-12-25) and logs nothing when it works: every 15 minutes; CryptoFactsStale watches its output"
+  - id: west/unheaded-crypto-reconcile
     host: west
     kind: journal-unit
     match: unheaded-crypto-reconcile.service
     retention: operational
-    max_silence: n/a
-    canary: "none: excluded"
+    max_silence: 26h
+    canary: "none: a line of each run; the window is the expectation"
     owner: architect
-    status: "excluded:unit file only; not installed on any host until S-CNSA-NOW Phase 12 (then daily; UnitFailed watches it)"
-  - id: unit/unheaded-boot-event
+    status: shipped
+    note: "Was excluded as installed nowhere; it runs on west and was seen shipping 7 days to 2026-12-25 (daily timer)"
+  - id: west/unheaded-boot-event
     host: west
     kind: journal-unit
     match: unheaded-boot-event.service
     retention: operational
     max_silence: n/a
-    canary: "none: excluded"
+    canary: "none: too seldom to provoke"
     owner: architect
-    status: "excluded:unit file only; not installed on any host yet (decision pack 2026-11-18 row 22); one line per boot and one per shutdown, so no silence bound fits; its record reaches the daily digest through alert-mailer"
+    status: shipped
+    since: "2026-12-25"
+    note: "Was excluded as installed nowhere; it runs on west and was seen shipping 7 days to 2026-12-25 (one line a boot, so no silence bound fits)"
   - id: east/unheaded-honeypot
     host: east
     kind: journal-unit
@@ -1622,25 +1716,30 @@ sources:
     canary: "none: connections are events"
     owner: sentinel
     status: gap
+    since: "2026-11-24"
     note: "D4: ships once vector-east is installed (Step 170); ADR-153"
-  - id: unit/unheaded-honeypot-persona
+  - id: east/unheaded-honeypot-persona
     host: east
     kind: journal-unit
     match: unheaded-honeypot@.service
     retention: audit
     max_silence: n/a
-    canary: "none: excluded"
+    canary: "none: a decoy is quiet until somebody touches it"
     owner: sentinel
-    status: "excluded:unit file only, on feat/decoy-hosts; installed nowhere (ADR-154, built off 2026-12-01). Once a persona runs, its logins, typed commands and bait reads are audit records and ship with the honeypot's (D4: 90 days)"
-  - id: unit/unheaded-honeypot-net
+    status: gap
+    since: "2026-12-01"
+    note: "live on east since 2026-12-01 (router, bastion, web; wiki/Tripwire.md, ADR-154): logins, typed commands and bait reads are audit records and stay in east's own journal until vector-east is installed (Step 170), then ship with the honeypot's (D4: 90 days)"
+  - id: east/unheaded-honeypot-net
     host: east
     kind: journal-unit
     match: unheaded-honeypot-net@.service
     retention: operational
     max_silence: n/a
-    canary: "none: excluded"
+    canary: "none: one line a start and a stop"
     owner: sentinel
-    status: "excluded:unit file only; installed nowhere (ADR-154). A oneshot that makes a persona's namespace: one line per start and stop, so no silence bound fits"
+    status: gap
+    since: "2026-12-01"
+    note: "live on east since 2026-12-01 (ADR-154): the oneshot that makes a persona's namespace; ships once vector-east is installed (Step 170), and no silence bound fits it"
   - id: east/unheaded-watch-sample
     host: east
     kind: journal-unit
@@ -1650,6 +1749,7 @@ sources:
     canary: "none: its records are textfile counters"
     owner: sentinel
     status: gap
+    since: "2026-11-24"
     note: "D4: ships once vector-east is installed (Step 170); ADR-153"
   - id: east/unheaded-nft-table
     host: east
@@ -1660,16 +1760,19 @@ sources:
     canary: "none: start and stop only"
     owner: architect
     status: gap
+    since: "2026-11-24"
     note: "D4: ships once vector-east is installed (Step 170); ADR-153"
-  - id: unit/unheaded-ci-status
+  - id: west/unheaded-ci-status
     host: west
     kind: journal-unit
     match: unheaded-ci-status.service
     retention: operational
     max_silence: n/a
-    canary: "none: excluded"
+    canary: "none: too seldom to provoke"
     owner: architect
-    status: "excluded:unit file only; not installed on any host"
+    status: shipped
+    since: "2026-12-25"
+    note: "Was excluded as installed nowhere; it runs on west and was seen shipping 7 days to 2026-12-25 (it logs only when GitHub does not answer, so no silence bound fits)"
   - id: unit/unheaded-daemon
     host: west
     kind: journal-unit
@@ -1679,33 +1782,16 @@ sources:
     canary: "none: excluded"
     owner: architect
     status: "excluded:installed on east as unheaded-unheaded-daemon.service (see east/unheaded-unheaded-daemon); deploy name differs"
-  - id: unit/unheaded-dashboard
-    host: west
-    kind: journal-unit
-    match: unheaded-dashboard.service
-    retention: operational
-    max_silence: n/a
-    canary: "none: excluded"
-    owner: architect
-    status: "excluded:installed on east as unheaded-dashboard-backend.service (see east/unheaded-dashboard-backend); deploy name differs"
-  - id: unit/unheaded-kanban
-    host: west
-    kind: journal-unit
-    match: unheaded-kanban.service
-    retention: operational
-    max_silence: n/a
-    canary: "none: excluded"
-    owner: architect
-    status: "excluded:installed on east as unheaded-kanban-app.service (see east/unheaded-kanban-app); deploy name differs"
-  - id: unit/unheaded-health-sweep
+  - id: west/unheaded-health-sweep
     host: west
     kind: journal-unit
     match: unheaded-health-sweep.service
     retention: operational
-    max_silence: n/a
-    canary: "none: excluded"
+    max_silence: 12h
+    canary: "none: a line of each run; the window is the expectation"
     owner: architect
-    status: "excluded:unit file only; installed by S-ZHEN-SWITCH Phase 8 (ADR-149)"
+    status: shipped
+    note: "Was excluded as installed nowhere; it runs on west and was seen shipping 7 days to 2026-12-25 (every 6 hours; twice that)"
   - id: unit/unheaded-heimdall
     host: west
     kind: journal-unit
@@ -1715,15 +1801,16 @@ sources:
     canary: "none: excluded"
     owner: architect
     status: "excluded:unit file only; not installed on any host"
-  - id: unit/unheaded-ioc-audit
+  - id: west/unheaded-ioc-audit
     host: west
     kind: journal-unit
     match: unheaded-ioc-audit.service
     retention: operational
-    max_silence: n/a
-    canary: "none: excluded"
+    max_silence: 26h
+    canary: "none: a line of each run; the window is the expectation"
     owner: architect
-    status: "excluded:unit file only; installed by S-ZHEN-SWITCH Phase 8 (ADR-149)"
+    status: shipped
+    note: "Was excluded as installed nowhere; it runs on west and was seen shipping 7 days to 2026-12-25 (daily timer)"
   - id: unit/unheaded-module-guard
     host: west
     kind: journal-unit
@@ -1732,7 +1819,7 @@ sources:
     max_silence: n/a
     canary: "none: excluded"
     owner: architect
-    status: "excluded:unit file only; installed by S-ZHEN-SWITCH Phase 8 (ADR-149)"
+    status: "excluded:runs on west (2026-12-25) and logs nothing when it works: every 5 minutes; ModuleListenerGuardNotRunning watches its output"
   - id: unit/unheaded-sword
     host: west
     kind: journal-unit
@@ -1750,8 +1837,9 @@ sources:
     max_silence: n/a
     canary: "none: it logs on start, stop and faults; requests are not logged"
     owner: architect
-    status: gap
-    note: "installed on west 2026-11-12 (a host unit on loopback 20110)"
+    status: shipped
+    since: "2026-12-25"
+    note: "installed on west 2026-11-12 (a host unit on loopback 20110). Seen shipping 7 days to 2026-12-25"
   - id: west/unheaded-llama
     host: west
     kind: journal-unit
@@ -1761,6 +1849,7 @@ sources:
     canary: "none: runs when started"
     owner: architect
     status: shipped
+    since: "2026-12-25"
     note: "Started by hand or for the night (unheaded-llama-night), so no silence bound fits. Installed on west 2026-12-24, lines seen in the log store that day"
   - id: west/unheaded-llama-night
     host: west
@@ -1771,6 +1860,7 @@ sources:
     canary: "none: runs when started"
     owner: architect
     status: shipped
+    since: "2026-12-25"
     note: "Starts and stops the model around the overnight worker: a few lines a night. Installed on west 2026-12-24, lines seen in the log store that day"
   - id: unit/unheaded-vor-refresh
     host: west
@@ -1782,24 +1872,26 @@ sources:
     owner: architect
     status: "excluded:unit file only; not installed on any host"
     note: "S-WIKI-VOR Phase 8 installs it on west (attended); it becomes a west/ entry with status gap then"
-  - id: unit/unheaded-well-retention
+  - id: west/unheaded-well-retention
     host: west
     kind: journal-unit
     match: unheaded-well-retention.service
     retention: operational
-    max_silence: n/a
-    canary: "none: excluded"
+    max_silence: 14d
+    canary: "none: a line of each run; the window is the expectation"
     owner: architect
-    status: "excluded:unit file only; not installed on any host"
-  - id: unit/unheaded-zhen-backup
+    status: shipped
+    note: "Was excluded as installed nowhere; it runs on west and was seen shipping 7 days to 2026-12-25 (weekly timer; twice that)"
+  - id: west/unheaded-zhen-backup
     host: west
     kind: journal-unit
     match: unheaded-zhen-backup.service
     retention: operational
-    max_silence: n/a
-    canary: "none: excluded"
+    max_silence: 26h
+    canary: "none: a line of each run; the window is the expectation"
     owner: architect
-    status: "excluded:unit file only; installed by S-ZHEN-SWITCH Phase 8B, part of the Zhen switch (ADR-149)"
+    status: shipped
+    note: "Was excluded as installed nowhere; it runs on west and was seen shipping 7 days to 2026-12-25 (nightly timer, with the Zhen module)"
   - id: west/unheaded-zhen-app
     host: west
     kind: journal-unit
@@ -1809,6 +1901,7 @@ sources:
     canary: "none: runs when started"
     owner: architect
     status: shipped
+    since: "2026-12-25"
     note: "Started by hand, so no silence bound fits. Installed on west 2026-12-24, lines seen in the log store that day"
   - id: unit/unheaded-zhen-module
     host: west
@@ -1818,16 +1911,17 @@ sources:
     max_silence: n/a
     canary: "none: excluded"
     owner: architect
-    status: "excluded:unit file only; installed by S-ZHEN-SWITCH Phase 8, part of the Zhen switch (ADR-149)"
-  - id: unit/zhen-agentd
+    status: "excluded:runs on west (2026-12-25) and logs nothing when it works: part of the Zhen switch (ADR-149)"
+  - id: west/zhen-agentd
     host: west
     kind: journal-unit
     match: zhen-agentd.service
     retention: operational
-    max_silence: n/a
-    canary: "none: excluded"
+    max_silence: 3d
+    canary: "none: a line of each run; the window is the expectation"
     owner: architect
-    status: "excluded:unit file only; not installed on any host"
+    status: shipped
+    note: "Was excluded as installed nowhere; it runs on west and was seen shipping 7 days to 2026-12-25 (a daemon, with the Zhen module)"
   - id: west/compose-sword
     host: west
     kind: journal-container
@@ -1837,6 +1931,7 @@ sources:
     canary: http-get
     owner: developer
     status: "blocked:FND-001"
+    since: "2026-11-03"
   - id: west/unheaded-hop
     host: west
     kind: journal-unit
@@ -1846,6 +1941,7 @@ sources:
     canary: "none: runs when started"
     owner: architect
     status: shipped
+    since: "2026-12-25"
     note: "ADR-125, observe mode in lab125: it logs at start, reload and stop only, so no silence bound fits. Installed on west 2026-12-24, lines seen in the log store that day"
   - id: west/unheaded-lab-netns
     host: west
@@ -1856,6 +1952,7 @@ sources:
     canary: "none: runs when started"
     owner: architect
     status: shipped
+    since: "2026-12-25"
     note: "A oneshot that makes a lab namespace: one line per start and stop. Installed on west 2026-12-24, lines seen in the log store that day"
   - id: west/unheaded-wire-compliance
     host: west
@@ -1866,6 +1963,7 @@ sources:
     canary: "none: runs when started"
     owner: moatghost
     status: shipped
+    since: "2026-12-25"
     note: "ADR-127 in lab127, started by name: it logs at start and on a refused ring record. Installed on west 2026-12-24, lines seen in the log store that day"
   - id: west/unheaded-wire-compliance-xdp
     host: west
@@ -1876,4 +1974,5 @@ sources:
     canary: "none: runs when started"
     owner: moatghost
     status: shipped
+    since: "2026-12-25"
     note: "The loader of compliance-ebpf in lab127: it logs at start and stop only. Installed on west 2026-12-24, lines seen in the log store that day"

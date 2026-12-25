@@ -17,8 +17,8 @@ containers running, which is the mistake ADR-093 rule 4 names.
 | CONTAINER | built into the container image | 11 |
 | SUPERVISED | referenced by a systemd unit, Nix module or K8s manifest | 29 |
 | TOOL | invoked by a script, runbook or Makefile, not supervised | 24 |
-| ORPHAN | referenced by nothing outside its own directory | 19 |
-| **total** | every Go `main` package (`go list`) plus Rust/C roots under `cmd/`, `services/*/cmd/` | **83** |
+| ORPHAN | referenced by nothing outside its own directory | 20 |
+| **total** | every Go `main` package (`go list`) plus Rust/C roots under `cmd/`, `services/*/cmd/` | **84** |
 
 ORPHAN is not an accusation — kept experiments are the point of a solo
 learning project, and ADR-090 owns the deletion question. The count exists so
@@ -83,6 +83,7 @@ that keeping them stays a decision.
 | `cmd/upc-cartridgectl` | ORPHAN |
 | `cmd/upc-tty-bridge` | SUPERVISED |
 | `cmd/vulnmatch` | TOOL |
+| `cmd/warden` | ORPHAN |
 | `cmd/well-migrate` | TOOL |
 | `cmd/well-retention` | SUPERVISED |
 | `cmd/wiki-server` | SUPERVISED |

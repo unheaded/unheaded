@@ -59,6 +59,8 @@ Publishing to `logs.<service>.<level>`: timeguru, kanban-app, dashboard-backend,
 
 The Wotan log bus above is the live view. The durable copy is the journal, shipped by Vector:
 
+Which sources exist, whether each arrives and how long it may be silent: `config/logging/sources.yaml` (`docs/policy/log-sources.md`); each row not excluded there is an expected signal ([[Expectations]]).
+
 ```
 west: host journal + first-party container stdout (compose journald driver)
       → Vector (compose service vector) → ClickHouse unheaded_logs.logs
