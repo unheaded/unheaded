@@ -128,18 +128,12 @@ func containerRow(name string) string {
 func TestContainer(t *testing.T) {
 	h := newHost(t)
 	h.start(containerRow("up") + containerRow("exited") + containerRow("removed") + containerRow("twice"))
-	state := hostStateHead + `unheaded_container_running{name="up",project="p",service="s"} 1
-unheaded_container_exit_code{name="up"} 0
-unheaded_container_running{name="exited",project="p",service="s"} 0
-unheaded_container_exit_code{name="exited"} 137
-unheaded_container_running{name="twice",project="p",service="s"} 1
-unheaded_container_running{name="twice",project="q",service="s"} 0
-unheaded_host_state_docker_ok 1
-`
+	state := hostStateHead + ctr("up", "running", 0, 0) + ctr("exited", "exited", 137, 0) + ctr("twice", "running", 0, 0) + ctr("twice", "exited", 1, 0) +
+		"unheaded_host_state_docker_ok 1\n"
 	h.write("textfile/host_state.prom", state, time.Minute)
 	rows := h.cycle()
 	h.want(rows, "west/container/up", statePresent)
-	h.want(rows, "west/container/exited", stateMissing, "not running")
+	h.want(rows, "west/container/exited", stateMissing, "exited")
 	h.want(rows, "west/container/removed", stateMissing, "no such container")
 	h.want(rows, "west/container/twice", stateMissing) // said twice and differently: the worse one holds
 
@@ -152,7 +146,7 @@ unheaded_host_state_docker_ok 1
 
 // What the warden reads of another writer's file is capped and strict.
 func TestContainerFileIsCappedAndStrict(t *testing.T) {
-	good := hostStateHead + "unheaded_container_running{name=\"up\"} 1\nunheaded_host_state_docker_ok 1\n"
+	good := hostStateHead + ctr("up", "running", 0, 0) + "unheaded_host_state_docker_ok 1\n"
 	for name, c := range map[string]struct {
 		text  string
 		words string
@@ -182,7 +176,7 @@ func TestContainerFileIsCappedAndStrict(t *testing.T) {
 	if err := os.Symlink(outside, h.path("textfile/host_state.prom")); err != nil {
 		t.Fatal(err)
 	}
-	h.want(h.cycle(), "west/container/up", stateUnknown, "cannot be read")
+	h.want(h.cycle(), "west/container/up", stateUnknown, "host_state.prom cannot be read")
 }
 
 // An LXD container runs while its cgroup is there.
@@ -190,9 +184,7 @@ func TestLXDContainer(t *testing.T) {
 	h := newHost(t)
 	h.start(row("container", "pihole", "match: pihole\nruntime: lxd\nboot: enabled\noutside: made by hand in LXD") +
 		row("container", "other", "match: other\nruntime: lxd\nboot: enabled\noutside: made by hand in LXD"))
-	if err := os.Mkdir(h.path("cgroup/lxc.payload.pihole"), 0o750); err != nil {
-		t.Fatal(err)
-	}
+	h.write("cgroup/lxc.payload.pihole/cgroup.events", "populated 1\nfrozen 0\n", 0)
 	rows := h.cycle()
 	h.want(rows, "west/container/pihole", statePresent)
 	h.want(rows, "west/container/other", stateMissing, "no cgroup")
@@ -321,7 +313,7 @@ func TestTextfileOfAnotherAccountIsNotBelieved(t *testing.T) {
 	h := newHost(t)
 	rows := containerRow("up") + userTimerRow("ok", "cadence: 30m") + row("unit", "chat", "match: chat.service\nboot: enabled\nmodule: zhen")
 	plant := func() {
-		h.write("textfile/host_state.prom", "unheaded_container_running{name=\"up\"} 1\nunheaded_host_state_docker_ok 1\n", time.Minute)
+		h.write("textfile/host_state.prom", ctr("up", "running", 0, 0)+"unheaded_host_state_docker_ok 1\n", time.Minute)
 		h.write("textfile/user_units_1000.prom", fmt.Sprintf("unheaded_user_unit_failed{unit=\"ok.timer\"} 0\nunheaded_user_unit_active{unit=\"ok.timer\"} 1\nunheaded_user_timer_last_trigger_timestamp_seconds{unit=\"ok.timer\"} %d\n", t0-60), time.Minute)
 		h.write("textfile/module_zhen.prom", "unheaded_module_enabled{module=\"zhen\"} 0\n", time.Minute)
 	}

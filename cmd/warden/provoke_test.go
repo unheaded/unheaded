@@ -76,11 +76,13 @@ func TestProvoke_Timer(t *testing.T) {
 func TestProvoke_Container(t *testing.T) {
 	h := newHost(t)
 	h.restart(containerRow("unheaded-wotan"))
-	state := func(running int) {
-		h.write("textfile/host_state.prom", fmt.Sprintf("unheaded_container_running{name=\"unheaded-wotan\",project=\"p\",service=\"wotan\"} %d\nunheaded_host_state_docker_ok 1\n", running), -time.Minute)
+	state := func(running string) {
+		h.write("textfile/host_state.prom", ctr("unheaded-wotan", running, 1, 3)+"unheaded_host_state_docker_ok 1\n", -time.Minute)
 	}
-	state(1)
-	provoke(t, h, "west/container/unheaded-wotan", 1, func() { state(0) })
+	state("running")
+	// The case the first cut of the warden called present: Docker's own
+	// boolean still says running while the container restarts in a loop.
+	provoke(t, h, "west/container/unheaded-wotan", 1, func() { state("restarting") })
 }
 
 func TestProvoke_File(t *testing.T) {

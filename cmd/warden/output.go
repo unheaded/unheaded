@@ -37,6 +37,7 @@ func judged(state string) bool {
 //	unheaded_warden_last_cycle_timestamp_seconds
 //	unheaded_warden_cycle_duration_seconds
 //	unheaded_warden_state_refused               1 when the state file found at the start was not trusted
+//	unheaded_warden_state_found                 1 when a state file was found at the start and taken
 //	unheaded_warden_textfile_rows_left_out      rows with no line here because of the size bound
 //
 // huginn forwards a bounded part of a file, so this one is bounded too:
@@ -55,6 +56,11 @@ func renderProm(s snapshot, limit int) []byte {
 	fmt.Fprintf(&head, "# HELP unheaded_warden_last_cycle_timestamp_seconds When the warden last finished looking at every row.\n# TYPE unheaded_warden_last_cycle_timestamp_seconds gauge\nunheaded_warden_last_cycle_timestamp_seconds %d\n", s.Ended)
 	fmt.Fprintf(&head, "# HELP unheaded_warden_cycle_duration_seconds How long that took.\n# TYPE unheaded_warden_cycle_duration_seconds gauge\nunheaded_warden_cycle_duration_seconds %d\n", max(s.Ended-s.Started, 0))
 	fmt.Fprintf(&head, "# HELP unheaded_warden_state_refused 1 when the state file found at the start was not trusted: first-seen times and hours up began anew.\n# TYPE unheaded_warden_state_refused gauge\nunheaded_warden_state_refused %d\n", refused)
+	found := 0
+	if s.StateFound {
+		found = 1
+	}
+	fmt.Fprintf(&head, "# HELP unheaded_warden_state_found 1 when a state file was found at the start and taken; 0 after a first start, a deleted file or a refused one.\n# TYPE unheaded_warden_state_found gauge\nunheaded_warden_state_found %d\n", found)
 	head.WriteString("# HELP unheaded_expectation_missing 1 while an expected signal is missing on this host, 0 while it is not (cmd/warden).\n# TYPE unheaded_expectation_missing gauge\n")
 	const leftOut = "# HELP unheaded_warden_textfile_rows_left_out Rows with no unheaded_expectation_missing line because the file would pass its size bound.\n# TYPE unheaded_warden_textfile_rows_left_out gauge\nunheaded_warden_textfile_rows_left_out %d\n"
 

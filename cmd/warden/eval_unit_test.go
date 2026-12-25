@@ -6,9 +6,12 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -23,13 +26,13 @@ func TestUnitActiveIsPresentAndAnythingElseMissing(t *testing.T) {
 	h.units["app.service"] = running
 	h.units["down.service"] = crashed
 	h.units["starting.service"] = fakeUnit{load: "loaded", active: "activating", sub: "auto-restart", file: "enabled", result: "exit-code"}
-	h.units["slice.service"] = fakeUnit{load: "loaded", active: "active", sub: "active", file: "static", result: "success"}
+	h.units["slice.service"] = fakeUnit{load: "loaded", active: "active", sub: "active", file: "static", result: "success", requiredBy: "app.service"}
 	rows := h.cycle()
 	h.want(rows, "west/unit/app", statePresent)
 	h.want(rows, "west/unit/down", stateMissing, "failed", "exit-code")
 	h.want(rows, "west/unit/starting", stateMissing, "activating auto-restart")
 	h.want(rows, "west/unit/gone", stateMissing, "not installed", "not-found")
-	h.want(rows, "west/unit/slice", statePresent) // nothing to enable: a static unit is pulled in
+	h.want(rows, "west/unit/slice", statePresent) // nothing to enable: a static unit comes back with what requires it
 }
 
 // Step 90, 2, case (g): a unit that runs and is not enabled will not come
@@ -73,9 +76,37 @@ func TestSystemctlArgvIsExact(t *testing.T) {
 	if len(h.calls) != 1 || !slices.Equal(h.calls[0], want) {
 		t.Errorf("systemctl was run as %q, want once as %q", h.calls, want)
 	}
-	for _, argv := range [][]string{unitArgv, timerArgv} {
-		if argv[0] != "show" || argv[len(argv)-1] != "--" {
-			t.Errorf("argv %q does not begin with show and end with --", argv)
+	// Whatever a cycle asks of systemd is one of the four fixed lists, word for
+	// word, with only unit names after it.
+	h = newHost(t)
+	h.start(unitRow("a", "enabled") + unitRow("s", "enabled") + timerRow("t", "cadence: 15m"))
+	h.units["a.service"] = running
+	h.units["s.service"] = fakeUnit{load: "loaded", active: "active", sub: "active", file: "static", result: "success", wantedBy: "multi-user.target"}
+	h.timer("t", t0-60)
+	h.cycle()
+	fixed := [][]string{unitArgv, timerArgv, serviceArgv, pulledArgv}
+	if len(h.calls) != 4 {
+		t.Errorf("%d calls for units, a static unit, a timer and its service, want 4: %q", len(h.calls), h.calls)
+	}
+	for _, call := range h.calls {
+		i := slices.Index(call, "--")
+		if i < 0 || !slices.ContainsFunc(fixed, func(f []string) bool { return slices.Equal(f, call[:i+1]) }) {
+			t.Errorf("systemctl was run with an argv that is none of the four: %q", call)
+		}
+		for _, name := range call[i+1:] {
+			if !unitName.MatchString(name) {
+				t.Errorf("%q follows -- and is no unit name", name)
+			}
+		}
+	}
+	for _, argv := range fixed {
+		if argv[0] != "show" || argv[1] != "--no-pager" || argv[len(argv)-1] != "--" || len(asked(argv)) == 0 {
+			t.Errorf("argv %q does not begin with show --no-pager and end with --", argv)
+		}
+		for _, a := range argv[2 : len(argv)-1] {
+			if !strings.HasPrefix(a, "--property=") && a != "--timestamp=unix" {
+				t.Errorf("argv %q holds %q: a property list and the form of a time are all it may hold", argv, a)
+			}
 		}
 		for _, a := range argv {
 			for _, verb := range []string{"start", "stop", "restart", "reload", "kill", "enable", "disable", "mask", "edit", "set-property", "daemon-reload", "isolate", "reset-failed"} {
@@ -106,7 +137,7 @@ func TestUnitNameOutsideThePatternIsRefused(t *testing.T) {
 		}
 		// And should one arrive at the call all the same, nothing is run.
 		h.w = &warden{systemctl: h.systemctl}
-		if _, why := h.w.show(context.Background(), unitArgv, []string{name}, false); why == "" || len(h.calls) != 0 {
+		if _, why := h.w.show(context.Background(), unitArgv, []string{name}); why == "" || len(h.calls) != 0 {
 			t.Errorf("show(%q) ran systemctl %d times and said %q", name, len(h.calls), why)
 		}
 	}
@@ -121,7 +152,11 @@ func TestSystemctlSilentIsUnknownThenMissing(t *testing.T) {
 	h.want(h.cycle(), "west/unit/app", statePresent)
 	h.slow = true
 	h.tick(time.Minute)
+	h.calls = nil
 	h.want(h.cycle(), "west/unit/app", stateUnknown, "systemctl did not answer in 10s")
+	if len(h.calls) != 1 {
+		t.Errorf("after a call that did not answer in time, systemctl was run %d times: a unit at a time would take ten seconds each", len(h.calls))
+	}
 	h.tick(5 * time.Minute) // the window of a unit row
 	h.want(h.cycle(), "west/unit/app", stateUnknown)
 	h.tick(time.Second)
@@ -141,7 +176,8 @@ func TestSystemctlSilentIsUnknownThenMissing(t *testing.T) {
 // taken from it.
 func TestSystemctlAnswerIsReadStrictly(t *testing.T) {
 	good := "Id=app.service\nLoadState=loaded\nActiveState=active\nSubState=running\nUnitFileState=enabled\nResult=success\nNRestarts=0\n"
-	if s, err := parseShow([]byte(good), 1, false); err != nil || s[0].active != "active" {
+	props, app := asked(unitArgv), []string{"app.service"}
+	if s, err := parseShow([]byte(good), app, props); err != nil || s[0].active != "active" {
 		t.Fatalf("the good answer: %v %+v", err, s)
 	}
 	for name, out := range map[string]string{
@@ -156,22 +192,35 @@ func TestSystemctlAnswerIsReadStrictly(t *testing.T) {
 		"a line with no equals":  good + "Warning\n\n" + good,
 		"nothing":                "",
 		"a timer property":       good + "LastTriggerUSec=@5\n\n" + good,
+		"restarts below zero":    strings.Replace(good, "NRestarts=0", "NRestarts=-1", 1) + "\n" + good,
+		"restarts in words":      strings.Replace(good, "NRestarts=0", "NRestarts=many", 1) + "\n" + good,
 	} {
-		if s, err := parseShow([]byte(out), 2, false); err == nil {
+		if s, err := parseShow([]byte(out), []string{"app.service", "app.service"}, props); err == nil {
 			t.Errorf("%s: read as %+v", name, s)
 		}
 	}
 	timer := "Id=a.timer\nLoadState=loaded\nActiveState=active\nSubState=waiting\nUnitFileState=enabled\nUnit=a.service\nLastTriggerUSec=@1798168559\nResult=success\n"
-	if s, err := parseShow([]byte(timer), 1, true); err != nil || s[0].trigger != 1798168559 || s[0].unit != "a.service" {
+	if s, err := parseShow([]byte(timer), []string{"a.timer"}, asked(timerArgv)); err != nil || s[0].trigger != 1798168559 || s[0].unit != "a.service" {
 		t.Errorf("the timer's answer: %v %+v", err, s)
 	}
 	for name, out := range map[string]string{
 		"a time in words":        strings.Replace(timer, "@1798168559", "Fri 2026-12-25 03:16:00 UTC", 1),
 		"a unit that is no unit": strings.Replace(timer, "Unit=a.service", "Unit=--now", 1),
 	} {
-		if s, err := parseShow([]byte(out), 1, true); err == nil {
+		if s, err := parseShow([]byte(out), []string{"a.timer"}, asked(timerArgv)); err == nil {
 			t.Errorf("%s: read as %+v", name, s)
 		}
+	}
+	// What pulls a unit in: only whether the lists are empty is taken.
+	pulls := "Id=s.slice\nRequiredBy=a.service dev-disk-by\\x2duuid.device\nWantedBy=\nBoundBy=\nUpheldBy=\nTriggeredBy=\n"
+	if s, err := parseShow([]byte(pulls), []string{"s.slice"}, asked(pulledArgv)); err != nil || !s[0].pulled {
+		t.Errorf("what pulls a slice in: %v %+v", err, s)
+	}
+	if s, err := parseShow([]byte(strings.Replace(pulls, "RequiredBy=a.service dev-disk-by\\x2duuid.device", "RequiredBy=", 1)), []string{"s.slice"}, asked(pulledArgv)); err != nil || s[0].pulled {
+		t.Errorf("a unit nothing pulls in: %v %+v", err, s)
+	}
+	if s, err := parseShow([]byte(strings.Replace(pulls, "a.service", "a.service\x1b[31m", 1)), []string{"s.slice"}, asked(pulledArgv)); err == nil {
+		t.Errorf("a list with a control character: read as %+v", s)
 	}
 
 	h := newHost(t)
@@ -216,15 +265,29 @@ func TestRealSystemctlIsBounded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the plain call: %v", err)
 	}
-	if s, err := parseShow(out, 2, false); err != nil || s[1].active != "active" {
+	if s, err := parseShow(out, []string{"a.service", "b.service"}, asked(unitArgv)); err != nil || s[1].active != "active" {
 		t.Errorf("the plain call's answer: %v %+v", err, s)
 	}
+	// At the timeout the child is killed and waited for: when the call comes
+	// back, no process of that name is left, alive or as a zombie.
+	hang := fmt.Sprintf("hang-%d-%d.service", os.Getpid(), time.Now().UnixNano())
 	start := time.Now()
-	if _, err := realSystemctl(self, time.Second)(context.Background(), append(slices.Clone(unitArgv), "hang.service")); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := realSystemctl(self, 2*time.Second)(context.Background(), append(slices.Clone(unitArgv), hang)); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("a systemctl that hangs: %v, want the deadline", err)
 	}
 	if d := time.Since(start); d > 10*time.Second {
 		t.Errorf("a systemctl that hangs held the warden for %s", d)
+	}
+	if left := processesNamed(t, hang); len(left) != 0 {
+		t.Errorf("the child of a call that timed out is still there: pids %v", left)
+		for _, pid := range left {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	}
+	// The child gets one variable and nothing of the warden's own environment.
+	t.Setenv("WARDEN_TEST_SECRET", "not for systemctl")
+	if _, err := run(context.Background(), append(slices.Clone(unitArgv), "env.service")); err != nil {
+		t.Errorf("systemctl was given more than LC_ALL=C: %v", err)
 	}
 	if _, err := realSystemctl(self, 20*time.Second)(context.Background(), append(slices.Clone(unitArgv), "big.service")); !errors.Is(err, errTooLarge) {
 		t.Errorf("an answer without end: %v, want it refused as too large", err)
@@ -273,7 +336,7 @@ func TestTimer(t *testing.T) {
 	h.want(rows, "west/timer/gone", stateMissing, "not installed")
 	h.want(rows, "west/timer/lost", stateMissing, "its service is not installed")
 	// Two calls for timers: the timers with their own argv, then their services.
-	if len(h.calls) != 2 || !slices.Equal(h.calls[0][:len(timerArgv)], timerArgv) || !slices.Equal(h.calls[1][:len(unitArgv)], unitArgv) {
+	if len(h.calls) != 2 || !slices.Equal(h.calls[0][:len(timerArgv)], timerArgv) || !slices.Equal(h.calls[1][:len(serviceArgv)], serviceArgv) {
 		t.Errorf("calls: %q", h.calls)
 	}
 }
@@ -298,11 +361,11 @@ func TestTimerBootGrace(t *testing.T) {
 	h.start(timerRow("never", "cadence: 15m"))
 	h.booted = t0 - 3600
 	h.timer("never", 0)
-	h.want(h.cycle(), "west/timer/never", statePresent)
+	h.want(h.cycle(), "west/timer/never", stateUnknown, "never seen running") // not present: nobody has seen it run
 	h.tick(30 * time.Minute)
-	h.want(h.cycle(), "west/timer/never", statePresent)
+	h.want(h.cycle(), "west/timer/never", stateUnknown, "never seen running")
 	h.tick(time.Minute)
-	h.want(h.cycle(), "west/timer/never", stateMissing, "no run for 31m")
+	h.want(h.cycle(), "west/timer/never", stateMissing, "never seen running", "no run for 31m")
 }
 
 // A timer with Persistent= off, on a host that is off every night: systemd
@@ -359,4 +422,46 @@ func TestTimerHostUpHasAHardEndByTheWallClock(t *testing.T) {
 	h.boot, h.booted = "99999999-2222-3333-4444-555555555555", h.now.Unix()-45*60
 	h.timer("night", 0)
 	h.want(h.cycle(), "west/timer/night", stateMissing, "by the clock")
+}
+
+// processesNamed returns the processes of this host whose command line holds
+// a word, a zombie among them (its entry stays until it is waited for).
+func processesNamed(t *testing.T, word string) []int {
+	t.Helper()
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pids []int
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil || pid == os.Getpid() {
+			continue
+		}
+		cmdline, _ := os.ReadFile("/proc/" + e.Name() + "/cmdline")
+		stat, _ := os.ReadFile("/proc/" + e.Name() + "/stat")
+		// A zombie has no command line left; its parent is the fourth field of stat.
+		if strings.Contains(string(cmdline), word) || (len(cmdline) == 0 && strings.Contains(string(stat), fmt.Sprintf(") Z %d ", os.Getpid()))) {
+			pids = append(pids, pid)
+		}
+	}
+	return pids
+}
+
+// The cap on systemctl's answer bounds what is kept, not only the verdict.
+func TestCappedKeepsNoMoreThanItsCap(t *testing.T) {
+	c := &capped{max: 100}
+	for range 1000 {
+		if n, err := c.Write(make([]byte, 64)); n != 64 || err != nil {
+			t.Fatalf("Write: %d %v", n, err)
+		}
+	}
+	if c.buf.Len() != 100 || !c.over {
+		t.Errorf("%d bytes kept of 64000 under a cap of 100, over %v", c.buf.Len(), c.over)
+	}
+	exact := &capped{max: 64}
+	_, _ = exact.Write(make([]byte, 64))
+	if exact.over || exact.buf.Len() != 64 {
+		t.Errorf("an answer of exactly the cap: over %v, %d kept", exact.over, exact.buf.Len())
+	}
 }

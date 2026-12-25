@@ -89,8 +89,9 @@ func TestFindingKeepsItsFirstSeenTimeAndClearsAfterTwoGoodCycles(t *testing.T) {
 	if open, clear := strings.Count(h.logs.String(), "finding opened"), strings.Count(h.logs.String(), "finding cleared"); open != 1 || clear != 1 {
 		t.Errorf("%d opened and %d cleared lines, want one of each:\n%s", open, clear, h.logs.String())
 	}
-	if n := strings.Count(h.logs.String(), "\n"); n != 2 {
-		t.Errorf("%d lines in the journal for one finding that came and went, want 2:\n%s", n, h.logs.String())
+	// Besides them, one line of the first start, which found no state.
+	if n := strings.Count(h.logs.String(), "\n"); n != 3 || strings.Count(h.logs.String(), "no state file") != 1 {
+		t.Errorf("%d lines in the journal for a first start and one finding that came and went, want 3:\n%s", n, h.logs.String())
 	}
 	// A new finding after that is a new one, with a new time.
 	h.units["app.service"] = crashed
@@ -209,8 +210,8 @@ func TestStateFileIsRefusedNotTrusted(t *testing.T) {
 	// No file at all is a first start, not a refusal.
 	h = newHost(t)
 	h.restart(unitRow("app", "enabled"))
-	if h.w.stateRefused || h.logs.Len() != 0 {
-		t.Errorf("a first start: refused %v, journal %q", h.w.stateRefused, h.logs.String())
+	if h.w.stateRefused || h.w.stateFound || strings.Contains(h.logs.String(), "refused") {
+		t.Errorf("a first start: refused %v, found %v, journal %q", h.w.stateRefused, h.w.stateFound, h.logs.String())
 	}
 }
 

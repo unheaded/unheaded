@@ -5,11 +5,14 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -22,6 +25,8 @@ import (
 const (
 	seriesContainerRunning = "unheaded_container_running"
 	seriesContainerExit    = "unheaded_container_exit_code"
+	seriesContainerState   = "unheaded_container_state"
+	seriesContainerRestart = "unheaded_container_restart_count"
 	seriesDockerOK         = "unheaded_host_state_docker_ok"
 	seriesUserFailed       = "unheaded_user_unit_failed"
 	seriesUserActive       = "unheaded_user_unit_active"
@@ -30,7 +35,7 @@ const (
 )
 
 var (
-	hostStateSeries = map[string]bool{seriesContainerRunning: true, seriesContainerExit: true, seriesDockerOK: true}
+	hostStateSeries = map[string]bool{seriesContainerRunning: true, seriesContainerExit: true, seriesContainerState: true, seriesContainerRestart: true, seriesDockerOK: true}
 	userUnitSeries  = map[string]bool{seriesUserFailed: true, seriesUserActive: true, seriesUserTrigger: true}
 )
 
@@ -57,10 +62,12 @@ func ownedBy(info fs.FileInfo, uid uint32) bool {
 // its writer's account does not own was written by somebody else, so those
 // are unknown too.
 func (w *warden) textfile(name string, maxAge time.Duration, now int64, want map[string]bool, uid uint32) textfile {
-	raw, info, err := readCapped(w.cfg.textfileDir, name, w.cfg.maxTextfile)
+	raw, info, err := w.readText(w.cfg.textfileDir, name, w.cfg.maxTextfile)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return textfile{err: name + " is not there"}
+	case errors.Is(err, errNotRegular):
+		return textfile{err: name + " is not a regular file: a link, a pipe or a directory is not read"}
 	case errors.Is(err, errTooLarge):
 		return textfile{err: fmt.Sprintf("%s is larger than %d bytes", name, w.cfg.maxTextfile)}
 	case err != nil:
@@ -93,9 +100,16 @@ func (t textfile) one(name string, pairs ...string) (v float64, ok bool) {
 	return v, ok
 }
 
+// dockerStates are the states Docker itself names (.State.Status). Only
+// "running" is present: Docker's older boolean is true for a container that
+// restarts in a loop as well.
+var dockerStates = []string{"created", "running", "paused", "restarting", "removing", "exited", "dead"}
+
 // container judges a Docker container from host_state.prom, which root's
-// timer writes: the warden never opens the Docker socket.
-func (w *warden) container(wd *world, r expectations.Row) verdict {
+// timer writes: the warden never opens the Docker socket. Present is the
+// state Docker calls running, and no restart since the last look: a
+// container that dies and comes back between two looks is running at both.
+func (w *warden) container(wd *world, r expectations.Row, rec *record) verdict {
 	t := wd.hostState
 	if t.err != "" {
 		return unknownf("%s", t.err)
@@ -103,28 +117,74 @@ func (w *warden) container(wd *world, r expectations.Row) verdict {
 	if ok, there := t.one(seriesDockerOK); there && ok != 1 {
 		return unknownf("docker did not answer the collector of %s", w.cfg.hostState)
 	}
-	running, there := t.one(seriesContainerRunning, "name", r.Match)
-	if there && running == 1 {
-		return present("")
-	}
-	if code, exited := t.one(seriesContainerExit, "name", r.Match); r.Boot == expectations.BootManual && (!there || (exited && code == 0)) {
+	states := find(t.samples, seriesContainerState, "name", r.Match)
+	_, listed := t.one(seriesContainerRunning, "name", r.Match)
+	exit, exited := t.one(seriesContainerExit, "name", r.Match)
+	byHand := r.Boot == expectations.BootManual
+	switch {
+	case len(states) == 0 && !listed && byHand:
 		return manual("started by hand, not started")
-	}
-	if !there {
+	case len(states) == 0 && !listed:
 		return missingf("no such container")
+	case len(states) == 0:
+		return unknownf("%s does not say its state: the collector is older than this warden", w.cfg.hostState)
 	}
-	return missingf("not running")
+	// Said twice and differently, the worse one holds; a word Docker does not
+	// name, or a value that is neither 0 nor 1, is no state at all.
+	state := ""
+	for _, s := range states {
+		word := s.labels["state"]
+		switch {
+		case s.value == 0:
+			continue
+		case s.value != 1 || !slices.Contains(dockerStates, word):
+			word = "a state docker does not name"
+		}
+		if state == "" || state == "running" {
+			state = word
+		}
+	}
+	switch {
+	case state == "":
+		return missingf("in no state the collector names")
+	case state != "running" && byHand && (state == "created" || (state == "exited" && exited && exit == 0)):
+		return manual("started by hand, not started")
+	case state != "running":
+		return missingf("%s", state)
+	}
+	if n, ok := t.most(seriesContainerRestart, "name", r.Match); ok {
+		if up := rose(rec, n); up > 0 {
+			return missingf("restarted %d times since the last look", up)
+		}
+	}
+	return present("")
 }
 
-// lxd judges an LXD container by its cgroup: it is there while the container
-// runs. LXD's socket is not opened.
-func (w *warden) lxd(r expectations.Row) verdict {
-	root, err := os.OpenRoot(w.cfg.lxdRoot)
-	if err != nil {
-		return unknownf("the cgroup tree cannot be read")
+// most returns the largest whole value of the samples with these labels: a
+// count said twice is the larger one.
+func (t textfile) most(name string, pairs ...string) (n int64, ok bool) {
+	for _, s := range find(t.samples, name, pairs...) {
+		if s.value >= 0 && s.value < 1e12 && (!ok || int64(s.value) > n) {
+			n, ok = int64(s.value), true
+		}
 	}
-	defer func() { _ = root.Close() }()
-	info, err := root.Stat("lxc.payload." + r.Match)
+	return n, ok
+}
+
+// lxd judges an LXD container by its cgroup, without LXD's socket. The cgroup
+// is there while the container exists; it runs while the cgroup holds a
+// process and is not frozen (cgroup.events).
+func (w *warden) lxd(ctx context.Context, r expectations.Row) verdict {
+	v, ok := bounded(ctx, w, "cgroup "+r.Match, func() verdict { return w.lxdLook(r) })
+	if !ok {
+		return unknownf("%s", w.cut("its cgroup"))
+	}
+	return v
+}
+
+func (w *warden) lxdLook(r expectations.Row) verdict {
+	cgroup := "lxc.payload." + r.Match
+	info, err := w.stat(w.cfg.lxdRoot, cgroup)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return missingf("not running: it has no cgroup")
@@ -133,26 +193,56 @@ func (w *warden) lxd(r expectations.Row) verdict {
 	case !info.IsDir():
 		return missingf("not running: its cgroup is no directory")
 	}
+	raw, _, err := w.readText(filepath.Join(w.cfg.lxdRoot, cgroup), "cgroup.events", 4096)
+	if err != nil {
+		return unknownf("cgroup.events of its cgroup cannot be read")
+	}
+	events := map[string]string{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if k, v, ok := strings.Cut(line, " "); ok {
+			events[k] = strings.TrimSpace(v)
+		}
+	}
+	switch {
+	case events["populated"] == "0":
+		return missingf("stopped: its cgroup holds no process")
+	case events["populated"] != "1" || (events["frozen"] != "0" && events["frozen"] != "1"):
+		return unknownf("cgroup.events of its cgroup says nothing this warden reads")
+	case events["frozen"] == "1":
+		return missingf("frozen")
+	}
 	return present("")
 }
 
-// fileRow judges a file by stat alone: there, a regular file, large enough,
-// young enough. It is opened through its root, so a link that was put there
-// since the start and leads out of the root is not followed.
-func (w *warden) fileRow(wd *world, it item, rec *record) verdict {
+// statIn is the real stat of a file under a root: through os.Root, so a link
+// that was put there since the start and leads out of the root is not
+// followed. It opens nothing.
+func statIn(root, rel string) (fs.FileInfo, error) {
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = dir.Close() }()
+	return dir.Stat(rel)
+}
+
+// fileRow judges a file by stat alone: there, a regular file, not empty,
+// large enough, its own account's where the row names one, young enough.
+func (w *warden) fileRow(ctx context.Context, wd *world, it item, rec *record) verdict {
 	r := it.row
 	if r.Clock == expectations.ClockHostUp && wd.bootErr != "" {
 		return unknownf("%s", wd.bootErr)
 	}
-	root, err := os.OpenRoot(it.root)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return missingf("not there: neither is its directory")
-		}
-		return unknownf("its directory cannot be read")
+	type result struct {
+		info fs.FileInfo
+		err  error
 	}
-	defer func() { _ = root.Close() }()
-	info, err := root.Stat(it.rel)
+	// One hung read under a root cuts every row under it, each at once.
+	st, ok := bounded(ctx, w, "files under "+it.root, func() result { info, err := w.stat(it.root, it.rel); return result{info, err} })
+	if !ok {
+		return unknownf("%s", w.cut("the file"))
+	}
+	info, err := st.info, st.err
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return missingf("not there")
@@ -160,14 +250,19 @@ func (w *warden) fileRow(wd *world, it item, rec *record) verdict {
 		return unknownf("cannot be read")
 	case !info.Mode().IsRegular():
 		return missingf("not a regular file")
+	case info.Size() == 0:
+		return missingf("empty: written, and nothing in it")
 	case float64(info.Size()) < r.MinVolume:
 		return missingf("%d bytes, fewer than %s", info.Size(), strconv.FormatFloat(r.MinVolume, 'f', -1, 64))
+	case it.uid != nil && !ownedBy(info, *it.uid):
+		return missingf("not written by its own account, %s: somebody else put it there", r.Account)
 	}
 	written := info.ModTime().Unix()
-	if time.Duration(written-wd.now)*time.Second > w.cfg.clockSkew {
+	late, ahead := w.late(wd, r, rec, written)
+	switch {
+	case ahead:
 		return unknownf("written in time to come: its age cannot be told")
-	}
-	if w.late(wd, r, rec, written) {
+	case late:
 		return missingf("written %s ago; it may be %s old", ago(wd.now-written), r.MaxSilence)
 	}
 	return present("")
@@ -213,10 +308,10 @@ func (w *warden) userTimer(wd *world, r expectations.Row, rec *record) verdict {
 	active, hasActive := t.one(seriesUserActive, "unit", r.Match)
 	trigger, hasTrigger := t.one(seriesUserTrigger, "unit", r.Match)
 	run := int64(0)
-	if hasTrigger && trigger > 0 && trigger < 1e11 {
-		run = int64(trigger)
+	if hasTrigger {
+		run = asTime(trigger)
 	}
-	late := w.late(wd, r, rec, run)
+	late, ahead := w.late(wd, r, rec, run)
 	service := strings.TrimSuffix(r.Match, ".timer") + ".service"
 	switch {
 	case !hasFailed && !hasActive && !hasTrigger:
@@ -231,7 +326,7 @@ func (w *warden) userTimer(wd *world, r expectations.Row, rec *record) verdict {
 	if f, ok := t.one(seriesUserFailed, "unit", service); ok && f != 0 {
 		return missingf("its last run failed")
 	}
-	return w.fired(wd, r, rec, run, late)
+	return w.fired(wd, r, rec, run, late, ahead)
 }
 
 var moduleName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
@@ -244,7 +339,7 @@ func (w *warden) moduleOn(module string) bool {
 	if !moduleName.MatchString(module) {
 		return true
 	}
-	raw, info, err := readCapped(w.cfg.textfileDir, "module_"+module+".prom", w.cfg.maxTextfile)
+	raw, info, err := w.readText(w.cfg.textfileDir, "module_"+module+".prom", w.cfg.maxTextfile)
 	if err != nil || !ownedBy(info, w.cfg.modulesUID) {
 		return true
 	}

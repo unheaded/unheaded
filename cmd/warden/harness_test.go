@@ -32,25 +32,33 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// fakeSystemctlProcess answers like systemctl for the units after "--". A
-// unit named hang.service never answers; big.service answers without end.
+// fakeSystemctlProcess answers like systemctl for the units after "--", with
+// the properties asked for. A unit whose name begins with hang never answers;
+// big.service answers without end; refused.service is an exit 1; and
+// env.service is answered only when the environment is LC_ALL=C and no more.
 func fakeSystemctlProcess(argv []string) {
 	units := argv[slices.Index(argv, "--")+1:]
 	for i, u := range units {
-		switch u {
-		case "hang.service":
+		switch {
+		case strings.HasPrefix(u, "hang"):
 			time.Sleep(time.Minute)
-		case "big.service":
+		case u == "big.service":
 			for range 3 << 10 {
 				_, _ = os.Stdout.WriteString(strings.Repeat("x", 1<<10))
 			}
-		case "refused.service":
+		case u == "refused.service", u == "env.service" && !slices.Equal(os.Environ(), []string{"LC_ALL=C"}):
 			os.Exit(1)
 		}
 		if i > 0 {
 			fmt.Println()
 		}
-		fmt.Printf("Id=%s\nLoadState=loaded\nActiveState=active\nSubState=running\nUnitFileState=enabled\nResult=success\nNRestarts=0\n", u)
+		for _, p := range asked(argv) {
+			fmt.Printf("%s=%s\n", p, map[string]string{
+				"Id": u, "LoadState": "loaded", "ActiveState": "active", "SubState": "running", "UnitFileState": "enabled", "Result": "success", "NRestarts": "0",
+				"Unit": strings.TrimSuffix(u, ".timer") + ".service", "LastTriggerUSec": fmt.Sprintf("@%d", time.Now().Unix()-60),
+				"ConditionResult": "yes", "AssertResult": "yes", "ConditionTimestamp": "@1", "InactiveExitTimestamp": "@1",
+			}[p])
+		}
 	}
 }
 
@@ -110,6 +118,16 @@ type fakeUnit struct {
 	load, active, sub, file, result string
 	unit                            string
 	trigger                         int64
+	restarts                        int
+	// cond and assert are ConditionResult and AssertResult ("" reads as yes);
+	// condAt is when a start was last tried, left when the unit last left
+	// inactive.
+	cond, assert string
+	condAt, left int64
+	// What pulls the unit in.
+	wantedBy, requiredBy, triggeredBy string
+	// id is the name systemd answers with, when it is not the one asked.
+	id string
 }
 
 var (
@@ -226,7 +244,8 @@ func (h *host) try(rows string, more ...string) error {
 		systemctl: h.systemctl, get: fetcher.get,
 		now:      func() time.Time { return h.now },
 		bootInfo: func() (string, int64, error) { return h.boot, h.booted, nil },
-		records:  map[string]*record{},
+		stat:     statIn, readText: readCapped,
+		records: map[string]*record{},
 	}
 	return nil
 }
@@ -239,14 +258,22 @@ func (h *host) start(rows string, more ...string) {
 	}
 }
 
-// systemctl is the fake: it holds the argv to the two the warden may use and
-// answers from h.units; a unit it does not know is not-found, as systemd says.
+// systemctl is the fake. It answers the properties it is asked for, from
+// h.units; a unit it does not know is not-found, as systemd says. That the
+// argv is one of the warden's fixed ones is TestSystemctlArgvIsExact's to hold;
+// here only its shape is: show, no pager, one property list, the names after --.
 func (h *host) systemctl(_ context.Context, argv []string) ([]byte, error) {
 	h.calls = append(h.calls, slices.Clone(argv))
 	i := slices.Index(argv, "--")
-	timer := i >= 0 && slices.Equal(argv[:i+1], timerArgv)
-	if i < 0 || (!timer && !slices.Equal(argv[:i+1], unitArgv)) {
-		h.t.Errorf("systemctl was run with an argv that is neither of the two: %q", argv)
+	var props []string
+	for _, a := range argv[:max(i, 0)] {
+		if p, ok := strings.CutPrefix(a, "--property="); ok {
+			props = strings.Split(p, ",")
+		}
+	}
+	if i < 2 || argv[0] != "show" || argv[1] != "--no-pager" || len(props) == 0 {
+		h.t.Errorf("systemctl was run with an argv of another shape: %q", argv)
+		return nil, os.ErrInvalid
 	}
 	switch {
 	case h.slow:
@@ -256,24 +283,42 @@ func (h *host) systemctl(_ context.Context, argv []string) ([]byte, error) {
 	case h.garbled != "":
 		return []byte(h.garbled), nil
 	}
+	stamp := func(at int64) string {
+		if at <= 0 {
+			return ""
+		}
+		return fmt.Sprintf("@%d", at)
+	}
+	yes := func(v string) string {
+		if v == "" {
+			return "yes"
+		}
+		return v
+	}
 	var b strings.Builder
 	for n, name := range argv[i+1:] {
 		u, ok := h.units[name]
 		if !ok {
 			u = notFound
+			u.cond, u.assert = "no", "no" // as systemd says of a unit it never tried
+		}
+		if u.id == "" {
+			u.id = name
 		}
 		if n > 0 {
 			b.WriteString("\n")
 		}
-		fmt.Fprintf(&b, "Id=%s\nLoadState=%s\nActiveState=%s\nSubState=%s\nUnitFileState=%s\n", name, u.load, u.active, u.sub, u.file)
-		if timer {
-			stamp := ""
-			if u.trigger > 0 {
-				stamp = fmt.Sprintf("@%d", u.trigger)
+		for _, p := range props {
+			v, known := map[string]string{
+				"Id": u.id, "LoadState": u.load, "ActiveState": u.active, "SubState": u.sub, "UnitFileState": u.file, "Result": u.result,
+				"NRestarts": fmt.Sprint(u.restarts), "Unit": u.unit, "LastTriggerUSec": stamp(u.trigger),
+				"ConditionResult": yes(u.cond), "AssertResult": yes(u.assert), "ConditionTimestamp": stamp(u.condAt), "InactiveExitTimestamp": stamp(u.left),
+				"WantedBy": u.wantedBy, "RequiredBy": u.requiredBy, "TriggeredBy": u.triggeredBy, "BoundBy": "", "UpheldBy": "",
+			}[p]
+			if !known {
+				h.t.Errorf("the fake systemd was asked for %s, which it does not know", p)
 			}
-			fmt.Fprintf(&b, "Unit=%s\nLastTriggerUSec=%s\nResult=%s\n", u.unit, stamp, u.result)
-		} else {
-			fmt.Fprintf(&b, "Result=%s\nNRestarts=0\n", u.result)
+			fmt.Fprintf(&b, "%s=%s\n", p, v)
 		}
 	}
 	return []byte(b.String()), nil

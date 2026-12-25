@@ -29,6 +29,16 @@ type record struct {
 	Unknown int64 `json:"unknown,omitempty"`
 	// Streak counts a /ready's refusals in a row.
 	Streak int `json:"streak,omitempty"`
+	// Calm counts the looks in a row that could be read, while Unknown is
+	// still set: it takes clearAfter of them to end the count.
+	Calm int `json:"calm,omitempty"`
+	// Restarts is the count of restarts at the last look (a unit's NRestarts,
+	// a container's RestartCount); nil before the first.
+	Restarts *int64 `json:"restarts,omitempty"`
+	// Named says that the host has once named a run or a line for this row.
+	// Until then Seen counts from the warden's first look, and the row is not
+	// known: never seen is not present.
+	Named bool `json:"named,omitempty"`
 	// Seen is the last run and the hours up since. systemd forgets a timer's
 	// last run at boot when Persistent= is off; this is where it is kept.
 	Seen *expectations.Seen `json:"seen,omitempty"`
@@ -56,11 +66,11 @@ type stateDoc struct {
 // state.json.refused for a person, and the returned reason is said in the
 // journal and on the textfile. Records of signals that are not in the plan
 // are dropped, so the file is never larger than the plan.
-func loadState(dir, host string, now int64, skew time.Duration, plan []item) (records map[string]*record, refused string) {
+func loadState(dir, host string, now int64, skew time.Duration, plan []item) (records map[string]*record, found bool, refused string) {
 	records = map[string]*record{}
 	raw, _, err := readCapped(dir, stateName, maxState)
 	if errors.Is(err, fs.ErrNotExist) {
-		return records, ""
+		return records, false, ""
 	}
 	doc, why := decodeState(raw, err, host, now, skew)
 	if why != "" {
@@ -68,14 +78,14 @@ func loadState(dir, host string, now int64, skew time.Duration, plan []item) (re
 			_ = root.Rename(stateName, stateName+".refused")
 			_ = root.Close()
 		}
-		return records, why
+		return records, false, why
 	}
 	for _, it := range plan {
 		if rec := doc.Signals[it.row.Signal]; rec != nil && it.via != "" {
 			records[it.row.Signal] = rec
 		}
 	}
-	return records, ""
+	return records, true, ""
 }
 
 func decodeState(raw []byte, err error, host string, now int64, skew time.Duration) (stateDoc, string) {
@@ -113,7 +123,7 @@ func decodeState(raw []byte, err error, host string, now int64, skew time.Durati
 				return doc, "a record holds a time that is none, or one to come"
 			}
 		}
-		if rec.Good < 0 || rec.Streak < 0 {
+		if rec.Good < 0 || rec.Streak < 0 || rec.Calm < 0 || (rec.Restarts != nil && *rec.Restarts < 0) {
 			return doc, "a record holds a count below zero"
 		}
 	}

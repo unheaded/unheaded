@@ -52,7 +52,7 @@ type config struct {
 	maxTextfile, maxMetrics    int64
 	maxOut                     int64
 	lxdRoot                    string
-	clockSkew                  time.Duration
+	clockSkew, readTimeout     time.Duration
 	// The accounts whose files in the textfile directory the warden believes.
 	hostStateUID, userUnitsUID uint32
 	modulesUID                 uint32
@@ -216,6 +216,7 @@ func settings() []setting {
 		{"max-metrics-bytes", "WARDEN_MAX_METRICS_BYTES", "4194304", "the most that is read of a /metrics", size(func(c *config) *int64 { return &c.maxMetrics })},
 		{"max-out-bytes", "WARDEN_MAX_OUT_BYTES", "61440", "the most warden.prom may hold: huginn forwards 64 KiB of a file", size(func(c *config) *int64 { return &c.maxOut })},
 		{"lxd-cgroup-root", "WARDEN_LXD_CGROUP_ROOT", "/sys/fs/cgroup", "where an LXD container's cgroup lxc.payload.<name> lies", dirPath(func(c *config) *string { return &c.lxdRoot })},
+		{"read-timeout", "WARDEN_READ_TIMEOUT", "5s", "how long one read of a file, a textfile or a cgroup may take before its row is cut and the cycle goes on", duration(func(c *config) *time.Duration { return &c.readTimeout })},
 		{"clock-skew", "WARDEN_CLOCK_SKEW", "5m", "how far ahead of this host's clock a time in a file may be before it is refused", duration(func(c *config) *time.Duration { return &c.clockSkew })},
 	}
 }
@@ -228,7 +229,7 @@ func runSpec() cmdline.Spec {
 			"warden run",
 			"warden run --once --dry-run --host west",
 		},
-		Details: "Every option has a variable: WARDEN_ and the option's name in capitals, dashes as underscores.\nExit codes: 0 done, 1 it could not start or could not write, 2 usage.",
+		Details: "Every option has a variable: WARDEN_ and the option's name in capitals, dashes as underscores.\nExit codes: 0 done, 1 it could not listen or could not write, 2 usage, 3 the registry or a setting does not hold (no restart mends 2 or 3).",
 	}
 }
 
@@ -292,13 +293,19 @@ func runRun(args []string, stdout, stderr io.Writer) int {
 	log := zerolog.New(stderr).With().Timestamp().Str("service", "warden").Logger()
 	w, err := newWarden(cfg, log)
 	if err != nil {
+		// The registry, a row this host cannot judge, the CA: a fault of what
+		// the warden was given, which no restart mends. The unit does not
+		// restart on this code, so it is said once and the unit is failed.
 		_, _ = fmt.Fprintln(stderr, "warden:", err)
-		return 1
+		return exitUnfit
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	return w.run(ctx, stdout)
 }
+
+// exitUnfit is the exit code for a registry or a setting that does not hold.
+const exitUnfit = 3
 
 // newWarden reads the registry and refuses to start on anything it could not
 // judge honestly (buildPlan). It writes nothing.
@@ -321,6 +328,8 @@ func newWarden(cfg config, log zerolog.Logger) (*warden, error) {
 		get:       fetcher.get,
 		now:       time.Now,
 		bootInfo:  func() (string, int64, error) { return procBoot("/proc") },
+		stat:      statIn,
+		readText:  readCapped,
 		records:   map[string]*record{},
 	}, nil
 }
@@ -328,11 +337,16 @@ func newWarden(cfg config, log zerolog.Logger) (*warden, error) {
 // restore takes up the state the last run left.
 func (w *warden) restore() {
 	var refused string
-	w.records, refused = loadState(w.cfg.stateDir, w.cfg.host, w.now().Unix(), w.cfg.clockSkew, w.plan)
-	if refused != "" {
+	w.records, w.stateFound, refused = loadState(w.cfg.stateDir, w.cfg.host, w.now().Unix(), w.cfg.clockSkew, w.plan)
+	switch {
+	case refused != "":
 		w.stateRefused = true
 		w.log.Error().Str("file", filepath.Join(w.cfg.stateDir, stateName)).Str("reason", refused).
 			Msg("state file refused and put aside: first-seen times and hours up begin anew")
+	case !w.stateFound:
+		// A first start and a deleted file look alike; a person can tell which.
+		w.log.Warn().Str("file", filepath.Join(w.cfg.stateDir, stateName)).
+			Msg("no state file: a first start, or it was deleted. First-seen times and hours up begin now, and a row never seen running is not known until it runs")
 	}
 }
 
@@ -361,8 +375,8 @@ func (w *warden) finish(s snapshot) error {
 	return err
 }
 
-// budget is the longest a cycle may take: three calls of systemctl and every
-// address, probes at a time.
+// budget is the longest a cycle may take: four calls of systemctl, every
+// address, probes at a time, and a few reads that hang.
 func (w *warden) budget() time.Duration {
 	urls := 0
 	for _, it := range w.plan {
@@ -371,7 +385,7 @@ func (w *warden) budget() time.Duration {
 			urls++
 		}
 	}
-	return 3*w.cfg.systemctlTimeout + time.Duration(urls/w.cfg.probes+1)*w.cfg.httpTimeout + 5*time.Second
+	return 4*w.cfg.systemctlTimeout + time.Duration(urls/w.cfg.probes+1)*w.cfg.httpTimeout + 4*w.cfg.readTimeout + 5*time.Second
 }
 
 func (w *warden) run(ctx context.Context, stdout io.Writer) int {

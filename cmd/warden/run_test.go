@@ -315,10 +315,10 @@ func TestOnceAndDryRun(t *testing.T) {
 	}
 
 	// What cannot be judged or read is an exit, with the row named.
-	if code, _, errout := call(append([]string{"run", "--once"}, h.args("--file-roots", "")...)...); code != 1 || !strings.Contains(errout, "refusing to start") || !strings.Contains(errout, "west/file/LATEST") {
+	if code, _, errout := call(append([]string{"run", "--once"}, h.args("--file-roots", "")...)...); code != 3 || !strings.Contains(errout, "refusing to start") || !strings.Contains(errout, "west/file/LATEST") {
 		t.Errorf("a row that cannot be judged: exit %d: %s", code, errout)
 	}
-	if code, _, _ := call(append([]string{"run", "--once"}, h.args("--registry", h.path("gone.yaml"))...)...); code != 1 {
+	if code, _, _ := call(append([]string{"run", "--once"}, h.args("--registry", h.path("gone.yaml"))...)...); code != 3 {
 		t.Errorf("a registry that is not there: exit %d", code)
 	}
 	if code, _, _ := call(append([]string{"run", "--once"}, h.args("--textfile-dir", h.path("gone"))...)...); code != 1 {

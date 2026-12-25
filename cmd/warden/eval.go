@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 	"sync"
 	"time"
@@ -67,8 +68,12 @@ type snapshot struct {
 	Counts  map[string]int `json:"counts"`
 	// StateRefused says that the state file found at the start was not
 	// trusted: first-seen times and hours up began anew.
-	StateRefused bool      `json:"state_refused"`
-	Rows         []outcome `json:"rows"`
+	StateRefused bool `json:"state_refused"`
+	// StateFound says that a state file was found at the start and taken.
+	// Without one, first-seen times and hours up began at the first look: a
+	// first start and a file somebody deleted look alike.
+	StateFound bool      `json:"state_found"`
+	Rows       []outcome `json:"rows"`
 
 	// aborted: the warden was told to stop while it was reading. Nothing was
 	// judged and nothing may be written down: what a cancelled request did
@@ -85,8 +90,8 @@ type world struct {
 	// hours up cannot be counted then.
 	bootErr string
 
-	units, timers, services          map[string]unitState
-	unitsErr, timersErr, servicesErr string
+	units, timers, services, pulls             map[string]unitState
+	unitsErr, timersErr, servicesErr, pullsErr string
 
 	hostState, userUnits textfile
 	modules              map[string]bool // false: the switch is off
@@ -101,13 +106,24 @@ type warden struct {
 	log  zerolog.Logger
 
 	systemctl systemctlFunc
-	get       func(ctx context.Context, f fetch) httpAnswer
+	get       func(ctx context.Context, f fetch, want map[string]bool) httpAnswer
 	now       func() time.Time
 	bootInfo  func() (id string, booted int64, err error)
 
+	// stat, readText and lxdEvents are the three reads of the host's files
+	// that a row may hang on, each behind bounded().
+	stat     func(root, rel string) (fs.FileInfo, error)
+	readText func(dir, name string, max int64) ([]byte, fs.FileInfo, error)
+
 	records      map[string]*record
 	stateRefused bool
+	stateFound   bool
 	saveFailed   bool
+
+	// stuck names the reads that have not come back: none of them is begun
+	// a second time while the first still hangs.
+	stuckMu sync.Mutex
+	stuck   map[string]bool
 
 	// beats is where a finished cycle is told to the mailers, and seq its
 	// number within this run. nil until Phase 6.
@@ -120,7 +136,7 @@ type warden struct {
 func (w *warden) cycle(ctx context.Context) snapshot {
 	started := w.now()
 	wd := w.read(ctx, started.Unix())
-	snap := snapshot{Host: w.cfg.host, BootID: wd.boot, Started: wd.now, Counts: map[string]int{}, StateRefused: w.stateRefused}
+	snap := snapshot{Host: w.cfg.host, BootID: wd.boot, Started: wd.now, Counts: map[string]int{}, StateRefused: w.stateRefused, StateFound: w.stateFound}
 	if errors.Is(ctx.Err(), context.Canceled) {
 		snap.aborted = true
 		return snap
@@ -145,7 +161,7 @@ func (w *warden) cycle(ctx context.Context) snapshot {
 				rec = &record{}
 				w.records[it.row.Signal] = rec
 			}
-			o.State, o.Reason, o.Since = w.settle(it.row, rec, w.judge(wd, it, rec), wd.now)
+			o.State, o.Reason, o.Since = w.settle(it.row, rec, w.judge(ctx, wd, it, rec), wd.now)
 		}
 		o.Reason = reduce(o.Reason, maxReason) // the one way into the status file
 		snap.Counts[o.State]++
@@ -156,10 +172,10 @@ func (w *warden) cycle(ctx context.Context) snapshot {
 }
 
 // judge is one look at one row.
-func (w *warden) judge(wd *world, it item, rec *record) verdict {
+func (w *warden) judge(ctx context.Context, wd *world, it item, rec *record) verdict {
 	switch it.via {
 	case viaUnit:
-		return w.unit(wd, it.row)
+		return w.unit(wd, it.row, rec)
 	case viaTimer:
 		return w.timer(wd, it.row, rec)
 	case viaUserUnit:
@@ -167,11 +183,11 @@ func (w *warden) judge(wd *world, it item, rec *record) verdict {
 	case viaUserTimer:
 		return w.userTimer(wd, it.row, rec)
 	case viaContainer:
-		return w.container(wd, it.row)
+		return w.container(wd, it.row, rec)
 	case viaLXD:
-		return w.lxd(it.row)
+		return w.lxd(ctx, it.row)
 	case viaFile:
-		return w.fileRow(wd, it, rec)
+		return w.fileRow(ctx, wd, it, rec)
 	case viaReady:
 		return w.ready(wd, it.row, rec)
 	case viaPage:
@@ -194,15 +210,21 @@ func (w *warden) judge(wd *world, it item, rec *record) verdict {
 // between two bad ones is not a recovery.
 func (w *warden) settle(r expectations.Row, rec *record, v verdict, now int64) (state, reason string, since int64) {
 	v.reason = reduce(v.reason, maxReason) // before it reaches the journal
-	if v.state == stateUnknown {
+	switch {
+	case v.state == stateUnknown:
+		rec.Calm = 0
 		if rec.Unknown == 0 || rec.Unknown > now {
 			rec.Unknown = now
 		}
 		if time.Duration(now-rec.Unknown)*time.Second > r.MaxSilence.Duration() {
 			v = missingf("could not be read for longer than %s: %s", r.MaxSilence, v.reason)
 		}
-	} else {
-		rec.Unknown = 0
+	case rec.Unknown != 0:
+		// One look that could be read does not end the count: a thing that is
+		// unreadable two looks of every three would never be missing.
+		if rec.Calm++; rec.Calm >= w.cfg.clearAfter {
+			rec.Unknown, rec.Calm = 0, 0
+		}
 	}
 	switch {
 	case v.state == stateMissing:
@@ -229,14 +251,22 @@ func (w *warden) settle(r expectations.Row, rec *record, v verdict, now int64) (
 
 // late reports whether a row has been silent for longer than it may. run is
 // the last run or the last line the host itself can name, 0 when it names
-// none. By the wall clock with a run that is known, that run is all there is
-// to it. Otherwise the record on disk carries the last run and the hours up
-// since across restarts and boots (expectations.Seen), and File.Late has the
-// hard end.
-func (w *warden) late(wd *world, r expectations.Row, rec *record, run int64) bool {
+// none. A run that lies ahead of now by more than the clock skew is not
+// believed (ahead): a time to come never grows old, and the row that took it
+// would be present without end. By the wall clock with a run that is known,
+// that run is all there is to it. Otherwise the record on disk carries the
+// last run and the hours up since across restarts and boots
+// (expectations.Seen), and File.Late has the hard end.
+func (w *warden) late(wd *world, r expectations.Row, rec *record, run int64) (late, ahead bool) {
+	if run < 0 || run-wd.now > int64(w.cfg.clockSkew/time.Second) {
+		run, ahead = 0, true
+	}
+	if run > 0 {
+		rec.Named = true
+	}
 	if r.Clock != expectations.ClockHostUp && run > 0 {
-		rec.Seen = &expectations.Seen{Last: run, At: wd.now, Boot: wd.boot}
-		return w.file.Late(r, *rec.Seen, wd.now)
+		rec.Seen = &expectations.Seen{Last: min(run, wd.now), At: wd.now, Boot: wd.boot}
+		return w.file.Late(r, *rec.Seen, wd.now), ahead
 	}
 	var s expectations.Seen
 	if rec.Seen != nil {
@@ -244,7 +274,58 @@ func (w *warden) late(wd *world, r expectations.Row, rec *record, run int64) boo
 	}
 	s = s.Next(wd.now, run, wd.boot, wd.booted)
 	rec.Seen = &s
-	return w.file.Late(r, s, wd.now)
+	return w.file.Late(r, s, wd.now), ahead
+}
+
+// asTime reads a time a file or a service gives as a number: whole seconds,
+// 0 for never. What is no number, below zero or past any date is a time to
+// come as far as the warden is concerned: late() refuses it.
+func asTime(v float64) int64 {
+	if !(v >= 0 && v < 1e11) {
+		return 1 << 62
+	}
+	return int64(v)
+}
+
+// bounded runs one read of the host's files and waits for it no longer than
+// --read-timeout, or the end of the cycle. A read that has not come back is
+// left behind, its row is cut and says so, and the cycle goes on: one file on
+// a dead mount cannot stall every row. While a read still hangs, the same
+// read is not begun again.
+func bounded[T any](ctx context.Context, w *warden, key string, read func() T) (T, bool) {
+	var zero T
+	w.stuckMu.Lock()
+	if w.stuck == nil {
+		w.stuck = map[string]bool{}
+	}
+	if w.stuck[key] {
+		w.stuckMu.Unlock()
+		return zero, false
+	}
+	w.stuck[key] = true
+	w.stuckMu.Unlock()
+	done := make(chan T, 1)
+	go func() {
+		v := read()
+		w.stuckMu.Lock()
+		delete(w.stuck, key)
+		w.stuckMu.Unlock()
+		done <- v
+	}()
+	t := time.NewTimer(w.cfg.readTimeout)
+	defer t.Stop()
+	select {
+	case v := <-done:
+		return v, true
+	case <-t.C:
+	case <-ctx.Done():
+	}
+	return zero, false
+}
+
+// cut is the reason of a row whose read did not come back.
+func (w *warden) cut(what string) string {
+	return fmt.Sprintf("cut: reading %s did not end within %s, or the cycle's time was spent", what, w.cfg.readTimeout)
 }
 
 // maxReason bounds a reason: it goes into the status file and the journal.
@@ -292,9 +373,15 @@ func ago(seconds int64) string {
 // list, each textfile once, each address once.
 func (w *warden) read(ctx context.Context, now int64) *world {
 	wd := &world{now: now, modules: map[string]bool{}, answers: map[fetch]httpAnswer{}}
-	var err error
-	if wd.boot, wd.booted, err = w.bootInfo(); err != nil {
+	type bootInfo struct {
+		id     string
+		booted int64
+		err    error
+	}
+	if b, ok := bounded(ctx, w, "proc", func() bootInfo { id, at, err := w.bootInfo(); return bootInfo{id, at, err} }); !ok || b.err != nil {
 		wd.bootErr = "this boot's id and time could not be read"
+	} else {
+		wd.boot, wd.booted = b.id, b.booted
 	}
 	var units, timers []string
 	needHost, needUser := false, false
@@ -304,7 +391,9 @@ func (w *warden) read(ctx context.Context, now int64) *world {
 		}
 		if m := it.row.Module; m != "" {
 			if _, done := wd.modules[m]; !done {
-				wd.modules[m] = w.moduleOn(m)
+				// A switch that cannot be read in time says nothing: the rows are owed.
+				on, ok := bounded(ctx, w, "module "+m, func() bool { return w.moduleOn(m) })
+				wd.modules[m] = on || !ok
 			}
 		}
 		switch it.via {
@@ -319,10 +408,19 @@ func (w *warden) read(ctx context.Context, now int64) *world {
 		}
 	}
 	if len(units) > 0 {
-		wd.units, wd.unitsErr = w.show(ctx, unitArgv, units, false)
+		wd.units, wd.unitsErr = w.show(ctx, unitArgv, units)
+		var static []string
+		for _, it := range w.plan {
+			if it.via == viaUnit && it.row.Boot == expectations.BootEnabled && wd.units[it.row.Match].file == "static" {
+				static = append(static, it.row.Match)
+			}
+		}
+		if len(static) > 0 {
+			wd.pulls, wd.pullsErr = w.show(ctx, pulledArgv, static)
+		}
 	}
 	if len(timers) > 0 {
-		wd.timers, wd.timersErr = w.show(ctx, timerArgv, timers, true)
+		wd.timers, wd.timersErr = w.show(ctx, timerArgv, timers)
 		var services []string
 		for _, t := range timers {
 			if s := wd.timers[t].unit; s != "" {
@@ -330,43 +428,64 @@ func (w *warden) read(ctx context.Context, now int64) *world {
 			}
 		}
 		if len(services) > 0 {
-			wd.services, wd.servicesErr = w.show(ctx, unitArgv, services, false)
+			wd.services, wd.servicesErr = w.show(ctx, serviceArgv, services)
 		}
 	}
+	text := func(name string, maxAge time.Duration, want map[string]bool, uid uint32) textfile {
+		t, ok := bounded(ctx, w, name, func() textfile { return w.textfile(name, maxAge, now, want, uid) })
+		if !ok {
+			return textfile{err: w.cut(name)}
+		}
+		return t
+	}
 	if needHost {
-		wd.hostState = w.textfile(w.cfg.hostState, w.cfg.hostStateMaxAge, now, hostStateSeries, w.cfg.hostStateUID)
+		wd.hostState = text(w.cfg.hostState, w.cfg.hostStateMaxAge, hostStateSeries, w.cfg.hostStateUID)
 	}
 	if needUser {
-		wd.userUnits = w.textfile(w.cfg.userUnits, w.cfg.userUnitsMaxAge, now, userUnitSeries, w.cfg.userUnitsUID)
+		wd.userUnits = text(w.cfg.userUnits, w.cfg.userUnitsMaxAge, userUnitSeries, w.cfg.userUnitsUID)
 	}
 	w.fetchAll(ctx, wd)
 	return wd
 }
 
 // fetchAll asks every address a row of this cycle needs, each once, a few at
-// a time.
+// a time, and keeps of each answer only the series a row reads. When the
+// cycle's time is spent before an address is asked, it is not asked, and its
+// rows say that: not known is not "no answer".
 func (w *warden) fetchAll(ctx context.Context, wd *world) {
 	var todo []fetch
-	seen := map[fetch]bool{}
+	want := map[fetch]map[string]bool{}
 	for _, it := range w.plan {
 		if it.disposition != "" || (it.row.Module != "" && !wd.modules[it.row.Module]) {
 			continue
 		}
-		f, ok := w.fetchOf(wd, it)
-		if ok && !seen[f] {
-			seen[f] = true
+		f, series, ok := w.fetchOf(wd, it)
+		if !ok {
+			continue
+		}
+		if want[f] == nil {
+			want[f] = map[string]bool{}
 			todo = append(todo, f)
+		}
+		for _, name := range series {
+			want[f][name] = true
 		}
 	}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, w.cfg.probes)
 	for _, f := range todo {
+		if ctx.Err() != nil {
+			mu.Lock()
+			wd.answers[f] = httpAnswer{cut: true}
+			mu.Unlock()
+			continue
+		}
 		wg.Add(1)
 		slots <- struct{}{}
 		go func() {
 			defer wg.Done()
-			a := w.get(ctx, f)
+			a := w.get(ctx, f, want[f])
 			mu.Lock()
 			wd.answers[f] = a
 			mu.Unlock()

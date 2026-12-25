@@ -173,7 +173,7 @@ func TestCertificateAndTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a := f.get(context.Background(), fetch{url: good.URL + "/ready"}); !strings.Contains(a.err, "certificate") {
+	if a := f.get(context.Background(), fetch{url: good.URL + "/ready"}, nil); !strings.Contains(a.err, "certificate") {
 		t.Errorf("with no CA at all the answer was %+v", a)
 	}
 	if _, err := newFetcher(h.config("--ca", h.path("registry.yaml"))); err == nil {
@@ -214,7 +214,7 @@ func TestAddressNotLocalIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a := f.get(context.Background(), fetch{url: "http://192.0.2.7:8080/ready"}); a.err != "refused: the address is not this host's" {
+	if a := f.get(context.Background(), fetch{url: "http://192.0.2.7:8080/ready"}, nil); a.err != "refused: the address is not this host's" {
 		t.Errorf("the dialer let a request to another host begin: %+v", a)
 	}
 }
@@ -248,7 +248,7 @@ func TestPage(t *testing.T) {
 		}
 	}
 	f, _ := newFetcher(h.config())
-	if a := f.get(context.Background(), fetch{url: sites[200].URL + "/", read: readNothing}); a.status != 200 || len(a.body) != 0 {
+	if a := f.get(context.Background(), fetch{url: sites[200].URL + "/", read: readNothing}, nil); a.status != 200 || len(a.why) != 0 || len(a.samples) != 0 {
 		t.Errorf("a page's body was read: %+v", a)
 	}
 }
@@ -353,14 +353,21 @@ func TestScrape(t *testing.T) {
 	h.want(rows, "west/scrape/hung", stateMissing, "no answer within 400ms")
 	h.want(rows, "west/scrape/stalled", stateMissing, "did not end within 400ms")
 	h.want(rows, "west/scrape/closed", stateMissing, "nothing listens there")
-	h.want(rows, "west/scrape/refusing", statePresent) // 401 to the host itself: an answer is what counts
+	h.want(rows, "west/scrape/refusing", stateMissing, "answers 401") // a scrape could not use it
 	h.want(rows, "west/scrape/broken", stateMissing, "answers 500")
-	h.want(rows, "west/scrape/huge", statePresent)
+	h.want(rows, "west/scrape/huge", stateMissing, "longer than the cap of 4096 bytes")
 	h.want(rows, "west/scrape/fine", statePresent)
+	// No more is read than the cap and a byte, and nothing of a body is kept
+	// but the series a row asked for.
 	f, _ := newFetcher(h.w.cfg)
-	a := f.get(context.Background(), fetch{url: huge.URL + "/metrics", read: readMetrics})
-	if !a.over || len(a.body) != 4096 {
-		t.Errorf("a body past the cap: over %v, %d bytes kept, want 4096", a.over, len(a.body))
+	sent.Store(0)
+	a := f.get(context.Background(), fetch{url: huge.URL + "/metrics", read: readMetrics}, nil)
+	if !a.over || len(a.samples) != 0 {
+		t.Errorf("a body past the cap: over %v, %d samples kept", a.over, len(a.samples))
+	}
+	fine.answer(200, "up 1\nother 2\nup{a=\"b\"} 3\n")
+	if a := f.get(context.Background(), fetch{url: fine.URL + "/metrics", read: readMetrics}, map[string]bool{"up": true}); len(a.samples) != 2 || a.rejected != 0 || a.over {
+		t.Errorf("of a /metrics only the series asked for are kept: %+v", a)
 	}
 }
 
@@ -388,8 +395,10 @@ func TestRelaySource(t *testing.T) {
 	// for ever: the hours are counted from the first look.
 	h.start(unitRow("app", "enabled"), "--relay-metrics", relay.URL+"/metrics")
 	relay.answer(200, "syslog_relay_received_total 5\n")
-	h.want(h.cycle(), sig, statePresent)
-	h.tick(61 * time.Minute)
+	h.want(h.cycle(), sig, stateUnknown, "never seen by the relay") // not present: nobody has seen a line of it
+	h.tick(60 * time.Minute)
+	h.want(h.cycle(), sig, stateUnknown, "never seen by the relay")
+	h.tick(time.Minute)
 	h.want(h.cycle(), sig, stateMissing, "no line for")
 
 	// A relay that cannot be read says nothing about its sources.

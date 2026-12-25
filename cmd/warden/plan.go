@@ -9,8 +9,10 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"os/user"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"unheaded/pkg/expectations"
@@ -40,6 +42,9 @@ type item struct {
 	via              string
 	// root and rel are a file row's path, split at the root that holds it.
 	root, rel string
+	// uid is the account a file row says must own its file; nil when the
+	// row names none.
+	uid *uint32
 }
 
 // unitName is what may reach systemctl's argv: the registry's own pattern,
@@ -101,6 +106,11 @@ func route(it *item, cfg config) error {
 		if !unitName.MatchString(r.Match) {
 			return fmt.Errorf("match %q is not a unit name", r.Match)
 		}
+		// systemd fails a whole call over one bare template, and a template
+		// cannot run: only an instance of it can.
+		if strings.Contains(r.Match, "@.") {
+			return fmt.Errorf("match %q is a template: name an instance of it", r.Match)
+		}
 		it.via = map[string]string{expectations.KindUnit: viaUnit, expectations.KindTimer: viaTimer}[r.Kind]
 		if r.Scope == "user" {
 			it.via = map[string]string{expectations.KindUnit: viaUserUnit, expectations.KindTimer: viaUserTimer}[r.Kind]
@@ -121,6 +131,13 @@ func route(it *item, cfg config) error {
 			return err
 		}
 		it.root, it.rel = root, rel
+		if r.Account != "" {
+			uid, err := accountUID(r.Account)
+			if err != nil {
+				return err
+			}
+			it.uid = &uid
+		}
 	case expectations.KindReady, expectations.KindPage, expectations.KindScrape:
 		it.via = map[string]string{expectations.KindReady: viaReady, expectations.KindPage: viaPage, expectations.KindScrape: viaScrape}[r.Kind]
 		return localURL(r.URL, cfg)
@@ -157,6 +174,25 @@ func localURL(raw string, cfg config) error {
 		return fmt.Errorf("url %q is https, and no deployment CA is set (--ca)", raw)
 	}
 	return nil
+}
+
+// accountUID is the number of an account a file row names: a number as it
+// stands, a name from this host's own list of accounts. An account the host
+// does not have cannot own a file on it.
+func accountUID(account string) (uint32, error) {
+	id := account
+	if _, err := strconv.ParseUint(account, 10, 32); err != nil {
+		u, err := user.Lookup(account)
+		if err != nil {
+			return 0, fmt.Errorf("account %q: no such account on this host", account)
+		}
+		id = u.Uid
+	}
+	n, err := strconv.ParseUint(id, 10, 32)
+	if err != nil || n == 1<<32-1 {
+		return 0, fmt.Errorf("account %q has no number an account can have", account)
+	}
+	return uint32(n), nil
 }
 
 // local reports whether an address is this host's own.

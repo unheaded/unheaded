@@ -37,12 +37,17 @@ type fetch struct {
 	read         int
 }
 
-// httpAnswer is what came back. Nothing of it reaches a reason unreduced.
+// httpAnswer is what came back. Nothing of it reaches a reason unreduced, and
+// no body outlives its request: of a /metrics only the series a row reads
+// are kept, so a cycle holds no more than --probes bodies at a time.
 type httpAnswer struct {
-	status int
-	body   []byte
-	over   bool   // the body is longer than the cap; body holds the cap's worth
-	err    string // no usable answer: one of the warden's own sentences
+	status   int
+	why      []byte   // /ready: the first bytes of a refusal
+	samples  []sample // /metrics: the series asked for
+	rejected int      // /metrics: lines that are no samples
+	over     bool     // /metrics: the body is longer than the cap, or did not end under it
+	err      string   // no usable answer: one of the warden's own sentences
+	cut      bool     // not asked, or not answered before the cycle's time was spent
 }
 
 // The bounds of an answer that are not a host's to tune: a status line and
@@ -72,7 +77,7 @@ func newFetcher(cfg config) (*fetcher, error) {
 	if cfg.caFile == "" {
 		return f, nil
 	}
-	pem, _, err := readCapped(filepath.Dir(cfg.caFile), filepath.Base(cfg.caFile), 1<<20)
+	pem, _, err := readFollow(filepath.Dir(cfg.caFile), filepath.Base(cfg.caFile), 1<<20)
 	if err != nil {
 		return nil, fmt.Errorf("the deployment CA %s: %w", cfg.caFile, err)
 	}
@@ -121,9 +126,12 @@ func (f *fetcher) transport(tlsName string) *http.Transport {
 }
 
 // get makes one request and never takes longer than the timeout, body
-// included.
-func (f *fetcher) get(ctx context.Context, q fetch) httpAnswer {
-	ctx, cancel := context.WithTimeout(ctx, f.cfg.httpTimeout)
+// included. want names the series to keep of a /metrics.
+func (f *fetcher) get(parent context.Context, q fetch, want map[string]bool) httpAnswer {
+	if parent.Err() != nil {
+		return httpAnswer{cut: true}
+	}
+	ctx, cancel := context.WithTimeout(parent, f.cfg.httpTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, q.url, nil)
 	if err != nil {
@@ -136,28 +144,28 @@ func (f *fetcher) get(ctx context.Context, q fetch) httpAnswer {
 	}
 	resp, err := client.Do(req)
 	if err != nil {
+		if parent.Err() != nil { // the cycle's time, not this request's
+			return httpAnswer{cut: true}
+		}
 		return httpAnswer{err: f.why(err)}
 	}
 	defer func() { _ = resp.Body.Close() }()
 	a := httpAnswer{status: resp.StatusCode}
-	limit := int64(0)
 	switch {
 	case q.read == readWhy && resp.StatusCode != http.StatusOK:
-		limit = maxWhy
+		a.why, _ = io.ReadAll(io.LimitReader(resp.Body, maxWhy))
 	case q.read == readMetrics && resp.StatusCode == http.StatusOK:
-		limit = f.cfg.maxMetrics
-	}
-	if limit == 0 {
-		return a
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if int64(len(body)) > limit {
-		a.body, a.over = body[:limit], true
-		return a
-	}
-	a.body = body
-	if err != nil && q.read == readMetrics {
-		return httpAnswer{err: fmt.Sprintf("the answer did not end within %s", f.cfg.httpTimeout)}
+		body, err := io.ReadAll(io.LimitReader(resp.Body, f.cfg.maxMetrics+1))
+		switch {
+		case int64(len(body)) > f.cfg.maxMetrics:
+			a.over = true
+		case err != nil && parent.Err() != nil:
+			return httpAnswer{cut: true}
+		case err != nil:
+			return httpAnswer{err: fmt.Sprintf("the answer did not end within %s", f.cfg.httpTimeout)}
+		default:
+			a.samples, a.rejected = parseProm(body, want)
+		}
 	}
 	return a
 }
@@ -182,24 +190,30 @@ func (f *fetcher) why(err error) string {
 	return "no answer"
 }
 
-// fetchOf is the request a row needs in this cycle, if it needs one.
-func (w *warden) fetchOf(wd *world, it item) (fetch, bool) {
+// fetchOf is the request a row needs in this cycle, if it needs one, and
+// the series it reads of the answer.
+func (w *warden) fetchOf(wd *world, it item) (fetch, []string, bool) {
 	r := it.row
 	switch it.via {
 	case viaReady:
 		if r.DependsOn != "" && w.waits(wd, r) == 1 {
-			return fetch{}, false // nobody started it: there is nothing to ask
+			return fetch{}, nil, false // nobody started it: there is nothing to ask
 		}
-		return fetch{r.URL, r.TLSName, readWhy}, true
+		return fetch{r.URL, r.TLSName, readWhy}, nil, true
 	case viaPage:
-		return fetch{r.URL, r.TLSName, readNothing}, true
-	case viaScrape, viaJob:
-		return fetch{r.URL, r.TLSName, readMetrics}, true
+		return fetch{r.URL, r.TLSName, readNothing}, nil, true
+	case viaScrape:
+		return fetch{r.URL, r.TLSName, readMetrics}, nil, true
+	case viaJob:
+		return fetch{r.URL, r.TLSName, readMetrics}, []string{seriesName(r.Series), seriesName(r.Refused)}, true
 	case viaRelay:
-		return fetch{w.cfg.relayMetrics, "", readMetrics}, true
+		return fetch{w.cfg.relayMetrics, "", readMetrics}, []string{seriesRelayLastSeen}, true
 	}
-	return fetch{}, false
+	return fetch{}, nil, false
 }
+
+// notAsked is the reason of a row whose address the cycle had no time for.
+const notAsked = "not asked: the cycle's time was spent before it"
 
 // ready judges a /ready: 200 is present. Any other answer, or none, counts
 // towards notReadyAfter in a row; until then the row is not known to be
@@ -213,13 +227,16 @@ func (w *warden) ready(wd *world, r expectations.Row, rec *record) verdict {
 		}
 	}
 	a := wd.answers[fetch{r.URL, r.TLSName, readWhy}]
-	if a.err == "" && a.status == http.StatusOK {
+	switch {
+	case a.cut:
+		return unknownf("%s", notAsked)
+	case a.err == "" && a.status == http.StatusOK:
 		rec.Streak = 0
 		return present("")
 	}
 	why := a.err
 	if why == "" {
-		why = fmt.Sprintf("answers %d: %s", a.status, reduce(string(a.body), maxBody))
+		why = fmt.Sprintf("answers %d: %s", a.status, reduce(string(a.why), maxBody))
 	}
 	if hand == -1 {
 		return unknownf("not ready, and whether its unit is started is not known: %s", why)
@@ -237,6 +254,8 @@ func (w *warden) ready(wd *world, r expectations.Row, rec *record) verdict {
 func (w *warden) page(wd *world, r expectations.Row) verdict {
 	a := wd.answers[fetch{r.URL, r.TLSName, readNothing}]
 	switch s := a.status; {
+	case a.cut:
+		return unknownf("%s", notAsked)
 	case a.err != "":
 		return missingf("the front does not answer: %s", a.err)
 	case s == http.StatusOK, s >= 300 && s < 400, s == http.StatusUnauthorized, slices.Contains(r.ExpectStatus, s):
@@ -255,40 +274,44 @@ func (w *warden) page(wd *world, r expectations.Row) verdict {
 	return missingf("answers %d", a.status)
 }
 
-// scrape judges a /metrics on this host: it must answer, and end, inside the
-// timeout. A refusal such as 401 is an answer; a server's own failure is
-// none.
+// scrape judges a /metrics on this host: it is present on 200 with a body
+// that is the text format, whole and under the cap, inside the timeout.
+// Nothing else is an answer a scrape could use: not a refusal, not a
+// redirect (it is not followed), not a body past the cap, of which nobody
+// knows whether it ends.
 func (w *warden) scrape(wd *world, r expectations.Row) verdict {
 	a := wd.answers[fetch{r.URL, r.TLSName, readMetrics}]
 	switch {
+	case a.cut:
+		return unknownf("%s", notAsked)
 	case a.err != "":
 		return missingf("metrics: %s", a.err)
-	case a.status >= 500:
+	case a.status != http.StatusOK:
 		return missingf("metrics answers %d", a.status)
+	case a.over:
+		return missingf("metrics: longer than the cap of %d bytes: whether it ends is not known", w.cfg.maxMetrics)
+	case a.rejected > 0:
+		return missingf("metrics: %d lines of the answer are no samples", a.rejected)
 	}
 	return present("")
 }
 
-// metrics returns the samples of some series from a /metrics read in this
-// cycle, or why they cannot be trusted.
-func metrics(a httpAnswer, want ...string) ([]sample, string) {
+// metrics returns the samples kept of a /metrics read in this cycle, or why
+// they cannot be trusted.
+func metrics(a httpAnswer) ([]sample, string) {
 	switch {
+	case a.cut:
+		return nil, notAsked
 	case a.err != "":
 		return nil, a.err
 	case a.status != http.StatusOK:
 		return nil, fmt.Sprintf("answers %d", a.status)
 	case a.over:
 		return nil, "its answer is longer than the cap"
+	case a.rejected > 0:
+		return nil, fmt.Sprintf("its answer has %d lines that are no samples", a.rejected)
 	}
-	names := map[string]bool{}
-	for _, n := range want {
-		names[n] = true
-	}
-	samples, rejected := parseProm(a.body, names)
-	if rejected > 0 {
-		return nil, fmt.Sprintf("its answer has %d lines that are no samples", rejected)
-	}
-	return samples, ""
+	return a.samples, ""
 }
 
 // seriesRelayLastSeen is the syslog relay's own gauge of when it last wrote
@@ -303,17 +326,21 @@ func (w *warden) relay(wd *world, r expectations.Row, rec *record) verdict {
 	if wd.bootErr != "" {
 		return unknownf("%s", wd.bootErr)
 	}
-	samples, why := metrics(wd.answers[fetch{w.cfg.relayMetrics, "", readMetrics}], seriesRelayLastSeen)
+	samples, why := metrics(wd.answers[fetch{w.cfg.relayMetrics, "", readMetrics}])
 	if why != "" {
 		return unknownf("the relay's metrics: %s", why)
 	}
 	run := int64(0)
 	for _, s := range find(samples, seriesRelayLastSeen, "source", r.LogID) {
-		if s.value > 0 && s.value < 1e11 {
-			run = max(run, int64(s.value))
-		}
+		run = max(run, asTime(s.value))
 	}
-	if !w.late(wd, r, rec, run) {
+	late, ahead := w.late(wd, r, rec, run)
+	switch {
+	case ahead:
+		return unknownf("the relay's last line of it lies in time to come, or is no time: not believed")
+	case !rec.Named && !late:
+		return unknownf("never seen by the relay: counted from the first look, %s ago", ago(wd.now-rec.Seen.Last))
+	case !late:
 		return present("")
 	}
 	s := *rec.Seen
@@ -328,7 +355,7 @@ func (w *warden) relay(wd *world, r expectations.Row, rec *record) verdict {
 // older than the window. No job at all is no finding.
 func (w *warden) job(wd *world, r expectations.Row) verdict {
 	series, refused := seriesName(r.Series), seriesName(r.Refused)
-	samples, why := metrics(wd.answers[fetch{r.URL, r.TLSName, readMetrics}], series, refused)
+	samples, why := metrics(wd.answers[fetch{r.URL, r.TLSName, readMetrics}])
 	if why != "" {
 		return unknownf("the scheduler's metrics: %s", why)
 	}

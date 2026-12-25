@@ -1207,7 +1207,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "cmd/warden/eval_http.go:112:tls-config",
+      "bom-ref": "cmd/warden/eval_http.go:117:tls-config",
       "name": "TLS client config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -1247,7 +1247,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "cmd/warden/eval_http.go:112"
+          "value": "cmd/warden/eval_http.go:117"
         }
       ]
     },

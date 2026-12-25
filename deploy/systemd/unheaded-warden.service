@@ -18,6 +18,9 @@
 #   sudo install -m 0644 config/monitoring/expectations.yaml /etc/unheaded/expectations.yaml
 #   sudo install -D -m 0644 config/logging/sources.yaml /etc/unheaded/logging/sources.yaml
 #   sudo setfacl -m u:unheaded-warden:rwx /var/lib/unheaded/textfile
+#   sudo install -m 0755 scripts/monitoring/host-state-textfile.sh /usr/local/lib/unheaded/monitoring/
+#     (the collector of this build: it says each container's state and restart
+#     count; with an older one every container row is unknown, then missing)
 #   sudo install -m 0755 warden /usr/local/bin/warden
 #   sudo install -m 0644 deploy/systemd/unheaded-warden.service /etc/systemd/system/
 #   sudo install -D -m 0644 deploy/systemd/unheaded-warden.service.d/west.conf \
@@ -39,8 +42,8 @@ Documentation=https://github.com/unheaded/unheaded/blob/develop/wiki/Service-War
 # clock where the host waits for it at all.
 After=time-sync.target
 # No ConditionPathExists= on the registry: a condition that fails leaves a unit
-# quietly inactive. Without its registry the warden exits 1, restarts, and
-# trips the limit below: failed, which is seen.
+# quietly inactive. Without its registry the warden exits 3 and the unit is
+# failed at once (RestartPreventExitStatus= below), which is seen.
 # A warden that cannot start is said by its own absence (the mailer and the
 # other host see no beat, the rule sees an old last-cycle time): it must not
 # spin. It may fail for the 15 minutes a boot can take (30 starts, 30 s
@@ -53,6 +56,10 @@ Type=simple
 ExecStart=/usr/local/bin/warden run
 Restart=on-failure
 RestartSec=30s
+# 2: a setting that is none. 3: a registry that does not hold, a row this
+# host cannot judge, a CA that cannot be read. No restart mends either: one
+# report in the journal, and failed.
+RestartPreventExitStatus=2 3
 TimeoutStopSec=15s
 
 User=unheaded-warden
@@ -79,7 +86,7 @@ ReadWritePaths=/var/lib/unheaded/textfile
 
 # Memory ceiling (S-LOW-FRUIT Phase 3): a cycle on west peaks near 20 MiB.
 # The bounds of what it reads (1 MiB a textfile, 4 MiB a /metrics, eight at
-# once) fit under GOMEMLIMIT.
+# once, and no body is kept past its request) fit under GOMEMLIMIT.
 MemoryHigh=80M
 MemoryMax=96M
 MemorySwapMax=0

@@ -1459,11 +1459,10 @@ expectations:
     host: west
     kind: scrape
     match: tyrin
-    url: "https://127.0.0.1:20003/metrics"
     absence: the register's own faults are not counted
     owner: stevie
     runbook: wiki/Expectations.md#scrape
-    note: "answers 401 to the host itself: /metrics is open to Prometheus' network only, and an answer is what counts"
+    note: "no url: /metrics answers 401 to the host itself (it is open to Prometheus' network only), and the warden takes only a 200 whose body it can read; the rule on up judges it"
   - signal: west/scrape/syslog-relay
     host: west
     kind: scrape
@@ -2727,6 +2726,7 @@ expectations:
     max_silence: "26h"
     min_volume: 1
     produced_by: unheaded-well-backup.service
+    account: root
     absence: no backup set of the Well was finished in the last day
     owner: stevie
     runbook: wiki/Expectations.md#file
@@ -2751,6 +2751,7 @@ expectations:
     cadence: "1m"
     max_silence: "5m"
     produced_by: unheaded-host-state.service
+    account: root
     absence: the state of containers and units is old, and every container row with it
     owner: stevie
     runbook: wiki/Expectations.md#file
@@ -2761,6 +2762,7 @@ expectations:
     cadence: "5m"
     max_silence: "15m"
     produced_by: unheaded-baseline.service
+    account: unheaded-baseline
     absence: the baseline report is old
     owner: stevie
     runbook: wiki/Expectations.md#file
@@ -2771,6 +2773,7 @@ expectations:
     cadence: "5m"
     max_silence: "30m"
     produced_by: unheaded-module-guard.service
+    account: unheaded-module-guard
     absence: the list of module listeners is old
     owner: stevie
     runbook: wiki/Expectations.md#file
@@ -2781,6 +2784,7 @@ expectations:
     cadence: "5m"
     max_silence: "30m"
     produced_by: unheaded-user-units.service
+    account: "1000"
     absence: the state of the operator's units is old, and every user timer row with it
     owner: stevie
     runbook: wiki/Expectations.md#file
@@ -2791,6 +2795,7 @@ expectations:
     cadence: "15m"
     max_silence: "45m"
     produced_by: unheaded-crypto-facts.service
+    account: root
     absence: the ages of keys and certificates are old figures
     owner: stevie
     runbook: wiki/Expectations.md#file
@@ -2801,6 +2806,7 @@ expectations:
     cadence: "15m"
     max_silence: "45m"
     produced_by: unheaded-crypto-facts.service
+    account: root
     absence: the ages of keys and certificates on east are old figures
     owner: stevie
     runbook: wiki/Expectations.md#file
@@ -2812,6 +2818,7 @@ expectations:
     cadence_from: "the sampler's own clock in /etc/unheaded/watch.yaml"
     max_silence: "5m"
     produced_by: unheaded-watch-sample.service
+    account: unheaded-watch
     absence: "the traffic counts of east are old: the watch sees nothing new"
     owner: stevie
     runbook: wiki/Expectations.md#file
