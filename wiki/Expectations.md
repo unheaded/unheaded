@@ -4,7 +4,7 @@ Every signal the Kingdom expects to see has a row in `config/monitoring/expectat
 
 `pkg/expectations` reads the file, `scripts/check-expectations.sh` is the gate, and `go run ./cmd/warden check` counts the rows. Log sources stay in `config/logging/sources.yaml` ([[Log Aggregation|Log-Aggregation]]) and come in by inclusion: one list, not two.
 
-**State (2026-12-25).** The registry and its gate exist; so do the series that rows needed and nobody made (readiness as a gauge, the board's freshness, user timers, scheduled CI runs, Alertmanager's counters: [[Alerting]], "Series made for it"), the Prometheus rules made from the registry ([The rules](#the-rules); every generated alert is `urgency: none`), the warden that reads units, files and pages on a host ([[Warden|Service-Warden]]), which is installed on no host yet, and the gate that judges generated documents ([artifact](#artifact)). The daily line is a later phase of S-MONITOR-MONITORS. Until an evaluator is built, and for a warden until its host is `live`, the rows it will judge count as *unwatched*, never as *covered*.
+**State (2026-12-25).** The registry and its gate exist; so do the series that rows needed and nobody made (readiness as a gauge, the board's freshness, user timers, scheduled CI runs, Alertmanager's counters: [[Alerting]], "Series made for it"), the Prometheus rules made from the registry ([The rules](#the-rules); every generated alert is `urgency: none`), the warden that reads units, files and pages on a host ([[Warden|Service-Warden]]), which is installed on no host yet, the gate that judges generated documents ([artifact](#artifact)), and the record of what stayed missing ([The record](#the-record); its table is on no Well yet). The daily line is a later phase of S-MONITOR-MONITORS. Until an evaluator is built, and for a warden until its host is `live`, the rows it will judge count as *unwatched*, never as *covered*.
 
 ## A row
 
@@ -422,6 +422,42 @@ A live warden looks at fewer signals than the registry holds for its host, or re
 1. `systemctl status unheaded-warden` and `journalctl -u unheaded-warden -n 50` on the host.
 2. Its textfile: `ls -l /var/lib/unheaded/textfile/warden.prom`; huginn drops a file it cannot parse.
 3. Fewer signals: the host's installed copy of the registry is older than the repository's.
+
+## The record
+
+A signal that stays missing leaves a record, and can become a finding of the compliance register (ADR-116 R9). Both come from one reading: the compliance collector (`cmd/compliance-evidence`, every two hours on west, [[Security]]) runs the host probe `expectations-present` on each host a control names it for. The warden itself writes no record and has no login to anything: it says what is missing now, in its status file.
+
+**What the probe reads.** `/var/lib/unheaded/warden/status.json`, with the host's own clock, through the collector's `sudo -n` (the file is the warden's, 0640). Of each row only the signal, the kind, the state and the first-seen time leave the host: the command cuts every reason away there, because a reason may hold what a unit or a service said. The windows and the sentences come from the registry in the collector's repository.
+
+| Verdict | When |
+|---|---|
+| pass | the file is fresh, the warden looked at every row the registry gives it, and nothing it found missing has been missing for longer than its own row's `max_silence`, counted to the end of the cycle the file tells of |
+| fail | a signal has outlived its window: each is named with its first-seen time, the oldest first, ten at most and the rest counted. Or a row the registry gives the host's warden is not among those it looked at (the host's copy of the registry is behind) |
+| no record | the file is missing, cannot be read, is another host's, or is older than `EXPECTATIONS_STATUS_MAX_AGE`; a row has a field the probe does not know; the registry does not load and nothing is missing; or the warden's first-seen times began anew at its last start (no state file, or one it refused) while something is missing inside its window. Nothing is known then, which is never a pass: the collector says why on stderr, the source stays not assessed, and a pass on record grows stale after the control's `freshness_days` |
+
+A fail is an open finding of the register by the road every probe takes: `go run ./cmd/compliance-evidence findings` names it, untriaged until `compliance/findings/register.yaml` has an entry for `host-probe:<host>:expectations-present`. That needs a control that names the probe; `UH-MON-01` is written and enters the catalog after the soak week (Q14).
+
+**What is kept.** When the collector's environment names the ops writer (`WELL_OPS_USER=ops_writer`, `WELL_OPS_PASSWORD`, as for the apply journal), each reading is also appended to `unheaded_ops.expectation_findings` (migration 077):
+
+| Event | Written when | Holds |
+|---|---|---|
+| `lasting` | a signal has outlived its window and has no open finding | host, signal, kind, when the warden first saw it missing, the window, the registry's `absence` sentence, the cycle the collector saw it in |
+| `cleared` | a later reading finds it present, or waiting for a manual start | the same, with that reading's cycle |
+| `withdrawn` | a later reading finds its row planned, waived, off, judged elsewhere or gone: it stopped being owed, it did not come back | the same |
+
+Nothing else is in a row: no reason, no log line, no address beyond what a signal id names. The table is append-only for everybody, the owner included; `ops_writer` may insert and read, `ops_reader` read. Its retention class is `expectation-findings` (`compliance/retention/classes.yaml`): the audit class's 455 days, measured by `well-retention` and never deleted by it. `SELECT * FROM expectation_findings_open` is what is still open. Without the writer in the environment the evidence file is all there is, and the collector says so for each host with a lasting finding.
+
+| Setting | Default | |
+|---|---|---|
+| `EXPECTATIONS_STATUS_MAX_AGE` | 3m | how old a status file may be: three of the warden's intervals. A host whose warden runs at another `WARDEN_INTERVAL` sets it to three of those. From 1m to 1h; anything else is said and the default stands |
+| `WELL_OPS_USER`, `WELL_OPS_PASSWORD` | none | the Well's writer; unset, nothing is recorded there |
+
+Limits, as built:
+
+- **The record is as fine as the collector's rounds.** A finding that outlives its window and clears between two rounds is in the warden's journal (a line when it opened, one when it cleared) and not in the Well. A `cleared` row carries the cycle of the first reading that found the signal back, up to one round after the fact.
+- **One open finding a signal.** A warden that lost its state file begins its first-seen times anew; while the finding it had is open, the later time adds nothing, and the record keeps the earlier one.
+- **Unreadable is neither.** An open finding whose signal cannot be read now stays open: it is not called cleared.
+- The path of the status file is the unit's own (`StateDirectory=`); a host that moves `--status-file` has no file where the probe looks, and no record.
 
 ## The beat
 

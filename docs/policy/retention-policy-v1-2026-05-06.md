@@ -944,6 +944,7 @@ ratified, and the job refuses a live run while that file says
 | `deploy-history` | `deploy_history_transitions` (ops) | 365 d | permanent | partition check (039) | Proposed here. |
 | `chaos-journal` | `chaos_journal` (ops) | 365 d | permanent | partition check (039) | Proposed here. |
 | `zhen-agent-runs` | `zhen_agent_runs` (app) | kept | n/a | partition check (size and rows only) | 032: runs are never deleted. |
+| `expectation-findings` | `expectation_findings` (ops) | 455 d | permanent | partition check (077's trigger): rows are never deleted | ADR-116 R9: the audit class (ADR-092). Added 2026-12-25 (S-MONITOR-MONITORS Phase 7); not among the ages ratified before it. |
 
 **Partition check** is ERDA 5.4's trigger, measured each run: a table is
 due for monthly time partitions when it passes 1 M rows or 1 GB, or 90 days

@@ -155,6 +155,12 @@ var targets = map[string]target{
 		db: dbZhen, actions: []string{actionPartitionCheck},
 		oldest: `SELECT min(claimed_at) FROM zhen_agent_runs`,
 	},
+	// 077: expected signals that stayed missing (ADR-116 R9). An audit
+	// record: the grant is on seen_at alone, and no action deletes.
+	"expectation_findings": {
+		db: dbOps, actions: []string{actionPartitionCheck},
+		oldest: `SELECT min(seen_at) FROM expectation_findings`,
+	},
 }
 
 // sizeQuery reads a table's estimated live rows and total size; neither

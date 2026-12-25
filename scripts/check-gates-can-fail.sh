@@ -874,6 +874,18 @@ provoke_well_bff_front_roles() {
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_well_expectation_findings() {
+    # Contract (ADR-116 R9, migration 077): nobody changes or removes a
+    # record of a signal that stayed missing. Drop the UPDATE/DELETE trigger,
+    # so the owner can.
+    local f="db/migrations/077_ops_expectation_findings.sql"
+    backup "${f}"
+    sed -i '/^CREATE OR REPLACE TRIGGER trg_expectation_findings_append_only$/,/EXECUTE FUNCTION well_append_only();$/d' "${REPO_ROOT}/${f}"
+    ! grep -q 'TRIGGER trg_expectation_findings_append_only' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+    grep -q 'TRIGGER trg_expectation_findings_no_truncate' "${REPO_ROOT}/${f}" || { echo "the provocation took the TRUNCATE trigger too in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_well_identity() {
     # Contract (S-FEDERATE Step 77): a public or OAuth-only user holds
     # observer or guest at most. Drop the role-row trigger from 069, so
@@ -1747,6 +1759,7 @@ well/test-api-keys|provoke_well_api_keys|slow|the 366-day expiry cap on api_keys
 well/test-identity|provoke_well_identity|slow|the role-row trigger dropped from 069, so a public user can be made admin (needs docker)
 well/test-bff-sessions|provoke_well_bff_sessions|slow|the check option dropped from bff_sessions_own in 056, so one front can write a session in another's name (needs docker)
 well/test-bff-front-roles|provoke_well_bff_front_roles|slow|the sessions table granted to bff_tyrin in 076, so one front can read every front's sessions (needs docker)
+well/test-expectation-findings|provoke_well_expectation_findings|slow|the UPDATE/DELETE trigger removed from 077, so the owner can rewrite the record of a missing signal (needs docker)
 check-ebpf-loads|provoke_ebpf_loads|slow|canary-ebpf with its bounds-check black_box removed, a real verifier rejection (needs sudo)
 test-go-root|provoke_go_root|slow|pkg/ebpf OpenPinnedMap no longer refuses a per-CPU map, which only a root test reaches (needs sudo)
 test-honeypot-personas|provoke_honeypot_personas|slow|the decoy machines' egress table rendered with policy accept, so a persona can start a flow out (needs sudo)

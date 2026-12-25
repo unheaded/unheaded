@@ -693,6 +693,11 @@ jobs:
       - name: Zhen agent runs (032, 052), one active run per card
         run: ./scripts/well/test-zhen-agent-runs.sh
 
+      # ADR-116 R9: the record of expected signals that stayed missing is
+      # append-only, written by ops_writer alone, and holds no free text.
+      - name: Expected signals that stayed missing (077)
+        run: ./scripts/well/test-expectation-findings.sh
+
       - name: Zhen captures and labels (033, 052)
         run: ./scripts/well/test-zhen-captures.sh
 

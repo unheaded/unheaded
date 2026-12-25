@@ -134,6 +134,10 @@ unheaded_config  075_config_tyrin_verdict_audit.sql superuser
 # Zhen web UI's front, with 056's grant on the view and nothing else. One file
 # makes the roles and grants them, hence the superuser.
 unheaded_app     076_app_bff_front_roles.sql superuser
+# ADR-116 R9: the record of expected signals that stayed missing, appended by
+# the compliance collector as ops_writer from what a host's warden wrote;
+# append-only, the audit class's 455 days (compliance/retention/classes.yaml).
+unheaded_ops     077_ops_expectation_findings.sql
 
 # The pre-split single-database schema, superseded by 003/004/005: applying
 # it would put a fourth copy of kanban_tasks, timeline_milestones and
