@@ -46,6 +46,7 @@ sudo docker exec -it unheaded-postgres psql -U unheaded -d unheaded_app
 | `app_zhen` | unheaded_app | CRUD on zhen_* tables; SELECT on others | Zhen AI champion |
 | `ops_writer` | unheaded_ops | CRUD on all ops tables | dashboard-backend, health checkers |
 | `ops_reader` | unheaded_ops | SELECT only | dashboard read-only views |
+| `expectation_recorder` | unheaded_ops | INSERT on eight columns of expectation_findings, SELECT on expectation_findings_open; 2 connections (077) | compliance-evidence, the record of expected signals that stayed missing |
 | `config_admin` | unheaded_config | CRUD on all config tables | unheaded-daemon, admin tools |
 | `config_reader` | unheaded_config | SELECT only | all services (read config) |
 | `huginn_reader` | all three | `pg_monitor`, 3 connections | Huginn's Postgres metrics |
@@ -167,7 +168,7 @@ renew with `--renew`).
 | db-backup.sh / restore drill | well_backup | 3 (role limit 3) |
 | well-migrate | superuser | 2 |
 | well-retention (weekly; one per database) | retention_runner | 2 (role limit 4) |
-| compliance-evidence, zhen python, psql | various | ~4 |
+| compliance-evidence (`expectation_recorder`, role limit 2, among its logins), zhen python, psql | various | ~4 |
 | tyrin (`WELL_MAX_OPEN_CONNS=2`, migrations 065, 066, 075); `tyrin check` run on the host reads with one more for a moment | tyrin_svc | 2 (role limit 3) |
 | **Total** | | **42 of 47** |
 

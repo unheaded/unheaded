@@ -26,6 +26,9 @@
 #   sudo install -D -m 0644 deploy/systemd/unheaded-warden.service.d/west.conf \
 #       /etc/systemd/system/unheaded-warden.service.d/west.conf
 #   sudo systemctl daemon-reload && sudo systemctl enable --now unheaded-warden
+# So that the compliance collector's account may read status.json (0640 in a
+# 0750 directory), and nothing else (wiki/Expectations.md, "The record"):
+#   sudo usermod -aG unheaded-warden <that account>
 # One cycle that writes nothing, before the unit exists (the settings are in
 # the drop-in; give them as flags here):
 #   sudo systemd-run --wait --collect --pipe -p User=unheaded-warden <this unit's

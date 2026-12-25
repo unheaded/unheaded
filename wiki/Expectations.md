@@ -68,7 +68,8 @@ By kind:
 | `generator` | artifact | The script that writes it |
 | `inputs` | artifact | What it is made from |
 | `mirrors` | artifact | The document it is a copy of |
-| `compare` | artifact | The command that makes the document anew without writing it and fails when the tree's copy differs: a script under `scripts/` and up to four `--flags`, nothing else (the gate runs the words as they stand, never through a shell). A row with one is judged by it alone; a row without one can only be dated |
+| `compare` | artifact | The command that judges the document by what it and its inputs hold, and writes nothing: a script under `scripts/` and up to four `--flags`, nothing else (the gate runs the words as they stand, never through a shell). A row with one is judged by it alone. The registry is trusted as far as the repository's scripts are: read a changed `compare` line as code |
+| `age_only` | artifact | Why a document with `inputs` has no `compare`: nothing can make it anew. It is then judged by its age alone. An expected row with `inputs` has one of the two, or the registry is refused |
 
 An unknown field, a field on the wrong kind, a duplicate signal and a second YAML document are refused. So is a string that is not one line of valid text: a control character, or one of the line breaks YAML knows beside the newline (U+0085, U+2028, U+2029). Every string of a row goes into a generated rule file, and a file that does not parse silences every rule in it. Every fault is named in one run.
 
@@ -131,7 +132,7 @@ The daily line says the known gaps in one sentence with their count, not by name
 | `--root` | `.` | the repository; empty for an installed copy, where runbook links are not checked |
 | `--registry`, `WARDEN_REGISTRY` | `config/monitoring/expectations.yaml` under `--root` | the file |
 | `--log-sources`, `WARDEN_LOG_SOURCES` | the registry's `include.log_sources` | the log sources, where the include's path is not there |
-| `--artifacts` | off | print the `artifact` rows a line each for `scripts/check-artifact-freshness.sh` and count nothing; exit 1, with no line printed, when the list does not hold both ways ([artifact](#artifact)) |
+| `--artifacts` | off | print the `artifact` rows a line each for `scripts/check-artifact-freshness.sh` and count nothing; exit 1, with no line printed, when the list does not hold both ways, 3 when the registry cannot be read ([artifact](#artifact)) |
 
 ## Waive or plan a row
 
@@ -248,16 +249,22 @@ Backups: [[Well Backups|Well-Backups]].
 
 ### artifact
 
-`match` is a document in the repository. Missing: it is not there, it is not what its generator would write now, or its `inputs` changed and it did not follow inside `max_silence`; a copy no longer says what the document it `mirrors` says. Judged in CI by `scripts/check-artifact-freshness.sh`, for every expected row. The rows stand under west by convention.
+`match` is a document in the repository. Missing: it is not there, or it no longer says what the things it is made from say. Judged in CI by `scripts/check-artifact-freshness.sh`, for every expected row. The rows stand under west by convention.
 
 | The row has | Judged how | Fails when |
 |---|---|---|
-| `compare` | the command is run, with `CI` unset and no input; `.py` by `python3` | it exits other than 0, or does not end inside `ARTIFACT_COMPARE_TIMEOUT` (900 s). The date of the document is not asked: a commit that only touches it changes nothing |
-| no `compare`, with `inputs` or `mirrors` | by git, with T the document's last commit | *behind*: the newest commit to an input (or to the original) is newer than T by more than `max_silence`. *Did not follow*: the first such commit after T is older than HEAD by more than `max_silence` |
-| `mirrors`, both Markdown | besides the above, the table rows of the two by their first cell (the text of a link) | a row is in one and not in the other, or the original has no table row |
+| `compare` | the command is run, with `CI` unset and no input; `.py` by `python3`. It makes the document anew and compares, holds a digest of the inputs against the one written when the document was made (the SBOM: `sbom/INPUTS.sha256`), or loads the document against what it is triage for (the findings register against the catalog) | it exits other than 0, or does not end inside `ARTIFACT_COMPARE_TIMEOUT` (900 s) |
+| `mirrors`, both Markdown | the table rows of the two by their first cell (a link counts as its text), and by the first word of the `Status` column where the table has one. The rest of a row may be worded differently | a row is in one and not in the other, a decision has another status, or the original has no table row. A mirror that is not Markdown needs a `compare` |
+| `age_only`, with its reason | by git: the document's last commit and the first later change to one of its `inputs`, both on the line HEAD is on (`--first-parent`) | an input changed and the document is older than HEAD by more than `max_silence` |
 | any | the document is in the tree and in git | it is not |
 
-A dated row is the weak kind: a commit that touches the document makes it young again, whatever it says. Every run names the rows it could only date (today the SBOM, the timeline, the findings register and the wiki's ADR index, which is also held by its rows), and the planned and waived ones, which it does not judge. Times are commit times and "now" is HEAD's, so the verdict is the tree's and not the day's. The gate also holds the list both ways before it judges anything (`go run ./cmd/warden check --artifacts`, which prints the rows it reads): a `gen-*` or `generate-*` script with no row, and a row whose `generator` or `compare` is gone, fail with no row judged. A shallow clone is refused: every path's last commit is the same one there.
+No date is asked but for an `age_only` row. So a commit that only touches a document satisfies nothing, a day on which nothing changed turns nothing red, and an input that comes in by a branch merged late is seen on the merge. `max_silence` of the other rows is only what `ARTIFACT_MAX_AGE_DAYS` can tighten. An `age_only` row is the weak kind: a commit that touches the document makes it young again. Every run names those (today the timeline, whose own gate is `scripts/check-timeline-freshness.sh`), and the planned and waived ones, which it does not judge.
+
+What this asks of a change: a dependency that is added, removed or moved to another version needs `scripts/generate-sbom.sh` run in the same change (a second or two; a comment, the toolchain line or a wheel's hash does not), and an ADR whose row or status changes in `docs/adr/ADR-INDEX.md` changes in `wiki/ADR-Index.md` too.
+
+The gate holds the list both ways before it judges anything (`go run ./cmd/warden check --artifacts`, which prints the rows it reads): a `gen-*` or `generate-*` script with no row, and a row whose `generator` or `compare` is gone, fail with no row judged. What could not run is exit 2, never a pass and never a finding: no git, a shallow clone (every path's last commit is the same one there), a registry that cannot be read.
+
+**What a registry line can make the gate run**: any file under `scripts/` with up to four `--flags`, from the root of the tree, in the caller's environment. Nothing ties a row's `compare` to its `match`.
 
 | Setting | Default | |
 |---|---|---|
@@ -267,7 +274,7 @@ A dated row is the weak kind: a commit that touches the document makes it young 
 
 A bare run checks; `--report` prints the same and exits 0. `scripts/test-check-artifact-freshness.sh` holds the gate to this on throwaway repositories. `scripts/check-timeline-freshness.sh` stays ADR-052's own gate for the timeline.
 
-1. The gate's line names the document and what it is behind, each with its commit; for a compared row, the last lines of the command's own output.
+1. The gate's line names the document and what differs; for a compared row, the last lines of the command's own output (for the SBOM, the manifests that changed).
 2. Run its `generator`, its `compare` without the checking flag, or the command in `note`.
 3. Read the diff before committing it. A hand-kept document (the timeline, the register) is read against its inputs and edited, not touched.
 
@@ -427,37 +434,46 @@ A live warden looks at fewer signals than the registry holds for its host, or re
 
 A signal that stays missing leaves a record, and can become a finding of the compliance register (ADR-116 R9). Both come from one reading: the compliance collector (`cmd/compliance-evidence`, every two hours on west, [[Security]]) runs the host probe `expectations-present` on each host a control names it for. The warden itself writes no record and has no login to anything: it says what is missing now, in its status file.
 
-**What the probe reads.** `/var/lib/unheaded/warden/status.json`, with the host's own clock, through the collector's `sudo -n` (the file is the warden's, 0640). Of each row only the signal, the kind, the state and the first-seen time leave the host: the command cuts every reason away there, because a reason may hold what a unit or a service said. The windows and the sentences come from the registry in the collector's repository.
+**What the probe reads.** The warden's status file, `/var/lib/unheaded/warden/status.json`, with the host's own clock, and with no privilege: the file is 0640, the directory 0750, both of the group `unheaded-warden`, and the collector's account is a member of that group (below). The command opens only a regular file that the warden's account owns; a link, a named pipe, a directory or another account's file is named by its kind and left alone. It opens without waiting, reads at most 2 MiB and is cut after ten seconds. Of each row only the signal, the kind, the state, the first-seen time and, for a row that is off, its module leave the host: the command cuts every reason away there, because a reason may hold what a unit or a service said. The windows and the sentences come from the registry in the collector's repository.
+
+**Who may read it.** On each host with a warden: `sudo usermod -aG unheaded-warden <the collector's account>`, the operator's on west, the account its ssh logs in as on east. What else that lets the account read: the names in that directory, nothing more. `state.json` is 0600, and nothing else the install steps make is the group's. On east the next ssh login has the group. On west the collector is a user unit, and a user manager that was already running keeps the groups it started with: `systemd-run --user --wait --pipe id` says which it has; without `unheaded-warden` in the answer, `sudo systemctl restart user@<uid>.service` (it stops the account's user units) or the next boot. Until then the source has no record, and stderr says why.
 
 | Verdict | When |
 |---|---|
-| pass | the file is fresh, the warden looked at every row the registry gives it, and nothing it found missing has been missing for longer than its own row's `max_silence`, counted to the end of the cycle the file tells of |
-| fail | a signal has outlived its window: each is named with its first-seen time, the oldest first, ten at most and the rest counted. Or a row the registry gives the host's warden is not among those it looked at (the host's copy of the registry is behind) |
-| no record | the file is missing, cannot be read, is another host's, or is older than `EXPECTATIONS_STATUS_MAX_AGE`; a row has a field the probe does not know; the registry does not load and nothing is missing; or the warden's first-seen times began anew at its last start (no state file, or one it refused) while something is missing inside its window. Nothing is known then, which is never a pass: the collector says why on stderr, the source stays not assessed, and a pass on record grows stale after the control's `freshness_days` |
+| pass | the file is fresh, the warden looked at every row the registry gives it (rows it left out because their module's switch is off on the host are counted apart: a choice, not a finding), and nothing it found missing has been missing for longer than its own row's `max_silence`, counted to the end of the cycle the file tells of |
+| fail | a signal has outlived its window: each is named with its first-seen time, the oldest first, ten at most and the rest counted. Or a row the registry gives the host's warden is not among those it looked at, with no module named that explains it (the host's copy of the registry is behind) |
+| no record | the file is missing, cannot be read, is no regular file of the warden's account, is another host's, tells of a cycle more than ten seconds ahead of the host's clock, or is older than `EXPECTATIONS_STATUS_MAX_AGE`; a row has a field the probe does not know; the registry does not load and nothing is missing; or the warden's first-seen times began anew at its last start (no state file, or one it refused) while something is missing inside its window. Nothing is known then, which is never a pass: the collector says why on stderr, the source stays not assessed, and a pass on record grows stale after the control's `freshness_days` |
 
-A fail is an open finding of the register by the road every probe takes: `go run ./cmd/compliance-evidence findings` names it, untriaged until `compliance/findings/register.yaml` has an entry for `host-probe:<host>:expectations-present`. That needs a control that names the probe; `UH-MON-01` is written and enters the catalog after the soak week (Q14).
+A fail is an open finding of the register by the road every probe takes: `go run ./cmd/compliance-evidence findings` names it, untriaged until `compliance/findings/register.yaml` has an entry for `host-probe:<host>:expectations-present`. That needs a control that names the probe (`UH-MON-01`, once it is in `compliance/catalog/controls.yaml`); while none does, the collector does not run the probe and nothing below is written.
 
-**What is kept.** When the collector's environment names the ops writer (`WELL_OPS_USER=ops_writer`, `WELL_OPS_PASSWORD`, as for the apply journal), each reading is also appended to `unheaded_ops.expectation_findings` (migration 077):
+**What is kept.** When the collector's environment holds `EXPECTATION_RECORDER_PASSWORD`, each reading is also appended to `unheaded_ops.expectation_findings` (migration 077), as a login of its own, `expectation_recorder`. The ops writer's login, which six programs share, does not open the record:
 
 | Event | Written when | Holds |
 |---|---|---|
 | `lasting` | a signal has outlived its window and has no open finding | host, signal, kind, when the warden first saw it missing, the window, the registry's `absence` sentence, the cycle the collector saw it in |
-| `cleared` | a later reading finds it present, or waiting for a manual start | the same, with that reading's cycle |
-| `withdrawn` | a later reading finds its row planned, waived, off, judged elsewhere or gone: it stopped being owed, it did not come back | the same |
+| `cleared` | a later reading finds it present | the same, with that reading's cycle |
+| `withdrawn` | a later reading finds its row planned, waived, off, waiting for a manual start, judged elsewhere or gone: it stopped being owed, it did not come back | the same |
 
-Nothing else is in a row: no reason, no log line, no address beyond what a signal id names. A signal the warden has missing and the collector's registry does not hold (the host's copy is ahead, or the row was deleted) is recorded with a window of 0 and a sentence that says so. The table is append-only for everybody, the owner included; `ops_writer` may insert and read, `ops_reader` read. Its retention class is `expectation-findings` (`compliance/retention/classes.yaml`): the audit class's 455 days, measured by `well-retention` and never deleted by it. `SELECT * FROM expectation_findings_open` is what is still open. Without the writer in the environment the evidence file is all there is, and the collector says so for each host with a lasting finding.
+Nothing else is in a row: no reason, no log line, no address. A signal the warden has missing and the collector's registry does not hold (the host's copy is ahead, or the row was deleted) is recorded with a window of 0 and a sentence that says so, ten a reading at most; the rest are counted in the evidence and on stderr. `host` is the host of the warden that watched, so a row may say `west` for a signal of the Pi-hole's.
+
+The table holds itself: `id` and `recorded_at` are the server's, a reading's own time lies within a day before and ten minutes after the server's clock, a closing row needs the `lasting` row it closes and closes it once, a signal has one open finding. `expectation_recorder` may insert the eight columns a reading gives and read the view of open findings, nothing else; `ops_reader` reads. Its retention class is `expectation-findings` (`compliance/retention/classes.yaml`): the audit class's 455 days, measured by `well-retention` and never deleted by it. `SELECT * FROM expectation_findings_open` is what is still open. Without the password the evidence file is all there is, and the collector says so for each host with a lasting finding.
+
+**Append-only is by trigger.** No login of a program can change or remove a row. The table's owner (`well_ops_owner`, which migrations run as) and a superuser can switch the trigger off, rewrite a row and switch it on again, and no ledger row shows it.
 
 | Setting | Default | |
 |---|---|---|
 | `EXPECTATIONS_STATUS_MAX_AGE` | 3m | how old a status file may be: three of the warden's intervals. A host whose warden runs at another `WARDEN_INTERVAL` sets it to three of those. From 1m to 1h; anything else is said and the default stands |
-| `WELL_OPS_USER`, `WELL_OPS_PASSWORD` | none | the Well's writer; unset, nothing is recorded there |
+| `EXPECTATIONS_STATUS_FILE` | `/var/lib/unheaded/warden/status.json` | where the hosts' wardens keep it (`--status-file`); one value for every host. A path that is not plain and absolute is refused, and then no host can pass |
+| `EXPECTATIONS_WARDEN_ACCOUNT` | `unheaded-warden` | the account that must own it |
+| `EXPECTATION_RECORDER_PASSWORD` | none | the record's login on the Well; unset, nothing is recorded there. `WELL_HOST`, `WELL_PORT`, `WELL_SSLMODE`, `WELL_SSLROOTCERT` and `WELL_OPS_DB` as for the collector's other connections, `EXPECTATION_RECORDER_USER` for another name. On west: `~/.config/unheaded/compliance-evidence.env`, 0600, which the user unit reads |
 
 Limits, as built:
 
-- **The record is as fine as the collector's rounds.** A finding that outlives its window and clears between two rounds is in the warden's journal (a line when it opened, one when it cleared) and not in the Well. A `cleared` row carries the cycle of the first reading that found the signal back, up to one round after the fact.
+- **The record is as fine as the collector's rounds (two hours).** No row is not "nothing was missing". A finding that outlives its window and clears between two rounds is in the warden's journal (a line when it opened, one when it cleared) and not in the Well. A `cleared` row carries the cycle of the first reading that found the signal back, up to one round after the fact.
 - **One open finding a signal.** A warden that lost its state file begins its first-seen times anew; while the finding it had is open, the later time adds nothing, and the record keeps the earlier one.
+- **It is no better than its witness.** The warden's account writes the status file; a file that says `present` closes a finding. And one login writes for every host.
+- **A warden that lost its first-seen times closes nothing.** Its reading may open findings; what it calls present, it may not have looked at for long enough.
 - **Unreadable is neither.** An open finding whose signal cannot be read now stays open: it is not called cleared.
-- The path of the status file is the unit's own (`StateDirectory=`); a host that moves `--status-file` has no file where the probe looks, and no record.
 
 ## The beat
 
