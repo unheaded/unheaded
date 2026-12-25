@@ -4,11 +4,15 @@
 package auth
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // auditDirWithNeighbour is a log directory and, beside it, a file the trail
@@ -53,15 +57,45 @@ func descriptorsOn(t *testing.T, dir string) int {
 	return n
 }
 
-// A live file that is a link out of its directory is refused, relative or
-// absolute, to a file that is there or to one that is not: the trail is not
-// started anywhere but in the directory it was given.
-func TestRotatingFile_LiveFileLinkOutOfTheDirectoryIsRefused(t *testing.T) {
-	for _, target := range []string{"../neighbour", "abs", "../not-there"} {
+// descriptorsUnder counts this process's open descriptors on dir and on
+// anything in it, files that were removed while open included.
+func descriptorsUnder(t *testing.T, dir string) int {
+	t.Helper()
+	fds, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		t.Skipf("no /proc/self/fd to count descriptors in: %v", err)
+	}
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
+	n := 0
+	for _, fd := range fds {
+		target, err := os.Readlink(filepath.Join("/proc/self/fd", fd.Name()))
+		if err == nil && (target == dir || strings.HasPrefix(target, dir+string(filepath.Separator))) {
+			n++
+		}
+	}
+	return n
+}
+
+// A live name that is a symbolic link is refused wherever the link leads: out
+// of the directory, to a file in it (relative or absolute), to nothing. The
+// refusal is one line that names the configured path, says it is a link and
+// where it leads, and says what to set instead. Nothing is made or written
+// through the link.
+func TestRotatingFile_LiveFileLinkIsRefusedAndSaysWhy(t *testing.T) {
+	for _, target := range []string{"../neighbour", "abs-out", "../not-there", "real.log", "abs-in", "not-there.log"} {
 		t.Run(target, func(t *testing.T) {
 			dir, outside := auditDirWithNeighbour(t)
-			if target == "abs" {
+			real := filepath.Join(dir, "real.log")
+			if err := os.WriteFile(real, []byte("held\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			switch target {
+			case "abs-out":
 				target = outside
+			case "abs-in":
+				target = real
 			}
 			path := filepath.Join(dir, "audit.log")
 			if err := os.Symlink(target, path); err != nil {
@@ -70,50 +104,169 @@ func TestRotatingFile_LiveFileLinkOutOfTheDirectoryIsRefused(t *testing.T) {
 			f, err := openRotatingFile(path, 100, 3)
 			if err == nil {
 				_ = f.Close()
-				t.Fatal("a link out of the log directory was followed")
+				t.Fatal("a symbolic link was taken for the audit log")
+			}
+			for _, want := range []string{path, "symbolic link", target, "name the file itself", "/dev/stderr"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("the refusal does not hold %q: %v", want, err)
+				}
+			}
+			if strings.Contains(err.Error(), "\n") {
+				t.Errorf("the refusal is more than one line: %q", err)
 			}
 			wantUntouched(t, outside)
-			if n := descriptorsOn(t, dir); n != 0 {
-				t.Fatalf("the refusal left %d descriptors on the log directory", n)
+			if b, _ := os.ReadFile(real); string(b) != "held\n" {
+				t.Fatalf("the link's target in the directory was written: %q", b)
 			}
-			if _, err := os.Stat(filepath.Join(filepath.Dir(dir), "not-there")); !os.IsNotExist(err) {
-				t.Fatalf("a file was made outside the log directory: %v", err)
+			if n := descriptorsUnder(t, dir); n != 0 {
+				t.Fatalf("the refusal left %d descriptors in the log directory", n)
 			}
-			if _, err := NewServiceAudit(ServiceAuthConfig{AuditLog: path, ServiceName: "svc"}); err == nil {
-				t.Fatal("a service would start on a trail that leads out of its directory")
+			for _, made := range []string{filepath.Join(filepath.Dir(dir), "not-there"), filepath.Join(dir, "not-there.log")} {
+				if _, err := os.Lstat(made); !os.IsNotExist(err) {
+					t.Fatalf("a file was made through the link: %s (%v)", made, err)
+				}
+			}
+			if _, err := NewServiceAudit(ServiceAuthConfig{AuditLog: path, ServiceName: "svc"}); err == nil || !strings.Contains(err.Error(), "AUTH_AUDIT_LOG") {
+				t.Fatalf("a service would start on a trail that is a link, or not learn which setting: %v", err)
 			}
 		})
 	}
 }
 
-// A spare name planted as a link out of the directory stops the rotation and
-// nothing more: no event is written through it, none is lost, and the trail
-// says it could not rotate.
-func TestRotatingFile_SpareLinkOutOfTheDirectoryIsRefused(t *testing.T) {
+// An error that is neither a link nor a wrong kind of file still names the
+// configured path: the line in the journal says which setting to look at.
+func TestRotatingFile_OpenErrorNamesTheConfiguredPath(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "no-such-directory", "audit.log")
+	f, err := openRotatingFile(path, 100, 3)
+	if err == nil {
+		_ = f.Close()
+		t.Fatal("opened in a directory that is not there")
+	}
+	if !strings.Contains(err.Error(), "audit log "+path) || !os.IsNotExist(errors.Unwrap(err)) && !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("refusal = %v, want the configured path and the cause", err)
+	}
+	if os.Geteuid() == 0 {
+		return
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	path = filepath.Join(dir, "audit.log")
+	if f, err = openRotatingFile(path, 100, 3); err == nil {
+		_ = f.Close()
+		t.Fatal("opened in a directory that cannot be written")
+	}
+	if !strings.Contains(err.Error(), "audit log "+path) || !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("refusal = %v, want the configured path and the cause", err)
+	}
+	if n := descriptorsUnder(t, dir); n != 0 {
+		t.Fatalf("the refusal left %d descriptors in the log directory", n)
+	}
+}
+
+// A path with no directory part is a file in the working directory, as
+// before the directory was held: it opens, rotates there, and is the same
+// trail as its absolute spelling.
+func TestRotatingFile_BareNameIsInTheWorkingDirectory(t *testing.T) {
+	withAuditStderr(t)
+	dir := t.TempDir()
+	t.Chdir(dir)
+	f, err := openRotatingFile("audit.log", 20, 3)
+	if err != nil {
+		t.Fatalf("a bare name is refused: %v", err)
+	}
+	defer f.Close()
+	writeLines(t, f, 0, 6)
+	for _, name := range []string{"audit.log", "audit.log.1"} {
+		if info, err := os.Lstat(filepath.Join(dir, name)); err != nil || !info.Mode().IsRegular() {
+			t.Fatalf("%s is not in the working directory: %v", name, err)
+		}
+	}
+	if got := heldLines(t, filepath.Join(dir, "audit.log"), 3); !strings.HasSuffix(got, "line-0005\n") {
+		t.Fatalf("the trail in the working directory = %q", got)
+	}
+	audit, err := NewServiceAudit(ServiceAuthConfig{AuditLog: "service-audit.log", ServiceName: "svc"})
+	if err != nil {
+		t.Fatalf("a service with a bare AUTH_AUDIT_LOG does not start: %v", err)
+	}
+	audit(AuditEvent{EventType: AuditUnauthorized, Result: "denied", Subject: "bare-name"})
+	if b, err := os.ReadFile(filepath.Join(dir, "service-audit.log")); err != nil || !strings.Contains(string(b), "bare-name") {
+		t.Fatalf("the service's trail is not in the working directory: %q, %v", b, err)
+	}
+}
+
+// A spare name planted as a link is removed as a link and the rotation goes
+// on with a file of its own: nothing is written through the link, whether it
+// leads out of the directory or to the oldest generation inside it, and every
+// event is held.
+func TestRotatingFile_SpareLinkIsReplacedNotFollowed(t *testing.T) {
+	for _, target := range []string{"../neighbour", "audit.log.3", "nowhere"} {
+		t.Run(target, func(t *testing.T) {
+			buf := withAuditStderr(t)
+			dir, outside := auditDirWithNeighbour(t)
+			path := filepath.Join(dir, "audit.log")
+			fillGenerations(t, path, 2)
+			f, err := openRotatingFile(path, 40, 3)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			if err := os.Symlink(target, path+".next"); err != nil {
+				t.Fatal(err)
+			}
+			writeLines(t, f, 0, 7) // 4 fit, the 5th rotates
+			wantUntouched(t, outside)
+			held := heldLines(t, path, 3)
+			for i := 0; i < 7; i++ {
+				if want := fmt.Sprintf("line-%04d\n", i); strings.Count(held, want) != 1 {
+					t.Fatalf("%q is held %d times: %q", want, strings.Count(held, want), held)
+				}
+			}
+			if !strings.Contains(held, "gen-1\n") || !strings.Contains(held, "gen-2\n") {
+				t.Fatalf("a generation that had room went with the link: %q", held)
+			}
+			for _, name := range []string{"audit.log", "audit.log.1", "audit.log.2", "audit.log.3"} {
+				if info, err := os.Lstat(filepath.Join(dir, name)); err != nil || !info.Mode().IsRegular() {
+					t.Fatalf("%s is not a regular file after the rotation: %v", name, err)
+				}
+			}
+			for _, name := range []string{"audit.log.next", "nowhere"} {
+				if _, err := os.Lstat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+					t.Fatalf("%s is left in the directory: %v", name, err)
+				}
+			}
+			if buf.Len() != 0 {
+				t.Fatalf("a rotation that worked reported a failure: %q", buf.String())
+			}
+		})
+	}
+}
+
+// What cannot be removed from under the spare's name (a directory that holds
+// something) fails the rotation like any other step: events stay in the live
+// file and the trail says so.
+func TestRotatingFile_SpareThatCannotBeClearedFailsTheRotation(t *testing.T) {
 	buf := withAuditStderr(t)
-	dir, outside := auditDirWithNeighbour(t)
+	dir := t.TempDir()
 	path := filepath.Join(dir, "audit.log")
 	f, err := openRotatingFile(path, 20, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	if err := os.Symlink("../neighbour", path+".next"); err != nil {
+	if err := os.Mkdir(path+".next", 0o700); err != nil {
 		t.Fatal(err)
 	}
-	writeLines(t, f, 0, 10)
-	wantUntouched(t, outside)
-	got, err := os.ReadFile(path)
-	if err != nil {
+	if err := os.WriteFile(filepath.Join(path+".next", "x"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Count(string(got), "\n") != 10 {
+	writeLines(t, f, 0, 6)
+	if got, _ := os.ReadFile(path); strings.Count(string(got), "\n") != 6 {
 		t.Fatalf("events lost: %q", got)
 	}
-	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
-		t.Fatalf("the live name is no longer a regular file: %v, %v", info, err)
-	}
-	if !strings.Contains(buf.String(), "rotate") {
+	if !strings.Contains(buf.String(), "cannot rotate") {
 		t.Fatalf("no word on stderr: %q", buf.String())
 	}
 }
@@ -252,14 +405,17 @@ func TestRotatingFile_CloseLetsTheDirectoryGo(t *testing.T) {
 	if n := descriptorsOn(t, dir); n != 1 {
 		t.Fatalf("%d descriptors on the log directory while the log is open, want the one root", n)
 	}
+	if n := descriptorsUnder(t, dir); n != 2 {
+		t.Fatalf("%d descriptors in the log directory after rotations, want the root and the live file", n)
+	}
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.dir.Stat("."); err == nil {
 		t.Fatal("the log directory is still held after Close")
 	}
-	if n := descriptorsOn(t, dir); n != 0 {
-		t.Fatalf("%d descriptors on the log directory after Close", n)
+	if n := descriptorsUnder(t, dir); n != 0 {
+		t.Fatalf("%d descriptors in the log directory after Close", n)
 	}
 }
 
@@ -282,5 +438,373 @@ func TestRotatingFile_PathNamingNoFileIsRefused(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Fatalf("a file was made for a path that names none: %v", entries)
+	}
+}
+
+// nonEmptyDir puts a directory that holds a file at path: a name no rename
+// can take and no Remove can clear.
+func nonEmptyDir(t *testing.T, path string) {
+	t.Helper()
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(path, "x"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Whatever step of a rotation fails, and however often, the log holds two
+// descriptors in its directory: the root and the file events land in. No
+// spare and no file that was live stays open behind a failed step.
+func TestRotatingFile_FailedStepsLeaveNoDescriptor(t *testing.T) {
+	steps := map[string]func(t *testing.T, path string, f *rotatingFile){
+		"the spare cannot be made": func(t *testing.T, path string, f *rotatingFile) {
+			nonEmptyDir(t, path+".next")
+		},
+		"the shift fails": func(t *testing.T, path string, f *rotatingFile) {
+			fillGenerations(t, path, 2)
+			nonEmptyDir(t, path+".3")
+		},
+		"live to .1 fails": func(t *testing.T, path string, f *rotatingFile) {
+			f.keep = 1 // no shift: the directory at .1 meets the live file's rename
+			nonEmptyDir(t, path+".1")
+		},
+		"spare to live fails": func(t *testing.T, path string, f *rotatingFile) {
+			open := f.open
+			f.open = func(name string) (*os.File, error) {
+				file, err := open(name)
+				if err == nil {
+					_ = os.Remove(path + ".next")
+				}
+				return file, err
+			}
+		},
+	}
+	for name, breakIt := range steps {
+		t.Run(name, func(t *testing.T) {
+			buf := withAuditStderr(t)
+			dir := t.TempDir()
+			path := filepath.Join(dir, "audit.log")
+			f, err := openRotatingFile(path, 20, 3)
+			if err != nil {
+				t.Fatal(err)
+			}
+			breakIt(t, path, f)
+			writeLines(t, f, 0, 40)
+			if !strings.Contains(buf.String(), "cannot rotate") {
+				t.Fatalf("the step did not fail: %q", buf.String())
+			}
+			if n := descriptorsUnder(t, dir); n != 2 {
+				t.Fatalf("%d descriptors in the log directory after failed rotations, want the root and one file", n)
+			}
+			if err := f.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if n := descriptorsUnder(t, dir); n != 0 {
+				t.Fatalf("%d descriptors in the log directory after Close", n)
+			}
+		})
+	}
+}
+
+// One path is one file in a process, however many open it and however they
+// spell it: the same rotating file comes back, it stays open until its last
+// user closes it, and then it is gone from the process.
+func TestRotatingFile_OnePathIsOneFileInAProcess(t *testing.T) {
+	withAuditStderr(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "audit.log")
+	a, err := openRotatingFile(path, 20, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := openRotatingFile(dir+"/./audit.log", 20, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	c, err := openRotatingFile("audit.log", 20, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a != b || a != c {
+		t.Fatal("one path gave more than one rotating file in one process")
+	}
+	if n := descriptorsUnder(t, dir); n != 2 {
+		t.Fatalf("%d descriptors in the log directory for three users of one path, want the root and the file", n)
+	}
+	if err := a.Close(); err != nil {
+		t.Fatal(err)
+	}
+	writeLines(t, b, 0, 5) // rotates, too
+	if err := b.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fmt.Fprintf(c, "last-user\n"); err != nil {
+		t.Fatalf("the file was closed under its last user: %v", err)
+	}
+	if got := heldLines(t, path, 3); !strings.Contains(got, "line-0000\n") || !strings.HasSuffix(got, "last-user\n") {
+		t.Fatalf("the trail = %q", got)
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if n := descriptorsUnder(t, dir); n != 0 {
+		t.Fatalf("%d descriptors in the log directory after the last user closed", n)
+	}
+	if err := c.Close(); err == nil {
+		t.Fatal("a Close past the last one reports nothing")
+	}
+	d, err := openRotatingFile(path, 20, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if d == a {
+		t.Fatal("a closed rotating file was handed out again")
+	}
+	if _, err := fmt.Fprintf(d, "after-reopen\n"); err != nil {
+		t.Fatal(err)
+	}
+	if got := heldLines(t, path, 3); !strings.HasSuffix(got, "after-reopen\n") {
+		t.Fatalf("the trail after a reopen = %q", got)
+	}
+}
+
+// A logger closed twice gives up its file once: the second Close does not
+// close the file under another logger of the same path.
+func TestAuditLogger_SecondCloseTakesNothingFromAnotherLogger(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "audit.log")
+	one, err := NewFileAuditLogger(path, "one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	two, err := NewFileAuditLogger(path, "two")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer two.Close()
+	if one.w != two.w {
+		t.Fatal("two loggers of one path do not share its file")
+	}
+	if err := errors.Join(one.Close(), one.Close()); err != nil {
+		t.Fatal(err)
+	}
+	before := auditWriteFailures.Value()
+	two.Log(AuditEvent{EventType: AuditUnauthorized, Result: "denied", Subject: "still-open"})
+	if got := auditWriteFailures.Value() - before; got != 0 {
+		t.Fatalf("%v audit lines failed after another logger's second Close", got)
+	}
+	if b, _ := os.ReadFile(path); !strings.Contains(string(b), "still-open") {
+		t.Fatalf("the event is not in the file: %q", b)
+	}
+}
+
+// heldSubjects is the subject of every event the trail holds, oldest first;
+// a line that is not one whole event fails the test.
+func heldSubjects(t *testing.T, path string, keep int) []string {
+	t.Helper()
+	var out []string
+	for _, line := range strings.Split(strings.TrimSuffix(heldLines(t, path, keep), "\n"), "\n") {
+		var e AuditEvent
+		if err := json.Unmarshal([]byte(line), &e); err != nil {
+			t.Fatalf("a line of the trail is not one event: %q (%v)", line, err)
+		}
+		out = append(out, e.Subject)
+	}
+	return out
+}
+
+// Two loggers on one path, as wotan opens them (one for gRPC, one for HTTP)
+// and protocol-api (three): one busy, one quiet, across many more rotations
+// than generations. What the trail holds is the newest run of everything
+// both wrote, in the order it was written, with nothing missing inside it;
+// nothing is written to a file that has left the trail.
+func TestRotatingFile_TwoLoggersOnOnePathLoseNothing(t *testing.T) {
+	withAuditStderr(t)
+	// The quiet logger writes less than one file's worth in all, so it never
+	// has cause to rotate by its own count.
+	const maxBytes, keep = 400, 3
+	dir := t.TempDir()
+	path := filepath.Join(dir, "audit.log")
+	open := func(service string) *AuditLogger {
+		f, err := openRotatingFile(path, maxBytes, keep)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return NewAuditLogger(f, service)
+	}
+	busy, quiet := open("busy"), open("quiet")
+	n, lastQuiet := 0, -1
+	log := func(l *AuditLogger) {
+		l.Log(AuditEvent{Timestamp: "t", EventType: AuditAuthenticated, Result: "allowed", Subject: fmt.Sprintf("%06d", n)})
+		if l == quiet {
+			lastQuiet = n
+		}
+		n++
+	}
+	log(quiet)
+	for i := 0; i < 400; i++ {
+		log(busy)
+		if i == 199 {
+			log(quiet) // generations after its first
+		}
+	}
+	log(quiet)
+	log(busy)
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != keep+1 {
+		t.Fatalf("%d files, want the live one and %d generations: more rotations than generations did not happen", len(entries), keep)
+	}
+	for _, e := range entries {
+		if info, err := e.Info(); err != nil || info.Size() > maxBytes {
+			t.Fatalf("%s is past the bound: %v, %v", e.Name(), info, err)
+		}
+	}
+	held := heldSubjects(t, path, keep)
+	if len(held) < keep {
+		t.Fatalf("the trail holds %d events", len(held))
+	}
+	for i, subject := range held {
+		if want := fmt.Sprintf("%06d", n-len(held)+i); subject != want {
+			t.Fatalf("event %d of the trail is %s, want %s: an event inside the kept generations is missing or out of order (%v)", i, subject, want, held)
+		}
+	}
+	if lastQuiet < n-len(held) {
+		t.Fatalf("the test is wrong: the quiet logger's last event (%d) is older than the trail", lastQuiet)
+	}
+	if got := descriptorsUnder(t, dir); got != 2 {
+		t.Fatalf("%d descriptors in the log directory for two loggers, want the root and the one live file: a logger writes somewhere else", got)
+	}
+	if err := errors.Join(busy.Close(), quiet.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if got := descriptorsUnder(t, dir); got != 0 {
+		t.Fatalf("%d descriptors left after both loggers closed", got)
+	}
+}
+
+// The same with both loggers writing at once: each logger's events in the
+// trail are the newest run of its own, whole, and the quiet one's last event,
+// written when the busy one has rotated far past the generations, is held.
+func TestRotatingFile_TwoLoggersAtOnce(t *testing.T) {
+	withAuditStderr(t)
+	const maxBytes, keep = 400, 4
+	dir := t.TempDir()
+	path := filepath.Join(dir, "audit.log")
+	open := func(service string) *AuditLogger {
+		f, err := openRotatingFile(path, maxBytes, keep)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return NewAuditLogger(f, service)
+	}
+	busy, quiet := open("busy"), open("quiet")
+	defer busy.Close()
+	defer quiet.Close()
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 3000; i++ {
+			busy.Log(AuditEvent{Timestamp: "t", EventType: AuditAuthenticated, Subject: fmt.Sprintf("busy-%06d", i)})
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 2; i++ { // with the last one below, less than one file's worth
+			quiet.Log(AuditEvent{Timestamp: "t", EventType: AuditAuthenticated, Subject: fmt.Sprintf("quiet-%06d", i)})
+			time.Sleep(2 * time.Millisecond)
+		}
+	}()
+	wg.Wait()
+	quiet.Log(AuditEvent{Timestamp: "t", EventType: AuditAuthenticated, Subject: "quiet-last"})
+
+	held := heldSubjects(t, path, keep)
+	if held[len(held)-1] != "quiet-last" {
+		t.Fatalf("the quiet logger's last event is not the newest of the trail: %v", held)
+	}
+	next := map[string]int{}
+	for _, subject := range held[:len(held)-1] {
+		who, number, _ := strings.Cut(subject, "-")
+		var i int
+		if _, err := fmt.Sscanf(number, "%d", &i); err != nil {
+			t.Fatalf("subject %q", subject)
+		}
+		if want, seen := next[who]; seen && i != want {
+			t.Fatalf("%s: event %d follows %d in the trail: one is missing or out of order", who, i, want-1)
+		}
+		next[who] = i + 1
+	}
+	if next["busy"] != 3000 {
+		t.Fatalf("the busy logger's newest event in the trail is %d, want 2999", next["busy"]-1)
+	}
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if info, err := e.Info(); err != nil || info.Size() > maxBytes {
+			t.Fatalf("%s is past the bound: %v, %v", e.Name(), info, err)
+		}
+	}
+	if got := descriptorsUnder(t, dir); got != 2 {
+		t.Fatalf("%d descriptors in the log directory, want the root and the one live file", got)
+	}
+}
+
+// A directory replaced by one the service cannot write: the trail does not
+// say it continues there until it does. It says the directory was replaced
+// and that the rotation failed, events stay in the file that was open, and
+// once the new directory can be written the trail moves and says so.
+func TestRotatingFile_ReplacedByADirectoryThatCannotBeWritten(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory modes")
+	}
+	buf := withAuditStderr(t)
+	dir, _ := auditDirWithNeighbour(t)
+	path := filepath.Join(dir, "audit.log")
+	f, err := openRotatingFile(path, 20, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	writeLines(t, f, 0, 1)
+	old := dir + ".moved"
+	if err := os.Rename(dir, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	writeLines(t, f, 1, 8)
+	said := buf.String()
+	if strings.Contains(said, "continues") {
+		t.Fatalf("the trail says it continues in a directory it could not write: %q", said)
+	}
+	if !strings.Contains(said, "cannot rotate") || !strings.Contains(said, "replaced") || !strings.Contains(said, dir) {
+		t.Fatalf("stderr does not say the directory was replaced and the rotation failed: %q", said)
+	}
+	if got, _ := os.ReadFile(filepath.Join(old, "audit.log")); strings.Count(string(got), "\n") != 8 {
+		t.Fatalf("events are not all in the file that was open: %q", got)
+	}
+	buf.Reset()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeLines(t, f, 8, 16)
+	if got, err := os.ReadFile(path); err != nil || !strings.HasSuffix(string(got), "line-0015\n") {
+		t.Fatalf("the trail did not move once the directory could be written: %q, %v", got, err)
+	}
+	if said := buf.String(); strings.Count(said, "continues") != 1 || !strings.Contains(said, dir) {
+		t.Fatalf("the move, once true, is not said once: %q", said)
+	}
+	all := heldLines(t, filepath.Join(old, "audit.log"), 3) + heldLines(t, path, 3)
+	for i := 0; i < 16; i++ {
+		if want := fmt.Sprintf("line-%04d\n", i); strings.Count(all, want) != 1 {
+			t.Fatalf("%q is held %d times across both directories", want, strings.Count(all, want))
+		}
 	}
 }

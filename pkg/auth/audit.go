@@ -12,6 +12,9 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -60,6 +63,7 @@ type AuditLogger struct {
 	mu      sync.Mutex
 	w       io.Writer
 	service string
+	closed  bool
 }
 
 // NewAuditLogger creates a new audit logger writing to the given writer.
@@ -67,22 +71,53 @@ func NewAuditLogger(w io.Writer, serviceName string) *AuditLogger {
 	return &AuditLogger{w: w, service: serviceName}
 }
 
-// openAuditFile opens name in the log directory for appending, creating it
-// 0600 if needed. The directory is an os.Root: a symbolic link at name is
-// followed only while it stays inside the directory, so a planted link cannot
-// start the trail, or a rotation's new file, anywhere else.
-func openAuditFile(dir *os.Root, name string) (*os.File, error) {
-	return dir.OpenFile(name, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
-}
-
-// NewFileAuditLogger creates an audit logger that appends to a file, creating
-// it if needed. The file rotates by size (see rotatingFile).
+// NewFileAuditLogger creates an audit logger for AUTH_AUDIT_LOG's value.
+//
+// /dev/stdout, /dev/stderr and /dev/fd/N are the process's own streams (a
+// read-only container logs that way): the descriptor is written as it is,
+// nothing rotates and no directory is opened (auditStreamFD, openAuditStream).
+//
+// Any other path is a file that rotates by size (rotatingFile): made 0600 if
+// it is not there, refused if its last part is a symbolic link or anything but
+// a regular file. Every logger of one path in a process shares one rotating
+// file.
 func NewFileAuditLogger(path, serviceName string) (*AuditLogger, error) {
+	if fd, ok := auditStreamFD(path); ok {
+		stream, err := openAuditStream(path, fd)
+		if err != nil {
+			return nil, err
+		}
+		return NewAuditLogger(stream, serviceName), nil
+	}
 	f, err := openRotatingFile(path, auditRotateBytes, auditRotateKeep)
 	if err != nil {
 		return nil, err
 	}
 	return NewAuditLogger(f, serviceName), nil
+}
+
+// auditStreamFD reports whether path names one of the process's own streams,
+// and which descriptor it is: /dev/stdout is 1, /dev/stderr is 2, /dev/fd/N
+// is N. Those names are symbolic links (to /proc/self/fd/N on Linux), and
+// what they lead to is a pipe, a terminal or a socket: nothing to rotate, and
+// no directory of the service's own. They are told by name, before anything
+// is opened, so that the rule for files (no link as the last part) does not
+// meet them.
+func auditStreamFD(path string) (fd int, ok bool) {
+	switch clean := filepath.Clean(path); {
+	case clean == "/dev/stdout":
+		return 1, true
+	case clean == "/dev/stderr":
+		return 2, true
+	case strings.HasPrefix(clean, "/dev/fd/"):
+		digits := clean[len("/dev/fd/"):]
+		if digits == "" || strings.Trim(digits, "0123456789") != "" {
+			return 0, false
+		}
+		n, err := strconv.Atoi(digits)
+		return n, err == nil
+	}
+	return 0, false
 }
 
 // Log writes an audit event with automatic timestamp and service name.
@@ -121,6 +156,16 @@ var auditWriteFailures = auto.NewCounter(prom.CounterOpts{
 	Help: "Audit lines pkg/auth could not write whole (marshal error, write error or short write)",
 })
 
+// auditDirReplaced counts the times a rotation found another directory at
+// the audit log's configured path than the one the log was opened in
+// (rotatingFile.followDir). The trail follows the path, so this is how a
+// moved or swapped log directory shows on /metrics; no alert rule reads it
+// yet.
+var auditDirReplaced = auto.NewCounter(prom.CounterOpts{
+	Name: "unheaded_auth_audit_directory_replaced_total",
+	Help: "Times a rotation of the auth audit log found its directory replaced by another at the configured path",
+})
+
 // capAuditField shortens s to maxAuditField bytes.
 func capAuditField(s string) string {
 	if len(s) > maxAuditField {
@@ -134,10 +179,16 @@ func (a *AuditLogger) LogFunc() func(AuditEvent) {
 	return a.Log
 }
 
-// Close closes the underlying writer if it implements io.Closer.
+// Close closes the underlying writer if it implements io.Closer, once: a
+// second Close does nothing. A rotating file is shared by every logger of its
+// path and closes with its last user, so a logger must give it up only once.
 func (a *AuditLogger) Close() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.closed {
+		return nil
+	}
+	a.closed = true
 	if c, ok := a.w.(io.Closer); ok {
 		return c.Close()
 	}

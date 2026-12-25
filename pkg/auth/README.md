@@ -45,16 +45,41 @@ the host if the trail must outlive that bound. A rotation that fails loses no
 event and drops no extra generation: writing carries on in the current file,
 which outgrows 64 MiB until a rotation works, the failure goes to stderr, and
 the next attempt waits for another 64 MiB. A `<path>.next` beside the trail is
-the empty new file of a rotation that stopped; the next one reuses it.
+the empty new file of a rotation that stopped; the next one replaces it.
 
-The trail's directory is held open (`os.Root`), and the live file, the spare
-and the generations are reached only through it. A symbolic link under one of
-those names that leads out of the directory is refused: as the live file it
-makes the log unopenable, as `<path>.next` it fails the rotation. The directory
-itself may be a link. If the directory is moved aside or removed and another is
-put at its name while the service runs, the next rotation says so on stderr and
-continues in the directory now at the name; what was written before stays in
-the one that left. With none at the name the rotation fails as above.
+`AUTH_AUDIT_LOG=/dev/stdout`, `/dev/stderr` or `/dev/fd/N` is the service's own
+stream, for a container with a read-only filesystem: every decision is written
+to that descriptor as it is (a duplicate of it, so it also works where the name
+cannot be opened again, as with stderr under the journal), nothing rotates and
+no directory is opened. A write waits when the stream's reader does.
+
+Any other value is a file, and its last part must be the file itself:
+
+- A symbolic link there is refused wherever it leads, in one line that names
+  the path and the link's target. Name the file itself; the directory may be a
+  link.
+- Anything but a regular file (a FIFO, a device, a directory) is refused, and
+  the open never waits on it. `/dev/null` is refused too: leave the setting
+  unset to keep refusals only, in the journal.
+- A name with no directory part is a file in the working directory.
+- The service must be able to read, search and write the directory: it is held
+  open (`os.Root`), and the live file, the spare and the generations are
+  reached only through it. Whatever is under `<path>.next` when a rotation
+  starts is removed, a planted link or FIFO as itself, and the new file is made
+  with `O_EXCL`: nothing is written through a link.
+
+One process has one rotating file per path: every logger of that path shares it
+(wotan opens two, protocol-api three), and it closes with the last of them. The
+path is compared as written, made absolute. Two processes on one path are not
+supported: each rotates under the other and events are lost. Nothing refuses it.
+
+If the directory is moved aside or removed and another is put at its name while
+the service runs, the next rotation counts it
+(`unheaded_auth_audit_directory_replaced_total`; no alert rule reads it yet)
+and goes on in the directory now at the name. stderr says that the trail
+continues there once a rotation there has worked, and until then that the
+directory was replaced and the rotation failed. What was written before stays
+in the directory that left. With none at the name the rotation fails as above.
 
 A log that cannot be opened stops a service built on `NewServiceHandler`,
 `NewServiceChain`, `NewServiceMiddleware` or `NewServiceAuthenticator`. On
