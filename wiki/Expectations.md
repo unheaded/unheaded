@@ -4,7 +4,7 @@ Every signal the Kingdom expects to see has a row in `config/monitoring/expectat
 
 `pkg/expectations` reads the file, `scripts/check-expectations.sh` is the gate, and `go run ./cmd/warden check` counts the rows. Log sources stay in `config/logging/sources.yaml` ([[Log Aggregation|Log-Aggregation]]) and come in by inclusion: one list, not two.
 
-**State (2026-12-25).** The registry and its gate exist. The rules made from it, the warden that reads units, files and pages on each host, and the daily line are later phases of S-MONITOR-MONITORS. Until one is built, the rows it will judge count as *unwatched*, never as *covered*.
+**State (2026-12-25).** The registry, its gate and the warden that reads units, files and pages on a host ([[Warden|Service-Warden]]) exist; the warden is installed on no host yet. The rules made from the registry and the daily line are other phases of S-MONITOR-MONITORS. Until an evaluator is built, and for a warden until its host is `live`, the rows it will judge count as *unwatched*, never as *covered*.
 
 ## A row
 
