@@ -780,7 +780,7 @@ func TestTheUnitsOwnSettingsAreTaken(t *testing.T) {
 			f, _ := h.beats(t, tc.host, "", "")
 			// The host's files, where the unit names them under a root of the test.
 			root, creds := filepath.Join(h.dir, "root"), filepath.Join(h.dir, "creds")
-			for _, d := range []string{creds, filepath.Join(root, "etc/unheaded/alerting"), filepath.Join(root, "etc/unheaded/tls"), filepath.Join(root, "var/lib/unheaded/alert-mailer")} {
+			for _, d := range []string{creds, filepath.Join(root, "etc/unheaded/alerting"), filepath.Join(root, "etc/unheaded/tls/alert-mailer"), filepath.Join(root, "var/lib/unheaded/alert-mailer")} {
 				if err := os.MkdirAll(d, 0o750); err != nil {
 					t.Fatal(err)
 				}
@@ -795,7 +795,7 @@ func TestTheUnitsOwnSettingsAreTaken(t *testing.T) {
 				}
 			}
 			copyFile("../../observability/alerting/policy.yaml", filepath.Join(root, "etc/unheaded/alerting/policy.yaml"), 0o644)
-			copyFile(h.env["BEAT_TLS_CERT"], filepath.Join(root, "etc/unheaded/tls/alert-mailer.pem"), 0o644)
+			copyFile(h.env["BEAT_TLS_CERT"], filepath.Join(root, "etc/unheaded/tls/alert-mailer/alert-mailer.pem"), 0o644)
 			copyFile(h.env["BEAT_TLS_KEY_FILE"], filepath.Join(creds, "beat-tls.key"), 0o400)
 			copyFile(h.env["SMTP_PASSWORD_FILE"], filepath.Join(creds, "smtp-password"), 0o400)
 			copyFile(h.env["WEBHOOK_TOKEN_FILE"], filepath.Join(creds, "webhook-token"), 0o400)

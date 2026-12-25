@@ -34,6 +34,7 @@ type side struct {
 	host, role, peer string
 	skew             time.Duration // this host's clock ahead of the world's
 	immediate        bool
+	silentAfter      time.Duration // beat.silent_after; 10m when unset
 	dir              string
 
 	m     *Mailer // nil: the mailer does not run
@@ -41,6 +42,7 @@ type side struct {
 	mail  *fakeSender
 
 	wardenUp bool
+	wordless bool // the warden beats and never carries what its mailer told it
 	seq      uint64
 	asked    bool // the warden has posted to its own mailer at least once
 	answered bool // and the last post was answered
@@ -74,8 +76,11 @@ func (w *world) other(s *side) *side {
 func (w *world) start(s *side) {
 	w.t.Helper()
 	clk := func() time.Time { return w.now.Add(s.skew) }
+	if s.silentAfter == 0 {
+		s.silentAfter = 10 * time.Minute
+	}
 	cfg := Settings{Mode: "send", Delivery: "digest", MaxPerDay: 6, MaxPerHour: 6, Reminder: 12 * time.Hour, DigestH: 9, Loc: chicago,
-		BeatSilentAfter: 10 * time.Minute, StandbyDelay: 30 * time.Minute, BeatImmediate: s.immediate, ImmediateKeyWindow: time.Hour}
+		BeatSilentAfter: s.silentAfter, StandbyDelay: 30 * time.Minute, BeatImmediate: s.immediate, ImmediateKeyWindow: time.Hour}
 	m, err := NewMailer(cfg, s.mail, s.dir, clk)
 	if err != nil {
 		w.t.Fatal(err)
@@ -99,7 +104,7 @@ func (w *world) beat(s *side) {
 	}
 	s.seq++
 	b := expectations.Beat{Host: s.host, BootID: beatBootA, Sequence: s.seq, Checked: 100, Path: expectations.AlertPath{State: expectations.PathUnknown}}
-	if s.asked {
+	if s.asked && !s.wordless {
 		// What its mailer last told it; when the mailer gave no answer the
 		// warden says so and keeps the role and the day it last heard.
 		b.Path, b.DigestDay = s.last.Path, s.last.DigestDay
@@ -259,6 +264,25 @@ func TestOneDigestADayBetweenTwoMailers(t *testing.T) {
 			w.on(at(8, 30), func() { ticket(w.west, "overlay") })
 			w.on(at(8, 50), func() { w.stop(w.west) })
 		}, want{east: 1, eastSays: "west's mailer does not answer its own warden"}},
+		{"the primary sends, then its mailer stops and its warden forgets what it was told: the day stays dealt with", func(w *world) {
+			w.on(at(8, 30), func() { ticket(w.west, "overlay") })
+			w.on(at(9, 10), func() {
+				w.stop(w.west)
+				w.west.last, w.west.asked, w.west.answered = expectations.BeatAnswer{}, false, false
+			})
+		}, want{west: 1}},
+		{"the primary's warden stops inside the primary's time, then the primary sends: a beat from before the standby's time is no word", func(w *world) {
+			// A long silence window, so that the last beat still counts as
+			// beating when the standby's time begins.
+			w.east.silentAfter = 45 * time.Minute
+			w.on(at(8, 30), func() { ticket(w.west, "overlay"); refuse(w.west, true) })
+			w.on(at(9, 10), func() { w.west.wardenUp = false })
+			w.on(at(9, 12), func() { refuse(w.west, false) })
+		}, want{west: 1, held: 1}},
+		{"the primary's warden beats and never carries its mailer's word, and the primary's relay refuses: a word that does not come is no word", func(w *world) {
+			w.west.wordless = true
+			w.on(at(8, 30), func() { ticket(w.west, "overlay"); refuse(w.west, true) })
+		}, want{yielded: 1, held: 1}},
 		{"the primary's whole host stops before the digest: the standby cannot tell, and holds", func(w *world) {
 			w.on(at(8, 50), func() { w.stop(w.west); w.west.wardenUp = false })
 		}, want{held: 1}},

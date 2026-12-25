@@ -384,18 +384,35 @@ func TestBeatBodyIsHeldToItsBounds(t *testing.T) {
 	if !r.beats.of("west", r.c.now()).LastSeen.After(seen) {
 		t.Error("the beats that hold did not move the last-seen time")
 	}
+	// The day the sender's mailer last dealt with never goes back: a later
+	// beat that carries an earlier day, or none, takes nothing away.
+	day := func(d string, seq uint64) {
+		t.Helper()
+		b := beatOf("west", beatBootB, seq)
+		b.DigestDay = d
+		step()
+		if status, _ := r.post("/v1/beat/west", tok(), encode(t, b)); status != http.StatusOK {
+			t.Fatalf("a beat with digest day %q: %d", d, status)
+		}
+	}
+	day("2026-12-25", 10)
+	day("2026-12-24", 11)
+	day("", 12)
+	if v := r.beats.of("west", r.c.now()); v.DigestDay != "2026-12-25" {
+		t.Errorf("the digest day went back to %q", v.DigestDay)
+	}
 	// Sooner than BEAT_MIN_INTERVAL after the last one taken.
 	step()
-	if status, _ := r.post("/v1/beat/west", tok(), encode(t, beatOf("west", beatBootB, 2))); status != http.StatusOK {
+	if status, _ := r.post("/v1/beat/west", tok(), encode(t, beatOf("west", beatBootB, 20))); status != http.StatusOK {
 		t.Fatalf("the next beat: %d", status)
 	}
 	r.c.t = r.c.t.Add(2 * time.Second)
-	if status, _ := r.post("/v1/beat/west", tok(), encode(t, beatOf("west", beatBootB, 3))); status != http.StatusTooManyRequests || r.refused(refRate) != 1 {
+	if status, _ := r.post("/v1/beat/west", tok(), encode(t, beatOf("west", beatBootB, 21))); status != http.StatusTooManyRequests || r.refused(refRate) != 1 {
 		t.Errorf("two seconds after the last: %d, %v counted", status, r.refused(refRate))
 	}
 	// A clock that was set back does not shut the host out for the step.
 	r.c.t = r.c.t.Add(-time.Hour)
-	if status, _ := r.post("/v1/beat/west", tok(), encode(t, beatOf("west", beatBootB, 3))); status != http.StatusOK {
+	if status, _ := r.post("/v1/beat/west", tok(), encode(t, beatOf("west", beatBootB, 21))); status != http.StatusOK {
 		t.Errorf("after the clock went back an hour: %d", status)
 	}
 }
@@ -457,6 +474,23 @@ func TestBeatsAreRememberedAcrossARestart(t *testing.T) {
 	}
 	if b, at, ok := again.newest("west"); !ok || b.Sequence != 7 || !at.Equal(seen) {
 		t.Errorf("the newest beat was not kept: %+v %v %t", b, at, ok)
+	}
+
+	// A mailer that was down for longer than the window could hear nothing
+	// meanwhile: after its start the host is not known, and not silent
+	// until a whole window has passed with no beat.
+	r.c.t = r.c.t.Add(45 * time.Minute)
+	late := newBeats(r.cfg.beat, r.cfg.settings.BeatSilentAfter, r.cfg.stateDir, r.c.now)
+	if v := late.of("west", r.c.now()); v.State != beatUnknown {
+		t.Errorf("at a start 48 minutes after the last beat: %s, want unknown", v.State)
+	}
+	r.c.t = r.c.t.Add(9 * time.Minute)
+	if v := late.of("west", r.c.now()); v.State != beatUnknown {
+		t.Errorf("nine minutes after that start: %s, want unknown", v.State)
+	}
+	r.c.t = r.c.t.Add(2 * time.Minute)
+	if v := late.of("west", r.c.now()); v.State != beatSilent || !v.SilentSince.Equal(r.c.t.Add(-11*time.Minute)) {
+		t.Errorf("eleven minutes after that start: %s since %v, want silent since the start", v.State, v.SilentSince)
 	}
 
 	// Damaged: put aside, said, and the mailer runs.

@@ -22,7 +22,8 @@
 #   sudo install -d -m 0700 -o unheaded-alert-mailer -g unheaded-alert-mailer /etc/unheaded/alert-mailer
 #     into it, each 0400 and owned by the account: smtp-password, webhook-token,
 #     and what the host's drop-in loads (heartbeat-token, alert-mailer.key,
-#     alerts-critical.key, beat-tls.key)
+#     alerts-critical.key); the beats' certificate and key are under
+#     /etc/unheaded/tls/alert-mailer, as deploy/systemd/README.md#tls keeps them
 #   sudo install -m 0640 -g unheaded-alert-mailer <the host's settings> /etc/unheaded/alert-mailer.env
 #     (deploy/systemd/alert-mailer.env.example)
 #   sudo install -D -m 0644 observability/alerting/policy.yaml /etc/unheaded/alerting/policy.yaml
