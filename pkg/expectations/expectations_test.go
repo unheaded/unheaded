@@ -343,6 +343,8 @@ func TestIncludeIsNeverSkipped(t *testing.T) {
 		"unjudged, no date":   {strings.Replace(goodSources, `, since: "2026-12-01"`, "", 1), "needs since"},
 		"window over ceiling": {strings.Replace(goodSources, "max_silence: 6h", "max_silence: 15d", 1), "ceiling"},
 		"gap with no date":    {strings.Replace(goodSources, `, since: "2026-11-03"`, "", 1), "since"},
+		"a note of two lines": {strings.Replace(goodSources, "match: app.service,", `match: app.service, note: "quiet\u2028- alert: X",`, 1), "west/app: its id, match, owner or note is not one line"},
+		"a control in a unit": {strings.Replace(goodSources, "match: quiet.service,", `match: "quiet\u009B.service",`, 1), "its id, match, owner or note is not one line"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := fixture(t, goodHead+unitRow, c.sources)
