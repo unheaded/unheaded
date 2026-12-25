@@ -137,7 +137,10 @@ func (a *AuditLogger) Log(event AuditEvent) {
 	event.Endpoint = capAuditField(event.Endpoint)
 	event.Method = capAuditField(event.Method)
 
-	buf := auditBuffers.Get().(*[]byte)
+	buf, ok := auditBuffers.Get().(*[]byte)
+	if !ok { // the pool holds nothing else: for the linter, and for whoever changes the pool
+		buf = new([]byte)
+	}
 	line := appendAuditEvent((*buf)[:0], &event)
 
 	var written int

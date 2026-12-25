@@ -115,12 +115,11 @@ func TestNewTrustDir_OneForADirectory(t *testing.T) {
 	clock := time.Now()
 	one.now = func() time.Time { return clock }
 	clock = clock.Add(trustReloadInterval + time.Second)
-	before := one.reads.Load()
 	other, err := NewTrustDir(linked) // the second road's
 	if err != nil {
 		t.Fatal(err)
 	}
-	before = other.reads.Load()
+	before := other.reads.Load()
 	clock = clock.Add(trustReloadInterval + time.Second)
 	one.refreshIfDue()
 	other.refreshIfDue()
