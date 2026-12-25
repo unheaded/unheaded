@@ -52,6 +52,10 @@ A fresh Well gets the 65 Genesis cards (milestones, armor, services, tech debt, 
 
 kanban-app itself carries no cards (until 2026-10-23 it seeded an empty store from a hardcoded list and invented the dates at startup). Without the Well it waits, read-only: the task routes answer 503 `{"error":"the Well is unavailable"}`, `/health` says `"well":"waiting"`, and it retries every 1 s, doubling to 30 s; the cards load when the Well answers. A card that arrives on Wotan meanwhile is not shown: it waits in a queue of at most 256 (`/health` `well_queued`) and goes on the board once the Well has saved it; past 256 it is refused. One Well gate per process: when Wotan is late at start the standalone fallback keeps it. A Well that answers without kanban's migrations stops it, as before. The SQLite fallback of 2026-10-28 is gone (ADR-147 Phase 16): it split the board into a second copy whenever the Well was slow at start. `KANBAN_GENESIS_FILE` now seeds only the tests' SQLite fixture.
 
+## When the board last changed
+
+`unheaded_kanban_board_last_change_timestamp_seconds` on `/metrics` is the newest `updated_at` in `kanban_tasks`, deleted and archived cards included, as Unix seconds. The board asks the Well for it every `KANBAN_FRESHNESS_INTERVAL` (default `5m`; a value that is not a duration above zero stops the start); it is not what the board holds in memory, so a card another writer moved counts and a card the Well never took does not. There is no series while the Well does not answer, for a board with no card, and when the last answer is older than three intervals: the last value would go on saying "changed lately". The registry row `west/series/kanban-newest-change` owes a change every 7 days ([[Expectations]]): in late 2026 nothing fed the board for six weeks and no check failed.
+
 ## Behind a path
 
 A proxy may serve the board under a path and strip it (Traefik's `stripPrefix`). Set `KANBAN_BASE_PATH` to that path, for example `/kanban`: a leading slash, no trailing one; anything else and the board does not start. Empty, the default, is the root.

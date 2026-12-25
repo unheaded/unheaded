@@ -71,7 +71,10 @@ To tune it, edit the `mailer:` block and restart the mailer (no regeneration: th
 `ci-develop`'s SLI comes from `unheaded-ci-status.timer` on west
 (`scripts/monitoring/ci-status-textfile.sh`, public Actions API every 10
 minutes, no token) through huginn's textfile directory; a cancelled run does
-not count, a stale reader counts as red. Runbook `runbooks/observe/ci-red.yaml`
+not count, a stale reader counts as red. The same file carries
+`unheaded_ci_run_finished_timestamp_seconds{workflow="<file>.yml"}`: when each
+scheduled workflow last finished a scheduled run, asked of every branch
+(`CI_STATUS_SCHEDULED_RUNS`, 100 runs), for the registry's workflow rows. Runbook `runbooks/observe/ci-red.yaml`
 (an SLO may name its own runbook in the policy; the rest share
 `slo-error-budget-burn.yaml`).
 
@@ -354,6 +357,20 @@ action item is an `M-###`, a finding, or "done: <commit>".
 ## Every expected signal has a row
 
 `config/monitoring/expectations.yaml` lists what must be seen on each host, how long it may be missing and what that means (ADR-116); a unit, timer, job, page or backup with no row fails CI. [[Expectations]] has the fields and the counts.
+
+### Series made for it (S-MONITOR-MONITORS Phase 3)
+
+Each is absent while its producer does not know: no line is "not known", never 0 and never the last value.
+
+| Series | Producer | Says |
+|---|---|---|
+| `unheaded_service_ready{service}`, `unheaded_service_ready_checked_timestamp_seconds{service}` | every service, about itself (`pkg/httputil`; `READY_CHECK_INTERVAL` 15s, `READY_CHECK_TIMEOUT` 5s) | what its own `/ready` answers, and when that was asked. Two series a service. [[Expectations]], "ready" |
+| `unheaded_kanban_board_last_change_timestamp_seconds` | kanban-app (`KANBAN_FRESHNESS_INTERVAL` 5m) | the newest change to any card, as the Well says ([[Kanban App|Service-Kanban-App]]) |
+| `unheaded_user_unit_active{uid,unit}`, `unheaded_user_timer_last_trigger_timestamp_seconds{uid,unit}` | `unheaded-user-units.timer`, beside `unheaded_user_unit_failed` | whether the operator's own unit is active, and when a timer of theirs last fired: what the warden reads of a user timer |
+| `unheaded_ci_run_finished_timestamp_seconds{workflow}` | `unheaded-ci-status.timer`, beside `unheaded_ci_run_success` (`CI_STATUS_SCHEDULED_RUNS` 100) | when a scheduled workflow last finished a scheduled run, failed or not. `workflow` is the file under `.github/workflows`, as the registry's workflow rows name it; the success gauge's is the display name |
+| `alertmanager_notifications_failed_total` and `up{job="alertmanager"}` | Alertmanager, scraped by Prometheus as job `alertmanager` since Phase 3 | whether Alertmanager could hand an alert to the mailer. Only Prometheus can reach it, so `remote_write` forwards what the keep list lets through |
+
+No rule reads these until the generated rules of Phase 2 are loaded; Prometheus keeps a series only once a rule reads it (`scripts/gen-prom-keep-list.py`), VictoriaMetrics keeps them all.
 
 ## Every alert has a runbook
 

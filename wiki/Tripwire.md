@@ -14,7 +14,7 @@ On east since 2026-11-24, in learn mode until 2026-11-26 08:22Z. The alerts belo
 | Key | Default | Meaning |
 |---|---|---|
 | `listen` | east's two addresses | Addresses the decoys listen on; `[]` is every address. They need not exist yet |
-| `metrics_listen` | `[fd00:dead:beef::2]:19150` | `/metrics` and nothing else; `""` turns it off |
+| `metrics_listen` | `[fd00:dead:beef::2]:19150` | `/metrics` and nothing else; `""` turns it off. It carries `unheaded_service_ready{service="honeypot"}` ([[Expectations]], "ready"): 1 while every decoy that is switched on listens and every persona that is on wrote its counters within a minute (four of its 15 s periods), checked every `READY_CHECK_INTERVAL` (15s). A decoy whose port was held at start is left out with one log line, and a persona that is gone is re-exported as zeros: the gauge is what says so |
 | `internal_port_base` | 42000 | Decoy port p below 1024 is served on base + p; its nft table redirects |
 | `limits.max_conns`, `limits.max_conns_per_source` | 64, 4 | Open at once, in all and from one address |
 | `limits.new_conns_per_second` | 20 | Per address, held by the nft table |

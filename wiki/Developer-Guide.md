@@ -26,6 +26,14 @@ Toolchain pins follow `go.mod` and latest releases everywhere (Docker and CI in 
 
 - `GET /health`, `GET /ready`, `GET /metrics`, `/api/v1/*`; register with discovery on start; shut down cleanly on context cancel.
 - Prometheus metrics with the `unheaded_` prefix (`unheaded_http_requests_total`, `unheaded_http_request_duration_seconds`, …); structured JSON logs with zerolog, `trace_id` on every line.
+- Readiness is also a gauge (ADR-116). `httputil.NewServiceMetrics(name).Instrument(mux, h)` asks the mux's own `GET /ready` in process and exports `unheaded_service_ready{service}` (1 on a 200, 0 on anything else, on no answer within the timeout and on a panic) and `unheaded_service_ready_checked_timestamp_seconds{service}`. A scrape reads the last verdict and never waits. Both series are absent while nothing is known: no `/ready` route on the mux, no check yet, a verdict older than two rounds. The check starts with the first request the service answers, and its request is in no counter and no access log. So `/ready` must only read, answer inside the timeout, and need no token, and the mux handed to `Instrument` must hold the real `/ready` handler: a mux kept only for path labels, with `/ready` under some other handler, makes the gauge say what that handler answers (cmd/zhen-app had one). A program that does not call `Instrument` starts the same check with `httputil.WatchReady(ctx, name, registry, probe)`; `httputil.MuxReady(mux)` is the probe for one that has a `/ready` route. [[Expectations]], "ready", lists what each program's gauge says.
+
+| Setting | Default | |
+|---|---|---|
+| `READY_CHECK_INTERVAL` | `15s` | how often a program asks its own `/ready`; the first check comes one interval after the first request served |
+| `READY_CHECK_TIMEOUT` | `5s` | how long one answer may take before the program counts as not ready |
+
+Either one set to something that is not a duration above zero stops the program at start.
 - Talk to other services through Wotan (gRPC first, HTTP fallback, `pkg/transport`); subscribe to `alerts.critical` ([[Fae Chamber Contracts|Fae-Chamber-Contracts]]).
 - Ports come from `pkg/ports` ([[Port Registry|Port-Registry]]).
 
