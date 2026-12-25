@@ -119,3 +119,41 @@ func TestCountsStandUnderTheirHeading(t *testing.T) {
 		}
 	}
 }
+
+// A rule held back, a row planned or waived: once that is older than
+// review_after it is named, with its day and its reason, not only counted. A
+// count says that something waits; nobody can look again at a number.
+func TestWhatWaitsTooLongIsNamed(t *testing.T) {
+	f := &expectations.File{Hosts: map[string]expectations.Host{"west": {Warden: "planned"}, "east": {Warden: "planned"}}}
+	f.Defaults.GapMaxAge, f.Defaults.ReviewAfter = "30d", "90d"
+	f.Rows = []expectations.Row{
+		{Signal: "west/series/old", Host: "west", Kind: "series", Status: "expected", RuleHeld: "its series is not on the host yet", RuleHeldSince: "2026-06-01"},
+		{Signal: "west/series/new", Host: "west", Kind: "series", Status: "expected", RuleHeld: "its image has no gauge yet", RuleHeldSince: "2026-12-20"},
+		{Signal: "east/unit/some-day", Host: "east", Kind: "unit", Status: "planned: installed some day", Since: "2026-07-01"},
+		{Signal: "west/unit/demo", Host: "west", Kind: "unit", Status: "waived: a demo", Since: "2026-12-01"},
+	}
+	var b bytes.Buffer
+	printCounts(&b, f, "", time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC))
+	out := b.String()
+	for _, want := range []string{
+		"on the host: 2\n",
+		"looked at again: 2\n",
+		"  west/series/old  rule held back since 2026-06-01: its series is not on the host yet\n",
+		"  east/unit/some-day  planned since 2026-07-01: installed some day\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in:\n%s", want, out)
+		}
+	}
+	for _, not := range []string{"west/series/new", "west/unit/demo"} {
+		if strings.Contains(out, not) {
+			t.Errorf("%s is inside review_after and is named:\n%s", not, out)
+		}
+	}
+	// One host's rows only.
+	b.Reset()
+	printCounts(&b, f, "west", time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC))
+	if out := b.String(); !strings.Contains(out, "looked at again: 1\n") || strings.Contains(out, "east/unit/some-day") || !strings.Contains(out, "west/series/old") {
+		t.Errorf("--host west:\n%s", out)
+	}
+}
