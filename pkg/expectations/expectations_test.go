@@ -6,6 +6,7 @@ package expectations
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -82,6 +83,13 @@ func write(t *testing.T, root, name, text string) {
 		t.Fatal(err)
 	}
 }
+
+// tempPath is a test's own directory: it holds the name of the test, and with
+// it, often, the very words the test looks for.
+var tempPath = regexp.MustCompile(`\S*/Test\S*/\d+/\S*`)
+
+// said is what an error says, without the paths of the test that got it.
+func said(err error) string { return tempPath.ReplaceAllString(err.Error(), "") }
 
 func loadText(t *testing.T, registry string) (*File, error) {
 	t.Helper()
@@ -230,12 +238,12 @@ func TestRefused(t *testing.T) {
 		"eleven periods":          {with(row("timer", "b", "match: b.timer\ncadence: 1d\nmax_silence: 11d")), "times its cadence"},
 		"timestamp, no cadence":   {with(row("series", "b", "match: b\nform: timestamp\nproduced_by: x\nmax_silence: 26h")), "needs its cadence"},
 		"file, no cadence":        {with(row("file", "b", "match: /a/b\nproduced_by: x\nmax_silence: 26h")), "needs its cadence"},
-		"over: a constant":        {with(row("series", "b", "match: b_total\nform: over\nproduced_by: x\nover: vector(0) > 1")), "does not read b_total"},
-		"over: no expression":     {with(row("series", "b", "match: b_total\nform: over\nproduced_by: x\nover: \"never ever((\"")), "does not read b_total"},
-		"over: name in a string":  {with(row("series", "b", "match: b_total\nform: over\nproduced_by: x\nover: 'x{a=\"b_total\"} > 1'")), "does not read b_total"},
-		"over: open bracket":      {with(row("series", "b", "match: b_total\nform: over\nproduced_by: x\nover: sum(increase(b_total[1h]) > 0")), "brackets"},
-		"over: open string":       {with(row("series", "b", "match: b_total\nform: over\nproduced_by: x\nover: 'b_total{a=\"x} > 0'")), "brackets"},
-		"over: compares nothing":  {with(row("series", "b", "match: b_total\nform: over\nproduced_by: x\nover: rate(b_total[5m])")), "compares"},
+		"over: a constant":        {with(row("series", "b", "match: b_total\nform: over\nproduced_by: x\nmax_silence: 5m\nover: vector(0) > 1")), "does not read b_total"},
+		"over: no expression":     {with(row("series", "b", "match: b_total\nform: over\nproduced_by: x\nmax_silence: 5m\nover: \"never ever((\"")), "does not read b_total"},
+		"over: name in a string":  {with(row("series", "b", "match: b_total\nform: over\nproduced_by: x\nmax_silence: 5m\nover: 'x{a=\"b_total\"} > 1'")), "does not read b_total"},
+		"over: open bracket":      {with(row("series", "b", "match: b_total\nform: over\nproduced_by: x\nmax_silence: 5m\nover: sum(increase(b_total[1h]) > 0")), "brackets"},
+		"over: open string":       {with(row("series", "b", "match: b_total\nform: over\nproduced_by: x\nmax_silence: 5m\nover: 'b_total{a=\"x} > 0'")), "brackets"},
+		"over: compares nothing":  {with(row("series", "b", "match: b_total\nform: over\nproduced_by: x\nmax_silence: 5m\nover: rate(b_total[5m])")), "compares"},
 		"unit of the Pi-hole":     {with(strings.ReplaceAll(row("unit", "b", "match: b.service\nboot: enabled"), "west", "pihole")), "nothing could ever evaluate it"},
 		"file of a device":        {with(strings.ReplaceAll(row("file", "b", "match: /a/b\ncadence: 1d\nproduced_by: x"), "west", "lan")), "nothing could ever evaluate it"},
 		"ready asks for health":   {with(row("ready", "b", "match: cmd/app\nurl: https://127.0.0.1:20000/health")), "/ready"},
@@ -288,7 +296,7 @@ func TestRefused(t *testing.T) {
 			if f != nil {
 				t.Error("a refused file was returned all the same")
 			}
-			if !strings.Contains(err.Error(), c.want) {
+			if !strings.Contains(said(err), c.want) {
 				t.Errorf("error does not say %q:\n%v", c.want, err)
 			}
 		})
@@ -323,7 +331,7 @@ func TestIncludeIsNeverSkipped(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			root := fixture(t, goodHead+unitRow, c.sources)
 			_, err := Load(filepath.Join(root, "expectations.yaml"), Options{Root: root})
-			if err == nil || !strings.Contains(err.Error(), c.want) {
+			if err == nil || !strings.Contains(said(err), c.want) {
 				t.Errorf("err = %v, want one saying %q", err, c.want)
 			}
 		})

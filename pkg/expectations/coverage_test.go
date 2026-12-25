@@ -236,7 +236,7 @@ func TestMissingRowIsNamed(t *testing.T) {
 			if err == nil {
 				t.Fatal("passed")
 			}
-			if !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "\n") {
+			if !strings.Contains(said(err), c.want) || strings.Contains(err.Error(), "\n") {
 				t.Errorf("want one finding that says %q, got:\n%v", c.want, err)
 			}
 		})
@@ -296,7 +296,7 @@ func TestStaleRowIsNamed(t *testing.T) {
 			if err == nil {
 				t.Fatal("passed")
 			}
-			if !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "\n") {
+			if !strings.Contains(said(err), c.want) || strings.Contains(err.Error(), "\n") {
 				t.Errorf("want one finding that says %q, got:\n%v", c.want, err)
 			}
 		})
