@@ -459,7 +459,7 @@ func main() {
 			body += promTextDB(label, dbc.collect())
 		}
 		if cfg.TextfileDir != "" {
-			files, ok := collectTextfiles(cfg.TextfileDir, label)
+			files, ok := collectTextfiles(cfg.TextfileDir, label, cfg.TextfileWardenUID)
 			body += promTextTextfiles(label, files, ok)
 		}
 		return body
