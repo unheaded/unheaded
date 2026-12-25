@@ -52,29 +52,56 @@ type canarySet struct {
 	path string
 
 	mu      sync.Mutex
+	reads   int // times the file was read or looked at, for the tests
 	hashes  map[[sha256.Size]byte]struct{}
 	mtime   time.Time
 	checked time.Time
 }
 
-// loadCanaries reads path. A missing file is no canaries (logged once); a
-// malformed one is an error the service refuses to start on.
+// canarySets is the process's canary files: one set and one recheck for a
+// file, for every road that guards with it.
+var canarySets = newShared[*canarySet]("canary file")
+
+// loadCanaries gives the process's set for path, reading the file. A missing
+// file is no canaries (logged once); a malformed one is an error the service
+// refuses to start on, for the first caller and for every later one: each
+// call reads the file as it is, as it did when each road had its own set.
+// With no path there is nothing to share and nothing to read.
 func loadCanaries(path string) (*canarySet, error) {
-	s := &canarySet{path: path, hashes: map[[sha256.Size]byte]struct{}{}}
 	if path == "" {
-		return s, nil
+		return &canarySet{hashes: map[[sha256.Size]byte]struct{}{}}, nil
 	}
-	h, mtime, err := readCanaryFile(path)
+	s, built, err := canarySets.get(fileDestination(path), "", "", func() (*canarySet, error) {
+		s := &canarySet{path: path, hashes: map[[sha256.Size]byte]struct{}{}}
+		if err := s.read(true); err != nil {
+			return nil, err
+		}
+		return s, nil
+	})
+	if err != nil || built {
+		return s, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s, s.read(false)
+}
+
+// read loads the file into the set. s.mu is held, or s is not shared yet.
+func (s *canarySet) read(first bool) error {
+	s.reads++
+	h, mtime, err := readCanaryFile(s.path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		log.Info().Str("file", path).Msg("auth: no canary file; no canary keys are watched for")
+		if first {
+			log.Info().Str("file", s.path).Msg("auth: no canary file; no canary keys are watched for")
+		}
 	case err != nil:
-		return nil, fmt.Errorf("auth: AUTH_CANARY_FILE: %w", err)
+		return fmt.Errorf("auth: AUTH_CANARY_FILE: %w", err)
 	default:
 		s.hashes, s.mtime = h, mtime
 	}
 	s.checked = time.Now()
-	return s, nil
+	return nil
 }
 
 func readCanaryFile(path string) (map[[sha256.Size]byte]struct{}, time.Time, error) {
@@ -114,6 +141,7 @@ func (s *canarySet) refresh() {
 		return
 	}
 	s.checked = time.Now()
+	s.reads++
 	st, err := os.Stat(s.path)
 	if err != nil || st.ModTime().Equal(s.mtime) {
 		return

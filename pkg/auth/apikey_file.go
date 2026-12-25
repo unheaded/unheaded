@@ -28,19 +28,33 @@ import (
 // sees keys created and revoked by unheaded-cli without a restart. Writers
 // (Create, Revoke) serialise on <path>.lock. last_used_at is not recorded:
 // rewriting the file on every request is not worth a timestamp.
+//
+// One process reads a store file once: every caller for a file shares its
+// records and the stamp they were read at (a service's HTTP and gRPC roads
+// used to keep a copy each). The options are the caller's own and stay with
+// its store; they are a clock, for tests. Each call checks the file as it is
+// now, as before.
 func NewFileAPIKeyStore(path string, opts ...APIKeyStoreOption) (APIKeyStore, error) {
 	if path == "" {
 		return nil, errors.New("auth: API key store path is empty")
 	}
-	f := &fileAPIKeys{path: filepath.Clean(path)}
+	f, _, err := fileKeyStores.get(fileDestination(path), "", "", func() (*fileAPIKeys, error) {
+		return &fileAPIKeys{path: filepath.Clean(path)}, nil
+	})
+	if err != nil {
+		return nil, err
+	}
 	f.mu.Lock()
-	err := f.refreshLocked()
+	err = f.refreshLocked()
 	f.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}
 	return newAPIKeyStore(f, opts), nil
 }
+
+// fileKeyStores is the process's API-key files.
+var fileKeyStores = newShared[*fileAPIKeys]("API key file")
 
 type fileStamp struct {
 	size  int64
@@ -51,6 +65,7 @@ type fileStamp struct {
 type fileAPIKeys struct {
 	path   string
 	mu     sync.Mutex
+	reads  int // times the file's content was read, for the tests
 	recs   []APIKeyRecord
 	stamp  fileStamp
 	loaded bool
@@ -78,6 +93,7 @@ func (f *fileAPIKeys) refreshLocked() error {
 	if f.loaded && stamp == f.stamp {
 		return nil
 	}
+	f.reads++
 	data, err := os.ReadFile(f.path) // #nosec G304,G703 -- operator-configured store path, checked by the Lstat above
 	if err != nil {
 		return fmt.Errorf("auth: API key store: %w", err)

@@ -54,14 +54,27 @@ const (
 // down), cached for the TTL, refetched once for an unknown kid (at most
 // every 30 s), and kept when a refetch fails, for at most jwksMaxStaleTTLs
 // TTLs since the last good fetch. Safe for concurrent use.
+//
+// The verifier is a road's own: its audience and its cap on a token's
+// lifetime. The keys it checks against are the issuer's and are the
+// process's (jwksSource): every verifier for one issuer shares them.
 type JWKSVerifier struct {
-	issuer   string
+	*jwksSource
 	audience string
-	client   *http.Client
-	ttl      time.Duration
 	skew     time.Duration
 	maxLife  time.Duration
-	now      func() time.Time
+}
+
+// jwksSource is one issuer's keys as one HTTP client reads them: the cache,
+// the fetches and their limits. A process has one for an issuer and a
+// client (jwksSources), so a service's HTTP and gRPC roads fetch once
+// between them, and a flood of unknown kids costs the issuer one refetch
+// every 30 s from the whole process, not one for each road.
+type jwksSource struct {
+	issuer string
+	client *http.Client
+	ttl    time.Duration
+	now    func() time.Time
 	// plainHTTP allows http to any host (WithPlainHTTPIssuer).
 	plainHTTP bool
 
@@ -75,6 +88,16 @@ type JWKSVerifier struct {
 	lastErr     error
 }
 
+// jwksSources is the process's issuers. The destination is the issuer's URL
+// and the HTTP client the caller reads it with: the client carries the
+// roots that are trusted to hand the keys over, so keys fetched by one
+// client are never given to a verifier that was told to use another. (Two
+// clients for one issuer are two sources, each with its own limits; a
+// service's roads all use the one client of oidcHTTPClient.) The TTL and
+// whether plain http is allowed are settings: a second caller that asks for
+// the same issuer and client with other settings is refused.
+var jwksSources = newShared[*jwksSource]("OIDC issuer")
+
 // NewJWKSVerifier returns a verifier for tokens from issuerURL (the token's
 // "iss" and the discovery base) with aud == audience. The issuer must be
 // https, or http on loopback only. A nil httpClient gets a 5 s timeout; a
@@ -83,35 +106,48 @@ func NewJWKSVerifier(issuerURL, audience string, httpClient *http.Client, ttl ti
 	if audience == "" {
 		return nil, errors.New("auth: JWKS verifier needs an audience")
 	}
-	v := &JWKSVerifier{}
+	v := &JWKSVerifier{jwksSource: &jwksSource{}}
 	for _, o := range opts {
 		o(v)
 	}
-	if err := v.checkURL(issuerURL); err != nil {
+	own := v.jwksSource
+	if err := own.checkURL(issuerURL); err != nil {
 		return nil, fmt.Errorf("auth: OIDC issuer: %w", err)
-	}
-	c := &http.Client{Timeout: jwksFetchTimeout}
-	if httpClient != nil {
-		cp := *httpClient
-		c = &cp
-	}
-	// Redirects must meet the same rule, or https could be bounced to http.
-	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if len(via) >= 3 {
-			return errors.New("too many redirects")
-		}
-		return v.checkURL(req.URL.String())
 	}
 	if ttl <= 0 {
 		ttl = defaultJWKSTTL
 	}
-	v.issuer = strings.TrimRight(issuerURL, "/")
+	own.issuer = strings.TrimRight(issuerURL, "/")
+	own.ttl = ttl
+	own.now = time.Now
+	destination := own.issuer
+	if httpClient != nil {
+		destination += fmt.Sprintf(" (HTTP client %p)", httpClient)
+	}
+	settings := fmt.Sprintf("a key lifetime of %s, plain http to any host %t", ttl, own.plainHTTP)
+	src, _, err := jwksSources.get(destination, settings, settings, func() (*jwksSource, error) {
+		c := &http.Client{Timeout: jwksFetchTimeout}
+		if httpClient != nil {
+			cp := *httpClient
+			c = &cp
+		}
+		// Redirects must meet the same rule, or https could be bounced to http.
+		c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 3 {
+				return errors.New("too many redirects")
+			}
+			return own.checkURL(req.URL.String())
+		}
+		own.client = c
+		return own, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	v.jwksSource = src
 	v.audience = audience
-	v.client = c
-	v.ttl = ttl
 	v.skew = 5 * time.Second
 	v.maxLife = DefaultMaxUserTokenLifetime
-	v.now = time.Now
 	return v, nil
 }
 
@@ -131,7 +167,7 @@ func WithPlainHTTPIssuer() JWKSOption {
 
 // checkURL is checkFetchURL, plus plain http to any host when the verifier
 // was built WithPlainHTTPIssuer.
-func (v *JWKSVerifier) checkURL(raw string) error {
+func (v *jwksSource) checkURL(raw string) error {
 	err := checkFetchURL(raw)
 	if err == nil || !v.plainHTTP {
 		return err
@@ -296,7 +332,7 @@ func (a audience) has(want string) bool {
 
 // keyFor returns the key for kid, refreshing when the cache is empty or
 // older than the TTL, and once (rate-limited) for an unknown kid.
-func (v *JWKSVerifier) keyFor(ctx context.Context, kid string) (ed25519.PublicKey, bool) {
+func (v *jwksSource) keyFor(ctx context.Context, kid string) (ed25519.PublicKey, bool) {
 	now := v.now()
 	v.mu.RLock()
 	stale := v.keys == nil || now.Sub(v.fetchedAt) >= v.ttl
@@ -320,7 +356,7 @@ func (v *JWKSVerifier) keyFor(ctx context.Context, kid string) (ed25519.PublicKe
 	return v.cached(kid)
 }
 
-func (v *JWKSVerifier) cached(kid string) (ed25519.PublicKey, bool) {
+func (v *jwksSource) cached(kid string) (ed25519.PublicKey, bool) {
 	v.mu.RLock()
 	defer v.mu.RUnlock()
 	if !v.usableLocked() {
@@ -331,7 +367,7 @@ func (v *JWKSVerifier) cached(kid string) (ed25519.PublicKey, bool) {
 }
 
 // usableLocked reports whether the held keys may still be trusted. v.mu held.
-func (v *JWKSVerifier) usableLocked() bool {
+func (v *jwksSource) usableLocked() bool {
 	return v.keys != nil && v.now().Sub(v.fetchedAt) < v.ttl*jwksMaxStaleTTLs
 }
 
@@ -342,7 +378,7 @@ func (v *JWKSVerifier) usableLocked() bool {
 // serves every later caller, so it outlives the request that started it:
 // only the issuer's answer can start the failure backoff, and getJSON's
 // timeout bounds it.
-func (v *JWKSVerifier) refresh(ctx context.Context, force bool) {
+func (v *jwksSource) refresh(ctx context.Context, force bool) {
 	v.mu.RLock()
 	usable := v.usableLocked()
 	v.mu.RUnlock()
@@ -373,7 +409,7 @@ func (v *JWKSVerifier) refresh(ctx context.Context, force bool) {
 	v.keys, v.fetchedAt, v.lastErr, v.lastFail = keys, v.now(), nil, time.Time{}
 }
 
-func (v *JWKSVerifier) fetch(ctx context.Context) (map[string]ed25519.PublicKey, error) {
+func (v *jwksSource) fetch(ctx context.Context) (map[string]ed25519.PublicKey, error) {
 	var disc struct {
 		Issuer  string `json:"issuer"`
 		JWKSURI string `json:"jwks_uri"`
@@ -439,7 +475,7 @@ func parseJWKS(raw []json.RawMessage) (map[string]ed25519.PublicKey, error) {
 	return keys, nil
 }
 
-func (v *JWKSVerifier) getJSON(ctx context.Context, u string, out any) error {
+func (v *jwksSource) getJSON(ctx context.Context, u string, out any) error {
 	ctx, cancel := context.WithTimeout(ctx, jwksFetchTimeout)
 	defer cancel()
 	// #nosec G704 -- u is the configured issuer's discovery URL or the jwks_uri it names; both pass checkURL before this is called (https; http to loopback; http to any host only under WithPlainHTTPIssuer)

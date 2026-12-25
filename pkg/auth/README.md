@@ -51,7 +51,9 @@ the empty new file of a rotation that stopped; the next one replaces it.
 stream, for a container with a read-only filesystem: every decision is written
 to that descriptor as it is (a duplicate of it, so it also works where the name
 cannot be opened again, as with stderr under the journal), nothing rotates and
-no directory is opened. A write waits when the stream's reader does.
+no directory is opened. A write waits when the stream's reader does. A
+descriptor that can hold no trail is refused at start: one not open for
+writing, a directory, and the null device.
 
 Any other value is a file, and its last part must be the file itself:
 
@@ -59,8 +61,9 @@ Any other value is a file, and its last part must be the file itself:
   the path and the link's target. Name the file itself; the directory may be a
   link.
 - Anything but a regular file (a FIFO, a device, a directory) is refused, and
-  the open never waits on it. `/dev/null` is refused too: leave the setting
-  unset to keep refusals only, in the journal.
+  the open never waits on it. `/dev/null` is refused too, by name or as a
+  stream, since a trail is not thrown away in silence: leave the setting unset
+  to write refusals to the journal. The refusal says so.
 - A name with no directory part is a file in the working directory.
 - The service must be able to read, search and write the directory: it is held
   open (`os.Root`), and the live file, the spare and the generations are
@@ -69,16 +72,19 @@ Any other value is a file, and its last part must be the file itself:
   with `O_EXCL`: nothing is written through a link.
 
 One process has one audit trail per destination. `NewServiceAudit` returns the
-same logger for the same file (its cleaned absolute path) or stream (its
-descriptor) however often and from wherever it is called: `NewServiceChain`,
+same logger for the same file or stream however often and from wherever it is
+called. A file is one under every name: its path as written, its directory by a
+link (device and inode), a hard link to the live file. A stream is the open
+file its descriptor leads to. `NewServiceChain`,
 `NewServiceAuthenticator`, `SetupMiddleware` and a service's own call all get
 it, so a service with an HTTP and a gRPC listener (wotan, protocol-api) has one
 file, one lock and one size count without handing anything on. A second service
 name on the same destination is refused as a fault in the program. Outside this
 package nothing calls `NewFileAuditLogger` or opens `AUTH_AUDIT_LOG` itself
-(`TestNobodyElseOpensTheAuditTrail`). Beneath that, one process has one rotating
-file per path, for a caller of `NewFileAuditLogger`: it is shared, counts its
-users and closes with the last. Two processes on one path are not supported:
+(`TestNobodyElseOpensTheAuditTrail`: no Go file outside it may so much as name
+them). Beneath that, one process has one rotating file for a file, for a caller
+of `NewFileAuditLogger`: it is shared, counts its users and closes with the
+last; a write after that is refused. Two processes on one path are not supported:
 each rotates under the other and events are lost. Nothing refuses it.
 
 An event is one line and one `write`, whole and in order, made before `Log`
@@ -107,6 +113,49 @@ A log that cannot be opened stops a service built on `NewServiceHandler`,
 `SetupMiddleware`, whose callers cannot exit, the service keeps running, refuses
 every request outside `/health`, `/ready` and `/metrics`, and records the
 refusals on stderr.
+
+### One of each for a process
+
+A service builds its auth by more than one road (`NewServiceChain` for HTTP,
+`NewServiceAuthenticator` for gRPC, a minter for each client it holds). The
+constructors give every road the same thing for the same destination; the table
+is inside the constructor (`once.go`), so no caller hands anything on.
+
+| Thing | Constructor | One for | Stays the caller's own |
+|---|---|---|---|
+| The Well's API-key store | `OpenAPIKeyStore("well")` | login, host, port and database: one pool, 2 connections | the store's clock option |
+| API-key file | `NewFileAPIKeyStore` | the file (its directory's links resolved) | the clock option |
+| OIDC issuer's keys | `NewJWKSVerifier` | the issuer URL and the HTTP client | audience, lifetime cap |
+| Trust directory | `NewTrustDir` | the directory (links resolved) | the verifier's allowlist and audience |
+| Canary file | (`NewServiceChain`, `NewServiceAuthenticator`) | the file | the guard's service name and trail |
+| Service token minter | `LoadServiceTokenMinter` | the key file | nothing: one key is one identity |
+| Audit trail | `NewServiceAudit` | the file or stream | nothing: one process is one service |
+
+What is shared only reads. What decides whom to let in stays with the road that
+was configured, so sharing never widens trust: two verifiers over one trust
+directory keep their own allowlists; two verifiers of one issuer keep their own
+audience. Keys fetched by one HTTP client are never given to a verifier told to
+use another: another client is another source.
+
+The same destination asked for with other settings is refused at start, in a
+line that names both and no secret: another password, sslmode or CA for the
+same login at the Well; another key lifetime or plain-http rule for the same
+issuer and client; another name for the same key file.
+
+Each constructor still looks at its file or directory when called (permissions,
+content), so a later caller is told when it has gone bad. A minter's key file is
+opened and its size, time and inode compared at every `LoadServiceTokenMinter`:
+a key replaced on disk is read by the next call and never changes under a minter
+already held, as before. The unknown-`kid` refetch (one every 30 s) is the
+issuer's for the whole process.
+
+The Well's pool is never closed: `APIKeyStore` has no `Close` and no service's
+shutdown reaches its authenticators. It ends with the process.
+
+Outside this package nothing may build one of these by another road
+(`TestNobodyElseBuildsWhatAProcessHasOneOf`): `NewServiceTokenMinter`,
+`NewWellAPIKeyStore`, `database.AppAuthConfig` (but the session admin tool's own
+login), or an empty `TrustDir`, `JWKSVerifier` or `ServiceTokenMinter`.
 
 ### Common Interface
 
