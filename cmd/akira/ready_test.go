@@ -26,7 +26,7 @@ func (countingAkira) GetStates() map[string]health.Verdict { return map[string]h
 // so it starts its own readiness gauge: what its /ready answers, on the
 // /metrics page it already serves.
 func TestReadinessGaugeOnMetrics(t *testing.T) {
-	t.Setenv(httputil.EnvReadyCheckInterval, "10ms")
+	t.Setenv(httputil.EnvReadyCheckInterval, "1s")
 	var sweeps atomic.Uint64
 	mux := apiMux(countingAkira{&sweeps}, "west")
 	ctx, cancel := context.WithCancel(context.Background())
@@ -41,7 +41,7 @@ func TestReadinessGaugeOnMetrics(t *testing.T) {
 	}
 	wait := func(want string) {
 		t.Helper()
-		deadline := time.Now().Add(2 * time.Second)
+		deadline := time.Now().Add(10 * time.Second)
 		for time.Now().Before(deadline) {
 			if strings.Contains(page(), want) {
 				return

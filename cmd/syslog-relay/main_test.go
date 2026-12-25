@@ -1008,7 +1008,7 @@ func TestRunServesUntilCancelled(t *testing.T) {
 // H4): it starts its own readiness gauge, on its own registry. Ready is that
 // a line can still be written: /ready was a constant 200.
 func TestReadinessGauge(t *testing.T) {
-	t.Setenv(httputil.EnvReadyCheckInterval, "10ms")
+	t.Setenv(httputil.EnvReadyCheckInterval, "1s")
 	h := start(t, nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

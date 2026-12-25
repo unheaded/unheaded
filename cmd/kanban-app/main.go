@@ -1455,6 +1455,13 @@ func main() {
 		Details: "Configured by environment: PORT, TIMEGURU_ADDR, WOTAN_ADDR, WOTAN_GRPC_ADDR.",
 	})
 	wotanClient.InitServiceIdentity("kanban-app") // ADR-103 §6: every Wotan call carries kanban-app's service token
+	// Settings that would stop the start are read before anything is opened:
+	// the handler is built late here, after the Well and Wotan (Start).
+	httputil.RequireReadySettings("kanban")
+	if _, err := freshnessInterval(); err != nil {
+		fmt.Fprintf(os.Stderr, "kanban-app: %v; refusing to start\n", err)
+		os.Exit(1)
+	}
 	// Setup logging - use Kingdom's native logger
 	log = logger.NewWithConfig(logger.Config{
 		Level:         logger.InfoLevel,

@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"weak"
 
 	"github.com/rs/zerolog/log"
 
@@ -33,13 +34,32 @@ import (
 // nothing is known (no /ready route, no check yet, a ticker that stopped)
 // both series are absent: absent is for the rule's absent twin to say, and a
 // number in its place would be believed.
+//
+// The time is when the verdict was made, so a reader outside the process can
+// tell a gauge that is still checked from one that has stopped being checked:
+// the registry row west/series/readiness-checked owes it to be under five
+// minutes old (config/monitoring/expectations.yaml).
 const (
 	// EnvReadyCheckInterval is how often a program asks its own /ready: a
-	// duration above zero. Anything else is refused at start.
+	// duration from readyCheckMin to ReadyCheckIntervalMax. Anything else is
+	// refused at start.
 	EnvReadyCheckInterval = "READY_CHECK_INTERVAL"
 	// EnvReadyCheckTimeout is how long one answer may take before the
-	// program counts as not ready: a duration above zero.
+	// program counts as not ready: from readyCheckMin to ReadyCheckTimeoutMax.
 	EnvReadyCheckTimeout = "READY_CHECK_TIMEOUT"
+
+	// readyCheckMin is the floor of both: a check more often than once a
+	// second is load, not knowledge, and a /ready that asks a dependency
+	// needs that long.
+	readyCheckMin = time.Second
+	// ReadyCheckIntervalMax and ReadyCheckTimeoutMax are the ceilings. With
+	// both at their ceiling a healthy service's verdict is at most three
+	// minutes old, under the five its rule allows (defaults.ready_max_silence
+	// in the registry, and the row that reads the checked-at time). Above
+	// them the gauge would hold a 1 for hours after /ready turned, and say
+	// so to no one: READY_CHECK_INTERVAL=6h is a slip for 6s.
+	ReadyCheckIntervalMax = 2 * time.Minute
+	ReadyCheckTimeoutMax  = time.Minute
 
 	// DefaultReadyCheckInterval is the scrape interval of Prometheus here.
 	DefaultReadyCheckInterval = 15 * time.Second
@@ -70,32 +90,77 @@ type Readiness struct {
 	waiting atomic.Bool
 	rounds  atomic.Int64
 
-	// For Instrument: the mux that served a request last, and the one start.
-	mux   atomic.Pointer[http.ServeMux]
-	start sync.Once
+	// For Instrument (watch): the mux that served a request last, and the
+	// life of the check, which starts with a request and ends when the
+	// server that answered it is shut down.
+	mux     atomic.Pointer[http.ServeMux]
+	running atomic.Bool
+	lastSrv atomic.Pointer[http.Server]
+	life    sync.Mutex
+	stop    context.CancelFunc                 // not nil while a check runs
+	over    chan struct{}                      // closed when that check has ended
+	servers map[weak.Pointer[http.Server]]bool // seen; true once shut down
 }
 
 // readyCheckSettings reads the two settings. One that is set and is not a
-// duration above zero is an error, never a fallback to the default: a check
-// that silently runs at another pace than the one asked for is a setting
-// nobody can trust.
+// duration inside its bounds is an error that names it and its value, never
+// a fallback to the default: a check that silently runs at another pace than
+// the one asked for is a setting nobody can trust.
 func readyCheckSettings() (interval, timeout time.Duration, err error) {
 	interval, timeout = DefaultReadyCheckInterval, DefaultReadyCheckTimeout
 	for _, s := range []struct {
-		env string
-		d   *time.Duration
-	}{{EnvReadyCheckInterval, &interval}, {EnvReadyCheckTimeout, &timeout}} {
+		env  string
+		d    *time.Duration
+		max  time.Duration
+		like string
+	}{
+		{EnvReadyCheckInterval, &interval, ReadyCheckIntervalMax, "15s"},
+		{EnvReadyCheckTimeout, &timeout, ReadyCheckTimeoutMax, "5s"},
+	} {
 		v := strings.TrimSpace(os.Getenv(s.env))
 		if v == "" {
 			continue
 		}
 		d, perr := time.ParseDuration(v)
-		if perr != nil || d <= 0 {
-			return 0, 0, fmt.Errorf("%s=%q: want a duration above zero, such as 15s", s.env, v)
+		if perr != nil || d < readyCheckMin || d > s.max {
+			return 0, 0, fmt.Errorf("%s=%q: want a duration from %s to %s, such as %s",
+				s.env, v, short(readyCheckMin), short(s.max), s.like)
 		}
 		*s.d = d
 	}
 	return interval, timeout, nil
+}
+
+// short is a duration without its zero parts: 2m, not 2m0s.
+func short(d time.Duration) string {
+	s := d.String()
+	if strings.HasSuffix(s, "m0s") {
+		s = strings.TrimSuffix(s, "0s")
+	}
+	if strings.HasSuffix(s, "h0m") {
+		s = strings.TrimSuffix(s, "0m")
+	}
+	return s
+}
+
+// refuseStart is how a service that cannot be given its readiness check
+// stops: one line on stderr with the service, the setting and its value, and
+// status 1. Never a panic (a goroutine dump, status 2) and never a default.
+// A test puts a recorder in its place.
+var refuseStart = func(service string, err error) {
+	fmt.Fprintf(os.Stderr, "%s: %v; refusing to start\n", service, err)
+	os.Exit(1)
+}
+
+// RequireReadySettings refuses the start when READY_CHECK_INTERVAL or
+// READY_CHECK_TIMEOUT cannot be used. NewServiceMetrics does the same when
+// the handler is built, which in every service is before it listens; a
+// program that opens a store or a bus before that calls this first, so that
+// it stops with nothing open.
+func RequireReadySettings(service string) {
+	if _, _, err := readyCheckSettings(); err != nil {
+		refuseStart(service, err)
+	}
 }
 
 // NewReadiness registers the two readiness series of service with reg (nil:
@@ -301,22 +366,94 @@ func (w *readyWriter) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
-// watch is Instrument's part: note the mux that serves, and at the first
-// request served start the ticker. Not before: main may still be building
+// watch is Instrument's part, called with every request served: note the mux
+// that serves, start the check if none runs, and tie its end to the server
+// that answered.
+//
+// The check starts with a request and not before: main may still be building
 // what the /ready handler reads, and a request on a connection proves it is
-// done. The first check comes one interval later, so a process that serves
+// done. Its first round comes one interval later, so a process that serves
 // for less than that (nearly every test) is never asked behind its back.
-func (r *Readiness) watch(mux *http.ServeMux) {
+//
+// It ends when a server that served it is shut down (http.Server.Shutdown):
+// from then on /ready would be asked against dependencies that are being
+// closed. Another server that still serves the same handler starts it again
+// with its next request. A handler called with no server (a test's recorder)
+// has nothing to end its check but the process.
+func (r *Readiness) watch(mux *http.ServeMux, req *http.Request) {
 	if r == nil {
 		return
 	}
 	if r.mux.Load() != mux {
 		r.mux.Store(mux)
 	}
-	r.start.Do(func() {
-		go func() {
-			time.Sleep(r.interval)
-			r.Run(context.Background(), func(ctx context.Context) (bool, bool) { return askReady(ctx, r.mux.Load()) })
-		}()
-	})
+	srv, _ := req.Context().Value(http.ServerContextKey).(*http.Server)
+	if r.running.Load() && r.lastSrv.Load() == srv {
+		return // every request but the first of a server
+	}
+	r.life.Lock()
+	defer r.life.Unlock()
+	if srv != nil {
+		key := weak.Make(srv)
+		down, seen := r.servers[key]
+		if down {
+			return // still answering while it shuts down: starts nothing
+		}
+		if !seen {
+			if r.servers == nil {
+				r.servers = map[weak.Pointer[http.Server]]bool{}
+			}
+			for k := range r.servers { // servers that are gone (tests build many)
+				if k.Value() == nil {
+					delete(r.servers, k)
+				}
+			}
+			r.servers[key] = false
+			srv.RegisterOnShutdown(func() { r.serverDown(key) })
+		}
+	}
+	r.lastSrv.Store(srv)
+	if r.stop != nil {
+		return
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	before, over := r.over, make(chan struct{})
+	r.stop, r.over = stop, over
+	r.running.Store(true)
+	go func() {
+		defer close(over)
+		if before != nil {
+			<-before // the check that was stopped takes its verdict away first
+		}
+		first := time.NewTimer(r.interval)
+		defer first.Stop()
+		select {
+		case <-ctx.Done():
+			return
+		case <-first.C:
+		}
+		r.Run(ctx, func(ctx context.Context) (bool, bool) { return askReady(ctx, r.mux.Load()) })
+	}()
+}
+
+// serverDown ends the check: a server that served it is shutting down.
+func (r *Readiness) serverDown(key weak.Pointer[http.Server]) {
+	r.life.Lock()
+	defer r.life.Unlock()
+	r.servers[key] = true
+	if r.stop != nil {
+		r.stop()
+		r.stop = nil
+		r.running.Store(false)
+	}
+}
+
+// ended is closed when the check that runs now has ended; nil when none runs.
+func (r *Readiness) ended() <-chan struct{} {
+	r.life.Lock()
+	defer r.life.Unlock()
+	if r.stop == nil {
+		return nil
+	}
+	return r.over
 }

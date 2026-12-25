@@ -5,8 +5,13 @@ package httputil
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -49,13 +54,20 @@ func readyValue(t *testing.T, svc string) string {
 	return ""
 }
 
-// fastReady sets the two settings for one test and builds the service's
-// metrics with them.
+// fastReady builds a service's metrics and gives its check an interval and a
+// timeout shorter than the settings allow (a second is their floor), before
+// anything is served.
 func fastReady(t *testing.T, svc, interval, timeout string) *ServiceMetrics {
 	t.Helper()
-	t.Setenv(EnvReadyCheckInterval, interval)
-	t.Setenv(EnvReadyCheckTimeout, timeout)
-	return NewServiceMetrics(svc)
+	m := NewServiceMetrics(svc)
+	var err error
+	if m.ready.interval, err = time.ParseDuration(interval); err != nil {
+		t.Fatal(err)
+	}
+	if m.ready.timeout, err = time.ParseDuration(timeout); err != nil {
+		t.Fatal(err)
+	}
+	return m
 }
 
 // get sends one request through h, as a client would.
@@ -118,10 +130,31 @@ func TestReady_OnlyOKIsReady(t *testing.T) {
 	if ready, known := MuxReady(mux)(context.Background()); !ready || !known {
 		t.Errorf("a body with no status line: ready=%v known=%v, want ready", ready, known)
 	}
+	// As on a connection, the first status stands: a body is a 200, and a
+	// second WriteHeader changes nothing.
+	mux = http.NewServeMux()
+	mux.HandleFunc("/ready", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("ok"))
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+	if ready, _ := MuxReady(mux)(context.Background()); !ready {
+		t.Error("a body, then WriteHeader(503): not ready; on a connection that answer is a 200")
+	}
+	mux = http.NewServeMux()
+	mux.HandleFunc("/ready", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		w.WriteHeader(http.StatusOK)
+	})
+	if ready, _ := MuxReady(mux)(context.Background()); ready {
+		t.Error("WriteHeader(503), then WriteHeader(200): ready; on a connection that answer is a 503")
+	}
 }
 
-// Step 71.2: the interval is a setting, 15s when unset; one that is no
-// interval is refused, never replaced by the default.
+// Step 71.2: the interval is a setting, 15s when unset. One that is no
+// duration, or outside its bounds, is refused and never replaced by the
+// default. The bounds: under a second is load, not knowledge; over two
+// minutes (a minute for the timeout) a healthy service's verdict could be
+// older than the five minutes its rule allows (6h for 6s was taken once).
 func TestReady_Settings(t *testing.T) {
 	for _, tc := range []struct {
 		interval, timeout string
@@ -131,14 +164,21 @@ func TestReady_Settings(t *testing.T) {
 		{"", "", 15 * time.Second, 5 * time.Second, ""},
 		{"30s", "2s", 30 * time.Second, 2 * time.Second, ""},
 		{" 1m ", "", time.Minute, 5 * time.Second, ""},
+		{"1s", "1s", time.Second, time.Second, ""},
+		{"2m", "1m", 2 * time.Minute, time.Minute, ""},
 		{"0", "", 0, 0, EnvReadyCheckInterval},
 		{"0s", "", 0, 0, EnvReadyCheckInterval},
 		{"-15s", "", 0, 0, EnvReadyCheckInterval},
 		{"15", "", 0, 0, EnvReadyCheckInterval},
 		{"soon", "", 0, 0, EnvReadyCheckInterval},
+		{"999ms", "", 0, 0, EnvReadyCheckInterval},
+		{"2m1s", "", 0, 0, EnvReadyCheckInterval},
+		{"6h", "", 0, 0, EnvReadyCheckInterval},
 		{"", "0", 0, 0, EnvReadyCheckTimeout},
 		{"", "-1s", 0, 0, EnvReadyCheckTimeout},
 		{"", "never", 0, 0, EnvReadyCheckTimeout},
+		{"", "500ms", 0, 0, EnvReadyCheckTimeout},
+		{"", "61s", 0, 0, EnvReadyCheckTimeout},
 	} {
 		t.Setenv(EnvReadyCheckInterval, tc.interval)
 		t.Setenv(EnvReadyCheckTimeout, tc.timeout)
@@ -149,8 +189,9 @@ func TestReady_Settings(t *testing.T) {
 			}
 			continue
 		}
-		if err == nil || !strings.Contains(err.Error(), tc.bad) {
-			t.Errorf("interval %q timeout %q: err %v, want one naming %s", tc.interval, tc.timeout, err, tc.bad)
+		value := strings.TrimSpace(tc.interval + tc.timeout)
+		if err == nil || !strings.Contains(err.Error(), tc.bad+"="+strconv.Quote(value)) {
+			t.Errorf("interval %q timeout %q: err %v, want one naming %s and its value", tc.interval, tc.timeout, err, tc.bad)
 		}
 		if _, err := NewReadiness("t_ready_settings", metrics.NewRegistry()); err == nil {
 			t.Errorf("interval %q timeout %q: NewReadiness took it", tc.interval, tc.timeout)
@@ -158,20 +199,73 @@ func TestReady_Settings(t *testing.T) {
 	}
 }
 
-// ... and for a service behind the shared middleware "refused" is at start:
-// it does not come up with a check that never runs.
-func TestReady_BadIntervalRefusedAtStart(t *testing.T) {
+// swapRefuse puts a recorder in place of the refusal for one test.
+func swapRefuse(t *testing.T) *[]string {
+	t.Helper()
+	var got []string
+	prev := refuseStart
+	refuseStart = func(service string, err error) { got = append(got, service+": "+err.Error()) }
+	t.Cleanup(func() { refuseStart = prev })
+	return &got
+}
+
+// ... and for a service behind the shared middleware "refused" is at start,
+// through one function, with the service, the variable and its value: never
+// a panic, never a default.
+func TestReady_BadSettingIsRefusedAtStart(t *testing.T) {
+	got := swapRefuse(t)
 	t.Setenv(EnvReadyCheckInterval, "0")
-	defer func() {
-		r := recover()
-		if r == nil {
-			t.Fatal("NewServiceMetrics started with READY_CHECK_INTERVAL=0")
-		}
-		if msg, _ := r.(string); !strings.Contains(msg, EnvReadyCheckInterval) {
-			t.Errorf("the refusal does not name the setting: %v", r)
-		}
-	}()
-	NewServiceMetrics("t_ready_refused")
+	m := NewServiceMetrics("t_ready_refused")
+	if len(*got) != 1 || !strings.Contains((*got)[0], `t_ready_refused: READY_CHECK_INTERVAL="0"`) {
+		t.Fatalf("refusals: %q, want one naming the service, the variable and its value", *got)
+	}
+	// The stand-in returns, as the real one never does: nothing may be half built.
+	mux := http.NewServeMux()
+	mux.HandleFunc("/ready", func(http.ResponseWriter, *http.Request) {})
+	if code := get(m.Instrument(mux, mux), "/ready"); code != http.StatusOK {
+		t.Errorf("the handler of a refused service answers %d", code)
+	}
+
+	*got = nil
+	t.Setenv(EnvReadyCheckInterval, "")
+	t.Setenv(EnvReadyCheckTimeout, "2h")
+	RequireReadySettings("t_ready_early")
+	if len(*got) != 1 || !strings.Contains((*got)[0], `t_ready_early: READY_CHECK_TIMEOUT="2h"`) {
+		t.Errorf("RequireReadySettings: %q", *got)
+	}
+	*got = nil
+	t.Setenv(EnvReadyCheckTimeout, "3s")
+	RequireReadySettings("t_ready_early")
+	NewServiceMetrics("t_ready_taken")
+	if len(*got) != 0 {
+		t.Errorf("good settings were refused: %q", *got)
+	}
+}
+
+// The refusal itself, in a process of its own: one line on stderr, status 1,
+// nothing served and no goroutine dump.
+func TestReady_RefusalIsOneLineAndStatusOne(t *testing.T) {
+	if os.Getenv("READY_REFUSAL_CHILD") == "1" {
+		NewServiceMetrics("t_child")
+		fmt.Println("served")
+		os.Exit(0)
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestReady_RefusalIsOneLineAndStatusOne$")
+	cmd.Env = append(os.Environ(), "READY_REFUSAL_CHILD=1", EnvReadyCheckInterval+"=6h")
+	var stdout, stderr strings.Builder
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+		t.Fatalf("exit = %v, want status 1; stderr: %s", err, stderr.String())
+	}
+	want := `t_child: READY_CHECK_INTERVAL="6h": want a duration from 1s to 2m, such as 15s; refusing to start` + "\n"
+	if stderr.String() != want {
+		t.Errorf("stderr %q, want the one line %q", stderr.String(), want)
+	}
+	if strings.Contains(stdout.String(), "served") {
+		t.Error("the program went on after the refusal")
+	}
 }
 
 // Step 71.2: the check runs on its own ticker, in process: no listener
@@ -467,6 +561,11 @@ func TestReady_OldVerdictIsNotRepeated(t *testing.T) {
 	if _, ok := r.value(); !ok {
 		t.Error("a verdict 40s old is dropped; two rounds of interval and timeout are 40s")
 	}
+	// The time is when the verdict was made, not when it is read: read 40s
+	// later it must say so, or nothing outside the process can see it age.
+	if at, ok := r.checkedAt(); !ok || at != 1_800_000_000 {
+		t.Errorf("checked-at read 40s later: %v %v, want the time of the verdict, 1800000000", at, ok)
+	}
 	now = now.Add(time.Second)
 	if v, ok := r.value(); ok {
 		t.Errorf("a verdict 41s old is still given as %v", v)
@@ -483,7 +582,7 @@ func TestReady_OldVerdictIsNotRepeated(t *testing.T) {
 // WatchReady is the same check for a program outside the middleware, on a
 // registry of its own.
 func TestWatchReady(t *testing.T) {
-	t.Setenv(EnvReadyCheckInterval, "10ms")
+	t.Setenv(EnvReadyCheckInterval, "1s")
 	t.Setenv(EnvReadyCheckTimeout, "1s")
 	reg := metrics.NewRegistry()
 	mux := http.NewServeMux()
@@ -514,4 +613,123 @@ func TestWatchReady(t *testing.T) {
 	if err := WatchReady(ctx, "", reg, MuxReady(mux)); err == nil {
 		t.Error("WatchReady took a service with no name")
 	}
+}
+
+// A service that stays ready keeps its two series: every round renews the
+// verdict, changed or not. (If only a change renewed it, a healthy service
+// would vanish after two rounds and come back when it broke.)
+func TestReady_SteadyVerdictIsRenewed(t *testing.T) {
+	svc := "t_ready_steady"
+	m := fastReady(t, svc, "10ms", "10ms")
+	mux := http.NewServeMux()
+	mux.HandleFunc("/ready", func(http.ResponseWriter, *http.Request) {})
+	get(m.Instrument(mux, mux), "/x")
+	eventually(t, "ready 1", func() bool { return readyValue(t, svc) == "1" })
+	for range 15 { // 150ms: more than seven times two rounds of 10ms + 10ms
+		time.Sleep(10 * time.Millisecond)
+		if v := readyValue(t, svc); v != "1" {
+			t.Fatalf("ready = %q for a service that answers 200 all along", v)
+		}
+	}
+}
+
+// serve puts h on a real server on loopback and returns it with its URL.
+func serve(t *testing.T, h http.Handler) (*http.Server, string) {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: h, ReadHeaderTimeout: time.Second}
+	go func() { _ = srv.Serve(l) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	return srv, "http://" + l.Addr().String()
+}
+
+func fetch(t *testing.T, url string) {
+	t.Helper()
+	resp, err := http.Get(url) // #nosec G107 -- the test's own server
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+}
+
+// Step 71.6 on the Instrument path: the check ends when the server that
+// served it is shut down. Its goroutine returns, what it said goes with it,
+// and /ready is not asked against dependencies that are being closed.
+func TestReady_StopsWhenTheServerShutsDown(t *testing.T) {
+	svc := "t_ready_shutdown"
+	m := fastReady(t, svc, "10ms", "1s")
+	var asked atomic.Int64
+	mux := http.NewServeMux()
+	mux.HandleFunc("/ready", func(http.ResponseWriter, *http.Request) { asked.Add(1) })
+	mux.HandleFunc("/x", func(http.ResponseWriter, *http.Request) {})
+	srv, url := serve(t, m.Instrument(mux, mux))
+	fetch(t, url+"/x")
+	eventually(t, "ready 1", func() bool { return readyValue(t, svc) == "1" })
+	ended := m.ready.ended()
+	if ended == nil {
+		t.Fatal("no check is running though the gauge is there")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ended:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the check's goroutine is still there 2s after Shutdown")
+	}
+	if v := readyValue(t, svc); v != "" {
+		t.Errorf("ready = %q after Shutdown, want no series", v)
+	}
+	n := asked.Load()
+	time.Sleep(60 * time.Millisecond)
+	if asked.Load() != n {
+		t.Errorf("/ready was asked after Shutdown: %d then %d", n, asked.Load())
+	}
+	if m.ready.ended() != nil {
+		t.Error("a check is running again though nothing was served since Shutdown")
+	}
+}
+
+// One server of two shut down: the check ends with it, and the next request
+// the other one answers starts it again. A request that still reaches the
+// handler in the name of the server that is down starts nothing.
+func TestReady_AnotherServerStartsItAgain(t *testing.T) {
+	svc := "t_ready_two_servers"
+	m := fastReady(t, svc, "10ms", "1s")
+	mux := http.NewServeMux()
+	mux.HandleFunc("/ready", func(http.ResponseWriter, *http.Request) {})
+	mux.HandleFunc("/x", func(http.ResponseWriter, *http.Request) {})
+	h := m.Instrument(mux, mux)
+	a, urlA := serve(t, h)
+	_, urlB := serve(t, h)
+	fetch(t, urlA+"/x")
+	eventually(t, "ready 1 through the first server", func() bool { return readyValue(t, svc) == "1" })
+	first := m.ready.ended()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := a.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-first:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the check did not end when its server shut down")
+	}
+	late := httptest.NewRequest(http.MethodGet, "/x", nil)
+	late = late.WithContext(context.WithValue(late.Context(), http.ServerContextKey, a))
+	h.ServeHTTP(httptest.NewRecorder(), late)
+	time.Sleep(30 * time.Millisecond)
+	if m.ready.ended() != nil {
+		t.Fatal("a request on the server that is shut down started the check again")
+	}
+
+	fetch(t, urlB+"/x")
+	eventually(t, "ready 1 again through the server that still serves", func() bool { return readyValue(t, svc) == "1" })
 }

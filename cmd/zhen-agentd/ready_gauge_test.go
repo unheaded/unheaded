@@ -20,7 +20,7 @@ import (
 // M1): with the model away, which is its normal state, /ready is 503 and the
 // gauge is 1; with vor away it is 0.
 func TestReadinessGaugeIsVorAlone(t *testing.T) {
-	t.Setenv(httputil.EnvReadyCheckInterval, "10ms")
+	t.Setenv(httputil.EnvReadyCheckInterval, "1s")
 	var vorUp atomic.Bool
 	vorUp.Store(true)
 	vor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -39,7 +39,7 @@ func TestReadinessGaugeIsVorAlone(t *testing.T) {
 	}
 	wait := func(want string) {
 		t.Helper()
-		deadline := time.Now().Add(5 * time.Second)
+		deadline := time.Now().Add(10 * time.Second)
 		for time.Now().Before(deadline) {
 			rec := httptest.NewRecorder()
 			prom.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))

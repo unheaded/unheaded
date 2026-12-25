@@ -20,7 +20,7 @@ import (
 // preflight H4): it starts its own readiness gauge, which is what its /ready
 // answers, on the /metrics page it already serves.
 func TestReadinessGaugeOnMetrics(t *testing.T) {
-	t.Setenv(httputil.EnvReadyCheckInterval, "10ms")
+	t.Setenv(httputil.EnvReadyCheckInterval, "1s")
 	state := NewCollectorState()
 	mux := http.NewServeMux()
 	mux.Handle("/ready", &ReadyHandler{State: state})
@@ -32,7 +32,7 @@ func TestReadinessGaugeOnMetrics(t *testing.T) {
 	}
 	wait := func(want string) {
 		t.Helper()
-		deadline := time.Now().Add(2 * time.Second)
+		deadline := time.Now().Add(10 * time.Second)
 		for time.Now().Before(deadline) {
 			rec := httptest.NewRecorder()
 			mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))

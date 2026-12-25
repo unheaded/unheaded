@@ -118,7 +118,7 @@ func TestReadyIsEveryPersonaWriting(t *testing.T) {
 
 // The gauge is on the honeypot's own /metrics, with the series of pkg/httputil.
 func TestReadinessGaugeOnMetrics(t *testing.T) {
-	t.Setenv(httputil.EnvReadyCheckInterval, "10ms")
+	t.Setenv(httputil.EnvReadyCheckInterval, "1s")
 	s := readyRig(t, "decoys: []\npersonas:\n  - {name: router, kind: router}\n")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -128,7 +128,7 @@ func TestReadinessGaugeOnMetrics(t *testing.T) {
 	h := s.m.httpServer().Handler
 	wait := func(want string) {
 		t.Helper()
-		deadline := time.Now().Add(2 * time.Second)
+		deadline := time.Now().Add(10 * time.Second)
 		for time.Now().Before(deadline) {
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
