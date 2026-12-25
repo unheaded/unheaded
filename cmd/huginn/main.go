@@ -464,10 +464,10 @@ func main() {
 		return body
 	}
 
-	dl := &delivery{textfileDir: cfg.TextfileDir}
-	pushing := cfg.Sinks.VictoriaMetrics.Enabled && cfg.Sinks.VictoriaMetrics.URL != ""
-	if pushing {
-		dl.pushEvery = cfg.Sinks.VictoriaMetrics.PushInterval.Duration
+	dl, err := newDelivery(cfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "huginn: %v\n", err)
+		os.Exit(1)
 	}
 	scrapePage, err := withReadiness(context.Background(), dl, allMetrics)
 	if err != nil {
@@ -476,21 +476,9 @@ func main() {
 	}
 	mux := newMux(func(h string) any { return collect(h) }, label, scrapePage)
 
-	go func() {
-		if !pushing {
-			return
-		}
-		pushURL := strings.TrimRight(cfg.Sinks.VictoriaMetrics.URL, "/") + "/api/v1/import/prometheus"
-		client := &http.Client{Timeout: 5 * time.Second}
-		for {
-			if err := pushOnce(client, pushURL, allMetrics()); err != nil {
-				fmt.Fprintf(os.Stderr, "huginn: vm push failed: %v\n", err)
-			} else {
-				dl.pushed(time.Now())
-			}
-			time.Sleep(cfg.Sinks.VictoriaMetrics.PushInterval.Duration)
-		}
-	}()
+	go dl.pushLoop(context.Background(), &http.Client{Timeout: 5 * time.Second}, allMetrics, func(err error) {
+		fmt.Fprintf(os.Stderr, "huginn: vm push failed: %v\n", err)
+	})
 
 	fmt.Fprintf(os.Stderr, "huginn: host=%s listen=%s vm=%s push_interval=%s disk_interval=%s\n",
 		label, cfg.Listen,

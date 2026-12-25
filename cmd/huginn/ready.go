@@ -27,8 +27,45 @@ const pushStalePeriods = 3
 // and the textfile directory can be read, where it has one.
 type delivery struct {
 	pushEvery   time.Duration // 0: no sink to push to
+	pushURL     string        // VictoriaMetrics' import endpoint
 	textfileDir string        // "": none
 	lastPush    atomic.Int64  // unix nanoseconds of the last push that was taken
+}
+
+// newDelivery is what huginn owes by its configuration. A sink that is
+// switched on with no interval is refused: the loop would never rest.
+func newDelivery(cfg Config) (*delivery, error) {
+	d := &delivery{textfileDir: cfg.TextfileDir}
+	if vm := cfg.Sinks.VictoriaMetrics; vm.Enabled && vm.URL != "" {
+		if vm.PushInterval.Duration <= 0 {
+			return nil, fmt.Errorf("sinks.victoria_metrics.push_interval is %s: want a duration above zero", vm.PushInterval.Duration)
+		}
+		d.pushEvery = vm.PushInterval.Duration
+		d.pushURL = strings.TrimRight(vm.URL, "/") + "/api/v1/import/prometheus"
+	}
+	return d, nil
+}
+
+// pushLoop sends page to VictoriaMetrics now and every pushEvery until ctx
+// ends, and records each push that was taken: this loop and nothing else is
+// what readiness knows of the sink. With no sink it returns at once.
+func (d *delivery) pushLoop(ctx context.Context, client *http.Client, page func() string, complain func(error)) {
+	if d.pushEvery <= 0 {
+		return
+	}
+	t := time.NewTicker(d.pushEvery)
+	defer t.Stop()
+	for ctx.Err() == nil {
+		if err := pushOnce(client, d.pushURL, page()); err != nil {
+			complain(err)
+		} else {
+			d.pushed(time.Now())
+		}
+		select {
+		case <-ctx.Done():
+		case <-t.C:
+		}
+	}
 }
 
 // pushed records a push VictoriaMetrics took.
