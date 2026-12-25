@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Stevie Bellis.
+
+package main
+
+import (
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"text/tabwriter"
+	"time"
+
+	"unheaded/pkg/cmdline"
+	"unheaded/pkg/expectations"
+)
+
+func runCheck(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("warden check", flag.ContinueOnError)
+	root := fs.String("root", ".", "the repository, for the runbook links and the include; empty: an installed copy, where neither is there")
+	registry := fs.String("registry", os.Getenv("WARDEN_REGISTRY"), "the registry (env WARDEN_REGISTRY; default config/monitoring/expectations.yaml under --root)")
+	sources := fs.String("log-sources", os.Getenv("WARDEN_LOG_SOURCES"), "the log sources, in place of the registry's include (env WARDEN_LOG_SOURCES)")
+	host := fs.String("host", "", "count this host's rows only")
+	s := cmdline.Spec{Name: "warden check", Purpose: "Read the registry of expected signals and count its rows by host and kind."}
+	if code, exit := cmdline.ParseSet(fs, s, args, stdout, stderr); exit {
+		return code
+	}
+	if *registry == "" {
+		*registry = filepath.Join(*root, "config", "monitoring", "expectations.yaml")
+	}
+	f, err := expectations.Load(*registry, expectations.Options{Root: *root, LogSources: *sources})
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "warden:", err)
+		return 1
+	}
+	if _, ok := f.Hosts[*host]; !ok && *host != "" {
+		return cmdline.ReportUsageError(stderr, s, "host %q is not in the registry", *host)
+	}
+	printCounts(stdout, f, *host, time.Now())
+	return 0
+}
+
+// printCounts writes one line a host and kind, one a host, and one for all.
+func printCounts(w io.Writer, f *expectations.File, only string, now time.Time) {
+	counts := f.Counts()
+	hosts := make([]string, 0, len(counts))
+	for h := range counts {
+		if only == "" || h == only {
+			hosts = append(hosts, h)
+		}
+	}
+	sort.Strings(hosts)
+	t := tabwriter.NewWriter(w, 0, 8, 2, ' ', 0)
+	line := func(host, kind string, c expectations.Count) {
+		_, _ = fmt.Fprintf(t, "%s\t%s\t%d\t%d\t%d\t%d\t%d\n", host, kind, c.Total(), c.Covered, c.Planned, c.Waived, c.Gap)
+	}
+	_, _ = fmt.Fprintln(t, "HOST\tKIND\tROWS\tCOVERED\tPLANNED\tWAIVED\tGAP")
+	var all expectations.Count
+	for _, h := range hosts {
+		var sum expectations.Count
+		for _, k := range expectations.Kinds {
+			if c, ok := counts[h][k]; ok {
+				line(h, k, c)
+				sum = sum.Add(c)
+			}
+		}
+		line(h, "all", sum)
+		all = all.Add(sum)
+	}
+	if only == "" {
+		line("all", "all", all)
+	}
+	_ = t.Flush()
+	_, _ = fmt.Fprintln(w, "Covered: something evaluates it today. Planned: expected, or meant to be, and nothing does yet.")
+	old := 0
+	for _, r := range f.OldGaps(now) {
+		if only == "" || r.Host == only {
+			old++
+		}
+	}
+	_, _ = fmt.Fprintf(w, "Log sources known not to arrive for longer than %s: %d\n", f.Defaults.GapMaxAge, old)
+}

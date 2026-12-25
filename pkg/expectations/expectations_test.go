@@ -1,0 +1,393 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Stevie Bellis.
+
+package expectations
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+const goodHead = `schema: unheaded.monitoring.expectations/v1
+defaults:
+  heartbeat_max_silence: 10m
+  timer_factor: 2
+  daily_max_silence: 26h
+  ready_max_silence: 5m
+  gap_max_age: 30d
+  volume: {below: 0.10, of: median, over: 7d, min_days: 4}
+hosts:
+  west: {warden: planned}
+  east: {warden: planned}
+  pihole: {warden: none, watched_by: west}
+  lan: {warden: none, watched_by: west}
+include:
+  log_sources: sources.yaml
+expectations:
+`
+
+const unitRow = `  - signal: west/unit/app
+    host: west
+    kind: unit
+    match: app.service
+    boot: enabled
+    absence: the application is down and nobody can log in
+    owner: stevie
+    runbook: wiki/Page.md#unit
+`
+
+const goodSources = `schema: unheaded.logging.sources/v1
+sources:
+  - {id: west/app, host: west, kind: journal-unit, match: app.service, retention: operational, max_silence: 6h, canary: logger, owner: architect, status: shipped}
+  - {id: west/quiet, host: west, kind: journal-unit, match: quiet.service, retention: operational, max_silence: n/a, canary: logger, owner: architect, status: shipped}
+  - {id: pihole/dns, host: pihole, kind: syslog-device, match: 192.0.2.9 dns, retention: operational, max_silence: 1h, canary: logger, owner: architect, status: gap, since: "2026-11-03"}
+  - {id: "device:192.0.2.77", host: "device:192.0.2.77", kind: syslog-device, match: 192.0.2.77, retention: operational, max_silence: 1h, canary: logger, owner: architect, status: "blocked:D7", since: "2026-12-20"}
+  - {id: west/no, host: west, kind: journal-unit, match: no.service, retention: operational, max_silence: n/a, canary: logger, owner: architect, status: "excluded:nothing to read there"}
+`
+
+// fixture writes a small repository and returns its root.
+func fixture(t *testing.T, registry, sources string) string {
+	t.Helper()
+	root := t.TempDir()
+	write(t, root, "expectations.yaml", registry)
+	write(t, root, "sources.yaml", sources)
+	write(t, root, "wiki/Page.md", "# Page\n\n## Unit\n\ntext\n")
+	return root
+}
+
+func write(t *testing.T, root, name, text string) {
+	t.Helper()
+	p := filepath.Join(root, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func loadText(t *testing.T, registry string) (*File, error) {
+	t.Helper()
+	root := fixture(t, registry, goodSources)
+	return Load(filepath.Join(root, "expectations.yaml"), Options{Root: root})
+}
+
+func mustLoad(t *testing.T, registry string) *File {
+	t.Helper()
+	f, err := loadText(t, registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// row builds one valid row of a kind from the unit row's common fields.
+func row(kind, name, rest string) string {
+	r := "  - signal: west/" + kind + "/" + name + "\n    host: west\n    kind: " + kind + `
+    absence: the thing this stands for does not work any more
+    owner: stevie
+    runbook: wiki/Page.md#unit
+`
+	for _, l := range strings.Split(rest, "\n") {
+		if l != "" {
+			r += "    " + l + "\n"
+		}
+	}
+	return r
+}
+
+func TestDefaultsFillAndARowsOwnValueWins(t *testing.T) {
+	f := mustLoad(t, goodHead+unitRow+
+		row("unit", "own", "match: own.service\nboot: manual\nmax_silence: 17m")+
+		row("timer", "daily", "match: daily.timer\ncadence: 1d")+
+		row("timer", "often", "match: often.timer\ncadence: 15m")+
+		row("timer", "weekly", "match: weekly.timer\ncadence: 7d")+
+		row("job", "nightly", "match: nightly\ncadence: 1d\nseries: x_last_success_timestamp_seconds")+
+		row("heartbeat", "beat", "match: beat_seconds")+
+		row("delivery", "mail", "match: mail_seconds")+
+		row("volume", "lines", "match: lines_total\nform: counter\nproduced_by: v\nmin_volume: 5\nmax_silence: 2h")+
+		row("volume", "own-rule", "match: lines_total\nform: counter\nproduced_by: v\nmin_volume: 5\nmax_silence: 2h\nvolume: {below: 0.5, of: median, over: 14d, min_days: 7}"))
+	want := map[string]Window{
+		"west/unit/app": "5m", "west/unit/own": "17m", "west/timer/daily": "26h", "west/timer/often": "30m",
+		"west/timer/weekly": "14d", "west/job/nightly": "2d", "west/heartbeat/beat": "10m", "west/delivery/mail": "26h",
+		"west/volume/lines": "2h", "west/log-source/app": "6h",
+	}
+	for s, w := range want {
+		if r, ok := f.Row(s); !ok || r.MaxSilence != w {
+			t.Errorf("%s: max_silence %q, want %q (found %v)", s, r.MaxSilence, w, ok)
+		}
+	}
+	if r, _ := f.Row("west/unit/app"); r.Urgency != "none" || !r.Owed() || r.Scope != "system" {
+		t.Errorf("unit defaults: %+v", r)
+	}
+	if r, _ := f.Row("west/volume/lines"); r.Volume.Below != 0.10 || r.Volume.MinDays != 4 {
+		t.Errorf("volume default: %+v", r.Volume)
+	}
+	if r, _ := f.Row("west/volume/own-rule"); r.Volume.Below != 0.5 || r.Volume.MinDays != 7 {
+		t.Errorf("a row's own baseline lost: %+v", r.Volume)
+	}
+}
+
+func TestRefused(t *testing.T) {
+	sub := func(old, new string) string {
+		s := goodHead + unitRow
+		if !strings.Contains(s, old) {
+			t.Fatalf("fixture has no %q", old)
+		}
+		return strings.Replace(s, old, new, 1)
+	}
+	with := func(rows ...string) string { return goodHead + unitRow + strings.Join(rows, "") }
+	page := "match: cmd/app\nurl: https://127.0.0.1:20000/"
+	for name, c := range map[string]struct{ text, want string }{
+		"unknown field":          {sub("    owner: stevie", "    onwer: stevie"), "onwer"},
+		"unknown default":        {sub("timer_factor: 2", "timer_factr: 2"), "timer_factr"},
+		"schema":                 {sub("expectations/v1", "expectations/v2"), "schema"},
+		"no rows":                {goodHead, "vacuously"},
+		"two documents":          {sub("expectations:\n", "expectations:\n") + "---\nschema: x\n", "more than one document"},
+		"unknown kind":           {with(row("rumour", "a", "match: a")), "kind"},
+		"duplicate":              {with(unitRow), "duplicate signal"},
+		"other host":             {sub("signal: west/", "signal: east/"), "does not start with its own host"},
+		"other kind":             {sub("signal: west/unit/", "signal: west/timer/"), "does not start with its own host"},
+		"unknown host":           {strings.ReplaceAll(sub("host: west", "host: north"), "west/unit", "north/unit"), "not under hosts"},
+		"address in a signal":    {sub("west/unit/app", "west/unit/10.0.0.1"), "no address"},
+		"window without unit":    {with(row("unit", "b", "match: b.service\nboot: enabled\nmax_silence: 5")), "max_silence"},
+		"window in seconds":      {with(row("unit", "b", "match: b.service\nboot: enabled\nmax_silence: 90s")), "max_silence"},
+		"window zero":            {with(row("unit", "b", "match: b.service\nboot: enabled\nmax_silence: 0m")), "is zero"},
+		"window endless":         {with(row("unit", "b", "match: b.service\nboot: enabled\nmax_silence: 999d")), "400d"},
+		"default zero":           {sub("gap_max_age: 30d", "gap_max_age: 0d"), "defaults.gap_max_age"},
+		"default left out":       {sub("  daily_max_silence: 26h\n", ""), "defaults.daily_max_silence"},
+		"factor":                 {sub("timer_factor: 2", "timer_factor: 0"), "timer_factor"},
+		"baseline":               {sub("below: 0.10", "below: 1.5"), "below"},
+		"baseline days":          {sub("min_days: 4", "min_days: 9"), "min_days"},
+		"window under cadence":   {with(row("timer", "b", "match: b.timer\ncadence: 1d\nmax_silence: 1h")), "shorter than its cadence"},
+		"window of a year":       {with(row("timer", "b", "match: b.timer\ncadence: 1d\nmax_silence: 365d")), "times its cadence"},
+		"timer without cadence":  {with(row("timer", "b", "match: b.timer\nmax_silence: 1h")), "needs its cadence"},
+		"no window at all":       {with(row("series", "b", "match: b\nform: present\nproduced_by: x")), "max_silence is empty"},
+		"short absence":          {sub("the application is down and nobody can log in", "it is down"), "absence"},
+		"absence is the signal":  {sub("the application is down and nobody can log in", "west/unit/app"), "absence"},
+		"absence of two lines":   {sub("the application is down and nobody can log in", `"the application is down\nand nobody can log in"`), "one line"},
+		"no owner":               {sub("    owner: stevie\n", ""), "owner"},
+		"waived without reason":  {with(row("unit", "b", "match: b.service\nstatus: waived")), "status"},
+		"waived, reason empty":   {with(row("unit", "b", "match: b.service\nstatus: \"waived:  \"")), "needs a reason"},
+		"planned without reason": {with(row("unit", "b", "match: b.service\nstatus: \"planned:\"")), "needs a reason"},
+		"status gap by hand":     {with(row("unit", "b", "match: b.service\nstatus: \"gap: I say so, truly\"")), "status"},
+		"urgency page":           {with(row("unit", "b", "match: b.service\nboot: enabled\nurgency: page")), "Stevie's word"},
+		"urgency other":          {with(row("unit", "b", "match: b.service\nboot: enabled\nurgency: loud")), "urgency"},
+		"runbook file":           {sub("wiki/Page.md#unit", "wiki/Nowhere.md"), "names no file"},
+		"runbook section":        {sub("wiki/Page.md#unit", "wiki/Page.md#nowhere"), "no section"},
+		"runbook left out":       {sub("    runbook: wiki/Page.md#unit\n", ""), "names no file"},
+		"runbook outside":        {sub("wiki/Page.md#unit", "../../etc/passwd"), "names no file"},
+		"unit without boot":      {sub("    boot: enabled\n", ""), "boot"},
+		"option as a unit":       {sub("match: app.service", "match: --all.service"), "match"},
+		"field of another kind":  {sub("    boot: enabled\n", "    boot: enabled\n    min_volume: 3\n"), "min_volume means nothing"},
+		"warden word":            {sub("west: {warden: planned}", "west: {warden: yes-please}"), "warden"},
+		"nobody watches":         {sub("pihole: {warden: none, watched_by: west}", "pihole: {warden: none}"), "watched_by"},
+		"log source by hand":     {with(row("log-source", "b", "match: b")), "one list, not two"},
+		"no include":             {sub("  log_sources: sources.yaml", "  log_sources: \"\""), "include.log_sources is empty"},
+		"include missing":        {sub("log_sources: sources.yaml", "log_sources: other.yaml"), "include.log_sources"},
+		"page without url":       {with(row("page", "b", "match: cmd/app")), "nothing could ever evaluate it"},
+		"ready without a way":    {with(row("ready", "b", "match: cmd/app")), "nothing could ever evaluate it"},
+		"url by name":            {with(row("page", "b", "match: cmd/app\nurl: https://example.org:443/")), "IP address"},
+		"url with a login":       {with(row("page", "b", "match: cmd/app\nurl: https://a:b@127.0.0.1:1/")), "only"},
+		"500 as presence":        {with(row("page", "b", page+"\nexpect_status: [502]")), "expect_status"},
+		"depends on nothing":     {with(row("page", "b", page+"\ndepends_on: west/unit/none")), "depends_on"},
+		"depends on enabled":     {with(row("page", "b", page+"\ndepends_on: west/unit/app")), "depends_on"},
+		"file, relative":         {with(row("file", "b", "match: a/b\ncadence: 1d\nproduced_by: x")), "clean absolute path"},
+		"file, dotdot":           {with(row("file", "b", "match: /a/../b\ncadence: 1d\nproduced_by: x")), "clean absolute path"},
+		"file, no producer":      {with(row("file", "b", "match: /a/b\ncadence: 1d")), "produced_by"},
+		"series, form":           {with(row("series", "b", "match: b\nmax_silence: 1h\nproduced_by: x")), "form"},
+		"series, over alone":     {with(row("series", "b", "match: b\nform: over\nproduced_by: x")), "over:"},
+		"volume, no floor":       {with(row("volume", "b", "match: b\nform: gauge\nmax_silence: 1h\nproduced_by: x")), "min_volume"},
+		"artifact, no inputs":    {with(row("artifact", "b", "match: docs/a.md\nmax_silence: 7d")), "inputs"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, err := loadText(t, c.text)
+			if err == nil {
+				t.Fatalf("accepted")
+			}
+			if f != nil {
+				t.Error("a refused file was returned all the same")
+			}
+			if !strings.Contains(err.Error(), c.want) {
+				t.Errorf("error does not say %q:\n%v", c.want, err)
+			}
+		})
+	}
+}
+
+func TestEveryFindingIsNamedAtOnce(t *testing.T) {
+	_, err := loadText(t, strings.Replace(goodHead, "timer_factor: 2", "timer_factor: 0", 1)+unitRow+
+		row("unit", "b", "match: b.service\nboot: enabled\nmax_silence: 5")+
+		row("timer", "c", "match: c.timer"))
+	if err == nil {
+		t.Fatal("accepted")
+	}
+	for _, w := range []string{"timer_factor", "row 2 (west/unit/b)", "row 3 (west/timer/c)"} {
+		if !strings.Contains(err.Error(), w) {
+			t.Errorf("the error does not name %s:\n%v", w, err)
+		}
+	}
+}
+
+func TestIncludeIsNeverSkipped(t *testing.T) {
+	for name, c := range map[string]struct{ sources, want string }{
+		"not YAML":         {"sources: [", "include.log_sources"},
+		"empty":            {"schema: unheaded.logging.sources/v1\nsources: []\n", "vacuously"},
+		"a bad row":        {strings.Replace(goodSources, "max_silence: 6h", "max_silence: soon", 1), "max_silence"},
+		"zero window":      {strings.Replace(goodSources, "max_silence: 6h", "max_silence: 0h", 1), "is zero"},
+		"gap with no date": {strings.Replace(goodSources, `, since: "2026-11-03"`, "", 1), "since"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := fixture(t, goodHead+unitRow, c.sources)
+			_, err := Load(filepath.Join(root, "expectations.yaml"), Options{Root: root})
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("err = %v, want one saying %q", err, c.want)
+			}
+		})
+	}
+}
+
+func TestIncludedRows(t *testing.T) {
+	f := mustLoad(t, goodHead+unitRow)
+	state := map[string]string{}
+	for _, r := range f.Rows {
+		if r.Kind == KindLogSource {
+			state[r.Signal] = r.State()
+		}
+	}
+	want := map[string]string{
+		"west/log-source/app": StateExpected, "west/log-source/quiet": StateWaived,
+		"pihole/log-source/dns": StateGap, "lan/log-source/device-77": StateGap,
+	}
+	if len(state) != len(want) {
+		t.Errorf("rows = %v, want %v (an excluded source is no row)", state, want)
+	}
+	for s, w := range want {
+		if state[s] != w {
+			t.Errorf("%s: %q, want %q", s, state[s], w)
+		}
+	}
+	if r, _ := f.Row("pihole/log-source/dns"); r.LogID != "pihole/dns" || r.LogKind != "syslog-device" {
+		t.Errorf("the relay's source id is lost: %+v", r)
+	}
+	now := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
+	if old := f.OldGaps(now); len(old) != 1 || old[0].Signal != "pihole/log-source/dns" {
+		t.Errorf("OldGaps = %+v, want only the one of 2026-11-03", old)
+	}
+}
+
+func TestHostsAndWatchers(t *testing.T) {
+	f := mustLoad(t, goodHead+unitRow+strings.NewReplacer("west", "east").Replace(unitRow))
+	for _, r := range f.ForHost("west") {
+		if r.Host != "west" {
+			t.Errorf("ForHost(west) returned %s", r.Signal)
+		}
+	}
+	if n := len(f.ForHost("west")); n != 3 {
+		t.Errorf("ForHost(west): %d rows, want the unit and two log sources", n)
+	}
+	if n := len(f.WatchedFrom("west")); n != 5 {
+		t.Errorf("WatchedFrom(west): %d rows, want its own 3, the Pi-hole's and the device's", n)
+	}
+	if got := f.ForHost("east"); len(got) != 1 {
+		t.Errorf("ForHost(east) = %+v", got)
+	}
+}
+
+func TestInstalledCopyNeedsNoRepository(t *testing.T) {
+	root := fixture(t, goodHead+unitRow, goodSources)
+	reg, src := filepath.Join(root, "expectations.yaml"), filepath.Join(root, "sources.yaml")
+	if err := os.RemoveAll(filepath.Join(root, "wiki")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(reg, Options{LogSources: src}); err != nil {
+		t.Errorf("an installed copy refused: %v", err)
+	}
+	if _, err := Load(reg, Options{Root: root}); err == nil {
+		t.Error("the repository's own copy passed with its runbook gone")
+	}
+	if _, err := Load(reg, Options{LogSources: src + ".gone"}); err == nil {
+		t.Error("an installed copy passed with its log sources gone")
+	}
+}
+
+func TestEveryKindHasAnEvaluator(t *testing.T) {
+	for _, k := range Kinds {
+		if len(EvaluatedBy(k)) == 0 {
+			t.Errorf("kind %s is evaluated by nothing", k)
+		}
+		for _, e := range EvaluatedBy(k) {
+			if e.Name == "" || (e.Where != InStack && e.Where != InWarden && e.Where != InMailer && e.Where != InCI) {
+				t.Errorf("kind %s: evaluator %+v names nothing", k, e)
+			}
+		}
+	}
+	if len(evaluators) != len(Kinds) {
+		t.Errorf("%d kinds with an evaluator, %d kinds", len(evaluators), len(Kinds))
+	}
+	EvaluatedBy(KindHeartbeat)[0].Built = false
+	if !evaluators[KindHeartbeat][0].Built {
+		t.Error("a caller changed the table")
+	}
+}
+
+// An expected row that nothing evaluates yet is planned in the counts, never
+// covered; a warden that is built but not live on the host covers nothing.
+func TestCountsNeverCallAnUnwatchedRowCovered(t *testing.T) {
+	text := goodHead + unitRow +
+		row("unit", "w", "match: w.service\nstatus: \"waived: an example, never started\"") +
+		row("unit", "p", "match: p.service\nstatus: \"planned: installed by Phase 4\"") +
+		row("heartbeat", "beat", "match: beat_seconds")
+	f := mustLoad(t, text)
+	if got, want := f.Counts()["west"][KindUnit], (Count{Planned: 2, Waived: 1}); got != want {
+		t.Errorf("units = %+v, want %+v", got, want)
+	}
+	if got, want := f.Counts()["west"][KindHeartbeat], (Count{Covered: 1}); got != want {
+		t.Errorf("heartbeat = %+v, want %+v: HeartbeatMissing exists", got, want)
+	}
+	if got, want := f.Counts()["pihole"][KindLogSource], (Count{Gap: 1}); got != want {
+		t.Errorf("pihole = %+v, want %+v", got, want)
+	}
+
+	was := evaluators[KindUnit]
+	t.Cleanup(func() { evaluators[KindUnit] = was })
+	evaluators[KindUnit] = []Evaluator{{InWarden, "x", 4, true}}
+	if got, want := f.Counts()["west"][KindUnit], (Count{Planned: 2, Waived: 1}); got != want {
+		t.Errorf("warden built, host planned: %+v, want %+v", got, want)
+	}
+	f = mustLoad(t, strings.Replace(text, "west: {warden: planned}", "west: {warden: live}", 1))
+	if got, want := f.Counts()["west"][KindUnit], (Count{Covered: 1, Planned: 1, Waived: 1}); got != want {
+		t.Errorf("warden live: %+v, want %+v", got, want)
+	}
+}
+
+func TestPossibleFollowsTheRow(t *testing.T) {
+	f := mustLoad(t, goodHead+unitRow+
+		row("file", "prom", "match: /t/a.prom\ncadence: 1d\nproduced_by: x")+
+		row("file", "other", "match: /b/LATEST\ncadence: 1d\nproduced_by: x")+
+		row("series", "s", "match: s\nform: timestamp\ncadence: 1d\nproduced_by: x")+
+		row("ready", "gauge", "match: cmd/a\njob: a\nservice: a")+
+		row("ready", "asked", "match: cmd/b\nurl: http://127.0.0.1:1/ready"))
+	for s, want := range map[string][]string{
+		"west/file/prom":        {"ExpectedSeriesStale", "TestProvoke_File"},
+		"west/file/other":       {"TestProvoke_File"},
+		"west/series/s":         {"ExpectedSeriesStale"},
+		"west/ready/gauge":      {"ServiceNotReady"},
+		"west/ready/asked":      {"TestProvoke_Ready"},
+		"west/log-source/app":   {"ExpectedLogSourceSilent"},
+		"pihole/log-source/dns": {"ExpectedLogSourceSilent", "TestProvoke_LogSource"},
+	} {
+		r, _ := f.Row(s)
+		var got []string
+		for _, e := range f.possible(r) {
+			got = append(got, e.Name)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", s, got, want)
+		}
+	}
+}

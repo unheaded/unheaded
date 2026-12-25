@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -41,6 +42,9 @@ type Source struct {
 	Owner      string `yaml:"owner"`
 	Status     string `yaml:"status"`
 	Note       string `yaml:"note"`
+	// Since is the day (YYYY-MM-DD) a gap or a blocked source was first known
+	// not to arrive; pkg/expectations asks for it and tells its age.
+	Since string `yaml:"since"`
 	// Rate and Burst lower the syslog relay's per-sender limit for this
 	// source (messages/s and bucket size). Zero means the relay's flags.
 	Rate  int `yaml:"rate"`
@@ -135,6 +139,11 @@ func Validate(sources []Source) []error {
 		}
 		if strings.HasPrefix(s.Status, "excluded:") && len(strings.TrimSpace(strings.TrimPrefix(s.Status, "excluded:"))) < 8 {
 			errs = append(errs, fmt.Errorf("%s: an excluded source needs a reason, not %q", where, s.Status))
+		}
+		if s.Since != "" {
+			if _, err := time.Parse(time.DateOnly, s.Since); err != nil {
+				errs = append(errs, fmt.Errorf("%s: since %q is not a day, YYYY-MM-DD", where, s.Since))
+			}
 		}
 		if s.Rate < 0 || s.Burst < 0 {
 			errs = append(errs, fmt.Errorf("%s: rate and burst must not be negative", where))

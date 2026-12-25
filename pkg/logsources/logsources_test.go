@@ -263,3 +263,15 @@ func TestValidateRateNotNegative(t *testing.T) {
 		t.Errorf("errs = %v", errs)
 	}
 }
+
+func TestValidateSince(t *testing.T) {
+	row := senderRow("a/b", "192.0.2.1", "gap")
+	row.Since = "2026-11-03"
+	if errs := logsources.Validate([]logsources.Source{row}); len(errs) != 0 {
+		t.Errorf("a day refused: %v", errs)
+	}
+	row.Since = "last month"
+	if errs := logsources.Validate([]logsources.Source{row}); len(errs) != 1 || !strings.Contains(errs[0].Error(), "since") {
+		t.Errorf("errs = %v, want one naming since", errs)
+	}
+}

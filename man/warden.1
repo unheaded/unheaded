@@ -1,0 +1,28 @@
+.TH WARDEN 1 "2026-12-25" "unheaded b8bf6d196" "Unheaded Kingdom"
+.SH NAME
+warden \- Watch this host for the signals the registry expects (ADR\-116).
+.SH SYNOPSIS
+.B warden
+COMMAND [OPTION]...
+.SH DESCRIPTION
+Watch this host for the signals the registry expects (ADR\-116).
+.SH COMMANDS
+.TP
+.B check
+read the registry and count its rows by host and kind
+.SH OPTIONS
+.TP
+.B \-h, \-\-help
+display this help and exit
+.TP
+.B \-V, \-\-version
+output version information and exit
+.SH EXIT STATUS
+Exit codes: 0 done, 1 the registry does not hold, 2 usage.
+.SH EXAMPLES
+.EX
+warden check
+warden check \-\-host east
+.EE
+.SH SEE ALSO
+.BR unheaded (1)
