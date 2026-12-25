@@ -136,21 +136,41 @@ run 1 "a new evaluator that nothing provokes" "scripts/check-nothing.sh (InCI) i
 printf 'scripts/check-nothing.sh   # a later phase, surely\n' >>"${root}/docs/policy/monitors-unprovoked.txt"
 run 1 "... excused by a new line in the list" "which was not on it: the list only shrinks"
 
-fresh
-sed -i '/^TestProvoke_Unit/d' "${root}/docs/policy/monitors-unprovoked.txt"
-run 1 "a line taken off the list while nothing provokes its evaluator" "TestProvoke_Unit"
+# The next cases need an evaluator that is still to be built. What is still to
+# build shrinks with every phase, so the test plants one of its own: a row in
+# the copy's table, a line in the copy's list, a name in a copy of the gate's
+# tuple, and runs that copy of the gate.
+listed() {
+    fresh
+    mkdir -p "${root}/scripts"
+    cp "$(dirname "$gate")/check-monitors-can-fail.sh" "$(dirname "$gate")/check-monitors-can-fail.py" "${root}/scripts/"
+    sed -i 's/^\tKindDelivery: .*/&\n\tKindWorkflow + "y": {{InWarden, "TestProvoke_Fixture", 9, false}},/' "${root}/pkg/expectations/evaluators.go"
+    printf 'TestProvoke_Fixture   # the test'"'"'s own\n' >>"${root}/docs/policy/monitors-unprovoked.txt"
+    sed -i 's/^STILL_TO_BUILD = (/&\n    "TestProvoke_Fixture",/' "${root}/scripts/check-monitors-can-fail.py"
+    grep -q TestProvoke_Fixture "${root}/pkg/expectations/evaluators.go" && grep -q TestProvoke_Fixture "${root}/scripts/check-monitors-can-fail.py" ||
+        { echo "FAIL: the planted evaluator did not reach the copy" >&2; fail=1; }
+}
+run_copy() { local keep="$gate"; gate="${root}/scripts/check-monitors-can-fail.sh"; run "$@"; gate="$keep"; }
+
+listed
+run_copy 0 "a listed evaluator that is still to be built"
+
+listed
+sed -i '/^TestProvoke_Fixture/d' "${root}/docs/policy/monitors-unprovoked.txt"
+sed -i '/^    "TestProvoke_Fixture",$/d' "${root}/scripts/check-monitors-can-fail.py"
+run_copy 1 "a line taken off the list while nothing provokes its evaluator" "TestProvoke_Fixture"
 
 fresh
 printf 'ExpectedScrapeDown   # built\n' >>"${root}/docs/policy/monitors-unprovoked.txt"
 run 1 "an evaluator that can be provoked, put on the list" "ExpectedScrapeDown"
 
-fresh
-printf '\nfunc TestProvoke_Unit(t *testing.T) {}\n' >>"${root}/cmd/warden/main_test.go"
-run 1 "a listed evaluator whose test exists now" "TestProvoke_Unit can be provoked now"
+listed
+printf '\nfunc TestProvoke_Fixture(t *testing.T) {}\n' >>"${root}/cmd/warden/main_test.go"
+run_copy 1 "a listed evaluator whose test exists now" "TestProvoke_Fixture can be provoked now"
 # Built, and its line taken off the list: the name has to leave the gate's
 # own tuple in the same commit, or a later commit could list it again.
-sed -i '/^TestProvoke_Unit/d' "${root}/docs/policy/monitors-unprovoked.txt"
-run 1 "a line taken off the list and left in the gate" "TestProvoke_Unit is gone from docs/policy/monitors-unprovoked.txt and still in STILL_TO_BUILD"
+sed -i '/^TestProvoke_Fixture/d' "${root}/docs/policy/monitors-unprovoked.txt"
+run_copy 1 "a line taken off the list and left in the gate" "TestProvoke_Fixture is gone from docs/policy/monitors-unprovoked.txt and still in STILL_TO_BUILD"
 
 fresh
 rm "${root}/docs/policy/monitors-unprovoked.txt"

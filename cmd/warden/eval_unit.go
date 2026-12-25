@@ -129,6 +129,10 @@ func parseShow(out []byte, names, props []string) ([]unitState, error) {
 	}
 	states := make([]unitState, 0, len(names))
 	for i, b := range blocks {
+		if i >= len(names) { // cannot be: the counts were compared above; said again where the index is used
+			return nil, errors.New("more units in the answer than asked")
+		}
+		name := names[i]
 		var u unitState
 		seen := map[string]bool{}
 		for _, line := range strings.Split(b, "\n") {
@@ -158,7 +162,7 @@ func parseShow(out []byte, names, props []string) ([]unitState, error) {
 			var err error
 			switch k {
 			case "Id":
-				if v != names[i] {
+				if v != name {
 					err = errAnotherName
 				}
 			case "LoadState":
