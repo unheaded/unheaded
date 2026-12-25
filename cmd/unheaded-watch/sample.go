@@ -27,18 +27,22 @@ const (
 // nft runs nft with text on its stdin and returns what it printed.
 type nft func(ctx context.Context, stdin string, argv ...string) ([]byte, error)
 
-// capped keeps the first max bytes written to it.
+// capped keeps the first max bytes written to it. The buffer is a field, not
+// embedded: an embedded one lends its ReadFrom, io.Copy (which os/exec fills
+// an output writer with) prefers that to Write, and the cap is never asked.
 type capped struct {
-	bytes.Buffer
+	buf bytes.Buffer
 	max int
 }
 
 func (c *capped) Write(p []byte) (int, error) {
-	if room := c.max - c.Len(); room > 0 {
-		c.Buffer.Write(p[:min(len(p), room)])
+	if room := c.max - c.buf.Len(); room > 0 {
+		c.buf.Write(p[:min(len(p), room)])
 	}
 	return len(p), nil
 }
+
+func (c *capped) Bytes() []byte { return c.buf.Bytes() }
 
 func realNft(ctx context.Context, stdin string, argv ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, nftTimeout)
