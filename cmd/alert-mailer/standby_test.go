@@ -367,7 +367,8 @@ func TestOneDigestADayBetweenTwoMailers(t *testing.T) {
 					}
 					if sc.want.eastSays != "" {
 						d := w.east.mails("ticket")[0]
-						if !(strings.Contains(d.Subject, "from the standby on east") || strings.Contains(d.Subject, "both mailers set standby")) || !strings.Contains(d.Body, sc.want.eastSays) {
+						named := strings.Contains(d.Subject, "from the standby on east") || strings.Contains(d.Subject, "both mailers set standby")
+						if !named || !strings.Contains(d.Body, sc.want.eastSays) {
 							t.Errorf("the standby's digest does not say why it writes (%q):\n%s\n%s", sc.want.eastSays, d.Subject, d.Body)
 						}
 					}

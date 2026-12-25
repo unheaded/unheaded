@@ -373,7 +373,7 @@ func TestCheckConfig(t *testing.T) {
 	f, _ := h.beats(t, "west", "primary", "east")
 	h.env["WOTAN_ADDR"], h.env["AUTH_KEY_FILE"] = "https://wotan.example:18000", filepath.Join(f.Keys, "warden-west.key")
 	h.env["ALERTS_SIGNING_KEY_FILE"] = filepath.Join(h.dir, "absent.key")
-	code, out, errOut = check()
+	code, _, errOut = check()
 	if code != exitConfig || !strings.Contains(errOut, "ALERTS_SIGNING_KEY_FILE") {
 		t.Errorf("a signing key that is not there: exit %d, %q", code, errOut)
 	}

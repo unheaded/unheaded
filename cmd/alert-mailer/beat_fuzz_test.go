@@ -122,7 +122,7 @@ func FuzzBeat(f *testing.F) {
 		}
 		for _, name := range []string{"west", "east"} {
 			moved := !b.of(name, now).LastSeen.IsZero()
-			if moved && !(ok && name == host) {
+			if moved && (!ok || name != host) {
 				t.Fatalf("a request for %q moved %s's last-seen time (status %d)", host, name, rec.Code)
 			}
 		}
