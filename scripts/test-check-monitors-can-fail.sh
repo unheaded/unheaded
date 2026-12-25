@@ -147,6 +147,10 @@ run 1 "an evaluator that can be provoked, put on the list" "ExpectedScrapeDown"
 fresh
 printf '\nfunc TestProvoke_Unit(t *testing.T) {}\n' >>"${root}/cmd/warden/main_test.go"
 run 1 "a listed evaluator whose test exists now" "TestProvoke_Unit can be provoked now"
+# Built, and its line taken off the list: the name has to leave the gate's
+# own tuple in the same commit, or a later commit could list it again.
+sed -i '/^TestProvoke_Unit/d' "${root}/docs/policy/monitors-unprovoked.txt"
+run 1 "a line taken off the list and left in the gate" "TestProvoke_Unit is gone from docs/policy/monitors-unprovoked.txt and still in STILL_TO_BUILD"
 
 fresh
 rm "${root}/docs/policy/monitors-unprovoked.txt"
