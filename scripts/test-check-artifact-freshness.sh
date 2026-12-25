@@ -158,6 +158,7 @@ commit 0 "all"
 echo b >"$R/src/a"
 commit 8 "the input, eight days on" src/a
 expect "an input newer by more than the window fails, and both are named" 1 'west/artifact/list: docs/list.md \(2025-06-15, [0-9a-f]+\) is behind input src \(2025-06-23, [0-9a-f]+\) by 8 days; it may be 7'
+refuse "a row with a finding is not also called a pass" '^\[PASS\] west/artifact/list'
 expect "a bare run checks" 1 'is behind input src'
 expect "the same with --check" 1 'is behind input src' -- --check
 expect "--report says the same and exits 0" 0 'is behind input src' -- --report
@@ -171,6 +172,8 @@ echo x >"$R/other"
 commit 0 "all"
 echo b >"$R/src/a"
 commit 3 "the input, three days on" src/a
+echo c >"$R/src/a"
+commit 6 "the input again, six days on" src/a
 echo y >"$R/other"
 commit 9 "something else" other
 expect "six days after its input changed a document may still follow" 0 '^\[PASS\] west/artifact/list'
@@ -180,6 +183,17 @@ expect "eight days after, it did not follow" 1 'west/artifact/list: docs/list.md
 echo list2 >"$R/docs/list.md"
 commit 12 "the document follows" docs/list.md
 expect "a document that followed passes again" 0 '^\[PASS\] west/artifact/list'
+
+new two-inputs
+registry "$(row list 'match: docs/list.md' 'inputs: [src, lib]' 'max_silence: 7d')"
+mkdir -p "$R/lib"
+echo a >"$R/src/a"
+echo a >"$R/lib/a"
+echo list >"$R/docs/list.md"
+commit 0 "all"
+echo b >"$R/lib/a"
+commit 8 "the second input, eight days on" lib/a
+expect "every input is looked at, not the first alone" 1 'west/artifact/list: docs/list.md .* is behind input lib '
 
 new missing
 registry "$LIST"

@@ -78,7 +78,7 @@ func TestArtifactsAreWrittenALineARow(t *testing.T) {
 	root := artifactTree(t,
 		artifactRow("list", listRow)+
 			artifactRow("copy", "match: docs/copy.md\nmirrors: docs/list.md\nmax_silence: 1d")+
-			artifactRow("keys", "match: configs/keys\nstatus: \"waived: kept out of git\"\nsince: \"2026-12-01\"")+
+			artifactRow("keys", "match: configs/keys\nmax_silence: 7d\nstatus: \"waived: kept out of git\"\nsince: \"2026-12-01\"")+
 			"  - signal: west/unit/app\n    host: west\n    kind: unit\n    match: app.service\n    boot: enabled\n    absence: the application is down and nobody can log in\n    owner: stevie\n    runbook: wiki/Page.md#artifact\n",
 		nil)
 	code, out, errout := call("check", "--artifacts", "--root", root)
