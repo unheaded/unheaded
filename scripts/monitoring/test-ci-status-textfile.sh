@@ -24,6 +24,7 @@ cat >"$T/bin/curl" <<FAKE
 #!/usr/bin/env bash
 url="\${!#}"
 printf '%s\n' "\$url" >>"$T/urls"
+printf '%s\n' "\$*" >>"$T/args"
 kind=branch
 [[ "\$url" == *"event=schedule"* ]] && kind=scheduled
 [[ "\${FAKE_DOWN:-}" != "\$kind" ]] || { echo "curl: (22) The requested URL returned error: 403" >&2; exit 22; }
@@ -31,7 +32,10 @@ cat "\${FAKE_DIR:-$HERE/testdata}/ci-runs-\$kind.json"
 FAKE
 chmod +x "$T/bin/curl"
 F="$T/out/ci_status.prom"
-run() { PATH="$T/bin:$PATH" CI_STATUS_API=http://fake.invalid bash "$SCRIPT" "$T/out"; }
+# The script's clock is the fixture's: 2026-12-25 00:00:00 UTC. A test that
+# read the machine's would turn with the calendar.
+NOW="$(date -u -d 2026-12-25T00:00:00Z +%s)"
+run() { PATH="$T/bin:$PATH" CI_STATUS_API=http://fake.invalid CI_STATUS_NOW="$NOW" bash "$SCRIPT" "$T/out"; }
 epoch() { date -u -d "$1" +%s; }
 success() { grep -qxF "unheaded_ci_run_success{workflow=\"$1\"} $2" "$F"; }
 finished() { grep -qxF "unheaded_ci_run_finished_timestamp_seconds{workflow=\"$1\"} $(epoch "$2")" "$F"; }
@@ -51,7 +55,14 @@ check "in progress and cancelled are skipped: the last one that finished" finish
 check "a push run is not a scheduled run, whatever the API sends" finished scorecard.yml 2026-12-20T03:02:30Z
 check "only a skipped run: no line" bash -c "! grep -q 'finished.*sbom-audit' '$F'"
 check "the label is the workflow's file, not its display name" bash -c "! grep -E '^unheaded_ci_run_finished' '$F' | grep -qv 'workflow=\"[a-z-]*\\.yml\"'"
-check "Dependabot's runs, a quote in a path, a subdirectory, a time in words: no line" bash -c "[[ \$(grep -c '^unheaded_ci_run_finished_timestamp_seconds{' '$F') == 4 ]]"
+check "Dependabot's runs, a quote in a path, a subdirectory, a time in words, a name of 130 letters: no line" bash -c "[[ \$(grep -c '^unheaded_ci_run_finished_timestamp_seconds{' '$F') == 5 ]]"
+# Review S9: a run dated ahead of now is not believed; an outside service's
+# word would make that workflow never late. Five minutes of skew are let by.
+check "a run dated 2099 is not the newest: the last one before now is" finished security.yml 2026-12-24T02:17:45Z
+check "four minutes ahead is skew, and is written" finished skewed.yml 2026-12-25T00:04:00Z
+check "five minutes and a second ahead: no line" bash -c "! grep -q 'finished.*ahead.yml' '$F'"
+check "nothing is written that is ahead of now and the skew" bash -c "! awk -v max=$((NOW + 300)) '/^unheaded_ci_run_finished_timestamp_seconds\{/ && \$2 > max { bad = 1 } END { exit !bad }' '$F'"
+check "both answers are asked for with a size limit" bash -c "[[ \$(grep -c -- '--max-filesize 4000000' '$T/args') == 2 ]]"
 check "both questions were asked, the scheduled one of every branch" bash -c "
 	[[ \$(wc -l <'$T/urls') == 2 ]] &&
 	grep -qF '/repos/unheaded/unheaded/actions/runs?branch=develop&per_page=30' '$T/urls' &&
@@ -76,6 +87,29 @@ check "a scheduled answer that is not JSON: exit 1, the old file stays" bash -c 
 echo '{"message": "API rate limit exceeded"}' >"$T/bad/ci-runs-scheduled.json"
 FAKE_DIR="$T/bad" run >/dev/null 2>&1 && st=0 || st=$?
 check "a scheduled answer with no list of runs is not 'no run': exit 1, the old file stays" bash -c "[[ $st == 1 ]] && cmp -s '$F' '$T/before'"
+
+# Review S10: what an answer may make the script write is capped. More
+# workflows than CI_STATUS_MAX_WORKFLOWS, or an answer over CI_STATUS_MAX_BYTES,
+# is refused whole: the old file stays.
+jq -n '{workflow_runs: [range(0; 100) | {name: "W\(.)", path: ".github/workflows/w\(.).yml", event: "schedule", status: "completed", conclusion: "success", created_at: "2026-12-24T10:00:00Z", updated_at: "2026-12-24T10:01:00Z"}]}' >"$T/bad/ci-runs-scheduled.json"
+FAKE_DIR="$T/bad" run >/dev/null 2>&1 && st=0 || st=$?
+check "100 scheduled workflows in one answer: exit 1, the old file stays" bash -c "[[ $st == 1 ]] && cmp -s '$F' '$T/before' && [[ \$(ls -A '$T/out' | wc -l) == 1 ]]"
+FAKE_DIR="$T/bad" CI_STATUS_MAX_WORKFLOWS=100 run && st=0 || st=$?
+check "CI_STATUS_MAX_WORKFLOWS=100 takes them" bash -c "[[ $st == 0 ]] && [[ \$(grep -c '^unheaded_ci_run_finished_timestamp_seconds{' '$F') == 100 ]]"
+cp "$T/before" "$F"
+CI_STATUS_MAX_BYTES=1000 run >/dev/null 2>&1 && st=0 || st=$?
+check "an answer over CI_STATUS_MAX_BYTES: exit 1, the old file stays" bash -c "[[ $st == 1 ]] && cmp -s '$F' '$T/before'"
+for bad in 0 abc 1001; do
+	CI_STATUS_MAX_WORKFLOWS=$bad run >/dev/null 2>&1 && st=0 || st=$?
+	check "CI_STATUS_MAX_WORKFLOWS=$bad is refused with exit 2" test "$st" -eq 2
+done
+for bad in -1 soon 3601; do
+	CI_STATUS_CLOCK_SKEW=$bad run >/dev/null 2>&1 && st=0 || st=$?
+	check "CI_STATUS_CLOCK_SKEW=$bad is refused with exit 2" test "$st" -eq 2
+done
+CI_STATUS_CLOCK_SKEW=0 run
+check "CI_STATUS_CLOCK_SKEW=0: four minutes ahead is ahead" bash -c "! grep -q 'finished.*skewed.yml' '$F'"
+cp "$T/before" "$F"
 
 # No scheduled run has finished (GitHub switches a schedule off after 60 days
 # without a commit): the file is written, with no line of the new series. The
