@@ -221,7 +221,7 @@ Each section is where an alert about that kind leads. "Will be judged by" names 
 
 `match` is a timer. Missing: it is not active or enabled, its service failed, or it last fired longer ago than `max_silence`. What it leaves behind has rows of its own (`series`, `file`). Will be judged by the warden.
 
-A `scope: user` timer belongs to another account's manager, which the warden cannot ask. It reads that account's textfile instead (`user_units_<uid>.prom`, written every 5 minutes by `unheaded-user-units.timer`): `unheaded_user_unit_active{unit}`, `unheaded_user_unit_failed{unit}` and `unheaded_user_timer_last_trigger_timestamp_seconds{unit}`. A timer that has not fired since its manager started has no trigger line; whether a user unit is enabled is not written.
+A `scope: user` timer belongs to another account's manager, which the warden cannot ask. It reads that account's textfile instead (`user_units_<uid>.prom`, written every 5 minutes by `unheaded-user-units.timer`): `unheaded_user_unit_active{unit}`, `unheaded_user_unit_failed{unit}` and `unheaded_user_timer_last_trigger_timestamp_seconds{unit}`. A timer that has not fired since its manager started has no trigger line; whether a user unit is enabled is not written. Only loaded units have lines at all: a user unit that was never started after a boot has no `active` line, and the reader must take "no active line" as not active, never as unknown-so-fine.
 
 1. `systemctl list-timers --all <timer>` (`systemctl --user` for `scope: user`)
 2. `journalctl -u <service> -n 50`
@@ -254,10 +254,14 @@ The gauge is `unheaded_service_ready{service}`, with `unheaded_service_ready_che
 | Program | Its gauge is |
 |---|---|
 | akira, trace-collector | its `/ready`: one sweep done; one event processed |
-| syslog-relay | its `/ready`: the journal took the last line it was given (a constant 200 before 2026-12-25) |
+| syslog-relay | its `/ready` (a constant 200 before 2026-12-25): ready until the journal refuses a line. Then not ready, until the journal takes a line, or until no line has been refused for a minute and the journal's socket takes a connection again. The second is for a relay nobody is sending to; a journal that is there and takes nothing keeps refusing and stays not ready |
 | zhen-agentd | vor alone. Its `/ready` also asks the model, which runs by hand or at night, so `/ready` is 503 most of the day with nothing wrong and the row has no `url` |
 | honeypot (no `/ready`) | every decoy that is switched on listens, and every persona that is on wrote its counters within a minute |
 | huginn (no `/ready`) | VictoriaMetrics took a push within three push periods, where it pushes, and the textfile directory can be read |
+
+A gauge can only be as true as the `/ready` behind it. Three of them are a constant 200 (wotan, unheaded-auth, alert-mailer) and two latch (akira after its first sweep, trace-collector after its first event): their gauge is 1 or absent, and their rows say so in `note:`.
+
+The checked-at time is read too. `west/series/readiness-checked` (`form: over`) is true for any readiness gauge in Prometheus whose verdict is more than five minutes old: `time() - unheaded_service_ready_checked_timestamp_seconds > 300`, held for a minute, one alert a series. A program drops its own verdict after two rounds (40s at the defaults); this row is the reader outside the program, for a 1 that has stopped being checked and is still being served.
 
 `service` is the label a rule sees. Prometheus gives the dashboard's and Wotan's targets a `service` label of its own (`dashboard-backend`, `wotan`), which wins over the program's (`dashboard`, kept as `exported_service`); the rows name what Prometheus has. A service with no scrape job (chaos-controller, the Zhen chat and its front) exports the gauge and only the warden's `url` speaks for it.
 

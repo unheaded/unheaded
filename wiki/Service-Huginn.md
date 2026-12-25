@@ -24,7 +24,7 @@ Huginn runs natively on each Kingdom host (west, east), not in a container. It r
 
 | | |
 |---|---|
-| `GET /metrics` | Prometheus text. It ends with `unheaded_service_ready{service="huginn"}` and its checked-at time ([[Expectations]], "ready"): 1 while VictoriaMetrics took a push within three push periods (where huginn pushes; only a 2xx answer is a push that was taken) and the textfile directory can be read (where it has one). Checked every `READY_CHECK_INTERVAL` (15s). The two lines are on the scrape only, not in the push: the scrape job names the host |
+| `GET /metrics` | Prometheus text. It ends with `unheaded_service_ready{service="huginn"}` and its checked-at time ([[Expectations]], "ready"): 1 while VictoriaMetrics took a push within three push periods (where huginn pushes; only a 2xx answer is a push that was taken; a sink that is switched on with `push_interval` 0 stops the start) and the textfile directory can be read (where it has one). Checked every `READY_CHECK_INTERVAL` (15s). The two lines are on the scrape only, not in the push: the scrape job names the host |
 | `GET /host-summary` | JSON in the dashboard's per-host shape |
 | `GET /health` | liveness |
 
