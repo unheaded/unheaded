@@ -25,11 +25,11 @@ groups:
         for: 2m
         labels:
           severity: warning
-          urgency: none
+          urgency: "none"
           signal: "west/volume/backup-size"
-          kind: volume
-          host: west
-          finding: drop
+          kind: "volume"
+          host: "west"
+          finding: "drop"
         annotations:
           summary: "west/volume/backup-size is under 0.5 of what it usually is at this hour: the Well's backup set is half of what it was: a database is missing from it"
           description: "west/volume/backup-size: unheaded_well_backup_size_bytes is {{ $value | humanize }}: under 0.5 of its median at this hour on the last 3 days (2 needed, a median of 3000000 at least)"
@@ -37,14 +37,15 @@ groups:
       - alert: ExpectedVolumeDrop
         expr: |
           absent_over_time(unheaded_well_backup_size_bytes[1h])
-        for: 30m
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 3600)
+        for: 2m
         labels:
           severity: warning
-          urgency: none
+          urgency: "none"
           signal: "west/volume/backup-size"
-          kind: volume
-          host: west
-          finding: absent
+          kind: "volume"
+          host: "west"
+          finding: "absent"
         annotations:
           summary: "west/volume/backup-size has not been there for 1h: the Well's backup set is half of what it was: a database is missing from it"
           description: "west/volume/backup-size: no sample of unheaded_well_backup_size_bytes for 1h: gone is not low"
@@ -73,11 +74,11 @@ groups:
         for: 2m
         labels:
           severity: warning
-          urgency: none
+          urgency: "none"
           signal: "west/volume/log-lines"
-          kind: volume
-          host: west
-          finding: drop
+          kind: "volume"
+          host: "west"
+          finding: "drop"
         annotations:
           summary: "west/volume/log-lines is under 0.1 of what it usually is at this hour: west logs a tenth of what it does at this hour: something stopped talking"
           description: "west/volume/log-lines: the rise of unheaded_log_lines_total{host=\"west\"} in 1h is {{ $value | humanize }}: under 0.1 of its median at this hour on the last 7 days (4 needed, a median of 190 at least)"
@@ -85,14 +86,15 @@ groups:
       - alert: ExpectedVolumeDrop
         expr: |
           absent_over_time(unheaded_log_lines_total{host="west"}[1h])
-        for: 30m
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 3600)
+        for: 2m
         labels:
           severity: warning
-          urgency: none
+          urgency: "none"
           signal: "west/volume/log-lines"
-          kind: volume
-          host: west
-          finding: absent
+          kind: "volume"
+          host: "west"
+          finding: "absent"
         annotations:
           summary: "west/volume/log-lines has not been there for 1h: west logs a tenth of what it does at this hour: something stopped talking"
           description: "west/volume/log-lines: no sample of unheaded_log_lines_total{host=\"west\"} for 1h: gone is not low"

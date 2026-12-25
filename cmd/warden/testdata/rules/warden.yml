@@ -11,30 +11,31 @@ groups:
     rules:
       - alert: ExpectationsNotEvaluated
         expr: |
-          sum(unheaded_warden_signals{host="west"}) < 6
+          sum(unheaded_warden_signals{host="west"}) < 7
         for: 5m
         labels:
           severity: warning
-          urgency: none
+          urgency: "none"
           signal: "west/warden/signals"
-          kind: warden
-          host: west
-          finding: fewer
+          kind: "warden"
+          host: "west"
+          finding: "fewer"
         annotations:
           summary: "the warden of west looks at fewer signals than the registry holds for it: what is missing on west goes unsaid, and nothing in the stack knows"
-          description: "west/warden/signals: the sum of unheaded_warden_signals{host=\"west\"} is {{ $value | humanize }}; the registry holds 6 rows a warden answers for there"
+          description: "west/warden/signals: the sum of unheaded_warden_signals{host=\"west\"} is {{ $value | humanize }}; the registry holds 7 rows a warden answers for there"
           runbook_url: "wiki/Expectations.md#expectationsnotevaluated"
       - alert: ExpectationsNotEvaluated
         expr: |
           absent_over_time(unheaded_warden_signals{host="west"}[5m])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
         for: 2m
         labels:
           severity: warning
-          urgency: none
+          urgency: "none"
           signal: "west/warden/signals"
-          kind: warden
-          host: west
-          finding: absent
+          kind: "warden"
+          host: "west"
+          finding: "absent"
         annotations:
           summary: "the warden of west reports nothing: what is missing on west goes unsaid, and nothing in the stack knows"
           description: "west/warden/signals: no sample of unheaded_warden_signals{host=\"west\"} for 5m"
@@ -49,11 +50,11 @@ groups:
         for: 2m
         labels:
           severity: warning
-          urgency: none
+          urgency: "none"
           signal: "west/unit/app"
-          kind: unit
-          host: west
-          finding: missing
+          kind: "unit"
+          host: "west"
+          finding: "missing"
         annotations:
           summary: "the warden of west finds west/unit/app missing: the application is down and nobody can log in"
           description: "west/unit/app: unheaded_expectation_missing{signal=\"west/unit/app\"} is 1"
@@ -64,11 +65,11 @@ groups:
         for: 2m
         labels:
           severity: warning
-          urgency: none
+          urgency: "none"
           signal: "west/unit/byhand"
-          kind: unit
-          host: west
-          finding: missing
+          kind: "unit"
+          host: "west"
+          finding: "missing"
         annotations:
           summary: "the warden of west finds west/unit/byhand missing: the thing started by hand is not started"
           description: "west/unit/byhand: unheaded_expectation_missing{signal=\"west/unit/byhand\"} is 1"
@@ -83,15 +84,34 @@ groups:
         for: 2m
         labels:
           severity: warning
-          urgency: none
+          urgency: "none"
           signal: "west/container/dns"
-          kind: container
-          host: west
-          finding: missing
+          kind: "container"
+          host: "west"
+          finding: "missing"
         annotations:
           summary: "the warden of west finds west/container/dns missing: the Pi-hole is gone: no name is served on the LAN"
           description: "west/container/dns: unheaded_expectation_missing{signal=\"west/container/dns\"} is 1"
           runbook_url: "wiki/Expectations.md#container"
+
+  - name: expectations-file
+    interval: 1m
+    rules:
+      - alert: ExpectationMissing
+        expr: |
+          max(unheaded_expectation_missing{signal="west/file/textfile-night"}) == 1
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/file/textfile-night"
+          kind: "file"
+          host: "west"
+          finding: "missing"
+        annotations:
+          summary: "the warden of west finds west/file/textfile-night missing: the night's work did not run on the nights west was up"
+          description: "west/file/textfile-night: unheaded_expectation_missing{signal=\"west/file/textfile-night\"} is 1"
+          runbook_url: "wiki/Expectations.md#file"
 
   - name: expectations-ready
     interval: 1m
@@ -102,11 +122,11 @@ groups:
         for: 2m
         labels:
           severity: warning
-          urgency: none
+          urgency: "none"
           signal: "west/ready/asked"
-          kind: ready
-          host: west
-          finding: missing
+          kind: "ready"
+          host: "west"
+          finding: "missing"
         annotations:
           summary: "the warden of west finds west/ready/asked missing: the controller says it cannot do its work"
           description: "west/ready/asked: unheaded_expectation_missing{signal=\"west/ready/asked\"} is 1"
@@ -121,11 +141,11 @@ groups:
         for: 2m
         labels:
           severity: warning
-          urgency: none
+          urgency: "none"
           signal: "west/page/web"
-          kind: page
-          host: west
-          finding: missing
+          kind: "page"
+          host: "west"
+          finding: "missing"
         annotations:
           summary: "the warden of west finds west/page/web missing: the front stands and nothing is behind it"
           description: "west/page/web: unheaded_expectation_missing{signal=\"west/page/web\"} is 1"
@@ -140,11 +160,11 @@ groups:
         for: 2m
         labels:
           severity: warning
-          urgency: none
+          urgency: "none"
           signal: "pihole/log-source/journal"
-          kind: log-source
-          host: pihole
-          finding: missing
+          kind: "log-source"
+          host: "pihole"
+          finding: "missing"
         annotations:
           summary: "the warden of west finds pihole/log-source/journal missing: no line from journal on pihole reaches the log store: what it did meanwhile can be read on its own host only, if at all"
           description: "pihole/log-source/journal: unheaded_expectation_missing{signal=\"pihole/log-source/journal\"} is 1"
@@ -155,11 +175,11 @@ groups:
         for: 10m
         labels:
           severity: warning
-          urgency: none
+          urgency: "none"
           signal: "pihole/log-source/journal"
-          kind: log-source
-          host: pihole
-          finding: silent
+          kind: "log-source"
+          host: "pihole"
+          finding: "silent"
         annotations:
           summary: "the last line from journal on pihole is older than 24h of hours up, or than 14d: no line from journal on pihole reaches the log store: what it did meanwhile can be read on its own host only, if at all"
           description: "pihole/log-source/journal: the newest value of syslog_relay_source_last_seen_timestamp_seconds{source=\"pihole/journal\"} is too old: 24h in which west was up, or 14d by the wall clock"
@@ -170,11 +190,11 @@ groups:
         for: 10m
         labels:
           severity: warning
-          urgency: none
+          urgency: "none"
           signal: "pihole/log-source/journal"
-          kind: log-source
-          host: pihole
-          finding: absent
+          kind: "log-source"
+          host: "pihole"
+          finding: "absent"
         annotations:
           summary: "the last line from journal on pihole has not been there for 14d: no line from journal on pihole reaches the log store: what it did meanwhile can be read on its own host only, if at all"
           description: "pihole/log-source/journal: no sample of syslog_relay_source_last_seen_timestamp_seconds{source=\"pihole/journal\"} for 14d: its age is not known"

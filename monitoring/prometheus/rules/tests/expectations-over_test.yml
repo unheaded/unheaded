@@ -7,6 +7,11 @@
 # (expectations_test.yml) proves that all of them are quiet while nothing
 # counts; this one proves, by hand, that each can fire: a row that makes its
 # own rule unable to fire is otherwise found by nobody.
+#
+# A counter here starts absent and is born at its first count, as the
+# mailer's and Vector's are: increase() in a row's expression is read by the
+# rule as the last value of the window less the last value of the window
+# before, so that a first count is a rise (cmd/warden, firstCount).
 # scripts/check-monitors-can-fail.sh fails a row of form over that has no
 # case here.
 rule_files:
@@ -49,18 +54,22 @@ tests:
               description: "east/series/memory-pressure: the row's own expression is true: rate(node_pressure_memory_stalled_seconds_total{instance=\"[fd00:dead:beef::2]:9100\"}[5m]) > 0.10"
               runbook_url: "wiki/Expectations.md#series"
 
-  # west/series/alert-mail-volume (DP-710): three mails inside an hour. Two
-  # are the digest and one page: quiet at 20m. The third leaves at 30m:
-  # firing at 33m.
+  # west/series/alert-mail-volume (DP-710): three mails inside an hour, as
+  # on 2026-12-22, when the mailer had just started: a ticket at 20m, a page
+  # at 21m and another at 23m, each counter born at its first mail.
+  # increase() read 1.09 that day and nothing fired. Quiet at 22m (two
+  # mails), firing at 25m.
   - interval: 1m
     input_series:
-      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",outcome="sent"}'
-        values: '0x9 1x9 2x9 3x40'
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",urgency="ticket",outcome="sent"}'
+        values: '_x20 1x60'
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",urgency="page",outcome="sent"}'
+        values: '_x21 1x1 2x60'
     alert_rule_test:
-      - eval_time: 25m
+      - eval_time: 22m
         alertname: ExpectedSeriesOver
         exp_alerts: []
-      - eval_time: 33m
+      - eval_time: 25m
         alertname: ExpectedSeriesOver
         exp_alerts:
           - exp_labels: {severity: warning, urgency: none, signal: west/series/alert-mail-volume, kind: series, host: west, finding: over}
@@ -69,12 +78,12 @@ tests:
               description: "west/series/alert-mail-volume: the row's own expression is true: sum(increase(unheaded_alert_mailer_messages_total{outcome=~\"sent|capped-hour\"}[1h])) >= 3"
               runbook_url: "wiki/Expectations.md#series"
 
-  # west/series/mail-refused: the relay refuses a mail at 11m. The counter
-  # was at 0 before (the mailer makes it at its start).
+  # west/series/mail-refused: the relay refuses a mail at 11m, once: the
+  # mailer makes the counter then, at 1, and nothing sends that mail again.
   - interval: 1m
     input_series:
-      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",outcome="failed"}'
-        values: '0x10 1x40'
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",urgency="ticket",outcome="failed"}'
+        values: '_x11 1x40'
     alert_rule_test:
       - eval_time: 10m
         alertname: ExpectedSeriesOver
@@ -92,7 +101,7 @@ tests:
   - interval: 1m
     input_series:
       - series: 'prometheus_rule_evaluation_failures_total{job="prometheus",rule_group="/etc/prometheus/rules/host.yml;host"}'
-        values: '0x10 1+1x40'
+        values: '_x10 1+1x40'
       - series: 'prometheus_rule_evaluation_failures_total{job="prometheus",rule_group="/etc/prometheus/rules/logs.yml;logs"}'
         values: '0x50'
     alert_rule_test:
@@ -113,7 +122,7 @@ tests:
   - interval: 1m
     input_series:
       - series: 'prometheus_notifications_errors_total{job="prometheus",alertmanager="http://alertmanager:9093/api/v2/alerts"}'
-        values: '0x10 1+1x40'
+        values: '_x10 1+1x40'
     alert_rule_test:
       - eval_time: 15m
         alertname: ExpectedSeriesOver
@@ -150,13 +159,13 @@ tests:
               runbook_url: "wiki/Expectations.md#series"
 
   # west/series/vector-dropped: Vector makes this counter at the first
-  # discard, so it appears above 0 and rises: firing while it rises. Before
-  # the first discard there is no series, and that is quiet (the generated
-  # test's second case).
+  # discard: it appears at 5 and stays there. That is five events thrown
+  # away, and a rise. Before the first discard there is no series, and that
+  # is quiet (the generated test's second case).
   - interval: 1m
     input_series:
       - series: 'vector_buffer_discarded_events_total{job="vector",component_id="well_logs",host="west"}'
-        values: '_x10 5+5x40'
+        values: '_x11 5x40'
     alert_rule_test:
       - eval_time: 10m
         alertname: ExpectedSeriesOver

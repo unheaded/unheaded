@@ -148,3 +148,4 @@ vector_buffer_byte_size  # only in job vector
 vector_buffer_discarded_events_total  # only in job vector
 vector_component_errors_total  # only in job vector
 vector_component_sent_events_total  # only in job vector
+vector_uptime_seconds  # only in job vector

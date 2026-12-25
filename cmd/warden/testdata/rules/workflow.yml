@@ -12,14 +12,15 @@ groups:
       - alert: ExpectedRunMissing
         expr: |
           time() - max(max_over_time(unheaded_ci_run_finished_timestamp_seconds{workflow="nightly.yml"}[2d])) > 172800
-        for: 30m
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 86400)
+        for: 2m
         labels:
           severity: warning
-          urgency: none
+          urgency: "none"
           signal: "west/workflow/nightly"
-          kind: workflow
-          host: west
-          finding: late
+          kind: "workflow"
+          host: "west"
+          finding: "late"
         annotations:
           summary: "the last finished scheduled run of nightly.yml is older than 2d: the nightly checks did not run: what they would have found is not known"
           description: "west/workflow/nightly: the newest value of unheaded_ci_run_finished_timestamp_seconds{workflow=\"nightly.yml\"} is {{ $value | humanizeDuration }} old; it may be 2d"
@@ -27,14 +28,15 @@ groups:
       - alert: ExpectedRunMissing
         expr: |
           absent_over_time(unheaded_ci_run_finished_timestamp_seconds{workflow="nightly.yml"}[2d])
-        for: 30m
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 86400)
+        for: 2m
         labels:
           severity: warning
-          urgency: none
+          urgency: "none"
           signal: "west/workflow/nightly"
-          kind: workflow
-          host: west
-          finding: absent
+          kind: "workflow"
+          host: "west"
+          finding: "absent"
         annotations:
           summary: "the last finished scheduled run of nightly.yml has not been there for 2d: the nightly checks did not run: what they would have found is not known"
           description: "west/workflow/nightly: no sample of unheaded_ci_run_finished_timestamp_seconds{workflow=\"nightly.yml\"} for 2d: its age is not known"

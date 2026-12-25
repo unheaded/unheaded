@@ -58,7 +58,7 @@ tests:
           - exp_labels: {severity: warning, urgency: none, signal: west/log-source/any, kind: log-source, host: west, finding: silent}
             exp_annotations:
               summary: "no log line of west for 30m: no line of west reaches the log store, from any source"
-              description: "west/log-source/any: unheaded_log_lines_total{host=\"west\"} did not move in 30m, and west booted longer ago than 30m"
+              description: "west/log-source/any: unheaded_log_lines_total{host=\"west\"} did not move in 30m, and the stack has run for longer than 30m"
               runbook_url: "wiki/Expectations.md#log-source"
       - eval_time: 9h
         alertname: ExpectedLogSourceSilent
@@ -83,16 +83,17 @@ tests:
           - exp_labels: {severity: warning, urgency: none, signal: pihole/log-source/any, kind: log-source, host: pihole, finding: absent}
             exp_annotations:
               summary: "no log series of pihole at all for 30m: no line of the Pi-hole reaches west, from any source"
-              description: "pihole/log-source/any: no sample of unheaded_log_lines_total{host=\"pihole\"} for 30m, and west booted longer ago than 30m"
+              description: "pihole/log-source/any: no sample of unheaded_log_lines_total{host=\"pihole\"} for 30m, and the stack has run for longer than 30m"
               runbook_url: "wiki/Expectations.md#log-source"
 
-  # The same right after west boots (at t=0): nothing has been shipped yet,
-  # and nothing is said for boot_grace (30m). Quiet at 20m and 24m, firing at
+  # The same right after the stack starts (at t=0; west booted long
+  # before, as on 8 of its last 12 starts): nothing has been shipped yet, and
+  # nothing is said for boot_grace (30m). Quiet at 20m and 24m, firing at
   # 35m.
   - interval: 10m
     input_series:
-      - series: 'node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}'
-        values: '0x300'
+      - *boot
+      - &started {series: 'process_start_time_seconds{job="prometheus",instance="localhost:9090"}', values: '0x300'}
       - *west
       - *app
       - *web
@@ -108,13 +109,13 @@ tests:
         alertname: ExpectedLogSourceSilent
         exp_alerts: *pihole_absent
 
-  # West boots at t=0 and the Pi-hole's counter is there at once, with what
-  # was waiting, and then does not move: the same grace for "silent" as for
-  # "not there". Quiet at 24m, firing at 35m.
+  # The stack starts at t=0 and the Pi-hole's counter is there at once, with
+  # what was waiting, and then does not move: the same grace for "silent" as
+  # for "not there". Quiet at 24m, firing at 35m.
   - interval: 10m
     input_series:
-      - series: 'node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}'
-        values: '0x300'
+      - *boot
+      - *started
       - *west
       - *app
       - *web
@@ -131,7 +132,7 @@ tests:
           - exp_labels: {severity: warning, urgency: none, signal: pihole/log-source/any, kind: log-source, host: pihole, finding: silent}
             exp_annotations:
               summary: "no log line of pihole for 30m: no line of the Pi-hole reaches west, from any source"
-              description: "pihole/log-source/any: unheaded_log_lines_total{host=\"pihole\"} did not move in 30m, and west booted longer ago than 30m"
+              description: "pihole/log-source/any: unheaded_log_lines_total{host=\"pihole\"} did not move in 30m, and the stack has run for longer than 30m"
               runbook_url: "wiki/Expectations.md#log-source"
 
   # The application logged its last line before t=0; west is up all the
@@ -172,6 +173,10 @@ tests:
         values: '-100000x29 _x6 20000x29 _x6 42000x29 _x6'
       - series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}'
         values: '0+50x29 _x6 0+50x29 _x6 0+50x29 _x6'
+      - series: 'up{job="vector",instance="host.docker.internal:9598"}'
+        values: '1x29 _x6 1x29 _x6 1x29 _x6'
+      - series: 'vector_uptime_seconds{job="vector",instance="host.docker.internal:9598"}'
+        values: '0+600x29 _x6 0+600x29 _x6 0+600x29 _x6'
       - series: 'unheaded_log_lines_total{job="vector",host="west",unit="u-web",level="info"}'
         values: '0+5x29 _x6 0+5x29 _x6 0+5x29 _x6'
       - series: 'unheaded_log_lines_total{job="vector",host="pihole",unit="pihole/dns",level="info"}'
@@ -191,13 +196,18 @@ tests:
   # The same, and the application logs again at 8h, after the second boot:
   # seven lines, as many as before it. The counter shows the same number and
   # increase() would see nothing, because a series' first sample is no rise.
-  # A new series is a line: quiet.
+  # A new series is a line where Vector was seen without it ten minutes
+  # before: quiet.
   - interval: 10m
     input_series:
       - series: 'node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}'
         values: '-100000x29 _x6 20000x29 _x6 42000x29 _x6'
       - series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}'
         values: '0+50x29 _x6 0+50x29 _x6 0+50x29 _x6'
+      - series: 'up{job="vector",instance="host.docker.internal:9598"}'
+        values: '1x29 _x6 1x29 _x6 1x29 _x6'
+      - series: 'vector_uptime_seconds{job="vector",instance="host.docker.internal:9598"}'
+        values: '0+600x29 _x6 0+600x29 _x6 0+600x29 _x6'
       - series: 'unheaded_log_lines_total{job="vector",host="west",unit="u-web",level="info"}'
         values: '0+5x29 _x6 0+5x29 _x6 0+5x29 _x6'
       - series: 'unheaded_log_lines_total{job="vector",host="pihole",unit="pihole/dns",level="info"}'
@@ -257,7 +267,7 @@ tests:
         exp_alerts: []
       - eval_time: 25h
         alertname: ExpectedLogSourceSilent
-        exp_alerts:
+        exp_alerts: &journal_silent
           - exp_labels: {severity: warning, urgency: none, signal: pihole/log-source/journal, kind: log-source, host: pihole, finding: silent}
             exp_annotations:
               summary: "the last line from journal on pihole is older than 24h of hours up, or than 14d: no line from journal on pihole reaches the log store: what it did meanwhile can be read on its own host only, if at all"
@@ -282,10 +292,74 @@ tests:
               description: "pihole/log-source/journal: no sample of syslog_relay_source_last_seen_timestamp_seconds{source=\"pihole/journal\"} for 14d: its age is not known"
               runbook_url: "wiki/Expectations.md#log-source"
 
-  # Nothing says when west was up, and Vector has run for two weeks without
-  # a restart: the application's counter is there and has not moved. The
+  # R11. Prometheus alone is down from 3h to 3h40m; Vector runs on, as it
+  # has for a day, and the application's counter stands where it stood. When
+  # Prometheus is back every counter is there again, and none of them is new:
+  # Vector was not seen without it, and Vector did not start. The
+  # application's silence goes on counting: firing at 7h30m. (A rule that
+  # takes every reappearing series for a line is quiet until 9h40m.)
+  - interval: 10m
+    input_series:
+      - series: 'node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}'
+        values: '-100000x18 _x3 -100000x300'
+      - series: 'up{job="vector",instance="host.docker.internal:9598"}'
+        values: '1x18 _x3 1x300'
+      - series: 'vector_uptime_seconds{job="vector",instance="host.docker.internal:9598"}'
+        values: '86400+600x18 _x3 99600+600x300'
+      - series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}'
+        values: '0+50x18 _x3 1100+50x300'
+      - series: 'unheaded_log_lines_total{job="vector",host="west",unit="u-web",level="info"}'
+        values: '0+5x18 _x3 110+5x300'
+      - series: 'unheaded_log_lines_total{job="vector",host="pihole",unit="pihole/dns",level="info"}'
+        values: '0+90x18 _x3 1980+90x300'
+      - series: 'syslog_relay_source_last_seen_timestamp_seconds{job="syslog-relay",host="west",source="pihole/journal"}'
+        values: '0+600x18 _x3 13200+600x300'
+      - series: 'unheaded_log_lines_total{job="vector",host="west",unit="app.service",level="info"}'
+        values: '7x18 _x3 7x300'
+    alert_rule_test:
+      - eval_time: 5h
+        alertname: ExpectedLogSourceSilent
+        exp_alerts: []
+      - eval_time: 7h30m
+        alertname: ExpectedLogSourceSilent
+        exp_alerts: *app_silent
+
+  # A device behind the relay counts west's hours up too. West is up for 13
+  # hours of every 24, and the Pi-hole's journal reached the relay last
+  # before t=0. After a day and six hours by the wall clock west has been up
+  # for 19: quiet, where a rule by the wall clock would speak. Inside two
+  # days it has been up for more than one: firing at 2d8h.
+  - interval: 10m
+    input_series:
+      - series: 'node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}'
+        values: '0x77 _x66 0x77 _x66 0x77 _x66'
+      - series: 'up{job="vector",instance="host.docker.internal:9598"}'
+        values: '1x77 _x66 1x77 _x66 1x77 _x66'
+      - series: 'vector_uptime_seconds{job="vector",instance="host.docker.internal:9598"}'
+        values: '0+600x77 _x66 0+600x77 _x66 0+600x77 _x66'
+      - series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}'
+        values: '0+50x77 _x66 0+50x77 _x66 0+50x77 _x66'
+      - series: 'unheaded_log_lines_total{job="vector",host="west",unit="app.service",level="info"}'
+        values: '0+5x77 _x66 0+5x77 _x66 0+5x77 _x66'
+      - series: 'unheaded_log_lines_total{job="vector",host="west",unit="u-web",level="info"}'
+        values: '0+5x77 _x66 0+5x77 _x66 0+5x77 _x66'
+      - series: 'unheaded_log_lines_total{job="vector",host="pihole",unit="pihole/dns",level="info"}'
+        values: '0+90x77 _x66 0+90x77 _x66 0+90x77 _x66'
+      - series: 'syslog_relay_source_last_seen_timestamp_seconds{job="syslog-relay",host="west",source="pihole/journal"}'
+        values: '-600x77 _x66 -600x77 _x66 -600x77 _x66'
+    alert_rule_test:
+      - eval_time: 1d6h
+        alertname: ExpectedLogSourceSilent
+        exp_alerts: []
+      - eval_time: 2d8h
+        alertname: ExpectedLogSourceSilent
+        exp_alerts: *journal_silent
+
+  # Nothing says when west was up, and Vector and the relay have run for two
+  # weeks without a restart: the application's counter is there and has not
+  # moved, and the relay's last line of the Pi-hole's journal is of t=0. The
   # windows of hours up cannot be judged; the hard end can. Quiet at 13d,
-  # firing at 14d1h.
+  # both firing at 14d1h.
   - interval: 10m
     input_series:
       - series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}'
@@ -295,7 +369,7 @@ tests:
       - series: 'unheaded_log_lines_total{job="vector",host="pihole",unit="pihole/dns",level="info"}'
         values: '0+90x2100'
       - series: 'syslog_relay_source_last_seen_timestamp_seconds{job="syslog-relay",host="west",source="pihole/journal"}'
-        values: '0+600x2100'
+        values: '0x2100'
       - series: 'unheaded_log_lines_total{job="vector",host="west",unit="app.service",level="info"}'
         values: '7x2100'
     alert_rule_test:
@@ -304,4 +378,14 @@ tests:
         exp_alerts: []
       - eval_time: 14d1h
         alertname: ExpectedLogSourceSilent
-        exp_alerts: *app_silent
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: pihole/log-source/journal, kind: log-source, host: pihole, finding: silent}
+            exp_annotations:
+              summary: "the last line from journal on pihole is older than 24h of hours up, or than 14d: no line from journal on pihole reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+              description: "pihole/log-source/journal: the newest value of syslog_relay_source_last_seen_timestamp_seconds{source=\"pihole/journal\"} is too old: 24h in which west was up, or 14d by the wall clock"
+              runbook_url: "wiki/Expectations.md#log-source"
+          - exp_labels: {severity: warning, urgency: none, signal: west/log-source/app, kind: log-source, host: west, finding: silent}
+            exp_annotations:
+              summary: "no line from app on west for 6h of hours up, or for 14d: no line from app on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+              description: "west/log-source/app: unheaded_log_lines_total{host=\"west\",unit=\"app.service\"} neither moved nor got a new series while west was up for 6h, or in 14d by the wall clock"
+              runbook_url: "wiki/Expectations.md#log-source"

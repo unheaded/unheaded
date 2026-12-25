@@ -12,14 +12,15 @@ groups:
       - alert: ExpectedJobLate
         expr: |
           time() - max(max_over_time(zhen_scheduler_job_last_success_timestamp_seconds{schedule="weekly-report"}[14d])) > 1209600
-        for: 30m
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 604800)
+        for: 2m
         labels:
           severity: warning
-          urgency: none
+          urgency: "none"
           signal: "west/job/weekly-report"
-          kind: job
-          host: west
-          finding: late
+          kind: "job"
+          host: "west"
+          finding: "late"
         annotations:
           summary: "the last success of job weekly-report is older than 14d: the weekly report was not written: the scheduler ticks and its job fails"
           description: "west/job/weekly-report: the newest value of zhen_scheduler_job_last_success_timestamp_seconds{schedule=\"weekly-report\"} is {{ $value | humanizeDuration }} old; it may be 14d"
@@ -27,14 +28,15 @@ groups:
       - alert: ExpectedJobLate
         expr: |
           absent_over_time(zhen_scheduler_job_last_success_timestamp_seconds{schedule="weekly-report"}[14d])
-        for: 30m
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 604800)
+        for: 2m
         labels:
           severity: warning
-          urgency: none
+          urgency: "none"
           signal: "west/job/weekly-report"
-          kind: job
-          host: west
-          finding: absent
+          kind: "job"
+          host: "west"
+          finding: "absent"
         annotations:
           summary: "the last success of job weekly-report has not been there for 14d: the weekly report was not written: the scheduler ticks and its job fails"
           description: "west/job/weekly-report: no sample of zhen_scheduler_job_last_success_timestamp_seconds{schedule=\"weekly-report\"} for 14d: its age is not known"

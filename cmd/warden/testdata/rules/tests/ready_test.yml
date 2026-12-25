@@ -121,6 +121,56 @@ tests:
               description: "west/ready/board: up{job=\"kanban-app\"} was 1 for 5m and no sample of unheaded_service_ready{job=\"kanban-app\",service=\"kanban\"} came: nothing says whether it can do its work"
               runbook_url: "wiki/Expectations.md#ready"
 
+  # R12. West's dashboard has no gauge and its target goes down for two
+  # minutes at 10m. "Up, and reports no readiness" is said of a target that
+  # was up for the whole window: firing at 9m, quiet at 13m and 15m (inside
+  # five minutes of the scrape that failed), firing again at 25m.
+  - interval: 1m
+    input_series:
+      - *up_e
+      - *up_b
+      - *ready_e
+      - *ready_b
+      - series: 'up{job="dashboard-backend",instance="[fd00::1]:20000",service="dashboard-backend"}'
+        values: '1x9 0x1 1x40'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ServiceNotReady
+        exp_alerts: &no_gauge
+          - exp_labels: {severity: warning, urgency: none, signal: west/ready/dashboard-backend, kind: ready, host: west, finding: no-gauge, job: dashboard-backend, instance: "[fd00::1]:20000", service: dashboard-backend}
+            exp_annotations:
+              summary: "dashboard-backend on west is up and reports no readiness: the dashboard answers and cannot do its work: pages are empty or old"
+              description: "west/ready/dashboard-backend: up{job=\"dashboard-backend\",instance=\"[fd00::1]:20000\"} was 1 for 5m and no sample of unheaded_service_ready{job=\"dashboard-backend\",service=\"dashboard-backend\",instance=\"[fd00::1]:20000\"} came: nothing says whether it can do its work"
+              runbook_url: "wiki/Expectations.md#ready"
+      - eval_time: 13m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: ServiceNotReady
+        exp_alerts: *no_gauge
+
+  # After a start of the stack the window is the grace: no gauge from the
+  # first scrape, quiet at 4m, said at 8m.
+  - interval: 1m
+    input_series:
+      - *up_w
+      - *up_e
+      - *up_b
+      - *ready_e
+      - *ready_b
+      - series: 'process_start_time_seconds{job="prometheus",instance="localhost:9090"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: ServiceNotReady
+        exp_alerts: *no_gauge
+
   # Everyone up and ready; a flap of three minutes is not five: quiet.
   - interval: 1m
     input_series:

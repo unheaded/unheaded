@@ -4,8 +4,11 @@
 # ExpectationMissing and ExpectationsNotEvaluated, made from
 # ../warden.registry.yaml, where west's warden is live and east's is planned
 # (D9): rules that read a warden's series exist for west only. West's warden
-# answers for six rows: five of its own and the Pi-hole's journal, which it
-# reads from the relay. East's unit has no rule whatever its warden says.
+# answers for seven rows: six of its own and the Pi-hole's journal, which it
+# reads from the relay. One of the six is a textfile whose window counts only
+# west's hours up: its only rule is the warden's verdict. East's unit has no
+# rule whatever its warden says, and neither have west's planned and waived
+# units.
 rule_files:
   - ../warden.yml
 evaluation_interval: 1m
@@ -15,13 +18,18 @@ tests:
   # East's warden says the same of east's unit: no rule reads it.
   - interval: 1m
     input_series:
-      - &present {series: 'unheaded_warden_signals{job="huginn",host="west",state="present"}', values: '5x60'}
+      - &present {series: 'unheaded_warden_signals{job="huginn",host="west",state="present"}', values: '6x60'}
       - &missing {series: 'unheaded_warden_signals{job="huginn",host="west",state="missing"}', values: '1x60'}
       - series: 'unheaded_expectation_missing{job="huginn",host="west",signal="west/unit/app",kind="unit"}'
         values: '0x9 1x50'
       - series: 'unheaded_expectation_missing{job="huginn",host="west",signal="west/unit/byhand",kind="unit"}'
         values: '0x60'
       - series: 'unheaded_expectation_missing{job="huginn",host="east",signal="east/unit/app",kind="unit"}'
+        values: '1x60'
+      # A warden that speaks of a row nobody owes: no rule reads that either.
+      - series: 'unheaded_expectation_missing{job="huginn",host="west",signal="west/unit/planned",kind="unit"}'
+        values: '1x60'
+      - series: 'unheaded_expectation_missing{job="huginn",host="west",signal="west/unit/waived",kind="unit"}'
         values: '1x60'
     alert_rule_test:
       - eval_time: 11m
@@ -57,7 +65,7 @@ tests:
               runbook_url: "wiki/Expectations.md#log-source"
 
   # The warden runs with an old copy of the registry: it looks at four
-  # signals, and the registry holds six for it. What it does not look at
+  # signals, and the registry holds seven for it. What it does not look at
   # cannot be missing. Five minutes of it: quiet at 4m, firing at 7m.
   - interval: 1m
     input_series:
@@ -75,7 +83,7 @@ tests:
           - exp_labels: {severity: warning, urgency: none, signal: west/warden/signals, kind: warden, host: west, finding: fewer}
             exp_annotations:
               summary: "the warden of west looks at fewer signals than the registry holds for it: what is missing on west goes unsaid, and nothing in the stack knows"
-              description: "west/warden/signals: the sum of unheaded_warden_signals{host=\"west\"} is 4; the registry holds 6 rows a warden answers for there"
+              description: "west/warden/signals: the sum of unheaded_warden_signals{host=\"west\"} is 4; the registry holds 7 rows a warden answers for there"
               runbook_url: "wiki/Expectations.md#expectationsnotevaluated"
 
   # The warden is stopped at 10m and its textfile is taken away: it reports
@@ -83,7 +91,7 @@ tests:
   - interval: 1m
     input_series:
       - series: 'unheaded_warden_signals{job="huginn",host="west",state="present"}'
-        values: '6x10 _x60'
+        values: '7x10 _x60'
       - series: 'unheaded_warden_signals{job="huginn",host="east",state="present"}'
         values: '9x70'
     alert_rule_test:
@@ -99,7 +107,52 @@ tests:
               description: "west/warden/signals: no sample of unheaded_warden_signals{host=\"west\"} for 5m"
               runbook_url: "wiki/Expectations.md#expectationsnotevaluated"
 
-  # Six signals looked at, none missing: quiet.
+  # One short is short: six of seven. (Four of seven would pass a rule that
+  # counts to six.)
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_warden_signals{job="huginn",host="west",state="present"}'
+        values: '5x60'
+      - series: 'unheaded_warden_signals{job="huginn",host="west",state="missing"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ExpectationsNotEvaluated
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/warden/signals, kind: warden, host: west, finding: fewer}
+            exp_annotations:
+              summary: "the warden of west looks at fewer signals than the registry holds for it: what is missing on west goes unsaid, and nothing in the stack knows"
+              description: "west/warden/signals: the sum of unheaded_warden_signals{host=\"west\"} is 6; the registry holds 7 rows a warden answers for there"
+              runbook_url: "wiki/Expectations.md#expectationsnotevaluated"
+
+  # The night's textfile counts only west's hours up. The warden says it is
+  # missing: that is its one rule. huginn's time for the same file, a week
+  # old, fires nothing by itself.
+  - interval: 1m
+    input_series:
+      - *present
+      - *missing
+      - series: 'unheaded_expectation_missing{job="huginn",host="west",signal="west/file/textfile-night",kind="file"}'
+        values: '0x9 1x50'
+      - series: 'huginn_textfile_mtime_seconds{job="huginn",host="west",exported_host="west",file="night.prom"}'
+        values: '-604800x60'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: ExpectationMissing
+        exp_alerts: []
+      - eval_time: 13m
+        alertname: ExpectationMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/file/textfile-night, kind: file, host: west, finding: missing}
+            exp_annotations:
+              summary: "the warden of west finds west/file/textfile-night missing: the night's work did not run on the nights west was up"
+              description: "west/file/textfile-night: unheaded_expectation_missing{signal=\"west/file/textfile-night\"} is 1"
+              runbook_url: "wiki/Expectations.md#file"
+      - eval_time: 13m
+        alertname: ExpectedSeriesStale
+        exp_alerts: []
+
+  # Seven signals looked at, none missing: quiet.
   - interval: 1m
     input_series:
       - *present

@@ -12,14 +12,15 @@ groups:
       - alert: ExpectedSeriesStale
         expr: |
           time() - max(max_over_time(huginn_textfile_mtime_seconds{file="host_state.prom",host="west"}[5m])) > 300
-        for: 5m
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
+        for: 2m
         labels:
           severity: warning
-          urgency: none
+          urgency: "none"
           signal: "west/file/textfile-host-state"
-          kind: file
-          host: west
-          finding: stale
+          kind: "file"
+          host: "west"
+          finding: "stale"
         annotations:
           summary: "the textfile host_state.prom on west is older than 5m: the list of running containers is old: alerts on it read yesterday"
           description: "west/file/textfile-host-state: the newest value of huginn_textfile_mtime_seconds{file=\"host_state.prom\",host=\"west\"} is {{ $value | humanizeDuration }} old; it may be 5m"
@@ -27,14 +28,15 @@ groups:
       - alert: ExpectedSeriesStale
         expr: |
           absent_over_time(huginn_textfile_mtime_seconds{file="host_state.prom",host="west"}[5m])
-        for: 5m
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
+        for: 2m
         labels:
           severity: warning
-          urgency: none
+          urgency: "none"
           signal: "west/file/textfile-host-state"
-          kind: file
-          host: west
-          finding: absent
+          kind: "file"
+          host: "west"
+          finding: "absent"
         annotations:
           summary: "the textfile host_state.prom on west has not been there for 5m: the list of running containers is old: alerts on it read yesterday"
           description: "west/file/textfile-host-state: no sample of huginn_textfile_mtime_seconds{file=\"host_state.prom\",host=\"west\"} for 5m: its age is not known"

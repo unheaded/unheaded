@@ -77,14 +77,14 @@ tests:
         exp_alerts: []
 
   # The counter is gone at 8d (Vector stopped): gone is not low. No drop;
-  # the twin after an hour without a sample and the hold of 30m.
+  # the twin after an hour without a sample.
   - interval: 5m
     input_series:
       - *size
       - series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}'
         values: '0+50x2304 _x400'
     alert_rule_test:
-      - eval_time: 8d1h10m
+      - eval_time: 8d50m
         alertname: ExpectedVolumeDrop
         exp_alerts: []
       - eval_time: 8d1h40m

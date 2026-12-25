@@ -42,3 +42,14 @@ expectations:
     cadence: 1d
     produced_by: unheaded-well-backup.service
     min_volume: 1
+  - signal: west/file/textfile-night
+    host: west
+    kind: file
+    absence: "the night's work did not run on the nights west was up"
+    owner: stevie
+    runbook: wiki/Expectations.md#file
+    match: /var/lib/unheaded/textfile/night.prom
+    cadence: 1d
+    max_silence: 3d
+    clock: host-up
+    produced_by: night.service

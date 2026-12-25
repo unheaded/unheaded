@@ -72,3 +72,33 @@ expectations:
     runbook: wiki/Expectations.md#unit
     match: app.service
     boot: enabled
+  - signal: west/file/textfile-night
+    host: west
+    kind: file
+    absence: "the night's work did not run on the nights west was up"
+    owner: stevie
+    runbook: wiki/Expectations.md#file
+    match: /var/lib/unheaded/textfile/night.prom
+    cadence: 1d
+    max_silence: 3d
+    clock: host-up
+    produced_by: night.service
+  - signal: west/unit/planned
+    host: west
+    kind: unit
+    absence: "the thing that is planned is not there"
+    owner: stevie
+    runbook: wiki/Expectations.md#unit
+    match: planned.service
+    boot: enabled
+    status: "planned: installed by a later phase"
+    since: "2026-12-25"
+  - signal: west/unit/waived
+    host: west
+    kind: unit
+    absence: "the demo is not running"
+    owner: stevie
+    runbook: wiki/Expectations.md#unit
+    match: waived.service
+    status: "waived: a demo, never started"
+    since: "2026-12-25"

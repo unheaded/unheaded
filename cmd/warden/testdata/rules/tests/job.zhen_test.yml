@@ -11,7 +11,7 @@ rule_files:
 evaluation_interval: 1m
 tests:
   # The weekly report last succeeded at t=0. Twice its period is 14 days:
-  # quiet at 13d; at 14d the hold; firing at 15d. Another job of the same
+  # quiet at 13d; a minute after 14d still quiet; firing at 15d. Another job of the same
   # scheduler succeeds every hour and must not hide it.
   - interval: 1h
     input_series:
@@ -23,7 +23,7 @@ tests:
       - eval_time: 13d
         alertname: ExpectedJobLate
         exp_alerts: []
-      - eval_time: 14d10m
+      - eval_time: 14d1m
         alertname: ExpectedJobLate
         exp_alerts: []
       - eval_time: 15d
@@ -35,14 +35,13 @@ tests:
               description: "west/job/weekly-report: the newest value of zhen_scheduler_job_last_success_timestamp_seconds{schedule=\"weekly-report\"} is 15d 0h 0m 0s old; it may be 14d"
               runbook_url: "wiki/Expectations.md#job"
 
-  # It has never succeeded: there is no series to be old. The twin says so,
-  # after the hold.
+  # It has never succeeded: there is no series to be old. The twin says so.
   - interval: 1h
     input_series:
       - series: 'zhen_scheduler_job_last_success_timestamp_seconds{job="zhen-agentd",host="west",schedule="other"}'
         values: '0x400'
     alert_rule_test:
-      - eval_time: 20m
+      - eval_time: 1m
         alertname: ExpectedJobLate
         exp_alerts: []
       - eval_time: 40m

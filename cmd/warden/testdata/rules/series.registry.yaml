@@ -89,3 +89,25 @@ expectations:
     produced_by: held.service
     rule_held: its producer is installed at the rollout
     rule_held_since: "2026-12-25"
+  - signal: west/series/feed
+    host: west
+    kind: series
+    absence: "the list of exploited vulnerabilities is old: a new one is not matched against the hosts"
+    owner: stevie
+    runbook: wiki/Expectations.md#series
+    match: feed_last_success_timestamp_seconds
+    form: timestamp
+    cadence: 4h
+    max_silence: 6h
+    produced_by: feed-poller.service
+  - signal: west/series/mail-volume
+    host: west
+    kind: series
+    absence: "more mail left than the digest and its caps explain: an alert is looping"
+    owner: stevie
+    runbook: wiki/Expectations.md#series
+    match: 'unheaded_alert_mailer_messages_total{outcome="sent"}'
+    form: over
+    max_silence: 1m
+    over: 'sum(increase(unheaded_alert_mailer_messages_total{outcome=~"sent|capped-hour"}[1h])) >= 3'
+    produced_by: unheaded-alert-mailer

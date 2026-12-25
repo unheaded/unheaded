@@ -35,7 +35,7 @@ func fixtureTree() tree {
 // fixtureKinds are the registries under testdata/rules, one a kind. The file
 // each one gives is <name>.yml there, a module's <name>.<module>.yml: real
 // rule files, which scripts/check-prometheus-rules.sh loads and tests.
-var fixtureKinds = []string{"scrape", "series", "hostup", "file", "ready", "log-source", "volume", "job", "workflow", "warden"}
+var fixtureKinds = []string{"scrape", "series", "file", "ready", "log-source", "volume", "job", "workflow", "warden"}
 
 func loadFixture(t *testing.T, name string) *expectations.File {
 	t.Helper()
@@ -260,7 +260,7 @@ func signals(rules []rule, alert string) (out []string) {
 // series; a live one gets one for each row its warden answers for.
 func TestOnlyALiveWardenIsRead(t *testing.T) {
 	rules := all(generate(t, "warden"))
-	want := []string{"pihole/log-source/journal", "west/container/dns", "west/page/web", "west/ready/asked", "west/unit/app", "west/unit/byhand"}
+	want := []string{"pihole/log-source/journal", "west/container/dns", "west/file/textfile-night", "west/page/web", "west/ready/asked", "west/unit/app", "west/unit/byhand"}
 	got := signals(rules, alertMissing)
 	slices.Sort(got)
 	if !slices.Equal(got, want) {
@@ -270,8 +270,8 @@ func TestOnlyALiveWardenIsRead(t *testing.T) {
 		t.Errorf("ExpectationsNotEvaluated for %v, want west only", got)
 	}
 	for _, r := range rules {
-		if r.Alert == alertNotEvaluated && r.Finding == "fewer" && !strings.Contains(r.Expr, "< 6") {
-			t.Errorf("the warden of west answers for 6 rows:\n%s", r.Expr)
+		if r.Alert == alertNotEvaluated && r.Finding == "fewer" && !strings.Contains(r.Expr, "< 7") {
+			t.Errorf("the warden of west answers for 7 rows:\n%s", r.Expr)
 		}
 	}
 	for _, name := range fixtureKinds {
@@ -292,12 +292,12 @@ func TestNoRuleForWhatIsNotOwed(t *testing.T) {
 	for name, quiet := range map[string][]string{
 		"scrape":     {"east/scrape/trace"},
 		"series":     {"west/series/planned", "west/series/held"},
-		"file":       {"west/file/latest"},
 		"ready":      {"west/ready/asked", "west/ready/old"},
 		"log-source": {"pihole/log-source/dns", "west/log-source/quiet", "west/log-source/audit-log"},
 		"job":        {"west/job/any"},
 		"workflow":   {"west/workflow/weekly"},
-		"warden":     {"east/unit/app"},
+		"file":       {"west/file/latest", "west/file/textfile-night"},
+		"warden":     {"east/unit/app", "west/unit/planned", "west/unit/waived"},
 	} {
 		f := loadFixture(t, name)
 		rules := all(generate(t, name))
@@ -357,11 +357,8 @@ func find(t *testing.T, rules []rule, signal, finding string) rule {
 // the night, so a day's hold would never end on west.
 func TestWindowsAreTheRows(t *testing.T) {
 	series := all(generate(t, "series"))
-	if r := find(t, series, "west/series/board-change", "stale"); !strings.Contains(r.Expr, "[14d]") || !strings.Contains(r.Expr, "> 1209600") || r.For != "30m" {
-		t.Errorf("board-change: 14d in the expression and the boot's grace as the hold:\n%s\nfor %s", r.Expr, r.For)
-	}
-	if r := find(t, series, "west/series/host-state", "stale"); r.For != "5m" {
-		t.Errorf("a 5m window is not held for longer than itself: for %s", r.For)
+	if r := find(t, series, "west/series/board-change", "stale"); !strings.Contains(r.Expr, "[14d]") || !strings.Contains(r.Expr, "> 1209600") {
+		t.Errorf("board-change: 14d in the expression:\n%s", r.Expr)
 	}
 	if r := find(t, series, "west/series/mail-refused", "over"); r.For != "1m" || !strings.Contains(r.Expr, `outcome="failed"`) {
 		t.Errorf("over: the row's expression, held for its max_silence:\n%s\nfor %s", r.Expr, r.For)
@@ -372,7 +369,86 @@ func TestWindowsAreTheRows(t *testing.T) {
 			if err != nil || d > maxHold {
 				t.Errorf("%s: %s %s: for %s; over %s it would never end on a host that is off at night", name, r.Signal, r.Finding, r.For, maxHold)
 			}
+			// Nothing but a rule on too much, and the warden's own count,
+			// waits in for: for longer than two evaluations.
+			if r.Alert != alertOver && r.Finding != "fewer" && r.For != "2m" && r.For != "10m" {
+				t.Errorf("%s: %s %s: for %s: a hold is no grace; the grace stands in the expression", name, r.Signal, r.Finding, r.For)
+			}
 		}
+	}
+}
+
+// No rule may fire on a normal boot. What was due while the host was off has
+// the stack's own first hours to catch up: a rule by the wall clock is quiet
+// until the monitoring stack has run for the producer's period, the boot's
+// grace at least. A hold in for: is no such grace for a producer that runs
+// every four hours, and the kernel's boot is not the stack's start.
+func TestGraceCountsFromTheStacksStart(t *testing.T) {
+	since := func(seconds string) string {
+		return `unless on () (time() - process_start_time_seconds{job="prometheus"} < ` + seconds + `)`
+	}
+	for _, c := range []struct{ fixture, signal, finding, grace, why string }{
+		{"series", "west/series/feed", "stale", "14400", "its period, 4h, is longer than the boot's grace"},
+		{"series", "west/series/feed", "absent", "14400", "the twin has the same grace"},
+		{"series", "west/series/board-change", "stale", "604800", "its period, 7d"},
+		{"series", "west/series/host-state", "stale", "1800", "the boot's grace, 30m, is longer than its period"},
+		{"series", "west/series/boot", "absent", "1800", "a present row has no period: the boot's grace, or its window"},
+		{"file", "west/file/textfile-host-state", "stale", "1800", "a textfile's timer"},
+		{"job", "west/job/sweep", "late", "86400", "a daily job"},
+		{"workflow", "west/workflow/nightly", "absent", "86400", "a daily workflow"},
+		{"volume", "west/volume/log-lines", "absent", "3600", "gone for its window, 1h"},
+		// R8: "has answered no scrape for 5m" is true only of a stack that
+		// has run for 5m.
+		{"scrape", "west/scrape/node", "down", "300", "its own window"},
+		{"scrape", "west/scrape/relay", "absent", "600", "its own window"},
+		{"scrape", "west/scrape/board", "absent", "300", "its own window, beside the federation's"},
+		{"ready", "west/ready/dashboard-backend", "not-ready", "300", "its own window"},
+		{"ready", "west/ready/dashboard-backend", "no-gauge", "300", "its own window"},
+		// R7: a host's whole log, from the stack's start, not the kernel's.
+		{"log-source", "west/log-source/any", "silent", "1800", "the boot's grace"},
+		{"log-source", "pihole/log-source/any", "absent", "1800", "the boot's grace"},
+		{"warden", "west/warden/signals", "absent", "1800", "the warden starts with the host"},
+	} {
+		r := find(t, all(generate(t, c.fixture)), c.signal, c.finding)
+		if !strings.HasSuffix(strings.TrimSpace(r.Expr), since(c.grace)) {
+			t.Errorf("%s %s: no grace of %s s from the stack's start (%s):\n%s", c.signal, c.finding, c.grace, c.why, r.Expr)
+		}
+	}
+	for _, name := range fixtureKinds {
+		for _, r := range all(generate(t, name)) {
+			if strings.Contains(r.Expr, "time() - node_boot_time_seconds") {
+				t.Errorf("%s: %s %s counts a grace from the kernel's boot:\n%s", name, r.Signal, r.Finding, r.Expr)
+			}
+		}
+	}
+	o := defaultOptions()
+	o.StackJob = "prom"
+	out, errs := buildRules(loadFixture(t, "scrape"), fixtureTree(), o)
+	if len(errs) > 0 || !strings.Contains(find(t, all(out), "west/scrape/node", "down").Expr, `process_start_time_seconds{job="prom"}`) {
+		t.Errorf("--stack-job is not the job asked for its start: %v", errs)
+	}
+}
+
+// A window of hours up is judged by the warden, who keeps the hours. Such a
+// row has no rule of its own that reads a time by the wall clock; where the
+// host's warden is live its rule reads the warden's verdict (D9).
+func TestHoursUpAreTheWardens(t *testing.T) {
+	for _, r := range all(generate(t, "file")) {
+		if r.Signal == "west/file/textfile-night" {
+			t.Errorf("a planned warden, and a rule %s (%s) for a file that counts hours up:\n%s", r.Alert, r.Finding, r.Expr)
+		}
+	}
+	var got []string
+	for _, r := range all(generate(t, "warden")) {
+		if r.Signal == "west/file/textfile-night" {
+			got = append(got, r.Alert+" "+r.Finding)
+			if strings.Contains(r.Expr, "time()") {
+				t.Errorf("a live warden, and the rule still reads a time:\n%s", r.Expr)
+			}
+		}
+	}
+	if !slices.Equal(got, []string{alertMissing + " missing"}) {
+		t.Errorf("a live warden: rules %v for the file that counts hours up, want the warden's verdict alone", got)
 	}
 }
 
@@ -402,10 +478,6 @@ func TestAnySourceHasAGrace(t *testing.T) {
 			if !strings.Contains(r.Expr, `host="`+host+`"`) || !strings.Contains(r.Expr, "[30m]") {
 				t.Errorf("%s %s: its own host and window:\n%s", host, finding, r.Expr)
 			}
-			// The Pi-hole's hours are west's: it boots with it.
-			if !strings.Contains(r.Expr, `time() - node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"} < 1800`) {
-				t.Errorf("%s %s: no grace after west's boot:\n%s", host, finding, r.Expr)
-			}
 		}
 	}
 	f := loadFixture(t, "log-source")
@@ -429,6 +501,11 @@ func TestHostUpSaysOnlyWhatARuleKnows(t *testing.T) {
 	if strings.Contains(r.Expr, "[2d:10m]") {
 		t.Errorf("app: more than three windows:\n%s", r.Expr)
 	}
+	// The hard end speaks of a count that was there 14 days ago, not of one
+	// that is merely there: a young count says nothing of the time before it.
+	if !strings.Contains(r.Expr, `count(present_over_time(unheaded_log_lines_total{host="west",unit="app.service"}[10m] offset 14d)) > 0`) {
+		t.Errorf("app: the hard end does not ask for a count that is 14 days old:\n%s", r.Expr)
+	}
 	// While the host ships nothing at all, that is the any row's finding.
 	if !strings.Contains(r.Expr, `sum(increase(unheaded_log_lines_total{host="west"}[30m])) > 0`) {
 		t.Errorf("app: no guard on the host still shipping:\n%s", r.Expr)
@@ -447,12 +524,19 @@ func TestHostUpSaysOnlyWhatARuleKnows(t *testing.T) {
 	if !strings.Contains(w.Expr, "[14d]") || !strings.Contains(w.Expr, `unit="u-web"`) {
 		t.Errorf("compose-web:\n%s", w.Expr)
 	}
-	// The same for a series that counts hours up.
-	n := find(t, all(generate(t, "hostup")), "west/series/night", "stale")
-	for _, want := range []string{"[3d:10m])) >= 432", "> 259200", "[6d:10m])) >= 432", "> 518400", "[12d:10m])) >= 432", "> 1036800", "> 1209600", "[14d]"} {
-		if !strings.Contains(n.Expr, want) {
-			t.Errorf("night: no %s in:\n%s", want, n.Expr)
+	// R11: a series is new, and so a line, only where Vector was seen without
+	// it a step before, or where Vector itself has just started. After a gap
+	// of Prometheus alone every counter looks new and none is.
+	for _, want := range []string{`present_over_time(up{job="vector"}[10m] offset 10m)`, `vector_uptime_seconds{job="vector"} < 1200`} {
+		if !strings.Contains(r.Expr, want) {
+			t.Errorf("app: no %s in:\n%s", want, r.Expr)
 		}
+	}
+	o := defaultOptions()
+	o.LogJob = "shipper"
+	out, errs := buildRules(loadFixture(t, "log-source"), fixtureTree(), o)
+	if len(errs) > 0 || !strings.Contains(find(t, all(out), "west/log-source/app", "silent").Expr, `up{job="shipper"}`) {
+		t.Errorf("--log-job is not the job asked: %v", errs)
 	}
 }
 
@@ -506,9 +590,97 @@ func TestTextIsEscaped(t *testing.T) {
 	if got := yamlString(`a "b" \c`); got != `"a \"b\" \\c"` {
 		t.Errorf("yamlString: %s", got)
 	}
-	var back string
-	if err := yaml.Unmarshal([]byte(yamlString(`a "b" \c: {{ x }}`)), &back); err != nil || back != `a "b" \c: {{ x }}` {
-		t.Errorf("read back %q, %v", back, err)
+	// Whatever the string, YAML reads back the same one: the line breaks it
+	// knows beside the newline, controls, a byte order mark, a lone quote.
+	for _, in := range []string{
+		`a "b" \c: {{ x }}`, "line\u2028--- two", "para\u2029graph", "next\u0085line", "bell\a tab\t nl\n cr\r", "\ufeffbom", "é ü 日本", `'`, "null", "~", "", " lead and trail ", "#no comment", "- no list",
+	} {
+		var back string
+		if err := yaml.Unmarshal([]byte("v: "+yamlString(in)), &struct{ V *string }{&back}); err != nil || back != in {
+			t.Errorf("yamlString(%q) = %s reads back %q, %v", in, yamlString(in), back, err)
+		}
+		if strings.ContainsAny(yamlString(in), "\n\r\u0085\u2028\u2029") {
+			t.Errorf("yamlString(%q) holds a line break: %s", in, yamlString(in))
+		}
+	}
+}
+
+// A rule file parses whatever stands in its rules: every label and annotation
+// is quoted, and an expression that a block cannot hold is quoted too. The
+// registry refuses such strings when it loads; this holds without it.
+func TestAHostileRuleStillParses(t *testing.T) {
+	in := []rule{{
+		Group: "expectations-series", Alert: alertOver, Signal: "null/series/x", Kind: "null", Host: "null", Finding: "~", Urgency: "none",
+		Expr: "sum(x{a=\"b\u2028--- c\"}) > 0\nor vector(0) > 1", For: "1m",
+		Summary: "gone\u2028--- and more: [x] {y} #z", Description: "tab\there \u0085 and 'quotes' \"both\"", Runbook: "wiki/Expectations.md#series",
+	}, {
+		Group: "expectations-series", Alert: alertStale, Signal: "true/series/y", Kind: "series", Host: "true", Finding: "stale", Urgency: "none",
+		Expr: "time() - max(y) > 5", For: "2m", Summary: "plain", Description: "plain", Runbook: "wiki/Expectations.md#series",
+	}}
+	text := render(in, "x.yaml")
+	var doc ruleDoc
+	if err := yaml.Unmarshal(text, &doc); err != nil {
+		t.Fatalf("the file does not parse: %v\n%s", err, text)
+	}
+	if len(doc.Groups) != 1 || len(doc.Groups[0].Rules) != 2 {
+		t.Fatalf("groups and rules read back: %+v", doc)
+	}
+	for i, r := range doc.Groups[0].Rules {
+		if d := in[i].differs(r.rule(doc.Groups[0].Name)); d != "" {
+			t.Errorf("rule %d: the %s read back is not what was written:\n%+v", i, d, r)
+		}
+	}
+	if err := readsBack(text, in); err != nil {
+		t.Errorf("readsBack on a file that reads back: %v", err)
+	}
+	if err := readsBack(append([]byte("groups: [\n"), text...), in); err == nil {
+		t.Error("readsBack passes a file that does not parse")
+	}
+	if err := readsBack(bytes.Replace(text, []byte("for: 1m"), []byte("for: 9m"), 1), in); err == nil {
+		t.Error("readsBack passes a file that says something else")
+	}
+}
+
+// A rule on too much of a counter sees the counter's first count. increase()
+// does not: a series born at 1 is no rise to it, and the mailer makes each
+// counter at its first mail. The row says increase(); the rule reads the last
+// value of the window less the last value of the window before, where a
+// missing past is nothing and a restart is not a negative burst.
+func TestOverSeesAFirstCount(t *testing.T) {
+	r := find(t, all(generate(t, "series")), "west/series/mail-refused", "over")
+	x := `unheaded_alert_mailer_messages_total{outcome="failed"}`
+	want := "sum(((last_over_time(" + x + "[1h]) - last_over_time(" + x + "[1h] offset 1h) >= 0) or last_over_time(" + x + "[1h]))) > 0"
+	if r.Expr != want {
+		t.Errorf("mail-refused:\n%s\nwant\n%s", r.Expr, want)
+	}
+	if !strings.Contains(r.Description, `sum(increase(`+x+`[1h])) > 0`) {
+		t.Errorf("the description does not show the row's own words: %s", r.Description)
+	}
+	for in, want := range map[string]string{
+		`rate(a_total{x="1"}[5m]) > 0.1`:                `rate(a_total{x="1"}[5m]) > 0.1`,
+		`max(a_bytes{job="v"}) / 5 > 0.8`:               `max(a_bytes{job="v"}) / 5 > 0.8`,
+		`sum(increase(a_total[15m])) > 0`:               `sum(((last_over_time(a_total[15m]) - last_over_time(a_total[15m] offset 15m) >= 0) or last_over_time(a_total[15m]))) > 0`,
+		`sum( increase( a_total{x="a[1]"} [ 5m ] ) )>1`: `sum( ((last_over_time(a_total{x="a[1]"}[5m]) - last_over_time(a_total{x="a[1]"}[5m] offset 5m) >= 0) or last_over_time(a_total{x="a[1]"}[5m])) )>1`,
+	} {
+		if got, err := firstCount(in); err != nil || got != want {
+			t.Errorf("firstCount(%s) = %s, %v\nwant %s", in, got, err, want)
+		}
+	}
+	for _, in := range []string{
+		`sum(increase(a_total[15m] offset 1h)) > 0`, `increase(a_total[1h:5m]) > 0`, `sum(increase(rate(a_total[5m])[1h:])) > 0`, `increase(a_total[15m] @ 5) > 0`,
+	} {
+		if got, err := firstCount(in); err == nil {
+			t.Errorf("firstCount(%s) = %s: an increase() it cannot read is left blind to a first count", in, got)
+		}
+	}
+	f := loadFixture(t, "series")
+	for i, row := range f.Rows {
+		if row.Signal == "west/series/mail-refused" {
+			f.Rows[i].Over = `sum(increase(unheaded_alert_mailer_messages_total{outcome="failed"}[1h] offset 5m)) > 0`
+		}
+	}
+	if _, errs := buildRules(f, fixtureTree(), defaultOptions()); len(errs) != 1 || !strings.Contains(errs[0].Error(), "west/series/mail-refused") || !strings.Contains(errs[0].Error(), "first count") {
+		t.Errorf("an increase() with an offset, and: %v", errs)
 	}
 }
 
@@ -599,12 +771,13 @@ func smallTree(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	for name, text := range map[string]string{
-		"config/monitoring/expectations.yaml":  readFile(t, filepath.Join(fixtures, "scrape.registry.yaml")),
-		"sources.yaml":                         readFile(t, filepath.Join(fixtures, "none.sources.yaml")),
-		"wiki/Expectations.md":                 "# Expectations\n\n### scrape\n\ntext\n",
-		"monitoring/prometheus/prometheus.yml": "scrape_configs:\n  - job_name: node_exporter\n  - job_name: syslog-relay\n  - job_name: victoria-federate\n",
-		"config/victoria/scrape.yml":           "scrape_configs:\n  - job_name: node_exporter\n  - job_name: kanban-app\n",
-		"monitoring/prometheus/rules/.keep":    "",
+		"config/monitoring/expectations.yaml":   readFile(t, filepath.Join(fixtures, "scrape.registry.yaml")),
+		"sources.yaml":                          readFile(t, filepath.Join(fixtures, "none.sources.yaml")),
+		"wiki/Expectations.md":                  "# Expectations\n\n### scrape\n\ntext\n",
+		"monitoring/prometheus/prometheus.yml":  "scrape_configs:\n  - job_name: node_exporter\n  - job_name: syslog-relay\n  - job_name: victoria-federate\n",
+		"config/victoria/scrape.yml":            "scrape_configs:\n  - job_name: node_exporter\n  - job_name: kanban-app\n",
+		"monitoring/prometheus/rules/.keep":     "",
+		"config/monitoring/external-series.txt": "process_start_time_seconds  # Prometheus, about itself\n",
 	} {
 		p := filepath.Join(root, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
@@ -670,7 +843,7 @@ func TestRulesWritesAndChecks(t *testing.T) {
 		"the row's window": {func() {
 			replaceIn(t, filepath.Join(root, "config/monitoring/expectations.yaml"), "    max_silence: 10m", "    max_silence: 20m")
 		}, "west/scrape/relay"},
-		"urgency by hand":   {func() { replaceIn(t, out, "urgency: none", "urgency: ticket") }, "west/scrape/board"},
+		"urgency by hand":   {func() { replaceIn(t, out, `urgency: "none"`, `urgency: "ticket"`) }, "west/scrape/board"},
 		"the file is empty": {func() { writeFile(t, out, "") }, "expectations.yml"},
 		"the test edited": {func() {
 			replaceIn(t, filepath.Join(root, "monitoring/prometheus/rules/tests/expectations_test.yml"), "exp_alerts: []", "exp_alerts:")
@@ -756,6 +929,26 @@ func TestExprs(t *testing.T) {
 	}
 	if exists(filepath.Join(root, "monitoring/prometheus/rules/expectations.yml")) {
 		t.Error("--exprs wrote the file")
+	}
+	// What it prints is what the rule file holds, rule for rule: the reading
+	// of what would fire today hangs on it.
+	if code, _, errout := rulesIn(t, root); code != 0 {
+		t.Fatal(errout)
+	}
+	var doc ruleDoc
+	if err := yaml.Unmarshal([]byte(readFile(t, filepath.Join(root, "monitoring/prometheus/rules/expectations.yml"))), &doc); err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for _, g := range doc.Groups {
+		for _, r := range g.Rules {
+			want = append(want, r.Labels["signal"]+"\t"+strings.Join(strings.Fields(r.Expr), " "))
+		}
+	}
+	slices.Sort(want)
+	slices.Sort(lines)
+	if !slices.Equal(lines, want) {
+		t.Errorf("--exprs prints\n%s\nand the file holds\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
 	}
 }
 
@@ -895,7 +1088,7 @@ func TestGeneratedTest(t *testing.T) {
 	}
 
 	_, gone = cases(testOf(t, "log-source"))
-	for _, s := range []string{`unheaded_log_lines_total{host=\"west\",unit=\"expectations-test\"}`, `unheaded_log_lines_total{host=\"pihole\",unit=\"expectations-test\"}`, `node_boot_time_seconds{`} {
+	for _, s := range []string{`unheaded_log_lines_total{host=\"west\",unit=\"expectations-test\"}`, `unheaded_log_lines_total{host=\"pihole\",unit=\"expectations-test\"}`} {
 		if !strings.Contains(gone, s) {
 			t.Errorf("log sources, nothing there: the hosts still ship, and no input %s", s)
 		}

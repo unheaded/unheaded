@@ -33,7 +33,7 @@ tests:
           - exp_labels: {severity: warning, urgency: none, signal: west/scrape/node, kind: scrape, host: west, finding: down, job: node_exporter, instance: "[fd00::1]:9100"}
             exp_annotations:
               summary: "job node_exporter ([fd00::1]:9100) on west has answered no scrape for 5m: nothing about west's disk, memory and clock is known"
-              description: "west/scrape/node: every sample of up{job=\"node_exporter\",instance=\"[fd00::1]:9100\"} in 5m is 0"
+              description: "west/scrape/node: every sample of up{job=\"node_exporter\",instance=\"[fd00::1]:9100\"} in 5m is 0, and the stack has run for longer than that"
               runbook_url: "wiki/Expectations.md#scrape"
 
   # A flap: down for three minutes, up again. Never the whole window: quiet.
@@ -93,7 +93,7 @@ tests:
           - exp_labels: {severity: warning, urgency: none, signal: west/scrape/relay, kind: scrape, host: west, finding: down, job: syslog-relay, instance: "[fd00::1]:9599"}
             exp_annotations:
               summary: "job syslog-relay on west has answered no scrape for 10m: what the syslog relay drops and refuses is not counted"
-              description: "west/scrape/relay: every sample of up{job=\"syslog-relay\"} in 10m is 0"
+              description: "west/scrape/relay: every sample of up{job=\"syslog-relay\"} in 10m is 0, and the stack has run for longer than that"
               runbook_url: "wiki/Expectations.md#scrape"
 
   # The board's job is VictoriaMetrics' alone: its up comes by federation.
@@ -156,7 +156,7 @@ tests:
           - exp_labels: {severity: warning, urgency: none, signal: west/scrape/board, kind: scrape, host: west, finding: down, job: kanban-app, instance: "host.docker.internal:20001"}
             exp_annotations:
               summary: "job kanban-app on west has answered no scrape for 5m: the board's own figures stop: its canary alarm reads nothing"
-              description: "west/scrape/board: every sample of up{job=\"kanban-app\"} in 5m is 0"
+              description: "west/scrape/board: every sample of up{job=\"kanban-app\"} in 5m is 0, and the stack has run for longer than that"
               runbook_url: "wiki/Expectations.md#scrape"
 
   # Everything up: nothing.
@@ -170,3 +170,51 @@ tests:
       - eval_time: 15m
         alertname: ExpectedScrapeDown
         exp_alerts: []
+
+  # R8. The stack starts at t=0 and west's node exporter does not answer from
+  # its first scrape. Two samples are not five minutes: "has answered no
+  # scrape for 5m" is said once the stack has run for five. Quiet at 4m (a
+  # rule without the stack's start fired at 2m), firing at 8m.
+  - interval: 1m
+    input_series:
+      - *fed
+      - *board
+      - *relay
+      - series: 'process_start_time_seconds{job="prometheus",instance="localhost:9090"}'
+        values: '0x40'
+      - series: 'up{job="node_exporter",instance="[fd00::1]:9100"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: ExpectedScrapeDown
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/scrape/node, kind: scrape, host: west, finding: down, job: node_exporter, instance: "[fd00::1]:9100"}
+            exp_annotations:
+              summary: "job node_exporter ([fd00::1]:9100) on west has answered no scrape for 5m: nothing about west's disk, memory and clock is known"
+              description: "west/scrape/node: every sample of up{job=\"node_exporter\",instance=\"[fd00::1]:9100\"} in 5m is 0, and the stack has run for longer than that"
+              runbook_url: "wiki/Expectations.md#scrape"
+
+  # The same start, and the relay's target is not there at all: its twin
+  # waits for the relay's own window, 10m. Quiet at 9m, firing at 13m.
+  - interval: 1m
+    input_series:
+      - *fed
+      - *board
+      - *node
+      - series: 'process_start_time_seconds{job="prometheus",instance="localhost:9090"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+      - eval_time: 13m
+        alertname: ExpectedScrapeDown
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/scrape/relay, kind: scrape, host: west, finding: absent, job: syslog-relay}
+            exp_annotations:
+              summary: "job syslog-relay on west is not among the targets: what the syslog relay drops and refuses is not counted"
+              description: "west/scrape/relay: no sample of up{job=\"syslog-relay\"} for 10m: the target is gone from the scrape configuration, or was never there"
+              runbook_url: "wiki/Expectations.md#scrape"

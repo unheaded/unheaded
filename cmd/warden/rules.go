@@ -16,14 +16,25 @@ package main
 //   - A long window stands in the expression, never in for:. Prometheus
 //     forgets a pending alert when it is down for longer than an hour, and
 //     west is off on many nights: a hold of a day would never end there.
+//   - No rule fires on a normal boot. A rule by the wall clock is quiet until
+//     the monitoring stack has run for the producer's period (the boot's
+//     grace at least): what was due while the host was off catches up in
+//     that time. The grace stands in the expression and counts from the
+//     stack's own start, not the kernel's: west's stack is started by hand.
 //   - A rule that reads a series has a twin that fires when the series is
 //     not there. The one exception is a row of form over (too much of
 //     something): a counter that has never counted has no series.
 //   - A row that counts only its host's hours up (clock: host-up) cannot be
 //     judged by a rule alone: nothing in PromQL adds up the hours since a
-//     last time. A rule says what it can know: nothing came while the host
-//     was up for the whole window inside one, two or four windows by the
-//     wall clock, and the hard end by the wall clock (File.HostUpLimit).
+//     last time. A unit's time, a file's or a job's has no rule then: the
+//     host's warden keeps the hours, and the rule reads its verdict where it
+//     is live. A log source has the rule alone, which says what it can know:
+//     nothing came while the host was up for the whole window inside one,
+//     two or four windows by the wall clock, and the hard end by the wall
+//     clock (File.HostUpLimit).
+//   - A rule on too much of a counter sees its first count: increase() in a
+//     row's expression is read as the last value of the window less the last
+//     value of the window before (firstCount).
 //   - Labels come from fields the registry validates (signal, kind, host).
 //     What a person wrote (absence) goes into an annotation, escaped.
 
@@ -44,6 +55,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -82,6 +95,8 @@ const (
 	seriesRelaySeen  = "syslog_relay_source_last_seen_timestamp_seconds" // cmd/syslog-relay: source
 	seriesMtime      = "huginn_textfile_mtime_seconds"                   // cmd/huginn: file, host
 	seriesBoot       = "node_boot_time_seconds"                          // the node exporter
+	seriesStart      = "process_start_time_seconds"                      // Prometheus about itself: when the stack started
+	seriesShipperUp  = "vector_uptime_seconds"                           // Vector about itself
 	seriesRunDone    = "unheaded_ci_run_finished_timestamp_seconds"      // scripts/monitoring/ci-status-textfile.sh: workflow
 	seriesMissing    = "unheaded_expectation_missing"                    // the warden's textfile: signal, kind
 	seriesWardenSigs = "unheaded_warden_signals"                         // the warden's textfile: state
@@ -191,10 +206,15 @@ type options struct {
 	// NodeJob is the scrape job of the node exporter, whose boot time says
 	// when a host was up.
 	NodeJob string
+	// StackJob is the scrape job of the Prometheus that evaluates these
+	// rules: its start is the monitoring stack's.
+	StackJob string
+	// LogJob is the scrape job of the program that counts log lines.
+	LogJob string
 }
 
 func defaultOptions() options {
-	return options{Retention: 30 * 24 * time.Hour, NodeJob: "node_exporter"}
+	return options{Retention: 30 * 24 * time.Hour, NodeJob: "node_exporter", StackJob: "prometheus", LogJob: "vector"}
 }
 
 // --- PromQL in parts ---------------------------------------------------------
@@ -278,12 +298,22 @@ func (b *builder) bad(r expectations.Row, format string, a ...any) {
 	b.errs = append(b.errs, fmt.Errorf("%s: %s", r.Signal, fmt.Sprintf(format, a...)))
 }
 
-// hold is how long a finding must stand before it is said. After a boot
-// what was due while the host was off catches up within the boot's grace, so
-// that is the hold, or the row's own window where that is shorter.
-func (b *builder) hold(w time.Duration) string {
-	h := min(w, b.f.Defaults.BootGrace.Duration())
-	return window(max(h, settle*interval))
+// since keeps a rule quiet until the monitoring stack has run for a grace.
+// What was due while the host was off catches up after a start, and a window
+// that reaches back before the start says nothing of the time in between:
+// "no scrape answered for 5m" is true only of a stack that has run for 5m.
+// The grace counts from the start of the Prometheus that evaluates the rule,
+// not from the kernel's boot: west's stack is started by hand, hours after.
+// With no start time to read (the stack's own job is not scraped) nothing is
+// held back: the rule speaks.
+func (b *builder) since(expr string, grace time.Duration) string {
+	return lines(expr, fmt.Sprintf("unless on () (time() - %s < %s)", sel(seriesStart, eq("job", b.o.StackJob)), seconds(grace)))
+}
+
+// catchUp is the grace of a row that is refreshed every period: the
+// producer's period, and the boot's grace at least.
+func (b *builder) catchUp(period time.Duration) time.Duration {
+	return max(period, b.f.Defaults.BootGrace.Duration())
 }
 
 func settled(every time.Duration) string { return window(settle * every) }
@@ -348,7 +378,8 @@ func (b *builder) spans(r expectations.Row) []time.Duration {
 // counts hours up when that holds for a span the host was up enough in, or
 // at the hard end.
 func (b *builder) aged(r expectations.Row, alert, finding, s, subject string) {
-	b.agedIf(r, alert, finding, s, subject, func(e string) string { return e }, b.hold(r.MaxSilence.Duration()))
+	grace := b.catchUp(r.Cadence.Duration())
+	b.agedIf(r, alert, finding, s, subject, func(e string) string { return b.since(e, grace) }, settled(interval))
 }
 
 // agedIf is aged with a guard around each expression and a hold of its own.
@@ -401,9 +432,9 @@ func (b *builder) scrape(r expectations.Row) {
 	}
 	up := sel(seriesUp, m...)
 	b.isThere(r, up, valuesOne)
-	b.add(r, alertScrape, "down", fmt.Sprintf("max_over_time(%s[%s]) == 0", up, r.MaxSilence), settled(interval),
+	b.add(r, alertScrape, "down", b.since(fmt.Sprintf("max_over_time(%s[%s]) == 0", up, r.MaxSilence), w), settled(interval),
 		fmt.Sprintf("%s on %s has answered no scrape for %s", subject, r.Host, r.MaxSilence),
-		fmt.Sprintf("every sample of %s in %s is 0", up, r.MaxSilence))
+		fmt.Sprintf("every sample of %s in %s is 0, and the stack has run for longer than that", up, r.MaxSilence))
 	gone := fmt.Sprintf("absent_over_time(%s[%s])", up, r.MaxSilence)
 	read := fmt.Sprintf("no sample of %s for %s: the target is gone from the scrape configuration, or was never there", up, r.MaxSilence)
 	if b.t.Federated[r.Match] {
@@ -412,7 +443,7 @@ func (b *builder) scrape(r expectations.Row) {
 		gone = lines(gone, fmt.Sprintf("and on () (min_over_time(%s[%s]) == 1)", sel(seriesUp, eq("job", federateJob)), r.MaxSilence))
 		read = fmt.Sprintf("no sample of %s for %s while the federation from VictoriaMetrics worked: VictoriaMetrics does not scrape the job", up, r.MaxSilence)
 	}
-	b.add(r, alertScrape, "absent", gone, settled(interval),
+	b.add(r, alertScrape, "absent", b.since(gone, w), settled(interval),
 		fmt.Sprintf("%s on %s is not among the targets", subject, r.Host), read)
 }
 
@@ -424,7 +455,7 @@ func (b *builder) series(r expectations.Row) {
 			return
 		}
 		b.isThere(r, r.Match, valuesOne)
-		b.add(r, alertAbsent, "absent", fmt.Sprintf("absent_over_time(%s[%s])", r.Match, r.MaxSilence), b.hold(w),
+		b.add(r, alertAbsent, "absent", b.since(fmt.Sprintf("absent_over_time(%s[%s])", r.Match, r.MaxSilence), b.catchUp(w)), settled(interval),
 			fmt.Sprintf("%s has not been there for %s", r.Signal, r.MaxSilence),
 			fmt.Sprintf("no sample of %s for %s", r.Match, r.MaxSilence))
 	case "timestamp":
@@ -434,7 +465,12 @@ func (b *builder) series(r expectations.Row) {
 			b.bad(r, "form over holds for its max_silence, and %s is more than %s: Prometheus forgets a pending alert when its host is off for the night", r.MaxSilence, window(maxHold))
 			return
 		}
-		b.add(r, alertOver, "over", strings.TrimSpace(r.Over), string(r.MaxSilence),
+		expr, err := firstCount(strings.TrimSpace(r.Over))
+		if err != nil {
+			b.bad(r, "%v", err)
+			return
+		}
+		b.add(r, alertOver, "over", expr, string(r.MaxSilence),
 			fmt.Sprintf("%s has held for %s", r.Signal, r.MaxSilence),
 			"the row's own expression is true: "+strings.TrimSpace(r.Over))
 	}
@@ -458,13 +494,13 @@ func (b *builder) ready(r expectations.Row) {
 	g, up := sel(seriesReady, gauge...), sel(seriesUp, target...)
 	b.isThere(r, g, valuesOne)
 	b.isThere(r, up, valuesOne)
-	b.add(r, alertReady, "not-ready", fmt.Sprintf("max_over_time(%s[%s]) == 0", g, r.MaxSilence), settled(interval),
+	b.add(r, alertReady, "not-ready", b.since(fmt.Sprintf("max_over_time(%s[%s]) == 0", g, r.MaxSilence), w), settled(interval),
 		fmt.Sprintf("%s on %s has said for %s that it is not ready", r.Service, r.Host, r.MaxSilence),
 		fmt.Sprintf("every sample of %s in %s is 0: its own /ready does not answer 200", g, r.MaxSilence))
 	// A target that is down is the scrape's finding: one alert a cause.
-	b.add(r, alertReady, "no-gauge", lines(
+	b.add(r, alertReady, "no-gauge", b.since(lines(
 		fmt.Sprintf("min_over_time(%s[%s]) == 1", up, r.MaxSilence),
-		fmt.Sprintf("unless on (job, instance) present_over_time(%s[%s])", g, r.MaxSilence)), settled(interval),
+		fmt.Sprintf("unless on (job, instance) present_over_time(%s[%s])", g, r.MaxSilence)), w), settled(interval),
 		fmt.Sprintf("%s on %s is up and reports no readiness", r.Service, r.Host),
 		fmt.Sprintf("%s was 1 for %s and no sample of %s came: nothing says whether it can do its work", up, r.MaxSilence, g))
 }
@@ -503,27 +539,21 @@ func (b *builder) logSource(r expectations.Row) {
 	w := r.MaxSilence.Duration()
 	every := settled(logInterval)
 	if r.Match == expectations.AnySource {
+		// Right after a start nothing has been shipped yet.
 		grace := b.f.Defaults.BootGrace.Duration()
-		boot := b.bootSeries(r)
-		if boot == "" {
-			b.bad(r, "a host's whole log is silent right after a boot until its first line: the rule needs the boot time of %s, an expected scrape row of %s for job %s", b.f.ClockHost(r), b.f.ClockHost(r), b.o.NodeJob)
-			return
-		}
 		if !b.within(r, w) {
 			return
 		}
 		l := sel(seriesLogLines, eq("host", r.Host))
-		after := fmt.Sprintf("unless on () (time() - %s < %s)", boot, seconds(grace))
 		// The host ships something, whatever becomes of its single sources.
 		b.isAlways(r, sel(l, eq("unit", "expectations-test")), valuesCount)
-		b.isAlways(r, boot, valuesLongAgo)
 		defer b.regroup(r, groupHosts, len(b.out[rulesFile]))
-		b.add(r, alertLog, "silent", lines(fmt.Sprintf("sum(increase(%s[%s])) == 0", l, r.MaxSilence), after), settled(interval),
+		b.add(r, alertLog, "silent", b.since(fmt.Sprintf("sum(increase(%s[%s])) == 0", l, r.MaxSilence), grace), settled(interval),
 			fmt.Sprintf("no log line of %s for %s", r.Host, r.MaxSilence),
-			fmt.Sprintf("%s did not move in %s, and %s booted longer ago than %s", l, r.MaxSilence, b.f.ClockHost(r), window(grace)))
-		b.add(r, alertLog, "absent", lines(fmt.Sprintf("absent_over_time(%s[%s])", l, r.MaxSilence), after), settled(interval),
+			fmt.Sprintf("%s did not move in %s, and the stack has run for longer than %s", l, r.MaxSilence, window(grace)))
+		b.add(r, alertLog, "absent", b.since(fmt.Sprintf("absent_over_time(%s[%s])", l, r.MaxSilence), grace), settled(interval),
 			fmt.Sprintf("no log series of %s at all for %s", r.Host, r.MaxSilence),
-			fmt.Sprintf("no sample of %s for %s, and %s booted longer ago than %s", l, r.MaxSilence, b.f.ClockHost(r), window(grace)))
+			fmt.Sprintf("no sample of %s for %s, and the stack has run for longer than %s", l, r.MaxSilence, window(grace)))
 		return
 	}
 	name := r.Signal[strings.LastIndex(r.Signal, "/")+1:]
@@ -542,10 +572,20 @@ func (b *builder) logSource(r expectations.Row) {
 	}
 	l := sel(seriesLogLines, eq("host", r.Host), eq("unit", r.Match))
 	b.isThere(r, sel(l, eq("level", "info")), valuesCount)
+	// A series is new where the shipper was seen without it a step before,
+	// or where the shipper itself has just started. After a gap of Prometheus
+	// alone every counter is there again and none of them is new: without
+	// this every source's silence would start again at such a gap.
+	shipper := eq("job", b.o.LogJob)
+	seen := fmt.Sprintf("present_over_time(%s[%s] offset %s) or %s < %s",
+		sel(seriesUp, shipper), window(step), window(step), sel(seriesShipperUp, shipper), seconds(2*step))
 	came := func(span time.Duration) string {
 		return lines(
 			fmt.Sprintf("sum(changes(%s[%s])) > 0", l, window(span)),
-			fmt.Sprintf("or max_over_time(count(present_over_time(%s[%s]) unless present_over_time(%s[%s] offset %s))[%s:%s]) > 0", l, window(step), l, window(step), window(step), window(span), window(step)))
+			"or max_over_time((",
+			indent(fmt.Sprintf("count(present_over_time(%s[%s]) unless present_over_time(%s[%s] offset %s))", l, window(step), l, window(step), window(step))),
+			indent(fmt.Sprintf("and on () (%s)", seen)),
+			fmt.Sprintf(")[%s:%s]) > 0", window(span), window(step)))
 	}
 	var parts []string
 	if boot := b.bootSeries(r); boot != "" {
@@ -553,7 +593,9 @@ func (b *builder) logSource(r expectations.Row) {
 			parts = append(parts, lines(upFor(boot, span, w), "unless on () (", indent(came(span)), ")"))
 		}
 	}
-	parts = append(parts, lines(fmt.Sprintf("count(present_over_time(%s[%s])) > 0", l, window(end)), "unless on () (", indent(came(end)), ")"))
+	// The hard end: the count was there that long ago and nothing came since.
+	// A count that is younger than that says nothing of the time before it.
+	parts = append(parts, lines(fmt.Sprintf("count(present_over_time(%s[%s] offset %s)) > 0", l, window(step), window(end)), "unless on () (", indent(came(end)), ")"))
 	b.add(r, alertLog, "silent", b.ships(r, anyOf(parts)), every,
 		fmt.Sprintf("no line from %s on %s for %s of hours up, or for %s", name, r.Host, r.MaxSilence, window(end)),
 		fmt.Sprintf("%s neither moved nor got a new series while %s was up for %s, or in %s by the wall clock", l, b.f.ClockHost(r), r.MaxSilence, window(end)))
@@ -594,7 +636,7 @@ func (b *builder) volume(r expectations.Row) {
 		"and on () (count(", history, fmt.Sprintf(") >= %d)", v.MinDays)), settled(interval),
 		fmt.Sprintf("%s is under %s of what it usually is at this hour", r.Signal, num(v.Below)),
 		fmt.Sprintf("%s is %s: under %s of its median at this hour on the last %d days (%d needed, a median of %s at least)", what, valueNum, num(v.Below), days, v.MinDays, num(r.MinVolume)))
-	b.add(r, alertVolume, "absent", fmt.Sprintf("absent_over_time(%s[%s])", r.Match, r.MaxSilence), b.hold(w),
+	b.add(r, alertVolume, "absent", b.since(fmt.Sprintf("absent_over_time(%s[%s])", r.Match, r.MaxSilence), b.catchUp(w)), settled(interval),
 		fmt.Sprintf("%s has not been there for %s", r.Signal, r.MaxSilence),
 		fmt.Sprintf("no sample of %s for %s: gone is not low", r.Match, r.MaxSilence))
 }
@@ -634,7 +676,7 @@ func (b *builder) warden(host string) {
 	b.add(own, alertNotEvaluated, "fewer", fmt.Sprintf("sum(%s) < %d", s, n), string(w),
 		fmt.Sprintf("the warden of %s looks at fewer signals than the registry holds for it", host),
 		fmt.Sprintf("the sum of %s is %s; the registry holds %d rows a warden answers for there", s, valueNum, n))
-	b.add(own, alertNotEvaluated, "absent", fmt.Sprintf("absent_over_time(%s[%s])", s, w), settled(interval),
+	b.add(own, alertNotEvaluated, "absent", b.since(fmt.Sprintf("absent_over_time(%s[%s])", s, w), b.catchUp(w.Duration())), settled(interval),
 		fmt.Sprintf("the warden of %s reports nothing", host),
 		fmt.Sprintf("no sample of %s for %s", s, w))
 }
@@ -924,8 +966,44 @@ const (
 
 var values = strings.NewReplacer(valueAge, "{{ $value | humanizeDuration }}", valueNum, "{{ $value | humanize }}")
 
+// yamlString writes any string as a YAML scalar in double quotes that reads
+// back as itself: a quote and a backslash escaped, and so every control
+// character and every line break YAML knows (U+0085, U+2028, U+2029), which
+// would otherwise end or fold the scalar. Nothing a string holds can break
+// the file.
 func yamlString(s string) string {
-	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, c := range s {
+		switch {
+		case c == '"' || c == '\\':
+			b.WriteByte('\\')
+			b.WriteRune(c)
+		case c == '\n':
+			b.WriteString(`\n`)
+		case c == '\t':
+			b.WriteString(`\t`)
+		case unicode.IsControl(c), c == 0x2028, c == 0x2029, c == 0xFEFF, c == utf8.RuneError:
+			fmt.Fprintf(&b, `\u%04X`, c)
+		default:
+			b.WriteRune(c)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}
+
+// plainBlock reports whether an expression can stand in a block scalar as it
+// is: printable text and newlines, no line that ends in a space.
+func plainBlock(expr string) bool {
+	for _, l := range strings.Split(expr, "\n") {
+		if l != strings.TrimRight(l, " ") || strings.ContainsFunc(l, func(c rune) bool {
+			return unicode.IsControl(c) || c == 0x2028 || c == 0x2029 || c == 0xFEFF || c == utf8.RuneError
+		}) {
+			return false
+		}
+	}
+	return expr != ""
 }
 
 // render writes one rule file. registry is the path it was made from, for
@@ -954,17 +1032,68 @@ groups:
 			fmt.Fprintf(&b, "  - name: %s\n    interval: %s\n    rules:\n", r.Group, window(every))
 			group = r.Group
 		}
-		fmt.Fprintf(&b, "      - alert: %s\n        expr: |\n", r.Alert)
-		for _, l := range strings.Split(r.Expr, "\n") {
-			fmt.Fprintf(&b, "          %s\n", l)
+		fmt.Fprintf(&b, "      - alert: %s\n", r.Alert)
+		if plainBlock(r.Expr) {
+			b.WriteString("        expr: |\n")
+			for _, l := range strings.Split(r.Expr, "\n") {
+				fmt.Fprintf(&b, "          %s\n", l)
+			}
+		} else {
+			fmt.Fprintf(&b, "        expr: %s\n", yamlString(r.Expr))
 		}
 		fmt.Fprintf(&b, "        for: %s\n", r.For)
 		fmt.Fprintf(&b, "        labels:\n          severity: warning\n          urgency: %s\n          signal: %s\n          kind: %s\n          host: %s\n          finding: %s\n",
-			r.Urgency, yamlString(r.Signal), r.Kind, r.Host, r.Finding)
+			yamlString(r.Urgency), yamlString(r.Signal), yamlString(r.Kind), yamlString(r.Host), yamlString(r.Finding))
 		fmt.Fprintf(&b, "        annotations:\n          summary: %s\n          description: %s\n          runbook_url: %s\n",
 			yamlString(r.Summary), yamlString(r.Description), yamlString(r.Runbook))
 	}
 	return b.Bytes()
+}
+
+// readsBack holds a rendered file to the rules it was made from: it parses,
+// and every rule in it says what the generator meant. --check compares bytes
+// with what the generator would write, which a file that does not parse
+// passes as well as any other.
+func readsBack(text []byte, rules []rule) error {
+	var doc ruleDoc
+	if err := yaml.Unmarshal(text, &doc); err != nil {
+		return fmt.Errorf("the generator wrote a rule file that does not parse: %w", err)
+	}
+	var got []rule
+	for _, g := range doc.Groups {
+		for _, r := range g.Rules {
+			got = append(got, r.rule(g.Name))
+		}
+	}
+	if len(got) != len(rules) {
+		return fmt.Errorf("the generator wrote %d rules and its file holds %d", len(rules), len(got))
+	}
+	for i, r := range rules {
+		if d := r.differs(got[i]); d != "" {
+			return fmt.Errorf("the generator wrote a rule file whose %s of %s (%s) for %s does not read back as meant", d, r.Alert, r.Finding, r.Signal)
+		}
+	}
+	return nil
+}
+
+// firstCountRe is increase() of one selector over one window, and nothing
+// else: no offset, no @, no subquery.
+var firstCountRe = regexp.MustCompile(`increase\(\s*([a-zA-Z_:][a-zA-Z0-9_:]*(?:\{(?:[^{}"]|"(?:[^"\\]|\\.)*")*\})?)\s*\[\s*([0-9]+[smhdw])\s*\]\s*\)`)
+
+// firstCount rewrites increase(X[w]) in a row's expression so that a
+// counter's first count is a rise. increase() needs two samples: a series
+// born at 1 is no rise to it, and a program that makes a counter at its first
+// event (the mailer, Vector) is not seen until its second. The rise is the
+// last value of the window less the last value of the window before it; where
+// there is no window before, nothing is taken off, and where the counter
+// began again and stands lower, its whole value is the rise, never a negative
+// one. An increase() of any other shape is refused: it would stay blind.
+func firstCount(expr string) (string, error) {
+	out := firstCountRe.ReplaceAllString(expr, "((last_over_time($1[$2]) - last_over_time($1[$2] offset $2) >= 0) or last_over_time($1[$2]))")
+	if strings.Contains(promStrings.ReplaceAllString(out, ""), "increase") {
+		return "", errors.New("its expression holds an increase() that is not of one selector over one window (an offset, an @ or a subquery): such a rule does not see a counter's first count; write increase(series[window])")
+	}
+	return out, nil
 }
 
 // ruleDoc is a rule file read back.
@@ -1040,6 +1169,8 @@ func runRules(args []string, stdout, stderr io.Writer) int {
 	o := defaultOptions()
 	retention := fl.String("retention", envOr("WARDEN_RULES_RETENTION", window(o.Retention)), "how long Prometheus keeps a series; a rule that would read further back is refused (env WARDEN_RULES_RETENTION)")
 	fl.StringVar(&o.NodeJob, "node-job", envOr("WARDEN_RULES_NODE_JOB", o.NodeJob), "the node exporter's scrape job: its boot time says when a host was up (env WARDEN_RULES_NODE_JOB)")
+	fl.StringVar(&o.StackJob, "stack-job", envOr("WARDEN_RULES_STACK_JOB", o.StackJob), "the scrape job of the Prometheus that evaluates the rules: a grace counts from its start (env WARDEN_RULES_STACK_JOB)")
+	fl.StringVar(&o.LogJob, "log-job", envOr("WARDEN_RULES_LOG_JOB", o.LogJob), "the scrape job of the program that counts log lines (env WARDEN_RULES_LOG_JOB)")
 	s := cmdline.Spec{
 		Name:     "warden rules",
 		Purpose:  "Write the Prometheus rules of the registry: one alert a row that a rule can judge.",
@@ -1099,6 +1230,11 @@ func runRules(args []string, stdout, stderr io.Writer) int {
 	for _, p := range left {
 		if r, err := filepath.Rel(*root, p); err == nil && files[filepath.ToSlash(r)] == nil {
 			old = append(old, filepath.ToSlash(r))
+		}
+	}
+	for _, p := range sortedPaths(files) {
+		if err := readsBack(render(files[p], rel), files[p]); err != nil {
+			return fail(fmt.Errorf("%s: %w", p, err))
 		}
 	}
 	// Each rule file has its test beside it, made from the same rows.

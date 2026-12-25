@@ -89,11 +89,11 @@ sources:
     kind: journal-unit
     match: haproxy.service
     retention: audit
-    max_silence: 3d
+    max_silence: 14d
     canary: http-get
     owner: architect
     status: shipped
-    note: "Seen shipping 7 days to 2026-12-25; max_silence was 6h, longest quiet in 29 days 44 h of shipping"
+    note: "Seen shipping 7 days to 2026-12-25; max_silence was 6h, longest quiet in 29 days 44 h of shipping; max_silence was 3d until 2026-12-25: quiet for 204 h (8.5 days) with west up all the time, 2026-11-24 to 12-03 (Prometheus' own history, replayed in the review of S-MONITOR-MONITORS Phase 2); it logs when the stack starts and little after"
   - id: west/frr
     host: west
     kind: journal-unit
@@ -129,11 +129,11 @@ sources:
     kind: journal-unit
     match: huginn.service
     retention: operational
-    max_silence: 3d
+    max_silence: 14d
     canary: http-get
     owner: developer
     status: shipped
-    note: "Seen shipping 7 days to 2026-12-25; max_silence was 6h, longest quiet in 29 days 36 h of shipping"
+    note: "Seen shipping 7 days to 2026-12-25; max_silence was 6h, longest quiet in 29 days 36 h of shipping; max_silence was 3d until 2026-12-25: quiet for 175 h (7.3 days) with west up all the time, 2026-11-24 to 12-03 (Prometheus' own history, replayed in the review of S-MONITOR-MONITORS Phase 2); it logs when the stack starts and little after"
   - id: west/node-exporter
     host: west
     kind: journal-unit
@@ -149,21 +149,21 @@ sources:
     kind: journal-unit
     match: fail2ban.service
     retention: audit
-    max_silence: 7d
+    max_silence: 14d
     canary: "none: its actions are in west/fail2ban-log"
     owner: sentinel
     status: shipped
-    note: "Seen shipping 7 days to 2026-12-25"
+    note: "Seen shipping 7 days to 2026-12-25; max_silence was 7d until 2026-12-25: quiet for 235 h (9.8 days), still silent when west went down with west up all the time, 2026-11-24 to 12-03 (Prometheus' own history, replayed in the review of S-MONITOR-MONITORS Phase 2); it logs when the stack starts and little after"
   - id: west/unheaded-chaos-controller
     host: west
     kind: journal-unit
     match: unheaded-chaos-controller.service
     retention: operational
-    max_silence: 3d
+    max_silence: 14d
     canary: http-get
     owner: developer
     status: shipped
-    note: "Seen shipping 7 days to 2026-12-25; max_silence was 24h, longest quiet in 29 days 36 h of shipping"
+    note: "Seen shipping 7 days to 2026-12-25; max_silence was 24h, longest quiet in 29 days 36 h of shipping; max_silence was 3d until 2026-12-25: quiet for 175 h (7.3 days) with west up all the time, 2026-11-24 to 12-03 (Prometheus' own history, replayed in the review of S-MONITOR-MONITORS Phase 2); it logs when the stack starts and little after"
   - id: west/unheaded-kev-poller
     host: west
     kind: journal-unit
@@ -190,11 +190,11 @@ sources:
     kind: journal-unit
     match: unheaded-trace-collector.service
     retention: operational
-    max_silence: 3d
+    max_silence: 14d
     canary: http-get
     owner: developer
     status: shipped
-    note: "Seen shipping 7 days to 2026-12-25; max_silence was 6h, longest quiet in 29 days 36 h of shipping"
+    note: "Seen shipping 7 days to 2026-12-25; max_silence was 6h, longest quiet in 29 days 36 h of shipping; max_silence was 3d until 2026-12-25: quiet for 175 h (7.3 days) with west up all the time, 2026-11-24 to 12-03 (Prometheus' own history, replayed in the review of S-MONITOR-MONITORS Phase 2); it logs when the stack starts and little after"
   - id: west/unheaded-zhen-ui-front
     host: west
     kind: journal-unit
@@ -428,11 +428,11 @@ sources:
     kind: journal-container
     match: unheaded-auth
     retention: audit
-    max_silence: 3d
+    max_silence: 14d
     canary: http-get
     owner: developer
     status: shipped
-    note: "Seen shipping 7 days to 2026-12-25; max_silence was 6h, longest quiet in 29 days 51 h of shipping"
+    note: "Seen shipping 7 days to 2026-12-25; max_silence was 6h, longest quiet in 29 days 51 h of shipping; max_silence was 3d until 2026-12-25: quiet for 235 h (9.8 days), still silent when west went down with west up all the time, 2026-11-24 to 12-03 (Prometheus' own history, replayed in the review of S-MONITOR-MONITORS Phase 2); it logs when the stack starts and little after"
   - id: west/compose-logstore-writer
     host: west
     kind: journal-container
@@ -1917,11 +1917,11 @@ sources:
     kind: journal-unit
     match: zhen-agentd.service
     retention: operational
-    max_silence: 3d
+    max_silence: 14d
     canary: "none: a line of each run; the window is the expectation"
     owner: architect
     status: shipped
-    note: "Was excluded as installed nowhere; it runs on west and was seen shipping 7 days to 2026-12-25 (a daemon, with the Zhen module)"
+    note: "Was excluded as installed nowhere; it runs on west and was seen shipping 7 days to 2026-12-25 (a daemon, with the Zhen module); max_silence was 3d until 2026-12-25: quiet for 204 h (8.5 days) with west up all the time, 2026-11-24 to 12-03 (Prometheus' own history, replayed in the review of S-MONITOR-MONITORS Phase 2); it logs when the stack starts and little after"
   - id: west/compose-sword
     host: west
     kind: journal-container

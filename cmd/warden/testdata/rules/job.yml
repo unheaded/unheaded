@@ -12,14 +12,15 @@ groups:
       - alert: ExpectedJobLate
         expr: |
           time() - max(max_over_time(sweeper_job_last_success_timestamp_seconds{schedule="sweep"}[2d])) > 172800
-        for: 30m
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 86400)
+        for: 2m
         labels:
           severity: warning
-          urgency: none
+          urgency: "none"
           signal: "west/job/sweep"
-          kind: job
-          host: west
-          finding: late
+          kind: "job"
+          host: "west"
+          finding: "late"
         annotations:
           summary: "the last success of job sweep is older than 2d: the daily sweep did not succeed"
           description: "west/job/sweep: the newest value of sweeper_job_last_success_timestamp_seconds{schedule=\"sweep\"} is {{ $value | humanizeDuration }} old; it may be 2d"
@@ -27,14 +28,15 @@ groups:
       - alert: ExpectedJobLate
         expr: |
           absent_over_time(sweeper_job_last_success_timestamp_seconds{schedule="sweep"}[2d])
-        for: 30m
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 86400)
+        for: 2m
         labels:
           severity: warning
-          urgency: none
+          urgency: "none"
           signal: "west/job/sweep"
-          kind: job
-          host: west
-          finding: absent
+          kind: "job"
+          host: "west"
+          finding: "absent"
         annotations:
           summary: "the last success of job sweep has not been there for 2d: the daily sweep did not succeed"
           description: "west/job/sweep: no sample of sweeper_job_last_success_timestamp_seconds{schedule=\"sweep\"} for 2d: its age is not known"

@@ -25,8 +25,6 @@ tests:
         values: "0+60x70"
       - series: "huginn_textfile_mtime_seconds{file=\"watch.prom\",host=\"east\"}"
         values: "0+60x70"
-      - series: "node_boot_time_seconds{job=\"node_exporter\",instance=\"[fd00:dead:beef::1]:9100\"}"
-        values: "-1000000x70"
       - series: "syslog_relay_source_last_seen_timestamp_seconds{source=\"pihole/dns\"}"
         values: "0+60x70"
       - series: "syslog_relay_source_last_seen_timestamp_seconds{source=\"pihole/ftl\"}"
@@ -255,8 +253,6 @@ tests:
   # twin of every row says so, and a rule on too much of something is quiet.
   - interval: 1m
     input_series:
-      - series: "node_boot_time_seconds{job=\"node_exporter\",instance=\"[fd00:dead:beef::1]:9100\"}"
-        values: "-1000000x70"
       - series: "unheaded_log_lines_total{host=\"pihole\",unit=\"expectations-test\"}"
         values: "0+10x70"
       - series: "unheaded_log_lines_total{host=\"west\",unit=\"expectations-test\"}"
@@ -360,8 +356,8 @@ tests:
               unit: "unheaded-auth"
               urgency: "none"
             exp_annotations:
-              summary: "no line from compose-auth on west in 14d at all: no line from compose-auth on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
-              description: "west/log-source/compose-auth: no sample of unheaded_log_lines_total{host=\"west\",unit=\"unheaded-auth\"} for 14d: zero lines is not quiet"
+              summary: "no line from compose-auth on west in 28d at all: no line from compose-auth on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+              description: "west/log-source/compose-auth: no sample of unheaded_log_lines_total{host=\"west\",unit=\"unheaded-auth\"} for 28d: zero lines is not quiet"
               runbook_url: "wiki/Expectations.md#log-source"
           - exp_labels:
               finding: "absent"
@@ -456,8 +452,8 @@ tests:
               unit: "fail2ban.service"
               urgency: "none"
             exp_annotations:
-              summary: "no line from fail2ban on west in 14d at all: no line from fail2ban on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
-              description: "west/log-source/fail2ban: no sample of unheaded_log_lines_total{host=\"west\",unit=\"fail2ban.service\"} for 14d: zero lines is not quiet"
+              summary: "no line from fail2ban on west in 28d at all: no line from fail2ban on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+              description: "west/log-source/fail2ban: no sample of unheaded_log_lines_total{host=\"west\",unit=\"fail2ban.service\"} for 28d: zero lines is not quiet"
               runbook_url: "wiki/Expectations.md#log-source"
           - exp_labels:
               finding: "absent"
@@ -480,8 +476,8 @@ tests:
               unit: "haproxy.service"
               urgency: "none"
             exp_annotations:
-              summary: "no line from haproxy on west in 14d at all: no line from haproxy on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
-              description: "west/log-source/haproxy: no sample of unheaded_log_lines_total{host=\"west\",unit=\"haproxy.service\"} for 14d: zero lines is not quiet"
+              summary: "no line from haproxy on west in 28d at all: no line from haproxy on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+              description: "west/log-source/haproxy: no sample of unheaded_log_lines_total{host=\"west\",unit=\"haproxy.service\"} for 28d: zero lines is not quiet"
               runbook_url: "wiki/Expectations.md#log-source"
           - exp_labels:
               finding: "absent"
@@ -492,8 +488,8 @@ tests:
               unit: "huginn.service"
               urgency: "none"
             exp_annotations:
-              summary: "no line from huginn on west in 14d at all: no line from huginn on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
-              description: "west/log-source/huginn: no sample of unheaded_log_lines_total{host=\"west\",unit=\"huginn.service\"} for 14d: zero lines is not quiet"
+              summary: "no line from huginn on west in 28d at all: no line from huginn on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+              description: "west/log-source/huginn: no sample of unheaded_log_lines_total{host=\"west\",unit=\"huginn.service\"} for 28d: zero lines is not quiet"
               runbook_url: "wiki/Expectations.md#log-source"
           - exp_labels:
               finding: "absent"
@@ -576,8 +572,8 @@ tests:
               unit: "unheaded-chaos-controller.service"
               urgency: "none"
             exp_annotations:
-              summary: "no line from unheaded-chaos-controller on west in 14d at all: no line from unheaded-chaos-controller on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
-              description: "west/log-source/unheaded-chaos-controller: no sample of unheaded_log_lines_total{host=\"west\",unit=\"unheaded-chaos-controller.service\"} for 14d: zero lines is not quiet"
+              summary: "no line from unheaded-chaos-controller on west in 28d at all: no line from unheaded-chaos-controller on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+              description: "west/log-source/unheaded-chaos-controller: no sample of unheaded_log_lines_total{host=\"west\",unit=\"unheaded-chaos-controller.service\"} for 28d: zero lines is not quiet"
               runbook_url: "wiki/Expectations.md#log-source"
           - exp_labels:
               finding: "absent"
@@ -672,8 +668,8 @@ tests:
               unit: "unheaded-trace-collector.service"
               urgency: "none"
             exp_annotations:
-              summary: "no line from unheaded-trace-collector on west in 14d at all: no line from unheaded-trace-collector on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
-              description: "west/log-source/unheaded-trace-collector: no sample of unheaded_log_lines_total{host=\"west\",unit=\"unheaded-trace-collector.service\"} for 14d: zero lines is not quiet"
+              summary: "no line from unheaded-trace-collector on west in 28d at all: no line from unheaded-trace-collector on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+              description: "west/log-source/unheaded-trace-collector: no sample of unheaded_log_lines_total{host=\"west\",unit=\"unheaded-trace-collector.service\"} for 28d: zero lines is not quiet"
               runbook_url: "wiki/Expectations.md#log-source"
           - exp_labels:
               finding: "absent"
@@ -768,8 +764,8 @@ tests:
               unit: "zhen-agentd.service"
               urgency: "none"
             exp_annotations:
-              summary: "no line from zhen-agentd on west in 14d at all: no line from zhen-agentd on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
-              description: "west/log-source/zhen-agentd: no sample of unheaded_log_lines_total{host=\"west\",unit=\"zhen-agentd.service\"} for 14d: zero lines is not quiet"
+              summary: "no line from zhen-agentd on west in 28d at all: no line from zhen-agentd on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+              description: "west/log-source/zhen-agentd: no sample of unheaded_log_lines_total{host=\"west\",unit=\"zhen-agentd.service\"} for 28d: zero lines is not quiet"
               runbook_url: "wiki/Expectations.md#log-source"
       - eval_time: 1h
         alertname: ExpectedScrapeDown

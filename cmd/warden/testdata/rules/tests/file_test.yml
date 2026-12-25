@@ -3,13 +3,16 @@
 #
 # ExpectedSeriesStale for a textfile, made from ../file.registry.yaml: huginn
 # says when the file was last written. The backup marker in the same registry
-# is no textfile: no rule is made for it, the warden reads it.
+# is no textfile: no rule is made for it, the warden reads it. The night's
+# textfile counts only the hours west was up: no rule reads its time by the
+# wall clock (it would fire at every boot after a night off), and its series
+# below, a week old, fires nothing.
 rule_files:
   - ../file.yml
 evaluation_interval: 1m
 tests:
   # The timer that writes host_state.prom stops at 10m; huginn still reads
-  # the file. Five minutes of age and five of hold: quiet at 14m and 18m,
+  # the file. Five minutes of age and two evaluations: quiet at 14m and 16m,
   # firing at 25m. East's file of the same name is written every minute and
   # is another host's: a fresh one there must not hide west's old one.
   - interval: 1m
@@ -20,11 +23,13 @@ tests:
         values: '0+60x70'
       - series: 'huginn_textfile_mtime_seconds{job="huginn",host="west",exported_host="west",file="other.prom"}'
         values: '0x70'
+      - series: 'huginn_textfile_mtime_seconds{job="huginn",host="west",exported_host="west",file="night.prom"}'
+        values: '-604800x70'
     alert_rule_test:
       - eval_time: 14m
         alertname: ExpectedSeriesStale
         exp_alerts: []
-      - eval_time: 18m
+      - eval_time: 16m
         alertname: ExpectedSeriesStale
         exp_alerts: []
       - eval_time: 25m
