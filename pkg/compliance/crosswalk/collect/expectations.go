@@ -186,7 +186,7 @@ func parseWardenStatus(out string) (wardenStatus, string) {
 	}
 	s.now = now
 	if strings.TrimSpace(rest) == "" {
-		return s, "no status file at " + wardenStatusFile + ": the warden is not installed, has not finished a cycle, or keeps its file elsewhere"
+		return s, "no status file read at " + wardenStatusFile + ": the warden is not installed, has not finished a cycle, keeps its file elsewhere, or the collector may not read it"
 	}
 	if len(rest) > wardenStatusBytes {
 		return s, fmt.Sprintf("the status file does not read: larger than %d bytes", wardenStatusBytes)

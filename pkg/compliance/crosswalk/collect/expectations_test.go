@@ -122,7 +122,7 @@ func TestExpectationsPresent(t *testing.T) {
 			`"state":"missing"`, `"state":"missing","note":"x"`, 1), "", []string{"a field this probe does not know"}, nil},
 
 		// No record: nothing is known, and that is never a pass.
-		"no status file":         {fmt.Sprintf("now=%d\n\n", expNow), "", []string{"no status file"}, nil},
+		"no status file":         {fmt.Sprintf("now=%d\n\n", expNow), "", []string{"no status file read"}, nil},
 		"no output at all":       {"", "", []string{"no clock"}, nil},
 		"stale":                  {expStatus(t, expNow-181, nil, allRows(appOK, nightOK, frontOK)...), "", []string{"is 3m1s old", "may be 3m0s"}, nil},
 		"just fresh":             {expStatus(t, expNow-180, nil, allRows(appOK, nightOK, frontOK)...), crosswalk.VerdictPass, nil, nil},
@@ -319,7 +319,7 @@ func TestExpectationsCommandCutsTheReasons(t *testing.T) {
 	// No file: a clock and nothing else.
 	gone := "UH_PRIV=\n" + strings.ReplaceAll(Probes["expectations-present"].Command, wardenStatusFile, filepath.Join(dir, "none.json"))
 	out, _ = exec.CommandContext(context.Background(), "sh", "-c", "{ "+gone+"; } 2>/dev/null").Output()
-	if a := assessExpectations("west", string(out), expEnv()); a.Verdict != "" || !strings.Contains(a.Detail, "no status file") {
+	if a := assessExpectations("west", string(out), expEnv()); a.Verdict != "" || !strings.Contains(a.Detail, "no status file read") {
 		t.Errorf("no file: %q %s\n%s", a.Verdict, a.Detail, out)
 	}
 }

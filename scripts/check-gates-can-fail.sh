@@ -486,6 +486,7 @@ provoke_test_artifact_freshness() {
     # document behind its input.
     local f="scripts/check-artifact-freshness.sh"
     backup "${f}"
+    # shellcheck disable=SC2016  # the gate's own line, as it is written there
     sed -i 's/^\tif \[ \$((newest_ts - art_ts)) -gt "\$window" \]; then$/\tif false; then/' "${REPO_ROOT}/${f}"
     grep -q '^	if false; then$' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
 }
