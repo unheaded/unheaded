@@ -113,5 +113,6 @@ func readCanary(root *os.Root, name string) (string, error) {
 	if !canaryShape(key) {
 		return "", fmt.Errorf("%s: not a uhk_ key: remove it to have a new one made (canary.sha256 changes with it)", name)
 	}
+	clearTemporaries(root, name)
 	return key, nil
 }
