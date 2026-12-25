@@ -40,6 +40,7 @@ Every signal the Kingdom expects to see has a row in `config/monitoring/expectat
 | `decided` | The ruling behind the row |
 | `note` | Anything else, such as where the window comes from |
 | `module` | The optional module the row belongs to (`modules/<name>`, ADR-149). Nothing is owed while its switch is off |
+| `rule_held`, `rule_held_since` | Why no rule is made for an expected row that a rule could judge, and the day that was decided. See [Hold a rule back](#hold-a-rule-back) |
 
 By kind:
 
@@ -80,6 +81,7 @@ An unknown field, a field on the wrong kind, a duplicate signal and a second YAM
 | `gap_max_age` | 30d | how long a log source may be a known gap before it is named |
 | `review_after` | 90d | how long a row may stay planned or waived before it is named again |
 | `host_up_limit` | 14d | where a `host-up` window ends by the wall clock, or twice the row's own `max_silence` if that is longer |
+| `boot_grace` | 30m | how long after a boot a rule does not call a host's whole log silent (`match: "*"`). At most 6h. A registry no rule is made from may leave it out; `warden rules` refuses to guess it |
 | `ceilings` | unit, container, scrape, ready, page, series, volume, heartbeat 1d; delivery 3d; log-source, job 14d; artifact 30d; stated 7d | the longest `max_silence` of a row with no cadence, and of one with `cadence_from`. Raise one here when a host of yours needs it, for the whole kind |
 | `volume` | below 0.10 of the median over 7d, 4 days needed | volumes |
 
@@ -118,7 +120,7 @@ A row with `host-up` must still have a window its host can reach. The two night 
 | WAIVED | `status: waived`, and log sources that ship but have no window (`max_silence: n/a`) |
 | GAP | log sources known not to arrive (`gap`, `blocked:`) |
 
-Below the table: the rows that wait for a person while their unit is stopped (the unit, and the `ready` and `page` rows that hang on it: what the beat counts as `waiting` when none is started), the gaps older than `gap_max_age`, and the planned and waived rows older than `review_after`.
+Below the table: the rows that wait for a person while their unit is stopped (the unit, and the `ready` and `page` rows that hang on it: what the beat counts as `waiting` when none is started), the rows whose rule is held back (`rule_held`), the gaps older than `gap_max_age`, and the planned, waived and held rows older than `review_after`.
 
 The daily line says the known gaps in one sentence with their count, not by name, while they are all of one cause.
 
@@ -135,6 +137,10 @@ The daily line says the known gaps in one sentence with their count, not by name
 - **Waive**: `status: "waived: <why>"` when nothing will ever judge it: a one-shot, a demo, a unit no host runs.
 
 Both satisfy the gate, need a reason of at least 8 characters and `since:`, are evaluated by nothing, and are counted apart, so they stay in sight. Once `since:` is older than `defaults.review_after` the row is named again: build the thing, or say anew why not and put today's date. A log source that ships with `max_silence: n/a` counts as waived and needs `since:` too. A date moved forward under the same reason looks like a new decision: only the diff shows it. When the thing is gone from the tree, delete the row: a stale one fails.
+
+### Hold a rule back
+
+`rule_held: "<why>"` with `rule_held_since: <YYYY-MM-DD>` is for an expected row whose rule would fire from its first minute because what it reads is not on the host yet: a gauge that comes with the program's next image, a series whose producer is not installed. No rule is made for the row. It stays expected, the host's warden still answers for it, it counts as unwatched while nothing else judges it, and `warden check` counts it. Refused on a row that is not expected and where no rule could judge the row. After `defaults.review_after` it is named again, like a planned row. Take both fields out when the series is there.
 
 ## The gate
 

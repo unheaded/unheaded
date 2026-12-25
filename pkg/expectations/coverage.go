@@ -720,6 +720,9 @@ func Coverage(t Tree, f *File) []error {
 		if r.Since.Time().After(time.Now().Add(aheadOfUTC)) {
 			stale("since %s has not come yet: its age would never be told", r.Since)
 		}
+		if r.RuleHeldSince.Time().After(time.Now().Add(aheadOfUTC)) {
+			stale("rule_held_since %s has not come yet: its age would never be told", r.RuleHeldSince)
+		}
 		if r.Module != "" && !exists("modules/"+r.Module+"/module.yaml") {
 			stale("stale: no module %s", r.Module)
 		}

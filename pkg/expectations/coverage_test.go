@@ -381,7 +381,7 @@ func TestBuiltIsTrue(t *testing.T) {
 		}
 		return b.String()
 	}
-	rules := read("monitoring/prometheus/rules/*.yml")
+	rules := read("monitoring/prometheus/rules/*.yml") + read("modules/*/prometheus/rules/*.yml") // a module's rows have their rules there
 	warden := read("cmd/warden/*.go")
 	mailer := read("cmd/alert-mailer/*.go")
 	for _, k := range Kinds {
@@ -462,6 +462,12 @@ func TestDayToCome(t *testing.T) {
 		}))
 		if (err == nil) != c.ok || (err != nil && !strings.Contains(err.Error(), "has not come yet")) {
 			t.Errorf("%s: %v", name, err)
+		}
+		err = coverageOf(t, smallRepo(t, func(f map[string]string) {
+			f[reg] += row("series", "held", "match: s\nform: timestamp\ncadence: 4h\nproduced_by: u-web\ncadence_from: the program's own --every, 4h\nrule_held: its series is not on the host yet\nrule_held_since: \""+c.day+"\"")
+		}))
+		if (err == nil) != c.ok || (err != nil && !strings.Contains(err.Error(), "rule_held_since "+c.day+" has not come yet")) {
+			t.Errorf("held, %s: %v", name, err)
 		}
 	}
 }

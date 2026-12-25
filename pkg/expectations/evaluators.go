@@ -106,8 +106,32 @@ func (f *File) possible(r Row) []Evaluator {
 func (f *File) Evaluators(r Row) []Evaluator {
 	var out []Evaluator
 	for _, e := range f.possible(r) {
+		if e.Where == InStack && r.RuleHeld != "" {
+			continue // no rule is made for it
+		}
 		if e.Built && (e.Where != InWarden || f.Hosts[f.watcher(r.Host)].Warden == WardenLive) {
 			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// rulesPhase is the phase of S-MONITOR-MONITORS whose alerts are generated
+// from the registry (cmd/warden, rules.go). The others in the stack are
+// written by hand or made by another program.
+const rulesPhase = 2
+
+// Rules names the generated alerts this row is owed, built or not: none for a
+// row that is not expected or whose rule is held back. `warden rules` makes
+// one rule at least for each name, or fails.
+func (f *File) Rules(r Row) []string {
+	if !r.Owed() || r.RuleHeld != "" {
+		return nil
+	}
+	var out []string
+	for _, e := range f.possible(r) {
+		if e.Where == InStack && e.Phase == rulesPhase {
+			out = append(out, e.Name)
 		}
 	}
 	return out

@@ -168,6 +168,7 @@ func TestRefused(t *testing.T) {
 	with := func(rows ...string) string { return goodHead + unitRow + strings.Join(rows, "") }
 	ready := "match: cmd/app\nurl: https://127.0.0.1:20000/ready"
 	page := "match: cmd/app\nurl: https://127.0.0.1:20000/"
+	held := "match: s\nform: timestamp\ncadence: 1d\nproduced_by: x"
 	for name, c := range map[string]struct{ text, want string }{
 		"unknown field":           {sub("    owner: stevie", "    onwer: stevie"), "onwer"},
 		"unknown default":         {sub("timer_factor: 2", "timer_factr: 2"), "timer_factr"},
@@ -287,6 +288,14 @@ func TestRefused(t *testing.T) {
 		"any source, no window":   {with(row("log-source", "any", "match: \"*\"")), "max_silence is empty"},
 		"any source, two days":    {with(row("log-source", "any", "match: \"*\"\nmax_silence: 2d")), "a day"},
 		"artifact, no inputs":     {with(row("artifact", "b", "match: docs/a.md\nmax_silence: 7d")), "inputs"},
+		"rule held, no day":       {with(row("series", "b", held+"\nrule_held: its series is not on the host yet")), "rule_held_since"},
+		"rule held, no reason":    {with(row("series", "b", held+"\nrule_held: later\nrule_held_since: \"2026-12-25\"")), "rule_held must say"},
+		"rule held, not a day":    {with(row("series", "b", held+"\nrule_held: its series is not on the host yet\nrule_held_since: soon")), "not a day"},
+		"rule held, no rule":      {with(row("unit", "b", "match: b.service\nboot: enabled\nrule_held: its series is not on the host yet\nrule_held_since: \"2026-12-25\"")), "no rule could judge"},
+		"rule held, not expected": {with(row("series", "b", held+"\nstatus: \"planned: comes with the next phase\"\nrule_held: its series is not on the host yet\nrule_held_since: \"2026-12-25\"")), "is not expected"},
+		"held since, not held":    {with(row("series", "b", held+"\nrule_held_since: \"2026-12-25\"")), "rule_held_since means nothing"},
+		"boot grace of a day":     {sub("timer_factor: 2", "timer_factor: 2\n  boot_grace: 1d"), "defaults.boot_grace"},
+		"boot grace, no window":   {sub("timer_factor: 2", "timer_factor: 2\n  boot_grace: soon"), "defaults.boot_grace"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, err := loadText(t, c.text)
@@ -539,5 +548,80 @@ func TestUnjudgedSourceIsReviewed(t *testing.T) {
 	now := time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC)
 	if got := f.ToReview(now); len(got) != 1 || got[0].Signal != "west/log-source/quiet" {
 		t.Errorf("ToReview = %+v, want the source with max_silence n/a", got)
+	}
+}
+
+// A row whose rule is held back is expected and judged by no rule: it counts as
+// unwatched however built the alert is, no rule is owed for it, and it is named
+// again like a planned row. A row that is not held owes the rules of its kind.
+func TestRuleHeld(t *testing.T) {
+	text := goodHead + unitRow +
+		row("series", "held", "match: s\nform: timestamp\ncadence: 1d\nproduced_by: x\nrule_held: its series is not on the host yet\nrule_held_since: \"2026-09-01\"") +
+		row("series", "new", "match: n\nform: timestamp\ncadence: 1d\nproduced_by: x\nrule_held: its series is not on the host yet\nrule_held_since: \"2026-12-20\"") +
+		row("series", "free", "match: t\nform: timestamp\ncadence: 1d\nproduced_by: x") +
+		row("ready", "both", "match: cmd/a\njob: a\nservice: a\nurl: http://127.0.0.1:1/ready\nrule_held: its binary has no gauge yet\nrule_held_since: \"2026-12-25\"") +
+		row("series", "plan", "match: p\nform: timestamp\ncadence: 1d\nproduced_by: x\nstatus: \"planned: comes with the next phase\"") +
+		row("heartbeat", "beat", "match: beat_seconds")
+	text = strings.Replace(text, "timer_factor: 2", "timer_factor: 2\n  boot_grace: 45m", 1)
+	f := mustLoad(t, text)
+	if f.Defaults.BootGrace != "45m" {
+		t.Errorf("boot_grace = %q", f.Defaults.BootGrace)
+	}
+	was := map[string][]Evaluator{}
+	for _, k := range []string{KindSeries, KindReady} {
+		was[k] = evaluators[k]
+		built := slices.Clone(evaluators[k])
+		for i := range built {
+			built[i].Built = true
+		}
+		evaluators[k] = built
+	}
+	t.Cleanup(func() {
+		for k, v := range was {
+			evaluators[k] = v
+		}
+	})
+	names := func(es []Evaluator) (out []string) {
+		for _, e := range es {
+			out = append(out, e.Name)
+		}
+		return out
+	}
+	row := func(s string) Row {
+		r, ok := f.Row(s)
+		if !ok {
+			t.Fatalf("no row %s", s)
+		}
+		return r
+	}
+	for s, want := range map[string][]string{
+		"west/series/held": nil, "west/series/free": {"ExpectedSeriesStale"}, "west/ready/both": nil, "west/series/plan": nil,
+		"west/heartbeat/beat": nil, // HeartbeatMissing is written by hand: no rule is made for it
+	} {
+		if got := f.Rules(row(s)); !slices.Equal(got, want) {
+			t.Errorf("Rules(%s) = %v, want %v", s, got, want)
+		}
+	}
+	if got := names(f.Evaluators(row("west/series/held"))); got != nil {
+		t.Errorf("a held row is evaluated by %v", got)
+	}
+	if got, want := names(f.Evaluators(row("west/series/free"))), []string{"ExpectedSeriesStale"}; !slices.Equal(got, want) {
+		t.Errorf("a row that is not held is evaluated by %v, want %v", got, want)
+	}
+	if got, want := f.Counts()["west"][KindSeries], (Count{Covered: 1, Unwatched: 2, Planned: 1}); got != want {
+		t.Errorf("series = %+v, want %+v", got, want)
+	}
+	// The warden still answers for a held row once it is live.
+	live := mustLoad(t, strings.Replace(text, "west: {warden: planned}", "west: {warden: live}", 1))
+	r, _ := live.Row("west/ready/both")
+	if got, want := names(live.Evaluators(r)), []string{"TestProvoke_Ready"}; !slices.Equal(got, want) {
+		t.Errorf("held, warden live: %v, want %v", got, want)
+	}
+	if got := len(f.RuleHeld()); got != 3 {
+		t.Errorf("RuleHeld names %d rows, want 3", got)
+	}
+	now := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
+	if got := f.ToReview(now); len(got) != 1 || got[0].Signal != "west/series/held" {
+		t.Errorf("ToReview = %+v, want the row held since September", got)
 	}
 }

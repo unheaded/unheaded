@@ -30,6 +30,7 @@ defaults:
   gap_max_age: 30d          # a log source may be a known gap this long before it is named
   review_after: 90d         # ... and a row planned or waived this long before it is looked at again
   host_up_limit: 14d        # a window that counts host-up hours ends here by the wall clock (or at twice itself)
+  boot_grace: 30m           # after a boot a rule does not call a host's whole log silent for this long
   # The longest max_silence of a row with no cadence. One with a cadence may have ten times that;
   # stated: of a row whose cadence only its own cadence_from: vouches for.
   ceilings: {scrape: 1d, series: 1d, unit: 1d, container: 1d, artifact: 30d, ready: 1d, page: 1d, log-source: 14d, volume: 1d, job: 14d, heartbeat: 1d, delivery: 3d, stated: 7d}
