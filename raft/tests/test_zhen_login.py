@@ -532,11 +532,11 @@ def test_the_front_does_not_excuse_the_csrf_guard(client, world):
     _fronted(token=None),            # a name the front did not sign for
     _fronted(user=None),             # a token for nobody
     _fronted(user=''),
-    _fronted(token='  '),
+    _fronted(token='  '),  # nosec B106 - a malformed fixture token, no credential
     _fronted(user='ste vie'),
     _fronted(user='st%20evie'),      # a space, percent-encoded
     _fronted(user='%ff'),            # not UTF-8
-    _fronted(token='two tokens'),
+    _fronted(token='two tokens'),  # nosec B106 - a malformed fixture token, no credential
 ])
 def test_half_a_person_is_nobody(client, world, headers):
     assert zhen_login.front_session(headers) is None
@@ -547,7 +547,7 @@ def test_the_fronts_person_reads_as_the_front_wrote_it():
     s = zhen_login.front_session(_fronted('d%C3%A9v%252F%2Cx@example.org', 'admin,operator'), now=lambda: 1000)
     assert s.subject == 'dév%2F,x@example.org'
     assert s.roles == ('admin', 'operator')
-    assert s.token == 'front.act.token'
+    assert s.token == 'front.act.token'  # nosec B105 - fixture token, no credential
     assert s.expires == 1000 + zhen_login.FRONT_TOKEN_LIFE
     assert zhen_login.can_write(s)
     assert zhen_login.front_session(_fronted(roles=None)).roles == ()

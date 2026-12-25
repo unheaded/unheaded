@@ -316,7 +316,9 @@ jobs:
       - name: Audit all Rust workspaces
         run: |
           fail=0
-          for d in $(git ls-files '*/Cargo.lock' | xargs -n1 dirname | sort -u); do
+          # A Cargo.lock under testdata/ is a fixture some scanner reads (the crypto
+          # inventory's names pqcrypto-mlkem on purpose): nothing builds it.
+          for d in $(git ls-files '*/Cargo.lock' | grep -v '/testdata/' | xargs -n1 dirname | sort -u); do
             echo "::group::cargo audit $d"
             (cd "$d" && cargo audit --format json > "/tmp/audit-$(echo "$d" | tr / -).json") || fail=1
             echo "::endgroup::"
