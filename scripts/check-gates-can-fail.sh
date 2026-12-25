@@ -417,6 +417,40 @@ provoke_monitors_can_fail() {
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_monitors_empty_case() {
+    # Contract: a case that expects nothing is no firing case. Add a rule
+    # and, for it, a test whose exp_alerts is the empty list.
+    local f="monitoring/prometheus/rules/network.yml" t="monitoring/prometheus/rules/tests/network_test.yml"
+    backup "${f}"
+    backup "${t}"
+    printf '\n      - alert: ZzzProbeOnlyEverQuiet\n        expr: vector(1)\n        labels:\n          urgency: none\n' >> "${REPO_ROOT}/${f}"
+    printf '\n  - interval: 1m\n    input_series: []\n    alert_rule_test:\n      - eval_time: 5m\n        alertname: ZzzProbeOnlyEverQuiet\n        exp_alerts: []\n' >> "${REPO_ROOT}/${t}"
+    grep -q 'alertname: ZzzProbeOnlyEverQuiet' "${REPO_ROOT}/${t}"
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_monitors_list_grows() {
+    # Contract: docs/policy/monitors-unprovoked.txt only shrinks. Name a new
+    # evaluator that nothing provokes and excuse it with a new line.
+    local f="pkg/expectations/evaluators.go" l="docs/policy/monitors-unprovoked.txt"
+    backup "${f}"
+    backup "${l}"
+    sed -i 's/^\tKindDelivery: .*/&\n\tKindWorkflow + "x": {{InCI, "scripts\/check-zzz-probe.sh", 9, false}},/' "${REPO_ROOT}/${f}"
+    printf 'scripts/check-zzz-probe.sh   # a later phase\n' >> "${REPO_ROOT}/${l}"
+    grep -q 'check-zzz-probe.sh' "${REPO_ROOT}/${f}"
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_test_monitors_can_fail() {
+    # Contract: the gate's own test fails a gate that takes an empty
+    # exp_alerts for a firing case (the bug of 2026-12-25).
+    local f="scripts/check-monitors-can-fail.py"
+    backup "${f}"
+    sed -i 's/^                if not isinstance(expected, list) or not expected:$/                if not isinstance(expected, list):/' "${REPO_ROOT}/${f}"
+    grep -q '^                if not isinstance(expected, list):$' "${REPO_ROOT}/${f}"
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_haproxy_cfg() {
     # Contract (S-CLEAN-SLATE M-035): both haproxy configs pass `haproxy -c`.
     # Restore the original bug: the internal config logging X-Trace-Id with
@@ -1602,6 +1636,9 @@ check-compose-log-caps|provoke_compose_log_caps|fast|a compose service with its 
 check-log-sources|provoke_log_sources|fast|a systemd unit file with no row in config/logging/sources.yaml
 check-expectations|provoke_expectations|fast|a systemd timer with no row in config/monitoring/expectations.yaml
 check-monitors-can-fail|provoke_monitors_can_fail|fast|an alert rule with no test that fires it
+check-monitors-can-fail|provoke_monitors_empty_case|fast|an alert whose only test expects nothing (exp_alerts: [])
+check-monitors-can-fail|provoke_monitors_list_grows|fast|a new evaluator excused by a new line in docs/policy/monitors-unprovoked.txt
+test-check-monitors-can-fail|provoke_test_monitors_can_fail|fast|the monitors gate taking an empty exp_alerts for a firing case
 check-haproxy-cfg|provoke_haproxy_cfg|slow|req.hdr(X-Trace-Id) restored in the internal haproxy config's log-format (needs docker)
 check-compose-hardening|provoke_compose_hardening|fast|dashboard-backend with read_only removed
 check-compose-pids|provoke_compose_pids|fast|pids_limit removed from the ground anchor
