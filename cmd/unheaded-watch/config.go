@@ -111,7 +111,7 @@ func defaults() Config {
 
 // Load reads and checks a configuration file.
 func Load(path string) (Config, error) {
-	f, err := os.Open(path) // #nosec G304 -- the operator names the file
+	f, err := os.Open(path) // #nosec G304 G703 -- the operator names the file
 	if err != nil {
 		return Config{}, err
 	}
@@ -311,7 +311,7 @@ func (c Config) validate() error {
 // loadDecoys reads the enabled decoys' ports from the honeypot's file. Only
 // what is needed here is read; `honeypot check` judges the rest.
 func loadDecoys(path string) ([]int, error) {
-	f, err := os.Open(path) // #nosec G304 -- the operator names the file
+	f, err := os.Open(path) // #nosec G304 G703 -- the operator names the file
 	if err != nil {
 		return nil, err
 	}
