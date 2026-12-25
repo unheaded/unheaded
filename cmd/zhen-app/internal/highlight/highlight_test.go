@@ -302,11 +302,13 @@ var nasty = []string{
 
 // TestTimeIsLinear gives every language twice the largest block of every nasty
 // beginning. A pass over it takes some milliseconds, some tens with the race
-// detector; one that is quadratic takes many seconds. A slow pass is tried
-// again: the machine may have been busy.
+// detector; one that is quadratic takes many seconds. A pass that is slow on
+// every try is then judged by how it grows, not by the clock alone: a busy
+// machine makes every pass slow, and only a quadratic one takes sixteen times
+// as long for four times the text.
 func TestTimeIsLinear(t *testing.T) {
 	const size, limit, tries = 2 * MaxBlockBytes, time.Second, 3
-	took := func(l *language, code string) time.Duration {
+	took := func(l *language, code string, limit time.Duration) time.Duration {
 		done := make(chan struct{})
 		start := time.Now()
 		go func() { l.highlight(code); close(done) }()
@@ -316,6 +318,13 @@ func TestTimeIsLinear(t *testing.T) {
 		}
 		return time.Since(start)
 	}
+	best := func(l *language, code string, limit time.Duration) time.Duration {
+		d := took(l, code, limit)
+		for i := 1; i < tries && d >= limit; i++ {
+			d = min(d, took(l, code, limit))
+		}
+		return d
+	}
 	for _, name := range names {
 		l, before := languageFor(name), ""
 		if name == "console" {
@@ -324,15 +333,20 @@ func TestTimeIsLinear(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			for _, n := range nasty {
-				code := strings.Repeat(n, size/len(n)+1)
-				code = before + code[:size/2] + strings.Repeat("a", 64) + code[:size/2]
-				best := took(l, code)
-				for i := 1; i < tries && best >= limit; i++ {
-					best = min(best, took(l, code))
+				block := func(size int) string {
+					code := strings.Repeat(n, size/len(n)+1)
+					return before + code[:size/2] + strings.Repeat("a", 64) + code[:size/2]
 				}
-				if best >= limit {
-					t.Fatalf("%q: not done after %s", n, best)
+				if best(l, block(size), limit) < limit {
+					continue
 				}
+				const patience = 20 * time.Second
+				whole := best(l, block(size), patience)
+				quarter := best(l, block(size/4), patience)
+				if whole >= patience || whole > 9*quarter {
+					t.Fatalf("%q: %s for %d bytes and %s for a quarter of them: it does not grow in step", n, whole, size, quarter)
+				}
+				t.Logf("%q: %s for %d bytes, %s for a quarter: slow and in step, a busy machine", n, whole, size, quarter)
 			}
 		})
 	}
