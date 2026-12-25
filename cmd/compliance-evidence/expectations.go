@@ -20,18 +20,27 @@ import (
 // The probe expectations-present (ADR-116 R9) and the record it leaves.
 //
 // The collector reads the registry of expected signals from the repository
-// and each host's warden status through the probe. What the probe read goes
-// two ways: a pass or a fail into the evidence file, as every probe's, and,
-// when WELL_OPS_USER/WELL_OPS_PASSWORD name the ops writer, the findings
-// that have outlived their windows into unheaded_ops.expectation_findings
-// (migration 077), as the apply journal is ingested. Without the writer the
-// evidence is all there is, and that is said.
+// and each host's warden status through the probe, with no privilege: its
+// account is in the warden's group. What the probe read goes two ways: a
+// pass or a fail into the evidence file, as every probe's, and, when
+// EXPECTATION_RECORDER_PASSWORD is set, the findings that have outlived
+// their windows into unheaded_ops.expectation_findings (migration 077) as
+// the record's own login, expectation_recorder. The ops writer's login,
+// which six programs share, is not asked for and does not open the record.
+// Without the login the evidence is all there is, and that is said.
 
 const expectationsProbe = "expectations-present"
 
 // statusMaxAgeEnv: how old a warden's status file may be, three of its
 // intervals. A host whose warden runs at another WARDEN_INTERVAL sets it.
 const statusMaxAgeEnv = "EXPECTATIONS_STATUS_MAX_AGE"
+
+// statusFileEnv and wardenAccountEnv: where a host's warden keeps its status
+// file and the account that must own it, when they are not the unit's own.
+const (
+	statusFileEnv    = "EXPECTATIONS_STATUS_FILE"
+	wardenAccountEnv = "EXPECTATIONS_WARDEN_ACCOUNT"
+)
 
 // The bounds of EXPECTATIONS_STATUS_MAX_AGE: under a minute no file is ever
 // fresh, past an hour a stopped warden reads as running.
@@ -75,9 +84,13 @@ func expectedSignals(repoDir string, sources []crosswalk.Source, getenv func(str
 	if !wantsExpectations(sources) {
 		return nil
 	}
-	e, err := collect.LoadExpectedSignals(repoDir, statusMaxAge(getenv, stderr))
+	e, err := collect.LoadExpectedSignals(repoDir, collect.StatusSettings{
+		MaxAge:  statusMaxAge(getenv, stderr),
+		File:    strings.TrimSpace(getenv(statusFileEnv)),
+		Account: strings.TrimSpace(getenv(wardenAccountEnv)),
+	})
 	if err != nil {
-		_, _ = fmt.Fprintln(stderr, "expected signals: the registry does not load, so no host can pass:", err)
+		_, _ = fmt.Fprintln(stderr, "expected signals: the registry or a setting does not hold, so no host can pass:", err)
 		return nil
 	}
 	return e
@@ -88,9 +101,13 @@ type expectationsRecorder interface {
 	RecordExpectations(ctx context.Context, seen well.ExpectationsSeen) (well.ExpectationsRecorded, error)
 }
 
-// openOpsWriter connects to unheaded_ops as the environment says.
-func openOpsWriter(ctx context.Context) (expectationsRecorder, func(), error) {
-	db, err := database.Connect(ctx, jobLimit(well.OpsConfigFromEnv()))
+// recorderPasswordEnv switches the record on: the password of
+// expectation_recorder, from the collector's own environment file.
+const recorderPasswordEnv = "EXPECTATION_RECORDER_PASSWORD"
+
+// openRecorder connects to unheaded_ops as the record's own login.
+func openRecorder(ctx context.Context) (expectationsRecorder, func(), error) {
+	db, err := database.Connect(ctx, jobLimit(well.RecorderConfigFromEnv()))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -116,10 +133,15 @@ func recordExpectations(ctx context.Context, probes *collect.HostProbes, getenv 
 		return
 	}
 	sort.Slice(readings, func(i, j int) bool { return readings[i].Host < readings[j].Host })
-	if getenv("WELL_OPS_PASSWORD") == "" {
+	for _, r := range readings {
+		if r.UnknownLeftOut > 0 {
+			_, _ = fmt.Fprintf(stderr, "expected signals: %s: %d missing signals the registry does not hold were counted and not recorded\n", r.Host, r.UnknownLeftOut)
+		}
+	}
+	if getenv(recorderPasswordEnv) == "" {
 		for _, r := range readings {
 			if n := len(r.Lasting); n > 0 {
-				_, _ = fmt.Fprintf(stderr, "expected signals: %s: %d past their window, in the evidence only: not recorded in The Well (no WELL_OPS_USER/WELL_OPS_PASSWORD)\n", r.Host, n)
+				_, _ = fmt.Fprintf(stderr, "expected signals: %s: %d past their window, in the evidence only: not recorded in The Well (no %s)\n", r.Host, n, recorderPasswordEnv)
 			}
 		}
 		return
@@ -131,7 +153,7 @@ func recordExpectations(ctx context.Context, probes *collect.HostProbes, getenv 
 	}
 	defer done()
 	for _, r := range readings {
-		seen := well.ExpectationsSeen{Host: r.Host, SeenAt: r.SeenAt, States: r.States}
+		seen := well.ExpectationsSeen{Host: r.Host, SeenAt: r.SeenAt, States: r.States, SinceKnown: r.SinceKnown}
 		for _, l := range r.Lasting {
 			seen.Lasting = append(seen.Lasting, well.ExpectationFinding{Signal: l.Signal, Kind: l.Kind, FirstSeen: l.FirstSeen, Window: l.Window, Absence: l.Absence})
 		}

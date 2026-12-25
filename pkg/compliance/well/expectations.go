@@ -7,13 +7,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"time"
+
+	"unheaded/pkg/database"
+	"unheaded/pkg/expectations"
 )
 
 // The record of expected signals that stayed missing (ADR-116 R9):
-// unheaded_ops.expectation_findings, migration 077, append-only. One reading
-// of a host's status file goes in at a time; see the migration for what a
-// row may hold.
+// unheaded_ops.expectation_findings, migration 077, append-only by trigger.
+// One reading of a host's status file goes in at a time, as the login
+// expectation_recorder, which may insert a reading's eight columns and read
+// the view of open findings and nothing else; see the migration for what a
+// row may hold and what the record is not.
 
 // ExpectationFinding is one signal a warden found missing for longer than
 // its row allows.
@@ -34,7 +40,14 @@ type ExpectationsSeen struct {
 	Lasting []ExpectationFinding
 	// States: every row of the file by signal, in the warden's own words.
 	States map[string]string
+	// SinceKnown: the warden carried its first-seen times over its last
+	// start. A reading without that opens findings and closes none.
+	SinceKnown bool
 }
+
+// ErrFindingClosed: a signal is missing with the first-seen time of a
+// finding the record already closed.
+var ErrFindingClosed = errors.New("a finding of that first-seen time is already closed")
 
 // ExpectationsRecorded counts the rows one reading added.
 type ExpectationsRecorded struct {
@@ -57,16 +70,35 @@ const RecordExpectationsTimeout = 30 * time.Second
 // closing says what a later reading means for an open finding, by the state
 // its signal has now: nothing while it is still missing or cannot be read
 // (unreadable is neither back nor gone), cleared when the warden calls it
-// present or waiting for a hand (which it counts as good), withdrawn when the
-// warden no longer looks at it or the file no longer names it.
+// present, withdrawn when it is no longer owed as running: waiting for a
+// manual start (nothing came back), no longer looked at by the warden, or no
+// longer named by the file.
 func closing(state string) string {
 	switch state {
 	case "missing", "unknown":
 		return ""
-	case "present", "manual":
+	case "present":
 		return ExpectationCleared
 	}
 	return ExpectationWithdrawn
+}
+
+// RecorderConfigFromEnv is the connection of the record's own login:
+// expectation_recorder on unheaded_ops (migration 077), with the Well's
+// host, port and TLS settings as every command of the collector reads them.
+// There is no default password.
+func RecorderConfigFromEnv() database.Config {
+	c := ConfigFromEnv()
+	c.User = "expectation_recorder"
+	if v, ok := os.LookupEnv("EXPECTATION_RECORDER_USER"); ok {
+		c.User = v
+	}
+	c.Password = os.Getenv("EXPECTATION_RECORDER_PASSWORD")
+	c.DBName = "unheaded_ops"
+	if v, ok := os.LookupEnv("WELL_OPS_DB"); ok {
+		c.DBName = v
+	}
+	return c
 }
 
 func (s ExpectationsSeen) validate() error {
@@ -86,8 +118,10 @@ func (s ExpectationsSeen) validate() error {
 			return fmt.Errorf("%w: %s has not outlived its window by this reading", ErrInvalidChange, f.Signal)
 		case s.States[f.Signal] != "missing":
 			return fmt.Errorf("%w: %s is called lasting and the reading does not have it missing", ErrInvalidChange, f.Signal)
-		case f.Absence == "" || len(f.Absence) > 300 || !printable(f.Absence):
-			return fmt.Errorf("%w: %s: the absence sentence must be printable, 1-300 bytes", ErrInvalidChange, f.Signal)
+		case f.Absence == "" || len(f.Absence) > 300 || !expectations.OneLine(f.Absence):
+			// The registry's own rule for the sentence (pkg/expectations):
+			// what it takes, a reading may carry, and nothing else.
+			return fmt.Errorf("%w: %s: the absence sentence must be one line of text, 1-300 bytes", ErrInvalidChange, f.Signal)
 		}
 	}
 	return nil
@@ -97,10 +131,14 @@ func (s ExpectationsSeen) validate() error {
 // finding that has none open, and a closing row for each open finding whose
 // signal is no longer missing. One finding is open a signal: while one is,
 // a later first-seen time for the same signal (a warden that lost its state)
-// adds nothing. Reading the same file twice adds nothing. Concurrent
-// readings of one host serialise on an advisory lock (ops_writer has no
-// UPDATE right, so no row lock). A row the table refuses fails the whole
-// reading.
+// adds nothing. Reading the same file twice adds nothing. A reading whose
+// first-seen times began anew (SinceKnown false) opens findings and closes
+// none: such a warden may call present what it has not looked at for long
+// enough. A signal that is missing with the first-seen time of a finding
+// already closed is ErrFindingClosed: the record cannot say it, and taking
+// it as done would leave nothing open. Concurrent readings of one host
+// serialise on an advisory lock (the writer has no UPDATE right, so no row
+// lock). A row the table refuses fails the whole reading.
 func (s *OpsStore) RecordExpectations(ctx context.Context, seen ExpectationsSeen) (ExpectationsRecorded, error) {
 	var done ExpectationsRecorded
 	if err := seen.validate(); err != nil {
@@ -141,9 +179,12 @@ func (s *OpsStore) RecordExpectations(ctx context.Context, seen ExpectationsSeen
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return fail(fmt.Errorf("open findings: %w", err))
 	}
+	// A bare ON CONFLICT: one that names the constraint needs SELECT on its
+	// columns, and the writer may not read the table. So a row that is
+	// there already, by either unique rule, adds nothing.
 	const insert = `INSERT INTO expectation_findings (host, signal, kind, event, first_seen, seen_at, window_seconds, absence)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-		ON CONFLICT ON CONSTRAINT expectation_findings_once DO NOTHING`
+		ON CONFLICT DO NOTHING`
 	add := func(signal, kind, event string, firstSeen time.Time, window int64, absence string) (bool, error) {
 		res, err := tx.ExecContext(ctx, insert, seen.Host, signal, kind, event, firstSeen.UTC(), seen.SeenAt.UTC(), window, absence)
 		if err != nil {
@@ -160,16 +201,19 @@ func (s *OpsStore) RecordExpectations(ctx context.Context, seen ExpectationsSeen
 		if err != nil {
 			return fail(err)
 		}
-		if added {
-			done.Lasting++
+		if !added {
+			// The row is there and the signal has nothing open: a finding of
+			// this first-seen time was closed before.
+			return fail(fmt.Errorf("%w: %s on %s, first seen %s", ErrFindingClosed, f.Signal, seen.Host, f.FirstSeen.UTC().Format(time.RFC3339)))
 		}
+		done.Lasting++
 		isOpen[f.Signal] = true
 	}
 	for _, o := range opens {
 		// A reading no newer than the one that opened the finding cannot
 		// close it: it tells of a time before.
 		event := closing(seen.States[o.signal])
-		if event == "" || !seen.SeenAt.After(o.seenAt) {
+		if event == "" || !seen.SinceKnown || !seen.SeenAt.After(o.seenAt) {
 			continue
 		}
 		added, err := add(o.signal, o.kind, event, o.firstSeen, o.window, o.absence)

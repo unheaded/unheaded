@@ -195,7 +195,7 @@ func run(repoDir, out, ghRepo, branch string, keep int, skipGates bool) error {
 		return err
 	}
 	fresh = append(fresh, recs...)
-	recordExpectations(ctx, probes, os.Getenv, os.Stderr, openOpsWriter)
+	recordExpectations(ctx, probes, os.Getenv, os.Stderr, openRecorder)
 
 	// What runs, per first-party service (FND-037): state, auth setting and
 	// an unauthenticated request. A host that cannot be read gives no

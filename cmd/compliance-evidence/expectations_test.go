@@ -19,11 +19,13 @@ import (
 type fakeRecorder struct {
 	seen []well.ExpectationsSeen
 	err  error
+	// failHost: only that host's reading is refused.
+	failHost string
 }
 
 func (f *fakeRecorder) RecordExpectations(_ context.Context, s well.ExpectationsSeen) (well.ExpectationsRecorded, error) {
 	f.seen = append(f.seen, s)
-	if f.err != nil {
+	if f.err != nil && (f.failHost == "" || f.failHost == s.Host) {
 		return well.ExpectationsRecorded{}, f.err
 	}
 	return well.ExpectationsRecorded{Lasting: len(s.Lasting)}, nil
@@ -58,7 +60,7 @@ func TestRecordExpectations(t *testing.T) {
 	rec := &fakeRecorder{}
 	closed := 0
 	open := func(context.Context) (expectationsRecorder, func(), error) { return rec, func() { closed++ }, nil }
-	recordExpectations(context.Background(), probes(), env(map[string]string{"WELL_OPS_PASSWORD": "x"}), &errOut, open)
+	recordExpectations(context.Background(), probes(), env(map[string]string{"EXPECTATION_RECORDER_PASSWORD": "x"}), &errOut, open)
 	if len(rec.seen) != 1 || closed != 1 {
 		t.Fatalf("%d readings recorded, %d connections closed", len(rec.seen), closed)
 	}
@@ -84,20 +86,20 @@ func TestRecordExpectations(t *testing.T) {
 		opened++
 		return nil, nil, errors.New("must not be called")
 	})
-	if opened != 0 || !strings.Contains(errOut.String(), "west: 1 past their window, in the evidence only") {
+	if opened != 0 || !strings.Contains(errOut.String(), "west: 1 past their window, in the evidence only") || !strings.Contains(errOut.String(), "EXPECTATION_RECORDER_PASSWORD") {
 		t.Errorf("opened %d times; stderr:\n%s", opened, errOut.String())
 	}
 
 	// A Well that does not answer, and one that refuses the reading: said,
 	// and nothing else stops.
 	errOut.Reset()
-	recordExpectations(context.Background(), probes(), env(map[string]string{"WELL_OPS_PASSWORD": "x"}), &errOut,
+	recordExpectations(context.Background(), probes(), env(map[string]string{"EXPECTATION_RECORDER_PASSWORD": "x"}), &errOut,
 		func(context.Context) (expectationsRecorder, func(), error) { return nil, nil, errors.New("no route") })
 	if !strings.Contains(errOut.String(), "not recorded in The Well: no route") {
 		t.Errorf("stderr:\n%s", errOut.String())
 	}
 	errOut.Reset()
-	recordExpectations(context.Background(), probes(), env(map[string]string{"WELL_OPS_PASSWORD": "x"}), &errOut,
+	recordExpectations(context.Background(), probes(), env(map[string]string{"EXPECTATION_RECORDER_PASSWORD": "x"}), &errOut,
 		func(context.Context) (expectationsRecorder, func(), error) {
 			return &fakeRecorder{err: errors.New("refused")}, func() {}, nil
 		})
@@ -105,9 +107,48 @@ func TestRecordExpectations(t *testing.T) {
 		t.Errorf("stderr:\n%s", errOut.String())
 	}
 
+	// The ops writer's login, which six programs share, is not this record's:
+	// with it alone nothing is opened.
+	opened = 0
+	recordExpectations(context.Background(), probes(), env(map[string]string{"WELL_OPS_PASSWORD": "x", "WELL_OPS_USER": "ops_writer"}), &errOut,
+		func(context.Context) (expectationsRecorder, func(), error) { opened++; return rec, func() {}, nil })
+	if opened != 0 {
+		t.Error("the ops writer's login opened the record")
+	}
+
+	// Two hosts, and the first one's reading is refused: the second is
+	// recorded all the same, with whether its first-seen times are known.
+	errOut.Reset()
+	two := &collect.HostProbes{Readings: map[string]any{
+		"east:expectations-present": reading("east", "east/unit/app"),
+		"west:expectations-present": reading("west", "west/unit/app"),
+	}}
+	two.Readings["west:expectations-present"].(*collect.ExpectationsReading).SinceKnown = false
+	both := &fakeRecorder{err: errors.New("refused"), failHost: "east"}
+	recordExpectations(context.Background(), two, env(map[string]string{"EXPECTATION_RECORDER_PASSWORD": "x"}), &errOut,
+		func(context.Context) (expectationsRecorder, func(), error) { return both, func() {}, nil })
+	if len(both.seen) != 2 || both.seen[0].Host != "east" || both.seen[1].Host != "west" {
+		t.Fatalf("after east's reading was refused, west's was not handed on: %+v", both.seen)
+	}
+	if !both.seen[0].SinceKnown || both.seen[1].SinceKnown {
+		t.Errorf("whether first-seen times are known was not handed on: east %v, west %v", both.seen[0].SinceKnown, both.seen[1].SinceKnown)
+	}
+	if !strings.Contains(errOut.String(), "east NOT recorded: refused") || !strings.Contains(errOut.String(), "west: recorded in The Well: 1 lasting") {
+		t.Errorf("stderr:\n%s", errOut.String())
+	}
+	// A reading that left signals out says how many.
+	errOut.Reset()
+	left := &collect.HostProbes{Readings: map[string]any{"west:expectations-present": reading("west", "west/unit/app")}}
+	left.Readings["west:expectations-present"].(*collect.ExpectationsReading).UnknownLeftOut = 7
+	recordExpectations(context.Background(), left, env(map[string]string{"EXPECTATION_RECORDER_PASSWORD": "x"}), &errOut,
+		func(context.Context) (expectationsRecorder, func(), error) { return &fakeRecorder{}, func() {}, nil })
+	if !strings.Contains(errOut.String(), "west: 7 missing signals the registry does not hold were counted and not recorded") {
+		t.Errorf("stderr:\n%s", errOut.String())
+	}
+
 	// No reading at all: nothing is opened even with a writer.
 	opened = 0
-	recordExpectations(context.Background(), &collect.HostProbes{}, env(map[string]string{"WELL_OPS_PASSWORD": "x"}), &errOut,
+	recordExpectations(context.Background(), &collect.HostProbes{}, env(map[string]string{"EXPECTATION_RECORDER_PASSWORD": "x"}), &errOut,
 		func(context.Context) (expectationsRecorder, func(), error) { opened++; return rec, func() {}, nil })
 	if opened != 0 {
 		t.Error("a connection was opened for nothing")
@@ -143,9 +184,33 @@ func TestExpectedSignals(t *testing.T) {
 		t.Errorf("a registry that is not there: %v %q", e, errOut.String())
 	}
 	errOut.Reset()
-	e := expectedSignals("../..", []crosswalk.Source{{Kind: crosswalk.KindHostProbe, Ref: expectationsProbe}}, env(map[string]string{statusMaxAgeEnv: "9m"}), &errOut)
+	// A path or an account that could not stand in a command: said, and no
+	// registry at all, so no host can pass on it.
+	for _, bad := range []map[string]string{
+		{statusFileEnv: "relative/status.json"},
+		{statusFileEnv: "/var/lib/x/$(id)"},
+		{statusFileEnv: "/var/lib/../etc/shadow"},
+		{wardenAccountEnv: "Robert'); DROP"},
+	} {
+		errOut.Reset()
+		if e := expectedSignals("../..", named, env(bad), &errOut); e != nil || !strings.Contains(errOut.String(), "no host can pass") {
+			t.Errorf("%v: %v %q", bad, e, errOut.String())
+		}
+	}
+	errOut.Reset()
+	e := expectedSignals("../..", []crosswalk.Source{{Kind: crosswalk.KindHostProbe, Ref: expectationsProbe}},
+		env(map[string]string{statusMaxAgeEnv: "9m", statusFileEnv: "/srv/warden/status.json", wardenAccountEnv: "warden"}), &errOut)
 	if e == nil {
 		t.Fatalf("the repository's registry: %s", errOut.String())
+	}
+	if e.StatusFile != "/srv/warden/status.json" || e.Account != "warden" {
+		t.Errorf("the settings were not taken: %q %q", e.StatusFile, e.Account)
+	}
+	if d := expectedSignals("../..", named, env(nil), &errOut); d == nil || d.StatusFile != "/var/lib/unheaded/warden/status.json" || d.Account != "unheaded-warden" {
+		t.Errorf("the defaults are not the unit's: %+v", d)
+	}
+	if chat, ok := e.Hosts["west"]["west/unit/unheaded-zhen-app"]; !ok || chat.Module != "zhen" {
+		t.Errorf("a module's row does not carry its module: %+v (%v)", chat, ok)
 	}
 	if e.MaxAge != 9*time.Minute {
 		t.Errorf("max age %s", e.MaxAge)
