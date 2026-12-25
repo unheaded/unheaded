@@ -61,7 +61,6 @@ import (
 	"unheaded/pkg/auth"
 	"unheaded/pkg/expectations"
 	"unheaded/pkg/metrics"
-	"unheaded/pkg/statefile"
 	pqtls "unheaded/pkg/tls"
 )
 
@@ -357,6 +356,7 @@ type Beats struct {
 	accepted    *metrics.CounterVec
 	refused     *metrics.CounterVec
 	saved       func(ok bool) // readiness: whether the last write of the file held
+	noSync      bool          // tests: beats.json is written without waiting for the disk
 
 	mu          sync.Mutex
 	hosts       map[string]*hostBeat
@@ -443,7 +443,7 @@ func pathKnown(s string) bool {
 func (b *Beats) save() {
 	data, err := json.Marshal(beatsFile{Schema: beatsSchema, Hosts: b.hosts})
 	if err == nil {
-		err = statefile.WriteFile(b.file, data, 0o600)
+		err = replaceFile(b.file, data, 0o600, !b.noSync)
 	}
 	b.saved(err == nil)
 	if err != nil {

@@ -18,7 +18,6 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"unheaded/pkg/expectations"
-	"unheaded/pkg/statefile"
 )
 
 // Alert is one alert in an Alertmanager webhook (payload version 4).
@@ -181,6 +180,7 @@ type Mailer struct {
 	ready        *readyChecks
 	ticked       bool // a tick has ended with the state written
 	saveFailed   bool // the last write of the state did not hold: the next tick tries again
+	noSync       bool // tests: the state is written without waiting for the disk
 	conflictSaid bool // the role conflict is in the log
 }
 
@@ -282,7 +282,7 @@ func (m *Mailer) write() error {
 	if err != nil {
 		return err
 	}
-	return statefile.WriteFile(m.statePath, data, 0o600)
+	return replaceFile(m.statePath, data, 0o600, !m.noSync)
 }
 
 func (m *Mailer) record(msg Message, outcome string) {
@@ -360,7 +360,13 @@ func (m *Mailer) deliverCapped(msg Message, pastCap bool) (string, error) {
 		m.st.PipelineOverCap++
 	}
 	m.record(msg, outcome)
-	return outcome, m.save()
+	// The mail is out. A state that cannot be written is no failed mail: told
+	// it is, the caller sends the same mail again until the cap is spent, and
+	// the cap then holds back the next real one.
+	if err := m.save(); err != nil {
+		log.Error().Err(err).Str("subject", msg.Subject).Msg("mail handed over, state not written: a restart before it is may repeat it")
+	}
+	return outcome, nil
 }
 
 // Page mails an Alertmanager page notification only when it says something
