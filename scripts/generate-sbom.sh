@@ -12,6 +12,9 @@
 # Usage: ./scripts/generate-sbom.sh                # everything below
 #        ./scripts/generate-sbom.sh --report-only  # only SBOM.md, from the files
 #                                                  # already in sbom/
+#        ./scripts/generate-sbom.sh --check-inputs # write nothing: exit 1 when a
+#                                                  # dependency manifest is not the
+#                                                  # one this inventory was made from
 #
 # Outputs:
 #   sbom/go-dependencies.json     -- Go module SBOM (SPDX-2.3 compatible), every
@@ -33,6 +36,17 @@
 #       written last, so its numbers are theirs (scripts/test-generate-sbom.sh)
 #   sbom/VERSION                  -- the version of debian/changelog this run
 #       was made for; only a full run writes it (scripts/check-sbom-version.sh)
+#   sbom/INPUTS.sha256            -- what this run read: a digest of every tracked
+#       go.mod, go.sum, Cargo.lock and *requirements*.txt outside testdata/, a
+#       line each, over the text without what no list here shows (comments, a
+#       go.mod's go and toolchain lines, a wheel's --hash). Only a full run
+#       writes it. --check-inputs makes the lines again and compares: a
+#       manifest that changed, came in by a merge or went away is named by
+#       what it holds, whatever the date of its commit, and an edit of a
+#       comment is no change (scripts/check-artifact-freshness.sh runs it as
+#       this document's compare). Not among them: the HTML pages the CDN list
+#       is read from, and the license texts on this host. A line written here
+#       by hand hides a stale inventory: only this script writes it.
 
 set -euo pipefail
 
@@ -48,6 +62,46 @@ mkdir -p "$SBOM_DIR"
 write_report() {
     python3 "$SCRIPT_DIR/lib/sbom_licenses.py" report "$SBOM_DIR" "$TODAY"
 }
+
+# manifest_text FILE: what a dependency manifest says to this inventory. Out
+# goes what it does not read, so that an edit of those alone is no change:
+# comments, a go.mod's go and toolchain lines, a wheel's --hash options.
+manifest_text() {
+    case "$1" in
+    *go.mod) sed -E '/^[[:space:]]*(\/\/|$)/d; /^(go|toolchain) /d' "$1" ;;
+    *.txt) sed -E 's/(^|[[:space:]])#.*$//; s/[[:space:]]*\\$//; /^[[:space:]]*(--hash=[^[:space:]]*)?[[:space:]]*$/d' "$1" ;;
+    *) cat "$1" ;;
+    esac
+}
+
+# input_lines: "<sha256 of a manifest's text>  <path>" for every tracked
+# dependency manifest, sorted by path.
+input_lines() {
+    cd "$PROJECT_ROOT" || return 1
+    git ls-files -z -- 'go.mod' 'go.sum' '*/go.mod' '*/go.sum' 'Cargo.lock' '*/Cargo.lock' \
+        '*requirements*.txt' ':(exclude,glob)**/testdata/**' | LC_ALL=C sort -z |
+        while IFS= read -r -d '' f; do
+            [ -f "$f" ] || continue # tracked and gone from the tree: its line goes
+            printf '%s  %s\n' "$(manifest_text "$f" | sha256sum | cut -d' ' -f1)" "$f"
+        done
+}
+
+if [ "${1:-}" = "--check-inputs" ]; then
+    [ -s "$SBOM_DIR/INPUTS.sha256" ] || {
+        echo "generate-sbom: $SBOM_DIR/INPUTS.sha256 is missing: nothing says which manifests this inventory was made from; run scripts/generate-sbom.sh" >&2
+        exit 1
+    }
+    now="$(input_lines)" || { echo "generate-sbom: the manifests could not be read" >&2; exit 2; }
+    [ -n "$now" ] || { echo "generate-sbom: git names no dependency manifest here" >&2; exit 2; }
+    if [ "$now" != "$(cat "$SBOM_DIR/INPUTS.sha256")" ]; then
+        echo "generate-sbom: sbom/ was made from other dependency manifests than these; run scripts/generate-sbom.sh and commit sbom/. Changed, new or gone:" >&2
+        LC_ALL=C comm -3 <(LC_ALL=C sort <<<"$now") <(LC_ALL=C sort "$SBOM_DIR/INPUTS.sha256") |
+            sed -E 's/^\t?[^ ]*  /  /' | sort -u >&2
+        exit 1
+    fi
+    echo "generate-sbom: sbom/ was made from the dependency manifests as they stand"
+    exit 0
+fi
 
 if [ "${1:-}" = "--report-only" ]; then
     write_report
@@ -160,6 +214,9 @@ write_report
 # --report-only, so scripts/check-sbom-version.sh fails until a full run.
 sed -nE '1s/^unheaded \(([^)]+)\) .*/\1/p' "$PROJECT_ROOT/debian/changelog" > "$SBOM_DIR/VERSION"
 [ -s "$SBOM_DIR/VERSION" ] || { echo "no version in debian/changelog" >&2; exit 1; }
+# What this inventory was made from: written last, and only by a full run.
+(input_lines) > "$SBOM_DIR/INPUTS.sha256"
+[ -s "$SBOM_DIR/INPUTS.sha256" ] || { echo "git names no dependency manifest: what sbom/ was made from is not known" >&2; exit 1; }
 
 echo ""
 echo "Output files:"
@@ -169,5 +226,6 @@ echo "  $SBOM_DIR/python-pip-freeze.txt"
 echo "  $SBOM_DIR/python-dependencies.json"
 echo "  $SBOM_DIR/javascript-dependencies.json"
 echo "  $SBOM_DIR/SBOM.md"
+echo "  $SBOM_DIR/INPUTS.sha256"
 echo ""
 echo "Done. Review sbom/SBOM.md for the summary."
