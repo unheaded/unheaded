@@ -182,6 +182,7 @@
 **Operations**
 - [[Overlay Network|Overlay-Network]]
 - [[Alerting]]
+- [[Expectations]]
 - [[Systemd Units|Systemd-Units]]
 - [[Tripwire]]
 - [[Host Settings|Host-Settings]]

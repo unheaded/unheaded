@@ -158,6 +158,12 @@ jobs:
       - name: Every log source is inventoried
         run: ./scripts/check-log-sources.sh
 
+      # ADR-116: every unit, timer, container, scrape job, page, backup and
+      # generated document has a row saying how long it may be missing and what
+      # that means (pkg/expectations is the gate).
+      - name: Every expected signal has a row
+        run: ./scripts/check-expectations.sh
+
       # S-CLEAN-SLATE M-035: both haproxy configs parse under the image the
       # load-balancer compose file pins (they did not, unnoticed, for months).
       - name: haproxy configs parse (haproxy -c)

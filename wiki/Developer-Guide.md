@@ -59,6 +59,7 @@ Gates not described on another page (security-tool gates: [[Security]]; eBPF gat
 | `check-image-drift.sh` | a host check: a running compose container's image differs from its pin, or a container has no service in the files any more (ADR-117) |
 | `check-json-responses.sh` | a handler encodes JSON straight to its ResponseWriter instead of `httputil.WriteJSON` |
 | `check-log-sources.sh` | a unit, compose service or host has no entry in `config/logging/sources.yaml`, or the file does not validate (the tests in `pkg/logsources`) |
+| `check-expectations.sh` | a unit, timer, container, scrape job, scheduled workflow, page, listener, backup or generated document has no row in `config/monitoring/expectations.yaml`, a row names nothing in the tree, or the file does not validate ([[Expectations]]) |
 | `check-manifest-yaml.sh` | a tracked YAML manifest does not parse |
 | `check-mod-integrity.sh` | `go mod verify` fails, or a build rewrote `go.mod`, `go.sum` or a `Cargo.lock` |
 | `check-module-binds.sh` | a module's unit listens where the public side of a host can reach it (ADR-149; rule in `scripts/lib/module_binds.py`, shared with the live guard) |

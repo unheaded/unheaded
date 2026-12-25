@@ -351,6 +351,10 @@ failure over a day, or a data-loss near miss; not for a page that cleared
 inside the hour (the default until Stevie decides, ADR-100 question 3). Every
 action item is an `M-###`, a finding, or "done: <commit>".
 
+## Every expected signal has a row
+
+`config/monitoring/expectations.yaml` lists what must be seen on each host, how long it may be missing and what that means (ADR-116); a unit, timer, job, page or backup with no row fails CI. [[Expectations]] has the fields and the counts.
+
 ## Every alert has a runbook
 
 Every alert, generated or hand-written, carries `annotations.runbook_url`
