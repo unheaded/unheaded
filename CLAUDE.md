@@ -48,7 +48,7 @@ LOVE SERVE REMEMBER. PEACE AND LOVE. Free to use. Free to share. <3
   2026-09-24.
 - **`main`**: promoted from `staging` by Stevie only.
 
-**Plan freeze (ADR-112, 2026-10-30):** no new battle plans until Stevie lifts it; every new pitch from him becomes a parked `Proposed` ADR (`docs/adr/`, plus an `ADR-INDEX.md` row), with no plan, branch or code. Existing plans continue in the order of the decision queue at the top of `~/tmp/next.md`.
+**Plan freeze (ADR-112, 2026-10-30; lifted for ADR-116 alone 2026-12-24):** no new battle plans until Stevie lifts it; every new pitch from him becomes a parked `Proposed` ADR (`docs/adr/`, plus an `ADR-INDEX.md` row), with no plan, branch or code. Existing plans continue in the order of the decision queue at the top of `~/tmp/next.md`.
 
 Before reading history, diffing, or saying something is "not done", check
 `develop` (and `staging`): a feature missing from `main` is usually there.
