@@ -381,12 +381,18 @@ func readWorkflows(dir string) (map[string]time.Duration, error) {
 	return scheduled, nil
 }
 
-// readGenerators returns every gen-* and generate-* under scripts/ (D13).
+// readGenerators returns every gen-* and generate-* under scripts/ (D13),
+// leaving out what an interpreter cached there.
 func readGenerators(dir string) ([]string, error) {
 	var out []string
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		// An interpreter's cache holds a compiled copy of each script it ran,
+		// under the script's name: untracked, and it generates nothing.
+		if d.IsDir() && d.Name() == "__pycache__" {
+			return filepath.SkipDir
 		}
 		rel, err := filepath.Rel(dir, p)
 		if err != nil {
