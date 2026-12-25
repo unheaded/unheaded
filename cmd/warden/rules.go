@@ -1056,6 +1056,10 @@ groups:
 	return b.Bytes()
 }
 
+// renderFile is render. A test puts a writer that garbles in its place, to
+// see that what is written is read back before it reaches the disk.
+var renderFile = render
+
 // readsBack holds a rendered file to the rules it was made from: it parses,
 // and every rule in it says what the generator meant. --check compares bytes
 // with what the generator would write, which a file that does not parse
@@ -1130,7 +1134,7 @@ func (r ruleYAML) rule(group string) rule {
 // stale says how a file on disk differs from what the registry gives now,
 // naming the rows; nothing when it is current.
 func stale(file string, have []byte, want []rule, registry string) []string {
-	text := render(want, registry)
+	text := renderFile(want, registry)
 	if bytes.Equal(have, text) {
 		return nil
 	}
@@ -1239,7 +1243,7 @@ func runRules(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	for _, p := range sortedPaths(files) {
-		if err := readsBack(render(files[p], rel), files[p]); err != nil {
+		if err := readsBack(renderFile(files[p], rel), files[p]); err != nil {
 			return fail(fmt.Errorf("%s: %w", p, err))
 		}
 	}
@@ -1292,7 +1296,7 @@ func runRules(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	for _, p := range sortedPaths(files) {
-		if err := writeIn(dir, p, render(files[p], rel)); err != nil {
+		if err := writeIn(dir, p, renderFile(files[p], rel)); err != nil {
 			return fail(err)
 		}
 	}

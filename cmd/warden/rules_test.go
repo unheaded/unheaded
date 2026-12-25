@@ -468,6 +468,20 @@ func TestFederatedJobHangsOnTheFederation(t *testing.T) {
 	}
 }
 
+// R8. "Down" says what was measured: the series, the window, and that every
+// sample in it was 0 while the stack ran, so that nobody reads it as "the
+// target was looked at once and did not answer".
+func TestScrapeDownSaysWhatItMeasured(t *testing.T) {
+	r := find(t, all(generate(t, "scrape")), "west/scrape/relay", "down")
+	want := `west/scrape/relay: every sample of up{job="syslog-relay"} in 10m is 0, and the stack has run for longer than that`
+	if r.Description != want {
+		t.Errorf("description %q, want %q", r.Description, want)
+	}
+	if !strings.Contains(r.Summary, "has answered no scrape for 10m") {
+		t.Errorf("summary %q", r.Summary)
+	}
+}
+
 // A host's whole log: 30 minutes by the wall clock, the series gone as well,
 // and quiet for boot_grace after the host that carries it boots.
 func TestAnySourceHasAGrace(t *testing.T) {
@@ -523,6 +537,12 @@ func TestHostUpSaysOnlyWhatARuleKnows(t *testing.T) {
 	d := find(t, rules, "pihole/log-source/journal", "silent")
 	if !strings.Contains(d.Expr, `syslog_relay_source_last_seen_timestamp_seconds{source="pihole/journal"}`) || !strings.Contains(d.Expr, "> 86400") {
 		t.Errorf("journal: the relay's gauge and its own day:\n%s", d.Expr)
+	}
+	// Its day is a day in which the relay's host was up, and the hard end is
+	// by the wall clock: a rule that read the gauge's age alone would blame
+	// the device for a weekend in which nobody listened.
+	if !strings.Contains(d.Expr, `max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}[1d:10m])) >= 144`) || !strings.Contains(d.Expr, "> 1209600") {
+		t.Errorf("journal: the hours its listener was up are not asked, or the hard end is gone:\n%s", d.Expr)
 	}
 	// A window of seven days ends at twice itself, which is the longer.
 	w := find(t, rules, "west/log-source/compose-web", "silent")
@@ -896,6 +916,34 @@ func replaceIn(t *testing.T, p, old, new string) {
 
 // A module's file that no row asks for any more is stale too: it would still
 // be loaded.
+// What the generator writes is read back before it reaches the disk: a file
+// that says something else than its rules is an error and is not written,
+// and --check does not pass it either. Nothing the registry holds can make
+// the writer garble today, so the test puts a writer that does in its place.
+func TestWhatIsWrittenIsReadBack(t *testing.T) {
+	root := smallTree(t)
+	out := filepath.Join(root, "monitoring/prometheus/rules/expectations.yml")
+	t.Cleanup(func() { renderFile = render })
+	renderFile = func(rules []rule, registry string) []byte {
+		return bytes.Replace(render(rules, registry), []byte(`finding: "down"`), []byte(`finding: "up"`), 1)
+	}
+	for _, args := range [][]string{nil, {"--check"}} {
+		code, _, errout := rulesIn(t, root, args...)
+		if code != 1 || !strings.Contains(errout, "monitoring/prometheus/rules/expectations.yml: ") || !strings.Contains(errout, "west/scrape/") {
+			t.Errorf("rules %v with a writer that garbles: exit %d, %s", args, code, errout)
+		}
+		if exists(out) {
+			t.Fatalf("rules %v wrote a file that does not say what its rules say", args)
+		}
+	}
+	renderFile = func(rules []rule, registry string) []byte {
+		return append(render(rules, registry), "  - name: [\n"...)
+	}
+	if code, _, errout := rulesIn(t, root); code != 1 || !strings.Contains(errout, "does not parse") || exists(out) {
+		t.Errorf("a writer whose file does not parse: exit %d, %s", code, errout)
+	}
+}
+
 func TestALeftoverFileIsStale(t *testing.T) {
 	root := smallTree(t)
 	if code, _, errout := rulesIn(t, root); code != 0 {

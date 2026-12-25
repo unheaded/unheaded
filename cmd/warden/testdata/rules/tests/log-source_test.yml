@@ -280,6 +280,28 @@ tests:
               description: "pihole/log-source/journal: the newest value of syslog_relay_source_last_seen_timestamp_seconds{source=\"pihole/journal\"} is too old: 24h in which west was up, or 14d by the wall clock"
               runbook_url: "wiki/Expectations.md#log-source"
 
+  # West is off from 2h to 42h, and with it the relay and everything it
+  # counts. The Pi-hole's journal came last at 1h. At 44h that is 43 hours
+  # ago by the wall clock, and west was up for four of them: nobody could
+  # have heard it, and the rule is quiet. Once west has been up for the
+  # journal's 24 hours and still nothing came, it fires (67h).
+  - interval: 10m
+    input_series:
+      - {series: 'node_boot_time_seconds{job="node_exporter",instance="[fd00::1]:9100"}', values: '-100000x11 _x240 -100000x160'}
+      - {series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}', values: '0+50x11 _x240 0+50x160'}
+      - {series: 'unheaded_log_lines_total{job="vector",host="west",unit="app.service",level="info"}', values: '0+5x11 _x240 0+5x160'}
+      - {series: 'unheaded_log_lines_total{job="vector",host="west",unit="u-web",level="info"}', values: '0+5x11 _x240 0+5x160'}
+      - {series: 'unheaded_log_lines_total{job="vector",host="pihole",unit="pihole/dns",level="info"}', values: '0+90x11 _x240 0+90x160'}
+      - series: 'syslog_relay_source_last_seen_timestamp_seconds{job="syslog-relay",host="west",source="pihole/journal"}'
+        values: '0+600x6 3600x4'
+    alert_rule_test:
+      - eval_time: 44h
+        alertname: ExpectedLogSourceSilent
+        exp_alerts: []
+      - eval_time: 67h
+        alertname: ExpectedLogSourceSilent
+        exp_alerts: *journal_silent
+
   # The relay has never seen the Pi-hole's journal: its gauge is not there.
   - interval: 10m
     input_series:
