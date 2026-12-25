@@ -527,6 +527,13 @@ func TestJWKS_OneSourceAnIssuer(t *testing.T) {
 			}
 		}
 	}
+	// Whether plain http is allowed is a setting too.
+	if _, err := NewJWKSVerifier("https://auth.example.com", "cuirass", nil, 0, WithPlainHTTPIssuer()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewJWKSVerifier("https://auth.example.com", "sword", nil, 0); err == nil || !strings.Contains(err.Error(), "plain http to any host") {
+		t.Fatalf("a caller that forbids plain http was given a source that allows it: %v", err)
+	}
 	// Another HTTP client is another way of trusting the issuer: its own keys.
 	own, err := NewJWKSVerifier(fi.srv.URL, "cuirass", fi.srv.Client(), 0)
 	if err != nil {
@@ -539,8 +546,8 @@ func TestJWKS_OneSourceAnIssuer(t *testing.T) {
 	if err != nil || again.jwksSource != own.jwksSource {
 		t.Fatalf("the same client for the same issuer is a second source (%v)", err)
 	}
-	if held, built := jwksSources.count(); held != 2 || built != 2 {
-		t.Fatalf("the process holds %d key sources, built %d, want 2 (two clients)", held, built)
+	if held, built := jwksSources.count(); held != 3 || built != 3 {
+		t.Fatalf("the process holds %d key sources, built %d, want 3 (two clients of one issuer, and the other issuer)", held, built)
 	}
 }
 

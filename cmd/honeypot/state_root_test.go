@@ -666,3 +666,59 @@ func TestWriteMetricsRenameFailureLeavesNoTemporary(t *testing.T) {
 	}
 	noTemporaryLeft(t, run)
 }
+
+// What a start meets when another start is ahead of it, made to happen:
+// the name taken just before its link, and its temporary file cleared by a
+// start that has already read the key. Either way it goes on with the key
+// that is there, not with its own.
+func TestKeysAnotherStartIsAhead(t *testing.T) {
+	theirs := bytes.Repeat([]byte{9}, 32)
+	saved := linkOwnFile
+	t.Cleanup(func() { linkOwnFile = saved })
+	for how, ahead := range map[string]func(dir, tmp, name string){
+		"the name is taken": func(dir, tmp, name string) {
+			if err := os.WriteFile(filepath.Join(dir, name), theirs, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"the name is taken and the temporary file cleared": func(dir, tmp, name string) {
+			if err := os.WriteFile(filepath.Join(dir, name), theirs, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(filepath.Join(dir, tmp)); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(how, func(t *testing.T) {
+			dir := t.TempDir()
+			linkOwnFile = func(root *os.Root, tmp, name string) error {
+				ahead(dir, tmp, name)
+				return saved(root, tmp, name)
+			}
+			k, err := loadKeys(dir)
+			if err != nil {
+				t.Fatalf("the start refused where it could read the other start's key: %v", err)
+			}
+			if !bytes.Equal(k.mac, theirs) {
+				t.Fatal("the start went on with its own key, not the one kept")
+			}
+			if b := regularFile(t, filepath.Join(dir, "password-hmac.key")); !bytes.Equal(b, theirs) {
+				t.Fatal("the key that was there was written over")
+			}
+			noTemporaryLeft(t, dir)
+		})
+	}
+	// Its temporary file gone and no key there: it refuses, it does not
+	// go on with a key the directory does not hold.
+	dir := t.TempDir()
+	linkOwnFile = func(root *os.Root, tmp, name string) error {
+		if err := os.Remove(filepath.Join(dir, tmp)); err != nil {
+			t.Fatal(err)
+		}
+		return saved(root, tmp, name)
+	}
+	if _, err := loadKeys(dir); err == nil {
+		t.Fatal("a start whose key never took its name went on")
+	}
+}
