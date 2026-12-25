@@ -496,8 +496,10 @@ func TestKeysStartsAtOnce(t *testing.T) {
 }
 
 // The same for the canary: a start goes on with the canary the directory
-// keeps, whose hash is the one beside it, or it refuses (two starts may meet
-// on the hash's temporary name); it never plants a canary of its own.
+// keeps, whose hash is the one beside it, or it refuses (a start that has
+// written the hash clears what it takes for leftovers, and may take the
+// temporary file of one still on its way); it never plants a canary of its
+// own, and the first to write the hash always goes on.
 func TestCanaryStartsAtOnce(t *testing.T) {
 	const starts, rounds = 12, 40
 	for round := 0; round < rounds; round++ {
@@ -641,6 +643,43 @@ func TestCanaryTakesItsNameOnlyWhenWhole(t *testing.T) {
 	}
 	if _, err := loadCanary(dir); err == nil || !strings.Contains(err.Error(), "not a uhk_ key") || !strings.Contains(err.Error(), "remove it") {
 		t.Fatalf("refusal = %v, want what is wrong and what to do", err)
+	}
+}
+
+// The hash's temporary name is the start's own too: what holds the one name
+// an earlier build used, even something that cannot be cleared, stops no
+// start, and two starts never meet on a name (twelve at once could all
+// refuse when they did).
+func TestCanaryHashTemporaryNameIsTheStartsOwn(t *testing.T) {
+	dir := t.TempDir()
+	holdName(t, filepath.Join(dir, "canary.sha256.tmp"))
+	key, err := loadCanary(dir)
+	if err != nil {
+		t.Fatalf("something under the old temporary name of the hash stops the start: %v", err)
+	}
+	sum := sha256.Sum256([]byte(key))
+	if h := regularFile(t, filepath.Join(dir, "canary.sha256")); strings.TrimSpace(string(h)) != hex.EncodeToString(sum[:]) {
+		t.Fatalf("canary.sha256 = %q", h)
+	}
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range ents {
+		if strings.HasPrefix(e.Name(), "canary.sha256.tmp.") {
+			t.Fatalf("the hash's own temporary file is left behind: %s", e.Name())
+		}
+	}
+	// What a killed start left under a temporary name of the new form goes
+	// with the next start.
+	if err := os.WriteFile(filepath.Join(dir, "canary.sha256.tmp.99.0badcafe"), []byte("cut"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadCanary(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "canary.sha256.tmp.99.0badcafe")); !os.IsNotExist(err) {
+		t.Fatalf("a killed start's temporary file of the hash is still there: %v", err)
 	}
 }
 

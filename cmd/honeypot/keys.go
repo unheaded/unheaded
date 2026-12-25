@@ -125,15 +125,14 @@ var linkOwnFile = func(root *os.Root, tmp, name string) error { return root.Link
 // making and writing it can then leave it cut short, and keyFile says what
 // to remove.
 func makeOwnFile(root *os.Root, name string, data []byte) error {
-	var nonce [8]byte
-	if _, err := rand.Read(nonce[:]); err != nil {
+	tmp, err := temporaryName(name)
+	if err != nil {
 		return err
 	}
-	tmp := name + ".tmp." + strconv.Itoa(os.Getpid()) + "." + hex.EncodeToString(nonce[:])
 	if err := writeOwnFile(root, tmp, data); err != nil {
 		return err
 	}
-	err := linkOwnFile(root, tmp, name)
+	err = linkOwnFile(root, tmp, name)
 	switch {
 	case err == nil:
 	case errors.Is(err, fs.ErrNotExist):
@@ -149,6 +148,16 @@ func makeOwnFile(root *os.Root, name string, data []byte) error {
 	}
 	_ = root.Remove(tmp)
 	return err
+}
+
+// temporaryName is a name beside name for one attempt alone: the process
+// and eight random bytes.
+func temporaryName(name string) (string, error) {
+	var nonce [8]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return "", err
+	}
+	return name + ".tmp." + strconv.Itoa(os.Getpid()) + "." + hex.EncodeToString(nonce[:]), nil
 }
 
 // writeOwnFile makes name in root with data, 0600, synced; the name must be
