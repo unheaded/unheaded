@@ -20,14 +20,20 @@ import (
 // a shell to judge by git and by each row's compare. It runs nothing and
 // reads no document.
 //
-//	signal  state  window-seconds  match  generator  mirrors  compare  inputs
+//	signal  state  window-seconds  match  generator  mirrors  compare  inputs  age
 //
 // Tabs between the fields, "-" for an empty one, commas between inputs; a
-// row that is not expected has window 0. Sorted by signal.
+// row that is not expected has window 0; age is "age" for a row that says
+// age_only, whose reason stays in the registry. Sorted by signal.
 //
 // It holds the list both ways before it prints a line, and prints none when
 // it does not hold: a script that writes a document by its name (gen-*,
 // generate-*) and has no row; a row whose generator or compare is gone.
+
+// exitNoRegistry is `check --artifacts`' answer when the registry could not
+// be read at all: no row was printed because none was read, which the gate
+// must not take for a list that does not hold (exit 1).
+const exitNoRegistry = 3
 
 // artifactLines returns the lines, or what is wrong with the list.
 func artifactLines(f *expectations.File, root string) ([]string, []string) {
@@ -71,8 +77,12 @@ func artifactLines(f *expectations.File, root string) ([]string, []string) {
 			}
 			return s
 		}
+		age := ""
+		if r.AgeOnly != "" {
+			age = "age"
+		}
 		lines = append(lines, strings.Join([]string{
-			r.Signal, r.State(), fmt.Sprint(window), r.Match, dash(r.Generator), dash(r.Mirrors), dash(r.Compare), dash(strings.Join(r.Inputs, ",")),
+			r.Signal, r.State(), fmt.Sprint(window), r.Match, dash(r.Generator), dash(r.Mirrors), dash(r.Compare), dash(strings.Join(r.Inputs, ",")), dash(age),
 		}, "\t"))
 	}
 	if len(lines) == 0 {

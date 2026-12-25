@@ -34,6 +34,9 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	f, err := expectations.Load(*registry, expectations.Options{Root: *root, LogSources: *sources})
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "warden:", err)
+		if *artifacts {
+			return exitNoRegistry // the gate tells "could not be read" from "does not hold"
+		}
 		return 1
 	}
 	if _, ok := f.Hosts[*host]; !ok && *host != "" {

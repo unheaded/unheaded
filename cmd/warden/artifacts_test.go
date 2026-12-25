@@ -51,6 +51,7 @@ func artifactTree(t *testing.T, rows string, files map[string]string) string {
 		"scripts/gen-list.sh":                 "#!/bin/sh\n",
 		"docs/list.md":                        "list\n",
 		"docs/copy.md":                        "list\n",
+		"docs/story.md":                       "story\n",
 		"cmd/tool/main.go":                    "package main\n",
 	}
 	for k, v := range files {
@@ -79,15 +80,17 @@ func TestArtifactsAreWrittenALineARow(t *testing.T) {
 		artifactRow("list", listRow)+
 			artifactRow("copy", "match: docs/copy.md\nmirrors: docs/list.md\nmax_silence: 1d")+
 			artifactRow("keys", "match: configs/keys\nmax_silence: 7d\nstatus: \"waived: kept out of git\"\nsince: \"2026-12-01\"")+
+			artifactRow("story", "match: docs/story.md\ninputs: [cmd/tool]\nmax_silence: 30d\nage_only: kept by hand from everything that happens")+
 			"  - signal: west/unit/app\n    host: west\n    kind: unit\n    match: app.service\n    boot: enabled\n    absence: the application is down and nobody can log in\n    owner: stevie\n    runbook: wiki/Page.md#artifact\n",
 		nil)
 	code, out, errout := call("check", "--artifacts", "--root", root)
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, errout)
 	}
-	want := "west/artifact/copy\texpected\t86400\tdocs/copy.md\t-\tdocs/list.md\t-\t-\n" +
-		"west/artifact/keys\twaived\t0\tconfigs/keys\t-\t-\t-\t-\n" +
-		"west/artifact/list\texpected\t604800\tdocs/list.md\tscripts/gen-list.sh\t-\tscripts/gen-list.sh --check\tcmd/tool,docs/copy.md\n"
+	want := "west/artifact/copy\texpected\t86400\tdocs/copy.md\t-\tdocs/list.md\t-\t-\t-\n" +
+		"west/artifact/keys\twaived\t0\tconfigs/keys\t-\t-\t-\t-\t-\n" +
+		"west/artifact/list\texpected\t604800\tdocs/list.md\tscripts/gen-list.sh\t-\tscripts/gen-list.sh --check\tcmd/tool,docs/copy.md\t-\n" +
+		"west/artifact/story\texpected\t2592000\tdocs/story.md\t-\t-\t-\tcmd/tool\tage\n"
 	if out != want {
 		t.Errorf("got:\n%s\nwant:\n%s", out, want)
 	}
@@ -142,8 +145,12 @@ func TestArtifactsOfTheRepository(t *testing.T) {
 	compared := 0
 	for _, l := range lines {
 		f := strings.Split(l, "\t")
-		if len(f) != 8 {
-			t.Fatalf("%d fields, want 8: %q", len(f), l)
+		if len(f) != 9 {
+			t.Fatalf("%d fields, want 9: %q", len(f), l)
+		}
+		// Every expected row has one way to be judged, and says which.
+		if f[1] == "expected" && f[6] == "-" && f[8] != "age" && f[5] == "-" {
+			t.Errorf("%s is expected and has no compare, no mirror and no age rule", f[0])
 		}
 		if f[1] == "expected" && f[5] == "-" && f[7] == "-" {
 			t.Errorf("%s is expected and has neither inputs nor a mirror", f[0])
@@ -154,6 +161,28 @@ func TestArtifactsOfTheRepository(t *testing.T) {
 	}
 	if compared == 0 {
 		t.Error("no row of the repository names a compare: every one could be satisfied by touching its file")
+	}
+}
+
+// A registry that cannot be read is another answer than a list that does
+// not hold: the gate has to tell "nothing was judged, it could not run" from
+// a finding.
+func TestArtifactsRegistryThatCannotBeRead(t *testing.T) {
+	if code, out, errout := call("check", "--artifacts", "--root", repo, "--registry", "/nonexistent/expectations.yaml"); code != 3 || out != "" || errout == "" {
+		t.Errorf("no registry: exit %d, want 3\nstdout: %s\nstderr: %s", code, out, errout)
+	}
+	root := artifactTree(t, "  - this is no row\n", nil)
+	if code, _, _ := call("check", "--artifacts", "--root", root); code != 3 {
+		t.Errorf("a registry that does not parse: exit %d, want 3", code)
+	}
+	// Without --artifacts the answer is what it was.
+	if code, _, _ := call("check", "--root", repo, "--registry", "/nonexistent/expectations.yaml"); code != 1 {
+		t.Errorf("check with no registry: exit %d, want 1", code)
+	}
+	// And a list that does not hold stays 1.
+	root = artifactTree(t, artifactRow("list", listRow), map[string]string{"scripts/sub/generate-other.py": "#!/usr/bin/env python3\n"})
+	if code, _, _ := call("check", "--artifacts", "--root", root); code != 1 {
+		t.Errorf("a generator with no row: exit %d, want 1", code)
 	}
 }
 

@@ -472,6 +472,26 @@ provoke_artifact_freshness_compare() {
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_artifact_freshness_digest() {
+    # Contract: the inventory is made from the dependency manifests as they
+    # stand, by what they hold. Add a package to one and leave
+    # sbom/INPUTS.sha256 as it was.
+    local f=".github/ci-python/requirements.txt"
+    backup "${f}"
+    printf 'meta-gate-probe==1.0\n' >>"${REPO_ROOT}/${f}"
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_artifact_freshness_register() {
+    # Contract: the findings register is triage for the catalog's evidence
+    # sources. Name one in it that no control declares.
+    local f="compliance/findings/register.yaml"
+    backup "${f}"
+    sed -i '0,/^  - source: "host-probe:[^"]*"$/s//  - source: "host-probe:west:meta-gate-probe"/' "${REPO_ROOT}/${f}"
+    grep -q 'meta-gate-probe' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_artifact_freshness_no_row() {
     # Contract: a script that writes a document by its name has an artifact
     # row. Drop in a generator nothing lists.
@@ -483,12 +503,12 @@ provoke_artifact_freshness_no_row() {
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_test_artifact_freshness() {
     # Contract: the gate's own test fails a gate that no longer calls a
-    # document behind its input.
+    # document too old while its input has changed.
     local f="scripts/check-artifact-freshness.sh"
     backup "${f}"
     # shellcheck disable=SC2016  # the gate's own line, as it is written there
-    sed -i 's/^\tif \[ \$((newest_ts - art_ts)) -gt "\$window" \]; then$/\tif false; then/' "${REPO_ROOT}/${f}"
-    grep -q '^	if false; then$' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+    sed -i 's/^\t\t\tif \[ "\$first_ts" -gt 0 \] && \[ \$((head_ts - art_ts)) -gt "\$window" \]; then$/\t\t\tif false; then/' "${REPO_ROOT}/${f}"
+    grep -q '^			if false; then$' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
@@ -881,7 +901,7 @@ provoke_well_expectation_findings() {
     # so the owner can.
     local f="db/migrations/077_ops_expectation_findings.sql"
     backup "${f}"
-    sed -i '/^CREATE OR REPLACE TRIGGER trg_expectation_findings_append_only$/,/EXECUTE FUNCTION well_append_only();$/d' "${REPO_ROOT}/${f}"
+    sed -i '/^        CREATE TRIGGER trg_expectation_findings_append_only$/,/EXECUTE FUNCTION well_append_only();$/d' "${REPO_ROOT}/${f}"
     ! grep -q 'TRIGGER trg_expectation_findings_append_only' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
     grep -q 'TRIGGER trg_expectation_findings_no_truncate' "${REPO_ROOT}/${f}" || { echo "the provocation took the TRUNCATE trigger too in ${f}" >&2; return 1; }
 }
@@ -1693,8 +1713,10 @@ check-monitors-can-fail|provoke_monitors_empty_case|fast|an alert whose only tes
 check-monitors-can-fail|provoke_monitors_list_grows|fast|a new evaluator excused by a new line in docs/policy/monitors-unprovoked.txt
 check-artifact-freshness|provoke_artifact_freshness|fast|a row of docs/adr/ADR-INDEX.md taken out of its mirror, wiki/ADR-Index.md
 check-artifact-freshness|provoke_artifact_freshness_compare|fast|a series taken out of the keep list, which its generator would write (a compared row)
+check-artifact-freshness|provoke_artifact_freshness_digest|fast|a dependency manifest changed and sbom/INPUTS.sha256 left as it was (a row judged by a digest of its inputs)
+check-artifact-freshness|provoke_artifact_freshness_register|fast|an entry of compliance/findings/register.yaml for a source no control declares
 check-artifact-freshness|provoke_artifact_freshness_no_row|fast|a scripts/gen-* script with no artifact row in the registry
-test-check-artifact-freshness|provoke_test_artifact_freshness|fast|the freshness gate no longer calling a document behind its input
+test-check-artifact-freshness|provoke_test_artifact_freshness|fast|the freshness gate no longer calling a document too old while its input has changed
 test-check-monitors-can-fail|provoke_test_monitors_can_fail|fast|the monitors gate taking an empty exp_alerts for a firing case
 check-haproxy-cfg|provoke_haproxy_cfg|slow|req.hdr(X-Trace-Id) restored in the internal haproxy config's log-format (needs docker)
 check-compose-hardening|provoke_compose_hardening|fast|dashboard-backend with read_only removed
