@@ -549,6 +549,51 @@ func TestExpectationsCommandReadsOnlyTheWardensOwnFile(t *testing.T) {
 			t.Errorf("%s: %q %s\n%s", name, a.Verdict, a.Detail, out)
 		}
 	}
+	// Between the look and the open the file may be changed for another. A
+	// stat that says "the warden's own" of whatever stands there puts the
+	// open to the proof by itself: it does not wait for a named pipe's writer
+	// and does not follow a link.
+	lying := t.TempDir()
+	tool := func(name, script string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(lying, name), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil { //nolint:gosec // a stub program of this test
+			t.Fatal(err)
+		}
+	}
+	tool("stat", "echo 'regular file "+me.Username+"'")
+	path := os.Getenv("PATH")
+	t.Setenv("PATH", lying+":"+path)
+	for name, p := range map[string]string{"a named pipe": fifo, "a link": link, "a directory": sub} {
+		if out := run(p, me.Username); strings.Contains(out, "signal") || !strings.HasPrefix(out, "now=") {
+			t.Errorf("%s put there after the look was read:\n%s", name, out)
+		}
+	}
+	if out := run(file, me.Username); !strings.Contains(out, "west/unit/app") {
+		t.Errorf("the stub is not what stops the others: the file itself did not read:\n%s", out)
+	}
+	// A read that never ends is cut. The limit in the command is ten seconds;
+	// one second here, with a dd that hangs.
+	tool("dd", "sleep 60")
+	whole := expectationsCommandFor(file, me.Username)
+	limited := strings.Replace(whole, "timeout 10 dd ", "timeout 1 dd ", 1)
+	if limited == whole {
+		t.Fatalf("no limit of ten seconds on the read: %s", whole)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	started := time.Now()
+	if err := exec.CommandContext(ctx, "sh", "-c", "{ "+limited+"; } </dev/null >/dev/null 2>&1").Run(); err != nil || time.Since(started) > 10*time.Second {
+		t.Errorf("a read that hangs took %s: %v", time.Since(started), err)
+	}
+	t.Setenv("PATH", path)
+
+	// What stat said is taken in stat's form alone.
+	for _, said := range []string{"regular file x; <b>", "fifo", "a\nregular file me", "secret-9 words here And More"} {
+		a := assessExpectations("west", fmt.Sprintf("now=%d\nfound=%s\n", expNow, said), expEnv())
+		if a.Verdict != "" || !strings.Contains(a.Detail, "it was not opened") || strings.Contains(a.Detail, "<b>") || strings.Contains(a.Detail, "secret") {
+			t.Errorf("stat said %q: %q %s", said, a.Verdict, a.Detail)
+		}
+	}
 	// A file past the cap is cut by the command and refused by the reader.
 	big := filepath.Join(dir, "big.json")
 	if err := os.WriteFile(big, append(bytes.Repeat([]byte(" "), wardenStatusBytes+4096), raw...), 0o640); err != nil {

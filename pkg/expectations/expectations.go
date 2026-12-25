@@ -966,8 +966,6 @@ func (r Row) validateByKind() []error {
 			bad("age_only and mirrors: a mirror is judged by what it holds, not by its age")
 		case r.Compare != "":
 			bad("age_only and compare: a document that can be compared is not judged by its age")
-		case len(r.Inputs) == 0:
-			bad("age_only needs inputs: its age matters only while what it is made from has changed")
 		}
 		// A mirror is held to the table rows of its original; a document
 		// with no such rows needs a command that knows its form.

@@ -308,7 +308,7 @@ func TestRefused(t *testing.T) {
 		"age only, not artifact":  {with(row("unit", "b", "match: b.service\nboot: enabled\nage_only: it is kept by hand")), "age_only means nothing for a unit row"},
 		"age only, no reason":     {with(row("artifact", "b", "match: docs/a.md\ninputs: [cmd]\nmax_silence: 7d\nage_only: by hand")), "age_only must say why"},
 		"age only, compared":      {with(row("artifact", "b", "match: docs/a.md\ninputs: [cmd]\nmax_silence: 7d\nage_only: it is kept by hand\ncompare: scripts/x.sh")), "age_only and compare"},
-		"age only, no inputs":     {with(row("artifact", "b", "match: docs/a.md\nmirrors: docs/b.md\nmax_silence: 7d\nage_only: it is kept by hand")), "age_only and mirrors"},
+		"age only, no inputs":     {with(row("artifact", "b", "match: docs/a.md\nmax_silence: 7d\nage_only: it is kept by hand")), "an artifact needs inputs: or mirrors:"},
 		"a mirror, no markdown":   {with(row("artifact", "b", "match: docs/a.json\nmirrors: docs/b.md\nmax_silence: 7d")), "a mirror that is not Markdown"},
 		"a mirror of no markdown": {with(row("artifact", "b", "match: docs/a.md\nmirrors: docs/b.json\nmax_silence: 7d")), "a mirror that is not Markdown"},
 		"age only, a mirror":      {with(row("artifact", "b", "match: docs/a.md\ninputs: [cmd]\nmirrors: docs/b.md\nmax_silence: 7d\nage_only: it is kept by hand")), "age_only and mirrors"},

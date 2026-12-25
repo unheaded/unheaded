@@ -79,6 +79,33 @@ func TestRecordExpectationsRefusesWithoutTheWell(t *testing.T) {
 	}
 }
 
+// The record's own login, its own password, the Well's place as the other
+// commands of the collector read it, and no password by default.
+func TestRecorderConfigFromEnv(t *testing.T) {
+	for _, k := range []string{"EXPECTATION_RECORDER_USER", "WELL_OPS_DB", "WELL_HOST", "WELL_PORT", "WELL_SSLMODE", "WELL_SSLROOTCERT"} {
+		t.Setenv(k, "")
+		if err := os.Unsetenv(k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("EXPECTATION_RECORDER_PASSWORD", "")
+	t.Setenv("WELL_CONFIG_USER", "config_admin")
+	t.Setenv("WELL_CONFIG_PASSWORD", "of-the-config-database")
+	t.Setenv("WELL_OPS_USER", "ops_writer")
+	t.Setenv("WELL_OPS_PASSWORD", "of-the-ops-writer")
+	c := RecorderConfigFromEnv()
+	if c.User != "expectation_recorder" || c.DBName != "unheaded_ops" || c.Password != "" || c.Host != "127.0.0.1" || c.SSLMode != "require" {
+		t.Errorf("with no setting: user %q, database %q, host %q, sslmode %q, a password: %v", c.User, c.DBName, c.Host, c.SSLMode, c.Password != "")
+	}
+	t.Setenv("EXPECTATION_RECORDER_PASSWORD", "of-the-record")
+	t.Setenv("EXPECTATION_RECORDER_USER", "recorder_2")
+	t.Setenv("WELL_OPS_DB", "ops_2")
+	t.Setenv("WELL_HOST", "well.invalid")
+	if c := RecorderConfigFromEnv(); c.User != "recorder_2" || c.Password != "of-the-record" || c.DBName != "ops_2" || c.Host != "well.invalid" {
+		t.Errorf("the settings were not taken: user %q, database %q, host %q", c.User, c.DBName, c.Host)
+	}
+}
+
 // Integration: against a real unheaded_ops with migration 077, as
 // expectation_recorder, when WELL_TEST_RECORDER_DSN is set
 // (scripts/well/test-expectation-findings.sh starts a throwaway server and
