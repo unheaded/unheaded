@@ -115,7 +115,7 @@ func TestNothingServedWaitsForWotan(t *testing.T) {
 			if d := time.Since(started); d > 500*time.Millisecond {
 				t.Fatalf("the start waited %s for the bus", d)
 			}
-			srv := httptest.NewServer(handler(m, reg, slot, nil))
+			srv := httptest.NewServer(handler(m, reg, slot, nil, nil))
 			defer srv.Close()
 
 			c := &http.Client{Timeout: 2 * time.Second}

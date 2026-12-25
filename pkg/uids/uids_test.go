@@ -183,6 +183,12 @@ var hostOnly = map[string]string{
 	// The watcher of expected signals: deploy/systemd/unheaded-warden.service
 	// (ADR-116, S-MONITOR-MONITORS Phase 4).
 	"warden": "unheaded-warden",
+	// The alert mailer as a host unit: deploy/systemd/unheaded-alert-mailer.service
+	// (ADR-116 answer 2, S-MONITOR-MONITORS Phase 5). It also runs as compose
+	// service alert-mailer with the same uid, so the state it leaves in the
+	// volume is its own on the host; listing it here keeps the sysusers pin
+	// checked.
+	"alert-mailer": "unheaded-alert-mailer",
 }
 
 // composeOnly lists services that exist only in compose files (or as the

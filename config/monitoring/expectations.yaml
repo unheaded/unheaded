@@ -89,6 +89,8 @@ on_hosts:
   unit/unheaded-warden: [west, east]
   ready/warden: [west, east]
   heartbeat/mailer: [west, east]
+  unit/unheaded-alert-mailer: [west, east]
+  ready/alert-mailer: [west, east]
   file/textfile-crypto-facts: [west, east]
 
 expectations:
@@ -1678,7 +1680,7 @@ expectations:
     absence: the mailer answers and could not send or remember a mail
     owner: stevie
     runbook: wiki/Expectations.md#ready
-    note: "the gauge is 1 or absent: /ready is a constant 200 (S-MONITOR-MONITORS fix list)"
+    note: "/ready was a constant 200 until S-MONITOR-MONITORS Phase 5; since then it is 503 and names what does not hold (the relay's port, the last mail, the state directory, the policy on disk, a listener not bound): wiki/Alerting.md"
     rule_held: "its readiness gauge (unheaded_service_ready) is not on the host until the program runs an image built after Phase 3 of S-MONITOR-MONITORS (D19); take this out when the gauge is scraped"
     rule_held_since: "2026-12-25"
   - signal: west/ready/logstore-writer
@@ -3244,5 +3246,76 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     status: "planned: the warden reaches east at the sitting of S-MONITOR-MONITORS Phase 12"
+    since: "2026-12-25"
+    decided: ADR-116 R3
+
+  # === lane mailer (S-MONITOR-MONITORS Phase 5): the mailer outside the stack ==
+  # The unit is in the tree and on no host yet. West's mailer is the compose service
+  # (west/container/alert-mailer) until Step 203 moves it; east gets one at the sitting
+  # of Phase 12. At the move the container's row goes and these become expected.
+  - signal: west/unit/unheaded-alert-mailer
+    host: west
+    kind: unit
+    match: unheaded-alert-mailer.service
+    boot: enabled
+    absence: "no alert becomes a mail, neither the daily digest nor an intrusion mail, and nothing on west judges a silent host"
+    owner: stevie
+    runbook: wiki/Expectations.md#unit
+    status: "planned: west's mailer is the compose service until S-MONITOR-MONITORS Step 203 moves it out of the stack"
+    since: "2026-12-25"
+    decided: "ADR-116, 2026-11-03 answer 2"
+  - signal: east/unit/unheaded-alert-mailer
+    host: east
+    kind: unit
+    match: unheaded-alert-mailer.service
+    boot: enabled
+    absence: "nothing on east judges a silent west, and no standby sends the day's digest when west's mailer cannot"
+    owner: stevie
+    runbook: wiki/Expectations.md#unit
+    status: "planned: the standby reaches east at the sitting of S-MONITOR-MONITORS Phase 12"
+    since: "2026-12-25"
+    decided: "ADR-116, 2026-11-03 answer 2; ADR-150 answer 13"
+  - signal: east/ready/alert-mailer
+    host: east
+    kind: ready
+    match: cmd/alert-mailer
+    url: "http://127.0.0.1:19130/ready"
+    absence: the standby answers and could not send or remember a mail
+    owner: stevie
+    runbook: wiki/Expectations.md#ready
+    status: "planned: the standby reaches east at the sitting of S-MONITOR-MONITORS Phase 12; nothing scrapes it until then"
+    since: "2026-12-25"
+    decided: ADR-116 R7
+  # What the mailer hears. A beat is posted by each host's warden every two minutes
+  # (Phase 6); the mailer judges silence by itself, and these series let the stack see
+  # the same thing while the stack is up.
+  - signal: west/series/beat-west
+    host: west
+    kind: series
+    match: "unheaded_beat_last_seen_timestamp_seconds{host=\"west\"}"
+    cadence: "2m"
+    cadence_from: "the warden's --beat-interval, 2m"
+    form: timestamp
+    max_silence: "10m"
+    produced_by: unheaded-alert-mailer.service
+    absence: "west's mailer hears nothing from west's warden: what is missing on west is not said in the digest"
+    owner: stevie
+    runbook: wiki/Expectations.md#series
+    status: "planned: no beat is sent before Phase 6 of S-MONITOR-MONITORS, nor taken before Step 206 gives the mailer BEAT_HOSTS"
+    since: "2026-12-25"
+    decided: ADR-116 R3
+  - signal: west/series/beat-east
+    host: west
+    kind: series
+    match: "unheaded_beat_last_seen_timestamp_seconds{host=\"east\"}"
+    cadence: "2m"
+    cadence_from: "the warden's --beat-interval, 2m"
+    form: timestamp
+    max_silence: "10m"
+    produced_by: unheaded-alert-mailer.service
+    absence: "west's mailer hears nothing from east's warden: east is off, cut off, or its warden has stopped"
+    owner: stevie
+    runbook: wiki/Expectations.md#series
+    status: "planned: east's warden beats from the sitting of S-MONITOR-MONITORS Phase 12"
     since: "2026-12-25"
     decided: ADR-116 R3

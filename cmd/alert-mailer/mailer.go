@@ -16,6 +16,9 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+
+	"unheaded/pkg/expectations"
+	"unheaded/pkg/statefile"
 )
 
 // Alert is one alert in an Alertmanager webhook (payload version 4).
@@ -93,6 +96,17 @@ type Settings struct {
 	BootEventsFile  string
 	HostStateFile   string
 	BootStateMaxAge time.Duration
+	// Beats (beat.go, standby.go). BeatSilentAfter (beat.silent_after): a
+	// host whose warden has sent no beat for this long is silent; absent is
+	// 10m. BeatImmediate (beat.immediate): the standby mails at once, once an
+	// outage, when the primary's host is silent or says its alert path is
+	// down; absent is false, and then the next digest says it. StandbyDelay
+	// (mailer.standby_delay): the standby's digest waits this long after
+	// digest_at, and the primary gives the day up after half of it; absent is
+	// 30m. None is read unless the environment names hosts (BEAT_HOSTS).
+	BeatSilentAfter time.Duration
+	BeatImmediate   bool
+	StandbyDelay    time.Duration
 }
 
 // digestOnly reports whether the digest is the only mail.
@@ -102,12 +116,16 @@ func (s Settings) digestOnly() bool { return s.Delivery == "digest" }
 type OutboxEntry struct {
 	Time    time.Time `json:"time"`
 	Urgency string    `json:"urgency"`
-	Outcome string    `json:"outcome"` // sent, dry-run, capped, capped-hour, failed, unchanged (not mailed: nothing new), digest (a page kept for the day's digest)
+	Outcome string    `json:"outcome"` // sent, dry-run, capped, capped-hour, failed, unchanged (not mailed: nothing new), digest (a page kept for the day's digest), yielded (the primary gave the day's digest up to the standby), standby-held (the standby cannot tell whether the primary sent)
 	Subject string    `json:"subject"`
 	Body    string    `json:"body"`
 }
 
 const outboxKeep = 50
+
+// stateFileMax bounds state.json: fifty mails in the outbox and the open
+// tickets are far under it.
+const stateFileMax = 16 << 20
 
 // pipelineOverCapPerDay bounds the alert-pipeline mails (silent, back) that
 // may go past a spent cap in one day: two outages, each mailed and answered.
@@ -134,6 +152,13 @@ type state struct {
 	PipelineAlerted bool                 `json:"pipeline_alerted"`          // the silent mail went out; the back mail is owed
 	PipelineOverCap int                  `json:"pipeline_over_cap"`         // pipeline mails sent past a spent cap today
 	BootsReported   []string             `json:"boots_reported,omitempty"`  // boot ids a delivered digest carried (boot.go)
+	// Two mailers (standby.go). DigestYielded: the day whose digest this
+	// primary gave up to the standby. DigestHeld: the day the standby wrote
+	// down, once, that it cannot tell whether the primary sent.
+	DigestYielded string                 `json:"digest_yielded,omitempty"`
+	DigestHeld    string                 `json:"digest_held,omitempty"`
+	BeatOpen      map[string]beatFinding `json:"beat_open,omitempty"`   // hosts held as silent or with their alert path down
+	BeatMailed    map[string]time.Time   `json:"beat_mailed,omitempty"` // when the mail at once for a host last went out
 }
 
 // Mailer turns Alertmanager webhooks into at most Settings.MaxPerDay mails a
@@ -148,6 +173,15 @@ type Mailer struct {
 	count     func(urgency, outcome string)
 	started   time.Time // the pipeline's grace runs from here after a start
 	gauges    atomic.Pointer[Gauges]
+	// Set once before the first Tick, by main: the beats this mailer takes
+	// (nil: none), who it is among the hosts, and where it says whether it
+	// can do its work (nil: nowhere).
+	beats        *Beats
+	role         roleConfig
+	ready        *readyChecks
+	ticked       bool // a tick has ended with the state written
+	saveFailed   bool // the last write of the state did not hold: the next tick tries again
+	conflictSaid bool // the role conflict is in the log
 }
 
 // Gauges is what /metrics shows of the mailer's state.
@@ -156,6 +190,7 @@ type Gauges struct {
 	MaxPerDay    int
 	OpenTickets  int
 	PipelineLast time.Time
+	LastDigest   string // the last day whose digest was dealt with
 }
 
 // publish copies the gauges out of the state. Called with m.mu held, last in
@@ -163,7 +198,7 @@ type Gauges struct {
 func (m *Mailer) publish() {
 	m.rollDay()
 	maxDay, _ := m.caps()
-	m.gauges.Store(&Gauges{SentToday: m.st.Sent, MaxPerDay: maxDay, OpenTickets: len(m.st.Tickets), PipelineLast: m.st.PipelineLast})
+	m.gauges.Store(&Gauges{SentToday: m.st.Sent, MaxPerDay: maxDay, OpenTickets: len(m.st.Tickets), PipelineLast: m.st.PipelineLast, LastDigest: m.st.LastDigest})
 }
 
 // Gauges never waits for a mail in flight. Page and Tick hold m.mu across the
@@ -185,8 +220,9 @@ func NewMailer(cfg Settings, send Sender, dir string, now func() time.Time) (*Ma
 	if cfg.Mode == "send" && send == nil {
 		return nil, errors.New("mode send needs an SMTP sender")
 	}
-	m := &Mailer{cfg: cfg, send: send, now: now, statePath: filepath.Join(dir, "state.json"), count: func(string, string) {}, started: now()}
-	data, err := os.ReadFile(m.statePath) // #nosec G304 -- our own state file
+	m := &Mailer{cfg: cfg, send: send, now: now, statePath: filepath.Join(dir, "state.json"), count: func(string, string) {}, started: now(),
+		role: roleConfig{role: expectations.RolePrimary}}
+	data, err := readBounded(m.statePath, stateFileMax)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 	case err != nil:
@@ -232,16 +268,21 @@ func (m *Mailer) caps() (day, hour int) {
 // held reports whether a cap kept the mail back.
 func held(o string) bool { return o == "capped" || o == "capped-hour" }
 
+// save writes the state, and tells /ready whether it could: a mailer that
+// cannot remember a mail counts it twice, or not at all, after a restart.
 func (m *Mailer) save() error {
+	err := m.write()
+	m.saveFailed = err != nil
+	m.ready.set(readyState, err == nil)
+	return err
+}
+
+func (m *Mailer) write() error {
 	data, err := json.MarshalIndent(m.st, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp := m.statePath + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, m.statePath)
+	return statefile.WriteFile(m.statePath, data, 0o600)
 }
 
 func (m *Mailer) record(msg Message, outcome string) {
@@ -301,7 +342,12 @@ func (m *Mailer) deliverCapped(msg Message, pastCap bool) (string, error) {
 	}
 	outcome := "dry-run"
 	if m.cfg.Mode == "send" {
-		if err := m.send.Send(msg); err != nil {
+		err := m.send.Send(msg)
+		m.ready.set(readySend, err == nil)
+		if err == nil {
+			m.ready.set(readyRelay, true) // a mail it took is better word than a greeting
+		}
+		if err != nil {
 			m.record(msg, "failed")
 			_ = m.save()
 			return "failed", err
@@ -533,7 +579,32 @@ func (m *Mailer) Tick() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	defer m.publish()
-	if err := m.pipelineCheck(); err != nil {
+	err := m.tick()
+	// /ready is 503 until one tick has ended with the state written: a
+	// mailer whose state directory is not writable is found at its start.
+	if !m.ticked || m.saveFailed {
+		serr := m.save()
+		if serr == nil && !m.ticked {
+			m.ticked = true
+			m.ready.set(readyTick, true)
+		}
+		if err == nil {
+			err = serr
+		}
+	}
+	return err
+}
+
+// tick is Tick's work. Called with m.mu held.
+func (m *Mailer) tick() error {
+	// A standby takes no alert, so it has no pipeline whose silence it
+	// could report.
+	if !m.refusesAlerts() {
+		if err := m.pipelineCheck(); err != nil {
+			return err
+		}
+	}
+	if err := m.beatCheck(); err != nil {
 		return err
 	}
 	now := m.now().In(m.cfg.Loc)
@@ -541,10 +612,47 @@ func (m *Mailer) Tick() error {
 	if now.Before(due) || m.st.LastDigest == m.today() {
 		return nil
 	}
-	silent := m.cfg.digestOnly() && m.st.PipelineAlerted
+	// With another mailer named, whose turn the day's digest is (standby.go).
+	turn := m.digestTurn(now, due)
+	acting, conflict := m.actingRole(m.peerView(now))
+	fromStandby := m.role.peer != "" && acting == expectations.RoleStandby
+	silent := m.cfg.digestOnly() && m.st.PipelineAlerted && !m.refusesAlerts()
 	boots := m.pendingBoots()
-	if len(m.st.Tickets) == 0 && len(m.st.Resolved) == 0 && m.st.HeldSinceDigest == 0 && !silent && len(boots.ids) == 0 {
+	beatBits, beatLines := m.beatDigest(now)
+	quiet := len(m.st.Tickets) == 0 && len(m.st.Resolved) == 0 && m.st.HeldSinceDigest == 0 && !silent && len(boots.ids) == 0 && len(beatLines) == 0
+	// Two mailers set to the same role: the one whose host name sorts first
+	// says so every day, the other whenever it writes anyway.
+	if conflict && m.role.host < m.role.peer {
+		quiet = false
+	}
+	switch {
+	case turn == turnWait:
+		return nil
+	case turn == turnDone:
+		// The other mailer dealt with today. What is open here stays open
+		// and leads the next digest this mailer sends.
 		m.st.LastDigest = m.today()
+		return m.save()
+	case quiet && !fromStandby:
+		// Nothing to say is dealt with whenever it is found, inside the
+		// primary's time or after it: no mail is owed, so none can be
+		// doubled, and the standby must not read a quiet day as a primary
+		// that failed.
+		m.st.LastDigest = m.today()
+		return m.save()
+	case turn == turnYield:
+		if m.st.DigestYielded == m.today() {
+			return nil
+		}
+		m.st.DigestYielded = m.today()
+		m.record(Message{Urgency: "ticket", Subject: "[digest] not sent inside this mailer's time: the day is the standby's on " + m.role.peer}, "yielded")
+		return m.save()
+	case turn == turnHeldBack:
+		if m.st.DigestHeld == m.today() {
+			return nil
+		}
+		m.st.DigestHeld = m.today()
+		m.record(Message{Urgency: "ticket", Subject: "[digest] held by the standby: no word from " + m.role.peer + " on whether it sent today's"}, "standby-held")
 		return m.save()
 	}
 	// Kept pages (delivery: digest) lead; tickets follow.
@@ -570,6 +678,18 @@ func (m *Mailer) Tick() error {
 		subject += ", alert pipeline silent"
 		fmt.Fprintf(&b, "Alert pipeline silent: no heartbeat from Alertmanager since %s; Prometheus, Alertmanager or the route is down.\n"+
 			"Until it is back, no alert can reach you.\n  Runbook: runbooks/observe/alert-pipeline-silent.yaml\n\n", m.pipelineLastText())
+	}
+	if conflict {
+		subject += ", both mailers set " + m.role.role
+		b.WriteString(m.conflictNote())
+	}
+	if fromStandby {
+		subject += ", from the standby on " + m.role.host
+		b.WriteString(m.standbyNote(now))
+	}
+	if len(beatLines) > 0 {
+		subject += beatBits
+		b.WriteString("Urgent, by the hosts' beats (wiki/Alerting.md#beats):\n\n" + joinLines(beatLines) + "\n")
 	}
 	if len(boots.ids) > 0 {
 		subject += boots.subject()
@@ -628,6 +748,10 @@ type Status struct {
 	OpenTickets int           `json:"open_tickets"`
 	LastDigest  string        `json:"last_digest"`
 	Outbox      []OutboxEntry `json:"outbox,omitempty"`
+	// With beats (beat.go, standby.go): the role this mailer acts in for
+	// the day's digest, and the state it holds each expected host in.
+	Role  string            `json:"role,omitempty"`
+	Hosts map[string]string `json:"hosts,omitempty"`
 }
 
 func (m *Mailer) Status(withOutbox bool) Status {
@@ -643,6 +767,14 @@ func (m *Mailer) Status(withOutbox bool) Status {
 		OpenTickets: len(m.st.Tickets), LastDigest: m.st.LastDigest}
 	if withOutbox {
 		s.Outbox = append([]OutboxEntry(nil), m.st.Outbox...)
+	}
+	if m.beats != nil {
+		now := m.now()
+		s.Role, _ = m.actingRole(m.peerView(now))
+		s.Hosts = map[string]string{}
+		for _, v := range m.beats.views(now) {
+			s.Hosts[v.Host] = v.State
+		}
 	}
 	return s
 }

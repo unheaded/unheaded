@@ -3,7 +3,6 @@
 # removed; a new row is a decision for review, which the script cannot make. A
 # row is not a statement that the listener is safe: it says nobody has wired it
 # yet, or it serves only health or metrics.
-cmd/alert-mailer/main.go
 cmd/heimdall-daemon/metrics.go
 cmd/honeypot/metrics.go
 cmd/huginn/main.go

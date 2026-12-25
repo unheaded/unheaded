@@ -34,4 +34,8 @@ EXPOSE 19130
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD ["wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:19130/health"]
 
-ENTRYPOINT ["/app/alert-mailer"]
+# --in-container: the network namespace is this container's own, so the
+# listeners may bind every interface of it; the publish lines of the compose
+# file decide who reaches them. Outside a container (the host unit,
+# deploy/systemd/unheaded-alert-mailer.service) every address is named.
+ENTRYPOINT ["/app/alert-mailer", "--in-container"]

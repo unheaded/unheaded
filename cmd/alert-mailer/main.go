@@ -37,15 +37,28 @@
 // listener (-heartbeat-addr, heartbeat.go):
 //
 //	POST /heartbeat/{host}   X-Heartbeat-Token: <HEARTBEAT_TOKEN_FILE>
+//
+// With BEAT_HOSTS set it takes the wardens' beats on a third listener, TLS
+// with a certificate of its own (-beat-addr, beat.go), and judges a silent
+// host by itself; with ALERT_MAILER_PEER it shares the day's digest with the
+// mailer on the other host (standby.go):
+//
+//	POST /v1/beat/{host}     Authorization: Bearer <the warden's service token>
+//
+// It runs in the compose stack (--in-container) or as a host unit
+// (deploy/systemd/unheaded-alert-mailer.service); where it may listen, and
+// --check-config, are config.go's. GET /ready says whether it can do its
+// work (ready.go). Nothing it serves waits for Wotan, Alertmanager or the
+// relay (hang_test.go).
 package main
 
 import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
-	"errors"
-	"flag"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -59,17 +72,19 @@ import (
 	"github.com/rs/zerolog/log"
 	"gopkg.in/yaml.v3"
 
-	"unheaded/pkg/cmdline"
+	"unheaded/pkg/expectations"
 	"unheaded/pkg/httputil"
 	"unheaded/pkg/metrics"
-	"unheaded/pkg/ports"
 )
 
 const maxWebhookBytes = 1 << 20
 
+// policyFileMax bounds the policy file.
+const policyFileMax = 4 << 20
+
 // loadSettings reads the mailer: block of the alerting policy.
 func loadSettings(path string) (Settings, error) {
-	data, err := os.ReadFile(path) // #nosec G304 -- operator-supplied policy path
+	data, err := readBounded(path, policyFileMax)
 	if err != nil {
 		return Settings{}, err
 	}
@@ -85,6 +100,7 @@ func loadSettings(path string) (Settings, error) {
 			Immediate  []string    `yaml:"immediate"`
 			KeyLabels  []string    `yaml:"immediate_key_labels"`
 			KeyWindow  string      `yaml:"immediate_key_window"`
+			Standby    string      `yaml:"standby_delay"`
 		} `yaml:"mailer"`
 		Page struct {
 			RepeatInterval string `yaml:"repeat_interval"`
@@ -95,6 +111,10 @@ func loadSettings(path string) (Settings, error) {
 		Boot struct {
 			StateMaxAge string `yaml:"state_max_age"`
 		} `yaml:"boot"`
+		Beat struct {
+			SilentAfter string `yaml:"silent_after"`
+			Immediate   bool   `yaml:"immediate"`
+		} `yaml:"beat"`
 	}
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return Settings{}, fmt.Errorf("%s: %w", path, err)
@@ -174,8 +194,33 @@ func loadSettings(path string) (Settings, error) {
 			return s, fmt.Errorf("boot.state_max_age %q: want a duration of at least 1m", v)
 		}
 	}
+	// beat.silent_after, beat.immediate and mailer.standby_delay (beat.go,
+	// standby.go): read by the mailer alone, acted on only when the
+	// environment names hosts. The same rules are in cmd/alert-policy's
+	// validate. A window of nothing is refused: a host that is silent after
+	// 0s is silent between any two beats, and a standby that waits 0s writes
+	// while the primary does.
+	s.BeatSilentAfter, s.StandbyDelay, s.BeatImmediate = defaultBeatSilentAfter, defaultStandbyDelay, doc.Beat.Immediate
+	if v := doc.Beat.SilentAfter; v != "" {
+		if s.BeatSilentAfter, err = parseDuration(v); err != nil || s.BeatSilentAfter < minBeatSilentAfter || s.BeatSilentAfter > 24*time.Hour {
+			return s, fmt.Errorf("beat.silent_after %q: want a duration from %s to 24h", v, minBeatSilentAfter)
+		}
+	}
+	if v := p.Standby; v != "" {
+		if s.StandbyDelay, err = parseDuration(v); err != nil || s.StandbyDelay < minStandbyDelay || s.StandbyDelay > 6*time.Hour {
+			return s, fmt.Errorf("mailer.standby_delay %q: want a duration from %s to 6h", v, minStandbyDelay)
+		}
+	}
 	return s, nil
 }
+
+// The beats' windows when the policy has none, and their floors.
+const (
+	defaultBeatSilentAfter = 10 * time.Minute
+	minBeatSilentAfter     = 2 * time.Minute
+	defaultStandbyDelay    = 30 * time.Minute
+	minStandbyDelay        = 10 * time.Minute
+)
 
 // runDaysDoc is mailer.run_days in the policy.
 type runDaysDoc struct {
@@ -224,127 +269,171 @@ func parseDuration(v string) (time.Duration, error) {
 }
 
 func main() {
-	addr := flag.String("addr", ":"+strconv.Itoa(ports.AlertMailer), "listen address")
-	policy := flag.String("policy", "/etc/alert-mailer/policy.yaml", "observability/alerting/policy.yaml")
-	stateDir := flag.String("state-dir", "/var/lib/alert-mailer", "where state.json lives (cap, tickets, outbox)")
-	hbAddr := flag.String("heartbeat-addr", ":"+strconv.Itoa(ports.AlertMailerHeartbeat), "heartbeat listen address (used only when HEARTBEAT_HOSTS is set)")
-	cmdline.Parse(cmdline.Spec{
-		Name:     "alert-mailer",
-		Purpose:  "Send alert mail for Alertmanager page and ticket routes; the only mailer in the Kingdom (ADR-100).",
-		Examples: []string{"alert-mailer --policy observability/alerting/policy.yaml"},
-		Details:  "Relay settings come from the environment: SMTP_SMARTHOST, SMTP_USERNAME, SMTP_PASSWORD.",
-	})
+	os.Exit(run(os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
+}
+
+// run is main: 0 after a clean stop, 2 for settings that do not hold, 1 for
+// a listener that could not be bound or stopped serving.
+func run(args []string, getenv func(string) string, stdout, stderr io.Writer) int {
+	cfg, code, exit := loadConfig(args, getenv, time.Now, stdout, stderr)
+	if exit {
+		return code
+	}
+	if cfg.checkOnly {
+		return cfg.report(getenv, stdout, stderr)
+	}
+	// A readiness interval that cannot be used ends the start with nothing open.
+	httputil.RequireReadySettings("alert-mailer")
 	zerolog.TimeFieldFormat = zerolog.TimeFormatUnixMs
 	log.Logger = log.With().Str("service", "alert-mailer").Logger()
 
-	cfg, err := loadSettings(*policy)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	a, err := newApp(ctx, cfg, getenv, time.Now)
 	if err != nil {
-		log.Fatal().Err(err).Msg("alert policy")
+		log.Error().Err(err).Msg("not started")
+		return exitConfig
 	}
-	bootFilesFromEnv(&cfg, os.Getenv)
-	var sender Sender
-	smtpCfg, smtpErr := smtpFromEnv(os.Getenv)
-	switch {
-	case cfg.Mode == "send" && smtpErr != nil:
-		log.Fatal().Err(smtpErr).Msg("mode send needs the relay settings")
-	case smtpErr == nil:
-		sender = smtpCfg
+	if err := a.start(ctx); err != nil {
+		log.Error().Err(err).Msg("listen failed")
+		return 1
 	}
-	m, err := NewMailer(cfg, sender, *stateDir, time.Now)
-	if err != nil {
-		log.Fatal().Err(err).Msg("state")
-	}
-	hb, err := heartbeatFromEnv(os.Getenv, time.Now)
-	if err != nil {
-		log.Fatal().Err(err).Msg("heartbeat")
-	}
+	log.Info().Strs("addr", cfg.addrs).Str("mode", cfg.settings.Mode).Int("max_per_day", cfg.settings.MaxPerDay).
+		Bool("relay_configured", cfg.sender != nil).Bool("boot_line", cfg.settings.BootEventsFile != "").
+		Str("role", cfg.role.role).Bool("beats", cfg.beat != nil).Bool("heartbeat", cfg.hb != nil).Msg("alert-mailer started")
 
-	reg := metrics.NewRegistry()
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		if err := a.m.Tick(); err != nil {
+			log.Error().Err(err).Msg("tick: a mail was not sent or the state was not written; retrying next minute")
+		}
+		select {
+		case <-a.failed:
+			a.ls.shutdown(5 * time.Second)
+			return 1
+		case <-ctx.Done():
+			a.ls.shutdown(5 * time.Second)
+			return 0
+		case <-t.C:
+		}
+	}
+}
+
+// app is the mailer with its listeners, built and not yet bound.
+type app struct {
+	cfg    *runConfig
+	m      *Mailer
+	reg    *metrics.Registry
+	ready  *readyChecks
+	ls     *listeners
+	probe  *prober
+	failed chan struct{} // a listener stopped serving
+}
+
+// newApp builds everything a configuration asks for and binds nothing. The
+// alerts.critical publisher is started here, beside the listeners and never
+// before them: nothing served waits for the bus.
+func newApp(ctx context.Context, cfg *runConfig, getenv func(string) string, now func() time.Time) (*app, error) {
+	m, err := NewMailer(cfg.settings, cfg.mailSender(), cfg.stateDir, now)
+	if err != nil {
+		return nil, fmt.Errorf("state: %w", err)
+	}
+	names, pass := readyNames(cfg)
+	a := &app{cfg: cfg, m: m, reg: metrics.NewRegistry(), ready: newReadyChecks(names, pass...), failed: make(chan struct{}, 1)}
+	m.ready, m.role = a.ready, cfg.role
+
 	msgs := metrics.NewCounterVec("unheaded_alert_mailer_messages_total",
-		"Mails by urgency and outcome: sent, dry-run, capped (held back by max_per_day), capped-hour (by max_per_hour), failed (relay refused; Alertmanager retries)",
+		"Mails by urgency and outcome: sent, dry-run, capped (held back by max_per_day), capped-hour (by max_per_hour), failed (relay refused; Alertmanager retries); alert/standby-refused is a webhook a standby did not take",
 		nil, []string{"urgency", "outcome"})
-	reg.MustRegister(msgs)
+	a.reg.MustRegister(msgs)
 	m.count = func(u, o string) { msgs.WithLabels(metrics.Labels{"urgency": u, "outcome": o}).Inc() }
-	registerMailerGauges(reg, m)
-	if hb != nil {
-		reg.MustRegister(hb.Gauge())
+	registerMailerGauges(a.reg, m)
+	if cfg.hb != nil {
+		a.reg.MustRegister(cfg.hb.Gauge())
 	}
 
 	// Kingdom audit 2026-12-02 (KA-05): Alertmanager's token on every /v1/
-	// route; unset is open, as before, and said so.
-	webhookSum, err := webhookTokenFromEnv(os.Getenv)
-	if err != nil {
-		log.Fatal().Err(err).Msg("WEBHOOK_TOKEN_FILE")
-	}
+	// route. Unset is open and said so; loadConfig refuses that on an address
+	// of the host that is not loopback.
 	authOn := 0.0
-	if webhookSum != nil {
+	if cfg.webhookSum != nil {
 		authOn = 1
 	} else {
 		log.Warn().Msg("WEBHOOK_TOKEN_FILE is not set: anyone who reaches this port can page, ticket, mark the pipeline seen and move alerts.critical")
 	}
-	reg.MustRegister(metrics.NewFuncGauge("unheaded_alert_mailer_webhook_auth",
+	a.reg.MustRegister(metrics.NewFuncGauge("unheaded_alert_mailer_webhook_auth",
 		"1 when every /v1/ route needs Alertmanager's bearer token (WEBHOOK_TOKEN_FILE), 0 when they are open", nil,
 		func() float64 { return authOn }))
 
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-	// alerts.critical on Wotan (ADR-147 Phase 8): off without WOTAN_ADDR. Built
-	// beside the listeners: nothing served here waits for the bus.
-	crit := startCrit(ctx, os.Getenv, reg, snapshotEvery)
-
-	srv := &http.Server{
-		Addr:              *addr,
-		Handler:           handler(m, reg, crit, webhookSum),
+	a.ls = &listeners{retry: cfg.bindRetry, ready: a.ready, fatal: func(what string, err error) {
+		log.Error().Err(err).Str("listener", what).Msg("listener stopped")
+		select {
+		case a.failed <- struct{}{}:
+		default:
+		}
+	}}
+	// alerts.critical on Wotan (ADR-147 Phase 8): off without WOTAN_ADDR, and
+	// on a standby, which takes no alert.
+	var crit critObserver
+	if !m.refusesAlerts() {
+		crit = startCrit(ctx, getenv, a.reg, snapshotEvery)
+	}
+	web := &http.Server{
+		Handler:           handler(m, a.reg, crit, cfg.webhookSum, a.ready),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    1 << 20,
 	}
-	go func() {
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatal().Err(err).Msg("HTTP listen failed")
-		}
-	}()
-	var hbSrv *http.Server
-	if hb != nil {
-		hbSrv = &http.Server{
-			Addr:              *hbAddr,
-			Handler:           hb.Handler(),
+	for _, addr := range cfg.addrs {
+		a.ls.endpoints = append(a.ls.endpoints, &endpoint{what: "webhooks", addr: addr, srv: web})
+	}
+	if cfg.hb != nil {
+		a.ls.endpoints = append(a.ls.endpoints, &endpoint{what: "heartbeat", addr: cfg.hbAddr, srv: &http.Server{
+			Handler:           cfg.hb.Handler(),
 			ReadHeaderTimeout: 5 * time.Second,
 			ReadTimeout:       10 * time.Second,
 			WriteTimeout:      10 * time.Second,
 			IdleTimeout:       60 * time.Second,
 			MaxHeaderBytes:    8 << 10,
-		}
-		go func() {
-			if err := hbSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				log.Fatal().Err(err).Msg("heartbeat listen failed")
-			}
-		}()
-		log.Info().Str("addr", *hbAddr).Str("hosts", os.Getenv("HEARTBEAT_HOSTS")).Msg("heartbeat listener started")
+		}})
 	}
-	log.Info().Str("addr", *addr).Str("mode", cfg.Mode).Int("max_per_day", cfg.MaxPerDay).
-		Bool("relay_configured", sender != nil).Bool("boot_line", cfg.BootEventsFile != "").Msg("alert-mailer started")
+	if cfg.beat != nil {
+		beats := newBeats(cfg.beat, cfg.settings.BeatSilentAfter, cfg.stateDir, now)
+		beats.saved = func(ok bool) { a.ready.set(readyBeats, ok) }
+		m.beats = beats
+		for _, c := range beats.collectors() {
+			a.reg.MustRegister(c)
+		}
+		registerRoleGauges(a.reg, m)
+		h, err := beats.handler(m.beatAnswer)
+		if err != nil {
+			return nil, fmt.Errorf("beats: %w", err)
+		}
+		srv, err := beats.server(h)
+		if err != nil {
+			return nil, fmt.Errorf("beats: the listener's certificate: %w", err)
+		}
+		for _, addr := range cfg.beatAddrs {
+			a.ls.endpoints = append(a.ls.endpoints, &endpoint{what: "beat", addr: addr, srv: srv, tls: true, limit: cfg.beat.maxConns})
+		}
+	}
+	a.probe = &prober{ready: a.ready, stateDir: cfg.stateDir, policyPath: cfg.policyPath, relayWait: cfg.relayProbeWait, dial: (&net.Dialer{}).DialContext}
+	if cfg.settings.Mode == "send" {
+		a.probe.sender = cfg.sender
+	}
+	return a, nil
+}
 
-	t := time.NewTicker(time.Minute)
-	defer t.Stop()
-	for {
-		if err := m.Tick(); err != nil {
-			log.Error().Err(err).Msg("digest not sent; retrying next minute")
-		}
-		select {
-		case <-ctx.Done():
-			sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			_ = srv.Shutdown(sctx)
-			if hbSrv != nil {
-				_ = hbSrv.Shutdown(sctx)
-			}
-			cancel()
-			return
-		case <-t.C:
-		}
+// start binds every listener and starts the checks /ready reads.
+func (a *app) start(ctx context.Context) error {
+	if err := a.ls.start(ctx); err != nil {
+		return err
 	}
+	go a.probe.run(ctx, a.cfg.probeEvery, a.cfg.relayProbeEvery)
+	return nil
 }
 
 // webhookTokenFromEnv reads WEBHOOK_TOKEN_FILE under the heartbeat token's
@@ -382,6 +471,29 @@ func registerMailerGauges(reg *metrics.Registry, m *Mailer) {
 		}))
 }
 
+// registerRoleGauges says which role the mailer acts in for the day's
+// digest, and whether both mailers are set to the same one (standby.go).
+func registerRoleGauges(reg *metrics.Registry, m *Mailer) {
+	for _, role := range []string{expectations.RolePrimary, expectations.RoleStandby} {
+		reg.MustRegister(metrics.NewFuncGauge("unheaded_alert_mailer_role",
+			"1 on the role this mailer acts in for the day's digest: primary or standby", metrics.Labels{"role": role},
+			func() float64 {
+				if acting, _ := m.roleGauges(); acting == role {
+					return 1
+				}
+				return 0
+			}))
+	}
+	reg.MustRegister(metrics.NewFuncGauge("unheaded_alert_mailer_role_conflict",
+		"1 while both mailers say they have the same role (ALERT_MAILER_ROLE on both hosts): the host whose name sorts first acts as the primary", nil,
+		func() float64 {
+			if _, conflict := m.roleGauges(); conflict {
+				return 1
+			}
+			return 0
+		}))
+}
+
 // bearer refuses a request whose "Authorization: Bearer" token does not hash
 // to sum; with sum nil it lets everything through.
 func bearer(sum *[32]byte, next http.Handler) http.Handler {
@@ -402,14 +514,20 @@ func bearer(sum *[32]byte, next http.Handler) http.Handler {
 
 func bearerFunc(sum *[32]byte, f http.HandlerFunc) http.Handler { return bearer(sum, f) }
 
-func handler(m *Mailer, reg *metrics.Registry, crit critObserver, tokenSum *[32]byte) http.Handler {
+// handler is the webhooks' listener. ready is where /ready reads its answer;
+// nil answers as /health does (a Mailer with no checks, in tests).
+func handler(m *Mailer, reg *metrics.Registry, crit critObserver, tokenSum *[32]byte, ready *readyChecks) http.Handler {
 	mux := http.NewServeMux()
 	ok := httputil.ProbeMethods(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = fmt.Fprint(w, `{"status":"ok","service":"alert-mailer"}`)
 	})
 	mux.HandleFunc("/health", ok)
-	mux.HandleFunc("/ready", ok)
+	if ready != nil {
+		mux.HandleFunc("/ready", ready.handler())
+	} else {
+		mux.HandleFunc("/ready", ok)
+	}
 	mux.Handle("/metrics", metrics.HandlerFor(reg, metrics.DefaultRegistry))
 	mux.Handle("GET /v1/status", bearerFunc(tokenSum, func(w http.ResponseWriter, _ *http.Request) {
 		httputil.WriteJSON(w, http.StatusOK, m.Status(false))
@@ -419,6 +537,13 @@ func handler(m *Mailer, reg *metrics.Registry, crit critObserver, tokenSum *[32]
 	}))
 	hook := func(f func(Webhook) error) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
+			if m.refusesAlerts() {
+				// 503, not 4xx: Alertmanager counts it as a failed
+				// notification and its own rule says so.
+				m.count("alert", "standby-refused")
+				httputil.WriteError(w, http.StatusServiceUnavailable, "standby", "this mailer is the standby: it takes no alert")
+				return
+			}
 			var wh Webhook
 			if err := httputil.DecodeJSONBody(r, maxWebhookBytes, &wh); err != nil {
 				httputil.HandleRequestError(w, err)

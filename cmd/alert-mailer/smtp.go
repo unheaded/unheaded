@@ -42,7 +42,9 @@ type smtpSender struct {
 }
 
 // smtpFromEnv reads the relay settings. They name the relay and the people;
-// none is a secret (SMTP_PASSWORD_FILE is a path).
+// none is a secret (SMTP_PASSWORD_FILE is a path). SMTP_TIMEOUT (30s, from
+// 1s to 2m) bounds the connection and then the whole conversation: a relay
+// that does not answer holds the mailer for at most twice that.
 func smtpFromEnv(getenv func(string) string) (*smtpSender, error) {
 	s := &smtpSender{
 		addr:     getenv("SMTP_SMARTHOST"),
@@ -50,9 +52,12 @@ func smtpFromEnv(getenv func(string) string) (*smtpSender, error) {
 		passFile: getenv("SMTP_PASSWORD_FILE"),
 		from:     getenv("ALERT_MAIL_FROM"),
 		startTLS: getenv("SMTP_STARTTLS") != "false",
-		timeout:  30 * time.Second,
 	}
 	var errs []error
+	var err error
+	if s.timeout, err = durationFromEnv(getenv, "SMTP_TIMEOUT", 30*time.Second, time.Second, 2*time.Minute); err != nil {
+		errs = append(errs, err)
+	}
 	if !hostPortRE.MatchString(s.addr) {
 		errs = append(errs, fmt.Errorf("SMTP_SMARTHOST %q: want host:port", s.addr))
 	} else {

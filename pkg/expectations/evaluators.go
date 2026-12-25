@@ -44,7 +44,7 @@ var evaluators = map[string][]Evaluator{
 	KindVolume:    {{InStack, "ExpectedVolumeDrop", 2, true}},
 	KindJob:       {{InStack, "ExpectedJobLate", 2, false}, {InWarden, "TestProvoke_Job", 4, true}},
 	KindWorkflow:  {{InStack, "ExpectedRunMissing", 2, false}},
-	KindHeartbeat: {{InStack, "HeartbeatMissing", 0, true}, {InMailer, "unheaded_beat_state", 5, false}},
+	KindHeartbeat: {{InStack, "HeartbeatMissing", 0, true}, {InMailer, "unheaded_beat_state", 5, true}},
 	KindDelivery:  {{InStack, "DeliveryReceiptMissing", 6, false}},
 }
 
