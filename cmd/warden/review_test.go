@@ -714,7 +714,7 @@ func TestW2_AReadThatHangsCutsItsRowOnly(t *testing.T) {
 
 	// A textfile whose read hangs: its rows are cut, the others are judged.
 	h = newHost(t)
-	h.start(containerRow("up")+unitRow("app", "enabled"), "--read-timeout", "300ms")
+	h.start(containerRow("up")+unitRow("app", "enabled")+row("unit", "chat", "match: chat.service\nboot: enabled\nmodule: zhen"), "--read-timeout", "300ms")
 	h.units["app.service"] = running
 	stop := make(chan struct{})
 	t.Cleanup(func() { close(stop) })
@@ -725,6 +725,7 @@ func TestW2_AReadThatHangsCutsItsRowOnly(t *testing.T) {
 	rows = h.cycle()
 	h.want(rows, "west/container/up", stateUnknown, "cut: reading host_state.prom")
 	h.want(rows, "west/unit/app", statePresent)
+	h.want(rows, "west/unit/chat", stateMissing) // a switch whose read hangs says nothing: the module's rows are owed
 }
 
 // What the review's mutants passed through, each with the test it lacked.
