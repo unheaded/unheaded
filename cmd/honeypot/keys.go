@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"syscall"
 
 	"golang.org/x/crypto/ssh"
@@ -28,61 +27,101 @@ type keys struct {
 // loadKeys reads the keys from dir and makes the ones that are missing. A
 // key that is not a regular file of 0600, owned by this account, is refused.
 func loadKeys(dir string) (keys, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return keys{}, err
-	}
-	seed, err := keyFile(filepath.Join(dir, "ssh-host-ed25519.seed"), ed25519.SeedSize)
+	root, err := openStateDir(dir)
 	if err != nil {
 		return keys{}, err
+	}
+	defer func() { _ = root.Close() }()
+	seed, err := keyFile(root, "ssh-host-ed25519.seed", ed25519.SeedSize)
+	if err != nil {
+		return keys{}, fmt.Errorf("%s: %w", dir, err)
 	}
 	host, err := ssh.NewSignerFromKey(ed25519.NewKeyFromSeed(seed))
 	if err != nil {
 		return keys{}, err
 	}
-	mac, err := keyFile(filepath.Join(dir, "password-hmac.key"), 32)
+	mac, err := keyFile(root, "password-hmac.key", 32)
 	if err != nil {
-		return keys{}, err
+		return keys{}, fmt.Errorf("%s: %w", dir, err)
 	}
 	return keys{host: host, mac: mac}, nil
 }
 
-func keyFile(path string, size int) ([]byte, error) {
-	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600) // #nosec G304 -- a fixed name in the state directory
+// openStateDir makes the state directory when it is missing (0700) and opens
+// it as an os.Root. The directory is the operator's to name; everything in it
+// has a name of the honeypot's own and is reached through the root, so the
+// files that are read, made, replaced and removed are in that one directory
+// whatever happens to its name meanwhile. The root is held for one load and
+// closed with it: the keys are read once, at start.
+func openStateDir(dir string) (*os.Root, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil { // #nosec G703 -- the operator names the state directory (state_dir, persona_state_dir); nothing in it is reached by a path
+		return nil, err
+	}
+	return os.OpenRoot(dir)
+}
+
+// openOwnFile opens name in root for reading and wants what the honeypot made
+// there: a regular file of mode 0600, owned by this account, under that very
+// name. A symbolic link is refused wherever it leads. O_NOFOLLOW does not do
+// that here: os.Root follows a link that stays inside its directory whatever
+// the flags (only O_CREATE|O_EXCL never follows). So the name is looked at
+// first, and anything but a regular file is refused unopened (a link, and a
+// FIFO, which would hold the open for ever); then the file that was opened
+// must be the one that was looked at.
+func openOwnFile(root *os.Root, name string) (*os.File, error) {
+	refused := fmt.Errorf("%s: want a regular file of mode 0600 owned by this account, not a link", name)
+	named, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !named.Mode().IsRegular() {
+		return nil, refused
+	}
+	f, err := root.OpenFile(name, os.O_RDONLY, 0)
+	if err != nil {
+		return nil, err
+	}
+	st, err := f.Stat()
+	if err != nil {
+		return nil, errors.Join(err, f.Close())
+	}
+	sys, ok := st.Sys().(*syscall.Stat_t)
+	if !os.SameFile(st, named) || !st.Mode().IsRegular() || st.Mode().Perm() != 0o600 || !ok || int(sys.Uid) != os.Geteuid() {
+		return nil, errors.Join(refused, f.Close())
+	}
+	return f, nil
+}
+
+// keyFile reads the size-byte key called name in root, or makes it.
+func keyFile(root *os.Root, name string, size int) ([]byte, error) {
+	f, err := root.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	if err == nil {
 		b := make([]byte, size)
 		if _, err := rand.Read(b); err != nil {
-			return nil, errors.Join(err, f.Close(), os.Remove(path))
+			return nil, errors.Join(err, f.Close(), root.Remove(name))
 		}
 		if _, err := f.Write(b); err != nil {
-			return nil, errors.Join(err, f.Close(), os.Remove(path))
+			return nil, errors.Join(err, f.Close(), root.Remove(name))
 		}
 		if err := f.Sync(); err != nil {
-			return nil, errors.Join(err, f.Close(), os.Remove(path))
+			return nil, errors.Join(err, f.Close(), root.Remove(name))
 		}
 		return b, f.Close()
 	}
 	if !errors.Is(err, os.ErrExist) {
 		return nil, err
 	}
-	f, err = os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0) // #nosec G304 -- as above
+	f, err = openOwnFile(root, name)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	st, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	sys, ok := st.Sys().(*syscall.Stat_t)
-	if !st.Mode().IsRegular() || st.Mode().Perm() != 0o600 || !ok || int(sys.Uid) != os.Geteuid() {
-		return nil, fmt.Errorf("%s: want a regular file of mode 0600 owned by this account", path)
-	}
 	b, err := io.ReadAll(io.LimitReader(f, int64(size)+1))
 	if err != nil {
 		return nil, err
 	}
 	if len(b) != size {
-		return nil, fmt.Errorf("%s: %d bytes, want %d", path, len(b), size)
+		return nil, fmt.Errorf("%s: %d bytes, want %d", name, len(b), size)
 	}
 	return b, nil
 }

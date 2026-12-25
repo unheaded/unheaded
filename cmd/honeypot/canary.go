@@ -12,9 +12,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
-	"syscall"
 )
 
 // The canary is a uhk_ key that opens nothing: the web persona plants it,
@@ -37,73 +35,80 @@ func canaryShape(s string) bool {
 
 // loadCanary reads dir/canary.key, or makes it, and (re)writes
 // dir/canary.sha256 (0600; root copies it): the hash a host adds to the
-// auth layer's canary file.
+// auth layer's canary file. Both are names in the state directory, reached
+// through its os.Root (openStateDir says why); loadKeys has made it.
 func loadCanary(dir string) (string, error) {
-	path := filepath.Join(dir, "canary.key")
-	key, err := makeCanary(path)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = root.Close() }()
+	key, err := writeCanaryFiles(root)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", dir, err)
+	}
+	return key, nil
+}
+
+func writeCanaryFiles(root *os.Root) (string, error) {
+	const name, hash, tmp = "canary.key", "canary.sha256", "canary.sha256.tmp"
+	key, err := makeCanary(root, name)
 	if errors.Is(err, os.ErrExist) {
-		key, err = readCanary(path)
+		key, err = readCanary(root, name)
 	}
 	if err != nil {
 		return "", err
 	}
 	sum := sha256.Sum256([]byte(key))
-	tmp := filepath.Join(dir, "canary.sha256.tmp")
-	_ = os.Remove(tmp)
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600) // #nosec G304 -- a fixed name in the state directory
+	// Whatever holds the temporary name goes, a planted link as itself, and
+	// O_EXCL then makes the file or fails: nothing is written through a link.
+	_ = root.Remove(tmp)
+	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", err
 	}
 	_, werr := io.WriteString(f, hex.EncodeToString(sum[:])+"\n")
 	if err := errors.Join(werr, f.Sync(), f.Close()); err != nil {
-		return "", errors.Join(err, os.Remove(tmp))
+		return "", errors.Join(err, root.Remove(tmp))
 	}
-	if err := os.Rename(tmp, filepath.Join(dir, "canary.sha256")); err != nil {
+	if err := root.Rename(tmp, hash); err != nil {
 		return "", err
 	}
 	return key, nil
 }
 
-func makeCanary(path string) (string, error) {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600) // #nosec G304 -- a fixed name in the state directory
+func makeCanary(root *os.Root, name string) (string, error) {
+	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", err
 	}
 	var b [32]byte
 	if _, err := rand.Read(b[:]); err != nil {
-		return "", errors.Join(err, f.Close(), os.Remove(path))
+		return "", errors.Join(err, f.Close(), root.Remove(name))
 	}
 	key := canaryPrefix + base64.RawURLEncoding.EncodeToString(b[:])
 	if _, err := io.WriteString(f, key+"\n"); err != nil {
-		return "", errors.Join(err, f.Close(), os.Remove(path))
+		return "", errors.Join(err, f.Close(), root.Remove(name))
 	}
 	if err := f.Sync(); err != nil {
-		return "", errors.Join(err, f.Close(), os.Remove(path))
+		return "", errors.Join(err, f.Close(), root.Remove(name))
 	}
 	return key, f.Close()
 }
 
-func readCanary(path string) (string, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0) // #nosec G304 -- as above
+func readCanary(root *os.Root, name string) (string, error) {
+	f, err := openOwnFile(root, name)
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = f.Close() }()
-	st, err := f.Stat()
-	if err != nil {
-		return "", err
-	}
-	sys, ok := st.Sys().(*syscall.Stat_t)
-	if !st.Mode().IsRegular() || st.Mode().Perm() != 0o600 || !ok || int(sys.Uid) != os.Geteuid() {
-		return "", fmt.Errorf("%s: want a regular file of mode 0600 owned by this account", path)
-	}
 	b, err := io.ReadAll(io.LimitReader(f, 128))
 	if err != nil {
 		return "", err
 	}
 	key := strings.TrimSpace(string(b))
 	if !canaryShape(key) {
-		return "", fmt.Errorf("%s: not a uhk_ key", path)
+		return "", fmt.Errorf("%s: not a uhk_ key", name)
 	}
 	return key, nil
 }
