@@ -45,7 +45,7 @@ type ExpectationsSeen struct {
 	SinceKnown bool
 }
 
-// ErrFindingClosed: a signal is missing with the first-seen time of a
+// ErrFindingClosed says that a signal is missing with the first-seen time of a
 // finding the record already closed.
 var ErrFindingClosed = errors.New("a finding of that first-seen time is already closed")
 
