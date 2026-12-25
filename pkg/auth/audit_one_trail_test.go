@@ -45,15 +45,15 @@ func descriptorsOnFile(t *testing.T, path string) int {
 func isolateServiceTrails(t *testing.T) {
 	t.Helper()
 	serviceTrails.Lock()
-	saved := serviceTrails.byDestination
-	serviceTrails.byDestination = map[string]*AuditLogger{}
+	saved := serviceTrails.byName
+	serviceTrails.byName = map[string]*AuditLogger{}
 	serviceTrails.Unlock()
 	t.Cleanup(func() {
 		serviceTrails.Lock()
-		for _, l := range serviceTrails.byDestination {
+		for _, l := range serviceTrails.byName {
 			_ = l.Close()
 		}
-		serviceTrails.byDestination = saved
+		serviceTrails.byName = saved
 		serviceTrails.Unlock()
 	})
 }
@@ -221,6 +221,47 @@ func TestServiceAudit_OneLoggerADestination(t *testing.T) {
 	}
 	if got := descriptorsOnFile(t, path); got != 1 {
 		t.Fatalf("%d descriptors on the audit log, want 1", got)
+	}
+}
+
+// The trail is one logger for one file, not for one spelling: a second name
+// of the same file (its directory by a link, a hard link) gets the same
+// logger, and a second service name by that other name is refused like one
+// by the same name.
+func TestServiceAudit_OneLoggerAFileUnderEveryName(t *testing.T) {
+	isolateServiceTrails(t)
+	base := t.TempDir()
+	dir := filepath.Join(base, "log")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "audit.log")
+	linked := filepath.Join(base, "linked")
+	if err := os.Symlink(dir, linked); err != nil {
+		t.Fatal(err)
+	}
+	one, err := serviceTrailFor(path, "svc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := []string{filepath.Join(linked, "audit.log")}
+	if err := os.Link(path, filepath.Join(dir, "second-name.log")); err == nil {
+		names = append(names, filepath.Join(dir, "second-name.log"))
+	}
+	for _, name := range names {
+		again, err := serviceTrailFor(name, "svc")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if again != one {
+			t.Errorf("%s gave another logger for the same file", name)
+		}
+		if _, err := NewServiceAudit(ServiceAuthConfig{AuditLog: name, ServiceName: "someone-else"}); err == nil || !strings.Contains(err.Error(), "program") {
+			t.Errorf("a second service name shares the trail by its other name %s: %v", name, err)
+		}
+	}
+	if got := descriptorsUnder(t, dir); got != 2 {
+		t.Fatalf("%d descriptors in the log directory, want the root and the file", got)
 	}
 }
 

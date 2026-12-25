@@ -336,8 +336,29 @@ func TestServiceAudit_OneLoggerAStream(t *testing.T) {
 	if again, err := serviceTrailFor("/dev/fd/2", "svc"); err != nil || again != stderr {
 		t.Fatalf("/dev/fd/2 is another logger than /dev/stderr (%v)", err)
 	}
-	if stdout, err := serviceTrailFor("/dev/stdout", "svc"); err != nil || stdout == stderr || stderr == one {
-		t.Fatalf("two streams share a logger, or stdout fails: %v", err)
+	if stderr == one {
+		t.Fatal("two streams share a logger")
+	}
+	// A second descriptor on the same open file is the same trail; a
+	// descriptor on another file is another.
+	second, err := syscall.Dup(int(sink.Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Close(second)
+	if again, err := serviceTrailFor(fmt.Sprintf("/dev/fd/%d", second), "svc"); err != nil || again != one {
+		t.Fatalf("a second descriptor on the same file is another trail (%v)", err)
+	}
+	other, err := os.OpenFile(filepath.Join(t.TempDir(), "other"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	if another, err := serviceTrailFor(fmt.Sprintf("/dev/fd/%d", other.Fd()), "svc"); err != nil || another == one {
+		t.Fatalf("a descriptor on another file shares the trail, or fails: %v", err)
+	}
+	if got := descriptorsOnFile(t, sink.Name()); got != 3 {
+		t.Fatalf("%d descriptors on the stream's file, want the test's two and the trail's one", got)
 	}
 	if _, err := NewServiceAudit(ServiceAuthConfig{AuditLog: "/dev/stderr", ServiceName: "someone-else"}); err == nil || !strings.Contains(err.Error(), "program") {
 		t.Fatalf("two service names share one stream: %v", err)

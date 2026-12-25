@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"syscall"
 )
@@ -34,20 +35,25 @@ const (
 // open or a rename out of the directory. The directory itself is the
 // operator's to name (AUTH_AUDIT_LOG); a link on the way to it is followed.
 //
-// One process has one rotatingFile per path (auditTrails): two that rotate
+// One process has one rotatingFile for a file (auditTrails): two that rotate
 // the same names lose events, since each keeps writing to the file it opened
 // after the other has moved it aside, and on to when it is dropped. So it is
 // shared, counts its users, serialises their writes with its own lock, and
-// closes with the last of them. Two processes on one path are not kept apart
-// and lose events the same way: one path, one process.
+// closes with the last of them. Two processes on one file are not kept apart
+// and lose events the same way: one file, one process.
 type rotatingFile struct {
 	path    string // as configured, for messages
 	dirPath string // path's directory, as configured
 	name    string // the live file's name in that directory
-	key     string // where auditTrails holds it
-	users   int    // openers that have not closed; guarded by auditTrails
 	max     int64
 	keep    int
+
+	// What auditTrails finds it by, and its count of users; guarded by
+	// auditTrails.
+	key   string      // path, made absolute
+	dirID fs.FileInfo // the directory it rotates in
+	fID   fs.FileInfo // the live file
+	users int         // openers that have not closed
 
 	mu       sync.Mutex                          // guards what follows
 	dir      *os.Root                            // the directory, held for as long as f is
@@ -56,18 +62,39 @@ type rotatingFile struct {
 	size     int64
 	limit    int64 // the size that triggers the next rotation
 	replaced bool  // dir is another directory than the one f is in, not yet said
+	closed   bool  // its last user has closed it: nothing is written or opened any more
 }
 
-// auditTrails is the process's open rotating files by cleaned absolute path.
-// The path is compared as it is written: two spellings of one directory
-// through a symbolic link are two paths here.
+// auditTrails is the process's open rotating files. One is found by any of
+// three things, so that a file has one however it is named: the path as it
+// was first written, made absolute; the directory it rotates in (its device
+// and inode, as os.SameFile compares them) with the file's name, which is
+// what a path through a directory that is a link comes to; and the live file
+// itself, which is what a hard link comes to. The last two are kept current
+// by each rotation.
+//
+// Not covered: a hard link opened after the file it was made of has rotated
+// away (it then names a generation, not the live file), and two trails whose
+// directories become one by a replacement while both are open.
 var auditTrails = struct {
 	sync.Mutex
-	byPath map[string]*rotatingFile
-}{byPath: map[string]*rotatingFile{}}
+	open []*rotatingFile
+}{}
+
+// findTrail is the open rotating file that match says is the one asked for.
+// auditTrails is held.
+func findTrail(match func(*rotatingFile) bool) *rotatingFile {
+	for _, r := range auditTrails.open {
+		if match(r) {
+			return r
+		}
+	}
+	return nil
+}
 
 // openRotatingFile gives the process's rotating file for path, opening it if
-// no user has it open. maxBytes and keep are those of the first opener.
+// no user has it open under any name. maxBytes and keep are those of the
+// first opener.
 func openRotatingFile(path string, maxBytes int64, keep int) (*rotatingFile, error) {
 	dirPath, name := filepath.Split(path)
 	if name == "" {
@@ -82,13 +109,23 @@ func openRotatingFile(path string, maxBytes int64, keep int) (*rotatingFile, err
 	}
 	auditTrails.Lock()
 	defer auditTrails.Unlock()
-	if r := auditTrails.byPath[key]; r != nil {
+	if r := findTrail(func(r *rotatingFile) bool { return r.key == key }); r != nil {
 		r.users++
 		return r, nil
 	}
 	dir, err := os.OpenRoot(dirPath)
 	if err != nil {
 		return nil, fmt.Errorf("audit log %s: %w", path, err)
+	}
+	dirID, err := dir.Stat(".")
+	if err != nil {
+		_ = dir.Close()
+		return nil, fmt.Errorf("audit log %s: %w", path, err)
+	}
+	if r := findTrail(func(r *rotatingFile) bool { return r.name == name && os.SameFile(r.dirID, dirID) }); r != nil {
+		_ = dir.Close()
+		r.users++
+		return r, nil
 	}
 	f, err := openLiveFile(dir, name, path)
 	if err != nil {
@@ -101,11 +138,18 @@ func openRotatingFile(path string, maxBytes int64, keep int) (*rotatingFile, err
 		_ = dir.Close()
 		return nil, fmt.Errorf("audit log %s: %w", path, err)
 	}
-	r := &rotatingFile{path: path, dirPath: dirPath, name: name, key: key, users: 1, max: maxBytes, keep: keep,
+	if r := findTrail(func(r *rotatingFile) bool { return os.SameFile(r.fID, info) }); r != nil {
+		_ = f.Close()
+		_ = dir.Close()
+		r.users++
+		return r, nil
+	}
+	r := &rotatingFile{path: path, dirPath: dirPath, name: name, max: maxBytes, keep: keep,
+		key: key, dirID: dirID, fID: info, users: 1,
 		dir: dir, f: f, size: info.Size(), limit: maxBytes}
 	r.open = func(name string) (*os.File, error) { return makeSpare(r.dir, name) }
-	auditTrails.byPath[key] = r
-	auditFilesOpen.Set(float64(len(auditTrails.byPath)))
+	auditTrails.open = append(auditTrails.open, r)
+	auditFilesOpen.Set(float64(len(auditTrails.open)))
 	return r, nil
 }
 
@@ -184,6 +228,12 @@ func makeSpare(dir *os.Root, name string) (*os.File, error) {
 func (r *rotatingFile) Write(p []byte) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.closed {
+		// Not left to the closed descriptor to refuse: past the limit this
+		// would start a rotation, which opens the directory and a file anew
+		// for a rotating file that is in no table any more.
+		return 0, fmt.Errorf("audit log %s: %w", r.path, fs.ErrClosed)
+	}
 	if r.size > 0 && r.size+int64(len(p)) > r.limit {
 		if err := r.rotate(); err != nil {
 			r.limit = r.size + r.max
@@ -228,6 +278,11 @@ func (r *rotatingFile) rotate() error {
 	}
 	_ = r.f.Close()
 	r.f, r.size, r.limit = f, 0, r.max
+	if info, err := f.Stat(); err == nil {
+		auditTrails.Lock()
+		r.fID = info // the live file is another file now: a hard link is found by this one
+		auditTrails.Unlock()
+	}
 	if r.replaced {
 		r.replaced = false
 		fmt.Fprintf(auditStderr, "auth: the directory of %s was replaced; the audit trail continues in the one now at %s\n", r.path, r.dirPath)
@@ -271,6 +326,9 @@ func (r *rotatingFile) followDir() error {
 	}
 	_ = r.dir.Close()
 	r.dir = now
+	auditTrails.Lock()
+	r.dirID = at
+	auditTrails.Unlock()
 	r.replaced = true
 	auditDirReplaced.Inc()
 	return nil
@@ -301,8 +359,9 @@ func (r *rotatingFile) generation(i int) string {
 }
 
 // Close implements io.Closer for one user: the file and the directory held
-// for it close with the last one, and the path is then free to be opened
-// anew. A Close with no user left is an error and closes nothing.
+// for it close with the last one, and the file is then free to be opened
+// anew. A Close with no user left is an error and closes nothing. After the
+// last Close a Write is refused.
 func (r *rotatingFile) Close() error {
 	auditTrails.Lock()
 	if r.users == 0 {
@@ -312,8 +371,8 @@ func (r *rotatingFile) Close() error {
 	r.users--
 	last := r.users == 0
 	if last {
-		delete(auditTrails.byPath, r.key)
-		auditFilesOpen.Set(float64(len(auditTrails.byPath)))
+		auditTrails.open = slices.DeleteFunc(auditTrails.open, func(o *rotatingFile) bool { return o == r })
+		auditFilesOpen.Set(float64(len(auditTrails.open)))
 	}
 	auditTrails.Unlock()
 	if !last {
@@ -321,5 +380,6 @@ func (r *rotatingFile) Close() error {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.closed = true
 	return errors.Join(r.f.Close(), r.dir.Close())
 }
