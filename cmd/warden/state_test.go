@@ -4,7 +4,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"strings"
 	"testing"
@@ -260,5 +262,83 @@ func TestStateFileIsAtomicBoundedAndPrivate(t *testing.T) {
 	}
 	if bad, good := strings.Count(h.logs.String(), "could not be written down"), strings.Count(h.logs.String(), "written down again"); bad != 1 || good != 1 {
 		t.Errorf("%d and %d lines for three failed cycles and one good, want one of each:\n%s", bad, good, h.logs.String())
+	}
+}
+
+// Whatever an evaluator hands over as its reason, the journal and the status
+// file get it reduced: settle and the cycle are the two ways out.
+func TestReasonsAreReducedOnTheWayOut(t *testing.T) {
+	h := newHost(t)
+	h.start(unitRow("app", "enabled") + row("unit", "later", "match: later.service\nboot: enabled\nstatus: \"planned: Wait for the NEW host; see ADR-150 (answer 3)\""))
+	r, _ := h.w.file.Row("west/unit/app")
+	hostile := "Bad\"} 1\nforged_line 1 \x1b[31m <b>" + strings.Repeat("long ", 100)
+	state, reason, since := h.w.settle(r, &record{}, verdict{stateMissing, hostile}, t0)
+	if state != stateMissing || since != t0 || !reducedOnly.MatchString(reason) || len(reason) > maxReason || !strings.HasPrefix(reason, "bad 1 forged_line 1") {
+		t.Errorf("settle gave %q", reason)
+	}
+	var line struct{ Reason string }
+	if err := json.Unmarshal(h.logs.Bytes(), &line); err != nil || line.Reason != reason {
+		t.Errorf("the journal line: %v %s", err, h.logs.String())
+	}
+	for _, o := range h.w.cycle(t.Context()).Rows {
+		if !reducedOnly.MatchString(o.Reason) {
+			t.Errorf("%s: the reason %q left the cycle unreduced", o.Signal, o.Reason)
+		}
+		if o.Signal == "west/unit/later" && o.Reason != "wait for the new host see adr-150 answer 3" {
+			t.Errorf("a planned row's reason: %q", o.Reason)
+		}
+	}
+}
+
+// A warden that is told to stop in the middle of a cycle judges nothing and
+// writes nothing: a request that was cancelled says nothing about the host,
+// and must not open a finding for every page on the way down.
+func TestStoppedInTheMiddleOfACycleNothingIsWritten(t *testing.T) {
+	h := newHost(t)
+	s := newSite(t, nil)
+	rows := unitRow("app", "enabled") + pageRow("dash", s.URL, "") + readyRow("dash", s.URL, "")
+	h.restart(rows)
+	h.units["app.service"] = running
+	h.finish()
+	before, _ := os.ReadFile(h.path("state/state.json"))
+	h.logs.Reset()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	fake := h.w.systemctl
+	h.w.systemctl = func(c context.Context, argv []string) ([]byte, error) {
+		cancel() // SIGTERM arrives while the cycle reads
+		return fake(c, argv)
+	}
+	h.tick(time.Minute)
+	snap := h.w.cycle(ctx)
+	if !snap.aborted || len(snap.Rows) != 0 {
+		t.Errorf("the cycle went on after the stop: aborted %v, %d rows", snap.aborted, len(snap.Rows))
+	}
+	if h.logs.Len() != 0 {
+		t.Errorf("a stop opened findings:\n%s", h.logs.String())
+	}
+	if rec := h.w.records["west/ready/dash"]; rec == nil || rec.Streak != 0 || h.w.records["west/page/dash"].Since != 0 {
+		t.Errorf("a stop left its mark on the records: %+v", rec)
+	}
+	// Through the loop: it stops with nothing new on disk.
+	h.w.cfg.once = true
+	stopped, stop := context.WithCancel(t.Context())
+	h.w.systemctl = func(c context.Context, argv []string) ([]byte, error) {
+		stop()
+		return fake(c, argv)
+	}
+	if code := h.w.run(stopped, io.Discard); code != 1 {
+		t.Errorf("exit %d for a cycle that was cut short, want 1", code)
+	}
+	after, _ := os.ReadFile(h.path("state/state.json"))
+	if string(before) != string(after) {
+		t.Error("the state file changed in a cycle that was cut short")
+	}
+	// A cycle that merely ran out of its own time is judged: slowness is a finding.
+	slow, done := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer done()
+	h.w.systemctl = fake
+	if snap := h.w.cycle(slow); snap.aborted || len(snap.Rows) == 0 {
+		t.Error("a cycle past its budget was thrown away")
 	}
 }

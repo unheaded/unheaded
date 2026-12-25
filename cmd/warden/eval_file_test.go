@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -309,4 +310,46 @@ func TestNoBootInfoIsUnknown(t *testing.T) {
 	rows := h.cycle()
 	h.want(rows, "west/timer/often", stateUnknown, "boot")
 	h.want(rows, "west/unit/app", statePresent)
+}
+
+// Every writer of the textfile directory may replace any file in it, and
+// none can give a file to another account. A file that is not its own
+// writer's is not believed: a forged host_state.prom does not make containers
+// run, and a forged switch does not take a module's rows away.
+func TestTextfileOfAnotherAccountIsNotBelieved(t *testing.T) {
+	notMe := strconv.Itoa(os.Getuid() + 1)
+	h := newHost(t)
+	rows := containerRow("up") + userTimerRow("ok", "cadence: 30m") + row("unit", "chat", "match: chat.service\nboot: enabled\nmodule: zhen")
+	plant := func() {
+		h.write("textfile/host_state.prom", "unheaded_container_running{name=\"up\"} 1\nunheaded_host_state_docker_ok 1\n", time.Minute)
+		h.write("textfile/user_units_1000.prom", fmt.Sprintf("unheaded_user_unit_failed{unit=\"ok.timer\"} 0\nunheaded_user_unit_active{unit=\"ok.timer\"} 1\nunheaded_user_timer_last_trigger_timestamp_seconds{unit=\"ok.timer\"} %d\n", t0-60), time.Minute)
+		h.write("textfile/module_zhen.prom", "unheaded_module_enabled{module=\"zhen\"} 0\n", time.Minute)
+	}
+	h.start(rows)
+	plant()
+	got := h.cycle()
+	h.want(got, "west/container/up", statePresent)
+	h.want(got, "west/timer/ok", statePresent)
+	h.want(got, "west/unit/chat", stateOff)
+
+	h = newHost(t)
+	h.start(rows, "--host-state-uid", notMe, "--user-units-uid", notMe, "--modules-uid", notMe)
+	plant()
+	got = h.cycle()
+	h.want(got, "west/container/up", stateUnknown, "host_state.prom is not owned by uid "+notMe)
+	h.want(got, "west/timer/ok", stateUnknown, "user_units_1000.prom is not owned by uid "+notMe)
+	h.want(got, "west/unit/chat", stateMissing) // the switch is not believed: the row is owed
+
+	// The defaults are the accounts that write these files on a host.
+	cfg := h.config("--host-state-uid", "0")
+	var errout strings.Builder
+	def, _, _ := parseRun([]string{"--state-dir", h.path("state")}, nil, &errout)
+	if cfg.hostStateUID != 0 || def.hostStateUID != 0 || def.userUnitsUID != 1000 || def.modulesUID != 16716 {
+		t.Errorf("owners: %d %d %d", def.hostStateUID, def.userUnitsUID, def.modulesUID)
+	}
+	for _, bad := range []string{"root", "-1", "4294967295", ""} {
+		if _, code, exit := parseRun(h.args("--host-state-uid", bad), nil, &errout); !exit || code != 2 {
+			t.Errorf("--host-state-uid %q was taken", bad)
+		}
+	}
 }

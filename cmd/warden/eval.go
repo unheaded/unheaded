@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -68,6 +69,11 @@ type snapshot struct {
 	// trusted: first-seen times and hours up began anew.
 	StateRefused bool      `json:"state_refused"`
 	Rows         []outcome `json:"rows"`
+
+	// aborted: the warden was told to stop while it was reading. Nothing was
+	// judged and nothing may be written down: what a cancelled request did
+	// not answer says nothing about the host.
+	aborted bool
 }
 
 // world is what one cycle read of the host, before any row is judged.
@@ -110,6 +116,10 @@ func (w *warden) cycle(ctx context.Context) snapshot {
 	started := w.now()
 	wd := w.read(ctx, started.Unix())
 	snap := snapshot{Host: w.cfg.host, BootID: wd.boot, Started: wd.now, Counts: map[string]int{}, StateRefused: w.stateRefused}
+	if errors.Is(ctx.Err(), context.Canceled) {
+		snap.aborted = true
+		return snap
+	}
 	for _, s := range states {
 		snap.Counts[s] = 0
 	}
@@ -130,10 +140,9 @@ func (w *warden) cycle(ctx context.Context) snapshot {
 				rec = &record{}
 				w.records[it.row.Signal] = rec
 			}
-			v := w.judge(wd, it, rec)
-			v.reason = reduce(v.reason, maxReason)
-			o.State, o.Reason, o.Since = w.settle(it.row, rec, v, wd.now)
+			o.State, o.Reason, o.Since = w.settle(it.row, rec, w.judge(wd, it, rec), wd.now)
 		}
+		o.Reason = reduce(o.Reason, maxReason) // the one way into the status file
 		snap.Counts[o.State]++
 		snap.Rows = append(snap.Rows, o)
 	}
@@ -179,6 +188,7 @@ func (w *warden) judge(wd *world, it item, rec *record) verdict {
 // seen, and closes only after clearAfter good cycles in a row: one good look
 // between two bad ones is not a recovery.
 func (w *warden) settle(r expectations.Row, rec *record, v verdict, now int64) (state, reason string, since int64) {
+	v.reason = reduce(v.reason, maxReason) // before it reaches the journal
 	if v.state == stateUnknown {
 		if rec.Unknown == 0 || rec.Unknown > now {
 			rec.Unknown = now
@@ -209,7 +219,7 @@ func (w *warden) settle(r expectations.Row, rec *record, v verdict, now int64) (
 		w.log.Info().Str("signal", r.Signal).Str("kind", r.Kind).Int64("since", rec.Since).Msg("finding cleared")
 		rec.Since, rec.Good = 0, 0
 	}
-	return v.state, reduce(v.reason, maxReason), rec.Since
+	return v.state, v.reason, rec.Since
 }
 
 // late reports whether a row has been silent for longer than it may. run is
@@ -319,10 +329,10 @@ func (w *warden) read(ctx context.Context, now int64) *world {
 		}
 	}
 	if needHost {
-		wd.hostState = w.textfile(w.cfg.hostState, w.cfg.hostStateMaxAge, now, hostStateSeries)
+		wd.hostState = w.textfile(w.cfg.hostState, w.cfg.hostStateMaxAge, now, hostStateSeries, w.cfg.hostStateUID)
 	}
 	if needUser {
-		wd.userUnits = w.textfile(w.cfg.userUnits, w.cfg.userUnitsMaxAge, now, userUnitSeries)
+		wd.userUnits = w.textfile(w.cfg.userUnits, w.cfg.userUnitsMaxAge, now, userUnitSeries, w.cfg.userUnitsUID)
 	}
 	w.fetchAll(ctx, wd)
 	return wd

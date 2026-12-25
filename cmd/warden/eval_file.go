@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"unheaded/pkg/expectations"
@@ -41,11 +42,21 @@ type textfile struct {
 	err string
 }
 
+// ownedBy reports whether a file belongs to the account that is meant to
+// write it. Every writer of the textfile directory may replace any file in
+// it, and none of them can give a file to another account: the owner is what
+// tells the collector's own file from one put in its place.
+func ownedBy(info fs.FileInfo, uid uint32) bool {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && st.Uid == uid
+}
+
 // textfile reads one file of the textfile directory. A file older than
 // maxAge says what was true then, so every row read from it is unknown; one
-// with a malformed line may have lost the very line a row needs, so it is
-// unknown too.
-func (w *warden) textfile(name string, maxAge time.Duration, now int64, want map[string]bool) textfile {
+// with a malformed line may have lost the very line a row needs, and one that
+// its writer's account does not own was written by somebody else, so those
+// are unknown too.
+func (w *warden) textfile(name string, maxAge time.Duration, now int64, want map[string]bool, uid uint32) textfile {
 	raw, info, err := readCapped(w.cfg.textfileDir, name, w.cfg.maxTextfile)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -54,6 +65,8 @@ func (w *warden) textfile(name string, maxAge time.Duration, now int64, want map
 		return textfile{err: fmt.Sprintf("%s is larger than %d bytes", name, w.cfg.maxTextfile)}
 	case err != nil:
 		return textfile{err: name + " cannot be read"}
+	case !ownedBy(info, uid):
+		return textfile{err: fmt.Sprintf("%s is not owned by uid %d: its own writer did not write it", name, uid)}
 	}
 	age := time.Duration(now-info.ModTime().Unix()) * time.Second
 	if age > maxAge || age < -w.cfg.clockSkew {
@@ -224,14 +237,15 @@ func (w *warden) userTimer(wd *world, r expectations.Row, rec *record) verdict {
 var moduleName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
 // moduleOn reports whether a module's rows are owed. Only a switch that says
-// off takes them away: a file that is not there, cannot be read or says
-// nothing leaves them owed, since silence must not excuse an absence.
+// off takes them away: a file that is not there, cannot be read, says nothing
+// or is not the switch's own account's leaves them owed, since silence must
+// not excuse an absence and a forged switch must not either.
 func (w *warden) moduleOn(module string) bool {
 	if !moduleName.MatchString(module) {
 		return true
 	}
-	raw, _, err := readCapped(w.cfg.textfileDir, "module_"+module+".prom", w.cfg.maxTextfile)
-	if err != nil {
+	raw, info, err := readCapped(w.cfg.textfileDir, "module_"+module+".prom", w.cfg.maxTextfile)
+	if err != nil || !ownedBy(info, w.cfg.modulesUID) {
 		return true
 	}
 	samples, _ := parseProm(raw, map[string]bool{seriesModuleEnabled: true})

@@ -27,6 +27,7 @@ import (
 	"unheaded/pkg/expectations"
 	"unheaded/pkg/httputil"
 	"unheaded/pkg/ports"
+	"unheaded/pkg/uids"
 )
 
 // config is everything a host may set. Each field has a flag, a variable and
@@ -52,6 +53,9 @@ type config struct {
 	maxOut                     int64
 	lxdRoot                    string
 	clockSkew                  time.Duration
+	// The accounts whose files in the textfile directory the warden believes.
+	hostStateUID, userUnitsUID uint32
+	modulesUID                 uint32
 	once, dryRun               bool
 }
 
@@ -94,6 +98,17 @@ func size(dst func(*config) *int64) func(*config, string) error {
 			return fmt.Errorf("%q is not a number of bytes, 1024 to 1073741824", v)
 		}
 		*dst(c) = n
+		return nil
+	}
+}
+
+func account(dst func(*config) *uint32) func(*config, string) error {
+	return func(c *config, v string) error {
+		n, err := strconv.ParseUint(v, 10, 32)
+		if err != nil || n == 1<<32-1 {
+			return fmt.Errorf("%q is not an account's number", v)
+		}
+		*dst(c) = uint32(n)
 		return nil
 	}
 }
@@ -190,10 +205,13 @@ func settings() []setting {
 		{"clear-after", "WARDEN_CLEAR_AFTER", "2", "how many good cycles in a row close a finding", count(func(c *config) *int { return &c.clearAfter }, 100)},
 		{"probes", "WARDEN_PROBES", "8", "how many addresses are asked at once", count(func(c *config) *int { return &c.probes }, 64)},
 		{"host-state", "WARDEN_HOST_STATE", "host_state.prom", "the file in the textfile directory that says which containers run", fileName(func(c *config) *string { return &c.hostState }, false)},
+		{"host-state-uid", "WARDEN_HOST_STATE_UID", "0", "the account whose host-state file is believed: root's timer writes it. Any writer of the directory can replace the file; none can give it to root", account(func(c *config) *uint32 { return &c.hostStateUID })},
 		{"host-state-max-age", "WARDEN_HOST_STATE_MAX_AGE", "5m", "older than this, and every container row is unknown", duration(func(c *config) *time.Duration { return &c.hostStateMaxAge })},
 		{"user-units", "WARDEN_USER_UNITS", "user_units_1000.prom", "the operator's user-units file in the textfile directory; empty: a user unit's row is refused at start", fileName(func(c *config) *string { return &c.userUnits }, true)},
+		{"user-units-uid", "WARDEN_USER_UNITS_UID", "1000", "the operator's account, whose user-units file is believed", account(func(c *config) *uint32 { return &c.userUnitsUID })},
 		{"user-units-max-age", "WARDEN_USER_UNITS_MAX_AGE", "30m", "older than this, and every user unit's row is unknown", duration(func(c *config) *time.Duration { return &c.userUnitsMaxAge })},
 		{"relay-metrics", "WARDEN_RELAY_METRICS", "http://127.0.0.1:9599/metrics", "the syslog relay's own /metrics, for the sources that ship through it; empty: such a row is refused at start", text(func(c *config) *string { return &c.relayMetrics })},
+		{"modules-uid", "WARDEN_MODULES_UID", strconv.Itoa(uids.Modules), "the account whose module_<name>.prom is believed when it says a module is off (pkg/uids.Modules)", account(func(c *config) *uint32 { return &c.modulesUID })},
 		{"max-textfile-bytes", "WARDEN_MAX_TEXTFILE_BYTES", "1048576", "the most that is read of another writer's textfile; a longer one is not read at all", size(func(c *config) *int64 { return &c.maxTextfile })},
 		{"max-metrics-bytes", "WARDEN_MAX_METRICS_BYTES", "4194304", "the most that is read of a /metrics", size(func(c *config) *int64 { return &c.maxMetrics })},
 		{"max-out-bytes", "WARDEN_MAX_OUT_BYTES", "61440", "the most warden.prom may hold: huginn forwards 64 KiB of a file", size(func(c *config) *int64 { return &c.maxOut })},
@@ -353,7 +371,11 @@ func (w *warden) run(ctx context.Context, stdout io.Writer) int {
 	if w.cfg.dryRun {
 		c, cancel := context.WithTimeout(ctx, w.budget())
 		defer cancel()
-		printSnapshot(stdout, w.cycle(c))
+		snap := w.cycle(c)
+		if snap.aborted {
+			return 1
+		}
+		printSnapshot(stdout, snap)
 		return 0
 	}
 	w.restore()
@@ -367,7 +389,11 @@ func (w *warden) run(ctx context.Context, stdout io.Writer) int {
 	once := func() error {
 		c, cancel := context.WithTimeout(ctx, w.budget())
 		defer cancel()
-		return w.finish(w.cycle(c))
+		snap := w.cycle(c)
+		if snap.aborted {
+			return errors.New("stopped in the middle of a cycle: nothing of it is written down")
+		}
+		return w.finish(snap)
 	}
 	if w.cfg.once {
 		if err := once(); err != nil {

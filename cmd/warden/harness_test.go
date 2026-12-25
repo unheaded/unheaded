@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -179,10 +180,13 @@ func (h *host) write(rel, text string, age time.Duration) {
 
 // args are the settings every test host starts from.
 func (h *host) args(more ...string) []string {
+	me := strconv.Itoa(os.Getuid())
 	return append([]string{
 		"--registry", h.path("registry.yaml"), "--log-sources", h.path("sources.yaml"), "--host", "west",
 		"--textfile-dir", h.path("textfile"), "--state-dir", h.path("state"), "--file-roots", h.path("files"),
 		"--lxd-cgroup-root", h.path("cgroup"), "--listen", "127.0.0.1:0", "--ca", "", "--relay-metrics", h.relay,
+		// The files the test writes are the test's own account's.
+		"--host-state-uid", me, "--user-units-uid", me, "--modules-uid", me,
 	}, more...)
 }
 

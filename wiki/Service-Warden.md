@@ -34,6 +34,8 @@ Install and first run: the comment at the top of the unit file. The unit's restr
 
 It does not open the Docker socket, LXD's socket or the journal, has no login to the Well, ClickHouse or VictoriaMetrics, and holds no credential. The unit denies every address but loopback (`IPAddressDeny=any`), may execute only itself and `systemctl` (`NoExecPaths=/`), and makes the three sockets inaccessible by path as well.
 
+Every writer of the textfile directory can replace any file in it, and none can give a file to another account. So a file there is believed only when its own writer owns it: `host_state.prom` root, the user-units file the operator, a module's switch the modules account (`--host-state-uid`, `--user-units-uid`, `--modules-uid`). One that is not is unknown, and a switch that is not leaves its module's rows owed.
+
 Everything it reads is bounded and read strictly: a textfile of at most 1 MiB, a `/metrics` of at most 4 MiB, 1 MiB of `systemctl`'s answer, 64 KiB of response headers. A textfile longer than its bound, older than it may be, or with a line that is no sample, is not half-read: every row that depends on it is *unknown*. What a unit, a file or a service says never reaches a label. In a reason it is cut to `[a-z0-9 _.:-]`, 64 characters of a `/ready`'s body and 160 of a reason in all.
 
 ## States
@@ -48,7 +50,7 @@ Everything it reads is bounded and read strictly: a textfile of at most 1 MiB, a
 | `off` | the row's module is switched off. Only a switch that says off does this: no file, or one that says nothing, leaves the rows owed |
 | `elsewhere` | judged by a rule, the mailer or CI, not by a warden |
 
-A finding keeps the time it was first seen, across cycles, restarts and boots. It closes after `--clear-after` good cycles in a row (2); `present` and `manual` are good, `unknown` is not. The journal gets one line when a finding opens and one when it closes, never one a cycle.
+A cycle that is cut short by a stop judges nothing and writes nothing. A finding keeps the time it was first seen, across cycles, restarts and boots. It closes after `--clear-after` good cycles in a row (2); `present` and `manual` are good, `unknown` is not. The journal gets one line when a finding opens and one when it closes, never one a cycle.
 
 ## How each kind is judged
 
@@ -111,10 +113,13 @@ Each is a flag of `warden run` and a variable; the flag wins. A variable set to 
 | `--clear-after` | `WARDEN_CLEAR_AFTER` | `2` | |
 | `--probes` | `WARDEN_PROBES` | `8` | addresses asked at once |
 | `--host-state` | `WARDEN_HOST_STATE` | `host_state.prom` | a name in the textfile directory |
+| `--host-state-uid` | `WARDEN_HOST_STATE_UID` | `0` | the account whose host-state file is believed |
 | `--host-state-max-age` | `WARDEN_HOST_STATE_MAX_AGE` | `5m` | |
 | `--user-units` | `WARDEN_USER_UNITS` | `user_units_1000.prom` | the operator's file; the number is their uid |
+| `--user-units-uid` | `WARDEN_USER_UNITS_UID` | `1000` | the operator's account |
 | `--user-units-max-age` | `WARDEN_USER_UNITS_MAX_AGE` | `30m` | |
 | `--relay-metrics` | `WARDEN_RELAY_METRICS` | `http://127.0.0.1:9599/metrics` | the syslog relay's own `/metrics` |
+| `--modules-uid` | `WARDEN_MODULES_UID` | `16716` | the account whose `module_<name>.prom` is believed (`pkg/uids.Modules`) |
 | `--max-textfile-bytes` | `WARDEN_MAX_TEXTFILE_BYTES` | `1048576` | |
 | `--max-metrics-bytes` | `WARDEN_MAX_METRICS_BYTES` | `4194304` | |
 | `--max-out-bytes` | `WARDEN_MAX_OUT_BYTES` | `61440` | huginn forwards 64 KiB of a file |
