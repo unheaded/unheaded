@@ -78,6 +78,15 @@ mailer:
     max_per_day: 24
     max_per_hour: 6
     dates: []
+  # Two mailers, one digest a day (ADR-116, S-MONITOR-MONITORS D15;
+  # wiki/Alerting.md "The standby"). Where ALERT_MAILER_PEER names another
+  # mailer, the primary may send the day's digest from digest_at until half
+  # of this has passed and then gives the day up; the standby may send it
+  # only after the whole of it, and only on the word of the primary's host
+  # that the primary did not. Half of it must cover a beat interval and the
+  # clock difference allowed between the hosts. 10m to 6h; absent: 30m. The
+  # mailer alone reads it; no regeneration.
+  standby_delay: 30m
 
 # Alertmanager timing for urgency=page. Alertmanager passes every change in
 # the set of firing pages to the mailer within group_interval; the mailer
@@ -94,6 +103,25 @@ page:
 # Alertmanager or the route is down, and once more when receipts return.
 pipeline:
   silent_after: 20m
+
+# Beats (ADR-116 R3; wiki/Alerting.md "Beats"). Each host's warden posts a
+# beat to the mailers every two minutes; a mailer that takes beats
+# (BEAT_HOSTS in its environment) judges a host by itself:
+#   silent_after  no beat from a host for this long is "<host> silent", once,
+#                 and "back" once. 2m to 24h, and at least two beat intervals;
+#                 absent: 10m (ADR-116's answer 4 of 2026-11-03).
+#   immediate     true: a standby mails at once, once an outage and at most
+#                 once per mailer.immediate_key_window, when the primary's
+#                 host is silent or says its alert path is down, because while
+#                 that lasts no intrusion mail can leave. false or absent:
+#                 the next digest says it. Under the caps either way.
+# 2026-12-25: immediate is true on the plan's recommendation (S-MONITOR-MONITORS
+# Q1), taken unattended and Stevie's to flip. It changes nothing until a
+# standby runs (east, Phase 12): a primary never mails at once for a beat.
+# The mailer alone reads this block; no regeneration.
+beat:
+  silent_after: 10m
+  immediate: true
 
 # A boot of the host in the digest (decision pack 2026-11-18 row 22, ADR-150
 # choice 15). The stack does not start at boot, so nothing can alert then:

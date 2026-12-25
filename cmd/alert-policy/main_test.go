@@ -416,6 +416,55 @@ func TestValidateBoot(t *testing.T) {
 	}
 }
 
+// beat.silent_after and mailer.standby_delay (S-MONITOR-MONITORS Step 123):
+// absent is the mailer's default; a window of nothing, or one outside its
+// bounds, is refused. The mailer alone reads them; the repository's policy
+// carries them, with beat.immediate.
+func TestValidateBeat(t *testing.T) {
+	load := func() *Policy {
+		p, err := loadPolicy(filepath.Join("..", "..", policyPath))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	if p := load(); p.Beat.SilentAfter == "" || p.Mailer.StandbyDelay == "" {
+		t.Fatal("the repository's policy has no beat.silent_after or no mailer.standby_delay")
+	}
+	for key, cases := range map[string]map[string]bool{
+		"beat.silent_after":    {"": true, "10m": true, "2m": true, "1d": true, "0s": false, "0": false, "90s": false, "2d": false, "soon": false},
+		"mailer.standby_delay": {"": true, "30m": true, "10m": true, "6h": true, "0s": false, "5m": false, "7h": false, "soon": false},
+	} {
+		for v, ok := range cases {
+			p := load()
+			if key == "beat.silent_after" {
+				p.Beat.SilentAfter = v
+			} else {
+				p.Mailer.StandbyDelay = v
+			}
+			var hit bool
+			for _, e := range p.validate() {
+				hit = hit || strings.Contains(e.Error(), key)
+			}
+			if hit == ok {
+				t.Errorf("%s %q: refused=%v, want %v", key, v, hit, !ok)
+			}
+		}
+	}
+	// A key under beat: that is none is refused when the file is read.
+	raw, err := os.ReadFile(filepath.Join("..", "..", policyPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := filepath.Join(t.TempDir(), "policy.yaml")
+	if err := os.WriteFile(bad, []byte(strings.Replace(string(raw), "\nbeat:\n", "\nbeat:\n  silent_afterr: 10m\n", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadPolicy(bad); err == nil {
+		t.Error("a key under beat: that nobody reads was taken")
+	}
+}
+
 // planned_stop.probe_max (alert-route under a planned-stop mark, Stevie
 // 2026-11-22): absent means no mark counts; <n>m or <n>h, 1m to 24h. Only
 // compliance-evidence reads it; the repository's policy carries it.
