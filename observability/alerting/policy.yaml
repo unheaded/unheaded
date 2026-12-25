@@ -59,7 +59,9 @@ mailer:
   # and hour"; Kingdom audit KA-10, Stevie 2026-12-07). Labels never carry an
   # address, so "source" is the decoy, the host and the service the canary was
   # shown to. Absent: by alert name only, so a second decoy touched while the
-  # first one's page fires was not mailed.
+  # first one's page fires was not mailed. One that fires again inside the
+  # window is kept: mailed when the window ends if it still fires, and named in
+  # the digest if it has ended by then.
   immediate_key_labels: [host, decoy, service]
   immediate_key_window: 1h
   # Hard cap across everything, per calendar day in timezone. The last
@@ -87,6 +89,12 @@ mailer:
   # clock difference allowed between the hosts. 10m to 6h; absent: 30m. The
   # mailer alone reads it; no regeneration.
   standby_delay: 30m
+  # An alert of the immediate list does not wait behind a cap that other mail
+  # spent: this many of its mails a day may go past max_per_hour and
+  # max_per_day, counted apart, and each says so. Past it the page is owed:
+  # kept, tried every minute, named in the digest. 0 to 10; absent: 4. The
+  # mailer alone reads it; no regeneration.
+  immediate_past_cap: 4
 
 # Alertmanager timing for urgency=page. Alertmanager passes every change in
 # the set of firing pages to the mailer within group_interval; the mailer
@@ -100,7 +108,9 @@ page:
 # The alert path's own receipt (ADR-116 R4, ADR-147 stage 1): Alertmanager
 # hands AlertPipelineHeartbeat to the mailer every 5 minutes. When none has
 # arrived for silent_after, the mailer mails once that Prometheus,
-# Alertmanager or the route is down, and once more when receipts return.
+# Alertmanager or the route is down, and once more when receipts return. With
+# delivery: digest the first is mailed at once only with beat.immediate below
+# (else it leads the digest), and the second is a line in the digest.
 pipeline:
   silent_after: 20m
 
@@ -110,17 +120,28 @@ pipeline:
 #   silent_after  no beat from a host for this long is "<host> silent", once,
 #                 and "back" once. 2m to 24h, and at least two beat intervals;
 #                 absent: 10m (ADR-116's answer 4 of 2026-11-03).
-#   immediate     true: a standby mails at once, once an outage and at most
-#                 once per mailer.immediate_key_window, when the primary's
-#                 host is silent or says its alert path is down, because while
-#                 that lasts no intrusion mail can leave. false or absent:
-#                 the next digest says it. Under the caps either way.
+#   planned_max   a host that was shut down or rebooted in order said goodbye in
+#                 its warden's last beat. It is then "away", which is no mail
+#                 and opens no finding, until this long has passed; not back
+#                 by then it is silent. 1h to 7d; absent: 24h. A host that
+#                 died said nothing and is silent after silent_after.
+#   immediate     true: the loss of the alert path is mailed at once, once an
+#                 outage, because while it lasts no intrusion mail can leave.
+#                 By a standby, at most once per mailer.immediate_key_window,
+#                 when the primary's host is silent or its mailer does not
+#                 answer. By the mailer that takes the alerts when it has had
+#                 no heartbeat from Alertmanager for pipeline.silent_after.
+#                 "Back" is a line in the digest. false or absent: the next
+#                 digest says it. Under the caps either way.
 # 2026-12-25: immediate is true on the plan's recommendation (S-MONITOR-MONITORS
-# Q1), taken unattended and Stevie's to flip. It changes nothing until a
-# standby runs (east, Phase 12): a primary never mails at once for a beat.
+# Q1), taken unattended and Stevie's to flip. For the mailer's own Alertmanager
+# it holds as soon as the mailer runs this version; for a host's beats once a
+# standby runs (east, Phase 12). An intrusion page the primary's relay refuses
+# is said at once by the standby whatever this key says.
 # The mailer alone reads this block; no regeneration.
 beat:
   silent_after: 10m
+  planned_max: 24h
   immediate: true
 
 # A boot of the host in the digest (decision pack 2026-11-18 row 22, ADR-150

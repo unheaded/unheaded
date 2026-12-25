@@ -428,18 +428,33 @@ func TestValidateBeat(t *testing.T) {
 		}
 		return p
 	}
-	if p := load(); p.Beat.SilentAfter == "" || p.Mailer.StandbyDelay == "" {
-		t.Fatal("the repository's policy has no beat.silent_after or no mailer.standby_delay")
+	if p := load(); p.Beat.SilentAfter == "" || p.Beat.PlannedMax == "" || p.Mailer.StandbyDelay == "" || p.Mailer.ImmediatePastCap == nil {
+		t.Fatal("the repository's policy has no beat.silent_after, beat.planned_max, mailer.standby_delay or mailer.immediate_past_cap")
+	}
+	for n, ok := range map[int]bool{0: true, 4: true, 10: true, -1: false, 11: false} {
+		p := load()
+		p.Mailer.ImmediatePastCap = &n
+		var hit bool
+		for _, e := range p.validate() {
+			hit = hit || strings.Contains(e.Error(), "mailer.immediate_past_cap")
+		}
+		if hit == ok {
+			t.Errorf("mailer.immediate_past_cap %d: refused=%v, want %v", n, hit, !ok)
+		}
 	}
 	for key, cases := range map[string]map[string]bool{
 		"beat.silent_after":    {"": true, "10m": true, "2m": true, "1d": true, "0s": false, "0": false, "90s": false, "2d": false, "soon": false},
+		"beat.planned_max":     {"": true, "24h": true, "1h": true, "7d": true, "0s": false, "59m": false, "8d": false, "soon": false},
 		"mailer.standby_delay": {"": true, "30m": true, "10m": true, "6h": true, "0s": false, "5m": false, "7h": false, "soon": false},
 	} {
 		for v, ok := range cases {
 			p := load()
-			if key == "beat.silent_after" {
+			switch key {
+			case "beat.silent_after":
 				p.Beat.SilentAfter = v
-			} else {
+			case "beat.planned_max":
+				p.Beat.PlannedMax = v
+			default:
 				p.Mailer.StandbyDelay = v
 			}
 			var hit bool

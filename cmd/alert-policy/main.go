@@ -94,6 +94,10 @@ type Policy struct {
 		// waits; the primary gives the day up after half of it. The mailer
 		// alone reads it.
 		StandbyDelay string `yaml:"standby_delay,omitempty"`
+		// ImmediatePastCap (review 2026-12-25, M1): how many mails of the
+		// immediate list may go past a spent cap in one day, counted apart
+		// from all other mail. Absent: 4. The mailer alone reads it.
+		ImmediatePastCap *int `yaml:"immediate_past_cap,omitempty"`
 	} `yaml:"mailer"`
 	Page struct {
 		GroupWait      string `yaml:"group_wait"`
@@ -115,11 +119,15 @@ type Policy struct {
 	} `yaml:"boot,omitempty"`
 	// Beat is how a mailer judges a host by its warden's beats (ADR-116 R3,
 	// cmd/alert-mailer/beat.go): SilentAfter is how long with no beat makes a
-	// host silent, Immediate whether a standby mails at once when the
-	// primary's host is silent or its alert path is down. The mailer alone
-	// reads it; the generated files do not change with it.
+	// host silent, PlannedMax how long a host that said goodbye at a shutdown
+	// is away and not silent, Immediate whether the loss of the alert path is
+	// mailed at once: by a standby when the primary's host is silent or its
+	// mailer does not answer, by the mailer that takes the alerts when its
+	// Alertmanager is silent. The mailer alone reads it; the generated files
+	// do not change with it.
 	Beat struct {
 		SilentAfter string `yaml:"silent_after,omitempty"`
+		PlannedMax  string `yaml:"planned_max,omitempty"`
 		Immediate   bool   `yaml:"immediate,omitempty"`
 	} `yaml:"beat,omitempty"`
 	// PlannedStop.ProbeMax: the alert-route compliance probe passes a link
@@ -344,10 +352,18 @@ func (p *Policy) validate() []error {
 			bad("beat.silent_after %q: want a duration from 2m to 24h (two beats of two minutes can be missed)", v)
 		}
 	}
+	if v := p.Beat.PlannedMax; v != "" {
+		if d, err := parsePromDuration(v); err != nil || d < time.Hour || d > 7*24*time.Hour {
+			bad("beat.planned_max %q: want a duration from 1h to 7d (past it a host that was shut down in order and did not come back is mailed as silent)", v)
+		}
+	}
 	if v := p.Mailer.StandbyDelay; v != "" {
 		if d, err := parsePromDuration(v); err != nil || d < 10*time.Minute || d > 6*time.Hour {
 			bad("mailer.standby_delay %q: want a duration from 10m to 6h (half of it is the primary's time, and must cover a beat and the hosts' clock difference)", v)
 		}
+	}
+	if v := p.Mailer.ImmediatePastCap; v != nil && (*v < 0 || *v > 10) {
+		bad("mailer.immediate_past_cap %d: want 0 to 10 (it is a way past the cap for an intrusion mail, and stays small)", *v)
 	}
 	if v := p.PlannedStop.ProbeMax; v != "" {
 		if d, err := time.ParseDuration(v); !probeMaxRE.MatchString(v) || err != nil || d < time.Minute || d > 24*time.Hour {
