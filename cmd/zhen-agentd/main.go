@@ -354,6 +354,9 @@ func main() {
 
 	schedCtx, stopSched := context.WithCancel(context.Background())
 	defer stopSched()
+	if err := watchReady(schedCtx, srv.ready); err != nil {
+		fatal("readiness gauge: %v", err)
+	}
 	schedDone := make(chan struct{})
 	if *schedOn {
 		schedLog := slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("service", "zhen-agentd", "component", "scheduler")

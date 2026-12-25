@@ -16,6 +16,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"sync"
 	"sync/atomic"
@@ -275,4 +276,14 @@ func (h *StatsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httputil.WriteJSON(w, http.StatusOK, resp)
+}
+
+// ── Readiness gauge ───────────────────────────────────────────────────────
+
+// watchReady starts the collector's readiness gauge: what mux's own /ready
+// answers, on the default registry that /metrics serves (ADR-116). The
+// collector is outside the shared middleware, which starts it for the
+// services inside it.
+func watchReady(ctx context.Context, mux *http.ServeMux) error {
+	return httputil.WatchReady(ctx, "trace-collector", nil, httputil.MuxReady(mux))
 }

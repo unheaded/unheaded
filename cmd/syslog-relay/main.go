@@ -37,6 +37,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"unheaded/pkg/cmdline"
+	"unheaded/pkg/httputil"
 	"unheaded/pkg/journald"
 	"unheaded/pkg/logsources"
 	"unheaded/pkg/metrics"
@@ -377,6 +378,8 @@ type relay struct {
 	cfg         config
 	log         zerolog.Logger
 	journal     *journald.Writer
+	journalDown atomic.Bool  // the journal refused the last line (see ready)
+	lastRefused atomic.Int64 // when, unix nanoseconds
 	metrics     *relayMetrics
 	list        atomic.Pointer[allowlist]
 	slots       chan struct{}
@@ -663,8 +666,15 @@ func (r *relay) handle(from netip.Addr, raw []byte) bool {
 	}
 	if err := r.journal.Send(fields); err != nil {
 		r.metrics.dropped.WithLabelValues(dropJournal).Inc()
+		// An entry the writer refused never reached the socket and says
+		// nothing about the journal.
+		if !errors.Is(err, journald.ErrFieldName) && !errors.Is(err, journald.ErrNoFields) && !errors.Is(err, journald.ErrTooLarge) {
+			r.lastRefused.Store(time.Now().UnixNano())
+			r.journalDown.Store(true)
+		}
 		return true
 	}
+	r.journalDown.Store(false)
 	r.metrics.lastSeen.WithLabelValues(source.id).SetToCurrentTime()
 	return true
 }
@@ -719,7 +729,33 @@ func malformedKind(err error) string {
 }
 
 // metricsHandler serves the relay's registry plus go_* and process_*.
-func (r *relay) metricsHandler() http.Handler {
+func (r *relay) metricsHandler() http.Handler { return r.metricsMux() }
+
+// journalQuiet is how long no line may have been refused before the relay
+// believes a journal socket that takes a connection again.
+const journalQuiet = time.Minute
+
+// ready reports whether the relay can write a line, as far as it knows. It
+// binds its own sockets before it serves and refuses to start without the
+// journal's, so until a write fails it is ready. After the journal refused a
+// line it is not, and every message is dropped (reason "journal"), until one
+// of two things: the journal takes a line, or no line has been refused for
+// journalQuiet and the journal's socket takes a connection. The second is
+// for a relay nobody is sending to: one refused line, then silence, must not
+// read as down for ever when the journal is back. A journal that is there
+// and takes nothing keeps refusing, so it never gets that far.
+func (r *relay) ready(now time.Time) bool {
+	if !r.journalDown.Load() {
+		return true
+	}
+	if now.Sub(time.Unix(0, r.lastRefused.Load())) < journalQuiet {
+		return false
+	}
+	return r.journal.Reachable() == nil
+}
+
+// metricsMux holds /metrics, /health and /ready.
+func (r *relay) metricsMux() *http.ServeMux {
 	ok := func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"status":"healthy"}`+"\n")
@@ -727,8 +763,23 @@ func (r *relay) metricsHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /metrics", metrics.HandlerFor(r.metrics.reg, metrics.DefaultRegistry))
 	mux.HandleFunc("GET /health", ok)
-	mux.HandleFunc("GET /ready", ok)
+	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if !r.ready(time.Now()) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(w, `{"status":"not_ready","reason":"the journal did not take the last line"}`+"\n")
+			return
+		}
+		_, _ = io.WriteString(w, `{"status":"ready"}`+"\n")
+	})
 	return mux
+}
+
+// watchReady starts the relay's readiness gauge on its own registry: what
+// GET /ready answers, asked in process (ADR-116). The relay is outside the
+// shared middleware, which starts it for the services inside it.
+func (r *relay) watchReady(ctx context.Context) error {
+	return httputil.WatchReady(ctx, serviceName, r.metrics.reg, httputil.MuxReady(r.metricsMux()))
 }
 
 // serveMetrics keeps a metrics listener up. A failure here is logged and
@@ -784,6 +835,9 @@ func run(ctx context.Context, cfg config, log zerolog.Logger) error {
 	}
 	if fds != nil {
 		r.log.Info().Int("sockets", len(fds)).Msg("listening on sockets systemd passed")
+	}
+	if err := r.watchReady(ctx); err != nil {
+		return err
 	}
 	hup := make(chan os.Signal, 1)
 	signal.Notify(hup, syscall.SIGHUP)

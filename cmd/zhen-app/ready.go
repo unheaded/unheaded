@@ -32,11 +32,29 @@ const probeLimit = time.Second
 // address (listen.ClientAddrHeader); such a request goes to the app, which
 // has no such route.
 func withProbes(cfg config, db *well.Store, daemon *agentd.Client, app http.Handler) (http.Handler, error) {
+	probes, err := probeHandlers(cfg, db, daemon)
+	if err != nil {
+		return nil, err
+	}
+	routes := routeLabels(probes, app)
+	return httputil.NewServiceMetrics(serviceName).Instrument(routes, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, passedOn := r.Header[listen.ClientAddrHeader]
+		probe := probes[r.URL.Path]
+		if passedOn || probe == nil || r.Method != http.MethodGet && r.Method != http.MethodHead {
+			app.ServeHTTP(w, r)
+			return
+		}
+		web.Closed(probe).ServeHTTP(w, r)
+	})), nil
+}
+
+// probeHandlers is /ready and /metrics.
+func probeHandlers(cfg config, db *well.Store, daemon *agentd.Client) (map[string]http.Handler, error) {
 	tr, err := transport(cfg.VorURL, cfg.InferenceURL, cfg.AgentdURL)
 	if err != nil {
 		return nil, fmt.Errorf("the services /ready asks: %w", err)
 	}
-	probes := map[string]http.Handler{
+	return map[string]http.Handler{
 		"/ready": &readiness{
 			probes:   outbound.Probes{Client: &http.Client{Transport: tr, CheckRedirect: outbound.NoRedirect}, Timeout: min(cfg.ProbeTimeout, probeLimit)},
 			well:     db.Connected,
@@ -45,11 +63,18 @@ func withProbes(cfg config, db *well.Store, daemon *agentd.Client, app http.Hand
 			urls:     []string{cfg.AgentdURL + "/health", cfg.VorURL + "/api/health", cfg.InferenceURL + "/health"},
 		},
 		"/metrics": metrics.HandlerFor(appMetrics(db, daemon), metrics.DefaultRegistry),
-	}
-	// Only the source of the path label: one pattern a route.
+	}, nil
+}
+
+// routeLabels is the mux the request counter reads its path label from: one
+// pattern a route. No request of a client is served through it. The readiness
+// gauge is: pkg/httputil asks this mux's own GET /ready, in process, so that
+// one pattern has to be the probe. Under the app, which has no such page,
+// the gauge said "not ready" for as long as the app ran.
+func routeLabels(probes map[string]http.Handler, app http.Handler) *http.ServeMux {
 	routes := http.NewServeMux()
-	for path := range probes {
-		routes.Handle(path, app)
+	for path, probe := range probes {
+		routes.Handle(path, web.Closed(probe))
 	}
 	known := map[string]bool{}
 	for _, r := range gate.Table() {
@@ -62,15 +87,7 @@ func withProbes(cfg config, db *well.Store, daemon *agentd.Client, app http.Hand
 			routes.Handle(pattern, app)
 		}
 	}
-	return httputil.NewServiceMetrics(serviceName).Instrument(routes, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, passedOn := r.Header[listen.ClientAddrHeader]
-		probe := probes[r.URL.Path]
-		if passedOn || probe == nil || r.Method != http.MethodGet && r.Method != http.MethodHead {
-			app.ServeHTTP(w, r)
-			return
-		}
-		web.Closed(probe).ServeHTTP(w, r)
-	})), nil
+	return routes
 }
 
 // readiness is /ready.

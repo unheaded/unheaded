@@ -113,6 +113,11 @@ func (p *PgStore) TaskCount() (int, error) {
 	return p.inner.TaskCount(context.Background())
 }
 
+// NewestChange is when any card last changed, as the Well says.
+func (p *PgStore) NewestChange(ctx context.Context) (time.Time, bool, error) {
+	return p.inner.NewestChange(ctx)
+}
+
 func (p *PgStore) Close() error {
 	// Close the underlying Postgres connection.
 	return p.db.Close()

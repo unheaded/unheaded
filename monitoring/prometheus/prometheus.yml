@@ -208,6 +208,18 @@ scrape_configs:
       # host, and a target label would rename it to exported_host.
       - targets: ['alert-mailer:19130']
 
+  # Alertmanager's own counters (ADR-116 R7): whether it could hand an alert
+  # to the mailer. On the compose network like alert-mailer; its port on the
+  # host is loopback only, so VictoriaMetrics cannot scrape it, and
+  # remote_write below forwards what is kept here.
+  - job_name: alertmanager
+    # BEGIN rule-series (scripts/gen-prom-keep-list.py; do not edit)
+    metric_relabel_configs: *rule_series
+    # END rule-series
+    static_configs:
+      - targets: ['alertmanager:9093']
+        labels: {host: west}
+
 # A module's scrape jobs, present only while its switch is on (/run/unheaded/modules, ADR-149).
 # One flat directory for all modules, each file <module>.<file>, filled by
 # scripts/modules/module-fragments.sh: Prometheus takes a wildcard only in
@@ -218,7 +230,8 @@ scrape_config_files:
 
 # Only what VictoriaMetrics cannot get for itself goes over: rule results
 # (recorded series all have a colon in the name; ALERTS and ALERTS_FOR_STATE
-# are the alert states) and the two jobs only this container can reach.
+# are the alert states) and the three jobs only this container can reach
+# (of alertmanager's, what its keep list above lets through).
 # The SLO dashboard, pkg/sloguard and the compliance evidence read slo:*
 # there. Everything else is scraped there directly; forwarding it too stored
 # each series twice under two instance names.
@@ -229,7 +242,7 @@ remote_write:
     write_relabel_configs:
       - source_labels: [__name__, job]
         separator: ';'
-        regex: '([^;]*:[^;]*|ALERTS|ALERTS_FOR_STATE);.*|[^;]*;(alert-mailer|prometheus)'
+        regex: '([^;]*:[^;]*|ALERTS|ALERTS_FOR_STATE);.*|[^;]*;(alert-mailer|alertmanager|prometheus)'
         action: keep
 
 rule_files:

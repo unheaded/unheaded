@@ -178,6 +178,10 @@ func serve(ctx context.Context, c Config, log io.Writer) error {
 	if err := s.listen(ctx); err != nil {
 		return err
 	}
+	if err := s.watchReady(ctx); err != nil {
+		s.close()
+		return err
+	}
 	if c.MetricsListen != "" {
 		l, err := (&net.ListenConfig{Control: freebind}).Listen(ctx, "tcp", c.MetricsListen)
 		if err != nil {

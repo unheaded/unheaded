@@ -26,6 +26,16 @@ Toolchain pins follow `go.mod` and latest releases everywhere (Docker and CI in 
 
 - `GET /health`, `GET /ready`, `GET /metrics`, `/api/v1/*`; register with discovery on start; shut down cleanly on context cancel.
 - Prometheus metrics with the `unheaded_` prefix (`unheaded_http_requests_total`, `unheaded_http_request_duration_seconds`, …); structured JSON logs with zerolog, `trace_id` on every line.
+- Readiness is also a gauge (ADR-116). `httputil.NewServiceMetrics(name).Instrument(mux, h)` asks the mux's own `GET /ready` in process and exports `unheaded_service_ready{service}` (1 on a 200, 0 on anything else, on no answer within the timeout and on a panic) and `unheaded_service_ready_checked_timestamp_seconds{service}`. A scrape reads the last verdict and never waits. Both series are absent while nothing is known: no `/ready` route on the mux, no check yet, a verdict older than two rounds. The check starts with the first request the service answers, and its request is in no counter and no access log. So `/ready` must only read, answer inside the timeout, and need no token, and the mux handed to `Instrument` must hold the real `/ready` handler: a mux kept only for path labels, with `/ready` under some other handler, makes the gauge say what that handler answers (cmd/zhen-app had one). A program that does not call `Instrument` starts the same check with `httputil.WatchReady(ctx, name, registry, probe)`; `httputil.MuxReady(mux)` is the probe for one that has a `/ready` route. [[Expectations]], "ready", lists what each program's gauge says.
+
+| Setting | Default | |
+|---|---|---|
+| `READY_CHECK_INTERVAL` | `15s` | how often a program asks its own `/ready`, from `1s` to `2m`; the first check comes one interval after the first request served |
+| `READY_CHECK_TIMEOUT` | `5s` | how long one answer may take before the program counts as not ready, from `1s` to `1m` |
+
+Either one set to something that is no duration, or outside its bounds, stops the program before it listens: one line on stderr with the service, the variable and its value (`wotan: READY_CHECK_INTERVAL="6h": want a duration from 1s to 2m, such as 15s; refusing to start`) and status 1. It is never replaced by the default. The bounds keep a healthy verdict under three minutes old, inside the five that `ready_max_silence` allows. A program that opens a store or a bus before it builds its handler calls `httputil.RequireReadySettings(name)` first (kanban-app does).
+
+The check of a service behind `Instrument` ends when the server that answered is shut down (`http.Server.Shutdown`): its goroutine returns and both series go. A server that is closed without `Shutdown`, and a handler called with no server (a test's recorder), end it with the process. The checked-at time is the verdict's, not the scrape's, so a reader outside the program can see a gauge that is no longer checked: the registry row `west/series/readiness-checked` owes it to be under five minutes old.
 - Talk to other services through Wotan (gRPC first, HTTP fallback, `pkg/transport`); subscribe to `alerts.critical` ([[Fae Chamber Contracts|Fae-Chamber-Contracts]]).
 - Ports come from `pkg/ports` ([[Port Registry|Port-Registry]]).
 

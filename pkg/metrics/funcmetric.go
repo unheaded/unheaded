@@ -65,3 +65,36 @@ func (f *FuncMetric) Write(w io.Writer) error {
 	}
 	return nil
 }
+
+// OptionalGauge is a gauge read at scrape time that may have nothing to say.
+type OptionalGauge struct {
+	desc *Desc
+	read func() (float64, bool)
+}
+
+// NewOptionalGauge returns a gauge whose value is read at scrape time and
+// left out of the page while read reports false. For a value that is asked
+// of something else (a database, a check on a ticker): while the answer is
+// not known the series is absent, never 0 and never the last value.
+func NewOptionalGauge(name, help string, constLabels Labels, read func() (float64, bool)) *OptionalGauge {
+	return &OptionalGauge{desc: NewDesc(name, help, TypeGauge, constLabels, nil), read: read}
+}
+
+// Describe returns the metric's descriptor.
+func (o *OptionalGauge) Describe() *Desc { return o.desc }
+
+// Write emits the sample line, or nothing.
+func (o *OptionalGauge) Write(w io.Writer) error {
+	if o.read == nil {
+		return nil
+	}
+	v, ok := o.read()
+	if !ok {
+		return nil
+	}
+	if _, err := fmt.Fprintf(w, "%s%s %s\n",
+		o.desc.Name, formatLabels(o.desc.ConstLabels), formatFloat(v)); err != nil {
+		return fmt.Errorf("write %s: %w", o.desc.Name, err)
+	}
+	return nil
+}

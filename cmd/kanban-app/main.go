@@ -105,6 +105,9 @@ type Server struct {
 	// text with fmt.Fprintf calls.
 	registry *metrics.Registry
 
+	// freshness is when the board last changed, as the Well says (freshness.go).
+	freshness *boardFreshness
+
 	// logPublisher, when set, contributes log-forwarding counters.
 	logPublisher *logagg.Publisher
 
@@ -151,6 +154,12 @@ func (s *Server) initMetrics() {
 			}
 			return 0
 		}))
+
+	s.freshness = newBoardFreshness(func() TaskStore { return s.store })
+	s.registry.MustRegister(metrics.NewOptionalGauge(
+		"unheaded_kanban_board_last_change_timestamp_seconds",
+		"Unix time of the newest change to any card, as the Well says; absent while the Well does not answer or the board is empty",
+		nil, s.freshness.value))
 }
 
 // SetLogPublisher attaches a logagg publisher and registers its counters in
@@ -1446,6 +1455,13 @@ func main() {
 		Details: "Configured by environment: PORT, TIMEGURU_ADDR, WOTAN_ADDR, WOTAN_GRPC_ADDR.",
 	})
 	wotanClient.InitServiceIdentity("kanban-app") // ADR-103 §6: every Wotan call carries kanban-app's service token
+	// Settings that would stop the start are read before anything is opened:
+	// the handler is built late here, after the Well and Wotan (Start).
+	httputil.RequireReadySettings("kanban")
+	if _, err := freshnessInterval(); err != nil {
+		fmt.Fprintf(os.Stderr, "kanban-app: %v; refusing to start\n", err)
+		os.Exit(1)
+	}
 	// Setup logging - use Kingdom's native logger
 	log = logger.NewWithConfig(logger.Config{
 		Level:         logger.InfoLevel,
@@ -1606,6 +1622,11 @@ func main() {
 	// Every construction branch above converges here, so attach once.
 	if err := server.SetLogPublisher(logPublisher); err != nil {
 		log.Warn().Err(err).Msg("log forwarding counters not served on /metrics")
+	}
+
+	// When the board last changed, asked of the Well (freshness.go).
+	if err := server.watchBoardFreshness(); err != nil {
+		log.Fatal().Err(err).Msg("refusing to start")
 	}
 
 	// Start server in goroutine

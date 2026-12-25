@@ -161,6 +161,14 @@ func (g *wellGate) TaskCount() (int, error) {
 	return 0, errWellUnavailable
 }
 
+// NewestChange asks the Well when the board last changed.
+func (g *wellGate) NewestChange(ctx context.Context) (time.Time, bool, error) {
+	if st := g.store(); st != nil {
+		return newestChange(ctx, st)
+	}
+	return time.Time{}, false, errWellUnavailable
+}
+
 func (g *wellGate) Close() error {
 	if st := g.store(); st != nil {
 		return st.Close()

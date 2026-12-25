@@ -862,6 +862,9 @@ func runUnifiedMode(ctx context.Context, healthSrv *transport.HealthServer, tran
 	mux.Handle("/metrics", prom.Handler())
 	mux.Handle("/api/v1/traces", &TracesHandler{State: state})
 	mux.Handle("/api/v1/stats", &StatsHandler{State: state})
+	if err := watchReady(ctx, mux); err != nil {
+		return err
+	}
 
 	httpServer := &http.Server{
 		Handler:        apiHandler(mux, authCfg),
@@ -1014,6 +1017,9 @@ func runAnamnesisMode(ctx context.Context, healthSrv *transport.HealthServer, tr
 		reader:     reader,
 	})
 	healthSrv.RegisterHTTP(mux)
+	if err := watchReady(ctx, mux); err != nil {
+		log.Fatal().Err(err).Msg("readiness gauge: refusing to start")
+	}
 
 	httpServer := &http.Server{
 		Handler:        apiHandler(mux, authCfg),

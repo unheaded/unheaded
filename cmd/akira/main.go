@@ -389,7 +389,8 @@ func main() {
 
 	// HTTP API for status queries. A bad auth configuration refuses to
 	// start rather than serve open (S-IRON-GATE Phase 6 recipe).
-	api, err := apiHandler(akira, *nodeID, auth.LoadServiceAuthConfig("akira"))
+	mux := apiMux(akira, *nodeID)
+	api, err := behindAuth(mux, auth.LoadServiceAuthConfig("akira"))
 	if err != nil {
 		log.Fatal().Err(err).Msg("auth configuration unusable (ADR-103)")
 	}
@@ -417,6 +418,9 @@ func main() {
 	// Daemon mode — run until signal
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	if err := watchReady(ctx, mux); err != nil {
+		log.Fatal().Err(err).Msg("readiness gauge: refusing to start")
+	}
 
 	akira.Run(ctx)
 	log.Info().Msg("Akira stopped")
@@ -440,6 +444,22 @@ type akiraAPI interface {
 // runbooks and game days curl it. Akira has no write route; any write is
 // refused before a handler sees it.
 func apiHandler(a akiraAPI, node string, cfg auth.ServiceAuthConfig) (http.Handler, error) {
+	return behindAuth(apiMux(a, node), cfg)
+}
+
+func behindAuth(mux *http.ServeMux, cfg auth.ServiceAuthConfig) (http.Handler, error) {
+	return auth.NewServiceHandler(mux, cfg, auth.ServiceRoutes{OpenReads: []string{"/api/v1/status"}})
+}
+
+// watchReady starts Akira's readiness gauge: what mux's own /ready answers,
+// on the default registry that /metrics serves. Akira is outside the shared
+// middleware, which starts it for the services inside it (ADR-116).
+func watchReady(ctx context.Context, mux *http.ServeMux) error {
+	return httputil.WatchReady(ctx, "akira", nil, httputil.MuxReady(mux))
+}
+
+// apiMux holds the API's routes.
+func apiMux(a akiraAPI, node string) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", httputil.ProbeMethods(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -455,7 +475,7 @@ func apiHandler(a akiraAPI, node string, cfg auth.ServiceAuthConfig) (http.Handl
 		states := a.GetStates()
 		httputil.WriteJSON(w, http.StatusOK, states)
 	})
-	return auth.NewServiceHandler(mux, cfg, auth.ServiceRoutes{OpenReads: []string{"/api/v1/status"}})
+	return mux
 }
 
 func readyHandler(a interface{ Sweeps() uint64 }) http.Handler {

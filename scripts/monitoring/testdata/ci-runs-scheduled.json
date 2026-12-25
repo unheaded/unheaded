@@ -1,0 +1,29 @@
+{
+  "_comment": "An answer of GET /repos/{owner}/{repo}/actions/runs?event=schedule in the shape GitHub's REST API gives, cut to the fields ci-status-textfile.sh reads. Written by hand for test-ci-status-textfile.sh: the test never asks the network.",
+  "total_count": 17,
+  "workflow_runs": [
+    {"name": "Security Scan (Daily + PR)", "path": ".github/workflows/security.yml", "event": "schedule", "status": "completed", "conclusion": "success", "created_at": "2026-12-24T02:11:07Z", "updated_at": "2026-12-24T02:17:45Z"},
+    {"name": "Security Scan (Daily + PR)", "path": ".github/workflows/security.yml", "event": "schedule", "status": "completed", "conclusion": "failure", "created_at": "2026-12-23T02:11:30Z", "updated_at": "2026-12-23T02:19:01Z"},
+    {"name": "Security Scan (Daily + PR)", "path": ".github/workflows/security.yml", "event": "schedule", "status": "completed", "conclusion": "success", "created_at": "2099-01-01T00:00:00Z", "updated_at": "2099-01-01T00:00:00Z"},
+    {"name": "Just ahead", "path": ".github/workflows/skewed.yml", "event": "schedule", "status": "completed", "conclusion": "success", "created_at": "2026-12-25T00:03:00Z", "updated_at": "2026-12-25T00:04:00Z"},
+    {"name": "Too far ahead", "path": ".github/workflows/ahead.yml", "event": "schedule", "status": "completed", "conclusion": "success", "created_at": "2026-12-25T00:05:00Z", "updated_at": "2026-12-25T00:05:01Z"},
+
+    {"name": "Lich (Rust fuzz)", "path": ".github/workflows/lich.yml", "event": "schedule", "status": "completed", "conclusion": "failure", "created_at": "2026-12-24T04:02:00Z", "updated_at": "2026-12-24T04:40:00Z"},
+
+    {"name": "CodeQL", "path": ".github/workflows/codeql.yml", "event": "schedule", "status": "in_progress", "conclusion": null, "created_at": "2026-12-21T05:00:00Z", "updated_at": "2026-12-21T05:00:09Z"},
+    {"name": "CodeQL", "path": ".github/workflows/codeql.yml", "event": "schedule", "status": "completed", "conclusion": "cancelled", "created_at": "2026-12-20T05:00:00Z", "updated_at": "2026-12-20T05:03:00Z"},
+    {"name": "CodeQL", "path": ".github/workflows/codeql.yml", "event": "schedule", "status": "completed", "conclusion": "success", "created_at": "2026-12-14T05:00:02Z", "updated_at": "2026-12-14T05:31:10Z"},
+    {"name": "CodeQL", "path": ".github/workflows/codeql.yml", "event": "schedule", "status": "completed", "conclusion": "success", "created_at": "2026-12-07T05:00:02Z", "updated_at": "2026-12-07T05:29:44Z"},
+
+    {"name": "OpenSSF Scorecard", "path": ".github/workflows/scorecard.yml", "event": "push", "status": "completed", "conclusion": "success", "created_at": "2026-12-24T09:00:00Z", "updated_at": "2026-12-24T09:04:00Z"},
+    {"name": "OpenSSF Scorecard", "path": ".github/workflows/scorecard.yml", "event": "schedule", "status": "completed", "conclusion": "success", "created_at": "2026-12-20T03:00:00Z", "updated_at": "2026-12-20T03:02:30Z"},
+
+    {"name": "SBOM + Vulnerability Scan", "path": ".github/workflows/sbom-audit.yml", "event": "schedule", "status": "completed", "conclusion": "skipped", "created_at": "2026-12-21T06:00:00Z", "updated_at": "2026-12-21T06:00:03Z"},
+
+    {"name": "Graph Update: go_modules in /. #1798817883", "path": "dynamic/dependabot/dependabot-updates", "event": "schedule", "status": "completed", "conclusion": "success", "created_at": "2026-12-24T10:00:00Z", "updated_at": "2026-12-24T10:01:00Z"},
+    {"name": "Odd", "path": ".github/workflows/odd\"name.yml", "event": "schedule", "status": "completed", "conclusion": "success", "created_at": "2026-12-24T10:00:00Z", "updated_at": "2026-12-24T10:01:00Z"},
+    {"name": "Deep", "path": ".github/workflows/sub/deep.yml", "event": "schedule", "status": "completed", "conclusion": "success", "created_at": "2026-12-24T10:00:00Z", "updated_at": "2026-12-24T10:01:00Z"},
+    {"name": "Long", "path": ".github/workflows/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.yml", "event": "schedule", "status": "completed", "conclusion": "success", "created_at": "2026-12-24T10:00:00Z", "updated_at": "2026-12-24T10:01:00Z"},
+    {"name": "No time", "path": ".github/workflows/notime.yml", "event": "schedule", "status": "completed", "conclusion": "success", "created_at": "2026-12-24T10:00:00Z", "updated_at": "yesterday"}
+  ]
+}
