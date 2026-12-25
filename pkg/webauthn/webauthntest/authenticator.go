@@ -17,6 +17,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"math"
 )
 
 // COSE algorithm identifiers.
@@ -133,7 +134,11 @@ func (a *Authenticator) AuthData(attested bool) []byte {
 	out = binary.BigEndian.AppendUint32(out, a.Count)
 	if attested {
 		out = append(out, make([]byte, 16)...) // AAGUID, zero: no attestation
-		out = binary.BigEndian.AppendUint16(out, uint16(len(a.CredID)))
+		n := len(a.CredID)
+		if n > math.MaxUint16 {
+			panic("webauthntest: a credential ID longer than its 16-bit length field")
+		}
+		out = binary.BigEndian.AppendUint16(out, uint16(n))
 		out = append(out, a.CredID...)
 		out = append(out, a.COSEKey()...)
 	}
