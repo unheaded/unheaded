@@ -7,4 +7,10 @@ ignore = [
     # matched by version all the same. No fixed version. Accepted by Stevie,
     # 2026-11-24; review 2027-02-24, or when a maintained crate is chosen.
     "RUSTSEC-2026-0586",
+    # pqcrypto-mldsa 0.1.2, sign_ctx: a context over 255 bytes returns memory
+    # that was never written. zhend signs without a context and never calls it;
+    # tests/accepted_advisories.rs fails if that changes. The crate is
+    # archived, no fixed version. Accepted by Stevie, 2026-12-24; review
+    # 2027-02-24 with the one above.
+    "RUSTSEC-2026-0657",
 ]
