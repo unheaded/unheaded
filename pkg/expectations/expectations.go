@@ -414,9 +414,9 @@ func (f *File) fill(r *Row) {
 		r.MaxSilence = f.Defaults.ReadyMaxSilence
 	case KindTimer, KindFile, KindSeries, KindArtifact:
 		c := r.Cadence.Duration()
-		switch {
-		case c == 0: // Validate names it
-		case c == 24*time.Hour:
+		switch c {
+		case 0: // Validate names it
+		case 24 * time.Hour:
 			r.MaxSilence = f.Defaults.DailyMaxSilence
 		default:
 			r.MaxSilence = windowOf(c * time.Duration(f.Defaults.TimerFactor))
@@ -999,7 +999,7 @@ var (
 func checkOver(expr, match string) error {
 	bare := promString.ReplaceAllString(expr, "")
 	if strings.Contains(bare, "#") {
-		return errors.New("it holds a comment: say that in note:")
+		return errors.New("it holds a comment: say that in the note field")
 	}
 	var open []rune
 	for _, c := range bare {
@@ -1154,7 +1154,7 @@ func (f *File) includeLogSources(sources []logsources.Source) []error {
 			errs = append(errs, fmt.Errorf("%s: its id, match, owner or note is not one line", where))
 		}
 		if _, ok := f.Hosts[host]; !ok {
-			errs = append(errs, fmt.Errorf("%s: host %q is not under hosts:", where, host))
+			errs = append(errs, fmt.Errorf("%s: host %q is not one of the hosts", where, host))
 		} else if r.Owed() && len(f.possible(r)) == 0 {
 			errs = append(errs, fmt.Errorf("%s: shipped, and nothing could ever evaluate it: %s", where, f.whyNot(r)))
 		}
