@@ -36,7 +36,8 @@ The table above is `delivery: immediate`. Since 2026-11-17 the policy says `deli
 |---|---|
 | A page fires | Not mailed. `/v1/outbox` shows it at once with outcome `digest`; it is listed first in the next digest, under "Urgent", and the subject counts it: `[digest] 3 open (1 urgent)`. |
 | A page resolves | One line under "Resolved since the last digest". |
-| The alert path goes silent (`pipeline.silent_after`) | Not mailed. The next digest opens with it and goes out for it even with nothing else open; its return is one resolved line. |
+| The alert path goes silent (`pipeline.silent_after`) | With `beat.immediate: true` (the repository's policy since 2026-12-25, the plan's Q1, Stevie's to flip): mailed at once, once an outage, because until it is back no intrusion mail can leave; the next digest opens with it as well while it lasts. Without the key: not mailed, the next digest opens with it and goes out for it even with nothing else open. Its return is one resolved line either way. |
+| An alert of `mailer.immediate` fires | Mailed at once, [and owed until it has gone](#a-mail-at-once-that-cannot-go). |
 | A ticket | As before. |
 | The host boots (`unheaded-boot-event.service`) | Not mailed, under either delivery. The next digest carries one plain line for the boot, after the silent alert path's line if there is one, and goes out for it even with nothing else open: `west booted 2026-11-21 01:44Z; stack down; previous shutdown: not clean`. One boot is reported once. See [A boot of the host](#a-boot-of-the-host). |
 | A day with nothing open, resolved or held back, and no boot to report | No mail. |
@@ -51,6 +52,16 @@ To tune it, edit the `mailer:` block and restart the mailer (no regeneration: th
 | Another hour for the digest | `digest_at` |
 
 `curl -s localhost:19130/v1/status` shows the delivery in force.
+
+### A mail at once that cannot go
+
+A page of the `mailer.immediate` list that was tried and did not go is **owed**: its alerts are kept, the mailer tries again every minute, and the digest leads with it while it waits (subject `, 1 owed`). It is owed because the relay refused it, because the caps held it, or because the last page for the same key is under `mailer.immediate_key_window` old. An alert that ends before its page could go is named in the next digest with the reason. The same holds for the mail that says the alert pipeline is silent and for a host's [beats](#beats).
+
+- **The caps.** An intrusion page does not wait behind a cap that other mail spent: `mailer.immediate_past_cap` (4, at most 10) of them a day go past it, counted apart, each saying so. After that it is owed until the cap is fresh. The mails that say the alert pipeline is silent have their own four.
+- **The relay.** While mail that was refused is owed, the mailer says so to its own warden (`no-relay`, since when, how many wait), and a standby on the other host mails that at once ([The standby](#the-standby)). "ok" there means that the last mail was accepted, or that nothing has been owed since.
+- **Never twice.** A mail is counted and written before it is sent, and taken back when the relay refuses, so a mailer that dies in between cannot send past the caps. A relay that was given the whole mail and does not answer has not refused it: outcome `unconfirmed`, counted, tried once more for a page and not at all for a digest (what it told is told again the next day). A digest whose try left no outcome (`unknown`, the process died inside it) is tried twice at most and never given to the standby.
+
+`unheaded_alert_mailer_owed_pages` and `unheaded_alert_mailer_relay_refused_since_timestamp_seconds` show both.
 
 ## SLOs
 
@@ -257,7 +268,7 @@ Off until configured. To turn it on (the E-D host window):
 
 Runbook: `runbooks/observe/heartbeat-missing.yaml`.
 
-**The pipeline's own receipt (ADR-147, ADR-116 R4).** A rule cannot report that its own evaluator is down, so the mailer does: Alertmanager hands it `AlertPipelineHeartbeat` every 5 minutes (`POST /v1/alerts/pipeline`, the first route in `alertmanager.yml`, from `pipeline: silent_after: 20m` in the policy). With no receipt for 20 minutes it mails "alert pipeline silent" once (Prometheus, Alertmanager or the route is down), and "alert pipeline back" once when receipts return. Both count against the caps, and both go out even when a cap is spent (nothing else would retry them; review 2026-11-15), at most four such mails a day. `unheaded_alert_mailer_pipeline_last_seen_timestamp_seconds` is the last receipt. Runbook: `runbooks/observe/alert-pipeline-silent.yaml`.
+**The pipeline's own receipt (ADR-147, ADR-116 R4).** A rule cannot report that its own evaluator is down, so the mailer does: Alertmanager hands it `AlertPipelineHeartbeat` every 5 minutes (`POST /v1/alerts/pipeline`, the first route in `alertmanager.yml`, from `pipeline: silent_after: 20m` in the policy). With no receipt for 20 minutes it mails "alert pipeline silent" once (Prometheus, Alertmanager or the route is down), and "alert pipeline back" once when receipts return. Both count against the caps, and both go out even when a cap is spent (nothing else would retry them; review 2026-11-15), at most four such mails a day. Under `delivery: digest` the first is mailed at once only with `beat.immediate: true`, and the second is a line in the digest ([One mail a day](#one-mail-a-day-delivery-digest)). `unheaded_alert_mailer_pipeline_last_seen_timestamp_seconds` is the last receipt. Runbook: `runbooks/observe/alert-pipeline-silent.yaml`.
 
 ## A boot of the host
 
@@ -335,9 +346,10 @@ mode send, relay configured, 2 listeners
 
 | Name | Holds when |
 |---|---|
-| `tick` | one tick has ended with the state written |
+| `tick` | one tick has ended with the state written, and the last one ended under five minutes ago (`unheaded_alert_mailer_last_tick_timestamp_seconds`): a main loop that stopped is said |
 | `state` | the last write of `state.json` held, and a file can be made in the state directory |
 | `beats` | the last write of `beats.json` held (with `BEAT_HOSTS`) |
+| `certificate` | the beats' listener's certificate is inside its dates (with `BEAT_HOSTS`): past them no warden speaks to it |
 | `policy` | the policy on disk still loads: a restart would not fail on it |
 | `listeners` | every listen address is bound |
 | `relay` | `mode: send`: the relay's port took a connection and greeted with 220, or took a mail since. One connection every `ALERT_MAILER_RELAY_PROBE_INTERVAL`; it reads the greeting, says `QUIT`, logs in nowhere |
@@ -365,18 +377,21 @@ A flag wins over its variable. The relay's and Wotan's settings are above; the p
 | `ALERT_MAILER_HOST` | unset | this mailer's own host; needed with `BEAT_HOSTS` |
 | `ALERT_MAILER_ROLE` | `primary` | `primary` or `standby` ([The standby](#the-standby)); with `ALERT_MAILER_PEER` it must be set |
 | `ALERT_MAILER_PEER` | unset | the host of the other mailer; set on the primary only once the standby runs |
-| `BEAT_HOSTS` | unset: no beat is taken | the hosts whose wardens beat this mailer: `west,east`, or `west=warden-west,east=warden-east` to name the senders |
+| `BEAT_HOSTS` | unset: no beat is taken | the hosts whose wardens beat this mailer: `west,east`, or `west=warden-west,east=warden-east` to name the senders. With `ALERT_MAILER_PEER` set it must name this mailer's own host too, and `AUTH_TRUST_DIR` hold its warden's key, or the start is refused: a mailer that refuses its own warden reads, on the other host, as one that sent nothing |
 | `AUTH_ALLOW_CALLERS` | unset | must list every sender of `BEAT_HOSTS` |
 | `AUTH_TRUST_DIR` | `/etc/unheaded/trust.d` | the senders' public keys |
-| `BEAT_TLS_CERT` | unset | the beats' listener's certificate, of the deployment CA; needed with `BEAT_HOSTS` |
+| `BEAT_TLS_CERT` | unset | the beats' listener's certificate, of the deployment CA; needed with `BEAT_HOSTS`; one outside its dates is refused at the start |
 | `BEAT_TLS_KEY_FILE` | unset | its key, not readable by group or others |
 | `BEAT_INTERVAL` | `2m` | the wardens' own beat interval, as this mailer is told: it bounds the two windows below; 10s to 1h |
-| `BEAT_CLOCK_SKEW` | `5m` | how far ahead of this mailer's clock a time in a beat may be; 0 to 1h |
+| `BEAT_CLOCK_SKEW` | `5m` | how far ahead of this mailer's clock a time in a beat may be; 0 to 1h. The token is stricter: see [clocks](#beats) |
 | `BEAT_MIN_INTERVAL` | `10s` | a beat sooner than this after the last one taken for its host is refused; under `BEAT_INTERVAL` |
 | `BEAT_MAX_CONNS` | `16` | connections the beats' listener holds at once; 1 to 256 |
+| `BEAT_MAX_CONNS_PER_SOURCE` | `4` | of those, how many one address may hold; one more is closed unread (`unheaded_beat_connections_turned_away_total`); 1 to `BEAT_MAX_CONNS` |
 | `beat.silent_after` (policy) | `10m` | no beat from a host for this long is "silent"; 2m to 24h, at least two beat intervals |
-| `beat.immediate` (policy) | `false` | a standby mails at once, once an outage, when the primary's host is silent or its alert path is down. The repository's policy says `true` (the plan's Q1, taken on its recommendation 2026-12-25; Stevie's to flip) |
-| `mailer.standby_delay` (policy) | `30m` | the standby's digest waits this long after `digest_at`, the primary gives the day up after half of it; 10m to 6h, and half of it at least `BEAT_INTERVAL` + `BEAT_CLOCK_SKEW` |
+| `beat.planned_max` (policy) | `24h` | how long a host whose warden said goodbye at a shutdown is `away` and not `silent`; 1h to 7d |
+| `beat.immediate` (policy) | `false` | the loss of the alert path is mailed at once, once an outage: by a standby when the primary's host is silent or its mailer does not answer, by the mailer that takes the alerts when it has had no heartbeat from Alertmanager for `pipeline.silent_after`. The repository's policy says `true` (the plan's Q1, taken on its recommendation 2026-12-25; Stevie's to flip) |
+| `mailer.immediate_past_cap` (policy) | `4` | mails of the `immediate` list that may go past a spent cap in one day, counted apart; 0 to 10 |
+| `mailer.standby_delay` (policy) | `30m` | the standby's digest waits this long after `digest_at`, the primary gives the day up after half of it; 10m to 6h, and half of it at least `BEAT_INTERVAL` + `BEAT_CLOCK_SKEW`. With `ALERT_MAILER_PEER` set, `digest_at` + this + `beat.silent_after` must end before midnight |
 
 ## Beats
 
@@ -391,9 +406,9 @@ The route is on a listener of its own, which serves nothing else: TLS 1.3 with t
 - **the audience is the mailer on its host**, `alert-mailer-<host>`: a token a warden minted for the other host's mailer opens nothing here, so a mailer cannot replay what it was sent;
 - **the subject is the one identity `BEAT_HOSTS` gives the host**, `warden-<host>` unless named: one host's warden cannot speak for another, and one identity for two hosts is refused at the start.
 
-A beat is hostile input. It is refused, with a status and one fixed word on `unheaded_beat_refused_total{reason}`, when there is no token that verifies (`auth`, 401), the token is for another audience or its caller is not allowed (`caller`, 403), the host is not expected or the body names another than the path (`host`, 403), the caller may not speak for the host (`sender`, 403), it comes sooner than `BEAT_MIN_INTERVAL` after the last (`rate`, 429), it is over 16 KiB (`size`, 413), it is not in the exact form `expectations.Beat` encodes (`malformed`, 400), it names another host's signal (`foreign`, 400), it carries a time ahead of the mailer's clock by more than `BEAT_CLOCK_SKEW` (`future`, 400), or its boot id and sequence do not move forward (`replay`, 409: an earlier boot, or a sequence not past the last). Nothing a sender wrote reaches a log line, a label or a mail: a host is named from the mailer's own settings, a state in its own words, a time by its own clock. What is remembered (`beats.json`: last beat, boot, sequence, the 32 boots before) survives a restart; a record that cannot be read is put aside as `beats.json.refused` and said (`unheaded_beat_state_file_refused`).
+A beat is hostile input. It is refused, with a status and one fixed word on `unheaded_beat_refused_total{reason}`, when there is no token that verifies (`auth`, 401), the token is for another audience or its caller is not allowed (`caller`, 403), the host is not expected or the body names another than the path (`host`, 403), the caller may not speak for the host (`sender`, 403), it comes sooner than `BEAT_MIN_INTERVAL` after the last (`rate`, 429), it is over 16 KiB (`size`, 413), it is not in the exact form `expectations.Beat` encodes (`malformed`, 400), it names another host's signal (`foreign`, 400), it carries a time ahead of the mailer's clock by more than `BEAT_CLOCK_SKEW` (`future`, 400), or its boot id and sequence do not move forward (`replay`, 409: an earlier boot, or a sequence not past the last). A goodbye (below) alone may come sooner than `BEAT_MIN_INTERVAL`. Nothing a sender wrote reaches a label or a mail, nor a log line of the mailer's own: a host is named from its settings, a state in its own words, a time by its clock. Two lines are not its own: the shared auth chain writes a refused request's path (decoded, at most 512 bytes, JSON-escaped), and `net/http` one for a failed handshake, of which one a minute reaches the journal and all are counted (`unheaded_beat_server_errors_total`). What is remembered (`beats.json`: last beat, boot, sequence, the 32 boots before) survives a restart; a record that cannot be read is put aside as `beats.json.refused` and said (`unheaded_beat_state_file_refused`).
 
-The mailer answers its own host's warden with its role, its road to a mail (`ok`, `no-receipt`, `unknown`) and the last day whose digest it dealt with; the warden carries that in its next beat, which is how the other mailer learns of it. The other host's warden gets no body.
+The mailer answers its own host's warden with its role, its road to a mail (`ok`: the last mail was accepted, or nothing has been owed since; `no-receipt`: Alertmanager is silent; `no-relay`: the relay refuses mail that is owed, with since when and how many mails that go at once wait; `unknown`) and the last day whose digest it dealt with; the warden carries that in its next beat, which is how the other mailer learns of it. The other host's warden gets no body.
 
 **The states** (`unheaded_beat_state{host,state}`, 1 on the one that holds; `unheaded_beat_last_seen_timestamp_seconds{host}`; `hosts` and `role` in `GET /v1/status`):
 
@@ -402,9 +417,19 @@ The mailer answers its own host's warden with its role, its road to a mail (`ok`
 | `unknown` | no beat since this start, inside the window | nothing: not known is neither in order nor missing |
 | `ok` | beating | closes an open outage: "in order again", once, in the next digest's resolved list |
 | `silent` | no beat for `beat.silent_after`, counted from the later of the last beat and this start | records "`<host>` silent since `<time>`" once; it leads every digest while it lasts |
-| `path-down` | beating, and its own mailer has no pipeline receipt or does not answer its warden. Judged for the other host only: a mailer's own pipeline check speaks for its own | records "`<host>` up, alert path down" once; it leads every digest while it lasts |
+| `away` | its last beat was a goodbye: the host was shut down or rebooted in order. Until `beat.planned_max` has passed; then `silent` | nothing: a planned night opens no finding and is no mail. A digest that goes anyway has a line for it |
+| `path-down` | beating, and its own mailer has no pipeline receipt, or its relay refuses, or it does not answer its warden. Judged for the other host only: a mailer's own pipeline check speaks for its own | records "`<host>` up, alert path down" once; it leads every digest while it lasts |
 
-One outage is from the first `silent` or `path-down` until `ok`; a change between the two is written down and is the same outage. Under `delivery: digest` nothing of this is a mail of its own, with one exception: with `beat.immediate: true` the **standby** mails at once when the **primary's** host is silent or its alert path is down, once per outage and at most once per `mailer.immediate_key_window`, under the caps, because while that lasts no intrusion mail can leave. The primary never mails at once for a beat: its own alert path is whole when the standby's host is silent.
+One outage is from the first `silent` or `path-down` until `ok` or `away`; a change between the two is written down and is the same outage. Under `delivery: digest` nothing of this is a mail of its own, with two exceptions, both the **standby's** about the **primary's** host, under the caps:
+
+- with `beat.immediate: true`, when that host is silent or its mailer does not answer its own warden: once per outage and at most once per `mailer.immediate_key_window`. Inside the window, or under a spent cap, the mail waits and goes as soon as it may if the outage still stands. The mail says that no digest comes from that host while it lasts, and none from here;
+- whatever that key says, when the primary's relay refuses and mail that goes at once waits there (an intrusion page): at once, and again when more wait than were told of. A digest the relay refused is no mail at once: it goes by the day's rule.
+
+A primary whose Alertmanager is silent mails that itself, and the standby does not repeat it. The primary never mails at once for a beat: its own alert path is whole when the standby's host is silent.
+
+**A shutdown and a death.** At an orderly shutdown the warden sends one last beat with `leaving: true`, and only then: when systemd itself is stopping, not when the warden alone is stopped or restarted. A host that died, hung or was cut off sends none and is `silent` after `beat.silent_after`. So west powered off for the night is no mail, and west dead at 03:00 is one at 03:10. What this hides: a host that was shut down in order and then fails to come back is said only after `beat.planned_max`.
+
+**Clocks.** `BEAT_CLOCK_SKEW` bounds the times in a beat, not the token: a service token is refused when its sender's clock is more than 5 s ahead of the mailer's, or more than 5 minutes behind (`auth`); from half a minute behind some of its beats are. Two hosts further apart than that read as silent to each other while both are alive; the line that says so then adds how many requests the listener has refused since and when the last one was.
 
 A clock that was set back does not shut a host out or hide it: a last beat ahead of the clock counts as heard now.
 
@@ -416,11 +441,12 @@ Two mailers, one digest a day (Stevie, 2026-11-17; ADR-116 D15). The primary tak
 2. **A primary that could not send inside its time gives the day up**: outbox outcome `yielded`, its alerts stay open and lead tomorrow's digest, and it does not try again that day, so a relay that comes back at noon cannot make a second digest. A day with nothing to say is dealt with whenever it is found and is never given up. With no `ALERT_MAILER_PEER` there is nobody to give the day to and the mailer keeps trying all day, as before.
 3. **The standby sends only on the primary's own word**, carried by its host's warden: a beat of that host, taken at or after D + S, that holds the primary mailer's answer (or says the mailer gave none) and whose digest day is not today. Its digest says `from the standby on <host>` and why; what the primary holds open is not in it.
 4. **A beat that says the primary dealt with today** ends the standby's day with nothing sent, whenever it comes.
-5. **When the standby cannot tell** (the primary's host is silent, or no beat with the primary's word comes for a whole `beat.silent_after`) **it sends no digest.** Silence does not say whether the primary is dead or only cut off, and a cut-off primary has sent its own. The standby writes `standby-held` in its outbox once a day and sends the moment a beat gives it rule 3's word. That the primary's host is silent is said apart: a line for the next digest, or with `beat.immediate` one mail at once per outage.
+5. **When the standby cannot tell** (the primary's host is silent, or no beat with the primary's word comes for a whole `beat.silent_after`) **it sends no digest.** Silence does not say whether the primary is dead or only cut off, and a cut-off primary has sent its own. The standby writes `standby-held` in its outbox once a day and sends the moment a beat gives it rule 3's word. That the primary's host is silent is said apart: a line for the next digest, or with `beat.immediate` one mail at once per outage. A host that is `away` is held the same way, with no mail.
 6. **A role is a setting, never the other host's word.** With `ALERT_MAILER_PEER` set there is no default: the start is refused until `ALERT_MAILER_ROLE` says which of the two this mailer is. Nothing a beat says makes a primary stop: inside its own time it sends whatever the other host claims of its mailer's role or day, so the key of the other host's warden cannot silence it. Each mailer tells its own warden its role and the beat carries it over, so two mailers set to the same role are seen on the first beat: `unheaded_alert_mailer_role_conflict` is 1 on both, the log says so, and every digest says so in its first line until one setting is changed. Two primaries each go on as primaries (two digests on a day both have something to say, each naming the fault). Of two standbys, neither of which takes an alert, the one whose host name sorts first sends the digest as a primary would, every day, so that one mail still says the settings are wrong. `unheaded_alert_mailer_role{role}` is the role acted in.
 
 What this costs, and what it cannot do:
 
+- **A primary that starts after its own time gives the day up.** With D 09:00 and S 30m, a west that is switched on at 10:00 finds its time over: the standby writes the day's digest and west's open alerts wait for the next day that west is up at 09:00. Before a standby runs, `mailer.digest_at` wants to be an hour at which the primary is on.
 - A split in which the primary cannot send either, or a primary host that is dead, is a day with no digest: the missing mail is the signal (ADR-116 R8), and with `beat.immediate` the standby's one mail at once says why. Today east reaches the relay through west (ADR-150), so a dead west cannot be mailed about from east at all.
 - A primary that sends its digest and stops within one beat interval, before its warden has asked it again, is seen by the standby as a mailer that did not send. The delivery receipt of Phase 6, which the warden reads from a file, closes that.
 - The standby believes the primary's host: a warden there that says "dealt with today" when its mailer did not keeps the standby quiet. That is the primary's own host speaking of its own mailer; the reverse, the standby's host silencing the primary, cannot happen (rule 6).
