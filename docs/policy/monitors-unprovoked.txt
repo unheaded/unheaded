@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# Evaluators of the registry of expected signals (pkg/expectations/evaluators.go)
+# that nothing can provoke yet, because a later phase of S-MONITOR-MONITORS
+# builds them. scripts/check-monitors-can-fail.sh reads this file. It may only
+# shrink: a name here whose test exists fails the gate, and so does a name the
+# table no longer holds. The phase that builds an evaluator takes its line out
+# in the same commit. Nothing is added here without a ruling.
+#
+# name                                  built by
+TestProvoke_Scrape                      # Phase 4, the warden
+TestProvoke_Unit                        # Phase 4
+TestProvoke_Container                   # Phase 4
+TestProvoke_Timer                       # Phase 4
+TestProvoke_File                        # Phase 4
+TestProvoke_Ready                       # Phase 4
+TestProvoke_Page                        # Phase 4
+TestProvoke_LogSource                   # Phase 4
+TestProvoke_Job                         # Phase 4
+unheaded_beat_state                     # Phase 5, the mailer's judgement of a beat
+DeliveryReceiptMissing                  # Phase 6, the receipt of an accepted mail
+scripts/check-artifact-freshness.sh     # Phase 7, generated documents
