@@ -97,9 +97,18 @@ elif grep -qF -- "${NEW_PW##*\'}" "$SHIM/argv.log"; then
 	fail "set-role-passwords.sh put the password in docker's argv"
 else pass "the rotated password is in no argv ($(wc -l <"$SHIM/argv.log") docker calls)"; fi
 if in_log "$NEW_PW"; then fail "a rotated password appears in the server log"; else pass "no rotated password in the server log"; fi
-leaked="$("${DOCKER[@]}" exec "$N" psql -X -At -v ON_ERROR_STOP=1 -U unheaded -d postgres \
-	-c "SELECT count(*) FROM pg_stat_statements WHERE query ILIKE '%PASSWORD%'")"
+# A password being set, as text or as the $1 it is normalized to; not every
+# statement with the word in it (076's comments say "no password").
+password_statements() {
+	"${DOCKER[@]}" exec "$N" psql -X -At -v ON_ERROR_STOP=1 -U unheaded -d postgres \
+		-c "SELECT count(*) FROM pg_stat_statements WHERE query ~* 'PASSWORD[[:space:]]+(E?''|[\$][0-9])'"
+}
+leaked="$(password_statements)"
 [[ "$leaked" == 0 ]] && pass "no password statement in pg_stat_statements" || fail "pg_stat_statements holds $leaked password statement(s)"
+# The search finds one that is there: a role of its own, tracked on purpose.
+"${DOCKER[@]}" exec "$N" psql -X -q -v ON_ERROR_STOP=1 -U unheaded -d postgres \
+	-c "CREATE ROLE leak_probe" -c "ALTER ROLE leak_probe PASSWORD 'probe'" -c "DROP ROLE leak_probe" >/dev/null
+[[ "$(password_statements)" == 1 ]] && pass "a tracked password statement is found" || fail "the search for password statements finds $(password_statements) of 1"
 export WELL_CONTAINER="$N" WELL_BACKUP_DIR="$TMP/backups" WELL_METRICS_DIR="$TMP/metrics"
 mkdir -p "$WELL_METRICS_DIR"
 
@@ -154,7 +163,7 @@ ZDIR="$TMP/zhen-backups"
 if WELL_BACKUP_DIR="$ZDIR" WELL_BACKUP_DATABASES=unheaded_zhen WELL_BACKUP_EXCLUDE='' WELL_BACKUP_SET=zhen \
 	"$R/scripts/db-backup.sh" >"$TMP/zhen.out" 2>&1; then pass "zhen set exits 0"; else fail "zhen set"; tail -4 "$TMP/zhen.out" | sed 's/^/    /'; fi
 ZSET="$(find "$ZDIR" -mindepth 2 -maxdepth 2 -type d -name 'well-*Z' 2>/dev/null | sort | tail -1 || true)" # no dir: report the checks below, not exit
-got="$(cd "$ZSET" 2>/dev/null && ls -A | sort | tr '\n' ' ')"
+got="$(cd "$ZSET" 2>/dev/null && ls -A | LC_ALL=C sort | tr '\n' ' ')"
 [[ "$got" == "SHA256SUMS cluster.env globals.sql rowcounts.tsv unheaded_zhen.dump " ]] &&
 	pass "zhen set holds unheaded_zhen.dump and the four set files, nothing else" || fail "zhen set files: $got"
 grep -q $'^unheaded_zhen\tpublic.zhen_memories\t1$' "$ZSET/rowcounts.tsv" 2>/dev/null && pass "zhen set counted zhen_memories" ||
