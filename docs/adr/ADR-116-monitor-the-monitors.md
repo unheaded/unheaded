@@ -4,7 +4,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 -->
 # ADR-116: Monitor the monitors: an expected signal that goes missing is an alert
 
-**Status:** Proposed (pitch, parked under ADR-112). Emphasis: **high**. Brainstorm before acceptance; nothing is built.
+**Status:** Proposed; **the plan freeze is lifted for this ADR alone** (Stevie, 2026-12-24) and S-MONITOR-MONITORS is in work. Emphasis: **high**.
 **Date:** 2026-10-31
 **Grounded on:** `churn/2026-10-30` at `a21593f5`, plus live checks on west and east 2026-10-31
 **Related:**
@@ -181,3 +181,7 @@ None yet. Parked under ADR-112, marked high emphasis.
 ## Note 2026-11-22 (S-SEE-AND-SURVIVE)
 
 R4's receipt is built for the alert path: the mailer's pipeline mail (S-SEE-AND-SURVIVE Phase 2), proven live by Drill 4 on 2026-11-22 (silent mail 18 min 51 s after Alertmanager stopped, back 74 s after its start). The warden, mutual heartbeats and the out-of-band paths are not built.
+
+## Note 2026-12-24: the freeze is lifted for this ADR
+
+Stevie chose it as the next unattended sprint. The plan is `docs/battle-plans/S-MONITOR-MONITORS-battle-plan.md`; its asks Q1 to Q16 are taken on their recommendations until he says otherwise. ADR-112's freeze holds for every other parked ADR.

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"unheaded/pkg/database"
 )
 
 // zhen-agentd talks to the Well as app_zhen through two pools, opened once
@@ -134,7 +136,7 @@ func (p *wellPools) open(ctx context.Context, env, dbname, what string, max int)
 		return nil, fmt.Errorf("%s needs %s (%s)", what, env, dbname)
 	}
 	warnIfInsecureDSN(dsn)
-	db, err := sql.Open("postgres", dsn)
+	db, err := database.OpenDSN(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %s: %w", what, env, err)
 	}

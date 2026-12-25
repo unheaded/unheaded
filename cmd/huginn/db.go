@@ -28,6 +28,8 @@ import (
 	"time"
 
 	"github.com/lib/pq"
+
+	"unheaded/pkg/database"
 )
 
 // DBConfig is one monitored database entry in huginn.yaml.
@@ -81,7 +83,7 @@ type dbCollector struct {
 func newDBCollector(cfgs []DBConfig) *dbCollector {
 	c := &dbCollector{cfgs: cfgs}
 	for _, cfg := range cfgs {
-		db, err := sql.Open("postgres", cfg.DSN)
+		db, err := database.OpenDSN(cfg.DSN)
 		if err != nil {
 			fmt.Printf("huginn: db open %q: %v\n", cfg.Name, err)
 			c.dbs = append(c.dbs, nil)

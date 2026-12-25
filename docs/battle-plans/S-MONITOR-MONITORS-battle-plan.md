@@ -5,7 +5,7 @@ Copyright (c) 2026 Stevie Bellis.
 # S-MONITOR-MONITORS BATTLE PLAN: 15 Phases, 259 Steps
 
 **Date**: 2026-12-24
-**Status**: Not to be executed. ADR-112's plan freeze holds and ADR-116 stays parked. Stevie asked on 2026-12-24 for this plan to be written so the work is ready the day the freeze lifts for it. Phase 0 re-reads the state before anything is built.
+**Status**: in work since 2026-12-25. Stevie lifted the freeze for ADR-116 alone on 2026-12-24 (~23:45Z) and chose this plan as the next unattended sprint; Q1 to Q16 are taken on their recommendations until he says otherwise. Phase 0 is done: `~/.local/state/unheaded/mon-mon/preflight.md`. East (Phase 12) and Phase 13 wait for him.
 **Sprint**: S-MONITOR-MONITORS. ADR-116 (his pitch of 2026-10-31, high emphasis): every expected signal has a stated expectation, and its absence is an alert that reaches him by a road that does not depend on what went missing.
 **Prerequisite**: his word that the freeze lifts for this plan; develop clean; Q1 to Q4 answered or taken on their recommendations; not inside S-LOG-WEEK-2's nine days (Q16).
 **Target**:

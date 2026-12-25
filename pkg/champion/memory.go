@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"time"
 	"unicode/utf8"
+
+	"unheaded/pkg/zhencapture"
 )
 
 // MaxMemoryFieldBytes caps the question and the answer of one remembered
@@ -67,6 +69,12 @@ func (c *Champion) RememberMemory(ctx context.Context, m MemoryRecord) (*MemoryW
 	case !utf8.ValidString(m.Question) || !utf8.ValidString(m.Answer) || !utf8.ValidString(m.Model):
 		return nil, errors.New("memory_write: text is not valid UTF-8")
 	}
+	// Redacted before it is cut: half a secret would not be known for one. A
+	// memory has no end date and is shown to whoever asks something like it.
+	m.Question, _ = zhencapture.Redact(m.Question)
+	m.Answer, _ = zhencapture.Redact(m.Answer)
+	m.Source, _ = zhencapture.Redact(m.Source)
+	m.Model, _ = zhencapture.Redact(m.Model)
 	if len(m.Source) > 100 { // zhen_memories.source is VARCHAR(100)
 		m.Source = m.Source[:100]
 	}

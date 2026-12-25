@@ -45,12 +45,12 @@ func runWell(args []string, stdout io.Writer) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	cfg, err := database.Connect(ctx, well.ConfigFromEnv())
+	cfg, err := database.Connect(ctx, jobLimit(well.ConfigFromEnv()))
 	if err != nil {
 		return fmt.Errorf("unheaded_config (needs WELL_CONFIG_USER=config_admin and WELL_CONFIG_PASSWORD): %w", err)
 	}
 	defer cfg.Close()
-	ops, err := database.Connect(ctx, well.OpsConfigFromEnv())
+	ops, err := database.Connect(ctx, jobLimit(well.OpsConfigFromEnv()))
 	if err != nil {
 		return fmt.Errorf("unheaded_ops (needs WELL_OPS_USER=ops_writer and WELL_OPS_PASSWORD): %w", err)
 	}
@@ -135,7 +135,7 @@ func runWellFindings(args []string, stdout io.Writer) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	ops, err := database.Connect(ctx, well.OpsConfigFromEnv())
+	ops, err := database.Connect(ctx, jobLimit(well.OpsConfigFromEnv()))
 	if err != nil {
 		return fmt.Errorf("unheaded_ops (needs WELL_OPS_USER=ops_writer and WELL_OPS_PASSWORD): %w", err)
 	}
@@ -170,4 +170,11 @@ func renderAdopt(r *well.AdoptReport, dry, stopped bool) string {
 		fmt.Fprintf(&b, "  absent: %s\n", k)
 	}
 	return b.String()
+}
+
+// jobLimit is a Config for this command, whose syncs may take two minutes: a
+// server that goes silent is given up after three.
+func jobLimit(c database.Config) database.Config {
+	c.IOTimeout = 3 * time.Minute
+	return c
 }

@@ -21,7 +21,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -49,6 +48,7 @@ import (
 	"unheaded/pkg/claudebridge"
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/codeindex"
+	"unheaded/pkg/database"
 	"unheaded/pkg/energy"
 	"unheaded/pkg/httputil"
 	"unheaded/pkg/localllm"
@@ -488,7 +488,7 @@ func buildKanbanStore(kind string) (champion.KanbanStore, error) {
 			return nil, fmt.Errorf("kanban-store=pg requires WELL_KANBAN_DSN or WELL_DSN env var")
 		}
 		warnIfInsecureDSN(dsn)
-		db, err := sql.Open("postgres", dsn)
+		db, err := database.OpenDSN(dsn)
 		if err != nil {
 			return nil, fmt.Errorf("open postgres for kanban: %w", err)
 		}

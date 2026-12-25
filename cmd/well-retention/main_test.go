@@ -334,6 +334,23 @@ func TestRedactRow(t *testing.T) {
 	}
 }
 
+// A key says what a value's shape does not; a key that only sounds like one
+// (a count of tokens, a key's id) keeps its value.
+func TestRedactRow_ByTheKey(t *testing.T) {
+	out, n := redactRow(map[string]any{
+		"meta":         map[string]any{"password": "hunter2222", "pins": []any{"x"}, "session": map[string]any{"cookie": []any{"abc", float64(7)}}},
+		"tokens_input": float64(120), "key_id": "k-7", "title": "the token question", "secret": "", "authorization": nil,
+	})
+	meta := out["meta"].(map[string]any)
+	cookie := meta["session"].(map[string]any)["cookie"].([]any)
+	if meta["password"] != keyedTag || cookie[0] != keyedTag || cookie[1] != keyedTag || n != 3 {
+		t.Errorf("%d replaced: %v", n, out)
+	}
+	if out["tokens_input"] != float64(120) || out["key_id"] != "k-7" || out["title"] != "the token question" || out["secret"] != "" || out["authorization"] != nil || meta["pins"].([]any)[0] != "x" {
+		t.Errorf("a value that is no secret changed: %v", out)
+	}
+}
+
 func TestPassword(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "pw")

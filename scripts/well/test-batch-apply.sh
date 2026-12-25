@@ -72,6 +72,8 @@ sq() { "${DOCKER[@]}" exec -i "$N" psql -X -q -At -v ON_ERROR_STOP=1 -U unheaded
 DBS=(postgres unheaded_app unheaded_ops unheaded_config)
 ledger_max() { local db out=""; for db in "${DBS[@]}"; do out+="$db:$(sq "$db" "SELECT max(filename) FROM well_schema_migrations") "; done; echo "$out"; }
 AT029="$(ledger_max)"
+roles() { sq postgres "SELECT rolname FROM pg_roles WHERE rolname NOT LIKE 'pg\_%'" | LC_ALL=C sort; }
+ROLES029="$(roles)"
 
 fails=0
 pass() { echo "[PASS] $*"; }
@@ -143,15 +145,18 @@ run 2 "rollback refuses a set whose checksums fail" rollback --yes "$TMP/corrupt
 rm -rf -- "$TMP/corrupt"
 before="$(ledger_max)"
 WELL_MIGRATIONS_DIR="$TMP/broken/migrations" run 0 "rollback without --yes prints the plan" rollback "$PRE1"
-grep -q "roles to drop: app_auth retention_runner log_writer well_zhen_owner bff_dashboard_backend bff_kanban_app bff_wiki_server\$" "$TMP/out" && pass "the plan names the roles the batch created" || fail "plan: $(grep roles "$TMP/out")"
+# What the server gained since 029, not a list kept here by hand.
+gained="$(roles | grep -vxF -f <(echo "$ROLES029") | tr '\n' ' ')"
+planned="$(sed -n 's/.*roles to drop: //p' "$TMP/out" | tr ' ' '\n' | LC_ALL=C sort | tr '\n' ' ')"
+[[ "$gained" == *"app_auth "* && "$planned" == "$gained" ]] && pass "the plan names the roles the batch created ($(wc -w <<<"$gained"))" || fail "plan: roles [$planned], the server gained [$gained]"
 grep -q "databases to drop, created by the batch: unheaded_zhen\$" "$TMP/out" && ! grep -q "drop and restore:.*unheaded_zhen" "$TMP/out" &&
 	pass "the plan drops unheaded_zhen and does not try to restore it" || fail "plan: $(grep databases "$TMP/out")"
 [[ "$(ledger_max)" == "$before" ]] && pass "the plan changed nothing" || fail "plan-only run changed a ledger"
 WELL_MIGRATIONS_DIR="$TMP/broken/migrations" run 0 "A1: rollback --yes" rollback --yes "$PRE1"
+[[ "$(roles)" == "$ROLES029" ]] && pass "A1: the roles are those of 029 again" || fail "A1: roles after the rollback: $(roles | tr '\n' ' ')"
 [[ "$(ledger_max)" == "$AT029" ]] && pass "A1: every ledger back at 029" || fail "A1: ledgers $(ledger_max), want $AT029"
 [[ "$(sq unheaded_ops "SELECT to_regclass('llm_requests') IS NULL")$(sq unheaded_app "SELECT to_regclass('api_keys') IS NULL")$(sq unheaded_ops "SELECT to_regclass('slo_definitions') IS NULL")$(sq unheaded_ops "SELECT to_regclass('retention_runs') IS NULL")" == tttt ]] &&
 	pass "A1: the batch's tables are gone" || fail "A1: batch tables survived"
-[[ "$(sq postgres "SELECT count(*) FROM pg_roles WHERE rolname IN ('app_auth', 'retention_runner', 'log_writer', 'well_zhen_owner', 'bff_dashboard_backend', 'bff_kanban_app', 'bff_wiki_server')")" == 0 ]] && pass "A1: the batch's roles are gone" || fail "A1: app_auth, retention_runner, log_writer, well_zhen_owner or a bff_ role survived"
 [[ "$(sq postgres "SELECT count(*) FROM pg_database WHERE datname = 'unheaded_zhen'")" == 0 ]] && pass "A1: the database the batch created is gone" || fail "A1: unheaded_zhen survived the rollback"
 [[ "$(sq unheaded_app "SELECT count(*) FROM kanban_tasks WHERE id = 'pre-batch-card'")" == 1 ]] && pass "A1: rows written before the batch kept" || fail "A1: pre-batch row lost"
 [[ "$(sq unheaded_app "SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'kanban_tasks'::regclass")" == well_app_owner ]] &&

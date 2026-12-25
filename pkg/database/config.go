@@ -88,10 +88,11 @@ type Config struct {
 	SSLRootCert string
 	// IOTimeout is how long the server may take to answer one request in full,
 	// and for a connect as a whole (dial, TLS, login); then the connection is
-	// given up. Zero: no limit, and a server that goes silent holds its caller, since
-	// the driver does not hold a context to a read. Set it a little over the
-	// longest statement's own timeout, so that a slow statement is cancelled and
-	// only a silent server costs the connection.
+	// given up. The driver does not hold a context to a read, so without a
+	// limit a server that goes silent holds its caller for ever. Zero:
+	// WELL_IO_TIMEOUT, or DefaultIOTimeout; NoIOTimeout: none. Set it a little
+	// over the longest statement's own timeout, so that a slow statement is
+	// cancelled and only a silent server costs the connection.
 	IOTimeout time.Duration
 	// ReadOnly makes every transaction of the connection read-only.
 	ReadOnly bool

@@ -122,7 +122,7 @@ is "bff_sessions_own owned by well_app_owner" well_app_owner \
 	"$(sq "SELECT pg_get_userbyid(relowner) FROM pg_class WHERE relname = 'bff_sessions_own'")"
 is "the view is a security barrier with a cascaded check option" "check_option=cascaded,security_barrier=true" \
 	"$(sq "SELECT string_agg(o, ',' ORDER BY o) FROM pg_class, unnest(reloptions) o WHERE relname = 'bff_sessions_own'")"
-is "three front roles, each limited to 3 connections" "bff_dashboard_backend:3,bff_kanban_app:3,bff_wiki_server:3" \
+is "the front roles (055, 076), each limited to 3 connections" "bff_dashboard_backend:3,bff_kanban_app:3,bff_tyrin:3,bff_wiki_server:3,bff_zhen_ui_front:3" \
 	"$(DB=postgres sq "SELECT string_agg(rolname || ':' || rolconnlimit, ',' ORDER BY rolname) FROM pg_roles WHERE rolname LIKE 'bff\_%'")"
 is "no front role is a member of anything or a superuser" 0 \
 	"$(DB=postgres sq "SELECT count(*) FROM pg_roles r WHERE rolname LIKE 'bff\_%' AND (rolsuper OR rolcreaterole OR rolbypassrls OR EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member = r.oid))")"

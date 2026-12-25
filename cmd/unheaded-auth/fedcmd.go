@@ -5,7 +5,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"flag"
 	"fmt"
@@ -34,7 +33,7 @@ var openFedStore = func() (identity.Store, func(), error) {
 	if err := database.CheckVerifiedTLS(dcfg, false); err != nil {
 		return nil, nil, err
 	}
-	db, err := sql.Open("postgres", dcfg.DSN())
+	db, err := database.OpenDSN(dcfg.DSN())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -50,7 +49,7 @@ var openFedRevoker = func() (sessionRevoker, func(), error) {
 		return nil, nil, errors.New("IDENTITY_WELL_PASSWORD is unset")
 	}
 	dcfg.DBName = envOr("IDENTITY_WELL_APP_DB", "unheaded_app")
-	db, err := sql.Open("postgres", dcfg.DSN())
+	db, err := database.OpenDSN(dcfg.DSN())
 	if err != nil {
 		return nil, nil, err
 	}

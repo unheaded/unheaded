@@ -28,7 +28,7 @@ func collectJournals(ctx context.Context, repoDir string, sources []crosswalk.So
 	if !found {
 		return nil, nil
 	}
-	store, why, err := well.Open(ctx, repoDir, well.ConfigFromEnv())
+	store, why, err := well.Open(ctx, repoDir, jobLimit(well.ConfigFromEnv()))
 	if err != nil {
 		return nil, err
 	}
@@ -57,7 +57,7 @@ func collectJournals(ctx context.Context, repoDir string, sources []crosswalk.So
 		return nil, err
 	}
 	if os.Getenv("WELL_OPS_PASSWORD") != "" && len(h.Journals) > 0 {
-		db, err := database.Connect(ctx, well.OpsConfigFromEnv())
+		db, err := database.Connect(ctx, jobLimit(well.OpsConfigFromEnv()))
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "host-journal: not ingested into The Well:", err)
 			return recs, nil
