@@ -27,6 +27,7 @@ const (
 const (
 	PathOK        = "ok"         // the mailer answered and has a recent pipeline receipt
 	PathNoReceipt = "no-receipt" // the mailer answered; Alertmanager has gone silent
+	PathNoRelay   = "no-relay"   // the mailer answered; its relay refused its last mail and mail is owed
 	PathNoAnswer  = "no-answer"  // the mailer did not answer its own host's warden
 	PathUnknown   = "unknown"    // not asked yet
 )
@@ -79,6 +80,14 @@ type Beat struct {
 	// mailer gave up to the standby is not. Both mailers of a deployment read
 	// one policy, so both count the same days.
 	DigestDay string `json:"digest_day,omitempty"`
+	// Leaving is a goodbye: the host is being shut down (or rebooted) in order
+	// and this is its warden's last beat of the boot. A host that says it is
+	// away and not silent, so a planned night is no mail at once; a host that
+	// died said nothing. The warden says it only when the system itself is
+	// stopping (systemd's state is "stopping"), never when only the warden is
+	// stopped or restarted: that silence is a silence. The receiver bounds how
+	// long it believes it (beat.planned_max).
+	Leaving bool `json:"leaving,omitempty"`
 }
 
 // BeatFinding is one missing signal.
@@ -94,13 +103,24 @@ type AlertPath struct {
 	// Role is what the sender's mailer last said it is, RolePrimary or
 	// RoleStandby; empty while it has never answered.
 	Role string `json:"role,omitempty"`
+	// Since and Owed go with PathNoRelay and with no other state: since when
+	// the relay has refused (Unix seconds, the mailer's clock), and how many
+	// mails that go at once (an intrusion page) wait for it. "ok" is about
+	// mail that went out, not about a mailer that runs.
+	Since int64 `json:"since,omitempty"`
+	Owed  int   `json:"owed,omitempty"`
 }
 
 // BeatAnswer is what a mailer answers its own host's warden for a beat it
 // took: the road to a mail as the mailer itself knows it. The warden carries
 // it in its next beat (Beat.Path, Beat.DigestDay), which is how the other
 // host's mailer learns what this one did. The state is never PathNoAnswer:
-// that is the warden's word for a mailer that gave no answer at all. A mailer
+// that is the warden's word for a mailer that gave no answer at all, which
+// the other mailer reads as the primary's final word that it sent nothing.
+// So the warden says it only when nothing answered (refused connection, no
+// reply in time). A reply that is a refusal (401, 403, 409, 429) or a TLS
+// failure is a mailer that runs and does not take this warden's beat: that
+// is PathUnknown with no role, on which the other mailer holds. A mailer
 // answers the other host's warden with no body.
 type BeatAnswer struct {
 	Path      AlertPath `json:"alert_path"`
@@ -171,8 +191,21 @@ func (p AlertPath) validate() error {
 			errs = append(errs, errors.New("alert_path ok without a receipt"))
 		}
 	case PathNoReceipt, PathNoAnswer, PathUnknown:
+	case PathNoRelay:
+		if p.Since <= 0 {
+			errs = append(errs, errors.New("alert_path no-relay without a since time"))
+		}
 	default:
 		errs = append(errs, errors.New("alert_path state is not known"))
+	}
+	if p.State != PathNoRelay && (p.Since != 0 || p.Owed != 0) {
+		errs = append(errs, errors.New("alert_path since and owed go with no-relay only"))
+	}
+	if p.Since < 0 || p.Since > maxUnix {
+		errs = append(errs, errors.New("alert_path since is not a time"))
+	}
+	if p.Owed < 0 || p.Owed > maxSignals {
+		errs = append(errs, errors.New("alert_path owed is not a count"))
 	}
 	if p.LastReceipt < 0 || p.LastReceipt > maxUnix {
 		errs = append(errs, errors.New("last_receipt is not a time"))

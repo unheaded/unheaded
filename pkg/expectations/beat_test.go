@@ -37,32 +37,59 @@ func TestBeatRoundTrip(t *testing.T) {
 	}
 }
 
+// A goodbye is in the beat only when it is one: every other beat encodes as
+// it did before there were goodbyes, and "leaving": false is no form of it.
+func TestAGoodbyeIsSaidOnlyWhenItIsOne(t *testing.T) {
+	b := goodBeat()
+	raw, err := b.Encode()
+	if err != nil || strings.Contains(string(raw), "leaving") {
+		t.Fatalf("%s, %v", raw, err)
+	}
+	said := strings.TrimSuffix(string(raw), "}") + `,"leaving":false}`
+	if _, err := DecodeBeat(strings.NewReader(said)); err == nil {
+		t.Error(`"leaving": false was taken`)
+	}
+	b.Leaving = true
+	if raw, err = b.Encode(); err != nil || !strings.HasSuffix(string(raw), `,"leaving":true}`) {
+		t.Fatalf("%s, %v", raw, err)
+	}
+	if got, err := DecodeBeat(bytes.NewReader(raw)); err != nil || !got.Leaving {
+		t.Fatalf("%+v, %v", got, err)
+	}
+}
+
 func TestBeatRefused(t *testing.T) {
 	for name, change := range map[string]func(*Beat){
-		"host":                     func(b *Beat) { b.Host = "west\n" },
-		"boot id":                  func(b *Beat) { b.BootID = "today" },
-		"sequence":                 func(b *Beat) { b.Sequence = 0 },
-		"nothing checked":          func(b *Beat) { b.Checked, b.Missing, b.Unknown, b.Waiting, b.Findings, b.Manual = 0, 0, 0, 0, nil, nil },
-		"more waiting than named":  func(b *Beat) { b.Waiting = 2 },
-		"waiting past the rest":    func(b *Beat) { b.Checked = 3 },
-		"counts that wrap":         func(b *Beat) { b.Unknown = 1<<63 - 1 },
-		"a kind nobody knows":      func(b *Beat) { b.Findings[0].Signal = "west/rumour/x" },
-		"negative":                 func(b *Beat) { b.Unknown = -1 },
-		"more missing than asked":  func(b *Beat) { b.Checked = 0 },
-		"unknown past the rest":    func(b *Beat) { b.Unknown = 212 },
-		"a finding, none missing":  func(b *Beat) { b.Missing = 0 },
-		"missing, and none named":  func(b *Beat) { b.Findings = nil },
-		"signal with text":         func(b *Beat) { b.Findings[0].Signal = "west/unit/a b" },
-		"signal with an address":   func(b *Beat) { b.Findings[0].Signal = "west/unit/10.0.0.1" },
-		"named twice":              func(b *Beat) { b.Manual[0] = b.Findings[0].Signal },
-		"no since":                 func(b *Beat) { b.Findings[0].Since = 0 },
-		"since past the calendar":  func(b *Beat) { b.Findings[0].Since = maxUnix + 1 },
-		"path state":               func(b *Beat) { b.Path.State = "fine, thanks" },
-		"path ok with no receipt":  func(b *Beat) { b.Path.LastReceipt = 0 },
-		"digest day":               func(b *Beat) { b.DigestDay = "yesterday" },
-		"a role nobody has":        func(b *Beat) { b.Path.Role = "chief" },
-		"a role with a line in it": func(b *Beat) { b.Path.Role = "primary\nSubject: x" },
-		"more manual than allowed": func(b *Beat) { b.Manual = make([]string, MaxBeatFindings+1) },
+		"host":                      func(b *Beat) { b.Host = "west\n" },
+		"boot id":                   func(b *Beat) { b.BootID = "today" },
+		"sequence":                  func(b *Beat) { b.Sequence = 0 },
+		"nothing checked":           func(b *Beat) { b.Checked, b.Missing, b.Unknown, b.Waiting, b.Findings, b.Manual = 0, 0, 0, 0, nil, nil },
+		"more waiting than named":   func(b *Beat) { b.Waiting = 2 },
+		"waiting past the rest":     func(b *Beat) { b.Checked = 3 },
+		"counts that wrap":          func(b *Beat) { b.Unknown = 1<<63 - 1 },
+		"a kind nobody knows":       func(b *Beat) { b.Findings[0].Signal = "west/rumour/x" },
+		"negative":                  func(b *Beat) { b.Unknown = -1 },
+		"more missing than asked":   func(b *Beat) { b.Checked = 0 },
+		"unknown past the rest":     func(b *Beat) { b.Unknown = 212 },
+		"a finding, none missing":   func(b *Beat) { b.Missing = 0 },
+		"missing, and none named":   func(b *Beat) { b.Findings = nil },
+		"signal with text":          func(b *Beat) { b.Findings[0].Signal = "west/unit/a b" },
+		"signal with an address":    func(b *Beat) { b.Findings[0].Signal = "west/unit/10.0.0.1" },
+		"named twice":               func(b *Beat) { b.Manual[0] = b.Findings[0].Signal },
+		"no since":                  func(b *Beat) { b.Findings[0].Since = 0 },
+		"since past the calendar":   func(b *Beat) { b.Findings[0].Since = maxUnix + 1 },
+		"path state":                func(b *Beat) { b.Path.State = "fine, thanks" },
+		"path ok with no receipt":   func(b *Beat) { b.Path.LastReceipt = 0 },
+		"digest day":                func(b *Beat) { b.DigestDay = "yesterday" },
+		"a role nobody has":         func(b *Beat) { b.Path.Role = "chief" },
+		"no relay and no since":     func(b *Beat) { b.Path = AlertPath{State: PathNoRelay, Owed: 1} },
+		"since with a relay":        func(b *Beat) { b.Path.Since = 1798160000 },
+		"owed with a relay":         func(b *Beat) { b.Path.Owed = 2 },
+		"owed past all count":       func(b *Beat) { b.Path = AlertPath{State: PathNoRelay, Since: 1798160000, Owed: maxSignals + 1} },
+		"owed below nothing":        func(b *Beat) { b.Path = AlertPath{State: PathNoRelay, Since: 1798160000, Owed: -1} },
+		"refused past the calendar": func(b *Beat) { b.Path = AlertPath{State: PathNoRelay, Since: maxUnix + 1} },
+		"a role with a line in it":  func(b *Beat) { b.Path.Role = "primary\nSubject: x" },
+		"more manual than allowed":  func(b *Beat) { b.Manual = make([]string, MaxBeatFindings+1) },
 	} {
 		b := goodBeat()
 		change(&b)
@@ -114,7 +141,8 @@ func TestLargestBeatFits(t *testing.T) {
 		b.Findings = append(b.Findings, BeatFinding{fmt.Sprintf("%s/%s/%s%02d", host, KindLogSource, strings.Repeat("f", 62), i), maxUnix})
 		b.Manual = append(b.Manual, fmt.Sprintf("%s/%s/%s%02d", host, KindLogSource, strings.Repeat("m", 62), i))
 	}
-	b.Path.LastReceipt, b.Path.Role = maxUnix, RolePrimary
+	b.Path = AlertPath{State: PathNoRelay, LastReceipt: maxUnix, Role: RolePrimary, Since: maxUnix, Owed: maxSignals}
+	b.Leaving = true
 	if _, err := b.Encode(); err != nil {
 		t.Fatal(err)
 	}
@@ -138,12 +166,23 @@ func TestBeatAnswer(t *testing.T) {
 	if _, err := (BeatAnswer{Path: AlertPath{State: PathUnknown, Role: RoleStandby}}).Encode(); err != nil {
 		t.Errorf("a standby that has sent no digest yet: %v", err)
 	}
+	// The relay refuses: said as what it is, with since when and what is owed.
+	refused := BeatAnswer{Path: AlertPath{State: PathNoRelay, LastReceipt: 1798160001, Role: RolePrimary, Since: 1798160300, Owed: 2}, DigestDay: "2026-12-24"}
+	raw2, err := refused.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := DecodeBeatAnswer(bytes.NewReader(raw2)); err != nil || got != refused {
+		t.Fatalf("%+v, %v", got, err)
+	}
 	for name, change := range map[string]func(*BeatAnswer){
 		"no role":            func(a *BeatAnswer) { a.Path.Role = "" },
 		"a role nobody has":  func(a *BeatAnswer) { a.Path.Role = "chief" },
 		"no answer":          func(a *BeatAnswer) { a.Path.State = PathNoAnswer },
 		"a state of its own": func(a *BeatAnswer) { a.Path.State = "fine" },
 		"ok with no receipt": func(a *BeatAnswer) { a.Path.LastReceipt = 0 },
+		"ok and mail owed":   func(a *BeatAnswer) { a.Path.Owed = 1 },
+		"no relay, no since": func(a *BeatAnswer) { a.Path.State = PathNoRelay },
 		"a day in words":     func(a *BeatAnswer) { a.DigestDay = "today" },
 		"a day and a time":   func(a *BeatAnswer) { a.DigestDay = "2026-12-25T09:00:00Z" },
 	} {
