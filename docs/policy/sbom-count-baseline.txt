@@ -14,6 +14,6 @@
 # search and its embedder left (sentence-transformers, transformers, huggingface-hub, torch, numpy and what only
 # they pulled in: 45 names; Stevie, 2026-12-22, "Remove entirely"). The same day 61 to 58: datasets, peft and trl,
 # Hugging Face's training packages, which nothing imports since training moved to unheaded-forge.
-go_components=150
+go_components=149
 rust_components=317
 python_components=58
