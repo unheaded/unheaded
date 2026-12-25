@@ -128,11 +128,14 @@ func parseShow(out []byte, names, props []string) ([]unitState, error) {
 		return nil, fmt.Errorf("%d units in the answer, %d asked", len(blocks), len(names))
 	}
 	states := make([]unitState, 0, len(names))
-	for i, b := range blocks {
-		if i >= len(names) { // cannot be: the counts were compared above; said again where the index is used
+	// One block a name, in step: the counts were compared above.
+	rest := names
+	for _, b := range blocks {
+		if len(rest) == 0 {
 			return nil, errors.New("more units in the answer than asked")
 		}
-		name := names[i]
+		var name string
+		name, rest = rest[0], rest[1:]
 		var u unitState
 		seen := map[string]bool{}
 		for _, line := range strings.Split(b, "\n") {
