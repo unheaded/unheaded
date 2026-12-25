@@ -344,8 +344,13 @@ func (w *warden) moduleOn(module string) bool {
 		return true
 	}
 	samples, _ := parseProm(raw, map[string]bool{seriesModuleEnabled: true})
-	v, ok := textfile{samples: samples}.one(seriesModuleEnabled, "module", module)
-	return !ok || v != 0
+	said := find(samples, seriesModuleEnabled, "module", module)
+	for _, s := range said {
+		if s.value != 0 { // on, or said twice and differently, or no number: owed
+			return true
+		}
+	}
+	return len(said) == 0
 }
 
 var bootIDRe = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)

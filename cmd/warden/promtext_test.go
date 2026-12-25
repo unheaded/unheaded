@@ -4,9 +4,11 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 // What another writer's file or a service's /metrics says is read strictly:
@@ -105,5 +107,30 @@ func TestReadCapped(t *testing.T) {
 	h.write("sources.yaml", "x", 0)
 	if _, _, err := readCapped(h.path("textfile"), "link.prom", 1<<20); err == nil {
 		t.Error("a link out of the directory was followed")
+	}
+}
+
+// The deployment CA may be a link in its own directory; it is still opened
+// without waiting, and what is no regular file is not read.
+func TestReadFollow(t *testing.T) {
+	h := newHost(t)
+	h.write("tls/ca-2026.pem", "pem", 0)
+	if err := os.Symlink("ca-2026.pem", h.path("tls/ca.pem")); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _, err := readFollow(h.path("tls"), "ca.pem", 1<<20); err != nil || string(raw) != "pem" {
+		t.Errorf("a CA that is a link in its own directory: %q %v", raw, err)
+	}
+	if _, _, err := readCapped(h.path("tls"), "ca.pem", 1<<20); !errors.Is(err, errNotRegular) {
+		t.Errorf("readCapped followed a link: %v", err)
+	}
+	h.fifo("tls/pipe.pem")
+	within(t, 5*time.Second, "readFollow on a named pipe", func() {
+		if raw, _, err := readFollow(h.path("tls"), "pipe.pem", 1<<20); !errors.Is(err, errNotRegular) || raw != nil {
+			t.Errorf("a named pipe was read: %q %v", raw, err)
+		}
+	})
+	if _, err := newFetcher(h.config("--ca", h.path("tls/pipe.pem"))); err == nil {
+		t.Error("a named pipe was taken as the deployment CA")
 	}
 }

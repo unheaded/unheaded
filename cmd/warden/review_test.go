@@ -823,3 +823,22 @@ func TestW11_ARequestTheCycleCutIsNotNoAnswer(t *testing.T) {
 		t.Errorf("a body past the request's own timeout: %+v", a)
 	}
 }
+
+// Where a file says one thing twice and differently, the worse reading
+// holds: for a gauge of "it runs" the smaller value, for a module's switch
+// "on", which leaves its rows owed.
+func TestReview_SaidTwiceTheWorseHolds(t *testing.T) {
+	h := newHost(t)
+	h.start(containerRow("up") + userTimerRow("ok", "cadence: 30m") + row("unit", "chat", "match: chat.service\nboot: enabled\nmodule: zhen"))
+	h.write("textfile/host_state.prom", ctr("up", "running", 0, 0)+"unheaded_host_state_docker_ok 1\nunheaded_host_state_docker_ok 0\n", time.Minute)
+	h.write("textfile/user_units_1000.prom", fmt.Sprintf("unheaded_user_unit_failed{unit=\"ok.timer\"} 0\nunheaded_user_unit_active{unit=\"ok.timer\",uid=\"1\"} 1\nunheaded_user_unit_active{unit=\"ok.timer\",uid=\"2\"} 0\nunheaded_user_timer_last_trigger_timestamp_seconds{unit=\"ok.timer\"} %d\n", t0-60), time.Minute)
+	h.write("textfile/module_zhen.prom", "unheaded_module_enabled{module=\"zhen\"} 0\nunheaded_module_enabled{module=\"zhen\"} 1\n", time.Minute)
+	rows := h.cycle()
+	h.want(rows, "west/container/up", stateUnknown, "docker did not answer")
+	h.want(rows, "west/timer/ok", stateMissing, "not active")
+	h.want(rows, "west/unit/chat", stateMissing) // a switch that says on and off is no "off"
+	h.write("textfile/module_zhen.prom", "unheaded_module_enabled{module=\"zhen\"} NaN\n", time.Minute)
+	h.want(h.cycle(), "west/unit/chat", stateMissing)
+	h.write("textfile/module_zhen.prom", "unheaded_module_enabled{module=\"zhen\"} 0\nunheaded_module_enabled{module=\"zhen\"} 0\n", time.Minute)
+	h.want(h.cycle(), "west/unit/chat", stateOff)
+}

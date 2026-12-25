@@ -231,7 +231,7 @@ func readFile(dir, name string, max int64, flag int) ([]byte, fs.FileInfo, error
 		if err != nil {
 			return nil, nil, err
 		}
-		if !at.Mode().IsRegular() || !os.SameFile(at, info) {
+		if !os.SameFile(at, info) {
 			return nil, nil, fmt.Errorf("%s: %w", name, errNotRegular)
 		}
 	}
