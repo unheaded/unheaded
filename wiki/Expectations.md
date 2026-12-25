@@ -404,6 +404,24 @@ A live warden looks at fewer signals than the registry holds for its host, or re
 2. Its textfile: `ls -l /var/lib/unheaded/textfile/warden.prom`; huginn drops a file it cannot parse.
 3. Fewer signals: the host's installed copy of the registry is older than the repository's.
 
+## When both hosts are dark
+
+Every rule, warden and mailer runs in the house. When the house is dark, or west is while east's only way out is through it, none of them can say so. What is left is somebody outside who waits for a sign and does not get it. The answer of 2026-11-03 names three such legs:
+
+| Leg | State (2026-12-25) | Can say | Cannot say |
+|---|---|---|---|
+| Native: the other host's mailer sends by itself | being built (S-MONITOR-MONITORS Phases 5, 6); live on east at its sitting | which host fell silent, within minutes | anything while the house has no line, or while east's line is west's |
+| A job outside that expects a signed report each day | built, not live: no repository, no keys (Step 247) ([[Warden|Service-Warden]], "The daily report") | that west did not reach out today, or that somebody else signed. Within a day | why; what is missing inside; whether west was switched off on purpose; anything sooner than its one run a day |
+| A check-in service of a third party | not built: waits for the third-party sitting | the same within minutes or an hour, on the phone | what the job cannot either |
+
+Beside them stands the daily line of the digest: it comes every day, and the day it does not is a sign too, for a person who notices.
+
+A leg that has stopped looks like one with nothing to say, so each is watched by another: west reads when the job outside last ran (`west/series/daily-report-job`), the job fails when west's report does not come, and `west/series/daily-report` is missing when the repository has taken none for 26 hours, or never. If GitHub switches the schedule off while west is dark, nobody is told: two of them must fail together for that.
+
+1. The job is red, or its mail came: [[Warden|Service-Warden]], "When the job is red".
+2. `west/timer/unheaded-daily-report` or `west/series/daily-report` missing: `journalctl -u unheaded-daily-report -n 50`; `unheaded_daily_report_configured` 0 is a remote that is not set.
+3. `west/series/daily-report-job` missing: the Actions page of the report's repository (a schedule is switched off after 60 days without activity), then `systemctl status unheaded-ci-status`.
+
 ## The beat
 
 `pkg/expectations/beat.go` holds what a host's warden will tell both mailers: host, boot id, sequence, how many signals were checked, missing, unreadable and waiting for a manual start, up to 50 missing signal ids with their times, up to 50 waiting ones (units, and the `ready` and `page` rows that hang on them, each under its own name), the state of its own alert path, and the day of the last digest. At most 16 KiB; no log text, no address, no free words. Refused: a beat that checked nothing, whose counts do not add up, that names a kind there is none of, or that is not byte for byte what the sender's own encoder writes (a count left out would read as 0). That the host and the number checked are the right ones is the receiver's to hold, against the token's identity and its own registry.
