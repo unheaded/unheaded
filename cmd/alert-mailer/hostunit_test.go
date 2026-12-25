@@ -751,7 +751,7 @@ func TestTheUnitIsSendOnly(t *testing.T) {
 			continue
 		}
 		src, _ := os.ReadFile(e.Name())
-		if bytes.Contains(src, []byte("net/textproto")) || bytes.Contains(src, []byte("smtp.Server")) {
+		if bytes.Contains(src, []byte("textproto.New")) || bytes.Contains(src, []byte("smtp.Server")) {
 			t.Errorf("%s: the mailer reads SMTP from a client", e.Name())
 		}
 	}
@@ -920,4 +920,31 @@ func TestSMTPTimeoutIsASetting(t *testing.T) {
 		t.Errorf("Send waited %s on a relay that says nothing", d)
 	}
 	_ = io.Discard
+}
+
+// expired replaces the beats' certificate of h by one of the same CA kind
+// that has already ended.
+func expired(t *testing.T, h *hostEnv) {
+	t.Helper()
+	ca, err := pqtls.NewCA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc, err := ca.IssueCert(pqtls.CertRequest{ServiceName: "alert-mailer", TTL: time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(h.env["BEAT_TLS_CERT"], sc.CertPEM, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(h.env["BEAT_TLS_KEY_FILE"], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(h.env["BEAT_TLS_KEY_FILE"], sc.KeyPEM, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(h.env["BEAT_TLS_KEY_FILE"], 0o400); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(20 * time.Millisecond)
 }

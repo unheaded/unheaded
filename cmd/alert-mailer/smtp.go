@@ -12,6 +12,7 @@ import (
 	"mime"
 	"net"
 	"net/smtp"
+	"net/textproto"
 	"os"
 	"regexp"
 	"strings"
@@ -89,6 +90,11 @@ func smtpFromEnv(getenv func(string) string) (*smtpSender, error) {
 	return s, nil
 }
 
+// errUnconfirmed is a mail the relay was given whole and never answered: it
+// may be delivered. Sent again as a refused one is, a relay that takes longer
+// than SMTP_TIMEOUT to answer would deliver one mail a minute.
+var errUnconfirmed = errors.New("the relay was given the whole mail and did not answer: it may have taken it")
+
 func (s *smtpSender) Send(msg Message) error {
 	conn, err := net.DialTimeout("tcp", s.addr, s.timeout)
 	if err != nil {
@@ -134,7 +140,13 @@ func (s *smtpSender) Send(msg Message) error {
 		return err
 	}
 	if err := w.Close(); err != nil {
-		return err
+		// The whole mail is with the relay. An answer in the protocol is a
+		// refusal; no answer (the deadline, a line that dropped) is not one.
+		var refused *textproto.Error
+		if errors.As(err, &refused) {
+			return err
+		}
+		return fmt.Errorf("%w: %w", errUnconfirmed, err)
 	}
 	// The relay has answered 250 to the message: it is sent. What QUIT says is
 	// not about the mail, and an error here would send it again.

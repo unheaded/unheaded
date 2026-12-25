@@ -101,6 +101,7 @@ func loadSettings(path string) (Settings, error) {
 			KeyLabels  []string    `yaml:"immediate_key_labels"`
 			KeyWindow  string      `yaml:"immediate_key_window"`
 			Standby    string      `yaml:"standby_delay"`
+			PastCap    *int        `yaml:"immediate_past_cap"`
 		} `yaml:"mailer"`
 		Page struct {
 			RepeatInterval string `yaml:"repeat_interval"`
@@ -113,6 +114,7 @@ func loadSettings(path string) (Settings, error) {
 		} `yaml:"boot"`
 		Beat struct {
 			SilentAfter string `yaml:"silent_after"`
+			PlannedMax  string `yaml:"planned_max"`
 			Immediate   bool   `yaml:"immediate"`
 		} `yaml:"beat"`
 	}
@@ -194,16 +196,21 @@ func loadSettings(path string) (Settings, error) {
 			return s, fmt.Errorf("boot.state_max_age %q: want a duration of at least 1m", v)
 		}
 	}
-	// beat.silent_after, beat.immediate and mailer.standby_delay (beat.go,
+	// beat.silent_after, beat.planned_max, beat.immediate and mailer.standby_delay (beat.go,
 	// standby.go): read by the mailer alone, acted on only when the
 	// environment names hosts. The same rules are in cmd/alert-policy's
 	// validate. A window of nothing is refused: a host that is silent after
 	// 0s is silent between any two beats, and a standby that waits 0s writes
 	// while the primary does.
-	s.BeatSilentAfter, s.StandbyDelay, s.BeatImmediate = defaultBeatSilentAfter, defaultStandbyDelay, doc.Beat.Immediate
+	s.BeatSilentAfter, s.BeatPlannedMax, s.StandbyDelay, s.BeatImmediate = defaultBeatSilentAfter, defaultBeatPlannedMax, defaultStandbyDelay, doc.Beat.Immediate
 	if v := doc.Beat.SilentAfter; v != "" {
 		if s.BeatSilentAfter, err = parseDuration(v); err != nil || s.BeatSilentAfter < minBeatSilentAfter || s.BeatSilentAfter > 24*time.Hour {
 			return s, fmt.Errorf("beat.silent_after %q: want a duration from %s to 24h", v, minBeatSilentAfter)
+		}
+	}
+	if v := doc.Beat.PlannedMax; v != "" {
+		if s.BeatPlannedMax, err = parseDuration(v); err != nil || s.BeatPlannedMax < minBeatPlannedMax || s.BeatPlannedMax > maxBeatPlannedMax {
+			return s, fmt.Errorf("beat.planned_max %q: want a duration from 1h to 7d", v)
 		}
 	}
 	if v := p.Standby; v != "" {
@@ -211,13 +218,33 @@ func loadSettings(path string) (Settings, error) {
 			return s, fmt.Errorf("mailer.standby_delay %q: want a duration from %s to 6h", v, minStandbyDelay)
 		}
 	}
+	// mailer.immediate_past_cap: how many mails of the immediate list may go
+	// past a spent cap in a day (review 2026-12-25, M1). The same rule is in
+	// cmd/alert-policy's validate.
+	s.ImmediatePastCap = defaultImmediatePastCap
+	if v := p.PastCap; v != nil {
+		if *v < 0 || *v > maxImmediatePastCap {
+			return s, fmt.Errorf("mailer.immediate_past_cap %d: want 0 to %d", *v, maxImmediatePastCap)
+		}
+		s.ImmediatePastCap = *v
+	}
 	return s, nil
 }
+
+// The intrusion allowance when the policy has none, and its ceiling: it is a
+// way past the cap, and stays small.
+const (
+	defaultImmediatePastCap = 4
+	maxImmediatePastCap     = 10
+)
 
 // The beats' windows when the policy has none, and their floors.
 const (
 	defaultBeatSilentAfter = 10 * time.Minute
+	defaultBeatPlannedMax  = 24 * time.Hour
 	minBeatSilentAfter     = 2 * time.Minute
+	minBeatPlannedMax      = time.Hour
+	maxBeatPlannedMax      = 7 * 24 * time.Hour
 	defaultStandbyDelay    = 30 * time.Minute
 	minStandbyDelay        = 10 * time.Minute
 )
@@ -302,7 +329,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		Bool("relay_configured", cfg.sender != nil).Bool("boot_line", cfg.settings.BootEventsFile != "").
 		Str("role", cfg.role.role).Bool("beats", cfg.beat != nil).Bool("heartbeat", cfg.hb != nil).Msg("alert-mailer started")
 
-	t := time.NewTicker(time.Minute)
+	t := time.NewTicker(tickInterval)
 	defer t.Stop()
 	for {
 		if err := a.m.Tick(); err != nil {
@@ -344,7 +371,7 @@ func newApp(ctx context.Context, cfg *runConfig, getenv func(string) string, now
 	m.ready, m.role = a.ready, cfg.role
 
 	msgs := metrics.NewCounterVec("unheaded_alert_mailer_messages_total",
-		"Mails by urgency and outcome: sent, dry-run, capped (held back by max_per_day), capped-hour (by max_per_hour), failed (relay refused; Alertmanager retries); alert/standby-refused is a webhook a standby did not take",
+		"Mails by urgency and outcome: sent, dry-run, capped (held back by max_per_day), capped-hour (by max_per_hour), failed (relay refused; tried again), unconfirmed (the relay had the whole mail and did not answer), unknown (tries at a digest that left no outcome); alert/standby-refused is a webhook a standby did not take",
 		nil, []string{"urgency", "outcome"})
 	a.reg.MustRegister(msgs)
 	m.count = func(u, o string) { msgs.WithLabels(metrics.Labels{"urgency": u, "outcome": o}).Inc() }
@@ -401,7 +428,7 @@ func newApp(ctx context.Context, cfg *runConfig, getenv func(string) string, now
 		}})
 	}
 	if cfg.beat != nil {
-		beats := newBeats(cfg.beat, cfg.settings.BeatSilentAfter, cfg.stateDir, now)
+		beats := newBeats(cfg.beat, cfg.settings.beatWindows(), cfg.stateDir, now)
 		beats.saved = func(ok bool) { a.ready.set(readyBeats, ok) }
 		m.beats = beats
 		for _, c := range beats.collectors() {
@@ -417,10 +444,15 @@ func newApp(ctx context.Context, cfg *runConfig, getenv func(string) string, now
 			return nil, fmt.Errorf("beats: the listener's certificate: %w", err)
 		}
 		for _, addr := range cfg.beatAddrs {
-			a.ls.endpoints = append(a.ls.endpoints, &endpoint{what: "beat", addr: addr, srv: srv, tls: true, limit: cfg.beat.maxConns})
+			a.ls.endpoints = append(a.ls.endpoints, &endpoint{what: "beat", addr: addr, srv: srv, tls: true,
+				limit: cfg.beat.maxConns, perSource: cfg.beat.maxPerSrc, turnedAway: beats.turnedAway.Inc})
 		}
 	}
-	a.probe = &prober{ready: a.ready, stateDir: cfg.stateDir, policyPath: cfg.policyPath, relayWait: cfg.relayProbeWait, dial: (&net.Dialer{}).DialContext}
+	a.probe = &prober{ready: a.ready, stateDir: cfg.stateDir, policyPath: cfg.policyPath, relayWait: cfg.relayProbeWait, dial: (&net.Dialer{}).DialContext,
+		now: now, lastTick: m.LastTick, tickStale: tickStaleTicks * tickInterval}
+	if cfg.beat != nil {
+		a.probe.certFrom, a.probe.certUntil = cfg.beat.certFrom, cfg.beat.certUntil
+	}
 	if cfg.settings.Mode == "send" {
 		a.probe.sender = cfg.sender
 	}
@@ -452,6 +484,14 @@ func webhookTokenFromEnv(getenv func(string) string) (*[32]byte, error) {
 	return &sum, nil
 }
 
+// tickInterval is the mailer's pace: the digest, the beats' judgement and
+// every owed mail are looked at once a tick. /ready's tick check fails when
+// the last tick ended more than tickStaleTicks of them ago.
+const (
+	tickInterval   = time.Minute
+	tickStaleTicks = 5
+)
+
 // registerMailerGauges puts the mailer's state on /metrics. Every gauge reads
 // Mailer.Gauges, which does not wait for a mail in flight.
 func registerMailerGauges(reg *metrics.Registry, m *Mailer) {
@@ -469,6 +509,24 @@ func registerMailerGauges(reg *metrics.Registry, m *Mailer) {
 			}
 			return 0
 		}))
+	reg.MustRegister(metrics.NewFuncGauge("unheaded_alert_mailer_last_tick_timestamp_seconds",
+		"Unix time the mailer's last tick ended (0: none since start); a main loop that stopped shows as a time that ages", nil,
+		func() float64 {
+			if t := m.LastTick(); !t.IsZero() {
+				return float64(t.UnixNano()) / 1e9
+			}
+			return 0
+		}))
+	reg.MustRegister(metrics.NewFuncGauge("unheaded_alert_mailer_relay_refused_since_timestamp_seconds",
+		"Unix time since which the relay has refused mail that is still owed (0: the last mail was taken, or nothing is owed)", nil,
+		func() float64 {
+			if t := m.Gauges().RefusedSince; !t.IsZero() {
+				return float64(t.UnixNano()) / 1e9
+			}
+			return 0
+		}))
+	reg.MustRegister(metrics.NewFuncGauge("unheaded_alert_mailer_owed_pages", "Pages that go at once and have not gone: the relay refused them or the caps held them", nil,
+		func() float64 { return float64(m.Gauges().OwedAtOnce) }))
 }
 
 // registerRoleGauges says which role the mailer acts in for the day's

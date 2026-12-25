@@ -23,7 +23,9 @@
 #
 # A host with an input filter must let the stack's networks reach the
 # gateway address on the mailer's port, or Alertmanager cannot hand over an
-# alert and AlertmanagerNotificationsFailing says so.
+# alert. What says so: the row west/series/alertmanager-failed, and the mailer
+# itself, which has no heartbeat from Alertmanager for pipeline.silent_after
+# and mails that at once (beat.immediate).
 
 services:
   alert-mailer:

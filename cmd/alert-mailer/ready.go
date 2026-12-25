@@ -13,10 +13,14 @@ package main
 // when /ready is: a probe that hangs cannot hang the route, and a scrape
 // cannot make the mailer open a connection.
 //
-//	tick       one tick has ended with the state written
+//	tick       one tick has ended with the state written, and the last one
+//	           ended under five tick intervals ago: a main loop that
+//	           stopped is said
 //	state      the last write of state.json held, and a file can be made in
 //	           the state directory
 //	beats      the last write of beats.json held (with BEAT_HOSTS)
+//	certificate  the beats' listener's certificate is inside its dates
+//	           (with BEAT_HOSTS)
 //	policy     the policy on disk still loads: a restart would not fail on it
 //	listeners  every listen address is bound (one the host does not hold
 //	           yet is retried, and the mailer is not ready until it is)
@@ -44,6 +48,7 @@ const (
 	readyTick      = "tick"
 	readyState     = "state"
 	readyBeats     = "beats"
+	readyCert      = "certificate"
 	readyPolicy    = "policy"
 	readyListeners = "listeners"
 	readyRelay     = "relay"
@@ -114,7 +119,7 @@ func (r *readyChecks) handler() http.HandlerFunc {
 func readyNames(cfg *runConfig) (names, pass []string) {
 	names = []string{readyTick, readyState, readyPolicy, readyListeners}
 	if cfg.beat != nil {
-		names, pass = append(names, readyBeats), append(pass, readyBeats)
+		names, pass = append(names, readyBeats, readyCert), append(pass, readyBeats, readyCert)
 	}
 	if cfg.settings.Mode == "send" {
 		names, pass = append(names, readyRelay, readySend), append(pass, readySend)
@@ -133,6 +138,12 @@ type prober struct {
 	sender     *smtpSender // nil: no relay to ask
 	relayWait  time.Duration
 	dial       func(ctx context.Context, network, addr string) (net.Conn, error)
+
+	now       func() time.Time
+	lastTick  func() time.Time // when the mailer's last tick ended; zero: none yet
+	tickStale time.Duration    // a last tick older than this fails the tick check
+	certFrom  time.Time        // the beats' certificate's dates; zero: no beats
+	certUntil time.Time
 }
 
 // local is the checks that touch this host only.
@@ -144,6 +155,18 @@ func (p *prober) local() {
 	}
 	_, err := loadSettings(p.policyPath)
 	p.ready.set(readyPolicy, err == nil)
+	// A tick that never ended is the mailer's own to say (Tick); here only
+	// that the last one is old: the main loop stopped, on a disk that does
+	// not answer or a mail that does not end.
+	if p.lastTick != nil {
+		if last := p.lastTick(); !last.IsZero() && p.now().Sub(last) > p.tickStale {
+			p.ready.set(readyTick, false)
+		}
+	}
+	if !p.certUntil.IsZero() {
+		now := p.now()
+		p.ready.set(readyCert, !now.After(p.certUntil) && !now.Before(p.certFrom))
+	}
 	if p.sender != nil && p.sender.user != "" {
 		p.ready.set(readyPassword, checkSecretFile(p.sender.passFile, 1) == nil)
 	}

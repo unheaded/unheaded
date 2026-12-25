@@ -43,10 +43,21 @@ type side struct {
 
 	wardenUp bool
 	wordless bool // the warden beats and never carries what its mailer told it
+	leaving  bool // the host is being shut down in order: the warden's next beat is its goodbye
+	doorShut bool // the mailer runs and its beats' listener refuses its own warden (a certificate that ended)
 	seq      uint64
+	boots    int
 	asked    bool // the warden has posted to its own mailer at least once
 	answered bool // and the last post was answered
 	last     expectations.BeatAnswer
+	minted   time.Time // when the warden's token was minted, by its own clock
+
+	outcomes  map[string]int // every outcome the mailer counted, by its word
+	sentAt    []time.Time    // the world's minute in which each mail of mail.sent went
+	configure func(*Mailer)  // applied at each start, after the settings
+
+	alone    bool          // the only mailer: it names no other and watches its own host alone
+	pipeline time.Duration // pipeline.silent_after; 0: the mailer expects no receipt
 }
 
 type world struct {
@@ -55,6 +66,91 @@ type world struct {
 	west, east *side
 	link       bool
 	events     map[time.Time][]func()
+	intrusions []*intrusion
+}
+
+// intrusion is one alert of the immediate list on a host, handed to that
+// host's mailer every five minutes from when it fires, as Alertmanager does.
+type intrusion struct {
+	name  string
+	on    *side
+	fired time.Time
+	until time.Time // zero: it fires to the end
+	told  time.Time // the minute a mail that says it, from either mailer, went out; zero: never
+}
+
+const intrusionAlert = "HoneypotTouched"
+
+// intrude fires an intrusion alert on a side's host at when.
+func (w *world) intrude(s *side, when time.Time, key string) *intrusion {
+	in := &intrusion{name: key, on: s, fired: when}
+	w.intrusions = append(w.intrusions, in)
+	return in
+}
+
+// notify hands a side's mailer the intrusions that fire on its host, all in
+// one notification as Alertmanager's one group is: when one starts, and
+// every five minutes while any fires. A mailer that does not run gets none;
+// Alertmanager tries again.
+func (w *world) notify(s *side) {
+	var firing []Alert
+	news := false
+	for _, in := range w.intrusions {
+		if in.on != s || w.now.Before(in.fired) || (!in.until.IsZero() && !w.now.Before(in.until)) {
+			continue
+		}
+		news = news || w.now.Equal(in.fired)
+		firing = append(firing, Alert{Status: "firing", Fingerprint: in.name, Labels: map[string]string{"alertname": intrusionAlert, "host": s.host, "decoy": in.name, "urgency": "page"},
+			Annotations: map[string]string{"summary": "decoy " + in.name + " touched"}, StartsAt: in.fired})
+	}
+	if due := news || w.now.Minute()%5 == 0; s.m == nil || len(firing) == 0 || !due {
+		return
+	}
+	_ = s.m.Page(Webhook{Version: "4", Alerts: firing})
+}
+
+// resolve tells a side's mailer that an intrusion is over.
+func (w *world) resolve(s *side, key string) {
+	if s.m != nil {
+		_ = s.m.Page(Webhook{Version: "4", Alerts: []Alert{{Status: "resolved", Fingerprint: key,
+			Labels: map[string]string{"alertname": intrusionAlert, "host": s.host, "decoy": key, "urgency": "page"}}}})
+	}
+}
+
+// stack hands a side's mailer Alertmanager's receipt every minute from one
+// time to another: a stack that runs.
+func (w *world) stack(s *side, from, until time.Time) {
+	for t := from; t.Before(until); t = t.Add(time.Minute) {
+		w.on(t, func() {
+			if s.m != nil {
+				_ = s.m.PipelineSeen()
+			}
+		})
+	}
+}
+
+// note writes down, after each minute, when each new mail went, and which
+// intrusion it tells of: the host's own page names the decoy; the other
+// mailer's says that mail which goes at once is owed there.
+func (w *world) note() {
+	for _, s := range []*side{w.west, w.east} {
+		s.mail.mu.Lock()
+		for i := len(s.sentAt); i < len(s.mail.sent); i++ {
+			s.sentAt = append(s.sentAt, w.now)
+			m := s.mail.sent[i]
+			for _, in := range w.intrusions {
+				if !in.told.IsZero() || w.now.Before(in.fired) {
+					continue
+				}
+				own := in.on == s && strings.Contains(m.Subject+m.Body, in.name)
+				other := in.on != s && strings.Contains(m.Body, "goes at once") && strings.Contains(m.Body, in.on.host)
+				if own || other {
+					in.told = w.now
+				}
+			}
+		}
+		s.mail.mu.Unlock()
+	}
 }
 
 func newWorld(t *testing.T) *world {
@@ -80,19 +176,76 @@ func (w *world) start(s *side) {
 		s.silentAfter = 10 * time.Minute
 	}
 	cfg := Settings{Mode: "send", Delivery: "digest", MaxPerDay: 6, MaxPerHour: 6, Reminder: 12 * time.Hour, DigestH: 9, Loc: chicago,
-		BeatSilentAfter: s.silentAfter, StandbyDelay: 30 * time.Minute, BeatImmediate: s.immediate, ImmediateKeyWindow: time.Hour}
+		BeatSilentAfter: s.silentAfter, BeatPlannedMax: 24 * time.Hour, StandbyDelay: 30 * time.Minute, BeatImmediate: s.immediate, ImmediateKeyWindow: time.Hour,
+		Immediate: map[string]bool{intrusionAlert: true}, ImmediateKeyLabels: []string{"host", "decoy", "service"},
+		ImmediatePastCap: defaultImmediatePastCap, PipelineSilentAfter: s.pipeline}
 	m, err := NewMailer(cfg, s.mail, s.dir, clk)
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	s.m = m
+	m.noSync = true // 560 worlds: the files are written, the disk is not waited for
 	m.role = roleConfig{role: s.role, host: s.host, peer: s.peer}
-	s.beats = newBeats(&beatConfig{hosts: map[string]string{"west": "warden-west", "east": "warden-east"}, order: []string{"east", "west"}, self: s.host,
-		skew: 5 * time.Minute, minInterval: 10 * time.Second, interval: 2 * time.Minute, maxConns: 16}, cfg.BeatSilentAfter, s.dir, clk)
+	hosts, order := map[string]string{"west": "warden-west", "east": "warden-east"}, []string{"east", "west"}
+	if s.alone {
+		m.role.peer = ""
+		hosts, order = map[string]string{s.host: "warden-" + s.host}, []string{s.host}
+	}
+	if s.outcomes == nil {
+		s.outcomes = map[string]int{}
+	}
+	m.count = func(_, outcome string) { s.outcomes[outcome]++ }
+	if s.configure != nil {
+		s.configure(m)
+	}
+	s.beats = newBeats(&beatConfig{hosts: hosts, order: order, self: s.host,
+		skew: 5 * time.Minute, minInterval: 10 * time.Second, interval: 2 * time.Minute, maxConns: 16}, cfg.beatWindows(), s.dir, clk)
+	s.beats.noSync = true
 	m.beats = s.beats
 }
 
 func (w *world) stop(s *side) { s.m, s.beats = nil, nil }
+
+// shutdown is a host powered off or rebooted in order: its warden says
+// goodbye, out of its turn, and then the whole host is gone.
+func (w *world) shutdown(s *side) func() {
+	return func() {
+		if s.m != nil {
+			s.last, s.asked, s.answered = s.m.beatAnswer(), true, true // its own mailer first, then the goodbye with the answer
+		}
+		s.leaving = true
+		w.now = w.now.Add(30 * time.Second) // not in the second of its last beat
+		w.beat(s)
+		w.now = w.now.Add(-30 * time.Second)
+		s.leaving = false
+		w.stop(s)
+		s.wardenUp = false
+	}
+}
+
+// boot is the host up again: a new boot of the machine for its warden.
+func (w *world) boot(s *side) func() {
+	return func() {
+		s.boots++
+		s.seq, s.asked, s.answered, s.last, s.minted = 0, false, false, expectations.BeatAnswer{}, time.Time{}
+		w.start(s)
+		s.wardenUp = true
+	}
+}
+
+// tokenTaken is the service token's own clock rule (pkg/auth): a warden
+// mints a token for five minutes and uses it until thirty seconds are left;
+// the receiver refuses one issued more than five seconds ahead of its clock
+// or ended more than five seconds ago. The worlds hand beats to the keeper
+// directly, so the rule is applied here.
+func (w *world) tokenTaken(from, to *side) bool {
+	sender := w.now.Add(from.skew)
+	if from.minted.IsZero() || !sender.Before(from.minted.Add(4*time.Minute+30*time.Second)) || sender.Before(from.minted) {
+		from.minted = sender
+	}
+	receiver := w.now.Add(to.skew)
+	return !from.minted.After(receiver.Add(5*time.Second)) && !receiver.After(from.minted.Add(5*time.Minute+5*time.Second))
+}
 
 func (w *world) on(when time.Time, f func()) { w.events[when] = append(w.events[when], f) }
 
@@ -103,7 +256,7 @@ func (w *world) beat(s *side) {
 		return
 	}
 	s.seq++
-	b := expectations.Beat{Host: s.host, BootID: beatBootA, Sequence: s.seq, Checked: 100, Path: expectations.AlertPath{State: expectations.PathUnknown}}
+	b := expectations.Beat{Host: s.host, BootID: fmt.Sprintf("%08x%s", s.boots, beatBootA[8:]), Sequence: s.seq, Checked: 100, Path: expectations.AlertPath{State: expectations.PathUnknown}}
 	if s.asked && !s.wordless {
 		// What its mailer last told it; when the mailer gave no answer the
 		// warden says so and keeps the role and the day it last heard.
@@ -112,18 +265,29 @@ func (w *world) beat(s *side) {
 			b.Path.State, b.Path.LastReceipt = expectations.PathNoAnswer, 0
 		}
 	}
+	b.Leaving = s.leaving
 	raw, err := b.Encode()
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	s.asked, s.answered = true, false
-	if s.m != nil {
+	switch {
+	case s.m != nil && s.doorShut:
+		// A mailer that runs and refuses: not "no answer". The warden says
+		// it knows nothing of its mailer (pkg/expectations, BeatAnswer).
+		s.asked = false
+		s.beats.noteRefusal(refAuth)
+	case s.m != nil:
 		if status, reason := s.beats.take(s.host, strings.NewReader(string(raw))); reason != "" {
 			w.t.Fatalf("%s's own mailer refused its warden: %d %s", s.host, status, reason)
 		}
 		s.last, s.answered = s.m.beatAnswer(), true
 	}
 	if o := w.other(s); w.link && o.m != nil {
+		if !w.tokenTaken(s, o) {
+			o.beats.noteRefusal(refAuth)
+			return
+		}
 		if status, reason := o.beats.take(s.host, strings.NewReader(string(raw))); reason != "" {
 			w.t.Fatalf("%s's mailer refused %s's warden: %d %s", o.host, s.host, status, reason)
 		}
@@ -164,6 +328,8 @@ func (w *world) run(end time.Time, order []int) {
 		for _, f := range w.events[w.now] {
 			f()
 		}
+		w.notify(w.west)
+		w.notify(w.east)
 		for _, act := range order {
 			switch act {
 			case actTickWest:
@@ -184,6 +350,7 @@ func (w *world) run(end time.Time, order []int) {
 				}
 			}
 		}
+		w.note()
 	}
 }
 
@@ -200,17 +367,9 @@ func (s *side) mails(urgency string) []Message {
 	return out
 }
 
-func (s *side) outbox(outcome string) (n int) {
-	if s.m == nil {
-		return 0
-	}
-	for _, e := range s.m.Status(true).Outbox {
-		if e.Outcome == outcome {
-			n++
-		}
-	}
-	return n
-}
+// outbox is how often the side's mailer wrote an outcome down (counted as
+// it happens: the outbox itself keeps the last fifty).
+func (s *side) outbox(outcome string) int { return s.outcomes[outcome] }
 
 func ticket(s *side, name string) {
 	a := alert("firing", name, "slow")
@@ -230,108 +389,113 @@ func refuse(s *side, on bool) {
 	}
 }
 
+// dayWant is what one day of a scenario comes to.
+type dayWant struct {
+	west, east int    // digests on the day
+	eastSays   string // in the standby's digest, when it sends one
+	yielded    int    // the primary's outbox
+	held       int    // the standby's outbox
+	eastPages  int
+}
+
+// dayScenarios are the states of one day between two mailers; the
+// simulation's table (sim_test.go) reads them too.
+var dayScenarios = []struct {
+	name  string
+	setup func(w *world)
+	want  dayWant
+}{
+	{"all in order, a ticket open on the primary", func(w *world) {
+		w.on(at(8, 30), func() { ticket(w.west, "overlay") })
+	}, dayWant{west: 1}},
+	{"a quiet day: nothing to say, and the standby does not read that as a failure", func(w *world) {}, dayWant{}},
+	{"the primary's relay refuses until ten past: it sends inside its own time", func(w *world) {
+		w.on(at(8, 30), func() { ticket(w.west, "overlay"); refuse(w.west, true) })
+		w.on(at(9, 10), func() { refuse(w.west, false) })
+	}, dayWant{west: 1}},
+	{"the primary's relay refuses until twenty past: the day is the standby's, and the primary does not send after it", func(w *world) {
+		w.on(at(8, 30), func() { ticket(w.west, "overlay"); refuse(w.west, true) })
+		w.on(at(9, 20), func() { refuse(w.west, false) })
+	}, dayWant{east: 1, eastSays: "west has not sent today's", yielded: 1}},
+	{"the primary's relay refuses all day", func(w *world) {
+		w.on(at(8, 30), func() { ticket(w.west, "overlay"); refuse(w.west, true) })
+	}, dayWant{east: 1, eastSays: "from the standby mailer on east", yielded: 1}},
+	{"the primary's mailer stops before the digest, its warden beats on", func(w *world) {
+		w.on(at(8, 30), func() { ticket(w.west, "overlay") })
+		w.on(at(8, 50), func() { w.stop(w.west) })
+	}, dayWant{east: 1, eastSays: "west's mailer does not answer its own warden"}},
+	{"the primary sends, then its mailer stops and its warden forgets what it was told: the day stays dealt with", func(w *world) {
+		w.on(at(8, 30), func() { ticket(w.west, "overlay") })
+		w.on(at(9, 10), func() {
+			w.stop(w.west)
+			w.west.last, w.west.asked, w.west.answered = expectations.BeatAnswer{}, false, false
+		})
+	}, dayWant{west: 1}},
+	{"the primary's warden stops inside the primary's time, then the primary sends: a beat from before the standby's time is no word", func(w *world) {
+		// A long silence window, so that the last beat still counts as
+		// beating when the standby's time begins.
+		w.east.silentAfter = 45 * time.Minute
+		w.on(at(8, 30), func() { ticket(w.west, "overlay"); refuse(w.west, true) })
+		w.on(at(9, 10), func() { w.west.wardenUp = false })
+		w.on(at(9, 12), func() { refuse(w.west, false) })
+	}, dayWant{west: 1, held: 1}},
+	{"the primary's warden beats and never carries its mailer's word, and the primary's relay refuses: a word that does not come is no word", func(w *world) {
+		w.west.wordless = true
+		w.on(at(8, 30), func() { ticket(w.west, "overlay"); refuse(w.west, true) })
+	}, dayWant{yielded: 1, held: 1}},
+	{"the primary's whole host stops before the digest: the standby cannot tell, and holds", func(w *world) {
+		w.on(at(8, 50), func() { w.stop(w.west); w.west.wardenUp = false })
+	}, dayWant{held: 1}},
+	{"the same, and an alert path gone is mailed at once: one page, no digest", func(w *world) {
+		w.east.immediate = true
+		w.on(at(8, 50), func() { w.stop(w.west); w.west.wardenUp = false })
+	}, dayWant{held: 1, eastPages: 1}},
+	{"a split from before the digest, both alive: each sees the other silent, the primary sends, the standby holds", func(w *world) {
+		w.on(at(8, 30), func() { ticket(w.west, "overlay") })
+		w.on(at(8, 40), func() { w.link = false })
+	}, dayWant{west: 1, held: 1}},
+	{"the same split, mended in the afternoon: the standby learns the primary sent", func(w *world) {
+		w.on(at(8, 30), func() { ticket(w.west, "overlay") })
+		w.on(at(8, 40), func() { w.link = false })
+		w.on(at(14, 0), func() { w.link = true })
+	}, dayWant{west: 1, held: 1}},
+	{"a split that is mended before the standby's time", func(w *world) {
+		w.on(at(8, 30), func() { ticket(w.west, "overlay") })
+		w.on(at(8, 40), func() { w.link = false })
+		w.on(at(9, 10), func() { w.link = true })
+	}, dayWant{west: 1}},
+	{"a split in which the primary's relay refuses too: nobody can tell, nobody doubles", func(w *world) {
+		w.on(at(8, 30), func() { ticket(w.west, "overlay"); refuse(w.west, true) })
+		w.on(at(8, 40), func() { w.link = false })
+		w.on(at(12, 0), func() { refuse(w.west, false) })
+	}, dayWant{yielded: 1, held: 1}},
+	{"the standby's clock four minutes ahead", func(w *world) {
+		w.east.skew = 4 * time.Minute
+		w.on(at(8, 30), func() { ticket(w.west, "overlay"); refuse(w.west, true) })
+		w.on(at(9, 13), func() { refuse(w.west, false) })
+	}, dayWant{west: 1}},
+	{"the standby's clock four minutes behind, the primary's relay down", func(w *world) {
+		w.east.skew = -4 * time.Minute
+		w.on(at(8, 30), func() { ticket(w.west, "overlay"); refuse(w.west, true) })
+	}, dayWant{east: 1, yielded: 1}},
+	{"both set standby: neither takes an alert; the host whose name sorts first says so, once a day", func(w *world) {
+		w.west.role, w.east.role = expectations.RoleStandby, expectations.RoleStandby
+	}, dayWant{east: 1, eastSays: "Both mailers are set standby (ALERT_MAILER_ROLE on east and on west)"}},
+	{"the standby is restarted at ten, after the primary sent", func(w *world) {
+		w.on(at(8, 30), func() { ticket(w.west, "overlay") })
+		w.on(at(9, 40), func() { w.stop(w.east) })
+		w.on(at(10, 0), func() { w.start(w.east) })
+	}, dayWant{west: 1}},
+	{"the primary is restarted at ten on a quiet day: no day is given up for nothing", func(w *world) {
+		w.on(at(8, 50), func() { w.stop(w.west) })
+		w.on(at(10, 0), func() { w.start(w.west) })
+	}, dayWant{east: 1, eastSays: "does not answer its own warden"}},
+}
+
 // One digest between the two mailers, whatever happens to one of them, in
 // both orders of start and every order of what happens within a minute.
 func TestOneDigestADayBetweenTwoMailers(t *testing.T) {
-	type want struct {
-		west, east int    // digests on the day
-		eastSays   string // in the standby's digest, when it sends one
-		yielded    int    // the primary's outbox
-		held       int    // the standby's outbox
-		eastPages  int
-	}
-	scenarios := []struct {
-		name  string
-		setup func(w *world)
-		want  want
-	}{
-		{"all in order, a ticket open on the primary", func(w *world) {
-			w.on(at(8, 30), func() { ticket(w.west, "overlay") })
-		}, want{west: 1}},
-		{"a quiet day: nothing to say, and the standby does not read that as a failure", func(w *world) {}, want{}},
-		{"the primary's relay refuses until ten past: it sends inside its own time", func(w *world) {
-			w.on(at(8, 30), func() { ticket(w.west, "overlay"); refuse(w.west, true) })
-			w.on(at(9, 10), func() { refuse(w.west, false) })
-		}, want{west: 1}},
-		{"the primary's relay refuses until twenty past: the day is the standby's, and the primary does not send after it", func(w *world) {
-			w.on(at(8, 30), func() { ticket(w.west, "overlay"); refuse(w.west, true) })
-			w.on(at(9, 20), func() { refuse(w.west, false) })
-		}, want{east: 1, eastSays: "west has not sent today's", yielded: 1}},
-		{"the primary's relay refuses all day", func(w *world) {
-			w.on(at(8, 30), func() { ticket(w.west, "overlay"); refuse(w.west, true) })
-		}, want{east: 1, eastSays: "from the standby mailer on east", yielded: 1}},
-		{"the primary's mailer stops before the digest, its warden beats on", func(w *world) {
-			w.on(at(8, 30), func() { ticket(w.west, "overlay") })
-			w.on(at(8, 50), func() { w.stop(w.west) })
-		}, want{east: 1, eastSays: "west's mailer does not answer its own warden"}},
-		{"the primary sends, then its mailer stops and its warden forgets what it was told: the day stays dealt with", func(w *world) {
-			w.on(at(8, 30), func() { ticket(w.west, "overlay") })
-			w.on(at(9, 10), func() {
-				w.stop(w.west)
-				w.west.last, w.west.asked, w.west.answered = expectations.BeatAnswer{}, false, false
-			})
-		}, want{west: 1}},
-		{"the primary's warden stops inside the primary's time, then the primary sends: a beat from before the standby's time is no word", func(w *world) {
-			// A long silence window, so that the last beat still counts as
-			// beating when the standby's time begins.
-			w.east.silentAfter = 45 * time.Minute
-			w.on(at(8, 30), func() { ticket(w.west, "overlay"); refuse(w.west, true) })
-			w.on(at(9, 10), func() { w.west.wardenUp = false })
-			w.on(at(9, 12), func() { refuse(w.west, false) })
-		}, want{west: 1, held: 1}},
-		{"the primary's warden beats and never carries its mailer's word, and the primary's relay refuses: a word that does not come is no word", func(w *world) {
-			w.west.wordless = true
-			w.on(at(8, 30), func() { ticket(w.west, "overlay"); refuse(w.west, true) })
-		}, want{yielded: 1, held: 1}},
-		{"the primary's whole host stops before the digest: the standby cannot tell, and holds", func(w *world) {
-			w.on(at(8, 50), func() { w.stop(w.west); w.west.wardenUp = false })
-		}, want{held: 1}},
-		{"the same, and an alert path gone is mailed at once: one page, no digest", func(w *world) {
-			w.east.immediate = true
-			w.on(at(8, 50), func() { w.stop(w.west); w.west.wardenUp = false })
-		}, want{held: 1, eastPages: 1}},
-		{"a split from before the digest, both alive: each sees the other silent, the primary sends, the standby holds", func(w *world) {
-			w.on(at(8, 30), func() { ticket(w.west, "overlay") })
-			w.on(at(8, 40), func() { w.link = false })
-		}, want{west: 1, held: 1}},
-		{"the same split, mended in the afternoon: the standby learns the primary sent", func(w *world) {
-			w.on(at(8, 30), func() { ticket(w.west, "overlay") })
-			w.on(at(8, 40), func() { w.link = false })
-			w.on(at(14, 0), func() { w.link = true })
-		}, want{west: 1, held: 1}},
-		{"a split that is mended before the standby's time", func(w *world) {
-			w.on(at(8, 30), func() { ticket(w.west, "overlay") })
-			w.on(at(8, 40), func() { w.link = false })
-			w.on(at(9, 10), func() { w.link = true })
-		}, want{west: 1}},
-		{"a split in which the primary's relay refuses too: nobody can tell, nobody doubles", func(w *world) {
-			w.on(at(8, 30), func() { ticket(w.west, "overlay"); refuse(w.west, true) })
-			w.on(at(8, 40), func() { w.link = false })
-			w.on(at(12, 0), func() { refuse(w.west, false) })
-		}, want{yielded: 1, held: 1}},
-		{"the standby's clock four minutes ahead", func(w *world) {
-			w.east.skew = 4 * time.Minute
-			w.on(at(8, 30), func() { ticket(w.west, "overlay"); refuse(w.west, true) })
-			w.on(at(9, 13), func() { refuse(w.west, false) })
-		}, want{west: 1}},
-		{"the standby's clock four minutes behind, the primary's relay down", func(w *world) {
-			w.east.skew = -4 * time.Minute
-			w.on(at(8, 30), func() { ticket(w.west, "overlay"); refuse(w.west, true) })
-		}, want{east: 1, yielded: 1}},
-		{"both set standby: neither takes an alert; the host whose name sorts first says so, once a day", func(w *world) {
-			w.west.role, w.east.role = expectations.RoleStandby, expectations.RoleStandby
-		}, want{east: 1, eastSays: "Both mailers are set standby (ALERT_MAILER_ROLE on east and on west)"}},
-		{"the standby is restarted at ten, after the primary sent", func(w *world) {
-			w.on(at(8, 30), func() { ticket(w.west, "overlay") })
-			w.on(at(9, 40), func() { w.stop(w.east) })
-			w.on(at(10, 0), func() { w.start(w.east) })
-		}, want{west: 1}},
-		{"the primary is restarted at ten on a quiet day: no day is given up for nothing", func(w *world) {
-			w.on(at(8, 50), func() { w.stop(w.west) })
-			w.on(at(10, 0), func() { w.start(w.west) })
-		}, want{east: 1, eastSays: "does not answer its own warden"}},
-	}
-	for _, sc := range scenarios {
+	for _, sc := range dayScenarios {
 		for _, first := range []string{"west", "east"} {
 			for i, order := range orders() {
 				// Which host starts first matters in the first five minutes
@@ -354,7 +518,7 @@ func TestOneDigestADayBetweenTwoMailers(t *testing.T) {
 					b.wardenUp = false
 					w.on(at(8, 5), func() { w.start(b); b.wardenUp = true })
 					w.run(at(18, 0), order)
-					got := want{west: len(w.west.mails("ticket")), east: len(w.east.mails("ticket")), yielded: w.west.outbox("yielded"), held: w.east.outbox("standby-held"),
+					got := dayWant{west: len(w.west.mails("ticket")), east: len(w.east.mails("ticket")), yielded: w.west.outbox("yielded"), held: w.east.outbox("standby-held"),
 						eastPages: len(w.east.mails("page")), eastSays: sc.want.eastSays}
 					if got != sc.want {
 						t.Fatalf("got %+v, want %+v\nwest: %q\neast: %q", got, sc.want, subjects(w.west.mail), subjects(w.east.mail))
@@ -422,8 +586,9 @@ func TestASilentPrimaryIsOnePageAndNoDigest(t *testing.T) {
 }
 
 // One mail per outage and per immediate_key_window: a host that comes back
-// and goes again inside the hour is not mailed twice; past the hour a new
-// outage is news. Coming back is never a mail.
+// and goes again inside the hour is not mailed twice, if it is back before
+// the hour is over; past the hour a new outage is news. Coming back is never
+// a mail.
 func TestTheMailAtOnceIsOncePerWindow(t *testing.T) {
 	w := newWorld(t)
 	w.east.immediate = true
@@ -442,7 +607,7 @@ func TestTheMailAtOnceIsOncePerWindow(t *testing.T) {
 	if got := w.east.outbox("unchanged"); got != 1 {
 		t.Errorf("the second outage was not written down as not mailed: %d", got)
 	}
-	w.on(at(11, 30), up)
+	w.on(at(11, 26), up)  // back before the window ended at about 11:31: the mail that waited is not owed
 	w.on(at(12, 0), down) // silent about 12:11: past the hour
 	w.run(at(12, 30), orders()[5])
 	pages := w.east.mails("page")
@@ -453,6 +618,40 @@ func TestTheMailAtOnceIsOncePerWindow(t *testing.T) {
 		if p.Subject != "[page] west silent" {
 			t.Errorf("a mail at once that is no outage: %q", p.Subject)
 		}
+	}
+}
+
+// M1. A second outage inside the window that does not end: the mail for it
+// waits for the window and then goes. Four days with the primary's host
+// gone are not one mail about an outage that was over.
+func TestAnOutageInsideTheWindowIsMailedWhenTheWindowEnds(t *testing.T) {
+	w := newWorld(t)
+	w.east.immediate = true
+	w.now = at(10, 0)
+	w.start(w.west)
+	w.start(w.east)
+	down := func() { w.stop(w.west); w.west.wardenUp = false }
+	up := func() { w.start(w.west); w.west.wardenUp = true }
+	w.on(at(10, 20), down) // silent, and mailed, about 10:31
+	w.on(at(10, 40), up)
+	w.on(at(10, 50), down) // for good
+	w.run(at(11, 25), orders()[5])
+	if n := len(w.east.mails("page")); n != 1 {
+		t.Fatalf("%d pages inside the window, want 1: %q", n, subjects(w.east.mail))
+	}
+	w.run(at(96, 0), orders()[5])
+	pages := w.east.mails("page")
+	if len(pages) != 2 {
+		t.Fatalf("four days with west gone: %d pages, want the first outage's and this one's: %q", len(pages), subjects(w.east.mail))
+	}
+	if first, went := w.east.sentAt[0], w.east.sentAt[1]; went.Before(first.Add(time.Hour)) || went.After(first.Add(time.Hour+2*time.Minute)) {
+		t.Errorf("the mail that waited for the window went at %s, want an hour after the first at %s", went.Format("15:04"), first.Format("15:04"))
+	}
+	if got := w.east.outbox("unchanged"); got != 1 {
+		t.Errorf("the wait was written down %d times, want once", got)
+	}
+	if d := w.east.mails("ticket"); len(d) != 0 {
+		t.Fatalf("the standby sent a digest it could not know was the only one: %q", subjects(w.east.mail))
 	}
 }
 
@@ -470,7 +669,9 @@ func TestTheMailAtOnceIsRetriedAndCapped(t *testing.T) {
 	if n := len(w.east.mails("page")); n != 1 {
 		t.Fatalf("%d pages after the relay took mail again; want the one that was owed: %q", n, subjects(w.east.mail))
 	}
-	// A cap that is spent holds it back, counted, and it is not tried again.
+	// A cap that is spent holds it back, counted once; it is owed, and goes
+	// when the cap is fresh if the outage still stands (review 2026-12-25,
+	// M1: before, it was dropped for the whole outage).
 	w2 := newWorld(t)
 	w2.east.immediate = true
 	w2.now = at(10, 0)
@@ -484,6 +685,17 @@ func TestTheMailAtOnceIsRetriedAndCapped(t *testing.T) {
 	}
 	if got := w2.east.m.Status(false).HeldToday; got != 1 {
 		t.Errorf("held today = %d, want the one page, once", got)
+	}
+	w2.run(at(24, 10), orders()[0])
+	if p := w2.east.mails("page"); len(p) != 1 || p[0].Subject != "[page] west silent" {
+		t.Fatalf("the page the cap held did not go when the cap was fresh: %q", subjects(w2.east.mail))
+	}
+	if went := w2.east.sentAt[0]; went.Before(at(24, 0)) || went.After(at(24, 3)) {
+		t.Errorf("it went at %s, want just past midnight", went.Format("Jan 2 15:04"))
+	}
+	w2.run(at(72, 0), orders()[0])
+	if p := w2.east.mails("page"); len(p) != 1 {
+		t.Fatalf("it went more than once: %q", subjects(w2.east.mail))
 	}
 }
 
@@ -520,12 +732,12 @@ func TestOnlyTheAlertPathGoneIsMailedAtOnce(t *testing.T) {
 	}
 }
 
-// "West up, alert path down": the primary's stack is gone and its mailer
-// says so; the standby mails it at once, once, and still sends no digest
-// while the primary's mailer deals with its own day.
-func TestAlertPathDownIsMailedAtOnceByTheStandby(t *testing.T) {
+// The primary's Alertmanager is gone and its mailer stands: that mailer says
+// it at once, once, and the standby, which hears "no receipt", does not say
+// the same thing a second time. It is held as open there all the same.
+func TestAStackGoneIsSaidByTheMailerThatStandsAndNotTwice(t *testing.T) {
 	w := newWorld(t)
-	w.east.immediate = true
+	w.west.immediate, w.east.immediate = true, true
 	w.now = at(10, 0)
 	w.start(w.west)
 	w.start(w.east)
@@ -533,12 +745,15 @@ func TestAlertPathDownIsMailedAtOnceByTheStandby(t *testing.T) {
 	w.west.m.cfg.PipelineSilentAfter = 20 * time.Minute
 	w.on(at(10, 10), func() { _ = w.west.m.PipelineSeen() })
 	w.run(at(12, 0), orders()[0])
-	pages := w.east.mails("page")
-	if len(pages) != 1 || pages[0].Subject != "[page] west up, alert path down" || !strings.Contains(pages[0].Body, "its mailer has had no receipt from Alertmanager since Dec 25 10:10 CST") {
-		t.Fatalf("pages: %+v", pages)
+	pages := w.west.mails("page")
+	if len(pages) != 1 || pages[0].Subject != "[page] alert pipeline silent" || !strings.Contains(pages[0].Body, "since Dec 25 10:10 CST") {
+		t.Fatalf("west's pages: %+v", pages)
 	}
-	if n := len(w.east.mails("ticket")); n != 0 {
-		t.Errorf("the standby sent a digest: %q", subjects(w.east.mail))
+	if len(w.east.mail.sent) != 0 {
+		t.Errorf("the standby said it too: %q", subjects(w.east.mail))
+	}
+	if f, open := w.east.m.st.BeatOpen["west"]; !open || f.Kind != beatPathDown || f.Owed {
+		t.Errorf("the standby holds west as %+v (open %t), want path-down with nothing owed", f, open)
 	}
 }
 

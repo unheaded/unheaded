@@ -135,8 +135,8 @@ func FuzzBeat(f *testing.F) {
 				t.Fatal(err)
 			}
 		}
-		if n := strings.Count(buf.String(), "unheaded_beat_state{"); n != 8 {
-			t.Fatalf("%d state series, want 8 (a request made one)", n)
+		if n := strings.Count(buf.String(), "unheaded_beat_state{"); n != 2*len(beatStates) {
+			t.Fatalf("%d state series, want %d (a request made one)", n, 2*len(beatStates))
 		}
 		if n := strings.Count(buf.String(), "unheaded_beat_refused_total{"); n != len(beatRefusals) {
 			t.Fatalf("%d refusal series, want %d (a request made one)", n, len(beatRefusals))

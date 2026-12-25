@@ -38,6 +38,10 @@ type endpoint struct {
 	srv   *http.Server
 	tls   bool // served through pkg/tls with the server's own TLS config
 	limit int  // at most this many connections at once; 0: no bound of its own
+	// perSource: of those, at most this many from one address (0: no bound);
+	// one more from it is closed unread and turnedAway is called.
+	perSource  int
+	turnedAway func()
 }
 
 // listeners binds and serves the endpoints.
@@ -59,7 +63,7 @@ func (e *endpoint) bind() (net.Listener, error) {
 		return nil, err
 	}
 	if e.limit > 0 {
-		ln = newLimitListener(ln, e.limit)
+		ln = newLimitListener(ln, e.limit, e.perSource, e.turnedAway)
 	}
 	return ln, nil
 }

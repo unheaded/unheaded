@@ -67,7 +67,7 @@ func newBeatRig(t *testing.T) *beatRig {
 		t.Fatal(err)
 	}
 	r.m.role = cfg.role
-	r.beats = newBeats(cfg.beat, cfg.settings.BeatSilentAfter, cfg.stateDir, r.c.now)
+	r.beats = newBeats(cfg.beat, cfg.settings.beatWindows(), cfg.stateDir, r.c.now)
 	r.m.beats = r.beats
 	for _, c := range r.beats.collectors() {
 		r.reg.MustRegister(c)
@@ -84,7 +84,7 @@ func newBeatRig(t *testing.T) *beatRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	go func() { _ = pqtls.Serve(srv, newLimitListener(ln, cfg.beat.maxConns)) }()
+	go func() { _ = pqtls.Serve(srv, newLimitListener(ln, cfg.beat.maxConns, cfg.beat.maxPerSrc, nil)) }()
 	t.Cleanup(func() { _ = srv.Close() })
 	r.url = "https://" + ln.Addr().String()
 	r.client = &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{
@@ -460,7 +460,7 @@ func TestBeatsAreRememberedAcrossARestart(t *testing.T) {
 		t.Fatalf("beats.json: %v, mode %v; want 0600", err, st.Mode().Perm())
 	}
 	r.c.t = r.c.t.Add(3 * time.Minute)
-	again := newBeats(r.cfg.beat, r.cfg.settings.BeatSilentAfter, r.cfg.stateDir, r.c.now)
+	again := newBeats(r.cfg.beat, r.cfg.settings.beatWindows(), r.cfg.stateDir, r.c.now)
 	if status, reason := again.take("west", bytes.NewReader(encode(t, beatOf("west", beatBootA, 7)))); status != http.StatusConflict || reason != refReplay {
 		t.Errorf("the same beat after a restart: %d %s, want a replay", status, reason)
 	}
@@ -480,7 +480,7 @@ func TestBeatsAreRememberedAcrossARestart(t *testing.T) {
 	// meanwhile: after its start the host is not known, and not silent
 	// until a whole window has passed with no beat.
 	r.c.t = r.c.t.Add(45 * time.Minute)
-	late := newBeats(r.cfg.beat, r.cfg.settings.BeatSilentAfter, r.cfg.stateDir, r.c.now)
+	late := newBeats(r.cfg.beat, r.cfg.settings.beatWindows(), r.cfg.stateDir, r.c.now)
 	if v := late.of("west", r.c.now()); v.State != beatUnknown {
 		t.Errorf("at a start 48 minutes after the last beat: %s, want unknown", v.State)
 	}
@@ -503,7 +503,7 @@ func TestBeatsAreRememberedAcrossARestart(t *testing.T) {
 			t.Fatal(err)
 		}
 		_ = os.Remove(file + ".refused")
-		b := newBeats(r.cfg.beat, r.cfg.settings.BeatSilentAfter, r.cfg.stateDir, r.c.now)
+		b := newBeats(r.cfg.beat, r.cfg.settings.beatWindows(), r.cfg.stateDir, r.c.now)
 		if _, err := os.Stat(file + ".refused"); err != nil || !b.fileRefused {
 			t.Errorf("%s: not put aside (%v, refused %t)", name, err, b.fileRefused)
 		}
@@ -518,7 +518,7 @@ func TestBeatsAreRememberedAcrossARestart(t *testing.T) {
 	if err := os.WriteFile(file, []byte(stale), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	b := newBeats(r.cfg.beat, r.cfg.settings.BeatSilentAfter, r.cfg.stateDir, r.c.now)
+	b := newBeats(r.cfg.beat, r.cfg.settings.beatWindows(), r.cfg.stateDir, r.c.now)
 	if _, kept := b.hosts["north"]; kept || b.hosts["west"].Path != "" || b.hosts["west"].Role != "" || b.hosts["west"].DigestDay != "" {
 		t.Errorf("stale or malformed fields were kept: %+v", b.hosts["west"])
 	}
@@ -805,7 +805,7 @@ func TestBeatSeriesBesideTheHeartbeat(t *testing.T) {
 		}
 	}
 	// A beat does not move the heartbeat's gauge, nor the heartbeat the beat's.
-	if strings.Count(text, "unheaded_beat_state{") != 8 || strings.Count(text, "unheaded_beat_last_seen_timestamp_seconds{") != 2 {
+	if strings.Count(text, "unheaded_beat_state{") != 2*len(beatStates) || strings.Count(text, "unheaded_beat_last_seen_timestamp_seconds{") != 2 {
 		t.Errorf("a request made a series:\n%s", text)
 	}
 }
@@ -980,7 +980,7 @@ func TestBeatConnectionsAreBounded(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer inner.Close()
-	l := newLimitListener(inner, 2)
+	l := newLimitListener(inner, 2, 0, nil)
 	accepted := make(chan net.Conn, 8)
 	go func() {
 		for {
@@ -1038,7 +1038,7 @@ func beatHandlerForTest(t testing.TB) (*Beats, http.Handler, *authtest.Fixture, 
 	c := &clock{time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)}
 	cfg := &beatConfig{hosts: map[string]string{"west": "warden-west", "east": "warden-east"}, order: []string{"east", "west"}, self: "west",
 		audience: beatAudience("west"), trustDir: f.Trust, canary: filepath.Join(t.TempDir(), "none"), skew: 5 * time.Minute, minInterval: 10 * time.Second, interval: 2 * time.Minute, maxConns: 16}
-	b := newBeats(cfg, 10*time.Minute, t.TempDir(), c.now)
+	b := newBeats(cfg, beatWindows{10 * time.Minute, 24 * time.Hour}, t.TempDir(), c.now)
 	h, err := b.handler(func() expectations.BeatAnswer {
 		return expectations.BeatAnswer{Path: expectations.AlertPath{State: expectations.PathUnknown, Role: expectations.RolePrimary}}
 	})

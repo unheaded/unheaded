@@ -38,7 +38,10 @@ package main
 //     has sent its own. The standby says once in its outbox that it holds
 //     the day, and sends the moment a beat gives it rule 3's word. That the
 //     primary's host is silent is told apart from the digest: a line for the
-//     next digest, or with beat.immediate one mail at once per outage.
+//     next digest, or with beat.immediate one mail at once per outage, which
+//     says that the host is silent and that no digest will come from it. So
+//     a day on which the primary's whole host is dead is one mail from the
+//     standby, not silence.
 //  6. A role is a setting, written down on each host (with another mailer
 //     named there is no default), and never the other host's word: nothing a
 //     beat says makes a primary stop sending. Inside its own time the primary
@@ -72,9 +75,17 @@ import (
 // beatFinding is one host the mailer holds as silent or with its alert path
 // down, from when it opened until beats are in order again: one outage.
 type beatFinding struct {
-	Kind   string    `json:"kind"`   // beatSilent or beatPathDown, as it is now
-	Since  time.Time `json:"since"`  // when the outage began, this mailer's clock
-	Mailed bool      `json:"mailed"` // the mail at once for this outage is done with: sent, or not owed
+	Kind   string    `json:"kind"`           // beatSilent or beatPathDown, as it is now
+	Since  time.Time `json:"since"`          // when the outage began, this mailer's clock
+	Mailed bool      `json:"mailed"`         // the mail at once for this outage went
+	Owed   bool      `json:"owed,omitempty"` // it is this mailer's to send and has not gone
+	// Deferred: why the mail that is owed may not go yet: "window" (the last
+	// one for this host is under immediate_key_window old) or "capped".
+	// Written down once; it goes at the first tick that lets it, if the
+	// outage still stands. OwedSaid: how many mails that go at once and wait
+	// on that host a mail from here has told of.
+	Deferred string `json:"deferred,omitempty"`
+	OwedSaid int    `json:"owed_said,omitempty"`
 }
 
 // peerView is the other mailer's host as its beats show it; the zero view
@@ -201,20 +212,29 @@ func (m *Mailer) beatCheck() error {
 				m.record(Message{Urgency: "page", Subject: "[page] " + beatSubject(v.Host, v.State)}, "digest")
 			}
 			open.Kind = v.State
-			// One mail at once per outage, when the host is the one whose
-			// alert path this is: the primary's, as its standby sees it.
-			// Under delivery: immediate every such finding is a page.
-			if !open.Mailed {
-				switch {
-				case !m.cfg.digestOnly(), m.cfg.BeatImmediate && role == expectations.RoleStandby && v.Host == m.role.peer:
-					done, err := m.mailBeat(v, now)
-					if err != nil && firstErr == nil {
-						firstErr = err
-					}
-					open.Mailed = done
-				default:
-					open.Mailed = true // not owed: the digest says it
+			atOnce, waiting := m.beatAtOnce(v)
+			// Fewer wait than were told of: some went or ended, and the
+			// next one that waits is news.
+			open.OwedSaid = min(open.OwedSaid, waiting)
+			switch {
+			case waiting > open.OwedSaid:
+				// Mail that goes at once waits on that host and cannot
+				// leave it: said now, whatever was said of the outage.
+				done, err := m.mailBeat(v, now, &open, true)
+				if err != nil && firstErr == nil {
+					firstErr = err
 				}
+				if open.Owed = !done; done {
+					open.Mailed, open.OwedSaid = true, waiting
+				}
+			case atOnce && !open.Mailed:
+				done, err := m.mailBeat(v, now, &open, false)
+				if err != nil && firstErr == nil {
+					firstErr = err
+				}
+				open.Mailed, open.Owed = done, !done
+			default:
+				open.Owed = false // said, or not this mailer's to say at once: the digest has it
 			}
 			if cur, ok := m.st.BeatOpen[v.Host]; !ok || cur != open {
 				if m.st.BeatOpen == nil {
@@ -223,11 +243,19 @@ func (m *Mailer) beatCheck() error {
 				m.st.BeatOpen[v.Host] = open
 				changed = true
 			}
-		case beatOK:
+		case beatOK, beatAway:
 			if was {
 				delete(m.st.BeatOpen, v.Host)
-				m.st.Resolved = append(m.st.Resolved, fmt.Sprintf("%s: %s since %s, in order again at %s", v.Host, beatWords(open.Kind),
-					open.Since.In(m.cfg.Loc).Format("Jan 2 15:04"), v.LastSeen.In(m.cfg.Loc).Format("Jan 2 15:04")))
+				end := "in order again at"
+				if v.State == beatAway {
+					end = "heard again when it was shut down at"
+				}
+				line := fmt.Sprintf("%s: %s since %s, %s %s", v.Host, beatWords(open.Kind),
+					open.Since.In(m.cfg.Loc).Format("Jan 2 15:04"), end, v.LastSeen.In(m.cfg.Loc).Format("Jan 2 15:04"))
+				if open.Owed {
+					line += "; the mail at once for it never went (" + m.deferredWhy(open.Deferred) + ")"
+				}
+				m.st.Resolved = append(m.st.Resolved, line)
 				m.record(Message{Urgency: "page", Subject: "[page] " + v.Host + " back"}, "digest")
 				changed = true
 			}
@@ -240,6 +268,56 @@ func (m *Mailer) beatCheck() error {
 		}
 	}
 	return firstErr
+}
+
+// deferredWhy is why a mail at once has not gone, for a person.
+func (m *Mailer) deferredWhy(why string) string {
+	switch why {
+	case "window":
+		return "the last one for this host is under " + m.cfg.ImmediateKeyWindow.String() + " old"
+	case "capped":
+		return "the caps held it"
+	}
+	return "the relay refused it"
+}
+
+// beatAtOnce says whether a host's outage is this mailer's to mail at once,
+// and how many mails that go at once wait on that host for this one to say.
+//
+// One outage is said at once by one mailer, the one that can; said by both
+// it is the same news twice.
+//
+// A standby mails at once about one host only, the primary's: that host's
+// alert path is the one a person is told by. With beat.immediate it does so
+// when the primary's mailer cannot say it itself: its host is silent, or
+// its mailer does not answer its own warden. A primary whose mailer answers
+// and has only lost Alertmanager (no-receipt) mails that itself
+// (pipelineCheck). And whatever beat.immediate says, the standby mails when
+// the primary says its relay refuses and mail that goes at once waits there
+// (an intrusion page, which no ruling holds for the digest; the pipeline's
+// mail; a beat's). A relay that refused the digest and nothing else is no
+// mail at once: the digest goes by the day's rule, and the standby's says
+// why it writes. The standby's own warden's silence is the primary's to say.
+//
+// A primary mails at once for a beat only under delivery: immediate, where
+// every finding is a page; but not for its own host when a standby with
+// beat.immediate is named, which says that one.
+func (m *Mailer) beatAtOnce(v beatView) (atOnce bool, waiting int) {
+	if m.role.role == expectations.RoleStandby {
+		if v.Host != m.role.peer {
+			return false, 0
+		}
+		if v.State == beatPathDown && v.Path == expectations.PathNoRelay {
+			waiting = v.Owed
+		}
+		gone := v.State == beatSilent || v.Path == expectations.PathNoAnswer
+		return m.cfg.BeatImmediate && gone, waiting
+	}
+	if m.cfg.digestOnly() {
+		return false, 0
+	}
+	standbysToSay := v.Host == m.role.host && m.role.peer != "" && m.cfg.BeatImmediate
+	return !standbysToSay, 0
 }
 
 // beatSince is when the state a view is in began.
@@ -267,48 +345,88 @@ func beatSubject(host, state string) string {
 }
 
 // beatLine is one host's line for a mail. Every word is this mailer's own:
-// the host from its settings, the times from its clock but the receipt time,
-// which is a bounded number printed as a time.
+// the host from its settings, the times from its clock but the two the
+// sender's mailer gave, which are bounded numbers printed as times.
 func (m *Mailer) beatLine(v beatView) string {
 	at := func(t time.Time) string { return t.In(m.cfg.Loc).Format("Jan 2 15:04 MST") }
 	switch {
+	case v.State == beatSilent && v.Leaving:
+		return fmt.Sprintf("%s silent since %s, when it was shut down (its warden said so); it has not come back in over %s (beat.planned_max).", v.Host, at(v.LastSeen), m.cfg.BeatPlannedMax)
 	case v.State == beatSilent && v.LastSeen.IsZero():
-		return fmt.Sprintf("%s silent: no beat from its warden since this mailer started at %s. Nothing is known about %s's signals.", v.Host, at(v.SilentSince), v.Host)
+		return fmt.Sprintf("%s silent: no beat from its warden since this mailer started at %s. Nothing is known about %s's signals.", v.Host, at(v.SilentSince), v.Host) + m.refusedNote(v)
 	case v.State == beatSilent:
-		return fmt.Sprintf("%s silent since %s: no beat from its warden for over %s. Nothing is known about %s's signals.", v.Host, at(v.SilentSince), m.cfg.BeatSilentAfter, v.Host)
+		return fmt.Sprintf("%s silent since %s: no beat from its warden for over %s. Nothing is known about %s's signals.", v.Host, at(v.SilentSince), m.cfg.BeatSilentAfter, v.Host) + m.refusedNote(v)
 	case v.Path == expectations.PathNoAnswer:
 		return fmt.Sprintf("%s up, alert path down since %s: its mailer does not answer its own warden.", v.Host, at(beatSince(v)))
+	case v.Path == expectations.PathNoRelay:
+		line := fmt.Sprintf("%s up, alert path down since %s: its mailer cannot send, its relay has refused its mail since %s.", v.Host, at(beatSince(v)), at(time.Unix(v.RefusedSince, 0)))
+		if v.Owed > 0 {
+			line += fmt.Sprintf(" %d mail(s) of the kind that goes at once (an intrusion alert is one) wait there and have not left %s.", v.Owed, v.Host)
+		}
+		return line
 	case v.LastReceipt > 0:
 		return fmt.Sprintf("%s up, alert path down since %s: its mailer has had no receipt from Alertmanager since %s.", v.Host, at(beatSince(v)), at(time.Unix(v.LastReceipt, 0)))
 	}
 	return fmt.Sprintf("%s up, alert path down since %s: its mailer has had no receipt from Alertmanager.", v.Host, at(beatSince(v)))
 }
 
-// mailBeat sends the one mail at once of an outage, under the caps and at
-// most once per immediate_key_window for a host. done is false only when the
-// relay refused, so that the next tick tries again.
-func (m *Mailer) mailBeat(v beatView, now time.Time) (done bool, err error) {
+// refusedNote is the second sentence of a silent host's line when the beats'
+// door has refused requests since the silence began: the host may be alive
+// and its beats not taken (a clock more than the token allows apart, a key,
+// this mailer's own settings). The door cannot say whose they were.
+func (m *Mailer) refusedNote(v beatView) string {
+	n, last := m.beats.refusedSince(v.SilentSince)
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" The beats' listener here has refused %d request(s) since then, the last at %s: %s may be alive and its beats not taken (its clock, its key, or this mailer's settings).",
+		n, last.In(m.cfg.Loc).Format("Jan 2 15:04 MST"), v.Host)
+}
+
+// mailBeat sends the mail at once of an outage: under the caps, and at most
+// once per immediate_key_window for a host. done is false while the mail is
+// still owed: the relay refused it (the error), or it may not go yet (the
+// window, a spent cap), which is written down once in the outage's Deferred
+// and tried again at every tick for as long as the outage stands. urgent is
+// the mail that says an intrusion page is owed on that host: it does not
+// wait for the window and has the intrusion allowance past a spent cap.
+func (m *Mailer) mailBeat(v beatView, now time.Time, open *beatFinding, urgent bool) (done bool, err error) {
 	key := "beat/" + v.Host
 	subject := "[page] " + beatSubject(v.Host, v.State)
-	if t, ok := m.st.BeatMailed[key]; ok && m.cfg.ImmediateKeyWindow > 0 && now.Sub(t) < m.cfg.ImmediateKeyWindow {
-		m.record(Message{Urgency: "page", Subject: subject}, "unchanged")
-		return true, nil
+	var allow *allowance
+	if urgent {
+		allow = m.intrusionAllowance()
+	} else if t, ok := m.st.BeatMailed[key]; ok && m.cfg.ImmediateKeyWindow > 0 && now.Sub(t) < m.cfg.ImmediateKeyWindow {
+		if open.Deferred != "window" {
+			open.Deferred = "window"
+			m.record(Message{Urgency: "page", Subject: subject}, "unchanged")
+		}
+		return false, nil
+	}
+	if open.Deferred == "capped" && m.wouldHold(allow) {
+		return false, nil // said once; the cap is still spent
 	}
 	body := m.beatLine(v) + "\n"
 	if v.Host == m.role.peer {
 		body += fmt.Sprintf("Until it is in order again no alert of %s's can reach you by its own mailer, an intrusion alert included.\n", v.Host)
+		if v.State == beatSilent && m.role.role == expectations.RoleStandby {
+			body += fmt.Sprintf("If its mailer is gone with it, no digest comes from %s while this lasts. None comes from here: this mailer cannot tell whether %s sent its own, and holds the day's.\n", v.Host, v.Host)
+		}
 	}
 	body += fmt.Sprintf("This mail comes from the mailer on %s, once for this outage.\n  Runbook: wiki/Alerting.md#beats\n\n%s", m.role.host, footer)
-	outcome, err := m.deliver(Message{Urgency: "page", Subject: subject, Body: body})
+	outcome, err := m.deliverCapped(Message{Urgency: "page", Subject: subject, Body: body}, allow)
 	if err != nil {
 		return false, err
 	}
-	if !held(outcome) {
-		if m.st.BeatMailed == nil {
-			m.st.BeatMailed = map[string]time.Time{}
-		}
-		m.st.BeatMailed[key] = now
+	if held(outcome) {
+		open.Deferred = "capped"
+		return false, nil
 	}
+	if m.st.BeatMailed == nil {
+		m.st.BeatMailed = map[string]time.Time{}
+	}
+	m.st.BeatMailed[key] = now
+	open.Deferred = ""
 	return true, nil
 }
 
@@ -330,9 +448,28 @@ func (m *Mailer) beatDigest(now time.Time) (subject string, lines []string) {
 			v.State = m.st.BeatOpen[h].Kind
 		}
 		subject += ", " + beatSubject(h, v.State)
-		lines = append(lines, m.beatLine(v))
+		line := m.beatLine(v)
+		if f := m.st.BeatOpen[h]; f.Owed {
+			line += " The mail at once for it has not gone: " + m.deferredWhy(f.Deferred) + "."
+		}
+		lines = append(lines, line)
 	}
 	return subject, lines
+}
+
+// awayNote is a line for each host that was shut down with a goodbye and is
+// not back: said in a digest that goes anyway, and no reason for one.
+func (m *Mailer) awayNote(now time.Time) string {
+	if m.beats == nil {
+		return ""
+	}
+	var b strings.Builder
+	for _, v := range m.beats.views(now) {
+		if v.State == beatAway {
+			fmt.Fprintf(&b, "%s was shut down at %s; its warden said so, and nothing is known of it since.\n\n", v.Host, v.LastSeen.In(m.cfg.Loc).Format("Jan 2 15:04 MST"))
+		}
+	}
+	return b.String()
 }
 
 // standbyNote is the first lines of a digest the standby sends: why it is
@@ -363,6 +500,13 @@ func (m *Mailer) beatAnswer() expectations.BeatAnswer {
 	if !g.PipelineLast.IsZero() {
 		a.Path.LastReceipt = g.PipelineLast.Unix()
 	}
+	// "ok" is about mail that went out, not about a mailer that runs: a
+	// relay that refuses is said as what it is, at once, with since when and
+	// how many mails that go at once wait for it. Either role can say it.
+	if !g.RefusedSince.IsZero() {
+		a.Path.State, a.Path.Since, a.Path.Owed = expectations.PathNoRelay, g.RefusedSince.Unix(), g.OwedAtOnce
+		return a
+	}
 	// A standby takes no alert and has no pipeline to speak of; neither has
 	// a mailer whose policy turns the receipt off.
 	if m.role.role == expectations.RoleStandby || m.cfg.PipelineSilentAfter <= 0 {
@@ -385,6 +529,24 @@ func (m *Mailer) beatAnswer() expectations.BeatAnswer {
 // are set to the same one.
 func (m *Mailer) roleGauges() (acting string, conflict bool) {
 	return m.actingRole(m.peerView(m.now()))
+}
+
+// unpairedNote is the first line of a digest of a mailer that names no other
+// mailer while another host's beats say its mailer is a standby: the
+// standby sends when this one has not by its own time, and this one, which
+// does not know of it, keeps trying all day. Said, not acted on: the
+// setting is the host's.
+func (m *Mailer) unpairedNote(now time.Time) string {
+	if m.beats == nil || m.role.peer != "" {
+		return ""
+	}
+	for _, v := range m.beats.views(now) {
+		if v.Host != m.role.host && v.Role == expectations.RoleStandby {
+			return fmt.Sprintf("%s's mailer says it is a standby and this mailer names no other (ALERT_MAILER_PEER is not set on %s): on a day this one sends late, both send. Set ALERT_MAILER_PEER=%s here.\n\n",
+				v.Host, m.role.host, v.Host)
+		}
+	}
+	return ""
 }
 
 // refusesAlerts is the answer a standby gives a webhook: it is not the
