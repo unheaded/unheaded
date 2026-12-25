@@ -378,7 +378,8 @@ type relay struct {
 	cfg         config
 	log         zerolog.Logger
 	journal     *journald.Writer
-	journalDown atomic.Bool // the journal refused the last line (see metricsMux)
+	journalDown atomic.Bool  // the journal refused the last line (see ready)
+	lastRefused atomic.Int64 // when, unix nanoseconds
 	metrics     *relayMetrics
 	list        atomic.Pointer[allowlist]
 	slots       chan struct{}
@@ -668,6 +669,7 @@ func (r *relay) handle(from netip.Addr, raw []byte) bool {
 		// An entry the writer refused never reached the socket and says
 		// nothing about the journal.
 		if !errors.Is(err, journald.ErrFieldName) && !errors.Is(err, journald.ErrNoFields) && !errors.Is(err, journald.ErrTooLarge) {
+			r.lastRefused.Store(time.Now().UnixNano())
 			r.journalDown.Store(true)
 		}
 		return true
@@ -729,11 +731,30 @@ func malformedKind(err error) string {
 // metricsHandler serves the relay's registry plus go_* and process_*.
 func (r *relay) metricsHandler() http.Handler { return r.metricsMux() }
 
-// metricsMux holds /metrics, /health and /ready. Ready is whether the journal
-// took the last line it was given. The relay binds its own sockets before it
-// serves and refuses to start without the journal's, so until a write fails
-// it is ready; the journal can go while it runs, and then every message is
-// dropped (reason "journal") until a write is taken again.
+// journalQuiet is how long no line may have been refused before the relay
+// believes a journal socket that takes a connection again.
+const journalQuiet = time.Minute
+
+// ready reports whether the relay can write a line, as far as it knows. It
+// binds its own sockets before it serves and refuses to start without the
+// journal's, so until a write fails it is ready. After the journal refused a
+// line it is not, and every message is dropped (reason "journal"), until one
+// of two things: the journal takes a line, or no line has been refused for
+// journalQuiet and the journal's socket takes a connection. The second is
+// for a relay nobody is sending to: one refused line, then silence, must not
+// read as down for ever when the journal is back. A journal that is there
+// and takes nothing keeps refusing, so it never gets that far.
+func (r *relay) ready(now time.Time) bool {
+	if !r.journalDown.Load() {
+		return true
+	}
+	if now.Sub(time.Unix(0, r.lastRefused.Load())) < journalQuiet {
+		return false
+	}
+	return r.journal.Reachable() == nil
+}
+
+// metricsMux holds /metrics, /health and /ready.
 func (r *relay) metricsMux() *http.ServeMux {
 	ok := func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -744,7 +765,7 @@ func (r *relay) metricsMux() *http.ServeMux {
 	mux.HandleFunc("GET /health", ok)
 	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		if r.journalDown.Load() {
+		if !r.ready(time.Now()) {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			_, _ = io.WriteString(w, `{"status":"not_ready","reason":"the journal did not take the last line"}`+"\n")
 			return

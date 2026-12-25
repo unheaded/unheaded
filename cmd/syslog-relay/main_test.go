@@ -1078,3 +1078,44 @@ func TestRefusedEntryIsNotTheJournalDown(t *testing.T) {
 		t.Errorf("/ready = %d after an entry the writer refused, want 200", rec.Code)
 	}
 }
+
+// A relay nobody is sending to must not read as down for ever after one
+// refused line (review S13). When no line has been refused for journalQuiet
+// and the journal's socket takes a connection again, it is ready; inside
+// that minute, or with the socket still gone, it is not.
+func TestReadyRecoversWithoutALine(t *testing.T) {
+	h := start(t, nil)
+	if !h.r.ready(time.Now()) {
+		t.Fatal("not ready before anything was refused")
+	}
+	if err := h.journal.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(h.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	h.sendUDP(knownAddr, "<13>1 - - app - - - nowhere to go")
+	h.eventually("counted", func() bool { return h.dropped(dropJournal) == 1 })
+	now := time.Now()
+	if h.r.ready(now) {
+		t.Fatal("ready right after the journal refused a line")
+	}
+	if h.r.ready(now.Add(2 * journalQuiet)) {
+		t.Error("ready after a quiet minute though the journal's socket is still gone")
+	}
+
+	j, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: h.path, Net: "unixgram"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer j.Close()
+	if h.r.ready(now.Add(journalQuiet - time.Second)) {
+		t.Error("ready inside the minute: a journal that is there and takes nothing would read as ready between two refusals")
+	}
+	if !h.r.ready(now.Add(journalQuiet + time.Second)) {
+		t.Error("not ready though the journal is back and nothing was refused for a minute")
+	}
+	if h.dropped(dropJournal) != 1 {
+		t.Error("asking whether the relay is ready wrote to the journal or dropped a line")
+	}
+}

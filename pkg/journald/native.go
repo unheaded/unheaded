@@ -93,6 +93,18 @@ func (w *Writer) Send(fields map[string]string) error {
 	return w.write(datagram)
 }
 
+// Reachable reports whether the journal's socket takes a connection now. It
+// sends nothing: connecting a datagram socket only asks the kernel whether
+// somebody is bound to the path. For a caller whose last Send failed and that
+// has had nothing to send since.
+func (w *Writer) Reachable() error {
+	c, err := net.DialUnix("unixgram", nil, &net.UnixAddr{Name: w.path, Net: "unixgram"})
+	if err != nil {
+		return fmt.Errorf("journald: %w", err)
+	}
+	return c.Close()
+}
+
 // write sends one datagram, dropping the connection on any failure.
 func (w *Writer) write(datagram []byte) error {
 	if w.conn == nil {
