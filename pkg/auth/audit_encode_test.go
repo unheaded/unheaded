@@ -11,6 +11,7 @@ import (
 	"math/rand"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -222,5 +223,44 @@ func TestAuditLogger_ALineAllocatesNothing(t *testing.T) {
 	defer file.Close()
 	if n := testing.AllocsPerRun(2000, func() { file.Log(e) }); n != 0 {
 		t.Errorf("%v allocations a line to a file, want 0", n)
+	}
+}
+
+// overlapWriter notes when two Writes are inside it at once.
+type overlapWriter struct {
+	inside   atomic.Int32
+	overlaps atomic.Int32
+	writes   atomic.Int32
+}
+
+func (o *overlapWriter) Write(p []byte) (int, error) {
+	if o.inside.Add(1) > 1 {
+		o.overlaps.Add(1)
+	}
+	time.Sleep(20 * time.Microsecond)
+	o.inside.Add(-1)
+	o.writes.Add(1)
+	return len(p), nil
+}
+
+// A writer that does not order its own writes gets them one at a time from
+// the logger: only a rotating file, which locks for itself, is written
+// without the logger's lock.
+func TestAuditLogger_OrdersWritesToAPlainWriter(t *testing.T) {
+	var w overlapWriter
+	l := NewAuditLogger(&w, "svc")
+	var wg sync.WaitGroup
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 100; i++ {
+				l.Log(AuditEvent{EventType: "test"})
+			}
+		}()
+	}
+	wg.Wait()
+	if w.writes.Load() != 800 || w.overlaps.Load() != 0 {
+		t.Fatalf("%d writes, %d of them while another was inside the writer", w.writes.Load(), w.overlaps.Load())
 	}
 }
