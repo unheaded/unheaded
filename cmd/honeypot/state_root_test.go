@@ -427,6 +427,9 @@ func TestCanaryTakesItsNameOnlyWhenWhole(t *testing.T) {
 	if k := regularFile(t, filepath.Join(dir, "canary.key")); strings.TrimSpace(string(k)) != key {
 		t.Fatal("canary.key does not hold the canary")
 	}
+	// A canary that is there is read: nothing is made, so a temporary name
+	// that cannot be used stops nothing.
+	holdName(t, filepath.Join(dir, "canary.key.tmp"))
 	if again, err := loadCanary(dir); err != nil || again != key {
 		t.Fatalf("the canary is not kept: %v", err)
 	}
