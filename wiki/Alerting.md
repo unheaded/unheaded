@@ -368,7 +368,7 @@ Rules are generated from it (`go run ./cmd/warden rules`), one alert a row that 
 | `ExpectedRunMissing` | a scheduled workflow that did not run | none (soak), then ticket |
 | `ExpectationMissing`, `ExpectationsNotEvaluated` | what a live warden finds missing; a live warden that looks at too little or reports nothing | none (soak), then ticket |
 
-Each carries `signal`, `kind`, `host` and `finding`. Every one is `urgency: none`; a promotion is a `promote:` entry in the policy, by alert name, after the soak week (ADR-116, D8). Eight rows of form `over` repeat a hand-written alert of this page (`AlertMailVolumeHigh`, `VectorBufferFilling`, `VectorSinkDroppingEvents`, `HostMemoryPressure` and others): until one of each pair goes, both show. `scripts/check-monitors-can-fail.sh` fails an alert, hand-written or generated, that no test fires. [[Expectations]], "The rules".
+Each carries `signal`, `kind`, `host` and `finding`. Every one is `urgency: none`; a promotion is a `promote:` entry in the policy, by alert name, after the soak week (ADR-116, D8). Six of the eight rows of form `over` repeat a hand-written alert (`AlertMailVolumeHigh`, `VectorBufferFilling`, `VectorSinkDroppingEvents`, `HostMemoryPressure` for each host, `AlertmanagerNotReached`): until one of each pair goes, both show. `scripts/check-monitors-can-fail.sh` fails an alert, hand-written or generated, that no test fires. [[Expectations]], "The rules".
 
 ## Every alert has a runbook
 
