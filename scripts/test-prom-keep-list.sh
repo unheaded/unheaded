@@ -55,6 +55,26 @@ if [[ "$got" != "$want" ]]; then
     fail=1
 fi
 
+# A runbook that asks Prometheus for a series the module's own job carries
+# does not put it on the platform's list either: that job has no keep, so the
+# series is there whenever the module is on, and a name in every platform
+# job's keep would stand for nothing. Without the module it is a runbook's
+# series like any other.
+got="$(python3 "$gen" --rules "$data/rules" --runbooks "$data/runbooks-module" --extra "$data/none" --modules "$data/modules" --print 2>&1)"
+want="$(printf '%s\n' bar_seconds_count baz foo_total mod_other_job_total mod_through_platform_seconds)"
+if [[ "$got" != "$want" ]]; then
+    echo "FAIL: a module's own series that a runbook reads:" >&2
+    diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") >&2
+    fail=1
+fi
+got="$(python3 "$gen" --rules "$data/rules" --runbooks "$data/runbooks-module" --extra "$data/none" --modules "$data/none" --print 2>&1)"
+want="$(printf '%s\n' bar_seconds_count baz foo_total mod_own_seconds)"
+if [[ "$got" != "$want" ]]; then
+    echo "FAIL: the same runbook with no module:" >&2
+    diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") >&2
+    fail=1
+fi
+
 out="$(python3 "$gen" --rules "$data/byname" --extra "$data/none" --modules "$data/none" --print 2>&1)"
 rc=$?
 if [[ $rc -ne 1 || "$out" != *"b.yml"* ]]; then
