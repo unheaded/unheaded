@@ -4,7 +4,7 @@ Every signal the Kingdom expects to see has a row in `config/monitoring/expectat
 
 `pkg/expectations` reads the file, `scripts/check-expectations.sh` is the gate, and `go run ./cmd/warden check` counts the rows. Log sources stay in `config/logging/sources.yaml` ([[Log Aggregation|Log-Aggregation]]) and come in by inclusion: one list, not two.
 
-**State (2026-12-25).** The registry and its gate exist. The rules made from it, the warden that reads units, files and pages on each host, and the daily line are later phases of S-MONITOR-MONITORS. Until one is built, the rows it will judge count as *planned*, never as *covered*.
+**State (2026-12-25).** The registry and its gate exist. The rules made from it, the warden that reads units, files and pages on each host, and the daily line are later phases of S-MONITOR-MONITORS. Until one is built, the rows it will judge count as *unwatched*, never as *covered*.
 
 ## A row
 
@@ -27,13 +27,15 @@ Every signal the Kingdom expects to see has a row in `config/monitoring/expectat
 | `host` | One of `hosts:` |
 | `kind` | One of the sections below |
 | `match` | What to look for; its form depends on the kind |
-| `cadence` | How often it is due. For a timer and a scheduler job the gate compares it with the unit or schedule file. A minute is the shortest |
-| `max_silence` | How long it may be missing: `<n>m`, `<n>h` or `<n>d`, above zero and at most 400d, never shorter than `cadence` and never more than ten times it (up to a day is always allowed). Left out, a default fills it |
+| `cadence` | How often it is due. A `timer`, `file`, `workflow`, named `job` and `form: timestamp` row must have one. The gate compares it with the timer, the timer of `produced_by`, the schedule file or the workflow's cron. A minute is the shortest |
+| `max_silence` | How long it may be missing: `<n>m`, `<n>h` or `<n>d`, above zero. With a `cadence`: never shorter than it and never more than ten times it (up to a day is always allowed). Without one: at most the kind's ceiling (`defaults.ceilings`). Left out, a default fills it |
+| `clock` | What `max_silence` counts. `wall` (the default): every hour. `host-up`: only the hours the host was up. See [Which hours count](#which-hours-count) |
 | `absence` | What it means for a person that this is missing. At least 20 characters, one line; the signal's own name is refused |
 | `owner` | Who looks |
 | `runbook` | A file of the repository, with its section. Both must exist |
 | `urgency` | `none` (the default) or `ticket`. A new row starts at `none` and is raised after a soak week. `page` is refused: it takes Stevie's word (ADR-100) |
 | `status` | `expected` (the default), `"planned: <why>"` or `"waived: <why>"`. See [Waive or plan a row](#waive-or-plan-a-row) |
+| `since` | `planned`, `waived`: the day that was last decided, `YYYY-MM-DD`, not to come. Required there and refused elsewhere |
 | `decided` | The ruling behind the row |
 | `note` | Anything else, such as where the window comes from |
 | `module` | The optional module the row belongs to (`modules/<name>`, ADR-149). Nothing is owed while its switch is off |
@@ -44,16 +46,19 @@ By kind:
 |---|---|---|
 | `boot` | unit, container | `enabled`: owed, and enabled at boot. `manual`: started by hand by a ruling; while it is not started it is named after a boot, not reported missing |
 | `scope` | unit, timer | `system` (the default) or `user` (`deploy/systemd/user/`) |
-| `outside` | unit, timer, container | Why the tree holds no file for it (a unit of the distribution's) |
+| `outside` | unit, timer, container | Why the tree holds no file for it (a unit of the distribution's, a container made by hand) |
+| `runtime` | container | `docker` (the default) or `lxd`, which needs `outside` |
 | `form` | series, volume | series: `present`, `timestamp` or `over`. volume: `counter` or `gauge` |
-| `over` | series | With `form: over`, the PromQL that is true when there is too much of it |
+| `over` | series | With `form: over`, the PromQL that is true when there is too much of it. It must read the series of `match`, compare it with something, and close its brackets: such a row has no absence to be missed by, so one that is about nothing would be quiet for ever |
 | `produced_by` | series, volume, file | The unit or container that makes it |
 | `min_volume` | file, volume | file: the least size in bytes. volume: the least median worth judging |
 | `volume` | volume | The row's own baseline, in place of `defaults.volume` |
-| `series` | job | The scheduler's last-success series; its label `job` is the `match` |
-| `url`, `tls_name` | scrape, ready, page | What the host's warden asks: scheme, IP address, port and path. `tls_name` is the name the certificate must carry when it is not the address |
+| `series` | job | The scheduler's last-success series; its label `schedule` is the `match` |
+| `refused` | job `*` | The series that is there for every job, 1 for a refused one |
+| `url`, `tls_name` | scrape, ready, page, job `*` | What the host's warden asks: scheme, IP address, port and path. A `ready` one ends in `/ready`: `/health` answers 200 while a program cannot do its work. `tls_name` is the name the certificate must carry when it is not the address |
 | `expect_status` | page | Statuses that also mean present, 200 to 499 |
-| `depends_on` | ready, page | The signal of a `boot: manual` row on the same host. While that one is not started, nothing is owed. Nothing else excuses an absence |
+| `depends_on` | ready | The signal of an expected `boot: manual` row on the same host. While that one is not started, nothing is owed. Nothing else excuses an absence, and a page is never excused |
+| `behind` | page | The signal of an expected `boot: manual` row on the same host that the page needs. While that one is not started the page is named as waiting for a manual start. See [page](#page) |
 | `service`, `job` | ready | The label and the scrape job of its readiness gauge; they go together |
 | `instance` | scrape, ready | One target of a job that has several |
 | `generator` | artifact | The script that writes it |
@@ -71,11 +76,28 @@ An unknown field, a field on the wrong kind, a duplicate signal and a second YAM
 | `daily_max_silence` | 26h | the same with a cadence of one day; the delivery receipt |
 | `ready_max_silence` | 5m | units, containers, scrapes, readiness, pages |
 | `gap_max_age` | 30d | how long a log source may be a known gap before it is named |
+| `review_after` | 90d | how long a row may stay planned or waived before it is named again |
+| `ceilings` | unit, container, scrape, ready, page, series, volume, heartbeat 1d; delivery 3d; log-source, job 14d; artifact 30d | the longest `max_silence` of a row with no cadence. Raise one here when a host of yours needs it, for the whole kind |
 | `volume` | below 0.10 of the median over 7d, 4 days needed | volumes |
 
 These are the windows accepted on 2026-11-03. All must be set; none is assumed in the code. A row's own `max_silence` or `volume` wins. A scheduler job or a workflow may miss one slot: twice its cadence, daily ones too. A `volume` row, a `series` row without a cadence and an `artifact` row name their window themselves.
 
 `hosts:` names each host and its warden: `planned`, `live`, or `none` with `watched_by: <host>`. Rules that read a warden's series exist only for a `live` one. The Pi-hole and the LAN devices (`lan`) have none and are watched from west.
+
+`on_hosts:` lists every `<kind>/<name>` that has rows on more than one host, and every instance of a template unit, with its hosts. The gate holds the list and the rows together both ways: a row that goes is named, and so is a second host that is not listed. A log source is not listed; `sources.yaml` is its own list.
+
+## Which hours count
+
+West is off on many nights and east may be off for days. `clock` says what the window counts:
+
+| Value | Missing when | For |
+|---|---|---|
+| `wall` | now minus the last time is more than `max_silence` | everything that is caught up after a boot, or that should not be old whatever the reason |
+| `host-up` | the hours the host was up since the last time add up to more than `max_silence` | a timer with `Persistent=false`; every log source, where the hours are those in which the host was shipping |
+
+An evaluator counts host-up time from what it has: a rule counts the steps in which the host's own sample exists (`node_boot_time_seconds`, or for a log source any line of that host), the warden adds up its own cycles. Time before the first sample does not count. The time since the last boot is a safe lower bound of it: with no better record, take that.
+
+A row with `host-up` must still have a window its host can reach. The two night timers have 3d: in 29 days west was up for at most 46 hours between two of their slots.
 
 ## Counts
 
@@ -84,9 +106,14 @@ These are the windows accepted on 2026-11-03. All must be set; none is assumed i
 | Column | Meaning |
 |---|---|
 | COVERED | expected, and something evaluates it today (`pkg/expectations/evaluators.go`; a warden's rows only where it is `live`) |
-| PLANNED | `status: planned`, or expected and evaluated by nothing yet |
+| UNWATCHED | expected, and evaluated by nothing yet |
+| PLANNED | `status: planned` |
 | WAIVED | `status: waived`, and log sources that ship but have no window (`max_silence: n/a`) |
 | GAP | log sources known not to arrive (`gap`, `blocked:`) |
+
+Below the table: the rows that a person starts (named while stopped, not missing), the gaps older than `gap_max_age`, and the planned and waived rows older than `review_after`.
+
+The daily line says the known gaps in one sentence with their count, not by name, while they are all of one cause.
 
 | Option | Default | |
 |---|---|---|
@@ -100,7 +127,7 @@ These are the windows accepted on 2026-11-03. All must be set; none is assumed i
 - **Plan**: `status: "planned: <why>"` when the thing is wanted and not there yet. Say what it waits for.
 - **Waive**: `status: "waived: <why>"` when nothing will ever judge it: a one-shot, a demo, a unit no host runs.
 
-Both satisfy the gate, need a reason of at least 8 characters, are evaluated by nothing, and are counted apart, so they stay in sight. When the thing is gone from the tree, delete the row: a stale one fails.
+Both satisfy the gate, need a reason of at least 8 characters and `since:`, are evaluated by nothing, and are counted apart, so they stay in sight. Once `since:` is older than `defaults.review_after` the row is named again: build the thing, or say anew why not and put today's date. A log source that ships with `max_silence: n/a` counts as waived and has no date. When the thing is gone from the tree, delete the row: a stale one fails.
 
 ## The gate
 
@@ -108,21 +135,37 @@ Both satisfy the gate, need a reason of at least 8 characters, are evaluated by 
 
 | Looked for | Needs |
 |---|---|
-| `deploy/systemd/*.timer`, `user/*.timer` | a `timer` row |
-| every other `.service`, `.path`, `.socket`, `.target` there | a `unit` row. A service with a timer of its own name is spoken for by the timer's row. A oneshot with no timer needs a row too, usually waived: it can never be owed as active |
-| services of `docker-compose.yml` and `monitoring/docker-compose.yml` | a `container` row |
-| jobs of `monitoring/prometheus/prometheus.yml`, `config/victoria/scrape.yml` and `modules/*/prometheus/scrape/*.yml` | a `scrape` row; one a target when the first of these files that has the job gives it several |
+| timers in `deploy/systemd/`, its `user/`, `systemd/`, and anywhere under `modules/` | a `timer` row |
+| every other `.service`, `.path`, `.socket`, `.target`, `.slice`, `.mount` there | a `unit` row. A service with a timer of its own name is spoken for by the timer's row. A oneshot with no timer needs a row too, usually waived: it can never be owed as active |
+| services of `docker-compose.yml`, `monitoring/docker-compose.yml` and every compose file under `docker/` and `deploy/*/` | a `container` row. A service that names no container, image or build of its own is an overlay on the earlier one |
+| jobs of `monitoring/prometheus/prometheus.yml`, `config/victoria/scrape.yml` and `modules/*/prometheus/scrape/*.yml` | a `scrape` row; one a target when the first of these files that has the job gives it several. A target that only a later file has is not asked for: VictoriaMetrics names the same programs by other addresses |
 | workflows with a `schedule:` | a `workflow` row |
-| `scripts/gen-*`, `scripts/generate-*` | an `artifact` row with that `generator` |
-| programs under `cmd/` with an `*.html` file or a page in their Go source | a `page` row |
-| programs under `cmd/` and `services/` that serve something | a `ready` row, waived when it has no `/ready` |
-| units named backup, drill, offsite or mirror | a `file`, `series` or `volume` row with that `produced_by`: a timer that fires proves nothing about what it left |
-| jobs of `configs/zhen-schedules.yaml` | a `job` row |
+| `gen-*` and `generate-*` anywhere under `scripts/` | an `artifact` row with that `generator` |
+| programs under `cmd/` with an HTML file or template, or a page in their Go source | a `page` row |
+| programs under `cmd/` and `services/` that serve something or call `net.Listen` | a `ready` row, waived when it has no `/ready` |
+| units named backup, drill, offsite, mirror or snapshot, and units that write to the textfile directory | a `file`, `series` or `volume` row with that `produced_by`: a timer that fires proves nothing about what it left |
+| jobs of `configs/zhen-schedules.yaml` | a `job` row each, and one with match `*` for those added to the running scheduler |
 | hosts with a warden | a `heartbeat` row |
+| rows on two hosts, instances of a template | their entry in `on_hosts:`, and every row it names |
+| a `series` or `volume` row whose producer runs on two hosts | a `host` or `instance` matcher, or one host's fresh series hides the other's old one |
+| `include.log_sources` | `config/logging/sources.yaml` itself: a short copy would be as valid |
 
-An enumerator that finds nothing fails. A timer's cadence is compared when its unit uses one `OnCalendar=` of a known form (`daily`, `weekly`, `*-*-* HH:MM`, `Sun *-*-* HH:MM`, `*-*-* H/N:MM`, `*:M/N`) or one `OnUnitActiveSec=`; any other form is not compared.
+An enumerator that finds nothing, or a file it cannot read, fails. A timer's cadence is compared when its unit uses one `OnCalendar=` of a known form (`daily`, `weekly`, `*-*-* HH:MM`, `Sun *-*-* HH:MM`, `*-*-* H/N:MM`, `*:M/N`) or one `OnUnitActiveSec=`; any other form is not compared. A workflow's is compared when it has one cron line, daily or weekly.
 
-The gate cannot know on which host a unit is installed: a row for one host satisfies it. Rows for a second host are kept by hand.
+### What the gate cannot see
+
+Rows for these are kept by hand:
+
+- On which host a unit is installed, and which instances of a template run: `on_hosts:` is the list.
+- LXD containers (the Pi-hole): nothing in the tree makes them.
+- Units of the distribution's (`outside:`): the rows are docker, `wg-quick@wg0`, auditd, chrony and `ssh.socket`. nginx, haproxy, frr and fail2ban run on west with a log source and no unit row.
+- User units that a person keeps in their own `~/.config/systemd/user`, outside the tree.
+- A container started with `docker run`, or from a project outside the tree.
+- Jobs added to the running scheduler, and the host's own copy of the schedule file: the `job` row `*` is for the warden to hold on the host.
+- Compose files under `tomb/` (a lab) and in `runbooks/`: no host runs them.
+- Quadlet files (`.container`), `.automount` and `.swap` units, cron files: the tree has none, and nobody looks for a first one.
+- A program whose server is started inside a package it imports (`cmd/anomaly`): the row stands under the package, `services/anomaly`.
+- A textfile written by a script that no unit starts (`planned_stop.prom`).
 
 Overrides, for the meta-gate: `EXPECTATIONS_FILE`, `EXPECTATIONS_UNITS_DIR`, `EXPECTATIONS_COMPOSE`, `EXPECTATIONS_SCRAPE`, `EXPECTATIONS_WORKFLOWS`, `EXPECTATIONS_SCRIPTS`, `EXPECTATIONS_CMD`, `EXPECTATIONS_SCHEDULES` (lists are separated by colons).
 
@@ -140,7 +183,7 @@ Each section is where an alert about that kind leads. "Will be judged by" names 
 
 ### series
 
-`match` is a series, with at most one set of label matchers. `present`: it must exist. `timestamp`: its value is a Unix time that must not be older than `max_silence`. `over`: too much of it is the finding; a counter that has never counted has no series yet, which is no finding by itself. Will be judged by rules.
+`match` is a series, with at most one set of label matchers. `present`: it must exist. `timestamp`: its value is a Unix time that must not be older than `max_silence`. `over`: too much of it is the finding; a counter that has never counted has no series yet, which is no finding by itself. A condition that fires and that nobody reads is such a row too: `urgency: ticket` is what gets it read. Will be judged by rules.
 
 1. Ask for it: `curl -s 127.0.0.1:9090/api/v1/query --data-urlencode 'query=<match>'`.
 2. No answer: read `produced_by`, then its log and its textfile in `/var/lib/unheaded/textfile`.
@@ -156,7 +199,7 @@ Each section is where an alert about that kind leads. "Will be judged by" names 
 
 ### container
 
-`match` is the container's name. West does not start the stack at boot (ADR-150, answer 15). Will be judged by the warden, from `host_state.prom`; it never opens the Docker socket.
+`match` is the container's name. West does not start the stack at boot (ADR-150, answer 15). Will be judged by the warden, from `host_state.prom`; it never opens the Docker socket. An `lxd` one runs while `/sys/fs/cgroup/lxc.payload.<match>` is there; its steps are `lxc list` and `lxc info --show-log <match>`.
 
 1. `docker ps -a --filter name=<container>`
 2. `docker logs --tail 50 <container>`
@@ -190,7 +233,7 @@ Backups: [[Well Backups|Well-Backups]].
 
 ### ready
 
-`match` is a program's directory. Missing: the program runs and says it cannot do its work, or says nothing. Will be judged by a rule on the readiness gauge (`job`, `service`) and by the warden (`url`).
+`match` is a program's directory. Missing: the program runs and says it cannot do its work, or says nothing. With `depends_on`, nothing is owed while that unit is not started. Will be judged by a rule on the readiness gauge (`job`, `service`) and by the warden (`url`).
 
 1. `curl -sk <url>`: the body names the dependency that is down.
 2. That dependency's own row.
@@ -200,13 +243,22 @@ Backups: [[Well Backups|Well-Backups]].
 
 `match` is the program that holds the page; `url` goes through the front a person uses. Missing: 502, 503, 504 or no answer: the front stands and nothing is behind it. 200, a redirect to the login or 401 is a page. Will be judged by the warden.
 
+A page is owed whenever its front should serve, and the fronts run from boot on. One whose program is started by hand says so with `behind`. It has three states, and none of them is silence:
+
+| The front answers | The unit in `behind` | State |
+|---|---|---|
+| as above, a page | either | present |
+| 502, 503 or 504 | not started | *started by hand, not running*: neither present nor missing. The beat counts it as `waiting` and names the page itself in `manual`; the daily line names it after each boot and every day it lasts |
+| 502, 503 or 504 | started | missing |
+| nothing | either | missing |
+
 1. `curl -sk -o /dev/null -w '%{http_code}\n' <url>`
 2. The program behind the front: its `unit` or `container` row, and `depends_on`.
 3. The front's own log.
 
 ### log-source
 
-A row of `config/logging/sources.yaml`; its signal is `<host>/log-source/<name>`. A `shipped` one is missing when no line has arrived for its own `max_silence` while its host still ships, or when none ever did. `gap` and `blocked:` rows are known not to arrive: they need `since:`, the day that was first known, are counted, and are named once older than `gap_max_age`. Excluded rows are not expected. A device is named by the last part of its address, under `lan`. Will be judged by a rule, and for the relay's sources by the warden.
+A row of `config/logging/sources.yaml`; its signal is `<host>/log-source/<name>`. A `shipped` one is missing when no line has arrived for its own `max_silence`, counted in the hours its host was shipping (`clock: host-up`; several windows are shorter than the longest quiet by the wall clock, because west was off), or when none ever did. One whose kind has no counter and no gauge (`file`, today) cannot be `shipped`: nothing would judge it. `gap` and `blocked:` rows are known not to arrive: they need `since:`, the day that was first known, are counted, and are named once older than `gap_max_age`. Excluded rows are not expected. A device is named by the last part of its address, under `lan`. Will be judged by a rule, and for the relay's sources by the warden.
 
 1. On the host: `journalctl -u <match> -n 5`. Lines there and none in the store: shipping is broken.
 2. A relay source: `curl -s 127.0.0.1:9599/metrics | grep last_seen`.
@@ -223,6 +275,8 @@ A row of `config/logging/sources.yaml`; its signal is `<host>/log-source/<name>`
 ### job
 
 `match` is a job of a scheduler inside a program. Missing: its last success is older than twice its period, or it never had one, while the scheduler itself still ticks. Will be judged by a rule in the module's own rules directory. `configs/zhen-schedules.yaml` holds no job today.
+
+`match: "*"` stands for every job the running scheduler has, those added at run time among them. The host's warden reads `url`: a job whose `refused` series is 1 is missing at once, and so is one whose `series` is older than `max_silence`, twice the longest period in use. No job at all is no finding.
 
 1. `curl -s 127.0.0.1:20111/api/v1/scheduler/list` with a token, or the cards of type `scheduled-run` on the board.
 2. A refused runbook (`zhen_scheduler_job_refused`): it is not approved ([[Runbooks]]).
@@ -254,7 +308,7 @@ A row of `config/logging/sources.yaml`; its signal is `<host>/log-source/<name>`
 
 ## The beat
 
-`pkg/expectations/beat.go` holds what a host's warden will tell both mailers: host, boot id, sequence, how many signals were checked, missing and unreadable, up to 50 missing signal ids with their times, the units waiting for a manual start, the state of its own alert path, and the day of the last digest. At most 16 KiB; no log text, no address, no free words. A beat that contradicts itself is refused.
+`pkg/expectations/beat.go` holds what a host's warden will tell both mailers: host, boot id, sequence, how many signals were checked, missing, unreadable and waiting for a manual start, up to 50 missing signal ids with their times, up to 50 waiting ones, the state of its own alert path, and the day of the last digest. At most 16 KiB; no log text, no address, no free words. Refused: a beat that checked nothing, whose counts do not add up, that names a kind there is none of, or that is not byte for byte what the sender's own encoder writes (a count left out would read as 0). That the host and the number checked are the right ones is the receiver's to hold, against the token's identity and its own registry.
 
 ---
 

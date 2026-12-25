@@ -60,8 +60,12 @@ of its alert (`wiki/Expectations.md`, "log-source"). A `shipped` row with
 
 A status is a reading, not a plan: on 2026-12-25 the rows were held against
 `increase(unheaded_log_lines_total[7d])` in VictoriaMetrics, and each row says
-in its note what was seen. A window shorter than the longest quiet of 29 days
-was raised above it.
+in its note what was seen. Thirteen windows shorter than the longest quiet of 29
+days were raised above it, counted in the hours the host was shipping: that is
+what a window counts (`wiki/Expectations.md`, "Which hours count"). `well-drill`
+and `store-drill` were left at 8d. The reading gives them 336 h, which is an
+artefact: an hourly `increase()` misses the first lines of a new series, and the
+raw series shows lines on 11-29, 12-07, 12-14 and 12-22.
 
 ## Privacy
 
