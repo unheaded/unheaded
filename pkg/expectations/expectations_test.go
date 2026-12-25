@@ -198,6 +198,13 @@ func TestRefused(t *testing.T) {
 		"short absence":           {sub("the application is down and nobody can log in", "it is down"), "absence"},
 		"absence is the signal":   {sub("the application is down and nobody can log in", "west/unit/app"), "absence"},
 		"absence of two lines":    {sub("the application is down and nobody can log in", `"the application is down\nand nobody can log in"`), "one line"},
+		"a line separator":        {sub("the application is down and nobody can log in", `"the application is down\u2028--- and nobody can log in"`), "one line"},
+		"a paragraph separator":   {with(row("series", "b", "match: b_total\nform: over\nproduced_by: x\nmax_silence: 5m\nover: 'b_total{a=\"x\u2029y\"} > 1'")), "over is longer than 600 bytes or not one line"},
+		"a next line in a note":   {sub("    owner: stevie", "    owner: stevie\n    note: \"one\\u0085two\""), "note is longer than 600 bytes or not one line"},
+		"a control in a match":    {with(row("series", "b", "match: \"b_total{a=\\\"x\\u009By\\\"}\"\nform: present\nproduced_by: x\nmax_silence: 5m")), "match is longer than 300 bytes or not one line"},
+		"a control in a job":      {with(row("ready", "b", "match: cmd/app\njob: \"a\\u2028b\"\nservice: a")), "job is longer than 200 bytes or not one line"},
+		"hours up, and a series":  {with(row("series", "b", "match: b_seconds\nform: timestamp\ncadence: 1d\nmax_silence: 3d\nclock: host-up\nproduced_by: x")), "hours its host was up"},
+		"hours up, and a job":     {with(row("job", "b", "match: nightly\ncadence: 1d\nclock: host-up\nseries: x_last_success_timestamp_seconds")), "hours its host was up"},
 		"no owner":                {sub("    owner: stevie\n", ""), "owner"},
 		"waived without reason":   {with(row("unit", "b", "match: b.service\nstatus: waived")), "status"},
 		"waived, reason empty":    {with(row("unit", "b", "match: b.service\nstatus: \"waived:  \"")), "needs a reason"},
@@ -472,8 +479,11 @@ func TestPossibleFollowsTheRow(t *testing.T) {
 		row("job", "one", "match: one\ncadence: 1d\nseries: s")+
 		row("job", "any", "match: \"*\"\nseries: s\nrefused: r\nurl: http://127.0.0.1:1/metrics\nmax_silence: 14d")+
 		row("ready", "gauge", "match: cmd/a\njob: a\nservice: a")+
-		row("ready", "asked", "match: cmd/b\nurl: http://127.0.0.1:1/ready"))
+		row("ready", "asked", "match: cmd/b\nurl: http://127.0.0.1:1/ready")+
+		row("file", "night", "match: /t/night.prom\ncadence: 1d\nmax_silence: 3d\nclock: host-up\nproduced_by: x"))
 	for s, want := range map[string][]string{
+		// A time that counts only hours up is the warden's: no rule of its own.
+		"west/file/night":       {"TestProvoke_File"},
 		"west/file/prom":        {"ExpectedSeriesStale", "TestProvoke_File"},
 		"west/file/other":       {"TestProvoke_File"},
 		"west/series/s":         {"ExpectedSeriesStale"},

@@ -53,6 +53,8 @@ func (f *File) whyNot(r Row) string {
 	switch {
 	case f.Hosts[r.Host].Warden == WardenNone && r.Kind != KindLogSource:
 		return fmt.Sprintf("%s has no warden, and another host's cannot look at a %s there", r.Host, r.Kind)
+	case r.Clock == ClockHostUp && (r.Kind == KindSeries || r.Kind == KindJob):
+		return "its window counts only the hours its host was up, which only a warden keeps, and a warden reads no " + r.Kind + ": count by the wall clock, or say it on the row of the timer or the file that makes it"
 	case r.Kind == KindReady:
 		return "a ready row needs url: (the host's warden asks it) or job: and service: (the scrape that carries its gauge)"
 	case r.Kind == KindPage:
@@ -77,6 +79,11 @@ func (f *File) possible(r Row) []Evaluator {
 		switch {
 		case e.Where == InWarden && r.Kind != KindLogSource && f.Hosts[r.Host].Warden == WardenNone:
 			ok = false // systemctl, stat and a loopback address mean the warden's own host
+		case e.Where == InStack && r.Clock == ClockHostUp && r.Kind != KindLogSource:
+			// A window of hours up is judged by who keeps the hours: the
+			// host's warden. A rule that reads a time by the wall clock would
+			// fire at every boot after a night off.
+			ok = false
 		case r.Kind == KindSeries:
 			ok = e.Name == map[string]string{"present": "ExpectedSeriesAbsent", "timestamp": "ExpectedSeriesStale", "over": "ExpectedSeriesOver"}[r.Form]
 		case r.Kind == KindScrape && e.Where == InWarden, r.Kind == KindReady && e.Where == InWarden, r.Kind == KindPage:

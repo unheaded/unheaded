@@ -30,6 +30,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -453,6 +455,17 @@ func ValidSignal(s string) bool {
 	return signalRe.MatchString(s) && !dottedQuad.MatchString(s)
 }
 
+// OneLine reports whether s is text of one line: valid UTF-8 with no control
+// character and none of the line breaks YAML knows beside the newline (U+0085,
+// U+2028, U+2029). A registry string goes into a generated rule file; one of
+// those in it would end a scalar there, and a file that does not parse
+// silences every rule in it.
+func OneLine(s string) bool {
+	return utf8.ValidString(s) && !strings.ContainsFunc(s, func(c rune) bool {
+		return unicode.IsControl(c) || c == 0x2028 || c == 0x2029
+	})
+}
+
 // forKinds says which kinds may carry a field that is not every row's.
 var forKinds = []struct {
 	field string
@@ -643,11 +656,27 @@ func (f *File) validateRow(r Row) []error {
 	} else if !strings.HasPrefix(r.Signal, r.Host+"/"+r.Kind+"/") {
 		bad("signal %q does not start with its own host and kind, %s/%s/", r.Signal, r.Host, r.Kind)
 	}
-	for _, t := range []struct {
+	// Every string of a row ends up in a label, an annotation or an
+	// expression of a generated rule file, and in a line of a mail.
+	texts := []struct {
 		name, v string
 		max     int
-	}{{"match", r.Match, 300}, {"absence", r.Absence, 300}, {"owner", r.Owner, 64}, {"status", r.Status, 300}, {"note", r.Note, 600}, {"over", r.Over, 600}, {"decided", r.Decided, 200}, {"cadence_from", r.CadenceFrom, 200}, {"hand_why", r.HandWhy, 200}, {"rule_held", r.RuleHeld, 300}} {
-		if len(t.v) > t.max || strings.ContainsFunc(t.v, func(c rune) bool { return c < ' ' || c == 0x7f }) {
+	}{
+		{"match", r.Match, 300}, {"absence", r.Absence, 300}, {"owner", r.Owner, 64}, {"status", r.Status, 300}, {"note", r.Note, 600},
+		{"over", r.Over, 600}, {"decided", r.Decided, 200}, {"cadence_from", r.CadenceFrom, 200}, {"hand_why", r.HandWhy, 200},
+		{"rule_held", r.RuleHeld, 300}, {"runbook", r.Runbook, 200}, {"outside", r.Outside, 300}, {"produced_by", r.ProducedBy, 200},
+		{"series", r.Series, 300}, {"refused", r.Refused, 300}, {"url", r.URL, 300}, {"tls_name", r.TLSName, 200},
+		{"depends_on", r.DependsOn, 200}, {"behind", r.Behind, 200}, {"service", r.Service, 200}, {"job", r.Job, 200},
+		{"instance", r.Instance, 200}, {"generator", r.Generator, 300}, {"mirrors", r.Mirrors, 300},
+	}
+	for _, in := range r.Inputs {
+		texts = append(texts, struct {
+			name, v string
+			max     int
+		}{"inputs", in, 300})
+	}
+	for _, t := range texts {
+		if len(t.v) > t.max || !OneLine(t.v) {
 			bad("%s is longer than %d bytes or not one line", t.name, t.max)
 		}
 	}
@@ -1111,6 +1140,9 @@ func (f *File) includeLogSources(sources []logsources.Source) []error {
 			if err := r.validateWindows(f.Defaults.Ceilings); len(err) > 0 {
 				errs = append(errs, fmt.Errorf("%s: %w", where, errors.Join(err...)))
 			}
+		}
+		if !OneLine(s.Match) || !OneLine(s.ID) || !OneLine(s.Note) || !OneLine(s.Owner) {
+			errs = append(errs, fmt.Errorf("%s: its id, match, owner or note is not one line", where))
 		}
 		if _, ok := f.Hosts[host]; !ok {
 			errs = append(errs, fmt.Errorf("%s: host %q is not under hosts:", where, host))

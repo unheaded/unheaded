@@ -30,7 +30,7 @@ Every signal the Kingdom expects to see has a row in `config/monitoring/expectat
 | `cadence` | How often it is due. A `timer`, `file`, `workflow`, named `job` and `form: timestamp` row must have one; it is refused where nothing is periodic (`artifact`, job `*`, the other forms of a series). The gate compares it with the timer, the timer of `produced_by`, the schedule file or the workflow's cron. A minute is the shortest |
 | `cadence_from` | Where the cadence comes from when the tree has no schedule to hold it against (a program's own `--interval`, a chained start). Required then, refused otherwise. Such a row's `max_silence` also has a ceiling, `stated` |
 | `max_silence` | How long it may be missing: `<n>m`, `<n>h` or `<n>d`, above zero. With a `cadence`: never shorter than it and never more than ten times it (up to a day is always allowed). Without one: at most the kind's ceiling (`defaults.ceilings`). Left out, a default fills it |
-| `clock` | What `max_silence` counts. `wall` (the default): every hour. `host-up`: only the hours the host was up. See [Which hours count](#which-hours-count) |
+| `clock` | What `max_silence` counts. `wall` (the default): every hour. `host-up`: only the hours the host was up; refused on a `series` and on a named `job`, which no warden reads. See [Which hours count](#which-hours-count) |
 | `absence` | What it means for a person that this is missing. At least 20 characters, one line; the signal's own name is refused |
 | `owner` | Who looks |
 | `runbook` | A file of the repository, with its section. Both must exist |
@@ -68,7 +68,7 @@ By kind:
 | `inputs` | artifact | What it is made from |
 | `mirrors` | artifact | The document it is a copy of |
 
-An unknown field, a field on the wrong kind, a duplicate signal and a second YAML document are refused. Every fault is named in one run.
+An unknown field, a field on the wrong kind, a duplicate signal and a second YAML document are refused. So is a string that is not one line of valid text: a control character, or one of the line breaks YAML knows beside the newline (U+0085, U+2028, U+2029). Every string of a row goes into a generated rule file, and a file that does not parse silences every rule in it. Every fault is named in one run.
 
 ## Defaults and hosts
 
