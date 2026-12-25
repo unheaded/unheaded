@@ -30,6 +30,7 @@ every job.
   --check   regenerate in memory; exit 1 with a diff when a file differs
   --rules D read rule files from D (default monitoring/prometheus/rules)
   --runbooks D read runbooks from D, recursively (default runbooks)
+  --extra F  the other readers' list (default monitoring/prometheus/keep-extra.txt)
   --modules D  module root (default modules): a series only a module's rules
                read (modules/*/prometheus/rules) stays off the list, because
                the module's own scrape fragment carries no keep (ADR-149) and
@@ -300,13 +301,14 @@ def main():
     ap.add_argument("--rules", default=str(PROM_DIR / "rules"))
     ap.add_argument("--runbooks", default=str(ROOT / "runbooks"))
     ap.add_argument("--modules", default=str(ROOT / "modules"))
+    ap.add_argument("--extra", default=str(PROM_DIR / "keep-extra.txt"))
     ap.add_argument("--print", action="store_true", dest="do_print")
     ap.add_argument("--check", action="store_true")
     a = ap.parse_args()
     try:
         scopes = {}
         platform = rule_series(a.rules, scopes)
-        extra = extra_series(PROM_DIR / "keep-extra.txt")
+        extra = extra_series(pathlib.Path(a.extra))
         names = platform | runbook_series(a.runbooks) | extra
         # A module's series reach Prometheus through the module's own job,
         # which has no keep (plan 3 after plan 2, ADR-149): leave them off.

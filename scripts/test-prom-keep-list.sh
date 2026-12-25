@@ -12,7 +12,7 @@ gen=scripts/gen-prom-keep-list.py
 data=scripts/testdata/prom-keep
 fail=0
 
-got="$(python3 "$gen" --rules "$data/rules" --runbooks "$data/none" --print 2>&1)"
+got="$(python3 "$gen" --rules "$data/rules" --runbooks "$data/none" --extra "$data/none" --print 2>&1)"
 want="$(printf '%s\n' bar_seconds_count baz foo_total)"
 if [[ "$got" != "$want" ]]; then
     echo "FAIL: names from the fixture:" >&2
@@ -22,7 +22,7 @@ fi
 
 # REV-6: a runbook that queries Prometheus' API (127.0.0.1:9090) is a
 # reader: its series are kept. VictoriaMetrics' (8428) are not.
-got="$(python3 "$gen" --rules "$data/rules" --runbooks "$data/runbooks" --print 2>&1)"
+got="$(python3 "$gen" --rules "$data/rules" --runbooks "$data/runbooks" --extra "$data/none" --print 2>&1)"
 want="$(printf '%s\n' bar_seconds_count baz foo_total other_gauge runbook_only_total)"
 if [[ "$got" != "$want" ]]; then
     echo "FAIL: names from the rules and the runbooks:" >&2
@@ -30,7 +30,19 @@ if [[ "$got" != "$want" ]]; then
     fail=1
 fi
 
-out="$(python3 "$gen" --rules "$data/byname" --print 2>&1)"
+# keep-extra.txt: a reader the script cannot find by itself. Its names are
+# kept, comments and blank lines are not names, and a name Prometheus makes
+# for every target (up) is kept when a reader asks for it: for a federated
+# job it is a scraped series (ADR-116, ExpectedScrapeDown).
+got="$(python3 "$gen" --rules "$data/rules" --runbooks "$data/none" --extra "$data/extra.txt" --print 2>&1)"
+want="$(printf '%s\n' bar_seconds_count baz extra_only_seconds foo_total up)"
+if [[ "$got" != "$want" ]]; then
+    echo "FAIL: names from the rules and keep-extra.txt:" >&2
+    diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") >&2
+    fail=1
+fi
+
+out="$(python3 "$gen" --rules "$data/byname" --extra "$data/none" --print 2>&1)"
 rc=$?
 if [[ $rc -ne 1 || "$out" != *"b.yml"* ]]; then
     echo "FAIL: a __name__ regex must exit 1 naming the file (rc=$rc): $out" >&2
