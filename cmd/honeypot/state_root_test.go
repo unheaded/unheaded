@@ -376,6 +376,9 @@ func TestKeysTakeTheirNameOnlyWhenWhole(t *testing.T) {
 					t.Fatalf("%s: mode %v, the temporary name still links to it or it is not 0600", name, st.Mode())
 				}
 			}
+			// Keys that are there are read: nothing is made, so a temporary
+			// name that cannot be used stops nothing.
+			holdName(t, filepath.Join(dir, "password-hmac.key.tmp"))
 			k2, err := loadKeys(dir)
 			if err != nil || !bytes.Equal(k1.mac, k2.mac) {
 				t.Fatalf("the key is not kept: %v", err)
