@@ -89,7 +89,7 @@ func TestCountsStandUnderTheirHeading(t *testing.T) {
 	}
 	f.Defaults.GapMaxAge, f.Defaults.ReviewAfter = "30d", "90d"
 	add(1, expectations.Row{Kind: "heartbeat", Status: "expected"}) // HeartbeatMissing judges it
-	add(2, expectations.Row{Kind: "unit", Status: "expected", Boot: "manual"})
+	add(2, expectations.Row{Signal: "west/unit/hand", Kind: "unit", Status: "expected", Boot: "manual"})
 	add(3, expectations.Row{Kind: "unit", Status: "planned: some day", Since: "2026-09-01"})
 	add(4, expectations.Row{Kind: "unit", Status: "waived: a demo", Since: "2026-12-20"})
 	add(5, expectations.Row{Kind: "log-source", Status: "gap: gap", Since: "2026-11-01"})

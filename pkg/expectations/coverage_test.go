@@ -19,6 +19,7 @@ import (
 // read unit files, workflows and Go servers would take it for the real thing.
 var smallTree = map[string]string{
 	"deploy/systemd/poller.service":          "[Service]\nType=simple\n",
+	"deploy/systemd/byhand.service":          "[Service]\nType=simple\nExecStart=/usr/local/bin/unheaded-web --socket x\n",
 	"deploy/systemd/app.service":             "[Service]\nType=simple\n",
 	"deploy/systemd/netns@.service":          "[Service]\nType=oneshot\nRemainAfterExit=yes\n",
 	"deploy/systemd/well-backup.service":     "[Service]\nType=oneshot\n",
@@ -57,6 +58,8 @@ var eastPoller = strings.ReplaceAll(row("unit", "poller", "match: poller.service
 
 const anyJob = "match: \"*\"\nseries: x_last_success_timestamp_seconds\nrefused: x_refused\nurl: http://127.0.0.1:1/metrics\nmax_silence: 14d"
 
+var anySource = row("log-source", "any", "match: \"*\"\nmax_silence: 30m")
+
 func smallRegistry() string {
 	head := strings.Replace(goodHead, "log_sources: sources.yaml", "log_sources: config/logging/sources.yaml", 1)
 	head = strings.Replace(head, "expectations:\n", "on_hosts:\n  unit/poller: [west, east]\n  unit/netns-1: [west]\nexpectations:\n", 1)
@@ -67,6 +70,7 @@ func smallRegistry() string {
 		row("unit", "zed", "match: zed.service\nboot: enabled\nmodule: zhen") +
 		row("container", "edge", "match: u-edge\nstatus: \"waived: another edge runs\"") +
 		row("job", "any", anyJob) +
+		manualRow + anySource +
 		row("unit", "netns-1", "match: netns@1.service\nboot: manual") +
 		row("timer", "well-backup", "match: well-backup.timer\ncadence: 1d") +
 		row("file", "well-latest", "match: /b/LATEST\ncadence: 1d\nproduced_by: well-backup.service") +
@@ -195,6 +199,8 @@ func TestMissingRowIsNamed(t *testing.T) {
 		"bare listener":           {put("cmd/tool/serve.go", "package main\n\nvar l, _ = net.Listen(a, b)\n"), "cmd/tool serves something and has no ready row"},
 		"textfile":                {put("deploy/systemd/app.service", "[Service]\nType=simple\nReadWritePaths=/var/lib/x/textfile\n"), "app.service makes something"},
 		"any job":                 {drop(row("job", "any", anyJob), ""), "no job row with match"},
+		"a host's whole log":      {drop(anySource, ""), "west ships logs and has no log-source row with match"},
+		"a volume is no backup":   {drop(row("file", "well-latest", "match: /b/LATEST\ncadence: 1d\nproduced_by: well-backup.service"), row("volume", "size", "match: s_bytes\nform: gauge\nmin_volume: 5\nmax_silence: 1h\nproduced_by: well-backup.service")), "well-backup.service makes something"},
 		"one host of a pair":      {drop(eastPoller, ""), "east/unit/poller is in on_hosts and has no row"},
 		"a pair not listed":       {drop("  unit/poller: [west, east]\n", ""), "unit/poller has rows on east, west"},
 		"a third host not listed": {drop("  unit/poller: [west, east]\n", "  unit/poller: [west]\n"), "unit/poller has rows on east, west"},
@@ -222,7 +228,7 @@ func TestMissingRowIsNamed(t *testing.T) {
 		"server from elsewhere":    {put("cmd/tool/serve.go", "package main\n\nfunc f() { _ = srv.ListenAndServeTLS(a, b) }\n"), "cmd/tool serves something and has no ready row"},
 		"nested listener":          {put("cmd/tool/internal/a/serve.go", "package a\n\nfunc f() { _ = http.Serve(l, h) }\n"), "cmd/tool serves something and has no ready row"},
 		"scheduler job":            {put("configs/zhen-schedules.yaml", "jobs:\n  - {name: sweep, every: weekly@sun@03:00}\n  - {name: probe, every: 6h}\n"), "scheduler job probe has no job row"},
-		"backup leaves nothing":    {drop("produced_by: well-backup.service", "produced_by: app.service"), "produced_by: well-backup.service"},
+		"backup leaves nothing":    {drop("produced_by: well-backup.service", "produced_by: app.service\n    cadence_from: the application's own clock"), "produced_by: well-backup.service"},
 		"heartbeat":                {drop(strings.ReplaceAll(row("heartbeat", "east", "match: beat_seconds"), "west", "east"), ""), "host east has no heartbeat row"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -250,32 +256,40 @@ func TestMissingRowIsNamed(t *testing.T) {
 // A row that names nothing in the tree, or contradicts it, fails.
 func TestStaleRowIsNamed(t *testing.T) {
 	for name, c := range map[string]struct{ row, want string }{
-		"unit":             {row("unit", "x", "match: gone.service\nboot: enabled"), "stale: no system unit file gone.service"},
-		"unit, wrong side": {row("unit", "x", "match: app.service\nscope: user\nboot: enabled"), "stale: no user unit file app.service"},
-		"waived unit":      {row("unit", "x", "match: gone.service\nstatus: \"waived: not wanted any more\""), "stale"},
-		"timer":            {row("timer", "x", "match: gone.timer\ncadence: 1d"), "stale: no system unit file gone.timer"},
-		"container":        {row("container", "x", "match: gone\nboot: enabled"), "stale: no compose service"},
-		"scrape":           {row("scrape", "x", "match: gone"), "stale: no scrape job gone"},
-		"scrape target":    {row("scrape", "x", "match: node\ninstance: 'gone:1'"), "no target"},
-		"scrape, which":    {row("scrape", "x", "match: node"), "has 2 targets"},
-		"workflow":         {row("workflow", "x", "match: push.yml\ncadence: 1d"), "stale: no scheduled workflow push.yml"},
-		"job":              {row("job", "x", "match: gone\ncadence: 1d\nseries: s"), "stale: no scheduler job gone"},
-		"page":             {row("page", "x", "match: cmd/gone\nurl: http://127.0.0.1:1/"), "stale: no program cmd/gone"},
-		"ready":            {row("ready", "x", "match: cmd/gone\nurl: http://127.0.0.1:1/ready"), "stale: no program cmd/gone"},
-		"ready's job":      {row("ready", "x", "match: cmd/web\njob: gone\nservice: web"), "stale: no scrape job gone"},
-		"artifact":         {row("artifact", "x", "match: docs/gone.md\ninputs: [cmd]\nmax_silence: 7d"), "stale: no docs/gone.md"},
-		"artifact's input": {row("artifact", "x", "match: docs/list.md\ninputs: [gone]\nmax_silence: 7d"), "stale: no gone"},
-		"mirror":           {row("artifact", "x", "match: docs/list.md\nmirrors: docs/gone.md\nmax_silence: 7d"), "stale: no docs/gone.md"},
-		"generator":        {row("artifact", "x", "match: docs/list.md\ngenerator: scripts/gone.sh\ninputs: [cmd]\nmax_silence: 7d"), "stale: no generator"},
-		"producer":         {row("series", "x", "match: s\nform: present\nmax_silence: 1h\nproduced_by: gone.service"), "stale: produced_by gone.service"},
-		"producer's timer": {row("file", "x", "match: /b/x\ncadence: 7d\nproduced_by: well-backup.service"), "well-backup.timer fires every 24h"},
-		"of which host":    {row("series", "x", "match: s\nform: present\nmax_silence: 1h\nproduced_by: poller.service"), "poller.service runs on east, west"},
-		"workflow's cron":  {row("workflow", "x", "match: nightly.yml\ncadence: 30d"), "runs every 24h"},
-		"module":           {row("unit", "x", "match: app.service\nboot: enabled\nmodule: gone"), "stale: no module gone"},
-		"needless outside": {row("unit", "x", "match: app.service\nboot: enabled\noutside: the distribution's own"), "is in the tree"},
-		"oneshot as owed":  {row("unit", "x", "match: well-backup.service\nboot: enabled"), "ends after each run"},
-		"cadence":          {row("timer", "x", "match: well-backup.timer\ncadence: 30d"), "fires every 24h"},
-		"job's cadence":    {row("job", "x", "match: sweep\ncadence: 30d\nseries: s"), "the job runs weekly@sun@03:00"},
+		"unit":                   {row("unit", "x", "match: gone.service\nboot: enabled"), "stale: no system unit file gone.service"},
+		"unit, wrong side":       {row("unit", "x", "match: app.service\nscope: user\nboot: enabled"), "stale: no user unit file app.service"},
+		"waived unit":            {row("unit", "x", "match: gone.service\nstatus: \"waived: not wanted any more\""), "stale"},
+		"timer":                  {row("timer", "x", "match: gone.timer\ncadence: 1d"), "stale: no system unit file gone.timer"},
+		"container":              {row("container", "x", "match: gone\nboot: enabled"), "stale: no compose service"},
+		"scrape":                 {row("scrape", "x", "match: gone"), "stale: no scrape job gone"},
+		"scrape target":          {row("scrape", "x", "match: node\ninstance: 'gone:1'"), "no target"},
+		"scrape, which":          {row("scrape", "x", "match: node"), "has 2 targets"},
+		"workflow":               {row("workflow", "x", "match: push.yml\ncadence: 1d"), "stale: no scheduled workflow push.yml"},
+		"job":                    {row("job", "x", "match: gone\ncadence: 1d\nseries: s"), "stale: no scheduler job gone"},
+		"page":                   {row("page", "x", "match: cmd/gone\nurl: http://127.0.0.1:1/"), "stale: no program cmd/gone"},
+		"ready":                  {row("ready", "x", "match: cmd/gone\nurl: http://127.0.0.1:1/ready"), "stale: no program cmd/gone"},
+		"ready's job":            {row("ready", "x", "match: cmd/web\njob: gone\nservice: web"), "stale: no scrape job gone"},
+		"artifact":               {row("artifact", "x", "match: docs/gone.md\ninputs: [cmd]\nmax_silence: 7d"), "stale: no docs/gone.md"},
+		"artifact's input":       {row("artifact", "x", "match: docs/list.md\ninputs: [gone]\nmax_silence: 7d"), "stale: no gone"},
+		"mirror":                 {row("artifact", "x", "match: docs/list.md\nmirrors: docs/gone.md\nmax_silence: 7d"), "stale: no docs/gone.md"},
+		"generator":              {row("artifact", "x", "match: docs/list.md\ngenerator: scripts/gone.sh\ninputs: [cmd]\nmax_silence: 7d"), "stale: no generator"},
+		"producer":               {row("series", "x", "match: s\nform: present\nmax_silence: 1h\nproduced_by: gone.service"), "stale: produced_by gone.service"},
+		"stated, by a container": {row("series", "x", "match: s\nform: timestamp\ncadence: 40d\nmax_silence: 400d\nproduced_by: u-web"), "held against nothing in the tree"},
+		"stated, planned":        {row("series", "x", "match: s\nform: timestamp\ncadence: 1d\nproduced_by: u-web\nstatus: \"planned: some day, truly\""), "held against nothing in the tree"},
+		"stated for no need":     {row("file", "x", "match: /b/x\ncadence: 1d\ncadence_from: the timer's own\nproduced_by: well-backup.service"), "cadence_from says"},
+		"any host":               {row("series", "x", "match: 's{instance=~\".+\"}'\nform: present\nmax_silence: 1h\nproduced_by: poller.service"), "poller.service runs on east, west"},
+		"planned from tomorrow":  {row("unit", "x", "match: app.service\nstatus: \"planned: installed some day\"\nsince: \"2999-01-01\""), "has not come yet"},
+		"a hand on nothing":      {row("unit", "ghost", "match: ghost.service\nboot: manual\noutside: made by hand on the host") + row("page", "x", "match: cmd/web\nurl: https://127.0.0.1:1/\nbehind: west/unit/ghost"), "has no unit file in the tree"},
+		"another's hand":         {row("ready", "x", "match: cmd/tool\nurl: https://127.0.0.1:1/ready\ndepends_on: west/unit/byhand"), "does not start cmd/tool"},
+		"hand_why for no need":   {row("page", "x", "match: cmd/web\nurl: https://127.0.0.1:1/\nbehind: west/unit/byhand\nhand_why: it is the same program"), "hand_why says"},
+		"producer's timer":       {row("file", "x", "match: /b/x\ncadence: 7d\nproduced_by: well-backup.service"), "well-backup.timer fires every 24h"},
+		"of which host":          {row("series", "x", "match: s\nform: present\nmax_silence: 1h\nproduced_by: poller.service"), "poller.service runs on east, west"},
+		"workflow's cron":        {row("workflow", "x", "match: nightly.yml\ncadence: 30d"), "runs every 24h"},
+		"module":                 {row("unit", "x", "match: app.service\nboot: enabled\nmodule: gone"), "stale: no module gone"},
+		"needless outside":       {row("unit", "x", "match: app.service\nboot: enabled\noutside: the distribution's own"), "is in the tree"},
+		"oneshot as owed":        {row("unit", "x", "match: well-backup.service\nboot: enabled"), "ends after each run"},
+		"cadence":                {row("timer", "x", "match: well-backup.timer\ncadence: 30d"), "fires every 24h"},
+		"job's cadence":          {row("job", "x", "match: sweep\ncadence: 30d\nseries: s"), "the job runs weekly@sun@03:00"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := coverageOf(t, smallRepo(t, func(f map[string]string) { f[reg] += c.row }))
@@ -419,6 +433,35 @@ func TestCronPeriod(t *testing.T) {
 	} {
 		if got := cronPeriod(cron); got != want {
 			t.Errorf("%q: %v, want %v", cron, got, want)
+		}
+	}
+}
+
+// What a person starts may have a page and a ready row of its own program, or
+// of another with the reason said; and a cadence the tree cannot show, a source.
+func TestHandAndStatedCadence(t *testing.T) {
+	if err := coverageOf(t, smallRepo(t, func(f map[string]string) {
+		f[reg] += row("page", "x", "match: cmd/web\nurl: https://127.0.0.1:1/\nbehind: west/unit/byhand") +
+			row("ready", "x", "match: cmd/tool\nurl: https://127.0.0.1:1/ready\ndepends_on: west/unit/byhand\nhand_why: its ready asks the web program behind it") +
+			row("series", "x", "match: s\nform: timestamp\ncadence: 4h\nmax_silence: 6h\nproduced_by: u-web\ncadence_from: the program's own --every, 4h")
+	})); err != nil {
+		t.Error(err)
+	}
+}
+
+// A day in a sources file has to have come too, and the relay that reads the
+// file with a slow clock must not refuse to start: the gate says it.
+func TestDayToCome(t *testing.T) {
+	at := func(d time.Duration) string { return time.Now().UTC().Add(d).Format(time.DateOnly) }
+	for name, c := range map[string]struct {
+		day string
+		ok  bool
+	}{"today": {at(0), true}, "in three days": {at(72 * time.Hour), false}} {
+		err := coverageOf(t, smallRepo(t, func(f map[string]string) {
+			f["config/logging/sources.yaml"] = strings.Replace(goodSources, "2026-11-03", c.day, 1)
+		}))
+		if (err == nil) != c.ok || (err != nil && !strings.Contains(err.Error(), "has not come yet")) {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

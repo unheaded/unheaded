@@ -183,6 +183,7 @@ sources:
     canary: "none: it logs only on start, reload and faults; what it relays is the sources' own rows"
     owner: sentinel
     status: shipped
+    since: "2026-12-25"
     note: "ADR-124; built in Phase 5, installed by Phase 6 Step 141. Seen shipping 7 days to 2026-12-25"
   - id: west/unheaded-trace-collector
     host: west
@@ -203,6 +204,7 @@ sources:
     canary: "none: it logs on start, stop and faults (refused handshakes, the app not answering), at most a burst a minute"
     owner: sentinel
     status: shipped
+    since: "2026-12-25"
     note: "ADR-138; built 2026-11-09, installed by S-E1-LIVE Step 244a. Seen shipping 7 days to 2026-12-25"
   - id: west/unheaded-wiki-server
     host: west
@@ -213,6 +215,7 @@ sources:
     canary: "none: it logs on start, stop and faults (vor not answering, a bad listener); requests are not logged"
     owner: architect
     status: shipped
+    since: "2026-12-25"
     note: "installed on west 2026-11-11 (cdd04c0d: a host unit over TLS, behind the dashboard's login). Seen shipping 7 days to 2026-12-25"
   - id: west/unheaded-tyrin
     host: west
@@ -223,6 +226,7 @@ sources:
     canary: "none: it logs on start, stop, faults and every recorded verdict (event tyrin.verdict); requests only at debug"
     owner: architect
     status: shipped
+    since: "2026-12-25"
     note: "ADR-113 R8: a recorded verdict is an audit line (who, which item, which verdict). Built 2026-12-07 on feat/tyrin. Seen shipping 7 days to 2026-12-25"
   - id: west/unheaded-tyrin-enrich
     host: west
@@ -1475,6 +1479,7 @@ sources:
     canary: "none: oneshot at boot"
     owner: architect
     status: shipped
+    since: "2026-12-25"
     note: "creates netns upc0 at boot. Seen shipping 7 days to 2026-12-25"
   - id: west/unheaded-upc-bootctl@
     host: west
@@ -1700,6 +1705,7 @@ sources:
     canary: "none: too seldom to provoke"
     owner: architect
     status: shipped
+    since: "2026-12-25"
     note: "Was excluded as installed nowhere; it runs on west and was seen shipping 7 days to 2026-12-25 (one line a boot, so no silence bound fits)"
   - id: east/unheaded-honeypot
     host: east
@@ -1765,6 +1771,7 @@ sources:
     canary: "none: too seldom to provoke"
     owner: architect
     status: shipped
+    since: "2026-12-25"
     note: "Was excluded as installed nowhere; it runs on west and was seen shipping 7 days to 2026-12-25 (it logs only when GitHub does not answer, so no silence bound fits)"
   - id: unit/unheaded-daemon
     host: west
@@ -1831,6 +1838,7 @@ sources:
     canary: "none: it logs on start, stop and faults; requests are not logged"
     owner: architect
     status: shipped
+    since: "2026-12-25"
     note: "installed on west 2026-11-12 (a host unit on loopback 20110). Seen shipping 7 days to 2026-12-25"
   - id: west/unheaded-llama
     host: west
@@ -1841,6 +1849,7 @@ sources:
     canary: "none: runs when started"
     owner: architect
     status: shipped
+    since: "2026-12-25"
     note: "Started by hand or for the night (unheaded-llama-night), so no silence bound fits. Installed on west 2026-12-24, lines seen in the log store that day"
   - id: west/unheaded-llama-night
     host: west
@@ -1851,6 +1860,7 @@ sources:
     canary: "none: runs when started"
     owner: architect
     status: shipped
+    since: "2026-12-25"
     note: "Starts and stops the model around the overnight worker: a few lines a night. Installed on west 2026-12-24, lines seen in the log store that day"
   - id: unit/unheaded-vor-refresh
     host: west
@@ -1891,6 +1901,7 @@ sources:
     canary: "none: runs when started"
     owner: architect
     status: shipped
+    since: "2026-12-25"
     note: "Started by hand, so no silence bound fits. Installed on west 2026-12-24, lines seen in the log store that day"
   - id: unit/unheaded-zhen-module
     host: west
@@ -1930,6 +1941,7 @@ sources:
     canary: "none: runs when started"
     owner: architect
     status: shipped
+    since: "2026-12-25"
     note: "ADR-125, observe mode in lab125: it logs at start, reload and stop only, so no silence bound fits. Installed on west 2026-12-24, lines seen in the log store that day"
   - id: west/unheaded-lab-netns
     host: west
@@ -1940,6 +1952,7 @@ sources:
     canary: "none: runs when started"
     owner: architect
     status: shipped
+    since: "2026-12-25"
     note: "A oneshot that makes a lab namespace: one line per start and stop. Installed on west 2026-12-24, lines seen in the log store that day"
   - id: west/unheaded-wire-compliance
     host: west
@@ -1950,6 +1963,7 @@ sources:
     canary: "none: runs when started"
     owner: moatghost
     status: shipped
+    since: "2026-12-25"
     note: "ADR-127 in lab127, started by name: it logs at start and on a refused ring record. Installed on west 2026-12-24, lines seen in the log store that day"
   - id: west/unheaded-wire-compliance-xdp
     host: west
@@ -1960,4 +1974,5 @@ sources:
     canary: "none: runs when started"
     owner: moatghost
     status: shipped
+    since: "2026-12-25"
     note: "The loader of compliance-ebpf in lab127: it logs at start and stop only. Installed on west 2026-12-24, lines seen in the log store that day"

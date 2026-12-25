@@ -29,8 +29,10 @@ defaults:
   ready_max_silence: 5m     # units, containers, scrapes, readiness, pages
   gap_max_age: 30d          # a log source may be a known gap this long before it is named
   review_after: 90d         # ... and a row planned or waived this long before it is looked at again
-  # The longest max_silence of a row with no cadence. One with a cadence may have ten times that.
-  ceilings: {scrape: 1d, series: 1d, unit: 1d, container: 1d, artifact: 30d, ready: 1d, page: 1d, log-source: 14d, volume: 1d, job: 14d, heartbeat: 1d, delivery: 3d}
+  host_up_limit: 14d        # a window that counts host-up hours ends here by the wall clock (or at twice itself)
+  # The longest max_silence of a row with no cadence. One with a cadence may have ten times that;
+  # stated: of a row whose cadence only its own cadence_from: vouches for.
+  ceilings: {scrape: 1d, series: 1d, unit: 1d, container: 1d, artifact: 30d, ready: 1d, page: 1d, log-source: 14d, volume: 1d, job: 14d, heartbeat: 1d, delivery: 3d, stated: 7d}
   volume: {below: 0.10, of: median, over: 7d, min_days: 4}
 
 # warden: planned | live | none. Rules that read a warden's series exist only
@@ -86,6 +88,29 @@ on_hosts:
   file/textfile-crypto-facts: [west, east]
 
 expectations:
+  # === a host's whole log =====================================================
+  # Each source has its own window, days for many, and counts its host's hours up. A
+  # host that ships nothing at all has to be seen in minutes: these rows count by the
+  # wall. One for each host that ships; east gets one with its shipper.
+  - signal: west/log-source/any
+    host: west
+    kind: log-source
+    match: "*"
+    max_silence: "30m"
+    absence: "no line of west reaches the log store, from any source: whatever happens now leaves no trace there"
+    owner: stevie
+    runbook: wiki/Expectations.md#log-source
+    note: "some line came in every 10 minutes west was up, 2026-12-07 to 12-25; right after a boot it is old until the first one"
+  - signal: pihole/log-source/any
+    host: pihole
+    kind: log-source
+    match: "*"
+    max_silence: "30m"
+    absence: "no line of the Pi-hole reaches west, from any source: names are still served, and nothing about them is seen"
+    owner: stevie
+    runbook: wiki/Expectations.md#log-source
+    note: "some line came in every 10 minutes since it ships, 2026-12-22 to 12-25; west runs it, so right after a boot it is old until the first one"
+
   # === west: units ============================================================
   # Installed on west by wiki/Systemd-Units.md and `systemctl list-unit-files` of 2026-12-25.
   - signal: west/unit/huginn
@@ -1539,7 +1564,7 @@ expectations:
   # === readiness ==============================================================
   # What every service says of itself (GET /ready, and the gauge of S-MONITOR-MONITORS
   # Phase 3 on the scrape named by job:). depends_on names a unit started by hand: while
-  # that one is not started, nothing is owed.
+  # that one is not started, the row waits: it is counted and named, not missing.
   - signal: west/ready/dashboard-backend
     host: west
     kind: ready
@@ -1730,6 +1755,7 @@ expectations:
     module: zhen
     url: "http://127.0.0.1:20112/ready"
     depends_on: west/unit/unheaded-zhen-app
+    hand_why: "the front is ready when the chat behind it answers"
     absence: the front of the chat runs and the chat behind it does not answer
     owner: stevie
     runbook: wiki/Expectations.md#ready
@@ -2069,6 +2095,7 @@ expectations:
     kind: series
     match: unheaded_well_offsite_last_success_timestamp_seconds
     cadence: "1d"
+    cadence_from: "no timer; the Well backup starts it when it ends, once a day"
     form: timestamp
     max_silence: "26h"
     produced_by: unheaded-well-offsite.service
@@ -2227,6 +2254,7 @@ expectations:
     kind: series
     match: "unheaded_kev_last_success_timestamp_seconds{instance=\"[fd00:dead:beef::1]:19120\"}"
     cadence: "4h"
+    cadence_from: "the poller's --interval, 4h by default"
     form: timestamp
     max_silence: "6h"
     produced_by: unheaded-kev-poller.service
@@ -2239,6 +2267,7 @@ expectations:
     kind: series
     match: "unheaded_kev_last_success_timestamp_seconds{instance=\"[fd00:dead:beef::2]:19120\"}"
     cadence: "4h"
+    cadence_from: "the poller's --interval, 4h by default"
     form: timestamp
     max_silence: "6h"
     produced_by: unheaded-kev-poller.service
@@ -2371,11 +2400,12 @@ expectations:
     host: west
     kind: series
     match: kanban_board_last_change_timestamp_seconds
-    cadence: "7d"
+    cadence: "2d"
+    cadence_from: "nobody is due to move a card; two days is how often it happens"
     form: timestamp
-    max_silence: "14d"
+    max_silence: "7d"
     produced_by: unheaded-kanban
-    absence: "nobody and nothing has touched the board for two weeks: whatever feeds it has stopped"
+    absence: "nobody and nothing has touched the board for a week: whatever feeds it has stopped"
     owner: stevie
     runbook: wiki/Expectations.md#series
     status: "planned: its series comes in Phase 3 of S-MONITOR-MONITORS"
@@ -2386,6 +2416,7 @@ expectations:
     kind: series
     match: zhen_scheduler_heartbeat_timestamp_seconds
     cadence: "1m"
+    cadence_from: "the scheduler ticks every 60 s, whether it is paused or not"
     module: zhen
     form: timestamp
     max_silence: "15m"
@@ -2453,26 +2484,26 @@ expectations:
     match: "node_pressure_memory_stalled_seconds_total{instance=\"[fd00:dead:beef::1]:9100\"}"
     form: over
     over: "rate(node_pressure_memory_stalled_seconds_total{instance=\"[fd00:dead:beef::1]:9100\"}[5m]) > 0.10"
+    max_silence: "10m"
     produced_by: node-exporter.service
     absence: "west stands still for a tenth of the time, waiting for memory: something has run away and everything on it is slow"
     owner: stevie
     runbook: wiki/Expectations.md#series
-    urgency: ticket
     decided: S-MONITOR-MONITORS preflight, case j
-    note: "the expression of HostMemoryPressure, whose urgency is none; ticket because it has run since before this row, and the finding was that nobody read it"
+    note: "the expression and the 10 minutes of HostMemoryPressure; shorter spells are common (3 to 6 minutes, four in 20 days on west). Raised to ticket after the soak week, as any row"
   - signal: east/series/memory-pressure
     host: east
     kind: series
     match: "node_pressure_memory_stalled_seconds_total{instance=\"[fd00:dead:beef::2]:9100\"}"
     form: over
     over: "rate(node_pressure_memory_stalled_seconds_total{instance=\"[fd00:dead:beef::2]:9100\"}[5m]) > 0.10"
+    max_silence: "10m"
     produced_by: node-exporter.service
     absence: "east stands still for a tenth of the time, waiting for memory: something has run away and everything on it is slow"
     owner: stevie
     runbook: wiki/Expectations.md#series
-    urgency: ticket
     decided: S-MONITOR-MONITORS preflight, case j
-    note: "the expression of HostMemoryPressure, whose urgency is none; ticket because it has run since before this row, and the finding was that nobody read it"
+    note: "the expression and the 10 minutes of HostMemoryPressure; shorter spells are common (3 to 6 minutes, four in 20 days on west). Raised to ticket after the soak week, as any row"
   - signal: east/series/traffic-watch
     host: east
     kind: series
@@ -2492,6 +2523,7 @@ expectations:
     match: "unheaded_alert_mailer_messages_total{outcome=\"sent\"}"
     form: over
     over: "sum(increase(unheaded_alert_mailer_messages_total{outcome=~\"sent|capped-hour\"}[1h])) >= 3"
+    max_silence: "1m"
     produced_by: unheaded-alert-mailer
     absence: "more mail left than the digest and its caps explain: an alert is looping, or somebody else uses the sender"
     owner: stevie
@@ -2504,6 +2536,7 @@ expectations:
     match: "unheaded_alert_mailer_messages_total{outcome=\"failed\"}"
     form: over
     over: "sum(increase(unheaded_alert_mailer_messages_total{outcome=\"failed\"}[1h])) > 0"
+    max_silence: "1m"
     produced_by: unheaded-alert-mailer
     absence: "the relay refused a mail: what it said has not reached you"
     owner: stevie
@@ -2525,6 +2558,7 @@ expectations:
     kind: series
     match: unheaded_alert_mailer_pipeline_last_seen_timestamp_seconds
     cadence: "5m"
+    cadence_from: "repeat_interval of the pipeline route in alertmanager.yml, 5m"
     form: timestamp
     max_silence: "20m"
     produced_by: unheaded-alert-mailer
@@ -2538,6 +2572,7 @@ expectations:
     match: prometheus_rule_evaluation_failures_total
     form: over
     over: "sum(increase(prometheus_rule_evaluation_failures_total[15m])) > 0"
+    max_silence: "1m"
     produced_by: unheaded-prometheus
     absence: an alert rule cannot be evaluated, so what it watches can break in silence
     owner: stevie
@@ -2549,6 +2584,7 @@ expectations:
     match: prometheus_notifications_errors_total
     form: over
     over: "sum(increase(prometheus_notifications_errors_total[15m])) > 0"
+    max_silence: "10m"
     produced_by: unheaded-prometheus
     absence: Prometheus could not hand an alert to Alertmanager
     owner: stevie
@@ -2560,6 +2596,7 @@ expectations:
     match: alertmanager_notifications_failed_total
     form: over
     over: "sum(increase(alertmanager_notifications_failed_total[15m])) > 0"
+    max_silence: "1m"
     produced_by: unheaded-alertmanager
     absence: Alertmanager could not hand an alert to the mailer
     owner: stevie
@@ -2573,6 +2610,7 @@ expectations:
     match: "vector_buffer_byte_size{component_id=\"clickhouse\"}"
     form: over
     over: "max(vector_buffer_byte_size{job=\"vector\",component_id=\"clickhouse\"}) / 268435488 > 0.8"
+    max_silence: "10m"
     produced_by: unheaded-vector
     absence: the log store does not take lines as fast as they come; soon they are dropped
     owner: stevie
@@ -2585,6 +2623,7 @@ expectations:
     match: vector_buffer_discarded_events_total
     form: over
     over: "sum(increase(vector_buffer_discarded_events_total{job=\"vector\"}[5m])) > 0"
+    max_silence: "1m"
     produced_by: unheaded-vector
     absence: log lines were thrown away and cannot be had back
     owner: stevie
@@ -2596,6 +2635,7 @@ expectations:
     kind: series
     match: "unheaded_warden_last_cycle_timestamp_seconds{host=\"west\"}"
     cadence: "1m"
+    cadence_from: "the warden's --interval, 1m"
     form: timestamp
     max_silence: "5m"
     produced_by: unheaded-warden.service
@@ -2610,6 +2650,7 @@ expectations:
     kind: series
     match: "unheaded_warden_last_cycle_timestamp_seconds{host=\"east\"}"
     cadence: "1m"
+    cadence_from: "the warden's --interval, 1m"
     form: timestamp
     max_silence: "5m"
     produced_by: unheaded-warden.service
@@ -2625,6 +2666,7 @@ expectations:
     match: heimdall_hook_events_lost_total
     form: over
     over: "sum(increase(heimdall_hook_events_lost_total[15m])) > 0"
+    max_silence: "1m"
     produced_by: unheaded-heimdall.service
     absence: Heimdall missed changes to files it should have reported
     owner: stevie
@@ -2637,6 +2679,7 @@ expectations:
     kind: series
     match: unheaded_logsink_hello_timestamp_seconds
     cadence: "5m"
+    cadence_from: "the hello of ADR-123, every 5m; not settled"
     form: timestamp
     max_silence: "15m"
     produced_by: unheaded-vector
@@ -2692,6 +2735,7 @@ expectations:
     kind: file
     match: /var/backups/unheaded-well-west/sets/LATEST
     cadence: "1d"
+    cadence_from: "no timer on east; the copy is sent from west after the Well backup, once a day"
     max_silence: "36h"
     min_volume: 1
     produced_by: unheaded-well-offsite.service
@@ -2764,6 +2808,7 @@ expectations:
     kind: file
     match: /var/lib/unheaded/textfile/watch.prom
     cadence: "1m"
+    cadence_from: "the sampler's own clock in /etc/unheaded/watch.yaml"
     max_silence: "5m"
     produced_by: unheaded-watch-sample.service
     absence: "the traffic counts of east are old: the watch sees nothing new"

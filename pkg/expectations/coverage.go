@@ -110,7 +110,8 @@ type unitFile struct {
 	scope   string // system | user
 	oneshot bool   // Type=oneshot with no RemainAfterExit: gone between runs
 	period  time.Duration
-	writes  bool // to the textfile directory: a figure somebody reads
+	writes  bool   // to the textfile directory: a figure somebody reads
+	starts  string // the base name of the program in ExecStart
 }
 
 var unitExts = []string{".service", ".timer", ".path", ".socket", ".target", ".slice", ".mount"}
@@ -157,6 +158,10 @@ func readUnitDir(dir string) ([]unitFile, error) {
 				k, v, _ := strings.Cut(strings.TrimSpace(line), "=")
 				v = strings.TrimSpace(v)
 				switch strings.TrimSpace(k) {
+				case "ExecStart":
+					if f := strings.Fields(strings.TrimLeft(v, "@-:+!")); len(f) > 0 {
+						u.starts = path.Base(f[0])
+					}
 				case "Type":
 					typ = v
 				case "RemainAfterExit":
@@ -507,8 +512,13 @@ func (j schedJob) period() time.Duration {
 // somewhere: a timer that fires proves nothing about what it left behind.
 var producerRe = regexp.MustCompile(`backup|drill|offsite|mirror|snapshot`)
 
-// hostMatcher finds a label matcher that says which host a series is of.
-var hostMatcher = regexp.MustCompile(`[{,]\s*(host|exported_host|instance)\s*=~?\s*"[^"]`)
+// hostMatcher finds a label matcher that says which host a series is of; a
+// pattern (=~) may say any.
+var hostMatcher = regexp.MustCompile(`[{,]\s*(host|exported_host|instance)\s*=\s*"[^"]`)
+
+// aheadOfUTC is the farthest a local clock is ahead of UTC: a day written
+// today, anywhere, has begun by now plus this.
+const aheadOfUTC = 14 * time.Hour
 
 // theSources is the one list of log sources (ADR-123 question 10). The include
 // may not name another: a short copy would be as valid and miss the rest.
@@ -579,8 +589,9 @@ func Coverage(t Tree, f *File) []error {
 			add(r.Kind, r.Match)
 		case KindHeartbeat:
 			add(r.Kind, r.Host)
-		case KindSeries, KindVolume, KindFile:
+		case KindSeries, KindFile: // no volume: a size stays as it was when nothing makes a new one
 			add("producer", template(r.ProducedBy))
+		case KindVolume:
 		default:
 			add(r.Kind, r.Match)
 		}
@@ -666,6 +677,17 @@ func Coverage(t Tree, f *File) []error {
 	if !named[KindJob][AnyJob] {
 		miss("no job row with match %q: a job added to the running scheduler would be seen by nobody", AnyJob)
 	}
+	ships := map[string]bool{}
+	for _, r := range f.Rows {
+		if r.Kind == KindLogSource && r.State() != StateGap {
+			ships[r.Host] = ships[r.Host] || r.Match == AnySource
+		}
+	}
+	for _, h := range sortedKeys(ships) {
+		if !ships[h] {
+			miss("%s ships logs and has no log-source row with match %q: if all its sources stopped together, that would show only at the end of each one's own window", h, AnySource)
+		}
+	}
 	for _, h := range sortedKeys(f.Hosts) {
 		if f.Hosts[h].Warden != WardenNone && !named[KindHeartbeat][h] {
 			miss("host %s has no heartbeat row", h)
@@ -695,12 +717,20 @@ func Coverage(t Tree, f *File) []error {
 			_, err := os.Stat(filepath.Join(t.Root, filepath.FromSlash(p)))
 			return err == nil
 		}
+		if r.Since.Time().After(time.Now().Add(aheadOfUTC)) {
+			stale("since %s has not come yet: its age would never be told", r.Since)
+		}
 		if r.Module != "" && !exists("modules/"+r.Module+"/module.yaml") {
 			stale("stale: no module %s", r.Module)
 		}
+		// How often the tree says the thing is due: 0 when it does not say, and
+		// found when there was something to ask.
+		var due time.Duration
+		var found bool
 		switch r.Kind {
 		case KindUnit, KindTimer:
 			u, ok := unitFiles[r.Scope+" "+template(r.Match)]
+			due, found = u.period, ok || r.Outside != ""
 			switch {
 			case r.Outside != "" && ok:
 				stale("outside: is set, and %s is in the tree", r.Match)
@@ -729,7 +759,9 @@ func Coverage(t Tree, f *File) []error {
 				stale("scrape job %s has %d targets: name one with instance:", r.Match, len(j.targets))
 			}
 		case KindWorkflow:
-			if p, ok := workflows[r.Match]; !ok {
+			p, ok := workflows[r.Match]
+			due, found = p, ok
+			if !ok {
 				stale("stale: no scheduled workflow %s", r.Match)
 			} else if p != 0 && r.Cadence.Duration() != 0 && p != r.Cadence.Duration() {
 				stale("cadence %s, and the workflow runs every %s", r.Cadence, p)
@@ -752,7 +784,10 @@ func Coverage(t Tree, f *File) []error {
 			i := slices.IndexFunc(jobs, func(j schedJob) bool { return j.Name == r.Match })
 			if i < 0 {
 				stale("stale: no scheduler job %s", r.Match)
-			} else if p := jobs[i].period(); p != 0 && r.Cadence.Duration() != 0 && p != r.Cadence.Duration() {
+				continue
+			}
+			due, found = jobs[i].period(), true
+			if p := due; p != 0 && r.Cadence.Duration() != 0 && p != r.Cadence.Duration() {
 				stale("cadence %s, and the job runs %s", r.Cadence, jobs[i].Every)
 			}
 		case KindArtifact:
@@ -767,23 +802,45 @@ func Coverage(t Tree, f *File) []error {
 				}
 			}
 		case KindSeries, KindVolume, KindFile:
-			if r.State() == StatePlanned {
-				continue // what makes it may not be built either
-			}
 			p := template(r.ProducedBy)
 			if on := runsOn[p]; r.Kind != KindFile && len(on) > 1 && !hostMatcher.MatchString(r.Match) {
 				stale("%s runs on %s: match must say host= or instance=, or one hides the other", p, strings.Join(on, ", "))
 			}
 			for _, scope := range []string{"system ", "user "} {
 				t := strings.TrimSuffix(p, path.Ext(p)) + ".timer"
-				if u := unitFiles[scope+t]; u.period != 0 && r.Cadence.Duration() != 0 && r.Cadence.Duration() != max(u.period, time.Minute) {
+				u := unitFiles[scope+t]
+				due = max(due, u.period)
+				if u.period != 0 && r.Cadence.Duration() != 0 && r.Cadence.Duration() != max(u.period, time.Minute) {
 					stale("cadence %s, and %s fires every %s", r.Cadence, t, u.period)
 				}
 			}
+			found = true
 			if _, sys := unitFiles["system "+p]; !sys {
-				if _, user := unitFiles["user "+p]; !user && !slices.Contains(containers, r.ProducedBy) {
+				if _, user := unitFiles["user "+p]; !user && !slices.Contains(containers, r.ProducedBy) && r.State() != StatePlanned {
+					found = false // what makes a planned one may not be built either
 					stale("stale: produced_by %s is no unit file and no compose container", r.ProducedBy)
 				}
+			}
+		}
+		if found && r.Cadence != "" && r.State() != StateWaived {
+			switch {
+			case due == 0 && r.CadenceFrom == "":
+				stale("cadence %s is held against nothing in the tree: say in cadence_from: where it comes from", r.Cadence)
+			case due != 0 && r.CadenceFrom != "":
+				stale("cadence_from says where the cadence comes from, and the tree does: every %s", due)
+			}
+		}
+		if hand := r.Hand(); hand != "" && hand != r.Signal {
+			on, _ := f.Row(hand)
+			u, ok := unitFiles[on.Scope+" "+template(on.Match)]
+			bare := func(p string) string { return strings.TrimPrefix(path.Base(p), "unheaded-") }
+			switch own := bare(u.starts) == bare(r.Match); {
+			case !ok:
+				stale("%s has no unit file in the tree: nothing says that a hand starts it", hand)
+			case !own && r.HandWhy == "":
+				stale("%s does not start %s: say in hand_why: why the one waits for the other", hand, r.Match)
+			case own && r.HandWhy != "":
+				stale("hand_why says why it waits for another program, and %s starts its own", hand)
 			}
 		}
 	}

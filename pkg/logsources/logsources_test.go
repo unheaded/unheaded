@@ -274,8 +274,8 @@ func TestValidateSince(t *testing.T) {
 	if errs := logsources.Validate([]logsources.Source{row}); len(errs) != 1 || !strings.Contains(errs[0].Error(), "since") {
 		t.Errorf("errs = %v, want one naming since", errs)
 	}
-	row.Since = "2999-01-01"
-	if errs := logsources.Validate([]logsources.Source{row}); len(errs) != 1 || !strings.Contains(errs[0].Error(), "not come yet") {
-		t.Errorf("errs = %v, want one saying the day has not come", errs)
+	row.Since = "2999-01-01" // the relay reads this file: its clock may be slow (pkg/expectations looks)
+	if errs := logsources.Validate([]logsources.Source{row}); len(errs) != 0 {
+		t.Errorf("errs = %v: a slow clock would stop the syslog relay", errs)
 	}
 }

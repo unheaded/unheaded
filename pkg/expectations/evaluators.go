@@ -85,6 +85,8 @@ func (f *File) possible(r Row) []Evaluator {
 			ok = r.Job != "" && r.Service != ""
 		case r.Kind == KindFile && e.Where == InStack: // huginn exports the mtime of textfiles only
 			ok = path.Ext(r.Match) == ".prom"
+		case r.Match == AnySource && r.Kind == KindLogSource:
+			ok = e.Where == InStack // the sum over the host's lines
 		case r.Kind == KindLogSource && e.Where == InStack:
 			ok = slices.Contains([]string{"journal-unit", "journal-container", "syslog-device"}, r.LogKind)
 		case r.Kind == KindLogSource && e.Where == InWarden: // the relay's own gauge

@@ -49,14 +49,17 @@ type Beat struct {
 	Checked int `json:"checked"`
 	Missing int `json:"missing"`
 	Unknown int `json:"unknown"` // could not be read: never counted as present
-	// Waiting are rows whose unit or container is started by hand and is not:
-	// the row itself, and a page that has it behind. Neither present nor missing.
+	// Waiting are rows whose unit or container is started by hand and is not
+	// (Row.Hand, NotStarted): the unit's own, a ready row that depends on it, a
+	// page that has it behind. Neither present nor missing. A failed unit is
+	// missing, and so is what hangs on it.
 	Waiting int `json:"waiting"`
 	// Findings are the missing signals, the longest missing first, at most
 	// MaxBeatFindings; Missing is the true number.
 	Findings []BeatFinding `json:"findings,omitempty"`
 	// Manual are the waiting rows, at most MaxBeatFindings; Waiting is the true
-	// number. The daily line names them for as long as they wait.
+	// number. The daily line names a page every day it waits, the others once a
+	// boot.
 	Manual []string  `json:"manual,omitempty"`
 	Path   AlertPath `json:"alert_path"`
 	// DigestDay is the UTC day of the last digest the relay accepted from the

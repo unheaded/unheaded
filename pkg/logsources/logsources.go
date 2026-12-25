@@ -43,17 +43,16 @@ type Source struct {
 	Status     string `yaml:"status"`
 	Note       string `yaml:"note"`
 	// Since is the day (YYYY-MM-DD) a gap or a blocked source was first known
-	// not to arrive; pkg/expectations asks for it and tells its age.
+	// not to arrive, or a shipped one with max_silence n/a last decided;
+	// pkg/expectations asks for it and tells its age. A day to come is refused
+	// there and not here: the syslog relay reads this file at its start, and a
+	// slow clock must not stop it.
 	Since string `yaml:"since"`
 	// Rate and Burst lower the syslog relay's per-sender limit for this
 	// source (messages/s and bucket size). Zero means the relay's flags.
 	Rate  int `yaml:"rate"`
 	Burst int `yaml:"burst"`
 }
-
-// AheadOfUTC is the farthest a local clock is ahead of UTC: a day written
-// today, anywhere, has begun by now plus this.
-const AheadOfUTC = 14 * time.Hour
 
 // SyslogKind is the kind of a row the syslog relay accepts (ADR-124).
 const SyslogKind = "syslog-device"
@@ -145,10 +144,8 @@ func Validate(sources []Source) []error {
 			errs = append(errs, fmt.Errorf("%s: an excluded source needs a reason, not %q", where, s.Status))
 		}
 		if s.Since != "" {
-			if day, err := time.Parse(time.DateOnly, s.Since); err != nil {
+			if _, err := time.Parse(time.DateOnly, s.Since); err != nil {
 				errs = append(errs, fmt.Errorf("%s: since %q is not a day, YYYY-MM-DD", where, s.Since))
-			} else if day.After(time.Now().Add(AheadOfUTC)) {
-				errs = append(errs, fmt.Errorf("%s: since %s has not come yet: its age would never be told", where, s.Since))
 			}
 		}
 		if s.Rate < 0 || s.Burst < 0 {

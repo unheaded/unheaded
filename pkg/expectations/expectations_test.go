@@ -20,7 +20,8 @@ defaults:
   ready_max_silence: 5m
   gap_max_age: 30d
   review_after: 90d
-  ceilings: {scrape: 1d, series: 1d, unit: 1d, container: 1d, artifact: 30d, ready: 1d, page: 1d, log-source: 14d, volume: 1d, job: 14d, heartbeat: 1d, delivery: 3d}
+  host_up_limit: 14d
+  ceilings: {scrape: 1d, series: 1d, unit: 1d, container: 1d, artifact: 30d, ready: 1d, page: 1d, log-source: 14d, volume: 1d, job: 14d, heartbeat: 1d, delivery: 3d, stated: 7d}
   volume: {below: 0.10, of: median, over: 7d, min_days: 4}
 hosts:
   west: {warden: planned}
@@ -55,7 +56,7 @@ const manualRow = `  - signal: west/unit/byhand
 const goodSources = `schema: unheaded.logging.sources/v1
 sources:
   - {id: west/app, host: west, kind: journal-unit, match: app.service, retention: operational, max_silence: 6h, canary: logger, owner: architect, status: shipped}
-  - {id: west/quiet, host: west, kind: journal-unit, match: quiet.service, retention: operational, max_silence: n/a, canary: logger, owner: architect, status: shipped}
+  - {id: west/quiet, host: west, kind: journal-unit, match: quiet.service, retention: operational, max_silence: n/a, canary: logger, owner: architect, status: shipped, since: "2026-12-01"}
   - {id: pihole/dns, host: pihole, kind: syslog-device, match: 192.0.2.9 dns, retention: operational, max_silence: 1h, canary: logger, owner: architect, status: gap, since: "2026-11-03"}
   - {id: "device:192.0.2.77", host: "device:192.0.2.77", kind: syslog-device, match: 192.0.2.77, retention: operational, max_silence: 1h, canary: logger, owner: architect, status: "blocked:D7", since: "2026-12-20"}
   - {id: west/no, host: west, kind: journal-unit, match: no.service, retention: operational, max_silence: n/a, canary: logger, owner: architect, status: "excluded:nothing to read there"}
@@ -126,7 +127,7 @@ func TestDefaultsFillAndARowsOwnValueWins(t *testing.T) {
 		row("heartbeat", "beat", "match: beat_seconds")+
 		row("delivery", "mail", "match: mail_seconds")+
 		row("volume", "lines", "match: lines_total\nform: counter\nproduced_by: v\nmin_volume: 5\nmax_silence: 2h")+
-		row("volume", "own-rule", "match: lines_total\nform: counter\nproduced_by: v\nmin_volume: 5\nmax_silence: 2h\nvolume: {below: 0.5, of: median, over: 14d, min_days: 7}"))
+		row("volume", "own-rule", "match: own_lines_total\nform: counter\nproduced_by: v\nmin_volume: 5\nmax_silence: 2h\nvolume: {below: 0.5, of: median, over: 14d, min_days: 7}"))
 	want := map[string]Window{
 		"west/unit/app": "5m", "west/unit/own": "17m", "west/timer/daily": "26h", "west/timer/often": "30m",
 		"west/timer/weekly": "14d", "west/job/nightly": "2d", "west/heartbeat/beat": "10m", "west/delivery/mail": "26h",
@@ -181,6 +182,7 @@ func TestRefused(t *testing.T) {
 		"baseline":                {sub("below: 0.10", "below: 1.5"), "below"},
 		"baseline days":           {sub("min_days: 4", "min_days: 9"), "min_days"},
 		"window under cadence":    {with(row("timer", "b", "match: b.timer\ncadence: 1d\nmax_silence: 1h")), "shorter than its cadence"},
+		"daily, a day at most":    {with(row("timer", "b", "match: b.timer\ncadence: 5m\nmax_silence: 25h")), "times its cadence"},
 		"window of a year":        {with(row("timer", "b", "match: b.timer\ncadence: 1d\nmax_silence: 365d")), "times its cadence"},
 		"timer without cadence":   {with(row("timer", "b", "match: b.timer\nmax_silence: 1h")), "needs its cadence"},
 		"no window at all":        {with(row("series", "b", "match: b\nform: present\nproduced_by: x")), "max_silence is empty"},
@@ -241,7 +243,6 @@ func TestRefused(t *testing.T) {
 		"waived, no day":          {with(row("unit", "b", "match: b.service\nstatus: \"waived: an example, never started\"\nsince: \"\"")), "needs since"},
 		"planned, no day":         {with(row("unit", "b", "match: b.service\nstatus: \"planned: installed some day\"\nsince: \"\"")), "needs since"},
 		"planned, no such day":    {with(row("unit", "b", "match: b.service\nstatus: \"planned: installed some day\"\nsince: \"2026-02-30\"")), "not a day"},
-		"planned from tomorrow":   {with(row("unit", "b", "match: b.service\nstatus: \"planned: installed some day\"\nsince: \"2999-01-01\"")), "not come yet"},
 		"expected, with a day":    {with(row("unit", "b", "match: b.service\nboot: enabled\nsince: \"2026-12-01\"")), "since means nothing"},
 		"no review":               {sub("  review_after: 90d\n", ""), "defaults.review_after"},
 		"no ceiling":              {sub("unit: 1d, ", ""), "defaults.ceilings.unit"},
@@ -251,10 +252,32 @@ func TestRefused(t *testing.T) {
 		"clock word":              {with(row("timer", "b", "match: b.timer\ncadence: 1d\nclock: moon")), "clock"},
 		"clock of a unit":         {with(row("unit", "b", "match: b.service\nboot: enabled\nclock: host-up")), "clock host-up means nothing"},
 		"runtime word":            {with(row("container", "b", "match: b\nboot: enabled\nruntime: podman\noutside: made by hand")), "runtime"},
-		"lxd, made by nobody":     {with(row("container", "b", "match: b\nboot: enabled\nruntime: lxd")), "outside"},
 		"any job, no list":        {with(row("job", "b", "match: \"*\"\nseries: s\nmax_silence: 8d")), "lists its jobs"},
 		"any job, no window":      {with(row("job", "b", "match: \"*\"\nseries: s\nrefused: r\nurl: http://127.0.0.1:1/metrics")), "max_silence is empty"},
 		"a named job, with url":   {with(row("job", "b", "match: b\ncadence: 1d\nseries: s\nrefused: r\nurl: http://127.0.0.1:1/metrics")), "lists its jobs"},
+		"lxd, made by nobody":     {with(row("container", "b", "match: b\nboot: enabled\nruntime: lxd")), "outside"},
+		"no host-up limit":        {sub("  host_up_limit: 14d\n", ""), "defaults.host_up_limit"},
+		"limit of a year":         {sub("host_up_limit: 14d", "host_up_limit: 365d"), "at most"},
+		"review in a year":        {sub("review_after: 90d", "review_after: 400d"), "at most"},
+		"gap of a year":           {sub("gap_max_age: 30d", "gap_max_age: 365d"), "at most"},
+		"ceiling of a year":       {sub("unit: 1d,", "unit: 400d,"), "at most"},
+		"present, with cadence":   {with(row("series", "b", "match: b\nform: present\nproduced_by: x\ncadence: 40d\nmax_silence: 400d")), "cadence means nothing"},
+		"artifact, with cadence":  {with(row("artifact", "b", "match: docs/a.md\ninputs: [cmd]\ncadence: 40d\nmax_silence: 400d")), "cadence means nothing"},
+		"any job, with cadence":   {with(row("job", "b", "match: \"*\"\nseries: s\nrefused: r\nurl: http://127.0.0.1:1/metrics\ncadence: 40d\nmax_silence: 14d")), "cadence means nothing"},
+		"stated, over a ceiling":  {with(row("series", "b", "match: b\nform: timestamp\nproduced_by: x\ncadence: 2d\nmax_silence: 8d\ncadence_from: the daemon's own default")), "ceiling"},
+		"stated, no reason":       {with(row("series", "b", "match: b\nform: timestamp\nproduced_by: x\ncadence: 2d\ncadence_from: so")), "cadence_from"},
+		"reason, no cadence":      {with(row("unit", "b", "match: b.service\nboot: enabled\ncadence_from: the daemon's own default")), "cadence_from"},
+		"over, not how long":      {with(row("series", "b", "match: b_total\nform: over\nproduced_by: x\nover: b_total > 1")), "max_silence is empty"},
+		"over: in a comment":      {with(row("series", "b", "match: b_total\nform: over\nproduced_by: x\nmax_silence: 5m\nover: \"vector(0) > 1 # b_total\"")), "comment"},
+		"over: name as a label":   {with(row("series", "b", "match: b_total\nform: over\nproduced_by: x\nmax_silence: 5m\nover: 'x{b_total=\"1\"} > 1'")), "does not read b_total"},
+		"over: of another host":   {with(row("series", "b", "match: 'b_total{instance=\"e:1\"}'\nform: over\nproduced_by: x\nmax_silence: 5m\nover: 'b_total{instance=\"w:1\"} > 1'")), "does not hold instance"},
+		"two rows, one series":    {with(row("series", "b", "match: b\nform: present\nproduced_by: x\nmax_silence: 5m"), row("series", "c", "match: b\nform: present\nproduced_by: x\nmax_silence: 5m")), "same match as west/series/b"},
+		"behind a unit's name":    {with(manualRow, row("ready", "b", ready+"\nbehind: west/unit/byhand")), "behind means nothing"},
+		"depends on a container":  {with(row("container", "c", "match: c\nboot: manual"), row("ready", "b", ready+"\ndepends_on: west/container/c")), "not an expected unit row"},
+		"hand_why, no hand":       {with(row("ready", "b", ready+"\nhand_why: it is the same program")), "hand_why"},
+		"any source, up time":     {with(row("log-source", "any", "match: \"*\"\nmax_silence: 30m\nclock: host-up")), "wall"},
+		"any source, no window":   {with(row("log-source", "any", "match: \"*\"")), "max_silence is empty"},
+		"any source, two days":    {with(row("log-source", "any", "match: \"*\"\nmax_silence: 2d")), "a day"},
 		"artifact, no inputs":     {with(row("artifact", "b", "match: docs/a.md\nmax_silence: 7d")), "inputs"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -288,13 +311,14 @@ func TestEveryFindingIsNamedAtOnce(t *testing.T) {
 
 func TestIncludeIsNeverSkipped(t *testing.T) {
 	for name, c := range map[string]struct{ sources, want string }{
-		"not YAML":             {"sources: [", "include.log_sources"},
-		"empty":                {"schema: unheaded.logging.sources/v1\nsources: []\n", "vacuously"},
-		"a bad row":            {strings.Replace(goodSources, "max_silence: 6h", "max_silence: soon", 1), "max_silence"},
-		"zero window":          {strings.Replace(goodSources, "max_silence: 6h", "max_silence: 0h", 1), "is zero"},
-		"shipped, unjudged":    {strings.Replace(goodSources, "kind: journal-unit", "kind: file", 1), "nothing could ever evaluate it"},
-		"gap from tomorrow on": {strings.Replace(goodSources, "2026-11-03", "2999-01-01", 1), "not come yet"},
-		"gap with no date":     {strings.Replace(goodSources, `, since: "2026-11-03"`, "", 1), "since"},
+		"not YAML":            {"sources: [", "include.log_sources"},
+		"empty":               {"schema: unheaded.logging.sources/v1\nsources: []\n", "vacuously"},
+		"a bad row":           {strings.Replace(goodSources, "max_silence: 6h", "max_silence: soon", 1), "max_silence"},
+		"zero window":         {strings.Replace(goodSources, "max_silence: 6h", "max_silence: 0h", 1), "is zero"},
+		"shipped, unjudged":   {strings.Replace(goodSources, "kind: journal-unit", "kind: file", 1), "nothing could ever evaluate it"},
+		"unjudged, no date":   {strings.Replace(goodSources, `, since: "2026-12-01"`, "", 1), "needs since"},
+		"window over ceiling": {strings.Replace(goodSources, "max_silence: 6h", "max_silence: 15d", 1), "ceiling"},
+		"gap with no date":    {strings.Replace(goodSources, `, since: "2026-11-03"`, "", 1), "since"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := fixture(t, goodHead+unitRow, c.sources)
@@ -426,7 +450,8 @@ func TestPossibleFollowsTheRow(t *testing.T) {
 		row("file", "other", "match: /b/LATEST\ncadence: 1d\nproduced_by: x")+
 		row("series", "s", "match: s\nform: timestamp\ncadence: 1d\nproduced_by: x")+
 		row("series", "p", "match: s\nform: present\nmax_silence: 1h\nproduced_by: x")+
-		row("series", "o", "match: s\nform: over\nover: s > 1\nproduced_by: x")+
+		row("series", "o", "match: s\nform: over\nover: s > 1\nmax_silence: 5m\nproduced_by: x")+
+		row("log-source", "any", "match: \"*\"\nmax_silence: 30m")+
 		row("job", "one", "match: one\ncadence: 1d\nseries: s")+
 		row("job", "any", "match: \"*\"\nseries: s\nrefused: r\nurl: http://127.0.0.1:1/metrics\nmax_silence: 14d")+
 		row("ready", "gauge", "match: cmd/a\njob: a\nservice: a")+
@@ -438,6 +463,7 @@ func TestPossibleFollowsTheRow(t *testing.T) {
 		"west/series/p":         {"ExpectedSeriesAbsent"},
 		"west/series/o":         {"ExpectedSeriesOver"},
 		"west/job/one":          {"ExpectedJobLate"},
+		"west/log-source/any":   {"ExpectedLogSourceSilent"},
 		"west/job/any":          {"TestProvoke_Job"},
 		"west/ready/gauge":      {"ServiceNotReady"},
 		"west/ready/asked":      {"TestProvoke_Ready"},
@@ -464,6 +490,7 @@ func TestReviewAndByHand(t *testing.T) {
 		row("unit", "new", "match: new.service\nstatus: \"planned: installed some day\"\nsince: \"2026-12-01\"")+
 		row("ready", "r", "match: cmd/app\nurl: https://127.0.0.1:20000/ready\ndepends_on: west/unit/byhand")+
 		row("page", "p", "match: cmd/app\nurl: https://127.0.0.1:20000/\nbehind: west/unit/byhand"))
+	f.Defaults.GapMaxAge = "7d" // review has an age of its own
 	names := func(rows []Row) (out []string) {
 		for _, r := range rows {
 			out = append(out, r.Signal)
@@ -477,6 +504,15 @@ func TestReviewAndByHand(t *testing.T) {
 	if got, want := names(f.ByHand()), []string{"west/unit/byhand", "west/ready/r", "west/page/p"}; !slices.Equal(got, want) {
 		t.Errorf("ByHand = %v, want %v", got, want)
 	}
+	// What the beat counts as waiting hangs on the unit that Hand names.
+	for _, r := range f.ByHand() {
+		if r.Hand() != "west/unit/byhand" {
+			t.Errorf("%s waits for %q", r.Signal, r.Hand())
+		}
+	}
+	if r, _ := f.Row("west/unit/app"); r.Hand() != "" {
+		t.Errorf("a unit of the boot waits for %q", r.Hand())
+	}
 	if r, _ := f.Row("west/page/p"); !r.Owed() {
 		t.Error("a page with a hand-started unit behind it is not owed")
 	}
@@ -485,5 +521,15 @@ func TestReviewAndByHand(t *testing.T) {
 	}
 	if r, _ := f.Row("west/unit/app"); r.Clock != ClockWall {
 		t.Errorf("clock left out reads %q", r.Clock)
+	}
+}
+
+// A source that ships and that no window fits is judged by nothing: it is
+// looked at again like any other waiver.
+func TestUnjudgedSourceIsReviewed(t *testing.T) {
+	f := mustLoad(t, goodHead+unitRow)
+	now := time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC)
+	if got := f.ToReview(now); len(got) != 1 || got[0].Signal != "west/log-source/quiet" {
+		t.Errorf("ToReview = %+v, want the source with max_silence n/a", got)
 	}
 }
