@@ -15,6 +15,7 @@
 #   5. a firing Prometheus rule reaches Alertmanager at all
 #   6. a run day (mailer.run_days) raises the cap
 #   7. the pipeline heartbeat reaches the mailer (policy.yaml pipeline:)
+#   8. without Alertmanager's token nobody pages (WEBHOOK_TOKEN_FILE)
 #
 # The only edits to the repo's configs: Alertmanager's page group_wait and
 # group_interval are shortened so this runs in minutes, and the policy's mode/cap are set
@@ -35,6 +36,7 @@ NET="uh-alert-path-$$"
 cleanup() {
 	docker rm -f "$NET-am" "$NET-sink" "$NET-mailer" "$NET-mailer2" "$NET-prom" >/dev/null 2>&1 || true
 	docker network rm "$NET" >/dev/null 2>&1 || true
+	docker volume rm "$NET-webhook" >/dev/null 2>&1 || true
 	rm -rf "$T"
 }
 trap cleanup EXIT
@@ -54,12 +56,13 @@ mkdir -p "$T/am" "$T/mailer" "$T/prom/rules"
 # one: the generator puts per-rule routes ahead of the urgency="page" catch-all
 # (2026-10-27), and a page route left at group_interval 5m holds the second
 # batch below past this test's wait.
-awk '/^    - receiver: /{rcv=$3} rcv=="page" && /^      group_wait: 2m$/{sub(/2m$/,"1s")} rcv=="page" && /^      group_interval: 5m$/{sub(/5m$/,"2s")} {print}' \
+# Whatever its timing: the intrusion route waits 10s and 1m, the others 2m and 5m.
+awk '/^    - receiver: /{rcv=$3} rcv=="page" && /^      group_wait: [0-9]+[smh]$/{sub(/[0-9]+[smh]$/,"1s")} rcv=="page" && /^      group_interval: [0-9]+[smh]$/{sub(/[0-9]+[smh]$/,"2s")} {print}' \
 	"$REPO_ROOT/monitoring/alertmanager/alertmanager.yml" >"$T/am/alertmanager.yml"
 pages="$(grep -c '^    - receiver: page$' "$T/am/alertmanager.yml")"
 { [[ "$pages" -ge 1 ]] && [[ "$(grep -c '^      group_wait: 1s$' "$T/am/alertmanager.yml")" -eq "$pages" ]] &&
 	[[ "$(grep -c '^      group_interval: 2s$' "$T/am/alertmanager.yml")" -eq "$pages" ]]; } ||
-	fail "page timing anchors missing in alertmanager.yml (want group_wait 2m and group_interval 5m on each of $pages page routes)"
+	fail "page timing anchors missing in alertmanager.yml (want a group_wait and a group_interval on each of $pages page routes)"
 # The urgency none alert of check 1 must fall to the default route, so its
 # name is one the policy cannot promote: a promoted name has a route of its own
 # to page or ticket whatever its urgency label says. Until 2026-11-18 this was
@@ -82,13 +85,27 @@ sed -e 's/^  mode: dry-run$/  mode: send/' -e 's/^  max_per_day: [0-9]*$/  max_p
 chmod -R a+rX "$T"
 
 docker network create "$NET" >/dev/null
+# The webhook token as the stack's volume-init makes it: one random token, two
+# copies, the mailer's readable by the mailer alone. The generated
+# alertmanager.yml reads its copy at /run/alert-webhook/alertmanager.token; with
+# no such file Alertmanager hands nothing over and no page is ever mailed.
+TOK="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+[[ "${#TOK}" -eq 64 ]] || fail "no random token"
+docker volume create "$NET-webhook" >/dev/null
+docker run --rm --user 0 --network none -e TOK="$TOK" -v "$NET-webhook:/w" --entrypoint sh "$CURL_IMAGE" -ec \
+	'umask 077; printf "%s\n" "$TOK" >/w/alertmanager.token; printf "%s\n" "$TOK" >/w/mailer.token
+	chmod 0444 /w/alertmanager.token; chmod 0400 /w/mailer.token; chown 16710:16710 /w/mailer.token' ||
+	fail "the webhook token volume could not be made"
+authed() { api -H "Authorization: Bearer $TOK" "$@"; }
 docker run -d --name "$NET-sink" --network "$NET" "$SINK_IMAGE" >/dev/null
 # Plaintext, no login: the sink has no TLS. STARTTLS and the login are the
 # default and are covered by cmd/alert-mailer's tests.
 docker run -d --name "$NET-mailer" --network "$NET" --network-alias alert-mailer --read-only --tmpfs /var/lib/alert-mailer:uid=16710 \
 	-e SMTP_SMARTHOST="$NET-sink:1025" -e SMTP_STARTTLS=false -e ALERT_MAIL_FROM=alerts@example.org -e ALERT_MAIL_TO=ops@example.org \
+	-e WEBHOOK_TOKEN_FILE=/run/alert-webhook/mailer.token -v "$NET-webhook:/run/alert-webhook:ro" \
 	-v "$T/mailer/policy.yaml:/etc/alert-mailer/policy.yaml:ro" "$MAILER_IMAGE" >/dev/null
-docker run -d --name "$NET-am" --network "$NET" --network-alias alertmanager -v "$T/am:/etc/alertmanager:ro" "$AM_IMAGE" \
+docker run -d --name "$NET-am" --network "$NET" --network-alias alertmanager -v "$T/am:/etc/alertmanager:ro" \
+	-v "$NET-webhook:/run/alert-webhook:ro" "$AM_IMAGE" \
 	--config.file=/etc/alertmanager/alertmanager.yml --storage.path=/tmp >/dev/null
 wait_for "http://$NET-sink:8025/api/v1/messages"
 wait_for "http://$NET-mailer:19130/health"
@@ -113,7 +130,7 @@ msgs="$(mails)"
 grep -q "$NONE_ALERT" <<<"$msgs" && fail "an urgency none alert was mailed"
 # Tickets go to the mailer after their own group_wait (1m).
 for _ in $(seq 1 90); do
-	status="$(api "http://$NET-mailer:19130/v1/status")"
+	status="$(authed "http://$NET-mailer:19130/v1/status")"
 	grep -q '"open_tickets":1' <<<"$status" && break
 	sleep 1
 done
@@ -122,12 +139,23 @@ subjects="$(mails | grep -o '"Subject":"[^"]*"')"
 [[ "$(wc -l <<<"$subjects")" -eq 1 ]] || fail "mails besides the page (a ticket or an urgency none alert): $subjects"
 echo "[ok] one page mailed; urgency none mailed to no one; the ticket waits for the digest"
 
+# 8. The same page, straight to the mailer with no token or a wrong one, is
+# refused and mails no one.
+for hdr in "X-None: 1" "Authorization: Bearer $(printf '%064d' 0)"; do
+	code="$(docker run --rm --network "$NET" "$CURL_IMAGE" -s -o /dev/null -w '%{http_code}' -X POST -H "$hdr" -H 'Content-Type: application/json' \
+		"http://$NET-mailer:19130/v1/alerts/page" -d "{\"version\":\"4\",\"alerts\":[{\"status\":\"firing\",\"labels\":{\"alertname\":\"UhNoToken\",\"urgency\":\"page\"},\"annotations\":{\"summary\":\"no token\"},\"startsAt\":\"$now\"}]}")"
+	[[ "$code" == 401 ]] || fail "a page without Alertmanager's token got $code, want 401"
+done
+sleep 2
+mails | grep -q UhNoToken && fail "a page without Alertmanager's token was mailed"
+echo "[ok] without Alertmanager's token the mailer refuses a page"
+
 # Two more SLOs start burning: the cap (2) lets one through and holds one.
 post "[$(alert ErrorBudgetBurn wotan page),$(alert ErrorBudgetBurn well page)]"
 sleep 3
 post "[$(alert ErrorBudgetBurn wotan page),$(alert ErrorBudgetBurn well page),$(alert ErrorBudgetBurn dashboard page)]"
 for _ in $(seq 1 30); do
-	status="$(api "http://$NET-mailer:19130/v1/status")"
+	status="$(authed "http://$NET-mailer:19130/v1/status")"
 	grep -q '"held_today":[1-9]' <<<"$status" && break
 	sleep 1
 done
@@ -201,4 +229,4 @@ after="$(mails | grep -o '"Subject":"[^"]*"' | wc -l)"
 [[ $((after - before)) -eq 3 ]] || fail "run day: $((after - before)) mails from cap 2 raised to 3 on $today (want 3)"
 grep -q '"max_per_day":3' <<<"$(api "http://$NET-mailer2:19130/v1/status")" || fail "run day: /v1/status does not show the raised cap"
 echo "[ok] a run day raises the cap: 3 mails with max_per_day 2 and run_days.max_per_day 3"
-echo "[PASS] alert path: 7 checks"
+echo "[PASS] alert path: 8 checks"
