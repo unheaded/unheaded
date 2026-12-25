@@ -445,7 +445,7 @@ A fail is an open finding of the register by the road every probe takes: `go run
 | `cleared` | a later reading finds it present, or waiting for a manual start | the same, with that reading's cycle |
 | `withdrawn` | a later reading finds its row planned, waived, off, judged elsewhere or gone: it stopped being owed, it did not come back | the same |
 
-Nothing else is in a row: no reason, no log line, no address beyond what a signal id names. The table is append-only for everybody, the owner included; `ops_writer` may insert and read, `ops_reader` read. Its retention class is `expectation-findings` (`compliance/retention/classes.yaml`): the audit class's 455 days, measured by `well-retention` and never deleted by it. `SELECT * FROM expectation_findings_open` is what is still open. Without the writer in the environment the evidence file is all there is, and the collector says so for each host with a lasting finding.
+Nothing else is in a row: no reason, no log line, no address beyond what a signal id names. A signal the warden has missing and the collector's registry does not hold (the host's copy is ahead, or the row was deleted) is recorded with a window of 0 and a sentence that says so. The table is append-only for everybody, the owner included; `ops_writer` may insert and read, `ops_reader` read. Its retention class is `expectation-findings` (`compliance/retention/classes.yaml`): the audit class's 455 days, measured by `well-retention` and never deleted by it. `SELECT * FROM expectation_findings_open` is what is still open. Without the writer in the environment the evidence file is all there is, and the collector says so for each host with a lasting finding.
 
 | Setting | Default | |
 |---|---|---|
