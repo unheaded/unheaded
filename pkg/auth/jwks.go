@@ -46,10 +46,10 @@ const (
 	// unknown kids sent to one road cannot hold back a new key on another;
 	// without a bound a program with many verifiers would multiply the
 	// requests it can be made to send. Eight: the most verifiers of one
-	// issuer that a binary in the tree builds is three (protocol-api's HTTP
-	// chain, its gRPC path and its own check), so no road of a real service
-	// ever meets the bound, and it holds a process to one forced refetch
-	// every 3.75 s on average, 16 requests in 30 s.
+	// issuer and client that a binary in the tree builds is two (wotan and
+	// protocol-api: the HTTP chain and the gRPC path), so no road of a real
+	// service ever meets the bound, and it holds a process to one forced
+	// refetch every 3.75 s on average, 16 requests in 30 s.
 	jwksForcedPerInterval = 8
 	// jwksFailRetryInterval is the least time between refreshes after one
 	// failed, so a dead issuer costs one wait, not one per request.

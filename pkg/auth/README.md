@@ -161,7 +161,7 @@ is each verifier's own, one every 30 s, so unknown `kid`s sent to one road do no
 hold back a new key on another, and the key one road fetches is every road's.
 For a process the forced refetches at one issuer are held to 8 in any 30 s
 (`jwksForcedPerInterval`), however many verifiers it builds; no binary in the
-tree builds more than three for one issuer.
+tree builds more than two for one issuer and client.
 
 The Well's pool is never closed: `APIKeyStore` has no `Close` and no service's
 shutdown reaches its authenticators. It ends with the process.
