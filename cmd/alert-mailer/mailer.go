@@ -144,6 +144,7 @@ type Mailer struct {
 	send      Sender
 	now       func() time.Time
 	statePath string
+	unsaved   bool // the last write of the state failed: the next tick writes again
 	st        state
 	count     func(urgency, outcome string)
 	started   time.Time // the pipeline's grace runs from here after a start
@@ -233,6 +234,12 @@ func (m *Mailer) caps() (day, hour int) {
 func held(o string) bool { return o == "capped" || o == "capped-hour" }
 
 func (m *Mailer) save() error {
+	err := m.write()
+	m.unsaved = err != nil
+	return err
+}
+
+func (m *Mailer) write() error {
 	data, err := json.MarshalIndent(m.st, "", "  ")
 	if err != nil {
 		return err
@@ -314,7 +321,13 @@ func (m *Mailer) deliverCapped(msg Message, pastCap bool) (string, error) {
 		m.st.PipelineOverCap++
 	}
 	m.record(msg, outcome)
-	return outcome, m.save()
+	// The mail is out. A state that cannot be written is no failed mail: told
+	// it is, the caller sends the same mail again until the cap is spent, and
+	// the cap then holds back the next real one.
+	if err := m.save(); err != nil {
+		log.Error().Err(err).Str("subject", msg.Subject).Msg("mail handed over, state not written: a restart before it is may repeat it")
+	}
+	return outcome, nil
 }
 
 // Page mails an Alertmanager page notification only when it says something
@@ -533,6 +546,11 @@ func (m *Mailer) Tick() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	defer m.publish()
+	if m.unsaved {
+		if err := m.save(); err != nil {
+			log.Error().Err(err).Msg("state not written")
+		}
+	}
 	if err := m.pipelineCheck(); err != nil {
 		return err
 	}

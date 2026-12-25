@@ -131,7 +131,10 @@ func (s *smtpSender) Send(msg Message) error {
 	if err := w.Close(); err != nil {
 		return err
 	}
-	return c.Quit()
+	// The relay has answered 250 to the message: it is sent. What QUIT says is
+	// not about the mail, and an error here would send it again.
+	_ = c.Quit()
+	return nil
 }
 
 // format builds the RFC 5322 message. Subjects are built from alert labels,
