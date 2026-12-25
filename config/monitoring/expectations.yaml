@@ -80,6 +80,7 @@ on_hosts:
   ready/kanban-app: [west, east]
   ready/kev-poller: [west, east]
   ready/chaos-controller: [west, east]
+  ready/huginn: [west, east]
   series/kev-feed: [west, east]
   series/crypto-facts: [west, east]
   series/memory-pressure: [west, east]
@@ -1769,37 +1770,6 @@ expectations:
     absence: the chat runs and cannot reach what it needs to answer
     owner: stevie
     runbook: wiki/Expectations.md#ready
-  - signal: west/ready/zhen-agentd
-    host: west
-    kind: ready
-    match: cmd/zhen-agentd
-    module: zhen
-    url: "http://127.0.0.1:20111/ready"
-    service: zhen-agentd
-    job: zhen-agentd
-    absence: Zhen's daemon runs and cannot reach vor or its model, so it can do no work
-    owner: stevie
-    runbook: wiki/Expectations.md#ready
-    status: "planned: /ready is one answer for vor and for llama, and llama runs only by hand or at night; Phase 3 of S-MONITOR-MONITORS gives a gauge that tells them apart"
-    since: "2026-12-25"
-  - signal: west/ready/huginn
-    host: west
-    kind: ready
-    match: cmd/huginn
-    absence: Huginn runs and delivers nothing
-    owner: stevie
-    runbook: wiki/Expectations.md#ready
-    status: "planned: it has no /ready; Phase 3 of S-MONITOR-MONITORS gives it a gauge of its own"
-    since: "2026-12-25"
-  - signal: east/ready/honeypot
-    host: east
-    kind: ready
-    match: cmd/honeypot
-    absence: the honeypot runs and its decoys do not listen
-    owner: stevie
-    runbook: wiki/Expectations.md#ready
-    status: "planned: it has no /ready; Phase 3 of S-MONITOR-MONITORS gives it a gauge of its own"
-    since: "2026-12-25"
 
   # Programs that serve something and that nothing asks.
   - signal: west/ready/gjallarhorn-listener
@@ -2396,21 +2366,6 @@ expectations:
     runbook: wiki/Expectations.md#series
     decided: ADR-116 R6
     note: ComplianceMetricsMissing reads its neighbour; the register comes from the Well through the dashboard
-  - signal: west/series/kanban-newest-change
-    host: west
-    kind: series
-    match: kanban_board_last_change_timestamp_seconds
-    cadence: "2d"
-    cadence_from: "nobody is due to move a card; two days is how often it happens"
-    form: timestamp
-    max_silence: "7d"
-    produced_by: unheaded-kanban
-    absence: "nobody and nothing has touched the board for a week: whatever feeds it has stopped"
-    owner: stevie
-    runbook: wiki/Expectations.md#series
-    status: "planned: its series comes in Phase 3 of S-MONITOR-MONITORS"
-    since: "2026-12-25"
-    note: it was fed by nobody for six weeks in late 2026
   - signal: west/series/zhen-scheduler
     host: west
     kind: series
@@ -2589,20 +2544,6 @@ expectations:
     absence: Prometheus could not hand an alert to Alertmanager
     owner: stevie
     runbook: wiki/Expectations.md#series
-    decided: ADR-116 R7
-  - signal: west/series/alertmanager-failed
-    host: west
-    kind: series
-    match: alertmanager_notifications_failed_total
-    form: over
-    over: "sum(increase(alertmanager_notifications_failed_total[15m])) > 0"
-    max_silence: "1m"
-    produced_by: unheaded-alertmanager
-    absence: Alertmanager could not hand an alert to the mailer
-    owner: stevie
-    runbook: wiki/Expectations.md#series
-    status: "planned: Prometheus does not scrape Alertmanager until Phase 3 of S-MONITOR-MONITORS"
-    since: "2026-12-25"
     decided: ADR-116 R7
   - signal: west/series/vector-buffer
     host: west
@@ -3096,3 +3037,92 @@ expectations:
     runbook: wiki/Expectations.md#job
     decided: S-MONITOR-MONITORS preflight, case i
     note: "every job the running daemon has, from its own copy of the schedule and from those added at run time; 14d is twice the longest period, a week"
+
+  # === S-MONITOR-MONITORS Phase 3, lane series ================================
+  # The series that expectations need and that nobody made until 2026-12-25:
+  # readiness as a gauge of the programs outside the shared middleware, the
+  # board's freshness, Alertmanager's own counters. A row whose producer this
+  # phase built was moved here from its section. East keeps the package it has
+  # until its sitting (Phase 12), so its rows of this block stay planned.
+  - signal: west/scrape/alertmanager
+    host: west
+    kind: scrape
+    match: alertmanager
+    url: "http://127.0.0.1:9093/metrics"
+    absence: whether Alertmanager could hand an alert to the mailer is not known
+    owner: stevie
+    runbook: wiki/Expectations.md#scrape
+    decided: ADR-116 R7
+    note: on the compose network; its port on the host is loopback only
+  - signal: west/series/alertmanager-failed
+    host: west
+    kind: series
+    match: alertmanager_notifications_failed_total
+    form: over
+    over: "sum(increase(alertmanager_notifications_failed_total[15m])) > 0"
+    max_silence: "1m"
+    produced_by: unheaded-alertmanager
+    absence: Alertmanager could not hand an alert to the mailer
+    owner: stevie
+    runbook: wiki/Expectations.md#series
+    decided: ADR-116 R7
+    note: "scraped since S-MONITOR-MONITORS Phase 3 (job alertmanager); every integration and reason has a series at 0 from the start"
+  - signal: west/series/kanban-newest-change
+    host: west
+    kind: series
+    match: unheaded_kanban_board_last_change_timestamp_seconds
+    cadence: "2d"
+    cadence_from: "nobody is due to move a card; two days is how often it happens"
+    form: timestamp
+    max_silence: "7d"
+    produced_by: unheaded-kanban
+    absence: "nobody and nothing has touched the board for a week: whatever feeds it has stopped"
+    owner: stevie
+    runbook: wiki/Expectations.md#series
+    note: "it was fed by nobody for six weeks in late 2026; the newest updated_at in the Well, asked every KANBAN_FRESHNESS_INTERVAL, and no series while the Well does not answer"
+  - signal: west/ready/huginn
+    host: west
+    kind: ready
+    match: cmd/huginn
+    service: huginn
+    job: huginn
+    instance: "[fd00:dead:beef::1]:9110"
+    absence: "Huginn runs and delivers nothing: VictoriaMetrics takes no push, or the textfile directory cannot be read"
+    owner: stevie
+    runbook: wiki/Expectations.md#ready
+    note: "it has no /ready; the gauge is its own account of its pushes and its textfile directory (cmd/huginn/ready.go)"
+  - signal: east/ready/huginn
+    host: east
+    kind: ready
+    match: cmd/huginn
+    service: huginn
+    job: huginn
+    instance: "[fd00:dead:beef::2]:9110"
+    absence: "Huginn on east runs and delivers nothing: its pushes do not reach west, or its textfile directory cannot be read"
+    owner: stevie
+    runbook: wiki/Expectations.md#ready
+    status: "planned: the gauge is built; east's huginn carries it with its next package, at the east sitting (Phase 12)"
+    since: "2026-12-25"
+  - signal: east/ready/honeypot
+    host: east
+    kind: ready
+    match: cmd/honeypot
+    service: honeypot
+    job: honeypot
+    absence: "the honeypot runs and a decoy that is switched on does not listen, or a persona has stopped writing its counters"
+    owner: stevie
+    runbook: wiki/Expectations.md#ready
+    status: "planned: the gauge is built; east's honeypot carries it with its next package, at the east sitting (Phase 12)"
+    since: "2026-12-25"
+    note: "it has no /ready; the gauge is every decoy that is on listening and every persona that is on writing (cmd/honeypot/server.go)"
+  - signal: west/ready/zhen-agentd
+    host: west
+    kind: ready
+    match: cmd/zhen-agentd
+    module: zhen
+    service: zhen-agentd
+    job: zhen-agentd
+    absence: "Zhen's daemon runs and cannot reach vor, so it can find nothing to answer from"
+    owner: stevie
+    runbook: wiki/Expectations.md#ready
+    note: "the gauge is vor alone. /ready also asks the model, which runs by hand or at night, so the warden is given no url: the model's own row is west/unit/unheaded-llama"
