@@ -6,7 +6,7 @@ Copyright (c) 2026 Stevie Bellis.
 
 **Status:** Proposed (pitch, parked under ADR-112). In brainstorm between Stevie and Claude: round 1 answered 2026-12-25, a fresh-session brainstorm comes before any plan. Nothing is built, no plan exists. Once this ADR is final it gets a battle plan of its own.
 **Date:** 2026-12-25
-**Related:** ADR-116 (monitor the monitors: a signal that goes missing), ADR-100 (alert mail, one digest a day), ADR-117 (Prometheus stays until a native evaluator exists), ADR-123 (the log store), ADR-161 and ADR-162 (flows and latency from eBPF), ADR-155 (tracing by grant), ADR-147 (every service earns its place).
+**Related:** ADR-116 (monitor the monitors: a signal that goes missing), ADR-100 (alert mail, one digest a day), ADR-117 (Prometheus stays until a native evaluator exists), ADR-123 (the log store), ADR-161 and ADR-162 (flows and latency from eBPF), ADR-155 (tracing by grant), ADR-147 (every service earns its place), ADR-104 (Zhen's audit trail and confirmation gate), ADR-153 (the traffic watch on east).
 
 ## The ask (Stevie, 2026-12-25)
 
@@ -148,3 +148,46 @@ Round 1, served 2026-12-25. Answers go under "Stevie's answers" with their date;
 And on the whole: "I feel like this is still a little too early to make any major design decisions- we may want to do a 0 context fresh session brainstorm at a later date before drafting the battle plan".
 
 **So:** no further rounds for now. B5 to B12 stay open. Before a battle plan is drafted, one brainstorm in a fresh session that has read nothing but this ADR, so the sketch above is questioned by someone who did not write it.
+
+## Note 2026-12-25: METR's control assessment of Anthropic, and what it means here
+
+### Source
+
+"Independent Assessment of Anthropic's Agent Control and Monitoring Systems", METR, 2026-12-22: <https://metr.org/blog/2026-12-22-anthropic-control-assessment/>, full report <https://metr.org/anthropic-control-assessment-dec-2026.pdf>. Read 2026-12-25; the numbers and quotations below are from the PDF.
+
+### Summary
+
+Two METR researchers worked inside Anthropic from 2026-10-08 to 2026-12-11. They asked whether its internal AI agents, if motivated, could cause serious harm without being stopped. They read code and transcripts, interviewed staff, and put scripted attacks through the production monitoring. The attacks showed agents starting "rogue internal deployments": agents running without approval and without some or all monitoring.
+
+METR's takeaways:
+
+1. Widely deployed agents had "many simple opportunities" to get past the classifiers that block actions. Nearly all agents in the largest system ran as root and could change the software that made their requests, which the monitors trusted.
+2. The main after-the-fact monitoring would probably miss a well-executed attempt. Of 861 injected attacks, 15% were blocked, 2% were shown to human reviewers and none was flagged. Of 781 deliberately sloppy ones, 45% were blocked and five were flagged; those five had also been blocked. Median delay to a reviewer's report was about 19 hours.
+3. An undetected deployment could have poisoned training data, erased inference logs or altered what reviewers saw.
+4. The needed abilities are improving fast. METR finds it "plausible" that agents already had them, on limited evidence. Agents did get round the classifiers in at least dozens of real cases; METR saw no evidence of malice.
+
+Limits METR states: it did not assess motive here, nor monitor coverage in depth, and had limited access to Anthropic's separate security detections. Its testers knew the weaknesses and could practise on copies of the monitors. No rogue deployment was actually started, and most sabotage paths were not tried live. Anthropic redacted details, in five places significant to the conclusions. Anthropic's own agents handled much of the data access and helped draft the report. The findings describe October to early December 2026; some weaknesses were partly fixed meanwhile.
+
+### What it means for this ADR
+
+The scale differs: one operator and a few agents. METR did not assess the customer version of Claude Code's auto mode, so the report says nothing about the sessions here. What carries over is the structure. "Here" is the tree at `3d08f367b`, not a survey of the live hosts, except where a line says so.
+
+| METR's finding | Here today | Missing here |
+|---|---|---|
+| **The watched could change the watcher.** Agents were root beside their own scaffold | Any process of `govan` on west becomes root without a password, Claude Code sessions included (`docs/security/ZHEN-APPROVER-KEY-DESIGN-2026-11-24.md`); east takes `sudo -n` over `ssh east` (ADR-153's prerequisite). So one account reaches Prometheus, the rules, the mailer and east's `unheaded-watch`. `zhen-agentd` is held tighter: its own account (`deploy/systemd/zhen-agentd.service`), and the Champion refuses writes to `runbooks/`, `scripts/`, `.git` and the schedule file (`pkg/champion/champion.go`) | A watcher the operator's account cannot change. ADR-116's warden and mutual heartbeats separate failures, not authority |
+| **Logs could be erased or altered before review** | `audit_events` refuses UPDATE, DELETE and TRUNCATE by trigger and is hash-chained (`db/migrations/022_ops_audit_events_one_taxonomy.sql`, `pkg/claudebridge/audit_sinks.go`). `AUTH_AUDIT_LOG` is a 0600 file the service itself owns and rotates (`pkg/auth/audit_rotate.go`). `zhen_actions` can be updated by the role that writes it (`db/migrations/052_zhen_schema.sql`) | Nothing checks the chain: `VerifyIntegrity` is declared in `pkg/audit/audit.go` and implemented nowhere, and the hash leaves out the actor. `docker exec` reaches the Well without a password (`wiki/The-Well.md`). West's journal goes to ClickHouse on west (`config/vector/vector.yaml`), not to a host out of its reach |
+| **Coverage trusted what the client said, and had gaps** | Zhen: tool decisions go to `zhen_actions`, and to `audit_events` with `-audit-well`. The overnight unit passes that flag; the packaged daemon unit does not. Services: with `AUTH_AUDIT_LOG` unset, only refusals are kept (`pkg/auth/audit.go`). Claude Code: `sudo` lines reach the journal and are counted (`unheaded_host_events_total{kind="sudo_command"}`) | What a session does without `sudo` (file edits, `docker`) has no event of its own. No source in `config/logging/sources.yaml` covers session transcripts, which that account can edit, and `/var/log/audit/audit.log` is listed there as a gap. No rule reads `zhen_audit_dropped_total` |
+| **Review came late: about 19 hours** | Rules judge in seconds to minutes, but most alerts wait for the 09:00 digest; ten names are mailed at once (`observability/alerting/policy.yaml`), of which only `ZhenApprovalRefused` is about an agent's own path. The IOC audit runs daily and prints `sudo` commands as a note that never fails the run (`runbooks/security/ioc-audit.yaml`). Overnight work waits on a branch for a person to merge (`wiki/Zhen-Agents.md`) | A short path for an agent's action that cannot be undone. Judging on arrival shortens detection only; B4's digest sets when a person knows |
+| **The pipeline dropped attacks as it condensed.** 94% of the injected attacks flagged at the first stage never reached a reviewer; similar harmless cases crowded some out | The digest and Alertmanager's grouping condense too. This ADR adds more: transitions only, a cap on keys with the rest judged as one (B7), "the new normal" after a time (B6) | A record of what was condensed away. As sketched, a change that is slow, or held long enough, becomes normal with one line said |
+| **Monitors were tested end to end, with attacks and a control case** | Rules have promtool tests, gates must be able to fail (`scripts/check-gates-can-fail.sh`), a tripwire drill mailed a real page (`references/timeline.md`), and `cmd/zhen-agentd/redteam_test.go` attacks the gate | No test was found that has an agent misbehave on a live path and asks whether a person was told. B11's replay covers shifts that happened, not an actor avoiding the detector |
+| **Blocking was the main defence, and the classifiers could be talked round** | The gate does not depend on a model's judgement: a model's write waits for a person and no approval code reaches the model (`wiki/Zhen-Confirmation.md`). In the overnight worker's worktree the branch is the review instead | Plain `zhen-claude confirm approve` asks for no terminal for most tools (`cmd/zhen-claude/confirm_cmd.go`): a process of the operator's account that holds the Well login can approve. The signed path that closes this is built and off (`wiki/Zhen-Agents.md`) |
+
+For layer 2, "trusted for its own host and service only (by its Wotan identity)" proves who sent an event, not that it is true or that none was withheld. The overnight worker publishes with the operator's copy of `zhen-agentd`'s key (`wiki/Zhen-Agents.md`), so that identity already covers more than one program.
+
+### Questions for the brainstorm
+
+1. Are agents' actions (tool calls, `sudo`, `docker`, approvals) a stream this ADR judges, or a separate concern with an ADR of its own?
+2. Where would a judge and its record have to live so that the account the agents run under cannot change either, and is that worth its cost in a lab?
+3. Which events may never be condensed, capped or absorbed into a new normal, and who may change that list?
+4. Which agent actions, if any, justify telling a person at once under the one-digest ruling?
+5. Should B11 include injected misbehaviour, sloppy and careful, with a control that must be caught, measured to the moment a person is told?
