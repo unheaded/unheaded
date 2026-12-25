@@ -130,7 +130,9 @@ pipeline:
 #                 By a standby, at most once per mailer.immediate_key_window,
 #                 when the primary's host is silent or its mailer does not
 #                 answer. By the mailer that takes the alerts when it has had
-#                 no heartbeat from Alertmanager for pipeline.silent_after.
+#                 no heartbeat from Alertmanager for pipeline.silent_after,
+#                 but not when the host was shut down in order and nobody has
+#                 started the stack since: that is the digest's.
 #                 "Back" is a line in the digest. false or absent: the next
 #                 digest says it. Under the caps either way.
 # 2026-12-25: immediate is true on the plan's recommendation (S-MONITOR-MONITORS

@@ -117,6 +117,25 @@ func bootFilesFromEnv(s *Settings, getenv func(string) string) {
 	s.HostStateFile = getenv("HOST_STATE_FILE")
 }
 
+// notStartedSinceBoot reports whether the alert pipeline is silent only
+// because the host was shut down in order and nobody has started the stack
+// since: the newest boot on record came after the last receipt, and the boot
+// before it ended "planned" or "clean". The host's mailer is up at boot and
+// the stack is not, so without this every morning after a planned night would
+// be a mail at once. A boot after a power loss, one that nothing is known of,
+// and a host that writes no boots down are the loss of the alert path.
+func (m *Mailer) notStartedSinceBoot() bool {
+	if m.cfg.BootEventsFile == "" || m.st.PipelineLast.IsZero() {
+		return false
+	}
+	events, _, err := readBootEvents(m.cfg.BootEventsFile)
+	if err != nil || len(events) == 0 {
+		return false
+	}
+	last := events[len(events)-1]
+	return last.BootedAt > m.st.PipelineLast.Unix() && (last.Previous == "planned" || last.Previous == "clean")
+}
+
 // readBounded reads path, refusing a file over limit bytes. The file is
 // opened inside its directory (os.Root): a symlink planted in the mounted
 // directory cannot lead the read anywhere else.

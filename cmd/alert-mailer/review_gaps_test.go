@@ -347,6 +347,68 @@ func TestTheMailForADeadHostSaysNoDigestComes(t *testing.T) {
 	}
 }
 
+// A planned night on the mailer's own host: west's stack does not start at
+// boot, so the unit's mailer, which does, has no heartbeat until a person
+// starts it. After a shutdown in order that is the digest's to say; after a
+// boot nobody planned, or with no word of the boot, it is mailed at once.
+func TestAStackNotStartedSinceAPlannedBootIsNoMailAtOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name, previous string
+		noFile         bool
+		seen           bool // the stack ran after this boot, and stopped
+		pages          int
+	}{
+		{name: "after a planned stop", previous: "planned"},
+		{name: "after a clean shutdown", previous: "clean"},
+		{name: "after a power loss", previous: "unclean", pages: 1},
+		{name: "nobody knows how the last boot ended", previous: "unknown", pages: 1},
+		{name: "no record of the boot", noFile: true, pages: 1},
+		{name: "started since the boot and gone again", previous: "clean", seen: true, pages: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, f, c := policyMailer(t, "", "beat:\n  immediate: true\n")
+			m.st.PipelineLast = c.t.Add(-9 * time.Hour) // the evening before
+			m.st.LastDigest = m.today()
+			m.cfg.BootEventsFile = filepath.Join(t.TempDir(), "boots.jsonl")
+			if !tc.noFile {
+				writeBoot(t, m.cfg.BootEventsFile, 1, c.t.Add(-time.Minute), tc.previous)
+			}
+			if tc.seen {
+				_ = m.PipelineSeen()
+			}
+			for range 120 {
+				c.t = c.t.Add(time.Minute)
+				_ = m.Tick()
+			}
+			if len(f.sent) != tc.pages {
+				t.Fatalf("two hours: %q, want %d", subjects(f), tc.pages)
+			}
+			c.t = time.Date(2026, 12, 26, 9, 0, 0, 0, chicago)
+			_ = m.Tick()
+			if d := f.sent[len(f.sent)-1]; len(f.sent) != tc.pages+1 || !strings.Contains(d.Subject, "alert pipeline silent") {
+				t.Fatalf("the digest does not lead with it: %q", subjects(f))
+			}
+		})
+	}
+}
+
+// writeBoot appends one boot to boots.jsonl, as boot-event.sh writes it.
+func writeBoot(t *testing.T, path string, n int, at time.Time, previous string) {
+	t.Helper()
+	line, err := json.Marshal(BootEvent{BootID: fmt.Sprintf("%08x%s", n, beatBootA[8:]), BootedAt: at.Unix(), Host: "west", Previous: previous, Stack: "down",
+		StackProjects: []string{"unheaded-dev"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(old, append(line, '\n')...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // L11. The standby mails at once about the primary's host and no other: its
 // own warden's silence is a line, not a mail.
 func TestTheStandbyDoesNotPageForItsOwnWarden(t *testing.T) {

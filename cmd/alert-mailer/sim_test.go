@@ -81,6 +81,21 @@ func simScenarios() []simScenario {
 			w.on(at(26, 0), func() { w.stop(w.east); w.start(w.east) })
 			w.on(at(32, 0), w.boot(w.west))
 		}, want: simRow{westDigests: 2, perDay: 1, owed: noIntrusion}},
+		{name: "a planned night, and west's stack is started by hand at 11:00", end: at(42, 0), setup: func(w *world) {
+			both(w)
+			w.west.pipeline = 20 * time.Minute
+			w.stack(w.west, at(8, 0), at(23, 10))
+			w.on(at(23, 10), w.shutdown(w.west))
+			w.on(at(32, 0), w.boot(w.west))
+			w.stack(w.west, at(35, 0), at(42, 1))
+		}, want: simRow{westDigests: 1, perDay: 1, owed: noIntrusion}},
+		{name: "west loses power at 23:10, is up again at 23:16, and its stack is not", end: at(42, 0), setup: func(w *world) {
+			both(w)
+			w.west.pipeline = 20 * time.Minute
+			w.stack(w.west, at(8, 0), at(23, 10))
+			w.on(at(23, 10), hostDown(w, w.west))
+			w.on(at(23, 16), w.boot(w.west))
+		}, want: simRow{westDigests: 1, westPages: 1, perDay: 1, owed: noIntrusion}},
 		{name: "west dies at 23:10 with no goodbye and is back at 08:00", end: at(34, 0), setup: func(w *world) {
 			both(w)
 			w.on(at(8, 30), func() { ticket(w.west, "overlay") })

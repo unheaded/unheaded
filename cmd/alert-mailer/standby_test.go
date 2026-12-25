@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -47,8 +48,9 @@ type side struct {
 	doorShut bool // the mailer runs and its beats' listener refuses its own warden (a certificate that ended)
 	seq      uint64
 	boots    int
-	asked    bool // the warden has posted to its own mailer at least once
-	answered bool // and the last post was answered
+	ended    string // how the boot before ended: "clean" after a shutdown in order
+	asked    bool   // the warden has posted to its own mailer at least once
+	answered bool   // and the last post was answered
 	last     expectations.BeatAnswer
 	minted   time.Time // when the warden's token was minted, by its own clock
 
@@ -179,6 +181,9 @@ func (w *world) start(s *side) {
 		BeatSilentAfter: s.silentAfter, BeatPlannedMax: 24 * time.Hour, StandbyDelay: 30 * time.Minute, BeatImmediate: s.immediate, ImmediateKeyWindow: time.Hour,
 		Immediate: map[string]bool{intrusionAlert: true}, ImmediateKeyLabels: []string{"host", "decoy", "service"},
 		ImmediatePastCap: defaultImmediatePastCap, PipelineSilentAfter: s.pipeline}
+	if s.pipeline > 0 {
+		cfg.BootEventsFile = filepath.Join(s.dir, "boots.jsonl")
+	}
 	m, err := NewMailer(cfg, s.mail, s.dir, clk)
 	if err != nil {
 		w.t.Fatal(err)
@@ -220,6 +225,7 @@ func (w *world) shutdown(s *side) func() {
 		s.leaving = false
 		w.stop(s)
 		s.wardenUp = false
+		s.ended = "clean"
 	}
 }
 
@@ -227,6 +233,12 @@ func (w *world) shutdown(s *side) func() {
 func (w *world) boot(s *side) func() {
 	return func() {
 		s.boots++
+		previous := s.ended
+		if previous == "" {
+			previous = "unclean"
+		}
+		s.ended = ""
+		writeBoot(w.t, filepath.Join(s.dir, "boots.jsonl"), s.boots, w.now, previous)
 		s.seq, s.asked, s.answered, s.last, s.minted = 0, false, false, expectations.BeatAnswer{}, time.Time{}
 		w.start(s)
 		s.wardenUp = true

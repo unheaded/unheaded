@@ -864,7 +864,7 @@ func (m *Mailer) pipelineCheck() error {
 		return nil
 	}
 	m.st.PipelineAlerted = true
-	if m.cfg.digestOnly() && !m.cfg.BeatImmediate {
+	if m.cfg.digestOnly() && (!m.cfg.BeatImmediate || m.notStartedSinceBoot()) {
 		// Not a mail of its own: the digest says it (Tick), and goes out
 		// for it even with nothing else open.
 		m.record(Message{Urgency: "page", Subject: "[page] alert pipeline silent"}, "digest")
@@ -874,7 +874,8 @@ func (m *Mailer) pipelineCheck() error {
 	// under delivery: digest when the policy says that the alert path gone
 	// is mailed at once (beat.immediate, the plan's Q1): this mailer is the
 	// one that still stands, and while this lasts no intrusion mail can
-	// leave. The all-clear is a line in the digest (PipelineSeen).
+	// leave. The all-clear is a line in the digest (PipelineSeen). A stack that
+	// nobody has started since a planned boot is not lost (boot.go).
 	last := m.pipelineLastText()
 	_, err := m.deliverPipeline(Message{Urgency: "page", Subject: "[page] alert pipeline silent",
 		Body: fmt.Sprintf("alert pipeline silent: no heartbeat from Alertmanager since %s; Prometheus, Alertmanager or the route is down.\n"+
