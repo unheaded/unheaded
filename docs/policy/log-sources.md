@@ -56,13 +56,15 @@ Every row that is not excluded is also an expected signal (ADR-116): the
 registry takes this file in by inclusion, a `gap` or `blocked:` row without
 `since:` fails `scripts/check-expectations.sh`, and `max_silence` is the window
 of its alert (`wiki/Expectations.md`, "log-source"). A `shipped` row with
-`max_silence: n/a` ships and is judged by nothing.
+`max_silence: n/a` ships and is judged by nothing; it needs `since:` too, the day
+that was last decided, and is named again after 90 days.
 
 A status is a reading, not a plan: on 2026-12-25 the rows were held against
 `increase(unheaded_log_lines_total[7d])` in VictoriaMetrics, and each row says
 in its note what was seen. Thirteen windows shorter than the longest quiet of 29
-days were raised above it, counted in the hours the host was shipping: that is
-what a window counts (`wiki/Expectations.md`, "Which hours count"). `well-drill`
+days were raised above it, counted in the hours the host was shipping. A window
+counts the hours the host is up; west shipped in every ten minutes it was up
+from 12-07 to 12-25, so the two agree (`wiki/Expectations.md`, "Which hours count"). `well-drill`
 and `store-drill` were left at 8d. The reading gives them 336 h, which is an
 artefact: an hourly `increase()` misses the first lines of a new series, and the
 raw series shows lines on 11-29, 12-07, 12-14 and 12-22.
