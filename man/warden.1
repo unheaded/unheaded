@@ -16,6 +16,12 @@ read the registry and count its rows by host and kind
 .TP
 .B rules
 write the Prometheus rules of the registry, or check them
+.TP
+.B report
+write today's signed report for the job outside the house
+.TP
+.B verify\-report
+hold a daily report against its key and the clock
 .SH OPTIONS
 .TP
 .B \-h, \-\-help
@@ -24,7 +30,7 @@ display this help and exit
 .B \-V, \-\-version
 output version information and exit
 .SH EXIT STATUS
-Exit codes: 0 done, 1 the registry does not hold or a rule file is stale, 2 usage.
+Exit codes: 0 done, 1 the registry or a report does not hold or a rule file is stale, 2 usage.
 .SH EXAMPLES
 .EX
 warden check
