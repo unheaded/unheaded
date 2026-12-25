@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# promtool test rules workflow_test.yml (from this directory)
+#
+# ExpectedRunMissing, made from ../workflow.registry.yaml: a scheduled
+# workflow whose newest finished scheduled run is older than twice its
+# period. The series carries the workflow's file as its label, as the row's
+# match does (scripts/monitoring/ci-status-textfile.sh). The weekly
+# workflow's rule is held back in this registry: it has none.
+rule_files:
+  - ../workflow.yml
+evaluation_interval: 1m
+tests:
+  # The nightly workflow last finished at t=0. Quiet at 1d; a minute after 2d still
+  # quiet; firing at 3d. The weekly one finishes a run every hour here and has
+  # no rule: it must not hide the nightly one.
+  - interval: 1h
+    input_series:
+      - series: 'unheaded_ci_run_finished_timestamp_seconds{job="huginn",host="west",workflow="nightly.yml"}'
+        values: '0x400'
+      - series: 'unheaded_ci_run_finished_timestamp_seconds{job="huginn",host="west",workflow="weekly.yml"}'
+        values: '0+3600x400'
+    alert_rule_test:
+      - eval_time: 1d
+        alertname: ExpectedRunMissing
+        exp_alerts: []
+      - eval_time: 2d1m
+        alertname: ExpectedRunMissing
+        exp_alerts: []
+      - eval_time: 3d
+        alertname: ExpectedRunMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/workflow/nightly, kind: workflow, host: west, finding: late}
+            exp_annotations:
+              summary: "the last finished scheduled run of nightly.yml is older than 2d: the nightly checks did not run: what they would have found is not known"
+              description: "west/workflow/nightly: the newest value of unheaded_ci_run_finished_timestamp_seconds{workflow=\"nightly.yml\"} is 3d 0h 0m 0s old; it may be 2d"
+              runbook_url: "wiki/Expectations.md#workflow"
+
+  # It has never succeeded: there is no series to be old. The twin says so.
+  - interval: 1h
+    input_series:
+      - series: 'unheaded_ci_run_finished_timestamp_seconds{job="huginn",host="west",workflow="weekly.yml"}'
+        values: '0x400'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: ExpectedRunMissing
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: ExpectedRunMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/workflow/nightly, kind: workflow, host: west, finding: absent, workflow: nightly.yml}
+            exp_annotations:
+              summary: "the last finished scheduled run of nightly.yml has not been there for 2d: the nightly checks did not run: what they would have found is not known"
+              description: "west/workflow/nightly: no sample of unheaded_ci_run_finished_timestamp_seconds{workflow=\"nightly.yml\"} for 2d: its age is not known"
+              runbook_url: "wiki/Expectations.md#workflow"
+
+  # It succeeds every day: quiet. So it is after a restart of its program,
+  # which forgets the time until the next success: the last known one is
+  # still inside the window.
+  - interval: 1h
+    input_series:
+      - series: 'unheaded_ci_run_finished_timestamp_seconds{job="huginn",host="west",workflow="nightly.yml"}'
+        values: '0+3600x100 _x20 432000+3600x200'
+    alert_rule_test:
+      - eval_time: 4d
+        alertname: ExpectedRunMissing
+        exp_alerts: []
+      - eval_time: 4d20h
+        alertname: ExpectedRunMissing
+        exp_alerts: []
+      - eval_time: 10d
+        alertname: ExpectedRunMissing
+        exp_alerts: []

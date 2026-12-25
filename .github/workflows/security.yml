@@ -164,6 +164,12 @@ jobs:
       - name: Every expected signal has a row
         run: ./scripts/check-expectations.sh
 
+      # ADR-116 R4: a monitor that cannot fail is no monitor. Every alert rule
+      # has a test that fires it, and every evaluator of the registry can be
+      # provoked or stands in docs/policy/monitors-unprovoked.txt.
+      - name: Every monitor can fail
+        run: ./scripts/check-monitors-can-fail.sh && ./scripts/test-check-monitors-can-fail.sh
+
       # S-CLEAN-SLATE M-035: both haproxy configs parse under the image the
       # load-balancer compose file pins (they did not, unnoticed, for months).
       - name: haproxy configs parse (haproxy -c)

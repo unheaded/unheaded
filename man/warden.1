@@ -1,4 +1,4 @@
-.TH WARDEN 1 "2026-12-25" "unheaded a3ae8aab4" "Unheaded Kingdom"
+.TH WARDEN 1 "2026-12-25" "unheaded 3547ef660" "Unheaded Kingdom"
 .SH NAME
 warden \- Watch this host for the signals the registry expects (ADR\-116).
 .SH SYNOPSIS
@@ -8,11 +8,11 @@ COMMAND [OPTION]...
 Watch this host for the signals the registry expects (ADR\-116).
 .SH COMMANDS
 .TP
-.B run
-look at every row of this host each interval and say what is missing
-.TP
 .B check
 read the registry and count its rows by host and kind
+.TP
+.B rules
+write the Prometheus rules of the registry, or check them
 .SH OPTIONS
 .TP
 .B \-h, \-\-help
@@ -21,11 +21,12 @@ display this help and exit
 .B \-V, \-\-version
 output version information and exit
 .SH EXIT STATUS
-Exit codes: 0 done, 1 the registry does not hold, 2 usage.
+Exit codes: 0 done, 1 the registry does not hold or a rule file is stale, 2 usage.
 .SH EXAMPLES
 .EX
 warden check
 warden check \-\-host east
+warden rules \-\-check
 .EE
 .SH SEE ALSO
 .BR unheaded (1)

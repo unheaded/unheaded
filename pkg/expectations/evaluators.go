@@ -31,17 +31,17 @@ type Evaluator struct {
 // evaluators is who judges each kind. A phase that builds one sets Built in
 // the same commit; until then the rows it would judge count as unwatched.
 var evaluators = map[string][]Evaluator{
-	KindScrape:    {{InStack, "ExpectedScrapeDown", 2, false}, {InWarden, "TestProvoke_Scrape", 4, true}},
-	KindSeries:    {{InStack, "ExpectedSeriesAbsent", 2, false}, {InStack, "ExpectedSeriesStale", 2, false}, {InStack, "ExpectedSeriesOver", 2, false}},
+	KindScrape:    {{InStack, "ExpectedScrapeDown", 2, true}, {InWarden, "TestProvoke_Scrape", 4, true}},
+	KindSeries:    {{InStack, "ExpectedSeriesAbsent", 2, true}, {InStack, "ExpectedSeriesStale", 2, true}, {InStack, "ExpectedSeriesOver", 2, true}},
 	KindUnit:      {{InWarden, "TestProvoke_Unit", 4, true}},
 	KindContainer: {{InWarden, "TestProvoke_Container", 4, true}},
 	KindTimer:     {{InWarden, "TestProvoke_Timer", 4, true}},
-	KindFile:      {{InStack, "ExpectedSeriesStale", 2, false}, {InWarden, "TestProvoke_File", 4, true}},
+	KindFile:      {{InStack, "ExpectedSeriesStale", 2, true}, {InWarden, "TestProvoke_File", 4, true}},
 	KindArtifact:  {{InCI, "scripts/check-artifact-freshness.sh", 7, false}},
 	KindReady:     {{InStack, "ServiceNotReady", 2, false}, {InWarden, "TestProvoke_Ready", 4, true}},
 	KindPage:      {{InWarden, "TestProvoke_Page", 4, true}},
-	KindLogSource: {{InStack, "ExpectedLogSourceSilent", 2, false}, {InWarden, "TestProvoke_LogSource", 4, true}},
-	KindVolume:    {{InStack, "ExpectedVolumeDrop", 2, false}},
+	KindLogSource: {{InStack, "ExpectedLogSourceSilent", 2, true}, {InWarden, "TestProvoke_LogSource", 4, true}},
+	KindVolume:    {{InStack, "ExpectedVolumeDrop", 2, true}},
 	KindJob:       {{InStack, "ExpectedJobLate", 2, false}, {InWarden, "TestProvoke_Job", 4, true}},
 	KindWorkflow:  {{InStack, "ExpectedRunMissing", 2, false}},
 	KindHeartbeat: {{InStack, "HeartbeatMissing", 0, true}, {InMailer, "unheaded_beat_state", 5, false}},
@@ -53,6 +53,8 @@ func (f *File) whyNot(r Row) string {
 	switch {
 	case f.Hosts[r.Host].Warden == WardenNone && r.Kind != KindLogSource:
 		return fmt.Sprintf("%s has no warden, and another host's cannot look at a %s there", r.Host, r.Kind)
+	case r.Clock == ClockHostUp && (r.Kind == KindSeries || r.Kind == KindJob):
+		return "its window counts only the hours its host was up, which only a warden keeps, and a warden reads no " + r.Kind + ": count by the wall clock, or say it on the row of the timer or the file that makes it"
 	case r.Kind == KindReady:
 		return "a ready row needs url: (the host's warden asks it) or job: and service: (the scrape that carries its gauge)"
 	case r.Kind == KindPage:
@@ -77,6 +79,11 @@ func (f *File) possible(r Row) []Evaluator {
 		switch {
 		case e.Where == InWarden && r.Kind != KindLogSource && f.Hosts[r.Host].Warden == WardenNone:
 			ok = false // systemctl, stat and a loopback address mean the warden's own host
+		case e.Where == InStack && r.Clock == ClockHostUp && r.Kind != KindLogSource:
+			// A window of hours up is judged by who keeps the hours: the
+			// host's warden. A rule that reads a time by the wall clock would
+			// fire at every boot after a night off.
+			ok = false
 		case r.Kind == KindSeries:
 			ok = e.Name == map[string]string{"present": "ExpectedSeriesAbsent", "timestamp": "ExpectedSeriesStale", "over": "ExpectedSeriesOver"}[r.Form]
 		case r.Kind == KindScrape && e.Where == InWarden, r.Kind == KindReady && e.Where == InWarden, r.Kind == KindPage:
@@ -113,8 +120,37 @@ func (f *File) ForWarden(r Row) bool {
 func (f *File) Evaluators(r Row) []Evaluator {
 	var out []Evaluator
 	for _, e := range f.possible(r) {
+		if e.Where == InStack && r.RuleHeld != "" {
+			continue // no rule is made for it
+		}
 		if e.Built && (e.Where != InWarden || f.Hosts[f.watcher(r.Host)].Warden == WardenLive) {
 			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// Possible returns who could judge this row, built or not, live or not: what
+// the row itself leaves open. The rule generator asks it which rows a live
+// warden answers for.
+func (f *File) Possible(r Row) []Evaluator { return f.possible(r) }
+
+// rulesPhase is the phase of S-MONITOR-MONITORS whose alerts are generated
+// from the registry (cmd/warden, rules.go). The others in the stack are
+// written by hand or made by another program.
+const rulesPhase = 2
+
+// Rules names the generated alerts this row is owed, built or not: none for a
+// row that is not expected or whose rule is held back. `warden rules` makes
+// one rule at least for each name, or fails.
+func (f *File) Rules(r Row) []string {
+	if !r.Owed() || r.RuleHeld != "" {
+		return nil
+	}
+	var out []string
+	for _, e := range f.possible(r) {
+		if e.Where == InStack && e.Phase == rulesPhase {
+			out = append(out, e.Name)
 		}
 	}
 	return out

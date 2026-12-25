@@ -304,3 +304,39 @@ tests:
       - eval_time: 70m
         alertname: AuthUsersFileRefused
         exp_alerts: []
+
+  # AlertMailVolumeHigh (DP-710; ADR-116, Step 59: it had no test). Two mails
+  # in the hour are the digest and one page: quiet at 25m. The third leaves
+  # at 30m: the hourly cap is reached, firing at 33m. A mail held by the cap
+  # (capped-hour) counts as one that would have left.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",outcome="sent"}'
+        values: '0x9 1x9 2x9 3x40'
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",outcome="failed"}'
+        values: '0+1x70'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: AlertMailVolumeHigh
+        exp_alerts: []
+      - eval_time: 33m
+        alertname: AlertMailVolumeHigh
+        exp_alerts: &mail_volume
+          - exp_labels: {urgency: none}
+            exp_annotations:
+              summary: "alert-mailer reached its hourly cap"
+              description: "DP-710: outbound mail is watched. Read /v1/outbox and the alert-mail log lines."
+              runbook_url: "runbooks/security/outbound-volume-deviation.yaml"
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",outcome="sent"}'
+        values: '0x9 1x9 2x50'
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",outcome="capped-hour"}'
+        values: '0x29 1x40'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: AlertMailVolumeHigh
+        exp_alerts: []
+      - eval_time: 33m
+        alertname: AlertMailVolumeHigh
+        exp_alerts: *mail_volume

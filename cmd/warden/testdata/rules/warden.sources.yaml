@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# Log sources for warden.registry.yaml: a device the warden of west answers for.
+schema: unheaded.logging.sources/v1
+sources:
+  - {id: pihole/journal, host: pihole, kind: syslog-device, match: 192.0.2.9, retention: operational, max_silence: 24h, canary: "none: unit lifecycle", owner: sentinel, status: shipped}

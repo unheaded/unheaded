@@ -1,0 +1,108 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# generated from config/monitoring/expectations.yaml; do not edit.
+# Regenerate: go run ./cmd/warden rules, then scripts/gen-prom-keep-list.py.
+# One alert a row that a rule can judge, with a twin for the series that is
+# not there (ADR-116). Every one is urgency "none"; which ones reach the
+# digest is observability/alerting/policy.yaml's promote list. What each
+# means: wiki/Expectations.md, "The alerts".
+groups:
+  - name: expectations-scrape
+    interval: 1m
+    rules:
+      - alert: ExpectedScrapeDown
+        expr: |
+          max_over_time(up{job="kanban-app"}[5m]) == 0
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/scrape/board"
+          kind: "scrape"
+          host: "west"
+          finding: "down"
+        annotations:
+          summary: "job kanban-app on west has answered no scrape for 5m: the board's own figures stop: its canary alarm reads nothing"
+          description: "west/scrape/board: every sample of up{job=\"kanban-app\"} in 5m is 0, and the stack has run for longer than that"
+          runbook_url: "wiki/Expectations.md#scrape"
+      - alert: ExpectedScrapeDown
+        expr: |
+          absent_over_time(up{job="kanban-app"}[5m])
+          and on () (min_over_time(up{job="victoria-federate"}[5m]) == 1)
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/scrape/board"
+          kind: "scrape"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "job kanban-app on west is not among the targets: the board's own figures stop: its canary alarm reads nothing"
+          description: "west/scrape/board: no sample of up{job=\"kanban-app\"} for 5m while the federation from VictoriaMetrics worked: VictoriaMetrics does not scrape the job"
+          runbook_url: "wiki/Expectations.md#scrape"
+      - alert: ExpectedScrapeDown
+        expr: |
+          max_over_time(up{job="node_exporter",instance="[fd00::1]:9100"}[5m]) == 0
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/scrape/node"
+          kind: "scrape"
+          host: "west"
+          finding: "down"
+        annotations:
+          summary: "job node_exporter ([fd00::1]:9100) on west has answered no scrape for 5m: nothing about west's disk, memory and clock is known"
+          description: "west/scrape/node: every sample of up{job=\"node_exporter\",instance=\"[fd00::1]:9100\"} in 5m is 0, and the stack has run for longer than that"
+          runbook_url: "wiki/Expectations.md#scrape"
+      - alert: ExpectedScrapeDown
+        expr: |
+          absent_over_time(up{job="node_exporter",instance="[fd00::1]:9100"}[5m])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/scrape/node"
+          kind: "scrape"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "job node_exporter ([fd00::1]:9100) on west is not among the targets: nothing about west's disk, memory and clock is known"
+          description: "west/scrape/node: no sample of up{job=\"node_exporter\",instance=\"[fd00::1]:9100\"} for 5m: the target is gone from the scrape configuration, or was never there"
+          runbook_url: "wiki/Expectations.md#scrape"
+      - alert: ExpectedScrapeDown
+        expr: |
+          max_over_time(up{job="syslog-relay"}[10m]) == 0
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 600)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/scrape/relay"
+          kind: "scrape"
+          host: "west"
+          finding: "down"
+        annotations:
+          summary: "job syslog-relay on west has answered no scrape for 10m: what the syslog relay drops and refuses is not counted"
+          description: "west/scrape/relay: every sample of up{job=\"syslog-relay\"} in 10m is 0, and the stack has run for longer than that"
+          runbook_url: "wiki/Expectations.md#scrape"
+      - alert: ExpectedScrapeDown
+        expr: |
+          absent_over_time(up{job="syslog-relay"}[10m])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 600)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/scrape/relay"
+          kind: "scrape"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "job syslog-relay on west is not among the targets: what the syslog relay drops and refuses is not counted"
+          description: "west/scrape/relay: no sample of up{job=\"syslog-relay\"} for 10m: the target is gone from the scrape configuration, or was never there"
+          runbook_url: "wiki/Expectations.md#scrape"

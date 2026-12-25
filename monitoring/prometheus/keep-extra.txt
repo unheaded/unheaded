@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Series Prometheus must keep that scripts/gen-prom-keep-list.py cannot find by
+# itself: one a line, each under the reader that needs it.
+#
+# reader: monitoring/prometheus/rules/expectations.yml
+# ExpectedScrapeDown reads up of every scrape job. For a job Prometheus
+# scrapes itself, up is its own and passes no keep. For a job only
+# VictoriaMetrics scrapes (akira, kanban-app, logstore-writer, timeguru,
+# unheaded-auth, wiki-server) it arrives through the federation job as a
+# scraped series, which the keep dropped: the rule saw six jobs as gone.
+up

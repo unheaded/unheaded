@@ -633,6 +633,10 @@ func TestRunbookURLRefusals(t *testing.T) {
 		{"repo path ok", alert("Fine", "runbooks/observe/ok.yaml"), ""},
 		{"blob URL ok", alert("FineURL", "https://github.com/unheaded/unheaded/blob/develop/runbooks/observe/ok.yaml"), ""},
 		{"wiki URL ok", alert("FineWiki", "https://github.com/unheaded/unheaded/wiki/Alerting"), ""},
+		{"repo path with a section", alert("Sect", "wiki/Alerting.md#the-part"), ""},
+		{"a section the page does not have", alert("NoSect", "wiki/Alerting.md#gone"), "NoSect: wiki/Alerting.md#gone: wiki/Alerting.md has no section #gone"},
+		{"a section of a missing page", alert("NoPage", "wiki/Nope.md#the-part"), "NoPage: wiki/Nope.md#the-part: wiki/Nope.md does not exist"},
+		{"a section of a file that has none", alert("NoMd", "runbooks/observe/ok.yaml#step"), "NoMd: runbooks/observe/ok.yaml#step: only a Markdown page has sections"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -642,7 +646,7 @@ func TestRunbookURLRefusals(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			for f, body := range map[string]string{"runbooks/observe/ok.yaml": "x", "wiki/Alerting.md": "x", rulesDir + "/x.yml": c.rule} {
+			for f, body := range map[string]string{"runbooks/observe/ok.yaml": "x", "wiki/Alerting.md": "# Alerting\n\n## The part\n\ntext\n", rulesDir + "/x.yml": c.rule} {
 				if err := os.WriteFile(filepath.Join(root, f), []byte(body), 0o644); err != nil {
 					t.Fatal(err)
 				}

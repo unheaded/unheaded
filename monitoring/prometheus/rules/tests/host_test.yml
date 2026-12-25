@@ -203,3 +203,29 @@ tests:
       - eval_time: 194h
         alertname: AIDEChangeDetected
         exp_alerts: []
+
+  # HostDiskFull (ADR-116, Step 59: it had a quiet case and none that fires).
+  # /var has 2 % left from 10m on. Five minutes of hold: quiet at 12m, firing
+  # at 20m; the root disk at 50 % is not it.
+  - interval: 1m
+    input_series:
+      - series: 'host_disk_total_bytes{host="west",mount="/var",device="/dev/sdb"}'
+        values: '100x60'
+      - series: 'host_disk_avail_bytes{host="west",mount="/var",device="/dev/sdb"}'
+        values: '20x9 2x50'
+      - series: 'host_disk_total_bytes{host="west",mount="/",device="/dev/sda1"}'
+        values: '100x60'
+      - series: 'host_disk_avail_bytes{host="west",mount="/",device="/dev/sda1"}'
+        values: '50x60'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: HostDiskFull
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: HostDiskFull
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, host: west, mount: "/var", device: "/dev/sdb"}
+            exp_annotations:
+              summary: "/var on west under 3% free"
+              description: "/var (/dev/sdb) has 2% left; writes will start failing"
+              runbook_url: "runbooks/infra/storage-health.yaml"

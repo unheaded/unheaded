@@ -398,6 +398,9 @@ func readGenerators(dir string) ([]string, error) {
 		if err != nil {
 			return err
 		}
+		if d.IsDir() && d.Name() == "__pycache__" {
+			return filepath.SkipDir // an interpreter's copy of a script it imported
+		}
 		if !d.IsDir() && (strings.HasPrefix(d.Name(), "gen-") || strings.HasPrefix(d.Name(), "generate-")) {
 			out = append(out, "scripts/"+filepath.ToSlash(rel))
 		}
@@ -725,6 +728,9 @@ func Coverage(t Tree, f *File) []error {
 		}
 		if r.Since.Time().After(time.Now().Add(aheadOfUTC)) {
 			stale("since %s has not come yet: its age would never be told", r.Since)
+		}
+		if r.RuleHeldSince.Time().After(time.Now().Add(aheadOfUTC)) {
+			stale("rule_held_since %s has not come yet: its age would never be told", r.RuleHeldSince)
 		}
 		if r.Module != "" && !exists("modules/"+r.Module+"/module.yaml") {
 			stale("stale: no module %s", r.Module)

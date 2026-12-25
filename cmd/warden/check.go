@@ -83,6 +83,18 @@ func printCounts(w io.Writer, f *expectations.File, only string, now time.Time) 
 		return n
 	}
 	_, _ = fmt.Fprintf(w, "Started by hand, so named and not missing while stopped: %d\n", count(f.ByHand()))
+	_, _ = fmt.Fprintf(w, "Expected, with the rule held back until what it reads is on the host: %d\n", count(f.RuleHeld()))
 	_, _ = fmt.Fprintf(w, "Log sources known not to arrive for longer than %s: %d\n", f.Defaults.GapMaxAge, count(f.OldGaps(now)))
-	_, _ = fmt.Fprintf(w, "Planned or waived for longer than %s, to be looked at again: %d\n", f.Defaults.ReviewAfter, count(f.ToReview(now)))
+	_, _ = fmt.Fprintf(w, "Planned, waived or held back for longer than %s, to be looked at again: %d\n", f.Defaults.ReviewAfter, count(f.ToReview(now)))
+	// Named, not only counted: nobody can look again at a number.
+	for _, r := range f.ToReview(now) {
+		if only != "" && r.Host != only {
+			continue
+		}
+		what, day, why := r.State(), r.Since, r.Reason()
+		if r.RuleHeld != "" {
+			what, day, why = "rule held back", r.RuleHeldSince, r.RuleHeld
+		}
+		_, _ = fmt.Fprintf(w, "  %s  %s since %s: %s\n", r.Signal, what, day, why)
+	}
 }

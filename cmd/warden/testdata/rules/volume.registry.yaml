@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# A registry for cmd/warden's rule tests: the volume kind: a counter and a gauge. The rule file made from it is
+# beside it and is tested by promtool (tests/, scripts/check-prometheus-rules.sh).
+schema: unheaded.monitoring.expectations/v1
+defaults:
+  heartbeat_max_silence: 10m
+  timer_factor: 2
+  daily_max_silence: 26h
+  ready_max_silence: 5m
+  gap_max_age: 30d
+  review_after: 90d
+  host_up_limit: 14d
+  boot_grace: 30m
+  ceilings: {scrape: 1d, series: 1d, unit: 1d, container: 1d, artifact: 30d, ready: 1d, page: 1d, log-source: 14d, volume: 1d, job: 14d, heartbeat: 1d, delivery: 3d, stated: 7d}
+  volume: {below: 0.10, of: median, over: 7d, min_days: 4}
+hosts:
+  west: {warden: planned}
+  east: {warden: planned}
+  pihole: {warden: none, watched_by: west}
+include:
+  log_sources: sources.yaml
+expectations:
+  - signal: west/volume/log-lines
+    host: west
+    kind: volume
+    absence: "west logs a tenth of what it does at this hour: something stopped talking"
+    owner: stevie
+    runbook: wiki/Expectations.md#volume
+    match: 'unheaded_log_lines_total{host="west"}'
+    form: counter
+    max_silence: 1h
+    min_volume: 190
+    produced_by: unheaded-vector
+  - signal: west/volume/backup-size
+    host: west
+    kind: volume
+    absence: "the Well's backup set is half of what it was: a database is missing from it"
+    owner: stevie
+    runbook: wiki/Expectations.md#volume
+    match: unheaded_well_backup_size_bytes
+    form: gauge
+    max_silence: 1h
+    min_volume: 3000000
+    volume: {below: 0.5, of: median, over: 3d, min_days: 2}
+    produced_by: unheaded-well-backup.service

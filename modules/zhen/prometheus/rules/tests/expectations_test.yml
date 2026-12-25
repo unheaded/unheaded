@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# generated from config/monitoring/expectations.yaml; do not edit.
+# Regenerate: go run ./cmd/warden rules. promtool test rules expectations_test.yml (from this directory)
+#
+# Two cases over every row of ../expectations.yml at once. What each kind of rule does is
+# tested by hand on fixtures: cmd/warden/testdata/rules/tests.
+rule_files:
+  - ../expectations.yml
+evaluation_interval: 1m
+tests:
+  # Every row's series is there and fresh: nothing fires.
+  - interval: 1m
+    input_series:
+      - series: "unheaded_module_enabled{module=\"zhen\"}"
+        values: "1x70"
+      - series: "unheaded_zhen_backup_last_success_timestamp_seconds"
+        values: "0+60x70"
+      - series: "up{job=\"zhen-agentd\"}"
+        values: "1x70"
+      - series: "zhen_scheduler_heartbeat_timestamp_seconds"
+        values: "0+60x70"
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+      - eval_time: 1h
+        alertname: ExpectedSeriesAbsent
+        exp_alerts: []
+      - eval_time: 1h
+        alertname: ExpectedSeriesStale
+        exp_alerts: []
+
+  # No row's series is there; the hosts ship and the federation works. The
+  # twin of every row says so, and a rule on too much of something is quiet.
+  - interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: ExpectedScrapeDown
+        exp_alerts:
+          - exp_labels:
+              finding: "absent"
+              host: "west"
+              job: "zhen-agentd"
+              kind: "scrape"
+              severity: "warning"
+              signal: "west/scrape/zhen-agentd"
+              urgency: "none"
+            exp_annotations:
+              summary: "job zhen-agentd on west is not among the targets: whether Zhen's schedule still ticks, and whether an approval was refused, is not known"
+              description: "west/scrape/zhen-agentd: no sample of up{job=\"zhen-agentd\"} for 5m: the target is gone from the scrape configuration, or was never there"
+              runbook_url: "wiki/Expectations.md#scrape"
+      - eval_time: 1h
+        alertname: ExpectedSeriesAbsent
+        exp_alerts:
+          - exp_labels:
+              finding: "absent"
+              host: "west"
+              kind: "series"
+              module: "zhen"
+              severity: "warning"
+              signal: "west/series/module-zhen"
+              urgency: "none"
+            exp_annotations:
+              summary: "west/series/module-zhen has not been there for 15m: whether Zhen is switched on is not known, and what hangs on that switch is judged wrongly"
+              description: "west/series/module-zhen: no sample of unheaded_module_enabled{module=\"zhen\"} for 15m"
+              runbook_url: "wiki/Expectations.md#series"
+      - eval_time: 1h
+        alertname: ExpectedSeriesStale
+        exp_alerts:
+          - exp_labels:
+              finding: "absent"
+              host: "west"
+              kind: "series"
+              severity: "warning"
+              signal: "west/series/zhen-backup"
+              urgency: "none"
+            exp_annotations:
+              summary: "west/series/zhen-backup has not been there for 26h: the newest good copy of Zhen's database is more than a day old"
+              description: "west/series/zhen-backup: no sample of unheaded_zhen_backup_last_success_timestamp_seconds for 26h: its age is not known"
+              runbook_url: "wiki/Expectations.md#series"
+          - exp_labels:
+              finding: "absent"
+              host: "west"
+              kind: "series"
+              severity: "warning"
+              signal: "west/series/zhen-scheduler"
+              urgency: "none"
+            exp_annotations:
+              summary: "west/series/zhen-scheduler has not been there for 15m: Zhen's clock has stopped: no scheduled runbook will run"
+              description: "west/series/zhen-scheduler: no sample of zhen_scheduler_heartbeat_timestamp_seconds for 15m: its age is not known"
+              runbook_url: "wiki/Expectations.md#series"

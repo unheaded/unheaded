@@ -30,6 +30,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -144,6 +146,11 @@ type Defaults struct {
 	ReviewAfter Window `yaml:"review_after"`
 	// HostUpLimit ends a window that counts host-up hours, by the wall clock.
 	HostUpLimit Window `yaml:"host_up_limit"`
+	// BootGrace is how long after a boot a rule does not call a host's whole
+	// log silent: right after a boot nothing has been shipped yet. It may be
+	// left out by a registry no rule is made from; `warden rules` refuses to
+	// guess it.
+	BootGrace Window `yaml:"boot_grace"`
 	// Ceilings bound max_silence by kind, for a row that has no cadence to be
 	// held against: a unit that may be down for a year is never missing.
 	// The entry "stated" is for a cadence that the tree does not show.
@@ -172,6 +179,7 @@ const (
 	maxCeiling = 30 * 24 * time.Hour
 	maxReview  = 180 * 24 * time.Hour
 	maxHostUp  = 60 * 24 * time.Hour
+	maxGrace   = 6 * time.Hour
 )
 
 // Day is a date, YYYY-MM-DD.
@@ -233,6 +241,12 @@ type Row struct {
 	// Clock is what max_silence counts: wall (every hour) or host-up (only the
 	// hours the host was up: File.ClockHost, Seen).
 	Clock string `yaml:"clock"`
+	// RuleHeld says why no rule is made for an expected row that a rule could
+	// judge: what the rule would read is not on the host yet, so it would fire
+	// from its first minute. The row stays owed, a warden still answers for
+	// it, and it is named again after defaults.review_after, by RuleHeldSince.
+	RuleHeld      string `yaml:"rule_held"`
+	RuleHeldSince Day    `yaml:"rule_held_since"`
 
 	Boot       string      `yaml:"boot"`        // unit, container: enabled | manual
 	Scope      string      `yaml:"scope"`       // unit, timer: system (default) | user
@@ -443,6 +457,17 @@ func ValidSignal(s string) bool {
 	return signalRe.MatchString(s) && !dottedQuad.MatchString(s)
 }
 
+// OneLine reports whether s is text of one line: valid UTF-8 with no control
+// character and none of the line breaks YAML knows beside the newline (U+0085,
+// U+2028, U+2029). A registry string goes into a generated rule file; one of
+// those in it would end a scalar there, and a file that does not parse
+// silences every rule in it.
+func OneLine(s string) bool {
+	return utf8.ValidString(s) && !strings.ContainsFunc(s, func(c rune) bool {
+		return unicode.IsControl(c) || c == 0x2028 || c == 0x2029
+	})
+}
+
 // forKinds says which kinds may carry a field that is not every row's.
 var forKinds = []struct {
 	field string
@@ -499,6 +524,12 @@ func (f *File) validateHead() []error {
 	atMost("gap_max_age", d.GapMaxAge, maxReview)
 	atMost("review_after", d.ReviewAfter, maxReview)
 	atMost("host_up_limit", d.HostUpLimit, maxHostUp)
+	if d.BootGrace != "" {
+		if _, err := ParseWindow(string(d.BootGrace)); err != nil {
+			errs = append(errs, fmt.Errorf("defaults.boot_grace: %w", err))
+		}
+		atMost("boot_grace", d.BootGrace, maxGrace)
+	}
 	for _, k := range ceilingKinds {
 		if _, err := ParseWindow(string(d.Ceilings[k])); err != nil {
 			errs = append(errs, fmt.Errorf("defaults.ceilings.%s: %w", k, err))
@@ -628,11 +659,27 @@ func (f *File) validateRow(r Row) []error {
 	} else if !strings.HasPrefix(r.Signal, r.Host+"/"+r.Kind+"/") {
 		bad("signal %q does not start with its own host and kind, %s/%s/", r.Signal, r.Host, r.Kind)
 	}
-	for _, t := range []struct {
+	// Every string of a row ends up in a label, an annotation or an
+	// expression of a generated rule file, and in a line of a mail.
+	texts := []struct {
 		name, v string
 		max     int
-	}{{"match", r.Match, 300}, {"absence", r.Absence, 300}, {"owner", r.Owner, 64}, {"status", r.Status, 300}, {"note", r.Note, 600}, {"over", r.Over, 600}, {"decided", r.Decided, 200}, {"cadence_from", r.CadenceFrom, 200}, {"hand_why", r.HandWhy, 200}} {
-		if len(t.v) > t.max || strings.ContainsFunc(t.v, func(c rune) bool { return c < ' ' || c == 0x7f }) {
+	}{
+		{"match", r.Match, 300}, {"absence", r.Absence, 300}, {"owner", r.Owner, 64}, {"status", r.Status, 300}, {"note", r.Note, 600},
+		{"over", r.Over, 600}, {"decided", r.Decided, 200}, {"cadence_from", r.CadenceFrom, 200}, {"hand_why", r.HandWhy, 200},
+		{"rule_held", r.RuleHeld, 300}, {"runbook", r.Runbook, 200}, {"outside", r.Outside, 300}, {"produced_by", r.ProducedBy, 200},
+		{"series", r.Series, 300}, {"refused", r.Refused, 300}, {"url", r.URL, 300}, {"tls_name", r.TLSName, 200},
+		{"depends_on", r.DependsOn, 200}, {"behind", r.Behind, 200}, {"service", r.Service, 200}, {"job", r.Job, 200},
+		{"instance", r.Instance, 200}, {"generator", r.Generator, 300}, {"mirrors", r.Mirrors, 300},
+	}
+	for _, in := range r.Inputs {
+		texts = append(texts, struct {
+			name, v string
+			max     int
+		}{"inputs", in, 300})
+	}
+	for _, t := range texts {
+		if len(t.v) > t.max || !OneLine(t.v) {
 			bad("%s is longer than %d bytes or not one line", t.name, t.max)
 		}
 	}
@@ -668,6 +715,34 @@ func (f *File) validateRow(r Row) []error {
 	errs = append(errs, r.validateByKind()...)
 	if len(errs) == 0 && r.Owed() && len(f.possible(r)) == 0 {
 		bad("nothing could ever evaluate it: %s", f.whyNot(r))
+	}
+	errs = append(errs, f.validateHeld(r)...)
+	return errs
+}
+
+// validateHeld holds rule_held to what it is for: an expected row, a rule
+// that could judge it, a reason, and the day, so that it is looked at again.
+func (f *File) validateHeld(r Row) []error {
+	var errs []error
+	bad := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
+	if r.RuleHeld == "" {
+		if r.RuleHeldSince != "" {
+			bad("rule_held_since means nothing without rule_held")
+		}
+		return errs
+	}
+	if len(strings.TrimSpace(r.RuleHeld)) < 8 {
+		bad("rule_held must say why no rule is made for the row (8 characters at least)")
+	}
+	if !r.Owed() {
+		bad("rule_held on a row that is not expected: its status already says that nothing judges it")
+	} else if !slices.ContainsFunc(f.possible(r), func(e Evaluator) bool { return e.Where == InStack }) {
+		bad("rule_held where no rule could judge the row")
+	}
+	if r.RuleHeldSince == "" {
+		bad("rule_held needs rule_held_since: <YYYY-MM-DD>, the day it was decided, or it is never looked at again")
+	} else if err := r.RuleHeldSince.check(); err != nil {
+		bad("rule_held_%w", err)
 	}
 	return errs
 }
@@ -1075,6 +1150,9 @@ func (f *File) includeLogSources(sources []logsources.Source) []error {
 				errs = append(errs, fmt.Errorf("%s: %w", where, errors.Join(err...)))
 			}
 		}
+		if !OneLine(s.Match) || !OneLine(s.ID) || !OneLine(s.Note) || !OneLine(s.Owner) {
+			errs = append(errs, fmt.Errorf("%s: its id, match, owner or note is not one line", where))
+		}
 		if _, ok := f.Hosts[host]; !ok {
 			errs = append(errs, fmt.Errorf("%s: host %q is not under hosts:", where, host))
 		} else if r.Owed() && len(f.possible(r)) == 0 {
@@ -1152,20 +1230,42 @@ func (f *File) OldGaps(now time.Time) []Row {
 // defaults.review_after at now, the oldest first: what was going to be built,
 // or did not matter, is looked at again. A log source that ships and logs too
 // seldom to be judged is among them.
+// So is a row whose rule is held back, by the day that was decided.
 func (f *File) ToReview(now time.Time) []Row {
 	return f.older(now, f.Defaults.ReviewAfter, func(r Row) bool {
-		return r.State() == StatePlanned || r.State() == StateWaived
+		return r.State() == StatePlanned || r.State() == StateWaived || r.RuleHeld != ""
 	})
+}
+
+// decided is the day a row's exception was last decided: its status's, or the
+// day its rule was held back.
+func (r Row) decided() Day {
+	if r.RuleHeld != "" {
+		return r.RuleHeldSince
+	}
+	return r.Since
 }
 
 func (f *File) older(now time.Time, age Window, want func(Row) bool) []Row {
 	var out []Row
 	for _, r := range f.Rows {
-		if want(r) && now.Sub(r.Since.Time()) > age.Duration() {
+		if want(r) && now.Sub(r.decided().Time()) > age.Duration() {
 			out = append(out, r)
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Since < out[j].Since })
+	sort.SliceStable(out, func(i, j int) bool { return out[i].decided() < out[j].decided() })
+	return out
+}
+
+// RuleHeld returns the expected rows whose rule is held back, in the file's
+// order: they are counted, never silent.
+func (f *File) RuleHeld() []Row {
+	var out []Row
+	for _, r := range f.Rows {
+		if r.RuleHeld != "" {
+			out = append(out, r)
+		}
+	}
 	return out
 }
 

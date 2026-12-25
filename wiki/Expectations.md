@@ -4,7 +4,7 @@ Every signal the Kingdom expects to see has a row in `config/monitoring/expectat
 
 `pkg/expectations` reads the file, `scripts/check-expectations.sh` is the gate, and `go run ./cmd/warden check` counts the rows. Log sources stay in `config/logging/sources.yaml` ([[Log Aggregation|Log-Aggregation]]) and come in by inclusion: one list, not two.
 
-**State (2026-12-25).** The registry and its gate exist; so do the series that rows needed and nobody made (readiness as a gauge, the board's freshness, user timers, scheduled CI runs, Alertmanager's counters: [[Alerting]], "Series made for it"), and the warden that reads units, files and pages on a host ([[Warden|Service-Warden]]), which is installed on no host yet. The rules made from the registry and the daily line are other phases of S-MONITOR-MONITORS. Until an evaluator is built, and for a warden until its host is `live`, the rows it will judge count as *unwatched*, never as *covered*.
+**State (2026-12-25).** The registry and its gate exist; so do the series that rows needed and nobody made (readiness as a gauge, the board's freshness, user timers, scheduled CI runs, Alertmanager's counters: [[Alerting]], "Series made for it"), the Prometheus rules made from the registry ([The rules](#the-rules); every generated alert is `urgency: none`), and the warden that reads units, files and pages on a host ([[Warden|Service-Warden]]), which is installed on no host yet. The daily line is a later phase of S-MONITOR-MONITORS. Until an evaluator is built, and for a warden until its host is `live`, the rows it will judge count as *unwatched*, never as *covered*.
 
 ## A row
 
@@ -30,7 +30,7 @@ Every signal the Kingdom expects to see has a row in `config/monitoring/expectat
 | `cadence` | How often it is due. A `timer`, `file`, `workflow`, named `job` and `form: timestamp` row must have one; it is refused where nothing is periodic (`artifact`, job `*`, the other forms of a series). The gate compares it with the timer, the timer of `produced_by`, the schedule file or the workflow's cron. A minute is the shortest |
 | `cadence_from` | Where the cadence comes from when the tree has no schedule to hold it against (a program's own `--interval`, a chained start). Required then, refused otherwise. Such a row's `max_silence` also has a ceiling, `stated` |
 | `max_silence` | How long it may be missing: `<n>m`, `<n>h` or `<n>d`, above zero. With a `cadence`: never shorter than it and never more than ten times it (up to a day is always allowed). Without one: at most the kind's ceiling (`defaults.ceilings`). Left out, a default fills it |
-| `clock` | What `max_silence` counts. `wall` (the default): every hour. `host-up`: only the hours the host was up. See [Which hours count](#which-hours-count) |
+| `clock` | What `max_silence` counts. `wall` (the default): every hour. `host-up`: only the hours the host was up; refused on a `series` and on a named `job`, which no warden reads. See [Which hours count](#which-hours-count) |
 | `absence` | What it means for a person that this is missing. At least 20 characters, one line; the signal's own name is refused |
 | `owner` | Who looks |
 | `runbook` | A file of the repository, with its section. Both must exist |
@@ -40,6 +40,7 @@ Every signal the Kingdom expects to see has a row in `config/monitoring/expectat
 | `decided` | The ruling behind the row |
 | `note` | Anything else, such as where the window comes from |
 | `module` | The optional module the row belongs to (`modules/<name>`, ADR-149). Nothing is owed while its switch is off |
+| `rule_held`, `rule_held_since` | Why no rule is made for an expected row that a rule could judge, and the day that was decided. See [Hold a rule back](#hold-a-rule-back) |
 
 By kind:
 
@@ -68,7 +69,7 @@ By kind:
 | `inputs` | artifact | What it is made from |
 | `mirrors` | artifact | The document it is a copy of |
 
-An unknown field, a field on the wrong kind, a duplicate signal and a second YAML document are refused. Every fault is named in one run.
+An unknown field, a field on the wrong kind, a duplicate signal and a second YAML document are refused. So is a string that is not one line of valid text: a control character, or one of the line breaks YAML knows beside the newline (U+0085, U+2028, U+2029). Every string of a row goes into a generated rule file, and a file that does not parse silences every rule in it. Every fault is named in one run.
 
 ## Defaults and hosts
 
@@ -81,6 +82,7 @@ An unknown field, a field on the wrong kind, a duplicate signal and a second YAM
 | `gap_max_age` | 30d | how long a log source may be a known gap before it is named |
 | `review_after` | 90d | how long a row may stay planned or waived before it is named again |
 | `host_up_limit` | 14d | where a `host-up` window ends by the wall clock, or twice the row's own `max_silence` if that is longer |
+| `boot_grace` | 30m | the least time the monitoring stack has to have run before a rule by the wall clock speaks: what was due while the host was off catches up after a start, and a host's whole log is silent until its first line. A row with a longer `cadence` has that. At most 6h. A registry no rule is made from may leave it out; `warden rules` refuses to guess it |
 | `ceilings` | unit, container, scrape, ready, page, series, volume, heartbeat 1d; delivery 3d; log-source, job 14d; artifact 30d; stated 7d | the longest `max_silence` of a row with no cadence, and of one with `cadence_from`. Raise one here when a host of yours needs it, for the whole kind |
 | `volume` | below 0.10 of the median over 7d, 4 days needed | volumes |
 
@@ -119,7 +121,7 @@ A row with `host-up` must still have a window its host can reach. The two night 
 | WAIVED | `status: waived`, and log sources that ship but have no window (`max_silence: n/a`) |
 | GAP | log sources known not to arrive (`gap`, `blocked:`) |
 
-Below the table: the rows that wait for a person while their unit is stopped (the unit, and the `ready` and `page` rows that hang on it: what the beat counts as `waiting` when none is started), the gaps older than `gap_max_age`, and the planned and waived rows older than `review_after`.
+Below the table: the rows that wait for a person while their unit is stopped (the unit, and the `ready` and `page` rows that hang on it: what the beat counts as `waiting` when none is started), the rows whose rule is held back (`rule_held`), the gaps older than `gap_max_age`, and the planned, waived and held rows older than `review_after`, each of those by name with its day and its reason.
 
 The daily line says the known gaps in one sentence with their count, not by name, while they are all of one cause.
 
@@ -136,6 +138,10 @@ The daily line says the known gaps in one sentence with their count, not by name
 - **Waive**: `status: "waived: <why>"` when nothing will ever judge it: a one-shot, a demo, a unit no host runs.
 
 Both satisfy the gate, need a reason of at least 8 characters and `since:`, are evaluated by nothing, and are counted apart, so they stay in sight. Once `since:` is older than `defaults.review_after` the row is named again: build the thing, or say anew why not and put today's date. A log source that ships with `max_silence: n/a` counts as waived and needs `since:` too. A date moved forward under the same reason looks like a new decision: only the diff shows it. When the thing is gone from the tree, delete the row: a stale one fails.
+
+### Hold a rule back
+
+`rule_held: "<why>"` with `rule_held_since: <YYYY-MM-DD>` is for an expected row whose rule would fire from its first minute because what it reads is not on the host yet: a gauge that comes with the program's next image, a series whose producer is not installed. No rule is made for the row. It stays expected, the host's warden still answers for it, it counts as unwatched while nothing else judges it, and `warden check` counts it. Refused on a row that is not expected, where no rule could judge the row, without a reason, without its day and with a day to come. Once the day is older than `defaults.review_after`, `warden check` names the row with its day and its reason, as it names a planned or waived row of that age: nothing fails on the age, so the list under "to be looked at again" is where it is seen. Take both fields out when the series is there.
 
 ## The gate
 
@@ -188,7 +194,7 @@ Each section is where an alert about that kind leads. "Will be judged by" names 
 
 ### scrape
 
-`match` is a scrape job. Missing: Prometheus gets no figures from the program, so every alert that reads them is blind. Will be judged by a rule on `up` and, with `url`, by the warden: a `/metrics` that never answers is a finding of its own.
+`match` is a scrape job. Missing: Prometheus gets no figures from the program, so every alert that reads them is blind. Judged by `ExpectedScrapeDown`: every sample of the job's `up` in the window is 0 (`finding: down`), or there is none (`absent`), in both cases once the stack has run for the window. A job that only VictoriaMetrics scrapes reaches Prometheus by federation; its absence is said only while the federation works. With `url`, the warden will judge it too: a `/metrics` that never answers is a finding of its own.
 
 1. `curl -s 127.0.0.1:9090/api/v1/targets | jq -r '.data.activeTargets[] | select(.health != "up") | .labels.job + " " + .lastError'`
 2. Is the program up: its `unit` or `container` row, then `systemctl status` or `docker ps`.
@@ -196,7 +202,7 @@ Each section is where an alert about that kind leads. "Will be judged by" names 
 
 ### series
 
-`match` is a series, with at most one set of label matchers. `present`: it must exist. `timestamp`: its value is a Unix time that must not be older than `max_silence`. `over`: too much of it is the finding; a counter that has never counted has no series yet, which is no finding by itself. A condition that fires and that nobody reads is such a row too. It starts at `urgency: none` like every row, and becomes a `ticket` after the soak week: that is what gets it read. No two rows may have the same `match`. Will be judged by rules.
+`match` is a series, with at most one set of label matchers. `present`: it must exist. `timestamp`: its value is a Unix time that must not be older than `max_silence`. `over`: too much of it is the finding; a counter that has never counted has no series yet, which is no finding by itself. A condition that fires and that nobody reads is such a row too. It starts at `urgency: none` like every row, and becomes a `ticket` after the soak week: that is what gets it read. No two rows may have the same `match`. Judged by `ExpectedSeriesAbsent` (`present`: no sample in the window), `ExpectedSeriesStale` (`timestamp`: the newest value of the window is older than it, or no sample at all) and `ExpectedSeriesOver` (`over`: the row's own expression held for `max_silence`, at most an hour, with `increase()` read so that a counter's first count is a rise).
 
 1. Ask for it: `curl -s 127.0.0.1:9090/api/v1/query --data-urlencode 'query=<match>'`.
 2. No answer: read `produced_by`, then its log and its textfile in `/var/lib/unheaded/textfile`.
@@ -230,7 +236,7 @@ A `scope: user` timer belongs to another account's manager, which the warden can
 
 ### file
 
-`match` is an absolute path on the host. Missing: it is not there, empty, older than `max_silence`, smaller than `min_volume` bytes, or not owned by its `account`. Will be judged by the warden and, for a textfile, by a rule on `huginn_textfile_mtime_seconds`.
+`match` is an absolute path on the host. Missing: it is not there, empty, older than `max_silence`, smaller than `min_volume` bytes, or not owned by its `account`. A textfile (`.prom`) is judged by `ExpectedSeriesStale` on `huginn_textfile_mtime_seconds`; every file is judged by the warden.
 
 1. `ls -l <path>`
 2. The unit in `produced_by`: `systemctl status`, `journalctl -u`.
@@ -248,7 +254,7 @@ Backups: [[Well Backups|Well-Backups]].
 
 ### ready
 
-`match` is a program's directory. Missing: the program runs and says it cannot do its work, or says nothing. With `depends_on` it waits while that unit is not started; a unit that failed was started, and the row is missing. Will be judged by a rule on the readiness gauge (`job`, `service`) and by the warden (`url`).
+`match` is a program's directory. Missing: the program runs and says it cannot do its work, or says nothing. With `depends_on` it waits while that unit is not started; a unit that failed was started, and the row is missing. Judged by `ServiceNotReady` on the readiness gauge of `job` and `service`: every sample in the window is 0 (`not-ready`), or the target is up and no gauge came (`no-gauge`: "reports no readiness"). A target that is down is `ExpectedScrapeDown`'s. Until a program runs an image with the gauge its row says `rule_held`. The warden will ask `url`.
 
 The gauge is `unheaded_service_ready{service}`, with `unheaded_service_ready_checked_timestamp_seconds{service}` beside it: what the program's own `GET /ready` answers, asked in process every `READY_CHECK_INTERVAL` (15s), on the scrape that already exists. 1 is a 200; 0 is any other answer, none within `READY_CHECK_TIMEOUT` (5s), or a panic. No series means nothing is known, and that is a finding too: the program has no `/ready`, runs a build from before the gauge, has answered nothing yet, or its check has stopped. Every service behind the shared middleware has it with no code of its own ([[Developer Guide|Developer-Guide]], "Every service"). Six programs are outside the middleware and start the check themselves:
 
@@ -291,9 +297,9 @@ Cleanly inactive is `ActiveState=inactive` with `Result=success` (`NotStarted`).
 
 ### log-source
 
-`match: "*"`, written in the registry, stands for all sources of a host together: missing when no line of that host has arrived for `max_silence`, a day at most, by the wall clock. For the Pi-hole and west that is 30 minutes. Will be judged by a rule on `sum(increase(unheaded_log_lines_total{host="<host>"}[<max_silence>]))` that is 0 or not there at all.
+`match: "*"`, written in the registry, stands for all sources of a host together: missing when no line of that host has arrived for `max_silence`, a day at most, by the wall clock. For the Pi-hole and west that is 30 minutes. Judged by `ExpectedLogSourceSilent` on `sum(increase(unheaded_log_lines_total{host="<host>"}[<max_silence>]))` that is 0 or not there at all, quiet for `defaults.boot_grace` after the monitoring stack starts.
 
-Every other one is a row of `config/logging/sources.yaml`; its signal is `<host>/log-source/<name>`. A `shipped` one is missing when no line has arrived for its own `max_silence`, counted in the hours its host was up (`clock: host-up`; several windows are shorter than the longest quiet by the wall clock, because west was off), or when none ever did. One whose kind has no counter and no gauge (`file`, today) cannot be `shipped`: nothing would judge it. `gap` and `blocked:` rows are known not to arrive: they need `since:`, the day that was first known, are counted, and are named once older than `gap_max_age`. Excluded rows are not expected. A device is named by the last part of its address, under `lan`. Will be judged by a rule, and for the relay's sources by the warden.
+Every other one is a row of `config/logging/sources.yaml`; its signal is `<host>/log-source/<name>`. A `shipped` one is missing when no line has arrived for its own `max_silence`, counted in the hours its host was up (`clock: host-up`; several windows are shorter than the longest quiet by the wall clock, because west was off), or when none ever did. One whose kind has no counter and no gauge (`file`, today) cannot be `shipped`: nothing would judge it. `gap` and `blocked:` rows are known not to arrive: they need `since:`, the day that was first known, are counted, and are named once older than `gap_max_age`. Excluded rows are not expected. A device is named by the last part of its address, under `lan`. Judged by `ExpectedLogSourceSilent` as far as a rule can know ([What a rule can say of hours up](#what-a-rule-can-say-of-hours-up)): a journal unit or a container by Vector's count of its lines, where a new series counts as a line; a relay source by the relay's last-seen gauge. Never seen at all inside the hard end is `finding: absent`. While the host's whole log is silent, only the host's own row speaks. The relay's sources will be judged by the warden too.
 
 1. On the host: `journalctl -u <match> -n 5`. Lines there and none in the store: shipping is broken.
 2. A relay source: `curl -s 127.0.0.1:9599/metrics | grep last_seen`.
@@ -301,7 +307,7 @@ Every other one is a row of `config/logging/sources.yaml`; its signal is `<host>
 
 ### volume
 
-`match` is a counter or gauge whose size matters. Missing: it is still there and has fallen below a tenth of its usual size for that hour. DNS volume is one total: no figure per client. Will be judged by a rule.
+`match` is a counter or gauge whose size matters. Missing: it is still there and has fallen below a tenth of its usual size for that hour. DNS volume is one total: no figure per client. Judged by `ExpectedVolumeDrop`: the rise of a counter over `max_silence` (a gauge: its value) is under `below` times the median of the same hour on each day of `over`, with `min_days` of them and a median of `min_volume` at least. A window that began before the series was there is not judged (an hour that began with a boot is short, not low), and a drop that lasts becomes the usual. Gone for `max_silence` is `finding: absent`.
 
 1. Draw it over 8 days in Grafana.
 2. What feeds it: `produced_by`, and the sources before that.
@@ -309,7 +315,7 @@ Every other one is a row of `config/logging/sources.yaml`; its signal is `<host>
 
 ### job
 
-`match` is a job of a scheduler inside a program. Missing: its last success is older than twice its period, or it never had one, while the scheduler itself still ticks. Will be judged by a rule in the module's own rules directory. `configs/zhen-schedules.yaml` holds no job today.
+`match` is a job of a scheduler inside a program. Missing: its last success is older than twice its period, or it never had one, while the scheduler itself still ticks. Judged by `ExpectedJobLate` on `series` with the label `schedule`, in the module's own rules directory for a module's row. `configs/zhen-schedules.yaml` holds no job today.
 
 `match: "*"` stands for every job the running scheduler has, those added at run time among them. The host's warden reads `url`: a job whose `refused` series is 1 is missing at once, and so is one whose `series` is older than `max_silence`, twice the longest period in use. No job at all is no finding.
 
@@ -319,7 +325,7 @@ Every other one is a row of `config/logging/sources.yaml`; its signal is `<host>
 
 ### workflow
 
-`match` is a file in `.github/workflows` with a schedule. Missing: no run has finished for twice its period. Counted, not named, until CI is fixed (ADR-147 decision 4). Will be judged by a rule on `unheaded_ci_run_finished_timestamp_seconds{workflow="<match>"}`: when that file's newest scheduled run finished, failed or not, as `unheaded-ci-status.timer` last read it from GitHub. A workflow with no finished scheduled run among the last 100 has no series.
+`match` is a file in `.github/workflows` with a schedule. Missing: no run has finished for twice its period. Counted, not named, until CI is fixed (ADR-147 decision 4). Judged by `ExpectedRunMissing` on `unheaded_ci_run_finished_timestamp_seconds{workflow="<match>"}`: when that file's newest scheduled run finished, failed or not, as `unheaded-ci-status.timer` last read it from GitHub. A workflow with no finished scheduled run among the last 100 has no series. The five rows say `rule_held` until that series is on west.
 
 1. The repository's Actions page: GitHub switches off a schedule after 60 days without a commit.
 2. The last run's log.
@@ -340,6 +346,63 @@ Every other one is a row of `config/logging/sources.yaml`; its signal is `<host>
 1. `curl -s 127.0.0.1:19130/ready` and `docker logs --tail 50 unheaded-alert-mailer`
 2. The mailer's outcomes: `unheaded_alert_mailer_messages_total`.
 3. The relay's own answer, in the log line of the last try.
+
+## The rules
+
+`go run ./cmd/warden rules` writes, from the registry: `monitoring/prometheus/rules/expectations.yml`, a module's rows into `modules/<name>/prometheus/rules/expectations.yml` (loaded only while its switch is on), and beside each its promtool test, `tests/expectations_test.yml`. Then `python3 scripts/gen-prom-keep-list.py`, so that Prometheus keeps what the new rules read. None of these files is edited by hand. `--check` exits 1 on a stale file and names the row; `go test ./cmd/warden` runs it. `--exprs` prints `signal<TAB>expression` for a reading of what would fire today.
+
+| Alert | Speaks for | `finding` |
+|---|---|---|
+| `ExpectedScrapeDown` | a [scrape](#scrape) row | `down`, `absent` |
+| `ExpectedSeriesAbsent`, `ExpectedSeriesStale`, `ExpectedSeriesOver` | a [series](#series) row by its form; `Stale` also a [file](#file) that is a textfile | `absent`; `stale`, `absent`; `over` |
+| `ServiceNotReady` | a [ready](#ready) row with `job` and `service` | `not-ready`, `no-gauge` |
+| `ExpectedLogSourceSilent` | a [log-source](#log-source) row | `silent`, `absent` |
+| `ExpectedVolumeDrop` | a [volume](#volume) row | `drop`, `absent` |
+| `ExpectedJobLate` | a named [job](#job) row | `late`, `absent` |
+| `ExpectedRunMissing` | a [workflow](#workflow) row | `late`, `absent` |
+| `ExpectationMissing` | a row the host's warden finds missing, where the warden is `live` | `missing` |
+| `ExpectationsNotEvaluated` | a `live` warden itself | `fewer`, `absent` |
+
+Every alert carries `signal`, `kind`, `host` and `finding` from the registry, `urgency: none` (raised by `promote:` in the alert policy after a soak, never here), a summary that ends in the row's `absence`, and the row's `runbook` as `runbook_url`. What holds for all of them:
+
+- **No data is never quiet.** Each rule that reads a series has a twin that fires when the series is not there. The exception is `over`: a counter that has never counted has no series.
+- **A long window stands in the expression, never in `for:`.** Prometheus forgets a pending alert when it is down for over an hour, and west is off on many nights. `for:` is two evaluations; only an `over` row holds for its `max_silence` there, and one over an hour is refused.
+- **No rule fires on a normal boot.** A rule by the wall clock is quiet until the monitoring stack has run for a grace: the producer's `cadence` for a time of last success (a poller that runs every four hours has four, and needs them when it reaches its feed only through a host that has just started), `defaults.boot_grace` at least; the row's own window for a scrape or a readiness gauge, so that "no scrape answered for 5m" is said of a stack that has run for five. The grace stands in the expression and counts from the start of the Prometheus that evaluates the rule (`process_start_time_seconds` of `--stack-job`), not from the kernel's boot: west's stack is started by hand, often hours later. On a host that is seldom up for as long as a producer's period such a row is seldom judged by its rule; that is the price, and its timer's or file's row with `clock: host-up` is what the warden judges. With no start time to read, nothing is held back.
+- **A rule on too much of a counter sees its first count.** `increase(x[w])` in a row's `over` is read as the last value of the window less the last value of the window before it. `increase()` itself needs two samples: a counter that a program makes at its first event (the mailer's, Vector's) is born at 1 and is no rise to it. Where there is no window before, the whole value is the rise; where the counter began again and stands lower, its whole value is, never a negative one. Two limits: a program that alone starts again inside the window and counts back up to where it stood hides that many events; and a counter Prometheus first sees with a history it never had (a series new to the keep list) reads as a rise for one window. An `increase()` with an offset, an `@` or a subquery is refused.
+- **A window Prometheus does not keep is refused** (`--retention`, `WARDEN_RULES_RETENTION`, default 30d, the stack's own setting).
+- **A series nobody makes is refused**: one named in no program, script, unit or config file of the tree and not in `config/monitoring/external-series.txt` (other projects' programs, names a script builds from parts). A row whose series is still to come says `rule_held`.
+
+| Option | Default | |
+|---|---|---|
+| `--retention`, `WARDEN_RULES_RETENTION` | 30d | how far back a rule may read |
+| `--node-job`, `WARDEN_RULES_NODE_JOB` | `node_exporter` | the scrape job whose `node_boot_time_seconds` says when a host was up; the host's `scrape` row of that job gives the instance |
+| `--stack-job`, `WARDEN_RULES_STACK_JOB` | `prometheus` | the scrape job of the Prometheus that evaluates the rules: a grace counts from its `process_start_time_seconds` |
+| `--log-job`, `WARDEN_RULES_LOG_JOB` | `vector` | the scrape job of the program that counts log lines |
+
+`monitoring/prometheus/keep-extra.txt` holds what the keep list cannot find by itself: `up`, which for a job that only VictoriaMetrics scrapes is a scraped series of the federation job. A module's series that a platform's job carries (huginn's textfiles) is kept by the script: only a series that the module's rules pin to the module's own scrape job stays off the list.
+
+### What a rule can say of hours up
+
+A row with `clock: host-up` counts only its host's hours up since the last time, and PromQL cannot add those up. For a timer or a file the warden keeps the hours, and such a row has no rule that reads a time by the wall clock: it would fire at every boot after a night off. Where the host's warden is `live` its rule is the warden's verdict (`ExpectationMissing`); where it is not, nothing judges the row and it counts as unwatched. A log source has no warden for its journal, so its rule says what it can know, and both statements are true whenever they fire:
+
+- nothing came while the host was up for the row's whole window inside the last one, two or four windows by the wall clock (its `node_boot_time_seconds` was there in that many steps of ten minutes);
+- nothing came for `host_up_limit` (or twice the window) by the wall clock: the hard end.
+
+Between the two a rule is late by up to twice the true time. The warden keeps the hours exactly for what it reads (timers, files, the relay's sources); a journal unit or a container has the rule alone.
+
+A line has come when a source's count moved, or when one of its series is new: Vector makes a series at a unit's first line after each start, and `increase()` does not see that one. A series is new only where Vector (`--log-job`) was scraped without it ten minutes before, or where Vector itself has run for under twenty minutes. That matters after a gap of Prometheus alone: every counter is there again when it comes back, and none of them is a line. Without that test such a gap would start every source's silence anew. What is left: if Vector also starts again inside a gap of Prometheus that lasts over twenty minutes, a unit's first line after it is not counted until its second. The log sources' rules read up to four weeks of samples and are evaluated every five minutes: `prometheus_rule_group_last_duration_seconds{rule_group=~".*expectations-log-source"}` says what that costs.
+
+### The tests
+
+`scripts/check-prometheus-rules.sh` runs them. What each kind of rule does is tested by hand on fixtures: `cmd/warden/testdata/rules` holds one small registry a kind, the rule file `warden rules` makes from it, and `tests/`. The test beside the tree's own rule file is generated: every row there and nothing fires; no row's series there and every twin fires, with every `over` row quiet. An `over` row carries an expression a person wrote, so each has a firing case of its own in `monitoring/prometheus/rules/tests/expectations-over_test.yml`. `scripts/check-monitors-can-fail.sh` fails an alert that no test fires, an `over` row without its case, and an evaluator of `pkg/expectations/evaluators.go` that nothing provokes and that is not in `docs/policy/monitors-unprovoked.txt`. It reads rule and test files as YAML: only a case whose `exp_alerts` holds something counts as firing. The list only shrinks: the gate holds it to the names in its own source, so a new line fails, and the phase that builds an evaluator takes its name out of both. `scripts/test-check-monitors-can-fail.sh` holds the gate to all of that on a copy of the files it reads.
+
+### ExpectationsNotEvaluated
+
+A live warden looks at fewer signals than the registry holds for its host, or reports nothing: what is missing there goes unsaid.
+
+1. `systemctl status unheaded-warden` and `journalctl -u unheaded-warden -n 50` on the host.
+2. Its textfile: `ls -l /var/lib/unheaded/textfile/warden.prom`; huginn drops a file it cannot parse.
+3. Fewer signals: the host's installed copy of the registry is older than the repository's.
 
 ## The beat
 
