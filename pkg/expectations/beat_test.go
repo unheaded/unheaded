@@ -60,6 +60,8 @@ func TestBeatRefused(t *testing.T) {
 		"path state":               func(b *Beat) { b.Path.State = "fine, thanks" },
 		"path ok with no receipt":  func(b *Beat) { b.Path.LastReceipt = 0 },
 		"digest day":               func(b *Beat) { b.DigestDay = "yesterday" },
+		"a role nobody has":        func(b *Beat) { b.Path.Role = "chief" },
+		"a role with a line in it": func(b *Beat) { b.Path.Role = "primary\nSubject: x" },
 		"more manual than allowed": func(b *Beat) { b.Manual = make([]string, MaxBeatFindings+1) },
 	} {
 		b := goodBeat()
@@ -112,11 +114,62 @@ func TestLargestBeatFits(t *testing.T) {
 		b.Findings = append(b.Findings, BeatFinding{fmt.Sprintf("%s/%s/%s%02d", host, KindLogSource, strings.Repeat("f", 62), i), maxUnix})
 		b.Manual = append(b.Manual, fmt.Sprintf("%s/%s/%s%02d", host, KindLogSource, strings.Repeat("m", 62), i))
 	}
-	b.Path.LastReceipt = maxUnix
+	b.Path.LastReceipt, b.Path.Role = maxUnix, RolePrimary
 	if _, err := b.Encode(); err != nil {
 		t.Fatal(err)
 	}
 	if ValidSignal(host + "h/unit/a") {
 		t.Error("the test's id is not the longest one")
+	}
+}
+
+// A mailer's answer to its own warden: its role, its road to a mail, the last
+// day whose digest it dealt with. Read as strictly as a beat.
+func TestBeatAnswer(t *testing.T) {
+	good := BeatAnswer{Path: AlertPath{State: PathOK, LastReceipt: 1798160001, Role: RolePrimary}, DigestDay: "2026-12-25"}
+	raw, err := good.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := DecodeBeatAnswer(bytes.NewReader(raw))
+	if err != nil || got != good {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	if _, err := (BeatAnswer{Path: AlertPath{State: PathUnknown, Role: RoleStandby}}).Encode(); err != nil {
+		t.Errorf("a standby that has sent no digest yet: %v", err)
+	}
+	for name, change := range map[string]func(*BeatAnswer){
+		"no role":            func(a *BeatAnswer) { a.Path.Role = "" },
+		"a role nobody has":  func(a *BeatAnswer) { a.Path.Role = "chief" },
+		"no answer":          func(a *BeatAnswer) { a.Path.State = PathNoAnswer },
+		"a state of its own": func(a *BeatAnswer) { a.Path.State = "fine" },
+		"ok with no receipt": func(a *BeatAnswer) { a.Path.LastReceipt = 0 },
+		"a day in words":     func(a *BeatAnswer) { a.DigestDay = "today" },
+		"a day and a time":   func(a *BeatAnswer) { a.DigestDay = "2026-12-25T09:00:00Z" },
+	} {
+		a := good
+		change(&a)
+		if _, err := a.Encode(); err == nil {
+			t.Errorf("%s: encoded", name)
+		}
+		raw, _ := json.Marshal(a)
+		if _, err := DecodeBeatAnswer(bytes.NewReader(raw)); err == nil {
+			t.Errorf("%s: decoded", name)
+		}
+	}
+	text := string(raw)
+	for name, c := range map[string]struct{ text, want string }{
+		"unknown field": {strings.Replace(text, `{"alert_path"`, `{"note":"x","alert_path"`, 1), "not an answer in JSON"},
+		"trailing":      {text + "{}", "follows the object"},
+		"over the cap":  {text + strings.Repeat(" ", MaxBeatAnswerBytes), "larger than"},
+		"a field twice": {strings.Replace(text, `"digest_day"`, `"digest_day":"2026-12-24","digest_day"`, 1), "form Encode writes"},
+	} {
+		if _, err := DecodeBeatAnswer(strings.NewReader(c.text)); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: err = %v, want one saying %q", name, err, c.want)
+		}
+	}
+	_, err = DecodeBeatAnswer(strings.NewReader(strings.Replace(text, `"primary"`, `"SECRETWORD"`, 1)))
+	if err == nil || strings.Contains(err.Error(), "SECRETWORD") {
+		t.Errorf("err = %v: the sender's text must not reach the log", err)
 	}
 }

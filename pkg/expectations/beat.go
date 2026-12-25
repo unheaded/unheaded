@@ -31,6 +31,16 @@ const (
 	PathUnknown   = "unknown"    // not asked yet
 )
 
+// What a mailer is to the day's digest. Two mailers must not both be the
+// primary: each learns the other's word from the other host's beat.
+const (
+	RolePrimary = "primary" // takes the alerts and sends the day's digest
+	RoleStandby = "standby" // sends the day's digest only when the primary's host says the primary did not
+)
+
+// MaxBeatAnswerBytes bounds a mailer's answer to a beat.
+const MaxBeatAnswerBytes = 512
+
 // Beat is what a host's warden tells both mailers every beat interval. It
 // carries counts, signal ids and times: no log text, no address, no reason in
 // free words. The receiver judges silence by its own clock; the times in here
@@ -62,8 +72,12 @@ type Beat struct {
 	// boot.
 	Manual []string  `json:"manual,omitempty"`
 	Path   AlertPath `json:"alert_path"`
-	// DigestDay is the UTC day of the last digest the relay accepted from the
-	// sender's mailer, YYYY-MM-DD, or empty.
+	// DigestDay is the last day whose digest the sender's mailer has dealt
+	// with, YYYY-MM-DD as that mailer counts days (mailer.timezone of its
+	// policy), or empty: the mailer's own word (BeatAnswer), carried on. Dealt
+	// with is sent, or nothing to send, or held back by its cap; a day the
+	// mailer gave up to the standby is not. Both mailers of a deployment read
+	// one policy, so both count the same days.
 	DigestDay string `json:"digest_day,omitempty"`
 }
 
@@ -77,6 +91,109 @@ type BeatFinding struct {
 type AlertPath struct {
 	State       string `json:"state"`
 	LastReceipt int64  `json:"last_receipt,omitempty"` // Unix seconds; 0 is never
+	// Role is what the sender's mailer last said it is, RolePrimary or
+	// RoleStandby; empty while it has never answered.
+	Role string `json:"role,omitempty"`
+}
+
+// BeatAnswer is what a mailer answers its own host's warden for a beat it
+// took: the road to a mail as the mailer itself knows it. The warden carries
+// it in its next beat (Beat.Path, Beat.DigestDay), which is how the other
+// host's mailer learns what this one did. The state is never PathNoAnswer:
+// that is the warden's word for a mailer that gave no answer at all. A mailer
+// answers the other host's warden with no body.
+type BeatAnswer struct {
+	Path      AlertPath `json:"alert_path"`
+	DigestDay string    `json:"digest_day,omitempty"`
+}
+
+// Validate checks an answer as a beat's own fields are checked.
+func (a BeatAnswer) Validate() error {
+	var errs []error
+	if err := a.Path.validate(); err != nil {
+		errs = append(errs, err)
+	}
+	if a.Path.State == PathNoAnswer {
+		errs = append(errs, errors.New("an answer cannot say that there was no answer"))
+	}
+	if a.Path.Role == "" {
+		errs = append(errs, errors.New("an answer names the mailer's role"))
+	}
+	if err := validDigestDay(a.DigestDay); err != nil {
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+// Encode validates and marshals an answer.
+func (a BeatAnswer) Encode() ([]byte, error) {
+	if err := a.Validate(); err != nil {
+		return nil, fmt.Errorf("beat answer: %w", err)
+	}
+	return json.Marshal(a)
+}
+
+// DecodeBeatAnswer reads one answer from r under DecodeBeat's rules: never
+// more than the bound, no unknown field, nothing after the object, the form
+// Encode writes. Its errors carry no text of the sender's.
+func DecodeBeatAnswer(r io.Reader) (BeatAnswer, error) {
+	raw, err := io.ReadAll(io.LimitReader(r, MaxBeatAnswerBytes+1))
+	if err != nil {
+		return BeatAnswer{}, fmt.Errorf("beat answer: %w", err)
+	}
+	if len(raw) > MaxBeatAnswerBytes {
+		return BeatAnswer{}, fmt.Errorf("beat answer: larger than %d bytes", MaxBeatAnswerBytes)
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var a BeatAnswer
+	if err := dec.Decode(&a); err != nil {
+		return BeatAnswer{}, errors.New("beat answer: not an answer in JSON")
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return BeatAnswer{}, errors.New("beat answer: something follows the object")
+	}
+	if err := a.Validate(); err != nil {
+		return BeatAnswer{}, fmt.Errorf("beat answer: %w", err)
+	}
+	if want, err := json.Marshal(a); err != nil || !bytes.Equal(bytes.TrimSpace(raw), want) {
+		return BeatAnswer{}, errors.New("beat answer: not in the form Encode writes")
+	}
+	return a, nil
+}
+
+// validate checks the state, the receipt time and the role.
+func (p AlertPath) validate() error {
+	var errs []error
+	switch p.State {
+	case PathOK:
+		if p.LastReceipt == 0 {
+			errs = append(errs, errors.New("alert_path ok without a receipt"))
+		}
+	case PathNoReceipt, PathNoAnswer, PathUnknown:
+	default:
+		errs = append(errs, errors.New("alert_path state is not known"))
+	}
+	if p.LastReceipt < 0 || p.LastReceipt > maxUnix {
+		errs = append(errs, errors.New("last_receipt is not a time"))
+	}
+	switch p.Role {
+	case "", RolePrimary, RoleStandby:
+	default:
+		errs = append(errs, errors.New("alert_path role is not known"))
+	}
+	return errors.Join(errs...)
+}
+
+// validDigestDay takes the empty string or a day as time.DateOnly writes it.
+func validDigestDay(d string) error {
+	if d == "" {
+		return nil
+	}
+	if t, err := time.Parse(time.DateOnly, d); err != nil || t.Format(time.DateOnly) != d {
+		return errors.New("digest_day is not a day")
+	}
+	return nil
 }
 
 var bootIDRe = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
@@ -132,22 +249,11 @@ func (b Beat) Validate() error {
 	for _, s := range b.Manual {
 		id(s)
 	}
-	switch b.Path.State {
-	case PathOK:
-		if b.Path.LastReceipt == 0 {
-			bad("alert_path ok without a receipt")
-		}
-	case PathNoReceipt, PathNoAnswer, PathUnknown:
-	default:
-		bad("alert_path state is not known")
+	if err := b.Path.validate(); err != nil {
+		errs = append(errs, err)
 	}
-	if b.Path.LastReceipt < 0 || b.Path.LastReceipt > maxUnix {
-		bad("last_receipt is not a time")
-	}
-	if b.DigestDay != "" {
-		if _, err := time.Parse(time.DateOnly, b.DigestDay); err != nil {
-			bad("digest_day is not a day")
-		}
+	if err := validDigestDay(b.DigestDay); err != nil {
+		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }
