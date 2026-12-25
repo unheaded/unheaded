@@ -471,3 +471,14 @@ func TestDayToCome(t *testing.T) {
 		}
 	}
 }
+
+// Python leaves the compiled form of a script it imported beside it
+// (scripts/test-prom-keep-list.sh imports gen-prom-keep-list.py): that file
+// writes nothing and is no generator, or the gate fails after another gate ran.
+func TestInterpreterCacheIsNoGenerator(t *testing.T) {
+	if err := coverageOf(t, smallRepo(t, func(f map[string]string) {
+		f["scripts/__pycache__/gen-list.cpython-314.pyc"] = "\x00"
+	})); err != nil {
+		t.Error(err)
+	}
+}
