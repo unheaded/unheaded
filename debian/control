@@ -180,3 +180,9 @@ Architecture: amd64
 Depends: libc6
 Description: Live TLS links against the crypto inventory, once a day (ADR-160)
  Binary crypto-inventory, unit unheaded-crypto-reconcile.service.
+
+Package: unheaded-warden
+Architecture: amd64
+Depends: libc6, unheaded-keygen (= ${binary:Version})
+Description: Unheaded warden (says which expected signals are missing on this host)
+ Binary warden, unit unheaded-warden.service.

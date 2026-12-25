@@ -38,12 +38,15 @@ Documentation=https://github.com/unheaded/unheaded/blob/develop/wiki/Service-War
 # The state file is refused when it is from a time to come: wait for the
 # clock where the host waits for it at all.
 After=time-sync.target
-ConditionPathExists=/etc/unheaded/expectations.yaml
+# No ConditionPathExists= on the registry: a condition that fails leaves a unit
+# quietly inactive. Without its registry the warden exits 1, restarts, and
+# trips the limit below: failed, which is seen.
 # A warden that cannot start is said by its own absence (the mailer and the
 # other host see no beat, the rule sees an old last-cycle time): it must not
-# spin. Twenty starts in half an hour, then systemd holds it as failed.
+# spin. It may fail for the 15 minutes a boot can take (30 starts, 30 s
+# apart: ADR-147 SS3), then systemd holds it as failed.
 StartLimitIntervalSec=30min
-StartLimitBurst=20
+StartLimitBurst=30
 
 [Service]
 Type=simple

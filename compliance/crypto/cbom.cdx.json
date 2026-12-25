@@ -1207,6 +1207,52 @@
     },
     {
       "type": "cryptographic-asset",
+      "bom-ref": "cmd/warden/eval_http.go:112:tls-config",
+      "name": "TLS client config",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls",
+          "version": "1.3"
+        }
+      },
+      "properties": [
+        {
+          "name": "unheaded:cnsa2",
+          "value": "yes"
+        },
+        {
+          "name": "unheaded:detail",
+          "value": "pkg/tls ApplyStrict (ADR-159)"
+        },
+        {
+          "name": "unheaded:kex-groups",
+          "value": "SecP384r1MLKEM1024,MLKEM1024"
+        },
+        {
+          "name": "unheaded:link-state",
+          "value": "enabled"
+        },
+        {
+          "name": "unheaded:owner",
+          "value": "first-party"
+        },
+        {
+          "name": "unheaded:pq-status",
+          "value": "hybrid-strict"
+        },
+        {
+          "name": "unheaded:scanner",
+          "value": "go"
+        },
+        {
+          "name": "unheaded:source",
+          "value": "cmd/warden/eval_http.go:112"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
       "bom-ref": "cmd/yggdrasil-evidence/cask.go:17:sig-import",
       "name": "ML-DSA (pkg/crypto/mlsig) (unheaded/pkg/crypto/mlsig)",
       "cryptoProperties": {
