@@ -101,6 +101,9 @@ ProtectHostname=yes
 # invisible, and not ProcSubset=pid: it reads /proc/stat (the boot time) and
 # /proc/sys/kernel/random/boot_id, and no other process's files.
 ProtectProc=invisible
+# No PrivateUsers=: in a user namespace of its own, root's files belong to
+# nobody, and the warden believes host_state.prom only as root's
+# (--host-state-uid).
 RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
