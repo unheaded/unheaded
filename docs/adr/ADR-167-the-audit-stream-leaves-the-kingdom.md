@@ -93,3 +93,13 @@ Nothing in the Kingdom, and no agent, ever holds a credential that can do more a
 | Q2 | Retention | the box: until its disk is 80 % full, then the oldest month, by its own rule. Orion: 455 days, as the audit class here |
 | Q3 | East's events | through the same exporter to the same two places, once east has its uplink; until then through west, and said so |
 | Q4 | Orion's reverse tunnel | limit its login to the one forwarding before the subset stream starts |
+
+## To talk about before this is final
+
+**A public record on a protected branch.** Stevie, 2026-12-25, of S-MONITOR-MONITORS Phase 8's signed daily report in a public GitHub repository: "I like that last bit - transparency to a public GitHub repo on a protected branch. Don't need that now but want to discuss later before finalizing adr".
+
+Not decided, and nothing is set up. What there is to weigh:
+
+1. **What is public.** A day and a signature say that the house is alive and nothing else. A fingerprint of the audit chain beside them (the newest number and hash, no content) would let anyone see later that the history was not rewritten: a third witness beside the box and orion, and the only one that needs no trust in Stevie. Counts say on which days something was broken.
+2. **What protection means there.** The key that pushes must be able to add and never to rewrite: a branch that refuses force pushes and deletion keeps every day's line; Phase 8 as planned replaces its one commit and keeps none. The two want different branches.
+3. **What it gives away over a year:** the days and hours the lab is dark.
