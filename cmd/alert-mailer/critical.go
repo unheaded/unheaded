@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -81,7 +82,8 @@ type critPublisher struct {
 	refused       *metrics.Counter
 	errors        *metrics.Counter
 	rebuildErrors *metrics.Counter
-	firstOK       sync.Once // the first accepted publish is logged
+	firstOK       sync.Once    // the first accepted publish is logged
+	waiting       atomic.Int32 // webhooks whose publishes are in flight (critObserveMax)
 
 	mu      sync.Mutex
 	active  map[string]critMsg // firing, by fingerprint
@@ -113,12 +115,49 @@ func trim(s string) string {
 	return s
 }
 
+// critObserveMax bounds the notifications that wait on the bus at once. A
+// bus that hangs holds each one for critPublishTimeout an alert; without a
+// bound every webhook Alertmanager sends meanwhile adds a goroutine. Past it a
+// notification is counted as a failed publish and not sent: the firing set
+// still holds its alerts, and the next snapshot carries them.
+const critObserveMax = 16
+
 // Observe publishes each critical alert of w, after the mail decision; a
 // failure is counted and never fails the webhook. A nil p does nothing.
 func (p *critPublisher) Observe(w Webhook) {
-	if p == nil {
+	for _, payload := range p.note(w) {
+		p.send(payload)
+	}
+}
+
+// ObserveAsync is Observe for a webhook handler: the firing set is brought up
+// to date before it returns, the publishes go on without it, and it never
+// waits for the bus.
+func (p *critPublisher) ObserveAsync(w Webhook) {
+	payloads := p.note(w)
+	if len(payloads) == 0 {
 		return
 	}
+	if p.waiting.Add(1) > critObserveMax {
+		p.waiting.Add(-1)
+		p.errors.Add(float64(len(payloads)))
+		return
+	}
+	go func() {
+		defer p.waiting.Add(-1)
+		for _, payload := range payloads {
+			p.send(payload)
+		}
+	}()
+}
+
+// note brings the firing set up to date with w and returns what is owed to
+// the bus, one message a critical alert.
+func (p *critPublisher) note(w Webhook) [][]byte {
+	if p == nil {
+		return nil
+	}
+	var out [][]byte
 	for _, a := range w.Alerts {
 		if a.Labels["severity"] != "critical" || a.Fingerprint == "" {
 			continue
@@ -150,8 +189,9 @@ func (p *critPublisher) Observe(w Webhook) {
 			p.errors.Inc()
 			continue
 		}
-		p.send(payload)
+		out = append(out, payload)
 	}
+	return out
 }
 
 // rebuild reads the firing set from Alertmanager and replaces the memory
@@ -255,6 +295,39 @@ func (p *critPublisher) run(ctx context.Context, tick <-chan time.Time) {
 			p.Snapshot()
 		}
 	}
+}
+
+// critObserver is what a webhook hands each notification to.
+type critObserver interface{ ObserveAsync(Webhook) }
+
+// critSlot holds the publisher from the moment it exists. main builds it
+// beside the listeners and never before them: the Wotan client probes the bus
+// when it is made, and a bus that accepts and does not answer holds that up
+// (case (d) of S-MONITOR-MONITORS, 2026-12-23). A notification that comes
+// before the publisher exists is not passed on; its first snapshot reads the
+// firing set back from Alertmanager.
+type critSlot struct{ p atomic.Pointer[critPublisher] }
+
+func (s *critSlot) ObserveAsync(w Webhook) { s.p.Load().ObserveAsync(w) }
+
+// startCrit builds the publisher from the environment and runs its snapshots
+// every interval until ctx ends, on a goroutine of its own.
+func startCrit(ctx context.Context, getenv func(string) string, reg *metrics.Registry, every time.Duration) *critSlot {
+	s := &critSlot{}
+	go func() {
+		p, err := critFromEnv(getenv, reg)
+		if err != nil {
+			log.Error().Err(err).Msg("alerts.critical: not published; mail is unaffected")
+		}
+		if p == nil {
+			return
+		}
+		s.p.Store(p)
+		t := time.NewTicker(every)
+		defer t.Stop()
+		p.run(ctx, t.C)
+	}()
+	return s
 }
 
 // wotanCritSink publishes signed on the process's one Wotan client, as

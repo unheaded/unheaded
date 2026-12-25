@@ -270,12 +270,6 @@ func main() {
 		reg.MustRegister(hb.Gauge())
 	}
 
-	// alerts.critical on Wotan (ADR-147 Phase 8): off without WOTAN_ADDR.
-	crit, err := critFromEnv(os.Getenv, reg)
-	if err != nil {
-		log.Error().Err(err).Msg("alerts.critical: not published; mail is unaffected")
-	}
-
 	// Kingdom audit 2026-12-02 (KA-05): Alertmanager's token on every /v1/
 	// route; unset is open, as before, and said so.
 	webhookSum, err := webhookTokenFromEnv(os.Getenv)
@@ -291,6 +285,12 @@ func main() {
 	reg.MustRegister(metrics.NewFuncGauge("unheaded_alert_mailer_webhook_auth",
 		"1 when every /v1/ route needs Alertmanager's bearer token (WEBHOOK_TOKEN_FILE), 0 when they are open", nil,
 		func() float64 { return authOn }))
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	// alerts.critical on Wotan (ADR-147 Phase 8): off without WOTAN_ADDR. Built
+	// beside the listeners: nothing served here waits for the bus.
+	crit := startCrit(ctx, os.Getenv, reg, snapshotEvery)
 
 	srv := &http.Server{
 		Addr:              *addr,
@@ -327,13 +327,6 @@ func main() {
 	log.Info().Str("addr", *addr).Str("mode", cfg.Mode).Int("max_per_day", cfg.MaxPerDay).
 		Bool("relay_configured", sender != nil).Bool("boot_line", cfg.BootEventsFile != "").Msg("alert-mailer started")
 
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-	if crit != nil {
-		snap := time.NewTicker(snapshotEvery)
-		defer snap.Stop()
-		go crit.run(ctx, snap.C)
-	}
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
 	for {
@@ -409,7 +402,7 @@ func bearer(sum *[32]byte, next http.Handler) http.Handler {
 
 func bearerFunc(sum *[32]byte, f http.HandlerFunc) http.Handler { return bearer(sum, f) }
 
-func handler(m *Mailer, reg *metrics.Registry, crit *critPublisher, tokenSum *[32]byte) http.Handler {
+func handler(m *Mailer, reg *metrics.Registry, crit critObserver, tokenSum *[32]byte) http.Handler {
 	mux := http.NewServeMux()
 	ok := httputil.ProbeMethods(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -435,7 +428,9 @@ func handler(m *Mailer, reg *metrics.Registry, crit *critPublisher, tokenSum *[3
 			// After the mail decision, never before it and never blocking
 			// it: the bus gets the critical alerts (ADR-147 Phase 8), mailed
 			// or not.
-			go crit.Observe(wh)
+			if crit != nil {
+				crit.ObserveAsync(wh)
+			}
 			if err != nil {
 				// Not counted against the cap; Alertmanager retries.
 				log.Error().Err(err).Str("path", r.URL.Path).Msg("mail not sent")
