@@ -106,3 +106,54 @@ func TestFuncMetric_ConstLabels(t *testing.T) {
 		t.Errorf("const label missing:\n%s", buf.String())
 	}
 }
+
+// A gauge that does not know its value says nothing: a number in its place
+// would be read as the truth (ADR-116: no data is never fine, and never a
+// value either).
+func TestOptionalGauge_OmittedWhileUnknown(t *testing.T) {
+	var known atomic.Bool
+	reg := NewRegistry()
+	reg.MustRegister(NewOptionalGauge("svc_newest", "Newest", Labels{"service": "monad"}, func() (float64, bool) {
+		return 7, known.Load()
+	}))
+
+	var first bytes.Buffer
+	if err := reg.Gather(&first); err != nil {
+		t.Fatalf("gather: %v", err)
+	}
+	if strings.Contains(first.String(), "svc_newest") {
+		t.Errorf("an unknown value was published:\n%s", first.String())
+	}
+
+	known.Store(true)
+	var second bytes.Buffer
+	if err := reg.Gather(&second); err != nil {
+		t.Fatalf("gather: %v", err)
+	}
+	for _, want := range []string{"# TYPE svc_newest gauge", `svc_newest{service="monad"} 7`} {
+		if !strings.Contains(second.String(), want) {
+			t.Errorf("missing %q in:\n%s", want, second.String())
+		}
+	}
+
+	known.Store(false) // and it goes again: the last value is not kept
+	var third bytes.Buffer
+	if err := reg.Gather(&third); err != nil {
+		t.Fatalf("gather: %v", err)
+	}
+	if strings.Contains(third.String(), "svc_newest") {
+		t.Errorf("a value that is no longer known stayed:\n%s", third.String())
+	}
+}
+
+func TestOptionalGauge_NilReadIsSafe(t *testing.T) {
+	reg := NewRegistry()
+	reg.MustRegister(NewOptionalGauge("svc_optional_nil", "Nil read", nil, nil))
+	var buf bytes.Buffer
+	if err := reg.Gather(&buf); err != nil {
+		t.Fatalf("gather with a nil read func: %v", err)
+	}
+	if strings.Contains(buf.String(), "svc_optional_nil") {
+		t.Errorf("a nil read published a value:\n%s", buf.String())
+	}
+}
