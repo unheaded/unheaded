@@ -450,8 +450,8 @@ func (w *warden) read(ctx context.Context, now int64) *world {
 
 // fetchAll asks every address a row of this cycle needs, each once, a few at
 // a time, and keeps of each answer only the series a row reads. When the
-// cycle's time is spent before an address is asked, it is not asked, and its
-// rows say that: not known is not "no answer".
+// cycle's time is spent, get sends nothing more and says so (cut): its rows
+// were not asked, and not known is not "no answer".
 func (w *warden) fetchAll(ctx context.Context, wd *world) {
 	var todo []fetch
 	want := map[fetch]map[string]bool{}
@@ -475,12 +475,6 @@ func (w *warden) fetchAll(ctx context.Context, wd *world) {
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, w.cfg.probes)
 	for _, f := range todo {
-		if ctx.Err() != nil {
-			mu.Lock()
-			wd.answers[f] = httpAnswer{cut: true}
-			mu.Unlock()
-			continue
-		}
 		wg.Add(1)
 		slots <- struct{}{}
 		go func() {

@@ -170,6 +170,11 @@ func TestSystemctlSilentIsUnknownThenMissing(t *testing.T) {
 	h.cycle()
 	h.tick(time.Minute)
 	h.want(h.cycle(), "west/unit/app", statePresent)
+	// After it came back and stayed, the count is over: one silent look much
+	// later is not known, and not missing at once.
+	h.tick(time.Hour)
+	h.slow = true
+	h.want(h.cycle(), "west/unit/app", stateUnknown)
 }
 
 // An answer that is not what was asked for is not read around: no state is

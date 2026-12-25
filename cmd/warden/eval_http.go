@@ -128,9 +128,6 @@ func (f *fetcher) transport(tlsName string) *http.Transport {
 // get makes one request and never takes longer than the timeout, body
 // included. want names the series to keep of a /metrics.
 func (f *fetcher) get(parent context.Context, q fetch, want map[string]bool) httpAnswer {
-	if parent.Err() != nil {
-		return httpAnswer{cut: true}
-	}
 	ctx, cancel := context.WithTimeout(parent, f.cfg.httpTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, q.url, nil)
@@ -144,7 +141,9 @@ func (f *fetcher) get(parent context.Context, q fetch, want map[string]bool) htt
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		if parent.Err() != nil { // the cycle's time, not this request's
+		// The cycle's time, not this request's: with it spent nothing is sent
+		// at all, and a request it cuts short was not answered "no".
+		if parent.Err() != nil {
 			return httpAnswer{cut: true}
 		}
 		return httpAnswer{err: f.why(err)}

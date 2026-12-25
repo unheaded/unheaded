@@ -787,3 +787,39 @@ func TestReview_ChecksThatHadNoTestOfTheirOwn(t *testing.T) {
 		t.Errorf("systemctl was asked about a user's units: %q", h.calls)
 	}
 }
+
+// W11: a request that the end of the cycle cuts short was not answered "no":
+// before the headers or in the middle of the body, it is cut, and its row is
+// not known.
+func TestW11_ARequestTheCycleCutIsNotNoAnswer(t *testing.T) {
+	h := newHost(t)
+	release := make(chan struct{})
+	silent, half := newSite(t, nil), newSite(t, nil)
+	t.Cleanup(func() { close(release) })
+	silent.handler = func(http.ResponseWriter, *http.Request) { <-release }
+	half.handler = func(rw http.ResponseWriter, _ *http.Request) {
+		_, _ = rw.Write([]byte("up 1\n"))
+		rw.(http.Flusher).Flush()
+		<-release
+	}
+	f, err := newFetcher(h.config("--http-timeout", "20s"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, url := range map[string]string{"before the headers": silent.URL, "in the middle of the body": half.URL} {
+		cycle, end := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		a := f.get(cycle, fetch{url: url + "/metrics", read: readMetrics}, nil)
+		end()
+		if !a.cut || a.err != "" {
+			t.Errorf("%s: %+v, want it cut and no answer claimed", name, a)
+		}
+	}
+	// The request's own timeout is an answer: "none in time".
+	g, _ := newFetcher(h.config("--http-timeout", "300ms"))
+	if a := g.get(context.Background(), fetch{url: silent.URL + "/metrics", read: readMetrics}, nil); a.cut || !strings.Contains(a.err, "no answer within 300ms") {
+		t.Errorf("a request past its own timeout: %+v", a)
+	}
+	if a := g.get(context.Background(), fetch{url: half.URL + "/metrics", read: readMetrics}, nil); a.cut || !strings.Contains(a.err, "did not end within 300ms") {
+		t.Errorf("a body past the request's own timeout: %+v", a)
+	}
+}
