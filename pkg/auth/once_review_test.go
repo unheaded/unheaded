@@ -455,14 +455,84 @@ func TestJWKS_ManyVerifiersCannotMultiplyTheRefetches(t *testing.T) {
 	if got := fi.requests.Load() - before; got != 2*8 {
 		t.Fatalf("unknown kids down 40 verifiers made %d requests at the issuer in one interval, want 16 (8 refetches)", got)
 	}
-	// The window moves: 30 s on, eight more and no more.
+	// The window moves: 30 s on, eight more and no more. A verifier the
+	// bound refused did not spend its own budget on that: the last one, asked
+	// first now, refetches.
 	clock = clock.Add(jwksUnknownKidInterval)
 	before = fi.requests.Load()
+	last := len(verifiers) - 1
+	_, _ = verifiers[last].Authenticate(ctx, bearerReq(fi.token(t, ghost, fmt.Sprintf("road-%d", last))))
+	if got := fi.requests.Load() - before; got != 2 {
+		t.Fatalf("a verifier the bound had refused made %d requests once the bound allowed, want one refetch (2)", got)
+	}
 	for i, v := range verifiers {
 		_, _ = v.Authenticate(ctx, bearerReq(fi.token(t, ghost, fmt.Sprintf("road-%d", i))))
 	}
 	if got := fi.requests.Load() - before; got != 2*8 {
 		t.Fatalf("30 s on: %d requests, want 16", got)
+	}
+}
+
+// A verifier that the process's bound refuses keeps its own budget: when a
+// place in the bound comes free it refetches at once, and is not made to
+// wait out an interval it never used.
+func TestJWKS_TheBoundDoesNotSpendAVerifiersBudget(t *testing.T) {
+	isolateShared(t)
+	fi := newFakeIssuer(t)
+	k1 := fi.addKey(t, true)
+	ghost := fi.addKey(t, false)
+	ctx := context.Background()
+	clock := time.Now()
+	verifiers := make([]*JWKSVerifier, jwksForcedPerInterval+1)
+	for i := range verifiers {
+		v, err := NewJWKSVerifier(fi.srv.URL, fmt.Sprintf("road-%d", i), nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		verifiers[i] = v
+	}
+	verifiers[0].now = func() time.Time { return clock }
+	if _, err := verifiers[0].Authenticate(ctx, bearerReq(fi.token(t, k1, "road-0"))); err != nil {
+		t.Fatal(err)
+	}
+	unknown := func(i int) {
+		_, _ = verifiers[i].Authenticate(ctx, bearerReq(fi.token(t, ghost, fmt.Sprintf("road-%d", i))))
+	}
+	unknown(0) // the first place of the bound, at the start
+	clock = clock.Add(10 * time.Second)
+	for i := 1; i < jwksForcedPerInterval; i++ {
+		unknown(i) // the other seven, ten seconds in
+	}
+	before := fi.requests.Load()
+	unknown(jwksForcedPerInterval) // the ninth verifier: the bound refuses it
+	if got := fi.requests.Load() - before; got != 0 {
+		t.Fatalf("a ninth refetch in one interval made %d requests", got)
+	}
+	clock = clock.Add(20 * time.Second) // 30 s after the first: one place is free
+	unknown(jwksForcedPerInterval)
+	if got := fi.requests.Load() - before; got != 2 {
+		t.Fatalf("the verifier the bound refused 20 s ago made %d requests now that a place is free, want one refetch (2): its own budget was spent on the refusal", got)
+	}
+}
+
+// A process that forgets what it holds closes its audit trails: no file and
+// no directory of a test stays open behind it.
+func TestForgetShared_ClosesTheAuditTrails(t *testing.T) {
+	isolateShared(t)
+	dir := t.TempDir()
+	if _, err := NewServiceAudit(ServiceAuthConfig{AuditLog: filepath.Join(dir, "audit.log"), ServiceName: "svc"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := descriptorsUnder(t, dir); got != 2 {
+		t.Fatalf("%d descriptors in the log directory, want the root and the file", got)
+	}
+	files := auditFilesOpen.Value()
+	forgetShared()
+	if got := descriptorsUnder(t, dir); got != 0 {
+		t.Fatalf("%d descriptors left in the log directory by a process that forgot its trails", got)
+	}
+	if got := files - auditFilesOpen.Value(); got != 1 {
+		t.Fatalf("the gauge of open audit files fell by %v, want 1", got)
 	}
 }
 
