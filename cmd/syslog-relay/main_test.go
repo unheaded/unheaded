@@ -25,6 +25,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"unheaded/pkg/cmdline"
+	"unheaded/pkg/httputil"
 	"unheaded/pkg/logsources"
 	"unheaded/pkg/metrics/metricstest"
 	"unheaded/pkg/syslog"
@@ -1000,5 +1001,80 @@ func TestRunServesUntilCancelled(t *testing.T) {
 		}
 	case <-time.After(waitFor):
 		t.Fatal("run did not stop")
+	}
+}
+
+// The relay is outside the shared middleware (S-MONITOR-MONITORS preflight
+// H4): it starts its own readiness gauge, on its own registry. Ready is that
+// a line can still be written: /ready was a constant 200.
+func TestReadinessGauge(t *testing.T) {
+	t.Setenv(httputil.EnvReadyCheckInterval, "10ms")
+	h := start(t, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := h.r.watchReady(ctx); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(h.r.metricsHandler())
+	defer srv.Close()
+	h.eventually("ready 1", func() bool {
+		return strings.Contains(get(t, srv.URL+"/metrics", http.StatusOK), `unheaded_service_ready{service="syslog-relay"} 1`)
+	})
+	get(t, srv.URL+"/ready", http.StatusOK)
+
+	// The journal goes away. Nothing is known until a line is refused.
+	if err := h.journal.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(h.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	h.sendUDP(knownAddr, "<13>1 - - app - - - nowhere to go")
+	h.eventually("counted", func() bool { return h.dropped(dropJournal) == 1 })
+	if body := get(t, srv.URL+"/ready", http.StatusServiceUnavailable); !strings.Contains(body, "journal") {
+		t.Errorf("/ready does not say why: %s", body)
+	}
+	h.eventually("ready 0", func() bool {
+		return strings.Contains(get(t, srv.URL+"/metrics", http.StatusOK), `unheaded_service_ready{service="syslog-relay"} 0`)
+	})
+
+	// It comes back, and the next line that is taken says so.
+	j, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: h.path, Net: "unixgram"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer j.Close()
+	h.sendUDP(knownAddr, "<13>1 - - app - - - back")
+	h.eventually("ready 1 again", func() bool {
+		return strings.Contains(get(t, srv.URL+"/metrics", http.StatusOK), `unheaded_service_ready{service="syslog-relay"} 1`)
+	})
+	get(t, srv.URL+"/ready", http.StatusOK)
+	for _, problem := range metricstest.Lint(get(t, srv.URL+"/metrics", http.StatusOK)) {
+		t.Errorf("lint: %s", problem)
+	}
+}
+
+// An entry the writer itself refuses never reached the journal: it is
+// dropped and counted, and says nothing about whether the journal takes lines.
+func TestRefusedEntryIsNotTheJournalDown(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "sources.yaml")
+	if err := os.WriteFile(src, []byte(fixtureRows), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := newRelay(config{sources: src, rate: defaultRate, burst: defaultBurst, maxMsg: 8192,
+		journalSocket: filepath.Join(dir, "journal")}, zerolog.Nop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.journal.MaxDatagram = 8 // no entry fits: every Send is ErrTooLarge
+	r.handle(netip.MustParseAddr(knownAddr), []byte("<13>1 - - app - - - too large for this journal"))
+	if got := r.metrics.dropped.WithLabelValues(dropJournal).Value(); got != 1 {
+		t.Fatalf("dropped{reason=journal} = %v, want 1: the fixture does not refuse the entry", got)
+	}
+	rec := httptest.NewRecorder()
+	r.metricsHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ready", nil))
+	if rec.Code != http.StatusOK {
+		t.Errorf("/ready = %d after an entry the writer refused, want 200", rec.Code)
 	}
 }

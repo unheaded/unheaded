@@ -170,6 +170,9 @@ func runPersona(args []string, stdout, stderr io.Writer) int {
 // /metrics to read (systemd RuntimeDirectory=unheaded-hp/%i, 0755).
 const personaRunDir = "/run/unheaded-hp"
 
+// personaMetricsEvery is how often a persona writes its metrics file.
+const personaMetricsEvery = 15 * time.Second
+
 func personaPorts(kind string) []uint16 {
 	switch kind {
 	case kindRouter:
@@ -210,7 +213,7 @@ func (ps *persona) serve(ctx context.Context, metricsFile string) error {
 		}
 	}
 	ps.log.Info().Str("event", "started").Str("kind", ps.p.Kind).Str("v4", ps.addr.V4.String()).Send()
-	tick := time.NewTicker(15 * time.Second)
+	tick := time.NewTicker(personaMetricsEvery)
 	defer tick.Stop()
 	for {
 		ps.writeMetrics(metricsFile)

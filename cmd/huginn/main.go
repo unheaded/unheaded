@@ -14,7 +14,6 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"flag"
 	"fmt"
@@ -465,24 +464,30 @@ func main() {
 		return body
 	}
 
-	mux := newMux(func(h string) any { return collect(h) }, label, allMetrics)
+	dl := &delivery{textfileDir: cfg.TextfileDir}
+	pushing := cfg.Sinks.VictoriaMetrics.Enabled && cfg.Sinks.VictoriaMetrics.URL != ""
+	if pushing {
+		dl.pushEvery = cfg.Sinks.VictoriaMetrics.PushInterval.Duration
+	}
+	scrapePage, err := withReadiness(context.Background(), dl, allMetrics)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "huginn: %v\n", err)
+		os.Exit(1)
+	}
+	mux := newMux(func(h string) any { return collect(h) }, label, scrapePage)
 
 	go func() {
-		if !cfg.Sinks.VictoriaMetrics.Enabled || cfg.Sinks.VictoriaMetrics.URL == "" {
+		if !pushing {
 			return
 		}
 		pushURL := strings.TrimRight(cfg.Sinks.VictoriaMetrics.URL, "/") + "/api/v1/import/prometheus"
 		client := &http.Client{Timeout: 5 * time.Second}
 		for {
-			body := allMetrics()
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			req, _ := http.NewRequestWithContext(ctx, "POST", pushURL, bytes.NewReader([]byte(body)))
-			if resp, err := client.Do(req); err == nil {
-				resp.Body.Close() // #nosec G104 -- draining and closing a response body; a close error cannot change the outcome
-			} else {
+			if err := pushOnce(client, pushURL, allMetrics()); err != nil {
 				fmt.Fprintf(os.Stderr, "huginn: vm push failed: %v\n", err)
+			} else {
+				dl.pushed(time.Now())
 			}
-			cancel()
 			time.Sleep(cfg.Sinks.VictoriaMetrics.PushInterval.Duration)
 		}
 	}()

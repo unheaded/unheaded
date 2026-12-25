@@ -37,6 +37,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"unheaded/pkg/cmdline"
+	"unheaded/pkg/httputil"
 	"unheaded/pkg/journald"
 	"unheaded/pkg/logsources"
 	"unheaded/pkg/metrics"
@@ -377,6 +378,7 @@ type relay struct {
 	cfg         config
 	log         zerolog.Logger
 	journal     *journald.Writer
+	journalDown atomic.Bool // the journal refused the last line (see metricsMux)
 	metrics     *relayMetrics
 	list        atomic.Pointer[allowlist]
 	slots       chan struct{}
@@ -663,8 +665,14 @@ func (r *relay) handle(from netip.Addr, raw []byte) bool {
 	}
 	if err := r.journal.Send(fields); err != nil {
 		r.metrics.dropped.WithLabelValues(dropJournal).Inc()
+		// An entry the writer refused never reached the socket and says
+		// nothing about the journal.
+		if !errors.Is(err, journald.ErrFieldName) && !errors.Is(err, journald.ErrNoFields) && !errors.Is(err, journald.ErrTooLarge) {
+			r.journalDown.Store(true)
+		}
 		return true
 	}
+	r.journalDown.Store(false)
 	r.metrics.lastSeen.WithLabelValues(source.id).SetToCurrentTime()
 	return true
 }
@@ -719,7 +727,14 @@ func malformedKind(err error) string {
 }
 
 // metricsHandler serves the relay's registry plus go_* and process_*.
-func (r *relay) metricsHandler() http.Handler {
+func (r *relay) metricsHandler() http.Handler { return r.metricsMux() }
+
+// metricsMux holds /metrics, /health and /ready. Ready is whether the journal
+// took the last line it was given. The relay binds its own sockets before it
+// serves and refuses to start without the journal's, so until a write fails
+// it is ready; the journal can go while it runs, and then every message is
+// dropped (reason "journal") until a write is taken again.
+func (r *relay) metricsMux() *http.ServeMux {
 	ok := func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"status":"healthy"}`+"\n")
@@ -727,8 +742,23 @@ func (r *relay) metricsHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /metrics", metrics.HandlerFor(r.metrics.reg, metrics.DefaultRegistry))
 	mux.HandleFunc("GET /health", ok)
-	mux.HandleFunc("GET /ready", ok)
+	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.journalDown.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(w, `{"status":"not_ready","reason":"the journal did not take the last line"}`+"\n")
+			return
+		}
+		_, _ = io.WriteString(w, `{"status":"ready"}`+"\n")
+	})
 	return mux
+}
+
+// watchReady starts the relay's readiness gauge on its own registry: what
+// GET /ready answers, asked in process (ADR-116). The relay is outside the
+// shared middleware, which starts it for the services inside it.
+func (r *relay) watchReady(ctx context.Context) error {
+	return httputil.WatchReady(ctx, serviceName, r.metrics.reg, httputil.MuxReady(r.metricsMux()))
 }
 
 // serveMetrics keeps a metrics listener up. A failure here is logged and
@@ -784,6 +814,9 @@ func run(ctx context.Context, cfg config, log zerolog.Logger) error {
 	}
 	if fds != nil {
 		r.log.Info().Int("sockets", len(fds)).Msg("listening on sockets systemd passed")
+	}
+	if err := r.watchReady(ctx); err != nil {
+		return err
 	}
 	hup := make(chan os.Signal, 1)
 	signal.Notify(hup, syscall.SIGHUP)
