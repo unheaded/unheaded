@@ -42,6 +42,17 @@ func NewKanbanStore(db *sql.DB) *KanbanStore {
 	return &KanbanStore{db: db}
 }
 
+// NewestChange is the newest updated_at in kanban_tasks: any touch of any
+// card, deleted and archived ones too. ok is false for an empty table. It
+// reads one value and needs only SELECT.
+func (s *KanbanStore) NewestChange(ctx context.Context) (at time.Time, ok bool, err error) {
+	var t sql.NullTime
+	if err := s.db.QueryRowContext(ctx, `SELECT MAX(updated_at) FROM kanban_tasks`).Scan(&t); err != nil {
+		return time.Time{}, false, err
+	}
+	return t.Time, t.Valid, nil
+}
+
 // ErrSchema reports that The Well lacks the kanban_tasks shape this store
 // reads and writes.
 var ErrSchema = errors.New("kanban_tasks schema missing or incomplete: run well-migrate (ADR-101)")
