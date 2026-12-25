@@ -9,11 +9,3 @@
 # unheaded-auth, wiki-server) it arrives through the federation job as a
 # scraped series, which the keep dropped: the rule saw six jobs as gone.
 up
-#
-# reader: modules/zhen/prometheus/rules/expectations.yml, modules/zhen/prometheus/rules/zhen.yml
-# A series that only a module's rules read is left off the list, because a
-# module's own scrape job has no keep. These two are a module's and come
-# through huginn's textfile collector, a platform job with the keep: without
-# a line here no rule on them could ever see them (ZhenBackupStale could not).
-unheaded_zhen_backup_last_success_timestamp_seconds
-unheaded_module_enabled

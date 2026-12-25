@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Fixture for scripts/test-prom-keep-list.sh: a module's rules. One series
+# comes through the module's own scrape job (scrape/m.yml), which has no
+# keep; one names no job, and one a platform's job: those two may arrive
+# through a job that has the keep.
+groups:
+  - name: fixture-module
+    rules:
+      - alert: ModuleOwn
+        expr: time() - mod_own_seconds{job="modjob"} > 900
+      - alert: ModuleThroughPlatform
+        expr: time() - max by (host) (mod_through_platform_seconds) > 93600
+      - alert: ModuleNamesAPlatformJob
+        expr: increase(mod_other_job_total{job="huginn"}[5m]) > 0

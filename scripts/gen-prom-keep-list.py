@@ -31,10 +31,11 @@ every job.
   --rules D read rule files from D (default monitoring/prometheus/rules)
   --runbooks D read runbooks from D, recursively (default runbooks)
   --extra F  the other readers' list (default monitoring/prometheus/keep-extra.txt)
-  --modules D  module root (default modules): a series only a module's rules
-               read (modules/*/prometheus/rules) stays off the list, because
-               the module's own scrape fragment carries no keep (ADR-149) and
-               the platform's files name nothing of a module's
+  --modules D  module root (default modules): a series that a module's rules
+               (modules/*/prometheus/rules) pin to the module's own scrape
+               job stays off the list, because that job's fragment carries no
+               keep (ADR-149). A series they read without such a matcher may
+               come through a platform's job, which has the keep: it is kept
 
 A rule that names a series by regex (`__name__=~`) cannot be listed: the
 script exits 1 naming the file, never guesses. Recorded series (a colon in
@@ -187,13 +188,39 @@ def runbook_series(runbooks_dir):
     return names
 
 
-def module_series(modules_root):
+def module_series(modules_root, scopes=None):
     """Series the modules' own rules read (modules/*/prometheus/rules)."""
     names = set()
     for d in sorted(pathlib.Path(modules_root).glob("*/prometheus/rules")):
         if any(d.glob("*.yml")):
-            names |= rule_series(d)
+            names |= rule_series(d, scopes)
     return names
+
+
+def module_jobs(modules_root):
+    """The scrape jobs the modules bring (modules/*/prometheus/scrape)."""
+    jobs = set()
+    for f in sorted(pathlib.Path(modules_root).glob("*/prometheus/scrape/*.yml")):
+        jobs |= scrape_jobs(f.read_text())
+    return jobs
+
+
+def module_through_platform(modules_root):
+    """A module's series that may reach Prometheus through a platform's job.
+
+    A module's own scrape job has no keep (ADR-149), so a series it carries
+    needs no entry. But a module's rule may read a series that a platform's
+    job carries: huginn's textfile collector serves the Zhen backup's time and
+    the module's switch. Those pass the platform's keep or reach no rule at
+    all (ZhenBackupStale could not fire until 2026-12-25). Only the rule's own
+    job matcher tells the two apart: a series that every module rule pins to
+    the modules' own jobs stays off; any other is kept. Keeping one that no
+    platform job has costs a name in a regex.
+    """
+    scopes = {}
+    names = module_series(modules_root, scopes)
+    own = module_jobs(modules_root)
+    return names, {n for n in names if scopes.get(n) is None or not scopes[n] <= own}
 
 
 def extra_series(path):
@@ -309,10 +336,11 @@ def main():
         scopes = {}
         platform = rule_series(a.rules, scopes)
         extra = extra_series(pathlib.Path(a.extra))
-        names = platform | runbook_series(a.runbooks) | extra
-        # A module's series reach Prometheus through the module's own job,
-        # which has no keep (plan 3 after plan 2, ADR-149): leave them off.
-        names -= module_series(a.modules) - platform - extra
+        modules, through = module_through_platform(a.modules)
+        names = platform | runbook_series(a.runbooks) | extra | through
+        # A series a module's own job carries has no keep to pass (plan 3
+        # after plan 2, ADR-149): leave it off.
+        names -= (modules - through) - platform - extra
         if a.do_print:
             print("\n".join(sorted(names)))
             return 0

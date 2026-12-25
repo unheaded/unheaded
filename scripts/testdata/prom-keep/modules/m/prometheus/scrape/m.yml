@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Fixture for scripts/test-prom-keep-list.sh: the module's own scrape job.
+scrape_configs:
+  - job_name: modjob
+    static_configs:
+      - targets: ['127.0.0.1:1']

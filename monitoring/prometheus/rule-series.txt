@@ -136,6 +136,8 @@ unheaded_zhen_backup_last_success_timestamp_seconds
 up
 vm_daily_series_limit_rows_dropped_total
 vm_hourly_series_limit_rows_dropped_total
+zhen_agentd_confirm_executed_total
+zhen_scheduler_heartbeat_timestamp_seconds
 node_boot_time_seconds  # only in job node_exporter
 syslog_relay_dropped_total  # only in job syslog-relay
 syslog_relay_unknown_sender_total  # only in job syslog-relay
