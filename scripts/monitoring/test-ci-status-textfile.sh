@@ -166,6 +166,8 @@ check "another repository's answer is no list of runs: the same" bash -c "[[ $st
 extra success
 FAKE_DIR="$T/bad" CI_STATUS_EXTRA_REPOS="other/daily other/second" run
 check "two repositories: both have their lines, under one HELP" bash -c "[[ \$(grep -c 'repo=\"other/second\"' '$X') == 2 && \$(grep -c 'repo=\"other/daily\"' '$X') == 2 && \$(grep -c '^# HELP' '$X') == 2 ]]"
+run
+check "nobody asked about any more: its old answer does not stay" test ! -e "$X"
 for bad in "other" "other/a/b" 'other/a"b' "../x" "a/1 a/2 a/3 a/4 a/5 a/6"; do
 	CI_STATUS_EXTRA_REPOS="$bad" run >/dev/null 2>&1 && st=0 || st=$?
 	check "CI_STATUS_EXTRA_REPOS=$bad is refused with exit 2" test "$st" -eq 2

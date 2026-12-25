@@ -60,6 +60,7 @@ if [[ -e "$T/refuse" ]]; then
 	printf 'remote: \033[31mdenied\033[0m by the other side\n' >&2
 	exit 128
 fi
+[[ ! -e "$T/hang" ]] || exec sleep 20
 exec bash -c "\${!#}"
 FAKE
 chmod +x "$T/bin/"*
@@ -140,6 +141,9 @@ status 30 0
 run
 check "a second run the same day: exit 0, the same commit, the first report" bash -c "[[ $st == 0 ]] && [[ '$(rgit rev-parse report)' == '$sha' ]] && grep -q 'signed already' '$T/log'"
 
+run GIT_DIR="$T/none" GIT_SSH_COMMAND="$T/none" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.sshCommand GIT_CONFIG_VALUE_0="$T/none"
+check "git takes nothing from the environment the script was given" test "$st" -eq 0
+
 # --- a push that is not taken
 sed -i 's/^\(unheaded_daily_report_last_push_timestamp_seconds\) .*/\1 1700000000/' "$F"
 touch "$T/refuse"
@@ -149,6 +153,11 @@ check "a push that fails: exit 1, after DAILY_REPORT_TRIES tries" bash -c "[[ $s
 check "a push that fails: the time of the last good one stays" line 'unheaded_daily_report_last_push_timestamp_seconds 1700000000'
 check "a push that fails: said, with the other side's words in plain letters" bash -c "grep -q 'was not pushed' '$T/log' && grep -q 'denied' '$T/log' && ! LC_ALL=C grep -q '[^[:print:][:space:]]' '$T/log'"
 check "a push that fails leaves no working copy" test -z "$(ls -A "$T/tmp")"
+
+touch "$T/hang"
+run DAILY_REPORT_PUSH_TIMEOUT=1 DAILY_REPORT_TRIES=1
+rm "$T/hang"
+check "a push that hangs is cut: exit 1, and said" bash -c "[[ $st == 1 ]] && grep -q 'no answer in 1 seconds' '$T/log'"
 
 # --- the timer's road: platform-schedule.sh with bash as the runner
 env -i PATH="$T/bin:$PATH" PLATFORM_SCHEDULE_RUNNER=/bin/bash bash "$HERE/platform-schedule.sh" daily-report "$SCRIPT" "$T/textfile" >"$T/log" 2>&1 && st=0 || st=$?

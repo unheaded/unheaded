@@ -161,7 +161,7 @@ The repository is public, and a commit that was pushed can be found by its hash 
 | the first line changing its shape (`v`) | that the software was replaced |
 | the commit | nothing: names, message and address are fixed words, both times are the start of the day, UTC. A day's commit is the same however often it is pushed |
 | the signature | that one key made them all, and the day it was replaced |
-| the repository's owner, the deploy key's name | what their owner wrote there |
+| the repository's owner, and whom GitHub names for a push | who runs this |
 
 If `missing` is more than the owner wants to tell, the job outside does not need it: it judges the signature and the day alone.
 

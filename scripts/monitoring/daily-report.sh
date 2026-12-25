@@ -138,7 +138,7 @@ make_report() {
 # hook, and take only the pinned host key. The commit is made of the bytes and
 # the day alone, so a second run of a day pushes the very same one.
 publish() {
-	local day err n=0
+	local day err rc n=0
 	work="$(mktemp -d "${TMPDIR:-/tmp}/daily-report.XXXXXX")" || return 1
 	err="$work/err"
 	day="$(date -u +%F)T00:00:00Z"
@@ -163,9 +163,9 @@ publish() {
 	} >"$err" 2>&1 || { complain "$err"; return 1; }
 	while :; do
 		n=$((n + 1))
-		if timeout -k 10 "$push_timeout" "${clean[@]}" git -C "$work/repo" push -q --force -- "$remote" "HEAD:refs/heads/$branch" >"$err" 2>&1; then
-			return 0
-		fi
+		timeout -k 10 "$push_timeout" "${clean[@]}" git -C "$work/repo" push -q --force -- "$remote" "HEAD:refs/heads/$branch" >"$err" 2>&1 && return 0
+		rc=$?
+		[[ $rc -ne 124 && $rc -ne 137 ]] || echo "no answer in $push_timeout seconds" >>"$err"
 		echo "daily-report: push $n of $tries was not taken" >&2
 		complain "$err"
 		((n < tries)) || return 1

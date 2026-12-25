@@ -229,7 +229,7 @@ func TestReportStatusThatSaysNothing(t *testing.T) {
 		"counts gone":        {func(h *reportHost) { s := good(h); s.Counts = nil; put(h, s) }, "do not agree"},
 		"counts and rows":    {func(h *reportHost) { s := good(h); s.Counts[statePresent] = 300; put(h, s) }, "do not agree"},
 		"rows gone":          {func(h *reportHost) { s := good(h); s.Rows = nil; put(h, s) }, "do not agree"},
-		"a state of no kind": {func(h *reportHost) { s := good(h); s.Rows[0].State = "fine"; put(h, s) }, "state"},
+		"a state of no kind": {func(h *reportHost) { s := good(h); s.Rows = append(s.Rows, outcome{State: "fine"}); put(h, s) }, "none of the warden's"},
 		"a link":             {func(h *reportHost) { _ = os.Rename(h.status, h.status+"2"); _ = os.Symlink("status.json2", h.status) }, "cannot be read"},
 		"too large":          {func(h *reportHost) { h.put(h.status, make([]byte, maxStatus+1)) }, "cannot be read"},
 	} {
@@ -412,6 +412,10 @@ func TestVerifyRefusesWhatWasNotSigned(t *testing.T) {
 		t.Run(name, func(t *testing.T) { h.t = t; h.refused(c.why, "--pub", h.pub, bad) })
 	}
 	h.t = t
+	// The size is looked at before anything else, by whoever opens a report.
+	if _, err := openReport(make([]byte, maxReportFile+1), nil, h.now); err == nil || !strings.Contains(err.Error(), "larger") {
+		t.Errorf("a file over the size: %v", err)
+	}
 	h.now = h.now.Add(24 * time.Hour)
 	h.put(bad, []byte(strings.Replace(raw, "12-25", "12-26", 1)))
 	h.refused("does not verify", "--pub", h.pub, bad)
