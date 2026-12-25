@@ -1619,6 +1619,7 @@ expectations:
     absence: the bus answers and takes no message
     owner: stevie
     runbook: wiki/Expectations.md#ready
+    note: "the gauge is 1 or absent: /ready is a constant 200 (S-MONITOR-MONITORS fix list)"
   - signal: west/ready/timeguru
     host: west
     kind: ready
@@ -1639,6 +1640,7 @@ expectations:
     absence: Akira runs and has checked nobody yet, so no health verdict can be trusted
     owner: stevie
     runbook: wiki/Expectations.md#ready
+    note: "the gauge is 0 only before the first sweep, then 1 or absent: /ready latches"
   - signal: west/ready/unheaded-auth
     host: west
     kind: ready
@@ -1649,6 +1651,7 @@ expectations:
     absence: the sign-in service answers and can sign nobody in
     owner: stevie
     runbook: wiki/Expectations.md#ready
+    note: "the gauge is 1 or absent: /ready is a constant 200 (S-MONITOR-MONITORS fix list)"
   - signal: west/ready/alert-mailer
     host: west
     kind: ready
@@ -1659,6 +1662,7 @@ expectations:
     absence: the mailer answers and could not send or remember a mail
     owner: stevie
     runbook: wiki/Expectations.md#ready
+    note: "the gauge is 1 or absent: /ready is a constant 200 (S-MONITOR-MONITORS fix list)"
   - signal: west/ready/logstore-writer
     host: west
     kind: ready
@@ -1749,6 +1753,7 @@ expectations:
     absence: "the collector runs and its programs are not in the kernel: no flow is seen"
     owner: stevie
     runbook: wiki/Expectations.md#ready
+    note: "the gauge is 0 only before the first event, then 1 or absent: /ready latches"
   - signal: west/ready/zhen-ui-front
     host: west
     kind: ready
@@ -1770,6 +1775,7 @@ expectations:
     absence: the chat runs and cannot reach what it needs to answer
     owner: stevie
     runbook: wiki/Expectations.md#ready
+    note: "it exports the gauge and no scrape job takes it. The gauge follows /ready, model included: give this row no service: until it is vor and the daemon alone"
 
   # Programs that serve something and that nothing asks.
   - signal: west/ready/gjallarhorn-listener
@@ -3126,3 +3132,16 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     note: "the gauge is vor alone. /ready also asks the model, which runs by hand or at night, so the warden is given no url: the model's own row is west/unit/unheaded-llama"
+  - signal: west/series/readiness-checked
+    host: west
+    kind: series
+    match: unheaded_service_ready_checked_timestamp_seconds
+    form: over
+    over: "time() - unheaded_service_ready_checked_timestamp_seconds > 300"
+    max_silence: "1m"
+    produced_by: unheaded-dashboard
+    absence: "a service still shows a readiness gauge that nobody has checked for five minutes: its 1 is old and says nothing"
+    owner: stevie
+    runbook: wiki/Expectations.md#ready
+    decided: ADR-116 R7
+    note: "produced_by has room for one name: every program with a readiness gauge makes this series. One alert a series, so the labels name the service (job, service, instance); every readiness gauge west's Prometheus holds, east's among them. A program drops its own verdict after two rounds, 40s at the defaults; this is the reader outside the program. 300 is over the three minutes a healthy verdict can reach at the settings' ceilings (pkg/httputil/ready.go)"

@@ -648,7 +648,7 @@ func serve(t *testing.T, h http.Handler) (*http.Server, string) {
 
 func fetch(t *testing.T, url string) {
 	t.Helper()
-	resp, err := http.Get(url) // #nosec G107 -- the test's own server
+	resp, err := http.Get(url)
 	if err != nil {
 		t.Fatal(err)
 	}
