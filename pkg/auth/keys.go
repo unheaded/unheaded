@@ -140,22 +140,47 @@ func writeNewFile(path string, data []byte, mode os.FileMode) error {
 // group or others can read or write (ErrKeyPermissions), anything but a
 // regular file, and anything but exactly one seed block.
 func LoadPrivateKey(path string) (ed25519.PrivateKey, string, error) {
-	f, err := os.Open(path) // #nosec G304 -- key path from service configuration, not from a request
+	f, _, err := openPrivateKey(path)
 	if err != nil {
-		return nil, "", fmt.Errorf("auth: open private key: %w", err)
+		return nil, "", err
 	}
 	defer func() { _ = f.Close() }() // read-only
+	return readPrivateKey(f, path)
+}
+
+// openPrivateKey opens a private key file and checks what was opened: a
+// regular file that group and others can neither read nor write. The file's
+// state is returned with it, so a caller can tell a file it has read from
+// one that was replaced.
+func openPrivateKey(path string) (*os.File, os.FileInfo, error) {
+	f, err := os.Open(path) // #nosec G304 -- key path from service configuration, not from a request
+	if err != nil {
+		return nil, nil, fmt.Errorf("auth: open private key: %w", err)
+	}
 	// Stat the open file, not the path, so the check is about what is read.
 	st, err := f.Stat()
 	if err != nil {
-		return nil, "", fmt.Errorf("auth: stat private key: %w", err)
+		_ = f.Close()
+		return nil, nil, fmt.Errorf("auth: stat private key: %w", err)
 	}
 	if !st.Mode().IsRegular() {
-		return nil, "", fmt.Errorf("auth: private key %s is not a regular file", path)
+		_ = f.Close()
+		return nil, nil, fmt.Errorf("auth: private key %s is not a regular file", path)
 	}
 	if st.Mode().Perm()&0o077 != 0 {
-		return nil, "", fmt.Errorf("%w: %s is %04o", ErrKeyPermissions, path, st.Mode().Perm())
+		_ = f.Close()
+		return nil, nil, fmt.Errorf("%w: %s is %04o", ErrKeyPermissions, path, st.Mode().Perm())
 	}
+	return f, st, nil
+}
+
+// privateKeyReads counts the times a private key's bytes were read, for the
+// tests.
+var privateKeyReads atomic.Int64
+
+// readPrivateKey reads the key from an opened key file.
+func readPrivateKey(f *os.File, path string) (ed25519.PrivateKey, string, error) {
+	privateKeyReads.Add(1)
 	raw, err := readCapped(f)
 	if err != nil {
 		return nil, "", fmt.Errorf("auth: read private key %s: %w", path, err)
@@ -224,6 +249,8 @@ type TrustDir struct {
 	path string
 	now  func() time.Time
 
+	reads atomic.Int64 // times the directory was read, for the tests
+
 	mu      sync.RWMutex
 	keys    map[string]trustedKey // kid -> key
 	checked time.Time             // when the directory was last read
@@ -235,12 +262,37 @@ type TrustDir struct {
 // or removing a .pub takes effect with no restart.
 const trustReloadInterval = 30 * time.Second
 
-// NewTrustDir loads the trust directory at path. It fails if the directory
-// cannot be read or holds anything Reload refuses.
+// trustDirs is the process's trust directories: one set of keys and one
+// reload interval for a directory as its path is written (writtenPath says
+// why a link is not resolved).
+var trustDirs = newShared[*TrustDir]("trust directory")
+
+// NewTrustDir gives the process's set of keys for the trust directory at
+// path, reading it. It fails if the directory cannot be read or holds
+// anything Reload refuses.
+//
+// Every caller for one directory gets the same TrustDir: a service's HTTP
+// and gRPC roads used to hold one each and re-read the directory on two
+// timers. What a caller is given is only the keys the directory holds;
+// which of their owners it lets in (an allowlist, an audience) is the
+// verifier's own, so sharing the set changes nobody's answer. Each call
+// reads the directory anew, as it did when each caller had its own: a later
+// caller sees the directory as it is, and is told if it has gone bad.
 func NewTrustDir(path string) (*TrustDir, error) {
-	td := &TrustDir{path: path, now: time.Now}
-	if err := td.Reload(); err != nil {
+	td, built, err := trustDirs.get(writtenPath(path), "", "", func() (*TrustDir, error) {
+		td := &TrustDir{path: path, now: time.Now}
+		if err := td.Reload(); err != nil {
+			return nil, err
+		}
+		return td, nil
+	})
+	if err != nil {
 		return nil, err
+	}
+	if !built {
+		if err := td.Reload(); err != nil {
+			return nil, err
+		}
 	}
 	return td, nil
 }
@@ -254,6 +306,7 @@ func (t *TrustDir) Path() string { return t.path }
 // is not a valid key name, or one key under two names. Files with other
 // suffixes and dot-files are ignored.
 func (t *TrustDir) Reload() error {
+	t.reads.Add(1)
 	entries, err := os.ReadDir(t.path)
 	if err != nil {
 		return fmt.Errorf("auth: read trust dir: %w", err)

@@ -17,7 +17,26 @@ import (
 	"testing"
 
 	"unheaded/pkg/auth"
+	"unheaded/pkg/auth/internal/once"
 )
+
+// Isolate gives a test a process that holds none of the things pkg/auth
+// keeps one of for a process (a trust directory's keys, an issuer's keys, a
+// pool to the Well, a key file's minter, an audit trail), and forgets what
+// the test built when it ends. Those tables last as long as the process, so
+// in a test binary a later test can meet an earlier one's: an issuer on a
+// loopback port that has come round again, a key file path under another
+// name. A test that starts an issuer, or asks for one destination with two
+// sets of settings on purpose, calls this first.
+//
+// It takes a testing.TB, which only a test has, and the tree's rule
+// (pkg/auth's TestNobodyElseBuildsWhatAProcessHasOneOf) fails a non-test
+// file that names it: a running service never forgets what it holds.
+func Isolate(t testing.TB) {
+	t.Helper()
+	once.ForgetAll()
+	t.Cleanup(once.ForgetAll)
+}
 
 // Fixture is one test's keys and trust directory.
 type Fixture struct {

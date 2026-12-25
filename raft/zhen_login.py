@@ -102,7 +102,7 @@ Session = namedtuple('Session', 'token subject roles expires')
 # the front can open this app's socket (zhen_socket.py).
 FRONT_USER_HEADER = 'X-Unheaded-User'
 FRONT_ROLES_HEADER = 'X-Unheaded-Roles'
-FRONT_TOKEN_HEADER = 'X-Unheaded-Act-Token'
+FRONT_TOKEN_HEADER = 'X-Unheaded-Act-Token'  # nosec B105 - a header's name, no credential
 # The front's token lasts five minutes from the request it came with.
 FRONT_TOKEN_LIFE = 300
 

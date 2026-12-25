@@ -58,7 +58,7 @@ It installs the build packages, Docker Engine with the compose plugin, the Go re
 
 | Tool | Version | Install | Check |
 |------|---------|---------|-------|
-| **Go** | 1.26+ (go.mod toolchain go1.27.4) | [go.dev/dl](https://go.dev/dl/) | `go version` |
+| **Go** | 1.26+ (go.mod toolchain go1.27.5) | [go.dev/dl](https://go.dev/dl/) | `go version` |
 | **Rust** | stable; nightly for eBPF | `apt install rustup && rustup default stable` | `rustc --version` |
 | **Rust eBPF toolchain** | nightly, bpf-linker 0.10.2 | `rustup toolchain install nightly --component rust-src && cargo install bpf-linker@0.10.2 --locked` | `cargo install --list \| grep bpf` |
 | **Docker + Compose** | 24+ | `apt install docker.io docker-compose-v2 docker-buildx`, or [docs.docker.com/engine/install](https://docs.docker.com/engine/install/) | `docker compose version` |

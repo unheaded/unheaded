@@ -76,7 +76,7 @@ set -euo pipefail
 # go: version and sha256 change together; the sha256 is the one go.dev/dl
 # lists for go<version>.linux-amd64.tar.gz. The version is go.mod's toolchain
 # line (the test fails when they differ).
-: "${GO_VERSION:=1.27.4}"
+: "${GO_VERSION:=1.27.5}"
 : "${GO_SHA256:=65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40}"
 : "${GO_BASE_URL:=https://go.dev/dl}"
 : "${GO_INSTALL_DIR:=/usr/local}"

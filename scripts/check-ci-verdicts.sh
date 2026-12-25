@@ -400,7 +400,7 @@ def meta_gate_shards():
                 if meta_gate_calls(body, event, k, 1)[0] == 0:
                     bad("meta-gate", f"a {event} on shard {k} stays green with the meta-gate red")
 
-    # The shards report as "name (1/3)", which nothing reads. This job carries
+    # The shards report as "name (1/8)", which nothing reads. This job carries
     # the verdict under the name without the share.
     needs = jobs.get("meta-gate-verdict", {}).get("needs", [])
     needs = [needs] if isinstance(needs, str) else list(needs)
