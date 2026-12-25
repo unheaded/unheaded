@@ -50,6 +50,7 @@ func TestAuditStreamFD(t *testing.T) {
 // it, nothing rotates, no directory is opened, and closing the logger leaves
 // the descriptor it was given open.
 func TestAuditStream_DescriptorIsWrittenNotRotated(t *testing.T) {
+	isolateServiceTrails(t)
 	dir := t.TempDir()
 	sink, err := os.OpenFile(filepath.Join(dir, "sink"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
@@ -102,6 +103,7 @@ func TestAuditStream_DescriptorIsWrittenNotRotated(t *testing.T) {
 
 // A descriptor that is not open is refused at start, with the setting's value.
 func TestAuditStream_DescriptorNotOpenIsRefused(t *testing.T) {
+	isolateServiceTrails(t)
 	f, err := os.CreateTemp(t.TempDir(), "gone")
 	if err != nil {
 		t.Fatal(err)
@@ -297,5 +299,47 @@ func TestRotatingFile_SpareFIFODoesNotHoldTheLogger(t *testing.T) {
 	}
 	if _, err := os.Lstat(path + ".1"); err != nil {
 		t.Fatalf("no rotation happened: %v (stderr %q)", err, buf.String())
+	}
+}
+
+// A stream is one trail by its descriptor, whichever name it is given: one
+// logger and one duplicate of the descriptor, and the gauge of open files
+// does not count it.
+func TestServiceAudit_OneLoggerAStream(t *testing.T) {
+	isolateServiceTrails(t)
+	sink, err := os.OpenFile(filepath.Join(t.TempDir(), "sink"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sink.Close()
+	files := auditFilesOpen.Value()
+	name := fmt.Sprintf("/dev/fd/%d", sink.Fd())
+	one, err := serviceTrailFor(name, "svc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, spelling := range []string{name, fmt.Sprintf("/dev//fd/%d", sink.Fd()), fmt.Sprintf("/dev/fd/0%d", sink.Fd())} {
+		if again, err := serviceTrailFor(spelling, "svc"); err != nil || again != one {
+			t.Fatalf("%s gave another logger for the same descriptor (%v)", spelling, err)
+		}
+	}
+	if got := descriptorsOnFile(t, sink.Name()); got != 2 {
+		t.Fatalf("%d descriptors on the stream's file, want the test's own and the trail's one", got)
+	}
+	if got := auditFilesOpen.Value() - files; got != 0 {
+		t.Fatalf("the gauge of open audit files moved by %v for a stream", got)
+	}
+	stderr, err := serviceTrailFor("/dev/stderr", "svc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := serviceTrailFor("/dev/fd/2", "svc"); err != nil || again != stderr {
+		t.Fatalf("/dev/fd/2 is another logger than /dev/stderr (%v)", err)
+	}
+	if stdout, err := serviceTrailFor("/dev/stdout", "svc"); err != nil || stdout == stderr || stderr == one {
+		t.Fatalf("two streams share a logger, or stdout fails: %v", err)
+	}
+	if _, err := NewServiceAudit(ServiceAuthConfig{AuditLog: "/dev/stderr", ServiceName: "someone-else"}); err == nil || !strings.Contains(err.Error(), "program") {
+		t.Fatalf("two service names share one stream: %v", err)
 	}
 }

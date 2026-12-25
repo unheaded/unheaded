@@ -5,7 +5,6 @@ package auth
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"unheaded/pkg/metrics/auto"
 	"unheaded/pkg/metrics/prom"
@@ -60,15 +58,20 @@ type AuditEvent struct {
 
 // AuditLogger writes structured audit events to an io.Writer.
 type AuditLogger struct {
-	mu      sync.Mutex
+	mu      sync.Mutex // serialises Write on w, unless w does that itself; guards closed
 	w       io.Writer
+	ordered bool // w serialises its own writes (a rotating file): one lock a line, not two
 	service string
+	log     func(AuditEvent) // Log, as a value made once
 	closed  bool
 }
 
 // NewAuditLogger creates a new audit logger writing to the given writer.
 func NewAuditLogger(w io.Writer, serviceName string) *AuditLogger {
-	return &AuditLogger{w: w, service: serviceName}
+	a := &AuditLogger{w: w, service: serviceName}
+	_, a.ordered = w.(*rotatingFile)
+	a.log = a.Log
+	return a
 }
 
 // NewFileAuditLogger creates an audit logger for AUTH_AUDIT_LOG's value.
@@ -120,10 +123,13 @@ func auditStreamFD(path string) (fd int, ok bool) {
 	return 0, false
 }
 
-// Log writes an audit event with automatic timestamp and service name.
+// Log writes an audit event with automatic timestamp and service name: one
+// Write of the whole line, made before Log returns. A line is never held for
+// a later one and nothing flushes behind the caller: an event that is in
+// memory when the process dies is evidence lost.
 func (a *AuditLogger) Log(event AuditEvent) {
 	if event.Timestamp == "" {
-		event.Timestamp = time.Now().UTC().Format(time.RFC3339)
+		event.Timestamp = auditTimestamp()
 	}
 	if event.Service == "" {
 		event.Service = a.service
@@ -131,29 +137,53 @@ func (a *AuditLogger) Log(event AuditEvent) {
 	event.Endpoint = capAuditField(event.Endpoint)
 	event.Method = capAuditField(event.Method)
 
-	data, err := json.Marshal(event)
-	if err != nil {
-		auditWriteFailures.Inc()
-		return
-	}
-	data = append(data, '\n')
+	buf := auditBuffers.Get().(*[]byte)
+	line := appendAuditEvent((*buf)[:0], &event)
 
-	a.mu.Lock()
-	written, err := a.w.Write(data)
-	a.mu.Unlock()
-	if err != nil || written < len(data) {
+	var written int
+	var err error
+	if a.ordered {
+		written, err = a.w.Write(line)
+	} else {
+		a.mu.Lock()
+		written, err = a.w.Write(line)
+		a.mu.Unlock()
+	}
+	if err != nil || written < len(line) {
 		auditWriteFailures.Inc()
+	} else {
+		auditLines.Inc()
+	}
+	if cap(line) <= auditBufferKeep {
+		*buf = line[:0]
+		auditBuffers.Put(buf)
 	}
 }
 
 // auditWriteFailures counts audit lines that could not be written whole
-// (a marshal error, a write error, a short write). It used to be
+// (a write error, a short write). It used to be
 // `_, _ = a.w.Write(data)`: a lost audit line left no trace (ADR-147,
 // BlackMage F11; NIST AU-5). monitoring/prometheus/rules/compliance.yml
 // AuditWriteFailing reads it.
 var auditWriteFailures = auto.NewCounter(prom.CounterOpts{
 	Name: "unheaded_auth_audit_write_failures_total",
-	Help: "Audit lines pkg/auth could not write whole (marshal error, write error or short write)",
+	Help: "Audit lines pkg/auth could not write whole (write error or short write)",
+})
+
+// auditLines counts audit lines written whole, by every logger of the
+// process: with the failures above, how much of the trail arrived.
+var auditLines = auto.NewCounter(prom.CounterOpts{
+	Name: "unheaded_auth_audit_lines_total",
+	Help: "Audit lines pkg/auth wrote whole, to a file, a stream or stderr",
+})
+
+// auditFilesOpen is the rotating audit files this process holds open
+// (auditTrails): 1 where AUTH_AUDIT_LOG names a file, 0 where it names a
+// stream or is unset. More than one is a process with trails on several
+// paths.
+var auditFilesOpen = auto.NewGauge(prom.GaugeOpts{
+	Name: "unheaded_auth_audit_files_open",
+	Help: "Rotating audit log files this process holds open: 1 where AUTH_AUDIT_LOG names a file, 0 for a stream or unset",
 })
 
 // auditDirReplaced counts the times a rotation found another directory at
@@ -176,7 +206,7 @@ func capAuditField(s string) string {
 
 // LogFunc returns a function suitable for RBACConfig.AuditFunc.
 func (a *AuditLogger) LogFunc() func(AuditEvent) {
-	return a.Log
+	return a.log
 }
 
 // Close closes the underlying writer if it implements io.Closer, once: a
@@ -199,19 +229,73 @@ func (a *AuditLogger) Close() error {
 var auditStderr io.Writer = os.Stderr
 
 // NewServiceAudit is where a service's auth decisions go. AUTH_AUDIT_LOG keeps
-// every decision in that file. Without it, refusals go to stderr; allowed
-// requests do not, as one line per Wotan publish would drown the journal. An
-// audit log that cannot be opened is an error, for the caller to refuse to
-// start on.
+// every decision in that file (or stream). Without it, refusals go to stderr;
+// allowed requests do not, as one line per Wotan publish would drown the
+// journal. An audit log that cannot be opened is an error, for the caller to
+// refuse to start on.
+//
+// One process has one audit trail for a destination. A service reaches this
+// function by several roads (NewServiceChain for HTTP, NewServiceAuthenticator
+// for gRPC, SetupMiddleware's fallback, and its own call for decisions it
+// makes itself), and every one of them gets the same logger: one file, one
+// lock, one count of its size. No caller has to hand its trail to the next.
+// Before, each call opened the file again, and the loggers rotated it under
+// one another (wotan held two, protocol-api three).
 func NewServiceAudit(cfg ServiceAuthConfig) (func(AuditEvent), error) {
-	if cfg.AuditLog != "" {
-		l, err := NewFileAuditLogger(cfg.AuditLog, cfg.ServiceName)
-		if err != nil {
-			return nil, fmt.Errorf("auth: AUTH_AUDIT_LOG unusable: %w", err)
-		}
-		return l.LogFunc(), nil
+	if cfg.AuditLog == "" {
+		// Nothing is opened and nothing is kept between lines here: each
+		// refusal is one write to the process's stderr.
+		return stderrAudit(cfg), nil
 	}
-	return stderrAudit(cfg), nil
+	l, err := serviceTrailFor(cfg.AuditLog, cfg.ServiceName)
+	switch {
+	case errors.Is(err, errAuditTrailOfAnother):
+		return nil, fmt.Errorf("auth: %w", err)
+	case err != nil:
+		return nil, fmt.Errorf("auth: AUTH_AUDIT_LOG unusable: %w", err)
+	}
+	return l.log, nil
+}
+
+// serviceTrails is the process's audit trails by destination: the cleaned
+// absolute path of a file, or the descriptor of a stream (so /dev/stderr and
+// /dev/fd/2 are one). A trail stays for the life of the process, as the
+// services that hold one do.
+var serviceTrails = struct {
+	sync.Mutex
+	byDestination map[string]*AuditLogger
+}{byDestination: map[string]*AuditLogger{}}
+
+// errAuditTrailOfAnother is two service names asking for one trail.
+var errAuditTrailOfAnother = errors.New("one audit trail, two service names")
+
+// serviceTrailFor is the process's logger for AUTH_AUDIT_LOG's value, opened
+// at the first call. A process is one service to its trail: every line
+// carries the name, and a second name on the same destination is a fault in
+// the program (two configurations built for one process), not in a setting,
+// so it is refused in those words and not papered over.
+func serviceTrailFor(path, service string) (*AuditLogger, error) {
+	destination, err := filepath.Abs(path)
+	if fd, stream := auditStreamFD(path); stream {
+		destination, err = "/dev/fd/"+strconv.Itoa(fd), nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("audit log %s: %w", path, err)
+	}
+	serviceTrails.Lock()
+	defer serviceTrails.Unlock()
+	if l := serviceTrails.byDestination[destination]; l != nil {
+		if l.service != service {
+			return nil, fmt.Errorf("%w: %s is the trail of %q in this process and %q asks for it; this is a fault in the program, which builds its auth with two names, not in AUTH_AUDIT_LOG", errAuditTrailOfAnother, path, l.service, service)
+		}
+		return l, nil
+	}
+	l, err := NewFileAuditLogger(path, service)
+	if err != nil {
+		return nil, err
+	}
+	serviceTrails.byDestination[destination] = l
+	return l, nil
 }
 
 // stderrAudit records refusals in the service's journal.

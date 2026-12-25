@@ -68,10 +68,31 @@ Any other value is a file, and its last part must be the file itself:
   starts is removed, a planted link or FIFO as itself, and the new file is made
   with `O_EXCL`: nothing is written through a link.
 
-One process has one rotating file per path: every logger of that path shares it
-(wotan opens two, protocol-api three), and it closes with the last of them. The
-path is compared as written, made absolute. Two processes on one path are not
-supported: each rotates under the other and events are lost. Nothing refuses it.
+One process has one audit trail per destination. `NewServiceAudit` returns the
+same logger for the same file (its cleaned absolute path) or stream (its
+descriptor) however often and from wherever it is called: `NewServiceChain`,
+`NewServiceAuthenticator`, `SetupMiddleware` and a service's own call all get
+it, so a service with an HTTP and a gRPC listener (wotan, protocol-api) has one
+file, one lock and one size count without handing anything on. A second service
+name on the same destination is refused as a fault in the program. Outside this
+package nothing calls `NewFileAuditLogger` or opens `AUTH_AUDIT_LOG` itself
+(`TestNobodyElseOpensTheAuditTrail`). Beneath that, one process has one rotating
+file per path, for a caller of `NewFileAuditLogger`: it is shared, counts its
+users and closes with the last. Two processes on one path are not supported:
+each rotates under the other and events are lost. Nothing refuses it.
+
+An event is one line and one `write`, whole and in order, made before `Log`
+returns: no line waits in memory for another, and nothing flushes later. The
+line is encoded by hand into a pooled buffer and is byte for byte what
+`encoding/json` writes for the event (`audit_encode_test.go`: every byte,
+invalid UTF-8, U+2028, a random corpus and fuzz seeds); the timestamp is
+formatted once a second. Once warm a line allocates nothing. Its cost:
+`go test -run '^$' -bench BenchmarkAuditLog -benchmem ./pkg/auth/`.
+
+On `/metrics`: `unheaded_auth_audit_lines_total` (lines written whole),
+`unheaded_auth_audit_write_failures_total` (lines that were not),
+`unheaded_auth_audit_files_open` (rotating files held: 1 for a file, 0 for a
+stream or unset) and `unheaded_auth_audit_directory_replaced_total` (below).
 
 If the directory is moved aside or removed and another is put at its name while
 the service runs, the next rotation counts it

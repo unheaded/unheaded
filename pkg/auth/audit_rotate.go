@@ -105,6 +105,7 @@ func openRotatingFile(path string, maxBytes int64, keep int) (*rotatingFile, err
 		dir: dir, f: f, size: info.Size(), limit: maxBytes}
 	r.open = func(name string) (*os.File, error) { return makeSpare(r.dir, name) }
 	auditTrails.byPath[key] = r
+	auditFilesOpen.Set(float64(len(auditTrails.byPath)))
 	return r, nil
 }
 
@@ -312,6 +313,7 @@ func (r *rotatingFile) Close() error {
 	last := r.users == 0
 	if last {
 		delete(auditTrails.byPath, r.key)
+		auditFilesOpen.Set(float64(len(auditTrails.byPath)))
 	}
 	auditTrails.Unlock()
 	if !last {
