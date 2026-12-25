@@ -27,6 +27,7 @@ printf '%s\n' "\$url" >>"$T/urls"
 printf '%s\n' "\$*" >>"$T/args"
 kind=branch
 [[ "\$url" == *"event=schedule"* ]] && kind=scheduled
+[[ "\$url" == *"/repos/other/"* ]] && kind=extra
 [[ "\${FAKE_DOWN:-}" != "\$kind" ]] || { echo "curl: (22) The requested URL returned error: 403" >&2; exit 22; }
 cat "\${FAKE_DIR:-$HERE/testdata}/ci-runs-\$kind.json"
 FAKE
@@ -125,6 +126,50 @@ done
 : >"$T/urls"
 CI_STATUS_SCHEDULED_RUNS=40 run
 check "CI_STATUS_SCHEDULED_RUNS=40 is asked for" grep -qF 'event=schedule&status=completed&per_page=40' "$T/urls"
+
+# Other repositories (CI_STATUS_EXTRA_REPOS, S-MONITOR-MONITORS Phase 8): the
+# job that waits for the daily report lives in one. Their lines go into a file
+# of their own, under names of their own: the ci-develop SLO reads
+# min(unheaded_ci_run_success), and a red run elsewhere is not a red develop.
+X="$T/out/ci_status_extra.prom"
+check "no other repository named: no file for one" test ! -e "$X"
+extra() { # extra CONCLUSION: what the other repository answers
+	jq -n --arg c "$1" '{workflow_runs: [
+		{name: "Expect", path: ".github/workflows/expect-report.yml", event: "schedule", status: "completed", conclusion: "success", updated_at: "2026-12-23T12:50:00Z"},
+		{name: "Expect", path: ".github/workflows/expect-report.yml", event: "schedule", status: "completed", conclusion: $c, updated_at: "2026-12-24T12:50:00Z"},
+		{name: "Expect", path: ".github/workflows/expect-report.yml", event: "workflow_dispatch", status: "completed", conclusion: "success", updated_at: "2026-12-24T13:00:00Z"},
+		{name: "Odd", path: ".github/workflows/a\"b.yml", event: "schedule", status: "completed", conclusion: "success", updated_at: "2026-12-24T12:50:00Z"},
+		{name: "Late", path: ".github/workflows/ahead.yml", event: "schedule", status: "completed", conclusion: "success", updated_at: "2099-12-24T12:50:00Z"}]}' >"$T/bad/ci-runs-extra.json"
+}
+cp "$HERE/testdata/ci-runs-branch.json" "$HERE/testdata/ci-runs-scheduled.json" "$T/bad/"
+run && cp "$F" "$T/before"
+extra failure
+: >"$T/urls"
+FAKE_DIR="$T/bad" CI_STATUS_EXTRA_REPOS="other/daily" run && st=0 || st=$?
+at="$(epoch 2026-12-24T12:50:00Z)"
+check "another repository: when its job last finished, and that it failed" bash -c "[[ $st == 0 ]] && grep -qxF 'unheaded_ci_extra_run_finished_timestamp_seconds{repo=\"other/daily\",workflow=\"expect-report.yml\"} $at' '$X' && grep -qxF 'unheaded_ci_extra_run_success{repo=\"other/daily\",workflow=\"expect-report.yml\"} 0' '$X'"
+check "another repository: its scheduled runs alone are asked for, once" bash -c "[[ \$(grep -c '/repos/other/daily/actions/runs?event=schedule&status=completed&per_page=100' '$T/urls') == 1 && \$(wc -l <'$T/urls') == 3 ]]"
+check "another repository: a quote in a path and a run dated 2099 have no line" bash -c "[[ \$(grep -vc '^#' '$X') == 2 ]]"
+check "another repository: this one's file is what it was" cmp -s "$F" "$T/before"
+check "another repository: mode 0644, two files and nothing else" bash -c "[[ \$(stat -c %a '$X') == 644 && \$(ls -A '$T/out' | wc -l) == 2 ]]"
+check "every line of it passes huginn's regex" bash -c "! grep -vE '^(# (HELP|TYPE) [a-zA-Z_:][a-zA-Z0-9_:]*( .*)?|[a-zA-Z_:][a-zA-Z0-9_:]*(\{[^{}]*\})?[[:space:]]+[0-9.]+)$' '$X'"
+extra success
+FAKE_DIR="$T/bad" CI_STATUS_EXTRA_REPOS="other/daily" run
+check "another repository: green again" grep -qxF 'unheaded_ci_extra_run_success{repo="other/daily",workflow="expect-report.yml"} 1' "$X"
+cp "$X" "$T/xbefore"
+rm "$F"
+FAKE_DOWN=extra FAKE_DIR="$T/bad" CI_STATUS_EXTRA_REPOS="other/daily" run >/dev/null 2>&1 && st=0 || st=$?
+check "another repository does not answer: exit 1, its file stays, this one's is written" bash -c "[[ $st == 1 ]] && cmp -s '$X' '$T/xbefore' && cmp -s '$F' '$T/before' && [[ \$(ls -A '$T/out' | wc -l) == 2 ]]"
+echo '{"message": "Not Found"}' >"$T/bad/ci-runs-extra.json"
+FAKE_DIR="$T/bad" CI_STATUS_EXTRA_REPOS="other/daily" run >/dev/null 2>&1 && st=0 || st=$?
+check "another repository's answer is no list of runs: the same" bash -c "[[ $st == 1 ]] && cmp -s '$X' '$T/xbefore'"
+extra success
+FAKE_DIR="$T/bad" CI_STATUS_EXTRA_REPOS="other/daily other/second" run
+check "two repositories: both have their lines, under one HELP" bash -c "[[ \$(grep -c 'repo=\"other/second\"' '$X') == 2 && \$(grep -c 'repo=\"other/daily\"' '$X') == 2 && \$(grep -c '^# HELP' '$X') == 2 ]]"
+for bad in "other" "other/a/b" 'other/a"b' "../x" "a/1 a/2 a/3 a/4 a/5 a/6"; do
+	CI_STATUS_EXTRA_REPOS="$bad" run >/dev/null 2>&1 && st=0 || st=$?
+	check "CI_STATUS_EXTRA_REPOS=$bad is refused with exit 2" test "$st" -eq 2
+done
 
 echo "ci-status-textfile: $pass passed, $fail failed"
 [[ "$fail" -eq 0 ]]

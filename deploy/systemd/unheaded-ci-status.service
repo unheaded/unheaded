@@ -21,6 +21,9 @@ After=network-online.target
 
 [Service]
 Type=oneshot
+# CI_STATUS_* of this host; CI_STATUS_EXTRA_REPOS names the daily report's
+# repository, once there is one (wiki/Service-Warden.md, "The daily report").
+EnvironmentFile=-/etc/unheaded/ci-status.env
 ExecStart=/usr/local/lib/unheaded/monitoring/ci-status-textfile.sh /var/lib/unheaded/textfile
 TimeoutStartSec=60s
 
