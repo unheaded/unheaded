@@ -323,134 +323,174 @@ func TestAuditLogger_LinesAreCounted(t *testing.T) {
 // what makes the trail one per process: a second file on the same path,
 // opened by hand, rotates under the first and loses events.
 //
-// It fails a non-test file that calls NewFileAuditLogger, that reads
-// AUTH_AUDIT_LOG from the environment, or that passes a config's AuditLog to
-// anything in package os.
+// The rule is about names, not about calls, so that no indirection passes:
+// a non-test Go file outside pkg/auth fails if it mentions the identifier
+// NewFileAuditLogger (called, taken as a value, dot-imported, under any
+// import name), a field or selector AuditLog (read into a variable, passed
+// to a wrapper, given to os or io/ioutil), or the text AUTH_AUDIT_LOG in a
+// string (read by os, by syscall, through a constant). A unit file, an env
+// file and the docs name the setting; they are not Go and are not looked at.
 func TestNobodyElseOpensTheAuditTrail(t *testing.T) {
 	root := filepath.Join("..", "..")
+	auth, err := filepath.Abs(".")
+	if err != nil {
+		t.Fatal(err)
+	}
 	fset := token.NewFileSet()
 	files := 0
-	for _, top := range []string{"cmd", "pkg", "services", "arch", "tools", "deploy", "tests"} {
-		err := filepath.WalkDir(filepath.Join(root, top), func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				if os.IsNotExist(err) {
-					return nil
-				}
-				return err
-			}
-			if d.IsDir() {
-				switch {
-				case d.Name() == "node_modules", d.Name() == "vendor", d.Name() == "testdata":
-					return filepath.SkipDir
-				case path == filepath.Join(root, "pkg", "auth"):
-					return filepath.SkipDir // this package: the door itself
-				}
+	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if os.IsNotExist(err) {
 				return nil
 			}
-			if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-				return nil
+			return err
+		}
+		if d.IsDir() {
+			if abs, _ := filepath.Abs(path); abs == auth {
+				return filepath.SkipDir // this package: the door itself
 			}
-			f, err := parser.ParseFile(fset, path, nil, 0)
-			if err != nil {
-				return nil // the build judges it
-			}
-			files++
-			for _, fault := range auditTrailFaults(fset, f) {
-				t.Errorf("%s", fault)
+			switch d.Name() {
+			case ".git", "node_modules", "vendor", "testdata", "target":
+				return filepath.SkipDir
 			}
 			return nil
-		})
-		if err != nil {
-			t.Fatal(err)
 		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		f, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			return nil // the build judges it
+		}
+		files++
+		for _, fault := range auditTrailFaults(fset, f) {
+			t.Errorf("%s", fault)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if files < 500 {
-		t.Fatalf("parsed only %d files: the walk is broken", files)
+	if files < 900 {
+		t.Fatalf("parsed only %d files from the repository's root: the walk is broken", files)
 	}
 }
 
-// auditTrailFaults is where f opens an audit trail for itself.
+// auditTrailFaults is where f names the audit trail's opener, a config's
+// AuditLog or the setting.
 func auditTrailFaults(fset *token.FileSet, f *ast.File) []string {
 	var out []string
-	osName := "" // what this file calls package os
-	for _, imp := range f.Imports {
-		if strings.Trim(imp.Path.Value, `"`) == "os" {
-			osName = "os"
-			if imp.Name != nil {
-				osName = imp.Name.Name
-			}
-		}
-	}
 	ast.Inspect(f, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-		sel, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok {
-			return true
-		}
-		if sel.Sel.Name == "NewFileAuditLogger" {
-			out = append(out, fmt.Sprintf("%s: NewFileAuditLogger opens an audit file of its own: take the trail from auth.NewServiceAudit", fset.Position(call.Pos())))
-		}
-		pkg, _ := sel.X.(*ast.Ident)
-		if pkg == nil || osName == "" || pkg.Name != osName {
-			return true
-		}
-		for _, arg := range call.Args {
-			ast.Inspect(arg, func(n ast.Node) bool {
-				switch v := n.(type) {
-				case *ast.BasicLit:
-					if v.Kind == token.STRING && strings.Trim(v.Value, "`\"") == "AUTH_AUDIT_LOG" {
-						out = append(out, fmt.Sprintf("%s: %s.%s reads AUTH_AUDIT_LOG: the setting is pkg/auth's to read (LoadServiceAuthConfig) and to open (NewServiceAudit)", fset.Position(call.Pos()), osName, sel.Sel.Name))
-					}
-				case *ast.SelectorExpr:
-					if v.Sel.Name == "AuditLog" {
-						out = append(out, fmt.Sprintf("%s: %s.%s is given a config's AuditLog: only auth.NewServiceAudit opens the trail", fset.Position(call.Pos()), osName, sel.Sel.Name))
-					}
-				}
-				return true
-			})
+		switch v := n.(type) {
+		case *ast.Ident:
+			switch v.Name {
+			case "NewFileAuditLogger":
+				out = append(out, fmt.Sprintf("%s: NewFileAuditLogger is named: a service's trail comes from auth.NewServiceAudit and from nowhere else", fset.Position(v.Pos())))
+			case "AuditLog":
+				out = append(out, fmt.Sprintf("%s: a config's AuditLog is named: only pkg/auth reads it, and only auth.NewServiceAudit opens it", fset.Position(v.Pos())))
+			}
+		case *ast.BasicLit:
+			if v.Kind == token.STRING && strings.Contains(v.Value, "AUTH_AUDIT_LOG") {
+				out = append(out, fmt.Sprintf("%s: AUTH_AUDIT_LOG is named in a string: the setting is pkg/auth's to read (LoadServiceAuthConfig) and to open (NewServiceAudit)", fset.Position(v.Pos())))
+			}
 		}
 		return true
 	})
 	return out
 }
 
-// The rule above sees each of the three faults, and nothing in a file that
-// has none: a rule that cannot fail proves nothing.
+// The rule above sees every way round it that the second review tried, and
+// nothing in a file that only takes its trail from NewServiceAudit: a rule
+// that cannot fail proves nothing.
 func TestNobodyElseOpensTheAuditTrail_SeesEachFault(t *testing.T) {
-	cases := map[string]int{
-		`package x
+	faulty := map[string]string{
+		"called": `package x
 import "unheaded/pkg/auth"
-func f() { l, _ := auth.NewFileAuditLogger("/var/log/x", "x"); _ = l }`: 1,
-		`package x
+func f() { l, _ := auth.NewFileAuditLogger("/var/log/x", "x"); _ = l }`,
+		"auth imported under another name": `package x
+import a "unheaded/pkg/auth"
+func f() { l, _ := a.NewFileAuditLogger("/var/log/x", "x"); _ = l }`,
+		"auth dot-imported": `package x
+import . "unheaded/pkg/auth"
+func f() { l, _ := NewFileAuditLogger("/var/log/x", "x"); _ = l }`,
+		"the function taken as a value": `package x
+import "unheaded/pkg/auth"
+var open = auth.NewFileAuditLogger
+func f() { l, _ := open("/var/log/x", "x"); _ = l }`,
+		"the setting read by os": `package x
 import "os"
-func f() string { return os.Getenv("AUTH_AUDIT_LOG") }`: 1,
-		`package x
+func f() string { return os.Getenv("AUTH_AUDIT_LOG") }`,
+		"the setting looked up under another name for os": `package x
 import stdos "os"
-func f() { v, _ := stdos.LookupEnv("AUTH_AUDIT_LOG"); _ = v }`: 1,
-		`package x
+func f() { v, _ := stdos.LookupEnv("AUTH_AUDIT_LOG"); _ = v }`,
+		"the path given to os": `package x
 import "os"
-func f(cfg struct{ AuditLog string }) { f, _ := os.OpenFile(cfg.AuditLog, os.O_APPEND|os.O_WRONLY, 0o600); _ = f }`: 1,
-		`package x
+func f(cfg struct{ AuditLog string }) { f, _ := os.OpenFile(cfg.AuditLog, os.O_APPEND|os.O_WRONLY, 0o600); _ = f }`,
+		"the path through a variable": `package x
 import "os"
-func f(cfg struct{ AuditLog string }) { f, _ := os.Create(cfg.AuditLog + ".copy"); _ = f }`: 1,
-		`package x
+func f(cfg struct{ AuditLog string }) { p := cfg.AuditLog; f, _ := os.OpenFile(p, os.O_APPEND|os.O_WRONLY, 0o600); _ = f }`,
+		"the path through a wrapper": `package x
+import "os"
+func open(p string) { f, _ := os.OpenFile(p, os.O_APPEND|os.O_WRONLY, 0o600); _ = f }
+func f(cfg struct{ AuditLog string }) { open(cfg.AuditLog) }`,
+		"the variable's name in a constant": `package x
+import "os"
+const key = "AUTH_AUDIT_LOG"
+func f() string { return os.Getenv(key) }`,
+		"the environment read by syscall": `package x
+import "syscall"
+func f() string { v, _ := syscall.Getenv("AUTH_AUDIT_LOG"); return v }`,
+		"os dot-imported": `package x
+import . "os"
+func f() string { return Getenv("AUTH_AUDIT_LOG") }`,
+		"a file of one's own handed to NewAuditLogger": `package x
+import (
+	"os"
+	"path/filepath"
+	"unheaded/pkg/auth"
+)
+func f(cfg auth.ServiceAuthConfig) { d := filepath.Dir(cfg.AuditLog); f, _ := os.OpenFile(filepath.Join(d, "auth-audit.log"), os.O_APPEND|os.O_WRONLY, 0o600); _ = auth.NewAuditLogger(f, "x") }`,
+		"io/ioutil in place of os": `package x
+import "io/ioutil"
+func f(cfg struct{ AuditLog string }) { _ = ioutil.WriteFile(cfg.AuditLog, nil, 0o600) }`,
+		"os.OpenRoot of the path's directory": `package x
+import (
+	"os"
+	"path/filepath"
+)
+func f(cfg struct{ AuditLog string }) { r, _ := os.OpenRoot(filepath.Dir(cfg.AuditLog)); _ = r }`,
+		"the setting in an env list for a child": `package x
+func f(path string) []string { return []string{"AUTH_AUDIT_LOG=" + path} }`,
+		"the config built with the field set": `package x
+import "unheaded/pkg/auth"
+func f() auth.ServiceAuthConfig { return auth.ServiceAuthConfig{ServiceName: "x", AuditLog: "/var/log/x"} }`,
+	}
+	for how, src := range faulty {
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, "x.go", src, 0)
+		if err != nil {
+			t.Fatalf("%s: %v", how, err)
+		}
+		if got := auditTrailFaults(fset, f); len(got) == 0 {
+			t.Errorf("not seen: %s\n%s", how, src)
+		}
+	}
+	clean := `package x
 import (
 	"os"
 	"unheaded/pkg/auth"
 )
-func f(cfg auth.ServiceAuthConfig) { audit, _ := auth.NewServiceAudit(cfg); _ = audit; _ = os.Getenv("AUTH_ENABLED"); _ = cfg.AuditLog != "" }`: 0,
+func f(cfg auth.ServiceAuthConfig) (func(auth.AuditEvent), error) {
+	_ = os.Getenv("AUTH_ENABLED")
+	_ = auth.NewAuditLogger(os.Stderr, cfg.ServiceName) // a logger of one's own on stderr is not the trail's file
+	return auth.NewServiceAudit(cfg)
+}`
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "x.go", clean, 0)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for src, want := range cases {
-		fset := token.NewFileSet()
-		f, err := parser.ParseFile(fset, "x.go", src, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := auditTrailFaults(fset, f); len(got) != want {
-			t.Errorf("%d faults, want %d, in:\n%s\n%v", len(got), want, src, got)
-		}
+	if got := auditTrailFaults(fset, f); len(got) != 0 {
+		t.Errorf("a file that takes its trail from NewServiceAudit is faulted: %v", got)
 	}
 }

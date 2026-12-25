@@ -183,7 +183,8 @@ func TestAuditLogger_StampsTheSecond(t *testing.T) {
 	auditTimeNow = func() time.Time { return *now.Load() }
 	var w countingWriter
 	l := NewAuditLogger(&w, "svc")
-	start := time.Date(2026, 12, 25, 23, 59, 58, 0, time.FixedZone("east", 3*3600))
+	// Not on the second: a stamp is to the second, with no fraction.
+	start := time.Date(2026, 12, 25, 23, 59, 58, 123456789, time.FixedZone("east", 3*3600))
 	for i, step := range []time.Duration{0, 300 * time.Millisecond, 999 * time.Millisecond, time.Second, 2 * time.Second, 2*time.Second + 1, time.Second, -time.Hour, 0, 86400 * time.Second} {
 		at := start.Add(step)
 		now.Store(&at)
@@ -194,6 +195,9 @@ func TestAuditLogger_StampsTheSecond(t *testing.T) {
 		}
 		if want := at.UTC().Format(time.RFC3339); e.Timestamp != want {
 			t.Fatalf("step %v stamped %s, want %s", step, e.Timestamp, want)
+		}
+		if len(e.Timestamp) != len("2026-12-25T20:59:58Z") || strings.Contains(e.Timestamp, ".") {
+			t.Fatalf("step %v stamped %s: not a whole second", step, e.Timestamp)
 		}
 	}
 	// A stamp the caller gives is kept.
@@ -262,5 +266,33 @@ func TestAuditLogger_OrdersWritesToAPlainWriter(t *testing.T) {
 	wg.Wait()
 	if w.writes.Load() != 800 || w.overlaps.Load() != 0 {
 		t.Fatalf("%d writes, %d of them while another was inside the writer", w.writes.Load(), w.overlaps.Load())
+	}
+}
+
+// A line longer than a buffer worth keeping is written whole, and its buffer
+// does not go back to the pool to be held for ever.
+func TestAuditLogger_ALongLinesBufferIsNotKept(t *testing.T) {
+	if raceDetector {
+		t.Skip("the race detector empties sync.Pool on purpose")
+	}
+	var w countingWriter
+	l := NewAuditLogger(&w, "svc")
+	long := strings.Repeat("s", 4*auditBufferKeep)
+	l.Log(AuditEvent{Timestamp: "t", EventType: "test", Subject: long})
+	if len(w.writes) != 1 || !bytes.Contains(w.writes[0], []byte(long)) {
+		t.Fatal("a long line was not written whole in one write")
+	}
+	// What this goroutine put back last is what it gets first.
+	buf := auditBuffers.Get().(*[]byte)
+	defer auditBuffers.Put(buf)
+	if cap(*buf) > auditBufferKeep {
+		t.Fatalf("the pool holds a buffer of %d bytes after one long line, want at most %d", cap(*buf), auditBufferKeep)
+	}
+	// And a line of ordinary length does go back.
+	l.Log(AuditEvent{Timestamp: "t", EventType: "test", Subject: strings.Repeat("s", 1024)})
+	kept := auditBuffers.Get().(*[]byte)
+	defer auditBuffers.Put(kept)
+	if cap(*kept) < 1024 {
+		t.Fatalf("the buffer of an ordinary line did not go back to the pool (got one of %d bytes)", cap(*kept))
 	}
 }

@@ -206,9 +206,17 @@ func liveFileRefusal(dir *os.Root, name, path string, err error) error {
 		target, _ := dir.Readlink(name)
 		return fmt.Errorf("audit log %s is a symbolic link to %q: name the file itself (its directory may be a link), or /dev/stdout or /dev/stderr for the service's own output", path, target)
 	case lerr == nil && !named.Mode().IsRegular():
-		return fmt.Errorf("audit log %s is not a regular file (%s): name a file, or /dev/stdout or /dev/stderr for the service's own output", path, named.Mode().Type())
+		return notATrail(path, fmt.Sprintf("is not a regular file (%s)", named.Mode().Type()))
 	}
 	return fmt.Errorf("audit log %s: %w", path, err)
+}
+
+// notATrail refuses a destination that can hold no trail, a file's name or a
+// stream alike, in one line that says what else to set. Unset is named
+// because it is what whoever set /dev/null wanted: refusals in the journal,
+// and no file.
+func notATrail(path, why string) error {
+	return fmt.Errorf("audit log %s %s: name a file, or /dev/stdout or /dev/stderr for the service's own output, or leave AUTH_AUDIT_LOG unset to write to the journal", path, why)
 }
 
 // makeSpare makes the next live file under the spare name in dir, 0600.
