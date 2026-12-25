@@ -52,26 +52,30 @@ func loadCanary(dir string) (string, error) {
 }
 
 func writeCanaryFiles(root *os.Root) (string, error) {
-	const name, hash, tmp = "canary.key", "canary.sha256", "canary.sha256.tmp"
+	const name, hash = "canary.key", "canary.sha256"
 	key, err := canaryKey(root, name)
 	if err != nil {
 		return "", err
 	}
 	sum := sha256.Sum256([]byte(key))
-	// Whatever holds the temporary name goes, a planted link as itself, and
-	// O_EXCL then makes the file or fails: nothing is written through a link.
-	_ = root.Remove(tmp)
-	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	// The hash is written under a temporary name of this start's own, made
+	// with O_EXCL, and renamed over what holds its name, a planted link as
+	// itself: nothing is written through a link, and two starts never meet
+	// on a name.
+	tmp, err := temporaryName(hash)
 	if err != nil {
 		return "", err
 	}
-	_, werr := io.WriteString(f, hex.EncodeToString(sum[:])+"\n")
-	if err := errors.Join(werr, f.Sync(), f.Close()); err != nil {
-		return "", errors.Join(err, root.Remove(tmp))
+	if err := writeOwnFile(root, tmp, []byte(hex.EncodeToString(sum[:])+"\n")); err != nil {
+		return "", err
 	}
 	if err := root.Rename(tmp, hash); err != nil {
 		return "", errors.Join(err, root.Remove(tmp))
 	}
+	// The hash is in place: what killed starts left under its temporary
+	// names is of no use. A start still on its way may lose its file to
+	// this and refuse; it started beside one that has finished.
+	clearTemporaries(root, hash)
 	return key, nil
 }
 
@@ -113,5 +117,6 @@ func readCanary(root *os.Root, name string) (string, error) {
 	if !canaryShape(key) {
 		return "", fmt.Errorf("%s: not a uhk_ key: remove it to have a new one made (canary.sha256 changes with it)", name)
 	}
+	clearTemporaries(root, name)
 	return key, nil
 }

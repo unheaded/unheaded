@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 
+	"unheaded/pkg/auth/internal/once"
 	"unheaded/pkg/metrics/auto"
 	"unheaded/pkg/metrics/prom"
 )
@@ -137,7 +138,10 @@ func (a *AuditLogger) Log(event AuditEvent) {
 	event.Endpoint = capAuditField(event.Endpoint)
 	event.Method = capAuditField(event.Method)
 
-	buf := auditBuffers.Get().(*[]byte)
+	buf, ok := auditBuffers.Get().(*[]byte)
+	if !ok { // the pool holds nothing else: for the linter, and for whoever changes the pool
+		buf = new([]byte)
+	}
 	line := appendAuditEvent((*buf)[:0], &event)
 
 	var written int
@@ -257,14 +261,30 @@ func NewServiceAudit(cfg ServiceAuthConfig) (func(AuditEvent), error) {
 	return l.log, nil
 }
 
-// serviceTrails is the process's audit trails by destination: the cleaned
-// absolute path of a file, or the descriptor of a stream (so /dev/stderr and
-// /dev/fd/2 are one). A trail stays for the life of the process, as the
+// serviceTrails is the process's audit trails. A trail is found by what it
+// writes to, not by how that was spelled: a rotating file is one object for
+// a file under every name (auditTrails), and a stream is the open file its
+// descriptor leads to (os.SameFile), so /dev/stderr, /dev/fd/2 and a second
+// descriptor on the same pipe are one. byName is only the short way back for
+// a spelling already seen. A trail stays for the life of the process, as the
 // services that hold one do.
 var serviceTrails = struct {
 	sync.Mutex
-	byDestination map[string]*AuditLogger
-}{byDestination: map[string]*AuditLogger{}}
+	byName map[string]*AuditLogger
+}{byName: map[string]*AuditLogger{}}
+
+// A process that is asked to forget what it holds (a test's start and end)
+// closes its trails: they hold a file and a directory, or a descriptor.
+func init() {
+	once.Register(func() {
+		serviceTrails.Lock()
+		defer serviceTrails.Unlock()
+		for _, l := range serviceTrails.byName {
+			_ = l.Close()
+		}
+		serviceTrails.byName = map[string]*AuditLogger{}
+	})
+}
 
 // errAuditTrailOfAnother is two service names asking for one trail.
 var errAuditTrailOfAnother = errors.New("one audit trail, two service names")
@@ -275,27 +295,56 @@ var errAuditTrailOfAnother = errors.New("one audit trail, two service names")
 // the program (two configurations built for one process), not in a setting,
 // so it is refused in those words and not papered over.
 func serviceTrailFor(path, service string) (*AuditLogger, error) {
-	destination, err := filepath.Abs(path)
+	name, err := filepath.Abs(path)
 	if fd, stream := auditStreamFD(path); stream {
-		destination, err = "/dev/fd/"+strconv.Itoa(fd), nil
+		name, err = "/dev/fd/"+strconv.Itoa(fd), nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("audit log %s: %w", path, err)
 	}
 	serviceTrails.Lock()
 	defer serviceTrails.Unlock()
-	if l := serviceTrails.byDestination[destination]; l != nil {
-		if l.service != service {
-			return nil, fmt.Errorf("%w: %s is the trail of %q in this process and %q asks for it; this is a fault in the program, which builds its auth with two names, not in AUTH_AUDIT_LOG", errAuditTrailOfAnother, path, l.service, service)
+	l := serviceTrails.byName[name]
+	if l == nil {
+		opened, err := NewFileAuditLogger(path, service)
+		if err != nil {
+			return nil, err
 		}
-		return l, nil
+		l = opened
+		for _, held := range serviceTrails.byName {
+			if sameAuditDestination(held, opened) {
+				// Another name of a trail this process has: the logger just
+				// made gives up its share of the file, or its descriptor.
+				_ = opened.Close()
+				l = held
+				break
+			}
+		}
+		serviceTrails.byName[name] = l
 	}
-	l, err := NewFileAuditLogger(path, service)
-	if err != nil {
-		return nil, err
+	if l.service != service {
+		return nil, fmt.Errorf("%w: %s is the trail of %q in this process and %q asks for it; this is a fault in the program, which builds its auth with two names, not in AUTH_AUDIT_LOG", errAuditTrailOfAnother, path, l.service, service)
 	}
-	serviceTrails.byDestination[destination] = l
 	return l, nil
+}
+
+// sameAuditDestination reports whether two loggers write to one thing: the
+// same rotating file, or streams that are one open file.
+func sameAuditDestination(a, b *AuditLogger) bool {
+	if a.w == b.w {
+		return true
+	}
+	fa, ok := a.w.(*os.File)
+	if !ok {
+		return false
+	}
+	fb, ok := b.w.(*os.File)
+	if !ok {
+		return false
+	}
+	ia, erra := fa.Stat()
+	ib, errb := fb.Stat()
+	return erra == nil && errb == nil && os.SameFile(ia, ib)
 }
 
 // stderrAudit records refusals in the service's journal.

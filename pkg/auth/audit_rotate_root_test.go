@@ -808,3 +808,250 @@ func TestRotatingFile_ReplacedByADirectoryThatCannotBeWritten(t *testing.T) {
 		}
 	}
 }
+
+// One file is one trail in a process under every name it can be reached by:
+// through a directory that is a link, by a relative path, and by a hard link
+// to the live file. The quiet logger of one name loses nothing to the busy
+// logger of another, across many more rotations than generations.
+func TestRotatingFile_OneFileIsOneTrailUnderEveryName(t *testing.T) {
+	withAuditStderr(t)
+	const maxBytes, keep = 400, 3
+	base := t.TempDir()
+	dir := filepath.Join(base, "log")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "audit.log")
+	linked := filepath.Join(base, "linked")
+	if err := os.Symlink(dir, linked); err != nil {
+		t.Fatal(err)
+	}
+	first, err := openRotatingFile(path, maxBytes, keep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	hard := filepath.Join(dir, "second-name.log")
+	if err := os.Link(path, hard); err != nil {
+		t.Skipf("no hard links here: %v", err)
+	}
+	t.Chdir(base)
+	names := map[string]string{
+		"a directory that is a link":         filepath.Join(linked, "audit.log"),
+		"a relative path":                    filepath.Join("log", "audit.log"),
+		"a hard link":                        hard,
+		"a hard link, by a linked directory": filepath.Join(linked, "second-name.log"),
+	}
+	for how, name := range names {
+		again, err := openRotatingFile(name, maxBytes, keep)
+		if err != nil {
+			t.Fatalf("%s: %v", how, err)
+		}
+		defer again.Close()
+		if again != first {
+			t.Errorf("the same file by %s is a second rotating file", how)
+		}
+	}
+	if got := descriptorsUnder(t, dir); got != 2 {
+		t.Fatalf("%d descriptors in the log directory for five names of one file, want the root and the file", got)
+	}
+
+	// The loss this is about: a quiet logger by one name, a busy one by another.
+	quietFile, err := openRotatingFile(filepath.Join(linked, "audit.log"), maxBytes, keep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer quietFile.Close()
+	busy, quiet := NewAuditLogger(first, "busy"), NewAuditLogger(quietFile, "quiet")
+	n := 0
+	log := func(l *AuditLogger) {
+		l.Log(AuditEvent{Timestamp: "t", EventType: AuditAuthenticated, Result: "allowed", Subject: fmt.Sprintf("%06d", n)})
+		n++
+	}
+	log(quiet)
+	for i := 0; i < 300; i++ {
+		log(busy)
+	}
+	log(quiet)
+	log(busy)
+	held := heldSubjects(t, path, keep)
+	for i, subject := range held {
+		if want := fmt.Sprintf("%06d", n-len(held)+i); subject != want {
+			t.Fatalf("event %d of the trail is %s, want %s: the logger of another name wrote somewhere else (%v)", i, subject, want, held)
+		}
+	}
+	// A hard link made now, to the file that is live after the rotations, is
+	// found by that file.
+	current := filepath.Join(dir, "name-of-the-live-file-now.log")
+	if err := os.Link(path, current); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := openRotatingFile(current, maxBytes, keep); err != nil || again != first {
+		t.Errorf("a hard link to the file that is live now is a second rotating file (%v)", err)
+	} else {
+		defer again.Close()
+	}
+	// After rotations the names still find the one trail: the directory by
+	// its link, and the path as it was first written.
+	for _, name := range []string{filepath.Join(linked, "audit.log"), path, filepath.Join("log", "audit.log")} {
+		again, err := openRotatingFile(name, maxBytes, keep)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer again.Close()
+		if again != first {
+			t.Errorf("%s is a second rotating file after rotations", name)
+		}
+	}
+}
+
+// A rotating file that is written after its last Close is refused: it does
+// not open its directory and a file again behind the table's back (where the
+// next opener of the path would get a second rotating file), says nothing
+// false about a replaced directory, and the line is counted as failed.
+func TestRotatingFile_WriteAfterTheLastCloseIsRefused(t *testing.T) {
+	buf := withAuditStderr(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "audit.log")
+	f, err := openRotatingFile(path, 20, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := NewAuditLogger(f, "svc")
+	writeLines(t, f, 0, 2) // at the limit: the next write rotates
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	replaced, failed, files := auditDirReplaced.Value(), auditWriteFailures.Value(), auditFilesOpen.Value()
+	if _, err := fmt.Fprintf(f, "line-after-close\n"); !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("a write after the last Close = %v, want it refused as closed", err)
+	}
+	l.Log(AuditEvent{EventType: "after-close"})
+	if got := auditWriteFailures.Value() - failed; got != 1 {
+		t.Fatalf("%v failed lines counted for a logger of a closed file, want 1", got)
+	}
+	if got := descriptorsUnder(t, dir); got != 0 {
+		t.Fatalf("a closed rotating file holds %d descriptors again", got)
+	}
+	if buf.Len() != 0 || auditDirReplaced.Value() != replaced || auditFilesOpen.Value() != files {
+		t.Fatalf("a write after Close said %q, counted %v replaced directories and %v files", buf.String(), auditDirReplaced.Value()-replaced, auditFilesOpen.Value()-files)
+	}
+	if got, _ := os.ReadFile(path); strings.Contains(string(got), "after-close") {
+		t.Fatalf("a line was written after the last Close: %q", got)
+	}
+	// The path is free: one new rotating file, and the old one's stray Close
+	// does not take it out of the table.
+	again, err := openRotatingFile(path, 20, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if again == f {
+		t.Fatal("the closed rotating file was handed out again")
+	}
+	if err := f.Close(); err == nil {
+		t.Fatal("a Close with no user left reports nothing")
+	}
+	third, err := openRotatingFile(path, 20, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer third.Close()
+	if third != again {
+		t.Fatal("a stray Close of a closed file took the open one out of the table: the path has two rotating files")
+	}
+	if _, err := fmt.Fprintf(again, "still-open\n"); err != nil {
+		t.Fatalf("a stray Close of a closed file closed the open one: %v", err)
+	}
+}
+
+// After a rotation has followed a replaced directory, the trail is found by
+// the directory it rotates in now, under that directory's other names too.
+func TestRotatingFile_FoundByItsDirectoryAfterAReplacement(t *testing.T) {
+	withAuditStderr(t)
+	base := t.TempDir()
+	dir := filepath.Join(base, "log")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	first, err := openRotatingFile(filepath.Join(dir, "audit.log"), 20, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	writeLines(t, first, 0, 1)
+	replaceDir(t, dir)
+	writeLines(t, first, 1, 6) // rotations: the trail is in the new directory now
+	linked := filepath.Join(base, "linked")
+	if err := os.Symlink(dir, linked); err != nil {
+		t.Fatal(err)
+	}
+	again, err := openRotatingFile(filepath.Join(linked, "audit.log"), 20, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if again != first {
+		t.Fatal("the trail is not found by the directory it moved to: a second rotating file on its names")
+	}
+	// The directory that left holds a file of the same name: it is not this trail.
+	old, err := openRotatingFile(filepath.Join(dir+".moved", "audit.log"), 20, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+	if old == first {
+		t.Fatal("the file left behind in the directory that was moved aside is taken for the trail")
+	}
+}
+
+// Two moments when only one of the three ways finds the trail. The live file
+// has been removed and not put back yet: the directory finds it, where
+// opening the name would make a second file to rotate. The directory has
+// been replaced and no rotation has followed yet: the path as written finds
+// it, where the new directory would get a rotating file of its own for the
+// first one to walk into.
+func TestRotatingFile_FoundWhenItsFileOrItsDirectoryIsGone(t *testing.T) {
+	withAuditStderr(t)
+	base := t.TempDir()
+	dir := filepath.Join(base, "log")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "audit.log")
+	linked := filepath.Join(base, "linked")
+	if err := os.Symlink(dir, linked); err != nil {
+		t.Fatal(err)
+	}
+	first, err := openRotatingFile(path, 100, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	byDirectory, err := openRotatingFile(filepath.Join(linked, "audit.log"), 100, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer byDirectory.Close()
+	if byDirectory != first {
+		t.Fatal("with its live file removed, the trail is not found by its directory: a second rotating file")
+	}
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatalf("looking for the trail made a file under its name: %v", err)
+	}
+	replaceDir(t, dir)
+	byPath, err := openRotatingFile(path, 100, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer byPath.Close()
+	if byPath != first {
+		t.Fatal("with its directory replaced and no rotation yet, the trail is not found by its path: a second rotating file")
+	}
+	if got := descriptorsUnder(t, dir); got != 0 {
+		t.Fatalf("%d descriptors in the new directory before any rotation has followed", got)
+	}
+}

@@ -14,6 +14,8 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"strconv"
+	"strings"
 	"syscall"
 
 	"golang.org/x/crypto/ssh"
@@ -99,29 +101,97 @@ func openOwnFile(root *os.Root, name string) (*os.File, error) {
 // errOwnFileThere is makeOwnFile finding the name taken.
 var errOwnFileThere = errors.New("already there")
 
+// linkOwnFile gives a finished temporary file its name. A variable for the
+// tests: a filesystem without hard links is not at hand, and neither is the
+// moment between writing a key and naming it.
+var linkOwnFile = func(root *os.Root, tmp, name string) error { return root.Link(tmp, name) }
+
 // makeOwnFile makes name in root holding data, 0600, whole or not at all. The
 // bytes go to a temporary name, are synced, and the file then takes its name
-// by a hard link, which never replaces what is there: a start killed halfway
-// leaves a temporary file the next one clears (a planted link as itself, and
-// O_EXCL makes the file anew), not an empty key that stops every later start;
-// and of two starts at once, the second reads the first one's key
-// (errOwnFileThere) instead of putting its own over it.
+// by a hard link, which never replaces what is there. So a start killed
+// halfway leaves a temporary file, not an empty key that stops every later
+// start; and of two starts at once, the one that links second finds the name
+// taken (errOwnFileThere) and reads the first one's key instead of going on
+// with its own.
+//
+// The temporary name is this attempt's own (the process and eight random
+// bytes), made with O_EXCL: no start writes to or clears a file another
+// start is about to link. With one shared name a second start cleared the
+// first one's file and made its own under the name, and the first then
+// linked that and went on with a key the directory did not hold.
+//
+// Where the filesystem has no hard links the key is made under its own name
+// with O_EXCL, as it was before there was a temporary one: a kill between
+// making and writing it can then leave it cut short, and keyFile says what
+// to remove.
 func makeOwnFile(root *os.Root, name string, data []byte) error {
-	tmp := name + ".tmp"
+	tmp, err := temporaryName(name)
+	if err != nil {
+		return err
+	}
+	if err := writeOwnFile(root, tmp, data); err != nil {
+		return err
+	}
+	err = linkOwnFile(root, tmp, name)
+	switch {
+	case err == nil:
+	case errors.Is(err, fs.ErrNotExist):
+		// The temporary file is gone: a start that read the key has cleared
+		// what it took for leftovers. The key is there, then.
+		err = errOwnFileThere
+	default:
+		// The name is taken, or there are no hard links here. O_EXCL tells
+		// the two apart: it finds the name taken, or makes the key.
+		if err = writeOwnFile(root, name, data); errors.Is(err, fs.ErrExist) {
+			err = errOwnFileThere
+		}
+	}
 	_ = root.Remove(tmp)
-	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	return err
+}
+
+// temporaryName is a name beside name for one attempt alone: the process
+// and eight random bytes.
+func temporaryName(name string) (string, error) {
+	var nonce [8]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return "", err
+	}
+	return name + ".tmp." + strconv.Itoa(os.Getpid()) + "." + hex.EncodeToString(nonce[:]), nil
+}
+
+// writeOwnFile makes name in root with data, 0600, synced; the name must be
+// free. A failed write takes the file away again.
+func writeOwnFile(root *os.Root, name string, data []byte) error {
+	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
 	_, werr := f.Write(data)
 	if err := errors.Join(werr, f.Sync(), f.Close()); err != nil {
-		return errors.Join(err, root.Remove(tmp))
+		return errors.Join(err, root.Remove(name))
 	}
-	err = root.Link(tmp, name)
-	if errors.Is(err, fs.ErrExist) {
-		err = errOwnFileThere
+	return nil
+}
+
+// clearTemporaries removes what starts that were killed left beside name:
+// <name>.tmp.* (and <name>.tmp, the one name an earlier build used), each as
+// itself, a link not followed. It is called once the key under name has been
+// read: nothing under a temporary name is of use then, to this start or to
+// one still on its way, which will find the name taken. What cannot be
+// removed stays and stops nothing.
+func clearTemporaries(root *os.Root, name string) {
+	d, err := root.Open(".")
+	if err != nil {
+		return
 	}
-	return errors.Join(err, root.Remove(tmp))
+	names, _ := d.Readdirnames(-1)
+	_ = d.Close()
+	for _, n := range names {
+		if n == name+".tmp" || strings.HasPrefix(n, name+".tmp.") {
+			_ = root.Remove(n)
+		}
+	}
 }
 
 // keyFile reads the size-byte key called name in root, or makes it.
@@ -153,6 +223,7 @@ func keyFile(root *os.Root, name string, size int) ([]byte, error) {
 		// killed between making the file and writing it.
 		return nil, fmt.Errorf("%s: %d bytes, want %d: remove it to have a new one made", name, len(b), size)
 	}
+	clearTemporaries(root, name)
 	return b, nil
 }
 

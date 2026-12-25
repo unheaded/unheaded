@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"unheaded/pkg/auth/internal/once"
 )
 
 const (
@@ -32,8 +34,9 @@ type ServiceTokenMinter struct {
 	kid   string
 	clock func() time.Time
 
-	mu    sync.Mutex
-	cache map[string]mintedToken
+	mu     sync.Mutex
+	cache  map[string]mintedToken
+	signed int // tokens signed, for the tests: one for each target while its token is good
 }
 
 type mintedToken struct {
@@ -60,15 +63,81 @@ func NewServiceTokenMinter(name string, priv ed25519.PrivateKey, kid string, clo
 	return &ServiceTokenMinter{name: name, priv: priv, kid: kid, clock: clock, cache: make(map[string]mintedToken)}, nil
 }
 
-// LoadServiceTokenMinter reads the service's key file (LoadPrivateKey, so a
-// group/other-readable file is refused) and returns its minter.
+// LoadServiceTokenMinter gives the process's minter for the service's key
+// file (checked as LoadPrivateKey checks it, so a group/other-readable file
+// is refused).
+//
+// One process has one minter for a key file as its path is written
+// (writtenPath): every caller gets the same one,
+// so the private key is read once and there is one cache of tokens for each
+// target. A service used to hold one for each client it built (the BFF, the
+// Wotan client, a proxy), each with the key in memory and a token of its own
+// for the same target.
+//
+// A key replaced on disk is seen as it was before: by a call made after the
+// replacement, and never by a minter a caller already holds. Each call opens
+// the file and looks at what it opened (size, time of change, inode); when
+// that is not what the held minter was read from, the key is read again and
+// a new minter takes its place for later callers. A caller that loads its
+// minter once at start keeps the old key until it restarts; one that loads
+// at each use has the new key at its next use.
+//
+// name is the identity the key mints as. A second name on one key file is
+// refused: it is a fault in the program, not in a setting.
 func LoadServiceTokenMinter(name, keyFile string) (*ServiceTokenMinter, error) {
-	priv, kid, err := LoadPrivateKey(keyFile)
+	f, st, err := openPrivateKey(keyFile)
 	if err != nil {
 		return nil, err
 	}
-	return NewServiceTokenMinter(name, priv, kid, nil)
+	defer func() { _ = f.Close() }() // read-only
+	stamp := fileStamp{size: st.Size(), mtime: st.ModTime(), ino: inodeOf(st)}
+	destination := writtenPath(keyFile)
+	keyMinters.mu.Lock()
+	defer keyMinters.mu.Unlock()
+	held := keyMinters.held[destination]
+	if held != nil {
+		if held.minter.name != name {
+			return nil, fmt.Errorf("auth: service key %s mints as %q in this process and is asked for as %q: one key is one identity; this is a fault in the program, which loads its key under two names", keyFile, held.minter.name, name)
+		}
+		if held.stamp == stamp {
+			return held.minter, nil
+		}
+	}
+	priv, kid, err := readPrivateKey(f, keyFile)
+	if err != nil {
+		return nil, err
+	}
+	m, err := NewServiceTokenMinter(name, priv, kid, nil)
+	if err != nil {
+		return nil, err
+	}
+	keyMinters.held[destination] = &heldMinter{minter: m, stamp: stamp}
+	return m, nil
 }
+
+// heldMinter is a minter and the state of the key file it was read from.
+type heldMinter struct {
+	minter *ServiceTokenMinter
+	stamp  fileStamp
+}
+
+// minterTable is the process's minters by key file.
+type minterTable struct {
+	mu   sync.Mutex
+	held map[string]*heldMinter
+}
+
+func (t *minterTable) forget() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.held = map[string]*heldMinter{}
+}
+
+var keyMinters = func() *minterTable {
+	t := &minterTable{held: map[string]*heldMinter{}}
+	once.Register(t.forget)
+	return t
+}()
 
 // Name returns the service name tokens are minted for (their sub).
 func (m *ServiceTokenMinter) Name() string { return m.name }
@@ -173,6 +242,7 @@ func (m *ServiceTokenMinter) Mint(target string, opts ...MintOption) (string, er
 		return c.token, nil
 	}
 	exp := now.Add(EdDSAServiceTokenTTL)
+	m.signed++
 	tok, err := SignEdDSA(m.priv, m.kid, &JWTClaims{
 		Sub:   m.name,
 		Iss:   EdDSAServiceIssuer,

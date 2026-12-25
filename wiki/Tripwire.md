@@ -20,7 +20,7 @@ On east since 2026-11-24, in learn mode until 2026-11-26 08:22Z. The alerts belo
 | `limits.new_conns_per_second` | 20 | Per address, held by the nft table |
 | `limits.read_timeout` | 10s | The whole life of a connection |
 | `limits.read_bytes`, `limits.log_bytes` | 4096, 256 | Read at most, log at most (escaped) |
-| `state_dir` | `/var/lib/unheaded/honeypot` | The SSH host key and the password HMAC key, made at first start: regular files, 0600, the honeypot's own; a link, a FIFO or a file of the wrong size is refused with the directory and the name. A key takes its name only when it is whole (`<name>.tmp` first; one left by a killed start is cleared). A key refused as cut short was left by an older build: remove it and a new one is made |
+| `state_dir` | `/var/lib/unheaded/honeypot` | The SSH host key and the password HMAC key, made at first start: regular files, 0600, the honeypot's own; a link, a FIFO or a file of the wrong size is refused with the directory and the name. A key takes its name only when it is whole: it is written as `<name>.tmp.<pid>.<random>` and hard-linked to its name, so of two first starts at once both go on with the one key that is kept. What a killed start left under a temporary name is removed by the next start that reads the key. On a filesystem without hard links the key is made under its own name; a kill at that moment can leave it cut short. A key refused as cut short: remove it and a new one is made |
 | `decoys[]` | eight | `name`, `kind`, `port`, `banner`, `enabled` |
 
 - **Kinds:** `ssh` (a real handshake; every login is refused), `banner`, `http` (one 401), `silent`.
