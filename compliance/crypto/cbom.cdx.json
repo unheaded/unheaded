@@ -234,7 +234,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "cmd/honeypot/keys.go:19:ssh-library",
+      "bom-ref": "cmd/honeypot/keys.go:21:ssh-library",
       "name": "SSH (golang.org/x/crypto/ssh)",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -269,7 +269,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "cmd/honeypot/keys.go:19"
+          "value": "cmd/honeypot/keys.go:21"
         }
       ]
     },
