@@ -20,6 +20,7 @@ From `pkg/ports/ports.go`:
 | Alerting | 19130 | alert-mailer (ADR-100), `127.0.0.1` in `monitoring/docker-compose.yml` |
 | Alerting | 19131 | alert-mailer `/heartbeat/{host}` only (dead-man switch); loopback until `HEARTBEAT_LISTEN` |
 | Alerting | 19132 | warden `/health` and `/ready` only, `127.0.0.1` and nothing else ([[Warden|Service-Warden]]) |
+| Alerting | 19133 | alert-mailer `POST /v1/beat/{host}` only: the wardens' beats, TLS 1.3 (strict profile) and the sender's service token; off until `BEAT_HOSTS`, loopback until `ALERT_MAILER_BEAT_ADDR` names another address ([[Alerting]] "Beats") |
 | Log store | 19140 | logstore-writer: Vector's `well_logs` sink into the Well (S-E1-LIVE Evening 16); compose networks only, no published port |
 | Packages | 18888 | signed apt repo (reprepro) behind the `nginx` sysuser, `deploy/nginx/unheaded-apt.conf`: 127.0.0.1 and 192.168.13.2 only (S-IRON-GATE Phase 14; installs in E3) |
 | Applications | 20000-20099 | dashboard-backend 20000, kanban-app 20001, wiki-server 20002 |

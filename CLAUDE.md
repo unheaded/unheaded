@@ -1210,6 +1210,7 @@ All Unheaded services use high ports to avoid conflicts with standard dev tools 
 | alert-mailer | 19130 | HTTP | Alertmanager webhook to mail |
 | alert-mailer heartbeat | 19131 | HTTP | `/heartbeat/{host}` dead-man switch only (loopback until `HEARTBEAT_LISTEN`) |
 | warden | 19132 | HTTP | `/health` and `/ready` of the host's watcher of expected signals (ADR-116), loopback only; uid 16766 |
+| alert-mailer beats | 19133 | HTTPS | `POST /v1/beat/{host}` only: the wardens' beats (ADR-116), TLS strict and the sender's service token; off until `BEAT_HOSTS` |
 | dashboard-backend | 20000 | HTTP/WS | Observability |
 | kanban-app | 20001 | HTTP/WS | User Interface |
 | haproxy-edge | 21080/21443/21404 | HTTP/HTTPS/Stats | Edge LB: TLS term, rate limiting |
