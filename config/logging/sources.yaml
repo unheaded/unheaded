@@ -2000,3 +2000,15 @@ sources:
     status: gap
     since: "2026-12-25"
     note: "Not installed yet: the sitting of S-MONITOR-MONITORS Phase 12 installs it on east, which has no shipper"
+  # The daily signed report (ADR-116, S-MONITOR-MONITORS Phase 8).
+  - id: west/unheaded-daily-report
+    host: west
+    kind: journal-unit
+    match: unheaded-daily-report.service
+    retention: operational
+    max_silence: 26h
+    canary: "none: a line of each run; the window is the expectation"
+    owner: architect
+    status: gap
+    since: "2026-12-25"
+    note: "Not installed yet: S-MONITOR-MONITORS Step 247 installs it on west, with Stevie; shipped once its lines are seen in the log store"

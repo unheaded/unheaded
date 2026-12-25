@@ -1,0 +1,114 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# The job outside the house that waits for the daily signed report (ADR-116;
+# github.com/unheaded/unheaded, wiki/Service-Warden.md "The daily report"). It
+# does not run where this file is kept: it is copied by hand to
+# .github/workflows/expect-report.yml on the default branch of the report's own
+# public repository, beside daily-report.pub, the public half of the key that
+# signs. The host pushes the report to the branch `report` and to no other.
+#
+# It is red when there is no report of today, when the report is not signed by
+# that key, says a day to come, is a second one for its day, or is older than
+# the last one taken. Red is the only word it has: GitHub mails the person who
+# last changed the schedule below.
+#
+# In the report's repository, before the first run:
+#   - UNHEADED_COMMIT below: a commit of unheaded/unheaded whose cmd/warden has
+#     verify-report. Until it is set, every run is red.
+#   - a ruleset on the default branch that lets no deploy key past it. The push
+#     key can write to every branch that nothing protects, and whoever held it
+#     could otherwise change this file and the public key with the report.
+#   - GitHub switches a schedule off after 60 days in which nothing happened in
+#     a public repository, and starts it late when it is busy. The host reads
+#     when this job last ran (CI_STATUS_EXTRA_REPOS): each watches the other.
+name: Expect the daily report
+
+on:
+  schedule:
+    # After the host's own time (07:20 UTC and up to ten minutes) with room for
+    # a host that is switched on late; and after 02:00 UTC, because yesterday's
+    # report still holds until then (--max-age 26h, counted from its day's start).
+    - cron: "47 12 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: expect-report
+
+env:
+  UNHEADED_COMMIT: "set me"
+  # No go.mod is edited, every module is checked against the public checksum
+  # database, and the toolchain is the one setup-go reads from go.mod.
+  GOFLAGS: -mod=readonly
+  GOSUMDB: sum.golang.org
+  GOTOOLCHAIN: local
+
+jobs:
+  expect-report:
+    name: Today's report is here and holds
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: The verifier's commit is pinned
+        run: |
+          if ! [[ "$UNHEADED_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::UNHEADED_COMMIT is not a full commit of unheaded/unheaded"
+            exit 1
+          fi
+
+      - name: The public key, from the default branch
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: here
+          persist-credentials: false
+
+      - name: The report
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: report
+          path: day
+          persist-credentials: false
+
+      - name: The verifier's source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: unheaded/unheaded
+          ref: ${{ env.UNHEADED_COMMIT }}
+          path: unheaded
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: unheaded/go.mod
+          cache: false
+
+      - name: Build the verifier
+        run: cd unheaded && CGO_ENABLED=0 go build -trimpath -o ../warden ./cmd/warden
+
+      # Saved only when the whole job is green, so it holds the last report that
+      # was taken. A new key begins anew.
+      - name: The last report that was taken
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: seen
+          key: seen-${{ hashFiles('here/daily-report.pub') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: seen-${{ hashFiles('here/daily-report.pub') }}-
+
+      - name: Hold it against the key and the clock
+        id: hold
+        run: |
+          set -euo pipefail
+          seen=()
+          if [[ -e seen/report.txt ]]; then
+            seen=(--seen seen/report.txt)
+          else
+            echo "::notice::no earlier report to compare with: this is the first run, or the cache is gone"
+          fi
+          ./warden verify-report --pub here/daily-report.pub --max-age 26h "${seen[@]}" day/report.txt
+          mkdir -p seen
+          cp day/report.txt seen/report.txt
