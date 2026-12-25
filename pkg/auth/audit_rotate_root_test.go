@@ -1004,3 +1004,54 @@ func TestRotatingFile_FoundByItsDirectoryAfterAReplacement(t *testing.T) {
 		t.Fatal("the file left behind in the directory that was moved aside is taken for the trail")
 	}
 }
+
+// Two moments when only one of the three ways finds the trail. The live file
+// has been removed and not put back yet: the directory finds it, where
+// opening the name would make a second file to rotate. The directory has
+// been replaced and no rotation has followed yet: the path as written finds
+// it, where the new directory would get a rotating file of its own for the
+// first one to walk into.
+func TestRotatingFile_FoundWhenItsFileOrItsDirectoryIsGone(t *testing.T) {
+	withAuditStderr(t)
+	base := t.TempDir()
+	dir := filepath.Join(base, "log")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "audit.log")
+	linked := filepath.Join(base, "linked")
+	if err := os.Symlink(dir, linked); err != nil {
+		t.Fatal(err)
+	}
+	first, err := openRotatingFile(path, 100, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	byDirectory, err := openRotatingFile(filepath.Join(linked, "audit.log"), 100, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer byDirectory.Close()
+	if byDirectory != first {
+		t.Fatal("with its live file removed, the trail is not found by its directory: a second rotating file")
+	}
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatalf("looking for the trail made a file under its name: %v", err)
+	}
+	replaceDir(t, dir)
+	byPath, err := openRotatingFile(path, 100, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer byPath.Close()
+	if byPath != first {
+		t.Fatal("with its directory replaced and no rotation yet, the trail is not found by its path: a second rotating file")
+	}
+	if got := descriptorsUnder(t, dir); got != 0 {
+		t.Fatalf("%d descriptors in the new directory before any rotation has followed", got)
+	}
+}

@@ -308,9 +308,11 @@ func TestNewFileAPIKeyStore_OneReadOfAFile(t *testing.T) {
 // fakeWell is a database/sql driver that counts its connections and holds
 // every query until it is let go: a Well no test has to dial.
 type fakeWell struct {
-	opened  atomic.Int32
-	queries atomic.Int32
-	hold    chan struct{} // closed: queries return
+	opened   atomic.Int32
+	closed   atomic.Int32
+	queries  atomic.Int32
+	hold     chan struct{} // closed: queries return
+	execFail atomic.Bool   // the table cannot be read
 }
 
 func (w *fakeWell) Connect(context.Context) (driver.Conn, error) {
@@ -326,9 +328,12 @@ func (fakeWellDriver) Open(string) (driver.Conn, error) { return nil, errors.New
 type fakeWellConn struct{ w *fakeWell }
 
 func (c *fakeWellConn) Prepare(string) (driver.Stmt, error) { return nil, errors.New("not used") }
-func (c *fakeWellConn) Close() error                        { return nil }
+func (c *fakeWellConn) Close() error                        { c.w.closed.Add(1); return nil }
 func (c *fakeWellConn) Begin() (driver.Tx, error)           { return nil, errors.New("not used") }
 func (c *fakeWellConn) ExecContext(context.Context, string, []driver.NamedValue) (driver.Result, error) {
+	if c.w.execFail.Load() {
+		return nil, errors.New(`relation "api_keys" does not exist`)
+	}
 	return driver.RowsAffected(0), nil
 }
 func (c *fakeWellConn) QueryContext(ctx context.Context, _ string, _ []driver.NamedValue) (driver.Rows, error) {
@@ -456,6 +461,32 @@ func TestWellAPIKeyStore_OnePoolAProcess(t *testing.T) {
 	}
 	if held, _ := wellKeyStores.count(); held != 0 {
 		t.Fatal("a pool that could not be opened was kept")
+	}
+}
+
+// A Well whose api_keys cannot be read refuses the start, as before, and the
+// pool that found that out is closed and not kept: the next ask, with the
+// table there, opens one that works.
+func TestWellAPIKeyStore_APoolThatCannotReadItsTableIsNotKept(t *testing.T) {
+	isolateShared(t)
+	well, pools := useFakeWell(t)
+	close(well.hold)
+	well.execFail.Store(true)
+	if _, err := OpenAPIKeyStore(context.Background(), "well"); err == nil || !strings.Contains(err.Error(), "api_keys is not readable") {
+		t.Fatalf("a store was opened on a Well with no api_keys: %v", err)
+	}
+	if held, _ := wellKeyStores.count(); held != 0 {
+		t.Fatal("the pool that could not read its table was kept")
+	}
+	if well.opened.Load() != well.closed.Load() {
+		t.Fatalf("%d connections opened and %d closed: the refused pool was left open", well.opened.Load(), well.closed.Load())
+	}
+	well.execFail.Store(false)
+	if _, err := OpenAPIKeyStore(context.Background(), "well"); err != nil {
+		t.Fatalf("the next ask, with the table there: %v", err)
+	}
+	if held, _ := wellKeyStores.count(); held != 1 || pools.Load() != 2 {
+		t.Fatalf("held %d, %d pools opened, want 1 and 2", held, pools.Load())
 	}
 }
 

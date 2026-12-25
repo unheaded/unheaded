@@ -136,13 +136,13 @@ func makeOwnFile(root *os.Root, name string, data []byte) error {
 	err := linkOwnFile(root, tmp, name)
 	switch {
 	case err == nil:
-	case errors.Is(err, fs.ErrExist):
-		err = errOwnFileThere
 	case errors.Is(err, fs.ErrNotExist):
 		// The temporary file is gone: a start that read the key has cleared
 		// what it took for leftovers. The key is there, then.
 		err = errOwnFileThere
 	default:
+		// The name is taken, or there are no hard links here. O_EXCL tells
+		// the two apart: it finds the name taken, or makes the key.
 		if err = writeOwnFile(root, name, data); errors.Is(err, fs.ErrExist) {
 			err = errOwnFileThere
 		}
