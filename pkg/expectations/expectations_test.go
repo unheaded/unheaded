@@ -175,6 +175,10 @@ func TestRefused(t *testing.T) {
 		"no rows":                 {goodHead, "vacuously"},
 		"two documents":           {sub("expectations:\n", "expectations:\n") + "---\nschema: x\n", "more than one document"},
 		"unknown kind":            {with(row("rumour", "a", "match: a")), "kind"},
+		"timer, a bare template":  {with(row("timer", "t", "match: x@.timer\ncadence: 1d")), "is a template"},
+		"account, not a file":     {with(row("unit", "b", "match: b.service\nboot: enabled\naccount: root")), "account means nothing for a unit row"},
+		"account, a path":         {with(row("file", "f", "match: /a/b\ncadence: 1d\nproduced_by: x\naccount: ../root")), "is not an account's name or number"},
+		"account, with a space":   {with(row("file", "f", "match: /a/b\ncadence: 1d\nproduced_by: x\naccount: \"a b\"")), "is not an account's name or number"},
 		"duplicate":               {with(unitRow), "duplicate signal"},
 		"other host":              {sub("signal: west/", "signal: east/"), "does not start with its own host"},
 		"other kind":              {sub("signal: west/unit/", "signal: west/timer/"), "does not start with its own host"},
@@ -543,5 +547,23 @@ func TestUnjudgedSourceIsReviewed(t *testing.T) {
 	now := time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC)
 	if got := f.ToReview(now); len(got) != 1 || got[0].Signal != "west/log-source/quiet" {
 		t.Errorf("ToReview = %+v, want the source with max_silence n/a", got)
+	}
+}
+
+// A file row may name the account that writes its file, by name or by
+// number; a timer may be an instance of a template.
+func TestAccountAndTimerInstance(t *testing.T) {
+	f := mustLoad(t, goodHead+unitRow+
+		row("file", "byname", "match: /t/a.prom\ncadence: 1d\nproduced_by: x\naccount: unheaded-baseline")+
+		row("file", "bynumber", "match: /t/b.prom\ncadence: 1d\nproduced_by: x\naccount: \"1000\"")+
+		row("file", "anyones", "match: /t/c.prom\ncadence: 1d\nproduced_by: x")+
+		row("timer", "inst", "match: x@1.timer\ncadence: 1d"))
+	for signal, want := range map[string]string{"west/file/byname": "unheaded-baseline", "west/file/bynumber": "1000", "west/file/anyones": ""} {
+		if r, _ := f.Row(signal); r.Account != want {
+			t.Errorf("%s: account %q, want %q", signal, r.Account, want)
+		}
+	}
+	if _, ok := f.Row("west/timer/inst"); !ok {
+		t.Error("an instance of a template timer is no row")
 	}
 }

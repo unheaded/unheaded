@@ -53,6 +53,7 @@ By kind:
 | `over` | series | With `form: over`, the PromQL that is true when there is too much of it. `max_silence` is then how long it must hold, as `for:` in a rule, and has to be given. It must read the series of `match`, with the same `host` or `instance` label, compare it with something, close its brackets and hold no comment: such a row has no absence to be missed by, so one that is about nothing would be quiet for ever |
 | `produced_by` | series, volume, file | The unit or container that makes it |
 | `min_volume` | file, volume | file: the least size in bytes. volume: the least median worth judging |
+| `account` | file | The account that writes the file: a name of the host's own accounts, or a number. A file anybody else owns is missing; a directory many accounts may write to makes that worth saying. An account the host does not have is refused when its warden starts. Left out, the owner is not asked |
 | `volume` | volume | The row's own baseline, in place of `defaults.volume` |
 | `series` | job | The scheduler's last-success series; its label `schedule` is the `match` |
 | `refused` | job `*` | The series that is there for every job, 1 for a refused one |
@@ -227,7 +228,7 @@ Each section is where an alert about that kind leads. "Will be judged by" names 
 
 ### file
 
-`match` is an absolute path on the host. Missing: it is not there, older than `max_silence`, or smaller than `min_volume` bytes. Will be judged by the warden and, for a textfile, by a rule on `huginn_textfile_mtime_seconds`.
+`match` is an absolute path on the host. Missing: it is not there, empty, older than `max_silence`, smaller than `min_volume` bytes, or not owned by its `account`. Will be judged by the warden and, for a textfile, by a rule on `huginn_textfile_mtime_seconds`.
 
 1. `ls -l <path>`
 2. The unit in `produced_by`: `systemctl status`, `journalctl -u`.

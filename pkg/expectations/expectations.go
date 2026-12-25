@@ -242,6 +242,7 @@ type Row struct {
 	Over       string      `yaml:"over"`        // series, form over: the PromQL that is true when there is too much
 	ProducedBy string      `yaml:"produced_by"` // series, volume, file: the unit or container that makes it
 	MinVolume  float64     `yaml:"min_volume"`  // file: bytes; volume: the least median worth judging
+	Account    string      `yaml:"account"`     // file: the account that must own it, a name of the host's or a number
 	Volume     *VolumeRule `yaml:"volume"`      // volume: this row's own baseline
 	Series     string      `yaml:"series"`      // job: the scheduler's last-success series
 	Refused    string      `yaml:"refused"`     // job "*": the series that is there for every job, 1 for a refused one
@@ -432,6 +433,7 @@ var (
 	seriesRe    = regexp.MustCompile(`^[a-zA-Z_:][a-zA-Z0-9_:]*(\{[^{}]*\})?$`)
 	programRe   = regexp.MustCompile(`^(cmd|services)/[a-z0-9][a-z0-9-]*$`)
 	nameRe      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.@-]*$`)
+	accountRe   = regexp.MustCompile(`^([a-z_][a-z0-9_-]{0,31}|[0-9]{1,10})$`)
 )
 
 // ValidSignal reports whether s has the form <host>/<kind>/<name>, short
@@ -457,6 +459,7 @@ var forKinds = []struct {
 	{"over", func(r Row) bool { return r.Over != "" }, []string{KindSeries}},
 	{"produced_by", func(r Row) bool { return r.ProducedBy != "" }, []string{KindSeries, KindVolume, KindFile}},
 	{"min_volume", func(r Row) bool { return r.MinVolume != 0 }, []string{KindFile, KindVolume}},
+	{"account", func(r Row) bool { return r.Account != "" }, []string{KindFile}},
 	{"volume", func(r Row) bool { return r.Volume != nil }, []string{KindVolume}},
 	{"series", func(r Row) bool { return r.Series != "" }, []string{KindJob}},
 	{"refused", func(r Row) bool { return r.Refused != "" }, []string{KindJob}},
@@ -802,6 +805,9 @@ func (r Row) validateByKind() []error {
 		}
 	case KindTimer:
 		matches(timerRe, "a .timer unit")
+		if r.Owed() && template(r.Match) == r.Match && strings.Contains(r.Match, "@") {
+			bad("match %q is a template: only an instance of it can fire", r.Match)
+		}
 		oneOf("scope", r.Scope, "system", "user")
 	case KindSeries:
 		matches(seriesRe, "a series name with at most one set of label matchers")
@@ -836,6 +842,9 @@ func (r Row) validateByKind() []error {
 		}
 		if r.ProducedBy == "" {
 			bad("produced_by is empty: name the unit or container that makes it")
+		}
+		if r.Account != "" && !accountRe.MatchString(r.Account) {
+			bad("account %q is not an account's name or number", r.Account)
 		}
 	case KindArtifact:
 		for _, p := range append([]string{r.Match, r.Generator, r.Mirrors}, r.Inputs...) {
