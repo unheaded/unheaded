@@ -64,24 +64,27 @@ func openStateDir(dir string) (*os.Root, error) {
 // there: a regular file of mode 0600, owned by this account, under that very
 // name. A symbolic link is refused wherever it leads. O_NOFOLLOW does not do
 // that here: os.Root follows a link that stays inside its directory whatever
-// the flags (only O_CREATE|O_EXCL never follows). So the name is looked at
-// first, and anything but a regular file is refused unopened (a link, and a
-// FIFO, which would hold the open for ever); then the file that was opened
-// must be the one that was looked at.
+// the flags (only O_CREATE|O_EXCL never follows). So once the file is open
+// the name is looked at, unfollowed, and must be the file that was opened.
+// O_NONBLOCK is for a FIFO under the name, which would otherwise hold the
+// open, and the start, until something wrote to it; it changes nothing for a
+// regular file.
 func openOwnFile(root *os.Root, name string) (*os.File, error) {
 	refused := fmt.Errorf("%s: want a regular file of mode 0600 owned by this account, not a link", name)
-	named, err := root.Lstat(name)
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return nil, err
-	}
-	if !named.Mode().IsRegular() {
-		return nil, refused
-	}
-	f, err := root.OpenFile(name, os.O_RDONLY, 0)
-	if err != nil {
+		// A link that leads out of the directory or nowhere: say what is
+		// wrong with the name, not where the link failed.
+		if named, lerr := root.Lstat(name); lerr == nil && !named.Mode().IsRegular() {
+			return nil, refused
+		}
 		return nil, err
 	}
 	st, err := f.Stat()
+	if err != nil {
+		return nil, errors.Join(err, f.Close())
+	}
+	named, err := root.Lstat(name)
 	if err != nil {
 		return nil, errors.Join(err, f.Close())
 	}

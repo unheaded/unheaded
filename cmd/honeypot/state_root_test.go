@@ -63,8 +63,12 @@ func TestKeysRefuseALinkWhereverItLeads(t *testing.T) {
 			if err := os.Symlink(target, filepath.Join(dir, "password-hmac.key")); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := loadKeys(dir); err == nil {
+			_, err := loadKeys(dir)
+			if err == nil {
 				t.Fatal("a key was read or made through a symbolic link")
+			}
+			if !strings.Contains(err.Error(), "password-hmac.key: want a regular file") {
+				t.Fatalf("the refusal does not say what is wrong with the name: %v", err)
 			}
 			neighbourUntouched(t, outside)
 			if _, err := os.Lstat(filepath.Join(dir, "nowhere")); !os.IsNotExist(err) {
@@ -178,8 +182,12 @@ func TestCanaryRefusesALinkWhereverItLeads(t *testing.T) {
 			if err := os.Symlink(target, filepath.Join(dir, "canary.key")); err != nil {
 				t.Fatal(err)
 			}
-			if k, err := loadCanary(dir); err == nil {
+			k, err := loadCanary(dir)
+			if err == nil {
 				t.Fatalf("a canary was read or made through a symbolic link: %q", k)
+			}
+			if !strings.Contains(err.Error(), "canary.key: want a regular file") {
+				t.Fatalf("the refusal does not say what is wrong with the name: %v", err)
 			}
 			neighbourUntouched(t, outside)
 			if _, err := os.Lstat(filepath.Join(dir, "nowhere")); !os.IsNotExist(err) {
