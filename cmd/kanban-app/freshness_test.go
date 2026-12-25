@@ -220,6 +220,42 @@ func TestFreshnessIntervalSetting(t *testing.T) {
 	}
 }
 
+// deafStore answers when its context ends, as a Well does that takes the
+// question and never answers it.
+type deafStore struct {
+	stubStore
+	asked chan struct{}
+}
+
+func (d *deafStore) NewestChange(ctx context.Context) (time.Time, bool, error) {
+	close(d.asked)
+	<-ctx.Done()
+	return time.Time{}, false, ctx.Err()
+}
+
+// One read has a limit of its own, one interval: the connection's limit
+// (WELL_IO_TIMEOUT) can be switched off, and then a silent Well would hold
+// the loop for ever (review S15). The read ends, and there is no series.
+func TestBoardFreshnessReadHasItsOwnLimit(t *testing.T) {
+	g := newWellGate()
+	s := newServerOnGate(Config{}, g)
+	t.Cleanup(s.cancel)
+	deaf := &deafStore{asked: make(chan struct{})}
+	g.attach(deaf)
+	s.freshness.interval = 50 * time.Millisecond
+	done := make(chan struct{})
+	go func() { s.freshness.readOnce(context.Background()); close(done) }()
+	<-deaf.asked
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a read of a Well that never answers was still waiting after 5s, at an interval of 50ms")
+	}
+	if v, ok := boardChange(t, s); ok {
+		t.Errorf("gauge = %v from a Well that never answered", v)
+	}
+}
+
 // --- the fake Well's part (pgstore_ledger_test.go holds the driver) ---
 
 var newestMu sync.Mutex

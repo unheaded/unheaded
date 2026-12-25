@@ -73,13 +73,23 @@ Id=unheaded-odd.service
 LoadState=loaded
 ActiveState=inactive
 LastTriggerUSec=@1798170000
+
+Id=unheaded-epoch.timer
+LoadState=loaded
+ActiveState=active
+LastTriggerUSec=@0
+
+Id=unheaded-far.timer
+LoadState=loaded
+ActiveState=active
+LastTriggerUSec=@17981701200000
 SHOW
 uid="$(id -u)"
 F="$T/out/user_units_$uid.prom"
 run() { PATH="$T/bin:$PATH" bash "$SCRIPT" "$T/out"; }
 (cd "$T" && touch unheaded-trap.service && run) # a file that matches a pattern is not a unit
 check "a failed unit is 1" grep -qxF "unheaded_user_unit_failed{uid=\"$uid\",unit=\"unheaded-git-mirror.service\"} 1" "$F"
-check "units that have not failed are 0" bash -c "[[ \$(grep -c '^unheaded_user_unit_failed.* 0$' '$F') == 7 ]]"
+check "units that have not failed are 0" bash -c "[[ \$(grep -c '^unheaded_user_unit_failed.* 0$' '$F') == 9 ]]"
 # S-MONITOR-MONITORS Step 78: active, and when a timer last fired.
 active() { grep -qxF "unheaded_user_unit_active{uid=\"$uid\",unit=\"$1\"} $2" "$F"; }
 check "an active timer is active 1" active unheaded-git-mirror.timer 1
@@ -91,6 +101,7 @@ trigger() { grep -qxF "unheaded_user_timer_last_trigger_timestamp_seconds{uid=\"
 check "when a timer last fired" trigger unheaded-user-units.timer 1798170120
 check "a stopped timer still says when it last fired" trigger unheaded-stopped.timer 1798000000
 check "never fired, a time in words, no time printed: no line, not a guess" bash -c "[[ \$(grep -c '^unheaded_user_timer_last_trigger_timestamp_seconds{' '$F') == 2 ]]"
+check "a time of 0 is 'never', and one of 14 digits is no time in seconds: no line" bash -c "! grep -qE 'last_trigger.*(epoch|far)' '$F'"
 check "a service has no trigger time, whatever systemctl prints" bash -c "! grep -q 'last_trigger.*odd' '$F'"
 check "systemctl is asked for Unix times" grep -qxF -- '--timestamp=unix' "$T/args"
 check "a unit that is not there and a bad name have no line" bash -c "! grep -qE 'gone|bad' '$F'"
