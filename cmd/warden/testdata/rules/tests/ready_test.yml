@@ -47,7 +47,7 @@ tests:
     alert_rule_test:
       - eval_time: 10m
         alertname: ServiceNotReady
-        exp_alerts:
+        exp_alerts: &east_not_ready
           - exp_labels: {severity: warning, urgency: none, signal: east/ready/dashboard-backend, kind: ready, host: east, finding: not-ready, job: dashboard-backend, instance: "[fd00::2]:20000", service: dashboard-backend}
             exp_annotations:
               summary: "dashboard-backend on east has said for 5m that it is not ready: east's dashboard answers and cannot do its work: pages are empty or old"
@@ -170,6 +170,28 @@ tests:
       - eval_time: 8m
         alertname: ServiceNotReady
         exp_alerts: *no_gauge
+
+  # The same start, and east's dashboard says 0 from its first scrape: "not
+  # ready for 5m" is said once the stack has looked for five minutes, not
+  # after two samples. Quiet at 4m, said at 8m.
+  - interval: 1m
+    input_series:
+      - *up_w
+      - *up_e
+      - *up_b
+      - *ready_w
+      - *ready_b
+      - series: 'unheaded_service_ready{job="dashboard-backend",instance="[fd00::2]:20000",service="dashboard-backend"}'
+        values: '0x60'
+      - series: 'process_start_time_seconds{job="prometheus",instance="localhost:9090"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: ServiceNotReady
+        exp_alerts: *east_not_ready
 
   # Everyone up and ready; a flap of three minutes is not five: quiet.
   - interval: 1m

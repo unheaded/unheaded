@@ -41,6 +41,46 @@ tests:
               description: "west/file/textfile-host-state: the newest value of huginn_textfile_mtime_seconds{file=\"host_state.prom\",host=\"west\"} is 15m 0s old; it may be 5m"
               runbook_url: "wiki/Expectations.md#file"
 
+  # R3, a normal boot. The stack starts at t=0 after a night off: the file
+  # was written last eight hours ago and the timer writes it again at 20m.
+  # Half an hour of grace from the stack's start: nothing is said at any
+  # time. (A rule without it fires from 3m until the file is written.)
+  - interval: 1m
+    input_series:
+      - &started {series: 'process_start_time_seconds{job="prometheus",instance="localhost:9090"}', values: '0x70'}
+      - series: 'huginn_textfile_mtime_seconds{job="huginn",host="west",exported_host="west",file="host_state.prom"}'
+        values: '-28800x19 1200+60x50'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ExpectedSeriesStale
+        exp_alerts: []
+      - eval_time: 19m
+        alertname: ExpectedSeriesStale
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: ExpectedSeriesStale
+        exp_alerts: []
+
+  # The same boot, and the timer never runs: said when the grace is over.
+  # Quiet at 29m, firing at 34m.
+  - interval: 1m
+    input_series:
+      - *started
+      - series: 'huginn_textfile_mtime_seconds{job="huginn",host="west",exported_host="west",file="host_state.prom"}'
+        values: '-28800x70'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: ExpectedSeriesStale
+        exp_alerts: []
+      - eval_time: 34m
+        alertname: ExpectedSeriesStale
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/file/textfile-host-state, kind: file, host: west, finding: stale}
+            exp_annotations:
+              summary: "the textfile host_state.prom on west is older than 5m: the list of running containers is old: alerts on it read yesterday"
+              description: "west/file/textfile-host-state: the newest value of huginn_textfile_mtime_seconds{file=\"host_state.prom\",host=\"west\"} is 8h 34m 0s old; it may be 5m"
+              runbook_url: "wiki/Expectations.md#file"
+
   # The file is deleted at 10m: huginn has nothing to say of it. The twin
   # carries the labels its selector names.
   - interval: 1m

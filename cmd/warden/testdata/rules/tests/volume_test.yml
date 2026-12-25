@@ -89,12 +89,44 @@ tests:
         exp_alerts: []
       - eval_time: 8d1h40m
         alertname: ExpectedVolumeDrop
-        exp_alerts:
+        exp_alerts: &lines_gone
           - exp_labels: {severity: warning, urgency: none, signal: west/volume/log-lines, kind: volume, host: west, finding: absent}
             exp_annotations:
               summary: "west/volume/log-lines has not been there for 1h: west logs a tenth of what it does at this hour: something stopped talking"
               description: "west/volume/log-lines: no sample of unheaded_log_lines_total{host=\"west\"} for 1h: gone is not low"
               runbook_url: "wiki/Expectations.md#volume"
+
+  # The stack starts at t=0 and Vector's counter comes 40 minutes later: no
+  # sample "for 1h" is not said of an hour nobody watched. Quiet at 30m and
+  # 59m. Where the counter never comes it is said once the stack has run for
+  # the hour: quiet at 59m, firing at 1h5m.
+  - interval: 5m
+    input_series:
+      - &started {series: 'process_start_time_seconds{job="prometheus",instance="localhost:9090"}', values: '0x40'}
+      - {series: 'unheaded_well_backup_size_bytes{job="huginn",host="west"}', values: '40000000x40'}
+      - series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}'
+        values: '_x8 0+50x32'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+      - eval_time: 59m
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+      - eval_time: 2h
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+  - interval: 5m
+    input_series:
+      - *started
+      - {series: 'unheaded_well_backup_size_bytes{job="huginn",host="west"}', values: '40000000x40'}
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+      - eval_time: 1h5m
+        alertname: ExpectedVolumeDrop
+        exp_alerts: *lines_gone
 
   # West is off for eight hours and boots at 8d8h: the counter starts again
   # from nothing. Four minutes later the last hour holds four minutes of

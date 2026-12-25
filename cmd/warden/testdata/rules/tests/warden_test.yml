@@ -100,12 +100,32 @@ tests:
         exp_alerts: []
       - eval_time: 18m
         alertname: ExpectationsNotEvaluated
-        exp_alerts:
+        exp_alerts: &warden_silent
           - exp_labels: {severity: warning, urgency: none, signal: west/warden/signals, kind: warden, host: west, finding: absent}
             exp_annotations:
               summary: "the warden of west reports nothing: what is missing on west goes unsaid, and nothing in the stack knows"
               description: "west/warden/signals: no sample of unheaded_warden_signals{host=\"west\"} for 5m"
               runbook_url: "wiki/Expectations.md#expectationsnotevaluated"
+
+  # The stack starts at t=0 and west's warden has not written yet (its
+  # first cycle, or its textfile not read): "reports nothing" waits for the
+  # boot's grace from the stack's start. Quiet at 20m and 29m, said at 34m.
+  - interval: 1m
+    input_series:
+      - series: 'process_start_time_seconds{job="prometheus",instance="localhost:9090"}'
+        values: '0x70'
+      - series: 'unheaded_warden_signals{job="huginn",host="east",state="present"}'
+        values: '9x70'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ExpectationsNotEvaluated
+        exp_alerts: []
+      - eval_time: 29m
+        alertname: ExpectationsNotEvaluated
+        exp_alerts: []
+      - eval_time: 34m
+        alertname: ExpectationsNotEvaluated
+        exp_alerts: *warden_silent
 
   # One short is short: six of seven. (Four of seven would pass a rule that
   # counts to six.)
