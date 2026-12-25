@@ -67,9 +67,12 @@ func NewAuditLogger(w io.Writer, serviceName string) *AuditLogger {
 	return &AuditLogger{w: w, service: serviceName}
 }
 
-// openAuditFile opens path for appending, creating it 0600 if needed.
-func openAuditFile(path string) (*os.File, error) {
-	return os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600) // #nosec G304 -- auth store path from configuration, not from a request
+// openAuditFile opens name in the log directory for appending, creating it
+// 0600 if needed. The directory is an os.Root: a symbolic link at name is
+// followed only while it stays inside the directory, so a planted link cannot
+// start the trail, or a rotation's new file, anywhere else.
+func openAuditFile(dir *os.Root, name string) (*os.File, error) {
+	return dir.OpenFile(name, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
 }
 
 // NewFileAuditLogger creates an audit logger that appends to a file, creating

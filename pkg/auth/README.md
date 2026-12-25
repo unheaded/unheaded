@@ -47,6 +47,15 @@ which outgrows 64 MiB until a rotation works, the failure goes to stderr, and
 the next attempt waits for another 64 MiB. A `<path>.next` beside the trail is
 the empty new file of a rotation that stopped; the next one reuses it.
 
+The trail's directory is held open (`os.Root`), and the live file, the spare
+and the generations are reached only through it. A symbolic link under one of
+those names that leads out of the directory is refused: as the live file it
+makes the log unopenable, as `<path>.next` it fails the rotation. The directory
+itself may be a link. If the directory is moved aside or removed and another is
+put at its name while the service runs, the next rotation says so on stderr and
+continues in the directory now at the name; what was written before stays in
+the one that left. With none at the name the rotation fails as above.
+
 A log that cannot be opened stops a service built on `NewServiceHandler`,
 `NewServiceChain`, `NewServiceMiddleware` or `NewServiceAuthenticator`. On
 `SetupMiddleware`, whose callers cannot exit, the service keeps running, refuses
