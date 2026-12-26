@@ -84,7 +84,7 @@ type r3world struct {
 	warden   *wardenbeat.Sender
 	beatAt   time.Time
 	canaryOf time.Time // the start of the last window whose canary was handed over
-	twoADay  bool      // the clock was a day ahead for a while: that day may have had its digest
+	twoADay  bool      // the clock was a day ahead for a while: the next day's digest may have gone
 }
 
 func (w *r3world) now() time.Time { return w.true_.Add(w.skew) }
@@ -563,7 +563,9 @@ func TestEveryTouchIsToldByAnAlertmanagerThatKeepsItsLog(t *testing.T) {
 					w.run(r3day(0, 0).Add(time.Duration(days) * 24 * time.Hour))
 					r := w.judge()
 					most := 1
-					if w.twoADay {
+					if w.twoADay || s.name == "the process dies after the relay's yes in its first three sends" {
+						// A digest whose send left no outcome is tried once more
+						// (digestTriesMax), and now one goes on the first day.
 						most = 2
 					}
 					if r.canaries > 0 && !w.twoADay { // under a clock a day ahead the last canary is a day old

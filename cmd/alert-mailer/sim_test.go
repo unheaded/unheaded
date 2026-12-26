@@ -207,7 +207,9 @@ func simScenarios() []simScenario {
 			refuse(w.east, true)
 			w.on(at(12, 0), func() { refuse(w.west, false); refuse(w.east, false) })
 			w.intrude(w.west, at(10, 0), "bastion")
-		}, want: simRow{westPages: 1, eastPages: 1, owed: 2*time.Hour + 2*time.Minute}},
+			// Where west's mail goes first in the minute, its warden tells east in
+			// the same round that nothing is owed any more.
+		}, want: simRow{westPages: 1, owed: 2*time.Hour + 2*time.Minute}, maybeEastPage: true},
 		{name: "a decoy is touched at 22:58, west is shut down at 22:59 before the all-clear; touched again at 09:35", end: at(42, 0), setup: func(w *world) {
 			both(w)
 			w.intrude(w.west, at(22, 58), "bastion")
