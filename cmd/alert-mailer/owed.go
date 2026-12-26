@@ -7,10 +7,11 @@ package main
 // delivery: digest, every page under delivery: immediate) goes the same way
 // whoever starts it, Alertmanager's notification or the mailer's own tick:
 //
-//  1. What is news is written down as owed before anything is sent: a page
-//     key nobody was told of, or one whose alert began after the mail that
-//     told of it. The state is on the disk before the relay is spoken to, so
-//     a process that ends inside the send still owes the mail.
+//  1. What is news is written down as owed before anything is sent: an
+//     intrusion's alert that began at a time no mail has told of, whether it
+//     is handed over as firing or only as ended; any other page whose key
+//     nobody was told of. The state is on the disk before the relay is spoken
+//     to, so a process that ends inside the send still owes the mail.
 //  2. One mail carries everything that is owed. What it told is told; what
 //     the relay refused, or did not answer for, stays owed and is tried
 //     again by the tick.
@@ -18,6 +19,9 @@ package main
 //     two minutes after the touch): it goes at the first moment it can and
 //     says that it is over. Only a page that was told leaves the list. Any
 //     other page that ends unmailed is a line in the digest.
+//  4. That a told intrusion is over is a line in the digest and never a mail
+//     (Stevie, 2026-12-26). Any other page's end, under delivery: immediate,
+//     is a mail.
 //
 // How many mails an intrusion may cost, from the first:
 //
@@ -45,7 +49,8 @@ const unansweredMax = 2
 // tries counts how often one mail was handed to the relay with no answer: a
 // try is written down before the send and taken back when the relay refuses
 // (a refused mail is not delivered and costs no copy). From the second one
-// on the next waits, a window first and then twice as long each time.
+// on the next waits, a window first and then twice as long each time, at most
+// longestWait windows. Any mail the relay accepts ends the wait.
 type tries struct {
 	N     int       `json:"n,omitempty"`
 	First time.Time `json:"first"`
@@ -59,9 +64,13 @@ func (t *tries) begin(now time.Time, window time.Duration) {
 		t.First = now
 	}
 	if t.N++; t.N >= unansweredMax {
-		t.Next = now.Add(max(window, now.Sub(t.First)))
+		t.Next = now.Add(min(max(window, now.Sub(t.First)), longestWait*window))
 	}
 }
+
+// longestWait bounds the wait after an unanswered mail, in windows: a relay
+// that is mended is found within that.
+const longestWait = 4
 
 // owedPage is one alert whose page at once has not gone.
 type owedPage struct {
@@ -74,11 +83,23 @@ type owedPage struct {
 	Tries   tries     `json:"tries,omitzero"` // hand-overs the relay did not answer
 }
 
-// toldPage is a page key a mail has told of and that still fires.
-type toldPage struct {
-	At     time.Time `json:"at"`     // when the last mail that named it went
-	Alerts []string  `json:"alerts"` // the fingerprints under it at the last notification
+// toldAlert is an alert a mail has told of: its page key, when it began, when
+// the mail went, and whether it still fires as far as is known. It is kept
+// after its end for toldKept, longer than Alertmanager keeps its notification
+// log (120 h): the end of a touch may be handed over late, and a second touch
+// only as an end, and each is told apart by its start.
+type toldAlert struct {
+	Key   string    `json:"key"`
+	Start time.Time `json:"start"`
+	At    time.Time `json:"at"`
+	Fires bool      `json:"fires,omitempty"`
 }
+
+const toldKept = 7 * 24 * time.Hour
+
+// toldByName is the record of a page key told by a version that knew names
+// only (migrateTold): which alert it was is not known.
+const toldByName = "name/"
 
 // window is the time one page key, and one mail past the allowance, has for
 // itself.
@@ -142,28 +163,16 @@ func (m *Mailer) page(w Webhook) error {
 		}
 		w.Alerts = now
 	}
+	if w.Truncated > 0 {
+		m.st.Resolved = append(m.st.Resolved, fmt.Sprintf("Alertmanager cut %d alert(s) from a hand-over at %s (max_alerts): they are in its own list and in no mail", w.Truncated, m.now().In(m.cfg.Loc).Format("Jan 2 15:04")))
+	}
 	firing, resolved := split(w.Alerts)
 	if len(firing)+len(resolved) == 0 {
 		return nil
 	}
 	now := m.now()
-	m.endOwed(resolved, now)
-	fresh := m.oweNews(firing, now)
-	// What a person was told is firing, and no longer is, leaves the list
-	// here: the next time is news, whether or not an all-clear ever went.
-	var ended []string
-	names := m.pageNames(firing)
-	for _, n := range m.st.PageFiring {
-		if !contains(names, n) {
-			ended = append(ended, n)
-		}
-	}
-	for n, told := range m.st.PageTold {
-		if contains(names, n) {
-			told.Alerts = m.printsOf(firing, n)
-			m.st.PageTold[n] = told
-		}
-	}
+	fresh := m.news(firing, resolved, now)
+	names, ended := m.pageNames(firing), m.endedPages(firing)
 	if m.anyDue(now) {
 		m.forget(ended)
 		err := m.sendOwed(firing, resolved, now)
@@ -178,10 +187,10 @@ func (m *Mailer) page(w Webhook) error {
 	case len(names) == 0 && len(ended) > 0:
 		return m.allClear(ended, resolved, now)
 	case len(names) == 0:
-		return m.save() // a resolution nobody was told about
+		return m.save() // an intrusion is over: a line in the digest, or nothing nobody was told about
 	}
 	m.forget(ended)
-	if now.Sub(m.st.PageMailedAt) >= m.cfg.Reminder && len(m.st.PageFiring) > 0 {
+	if now.Sub(m.st.PageMailedAt) >= m.cfg.Reminder && m.anyTold(names) {
 		if m.wouldHold(nil) {
 			return m.save() // a reminder waits for the caps and is not owed
 		}
@@ -201,38 +210,51 @@ func (m *Mailer) page(w Webhook) error {
 	return m.save()
 }
 
-// oweNews writes down as owed every firing alert whose page key nobody was
-// told of, and says whether there was one that was not owed already.
-func (m *Mailer) oweNews(firing []Alert, now time.Time) (fresh bool) {
+// news holds a notification against what is owed and what was told, writes
+// down as owed what is neither, and says whether there was any.
+func (m *Mailer) news(firing, resolved []Alert, now time.Time) (fresh bool) {
 	began := m.pageBegan(firing)
-	for _, a := range firing {
-		key, n := ticketKey(a), m.pageKey(a)
+	for _, a := range append(append([]Alert{}, firing...), resolved...) {
+		key, n, over := ticketKey(a), m.pageKey(a), a.Status == "resolved"
 		if o, owed := m.st.OwedPages[key]; owed {
-			// Owed already. Touched again after it ended, or begun anew: one
-			// page still, that says how often.
-			if !o.Ended.IsZero() || a.StartsAt.After(o.Alert.StartsAt) {
-				o.Touches++
+			switch {
+			case over && !m.intrusion(a):
+				delete(m.st.OwedPages, key)
+				m.st.Resolved = append(m.st.Resolved, fmt.Sprintf("%s: fired %s and has ended; the page for it was never mailed (%s)",
+					n, o.Since.In(m.cfg.Loc).Format("Jan 2 15:04"), m.whyOwed(o.Why)))
+				continue
+			case !a.StartsAt.Equal(o.Alert.StartsAt):
+				o.Touches++ // touched again: one page still, that says how often, and does not wait for old tries
+				o.Ended, o.Tries = time.Time{}, tries{}
+			case !over:
 				o.Ended = time.Time{}
+			}
+			if over && o.Ended.IsZero() {
+				o.Ended = now
 			}
 			o.Alert = a
 			m.st.OwedPages[key] = o
 			continue
 		}
-		if contains(m.st.PageFiring, n) {
-			// Told already, and still the same one: all of it began before the
-			// mail that told of it. One that began since is another, even when
-			// nobody was told that the one before had ended: the all-clear was
-			// held by a cap, refused by the relay, or never came because the
-			// host went off for the night.
-			at := m.st.PageMailedAt
-			if t, known := m.st.PageTold[n]; known {
-				at = t.At
+		if t, told := m.told(a, began[n]); told {
+			if over && t.Fires && m.intrusion(a) {
+				m.st.Resolved = append(m.st.Resolved, fmt.Sprintf("%s: fired %s, over at %s", n, a.StartsAt.In(m.cfg.Loc).Format("Jan 2 15:04"), now.In(m.cfg.Loc).Format("Jan 2 15:04")))
 			}
-			if !began[n].After(at) {
-				continue
+			if t.Fires = !over; !over || m.intrusion(a) {
+				m.st.Told[key] = t
 			}
+			continue
 		}
+		if over && !m.intrusion(a) {
+			continue
+		}
+		// Alertmanager's log outlives a night off and knows an alert by its
+		// labels alone: the touch of the next morning may be handed over as
+		// ended and never as firing. It is news all the same.
 		o := owedPage{Alert: a, Since: now, First: a.StartsAt, Touches: 1, Why: "new"}
+		if over {
+			o.Ended = now
+		}
 		if m.keyMailedRecently(n, now) {
 			o.Why = "window"
 		}
@@ -245,25 +267,50 @@ func (m *Mailer) oweNews(firing []Alert, now time.Time) (fresh bool) {
 	return fresh
 }
 
-// endOwed notes that alerts ended whose page is owed. An intrusion stays
-// owed; any other page is settled as a line in the next digest.
-func (m *Mailer) endOwed(alerts []Alert, now time.Time) {
-	for _, a := range alerts {
-		key := ticketKey(a)
-		o, owed := m.st.OwedPages[key]
-		switch {
-		case !owed:
-		case m.intrusion(a):
-			if o.Ended.IsZero() {
-				o.Ended = now
-				m.st.OwedPages[key] = o
-			}
-		default:
-			delete(m.st.OwedPages, key)
-			m.st.Resolved = append(m.st.Resolved, fmt.Sprintf("%s: fired %s and has ended; the page for it was never mailed (%s)",
-				m.pageKey(a), o.Since.In(m.cfg.Loc).Format("Jan 2 15:04"), m.whyOwed(o.Why)))
+// told is the record of a mail that told of this alert, and whether there is
+// one. An intrusion is judged by its own start, whatever else fires under its
+// key and whatever the clock did. Any other page is judged by its key: a
+// second tier that joins a burn already told of is no news, so what counts is
+// when the oldest of them began.
+func (m *Mailer) told(a Alert, began time.Time) (toldAlert, bool) {
+	n := m.pageKey(a)
+	old, byName := m.st.Told[toldByName+n]
+	if m.intrusion(a) {
+		if t, ok := m.st.Told[ticketKey(a)]; ok {
+			return t, t.Start.Equal(a.StartsAt)
+		}
+		return toldAlert{Key: n, Start: a.StartsAt, At: old.At, Fires: true}, byName && !a.StartsAt.After(old.At)
+	}
+	for _, t := range m.st.Told {
+		if t.Key == n && t.Fires && !began.After(t.At) {
+			return toldAlert{Key: n, Start: a.StartsAt, At: t.At, Fires: true}, true
 		}
 	}
+	return toldAlert{}, false
+}
+
+// anyTold reports whether a mail has told of one of the names.
+func (m *Mailer) anyTold(names []string) bool {
+	for _, t := range m.st.Told {
+		if t.Fires && contains(names, t.Key) {
+			return true
+		}
+	}
+	return false
+}
+
+// endedPages is the keys a person knows to be firing that are no intrusion
+// and are not in the notification any more.
+func (m *Mailer) endedPages(firing []Alert) []string {
+	names := m.pageNames(firing)
+	var out []string
+	for _, t := range m.st.Told {
+		if n, _, _ := strings.Cut(t.Key, "{"); t.Fires && !m.cfg.Immediate[n] && !contains(names, t.Key) && !contains(out, t.Key) {
+			out = append(out, t.Key)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // due reports whether an owed page may be tried now: it is not inside its
@@ -344,7 +391,7 @@ func (m *Mailer) sendOwed(firing, resolved []Alert, now time.Time) error {
 			}
 			why("refused")
 		},
-		sent: func() { m.toldOwed(firing, now) },
+		sent: func() { m.toldOwed(now); m.st.PageMailedAt = now },
 	})
 	switch {
 	case held(outcome):
@@ -375,64 +422,34 @@ func (m *Mailer) owedKeys() []string {
 	return keys
 }
 
-// toldOwed is the state after a mail that carried everything owed: each is
-// told, and those that still fire are what a person knows to be firing.
-func (m *Mailer) toldOwed(firing []Alert, now time.Time) {
-	names := m.pageNames(firing)
-	var fires []Alert
-	for _, o := range m.st.OwedPages {
-		n := m.pageKey(o.Alert)
-		if !contains(names, n) {
-			names = append(names, n)
-		}
-		if o.Ended.IsZero() {
-			fires = append(fires, o.Alert)
+// toldOwed is the state after a mail that carried everything owed.
+func (m *Mailer) toldOwed(now time.Time) {
+	if m.st.Told == nil {
+		m.st.Told = map[string]toldAlert{}
+	}
+	for key, t := range m.st.Told {
+		if now.Sub(t.At) > toldKept && (!t.Fires || strings.HasPrefix(key, toldByName)) {
+			delete(m.st.Told, key)
 		}
 	}
-	m.markKeysMailed(names, now)
+	for key, o := range m.st.OwedPages {
+		m.st.Told[key] = toldAlert{Key: m.pageKey(o.Alert), Start: o.Alert.StartsAt, At: now, Fires: o.Ended.IsZero()}
+	}
 	m.st.OwedPages = nil
-	m.st.PageMailedAt = now
-	if m.st.PageTold == nil {
-		m.st.PageTold = map[string]toldPage{}
-	}
-	fires = append(fires, firing...)
-	for _, n := range m.pageNames(fires) {
-		m.st.PageTold[n] = toldPage{At: now, Alerts: m.printsOf(fires, n)}
-		if !contains(m.st.PageFiring, n) {
-			m.st.PageFiring = append(m.st.PageFiring, n)
-		}
-	}
-	sort.Strings(m.st.PageFiring)
 }
 
-// printsOf is the fingerprints of the alerts under one page key.
-func (m *Mailer) printsOf(as []Alert, n string) []string {
-	var out []string
-	for _, a := range as {
-		if m.pageKey(a) == n && a.Fingerprint != "" && !contains(out, a.Fingerprint) {
-			out = append(out, a.Fingerprint)
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
-// forget takes names out of what a person knows to be firing.
+// forget drops the records of page keys.
 func (m *Mailer) forget(names []string) {
-	var left []string
-	for _, n := range m.st.PageFiring {
-		if contains(names, n) {
-			delete(m.st.PageTold, n)
-		} else {
-			left = append(left, n)
+	for key, t := range m.st.Told {
+		if contains(names, t.Key) {
+			delete(m.st.Told, key)
 		}
 	}
-	m.st.PageFiring = left
 }
 
-// allClear says that what was told has stopped. The caps hold it like any
-// mail, and then the digest says it; refused, it is Alertmanager's to hand
-// over again.
+// allClear says that pages that are no intrusion have stopped. The caps hold
+// it like any mail, and then the digest says it; refused, it is
+// Alertmanager's to hand over again.
 func (m *Mailer) allClear(ended []string, resolved []Alert, now time.Time) error {
 	var b strings.Builder
 	m.writePage(&b, nil, nil, resolved)
@@ -471,7 +488,20 @@ func (m *Mailer) pageSubject(firing []Alert, owed []owedPage) string {
 		}
 	}
 	if len(names) > 3 && intrusions {
-		return fmt.Sprintf("[page] %s and %d more places touched", names[0], len(names)-1)
+		// The newest place, and every other kind of alert once: a canary key
+		// used is not to be hidden behind the touches after it.
+		first, _, _ := strings.Cut(names[0], "{")
+		kinds := []string{first}
+		for _, n := range names {
+			if k, _, _ := strings.Cut(n, "{"); !contains(kinds, k) {
+				kinds = append(kinds, k)
+			}
+		}
+		also := ""
+		if len(kinds) > 1 {
+			also = " (" + strings.Join(kinds[1:], ", ") + " too)"
+		}
+		return fmt.Sprintf("[page] %s and %d more places touched%s", names[0], len(names)-1, also)
 	}
 	sort.Strings(names)
 	// An SLO page says its budget is burning; a promoted cause alert (no slo

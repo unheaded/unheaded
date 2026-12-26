@@ -283,7 +283,7 @@ func TestBootLineStackState(t *testing.T) {
 }
 
 // A digest a cap held back did not report the boot: the next one carries it.
-func TestBootHeldDigestKeepsTheBoot(t *testing.T) {
+func TestASpentCapHoldsNeitherDigestNorBoot(t *testing.T) {
 	bt := newBootTest(t, "send")
 	bt.cfg.MaxPerDay, bt.cfg.Delivery = 1, "immediate"
 	bt.restart(t)
@@ -293,14 +293,13 @@ func TestBootHeldDigestKeepsTheBoot(t *testing.T) {
 	if err := page(bt.m, alert("firing", "wotan", "fast")); err != nil { // the day's one mail
 		t.Fatal(err)
 	}
+	// The cap is spent and the digest goes all the same (review 2026-12-26):
+	// held, anybody who can cause mail could switch the digest off every day.
 	bt.at(t, digestAt)
-	if len(bt.f.sent) != 1 || strings.Contains(bt.f.sent[0].Body, "booted") {
-		t.Fatalf("want the page only: %+v", bt.f.sent)
+	if len(bt.f.sent) != 2 || !strings.Contains(bt.f.sent[1].Body, "west booted 2026-11-21 01:44Z; ") || !strings.Contains(bt.f.sent[1].Body, "the day's one digest is not held behind other mail") {
+		t.Fatalf("a spent cap held the digest or its boot: %+v", bt.f.sent[len(bt.f.sent)-1])
 	}
 	bt.at(t, digestAt.Add(24*time.Hour))
-	if len(bt.f.sent) != 2 || !strings.Contains(bt.f.sent[1].Body, "west booted 2026-11-21 01:44Z; ") {
-		t.Fatalf("the held digest lost the boot: %+v", bt.f.sent[len(bt.f.sent)-1])
-	}
 	bt.at(t, digestAt.Add(48*time.Hour))
 	for _, s := range bt.f.sent[2:] {
 		if strings.Contains(s.Body, "booted") {

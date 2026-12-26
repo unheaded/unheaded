@@ -35,6 +35,9 @@ type Webhook struct {
 	Version string  `json:"version"`
 	Status  string  `json:"status"`
 	Alerts  []Alert `json:"alerts"`
+	// Truncated: how many more Alertmanager cut from this hand-over
+	// (max_alerts); it counts them as told.
+	Truncated int `json:"truncatedAlerts"`
 }
 
 // Message is one mail.
@@ -161,13 +164,12 @@ type state struct {
 	Urgent          map[string]bool      `json:"urgent,omitempty"`  // open entries that came as pages (delivery: digest): they lead the digest
 	Resolved        []string             `json:"resolved"`          // tickets resolved since the last digest
 	Outbox          []OutboxEntry        `json:"outbox"`
-	PageFiring      []string             `json:"page_firing"`               // SLOs the last page mail reported burning
-	PageMailedAt    time.Time            `json:"page_mailed_at"`            // when
-	PageKeyMailed   map[string]time.Time `json:"page_key_mailed,omitempty"` // keyed immediate pages: when each was last mailed as news
-	PipelineLast    time.Time            `json:"pipeline_last"`             // last pipeline receipt from Alertmanager
-	PipelineAlerted bool                 `json:"pipeline_alerted"`          // the silent mail went out; the back mail is owed
-	PipelineOverCap int                  `json:"pipeline_over_cap"`         // pipeline mails sent past a spent cap today
-	BootsReported   []string             `json:"boots_reported,omitempty"`  // boot ids a delivered digest carried (boot.go)
+	PageMailedAt    time.Time            `json:"page_mailed_at"`           // when the last page mail went: the reminder counts from it
+	Told            map[string]toldAlert `json:"told,omitempty"`           // what a page mail has told of, by ticket key (owed.go)
+	PipelineLast    time.Time            `json:"pipeline_last"`            // last pipeline receipt from Alertmanager
+	PipelineAlerted bool                 `json:"pipeline_alerted"`         // the silent mail went out; the back mail is owed
+	PipelineOverCap int                  `json:"pipeline_over_cap"`        // pipeline mails sent past a spent cap today
+	BootsReported   []string             `json:"boots_reported,omitempty"` // boot ids a delivered digest carried (boot.go)
 	// Two mailers (standby.go). DigestYielded: the day whose digest this
 	// primary gave up to the standby. DigestHeld: the day the standby wrote
 	// down, once, that it cannot tell whether the primary sent.
@@ -179,8 +181,7 @@ type state struct {
 	// has refused mail that is still owed; zero once a mail is taken, or once
 	// nothing is left to say. Unanswered: mails in a row that the relay was
 	// given whole and did not answer. OwedPages (owed.go): pages that go at
-	// once and have not gone, by ticket key. PageTold: when each name of
-	// PageFiring was last told. ImmediateOverCap: mails of the immediate list
+	// once and have not gone, by ticket key. ImmediateOverCap: mails of the immediate list
 	// sent past a spent cap today; ImmediateHourly: when the last one past
 	// that allowance went. DigestTry: tries at the day's digest that left no
 	// outcome (the process ended inside the send). DigestUnanswered: the last
@@ -188,7 +189,6 @@ type state struct {
 	RefusedSince     time.Time           `json:"refused_since"`
 	Unanswered       int                 `json:"unanswered,omitempty"`
 	OwedPages        map[string]owedPage `json:"owed_pages,omitempty"`
-	PageTold         map[string]toldPage `json:"page_told,omitempty"`
 	ImmediateOverCap int                 `json:"immediate_over_cap,omitempty"`
 	ImmediateHourly  time.Time           `json:"immediate_hourly"`
 	DigestTry        digestTry           `json:"digest_try"`
@@ -313,12 +313,32 @@ func NewMailer(cfg Settings, send Sender, dir string, now func() time.Time) (*Ma
 		if err := json.Unmarshal(data, &m.st); err != nil {
 			return nil, fmt.Errorf("%s: %w", m.statePath, err)
 		}
+		m.migrateTold(data)
 	}
 	if m.st.Tickets == nil {
 		m.st.Tickets = map[string]Alert{}
 	}
 	m.publish()
 	return m, nil
+}
+
+// migrateTold takes over what the version before 2026-12-26 wrote of the pages
+// a person was told of: names, without the alerts under them.
+func (m *Mailer) migrateTold(data []byte) {
+	var old struct {
+		Firing []string             `json:"page_firing"`
+		Mailed map[string]time.Time `json:"page_key_mailed"`
+	}
+	if m.st.Told != nil || json.Unmarshal(data, &old) != nil {
+		return
+	}
+	m.st.Told = map[string]toldAlert{}
+	for n, at := range old.Mailed {
+		m.st.Told[toldByName+n] = toldAlert{Key: n, At: at}
+	}
+	for _, n := range old.Firing {
+		m.st.Told[toldByName+n] = toldAlert{Key: n, At: m.st.PageMailedAt, Fires: true}
+	}
 }
 
 func (m *Mailer) today() string { return m.now().In(m.cfg.Loc).Format("2006-01-02") }
@@ -440,7 +460,7 @@ func (m *Mailer) way(a *allowance) (way int, outcome string) {
 		return wayCap, ""
 	case a != nil && *a.used < a.max:
 		return wayAllowance, ""
-	case a != nil && a.last != nil && m.now().Sub(*a.last) >= a.every:
+	case a != nil && a.last != nil && (a.last.After(m.now()) || m.now().Sub(*a.last) >= a.every):
 		return wayHourly, ""
 	case overHour:
 		return wayHeld, "capped-hour"
@@ -513,7 +533,7 @@ func (m *Mailer) hand(p parcel) (string, error) {
 		*p.allow.used++
 		takeBack = func() { m.st.Sent--; m.st.HourSent--; *p.allow.used-- }
 		msg.Body += fmt.Sprintf("\n--\nMail %d today, past the cap of %d (%s): %s.", n, maxDay, m.cfg.Mode, p.allow.why)
-		if *p.allow.used == p.allow.max {
+		if *p.allow.used == p.allow.max && p.msg.Urgency == "page" {
 			msg.Body += " This is the last one past the cap today"
 			if p.allow.last != nil {
 				msg.Body += fmt.Sprintf(": from here on one mail every %s names everything since the last", p.allow.every)
@@ -564,6 +584,7 @@ func (m *Mailer) hand(p parcel) (string, error) {
 		outcome = "sent"
 	}
 	m.st.RefusedSince, m.st.Unanswered = time.Time{}, 0
+	m.relayAnswers()
 	run(p.sent)
 	m.record(msg, outcome)
 	// The mail is out. A state that cannot be written is no failed mail: told
@@ -573,6 +594,19 @@ func (m *Mailer) hand(p parcel) (string, error) {
 		log.Error().Err(err).Str("subject", msg.Subject).Msg("mail handed over, state not written: a restart before it is may repeat it")
 	}
 	return outcome, nil
+}
+
+// relayAnswers ends every wait for a relay that did not answer.
+func (m *Mailer) relayAnswers() {
+	m.st.PipelineTries = tries{}
+	for k, o := range m.st.OwedPages {
+		o.Tries = tries{}
+		m.st.OwedPages[k] = o
+	}
+	for h, f := range m.st.BeatOpen {
+		f.Tries = tries{}
+		m.st.BeatOpen[h] = f
+	}
 }
 
 // stop makes the mailer start no further mail.
@@ -680,24 +714,22 @@ func (m *Mailer) Reconcile(held map[string]bool) error {
 			changed = true
 		}
 	}
-	// And a name a person was told is firing, of which Alertmanager has no
-	// alert any more, fires no longer.
+	// And an alert a person was told of that Alertmanager has no more fires no
+	// longer. A record by name alone says nothing of its alerts.
 	var gone []string
-	for _, n := range m.st.PageFiring {
-		has := false
-		for _, print := range m.st.PageTold[n].Alerts {
-			has = has || held[print]
-		}
-		if has {
+	for key, t := range m.st.Told {
+		if !t.Fires || strings.HasPrefix(key, toldByName) || held[key] {
 			continue
 		}
-		if absent["told/"+n] = m.absent["told/"+n] + 1; absent["told/"+n] >= endedAfterLooks {
-			delete(absent, "told/"+n)
-			gone = append(gone, n)
+		if absent["told/"+key] = m.absent["told/"+key] + 1; absent["told/"+key] >= endedAfterLooks {
+			delete(absent, "told/"+key)
+			t.Fires = false
+			m.st.Told[key] = t
+			gone = append(gone, t.Key)
 		}
 	}
 	if len(gone) > 0 {
-		m.forget(gone)
+		sort.Strings(gone)
 		m.st.Resolved = append(m.st.Resolved, fmt.Sprintf("%s: ended unseen while the alert path was off", strings.Join(gone, ", ")))
 		changed = true
 	}
@@ -906,6 +938,11 @@ func (m *Mailer) nothingToSay() bool {
 func (m *Mailer) digest() error {
 	now := m.now().In(m.cfg.Loc)
 	due := time.Date(now.Year(), now.Month(), now.Day(), m.cfg.DigestH, m.cfg.DigestM, 0, 0, m.cfg.Loc)
+	if m.st.LastDigest > m.today() {
+		// Dealt with under a clock that ran ahead and was set back: that one
+		// was today's, or a day would have two.
+		m.st.LastDigest = m.today()
+	}
 	if now.Before(due) || m.st.LastDigest == m.today() {
 		return nil
 	}
@@ -1061,7 +1098,12 @@ func (m *Mailer) digest() error {
 	if err := m.save(); err != nil {
 		log.Error().Err(err).Msg("the try at the digest was not written down")
 	}
+	// The day's one digest has a place of its own: mail that anybody can cause
+	// must not be able to switch it off (review 2026-12-26). LastDigest bounds
+	// it to one a day.
+	own := 0
 	outcome, err := m.hand(parcel{msg: Message{Urgency: "ticket", Subject: subject, Body: b.String()},
+		allow: &allowance{used: &own, max: 1, why: "the day's one digest is not held behind other mail"},
 		sent: func() {
 			m.st.Resolved, m.st.StillDown = nil, nil
 			m.st.HeldSinceDigest = 0
@@ -1069,18 +1111,15 @@ func (m *Mailer) digest() error {
 			m.bootsReported(boots)
 			m.st.LastDigest = m.today()
 			if len(owed) > 0 {
-				m.toldOwed(nil, m.now()) // named in full: told
+				m.toldOwed(m.now()) // named in full: told
 			}
 		}})
-	m.st.DigestTry.N = 0 // an outcome: sent, held or refused
-	switch {
-	case outcome == "unconfirmed":
+	m.st.DigestTry.N = 0 // an outcome: sent or refused
+	if outcome == "unconfirmed" {
 		// The relay may have taken it. A digest is never sent twice, by this
 		// mailer or by the standby: the day is dealt with, and what was in it
 		// is kept for the next one.
 		m.st.LastDigest, m.st.DigestUnanswered = m.today(), m.today()
-	case held(outcome):
-		m.st.LastDigest = m.today() // its news is kept for the next one, boots included
 	}
 	return errors.Join(err, m.save())
 }
@@ -1188,30 +1227,13 @@ func (m *Mailer) keyMailedRecently(n string, now time.Time) bool {
 	if m.cfg.ImmediateKeyWindow <= 0 || !keyed(n) {
 		return false
 	}
-	t, ok := m.st.PageKeyMailed[n]
-	return ok && now.Sub(t) < m.cfg.ImmediateKeyWindow
-}
-
-// markKeysMailed records when each keyed page was mailed as news, and
-// forgets the ones whose window has passed so the map stays small.
-func (m *Mailer) markKeysMailed(names []string, now time.Time) {
-	if m.cfg.ImmediateKeyWindow <= 0 {
-		return
-	}
-	for k, t := range m.st.PageKeyMailed {
-		if now.Sub(t) >= m.cfg.ImmediateKeyWindow {
-			delete(m.st.PageKeyMailed, k)
+	for _, t := range m.st.Told {
+		// A time ahead of now is a clock that was set back, not a mail just sent.
+		if t.Key == n && !t.At.After(now) && now.Sub(t.At) < m.cfg.ImmediateKeyWindow {
+			return true
 		}
 	}
-	for _, n := range names {
-		if !keyed(n) || m.keyMailedRecently(n, now) {
-			continue
-		}
-		if m.st.PageKeyMailed == nil {
-			m.st.PageKeyMailed = map[string]time.Time{}
-		}
-		m.st.PageKeyMailed[n] = now
-	}
+	return false
 }
 
 // pageNames lists the distinct page keys (pageKey), sorted.

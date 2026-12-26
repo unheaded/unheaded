@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -50,6 +51,18 @@ func (x *story) restart(cfg Settings, dir string) {
 	}
 	m.noSync = true
 	x.m = m
+}
+
+// knownFiring is the page keys a person was told of and that still fire.
+func (m *Mailer) knownFiring() []string {
+	var out []string
+	for _, t := range m.st.Told {
+		if t.Fires && !contains(out, t.Key) {
+			out = append(out, t.Key)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 func (x *story) note() {
@@ -127,15 +140,18 @@ func (x *story) wantTold(key string, touched time.Time, within time.Duration) Me
 }
 
 // H1, the reviewer's four.
-func TestATouchAfterAnAllClearThatWasHeld(t *testing.T) {
+func TestTheEndOfATouchIsADigestLine(t *testing.T) {
 	x := newStory(t)
 	x.touch(onDay(25, 10, 5), "web")
-	x.touch(onDay(25, 10, 20), "bastion") // its all-clear is the fourth mail of the hour: held
-	if len(x.m.st.PageFiring) != 0 {
-		t.Errorf("nothing fires and %q is still told as firing", x.m.st.PageFiring)
+	x.touch(onDay(25, 10, 20), "bastion")
+	if len(x.f.sent) != 2 {
+		t.Errorf("two touches and their ends: %q, want two mails", subjects(x.f))
+	}
+	if len(x.m.knownFiring()) != 0 {
+		t.Errorf("nothing fires and %q is still told as firing", x.m.knownFiring())
 	}
 	if r := strings.Join(x.m.st.Resolved, "\n"); !strings.Contains(r, "bastion") {
-		t.Errorf("the all-clear the cap held is in no digest: %q", r)
+		t.Errorf("the end is in no digest: %q", r)
 	}
 	x.touch(onDay(25, 12, 0), "bastion")
 	x.wantTold("bastion", onDay(25, 12, 0), time.Minute)
@@ -152,21 +168,21 @@ func TestATouchAfterANightWithoutAnAllClear(t *testing.T) {
 		x.to(x.c.t.Add(reconcileEvery))
 		_ = x.m.Reconcile(map[string]bool{})
 	}
-	if len(x.m.st.PageFiring) != 0 {
-		t.Errorf("Alertmanager has had no such alert for an hour and %q is told as firing", x.m.st.PageFiring)
+	if len(x.m.knownFiring()) != 0 {
+		t.Errorf("Alertmanager has had no such alert for an hour and %q is told as firing", x.m.knownFiring())
 	}
 	x.touch(onDay(26, 9, 45), "web")
 	x.wantTold("web", onDay(26, 9, 45), time.Minute)
 }
 
-func TestATouchAfterAnAllClearThatWasRefused(t *testing.T) {
+func TestATouchAfterAnEndTheRelayWasDownFor(t *testing.T) {
 	x := newStory(t)
 	x.to(onDay(25, 12, 0))
 	_ = x.fires("bastion")
 	x.f.err = errors.New("relay refuses")
 	x.to(onDay(25, 12, 3))
-	if err := x.ends("bastion"); err == nil {
-		t.Error("the refused all-clear was answered as taken: Alertmanager would not hand it over again")
+	if err := x.ends("bastion"); err != nil || len(x.f.sent) != 1 {
+		t.Errorf("the end of an intrusion is no mail: %v, %q", err, subjects(x.f))
 	}
 	x.touch(onDay(25, 13, 10), "bastion")
 	if a := x.m.beatAnswer(); a.Path.State != expectations.PathNoRelay || a.Path.Owed != 1 {
@@ -187,7 +203,7 @@ func TestANameThatEndedIsNotKeptByTheRetry(t *testing.T) {
 	_ = x.tell("web") // db refused, web over in the same notification
 	x.f.err = nil
 	x.to(onDay(25, 10, 2)) // db goes by the mailer's own try
-	if got := strings.Join(x.m.st.PageFiring, ","); strings.Contains(got, "web") || !strings.Contains(got, "db") {
+	if got := strings.Join(x.m.knownFiring(), ","); strings.Contains(got, "web") || !strings.Contains(got, "db") {
 		t.Errorf("told as firing: %q, want db and not web", got)
 	}
 	// And the other way round: what was told and still fires stays told when
@@ -198,7 +214,7 @@ func TestANameThatEndedIsNotKeptByTheRetry(t *testing.T) {
 	_ = y.fires("db")
 	y.f.err = nil
 	y.to(onDay(25, 10, 2))
-	if got := strings.Join(y.m.st.PageFiring, ","); !strings.Contains(got, "web") || !strings.Contains(got, "db") {
+	if got := strings.Join(y.m.knownFiring(), ","); !strings.Contains(got, "web") || !strings.Contains(got, "db") {
 		t.Errorf("told as firing after the mailer's own try: %q, want both", got)
 	}
 	n := len(y.f.sent)
@@ -243,7 +259,7 @@ func TestAnOwedPageOutlivesItsAlert(t *testing.T) {
 		t.Errorf("the page does not say that it is over:\n%s\n%s", m.Subject, m.Body)
 	}
 	n := len(x.f.sent)
-	x.to(onDay(26, 9, 5))
+	x.to(onDay(26, 12, 5))
 	if len(x.f.sent) != n {
 		t.Errorf("told twice: %q", subjects(x.f))
 	}
@@ -280,7 +296,7 @@ func TestATrueTouchBehindAFloodIsTold(t *testing.T) {
 	}
 	x.touch(onDay(25, 11, 50), "true-one")
 	x.touch(onDay(25, 13, 30), "second-true-one")
-	x.to(onDay(26, 9, 5))
+	x.to(onDay(26, 12, 5))
 	for i := range 12 {
 		x.wantTold(fmt.Sprintf("false%02d", i), onDay(25, 11, 4*i), 61*time.Minute)
 	}
@@ -890,7 +906,7 @@ func TestTriesAreOneMailsOwn(t *testing.T) { // N11, N13
 	y.m.st.LastDigest = ""
 	_ = y.m.Ticket(Webhook{Alerts: []Alert{alert("firing", "overlay", "slow")}})
 	y.f.err = errUnconfirmed
-	y.to(onDay(25, 10, 5))
+	y.to(onDay(25, 12, 5))
 	if a := y.m.beatAnswer(); a.Path.State != expectations.PathNoRelay || a.Path.Owed != 0 {
 		t.Errorf("a digest nobody answered for: %+v, want the relay not said to be in order", a.Path)
 	}

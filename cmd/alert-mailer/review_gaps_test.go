@@ -460,9 +460,10 @@ func TestAMailThatNeverCouldGoIsNamedInTheDigest(t *testing.T) {
 	}
 
 	m, f, c := policyMailer(t, "", "")
+	began := c.t
 	touch := func(status string) {
 		a := decoyAlert("web")
-		a.Status = status
+		a.Status, a.StartsAt = status, began
 		_ = page(m, a)
 	}
 	step := func(d time.Duration) {
@@ -476,10 +477,11 @@ func TestAMailThatNeverCouldGoIsNamedInTheDigest(t *testing.T) {
 	touch("firing")
 	touch("resolved")
 	step(10 * time.Minute)
+	began = c.t
 	touch("firing") // inside the hour: owed, not mailed
 	step(10 * time.Minute)
 	touch("firing") // Alertmanager again: said once
-	if len(f.sent) != 2 {
+	if len(f.sent) != 1 {
 		t.Fatalf("mails inside the window: %q", subjects(f))
 	}
 	if n := len(m.st.OwedPages); n != 1 {
@@ -497,7 +499,7 @@ func TestAMailThatNeverCouldGoIsNamedInTheDigest(t *testing.T) {
 	touch("resolved")
 	// The window is over: the second touch is mailed though its alert ended.
 	step(41 * time.Minute)
-	if got := subjects(f); len(got) != 3 || !strings.HasPrefix(got[2], "[page] ") || !strings.Contains(f.sent[2].Body, "Not mailed before: the last one for it was under 1h0m0s old") {
+	if got := subjects(f); len(got) != 2 || !strings.HasPrefix(got[1], "[page] ") || !strings.Contains(f.sent[1].Body, "Not mailed before: the last one for it was under 1h0m0s old") {
 		t.Fatalf("after the window: %q", got)
 	}
 }

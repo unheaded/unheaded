@@ -130,10 +130,19 @@ func TestDigestDeliveryImmediateListMailsAtOnce(t *testing.T) {
 	if len(f.sent) != 2 || f.sent[1].Subject != "[digest] 1 open (1 urgent)" || strings.Contains(f.sent[1].Body, "IntrusionDetected") {
 		t.Fatalf("digest should hold ContainerStopped only; sent %d, last %q", len(f.sent), f.sent[len(f.sent)-1].Subject)
 	}
-	// The intrusion clears: mailed at once too.
-	_ = page(m, promoted("resolved", "IntrusionDetected"))
-	if len(f.sent) != 3 || f.sent[2].Subject != "[resolved] IntrusionDetected" {
-		t.Fatalf("resolution of an immediate alert: sent %d, last %q", len(f.sent), f.sent[len(f.sent)-1].Subject)
+	// The intrusion clears: a line in the next digest, never a mail at once
+	// (Stevie, 2026-12-26), and once however often it is handed over.
+	for range 2 {
+		_ = page(m, promoted("resolved", "IntrusionDetected"))
+	}
+	if len(f.sent) != 2 {
+		t.Fatalf("the end of an intrusion was mailed at once: %q", f.sent[len(f.sent)-1].Subject)
+	}
+	c.t = time.Date(2026, 10, 21, 9, 0, 0, 0, chicago)
+	_ = m.PipelineSeen()
+	_ = m.Tick()
+	if len(f.sent) != 3 || strings.Count(f.sent[2].Body, "IntrusionDetected: fired Oct 20 01:55, over at Oct 20 09:00") != 1 {
+		t.Fatalf("the next digest does not say once that it is over: %+v", f.sent[len(f.sent)-1])
 	}
 }
 
@@ -219,36 +228,38 @@ func TestImmediateKeyedByDecoyOncePerWindow(t *testing.T) {
 	if len(f.sent) != 2 || !strings.Contains(f.sent[1].Subject, "decoy=web") {
 		t.Fatalf("second decoy while the first fires must be mailed (KA-10); sent %d, last %q", len(f.sent), f.sent[len(f.sent)-1].Subject)
 	}
-	// Both resolve, then the router is touched again 20 minutes later:
-	// the resolution is mailed, the repeat within the hour is not.
+	// Both end: no mail. The router is touched again 20 minutes later: not
+	// mailed inside the hour, and mailed when it is over.
 	c.t = c.t.Add(5 * time.Minute)
 	_ = page(m, decoy("resolved", "DecoyBaitRead", "router"), decoy("resolved", "DecoyBaitRead", "web"))
-	if len(f.sent) != 3 || !strings.HasPrefix(f.sent[2].Subject, "[resolved] ") {
-		t.Fatalf("resolution: sent %d, last %q", len(f.sent), f.sent[len(f.sent)-1].Subject)
-	}
 	c.t = c.t.Add(20 * time.Minute)
-	_ = page(m, decoy("firing", "DecoyBaitRead", "router"))
-	if len(f.sent) != 3 {
-		t.Fatalf("the same decoy within the hour mailed again: %q", f.sent[len(f.sent)-1].Subject)
+	again := decoy("firing", "DecoyBaitRead", "router")
+	again.StartsAt = c.t
+	_ = page(m, again)
+	if len(f.sent) != 2 {
+		t.Fatalf("mails inside the hour: %q", f.sent[len(f.sent)-1].Subject)
 	}
-	// Past the hour it is news again.
-	_ = page(m, decoy("resolved", "DecoyBaitRead", "router"))
-	sent := len(f.sent)
+	again.Status = "resolved"
+	_ = page(m, again)
 	c.t = c.t.Add(time.Hour)
-	_ = page(m, decoy("firing", "DecoyBaitRead", "router"))
-	if len(f.sent) != sent+1 || !strings.Contains(f.sent[sent].Subject, "decoy=router") {
-		t.Fatalf("the same decoy after the window must be mailed; sent %d, want %d", len(f.sent), sent+1)
+	_ = m.Tick()
+	if len(f.sent) < 3 || !strings.Contains(f.sent[2].Subject, "decoy=router") || !strings.HasSuffix(f.sent[2].Subject, "has ended") {
+		t.Fatalf("the same decoy after the window must be mailed; %q", subjects(f))
 	}
 }
 
-// Without immediate_key_labels the page is told apart by name only, as
-// before KA-10, and a non-immediate alert is never keyed.
-func TestImmediateKeyLabelsOffIsByName(t *testing.T) {
+// Without immediate_key_labels a page is named by its alert's name only, and
+// a second place touched while the first fires is told all the same: an
+// alert is judged by itself (review 2026-12-26, H2). A non-immediate alert is
+// never keyed.
+func TestImmediateKeyLabelsOffHidesNothing(t *testing.T) {
 	m, f, _ := newDigestTest(t, 10, "DecoyBaitRead")
 	_ = page(m, decoy("firing", "DecoyBaitRead", "router"))
-	_ = page(m, decoy("firing", "DecoyBaitRead", "router"), decoy("firing", "DecoyBaitRead", "web"))
-	if len(f.sent) != 1 || f.sent[0].Subject != "[page] DecoyBaitRead: firing" {
-		t.Fatalf("by name only: sent %d %+v", len(f.sent), f.sent)
+	for range 3 {
+		_ = page(m, decoy("firing", "DecoyBaitRead", "router"), decoy("firing", "DecoyBaitRead", "web"))
+	}
+	if got := subjects(f); len(got) != 2 || got[0] != "[page] DecoyBaitRead: firing" || got[1] != got[0] {
+		t.Fatalf("%q, want one mail for each place", got)
 	}
 	m.cfg.ImmediateKeyLabels = []string{"host"}
 	if k := m.pageKey(promoted("firing", "ContainerStopped")); k != "ContainerStopped" {
