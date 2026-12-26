@@ -3,7 +3,7 @@
 //
 // The page when somebody else has changed the card under it, run by
 // board_writers_ui_test.go: node board_writers.cjs <static/js directory>.
-// api.js, cards.js, board.js and app.js run as they are, on a stand-in for
+// The page's scripts run as they are, on a stand-in for
 // the document and a server written here.
 'use strict';
 const assert = require('node:assert/strict');
@@ -24,7 +24,7 @@ class Element {
     async fire(type) { for (const f of this.on[type] || []) await f({ preventDefault() {}, target: this }); }
     querySelector() { return new Element(); }
     querySelectorAll() { return []; }
-    appendChild() {} replaceWith() {} remove() {} focus() {} reset() {}
+    appendChild() {} replaceChildren() {} replaceWith() {} remove() {} focus() {} reset() {}
 }
 
 async function page() {
@@ -85,7 +85,7 @@ async function page() {
     });
     const dir = process.argv[2];
     // One script scope, as the page's <script> tags share one.
-    vm.runInContext(['api.js', 'cards.js', 'board.js', 'app.js', 'archive.js'].map(f => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n'), ctx);
+    vm.runInContext(['api.js', 'cards.js', 'board.js', 'app.js', 'runbooks.js', 'archive.js'].map(f => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n'), ctx);
     Object.assign(p, {
         el, server, win, Board: win.Board,
         send: async (type, data) => { for (const f of stream[type] || []) await f(data); },
@@ -482,6 +482,88 @@ tests['the Archive: read when a card changes, restored as shown, and a login is 
     await p.made.findLast(e => e.textContent === 'Restore').fire('click');
     await p.tick();
     assert.deepEqual([p.server.asked.at(-1).path, p.server.asked.at(-1).seen], ['/api/v1/tasks/gone/restore', row.updated_at]);
+};
+
+tests['a delete that failed after its dialog was closed leaves the same card in the form'] = async () => {
+    const p = await page();
+    p.server.cards.set('a', card('a'));
+    await p.start();
+    // The board hands the dialog and the form one and the same object.
+    const same = p.Board.getTask('a');
+    p.win.dispatchEvent({ type: 'task:delete', detail: { task: same } });
+    const held = hold(p);
+    const deleting = p.el('deleteConfirm').fire('click');
+    const request = await held;
+    await p.el('deleteClose').fire('click');
+    p.win.dispatchEvent({ type: 'task:edit', detail: { task: same } });
+    p.el('taskTitle').value = 'edited';
+    p.server.answer = () => p.server.json(503, { error: 'x' });
+    request.answer(p.server.json(503, { error: 'x' }));
+    await deleting;
+    p.server.answer = null;
+    await p.save();
+    assert.deepEqual([p.server.asked.at(-1).method, p.server.asked.at(-1).path], ['PUT', '/api/v1/tasks/a']);
+};
+
+tests['a late answer to "Hand to Zhen" says nothing about the card open now'] = async () => {
+    const handed = { by: 'stevie', current: true };
+    const zhen = (id, opt) => card(id, { owner: 'zhen', zhen_module: true, card_sha256: 's-' + id, zhen_opt_in: opt });
+    // The other card is opened before the press is answered, or before the card is read again.
+    for (const when of ['press', 'reread']) {
+        for (const status of when === 'press' ? [200, 403, 409] : [200]) {
+            const p = await page();
+            let opened = false, letGo;
+            p.server.other = u => {
+                const id = u.pathname.split('/').pop();
+                if (id !== 'a' || !opened) return p.server.json(200, zhen(id, null));
+                const now = p.server.json(200, zhen('a', handed));
+                return when === 'reread' ? new Promise(f => { letGo = () => f(now); }) : now;
+            };
+            await p.start();
+            const button = p.el('detailZhenOptInButton');
+            const open = async id => { p.win.dispatchEvent({ type: 'task:view', detail: { task: zhen(id, null) } }); await p.tick(); };
+            await open('a');
+            assert.equal(button.textContent, 'Hand to Zhen');
+            const held = hold(p);
+            const pressed = button.onclick();
+            const request = await held;
+            opened = true;
+            if (when === 'press') await open('b');
+            request.answer(p.server.json(status, {}));
+            if (when === 'reread') { await p.tick(); await open('b'); letGo(); }
+            await pressed;
+            const name = `${when} ${status}`;
+            assert.equal(p.el('detailZhenOptIn').textContent, 'Not handed to Zhen: the worker leaves it alone.', name);
+            assert.equal(button.textContent, 'Hand to Zhen', name);
+            assert.ok(!button.disabled, name);
+            p.server.answer = () => p.server.json(200, {});
+            await button.onclick();
+            assert.deepEqual([p.server.asked.at(-1).method, p.server.asked.at(-1).path], ['POST', '/api/v1/tasks/b/zhen-opt-in'], name);
+        }
+    }
+};
+
+tests['a late list does not fill another tab of the Archive'] = async () => {
+    for (const status of [200, 401]) {
+        const p = await page();
+        await p.start();
+        let late;
+        p.server.other = u => u.pathname.endsWith('/deleted') ? new Promise(f => { late = f; }) : p.server.json(200, { tasks: [] });
+        const first = p.el('archTabDeleted').fire('click');
+        await p.tick();
+        await p.el('archTabArchived').fire('click');
+        await p.tick();
+        const made = p.made.length;
+        late(p.server.json(status, { tasks: [{ id: 'gone', title: 'gone' }] }));
+        await first;
+        await p.tick();
+        assert.equal(p.made.length, made, `${status}: nothing is drawn`);
+        p.el('archiveView').classList.add('visible');
+        const reads = p.server.read.length;
+        await p.send('board.reload', {});
+        await p.tick();
+        assert.ok(p.server.read.slice(reads).some(r => r.endsWith('/archived')), `${status}: the open tab is still refreshed`);
+    }
 };
 
 tests['the answer to a save does not hide a later change the stream brought first'] = async () => {

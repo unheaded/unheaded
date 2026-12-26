@@ -10,6 +10,7 @@
     'use strict';
 
     var currentArchiveTab = 'deleted';
+    var loads = 0; // only the last list asked for is drawn
     var refreshTimer = null;
     var needsLogin = false; // the list was refused: only the person asks again
 
@@ -66,6 +67,7 @@
 
     async function loadArchive(type) {
         currentArchiveTab = type;
+        var load = ++loads;
         var list = document.getElementById('archiveList');
         if (!list) return;
         list.innerHTML = '';
@@ -81,10 +83,12 @@
             else url = 'api/v1/tasks/completed';
 
             var resp = await fetch(url);
+            if (load !== loads) return; // a later list is on its way or shown
             needsLogin = resp.status === 401 || resp.status === 403;
             if (needsLogin) throw new Error('Log in to see ' + type + ' cards.');
             if (!resp.ok) throw new Error('Error: the list could not be read (' + resp.status + ')');
             var data = await resp.json();
+            if (load !== loads) return;
             var tasks = data.tasks || [];
 
             list.innerHTML = '';
@@ -151,6 +155,7 @@
                 list.appendChild(item);
             });
         } catch (e) {
+            if (load !== loads) return;
             list.innerHTML = '';
             var err = document.createElement('div');
             err.className = 'archive-error';

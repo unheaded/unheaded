@@ -900,9 +900,6 @@ const App = (function() {
             elements.deleteCancel.disabled = false;
             elements.deleteConfirm.textContent = 'Delete Task';
             elements.deleteConfirm.classList.remove('loading');
-            if (currentTask === card && !elements.deleteModal.classList.contains('active')) {
-                currentTask = null;
-            }
         }
     }
 
