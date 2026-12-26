@@ -155,7 +155,7 @@ syslog_relay_unknown_sender_total  # only in job syslog-relay
 unheaded_http_request_duration_seconds_bucket  # only in job dashboard-backend, wotan
 unheaded_http_request_duration_seconds_count  # only in job dashboard-backend, wotan
 unheaded_http_requests_total  # only in job dashboard-backend, wotan
-unheaded_service_ready  # only in job akira, alert-mailer, dashboard-backend, huginn, kanban-app, kev-poller, syslog-relay, trace-collector, tyrin, unheaded-auth, wiki-server, wotan
+unheaded_service_ready  # only in job akira, alert-mailer, dashboard-backend, huginn, kanban-app, kev-poller, logstore-writer, syslog-relay, timeguru, trace-collector, tyrin, unheaded-auth, wiki-server, wotan
 vector_buffer_byte_size  # only in job vector
 vector_buffer_discarded_events_total  # only in job vector
 vector_component_discarded_events_total  # only in job vector

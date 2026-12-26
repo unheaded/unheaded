@@ -2453,6 +2453,41 @@ groups:
           runbook_url: "wiki/Expectations.md#ready"
       - alert: ServiceNotReady
         expr: |
+          max_over_time(unheaded_service_ready{job="logstore-writer",service="logstore-writer"}[5m]) == 0
+          and present_over_time(unheaded_service_ready{job="logstore-writer",service="logstore-writer"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/logstore-writer"
+          kind: "ready"
+          host: "west"
+          finding: "not-ready"
+        annotations:
+          summary: "logstore-writer on west has said for 5m that it is not ready: the writer runs and cannot reach the log store"
+          description: "west/ready/logstore-writer: every sample of unheaded_service_ready{job=\"logstore-writer\",service=\"logstore-writer\"} in 5m is 0: its own /ready does not answer 200"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          min_over_time(up{job="logstore-writer"}[5m]) == 1
+          unless on (job, instance) present_over_time(unheaded_service_ready{job="logstore-writer",service="logstore-writer"}[5m])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/logstore-writer"
+          kind: "ready"
+          host: "west"
+          finding: "no-gauge"
+        annotations:
+          summary: "logstore-writer on west is up and reports no readiness: the writer runs and cannot reach the log store"
+          description: "west/ready/logstore-writer: up{job=\"logstore-writer\"} was 1 for 5m and no sample of unheaded_service_ready{job=\"logstore-writer\",service=\"logstore-writer\"} came: nothing says whether it can do its work"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
           max_over_time(unheaded_service_ready{job="syslog-relay",service="syslog-relay"}[5m]) == 0
           and present_over_time(unheaded_service_ready{job="syslog-relay",service="syslog-relay"}[1m] offset 4m)
           unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
@@ -2485,6 +2520,41 @@ groups:
         annotations:
           summary: "syslog-relay on west is up and reports no readiness: the relay runs and takes no line"
           description: "west/ready/syslog-relay: up{job=\"syslog-relay\"} was 1 for 5m and no sample of unheaded_service_ready{job=\"syslog-relay\",service=\"syslog-relay\"} came: nothing says whether it can do its work"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          max_over_time(unheaded_service_ready{job="timeguru",service="timeguru"}[5m]) == 0
+          and present_over_time(unheaded_service_ready{job="timeguru",service="timeguru"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/timeguru"
+          kind: "ready"
+          host: "west"
+          finding: "not-ready"
+        annotations:
+          summary: "timeguru on west has said for 5m that it is not ready: the timeline service answers and has no timeline to give"
+          description: "west/ready/timeguru: every sample of unheaded_service_ready{job=\"timeguru\",service=\"timeguru\"} in 5m is 0: its own /ready does not answer 200"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          min_over_time(up{job="timeguru"}[5m]) == 1
+          unless on (job, instance) present_over_time(unheaded_service_ready{job="timeguru",service="timeguru"}[5m])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/timeguru"
+          kind: "ready"
+          host: "west"
+          finding: "no-gauge"
+        annotations:
+          summary: "timeguru on west is up and reports no readiness: the timeline service answers and has no timeline to give"
+          description: "west/ready/timeguru: up{job=\"timeguru\"} was 1 for 5m and no sample of unheaded_service_ready{job=\"timeguru\",service=\"timeguru\"} came: nothing says whether it can do its work"
           runbook_url: "wiki/Expectations.md#ready"
       - alert: ServiceNotReady
         expr: |
