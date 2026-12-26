@@ -114,3 +114,18 @@ groups:
           summary: "Zhen's audit trail lost records"
           description: "zhen-agentd acted and the Well refused the record or did not answer. journalctl -u zhen-agentd says audit_sink_error and why"
           runbook_url: "wiki/Zhen-Audit.md"
+
+      # The trail that was asked for (-audit-well) was not there when the daemon
+      # started, which runs without one until its next start, or it refused the
+      # last record. A daemon started without the flag has no such series.
+      - alert: ZhenAuditTrailMissing
+        expr: |
+          max by (host, job, sink) (zhen_audit_trail_up) == 0
+        for: 10m
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "zhen-agentd runs without its audit trail"
+          description: "-audit-well is on and audit_events takes no record: the Well was down at the start, migration 078 or audit_writer's password is missing, or the last record was refused. Mend that and restart zhen-agentd; its journal says which"
+          runbook_url: "wiki/Zhen-Audit.md"
