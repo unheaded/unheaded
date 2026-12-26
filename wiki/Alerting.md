@@ -329,14 +329,14 @@ West's stack does not start at boot (Stevie, decision pack 2026-11-18 row 22, AD
 The line, with the host name from the record (`BOOT_EVENT_HOST`, default the host's short name) and times in `mailer.timezone`:
 
 ```
-<host> booted <YYYY-MM-DD HH:MM>Z; <stack>; previous shutdown: <planned|clean|not clean|unknown>
+<host> booted <Mon D HH:MM ZONE>; <stack>; previous shutdown: <planned|clean|not clean|unknown>
 west booted Nov 20 19:44 CST; stack down; previous shutdown: not clean
 ```
 
 | `<stack>` | When |
 |---|---|
 | `stack down` | the newest boot; no container of the stack's compose projects runs now |
-| `stack up since 2026-11-21 14:02Z` | the newest boot; every one runs now, the last of them started then |
+| `stack up since Nov 21 08:02 CST` | the newest boot; every one runs now, the last of them started then |
 | `stack partly up (12 of 23 containers running)` | the newest boot; some run |
 | `stack down at boot (no current host state)` | the newest boot, but `host_state.prom` is missing, older than `boot.state_max_age` (5m), from before the boot, or Docker did not answer: the line says what the boot recorded (`down`, `up`, `partly up`, `state unknown`) |
 | `stack down at boot` | an earlier boot (two boots since the last digest give two lines, oldest first) |
