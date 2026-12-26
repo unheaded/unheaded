@@ -131,6 +131,9 @@ var hostOnly = map[string]string{
 	// The daily crypto inventory comparison (ADR-160):
 	// deploy/systemd/unheaded-crypto-reconcile.service.
 	"crypto-reconcile": "unheaded-crypto-reconcile",
+	// The daily check of the Well's audit chain:
+	// deploy/systemd/unheaded-audit-chain.service.
+	"audit-chain": "unheaded-audit-chain",
 	// The Well's weekly retention job: deploy/systemd/unheaded-well-retention.service.
 	"well-retention": "unheaded-well-retention",
 	// The platform's schedules, the module fragments oneshot and the module

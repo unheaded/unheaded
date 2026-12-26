@@ -95,6 +95,11 @@ const (
 	// deploy/systemd/unheaded-crypto-reconcile.service, account
 	// unheaded-crypto-reconcile. It writes only its textfile.
 	CryptoReconcile = 16718
+	// AuditChain checks the hash chain of the Well's audit_events once a day,
+	// a host timer only: deploy/systemd/unheaded-audit-chain.service, account
+	// unheaded-audit-chain. It writes its anchor and its textfile. With it
+	// this tier is full: 16700-16719.
+	AuditChain = 16719
 )
 
 // Kingdom services tier (16720-16759). These are Unheaded's own Go binaries
@@ -155,7 +160,8 @@ const (
 	// (deploy/polkit/61-unheaded-vor-refresh.rules). With it this tier is
 	// full: 16720-16759 are all assigned. Next free, in uids.go, sysusers
 	// and the hosts' passwd on 2026-11-15: 16764 (Gnostic tier), and
-	// 16718-16719 in the telemetry tier (16714-16717: ADR-149).
+	// 16718-16719 in the telemetry tier (16714-16717: ADR-149; both taken
+	// since: CryptoReconcile, AuditChain).
 	VorRefresh = 16758
 	// AllInOneDev is the Dockerfile's default stage: every service under one
 	// supervisord in one container (development only), so one account.
@@ -357,6 +363,7 @@ var Registry = map[string]int{
 	"modules":           Modules,
 	"module-guard":      ModuleGuard,
 	"crypto-reconcile":  CryptoReconcile,
+	"audit-chain":       AuditChain,
 	"postgres":          Postgres,
 }
 

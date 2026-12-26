@@ -1604,6 +1604,15 @@ sources:
     canary: "none: excluded"
     owner: architect
     status: "excluded:unit file only; not installed on any host until S-CNSA-NOW Phase 12 (then daily; UnitFailed watches it)"
+  - id: unit/unheaded-audit-chain
+    host: west
+    kind: journal-unit
+    match: unheaded-audit-chain.service
+    retention: audit
+    max_silence: n/a
+    canary: "none: excluded"
+    owner: moatghost
+    status: "excluded:unit file only; not installed on any host (AuditChainNotChecked watches its output once it is)"
   - id: unit/unheaded-boot-event
     host: west
     kind: journal-unit

@@ -82,3 +82,35 @@ groups:
           description: "Someone wrote an approved row the approver did not sign, or a signature broke. Nothing ran. Which row and why: the exec_refused audit event (audit_events, or journalctl -u zhen-agentd)."
           runbook_url: "wiki/Zhen-Agents.md"
 
+      # An audit record that did not reach its sink (pkg/claudebridge): the
+      # queue was full (reason="dropped"), or the Well refused it or did not
+      # answer (reason="refused"). The action was taken and the trail lacks it.
+      # Wotan is the live view and keeps nothing, so only the Well's refusals
+      # count. A counter's series appears with its first loss, hence the second
+      # half (as ZhenApprovalRefused). Only zhen-agentd is scraped: a
+      # zhen-claude run or the overnight worker says it in its own log.
+      - alert: ZhenAuditRecordsLost
+        expr: |
+          sum by (host, job, sink) (increase(zhen_audit_dropped_total[15m])) > 0
+            or sum by (host, job, sink) (zhen_audit_dropped_total unless zhen_audit_dropped_total offset 15m) > 0
+        labels:
+          severity: warning
+          urgency: none
+          reason: dropped
+        annotations:
+          summary: "Zhen's audit trail lost records"
+          description: "zhen-agentd acted and the record was dropped: the {{ $labels.sink }} sink's queue was full. The Well is slow or down; journalctl -u zhen-agentd"
+          runbook_url: "wiki/Zhen-Audit.md"
+
+      - alert: ZhenAuditRecordsLost
+        expr: |
+          sum by (host, job, sink) (increase(zhen_audit_errors_total{sink="well"}[15m])) > 0
+            or sum by (host, job, sink) (zhen_audit_errors_total{sink="well"} unless zhen_audit_errors_total{sink="well"} offset 15m) > 0
+        labels:
+          severity: warning
+          urgency: none
+          reason: refused
+        annotations:
+          summary: "Zhen's audit trail lost records"
+          description: "zhen-agentd acted and the Well refused the record or did not answer. journalctl -u zhen-agentd says audit_sink_error and why"
+          runbook_url: "wiki/Zhen-Audit.md"

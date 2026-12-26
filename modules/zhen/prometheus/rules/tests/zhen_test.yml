@@ -111,3 +111,55 @@ tests:
         alertname: ZhenApprovalRefused
         exp_alerts: []
 
+  # Three records dropped at 20m, seen as a rise, and gone 15 minutes later.
+  # Refusals: a series that appears already at 1 (the first loss makes it) for
+  # the Well fires; Wotan's do not.
+  - interval: 1m
+    input_series:
+      - series: 'zhen_audit_dropped_total{job="zhen-agentd",host="west",sink="well"}'
+        values: '0x19 3x60'
+      - series: 'zhen_audit_errors_total{job="zhen-agentd",host="west",sink="well"}'
+        values: '_x39 1x40'
+      - series: 'zhen_audit_errors_total{job="zhen-agentd",host="west",sink="wotan"}'
+        values: '0x19 5x60'
+    alert_rule_test:
+      - eval_time: 19m
+        alertname: ZhenAuditRecordsLost
+        exp_alerts: []
+      - eval_time: 22m
+        alertname: ZhenAuditRecordsLost
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, reason: dropped, job: zhen-agentd, host: west, sink: well}
+            exp_annotations: &dropped
+              summary: "Zhen's audit trail lost records"
+              description: "zhen-agentd acted and the record was dropped: the well sink's queue was full. The Well is slow or down; journalctl -u zhen-agentd"
+              runbook_url: "wiki/Zhen-Audit.md"
+      - eval_time: 38m
+        alertname: ZhenAuditRecordsLost
+        exp_alerts: []
+      - eval_time: 42m
+        alertname: ZhenAuditRecordsLost
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, reason: refused, job: zhen-agentd, host: west, sink: well}
+            exp_annotations:
+              summary: "Zhen's audit trail lost records"
+              description: "zhen-agentd acted and the Well refused the record or did not answer. journalctl -u zhen-agentd says audit_sink_error and why"
+              runbook_url: "wiki/Zhen-Audit.md"
+      - eval_time: 60m
+        alertname: ZhenAuditRecordsLost
+        exp_alerts: []
+
+  # The first loss of a new daemon was a drop: the series appears at 2.
+  - interval: 1m
+    input_series:
+      - series: 'zhen_audit_dropped_total{job="zhen-agentd",host="west",sink="well"}'
+        values: '_x9 2x60'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: ZhenAuditRecordsLost
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, reason: dropped, job: zhen-agentd, host: west, sink: well}
+            exp_annotations: *dropped
+      - eval_time: 30m
+        alertname: ZhenAuditRecordsLost
+        exp_alerts: []

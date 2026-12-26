@@ -20,6 +20,15 @@
 # n = 3). The health sweep (runbooks/observe/service-health-sweep.yaml) fails
 # when a service of this host's targets file does not answer /health: a day
 # without a success is HealthSweepNotSucceeding.
+#
+# The check of the audit chain (unheaded-audit-chain.timer, daily;
+# scripts/monitoring/audit-chain-check.sh in the runbook runner's place) exits
+# 1 for a chain that is broken and 2 when it could not look, so the exit code
+# is the verdict: 1 is AuditChainBroken at once, three days without a whole
+# verdict for any other reason is AuditChainNotChecked. Both go to the digest
+# (policy.yaml). A broken chain is no page: what it shows is done already, an
+# accident is likelier than an intruder, and an intruder who is any good
+# leaves the chain whole.
 
 groups:
   - name: schedules
@@ -48,3 +57,28 @@ groups:
           summary: "The health sweep has not succeeded for over a day"
           description: "Every run since then failed or none ran: a service on this host does not answer /health, or the timer stopped. Read journalctl -u unheaded-health-sweep"
           runbook_url: "runbooks/observe/service-health-sweep.yaml"
+
+      - alert: AuditChainBroken
+        expr: |
+          max by (host, schedule) (unheaded_schedule_last_exit_code{schedule="audit-chain"}) == 1
+        for: 5m
+        labels:
+          severity: critical
+          urgency: none
+        annotations:
+          summary: "The Well's audit chain is broken"
+          description: "A row of audit_events was changed, removed, put in or moved, or an old program still writes. journalctl -u unheaded-audit-chain names the first row and how"
+          runbook_url: "wiki/Zhen-Audit.md"
+
+      - alert: AuditChainNotChecked
+        expr: |
+          time() - max by (host, schedule) (unheaded_schedule_last_success_timestamp_seconds{schedule="audit-chain"}) > 3 * 86400
+            unless max by (host, schedule) (unheaded_schedule_last_exit_code{schedule="audit-chain"}) == 1
+        for: 30m
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "The Well's audit chain has not been checked for over 3 days"
+          description: "The daily check could not look (the Well down, the role without a password, the anchor or the accepted breaks unreadable), or the timer stopped. Read journalctl -u unheaded-audit-chain"
+          runbook_url: "wiki/Zhen-Audit.md"
