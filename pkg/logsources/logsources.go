@@ -48,6 +48,10 @@ type Source struct {
 	// there and not here: the syslog relay reads this file at its start, and a
 	// slow clock must not stop it.
 	Since string `yaml:"since"`
+	// Cause says in a few words why a gap or a blocked source does not arrive.
+	// The daily digest says one sentence for each cause, with how many sources
+	// it holds back, so two rows of one cause carry the same words.
+	Cause string `yaml:"cause"`
 	// Rate and Burst lower the syslog relay's per-sender limit for this
 	// source (messages/s and bucket size). Zero means the relay's flags.
 	Rate  int `yaml:"rate"`
@@ -81,6 +85,9 @@ var (
 	statusRe     = regexp.MustCompile(`^(shipped|gap|blocked:(D[0-9]+|FND-[0-9]+)|excluded:.+)$`)
 	canaryRe     = regexp.MustCompile(`^(logger|http-get|dns-query|none: .+)$`)
 )
+
+// maxCause bounds a cause: it is a sentence of a mail read on a phone.
+const maxCause = 80
 
 // Load reads and validates a sources file. The error joins every finding,
 // so a CI run names every problem at once.
@@ -146,6 +153,14 @@ func Validate(sources []Source) []error {
 		if s.Since != "" {
 			if _, err := time.Parse(time.DateOnly, s.Since); err != nil {
 				errs = append(errs, fmt.Errorf("%s: since %q is not a day, YYYY-MM-DD", where, s.Since))
+			}
+		}
+		if s.Cause != "" {
+			if s.Status != "gap" && !strings.HasPrefix(s.Status, "blocked:") {
+				errs = append(errs, fmt.Errorf("%s: cause means nothing for a source that is %s", where, s.Status))
+			}
+			if n := len(strings.TrimSpace(s.Cause)); n < 8 || len(s.Cause) > maxCause {
+				errs = append(errs, fmt.Errorf("%s: cause is not a few words, 8 to %d characters", where, maxCause))
 			}
 		}
 		if s.Rate < 0 || s.Burst < 0 {

@@ -156,6 +156,8 @@ type host struct {
 	// unless a test puts a site there. Never the real relay of the machine
 	// the tests run on.
 	relay string
+	// system is what systemd says of the whole host (beat_test.go).
+	system *string
 }
 
 const t0 = int64(1_798_000_000)

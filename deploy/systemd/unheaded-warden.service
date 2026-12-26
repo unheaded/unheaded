@@ -4,8 +4,9 @@
 # missing, to huginn's textfile directory (warden.prom), to the journal (one
 # line when a finding opens, one when it clears) and to a status file. It
 # reads and reports. It starts, stops and restarts nothing, holds no
-# capability, opens no socket but loopback and this host's own listeners,
-# and never opens the Docker socket or the journal.
+# capability, opens no socket but loopback and this host's own listeners (and
+# with a -beats.conf drop-in the other host's mailer, which it tells what is
+# missing), and never opens the Docker socket or the journal.
 #
 # What it reads: /etc/unheaded/expectations.yaml and the log sources beside
 # it; `systemctl show` (a fixed argv, no shell); stat of the files under
@@ -43,7 +44,10 @@ Description=Unheaded warden (says which expected signals are missing on this hos
 Documentation=https://github.com/unheaded/unheaded/blob/develop/wiki/Service-Warden.md
 # The state file is refused when it is from a time to come: wait for the
 # clock where the host waits for it at all.
-After=time-sync.target
+# The others are for the stop, which goes the other way round: at a shutdown
+# the warden stops first, and its goodbye needs the bus it asks systemd over,
+# the network and this host's own mailer. None of them is wanted or required.
+After=time-sync.target network-online.target dbus.service unheaded-alert-mailer.service
 # No ConditionPathExists= on the registry: a condition that fails leaves a unit
 # quietly inactive. Without its registry the warden exits 3 and the unit is
 # failed at once (RestartPreventExitStatus= below), which is seen.
@@ -63,7 +67,10 @@ RestartSec=30s
 # host cannot judge, a CA that cannot be read. No restart mends either: one
 # report in the journal, and failed.
 RestartPreventExitStatus=2 3
-TimeoutStopSec=15s
+# At the host's shutdown it says goodbye to the mailers first: a question to
+# systemd (3 s), a post to each mailer (--beat-timeout, 5 s), then its health
+# listener's end (5 s). With more mailers or a longer timeout set this over it.
+TimeoutStopSec=30s
 
 User=unheaded-warden
 Group=unheaded-warden

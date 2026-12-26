@@ -1,8 +1,8 @@
 # Warden: what is missing on this host
 
-`warden run` looks at every row the registry of expected signals ([[Expectations]], ADR-116) holds for its host, once an interval, and says what is missing: to huginn's textfile directory, to the journal and to a status file. It reads and reports. It starts, stops and restarts nothing, holds no capability, sends no mail and evaluates no PromQL.
+`warden run` looks at every row the registry of expected signals ([[Expectations]], ADR-116) holds for its host, once an interval, and says what is missing: to huginn's textfile directory, to the journal and to a status file. It reads and reports, and tells the hosts' mailers. It starts, stops and restarts nothing, holds no capability, sends no mail and evaluates no PromQL.
 
-**Status (2026-12-25):** built; installed on no host. West gets it in Phase 10 of S-MONITOR-MONITORS, east in Phase 12. Until a host's warden is `live` in the registry, no rule reads its series (D9) and its rows count as *unwatched*. The beat to the mailers is Phase 6: the type is there, nothing sends it.
+**Status (2026-12-25):** built; installed on no host. West gets it in Phase 10 of S-MONITOR-MONITORS, east in Phase 12. Until a host's warden is `live` in the registry, no rule reads its series (D9) and its rows count as *unwatched*. It tells the mailers what it found once `--beat-to` names them ([The beat](#the-beat)); the drop-ins that do are not installed anywhere yet.
 
 ## Running
 
@@ -25,6 +25,8 @@ Install and first run: the comment at the top of the unit file. The unit's restr
 | It reads | How |
 |---|---|
 | units and timers | `/usr/bin/systemctl show --no-pager --property=Id,LoadState,ActiveState,SubState,UnitFileState,Result,NRestarts -- <units>`; for timers `--timestamp=unix` with `Unit` and `LastTriggerUSec`; for the services they start `ConditionResult`, `AssertResult`, `ConditionTimestamp`, `InactiveExitTimestamp`; for units with a static unit file `WantedBy`, `RequiredBy`, `TriggeredBy`, `BoundBy`, `UpheldBy`. Four fixed argv, `show` only, no shell, the names after `--`; a name outside `[A-Za-z0-9@:._-]` and a bare template are refused when the registry loads and again where a name becomes an argument. One call a list; if a call fails, one a unit, so a name systemd refuses costs its own row only. A block is taken only under the name it was asked by. The child gets `LC_ALL=C` and nothing else, and is killed and waited for at `--systemctl-timeout` |
+| whether the host is stopping | with `--beat-to`: `systemctl is-system-running`, before each beat and at its own stop, 3 s at most |
+| the days of the mailer's delivery receipts | with `--receipts`: `receipts.jsonl` of this host's mailer, 64 KiB at most, through the mailer's group |
 | files | `stat`, never the contents. Only under `WARDEN_FILE_ROOTS`; a path outside them, and a link that leaves its root or is not relative, is refused at the start. A row may name the account that writes its file (`account:`, [[Expectations]]); an account this host does not have is refused at the start |
 | containers | `host_state.prom` in the textfile directory, which root's timer writes (`scripts/monitoring/host-state-textfile.sh`): the state Docker itself names, and its restart count. An LXD container: `/sys/fs/cgroup/lxc.payload.<name>` and its `cgroup.events` |
 | the operator's units and timers | the user-units file in the textfile directory (`scripts/monitoring/user-units-textfile.sh`) |
@@ -32,7 +34,7 @@ Install and first run: the comment at the top of the unit file. The unit's restr
 | `/ready`, `/metrics`, a page | a GET to this host's own listeners: loopback, or an address in `WARDEN_LOCAL_ADDRS`. https is verified against the deployment CA and nothing else. No redirect is followed, no proxy is used, no credential is sent, each request is a new connection. The dialer refuses any other address again where the connection is made |
 | this boot | `/proc/sys/kernel/random/boot_id`, `btime` in `/proc/stat` |
 
-It does not open the Docker socket, LXD's socket or the journal, has no login to the Well, ClickHouse or VictoriaMetrics, and holds no credential. The unit denies every address but loopback (`IPAddressDeny=any`), may execute only itself and `systemctl` (`NoExecPaths=/`), and makes the three sockets inaccessible by path as well.
+It does not open the Docker socket, LXD's socket or the journal, has no login to the Well, ClickHouse or VictoriaMetrics, and holds one credential, with `--beat-to` only: its own service key. The unit denies every address but loopback (`IPAddressDeny=any`; a `-beats.conf` drop-in adds the other host's mailer), may execute only itself and `systemctl` (`NoExecPaths=/`), and makes the three sockets inaccessible by path as well.
 
 **Nothing it opens can hold it.** A file is opened without waiting (`O_NONBLOCK`: a named pipe with no writer would block for ever) and without following a link, the open descriptor is asked what it is, and only a regular file is read, under its cap. Each read of the host's files has `--read-timeout`: one that does not come back (a dead mount) is left behind, its rows are *unknown* and say "cut", the cycle goes on, and the same read is not begun again while the first still hangs. When a cycle's own time is spent before an address is asked, that row is *unknown* ("not asked"), not missing.
 
@@ -129,8 +131,33 @@ Each is a flag of `warden run` and a variable; the flag wins. A variable set to 
 | `--lxd-cgroup-root` | `WARDEN_LXD_CGROUP_ROOT` | `/sys/fs/cgroup` | |
 | `--read-timeout` | `WARDEN_READ_TIMEOUT` | `5s` | how long one read of a file, a textfile or a cgroup may take before its row is cut |
 | `--clock-skew` | `WARDEN_CLOCK_SKEW` | `5m` | how far ahead of the clock a time in a file, of a timer or of the relay may be |
+| `--beat-to` | `WARDEN_BEAT_TO` | none: no beat | the mailers that are told, `west=127.0.0.1:19133,east=192.168.13.1:19133`: this host's own at an address of its own, the others' at one that is not. Needs `--ca`. Another host's address also needs `IPAddressAllow=` in the drop-in |
+| `--beat-interval` | `WARDEN_BEAT_INTERVAL` | `2m` | how often; the mailers' `BEAT_INTERVAL` says the same. A round that could outlast it is refused at the start |
+| `--beat-timeout` | `WARDEN_BEAT_TIMEOUT` | `5s` | for one post, answer included |
+| `--beat-again` | `WARDEN_BEAT_AGAIN` | `5s` | after an ask that nothing answered, the own mailer is asked once more this much later |
+| `--beat-identity` | `WARDEN_BEAT_IDENTITY` | `warden-<host>` | the name its tokens carry; the mailers bind it to the host (`BEAT_HOSTS`) |
+| `--beat-key` | `WARDEN_BEAT_KEY` | `/etc/unheaded/keys/<identity>.key` | the service key of that name, 0400. With `--beat-to` a key that cannot be read is no start (exit 3) |
+| `--receipts` | `WARDEN_RECEIPTS` | none | the own mailer's `receipts.jsonl` |
 
 `/etc/unheaded/warden.env` is read by the unit if it is there. The windows themselves (`max_silence`, `host_up_limit`) are the registry's, not the warden's.
+
+## The beat
+
+Every `--beat-interval` the warden posts one beat to each mailer of `--beat-to` ([[Alerting]], "Beats"): what its last finished cycle found, as counts and signal ids. The body is `pkg/expectations.Beat`; TLS 1.3 with the strict profile and the deployment CA; a service token minted for that one mailer (subject `warden-<host>`, audience `alert-mailer-<the mailer's host>`), so a token shown to one opens nothing at the other.
+
+- **No cycle waits for it.** The sender runs beside the cycles and takes the newest one. A cycle that ended more than three intervals and one cycle's budget ago is not told: a warden that has stopped looking must read as silent, not as in order.
+- **The own mailer is asked first**, and what it answers (its role, its road to a mail, the last day it dealt with) goes to the other host in the same round, as it stands.
+- **"no-answer" is said only when nothing answered**, twice, `--beat-again` apart: a refused connection, or no reply in time. The other mailer takes that as the word of a mailer that sent nothing. A refusal (401, 403, 409, 429), a TLS failure or an answer that is none is a mailer that runs: `unknown` with no role, on which the other mailer holds.
+- **The role and the last digest day are kept** across a failed ask, a restart and a boot (`beat.json` in the state directory, 0600), and the day is read from the mailer's receipts too: a mailer that sent the digest and then stopped is known to have sent it.
+- **The sequence** starts from the clock and never goes back, so a lost `beat.json` costs nothing.
+- **A failed post to another host's mailer** is one line in the journal, and is never told as that host's death.
+- **The goodbye.** At the host's own shutdown or reboot (`systemctl is-system-running` says `stopping`) the last thing the warden does is one more round with `leaving: true`; every beat sent while the system is stopping carries it. A stop or a restart of the warden alone sends none. The unit is ordered after the network, the bus and the mailer, so that they are still there when it stops, and `TimeoutStopSec` is longer than the round.
+
+Install: `unheaded-keygen` makes `/etc/unheaded/keys/warden-<host>.key` (0400, the warden's account); the public half goes into the trust directory of each mailer; then `<host>-beats.conf` beside `<host>.conf`. Check: `journalctl -u unheaded-warden | grep beat` names a mailer that does not take it and why, and `curl -s 127.0.0.1:19130/v1/line` (with the webhook token) shows what the mailer makes of it.
+
+The drop-ins put the warden into the mailer's group for `receipts.jsonl` and hide what else that group opens (`InaccessiblePaths=`: the beats' listener's key, the relay's settings).
+
+After the registry or `sources.yaml` is installed again, restart the warden: it reads them at its start, the mailer at each digest, and until then the daily line says that the warden works from another copy.
 
 ## The daily report
 
@@ -291,7 +318,9 @@ Only once its owner has decided to have one. In this order. Steps 1 to 8 are at 
 
 ## Limits
 
-- A warden cannot say that it is dead itself. The rule on `unheaded_warden_last_cycle_timestamp_seconds` does while the stack is up, and the other host's mailer will from the beat (Phase 6).
+- A warden cannot say that it is dead itself. The rule on `unheaded_warden_last_cycle_timestamp_seconds` does while the stack is up, and each mailer that takes its beats does by their silence.
+- A host that is shut down before its warden has finished a first cycle says no goodbye, and reads as silent.
+- The goodbye asks systemd over the bus. Where the bus is gone before the warden stops, there is none.
 - A clock that jumps forward makes every age longer at once: findings open that a correct clock would not have opened. They close two cycles after the clock is right.
 - A user unit's enabled state, and the reason a container stopped, are not in the files it reads. A container's health check is not read either: `unheaded_container_healthy` has its own rule (`ContainerUnhealthy`).
 - A timer whose service is meant to stay up (`active`) after it is started is not asked whether that service still does its work; a service that is `activating` is given the row's window before it counts as hung.

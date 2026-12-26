@@ -56,10 +56,10 @@ package main
 //     name sorts first sends the digest as a primary would, so that one mail
 //     a day still says the settings are wrong.
 //
-// What this cannot do: a primary that sends its digest and stops within one
-// beat interval, before its warden has asked it again, is seen by the standby
-// as a mailer that did not send. Phase 6's delivery receipt, which the warden
-// reads from a file, closes that.
+// A primary that sends its digest and stops within one beat interval, before
+// its warden has asked it again, is still known to have sent: its warden reads
+// the day from the delivery receipts (canary.go, pkg/wardenbeat). A digest the
+// relay took and did not answer for has no receipt.
 
 import (
 	"fmt"
@@ -488,21 +488,6 @@ func (m *Mailer) beatDigest(now time.Time) (subject string, lines []string) {
 		lines = append(lines, line)
 	}
 	return subject, lines
-}
-
-// awayNote is a line for each host that was shut down with a goodbye and is
-// not back: said in a digest that goes anyway, and no reason for one.
-func (m *Mailer) awayNote(now time.Time) string {
-	if m.beats == nil {
-		return ""
-	}
-	var b strings.Builder
-	for _, v := range m.beats.views(now) {
-		if v.State == beatAway {
-			fmt.Fprintf(&b, "%s was shut down at %s; its warden said so, and nothing is known of it since.\n\n", v.Host, v.LastSeen.In(m.cfg.Loc).Format("Jan 2 15:04 MST"))
-		}
-	}
-	return b.String()
 }
 
 // standbyNote is the first lines of a digest the standby sends: why it is

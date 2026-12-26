@@ -125,7 +125,7 @@ A row with `host-up` must still have a window its host can reach. The two night 
 
 Below the table: the rows that wait for a person while their unit is stopped (the unit, and the `ready` and `page` rows that hang on it: what the beat counts as `waiting` when none is started), the rows whose rule is held back (`rule_held`), the gaps older than `gap_max_age`, and the planned, waived and held rows older than `review_after`, each of those by name with its day and its reason.
 
-The daily line says the known gaps in one sentence with their count, not by name, while they are all of one cause.
+The daily line ([[Alerting]], "The daily line") says the known gaps in one sentence for each cause, with their count and the oldest day, not by name. The cause is the source's `cause:` in `config/logging/sources.yaml`: the same words on every row of one cause.
 
 | Option | Default | |
 |---|---|---|
@@ -374,9 +374,9 @@ Every other one is a row of `config/logging/sources.yaml`; its signal is `<host>
 
 ### delivery
 
-`match` is the time the relay last accepted a mail. Missing: no mail has left for over a day, and silence means nothing. Will be judged by a rule and by the receipt's age.
+`match` is the time the relay last accepted a mail. Missing: no day's digest was accepted for over a day, and silence means nothing. Judged twice: by `DeliveryReceiptMissing` on the mailer's gauge, once the stack has run for six hours (after a day with the host off the last receipt is old until that day's digest goes), and by the warden on the age of `receipts.jsonl` (`west/file/delivery-receipt`, a `file` row that counts the host's hours up), whose finding travels in the beat, so that the other host's mailer says it.
 
-1. `curl -s 127.0.0.1:19130/ready` and `docker logs --tail 50 unheaded-alert-mailer`
+1. `curl -s 127.0.0.1:19130/ready` and `docker logs --tail 50 unheaded-alert-mailer` (as a host unit: `journalctl -u unheaded-alert-mailer -n 50`); the last lines of its `receipts.jsonl`
 2. The mailer's outcomes: `unheaded_alert_mailer_messages_total`.
 3. The relay's own answer, in the log line of the last try.
 
@@ -393,6 +393,7 @@ Every other one is a row of `config/logging/sources.yaml`; its signal is `<host>
 | `ExpectedVolumeDrop` | a [volume](#volume) row | `drop`, `absent` |
 | `ExpectedJobLate` | a named [job](#job) row | `late`, `absent` |
 | `ExpectedRunMissing` | a [workflow](#workflow) row | `late`, `absent` |
+| `DeliveryReceiptMissing` | the [delivery](#delivery) row | `stale`, `absent` |
 | `ExpectationMissing` | a row the host's warden finds missing, where the warden is `live` | `missing` |
 | `ExpectationsNotEvaluated` | a `live` warden itself | `fewer`, `absent` |
 
@@ -504,7 +505,7 @@ A leg that has stopped looks like one with nothing to say, so each is watched by
 
 ## The beat
 
-`pkg/expectations/beat.go` holds what a host's warden will tell both mailers: host, boot id, sequence, how many signals were checked, missing, unreadable and waiting for a manual start, up to 50 missing signal ids with their times, up to 50 waiting ones (units, and the `ready` and `page` rows that hang on them, each under its own name), the state of its own alert path, and the day of the last digest. At most 16 KiB; no log text, no address, no free words. Refused: a beat that checked nothing, whose counts do not add up, that names a kind there is none of, or that is not byte for byte what the sender's own encoder writes (a count left out would read as 0). That the host and the number checked are the right ones is the receiver's to hold, against the token's identity and its own registry.
+`pkg/expectations/beat.go` holds what a host's warden tells the mailers ([[Service-Warden]], "The beat"): host, boot id, sequence, how many signals were checked, missing, unreadable, waiting for a manual start and not looked at because their module is off, a hash of the rows it went through, up to 50 missing signal ids with their times, up to 50 waiting ones (units, and the `ready` and `page` rows that hang on them, each under its own name, the pages first), the state of its own alert path, and the day of the last digest. At most 16 KiB; no log text, no address, no free words. Refused: a beat that checked nothing, whose counts do not add up, that names a kind there is none of, or that is not byte for byte what the sender's own encoder writes (a count left out would read as 0). That the host and the number checked are the right ones is the receiver's to hold, against the token's identity and its own registry.
 
 ---
 

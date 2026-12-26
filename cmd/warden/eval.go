@@ -83,6 +83,9 @@ type snapshot struct {
 	// judged and nothing may be written down: what a cancelled request did
 	// not answer says nothing about the host.
 	aborted bool
+	// registry names the rows this cycle went through (File.WardenHash), for
+	// the beat.
+	registry string
 }
 
 // world is what one cycle read of the host, before any row is judged.
@@ -129,10 +132,12 @@ type warden struct {
 	stuckMu sync.Mutex
 	stuck   map[string]bool
 
-	// beats is where a finished cycle is told to the mailers, and seq its
-	// number within this run. nil until Phase 6.
+	// beats is where a finished cycle is told to the mailers (beat.go); nil
+	// while --beat-to names none.
 	beats beatSender
-	seq   uint64
+	// beater is the same sender when it is this program's own: run() starts it
+	// and has it say goodbye.
+	beater *beater
 }
 
 // cycle looks at every row once and settles what it saw against what it
@@ -140,7 +145,8 @@ type warden struct {
 func (w *warden) cycle(ctx context.Context) snapshot {
 	started := w.now()
 	wd := w.read(ctx, started.Unix())
-	snap := snapshot{Host: w.cfg.host, BootID: wd.boot, Started: wd.now, Counts: map[string]int{}, StateRefused: w.stateRefused, StateFound: w.stateFound}
+	snap := snapshot{Host: w.cfg.host, BootID: wd.boot, Started: wd.now, Counts: map[string]int{}, StateRefused: w.stateRefused, StateFound: w.stateFound,
+		registry: w.file.WardenHash(w.cfg.host)}
 	if errors.Is(ctx.Err(), context.Canceled) {
 		snap.aborted = true
 		return snap

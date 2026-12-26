@@ -77,15 +77,25 @@ func newFetcher(cfg config) (*fetcher, error) {
 	if cfg.caFile == "" {
 		return f, nil
 	}
-	pem, _, err := readFollow(filepath.Dir(cfg.caFile), filepath.Base(cfg.caFile), 1<<20)
+	pool, err := loadCA(cfg.caFile)
 	if err != nil {
-		return nil, fmt.Errorf("the deployment CA %s: %w", cfg.caFile, err)
+		return nil, err
 	}
-	f.pool = x509.NewCertPool()
-	if !f.pool.AppendCertsFromPEM(pem) {
-		return nil, fmt.Errorf("the deployment CA %s holds no certificate", cfg.caFile)
-	}
+	f.pool = pool
 	return f, nil
+}
+
+// loadCA reads the deployment CA.
+func loadCA(file string) (*x509.CertPool, error) {
+	pem, _, err := readFollow(filepath.Dir(file), filepath.Base(file), 1<<20)
+	if err != nil {
+		return nil, fmt.Errorf("the deployment CA %s: %w", file, err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(pem) {
+		return nil, fmt.Errorf("the deployment CA %s holds no certificate", file)
+	}
+	return pool, nil
 }
 
 // transport is the one for a certificate name ("" for the address itself).

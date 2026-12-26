@@ -16,6 +16,7 @@
 //
 //	GET  /v1/status   cap, counts, open tickets
 //	GET  /v1/outbox   the last 50 mails: sent, dry-run, capped or failed
+//	GET  /v1/line     the daily line as it would be sent now (line.go)
 //	POST /v1/alerts/page, /v1/alerts/ticket   Alertmanager webhooks
 //	POST /v1/alerts/pipeline   the pipeline receipt (AlertPipelineHeartbeat
 //	                           every 5 minutes); none for pipeline.silent_after
@@ -103,6 +104,8 @@ func loadSettings(path string) (Settings, error) {
 			KeyWindow  string      `yaml:"immediate_key_window"`
 			Standby    string      `yaml:"standby_delay"`
 			PastCap    *whole      `yaml:"immediate_past_cap"`
+			DailyLine  string      `yaml:"daily_line"`
+			GapsOn     string      `yaml:"known_gaps_on"`
 		} `yaml:"mailer"`
 		Page struct {
 			RepeatInterval string `yaml:"repeat_interval"`
@@ -118,6 +121,13 @@ func loadSettings(path string) (Settings, error) {
 			PlannedMax  string `yaml:"planned_max"`
 			Immediate   bool   `yaml:"immediate"`
 		} `yaml:"beat"`
+		Canary struct {
+			Alert     string `yaml:"alert"`
+			WindowUTC string `yaml:"window_utc"`
+		} `yaml:"canary"`
+		Promote []struct {
+			Alert string `yaml:"alert"`
+		} `yaml:"promote"`
 	}
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return Settings{}, fmt.Errorf("%s: %w", path, err)
@@ -232,6 +242,35 @@ func loadSettings(path string) (Settings, error) {
 		}
 		s.ImmediatePastCap = int(*v)
 	}
+	// mailer.daily_line and the canary block (line.go, canary.go): the same
+	// rules are in cmd/alert-policy's validate, which also makes the rule.
+	switch p.DailyLine {
+	case "", lineWhenOpen:
+		s.DailyLine = lineWhenOpen
+	case lineAlways:
+		s.DailyLine = lineAlways
+	default:
+		return s, fmt.Errorf("mailer.daily_line %q: want %s or %s", p.DailyLine, lineWhenOpen, lineAlways)
+	}
+	if s.GapsOn = p.GapsOn; s.GapsOn == "" {
+		s.GapsOn = defaultGapsOn
+	}
+	if !validGapsOn(s.GapsOn) {
+		return s, fmt.Errorf("mailer.known_gaps_on %q: want a weekday in lower case, or %s", p.GapsOn, lineDaily)
+	}
+	s.Promoted = map[string]bool{}
+	for _, pr := range doc.Promote {
+		s.Promoted[pr.Alert] = true
+	}
+	if c := doc.Canary; c.Alert != "" || c.WindowUTC != "" {
+		if !alertNameRE.MatchString(c.Alert) || s.Immediate[c.Alert] {
+			return s, fmt.Errorf("canary.alert %q: want an alert name that is not on mailer.immediate", c.Alert)
+		}
+		if s.CanaryFrom, s.CanaryUntil, err = parseCanaryWindow(c.WindowUTC); err != nil {
+			return s, err
+		}
+		s.Canary = c.Alert
+	}
 	return s, nil
 }
 
@@ -267,11 +306,12 @@ func (w *whole) UnmarshalYAML(n *yaml.Node) error {
 // only cmd/alert-policy reads included.
 var policyKeys = map[string][]string{
 	"mailer": {"mode", "max_per_day", "max_per_hour", "digest_at", "timezone", "run_days", "delivery", "immediate", "immediate_group_wait", "immediate_group_interval",
-		"immediate_key_labels", "immediate_key_window", "webhook_token_file", "standby_delay", "immediate_past_cap"},
+		"immediate_key_labels", "immediate_key_window", "webhook_token_file", "standby_delay", "immediate_past_cap", "daily_line", "known_gaps_on"},
 	"page":     {"group_wait", "group_interval", "repeat_interval"},
 	"pipeline": {"silent_after"},
 	"boot":     {"state_max_age"},
 	"beat":     {"silent_after", "planned_max", "immediate"},
+	"canary":   {"alert", "window_utc"},
 }
 
 // unreadKeys is every key under one of those blocks that is none of them. It
@@ -428,7 +468,7 @@ func newApp(ctx context.Context, cfg *runConfig, getenv func(string) string, now
 	}
 	names, pass := readyNames(cfg)
 	a := &app{cfg: cfg, m: m, reg: metrics.NewRegistry(), ready: newReadyChecks(names, pass...), failed: make(chan struct{}, 1), lookEvery: reconcileEvery}
-	m.ready, m.role = a.ready, cfg.role
+	m.ready, m.role, m.registry = a.ready, cfg.role, cfg.registry
 
 	msgs := metrics.NewCounterVec("unheaded_alert_mailer_messages_total",
 		"Mails by urgency and outcome: sent, dry-run, capped (held back by max_per_day), capped-hour (by max_per_hour), failed (relay refused; tried again), unconfirmed (the relay had the whole mail and did not answer), unknown (tries at a digest that left no outcome); alert/standby-refused is a webhook a standby did not take",
@@ -580,6 +620,14 @@ func registerMailerGauges(reg *metrics.Registry, m *Mailer) {
 			}
 			return 0
 		}))
+	reg.MustRegister(metrics.NewFuncGauge("unheaded_alert_mailer_last_delivery_timestamp_seconds",
+		"Unix time the relay last accepted a day's digest, from the delivery receipts (0: no receipt)", nil,
+		func() float64 {
+			if t := m.Gauges().LastDelivery; !t.IsZero() {
+				return float64(t.Unix())
+			}
+			return 0
+		}))
 	reg.MustRegister(metrics.NewFuncGauge("unheaded_alert_mailer_relay_refused_since_timestamp_seconds",
 		"Unix time since which the relay has refused mail that is still owed, or not answered for it (0: the last mail was taken, or nothing is owed)", nil,
 		func() float64 {
@@ -657,6 +705,9 @@ func handler(m *Mailer, reg *metrics.Registry, crit critObserver, tokenSum *[32]
 	}))
 	mux.Handle("GET /v1/outbox", bearerFunc(tokenSum, func(w http.ResponseWriter, _ *http.Request) {
 		httputil.WriteJSON(w, http.StatusOK, m.Status(true).Outbox)
+	}))
+	mux.Handle("GET /v1/line", bearerFunc(tokenSum, func(w http.ResponseWriter, _ *http.Request) {
+		httputil.WriteJSON(w, http.StatusOK, m.Line())
 	}))
 	hook := func(f func(Webhook) error) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {

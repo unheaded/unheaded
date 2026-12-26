@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"unheaded/pkg/expectations"
+	"unheaded/pkg/wardenbeat"
 )
 
 // simRow is what one world came to.
@@ -54,6 +55,9 @@ type simScenario struct {
 // policy has it.
 func both(w *world) { w.west.immediate, w.east.immediate = true, true }
 
+// every is both with the digest every day, as the repository's policy has it.
+func every(w *world) { both(w); w.west.daily, w.east.daily = lineAlways, lineAlways }
+
 func hostDown(w *world, s *side) func() { return func() { w.stop(s); s.wardenUp = false } }
 func hostUp(w *world, s *side) func()   { return func() { w.start(s); s.wardenUp = true } }
 
@@ -62,6 +66,46 @@ const noIntrusion = time.Duration(-1)
 // simScenarios are the states the review added to the day's.
 func simScenarios() []simScenario {
 	return []simScenario{
+		{name: "the digest every day, nothing wrong: three days, west shut down in order each night", end: at(66, 0), setup: func(w *world) {
+			every(w)
+			for d := range 2 {
+				w.on(at(24*d+23, 10), w.shutdown(w.west))
+				w.on(at(24*d+32, 0), w.boot(w.west))
+			}
+		}, want: simRow{westDigests: 3, perDay: 1, owed: noIntrusion}},
+		{name: "the digest every day; west is off from 23:10 until 10:00, after its own time", end: at(42, 0), setup: func(w *world) {
+			every(w)
+			w.on(at(23, 10), w.shutdown(w.west))
+			w.on(at(34, 0), w.boot(w.west))
+		}, want: simRow{westDigests: 1, eastDigests: 1, perDay: 1, owed: noIntrusion}},
+		{name: "the digest every day; west is off for the whole of the second day", end: at(66, 0), setup: func(w *world) {
+			every(w)
+			w.on(at(23, 10), w.shutdown(w.west))
+			w.on(at(55, 0), w.boot(w.west))
+		}, want: simRow{westDigests: 2, eastPages: 1, perDay: 1, owed: noIntrusion}}, // away for over beat.planned_max is one mail
+		{name: "the digest every day; west's mailer sends it and stops within the minute: its receipt is its word", end: at(18, 0), setup: func(w *world) {
+			every(w)
+			w.on(at(9, 1), func() { w.stop(w.west) })
+		}, want: simRow{westDigests: 1, eastPages: 1, perDay: 1, owed: noIntrusion}},
+		{name: "the digest every day; west's relay refuses until noon on a quiet day", end: at(42, 0), setup: func(w *world) {
+			every(w)
+			w.on(at(8, 30), func() { refuse(w.west, true) })
+			w.on(at(12, 0), func() { refuse(w.west, false) })
+		}, want: simRow{westDigests: 1, eastDigests: 1, perDay: 1, owed: noIntrusion}},
+		{name: "the digest every day; west's warden is restarted at 09:01 and at 14:00, once without its record", end: at(18, 0), setup: func(w *world) {
+			every(w)
+			w.on(at(9, 1), func() { w.west.sender = nil })
+			w.on(at(14, 0), func() { w.west.sender, w.west.mem = nil, wardenbeat.Memory{} })
+		}, want: simRow{westDigests: 1, perDay: 1, owed: noIntrusion}},
+		{name: "the digest every day; a split from before it, both alive, mended in the afternoon", end: at(18, 0), setup: func(w *world) {
+			every(w)
+			w.on(at(8, 40), func() { w.link = false })
+			w.on(at(15, 0), func() { w.link = true })
+		}, want: simRow{westDigests: 1, eastPages: 1, perDay: 1, owed: noIntrusion}},
+		{name: "the digest every day; west's whole host dies at 03:00 on the second day", end: at(42, 0), setup: func(w *world) {
+			every(w)
+			w.on(at(27, 0), hostDown(w, w.west))
+		}, want: simRow{westDigests: 1, eastPages: 1, perDay: 1, owed: noIntrusion}},
 		{name: "west's whole host dead from 03:00 on the second day, for two days; east stands", end: at(75, 0), setup: func(w *world) {
 			both(w)
 			w.on(at(8, 30), func() { ticket(w.west, "overlay") })
@@ -163,7 +207,9 @@ func simScenarios() []simScenario {
 			refuse(w.east, true)
 			w.on(at(12, 0), func() { refuse(w.west, false); refuse(w.east, false) })
 			w.intrude(w.west, at(10, 0), "bastion")
-		}, want: simRow{westPages: 1, eastPages: 1, owed: 2*time.Hour + 2*time.Minute}},
+			// Where west's mail goes first in the minute, its warden tells east in
+			// the same round that nothing is owed any more.
+		}, want: simRow{westPages: 1, owed: 2*time.Hour + 2*time.Minute}, maybeEastPage: true},
 		{name: "a decoy is touched at 22:58, west is shut down at 22:59 before the all-clear; touched again at 09:35", end: at(42, 0), setup: func(w *world) {
 			both(w)
 			w.intrude(w.west, at(22, 58), "bastion")

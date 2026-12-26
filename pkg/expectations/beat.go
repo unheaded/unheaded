@@ -66,11 +66,18 @@ type Beat struct {
 	// page that has it behind. Neither present nor missing. A failed unit is
 	// missing, and so is what hangs on it.
 	Waiting int `json:"waiting"`
+	// Off are the rows that were not looked at because their module's switch is
+	// off (ADR-149): not among Checked. With them the receiver can tell a
+	// warden that looked at everything from one that looked at too little.
+	Off int `json:"off,omitempty"`
+	// Rows says which rows Checked and Off are about (File.WardenHash): two
+	// copies of the registry may differ and hold as many.
+	Rows string `json:"rows,omitempty"`
 	// Findings are the missing signals, the longest missing first, at most
 	// MaxBeatFindings; Missing is the true number.
 	Findings []BeatFinding `json:"findings,omitempty"`
-	// Manual are the waiting rows, at most MaxBeatFindings; Waiting is the true
-	// number. The daily line names a page every day it waits, the others once a
+	// Manual are the waiting rows, the pages first, at most MaxBeatFindings;
+	// Waiting is the true number. The daily line names a page every day it waits, the others once a
 	// boot.
 	Manual []string  `json:"manual,omitempty"`
 	Path   AlertPath `json:"alert_path"`
@@ -236,6 +243,8 @@ func validDigestDay(d string) error {
 
 var bootIDRe = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 
+var rowsRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
 // maxUnix is 9999-12-31T23:59:59Z: a later time prints as nonsense.
 const maxUnix = 253402300799
 
@@ -259,6 +268,12 @@ func (b Beat) Validate() error {
 	if b.Checked < 0 || b.Checked > maxSignals || min(b.Missing, b.Unknown, b.Waiting) < 0 ||
 		max(b.Missing, b.Unknown, b.Waiting) > maxSignals || b.Missing+b.Unknown+b.Waiting > b.Checked {
 		bad("counts do not add up: checked %d, missing %d, unknown %d, waiting %d", b.Checked, b.Missing, b.Unknown, b.Waiting)
+	}
+	if b.Rows != "" && !rowsRe.MatchString(b.Rows) {
+		bad("rows is not a hash of rows")
+	}
+	if b.Off < 0 || b.Off > maxSignals {
+		bad("off is not a count")
 	}
 	if want := min(b.Missing, MaxBeatFindings); len(b.Findings) != want {
 		bad("%d findings for %d missing, want %d", len(b.Findings), b.Missing, want)

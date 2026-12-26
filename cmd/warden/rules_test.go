@@ -35,7 +35,7 @@ func fixtureTree() tree {
 // fixtureKinds are the registries under testdata/rules, one a kind. The file
 // each one gives is <name>.yml there, a module's <name>.<module>.yml: real
 // rule files, which scripts/check-prometheus-rules.sh loads and tests.
-var fixtureKinds = []string{"scrape", "series", "file", "ready", "log-source", "volume", "job", "workflow", "warden"}
+var fixtureKinds = []string{"scrape", "series", "file", "ready", "log-source", "volume", "job", "workflow", "delivery", "warden"}
 
 func loadFixture(t *testing.T, name string) *expectations.File {
 	t.Helper()
@@ -213,7 +213,7 @@ func TestEveryRuleHasItsAbsentTwin(t *testing.T) {
 		alertScrape: {"down", "absent"}, alertAbsent: {"absent"}, alertStale: {"stale", "absent"},
 		alertReady: {"not-ready", "no-gauge"}, alertLog: {"silent", "absent"}, alertVolume: {"drop", "absent"},
 		alertJob: {"late", "absent"}, alertRun: {"late", "absent"}, alertOver: {"over"},
-		alertMissing: {"missing"}, alertNotEvaluated: {"fewer", "absent"},
+		alertMissing: {"missing"}, alertNotEvaluated: {"fewer", "absent"}, alertDelivery: {"stale", "absent"},
 	}
 	seenAlerts := map[string]bool{}
 	for _, name := range fixtureKinds {

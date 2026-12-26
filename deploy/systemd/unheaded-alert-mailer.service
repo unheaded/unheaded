@@ -93,6 +93,10 @@ Environment=AUTH_TRUST_DIR=/etc/unheaded/trust.d
 # line (wiki/Alerting.md "A boot of the host").
 Environment=BOOT_EVENTS_FILE=/var/lib/unheaded/boot-event/boots.jsonl
 Environment=HOST_STATE_FILE=/var/lib/unheaded/textfile/host_state.prom
+# The registry of expected signals, the warden's installed copy, for the daily
+# line's names and sentences (wiki/Alerting.md "The daily line").
+Environment=ALERT_MAILER_REGISTRY=/etc/unheaded/expectations.yaml
+Environment=ALERT_MAILER_LOG_SOURCES=/etc/unheaded/logging/sources.yaml
 # The relay, the people, the addresses and the role are the host's:
 # SMTP_SMARTHOST, SMTP_USERNAME, ALERT_MAIL_FROM, ALERT_MAIL_TO and whatever
 # of the above it changes. Without the file the unit does not start: a mailer
@@ -100,7 +104,8 @@ Environment=HOST_STATE_FILE=/var/lib/unheaded/textfile/host_state.prom
 EnvironmentFile=/etc/unheaded/alert-mailer.env
 
 # state.json (caps, open tickets, outbox, boots reported) and beats.json,
-# both 0600; nobody else enters.
+# both 0600; receipts.jsonl, 0640, which the warden reads through the group
+# (unheaded-warden.service.d/west-beats.conf). Nobody else enters.
 StateDirectory=unheaded/alert-mailer
 StateDirectoryMode=0750
 

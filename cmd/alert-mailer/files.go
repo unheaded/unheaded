@@ -69,7 +69,12 @@ func replaceFile(path string, data []byte, mode os.FileMode, sync bool) error {
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(data)
+	// The mode asked for, whatever the process's umask and a file an earlier
+	// try left behind.
+	err = f.Chmod(mode)
+	if err == nil {
+		_, err = f.Write(data)
+	}
 	if err == nil && sync {
 		err = f.Sync()
 	}

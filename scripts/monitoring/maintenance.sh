@@ -20,6 +20,8 @@
 #
 # Silences urgency page and ticket (urgency none notifies no one anyway).
 # Alerts still fire and show in Alertmanager and Grafana; only mail stops.
+# The delivery canary (canary.alert of the policy) is left out: it is in no
+# mail, and silenced it would read as a broken ticket route.
 # Alertmanager's API is on 127.0.0.1:9093 on west (AM_URL to override).
 #
 # The duration is how long the work takes. A burn-rate tier keeps firing
@@ -33,6 +35,9 @@ PREFIX="maintenance:"
 # Longest short window per urgency (cmd/alert-policy tiers; its tests check).
 PAGE_TAIL_MIN=30
 TICKET_TAIL_MIN=360
+# The canary's name, as the policy beside this script has it; "" without one.
+CANARY="$(sed -n '/^canary:/,/^[^ #]/s/^  alert: *\([A-Za-z_][A-Za-z0-9_]*\).*/\1/p' \
+	"$(dirname "$0")/../../observability/alerting/policy.yaml" 2>/dev/null | head -1)"
 die() { echo "[FAIL] $*" >&2; exit 1; }
 command -v curl >/dev/null || die "curl is required"
 command -v python3 >/dev/null || die "python3 is required"
@@ -62,7 +67,7 @@ for s in json.load(sys.stdin):
 	[[ -n "$ids" ]] || echo "[ok] no maintenance silence active"
 	;;
 "" | -h | --help)
-	sed -n '5,28p' "$0"
+	sed -n '5,30p' "$0"
 	;;
 *)
 	planned=""
@@ -78,12 +83,16 @@ for s in json.load(sys.stdin):
 	[[ "$duration" == *h ]] && secs=$((n * 3600)) || secs=$((n * 60))
 	((secs <= 24 * 3600)) || die "at most 24h: a longer silence is a policy change (observability/alerting/policy.yaml)"
 	silence() { # urgency, seconds
-		body="$(python3 - "$1" "$2" "$PREFIX $reason" "${USER:-unknown}" <<'PY'
+		body="$(python3 - "$1" "$2" "$PREFIX $reason" "${USER:-unknown}" "$CANARY" <<'PY'
 import datetime, json, sys
 urgency, secs, comment, who = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
+canary = sys.argv[5]
+matchers = [{"name": "urgency", "value": urgency, "isRegex": False, "isEqual": True}]
+if canary and urgency == "ticket":
+    matchers.append({"name": "alertname", "value": canary, "isRegex": False, "isEqual": False})
 now = datetime.datetime.now(datetime.timezone.utc)
 print(json.dumps({
-    "matchers": [{"name": "urgency", "value": urgency, "isRegex": False, "isEqual": True}],
+    "matchers": matchers,
     "startsAt": now.isoformat(),
     "endsAt": (now + datetime.timedelta(seconds=secs)).isoformat(),
     "createdBy": who,
