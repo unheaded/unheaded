@@ -266,15 +266,53 @@ func TestWhatWasToldIsForgottenAfterAWeek(t *testing.T) {
 	x := newStory(t)
 	began := onDay(25, 10, 5)
 	x.touch(began, "web")
-	x.to(onDay(31, 10, 0)) // six days: Alertmanager may still say that it ended
+	x.touch(onDay(30, 10, 0), "router") // another mail in between tidies the record
+	x.to(onDay(31, 10, 0))              // six days: Alertmanager may still say that it ended
 	n := len(x.f.sent)
 	_ = x.m.Page(Webhook{Alerts: []Alert{x.alert("resolved", "web", began)}})
 	if len(x.f.sent) != n {
 		t.Errorf("an end already told of was mailed: %q", x.f.sent[n].Subject)
 	}
-	x.c.t = onDay(25, 10, 0).Add(9 * 24 * time.Hour)
+	x.c.t = onDay(30, 10, 5).Add(8 * 24 * time.Hour)
 	_ = x.fires("db")
 	if len(x.m.st.Told) != 1 {
 		t.Errorf("%d records nine days on, want the new one", len(x.m.st.Told))
 	}
+}
+
+// L1. A clock that ran ahead when the last hourly mail went, and was set back.
+func TestAClockThatRanAheadHoldsNoMail(t *testing.T) {
+	x := newStory(t)
+	x.m.rollDay()
+	x.m.st.Sent, x.m.st.ImmediateOverCap, x.m.st.ImmediateHourly = x.m.cfg.MaxPerDay, x.m.cfg.ImmediatePastCap, x.c.t.Add(18*time.Hour)
+	_ = x.fires("web")
+	x.wantTold("web", onDay(25, 10, 0), 0)
+}
+
+// L2. Any mail the relay accepts ends the waits after unanswered ones.
+func TestAnAnswerEndsTheWaits(t *testing.T) {
+	x := newStory(t)
+	later := x.c.t.Add(4 * time.Hour)
+	x.m.st.PipelineTries.Next = later
+	x.m.st.BeatOpen = map[string]beatFinding{"west": {Tries: tries{N: 3, Next: later}}}
+	x.m.st.OwedPages = map[string]owedPage{"k": {Tries: tries{N: 3, Next: later}}}
+	if _, err := x.m.deliver(Message{Urgency: "ticket", Subject: "s", Body: "b"}); err != nil {
+		t.Fatal(err)
+	}
+	now := x.c.t
+	if !x.m.st.PipelineTries.may(now) || !x.m.st.BeatOpen["west"].Tries.may(now) || !x.m.st.OwedPages["k"].Tries.may(now) {
+		t.Error("a mail was accepted and something still waits for the relay")
+	}
+}
+
+// A new touch of a place whose last page nobody answered for does not wait
+// for those tries.
+func TestANewTouchIsTriedAtOnce(t *testing.T) {
+	x := newStory(t)
+	x.f.err = errUnconfirmed
+	x.touch(onDay(25, 10, 5), "web")
+	x.to(onDay(25, 13, 0))
+	x.f.err = nil
+	x.touch(onDay(25, 13, 10), "web")
+	x.wantTold("web", onDay(25, 13, 10), time.Minute)
 }
