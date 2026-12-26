@@ -4,13 +4,9 @@
 package main
 
 import (
-	"bytes"
 	"encoding/base64"
 	"strings"
 	"testing"
-
-	"github.com/rs/zerolog"
-	"github.com/rs/zerolog/log"
 
 	wt "unheaded/pkg/webauthn/webauthntest"
 )
@@ -138,10 +134,7 @@ func TestMFARolesNoneOnlyAlone(t *testing.T) {
 // Second review N2: an issuer whose key step leaves admins out says so at
 // start, so the lockout recovery leaves a line in the log.
 func TestMFARolesWithoutAdminIsLogged(t *testing.T) {
-	var buf bytes.Buffer
-	prev := log.Logger
-	log.Logger = zerolog.New(&buf)
-	t.Cleanup(func() { log.Logger = prev })
+	buf := captureLog(t)
 	for _, tc := range []struct {
 		roles []string
 		warn  bool

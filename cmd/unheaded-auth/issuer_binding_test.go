@@ -4,15 +4,11 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"net/http"
 	"strconv"
 	"strings"
 	"testing"
-
-	"github.com/rs/zerolog"
-	"github.com/rs/zerolog/log"
 
 	"unheaded/pkg/identity"
 	"unheaded/pkg/oidcrp/fakeidp"
@@ -43,15 +39,6 @@ func (r *fedRig) user(t *testing.T, sub string) identity.User {
 		t.Fatalf("%s: %v", sub, err)
 	}
 	return u
-}
-
-func captureLog(t *testing.T) *bytes.Buffer {
-	t.Helper()
-	var buf bytes.Buffer
-	prev := log.Logger
-	log.Logger = zerolog.New(&buf)
-	t.Cleanup(func() { log.Logger = prev })
-	return &buf
 }
 
 func TestFederatedAccountKeepsItsIssuer(t *testing.T) {
