@@ -6,15 +6,14 @@ package main
 import (
 	"bytes"
 	"flag"
-	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -810,7 +809,7 @@ func TestNotReadyLooksBackItsWholeWindow(t *testing.T) {
 // A mark for one container is a pattern that names that container alone, and a
 // row whose producer is a unit, or a container nobody expects, has no mark.
 func TestAMarkNamesItsContainerAlone(t *testing.T) {
-	e := unlessPlanned("x", "west", "a.b+c")
+	e := (&builder{f: &expectations.File{}}).unlessPlanned("x", "west", "a.b+c")
 	if want := `scope=~"all|a\\.b\\+c"`; !strings.Contains(e, want) {
 		t.Errorf("%s\nwants %s", e, want)
 	}
@@ -843,12 +842,80 @@ func TestAMarkNamesItsContainerAlone(t *testing.T) {
 }
 
 // What a rule takes for the longest mark is what the script refuses to go
-// over: a longer limit there would write marks no rule honours.
+// over: a longer limit there would write marks no rule honours. Both read one
+// key, each with a reader of its own.
 func TestTheLongestMarkIsTheScripts(t *testing.T) {
-	raw := readFixture(t, filepath.Join("..", "..", "scripts", "monitoring", "planned-stop.sh"))
-	if want := fmt.Sprintf("secs <= %d * 86400", plannedMax/(24*time.Hour)); !strings.Contains(raw, want) {
-		t.Errorf("planned-stop.sh does not hold %q: plannedMax and its limit differ", want)
+	script := filepath.Join("..", "..", "scripts", "monitoring", "planned-stop.sh")
+	scriptMax := func(file string) (string, error) {
+		cmd := exec.Command("bash", script, "--max")
+		cmd.Env = append(os.Environ(), "PLANNED_STOP_MAX=", "PLANNED_STOP_REGISTRY="+file)
+		out, err := cmd.Output()
+		return strings.TrimSpace(string(out)), err
 	}
+	same := func(t *testing.T, file string, opt expectations.Options, wantOK bool) *expectations.File {
+		t.Helper()
+		f, goErr := expectations.Load(file, opt)
+		got, shErr := scriptMax(file)
+		if (goErr == nil) != wantOK || (shErr == nil) != wantOK {
+			t.Fatalf("readable: want %v; the registry's reader says %v, the script %v", wantOK, goErr, shErr)
+		}
+		if !wantOK {
+			return nil
+		}
+		d, err := expectations.ParseWindow(got)
+		if err != nil || d != f.Defaults.LongestPlannedStop() {
+			t.Fatalf("the rules honour %s, the script writes %q", f.Defaults.LongestPlannedStop(), got)
+		}
+		return f
+	}
+
+	base := readFixture(t, filepath.Join(fixtures, "scrape.registry.yaml"))
+	sources := expectations.Options{LogSources: filepath.Join(fixtures, "none.sources.yaml")}
+	for _, c := range []struct {
+		line, want string // the key's line; the seconds in the rules, "" when refused
+	}{
+		{"", "2592000"},
+		{"  planned_stop_max: 30d # as before\n", "2592000"},
+		{"  planned_stop_max: 45d\n", "3888000"},
+		{"  planned_stop_max: '012h'\n", "43200"},
+		{"  planned_stop_max: 90d\n", "7776000"},
+		{"  planned_stop_max: 91d\n", ""},
+		{"  planned_stop_max: 129601m\n", ""},
+		{"  planned_stop_max: 0d\n", ""},
+		{"  planned_stop_max: 30\n", ""},
+		{"  planned_stop_max: 0000030d\n", ""},
+	} {
+		t.Run(strings.TrimSpace(c.line), func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "expectations.yaml")
+			if err := os.WriteFile(file, []byte(strings.Replace(base, "defaults:\n", "defaults:\n"+c.line, 1)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			f := same(t, file, sources, c.want != "")
+			if f == nil {
+				return
+			}
+			out, errs := buildRules(f, fixtureTree(), defaultOptions())
+			if len(errs) > 0 {
+				t.Fatal(errs)
+			}
+			marks := 0
+			for _, r := range all(out) {
+				if strings.Contains(r.Expr, seriesPlanned) {
+					marks++
+					if !strings.Contains(r.Expr, "<= time() + "+c.want+") > time()") {
+						t.Errorf("%s:\n%s\nwants a mark of %s s at most", r.Signal, r.Expr, c.want)
+					}
+				}
+			}
+			if marks == 0 {
+				t.Error("no rule reads a mark")
+			}
+		})
+	}
+	t.Run("the repository's", func(t *testing.T) {
+		root := filepath.Join("..", "..")
+		same(t, filepath.Join(root, "config", "monitoring", "expectations.yaml"), expectations.Options{Root: root}, true)
+	})
 }
 
 func rulesIn(t *testing.T, root string, args ...string) (int, string, string) {

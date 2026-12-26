@@ -82,6 +82,9 @@ for s in json.load(sys.stdin):
 	n="${duration%[mh]}"
 	[[ "$duration" == *h ]] && secs=$((n * 3600)) || secs=$((n * 60))
 	((secs <= 24 * 3600)) || die "at most 24h: a longer silence is a policy change (observability/alerting/policy.yaml)"
+	if [[ -n "$planned" ]]; then # before anything is silenced
+		"$(dirname "$0")/planned-stop.sh" --check "$duration" || die "no planned-stop mark can be that long; nothing silenced"
+	fi
 	silence() { # urgency, seconds
 		body="$(python3 - "$1" "$2" "$PREFIX $reason" "${USER:-unknown}" "$CANARY" <<'PY'
 import datetime, json, sys
