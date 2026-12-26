@@ -377,8 +377,14 @@ func (m *Mailer) Page(w Webhook) error {
 	}
 	subject := "[page] " + strings.Join(names, ", ") + what
 	newSLO := false
+	began := m.pageBegan(firing)
 	for _, n := range names {
-		newSLO = newSLO || (!contains(m.st.PageFiring, n) && !m.keyMailedRecently(n, now))
+		// Told already, and still the same one: all of it began before the last
+		// mail. One that began since is another, even when nobody was told that
+		// the one before had ended: the all-clear was held by a cap, refused by
+		// the relay, or never came because the host went off for the night.
+		told := contains(m.st.PageFiring, n) && !began[n].After(m.st.PageMailedAt)
+		newSLO = newSLO || (!told && !m.keyMailedRecently(n, now))
 	}
 	switch {
 	case len(firing) == 0 && len(m.st.PageFiring) == 0:
@@ -810,6 +816,19 @@ func (m *Mailer) pageNames(as []Alert) []string {
 		}
 	}
 	sort.Strings(out)
+	return out
+}
+
+// pageBegan is when the oldest alert of each page key began. The oldest: a
+// second tier that joins a burn already told of is no news.
+func (m *Mailer) pageBegan(as []Alert) map[string]time.Time {
+	out := map[string]time.Time{}
+	for _, a := range as {
+		n := m.pageKey(a)
+		if t, ok := out[n]; !ok || a.StartsAt.Before(t) {
+			out[n] = a.StartsAt
+		}
+	}
 	return out
 }
 
