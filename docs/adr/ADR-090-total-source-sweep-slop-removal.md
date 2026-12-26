@@ -89,6 +89,10 @@ exactly once.** Resuming a session means reading the first `PENDING` row. This i
 single most important design property: the campaign must be resumable by a session with
 no memory of the previous one.
 
+The tree moves between sessions, so a session starts with `scripts/sweep-ledger-sync.py`
+(added 2026-12-26): it marks what was removed meanwhile, with the commit, and adds what is
+new as `PENDING`. A mended file that stays is `TRIMMED`, with the mend in `notes`.
+
 ### Sweep order
 
 Fixed, so progress is meaningful and the order is not re-litigated each session:
