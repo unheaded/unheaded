@@ -1142,7 +1142,7 @@ expectations:
     kind: timer
     match: unheaded-ioc-audit.timer
     cadence: "1d"
-    absence: nobody has looked for signs of an intruder on west
+    absence: "the daily look for signs of an intruder on west did not end well: it found one, could not see, or did not run (journalctl -u unheaded-ioc-audit)"
     owner: stevie
     runbook: wiki/Expectations.md#timer
   - signal: west/timer/unheaded-osv-poller
