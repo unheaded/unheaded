@@ -11,8 +11,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -80,8 +82,8 @@ func newAuditVerifyCommand() *Command {
 		Short: "Read the whole chain and name the first row where it breaks",
 		Long: `Read every row of the audit chain once and say whether it is whole, or where it
 breaks first and how: changed, missing, inserted, fork, order, version,
-unreadable. It reads to the end, names the first hundred breaks nobody has
-accepted and counts them all.
+unreadable. It reads to the end, names the first hundred breaks of each
+kind that nobody has accepted and counts them all.
 
 It cannot see a tail that was cut off, or the chain written again from some row
 on, unless --anchor gives it what an earlier check saw (cut, rewritten,
@@ -262,6 +264,9 @@ func describeChain(r *chain.Report, anchor *chain.Anchor) string {
 		fmt.Fprintf(&b, "  %s: %s\n", word, describeBreak(f))
 	}
 	fmt.Fprintf(&b, "breaks: %d, accepted: %d; named here: %d\n", r.Breaks, r.Breaks-r.Open, len(r.Findings))
+	for _, kind := range slices.Sorted(maps.Keys(r.Kinds)) {
+		fmt.Fprintf(&b, "  %s: %d\n", kind, r.Kinds[kind])
+	}
 	fmt.Fprintf(&b, "rows: %d (%d to %d); version 1 rows: %d\n", r.Rows, r.FirstSeq, r.LastSeq, r.LegacyRows)
 	if r.LegacyRows > 0 {
 		fmt.Fprintln(&b, "version 1 rows prove no actor, resource, source or severity")

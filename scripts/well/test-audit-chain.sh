@@ -44,8 +44,9 @@ PW="throwaway-$RANDOM$RANDOM"
 WPW="writer-$RANDOM$RANDOM"
 VPW="verifier-$RANDOM$RANDOM"
 APW="adder-$RANDOM$RANDOM"
+CPW="claude-$RANDOM$RANDOM"
 cleanup() {
-	"${DOCKER[@]}" stop "$N" >/dev/null 2>&1 || true
+	"${DOCKER[@]}" rm -f "$N" >/dev/null 2>&1 || true
 	rm -rf -- "$TMP"
 }
 trap cleanup EXIT
@@ -55,14 +56,15 @@ trap cleanup EXIT
 mkdir -p "$TMP/db"
 cp -a "$SRC" "$TMP/db/migrations"
 cp "$R/db/init.sh" "$TMP/db/init.sh"
-"${DOCKER[@]}" run -d --rm --name "$N" -p 127.0.0.1::5432 \
+"${DOCKER[@]}" run -d --name "$N" -p 127.0.0.1::5432 \
 	-e POSTGRES_USER=unheaded -e POSTGRES_PASSWORD="$PW" -e POSTGRES_DB=postgres \
-	-e OPS_WRITER_PASSWORD="$WPW" -e AUDIT_VERIFIER_PASSWORD="$VPW" -e AUDIT_WRITER_PASSWORD="$APW" \
+	-e OPS_WRITER_PASSWORD="$WPW" -e AUDIT_VERIFIER_PASSWORD="$VPW" -e AUDIT_WRITER_PASSWORD="$APW" -e AUDIT_WRITER_CLAUDE_PASSWORD="$CPW" \
 	-v "$TMP/db/migrations:/migrations:ro" -v "$TMP/db/init.sh:/docker-entrypoint-initdb.d/00-init.sh:ro" \
 	"$IMAGE" >/dev/null
 ready=0
 for _ in $(seq 1 "${WELL_TEST_READY_SECS:-300}"); do
 	if "${DOCKER[@]}" exec "$N" pg_isready -h 127.0.0.1 -U unheaded -q 2>/dev/null; then ready=1; break; fi
+	[[ "$("${DOCKER[@]}" inspect -f '{{.State.Running}}' "$N" 2>/dev/null)" == true ]] || break # a migration failed: its error is in the log
 	sleep 1
 done
 ((ready)) || { "${DOCKER[@]}" logs "$N" 2>&1 | tail -20; echo "postgres did not become ready"; exit 1; }
@@ -103,6 +105,10 @@ is "audit_verifier is a plain login, 2 connections" "t|f|f|f|f|f|2" \
 is "it holds SELECT on audit_events and nothing else here" "audit_events:SELECT" \
 	"SELECT string_agg(table_name || ':' || privilege_type, ',' ORDER BY table_name, privilege_type) FROM information_schema.role_table_grants WHERE grantee = 'audit_verifier'"
 is "it may call neither of the writers' functions" "" "SELECT string_agg(proname, ',') FROM pg_proc WHERE proname LIKE 'audit_chain%' AND has_function_privilege('audit_verifier', oid, 'EXECUTE')"
+is "audit_writer_claude is one too, 6 connections, with the same rights" "t|f|f|f|f|f|6|2|0" \
+	"SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls, rolconnlimit, (SELECT count(*) FROM pg_proc p WHERE p.proname LIKE 'audit_chain%' AND has_function_privilege('audit_writer_claude', p.oid, 'EXECUTE')), (SELECT count(*) FROM information_schema.column_privileges WHERE grantee = 'audit_writer_claude') FROM pg_roles WHERE rolname = 'audit_writer_claude'"
+is "no other login may add a row, by INSERT or by the functions" "" \
+	"SELECT string_agg(rolname, ',') FROM pg_roles WHERE rolcanlogin AND NOT rolsuper AND rolname NOT IN ('audit_writer', 'audit_writer_claude') AND (has_table_privilege(oid, 'audit_events', 'INSERT') OR has_any_column_privilege(oid, 'audit_events', 'INSERT') OR EXISTS (SELECT 1 FROM pg_proc p WHERE p.proname LIKE 'audit_chain%' AND has_function_privilege(pg_roles.oid, p.oid, 'EXECUTE')))"
 is "audit_writer is a plain login, 4 connections" "t|f|f|f|f|f|4" \
 	"SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls, rolconnlimit FROM pg_roles WHERE rolname = 'audit_writer'"
 is "it holds no table, column or sequence here" 0 \
@@ -111,7 +117,7 @@ is "it may call the two functions, and of ours no other that PUBLIC may not" "au
 	"SELECT string_agg(p.proname, ',' ORDER BY p.proname) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND has_function_privilege('audit_writer', p.oid, 'EXECUTE') AND NOT has_function_privilege('public', p.oid, 'EXECUTE')"
 is "both run as the table's owner, with a fixed search path" 2 \
 	"SELECT count(*) FROM pg_proc WHERE proname LIKE 'audit_chain%' AND pg_get_userbyid(proowner) = 'well_ops_owner' AND prosecdef AND proconfig = ARRAY['search_path=pg_catalog, pg_temp']"
-is "neither role is a member of another" 0 "SELECT count(*) FROM pg_auth_members WHERE member IN ('audit_verifier'::regrole, 'audit_writer'::regrole)"
+is "neither role is a member of another" 0 "SELECT count(*) FROM pg_auth_members WHERE member IN ('audit_verifier'::regrole, 'audit_writer'::regrole, 'audit_writer_claude'::regrole)"
 refused "audit_writer reading audit_events" 'permission denied' adder "SELECT count(*) FROM audit_events"
 DB=unheaded_config refused "audit_writer connecting to unheaded_config" 'permission denied for database' adder "SELECT 1"
 ok "audit_verifier reads audit_events" verifier "SELECT count(*) FROM audit_events"
@@ -135,12 +141,20 @@ refused "version 1 with a place" audit_events_chain_shape su "$(row a 1 1 "$H96"
 refused "place 0" audit_events_chain_shape su "$(row a 2 0 "$H96")"
 refused "a hash of 64 digits" audit_events_chain_shape su "$(row a 2 1 "repeat('a', 64)")"
 refused "two rows at one place" audit_events_chain_seq_key su "$(row a 2 1 "$H96"); $(row b 2 1 "$H96")"
+refused "an old program's INSERT as ops_writer" "permission denied for table audit_events" writer "INSERT INTO audit_events (id, occurred_at, event_type, severity, action, outcome, hash) VALUES ('old', now(), 'system', 'info', 'x', 'success', repeat('0', 64))"
 is "none of them is there" 0 "SELECT count(*) FROM audit_events"
 
 refused "ops_writer giving a place" "permission denied" writer "$(row a 2 9223372036854775807 "$H96")"
 
 # 3. The storage.
-export WELL_TEST_CHAIN_WRITER="host=127.0.0.1 port=$PORT user=ops_writer password=$WPW dbname=unheaded_ops sslmode=disable"
+# The tests start twenty writers at once, which the role's limit is not for, and a
+# commit takes a tenth of a second on a machine that others keep busy: thirty
+# seconds of waiting tell a slow machine from a fault. The tests of the limits set
+# their own.
+su "ALTER ROLE audit_writer_claude CONNECTION LIMIT 60" >/dev/null
+export WELL_AUDIT_LOCK_TIMEOUT=30s
+export WELL_TEST_CHAIN_OPS="host=127.0.0.1 port=$PORT user=ops_writer password=$WPW dbname=unheaded_ops sslmode=disable"
+export WELL_TEST_CHAIN_WRITER="host=127.0.0.1 port=$PORT user=audit_writer_claude password=$CPW dbname=unheaded_ops sslmode=disable"
 export WELL_TEST_CHAIN_ADDER="host=127.0.0.1 port=$PORT user=audit_writer password=$APW dbname=unheaded_ops sslmode=disable"
 export WELL_TEST_CHAIN_READER="host=127.0.0.1 port=$PORT user=audit_verifier password=$VPW dbname=unheaded_ops sslmode=disable"
 export WELL_TEST_CHAIN_OWNER="host=127.0.0.1 port=$PORT user=unheaded password=$PW dbname=unheaded_ops sslmode=disable"
@@ -151,7 +165,7 @@ if (cd "$R" && WELL_TEST_ZHEN_DSN="host=127.0.0.1 port=$PORT user=app_zhen passw
 else
 	fail "an action kept itself out of zhen_actions"; grep -E '_test.go|^FAIL|panic' "$TMP/go.out" | head -12 | cut -c1-240 | sed 's/^/    /'
 fi
-if (cd "$R" && go test -count=1 -race -p 1 -tags wellint -run '^TestChain' ./pkg/audit/storage/ -v >"$TMP/go.out" 2>&1) &&
+if (cd "$R" && go test -count=1 -timeout 40m -race -p 1 -tags wellint -run '^TestChain' ./pkg/audit/storage/ -v >"$TMP/go.out" 2>&1) &&
 	grep -q -- '--- PASS: TestChain_ManyWritersOneChain' "$TMP/go.out" && grep -q -- '--- PASS: TestChain_EachKind' "$TMP/go.out"; then
 	pass "go test -tags wellint ./pkg/audit/storage"
 	sed -n 's/.*COST /       /p' "$TMP/go.out"
@@ -164,7 +178,7 @@ if (cd "$R" && go test -tags wellint -run '^$' -fuzz '^FuzzChain_EveryEventIsOne
 else
 	fail "an event kept itself out"; tail -25 "$TMP/fuzz.out" | cut -c1-300 | sed 's/^/    /'
 fi
-unset WELL_TEST_CHAIN_WRITER WELL_TEST_CHAIN_ADDER WELL_TEST_CHAIN_READER WELL_TEST_CHAIN_OWNER
+unset WELL_AUDIT_LOCK_TIMEOUT WELL_TEST_CHAIN_OPS WELL_TEST_CHAIN_WRITER WELL_TEST_CHAIN_ADDER WELL_TEST_CHAIN_READER WELL_TEST_CHAIN_OWNER
 
 # 4. The command. Rows come from the Go test's last chain, still there.
 export WELL_HOST=127.0.0.1 WELL_PORT="$PORT" WELL_SSLMODE=disable WELL_PASSWORD="$VPW"
@@ -216,7 +230,7 @@ rollback="$(sed -n '/^-- Rollback, with/,/^-- and the columns stay/{/^--   /{s/^
 ok "the rollback" su "$rollback"
 ok "and the file again" su "$(cat "$SRC/$FILE")"
 ok "the rollback again" su "$rollback"
-is "leaves no role and no function" "0|0" "SELECT (SELECT count(*) FROM pg_roles WHERE rolname IN ('audit_writer', 'audit_verifier')), (SELECT count(*) FROM pg_proc WHERE proname LIKE 'audit_chain%')"
+is "leaves no role and no function" "0|0" "SELECT (SELECT count(*) FROM pg_roles WHERE rolname IN ('audit_writer', 'audit_writer_claude', 'audit_verifier')), (SELECT count(*) FROM pg_proc WHERE proname LIKE 'audit_chain%')"
 ok "an old program writes after it" writer "INSERT INTO audit_events (id, occurred_at, event_type, severity, action, outcome, hash) VALUES ('old-program', now(), 'system', 'info', 'x', 'success', repeat('0', 64))"
 exits "the check has no login any more" 2 'not checked' "${CLI[@]}"
 "${DOCKER[@]}" stop -t 1 "$N" >/dev/null 2>&1 || true

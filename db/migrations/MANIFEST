@@ -135,8 +135,8 @@ unheaded_config  075_config_tyrin_verdict_audit.sql superuser
 # makes the roles and grants them, hence the superuser.
 unheaded_app     076_app_bff_front_roles.sql superuser
 # Version 2 of the audit chain (who acted is in the hash, one place per row,
-# no fork), audit_writer, the login that can only add to it, and
-# audit_verifier, the one that checks it: one file makes the roles and grants
+# no fork), audit_writer and audit_writer_claude, the logins that can
+# only add to it, and audit_verifier, the one that checks it: one file makes the roles and grants
 # them, hence the superuser.
 unheaded_ops     078_ops_audit_chain_v2.sql superuser
 

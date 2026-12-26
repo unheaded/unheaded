@@ -492,53 +492,58 @@ func TestExecutorConfig(t *testing.T) {
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	_ = os.Chmod(dir, 0o700)
 	log := slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil))
-	if x, err := buildExecutor(executorFlags{}, nil, dir, nil, &execSnaps{}, "stderr", nil, log); x != nil || err != nil {
+	if x, err := buildExecutor(executorFlags{}, nil, dir, nil, &execSnaps{}, "stderr", &agentdAudit{}, log); x != nil || err != nil {
 		t.Fatalf("off: %v %v", x, err)
 	}
 	on := executorFlags{on: true, key: filepath.Join(dir, "absent.pub"), poll: 10 * time.Second, maxAge: 10 * time.Minute, start: filepath.Join(dir, "absent.yaml"), deploy: filepath.Join(dir, "absent-deployment")}
 	q := claudebridge.SQLConfirmQueue{}
 	for name, f := range map[string]func() (*executor, error){
 		"no queue": func() (*executor, error) {
-			return buildExecutor(on, nil, dir, nil, &execSnaps{}, "pg", claudebridge.SlogAuditor{Log: log}, log)
+			return buildExecutor(on, nil, dir, nil, &execSnaps{}, "pg", &agentdAudit{auditor: claudebridge.SlogAuditor{Log: log}}, log)
 		},
 		"no key": func() (*executor, error) {
-			return buildExecutor(on, q, dir, nil, &execSnaps{}, "pg", claudebridge.SlogAuditor{Log: log}, log)
+			return buildExecutor(on, q, dir, nil, &execSnaps{}, "pg", &agentdAudit{auditor: claudebridge.SlogAuditor{Log: log}}, log)
 		},
 		"poll": func() (*executor, error) {
 			o := on
 			o.poll = time.Millisecond
-			return buildExecutor(o, q, dir, nil, &execSnaps{}, "pg", claudebridge.SlogAuditor{Log: log}, log)
+			return buildExecutor(o, q, dir, nil, &execSnaps{}, "pg", &agentdAudit{auditor: claudebridge.SlogAuditor{Log: log}}, log)
 		},
 		"age": func() (*executor, error) {
 			o := on
 			o.maxAge = 2 * time.Hour
-			return buildExecutor(o, q, dir, nil, &execSnaps{}, "pg", claudebridge.SlogAuditor{Log: log}, log)
+			return buildExecutor(o, q, dir, nil, &execSnaps{}, "pg", &agentdAudit{auditor: claudebridge.SlogAuditor{Log: log}}, log)
 		},
 		"age zero": func() (*executor, error) {
 			o := on
 			o.maxAge = 0
-			return buildExecutor(o, q, dir, nil, &execSnaps{}, "pg", claudebridge.SlogAuditor{Log: log}, log)
+			return buildExecutor(o, q, dir, nil, &execSnaps{}, "pg", &agentdAudit{auditor: claudebridge.SlogAuditor{Log: log}}, log)
 		},
 		"bad root": func() (*executor, error) {
-			return buildExecutor(on, q, "/", nil, &execSnaps{}, "pg", claudebridge.SlogAuditor{Log: log}, log)
+			return buildExecutor(on, q, "/", nil, &execSnaps{}, "pg", &agentdAudit{auditor: claudebridge.SlogAuditor{Log: log}}, log)
 		},
 		// Review 2026-12-02, M2: no executor without a durable record.
 		"stderr actions": func() (*executor, error) {
-			return buildExecutor(on, q, dir, nil, &execSnaps{}, "stderr", claudebridge.SlogAuditor{Log: log}, log)
+			return buildExecutor(on, q, dir, nil, &execSnaps{}, "stderr", &agentdAudit{auditor: claudebridge.SlogAuditor{Log: log}}, log)
 		},
-		"no auditor": func() (*executor, error) { return buildExecutor(on, q, dir, nil, &execSnaps{}, "pg", nil, log) },
+		"no trail, though Wotan is there": func() (*executor, error) {
+			return buildExecutor(on, q, dir, nil, &execSnaps{}, "pg", &agentdAudit{wantWell: true, auditor: claudebridge.SlogAuditor{Log: log}}, log)
+		},
+		"no auditor": func() (*executor, error) {
+			return buildExecutor(on, q, dir, nil, &execSnaps{}, "pg", &agentdAudit{}, log)
+		},
 		"no snapshots": func() (*executor, error) {
-			return buildExecutor(on, q, dir, nil, nil, "pg", claudebridge.SlogAuditor{Log: log}, log)
+			return buildExecutor(on, q, dir, nil, nil, "pg", &agentdAudit{auditor: claudebridge.SlogAuditor{Log: log}}, log)
 		},
 	} {
 		if x, err := f(); err == nil || x != nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if _, err := buildExecutor(on, q, dir, nil, &execSnaps{}, "stderr", claudebridge.SlogAuditor{Log: log}, log); err == nil || !strings.Contains(err.Error(), "action-store=pg") {
+	if _, err := buildExecutor(on, q, dir, nil, &execSnaps{}, "stderr", &agentdAudit{auditor: claudebridge.SlogAuditor{Log: log}}, log); err == nil || !strings.Contains(err.Error(), "action-store=pg") {
 		t.Errorf("stderr actions: %v", err)
 	}
-	if _, err := buildExecutor(on, q, dir, nil, &execSnaps{}, "pg", nil, log); err == nil || !strings.Contains(err.Error(), "-audit-well") {
+	if _, err := buildExecutor(on, q, dir, nil, &execSnaps{}, "pg", &agentdAudit{}, log); err == nil || !strings.Contains(err.Error(), "-audit-well") {
 		t.Errorf("no auditor: %v", err)
 	}
 }

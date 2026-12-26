@@ -38,10 +38,19 @@ func TestWellIntegration_OneTurnTwoToolCalls(t *testing.T) {
 	if err := db.PingContext(ctx); err != nil {
 		t.Fatal(err)
 	}
-	events, err := storage.NewDatabaseStorage(db, "")
-	if err != nil {
-		t.Fatal(err)
+	trail := func(env string) *storage.DatabaseStorage {
+		db, err := sql.Open("postgres", os.Getenv(env))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		ds, err := storage.NewDatabaseStorage(db, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ds
 	}
+	events, reads := trail("WELL_TEST_AUDIT_DSN"), trail("WELL_TEST_AUDIT_READ_DSN")
 	wa, err := NewWellAuditor(WellAuditorConfig{Source: "zhen-claude", Backend: BackendClaude,
 		Requests: SQLRequestSink{DB: db, Energy: LLMRequestsHasEnergy(context.Background(), db)}, Events: events})
 	if err != nil {
@@ -84,7 +93,7 @@ func TestWellIntegration_OneTurnTwoToolCalls(t *testing.T) {
 		t.Errorf("llm_requests: %d rows (want 2: tool_use then end_turn), family %q reason %q backend %q", rows, family, reason, backend)
 	}
 
-	evs, err := events.Query(ctx, &audit.AuditQuery{})
+	evs, err := reads.Query(ctx, &audit.AuditQuery{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +111,7 @@ func TestWellIntegration_OneTurnTwoToolCalls(t *testing.T) {
 		t.Errorf("audit_events outcomes = %v, want 1 success + 1 pending", outcomes)
 	}
 	// The chain, as the check of it sees it.
-	if rep, err := events.VerifyIntegrity(ctx, chain.Options{}); err != nil || !rep.Whole() || rep.Rows == 0 {
+	if rep, err := reads.VerifyIntegrity(ctx, chain.Options{}); err != nil || !rep.Whole() || rep.Rows == 0 {
 		t.Errorf("chain: %+v, %v", rep, err)
 	}
 }

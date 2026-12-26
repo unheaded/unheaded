@@ -24,8 +24,9 @@ import (
 // Environment for the audit sinks. Values never come from flags, so a DSN
 // with its password is never on a command line.
 const (
-	envWellOpsDSN = "WELL_OPS_DSN"
-	envWotanAddr  = "WOTAN_ADDR"
+	envWellAuditDSN = "WELL_AUDIT_DSN" // unheaded_ops as audit_writer_claude: audit_events, and nothing else
+	envWellOpsDSN   = "WELL_OPS_DSN"   // unheaded_ops as ops_writer: llm_requests
+	envWotanAddr    = "WOTAN_ADDR"
 )
 
 // readOnlyChampionTools are the Champion tools offered when the Well
@@ -64,8 +65,10 @@ func (a *auditSetup) close() {
 // flag without its environment variable is a mistake to report, not a
 // silent fallback to no audit.
 func checkAuditEnv(o *options) error {
-	if o.auditWell && strings.TrimSpace(os.Getenv(envWellOpsDSN)) == "" {
-		return fmt.Errorf("-audit-well needs %s (the unheaded_ops DSN for ops_writer); it is read from the environment only", envWellOpsDSN)
+	for _, v := range []struct{ name, role string }{{envWellAuditDSN, "audit_writer_claude, for the audit trail"}, {envWellOpsDSN, "ops_writer, for llm_requests"}} {
+		if o.auditWell && strings.TrimSpace(os.Getenv(v.name)) == "" {
+			return fmt.Errorf("-audit-well needs %s (the unheaded_ops DSN for %s); it is read from the environment only", v.name, v.role)
+		}
 	}
 	if o.auditWotan && strings.TrimSpace(os.Getenv(envWotanAddr)) == "" {
 		return fmt.Errorf("-audit-wotan needs %s (Wotan's HTTP host:port)", envWotanAddr)
@@ -130,16 +133,34 @@ func setupAudit(ctx context.Context, o *options, log *slog.Logger, source string
 	return a
 }
 
+// openTrail opens the audit trail for writing, as audit_writer_claude.
+func openTrail(ctx context.Context) (*storage.DatabaseStorage, func(), error) {
+	db, err := openWellDB(ctx, strings.TrimSpace(os.Getenv(envWellAuditDSN)))
+	if err != nil {
+		return nil, func() {}, fmt.Errorf("connect for the audit trail: %w", err)
+	}
+	events, err := storage.NewDatabaseStorage(db, "")
+	if err == nil {
+		err = events.MayAppend(ctx)
+	}
+	if err != nil {
+		_ = db.Close()
+		return nil, func() {}, err
+	}
+	return events, func() { _ = db.Close() }, nil
+}
+
 func wellAuditor(ctx context.Context, log *slog.Logger, source string, a *auditSetup) (*claudebridge.WellAuditor, error) {
 	db, err := openWellDB(ctx, os.Getenv(envWellOpsDSN))
 	if err != nil {
 		return nil, fmt.Errorf("connect: %w", err)
 	}
 	a.closers = append(a.closers, func() { _ = db.Close() })
-	events, err := storage.NewDatabaseStorage(db, "")
+	events, closeEvents, err := openTrail(ctx)
 	if err != nil {
 		return nil, err
 	}
+	a.closers = append(a.closers, closeEvents)
 	if _, err := db.ExecContext(ctx, "SELECT 1 FROM llm_requests LIMIT 0"); err != nil {
 		return nil, fmt.Errorf("llm_requests missing (db/migrations/030 not applied?): %w", err)
 	}

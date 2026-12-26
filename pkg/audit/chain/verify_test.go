@@ -434,6 +434,88 @@ func TestVerify_Unreadable(t *testing.T) {
 	}
 }
 
+// Behind an accepted break nothing before it can be written again: the mark
+// holds the row before, and that one's hash holds all the others.
+func TestVerify_AcceptedBreakHidesNoRewrite(t *testing.T) {
+	again := func(tb table, from, to int) {
+		for i := from; i < to; i++ {
+			tb[i].ActorID = ptr("mallory")
+			if i > 0 {
+				tb[i].PreviousHash = *tb[i-1].ChainHash
+			}
+			seal(t, &tb[i])
+		}
+	}
+	second := func(tb table) table { // another row after the fifth
+		return append(tb, chainedRow(t, "z", 6, *tb[4].ChainHash))
+	}
+	for name, breakIt := range map[string]func(table) table{
+		"changed":    func(tb table) table { tb[5].Action = "x"; return tb },
+		"unreadable": func(tb table) table { tb[5].Details = "{"; return tb },
+		"missing":    func(tb table) table { return slices.Delete(tb, 5, 6) },
+		"version":    func(tb table) table { tb[5].Version = ptr(int64(3)); return tb },
+		"fork":       second,
+		"link": func(tb table) table { // the fifth hashed again: the sixth names another
+			tb[4].ActorID = ptr("eve")
+			seal(t, &tb[4])
+			return tb
+		},
+	} {
+		tb := breakIt(build(t, 0, 12))
+		anchor := check(t, tb, Options{}).Anchor(time.Now())
+		accepted := map[string]string{}
+		for _, f := range check(t, tb, Options{Anchor: &anchor}).Findings {
+			accepted[f.Mark] = "drill"
+		}
+		if !check(t, tb, Options{Anchor: &anchor, Accepted: accepted}).Whole() || len(accepted) != 1 {
+			t.Fatalf("%s: %d marks", name, len(accepted))
+		}
+		again(tb, 0, 5)
+		if name == "fork" {
+			// The second row follows the rewritten fifth; the first one is broken.
+			tb = second(tb[:12])
+		}
+		if check(t, tb, Options{Anchor: &anchor, Accepted: accepted}).Whole() {
+			t.Errorf("%s: rows 1 to 5 written again pass behind it", name)
+		}
+	}
+	// The other row at a place is in the mark of a fork: another there is new.
+	tb := second(build(t, 0, 5))
+	tb = append(tb, chainedRow(t, "a", 6, *tb[4].ChainHash))
+	mark := check(t, tb, Options{}).Broken().Mark
+	tb[len(tb)-1].ActorID = ptr("eve")
+	seal(t, &tb[len(tb)-1])
+	if f := check(t, tb, Options{}).Broken(); f.Kind != Fork || f.Mark == mark {
+		t.Errorf("a fork beside another row has the same mark: %+v", f)
+	}
+}
+
+// Many breaks of one kind hide none of another.
+func TestVerify_EachKindIsNamed(t *testing.T) {
+	tb := build(t, 0, 10)
+	for i := range 150 {
+		tb = append(tb, legacyRow(fmt.Sprintf("late-%d", i), start+1_000_000+int64(i), ""))
+	}
+	tb[4].ActorID = ptr("mallory")
+	tb[7].Version = ptr(int64(3))
+	rep := check(t, tb, Options{MaxFindings: 20})
+	named := map[string]Kind{}
+	for _, f := range rep.Findings {
+		if !strings.HasPrefix(f.ID, "late") {
+			named[f.ID] = f.Kind
+		}
+	}
+	if len(named) != 1 || named["new-5"] != Changed || rep.Kinds[Version] != 151 || rep.Kinds[Changed] != 1 || rep.Breaks != 152 || !rep.More {
+		t.Errorf("%v, %v", named, rep.Kinds)
+	}
+	for i := range tb[:10] {
+		tb[i].Action = "x"
+	}
+	if rep = check(t, tb, Options{MaxFindings: 3}); rep.Kinds[Changed] != 9 || len(rep.Findings) != 6 {
+		t.Errorf("past the named ones: %v, %d named", rep.Kinds, len(rep.Findings))
+	}
+}
+
 // A mark is of what was seen, the depth of a cut too.
 func TestVerify_AcceptedCutIsThatCut(t *testing.T) {
 	tb := build(t, 3, 20)

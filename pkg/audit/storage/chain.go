@@ -6,12 +6,17 @@ package storage
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/lib/pq"
 
 	"unheaded/pkg/audit"
 	"unheaded/pkg/audit/chain"
@@ -27,7 +32,7 @@ const EnvLockTimeout = "WELL_AUDIT_LOCK_TIMEOUT"
 const DefaultLockTimeout = 5 * time.Second
 
 // EnvMaxDetails is how many bytes of JSON one event's details may be, 4096 to
-// 262144; what is over it is kept as its size and hash (chain.RowOf).
+// 131072; what is over it is kept as its size and hash (chain.RowOf).
 const EnvMaxDetails = "WELL_AUDIT_MAX_DETAILS"
 
 func maxDetails() (int, error) {
@@ -36,8 +41,8 @@ func maxDetails() (int, error) {
 		return chain.DefaultMaxDetails, nil
 	}
 	n, err := strconv.Atoi(v)
-	if err != nil || n < 4096 || n > 1<<18 {
-		return 0, fmt.Errorf("%s=%q: want a number of bytes, 4096 to 262144", EnvMaxDetails, v)
+	if err != nil || n < 4096 || n > 1<<17 {
+		return 0, fmt.Errorf("%s=%q: want a number of bytes, 4096 to 131072", EnvMaxDetails, v)
 	}
 	return n, nil
 }
@@ -73,7 +78,34 @@ func (ds *DatabaseStorage) Store(ctx context.Context, event *audit.AuditEvent) e
 
 // StoreBatch puts events at the end of the chain in one transaction, in their
 // order: all of them or none.
+//
+// A program that is held up for three seconds between the two calls has lost its
+// connection to the others' sake (078). Nothing is stored then, so it is tried
+// once more.
 func (ds *DatabaseStorage) StoreBatch(ctx context.Context, events []*audit.AuditEvent) error {
+	committing, err := ds.storeBatch(ctx, events)
+	if err != nil && !committing && ctx.Err() == nil && lostConnection(err) {
+		_, err = ds.storeBatch(ctx, events)
+	}
+	return err
+}
+
+// lostConnection reports whether the server or the network ended the connection.
+func lostConnection(err error) bool {
+	var e *pq.Error
+	if errors.As(err, &e) {
+		return e.Code == "25P03" || e.Code.Class() == "08" || e.Code == "57P01"
+	}
+	var network net.Error
+	return errors.Is(err, driver.ErrBadConn) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.As(err, &network) && !network.Timeout()
+}
+
+// betweenCalls stands where a held up program stops. Tests replace it.
+var betweenCalls = func() {}
+
+// storeBatch says whether it had come to the commit, whose outcome an error
+// leaves open.
+func (ds *DatabaseStorage) storeBatch(ctx context.Context, events []*audit.AuditEvent) (committing bool, err error) {
 	type entry struct {
 		event *audit.AuditEvent
 		row   *chain.Row
@@ -81,7 +113,7 @@ func (ds *DatabaseStorage) StoreBatch(ctx context.Context, events []*audit.Audit
 	batch := make([]entry, 0, len(events))
 	for _, event := range events {
 		if event == nil {
-			return errors.New("audit storage: no event")
+			return false, errors.New("audit storage: no event")
 		}
 		batch = append(batch, entry{event, chain.RowOf(event, ds.maxDetails)})
 	}
@@ -89,35 +121,50 @@ func (ds *DatabaseStorage) StoreBatch(ctx context.Context, events []*audit.Audit
 	// this one committed, whatever the role's default is.
 	tx, err := ds.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
-		return fmt.Errorf("failed to begin transaction: %w", err)
+		return false, fmt.Errorf("failed to begin transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, `SELECT set_config('lock_timeout', $1, true)`, fmt.Sprintf("%dms", ds.lockTimeout.Milliseconds())); err != nil {
-		return err
+		return false, err
 	}
 	var now, seq int64
 	var last string
 	if err := tx.QueryRowContext(ctx, `SELECT head_now, head_seq, head_hash FROM audit_chain_head()`).Scan(&now, &seq, &last); err != nil {
-		return fmt.Errorf("audit chain: its end, and the lock on it: %w", err)
+		return false, fmt.Errorf("audit chain: its end, and the lock on it: %w", err)
 	}
+	betweenCalls()
 	for _, e := range batch {
 		r := e.row
 		seq++
 		if err := r.Place(seq, last, now); err != nil {
-			return err
+			return false, err
 		}
 		if err := appendRow(ctx, tx, r); err != nil {
-			return err
+			return false, err
 		}
 		last = *r.ChainHash
 	}
 	if err := tx.Commit(); err != nil {
-		return err
+		return true, err
 	}
 	for _, e := range batch {
 		event, r := e.event, e.row
 		event.ID, event.PreviousHash, event.Hash = r.ID, r.PreviousHash, r.Hash
 		event.HashVersion, event.ChainSeq, event.ChainHash = chain.Version2, *r.Seq, *r.ChainHash
+	}
+	return true, nil
+}
+
+// MayAppend says whether this login may write the trail, for a program to ask at
+// its start and not to learn at its first record.
+func (ds *DatabaseStorage) MayAppend(ctx context.Context) error {
+	var may bool
+	var who string
+	if err := ds.db.QueryRowContext(ctx, `SELECT current_user, has_function_privilege('audit_chain_head()', 'EXECUTE')`).Scan(&who, &may); err != nil {
+		return fmt.Errorf("%w: %v", ErrSchema, err)
+	}
+	if !may {
+		return fmt.Errorf("the Well login %s may not write the audit trail: it takes audit_writer or audit_writer_claude (db/migrations/078)", who)
 	}
 	return nil
 }
@@ -170,8 +217,8 @@ func (ds *DatabaseStorage) headHash(ctx context.Context) (string, error) {
 //
 // A row that would end the check is not read: a time that does not fit, JSON
 // nested so deep or so large that the server or this program could not hold it
-// (078's function takes none, but ops_writer inserts without it, and the
-// owner's hand has no limit). It comes with what is left of it short, why, and
+// (078 takes none, but a row from before it may be so, and the owner's hand has
+// no limit). It comes with what is left of it short, why, and
 // a hash over the whole row, so that a mark on it is a mark on that row.
 const (
 	rowHead = `SELECT left(e.id, 1024),
@@ -192,7 +239,7 @@ const (
 				e.actor_name, e.resource_id, e.resource_type, e.source_ip, e.source_service, e.request_id)) > 262144 THEN 'its texts are over 256 KiB'
 			WHEN jsonb_path_exists(e.details, '$.**{41 to last}') THEN 'details are nested deeper than 40'
 			WHEN jsonb_path_exists(e.details, '$.** ? (@.type() == "number" && (@ >= 1e41 || @ <= -1e41 || (@ < 1e-41 && @ > -1e-41 && @ != 0)))') THEN 'details hold a number past 1e41'
-			WHEN octet_length(e.details::text) > 4194304 THEN 'details are over 4 MiB as text'
+			WHEN octet_length(e.details::text) > 1048576 THEN 'details are over 1 MiB as text'
 			END AS why OFFSET 0) u`
 	goodOccurred = `e.occurred_at >= '0001-01-01 00:00:00+00' AND e.occurred_at < '10000-01-01 00:00:00+00'`
 	goodRecorded = `e.recorded_at >= '0001-01-01 00:00:00+00' AND e.recorded_at < '10000-01-01 00:00:00+00'`
@@ -266,8 +313,8 @@ func oneRow(row *sql.Row) (*chain.Row, error) {
 	return r, err
 }
 
-// pages reads a cursor, ten rows at a time: a row is 5 MiB at most, and the
-// daily check has 256 MiB.
+// pages reads a cursor, ten rows at a time: a row is 1.3 MiB at most, and
+// the daily check has 256 MiB.
 type pages struct {
 	tx    *sql.Tx
 	fetch string

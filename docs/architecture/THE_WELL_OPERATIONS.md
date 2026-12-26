@@ -44,7 +44,7 @@ sudo docker exec -it unheaded-postgres psql -U unheaded -d unheaded_app
 | `app_kanban` | unheaded_app | CRUD on kanban_tasks; SELECT on others | kanban-app service |
 | `app_timeguru` | unheaded_app | CRUD on timeline_milestones (migration 050: one row per milestone of `references/timeline.md`); SELECT on others | timeguru service |
 | `app_zhen` | unheaded_app | CRUD on zhen_* tables; SELECT on others | Zhen AI champion |
-| `ops_writer` | unheaded_ops | CRUD on all ops tables | dashboard-backend, health checkers |
+| `ops_writer` | unheaded_ops | CRUD on the ops tables, but not `audit_events` (078: SELECT only) | dashboard-backend, health checkers |
 | `ops_reader` | unheaded_ops | SELECT only | dashboard read-only views |
 | `config_admin` | unheaded_config | CRUD on all config tables | unheaded-daemon, admin tools |
 | `config_reader` | unheaded_config | SELECT only | all services (read config) |
@@ -52,6 +52,7 @@ sudo docker exec -it unheaded-postgres psql -U unheaded -d unheaded_app
 | `well_backup` | all | `pg_read_all_data`, 3 connections | db-backup.sh, restore drill |
 | `retention_runner` | unheaded_app, unheaded_ops | DELETE on zhen_conversations, kanban_tasks, retention_archive; `zhen_captures_purge()`; `zhen_confirm_blank()` (057); age columns of append-only tables; INSERT retention_runs; 4 connections (042/043) | well-retention (weekly timer) |
 | `audit_writer` | unheaded_ops | EXECUTE on the two functions that add to audit_events; 4 connections (078) | zhen-agentd with `ZHEN_AUDIT_WELL=true` |
+| `audit_writer_claude` | unheaded_ops | the same; 6 connections (078) | zhen-claude with `-audit-well`, `review` |
 | `audit_verifier` | unheaded_ops | SELECT on audit_events only; 2 connections (078) | `unheaded-cli audit verify` (daily timer) |
 | `well_{app,ops,config}_owner` | its database | owns it; NOLOGIN | migrations `SET ROLE` to it |
 | `unheaded` | all | superuser; TLS from the host only | well-migrate, operators |

@@ -164,7 +164,7 @@ func TestBuildAgentdAudit_FlagWithoutEnvFails(t *testing.T) {
 // The trail has a login of its own; request rows need ops_writer's.
 func TestAuditDSNs(t *testing.T) {
 	for _, c := range []struct{ audit, ops, events, requests string }{
-		{"", "", "", ""}, {"a", "", "a", ""}, {"", "o", "o", "o"}, {" a ", " o ", "a", "o"},
+		{"", "", "", ""}, {"a", "", "a", ""}, {"", "o", "", "o"}, {" a ", " o ", "a", "o"},
 	} {
 		t.Setenv("WELL_AUDIT_DSN", c.audit)
 		t.Setenv("WELL_OPS_DSN", c.ops)

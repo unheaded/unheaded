@@ -457,6 +457,7 @@ services:
       LOG_WRITER_PASSWORD: ${LOG_WRITER_PASSWORD:-}
       AUDIT_VERIFIER_PASSWORD: ${AUDIT_VERIFIER_PASSWORD:-}
       AUDIT_WRITER_PASSWORD: ${AUDIT_WRITER_PASSWORD:-}
+      AUDIT_WRITER_CLAUDE_PASSWORD: ${AUDIT_WRITER_CLAUDE_PASSWORD:-}
     ports:
       - "127.0.0.1:5432:5432"   # loopback only — host clients use localhost, containers use docker DNS; keeps The Well off the LAN
     volumes:

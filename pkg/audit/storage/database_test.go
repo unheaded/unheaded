@@ -63,13 +63,13 @@ func TestNewDatabaseStorage_DefaultTableName(t *testing.T) {
 }
 
 func TestMaxDetails(t *testing.T) {
-	for v, want := range map[string]int{"": 65536, "4096": 4096, "262144": 1 << 18} {
+	for v, want := range map[string]int{"": 65536, "4096": 4096, "131072": 1 << 17} {
 		t.Setenv(EnvMaxDetails, v)
 		if n, err := maxDetails(); err != nil || n != want {
 			t.Errorf("%q: %d, %v", v, n, err)
 		}
 	}
-	for _, v := range []string{"0", "4095", "262145", "64k", "-1"} {
+	for _, v := range []string{"0", "4095", "131073", "64k", "-1"} {
 		t.Setenv(EnvMaxDetails, v)
 		if n, err := maxDetails(); err == nil {
 			t.Errorf("%q was taken as %d", v, n)

@@ -307,9 +307,9 @@ func stringValue(s string) any {
 
 var numberRE = regexp.MustCompile(`^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$`)
 
-// numberValue is a number of at most 64 characters between 1e-40 and 1e40, or
+// numberValue is a number of at most 64 characters between 1e-20 and 1e20, or
 // its text. The database writes a number out in full, so a short one with a
-// large exponent would be a long row (078 refuses it past 1e41), and one no
+// large exponent would be a long row (078 refuses one past 1e41, and a megabyte in all), and one no
 // float64 holds would keep the row from whoever reads it into a map.
 func numberValue(n json.Number) any {
 	if len(n) <= 64 && numberRE.MatchString(n.String()) {
@@ -318,7 +318,7 @@ func numberValue(n json.Number) any {
 			if c == "0" {
 				return 0 // the database has no -0, and version 1 tells it from 0
 			}
-			if exp, _ := strconv.Atoi(e); exp+len(digits) > -40 && exp+len(digits) <= 40 {
+			if exp, _ := strconv.Atoi(e); exp+len(digits) > -20 && exp+len(digits) <= 20 {
 				return n
 			}
 		}

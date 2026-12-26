@@ -98,6 +98,8 @@ set_password log_writer     LOG_WRITER_PASSWORD
 set_password audit_verifier AUDIT_VERIFIER_PASSWORD
 # zhen-agentd's audit (078): adds to audit_events and can do nothing else.
 set_password audit_writer   AUDIT_WRITER_PASSWORD
+# The same for zhen-claude.
+set_password audit_writer_claude AUDIT_WRITER_CLAUDE_PASSWORD
 # One role per login front, for sessions in the Well (055, 056). The compose
 # file does not pass these: set them with scripts/well/set-role-passwords.sh.
 set_password bff_dashboard_backend BFF_DASHBOARD_BACKEND_PASSWORD
