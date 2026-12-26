@@ -131,7 +131,7 @@ while read -r ident uid where; do
 		else
 			owner="$uid:$uid"
 		fi
-		chown "$owner" "$dir/$ident.key"
+		chown -h "$owner" "$dir/$ident.key"
 	fi
 	printf '%-20s %-16s %s\n' "$ident" "$kid" "$owner"
 done <"$WORK/ids"
@@ -163,7 +163,7 @@ if [[ -n "$dev_act" ]]; then
 	chmod 0700 "$(dirname "$USERS_FILE")"
 	# First the directory: run as root, unheaded-auth gives what it writes to
 	# its owner, and refuses a directory that is root's.
-	[[ $IS_ROOT -eq 0 ]] || chown "$AUTH_UID:$AUTH_UID" "$(dirname "$USERS_FILE")"
+	[[ $IS_ROOT -eq 0 ]] || chown -h "$AUTH_UID:$AUTH_UID" "$(dirname "$USERS_FILE")"
 	pw="$(head -c 96 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 20)"
 	[[ ${#pw} -eq 20 ]] || { echo "gen-dev-keys: could not draw a password" >&2; exit 1; }
 	if [[ $dev_act == passwd ]]; then
@@ -177,10 +177,12 @@ fi
 if [[ $IS_ROOT -eq 1 ]]; then
 	# The directory too: enrolling a security key in the browser rewrites
 	# the users file beside itself and renames it in (ADR-157).
-	chown "$AUTH_UID:$AUTH_UID" "$USERS_FILE" "$(dirname "$USERS_FILE")"
+	# What is in it is the issuer's: its container writes there, and any name
+	# may be a link it made. unheaded-auth gives the users file and its lock
+	# to the directory's owner through descriptors; nothing here touches them.
+	chown -h "$AUTH_UID:$AUTH_UID" "$(dirname "$USERS_FILE")"
 	chmod 0700 "$(dirname "$USERS_FILE")"
-	# A lock an older unheaded-auth left as root's stops browser enrolment.
-	[[ ! -f "$USERS_FILE.lock" ]] || chown "$AUTH_UID:$AUTH_UID" "$USERS_FILE.lock"
+	"$AUTHBIN" user fix-owner -users-file "$USERS_FILE" >/dev/null
 fi
 echo "users: $USERS_FILE ($("$AUTHBIN" user list -users-file "$USERS_FILE" 2>/dev/null | wc -l) user(s); restart or HUP the auth service after a reset)"
 

@@ -297,7 +297,7 @@ services:
       - sh
       - -ec
       - |
-        own() { [ "$$(stat -c %u:%g "$$2")" = "$$1" ] || chown -R "$$1" "$$2"; }
+        own() { [ "$$(stat -c %u:%g "$$2")" = "$$1" ] || chown -hR "$$1" "$$2"; }
         own 16703:16703 /volumes/victoria
         own 16707:16707 /volumes/clickhouse
         own 16706:16706 /volumes/vector

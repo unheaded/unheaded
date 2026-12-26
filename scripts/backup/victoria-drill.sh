@@ -61,7 +61,7 @@ cleanup() {
 }
 trap cleanup EXIT
 cp -a -- "$ROOT/$NAME/." "$SCRATCH/"
-[[ "$(id -u)" -eq 0 ]] && chown -R "$VM_UID:$VM_UID" "$SCRATCH"
+[[ "$(id -u)" -eq 0 ]] && chown -hR "$VM_UID:$VM_UID" "$SCRATCH"
 
 "${DOCKER[@]}" run -d --name "$N" --user "$VM_UID:$VM_UID" --read-only --memory 1g --tmpfs /tmp:size=64m \
 	-p "127.0.0.1:$PORT:8428" -v "$SCRATCH:/victoria-data" \

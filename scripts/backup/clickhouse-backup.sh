@@ -80,12 +80,18 @@ STATUS="$(awk '{print $2}' <<<"$ANSWER")"
 [[ "$STATUS" == BACKUP_CREATED ]] || { echo "[$TAG] BACKUP answered: $ANSWER" >&2; exit 1; }
 [[ -d "$ROOT/$NAME" ]] || { echo "[$TAG] ClickHouse reported $STATUS but $ROOT/$NAME is not there" >&2; exit 1; }
 
+# The directory is ClickHouse's and its container writes there: noclobber
+# makes each file anew (O_EXCL), so a link planted under its name is refused.
+set -C
 (cd "$ROOT/$NAME" && find . -type f -print0 | sort -z | xargs -0 sha256sum) >"$ROOT/$NAME.SHA256SUMS"
 IMAGE="$("${DOCKER[@]}" inspect -f '{{.Config.Image}}' "$C")"
 BYTES="$(du -sb "$ROOT/$NAME" | cut -f1)"
 printf 'NAME=%s\nDB=%s\nTABLE=%s\nFROM=%s\nCUTOFF=%s\nROWS=%s\nIMAGE=%s\nBYTES=%s\n' \
 	"$NAME" "$DB" "$TABLE" "$FROM" "$CUTOFF" "$ROWS" "$IMAGE" "$BYTES" >"$ROOT/$NAME.meta.env"
-printf '%s\n' "$NAME" >"$ROOT/.LATEST.tmp" && chmod 0644 "$ROOT/.LATEST.tmp" && mv -f "$ROOT/.LATEST.tmp" "$ROOT/LATEST"
+rm -f -- "$ROOT/.LATEST.tmp"
+(umask 022 && printf '%s\n' "$NAME" >"$ROOT/.LATEST.tmp")
+mv -fT "$ROOT/.LATEST.tmp" "$ROOT/LATEST"
+set +C
 
 # Retention: only ch-<UTC> sets directly under the root; each with its side files.
 mapfile -t SETS < <(find "$ROOT" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | grep -E '^ch-[0-9]{8}T[0-9]{6}Z$' | sort -r)
