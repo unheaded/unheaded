@@ -31,7 +31,7 @@ The Well is Unheaded's PostgreSQL: one Postgres 16 cluster with three databases,
 
 `unheaded_ops.llm_requests` (030) holds one append-only row per model request from either Zhen brain: counts, cost and timing, never text; written by `ops_writer` when `zhen-claude`/`zhen-agentd` run with `-audit-well`; rows are never deleted; the retention job measures when it needs time partitions (see Retention below). The view `llm_energy_daily` (074) reports its estimated joules per UTC day, backend, model and task family to `ops_reader` (ADR-120). See [[Zhen Audit|Zhen-Audit]].
 
-Each database has its own `well_schema_migrations` ledger. Applied on west through 076 (2026-12-24) except 063, which is skipped in a scratch copy of the MANIFEST. A batch is `scripts/well/batch-apply.sh --dry-run --from NNN`, then without `--dry-run` (rollback: `scripts/well/batch-rollback.sh <backup dir>`; proof: `scripts/well/test-batch-apply.sh`). The legacy `unheaded` database was dropped on 2026-10-15; its final dump is archived in `~/backups/well/2026-10-15/`.
+Each database has its own `well_schema_migrations` ledger. Applied on west through 078 (2026-12-26) except 063, which is skipped in a scratch copy of the MANIFEST. A batch is `scripts/well/batch-apply.sh --dry-run --from NNN`, then without `--dry-run` (rollback: `scripts/well/batch-rollback.sh <backup dir>`; proof: `scripts/well/test-batch-apply.sh`). The legacy `unheaded` database was dropped on 2026-10-15; its final dump is archived in `~/backups/well/2026-10-15/`.
 
 ## Roles
 
@@ -49,7 +49,7 @@ Each database has its own `well_schema_migrations` ledger. Applied on west throu
 | `retention_runner` | `unheaded_app`, `unheaded_zhen` (since 2026-11-22, migration 052) and `unheaded_ops`, 4 conns: DELETE on `zhen_conversations` (in `unheaded_zhen`), `kanban_tasks`, `retention_archive` only; `zhen_captures_purge()`; `zhen_confirm_blank()` and three state columns of `zhen_pending_confirmations` (057); age columns of the append-only tables; INSERT on `retention_runs`; password `RETENTION_RUNNER_PASSWORD` (migrations 042/043) | `well-retention` (`unheaded-well-retention.timer`) |
 | `audit_writer` | `unheaded_ops`: EXECUTE on `audit_chain_head()` and `audit_chain_append()` and nothing else, so it adds to the end of `audit_events` and reads nothing; 4 conns; password `AUDIT_WRITER_PASSWORD` (migration 078) | `zhen-agentd -audit-well` (`WELL_AUDIT_DSN`; [[Zhen-Audit]]) |
 | `audit_writer_claude` | the same for `zhen-claude`; 6 conns; password `AUDIT_WRITER_CLAUDE_PASSWORD` (migration 078) | `zhen-claude -audit-well` and `review` (its `WELL_AUDIT_DSN`) |
-| `audit_verifier` | `unheaded_ops`: SELECT on `audit_events` and nothing else, 2 conns; password `AUDIT_VERIFIER_PASSWORD` (migration 078) | `unheaded-cli audit verify` (`unheaded-audit-chain.timer`), the check of the audit chain ([[Zhen-Audit]]) |
+| `audit_verifier` | `unheaded_ops`: SELECT on `audit_events` and nothing else, 3 conns; password `AUDIT_VERIFIER_PASSWORD` (migration 078) | `unheaded-cli audit verify` (`unheaded-audit-chain.timer`), the check of the audit chain ([[Zhen-Audit]]) |
 | `unheaded` | superuser, TLS from the host only | well-migrate, operators |
 
 PUBLIC has no CONNECT or TEMP anywhere: a role reaches only the databases it is granted.

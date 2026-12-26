@@ -25,7 +25,7 @@ A flag without its variable stops at startup (exit 2 for `zhen-claude`).
 
 **Well down = read-only.** If `zhen-claude -audit-well` cannot reach the Well (or its 022/030 tables), the run continues read-only: `write_file`, `patch_file` and the Kanban writes are not offered, and a `read_only` log line says why (ADR-019: no actions without an audit trail). `zhen-agentd` warns loudly and keeps its `zhen_actions` trail.
 
-**The packaged `zhen-agentd` unit** (`deploy/systemd/zhen-agentd.service`) has `-audit-well` as a switch in its env file, off: without a login the daemon exits at its start. Until it is on, the packaged daemon's gate decisions are in `zhen_actions` only, which its own login can change. The operator sets, once migration 078 is applied:
+**The packaged `zhen-agentd` unit** (`deploy/systemd/zhen-agentd.service`) has `-audit-well` as a switch in its env file, off: without a login the daemon exits at its start. Until it is on, the packaged daemon's gate decisions are in `zhen_actions` only, which its own login can change. On west it is on since 2026-12-26. The operator sets, once migration 078 is applied:
 
 1. `AUDIT_WRITER_PASSWORD` in the Well's secrets, then `scripts/well/set-role-passwords.sh`.
 2. In `/etc/zhen-agentd.env`: `ZHEN_AUDIT_WELL=true` and `WELL_AUDIT_DSN`, `unheaded_ops` as `audit_writer`. That login can add a row at the end of the audit trail and do nothing else in `unheaded_ops`; it cannot read one.
@@ -71,7 +71,7 @@ unheaded-cli audit verify --events rows.jsonl         # a copy, no database
 
 Exit 0 whole, 1 broken, 2 it could not look. `-o json` gives the report. It reads one snapshot to its end, ten rows at a time, names the first hundred breaks of each kind that nobody has accepted and counts all of them, by kind, as `audit_verifier` (migration 078), which may read this table and nothing else.
 
-`unheaded-audit-chain.timer` runs it daily at 03:05 as `unheaded-audit-chain` (uid 16767; not installed on any host yet, the unit's header says how) through `platform-schedule.sh`: `unheaded_schedule_last_exit_code{schedule="audit-chain"}` is the verdict.
+`unheaded-audit-chain.timer` runs it daily at 03:05 as `unheaded-audit-chain` (uid 16767; on west since 2026-12-26; the unit's header says how to install it) through `platform-schedule.sh`: `unheaded_schedule_last_exit_code{schedule="audit-chain"}` is the verdict.
 
 | Break | Meaning |
 |---|---|

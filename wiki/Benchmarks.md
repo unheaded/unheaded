@@ -24,7 +24,7 @@ The bench packet runs between RFC 2544 benchmarking addresses (`198.18.0.1` to `
 
 The report is `perf/v1` JSON: `schema`, `host`, `commit`, `at`, `duration_unit: ns`, and per scenario `n`, `attempts`, `errors`, `p50`/`p95`/`p99`, `error_ratio`, `rate_achieved`, `skipped`, `note`, `first_error`. Percentiles are nearest-rank (an observed value).
 
-`scripts/check-perf-regression.sh REPORT...` compares with `docs/policy/perf-baseline.json`: p99 may grow at most 20 % per scenario, `error_ratio` may not grow; faster passes; skipped or unmeasured scenarios are listed, not failed. `--update REPORT...` records measured results (nothing when nothing was measured). Fixture test `scripts/test-check-perf-regression.sh` runs in the security workflow; the live run is opt-in in `scripts/ci-local.sh` (`CI_LOCAL_PERF=1`, west, stack up).
+`scripts/check-perf-regression.sh REPORT...` compares with `docs/policy/perf-baseline.json` (none is recorded yet: without it the script exits 2; `--update` makes it): p99 may grow at most 20 % per scenario, `error_ratio` may not grow; faster passes; skipped or unmeasured scenarios are listed, not failed. `--update REPORT...` records measured results (nothing when nothing was measured). Fixture test `scripts/test-check-perf-regression.sh` runs in the security workflow; the live run is opt-in in `scripts/ci-local.sh` (`CI_LOCAL_PERF=1`, west, stack up).
 
 ---
 

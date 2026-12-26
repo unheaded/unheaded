@@ -183,6 +183,17 @@ Plus a `model_swap` log line at INFO with structured fields: `from_model`, `to_m
 
 ---
 
+## Amendment 2026-12-26: T11 and T13 as built
+
+What stands in `pkg/champion/modelswap.go`, `cmd/zhen-agentd/toolexec.go` and `cmd/zhen-app/internal/ops/ops.go`:
+
+- **T11.** An unknown key never reaches the script: the allowlist check comes first. The web app answers it 400 with the list of valid keys. The daemon's own `/api/v1/tool/exec` answers 500, not 400: it maps every failed tool call to 500.
+- **T13.** One swap at a time: a second one while one runs is refused with `ErrSwapInProgress`. There is no limit of one per five minutes, no 429 (the daemon answers 500 here too) and no `swap-in-progress` header with a poll URL.
+
+So LICH-013's concurrent-swap expectation ("the other 99 to get 429") would fail as written, on the code and not on the refusal. The threat table keeps what was decided; the two status codes and the rate are still open.
+
+---
+
 ## References
 
 - ADR-019 — Zhen Champion Agent (the gate that catches T11-T20)

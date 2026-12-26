@@ -2,7 +2,7 @@
 
 `warden run` looks at every row the registry of expected signals ([[Expectations]], ADR-116) holds for its host, once an interval, and says what is missing: to huginn's textfile directory, to the journal and to a status file. It reads and reports, and tells the hosts' mailers. It starts, stops and restarts nothing, holds no capability, sends no mail and evaluates no PromQL.
 
-**Status (2026-12-25):** built; installed on no host. West gets it in Phase 10 of S-MONITOR-MONITORS, east in Phase 12. Until a host's warden is `live` in the registry, no rule reads its series (D9) and its rows count as *unwatched*. It tells the mailers what it found once `--beat-to` names them ([The beat](#the-beat)); the drop-ins that do are not installed anywhere yet.
+**Status (2026-12-26):** runs on west, with both drop-ins (`west.conf`, `west-beats.conf`), and beats to west's mailer. East gets it in Phase 12 of S-MONITOR-MONITORS. Until a host's warden is `live` in the registry, no rule reads its series (D9) and its rows count as *unwatched*; west's is still `planned` there.
 
 ## Running
 

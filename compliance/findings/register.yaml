@@ -240,7 +240,12 @@ findings:
     plan: >-
       Move the training environment and the pins to a current torch (2.14.1 on PyPI 2026-10-19) with the matching
       ROCm wheel, run a short forge/RAFT training smoke on the GPU, then regenerate sbom/python-pip-freeze.txt
-      from that environment rather than by hand. Until PYSEC-2026-139 has a fix, load only .pt2 files built here
+      from that environment rather than by hand. Until PYSEC-2026-139 has a fix, load only .pt2 files built here.
+      2026-12-26: the pins are gone (51de7b952, c6e1ff243: no requirements file or SBOM names torch) and the verify line
+      passes (check-python-audit.sh: 4 pinned requirements files, 0 known vulnerabilities; the accepted list has no
+      torch line). It does not look at the other half of the title: torch 2.6.0+rocm6.1 is still in
+      /usr/local/lib/python3.13/dist-packages and 2.6.0+cpu in ~/tmp/gemma4-venv. What is left is to remove or
+      replace those two installs
     decision: when to take the GPU stack to a current torch (a ROCm upgrade and a training run, not a pin edit)
 
 
@@ -2244,7 +2249,7 @@ findings:
       unmaintained notices RUSTSEC-2025-0141 (bincode 2.0.1), -0057 (fxhash 0.2.1), 2024-0436 (paste 1.0.15),
       2024-0384 (instant 0.1.13). tools/gosec (a CI tool, not shipped): GO-2026-6278, gorilla/websocket 1.5.3, fixed
       only in an untagged commit. raft/requirements.txt and raft/runtime (not installed on west): torch 2.10.0,
-      PYSEC-2026-139 with no fix in any release; its other advisory is ask 44
+      PYSEC-2026-139 with no fix in any release; its other advisory is ask 44 (2026-12-26: raft pins no torch any more)
     lockout: none
     step: 7
     plan: >-
@@ -2268,7 +2273,10 @@ findings:
       raft/requirements.txt and raft/runtime (hash-locked) pin torch 2.10.0; nothing installs either on west or east
       (the Zhen venv was retired 2026-12-07, ask 38). Every release with the fix swaps the 15 nvidia-*-cu12 wheels for
       16 new CUDA 13 names, none in the dependency baseline, while west runs ROCm. torch's PYSEC-2026-139, with no fix
-      in any release, stays in FND-049
+      in any release, stays in FND-049. 2026-12-26: no requirements file, lock or SBOM names torch any more (51de7b952,
+      c6e1ff243). vulnmatch over raft's files (19 components) against this one record, fetched from OSV's bucket,
+      reports nothing, and with torch==2.10.0 put back it reports it. Not closed: the verify line names west's own
+      copy, which only root and the poller's group read; run it there and close this with its output
     lockout: none
     step: 7
     accepted: {reason: "ask 44, Stevie 2026-12-08: accepted until the Zhen app is installed again", compensating: "raft/runtime is installed nowhere; no process imports torch on west or east", accepted_on: 2026-12-08, until: 2027-03-07}

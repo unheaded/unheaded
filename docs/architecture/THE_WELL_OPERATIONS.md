@@ -178,7 +178,7 @@ renew with `--renew`).
 A new pooled client means a new row here first; PgBouncer only when the
 sum no longer fits.
 
-zhen-agentd with `ZHEN_AUDIT_WELL=true` (on nowhere yet) opens 2 more as audit_writer
+zhen-agentd with `ZHEN_AUDIT_WELL=true` (west, since 2026-12-26) opens 2 more as audit_writer
 (role limit 4), and 2 as ops_writer if it also has `WELL_OPS_DSN`. audit-sender
 (ADR-167, on nowhere yet) holds 1 as audit_verifier (role limit 3).
 
