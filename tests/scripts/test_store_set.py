@@ -308,3 +308,17 @@ def test_two_runs_do_not_meet(dirs):
         assert left(dest) == [f".partial-{NAME}"]
     finally:
         os.close(fd)
+
+
+def test_an_empty_set_is_refused(dirs):
+    src, dest, _ = dirs
+    (src / "ch-20261225T041500Z/data").mkdir(parents=True)
+    p = tool("copy", src, "ch-20261225T041500Z", dest, "ch-20261225T041500Z")
+    assert p.returncode == 1 and b"the set is empty" in p.stderr
+    assert left(dest) == []
+
+
+def test_an_error_of_the_system_names_no_file(dirs):
+    """The exception's own text holds the name; the line has the reason alone."""
+    p = quiet(tool("names", dirs[0] / "SECRET", "ch"))
+    assert (p.returncode, p.stderr) == (1, b"[store-set] names: No such file or directory\n")
