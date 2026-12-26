@@ -35,6 +35,13 @@ package main
 //   - A rule on too much of a counter sees its first count: increase() in a
 //     row's expression is read as the last value of the window less the last
 //     value of the window before (firstCount).
+//   - "For 5m" is said of a series that was there when the 5m began, never of
+//     the first sample after a gap.
+//   - A planned stop (planned-stop.sh) quiets what it stops until its mark
+//     ends: a host's targets and readiness, and what a container makes
+//     (unlessPlanned, unlessStopped). A unit's work goes on.
+//   - One alert a cause: a row that waits for another's target (waits_for)
+//     speaks only while that one answers (whileThere).
 //   - Labels come from fields the registry validates (signal, kind, host).
 //     What a person wrote (absence) goes into an annotation, escaped.
 
@@ -134,6 +141,10 @@ const (
 	// maxHold bounds for:. A longer hold would never end on a host that is off
 	// at night; a row of form over that asks for one is refused.
 	maxHold = time.Hour
+	// plannedMax is the longest mark scripts/monitoring/planned-stop.sh
+	// writes. One that ends later was not written by it (a file edited by
+	// hand, a clock that was wrong): it excuses nothing.
+	plannedMax = 30 * 24 * time.Hour
 )
 
 // rule is one alerting rule.
@@ -324,6 +335,55 @@ func (b *builder) since(expr string, grace time.Duration) string {
 	return lines(expr, fmt.Sprintf("unless on () (time() - %s < %s)", sel(seriesStart, eq("job", b.o.StackJob)), seconds(grace)))
 }
 
+// unlessPlanned keeps a rule quiet under a planned-stop mark of a host
+// (planned-stop.sh): one for everything there, or one for the container the
+// rule is about, where one is named. A mark that has ended, or that ends
+// later than any the script writes, excuses nothing.
+func unlessPlanned(expr, host, container string) string {
+	scope := eq("scope", "all")
+	if container != "" {
+		scope = "scope=~" + strconv.Quote("all|"+regexp.QuoteMeta(container))
+	}
+	return lines(expr, fmt.Sprintf("unless on () (max(%s <= time() + %s) > time())", sel(seriesPlanned, eq("host", host), scope), seconds(plannedMax)))
+}
+
+// unlessStopped is unlessPlanned for a row whose series a container makes, by
+// the row's produced_by. What a unit makes does not stop with the stack, and
+// no mark excuses it. The container is on the host that watches the row's:
+// the Pi-hole's lines are counted on west.
+func (b *builder) unlessStopped(r expectations.Row, expr string) string {
+	host := b.f.ClockHost(r)
+	if _, ok := b.f.Container(host, r.ProducedBy); !ok {
+		return expr
+	}
+	return unlessPlanned(expr, host, r.ProducedBy)
+}
+
+// upOf is the up of a scrape row's target.
+func upOf(r expectations.Row) string {
+	m := []string{eq("job", r.Match)}
+	if r.Instance != "" {
+		m = append(m, eq("instance", r.Instance))
+	}
+	return sel(seriesUp, m...)
+}
+
+// whileThere lets a rule speak only while what its row waits for has answered
+// every scrape of the window, and was there when the window began. A target
+// that is down or gone is its own row's finding; after its return this row
+// has a whole window again.
+func (b *builder) whileThere(r expectations.Row, expr string) string {
+	on, ok := b.f.Row(r.WaitsFor)
+	if !ok {
+		return expr
+	}
+	up := upOf(on)
+	b.isThere(r, up, valuesOne)
+	return lines(expr,
+		fmt.Sprintf("and on () (min(min_over_time(%s[%s])) == 1)", up, r.MaxSilence),
+		fmt.Sprintf("and on () present_over_time(%s[%s]%s)", up, window(interval), offset(r.MaxSilence.Duration())))
+}
+
 // catchUp is the grace of a row that is refreshed every period: the
 // producer's period, and the boot's grace at least.
 func (b *builder) catchUp(period time.Duration) time.Duration {
@@ -438,15 +498,19 @@ func (b *builder) scrape(r expectations.Row) {
 	if !b.within(r, w) {
 		return
 	}
-	m := []string{eq("job", r.Match)}
 	subject := "job " + r.Match
 	if r.Instance != "" {
-		m = append(m, eq("instance", r.Instance))
 		subject += " (" + r.Instance + ")"
 	}
-	up := sel(seriesUp, m...)
+	up := upOf(r)
 	b.isThere(r, up, valuesOne)
-	b.add(r, alertScrape, "down", b.since(fmt.Sprintf("max_over_time(%s[%s]) == 0", up, r.MaxSilence), w), settled(interval),
+	// A federated job's up is not there while VictoriaMetrics is away, and one
+	// 0 after its return is not "for 5m": the series must have been there when
+	// the window began.
+	down := b.whileThere(r, lines(
+		fmt.Sprintf("max_over_time(%s[%s]) == 0", up, r.MaxSilence),
+		fmt.Sprintf("and present_over_time(%s[%s]%s)", up, window(interval), offset(w-interval))))
+	b.add(r, alertScrape, "down", b.since(unlessPlanned(down, r.Host, r.ProducedBy), w), settled(interval),
 		fmt.Sprintf("%s on %s has answered no scrape for %s", subject, r.Host, r.MaxSilence),
 		fmt.Sprintf("every sample of %s in %s is 0, and the stack has run for longer than that", up, r.MaxSilence))
 	gone := fmt.Sprintf("absent_over_time(%s[%s])", up, r.MaxSilence)
@@ -457,7 +521,7 @@ func (b *builder) scrape(r expectations.Row) {
 		gone = lines(gone, fmt.Sprintf("and on () (min_over_time(%s[%s]) == 1)", sel(seriesUp, eq("job", federateJob)), r.MaxSilence))
 		read = fmt.Sprintf("no sample of %s for %s while the federation from VictoriaMetrics worked: VictoriaMetrics does not scrape the job", up, r.MaxSilence)
 	}
-	b.add(r, alertScrape, "absent", b.since(gone, w), settled(interval),
+	b.add(r, alertScrape, "absent", b.since(unlessPlanned(gone, r.Host, ""), w), settled(interval),
 		fmt.Sprintf("%s on %s is not among the targets", subject, r.Host), read)
 }
 
@@ -469,7 +533,7 @@ func (b *builder) series(r expectations.Row) {
 			return
 		}
 		b.isThere(r, r.Match, valuesOne)
-		b.add(r, alertAbsent, "absent", b.since(fmt.Sprintf("absent_over_time(%s[%s])", r.Match, r.MaxSilence), b.catchUp(w)), settled(interval),
+		b.add(r, alertAbsent, "absent", b.since(b.unlessStopped(r, fmt.Sprintf("absent_over_time(%s[%s])", r.Match, r.MaxSilence)), b.catchUp(w)), settled(interval),
 			fmt.Sprintf("%s has not been there for %s", r.Signal, r.MaxSilence),
 			fmt.Sprintf("no sample of %s for %s", r.Match, r.MaxSilence))
 	case "timestamp":
@@ -513,10 +577,10 @@ func (b *builder) ready(r expectations.Row) {
 	// been there when the window began. And under a mark for everything on the
 	// host (planned-stop.sh all) what still runs says 0 because what it needs
 	// was stopped on purpose.
-	b.add(r, alertReady, "not-ready", b.since(lines(
+	notReady := b.whileThere(r, lines(
 		fmt.Sprintf("max_over_time(%s[%s]) == 0", g, r.MaxSilence),
-		fmt.Sprintf("and present_over_time(%s[%s]%s)", g, window(interval), offset(w-interval)),
-		fmt.Sprintf("unless on () (max(%s) > time())", sel(seriesPlanned, eq("host", r.Host), eq("scope", "all")))), w), settled(interval),
+		fmt.Sprintf("and present_over_time(%s[%s]%s)", g, window(interval), offset(w-interval))))
+	b.add(r, alertReady, "not-ready", b.since(unlessPlanned(notReady, r.Host, ""), w), settled(interval),
 		fmt.Sprintf("%s on %s has said for %s that it is not ready", r.Service, r.Host, r.MaxSilence),
 		fmt.Sprintf("every sample of %s in %s is 0: its own /ready does not answer 200", g, r.MaxSilence))
 	// A target that is down is the scrape's finding: one alert a cause.
@@ -570,10 +634,26 @@ func (b *builder) logSource(r expectations.Row) {
 		// The host ships something, whatever becomes of its single sources.
 		b.isAlways(r, sel(l, eq("unit", "expectations-test")), valuesCount)
 		defer b.regroup(r, groupHosts, len(b.out[rulesFile]))
-		b.add(r, alertLog, "silent", b.since(fmt.Sprintf("sum(increase(%s[%s])) == 0", l, r.MaxSilence), grace), settled(interval),
+		// What counts the lines is the log job's container, on the host that
+		// watches this one.
+		planned := func(expr string) string {
+			host := b.f.ClockHost(r)
+			for _, s := range b.f.ForHost(host) {
+				if s.Kind == expectations.KindScrape && s.Match == b.o.LogJob && s.Owed() {
+					return unlessPlanned(expr, host, s.ProducedBy)
+				}
+			}
+			return unlessPlanned(expr, host, "")
+		}
+		// The first line after a longer silence makes the series, and one
+		// sample has no rise: a count that was not there when the window
+		// began says nothing of the window.
+		still := lines(fmt.Sprintf("sum(increase(%s[%s])) == 0", l, r.MaxSilence),
+			fmt.Sprintf("and on () (count(present_over_time(%s[%s]%s)) > 0)", l, window(step), offset(w)))
+		b.add(r, alertLog, "silent", b.since(planned(still), grace), settled(interval),
 			fmt.Sprintf("no log line of %s for %s", r.Host, r.MaxSilence),
 			fmt.Sprintf("%s did not move in %s, and the stack has run for longer than %s", l, r.MaxSilence, window(grace)))
-		b.add(r, alertLog, "absent", b.since(fmt.Sprintf("absent_over_time(%s[%s])", l, r.MaxSilence), grace), settled(interval),
+		b.add(r, alertLog, "absent", b.since(planned(fmt.Sprintf("absent_over_time(%s[%s])", l, r.MaxSilence)), grace), settled(interval),
 			fmt.Sprintf("no log series of %s at all for %s", r.Host, r.MaxSilence),
 			fmt.Sprintf("no sample of %s for %s, and the stack has run for longer than %s", l, r.MaxSilence, window(grace)))
 		return
@@ -658,13 +738,13 @@ func (b *builder) volume(r expectations.Row) {
 		each = append(each, fmt.Sprintf(`label_replace(%s, "day", "%d", "", "")`, day(n), n))
 	}
 	history := indent(strings.Join(each, "\nor "))
-	b.add(r, alertVolume, "drop", lines(
+	b.add(r, alertVolume, "drop", b.unlessStopped(r, lines(
 		now,
 		fmt.Sprintf("< %s * (quantile(0.5,", num(v.Below)), history, fmt.Sprintf(") >= %s)", num(r.MinVolume)),
-		"and on () (count(", history, fmt.Sprintf(") >= %d)", v.MinDays)), settled(interval),
+		"and on () (count(", history, fmt.Sprintf(") >= %d)", v.MinDays))), settled(interval),
 		fmt.Sprintf("%s is under %s of what it usually is at this hour", r.Signal, num(v.Below)),
 		fmt.Sprintf("%s is %s: under %s of its median at this hour on the last %d days (%d needed, a median of %s at least)", what, valueNum, num(v.Below), days, v.MinDays, num(r.MinVolume)))
-	b.add(r, alertVolume, "absent", b.since(fmt.Sprintf("absent_over_time(%s[%s])", r.Match, r.MaxSilence), b.catchUp(w)), settled(interval),
+	b.add(r, alertVolume, "absent", b.since(b.unlessStopped(r, fmt.Sprintf("absent_over_time(%s[%s])", r.Match, r.MaxSilence)), b.catchUp(w)), settled(interval),
 		fmt.Sprintf("%s has not been there for %s", r.Signal, r.MaxSilence),
 		fmt.Sprintf("no sample of %s for %s: gone is not low", r.Match, r.MaxSilence))
 }

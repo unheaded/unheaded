@@ -12,6 +12,8 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="kanban-app"}[5m]) == 0
+          and present_over_time(up{job="kanban-app"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -29,6 +31,7 @@ groups:
         expr: |
           absent_over_time(up{job="kanban-app"}[5m])
           and on () (min_over_time(up{job="victoria-federate"}[5m]) == 1)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -45,6 +48,8 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="node_exporter",instance="[fd00::1]:9100"}[5m]) == 0
+          and present_over_time(up{job="node_exporter",instance="[fd00::1]:9100"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -61,6 +66,7 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           absent_over_time(up{job="node_exporter",instance="[fd00::1]:9100"}[5m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -77,6 +83,8 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="syslog-relay"}[10m]) == 0
+          and present_over_time(up{job="syslog-relay"}[1m] offset 9m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 600)
         for: 2m
         labels:
@@ -93,6 +101,7 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           absent_over_time(up{job="syslog-relay"}[10m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 600)
         for: 2m
         labels:

@@ -1,0 +1,361 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# generated from config/monitoring/expectations.yaml; do not edit.
+# Regenerate: go run ./cmd/warden rules, then scripts/gen-prom-keep-list.py.
+# One alert a row that a rule can judge, with a twin for the series that is
+# not there (ADR-116). Every one is urgency "none"; which ones reach the
+# digest is observability/alerting/policy.yaml's promote list. What each
+# means: wiki/Expectations.md, "The alerts".
+groups:
+  - name: expectations-scrape
+    interval: 1m
+    rules:
+      - alert: ExpectedScrapeDown
+        expr: |
+          max_over_time(up{job="kanban-app"}[5m]) == 0
+          and present_over_time(up{job="kanban-app"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-kanban"} <= time() + 2592000) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/scrape/board"
+          kind: "scrape"
+          host: "west"
+          finding: "down"
+        annotations:
+          summary: "job kanban-app on west has answered no scrape for 5m: the board's own figures stop"
+          description: "west/scrape/board: every sample of up{job=\"kanban-app\"} in 5m is 0, and the stack has run for longer than that"
+          runbook_url: "wiki/Expectations.md#scrape"
+      - alert: ExpectedScrapeDown
+        expr: |
+          absent_over_time(up{job="kanban-app"}[5m])
+          and on () (min_over_time(up{job="victoria-federate"}[5m]) == 1)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/scrape/board"
+          kind: "scrape"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "job kanban-app on west is not among the targets: the board's own figures stop"
+          description: "west/scrape/board: no sample of up{job=\"kanban-app\"} for 5m while the federation from VictoriaMetrics worked: VictoriaMetrics does not scrape the job"
+          runbook_url: "wiki/Expectations.md#scrape"
+      - alert: ExpectedScrapeDown
+        expr: |
+          max_over_time(up{job="victoria-federate"}[5m]) == 0
+          and present_over_time(up{job="victoria-federate"}[1m] offset 4m)
+          and on () (min(min_over_time(up{job="victoria"}[5m])) == 1)
+          and on () present_over_time(up{job="victoria"}[1m] offset 5m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-victoria"} <= time() + 2592000) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/scrape/federate"
+          kind: "scrape"
+          host: "west"
+          finding: "down"
+        annotations:
+          summary: "job victoria-federate on west has answered no scrape for 5m: no rule sees what only the store scrapes"
+          description: "west/scrape/federate: every sample of up{job=\"victoria-federate\"} in 5m is 0, and the stack has run for longer than that"
+          runbook_url: "wiki/Expectations.md#scrape"
+      - alert: ExpectedScrapeDown
+        expr: |
+          absent_over_time(up{job="victoria-federate"}[5m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/scrape/federate"
+          kind: "scrape"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "job victoria-federate on west is not among the targets: no rule sees what only the store scrapes"
+          description: "west/scrape/federate: no sample of up{job=\"victoria-federate\"} for 5m: the target is gone from the scrape configuration, or was never there"
+          runbook_url: "wiki/Expectations.md#scrape"
+      - alert: ExpectedScrapeDown
+        expr: |
+          max_over_time(up{job="vector"}[5m]) == 0
+          and present_over_time(up{job="vector"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-vector"} <= time() + 2592000) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/scrape/vector"
+          kind: "scrape"
+          host: "west"
+          finding: "down"
+        annotations:
+          summary: "job vector on west has answered no scrape for 5m: what the log shipper drops is not counted"
+          description: "west/scrape/vector: every sample of up{job=\"vector\"} in 5m is 0, and the stack has run for longer than that"
+          runbook_url: "wiki/Expectations.md#scrape"
+      - alert: ExpectedScrapeDown
+        expr: |
+          absent_over_time(up{job="vector"}[5m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/scrape/vector"
+          kind: "scrape"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "job vector on west is not among the targets: what the log shipper drops is not counted"
+          description: "west/scrape/vector: no sample of up{job=\"vector\"} for 5m: the target is gone from the scrape configuration, or was never there"
+          runbook_url: "wiki/Expectations.md#scrape"
+      - alert: ExpectedScrapeDown
+        expr: |
+          max_over_time(up{job="victoria"}[5m]) == 0
+          and present_over_time(up{job="victoria"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-victoria"} <= time() + 2592000) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/scrape/victoria"
+          kind: "scrape"
+          host: "west"
+          finding: "down"
+        annotations:
+          summary: "job victoria on west has answered no scrape for 5m: the store of every figure is away"
+          description: "west/scrape/victoria: every sample of up{job=\"victoria\"} in 5m is 0, and the stack has run for longer than that"
+          runbook_url: "wiki/Expectations.md#scrape"
+      - alert: ExpectedScrapeDown
+        expr: |
+          absent_over_time(up{job="victoria"}[5m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/scrape/victoria"
+          kind: "scrape"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "job victoria on west is not among the targets: the store of every figure is away"
+          description: "west/scrape/victoria: no sample of up{job=\"victoria\"} for 5m: the target is gone from the scrape configuration, or was never there"
+          runbook_url: "wiki/Expectations.md#scrape"
+
+  - name: expectations-series
+    interval: 1m
+    rules:
+      - alert: ExpectedSeriesAbsent
+        expr: |
+          absent_over_time(host_boot_seconds[15m])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/series/boot"
+          kind: "series"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "west/series/boot has not been there for 15m: nobody is told that west booted"
+          description: "west/series/boot: no sample of host_boot_seconds for 15m"
+          runbook_url: "wiki/Expectations.md#series"
+      - alert: ExpectedSeriesAbsent
+        expr: |
+          absent_over_time(findings_open[1h])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-dashboard"} <= time() + 2592000) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 3600)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/series/findings"
+          kind: "series"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "west/series/findings has not been there for 1h: the count of open findings is not known"
+          description: "west/series/findings: no sample of findings_open for 1h"
+          runbook_url: "wiki/Expectations.md#series"
+
+  - name: expectations-ready
+    interval: 1m
+    rules:
+      - alert: ServiceNotReady
+        expr: |
+          max_over_time(unheaded_service_ready{job="huginn",service="huginn"}[5m]) == 0
+          and present_over_time(unheaded_service_ready{job="huginn",service="huginn"}[1m] offset 4m)
+          and on () (min(min_over_time(up{job="victoria"}[5m])) == 1)
+          and on () present_over_time(up{job="victoria"}[1m] offset 5m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/huginn"
+          kind: "ready"
+          host: "west"
+          finding: "not-ready"
+        annotations:
+          summary: "huginn on west has said for 5m that it is not ready: huginn runs and delivers nothing"
+          description: "west/ready/huginn: every sample of unheaded_service_ready{job=\"huginn\",service=\"huginn\"} in 5m is 0: its own /ready does not answer 200"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          min_over_time(up{job="huginn"}[5m]) == 1
+          unless on (job, instance) present_over_time(unheaded_service_ready{job="huginn",service="huginn"}[5m])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/huginn"
+          kind: "ready"
+          host: "west"
+          finding: "no-gauge"
+        annotations:
+          summary: "huginn on west is up and reports no readiness: huginn runs and delivers nothing"
+          description: "west/ready/huginn: up{job=\"huginn\"} was 1 for 5m and no sample of unheaded_service_ready{job=\"huginn\",service=\"huginn\"} came: nothing says whether it can do its work"
+          runbook_url: "wiki/Expectations.md#ready"
+
+  - name: expectations-log-source-host
+    interval: 1m
+    rules:
+      - alert: ExpectedLogSourceSilent
+        expr: |
+          sum(increase(unheaded_log_lines_total{host="pihole"}[30m])) == 0
+          and on () (count(present_over_time(unheaded_log_lines_total{host="pihole"}[10m] offset 30m)) > 0)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-vector"} <= time() + 2592000) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "pihole/log-source/any"
+          kind: "log-source"
+          host: "pihole"
+          finding: "silent"
+        annotations:
+          summary: "no log line of pihole for 30m: no line of the Pi-hole reaches west"
+          description: "pihole/log-source/any: unheaded_log_lines_total{host=\"pihole\"} did not move in 30m, and the stack has run for longer than 30m"
+          runbook_url: "wiki/Expectations.md#log-source"
+      - alert: ExpectedLogSourceSilent
+        expr: |
+          absent_over_time(unheaded_log_lines_total{host="pihole"}[30m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-vector"} <= time() + 2592000) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "pihole/log-source/any"
+          kind: "log-source"
+          host: "pihole"
+          finding: "absent"
+        annotations:
+          summary: "no log series of pihole at all for 30m: no line of the Pi-hole reaches west"
+          description: "pihole/log-source/any: no sample of unheaded_log_lines_total{host=\"pihole\"} for 30m, and the stack has run for longer than 30m"
+          runbook_url: "wiki/Expectations.md#log-source"
+      - alert: ExpectedLogSourceSilent
+        expr: |
+          sum(increase(unheaded_log_lines_total{host="west"}[30m])) == 0
+          and on () (count(present_over_time(unheaded_log_lines_total{host="west"}[10m] offset 30m)) > 0)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-vector"} <= time() + 2592000) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/log-source/any"
+          kind: "log-source"
+          host: "west"
+          finding: "silent"
+        annotations:
+          summary: "no log line of west for 30m: no line of west reaches the log store"
+          description: "west/log-source/any: unheaded_log_lines_total{host=\"west\"} did not move in 30m, and the stack has run for longer than 30m"
+          runbook_url: "wiki/Expectations.md#log-source"
+      - alert: ExpectedLogSourceSilent
+        expr: |
+          absent_over_time(unheaded_log_lines_total{host="west"}[30m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-vector"} <= time() + 2592000) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/log-source/any"
+          kind: "log-source"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "no log series of west at all for 30m: no line of west reaches the log store"
+          description: "west/log-source/any: no sample of unheaded_log_lines_total{host=\"west\"} for 30m, and the stack has run for longer than 30m"
+          runbook_url: "wiki/Expectations.md#log-source"
+
+  - name: expectations-volume
+    interval: 1m
+    rules:
+      - alert: ExpectedVolumeDrop
+        expr: |
+          (sum(increase(unheaded_log_lines_total{host="west"}[1h])) and on () count(unheaded_log_lines_total{host="west"} offset 1h))
+          < 0.1 * (quantile(0.5,
+            label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 1d)) and on () count(unheaded_log_lines_total{host="west"} offset 25h)), "day", "1", "", "")
+            or label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 2d)) and on () count(unheaded_log_lines_total{host="west"} offset 49h)), "day", "2", "", "")
+            or label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 3d)) and on () count(unheaded_log_lines_total{host="west"} offset 73h)), "day", "3", "", "")
+            or label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 4d)) and on () count(unheaded_log_lines_total{host="west"} offset 97h)), "day", "4", "", "")
+            or label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 5d)) and on () count(unheaded_log_lines_total{host="west"} offset 121h)), "day", "5", "", "")
+            or label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 6d)) and on () count(unheaded_log_lines_total{host="west"} offset 145h)), "day", "6", "", "")
+            or label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 7d)) and on () count(unheaded_log_lines_total{host="west"} offset 169h)), "day", "7", "", "")
+          ) >= 190)
+          and on () (count(
+            label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 1d)) and on () count(unheaded_log_lines_total{host="west"} offset 25h)), "day", "1", "", "")
+            or label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 2d)) and on () count(unheaded_log_lines_total{host="west"} offset 49h)), "day", "2", "", "")
+            or label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 3d)) and on () count(unheaded_log_lines_total{host="west"} offset 73h)), "day", "3", "", "")
+            or label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 4d)) and on () count(unheaded_log_lines_total{host="west"} offset 97h)), "day", "4", "", "")
+            or label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 5d)) and on () count(unheaded_log_lines_total{host="west"} offset 121h)), "day", "5", "", "")
+            or label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 6d)) and on () count(unheaded_log_lines_total{host="west"} offset 145h)), "day", "6", "", "")
+            or label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 7d)) and on () count(unheaded_log_lines_total{host="west"} offset 169h)), "day", "7", "", "")
+          ) >= 4)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-vector"} <= time() + 2592000) > time())
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/volume/log-lines"
+          kind: "volume"
+          host: "west"
+          finding: "drop"
+        annotations:
+          summary: "west/volume/log-lines is under 0.1 of what it usually is at this hour: west logs a tenth of what it does at this hour"
+          description: "west/volume/log-lines: the rise of unheaded_log_lines_total{host=\"west\"} in 1h is {{ $value | humanize }}: under 0.1 of its median at this hour on the last 7 days (4 needed, a median of 190 at least)"
+          runbook_url: "wiki/Expectations.md#volume"
+      - alert: ExpectedVolumeDrop
+        expr: |
+          absent_over_time(unheaded_log_lines_total{host="west"}[1h])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-vector"} <= time() + 2592000) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 3600)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/volume/log-lines"
+          kind: "volume"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "west/volume/log-lines has not been there for 1h: west logs a tenth of what it does at this hour"
+          description: "west/volume/log-lines: no sample of unheaded_log_lines_total{host=\"west\"} for 1h: gone is not low"
+          runbook_url: "wiki/Expectations.md#volume"

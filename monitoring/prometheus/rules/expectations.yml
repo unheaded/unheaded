@@ -12,6 +12,8 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="dashboard-backend",instance="[fd00:dead:beef::2]:20000"}[5m]) == 0
+          and present_over_time(up{job="dashboard-backend",instance="[fd00:dead:beef::2]:20000"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="east",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -28,6 +30,7 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           absent_over_time(up{job="dashboard-backend",instance="[fd00:dead:beef::2]:20000"}[5m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="east",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -44,6 +47,8 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="honeypot"}[5m]) == 0
+          and present_over_time(up{job="honeypot"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="east",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -60,6 +65,7 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           absent_over_time(up{job="honeypot"}[5m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="east",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -76,6 +82,8 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="huginn",instance="[fd00:dead:beef::2]:9110"}[5m]) == 0
+          and present_over_time(up{job="huginn",instance="[fd00:dead:beef::2]:9110"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="east",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -92,6 +100,7 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           absent_over_time(up{job="huginn",instance="[fd00:dead:beef::2]:9110"}[5m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="east",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -108,6 +117,8 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="kev-poller",instance="[fd00:dead:beef::2]:19120"}[5m]) == 0
+          and present_over_time(up{job="kev-poller",instance="[fd00:dead:beef::2]:19120"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="east",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -124,6 +135,7 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           absent_over_time(up{job="kev-poller",instance="[fd00:dead:beef::2]:19120"}[5m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="east",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -140,6 +152,8 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="node_exporter",instance="[fd00:dead:beef::2]:9100"}[5m]) == 0
+          and present_over_time(up{job="node_exporter",instance="[fd00:dead:beef::2]:9100"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="east",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -156,6 +170,7 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           absent_over_time(up{job="node_exporter",instance="[fd00:dead:beef::2]:9100"}[5m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="east",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -172,6 +187,8 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="akira"}[5m]) == 0
+          and present_over_time(up{job="akira"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-akira"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -189,6 +206,7 @@ groups:
         expr: |
           absent_over_time(up{job="akira"}[5m])
           and on () (min_over_time(up{job="victoria-federate"}[5m]) == 1)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -205,6 +223,8 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="alert-mailer"}[5m]) == 0
+          and present_over_time(up{job="alert-mailer"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -221,6 +241,7 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           absent_over_time(up{job="alert-mailer"}[5m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -237,6 +258,8 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="alertmanager"}[5m]) == 0
+          and present_over_time(up{job="alertmanager"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-alertmanager"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -253,6 +276,7 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           absent_over_time(up{job="alertmanager"}[5m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -269,6 +293,8 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}[5m]) == 0
+          and present_over_time(up{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-dashboard"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -285,6 +311,7 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           absent_over_time(up{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}[5m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -301,6 +328,8 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="huginn",instance="[fd00:dead:beef::1]:9110"}[5m]) == 0
+          and present_over_time(up{job="huginn",instance="[fd00:dead:beef::1]:9110"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -317,6 +346,7 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           absent_over_time(up{job="huginn",instance="[fd00:dead:beef::1]:9110"}[5m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -333,6 +363,8 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="kanban-app"}[5m]) == 0
+          and present_over_time(up{job="kanban-app"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-kanban"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -350,6 +382,7 @@ groups:
         expr: |
           absent_over_time(up{job="kanban-app"}[5m])
           and on () (min_over_time(up{job="victoria-federate"}[5m]) == 1)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -366,6 +399,8 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="kev-poller",instance="[fd00:dead:beef::1]:19120"}[5m]) == 0
+          and present_over_time(up{job="kev-poller",instance="[fd00:dead:beef::1]:19120"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -382,6 +417,7 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           absent_over_time(up{job="kev-poller",instance="[fd00:dead:beef::1]:19120"}[5m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -398,6 +434,8 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="logstore-writer"}[5m]) == 0
+          and present_over_time(up{job="logstore-writer"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-logstore-writer"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -415,6 +453,7 @@ groups:
         expr: |
           absent_over_time(up{job="logstore-writer"}[5m])
           and on () (min_over_time(up{job="victoria-federate"}[5m]) == 1)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -431,6 +470,8 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[5m]) == 0
+          and present_over_time(up{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -447,6 +488,7 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           absent_over_time(up{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[5m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -463,6 +505,8 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="prometheus"}[5m]) == 0
+          and present_over_time(up{job="prometheus"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-prometheus"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -479,6 +523,7 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           absent_over_time(up{job="prometheus"}[5m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -495,6 +540,8 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="syslog-relay"}[5m]) == 0
+          and present_over_time(up{job="syslog-relay"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -511,6 +558,7 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           absent_over_time(up{job="syslog-relay"}[5m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -527,6 +575,8 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="timeguru"}[5m]) == 0
+          and present_over_time(up{job="timeguru"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-timeguru"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -544,6 +594,7 @@ groups:
         expr: |
           absent_over_time(up{job="timeguru"}[5m])
           and on () (min_over_time(up{job="victoria-federate"}[5m]) == 1)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -560,6 +611,8 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="trace-collector"}[5m]) == 0
+          and present_over_time(up{job="trace-collector"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -576,6 +629,7 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           absent_over_time(up{job="trace-collector"}[5m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -592,6 +646,8 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="tyrin"}[5m]) == 0
+          and present_over_time(up{job="tyrin"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -608,6 +664,7 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           absent_over_time(up{job="tyrin"}[5m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -624,6 +681,8 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="unheaded-auth"}[5m]) == 0
+          and present_over_time(up{job="unheaded-auth"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-auth"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -641,6 +700,7 @@ groups:
         expr: |
           absent_over_time(up{job="unheaded-auth"}[5m])
           and on () (min_over_time(up{job="victoria-federate"}[5m]) == 1)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -657,6 +717,8 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="vector"}[5m]) == 0
+          and present_over_time(up{job="vector"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-vector"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -673,6 +735,7 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           absent_over_time(up{job="vector"}[5m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -689,6 +752,8 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="victoria"}[5m]) == 0
+          and present_over_time(up{job="victoria"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-victoria"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -705,6 +770,7 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           absent_over_time(up{job="victoria"}[5m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -721,6 +787,10 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="victoria-federate"}[5m]) == 0
+          and present_over_time(up{job="victoria-federate"}[1m] offset 4m)
+          and on () (min(min_over_time(up{job="victoria"}[5m])) == 1)
+          and on () present_over_time(up{job="victoria"}[1m] offset 5m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-victoria"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -737,6 +807,7 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           absent_over_time(up{job="victoria-federate"}[5m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -753,6 +824,8 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="wiki-server"}[5m]) == 0
+          and present_over_time(up{job="wiki-server"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -770,6 +843,7 @@ groups:
         expr: |
           absent_over_time(up{job="wiki-server"}[5m])
           and on () (min_over_time(up{job="victoria-federate"}[5m]) == 1)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -786,6 +860,8 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="wotan"}[5m]) == 0
+          and present_over_time(up{job="wotan"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-wotan"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -802,6 +878,7 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           absent_over_time(up{job="wotan"}[5m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -1282,6 +1359,7 @@ groups:
       - alert: ExpectedSeriesAbsent
         expr: |
           absent_over_time(unheaded_compliance_findings_open[1h])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-dashboard"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 3600)
         for: 2m
         labels:
@@ -2165,7 +2243,7 @@ groups:
         expr: |
           max_over_time(unheaded_service_ready{job="akira",service="akira"}[5m]) == 0
           and present_over_time(unheaded_service_ready{job="akira",service="akira"}[1m] offset 4m)
-          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}) > time())
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -2200,7 +2278,7 @@ groups:
         expr: |
           max_over_time(unheaded_service_ready{job="alert-mailer",service="alert-mailer"}[5m]) == 0
           and present_over_time(unheaded_service_ready{job="alert-mailer",service="alert-mailer"}[1m] offset 4m)
-          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}) > time())
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -2235,7 +2313,7 @@ groups:
         expr: |
           max_over_time(unheaded_service_ready{job="dashboard-backend",service="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}[5m]) == 0
           and present_over_time(unheaded_service_ready{job="dashboard-backend",service="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}[1m] offset 4m)
-          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}) > time())
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -2268,9 +2346,46 @@ groups:
           runbook_url: "wiki/Expectations.md#ready"
       - alert: ServiceNotReady
         expr: |
+          max_over_time(unheaded_service_ready{job="huginn",service="huginn",instance="[fd00:dead:beef::1]:9110"}[5m]) == 0
+          and present_over_time(unheaded_service_ready{job="huginn",service="huginn",instance="[fd00:dead:beef::1]:9110"}[1m] offset 4m)
+          and on () (min(min_over_time(up{job="victoria"}[5m])) == 1)
+          and on () present_over_time(up{job="victoria"}[1m] offset 5m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/huginn"
+          kind: "ready"
+          host: "west"
+          finding: "not-ready"
+        annotations:
+          summary: "huginn on west has said for 5m that it is not ready: Huginn runs and delivers nothing: VictoriaMetrics takes no push, or the textfile directory cannot be read"
+          description: "west/ready/huginn: every sample of unheaded_service_ready{job=\"huginn\",service=\"huginn\",instance=\"[fd00:dead:beef::1]:9110\"} in 5m is 0: its own /ready does not answer 200"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          min_over_time(up{job="huginn",instance="[fd00:dead:beef::1]:9110"}[5m]) == 1
+          unless on (job, instance) present_over_time(unheaded_service_ready{job="huginn",service="huginn",instance="[fd00:dead:beef::1]:9110"}[5m])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/huginn"
+          kind: "ready"
+          host: "west"
+          finding: "no-gauge"
+        annotations:
+          summary: "huginn on west is up and reports no readiness: Huginn runs and delivers nothing: VictoriaMetrics takes no push, or the textfile directory cannot be read"
+          description: "west/ready/huginn: up{job=\"huginn\",instance=\"[fd00:dead:beef::1]:9110\"} was 1 for 5m and no sample of unheaded_service_ready{job=\"huginn\",service=\"huginn\",instance=\"[fd00:dead:beef::1]:9110\"} came: nothing says whether it can do its work"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
           max_over_time(unheaded_service_ready{job="kanban-app",service="kanban"}[5m]) == 0
           and present_over_time(unheaded_service_ready{job="kanban-app",service="kanban"}[1m] offset 4m)
-          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}) > time())
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -2305,7 +2420,7 @@ groups:
         expr: |
           max_over_time(unheaded_service_ready{job="kev-poller",service="kev-poller",instance="[fd00:dead:beef::1]:19120"}[5m]) == 0
           and present_over_time(unheaded_service_ready{job="kev-poller",service="kev-poller",instance="[fd00:dead:beef::1]:19120"}[1m] offset 4m)
-          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}) > time())
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -2340,7 +2455,7 @@ groups:
         expr: |
           max_over_time(unheaded_service_ready{job="syslog-relay",service="syslog-relay"}[5m]) == 0
           and present_over_time(unheaded_service_ready{job="syslog-relay",service="syslog-relay"}[1m] offset 4m)
-          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}) > time())
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -2375,7 +2490,7 @@ groups:
         expr: |
           max_over_time(unheaded_service_ready{job="trace-collector",service="trace-collector"}[5m]) == 0
           and present_over_time(unheaded_service_ready{job="trace-collector",service="trace-collector"}[1m] offset 4m)
-          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}) > time())
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -2410,7 +2525,7 @@ groups:
         expr: |
           max_over_time(unheaded_service_ready{job="tyrin",service="tyrin"}[5m]) == 0
           and present_over_time(unheaded_service_ready{job="tyrin",service="tyrin"}[1m] offset 4m)
-          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}) > time())
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -2445,7 +2560,7 @@ groups:
         expr: |
           max_over_time(unheaded_service_ready{job="unheaded-auth",service="unheaded-auth"}[5m]) == 0
           and present_over_time(unheaded_service_ready{job="unheaded-auth",service="unheaded-auth"}[1m] offset 4m)
-          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}) > time())
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -2480,7 +2595,7 @@ groups:
         expr: |
           max_over_time(unheaded_service_ready{job="wiki-server",service="wiki-server"}[5m]) == 0
           and present_over_time(unheaded_service_ready{job="wiki-server",service="wiki-server"}[1m] offset 4m)
-          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}) > time())
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -2515,7 +2630,7 @@ groups:
         expr: |
           max_over_time(unheaded_service_ready{job="wotan",service="wotan"}[5m]) == 0
           and present_over_time(unheaded_service_ready{job="wotan",service="wotan"}[1m] offset 4m)
-          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}) > time())
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -5706,6 +5821,8 @@ groups:
       - alert: ExpectedLogSourceSilent
         expr: |
           sum(increase(unheaded_log_lines_total{host="pihole"}[30m])) == 0
+          and on () (count(present_over_time(unheaded_log_lines_total{host="pihole"}[10m] offset 30m)) > 0)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-vector"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
         for: 2m
         labels:
@@ -5722,6 +5839,7 @@ groups:
       - alert: ExpectedLogSourceSilent
         expr: |
           absent_over_time(unheaded_log_lines_total{host="pihole"}[30m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-vector"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
         for: 2m
         labels:
@@ -5738,6 +5856,8 @@ groups:
       - alert: ExpectedLogSourceSilent
         expr: |
           sum(increase(unheaded_log_lines_total{host="west"}[30m])) == 0
+          and on () (count(present_over_time(unheaded_log_lines_total{host="west"}[10m] offset 30m)) > 0)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-vector"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
         for: 2m
         labels:
@@ -5754,6 +5874,7 @@ groups:
       - alert: ExpectedLogSourceSilent
         expr: |
           absent_over_time(unheaded_log_lines_total{host="west"}[30m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-vector"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
         for: 2m
         labels:
@@ -5792,6 +5913,7 @@ groups:
             or label_replace((sum(increase(unheaded_log_lines_total{unit="pihole/dns"}[2h] offset 6d)) and on () count(unheaded_log_lines_total{unit="pihole/dns"} offset 146h)), "day", "6", "", "")
             or label_replace((sum(increase(unheaded_log_lines_total{unit="pihole/dns"}[2h] offset 7d)) and on () count(unheaded_log_lines_total{unit="pihole/dns"} offset 170h)), "day", "7", "", "")
           ) >= 4)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-vector"} <= time() + 2592000) > time())
         for: 2m
         labels:
           severity: warning
@@ -5807,6 +5929,7 @@ groups:
       - alert: ExpectedVolumeDrop
         expr: |
           absent_over_time(unheaded_log_lines_total{unit="pihole/dns"}[2h])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-vector"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 7200)
         for: 2m
         labels:
@@ -5890,6 +6013,7 @@ groups:
             or label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 6d)) and on () count(unheaded_log_lines_total{host="west"} offset 145h)), "day", "6", "", "")
             or label_replace((sum(increase(unheaded_log_lines_total{host="west"}[1h] offset 7d)) and on () count(unheaded_log_lines_total{host="west"} offset 169h)), "day", "7", "", "")
           ) >= 4)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-vector"} <= time() + 2592000) > time())
         for: 2m
         labels:
           severity: warning
@@ -5905,6 +6029,7 @@ groups:
       - alert: ExpectedVolumeDrop
         expr: |
           absent_over_time(unheaded_log_lines_total{host="west"}[1h])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-vector"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 3600)
         for: 2m
         labels:
@@ -6037,6 +6162,7 @@ groups:
             or label_replace((sum(increase(unheaded_http_requests_total{job="wotan"}[1h] offset 6d)) and on () count(unheaded_http_requests_total{job="wotan"} offset 145h)), "day", "6", "", "")
             or label_replace((sum(increase(unheaded_http_requests_total{job="wotan"}[1h] offset 7d)) and on () count(unheaded_http_requests_total{job="wotan"} offset 169h)), "day", "7", "", "")
           ) >= 4)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-wotan"} <= time() + 2592000) > time())
         for: 2m
         labels:
           severity: warning
@@ -6052,6 +6178,7 @@ groups:
       - alert: ExpectedVolumeDrop
         expr: |
           absent_over_time(unheaded_http_requests_total{job="wotan"}[1h])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope=~"all|unheaded-wotan"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 3600)
         for: 2m
         labels:

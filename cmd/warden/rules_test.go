@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -35,7 +37,7 @@ func fixtureTree() tree {
 // fixtureKinds are the registries under testdata/rules, one a kind. The file
 // each one gives is <name>.yml there, a module's <name>.<module>.yml: real
 // rule files, which scripts/check-prometheus-rules.sh loads and tests.
-var fixtureKinds = []string{"scrape", "series", "file", "ready", "log-source", "volume", "job", "workflow", "delivery", "warden"}
+var fixtureKinds = []string{"scrape", "series", "file", "ready", "log-source", "volume", "job", "workflow", "delivery", "warden", "boot"}
 
 func loadFixture(t *testing.T, name string) *expectations.File {
 	t.Helper()
@@ -805,6 +807,50 @@ func TestNotReadyLooksBackItsWholeWindow(t *testing.T) {
 	}
 }
 
+// A mark for one container is a pattern that names that container alone, and a
+// row whose producer is a unit, or a container nobody expects, has no mark.
+func TestAMarkNamesItsContainerAlone(t *testing.T) {
+	e := unlessPlanned("x", "west", "a.b+c")
+	if want := `scope=~"all|a\\.b\\+c"`; !strings.Contains(e, want) {
+		t.Errorf("%s\nwants %s", e, want)
+	}
+	rules := all(generate(t, "boot"))
+	for signal, want := range map[string]string{
+		"west/series/findings": `scope=~"all|unheaded-dashboard"`, "west/series/boot": "",
+		"west/volume/log-lines": `scope=~"all|unheaded-vector"`, "pihole/log-source/any": `host="west",scope=~"all|unheaded-vector"`,
+	} {
+		e := findRule(t, rules, signal, "absent").Expr
+		if want == "" && strings.Contains(e, seriesPlanned) {
+			t.Errorf("%s is excused by a mark, and a unit makes it:\n%s", signal, e)
+		}
+		if !strings.Contains(e, want) {
+			t.Errorf("%s:\n%s\nwants %s", signal, e, want)
+		}
+	}
+	f := loadFixture(t, "boot")
+	for i, r := range f.Rows {
+		if r.Kind == expectations.KindContainer {
+			f.Rows[i].Status = "waived: it does not run here"
+		}
+	}
+	out, errs := buildRules(f, fixtureTree(), defaultOptions())
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	if e := findRule(t, all(out), "west/volume/log-lines", "absent").Expr; strings.Contains(e, seriesPlanned) {
+		t.Errorf("a container nobody expects ties a mark to the row:\n%s", e)
+	}
+}
+
+// What a rule takes for the longest mark is what the script refuses to go
+// over: a longer limit there would write marks no rule honours.
+func TestTheLongestMarkIsTheScripts(t *testing.T) {
+	raw := readFixture(t, filepath.Join("..", "..", "scripts", "monitoring", "planned-stop.sh"))
+	if want := fmt.Sprintf("secs <= %d * 86400", plannedMax/(24*time.Hour)); !strings.Contains(raw, want) {
+		t.Errorf("planned-stop.sh does not hold %q: plannedMax and its limit differ", want)
+	}
+}
+
 func rulesIn(t *testing.T, root string, args ...string) (int, string, string) {
 	t.Helper()
 	return call(append([]string{"rules", "--root", root}, args...)...)
@@ -822,7 +868,7 @@ func smallTree(t *testing.T) string {
 		"monitoring/prometheus/prometheus.yml":  "scrape_configs:\n  - job_name: node_exporter\n  - job_name: syslog-relay\n  - job_name: victoria-federate\n",
 		"config/victoria/scrape.yml":            "scrape_configs:\n  - job_name: node_exporter\n  - job_name: kanban-app\n",
 		"monitoring/prometheus/rules/.keep":     "",
-		"config/monitoring/external-series.txt": "process_start_time_seconds  # Prometheus, about itself\n",
+		"config/monitoring/external-series.txt": "process_start_time_seconds  # Prometheus, about itself\nunheaded_planned_stop_until_timestamp_seconds  # planned-stop.sh\n",
 	} {
 		p := filepath.Join(root, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {

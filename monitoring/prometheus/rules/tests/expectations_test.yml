@@ -185,6 +185,8 @@ tests:
         values: "1x70"
       - series: "unheaded_service_ready{job=\"dashboard-backend\",service=\"dashboard-backend\",instance=\"[fd00:dead:beef::1]:20000\"}"
         values: "1x70"
+      - series: "unheaded_service_ready{job=\"huginn\",service=\"huginn\",instance=\"[fd00:dead:beef::1]:9110\"}"
+        values: "1x70"
       - series: "unheaded_service_ready{job=\"kanban-app\",service=\"kanban\"}"
         values: "1x70"
       - series: "unheaded_service_ready{job=\"kev-poller\",service=\"kev-poller\",instance=\"[fd00:dead:beef::1]:19120\"}"

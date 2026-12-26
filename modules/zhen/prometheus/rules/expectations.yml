@@ -12,6 +12,8 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="zhen-agentd"}[5m]) == 0
+          and present_over_time(up{job="zhen-agentd"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -28,6 +30,7 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           absent_over_time(up{job="zhen-agentd"}[5m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -133,7 +136,7 @@ groups:
         expr: |
           max_over_time(unheaded_service_ready{job="zhen-agentd",service="zhen-agentd"}[5m]) == 0
           and present_over_time(unheaded_service_ready{job="zhen-agentd",service="zhen-agentd"}[1m] offset 4m)
-          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}) > time())
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
