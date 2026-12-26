@@ -129,10 +129,12 @@ type warden struct {
 	stuckMu sync.Mutex
 	stuck   map[string]bool
 
-	// beats is where a finished cycle is told to the mailers, and seq its
-	// number within this run. nil until Phase 6.
+	// beats is where a finished cycle is told to the mailers (beat.go); nil
+	// while --beat-to names none.
 	beats beatSender
-	seq   uint64
+	// beater is the same sender when it is this program's own: run() starts it
+	// and has it say goodbye.
+	beater *beater
 }
 
 // cycle looks at every row once and settles what it saw against what it

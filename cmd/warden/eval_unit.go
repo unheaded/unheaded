@@ -61,7 +61,8 @@ func (c *capped) Write(p []byte) (int, error) {
 }
 
 // realSystemctl runs the program at path. It changes nothing: the argv is
-// one of the four above, and "show" only reads. When the time is up the
+// one of the four above or runningArgv (beat.go), and both verbs only read.
+// What was printed is returned beside an exit code that is not 0. When the time is up the
 // child is killed and waited for: no process of the warden's outlives its
 // call.
 func realSystemctl(path string, timeout time.Duration) systemctlFunc {
@@ -69,7 +70,7 @@ func realSystemctl(path string, timeout time.Duration) systemctlFunc {
 		ctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
 		out := &capped{max: maxShow}
-		// #nosec G204 -- the program is the absolute path of the --systemctl setting, never looked up in PATH; argv is one of the four fixed lists of this file, "show" only; the unit names after "--" are the registry's, held to unitName in show() before this line
+		// #nosec G204 -- the program is the absolute path of the --systemctl setting, never looked up in PATH; argv is one of the four fixed lists of this file, "show" only, or beat.go's "is-system-running"; the unit names after "--" are the registry's, held to unitName in show() before this line
 		cmd := exec.CommandContext(ctx, path, argv...)
 		cmd.Env = []string{"LC_ALL=C"}
 		cmd.Stdout = out
@@ -78,7 +79,7 @@ func realSystemctl(path string, timeout time.Duration) systemctlFunc {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			return nil, err
+			return out.buf.Bytes(), err
 		}
 		if out.over {
 			return nil, errTooLarge

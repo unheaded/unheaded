@@ -2693,8 +2693,9 @@ expectations:
     absence: "no mail has been accepted by the relay for over a day: you may be reading silence as good news"
     owner: stevie
     runbook: wiki/Expectations.md#delivery
-    status: "planned: the receipt is Phase 6 of S-MONITOR-MONITORS"
-    since: "2026-12-25"
+    status: "planned: west runs no mailer that keeps receipts before the rollout of S-MONITOR-MONITORS (Step 203)"
+    since: "2026-12-26"
+    decided: ADR-116 R4
 
   # === files ==================================================================
   # Files a host keeps and another program relies on.
@@ -3391,8 +3392,8 @@ expectations:
     absence: "west's mailer hears nothing from west's warden: what is missing on west is not said in the digest"
     owner: stevie
     runbook: wiki/Expectations.md#series
-    status: "planned: no beat is sent before Phase 6 of S-MONITOR-MONITORS, nor taken before Step 206 gives the mailer BEAT_HOSTS"
-    since: "2026-12-25"
+    status: "planned: west's warden beats, and its mailer takes beats, from Step 206 of S-MONITOR-MONITORS on"
+    since: "2026-12-26"
     decided: ADR-116 R3
   - signal: west/series/beat-east
     host: west
@@ -3409,3 +3410,26 @@ expectations:
     status: "planned: east's warden beats from the sitting of S-MONITOR-MONITORS Phase 12"
     since: "2026-12-25"
     decided: ADR-116 R3
+
+  # === lane beat (S-MONITOR-MONITORS Phase 6): the receipt of a sent digest ===
+  # The mailer writes a line for each day's digest the relay accepted. Its age is judged
+  # twice: by a rule on the mailer's gauge (west/delivery/digest), and here by the warden,
+  # whose finding travels in the beat, so that the other host's mailer says it. By the
+  # hours west was up: a day it was off has no digest and is no failure.
+  - signal: west/file/delivery-receipt
+    host: west
+    kind: file
+    match: /var/lib/unheaded/alert-mailer/receipts.jsonl
+    cadence: "1d"
+    cadence_from: "mailer.digest_at of the alert policy, with mailer.daily_line: always"
+    max_silence: "26h"
+    clock: host-up
+    min_volume: 1
+    produced_by: unheaded-alert-mailer.service
+    account: unheaded-alert-mailer
+    absence: "no daily digest was accepted by the mail relay for a day of west's hours up: you may be reading silence as good news"
+    owner: stevie
+    runbook: wiki/Expectations.md#delivery
+    status: "planned: the file is made by the mailer as a host unit, and the warden may read it, from Step 206 of S-MONITOR-MONITORS on"
+    since: "2026-12-26"
+    decided: ADR-116 R4

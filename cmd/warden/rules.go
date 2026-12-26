@@ -65,7 +65,7 @@ import (
 )
 
 // The alerts this file makes (Appendix C of the plan). pkg/expectations names
-// the same ones as the evaluators of phase 2.
+// the same ones as the evaluators of phase 2, and phase 6's of the receipt.
 const (
 	alertScrape       = "ExpectedScrapeDown"
 	alertAbsent       = "ExpectedSeriesAbsent"
@@ -78,12 +78,13 @@ const (
 	alertRun          = "ExpectedRunMissing"
 	alertMissing      = "ExpectationMissing"
 	alertNotEvaluated = "ExpectationsNotEvaluated"
+	alertDelivery     = "DeliveryReceiptMissing"
 )
 
 // generated lists them.
 var generated = []string{
 	alertScrape, alertAbsent, alertStale, alertOver, alertReady, alertLog, alertVolume, alertJob, alertRun,
-	alertMissing, alertNotEvaluated,
+	alertMissing, alertNotEvaluated, alertDelivery,
 }
 
 // The series the rules read that no row names: each is made by the program
@@ -125,6 +126,10 @@ const (
 	// windows is how many windows by the wall clock a host-up row is given to
 	// have been up for one of them: 1, 2 and 4 times its own.
 	windows = 3
+	// deliveryGrace is how long the stack must have run before a missing
+	// receipt is one: after a day on which the host was off the last one is over
+	// a day old until that day's digest goes, some hours after the start.
+	deliveryGrace = 6 * time.Hour
 	// maxHold bounds for:. A longer hold would never end on a host that is off
 	// at night; a row of form over that asks for one is refused.
 	maxHold = time.Hour
@@ -647,6 +652,11 @@ func (b *builder) volume(r expectations.Row) {
 		fmt.Sprintf("no sample of %s for %s: gone is not low", r.Match, r.MaxSilence))
 }
 
+func (b *builder) delivery(r expectations.Row) {
+	b.agedIf(r, alertDelivery, "stale", r.Match, "the last daily digest the relay accepted",
+		func(e string) string { return b.since(e, deliveryGrace) }, settled(interval))
+}
+
 func (b *builder) job(r expectations.Row) {
 	b.aged(r, alertJob, "late", sel(r.Series, eq("schedule", r.Match)), "the last success of job "+r.Match)
 }
@@ -741,6 +751,8 @@ func (b *builder) owed(r expectations.Row, alert string) {
 		b.job(r)
 	case alert == alertRun:
 		b.workflow(r)
+	case alert == alertDelivery:
+		b.delivery(r)
 	}
 	if len(b.errs)+countRules(b.out) == before {
 		b.bad(r, "the registry owes it the alert %s and no rule was made: cmd/warden/rules.go does not know this kind of row", alert)

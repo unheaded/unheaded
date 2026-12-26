@@ -397,7 +397,9 @@ func TestEverySettingIsInTheWiki(t *testing.T) {
 // lines and each host's drop-in are taken by the warden's own parser.
 func TestTheUnitsOwnSettingsAreTaken(t *testing.T) {
 	for _, dropin := range []string{"west.conf", "east.conf"} {
-		for _, f := range []string{"../../deploy/systemd/unheaded-warden.service", "../../deploy/systemd/unheaded-warden.service.d/" + dropin} {
+		host := strings.TrimSuffix(dropin, ".conf")
+		// In the order systemd reads them: "-" comes before ".".
+		for _, f := range []string{"../../deploy/systemd/unheaded-warden.service", "../../deploy/systemd/unheaded-warden.service.d/" + host + "-beats.conf", "../../deploy/systemd/unheaded-warden.service.d/" + dropin} {
 			raw, err := os.ReadFile(f)
 			if err != nil {
 				t.Fatal(err)
@@ -414,8 +416,11 @@ func TestTheUnitsOwnSettingsAreTaken(t *testing.T) {
 		if exit {
 			t.Fatalf("%s: the unit's own settings are refused (exit %d): %s", dropin, code, errout.String())
 		}
-		if want := strings.TrimSuffix(dropin, ".conf"); cfg.host != want || len(cfg.fileRoots) != 2 || cfg.listen != "127.0.0.1:19132" || cfg.caFile != "/etc/unheaded/tls/ca.pem" {
+		if want := strings.TrimSuffix(dropin, ".conf"); cfg.host != want || len(cfg.fileRoots) != map[string]int{"west": 3, "east": 2}[host] || cfg.listen != "127.0.0.1:19132" || cfg.caFile != "/etc/unheaded/tls/ca.pem" {
 			t.Errorf("%s: %+v", dropin, cfg)
+		}
+		if cfg.beatTo[0].Host != host || cfg.beatKey != "/etc/unheaded/keys/warden-"+host+".key" || cfg.beatIdentity != "warden-"+host || cfg.receipts == "" {
+			t.Errorf("%s: the beat: %+v key %s as %s, receipts %q", dropin, cfg.beatTo, cfg.beatKey, cfg.beatIdentity, cfg.receipts)
 		}
 		if dropin == "east.conf" && (cfg.userUnits != "" || cfg.relayMetrics != "") {
 			t.Errorf("east: the readers it has no use for are on: %q %q", cfg.userUnits, cfg.relayMetrics)

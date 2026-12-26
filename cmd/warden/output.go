@@ -129,19 +129,20 @@ func printSnapshot(out io.Writer, s snapshot) {
 	_, _ = fmt.Fprintf(out, "%s: %d rows, %d checked: %s\n", s.Host, len(s.Rows), checked, strings.Join(parts, ", "))
 }
 
-// beatSender takes what a cycle found to the mailers. Nothing is behind it
-// until Phase 6 of S-MONITOR-MONITORS builds the sender: the warden's own
-// field is nil, and a nil sender is not called.
+// beatSender takes what a cycle found to the mailers. It must not wait: the
+// cycle is still running.
 type beatSender interface {
-	Send(b expectations.Beat) error
+	Tell(s snapshot)
 }
 
 // beat is the cycle as a host tells it: counts, and the ids of what is
-// missing, the longest missing first, and of what waits for a hand. No
-// reason and no text travels. seq and path are the sender's to give.
-func (s snapshot) beat(seq uint64, path expectations.AlertPath) expectations.Beat {
-	b := expectations.Beat{Host: s.Host, BootID: s.BootID, Sequence: seq, Path: path}
+// missing, the longest missing first, and of what waits for a hand, the pages
+// first. No reason and no text travels. The sequence, the alert path, the
+// digest day and the goodbye are the sender's to give (pkg/wardenbeat).
+func (s snapshot) beat() expectations.Beat {
+	b := expectations.Beat{Host: s.Host, BootID: s.BootID}
 	var missing []expectations.BeatFinding
+	var pages, others []string
 	for _, o := range s.Rows {
 		switch o.State {
 		case statePresent:
@@ -152,9 +153,14 @@ func (s snapshot) beat(seq uint64, path expectations.AlertPath) expectations.Bea
 			b.Unknown++
 		case stateManual:
 			b.Waiting++
-			if len(b.Manual) < expectations.MaxBeatFindings {
-				b.Manual = append(b.Manual, o.Signal)
+			if o.Kind == expectations.KindPage {
+				pages = append(pages, o.Signal)
+			} else {
+				others = append(others, o.Signal)
 			}
+		case stateOff:
+			b.Off++
+			continue
 		default:
 			continue
 		}
@@ -162,5 +168,7 @@ func (s snapshot) beat(seq uint64, path expectations.AlertPath) expectations.Bea
 	}
 	slices.SortStableFunc(missing, func(x, y expectations.BeatFinding) int { return int(x.Since - y.Since) })
 	b.Findings = missing[:min(len(missing), expectations.MaxBeatFindings)]
+	b.Manual = append(pages, others...)
+	b.Manual = b.Manual[:min(len(b.Manual), expectations.MaxBeatFindings)]
 	return b
 }

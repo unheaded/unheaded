@@ -23,11 +23,13 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"unheaded/pkg/auth"
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/expectations"
 	"unheaded/pkg/httputil"
 	"unheaded/pkg/ports"
 	"unheaded/pkg/uids"
+	"unheaded/pkg/wardenbeat"
 )
 
 // config is everything a host may set. Each field has a flag, a variable and
@@ -56,7 +58,12 @@ type config struct {
 	// The accounts whose files in the textfile directory the warden believes.
 	hostStateUID, userUnitsUID uint32
 	modulesUID                 uint32
-	once, dryRun               bool
+	// The beat (beat.go).
+	beatTo                          []wardenbeat.Target
+	beatInterval, beatTimeout       time.Duration
+	beatAgain                       time.Duration
+	beatIdentity, beatKey, receipts string
+	once, dryRun                    bool
 }
 
 // setting is one of them.
@@ -218,6 +225,28 @@ func settings() []setting {
 		{"lxd-cgroup-root", "WARDEN_LXD_CGROUP_ROOT", "/sys/fs/cgroup", "where an LXD container's cgroup lxc.payload.<name> lies", dirPath(func(c *config) *string { return &c.lxdRoot })},
 		{"read-timeout", "WARDEN_READ_TIMEOUT", "5s", "how long one read of a file, a textfile or a cgroup may take before its row is cut and the cycle goes on", duration(func(c *config) *time.Duration { return &c.readTimeout })},
 		{"clock-skew", "WARDEN_CLOCK_SKEW", "5m", "how far ahead of this host's clock a time in a file may be before it is refused", duration(func(c *config) *time.Duration { return &c.clockSkew })},
+		{"beat-to", "WARDEN_BEAT_TO", "", "the mailers that are told what each cycle found, <host>=<address>:<port>, separated by commas: this host's own and the other hosts'; empty: no beat", func(c *config, v string) (err error) {
+			c.beatTo, err = parseBeatTo(v)
+			return err
+		}},
+		{"beat-interval", "WARDEN_BEAT_INTERVAL", "2m", "how often a beat is sent; the mailers' BEAT_INTERVAL says the same", duration(func(c *config) *time.Duration { return &c.beatInterval })},
+		{"beat-timeout", "WARDEN_BEAT_TIMEOUT", "5s", "how long a mailer may take to answer a beat", duration(func(c *config) *time.Duration { return &c.beatTimeout })},
+		{"beat-again", "WARDEN_BEAT_AGAIN", "5s", "how long after an ask that nothing answered this host's own mailer is asked once more, before it is said not to answer", duration(func(c *config) *time.Duration { return &c.beatAgain })},
+		{"beat-identity", "WARDEN_BEAT_IDENTITY", "", "the name the beat's service tokens carry: the mailers bind it to this host (default: warden-<host>)", text(func(c *config) *string { return &c.beatIdentity })},
+		{"beat-key", "WARDEN_BEAT_KEY", "", "the service key of that name, 0400 (default: <name>.key in /etc/unheaded/keys)", func(c *config, v string) error {
+			if v != "" && (!filepath.IsAbs(v) || filepath.Clean(v) != v) {
+				return fmt.Errorf("%q is not a clean absolute path", v)
+			}
+			c.beatKey = v
+			return nil
+		}},
+		{"receipts", "WARDEN_RECEIPTS", "", "receipts.jsonl of this host's own mailer: a digest that was sent is then known though the mailer stopped before it was asked; empty: not read", func(c *config, v string) error {
+			if v != "" && (!filepath.IsAbs(v) || filepath.Clean(v) != v) {
+				return fmt.Errorf("%q is not a clean absolute path", v)
+			}
+			c.receipts = v
+			return nil
+		}},
 	}
 }
 
@@ -278,6 +307,15 @@ func parseRun(args []string, stdout, stderr io.Writer) (cfg config, code int, ex
 	if cfg.statusFile == "" {
 		cfg.statusFile = filepath.Join(cfg.stateDir, statusName)
 	}
+	if cfg.beatIdentity == "" {
+		cfg.beatIdentity = wardenbeat.Identity(cfg.host)
+	}
+	if cfg.beatKey == "" {
+		cfg.beatKey = filepath.Join(auth.DefaultKeyDir, cfg.beatIdentity+".key")
+	}
+	if err := cfg.checkBeat(); err != nil {
+		return cfg, cmdline.ReportUsageError(stderr, s, "%v", err), true
+	}
 	// A warden that never checks must not look healthy.
 	if cfg.interval < time.Second {
 		return cfg, cmdline.ReportUsageError(stderr, s, "--interval: %s is shorter than a second", cfg.interval), true
@@ -322,7 +360,7 @@ func newWarden(cfg config, log zerolog.Logger) (*warden, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &warden{
+	w := &warden{
 		cfg: cfg, file: f, plan: plan, log: log,
 		systemctl: realSystemctl(cfg.systemctl, cfg.systemctlTimeout),
 		get:       fetcher.get,
@@ -331,8 +369,23 @@ func newWarden(cfg config, log zerolog.Logger) (*warden, error) {
 		stat:      statIn,
 		readText:  readCapped,
 		records:   map[string]*record{},
-	}, nil
+	}
+	if cfg.once || cfg.dryRun {
+		return w, nil // one look, and nobody is told
+	}
+	b, err := newBeater(cfg, w, w.stale())
+	if err != nil {
+		return nil, err
+	}
+	if b != nil {
+		w.beats, w.beater = b, b
+	}
+	return w, nil
 }
+
+// stale is how old the last cycle may be before it says nothing any more: for
+// /health and /ready, and for a beat.
+func (w *warden) stale() time.Duration { return 3*w.cfg.interval + w.budget() }
 
 // restore takes up the state the last run left.
 func (w *warden) restore() {
@@ -369,8 +422,7 @@ func (w *warden) finish(s snapshot) error {
 		// Told whether or not it could be written down: a full disk is no
 		// reason for the other host to hear nothing. A beat that does not
 		// arrive is the receiver's to notice.
-		w.seq++
-		_ = w.beats.Send(s.beat(w.seq, expectations.AlertPath{State: expectations.PathUnknown}))
+		w.beats.Tell(s)
 	}
 	return err
 }
@@ -422,7 +474,7 @@ func (w *warden) run(ctx context.Context, stdout io.Writer) int {
 		}
 		return 0
 	}
-	h := &health{stale: 3*w.cfg.interval + w.budget(), now: w.now, started: w.now()}
+	h := &health{stale: w.stale(), now: w.now, started: w.now()}
 	ln, err := net.Listen("tcp", w.cfg.listen)
 	if err != nil {
 		w.log.Error().Err(err).Str("listen", w.cfg.listen).Msg("cannot listen")
@@ -441,6 +493,13 @@ func (w *warden) run(ctx context.Context, stdout io.Writer) int {
 			w.log.Error().Err(err).Msg("the health listener stopped")
 		}
 	}()
+	told := make(chan struct{})
+	go func() {
+		defer close(told)
+		if w.beater != nil {
+			w.beater.run(ctx)
+		}
+	}()
 	tick := time.NewTicker(w.cfg.interval)
 	defer tick.Stop()
 	for {
@@ -448,6 +507,11 @@ func (w *warden) run(ctx context.Context, stdout io.Writer) int {
 		h.end(once() == nil)
 		select {
 		case <-ctx.Done():
+			// The goodbye first: it is what the stop time is for.
+			<-told
+			if w.beater != nil {
+				w.beater.goodbye()
+			}
 			c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			_ = srv.Shutdown(c)
 			cancel()
