@@ -32,14 +32,16 @@ if [[ -n "${WELL_TLS_EXTRA_DNS:-}" ]]; then
 		SANS="$SANS,DNS:$n"
 	done
 fi
-if [[ "$RENEW" == --renew && -s "$DIR/ca.crt" ]] && ! openssl x509 -in "$DIR/ca.crt" -noout -text 2>/dev/null | grep -q secp384r1; then
+# Refused before anything is made; -m: DIR need not exist, and a link into
+# the repo is seen through.
+DIR="$(realpath -m -- "$DIR")"
+case "$DIR/" in "$(realpath -- "$R")"/*) echo "[well-tls] refusing $DIR: inside the repo" >&2; exit 1 ;; esac
+if [[ "$RENEW" == --renew && -s "$DIR/ca.crt" ]] && ! grep -q secp384r1 <<<"$(openssl x509 -in "$DIR/ca.crt" -noout -text 2>/dev/null)"; then
 	echo "[well-tls] this CA is from before ADR-159 (not P-384): the new certificate verifies, but the crypto policy wants a new CA; make one in another directory" >&2
 fi
 DAYS_CA=3650 DAYS_SERVER=825
 
 mkdir -p -- "$DIR"
-DIR="$(cd "$DIR" && pwd)"
-case "$DIR/" in "$R"/*) echo "[well-tls] refusing $DIR: inside the repo" >&2; exit 1 ;; esac
 umask 077
 if [[ "$RENEW" != --renew ]]; then
 	[[ ! -e "$DIR/ca.key" ]] || { echo "[well-tls] $DIR/ca.key exists; use --renew for a new server certificate" >&2; exit 1; }

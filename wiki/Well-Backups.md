@@ -60,7 +60,7 @@ The scripts behind the units (installed as root-owned copies under `/usr/local/l
 
 ## Restore
 
-1. Prove the set first: `sudo /usr/local/lib/unheaded/well/restore-drill.sh /srv/backups/unheaded-well/<set>`.
+1. Prove the set first: `sudo /usr/local/lib/unheaded/well/restore-drill.sh /srv/backups/unheaded-well/<set>`. `WELL_DRILL_READY_SECS` (default 300) is how long its throwaway server may take to answer.
 2. Restore into a server bootstrapped with the superuser named in the set's `cluster.env` (globals grant `GRANTED BY` it): globals, then `pg_restore` each dump.
 3. Set role passwords again from `.env`: `scripts/well/set-role-passwords.sh` (sets carry none).
 4. If west's disk is gone, copy the set back from east's `/var/backups/unheaded-well-west/sets/` first.

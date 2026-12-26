@@ -33,6 +33,10 @@
 # the restore or the row-count check fails. The volume is mounted at the
 # image's one declared data volume (PG 16 /var/lib/postgresql/data, PG 18
 # /var/lib/postgresql).
+#
+# WELL_DRILL_READY_SECS (default 300): how long the server may take to answer.
+# A container of the drill's name that was there before is refused, and a set
+# without a single table is not a pass.
 set -euo pipefail
 
 IMAGE="" VOL=""
@@ -78,6 +82,12 @@ SU="$(sed -n 's/^superuser=//p' "$SET/cluster.env")"
 # account for every container it caused.
 N="${WELL_DRILL_NAME:-well-drill-$$}"
 [[ "$N" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$ ]] || { echo "[drill] bad WELL_DRILL_NAME: '$N'" >&2; exit 2; }
+# The clean-up below stops the container of this name: never one that was here.
+if "${DOCKER[@]}" container inspect "$N" >/dev/null 2>&1; then
+	echo "[drill] a container named $N already exists: refusing" >&2; exit 2
+fi
+READY_SECS="${WELL_DRILL_READY_SECS:-300}"
+[[ "$READY_SECS" =~ ^[1-9][0-9]*$ ]] || { echo "[drill] WELL_DRILL_READY_SECS must be seconds" >&2; exit 2; }
 RUN=(--rm) KEEP=0
 if [[ -n "$VOL" ]]; then
 	[[ "$VOL" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{1,127}$ ]] || { echo "[drill] bad volume name: '$VOL'" >&2; exit 2; }
@@ -105,11 +115,11 @@ start=$(date +%s)
 "${DOCKER[@]}" run -d "${RUN[@]}" --name "$N" --network none \
 	-e POSTGRES_USER="$SU" -e POSTGRES_PASSWORD="throwaway-$RANDOM$RANDOM" -e POSTGRES_DB=postgres "$IMAGE" >/dev/null
 ready=0
-for _ in $(seq 1 60); do
+for _ in $(seq 1 "$READY_SECS"); do
 	if "${DOCKER[@]}" exec "$N" pg_isready -h 127.0.0.1 -U "$SU" -q 2>/dev/null; then ready=1; break; fi
 	sleep 1
 done
-((ready)) || { echo "[drill] throwaway server did not become ready" >&2; exit 1; }
+((ready)) || { echo "[drill] throwaway server did not become ready in ${READY_SECS}s" >&2; exit 1; }
 x() { "${DOCKER[@]}" exec -i "$N" "$@"; }
 
 # 3. Restore.
@@ -143,6 +153,7 @@ if ! diff -u "$SET/rowcounts.tsv" "$got"; then
 	exit 1
 fi
 tables=$(($(wc -l <"$got") - 1)) rows=$(awk -F'\t' 'NR>1{s+=$3}END{print s+0}' "$got")
+((tables > 0)) || { echo "[drill] FAIL: the set lists no table, so nothing was compared" >&2; exit 1; }
 echo "[drill] PASS: ${#DUMPS[@]} databases, $tables tables, $rows rows match; restore took $((restored - start))s"
 if [[ -n "$VOL" ]]; then
 	KEEP=1

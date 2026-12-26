@@ -75,5 +75,31 @@ if check "$E" 2 >/dev/null 2>&1; then pass "keep 2 over 4 good sets passes"; els
 n=$(find "$E/sets" -mindepth 2 -maxdepth 2 -type d -name 'well-*Z' | wc -l)
 ((n == 2)) && pass "retention keeps 2" || fail "retention left $n sets"
 
+# The newest copy is too old: the sender stopped, and no set is bad.
+F="$TMP/f"
+mkset "$F" 2026-10-21 033000
+touch -d '-50 hours' "$F/sets/2026-10-21/well-033000Z/SHA256SUMS"
+if out="$(check "$F" 2>&1)"; then fail "a newest set 50 h old passes"
+elif [[ "$out" == *"h old (> 36h)"* ]]; then pass "a newest set 50 h old fails the check"
+else fail "newest set 50 h old: $(tail -1 <<<"$out")"; fi
+
+# LATEST names a set that is not there.
+G="$TMP/g"
+mkset "$G" 2026-10-21 033000
+echo 2026-10-22/well-033000Z >"$G/sets/LATEST"
+if out="$(check "$G" 2>&1)"; then fail "LATEST naming an absent set passes"
+elif [[ "$out" == *"is not here"* ]]; then pass "LATEST naming an absent set fails the check"
+else fail "LATEST naming an absent set: $(tail -1 <<<"$out")"; fi
+
+# A listing that ends in an error is not the whole list, and nothing is pruned.
+H="$TMP/h"
+for day in 19 20 21; do mkset "$H" "2026-10-$day" 033000; done
+mkdir "$TMP/bin"
+printf '#!/bin/sh\n"%s" "$@"\nexit 1\n' "$(command -v find)" >"$TMP/bin/find"
+chmod 755 "$TMP/bin/find"
+if out="$(PATH="$TMP/bin:$PATH" check "$H" 2 2>&1)"; then fail "a directory that cannot be read passes"
+elif [[ -d "$H/sets/2026-10-19/well-033000Z" ]]; then pass "a directory that cannot be read fails the check and prunes nothing"
+else fail "a directory that cannot be read: a set was pruned"; fi
+
 if ((fails > 0)); then echo "$fails check(s) failed"; exit 1; fi
 echo "all checks passed"

@@ -20,8 +20,11 @@ MAX_AGE_H="${WELL_OFFSITE_MAX_AGE_H:-36}"
 # Newest first. A set counts once it verifies; one without SHA256SUMS (a
 # copy cut short) is BAD, not skipped. Once $KEEP sets have verified, every
 # older one goes, so broken copies never push good sets out.
-mapfile -t SETS < <(find "$ROOT" -mindepth 2 -maxdepth 2 -type d -name 'well-[0-9][0-9][0-9][0-9][0-9][0-9]Z' \
-	-path "$ROOT/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/*" | sort -r)
+# A directory that cannot be read ends the check before anything is pruned.
+found="$(find "$ROOT" -mindepth 2 -maxdepth 2 -type d -name 'well-[0-9][0-9][0-9][0-9][0-9][0-9]Z' \
+	-path "$ROOT/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/*" | sort -r)" || { echo "[offsite-check] cannot read every set under $ROOT" >&2; exit 1; }
+SETS=()
+[[ -z "$found" ]] || mapfile -t SETS <<<"$found"
 bad=0 n=0
 for set_dir in "${SETS[@]}"; do
 	if ((n >= KEEP)); then
