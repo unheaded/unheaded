@@ -45,8 +45,11 @@ echo "not a key" >"$trust/$name.pub"
 """
 
 AUTH_STUB = """#!/usr/bin/env bash
-# Stand-in for unheaded-auth: user add ... -users-file F | user list -users-file F
+# Stand-in for unheaded-auth: user add|passwd ... -users-file F | user list -users-file F.
+# The file holds one "name<TAB>rest" line a user; passwd keeps the line.
 set -euo pipefail
+echo "$*" >>"$STUB_LOG.auth"
+act="$2" name="$3"
 file=""
 while [[ $# -gt 0 ]]; do
 	case "$1" in
@@ -54,11 +57,16 @@ while [[ $# -gt 0 ]]; do
 	*) shift ;;
 	esac
 done
-[[ -e "$file" ]] && echo dev || { cat >/dev/null; echo "[]" >"$file"; }
+case "$act" in
+list) cat "$file" ;;
+add) cat >/dev/null; printf '%s\\toperator\\n' "$name" >>"$file" ;;
+passwd) cat >/dev/null; grep -q "^$name" "$file"; echo "changed the password of $name" ;;
+*) exit 2 ;;
+esac
 """
 
 
-def run(tmp_path):
+def run(tmp_path, *extra):
     for name, text in (("keygen", KEYGEN_STUB), ("auth", AUTH_STUB)):
         p = tmp_path / name
         p.write_text(text, encoding="utf-8")
@@ -66,7 +74,7 @@ def run(tmp_path):
     env = dict(os.environ, KEYGEN=str(tmp_path / "keygen"), AUTHBIN=str(tmp_path / "auth"), STUB_LOG=str(tmp_path / "log"))
     proc = subprocess.run(
         ["bash", str(SCRIPT), "--keys-dir", str(tmp_path / "keys/dev"), "--trust-dir", str(tmp_path / "trust"),
-         "--users-file", str(tmp_path / "auth-dir/users.json")],
+         "--users-file", str(tmp_path / "auth-dir/users.json"), *extra],
         capture_output=True, text=True, check=False, env=env, cwd=tmp_path,
     )
     assert proc.returncode == 0, proc.stderr
@@ -128,3 +136,25 @@ def test_it_says_what_alerts_critical_still_needs(tmp_path):
     assert "wiki/Wotan-Topic-Signing.md" in out
     # It makes no signing key and enrols nothing.
     assert "mldsa65" not in (tmp_path / "log").read_text(encoding="utf-8")
+
+
+def test_reset_users_changes_the_dev_password_and_nothing_else(tmp_path):
+    """The users file holds every person's security keys: a new password for
+    dev must not remove it."""
+    first = run(tmp_path)
+    users = tmp_path / "auth-dir/users.json"
+    kept = "stevie\tadmin\tkeys: yubikey-5, solo\n" + users.read_text(encoding="utf-8")
+    users.write_text(kept, encoding="utf-8")
+    out = run(tmp_path, "--reset-users")
+    assert users.read_text(encoding="utf-8") == kept
+    pw = [[line for line in o.splitlines() if line.startswith("dev password: ")] for o in (first, out)]
+    assert len(pw[0]) == len(pw[1]) == 1 and pw[0] != pw[1]
+    assert "user passwd dev --password-stdin" in (tmp_path / "log.auth").read_text(encoding="utf-8")
+
+
+def test_reset_users_makes_dev_where_there_is_none(tmp_path):
+    run(tmp_path)
+    users = tmp_path / "auth-dir/users.json"
+    users.write_text("stevie\tadmin\n", encoding="utf-8")
+    assert "dev password: " in run(tmp_path, "--reset-users")
+    assert users.read_text(encoding="utf-8") == "stevie\tadmin\ndev\toperator\n"
