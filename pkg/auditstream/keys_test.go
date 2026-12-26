@@ -110,15 +110,13 @@ func TestLink_Refused(t *testing.T) {
 			return c, s
 		},
 		// The pool alone would let these through.
-		"another certificate in the pool, sender": func(c, s *tls.Config) (*tls.Config, *tls.Config) {
-			c = thief.ClientConfig(receiver.Cert())
+		"another certificate in the pool, sender": func(_, s *tls.Config) (*tls.Config, *tls.Config) {
 			s.ClientCAs = pool([]*Cert{sender.Cert(), thief.Cert()})
-			return c, s
+			return thief.ClientConfig(receiver.Cert()), s
 		},
-		"another certificate in the pool, receiver": func(c, s *tls.Config) (*tls.Config, *tls.Config) {
-			s = thief.ServerConfig([]*Cert{sender.Cert()})
+		"another certificate in the pool, receiver": func(c, _ *tls.Config) (*tls.Config, *tls.Config) {
 			c.RootCAs = pool([]*Cert{receiver.Cert(), thief.Cert()})
-			return c, s
+			return c, thief.ServerConfig([]*Cert{sender.Cert()})
 		},
 	} {
 		c, s := change(good())

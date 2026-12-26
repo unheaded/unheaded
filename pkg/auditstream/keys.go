@@ -20,6 +20,7 @@ import (
 	"slices"
 	"time"
 
+	"unheaded/pkg/auditstream/disk"
 	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3 (ADR-159)
 )
 
@@ -229,11 +230,11 @@ func WriteKey(dir, name string) (*Cert, error) {
 
 // ReadKey reads an end's own key and certificate.
 func ReadKey(keyFile, certFile string) (*Key, error) {
-	key, err := os.ReadFile(keyFile)
+	key, err := disk.ReadPath(keyFile, 1<<20)
 	if err != nil {
 		return nil, err
 	}
-	cert, err := os.ReadFile(certFile)
+	cert, err := disk.ReadPath(certFile, 1<<20)
 	if err != nil {
 		return nil, err
 	}
@@ -246,7 +247,7 @@ func ReadKey(keyFile, certFile string) (*Key, error) {
 
 // ReadCert reads the certificate of the other end.
 func ReadCert(file string) (*Cert, error) {
-	b, err := os.ReadFile(file)
+	b, err := disk.ReadPath(file, 1<<20)
 	if err != nil {
 		return nil, err
 	}

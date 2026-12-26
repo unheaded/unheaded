@@ -8,8 +8,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"time"
+
+	"unheaded/pkg/auditstream/disk"
 )
 
 // Duration is a time.Duration written as "5m" in a file.
@@ -28,7 +29,7 @@ func (d Duration) MarshalText() ([]byte, error) { return []byte(time.Duration(d)
 // ReadConfig reads a file of settings into v, which holds the defaults. A key v
 // does not have is an error.
 func ReadConfig(name string, v any) error {
-	b, err := os.ReadFile(name)
+	b, err := disk.ReadPath(name, 1<<20)
 	if err != nil {
 		return err
 	}

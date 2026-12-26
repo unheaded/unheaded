@@ -210,11 +210,11 @@ func TestSpool_FullDisk(t *testing.T) {
 	fs := memdisk.New()
 	s := open(t, fs, small())
 	appendN(t, s, 1, 3)
-	used := 0
+	used := uint64(0)
 	for _, f := range fs.Files() {
-		used += len(fs.Read(f))
+		used += uint64(len(fs.Read(f)))
 	}
-	for extra := range 900 { // every place in the next lines and files where it can be full
+	for extra := range uint64(900) { // every place in the next lines and files where it can be full
 		c := fs.Copy()
 		c.SetSize(used + extra)
 		s := open(t, c, small())

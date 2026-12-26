@@ -12,10 +12,11 @@ import (
 	"mime"
 	"net"
 	"net/smtp"
-	"os"
 	"regexp"
 	"strings"
 	"time"
+
+	"unheaded/pkg/auditstream/disk"
 )
 
 // Mail is the receiver's own login at a mail relay. The code is a small copy of
@@ -96,7 +97,7 @@ func (m *Mail) Send(msg Message) error {
 		}
 	}
 	if m.User != "" {
-		pass, err := os.ReadFile(m.PasswordFile)
+		pass, err := disk.ReadPath(m.PasswordFile, 1<<20)
 		if err != nil {
 			return fmt.Errorf("the relay's password: %w", err)
 		}

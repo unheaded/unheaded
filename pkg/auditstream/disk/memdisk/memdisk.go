@@ -35,8 +35,8 @@ type Disk struct {
 	mu    sync.Mutex
 	root  *node
 	steps int
-	limit int // no step after this many; -1 for no limit
-	size  int // bytes it can hold; 0 for no limit
+	limit int    // no step after this many; -1 for no limit
+	size  uint64 // bytes it can hold; 0 for no limit
 }
 
 // New is an empty disk.
@@ -49,7 +49,7 @@ func (d *Disk) PowerAfter(n int) { d.mu.Lock(); d.limit = d.steps + n; d.mu.Unlo
 func (d *Disk) Steps() int { d.mu.Lock(); defer d.mu.Unlock(); return d.steps }
 
 // SetSize makes the disk hold n bytes; 0 for no limit.
-func (d *Disk) SetSize(n int) { d.mu.Lock(); d.size = n; d.mu.Unlock() }
+func (d *Disk) SetSize(n uint64) { d.mu.Lock(); d.size = n; d.mu.Unlock() }
 
 // Loss is what a power loss leaves of what was never synced.
 type Loss struct {
@@ -140,8 +140,8 @@ func (d *Disk) find(name string) *node {
 	return n
 }
 
-func (d *Disk) used(n *node) int {
-	sum := len(n.data)
+func (d *Disk) used(n *node) uint64 {
+	sum := uint64(len(n.data))
 	for _, c := range n.names {
 		sum += d.used(c)
 	}
@@ -288,6 +288,8 @@ func (d *Disk) Sealed(name string) bool {
 	return n != nil && n.sealed
 }
 
+func (d *Disk) free() uint64 { return d.size - min(d.used(d.root), d.size) }
+
 // Space implements disk.FS.
 func (d *Disk) Space() (free, total uint64, err error) {
 	d.mu.Lock()
@@ -295,7 +297,7 @@ func (d *Disk) Space() (free, total uint64, err error) {
 	if d.size == 0 {
 		return 1 << 40, 1 << 40, nil
 	}
-	return uint64(max(d.size-d.used(d.root), 0)), uint64(d.size), nil
+	return d.free(), d.size, nil
 }
 
 // Read is the content of a file; nil when there is none.
@@ -354,7 +356,9 @@ func (f *file) Write(p []byte) (int, error) {
 	}
 	fit := len(p)
 	if f.d.size > 0 {
-		fit = min(fit, max(f.d.size-f.d.used(f.d.root), 0))
+		for fit > 0 && uint64(fit) > f.d.free() {
+			fit--
+		}
 	}
 	f.n.data = append(f.n.data, p[:fit]...)
 	if fit < len(p) {

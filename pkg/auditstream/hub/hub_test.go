@@ -94,6 +94,13 @@ func (b *box) up() {
 		b.t.Fatal(err)
 	}
 	l, err := net.Listen("tcp", b.addr)
+	for range 200 { // the sender's own connections may have taken the port for a moment
+		if err == nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+		l, err = net.Listen("tcp", b.addr)
+	}
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -422,7 +429,7 @@ type shortLived struct {
 func (c *shortLived) Write(b []byte) (int, error) {
 	if n := atomic.AddInt64(&c.left, -int64(len(b))); n < 0 {
 		k, _ := c.Conn.Write(b[:max(0, int64(len(b))+n)])
-		_ = c.Conn.Close()
+		_ = c.Close()
 		return k, net.ErrClosed
 	}
 	return c.Conn.Write(b)

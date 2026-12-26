@@ -10,6 +10,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -27,7 +28,11 @@ import (
 	"unheaded/pkg/cmdline"
 )
 
-const defaultConfig = "/etc/audit-receiver/receiver.json"
+const (
+	defaultConfig = "/etc/audit-receiver/receiver.json"
+	// maxHeads is some four million lines of the other receiver.
+	maxHeads = 1 << 30
+)
 
 var spec = cmdline.Spec{
 	Name:     "audit-receiver",
@@ -211,13 +216,11 @@ func verify(dir, headsFile string, stdout io.Writer) (whole bool, err error) {
 	}
 	var told []auditstream.Named
 	if headsFile != "" {
-		f, err := os.Open(headsFile)
+		b, err := disk.ReadPath(headsFile, maxHeads)
 		if err != nil {
 			return false, err
 		}
-		told, err = receive.ReadTold(f)
-		_ = f.Close()
-		if err != nil {
+		if told, err = receive.ReadTold(bytes.NewReader(b)); err != nil {
 			return false, fmt.Errorf("%s: %w", headsFile, err)
 		}
 	}

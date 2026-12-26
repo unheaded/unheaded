@@ -5,8 +5,11 @@ package disk
 
 import (
 	"errors"
+	"fmt"
 	"io"
+	"os"
 	"path"
+	"path/filepath"
 )
 
 // ReadFile is the content of a file.
@@ -42,4 +45,25 @@ func Replace(fs FS, name string, data []byte) error {
 		return err
 	}
 	return fs.SyncDir(path.Dir(name))
+}
+
+// ReadPath is the content of a file somebody named: settings, a key, what a
+// person carried here. It has to be smaller than most, and a link may not lead
+// out of its directory.
+func ReadPath(name string, most int64) ([]byte, error) {
+	root, err := os.OpenRoot(filepath.Dir(name))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	f, err := root.Open(filepath.Base(name))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	b, err := io.ReadAll(io.LimitReader(f, most))
+	if err == nil && int64(len(b)) == most {
+		err = fmt.Errorf("%s has %d bytes or more", name, most)
+	}
+	return b, err
 }

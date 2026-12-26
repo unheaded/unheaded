@@ -343,7 +343,7 @@ func wellConfig() (database.Config, error) {
 	if file == "" {
 		return cfg, database.ErrMissingCredentials
 	}
-	b, err := os.ReadFile(file)
+	b, err := disk.ReadPath(file, 1<<20)
 	if err != nil {
 		return cfg, err
 	}

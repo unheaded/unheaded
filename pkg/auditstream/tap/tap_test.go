@@ -556,9 +556,14 @@ func TestJournal_Fails(t *testing.T) {
 	if err := j.Run(context.Background(), "", (&sink{}).put); err == nil {
 		t.Error("no journalctl, and no error")
 	}
-	j.Program = "false"
+	j.Program = "/bin/false"
 	if err := j.Run(context.Background(), "s=1;i=1", (&sink{}).put); err == nil {
 		t.Error("a journalctl that fails, and no error")
+	}
+	j, add, _ := fakeJournal(t)
+	add(sudo("x"))
+	if err := j.Run(context.Background(), "--vacuum-size=1", (&sink{}).put); err == nil || !strings.Contains(err.Error(), "no cursor") {
+		t.Errorf("a place that is an option: %v", err)
 	}
 }
 

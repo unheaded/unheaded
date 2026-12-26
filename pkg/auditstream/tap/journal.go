@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -32,7 +33,7 @@ type Journal struct {
 	// nothing else of them is.
 	Units []string
 	Max   int // bytes of a message kept; DefaultMaxArgs when 0
-	// Program is journalctl.
+	// Program is the path of another journalctl.
 	Program string
 }
 
@@ -49,11 +50,20 @@ const (
 	fieldsWanted = "MESSAGE,SYSLOG_IDENTIFIER,SYSLOG_FACILITY,_EXE,_COMM,_PID,_UID,_AUDIT_LOGINUID,_AUDIT_SESSION,_SYSTEMD_UNIT,_HOSTNAME,_TRANSPORT"
 )
 
+var cursorRE = regexp.MustCompile(`^[a-z]=[0-9a-f]+(;[a-z]=[0-9a-f]+)*$`)
+
 // Name implements Tap.
 func (t *Journal) Name() string { return SourceJournal }
 
 func (t *Journal) command(ctx context.Context, args ...string) *exec.Cmd {
-	return exec.CommandContext(ctx, cmp.Or(t.Program, "journalctl"), append([]string{"--no-pager", "--quiet", "--output=json", "--all", "--output-fields=" + fieldsWanted}, args...)...)
+	cmd := exec.CommandContext(ctx, "journalctl", "--no-pager", "--quiet", "--output=json", "--all", "--output-fields="+fieldsWanted)
+	if t.Program != "" {
+		cmd.Path, cmd.Err = t.Program, nil
+	}
+	// No shell reads them; the place is checked in resume, the matches are the
+	// settings' own.
+	cmd.Args = append(cmd.Args, args...)
+	return cmd
 }
 
 // entry is one line of journalctl's JSON. A value is a string, null, the bytes
@@ -208,6 +218,9 @@ func (t *Journal) resume(ctx context.Context, place string, put Put) (string, er
 		}
 		place = e.str("__CURSOR")
 		return place, put(ctx, nil, place)
+	}
+	if !cursorRE.MatchString(place) {
+		return "", errors.New("the place is no cursor of a journal")
 	}
 	e, err := t.first(ctx, "--cursor="+place)
 	if err != nil {
