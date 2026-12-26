@@ -21,6 +21,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -556,7 +557,15 @@ func buildActionStore(kind string) (champion.ActionStore, error) {
 		return &stderrActionStore{}, nil
 	case "pg", "postgres", "postgresql":
 		// zhen_actions lives in unheaded_zhen (ADR-149): the shared Zhen pool.
-		db, err := pools.zhen(context.Background(), "-action-store=pg")
+		// The first use of the Well at a start: the pool that answers here
+		// is the one everything after it shares.
+		var db *sql.DB
+		err := database.AtStart(context.Background(), func(why error, waited time.Duration) {
+			fmt.Fprintf(os.Stderr, "zhen-agentd: the Well is not there yet, waiting for it (%s so far): %v\n", waited.Round(time.Second), why)
+		}, func(ctx context.Context) (err error) {
+			db, err = pools.zhen(ctx, "-action-store=pg")
+			return err
+		})
 		if err != nil {
 			return nil, err
 		}

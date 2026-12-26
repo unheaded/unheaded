@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,7 +20,7 @@ import (
 // answers, on the /metrics page it already serves.
 func TestReadinessGaugeOnMetrics(t *testing.T) {
 	t.Setenv(httputil.EnvReadyCheckInterval, "1s")
-	state := NewCollectorState()
+	state := allLoaded()
 	mux := http.NewServeMux()
 	mux.Handle("/ready", &ReadyHandler{State: state})
 	mux.Handle("/metrics", prom.Handler())
@@ -44,6 +43,6 @@ func TestReadinessGaugeOnMetrics(t *testing.T) {
 		t.Fatalf("/metrics never had %s", want)
 	}
 	wait(`unheaded_service_ready{service="trace-collector"} 0`) // no event yet: /ready is 503
-	atomic.AddUint64(&state.EventsProcessed, 1)
+	state.SawPacket()
 	wait(`unheaded_service_ready{service="trace-collector"} 1`)
 }

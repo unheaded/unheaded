@@ -278,6 +278,15 @@ expectations:
     runbook: wiki/Expectations.md#unit
     status: "waived: a boot on demand that ends by itself"
     since: "2026-12-25"
+  - signal: west/unit/unheaded-wait-container
+    host: west
+    kind: unit
+    match: unheaded-wait-container@.service
+    absence: a backup or an audit that catches up at a boot runs before its store is there, and fails
+    owner: stevie
+    runbook: wiki/Expectations.md#unit
+    status: "waived: a wait that a timer's job pulls in and that ends by itself; the job's own rows say when its work is missing"
+    since: "2026-12-26"
   - signal: west/unit/unheaded-well-offsite
     host: west
     kind: unit
@@ -1629,7 +1638,7 @@ expectations:
     absence: the bus answers and takes no message
     owner: stevie
     runbook: wiki/Expectations.md#ready
-    note: "the gauge is 1 or absent: /ready is a constant 200 (S-MONITOR-MONITORS fix list)"
+    note: "0 when the gRPC listener is not open, nobody can be admitted, or the message store refused the last write"
     rule_held: "its readiness gauge (unheaded_service_ready) is not on the host until the program runs an image built after Phase 3 of S-MONITOR-MONITORS (D19); take this out when the gauge is scraped"
     rule_held_since: "2026-12-25"
   - signal: west/ready/timeguru
@@ -1654,7 +1663,7 @@ expectations:
     absence: Akira runs and has checked nobody yet, so no health verdict can be trusted
     owner: stevie
     runbook: wiki/Expectations.md#ready
-    note: "the gauge is 0 only before the first sweep, then 1 or absent: /ready latches"
+    note: "0 when no sweep of every target ended in the last 90 s, the time its votes count"
     rule_held: "its readiness gauge (unheaded_service_ready) is not on the host until the program runs an image built after Phase 3 of S-MONITOR-MONITORS (D19); take this out when the gauge is scraped"
     rule_held_since: "2026-12-25"
   - signal: west/ready/unheaded-auth
@@ -1667,7 +1676,7 @@ expectations:
     absence: the sign-in service answers and can sign nobody in
     owner: stevie
     runbook: wiki/Expectations.md#ready
-    note: "the gauge is 1 or absent: /ready is a constant 200 (S-MONITOR-MONITORS fix list)"
+    note: "0 when no user is loaded and no provider is set, or a key's touch could not be saved; the providers themselves are not asked"
     rule_held: "its readiness gauge (unheaded_service_ready) is not on the host until the program runs an image built after Phase 3 of S-MONITOR-MONITORS (D19); take this out when the gauge is scraped"
     rule_held_since: "2026-12-25"
   - signal: west/ready/alert-mailer
@@ -1785,7 +1794,7 @@ expectations:
     absence: "the collector runs and its programs are not in the kernel: no flow is seen"
     owner: stevie
     runbook: wiki/Expectations.md#ready
-    note: "the gauge is 0 only before the first event, then 1 or absent: /ready latches"
+    note: "0 when an enabled program is not loaded or attached, or no packet event came for --ready-event-window (5m); in 25 days west's quietest five minutes had 159 events"
     rule_held: "its readiness gauge (unheaded_service_ready) is not on the host until the program runs an image built after Phase 3 of S-MONITOR-MONITORS (D19); take this out when the gauge is scraped"
     rule_held_since: "2026-12-25"
   - signal: west/ready/zhen-ui-front

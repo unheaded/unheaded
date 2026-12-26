@@ -51,6 +51,9 @@ Type=simple
 # Service identity (ADR-103, deploy/systemd/README.md#keys-adr-103): the key
 # comes from `unheaded-keygen -owner zhen-agentd zhen-agentd` (root, once per host).
 Environment=AUTH_KEY_FILE=/etc/unheaded/keys/zhen-agentd.key
+# A host may start the Well long after its boot (west, ADR-150 answer 15): the
+# daemon waits for it instead of failing every ten seconds until then.
+Environment=WELL_START_WAIT=24h
 Environment=AUTH_TRUST_DIR=/etc/unheaded/trust.d
 # S-IRON-GATE Phase 6: the listener needs auth (it exits 2 without), and
 # service tokens are taken from these callers; RBAC keeps observer keys off

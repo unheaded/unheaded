@@ -278,6 +278,18 @@ func (c *TopicConfig) IsAutoApproved(identity *auth.Identity, displayName string
 	return ok
 }
 
+// AdmitsAnyone reports whether auto-approval can admit any caller at all: a
+// name on auto_approve, or, while callers need no identity, one on
+// legacy_display_names.
+func (c *TopicConfig) AdmitsAnyone(requireIdentity bool) bool {
+	if c == nil {
+		return false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return len(c.allowSet) > 0 || !requireIdentity && len(c.legacySet) > 0
+}
+
 // displayNameWarn makes the auth-off fallback warn once per process.
 var displayNameWarn sync.Once
 

@@ -108,6 +108,10 @@ type Server struct {
 	// freshness is when the board last changed, as the Well says (freshness.go).
 	freshness *boardFreshness
 
+	// wellAsk is /ready's question to the Well (ready.go); nil for a server
+	// given its own store, and for one whose handler was not built.
+	wellAsk *httputil.ReadyAsk
+
 	// logPublisher, when set, contributes log-forwarding counters.
 	logPublisher *logagg.Publisher
 
@@ -267,6 +271,9 @@ func NewServerWithTaskManager(cfg Config, tm *TaskManager, store TaskStore) *Ser
 // static UI, SSE: CLAUDE.md, The Meta Moment), and a write needs a token
 // from an AUTH_ALLOW_CALLERS caller or an operator user token.
 func (s *Server) buildHandler(authCfg auth.ServiceAuthConfig) (http.Handler, error) {
+	if err := s.askWellForReady(); err != nil {
+		return nil, err
+	}
 	mux := http.NewServeMux()
 	// API routes - tasks at canonical /api/v1/tasks
 	mux.HandleFunc("/api/v1/tasks", s.handleTasks)
@@ -1284,48 +1291,6 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"well":                s.wellState(),
 		"well_queued":         s.taskManager.WellQueued(),
 		"critical_alerts":     kanbanCritHealth(),
-	})
-}
-
-// handleReady returns readiness status.
-// Delegates to the transport HealthServer when available.
-func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
-	if s.healthSrv != nil {
-		status := s.healthSrv.Status()
-		if status == transport.StatusDown {
-			httputil.WriteJSON(w, http.StatusServiceUnavailable, map[string]interface{}{
-				"ready":   false,
-				"reason":  string(status),
-				"service": "kanban-app",
-			})
-			return
-		}
-		httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{
-			"ready":   true,
-			"reason":  string(status),
-			"service": "kanban-app",
-		})
-		return
-	}
-
-	// Legacy fallback when healthSrv is not wired
-	ready := true
-	reason := "ready"
-
-	// In standalone mode (no TaskManager), we're still ready to serve
-	if s.taskManager == nil {
-		reason = "standalone mode"
-	}
-
-	code := http.StatusOK
-	if !ready {
-		code = http.StatusServiceUnavailable
-	}
-
-	httputil.WriteJSON(w, code, map[string]interface{}{
-		"ready":   ready,
-		"reason":  reason,
-		"service": "kanban-app",
 	})
 }
 

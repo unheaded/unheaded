@@ -232,7 +232,8 @@ type Config struct {
 }
 
 // ChangeHold says whether change is held now and why: pkg/critalert's
-// Tracker, held while a critical alert fires (unknown allows).
+// Tracker, held while a critical alert fires (unknown allows). why without
+// held is what fires while change goes on; it is logged with the deployment.
 type ChangeHold interface {
 	Hold() (held bool, why string)
 }
@@ -565,9 +566,13 @@ func (s *Service) Deploy(req *DeployRequest) (*Deployment, int, error) {
 		return nil, http.StatusBadRequest, err
 	}
 	if s.cfg.Hold != nil {
-		if held, why := s.cfg.Hold.Hold(); held {
+		held, why := s.cfg.Hold.Hold()
+		if held {
 			s.heldC.Inc()
 			return nil, http.StatusConflict, errors.New(why)
+		}
+		if why != "" { // not held, and a critical alert fires all the same
+			s.log.Warn().Str("service", req.Service).Str("version", req.Version).Str("critical_alerts", why).Msg("sword: deploying although a critical alert fires")
 		}
 	}
 	// The driver checks labels and the proxy; ask it now, not mid-deploy.

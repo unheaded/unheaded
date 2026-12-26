@@ -20,6 +20,7 @@ import (
 type countingAkira struct{ n *atomic.Uint64 }
 
 func (c countingAkira) Sweeps() uint64                     { return c.n.Load() }
+func (countingAkira) LastSweep() time.Time                 { return time.Now() }
 func (countingAkira) GetStates() map[string]health.Verdict { return map[string]health.Verdict{} }
 
 // Akira is outside the shared middleware (S-MONITOR-MONITORS preflight H4),

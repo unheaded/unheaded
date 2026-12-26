@@ -2037,3 +2037,14 @@ sources:
     status: gap
     since: "2026-12-25"
     note: "Not installed yet: the sitting of S-MONITOR-MONITORS Phase 12 installs the standby on east, which has no shipper"
+  # A wait that a timer's job pulls in (S-MONITOR-MONITORS fix list).
+  - id: west/unheaded-wait-container
+    host: west
+    kind: journal-unit
+    match: unheaded-wait-container@.service
+    retention: operational
+    max_silence: n/a
+    canary: "none: excluded"
+    owner: architect
+    status: "excluded:unit file only; not installed on any host"
+    note: "Once installed it says two lines when a store is not up yet and nothing when it is, so it has no window: the job behind it has its own row"

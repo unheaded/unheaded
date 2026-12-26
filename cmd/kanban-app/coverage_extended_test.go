@@ -2628,6 +2628,7 @@ func TestHandleReady_WithHealthServer_Up(t *testing.T) {
 	}
 }
 
+// The bus down is no reason: the board still reads and saves its cards.
 func TestHandleReady_WithHealthServer_Down(t *testing.T) {
 	server := NewServer(Config{Port: "0"})
 	t.Cleanup(func() {
@@ -2644,14 +2645,14 @@ func TestHandleReady_WithHealthServer_Down(t *testing.T) {
 	w := httptest.NewRecorder()
 	server.handleReady(w, req)
 
-	if w.Code != http.StatusServiceUnavailable {
-		t.Errorf("expected 503, got %d", w.Code)
+	if w.Code != http.StatusOK {
+		t.Errorf("expected 200, got %d", w.Code)
 	}
 
 	var resp map[string]interface{}
 	json.NewDecoder(w.Body).Decode(&resp)
-	if resp["ready"] != false {
-		t.Error("expected ready=false")
+	if resp["transport"] != string(transport.StatusDown) {
+		t.Errorf("transport = %v, want the bus's state said", resp["transport"])
 	}
 }
 

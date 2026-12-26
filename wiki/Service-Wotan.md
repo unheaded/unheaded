@@ -52,7 +52,8 @@ DNS-like hierarchy with subscription mirroring:
 
 | Endpoint | Purpose |
 |----------|---------|
-| `GET /health`, `GET /ready` | Health and readiness |
+| `GET /health` | The process answers |
+| `GET /ready` | 503 with a `reason` while the bus can take no message: the gRPC listener is not open, `topics.auto_approve` is empty and `-admin` is off, the message store refused the last write, or it is stopping |
 | `GET /metrics` | Prometheus metrics |
 | `POST /api/v1/join` | Register a service |
 | `GET /api/v1/topics` | List topics |

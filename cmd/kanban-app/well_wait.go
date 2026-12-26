@@ -169,6 +169,26 @@ func (g *wellGate) NewestChange(ctx context.Context) (time.Time, bool, error) {
 	return time.Time{}, false, errWellUnavailable
 }
 
+// pinger is a store that can say whether it answers.
+type pinger interface {
+	Ping(ctx context.Context) error
+}
+
+var _ pinger = (*PgStore)(nil) // the board's real store must say it
+
+// Ping asks the Well whether it answers. A store that cannot be asked (a
+// test's) is as good as its being there.
+func (g *wellGate) Ping(ctx context.Context) error {
+	st := g.store()
+	if st == nil {
+		return errWellUnavailable
+	}
+	if p, ok := st.(pinger); ok {
+		return p.Ping(ctx)
+	}
+	return nil
+}
+
 func (g *wellGate) Close() error {
 	if st := g.store(); st != nil {
 		return st.Close()

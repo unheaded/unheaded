@@ -16,7 +16,10 @@
 #
 # "Decided" skips runs still in progress and runs that were cancelled or
 # skipped (a newer push cancels the older run; that is not a red build).
-# A workflow with no decided run in the last 30 runs is left out.
+# A workflow with no decided run in the last 30 runs is left out. So is a run
+# that is of no file under .github/workflows: the ones GitHub makes up
+# (Dependabot's) have a number in their name, so each was a new series for
+# good, and one that failed would be a red develop with no build broken.
 #
 # The finished time is asked apart, of scheduled runs alone and of every
 # branch: a schedule runs on the default branch, and among the last 30 runs of
@@ -123,7 +126,8 @@ taken branch "$body"
 # Label values are escaped (backslash, quote, newline) so a workflow name
 # cannot break the line.
 samples="$(printf '%s' "$body" | jq -r '
-  [.workflow_runs[]? | select(.status == "completed" and (.conclusion | IN("cancelled", "skipped") | not))]
+  [.workflow_runs[]? | select(.status == "completed" and (.conclusion | IN("cancelled", "skipped") | not))
+    | select((.path // "") | test("^\\.github/workflows/[A-Za-z0-9._-]{1,100}\\.ya?ml$"))]
   | group_by(.name)[]
   | max_by(.created_at)
   | "unheaded_ci_run_success{workflow=\"\(.name | gsub("\\\\"; "\\\\") | gsub("\""; "\\\"") | gsub("\n"; " "))\"} \(if .conclusion == "success" then 1 else 0 end)"

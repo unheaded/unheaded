@@ -21,6 +21,9 @@
 [Unit]
 Description=Unheaded health sweep of this host's services (platform timer)
 Documentation=https://github.com/unheaded/unheaded/blob/develop/runbooks/observe/service-health-sweep.yaml
+# Not before the container is healthy (unheaded-wait-container@.service).
+Wants=unheaded-wait-container@unheaded-dashboard.service
+After=unheaded-wait-container@unheaded-dashboard.service
 
 [Service]
 Type=oneshot

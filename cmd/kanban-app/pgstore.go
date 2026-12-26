@@ -118,6 +118,9 @@ func (p *PgStore) NewestChange(ctx context.Context) (time.Time, bool, error) {
 	return p.inner.NewestChange(ctx)
 }
 
+// Ping reports whether the Well answers on this store's connections.
+func (p *PgStore) Ping(ctx context.Context) error { return p.db.PingContext(ctx) }
+
 func (p *PgStore) Close() error {
 	// Close the underlying Postgres connection.
 	return p.db.Close()

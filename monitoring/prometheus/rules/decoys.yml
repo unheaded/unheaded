@@ -31,6 +31,12 @@ groups:
       # was lost to a restart before any scrape; a restart and the same count
       # again between two scrapes less than 5 minutes apart; a first use in
       # those first 5 minutes.
+      # keep_firing_for: the condition holds for 2 minutes, and a mailer or an
+      # Alertmanager that was restarting in them told nobody. The alert stands
+      # for 15 minutes more. Another decoy, class or service in that time is an
+      # alert of its own; the same one again goes into the alert that stands.
+      # Prometheus itself forgets a kept alert when it restarts, and only what
+      # the three branches see again is said again.
       - alert: DecoyBaitTaken
         expr: |
           increase(unheaded_honeypot_bait_taken_total[2m]) > 0
@@ -42,6 +48,7 @@ groups:
                 and on(job, instance, decoy) ((unheaded_honeypot_counting_since_seconds == last_over_time(unheaded_honeypot_counting_since_seconds[7d] offset 2m)) > 0 unless unheaded_honeypot_counting_since_seconds offset 2m)
               )
             ) and on() (count(last_over_time(up[7d] offset 5m)) > 0)
+        keep_firing_for: 15m
         labels:
           severity: critical
           urgency: none
@@ -61,6 +68,7 @@ groups:
                 and on(job, instance, decoy) ((unheaded_honeypot_counting_since_seconds == last_over_time(unheaded_honeypot_counting_since_seconds[7d] offset 2m)) > 0 unless unheaded_honeypot_counting_since_seconds offset 2m)
               )
             ) and on() (count(last_over_time(up[7d] offset 5m)) > 0)
+        keep_firing_for: 15m
         labels:
           severity: critical
           urgency: none
@@ -80,6 +88,7 @@ groups:
                 and on(job, instance) ((process_start_time_seconds == last_over_time(process_start_time_seconds[7d] offset 2m)) > 0 unless process_start_time_seconds offset 2m)
               )
             ) and on() (count(last_over_time(up[7d] offset 5m)) > 0)
+        keep_firing_for: 15m
         labels:
           severity: critical
           urgency: none

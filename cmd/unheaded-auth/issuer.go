@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -155,6 +156,8 @@ type issuer struct {
 	usersStamp   fileStamp  // the users file as last loaded
 	usersRefused bool       // the last load was refused: the next look reads the file again
 	refusedStamp fileStamp  // the file that was refused, so its refusal is logged once
+
+	userCount atomic.Int64 // len(users), for /ready: it takes no lock of a login
 
 	mu    sync.RWMutex
 	users map[string]user
@@ -382,6 +385,7 @@ func (s *issuer) reloadLocked(stamp fileStamp) (err error) {
 	s.mu.Lock()
 	s.users, s.dummy = users, dummy
 	s.mu.Unlock()
+	s.userCount.Store(int64(len(users)))
 	return nil
 }
 
@@ -394,12 +398,7 @@ func (s *issuer) Handler() http.Handler {
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "service": serviceName})
 	})
-	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, _ *http.Request) {
-		s.mu.RLock()
-		n := len(s.users)
-		s.mu.RUnlock()
-		writeJSON(w, http.StatusOK, map[string]any{"status": "ready", "users": n})
-	})
+	mux.HandleFunc("GET /ready", s.ready)
 	mux.Handle("GET /metrics", prom.Handler())
 	mux.HandleFunc("GET /.well-known/openid-configuration", s.discovery)
 	mux.HandleFunc("GET /jwks.json", s.jwks)

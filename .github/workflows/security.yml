@@ -830,6 +830,7 @@ jobs:
         run: |
           ./scripts/monitoring/test-boot-event.sh
           ./scripts/monitoring/test-host-state-textfile.sh
+          ./scripts/monitoring/test-wait-container.sh
           ./scripts/monitoring/test-planned-stop.sh
           ./scripts/monitoring/test-user-units-textfile.sh
           ./scripts/monitoring/test-ci-status-textfile.sh

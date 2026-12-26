@@ -118,7 +118,10 @@ func newHarness(t *testing.T, authEnabled bool) *harness {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Stop)
-	a := newAPI(s, nil, authEnabled)
+	a, err := newAPI(s, nil, authEnabled)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return &harness{s: s, a: a, h: a.routes(s.Registry()), inj: inj}
 }
 

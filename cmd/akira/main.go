@@ -426,13 +426,9 @@ func main() {
 	log.Info().Msg("Akira stopped")
 }
 
-// readyHandler serves /ready. Akira is ready once one full sweep has
-// completed: before that /api/v1/status is empty, and the first sweep waits
-// a whole HealthCheckInterval. A constant 200 would publish a readiness
-// nothing measured.
 // akiraAPI is what the HTTP API reads from the daemon (*health.Akira).
 type akiraAPI interface {
-	Sweeps() uint64
+	sweeper
 	GetStates() map[string]health.Verdict
 }
 
@@ -478,13 +474,33 @@ func apiMux(a akiraAPI, node string) *http.ServeMux {
 	return mux
 }
 
-func readyHandler(a interface{ Sweeps() uint64 }) http.Handler {
+// sweeper is what /ready reads.
+type sweeper interface {
+	Sweeps() uint64
+	LastSweep() time.Time
+}
+
+// readyHandler serves /ready. Akira is ready while its verdicts count: from
+// the first full sweep (the first waits a whole HealthCheckInterval, and
+// until then /api/v1/status is empty) for as long as the last one ended
+// within health.ReportFreshness, three intervals. After that the ballot
+// itself has dropped the votes, so a sweep that hangs is a no and not the
+// yes of an hour ago. What the sweep found is no part of it: a service that
+// is down is Akira at work. Nothing is asked and no lock is taken.
+func readyHandler(a sweeper) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		n := a.Sweeps()
-		if n == 0 {
+		why := ""
+		switch {
+		case n == 0:
+			why = "no completed sweep"
+		case time.Since(a.LastSweep()) > health.ReportFreshness:
+			why = "the last sweep is too old for its votes to count"
+		}
+		if why != "" {
 			w.WriteHeader(http.StatusServiceUnavailable)
-			fmt.Fprint(w, `{"status":"not_ready","reason":"no completed sweep"}`)
+			fmt.Fprintf(w, `{"status":"not_ready","reason":%q}`, why)
 			return
 		}
 		fmt.Fprintf(w, `{"status":"ready","sweeps":%d}`, n)

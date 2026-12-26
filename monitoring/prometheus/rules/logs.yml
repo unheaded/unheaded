@@ -53,16 +53,29 @@ groups:
       # 2026-11-15 this read component_id="clickhouse" only, whose buffer
       # blocks and so never discards; well_logs (when_full: drop_newest) is
       # the sink that can. Vector makes the counter on the first discard, so
-      # no series is the normal state.
+      # no series is the normal state, and increase() did not see the first
+      # discard: it needs two samples. The form is the generated rules' own
+      # (cmd/warden/rules.go, firstCount): the value now less the value a window
+      # ago, a missing past as zero. The second counter is what a sink gave up
+      # on after its retries: rows lost as much as those a full buffer turned
+      # away, and up to 8,000 at a start of west that nothing said.
       - alert: VectorSinkDroppingEvents
-        expr: sum by (instance, component_id) (increase(vector_buffer_discarded_events_total{job="vector"}[5m])) > 0
+        expr: |
+          sum by (instance, component_id) (
+            (last_over_time(vector_buffer_discarded_events_total{job="vector"}[5m]) - last_over_time(vector_buffer_discarded_events_total{job="vector"}[5m] offset 5m) >= 0)
+              or last_over_time(vector_buffer_discarded_events_total{job="vector"}[5m])
+          ) > 0
+          or sum by (instance, component_id) (
+            (last_over_time(vector_component_discarded_events_total{job="vector",component_kind="sink",intentional="false"}[5m]) - last_over_time(vector_component_discarded_events_total{job="vector",component_kind="sink",intentional="false"}[5m] offset 5m) >= 0)
+              or last_over_time(vector_component_discarded_events_total{job="vector",component_kind="sink",intentional="false"}[5m])
+          ) > 0
         for: 0m
         labels:
           severity: critical
           urgency: none
         annotations:
           summary: "Vector on {{ $labels.instance }}: sink {{ $labels.component_id }} discarded events"
-          description: "Sink {{ $labels.component_id }} discarded events: a buffer with when_full: drop_newest is full (well_logs today; the ClickHouse sink blocks instead). Check config/vector."
+          description: "Sink {{ $labels.component_id }} discarded events: a buffer with when_full: drop_newest is full, or a batch was refused until its retries ran out (well_logs today; the ClickHouse sink blocks instead). Check config/vector."
           runbook_url: "runbooks/observe/log-pipeline.yaml"
 
       - alert: VectorDown

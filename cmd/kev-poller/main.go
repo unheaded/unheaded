@@ -62,11 +62,18 @@ const (
 	minInterval = 15 * time.Minute // polite to CISA's CDN
 	maxInterval = 24 * time.Hour   // ADR-052: the register must not go a week stale
 	minBackoff  = time.Minute
+
+	// clockStep is how far the wall clock may move against the monotonic one
+	// before what was stamped with it is taken again, and clockLook how often
+	// a waiting poller looks.
+	clockStep = time.Minute
+	clockLook = 30 * time.Second
 )
 
 type config struct {
 	url      string
 	interval time.Duration
+	retryMax time.Duration
 	stateDir string
 	keep     time.Duration
 	timeout  time.Duration
@@ -89,6 +96,7 @@ func parseFlags(args []string, stdout, stderr io.Writer) (config, error) {
 	fs := flag.NewFlagSet(serviceName, flag.ContinueOnError)
 	fs.StringVar(&c.url, "url", envOr("KEV_FEED_URL", kev.DefaultURL), "catalog URL (https only)")
 	interval := fs.String("interval", envOr("KEV_PULL_INTERVAL", "4h"), "time between pulls, 15m..24h")
+	retryMax := fs.String("retry-max", envOr("KEV_RETRY_MAX", "15m"), "longest wait after a failed pull, 1m..the interval")
 	fs.StringVar(&c.stateDir, "state-dir", envOr("KEV_OUTPUT_PATH", "/var/lib/unheaded/threat-feeds/cisa-kev"), "where latest.json, state.json and snapshots/ live")
 	fs.DurationVar(&c.keep, "keep", 30*24*time.Hour, "delete snapshots older than this (the newest is always kept)")
 	fs.DurationVar(&c.timeout, "timeout", 60*time.Second, "per-pull HTTP timeout")
@@ -109,6 +117,14 @@ func parseFlags(args []string, stdout, stderr io.Writer) (config, error) {
 		return c, fmt.Errorf("--interval %s outside %s..%s", d, minInterval, maxInterval)
 	}
 	c.interval = d
+	r, err := time.ParseDuration(*retryMax)
+	if err != nil {
+		return c, fmt.Errorf("--retry-max: %w", err)
+	}
+	if r < minBackoff || r > d {
+		return c, fmt.Errorf("--retry-max %s outside %s..%s (the interval)", r, minBackoff, d)
+	}
+	c.retryMax = r
 	if c.keep < 0 {
 		return c, errors.New("--keep must not be negative")
 	}
@@ -334,30 +350,68 @@ type daemon struct {
 	crit    *critalert.Tracker              // /health's critical_alerts; nil-safe
 	auth    func(http.Handler) http.Handler // nil: no auth (loopback only)
 
+	// clock gives the wall clock and the monotonic one, poll makes one pull;
+	// run sets the real ones.
+	clock func() (time.Time, time.Duration)
+	poll  func(context.Context) error
+
 	mu      sync.Mutex
 	lastErr string
 	nextAt  time.Time
 }
 
 // run polls at once, then every interval; after a failure it retries
-// sooner, doubling from a minute up to the interval.
+// sooner, doubling from a minute up to --retry-max. The cap is not the
+// interval: a host whose way out is another host's (east's is west) fails all
+// night, and used to find the way open only up to four hours after it was.
 func (d *daemon) run(ctx context.Context) {
+	if d.clock == nil {
+		start := time.Now()
+		d.clock = func() (time.Time, time.Duration) { return time.Now().Round(0), time.Since(start) }
+	}
+	if d.poll == nil {
+		d.poll = d.pollOnce
+	}
 	backoff := minBackoff
 	for {
+		wall, up := d.clock() // before the pull: a step during it counts
 		wait := d.cfg.interval
-		if err := d.pollOnce(ctx); err != nil {
-			wait = backoff
-			backoff = min(backoff*2, d.cfg.interval)
+		if err := d.poll(ctx); err != nil {
+			wait = backoff // never over retryMax: it is at least minBackoff
+			backoff = min(backoff*2, d.cfg.retryMax)
 		} else {
 			backoff = minBackoff
 		}
 		d.mu.Lock()
 		d.nextAt = time.Now().Add(wait)
 		d.mu.Unlock()
+		if !d.wait(ctx, wall, up, wait) {
+			return
+		}
+	}
+}
+
+// wait returns after dur, or sooner when the wall clock was stepped since
+// (wall, up), and false when ctx ends. The last pull is stamped with the wall
+// clock. A host whose hardware clock is wrong stamps the first pull after a
+// boot hours off, and once the time is set the feed looks that old until the
+// next pull: west's did after every night off (six hours, 2026-12).
+func (d *daemon) wait(ctx context.Context, wall time.Time, up, dur time.Duration) bool {
+	_, from := d.clock()
+	for {
+		w, m := d.clock()
+		if step := w.Sub(wall) - (m - up); step.Abs() >= clockStep {
+			log.Info().Dur("step", step).Msg("the clock was set: pulling again, so the last pull has the right time")
+			return ctx.Err() == nil
+		}
+		left := dur - (m - from)
+		if left <= 0 {
+			return ctx.Err() == nil
+		}
 		select {
 		case <-ctx.Done():
-			return
-		case <-time.After(wait):
+			return false
+		case <-time.After(min(left, clockLook)):
 		}
 	}
 }

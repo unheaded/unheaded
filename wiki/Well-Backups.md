@@ -2,6 +2,8 @@
 
 How [[The Well|The-Well]] is backed up, where every copy lives, and how to restore. Decision record: ADR-016 amendment 2026-10-15 (Accepted): nightly dumps, **RPO 24 h**, two weeks kept, no point-in-time recovery yet.
 
+**The Well is down.** The backup and retention units wait for the container `unheaded-postgres` to have started, up to 20 hours (`unheaded-wait-container@.service`, [[Systemd Units|Systemd-Units]]), so `systemctl start unheaded-well-backup` by hand hangs then where it used to fail at once. Start the Well first, or use `--no-block`.
+
 ## Where the copies live
 
 | Copy | Host | Path | Disk | Kept |

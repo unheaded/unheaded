@@ -48,6 +48,11 @@ check "the latest decided run of a workflow: success is 1" success "GPL Boundary
 check "a run in progress is skipped: the one before failed, 0" success "Static Analysis" 0
 check "a cancelled run is skipped: the one before succeeded, 1" success "CodeQL" 1
 check "a quote and a backslash in a name are escaped" grep -qxF 'unheaded_ci_run_success{workflow="Odd \"name\" \\ here"} 1' "$F"
+# The label is bounded, as the finished time's is: a run GitHub makes up
+# (Dependabot's, dynamic/...) has a number in its name, so every one of them
+# was a series of its own (ten in 30 days on west), and one that failed would
+# have been a red develop with nobody's build broken.
+check "only workflows of .github/workflows have a line: four of the answer's seven" bash -c "[[ \$(grep -c '^unheaded_ci_run_success{' '$F') == 4 ]] && ! grep -q 'Graph Update\|Nested' '$F'"
 check "when the status was read" grep -qE '^unheaded_ci_run_checked_timestamp_seconds [0-9]+$' "$F"
 
 # Step 79: when each scheduled workflow last finished a scheduled run.

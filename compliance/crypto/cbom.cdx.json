@@ -5147,7 +5147,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/tls/setup.go:312:tls-config",
+      "bom-ref": "pkg/tls/setup.go:315:tls-config",
       "name": "TLS client config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -5187,13 +5187,13 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/tls/setup.go:312"
+          "value": "pkg/tls/setup.go:315"
         }
       ]
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/tls/setup.go:393:tls-config",
+      "bom-ref": "pkg/tls/setup.go:396:tls-config",
       "name": "TLS client config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -5233,7 +5233,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/tls/setup.go:393"
+          "value": "pkg/tls/setup.go:396"
         },
         {
           "name": "unheaded:watch",
