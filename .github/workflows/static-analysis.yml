@@ -75,6 +75,55 @@ jobs:
       - name: Log store reading (stubs)
         run: ./scripts/test-logstore-measure.sh
 
+      # A test script nobody runs is red here, whatever it would say: thirteen
+      # were on 2026-12-26. docs/policy/test-scripts-by-hand.tsv holds the ones
+      # that run by hand, with the reason.
+      - name: Every test script is run by something
+        run: ./scripts/check-test-scripts-run.sh && ./scripts/test-check-test-scripts-run.sh
+
+  # Tests of scripts, on fixtures and stubs they make themselves: no container,
+  # no live host. test-lab-netns works in namespaces of its own and raises
+  # itself with sudo where the runner refuses an unprivileged one.
+  test-scripts:
+    name: Script tests (fixtures and stubs)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - run: "pip install --quiet --require-hashes --no-deps --only-binary=:all: -r .github/ci-python/requirements.txt"
+
+      - name: Compose pid limits gate
+        run: ./scripts/test-check-compose-pids.sh
+
+      - name: Host settings gate
+        run: ./scripts/test-check-host-settings.sh
+
+      - name: Unit flags gate
+        run: ./scripts/test-check-unit-flags.sh
+
+      - name: Tool cache keeps a running binary whole
+        run: ./scripts/test-fetch-tool.sh
+
+      - name: SBOM report is generated and current
+        run: ./scripts/test-generate-sbom.sh
+
+      - name: WireGuard key rotation and its gate (stubs)
+        run: ./scripts/wireguard/test-rotate-psk.sh
+
+      - name: Lab network namespaces
+        run: ./scripts/test-lab-netns.sh
+
+      # The git hooks, the Kanban commit scanner and the source export, in
+      # throwaway repositories.
+      - name: Git hooks
+        run: make test-hooks
+
   shellcheck:
     name: Shell (shellcheck)
     runs-on: ubuntu-latest

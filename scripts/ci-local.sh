@@ -218,6 +218,7 @@ if command -v docker &>/dev/null && docker info &>/dev/null; then
     run_step "zhen-database (throwaway Well)" scripts/well/test-zhen-database.sh
     run_step "identity (throwaway Well)" scripts/well/test-identity.sh
     run_step "pq-groups (throwaway Well)" scripts/well/test-pq-groups.sh
+    run_step "tyrin-audit (throwaway Well)" scripts/well/test-tyrin-audit.sh
 else
     skip_step "retention job (throwaway Well)" "docker not available"
     skip_step "audit chain (throwaway Well)" "docker not available"
@@ -233,6 +234,7 @@ else
     skip_step "board-writers (throwaway Well)" "docker not available"
     skip_step "zhen-database (throwaway Well)" "docker not available"
     skip_step "pq-groups (throwaway Well)" "docker not available"
+    skip_step "tyrin-audit (throwaway Well)" "docker not available"
 fi
 
 # 11b-2. Log store table (S-E1-LIVE Step 279): migration 048 on a throwaway
@@ -295,6 +297,15 @@ run_step "log store reading (stubs)" scripts/test-logstore-measure.sh
 for t in boot-event host-state-textfile planned-stop user-units-textfile ci-status-textfile daily-report expect-report; do
     run_step "monitoring script ${t} (fakes)" "scripts/monitoring/test-${t}.sh"
 done
+
+# 15. No test script that nobody runs, and the script tests of
+#     static-analysis.yml's test-scripts job (fixtures and stubs).
+run_step "test scripts are run" scripts/check-test-scripts-run.sh
+for t in test-check-test-scripts-run test-check-compose-pids test-check-host-settings test-check-unit-flags \
+    test-fetch-tool test-generate-sbom test-gpl-boundary-classifier wireguard/test-rotate-psk test-lab-netns; do
+    run_step "script test ${t}" "scripts/${t}.sh"
+done
+run_step "git hooks (throwaway repositories)" make test-hooks
 
 # Summary
 echo ""

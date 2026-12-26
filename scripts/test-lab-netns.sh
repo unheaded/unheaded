@@ -16,19 +16,26 @@
 # steel<N>-h and counts them on steel<N>-n: the path a program on steel<N>-n
 # sees its packets by.
 #
+# Where unprivileged user namespaces are off (Ubuntu's AppArmor setting, which
+# CI's runners have) it makes the same namespaces through sudo -n, when that
+# needs no password; the script still runs inside them.
+#
 # Exit 0 all cases pass, 1 a case failed, 77 this host cannot make the
-# namespaces (no unprivileged user namespaces): a skip, said as one.
+# namespaces either way: a skip, said as one.
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SCRIPT="${LAB_NETNS_SCRIPT:-${REPO_ROOT}/scripts/lab-netns.sh}"
 
 if [[ ${1:-} != --inside ]]; then
-    if ! unshare -Urnm true 2>/dev/null; then
-        echo "SKIP: unshare -Urnm is not allowed here (unprivileged user namespaces off)"
-        exit 77
+    if unshare -Urnm true 2>/dev/null; then
+        exec unshare -Urnm "$0" --inside
     fi
-    exec unshare -Urnm "$0" --inside
+    if sudo -n unshare -Urnm true 2>/dev/null; then
+        exec sudo -n env "PATH=$PATH" "LAB_NETNS_SCRIPT=$SCRIPT" "STEEL_ECHO=${STEEL_ECHO:-}" unshare -Urnm "$0" --inside
+    fi
+    echo "SKIP: unshare -Urnm is not allowed here (unprivileged user namespaces off, no sudo without a password)"
+    exit 77
 fi
 
 mount -t tmpfs tmpfs /run || { echo "SKIP: cannot mount a tmpfs over /run in the namespace"; exit 77; }

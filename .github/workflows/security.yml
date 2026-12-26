@@ -629,7 +629,7 @@ jobs:
   well-schema:
     name: The Well (throwaway Postgres)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -715,6 +715,11 @@ jobs:
       # append-only by trigger, written by a login of its own, no free text.
       - name: Expected signals that stayed missing (077)
         run: ./scripts/well/test-expectation-findings.sh
+
+      # ADR-113 R8: one audit row per verdict, in its transaction, that its
+      # writer cannot change; then Tyrin's store and gate on the same server.
+      - name: Tyrin's verdict audit (075)
+        run: ./scripts/well/test-tyrin-audit.sh
 
       - name: Zhen captures and labels (033, 052)
         run: ./scripts/well/test-zhen-captures.sh

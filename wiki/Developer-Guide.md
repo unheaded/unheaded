@@ -83,6 +83,7 @@ Gates not described on another page (security-tool gates: [[Security]]; eBPF gat
 | `check-python-syntax.sh` | a tracked `.py` file does not parse |
 | `check-ruff.sh` | ruff finds something outside the exclusions it lists by rule ID (ADR-073) |
 | `check-sbom-trend.sh` | the Go, Rust or Python component count, counted live from lock data, is above `docs/policy/sbom-count-baseline.txt` |
+| `check-test-scripts-run.sh` | a `test-*.sh` is run by no workflow (calls followed through scripts, Makefile targets and the meta-gate's registry) and has no `by hand, because ...` row in `docs/policy/test-scripts-by-hand.tsv`, or a row there is stale |
 | `check-tmp-log-baseline.sh` | a log path under `/tmp` is added (ADR-092; `docs/policy/tmp-log-baseline.txt`, shrink-only) |
 | `check-trivy-misconfig.sh` | trivy's IaC findings per (rule, file) differ from `docs/policy/trivy-misconfig-baseline.tsv` |
 | `check-unit-flags.sh` | a unit's `ExecStart=` passes a flag its binary does not declare, or a binary with a relative default path has no `WorkingDirectory=` its `StateDirectory=` owns |
