@@ -6,11 +6,13 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 	"sync"
 	"time"
 
+	"unheaded/pkg/audit"
 	"unheaded/pkg/audit/storage"
 	"unheaded/pkg/champion"
 	"unheaded/pkg/claudebridge"
@@ -133,9 +135,15 @@ func agentdWellAuditor(ctx context.Context, dsn string, a *agentdAudit) (*claude
 	if !energy {
 		fmt.Fprintln(os.Stderr, "zhen-agentd: llm_requests has no energy columns until migration 044 is applied; estimates are dropped")
 	}
+	log := slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("service", "zhen-agentd")
+	return agentdWellSink(claudebridge.SQLRequestSink{DB: db, Energy: energy}, events, log)
+}
+
+// agentdWellSink says every record the Well refused in the journal: the metric
+// (ZhenAuditRecordsLost) only counts them.
+func agentdWellSink(requests claudebridge.RequestSink, events audit.Storage, log *slog.Logger) (*claudebridge.WellAuditor, error) {
 	return claudebridge.NewWellAuditor(claudebridge.WellAuditorConfig{
-		Source: "zhen-agentd", Backend: claudebridge.BackendLocal,
-		Requests: claudebridge.SQLRequestSink{DB: db, Energy: energy}, Events: events,
+		Source: "zhen-agentd", Backend: claudebridge.BackendLocal, Requests: requests, Events: events, Log: log,
 	})
 }
 

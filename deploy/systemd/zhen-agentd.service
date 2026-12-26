@@ -72,6 +72,15 @@ UMask=0077
 # Environment loaded from a separate file so secrets stay out of git.
 EnvironmentFile=-/etc/zhen-agentd.env
 
+# The gate's decisions in the Well's audit trail (audit_events, hash-chained;
+# wiki/Zhen-Audit.md). Off here, because on without WELL_OPS_DSN the daemon
+# exits at its start, and no host's env file is known to have that login: it is
+# ops_writer, which may write every table of unheaded_ops. Off, each decision is
+# still a row of zhen_actions, which the daemon's own login can change. Turn it
+# on in /etc/zhen-agentd.env (read after this): ZHEN_AUDIT_WELL=true with
+# WELL_OPS_DSN.
+Environment=ZHEN_AUDIT_WELL=false
+
 # Default flags. Override per-host via /etc/zhen-agentd.env or by
 # editing this unit's ExecStart.
 ExecStart=/usr/local/bin/zhen-agentd \
@@ -81,6 +90,7 @@ ExecStart=/usr/local/bin/zhen-agentd \
     -confirm-queue \
     -project-root /var/zhen/projects/default \
     -action-store=pg \
+    -audit-well=${ZHEN_AUDIT_WELL} \
     -kanban-store=pg \
     -rate-limit 10 \
     -rate-burst 25 \

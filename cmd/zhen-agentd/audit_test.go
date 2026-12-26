@@ -4,8 +4,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -163,5 +166,40 @@ func TestBuildAgentdAudit_WellDownWarnsAndContinues(t *testing.T) {
 	defer a.close()
 	if a.well != nil || a.auditor != nil {
 		t.Error("an unreachable Well was wired as a sink")
+	}
+}
+
+type refusingSink struct{}
+
+func (refusingSink) InsertLLMRequest(context.Context, claudebridge.LLMRequestRow) error {
+	return errors.New("the Well said no")
+}
+
+func TestAgentdWellSink_SaysWhatTheWellRefused(t *testing.T) {
+	var journal bytes.Buffer
+	w, err := agentdWellSink(refusingSink{}, nil, slog.New(slog.NewJSONHandler(&journal, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Request(context.Background(), claudebridge.RequestRecord{Conversation: "c", Model: "m"})
+	if err := w.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(journal.String(), "audit_sink_error") || !strings.Contains(journal.String(), "the Well said no") {
+		t.Errorf("a lost audit record is not in the journal: %q", journal.String())
+	}
+}
+
+// The packaged unit's switch is one the daemon has, off until a host has the
+// login it needs.
+func TestUnit_AuditWellSwitch(t *testing.T) {
+	unit, err := os.ReadFile("../../deploy/systemd/zhen-agentd.service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"\nEnvironment=ZHEN_AUDIT_WELL=false\n", "\n    -audit-well=${ZHEN_AUDIT_WELL} \\\n"} {
+		if !strings.Contains(string(unit), want) {
+			t.Errorf("the unit lacks %q", want)
+		}
 	}
 }
