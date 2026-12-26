@@ -32,6 +32,7 @@ func TestRepoCatalog(t *testing.T) {
 		"iso27001-2022":     93,
 		"cis-ubuntu2404":    312, // v1.0.0 Level 2 Server (includes Level 1), ComplianceAsCode transcription
 		"cis-ubuntu2404-l1": 251, // Level 1 Server
+		"hipaa-security":    63,  // 45 CFR 164 Subpart C: 22 standards, 41 implementation specifications
 	}
 	for id, n := range want {
 		fw := c.Framework(id)

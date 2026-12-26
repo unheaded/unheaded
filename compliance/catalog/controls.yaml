@@ -10,6 +10,8 @@
 #   - Map 800-53 only; FedRAMP baselines are derived from it (derived_from)
 #     and pick the mapping up for the controls they contain.
 #   - Every mapping is reviewable: say why in `rationale`.
+#   - A HIPAA mapping also says in `rationale` who judged it: an agent, awaiting
+#     Stevie's reading, or "HIPAA (read by Stevie YYYY-MM-DD)". A test holds it.
 #   - A control that reads files in the repository says what is written, not
 #     what runs: `declared` says what it reads, and such a control is DECLARED
 #     at best, never PASS (FND-037). A test holds every gate-script control to it.
@@ -616,6 +618,9 @@ controls:
       03.01.01, 03.05.01; CSF PR.AA-01; ISO A.5.16) and authenticator
       management: no empty passwords (IA-5; 03.05.07; ISO A.5.17). CIS
       Ubuntu 24.04 7.2.1-7.2.8, 5.4.2.1-5.4.2.3, 5.4.2.7, 5.4.2.8.
+      HIPAA (agent's judgement 2026-12-26, awaiting Stevie's reading):
+      164.312(a)(2)(i) unique user identification: no UID or user name repeats
+      on either host. It covers host accounts, not the services' own users.
     freshness_days: 1
     evidence:
       - {kind: host-probe, ref: "west:acct-passwd-shadowed", maps: {cis-ubuntu2404: ["7.2.1"]}}
@@ -649,6 +654,7 @@ controls:
       nist-800-171r3: ["03.01.01", "03.05.01", "03.05.07"]
       nist-csf-2: [PR.AA-01]
       iso27001-2022: [A.5.16, A.5.17]
+      hipaa-security: ["164.312(a)(2)(i)"]
 
   - id: UH-ACCT-02
     title: Root and user environments give no one a way into another account
@@ -821,6 +827,9 @@ controls:
     rationale: >-
       Session termination (AC-12; 800-171 03.01.11; CSF PR.AA-03). CIS Ubuntu 24.04
       5.4.3.2 (TMOUT from the CIS profile's ComplianceAsCode variable).
+      HIPAA (agent's judgement 2026-12-26, awaiting Stevie's reading):
+      164.312(a)(2)(iii) automatic logoff: a shell idle for 15 minutes ends.
+      It covers host shells, not browser sessions.
     freshness_days: 1
     evidence:
       - {kind: host-probe, ref: "west:shell-tmout", maps: {cis-ubuntu2404: ["5.4.3.2"]}}
@@ -829,6 +838,7 @@ controls:
       nist-800-53r5: [AC-12]
       nist-800-171r3: ["03.01.11"]
       nist-csf-2: [PR.AA-03]
+      hipaa-security: ["164.312(a)(2)(iii)"]
 
   - id: UH-BANNER-01
     title: Login banners warn and give away nothing about the system
@@ -912,6 +922,9 @@ controls:
       (CM-7). CIS Ubuntu 24.04 6.1.1.4, 6.1.3.1-6.1.3.4 and 6.1.3.7 on the
       rsyslog path the hosts use; the journald-remote alternative (6.1.2.x)
       is not claimed.
+      HIPAA (agent's judgement 2026-12-26, awaiting Stevie's reading):
+      164.312(b) audit controls, the recording half: host logs are written and
+      kept. Nothing here shows that they are examined.
     freshness_days: 1
     evidence:
       - {kind: host-probe, ref: "west:logging-single-system", maps: {cis-ubuntu2404: ["6.1.1.4"]}}
@@ -926,6 +939,7 @@ controls:
       - {kind: host-probe, ref: "east:rsyslog-no-listen", maps: {cis-ubuntu2404: ["6.1.3.7"]}}
     mappings:
       nist-800-53r5: [AU-9, AU-12, CM-7]
+      hipaa-security: ["164.312(b)"]
 
   - id: UH-LOG-02
     title: Log storage is bounded and log files are not loosely readable
@@ -1105,6 +1119,10 @@ controls:
       (allowlists: the CIS profile's ComplianceAsCode variables). Deliberate
       KEX addition: mlkem768x25519-sha256 (post-quantum hybrid, newer than the
       list); removing it to match would weaken the key exchange.
+      HIPAA (agent's judgement 2026-12-26, awaiting Stevie's reading):
+      164.312(d) person or entity authentication: a login proves possession of
+      a key. Not mapped to 164.312(a)(2)(iii): ClientAliveInterval ends a
+      connection whose client is gone, not an idle session.
     freshness_days: 1
     evidence:
       - {kind: host-sshd, ref: "west:passwordauthentication=no"}
@@ -1159,6 +1177,7 @@ controls:
       nist-csf-2: [PR.AA-03]
       soc2-security: [CC6.1]
       iso27001-2022: [A.8.5]
+      hipaa-security: ["164.312(d)"]
 
   - id: UH-CTR-01
     title: Containers run least-privilege, with exceptions only shrinking
@@ -1225,6 +1244,9 @@ controls:
       03.03.01); CSF PR.PS-04 log records generated; ISO A.8.15 logging;
       SOC 2 CC7.2 monitoring for anomalies.
       CIS Ubuntu 24.04 (Level 2): auditd enabled and active (6.2.1.2). 6.2.2.3 (disable the system when audit logs are full) is deliberately not adopted: ADR-098 forbids a halt on audit-log exhaustion (lockout).
+      HIPAA (agent's judgement 2026-12-26, awaiting Stevie's reading):
+      164.312(b) audit controls, the recording half: the kernel records
+      security events. Nothing here shows that they are examined.
     freshness_days: 1
     evidence:
       - {kind: host-probe, ref: "west:auditd-running", maps: {cis-ubuntu2404: ["6.2.1.2"]}}
@@ -1239,6 +1261,7 @@ controls:
       nist-csf-2: [PR.PS-04]
       soc2-security: [CC7.2]
       iso27001-2022: [A.8.15]
+      hipaa-security: ["164.312(b)"]
 
   - id: UH-PATCH-01
     title: Hosts install security updates automatically
@@ -1307,6 +1330,10 @@ controls:
       data in transit protected; ISO A.8.24 use of cryptography; SOC 2 CC6.7
       restricted transmission. CLAUDE.md: TLS 1.3 minimum for external
       traffic.
+      HIPAA (agent's judgement 2026-12-26, awaiting Stevie's reading):
+      164.312(e)(1) transmission security, 164.312(e)(2)(i) integrity controls
+      and 164.312(e)(2)(ii) encryption: TLS 1.3 has only authenticated
+      encryption. It covers the edge.
     declared: reads the compose and traefik configuration, not a running edge
     freshness_days: 7
     evidence:
@@ -1317,6 +1344,7 @@ controls:
       nist-csf-2: [PR.DS-02]
       soc2-security: [CC6.7]
       iso27001-2022: [A.8.24]
+      hipaa-security: ["164.312(e)(1)", "164.312(e)(2)(i)", "164.312(e)(2)(ii)"]
 
   - id: UH-AUTHN-01
     title: Service APIs require authentication
@@ -1337,6 +1365,10 @@ controls:
       users and services (IA-2, IA-9); 800-171 03.01.02 access enforcement,
       03.05.02 device identification and authentication; CSF PR.AA-03; ISO
       A.8.5 secure authentication; SOC 2 CC6.1.
+      HIPAA (agent's judgement 2026-12-26, awaiting Stevie's reading):
+      164.312(a)(1) access control and 164.312(d) person or entity
+      authentication: a request without credentials is refused. What each
+      authenticated caller may then do is not read by this evidence.
     declared: east not yet read (B-11)
     freshness_days: 7
     evidence:
@@ -1353,6 +1385,7 @@ controls:
       nist-csf-2: [PR.AA-03]
       soc2-security: [CC6.1]
       iso27001-2022: [A.8.5]
+      hipaa-security: ["164.312(a)(1)", "164.312(d)"]
 
   - id: UH-BACKUP-01
     title: The database is backed up within its recovery point
@@ -1365,6 +1398,10 @@ controls:
       System backup of user- and system-level information (CP-9); CSF
       PR.DS-11 backups created and maintained; ISO A.8.13 information
       backup. Restore testing is a separate, still-unevidenced part of each.
+      HIPAA (agent's judgement 2026-12-26, awaiting Stevie's reading):
+      164.308(a)(7)(ii)(A) data backup plan, the part that creates and
+      maintains copies: a recent dump exists. That it is exact and retrievable
+      is not evidenced, nor is any store but The Well.
     freshness_days: 1
     evidence:
       - {kind: host-probe, ref: "west:db-backup-recent"}
@@ -1372,6 +1409,7 @@ controls:
       nist-800-53r5: [CP-9]
       nist-csf-2: [PR.DS-11]
       iso27001-2022: [A.8.13]
+      hipaa-security: ["164.308(a)(7)(ii)(A)"]
 
   # --- Post-quantum key exchange and signed evidence (ADR-105) ---------------
 
@@ -1491,6 +1529,10 @@ controls:
       from it. A probe on the handshake series themselves, judged against
       the policy, needs an evidence kind that reads a metric series
       (S-CNSA-NOW Step 154).
+      HIPAA (agent's judgement 2026-12-26, awaiting Stevie's reading):
+      164.312(e)(2)(ii) encryption: the counted links negotiated the TLS
+      version and group stated. A link without TLS is not counted, so this
+      does not show that every link is encrypted.
     freshness_days: 1
     evidence:
       - {kind: host-probe, ref: "west:crypto-links-reconciled"}
@@ -1499,6 +1541,7 @@ controls:
       nist-800-171r3: ["03.13.08"]
       nist-csf-2: [PR.DS-02]
       iso27001-2022: [A.8.24]
+      hipaa-security: ["164.312(e)(2)(ii)"]
 
   # --- Certificates and keys on a host's disk (ADR-160) ----------------------
 

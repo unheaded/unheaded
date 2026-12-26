@@ -141,7 +141,8 @@ Evidence, not intent (ADR-097): common controls are mapped many-to-many onto eac
 | NIST 800-53 Rev 5.2.0, FedRAMP Low/Moderate/High | Crosswalked, evidenced on the lab hosts |
 | SOC 2, ISO 27001 Annex A, NIST CSF 2.0, 800-171 r3, SSDF | Crosswalked, evidenced on the lab hosts |
 | CIS Ubuntu 24.04 L1 Server | Probed per host (`cmd/unheaded-baseline`, audit-only) |
-| PCI-DSS, HIPAA, ITAR, GDPR | Not crosswalked |
+| HIPAA Security Rule (45 CFR 164 Subpart C) | Crosswalked: 9 of 63 requirements mapped, mappings awaiting Stevie's reading ([[Compliance-Paperwork]]) |
+| PCI-DSS, ITAR, GDPR | Not crosswalked |
 
 - **Findings register** (ADR-098): `compliance/findings/register.yaml` triages; evidence decides what is open. Every host runs `unheaded-baseline` in audit mode. Its enforcing code path (applies the fix that closes a deviation, only after a 7-day soak, behind a flapping breaker and a package `preinst` gate) waits on Stevie's flip: `docs/compliance/enforcing-soak.md`.
 - **The register and The Well.** The dashboard's compliance page and its `unheaded_compliance_*` counts read triage from The Well (`unheaded_ops.compliance_findings`), not from the YAML. `compliance-evidence well sync` mirrors definitions (fixes, controls, frameworks) and seeds a finding The Well does not have; it never overwrites one, and says `diverged` instead. After the YAML's triage is changed on purpose (an acceptance renewed, a plan rewritten), `compliance-evidence well findings -dry-run -reason "<why>"` lists the rows that differ and the fields, and without `-dry-run` writes them one at a time (`-key` limits it); the table's trigger keeps who and why. Both need the Well's writer logins in the environment (`WELL_CONFIG_*` for the sync, `WELL_OPS_USER=ops_writer` and `WELL_OPS_PASSWORD` for both). Run the sync after any merge that changes `compliance/catalog/` or adds a register entry: on 2026-12-22 The Well was 51 findings and 6 controls behind the repository.
