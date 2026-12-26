@@ -120,6 +120,8 @@ read -r FILES BYTES <<<"$got"
 IMAGE="$("${DOCKER[@]}" inspect -f '{{.Config.Image}}' "$C")"
 printf 'NAME=%s\nDB=%s\nTABLE=%s\nFROM=%s\nCUTOFF=%s\nROWS=%s\nIMAGE=%s\nBYTES=%s\n' \
 	"$NAME" "$DB" "$TABLE" "$FROM" "$CUTOFF" "$ROWS" "$IMAGE" "$BYTES" | store_set put "$SETS" "$NAME.meta.env" 0600
+# On the disk before LATEST names it and ClickHouse's own copy goes.
+sync -f "$SETS"
 printf '%s\n' "$NAME" | store_set put "$SETS" LATEST 0600
 store_set drop "$DROP" "$NAME" || echo "[$TAG] ClickHouse's copy of $NAME is still in $DROP" >&2
 

@@ -201,6 +201,28 @@ def test_the_old_layout_is_taken_over(rig):
     assert [n for n in names(rig.drop) if re.fullmatch(r"ch-\w+", n)] == [old[4]]
 
 
+@pytest.mark.parametrize("script", ["clickhouse-backup.sh", "victoria-backup.sh"])
+def test_the_set_is_on_the_disk_before_latest_names_it(rig, script):
+    rig.snapshot()
+    sets = rig.sets if script.startswith("click") else rig.vm
+    (sets / "LATEST").write_text("the one before\n", encoding="utf-8")
+    stub = rig.tmp / "bin/sync"
+    stub.write_text('#!/bin/sh\n{ echo "sync $*"; cat "$2/LATEST"; ls "$2" "$DROP"; } >"$SYNCED"\n', encoding="utf-8")
+    stub.chmod(0o755)
+    p = rig.run(script, SYNCED=str(rig.tmp / "synced"))
+    assert p.returncode == 0, p.stderr
+    name = (sets / "LATEST").read_text(encoding="utf-8").strip()
+    seen = (rig.tmp / "synced").read_text(encoding="utf-8").splitlines()
+    assert seen[:2] == [f"sync -f {sets}", "the one before"]
+    assert {name, f"{name}.SHA256SUMS", f"{name}.meta.env"} <= set(seen)
+    if sets == rig.sets:
+        assert seen.count(name) == 2  # ClickHouse's own copy is there still
+    # A set that did not reach the disk is not named.
+    stub.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    assert rig.run(script).returncode != 0
+    assert (sets / "LATEST").read_text(encoding="utf-8").strip() == name
+
+
 def nest(top, depth):
     """depth directories, one in the other: more than a process may open."""
     top.mkdir()
