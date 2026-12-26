@@ -25,12 +25,22 @@ Generated files, never edited by hand:
 
 | File | Written by | From |
 |---|---|---|
-| `compliance/catalog/frameworks/*.yaml` except `30-` and `40-`, and `compliance/catalog/references/nist-csf2-informative.yaml` | `scripts/compliance/import-frameworks.py [--out DIR]` (standard library only; it downloads) | The publishers' machine-readable releases: NIST OSCAL catalogs, FedRAMP's Rev 5 baseline workbook, ComplianceAsCode's CIS Ubuntu 24.04 structure (IDs and levels only). Each file's header records the source URL, retrieval time, sha256 and upstream version. The numeric prefix is the display order |
+| `compliance/catalog/frameworks/*.yaml` except `30-` and `40-`, and `compliance/catalog/references/*.yaml` | `scripts/compliance/import-frameworks.py [--out DIR] [--only hipaa]` (standard library only; it downloads) | The publishers' machine-readable releases: NIST OSCAL catalogs, FedRAMP's Rev 5 baseline workbook, ComplianceAsCode's CIS Ubuntu 24.04 structure (IDs and levels only), eCFR's XML of the HIPAA Security Rule. Each file's header records the source URL, retrieval time, sha256 and upstream version. The numeric prefix is the display order |
 | `compliance/catalog/frameworks/30-soc2-tsc-security.yaml`, `40-iso27001-2022-annex-a.yaml` | by hand (`AUTHORED (not generated)` in the header) | the published ID structure only; the criteria text is AICPA's and ISO's and is left out |
 | `compliance/baseline/baseline.yaml` | `go run ./cmd/compliance-evidence baseline` | the host-scoped evidence sources of `compliance/catalog/controls.yaml` and the frameworks (ADR-098); each host's `unheaded-baseline` evaluates its own entries |
 | `deploy/ansible/compliance/**` | `go run ./cmd/compliance-evidence ansible` | `compliance/remediation/fixes.yaml` (ADR-099) |
 
 Two evidence scripts read the compose file as written, not what runs, and are evidence sources, not CI gates (ADR-097): `scripts/compliance/check-edge-tls.sh [compose-file]` (UH-TLS-01: the edge redirects HTTP to HTTPS, sets a TLS 1.3 minimum and does not serve its API insecurely; written while it failed, which the dashboard shows) and `scripts/compliance/check-service-auth.sh [compose-file]` (UH-AUTHN-01: every first-party service sets `AUTH_ENABLED=true`, or carries the token variable it checks itself).
+
+## HIPAA Security Rule
+
+`compliance/catalog/frameworks/90-hipaa-security.yaml` (`hipaa-security`) holds 45 CFR Part 164 Subpart C as eCFR shows it in force on 2026-12-22 (last amended there 2020-11-24): 22 standards and 41 implementation specifications, 19 required and 22 addressable. It is a map of controls, not a certification, and no compliance is claimed. Unheaded holds no electronic protected health information; a mapping says a control's evidence supports part of the same safeguard.
+
+- **Marks.** A title keeps the rule's own (Required) or (Addressable). Addressable is not optional: 164.306(d)(3) asks for the specification, or a documented reason and an equivalent measure where reasonable. A standard shows (Required) where Appendix A marks it (R), six of them; the rest carry no mark, and 164.306(c) binds all.
+- **Count.** `compliance/catalog/references/hipaa-appendix-a.yaml` is Appendix A to Subpart C as printed: 18 standards, 36 specifications. The import and `TestHIPAAMatchesAppendixA` hold the framework to it. The framework adds 164.314 and 164.316 (4 standards, 5 specifications), which the table leaves out. The table prints no mark on Workforce Clearance Procedure; the text of 164.308(a)(3)(ii)(B) says addressable.
+- **Mappings.** 9 requirements are mapped, 54 are not and show as UNMAPPED. Every mapping is an agent's judgement awaiting Stevie's reading, and the control's `rationale` says so; after reading one, change its marker to `HIPAA (read by Stevie YYYY-MM-DD):`. `TestHIPAAMappingsSayWhoJudged` accepts nothing else.
+- **A newer text.** Move `HIPAA_DATE` in the script, run it with `--only hipaa`, read the diff. The import stops if the text and Appendix A disagree in a new way.
+- **Pending change.** HHS proposed a rewrite of the rule on 2025-01-06 ([90 FR 898](https://www.federalregister.gov/documents/2025/01/06/2024-30983/hipaa-security-rule-to-strengthen-the-cybersecurity-of-electronic-protected-health-information), RIN 0945-AA22); on 2026-12-26 the Federal Register listed no final rule under that RIN.
 
 ## Regenerate the SSP
 

@@ -189,6 +189,19 @@ kind is that evidence for UH-AUTHN-01 (S-EVIDENCE-RUNS Phase 5).
   its redeploy (S-E1-LIVE Step 218). The figures move when `declared:` goes,
   which is the point of FND-037.
 
+### Amendment (2026-12-26): HIPAA Security Rule
+
+`hipaa-security`, 63 requirements: the 22 standards and 41 implementation
+specifications (19 required, 22 addressable) of 45 CFR 164.308 to 164.316,
+from eCFR's XML at a pinned date. The requirement titles keep the rule's own
+(Required) or (Addressable), so the page, the CSV and the API show the mark
+without a new field. The denominator is held to the publisher's own table,
+Appendix A to Subpart C, kept beside it in `references/`.
+
+Nine requirements are mapped, by an agent. Each rationale carries that, and a
+test keeps the marker until Stevie has read the mapping. Requirements that ask
+for policy, workforce, facility or contract measures are left UNMAPPED.
+
 ## Consequences
 
 - The first real run shows how little is evidenced: 800-53 12 of 1014,
