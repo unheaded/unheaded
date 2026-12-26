@@ -546,6 +546,10 @@ func TestExecutorConfig(t *testing.T) {
 	if _, err := buildExecutor(on, q, dir, nil, &execSnaps{}, "pg", &agentdAudit{}, log); err == nil || !strings.Contains(err.Error(), "-audit-well") {
 		t.Errorf("no auditor: %v", err)
 	}
+	// Wotan keeps nothing: with -audit-well the Well's trail has to be there.
+	if _, err := buildExecutor(on, q, dir, nil, &execSnaps{}, "pg", &agentdAudit{wantWell: true, auditor: claudebridge.SlogAuditor{Log: log}}, log); err == nil || !strings.Contains(err.Error(), "audit trail is not there") {
+		t.Errorf("no trail: %v", err)
+	}
 }
 
 // Every step the executor takes is audited with who approved, when, and the

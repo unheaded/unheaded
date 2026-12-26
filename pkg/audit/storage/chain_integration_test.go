@@ -299,6 +299,9 @@ func TestChain_AuditWriter(t *testing.T) {
 	if err := ds.Store(ctx, event("another's")); code(err) != "P0001" {
 		t.Errorf("it recorded for another service: %v", err)
 	}
+	if err := storageOf(t, "WELL_TEST_CHAIN_WRITER").Store(ctx, ofAgentd("another's")); code(err) != "P0001" {
+		t.Errorf("zhen-claude's login recorded for zhen-agentd: %v", err)
+	}
 	reader := storageOf(t, "WELL_TEST_CHAIN_READER")
 	if rep := verify(t, reader, chain.Options{}); !rep.Whole() || rep.Rows != 3 || rep.LegacyRows != 2 {
 		t.Fatalf("%+v; first break %+v", rep, rep.Broken())

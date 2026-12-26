@@ -212,7 +212,7 @@ func (v *verifier) add(kind Kind, r *Row, how string, evidence ...string) error 
 // The row before is in the mark too: its hash stands for all of them, so
 // nothing before an accepted break can be written again behind it.
 func (v *verifier) found(c class, r *Row, evidence []string, call naming) error {
-	parts := append([]string{string(c.kind), strconv.FormatBool(c.link)}, evidence...)
+	parts := append([]string{string(c.kind)}, evidence...)
 	if r != nil {
 		parts = append(parts, r.identity(), text(r.ChainHash))
 	}
