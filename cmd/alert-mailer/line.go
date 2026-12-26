@@ -71,6 +71,7 @@ type dailyLine struct {
 // lineHost is one watched host as the line sees it.
 type lineHost struct {
 	name string
+	own  bool // this mailer's own host
 	view beatView
 	beat expectations.Beat
 	ok   bool                        // the beat may be told as what is there now
@@ -81,7 +82,7 @@ type lineHost struct {
 func (m *Mailer) lineHosts(now time.Time, reg *expectations.File) []lineHost {
 	var out []lineHost
 	for _, v := range m.beats.views(now) {
-		h := lineHost{name: v.Host, view: v}
+		h := lineHost{name: v.Host, own: v.Host == m.role.host, view: v}
 		var seen time.Time
 		h.beat, seen, h.ok = m.beats.newest(v.Host)
 		h.ok = h.ok && !v.Leaving && v.State != beatSilent && now.Sub(seen) <= lineFresh*m.beats.cfg.interval
@@ -96,7 +97,7 @@ func (m *Mailer) lineHosts(now time.Time, reg *expectations.File) []lineHost {
 		out = append(out, h)
 	}
 	slices.SortStableFunc(out, func(a, b lineHost) int {
-		return cmp.Compare(b2i(a.name != m.role.host), b2i(b.name != m.role.host))
+		return cmp.Compare(b2i(!a.own), b2i(!b.own))
 	})
 	return out
 }
@@ -143,7 +144,7 @@ func (m *Mailer) dailyLine(now time.Time) dailyLine {
 				continue
 			}
 			notKnown = append(notKnown, notKnownText(h, at))
-			if !h.view.Leaving {
+			if !h.view.Leaving || h.own {
 				out.subject += ", " + h.name + " not known"
 			}
 			continue
@@ -239,7 +240,7 @@ func notKnownText(h lineHost, at func(time.Time) string) string {
 	switch {
 	case h.view.LastSeen.IsZero():
 		return fmt.Sprintf("%s's warden has not reported yet: nothing is known about %s's signals.", h.name, h.name)
-	case h.view.Leaving:
+	case h.view.Leaving && !h.own:
 		return fmt.Sprintf("%s was shut down at %s; its warden said so, and nothing is known about its signals since.", h.name, at(h.view.LastSeen))
 	}
 	return fmt.Sprintf("%s's warden has not reported since %s: nothing is known about %s's signals.", h.name, at(h.view.LastSeen), h.name)
@@ -303,7 +304,7 @@ func writeApart(b *strings.Builder, reg *expectations.File, hosts []lineHost, no
 		default:
 			switch {
 			case looked[r.Signal]:
-			case slices.ContainsFunc(reg.Evaluators(r), func(e expectations.Evaluator) bool { return e.Where != expectations.InWarden }):
+			case len(reg.Evaluators(r)) > 0: // a live warden this mailer does not hear speaks by its rule
 				rules++
 			default:
 				nobody++
@@ -388,7 +389,9 @@ func (m *Mailer) awaitBeats(now, due time.Time) bool {
 		return false
 	}
 	for _, v := range m.beats.views(now) {
-		if !v.Leaving && v.LastSeen.Before(m.started) {
+		// Another host that said goodbye is off. This one said it last night,
+		// and is up: this mailer runs on it.
+		if (!v.Leaving || v.Host == m.role.host) && v.LastSeen.Before(m.started) {
 			return true
 		}
 	}

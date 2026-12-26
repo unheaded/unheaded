@@ -423,6 +423,35 @@ func TestTheDigestAfterAStartWaitsForTheWardens(t *testing.T) {
 	tick(1)
 }
 
+// West was shut down in order last night and is switched on after noon: its own
+// goodbye is no reason to take it for off. The digest waits for its warden; if
+// that one does not come, it says so and not that west was shut down.
+func TestTheOwnHostsGoodbyeOfLastNight(t *testing.T) {
+	for _, comes := range []bool{true, false} {
+		r := newLineRig(t, lineAlways, "west")
+		r.c.t = time.Date(2026, 12, 25, 23, 10, 0, 0, chicago)
+		r.m.st.LastDigest = "2026-12-25"
+		r.beat("west", func(b *expectations.Beat) { b.Leaving = true })
+		if err := r.m.save(); err != nil {
+			t.Fatal(err)
+		}
+		r.c.t = time.Date(2026, 12, 26, 13, 0, 0, 0, chicago)
+		r.boot(lineAlways, "west")
+		if err := r.m.Tick(); err != nil || len(r.mail.sent) != 0 {
+			t.Fatalf("a digest in the first minute after the boot: %v %q", err, subjects(r.mail))
+		}
+		r.c.t = r.c.t.Add(6 * time.Minute)
+		want := "[digest] 0 open, nothing known, west not known"
+		if comes {
+			want = "[digest] 0 open, all present"
+			r.beat("west", func(b *expectations.Beat) { b.BootID = beatBootB })
+		}
+		if err := r.m.Tick(); err != nil || len(r.mail.sent) != 1 || r.mail.sent[0].Subject != want || strings.Contains(r.mail.sent[0].Body, "shut down") {
+			t.Errorf("its warden comes %t: %v %+v", comes, err, r.mail.sent)
+		}
+	}
+}
+
 // GET /v1/line shows it, behind the webhook token.
 func TestLineRoute(t *testing.T) {
 	r := newLineRig(t, lineAlways, "west")
