@@ -96,8 +96,9 @@ type alarms struct {
 	q      mailState
 	recent map[string]*recently
 	fresh  chan struct{}
-	// refused is when the relay did not take a mail. It waits, and holds up no other.
-	refused map[Message]time.Time
+	// refused are the mails that the relay did not take. They wait, and hold up no
+	// other.
+	refused map[Message]refusal
 }
 
 type mailState struct {
@@ -146,13 +147,14 @@ const (
 	lookedFile = "looked.json"
 	maxQueue   = 100
 	quietFor   = time.Minute
-	refusedFor = time.Hour
+	refusedFor = time.Hour       // a mail refused for good
+	delayedFor = 9 * time.Minute // one the relay may take later: with a slow look at the queue, within ten
 )
 
 func newAlarms(a *alarms) *alarms {
 	a.fresh = make(chan struct{}, 1)
 	a.recent = map[string]*recently{}
-	a.refused = map[Message]time.Time{}
+	a.refused = map[Message]refusal{}
 	if b, err := disk.ReadFile(a.state, mailFile); err == nil {
 		_ = json.Unmarshal(b, &a.q)
 	}
@@ -442,7 +444,7 @@ func (a *alarms) well(status string) bool {
 	for _, m := range a.q.Queue {
 		waits[m] = true
 	}
-	maps.DeleteFunc(a.refused, func(m Message, _ time.Time) bool { return !waits[m] })
+	maps.DeleteFunc(a.refused, func(m Message, _ refusal) bool { return !waits[m] })
 	if n := len(a.refused); n > 0 {
 		if len(a.q.Lasting) == 0 {
 			what = "the weekly word: mails are refused"
@@ -520,9 +522,9 @@ func (a *alarms) deliver() error {
 		err := a.send(m)
 		if r := (*RefusedMail)(nil); errors.As(err, &r) {
 			a.mu.Lock()
-			a.refused[m] = a.now()
+			a.refused[m] = refusal{a.now(), r.again()}
 			a.mu.Unlock()
-			a.log(fmt.Sprintf("%v; again in %s: %s", err, refusedFor, m.Subject))
+			a.log(fmt.Sprintf("%v; again in %s: %s", err, r.again(), m.Subject))
 			continue
 		}
 		if err != nil {
@@ -536,13 +538,19 @@ func (a *alarms) deliver() error {
 	}
 }
 
+// refusal is when the relay refused a mail, and how long that mail waits.
+type refusal struct {
+	at   time.Time
+	wait time.Duration
+}
+
 // next is the mail to send now: what is urgent first, and none that the relay
 // refused a short while ago.
 func (a *alarms) next() (Message, bool) {
 	now := a.now()
 	free := func(m Message) bool {
-		at, was := a.refused[m]
-		return !was || now.Sub(at).Abs() >= refusedFor
+		r, was := a.refused[m]
+		return !was || now.Sub(r.at).Abs() >= r.wait
 	}
 	for _, u := range a.q.Urgent {
 		if free(u.Message) {

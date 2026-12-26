@@ -137,6 +137,38 @@ func TestAlarms_ARefusedMail(t *testing.T) {
 	}
 }
 
+// What the relay may take later is tried again within ten minutes, counting the
+// minute between two looks at the queue, and holds up no other either.
+func TestAlarms_ADelayedMail(t *testing.T) {
+	for code, soon := range map[int]bool{421: true, 451: true, 452: true, 554: false} {
+		var got []string
+		tries := 0
+		a, c := newTestAlarms(func(m Message) error {
+			if strings.HasSuffix(m.Subject, "silent") {
+				tries++
+				return &RefusedMail{&textproto.Error{Code: code, Msg: "x"}}
+			}
+			got = append(got, m.Subject)
+			return nil
+		})
+		a.Raise(Alarm{Kind: KindSilent, Stream: "west/full", Text: "s"})
+		a.Raise(Alarm{Kind: KindDisk, Stream: "west/full", Text: "d"})
+		if err := a.deliver(); err != nil || len(got) != 1 {
+			t.Errorf("%d: %v, %q", code, err, got)
+		}
+		c.t = c.t.Add(time.Minute)
+		_ = a.deliver()
+		if tries != 1 {
+			t.Errorf("%d: %d tries in a minute", code, tries)
+		}
+		c.t = c.t.Add(8 * time.Minute)
+		_ = a.deliver()
+		if (tries == 2) != soon {
+			t.Errorf("%d: %d tries in nine minutes", code, tries)
+		}
+	}
+}
+
 // The weekly word says that mails are refused, where nothing else is wrong.
 func TestAlarms_RefusedIsNotWell(t *testing.T) {
 	var got []Message
@@ -167,7 +199,7 @@ func TestAlarms_RefusedIsNotWell(t *testing.T) {
 
 // Only what the relay says of the mail itself is a refusal of that mail.
 func TestMail_Refused(t *testing.T) {
-	for at, refused := range map[string]bool{"DATA": true, ".": true, "MAIL": false, "RCPT": false} {
+	for at, refused := range map[string]bool{"DATA": true, ".": true, "MAIL": false, "RCPT": false, "gone at DATA": false, "gone at .": false} {
 		l, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			t.Fatal(err)
@@ -186,11 +218,16 @@ func TestMail_Refused(t *testing.T) {
 					return
 				}
 				switch {
+				case s == "DATA" && at == "gone at DATA":
+					return
 				case strings.HasPrefix(s, at):
 					_ = p.PrintfLine("554 no")
 				case s == "DATA":
 					_ = p.PrintfLine("354 go")
 					_, _ = p.ReadDotLines()
+					if at == "gone at ." {
+						return
+					}
 					code := 250
 					if at == "." {
 						code = 554

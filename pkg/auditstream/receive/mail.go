@@ -66,6 +66,16 @@ func (m *Mail) check() error {
 type RefusedMail struct{ Err error }
 
 func (r *RefusedMail) Error() string { return "the relay refuses this mail: " + r.Err.Error() }
+
+// again is when to try the same mail again: soon if the relay says that it may
+// take it later (4xx).
+func (r *RefusedMail) again() time.Duration {
+	if e := (*textproto.Error)(nil); errors.As(r.Err, &e) && e.Code/100 == 4 {
+		return delayedFor
+	}
+	return refusedFor
+}
+
 func (r *RefusedMail) Unwrap() error { return r.Err }
 
 // refused tells an answer of the relay from a connection that broke.
