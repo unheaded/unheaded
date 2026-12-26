@@ -22,7 +22,7 @@ func TestSpdxFilesGitFails(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			if err := os.WriteFile(dir+"/git", []byte("#!/bin/sh\n"+tc.git+"\n"), 0o700); err != nil { // #nosec G306 -- a stub to run
+			if err := os.WriteFile(dir+"/git", []byte("#!/bin/sh\n"+tc.git+"\n"), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			cmd := exec.Command("bash", "-c", `set -euo pipefail; . ./spdx.sh; files=$(spdx_files go) || exit 2; printf '%s' "${files:+$files

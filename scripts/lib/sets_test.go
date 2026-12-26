@@ -60,7 +60,7 @@ func TestSetCommFailsWhenASideIsNotWritten(t *testing.T) {
 	for _, failing := range []string{"1", "2"} {
 		dir := t.TempDir()
 		stub := "#!/bin/sh\necho x >>\"$COUNT\"\n[ \"$(wc -l <\"$COUNT\")\" -eq " + failing + " ] && exit 2\nexec cat\n"
-		if err := os.WriteFile(dir+"/sort", []byte(stub), 0o700); err != nil { // #nosec G306 -- a stub to run
+		if err := os.WriteFile(dir+"/sort", []byte(stub), 0o700); err != nil {
 			t.Fatal(err)
 		}
 		cmd := exec.Command("bash", "-c", `source ./sets.sh; set_comm -12 a a`)
