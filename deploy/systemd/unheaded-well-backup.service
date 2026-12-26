@@ -17,6 +17,9 @@ After=docker.service
 Requires=docker.service
 # ERDA 1.2: each good set is copied to east.
 OnSuccess=unheaded-well-offsite.service
+# Not before the container is healthy (unheaded-wait-container@.service).
+Wants=unheaded-wait-container@unheaded-postgres.service
+After=unheaded-wait-container@unheaded-postgres.service
 
 [Service]
 Type=oneshot

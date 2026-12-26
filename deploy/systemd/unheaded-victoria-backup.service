@@ -20,6 +20,9 @@
 Description=VictoriaMetrics: nightly backup set (ADR-147)
 After=docker.service unheaded-clickhouse-backup.service
 Requires=docker.service
+# Not before the container is healthy (unheaded-wait-container@.service).
+Wants=unheaded-wait-container@unheaded-victoria.service
+After=unheaded-wait-container@unheaded-victoria.service
 
 [Service]
 Type=oneshot

@@ -21,6 +21,9 @@ Documentation=https://github.com/unheaded/unheaded/blob/develop/docs/battle-plan
 After=docker.service
 Requires=docker.service
 PartOf=unheaded-zhen.target
+# Not before the container is healthy (unheaded-wait-container@.service).
+Wants=unheaded-wait-container@unheaded-postgres.service
+After=unheaded-wait-container@unheaded-postgres.service
 
 [Service]
 Type=oneshot

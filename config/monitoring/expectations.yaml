@@ -276,6 +276,15 @@ expectations:
     runbook: wiki/Expectations.md#unit
     status: "waived: a boot on demand that ends by itself"
     since: "2026-12-25"
+  - signal: west/unit/unheaded-wait-container
+    host: west
+    kind: unit
+    match: unheaded-wait-container@.service
+    absence: a backup or an audit that catches up at a boot runs before its store is there, and fails
+    owner: stevie
+    runbook: wiki/Expectations.md#unit
+    status: "waived: a wait that a timer's job pulls in and that ends by itself; the job's own rows say when its work is missing"
+    since: "2026-12-26"
   - signal: west/unit/unheaded-well-offsite
     host: west
     kind: unit

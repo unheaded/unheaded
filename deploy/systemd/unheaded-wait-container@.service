@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Wait until a container is up and healthy (scripts/monitoring/wait-container.sh).
+# The instance is the container's name. The services of the timers that need a
+# store are ordered after it (Wants= and After=, never Requires=): west does
+# not start the stack at boot (ADR-150, answer 15), so a timer that catches up
+# at boot used to run before its store was there, fail (UnitFailed on eight of
+# twelve starts) and leave the day without its backup or audit. Such a job now
+# waits, and runs seconds after the store is healthy. After 20 hours the wait
+# fails, the job runs anyway, fails, and UnitFailed names both.
+#
+# Only for a job that a timer starts. A service that multi-user.target wants
+# would hold the boot: Tyrin and zhen-agentd wait inside (WELL_START_WAIT).
+#
+# Root because the Docker socket is root-equivalent anyway (as the Well
+# backup's unit says); no capability is kept, and it only runs docker inspect.
+# Install:
+#   sudo install -D -m 0755 scripts/monitoring/wait-container.sh /usr/local/lib/unheaded/monitoring/wait-container.sh
+#   sudo cp deploy/systemd/unheaded-wait-container@.service /etc/systemd/system/
+#   sudo systemctl daemon-reload        # nothing to enable: the jobs pull it in
+# Another limit: a drop-in with Environment=WAIT_CONTAINER_MAX=<seconds>.
+
+[Unit]
+Description=Wait until the container %i is healthy
+Documentation=https://github.com/unheaded/unheaded/blob/develop/wiki/Systemd-Units.md
+
+[Service]
+Type=oneshot
+Environment=DOCKER_CONFIG=/run/unheaded-wait-container-%i
+RuntimeDirectory=unheaded-wait-container-%i
+ExecStart=/usr/local/lib/unheaded/monitoring/wait-container.sh %i
+# The script has its own limit, WAIT_CONTAINER_MAX.
+TimeoutStartSec=infinity
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=64M
+TasksMax=64
+UMask=0077
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+# The Docker socket is a path socket: PrivateNetwork keeps it.
+PrivateNetwork=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service

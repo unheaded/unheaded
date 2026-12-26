@@ -1532,6 +1532,16 @@ provoke_monitoring_ci_status() {
 }
 
 # shellcheck disable=SC2016,SC2317  # the script's own words; invoked indirectly via REGISTRY dispatch
+provoke_monitoring_wait_container() {
+    # Contract (S-MONITOR-MONITORS fix list): a container that is starting is not up. Let
+    # any answer of docker end the wait.
+    local f="scripts/monitoring/wait-container.sh"
+    backup "${f}"
+    sed -i 's/healthy | running)/healthy | running | starting | unhealthy)/' "${REPO_ROOT}/${f}"
+    grep -q -e 'starting | unhealthy)' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2016,SC2317  # the script's own words; invoked indirectly via REGISTRY dispatch
 provoke_monitoring_daily_report() {
     # Contract (ADR-116): the push never replaces a commit it did not look at. Make it
     # a plain force.
@@ -1872,6 +1882,7 @@ monitoring/test-host-state-textfile|provoke_monitoring_host_state|fast|host-stat
 monitoring/test-planned-stop|provoke_monitoring_planned_stop|fast|planned-stop.sh keeping a mark whose time is over (fakes)
 monitoring/test-user-units-textfile|provoke_monitoring_user_units|fast|user-units-textfile.sh never seeing a failed unit (fakes)
 monitoring/test-ci-status-textfile|provoke_monitoring_ci_status|fast|ci-status-textfile.sh writing another repository's run under the name the ci-develop SLO reads (fakes)
+monitoring/test-wait-container|provoke_monitoring_wait_container|fast|wait-container.sh taking a container that is still starting for one that is up (fakes)
 monitoring/test-daily-report|provoke_monitoring_daily_report|fast|daily-report.sh pushing with a plain --force (fakes)
 monitoring/test-expect-report|provoke_monitoring_expect_report|fast|the job that waits for the daily report taking one for ten days (fakes)
 test-logstore-measure|provoke_logstore_measure|fast|logstore-measure.sh's floor of five finished runs dropped to zero, so two runs inside the budget read as a p95 (stubs; about a minute a run)
@@ -1939,6 +1950,7 @@ well/make-tls|makes TLS material outside the repo; exercised by well/test-config
 db-backup|writes a backup set (runbooks/data/postgresql-backup-restore.yaml); its refusals and the set it writes are proven by well/test-backup-restore
 well/restore-drill|needs a backup set to run; its refusals are provoked by well/test-backup-restore (flipped byte, wrong count, unlisted dump)
 monitoring/maintenance|creates or ends an Alertmanager silence for planned work (ADR-100); no verdict of its own
+monitoring/wait-container|waits for a container before a timer's job (unheaded-wait-container@.service); no verdict of its own, proven by test-wait-container
 monitoring/host-state-textfile|writes container and unit state for node_exporter's textfile collector (unheaded-host-state.timer); no verdict of its own, proven by test-host-state-textfile
 monitoring/user-units-textfile|writes the account's failed user units for huginn (the user timer unheaded-user-units); no verdict of its own, proven by test-user-units-textfile
 monitoring/planned-stop|marks a container stop as planned so ContainerStopped and the SLOs do not count it; no verdict of its own, proven by test-planned-stop
