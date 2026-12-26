@@ -197,6 +197,7 @@ fi
 #      cmd/well-retention on a throwaway server; never the live Well.
 if command -v docker &>/dev/null && docker info &>/dev/null; then
     run_step "retention job (throwaway Well)" scripts/well/test-retention.sh
+    run_step "audit chain (throwaway Well)" scripts/well/test-audit-chain.sh
     run_step "health transitions by month (throwaway Well)" scripts/well/test-health-partitions.sh
     run_step "health bridge (throwaway Well)" scripts/well/test-health-bridge.sh
     run_step "llm-requests (throwaway Well)" scripts/well/test-llm-requests.sh
@@ -211,6 +212,7 @@ if command -v docker &>/dev/null && docker info &>/dev/null; then
     run_step "pq-groups (throwaway Well)" scripts/well/test-pq-groups.sh
 else
     skip_step "retention job (throwaway Well)" "docker not available"
+    skip_step "audit chain (throwaway Well)" "docker not available"
     skip_step "health transitions by month (throwaway Well)" "docker not available"
     skip_step "health bridge (throwaway Well)" "docker not available"
     skip_step "llm-requests (throwaway Well)" "docker not available"
