@@ -427,9 +427,14 @@ func simulate(t *testing.T, sc simScenario, first string, order []int) (simRow, 
 // west first and two with east, because the days' own test runs them all and
 // a world of four days is a hundred times a page's test. MAILER_SIM_ALL=1
 // runs every order with west first and four with east: the table of a review.
+// Under the race detector one order is enough: its worlds keep their own
+// clock, and CI runs the sample without it (ci.yml, ci-local.sh).
 func simulated(first string, order int) bool {
 	if os.Getenv("MAILER_SIM_ALL") != "" {
 		return first == "west" || order%7 == 0
+	}
+	if raceDetector {
+		return first == "west" && order == 0
 	}
 	return order%7 == 0 && (first == "west" || order%14 == 0)
 }

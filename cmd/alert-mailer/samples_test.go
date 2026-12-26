@@ -96,6 +96,7 @@ func (r *sampleRig) noon(silentFrom map[string]time.Time, canary bool, edit map[
 }
 
 func TestWholeDigests(t *testing.T) {
+	t.Parallel()
 	sample := func(name string, m Message, most int, says ...string) string {
 		t.Helper()
 		if n := strings.Count(m.Body, "\n") + 1; n > most {

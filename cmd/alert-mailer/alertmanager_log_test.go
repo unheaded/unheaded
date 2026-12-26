@@ -548,6 +548,9 @@ func TestEveryTouchIsToldByAnAlertmanagerThatKeepsItsLog(t *testing.T) {
 				if os.Getenv("MAILER_SIM_ALL") == "" && (j == 0 || s.most > 24*time.Hour || (j >= 3 && (i+j)%9 != 0) || (j < 3 && (i+j)%2 != 0)) {
 					continue
 				}
+				if raceDetector && (j >= 3 || i%4 != 0) {
+					continue // without it they all run (simulated)
+				}
 				t.Run(s.name+"/"+l.name, func(t *testing.T) {
 					t.Parallel()
 					w := r3new(t, r3day(0, 0))
@@ -608,6 +611,7 @@ func r3count(w *r3world, sub string) (n int, first time.Time) {
 // v0.34.2 finds "firing" in its log, says nothing, and two minutes later
 // hands over the end alone.
 func TestATouchHandedOverOnlyAsEndedIsTold(t *testing.T) {
+	t.Parallel()
 	for _, first := range []time.Time{r3day(22, 58), r3day(21, 58)} {
 		for _, second := range []time.Time{r3day(24+7, 30), r3day(24+8, 30), r3day(24+9, 35), r3day(24+12, 0)} {
 			w := r3new(t, r3day(20, 0))
@@ -642,6 +646,7 @@ func TestATouchHandedOverOnlyAsEndedIsTold(t *testing.T) {
 // H2. A stranger keeps one kind of east's traffic alarm firing; east speaking
 // out begins beside it and is told by its own name.
 func TestAKindThatKeepsFiringHidesNoOther(t *testing.T) {
+	t.Parallel()
 	for _, flood := range []bool{false, true} {
 		w := r3new(t, r3day(8, 0))
 		for at := r3day(10, 0); at.Before(r3day(10, 0).Add(24 * time.Hour)); at = at.Add(time.Minute) {
@@ -676,6 +681,7 @@ func TestAKindThatKeepsFiringHidesNoOther(t *testing.T) {
 // M1. Tickets are open; a stranger touches decoys in the small hours, every
 // night. The day's one digest goes all the same.
 func TestTouchesDoNotSwitchTheDigestOff(t *testing.T) {
+	t.Parallel()
 	for _, perNight := range []int{0, 5, 9} {
 		w := r3new(t, r3day(0, 0))
 		const days = 4
@@ -705,6 +711,7 @@ func TestTouchesDoNotSwitchTheDigestOff(t *testing.T) {
 // The most mail a stranger can cause: the caps, the allowance, one an hour
 // and the digest.
 func TestTheMostAStrangerCanCause(t *testing.T) {
+	t.Parallel()
 	for _, every := range []time.Duration{2 * time.Minute, 30 * time.Minute} {
 		w := r3new(t, r3day(0, 0))
 		i := 0
@@ -723,6 +730,7 @@ func TestTheMostAStrangerCanCause(t *testing.T) {
 
 // L2. How long after a relay that never answered is mended a touch is told.
 func TestAMendedRelayIsFoundWithinFourHours(t *testing.T) {
+	t.Parallel()
 	for _, h := range []int{2, 12, 24, 72} {
 		for _, k := range []r3relay{r3lost, r3refuse} {
 			w := r3new(t, r3day(13, 0)) // after the day's digest, which would find it too
@@ -785,6 +793,7 @@ func TestTheStateOfTheVersionBefore(t *testing.T) {
 // Every place the process can die in, for one touch: before and after each
 // write and at each send, by dying at the nth look at the clock.
 func TestATouchOutlivesADeathAnywhere(t *testing.T) {
+	t.Parallel()
 	for _, rel := range []r3relay{r3ok, r3refuse, r3lost} {
 		for n := 1; n < 60; n++ {
 			w := r3new(t, r3day(9, 50))

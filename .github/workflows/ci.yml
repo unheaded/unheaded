@@ -91,6 +91,14 @@ jobs:
           if grep -q -- '--- SKIP' pqc-slow.log; then echo "::error::an SLH-DSA set skipped"; exit 1; fi
           test "$(grep -c -- '--- PASS: TestSLHDSAAllParameterSets/' pqc-slow.log)" -eq 12
 
+      # The race run covers a few orders of each simulated state of the
+      # mailer; the whole sample takes under a minute without it.
+      - name: Alert mailer, its simulations (no race)
+        run: |
+          go test -count=1 -timeout 120s ./cmd/alert-mailer/ -run '^(TestTheSimulationOverAllStates|TestOneDigestADayBetweenTwoMailers|TestEveryTouchIsToldByAnAlertmanagerThatKeepsItsLog)$' -v | tee mailer-sim.log
+          if grep -q -- '--- SKIP' mailer-sim.log; then echo "::error::a simulation skipped"; exit 1; fi
+          test "$(grep -cE -- '^--- PASS: Test(TheSimulationOverAllStates|OneDigestADayBetweenTwoMailers|EveryTouchIsToldByAnAlertmanagerThatKeepsItsLog) ' mailer-sim.log)" -eq 3
+
       - name: Check coverage threshold
         run: |
           COVERAGE=$(go tool cover -func=coverage.out | tail -1 | awk '{print $NF}' | tr -d '%')

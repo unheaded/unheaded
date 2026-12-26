@@ -516,6 +516,7 @@ func TestARelayThatNeverAnswersIsSaidAsBroken(t *testing.T) {
 // And the standby says so at once, and writes the digest on every second
 // day of it: never two on one day.
 func TestTheStandbySpeaksForARelayThatNeverAnswers(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	both(w)
 	w.west.mail.err = errUnconfirmed

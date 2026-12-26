@@ -577,6 +577,9 @@ func TestOneDigestADayBetweenTwoMailers(t *testing.T) {
 				if first == "east" && i%7 != 0 {
 					continue
 				}
+				if raceDetector && i%12 != 0 {
+					continue // all of them run without it (simulated)
+				}
 				t.Run(fmt.Sprintf("%s/%s starts first/order %d", sc.name, first, i), func(t *testing.T) {
 					t.Parallel() // each world is its own: clock, state directories, relays
 					w := newWorld(t)

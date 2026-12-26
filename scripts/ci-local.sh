@@ -55,6 +55,12 @@ run_step "SLH-DSA, all twelve parameter sets" bash -c '
     ! grep -q -- "--- SKIP" <<<"$out" && [ "$(grep -c -- "--- PASS: TestSLHDSAAllParameterSets/" <<<"$out")" -eq 12 ]
 '
 
+# 2a'. The mailer's simulation, its whole sample, without -race (as in ci.yml).
+run_step "Alert mailer simulation" bash -c '
+    out=$(go test -count=1 -timeout 120s ./cmd/alert-mailer/ -run "^(TestTheSimulationOverAllStates|TestOneDigestADayBetweenTwoMailers|TestEveryTouchIsToldByAnAlertmanagerThatKeepsItsLog)\$" -v) || { tail -40 <<<"$out"; exit 1; }
+    ! grep -q -- "--- SKIP" <<<"$out" && [ "$(grep -cE -- "^--- PASS: Test(TheSimulationOverAllStates|OneDigestADayBetweenTwoMailers|EveryTouchIsToldByAnAlertmanagerThatKeepsItsLog) " <<<"$out")" -eq 3 ]
+'
+
 # 2b. Tests behind the usersystemd tag drive the real run_check sandbox through
 # systemd-run --user. GitHub's runners have no user session, so west is the
 # only place they run. Packages are found by tag, so a new file is picked up.
