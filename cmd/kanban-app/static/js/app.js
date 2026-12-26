@@ -186,6 +186,13 @@ const App = (function() {
         // Read-only or not, as the server says it (GET /tasks, the stream)
         window.addEventListener('board:state', (e) => showBoardState(e.detail));
 
+        // The whole board was read: the open card may have changed with it
+        window.addEventListener('board:loaded', () => {
+            if (!currentTask) return;
+            const now = Board.getTask(currentTask.id);
+            noteOpenCard(now ? 'task.updated' : 'task.deleted', now || { id: currentTask.id });
+        });
+
         // The open card changed: show it as it is now
         document.getElementById('detailReload')?.addEventListener('click', () => {
             const now = currentTask && Board.getTask(currentTask.id);

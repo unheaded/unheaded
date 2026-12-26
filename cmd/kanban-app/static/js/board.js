@@ -129,6 +129,21 @@ const Board = (function() {
             : `${visible} of ${total} tasks`;
     }
 
+    // A load that failed is tried again after RETRY_MIN to RETRY_MIN +
+    // RETRY_SPREAD milliseconds, at random: a seed sends every open page here
+    // at once, and those the rate limit turned away must not come back as one.
+    const RETRY_MIN = 2000;
+    const RETRY_SPREAD = 6000;
+    let retryTimer = null;
+
+    function retryLoad() {
+        if (retryTimer !== null) return;
+        retryTimer = setTimeout(() => {
+            retryTimer = null;
+            return loadTasks({ quiet: true });
+        }, RETRY_MIN + Math.floor(Math.random() * RETRY_SPREAD));
+    }
+
     /**
      * Load tasks from the API
      * @param {Object} options - quiet: no overlay and no notice (a refresh)
@@ -155,10 +170,12 @@ const Board = (function() {
             let tasks = await API.tasks.getAll();
             console.log('[Board] Loaded tasks:', tasks.length);
             let source = 'tasks';
+            let timelineRead = false;
 
             try {
                 const timelineResponse = await fetch('api/v1/timeline/cards');
                 if (timelineResponse.ok) {
+                    timelineRead = true;
                     const timelineData = await timelineResponse.json();
                     if (timelineData.tasks && timelineData.tasks.length > 0) {
                         const seen = new Set(tasks.map(t => t.id));
@@ -169,7 +186,15 @@ const Board = (function() {
                     }
                 }
             } catch {
-                console.log('[Board] Timeline cards not available, showing tasks only');
+                console.log('[Board] Timeline cards not available');
+            }
+            if (!timelineRead) {
+                // Keep the timeline cards the page has.
+                const seen = new Set(tasks.map(t => t.id));
+                state.tasks.forEach(t => {
+                    if (t.id.startsWith('tl-') && !seen.has(t.id)) tasks.push(t);
+                });
+                retryLoad();
             }
 
             // Clear existing state
@@ -187,6 +212,7 @@ const Board = (function() {
             renderAllColumns();
 
             state.lastUpdate = new Date();
+            window.dispatchEvent(new CustomEvent('board:loaded'));
 
             if (source === 'tasks+timeline' && !quiet) {
                 showToast('info', 'Timeline Loaded', 'Kanban is tracking its own timeline');
@@ -199,6 +225,7 @@ const Board = (function() {
                 window.dispatchEvent(new CustomEvent('board:state', { detail: { read_only: true, reason: 'read-only: ' + error.message } }));
             }
             if (!quiet) showToast('error', 'Failed to load tasks', error.message);
+            retryLoad();
         } finally {
             state.isLoading = false;
             showLoading(false);

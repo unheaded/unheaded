@@ -381,6 +381,77 @@ tests['a late answer to a delete leaves the form open now on its card'] = async 
     assert.deepEqual([p.server.asked.at(-1).method, p.server.asked.at(-1).path], ['PUT', '/api/v1/tasks/b']);
 };
 
+tests['a reload that fails is tried again after a random few seconds, until it works'] = async () => {
+    const waits = new Set();
+    for (let i = 0; i < 5; i++) {
+        const p = await page();
+        p.server.cards.set('a', card('a'));
+        await p.start();
+        p.server.cards.set('b', card('b'));
+        p.server.answer = () => p.server.json(429, { error: 'too many' });
+        await p.send('board.reload', {});
+        await p.tick();
+        assert.equal(p.later.length, 1);
+        await p.send('board.reload', {}); // a second failure does not add a second try
+        await p.tick();
+        assert.equal(p.later.length, 1);
+        const { f, ms } = p.later.shift();
+        assert.ok(ms >= 2000 && ms <= 8000, `${ms} ms`);
+        waits.add(ms);
+        await f();
+        await p.tick();
+        assert.equal(p.later.length, 1, 'still failing: tried again');
+        p.server.answer = null;
+        await p.later.shift().f();
+        await p.tick();
+        assert.ok(p.Board.getTask('b'));
+        assert.equal(p.later.length, 0, 'it worked: no more tries');
+    }
+    assert.ok(waits.size > 1, 'fifty pages must not come back at once');
+};
+
+tests["a refresh the timeline does not answer keeps the timeline's cards, and is tried again"] = async () => {
+    const p = await page();
+    p.server.cards.set('a', card('a'));
+    p.server.other = () => p.server.json(200, { tasks: [card('tl-1')] });
+    await p.start();
+    p.server.other = () => p.server.json(429, {});
+    await p.send('board.reload', {});
+    await p.tick();
+    assert.ok(p.Board.getTask('tl-1') && p.Board.getTask('a'));
+    assert.equal(p.later.length, 1);
+    p.server.other = () => p.server.json(200, { tasks: [] });
+    await p.later.shift().f();
+    await p.tick();
+    assert.equal(p.Board.getTask('tl-1'), undefined);
+};
+
+tests['an open card that changed or went in a reload says so'] = async () => {
+    for (const type of ['board.reload', 'tasks.loaded']) {
+        const p = await page();
+        p.server.cards.set('a', card('a')); p.server.cards.set('b', card('b'));
+        await p.start();
+        await p.send('tasks.loaded', {});
+        const view = () => { p.win.dispatchEvent({ type: 'task:view', detail: { task: { ...p.server.cards.get('a') } } }); };
+        view();
+        await p.send(type, {});
+        await p.tick();
+        assert.ok(p.el('detailNotice').hidden, 'an unchanged card says nothing');
+        p.server.cards.set('a', card('a', { title: 'now', updated_at: 'v2' }));
+        await p.send(type, {});
+        await p.tick();
+        assert.ok(!p.el('detailNotice').hidden, type);
+        assert.equal(p.el('detailTitle').textContent, 'title', 'the text that was read stays');
+        await p.el('detailReload').fire('click');
+        assert.equal(p.el('detailTitle').textContent, 'now');
+        assert.ok(p.el('detailNotice').hidden);
+        p.server.cards.delete('a');
+        await p.send(type, {});
+        await p.tick();
+        assert.ok(!p.el('detailNotice').hidden && p.el('detailReload').hidden, type + ': the card is gone');
+    }
+};
+
 (async () => {
     let failed = 0;
     for (const [name, f] of Object.entries(tests)) {
