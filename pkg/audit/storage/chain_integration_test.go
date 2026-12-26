@@ -443,6 +443,7 @@ func TestChain_NoRowEndsIt(t *testing.T) {
 	do(t, owner, `UPDATE audit_events SET recorded_at = '2026-01-01' WHERE chain_seq IS NULL`)
 	do(t, owner, `UPDATE audit_events SET details = $1::jsonb WHERE id = 'first'`, deep)
 	do(t, owner, `UPDATE audit_events SET occurred_at = '-infinity' WHERE id = 'after-0'`)
+	do(t, owner, `UPDATE audit_events SET actor_name = repeat('x', 300000) WHERE id = 'after-1'`)
 	do(t, owner, `UPDATE audit_events SET actor_id = 'someone else' WHERE id = 'after-2'`)
 	rep := verify(t, reader, chain.Options{})
 	kinds := map[string]chain.Kind{}
@@ -452,7 +453,7 @@ func TestChain_NoRowEndsIt(t *testing.T) {
 		marks[f.Mark] = "seen"
 	}
 	want := map[string]chain.Kind{"o-time": chain.Unreadable, "o-deep": chain.Unreadable, "o-numbers": chain.Unreadable, "o-long": chain.Unreadable,
-		"first": chain.Unreadable, "after-0": chain.Unreadable, "after-2": chain.Changed}
+		"first": chain.Unreadable, "after-0": chain.Unreadable, "after-1": chain.Unreadable, "after-2": chain.Changed}
 	if !maps.Equal(kinds, want) || rep.Rows != 4 {
 		t.Errorf("%v\nwant %v", kinds, want)
 	}

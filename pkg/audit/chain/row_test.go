@@ -154,7 +154,7 @@ func TestCanonicalJSON(t *testing.T) {
 		}
 		seen[string(got)] = s
 	}
-	for _, bad := range []string{``, `{`, `{} {}`, `{"a":1e99999999999}`, `nope`, `{"a":1,"a":2}`, `{"x":{"a":1,"b":2,"a":1}}`, `"\ud800"`, `"\udc00"`, `"\ud800\u0041"`, "\"\xff\"", strings.Repeat("[", 2000) + strings.Repeat("]", 2000)} {
+	for _, bad := range []string{``, `{`, `{} {}`, `{"a":1e99999999999}`, `nope`, `{"a":1,"a":2}`, `{"x":{"a":1,"b":2,"a":1}}`, `"\ud800"`, `"\udc00"`, `"\ud800\u0041"`, `"\udc00\udc00"`, "\"\xff\"", strings.Repeat("[", 2000) + strings.Repeat("]", 2000)} {
 		if _, err := canonicalJSON(bad); err == nil {
 			t.Errorf("%q was taken as JSON", bad)
 		}
