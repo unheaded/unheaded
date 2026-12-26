@@ -189,6 +189,18 @@ scripts/monitoring/maintenance.sh --end
 
 **Planned stops (ADR-147 decision 4).** A silence stops mail; the SLO budgets still burn. A planned-stop mark stops that too: `scripts/monitoring/planned-stop.sh all 30m` (or an SLO name, or one container's name) writes `unheaded_planned_stop_until_timestamp_seconds{scope}` into huginn's textfile directory (`planned_stop.prom`, root's: it uses `sudo -n` as a normal user). Every SLO's `slo:good` counts a minute under a mark for its name or `all` as good, and ContainerStopped stays quiet for the marked container. `planned-stop.sh --list` shows the marks; `--end [scope]` ends them. `maintenance.sh --planned 30m "why"` (or `--planned=<scope>`) silences and marks in one go; `maintenance.sh --end` ends both. `kingdom-shutdown.sh` marks `all` for 2 hours (`--planned 8h` for a longer planned stop, at most 30d) and `kingdom-startup.sh` replaces it with 15 minutes of warm-up. It runs on every reboot (`kingdom-shutdown.service`), so its mark ends on its own: until 2026-11-15 it lasted 30 days, and a reboot with no startup muted ContainerStopped and read every SLO good for a month. A live mark still does that while it lasts: `planned-stop.sh --list` after a restart. The `alert-route` compliance probe (each link of the alert path asked directly) passes a link that is down under a mark for its container (`unheaded-prometheus`, `unheaded-alertmanager`, `unheaded-alert-mailer`, `unheaded-postgres`) or `all` only when the mark ends within `planned_stop.probe_max` in `observability/alerting/policy.yaml` (2h; `<n>m` or `<n>h`, 1m to 24h; absent: no mark counts), so a 2-hour shutdown mark reads as planned and a 30-day one still fails. `compliance-evidence` alone reads it.
 
+**A start of the stack.** `start_grace` in the policy (15m; 5m to 60m; absent: none; regenerate after a change) counts every SLO as good while Prometheus has judged for fewer than 13 of the last 15 minutes. The first evaluation comes before the first scrape, when every target is missing, and that one minute was the whole of the short window: it paged for Wotan, the dashboard and the Well on three starts of west in 30 days with nothing wrong. What is still down after it burns from then on: half a stack that never came is paged about 15 minutes in. It opens again only after a gap of over two minutes in Prometheus itself. The other hand-written alerts that a start used to fire, and what became of each:
+
+| Alert | What a start did | Now |
+|---|---|---|
+| KEVFeedStale | west's first pull was stamped by a clock six hours slow; east's retries were up to four hours apart | the poller pulls again when the clock is set and retries within 15 minutes ([[KEV Poller|Service-KEV-Poller]]) |
+| UnitFailed | the timers that catch up at a boot ran before their store was there | they wait for its container ([[Systemd Units|Systemd-Units]], `unheaded-wait-container@.service`) |
+| UnitRestartLoop | Tyrin and zhen-agentd exited every ten seconds without the Well | they wait for it (`WELL_START_WAIT`, [[The Well|The-Well]]) |
+| IOCAuditNotSucceeding | after a weekend off the last success is over three days old and the audit is blind for its first hour | quiet until the stack has run for two hours; the audit is tried again every 20 minutes |
+| ZhenSchedulerStalled (absent) | "none for 15 minutes" was said of a window that held one | said once the stack has run for 15 minutes |
+| VectorSinkDroppingEvents | true: rows were lost at ten of eleven starts, and two were seen | the buffer holds a start ([[Log Aggregation|Log-Aggregation]]); the alert sees a counter's first count, and the batches a sink gave up on |
+| EastTrafficUnexpected | true: packets reached east while west was off | unchanged ([[Tripwire]], "Packets that come only while west is off") |
+
 **Snooze (Stevie, 2026-11-22).** A manual override per item, in git. Any entry under `promote:` or `slos:` in `observability/alerting/policy.yaml` may carry two lines:
 
 ```yaml
@@ -338,7 +350,7 @@ Before ADR-147 no alert read a resource, a stopped container or the monitoring p
 | Alert | File | Fires when | Urgency |
 |---|---|---|---|
 | HealthSweepNotSucceeding | `schedules.yml` | the platform's health sweep has not succeeded for over a day (30m) | ticket |
-| IOCAuditNotSucceeding | `schedules.yml` | the IOC audit has not succeeded for over 3 days (30m) | ticket |
+| IOCAuditNotSucceeding | `schedules.yml` | the IOC audit has not succeeded for over 3 days (30m, and the stack has run for 2 h) | ticket |
 | OSVFeedStale | `threat-feeds.yml` | osv-poller has not succeeded for over 3 days (30m) | none |
 | ModuleListenerPublic | `modules.yml` | a module listens where the public side can reach it (1m) | page |
 | ModuleListenerGuardNotRunning | `modules.yml` | the listener guard has not run for over 30 minutes (10m) | ticket |

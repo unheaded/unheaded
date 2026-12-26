@@ -105,6 +105,16 @@ Not paged, all rare:
 
 The decoys' journal on the host has each touch; a canary's use is in the service's audit line `auth.canary_used`. Until 2026-12-15 a gap, or one failed scrape, paged every decoy that had ever been touched.
 
+**Packets that come only while west is off.** `EastTrafficUnexpected` has fired at every start of west since it can see a gap (2026-12-15), and it is right: in 30 days `unheaded_watch_packets_total{class="unexpected_in"}` on east stood still for every minute west was up, and rose in every stretch it was off, by about 70 an hour (88 packets between two starts on 2026-12-08, 11,976 on 2026-12-16; `probe_in` by 6 once). They come from an address that is not west's, over the cable to west or from east's own segment. West's hardware clock is wound to local time in the same stretches, which another system started on the same machine does. Which flow it is stands in east's kernel log alone, and nothing is allowed here until it is named:
+
+```bash
+# on east; the fields that name a flow, never the MAC field
+sudo journalctl -k -g 'unheaded-watch: (unexpected_in|probe_in)' --since -7d -o cat \
+  | grep -oE '(IN|SRC|DST|PROTO|SPT|DPT)=[^ ]*' | paste -d' ' - - - - - - | sort | uniq -c | sort -rn | head -20
+```
+
+Then either stop it at its source, or name it in `watch.yaml` as a peer of its own (`address` and the exact `in` ports). Until then every start of west pages once for it, which is how a page stops being read.
+
 **Restarting the sensors:** the personas first, then `unheaded-honeypot`. The other way round, the missed scrape of the honeypot can page the personas' old counts once.
 
 What each asks of you: read the journal on the host it names. A touch from a known address is a person or a job to find; from an unknown one, treat the sender as compromised. A legitimate new flow becomes a profile or a window. The mail carries no attacker text.
