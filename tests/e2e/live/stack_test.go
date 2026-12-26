@@ -293,7 +293,7 @@ func (s *stack) configure(t *testing.T) {
 	must := []string{"UNHEADED_TLS_CA_CERT", "UNHEADED_TLS_CERT", "UNHEADED_TLS_KEY_FILE", "UNHEADED_CRYPTO_POLICY",
 		"UNHEADED_MODULES_DIR", "AUTH_KEY_FILE", "AUTH_TRUST_DIR", "AUTH_CANARY_FILE",
 		"DISCOVERY_ADDR", "WOTAN_ADDR", "WOTAN_GRPC_ADDR"}
-	well := []string{"PORT", "WELL_HOST", "WELL_PORT", "WELL_USER", "WELL_PASSWORD", "WELL_DB", "WELL_SSLROOTCERT"}
+	well := []string{"WELL_HOST", "WELL_PORT", "WELL_USER", "WELL_PASSWORD", "WELL_DB", "WELL_SSLROOTCERT"}
 	add := func(name, bin string, port int, args []string, env map[string]string, more ...string) *program {
 		e := common(name)
 		for k, v := range env {
@@ -327,19 +327,19 @@ func (s *stack) configure(t *testing.T) {
 		"-listen", "-issuer-url", "-key-file", "-users-file", "AUTH_LOCKOUT_FILE", "AUTH_CLIENTS_FILE", "AUTH_PROVIDERS_FILE", "AUTH_STATE_DIR")
 
 	s.timeguru = add("timeguru", "timeguru", p[4], nil, wellEnv("app_timeguru", map[string]string{
-		"PORT": strconv.Itoa(p[4]), "AUTH_ALLOW_CALLERS": "kanban-app",
+		"TIMEGURU_LISTEN": addr(p[4]), "AUTH_ALLOW_CALLERS": "kanban-app",
 		"TIMELINE_PATH": at("timeline.md"), "SYNC_DIR": at("sync")}),
-		append(slices.Clone(well), "TIMELINE_PATH", "SYNC_DIR")...)
+		append(slices.Clone(well), "TIMEGURU_LISTEN", "TIMELINE_PATH", "SYNC_DIR")...)
 
 	s.board = add("kanban-app", "kanban-app", p[5], nil, wellEnv("app_kanban", map[string]string{
-		"PORT": strconv.Itoa(p[5]), "TIMEGURU_ADDR": addr(p[4]), "AUTH_ISSUER_URL": issuerURL,
+		"KANBAN_LISTEN": addr(p[5]), "TIMEGURU_ADDR": addr(p[4]), "AUTH_ISSUER_URL": issuerURL,
 		"AUTH_ALLOW_CALLERS": "zhen-agentd",
 		// Reads are open to the networks named here. This one is a
 		// documentation network (RFC 5737), so this test needs a login even
 		// to read.
 		"AUTH_ANONYMOUS_FROM": "192.0.2.0/24",
 		"KANBAN_RUNBOOKS_DIR": at("runbooks")}),
-		append(slices.Clone(well), "TIMEGURU_ADDR", "AUTH_ISSUER_URL", "KANBAN_RUNBOOKS_DIR")...)
+		append(slices.Clone(well), "KANBAN_LISTEN", "TIMEGURU_ADDR", "AUTH_ISSUER_URL", "KANBAN_RUNBOOKS_DIR")...)
 }
 
 // build makes the binaries, the certificates and the service keys, by the

@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"unheaded/pkg/httputil"
+
 	"github.com/google/uuid"
 	// Using package-level log from main.go (Kingdom's native logger)
 )
@@ -199,7 +201,8 @@ func rateLimitMiddleware(limiter *RateLimiter) func(http.Handler) http.Handler {
 			// Exempt long-lived streaming endpoints from rate limiting.
 			// SSE and WebSocket connections are persistent — consuming a
 			// token per reconnect attempt causes cascading rate limit failures.
-			if r.URL.Path == "/ws" || r.URL.Path == "/api/v1/stream" {
+			// Probes too: a busy client must not make the board look down.
+			if r.URL.Path == "/ws" || r.URL.Path == "/api/v1/stream" || httputil.IsProbePath(r.URL.Path) {
 				next.ServeHTTP(w, r)
 				return
 			}

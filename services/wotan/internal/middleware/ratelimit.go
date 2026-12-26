@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/time/rate"
 	"unheaded/pkg/auth"
+	"unheaded/pkg/httputil"
 )
 
 // RateLimiter implements token bucket rate limiting per client
@@ -87,9 +88,15 @@ func (rl *RateLimiter) cleanupRoutine() {
 	}
 }
 
-// Middleware returns HTTP middleware for rate limiting
+// Middleware returns HTTP middleware for rate limiting. /health, /ready and
+// /metrics pass it: a probe has no service identity, so it shares a bucket
+// with every other caller of its address.
 func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if httputil.IsProbePath(r.URL.Path) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		limiter := rl.GetLimiter(rl.limitKey(r))
 
 		if !limiter.Allow() {

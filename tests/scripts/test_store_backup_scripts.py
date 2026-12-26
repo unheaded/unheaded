@@ -10,6 +10,7 @@ scripts/backup/test-store-backups.sh runs the same scripts on real stores."""
 import os
 import pathlib
 import re
+import resource
 import stat
 import subprocess
 import time
@@ -124,6 +125,8 @@ def test_clickhouse_backup_and_drill(rig):
     assert p.returncode == 0, p.stderr
     log = (rig.tmp / "docker.log").read_text(encoding="utf-8")
     assert f"-v {rig.sets}/{name}:/backups/{name}:ro" in log
+    # The client reads its password from the container's environment itself.
+    assert "exec clickhouse-client --user" in log and "--password" not in log
 
 
 @pytest.mark.parametrize("plant", ['ln -s "$VICTIM" "$DROP/LATEST"', 'ln -s "$VICTIM" "$DROP/.LATEST.tmp"', 'ln -s "$VICTIM" "$DROP/$n.SHA256SUMS"',
@@ -198,6 +201,57 @@ def test_the_old_layout_is_taken_over(rig):
     kept = [n for n in names(rig.sets) if re.fullmatch(r"ch-\w+", n)]
     assert len(kept) == 3 and kept[0] == old[4]
     assert [n for n in names(rig.drop) if re.fullmatch(r"ch-\w+", n)] == [old[4]]
+
+
+@pytest.mark.parametrize("script", ["clickhouse-backup.sh", "victoria-backup.sh"])
+def test_the_set_is_on_the_disk_before_latest_names_it(rig, script):
+    rig.snapshot()
+    sets = rig.sets if script.startswith("click") else rig.vm
+    (sets / "LATEST").write_text("the one before\n", encoding="utf-8")
+    stub = rig.tmp / "bin/sync"
+    stub.write_text('#!/bin/sh\n{ echo "sync $*"; cat "$2/LATEST"; ls "$2" "$DROP"; } >"$SYNCED"\n', encoding="utf-8")
+    stub.chmod(0o755)
+    p = rig.run(script, SYNCED=str(rig.tmp / "synced"))
+    assert p.returncode == 0, p.stderr
+    name = (sets / "LATEST").read_text(encoding="utf-8").strip()
+    seen = (rig.tmp / "synced").read_text(encoding="utf-8").splitlines()
+    assert seen[:2] == [f"sync -f {sets}", "the one before"]
+    assert {name, f"{name}.SHA256SUMS", f"{name}.meta.env"} <= set(seen)
+    if sets == rig.sets:
+        assert seen.count(name) == 2  # ClickHouse's own copy is there still
+    # A set that did not reach the disk is not named.
+    stub.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    assert rig.run(script).returncode != 0
+    assert (sets / "LATEST").read_text(encoding="utf-8").strip() == name
+
+
+def nest(top, depth):
+    """depth directories, one in the other: more than a process may open."""
+    top.mkdir()
+    fd = os.open(top, os.O_RDONLY)
+    for _ in range(depth):
+        os.mkdir("d", dir_fd=fd)
+        nxt = os.open("d", os.O_RDONLY, dir_fd=fd)
+        os.close(fd)
+        fd = nxt
+    os.close(fd)
+
+
+def test_an_old_set_that_will_not_go_is_a_warning(rig):
+    """A container planted it; the backup is complete without its removal."""
+    old_layout(rig, "ch-20200101T000000Z")
+    nest(rig.drop / "ch-20200102T000000Z", 600)
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (256, hard))  # the script inherits it; a unit's is 1024
+    try:
+        p = rig.run("clickhouse-backup.sh", CH_BACKUP_KEEP="1")
+        assert p.returncode == 0, p.stderr
+        assert "1 old sets could not be removed" in p.stderr and "backup complete" in p.stdout
+        assert (rig.prom / "store_backup_clickhouse.prom").exists()
+        assert names(rig.drop) == ["ch-20200102T000000Z"]  # the other one went
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+        subprocess.run(["rm", "-rf", str(rig.drop / "ch-20200102T000000Z")], check=True)
 
 
 @pytest.mark.parametrize("script", ["clickhouse-backup.sh", "clickhouse-drill.sh", "victoria-backup.sh", "victoria-drill.sh"])

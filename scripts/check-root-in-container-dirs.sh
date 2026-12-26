@@ -15,8 +15,9 @@
 # of the tree (${VAR:-default} read as its default), everything under
 # /var/lib/docker/volumes, and whatever a script asks `docker inspect` for
 # (.Mounts). Scripts: those in Exec*= of a unit under deploy/systemd or
-# systemd with no User= (or root), found by name under scripts/, and the
-# scripts of the same directory they name. The unit's Environment= counts.
+# systemd with no User= (or root), and in any unit those whose line begins
+# with + or !, which systemd runs as root whatever User= says. They are found
+# by name under scripts/, and the scripts of the same directory they name. The unit's Environment= counts.
 #
 # A shell variable that holds such a path is followed through assignments. A
 # command that is given one, or a redirection to one, is a finding, unless it
@@ -258,10 +259,14 @@ def unit_scripts():
         for unit in sorted((root / d).rglob("*.service")):
             text = unit.read_text(encoding="utf-8")
             user = re.findall(r"(?m)^User=(.*)$", text)
-            if (user and user[-1].strip() not in ("", "root", "0")) or re.search(r"(?mi)^DynamicUser=(yes|true|1|on)", text) or "user" in unit.relative_to(root / d).parts[:-1]:
+            if "user" in unit.relative_to(root / d).parts[:-1]:
                 continue
+            execs = re.findall(r"(?m)^Exec\w+=(.*)$", text)
+            if (user and user[-1].strip() not in ("", "root", "0")) or re.search(r"(?mi)^DynamicUser=(yes|true|1|on)", text):
+                # systemd runs a line with + or ! before the path as root all the same.
+                execs = [ln for ln in execs if re.match(r"\s*[@:-]*[+!]", ln)]
             env = dict(re.findall(r"(?m)^Environment=\"?(" + NAME + r")=([^\"\n]*)", text))
-            for name in sorted({m.rsplit("/", 1)[-1] for ln in re.findall(r"(?m)^Exec\w+=(.*)$", text) for m in re.findall(r"[^\s\"'=]+\.(?:sh|py)\b", ln)}):
+            for name in sorted({m.rsplit("/", 1)[-1] for ln in execs for m in re.findall(r"[^\s\"'=]+\.(?:sh|py)\b", ln)}):
                 if name not in by_name:
                     problems.append(f"{unit.relative_to(root)} runs {name} as root, and no script under scripts/ has that name")
                     continue

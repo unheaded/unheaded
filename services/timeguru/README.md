@@ -99,7 +99,8 @@ Configuration is loaded from environment variables:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `PORT` | `8000` | HTTP server port |
+| `PORT` | `19000` | HTTP server port |
+| `TIMEGURU_LISTEN` | empty (every interface on `PORT`) | Listen addresses, comma-separated `host:port`, in place of `PORT` |
 | `WOTAN_ADDR` | `localhost:9090` | Wotan server address |
 | `DB_PATH` | `./data/timeguru.db` | SQLite database path |
 

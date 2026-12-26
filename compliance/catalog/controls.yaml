@@ -1102,15 +1102,16 @@ controls:
       On west and east, the effective sshd configuration (sshd -T, with
       Include and Match resolved) refuses passwords and keyboard-interactive
       login, root login and empty passwords, disables X11 forwarding, allows
-      at most 4 authentication attempts per connection, and times out idle
-      sessions within 5 minutes. Read locally or over ssh; each record names
-      its host.
+      at most 4 authentication attempts per connection, and asks a client
+      that has gone quiet for a sign of life at least every 5 minutes, so a
+      connection whose client is gone ends. A session left idle does not end
+      by this. Read locally or over ssh; each record names its host.
       Also (CIS 5.1): no host-based or rhosts authentication, login grace 60s or less, INFO logging, at most 10 sessions, no user environment, PAM on, forwarding off, no GSSAPI.
     rationale: >-
       Remote access restricted to strong authentication (AC-17; IA-2
       identification and authentication by key, not password; 800-171
-      03.01.12), limited unsuccessful attempts (AC-7; 03.01.08) and idle
-      termination, as enforced configuration (CM-6); CSF PR.AA-03 users and
+      03.01.12), limited unsuccessful attempts (AC-7; 03.01.08) and the end
+      of dead connections, as enforced configuration (CM-6); CSF PR.AA-03 users and
       services authenticated; ISO A.8.5 secure authentication; SOC 2 CC6.1.
       Values follow the CIS benchmark's SSH server section.
       CIS Ubuntu 24.04 sshd: ClientAliveInterval (5.1.7), MaxAuthTries (5.1.16), PermitEmptyPasswords (5.1.19), PermitRootLogin (5.1.20); password and keyboard-interactive login are stricter than the benchmark asks.
