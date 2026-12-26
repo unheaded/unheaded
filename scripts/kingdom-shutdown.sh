@@ -49,8 +49,9 @@ DRY_RUN=false
 # replaces the mark, may not, so the default covers a reboot and a manual
 # start, not a month: a stale "all" mark mutes ContainerStopped and reads
 # every SLO good (review 2026-11-15, REV-2). A longer planned stop names its
-# length with --planned.
-PLANNED_FOR=2h
+# length with --planned. KINGDOM_PLANNED_FOR (kingdom.env) is a host's own
+# default: one whose containers come back by themselves needs only the reboot.
+PLANNED_FOR="${KINGDOM_PLANNED_FOR:-2h}"
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
