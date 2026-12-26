@@ -43,7 +43,9 @@ PW="throwaway-$RANDOM$RANDOM"
 ZPW="zhen-$RANDOM$RANDOM"
 KPW="kanban-$RANDOM$RANDOM"
 APP=""
+PAGE=""
 cleanup() {
+	if [[ -n "$PAGE" ]]; then kill "$PAGE" 2>/dev/null || true; fi
 	if [[ -n "$APP" ]]; then kill "$APP" 2>/dev/null || true; fi
 	"${DOCKER[@]}" unpause "$N" >/dev/null 2>&1 || true
 	"${DOCKER[@]}" stop "$N" >/dev/null 2>&1 || true
@@ -140,7 +142,14 @@ if until_is 20 "as shown" title; then pass "the program shows the Well's cards";
 	tail -10 "$TMP/app.out" | sed 's/^/    /'
 fi
 SEEN="$(get /prog | field 'd["updated_at"]')"
+# An open page: the change has to come down its stream, not only be there for
+# whoever asks.
+curl -s -N "http://127.0.0.1:$HTTP/api/v1/stream" >"$TMP/stream.out" &
+PAGE=$!
+until_is 5 1 grep -c '"type":"board.state"' "$TMP/stream.out" || true
 sa "UPDATE kanban_tasks SET title = 'by SQL' WHERE id = 'prog'" >/dev/null
+if until_is 5 1 grep -c '"title":"by SQL"' "$TMP/stream.out"; then pass "a change by SQL reaches an open page"; else fail "a change by SQL reaches an open page"; fi
+kill "$PAGE" 2>/dev/null || true
 if until_is 5 "by SQL" title; then pass "a change by SQL shows without a restart"; else fail "a change by SQL shows without a restart"; fi
 code="$(put prog "{\"title\": \"old page\", \"updated_at\": \"$SEEN\"}")"
 if [[ "$code" == 409 && "$(sa "SELECT title FROM kanban_tasks WHERE id = 'prog'")" == "by SQL" && "$(field 'd["task"]["title"]' <"$TMP/put.out")" == "by SQL" ]]; then
