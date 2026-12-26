@@ -26,7 +26,7 @@ The script above installs every row but Claude Code. By hand:
 
 | Tool | Version | Install | Check |
 |------|---------|---------|-------|
-| Go | 1.26+ (go.mod toolchain go1.27.4) | [go.dev/dl](https://go.dev/dl/) | `go version` |
+| Go | 1.26+ (go.mod toolchain go1.27.5) | [go.dev/dl](https://go.dev/dl/) | `go version` |
 | Rust | stable (`make build`); nightly with `rust-src` (`make ebpf`) | `apt install rustup`, then `rustup default stable` | `rustc --version` |
 | Docker + Compose | 24+ | `apt install docker.io docker-compose-v2 docker-buildx`, or [docs.docker.com](https://docs.docker.com/engine/install/) | `docker compose version` |
 | Claude Code | latest | `curl -fsSL https://claude.ai/install.sh \| bash` (native installer; no Node or npm, ADR-006) | `claude --version` |

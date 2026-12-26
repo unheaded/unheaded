@@ -79,7 +79,7 @@ All Dockerfiles follow consistent patterns:
 
 ### Build Arguments
 ```
-ARG GO_VERSION=1.27.4
+ARG GO_VERSION=1.27.5
 ARG VERSION=dev
 ARG BUILD_DATE=unknown
 ARG COMMIT=unknown

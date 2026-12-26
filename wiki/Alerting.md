@@ -554,6 +554,10 @@ rule points at an existing runbook or comes with one (runbook/v1,
 
 `runbooks/observe/slo-error-budget-burn.yaml`. The mail's `Check:` line holds that SLO's first steps. If it fired and nothing was wrong, that is a false positive: fix the SLI or the objective in the policy.
 
+### Tickets that ended unseen
+
+Alertmanager says "resolved" once. An alert that ended while the stack was off was never said to have ended, and its ticket stayed in every digest (west, until 2026-12-26: 43 of 45, the oldest from 2026-11-15). Every five minutes the mailer asks Alertmanager (`ALERTMANAGER_URL`) what it holds, silenced and inhibited alerts included. A ticket that is missing from twelve answers in a row is closed, and the next digest says so: "ended unseen while the alert path was off", one line when there are more than five. An answer that fails changes nothing, and while no pipeline heartbeat comes the count starts again: an empty Alertmanager may only mean that Prometheus is down.
+
 ## Proven by
 
 - `go test ./cmd/alert-policy ./cmd/alert-mailer`:

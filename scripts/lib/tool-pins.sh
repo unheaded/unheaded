@@ -37,8 +37,8 @@ BUF_VERSION="1.76.0"
 BUF_SHA256="a5207dc47826c273d84ce310b803e802c44d5de7d00e999ab3f240905696a0b8" # buf-Linux-x86_64 (bare binary; sha256.txt)
 
 # hadolint runs from its image, pinned by digest (scripts/check-hadolint.sh).
-HADOLINT_VERSION="2.16.1"
-HADOLINT_IMAGE_DIGEST="sha256:852e4609764fec1b365d00938c39b88e985ed0cee41232a0a7650806f785965c" # hadolint/hadolint:v<v>-alpine
+HADOLINT_VERSION="2.17.0"
+HADOLINT_IMAGE_DIGEST="sha256:4bddb3dfc0f5183dfd32ddd0d63b4371a472b1845dd967aef63bc2cd7a89a480" # hadolint/hadolint:v<v>-alpine
 
 # trivy's misconfig ratchet (scripts/check-trivy-misconfig.sh) compares against a
 # baseline, so CI and a local seed must run the same trivy AND the same checks

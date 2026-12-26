@@ -220,6 +220,7 @@ type Mailer struct {
 	send      Sender
 	now       func() time.Time
 	statePath string
+	absent    map[string]int // open tickets Alertmanager did not have at the last looks, by how many in a row
 	st        state
 	count     func(urgency, outcome string)
 	started   time.Time // the pipeline's grace runs from here after a start
@@ -584,8 +585,13 @@ func (m *Mailer) page(w Webhook, retry bool) error {
 	// still fires.
 	newSLO := false
 	var waits []Alert
+	began := m.pageBegan(firing)
 	for _, n := range names {
-		if contains(m.st.PageFiring, n) {
+		// Told already, and still the same one: all of it began before the last
+		// mail. One that began since is another, even when nobody was told that
+		// the one before had ended: the all-clear was held by a cap, refused by
+		// the relay, or never came because the host went off for the night.
+		if contains(m.st.PageFiring, n) && !began[n].After(m.st.PageMailedAt) {
 			continue
 		}
 		if !m.keyMailedRecently(n, now) {
@@ -802,6 +808,60 @@ func (m *Mailer) keep(alerts []Alert, urgent bool) {
 			m.st.Urgent[key] = true
 		}
 	}
+}
+
+// reconcileEvery is how often Alertmanager is asked what it holds, and
+// endedAfterLooks how many answers in a row must lack a ticket before it is
+// taken as ended: an hour. An Alertmanager that has just started holds nothing
+// until Prometheus hands it what fires, which is a minute or two. Looks, not
+// hours: a host that was off for a night has not looked.
+const (
+	reconcileEvery  = 5 * time.Minute
+	endedAfterLooks = 12
+)
+
+// Reconcile closes the tickets of alerts that ended unseen. Alertmanager says
+// "resolved" once, to whoever is there; an alert that ends while the stack is
+// off is never said to have ended, and its ticket stayed in every digest. held
+// is every alert Alertmanager has now, by fingerprint. While the alert path is
+// silent its answer proves nothing, and the count starts again.
+func (m *Mailer) Reconcile(held map[string]bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	defer m.publish()
+	if m.cfg.PipelineSilentAfter > 0 && m.now().Sub(m.st.PipelineLast) > m.cfg.PipelineSilentAfter {
+		m.absent = nil
+		return nil
+	}
+	absent := map[string]int{}
+	var ended []Alert
+	for key, a := range m.st.Tickets {
+		if a.Fingerprint == "" || held[a.Fingerprint] {
+			continue
+		}
+		if absent[key] = m.absent[key] + 1; absent[key] < endedAfterLooks {
+			continue
+		}
+		delete(absent, key)
+		delete(m.st.Tickets, key)
+		delete(m.st.Urgent, key)
+		ended = append(ended, a)
+	}
+	m.absent = absent
+	if len(ended) == 0 {
+		return nil
+	}
+	sort.Slice(ended, func(i, j int) bool { return ended[i].StartsAt.Before(ended[j].StartsAt) })
+	since := func(a Alert) string { return a.StartsAt.In(m.cfg.Loc).Format("Jan 2 15:04") }
+	if len(ended) > 5 {
+		m.st.Resolved = append(m.st.Resolved, fmt.Sprintf("%d tickets ended unseen, while the alert path was off; the oldest was open since %s", len(ended), since(ended[0])))
+	} else {
+		for _, a := range ended {
+			m.st.Resolved = append(m.st.Resolved, fmt.Sprintf("%s%s, open since %s, ended unseen while the alert path was off", name(a), tierNote(a), since(a)))
+		}
+	}
+	log.Info().Int("ended", len(ended)).Int("open", len(m.st.Tickets)).Msg("tickets closed: Alertmanager no longer has their alerts")
+	return m.save()
 }
 
 // PipelineSeen records a pipeline receipt: Alertmanager handed over its
@@ -1273,6 +1333,19 @@ func (m *Mailer) pageNames(as []Alert) []string {
 		}
 	}
 	sort.Strings(out)
+	return out
+}
+
+// pageBegan is when the oldest alert of each page key began. The oldest: a
+// second tier that joins a burn already told of is no news.
+func (m *Mailer) pageBegan(as []Alert) map[string]time.Time {
+	out := map[string]time.Time{}
+	for _, a := range as {
+		n := m.pageKey(a)
+		if t, ok := out[n]; !ok || a.StartsAt.Before(t) {
+			out[n] = a.StartsAt
+		}
+	}
 	return out
 }
 

@@ -356,6 +356,10 @@ type app struct {
 	ls     *listeners
 	probe  *prober
 	failed chan struct{} // a listener stopped serving
+	// am is asked every lookEvery what fires, to close what ended unseen
+	// (Reconcile); nil on a standby, which takes no alert.
+	am        *alertmanagerSource
+	lookEvery time.Duration
 }
 
 // newApp builds everything a configuration asks for and binds nothing. The
@@ -367,8 +371,13 @@ func newApp(ctx context.Context, cfg *runConfig, getenv func(string) string, now
 		return nil, fmt.Errorf("state: %w", err)
 	}
 	names, pass := readyNames(cfg)
-	a := &app{cfg: cfg, m: m, reg: metrics.NewRegistry(), ready: newReadyChecks(names, pass...), failed: make(chan struct{}, 1)}
+	a := &app{cfg: cfg, m: m, reg: metrics.NewRegistry(), ready: newReadyChecks(names, pass...), failed: make(chan struct{}, 1), lookEvery: reconcileEvery}
 	m.ready, m.role = a.ready, cfg.role
+	if !m.refusesAlerts() {
+		if a.am, err = alertmanagerFromEnv(getenv); err != nil {
+			log.Error().Err(err).Msg("open tickets are not held against Alertmanager")
+		}
+	}
 
 	msgs := metrics.NewCounterVec("unheaded_alert_mailer_messages_total",
 		"Mails by urgency and outcome: sent, dry-run, capped (held back by max_per_day), capped-hour (by max_per_hour), failed (relay refused; tried again), unconfirmed (the relay had the whole mail and did not answer), unknown (tries at a digest that left no outcome); alert/standby-refused is a webhook a standby did not take",
@@ -465,6 +474,13 @@ func (a *app) start(ctx context.Context) error {
 		return err
 	}
 	go a.probe.run(ctx, a.cfg.probeEvery, a.cfg.relayProbeEvery)
+	if a.am != nil {
+		look := time.NewTicker(a.lookEvery)
+		go func() {
+			defer look.Stop()
+			reconcileLoop(ctx, look.C, a.am, a.m)
+		}()
+	}
 	return nil
 }
 

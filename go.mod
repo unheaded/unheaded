@@ -23,7 +23,10 @@ go 1.26.0
 //
 // 1.27.4 on 2026-11-15: net/http HTTP/1 server crash, a MaxBytesReader
 // header race (GO-2026-6859), reachable from every HTTP server here.
-toolchain go1.27.4
+// 1.27.5 on 2026-12-25: six reachable findings in net/http, its http2,
+// mime/multipart and encoding/json (GO-2026-7037, -7038, -7039, -7049, -7051,
+// -7052), with golang.org/x/net v0.64.0 for the two it shares.
+toolchain go1.27.5
 
 require (
 	github.com/anthropics/anthropic-sdk-go v1.84.0
@@ -33,10 +36,10 @@ require (
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/lib/pq v1.12.3
 	github.com/rs/zerolog v1.35.1
-	golang.org/x/crypto v0.58.1-0.20261009181718-2f1f834330b2
-	golang.org/x/net v0.62.0
-	golang.org/x/sys v0.49.0
-	golang.org/x/text v0.43.0
+	golang.org/x/crypto v0.60.0
+	golang.org/x/net v0.64.0
+	golang.org/x/sys v0.50.0
+	golang.org/x/text v0.44.0
 	golang.org/x/time v0.16.0
 	google.golang.org/grpc v1.84.0
 	google.golang.org/protobuf v1.36.12
@@ -74,7 +77,7 @@ require (
 	go.opentelemetry.io/otel/sdk v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.yaml.in/yaml/v4 v4.0.0-rc.2 // indirect
-	golang.org/x/sync v0.24.0 // indirect
+	golang.org/x/sync v0.25.0 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261019180522-ce908d29299b // indirect
 	modernc.org/libc v1.79.0 // indirect
 	modernc.org/mathutil v1.7.1 // indirect

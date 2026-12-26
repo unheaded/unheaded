@@ -15,10 +15,12 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -557,6 +559,46 @@ func TestLoadSettingsPlannedMax(t *testing.T) {
 		if (err == nil) != (tc.want != 0) || (err == nil && s.beatWindows().plannedMax != tc.want) || (err != nil && !strings.Contains(err.Error(), "beat.planned_max")) {
 			t.Errorf("%q: %s, %v; want %s", tc.line, s.BeatPlannedMax, err, tc.want)
 		}
+	}
+}
+
+// A started mailer asks its Alertmanager what fires, so that a ticket whose
+// alert ended unseen is closed; a standby has none to ask.
+func TestAStartedMailerLooksAtAlertmanager(t *testing.T) {
+	for _, role := range []string{expectations.RolePrimary, expectations.RoleStandby} {
+		var asked atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			asked.Add(1)
+			_, _ = w.Write([]byte("[]"))
+		}))
+		h := newHostEnv(t)
+		h.beats(t, "east", role, "west")
+		h.env["ALERT_MAILER_BEAT_ADDR"], h.env["ALERTMANAGER_URL"] = freeAddr(t), srv.URL
+		cfg, code, _, errOut := h.load(t, "--addr", freeAddr(t))
+		if cfg == nil {
+			t.Fatalf("exit %d: %s", code, errOut)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		a, err := newApp(ctx, cfg, h.get, time.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.lookEvery = 10 * time.Millisecond
+		if err := a.start(ctx); err != nil {
+			t.Fatal(err)
+		}
+		for end := time.Now().Add(2 * time.Second); time.Now().Before(end) && asked.Load() == 0 && role == expectations.RolePrimary; {
+			time.Sleep(5 * time.Millisecond)
+		}
+		if role == expectations.RoleStandby {
+			time.Sleep(100 * time.Millisecond)
+		}
+		if got := asked.Load() > 0; got != (role == expectations.RolePrimary) {
+			t.Errorf("a started %s asked its Alertmanager: %t", role, got)
+		}
+		cancel()
+		a.ls.shutdown(time.Second)
+		srv.Close()
 	}
 }
 

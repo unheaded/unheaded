@@ -383,13 +383,22 @@ type amAlert struct {
 // publishes.
 var mailerReceivers = map[string]bool{"page": true, "ticket": true}
 
-func (s *alertmanagerSource) fetch(ctx context.Context) ([]critMsg, error) {
-	q := url.Values{}
-	q.Set("active", "true")
-	q.Set("silenced", "false")
-	q.Set("inhibited", "false")
-	q.Set("unprocessed", "false")
-	q.Add("filter", `severity="critical"`)
+// held returns the fingerprint of every alert Alertmanager has, silenced and
+// inhibited ones too: those are there, only not told.
+func (s *alertmanagerSource) held(ctx context.Context) (map[string]bool, error) {
+	in, err := s.read(ctx, url.Values{"active": {"true"}, "silenced": {"true"}, "inhibited": {"true"}, "unprocessed": {"true"}})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(in))
+	for _, a := range in {
+		out[a.Fingerprint] = true
+	}
+	return out, nil
+}
+
+// read asks for the alerts that match q.
+func (s *alertmanagerSource) read(ctx context.Context, q url.Values) ([]amAlert, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(s.base, "/")+"/api/v2/alerts?"+q.Encode(), nil)
 	if err != nil {
 		return nil, err
@@ -405,6 +414,20 @@ func (s *alertmanagerSource) fetch(ctx context.Context) ([]critMsg, error) {
 	var in []amAlert
 	if err := json.NewDecoder(io.LimitReader(resp.Body, amMaxBody)).Decode(&in); err != nil {
 		return nil, fmt.Errorf("alertmanager answer: %w", err)
+	}
+	return in, nil
+}
+
+func (s *alertmanagerSource) fetch(ctx context.Context) ([]critMsg, error) {
+	q := url.Values{}
+	q.Set("active", "true")
+	q.Set("silenced", "false")
+	q.Set("inhibited", "false")
+	q.Set("unprocessed", "false")
+	q.Add("filter", `severity="critical"`)
+	in, err := s.read(ctx, q)
+	if err != nil {
+		return nil, err
 	}
 	now := time.Now()
 	out := make([]critMsg, 0, len(in))
@@ -497,4 +520,24 @@ func critFromEnv(getenv func(string) string, reg *metrics.Registry) (*critPublis
 	p := newCritPublisher(&wotanCritSink{c: c, signer: signer}, reg)
 	p.am = am
 	return p, nil
+}
+
+// reconcileLoop holds the open tickets against what Alertmanager has, at every
+// tick until ctx ends. A look that fails changes nothing.
+func reconcileLoop(ctx context.Context, tick <-chan time.Time, am *alertmanagerSource, m *Mailer) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick:
+		}
+		held, err := am.held(ctx)
+		if err != nil {
+			log.Warn().Err(err).Msg("Alertmanager's alerts not read: open tickets stay as they are")
+			continue
+		}
+		if err := m.Reconcile(held); err != nil {
+			log.Error().Err(err).Msg("tickets closed, state not written: tried again at the next tick")
+		}
+	}
 }
