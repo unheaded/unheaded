@@ -135,10 +135,13 @@ func (f *File) Evaluators(r Row) []Evaluator {
 // warden answers for.
 func (f *File) Possible(r Row) []Evaluator { return f.possible(r) }
 
-// rulesPhase is the phase of S-MONITOR-MONITORS whose alerts are generated
-// from the registry (cmd/warden, rules.go). The others in the stack are
-// written by hand or made by another program.
-const rulesPhase = 2
+// fromRegistry reports whether an alert is generated from the registry
+// (cmd/warden, rules.go): those of phase 2 of S-MONITOR-MONITORS and the
+// delivery receipt's of phase 6. The others in the stack are written by hand
+// or made by another program.
+func (e Evaluator) fromRegistry() bool {
+	return e.Where == InStack && (e.Phase == 2 || e.Phase == 6)
+}
 
 // Rules names the generated alerts this row is owed, built or not: none for a
 // row that is not expected or whose rule is held back. `warden rules` makes
@@ -149,7 +152,7 @@ func (f *File) Rules(r Row) []string {
 	}
 	var out []string
 	for _, e := range f.possible(r) {
-		if e.Where == InStack && e.Phase == rulesPhase {
+		if e.fromRegistry() {
 			out = append(out, e.Name)
 		}
 	}

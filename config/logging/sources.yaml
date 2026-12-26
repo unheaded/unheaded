@@ -11,6 +11,8 @@
 # retention: audit | operational (docs/policy/retention-policy-v1-2026-05-06.md: audit logs 90 d
 #            online + 1 y archive; operational 90 d; the Pi-hole query DB keeps 91 d itself)
 # status:    shipped | gap | blocked:<D#|FND-#> | excluded:<reason>
+# cause:     why a gap or a blocked source does not arrive, in a few words; the daily digest
+#            says one sentence for each cause, so rows of one cause carry the same words
 # canary:    logger | http-get | dns-query | none: <reason>
 #
 # Privacy (Step 28): pihole/pihole-log and lan/dns-queries name every LAN client
@@ -144,6 +146,7 @@ sources:
     owner: architect
     status: "blocked:FND-001"
     since: "2026-11-03"
+    cause: held by finding FND-001 until they are seen shipping
   - id: west/fail2ban
     host: west
     kind: journal-unit
@@ -268,6 +271,7 @@ sources:
     owner: moatghost
     status: gap
     since: "2026-11-03"
+    cause: files on west that nothing reads yet
     note: "D6: file source, auditd log_group = adm; systemd-journald-audit.socket stays disabled"
   - id: west/nginx-access
     host: west
@@ -279,6 +283,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-03"
+    cause: files on west that nothing reads yet
   - id: west/nginx-error
     host: west
     kind: file
@@ -289,6 +294,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-03"
+    cause: files on west that nothing reads yet
   - id: west/nginx-apt-access
     host: west
     kind: file
@@ -299,6 +305,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-03"
+    cause: files on west that nothing reads yet
     note: "apt repo vhost (2026-11-03); who installs what"
   - id: west/nginx-apt-error
     host: west
@@ -310,6 +317,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-03"
+    cause: files on west that nothing reads yet
   - id: west/fail2ban-log
     host: west
     kind: file
@@ -320,6 +328,7 @@ sources:
     owner: sentinel
     status: gap
     since: "2026-11-03"
+    cause: files on west that nothing reads yet
   - id: west/dpkg
     host: west
     kind: file
@@ -330,6 +339,7 @@ sources:
     owner: moatghost
     status: gap
     since: "2026-11-03"
+    cause: files on west that nothing reads yet
   - id: west/apt-history
     host: west
     kind: file
@@ -340,6 +350,7 @@ sources:
     owner: moatghost
     status: gap
     since: "2026-11-03"
+    cause: files on west that nothing reads yet
   - id: west/unattended-upgrades
     host: west
     kind: file
@@ -350,6 +361,7 @@ sources:
     owner: moatghost
     status: gap
     since: "2026-11-03"
+    cause: files on west that nothing reads yet
   - id: west/file-frr-frr
     host: west
     kind: file
@@ -453,6 +465,7 @@ sources:
     owner: developer
     status: "blocked:FND-001"
     since: "2026-11-03"
+    cause: held by finding FND-001 until they are seen shipping
   - id: west/compose-dashboard-backend
     host: west
     kind: journal-container
@@ -503,6 +516,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-03"
+    cause: containers that log to json files and not to the journal
     note: "D5: move from json-file to the journald driver (Phase 4)"
   - id: west/compose-clickhouse-schema
     host: west
@@ -514,6 +528,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-03"
+    cause: containers that log to json files and not to the journal
     note: "D5: move from json-file to the journald driver (Phase 4)"
   - id: west/compose-coredns
     host: west
@@ -525,6 +540,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-03"
+    cause: containers that log to json files and not to the journal
     note: "D5: move from json-file to the journald driver (Phase 4)"
   - id: west/compose-grafana
     host: west
@@ -536,6 +552,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-03"
+    cause: containers that log to json files and not to the journal
     note: "D5: move from json-file to the journald driver (Phase 4)"
   - id: west/compose-postgres
     host: west
@@ -547,6 +564,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-03"
+    cause: containers that log to json files and not to the journal
     note: "D5: move from json-file to the journald driver (Phase 4)"
   - id: west/compose-traefik
     host: west
@@ -558,6 +576,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-03"
+    cause: containers that log to json files and not to the journal
     note: "D5: move from json-file to the journald driver (Phase 4)"
   - id: west/compose-victoria
     host: west
@@ -569,6 +588,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-03"
+    cause: containers that log to json files and not to the journal
     note: "D5: move from json-file to the journald driver (Phase 4)"
   - id: west/compose-volume-init
     host: west
@@ -580,6 +600,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-03"
+    cause: containers that log to json files and not to the journal
     note: "D5: move from json-file to the journald driver (Phase 4)"
   - id: west/compose-vector
     host: west
@@ -600,6 +621,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-03"
+    cause: containers that log to json files and not to the journal
     note: "alert path (monitoring/docker-compose.yml); D5 applies; ADR-117 retired this stack's grafana, loki and victoriametrics on 2026-11-11, prometheus stays as rule evaluator"
   - id: west/monitoring-alertmanager
     host: west
@@ -611,6 +633,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-03"
+    cause: containers that log to json files and not to the journal
     note: "alert path (monitoring/docker-compose.yml); D5 applies; ADR-117 retired this stack's grafana, loki and victoriametrics on 2026-11-11, prometheus stays as rule evaluator"
   - id: west/monitoring-alert-mailer
     host: west
@@ -622,6 +645,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-03"
+    cause: containers that log to json files and not to the journal
     note: "alert path (monitoring/docker-compose.yml); D5 applies; ADR-117 retired this stack's grafana, loki and victoriametrics on 2026-11-11, prometheus stays as rule evaluator"
   - id: west/monitoring-volume-init
     host: west
@@ -633,6 +657,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-03"
+    cause: containers that log to json files and not to the journal
     note: "alert path (monitoring/docker-compose.yml); D5 applies; ADR-117 retired this stack's grafana, loki and victoriametrics on 2026-11-11, prometheus stays as rule evaluator"
   - id: pihole/pihole-log
     host: pihole
@@ -724,6 +749,7 @@ sources:
     owner: sentinel
     status: "blocked:D7"
     since: "2026-11-03"
+    cause: the devices' own settings wait for a hand
     note: "LAN devices stopped using Pi-hole on 2026-08-22 (router DHCP DNS); Stevie's hand: router DHCP DNS -> 192.168.69.184. Until then this row sees west's own queries only"
   - id: east/kernel
     host: east
@@ -735,6 +761,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-03"
+    cause: east has no log shipper yet
     note: "D4: ships once vector-east is installed (Step 170)"
   - id: east/ssh
     host: east
@@ -746,6 +773,7 @@ sources:
     owner: sentinel
     status: gap
     since: "2026-11-03"
+    cause: east has no log shipper yet
     note: "D4: ships once vector-east is installed (Step 170)"
   - id: east/auditd
     host: east
@@ -757,6 +785,7 @@ sources:
     owner: moatghost
     status: gap
     since: "2026-11-03"
+    cause: east has no log shipper yet
     note: "D4: ships once vector-east is installed (Step 170)"
   - id: east/bird
     host: east
@@ -768,6 +797,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-03"
+    cause: east has no log shipper yet
     note: "D4: ships once vector-east is installed (Step 170)"
   - id: east/lldpd
     host: east
@@ -779,6 +809,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-03"
+    cause: east has no log shipper yet
     note: "D4: ships once vector-east is installed (Step 170)"
   - id: east/chrony
     host: east
@@ -790,6 +821,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-03"
+    cause: east has no log shipper yet
     note: "D4: ships once vector-east is installed (Step 170)"
   - id: east/huginn
     host: east
@@ -801,6 +833,7 @@ sources:
     owner: developer
     status: gap
     since: "2026-11-03"
+    cause: east has no log shipper yet
     note: "D4: ships once vector-east is installed (Step 170)"
   - id: east/node-exporter
     host: east
@@ -812,6 +845,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-03"
+    cause: east has no log shipper yet
     note: "D4: ships once vector-east is installed (Step 170)"
   - id: east/unheaded-akira
     host: east
@@ -823,6 +857,7 @@ sources:
     owner: developer
     status: gap
     since: "2026-11-03"
+    cause: east has no log shipper yet
     note: "D4: ships once vector-east is installed (Step 170)"
   - id: east/unheaded-architect
     host: east
@@ -834,6 +869,7 @@ sources:
     owner: developer
     status: gap
     since: "2026-11-03"
+    cause: east has no log shipper yet
     note: "still a host unit on east until plan 6 (S-EAST-PAIR) removes it; the code was removed and archived (ADR-147 decision 7)"
   - id: east/unheaded-captain
     host: east
@@ -845,6 +881,7 @@ sources:
     owner: developer
     status: gap
     since: "2026-11-03"
+    cause: east has no log shipper yet
     note: "still a host unit on east until plan 6 (S-EAST-PAIR) removes it; the code was removed and archived (ADR-147 decision 7)"
   - id: east/unheaded-chaos-controller
     host: east
@@ -856,6 +893,7 @@ sources:
     owner: developer
     status: gap
     since: "2026-11-03"
+    cause: east has no log shipper yet
     note: "D4: ships once vector-east is installed (Step 170)"
   - id: east/unheaded-dashboard
     host: east
@@ -867,6 +905,7 @@ sources:
     owner: developer
     status: gap
     since: "2026-11-03"
+    cause: east has no log shipper yet
     note: "the unit that runs since 2026-12-07, before that unheaded-dashboard-backend.service. D4: ships once vector-east is installed (Step 170)"
   - id: east/unheaded-kanban
     host: east
@@ -878,6 +917,7 @@ sources:
     owner: developer
     status: gap
     since: "2026-11-03"
+    cause: east has no log shipper yet
     note: "the unit that runs since 2026-12-07, before that unheaded-kanban-app.service. D4: ships once vector-east is installed (Step 170)"
   - id: east/unheaded-kev-poller
     host: east
@@ -889,6 +929,7 @@ sources:
     owner: sentinel
     status: gap
     since: "2026-11-03"
+    cause: east has no log shipper yet
     note: "D4: ships once vector-east is installed (Step 170)"
   - id: east/unheaded-micromanager
     host: east
@@ -900,6 +941,7 @@ sources:
     owner: developer
     status: gap
     since: "2026-11-03"
+    cause: east has no log shipper yet
     note: "still a host unit on east until plan 6 (S-EAST-PAIR) removes it; the code was removed and archived (ADR-147 decision 7)"
   - id: east/unheaded-trace-collector
     host: east
@@ -911,6 +953,7 @@ sources:
     owner: developer
     status: gap
     since: "2026-11-03"
+    cause: east has no log shipper yet
     note: "D4: ships once vector-east is installed (Step 170)"
   - id: east/unheaded-unheaded-daemon
     host: east
@@ -931,6 +974,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-03"
+    cause: east has no log shipper yet
     note: "D4: ships once vector-east is installed (Step 170)"
   - id: east/audit-log
     host: east
@@ -942,6 +986,7 @@ sources:
     owner: moatghost
     status: gap
     since: "2026-11-03"
+    cause: east has no log shipper yet
     note: "D6, via vector-east"
   - id: east/dpkg
     host: east
@@ -953,6 +998,7 @@ sources:
     owner: moatghost
     status: gap
     since: "2026-11-03"
+    cause: east has no log shipper yet
   - id: east/apt-history
     host: east
     kind: file
@@ -963,6 +1009,7 @@ sources:
     owner: moatghost
     status: gap
     since: "2026-11-03"
+    cause: east has no log shipper yet
   - id: east/unattended-upgrades
     host: east
     kind: file
@@ -973,6 +1020,7 @@ sources:
     owner: moatghost
     status: gap
     since: "2026-11-03"
+    cause: east has no log shipper yet
   - id: east/file-auth
     host: east
     kind: file
@@ -1406,6 +1454,7 @@ sources:
     owner: sentinel
     status: gap
     since: "2026-11-04"
+    cause: the relay's own test line is not sent yet
     note: "west sending to its own relay; Phase 6 Step 144's canary"
   - id: device:192.168.69.129
     host: device:192.168.69.129
@@ -1417,6 +1466,7 @@ sources:
     owner: sentinel
     status: "blocked:D7"
     since: "2026-11-03"
+    cause: the devices' own settings wait for a hand
     note: "router / access point; Stevie names the model and whether it can send syslog"
   - id: device:192.168.69.148
     host: device:192.168.69.148
@@ -1428,6 +1478,7 @@ sources:
     owner: sentinel
     status: "blocked:D7"
     since: "2026-11-03"
+    cause: the devices' own settings wait for a hand
     note: "unnamed LAN device; Stevie names it"
   - id: device:192.168.69.132
     host: device:192.168.69.132
@@ -1458,6 +1509,7 @@ sources:
     owner: architect
     status: "blocked:FND-001"
     since: "2026-11-03"
+    cause: held by finding FND-001 until they are seen shipping
     note: "boot-time nft load; one line per boot"
   - id: west/unheaded-host-settings
     host: west
@@ -1469,6 +1521,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-15"
+    cause: units that are not installed on west yet
     note: "S-WEST-GROUND drift check; installed in its Phase 8 (attended); prints verdicts and paths only"
   - id: west/unheaded-upc-netns
     host: west
@@ -1491,6 +1544,7 @@ sources:
     owner: architect
     status: "blocked:FND-001"
     since: "2026-11-03"
+    cause: held by finding FND-001 until they are seen shipping
     note: "template; UPC boots on demand"
   - id: west/unheaded-well-backup
     host: west
@@ -1532,6 +1586,7 @@ sources:
     owner: architect
     status: "blocked:FND-001"
     since: "2026-11-03"
+    cause: held by finding FND-001 until they are seen shipping
     note: "timer disabled 2026-11-03; unit present"
   - id: west/unheaded-nft
     host: west
@@ -1543,6 +1598,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-03"
+    cause: units that are not installed on west yet
     note: "unit file exists; not installed on west yet (firewall apply is attended)"
   - id: east/unheaded-baseline
     host: east
@@ -1554,6 +1610,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-03"
+    cause: east has no log shipper yet
     note: "timer + path; D4"
   - id: east/unheaded-chaos-guard
     host: east
@@ -1565,6 +1622,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-03"
+    cause: east has no log shipper yet
     note: "D4"
   - id: east/unheaded-timeguru
     host: east
@@ -1576,6 +1634,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-03"
+    cause: east has no log shipper yet
     note: "enabled on east, not running on 2026-11-03; D4"
   - id: east/unheaded-wotan
     host: east
@@ -1587,6 +1646,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-03"
+    cause: east has no log shipper yet
     note: "enabled on east, not running on 2026-11-03; D4"
   - id: east/unheaded-well-offsite-check
     host: east
@@ -1598,6 +1658,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-03"
+    cause: east has no log shipper yet
     note: "timer; D4"
   - id: east/vector-east
     host: east
@@ -1609,6 +1670,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-03"
+    cause: east has no log shipper yet
     note: "D4 Step 170: not installed yet"
   - id: unit/unheaded-aide-check
     host: west
@@ -1717,6 +1779,7 @@ sources:
     owner: sentinel
     status: gap
     since: "2026-11-24"
+    cause: east has no log shipper yet
     note: "D4: ships once vector-east is installed (Step 170); ADR-153"
   - id: east/unheaded-honeypot-persona
     host: east
@@ -1728,6 +1791,7 @@ sources:
     owner: sentinel
     status: gap
     since: "2026-12-01"
+    cause: east has no log shipper yet
     note: "live on east since 2026-12-01 (router, bastion, web; wiki/Tripwire.md, ADR-154): logins, typed commands and bait reads are audit records and stay in east's own journal until vector-east is installed (Step 170), then ship with the honeypot's (D4: 90 days)"
   - id: east/unheaded-honeypot-net
     host: east
@@ -1739,6 +1803,7 @@ sources:
     owner: sentinel
     status: gap
     since: "2026-12-01"
+    cause: east has no log shipper yet
     note: "live on east since 2026-12-01 (ADR-154): the oneshot that makes a persona's namespace; ships once vector-east is installed (Step 170), and no silence bound fits it"
   - id: east/unheaded-watch-sample
     host: east
@@ -1750,6 +1815,7 @@ sources:
     owner: sentinel
     status: gap
     since: "2026-11-24"
+    cause: east has no log shipper yet
     note: "D4: ships once vector-east is installed (Step 170); ADR-153"
   - id: east/unheaded-nft-table
     host: east
@@ -1761,6 +1827,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-11-24"
+    cause: east has no log shipper yet
     note: "D4: ships once vector-east is installed (Step 170); ADR-153"
   - id: west/unheaded-ci-status
     host: west
@@ -1932,6 +1999,7 @@ sources:
     owner: developer
     status: "blocked:FND-001"
     since: "2026-11-03"
+    cause: held by finding FND-001 until they are seen shipping
   - id: west/unheaded-hop
     host: west
     kind: journal-unit
@@ -1988,6 +2056,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-12-25"
+    cause: units that are not installed on west yet
     note: "Not installed yet: S-MONITOR-MONITORS Step 198 installs it on west; shipped once its lines are seen in the log store. 14d of host-up hours: west is not up that long without a boot, and each start logs a line"
   - id: east/unheaded-warden
     host: east
@@ -1999,6 +2068,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-12-25"
+    cause: east has no log shipper yet
     note: "Not installed yet: the sitting of S-MONITOR-MONITORS Phase 12 installs it on east, which has no shipper"
   # The daily signed report (ADR-116, S-MONITOR-MONITORS Phase 8).
   - id: west/unheaded-daily-report
@@ -2025,6 +2095,7 @@ sources:
     owner: architect
     status: gap
     since: "2026-12-25"
+    cause: units that are not installed on west yet
     note: "Not installed yet: S-MONITOR-MONITORS Step 203 moves the mailer out of the stack on west; shipped once its lines are seen in the log store. Every outbound mail is logged (DP-710)"
   - id: east/unheaded-alert-mailer
     host: east
@@ -2036,4 +2107,5 @@ sources:
     owner: architect
     status: gap
     since: "2026-12-25"
+    cause: east has no log shipper yet
     note: "Not installed yet: the sitting of S-MONITOR-MONITORS Phase 12 installs the standby on east, which has no shipper"

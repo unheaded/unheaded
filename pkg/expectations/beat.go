@@ -66,11 +66,15 @@ type Beat struct {
 	// page that has it behind. Neither present nor missing. A failed unit is
 	// missing, and so is what hangs on it.
 	Waiting int `json:"waiting"`
+	// Off are the rows that were not looked at because their module's switch is
+	// off (ADR-149): not among Checked. With them the receiver can tell a
+	// warden that looked at everything from one that looked at too little.
+	Off int `json:"off,omitempty"`
 	// Findings are the missing signals, the longest missing first, at most
 	// MaxBeatFindings; Missing is the true number.
 	Findings []BeatFinding `json:"findings,omitempty"`
-	// Manual are the waiting rows, at most MaxBeatFindings; Waiting is the true
-	// number. The daily line names a page every day it waits, the others once a
+	// Manual are the waiting rows, the pages first, at most MaxBeatFindings;
+	// Waiting is the true number. The daily line names a page every day it waits, the others once a
 	// boot.
 	Manual []string  `json:"manual,omitempty"`
 	Path   AlertPath `json:"alert_path"`
@@ -259,6 +263,9 @@ func (b Beat) Validate() error {
 	if b.Checked < 0 || b.Checked > maxSignals || min(b.Missing, b.Unknown, b.Waiting) < 0 ||
 		max(b.Missing, b.Unknown, b.Waiting) > maxSignals || b.Missing+b.Unknown+b.Waiting > b.Checked {
 		bad("counts do not add up: checked %d, missing %d, unknown %d, waiting %d", b.Checked, b.Missing, b.Unknown, b.Waiting)
+	}
+	if b.Off < 0 || b.Off > maxSignals {
+		bad("off is not a count")
 	}
 	if want := min(b.Missing, MaxBeatFindings); len(b.Findings) != want {
 		bad("%d findings for %d missing, want %d", len(b.Findings), b.Missing, want)

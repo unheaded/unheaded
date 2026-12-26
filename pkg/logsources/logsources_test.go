@@ -279,3 +279,22 @@ func TestValidateSince(t *testing.T) {
 		t.Errorf("errs = %v: a slow clock would stop the syslog relay", errs)
 	}
 }
+
+// cause goes with a gap and is a few words; the daily digest prints it.
+func TestValidateCause(t *testing.T) {
+	src := logsources.Source{ID: "west/x", Host: "west", Kind: "file", Match: "/var/log/x", Retention: "operational", MaxSilence: "1h", Canary: "logger", Owner: "a"}
+	for _, tc := range []struct {
+		status, cause string
+		ok            bool
+	}{
+		{"gap", "", true}, {"gap", "nothing reads it yet", true}, {"blocked:D7", "nothing reads it yet", true},
+		{"shipped", "nothing reads it yet", false}, {"excluded:nothing to read", "nothing reads it yet", false},
+		{"gap", "D5", false}, {"gap", strings.Repeat("x", 81), false},
+	} {
+		s := src
+		s.Status, s.Cause = tc.status, tc.cause
+		if errs := logsources.Validate([]logsources.Source{s}); (len(errs) == 0) != tc.ok {
+			t.Errorf("%s with cause %q: %v", tc.status, tc.cause, errs)
+		}
+	}
+}

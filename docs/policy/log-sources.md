@@ -22,6 +22,7 @@ and whether it arrives).
     owner: architect
     status: gap                    # shipped | gap | blocked:<D#|FND-#> | excluded:<reason>
     since: "2026-11-03"            # gap and blocked: the day it was first known not to arrive
+    cause: files that nothing reads yet   # gap and blocked: why it does not arrive, 8 to 80 characters
     note: "free text"              # optional
     rate: 50                       # optional, syslog-device only: lowers the relay's per-sender limit
     burst: 100                     # optional, as rate; then SIGHUP the relay
@@ -50,7 +51,9 @@ a silently passing gate is caught.
 ## Adding a source
 
 Add a new unit, service or host and CI names it. Add the entry with the
-honest status: `gap` until a shipping path exists, `blocked:<D#>` when a
+honest status: `gap` until a shipping path exists (with the `cause:` the other
+rows of that cause carry, word for word: the daily digest says one sentence a
+cause), `blocked:<D#>` when a
 decision in the sprint plan holds it, `excluded:<why>` only with a reason.
 Every row that is not excluded is also an expected signal (ADR-116): the
 registry takes this file in by inclusion, a `gap` or `blocked:` row without

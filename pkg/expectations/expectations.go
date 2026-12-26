@@ -289,6 +289,7 @@ type Row struct {
 	// Set for a row taken in from the log sources.
 	LogKind string `yaml:"-"` // journal-unit, syslog-device, ...
 	LogID   string `yaml:"-"` // the id in sources.yaml, which the relay's gauge carries
+	Cause   string `yaml:"-"` // a gap: why it does not arrive, the same words on every row of one cause
 }
 
 // File is the registry.
@@ -1170,7 +1171,7 @@ func (f *File) includeLogSources(sources []logsources.Source) []error {
 		host, name := logHost(s)
 		r := Row{
 			Signal: host + "/" + KindLogSource + "/" + name, Host: host, Kind: KindLogSource, Match: s.Match,
-			Owner: s.Owner, Runbook: logSourceRunbook, Urgency: "none", Note: s.Note, LogKind: s.Kind, LogID: s.ID, Clock: ClockHostUp,
+			Owner: s.Owner, Runbook: logSourceRunbook, Urgency: "none", Note: s.Note, LogKind: s.Kind, LogID: s.ID, Cause: s.Cause, Clock: ClockHostUp,
 			Absence: fmt.Sprintf("no line from %s on %s reaches the log store: what it did meanwhile can be read on its own host only, if at all", name, host),
 		}
 		switch {
@@ -1193,8 +1194,8 @@ func (f *File) includeLogSources(sources []logsources.Source) []error {
 				errs = append(errs, fmt.Errorf("%s: %w", where, errors.Join(err...)))
 			}
 		}
-		if !OneLine(s.Match) || !OneLine(s.ID) || !OneLine(s.Note) || !OneLine(s.Owner) {
-			errs = append(errs, fmt.Errorf("%s: its id, match, owner or note is not one line", where))
+		if !OneLine(s.Match) || !OneLine(s.ID) || !OneLine(s.Note) || !OneLine(s.Owner) || !OneLine(s.Cause) {
+			errs = append(errs, fmt.Errorf("%s: its id, match, owner, note or cause is not one line", where))
 		}
 		if _, ok := f.Hosts[host]; !ok {
 			errs = append(errs, fmt.Errorf("%s: host %q is not one of the hosts", where, host))
