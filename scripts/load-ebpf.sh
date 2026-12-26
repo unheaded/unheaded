@@ -140,7 +140,9 @@ fi
 log_step "Setting up BPF filesystem..."
 
 # Mount bpffs if not already mounted
-if ! mount | grep -q "type bpf"; then
+# (findmnt, not mount | grep -q: grep leaves at the first match, mount dies of
+# the closed pipe, and a second bpffs would hide every pin.)
+if ! findmnt -n -t bpf -M /sys/fs/bpf >/dev/null; then
     log_info "Mounting bpffs at /sys/fs/bpf"
     run_cmd mount -t bpf bpf /sys/fs/bpf
 else

@@ -137,6 +137,12 @@ Backups of what was there: `/var/backups/roll-call-2026-12/` on east. To undo th
 3. `scripts/check-host-settings.sh` (the repository check), then on the host `scripts/check-host-settings.sh --host <host> --allow-skip`.
 4. Install the unit, the timer and `/etc/unheaded/host-settings.env` with `HOST_SETTINGS_REPO` set.
 
+## Start and stop of the whole stack
+
+`scripts/kingdom-startup.sh` and `scripts/kingdom-shutdown.sh` exit 1 when something did not start or stop. The shutdown stops LXD containers and keeps them. `kingdom-startup.service` and `kingdom-shutdown.service` (`systemd/`) run copies in `/opt/unheaded/bin`, installed by `scripts/setup-host.sh` with the two `monitoring/` scripts they call. Such a copy finds the compose files through `KINGDOM_ROOT` (the checkout) in `/etc/unheaded/kingdom.env`; without it the startup fails and the shutdown only stops the containers.
+
+With `KINGDOM_ROOT` set, the shutdown unit runs `docker compose down` on every reboot, which removes the containers: enable `kingdom-startup.service` too, or nothing brings them back.
+
 ## Older host scripts
 
 Bring-up and check scripts from the first bare-metal builds (host A "the Forge" = west, host B "the Outpost" = east). They predate the manifest above; read one before running it.

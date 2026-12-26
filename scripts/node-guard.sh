@@ -32,6 +32,10 @@ IFACE=enp2s0 PEER=192.168.13.2 LEASE=1800 FAIL_AFTER=5 LABDIR=/tmp/s6 BPFFS=/sys
 
 die() { echo "node-guard: $*" >&2; exit 2; }
 
+# set_deadline <epoch>: renamed in, because the loop reads it at any moment and
+# a half-written file is an empty deadline: one long past.
+set_deadline() { echo "$1" > "$STATE_DIR/.deadline.new" && mv -f "$STATE_DIR/.deadline.new" "$STATE_DIR/deadline"; }
+
 parse() {
     while [[ $# -gt 0 ]]; do
         case "$1" in
@@ -87,7 +91,7 @@ run() {
     parse "$@"
     mkdir -p "$STATE_DIR"
     local deadline=$(( $(date +%s) + LEASE )) misses=0
-    echo "$deadline" > "$STATE_DIR/deadline"
+    set_deadline "$deadline"
     echo "node-guard: armed iface=$IFACE peer=$PEER lease=${LEASE}s fail-after=$FAIL_AFTER lab=$LABDIR"
     while true; do
         [[ -f "$STATE_DIR/deadline" ]] && deadline="$(cat "$STATE_DIR/deadline")"
@@ -125,8 +129,11 @@ case "${1:-}" in
     renew)
         [[ -f "$STATE_DIR/deadline" ]] || die "not armed"
         lease="${2:-1800}"; [[ "$lease" =~ ^[0-9]+$ ]] || die "bad lease"
-        echo $(( $(date +%s) + lease )) > "$STATE_DIR/deadline"; echo "node-guard: lease renewed for ${lease}s" ;;
-    disarm) systemctl stop "$UNIT" 2>/dev/null || true; rm -f "$STATE_DIR/deadline"; echo "node-guard: disarmed (no remediation)" ;;
+        set_deadline "$(( $(date +%s) + lease ))"; echo "node-guard: lease renewed for ${lease}s" ;;
+    disarm)
+        systemctl stop "$UNIT" 2>/dev/null || true # not loaded: nothing to stop
+        if systemctl is-active --quiet "$UNIT"; then die "$UNIT did not stop: the guard is still armed"; fi
+        rm -f "$STATE_DIR/deadline"; echo "node-guard: disarmed (no remediation)" ;;
     status) systemctl is-active "$UNIT" || true; [[ -f "$STATE_DIR/deadline" ]] && echo "lease ends in $(( $(cat "$STATE_DIR/deadline") - $(date +%s) ))s" ;;
     *) echo "usage: $0 arm|renew [SECS]|disarm|status|run ..." >&2; exit 2 ;;
 esac

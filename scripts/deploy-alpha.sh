@@ -3,10 +3,11 @@
 # Copyright (c) 2024-2026 Stevie Bellis.
 # deploy-alpha.sh — Deploy Unheaded Alpha to LXD containers
 #
-# Usage: sudo ./scripts/deploy-alpha.sh [--teardown] [--skip-build]
+# Usage: sudo ./scripts/deploy-alpha.sh [--teardown] [--skip-build] [--recreate]
 #
 # Deploys all 8 services into individual LXD system containers
-# on a dedicated bridge network (10.10.10.0/24).
+# on a dedicated bridge network (10.10.10.0/24). A container that is there
+# holds its service's data (/data): it is replaced only with --recreate.
 #
 # Prerequisites:
 #   - LXD initialized (lxd init)
@@ -58,18 +59,25 @@ DEPLOY_ORDER=(wotan timeguru cuirass)
 # Flags
 TEARDOWN=false
 SKIP_BUILD=false
+RECREATE=false
 
 for arg in "$@"; do
     case "$arg" in
         --teardown)   TEARDOWN=true ;;
         --skip-build) SKIP_BUILD=true ;;
+        --recreate)   RECREATE=true ;;
         --help|-h)
-            echo "Usage: sudo $0 [--teardown] [--skip-build]"
+            echo "Usage: sudo $0 [--teardown] [--skip-build] [--recreate]"
             echo ""
             echo "Options:"
             echo "  --teardown    Remove all containers and network, then exit"
             echo "  --skip-build  Skip Go build step (use existing binaries)"
+            echo "  --recreate    Delete a container that is already there, with its data"
             exit 0
+            ;;
+        *)
+            log_error "Unknown argument: $arg"
+            exit 2
             ;;
     esac
 done
@@ -111,33 +119,47 @@ log_info "LXD: $(lxc --version)"
 # ============================================================================
 
 teardown() {
+    local left=0
     log_step "Tearing down Unheaded LXD deployment..."
 
     for svc in "${DEPLOY_ORDER[@]}"; do
         cname="unheaded-${svc}"
         if lxc info "$cname" &>/dev/null; then
             log_info "Stopping and deleting $cname"
-            lxc stop "$cname" --force 2>/dev/null || true
-            lxc delete "$cname" --force 2>/dev/null || true
+            lxc delete "$cname" --force || left=1
         fi
     done
 
     if lxc profile show "$PROFILE" &>/dev/null; then
         log_info "Deleting profile: $PROFILE"
-        lxc profile delete "$PROFILE" 2>/dev/null || true
+        lxc profile delete "$PROFILE" || left=1
     fi
 
     if lxc network show "$NETWORK_NAME" &>/dev/null; then
         log_info "Deleting network: $NETWORK_NAME"
-        lxc network delete "$NETWORK_NAME" 2>/dev/null || true
+        lxc network delete "$NETWORK_NAME" || left=1
     fi
 
+    if [[ $left -ne 0 ]]; then
+        log_error "Teardown incomplete (above)"
+        return 1
+    fi
     log_info "Teardown complete"
 }
 
 if $TEARDOWN; then
     teardown
     exit 0
+fi
+
+present=()
+for svc in "${DEPLOY_ORDER[@]}"; do
+    if lxc info "unheaded-${svc}" &>/dev/null; then present+=("unheaded-${svc}"); fi
+done
+if [[ ${#present[@]} -gt 0 ]] && ! $RECREATE; then
+    log_error "Already there, with their data: ${present[*]}"
+    log_error "--recreate deletes and replaces them"
+    exit 1
 fi
 
 # ============================================================================
@@ -162,6 +184,10 @@ if ! $SKIP_BUILD; then
 else
     log_warn "Skipping build (--skip-build)"
 fi
+# Before anything is deleted.
+for svc in "${DEPLOY_ORDER[@]}"; do
+    [[ -s "${BIN_DIR}/${svc}" ]] || { log_error "No binary ${BIN_DIR}/${svc}"; exit 1; }
+done
 
 # ============================================================================
 # PHASE 2: SETUP NETWORK
@@ -225,8 +251,7 @@ for svc in "${DEPLOY_ORDER[@]}"; do
     # Create container if it doesn't exist
     if lxc info "$cname" &>/dev/null; then
         log_warn "$cname already exists, recreating..."
-        lxc stop "$cname" --force 2>/dev/null || true
-        lxc delete "$cname" --force 2>/dev/null || true
+        lxc delete "$cname" --force
     fi
 
     log_info "Launching $cname from $IMAGE"
@@ -238,12 +263,14 @@ for svc in "${DEPLOY_ORDER[@]}"; do
 
     # Wait for container to be running
     for _ in $(seq 1 30); do
-        state=$(lxc info "$cname" 2>/dev/null | grep "^Status:" | awk '{print $2}')
+        state=$(lxc info "$cname" 2>/dev/null | awk '/^Status:/ {print $2}' || true)
         if [[ "$state" == "RUNNING" ]]; then
             break
         fi
         sleep 1
     done
+
+    [[ "$state" == "RUNNING" ]] || { log_error "$cname did not start"; exit 1; }
 
     # Wait for networking
     sleep 3
