@@ -1606,6 +1606,16 @@ provoke_well_audit_chain() {
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_well_audit_stream() {
+    # Contract (ADR-167): the tap reads audit_events by its place in the chain.
+    # Ask for the rows after the one it wants.
+    local f="pkg/auditstream/tap/events.go"
+    backup "${f}"
+    sed -i 's/WHERE chain_seq >= \$1 ORDER/WHERE chain_seq > $1 ORDER/' "${REPO_ROOT}/${f}"
+    grep -q 'chain_seq > \$1 ORDER' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_well_health_partitions() {
     # Contract (063): a month leaves the online table only when the newest
     # well-retention run names it. Stop asking.
@@ -1922,6 +1932,7 @@ check-zhen-mcp|provoke_zhen_mcp|fast|cmd/zhen-mcp enabling file_write without ZH
 well/test-batch-apply|provoke_well_batch_apply|slow|batch-apply.sh's --from refusal (older file still pending) made unreachable (needs docker)
 well/test-retention|provoke_well_retention|slow|retention_runner granted DELETE on audit_events in 043 (needs docker)
 well/test-audit-chain|provoke_well_audit_chain|slow|the actor left out of the version 2 hash of audit_events (needs docker)
+well/test-audit-stream|provoke_well_audit_stream|slow|the tap of audit_events reading from behind the row it wants (needs docker)
 well/test-health-partitions|provoke_well_health_partitions|slow|063's archive function no longer asking whether the newest retention run names the month (needs docker)
 well/test-health-bridge|provoke_well_health_bridge|slow|ops_writer's INSERT on service_health_transitions removed from 061 (needs docker)
 well/test-log-events|provoke_well_log_events|slow|log_writer granted SELECT on log_events in 048 (needs docker)

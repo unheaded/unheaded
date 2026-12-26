@@ -55,6 +55,8 @@ tyrin               ./cmd/tyrin
 osv-poller          ./cmd/osv-poller
 unheaded-cli        ./cmd/unheaded-cli
 compliance-evidence ./cmd/compliance-evidence
+audit-sender        ./cmd/audit-sender
+audit-receiver      ./cmd/audit-receiver
 warden              ./cmd/warden
 alert-mailer        ./cmd/alert-mailer
 "

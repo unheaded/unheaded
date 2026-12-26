@@ -4,7 +4,7 @@ Copyright (c) 2026 Stevie Bellis.
 -->
 # ADR-167: The audit stream leaves the Kingdom, live, to places its agents cannot touch
 
-**Status:** Proposed. The four questions that shape it were answered by Stevie on 2026-12-25 (below). Nothing is installed. The software may be built; the two receivers are set up by Stevie's hand alone.
+**Status:** Proposed. The four questions that shape it were answered by Stevie on 2026-12-25 (below). Nothing is installed. The software may be built; the two receivers are set up by Stevie's hand alone. 2026-12-26: both programs are built and tested on `feat/audit-stream` (S-AUDIT-STREAM, `wiki/Audit-Stream.md`), installed nowhere; the plan settles points 1 and 6 of "Not established" and carries two questions more (Q5, Q6).
 **Date:** 2026-12-25
 **Related:** ADR-166 (its METR note names the gap), ADR-123 (log columns, the log store), ADR-116 (absence is a signal), ADR-153 (east's tripwire), ADR-019 and ADR-106 (Zhen's gate), ADR-150 (east and west as a pair), S-MONITOR-MONITORS Phase 8 (the daily signed report, another road out).
 
@@ -67,7 +67,7 @@ Claude Code tool actions ────────────────┘    
 | # | Found | Consequence |
 |---|---|---|
 | 1 | West's `auditd` runs with **no rules**: which commands run is recorded nowhere | rules for commands run as root and by the operator's account, with their volume measured first: a build starts thousands of processes |
-| 2 | West logs in to orion for Stevie's reverse tunnel | until that login is limited to the tunnel, on orion, an agent on west may reach orion's shell. Its limits are orion's to set (`restrict` with only the one forwarding allowed) |
+| 2 | West logs in to orion for Stevie's reverse tunnel | until that login is limited to the tunnel, on orion, an agent on west may reach orion's shell. Its limits are orion's to set (`restrict` with only the one forwarding allowed). 2026-12-26: on the key alone that leaves `-L` and `-W` open; an account of its own under a `Match` block with `AllowTcpForwarding remote` closes them (`deploy/audit-receiver/README.md`, step 7) |
 | 3 | The tunnel also brings a login to west from orion | whoever holds orion is offered west's SSH prompt. Known and Stevie's; named here because orion now holds a record about west |
 | 4 | Claude Code sessions: tool actions other than `sudo` leave no event | a tap for them, and a session can still avoid its own tap: the commands auditd sees are the floor under it |
 | 5 | `audit_events`' chain leaves out who acted, and nothing verifies it | being mended on `fix/audit-chain`; its verifier is the one the receivers run |

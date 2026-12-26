@@ -1,0 +1,91 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# The audit stream out of the house (ADR-167, wiki/Audit-Stream.md): commands
+# (auditd), logins, sudo and login decisions (journal) and the Well's
+# audit_events, blanked, numbered, chained, kept in /var/lib/unheaded-audit-sender
+# and sent. Installed by Stevie's hand only, after the receiver:
+# deploy/audit-receiver/README.md.
+#
+# Account unheaded-audit-sender, uid 16768 (pkg/uids). It reads the journal and
+# auditd's log by the groups systemd-journal and adm, and one table of the Well.
+#   sudo install -m 0644 deploy/sysusers.d/unheaded.conf /etc/sysusers.d/ && sudo systemd-sysusers
+#   sudo install -m 0755 bin/release/audit-sender /usr/local/bin/
+#   the key, the certificates and sender.json: README.md, step 4
+#   sudo install -m 0400 -o root -g root /dev/null /etc/unheaded/audit-stream/well.password
+#     and write audit_verifier's password into it (AUDIT_VERIFIER_PASSWORD);
+#     "audit_events": false in sender.json until migration 078 is applied
+#   sudo setfacl -m u:unheaded-audit-sender:rwx /var/lib/unheaded/textfile
+#   sudo cp deploy/systemd/unheaded-audit-sender.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now unheaded-audit-sender.service
+#
+# auditd's log has to be readable by adm (log_group = adm in auditd.conf) and to
+# hold the commands (deploy/audit/50-unheaded-commands.rules).
+
+[Unit]
+Description=Unheaded audit sender: who did what, out of the house
+Documentation=https://github.com/unheaded/unheaded/blob/develop/wiki/Audit-Stream.md
+# At a shutdown units stop in the opposite order: the goodbye needs the network.
+After=network-online.target auditd.service docker.service
+Wants=network-online.target
+# 90 starts, ten seconds apart, reach past the 15-minute boot window (ADR-147).
+StartLimitIntervalSec=30min
+StartLimitBurst=90
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/audit-sender run --config /etc/unheaded/audit-stream/sender.json
+Restart=always
+RestartSec=10s
+# Ten seconds for the goodbye (farewell in sender.json), and room.
+TimeoutStopSec=45s
+LoadCredential=stream.key:/etc/unheaded/audit-stream/stream.key
+LoadCredential=well-password:/etc/unheaded/audit-stream/well.password
+Environment=WELL_HOST=127.0.0.1
+Environment=WELL_PORT=5432
+Environment=WELL_SSLMODE=require
+Environment=WELL_USER=audit_verifier
+Environment=WELL_PASSWORD_FILE=%d/well-password
+EnvironmentFile=-/etc/unheaded/audit-stream/sender.env
+
+MemoryMax=256M
+MemoryHigh=224M
+Environment=GOMEMLIMIT=224MiB
+TasksMax=64
+LimitNOFILE=1024
+
+User=unheaded-audit-sender
+Group=unheaded-audit-sender
+SupplementaryGroups=adm systemd-journal
+UMask=0077
+StateDirectory=unheaded-audit-sender
+StateDirectoryMode=0700
+ReadWritePaths=-/var/lib/unheaded/textfile
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @reboot @module @swap
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

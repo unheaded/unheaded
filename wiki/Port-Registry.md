@@ -42,6 +42,7 @@ Outside the Doom Range (infrastructure on standard ports):
 | Vector metrics | 9598 | `172.17.0.1` (override `VECTOR_METRICS_BIND`) |
 | syslog-relay (ADR-124) | 514 udp and tcp | `10.10.20.1`, bound by `unheaded-syslog-relay.socket`; LAN after D7; no wildcard; not installed |
 | syslog-relay metrics | 9599 | `127.0.0.1` and `[fd00:dead:beef::1]` |
+| audit-receiver (ADR-167) | 19160 | on the receiving machines only, never on west or east; TLS with pinned keys, append only; not installed |
 | CoreDNS | 5353 | `127.0.0.1` (override `COREDNS_PORT`) |
 | Traefik edge | 80 / 443 | all IPv4 on purpose, narrowed by `TRAEFIK_BIND` (override `TRAEFIK_HTTP_PORT`, `TRAEFIK_HTTPS_PORT`) |
 | Traefik gRPC entrypoint | 50051 | `127.0.0.1`, no router uses it (override `TRAEFIK_GRPC_PORT`) |

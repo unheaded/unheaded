@@ -1,0 +1,31 @@
+{
+  "sender": "west",
+  "state_dir": "/var/lib/unheaded-audit-sender",
+  "key_file": "/run/credentials/unheaded-audit-sender.service/stream.key",
+  "cert_file": "/etc/unheaded/audit-stream/stream.crt",
+  "full": {
+    "address": "192.0.2.10:19160",
+    "cert_file": "/etc/unheaded/audit-stream/box.crt",
+    "max_bytes": 4294967296,
+    "reserve_bytes": 838860800,
+    "keep_bytes": 268435456
+  },
+  "zhen": {
+    "address": "orion.example.org:19160",
+    "cert_file": "/etc/unheaded/audit-stream/orion.crt",
+    "max_bytes": 268435456,
+    "keep_bytes": 33554432
+  },
+  "zhen_filter": {
+    "sources": ["audit_events", "asked"],
+    "units": ["zhen-agentd.service", "unheaded-zhen-ui-front.service", "unheaded-zhen-app.service"]
+  },
+  "exec": {"dir": "/var/log/audit", "file": "audit.log", "max_args_bytes": 4096},
+  "journal": {
+    "match": ["SYSLOG_FACILITY=4", "SYSLOG_FACILITY=10", "+", "SYSLOG_IDENTIFIER=claude-code"],
+    "units": ["zhen-agentd.service", "unheaded-zhen-ui-front.service", "unheaded-zhen-app.service", "unheaded-auth.service", "unheaded-tyrin.service", "unheaded-wiki-server.service"],
+    "max_message_bytes": 4096
+  },
+  "audit_events": true,
+  "textfile": "/var/lib/unheaded/textfile/audit-stream.prom"
+}

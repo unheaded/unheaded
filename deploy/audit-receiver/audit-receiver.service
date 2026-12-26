@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# The receiving end of the audit stream (ADR-167), for a plain Debian machine
+# with nothing else of this project. README.md beside this file has every step.
+
+[Unit]
+Description=Audit receiver: keeps another host's audit stream
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/audit-receiver run --config /etc/audit-receiver/receiver.json
+Restart=always
+RestartSec=10s
+TimeoutStopSec=60s
+
+User=audit-receiver
+Group=audit-receiver
+UMask=0077
+StateDirectory=audit-receiver audit-receiver/data audit-receiver/state
+StateDirectoryMode=0700
+
+MemoryMax=256M
+MemoryHigh=224M
+Environment=GOMEMLIMIT=224MiB
+TasksMax=64
+LimitNOFILE=1024
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @reboot @module @swap
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

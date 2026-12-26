@@ -3465,3 +3465,74 @@ expectations:
     status: "planned: installed with migration 078 (deploy/systemd/unheaded-audit-chain.service)"
     since: "2026-12-26"
     note: AuditChainNotChecked
+
+  # The audit stream (ADR-167): the sender on west, a receiver on the lab PC
+  # (west/full) and one on orion (west/zhen). Installed nowhere yet. The
+  # receivers are no hosts of this list: west judges them by what they confirm,
+  # and they judge west's silence themselves and mail on their own.
+  - signal: west/unit/unheaded-audit-sender
+    host: west
+    kind: unit
+    match: unheaded-audit-sender.service
+    boot: enabled
+    absence: "nothing of west's audit trail leaves the house: whoever is root here can change the only copy"
+    owner: stevie
+    runbook: wiki/Expectations.md#unit
+    status: "planned: installed by hand with its receivers (deploy/systemd/unheaded-audit-sender.service)"
+    since: "2026-12-26"
+    decided: ADR-167
+  - signal: west/file/textfile-audit-stream
+    host: west
+    kind: file
+    match: /var/lib/unheaded/textfile/audit-stream.prom
+    cadence: "1m"
+    cadence_from: "the sender writes it every 15s (metricsEvery in cmd/audit-sender)"
+    max_silence: "5m"
+    produced_by: unheaded-audit-sender.service
+    account: unheaded-audit-sender
+    absence: what the sender says of its spool and of its receivers is old
+    owner: stevie
+    runbook: wiki/Expectations.md#file
+    status: "planned: installed by hand with its receivers (deploy/systemd/unheaded-audit-sender.service)"
+    since: "2026-12-26"
+    decided: ADR-167
+  - signal: west/series/audit-stream-full
+    host: west
+    kind: series
+    match: "audit_stream_last_ack_timestamp_seconds{stream=\"west/full\"}"
+    cadence: "1m"
+    cadence_from: "the sender's beat, 1m (beat in sender.json)"
+    form: timestamp
+    max_silence: "15m"
+    produced_by: unheaded-audit-sender.service
+    absence: "the receiver on the lab PC confirms no line: no copy of the whole audit trail grows outside west"
+    owner: stevie
+    runbook: wiki/Expectations.md#series
+    status: "planned: the receiver on the lab PC is set up by hand (deploy/audit-receiver/README.md)"
+    since: "2026-12-26"
+    decided: ADR-167
+  - signal: west/series/audit-stream-zhen
+    host: west
+    kind: series
+    match: "audit_stream_last_ack_timestamp_seconds{stream=\"west/zhen\"}"
+    cadence: "1m"
+    cadence_from: "the sender's beat, 1m (beat in sender.json)"
+    form: timestamp
+    max_silence: "15m"
+    produced_by: unheaded-audit-sender.service
+    absence: "the receiver on orion confirms no line: no copy of what Zhen did grows outside the house"
+    owner: stevie
+    runbook: wiki/Expectations.md#series
+    status: "planned: the receiver on orion is set up by hand (deploy/audit-receiver/README.md)"
+    since: "2026-12-26"
+    decided: ADR-167
+  - signal: west/ready/audit-receiver
+    host: west
+    kind: ready
+    match: cmd/audit-receiver
+    absence: a receiver of the audit stream takes no lines
+    owner: stevie
+    runbook: wiki/Expectations.md#ready
+    status: "planned: set up by hand on the lab PC and orion, on no host of this list; it has no /ready, the audit-stream series speak for it"
+    since: "2026-12-26"
+    decided: ADR-167

@@ -71,6 +71,9 @@ const (
 	// Tripwire (19150-19159)
 	HoneypotMetrics = 19150 // honeypot /metrics, on the overlay address only (ADR-153)
 
+	// Audit stream (19160-19169)
+	AuditReceiver = 19160 // audit-receiver, on machines that are not the Kingdom's (ADR-167)
+
 	// Applications (20000-20999)
 	DashboardBackend = 20000
 	KanbanApp        = 20001
