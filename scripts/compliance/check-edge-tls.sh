@@ -43,28 +43,43 @@ if flags.get("--api.insecure") in GO_TRUE:
 STATIC = ("traefik.yml", "traefik.yaml", "traefik.toml")
 if "--configfile" in flags:
     problems.append("--configfile: static configuration comes from a file this check does not read")
-for v in svc.get("volumes") or []:
-    parts = str(v).split(":")
-    if len(parts) < 2:
-        continue
-    src, dst = os.path.join(os.path.dirname(os.path.abspath(compose)), parts[0]), parts[1].rstrip("/") or "/"
+base = os.path.dirname(os.path.abspath(compose))
+
+
+def mounts():
+    """(as written, host path, container path) of every volume, short or long form."""
+    for v in svc.get("volumes") or []:
+        if isinstance(v, dict):
+            src, dst = str(v.get("source") or ""), str(v.get("target") or "")
+        else:
+            parts = str(v).split(":")
+            if len(parts) < 2:
+                continue
+            src, dst = parts[0], parts[1]
+        yield v, os.path.join(base, src), dst.rstrip("/") or "/"
+
+
+for v, src, dst in mounts():
     if os.path.basename(dst) in STATIC or (dst in ("/etc/traefik", "/") and any(os.path.isfile(os.path.join(src, n)) for n in STATIC)):
         problems.append(f"static configuration file mounted ({v}): traefik ignores the command flags this check reads")
 
 min_tls = None
-base = os.path.dirname(os.path.abspath(compose))
+weaker = []
 target = flags.get("--providers.file.filename")
 if target:
     # map the container path back to the host through the service's volumes
-    for v in svc.get("volumes") or []:
-        parts = str(v).split(":")
-        if len(parts) >= 2 and target.startswith(parts[1]):
-            host = os.path.join(base, parts[0] + target[len(parts[1]):])
+    for _, src, dst in mounts():
+        if target == dst or target.startswith(dst.rstrip("/") + "/"):
+            host = src.rstrip("/") + target[len(dst.rstrip("/")):]
             if os.path.isfile(host):
-                cfg = yaml.safe_load(open(host)) or {}
-                min_tls = (((cfg.get("tls") or {}).get("options") or {}).get("default") or {}).get("minVersion")
+                options = ((yaml.safe_load(open(host)) or {}).get("tls") or {}).get("options") or {}
+                min_tls = (options.get("default") or {}).get("minVersion")
+                # A router can name any other set, and traefik's own minimum is TLS 1.2.
+                weaker = sorted(n for n, o in options.items() if n != "default" and (o or {}).get("minVersion") != "VersionTLS13")
 if min_tls != "VersionTLS13":
     problems.append(f"no TLS policy with minVersion VersionTLS13 (found {min_tls!r})")
+if weaker:
+    problems.append(f"TLS option set(s) without minVersion VersionTLS13: {', '.join(weaker)}")
 
 if problems:
     for p in problems:
