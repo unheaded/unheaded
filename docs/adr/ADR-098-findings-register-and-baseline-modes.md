@@ -5,7 +5,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 
 # ADR-098: The rolling findings register, and host baselines in audit or enforcing mode
 
-**Status:** Proposed (rolling: the register section is regenerated, the decision is not)
+**Status:** Accepted 2026-12-26, phases 0 to 3: the register, the findings view, the baseline agent. Phase 4 (enforcing mode) keeps its own conditions and was never turned on. (Accepted 2026-12-26: Stevie, asked whether records that are built and in use may be marked so after a check, said yes; the check is `triage-2026-12-26.md` of the operator's state directory.) Before: Proposed (rolling: the register section is regenerated, the decision is not)
 **Date:** 2026-09-30
 **Related:** ADR-097 (compliance crosswalk: the evidence this counts),
 ADR-043 (Mímir's Law: drift is alerts-only until LICH-012 clears),

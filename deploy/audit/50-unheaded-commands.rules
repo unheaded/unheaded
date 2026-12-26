@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# Which commands run (ADR-167 D2): every program started as root, and every one
+# started in a login of the operator's account (auid 1000: change it to yours).
+# auid is the account that logged in; sudo and su do not change it.
+#
+#   sudo install -m 0640 deploy/audit/50-unheaded-commands.rules /etc/audit/rules.d/
+#   /etc/audit/auditd.conf: max_log_file = 64, num_logs = 64 (4 GB)
+#   sudo augenrules --load
+#
+# West, 2026-12-26, seven hours beside builds: about 800 MB a day, 11 s of CPU
+# for auditd, no event lost. With the packaged 8 MB x 5 files the older records
+# are gone within the hour. Arguments are recorded: a secret on a command line
+# is in this log, which only root and the group adm may read.
+-b 16384
+-a always,exit -F arch=b64 -S execve,execveat -F euid=0 -k cmd-root
+-a always,exit -F arch=b64 -S execve,execveat -F auid=1000 -F euid!=0 -k cmd-operator
