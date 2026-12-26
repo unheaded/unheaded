@@ -14,7 +14,8 @@ import (
 // The board's login (ADR-103 §4, S-IRON-GATE Steps 211-216). kanban-app
 // is its own backend-for-frontend: cookies are per origin and the board
 // (20001) is not the dashboard (20000), so it runs pkg/bff itself against
-// the same issuer (AUTH_ISSUER_URL, audience kanban-app). The page is public;
+// the same issuer (AUTH_ISSUER_URL, audience kanban-app). The page is public,
+// but the deleted and archived cards are not (archiveBehindLogin);
 // with AUTH_ANONYMOUS_FROM set, reads under /api need a credential from
 // outside those networks (ADR-147 decision 16), and so does /metrics. A write
 // needs an operator session cookie with X-Requested-With, or a service token

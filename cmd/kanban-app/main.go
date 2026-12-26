@@ -87,13 +87,17 @@ type Task struct {
 
 // Server holds the HTTP server and dependencies
 type Server struct {
-	config          Config
-	httpServer      *http.Server
-	store           TaskStore // the Well (through well), or a test's store
-	well            *wellGate // the Well's gate; nil for a server given its own store
-	copy            boardCopy // the standalone board's cards (boardcopy.go); the TaskManager has its own
-	sync            *wellSync // renews the copy (wellsync.go); nil until watchWell
-	tasks           []Task    // DEPRECATED: Use store or taskManager instead
+	config     Config
+	httpServer *http.Server
+	store      TaskStore // the Well (through well), or a test's store
+	well       *wellGate // the Well's gate; nil for a server given its own store
+	copy       boardCopy // the standalone board's cards (boardcopy.go); the TaskManager has its own
+	sync       *wellSync // renews the copy (wellsync.go); nil until watchWell
+	// archiveNeedsLogin: auth is on, so deleted and archived cards are read
+	// with a login only (archiveBehindLogin).
+	archiveNeedsLogin bool
+
+	tasks           []Task // DEPRECATED: Use store or taskManager instead
 	tasksMu         sync.RWMutex
 	sseClients      map[chan []byte]bool // false: it missed an event and must read the board again
 	sseMu           sync.RWMutex
@@ -321,7 +325,7 @@ func (s *Server) buildHandler(authCfg auth.ServiceAuthConfig) (http.Handler, err
 
 	// Auth (AUTH_ENABLED=true, ADR-103): reads open, writes need an operator
 	// session (board login) or a token.
-	handler, err = auth.NewServiceHandler(handler, authCfg, authRoutes)
+	handler, err = s.archiveBehindLogin(handler, authCfg, authRoutes)
 	if err != nil {
 		return nil, err
 	}
@@ -757,6 +761,9 @@ func (s *Server) handleGetTaskByID(w http.ResponseWriter, r *http.Request, taskI
 				task, err = last, nil
 			}
 		}
+		if err == nil && task != nil && (task.DeletedAt != nil || task.ArchivedAt != nil) {
+			err = ErrStoreNotFound // off the board: only the Archive shows it
+		}
 		if err != nil {
 			storeReadFailed(w, taskID, err)
 			return
@@ -1135,6 +1142,10 @@ func streamEvent(eventType string, data interface{}) ([]byte, error) {
 
 // broadcastUpdate sends an update to all SSE clients
 func (s *Server) broadcastUpdate(eventType string, data interface{}) {
+	if t, ok := data.(*Task); ok && eventType == "task.deleted" {
+		// The stream is public and a deleted card is not: name it only.
+		data = map[string]interface{}{"id": t.ID, "updated_at": t.UpdatedAt}
+	}
 	msg, err := streamEvent(eventType, data)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to marshal broadcast message")

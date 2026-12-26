@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"path"
 	"time"
 
+	"unheaded/pkg/auth"
 	"unheaded/pkg/database"
 	"unheaded/pkg/httputil"
 )
@@ -171,17 +173,53 @@ func (s *Server) handleRestoreTask(w http.ResponseWriter, r *http.Request, taskI
 }
 
 // handleDeletedTasks returns soft-deleted tasks.
-func (s *Server) handleDeletedTasks(w http.ResponseWriter, _ *http.Request) {
-	s.writeArchive(w, archiveStore.GetDeletedTasks)
+func (s *Server) handleDeletedTasks(w http.ResponseWriter, r *http.Request) {
+	s.writeArchive(w, r, archiveStore.GetDeletedTasks)
 }
 
 // handleArchivedTasks returns archived tasks.
-func (s *Server) handleArchivedTasks(w http.ResponseWriter, _ *http.Request) {
-	s.writeArchive(w, archiveStore.GetArchivedTasks)
+func (s *Server) handleArchivedTasks(w http.ResponseWriter, r *http.Request) {
+	s.writeArchive(w, r, archiveStore.GetArchivedTasks)
+}
+
+// archivePath is a list of cards that are off the board.
+func archivePath(p string) bool {
+	p = path.Clean(p)
+	return p == "/api/v1/tasks/deleted" || p == "/api/v1/tasks/archived"
+}
+
+// archiveBehindLogin is the service's auth in front of h. Every read is open
+// but the lists of deleted and archived cards: what somebody took off the
+// board is for whoever has a login, a reader's role included. With auth off
+// there is no login to ask for.
+func (s *Server) archiveBehindLogin(h http.Handler, cfg auth.ServiceAuthConfig, routes auth.ServiceRoutes) (http.Handler, error) {
+	open, err := auth.NewServiceHandler(h, cfg, routes)
+	if err != nil || !cfg.Enabled {
+		return open, err
+	}
+	s.archiveNeedsLogin = true
+	routes.OpenReads, routes.OpenPaths = nil, nil
+	closed, err := auth.NewServiceHandler(h, cfg, routes)
+	if err != nil {
+		return nil, err
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if archivePath(r.URL.Path) {
+			closed.ServeHTTP(w, r)
+			return
+		}
+		open.ServeHTTP(w, r)
+	}), nil
 }
 
 // writeArchive answers a list only the Well has; another store's is empty.
-func (s *Server) writeArchive(w http.ResponseWriter, list func(archiveStore) ([]Task, error)) {
+func (s *Server) writeArchive(w http.ResponseWriter, r *http.Request, list func(archiveStore) ([]Task, error)) {
+	if s.archiveNeedsLogin && auth.IdentityFromContext(r.Context()) == nil {
+		// archiveBehindLogin lets nobody here without one; asked again so
+		// that a new way in is shut, not open.
+		httputil.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "log in to see deleted and archived cards"})
+		return
+	}
 	out := []Task{}
 	if a, ok := s.store.(archiveStore); ok {
 		tasks, err := list(a)

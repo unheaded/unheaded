@@ -11,6 +11,7 @@
 
     var currentArchiveTab = 'deleted';
     var refreshTimer = null;
+    var needsLogin = false; // the list was refused: only the person asks again
 
     document.addEventListener('DOMContentLoaded', function() {
         // Archive toggle button
@@ -58,7 +59,7 @@
 
     function refreshArchiveIfVisible() {
         var archView = document.getElementById('archiveView');
-        if (archView && archView.classList.contains('visible')) {
+        if (archView && archView.classList.contains('visible') && !needsLogin) {
             loadArchive(currentArchiveTab);
         }
     }
@@ -80,7 +81,9 @@
             else url = 'api/v1/tasks/completed';
 
             var resp = await fetch(url);
-            if (!resp.ok) throw new Error('the list could not be read (' + resp.status + ')');
+            needsLogin = resp.status === 401 || resp.status === 403;
+            if (needsLogin) throw new Error('Log in to see ' + type + ' cards.');
+            if (!resp.ok) throw new Error('Error: the list could not be read (' + resp.status + ')');
             var data = await resp.json();
             var tasks = data.tasks || [];
 
@@ -151,7 +154,7 @@
             list.innerHTML = '';
             var err = document.createElement('div');
             err.className = 'archive-error';
-            err.textContent = 'Error: ' + e.message;
+            err.textContent = e.message;
             list.appendChild(err);
         }
     }

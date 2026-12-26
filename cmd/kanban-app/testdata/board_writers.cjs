@@ -28,12 +28,13 @@ class Element {
 }
 
 async function page() {
+    const p = { later: [], made: [] };
     const els = {};
     const el = id => (els[id] ||= new Element());
     const win = new Element();
     win.dispatchEvent = e => (win.on[e.type] || []).forEach(f => f(e));
     const doc = new Element();
-    Object.assign(doc, { getElementById: el, createElement: () => new Element(), baseURI: 'http://board.test/', querySelector: () => null });
+    Object.assign(doc, { getElementById: el, createElement: () => { const e = new Element(); p.made.push(e); return e; }, baseURI: 'http://board.test/', querySelector: () => null });
     const stream = {};
     const server = { cards: new Map(), asked: [], answer: null, board: { read_only: false } };
     const json = (status, body) => ({
@@ -71,8 +72,7 @@ async function page() {
         server.cards.set(id, saved);
         return json(200, { task: saved });
     };
-    const p = { later: [] };
-    const ctx = vm.createContext({
+        const ctx = vm.createContext({
         window: win, document: doc, fetch, URL, AbortController, structuredClone,
         console: { log() {}, warn() {}, error() {} },
         CustomEvent: class { constructor(type, o) { this.type = type; this.detail = o?.detail; } },
@@ -450,6 +450,38 @@ tests['an open card that changed or went in a reload says so'] = async () => {
         await p.tick();
         assert.ok(!p.el('detailNotice').hidden && p.el('detailReload').hidden, type + ': the card is gone');
     }
+};
+
+tests['the Archive: read when a card changes, restored as shown, and a login is asked for once'] = async () => {
+    const p = await page();
+    await p.start();
+    const reads = () => p.server.read.filter(r => r.endsWith('/tasks/deleted')).length;
+    const row = { id: 'gone', title: 'gone', updated_at: '2026-12-26T01:02:03.123456+00:00' };
+    p.server.other = u => u.pathname.endsWith('/deleted') ? p.server.json(401, {}) : p.server.json(200, { tasks: [] });
+    await p.send('task.updated', card('x'));
+    await p.tick();
+    assert.equal(reads(), 0, 'not while it is hidden');
+    await p.el('archiveViewBtn').fire('click');
+    await p.tick();
+    assert.equal(reads(), 1);
+    assert.match(p.made.at(-1).textContent, /[Ll]og in/);
+    await p.send('task.updated', card('x', { updated_at: 'v2' }));
+    await p.tick();
+    assert.equal(reads(), 1, 'a refresh does not ask for the login again');
+    p.server.other = () => p.server.json(200, { tasks: [row] });
+    await p.el('archTabDeleted').fire('click');
+    await p.tick();
+    assert.equal(reads(), 2);
+    for (const type of ['task.deleted', 'board.reload']) {
+        const before = reads();
+        await p.send(type, { id: 'y' });
+        await p.tick();
+        assert.ok(reads() > before, type);
+    }
+    p.server.answer = () => { p.server.answer = null; return p.server.json(200, {}); };
+    await p.made.findLast(e => e.textContent === 'Restore').fire('click');
+    await p.tick();
+    assert.deepEqual([p.server.asked.at(-1).path, p.server.asked.at(-1).seen], ['/api/v1/tasks/gone/restore', row.updated_at]);
 };
 
 (async () => {

@@ -8,7 +8,7 @@ The self-hosting proof of concept. Displays Unheaded development progress using 
 | Cards | The Well, `unheaded_app.kanban_tasks` as role `app_kanban` over TLS. The binary carries no cards (see below) and has no local copy (ADR-147) |
 | Live updates | The page hangs on one stream (`/api/v1/stream`). What others write in the Well shows within seconds (see "Several writers"); editing `references/timeline.md` updates the board with no restart (working in compose since 2026-09-21) |
 | Writes | need the database: while it does not answer the cards stay readable and the board says it is read-only |
-| Login | Reading is public. Writing needs an operator login on the board (`/auth/login` against [unheaded-auth](Service-Auth), HttpOnly session cookie, `AUTH_ISSUER_URL`) or a service token from zhen-agentd (`AUTH_ALLOW_CALLERS`) |
+| Login | Reading the board is public; deleted and archived cards need a login, a reader's role is enough, and the public stream names a deleted card without its text. Writing needs an operator login on the board (`/auth/login` against [unheaded-auth](Service-Auth), HttpOnly session cookie, `AUTH_ISSUER_URL`) or a service token from zhen-agentd (`AUTH_ALLOW_CALLERS`) |
 
 ## API
 
@@ -16,7 +16,8 @@ The self-hosting proof of concept. Displays Unheaded development progress using 
 |-------|------|
 | `GET/POST/PUT/DELETE /api/v1/tasks` | List / create / update / delete cards (`/api/v1/timeline/tasks` is a legacy alias) |
 | `GET/PUT/DELETE /api/v1/tasks/{id}` | One card. PUT and DELETE say which card they saw (`updated_at`, see "Several writers"); `POST …/{id}/restore?updated_at=` brings back a deleted card |
-| `GET /api/v1/tasks/{deleted,archived,completed}` | Filtered views |
+| `GET /api/v1/tasks/completed` | The done cards |
+| `GET /api/v1/tasks/{deleted,archived}` | Cards off the board. With auth on they need a login (any role that may read): 401 without |
 | `GET /api/v1/timeline`, `/api/v1/timeline/cards` | Timeline from Timeguru, as cards |
 | `GET /api/v1/runbooks` | The committed runbooks (`runbooks/MANIFEST.sha256`): front matter, `manifest_ok`, latest step progress |
 | `POST /api/v1/tasks/from-runbook` | `{"runbook": "category/name"}`: a card of type `runbook`, written to the store like any other |
@@ -64,11 +65,11 @@ The Well is the board. kanban-app, zhen-agentd's worker, the Champion, `kanban-g
 | 428 | a PUT, DELETE or restore without `updated_at` (body field for PUT, query parameter for the others; send the text as GET gave it) |
 | 503 `read_only` | the Well does not answer |
 
-**The page.** It sends only the fields the person changed. On a 409 the form stays open with what was typed, the other fields and a notice show the card as it is, and the next save is made on that; a card deleted meanwhile can be saved as a new one. A move or a delete of a changed card is not made and the board shows the card. An open detail view says its card changed and does not swap the text by itself: what is handed to Zhen there is the text that was read.
+**The page.** It sends only the fields the person changed. On a 409 the form stays open with what was typed, the other fields and a notice show the card as it is, and the next save is made on that; a card deleted meanwhile can be saved as a new one. A move or a delete of a changed card is not made and the board shows the card. An answer that comes after the person has closed the form it was sent from is a toast, never written into another form. An open detail view says its card changed, after a reload too, and does not swap the text by itself: what is handed to Zhen there is the text that was read.
 
 **The other writers.** The worker moves a card only while it is `in-progress`, still `zhen`'s and on the board, and leaves a progress somebody set; else it logs `worker_card_left` and the run keeps the outcome. `kanban_update` is made on the version zhen-agentd last showed or wrote (or `updates.updated_at`); refused, it says what the card is now, and a second try counts as made on that.
 
-**Seeing others' changes.** Every `KANBAN_WELL_POLL_INTERVAL` (default `2s`; a value that is not a duration above zero stops the start) kanban-app asks the Well for one digest over all rows, and reads the cards only when it differs. That is 30 questions a minute with ten open pages, and with none: pages never cause one. Up to five changes are sent as `task.*` events, more as one `board.reload`. A page whose stream broke, or whose queue overflowed, reads the board again. The Archive list is read when a card changes, not on a timer.
+**Seeing others' changes.** Every `KANBAN_WELL_POLL_INTERVAL` (default `2s`; a value that is not a duration above zero stops the start) kanban-app asks the Well for one digest over all rows, and reads the cards only when it differs. That is 30 questions a minute with ten open pages, and with none: pages never cause one. Up to five changes are sent as `task.*` events, more as one `board.reload`. A page whose stream broke, or whose queue overflowed, reads the board again; a read that fails is tried again after a random 2 to 8 s. The Archive list is read when a card changes, not on a timer.
 
 **The Well away.** Cards stay readable from the copy; `GET /api/v1/tasks` carries `board` (`read_only`, `reason`, `as_of`), the stream sends `board.state`, the page shows a banner, and every write is 503. It ends by itself when the Well answers. A board started without the Well has no copy and answers 503 until it does (above).
 

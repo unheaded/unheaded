@@ -191,7 +191,17 @@ func (m *memWell) GetDeletedTasks() ([]Task, error) {
 	return out, m.down
 }
 
-func (m *memWell) GetArchivedTasks() ([]Task, error) { return nil, nil }
+func (m *memWell) GetArchivedTasks() ([]Task, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []Task
+	for _, t := range m.rows {
+		if t.DeletedAt == nil && t.ArchivedAt != nil {
+			out = append(out, t)
+		}
+	}
+	return out, m.down
+}
 
 func (m *memWell) Digest(context.Context) (string, error) {
 	m.mu.Lock()
