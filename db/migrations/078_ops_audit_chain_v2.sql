@@ -39,7 +39,9 @@
 --                        Connection limit 6: three runs beside each other.
 --   audit_verifier       SELECT on audit_events: `unheaded-cli audit verify` and
 --                        its daily timer (deploy/systemd/
---                        unheaded-audit-chain.timer). Connection limit 2.
+--                        unheaded-audit-chain.timer), and the audit stream's
+--                        sender (ADR-167). Connection limit 3: the sender's
+--                        one, the daily check and a check by hand.
 -- Each writer can record for its own service alone (source_service), and both
 -- programs read their login from WELL_AUDIT_DSN. ops_writer, the login of a
 -- dozen programs, loses 022's INSERT and may not call the functions: no login
@@ -191,7 +193,7 @@ DECLARE
     r TEXT;
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'audit_verifier') THEN
-        CREATE ROLE audit_verifier LOGIN CONNECTION LIMIT 2; -- well:ignore provisioning-in-ledger login roles are made by the ledger (055, 064, 076); the password is set on the host
+        CREATE ROLE audit_verifier LOGIN CONNECTION LIMIT 3; -- well:ignore provisioning-in-ledger login roles are made by the ledger (055, 064, 076); the password is set on the host
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'audit_writer') THEN
         CREATE ROLE audit_writer LOGIN CONNECTION LIMIT 4; -- well:ignore provisioning-in-ledger login roles are made by the ledger (055, 064, 076); the password is set on the host

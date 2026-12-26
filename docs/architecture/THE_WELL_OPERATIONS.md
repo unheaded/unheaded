@@ -54,7 +54,7 @@ sudo docker exec -it unheaded-postgres psql -U unheaded -d unheaded_app
 | `retention_runner` | unheaded_app, unheaded_ops | DELETE on zhen_conversations, kanban_tasks, retention_archive; `zhen_captures_purge()`; `zhen_confirm_blank()` (057); age columns of append-only tables; INSERT retention_runs; 4 connections (042/043) | well-retention (weekly timer) |
 | `audit_writer` | unheaded_ops | EXECUTE on the two functions that add to audit_events; 4 connections (078) | zhen-agentd with `ZHEN_AUDIT_WELL=true` |
 | `audit_writer_claude` | unheaded_ops | the same; 6 connections (078) | zhen-claude with `-audit-well`, `review` |
-| `audit_verifier` | unheaded_ops | SELECT on audit_events only; 2 connections (078) | `unheaded-cli audit verify` (daily timer) |
+| `audit_verifier` | unheaded_ops | SELECT on audit_events only; 3 connections (078) | `unheaded-cli audit verify` (daily timer), audit-sender |
 | `well_{app,ops,config}_owner` | its database | owns it; NOLOGIN | migrations `SET ROLE` to it |
 | `unheaded` | all | superuser; TLS from the host only | well-migrate, operators |
 
@@ -179,7 +179,8 @@ A new pooled client means a new row here first; PgBouncer only when the
 sum no longer fits.
 
 zhen-agentd with `ZHEN_AUDIT_WELL=true` (on nowhere yet) opens 2 more as audit_writer
-(role limit 4), and 2 as ops_writer if it also has `WELL_OPS_DSN`.
+(role limit 4), and 2 as ops_writer if it also has `WELL_OPS_DSN`. audit-sender
+(ADR-167, on nowhere yet) holds 1 as audit_verifier (role limit 3).
 
 **Not in the total, and with them the sum is over.** A login front
 that runs with `AUTH_SESSION_STORE=well` (ADR-114 N5; nothing shipped sets
