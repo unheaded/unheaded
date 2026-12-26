@@ -693,8 +693,7 @@ func handler(m *Mailer, reg *metrics.Registry, crit critObserver, tokenSum *[32]
 		httputil.WriteJSON(w, http.StatusOK, m.Status(true).Outbox)
 	}))
 	mux.Handle("GET /v1/line", bearerFunc(tokenSum, func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		_, _ = io.WriteString(w, m.Line())
+		httputil.WriteJSON(w, http.StatusOK, m.Line())
 	}))
 	hook := func(f func(Webhook) error) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {

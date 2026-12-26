@@ -56,7 +56,7 @@ To tune it, edit the `mailer:` block and restart the mailer (no regeneration: th
 
 ### The daily line
 
-What was expected and what is missing, in the one digest (ADR-116 R8), from the newest [beat](#beats) of each host's warden and the mailer's own copy of the registry ([[Expectations]]). `GET /v1/line`, behind the webhook token, shows it as it would be sent now.
+What was expected and what is missing, in the one digest (ADR-116 R8), from the newest [beat](#beats) of each host's warden and the mailer's own copy of the registry ([[Expectations]]). `GET /v1/line`, behind the webhook token, shows it as it would be sent now (`subject`, `text`).
 
 ```
 [digest] 0 open, 2 missing
@@ -181,7 +181,7 @@ left, FAIL when spent, NOT_ASSESSED when the series is missing.
 ```bash
 curl -s 127.0.0.1:19130/v1/status    # mode, sent today / cap, held back, open tickets
 curl -s 127.0.0.1:19130/v1/outbox    # last 50 mails: sent, dry-run, capped, failed, unchanged
-curl -s 127.0.0.1:19130/v1/line      # the daily line as it would be sent now
+curl -s 127.0.0.1:19130/v1/line | jq -r .text   # the daily line as it would be sent now
 ```
 
 Its state (cap count, open tickets, outbox) lives in the `alert_mailer_data` volume and survives restarts.

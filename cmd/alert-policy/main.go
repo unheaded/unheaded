@@ -792,7 +792,7 @@ func run(root string, check bool) []error {
 			}
 			continue
 		}
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil { // #nosec G301 -- a directory of the checkout
+		if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
 			errs = append(errs, err)
 			continue
 		}

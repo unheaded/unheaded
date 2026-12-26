@@ -395,15 +395,19 @@ func (m *Mailer) awaitBeats(now, due time.Time) bool {
 	return false
 }
 
-// Line is the daily line as it would be sent now, for GET /v1/line.
-func (m *Mailer) Line() string {
+// LineView is GET /v1/line.
+type LineView struct {
+	Setting string `json:"daily_line"` // always or when-open
+	Subject string `json:"subject"`    // what the digest's subject gains
+	Text    string `json:"text"`       // empty: a digest that went now would have no line
+}
+
+// Line is the daily line as it would be sent now. It changes nothing.
+func (m *Mailer) Line() LineView {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	l := m.dailyLine(m.now())
-	if l.text == "" {
-		return "No daily line: no warden reports to this mailer (BEAT_HOSTS) and mailer.daily_line is " + lineWhenOpen + ".\n"
-	}
-	return "[digest]" + l.subject + "\n\n" + l.text
+	return LineView{m.cfg.DailyLine, strings.TrimPrefix(l.subject, ", "), l.text}
 }
 
 // registryFromEnv is where this host's copy of the registry lies.

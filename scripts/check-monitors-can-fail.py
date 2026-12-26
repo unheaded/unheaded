@@ -49,7 +49,6 @@ import yaml
 # What a later phase of S-MONITOR-MONITORS builds. Only ever made shorter.
 STILL_TO_BUILD = (
     "unheaded_beat_state",                    # Phase 5, the mailer's judgement of a beat
-    "DeliveryReceiptMissing",                 # Phase 6, the receipt of an accepted mail
 )
 
 ROOT = pathlib.Path(os.environ.get("MONITORS_ROOT") or pathlib.Path(__file__).resolve().parent.parent)

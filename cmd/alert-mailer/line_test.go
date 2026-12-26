@@ -436,13 +436,13 @@ func TestLineRoute(t *testing.T) {
 	if code, body := get(handler(r.m, metrics.NewRegistry(), nil, &sum, nil)); code != http.StatusUnauthorized || strings.Contains(body, "west") {
 		t.Errorf("without the token: %d %s", code, body)
 	}
-	if code, body := get(handler(r.m, metrics.NewRegistry(), nil, nil, nil)); code != http.StatusOK || !strings.HasPrefix(body, "[digest], 1 missing\n\nChecked 5 expected signals on west. 1 missing.\n") {
+	if code, body := get(handler(r.m, metrics.NewRegistry(), nil, nil, nil)); code != http.StatusOK || !strings.HasPrefix(body, `{"daily_line":"always","subject":"1 missing","text":"Checked 5 expected signals on west. 1 missing.\n`) {
 		t.Errorf("%d %q", code, body)
 	}
 	if len(r.mail.sent) != 0 || r.m.st.HandBoots != nil {
 		t.Error("a look at the line changed something")
 	}
-	if _, body := get(handler(newLineRig(t, lineWhenOpen).m, metrics.NewRegistry(), nil, nil, nil)); !strings.HasPrefix(body, "No daily line") {
+	if _, body := get(handler(newLineRig(t, lineWhenOpen).m, metrics.NewRegistry(), nil, nil, nil)); !strings.Contains(body, `"text":""`) {
 		t.Errorf("%q", body)
 	}
 }

@@ -82,7 +82,6 @@ type r3world struct {
 	// The warden of west and the day's delivery canary, as Phase 6 has them:
 	// the real sender (pkg/wardenbeat), and an alert on the ticket route.
 	warden   *wardenbeat.Sender
-	mem      wardenbeat.Memory
 	beatAt   time.Time
 	canaryOf time.Time // the start of the last window whose canary was handed over
 	twoADay  bool      // the clock was a day ahead for a while: that day may have had its digest

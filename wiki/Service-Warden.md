@@ -153,7 +153,7 @@ Every `--beat-interval` the warden posts one beat to each mailer of `--beat-to` 
 - **A failed post to another host's mailer** is one line in the journal, and is never told as that host's death.
 - **The goodbye.** At the host's own shutdown or reboot (`systemctl is-system-running` says `stopping`) the last thing the warden does is one more round with `leaving: true`; every beat sent while the system is stopping carries it. A stop or a restart of the warden alone sends none. The unit is ordered after the network, the bus and the mailer, so that they are still there when it stops, and `TimeoutStopSec` is longer than the round.
 
-Install: `unheaded-keygen` makes `/etc/unheaded/keys/warden-<host>.key` (0400, the warden's account); the public half goes into the trust directory of each mailer; then `<host>-beats.conf` beside `<host>.conf`. Check: `journalctl -u unheaded-warden | grep beat` names a mailer that does not take it and why, and `curl -s 127.0.0.1:19130/v1/line` shows what the mailer makes of it.
+Install: `unheaded-keygen` makes `/etc/unheaded/keys/warden-<host>.key` (0400, the warden's account); the public half goes into the trust directory of each mailer; then `<host>-beats.conf` beside `<host>.conf`. Check: `journalctl -u unheaded-warden | grep beat` names a mailer that does not take it and why, and `curl -s 127.0.0.1:19130/v1/line` (with the webhook token) shows what the mailer makes of it.
 
 ## The daily report
 

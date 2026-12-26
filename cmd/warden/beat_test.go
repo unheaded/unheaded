@@ -517,7 +517,7 @@ func TestTheUnitWaitsForAGoodbye(t *testing.T) {
 func TestTheSystemsStateIsReadBesideItsExitCode(t *testing.T) {
 	dir := t.TempDir()
 	fake := filepath.Join(dir, "systemctl")
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\necho stopping\nexit 1\n"), 0o700); err != nil { // #nosec G306 -- a test's own program
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\necho stopping\nexit 1\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	out, err := realSystemctl(fake, 5*time.Second)(t.Context(), runningArgv)
