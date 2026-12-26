@@ -128,7 +128,6 @@ type stack struct {
 	wotan, issuer, timeguru, board *program
 	wotanGRPC, pgPort              int
 	operatorPW, viewerPW           string
-	first                          *http.Cookie
 
 	mu       sync.Mutex
 	all      []*program
@@ -224,7 +223,7 @@ func choosePorts(t *testing.T, n int) []int {
 		if slices.Contains(out, p) || slices.Contains(livePorts, p) {
 			continue
 		}
-		l, err := net.Listen("tcp", ":"+strconv.Itoa(p)) // #nosec G102 -- closed at once: asks whether the port is free on every address
+		l, err := net.Listen("tcp", ":"+strconv.Itoa(p)) // closed at once: asks whether the port is free on every address
 		if err != nil {
 			continue
 		}
@@ -394,7 +393,7 @@ func (s *stack) writeTimeline(t *testing.T, milestone string) {
 
 func (s *stack) copyFile(t *testing.T, from, to string) {
 	t.Helper()
-	b, err := os.ReadFile(from) // #nosec G304 -- a file of the repository
+	b, err := os.ReadFile(from) // a file of the repository
 	if err == nil {
 		err = os.WriteFile(to, b, 0o600)
 	}
@@ -421,7 +420,7 @@ func (s *stack) tool(t *testing.T, dir string, env []string, stdin, name string,
 }
 
 func (s *stack) output(dir string, env []string, stdin, name string, args ...string) (string, error) {
-	cmd := exec.Command(name, args...) // #nosec G204 -- this test's own programs, go and docker
+	cmd := exec.Command(name, args...) // this test's own programs, go and docker
 	cmd.Dir, cmd.Env, cmd.Stdin = dir, env, strings.NewReader(stdin)
 	var out strings.Builder
 	cmd.Stdout, cmd.Stderr = &out, &out
@@ -477,9 +476,9 @@ func (s *stack) startWell(t *testing.T) {
 			return err
 		}
 		if d.IsDir() {
-			return os.Chmod(p, 0o755) // #nosec G302 -- see above
+			return os.Chmod(p, 0o755)
 		}
-		return os.Chmod(p, 0o644) // #nosec G302 -- see above
+		return os.Chmod(p, 0o644)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -529,7 +528,7 @@ func (s *stack) start(t *testing.T, p *program) {
 		t.Fatal(err)
 	}
 	defer func() { _ = f.Close() }()           // the child has its own
-	cmd := exec.Command(p.bin, p.spec.args...) // #nosec G204 -- a program this test built
+	cmd := exec.Command(p.bin, p.spec.args...) // a program this test built
 	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = s.dir, p.spec.environ(), f, f
 	if err := s.launch(cmd); err != nil {
 		t.Fatalf("start %s: %v", p.spec.name, err)
@@ -572,6 +571,7 @@ func (s *stack) waitReady(t *testing.T, p *program, limit time.Duration) {
 	t.Helper()
 	s.wait(t, p.spec.name+" is ready", limit, func() error {
 		if !p.running() {
+			s.noStray(t) // it may be this test that killed it
 			t.Fatalf("%s ended at its start", p.spec.name)
 		}
 		a, err := s.call(http.MethodGet, p, "/ready", nil, nil)

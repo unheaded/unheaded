@@ -43,7 +43,6 @@ func TestLive(t *testing.T) {
 			for _, p := range s.all {
 				s.waitReady(t, p, time.Second)
 			}
-			s.wait(t, "the board has timeguru's timeline", readyLimit, func() error { return s.boardShows(session0(s, t), "first light") })
 			s.wait(t, "timeguru's streams are open", readyLimit, func() error { return s.timeguruBus(true) })
 		}},
 		{"a wrong password is refused and a right one is not", func(t *testing.T) {
@@ -56,6 +55,7 @@ func TestLive(t *testing.T) {
 			if me.status != http.StatusOK || !strings.Contains(me.body, `"`+operator+`"`) {
 				t.Fatalf("/auth/me: %d %.200s", me.status, me.body)
 			}
+			s.wait(t, "the board has timeguru's timeline", readyLimit, func() error { return s.boardShows(session, "first light") })
 		}},
 		{"a call without a login is refused", func(t *testing.T) { s.refusals(t, session) }},
 		{"a card reaches the database and the bus", func(t *testing.T) {
@@ -131,15 +131,6 @@ func TestLive(t *testing.T) {
 		}
 	}
 	s.noStray(t)
-}
-
-// session0 is a login for a step before the one that proves logins.
-func session0(s *stack, t *testing.T) *http.Cookie {
-	t.Helper()
-	if s.first == nil {
-		s.first = s.login(t, operator, s.operatorPW)
-	}
-	return s.first
 }
 
 func as(c *http.Cookie) func(*http.Request) {
