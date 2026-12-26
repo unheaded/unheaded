@@ -12,7 +12,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -158,8 +161,16 @@ func lockFor(path string, rule ownerRule) (func(), error) {
 	}
 	defer func() { _ = dir.Close() }()
 	name := filepath.Base(path) + ".lock"
+	wait, err := lockWait()
+	if err != nil {
+		return nil, err
+	}
+	until := time.Now().Add(wait)
 	for range 10 {
-		f, err := lockOnce(dir, name, uid, gid, give)
+		f, err := lockOnce(dir, name, uid, gid, give, until)
+		if errors.Is(err, errLockHeld) {
+			return nil, fmt.Errorf("%s %w after %s (%s); nothing was changed. Stop who holds it, then run this again: a command left at its prompt, or the issuer (systemctl stop unheaded-auth; compose: docker stop unheaded-auth)", name, err, wait, envLockWait)
+		}
 		if errors.Is(err, errLockMoved) {
 			continue
 		}
@@ -177,10 +188,72 @@ func lockFor(path string, rule ownerRule) (func(), error) {
 // errLockMoved: the name no longer means the file that was locked.
 var errLockMoved = errors.New("the lock file was replaced")
 
+// errLockHeld: another process holds the lock and did not let go in time.
+var errLockHeld = errors.New("is still held")
+
+// envLockWait is how long a command, or an enrolment, waits for a lock. It
+// is bounded because the issuer can hold the lock for as long as it likes:
+// a reset after a theft must say so rather than wait for the thief.
+const envLockWait = "AUTH_LOCK_WAIT"
+
+func lockWait() (time.Duration, error) {
+	d, err := time.ParseDuration(envOr(envLockWait, "10s"))
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("%s: want a duration such as 10s", envLockWait)
+	}
+	return d, nil
+}
+
+// flockUntil takes the lock on f, or gives up at until with errLockHeld and
+// who holds it.
+func flockUntil(f *os.File, until time.Time) error {
+	for {
+		err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+		if !errors.Is(err, unix.EWOULDBLOCK) && !errors.Is(err, unix.EINTR) {
+			return err
+		}
+		if !time.Now().Before(until) {
+			return fmt.Errorf("%w by %s", errLockHeld, lockHolder(f))
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// lockHolder names the process the kernel says holds the flock on f. A
+// process this one cannot see (the command runs in the issuer's container,
+// the holder on the host) has no number here.
+func lockHolder(f *os.File) string {
+	const unknown = "a process this command cannot see"
+	var st unix.Stat_t
+	if unix.Fstat(int(f.Fd()), &st) != nil {
+		return unknown
+	}
+	id := fmt.Sprintf("%02x:%02x:%d", unix.Major(st.Dev), unix.Minor(st.Dev), st.Ino)
+	raw, err := os.ReadFile("/proc/locks")
+	if err != nil {
+		return unknown
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		// 12: FLOCK  ADVISORY  WRITE 3466 00:2c:88333412 0 EOF; a waiter's
+		// line has "->" in second place.
+		v := strings.Fields(line)
+		if len(v) < 6 || v[1] != "FLOCK" || v[5] != id {
+			continue
+		}
+		pid, err := strconv.Atoi(v[4])
+		if err != nil || pid <= 0 {
+			return unknown
+		}
+		comm, _ := os.ReadFile(fmt.Sprintf("/proc/%d/comm", pid))
+		return fmt.Sprintf("process %d (%q)", pid, strings.TrimSpace(string(comm))) // a process names itself: quoted
+	}
+	return unknown
+}
+
 // lockOnce opens or makes the lock called name in dir and locks it. When
 // the lock must be another account's (give) and is not, or is no regular
 // file, one of this process's own making takes its place.
-func lockOnce(dir *os.File, name string, uid, gid int, give bool) (*os.File, error) {
+func lockOnce(dir *os.File, name string, uid, gid int, give bool, until time.Time) (*os.File, error) {
 	f, err := openIn(dir, name, unix.O_CREAT|unix.O_EXCL)
 	made := err == nil
 	if errors.Is(err, unix.EEXIST) {
@@ -216,7 +289,7 @@ func lockOnce(dir *os.File, name string, uid, gid int, give bool) (*os.File, err
 		}
 		return nil, fmt.Errorf("%s is not a regular file", name)
 	}
-	if err := unix.Flock(int(f.Fd()), unix.LOCK_EX); err != nil {
+	if err := flockUntil(f, until); err != nil {
 		return nil, err
 	}
 	if err := stillNamed(dir, name, f); err != nil {

@@ -5,6 +5,8 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -196,6 +198,9 @@ func TestRootMakesItsOwnLock(t *testing.T) {
 			plant(t, lock, target)
 			planted, err := os.Lstat(lock)
 			mustDo(t, err)
+			// ext4 gives a freed inode's number to the next file, which would
+			// then read as the planted one: a second name keeps it in use.
+			mustDo(t, os.Link(lock, lock+".kept"))
 			playRoot(t, map[string]int{filepath.Dir(users): issuerUID})
 			chownFile = func(f *os.File, _, _ int) error {
 				st, err := f.Stat()
@@ -348,6 +353,93 @@ func TestAChangeBetweenLookAndReadIsDatedLate(t *testing.T) {
 	mustDo(t, r.iss.ReloadUsers())
 	if c, out := r.post(t, "/mfa/enrol/begin", touch, map[string]any{"password": mfaPassword}); c != 401 {
 		t.Fatalf("%d %v, want 401", c, out)
+	}
+}
+
+// A code with no mark, of an older command, is refused.
+func TestACodeWithoutAMarkIsRefused(t *testing.T) {
+	r := newMFARig(t, nil)
+	code := r.hostCode(t, "nokey")
+	path := filepath.Join(r.state, enrolCodesFile)
+	codes, err := readEnrolCodes(path)
+	mustDo(t, err)
+	c := codes["nokey"]
+	c.Mark = ""
+	codes["nokey"] = c
+	raw, err := json.Marshal(codes)
+	mustDo(t, err)
+	mustWrite(t, path, raw)
+	if c, out := r.post(t, "/mfa/enrol/begin", r.tokenOf(t, "nokey"), map[string]any{"password": mfaPassword, "code": code}); c != 401 {
+		t.Fatalf("%d %v, want 401", c, out)
+	}
+}
+
+// A user the issuer has no record of: no login of theirs is new enough.
+func TestAnUnrecordedUsersLoginIsOld(t *testing.T) {
+	r := newMFARig(t, nil)
+	now := r.clock.Now().Unix()
+	if r.iss.loginIsOld("boss", now) {
+		t.Fatal("a recorded user's login of today reads as old")
+	}
+	if !r.iss.loginIsOld("nobody", now) || !r.iss.loginIsOld("", now) {
+		t.Fatal("a login of a user with no record reads as new")
+	}
+}
+
+// The lock is held and not let go (a stuck command, or an issuer that is
+// not to be trusted): each command that needs it gives up, changes nothing
+// and says who holds it.
+func TestAHeldLockIsNotWaitedForForever(t *testing.T) {
+	t.Setenv(envLockWait, "300ms")
+	cheapDefaults(t)
+	users, state, _, _ := keyRig(t)
+	unlock, err := lockUsersFile(users)
+	mustDo(t, err)
+	defer unlock()
+	before, err := os.ReadFile(users)
+	mustDo(t, err)
+	who := fmt.Sprintf("process %d", os.Getpid())
+	for name, root := range map[string]bool{"as the account": false, "as root": true} {
+		for _, args := range [][]string{
+			{"mfa", "reset", "stevie", "--yes"},
+			{"key", "del", "stevie", "solo"},
+			{"passwd", "stevie", "--password-stdin"},
+			{"del", "other"},
+			{"fix-owner"},
+		} {
+			if args[0] == "fix-owner" && !root {
+				continue
+			}
+			func() {
+				if root {
+					oe, oo, oc, of := hostEUID, ownerOf, chownFile, fileOwner
+					defer func() { hostEUID, ownerOf, chownFile, fileOwner = oe, oo, oc, of }()
+					playRoot(t, map[string]int{filepath.Dir(users): issuerUID})
+				}
+				start := time.Now()
+				code, out, errs := runCmd(t, newPassword+"\n", append(append([]string{"user"}, args...), "--users-file", users)...)
+				if code != 1 || out != "" || time.Since(start) > 5*time.Second {
+					t.Errorf("%s %v: exit %d %q after %v", name, args, code, out, time.Since(start))
+				}
+				for _, want := range []string{who, "300ms", "nothing was changed"} {
+					if !strings.Contains(errs, want) {
+						t.Errorf("%s %v: does not say %q: %s", name, args, want, errs)
+					}
+				}
+			}()
+		}
+	}
+	if after, _ := os.ReadFile(users); !bytes.Equal(before, after) {
+		t.Error("a command that gave up changed the file")
+	}
+	// The issuer's own wait is bounded too: an enrolment is refused, not hung.
+	iss := &issuer{cfg: issuerConfig{UsersFile: users}}
+	if err := iss.addKey("stevie", "", keyRecord{}); err == nil || !strings.Contains(err.Error(), who) {
+		t.Errorf("addKey: %v", err)
+	}
+	t.Setenv(envLockWait, "soon")
+	if _, err := lockUsersFile(filepath.Join(state, "x")); err == nil {
+		t.Error("a wait that cannot be read was taken")
 	}
 }
 
