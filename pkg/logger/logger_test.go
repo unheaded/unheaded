@@ -225,6 +225,31 @@ func TestAllFieldTypes(t *testing.T) {
 	}
 }
 
+// A Config that names no fields, as cmd/kanban-app's, writes the usual ones:
+// every key was "", so a line had no level, no time and no error in it.
+func TestNewWithConfigNamesTheFields(t *testing.T) {
+	buf := &bytes.Buffer{}
+	log := NewWithConfig(Config{Level: InfoLevel, Output: buf, CallerEnabled: true})
+	log.Warn().Err(errors.New("the reason")).Msg("the message")
+	var line map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &line); err != nil {
+		t.Fatal(err)
+	}
+	if line["level"] != "warn" || line["message"] != "the message" || line["error"] != "the reason" || line["time"] == nil {
+		t.Errorf("line = %s", buf)
+	}
+	if c, _ := line["caller"].(string); !strings.HasPrefix(c, "logger_test.go:") {
+		t.Errorf("caller = %q, want this file", c)
+	}
+
+	buf.Reset()
+	log.ConsoleMode()
+	log.Warn().Err(errors.New("the reason")).Msg("the message")
+	if out := buf.String(); strings.Count(out, "the message") != 1 || !strings.Contains(out, "error=the reason") {
+		t.Errorf("console line = %q", out)
+	}
+}
+
 func TestConsoleMode(t *testing.T) {
 	buf := &bytes.Buffer{}
 	log := New(buf)
