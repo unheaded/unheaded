@@ -1132,13 +1132,13 @@ func (s *server) handleConfirm(w http.ResponseWriter, r *http.Request) {
 		// Token failures (unknown/used/expired) are 400-ish — the
 		// client gave a stale token. Destructive-blocked / path-denied
 		// after confirm are 403 — the gate refused even after consent.
-		// Anything else is the confirmed call itself failing: 500.
+		// Anything else is the confirmed call itself failing.
 		code := http.StatusBadRequest
 		switch status {
 		case "denied":
 			code = http.StatusForbidden
 		case "error":
-			code = http.StatusInternalServerError
+			code = toolErrorCode(err)
 		}
 		writeJSON(w, code, confirmResponse{
 			Status: status,

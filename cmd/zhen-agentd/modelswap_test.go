@@ -6,6 +6,8 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"unheaded/pkg/champion"
 	"unheaded/pkg/metrics/prom"
 )
 
@@ -115,6 +118,11 @@ func TestModelSwap_TimeoutRollsBack(t *testing.T) {
 		t.Errorf("duration count = %v, want %v", got, countBefore+1)
 	}
 
+	// A key nobody registered is the caller's mistake.
+	if rec = swap("nosuch"); rec.Code != http.StatusBadRequest {
+		t.Errorf("swap to an unknown key: %d %s, want 400", rec.Code, rec.Body.String())
+	}
+
 	// A swap that comes up is observed as ok.
 	okBefore := metricValue(t, `zhen_model_swap_duration_seconds_count{key="fast",outcome="ok"}`)
 	rec = swap("fast")
@@ -123,5 +131,18 @@ func TestModelSwap_TimeoutRollsBack(t *testing.T) {
 	}
 	if got := metricValue(t, `zhen_model_swap_duration_seconds_count{key="fast",outcome="ok"}`); got != okBefore+1 {
 		t.Errorf("ok count = %v, want %v", got, okBefore+1)
+	}
+}
+
+func TestToolErrorCode(t *testing.T) {
+	for err, want := range map[error]int{
+		champion.ErrUnknownModel:                                   http.StatusBadRequest,
+		fmt.Errorf("model_switch: %w", champion.ErrSwapInProgress): http.StatusTooManyRequests,
+		champion.ErrSwapTimeout:                                    http.StatusInternalServerError,
+		errors.New("exit status 1"):                                http.StatusInternalServerError,
+	} {
+		if got := toolErrorCode(err); got != want {
+			t.Errorf("%v: %d, want %d", err, got, want)
+		}
 	}
 }

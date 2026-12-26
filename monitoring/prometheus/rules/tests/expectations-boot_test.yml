@@ -52,6 +52,8 @@ tests:
       - &up33 {series: 'unheaded_service_ready{job="tyrin",instance="t:1",service="tyrin"}', values: '1x110'}
       - &up34 {series: 'unheaded_service_ready{job="syslog-relay",instance="t:1",service="syslog-relay"}', values: '1x110'}
       - &up35 {series: 'unheaded_service_ready{job="trace-collector",instance="t:1",service="trace-collector"}', values: '1x110'}
+      - &up36 {series: 'unheaded_service_ready{job="timeguru",instance="t:1",service="timeguru"}', values: '_x80 1x30'}
+      - &up37 {series: 'unheaded_service_ready{job="logstore-writer",instance="t:1",service="logstore-writer"}', values: '_x80 1x30'}
       - &start {series: 'process_start_time_seconds{job="prometheus",instance="localhost:9090"}', values: '0x110'}
       - series: 'unheaded_service_ready{job="huginn",instance="[fd00:dead:beef::1]:9110",service="huginn"}'
         values: '0x82 1x27'
@@ -116,6 +118,8 @@ tests:
       - *up33
       - *up34
       - *up35
+      - *up36
+      - *up37
       - *start
       - series: 'unheaded_service_ready{job="huginn",instance="[fd00:dead:beef::1]:9110",service="huginn"}'
         values: '0x110'
