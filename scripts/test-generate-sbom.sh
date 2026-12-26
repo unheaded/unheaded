@@ -618,7 +618,7 @@ in_i() { git -C "$I" -c user.name=t -c user.email=t@example.invalid -c commit.gp
 in_i init -q
 in_i add -A
 in_i commit -q -m all
-PATH="$F/quietgo:$PATH" PYTHON_VENV= CARGO_HOME="$C" "$I/scripts/generate-sbom.sh" >"$T/inputs.log" 2>&1
+PATH="$F/quietgo:$PATH" PYTHON_VENV='' CARGO_HOME="$C" "$I/scripts/generate-sbom.sh" >"$T/inputs.log" 2>&1
 ok "a full run on a tree of its own" [ $? -eq 0 ]
 check_i() { "$I/scripts/generate-sbom.sh" --check-inputs; }
 ok "the inventory it wrote holds" check_i
