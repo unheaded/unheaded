@@ -2,7 +2,7 @@
 
 What shows who did what leaves the house live, to machines no agent can log in to (ADR-167). A chain on this host finds an accident; whoever is root here can write it anew. What has left cannot be changed from here.
 
-**State:** built and tested, installed nowhere. The receivers are set up by Stevie's hand: `deploy/audit-receiver/README.md`.
+**State:** built, tested and reviewed once, installed nowhere. The receivers are set up by Stevie's hand: `deploy/audit-receiver/README.md`.
 
 | Part | Where | What |
 |---|---|---|
@@ -22,6 +22,10 @@ What shows who did what leaves the house live, to machines no agent can log in t
 `zhen` gets `audit_events`, the login decisions of Zhen's units, and `asked` once that exists.
 
 **Not in it:** what a person typed to Zhen (`audit_events` has its hash only; a design is in the plan). The tool actions of Claude Code sessions, until a hook writes them; the commands they run are in `exec`. A service's allowed logins, where `AUTH_AUDIT_LOG` names a file: only refusals reach the journal then; `/dev/stderr` puts every decision there. Rows of `audit_events` from before migration 078. East, until it has a sender of its own.
+
+## What the sender may do
+
+Its own account, no capability, no port. It reads the journal and, through the group `adm`, all of `/var/log`; one table of the Well. Its spool holds up to 4 GiB of command lines, readable by itself and root.
 
 ## What it proves and what it does not
 
@@ -48,7 +52,23 @@ In `exec`, `auid` is the account that logged in, whatever `sudo` did after. In `
 
 ## Secrets
 
-Blanked before a line is numbered: the patterns of `pkg/zhencapture`, the word after an option that names a secret, assignments to names that do, HTTP headers, some programs' short options (`pkg/auditstream/tap/blank.go`), and all that auditd recorded of a terminal's keys. E-mail addresses are blanked too. A secret of no known shape stays: `echo word | sudo -S x` is in the stream as it is, readable on the receiver. A row of `audit_events` with a secret in it goes as its place and hashes (`withheld`).
+Blanked before a line is numbered, by one set of rules for every source (`pkg/auditstream/tap/blank.go`): auditd's command lines, the command in what `sudo`, `pkexec` and `cron` log, and every other text.
+
+| What | Becomes |
+|---|---|
+| the value of an option, assignment, header or JSON key whose name has `pass`, `token`, `secret`, `key`, `cred` and the like in it | `[REDACTED:argument]` |
+| what is known of a program that takes a secret otherwise: `mysql -p`, `curl -u`, `sshpass`, `openssl`, `htpasswd`, `vault` and some seventy more | the same |
+| a login in an URL, tokens known by their first letters, a long word of capitals, small letters and digits, e-mail addresses | the same |
+| the script of a shell, of `ssh`, `su -c`, `eval` | read command by command; what is piped or written to a file by `echo`, here-documents and code for another interpreter go as length and hash |
+| the words of a program nobody listed, unless each is an option, a path, a number or an address | `[3 arguments, not read: <hash>]`; the program's name stays |
+| `NAME=value` before a command, unless the value is a path, a number or a variable | name and hash |
+| what auditd recorded of a terminal's keys | nothing of it |
+
+The hash has a key that stays on west (`blank.key` in the sender's state directory), so that whoever has a receiver cannot try a dictionary on it. `known_programs` in `sender.json` names programs whose words should be kept.
+
+**It misses some.** A word that nothing gives away stays: `grep WORD`, `echo WORD`, `git commit -m "... WORD"`, a file's name. Of 85 command lines with a secret written after the rules, in two lists, 24 got through at first; six still do, all of that kind. Take it that one in ten will. Between 81 and 93 of 100 commands of west's own log stay readable whole.
+
+A row of `audit_events` with a secret in it goes as its place and hashes (`withheld`), and so does one that is too long.
 
 ## Settings
 
@@ -64,15 +84,16 @@ Blanked before a line is numbered: the patterns of `pkg/zhencapture`, the word a
 | `exec`: `max_args_bytes`; `journal`: `max_message_bytes` | 4096 | longer ones are cut, and say so |
 | `journal`: `match`, `units` | auth, authpriv, `claude-code`; none | journalctl's matches; units whose login decisions are read |
 | `beat`, `farewell` | 1m, 10s | |
+| `known_programs` | none | above |
 | `textfile` | none | metrics for node_exporter |
 
-`/etc/audit-receiver/receiver.json` (`deploy/audit-receiver/receiver.json.example`), under `limits`: `silent` 5m, `restart` 10m, `max_away` 24h, `idle` 150s, `handshake` 10s, `skew` 5m, `again_after` 6h, `mails_a_day` 20, `max_connections` 32, `max_file_bytes` 1 GiB, `max_day_bytes` 8 GiB a stream, `min_free_bytes` 1 GiB, `warn_used_percent` 80.
+`/etc/audit-receiver/receiver.json` (`deploy/audit-receiver/receiver.json.example`), under `limits`: `silent` 5m, `restart` 10m, `max_away` 24h, `idle` 150s, `handshake` 10s, `skew` 5m, `again_after` 6h, `remind_after` 24h, `all_well` "Mon 09:00" (this machine's time; "never"), `mails_a_day` 20, `max_connections` 32, `max_file_bytes` 1 GiB, `max_day_bytes` 8 GiB a stream in 24 hours, `min_free_bytes` 1 GiB, `warn_used_percent` 80.
 
 Size, measured on west's own log on 2026-12-26: about 750 bytes a line, 0.58 of auditd's own size. A day beside some builds is about half a gigabyte; while several agents build, 50 to 85 commands a second, 3 to 5 GB a day at that rate, and more than 300 a second for minutes.
 
 ## No room
 
-The sources wait: the Well, the journal and auditd's files keep what the tap has not read. Commands wait first, at `max_bytes` less `reserve_bytes`. What a source has thrown away by the time there is room is a `lost` line with its count where the source has numbers. `zhen` drops its newest lines instead and says so (`dropped`), so that orion's absence never holds up the box.
+The sources wait: the Well, the journal and auditd's files keep what the tap has not read. Commands wait first, at `max_bytes` less `reserve_bytes`. The reserve is for all of the rest, the journal among it: any account can write there as `authpriv` (`logger`), and one that writes gigabytes uses the reserve up. What a source has thrown away by the time there is room is a `lost` line with its count where the source has numbers. A tap that begins to wait is told at once: a `waiting` line on both roads, and each receiver mails it. `zhen` drops its newest lines instead and says so (`dropped`), so that orion's absence never holds up the box.
 
 ## Metrics
 
@@ -80,27 +101,34 @@ The sources wait: the Well, the journal and auditd's files keep what the tap has
 
 ## The receiver's mails
 
-A mail holds numbers and hashes, never a line. The first of a kind and stream at once, the next ones together after six hours. `alarms/` in the data directory has every one, and once a minute which line had come.
+A mail holds numbers and hashes, never a line.
+
+- **A silence, a gap and a break** are mailed at once, whatever was mailed before, and again every 24 hours while they last: a silence until lines come, the others until somebody has looked and runs `audit-receiver looked` there. Several of one kind are one mail.
+- **The rest** shares `mails_a_day`; the first of a kind at once, the next ones together after six hours. What was kept back is told once there is room.
+- **Once a week "all is well"**, with the newest number and hash of each stream, or what is not well. When it does not come, the receiver is dead or its way to the relay is cut, which nothing else tells.
+
+`alarms/` in the data directory has the first alarm of a kind in each minute and how many came after it, and once a minute which line had come.
 
 | Subject | Meaning | Do |
 |---|---|---|
 | silent | nothing for 5 minutes without a goodbye; for 10 after the program alone was stopped; for 24 hours after the host went down | is the host up, the network, the unit? If all are: who stopped it? |
 | back | lines come again | the first ones say what was lost |
 | stayed up | the goodbye said the host was going down, and it did not | treat as an intrusion until explained |
+| waiting | the sender's spool is full and a source has begun to wait | is the other receiver taking lines? What the source throws away before there is room is lost |
 | gap | numbers are missing | the receiver was put back from an old copy, or somebody has the sender's key |
 | new life | above | the same day's work on the sender's disk, or somebody has its key |
 | fork, rewritten, bad line | a line that cannot be the next one; it is not kept | somebody has the key, or the sender's disk is damaged |
-| second sender | two connections with one key, both alive | somebody has the key: make a new one |
+| second sender | two connections with one key, both alive | somebody has the key: the README, step 11 |
 | audit_events | the Well's own chain breaks inside the stream | [[Zhen-Audit]], "AuditChainBroken" |
 | clock | the two clocks are more than 5 minutes apart | set the one that is wrong |
-| disk, flood | nothing is taken until there is room, or until tomorrow | the README, step 8 |
+| disk, flood | nothing is taken until there is room, or until the 24 hours are over | the README, step 10 |
 | cut, receiver | the receiver's own files are not what it knew | somebody was at the box, or it was put back from a copy |
 
-A receiver that is dead mails nothing. On the sender `audit_stream_connected` is 0 and `last_ack_timestamp_seconds` stands still.
+A receiver that is dead mails nothing, not even the weekly word. On the sender `audit_stream_connected` is 0 and `last_ack_timestamp_seconds` stands still.
 
 ## Commands
 
-`audit-receiver verify --data DIR` reads every line again: 0 whole, 1 a break, 2 it could not look. `audit-receiver heads` on orion and `verify --heads FILE` on the box hold the two copies against each other.
+`audit-receiver verify --data DIR` reads every line again: 0 whole, 1 a break, 2 it could not look. `audit-receiver heads` on orion and `verify --heads FILE` on the box hold the two copies against each other; `heads` exits 1 when orion's own copy is not whole. `audit-receiver looked` ends the daily mails about gaps and breaks.
 
 ---
 

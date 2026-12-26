@@ -5,7 +5,7 @@ Copyright (c) 2026 Stevie Bellis.
 # S-AUDIT-STREAM BATTLE PLAN: 8 Phases, 47 Steps
 
 **Date**: 2026-12-26
-**Status**: Phases 0 to 6 built 2026-12-26 on `feat/audit-stream`; a fresh review (Appendix A) and Phase 7 are open. Stevie lifted the plan freeze for ADR-167 alone on 2026-12-26: plan, build and test. Nothing is installed by an agent; Phase 7 is his, by hand.
+**Status**: Phases 0 to 6 built 2026-12-26 on `feat/audit-stream`; reviewed once (F1 to F16, mended the same day); Phase 7 is open. Stevie lifted the plan freeze for ADR-167 alone on 2026-12-26: plan, build and test. Nothing is installed by an agent; Phase 7 is his, by hand.
 **Sprint**: S-AUDIT-STREAM. ADR-167: what shows who did what leaves the Kingdom live, to two places its agents cannot touch.
 **Prerequisite**: `fix/audit-chain` (migration 078, `pkg/audit/chain`) reviewed and merged; west's `auditd` rules loaded (`deploy/audit/`, since 2026-12-26).
 **Target**:
@@ -25,7 +25,7 @@ Copyright (c) 2026 Stevie Bellis.
 | S4 | How orion's copy checks the box's | every line of `zhen` names the line of `full` it was made from: its life, number and hash. Once a minute, asked or not, it carries the newest one | Stevie runs `audit-receiver heads` on orion and carries the small file to the box, where `audit-receiver verify --heads FILE` finds each number with that hash, or names the first that differs. Nobody needs a login between the two |
 | S5 | A full buffer | the taps **wait** rather than drop: the Well, the journal and auditd's log are buffers already. What a source has thrown away meanwhile is a `lost` line, counted by the source's own numbers where it has them. `zhen`, whose source is our own `full`, drops the newest, counts and says so | a narrower reading of the ADR's "drops the newest": fewer lines are lost, and the same is said of them. A flood cannot push out what follows it |
 | S6 | A flood of commands | at 80 % of the spool the exec records wait; logins, `sudo`, the Well's rows and the stream's own lines have the rest | a build must not cost the login that follows it |
-| S7 | Secrets | blanked with `pkg/zhencapture`'s patterns, before the number. `argv` is decoded first (auditd writes hex), and `--password X` loses X. A row of `audit_events` goes as it is, or, if it holds a secret, as its place and hashes with `withheld` | a blanked row would no longer give its own hash |
+| S7 | Secrets | blanked by what is known of a program, one set of rules for every source, before the number; of a line that is not understood the program, the number of arguments and a keyed hash (since the review of 2026-12-26). `argv` is decoded first (auditd writes hex). A row of `audit_events` goes as it is, or, if it holds a secret, as its place and hashes with `withheld` | a blanked row would no longer give its own hash |
 | S8 | Pins | each end makes its own ML-DSA-87 key and a self-signed certificate with no end date; the other holds that certificate and accepts no other. TLS 1.3, `SecP384r1MLKEM1024` or `MLKEM1024`, AES-256 | no CA of the Kingdom is in the chain of trust, and a box whose clock says 1970 still accepts its sender |
 | S9 | The SMTP code | a small copy in the receiver | moving `cmd/alert-mailer`'s means editing it, and another builder has it |
 
@@ -162,10 +162,10 @@ For Stevie before it is built: `wiki/Zhen-Audit.md` promises no prompt text in t
 
 No agent does or prepares any of these on a machine, and no agent gets a login on either receiver. `deploy/audit-receiver/README.md` has each command.
 
-- [ ] **Step 43** [HAND]: **The box.** A small PC, Debian from an image you checked, its own user and password, no SSH server. Cable to the lab. Copy `audit-receiver` there on a USB stick, with its SHA-384 written down on west and compared on the box. Run `audit-receiver keygen`: the key stays there, the certificate comes back on the stick.
+- [ ] **Step 43** [HAND]: **The box.** A small PC, Debian from an image you checked, its own user and password, no SSH server. Cable to the lab. `audit-receiver` is built on a clean machine, not on west, and carried by stick (README, step 1). Run `audit-receiver keygen`: the key stays there, the certificate comes back on the stick.
 - [ ] **Step 44** [HAND]: **West.** Install `audit-sender`, run its `keygen`, take its certificate to the box. Put the box's certificate and address in its config. Start the receiver first, then the sender.
 - [ ] **Step 45** [HAND]: **Try it.** `test-mail`. Pull the cable for six minutes: a mail. Put it back: a mail that it is back, and no gap. Shut west down: no mail. Start it.
-- [ ] **Step 46** [HAND]: **Orion.** First limit west's login there to the one tunnel (`restrict`, with only that forwarding). Then the same as the box, for the stream `zhen`, under an account of its own.
+- [ ] **Step 46** [HAND]: **Orion.** First an account that allows the one reverse tunnel and nothing else, with the check that `-L` is refused (README, step 7). Then the same as the box, for the stream `zhen`, under an account of its own.
 - [ ] **Step 47** [HAND]: **After a week.** `audit-receiver heads` on orion, the file to the box, `verify --heads` there: **PHASE 7 EXIT GATE**. Then the alert rules on west for a receiver that no longer answers.
 
 ## For Stevie

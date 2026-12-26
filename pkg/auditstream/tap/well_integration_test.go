@@ -57,7 +57,7 @@ func TestWell_EveryRowOnceAndWhole(t *testing.T) {
 		wg.Go(func() {
 			for i := range each {
 				if err := ds.Store(context.Background(), &audit.AuditEvent{ID: fmt.Sprintf("w%d-%d", w, i), Timestamp: time.Now(), Type: audit.EventTypeAuthorization, Severity: audit.SeverityInfo,
-					Action: "tool_call", Outcome: audit.OutcomeSuccess, Actor: &audit.Actor{ID: "claude-api/m", Type: "model"}, Details: map[string]any{"n": 1.5, "reason": "é"}}); err != nil {
+					Action: "tool_call", Outcome: audit.OutcomeSuccess, Source: &audit.Source{Service: "zhen-agentd"}, Actor: &audit.Actor{ID: "claude-api/m", Type: "model"}, Details: map[string]any{"n": 1.5, "reason": "é"}}); err != nil {
 					t.Error(err)
 				}
 			}
