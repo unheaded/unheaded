@@ -81,6 +81,22 @@ var (
 	}, []string{"sink"})
 )
 
+// auditTrailUp is set by a program that was asked for the Well's trail, and by
+// each event since: a trail that is not there loses every record and counts none.
+var auditTrailUp = auto.NewGaugeVec(prom.GaugeOpts{
+	Name: "zhen_audit_trail_up",
+	Help: "1 while the audit trail that was asked for takes records, 0 when it was not there at the start or refused the last one.",
+}, []string{"sink"})
+
+// AuditTrailUp says whether the Well's audit trail is there.
+func AuditTrailUp(up bool) {
+	v := 0.0
+	if up {
+		v = 1
+	}
+	auditTrailUp.WithLabelValues("well").Set(v)
+}
+
 // MultiAuditor fans every record out to each auditor concurrently. A slow
 // auditor delays the call's return but not the others' delivery; a
 // panicking auditor is contained and the rest still receive the record.
@@ -358,7 +374,9 @@ func (w *WellAuditor) store(ctx context.Context, ev *audit.AuditEvent) error {
 	}
 	ev.Timestamp = w.nextTimestamp()
 	if _, ok := w.cfg.Events.(audit.ChainStorage); ok {
-		return w.cfg.Events.Store(ctx, ev)
+		err := w.cfg.Events.Store(ctx, ev)
+		AuditTrailUp(err == nil)
+		return err
 	}
 	prev, err := w.cfg.Events.GetLastHash(ctx)
 	if err != nil {

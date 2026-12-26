@@ -16,11 +16,13 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"unheaded/pkg/agent"
 	"unheaded/pkg/champion"
 	"unheaded/pkg/claudebridge"
+	"unheaded/pkg/metrics/prom"
 )
 
 type recAudit struct {
@@ -279,4 +281,77 @@ func TestAuditActionStore_ManyOpen(t *testing.T) {
 	if len(rec.tools) != maxPendingGateActions+3 {
 		t.Errorf("%d events of %d decisions", len(rec.tools), maxPendingGateActions+3)
 	}
+}
+
+// One store serves every Champion, so calls come at once (-race).
+func TestMetricsActionStore_ManyAtOnce(t *testing.T) {
+	m := newMetricsActionStore(&countingActions{})
+	m.maxRecorded = 8
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for range 500 {
+				id, _ := m.LogAction(context.Background(), &champion.Action{ActionType: "x"})
+				_ = m.UpdateAction(context.Background(), id, "accepted", "", "", 0)
+			}
+		})
+	}
+	wg.Wait()
+}
+
+type countingActions struct {
+	champion.ActionStore
+	n atomic.Int64
+}
+
+func (c *countingActions) LogAction(context.Context, *champion.Action) (int64, error) {
+	return c.n.Add(1), nil
+}
+func (c *countingActions) UpdateAction(context.Context, int64, string, string, string, int) error {
+	return nil
+}
+
+// A trail that was asked for and is not there is a number a rule can read.
+func TestAuditTrailUp(t *testing.T) {
+	t.Setenv("WELL_AUDIT_DSN", "postgres://audit_writer:x@127.0.0.1:1/unheaded_ops?sslmode=disable&connect_timeout=2")
+	t.Setenv("WELL_OPS_DSN", "")
+	claudebridge.AuditTrailUp(true)
+	a, err := buildAgentdAudit(context.Background(), true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.close()
+	if !a.wellMissing() || !strings.Contains(auditSeries(t), `zhen_audit_trail_up{sink="well"} 0`) {
+		t.Errorf("missing %v:\n%s", a.wellMissing(), auditSeries(t))
+	}
+	if b, err := buildAgentdAudit(context.Background(), false, false); err != nil || b.wellMissing() {
+		t.Errorf("not asked for: %v", err)
+	}
+}
+
+func auditSeries(t *testing.T) string {
+	t.Helper()
+	w := httptest.NewRecorder()
+	prom.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	return w.Body.String()
+}
+
+// The unknown ids of decisions the action log refused go no further.
+func TestAuditActionStore_UnknownIDStaysHere(t *testing.T) {
+	inner := &updatedActions{}
+	s := newAuditActionStore(inner, &recAudit{})
+	id, _ := s.LogAction(context.Background(), &champion.Action{ActionType: "tool_call_attempt"})
+	if err := s.UpdateAction(context.Background(), id, "accepted", "", "", 0); err != nil || inner.n != 0 || id >= 0 {
+		t.Errorf("id %d: %v, %d updates", id, err, inner.n)
+	}
+}
+
+type updatedActions struct {
+	refusingActions
+	n int
+}
+
+func (u *updatedActions) UpdateAction(context.Context, int64, string, string, string, int) error {
+	u.n++
+	return nil
 }
