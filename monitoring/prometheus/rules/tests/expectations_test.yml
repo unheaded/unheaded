@@ -33,11 +33,15 @@ tests:
         values: "0+60x70"
       - series: "syslog_relay_source_last_seen_timestamp_seconds{source=\"pihole/web\"}"
         values: "0+60x70"
+      - series: "unheaded_alert_mailer_last_delivery_timestamp_seconds"
+        values: "0+60x70"
       - series: "unheaded_alert_mailer_open_tickets"
         values: "1x70"
       - series: "unheaded_alert_mailer_pipeline_last_seen_timestamp_seconds"
         values: "0+60x70"
       - series: "unheaded_baseline_last_run_timestamp_seconds{host=\"west\"}"
+        values: "0+60x70"
+      - series: "unheaded_beat_last_seen_timestamp_seconds{host=\"west\"}"
         values: "0+60x70"
       - series: "unheaded_ci_run_checked_timestamp_seconds"
         values: "0+60x70"
@@ -235,6 +239,9 @@ tests:
         values: "1x70"
     alert_rule_test:
       - eval_time: 1h
+        alertname: DeliveryReceiptMissing
+        exp_alerts: []
+      - eval_time: 1h
         alertname: ExpectedLogSourceSilent
         exp_alerts: []
       - eval_time: 1h
@@ -264,6 +271,20 @@ tests:
       - series: "up{job=\"victoria-federate\"}"
         values: "1x70"
     alert_rule_test:
+      - eval_time: 1h
+        alertname: DeliveryReceiptMissing
+        exp_alerts:
+          - exp_labels:
+              finding: "absent"
+              host: "west"
+              kind: "delivery"
+              severity: "warning"
+              signal: "west/delivery/digest"
+              urgency: "none"
+            exp_annotations:
+              summary: "the last daily digest the relay accepted has not been there for 26h: no mail has been accepted by the relay for over a day: you may be reading silence as good news"
+              description: "west/delivery/digest: no sample of unheaded_alert_mailer_last_delivery_timestamp_seconds for 26h: its age is not known"
+              runbook_url: "wiki/Expectations.md#delivery"
       - eval_time: 1h
         alertname: ExpectedLogSourceSilent
         exp_alerts:
@@ -1167,6 +1188,17 @@ tests:
             exp_annotations:
               summary: "west/series/baseline has not been there for 15m: the settings of west have not been compared with the baseline"
               description: "west/series/baseline: no sample of unheaded_baseline_last_run_timestamp_seconds{host=\"west\"} for 15m: its age is not known"
+              runbook_url: "wiki/Expectations.md#series"
+          - exp_labels:
+              finding: "absent"
+              host: "west"
+              kind: "series"
+              severity: "warning"
+              signal: "west/series/beat-west"
+              urgency: "none"
+            exp_annotations:
+              summary: "west/series/beat-west has not been there for 10m: west's mailer hears nothing from west's warden: what is missing on west is not said in the digest"
+              description: "west/series/beat-west: no sample of unheaded_beat_last_seen_timestamp_seconds{host=\"west\"} for 10m: its age is not known"
               runbook_url: "wiki/Expectations.md#series"
           - exp_labels:
               finding: "absent"

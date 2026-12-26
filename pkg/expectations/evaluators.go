@@ -45,7 +45,7 @@ var evaluators = map[string][]Evaluator{
 	KindJob:       {{InStack, "ExpectedJobLate", 2, false}, {InWarden, "TestProvoke_Job", 4, true}},
 	KindWorkflow:  {{InStack, "ExpectedRunMissing", 2, false}},
 	KindHeartbeat: {{InStack, "HeartbeatMissing", 0, true}, {InMailer, "unheaded_beat_state", 5, true}},
-	KindDelivery:  {{InStack, "DeliveryReceiptMissing", 6, false}},
+	KindDelivery:  {{InStack, "DeliveryReceiptMissing", 6, true}},
 }
 
 // whyNot says what is wrong with a row that no evaluator could judge.

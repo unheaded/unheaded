@@ -1025,6 +1025,38 @@ groups:
           runbook_url: "wiki/Expectations.md#series"
       - alert: ExpectedSeriesStale
         expr: |
+          time() - max(max_over_time(unheaded_beat_last_seen_timestamp_seconds{host="west"}[10m])) > 600
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/series/beat-west"
+          kind: "series"
+          host: "west"
+          finding: "stale"
+        annotations:
+          summary: "west/series/beat-west is older than 10m: west's mailer hears nothing from west's warden: what is missing on west is not said in the digest"
+          description: "west/series/beat-west: the newest value of unheaded_beat_last_seen_timestamp_seconds{host=\"west\"} is {{ $value | humanizeDuration }} old; it may be 10m"
+          runbook_url: "wiki/Expectations.md#series"
+      - alert: ExpectedSeriesStale
+        expr: |
+          absent_over_time(unheaded_beat_last_seen_timestamp_seconds{host="west"}[10m])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/series/beat-west"
+          kind: "series"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "west/series/beat-west has not been there for 10m: west's mailer hears nothing from west's warden: what is missing on west is not said in the digest"
+          description: "west/series/beat-west: no sample of unheaded_beat_last_seen_timestamp_seconds{host=\"west\"} for 10m: its age is not known"
+          runbook_url: "wiki/Expectations.md#series"
+      - alert: ExpectedSeriesStale
+        expr: |
           time() - max(max_over_time(unheaded_ci_run_checked_timestamp_seconds[2h])) > 7200
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
         for: 2m
@@ -5379,3 +5411,39 @@ groups:
           summary: "west/volume/wotan-requests has not been there for 1h: the services have all but stopped talking to the bus"
           description: "west/volume/wotan-requests: no sample of unheaded_http_requests_total{job=\"wotan\"} for 1h: gone is not low"
           runbook_url: "wiki/Expectations.md#volume"
+
+  - name: expectations-delivery
+    interval: 1m
+    rules:
+      - alert: DeliveryReceiptMissing
+        expr: |
+          time() - max(max_over_time(unheaded_alert_mailer_last_delivery_timestamp_seconds[26h])) > 93600
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 21600)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/delivery/digest"
+          kind: "delivery"
+          host: "west"
+          finding: "stale"
+        annotations:
+          summary: "the last daily digest the relay accepted is older than 26h: no mail has been accepted by the relay for over a day: you may be reading silence as good news"
+          description: "west/delivery/digest: the newest value of unheaded_alert_mailer_last_delivery_timestamp_seconds is {{ $value | humanizeDuration }} old; it may be 26h"
+          runbook_url: "wiki/Expectations.md#delivery"
+      - alert: DeliveryReceiptMissing
+        expr: |
+          absent_over_time(unheaded_alert_mailer_last_delivery_timestamp_seconds[26h])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 21600)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/delivery/digest"
+          kind: "delivery"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "the last daily digest the relay accepted has not been there for 26h: no mail has been accepted by the relay for over a day: you may be reading silence as good news"
+          description: "west/delivery/digest: no sample of unheaded_alert_mailer_last_delivery_timestamp_seconds for 26h: its age is not known"
+          runbook_url: "wiki/Expectations.md#delivery"

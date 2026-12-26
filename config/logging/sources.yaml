@@ -640,12 +640,10 @@ sources:
     kind: journal-container
     match: unheaded-alert-mailer
     retention: operational
-    max_silence: 24h
-    canary: http-get
+    max_silence: n/a
+    canary: "none: excluded"
     owner: architect
-    status: gap
-    since: "2026-11-03"
-    cause: containers that log to json files and not to the journal
+    status: "excluded:the stack runs no mailer on west; its lines are the host unit's, west/unheaded-alert-mailer"
     note: "alert path (monitoring/docker-compose.yml); D5 applies; ADR-117 retired this stack's grafana, loki and victoriametrics on 2026-11-11, prometheus stays as rule evaluator"
   - id: west/monitoring-volume-init
     host: west
