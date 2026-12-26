@@ -125,6 +125,8 @@ def test_clickhouse_backup_and_drill(rig):
     assert p.returncode == 0, p.stderr
     log = (rig.tmp / "docker.log").read_text(encoding="utf-8")
     assert f"-v {rig.sets}/{name}:/backups/{name}:ro" in log
+    # The client reads its password from the container's environment itself.
+    assert "exec clickhouse-client --user" in log and "--password" not in log
 
 
 @pytest.mark.parametrize("plant", ['ln -s "$VICTIM" "$DROP/LATEST"', 'ln -s "$VICTIM" "$DROP/.LATEST.tmp"', 'ln -s "$VICTIM" "$DROP/$n.SHA256SUMS"',

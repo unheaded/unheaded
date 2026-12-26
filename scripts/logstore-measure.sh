@@ -127,8 +127,10 @@ put_soft() { # metric value: as put, but an NA here does not fail the reading
 	bad="$was"
 }
 
+# The client takes CLICKHOUSE_PASSWORD from the container's environment itself:
+# an argument in there is one on the host too.
 ch() { # one query, value on stdout
-	timeout 120 sudo docker exec "$CH" sh -c 'clickhouse-client --user unheaded --password "$CLICKHOUSE_PASSWORD" -q "$1"' _ "$1" 2>/dev/null
+	timeout 120 sudo docker exec "$CH" sh -c 'clickhouse-client --user unheaded -q "$1"' _ "$1" 2>/dev/null
 }
 # One query, a run at a time, up to RUNS runs inside the budget; server
 # seconds, one a line. A run that fails, or that the budget cuts, gives no
@@ -138,7 +140,7 @@ ch_times() { # query
 	while ((n < RUNS)); do
 		left=$((QUERY_BUDGET_S - (SECONDS - start)))
 		((left > 0)) || break
-		if t="$(timeout "$left" sudo docker exec "$CH" sh -c 'clickhouse-client --user unheaded --password "$CLICKHOUSE_PASSWORD" --time --format Null -q "$1" 2>&1 >/dev/null' _ "$1" 2>/dev/null)"; then
+		if t="$(timeout "$left" sudo docker exec "$CH" sh -c 'clickhouse-client --user unheaded --time --format Null -q "$1" 2>&1 >/dev/null' _ "$1" 2>/dev/null)"; then
 			t="${t##*$'\n'}"
 			[[ "$t" =~ ^[0-9]+(\.[0-9]+)?$ ]] && printf '%s\n' "$t"
 		fi

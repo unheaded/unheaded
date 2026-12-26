@@ -34,8 +34,8 @@
 # set kept.
 #
 # Root: the sets belong to ClickHouse's uid, and docker's socket is root
-# anyway. The password stays in the container's environment: the query runs
-# through `docker exec ... sh -c`, never in the host's argv.
+# anyway. The password stays in the container's environment, where the client
+# reads it: a process in there is one of the host, and so are its arguments.
 #
 # Environment:
 #   CH_CONTAINER          default unheaded-clickhouse
@@ -90,7 +90,7 @@ fi
 # The answer is a container's: at most 4 KiB of it is read.
 ch() {
 	# shellcheck disable=SC2016 # expanded inside the container, on purpose
-	"${DOCKER[@]}" exec -i "$C" sh -c 'exec clickhouse-client --user "${CLICKHOUSE_USER:-default}" --password "${CLICKHOUSE_PASSWORD:-}" --query "$1"' sh "$1" 2>/dev/null | head -c 4096
+	"${DOCKER[@]}" exec -i "$C" sh -c 'exec clickhouse-client --user "${CLICKHOUSE_USER:-default}" --query "$1"' sh "$1" 2>/dev/null | head -c 4096
 }
 
 # The old layout: what is there and not here. Only names with side files of

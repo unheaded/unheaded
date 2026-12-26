@@ -153,6 +153,7 @@ exec)
 	script="$4"
 	arg="${6:-}"
 	case "$script" in
+	*--password*) exit 1 ;; # the arguments of a process in a container are the host's to read
 	*clickhouse-client*)
 		if [[ "$script" == *--time* ]]; then
 			q="$(qname "$arg")"
