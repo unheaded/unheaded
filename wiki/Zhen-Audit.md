@@ -7,7 +7,7 @@ Both brains (Claude through `zhen-claude`, the local model through `zhen-agentd`
 | What | Where | Writer |
 |---|---|---|
 | One row per model request (either brain) | `unheaded_ops.llm_requests` (migration 030, append-only) | `ops_writer` |
-| One event per tool-gate decision | `unheaded_ops.audit_events` (migration 022, pkg/audit taxonomy, hash-chained) | `ops_writer` |
+| One event per tool-gate decision | `unheaded_ops.audit_events` (migrations 022, 078; pkg/audit taxonomy, hash-chained: "The chain" below) | `ops_writer` |
 | Live view of both | Wotan topics `zhen.llm.requests`, `zhen.audit.toolcalls` (JSON, at most 4 KiB) | `zhen-claude`, `zhen-agentd`, `zhen-eval` (allowlisted in `configs/wotan.yaml`) |
 | Champion's own action log | `unheaded_app.zhen_actions` (ADR-019), unchanged | `app_zhen` |
 
@@ -25,13 +25,81 @@ A flag without its variable stops at startup (exit 2 for `zhen-claude`).
 
 **Well down = read-only.** If `zhen-claude -audit-well` cannot reach the Well (or its 022/030 tables), the run continues read-only: `write_file`, `patch_file` and the Kanban writes are not offered, and a `read_only` log line says why (ADR-019: no actions without an audit trail). `zhen-agentd` warns loudly and keeps its `zhen_actions` trail.
 
-Writes are queued (1024 records per sink) and never block a model call. A full queue drops and counts (`zhen_audit_dropped_total{sink}`); a refused write is counted (`zhen_audit_errors_total{sink}`) and logged.
+**The packaged `zhen-agentd` unit** (`deploy/systemd/zhen-agentd.service`) has `-audit-well` as a switch in its env file, off: `ZHEN_AUDIT_WELL=true` with `WELL_OPS_DSN` turns it on. Off, because without that DSN the daemon exits at its start and no host's `/etc/zhen-agentd.env` is known to have it ([[The-Well]] lists its logins); the login is `ops_writer`, which may write every table of `unheaded_ops`, so it is a person's choice to hand it to the daemon. Until then the packaged daemon's gate decisions are in `zhen_actions` only, which its own login can change. The overnight unit has the flag.
+
+Writes are queued (1024 records per sink) and never block a model call. A full queue drops and counts (`zhen_audit_dropped_total{sink}`); a refused write is counted (`zhen_audit_errors_total{sink}`) and logged. Either is the alert `ZhenAuditRecordsLost` (the digest; label `reason`: `dropped`, or `refused` by the Well). It sees `zhen-agentd` only: nothing scrapes a `zhen-claude` run or the overnight worker, whose own log says it.
 
 ## Fields
 
 `llm_requests`: `occurred_at`, `source_service` (zhen-claude, zhen-agentd, zhen-eval, zhen-mcp), `backend` (claude, local), `model_requested`, `model_served`, `conversation_id`, `iteration`, `task_family`, `route_reason` (local_first, escalated_check_fail, escalated_parse_fail, escalated_refusal, claude_direct, local_only, manual), `stop_reason`, token counts, `cost_nano_usd` (0 for local), `reserved_nano_usd`, `duration_ms`, `redactions`, `sent`, `error` (512 B max).
 
 `audit_events` for a tool call: `event_type='authorization'`, `action='tool_call'` (Phase 2 adds `confirm_issue`, `confirm_approve`, `confirm_deny`, `confirm_expire`), `outcome` success / pending / failure, `actor_id` `claude-api/<model>` or `zhen-local/<model>`, `actor_type='model'`, `resource_type='tool'`, `resource_id` = tool name (or `invalid` if it is not `^[a-z0-9_.-]{1,64}$`), `source_service`, `request_id` = conversation. `details`: provider, decision, reason (512 B), `input_sha256`, input/output bytes, truncated, pending, redactions.
+
+## The chain
+
+`audit_events` is a hash chain: each row holds the hash of the row before it. This is what it proves and what it does not.
+
+| | Version 1 (022, before migration 078) | Version 2 (078, `pkg/audit/chain`) |
+|---|---|---|
+| Covers | id, time, type, action, outcome, details, the row before | every column: also who acted, on what, from where, the severity, when the Well took it, the row's place |
+| Hash | SHA-256, fields joined by `\|` | SHA-384 (ADR-159), each field with its name, whether it is NULL, and its length |
+| Order | by time; two writers at once could follow the same row (a fork) | `chain_seq`, from 1, no gaps; one lock for every writer |
+
+A row says its version in `hash_version`; NULL is version 1. Old rows are never rewritten, so **who acted in a version 1 row is not proven by the chain**. The first version 2 row follows the last version 1 row, so the old rows cannot be removed unseen.
+
+**What it proves.** That the rows from the first to the last are the ones that were written, in that order: a field changed, a row taken out, put in or moved, or a second row after the same one is found and named.
+
+**What it does not.**
+
+- That a record is true, or that nothing was left out. The writer says what happened; a program that never writes leaves no gap. A record the queue dropped is the alert above, not a gap.
+- That the tail is there. Rows cut off the end leave a whole, shorter chain.
+- That the chain was not written again. Whoever can write as the table's owner can change a row and hash every row after it anew.
+- Anything against root on this host. Root can rewrite the table, the anchor below and the program that checks them, together. `docker exec` into the Well needs no password.
+
+For the second and third there is an **anchor**: what the last whole check saw (the newest row's place and hash, the counts, one hash over all version 1 rows), in a file only the checking account writes, and in the journal. It finds an accident, a restore of an old backup, or someone who holds a login to the Well and nothing else. It is not a second record. **Only a copy of the events that has left the host settles the rest**; there is none yet. A row carries all that such a copy needs to be judged on its own (its place, the row before, its hash), and `unheaded-cli audit verify --events FILE` runs the same check over such rows, one JSON object a line (`chain.Row`), with no database.
+
+### Checking it
+
+```bash
+WELL_PASSWORD_FILE=... unheaded-cli audit verify      # as audit_verifier; WELL_HOST, WELL_PORT as everywhere
+unheaded-cli audit verify --events rows.jsonl         # a copy, no database
+```
+
+Exit 0 whole, 1 broken, 2 it could not look. `-o json` gives the report. It reads one snapshot, 500 rows at a time, as `audit_verifier` (migration 078), which may read this table and nothing else.
+
+`unheaded-audit-chain.timer` runs it daily at 03:05 as `unheaded-audit-chain` (uid 16719; not installed on any host yet, the unit's header says how) through `platform-schedule.sh`: `unheaded_schedule_last_exit_code{schedule="audit-chain"}` is the verdict.
+
+| Break | Meaning |
+|---|---|
+| `changed` | the row's contents do not give its hash, or it was hashed anew and the next row names the old hash |
+| `missing` | rows are gone before this one |
+| `inserted` | a row that follows no row, or stands where another one does |
+| `fork` | two rows follow the same one: two old programs at once, or a row put in with a hash made for the place |
+| `order` | a row stands elsewhere than it was written |
+| `version` | a hash version this program does not know, or version 1 after version 2 began: an old program still runs, or someone wants the actor left out |
+| `cut` | the anchor saw more rows |
+| `rewritten` | the anchor saw another hash at that row |
+| `legacy-changed` | the version 1 rows are not those the anchor saw, who acted included |
+
+### AuditChainBroken
+
+The daily check exited 1. In the digest, not a page: what it shows is done already.
+
+1. `journalctl -u unheaded-audit-chain -n 40`: the first row, how, and its mark. Run the check by hand; a second run that says the same rules out a passing cause.
+2. `version` with a recent row: find the old program (`zhen-claude`, `zhen-agentd`, the overnight worker's binary) and replace it.
+3. `cut`, or `missing` at the start: was the Well restored from a backup, or a partition dropped? After a restore, move the anchor aside (`/var/lib/unheaded-audit-chain/anchor`); the next whole check begins a new one.
+4. Anything else: compare the row with the newest backup from before it changed ([[Well Backups|Well-Backups]]), and treat it as an intrusion until it is explained. Do not repair the row: a repair is one more change.
+5. Explained: add its mark and the reason to `/etc/unheaded/well/audit-chain-accepted`. The mark is this break of this row; the same row changed again has another. Accepted breaks stay in every report.
+
+### AuditChainNotChecked
+
+Three days without a whole verdict, and not because the chain is broken: the Well was down, `audit_verifier` has no password, the anchor or the accept file cannot be read, or the timer is off. `journalctl -u unheaded-audit-chain`.
+
+### Writing to it
+
+Any program that writes `audit_events` goes through `pkg/audit/storage`, which takes an advisory lock, reads the newest row, inserts and commits. A writer waits at most `WELL_AUDIT_LOCK_TIMEOUT` (5s; 1ms to 30s) and the event then counts as refused. The unique index on `chain_seq` refuses a writer that takes no lock. An event whose stored row does not give its hash back is refused.
+
+Retention only measures the table (class `audit-events`); no row is deleted. Dropping old partitions one day would show as `missing` at the start until its mark is accepted.
 
 ## Estimated energy
 
@@ -91,6 +159,8 @@ SELECT occurred_at, actor_id, resource_id, outcome, details->>'reason'
 
 `scripts/well/test-llm-requests.sh` (throwaway server, never the real Well): grants, append-only triggers (owner included), CHECKs, then one bridge turn against the fake Claude API writing through the real sinks; a `pg_dump` must hold no trace of the prompt marker. Registered in `scripts/check-gates-can-fail.sh`.
 
+`scripts/well/test-audit-chain.sh` (throwaway server): two processes of ten writers make one chain, every column changed by the owner with the triggers off is found, each kind of break is named, and the command's exit codes, the anchor and the daily run. Registered there too.
+
 ---
 
-> **Source:** [ADR-104](../docs/adr/ADR-104-zhenai-claude-api-bridge.md) · [S-TWO-BRAINS plan](../docs/battle-plans/S-TWO-BRAINS-battle-plan.md) Phase 1 · `db/migrations/030_ops_llm_requests.sql` · `pkg/claudebridge/audit_sinks.go`
+> **Source:** [ADR-104](../docs/adr/ADR-104-zhenai-claude-api-bridge.md) · [S-TWO-BRAINS plan](../docs/battle-plans/S-TWO-BRAINS-battle-plan.md) Phase 1 · `db/migrations/030_ops_llm_requests.sql` · `db/migrations/078_ops_audit_chain_v2.sql` · `pkg/claudebridge/audit_sinks.go` · `pkg/audit/chain`
