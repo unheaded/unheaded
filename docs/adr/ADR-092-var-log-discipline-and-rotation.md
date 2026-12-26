@@ -368,3 +368,15 @@ victoria, grafana, coredns, volume-init) and Vector itself keep json-file
 3x10MB; Vector must not ingest its own output. East: Vector as a host unit
 (`deploy/systemd/vector-east.service`, `config/vector/vector-east.yaml`),
 prepared, installed in a host window (E-D).
+
+**Amendment (2026-12-26): where the durable log is, as carried out.** Decision 1
+says every service writes `/var/log/unheaded/<service>/<service>.log`. None does.
+Services log to stdout; the journal is the local buffer, capped by journald, and
+Vector ships it to ClickHouse, which the dashboard's log page reads (ADR-164).
+What is under `/var/log/unheaded` on west are the directories the units declare
+(`LogsDirectory=`, 0750, each its service's own); the only program that opens a
+file there is one whose environment sets `AUTH_AUDIT_LOG`, and it rotates that
+file itself (`wiki/Service-Auth.md`). So decision 4 still has no subject: no
+`/etc/logrotate.d/unheaded-*` is shipped or installed. Decision 2 is what holds:
+a service that does open a file opens it in its own directory there. Still open:
+step 5's check outside compose, and `/var/log` on its own filesystem (step 7).
