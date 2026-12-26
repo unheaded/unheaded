@@ -133,7 +133,8 @@ var hostOnly = map[string]string{
 	"crypto-reconcile": "unheaded-crypto-reconcile",
 	// The daily check of the Well's audit chain:
 	// deploy/systemd/unheaded-audit-chain.service.
-	"audit-chain": "unheaded-audit-chain",
+	"audit-chain":  "unheaded-audit-chain",
+	"audit-sender": "unheaded-audit-sender",
 	// The Well's weekly retention job: deploy/systemd/unheaded-well-retention.service.
 	"well-retention": "unheaded-well-retention",
 	// The platform's schedules, the module fragments oneshot and the module

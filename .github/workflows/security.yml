@@ -659,6 +659,10 @@ jobs:
       - name: Audit chain, its check and audit_verifier
         run: ./scripts/well/test-audit-chain.sh
 
+      # The audit stream's tap of the same table (ADR-167).
+      - name: Audit stream, its tap of audit_events
+        run: ./scripts/well/test-audit-stream.sh
+
       # ERDA 5.4: service_health_transitions by month (061), a past month
       # moved to the archive (063), the job's check of both, and the health
       # bridge writing to the partitioned table.

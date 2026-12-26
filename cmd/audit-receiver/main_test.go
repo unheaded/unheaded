@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"unheaded/pkg/auditstream/receive"
 )
 
 // proc is one of the two programs, running.
@@ -190,6 +192,12 @@ func TestBothPrograms(t *testing.T) {
 	}
 	if got := do(1, receiver, "verify", "--data", dir+"/box/data"); !strings.Contains(got, "no line of the stream as it was written") {
 		t.Errorf("a changed line: %s", got)
+	}
+}
+
+func TestExample(t *testing.T) {
+	if _, err := receive.ReadConfig("../../deploy/audit-receiver/receiver.json.example"); err != nil {
+		t.Error(err)
 	}
 }
 

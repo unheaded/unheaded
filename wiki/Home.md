@@ -177,6 +177,7 @@ Full record: [[Timeline]] (`references/timeline.md`).
 - [[Zhen AI|Zhen-AI]]
 - [[Zhen Agents|Zhen-Agents]]
 - [[Zhen Audit|Zhen-Audit]]
+- [[Audit Stream|Audit-Stream]]
 - [[Zhen Confirmation|Zhen-Confirmation]]
 - [[Zhen Privacy Tiers|Zhen-Privacy-Tiers]]
 - [[Zhen Routing|Zhen-Routing]]

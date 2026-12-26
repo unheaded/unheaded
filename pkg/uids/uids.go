@@ -209,8 +209,14 @@ const (
 	// unheaded-audit-chain. It writes its anchor and its textfile. 16766 is
 	// the warden's and 16719 the daily report's, on the branches of
 	// S-MONITOR-MONITORS (every branch and west's passwd read on 2026-12-26;
-	// east was not). Next free after it: 16768.
+	// east was not).
 	AuditChain = 16767
+	// AuditSender sends the audit stream out of the house (ADR-167): host unit
+	// deploy/systemd/unheaded-audit-sender.service only, account
+	// unheaded-audit-sender. The next free number after AuditChain. Its
+	// receivers run on machines that are not the Kingdom's and have no number
+	// here. Next free after it: 16769.
+	AuditSender = 16768
 )
 
 // Infrastructure tier (16780-16799). Workloads that hold host-level access —
@@ -341,6 +347,7 @@ var Registry = map[string]int{
 	"zhen-app":         ZhenApp,
 	"compliance-seal":  ComplianceSeal,
 	"audit-chain":      AuditChain,
+	"audit-sender":     AuditSender,
 
 	"void-collector":    VoidCollector,
 	"vllm":              VLLM,

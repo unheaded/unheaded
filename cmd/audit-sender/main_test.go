@@ -48,6 +48,12 @@ func TestConfig(t *testing.T) {
 	}
 }
 
+func TestExample(t *testing.T) {
+	if _, err := readConfig("../../deploy/audit-sender/sender.json.example"); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestBootTime(t *testing.T) {
 	if got := bootTime("cpu 1 2\nbtime 1798034306\nx 1\n"); !got.Equal(time.Unix(1798034306, 0)) {
 		t.Errorf("%v", got)

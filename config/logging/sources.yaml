@@ -1613,6 +1613,15 @@ sources:
     canary: "none: excluded"
     owner: moatghost
     status: "excluded:unit file only; not installed on any host (AuditChainNotChecked watches its output once it is)"
+  - id: unit/unheaded-audit-sender
+    host: west
+    kind: journal-unit
+    match: unheaded-audit-sender.service
+    retention: audit
+    max_silence: n/a
+    canary: "none: excluded"
+    owner: moatghost
+    status: "excluded:unit file only; not installed on any host (ADR-167; its receivers judge its silence)"
   - id: unit/unheaded-boot-event
     host: west
     kind: journal-unit

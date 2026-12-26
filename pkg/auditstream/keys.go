@@ -134,33 +134,6 @@ func (c *Cert) Fingerprint() string {
 // Equal reports whether both are the same certificate, byte for byte.
 func (c *Cert) Equal(o *Cert) bool { return bytes.Equal(c.x.Raw, o.x.Raw) }
 
-// groups are ADR-159's for a link both of whose ends are ours. 0x0202 is
-// MLKEM1024, a go1.27 name.
-var groups = []tls.CurveID{tls.SecP384r1MLKEM1024, tls.CurveID(0x0202)}
-
-// config is the link's TLS: 1.3, ML-KEM-1024, AES-256, the own certificate, and
-// a check that the peer shows one of peers and nothing else.
-func (k *Key) config(peers []*Cert) *tls.Config {
-	return &tls.Config{
-		MinVersion:             tls.VersionTLS13,
-		CurvePreferences:       []tls.CurveID{tls.SecP384r1MLKEM1024, tls.CurveID(0x0202)},
-		Certificates:           []tls.Certificate{{Certificate: [][]byte{k.cert.x.Raw}, PrivateKey: k.signer, Leaf: k.cert.x}},
-		SessionTicketsDisabled: true,
-		VerifyConnection: func(cs tls.ConnectionState) error {
-			if cs.CipherSuite != tls.TLS_AES_256_GCM_SHA384 {
-				return fmt.Errorf("the link takes AES-256 only, not %s", tls.CipherSuiteName(cs.CipherSuite))
-			}
-			if !slices.Contains(groups, cs.CurveID) {
-				return fmt.Errorf("the link takes ML-KEM-1024 only, not %s", cs.CurveID)
-			}
-			if Peer(cs, peers) < 0 {
-				return errors.New("not a certificate this end holds")
-			}
-			return nil
-		},
-	}
-}
-
 func pool(certs []*Cert) *x509.CertPool {
 	p := x509.NewCertPool()
 	for _, c := range certs {

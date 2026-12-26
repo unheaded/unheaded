@@ -165,6 +165,7 @@ func classifyTLS(minV, maxV string, groups []string, dynGroups bool) string {
 // the group, so their floors stay at 1.2 (ADR-105 decision 2).
 var thirdPartyPeers = []struct{ prefix, why string }{
 	{"cmd/alert-mailer/", "SMTP relay chooses the group"},
+	{"pkg/auditstream/receive/mail.go", "SMTP relay chooses the group"},
 	{"pkg/alerting/notify/", "mail/webhook server chooses the group"},
 	{"pkg/audit/export/", "Splunk HEC chooses the group"},
 	{"pkg/threatfeed/", "CISA KEV endpoint chooses the group"},

@@ -51,6 +51,8 @@ var names = map[int]string{
 
 	HoneypotMetrics: "honeypot-metrics",
 
+	AuditReceiver: "audit-receiver",
+
 	DashboardBackend: "dashboard-backend",
 	KanbanApp:        "kanban-app",
 	WikiServer:       "wiki-server",
