@@ -74,6 +74,17 @@ type Program struct {
 	Settings string `json:"settings,omitempty"` // how the names begin whose value is shown there
 
 	words, switches, values, shown, secret map[string]bool
+
+	built built
+}
+
+// built is what the built-in table says of a program about a place of a
+// password. What the author's table says does not count there.
+type built struct {
+	open     bool // its words are names, files or another command: "login" among them says nothing
+	files    bool
+	carries  bool
+	switches map[string]bool // Letters too
 }
 
 func set(l []string) map[string]bool {
@@ -82,6 +93,21 @@ func set(l []string) map[string]bool {
 		m[s] = true
 	}
 	return m
+}
+
+// readBuiltin reads the table that is built in.
+func readBuiltin() (*Table, error) {
+	t, err := readTable(defaultTable)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range t.Programs {
+		p.built = built{open: p.Files || p.Names != "" || p.Runs != nil || p.Remote, files: p.Files, carries: p.Carries, switches: set(p.Switches)}
+		for _, c := range p.Letters {
+			p.built.switches["-"+string(c)] = true
+		}
+	}
+	return t, nil
 }
 
 var current atomic.Pointer[Table]
@@ -117,13 +143,14 @@ func (t *Table) index() *Table {
 }
 
 // UseTable adds the table in b, a file of the author's, to the one that is built
-// in. It can show more; less only by "secret".
+// in. It can show more, but nothing in a place of a password; less only by
+// "secret".
 func UseTable(b []byte) error {
 	more, err := readTable(b)
 	if err != nil {
 		return err
 	}
-	t, err := readTable(defaultTable)
+	t, err := readBuiltin()
 	if err != nil {
 		return err
 	}
@@ -132,6 +159,9 @@ func UseTable(b []byte) error {
 	t.Roots = append(t.Roots, more.Roots...)
 	for n, m := range more.Programs {
 		p := t.Programs[n]
+		if p == nil && secretName(n) { // all its words are such a place
+			continue
+		}
 		if p == nil {
 			t.Programs[n] = m
 			continue
@@ -176,7 +206,7 @@ func tableSum(more []byte) string {
 }
 
 func builtin() *Table {
-	t, err := readTable(defaultTable)
+	t, err := readBuiltin()
 	if err != nil {
 		panic(err) // a test reads it too
 	}
@@ -186,7 +216,8 @@ func builtin() *Table {
 
 var nobody = (&Table{Programs: map[string]*Program{"": {}}}).index().Programs[""]
 
-// secretProgram is one the table does not have, whose name says secret.
+// secretProgram is "login", "passwd", and one the table does not have, whose name
+// says secret.
 var secretProgram = (&Table{Programs: map[string]*Program{"": {Text: true}}}).index().Programs[""]
 
 // restSecret are the words behind which everything may be the password.
@@ -405,7 +436,7 @@ func (b *budget) commandLine(args []string, joined bool) []string {
 		out = append(out, name)
 	}
 	p, known := b.t.program(path.Base(name))
-	if !known && secretName(path.Base(name)) { // setpassword bob 1234
+	if n := path.Base(name); restSecret[n] || !known && secretName(n) { // passwd 1234, setpassword bob 1234
 		p = secretProgram
 	}
 	return append(out, b.words(p, args[i+1:], joined)...)
@@ -432,15 +463,16 @@ func (b *budget) words(p *Program, args []string, joined bool) []string {
 		script
 		setting
 	)
-	behind := false // the next word is a secret by the one before it
-	rest := false   // and so are all that follow
+	behind := false            // the next word is a secret by the one before it
+	rest := p == secretProgram // and so are all that follow
 	kind := func(name string) (k int, takes bool) {
-		if (secretName(name) || p.secret[name]) && !p.switches[name] && !every.switches[name] {
+		if rest || secretName(name) || p.secret[name] {
+			if p.built.switches[name] || every.built.switches[name] {
+				return none, false
+			}
 			return hide, true
 		}
 		switch {
-		case rest && (p.shown[name] || p.values[name] || every.values[name]):
-			return hide, true
 		case p.Script != "" && slices.Contains(strings.Fields(p.Script), name):
 			return script, true
 		case p.SetFlag != "" && p.SetFlag == name:
@@ -506,11 +538,13 @@ func (b *budget) words(p *Program, args []string, joined bool) []string {
 			behind = false
 			continue
 		}
-		if !flag && !p.Files && p.Names == "" && p.Runs == nil {
-			rest = restSecret[a]
+		if !p.built.open && restSecret[a] {
+			rest = true
+		}
+		if !flag && !p.built.open {
 			behind = p.secret[a] || loneWordRE.MatchString(a) && secretName(a)
 		}
-		if p.words[a] {
+		if p.words[a] && !(flag && (secretName(a) || p.secret[a])) {
 			out = append(out, a)
 			lost = false
 			continue
@@ -528,10 +562,10 @@ func (b *budget) words(p *Program, args []string, joined bool) []string {
 				lost = true
 			}
 			next = k
-			if k == none && ok && !p.Files && (secretName(a) || p.secret[a]) && !strings.Contains(a, "=") {
+			if k == none && ok && !p.built.files && (secretName(a) || p.secret[a]) && !strings.Contains(a, "=") {
 				behind = true // a switch, somebody says: --password WORD
 			}
-			if p.Shell && ok && !strings.HasPrefix(a, "--") && strings.Contains(a, "c") && !strings.HasPrefix(a, "+") {
+			if p.Shell && ok && !rest && !strings.HasPrefix(a, "--") && strings.Contains(a, "c") && !strings.HasPrefix(a, "+") {
 				for i+2 < len(args) && args[i+1] == "-o" { // -c -o pipefail SCRIPT
 					out = append(out, args[i+1], b.value(args[i+2], true, trusted))
 					i += 2
@@ -553,7 +587,9 @@ func (b *budget) words(p *Program, args []string, joined bool) []string {
 			continue
 		}
 		seen++
-		if p.Remote && seen == 1 {
+		// "login" is no host and no command, unless the built-in table says so.
+		inside := p.built.open || !rest && !behind
+		if p.Remote && seen == 1 && inside {
 			if loginRE.MatchString(a) && Text(a) == a {
 				out = append(out, a)
 			} else {
@@ -564,10 +600,10 @@ func (b *budget) words(p *Program, args []string, joined bool) []string {
 			}
 			return out
 		}
-		if p.Runs != nil && seen > *p.Runs {
+		if p.Runs != nil && seen > *p.Runs && inside {
 			return append(out, b.commandLine(args[i:], joined)...)
 		}
-		if p.Carries && seen > 0 {
+		if p.Carries && seen > 0 && (p.built.carries || inside) {
 			if q, ok := b.t.program(path.Base(a)); ok && i > 0 && (q.Shell || q.Runs != nil || len(args) > i+1 && !p.words[a]) && q != p {
 				return append(out, b.commandLine(args[i:], joined)...)
 			}
@@ -579,9 +615,9 @@ func (b *budget) words(p *Program, args []string, joined bool) []string {
 			case v == "" && !p.Pairs && !b.t.env[n]:
 				out = append(out, hidden(a)) // a password may end so
 				lost = true
-			case p.Pairs && p.words[n]:
+			case p.Pairs && p.words[n] && !secretName(n) && !p.secret[n]:
 				out = append(out, n+"="+b.value(v, false, trusted))
-			case assignRE.MatchString(a) && b.t.env[n]:
+			case assignRE.MatchString(a) && b.t.env[n] && !p.secret[n]:
 				out = append(out, b.assigned(a))
 			default:
 				out = append(out, n+"="+hidden(v))
