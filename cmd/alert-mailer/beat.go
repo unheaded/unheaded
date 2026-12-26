@@ -22,7 +22,7 @@ package main
 //     BEAT_HOSTS binds to the host of the path, so one host's warden cannot
 //     speak for another;
 //   - for a host BEAT_HOSTS names, with a body that names the same host and
-//     only that host's signals;
+//     no signal of another host BEAT_HOSTS names;
 //   - at most MaxBeatBytes long, in the exact form expectations.Beat encodes;
 //   - not sooner than BEAT_MIN_INTERVAL after the last one taken for the host,
 //     but for one goodbye (Beat.Leaving);
@@ -73,6 +73,7 @@ import (
 	"unheaded/pkg/expectations"
 	"unheaded/pkg/metrics"
 	pqtls "unheaded/pkg/tls"
+	"unheaded/pkg/wardenbeat"
 )
 
 // What the mailer holds a host to be, by its beats.
@@ -177,10 +178,10 @@ func certWindow(certPEM []byte) (notBefore, notAfter time.Time, err error) {
 
 // beatAudience is what a warden mints its token for when it beats the mailer
 // on host: never the bare service name, which both mailers would share.
-func beatAudience(host string) string { return "alert-mailer-" + host }
+func beatAudience(host string) string { return wardenbeat.Audience(host) }
 
 // beatSender is the identity a bare host name in BEAT_HOSTS stands for.
-func beatSender(host string) string { return "warden-" + host }
+func beatSender(host string) string { return wardenbeat.Identity(host) }
 
 // beatFromEnv reads the role and the beats' settings. With BEAT_HOSTS unset
 // it returns no beat config: the mailer takes no beat and judges no host.
@@ -639,6 +640,7 @@ func (b *Beats) view(host string, now time.Time) beatView {
 	// as the step.
 	if h.LastSeen.After(now) {
 		h.LastSeen = now
+		h.Newest = nil // and what it found is not known to be what is there now
 	}
 	since := h.LastSeen
 	if b.started.After(since) {
@@ -697,12 +699,12 @@ func (b *Beats) take(host string, body io.Reader) (status int, reason string) {
 		return http.StatusForbidden, refHost
 	}
 	for _, f := range beat.Findings {
-		if !strings.HasPrefix(f.Signal, host+"/") {
+		if b.foreign(host, f.Signal) {
 			return http.StatusBadRequest, refForeign
 		}
 	}
 	for _, s := range beat.Manual {
-		if !strings.HasPrefix(s, host+"/") {
+		if b.foreign(host, s) {
 			return http.StatusBadRequest, refForeign
 		}
 	}
@@ -767,6 +769,16 @@ func (b *Beats) take(host string, body io.Reader) (status int, reason string) {
 	b.accepted.WithLabels(metrics.Labels{"host": host}).Inc()
 	b.save()
 	return http.StatusNoContent, ""
+}
+
+// foreign reports whether a signal is of another host that has a warden of its
+// own here. A warden also answers for hosts that have none (west for the
+// Pi-hole and the devices that log to its relay: watched_by in the registry),
+// and a beat that names one of theirs is no reason to call west silent. The
+// daily line looks each signal up among the rows that are the sender's.
+func (b *Beats) foreign(host, signal string) bool {
+	of, _, _ := strings.Cut(signal, "/")
+	return of != host && b.cfg.hosts[of] != ""
 }
 
 // beatFromTheFuture reports whether b carries a time ahead of now by more

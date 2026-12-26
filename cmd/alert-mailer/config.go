@@ -80,6 +80,7 @@ type runConfig struct {
 	role       roleConfig
 	beat       *beatConfig // nil: BEAT_HOSTS unset
 	wotan      bool        // WOTAN_ADDR set: alerts.critical is published
+	registry   registryFiles
 
 	probeEvery      time.Duration // the local readiness checks
 	relayProbeEvery time.Duration // one connection to the relay
@@ -201,6 +202,9 @@ func loadConfig(args []string, getenv func(string) string, now func() time.Time,
 		if err := cfg.beat.checkWindows(cfg.settings, cfg.role.peer); err != nil {
 			return fail(err)
 		}
+	}
+	if cfg.registry, err = registryFromEnv(getenv); err != nil {
+		return fail(err)
 	}
 	cfg.wotan = strings.TrimSpace(getenv("WOTAN_ADDR")) != ""
 	for _, d := range []struct {
@@ -392,6 +396,28 @@ func (c *runConfig) report(getenv func(string) string, stdout, stderr io.Writer)
 			peer = "the other mailer on " + c.role.peer
 		}
 		fmt.Fprintf(stdout, "role %s on %s, %s; a standby's digest waits %s, an alert path gone is mailed at once: %t\n", c.role.role, c.role.host, peer, c.settings.StandbyDelay, c.settings.BeatImmediate)
+	}
+	line := "in a digest that goes anyway"
+	if c.settings.DailyLine == lineAlways {
+		line = "every day"
+	}
+	named := "names nothing: ALERT_MAILER_REGISTRY is not set"
+	if c.registry.registry != "" {
+		named = "names what is missing from " + c.registry.registry
+		if f, err := c.registry.load(); err != nil {
+			bad = append(bad, "ALERT_MAILER_REGISTRY: "+strings.ReplaceAll(err.Error(), "\n", "; "))
+		} else if c.beat != nil {
+			for _, h := range c.beat.order {
+				if len(f.WatchedFrom(h)) == 0 {
+					bad = append(bad, fmt.Sprintf("ALERT_MAILER_REGISTRY: %s holds no signal of %s, which BEAT_HOSTS names", c.registry.registry, h))
+				}
+			}
+		}
+	}
+	fmt.Fprintf(stdout, "daily line %s; it %s\n", line, named)
+	if c.settings.Canary != "" {
+		fmt.Fprintf(stdout, "delivery canary %s, due %02d:%02d to %02d:%02d UTC\n", c.settings.Canary,
+			int(c.settings.CanaryFrom.Hours()), int(c.settings.CanaryFrom.Minutes())%60, int(c.settings.CanaryUntil.Hours()), int(c.settings.CanaryUntil.Minutes())%60)
 	}
 	if c.wotan {
 		fmt.Fprintln(stdout, "alerts.critical published on Wotan")

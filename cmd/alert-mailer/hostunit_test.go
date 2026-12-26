@@ -805,7 +805,7 @@ func TestTheUnitsOwnSettingsAreTaken(t *testing.T) {
 			f, _ := h.beats(t, tc.host, "", "")
 			// The host's files, where the unit names them under a root of the test.
 			root, creds := filepath.Join(h.dir, "root"), filepath.Join(h.dir, "creds")
-			for _, d := range []string{creds, filepath.Join(root, "etc/unheaded/alerting"), filepath.Join(root, "etc/unheaded/tls/alert-mailer"), filepath.Join(root, "var/lib/unheaded/alert-mailer")} {
+			for _, d := range []string{creds, filepath.Join(root, "etc/unheaded/alerting"), filepath.Join(root, "etc/unheaded/logging"), filepath.Join(root, "etc/unheaded/tls/alert-mailer"), filepath.Join(root, "var/lib/unheaded/alert-mailer")} {
 				if err := os.MkdirAll(d, 0o750); err != nil {
 					t.Fatal(err)
 				}
@@ -820,6 +820,8 @@ func TestTheUnitsOwnSettingsAreTaken(t *testing.T) {
 				}
 			}
 			copyFile("../../observability/alerting/policy.yaml", filepath.Join(root, "etc/unheaded/alerting/policy.yaml"), 0o644)
+			copyFile("../../config/monitoring/expectations.yaml", filepath.Join(root, "etc/unheaded/expectations.yaml"), 0o644)
+			copyFile("../../config/logging/sources.yaml", filepath.Join(root, "etc/unheaded/logging/sources.yaml"), 0o644)
 			copyFile(h.env["BEAT_TLS_CERT"], filepath.Join(root, "etc/unheaded/tls/alert-mailer/alert-mailer.pem"), 0o644)
 			copyFile(h.env["BEAT_TLS_KEY_FILE"], filepath.Join(creds, "beat-tls.key"), 0o400)
 			copyFile(h.env["SMTP_PASSWORD_FILE"], filepath.Join(creds, "smtp-password"), 0o400)
@@ -903,7 +905,8 @@ func TestEverySettingIsInTheWiki(t *testing.T) {
 		"ALERT_MAILER_PROBE_INTERVAL": "1m", "ALERT_MAILER_RELAY_PROBE_INTERVAL": "10m", "ALERT_MAILER_RELAY_PROBE_TIMEOUT": "5s",
 		"ALERT_MAILER_BIND_RETRY": "15s", "SMTP_TIMEOUT": "30s", "beat.silent_after": "10m", "beat.immediate": "false", "mailer.standby_delay": "30m",
 		"AUTH_ALLOW_CALLERS": "", "AUTH_TRUST_DIR": "/etc/unheaded/trust.d", "ALERT_STACK_PROJECT": "monitoring", "BEAT_MAX_CONNS_PER_SOURCE": "4",
-		"beat.planned_max": "24h", "mailer.immediate_past_cap": "4",
+		"beat.planned_max": "24h", "mailer.immediate_past_cap": "4", "mailer.daily_line": "when-open", "canary.alert": "none", "canary.window_utc": "none",
+		"ALERT_MAILER_REGISTRY": "unset", "ALERT_MAILER_LOG_SOURCES": "unset",
 	} {
 		found := false
 		for _, l := range strings.Split(wiki, "\n") {

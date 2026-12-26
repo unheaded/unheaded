@@ -37,6 +37,8 @@ func newStory(t *testing.T) *story {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// These stories count mails: no digest but the one something is in.
+	cfg.DailyLine, cfg.Canary = lineWhenOpen, ""
 	x := &story{t: t, f: &fakeSender{}, c: &clock{time.Date(2026, 12, 25, 10, 0, 0, 0, chicago)}, live: map[string]time.Time{}}
 	x.restart(cfg, t.TempDir())
 	x.m.st.LastDigest = x.m.today()

@@ -4,9 +4,7 @@
 package main
 
 import (
-	"crypto/rand"
 	"crypto/tls"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"mime"
@@ -165,15 +163,17 @@ func format(from string, to []string, msg Message, now time.Time) []byte {
 	if len(subject) > 200 {
 		subject = subject[:200]
 	}
-	var id [12]byte
-	_, _ = rand.Read(id[:])
+	id := msg.ID
+	if id == "" {
+		id = newMessageID()
+	}
 	domain := from[strings.LastIndexByte(from, '@')+1:]
 	var b strings.Builder
 	fmt.Fprintf(&b, "From: Unheaded alerts <%s>\r\n", from)
 	fmt.Fprintf(&b, "To: %s\r\n", strings.Join(to, ", "))
 	fmt.Fprintf(&b, "Subject: %s\r\n", mime.QEncoding.Encode("utf-8", subject))
 	fmt.Fprintf(&b, "Date: %s\r\n", now.Format(time.RFC1123Z))
-	fmt.Fprintf(&b, "Message-ID: <%s@%s>\r\n", hex.EncodeToString(id[:]), domain)
+	fmt.Fprintf(&b, "Message-ID: <%s@%s>\r\n", id, domain)
 	b.WriteString("MIME-Version: 1.0\r\n")
 	b.WriteString("Content-Type: text/plain; charset=utf-8\r\n")
 	b.WriteString("Content-Transfer-Encoding: 8bit\r\n")

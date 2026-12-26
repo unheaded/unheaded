@@ -7,12 +7,13 @@ Only an SLO burning its error budget notifies anyone (ADR-100). Everything else 
 `observability/alerting/policy.yaml` decides what reaches a human:
 
 - **SLOs**: each has a name, an objective (99.5% or 99% over 28 days), whether it can page, and a `good` expression that is 1 when the service is fine this minute. A missing series counts as bad.
-- **mailer**: `mode` (`dry-run` or `send`), `delivery` (`digest` or `immediate`), `immediate` (alerts mailed at once whatever `delivery` says), `immediate_key_labels` and `immediate_key_window` (an immediate page is told apart by these labels as well as its name, and one key is mailed at most once per window: `[host, decoy, service, class, bait, method]` and `1h`, so a second decoy touched while the first one's page fires is mailed, the same decoy again within the hour is not; ADR-154 D8, KA-10), `max_per_day` (hard cap, 6), `max_per_hour` (3), `run_days` (raised caps on listed dates), `digest_at` (09:00) and `timezone` (America/Chicago).
+- **mailer**: `mode` (`dry-run` or `send`), `delivery` (`digest` or `immediate`), `immediate` (alerts mailed at once whatever `delivery` says), `immediate_key_labels` and `immediate_key_window` (an immediate page is told apart by these labels as well as its name, and one key is mailed at most once per window: `[host, decoy, service, class, bait, method]` and `1h`, so a second decoy touched while the first one's page fires is mailed, the same decoy again within the hour is not; ADR-154 D8, KA-10), `max_per_day` (hard cap, 6), `max_per_hour` (3), `run_days` (raised caps on listed dates), `digest_at` (12:00) and `timezone` (America/Chicago), `daily_line` (`always` or `when-open`: [The daily line](#the-daily-line)).
+- **canary**: `alert` and `window_utc`, the [delivery canary](#the-delivery-canary-and-its-receipt).
 - **boot**: `state_max_age` (5m), for the digest's line about a boot of the host ([A boot of the host](#a-boot-of-the-host)).
 - **beat**: `silent_after` (10m) and `immediate`, and under **mailer** `standby_delay` (30m): how a mailer judges a host by its warden's beats, and how two mailers share one digest a day ([Beats](#beats), [The standby](#the-standby)). Read by the mailer alone, and only where its environment names hosts.
 - **page** timing, and **promote**: cause alerts that should notify anyway. Keep it short; each entry needs a reason. Today: `HeartbeatMissing` (page), `TraceCollectorDown` and `SSHLoginNewSource` (ticket).
 
-After an edit: `go run ./cmd/alert-policy` regenerates `monitoring/prometheus/rules/slo.yml` and `monitoring/alertmanager/alertmanager.yml`. CI fails if they are stale, or if a hand-written rule is not `urgency: none`. Then restart Prometheus and Alertmanager: `cd monitoring && sudo docker compose up -d --force-recreate prometheus alertmanager alert-mailer`.
+After an edit: `go run ./cmd/alert-policy` regenerates `monitoring/prometheus/rules/slo.yml`, `monitoring/prometheus/rules/delivery-canary.yml` with its test, and `monitoring/alertmanager/alertmanager.yml`. CI fails if they are stale, or if a hand-written rule is not `urgency: none`. Then restart Prometheus and Alertmanager: `cd monitoring && sudo docker compose up -d --force-recreate prometheus alertmanager alert-mailer`.
 
 **Prometheus keeps what its rules read (ADR-147 decisions 9, 10).** Every scrape job in `monitoring/prometheus/prometheus.yml` but `prometheus` and `alert-mailer` carries a `metric_relabel_configs` keep generated from the rules (`monitoring/prometheus/rule-series.txt`, 42 series on 2026-11-15); 30 days of those, nothing else. After adding a rule that reads a new series: `python3 scripts/gen-prom-keep-list.py`. `scripts/check-prometheus-rules.sh` runs `--check` first and fails until you do; a reader of Prometheus' own API that needs a series no rule reads lists it in `monitoring/prometheus/keep-extra.txt`. A series every rule names with a `job` matcher (`job="wotan"`, `job=~"a|b"`) is kept only in those jobs, which then carry their own keep instead of the shared one (2026-11-22: the latency and error SLIs read only Wotan's and the dashboard's request histograms; the list file marks these `# only in job ...`). The `job` label must be the scrape job's name: a job that rewrites it would lose the series. `up` and `scrape_*` are made by Prometheus and always kept.
 
@@ -23,7 +24,7 @@ Every alert carries `urgency`:
 | urgency | what happens |
 |---|---|
 | `page` | Mailed within about 2 minutes. One mail per incident, plus one when everything is clear, plus a reminder after 12 h if it is still burning. |
-| `ticket` | Collected, then one digest mail at `mailer.digest_at` (12:00 America/Chicago since 2026-12-26, Stevie: an hour at which west is on; 09:00 before), only if something is open, resolved since the last digest, or was held back by a cap, or the host booted and the digest has not said so yet. |
+| `ticket` | Collected, then one digest mail at `mailer.digest_at` (12:00 America/Chicago since 2026-12-26, Stevie: an hour at which west is on; 09:00 before), every day with `mailer.daily_line: always` (the repository's policy since 2026-12-26); with `when-open` only if something is open, resolved since the last digest, or was held back by a cap, or the host booted and the digest has not said so yet. |
 | `none` | Nobody. All 44 hand-written rules in `monitoring/prometheus/rules/` (disk, logs, log-volume spam/silence, compliance, Well backups, KEV, trace collector, AlertPipelineHeartbeat, security detections in `detection.yml`: SSH login from a new source, SSH auth-failure bursts, outbound volume, …), except the three the policy promotes: `HeartbeatMissing` (page), `TraceCollectorDown` and `SSHLoginNewSource` (ticket). DGA, beaconing and DNS tunnelling have no rule: there is no DNS query log source yet (threat register DET-01). |
 
 `severity` (warning/critical) still describes how bad a cause is. It no longer decides who hears about it.
@@ -40,7 +41,7 @@ The table above is `delivery: immediate`. Since 2026-11-17 the policy says `deli
 | An alert of `mailer.immediate` fires | Mailed at once, [and owed until it has gone](#a-mail-at-once-that-cannot-go). |
 | A ticket | As before. |
 | The host boots (`unheaded-boot-event.service`) | Not mailed, under either delivery. The next digest carries one plain line for the boot, after the silent alert path's line if there is one, and goes out for it even with nothing else open: `west booted 2026-11-21 01:44Z; stack down; previous shutdown: not clean`. One boot is reported once. See [A boot of the host](#a-boot-of-the-host). |
-| A day with nothing open, resolved or held back, and no boot to report | No mail. |
+| A day with nothing open, resolved or held back, and no boot to report | With `daily_line: always`: one short mail, [the daily line](#the-daily-line). With `when-open`: none. |
 
 To tune it, edit the `mailer:` block and restart the mailer (no regeneration: the generated files do not read these keys):
 
@@ -52,6 +53,45 @@ To tune it, edit the `mailer:` block and restart the mailer (no regeneration: th
 | Another hour for the digest | `digest_at` |
 
 `curl -s localhost:19130/v1/status` shows the delivery in force.
+
+### The daily line
+
+What was expected and what is missing, in the one digest (ADR-116 R8), from the newest [beat](#beats) of each host's warden and the mailer's own copy of the registry ([[Expectations]]). `GET /v1/line`, behind the webhook token, shows it as it would be sent now.
+
+```
+[digest] 0 open, 2 missing
+
+Checked 118 expected signals on west and 41 on east. 2 missing; 7 wait for a manual start.
+
+- west/unit/unheaded-tyrin, since Dec 26 09:14 CST
+  Tyrin is not running; the verdicts page is empty and the gate cannot read the register
+...
+```
+
+- **"All present"** is said only of what is known now. It is withheld ("None of them is missing", and why) while a watched host was not heard for three beat intervals or was shut down, while a row could not be read or waits for a hand, while a warden looked at another number of rows than the registry here gives it, and while this mailer cannot read its registry.
+- **The missing ones** by name, the newest first, twenty at most and then a number. The id and the sentence are the registry's own (`absence:`), never the beat's: an id the registry here does not hold is counted and not printed.
+- **What waits for a hand**: a page nobody can open is named every day it lasts, with what to start; units and containers once a boot.
+- **What no warden looks at** is counted apart: rows that alert rules alone judge, rows that nothing judges yet, planned and waived ones; and the logs known not to arrive, one sentence for each cause (`cause:` in `config/logging/sources.yaml`).
+- **`mailer.daily_line`**: `always` sends the digest every day, with nothing open too: the day it does not come is itself the sign. `when-open`, the default, adds the line to a digest that goes anyway. The repository's policy says `always` (the plan's Q2, on its recommendation 2026-12-26; Stevie's to flip).
+- A mailer that starts after `digest_at` (the host was off at noon) waits up to three beat intervals for the wardens before it sends.
+
+### The delivery canary and its receipt
+
+Three things can be proven, and they are named apart:
+
+1. **The path to the mailer**: a rule fired, Alertmanager routed it, the mailer took it. The pipeline's heartbeat, every 5 minutes, by a route of its own ([Dead-man's switch](#dead-mans-switch)); and once a day the canary, by the route tickets take.
+2. **A mail the relay accepted**: the receipt.
+3. **A mail you saw**: no machine here can prove that without reading your mailbox, which none does. The daily digest is for it: it comes every day, and the day it does not is the sign.
+
+**The canary** (`canary:` in the policy) is one generated alert, `DeliveryCanary`, that fires every day from 16:00 to 17:00 UTC at urgency `ticket`. The mailer writes down that it came and lists it nowhere: no ticket, no count in a subject, no mail, no place under a cap. A rule knows no clock but UTC, so `--check` holds the window to `digest_at` for every day of the year: it ends before the digest is due and begins at most 6 h before. The rule fires only while a mailer that knows the canary is scraped (`unheaded_alert_mailer_last_delivery_timestamp_seconds`).
+
+When the stack ran through the window (the pipeline's heartbeat came for 15 minutes of it) and no canary did, the next digest opens with "Delivery canary not seen since ...: the ticket route is broken", and goes for it. A stack that did not run in the window fired none and is no fault; past 26 h without one the digest says that in a line at its end. What to look at, in this order:
+
+1. `curl -s 'http://127.0.0.1:9090/api/v1/query?query=ALERTS{alertname="DeliveryCanary"}'` between 16:00 and 17:00 UTC. Not firing: is the mailer scraped (`up{job="alert-mailer"}`), and is `delivery-canary.yml` loaded (Prometheus, Status, Rules)?
+2. `http://127.0.0.1:9093`: there, and silenced or inhibited? `maintenance.sh` silences it with everything else.
+3. Alertmanager's log for the `ticket` receiver: a token (401) or an address the mailer is not on.
+
+**The receipt.** When the relay accepts the day's digest the mailer appends one line to `receipts.jsonl` in its state directory (0640, the newest 90): the day, when, the canary's times if one came since the last, the mail's Message-ID without its domain. A digest that was refused, or that the relay took and never answered for, has none; neither has a page, nor a `dry-run`. `unheaded_alert_mailer_last_delivery_timestamp_seconds` is the newest one's time. Its age is a row of the registry ([[Expectations]], "delivery"), and its day is how the warden knows that a mailer that stopped had sent.
 
 ### A mail at once that cannot go
 
@@ -141,6 +181,7 @@ left, FAIL when spent, NOT_ASSESSED when the series is missing.
 ```bash
 curl -s 127.0.0.1:19130/v1/status    # mode, sent today / cap, held back, open tickets
 curl -s 127.0.0.1:19130/v1/outbox    # last 50 mails: sent, dry-run, capped, failed, unchanged
+curl -s 127.0.0.1:19130/v1/line      # the daily line as it would be sent now
 ```
 
 Its state (cap count, open tickets, outbox) lives in the `alert_mailer_data` volume and survives restarts.
@@ -373,7 +414,9 @@ A flag wins over its variable. The relay's and Wotan's settings are above; the p
 | `--heartbeat-addr`, `ALERT_MAILER_HEARTBEAT_ADDR` | `127.0.0.1:19131` (`:19131` with `--in-container`) | the old heartbeat's listen address, used with `HEARTBEAT_HOSTS` |
 | `--beat-addr`, `ALERT_MAILER_BEAT_ADDR` | `127.0.0.1:19133` | the beats' listen addresses, used with `BEAT_HOSTS`; never the unspecified address |
 | `--policy`, `ALERT_MAILER_POLICY` | `/etc/alert-mailer/policy.yaml` | the alerting policy |
-| `--state-dir`, `ALERT_MAILER_STATE_DIR` | `/var/lib/alert-mailer` | `state.json` and `beats.json`, both 0600 |
+| `--state-dir`, `ALERT_MAILER_STATE_DIR` | `/var/lib/alert-mailer` | `state.json` and `beats.json`, both 0600, and `receipts.jsonl`, 0640 |
+| `ALERT_MAILER_REGISTRY` | `unset` | this host's copy of the registry of expected signals, read when the daily line is made: without it what is missing is counted and not named. The unit says `/etc/unheaded/expectations.yaml` |
+| `ALERT_MAILER_LOG_SOURCES` | `unset` | the log sources the registry includes; the two go together |
 | `--in-container` | off | the network namespace is a container's own |
 | `--check-config` | off | print what would run and exit 0 or 2 |
 | `SMTP_TIMEOUT` | `30s` | the relay's deadline, for the connection and again for the conversation; 1s to 2m |
@@ -399,11 +442,13 @@ A flag wins over its variable. The relay's and Wotan's settings are above; the p
 | `beat.planned_max` (policy) | `24h` | how long a host whose warden said goodbye at a shutdown is `away` and not `silent`, from the first goodbye; 1h to 7d, not under `beat.silent_after` |
 | `beat.immediate` (policy) | `false` | the loss of the alert path is mailed at once, once an outage: by a standby when the primary's host is silent or its mailer does not answer, by the mailer that takes the alerts when it has had no heartbeat from Alertmanager for `pipeline.silent_after`. The repository's policy says `true` (the plan's Q1, taken on its recommendation 2026-12-25; Stevie's to flip) |
 | `mailer.immediate_past_cap` (policy) | `4` | mails of the `immediate` list that may go past a spent cap in one day, each at once, counted apart; past them one a window; 0 to 10 |
+| `mailer.daily_line` (policy) | `when-open` | `always`: the digest goes every day, with [the daily line](#the-daily-line); `when-open`: the line goes into a digest that goes anyway |
+| `canary.alert`, `canary.window_utc` (policy) | `none` | the [delivery canary](#the-delivery-canary-and-its-receipt)'s alert name and its window, `HH:MM-HH:MM` inside one UTC day, 30 minutes at least |
 | `mailer.standby_delay` (policy) | `30m` | the standby's digest waits this long after `digest_at`, the primary gives the day up after half of it; 10m to 6h, and half of it at least `BEAT_INTERVAL` + `BEAT_CLOCK_SKEW`. With `ALERT_MAILER_PEER` set, `digest_at` + this + `beat.silent_after` must end before midnight |
 
 ## Beats
 
-Every two minutes a host's warden ([[Warden|Service-Warden]]) posts one beat to its own host's mailer and to the other host's: counts, the ids of up to 50 missing signals, what its own mailer last told it. The mailer records when it last heard from each host by its own clock and judges silence by itself, so the judgement stands on a host with no Prometheus and while the stack is down (ADR-150, item 4). Off until `BEAT_HOSTS` names hosts. The sender is Phase 6 of S-MONITOR-MONITORS: until it is built nothing beats.
+Every two minutes a host's warden ([[Warden|Service-Warden]]) posts one beat to its own host's mailer and to the other host's: counts, the ids of up to 50 missing signals, what its own mailer last told it. The mailer records when it last heard from each host by its own clock and judges silence by itself, so the judgement stands on a host with no Prometheus and while the stack is down (ADR-150, item 4). Off until `BEAT_HOSTS` names hosts, and a warden beats only with its `--beat-to` ([[Service-Warden]], "The beat").
 
 ```
 POST https://<mailer>:19133/v1/beat/<host>      Authorization: Bearer <the warden's service token>
@@ -414,7 +459,7 @@ The route is on a listener of its own, which serves nothing else: TLS 1.3 with t
 - **the audience is the mailer on its host**, `alert-mailer-<host>`: a token a warden minted for the other host's mailer opens nothing here, so a mailer cannot replay what it was sent;
 - **the subject is the one identity `BEAT_HOSTS` gives the host**, `warden-<host>` unless named: one host's warden cannot speak for another, and one identity for two hosts is refused at the start.
 
-A beat is hostile input. It is refused, with a status and one fixed word on `unheaded_beat_refused_total{reason}`, when there is no token that verifies (`auth`, 401), the token is for another audience or its caller is not allowed (`caller`, 403), the host is not expected or the body names another than the path (`host`, 403), the caller may not speak for the host (`sender`, 403), it comes sooner than `BEAT_MIN_INTERVAL` after the last (`rate`, 429), it is over 16 KiB (`size`, 413), it is not in the exact form `expectations.Beat` encodes (`malformed`, 400), it names another host's signal (`foreign`, 400), it carries a time ahead of the mailer's clock by more than `BEAT_CLOCK_SKEW` (`future`, 400), or its boot id and sequence do not move forward (`replay`, 409: an earlier boot, or a sequence not past the last). A goodbye (below) alone may come sooner than `BEAT_MIN_INTERVAL`. Nothing a sender wrote reaches a label or a mail, nor a log line of the mailer's own: a host is named from its settings, a state in its own words, a time by its clock. Two lines are not its own: the shared auth chain writes a refused request's path (decoded, at most 512 bytes, JSON-escaped), and `net/http` one for a failed handshake, of which one a minute reaches the journal and all are counted (`unheaded_beat_server_errors_total`). What is remembered (`beats.json`: last beat, boot, sequence, the 32 boots before) survives a restart; a record that cannot be read is put aside as `beats.json.refused` and said (`unheaded_beat_state_file_refused`).
+A beat is hostile input. It is refused, with a status and one fixed word on `unheaded_beat_refused_total{reason}`, when there is no token that verifies (`auth`, 401), the token is for another audience or its caller is not allowed (`caller`, 403), the host is not expected or the body names another than the path (`host`, 403), the caller may not speak for the host (`sender`, 403), it comes sooner than `BEAT_MIN_INTERVAL` after the last (`rate`, 429), it is over 16 KiB (`size`, 413), it is not in the exact form `expectations.Beat` encodes (`malformed`, 400), it names a signal of another host `BEAT_HOSTS` names (`foreign`, 400; a warden also reports for hosts that have none, west for the Pi-hole), it carries a time ahead of the mailer's clock by more than `BEAT_CLOCK_SKEW` (`future`, 400), or its boot id and sequence do not move forward (`replay`, 409: an earlier boot, or a sequence not past the last). A goodbye (below) alone may come sooner than `BEAT_MIN_INTERVAL`. Nothing a sender wrote reaches a label or a mail, nor a log line of the mailer's own: a host is named from its settings, a state in its own words, a time by its clock. Two lines are not its own: the shared auth chain writes a refused request's path (decoded, at most 512 bytes, JSON-escaped), and `net/http` one for a failed handshake, of which one a minute reaches the journal and all are counted (`unheaded_beat_server_errors_total`). What is remembered (`beats.json`: last beat, boot, sequence, the 32 boots before) survives a restart; a record that cannot be read is put aside as `beats.json.refused` and said (`unheaded_beat_state_file_refused`).
 
 The mailer answers its own host's warden with its role, its road to a mail (`ok`: the last mail was accepted, or nothing has been owed since; `no-receipt`: Alertmanager is silent; `no-relay`: the relay refuses mail that is owed, with since when and how many mails that go at once wait; `relay-silent`: it takes mail and does not answer, twice in a row; `unknown`), how many alerts it holds open, and the last day whose digest it dealt with; the warden carries that in its next beat, which is how the other mailer learns of it. The other host's warden gets no body.
 
@@ -457,7 +502,7 @@ What this costs, and what it cannot do:
 - **A relay that never answers** may lose the primary's digest. The day after such a digest is the standby's, whole: the primary sends nothing that day, so none is doubled; the day after that the primary tries again.
 - **A primary that starts after its own time gives the day up.** With D 12:00 and S 30m, a west that is switched on at 13:00 finds its time over: the standby writes the day's digest, which says how many alerts west holds open, and those wait for the next day that west is up at noon. Before a standby runs, `mailer.digest_at` wants to be an hour at which the primary is on.
 - A split in which the primary cannot send either, or a primary host that is dead, is a day with no digest: the missing mail is the signal (ADR-116 R8), and with `beat.immediate` the standby's one mail at once says why. Today east reaches the relay through west (ADR-150), so a dead west cannot be mailed about from east at all.
-- A primary that sends its digest and stops within one beat interval, before its warden has asked it again, is seen by the standby as a mailer that did not send. The delivery receipt of Phase 6, which the warden reads from a file, closes that.
+- A primary that sends its digest and stops within one beat interval, before its warden has asked it again, is still known to have sent: its warden reads the day from the [delivery receipts](#the-delivery-canary-and-its-receipt). Only a digest the relay took and did not answer for has no receipt.
 - The standby believes the primary's host: a warden there that says "dealt with today" when its mailer did not keeps the standby quiet. That is the primary's own host speaking of its own mailer; the reverse, the standby's host silencing the primary, cannot happen (rule 6).
 - Both mailers must read the same policy: `digest_at`, `timezone` and `standby_delay` decide whose turn it is, and the digest day is a day in `mailer.timezone`.
 

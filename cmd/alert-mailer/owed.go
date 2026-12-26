@@ -140,6 +140,7 @@ func (m *Mailer) Page(w Webhook) error {
 
 // page is Page's work. Called with m.mu held.
 func (m *Mailer) page(w Webhook) error {
+	w.Alerts = m.takeCanary(w.Alerts)
 	if m.cfg.digestOnly() {
 		// Only the alerts on the immediate list are mailed now; the rest
 		// are kept, as tickets are, and lead the digest.

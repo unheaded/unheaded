@@ -4,6 +4,8 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +15,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"unheaded/pkg/expectations"
+	"unheaded/pkg/wardenbeat"
 )
 
 // The third reviewer's own simulation (2026-12-26), kept as a test: one
@@ -74,6 +79,13 @@ type r3world struct {
 	extra    func(w *r3world) // each step
 	errs     []string
 	seen     map[r3ep]time.Time
+	// The warden of west and the day's delivery canary, as Phase 6 has them:
+	// the real sender (pkg/wardenbeat), and an alert on the ticket route.
+	warden   *wardenbeat.Sender
+	mem      wardenbeat.Memory
+	beatAt   time.Time
+	canaryOf time.Time // the start of the last window whose canary was handed over
+	twoADay  bool      // the clock was a day ahead for a while: that day may have had its digest
 }
 
 func (w *r3world) now() time.Time { return w.true_.Add(w.skew) }
@@ -130,7 +142,51 @@ func (w *r3world) boot() {
 		w.t.Fatal(err)
 	}
 	m.noSync = true
+	m.role = roleConfig{role: expectations.RolePrimary, host: "west"}
+	m.beats = newBeats(&beatConfig{hosts: map[string]string{"west": "warden-west"}, order: []string{"west"}, self: "west",
+		skew: 5 * time.Minute, minInterval: 10 * time.Second, interval: 2 * time.Minute}, w.cfg.beatWindows(), w.dir, w.now)
+	m.beats.noSync = true
 	w.m = m
+	if w.warden == nil {
+		own := wardenbeat.Target{Host: "west"}
+		w.warden = &wardenbeat.Sender{Own: &own, Now: w.now, Wait: func(context.Context) {}, Post: w.post}
+	}
+}
+
+// post is the own mailer's door.
+func (w *r3world) post(_ context.Context, _ wardenbeat.Target, body []byte) wardenbeat.Reply {
+	rep := wardenbeat.Reply{Outcome: wardenbeat.Silent}
+	_ = w.call(func() error {
+		if status, reason := w.m.beats.take("west", bytes.NewReader(body)); reason != "" {
+			w.t.Errorf("west's mailer refused its own warden: %d %s", status, reason)
+			return nil
+		}
+		a := w.m.beatAnswer()
+		rep = wardenbeat.Reply{Outcome: wardenbeat.Taken, Answer: &a}
+		return nil
+	})
+	return rep
+}
+
+// phase6 is a beat every two minutes, and the canary a minute into its window.
+func (w *r3world) phase6() {
+	if w.warden != nil && w.true_.Sub(w.beatAt) >= 2*time.Minute {
+		w.beatAt = w.true_
+		if _, err := w.warden.Round(w.t.Context(), expectations.Beat{Host: "west", BootID: beatBootA, Checked: 10}, false); err != nil {
+			w.t.Error(err)
+		}
+	}
+	now := w.now().UTC()
+	start := now.Truncate(24 * time.Hour).Add(w.cfg.CanaryFrom)
+	if now.Before(start.Add(time.Minute)) || !now.Before(now.Truncate(24*time.Hour).Add(w.cfg.CanaryUntil)) || w.canaryOf.Equal(start) {
+		return
+	}
+	if w.call(func() error {
+		return w.m.Ticket(Webhook{Version: "4", Alerts: []Alert{{Status: "firing", Fingerprint: "canary", StartsAt: start,
+			Labels: map[string]string{"alertname": w.cfg.Canary, "urgency": "ticket"}, Annotations: map[string]string{"summary": "the canary itself"}}}})
+	}) == nil {
+		w.canaryOf = start
+	}
 }
 
 // call runs f on the mailer; a crash inside kills the process for 30 s.
@@ -260,6 +316,7 @@ func (w *r3world) step() {
 		}
 		_ = w.call(func() error { return w.m.Reconcile(held) })
 	}
+	w.phase6()
 	if w.m != nil && w.true_.Sub(w.tickAt) >= time.Minute {
 		w.tickAt = w.true_
 		_ = w.call(func() error { return w.m.Tick() })
@@ -333,6 +390,7 @@ type r3result struct {
 	worst                               time.Duration
 	worstPlace                          string
 	resolvedMails                       int
+	canaries                            int // mails that say anything of the canary
 }
 
 // judge: for every touch the first mail that arrived after it and names it.
@@ -351,6 +409,9 @@ func (w *r3world) judge() r3result {
 		}
 		if strings.HasPrefix(m.subject, "[resolved]") {
 			r.resolvedMails++
+		}
+		if strings.Contains(m.subject+m.body, "anary") {
+			r.canaries++
 		}
 		b, _, _ := strings.Cut(m.body, "\n--\n")
 		if seen[m.subject+b]++; seen[m.subject+b] > 1 {
@@ -418,6 +479,9 @@ func r3states() []r3state {
 				if w.true_.After(s.Add(from)) && w.true_.Before(s.Add(to)) {
 					w.skew = step
 				}
+				// A digest goes every day: a clock that says it is tomorrow
+				// afternoon makes one, and that day then has none.
+				w.twoADay = step > 0
 			}
 		}
 	}
@@ -499,7 +563,14 @@ func TestEveryTouchIsToldByAnAlertmanagerThatKeepsItsLog(t *testing.T) {
 					}
 					w.run(r3day(0, 0).Add(time.Duration(days) * 24 * time.Hour))
 					r := w.judge()
-					if r.untold > 0 || r.digests > 1 || r.resolvedMails > 0 || r.worst > s.most || r.maxDay > 6+4+24 {
+					most := 1
+					if w.twoADay {
+						most = 2
+					}
+					if r.canaries > 0 && !w.twoADay { // under a clock a day ahead the last canary is a day old
+						t.Errorf("%d mails speak of the canary", r.canaries)
+					}
+					if r.untold > 0 || r.digests > most || r.resolvedMails > 0 || r.worst > s.most || r.maxDay > 6+4+24 {
 						t.Errorf("%d never told %v, the slowest %s (%s; at most %s), %d mails on the worst day, %d digests on one, %d all-clears by mail",
 							r.untold, w.errs, r.worst.Round(time.Second), r.worstPlace, s.most, r.maxDay, r.digests, r.resolvedMails)
 					}

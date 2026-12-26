@@ -4,10 +4,12 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,13 +17,14 @@ import (
 
 	"unheaded/pkg/expectations"
 	"unheaded/pkg/metrics"
+	"unheaded/pkg/wardenbeat"
 )
 
 // Two mailers, one digest a day (S-MONITOR-MONITORS Step 121, D15), with a
 // clock the test owns. The world below is two hosts, each with a mailer and
-// a warden, and the link between them. A warden beats as Phase 6's will:
-// every two minutes one beat to its own host's mailer, whose answer it
-// carries in its next beat, and the same beat to the other host's mailer
+// a warden, and the link between them. The warden's beats are made by the
+// sender the warden runs (pkg/wardenbeat): every two minutes one to its own
+// host's mailer, and what that one answered in one to the other host's mailer
 // while the link holds.
 
 var day1 = time.Date(2026, 12, 25, 0, 0, 0, 0, chicago)
@@ -35,6 +38,7 @@ type side struct {
 	host, role, peer string
 	skew             time.Duration // this host's clock ahead of the world's
 	immediate        bool
+	daily            string        // mailer.daily_line; when-open when unset
 	silentAfter      time.Duration // beat.silent_after; 10m when unset
 	dir              string
 
@@ -43,16 +47,16 @@ type side struct {
 	mail  *fakeSender
 
 	wardenUp bool
-	wordless bool // the warden beats and never carries what its mailer told it
-	leaving  bool // the host is being shut down in order: the warden's next beat is its goodbye
-	doorShut bool // the mailer runs and its beats' listener refuses its own warden (a certificate that ended)
-	seq      uint64
+	wordless bool               // the warden beats and never carries what its mailer told it
+	leaving  bool               // the host is being shut down in order: the warden's next beat is its goodbye
+	doorShut bool               // the mailer runs and its beats' listener refuses its own warden (a certificate that ended)
+	sender   *wardenbeat.Sender // the warden's, of this run of it
+	mem      wardenbeat.Memory  // its beat.json, which outlives a boot
 	boots    int
-	ended    string // how the boot before ended: "clean" after a shutdown in order
-	asked    bool   // the warden has posted to its own mailer at least once
-	answered bool   // and the last post was answered
-	last     expectations.BeatAnswer
+	ended    string    // how the boot before ended: "clean" after a shutdown in order
 	minted   time.Time // when the warden's token was minted, by its own clock
+
+	finds func(*expectations.Beat) // what the warden finds, beside a hundred signals present
 
 	outcomes  map[string]int // every outcome the mailer counted, by its word
 	sentAt    []time.Time    // the world's minute in which each mail of mail.sent went
@@ -193,7 +197,7 @@ func (w *world) start(s *side) {
 	cfg := Settings{Mode: "send", Delivery: "digest", MaxPerDay: 6, MaxPerHour: 3, Reminder: 12 * time.Hour, DigestH: 9, Loc: chicago,
 		BeatSilentAfter: s.silentAfter, BeatPlannedMax: 24 * time.Hour, StandbyDelay: 30 * time.Minute, BeatImmediate: s.immediate, ImmediateKeyWindow: time.Hour,
 		Immediate: map[string]bool{intrusionAlert: true}, ImmediateKeyLabels: []string{"host", "decoy", "service"},
-		ImmediatePastCap: defaultImmediatePastCap, PipelineSilentAfter: s.pipeline}
+		ImmediatePastCap: defaultImmediatePastCap, PipelineSilentAfter: s.pipeline, DailyLine: s.daily}
 	if s.pipeline > 0 {
 		cfg.BootEventsFile, cfg.HostStateFile = filepath.Join(s.dir, "boots.jsonl"), filepath.Join(s.dir, "host_state.prom")
 		cfg.BootStateMaxAge, cfg.AlertStackProject = defaultBootStateMaxAge, defaultAlertStackProject
@@ -234,9 +238,6 @@ func (w *world) relayThroughWest() { w.eastByWest = true }
 // goodbye, out of its turn, and then the whole host is gone.
 func (w *world) shutdown(s *side) func() {
 	return func() {
-		if s.m != nil {
-			s.last, s.asked, s.answered = s.m.beatAnswer(), true, true // its own mailer first, then the goodbye with the answer
-		}
 		s.leaving = true
 		w.now = w.now.Add(30 * time.Second) // not in the second of its last beat
 		w.beat(s)
@@ -258,7 +259,7 @@ func (w *world) boot(s *side) func() {
 		}
 		s.ended = ""
 		writeBoot(w.t, filepath.Join(s.dir, "boots.jsonl"), s.boots, w.now, previous)
-		s.seq, s.asked, s.answered, s.last, s.minted = 0, false, false, expectations.BeatAnswer{}, time.Time{}
+		s.sender, s.minted = nil, time.Time{}
 		w.start(s)
 		s.wardenUp = true
 	}
@@ -280,48 +281,86 @@ func (w *world) tokenTaken(from, to *side) bool {
 
 func (w *world) on(when time.Time, f func()) { w.events[when] = append(w.events[when], f) }
 
-// beat is one cycle of a side's warden.
+// warden is the sender of a side's warden, over the world's link in place of
+// TLS: what the mailers' doors answer is handed back as the client would.
+func (w *world) warden(s *side) *wardenbeat.Sender {
+	if s.sender != nil {
+		return s.sender
+	}
+	own := wardenbeat.Target{Host: s.host}
+	s.sender = &wardenbeat.Sender{Own: &own, Peers: []wardenbeat.Target{{Host: w.other(s).host}}, Mem: s.mem,
+		Now:  func() time.Time { return w.now.Add(s.skew) },
+		Wait: func(context.Context) {},
+		Save: func(m wardenbeat.Memory) { s.mem = m },
+		Receipt: func() string {
+			raw, err := os.ReadFile(filepath.Join(s.dir, receiptsName))
+			if err != nil {
+				return ""
+			}
+			day := ""
+			got, _ := expectations.ParseReceipts(raw)
+			for _, r := range got {
+				day = max(day, r.Day)
+			}
+			return day
+		},
+		Post: func(_ context.Context, to wardenbeat.Target, body []byte) wardenbeat.Reply {
+			if to.Host != s.host {
+				return w.toPeer(s, body)
+			}
+			if s.m == nil {
+				return wardenbeat.Reply{Outcome: wardenbeat.Silent}
+			}
+			if s.doorShut {
+				s.beats.noteRefusal(refAuth)
+				return wardenbeat.Reply{Outcome: wardenbeat.Refused, Why: "status 401"}
+			}
+			if status, reason := s.beats.take(s.host, strings.NewReader(string(body))); reason != "" {
+				w.t.Fatalf("%s's own mailer refused its warden: %d %s", s.host, status, reason)
+			}
+			if s.wordless {
+				return wardenbeat.Reply{Outcome: wardenbeat.Refused, Why: "its answer is none"}
+			}
+			raw, err := s.m.beatAnswer().Encode()
+			if err != nil {
+				w.t.Fatal(err)
+			}
+			a, err := expectations.DecodeBeatAnswer(strings.NewReader(string(raw)))
+			if err != nil {
+				w.t.Fatal(err)
+			}
+			return wardenbeat.Reply{Outcome: wardenbeat.Taken, Answer: &a}
+		}}
+	return s.sender
+}
+
+func (w *world) toPeer(s *side, body []byte) wardenbeat.Reply {
+	o := w.other(s)
+	if !w.link || o.m == nil {
+		return wardenbeat.Reply{Outcome: wardenbeat.Silent}
+	}
+	if !w.tokenTaken(s, o) {
+		o.beats.noteRefusal(refAuth)
+		return wardenbeat.Reply{Outcome: wardenbeat.Refused, Why: "status 401"}
+	}
+	if status, reason := o.beats.take(s.host, strings.NewReader(string(body))); reason != "" {
+		w.t.Fatalf("%s's mailer refused %s's warden: %d %s", o.host, s.host, status, reason)
+	}
+	return wardenbeat.Reply{Outcome: wardenbeat.Taken}
+}
+
+// beat is one round of a side's warden.
 func (w *world) beat(s *side) {
 	w.t.Helper()
 	if !s.wardenUp {
 		return
 	}
-	s.seq++
-	b := expectations.Beat{Host: s.host, BootID: fmt.Sprintf("%08x%s", s.boots, beatBootA[8:]), Sequence: s.seq, Checked: 100, Path: expectations.AlertPath{State: expectations.PathUnknown}}
-	if s.asked && !s.wordless {
-		// What its mailer last told it; when the mailer gave no answer the
-		// warden says so and keeps the role and the day it last heard.
-		b.Path, b.DigestDay = s.last.Path, s.last.DigestDay
-		if !s.answered {
-			b.Path.State, b.Path.LastReceipt = expectations.PathNoAnswer, 0
-		}
+	b := expectations.Beat{Host: s.host, BootID: fmt.Sprintf("%08x%s", s.boots, beatBootA[8:]), Checked: 100}
+	if s.finds != nil {
+		s.finds(&b)
 	}
-	b.Leaving = s.leaving
-	raw, err := b.Encode()
-	if err != nil {
+	if _, err := w.warden(s).Round(w.t.Context(), b, s.leaving); err != nil {
 		w.t.Fatal(err)
-	}
-	s.asked, s.answered = true, false
-	switch {
-	case s.m != nil && s.doorShut:
-		// A mailer that runs and refuses: not "no answer". The warden says
-		// it knows nothing of its mailer (pkg/expectations, BeatAnswer).
-		s.asked = false
-		s.beats.noteRefusal(refAuth)
-	case s.m != nil:
-		if status, reason := s.beats.take(s.host, strings.NewReader(string(raw))); reason != "" {
-			w.t.Fatalf("%s's own mailer refused its warden: %d %s", s.host, status, reason)
-		}
-		s.last, s.answered = s.m.beatAnswer(), true
-	}
-	if o := w.other(s); w.link && o.m != nil {
-		if !w.tokenTaken(s, o) {
-			o.beats.noteRefusal(refAuth)
-			return
-		}
-		if status, reason := o.beats.take(s.host, strings.NewReader(string(raw))); reason != "" {
-			w.t.Fatalf("%s's mailer refused %s's warden: %d %s", o.host, s.host, status, reason)
-		}
 	}
 }
 
@@ -462,7 +501,8 @@ var dayScenarios = []struct {
 		w.on(at(8, 30), func() { ticket(w.west, "overlay") })
 		w.on(at(9, 10), func() {
 			w.stop(w.west)
-			w.west.last, w.west.asked, w.west.answered = expectations.BeatAnswer{}, false, false
+			w.west.sender, w.west.mem = nil, wardenbeat.Memory{}
+			_ = os.Remove(filepath.Join(w.west.dir, receiptsName))
 		})
 	}, dayWant{west: 1}},
 	{"the primary's warden stops inside the primary's time, then the primary sends: a beat from before the standby's time is no word", func(w *world) {

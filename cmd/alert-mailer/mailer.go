@@ -45,6 +45,7 @@ type Message struct {
 	Urgency string // page, ticket (the digest)
 	Subject string
 	Body    string
+	ID      string // the first part of its Message-ID; "" lets the sender make one
 }
 
 // Sender delivers one message. nil in dry-run.
@@ -125,6 +126,14 @@ type Settings struct {
 	// does not wait behind a cap that other mail spent; this is its own
 	// bound, counted apart. Absent in the policy is 4; 0 is none.
 	ImmediatePastCap int
+	// DailyLine (mailer.daily_line, line.go): lineWhenOpen or lineAlways;
+	// absent is lineWhenOpen, and the zero value reads the same.
+	DailyLine string
+	// Canary (canary.alert) is the delivery canary's alert name, "" for none;
+	// CanaryFrom and CanaryUntil (canary.window_utc) are its window in the
+	// UTC day (canary.go).
+	Canary                  string
+	CanaryFrom, CanaryUntil time.Duration
 }
 
 // digestOnly reports whether the digest is the only mail.
@@ -204,6 +213,15 @@ type state struct {
 	PipelineTries   tries     `json:"pipeline_tries,omitzero"`
 	PipelineExcused bool      `json:"pipeline_excused,omitempty"`
 	StackSeen       time.Time `json:"stack_seen"`
+	// The delivery canary (canary.go): when the last one's rule fired and when
+	// it came, since when the pipeline's heartbeat has come without a gap, and
+	// when a canary was last owed and had not come.
+	CanaryFired   time.Time `json:"canary_fired"`
+	CanarySeen    time.Time `json:"canary_seen"`
+	PipelineSince time.Time `json:"pipeline_since"`
+	CanaryMissed  time.Time `json:"canary_missed"`
+	// HandBoots is, by host, the boot whose manual starts a digest has named.
+	HandBoots map[string]string `json:"hand_boots,omitempty"`
 }
 
 // digestTry counts the tries at one day's digest that began and left no
@@ -243,6 +261,8 @@ type Mailer struct {
 	saveFailed   bool         // the last write of the state did not hold: the next tick tries again
 	noSync       bool         // tests: the state is written without waiting for the disk
 	conflictSaid bool         // the role conflict is in the log
+	registry     registryFiles
+	receipts     []expectations.Receipt // of the digests the relay accepted, the newest last
 }
 
 // Gauges is what /metrics shows of the mailer's state.
@@ -256,6 +276,7 @@ type Gauges struct {
 	Unanswered   int       // mails in a row it took whole and did not answer
 	OwedAtOnce   int       // mails that go at once and have not gone
 	OwedPages    int       // the pages among them
+	LastDelivery time.Time // when the relay last accepted a day's digest
 }
 
 // publish copies the gauges out of the state. Called with m.mu held, last in
@@ -264,7 +285,7 @@ func (m *Mailer) publish() {
 	m.rollDay()
 	maxDay, _ := m.caps()
 	m.gauges.Store(&Gauges{SentToday: m.st.Sent, MaxPerDay: maxDay, OpenTickets: len(m.st.Tickets), PipelineLast: m.st.PipelineLast, LastDigest: m.st.LastDigest,
-		RefusedSince: m.st.RefusedSince, Unanswered: m.st.Unanswered, OwedAtOnce: m.owedAtOnce(), OwedPages: len(m.st.OwedPages)})
+		RefusedSince: m.st.RefusedSince, Unanswered: m.st.Unanswered, OwedAtOnce: m.owedAtOnce(), OwedPages: len(m.st.OwedPages), LastDelivery: m.lastDelivery()})
 }
 
 // owedAtOnce is how many mails that go at once have not gone: pages, the
@@ -318,6 +339,12 @@ func NewMailer(cfg Settings, send Sender, dir string, now func() time.Time) (*Ma
 	if m.st.Tickets == nil {
 		m.st.Tickets = map[string]Alert{}
 	}
+	for key, a := range m.st.Tickets {
+		if m.cfg.Canary != "" && a.Labels["alertname"] == m.cfg.Canary {
+			delete(m.st.Tickets, key) // a version that did not know it took it for a ticket
+		}
+	}
+	m.loadReceipts()
 	m.publish()
 	return m, nil
 }
@@ -628,7 +655,7 @@ func (m *Mailer) Ticket(w Webhook) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	defer m.publish()
-	m.keep(w.Alerts, false)
+	m.keep(m.takeCanary(w.Alerts), false)
 	return m.save()
 }
 
@@ -762,6 +789,7 @@ func (m *Mailer) PipelineSeen() error {
 	defer m.mu.Unlock()
 	defer m.publish()
 	now := m.now()
+	m.canaryDue(m.st.PipelineLast, now)
 	m.st.PipelineLast = now
 	was, owed, why := m.st.PipelineAlerted, m.st.PipelineOwed, m.st.PipelineWhy
 	m.st.PipelineAlerted, m.st.PipelineOwed, m.st.PipelineWhy, m.st.PipelineTries = false, false, "", tries{}
@@ -953,7 +981,8 @@ func (m *Mailer) digest() error {
 	silent := m.cfg.digestOnly() && (m.st.PipelineAlerted || m.st.PipelineOwed) && !m.refusesAlerts()
 	boots := m.pendingBoots()
 	beatBits, beatLines := m.beatDigest(now)
-	quiet := len(m.st.Tickets) == 0 && len(m.st.OwedPages) == 0 && len(m.st.StillDown) == 0 && len(m.st.Resolved) == 0 && m.st.HeldSinceDigest == 0 && !silent && len(boots.ids) == 0 && len(beatLines) == 0
+	canaryBroken, canaryOldLine := m.canaryNote(now)
+	quiet := m.cfg.DailyLine != lineAlways && canaryBroken == "" && len(m.st.Tickets) == 0 && len(m.st.OwedPages) == 0 && len(m.st.StillDown) == 0 && len(m.st.Resolved) == 0 && m.st.HeldSinceDigest == 0 && !silent && len(boots.ids) == 0 && len(beatLines) == 0
 	// Two mailers set to the same role: the one whose host name sorts first
 	// says so every day, the other whenever it writes anyway.
 	if conflict && m.role.host < m.role.peer {
@@ -988,6 +1017,8 @@ func (m *Mailer) digest() error {
 		// that failed.
 		m.st.LastDigest = m.today()
 		return m.save()
+	case turn == turnSend && m.awaitBeats(now, due):
+		return nil // the wardens are heard in a moment, and the line is about them
 	case turn == turnYield:
 		if m.st.DigestYielded == m.today() {
 			return nil
@@ -1033,6 +1064,10 @@ func (m *Mailer) digest() error {
 		b.WriteString(m.conflictNote())
 	}
 	b.WriteString(m.unpairedNote(now))
+	if canaryBroken != "" {
+		subject += ", ticket route broken"
+		b.WriteString(canaryBroken)
+	}
 	if fromStandby {
 		subject += ", from the standby on " + m.role.host
 		b.WriteString(m.standbyNote(now))
@@ -1041,7 +1076,8 @@ func (m *Mailer) digest() error {
 		subject += beatBits
 		b.WriteString("Urgent, by the hosts' beats (wiki/Alerting.md#beats):\n\n" + joinLines(beatLines) + "\n")
 	}
-	b.WriteString(m.awayNote(now))
+	line := m.dailyLine(now)
+	subject += line.subject
 	if len(boots.ids) > 0 {
 		subject += boots.subject()
 		for _, l := range boots.lines {
@@ -1061,6 +1097,9 @@ func (m *Mailer) digest() error {
 		for _, a := range urgent {
 			writeAlert(&b, a)
 		}
+	}
+	if line.text != "" {
+		b.WriteString(line.text + "\n")
 	}
 	if len(open) > 0 {
 		b.WriteString("Open (worth a look this week):\n\n")
@@ -1083,6 +1122,9 @@ func (m *Mailer) digest() error {
 		subject += fmt.Sprintf(", %d held back", h)
 		fmt.Fprintf(&b, "%d mail(s) were held back by a cap since the last digest; see /v1/outbox.\n\n", h)
 	}
+	if canaryOldLine != "" {
+		b.WriteString(canaryOldLine + "\n")
+	}
 	b.WriteString(footer)
 	// A process that ends between the relay's yes and the write sends the
 	// digest again at its next start. Once is the price of not knowing; the
@@ -1101,14 +1143,15 @@ func (m *Mailer) digest() error {
 	// The day's one digest has a place of its own: mail that anybody can cause
 	// must not be able to switch it off (review 2026-12-26). LastDigest bounds
 	// it to one a day.
-	own := 0
-	outcome, err := m.hand(parcel{msg: Message{Urgency: "ticket", Subject: subject, Body: b.String()},
+	own, id := 0, newMessageID()
+	outcome, err := m.hand(parcel{msg: Message{Urgency: "ticket", Subject: subject, Body: b.String(), ID: id},
 		allow: &allowance{used: &own, max: 1, why: "the day's one digest is not held behind other mail"},
 		sent: func() {
 			m.st.Resolved, m.st.StillDown = nil, nil
 			m.st.HeldSinceDigest = 0
 			m.st.DigestUnanswered = ""
 			m.bootsReported(boots)
+			m.lineDelivered(line)
 			m.st.LastDigest = m.today()
 			if len(owed) > 0 {
 				m.toldOwed(m.now()) // named in full: told
@@ -1121,7 +1164,11 @@ func (m *Mailer) digest() error {
 		// is kept for the next one.
 		m.st.LastDigest, m.st.DigestUnanswered = m.today(), m.today()
 	}
-	return errors.Join(err, m.save())
+	err = errors.Join(err, m.save())
+	if outcome == "sent" { // the relay's own yes, and no other outcome
+		m.receipt(id)
+	}
+	return err
 }
 
 // digestUnknown leaves today's digest alone after tries that left no outcome.
