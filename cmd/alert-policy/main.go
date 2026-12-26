@@ -627,7 +627,9 @@ func renderAlertmanager(p *Policy) ([]byte, error) {
 	routes = append(routes, page, ticket)
 	receivers := []amReceiver{
 		{Name: "none"},
-		{Name: "page", WebhookConfigs: []amWebhook{{URL: base + "page", SendResolved: true, MaxAlerts: 50}}},
+		// No cut (max_alerts: 0): what Alertmanager cuts from a hand-over it
+		// counts as told, and an intrusion among it would be in no mail.
+		{Name: "page", WebhookConfigs: []amWebhook{{URL: base + "page", SendResolved: true, MaxAlerts: 0}}},
 		{Name: "ticket", WebhookConfigs: []amWebhook{{URL: base + "ticket", SendResolved: true, MaxAlerts: 50}}},
 	}
 	if p.Pipeline.SilentAfter != "" {

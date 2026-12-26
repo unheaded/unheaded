@@ -361,7 +361,7 @@
         "type": "prometheus",
         "uid": "victoriametrics"
       },
-      "description": "ErrorBudgetBurn alerts firing now, with tier and urgency (page mails at once; ticket waits for the 09:00 digest).",
+      "description": "ErrorBudgetBurn alerts firing now, with tier and urgency (page mails at once; ticket waits for the noon digest).",
       "fieldConfig": {
         "defaults": {},
         "overrides": []

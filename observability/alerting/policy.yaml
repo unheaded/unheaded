@@ -57,20 +57,24 @@ mailer:
   # An immediate page is told apart by these labels as well as its name, and
   # one key is mailed at most once per window (ADR-154 D8 "one page per source
   # and hour"; Kingdom audit KA-10, Stevie 2026-12-07). Labels never carry an
-  # address, so "source" is the decoy, the host and the service the canary was
-  # shown to. Absent: by alert name only, so a second decoy touched while the
-  # first one's page fires was not mailed. One that fires again inside the
-  # window is owed: mailed when the window ends, over by then or not.
-  immediate_key_labels: [host, decoy, service]
+  # address, so "source" is the decoy, the host, the service the canary was
+  # shown to, the class of traffic, the bait, the way a login was tried. A label
+  # that tells two kinds apart and is not listed here costs the second one up to
+  # a window; it is never lost (each alert is news by itself). One that fires
+  # again inside the window is owed: mailed when the window ends, over by then
+  # or not. That it is over is a line in the digest (Stevie, 2026-12-26).
+  immediate_key_labels: [host, decoy, service, class, bait, method]
   immediate_key_window: 1h
   # Hard cap across everything, per calendar day in timezone. The last
-  # allowed mail says so; past it nothing is sent until midnight, and the
-  # next digest counts what was held back.
+  # allowed mail says so; past it nothing is sent until midnight but the
+  # intrusions of immediate_past_cap and the day's digest, which counts what
+  # was held back.
   max_per_day: 6
   # DP-710: outbound mail is closely watched. Past this in one hour, mail is
   # held and counted, like the daily cap.
   max_per_hour: 3
-  digest_at: "09:00"
+  # 2026-12-26 (Stevie): noon, an hour at which west is on. It was 09:00.
+  digest_at: "12:00"
   timezone: America/Chicago
   # Run days (ADR-147 decision 2): the caps above are raised on these dates
   # (YYYY-MM-DD in timezone) so a stop mark that fires late in a load run is
