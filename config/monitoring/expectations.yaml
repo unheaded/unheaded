@@ -1792,7 +1792,7 @@ expectations:
     absence: "the collector runs and its programs are not in the kernel: no flow is seen"
     owner: stevie
     runbook: wiki/Expectations.md#ready
-    note: "0 when an enabled program is not loaded or attached, or no packet event came for --ready-event-window (5m); in 30 days west's quietest five minutes had 159 events"
+    note: "0 when an enabled program is not loaded or attached, or no packet event came for --ready-event-window (5m); in 25 days west's quietest five minutes had 159 events"
     rule_held: "its readiness gauge (unheaded_service_ready) is not on the host until the program runs an image built after Phase 3 of S-MONITOR-MONITORS (D19); take this out when the gauge is scraped"
     rule_held_since: "2026-12-25"
   - signal: west/ready/zhen-ui-front
