@@ -94,11 +94,15 @@ Loaded on west since 2026-12-01 (`monitoring/prometheus/rules/tripwire.yml`, `de
 | CanaryKeyUsed | The canary key was presented to a service ([[Service-Auth]]) | page, mailed at once |
 | HoneypotDown, TrafficWatchStale | A sensor is quiet | ticket, digest |
 
+**How long a page stands.** The six rules of an intrusion (HoneypotTouched, HoneypotCredentialTried, EastTrafficUnexpected, DecoyBaitTaken, DecoyBaitRead, CanaryKeyUsed) are true for two minutes after an event and are kept firing for 15 more (`keep_firing_for`), so a mailer or an Alertmanager that was restarting still hears of it. Another decoy, class or service in that time is an alert of its own. The same one again goes into the alert that stands, with its old start; after it, it is a new alert with a new start. The mailer mails one key once an hour either way (`immediate_key_window`). All six are `severity: critical`, and Sword's deployments, chaos experiments and Zhen's worker are held while a critical alert fires: 17 minutes for each, at a start of west too.
+
 **After a monitoring gap.** A touch made while Prometheus scraped nothing pages when the scrapes are back, unless its count was lost (below): each counter is compared with its last reading, up to 7 days old. An old count does not page when it provably is one: the same value, from a process that started when it did before (`unheaded_honeypot_counting_since_seconds`, `unheaded_watch_counting_since_seconds`, a service's `process_start_time_seconds`). Without that proof it pages, so a page can still be false after a gap when a target's labels in `prometheus.yml` changed, when the sampler of the watch restarted in the gap, when the host was unreachable for over 7 days, or when it comes back more than 5 minutes after Prometheus lost its history. Compare the counters on the host with the decoys' journal before you act on it.
+
+**A restart of Prometheus.** The counters outlive it: a touch made while it was down fires within half a minute of its first scrape, after 40 seconds and after 5 minutes down (tried on 2026-12-26 with the deployed image). The kept time does not: an alert that stood on `keep_firing_for` alone is gone after the restart, and only an event of the last two minutes is seen again. If the mailer heard of it before, nothing is lost.
 
 Not paged, all rare:
 
-- a touch that was scraped once, just before Prometheus died or stalled for minutes, and so never evaluated or mailed;
+- a touch that was scraped once, just before Prometheus died or stalled for minutes, and so never evaluated or mailed; the same for one that was firing on `keep_firing_for` alone when Prometheus stopped, if no one had been told yet;
 - a touch made in a gap whose count was lost because the process restarted before the next scrape;
 - a restart and the same count again, between two scrapes less than 5 minutes apart;
 - a canary's second use in a gap, at a service restarted since the first use, while that service runs a build from before 2026-12-16 (its counter did not exist until used).
