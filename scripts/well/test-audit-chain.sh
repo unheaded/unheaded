@@ -172,6 +172,11 @@ if (cd "$R" && go test -count=1 -timeout 40m -race -p 1 -tags wellint -run '^Tes
 else
 	fail "the storage against the server"; grep -E -- '--- FAIL|^FAIL|panic|_test.go' "$TMP/go.out" | head -25 | sed 's/^/    /'
 fi
+if (cd "$R" && go test -count=1 -tags wellint -run '^TestWellTrail' ./cmd/zhen-agentd/ ./cmd/zhen-claude/ -v >"$TMP/go.out" 2>&1) && [[ "$(grep -c -- '^--- PASS: TestWellTrail' "$TMP/go.out")" == 2 ]]; then
+	pass "each program says at its start that it has the other one's login"
+else
+	fail "a program with the other one's login"; grep -E '_test.go|^FAIL|panic' "$TMP/go.out" | head -12 | cut -c1-240 | sed 's/^/    /'
+fi
 before="$(su "SELECT count(*) FROM audit_events")"
 if (cd "$R" && go test -tags wellint -run '^$' -fuzz '^FuzzChain_EveryEventIsOneRow$' -fuzztime "${WELL_TEST_FUZZ:-4000x}" -parallel 2 ./pkg/audit/storage/ >"$TMP/fuzz.out" 2>&1); then
 	pass "whatever an event holds, it is one row ($(($(su "SELECT count(*) FROM audit_events") - before)) events)"

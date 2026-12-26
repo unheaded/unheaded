@@ -77,6 +77,28 @@ func TestMaxDetails(t *testing.T) {
 	}
 }
 
+// Each writer has one login, and a mix-up is said with the variable to mend.
+func TestCheckWriter(t *testing.T) {
+	for _, c := range []struct {
+		login   string
+		may     bool
+		service string
+		want    string // in the error; "" for none
+	}{
+		{"audit_writer", true, "zhen-agentd", ""},
+		{"audit_writer_claude", true, "zhen-claude", ""},
+		{"well_owner", true, "zhen-claude", ""}, // no login of the two: the function binds it to nothing
+		{"audit_writer", true, "zhen-claude", "V holds the Well login audit_writer, which records for zhen-agentd and not for zhen-claude: it takes audit_writer_claude ("},
+		{"audit_writer_claude", true, "zhen-agentd", "V holds the Well login audit_writer_claude, which records for zhen-claude and not for zhen-agentd: it takes audit_writer ("},
+		{"ops_writer", false, "zhen-agentd", "V holds the Well login ops_writer, which may not write the audit trail: it takes audit_writer ("},
+	} {
+		err := checkWriter(c.login, c.may, c.service, "V")
+		if (err == nil) != (c.want == "") || err != nil && !strings.HasPrefix(err.Error(), c.want) {
+			t.Errorf("%s for %s: %v", c.login, c.service, err)
+		}
+	}
+}
+
 func TestLockTimeout(t *testing.T) {
 	for v, want := range map[string]time.Duration{"": DefaultLockTimeout, "250ms": 250 * time.Millisecond, "30s": 30 * time.Second} {
 		t.Setenv(EnvLockTimeout, v)

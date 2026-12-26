@@ -141,7 +141,7 @@ func openTrail(ctx context.Context) (*storage.DatabaseStorage, func(), error) {
 	}
 	events, err := storage.NewDatabaseStorage(db, "")
 	if err == nil {
-		err = events.MayAppend(ctx)
+		err = events.MayAppend(ctx, "zhen-claude", envWellAuditDSN)
 	}
 	if err != nil {
 		_ = db.Close()

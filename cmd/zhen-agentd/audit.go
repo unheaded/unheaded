@@ -156,7 +156,7 @@ func agentdWellAuditor(ctx context.Context, eventsDSN, requestsDSN string, a *ag
 	if err != nil {
 		return nil, err
 	}
-	if err := events.MayAppend(pctx); err != nil {
+	if err := events.MayAppend(pctx, "zhen-agentd", envWellAuditDSN); err != nil {
 		return nil, err
 	}
 	var requests claudebridge.RequestSink

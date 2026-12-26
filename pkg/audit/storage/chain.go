@@ -155,16 +155,36 @@ func (ds *DatabaseStorage) storeBatch(ctx context.Context, events []*audit.Audit
 	return true, nil
 }
 
-// MayAppend says whether this login may write the trail, for a program to ask at
-// its start and not to learn at its first record.
-func (ds *DatabaseStorage) MayAppend(ctx context.Context) error {
+// trailLogins are the logins of the audit trail and the one service each may record
+// for: audit_chain_append (db/migrations/078) holds them to it.
+var trailLogins = map[string]string{"audit_writer": "zhen-agentd", "audit_writer_claude": "zhen-claude"}
+
+// MayAppend says whether this login may write the trail for service, for a
+// program to ask at its start and not to learn at its first record. variable is
+// where the program has its login from: both writers read one of the same name,
+// so the error says it.
+func (ds *DatabaseStorage) MayAppend(ctx context.Context, service, variable string) error {
 	var may bool
-	var who string
-	if err := ds.db.QueryRowContext(ctx, `SELECT current_user, has_function_privilege('audit_chain_head()', 'EXECUTE')`).Scan(&who, &may); err != nil {
+	var login string
+	if err := ds.db.QueryRowContext(ctx, `SELECT session_user, has_function_privilege('audit_chain_head()', 'EXECUTE')`).Scan(&login, &may); err != nil {
 		return fmt.Errorf("%w: %v", ErrSchema, err)
 	}
-	if !may {
-		return fmt.Errorf("the Well login %s may not write the audit trail: it takes audit_writer or audit_writer_claude (db/migrations/078)", who)
+	return checkWriter(login, may, service, variable)
+}
+
+func checkWriter(login string, may bool, service, variable string) error {
+	takes := "a login of its own"
+	for l, s := range trailLogins {
+		if s == service {
+			takes = l
+		}
+	}
+	own, known := trailLogins[login]
+	switch {
+	case !may:
+		return fmt.Errorf("%s holds the Well login %s, which may not write the audit trail: it takes %s (db/migrations/078)", variable, login, takes)
+	case known && own != service:
+		return fmt.Errorf("%s holds the Well login %s, which records for %s and not for %s: it takes %s (db/migrations/078)", variable, login, own, service, takes)
 	}
 	return nil
 }

@@ -27,12 +27,14 @@ import (
 	"io"
 	"maps"
 	"math"
+	"net"
 	"os"
 	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -423,13 +425,13 @@ func TestChain_NoRowEndsIt(t *testing.T) {
 	if _, err := opsWriter.ExecContext(ctx, `INSERT INTO audit_events (id, occurred_at, event_type, severity, action, outcome, hash, details) VALUES ('x', now(), 'system', 'info', 'x', 'success', repeat('0', 64), to_jsonb(repeat(chr(1), 1000)))`); code(err) != "42501" {
 		t.Errorf("an old program's row: %v", err)
 	}
-	if err := storageOf(t, "WELL_TEST_CHAIN_OPS").MayAppend(ctx); err == nil || !strings.Contains(err.Error(), "ops_writer may not write") {
+	if err := storageOf(t, "WELL_TEST_CHAIN_OPS").MayAppend(ctx, "zhen-claude", "X"); err == nil || !strings.Contains(err.Error(), "X holds the Well login ops_writer, which may not write") {
 		t.Errorf("a program with the wrong login: %v", err)
 	}
 	if err := storageOf(t, "WELL_TEST_CHAIN_OPS").Store(ctx, event("x")); code(err) != "42501" {
 		t.Errorf("ops_writer through the function: %v", err)
 	}
-	if err := ops.MayAppend(ctx); err != nil {
+	if err := ops.MayAppend(ctx, "zhen-claude", "X"); err != nil {
 		t.Error(err)
 	}
 	// The floor holds for the owner too: a control character is one byte in the
@@ -533,6 +535,82 @@ func TestChain_HeldUpWriterTriesAgain(t *testing.T) {
 	if rep := verify(t, storageOf(t, "WELL_TEST_CHAIN_READER"), chain.Options{}); !rep.Whole() || rep.Rows != 1 {
 		t.Errorf("%+v", rep)
 	}
+}
+
+// A commit whose answer is lost may have been taken: it is an error, and is not
+// tried again, or the event would be there twice.
+func TestChain_CommitNotTriedAgain(t *testing.T) {
+	owner := open(t, "WELL_TEST_CHAIN_OWNER")
+	wipe(t, owner)
+	dsn := os.Getenv("WELL_TEST_CHAIN_WRITER")
+	_, rest, _ := strings.Cut(dsn, "port=")
+	port, _, _ := strings.Cut(rest, " ")
+	db, err := sql.Open("postgres", dsn+" port="+loseCommitAnswers(t, "127.0.0.1:"+port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	ds, err := NewDatabaseStorage(db, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = ds.Store(context.Background(), event("once"))
+	if err == nil || !lostConnection(err) {
+		t.Errorf("the answer was not lost: %v", err)
+	}
+	if rep := verify(t, storageOf(t, "WELL_TEST_CHAIN_READER"), chain.Options{}); rep.Rows != 1 {
+		t.Errorf("%d rows of one event", rep.Rows)
+	}
+}
+
+// loseCommitAnswers stands before the server, passes everything on, and ends a
+// connection where the answer to a COMMIT would come back. It gives its port.
+func loseCommitAnswers(t *testing.T, server string) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	go func() {
+		for {
+			client, err := l.Accept()
+			if err != nil {
+				return
+			}
+			back, err := net.Dial("tcp", server)
+			if err != nil {
+				_ = client.Close()
+				return
+			}
+			var committing atomic.Bool
+			pass := func(to, from net.Conn, look func([]byte) bool) {
+				defer func() { _, _ = to.Close(), from.Close() }()
+				buf := make([]byte, 64<<10)
+				for {
+					n, err := from.Read(buf)
+					if err != nil || !look(buf[:n]) {
+						return
+					}
+					if _, err := to.Write(buf[:n]); err != nil {
+						return
+					}
+				}
+			}
+			go pass(back, client, func(b []byte) bool {
+				if bytes.Contains(b, []byte("COMMIT\x00")) { // and not READ COMMITTED
+					committing.Store(true)
+				}
+				return true
+			})
+			go pass(client, back, func([]byte) bool { return !committing.Load() })
+		}
+	}()
+	_, port, err := net.SplitHostPort(l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return port
 }
 
 // A program that stops between the two calls lets the others go on.
