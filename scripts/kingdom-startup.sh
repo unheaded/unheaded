@@ -147,7 +147,7 @@ fi
 
 # ── Phase 0: Silence alert mail during warm-up (ADR-100) ─────────────
 # Services that are still starting look down to the SLOs. Best effort.
-"$SCRIPT_DIR/monitoring/maintenance.sh" 15m "kingdom-startup warm-up" >/dev/null 2>&1 ||
+run "$SCRIPT_DIR/monitoring/maintenance.sh" 15m "kingdom-startup warm-up" >/dev/null 2>&1 ||
     log_warn "Alertmanager not reachable; warm-up not silenced"
 # ADR-147 decision 4: the warm-up is the planned tail; this replaces the
 # shutdown's mark (2h, or its --planned length) with 15m.
