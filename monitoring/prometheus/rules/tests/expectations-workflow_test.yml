@@ -1,0 +1,113 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# promtool test rules expectations-workflow_test.yml (from this directory)
+#
+# ExpectedRunMissing in ../expectations.yml, on the tree's own rows: a
+# scheduled workflow that stopped running, by the time its last scheduled run
+# finished, and what a boot of west does to that.
+rule_files:
+  - ../expectations.yml
+evaluation_interval: 1h
+tests:
+  # codeql.yml, a weekly one, last finished 306 hours before this begins,
+  # lich.yml, a daily one, at 10h. Each is late two of its periods after.
+  - interval: 1h
+    input_series:
+      - series: 'unheaded_ci_run_finished_timestamp_seconds{job="huginn",host="west",exported_host="west",instance="[fd00:dead:beef::1]:9110",workflow="sbom-audit.yml"}'
+        values: '0+3600x62'
+      - series: 'unheaded_ci_run_finished_timestamp_seconds{job="huginn",host="west",exported_host="west",instance="[fd00:dead:beef::1]:9110",workflow="scorecard.yml"}'
+        values: '0+3600x62'
+      - series: 'unheaded_ci_run_finished_timestamp_seconds{job="huginn",host="west",exported_host="west",instance="[fd00:dead:beef::1]:9110",workflow="security.yml"}'
+        values: '0+3600x62'
+      - series: 'unheaded_ci_run_finished_timestamp_seconds{job="huginn",host="west",exported_host="west",instance="[fd00:dead:beef::1]:9110",workflow="lich.yml"}'
+        values: '0+3600x10 36000x52'
+      - series: 'unheaded_ci_run_finished_timestamp_seconds{job="huginn",host="west",exported_host="west",instance="[fd00:dead:beef::1]:9110",workflow="codeql.yml"}'
+        values: '-1101600x62'
+    alert_rule_test:
+      - eval_time: 29h
+        alertname: ExpectedRunMissing
+        exp_alerts: []
+      - eval_time: 33h
+        alertname: ExpectedRunMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/workflow/codeql, kind: workflow, host: west, finding: late}
+            exp_annotations:
+              summary: "the last finished scheduled run of codeql.yml is older than 14d: new code has not been searched for known kinds of holes this week"
+              description: "west/workflow/codeql: the newest value of unheaded_ci_run_finished_timestamp_seconds{workflow=\"codeql.yml\"} is 14d 3h 0m 0s old; it may be 14d"
+              runbook_url: "wiki/Expectations.md#workflow"
+      - eval_time: 57h
+        alertname: ExpectedRunMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/workflow/codeql, kind: workflow, host: west, finding: late}
+            exp_annotations:
+              summary: "the last finished scheduled run of codeql.yml is older than 14d: new code has not been searched for known kinds of holes this week"
+              description: "west/workflow/codeql: the newest value of unheaded_ci_run_finished_timestamp_seconds{workflow=\"codeql.yml\"} is 15d 3h 0m 0s old; it may be 14d"
+              runbook_url: "wiki/Expectations.md#workflow"
+      - eval_time: 60h
+        alertname: ExpectedRunMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/workflow/codeql, kind: workflow, host: west, finding: late}
+            exp_annotations:
+              summary: "the last finished scheduled run of codeql.yml is older than 14d: new code has not been searched for known kinds of holes this week"
+              description: "west/workflow/codeql: the newest value of unheaded_ci_run_finished_timestamp_seconds{workflow=\"codeql.yml\"} is 15d 6h 0m 0s old; it may be 14d"
+              runbook_url: "wiki/Expectations.md#workflow"
+          - exp_labels: {severity: warning, urgency: none, signal: west/workflow/lich, kind: workflow, host: west, finding: late}
+            exp_annotations:
+              summary: "the last finished scheduled run of lich.yml is older than 2d: the parsers were not fed hostile input last night"
+              description: "west/workflow/lich: the newest value of unheaded_ci_run_finished_timestamp_seconds{workflow=\"lich.yml\"} is 2d 2h 0m 0s old; it may be 2d"
+              runbook_url: "wiki/Expectations.md#workflow"
+
+  # GitHub names no finished run of security.yml: not known is not fine.
+  - interval: 1h
+    input_series:
+      - series: 'unheaded_ci_run_finished_timestamp_seconds{job="huginn",host="west",exported_host="west",instance="[fd00:dead:beef::1]:9110",workflow="codeql.yml"}'
+        values: '0+3600x62'
+      - series: 'unheaded_ci_run_finished_timestamp_seconds{job="huginn",host="west",exported_host="west",instance="[fd00:dead:beef::1]:9110",workflow="lich.yml"}'
+        values: '0+3600x62'
+      - series: 'unheaded_ci_run_finished_timestamp_seconds{job="huginn",host="west",exported_host="west",instance="[fd00:dead:beef::1]:9110",workflow="sbom-audit.yml"}'
+        values: '0+3600x62'
+      - series: 'unheaded_ci_run_finished_timestamp_seconds{job="huginn",host="west",exported_host="west",instance="[fd00:dead:beef::1]:9110",workflow="scorecard.yml"}'
+        values: '0+3600x62'
+    alert_rule_test:
+      - eval_time: 5h
+        alertname: ExpectedRunMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/workflow/security, kind: workflow, host: west, finding: absent, workflow: security.yml}
+            exp_annotations:
+              summary: "the last finished scheduled run of security.yml has not been there for 2d: the daily scan for secrets and vulnerable parts did not run"
+              description: "west/workflow/security: no sample of unheaded_ci_run_finished_timestamp_seconds{workflow=\"security.yml\"} for 2d: its age is not known"
+              runbook_url: "wiki/Expectations.md#workflow"
+
+  # West was off for two days and starts at 60h: the times on disk are old
+  # until the timer has asked GitHub again, two hours here. Quiet.
+  - interval: 1h
+    input_series:
+      - series: 'process_start_time_seconds{job="prometheus",instance="localhost:9090"}'
+        values: '_x60 216000x12'
+      - series: 'unheaded_ci_run_finished_timestamp_seconds{job="huginn",host="west",exported_host="west",instance="[fd00:dead:beef::1]:9110",workflow="codeql.yml"}'
+        values: '0+3600x7 _x52 25200x1 223200+3600x10'
+      - series: 'unheaded_ci_run_finished_timestamp_seconds{job="huginn",host="west",exported_host="west",instance="[fd00:dead:beef::1]:9110",workflow="lich.yml"}'
+        values: '0+3600x7 _x52 25200x1 223200+3600x10'
+      - series: 'unheaded_ci_run_finished_timestamp_seconds{job="huginn",host="west",exported_host="west",instance="[fd00:dead:beef::1]:9110",workflow="sbom-audit.yml"}'
+        values: '0+3600x7 _x52 25200x1 223200+3600x10'
+      - series: 'unheaded_ci_run_finished_timestamp_seconds{job="huginn",host="west",exported_host="west",instance="[fd00:dead:beef::1]:9110",workflow="scorecard.yml"}'
+        values: '0+3600x7 _x52 25200x1 223200+3600x10'
+      - series: 'unheaded_ci_run_finished_timestamp_seconds{job="huginn",host="west",exported_host="west",instance="[fd00:dead:beef::1]:9110",workflow="security.yml"}'
+        values: '0+3600x7 _x52 25200x1 223200+3600x10'
+    alert_rule_test:
+      - eval_time: 60h
+        alertname: ExpectedRunMissing
+        exp_alerts: []
+      - eval_time: 61h
+        alertname: ExpectedRunMissing
+        exp_alerts: []
+      - eval_time: 62h
+        alertname: ExpectedRunMissing
+        exp_alerts: []
+      - eval_time: 63h
+        alertname: ExpectedRunMissing
+        exp_alerts: []
+      - eval_time: 70h
+        alertname: ExpectedRunMissing
+        exp_alerts: []

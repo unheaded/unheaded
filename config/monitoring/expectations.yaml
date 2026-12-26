@@ -1593,8 +1593,6 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     note: "2026-12-22: 503 for eight and a half hours, and nothing said so"
-    rule_held: "its readiness gauge (unheaded_service_ready) is not on the host until the program runs an image built after Phase 3 of S-MONITOR-MONITORS (D19); take this out when the gauge is scraped"
-    rule_held_since: "2026-12-25"
   - signal: east/ready/dashboard-backend
     host: east
     kind: ready
@@ -1619,8 +1617,6 @@ expectations:
     absence: the board opens and cannot read or save a card
     owner: stevie
     runbook: wiki/Expectations.md#ready
-    rule_held: "its readiness gauge (unheaded_service_ready) is not on the host until the program runs an image built after Phase 3 of S-MONITOR-MONITORS (D19); take this out when the gauge is scraped"
-    rule_held_since: "2026-12-25"
   - signal: east/ready/kanban-app
     host: east
     kind: ready
@@ -1641,8 +1637,6 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     note: "0 when the gRPC listener is not open, nobody can be admitted, or the message store refused the last write"
-    rule_held: "its readiness gauge (unheaded_service_ready) is not on the host until the program runs an image built after Phase 3 of S-MONITOR-MONITORS (D19); take this out when the gauge is scraped"
-    rule_held_since: "2026-12-25"
   - signal: west/ready/timeguru
     host: west
     kind: ready
@@ -1666,8 +1660,6 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     note: "0 when no sweep of every target ended in the last 90 s, the time its votes count"
-    rule_held: "its readiness gauge (unheaded_service_ready) is not on the host until the program runs an image built after Phase 3 of S-MONITOR-MONITORS (D19); take this out when the gauge is scraped"
-    rule_held_since: "2026-12-25"
   - signal: west/ready/unheaded-auth
     host: west
     kind: ready
@@ -1679,8 +1671,6 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     note: "0 when no user is loaded and no provider is set, or a key's touch could not be saved; the providers themselves are not asked"
-    rule_held: "its readiness gauge (unheaded_service_ready) is not on the host until the program runs an image built after Phase 3 of S-MONITOR-MONITORS (D19); take this out when the gauge is scraped"
-    rule_held_since: "2026-12-25"
   - signal: west/ready/alert-mailer
     host: west
     kind: ready
@@ -1692,8 +1682,6 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     note: "/ready was a constant 200 until S-MONITOR-MONITORS Phase 5; since then it is 503 and names what does not hold (the relay's port, the last mail, the state directory, the policy on disk, a listener not bound): wiki/Alerting.md"
-    rule_held: "its readiness gauge (unheaded_service_ready) is not on the host until the program runs an image built after Phase 3 of S-MONITOR-MONITORS (D19); take this out when the gauge is scraped"
-    rule_held_since: "2026-12-25"
   - signal: west/ready/logstore-writer
     host: west
     kind: ready
@@ -1717,8 +1705,6 @@ expectations:
     absence: the poller runs and holds no list
     owner: stevie
     runbook: wiki/Expectations.md#ready
-    rule_held: "its readiness gauge (unheaded_service_ready) is not on the host until the program runs an image built after Phase 3 of S-MONITOR-MONITORS (D19); take this out when the gauge is scraped"
-    rule_held_since: "2026-12-25"
   - signal: east/ready/kev-poller
     host: east
     kind: ready
@@ -1760,8 +1746,6 @@ expectations:
     absence: the wiki answers and has no pages to give
     owner: stevie
     runbook: wiki/Expectations.md#ready
-    rule_held: "its readiness gauge (unheaded_service_ready) is not on the host until the program runs an image built after Phase 3 of S-MONITOR-MONITORS (D19); take this out when the gauge is scraped"
-    rule_held_since: "2026-12-25"
   - signal: west/ready/tyrin
     host: west
     kind: ready
@@ -1772,8 +1756,6 @@ expectations:
     absence: the verdicts page opens and cannot read or record a verdict
     owner: stevie
     runbook: wiki/Expectations.md#ready
-    rule_held: "its readiness gauge (unheaded_service_ready) is not on the host until the program runs an image built after Phase 3 of S-MONITOR-MONITORS (D19); take this out when the gauge is scraped"
-    rule_held_since: "2026-12-25"
   - signal: west/ready/syslog-relay
     host: west
     kind: ready
@@ -1784,8 +1766,6 @@ expectations:
     absence: the relay runs and takes no line
     owner: stevie
     runbook: wiki/Expectations.md#ready
-    rule_held: "its readiness gauge (unheaded_service_ready) is not on the host until the program runs an image built after Phase 3 of S-MONITOR-MONITORS (D19); take this out when the gauge is scraped"
-    rule_held_since: "2026-12-25"
   - signal: west/ready/trace-collector
     host: west
     kind: ready
@@ -1797,8 +1777,6 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     note: "0 when an enabled program is not loaded or attached, or no packet event came for --ready-event-window (5m); in 25 days west's quietest five minutes had 159 events"
-    rule_held: "its readiness gauge (unheaded_service_ready) is not on the host until the program runs an image built after Phase 3 of S-MONITOR-MONITORS (D19); take this out when the gauge is scraped"
-    rule_held_since: "2026-12-25"
   - signal: west/ready/zhen-ui-front
     host: west
     kind: ready
@@ -3051,8 +3029,6 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#workflow
     decided: "Q15: counted only, until CI is fixed"
-    rule_held: "the time of its last finished run (unheaded_ci_run_finished_timestamp_seconds) is written by Phase 3's ci-status script, not installed yet; counted only until CI is fixed (Q15)"
-    rule_held_since: "2026-12-25"
   - signal: west/workflow/lich
     host: west
     kind: workflow
@@ -3062,8 +3038,6 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#workflow
     decided: "Q15: counted only, until CI is fixed"
-    rule_held: "the time of its last finished run (unheaded_ci_run_finished_timestamp_seconds) is written by Phase 3's ci-status script, not installed yet; counted only until CI is fixed (Q15)"
-    rule_held_since: "2026-12-25"
   - signal: west/workflow/sbom-audit
     host: west
     kind: workflow
@@ -3073,8 +3047,6 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#workflow
     decided: "Q15: counted only, until CI is fixed"
-    rule_held: "the time of its last finished run (unheaded_ci_run_finished_timestamp_seconds) is written by Phase 3's ci-status script, not installed yet; counted only until CI is fixed (Q15)"
-    rule_held_since: "2026-12-25"
   - signal: west/workflow/scorecard
     host: west
     kind: workflow
@@ -3084,8 +3056,6 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#workflow
     decided: "Q15: counted only, until CI is fixed"
-    rule_held: "the time of its last finished run (unheaded_ci_run_finished_timestamp_seconds) is written by Phase 3's ci-status script, not installed yet; counted only until CI is fixed (Q15)"
-    rule_held_since: "2026-12-25"
   - signal: west/workflow/security
     host: west
     kind: workflow
@@ -3095,8 +3065,6 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#workflow
     decided: "Q15: counted only, until CI is fixed"
-    rule_held: "the time of its last finished run (unheaded_ci_run_finished_timestamp_seconds) is written by Phase 3's ci-status script, not installed yet; counted only until CI is fixed (Q15)"
-    rule_held_since: "2026-12-25"
 
   # === scheduler jobs =========================================================
   # configs/zhen-schedules.yaml holds none (jobs: []) since 2026-12-24. A job added there
@@ -3159,8 +3127,6 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#series
     note: "it was fed by nobody for six weeks in late 2026; the newest updated_at in the Well, asked every KANBAN_FRESHNESS_INTERVAL, and no series while the Well does not answer"
-    rule_held: "its series (unheaded_kanban_board_last_change_timestamp_seconds) is not on the host until kanban-app runs an image built after Phase 3 of S-MONITOR-MONITORS (Phase 10); take this out when the series is scraped"
-    rule_held_since: "2026-12-25"
   - signal: west/ready/huginn
     host: west
     kind: ready
@@ -3172,8 +3138,8 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     note: "it has no /ready; the gauge is its own account of its pushes and its textfile directory (cmd/huginn/ready.go)"
-    rule_held: "its readiness gauge (unheaded_service_ready) is not on the host until huginn is rolled from a build after Phase 3 of S-MONITOR-MONITORS (Phase 10); take this out when the gauge is scraped"
-    rule_held_since: "2026-12-25"
+    rule_held: "at a boot Prometheus and huginn come up by themselves and VictoriaMetrics waits for a person: huginn says 0 until then (80 minutes on 2026-12-22), so the rule would fire on a normal boot; take this out when the rule can tell that VictoriaMetrics is not started"
+    rule_held_since: "2026-12-26"
   - signal: east/ready/huginn
     host: east
     kind: ready
@@ -3209,8 +3175,6 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     note: "the gauge is vor alone. /ready also asks the model, which runs by hand or at night, so the warden is given no url: the model's own row is west/unit/unheaded-llama"
-    rule_held: "its readiness gauge (unheaded_service_ready) is not on the host until zhen-agentd is rolled from a build after Phase 3 of S-MONITOR-MONITORS (Phase 10); take this out when the gauge is scraped"
-    rule_held_since: "2026-12-25"
   - signal: west/series/readiness-checked
     host: west
     kind: series

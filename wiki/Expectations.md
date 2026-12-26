@@ -144,7 +144,7 @@ Both satisfy the gate, need a reason of at least 8 characters and `since:`, are 
 
 ### Hold a rule back
 
-`rule_held: "<why>"` with `rule_held_since: <YYYY-MM-DD>` is for an expected row whose rule would fire from its first minute because what it reads is not on the host yet: a gauge that comes with the program's next image, a series whose producer is not installed. No rule is made for the row. It stays expected, the host's warden still answers for it, it counts as unwatched while nothing else judges it, and `warden check` counts it. Refused on a row that is not expected, where no rule could judge the row, without a reason, without its day and with a day to come. Once the day is older than `defaults.review_after`, `warden check` names the row with its day and its reason, as it names a planned or waived row of that age: nothing fails on the age, so the list under "to be looked at again" is where it is seen. Take both fields out when the series is there.
+`rule_held: "<why>"` with `rule_held_since: <YYYY-MM-DD>` is for an expected row whose rule would fire from its first minute because what it reads is not on the host yet: a gauge that comes with the program's next image, a series whose producer is not installed. Or for one whose rule would fire on a normal boot, which no rule may. No rule is made for the row. It stays expected, the host's warden still answers for it, it counts as unwatched while nothing else judges it, and `warden check` counts it. Refused on a row that is not expected, where no rule could judge the row, without a reason, without its day and with a day to come. Once the day is older than `defaults.review_after`, `warden check` names the row with its day and its reason, as it names a planned or waived row of that age: nothing fails on the age, so the list under "to be looked at again" is where it is seen. Take both fields out when the series is there: in the raw store (`curl -s 127.0.0.1:8428/api/v1/query --data-urlencode 'query=<series>'`), because Prometheus drops a series until a rule reads it, and look first at what a restart, a boot and a planned stop do to the rule.
 
 ## The gate
 
@@ -297,7 +297,9 @@ The gauge is `unheaded_service_ready{service}`, with `unheaded_service_ready_che
 | honeypot (no `/ready`) | every decoy that is switched on listens, and every persona that is on wrote its counters within a minute |
 | huginn (no `/ready`) | VictoriaMetrics took a push within three push periods, where it pushes, and the textfile directory can be read |
 
-A gauge can only be as true as the `/ready` behind it. One is still a constant 200 (alert-mailer): its gauge is 1 or absent, and its row says so.
+A gauge can only be as true as the `/ready` behind it.
+
+West's programs are judged by the rule since 2026-12-26. Held back still: timeguru and logstore-writer (images from before the gauge), both rows of east, and huginn on west. Huginn comes up at boot by itself and VictoriaMetrics waits for a person, so its gauge is 0 until then: the rule would fire on a normal boot.
 
 Who acts on a 503: Akira and the dashboard's status page for the dashboard and the Zhen front, the warden for the rows with a `url`, and the gauge's rule. No container's health check, no `restart:` and no proxy reads `/ready` here: those ask `/health`, which stays "the process answers", so a program that is not ready is named and never restarted for it. On Kubernetes the generated manifests use `/ready` for readiness and `/health` for liveness ([[IaC Backends|IaC-Backends]]).
 
@@ -358,7 +360,7 @@ Every other one is a row of `config/logging/sources.yaml`; its signal is `<host>
 
 ### workflow
 
-`match` is a file in `.github/workflows` with a schedule. Missing: no run has finished for twice its period. Counted, not named, until CI is fixed (ADR-147 decision 4). Judged by `ExpectedRunMissing` on `unheaded_ci_run_finished_timestamp_seconds{workflow="<match>"}`: when that file's newest scheduled run finished, failed or not, as `unheaded-ci-status.timer` last read it from GitHub. A workflow with no finished scheduled run among the last 100 has no series. The five rows say `rule_held` until that series is on west.
+`match` is a file in `.github/workflows` with a schedule. Missing: no run has finished for twice its period. Counted, not named, until CI is fixed (ADR-147 decision 4). Judged by `ExpectedRunMissing` on `unheaded_ci_run_finished_timestamp_seconds{workflow="<match>"}`: when that file's newest scheduled run finished, failed or not, as `unheaded-ci-status.timer` last read it from GitHub. A workflow with no finished scheduled run among the last 100 has no series. A workflow that ran and failed is not missing: whether it succeeded is `unheaded_ci_run_success`'s business. After a start of the stack each row is quiet for one period, a week for a weekly one: on a host that is seldom up that long it is seldom judged.
 
 1. The repository's Actions page: GitHub switches off a schedule after 60 days without a commit.
 2. The last run's log.
