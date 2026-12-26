@@ -1,7 +1,7 @@
 .PHONY: all build test clean ebpf containers dev deploy help binaries install alerts \
        ebpf-shield ebpf-hop ebpf-yaldabaoth ebpf-monad-cpu \
        build-monad-mbc pin-ebpf unpin-ebpf test-ebpf-compat \
-       test-e2e-bpf deploy-down deploy-status deploy-lxd deploy-logs \
+       test-e2e-bpf test-e2e-live deploy-down deploy-status deploy-lxd deploy-logs \
        deploy-restart sbom license-check \
        ci-local ci-security sbom-verify \
        install-hooks test-hooks
@@ -274,6 +274,9 @@ test-e2e: ## Run E2E integration tests (auth, pipeline, security, message delive
 	@echo "Running E2E integration tests..."
 	go test -v -race -count=1 -timeout 300s ./tests/e2e/...
 	@echo "✓ E2E tests passed"
+
+test-e2e-live: ## Build and run Wotan, the issuer, timeguru and the board together, on free ports with a throwaway PostgreSQL (needs docker; ends within 10 minutes)
+	go test -tags live_e2e -v -count=1 -p 2 -timeout 10m ./tests/e2e/live/
 
 test-e2e-bpf: ## Run BPF → Dashboard E2E integration tests (requires root for real BPF)
 	@echo "Running BPF → Dashboard E2E tests..."

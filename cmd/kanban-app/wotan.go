@@ -596,10 +596,13 @@ func (tm *TaskManager) CreateTask(ctx context.Context, task *Task) error {
 }
 
 // announce tells the open pages and, best effort and in the background,
-// Wotan: a bus that is down does not fail a save.
+// Wotan: a bus that is down does not fail a save. The publish outlives the
+// request it comes from, whose context ends with the answer; the client
+// bounds it.
 func (tm *TaskManager) announce(ctx context.Context, event, topic string, task *Task) {
 	tm.broadcast(event, task)
 	snap := *task // the caller may change its own after this returns
+	ctx = context.WithoutCancel(ctx)
 	tm.inflight.Add(1)
 	go func() {
 		defer tm.inflight.Done()
