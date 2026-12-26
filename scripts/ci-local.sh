@@ -278,6 +278,13 @@ fi
 #     sudo, docker and curl: no container, no store.
 run_step "log store reading (stubs)" scripts/test-logstore-measure.sh
 
+# 14. The monitoring scripts against fakes of docker, systemctl, curl and ssh
+#     (ADR-116): no root, no container, no host. test-alert-path.sh is not
+#     among them: it starts containers, and security.yml runs it.
+for t in boot-event host-state-textfile planned-stop user-units-textfile ci-status-textfile daily-report expect-report; do
+    run_step "monitoring script ${t} (fakes)" "scripts/monitoring/test-${t}.sh"
+done
+
 # Summary
 echo ""
 echo "========================================"

@@ -132,6 +132,155 @@ Each is a flag of `warden run` and a variable; the flag wins. A variable set to 
 
 `/etc/unheaded/warden.env` is read by the unit if it is there. The windows themselves (`max_silence`, `host_up_limit`) are the registry's, not the warden's.
 
+## The daily report
+
+Once a day a host signs one small file and pushes it to a public repository of its own; a scheduled job there fails when it is missing or wrong (ADR-116, the second leg of the answer of 2026-11-03; where it stands among the others: [[Expectations]], "When both hosts are dark").
+
+**Status (2026-12-26):** built and off. It is installed on no host, there is no repository, and whether there is to be one is not decided (ADR-116 is not final on it). Until then nothing is sent, no rule reads its series, its registry rows are `planned`, and nothing counts as missing. `warden run` has no part in it: another account (`unheaded-daily-report`, uid 16719) holds the two keys and reaches outside, and the warden still holds none.
+
+### What is in it
+
+```
+{"v":1,"day":"2026-12-25"}
+<the ML-DSA-87 signature of the first line's bytes, base64, 6172 characters>
+```
+
+A version, a UTC day and a signature. The job outside needs no more: it judges the signature and the day. No other field exists, and a test fails when one that could hold a word is added.
+
+`DAILY_REPORT_COUNTS=on` (`warden report --counts`; off unless somebody asks) adds three numbers of the warden's last cycle, in public:
+
+```
+{"v":1,"day":"2026-12-25","checked":119,"waiting":7,"missing":1}
+```
+
+`checked` is how many signals were judged. Of those, `waiting` have to be started by hand and have not been, and `missing` are missing or could not be read; only the rest was seen present, so 0 never stands for "could not look". `checked` 0 says that nothing is known: the status file was not there, older than `--max-status-age`, from a time to come, not whole, or its counts and rows did not agree. That report is signed and sent like any other, because it still proves that the host is alive and reaches out; why nothing is known is in the journal.
+
+### What a stranger learns
+
+The repository is public, and a commit that was pushed can be found by its hash after the branch has moved on: read it as a record kept for ever.
+
+| Seen | Says, over a year |
+|---|---|
+| no report on a day | the host, its line or the house was dark that day: a power cut, a move, a holiday with the machine off |
+| when the push arrived (GitHub shows it to the minute) | on most days the timer's time. Any other time is when the host was switched on: `Persistent=` sends a missed report at the next boot. The start time and the retries are public in this repository, so a push five, ten or fifteen minutes late says that the line or GitHub failed first |
+| the Actions page | a dated green or red run a day, kept with its log for as long as GitHub keeps it. With the counts on, the log repeats them |
+| the commit | nothing: names, message and address are fixed words, both times are the start of the day, UTC. A day's commit is the same however often it is pushed |
+| the signature, and a changed `daily-report.pub` | that one key made them all, and the day it was replaced |
+| `UNHEADED_COMMIT` in the job | which commit the verifier is built from, not which one the host runs |
+| the repository's owner, and whom GitHub names for a push | who runs this |
+
+With the counts on, besides:
+
+| Seen | Says, over a year |
+|---|---|
+| `checked` | roughly how large the installation is, and the day something was added or taken away. The registry is public too: held against its commits, the number says which one the host runs and how late it is updated |
+| `waiting` | how much is switched off, and when somebody sat down and started it |
+| `missing` | the days on which something was broken, and how long it took. Not what: no name, kind or host. A day on which much is broken is a better day for an attack than another |
+| `checked` 0 | the watcher itself was down, or had just started |
+
+### Signing and holding
+
+`warden report --key K --out O` signs with an ML-DSA-87 key of its own (`pkg/crypto/mlsig`, context `unheaded/warden/daily-report/v1`; any other key is refused). One day has one report: a run that finds today's in `O` leaves it as it is, and the same bytes are pushed again. A report of a day to come in `O` fails the run until a person has looked, at the clock first: if the clock is behind now, setting it right is all there is to do. If it was ahead when that report was signed, whoever has it can show it on its day: a new key, then the file deleted.
+
+`warden own-report --key K FILE` says whether a file is a report this key signed, of whatever day. The script asks it about a branch it does not remember making; it is no verifier for anybody else.
+
+`warden verify-report --pub P FILE` trusts nothing in the file. In this order: at most 8 KiB, and a regular file; two lines; the signature over the first line's exact bytes; the one spelling `warden report` writes; counts that add up; the day against the clock; and with `--seen` the last report that was taken. A report under another day does not verify, because the day is signed. No public key, or one that cannot be read, is a refusal. Exit code 0 holds, 1 refused with the reason, 2 usage.
+
+The age counts from the start of the report's day. A job that runs at 12:47 UTC takes today's (12h47m) and refuses yesterday's (36h47m); one that runs before 02:00 UTC would take yesterday's.
+
+| `warden report` | Default | |
+|---|---|---|
+| `--counts` | off | say the three numbers as well, in public |
+| `--status` | `/var/lib/unheaded/warden/status.json` | the warden's status file; this and the three below only with `--counts` |
+| `--key` | none | the signing key; needed |
+| `--out` | none | where the signed file goes, 0600; needed |
+| `--max-status-age` | `3m` | three of the warden's intervals |
+| `--wait` | `0s` | how long to wait for a status that young: after a boot the warden needs a cycle |
+| `--clock-skew` | `5m` | how far ahead of the clock the status may be |
+
+| `warden verify-report` | Default | |
+|---|---|---|
+| `--pub` | none | the public half; needed |
+| `--max-age` | `26h` | counted from the start of the report's day |
+| `--max-ahead` | `5m` | how long before its day a report is taken; a day at most. More than two clocks' difference would let one report stand for two days |
+| `--seen` | none | the last report taken: a second one for its day that says something else, or one of an earlier day, is refused |
+
+### Sending
+
+`unheaded-daily-report.timer` (07:20 UTC and up to ten minutes) runs `scripts/monitoring/daily-report.sh` through `platform-schedule.sh`. It makes the report and pushes it as the only file of the only commit of a branch.
+
+It replaces its own last commit and nothing else. Before each push it looks at the repository:
+
+| What it finds | What it does |
+|---|---|
+| `DAILY_REPORT_BRANCH` is `main`, `master`, `develop` or `staging`, or the repository's default branch under any name | refused |
+| no default branch: an empty repository | refused: the first branch pushed to it would become the default |
+| no such branch | makes it, and fails if somebody else does so in between |
+| the branch at the commit it last pushed there (kept in the state directory, with the remote and the branch) | replaces it |
+| the branch at any other commit: the state was lost, or the settings name another remote | fetches that commit, a megabyte at most, and replaces it only if it has no history and its one file is `DAILY_REPORT_FILE`, signed by this host's key. Otherwise refused |
+
+The push is bound to the commit that was looked at (`--force-with-lease`), so one that arrives in between stays. A refusal exits 2 and says what was found. After a new report key with the state lost as well, the old key's report counts as foreign: delete that branch at the repository.
+
+git and ssh get an environment of their own, read no configuration, use no agent, take only the pinned host key and only post-quantum hybrid key exchanges. The keys and `known_hosts` are systemd credentials: their paths appear in arguments, their contents nowhere.
+
+| Variable (`/etc/unheaded/daily-report.env`) | Default | |
+|---|---|---|
+| `DAILY_REPORT_REMOTE` | empty: off | `user@host:path` or `ssh://user@host/path`; anything else is refused |
+| `DAILY_REPORT_BRANCH` | `report` | replaced each day; never the default branch, which holds the job |
+| `DAILY_REPORT_COUNTS` | `off` | `on`: the three numbers as well. The account must then read the warden's status file: `SupplementaryGroups=unheaded-warden` in the drop-in |
+| `DAILY_REPORT_FILE` | `report.txt` | the file's name there |
+| `DAILY_REPORT_STATE_DIR` | `$STATE_DIRECTORY` | keeps the day's signed file and the last pushed commit |
+| `DAILY_REPORT_METRICS_DIR` | none; the unit sets it | huginn's textfile directory |
+| `DAILY_REPORT_STATUS`, `DAILY_REPORT_STATUS_AGE`, `DAILY_REPORT_STATUS_WAIT` | the warden's file, `3m`, `5m` | with the counts only; as `--status`, `--max-status-age`, `--wait` |
+| `DAILY_REPORT_WARDEN` | `/usr/local/bin/warden` | |
+| `DAILY_REPORT_TRIES`, `DAILY_REPORT_RETRY_WAIT` | `4`, `300` | how often a push is tried, and the seconds between |
+| `DAILY_REPORT_PUSH_TIMEOUT` | `120` | seconds for one look, one fetch or one push |
+| `DAILY_REPORT_SSH_KEX` | the ML-KEM-768 and sntrup761 hybrids with X25519 | GitHub offers sntrup761 (since 2025-09). An OpenSSH that does not know all three (before 9.9) refuses the list: name the ones it knows (`ssh -Q kex`) |
+
+| Run | Exit | Said |
+|---|---|---|
+| no remote | 0 | "not configured", and `unheaded_daily_report_configured 0` |
+| pushed | 0 | `unheaded_daily_report_last_push_timestamp_seconds`; with the counts, `unheaded_daily_report_checked` |
+| a credential missing or empty, no report, a push not taken after every try | 1: the unit fails | the journal; the time of the last push stays |
+| a setting that does not hold, or a repository it will not push to | 2: the unit fails | the journal, with what was found |
+
+The unit may reach neither this host's own listeners nor a private network, but for the resolver its drop-in names (`IPAddressDeny=`).
+
+`platform-schedule.sh` calls a run without a remote a success, because the run was one. So the registry's row reads the time of the last push, which does not exist until a report was taken: a report that was never set up is missing, not well.
+
+### The job outside
+
+`deploy/ci/daily-report/expect-report.yml` is copied by hand to the report's repository. It builds `warden` from a pinned commit of this one, runs `verify-report --max-age 26h` with the public key on the default branch, and keeps the last report it took (`--seen`) in the Actions cache. `scripts/monitoring/test-expect-report.sh` reads the file key by key and refuses any edit that would let it pass without a report.
+
+What the push key can do is more than its use. It writes to every branch no ruleset covers, the default one with the job and the public key among them. And it can bring a workflow of its own onto the branch `report`, which GitHub would run on the push, with whatever token that file asks for: such a token could switch the waiting job off, or merge a pull request that changes the public key. The three settings of "Setting it up", steps 4 to 6, close that; nothing in this repository can. None of it has been tried on GitHub.
+
+West watches the job in turn, with the repository in `CI_STATUS_EXTRA_REPOS` (`/etc/unheaded/ci-status.env`; [[Alerting]], "Series made for it"): that it has not run for two days (`west/series/daily-report-job`), that it ran and is red (`-job-red`), and that GitHub has switched it off (`-job-off`).
+
+### Setting it up
+
+Only once its owner has decided to have one. In this order. Steps 1 to 8 are at GitHub, by the person who owns the repository; the names of its pages are as its documentation has them in December 2026.
+
+1. Make a new public repository with a README, so that it has a default branch (`main`). Nothing else goes into it.
+2. On the host, as root, make the two keys (the head of `deploy/systemd/unheaded-daily-report.service` has the commands). Only the two `.pub` files leave the host.
+3. Put `daily-report.pub` on `main`, at the top.
+4. Settings, Rules, Rulesets, New branch ruleset. Enforcement: Active. Target: all branches, and exclude `report`. Rules: Restrict creations, Restrict updates, Restrict deletions, Block force pushes. Bypass list: Repository admin, and nobody else. Not "Require a pull request" in place of "Restrict updates".
+5. Settings, Actions, General. Workflow permissions: read repository contents. "Allow GitHub Actions to create and approve pull requests": off. Allowed actions: those created by GitHub, no others, each pinned to a full commit.
+6. Settings, Actions, Policies: a policy for the whole repository, Active, that allows the events `schedule` and `workflow_dispatch` and no other. A push then starts nothing, whatever file it brings.
+7. Settings, Deploy keys: add `push-key.pub`, with write access. It is the only deploy key.
+8. Copy `deploy/ci/daily-report/expect-report.yml` to `.github/workflows/expect-report.yml` on `main`, with `UNHEADED_COMMIT` set to the full hash of a pushed commit of this repository that has `cmd/warden/report.go`. Commit it yourself: GitHub mails a red run to whoever last changed the schedule.
+9. On the host: `known_hosts` checked against the fingerprints GitHub publishes, `/etc/unheaded/daily-report.env`, the drop-in, then `systemctl start unheaded-daily-report`.
+10. Run the workflow by hand from the Actions page: green. Then stop the timer for a day, and see that the run goes red and that its mail arrives.
+11. `CI_STATUS_EXTRA_REPOS=<owner>/<repository>` in `/etc/unheaded/ci-status.env`, and the registry's five rows from `planned` to `expected`.
+
+### When the job is red
+
+1. The run's last step says why. "No newer one has come", or no branch: on the host `systemctl status unheaded-daily-report.timer unheaded-daily-report`, then `journalctl -u unheaded-daily-report -n 50`.
+2. The host does not answer: it is the case this exists for. Power, line, then the host.
+3. "Does not verify": the public key in the repository is not the host's, or somebody else has pushed. Compare `daily-report.pub` with the host's; if they are the same, take the deploy key away at the repository first and ask afterwards.
+4. The host says "refused, nothing was pushed": the branch holds something this host did not put there. Look at it before deleting anything; somebody else may have the push key.
+5. "A second report": the host's `/var/lib/unheaded/daily-report` was lost that day, or the signing key is used elsewhere.
+6. Red with a report that holds when run by hand: the job started after 02:00 UTC of the next day, or the pinned commit is not set.
+
 ## When it says something is missing
 
 0. `systemctl status unheaded-warden`: a unit that is `failed` with exit code 3 was given a registry or a setting that does not hold (2: a flag that is none). It says which row once and does not restart: mend the file, then `systemctl restart`.
@@ -150,9 +299,11 @@ Each is a flag of `warden run` and a variable; the flag wins. A variable set to 
 - A `/ready` that answers 200 is ready, whatever its body says; a page that redirects is a page, wherever it leads.
 - The warden reads no readiness gauge: it asks `/ready` itself. The gauge and its checked-at time (`unheaded_service_ready_checked_timestamp_seconds`) are the rule's to read.
 - Before `host-state-textfile.sh` writes `unheaded_container_state` on a host, every container row there is unknown, and missing after its window: install the script with the warden.
+- The daily report proves that the host was up at one minute of a day, and nothing about its warden: only with the counts on does the report know whether that looked. It is seen missing hours later, and "the host is off on purpose" looks the same as "the house is dark".
+- Whoever is root on the host can sign any report. It is evidence that the host is alive, not that it is honest.
 - What the warden writes into the textfile directory any writer of that directory could replace. huginn forwards `unheaded_expectation_*` and `unheaded_warden_*` only from a file the warden's account owns (`textfile_warden_uid`), so a line under those names in another account's file is dropped; a file put in `warden.prom`'s place by another account is dropped with it, which the rule on the last-cycle time then sees.
 - Before `user-units-textfile.sh` writes `unheaded_user_unit_active` and `unheaded_user_timer_last_trigger_timestamp_seconds` on a host, that host's user timers are unknown, and missing once their window has passed.
 
 ---
 
-> **Source:** [ADR-116](../docs/adr/ADR-116-monitor-the-monitors.md) · [`cmd/warden`](../cmd/warden) · [`deploy/systemd/unheaded-warden.service`](../deploy/systemd/unheaded-warden.service) · [`pkg/expectations`](../pkg/expectations)
+> **Source:** [ADR-116](../docs/adr/ADR-116-monitor-the-monitors.md) · [`cmd/warden`](../cmd/warden) · [`scripts/monitoring/daily-report.sh`](../scripts/monitoring/daily-report.sh) · [`deploy/ci/daily-report`](../deploy/ci/daily-report/expect-report.yml) · [`deploy/systemd/unheaded-warden.service`](../deploy/systemd/unheaded-warden.service) · [`pkg/expectations`](../pkg/expectations)

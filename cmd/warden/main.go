@@ -6,10 +6,13 @@
 //
 //	warden check [--host H]     read the registry and count what it holds
 //	warden rules [--check]      write the Prometheus rules the registry gives
+//	warden report               write the day's signed report (public: a day and a signature)
+//	warden own-report FILE      say whether this key signed such a report, of whatever day
+//	warden verify-report FILE   hold such a report against its key and the clock
 //
 // Each subcommand is one file and one line of the table below.
 //
-// Exit codes: 0 done, 1 the registry does not hold or a rule file is stale, 2 usage.
+// Exit codes: 0 done, 1 the registry or a report does not hold or a rule file is stale, 2 usage.
 package main
 
 import (
@@ -31,6 +34,9 @@ var subcommands = []subcommand{
 	{"run", "look at every row of this host each interval and say what is missing", runRun},
 	{"check", "read the registry and count its rows by host and kind", runCheck},
 	{"rules", "write the Prometheus rules of the registry, or check them", runRules},
+	{"report", "write today's signed report for the job outside the house", runReport},
+	{"own-report", "say whether a file is a report this key signed, of whatever day", runOwnReport},
+	{"verify-report", "hold a daily report against its key and the clock", runVerifyReport},
 }
 
 func spec() cmdline.Spec {
@@ -39,7 +45,7 @@ func spec() cmdline.Spec {
 		Purpose:  "Watch this host for the signals the registry expects (ADR-116).",
 		Operands: "COMMAND [OPTION]...",
 		Examples: []string{"warden check", "warden check --host east", "warden rules --check"},
-		Details:  "Exit codes: 0 done, 1 the registry does not hold or a rule file is stale, 2 usage.",
+		Details:  "Exit codes: 0 done, 1 the registry or a report does not hold or a rule file is stale, 2 usage.",
 	}
 	for _, c := range subcommands {
 		s.Commands = append(s.Commands, cmdline.Command{Name: c.name, Purpose: c.purpose})

@@ -1484,6 +1484,73 @@ provoke_logstore_measure() {
     grep -q '^MIN_RUNS=0$' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
 }
 
+# shellcheck disable=SC2016,SC2317  # the script's own words; invoked indirectly via REGISTRY dispatch
+provoke_monitoring_boot_event() {
+    # Contract (ADR-116): a boot with no orderly shutdown before it is an unclean end. Call it clean.
+    local f="scripts/monitoring/boot-event.sh"
+    backup "${f}"
+    sed -i 's/^        previous=unclean$/        previous=clean/' "${REPO_ROOT}/${f}"
+    grep -q -e '^        previous=clean$' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2016,SC2317  # the script's own words; invoked indirectly via REGISTRY dispatch
+provoke_monitoring_host_state() {
+    # Contract (ADR-116): a container that restarts in a loop is not running. Take
+    # Docker's own boolean again, which is true for one.
+    local f="scripts/monitoring/host-state-textfile.sh"
+    backup "${f}"
+    sed -i 's/(if \$st == "running" then 1 else 0 end)/(if .State.Running then 1 else 0 end)/' "${REPO_ROOT}/${f}"
+    grep -q -e '(if .State.Running then 1 else 0 end)' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2016,SC2317  # the script's own words; invoked indirectly via REGISTRY dispatch
+provoke_monitoring_planned_stop() {
+    # Contract (ADR-116): a mark that is past is dropped at the next write. Keep it.
+    local f="scripts/monitoring/planned-stop.sh"
+    backup "${f}"
+    sed -i "s/awk -v now=\"\$now\" '\$2 > now'/cat/" "${REPO_ROOT}/${f}"
+    grep -q -e '^        cat$' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2016,SC2317  # the script's own words; invoked indirectly via REGISTRY dispatch
+provoke_monitoring_user_units() {
+    # Contract (ADR-116): a unit in the failed state is 1. Compare with another word.
+    local f="scripts/monitoring/user-units-textfile.sh"
+    backup "${f}"
+    sed -i 's/(active == "failed")$/(active == "broken")/' "${REPO_ROOT}/${f}"
+    grep -q -e '(active == "broken")' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2016,SC2317  # the script's own words; invoked indirectly via REGISTRY dispatch
+provoke_monitoring_ci_status() {
+    # Contract (ADR-116): another repository's red run is not a red develop. Write it
+    # under the name the ci-develop SLO reads.
+    local f="scripts/monitoring/ci-status-textfile.sh"
+    backup "${f}"
+    sed -i 's/echo "unheaded_ci_extra_run_success{/echo "unheaded_ci_run_success{/' "${REPO_ROOT}/${f}"
+    grep -q -e 'echo "unheaded_ci_run_success{repo' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2016,SC2317  # the script's own words; invoked indirectly via REGISTRY dispatch
+provoke_monitoring_daily_report() {
+    # Contract (ADR-116): the push never replaces a commit it did not look at. Make it
+    # a plain force.
+    local f="scripts/monitoring/daily-report.sh"
+    backup "${f}"
+    sed -i 's/push -q --force-with-lease="[^"]*"/push -q --force/' "${REPO_ROOT}/${f}"
+    grep -q -e 'push -q --force --' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2016,SC2317  # the script's own words; invoked indirectly via REGISTRY dispatch
+provoke_monitoring_expect_report() {
+    # Contract (ADR-116): the job outside is red a day after the last report. Let one
+    # hold for ten days.
+    local f="deploy/ci/daily-report/expect-report.yml"
+    backup "${f}"
+    sed -i 's/verify-report --pub here\/daily-report.pub --max-age 26h/verify-report --pub here\/daily-report.pub --max-age 260h/' "${REPO_ROOT}/${f}"
+    grep -q -e '--max-age 260h' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_zhen_mcp() {
     # Contract (S-CHAMPION-HARDENING Step 201): without ZHEN_MCP_ALLOW_WRITE=1
@@ -1800,6 +1867,13 @@ check-evidence-pack|provoke_evidence_pack|fast|a valid fixture manifest edited t
 check-runbooks|provoke_runbooks|fast|a clean runbook given a risk level runbook/v1 does not have
 nix/yggdrasil/scripts/yggdrasil-verify-anchor|provoke_yggdrasil_anchor|fast|anchor.nix's codename set to a name that is not a Debian release
 test-check-perf-regression|provoke_check_perf_regression|fast|check-perf-regression.sh's p99 allowance widened from 20 % to 800 %, so the fixture's slow run passes
+monitoring/test-boot-event|provoke_monitoring_boot_event|fast|boot-event.sh calling a boot after a power loss clean (fakes)
+monitoring/test-host-state-textfile|provoke_monitoring_host_state|fast|host-state-textfile.sh taking Docker's Running boolean, so a restart loop reads as running (fakes)
+monitoring/test-planned-stop|provoke_monitoring_planned_stop|fast|planned-stop.sh keeping a mark whose time is over (fakes)
+monitoring/test-user-units-textfile|provoke_monitoring_user_units|fast|user-units-textfile.sh never seeing a failed unit (fakes)
+monitoring/test-ci-status-textfile|provoke_monitoring_ci_status|fast|ci-status-textfile.sh writing another repository's run under the name the ci-develop SLO reads (fakes)
+monitoring/test-daily-report|provoke_monitoring_daily_report|fast|daily-report.sh pushing with a plain --force (fakes)
+monitoring/test-expect-report|provoke_monitoring_expect_report|fast|the job that waits for the daily report taking one for ten days (fakes)
 test-logstore-measure|provoke_logstore_measure|fast|logstore-measure.sh's floor of five finished runs dropped to zero, so two runs inside the budget read as a p95 (stubs; about a minute a run)
 check-zhen-mcp|provoke_zhen_mcp|fast|cmd/zhen-mcp enabling file_write without ZHEN_MCP_ALLOW_WRITE=1 (builds the server; needs go and jq)
 well/test-batch-apply|provoke_well_batch_apply|slow|batch-apply.sh's --from refusal (older file still pending) made unreachable (needs docker)

@@ -27,6 +27,8 @@ printf '%s\n' "\$url" >>"$T/urls"
 printf '%s\n' "\$*" >>"$T/args"
 kind=branch
 [[ "\$url" == *"event=schedule"* ]] && kind=scheduled
+[[ "\$url" == *"/repos/other/"* ]] && kind=extra
+[[ "\$url" == *"/actions/workflows?"* ]] && kind=workflows
 [[ "\${FAKE_DOWN:-}" != "\$kind" ]] || { echo "curl: (22) The requested URL returned error: 403" >&2; exit 22; }
 cat "\${FAKE_DIR:-$HERE/testdata}/ci-runs-\$kind.json"
 FAKE
@@ -125,6 +127,91 @@ done
 : >"$T/urls"
 CI_STATUS_SCHEDULED_RUNS=40 run
 check "CI_STATUS_SCHEDULED_RUNS=40 is asked for" grep -qF 'event=schedule&status=completed&per_page=40' "$T/urls"
+
+# Other repositories (CI_STATUS_EXTRA_REPOS, S-MONITOR-MONITORS Phase 8): the
+# job that waits for the daily report lives in one. Their lines go into a file
+# of their own, under names of their own: the ci-develop SLO reads
+# min(unheaded_ci_run_success), and a red run elsewhere is not a red develop.
+X="$T/out/ci_status_extra.prom"
+check "no other repository named: no file for one" test ! -e "$X"
+extra() { # extra CONCLUSION: what the other repository answers
+	jq -n --arg c "$1" '{workflow_runs: [
+		{name: "Expect", path: ".github/workflows/expect-report.yml", event: "schedule", status: "completed", conclusion: "success", updated_at: "2026-12-23T12:50:00Z"},
+		{name: "Expect", path: ".github/workflows/expect-report.yml", event: "schedule", status: "completed", conclusion: $c, updated_at: "2026-12-24T12:50:00Z"},
+		{name: "Expect", path: ".github/workflows/expect-report.yml", event: "workflow_dispatch", status: "completed", conclusion: "success", updated_at: "2026-12-24T13:00:00Z"},
+		{name: "Odd", path: ".github/workflows/a\"b.yml", event: "schedule", status: "completed", conclusion: "success", updated_at: "2026-12-24T12:50:00Z"},
+		{name: "Late", path: ".github/workflows/ahead.yml", event: "schedule", status: "completed", conclusion: "success", updated_at: "2099-12-24T12:50:00Z"}]}' >"$T/bad/ci-runs-extra.json"
+}
+schedules() { # schedules STATE: whether GitHub still runs the other repository's workflow
+	jq -n --arg s "$1" '{total_count: 3, workflows: [
+		{name: "Expect", path: ".github/workflows/expect-report.yml", state: $s},
+		{name: "Gone", path: ".github/workflows/gone.yml", state: "deleted"},
+		{name: "Odd", path: ".github/workflows/a\"b.yml", state: "active"}]}' >"$T/bad/ci-runs-workflows.json"
+}
+active() { grep -qxF "unheaded_ci_extra_workflow_active{repo=\"other/daily\",workflow=\"expect-report.yml\"} $1" "$X"; }
+schedules active
+cp "$HERE/testdata/ci-runs-branch.json" "$HERE/testdata/ci-runs-scheduled.json" "$T/bad/"
+run && cp "$F" "$T/before"
+extra failure
+: >"$T/urls"
+FAKE_DIR="$T/bad" CI_STATUS_EXTRA_REPOS="other/daily" run && st=0 || st=$?
+at="$(epoch 2026-12-24T12:50:00Z)"
+check "another repository: when its job last finished, and that it failed" bash -c "[[ $st == 0 ]] && grep -qxF 'unheaded_ci_extra_run_finished_timestamp_seconds{repo=\"other/daily\",workflow=\"expect-report.yml\"} $at' '$X' && grep -qxF 'unheaded_ci_extra_run_success{repo=\"other/daily\",workflow=\"expect-report.yml\"} 0' '$X'"
+check "another repository: its scheduled runs and its workflows are asked for, once each" bash -c "[[ \$(grep -c '/repos/other/daily/actions/runs?event=schedule&status=completed&per_page=100' '$T/urls') == 1 && \$(grep -c '/repos/other/daily/actions/workflows?per_page=100' '$T/urls') == 1 && \$(wc -l <'$T/urls') == 4 ]]"
+check "another repository: a quote in a path, a run dated 2099 and a deleted workflow have no line" bash -c "[[ \$(grep -vc '^#' '$X') == 3 ]]"
+check "another repository: GitHub still runs its schedule" active 1
+check "another repository: this one's file is what it was" cmp -s "$F" "$T/before"
+check "another repository: mode 0644, two files and nothing else" bash -c "[[ \$(stat -c %a '$X') == 644 && \$(ls -A '$T/out' | wc -l) == 2 ]]"
+check "every line of it passes huginn's regex" bash -c "! grep -vE '^(# (HELP|TYPE) [a-zA-Z_:][a-zA-Z0-9_:]*( .*)?|[a-zA-Z_:][a-zA-Z0-9_:]*(\{[^{}]*\})?[[:space:]]+[0-9.]+)$' '$X'"
+extra success
+FAKE_DIR="$T/bad" CI_STATUS_EXTRA_REPOS="other/daily" run
+check "another repository: green again" grep -qxF 'unheaded_ci_extra_run_success{repo="other/daily",workflow="expect-report.yml"} 1' "$X"
+# A schedule GitHub has switched off is not one that is quiet.
+for s in disabled_inactivity disabled_manually something_new; do
+	schedules $s
+	FAKE_DIR="$T/bad" CI_STATUS_EXTRA_REPOS="other/daily" run
+	check "another repository: its workflow is $s: 0" active 0
+done
+schedules active
+FAKE_DIR="$T/bad" CI_STATUS_EXTRA_REPOS="other/daily" run
+cp "$X" "$T/xbefore"
+FAKE_DOWN=workflows FAKE_DIR="$T/bad" CI_STATUS_EXTRA_REPOS="other/daily" run >/dev/null 2>&1 && st=0 || st=$?
+check "another repository does not say which of its workflows run: exit 1, its file stays" bash -c "[[ $st == 1 ]] && cmp -s '$X' '$T/xbefore'"
+echo '{"message": "Not Found"}' >"$T/bad/ci-runs-workflows.json"
+FAKE_DIR="$T/bad" CI_STATUS_EXTRA_REPOS="other/daily" run >/dev/null 2>&1 && st=0 || st=$?
+check "another repository's answer is no list of workflows: the same" bash -c "[[ $st == 1 ]] && cmp -s '$X' '$T/xbefore'"
+schedules active
+# What another repository may make the script write is bounded too.
+FAKE_DIR="$T/bad" CI_STATUS_EXTRA_REPOS="other/daily other/second" CI_STATUS_MAX_WORKFLOWS=5 run >/dev/null 2>&1 && st=0 || st=$?
+check "five workflows of this repository and two of others are inside CI_STATUS_MAX_WORKFLOWS=5" bash -c "[[ $st == 0 ]] && ! cmp -s '$X' '$T/xbefore'"
+cp "$T/xbefore" "$X"
+jq -n '{workflow_runs: [range(0; 70) | {name: "W", path: ".github/workflows/w\(.).yml", event: "schedule", status: "completed", conclusion: "success", updated_at: "2026-12-24T10:01:00Z"}]}' >"$T/bad/ci-runs-extra.json"
+FAKE_DIR="$T/bad" CI_STATUS_EXTRA_REPOS="other/daily" run >/dev/null 2>&1 && st=0 || st=$?
+check "70 workflows of another repository: over the bound, exit 1, its file stays" bash -c "[[ $st == 1 ]] && cmp -s '$X' '$T/xbefore'"
+jq -n '{workflow_runs: [], pad: ("x" * 5000000)}' >"$T/bad/ci-runs-extra.json"
+FAKE_DIR="$T/bad" CI_STATUS_EXTRA_REPOS="other/daily" run >/dev/null 2>&1 && st=0 || st=$?
+check "an answer of another repository over CI_STATUS_MAX_BYTES: the same" bash -c "[[ $st == 1 ]] && cmp -s '$X' '$T/xbefore'"
+extra success
+rm "$F"
+FAKE_DOWN=extra FAKE_DIR="$T/bad" CI_STATUS_EXTRA_REPOS="other/daily" run >/dev/null 2>&1 && st=0 || st=$?
+check "another repository does not answer: exit 1, its file stays, this one's is written" bash -c "[[ $st == 1 ]] && cmp -s '$X' '$T/xbefore' && cmp -s '$F' '$T/before' && [[ \$(ls -A '$T/out' | wc -l) == 2 ]]"
+echo '{"message": "Not Found"}' >"$T/bad/ci-runs-extra.json"
+FAKE_DIR="$T/bad" CI_STATUS_EXTRA_REPOS="other/daily" run >/dev/null 2>&1 && st=0 || st=$?
+check "another repository's answer is no list of runs: the same" bash -c "[[ $st == 1 ]] && cmp -s '$X' '$T/xbefore'"
+extra success
+FAKE_DIR="$T/bad" CI_STATUS_EXTRA_REPOS="other/daily other/second" run
+check "two repositories: both have their lines, under one HELP" bash -c "[[ \$(grep -c 'repo=\"other/second\"' '$X') == 3 && \$(grep -c 'repo=\"other/daily\"' '$X') == 3 && \$(grep -c '^# HELP' '$X') == 3 ]]"
+run
+check "nobody asked about any more: its old answer does not stay" test ! -e "$X"
+for bad in "other" "other/a/b" 'other/a"b' "../x" "a/1 a/2 a/3 a/4"; do
+	CI_STATUS_EXTRA_REPOS="$bad" run >/dev/null 2>&1 && st=0 || st=$?
+	check "CI_STATUS_EXTRA_REPOS=$bad is refused with exit 2" test "$st" -eq 2
+done
+
+# Its unit must outlast every question at its own limit of 20 seconds: two
+# about this repository, two about each of three others.
+limit="$(sed -n 's/^TimeoutStartSec=\([0-9]*\)s$/\1/p' "$HERE/../../deploy/systemd/unheaded-ci-status.service")"
+check "the unit's time limit is longer than every question's together" test "${limit:-0}" -gt $((20 * (2 + 2 * 3)))
 
 echo "ci-status-textfile: $pass passed, $fail failed"
 [[ "$fail" -eq 0 ]]

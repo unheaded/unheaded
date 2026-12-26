@@ -95,6 +95,14 @@ const (
 	// deploy/systemd/unheaded-crypto-reconcile.service, account
 	// unheaded-crypto-reconcile. It writes only its textfile.
 	CryptoReconcile = 16718
+	// DailyReport signs the daily report and pushes it to its public
+	// repository (ADR-116, S-MONITOR-MONITORS Phase 8), a host timer only:
+	// deploy/systemd/unheaded-daily-report.service, account
+	// unheaded-daily-report. Beside the push key it holds the report's
+	// signing key; it writes its textfile and its own state directory. This
+	// was the tier's last free number, checked in this file, sysusers and
+	// west's passwd on 2026-12-25 (east was not read).
+	DailyReport = 16719
 )
 
 // Kingdom services tier (16720-16759). These are Unheaded's own Go binaries
@@ -154,8 +162,8 @@ const (
 	// `try-restart` of unheaded-vor.service
 	// (deploy/polkit/61-unheaded-vor-refresh.rules). With it this tier is
 	// full: 16720-16759 are all assigned. Next free, in uids.go, sysusers
-	// and the hosts' passwd on 2026-11-15: 16764 (Gnostic tier), and
-	// 16718-16719 in the telemetry tier (16714-16717: ADR-149).
+	// and the hosts' passwd on 2026-11-15: 16764 (Gnostic tier). The telemetry
+	// tier is full too since 2026-12-25 (16719, DailyReport).
 	VorRefresh = 16758
 	// AllInOneDev is the Dockerfile's default stage: every service under one
 	// supervisord in one container (development only), so one account.
@@ -366,6 +374,7 @@ var Registry = map[string]int{
 	"modules":           Modules,
 	"module-guard":      ModuleGuard,
 	"crypto-reconcile":  CryptoReconcile,
+	"daily-report":      DailyReport,
 	"postgres":          Postgres,
 }
 

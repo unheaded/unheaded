@@ -821,3 +821,17 @@ jobs:
       # sink on throwaway containers; urgency none mails no one; the cap holds.
       - name: Alert path end to end
         run: ./scripts/monitoring/test-alert-path.sh
+
+      # ADR-116: the scripts that write what the rules and the warden read,
+      # against fakes of docker, systemctl, curl and ssh; no container, no
+      # root, no network. The last one holds the job that waits for the daily
+      # report in another repository to what lets it be red.
+      - name: Monitoring scripts
+        run: |
+          ./scripts/monitoring/test-boot-event.sh
+          ./scripts/monitoring/test-host-state-textfile.sh
+          ./scripts/monitoring/test-planned-stop.sh
+          ./scripts/monitoring/test-user-units-textfile.sh
+          ./scripts/monitoring/test-ci-status-textfile.sh
+          ./scripts/monitoring/test-daily-report.sh
+          ./scripts/monitoring/test-expect-report.sh
