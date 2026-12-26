@@ -1867,6 +1867,15 @@ provoke_root_in_container_dirs() {
     grep -q 'cat "$DROP/LATEST"' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
 }
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_argv_secrets() {
+    # Contract (2026-12-26): no script puts a secret's value in an argument.
+    # Give set-role-passwords.sh, which names the variable only, the value.
+    local f="scripts/well/set-role-passwords.sh"
+    backup "${f}"
+    sed -i 's| PW "$C"| PW="${!var}" "$C"|' "${REPO_ROOT}/${f}"
+    grep -q ' PW="${!var}" "$C"' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_test_compose_secrets() {
     # Contract (M-201.6): a literal default is a literal. Count ${X:-anything}
     # as a variable again, so its case sees the gate pass.
@@ -1926,6 +1935,7 @@ check-compose-bind-nesting|provoke_compose_bind_nesting|fast|ADR-091's original 
 check-compose-publish-bind|provoke_compose_publish_bind|fast|victoria's 8428 published with no address
 test-check-compose-publish-bind|provoke_test_compose_publish_bind|fast|the publish gate accepting \${X-127.0.0.1}, whose empty value binds every interface
 check-root-in-container-dirs|provoke_root_in_container_dirs|fast|clickhouse-drill.sh reading LATEST in the directory ClickHouse's container writes
+check-argv-secrets|provoke_argv_secrets|fast|set-role-passwords.sh passing docker exec a role's password by value
 check-compose-secrets|provoke_compose_secrets|fast|grafana's admin password written as a literal in docker-compose.yml
 test-check-compose-secrets|provoke_test_compose_secrets|fast|the secrets gate accepting \${X:-admin}, a literal default
 check-scrape-publish|provoke_scrape_publish|fast|wotan's publish on docker0's gateway dropped, so Victoria's scrape is refused
