@@ -86,10 +86,11 @@ An unknown field, a field on the wrong kind, a duplicate signal and a second YAM
 | `review_after` | 90d | how long a row may stay planned or waived before it is named again |
 | `host_up_limit` | 14d | where a `host-up` window ends by the wall clock, or twice the row's own `max_silence` if that is longer |
 | `boot_grace` | 30m | the least time the monitoring stack has to have run before a rule by the wall clock speaks: what was due while the host was off catches up after a start, and a host's whole log is silent until its first line. A row with a longer `cadence` has that. At most 6h. A registry no rule is made from may leave it out; `warden rules` refuses to guess it |
+| `planned_stop_max` | 30d | the longest planned-stop mark: `planned-stop.sh` writes none longer, the generated rules honour none. At most 90d. Left out: 30d. See [Planned stops](#planned-stops) |
 | `ceilings` | unit, container, scrape, ready, page, series, volume, heartbeat 1d; delivery 3d; log-source, job 14d; artifact 30d; stated 7d | the longest `max_silence` of a row with no cadence, and of one with `cadence_from`. Raise one here when a host of yours needs it, for the whole kind |
 | `volume` | below 0.10 of the median over 7d, 4 days needed | volumes |
 
-These are the windows accepted on 2026-11-03. All must be set; none is assumed in the code, which only bounds them: a ceiling at most 30d, `gap_max_age` and `review_after` 180d, `host_up_limit` 60d. A row's own `max_silence` or `volume` wins. A scheduler job or a workflow may miss one slot: twice its cadence, daily ones too. A `volume` row, a `series` row without a cadence and an `artifact` row name their window themselves.
+These are the windows accepted on 2026-11-03. All must be set but `boot_grace` and `planned_stop_max`; none of the others is assumed in the code, which only bounds them: a ceiling at most 30d, `gap_max_age` and `review_after` 180d, `host_up_limit` 60d. A row's own `max_silence` or `volume` wins. A scheduler job or a workflow may miss one slot: twice its cadence, daily ones too. A `volume` row, a `series` row without a cadence and an `artifact` row name their window themselves.
 
 `hosts:` names each host and its warden: `planned`, `live`, or `none` with `watched_by: <host>`. Rules that read a warden's series exist only for a `live` one. The Pi-hole and the LAN devices (`lan`) have none and are watched from west.
 
@@ -432,7 +433,19 @@ A mark of `scripts/monitoring/planned-stop.sh` keeps these quiet until it ends; 
 
 "The host" is the row's own for a target and a readiness gauge, and for the rest the one that watches it: the Pi-hole's lines are counted on west. What a unit makes does not stop with the stack, so no mark excuses it. A mark for an SLO's name excuses no row.
 
-What bounds a mark: the script writes at most 30 days, and `kingdom-shutdown.sh` 2 hours unless it is told otherwise. A mark that ends later than 30 days from now was not written by the script (a file edited by hand, a wrong clock) and excuses nothing. Inside the 30 days nothing shortens a forgotten one but `--end` or the next `kingdom-startup.sh`: `planned-stop.sh --list`. The mark reaches Prometheus through the host's huginn: while huginn is away, as in a stop of a whole other host, there is no mark and what is down is said.
+What bounds a mark: the script writes at most `defaults.planned_stop_max` (30 days), and `kingdom-shutdown.sh` 2 hours unless it is told otherwise. A mark that ends later than that from now was not written by the script (a file edited by hand, a wrong clock) and excuses nothing. Inside that time nothing shortens a forgotten one but `--end` or the next `kingdom-startup.sh`: `planned-stop.sh --list`. The mark reaches Prometheus through the host's huginn: while huginn is away, as in a stop of a whole other host, there is no mark and what is down is said.
+
+To change the longest mark, set `planned_stop_max` in `config/monitoring/expectations.yaml`, run `go run ./cmd/warden rules` and install the rules and the registry. Under 2h it also refuses `kingdom-shutdown.sh`'s own mark. A `warden` or `alert-mailer` built before the key existed refuses a registry that has it: install the new programs first. The script reads the key by itself, without a YAML parser, so the key stays on a line of its own:
+
+| Read in this order | |
+|---|---|
+| `PLANNED_STOP_MAX` | a duration, for one call or a host without a registry. Over the registry's value it writes marks the generated rules do not honour |
+| `PLANNED_STOP_REGISTRY` | the path of a registry, instead of the next two |
+| `config/monitoring/expectations.yaml` | of the repository the script is in |
+| `/etc/unheaded/expectations.yaml` | for a copy of the script on a host |
+| none of them, or no such key | 30d |
+
+A value it cannot read is refused and no mark is written; `--list` and `--end` work all the same. `planned-stop.sh --max` prints the limit. `beat.planned_max` of the alerting policy is another setting: how long alert-mailer takes a host whose warden said goodbye at a shutdown for `away` ([[Alerting]]). It needs no mark, and neither setting changes the other.
 
 On a boot without a mark, targets nobody has started yet are said once the stack has run for their window, and so are the host's silent log and the counts of stopped containers after theirs: all of it is true.
 
