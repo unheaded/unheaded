@@ -5,12 +5,14 @@ package tap
 
 import (
 	"errors"
+	"regexp"
+	"slices"
 	"strings"
 )
 
-// Script is a shell's program, blanked: each simple command in it goes through
-// what is known of its own program, and the rest stays as it was written. One
-// that cannot be read to its end goes as its length and hash.
+// Script is a shell's program: each simple command in it is shown or hidden as
+// Args does it, and what holds them together stays as it was written. One that
+// cannot be read to its end goes as its length and hash.
 func Script(s string) string { return newBudget(s).script(s) }
 
 func (b *budget) script(s string) string {
@@ -24,6 +26,12 @@ func (b *budget) script(s string) string {
 	}
 	return out
 }
+
+var (
+	endRE     = regexp.MustCompile(`^[A-Za-z_]{1,20}$`)                    // of a here-document
+	sumRE     = regexp.MustCompile(`^[A-Za-z0-9_ +*/%$<>=!&|()-]{0,200}$`) // $(( ))
+	defaultRE = regexp.MustCompile(`^\$\{[#!]?[A-Za-z_][A-Za-z0-9_]*[^A-Za-z0-9_]`)
+)
 
 var errShell = errors.New("no script that can be read")
 
@@ -43,9 +51,10 @@ type heredoc struct {
 
 // word is one word of a command.
 type word struct {
-	raw  string // as it stands, what is inside $( ) blanked already
-	val  string // without its quotes
-	lead string // blanks and redirections before it
+	raw   string // as it stands, what is inside $( ) read already
+	val   string // without its quotes, and without what is in inner
+	inner string // the $( ), ${ } and the like in it, read already
+	lead  string // blanks and redirections before it
 }
 
 func (l *lexer) at(p string) bool { return strings.HasPrefix(l.s[l.i:], p) }
@@ -57,10 +66,23 @@ func (l *lexer) script(depth int) (string, error) {
 	}
 	var out, lead strings.Builder
 	var cmd []word
-	filed := false // what it prints goes to a file
-	flush := func(piped bool) {
-		out.WriteString(l.b.simple(cmd, piped || filed))
-		filed = false
+	cases := 0       // how many case ... esac are open
+	pattern := false // a pattern of one comes, up to its )
+	array := 0       // the depth of the ( of NAME=( ), 0 outside one
+	flush := func() {
+		first := ""
+		if len(cmd) > 0 {
+			first = cmd[0].val
+		}
+		asWords := array > 0 || pattern && first != "esac"
+		out.WriteString(l.b.simple(cmd, asWords))
+		switch {
+		case asWords:
+		case first == "esac":
+			cases, pattern = max(cases-1, 0), false
+		case slices.ContainsFunc(cmd, func(w word) bool { return w.val == "case" }):
+			cases, pattern = cases+1, true
+		}
 		out.WriteString(lead.String())
 		lead.Reset()
 		cmd = nil
@@ -81,10 +103,10 @@ func (l *lexer) script(depth int) (string, error) {
 			if end < 0 {
 				end = len(l.s) - l.i
 			}
-			lead.WriteString(Text(l.s[l.i : l.i+end]))
+			lead.WriteString("# " + hidden(l.s[l.i+1:l.i+end]))
 			l.i += end
 		case c == '\n':
-			flush(false)
+			flush()
 			out.WriteByte('\n')
 			l.i++
 			for _, h := range l.here {
@@ -96,57 +118,72 @@ func (l *lexer) script(depth int) (string, error) {
 			}
 			l.here = nil
 		case c == ')':
+			inCase := pattern || len(cmd) > 0 && slices.ContainsFunc(cmd, func(w word) bool { return w.val == "case" })
+			if inCase && parens == 0 {
+				flush()
+				pattern = false
+				out.WriteByte(c)
+				l.i++
+				continue
+			}
 			if parens == 0 && depth > 0 {
-				flush(false)
+				flush()
 				if len(l.here) > 0 {
 					return "", errShell
 				}
 				return out.String(), nil
 			}
-			parens = max(parens-1, 0) // "case x in a)" has none before it
-			flush(false)
+			flush()
+			if parens == array {
+				array = 0
+			}
+			parens = max(parens-1, 0)
 			out.WriteByte(c)
 			l.i++
 		case c == '(':
+			isArray := len(cmd) > 0 && lead.Len() == 0 && strings.HasSuffix(cmd[len(cmd)-1].val, "=")
+			flush()
 			parens++
-			flush(false)
+			if isArray && array == 0 {
+				array = parens
+			}
 			out.WriteByte(c)
 			l.i++
 		case l.at("&>") || c == '<' || c == '>':
-			from := l.i
 			if err := l.redirect(&lead, depth); err != nil {
 				return "", err
 			}
-			if to := l.s[from:l.i]; strings.Contains(to, ">") && !strings.Contains(to, "/dev/") && !strings.Contains(to, "&") {
-				filed = true
-			}
 		case c == '|' && !l.at("||"):
-			flush(true)
+			flush()
 			out.WriteByte(c)
 			l.i++
 		case c == ';' || c == '&' || c == '|':
-			flush(false)
+			flush()
+			if l.at(";;") || l.at(";&") {
+				pattern = cases > 0
+			}
 			for l.i < len(l.s) && l.s[l.i] == c {
 				out.WriteByte(c)
 				l.i++
 			}
 		default:
-			raw, val, err := l.word(depth)
+			w, err := l.word(depth)
 			if err != nil {
 				return "", err
 			}
-			if l.i < len(l.s) && (l.s[l.i] == '<' || l.s[l.i] == '>') && raw != "" && strings.Trim(raw, "0123456789") == "" {
-				lead.WriteString(raw) // 2> and the like
+			if l.i < len(l.s) && (l.s[l.i] == '<' || l.s[l.i] == '>') && w.raw != "" && strings.Trim(w.raw, "0123456789") == "" {
+				lead.WriteString(w.raw) // 2> and the like
 				continue
 			}
-			cmd = append(cmd, word{raw, val, lead.String()})
+			w.lead = lead.String()
+			cmd = append(cmd, w)
 			lead.Reset()
 		}
 	}
 	if depth > 0 || len(l.here) > 0 {
 		return "", errShell
 	}
-	flush(false)
+	flush()
 	return out.String(), nil
 }
 
@@ -182,21 +219,25 @@ func (l *lexer) redirect(lead *strings.Builder, depth int) error {
 	if l.i == len(l.s) || l.s[l.i] == '\n' {
 		return errShell
 	}
-	raw, val, err := l.word(depth)
-	if err != nil || raw == "" {
+	w, err := l.word(depth)
+	if err != nil || w.raw == "" {
 		return errShell
 	}
 	switch op {
 	case "<<", "<<-":
-		l.here = append(l.here, heredoc{val, op == "<<-"})
-		lead.WriteString(raw)
-	case "<<<":
-		lead.WriteString(unreadText("text", val))
-	default:
-		if t := Text(val); t != val {
-			raw = t
+		if !endRE.MatchString(w.val) || w.inner != "" {
+			return errShell
 		}
-		lead.WriteString(raw)
+		l.here = append(l.here, heredoc{w.val, op == "<<-"})
+		lead.WriteString(w.raw)
+	case "<<<":
+		lead.WriteString(hidden(w.val) + w.inner)
+	default:
+		if t := l.b.value(w.val, false); t != w.val {
+			lead.WriteString(t + w.inner)
+		} else {
+			lead.WriteString(w.raw)
+		}
 	}
 	return nil
 }
@@ -231,8 +272,9 @@ func (l *lexer) document(h heredoc) (string, error) {
 }
 
 // word reads one word with its quotes.
-func (l *lexer) word(depth int) (raw, val string, err error) {
-	var r, v strings.Builder
+func (l *lexer) word(depth int) (word, error) {
+	var r, v, n strings.Builder
+	put := func(s string) { r.WriteString(s); n.WriteString(s) }
 	// inner reads $( ) or the like, whose opening was read.
 	inner := func(open, end string) error {
 		l.i += len(open)
@@ -241,8 +283,7 @@ func (l *lexer) word(depth int) (raw, val string, err error) {
 			return errShell
 		}
 		l.i += len(end)
-		r.WriteString(open + in + end)
-		v.WriteString(open + in + end)
+		put(open + in + end)
 		return nil
 	}
 	dollar := func() (bool, error) {
@@ -252,8 +293,11 @@ func (l *lexer) word(depth int) (raw, val string, err error) {
 			if end < 0 {
 				return true, errShell
 			}
-			r.WriteString(l.s[l.i : l.i+end+2])
-			v.WriteString(l.s[l.i : l.i+end+2])
+			if sum := l.s[l.i+3 : l.i+end]; sumRE.MatchString(sum) {
+				put("$((" + sum + "))")
+			} else {
+				put("$((" + hidden(sum) + "))")
+			}
 			l.i += end + 2
 		case l.at("$("):
 			return true, inner("$(", ")")
@@ -263,12 +307,14 @@ func (l *lexer) word(depth int) (raw, val string, err error) {
 				return true, errShell
 			}
 			ref := l.s[l.i : l.i+end+1]
-			// ${X:-default}: the default is a value like another.
-			if k := strings.IndexAny(ref, "-+=?"); k > 0 && secretName(ref[2:k]) {
-				ref = ref[:k+1] + blanked + "}"
+			if refRE2.FindString(ref) == ref {
+				r.WriteString(ref)
+				v.WriteString(ref)
+			} else if m := defaultRE.FindString(ref); m != "" { // ${X:-word}
+				put(m + hidden(ref[len(m):end]) + "}")
+			} else {
+				put("${" + hidden(ref[2:end]) + "}")
 			}
-			r.WriteString(ref)
-			v.WriteString(ref)
 			l.i += end + 1
 		case l.at("`"):
 			end := strings.IndexByte(l.s[l.i+1:], '`')
@@ -276,8 +322,7 @@ func (l *lexer) word(depth int) (raw, val string, err error) {
 				return true, errShell
 			}
 			in := l.b.script(l.s[l.i+1 : l.i+1+end])
-			r.WriteString("`" + in + "`")
-			v.WriteString("`" + in + "`")
+			put("`" + in + "`")
 			l.i += end + 2
 		default:
 			return false, nil
@@ -287,16 +332,16 @@ func (l *lexer) word(depth int) (raw, val string, err error) {
 	for l.i < len(l.s) {
 		c := l.s[l.i]
 		if done, err := dollar(); err != nil {
-			return "", "", err
+			return word{}, err
 		} else if done {
 			continue
 		}
 		switch c {
 		case ' ', '\t', '\r', '\n', ';', '&', '|', '<', '>', '(', ')':
-			return r.String(), v.String(), nil
+			return word{raw: r.String(), val: v.String(), inner: n.String()}, nil
 		case '\\':
 			if l.i+1 == len(l.s) {
-				return "", "", errShell
+				return word{}, errShell
 			}
 			r.WriteString(l.s[l.i : l.i+2])
 			if l.s[l.i+1] != '\n' {
@@ -306,7 +351,7 @@ func (l *lexer) word(depth int) (raw, val string, err error) {
 		case '\'':
 			end := strings.IndexByte(l.s[l.i+1:], '\'')
 			if end < 0 {
-				return "", "", errShell
+				return word{}, errShell
 			}
 			r.WriteString(l.s[l.i : l.i+end+2])
 			v.WriteString(l.s[l.i+1 : l.i+1+end])
@@ -316,7 +361,7 @@ func (l *lexer) word(depth int) (raw, val string, err error) {
 			l.i++
 			for {
 				if l.i == len(l.s) {
-					return "", "", errShell
+					return word{}, errShell
 				}
 				if l.s[l.i] == '"' {
 					break
@@ -328,7 +373,7 @@ func (l *lexer) word(depth int) (raw, val string, err error) {
 					continue
 				}
 				if done, err := dollar(); err != nil {
-					return "", "", err
+					return word{}, err
 				} else if done {
 					continue
 				}
@@ -344,30 +389,28 @@ func (l *lexer) word(depth int) (raw, val string, err error) {
 			l.i++
 		}
 	}
-	return r.String(), v.String(), nil
+	return word{raw: r.String(), val: v.String(), inner: n.String()}, nil
 }
 
 // reserved are the shell's own words before a command.
 var reserved = map[string]bool{"if": true, "then": true, "else": true, "elif": true, "fi": true, "do": true, "done": true, "while": true, "until": true, "esac": true, "!": true, "{": true, "}": true, "time": true, "coproc": true}
 
-// setters give names to values.
-var setters = map[string]bool{"export": true, "declare": true, "local": true, "readonly": true, "typeset": true, "set": true, "read": true, "unset": true}
-
-// simple writes one simple command, each word as it stood unless it changed.
-// unseen: what it prints goes into a file or another command.
-func (b *budget) simple(cmd []word, unseen bool) string {
+// simple writes one simple command, each word as it stood unless it is hidden.
+// asWords says that there is no program in it: the patterns of a case, the
+// members of an array.
+func (b *budget) simple(cmd []word, asWords bool) string {
 	var out strings.Builder
 	k := 0
-	for k < len(cmd) && reserved[cmd[k].val] {
+	for k < len(cmd) && reserved[cmd[k].val] && !asWords {
 		out.WriteString(cmd[k].lead + cmd[k].raw)
 		k++
 	}
-	if k < len(cmd) && cmd[k].val == "function" { // and its name
+	if k < len(cmd) && cmd[k].val == "function" && !asWords { // and its name
 		for n := 0; n < 2 && k < len(cmd); n++ {
 			out.WriteString(cmd[k].lead + cmd[k].raw)
 			k++
 		}
-		return out.String() + b.simple(cmd[k:], unseen)
+		return out.String() + b.simple(cmd[k:], false)
 	}
 	cmd = cmd[k:]
 	if len(cmd) == 0 {
@@ -378,28 +421,29 @@ func (b *budget) simple(cmd []word, unseen bool) string {
 		vals[i] = w.val
 	}
 	var got []string
-	if setters[vals[0]] {
-		got = kept(vals)
-		for i, v := range vals {
-			if m := assignRE.FindString(v); m != "" {
-				got[i] = assigned(v, m)
-			}
-		}
+	if asWords {
+		got = b.words(nobody, vals, false)
 	} else {
-		got = b.commandLine(vals, false, unseen)
+		got = b.commandLine(vals, false)
 	}
 	for i, w := range cmd {
 		if i >= len(got) {
-			// Fewer came back; what stands between the words may be a redirection.
+			// Several words became one script; what stands between them may be a
+			// redirection.
 			if strings.ContainsAny(w.lead, "<>") {
 				out.WriteString(w.lead)
 			}
 			continue
 		}
 		out.WriteString(w.lead)
-		if got[i] == w.val {
+		switch {
+		case w.inner != "" && got[i] != w.val:
+			// What a command inside puts there was read already; the rest of the
+			// word is hidden.
+			out.WriteString(got[i] + w.inner)
+		case got[i] == w.val:
 			out.WriteString(w.raw)
-		} else {
+		default:
 			out.WriteString(got[i])
 		}
 	}

@@ -1,4 +1,4 @@
-.TH AUDIT\-SENDER 1 "2026-12-26" "unheaded 1367ca6c7" "Unheaded Kingdom"
+.TH AUDIT\-SENDER 1 "2026-12-26" "unheaded v0.0.0-20261226141828-95ebb7f7da49+dirty" "Unheaded Kingdom"
 .SH NAME
 audit\-sender \- Send what shows who did what on this host out of the house, live (ADR\-167).
 .SH SYNOPSIS
@@ -13,6 +13,9 @@ read the sources and send (\-\-config)
 .TP
 .B keygen
 make this end's key and certificate (\-\-dir, \-\-name)
+.TP
+.B show
+read command lines and print them as they would be sent (\-\-programs FILE to try; one a line on stdin)
 .TP
 .B fingerprint
 print a certificate's SHA\-384, to compare by eye (\-\-cert)

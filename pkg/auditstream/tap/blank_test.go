@@ -5,7 +5,10 @@ package tap
 
 import (
 	"fmt"
+	"maps"
+	"math/rand/v2"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -251,9 +254,9 @@ func heldOutAgain(s string) [][]string {
 	}
 }
 
-func misses(cases [][]string, blank func([]string) string) (out [][]string) {
+func misses(cases [][]string, word string, blank func([]string) string) (out [][]string) {
 	for _, c := range cases {
-		if strings.Contains(blank(slices.Clone(c)), secret) {
+		if strings.Contains(blank(slices.Clone(c)), word) {
 			out = append(out, c)
 		}
 	}
@@ -270,36 +273,46 @@ func byAuditdsSudo(a []string) string {
 	return readable(auditRecord{kind: "USER_CMD", body: fmt.Sprintf("pid=1 msg='cwd=\"/\" cmd=%X exe=\"/usr/bin/sudo\" res=success'", strings.Join(a, " "))})
 }
 
-// The rate at which secrets get through, by road. What is missed is written down
-// here: a change that misses more is red.
+// weak is a secret that looks like any word: nothing in its shape gives it away.
+const weak = "swordfish"
+
+// How many secrets get through, by road, for a secret that looks like one and for
+// a plain word. What is missed is written down here: a change that misses more is
+// red.
 func TestBlank_Misses(t *testing.T) {
 	for road, blank := range map[string]func([]string) string{"exec": byExec, "sudo in the journal": bySudo, "sudo in auditd": byAuditdsSudo} {
 		for list, c := range map[string]struct {
-			cases [][]string
-			known int
-		}{"the review's": {reviewed(secret), 0}, "our own": {tried(secret), 5}, "held out": {heldOut(secret), 1}, "held out again": {heldOutAgain(secret), 5}} {
-			m := misses(c.cases, blank)
-			t.Logf("%s, %s: %d of %d get through", road, list, len(m), len(c.cases))
-			if len(m) > c.known {
-				for _, a := range m {
-					t.Errorf("%s: %q becomes %q", road, a, blank(slices.Clone(a)))
+			cases func(string) [][]string
+			known int // of a plain word; of one that looks like a secret there is none
+		}{"the review's": {reviewed, 0}, "our own": {tried, 0}, "held out": {heldOut, 0}, "held out again": {heldOutAgain, 1}, "the manuals'": {manuals, 0}} {
+			for _, w := range []string{secret, weak} {
+				known := c.known
+				if w == secret {
+					known = 0
+				}
+				m := misses(c.cases(w), w, blank)
+				t.Logf("%s, %s, %s: %d of %d get through", road, list, w, len(m), len(c.cases(w)))
+				if len(m) > known {
+					for _, a := range m {
+						t.Errorf("%s: %q becomes %q", road, a, blank(slices.Clone(a)))
+					}
 				}
 			}
 		}
 	}
 }
 
-// What a reader of the stream needs stays.
+// What is shown.
 func TestBlank_WhatStays(t *testing.T) {
 	for _, c := range [][]string{
-		{"ls", "-la", "/etc/passwd"}, {"go", "test", "-race", "./pkg/token"}, {"git", "commit", "-m", "fix: the password is not here"},
-		{"grep", "-rn", "key", "src"}, {"docker", "run", "-p", "127.0.0.1:80:80", "nginx"}, {"mkdir", "-p", "a/b"}, {"ssh", "govan@east"},
-		{"ssh", "-p", "22", "east", "systemctl restart x"}, {"bash", "-c", "cd /x && go test ./... 2>&1 | tail -5"},
-		{"bash", "-c", "for f in a b; do echo \"$f\"; done; if [ -f x ]; then rm -- x; fi"}, {"sh", "-c", "x=$(git rev-parse HEAD); echo ok"},
-		{"tar", "-pxf", "a"}, {"git", "-c", "log.showSignature=false", "-C", "/tmp/TestSomething_OfOurs123456789/001/repo", "log"}, {"mysql", "-p", "db"}, {"curl", "-s", "-o", "/dev/null", "http://127.0.0.1:9090/-/ready"}, {"mytool", "--config", "/etc/x.json", "--count=3", "-v"},
-		{"openssl", "x509", "-in", "/etc/x.pem", "-key", "/etc/x.key"}, {"env", "A=1", "make", "-j4"}, {"env", "GOFLAGS=-mod=readonly", "P=/a:$PATH", "go", "vet"}, {"sudo", "-u", "postgres", "id"},
-		{"bash", "/usr/local/bin/x.sh", "--all"}, {"env", "TOKEN=$TOKEN", "make"}, {"bash", "-c", "export TOKEN=\"$T\""}, {"id", ""}, {"systemctl", "restart", "unheaded-kanban.service"},
-		{"useradd", "-m", "-s", "/bin/bash", "bob"}, {"psql", "-c", "select 1"},
+		{"ls", "-la", "/etc/passwd"}, {"go", "test", "-race", "-count=1", "-run", "TestX", "./pkg/token"}, {"git", "-C", "/x/y", "log", "--oneline", "-5", "HEAD"}, {"git", "status", "--short"},
+		{"docker", "run", "--rm", "-p", "127.0.0.1:80:80", "/x/y"}, {"mkdir", "-p", "a/b"}, {"ssh", "govan@east"}, {"docker", "ps", "-a", "--format", "{{.Names}}"},
+		{"ssh", "-p", "22", "east", "systemctl restart x.service"}, {"bash", "-c", "cd /x && go test ./... 2>&1 | tail -5"}, {"systemctl", "restart", "unheaded-kanban.service"},
+		{"bash", "-c", "for f in a.go b.go; do ls \"$f\"; done; if [ -f x.md ]; then rm -- x.md; fi"}, {"sh", "-c", "x=$(git rev-parse HEAD); ls \"$x\" > /tmp/y"},
+		{"tar", "-xf", "a.tar"}, {"curl", "-s", "-o", "/dev/null", "http://127.0.0.1:9090/"}, {"mytool", "--config", "/etc/x.json", "--count=3", "--verbose", "/a/b"},
+		{"openssl", "x509", "-in", "/etc/x.pem", "-noout"}, {"env", "GOFLAGS=/x", "make", "-j4"}, {"sudo", "-u", "postgres", "id"}, {"apt", "install", "-y", "/x/y.deb"},
+		{"env", "TOKEN=$TOKEN", "make"}, {"bash", "-c", "export TOKEN=\"$T\""}, {"id", ""}, {"grep", "-rnE", "-f", "/x/y", "--include=*.go", "src/a", "b.go"}, {"sleep", "0.5"},
+		{"bash", "-c", "case $1 in /a) ls ;; esac; ls"}, {"timeout", "-k", "5", "10", "ls", "/x"}, {"nft", "list", "ruleset"}, {"git", "-c", "core.fsmonitor=false", "diff"},
 	} {
 		if got := Args(slices.Clone(c)); !slices.Equal(got, c) {
 			t.Errorf("%q is written as %q", c, got)
@@ -318,32 +331,66 @@ func TestBlank_WhatStays(t *testing.T) {
 	}
 }
 
-func TestBlank_NotUnderstood(t *testing.T) {
-	got := Args([]string{"/opt/mytool", "login", "bob", secret})
-	if len(got) != 2 || got[0] != "/opt/mytool" || !strings.HasPrefix(got[1], "[3 arguments, not read: ") {
-		t.Errorf("%q", got)
+// What is hidden, and how: the names stay.
+func TestBlank_WhatIsHidden(t *testing.T) {
+	h := hidden
+	for _, c := range []struct{ in, want []string }{
+		{[]string{"mytool", "start", "bob"}, []string{"mytool", h("start"), h("bob")}},
+		{[]string{"mytool", "--pw", "/etc/x"}, []string{"mytool", "--pw", h("/etc/x")}},
+		{[]string{"mytool", "--pw=7"}, []string{"mytool", "--pw=" + h("7")}},
+		{[]string{"mytool", "-pword"}, []string{"mytool", "-p" + h("word")}},
+		{[]string{"mytool", "a=/x"}, []string{"mytool", "a=" + h("/x")}},
+		{[]string{"A=1", "ls"}, []string{"A=" + h("1"), "ls"}},
+		{[]string{"git", "commit", "-m", "fix"}, []string{"git", "commit", "-m", h("fix")}},
+		{[]string{"git", "-c", "http.x=y", "log"}, []string{"git", "-c", "http.x=" + h("y"), "log"}},
+		{[]string{"grep", "-q", "word", "x.go"}, []string{"grep", "-q", h("word"), "x.go"}},
+		{[]string{"curl", "https://h.example.org/services/T0/x"}, []string{"curl", "https://h.example.org/" + h("services/T0/x")}},
+		{[]string{"curl", "https://bob:word@h.example.org/"}, []string{"curl", h("https://bob:word@h.example.org/")}},
+		{[]string{"ls", "/x/" + secret}, []string{"ls", h("/x/" + secret)}},
+		{[]string{"a b", "x"}, []string{h("a b"), h("x")}},
+		{[]string{"ls", "/x/glpat-abcdefgh12", "A.word"}, []string{"ls", h("/x/glpat-abcdefgh12"), h("A.word")}},
+		{[]string{"curl", "https://word/", "https://" + secret + "/"}, []string{"curl", h("https://word/"), h("https://" + secret + "/")}},
+		{[]string{"go", "test", "-run", "a b", "-skip", secret, "-tags=x=y"}, []string{"go", "test", "-run", h("a b"), "-skip", h(secret), "-tags=" + h("x=y")}},
+		{[]string{"mytool", "word=", "-word=x"}, []string{"mytool", h("word="), h("-word=x")}},
+		{[]string{"/x/glpat-abcdefgh12", "/a"}, []string{h("/x/glpat-abcdefgh12"), "/a"}},
+		{[]string{secret, "/a"}, []string{h(secret), "/a"}},
+		{[]string{"ssh", "a b", "ls /x word"}, []string{"ssh", h("a b"), "ls /x " + h("word")}},
+		{[]string{"sh", "-c", "ls > word; ls $((x ? 'word' : 1)) $((1+x))"}, []string{"sh", "-c", "ls > " + h("word") + "; ls $((" + h("x ? 'word' : 1") + ")) $((1+x))"}},
+		{[]string{"docker", "exec", "db", "psql", "-c", "select 1"}, []string{"docker", "exec", h("db"), "psql", "-c", h("select 1")}},
+		{[]string{"sh", "-c", "echo hi > /x/y # why\n"}, []string{"sh", "-c", "echo " + h("hi") + " > /x/y # " + h(" why") + "\n"}},
+		{[]string{"sh", "-c", "case $x in word|b) ls;; c) id;; esac; d"}, []string{"sh", "-c", "case $x in " + h("word") + "|" + h("b") + ") ls;; " + h("c") + ") id;; esac; d"}},
+		{[]string{"sh", "-c", "a=(word /x); ls"}, []string{"sh", "-c", "a=(" + h("word") + " /x); ls"}},
+		{[]string{"sh", "-c", "ls ${X:-word} \"q$(id)\""}, []string{"sh", "-c", "ls ${X:" + h("-word") + "} " + h("q") + "$(id)"}},
+	} {
+		if got := Args(slices.Clone(c.in)); !slices.Equal(got, c.want) {
+			t.Errorf("%q is written as\n%q, want\n%q", c.in, got, c.want)
+		}
 	}
-	if again := Args([]string{"/opt/mytool", "login", "bob", secret}); !slices.Equal(got, again) {
-		t.Error("the same line has another hash")
+	// In a line whose quotes are lost, what stands behind a hidden word may be a
+	// part of it.
+	if got := Line("mytool my old/word 7 -v x"); got != strings.Join([]string{"mytool", h("my"), h("old/word"), h("7"), "-v", h("x")}, " ") {
+		t.Errorf("a line: %q", got)
 	}
-	if other := Args([]string{"/opt/mytool", "login", "bob", secret + "x"}); slices.Equal(got, other) {
-		t.Error("another line has the same hash")
+	if got := Line("mytool --pw my old/word -v"); got != strings.Join([]string{"mytool", "--pw", h("my"), h("old/word"), "-v"}, " ") {
+		t.Errorf("a line: %q", got)
 	}
+	if got := Line("ls " + strings.Repeat("/a ", 4*maxRead)); !strings.HasPrefix(got, "[command line of ") {
+		t.Errorf("a long line: %.40q", got)
+	}
+	if got := Script("cat <<'a word'\nx\na word\n"); !strings.HasPrefix(got, "[script of ") {
+		t.Errorf("a here-document with an end of two words: %q", got)
+	}
+	if got := newBudget("x").script(strings.Repeat("ls;", 5000)); !strings.HasPrefix(got, "[script of ") {
+		t.Errorf("past its budget: %.40q", got)
+	}
+	was := Args([]string{"tool", "a b"})
 	old := *hashKey.Load()
 	defer UseKey(old)
 	UseKey([]byte("another"))
-	if again := Args([]string{"/opt/mytool", "login", "bob", secret}); slices.Equal(got, again) {
+	if again := Args([]string{"tool", "a b"}); slices.Equal(was, again) {
 		t.Error("the hash has no key: a dictionary finds the word")
 	}
-	defer UseKnown(nil)
-	UseKnown([]string{"mytool"})
-	if got := Args([]string{"/opt/mytool", "status", "x y"}); !slices.Equal(got, []string{"/opt/mytool", "status", "x y"}) {
-		t.Errorf("a program that was named: %q", got)
-	}
-	if got := Message("bob : (command continued) y:" + secret + " -x"); strings.Contains(got, secret) {
-		t.Errorf("the rest of a long line: %q", got)
-	}
-	for _, m := range []string{"(root) CMD (mysql -p" + secret + " db)", "root: Executing command [USER=root] [TTY=unknown] [CWD=/] [COMMAND=/usr/bin/mysql -p" + secret + "]", "the old one is glpat-abcd" + secret} {
+	for _, m := range []string{"bob : (command continued) /x " + secret + " -x", "(root) CMD (mysql -p" + secret + " db)", "root: Executing command [USER=root] [TTY=unknown] [CWD=/] [COMMAND=/usr/bin/mysql -p" + secret + "]", "the old one is glpat-abcd" + secret} {
 		if got := Message(m); strings.Contains(got, secret) || len(got) < 20 {
 			t.Errorf("%q is written as %q", m, got)
 		}
@@ -354,6 +401,33 @@ func TestBlank_NotUnderstood(t *testing.T) {
 	deep := strings.Repeat("$(", 100) + strings.Repeat(")", 100)
 	if got := Script(deep); !strings.HasPrefix(got, "[script of ") {
 		t.Errorf("%.80q", got)
+	}
+}
+
+// The author's file shows more, and cannot show less.
+func TestTable(t *testing.T) {
+	defer func() { _ = UseTable([]byte(`{}`)) }()
+	line := []string{"mytool", "start", "-x", "word", "--n", "7"}
+	if err := UseTable([]byte(`{"programs": {"mytool": {"words": ["start"], "shown": ["-x"], "values": ["--n"]}, "git": {"words": ["wip"]}}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got := Args(line); !slices.Equal(got, line) {
+		t.Errorf("%q", got)
+	}
+	if got := Args([]string{"git", "commit", "wip"}); got[1] != "commit" || got[2] != "wip" {
+		t.Errorf("%q", got)
+	}
+	for _, bad := range []string{`{"programs": {"x": {"word": ["a"]}}}`, `{} {}`, `x`, ``} {
+		if UseTable([]byte(bad)) == nil {
+			t.Errorf("%s is taken", bad)
+		}
+	}
+	if got := Args(line); !slices.Equal(got, line) {
+		t.Error("a file that is refused changed the table")
+	}
+	_ = UseTable([]byte(`{}`))
+	if got := Args(line); slices.Equal(got, line) {
+		t.Error("the file's words stay when the file is gone")
 	}
 }
 
@@ -407,54 +481,112 @@ func FuzzScript(f *testing.F) {
 	})
 }
 
-// TestBlank_Legible says how much of a real log stays readable:
-// AUDIT_STREAM_MEASURE as in TestMeasure. It prints counts and the names of
-// programs only.
-func TestBlank_Legible(t *testing.T) {
-	name := os.Getenv("AUDIT_STREAM_MEASURE")
-	if name == "" {
+// realCommands is the command lines of a log of auditd's: AUDIT_STREAM_MEASURE, one or
+// more with a blank between them. Without it the test is skipped.
+func realCommands(t *testing.T) (out [][]string) {
+	t.Helper()
+	names := os.Getenv("AUDIT_STREAM_MEASURE")
+	if names == "" {
 		t.Skip("AUDIT_STREAM_MEASURE names no log")
 	}
-	b, err := os.ReadFile(name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	all, unreadN, changed := 0, 0, 0
-	progs := map[string]int{}
-	j := &joiner{}
-	for l := range strings.SplitSeq(string(b), "\n") {
-		r, ok := parseRecord(l)
-		if !ok || r.kind != "EXECVE" {
-			continue
+	for name := range strings.FieldsSeq(names) {
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
 		}
-		_ = j
-		var args []string
-		for _, f := range fields(r.body) {
-			if m := argRE.FindStringSubmatch(f.key); m != nil && m[2] == "" {
-				args = append(args, f.text())
+		for l := range strings.SplitSeq(string(b), "\n") {
+			r, ok := parseRecord(l)
+			if !ok || r.kind != "EXECVE" {
+				continue
+			}
+			var args []string
+			for _, f := range fields(r.body) {
+				if m := argRE.FindStringSubmatch(f.key); m != nil && m[2] == "" {
+					args = append(args, f.text())
+				}
+			}
+			if len(args) > 0 && !strings.ContainsRune(strings.Join(args, " "), 0xFFFD) {
+				out = append(out, args)
 			}
 		}
-		if len(args) == 0 {
-			continue
+	}
+	return out
+}
+
+// TestBlank_Legible says how much of a real log can still be read, with examples:
+// each as it leaves the house.
+func TestBlank_Legible(t *testing.T) {
+	kinds := map[string]int{}
+	examples := map[string][]string{}
+	seen := map[string]bool{}
+	hiddenRE := regexp.MustCompile(`\[(?:script of )?[0-9]+ bytes: [0-9a-f]{32}\]`)
+	all := realCommands(t)
+	rng := rand.New(rand.NewPCG(1, 1))
+	for _, k := range rng.Perm(len(all)) {
+		args := all[k]
+		got := Args(slices.Clone(args))
+		text := strings.Join(got, " ")
+		kind := "partly"
+		if slices.Equal(got, args) {
+			kind = "fully"
+		} else if rest := strings.TrimSpace(hiddenRE.ReplaceAllString(strings.Join(got[1:], " "), "")); rest == "" || regexp.MustCompile(`^(?:-[a-z]{1,3} ?)*$`).MatchString(rest) {
+			kind = "hidden"
 		}
-		all++
-		got := strings.Join(Args(slices.Clone(args)), "\x00")
-		if strings.Contains(got, "not read:") {
-			unreadN++
-			progs[args[0][strings.LastIndexByte(args[0], '/')+1:]]++
-		} else if got != strings.Join(args, "\x00") {
-			changed++
+		kinds[kind]++
+		if p := kind + got[0]; !seen[p] && len(text) < 220 && len(examples[kind]) < 10 && len(args) > 1 {
+			seen[p] = true
+			examples[kind] = append(examples[kind], hiddenRE.ReplaceAllStringFunc(text, func(h string) string { return h[:strings.IndexByte(h, ':')] + "]" }))
 		}
 	}
-	t.Logf("%d commands: %d with a part not read, %d with a part blanked", all, unreadN, changed)
-	type pn struct {
-		p string
-		n int
+	for _, k := range []string{"fully", "partly", "hidden"} {
+		t.Logf("%s: %d of %d, %.1f %%", k, kinds[k], len(all), 100*float64(kinds[k])/float64(len(all)))
+		for _, e := range examples[k] {
+			t.Logf("    %q", e)
+		}
 	}
-	var top []pn
-	for p, n := range progs {
-		top = append(top, pn{p, n})
+}
+
+// TestBlank_Mutated puts a secret in the place of one word of a real command, at
+// random, and counts how often it gets through: the lines are nobody's idea of
+// where a secret stands. It prints where, never a line.
+func TestBlank_Mutated(t *testing.T) {
+	all := realCommands(t)
+	wordRE := regexp.MustCompile(`[A-Za-z0-9_./:@%+-]+`)
+	for _, n := range []int{45, 20000} {
+		for _, w := range []string{secret, weak} {
+			rng := rand.New(rand.NewPCG(2, uint64(n)))
+			tried, through, names := 0, 0, 0
+			where := map[string]int{}
+			for tried < n {
+				args := slices.Clone(all[rng.IntN(len(all))])
+				if len(args) < 2 {
+					continue
+				}
+				i := 1 + rng.IntN(len(args)-1)
+				how := "a word"
+				if parts := wordRE.FindAllStringIndex(args[i], -1); len(parts) > 1 {
+					x := parts[rng.IntN(len(parts))]
+					args[i] = args[i][:x[0]] + w + args[i][x[1]:]
+					how = "in a word of " + fmt.Sprint(min(len(parts), 9)) + " parts"
+				} else {
+					args[i] = w
+				}
+				tried++
+				if got := byExec(args); strings.Contains(got, w) {
+					through++
+					// The name of a program, an option or a setting is no place for a
+					// secret; how many of them it is is said apart.
+					if at := strings.Index(got, w) + len(w); at < len(got) && got[at] == '=' || i == 1 && args[1] == w || strings.Contains(got, "--"+w) {
+						how += ", as a name"
+						names++
+					}
+					where[args[0][strings.LastIndexByte(args[0], '/')+1:]+", "+how]++
+				}
+			}
+			t.Logf("%s: %d of %d get through, %.2f %%; as a name %d, else %d, %.2f %%", w, through, tried, 100*float64(through)/float64(tried), names, through-names, 100*float64(through-names)/float64(tried))
+			for _, k := range slices.SortedFunc(maps.Keys(where), func(a, b string) int { return where[b] - where[a] })[:min(12, len(where))] {
+				t.Logf("    %d %s", where[k], k)
+			}
+		}
 	}
-	slices.SortFunc(top, func(a, b pn) int { return b.n - a.n })
-	t.Logf("not read, by program: %v", top[:min(len(top), 25)])
 }

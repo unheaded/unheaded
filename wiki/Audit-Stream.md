@@ -52,23 +52,36 @@ In `exec`, `auid` is the account that logged in, whatever `sudo` did after. In `
 
 ## Secrets
 
-Blanked before a line is numbered, by one set of rules for every source (`pkg/auditstream/tap/blank.go`): auditd's command lines, the command in what `sudo`, `pkexec` and `cron` log, and every other text.
+A word of a command line is hidden unless it is of a kind known to be harmless. That holds for every source: auditd's command lines, the command in what `sudo`, `pkexec` and `cron` log, and each command of a script behind `sh -c`, `ssh` or `su -c`.
 
-| What | Becomes |
+| Shown | Hidden |
 |---|---|
-| the value of an option, assignment, header or JSON key whose name has `pass`, `token`, `secret`, `key`, `cred` and the like in it | `[REDACTED:argument]` |
-| what is known of a program that takes a secret otherwise: `mysql -p`, `curl -u`, `sshpass`, `openssl`, `htpasswd`, `vault` and some seventy more | the same |
-| a login in an URL, tokens known by their first letters, a long word of capitals, small letters and digits, e-mail addresses | the same |
-| the script of a shell, of `ssh`, `su -c`, `eval` | read command by command; what is piped or written to a file by `echo`, here-documents and code for another interpreter go as length and hash |
-| the words of a program nobody listed, unless each is an option, a path, a number or an address | `[3 arguments, not read: <hash>]`; the program's name stays |
-| `NAME=value` before a command, unless the value is a path, a number or a variable | name and hash |
-| what auditd recorded of a terminal's keys | nothing of it |
+| a path; a file with a known ending; a number; an address; a unit of systemd | everything else, a single word too |
+| the bare name of an option: `--name`, `-x`, `-la` where the table knows the letters | several letters behind one `-` that the table does not know |
+| a word the table has for the program: `git commit`, `docker exec`, `systemctl restart` | the text of `echo`, a pattern of `grep`, a program for `sed`, `awk` or `python3 -c`, SQL, here-documents, comments |
+| the value of an option, if the table calls it harmless and nothing in it looks like a secret | the value of every other option, a path too |
+| the name in `NAME=value` | the value, unless the table has the name and it is a path or a number |
+| of an address of the web, the host | the rest of it, and all of one with a login |
 
-The hash has a key that stays on west (`blank.key` in the sender's state directory), so that whoever has a receiver cannot try a dictionary on it. `known_programs` in `sender.json` names programs whose words should be kept.
+What is hidden stands as its length and a hash: `git commit -m [31 bytes: 3f9c...]`. The hash has a key that stays on west (`blank.key` in the sender's state directory), so that nobody who has a receiver can try a dictionary on it. The same word has the same hash, so it is seen when it comes again.
 
-**It misses some.** A word that nothing gives away stays: `grep WORD`, `echo WORD`, `git commit -m "... WORD"`, a file's name. Two lists of command lines with a secret were written after the rules and tried once: 13 of 45 and 11 of 40 got through; six still do after the rules were extended, all of that kind. Of command lines nobody has thought of, expect one in four to get through. A secret that passed through a command line of west is a secret that may be on the receiver.
+**The table** is `pkg/auditstream/tap/programs.json`, built into the program. A file of the same form, named by `programs_file` in `sender.json`, adds to it (`deploy/audit-sender/programs.json.example`); no new build, only a restart. It can show more and never less. `"*"` is for every program.
 
-What it costs: in six of auditd's files of 2026-12-26, 57 to 90 of 100 commands stayed readable whole. The rest is mostly code given to `python3 -c` and here-documents.
+| Key of a program | |
+|---|---|
+| `words` | shown wherever they stand |
+| `letters`, `switches` | options without a value |
+| `values`, `shown` | options whose value is shown if it is a path, a number and so on; whatever it is, but for what looks like a secret |
+| `hex` | words of 7 to 64 hex digits are shown |
+| `runs`, `carries`, `shell`, `script`, `remote` | another command stands behind it |
+
+Try it before it leaves the house: `echo 'mytool start bob' | audit-sender show --programs FILE`.
+
+Every other text (what sshd or logind say of themselves, auditd's other records) is shown, but for the value behind a name that has `pass`, `token`, `secret`, `key` and the like in it, a login in an URL, tokens known by their first letters, a long word of capitals, small letters and digits, e-mail addresses, and all that auditd recorded of a terminal's keys.
+
+**What still gets through** is a plain word in a place that is shown: a file or directory named by it, the value of an option the table calls harmless (`psql -U WORD`), a program's name. Measured on 2026-12-26 with 292 command lines in six lists, and with a secret put in the place of a random word of 20,000 real commands of west: a made-up looking secret 0 of 292 and 5 of 20,000; a plain word 6 of 292 and 1,336 of 20,000, half of those as the name of a program or a setting.
+
+What it costs, on nine of auditd's files of that day: 47 of 100 commands stay readable whole, 48 in part, 5 show the program's name and options only.
 
 A row of `audit_events` with a secret in it goes as its place and hashes (`withheld`), and so does one that is too long.
 
@@ -86,7 +99,7 @@ A row of `audit_events` with a secret in it goes as its place and hashes (`withh
 | `exec`: `max_args_bytes`; `journal`: `max_message_bytes` | 4096 | longer ones are cut, and say so |
 | `journal`: `match`, `units` | auth, authpriv, `claude-code`; none | journalctl's matches; units whose login decisions are read |
 | `beat`, `farewell` | 1m, 10s | |
-| `known_programs` | none | above |
+| `programs_file` | none | above |
 | `textfile` | none | metrics for node_exporter |
 
 `/etc/audit-receiver/receiver.json` (`deploy/audit-receiver/receiver.json.example`), under `limits`: `silent` 5m, `restart` 10m, `max_away` 24h, `idle` 150s, `handshake` 10s, `skew` 5m, `again_after` 6h, `remind_after` 24h, `all_well` "Mon 09:00" (this machine's time; "never"), `mails_a_day` 20, `max_connections` 32, `max_file_bytes` 1 GiB, `max_day_bytes` 8 GiB a stream in 24 hours, `min_free_bytes` 1 GiB, `warn_used_percent` 80.

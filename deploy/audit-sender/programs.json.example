@@ -1,0 +1,6 @@
+{
+  "programs": {
+    "docker": {"words": ["unheaded-postgres", "unheaded-dashboard"]},
+    "mytool": {"words": ["start", "stop"], "switches": ["--fast"], "values": ["--input"], "shown": ["--profile"]}
+  }
+}

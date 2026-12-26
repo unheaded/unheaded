@@ -55,6 +55,35 @@ func TestExample(t *testing.T) {
 	if _, err := readConfig("../../deploy/audit-sender/sender.json.example"); err != nil {
 		t.Error(err)
 	}
+	b, err := os.ReadFile("../../deploy/audit-sender/programs.json.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tap.UseTable([]byte(`{}`)) }()
+	if err := tap.UseTable(b); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestShow(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "p.json")
+	if err := os.WriteFile(name, []byte(`{"programs": {"mytool": {"words": ["start"]}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { stdin = os.Stdin; _ = tap.UseTable([]byte(`{}`)) }()
+	for _, c := range []struct {
+		args []string
+		want string
+	}{{[]string{"show"}, "mytool [5 bytes: "}, {[]string{"show", "--programs", name}, "mytool start [4 bytes: "}} {
+		stdin = strings.NewReader("mytool start word\n")
+		var out, errs bytes.Buffer
+		if code := run(c.args, &out, &errs); code != 0 || !strings.HasPrefix(out.String(), c.want) {
+			t.Errorf("%v: %d %s%s", c.args, code, out.String(), errs.String())
+		}
+	}
+	if err := (&config{StateDir: t.TempDir(), ProgramsFile: "/nonexistent"}).prepare(); err == nil {
+		t.Error("a file that is not there, and no error")
+	}
 }
 
 func TestHashKey(t *testing.T) {

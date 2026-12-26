@@ -37,12 +37,15 @@ type Journal struct {
 	Program string
 }
 
+// claudeCode is the name a hook of Claude Code writes under.
+const claudeCode = "claude-code"
+
 // SourceJournal is the source of what Journal reads.
 const SourceJournal = "journal"
 
 // DefaultMatch is auth and authpriv, and what a hook of Claude Code writes under
 // its own name.
-var DefaultMatch = []string{"SYSLOG_FACILITY=4", "SYSLOG_FACILITY=10", "+", "SYSLOG_IDENTIFIER=claude-code"}
+var DefaultMatch = []string{"SYSLOG_FACILITY=4", "SYSLOG_FACILITY=10", "+", "SYSLOG_IDENTIFIER=" + claudeCode}
 
 const (
 	journalBatch = 200
@@ -126,7 +129,11 @@ func (t *Journal) record(e entry) (auditstream.Record, bool, error) {
 	} else if t.onlyDecisions(e) {
 		return auditstream.Record{}, false, nil
 	} else {
-		l.Msg = cut(Message(msg), most)
+		if e.str("SYSLOG_IDENTIFIER") == claudeCode && !commandRE.MatchString(msg) {
+			l.Msg = hidden(msg) // what a tool was told may be anything; a hook writes COMMAND=
+		} else {
+			l.Msg = cut(Message(msg), most)
+		}
 	}
 	data, err := auditstream.Marshal(l)
 	us, _ := strconv.ParseInt(e.str("__REALTIME_TIMESTAMP"), 10, 64)
@@ -136,7 +143,7 @@ func (t *Journal) record(e entry) (auditstream.Record, bool, error) {
 // onlyDecisions reports whether e is there because of its unit alone.
 func (t *Journal) onlyDecisions(e entry) bool {
 	f := e.str("SYSLOG_FACILITY")
-	if f == "4" || f == "10" || e.str("SYSLOG_IDENTIFIER") == "claude-code" {
+	if f == "4" || f == "10" || e.str("SYSLOG_IDENTIFIER") == claudeCode {
 		return false
 	}
 	unit := e.str("_SYSTEMD_UNIT")

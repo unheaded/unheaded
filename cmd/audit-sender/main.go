@@ -11,6 +11,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -47,6 +48,7 @@ var spec = cmdline.Spec{
 	Commands: []cmdline.Command{
 		{Name: "run", Purpose: "read the sources and send (--config)"},
 		{Name: "keygen", Purpose: "make this end's key and certificate (--dir, --name)"},
+		{Name: "show", Purpose: "read command lines and print them as they would be sent (--programs FILE to try; one a line on stdin)"},
 		{Name: "fingerprint", Purpose: "print a certificate's SHA-384, to compare by eye (--cert)"},
 	},
 	Examples: []string{"audit-sender run --config " + defaultConfig},
@@ -78,9 +80,9 @@ type config struct {
 		Max   int      `json:"max_message_bytes"`
 	} `json:"journal"`
 	AuditEvents bool `json:"audit_events"`
-	// KnownPrograms take no secret but behind an option or a name that says so:
-	// their words are kept (pkg/auditstream/tap/blank.go has its own list).
-	KnownPrograms []string `json:"known_programs"`
+	// ProgramsFile adds to what of a command line is shown (the form and what is
+	// built in: pkg/auditstream/tap/programs.json). It is read at the start.
+	ProgramsFile string `json:"programs_file"`
 
 	Textfile string               `json:"textfile"` // metrics for node_exporter; none when empty
 	Beat     auditstream.Duration `json:"beat"`
@@ -154,6 +156,9 @@ func readConfig(name string) (*config, error) {
 	return &c, nil
 }
 
+// stdin is a variable for the test.
+var stdin io.Reader = os.Stdin
+
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(args []string, stdout, stderr io.Writer) int {
@@ -191,6 +196,29 @@ func run(args []string, stdout, stderr io.Writer) int {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		if err := c.run(ctx, func(s string) { fmt.Fprintln(stderr, s) }); err != nil {
+			return fail(err)
+		}
+		return 0
+	case "show":
+		programs := fs.String("programs", "", "`FILE` to try (programs_file); the table that is built in alone when empty")
+		if code, done := parse(); done {
+			return code
+		}
+		if *programs != "" {
+			b, err := disk.ReadPath(*programs, 4<<20)
+			if err == nil {
+				err = tap.UseTable(b)
+			}
+			if err != nil {
+				return fail(err)
+			}
+		}
+		in := bufio.NewScanner(stdin)
+		in.Buffer(nil, 1<<20)
+		for in.Scan() {
+			fmt.Fprintln(stdout, tap.Script(in.Text()))
+		}
+		if err := in.Err(); err != nil {
 			return fail(err)
 		}
 		return 0
@@ -263,6 +291,23 @@ func (c *config) road(part string, r *receiver, key *auditstream.Key, placeOf st
 	return road, nil
 }
 
+// prepare gives the taps their key and what of a command line they may show.
+func (c *config) prepare() error {
+	if err := c.hashKey(); err != nil {
+		return err
+	}
+	if c.ProgramsFile != "" {
+		b, err := disk.ReadPath(c.ProgramsFile, 4<<20)
+		if err == nil {
+			err = tap.UseTable(b)
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", c.ProgramsFile, err)
+		}
+	}
+	return nil
+}
+
 const (
 	hashKeyFile = "blank.key"
 	hashKeySize = 48
@@ -296,10 +341,9 @@ func (c *config) run(ctx context.Context, log func(string)) error {
 	if err != nil {
 		return err
 	}
-	if err := c.hashKey(); err != nil {
+	if err := c.prepare(); err != nil {
 		return err
 	}
-	tap.UseKnown(c.KnownPrograms)
 	full, err := c.road(auditstream.PartFull, &c.Full, key, "", log)
 	if err != nil {
 		return err

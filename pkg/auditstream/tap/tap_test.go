@@ -61,7 +61,7 @@ func TestArgs(t *testing.T) {
 			t.Errorf("a short one: %q", got)
 		}
 	}
-	for _, c := range [][]string{{"docker", "run", "-p", "127.0.0.1:80:80", "nginx"}, {"mkdir", "-p", "a/b"}, {"ls", "--token-count"}, {"tar", "-pxf", "a"}, {"id", ""}} {
+	for _, c := range [][]string{{"docker", "run", "-p", "127.0.0.1:80:80"}, {"mkdir", "-p", "a/b"}, {"ls", "--token-count"}, {"tar", "-pxf", "a.tar"}, {"id", ""}} {
 		if got := Args(slices.Clone(c)); !slices.Equal(got, c) {
 			t.Errorf("%q is written as %q", c, got)
 		}
@@ -213,7 +213,7 @@ func TestExec_ACommand(t *testing.T) {
 	running(t, e, s)
 	eventually(t, "the command", func() bool { return len(s.all()) == 1 })
 	c := commands(t, s)[0]
-	if c.ID != id || !slices.Equal(c.Args, []string{"bash", "-c", "echo \"a b\" --token " + blanked, ""}) || c.AUID != "1000" || c.User != "govan" || c.UID != "1000" || c.EUID != "0" ||
+	if c.ID != id || !slices.Equal(c.Args, []string{"bash", "-c", "echo " + hidden("a b") + " --token " + hidden("hunter"+"2"), ""}) || c.AUID != "1000" || c.User != "govan" || c.UID != "1000" || c.EUID != "0" ||
 		c.Ses != "2" || c.TTY != "pts1" || c.PID != "11" || c.PPID != "10" || c.Exe != "/usr/bin/x" || c.Comm != "x" || c.CWD != "/home/govan/tmp" || c.Key != "cmd-root" || c.OK == nil || !*c.OK || c.Type != "" || c.Text != "" {
 		t.Errorf("read as %+v", c)
 	}
@@ -235,7 +235,7 @@ func TestExec_WhatElseIsThere(t *testing.T) {
 	running(t, e, s)
 	eventually(t, "three events", func() bool { return len(s.all()) == 3 })
 	c := commands(t, s)
-	if c[0].Type != "USER_CMD" || !strings.Contains(c[0].Text, "cmd=git --password "+blanked) || !strings.Contains(c[0].Text, "res=success") || strings.Contains(c[0].Text, "hunter") {
+	if c[0].Type != "USER_CMD" || !strings.Contains(c[0].Text, "cmd=git --password "+hidden("hunter"+"2")) || !strings.Contains(c[0].Text, "res=success") || strings.Contains(c[0].Text, "hunter") {
 		t.Errorf("sudo: %+v", c[0])
 	}
 	if c[1].Type != "TTY" || strings.Contains(string(s.all()[1].Data), hex.EncodeToString([]byte("hunter"))) {
@@ -272,16 +272,20 @@ func TestExec_LongArguments(t *testing.T) {
 	m := " msg=audit(" + id + "): "
 	h := func(s string) string { return hex.EncodeToString([]byte(s)) }
 	a.raw("type=SYSCALL" + m + "success=yes\ntype=EXECVE" + m + "argc=3 a0=\"echo\" a1_len=20 a1[0]=" + h("first ") + "\ntype=EXECVE" + m + "a1[1]=" + h("second") + "\ntype=EXECVE" + m + " a2=\"x\"\ntype=PROCTITLE" + m + "proctitle=\"sh\"\n")
-	a.run("echo", strings.Repeat("z", 9000), "last")
+	long := []string{"ls"}
+	for i := range 600 {
+		long = append(long, fmt.Sprintf("/a/directory/%03d", i))
+	}
+	a.run(long...)
 	s := &sink{}
 	running(t, e, s)
 	eventually(t, "two commands", func() bool { return len(s.all()) == 2 })
 	c := commands(t, s)
-	if !slices.Equal(c[0].Args, []string{"echo", "first second", "x"}) {
+	if !slices.Equal(c[0].Args, []string{"echo", hidden("first second"), hidden("x")}) {
 		t.Errorf("%q", c[0].Args)
 	}
-	if n := len(strings.Join(c[1].Args, "")); n > DefaultMaxArgs+100 || c[1].Cut < 9000-DefaultMaxArgs || !strings.Contains(c[1].Args[1], "[cut: 9000 bytes]") || c[1].Args[2] != "[cut: 1 more]" {
-		t.Errorf("%d bytes kept, %d cut, %.40q", n, c[1].Cut, c[1].Args[2:])
+	if n := len(strings.Join(c[1].Args, "")); n > DefaultMaxArgs+100 || c[1].Cut < 5000 || !strings.HasSuffix(c[1].Args[len(c[1].Args)-1], " more]") {
+		t.Errorf("%d bytes kept, %d cut, %q", n, c[1].Cut, c[1].Args[len(c[1].Args)-1])
 	}
 }
 
@@ -583,8 +587,10 @@ func TestJournal(t *testing.T) {
 	e := sudo("")
 	e["MESSAGE"] = []int{104, 105, 255}
 	add(e)
-	want := []string{"COMMAND=/usr/bin/git --password " + blanked, `auth {"event_type":"auth","result":"allowed","subject":"stevie","token":"[REDACTED:assignment]"}`, "hi\uFFFD"}
-	eventually(t, "three entries", func() bool { return slices.Equal(messages(t, s), want) })
+	hook := map[string]any{"MESSAGE": "the tool was told a word", "SYSLOG_IDENTIFIER": "claude-code", "SYSLOG_FACILITY": "3"}
+	add(hook)
+	want := []string{"COMMAND=/usr/bin/git --password " + hidden("hunter"+"2"), `auth {"event_type":"auth","result":"allowed","subject":"stevie","token":"[REDACTED:assignment]"}`, "hi\uFFFD", hidden("the tool was told a word")}
+	eventually(t, "four entries", func() bool { return slices.Equal(messages(t, s), want) })
 	r := s.all()[0]
 	var l logged
 	_ = json.Unmarshal(r.Data, &l)
@@ -603,7 +609,7 @@ func TestJournal(t *testing.T) {
 	stop = running(t, j, s)
 	eventually(t, "what came meanwhile", func() bool { m := messages(t, s); return m[len(m)-1] == "while nobody reads" })
 	_ = stop()
-	if n := len(s.all()); n != 4 {
+	if n := len(s.all()); n != 5 {
 		t.Errorf("%d entries, one of them twice: %v", n, messages(t, s))
 	}
 
@@ -611,9 +617,9 @@ func TestJournal(t *testing.T) {
 	for i := range 5 {
 		add(sudo(fmt.Sprint("n", i)))
 	}
-	vacuum(8)
+	vacuum(9)
 	stop = running(t, j, s)
-	eventually(t, "what is left", func() bool { return slices.Equal(messages(t, s)[4:], []string{"lost", "n2", "n3", "n4"}) })
+	eventually(t, "what is left", func() bool { return slices.Equal(messages(t, s)[5:], []string{"lost", "n2", "n3", "n4"}) })
 	if o := lostOf(s)[0]; o.Count != 2 || o.Source != SourceJournal {
 		t.Errorf("%+v", o)
 	}
