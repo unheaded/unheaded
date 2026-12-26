@@ -404,10 +404,11 @@ func FuzzChain_EveryEventIsOneRow(f *testing.F) {
 		f.Fatal(err)
 	}
 	f.Cleanup(func() { _ = read.Close() })
-	reader, err := NewDatabaseStorage(read, "")
-	if err != nil {
-		f.Fatal(err)
-	}
+	// Three processes run this, and audit_verifier may have two connections:
+	// the one that hands out the work opens none.
+	read.SetMaxOpenConns(1)
+	db.SetMaxOpenConns(1)
+	reader := &DatabaseStorage{db: read}
 	f.Fuzz(func(t *testing.T, id, typ, action, actor, key, value string, number float64, at int64, shape byte) {
 		var v any = value
 		switch shape % 8 {
