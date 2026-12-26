@@ -164,13 +164,26 @@ First close west's way in, then let the stream come. Everything here is done fro
        ForceCommand /usr/sbin/nologin
    ```
    `# sshd -t && systemctl reload ssh`, with your own session left open. `restrict` or `permitlisten` on the key alone is not enough: with them west may still connect to whatever orion reaches (`-L`, `-D`, `-W`), or run commands.
-3. Take every other key of west out of every account on orion (`# grep west /home/*/.ssh/authorized_keys* /root/.ssh/authorized_keys*`: sshd reads `authorized_keys2` too. Look at each key you do not know), and turn password logins off for all, in a file of its own that is read before the block above:
+3. Your own way in, before any other is shut. On the clean machine make a key, if it has none, and put it on orion while the password still works:
+   ```
+   $ ssh-keygen -t ed25519
+   $ ssh-copy-id YOUR-ACCOUNT@orion
+   ```
+   Leave this session on orion open, with a root shell in it, until step 5 is done. In a second window, from the clean machine:
+   ```
+   $ ssh -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no YOUR-ACCOUNT@orion
+   $ sudo -v
+   ```
+   Go on only if both work. Then, in the first window, take every other key of west out of every account on orion (`# grep west /home/*/.ssh/authorized_keys* /root/.ssh/authorized_keys*`: sshd reads `authorized_keys2` too. Look at each key you do not know, and leave the new one), and turn password logins off for all, in a file of its own that is read before the block above:
    ```
    # printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' > /etc/ssh/sshd_config.d/05-no-passwords.conf
    # sshd -t && systemctl reload ssh
    # sshd -T -C user=YOUR-ACCOUNT,host=x,addr=192.0.2.1 | grep -i -e passwordauth -e kbdinter      # no, twice
    ```
-   At the end of `10-tunnel.conf` it would hold for `tunnel` alone.
+   At the end of `10-tunnel.conf` it would hold for `tunnel` alone. Log in from the clean machine once more, in a new window, before you close the first. If that fails, the way back, in the first window or at orion's console:
+   ```
+   # rm /etc/ssh/sshd_config.d/05-no-passwords.conf && sshd -t && systemctl reload ssh
+   ```
 4. On west, the tunnel as `ssh -N -R PORT:127.0.0.1:22 tunnel@orion`. Written `-R 127.0.0.1:PORT:...` it does not match `localhost` and is refused.
 5. Check from west. Each has to fail:
 

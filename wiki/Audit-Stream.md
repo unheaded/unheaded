@@ -63,11 +63,11 @@ A word of a command line is hidden unless it is of a kind known to be harmless. 
 | the name in `NAME=value` | the value, unless the table has the name and it is a path or a number |
 | of an address of the web, the host | the rest of it, and all of one with a login |
 
-**Where a password belongs nothing is shown,** whatever it looks like and whatever the table says: the value of an option with `pass`, `token`, `secret`, `key` and the like in its name, the word behind such a word (`nmcli ... password X`), all that follows `login` or `passwd`, what `echo` and `printf` say, and every word of a program with such a name that the table does not know.
+**Where a password belongs nothing is shown,** whatever it looks like and whatever the table says: the value of an option with `pass`, `token`, `secret`, `key` and the like in its name, the word behind such a word (`nmcli ... password X`), all that follows `login` or `passwd`, what `echo` and `printf` say, and every word of a program with such a name that the built-in table does not know. A `programs_file` cannot change that: there only the built-in table says which words and options are harmless.
 
 What is hidden stands as its length and a hash: `git commit -m [31 bytes: 3f9c...]`. The hash has a key that stays on west (`blank.key` in the sender's state directory), so that nobody who has a receiver can try a dictionary on it. The same word has the same hash, so it is seen when it comes again. Whoever has a receiver learns the exact length and where the same word was used again; whoever also has an account on west can run a command with a guess and compare the hashes.
 
-**The table** is `pkg/auditstream/tap/programs.json`, built into the program. A file of the same form, named by `programs_file` in `sender.json`, adds to it (`deploy/audit-sender/programs.json.example`); no new build, only a restart. It can show more, but nothing in a place of a password; with `secret` it hides more. `"*"` is for every program. A file that is missing, is no such table or can be written by others is left out: the built-in table stands alone, the sender runs, its log has a warning, and both receivers mail "programs". `table` in the sender's `start` line is the SHA-384 over the tables in force, `table_error` why the file is not one of them: `cat pkg/auditstream/tap/programs.json FILE | sha384sum`.
+**The table** is `pkg/auditstream/tap/programs.json`, built into the program. A file of the same form, named by `programs_file` in `sender.json`, adds to it (`deploy/audit-sender/programs.json.example`); no new build, only a restart. It can show more, but nothing in a place of a password; with `secret` it hides more. `"*"` is for every program. A file that is missing, is no regular file, is no such table or can be written by others is left out: the built-in table stands alone, the sender runs, its log has a warning, and both receivers mail "programs". `table` in the sender's `start` line is the SHA-384 over the tables in force, `table_error` why the file is not one of them: `cat pkg/auditstream/tap/programs.json FILE | sha384sum`.
 
 | Key of a program | |
 |---|---|
@@ -76,7 +76,7 @@ What is hidden stands as its length and a hash: `git commit -m [31 bytes: 3f9c..
 | `values`, `shown` | options whose value is shown if it is a path, a number and so on; whatever it is, but for what looks like a secret |
 | `secret` | options and words with a secret behind them: never shown |
 | `numbers`, `hosts` | its words may be long numbers; names of hosts |
-| `files` | its words are files and patterns, so a word such as `token` has no secret behind it |
+| `files` | its words are files and patterns: in the built-in table, a word such as `token` then has no secret behind it |
 | `text` | what it says: no word is shown |
 | `hex` | words of 7 to 64 hex digits are shown |
 | `runs`, `carries`, `shell`, `script`, `remote` | another command stands behind it |
@@ -87,7 +87,7 @@ Every other text (what sshd or logind say of themselves, auditd's other records)
 
 **What still gets through:** a password that is a plain word (`swordfish`) leaves the house readable in about 5 of 100 places of a command line, because it stands where a file name, an option's harmless value or a program's name is shown; so never type a password on a command line: let the program ask for it, or give it a file (`--password-file`, `PGPASSFILE`) or a credential of systemd, and if one was typed, change it.
 
-Measured on 2026-12-26 with a secret put in the place of a random word of 20,000 real commands of west: the plain word 913 times, 523 of them as the name of a program or a setting; one with capitals, small letters and digits never. In the 106 lines a reviewer wrote before reading the table, a plain word, a number, a dotted name or a short random one gets through in 8 or 9, all of them the name of a file, a directory, a user or a program. Of what `openssl rand -base64` prints, nothing is shown in a place of a password; elsewhere 0.2 % of the shortest (6 bytes).
+Measured on 2026-12-26 with a secret put in the place of a random word of 20,000 real commands of west: the plain word 913 times, 523 of them as the name of a program or a setting; one with capitals, small letters and digits never. In the 106 lines a reviewer wrote before reading the table, a plain word, a number, a dotted name or a short random one gets through in 8 or 9, all of them the name of a file, a directory, a user or a program. A PIN of up to four digits is shown wherever nothing says that it is one: in 25 of the 106. Of what `openssl rand -base64` prints, nothing is shown in a place of a password; elsewhere 0.2 % of the shortest (6 bytes).
 
 What it costs depends on what runs: in nine of auditd's files of that afternoon 34 of 100 commands stay readable whole, 49 in part, and 17 show the program's name and options only; in nine of that morning, by the rule before, 47, 48 and 5.
 
@@ -128,7 +128,7 @@ A mail holds numbers and hashes, never a line.
 
 - **A silence, a gap and a break** are mailed at once, whatever was mailed before, and again every 24 hours while they last: a silence until lines come, the others until somebody has looked and runs `audit-receiver looked` there. Several of one kind are one mail.
 - **The rest** shares `mails_a_day`; the first of a kind at once, the next ones together after six hours. What was kept back is told once there is room.
-- **A mail the relay refuses** is tried again every hour and holds up no other; the weekly word says how many wait.
+- **A mail the relay refuses** is tried again every hour, or within ten minutes if the relay says that it may take it later (4xx), and holds up no other; the weekly word says how many wait.
 - **Once a week "all is well"**, with the newest number and hash of each stream, or what is not well. When it does not come, the receiver is dead or its way to the relay is cut, which nothing else tells.
 
 `alarms/` in the data directory has the first alarm of a kind in each minute and how many came after it, and once a minute which line had come.
