@@ -1,17 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The daily signed report (ADR-116, wiki/Service-Warden.md "The daily
-# report"): once a day `warden report` signs a UTC day, two counts and the
-# number of hosts, and scripts/monitoring/daily-report.sh pushes that file to
-# a small public repository whose own scheduled job fails when it is missing
-# or wrong. The report's account can read the warden's status file and write
-# to that one repository. It is not the warden's: the warden holds no
-# credential and reaches nothing outside this host.
+# report"): once a day `warden report` signs a UTC day, and
+# scripts/monitoring/daily-report.sh pushes that file to a small public
+# repository whose own scheduled job fails when it is missing or wrong. The
+# report's account can write to that one repository, and read the warden's
+# status file only where the counts are switched on. It is not the warden's:
+# the warden holds no credential and reaches nothing outside this host.
 #
 # As it is here it sends nothing: without DAILY_REPORT_REMOTE the run says
 # "not configured", exits 0 and writes unheaded_daily_report_configured 0.
 #
-# Account unheaded-daily-report, uid 16719 (pkg/uids). Install (the warden
-# runs on this host already):
+# Account unheaded-daily-report, uid 16719 (pkg/uids). Install (the warden's
+# binary is on this host already):
 #   sudo systemd-sysusers --inline '<the unheaded-daily-report line of deploy/sysusers.d/unheaded.conf>'
 #   sudo setfacl -m u:unheaded-daily-report:rwx /var/lib/unheaded/textfile
 #   sudo install -D -m 0755 scripts/monitoring/platform-schedule.sh scripts/monitoring/daily-report.sh -t /usr/local/lib/unheaded/monitoring/
@@ -33,8 +33,8 @@
 Description=Unheaded daily signed report (platform timer)
 Documentation=https://github.com/unheaded/unheaded/blob/develop/wiki/Service-Warden.md
 Wants=network-online.target
-# After a boot the warden needs one cycle; the script waits for it
-# (DAILY_REPORT_STATUS_WAIT).
+# With the counts on, the warden needs one cycle after a boot; the script waits
+# for it (DAILY_REPORT_STATUS_WAIT).
 After=network-online.target time-sync.target unheaded-warden.service
 
 [Service]
@@ -44,8 +44,9 @@ Environment=PLATFORM_SCHEDULE_RUNNER=/bin/bash
 Environment=DAILY_REPORT_METRICS_DIR=/var/lib/unheaded/textfile
 EnvironmentFile=-/etc/unheaded/daily-report.env
 ExecStart=/usr/local/lib/unheaded/monitoring/platform-schedule.sh daily-report /usr/local/lib/unheaded/monitoring/daily-report.sh /var/lib/unheaded/textfile
-# Four pushes of two minutes, five minutes apart, after five of waiting.
-TimeoutStartSec=45min
+# Five minutes of waiting, then four tries, five minutes apart, of a look, a
+# fetch and a push of two minutes each.
+TimeoutStartSec=60min
 Nice=10
 IOSchedulingClass=idle
 MemoryMax=256M
@@ -78,10 +79,10 @@ RestrictRealtime=yes
 RestrictSUIDSGID=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 # It goes to an address outside whose ranges change, so what it may not
-# reach is named: this house's networks, the overlay, link-local. A resolver
-# on one of them is allowed in the drop-in.
-IPAddressDeny=10.0.0.0/8 100.64.0.0/10 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/4 fc00::/7 fe80::/10 ff00::/8
-IPAddressAllow=localhost
+# reach is named: this host's own listeners (the Well is one), this house's
+# networks, the overlay, link-local. The resolver is allowed in the drop-in; on
+# a host with a local stub that is 127.0.0.53.
+IPAddressDeny=127.0.0.0/8 ::1/128 169.254.0.0/16 fe80::/10 224.0.0.0/4 ff00::/8 10.0.0.0/8 100.64.0.0/10 172.16.0.0/12 192.168.0.0/16 fc00::/7
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 RemoveIPC=yes

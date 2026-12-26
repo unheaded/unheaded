@@ -12,21 +12,32 @@
 # everything around the file: the commit's names, message and times are fixed
 # words and the start of the day, and nothing of this host.
 #
+# It replaces its own last commit and nothing else. The commit it last pushed is
+# in its state directory; when the branch holds another one, that is fetched and
+# must be a commit with no history whose only file is a report this key signed.
+# Then the push is bound to the commit that was looked at (--force-with-lease).
+# The remote's default branch, and main, master, develop and staging by name,
+# are refused. A refusal says what was found, and exits 2.
+#
 #   DAILY_REPORT_REMOTE       user@host:path or ssh://user@host/path. Unset or
 #                             empty: said, counted, and exit 0
 #   DAILY_REPORT_BRANCH       the branch that holds the file (report). It is
-#                             pushed over each day: never the default branch,
+#                             replaced each day: never the default branch,
 #                             where the job that reads it lives
 #   DAILY_REPORT_FILE         the file's name in the repository (report.txt)
-#   DAILY_REPORT_STATE_DIR    where the day's signed report stays ($STATE_DIRECTORY)
+#   DAILY_REPORT_STATE_DIR    where the day's signed report and the last pushed
+#                             commit stay ($STATE_DIRECTORY)
 #   DAILY_REPORT_METRICS_DIR  huginn's textfile directory; empty: no series
-#   DAILY_REPORT_STATUS       the warden's status file (/var/lib/unheaded/warden/status.json)
+#   DAILY_REPORT_COUNTS       on: the report also says how many signals were
+#                             checked, wait for a manual start, and are missing
+#                             or unreadable. In public. (off: a day, no more)
+#   DAILY_REPORT_STATUS       read with the counts only: the warden's status file (/var/lib/unheaded/warden/status.json)
 #   DAILY_REPORT_STATUS_AGE   how old it may be (3m)
 #   DAILY_REPORT_STATUS_WAIT  how long to wait for one that young (5m)
 #   DAILY_REPORT_WARDEN       the binary (/usr/local/bin/warden)
 #   DAILY_REPORT_TRIES        how often a push is tried (4)
 #   DAILY_REPORT_RETRY_WAIT   seconds between two tries (300)
-#   DAILY_REPORT_PUSH_TIMEOUT seconds one push may take (120)
+#   DAILY_REPORT_PUSH_TIMEOUT seconds one look, fetch or push may take (120)
 #   DAILY_REPORT_SSH_KEX      the key exchanges ssh may use (the hybrid ones)
 #
 # Three files come from $CREDENTIALS_DIRECTORY (systemd's LoadCredential=),
@@ -39,10 +50,11 @@
 #   unheaded_daily_report_configured                    1 with a remote, 0 without
 #   unheaded_daily_report_last_push_timestamp_seconds   the last push that was
 #                                 taken; no line when there has been none
-#   unheaded_daily_report_hosts   the hosts that report speaks for: 0 is a
-#                                 report that says nothing is known
+#   unheaded_daily_report_checked   with the counts: the signals that report
+#                                 says were checked; 0: nothing was known
 #
-# Exit: 0 pushed, or not configured; 1 no report or no push; 2 a setting.
+# Exit: 0 pushed, or not configured; 1 no report or no push; 2 a setting, or a
+# repository, that it will not push to.
 set -uo pipefail
 umask 077
 
@@ -54,13 +66,14 @@ branch="${DAILY_REPORT_BRANCH:-report}"
 file="${DAILY_REPORT_FILE:-report.txt}"
 state="${DAILY_REPORT_STATE_DIR:-${STATE_DIRECTORY:-}}"
 metrics="${DAILY_REPORT_METRICS_DIR:-}"
+counts="${DAILY_REPORT_COUNTS:-off}"
 warden="${DAILY_REPORT_WARDEN:-/usr/local/bin/warden}"
 tries="${DAILY_REPORT_TRIES:-4}"
 retry_wait="${DAILY_REPORT_RETRY_WAIT:-300}"
 push_timeout="${DAILY_REPORT_PUSH_TIMEOUT:-120}"
 kex="${DAILY_REPORT_SSH_KEX:-mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com}"
 
-work="" configured=0 pushed="" hosts=""
+work="" configured=0 pushed="" checked=""
 
 # old NAME: the value the last run left, if it is a number.
 old() {
@@ -71,7 +84,7 @@ old() {
 write_metrics() {
 	[[ -n "$metrics" ]] || return 0
 	local tmp="$metrics/.daily_report.tmp"
-	[[ -n "$pushed" ]] || { pushed="$(old unheaded_daily_report_last_push_timestamp_seconds)"; hosts="$(old unheaded_daily_report_hosts)"; }
+	[[ -n "$pushed" ]] || { pushed="$(old unheaded_daily_report_last_push_timestamp_seconds)"; [[ "$counts" != on ]] || checked="$(old unheaded_daily_report_checked)"; }
 	{
 		echo "# HELP unheaded_daily_report_configured 1 when the daily report has somewhere to go (DAILY_REPORT_REMOTE), 0 when none is sent."
 		echo "# TYPE unheaded_daily_report_configured gauge"
@@ -81,10 +94,10 @@ write_metrics() {
 			echo "# TYPE unheaded_daily_report_last_push_timestamp_seconds gauge"
 			echo "unheaded_daily_report_last_push_timestamp_seconds $pushed"
 		fi
-		if [[ -n "$hosts" ]]; then
-			echo "# HELP unheaded_daily_report_hosts Hosts the last report taken speaks for; 0: it says that nothing is known."
-			echo "# TYPE unheaded_daily_report_hosts gauge"
-			echo "unheaded_daily_report_hosts $hosts"
+		if [[ -n "$checked" ]]; then
+			echo "# HELP unheaded_daily_report_checked Signals the last report taken says were checked; 0: it says that nothing is known."
+			echo "# TYPE unheaded_daily_report_checked gauge"
+			echo "unheaded_daily_report_checked $checked"
 		fi
 	} >"$tmp" && chmod 0644 "$tmp" && mv -f "$tmp" "$metrics/daily_report.prom"
 }
@@ -112,6 +125,10 @@ name='[A-Za-z0-9_][A-Za-z0-9_.-]*'
 	die 2 "DAILY_REPORT_REMOTE is not user@host:path or ssh://user@host/path"
 [[ "$branch" =~ ^[A-Za-z0-9_][A-Za-z0-9_./-]*$ ]] || die 2 "DAILY_REPORT_BRANCH is not a branch name"
 git check-ref-format "refs/heads/$branch" || die 2 "DAILY_REPORT_BRANCH is not a branch name"
+case "${branch,,}" in
+main | master | develop | staging) die 2 "DAILY_REPORT_BRANCH is $branch, a name projects keep their work under: nothing was pushed" ;;
+esac
+[[ "$counts" == on || "$counts" == off ]] || die 2 "DAILY_REPORT_COUNTS is not on or off"
 [[ "$file" =~ ^$name$ && ${#file} -le 100 ]] || die 2 "DAILY_REPORT_FILE is not a file name"
 [[ "$kex" =~ ^[A-Za-z0-9@.,-]+$ ]] || die 2 "DAILY_REPORT_SSH_KEX is not a list of key exchanges"
 [[ "$tries" =~ ^[1-9][0-9]?$ ]] || die 2 "DAILY_REPORT_TRIES is not 1 to 99"
@@ -128,17 +145,69 @@ done
 
 # make_report leaves the day's signed file in $1.
 make_report() {
-	"$warden" report --key "$creds/report-key" --out "$1" \
-		--status "${DAILY_REPORT_STATUS:-/var/lib/unheaded/warden/status.json}" \
-		--max-status-age "${DAILY_REPORT_STATUS_AGE:-3m}" --wait "${DAILY_REPORT_STATUS_WAIT:-5m}"
+	local more=()
+	[[ "$counts" != on ]] || more=(--counts --status "${DAILY_REPORT_STATUS:-/var/lib/unheaded/warden/status.json}"
+		--max-status-age "${DAILY_REPORT_STATUS_AGE:-3m}" --wait "${DAILY_REPORT_STATUS_WAIT:-5m}")
+	"$warden" report --key "$creds/report-key" --out "$1" "${more[@]}"
 }
 
-# publish FILE: the only file of the only commit of the branch. git and ssh
+# refuse WORDS: this repository is not one to push to, and trying again will
+# not change that.
+refuse() { echo "daily-report: refused, nothing was pushed: $*" >&2; return 2; }
+
+# far ARGUMENT...: git against the other side, for a limited time. No file it
+# writes may pass 1 MiB: what is there may be somebody's whole project.
+far() {
+	local rc=0
+	(ulimit -c 0; ulimit -f 1024; exec timeout -k 10 "$push_timeout" "${clean[@]}" git -C "$work/repo" "$@") || rc=$?
+	[[ $rc -ne 124 && $rc -ne 137 ]] || echo "no answer in $push_timeout seconds" >&2
+	return "$rc"
+}
+
+# look finds what the push would replace and leaves its commit in $lease, empty
+# when the branch is not there. 1: could not be read now; 2: refused.
+look() {
+	local default have
+	far ls-remote --symref -- "$remote" HEAD "refs/heads/$branch" >"$work/refs" 2>"$err" || return 1
+	default="$(awk '$1 == "ref:" && $3 == "HEAD" { sub("^refs/heads/", "", $2); print $2; exit }' "$work/refs")"
+	have="$(awk -v r="refs/heads/$branch" '$2 == r { print $1; exit }' "$work/refs")"
+	lease=""
+	[[ -n "$default" ]] || { refuse "the repository has no default branch, and the first one pushed to it would become that: make it first"; return; }
+	[[ "$default" != "$branch" ]] || { refuse "$branch is the repository's default branch"; return; }
+	[[ -n "$have" ]] || return 0
+	[[ "$have" =~ ^[0-9a-f]{40,64}$ ]] || { echo "the branch has no commit's name" >"$err"; return 1; }
+	lease="$have"
+	[[ "$have" != "$mine" ]] || return 0
+	# The state: where it was pushed, and what.
+	! grep -qxF "$remote	$branch	$have" "$state/pushed" 2>/dev/null || return 0
+	ours "$have"
+}
+
+# ours COMMIT: whether the branch, which this script does not remember making,
+# holds no more than a report of this key.
+ours() {
+	local n parents
+	far fetch -q --depth=1 --no-tags -- "$remote" "+refs/heads/$branch:refs/found" 2>"$err" ||
+		{ echo "$branch holds a commit this host does not remember, which could not be read, or is larger than any report" >>"$err"; return 1; }
+	"${clean[@]}" git -C "$work/repo" cat-file commit refs/found >"$work/commit" 2>"$err" || return 1
+	[[ "$("${clean[@]}" git -C "$work/repo" rev-parse refs/found)" == "$1" ]] || { echo "$branch changed while it was read" >"$err"; return 1; }
+	parents="$(sed '/^$/q' "$work/commit" | grep -c '^parent ')"
+	[[ "$parents" -eq 0 ]] || { refuse "$branch at $1 has commits before it: it is somebody's history"; return; }
+	"${clean[@]}" git -C "$work/repo" ls-tree -r refs/found >"$work/tree" 2>"$err" || return 1
+	n="$(wc -l <"$work/tree")"
+	[[ "$n" -eq 1 ]] || { refuse "$branch at $1 holds $n files, not one report"; return; }
+	grep -qE "^100644 blob [0-9a-f]+	${file//./\\.}$" "$work/tree" || { refuse "$branch at $1 holds one file, and it is not $file"; return; }
+	(ulimit -c 0; ulimit -f 1024; exec "${clean[@]}" git -C "$work/repo" cat-file blob "refs/found:$file" >"$work/found") 2>"$err" || return 1
+	"$warden" own-report --key "$creds/report-key" "$work/found" >/dev/null 2>"$err" ||
+		{ refuse "$branch at $1 holds a $file that this host's report key did not sign (after a new key: delete that branch by hand)"; return; }
+}
+
+# publish FILE: 0 pushed, 1 not taken, 2 refused. The only file of the only commit of the branch. git and ssh
 # read no configuration but what is written here, talk to no agent, run no
 # hook, and take only the pinned host key. The commit is made of the bytes and
 # the day alone, so a second run of a day pushes the very same one.
 publish() {
-	local day err rc n=0
+	local day err rc mine lease n=0
 	work="$(mktemp -d "${TMPDIR:-/tmp}/daily-report.XXXXXX")" || return 1
 	err="$work/err"
 	day="$(date -u +%F)T00:00:00Z"
@@ -161,11 +230,22 @@ publish() {
 			"${clean[@]}" git -C "$work/repo" add -- "$file" &&
 			"${clean[@]}" git -C "$work/repo" commit -q --no-verify -m report
 	} >"$err" 2>&1 || { complain "$err"; return 1; }
+	mine="$("${clean[@]}" git -C "$work/repo" rev-parse HEAD)" || return 1
 	while :; do
 		n=$((n + 1))
-		timeout -k 10 "$push_timeout" "${clean[@]}" git -C "$work/repo" push -q --force -- "$remote" "HEAD:refs/heads/$branch" >"$err" 2>&1 && return 0
+		: >"$err"
+		look
 		rc=$?
-		[[ $rc -ne 124 && $rc -ne 137 ]] || echo "no answer in $push_timeout seconds" >>"$err"
+		[[ $rc -ne 2 ]] || return 2
+		if [[ $rc -eq 0 ]]; then
+			# With no commit to replace, the lease says that there must be none.
+			far push -q --force-with-lease="refs/heads/$branch:$lease" -- "$remote" "HEAD:refs/heads/$branch" >"$err" 2>&1
+			rc=$?
+		fi
+		if [[ $rc -eq 0 ]]; then
+			remember "$mine" || echo "daily-report: $state/pushed could not be written: the next run will read the branch instead" >&2
+			return 0
+		fi
 		echo "daily-report: push $n of $tries was not taken" >&2
 		complain "$err"
 		((n < tries)) || return 1
@@ -173,12 +253,20 @@ publish() {
 	done
 }
 
+# remember COMMIT: what the next run may replace without reading it.
+remember() { printf '%s\t%s\t%s\n' "$remote" "$branch" "$1" >"$state/.pushed.tmp" && mv -f "$state/.pushed.tmp" "$state/pushed"; }
+
 # complain FILE: the end of what git and the other side said, in plain letters.
 complain() { tail -n 5 -- "$1" | LC_ALL=C tr -cd '\40-\176\n' | cut -c1-200 | sed 's/^/daily-report:   /' >&2; }
 
 report="$state/report.txt"
 make_report "$report" || die 1 "there is no report to push"
-publish "$report" || die 1 "the report was not pushed: whoever waits for it will say that it is missing"
+publish "$report"
+case $? in
+0) ;;
+2) exit 2 ;;
+*) die 1 "the report was not pushed: whoever waits for it will say that it is missing" ;;
+esac
 pushed="$(date +%s)"
-hosts="$(sed -n '1s/.*"hosts":\([0-9]\{1,3\}\)}$/\1/p' "$report")"
+checked="$(sed -n '1s/.*"checked":\([0-9]\{1,6\}\),.*/\1/p' "$report")"
 say "pushed"
