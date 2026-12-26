@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"html"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -300,23 +302,40 @@ var nasty = []string{
 	"<", "&lt;", "<span class=\"hl-k\">", "</span>", "\\u{", "'\\u{1", "\\x", "\"\\u{1", "+", "\n+", "\n-", "\n@@", "\ndiff ", "\n---", "\n+++",
 }
 
+func threadCPU() time.Duration {
+	const rusageThread = 1
+	var u syscall.Rusage
+	if err := syscall.Getrusage(rusageThread, &u); err != nil {
+		panic(err)
+	}
+	return time.Duration(u.Utime.Nano() + u.Stime.Nano())
+}
+
 // TestTimeIsLinear gives every language twice the largest block of every nasty
 // beginning. A pass over it takes some milliseconds, some tens with the race
 // detector; one that is quadratic takes many seconds. A pass that is slow on
-// every try is then judged by how it grows, not by the clock alone: a busy
+// every try is then judged by how it grows, not by its time alone: a busy
 // machine makes every pass slow, and only a quadratic one takes sixteen times
-// as long for four times the text.
+// as long for four times the text. What is counted is the CPU time the pass
+// used, not the time others had the processor.
 func TestTimeIsLinear(t *testing.T) {
 	const size, limit, tries = 2 * MaxBlockBytes, time.Second, 3
+	// The CPU time of the pass's own thread, or limit if the pass is still
+	// going after so long on the clock.
 	took := func(l *language, code string, limit time.Duration) time.Duration {
-		done := make(chan struct{})
-		start := time.Now()
-		go func() { l.highlight(code); close(done) }()
+		done := make(chan time.Duration, 1)
+		go func() {
+			runtime.LockOSThread() // never unlocked: the thread ends with the goroutine
+			start := threadCPU()
+			l.highlight(code)
+			done <- threadCPU() - start
+		}()
 		select {
-		case <-done:
-		case <-time.After(limit):
+		case d := <-done:
+			return d
+		case <-time.After(20 * limit):
+			return 20 * limit
 		}
-		return time.Since(start)
 	}
 	best := func(l *language, code string, limit time.Duration) time.Duration {
 		d := took(l, code, limit)
@@ -340,7 +359,7 @@ func TestTimeIsLinear(t *testing.T) {
 				if best(l, block(size), limit) < limit {
 					continue
 				}
-				const patience = 20 * time.Second
+				const patience = 5 * time.Second
 				whole := best(l, block(size), patience)
 				quarter := best(l, block(size/4), patience)
 				if whole >= patience || whole > 9*quarter {
