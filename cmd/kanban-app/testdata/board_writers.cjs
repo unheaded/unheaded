@@ -40,6 +40,8 @@ async function page() {
         ok: status < 400, status, headers: { get: () => 'application/json' }, json: async () => structuredClone(body)
     });
     server.json = json;
+    server.read = [];
+    server.other = () => json(200, { tasks: [] });
     const fetch = async (url, o = {}) => {
         const u = new URL(url, doc.baseURI);
         const method = o.method || 'GET';
@@ -48,7 +50,7 @@ async function page() {
             if (server.answer) return server.answer(method, u, body);
             return json(200, { tasks: [...server.cards.values()], count: server.cards.size, board: server.board });
         }
-        if (method === 'GET') return json(200, { tasks: [] });
+        if (method === 'GET') { server.read.push(u.pathname); return server.other(u); }
         server.asked.push({ method, path: u.pathname, seen: body ? body.updated_at : u.searchParams.get('updated_at'), body });
         if (server.answer) return server.answer(method, u, body);
         // The server's rule: the card as it was seen, or 409.
@@ -69,11 +71,13 @@ async function page() {
         server.cards.set(id, saved);
         return json(200, { task: saved });
     };
+    const p = { later: [] };
     const ctx = vm.createContext({
         window: win, document: doc, fetch, URL, AbortController, structuredClone,
         console: { log() {}, warn() {}, error() {} },
         CustomEvent: class { constructor(type, o) { this.type = type; this.detail = o?.detail; } },
-        setTimeout: f => { setImmediate(f); return 0; }, clearTimeout() {}, requestAnimationFrame() {}, setInterval() {}, clearInterval() {},
+        // At once, except what the page puts off for more than a second.
+        setTimeout: (f, ms) => { if (ms > 1000 && ms < 10000 && ms !== 4000) p.later.push({ f, ms }); else setImmediate(f); return 0; }, clearTimeout() {}, requestAnimationFrame() {}, setInterval() {}, clearInterval() {},
         WebSocketClient: {
             ConnectionState: {}, connect: async () => {}, onStatusChange() {},
             on: (type, f) => (stream[type] ||= []).push(f)
@@ -81,15 +85,17 @@ async function page() {
     });
     const dir = process.argv[2];
     // One script scope, as the page's <script> tags share one.
-    vm.runInContext(['api.js', 'cards.js', 'board.js', 'app.js'].map(f => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n'), ctx);
-    const p = {
+    vm.runInContext(['api.js', 'cards.js', 'board.js', 'app.js', 'archive.js'].map(f => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n'), ctx);
+    Object.assign(p, {
         el, server, win, Board: win.Board,
         send: async (type, data) => { for (const f of stream[type] || []) await f(data); },
         edit: card => win.dispatchEvent({ type: 'task:edit', detail: { task: { ...card } } }),
         save: () => el('taskForm').fire('submit'),
         toasts: []
-    };
-    p.start = async () => { await win.App.init(); };
+    });
+    p.tick = async () => { for (let i = 0; i < 20; i++) await new Promise(setImmediate); };
+    win.API.configure({ retryDelay: 0 });
+    p.start = async () => { await win.App.init(); doc.on.DOMContentLoaded.at(-1)(); };
     const container = el('toastContainer');
     container.appendChild = t => p.toasts.push(t.innerHTML);
     return p;
@@ -256,6 +262,123 @@ tests['a change told while the board loads is not lost'] = async () => {
     };
     await p.Board.loadTasks({ quiet: true });
     assert.equal(p.Board.getTask('a').status, 'done');
+};
+
+// hold makes the next write wait: until its result decides what comes back.
+const hold = p => new Promise(started => {
+    p.server.answer = (method, u, body) => {
+        p.server.answer = null;
+        return new Promise(answer => started({ answer, method, u, body }));
+    };
+});
+
+tests['an answer for a card whose form was closed does not touch the form open now'] = async () => {
+    const theirs = card('a', { description: 'theirs', updated_at: 'v2' });
+    const outcomes = {
+        changed: p => p.server.json(409, { error: 'x', reason: 'changed', task: theirs }),
+        deleted: p => p.server.json(409, { error: 'x', reason: 'deleted', task: theirs }),
+        saved: p => p.server.json(200, { task: theirs }),
+        failed: p => p.server.json(500, { error: 'x' })
+    };
+    for (const [name, answer] of Object.entries(outcomes)) {
+        const p = await page();
+        p.server.cards.set('a', card('a')); p.server.cards.set('b', card('b'));
+        await p.start();
+        p.edit(p.server.cards.get('a'));
+        p.el('taskDescription').value = 'for a';
+        const held = hold(p);
+        const saving = p.save();
+        const request = await held;
+        await p.el('modalClose').fire('click');
+        p.edit(p.server.cards.get('b'));
+        p.el('taskDescription').value = 'for b';
+        if (name === 'failed') p.server.answer = () => answer(p); // API tries again
+        request.answer(answer(p));
+        await saving;
+        p.server.answer = null;
+        assert.ok(p.el('taskModal').classList.contains('active'), name + ': the form for b stays open');
+        assert.equal(p.el('taskDescription').value, 'for b', name);
+        assert.ok(p.el('taskNotice').hidden, name + ': no notice about a over b');
+        assert.equal(p.el('modalSubmit').textContent, 'Save Changes', name);
+        await p.save();
+        assert.deepEqual([p.server.asked.at(-1).path, p.server.asked.at(-1).body.description], ['/api/v1/tasks/b', 'for b'], name);
+        assert.equal(p.server.cards.get('b').description, 'for b', name);
+    }
+};
+
+tests['the same card opened again is another form'] = async () => {
+    const p = await page();
+    p.server.cards.set('a', card('a'));
+    await p.start();
+    p.edit(p.server.cards.get('a'));
+    p.el('taskDescription').value = 'first';
+    const held = hold(p);
+    const saving = p.save();
+    const request = await held;
+    await p.el('modalClose').fire('click');
+    p.edit(p.server.cards.get('a'));
+    p.el('taskDescription').value = 'second';
+    request.answer(p.server.json(200, { task: card('a', { description: 'first', updated_at: 'v2' }) }));
+    await saving;
+    assert.equal(p.el('taskDescription').value, 'second');
+    assert.ok(p.el('taskModal').classList.contains('active'));
+};
+
+tests['a new card typed while a save is on its way stays a new card'] = async () => {
+    const p = await page();
+    p.server.cards.set('a', card('a'));
+    await p.start();
+    p.edit(p.server.cards.get('a'));
+    p.el('taskDescription').value = 'x';
+    const held = hold(p);
+    const saving = p.save();
+    const request = await held;
+    await p.el('modalClose').fire('click');
+    await p.el('newTaskBtn').fire('click');
+    p.el('taskTitle').value = 'new one';
+    request.answer(p.server.json(409, { error: 'x', reason: 'deleted', task: card('a', { updated_at: 'v2' }) }));
+    await saving;
+    assert.equal(p.el('modalSubmit').textContent, 'Create Task');
+    await p.save();
+    assert.deepEqual([p.server.asked.at(-1).method, p.server.asked.at(-1).body.title], ['POST', 'new one']);
+};
+
+tests['a late answer to a delete does not turn the next delete to another card'] = async () => {
+    for (const reason of ['changed', 'deleted']) {
+        const p = await page();
+        p.server.cards.set('a', card('a')); p.server.cards.set('b', card('b', { title: 'b title' }));
+        await p.start();
+        p.win.dispatchEvent({ type: 'task:delete', detail: { task: card('a') } });
+        const held = hold(p);
+        const deleting = p.el('deleteConfirm').fire('click');
+        const request = await held;
+        await p.el('deleteClose').fire('click');
+        p.win.dispatchEvent({ type: 'task:delete', detail: { task: card('b', { title: 'b title' }) } });
+        request.answer(p.server.json(409, { error: 'x', reason, task: card('a', { updated_at: 'v2' }) }));
+        await deleting;
+        assert.ok(p.el('deleteModal').classList.contains('active'), reason);
+        assert.equal(p.el('deleteTaskTitle').textContent, 'b title', reason);
+        await p.el('deleteConfirm').fire('click');
+        assert.equal(p.server.asked.at(-1).path, '/api/v1/tasks/b', reason);
+        assert.ok(p.server.cards.has('a'), reason);
+    }
+};
+
+tests['a late answer to a delete leaves the form open now on its card'] = async () => {
+    const p = await page();
+    p.server.cards.set('a', card('a')); p.server.cards.set('b', card('b'));
+    await p.start();
+    p.win.dispatchEvent({ type: 'task:delete', detail: { task: card('a') } });
+    const held = hold(p);
+    const deleting = p.el('deleteConfirm').fire('click');
+    const request = await held;
+    await p.el('deleteClose').fire('click');
+    p.edit(p.server.cards.get('b'));
+    p.el('taskTitle').value = 'new b';
+    request.answer(p.server.json(200, {}));
+    await deleting;
+    await p.save();
+    assert.deepEqual([p.server.asked.at(-1).method, p.server.asked.at(-1).path], ['PUT', '/api/v1/tasks/b']);
 };
 
 (async () => {

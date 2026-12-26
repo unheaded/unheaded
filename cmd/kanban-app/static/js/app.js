@@ -62,6 +62,11 @@ const App = (function() {
     let currentTask = null;
     let isEditMode = false;
     let formStart = null; // the edit form as it was filled from currentTask
+    // Counts the forms and dialogs opened and closed. A save or a delete takes
+    // the number when it is sent; when its answer comes and the number is
+    // another, the person has moved on, and the answer may not touch what is
+    // open now.
+    let opened = 0;
 
     /**
      * Initialize the application
@@ -217,10 +222,10 @@ const App = (function() {
 
         // The stream starts with the cards. After a break they may hold what
         // the page missed; the first time, init loads the board itself.
-        let opened = false;
+        let started = false;
         WebSocketClient.on('tasks.loaded', () => {
-            if (opened) Board.loadTasks({ quiet: true });
-            opened = true;
+            if (started) Board.loadTasks({ quiet: true });
+            started = true;
         });
 
         // Timeline event handlers - THE META MOMENT
@@ -431,6 +436,7 @@ const App = (function() {
      * Open modal for creating a new task
      */
     function openNewTaskModal() {
+        opened++;
         isEditMode = false;
         currentTask = null;
         formStart = null;
@@ -463,6 +469,7 @@ const App = (function() {
      * @param {Object} task - Task to edit
      */
     function openEditTaskModal(task) {
+        opened++;
         isEditMode = true;
         currentTask = task;
 
@@ -582,6 +589,7 @@ const App = (function() {
      * Close task modal
      */
     function closeTaskModal() {
+        opened++;
         elements.taskModal.classList.remove('active');
         elements.taskForm.reset();
         currentTask = null;
@@ -617,18 +625,20 @@ const App = (function() {
         elements.modalSubmit.disabled = true;
         elements.modalCancel.disabled = true;
         let label = elements.modalSubmit.textContent;
+        const sent = opened;
+        const card = isEditMode ? currentTask : null;
         elements.modalSubmit.textContent = isEditMode ? 'Saving...' : 'Creating...';
         elements.modalSubmit.classList.add('loading');
 
         try {
             let task;
 
-            if (isEditMode && currentTask) {
+            if (card) {
                 // Only what the person changed, on the card they saw
                 const typed = readForm();
                 const changes = Object.fromEntries(Object.entries(taskData).filter(([key]) => typed[key] !== formStart[key]));
                 if (Object.keys(changes).length > 0) {
-                    task = await API.tasks.update(currentTask.id, changes, currentTask.updated_at);
+                    task = await API.tasks.update(card.id, changes, card.updated_at);
                     Board.applySaved(task);
                     Board.showToast('success', 'Task updated', task.title);
                 }
@@ -639,15 +649,18 @@ const App = (function() {
                 Board.showToast('success', 'Task created', task.title);
             }
 
-            closeTaskModal();
+            if (sent === opened) closeTaskModal();
 
         } catch (error) {
             console.error('[App] Task submission failed:', error);
             // Keep modal open on error so user can retry
-            if (isEditMode && Board.showFound(error) && error.data.reason === 'changed') {
+            const found = Board.showFound(error);
+            if (card && error.status === 404 && isGone(error, card.id)) Board.removeTask(card.id);
+            if (sent !== opened) {
+                Board.showToast('error', 'Not saved', `${taskData.title}: ${error.message || 'An unexpected error occurred'}`);
+            } else if (card && found && error.data.reason === 'changed') {
                 keepTypedOn(error.data.task);
-            } else if (isEditMode && isGone(error, currentTask.id)) {
-                if (error.status === 404) Board.removeTask(currentTask.id);
+            } else if (card && isGone(error, card.id)) {
                 keepTypedAsNew(error.data?.reason || 'deleted');
                 label = 'Save as New Card';
             } else {
@@ -656,7 +669,7 @@ const App = (function() {
         } finally {
             elements.modalSubmit.disabled = false;
             elements.modalCancel.disabled = false;
-            elements.modalSubmit.textContent = label;
+            if (sent === opened) elements.modalSubmit.textContent = label;
             elements.modalSubmit.classList.remove('loading');
         }
     }
@@ -670,6 +683,7 @@ const App = (function() {
      * @param {Object} task - Task to display
      */
     function openDetailModal(task) {
+        opened++;
         currentTask = task;
         const notice = document.getElementById('detailNotice');
         if (notice) notice.hidden = true;
@@ -812,6 +826,7 @@ const App = (function() {
      * @param {Object} task - Task to delete
      */
     function openDeleteModal(task) {
+        opened++;
         currentTask = task;
         elements.deleteTaskTitle.textContent = task.title;
         showDeleteNotice('');
@@ -829,6 +844,7 @@ const App = (function() {
      * Close delete modal
      */
     function closeDeleteModal() {
+        opened++;
         elements.deleteModal.classList.remove('active');
     }
 
@@ -838,8 +854,10 @@ const App = (function() {
     async function confirmDelete() {
         if (!currentTask) return;
 
-        const taskId = currentTask.id;
-        const taskTitle = currentTask.title;
+        const card = currentTask;
+        const taskId = card.id;
+        const taskTitle = card.title;
+        const sent = opened;
 
         elements.deleteConfirm.disabled = true;
         elements.deleteCancel.disabled = true;
@@ -847,23 +865,26 @@ const App = (function() {
         elements.deleteConfirm.classList.add('loading');
 
         try {
-            await API.tasks.delete(taskId, currentTask.updated_at);
+            await API.tasks.delete(taskId, card.updated_at);
             Board.removeTask(taskId);
             Board.showToast('success', 'Task deleted', taskTitle);
-            closeDeleteModal();
+            if (sent === opened) closeDeleteModal();
 
         } catch (error) {
             console.error('[App] Delete failed:', error);
             // Keep modal open on error
-            if (Board.showFound(error) && error.data.reason === 'changed') {
+            const found = Board.showFound(error);
+            if (isGone(error, taskId) && error.data?.reason !== 'changed') {
+                Board.removeTask(taskId);
+                Board.showToast('info', 'Already gone', `${taskTitle}: ${error.data?.reason || 'deleted'} by someone else`);
+                if (sent === opened) closeDeleteModal();
+            } else if (sent !== opened) {
+                Board.showToast('error', 'Not deleted', `${taskTitle}: ${error.message || 'Could not delete task'}`);
+            } else if (found) {
                 currentTask = error.data.task;
                 elements.deleteTaskTitle.textContent = currentTask.title;
                 showDeleteNotice('Someone else changed this card since you opened it, and nothing was deleted. It is now in ' +
                     `${Cards.STATUS_NAMES[currentTask.status] || currentTask.status}, owner ${currentTask.owner || 'nobody'}. Delete it as it is now?`);
-            } else if (isGone(error, taskId)) {
-                Board.removeTask(taskId);
-                Board.showToast('info', 'Already gone', `${taskTitle}: ${error.data?.reason || 'deleted'} by someone else`);
-                closeDeleteModal();
             } else {
                 Board.showToast('error', 'Delete failed', error.message || 'Could not delete task');
             }
@@ -872,7 +893,7 @@ const App = (function() {
             elements.deleteCancel.disabled = false;
             elements.deleteConfirm.textContent = 'Delete Task';
             elements.deleteConfirm.classList.remove('loading');
-            if (!elements.deleteModal.classList.contains('active')) {
+            if (currentTask === card && !elements.deleteModal.classList.contains('active')) {
                 currentTask = null;
             }
         }
