@@ -169,6 +169,63 @@ func TestBoardWriters_ADeleteWins(t *testing.T) {
 	}
 }
 
+// Each condition of a delete, a restore and an edit is in the statement: a
+// request that meets the card in another state writes nothing.
+func TestBoardWriters_EachConditionHolds(t *testing.T) {
+	db, s := wellDSN(t, "WELL_TEST_KANBAN_DSN"), wellBoard(t)
+	type row struct {
+		title, updated    string
+		deleted, archived bool
+	}
+	get := func(id string) (r row) {
+		t.Helper()
+		if err := db.QueryRow(`SELECT title, updated_at::text, deleted_at IS NOT NULL, archived_at IS NOT NULL FROM kanban_tasks WHERE id = $1`, id).
+			Scan(&r.title, &r.updated, &r.deleted, &r.archived); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	for _, tc := range []struct {
+		name, state, method, path, reason string
+		stale                             bool
+	}{
+		{"delete of a card changed since", "", "DELETE", "", "changed", true},
+		{"delete of an archived card", "archived_at = now()", "DELETE", "", "archived", false},
+		{"restore of a deleted card changed since", "deleted_at = now()", "POST", "/restore", "deleted", true},
+		{"restore of an archived card changed since", "archived_at = now()", "POST", "/restore", "archived", true},
+		{"restore of a card on the board", "", "POST", "/restore", "changed", false},
+		{"edit of an archived card", "archived_at = now()", "PUT", "", "archived", false},
+		{"edit of a deleted card", "deleted_at = now()", "PUT", "", "deleted", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id := "cond-" + zhenagent.NewRunID()
+			sqlDo(t, db, `INSERT INTO kanban_tasks (id, title) VALUES ($1, 't')`, id)
+			if tc.state != "" {
+				sqlDo(t, db, `UPDATE kanban_tasks SET `+tc.state+` WHERE id = $1`, id)
+			}
+			card, err := s.store.GetTask(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.stale {
+				sqlDo(t, db, `UPDATE kanban_tasks SET title = 'theirs' WHERE id = $1`, id)
+			}
+			before := get(id)
+			path, body := "/api/v1/tasks/"+id+tc.path+"?"+seenQuery(card.UpdatedAt), ""
+			if tc.method == "PUT" {
+				path, body = "/api/v1/tasks/"+id, `{"title":"mine","updated_at":"`+at(*card)+`"}`
+			}
+			code, m := call(s, tc.method, path, body)
+			if code != http.StatusConflict || m["reason"] != tc.reason {
+				t.Errorf("%d %v, want 409 %s", code, m, tc.reason)
+			}
+			if now := get(id); now != before {
+				t.Errorf("it wrote: %+v, was %+v", now, before)
+			}
+		})
+	}
+}
+
 // The worker's claim and the page's save on one card: the page is told, the
 // claim stays; and the worker leaves a card a person took.
 func TestBoardWriters_TheWorkerAndThePage(t *testing.T) {

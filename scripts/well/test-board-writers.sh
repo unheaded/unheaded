@@ -9,7 +9,8 @@
 #   1. two boards and an SQL writer race on one card: every change is in it at
 #      the end, and some saves were refused on the way (else they never raced);
 #   2. a card deleted while the page saves it stays deleted, a create does not
-#      bring it back, restore does, once;
+#      bring it back, restore does, once; a delete, a restore or an edit that
+#      meets the card in another state writes nothing;
 #   3. a save on a card the worker claimed is refused with the card as it is;
 #      the worker leaves a card a person moved, took or deleted;
 #   4. the board's one question to the Well sees every kind of change, one
@@ -86,7 +87,8 @@ export WELL_TEST_ZHEN_DSN="postgres://app_zhen:$ZPW@127.0.0.1:$PORT/unheaded_zhe
 status=0
 (cd "$R" && go test -count=1 -p 1 -race -tags wellint -run '^(TestBoardWriters_|TestBoardProduction_|TestWellMoveCard_)' -v \
 	./cmd/kanban-app/ ./pkg/zhenagent/ ./cmd/zhen-agentd/) >"$TMP/go.out" 2>&1 || status=$?
-for name in TestBoardWriters_TwoBoardsAndSQLRace TestBoardWriters_ADeleteWins TestBoardWriters_TheWorkerAndThePage \
+for name in TestBoardWriters_TwoBoardsAndSQLRace TestBoardWriters_ADeleteWins TestBoardWriters_EachConditionHolds \
+	TestBoardWriters_TheWorkerAndThePage \
 	TestBoardWriters_TheDigestSeesEveryChange TestBoardWriters_TenPagesOneQuestion TestWellMoveCard_LeavesOthersChanges \
 	TestBoardWriters_TheChampion TestBoardProduction_HandToZhen \
 	TestBoardProduction_AgentRun; do
@@ -168,7 +170,7 @@ else
 fi
 
 # What the board's question costs the server, for the report.
-echo "the question: $(sa "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) SELECT count(*)::text || ':' || COALESCE(sum(hashtextextended(id || ':' || xmin::text, 0)), 0)::text FROM kanban_tasks" | grep Execution | sed 's/^ *//') over $(sa 'SELECT count(*) FROM kanban_tasks') cards"
+echo "the question: $(sa "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) SELECT COALESCE(sum(hashtextextended(id || ':' || xmin::text, 0)), 0)::text FROM kanban_tasks" | grep Execution | sed 's/^ *//') over $(sa 'SELECT count(*) FROM kanban_tasks') cards"
 
 if ((fails > 0)); then echo "$fails check(s) failed"; exit 1; fi
 echo "all checks passed"

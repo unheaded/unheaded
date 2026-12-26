@@ -83,6 +83,11 @@ func TestBoardWriters_TheChampion(t *testing.T) {
 		t.Errorf("after the second try: %s %s %s", title, status, owner)
 	}
 
+	// What this daemon wrote it has seen: the next update goes on top.
+	if err := st.UpdateTask(ctx, "ch-1", map[string]any{"progress": 50}); err != nil {
+		t.Errorf("a second update of our own: %v", err)
+	}
+
 	// What kanban_list showed is what the next update is made on.
 	do(`INSERT INTO kanban_tasks (id, title) VALUES ('ch-2', 'listed')`)
 	if _, err := st.ListTasks(ctx); err != nil {

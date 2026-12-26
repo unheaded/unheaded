@@ -232,13 +232,13 @@ func (s *KanbanStore) DeleteTask(ctx context.Context, id string, seen time.Time)
 }
 
 // Digest is a short text that differs after any change to any card, by
-// anyone: the number of rows and a sum over each row's id and version (xmin,
-// the transaction that wrote it). MAX(updated_at) would miss a hard delete,
+// anyone: a sum over each row's id and version (xmin, the transaction that
+// wrote it). MAX(updated_at) would miss a hard delete,
 // and an update by a transaction that began before the newest one.
 func (s *KanbanStore) Digest(ctx context.Context) (string, error) {
 	var d string
 	err := s.db.QueryRowContext(ctx, `
-		SELECT count(*)::text || ':' || COALESCE(sum(hashtextextended(id || ':' || xmin::text, 0)), 0)::text
+		SELECT COALESCE(sum(hashtextextended(id || ':' || xmin::text, 0)), 0)::text
 		FROM kanban_tasks`).Scan(&d)
 	return d, err
 }

@@ -484,6 +484,22 @@ tests['the Archive: read when a card changes, restored as shown, and a login is 
     assert.deepEqual([p.server.asked.at(-1).path, p.server.asked.at(-1).seen], ['/api/v1/tasks/gone/restore', row.updated_at]);
 };
 
+tests['the answer to a save does not hide a later change the stream brought first'] = async () => {
+    const p = await page();
+    const at = n => '2026-12-26T01:02:0' + n + '.123456Z';
+    p.server.cards.set('a', card('a', { updated_at: at(1) }));
+    await p.start();
+    p.edit(p.server.cards.get('a'));
+    p.el('taskTitle').value = 'mine';
+    const held = hold(p);
+    const saving = p.save();
+    const request = await held;
+    await p.send('task.updated', card('a', { title: 'mine', status: 'done', updated_at: at(3) }));
+    request.answer(p.server.json(200, { task: card('a', { title: 'mine', updated_at: at(2) }) }));
+    await saving;
+    assert.equal(p.Board.getTask('a').status, 'done');
+};
+
 (async () => {
     let failed = 0;
     for (const [name, f] of Object.entries(tests)) {

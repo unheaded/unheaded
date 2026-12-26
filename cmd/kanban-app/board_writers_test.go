@@ -509,6 +509,25 @@ func TestWellSync_AnOldReadDoesNotUndoASave(t *testing.T) {
 	})
 }
 
+// Nor may it put back a card this process deleted meanwhile.
+func TestWellSync_AnOldReadDoesNotUndoADelete(t *testing.T) {
+	boards(t, []Task{card("a")}, func(t *testing.T, s *Server, w *memWell, _ *told) {
+		w.write(card("b")) // makes the next step read
+		var once sync.Once
+		w.onRead = func() {
+			once.Do(func() {
+				if code, _ := call(s, "DELETE", "/api/v1/tasks/a?"+seenQuery(w.row("a").UpdatedAt), ""); code != 200 {
+					t.Errorf("delete: %d", code)
+				}
+			})
+		}
+		s.sync.step(s.ctx)
+		if s.boardCopy().get("a") != nil {
+			t.Error("the deleted card is back on the board")
+		}
+	})
+}
+
 // A save's own answer may arrive after another writer's change was read: the
 // copy goes back for a moment, and the next step must read again though the
 // Well did not change since the last.
@@ -561,7 +580,12 @@ func TestWellDown_ReadableAndReadOnly(t *testing.T) {
 			}
 		}
 
+		// Read-only is until a step has seen the Well again, not until the
+		// Well happens to take a write: the banner says so.
 		w.setDown(nil)
+		if code, _ := call(s, "PUT", "/api/v1/tasks/a", edit); code != 503 || w.row("a").Title != shown.Title {
+			t.Errorf("a write while the board says read-only: %d, card %+v", code, w.row("a"))
+		}
 		s.sync.step(s.ctx)
 		if got := l.take(); got != eventBoardState {
 			t.Errorf("told %q when the Well is back", got)
