@@ -4,6 +4,13 @@
 #
 # Kingdom Shutdown — kill/stop everything Unheaded-related
 # Usage: kingdom-shutdown.sh [--force] [--keep-containers] [--keep-bpf] [--east] [--dry-run]
+#
+# LXD containers are stopped, not deleted: kingdom-startup.sh starts them
+# again, and their data is in them (deploy-alpha.sh --teardown deletes them).
+# Exit 1 when something it was to stop did not stop.
+#
+# KINGDOM_ROOT: the checkout with docker-compose.yml, for a copy installed
+# outside it (setup-host.sh writes it to /etc/unheaded/kingdom.env).
 
 set -euo pipefail
 
@@ -75,6 +82,14 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+# prog_re <name>: a program of that name, for pgrep and pkill -f. Its name, not any command
+# line that holds the word: an editor on wotan.yaml or akira --wotan is not wotan.
+prog_re() { printf '^([^ ]*/)?%s( |$)' "$1"; }
+
+# What did not stop; the end says so and exits 1.
+PROBLEMS=0
+problem() { log_warn "  $*"; PROBLEMS=$((PROBLEMS + 1)); }
+
 # Dry-run wrapper — runs command or prints it
 run() {
     if [[ "$DRY_RUN" == "true" ]]; then
@@ -143,9 +158,9 @@ if systemctl is-active --quiet unheaded-trace-collector 2>/dev/null; then
     ((killed++)) || true
 fi
 for bin in "${BINARIES[@]}"; do
-    if pgrep -f "$bin" > /dev/null 2>&1; then
+    if pgrep -f "$(prog_re "$bin")" > /dev/null 2>&1; then
         log_info "  Stopping $bin..."
-        run pkill -f "$bin" 2>/dev/null || true
+        run pkill -f "$(prog_re "$bin")" 2>/dev/null || true
         ((killed++)) || true
     fi
 done
@@ -159,7 +174,7 @@ else
         while [[ $elapsed -lt 10 ]]; do
             still_running=false
             for bin in "${BINARIES[@]}"; do
-                if pgrep -f "$bin" > /dev/null 2>&1; then
+                if pgrep -f "$(prog_re "$bin")" > /dev/null 2>&1; then
                     still_running=true
                     break
                 fi
@@ -173,9 +188,9 @@ else
 
         # SIGKILL survivors
         for bin in "${BINARIES[@]}"; do
-            if pgrep -f "$bin" > /dev/null 2>&1; then
+            if pgrep -f "$(prog_re "$bin")" > /dev/null 2>&1; then
                 log_warn "  Force-killing $bin..."
-                pkill -9 -f "$bin" 2>/dev/null || true
+                pkill -9 -f "$(prog_re "$bin")" 2>/dev/null || true
             fi
         done
     fi
@@ -188,7 +203,7 @@ if [[ "$KEEP_CONTAINERS" != "true" ]]; then
     log_info "Phase 2: Stopping Docker containers..."
 
     SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-    PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+    PROJECT_ROOT="${KINGDOM_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}"
     COMPOSE_FILE="$PROJECT_ROOT/docker-compose.yml"
     # An explicit -f does not load the override; west's restart policy lives
     # there (ADR-147 decision 1). Name it too when the host has one.
@@ -200,7 +215,7 @@ if [[ "$KEEP_CONTAINERS" != "true" ]]; then
 
     if [[ -f "$COMPOSE_FILE" ]]; then
         log_info "  docker compose down..."
-        run docker compose "${COMPOSE_ARGS[@]}" down 2>/dev/null || log_warn "  docker compose down failed (ignored)"
+        run docker compose "${COMPOSE_ARGS[@]}" down || problem "docker compose down failed"
     fi
 
     # Stop any straggler unheaded containers. The monitoring stack is left
@@ -208,30 +223,30 @@ if [[ "$KEEP_CONTAINERS" != "true" ]]; then
     # watch the next boot, and a docker stop here would keep it down after.
     if command -v docker &> /dev/null; then
         stragglers=$(docker ps --filter name=unheaded \
-            --format '{{.ID}} {{.Label "com.docker.compose.project"}}' 2>/dev/null |
-            awk '$2 != "monitoring" { print $1 }' || true)
+            --format '{{.ID}} {{.Label "com.docker.compose.project"}}' |
+            awk '$2 != "monitoring" { print $1 }') || { problem "cannot list the containers"; stragglers=""; }
         if [[ -n "$stragglers" ]]; then
             log_info "  Stopping straggler containers..."
             # shellcheck disable=SC2086  # a whitespace-separated list of container IDs
-            run docker stop $stragglers 2>/dev/null || true
+            run docker stop $stragglers || problem "docker stop failed"
         fi
     fi
 
     log_success "Phase 2 complete"
     echo ""
 
-    # ── Phase 3: Stop/delete LXD containers ───────────────────────────
+    # ── Phase 3: Stop LXD containers ───────────────────────────
     log_info "Phase 3: Stopping LXD containers..."
     if command -v lxc &> /dev/null; then
-        lxd_containers=$(lxc list -cn --format csv 2>/dev/null | grep "^unheaded-" || true)
+        lxd_containers=$(lxc list -cn,s --format csv 2>/dev/null | awk -F, '/^unheaded-/ && $2 != "STOPPED" { print $1 }') ||
+            { problem "cannot list the LXD containers"; lxd_containers=""; }
         if [[ -n "$lxd_containers" ]]; then
             while IFS= read -r ctr; do
                 log_info "  Stopping LXD container: $ctr"
-                run lxc stop --force "$ctr" 2>/dev/null || true
-                run lxc delete --force "$ctr" 2>/dev/null || true
+                run lxc stop --timeout 30 "$ctr" || run lxc stop --force "$ctr" || problem "$ctr did not stop"
             done <<< "$lxd_containers"
         else
-            log_info "  No unheaded LXD containers found"
+            log_info "  No running unheaded LXD containers found"
         fi
     else
         log_info "  lxc not installed (skip)"
@@ -284,13 +299,26 @@ echo ""
 if [[ "$RESET_EAST" == "true" ]]; then
     log_info "Shutting down EAST server services..."
     if [[ "$DRY_RUN" == "true" ]]; then
-        echo "  [dry-run] ssh govan@east 'sudo systemctl stop wotan unheaded-daemon kingdom-shutdown'"
+        echo "  [dry-run] ssh govan@east: stop unheaded-daemon, unheaded-wotan and kingdom-shutdown"
     else
-        ssh govan@east "sudo systemctl stop wotan unheaded-daemon kingdom-shutdown" 2>/dev/null \
+        # Unit names of the .deb packages: unheaded-daemon was
+        # unheaded-unheaded-daemon before 0.2.0. Wotan last.
+        # shellcheck disable=SC2016 # expanded on east, on purpose
+        ssh govan@east 'n=0 rc=0
+            for u in unheaded-daemon unheaded-unheaded-daemon unheaded-wotan kingdom-shutdown; do
+                systemctl cat "$u" >/dev/null 2>&1 || continue
+                n=$((n + 1)); sudo systemctl stop "$u" || rc=1
+            done
+            [ "$n" -gt 0 ] || { echo "no Unheaded unit on this host"; rc=1; }
+            exit $rc' \
             && log_success "  EAST services stopped" \
-            || log_warn "  EAST not reachable or services not running"
+            || problem "EAST not reachable, or a service did not stop"
     fi
     echo ""
 fi
 
+if [[ $PROBLEMS -gt 0 ]]; then
+    log_error "=== Kingdom Shutdown: $PROBLEMS thing(s) did not stop (above) ==="
+    exit 1
+fi
 log_success "=== Kingdom Shutdown Complete ==="

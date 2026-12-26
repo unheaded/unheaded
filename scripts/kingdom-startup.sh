@@ -4,6 +4,11 @@
 #
 # Kingdom Startup — start everything Unheaded-related
 # Usage: kingdom-startup.sh [--force] [--docker-only] [--native-only] [--east] [--dry-run]
+#
+# Exit 1 when something it was to start did not start.
+#
+# KINGDOM_ROOT: the checkout with docker-compose.yml, for a copy installed
+# outside it (setup-host.sh writes it to /etc/unheaded/kingdom.env).
 
 set -euo pipefail
 
@@ -61,6 +66,20 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+# prog_re <name>: a program of that name, for pgrep -f. Its name, not any command
+# line that holds the word: an editor on wotan.yaml or akira --wotan is not wotan.
+prog_re() { printf '^([^ ]*/)?%s( |$)' "$1"; }
+
+# up <port>: does /health answer there? A service with TLS on refuses http; the
+# question is whether it lives, so its certificate is not looked at.
+up() { curl -sf "http://localhost:$1/health" >/dev/null 2>&1 || curl -sfk "https://localhost:$1/health" >/dev/null 2>&1; }
+
+# What did not start; the end says so and exits 1.
+PROBLEMS=0
+problem() { log_warn "  $*"; PROBLEMS=$((PROBLEMS + 1)); }
+# show: the lines of docker compose worth showing.
+show() { { grep -iE "started|running|created|dry-run|error|fail|denied|cannot" || true; } | while read -r line; do log_info "  $line"; done; }
+
 # Dry-run wrapper — runs command or prints it
 run() {
     if [[ "$DRY_RUN" == "true" ]]; then
@@ -85,7 +104,7 @@ log_info "=== Kingdom Startup ==="
 echo ""
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+PROJECT_ROOT="${KINGDOM_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 COMPOSE_FILE="$PROJECT_ROOT/docker-compose.yml"
 # An explicit -f does not load the override; west's restart policy lives there
 # (ADR-147 decision 1). Name it too when the host has one.
@@ -123,16 +142,14 @@ HEALTH_ENDPOINTS=(
 # every canary and chaos experiment (fail closed). It starts before
 # everything else so Phase 0 can silence warm-up alerts in its Alertmanager;
 # started after the main stack, the warm-up would page (alert mail sends).
-MON_COMPOSE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/monitoring/docker-compose.yml"
+MON_COMPOSE="$PROJECT_ROOT/monitoring/docker-compose.yml"
 # From its own directory and with no -f: Compose then takes the files the host
 # names in monitoring/.env (COMPOSE_FILE: the overlay of a host whose mailer is
 # a unit, compose.mailer-host.yml) or, without that, the base and its override.
 mon_up() { (cd "$(dirname "$MON_COMPOSE")" && env -u COMPOSE_FILE docker compose up -d); }
 if [[ "$NATIVE_ONLY" != "true" && -f "$MON_COMPOSE" ]] && command -v docker &>/dev/null; then
     log_info "Phase 0a: Starting the monitoring stack..."
-    run mon_up 2>&1 | grep -E "Started|Running|Created|dry-run" | while read -r line; do
-        log_info "  $line"
-    done || true
+    run mon_up 2>&1 | show || problem "the monitoring stack did not start"
     if [[ "$DRY_RUN" != "true" ]]; then
         am_ready=false
         for _ in $(seq 1 30); do
@@ -161,15 +178,16 @@ if [[ "$NATIVE_ONLY" != "true" ]]; then
     if [[ -f "$COMPOSE_FILE" ]]; then
         if command -v docker &> /dev/null; then
             log_info "  docker compose up -d..."
-            run docker compose "${COMPOSE_ARGS[@]}" up -d 2>&1 | grep -E "Started|Running|Created|dry-run" | while read -r line; do
-                log_info "  $line"
-            done || true
-            log_success "Phase 1 complete"
+            if run docker compose "${COMPOSE_ARGS[@]}" up -d 2>&1 | show; then
+                log_success "Phase 1 complete"
+            else
+                problem "docker compose up failed"
+            fi
         else
-            log_warn "  docker not installed (skip)"
+            problem "docker is not installed"
         fi
     else
-        log_info "  No docker-compose.yml found (skip)"
+        problem "no $COMPOSE_FILE (KINGDOM_ROOT names the checkout)"
     fi
     echo ""
 else
@@ -203,7 +221,7 @@ if [[ "$DOCKER_ONLY" != "true" ]]; then
     started=0
 
     for svc in "${NATIVE_SERVICES[@]}"; do
-        if pgrep -f "$svc" > /dev/null 2>&1; then
+        if pgrep -f "$(prog_re "$svc")" > /dev/null 2>&1; then
             log_info "  $svc already running"
             continue
         fi
@@ -212,7 +230,7 @@ if [[ "$DOCKER_ONLY" != "true" ]]; then
         # only the BPF capabilities, logging to the journal.
         if [[ "$svc" == "trace-collector-go" ]] && systemctl cat unheaded-trace-collector.service > /dev/null 2>&1; then
             log_info "  Starting unheaded-trace-collector.service..."
-            run systemctl start unheaded-trace-collector || log_warn "  unheaded-trace-collector failed to start"
+            run systemctl start unheaded-trace-collector || problem "unheaded-trace-collector failed to start"
             ((started++)) || true
             continue
         fi
@@ -247,7 +265,7 @@ if [[ "$DOCKER_ONLY" != "true" ]]; then
         if [[ "$svc" == "wotan" && "$DRY_RUN" != "true" ]]; then
             log_info "  Waiting for Wotan health..."
             for _ in $(seq 1 15); do
-                if curl -sf http://localhost:18000/health > /dev/null 2>&1; then
+                if up 18000; then
                     log_success "  Wotan healthy"
                     break
                 fi
@@ -271,7 +289,7 @@ if [[ "$DOCKER_ONLY" != "true" ]]; then
         if [[ -n "$stopped_containers" ]]; then
             while IFS= read -r ctr; do
                 log_info "  Starting LXD container: $ctr"
-                run lxc start "$ctr" 2>/dev/null || log_warn "  Failed to start $ctr"
+                run lxc start "$ctr" || problem "$ctr did not start"
             done <<< "$stopped_containers"
         else
             log_info "  No stopped unheaded LXD containers found"
@@ -303,7 +321,7 @@ for entry in "${HEALTH_ENDPOINTS[@]}"; do
         echo "  [dry-run] curl -sf http://localhost:$port/health"
         continue
     fi
-    if curl -sf "http://localhost:$port/health" > /dev/null 2>&1; then
+    if up "$port"; then
         log_success "  [OK] $svc (:$port)"
         ((healthy++)) || true
     else
@@ -342,14 +360,26 @@ echo ""
 if [[ "$START_EAST" == "true" ]]; then
     log_info "Starting EAST server services..."
     if [[ "$DRY_RUN" == "true" ]]; then
-        echo "  [dry-run] ssh govan@east 'sudo systemctl start kingdom-startup unheaded-wotan unheaded-unheaded-daemon'"
+        echo "  [dry-run] ssh govan@east: start kingdom-startup, unheaded-wotan and unheaded-daemon"
     else
-        # .deb unit names: unheaded-<binary> (scripts/build-all-debs.sh)
-        ssh govan@east "sudo systemctl start kingdom-startup unheaded-wotan unheaded-unheaded-daemon" 2>/dev/null \
+        # Unit names of the .deb packages: unheaded-daemon was
+        # unheaded-unheaded-daemon before 0.2.0. Wotan first.
+        # shellcheck disable=SC2016 # expanded on east, on purpose
+        ssh govan@east 'n=0 rc=0
+            for u in kingdom-startup unheaded-wotan unheaded-daemon unheaded-unheaded-daemon; do
+                systemctl cat "$u" >/dev/null 2>&1 || continue
+                n=$((n + 1)); sudo systemctl start "$u" || rc=1
+            done
+            [ "$n" -gt 0 ] || { echo "no Unheaded unit on this host"; rc=1; }
+            exit $rc' \
             && log_success "  EAST services started" \
-            || log_warn "  EAST not reachable or services failed to start"
+            || problem "EAST not reachable, or a service did not start"
     fi
     echo ""
 fi
 
+if [[ $PROBLEMS -gt 0 ]]; then
+    log_error "=== Kingdom Startup: $PROBLEMS thing(s) did not start (above) ==="
+    exit 1
+fi
 log_success "=== Kingdom Startup Complete ==="
