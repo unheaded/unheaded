@@ -27,7 +27,7 @@ DEB_SERVICES=(
 	unheaded-auth heimdall-daemon sword chaos-controller anomaly kev-poller
 	trace-collector-go unheaded-baseline huginn zhen-agentd well-retention
 	syslog-relay zhen-ui-front zhen-app wiki-server unheaded-aide tyrin osv-poller
-	unheaded-crypto-facts crypto-inventory warden alert-mailer
+	unheaded-crypto-facts crypto-inventory warden alert-mailer audit-sender
 )
 
 # Packages with no unit of their own (deb_control writes their stanzas).
