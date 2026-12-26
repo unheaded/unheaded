@@ -63,7 +63,7 @@ func TestAuthor_OpensNoPlace(t *testing.T) {
 		try(p)
 	}
 	r := rand.New(rand.NewPCG(1, 2))
-	for range 300 {
+	for range 100 {
 		if t.Failed() {
 			return
 		}

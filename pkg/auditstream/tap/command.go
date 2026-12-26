@@ -544,7 +544,7 @@ func (b *budget) words(p *Program, args []string, joined bool) []string {
 		if !flag && !p.built.open {
 			behind = p.secret[a] || loneWordRE.MatchString(a) && secretName(a)
 		}
-		if p.words[a] && !(flag && (secretName(a) || p.secret[a])) {
+		if p.words[a] && (!flag || !secretName(a) && !p.secret[a]) {
 			out = append(out, a)
 			lost = false
 			continue
