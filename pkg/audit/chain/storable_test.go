@@ -4,6 +4,7 @@
 package chain
 
 import (
+	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -69,7 +70,7 @@ func TestText_Cut(t *testing.T) {
 	if len(got) > 1024 || len(got) < 1000 || !fit(got) || !strings.HasPrefix(got, "ééé") || !strings.Contains(got, `\x5c(cut: 10000 bytes, sha384 `) {
 		t.Errorf("%d bytes: %q", len(got), got)
 	}
-	if Text(long+"x", 1024) == got || Text(long, 1024) != got {
+	if Text(long[:len(long)-2]+"è", 1024) == got || Text(long, 1024) != got {
 		t.Error("the cut text does not tell what was cut")
 	}
 	// No text can look like a cut one, and the cut never halves an escape.
@@ -98,6 +99,15 @@ func (refuses) MarshalJSON() ([]byte, error) { return nil, errors.New("will not\
 
 type mode string
 
+// nest is 0 in n arrays.
+func nest(n int) any {
+	v := any(0)
+	for range n {
+		v = []any{v}
+	}
+	return v
+}
+
 func detailsOf(t *testing.T, m map[string]any) (string, map[string]any) {
 	t.Helper()
 	r := RowOf(&audit.AuditEvent{ID: "x", Timestamp: time.Unix(1, 0), Type: audit.EventTypeSystem, Severity: audit.SeverityInfo, Action: "a", Outcome: audit.OutcomeSuccess, Details: m}, 0)
@@ -117,6 +127,10 @@ func detailsOf(t *testing.T, m map[string]any) (string, map[string]any) {
 	if err := json.Unmarshal([]byte(r.Details), &got); err != nil {
 		t.Fatal(err)
 	}
+	read := &audit.AuditEvent{ID: r.ID, Timestamp: time.UnixMicro(*r.OccurredAt), Type: "system", Action: "a", Outcome: "success", Details: got, Hash: r.Hash}
+	if !read.VerifyHash() {
+		t.Errorf("an event read back does not give its version 1 hash: %.200s", r.Details)
+	}
 	return r.Details, got
 }
 
@@ -133,6 +147,8 @@ func TestRowOf_Details(t *testing.T) {
 		want string // the value's JSON; "" checks only the kind of note
 		note string
 	}{
+		"nothing":         {map[string]any{}, `{}`, ""},
+		"markup":          {"<a>&", `"\u003ca\u003e\u0026"`, ""},
 		"plain":           {map[string]any{"a": 1, "b": []any{"x", nil, true, 1.5}}, `{"a":1,"b":["x",null,true,1.5]}`, ""},
 		"NUL":             {"a\x00b", `"a\\x00b"`, ""},
 		"bad byte in key": {map[string]any{"k\xff": 1, "k\ufffd": 2, "k\xfe": 3}, `{"k\\xfe":3,"k\\xff":1,"k` + "\ufffd" + `":2}`, ""},
@@ -141,6 +157,7 @@ func TestRowOf_Details(t *testing.T) {
 		"a map like it":   {map[string]any{"unstorable": "number", "value": "NaN"}, `{"\\x75nstorable":"number","value":"NaN"}`, ""},
 		"minus zero":      {[]any{math.Copysign(0, -1), json.Number("-0.0e-0")}, `[0,0]`, ""},
 		"huge number":     {json.Number("1e999999"), `{"unstorable":"number","value":"1e999999"}`, ""},
+		"past numeric":    {[]any{json.Number("1e308"), json.Number("1e309"), json.Number("1E-400"), json.Number("1E-401"), json.Number("1e99999999999999999999")}, `[1e308,{"unstorable":"number","value":"1e309"},1E-400,{"unstorable":"number","value":"1E-401"},{"unstorable":"number","value":"1e99999999999999999999"}]`, ""},
 		"no number":       {json.Number("0x1"), `{"unstorable":"number","value":"0x1"}`, ""},
 		"exact number":    {json.Number("9007199254740993"), `9007199254740993`, ""},
 		"raw JSON":        {json.RawMessage(`{"a":1,"a":2}`), `{"unstorable":"raw JSON","value":"{\"a\":1,\"a\":2}"}`, ""},
@@ -154,6 +171,10 @@ func TestRowOf_Details(t *testing.T) {
 		"it refuses":      {refuses{}, "", "value of type chain.refuses"},
 		"a cycle":         {cycle, "", ""},
 		"deep":            {deep, "", ""},
+		"33 deep":         {nest(33), "", "too large"},
+		"31 deep":         {nest(31), strings.Repeat("[", 31) + "0" + strings.Repeat("]", 31), ""},
+		"5001 values":     {make([]int, 5001), "", "too large"},
+		"4999 values":     {make([]int, 4999), "[" + strings.TrimSuffix(strings.Repeat("0,", 4999), ",") + "]", ""},
 		"wide":            {wide, "", "too large"},
 		"long":            {strings.Repeat("x\x00", 1<<20), "", "too long"},
 		"many keys": {func() any {
@@ -186,7 +207,7 @@ func TestRowOf_Details(t *testing.T) {
 				t.Errorf("%.300s, want the note %q", text, c.note)
 			}
 			if strings.HasPrefix(c.note, "too") {
-				if n, _ := note["bytes"].(float64); n < 1<<16 || len(note["sha384"].(string)) != 96 {
+				if n, _ := note["bytes"].(float64); n < 60 || len(note["sha384"].(string)) != 96 {
 					t.Errorf("no size and hash: %.300s", text)
 				}
 			}
@@ -197,15 +218,21 @@ func TestRowOf_Details(t *testing.T) {
 	for i := range 40 {
 		m["k"+string(rune('A'+i))] = strings.Repeat("y", 4000)
 	}
-	if _, got := detailsOf(t, m); got["decision"] != "allowed" || len(got) != 41 {
+	text, got := detailsOf(t, m)
+	if got["decision"] != "allowed" || len(got) != 41 {
 		t.Errorf("%d keys", len(got))
+	}
+	for range 5 {
+		if again, _ := detailsOf(t, m); again != text {
+			t.Fatal("which of two equal values goes is left to chance")
+		}
 	}
 	// More keys than a row can hold.
 	m = map[string]any{}
-	for i := range 5000 {
+	for i := range 501 {
 		m[time.Duration(i).String()] = i
 	}
-	text, got := detailsOf(t, m)
+	text, got = detailsOf(t, m)
 	note, _ := got["unstorable"].(map[string]any)
 	if note == nil || note["details"].(map[string]any)["sha384"] == nil || len(got) != 1 {
 		t.Errorf("%.300s", text)
@@ -277,6 +304,12 @@ func addSeeds(f *testing.F) {
 	f.Add("x", "system", "act", "bob", "k", `{"a":"\u0000","a":"\ud800"}`, 5e-324, int64(1), byte(5))
 	f.Add("x", "system", "act", "bob", "k", `1e999999999999999999999`, math.MaxFloat64, int64(1), byte(4))
 	f.Add("x", "system", "act", "bob", "k", "deep", 1.0, int64(255), byte(6))
+	f.Add("x", "system", "act", "bob", "k", "ten thousand years before", 1.0, int64(-377_705_116_800), byte(0))
+	noise, sum := "", sha512.Sum512(nil) // no index makes it smaller
+	for range 60 {
+		noise, sum = noise+hex.EncodeToString(sum[:]), sha512.Sum512(sum[:])
+	}
+	f.Add(noise, "system", noise, noise, "k", noise, 1.0, int64(1), byte(0))
 	f.Add(strings.Repeat("i", 5000), "system", "act", strings.Repeat("\xff", 5000), "k", "long\x00\\x00", 1.0, int64(65535), byte(7))
 }
 

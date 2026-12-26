@@ -267,7 +267,10 @@ func TestAuditActionStore_ManyOpen(t *testing.T) {
 	s := newAuditActionStore(refusingActions{}, rec)
 	ids := make([]int64, 0, maxPendingGateActions+3)
 	for range maxPendingGateActions + 3 {
-		id, _ := s.LogAction(context.Background(), &champion.Action{ActionType: "tool_call_attempt", Intent: "ToolCall: x"})
+		id, err := s.LogAction(context.Background(), &champion.Action{ActionType: "tool_call_attempt", Intent: "ToolCall: x"})
+		if err == nil {
+			t.Fatal("the Champion is not told that the action log refused")
+		}
 		ids = append(ids, id)
 	}
 	for _, id := range ids {

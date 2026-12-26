@@ -305,13 +305,15 @@ func stringValue(s string) any {
 	return note("too long", "bytes", len(s), "sha384", sha(s), "start", begin(s, 256))
 }
 
-// numberRE is JSON's number. Within 64 characters and an exponent of 400 the
-// database's numeric holds it.
-var numberRE = regexp.MustCompile(`^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?0*([0-9]{1,3}))?$`)
+// numberRE is JSON's number. The database's numeric holds one of 64 characters
+// and an exponent of 400; one a float64 does not hold would keep the whole row
+// from whoever reads it into a map (DatabaseStorage.Get).
+var numberRE = regexp.MustCompile(`^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?([0-9]+))?$`)
 
 func numberValue(n json.Number) any {
 	if m := numberRE.FindStringSubmatch(n.String()); len(n) <= 64 && m != nil {
-		if exp, _ := strconv.Atoi(m[1]); exp <= 400 {
+		_, err := n.Float64()
+		if exp, _ := strconv.Atoi(m[1]); exp <= 400 && err == nil { // past an int, exp is the largest one
 			if zero, err := canonicalNumber(n.String()); err == nil && zero == "0" {
 				return 0 // the database has no -0, and version 1 tells it from 0
 			}

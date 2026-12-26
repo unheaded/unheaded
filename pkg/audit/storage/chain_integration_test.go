@@ -17,7 +17,9 @@ package storage
 import (
 	"bytes"
 	"context"
+	"crypto/sha512"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -380,6 +382,12 @@ func FuzzChain_EveryEventIsOneRow(f *testing.F) {
 	f.Add("x", "system", "act", "bob", "k", `{"a":"\u0000","a":"\ud800"}`, 5e-324, int64(1), byte(5))
 	f.Add("x", "system", "act", "bob", "k", `1e999999999999999999999`, math.MaxFloat64, int64(1), byte(4))
 	f.Add("x", "system", "act", "bob", "k", "deep", 1.0, int64(255), byte(6))
+	f.Add("x", "system", "act", "bob", "k", "ten thousand years before", 1.0, int64(-377_705_116_800), byte(0))
+	noise, sum := "", sha512.Sum512(nil) // no index makes it smaller
+	for range 60 {
+		noise, sum = noise+hex.EncodeToString(sum[:]), sha512.Sum512(sum[:])
+	}
+	f.Add(noise, "system", noise, noise, "k", noise, 1.0, int64(1), byte(0))
 	f.Add(strings.Repeat("i", 5000), "system", "act", strings.Repeat("\xff", 5000), "k", "long\x00\\x00", 1.0, int64(65535), byte(7))
 	dsn := os.Getenv("WELL_TEST_CHAIN_ADDER")
 	db, err := sql.Open("postgres", dsn+" synchronous_commit=off")
@@ -396,6 +404,10 @@ func FuzzChain_EveryEventIsOneRow(f *testing.F) {
 		f.Fatal(err)
 	}
 	f.Cleanup(func() { _ = read.Close() })
+	reader, err := NewDatabaseStorage(read, "")
+	if err != nil {
+		f.Fatal(err)
+	}
 	f.Fuzz(func(t *testing.T, id, typ, action, actor, key, value string, number float64, at int64, shape byte) {
 		var v any = value
 		switch shape % 8 {
@@ -421,6 +433,9 @@ func FuzzChain_EveryEventIsOneRow(f *testing.F) {
 			Source: &audit.Source{IP: key, Service: actor, RequestID: value}, Signature: value, Details: map[string]any{key: v, "decision": actor}}
 		if err := ds.Store(context.Background(), e); err != nil {
 			t.Fatalf("content kept its own event out: %v", err)
+		}
+		if got, err := reader.Get(context.Background(), e.ID); err != nil || !got.VerifyHash() || got.ChainHash != e.ChainHash {
+			t.Errorf("read back: %v", err)
 		}
 		rows, err := read.Query(`SELECT `+rowColumns+` FROM audit_events WHERE chain_seq = $1 OR id = $2`, e.ChainSeq, e.ID)
 		if err != nil {
