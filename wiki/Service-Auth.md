@@ -22,7 +22,7 @@
 | `POST /login/mfa` | `{"ticket","assertions":[{"id","client_data_json","authenticator_data","signature"}]}` (base64url, at most 16 KiB) → the token, with `amr` `["pwd","hwk"]`; `401 mfa_failed` otherwise |
 | `GET /jwks.json` | One `OKP`/`Ed25519` key, `kid` = first 16 hex of SHA-256 over the key (the same kid as trust.d) |
 | `GET /.well-known/openid-configuration` | `issuer`, `jwks_uri`, `token_endpoint`, `response_types_supported: ["token"]` |
-| `GET /health`, `GET /ready`, `GET /metrics` | Unauthenticated; the only paths answered over plain HTTP without `-dev-plaintext` |
+| `GET /health`, `GET /ready`, `GET /metrics` | Unauthenticated; the only paths answered over plain HTTP without `-dev-plaintext`. `/ready` is 503 while nobody could sign in: no user is loaded and no identity provider is set, or the last security key's touch could not be saved in `AUTH_STATE_DIR` |
 
 Token: header `{"alg":"EdDSA","typ":"JWT","kid":...}`; claims `sub` (user), `iss` (the `-issuer-url`), `aud` (`unheaded`, or another value listed in `-audiences` when the login asks for it), `iat`, `nbf`, `exp` = `iat` + 900 s, `roles`.
 

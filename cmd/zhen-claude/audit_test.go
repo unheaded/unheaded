@@ -33,10 +33,11 @@ func dryRunTools(t *testing.T, out string) []string {
 
 func TestAuditWell_MissingEnvIsUsageError(t *testing.T) {
 	noCredentials(t)
-	t.Setenv("WELL_OPS_DSN", "")
+	t.Setenv("WELL_AUDIT_DSN", "")
+	t.Setenv("WELL_OPS_DSN", "x")
 	var out, errb bytes.Buffer
 	code := run(append(baseArgs(t), "-dry-run", "-audit-well", "-p", "x"), strings.NewReader(""), &out, &errb)
-	if code != 2 || !strings.Contains(errb.String(), "WELL_OPS_DSN") {
+	if code != 2 || !strings.Contains(errb.String(), "WELL_AUDIT_DSN") {
 		t.Fatalf("exit %d, stderr %s", code, errb.String())
 	}
 }
@@ -54,6 +55,7 @@ func TestAuditWotan_MissingEnvIsUsageError(t *testing.T) {
 func TestAuditWell_WellDownMeansReadOnly(t *testing.T) {
 	noCredentials(t)
 	// Nothing listens on port 1: the Well is down.
+	t.Setenv("WELL_AUDIT_DSN", "postgres://audit_writer_claude:x@127.0.0.1:1/unheaded_ops?sslmode=disable&connect_timeout=2")
 	t.Setenv("WELL_OPS_DSN", "postgres://ops_writer:x@127.0.0.1:1/unheaded_ops?sslmode=disable&connect_timeout=2")
 	var out, errb bytes.Buffer
 	code := run(append(baseArgs(t), "-dry-run", "-audit-well", "-p", "x"), strings.NewReader(""), &out, &errb)

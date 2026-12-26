@@ -20,6 +20,7 @@ import (
 	_ "github.com/lib/pq"
 
 	"unheaded/pkg/audit"
+	"unheaded/pkg/audit/chain"
 	"unheaded/pkg/audit/storage"
 )
 
@@ -37,10 +38,19 @@ func TestWellIntegration_OneTurnTwoToolCalls(t *testing.T) {
 	if err := db.PingContext(ctx); err != nil {
 		t.Fatal(err)
 	}
-	events, err := storage.NewDatabaseStorage(db, "")
-	if err != nil {
-		t.Fatal(err)
+	trail := func(env string) *storage.DatabaseStorage {
+		db, err := sql.Open("postgres", os.Getenv(env))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		ds, err := storage.NewDatabaseStorage(db, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ds
 	}
+	events, reads := trail("WELL_TEST_AUDIT_DSN"), trail("WELL_TEST_AUDIT_READ_DSN")
 	wa, err := NewWellAuditor(WellAuditorConfig{Source: "zhen-claude", Backend: BackendClaude,
 		Requests: SQLRequestSink{DB: db, Energy: LLMRequestsHasEnergy(context.Background(), db)}, Events: events})
 	if err != nil {
@@ -83,7 +93,7 @@ func TestWellIntegration_OneTurnTwoToolCalls(t *testing.T) {
 		t.Errorf("llm_requests: %d rows (want 2: tool_use then end_turn), family %q reason %q backend %q", rows, family, reason, backend)
 	}
 
-	evs, err := events.Query(ctx, &audit.AuditQuery{})
+	evs, err := reads.Query(ctx, &audit.AuditQuery{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,21 +110,8 @@ func TestWellIntegration_OneTurnTwoToolCalls(t *testing.T) {
 	if outcomes[audit.OutcomeSuccess] != 1 || outcomes[audit.OutcomePending] != 1 {
 		t.Errorf("audit_events outcomes = %v, want 1 success + 1 pending", outcomes)
 	}
-	// The chain: every event's previous_hash is the hash of the one before.
-	rs, err := db.QueryContext(ctx, `SELECT hash, previous_hash FROM audit_events ORDER BY occurred_at, id`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = rs.Close() }()
-	prev := ""
-	for rs.Next() {
-		var hash, ph string
-		if err := rs.Scan(&hash, &ph); err != nil {
-			t.Fatal(err)
-		}
-		if ph != prev {
-			t.Errorf("chain broken at %s: previous_hash %q, want %q", hash, ph, prev)
-		}
-		prev = hash
+	// The chain, as the check of it sees it.
+	if rep, err := reads.VerifyIntegrity(ctx, chain.Options{}); err != nil || !rep.Whole() || rep.Rows == 0 {
+		t.Errorf("chain: %+v, %v", rep, err)
 	}
 }

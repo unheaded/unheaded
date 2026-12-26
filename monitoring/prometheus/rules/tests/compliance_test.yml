@@ -140,3 +140,148 @@ tests:
               summary: "kanban-app on east:20001 runs with auth off"
               description: "unheaded_auth_enabled is 0: AUTH_ENABLED is not true for kanban-app (east-services), so every route is open to whoever reaches it and the canary guard is off. Set AUTH_ENABLED=true with its keys (wiki/Service-Auth.md)."
               runbook_url: "wiki/Service-Auth.md"
+
+  # ADR-116, Step 59: the rules below had no case that fires them until
+  # 2026-12-25 (scripts/check-monitors-can-fail.sh).
+  #
+  # ComplianceMetricsMissing: the dashboard exports no register metrics at
+  # all. Fifteen minutes: quiet at 10m, firing at 20m.
+  - interval: 1m
+    input_series:
+      - series: 'unrelated_series'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ComplianceMetricsMissing
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: ComplianceMetricsMissing
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none}
+            exp_annotations:
+              summary: "No findings register metrics"
+              description: "dashboard-backend is down, not scraped, or started without --compliance-root"
+              runbook_url: "runbooks/security/compliance-evidence.yaml"
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_compliance_report_ok'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ComplianceMetricsMissing
+        exp_alerts: []
+
+  # ComplianceEvidenceSilent: the newest evidence record is of t=0. Six hours
+  # and ten minutes of hold: quiet at 5h, firing at 6h15m.
+  - interval: 5m
+    input_series:
+      - series: 'unheaded_compliance_evidence_newest_timestamp_seconds'
+        values: '0x100'
+    alert_rule_test:
+      - eval_time: 5h
+        alertname: ComplianceEvidenceSilent
+        exp_alerts: []
+      - eval_time: 6h15m
+        alertname: ComplianceEvidenceSilent
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none}
+            exp_annotations:
+              summary: "No new compliance evidence for over 6 hours"
+              description: "Newest evidence record is 6h 15m 0s old; run cmd/compliance-evidence"
+              runbook_url: "runbooks/security/compliance-evidence.yaml"
+
+  # ComplianceNewFinding: the register is two hours old when a medium
+  # finding opens at 2h. New for an hour: firing at 2h10m, quiet at 3h10m.
+  # A medium one is not a severe one.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_compliance_finding{key="a",host="west",severity="low"}'
+        values: '1x240'
+      - series: 'unheaded_compliance_finding{key="host-sshd:west:kex",host="west",severity="medium"}'
+        values: '_x120 1x120'
+    alert_rule_test:
+      - eval_time: 1h50m
+        alertname: ComplianceNewFinding
+        exp_alerts: []
+      - eval_time: 2h10m
+        alertname: ComplianceNewFinding
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, key: "host-sshd:west:kex", host: west}
+            exp_annotations:
+              summary: "New finding: host-sshd:west:kex"
+              description: "host-sshd:west:kex on west (medium) started failing within the last hour"
+              runbook_url: "runbooks/security/compliance-evidence.yaml"
+      - eval_time: 2h10m
+        alertname: ComplianceNewSevereFinding
+        exp_alerts: []
+      - eval_time: 3h10m
+        alertname: ComplianceNewFinding
+        exp_alerts: []
+
+  # ComplianceCriticalFindingOpen: a critical finding is open from 10m on.
+  # Five minutes of hold: quiet at 12m, firing at 20m. A high one is not it.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_compliance_finding{key="host-keys:west:exposed",host="west",severity="critical"}'
+        values: '_x10 1x40'
+      - series: 'unheaded_compliance_finding{key="b",host="west",severity="high"}'
+        values: '1x50'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: ComplianceCriticalFindingOpen
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: ComplianceCriticalFindingOpen
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, key: "host-keys:west:exposed", host: west}
+            exp_annotations:
+              summary: "Critical finding open: host-keys:west:exposed"
+              description: "host-keys:west:exposed on west; due 7 days after it opened"
+              runbook_url: "runbooks/security/compliance-evidence.yaml"
+
+  # ComplianceFindingsUntriaged: two findings with no register entry, for an
+  # hour: quiet at 30m, firing at 70m. Triaged ones of any number are not it.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_compliance_findings_open{severity="untriaged"}'
+        values: '2x100'
+      - series: 'unheaded_compliance_findings_open{severity="medium"}'
+        values: '23x100'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ComplianceFindingsUntriaged
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: ComplianceFindingsUntriaged
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none}
+            exp_annotations:
+              summary: "2 finding(s) have no register entry"
+              description: "Add them to compliance/findings/register.yaml with a severity and plan"
+              runbook_url: "runbooks/security/compliance-evidence.yaml"
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_compliance_findings_open{severity="untriaged"}'
+        values: '0x100'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: ComplianceFindingsUntriaged
+        exp_alerts: []
+
+  # ComplianceFindingsOverdue: one finding passes its due date at 10m.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_compliance_findings_overdue'
+        values: '0x9 1x40'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ComplianceFindingsOverdue
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: ComplianceFindingsOverdue
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none}
+            exp_annotations:
+              summary: "1 finding(s) past their due date"
+              description: "See /compliance; due = opened + severity window (7/30/90/180 days)"
+              runbook_url: "runbooks/security/compliance-evidence.yaml"

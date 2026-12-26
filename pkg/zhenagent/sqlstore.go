@@ -59,7 +59,7 @@ func (s SQLStore) Candidates(ctx context.Context, limit int) ([]Card, error) {
 		return nil, ErrNoBoard
 	}
 	rows, err := s.Board.QueryContext(ctx, `
-		SELECT t.id, t.title, t.description, t.status, t.type, t.owner, o.card_sha256
+		SELECT t.id, t.title, t.description, t.status, t.type, t.owner, t.progress, o.card_sha256
 		  FROM kanban_tasks t
 		  JOIN kanban_zhen_optin o ON o.card_id = t.id
 		 WHERE t.owner = $1 AND t.status = 'todo' AND t.type = ANY($2)
@@ -72,7 +72,7 @@ func (s SQLStore) Candidates(ctx context.Context, limit int) ([]Card, error) {
 	var cards []Card
 	for rows.Next() {
 		var c Card
-		if err := rows.Scan(&c.ID, &c.Title, &c.Description, &c.Status, &c.Type, &c.Owner, &c.OptInSHA256); err != nil {
+		if err := rows.Scan(&c.ID, &c.Title, &c.Description, &c.Status, &c.Type, &c.Owner, &c.Progress, &c.OptInSHA256); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
@@ -265,22 +265,45 @@ func (s SQLStore) Finish(ctx context.Context, id string, o Outcome) error {
 	return err
 }
 
-// MoveCard implements Store.
-func (s SQLStore) MoveCard(ctx context.Context, cardID, status string, progress int, entry *CommitEntry) error {
+// MoveCard implements Store. The conditions are in the UPDATE itself, so a
+// change that lands while it waits for the row is seen.
+func (s SQLStore) MoveCard(ctx context.Context, was Card, status string, progress int, entry *CommitEntry) error {
 	if progress < KeepProgress || progress > 100 {
 		return fmt.Errorf("zhenagent: progress %d", progress)
 	}
-	if entry == nil {
-		return exec1(ctx, s.Board, `UPDATE kanban_tasks SET status = $2, progress = CASE WHEN $3 < 0 THEN progress ELSE $3 END, updated_at = now() WHERE id = $1`, cardID, status, progress)
+	entries := []CommitEntry{}
+	if entry != nil {
+		entries = append(entries, *entry)
 	}
-	b, err := json.Marshal([]CommitEntry{*entry})
+	b, err := json.Marshal(entries)
 	if err != nil {
 		return err
 	}
-	return exec1(ctx, s.Board, `
-		UPDATE kanban_tasks SET status = $2, progress = CASE WHEN $3 < 0 THEN progress ELSE $3 END, updated_at = now(),
-		       commits = (CASE WHEN jsonb_typeof(commits) = 'array' THEN commits ELSE '[]'::jsonb END) || $4::jsonb
-		 WHERE id = $1`, cardID, status, progress, string(b))
+	err = exec1(ctx, s.Board, `
+		UPDATE kanban_tasks SET status = $2, updated_at = now(),
+		       progress = CASE WHEN $3 >= 0 AND progress = $6 THEN $3 ELSE progress END,
+		       commits = CASE WHEN $4::jsonb = '[]'::jsonb THEN commits
+		                      ELSE (CASE WHEN jsonb_typeof(commits) = 'array' THEN commits ELSE '[]'::jsonb END) || $4::jsonb END
+		 WHERE id = $1 AND status = 'in-progress' AND owner = $5 AND deleted_at IS NULL AND archived_at IS NULL`,
+		was.ID, status, progress, string(b), was.Owner, was.Progress)
+	if errors.Is(err, ErrNotInState) {
+		return ErrCardChanged
+	}
+	return err
+}
+
+// ReviewCard implements Store.
+func (s SQLStore) ReviewCard(ctx context.Context, id, status string, progress int) error {
+	if progress < KeepProgress || progress > 100 {
+		return fmt.Errorf("zhenagent: progress %d", progress)
+	}
+	err := exec1(ctx, s.Board, `
+		UPDATE kanban_tasks SET status = $2, updated_at = now(), progress = CASE WHEN $3 < 0 THEN progress ELSE $3 END
+		 WHERE id = $1 AND status = 'review' AND deleted_at IS NULL AND archived_at IS NULL`, id, status, progress)
+	if errors.Is(err, ErrNotInState) {
+		return ErrCardChanged
+	}
+	return err
 }
 
 // ExpireLeases implements Store.

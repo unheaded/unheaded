@@ -12,6 +12,8 @@ Reads a runbook YAML file and executes steps sequentially with:
 - Rollback on failure
 - Dry-run mode for validation
 - Steps with `host:` run only on that host (exit 2 elsewhere)
+- Exit 3 when the step that failed exited 2: it could not see, and found nothing
+  either way. Any other failure is 1
 - --require-approved (or RUNBOOK_REQUIRE_APPROVED=1): a live run only of a
   runbook its author approved (off unless asked for)
 
@@ -37,6 +39,10 @@ import urllib.parse
 import urllib.request
 
 import yaml
+
+# A check exits 1 when it found something and 2 when it could not look. The
+# second is worth another try and must not be taken for the first.
+EXIT_BLIND = 3
 
 # scripts/svc_token.py (Wotan service tokens); import it from this file's
 # directory even when run as `python3 -P` or from elsewhere.
@@ -602,14 +608,15 @@ class Progress:
 
 
 def execute_steps(runbook, env, dry_run=False, start_step=0, progress=None):
-    """Execute runbook steps sequentially."""
+    """Execute runbook steps sequentially. Returns (the failed step's name or
+    None, the exit code for it)."""
     steps = runbook.get("steps", [])
     if not steps:
         print("No steps defined.")
-        return True
+        return True, 1
 
     print(f"\n=== Executing {len(steps)} Steps ===\n")
-    failed_step = None
+    failed_step, exit_code = None, 1
     emit = progress.emit if progress is not None else (lambda *_a, **_k: None)
 
     for i, step in enumerate(steps):
@@ -675,6 +682,7 @@ def execute_steps(runbook, env, dry_run=False, start_step=0, progress=None):
                 if on_fail:
                     print(f"    [HINT] {on_fail[:300]}")
                 failed_step = name
+                exit_code = EXIT_BLIND if code == 2 else 1
                 emit(i + 1, "failed", name)
                 break
 
@@ -692,7 +700,7 @@ def execute_steps(runbook, env, dry_run=False, start_step=0, progress=None):
                 break
         emit(i + 1, "ok", name)
 
-    return failed_step
+    return failed_step, exit_code
 
 
 def run_verification(runbook, env, dry_run=False):
@@ -915,12 +923,12 @@ def main():
     # Execute steps
     total = len(runbook.get("steps") or [])
     progress = Progress(runbook_ref(args.runbook, meta), total, args.dry_run)
-    failed = execute_steps(runbook, env, dry_run=args.dry_run, start_step=args.step, progress=progress)
+    failed, exit_code = execute_steps(runbook, env, dry_run=args.dry_run, start_step=args.step, progress=progress)
 
     if failed:
         print(f"\n[FAILED] Runbook stopped at: {failed}")
         execute_rollback(runbook, env, failed, dry_run=args.dry_run)
-        sys.exit(1)
+        sys.exit(exit_code)
 
     # The runbook's own end-to-end checks. A failure here does not roll
     # back: every step succeeded, and whether to undo them is the

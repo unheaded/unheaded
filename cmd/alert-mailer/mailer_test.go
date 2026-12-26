@@ -18,6 +18,7 @@ type fakeSender struct {
 	mu   sync.Mutex
 	sent []Message
 	err  error
+	mute bool // the relay takes the whole mail and never answers
 }
 
 func (f *fakeSender) Send(m Message) error {
@@ -27,6 +28,9 @@ func (f *fakeSender) Send(m Message) error {
 		return f.err
 	}
 	f.sent = append(f.sent, m)
+	if f.mute {
+		return errUnconfirmed
+	}
 	return nil
 }
 
@@ -58,7 +62,9 @@ func alert(status, slo, tier string) Alert {
 func page(m *Mailer, as ...Alert) error { return m.Page(Webhook{Version: "4", Alerts: as}) }
 
 // The cap is hard: past max_per_day nothing goes out, the last mail says so,
-// and the next digest counts what was held back.
+// and the next digest counts what was held back. A page the cap held is
+// owed, not dropped (review 2026-12-25, M1): the seven go in one mail when
+// the cap is fresh, before the digest.
 func TestCapIsHardAndReported(t *testing.T) {
 	m, f, c, _ := newTest(t, "send", 3)
 	for i := 0; i < 10; i++ { // ten different SLOs starting to burn: each is news
@@ -79,8 +85,29 @@ func TestCapIsHardAndReported(t *testing.T) {
 	if err := m.Tick(); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.sent) != 4 || !strings.Contains(f.sent[3].Subject, "7 held back") {
+	if len(f.sent) != 5 || !strings.Contains(f.sent[4].Subject, "7 held back") {
 		t.Fatalf("digest should report 7 held back; sent %d, last %q", len(f.sent), f.sent[len(f.sent)-1].Subject)
+	}
+	owed := f.sent[3]
+	if !strings.HasPrefix(owed.Subject, "[page] ") || !strings.Contains(owed.Subject, "slo-3") || !strings.Contains(owed.Subject, "slo-9") {
+		t.Fatalf("the seven pages the cap held did not go when it was fresh: %q", owed.Subject)
+	}
+	if g := m.Gauges(); g.OwedAtOnce != 0 || g.OpenTickets != 0 {
+		t.Errorf("after the owed pages went: %d owed, %d kept", g.OwedAtOnce, g.OpenTickets)
+	}
+	// And once: the next ticks and Alertmanager's re-sends of the seven
+	// add nothing.
+	var all []Alert
+	for i := 3; i < 10; i++ {
+		all = append(all, alert("firing", fmt.Sprintf("slo-%d", i), "fast"))
+	}
+	for range 5 {
+		_ = page(m, all...)
+		c.t = c.t.Add(time.Minute)
+		_ = m.Tick()
+	}
+	if len(f.sent) != 5 {
+		t.Fatalf("an owed page went twice: %q", subjects(f))
 	}
 }
 
@@ -176,8 +203,12 @@ func TestStateSurvivesRestart(t *testing.T) {
 	if len(f.sent) != 2 {
 		t.Fatalf("restart reset the cap: %d sent", len(f.sent))
 	}
+	// The ticket; and the page the cap held is owed, and kept until it goes.
 	if n := m2.Status(false).OpenTickets; n != 1 {
 		t.Fatalf("restart lost tickets: %d open", n)
+	}
+	if g := m2.Gauges(); g.OwedAtOnce != 1 {
+		t.Fatalf("the page the cap held is not owed: %d", g.OwedAtOnce)
 	}
 }
 

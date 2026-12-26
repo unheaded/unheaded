@@ -55,6 +55,12 @@ run_step "SLH-DSA, all twelve parameter sets" bash -c '
     ! grep -q -- "--- SKIP" <<<"$out" && [ "$(grep -c -- "--- PASS: TestSLHDSAAllParameterSets/" <<<"$out")" -eq 12 ]
 '
 
+# 2a'. The mailer's simulation, its whole sample, without -race (as in ci.yml).
+run_step "Alert mailer simulation" bash -c '
+    out=$(go test -count=1 -timeout 120s ./cmd/alert-mailer/ -run "^(TestTheSimulationOverAllStates|TestOneDigestADayBetweenTwoMailers|TestEveryTouchIsToldByAnAlertmanagerThatKeepsItsLog)\$" -v) || { tail -40 <<<"$out"; exit 1; }
+    ! grep -q -- "--- SKIP" <<<"$out" && [ "$(grep -cE -- "^--- PASS: Test(TheSimulationOverAllStates|OneDigestADayBetweenTwoMailers|EveryTouchIsToldByAnAlertmanagerThatKeepsItsLog) " <<<"$out")" -eq 3 ]
+'
+
 # 2b. Tests behind the usersystemd tag drive the real run_check sandbox through
 # systemd-run --user. GitHub's runners have no user session, so west is the
 # only place they run. Packages are found by tag, so a new file is picked up.
@@ -197,6 +203,7 @@ fi
 #      cmd/well-retention on a throwaway server; never the live Well.
 if command -v docker &>/dev/null && docker info &>/dev/null; then
     run_step "retention job (throwaway Well)" scripts/well/test-retention.sh
+    run_step "audit chain (throwaway Well)" scripts/well/test-audit-chain.sh
     run_step "health transitions by month (throwaway Well)" scripts/well/test-health-partitions.sh
     run_step "health bridge (throwaway Well)" scripts/well/test-health-bridge.sh
     run_step "llm-requests (throwaway Well)" scripts/well/test-llm-requests.sh
@@ -206,11 +213,13 @@ if command -v docker &>/dev/null && docker info &>/dev/null; then
     run_step "zhen-confirm (throwaway Well)" scripts/well/test-zhen-confirm.sh
     run_step "zhen-conversations (throwaway Well)" scripts/well/test-zhen-conversations.sh
     run_step "zhen-app (throwaway Well)" scripts/well/test-zhen-app.sh
+    run_step "board-writers (throwaway Well)" scripts/well/test-board-writers.sh
     run_step "zhen-database (throwaway Well)" scripts/well/test-zhen-database.sh
     run_step "identity (throwaway Well)" scripts/well/test-identity.sh
     run_step "pq-groups (throwaway Well)" scripts/well/test-pq-groups.sh
 else
     skip_step "retention job (throwaway Well)" "docker not available"
+    skip_step "audit chain (throwaway Well)" "docker not available"
     skip_step "health transitions by month (throwaway Well)" "docker not available"
     skip_step "health bridge (throwaway Well)" "docker not available"
     skip_step "llm-requests (throwaway Well)" "docker not available"
@@ -220,6 +229,7 @@ else
     skip_step "zhen-confirm (throwaway Well)" "docker not available"
     skip_step "zhen-conversations (throwaway Well)" "docker not available"
     skip_step "zhen-app (throwaway Well)" "docker not available"
+    skip_step "board-writers (throwaway Well)" "docker not available"
     skip_step "zhen-database (throwaway Well)" "docker not available"
     skip_step "pq-groups (throwaway Well)" "docker not available"
 fi
@@ -277,6 +287,13 @@ fi
 # 13. The log store reading (S-LOG-WEEK-2, ADR-147 decision 5) against stub
 #     sudo, docker and curl: no container, no store.
 run_step "log store reading (stubs)" scripts/test-logstore-measure.sh
+
+# 14. The monitoring scripts against fakes of docker, systemctl, curl and ssh
+#     (ADR-116): no root, no container, no host. test-alert-path.sh is not
+#     among them: it starts containers, and security.yml runs it.
+for t in boot-event host-state-textfile planned-stop user-units-textfile ci-status-textfile daily-report expect-report; do
+    run_step "monitoring script ${t} (fakes)" "scripts/monitoring/test-${t}.sh"
+done
 
 # Summary
 echo ""

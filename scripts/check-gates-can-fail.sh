@@ -398,6 +398,120 @@ provoke_log_sources() {
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_expectations() {
+    # Contract (ADR-116 R2): every timer has a row in
+    # config/monitoring/expectations.yaml. Drop in a timer nothing lists.
+    local f="deploy/systemd/unheaded-zzz-probe.timer"
+    backup "${f}"
+    printf '[Timer]\nOnCalendar=daily\n' > "${REPO_ROOT}/${f}"
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_monitors_can_fail() {
+    # Contract (ADR-116 R4): every alert rule has a test that fires it. Add
+    # a rule that no test knows.
+    local f="monitoring/prometheus/rules/network.yml"
+    backup "${f}"
+    printf '\n      - alert: ZzzProbeNeverSeenFiring\n        expr: vector(1)\n        labels:\n          urgency: none\n' >> "${REPO_ROOT}/${f}"
+    grep -q 'alert: ZzzProbeNeverSeenFiring' "${REPO_ROOT}/${f}"
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_monitors_empty_case() {
+    # Contract: a case that expects nothing is no firing case. Add a rule
+    # and, for it, a test whose exp_alerts is the empty list.
+    local f="monitoring/prometheus/rules/network.yml" t="monitoring/prometheus/rules/tests/network_test.yml"
+    backup "${f}"
+    backup "${t}"
+    printf '\n      - alert: ZzzProbeOnlyEverQuiet\n        expr: vector(1)\n        labels:\n          urgency: none\n' >> "${REPO_ROOT}/${f}"
+    printf '\n  - interval: 1m\n    input_series: []\n    alert_rule_test:\n      - eval_time: 5m\n        alertname: ZzzProbeOnlyEverQuiet\n        exp_alerts: []\n' >> "${REPO_ROOT}/${t}"
+    grep -q 'alertname: ZzzProbeOnlyEverQuiet' "${REPO_ROOT}/${t}"
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_monitors_list_grows() {
+    # Contract: docs/policy/monitors-unprovoked.txt only shrinks. Name a new
+    # evaluator that nothing provokes and excuse it with a new line.
+    local f="pkg/expectations/evaluators.go" l="docs/policy/monitors-unprovoked.txt"
+    backup "${f}"
+    backup "${l}"
+    sed -i 's/^\tKindDelivery: .*/&\n\tKindWorkflow + "x": {{InCI, "scripts\/check-zzz-probe.sh", 9, false}},/' "${REPO_ROOT}/${f}"
+    printf 'scripts/check-zzz-probe.sh   # a later phase\n' >> "${REPO_ROOT}/${l}"
+    grep -q 'check-zzz-probe.sh' "${REPO_ROOT}/${f}"
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_test_monitors_can_fail() {
+    # Contract: the gate's own test fails a gate that takes an empty
+    # exp_alerts for a firing case (the bug of 2026-12-25).
+    local f="scripts/check-monitors-can-fail.py"
+    backup "${f}"
+    sed -i 's/^                if not isinstance(expected, list) or not expected:$/                if not isinstance(expected, list):/' "${REPO_ROOT}/${f}"
+    grep -q '^                if not isinstance(expected, list):$' "${REPO_ROOT}/${f}"
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_artifact_freshness() {
+    # Contract (ADR-116 R6): a mirror holds the rows of its original. Take
+    # ADR-116's own row out of the wiki's copy of the index.
+    local f="wiki/ADR-Index.md"
+    backup "${f}"
+    sed -i '/^| \[116\](/d' "${REPO_ROOT}/${f}"
+    ! grep -q '^| \[116\](' "${REPO_ROOT}/${f}" || { echo "provocation anchor still in ${f}" >&2; return 1; }
+    grep -q '^| \[116\](' "${REPO_ROOT}/docs/adr/ADR-INDEX.md" || { echo "provocation anchor missing in docs/adr/ADR-INDEX.md" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_artifact_freshness_compare() {
+    # Contract: a document with a compare is what its generator writes now,
+    # whatever its date. Take a series out of the keep list.
+    local f="monitoring/prometheus/rule-series.txt"
+    backup "${f}"
+    sed -i '0,/^up$/{/^up$/d}' "${REPO_ROOT}/${f}"
+    ! grep -q '^up$' "${REPO_ROOT}/${f}" || { echo "provocation anchor still in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_artifact_freshness_digest() {
+    # Contract: the inventory is made from the dependency manifests as they
+    # stand, by what they hold. Add a package to one and leave
+    # sbom/INPUTS.sha256 as it was.
+    local f=".github/ci-python/requirements.txt"
+    backup "${f}"
+    printf 'meta-gate-probe==1.0\n' >>"${REPO_ROOT}/${f}"
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_artifact_freshness_register() {
+    # Contract: the findings register is triage for the catalog's evidence
+    # sources. Name one in it that no control declares.
+    local f="compliance/findings/register.yaml"
+    backup "${f}"
+    sed -i '0,/^  - source: "host-probe:[^"]*"$/s//  - source: "host-probe:west:meta-gate-probe"/' "${REPO_ROOT}/${f}"
+    grep -q 'meta-gate-probe' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_artifact_freshness_no_row() {
+    # Contract: a script that writes a document by its name has an artifact
+    # row. Drop in a generator nothing lists.
+    local f="scripts/gen-zzz-probe.sh"
+    backup "${f}"
+    printf '#!/bin/sh\n' > "${REPO_ROOT}/${f}"
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_test_artifact_freshness() {
+    # Contract: the gate's own test fails a gate that no longer calls a
+    # document too old while its input has changed.
+    local f="scripts/check-artifact-freshness.sh"
+    backup "${f}"
+    # shellcheck disable=SC2016  # the gate's own line, as it is written there
+    sed -i 's/^\t\t\tif \[ "\$first_ts" -gt 0 \] && \[ \$((head_ts - art_ts)) -gt "\$window" \]; then$/\t\t\tif false; then/' "${REPO_ROOT}/${f}"
+    grep -q '^			if false; then$' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_haproxy_cfg() {
     # Contract (S-CLEAN-SLATE M-035): both haproxy configs pass `haproxy -c`.
     # Restore the original bug: the internal config logging X-Trace-Id with
@@ -778,6 +892,18 @@ provoke_well_bff_front_roles() {
     backup "${f}"
     grep -q '^GRANT SELECT, INSERT, UPDATE .* ON bff_sessions_own$' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
     printf '\nGRANT SELECT ON bff_sessions TO bff_tyrin;\n' >>"${REPO_ROOT}/${f}"
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_well_expectation_findings() {
+    # Contract (ADR-116 R9, migration 077): nobody changes or removes a
+    # record of a signal that stayed missing. Drop the UPDATE/DELETE trigger,
+    # so the owner can.
+    local f="db/migrations/077_ops_expectation_findings.sql"
+    backup "${f}"
+    sed -i '/^        CREATE TRIGGER trg_expectation_findings_append_only$/,/EXECUTE FUNCTION well_append_only();$/d' "${REPO_ROOT}/${f}"
+    ! grep -q 'TRIGGER trg_expectation_findings_append_only' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+    grep -q 'TRIGGER trg_expectation_findings_no_truncate' "${REPO_ROOT}/${f}" || { echo "the provocation took the TRUNCATE trigger too in ${f}" >&2; return 1; }
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
@@ -1358,6 +1484,83 @@ provoke_logstore_measure() {
     grep -q '^MIN_RUNS=0$' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
 }
 
+# shellcheck disable=SC2016,SC2317  # the script's own words; invoked indirectly via REGISTRY dispatch
+provoke_monitoring_boot_event() {
+    # Contract (ADR-116): a boot with no orderly shutdown before it is an unclean end. Call it clean.
+    local f="scripts/monitoring/boot-event.sh"
+    backup "${f}"
+    sed -i 's/^        previous=unclean$/        previous=clean/' "${REPO_ROOT}/${f}"
+    grep -q -e '^        previous=clean$' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2016,SC2317  # the script's own words; invoked indirectly via REGISTRY dispatch
+provoke_monitoring_host_state() {
+    # Contract (ADR-116): a container that restarts in a loop is not running. Take
+    # Docker's own boolean again, which is true for one.
+    local f="scripts/monitoring/host-state-textfile.sh"
+    backup "${f}"
+    sed -i 's/(if \$st == "running" then 1 else 0 end)/(if .State.Running then 1 else 0 end)/' "${REPO_ROOT}/${f}"
+    grep -q -e '(if .State.Running then 1 else 0 end)' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2016,SC2317  # the script's own words; invoked indirectly via REGISTRY dispatch
+provoke_monitoring_planned_stop() {
+    # Contract (ADR-116): a mark that is past is dropped at the next write. Keep it.
+    local f="scripts/monitoring/planned-stop.sh"
+    backup "${f}"
+    sed -i "s/awk -v now=\"\$now\" '\$2 > now'/cat/" "${REPO_ROOT}/${f}"
+    grep -q -e '^        cat$' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2016,SC2317  # the script's own words; invoked indirectly via REGISTRY dispatch
+provoke_monitoring_user_units() {
+    # Contract (ADR-116): a unit in the failed state is 1. Compare with another word.
+    local f="scripts/monitoring/user-units-textfile.sh"
+    backup "${f}"
+    sed -i 's/(active == "failed")$/(active == "broken")/' "${REPO_ROOT}/${f}"
+    grep -q -e '(active == "broken")' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2016,SC2317  # the script's own words; invoked indirectly via REGISTRY dispatch
+provoke_monitoring_ci_status() {
+    # Contract (ADR-116): another repository's red run is not a red develop. Write it
+    # under the name the ci-develop SLO reads.
+    local f="scripts/monitoring/ci-status-textfile.sh"
+    backup "${f}"
+    sed -i 's/echo "unheaded_ci_extra_run_success{/echo "unheaded_ci_run_success{/' "${REPO_ROOT}/${f}"
+    grep -q -e 'echo "unheaded_ci_run_success{repo' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2016,SC2317  # the script's own words; invoked indirectly via REGISTRY dispatch
+provoke_monitoring_wait_container() {
+    # Contract (S-MONITOR-MONITORS fix list): a container that is starting is not up. Let
+    # any answer of docker end the wait.
+    local f="scripts/monitoring/wait-container.sh"
+    backup "${f}"
+    sed -i 's/healthy | running)/healthy | running | starting)/' "${REPO_ROOT}/${f}"
+    grep -q -e 'running | starting)' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2016,SC2317  # the script's own words; invoked indirectly via REGISTRY dispatch
+provoke_monitoring_daily_report() {
+    # Contract (ADR-116): the push never replaces a commit it did not look at. Make it
+    # a plain force.
+    local f="scripts/monitoring/daily-report.sh"
+    backup "${f}"
+    sed -i 's/push -q --force-with-lease="[^"]*"/push -q --force/' "${REPO_ROOT}/${f}"
+    grep -q -e 'push -q --force --' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2016,SC2317  # the script's own words; invoked indirectly via REGISTRY dispatch
+provoke_monitoring_expect_report() {
+    # Contract (ADR-116): the job outside is red a day after the last report. Let one
+    # hold for ten days.
+    local f="deploy/ci/daily-report/expect-report.yml"
+    backup "${f}"
+    sed -i 's/verify-report --pub here\/daily-report.pub --max-age 26h/verify-report --pub here\/daily-report.pub --max-age 260h/' "${REPO_ROOT}/${f}"
+    grep -q -e '--max-age 260h' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_zhen_mcp() {
     # Contract (S-CHAMPION-HARDENING Step 201): without ZHEN_MCP_ALLOW_WRITE=1
@@ -1390,6 +1593,16 @@ provoke_well_retention() {
     backup "${f}"
     sed -i 's/^GRANT SELECT (occurred_at) ON audit_events TO retention_runner;$/GRANT SELECT (occurred_at), DELETE ON audit_events TO retention_runner;/' "${REPO_ROOT}/${f}"
     grep -q '^GRANT SELECT (occurred_at), DELETE ON audit_events TO retention_runner;$' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_well_audit_chain() {
+    # Contract (078, pkg/audit/chain): the version 2 hash covers who acted. It
+    # did not in version 1, and nothing noticed. Leave the actor out again.
+    local f="pkg/audit/chain/row.go"
+    backup "${f}"
+    sed -i '/^\tfield("actor_id", r.ActorID)$/d' "${REPO_ROOT}/${f}"
+    ! grep -q '"actor_id", r.ActorID' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
@@ -1473,6 +1686,16 @@ provoke_well_zhen_app() {
     backup "${f}"
     sed -i '/^\tt.Content, _ = zhencapture.Redact(t.Content)$/d' "${REPO_ROOT}/${f}"
     ! grep -q 'Redact(t.Content)' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_well_board_writers() {
+    # Contract: a card is written only as its writer saw it. Drop the version
+    # from the update's condition, so an edit on an old card goes through.
+    local f="pkg/database/kanban_store.go"
+    backup "${f}"
+    sed -i '/^\t\t\tprogress    = COALESCE/,/RETURNING/s/ AND updated_at = \$2 / AND $2::timestamptz IS NOT NULL /' "${REPO_ROOT}/${f}"
+    grep -q 'AND \$2::timestamptz IS NOT NULL' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
@@ -1596,6 +1819,17 @@ bpf-verifier-check|provoke_bpf_verifier_check|slow|an undefined symbol in ebpf/f
 verify-gpl-boundary|provoke_verify_gpl_boundary|fast|an AGPL license on a non-first-party Cargo.toml
 check-compose-log-caps|provoke_compose_log_caps|fast|a compose service with its logging block stripped
 check-log-sources|provoke_log_sources|fast|a systemd unit file with no row in config/logging/sources.yaml
+check-expectations|provoke_expectations|fast|a systemd timer with no row in config/monitoring/expectations.yaml
+check-monitors-can-fail|provoke_monitors_can_fail|fast|an alert rule with no test that fires it
+check-monitors-can-fail|provoke_monitors_empty_case|fast|an alert whose only test expects nothing (exp_alerts: [])
+check-monitors-can-fail|provoke_monitors_list_grows|fast|a new evaluator excused by a new line in docs/policy/monitors-unprovoked.txt
+check-artifact-freshness|provoke_artifact_freshness|fast|a row of docs/adr/ADR-INDEX.md taken out of its mirror, wiki/ADR-Index.md
+check-artifact-freshness|provoke_artifact_freshness_compare|fast|a series taken out of the keep list, which its generator would write (a compared row)
+check-artifact-freshness|provoke_artifact_freshness_digest|fast|a dependency manifest changed and sbom/INPUTS.sha256 left as it was (a row judged by a digest of its inputs)
+check-artifact-freshness|provoke_artifact_freshness_register|fast|an entry of compliance/findings/register.yaml for a source no control declares
+check-artifact-freshness|provoke_artifact_freshness_no_row|fast|a scripts/gen-* script with no artifact row in the registry
+test-check-artifact-freshness|provoke_test_artifact_freshness|fast|the freshness gate no longer calling a document too old while its input has changed
+test-check-monitors-can-fail|provoke_test_monitors_can_fail|fast|the monitors gate taking an empty exp_alerts for a firing case
 check-haproxy-cfg|provoke_haproxy_cfg|slow|req.hdr(X-Trace-Id) restored in the internal haproxy config's log-format (needs docker)
 check-compose-hardening|provoke_compose_hardening|fast|dashboard-backend with read_only removed
 check-compose-pids|provoke_compose_pids|fast|pids_limit removed from the ground anchor
@@ -1661,6 +1895,7 @@ well/test-api-keys|provoke_well_api_keys|slow|the 366-day expiry cap on api_keys
 well/test-identity|provoke_well_identity|slow|the role-row trigger dropped from 069, so a public user can be made admin (needs docker)
 well/test-bff-sessions|provoke_well_bff_sessions|slow|the check option dropped from bff_sessions_own in 056, so one front can write a session in another's name (needs docker)
 well/test-bff-front-roles|provoke_well_bff_front_roles|slow|the sessions table granted to bff_tyrin in 076, so one front can read every front's sessions (needs docker)
+well/test-expectation-findings|provoke_well_expectation_findings|slow|the UPDATE/DELETE trigger removed from 077, so the owner can rewrite the record of a missing signal (needs docker)
 check-ebpf-loads|provoke_ebpf_loads|slow|canary-ebpf with its bounds-check black_box removed, a real verifier rejection (needs sudo)
 test-go-root|provoke_go_root|slow|pkg/ebpf OpenPinnedMap no longer refuses a per-CPU map, which only a root test reaches (needs sudo)
 test-honeypot-personas|provoke_honeypot_personas|slow|the decoy machines' egress table rendered with policy accept, so a persona can start a flow out (needs sudo)
@@ -1674,10 +1909,19 @@ check-evidence-pack|provoke_evidence_pack|fast|a valid fixture manifest edited t
 check-runbooks|provoke_runbooks|fast|a clean runbook given a risk level runbook/v1 does not have
 nix/yggdrasil/scripts/yggdrasil-verify-anchor|provoke_yggdrasil_anchor|fast|anchor.nix's codename set to a name that is not a Debian release
 test-check-perf-regression|provoke_check_perf_regression|fast|check-perf-regression.sh's p99 allowance widened from 20 % to 800 %, so the fixture's slow run passes
+monitoring/test-boot-event|provoke_monitoring_boot_event|fast|boot-event.sh calling a boot after a power loss clean (fakes)
+monitoring/test-host-state-textfile|provoke_monitoring_host_state|fast|host-state-textfile.sh taking Docker's Running boolean, so a restart loop reads as running (fakes)
+monitoring/test-planned-stop|provoke_monitoring_planned_stop|fast|planned-stop.sh keeping a mark whose time is over (fakes)
+monitoring/test-user-units-textfile|provoke_monitoring_user_units|fast|user-units-textfile.sh never seeing a failed unit (fakes)
+monitoring/test-ci-status-textfile|provoke_monitoring_ci_status|fast|ci-status-textfile.sh writing another repository's run under the name the ci-develop SLO reads (fakes)
+monitoring/test-wait-container|provoke_monitoring_wait_container|fast|wait-container.sh taking a container that is still starting for one that is up (fakes)
+monitoring/test-daily-report|provoke_monitoring_daily_report|fast|daily-report.sh pushing with a plain --force (fakes)
+monitoring/test-expect-report|provoke_monitoring_expect_report|fast|the job that waits for the daily report taking one for ten days (fakes)
 test-logstore-measure|provoke_logstore_measure|fast|logstore-measure.sh's floor of five finished runs dropped to zero, so two runs inside the budget read as a p95 (stubs; about a minute a run)
 check-zhen-mcp|provoke_zhen_mcp|fast|cmd/zhen-mcp enabling file_write without ZHEN_MCP_ALLOW_WRITE=1 (builds the server; needs go and jq)
 well/test-batch-apply|provoke_well_batch_apply|slow|batch-apply.sh's --from refusal (older file still pending) made unreachable (needs docker)
 well/test-retention|provoke_well_retention|slow|retention_runner granted DELETE on audit_events in 043 (needs docker)
+well/test-audit-chain|provoke_well_audit_chain|slow|the actor left out of the version 2 hash of audit_events (needs docker)
 well/test-health-partitions|provoke_well_health_partitions|slow|063's archive function no longer asking whether the newest retention run names the month (needs docker)
 well/test-health-bridge|provoke_well_health_bridge|slow|ops_writer's INSERT on service_health_transitions removed from 061 (needs docker)
 well/test-log-events|provoke_well_log_events|slow|log_writer granted SELECT on log_events in 048 (needs docker)
@@ -1686,6 +1930,7 @@ well/test-slo-definitions|provoke_well_slo_definitions|slow|the objective-in-(0,
 well/test-deploy-journal|provoke_well_deploy_journal|slow|chaos_journal's UPDATE/DELETE trigger removed from 039 (needs docker)
 well/test-zhen-conversations|provoke_well_zhen_conversations|slow|the web-or-cli CHECK on zhen_conversations.client turned into CHECK (true) in 052 (needs docker)
 well/test-zhen-app|provoke_well_zhen_app|slow|cmd/zhen-app no longer redacting a turn's text before the insert (needs docker, go and openssl)
+well/test-board-writers|provoke_well_board_writers|slow|an edit of a card written whatever its updated_at is now (needs docker, go, curl and python3)
 well/test-zhen-database|provoke_well_zhen_database|slow|053's refusal to drop zhen tables whose rows were not copied turned into IF false (needs docker)
 check-ebpf-insns|provoke_ebpf_insns|slow|shield-ebpf's verified-instruction baseline cut by 20 %, so today's counts read as 25 % growth (needs sudo on the baseline's kernel; in CI on any other, the recorded numbers)
 check-spdx|provoke_spdx|fast|a tracked .rs file with no SPDX header
@@ -1739,6 +1984,7 @@ well/make-tls|makes TLS material outside the repo; exercised by well/test-config
 db-backup|writes a backup set (runbooks/data/postgresql-backup-restore.yaml); its refusals and the set it writes are proven by well/test-backup-restore
 well/restore-drill|needs a backup set to run; its refusals are provoked by well/test-backup-restore (flipped byte, wrong count, unlisted dump)
 monitoring/maintenance|creates or ends an Alertmanager silence for planned work (ADR-100); no verdict of its own
+monitoring/wait-container|waits for a container before a timer's job (unheaded-wait-container@.service); no verdict of its own, proven by test-wait-container
 monitoring/host-state-textfile|writes container and unit state for node_exporter's textfile collector (unheaded-host-state.timer); no verdict of its own, proven by test-host-state-textfile
 monitoring/user-units-textfile|writes the account's failed user units for huginn (the user timer unheaded-user-units); no verdict of its own, proven by test-user-units-textfile
 monitoring/planned-stop|marks a container stop as planned so ContainerStopped and the SLOs do not count it; no verdict of its own, proven by test-planned-stop

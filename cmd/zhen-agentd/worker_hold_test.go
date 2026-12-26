@@ -4,7 +4,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -52,5 +54,22 @@ func TestWorker_NoHoldHookRuns(t *testing.T) {
 	w.cfg.Hold = nil
 	if res, err := w.runOnce(context.Background()); err != nil || res.Outcome != outcomeSucceeded {
 		t.Fatalf("res %+v err %v", res, err)
+	}
+}
+
+// Past an outsider's hour the worker runs, and the log says what fired.
+func TestWorker_GoesOnAndSaysSo(t *testing.T) {
+	m := zhenagent.NewMemStore()
+	m.AddCard(optedIn(zhenagent.Card{ID: "good", Title: "x", Description: goodDesc, Status: "todo", Type: "task", Owner: "zhen"}))
+	r := &fakeRunner{write: true, out: passOutcome()}
+	w, _, _, _ := newTestWorker(t, m, r)
+	var buf bytes.Buffer
+	w.cfg.Log = slog.New(slog.NewTextHandler(&buf, nil))
+	w.cfg.Hold = func() (bool, string) { return false, "going on although a critical alert firing: HoneypotTouched" }
+	if res, err := w.runOnce(context.Background()); err != nil || res.Outcome != outcomeSucceeded {
+		t.Fatalf("res %+v err %v", res, err)
+	}
+	if !strings.Contains(buf.String(), "worker_goes_on") || !strings.Contains(buf.String(), "HoneypotTouched") {
+		t.Errorf("the log does not name what fired: %s", buf.String())
 	}
 }

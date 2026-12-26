@@ -50,6 +50,20 @@ route:
       group_interval: 5m
       repeat_interval: 24h
       matchers:
+        - alertname="AuditChainBroken"
+        - urgency="none"
+    - receiver: ticket
+      group_wait: 1m
+      group_interval: 5m
+      repeat_interval: 24h
+      matchers:
+        - alertname="AuditChainNotChecked"
+        - urgency="none"
+    - receiver: ticket
+      group_wait: 1m
+      group_interval: 5m
+      repeat_interval: 24h
+      matchers:
         - alertname="AuthCodeReuse"
         - urgency="none"
     - receiver: ticket
@@ -253,6 +267,13 @@ route:
       group_interval: 5m
       repeat_interval: 24h
       matchers:
+        - alertname="HostRebootLoop"
+        - urgency="none"
+    - receiver: ticket
+      group_wait: 1m
+      group_interval: 5m
+      repeat_interval: 24h
+      matchers:
         - alertname="HostSettingsCheckStale"
         - urgency="none"
     - receiver: ticket
@@ -449,6 +470,20 @@ route:
       group_interval: 5m
       repeat_interval: 24h
       matchers:
+        - alertname="ZhenAuditRecordsLost"
+        - urgency="none"
+    - receiver: ticket
+      group_wait: 1m
+      group_interval: 5m
+      repeat_interval: 24h
+      matchers:
+        - alertname="ZhenAuditTrailMissing"
+        - urgency="none"
+    - receiver: ticket
+      group_wait: 1m
+      group_interval: 5m
+      repeat_interval: 24h
+      matchers:
         - alertname="ZhenBackupStale"
         - urgency="none"
     - receiver: page
@@ -476,7 +511,7 @@ receivers:
     webhook_configs:
       - url: http://alert-mailer:19130/v1/alerts/page
         send_resolved: true
-        max_alerts: 50
+        max_alerts: 0
         http_config:
           authorization:
             type: Bearer

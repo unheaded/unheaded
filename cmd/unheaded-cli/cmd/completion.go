@@ -85,7 +85,7 @@ _unheaded_completions() {
     local cur prev words cword
     _init_completion || return
 
-    local commands="container service config secret network status version completion generate observe apikey session token hop"
+    local commands="container service config secret network status version completion generate observe apikey session token hop audit"
     local container_commands="list create start stop delete exec inspect"
     local service_commands="list deploy status logs restart scale"
     local config_commands="get set list validate current-context use-context view init"
@@ -93,6 +93,7 @@ _unheaded_completions() {
     local apikey_commands="create list revoke"
     local session_commands="list revoke revoke-all"
     local hop_commands="rules mode status"
+    local audit_commands="verify"
     local network_commands="policy route inspect"
     local policy_commands="list create delete apply"
     local route_commands="list add delete"
@@ -128,6 +129,10 @@ _unheaded_completions() {
             ;;
         hop)
             COMPREPLY=($(compgen -W "${hop_commands}" -- "${cur}"))
+            return 0
+            ;;
+        audit)
+            COMPREPLY=($(compgen -W "${audit_commands}" -- "${cur}"))
             return 0
             ;;
         network|net)
@@ -175,6 +180,7 @@ _unheaded() {
     local -a secret_commands
     local -a network_commands
     local -a hop_commands
+    local -a audit_commands
     local -a session_commands
 
     commands=(
@@ -192,6 +198,7 @@ _unheaded() {
         'session:List and revoke browser login sessions'
         'token:Print a 5-minute service token for one service (for curl)'
         "hop:Manage hop-ebpf's checks"
+        "audit:Check the hash chain of the Well's audit trail"
     )
 
     container_commands=(
@@ -243,6 +250,10 @@ _unheaded() {
         'list:List sessions'
         'revoke:Revoke one session by its id'
         'revoke-all:Revoke every session of one user'
+    )
+
+    audit_commands=(
+        'verify:Read the whole chain and name the first row where it breaks'
     )
 
     hop_commands=(
@@ -299,6 +310,11 @@ _unheaded() {
                         _describe -t commands 'hop command' hop_commands
                     fi
                     ;;
+                audit)
+                    if (( CURRENT == 2 )); then
+                        _describe -t commands 'audit command' audit_commands
+                    fi
+                    ;;
                 session|sessions)
                     if (( CURRENT == 2 )); then
                         _describe -t commands 'session command' session_commands
@@ -346,6 +362,8 @@ complete -c unheaded -f -n "__fish_use_subcommand" -a "hop" -d "Manage hop-ebpf'
 complete -c unheaded -f -n "__fish_seen_subcommand_from hop" -a "rules" -d "Write hop check rules to hop-ebpf's maps"
 complete -c unheaded -f -n "__fish_seen_subcommand_from hop" -a "status" -d "Print hop-ebpf's check mode and counters (reads only)"
 complete -c unheaded -f -n "__fish_seen_subcommand_from hop" -a "mode" -d "Set hop-ebpf's check mode: off or observe (enforce is refused here and by the packaged object)"
+complete -c unheaded -f -n "__fish_use_subcommand" -a "audit" -d "Check the hash chain of the Well's audit trail"
+complete -c unheaded -f -n "__fish_seen_subcommand_from audit" -a "verify" -d "Read the whole chain and name the first row where it breaks"
 
 # Container subcommands
 complete -c unheaded -f -n "__fish_seen_subcommand_from container ct containers" -a "list" -d "List containers"

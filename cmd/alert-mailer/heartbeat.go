@@ -26,6 +26,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -105,6 +106,16 @@ func readHeartbeatToken(path string) ([]byte, error) {
 		return nil, fmt.Errorf("heartbeat token %s: want at least %d bytes, got %d", path, minHeartbeatToken, len(token))
 	}
 	return token, nil
+}
+
+// names is the watched hosts, sorted.
+func (h *Heartbeats) names() []string {
+	out := make([]string, 0, len(h.hosts))
+	for n := range h.hosts {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // Gauge is the last-seen gauge, for the mailer's registry.

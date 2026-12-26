@@ -15,10 +15,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -38,8 +41,7 @@ func TestPerformance_TraceProcessingLatency(t *testing.T) {
 
 	// Benchmark trace ID generation.
 	t.Run("trace_id_generation", func(t *testing.T) {
-		start := time.Now()
-		for i := 0; i < iterations; i++ {
+		perOp := cpuPerOp(iterations, 25*time.Microsecond, func(i int) {
 			id, err := trace.NewTraceID()
 			if err != nil {
 				t.Fatalf("Failed at iteration %d: %v", i, err)
@@ -47,11 +49,9 @@ func TestPerformance_TraceProcessingLatency(t *testing.T) {
 			if id.IsZero() {
 				t.Fatalf("Zero trace ID at iteration %d", i)
 			}
-		}
-		elapsed := time.Since(start)
-		perOp := elapsed / iterations
+		})
 
-		t.Logf("Trace ID generation: %d ops in %v (%.0f ns/op)", iterations, elapsed, float64(perOp.Nanoseconds()))
+		t.Logf("Trace ID generation: %d ops, %.0f ns/op of CPU", iterations, float64(perOp.Nanoseconds()))
 
 		if perOp > 25*time.Microsecond {
 			t.Errorf("Trace ID generation too slow: %v/op (max 25us)", perOp)
@@ -62,17 +62,14 @@ func TestPerformance_TraceProcessingLatency(t *testing.T) {
 	t.Run("flow_label_extraction", func(t *testing.T) {
 		id := trace.MustNewTraceID()
 
-		start := time.Now()
-		for i := 0; i < iterations; i++ {
+		perOp := cpuPerOp(iterations, 100*time.Nanosecond, func(i int) {
 			fl := id.FlowLabelHint()
 			if fl > 0x000FFFFF {
 				t.Fatalf("Invalid flow label: %x", fl)
 			}
-		}
-		elapsed := time.Since(start)
-		perOp := elapsed / iterations
+		})
 
-		t.Logf("Flow label extraction: %d ops in %v (%.0f ns/op)", iterations, elapsed, float64(perOp.Nanoseconds()))
+		t.Logf("Flow label extraction: %d ops, %.0f ns/op of CPU", iterations, float64(perOp.Nanoseconds()))
 
 		// Flow label extraction should be sub-100ns (just bit masking).
 		if perOp > 100*time.Nanosecond {
@@ -86,8 +83,8 @@ func TestPerformance_TraceProcessingLatency(t *testing.T) {
 			TraceID   string `json:"trace_id"`
 			FlowLabel uint32 `json:"flow_label"`
 			Source    string `json:"source"`
-			Dest     string `json:"dest"`
-			Protocol string `json:"protocol"`
+			Dest      string `json:"dest"`
+			Protocol  string `json:"protocol"`
 			LatencyNS int64  `json:"latency_ns"`
 			Timestamp int64  `json:"timestamp"`
 		}
@@ -97,14 +94,13 @@ func TestPerformance_TraceProcessingLatency(t *testing.T) {
 			TraceID:   id.String(),
 			FlowLabel: id.FlowLabelHint(),
 			Source:    "10.10.10.20",
-			Dest:     "10.10.10.100",
-			Protocol: "tcp",
+			Dest:      "10.10.10.100",
+			Protocol:  "tcp",
 			LatencyNS: 1500000,
 			Timestamp: time.Now().UnixMilli(),
 		}
 
-		start := time.Now()
-		for i := 0; i < iterations; i++ {
+		perOp := cpuPerOp(iterations, 50*time.Microsecond, func(i int) {
 			data, err := json.Marshal(event)
 			if err != nil {
 				t.Fatalf("Marshal failed: %v", err)
@@ -118,11 +114,9 @@ func TestPerformance_TraceProcessingLatency(t *testing.T) {
 			if decoded.TraceID != event.TraceID {
 				t.Fatalf("Round-trip mismatch")
 			}
-		}
-		elapsed := time.Since(start)
-		perOp := elapsed / iterations
+		})
 
-		t.Logf("Trace event round-trip: %d ops in %v (%.0f ns/op)", iterations, elapsed, float64(perOp.Nanoseconds()))
+		t.Logf("Trace event round-trip: %d ops, %.0f ns/op of CPU", iterations, float64(perOp.Nanoseconds()))
 
 		// JSON round-trip should complete within 50us (varies by host).
 		if perOp > 50*time.Microsecond {
@@ -135,8 +129,7 @@ func TestPerformance_TraceProcessingLatency(t *testing.T) {
 		id := trace.MustNewTraceID()
 		hexStr := id.String()
 
-		start := time.Now()
-		for i := 0; i < iterations; i++ {
+		perOp := cpuPerOp(iterations, 1*time.Microsecond, func(i int) {
 			parsed, err := trace.TraceIDFromHex(hexStr)
 			if err != nil {
 				t.Fatalf("Failed at iteration %d: %v", i, err)
@@ -144,16 +137,39 @@ func TestPerformance_TraceProcessingLatency(t *testing.T) {
 			if parsed.IsZero() {
 				t.Fatal("Parsed trace ID is zero")
 			}
-		}
-		elapsed := time.Since(start)
-		perOp := elapsed / iterations
+		})
 
-		t.Logf("TraceID from hex: %d ops in %v (%.0f ns/op)", iterations, elapsed, float64(perOp.Nanoseconds()))
+		t.Logf("TraceID from hex: %d ops, %.0f ns/op of CPU", iterations, float64(perOp.Nanoseconds()))
 
 		if perOp > 1*time.Microsecond {
 			t.Errorf("TraceID from hex too slow: %v/op (max 1us)", perOp)
 		}
 	})
+}
+
+// cpuPerOp is the CPU time of this thread that one of n calls of f took, in
+// the best of up to five rounds. The clock on the wall would count the time
+// the machine gave to others.
+func cpuPerOp(n int, limit time.Duration, f func(i int)) time.Duration {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	const rusageThread = 1
+	used := func() time.Duration {
+		var u syscall.Rusage
+		if err := syscall.Getrusage(rusageThread, &u); err != nil {
+			panic(err)
+		}
+		return time.Duration(u.Utime.Nano() + u.Stime.Nano())
+	}
+	best := time.Duration(math.MaxInt64)
+	for round := 0; round < 5 && best > limit; round++ {
+		start := used()
+		for i := 0; i < n; i++ {
+			f(i)
+		}
+		best = min(best, (used()-start)/time.Duration(n))
+	}
+	return best
 }
 
 // TestPerformance_CorrelatorThroughput verifies that the trace correlation

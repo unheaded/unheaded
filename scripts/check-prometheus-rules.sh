@@ -16,6 +16,12 @@
 # loads them only while the module's switch is on (/run/unheaded/modules).
 # A module rules directory with no tests/ fails.
 #
+# So are the rule files cmd/warden makes from its fixture registries
+# (cmd/warden/testdata/rules): they are what `warden rules` writes for one
+# row of each kind, and their tests/ hold what each kind of generated rule
+# does, written by hand. cmd/warden's own tests hold the files to the
+# generator; this holds them to Prometheus.
+#
 # The config itself is loaded too: `promtool check config` on the real
 # monitoring/prometheus/prometheus.yml, with every module's fragments
 # published the way the switch publishes them
@@ -27,8 +33,9 @@
 # every check passed (found 2026-11-18 by scripts/monitoring/test-alert-path.sh).
 #
 # Images: the one monitoring/docker-compose.yml runs (read from it, so this
-# tests what is deployed), and 3.10.0 pinned by digest (the two majors differ
-# in template functions and rule syntax).
+# tests what is deployed), and a current one pinned by digest (the two majors
+# differed in template functions and rule syntax). While both name the same
+# image everything is run once: a second run of it proves nothing.
 #
 # Needs docker. Without it this FAILS (exit 2); it never passes by skipping.
 #
@@ -62,8 +69,15 @@ if [[ -z "$DEPLOYED_IMAGE" ]]; then
     exit 1
 fi
 
-# check_rules DIR LABEL: coverage, then promtool check and test in both
-# images, for one rules directory. Sets rc=1 on any failure.
+# The images to run everything in: the deployed one, and the current one
+# when it is another.
+IMAGES=("$DEPLOYED_IMAGE")
+if [[ "$CURRENT_IMAGE" != "$DEPLOYED_IMAGE" ]]; then
+    IMAGES+=("$CURRENT_IMAGE")
+fi
+
+# check_rules DIR LABEL: coverage, then promtool check and test in each
+# image, for one rules directory. Sets rc=1 on any failure.
 rc=0
 check_rules() {
     local dir="$1" label="$2"
@@ -99,7 +113,7 @@ check_rules() {
     done
 
     local image out
-    for image in "$DEPLOYED_IMAGE" "$CURRENT_IMAGE"; do
+    for image in "${IMAGES[@]}"; do
         echo "== ${label}: ${image%%@*}"
         if ! out="$(promtool "$image" "$dir" "" check rules "${rule_files[@]}" 2>&1)"; then
             printf '%s\n' "$out" >&2
@@ -161,7 +175,7 @@ check_config() {
         rc=1
     fi
 
-    for image in "$DEPLOYED_IMAGE" "$CURRENT_IMAGE"; do
+    for image in "${IMAGES[@]}"; do
         echo "== config: ${image%%@*}"
         ok=true
         for state in on off; do
@@ -215,4 +229,5 @@ while IFS= read -r mdir; do
     mname="${mname%%/*}"
     check_rules "$mdir" "module ${mname}"
 done < <(find "$REPO_ROOT/modules" -mindepth 3 -maxdepth 3 -type d -path '*/prometheus/rules' 2>/dev/null | sort)
+check_rules "$REPO_ROOT/cmd/warden/testdata/rules" "warden fixtures"
 exit "$rc"

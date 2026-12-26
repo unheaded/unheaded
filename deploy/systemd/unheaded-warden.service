@@ -1,0 +1,149 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The warden (ADR-116, wiki/Service-Warden.md): every minute it looks at each
+# row the registry of expected signals holds for this host and says what is
+# missing, to huginn's textfile directory (warden.prom), to the journal (one
+# line when a finding opens, one when it clears) and to a status file. It
+# reads and reports. It starts, stops and restarts nothing, holds no
+# capability, opens no socket but loopback and this host's own listeners (and
+# with a -beats.conf drop-in the other host's mailer, which it tells what is
+# missing), and never opens the Docker socket or the journal.
+#
+# What it reads: /etc/unheaded/expectations.yaml and the log sources beside
+# it; `systemctl show` (a fixed argv, no shell); stat of the files under
+# WARDEN_FILE_ROOTS; host_state.prom, the user-units file and module_*.prom
+# in the textfile directory; /ready, /metrics and one page of this host's
+# own listeners; /proc/stat and the boot id; an LXD container's cgroup.
+#
+# Install (the binary is built static: CGO_ENABLED=0, scripts/build-binaries.sh):
+#   sudo systemd-sysusers --inline '<the unheaded-warden line of deploy/sysusers.d/unheaded.conf>'
+#   sudo install -m 0644 config/monitoring/expectations.yaml /etc/unheaded/expectations.yaml
+#   sudo install -D -m 0644 config/logging/sources.yaml /etc/unheaded/logging/sources.yaml
+#   sudo setfacl -m u:unheaded-warden:rwx /var/lib/unheaded/textfile
+#   sudo install -m 0755 scripts/monitoring/host-state-textfile.sh /usr/local/lib/unheaded/monitoring/
+#     (the collector of this build: it says each container's state and restart
+#     count; with an older one every container row is unknown, then missing)
+#   sudo install -m 0755 warden /usr/local/bin/warden
+#   sudo install -m 0644 deploy/systemd/unheaded-warden.service /etc/systemd/system/
+#   sudo install -D -m 0644 deploy/systemd/unheaded-warden.service.d/west.conf \
+#       /etc/systemd/system/unheaded-warden.service.d/west.conf
+#   sudo systemctl daemon-reload && sudo systemctl enable --now unheaded-warden
+# So that the compliance collector's account may read status.json (0640 in a
+# 0750 directory), and nothing else (wiki/Expectations.md, "The record"):
+#   sudo usermod -aG unheaded-warden <that account>
+# One cycle that writes nothing, before the unit exists (the settings are in
+# the drop-in; give them as flags here):
+#   sudo systemd-run --wait --collect --pipe -p User=unheaded-warden <this unit's
+#     restrictions as -p> /usr/local/bin/warden run --dry-run --host west ...
+#
+# Per host, in a drop-in (deploy/systemd/unheaded-warden.service.d/): the
+# host's name, the file roots, the host's own addresses when a row asks one
+# that is not loopback (WARDEN_LOCAL_ADDRS and a matching IPAddressAllow=).
+
+[Unit]
+Description=Unheaded warden (says which expected signals are missing on this host)
+Documentation=https://github.com/unheaded/unheaded/blob/develop/wiki/Service-Warden.md
+# The state file is refused when it is from a time to come: wait for the
+# clock where the host waits for it at all.
+# The others are for the stop, which goes the other way round: at a shutdown
+# the warden stops first, and its goodbye needs the bus it asks systemd over,
+# the network and this host's own mailer. None of them is wanted or required.
+After=time-sync.target network-online.target dbus.service unheaded-alert-mailer.service
+# No ConditionPathExists= on the registry: a condition that fails leaves a unit
+# quietly inactive. Without its registry the warden exits 3 and the unit is
+# failed at once (RestartPreventExitStatus= below), which is seen.
+# A warden that cannot start is said by its own absence (the mailer and the
+# other host see no beat, the rule sees an old last-cycle time): it must not
+# spin. It may fail for the 15 minutes a boot can take (30 starts, 30 s
+# apart: ADR-147 SS3), then systemd holds it as failed.
+StartLimitIntervalSec=30min
+StartLimitBurst=30
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/warden run
+Restart=on-failure
+RestartSec=30s
+# 2: a setting that is none. 3: a registry that does not hold, a row this
+# host cannot judge, a CA that cannot be read. No restart mends either: one
+# report in the journal, and failed.
+RestartPreventExitStatus=2 3
+# At the host's shutdown it says goodbye to the mailers first: a question to
+# systemd (3 s), a post to each mailer (--beat-timeout, 5 s), then its health
+# listener's end (5 s). With more mailers or a longer timeout set this over it.
+TimeoutStopSec=30s
+
+User=unheaded-warden
+Group=unheaded-warden
+UMask=0077
+Slice=unheaded-host.slice
+
+Environment=WARDEN_REGISTRY=/etc/unheaded/expectations.yaml
+Environment=WARDEN_LOG_SOURCES=/etc/unheaded/logging/sources.yaml
+Environment=WARDEN_TEXTFILE_DIR=/var/lib/unheaded/textfile
+Environment=WARDEN_LISTEN=127.0.0.1:19132
+Environment=WARDEN_INTERVAL=1m
+# The deployment CA, the only one an https row is verified against.
+Environment=WARDEN_CA=/etc/unheaded/tls/ca.pem
+EnvironmentFile=-/etc/unheaded/warden.env
+
+# state.json (0600) and status.json (0640) live here; the group may read the
+# status file, nobody else enters.
+StateDirectory=unheaded/warden
+StateDirectoryMode=0750
+# warden.prom, beside the files it reads there. The account also needs
+# `setfacl -m u:unheaded-warden:rwx` on the directory, like every writer.
+ReadWritePaths=/var/lib/unheaded/textfile
+
+# Memory ceiling (S-LOW-FRUIT Phase 3): a cycle on west peaks near 20 MiB.
+# The bounds of what it reads (1 MiB a textfile, 4 MiB a /metrics, eight at
+# once, and no body is kept past its request) fit under GOMEMLIMIT.
+MemoryHigh=80M
+MemoryMax=96M
+MemorySwapMax=0
+Environment=GOMEMLIMIT=72MiB
+TasksMax=64
+LimitNOFILE=1024
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+# invisible, and not ProcSubset=pid: it reads /proc/stat (the boot time) and
+# /proc/sys/kernel/random/boot_id, and no other process's files.
+ProtectProc=invisible
+# No PrivateUsers=: in a user namespace of its own, root's files belong to
+# nobody, and the warden believes host_state.prom only as root's
+# (--host-state-uid).
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+# AF_UNIX is systemctl's way to systemd; the others are loopback HTTP.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @reboot @module @swap
+SystemCallErrorNumber=EPERM
+# The sockets it must never open (D3), said here as well as by its groups:
+# the account is in none.
+InaccessiblePaths=-/run/docker.sock -/run/containerd -/var/snap/lxd/common/lxd/unix.socket
+# The only programs it may run: itself and systemctl, with the libraries
+# systemctl links.
+NoExecPaths=/
+ExecPaths=/usr/local/bin/warden /usr/bin/systemctl /usr/lib /lib /lib64
+
+[Install]
+WantedBy=multi-user.target

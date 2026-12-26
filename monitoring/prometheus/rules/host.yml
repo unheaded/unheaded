@@ -28,6 +28,21 @@ groups:
           description: "Cannot scrape node_exporter from {{ $labels.instance }}: the host is down, or for east the WireGuard overlay is"
           runbook_url: "runbooks/network/network-diagnostics.yaml"
 
+  # boot-event.sh writes the boot time once a boot, so each change is a boot.
+  # Three in an hour: west had at most one in any hour of 30 days.
+  - name: host-boots
+    interval: 1m
+    rules:
+      - alert: HostRebootLoop
+        expr: changes(unheaded_host_boot_timestamp_seconds[1h]) >= 3
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "{{ $labels.host }} has booted 3 times or more in an hour"
+          description: "Each start of the stack counts as good for its first minutes (start_grace), so a host that keeps restarting burns no SLO. How each boot ended: /var/lib/unheaded/boot-event/boots.jsonl on {{ $labels.host }}, then journalctl -b -1 -n 100."
+          runbook_url: "wiki/Alerting.md#a-boot-of-the-host"
+
   - name: host-disk
     interval: 1m
     rules:

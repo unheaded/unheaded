@@ -187,10 +187,15 @@ func run(repoDir, out, ghRepo, branch string, keep int, skipGates bool) error {
 	} else if probes.Env.PlannedStopMax, err = collect.PlannedStopMax(pol); err != nil {
 		fmt.Fprintln(os.Stderr, "planned-stop window unavailable, no mark counts:", err)
 	}
+	// The registry of expected signals, for expectations-present (ADR-116
+	// R9); what that probe read is also recorded in The Well when a writer
+	// is named (expectations.go).
+	probes.Env.Expected = expectedSignals(repoDir, sources, os.Getenv, os.Stderr)
 	if recs, err = probes.Collect(ctx, sources); err != nil {
 		return err
 	}
 	fresh = append(fresh, recs...)
+	recordExpectations(ctx, probes, os.Getenv, os.Stderr, openRecorder)
 
 	// What runs, per first-party service (FND-037): state, auth setting and
 	// an unauthenticated request. A host that cannot be read gives no

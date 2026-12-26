@@ -168,7 +168,7 @@ func runAuditEvent(ev runEvent) *audit.AuditEvent {
 	}
 	resType, resID := "agent_run", ev.Run
 	if ev.Kind == "card_move" {
-		resType, resID = "kanban_card", truncateID(ev.Card)
+		resType, resID = "kanban_card", ev.Card
 	}
 	return &audit.AuditEvent{
 		Type: audit.EventTypeSystem, Severity: severity, Action: ev.Kind, Outcome: outcome,
@@ -176,7 +176,7 @@ func runAuditEvent(ev runEvent) *audit.AuditEvent {
 		Resource: &audit.Resource{ID: resID, Type: resType},
 		Source:   &audit.Source{Service: "zhen-agentd", RequestID: ev.Run},
 		Details: map[string]any{
-			"run": ev.Run, "card": truncateID(ev.Card), "branch": ev.Branch, "mode": ev.Mode, "family": ev.Family,
+			"run": ev.Run, "card": ev.Card, "branch": ev.Branch, "mode": ev.Mode, "family": ev.Family,
 			"from": ev.From, "to": ev.To, "route": ev.Route, "route_reason": ev.RouteReason, "check": ev.Check,
 			"stop": ev.Stop, "cost_nano_usd": ev.CostNanoUSD, "infra": ev.Infra,
 		},
@@ -243,7 +243,9 @@ func buildWorker(ctx context.Context, wf workerFlags, root, llamaURL, mode strin
 	// first message (the snapshot comes every 5 min) the worker waits.
 	var hold func() (bool, string)
 	if aud != nil && aud.client != nil {
-		hold = critalert.Attach(ctx, aud.client, "zhen-agentd").HoldUntilHeard
+		if hold, err = workerHold(ctx, aud.client, os.Getenv); err != nil {
+			return nil, closeStore, err
+		}
 	} else {
 		log.Warn("critical_alert_hold_off", "reason", "no Wotan client (-audit-wotan off): a firing critical alert does not hold unattended runs")
 	}
@@ -253,6 +255,17 @@ func buildWorker(ctx context.Context, wf workerFlags, root, llamaURL, mode strin
 		Events: agentdRunEvents{aud: aud, log: log}, Log: log,
 	})
 	return w, closeStore, err
+}
+
+// workerHold is what the worker asks before each card: wait until the bus was
+// heard, then hold while a critical alert fires, for one an outsider can fire
+// a bounded time only (pkg/critalert, outsider.go).
+func workerHold(ctx context.Context, bus critalert.Subscriber, getenv func(string) string) (func() (bool, string), error) {
+	t := critalert.Attach(ctx, bus, "zhen-agentd")
+	if err := t.BoundOutsiders(getenv); err != nil {
+		return nil, err
+	}
+	return t.HoldUntilHeard, nil
 }
 
 // resultJSON is -once's output line.

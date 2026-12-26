@@ -65,6 +65,7 @@ See [[eBPF Programs|eBPF-Programs]] and [[Observability Backends|Observability-B
 | `cask-verify` | Verifies (and safely extracts) a signed Sealed Cask against trusted build keys | 010 |
 | `crypto-inventory` | Builds and checks the cryptographic bill of materials, `compliance/crypto/cbom.cdx.json` | 105 |
 | `vulnmatch` | Matches the components a tree pins against OSV records and the CISA KEV catalog | — |
+| `warden` | Watches a host for the signals the registry expects: `warden run` looks at every row each minute and says what is missing ([[Warden|Service-Warden]]); `warden check` counts the rows ([[Expectations]]). Host unit `unheaded-warden.service`, installed on no host yet | 116 |
 | `depaudit` | Reports the latest-release age of every Go module dependency from `go list -m -json all` on stdin; `scripts/check-dep-staleness.sh` runs it | — |
 | `healthprobe` | Container healthcheck: probes a service's `/health` by port or URL, exit 0 when healthy | — |
 | `lich-mcp` | Serves the Lich red-team tools over MCP stdio behind the Champion gate, confined to local sandboxes | 062 |

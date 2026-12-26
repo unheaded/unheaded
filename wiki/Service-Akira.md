@@ -59,8 +59,8 @@ Health state lands in The Well (`unheaded_ops.service_health_current` / `_transi
 
 | | |
 |---|---|
-| `GET /health`, `GET /ready` | liveness, readiness |
-| `GET /metrics` | Prometheus metrics |
+| `GET /health`, `GET /ready` | liveness; ready while a sweep of every target ended within 90 s (three intervals, as long as its votes count) |
+| `GET /metrics` | Prometheus metrics, among them `unheaded_service_ready{service="akira"}`: what `/ready` answers, asked in process every `READY_CHECK_INTERVAL` ([[Expectations]], "ready") |
 | `GET /api/v1/status` | current band per service |
 | `akira --once` | one sweep, print, exit |
 | `--config`, `--node`, `--port`, `--wotan` | config file, node id (default hostname), API port, Wotan HTTP address |

@@ -14,7 +14,7 @@ On east since 2026-11-24, in learn mode until 2026-11-26 08:22Z. The alerts belo
 | Key | Default | Meaning |
 |---|---|---|
 | `listen` | east's two addresses | Addresses the decoys listen on; `[]` is every address. They need not exist yet |
-| `metrics_listen` | `[fd00:dead:beef::2]:19150` | `/metrics` and nothing else; `""` turns it off |
+| `metrics_listen` | `[fd00:dead:beef::2]:19150` | `/metrics` and nothing else; `""` turns it off. It carries `unheaded_service_ready{service="honeypot"}` ([[Expectations]], "ready"): 1 while every decoy that is switched on listens and every persona that is on wrote its counters within a minute (four of its 15 s periods), checked every `READY_CHECK_INTERVAL` (15s). A decoy whose port was held at start is left out with one log line, and a persona that is gone is re-exported as zeros: the gauge is what says so |
 | `internal_port_base` | 42000 | Decoy port p below 1024 is served on base + p; its nft table redirects |
 | `limits.max_conns`, `limits.max_conns_per_source` | 64, 4 | Open at once, in all and from one address |
 | `limits.new_conns_per_second` | 20 | Per address, held by the nft table |
@@ -94,16 +94,31 @@ Loaded on west since 2026-12-01 (`monitoring/prometheus/rules/tripwire.yml`, `de
 | CanaryKeyUsed | The canary key was presented to a service ([[Service-Auth]]) | page, mailed at once |
 | HoneypotDown, TrafficWatchStale | A sensor is quiet | ticket, digest |
 
+**How long a page stands.** The six rules of an intrusion (HoneypotTouched, HoneypotCredentialTried, EastTrafficUnexpected, DecoyBaitTaken, DecoyBaitRead, CanaryKeyUsed) are true for two minutes after an event and are kept firing for 15 more (`keep_firing_for`), so a mailer or an Alertmanager that was restarting still hears of it. Another decoy, class or service in that time is an alert of its own. The same one again goes into the alert that stands, with its old start; after it, it is a new alert with a new start. The mailer mails one key at most once an hour (`immediate_key_window`), and a decoy touched again every quarter of an hour is one alert that never ends: one mail, and a reminder after 12 hours (`repeat_interval`) while the touches go on. All six are `severity: critical`, and Sword's deployments, chaos experiments and Zhen's worker are held while a critical alert fires: 17 minutes for each, at a start of west too, and for deployments and the worker at most an hour from the first, however often a stranger knocks ([[Alerting]], `CRITICAL_ALERT_OUTSIDER_HOLD`).
+
 **After a monitoring gap.** A touch made while Prometheus scraped nothing pages when the scrapes are back, unless its count was lost (below): each counter is compared with its last reading, up to 7 days old. An old count does not page when it provably is one: the same value, from a process that started when it did before (`unheaded_honeypot_counting_since_seconds`, `unheaded_watch_counting_since_seconds`, a service's `process_start_time_seconds`). Without that proof it pages, so a page can still be false after a gap when a target's labels in `prometheus.yml` changed, when the sampler of the watch restarted in the gap, when the host was unreachable for over 7 days, or when it comes back more than 5 minutes after Prometheus lost its history. Compare the counters on the host with the decoys' journal before you act on it.
+
+**A restart of Prometheus.** The counters outlive it: a touch made while it was down fires within half a minute of its first scrape, after 40 seconds and after 5 minutes down (tried on 2026-12-26 with the deployed image). The kept time does not: an alert that stood on `keep_firing_for` alone is gone after the restart, and only an event of the last two minutes is seen again. If the mailer heard of it before, nothing is lost.
 
 Not paged, all rare:
 
-- a touch that was scraped once, just before Prometheus died or stalled for minutes, and so never evaluated or mailed;
+- a touch that was scraped once, just before Prometheus died or stalled for minutes, and so never evaluated or mailed; the same for one that was firing on `keep_firing_for` alone when Prometheus stopped, if no one had been told yet;
 - a touch made in a gap whose count was lost because the process restarted before the next scrape;
 - a restart and the same count again, between two scrapes less than 5 minutes apart;
 - a canary's second use in a gap, at a service restarted since the first use, while that service runs a build from before 2026-12-16 (its counter did not exist until used).
 
 The decoys' journal on the host has each touch; a canary's use is in the service's audit line `auth.canary_used`. Until 2026-12-15 a gap, or one failed scrape, paged every decoy that had ever been touched.
+
+**Packets that come only while west is off.** `EastTrafficUnexpected` has fired at every start of west since it can see a gap (2026-12-15), and it is right: in 30 days `unheaded_watch_packets_total{class="unexpected_in"}` on east stood still for every minute west was up, and rose in every stretch it was off, by about 70 an hour (88 packets between two starts on 2026-12-08, 11,976 on 2026-12-16; `probe_in` by 6 once). They come from an address that is not west's, over the cable to west or from east's own segment. West's hardware clock is wound to local time in the same stretches, which another system started on the same machine does. Which flow it is stands in east's kernel log alone, and nothing is allowed here until it is named:
+
+```bash
+# on east; the fields that name a flow, never the MAC field
+sudo journalctl -k -g 'unheaded-watch: (unexpected_in|probe_in)' --since -7d -o cat \
+  | awk '{o=""; for (i=1; i<=NF; i++) if ($i ~ /^(IN|SRC|DST|PROTO|TYPE|DPT)=/) o=o " " $i; print o}' \
+  | sort | uniq -c | sort -rn | head -20
+```
+
+Then either stop it at its source, or name it in `watch.yaml` as a peer of its own (`address` and the exact `in` ports). Until then every start of west pages once for it, which is how a page stops being read.
 
 **Restarting the sensors:** the personas first, then `unheaded-honeypot`. The other way round, the missed scrape of the honeypot can page the personas' old counts once.
 

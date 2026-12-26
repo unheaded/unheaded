@@ -9,6 +9,8 @@ package main
 // (Appendix A6: point the alert at a runbook, or write one).
 //
 //	runbooks/observe/x.yaml                                   repo path: must exist
+//	wiki/Page.md#section                                      ... and the Markdown
+//	                                                           page must have the section
 //	https://github.com/unheaded/unheaded/blob/<ref>/<path>    <path> must exist
 //	any other URL                                              its last segment
 //	                                                           must name a file
@@ -82,9 +84,7 @@ func checkRunbookURLs(root string) []error {
 						why = fmt.Sprintf("%s: no file %q under runbooks/ or wiki/", u, seg)
 					}
 				default:
-					if !exists(u) {
-						why = fmt.Sprintf("%s does not exist", u)
-					}
+					why = repoPath(root, u, exists)
 				}
 				if why != "" {
 					errs = append(errs, fmt.Errorf("%s: alert %s: %s", rel(root, f), r.Alert, why))
@@ -93,4 +93,53 @@ func checkRunbookURLs(root string) []error {
 		}
 	}
 	return errs
+}
+
+// repoPath says what is wrong with a repo path, which may name a section of
+// a Markdown page (wiki/Expectations.md#scrape): the file must exist and the
+// page must have a heading with that anchor. Nothing is wrong: "".
+func repoPath(root, u string, exists func(string) bool) string {
+	file, section, has := strings.Cut(u, "#")
+	if !has {
+		if !exists(u) {
+			return fmt.Sprintf("%s does not exist", u)
+		}
+		return ""
+	}
+	switch {
+	case !exists(file):
+		return fmt.Sprintf("%s: %s does not exist", u, file)
+	case path.Ext(file) != ".md":
+		return fmt.Sprintf("%s: only a Markdown page has sections", u)
+	}
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return fmt.Sprintf("%s: %v", u, err)
+	}
+	defer func() { _ = dir.Close() }()
+	data, err := fs.ReadFile(dir.FS(), file)
+	if err != nil {
+		return fmt.Sprintf("%s: %v", u, err)
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if h := strings.TrimLeft(line, "#"); h != line && anchor(h) == section {
+			return ""
+		}
+	}
+	return fmt.Sprintf("%s: %s has no section #%s", u, file, section)
+}
+
+// anchor is GitHub's anchor of a heading: lower case, spaces to hyphens,
+// letters, digits, hyphens and underscores kept.
+func anchor(heading string) string {
+	var b strings.Builder
+	for _, c := range strings.ToLower(strings.TrimSpace(heading)) {
+		switch {
+		case c >= 'a' && c <= 'z', c >= '0' && c <= '9', c == '-', c == '_':
+			b.WriteRune(c)
+		case c == ' ':
+			b.WriteByte('-')
+		}
+	}
+	return b.String()
 }

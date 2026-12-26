@@ -83,7 +83,7 @@ func TestAdminKey_RoutesEnforceKey(t *testing.T) {
 	if err := configureAdmin(s, true); err != nil {
 		t.Fatalf("configureAdmin: %v", err)
 	}
-	mux := setupHTTPRoutes(s, true, metrics.Initialize("wotan_test_admin_key"))
+	mux := setupHTTPRoutes(s, servingBus(true), metrics.Initialize("wotan_test_admin_key"))
 
 	cases := []struct {
 		name   string

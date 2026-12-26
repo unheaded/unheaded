@@ -1,0 +1,195 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# promtool test rules volume_test.yml (from this directory)
+#
+# ExpectedVolumeDrop, made from ../volume.registry.yaml:
+#
+#   west/volume/log-lines    a counter: the last hour under a tenth of the
+#                            median of the same hour on the last 7 days, with
+#                            4 days of history and a median of 190 at least
+#   west/volume/backup-size  a gauge, with its own baseline: under half of
+#                            the median of 3 days, 2 needed, 3000000 at least
+#
+# West logs 50 lines every five minutes here: 600 an hour.
+rule_files:
+  - ../volume.yml
+evaluation_interval: 1m
+tests:
+  # Eight days of 600 lines an hour, then 30 an hour: 5 % of the median. The
+  # last hour has to be low as a whole: quiet at 8d40m, firing at 8d1h10m.
+  - interval: 5m
+    input_series:
+      - &size {series: 'unheaded_well_backup_size_bytes{job="huginn",host="west"}', values: '40000000x2800'}
+      - series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}'
+        values: '0+50x2304 115202.5+2.5x400'
+    alert_rule_test:
+      - eval_time: 7d23h
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+      - eval_time: 8d40m
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+      - eval_time: 8d1h10m
+        alertname: ExpectedVolumeDrop
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/volume/log-lines, kind: volume, host: west, finding: drop}
+            exp_annotations:
+              summary: "west/volume/log-lines is under 0.1 of what it usually is at this hour: west logs a tenth of what it does at this hour: something stopped talking"
+              description: "west/volume/log-lines: the rise of unheaded_log_lines_total{host=\"west\"} in 1h is 30: under 0.1 of its median at this hour on the last 7 days (4 needed, a median of 190 at least)"
+              runbook_url: "wiki/Expectations.md#volume"
+
+  # Half of the usual is not a tenth: quiet.
+  - interval: 5m
+    input_series:
+      - *size
+      - series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}'
+        values: '0+50x2304 115225+25x400'
+    alert_rule_test:
+      - eval_time: 8d2h
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+
+  # Three days of history, then the same drop: four days are needed before
+  # anything is called usual. Quiet.
+  - interval: 5m
+    input_series:
+      - *size
+      - series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}'
+        values: '0+50x864 43202.5+2.5x400'
+    alert_rule_test:
+      - eval_time: 3d1h10m
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+      - eval_time: 3d6h
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+
+  # A source that logs 120 lines an hour and then none: its median is under
+  # min_volume (190), too little to judge a drop by. Quiet; its silence is a
+  # log-source row's.
+  - interval: 5m
+    input_series:
+      - *size
+      - series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}'
+        values: '0+10x2304 23040x400'
+    alert_rule_test:
+      - eval_time: 8d2h
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+
+  # The counter is gone at 8d (Vector stopped): gone is not low. No drop;
+  # the twin after an hour without a sample.
+  - interval: 5m
+    input_series:
+      - *size
+      - series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}'
+        values: '0+50x2304 _x400'
+    alert_rule_test:
+      - eval_time: 8d50m
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+      - eval_time: 8d1h40m
+        alertname: ExpectedVolumeDrop
+        exp_alerts: &lines_gone
+          - exp_labels: {severity: warning, urgency: none, signal: west/volume/log-lines, kind: volume, host: west, finding: absent}
+            exp_annotations:
+              summary: "west/volume/log-lines has not been there for 1h: west logs a tenth of what it does at this hour: something stopped talking"
+              description: "west/volume/log-lines: no sample of unheaded_log_lines_total{host=\"west\"} for 1h: gone is not low"
+              runbook_url: "wiki/Expectations.md#volume"
+
+  # The stack starts at t=0 and Vector's counter comes 40 minutes later: no
+  # sample "for 1h" is not said of an hour nobody watched. Quiet at 30m and
+  # 59m. Where the counter never comes it is said once the stack has run for
+  # the hour: quiet at 59m, firing at 1h5m.
+  - interval: 5m
+    input_series:
+      - &started {series: 'process_start_time_seconds{job="prometheus",instance="localhost:9090"}', values: '0x40'}
+      - {series: 'unheaded_well_backup_size_bytes{job="huginn",host="west"}', values: '40000000x40'}
+      - series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}'
+        values: '_x8 0+50x32'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+      - eval_time: 59m
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+      - eval_time: 2h
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+  - interval: 5m
+    input_series:
+      - *started
+      - {series: 'unheaded_well_backup_size_bytes{job="huginn",host="west"}', values: '40000000x40'}
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+      - eval_time: 1h5m
+        alertname: ExpectedVolumeDrop
+        exp_alerts: *lines_gone
+
+  # West is off for eight hours and boots at 8d8h: the counter starts again
+  # from nothing. Four minutes later the last hour holds four minutes of
+  # lines, which is short, not low: quiet. (A sample a minute, to see it.)
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_well_backup_size_bytes{job="huginn",host="west"}'
+        values: '40000000x11520 _x479 40000000x300'
+      - series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}'
+        values: '0+10x11520 _x479 0+10x300'
+    alert_rule_test:
+      - eval_time: 8d8h4m
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+      - eval_time: 8d8h30m
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+      - eval_time: 8d9h30m
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+
+  # The Well's backup set shrinks from 40 MB to 10 MB at 4d: under half of
+  # the median of the three days before. Two days later the small set is the
+  # median: a drop that lasts becomes the usual, and the alert ends.
+  - interval: 5m
+    input_series:
+      - &lines {series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}', values: '0+50x2800'}
+      - series: 'unheaded_well_backup_size_bytes{job="huginn",host="west"}'
+        values: '40000000x1151 10000000x1000'
+    alert_rule_test:
+      - eval_time: 3d23h
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+      - eval_time: 4d10m
+        alertname: ExpectedVolumeDrop
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/volume/backup-size, kind: volume, host: west, finding: drop}
+            exp_annotations:
+              summary: "west/volume/backup-size is under 0.5 of what it usually is at this hour: the Well's backup set is half of what it was: a database is missing from it"
+              description: "west/volume/backup-size: unheaded_well_backup_size_bytes is 10M: under 0.5 of its median at this hour on the last 3 days (2 needed, a median of 3000000 at least)"
+              runbook_url: "wiki/Expectations.md#volume"
+      - eval_time: 6d1h
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+
+  # The same drop on the gauge's second day: one day of history, two needed.
+  - interval: 5m
+    input_series:
+      - *lines
+      - series: 'unheaded_well_backup_size_bytes{job="huginn",host="west"}'
+        values: '40000000x300 10000000x1000'
+    alert_rule_test:
+      - eval_time: 1d2h
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+
+  # A set of 2 MB that halves: under min_volume, too small to judge.
+  - interval: 5m
+    input_series:
+      - *lines
+      - series: 'unheaded_well_backup_size_bytes{job="huginn",host="west"}'
+        values: '2000000x1151 500000x1000'
+    alert_rule_test:
+      - eval_time: 4d10m
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []

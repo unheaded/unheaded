@@ -67,7 +67,7 @@ func guard(t *testing.T, vm string) *Guard {
 }
 
 func TestLoadPolicy_PageSLOsOnly(t *testing.T) {
-	slos, err := LoadPolicy(writePolicy(t, policyYAML))
+	slos, _, err := LoadPolicy(writePolicy(t, policyYAML))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,11 +85,11 @@ func TestLoadPolicy_Refuses(t *testing.T) {
 		"not yaml":        "{{{",
 		"duplicate names": "slos:\n  - name: a\n    objective: 99\n    page: true\n  - name: a\n    objective: 99\n    page: true\n",
 	} {
-		if _, err := LoadPolicy(writePolicy(t, body)); err == nil {
+		if _, _, err := LoadPolicy(writePolicy(t, body)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if _, err := LoadPolicy(filepath.Join(t.TempDir(), "missing.yaml")); err == nil {
+	if _, _, err := LoadPolicy(filepath.Join(t.TempDir(), "missing.yaml")); err == nil {
 		t.Error("missing policy accepted")
 	}
 }
@@ -150,6 +150,51 @@ func TestNew_Refuses(t *testing.T) {
 	for _, u := range []string{"", "ftp://x", "http://u:p@x", "::"} {
 		if _, err := New(u, p); err == nil {
 			t.Errorf("VM URL %q accepted", u)
+		}
+	}
+}
+
+// A start of the stack is no steady state: the rules count every SLO as good
+// then (start_grace), and a deploy or an experiment must not take that for
+// one. No count at all is a start too, or rules from before the grace.
+func TestGuard_RefusesWhileTheStackStarts(t *testing.T) {
+	count := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		result := []map[string]any{}
+		switch q := r.URL.Query().Get("query"); q {
+		case "max(count_over_time(slo:evaluated[15m]))":
+			if count != "" {
+				result = append(result, map[string]any{"metric": map[string]string{}, "value": []any{1.0, count}})
+			}
+		case "slo:error_ratio:5m":
+			for _, slo := range []string{"wotan", "dashboard"} {
+				result = append(result, map[string]any{"metric": map[string]string{"slo": slo}, "value": []any{1.0, "0"}})
+			}
+		default:
+			http.Error(w, "unexpected query "+q, http.StatusBadRequest)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": map[string]any{"resultType": "vector", "result": result}})
+	}))
+	defer srv.Close()
+	g, err := New(srv.URL, writePolicy(t, "start_grace: 15m\n"+policyYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for c, ok := range map[string]bool{"": false, "1": false, "12": false, "13": true, "15": true} {
+		count = c
+		v, err := g.Check(context.Background())
+		if err != nil || v.OK != ok || !ok && !strings.Contains(v.Reason, "starting") {
+			t.Errorf("%q evaluations in 15m: %+v %v, want OK=%v", c, v, err, ok)
+		}
+	}
+	count = "many"
+	if v, err := g.Check(context.Background()); err == nil || v.OK {
+		t.Errorf("an unreadable count: %+v, want an error", v)
+	}
+	for _, bad := range []string{"soon", "2m", "1h", "900s"} {
+		if _, _, err := LoadPolicy(writePolicy(t, "start_grace: "+bad+"\n"+policyYAML)); err == nil {
+			t.Errorf("start_grace %s accepted", bad)
 		}
 	}
 }

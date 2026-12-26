@@ -33,7 +33,13 @@ cat >"$T/inspect.json" <<JSON
  {"Id":"d$H64","Name":"/netbox-docker-redis-1","State":{"Running":false,"ExitCode":0,"OOMKilled":false,"StartedAt":"2026-04-01T00:00:00Z"},
   "Config":{"Labels":{"com.docker.compose.project":"netbox-docker","com.docker.compose.service":"redis"}}},
  {"Id":"e$H64","Name":"/unheaded-\"odd\"","State":{"Running":true,"ExitCode":0,"OOMKilled":false,"StartedAt":"2026-11-15T00:00:00Z"},
-  "Config":{"Labels":{"com.docker.compose.project":"unheaded-dev","com.docker.compose.service":"odd"}}}
+  "Config":{"Labels":{"com.docker.compose.project":"unheaded-dev","com.docker.compose.service":"odd"}}},
+ {"Id":"f$H64","Name":"/unheaded-prometheus","RestartCount":41,"State":{"Status":"restarting","Running":true,"Restarting":true,"ExitCode":2,"OOMKilled":false,"StartedAt":"2026-12-25T05:00:00Z"},
+  "Config":{"Labels":{"com.docker.compose.project":"monitoring","com.docker.compose.service":"prometheus"}}},
+ {"Id":"g$H64","Name":"/unheaded-grafana","RestartCount":2,"State":{"Status":"running","Running":true,"ExitCode":0,"OOMKilled":false,"StartedAt":"2026-12-25T05:00:00Z"},
+  "Config":{"Labels":{"com.docker.compose.project":"monitoring","com.docker.compose.service":"grafana"}}},
+ {"Id":"h$H64","Name":"/unheaded-vector","State":{"Status":"Up 3 hours\"} 1","Running":true,"ExitCode":0,"OOMKilled":false,"StartedAt":"2026-12-25T05:00:00Z"},
+  "Config":{"Labels":{"com.docker.compose.project":"monitoring","com.docker.compose.service":"vector"}}}
 ]
 JSON
 cat >"$T/show.txt" <<'SHOW'
@@ -83,7 +89,7 @@ cat >"$T/bin/docker" <<FAKE
 #!/usr/bin/env bash
 [[ -n "\${FAKE_DOCKER_FAIL:-}" ]] && exit 1
 case "\$1" in
-  ps) printf '%s\n' a b c d e ;;
+  ps) printf '%s\n' a b c d e f g h ;;
   inspect) cat "$T/inspect.json" ;;
   *) exit 1 ;;
 esac
@@ -108,6 +114,21 @@ check "2 stopped, exit code, memory kill" bash -c "grep -qxF 'unheaded_container
 check "3 health only where a healthcheck exists" bash -c "grep -qxF 'unheaded_container_healthy{name=\"unheaded-wotan\"} 1' '$F' && ! grep -qF 'unheaded_container_healthy{name=\"unheaded-postgres\"}' '$F'"
 check "4 one-shots and unwatched projects skipped" bash -c "! grep -qF 'unheaded-volume-init' '$F' && ! grep -qF netbox '$F'"
 check "5 a quote in a name is escaped" has 'unheaded_container_running{name="unheaded-\"odd\"",project="unheaded-dev",service="odd"} 1'
+# A container that restarts in a loop: Docker's own boolean still says
+# Running, its Status says restarting. It is not running, and the state Docker
+# names and the count of restarts are written beside (ADR-116: the warden
+# takes only "running" as present, and a count that rises as a finding).
+check "14 restarting: not running, though Docker's boolean says so" has 'unheaded_container_running{name="unheaded-prometheus",project="monitoring",service="prometheus"} 0'
+check "15 the state Docker names, and the restart count" bash -c "grep -qxF 'unheaded_container_state{name=\"unheaded-prometheus\",state=\"restarting\"} 1' '$F' &&
+    grep -qxF 'unheaded_container_restart_count{name=\"unheaded-prometheus\"} 41' '$F' &&
+    grep -qxF 'unheaded_container_state{name=\"unheaded-grafana\",state=\"running\"} 1' '$F' &&
+    grep -qxF 'unheaded_container_restart_count{name=\"unheaded-grafana\"} 2' '$F' &&
+    grep -qxF 'unheaded_container_state{name=\"unheaded-postgres\",state=\"exited\"} 1' '$F' &&
+    grep -qxF 'unheaded_container_restart_count{name=\"unheaded-wotan\"} 0' '$F'"
+check "16 a Docker that names no Status: the boolean decides" bash -c "grep -qxF 'unheaded_container_state{name=\"unheaded-wotan\",state=\"running\"} 1' '$F' &&
+    grep -qxF 'unheaded_container_running{name=\"unheaded-wotan\",project=\"unheaded-dev\",service=\"wotan\"} 1' '$F'"
+check "17 a state that is none of Docker's words is 'other', and not running" bash -c "grep -qxF 'unheaded_container_state{name=\"unheaded-vector\",state=\"other\"} 1' '$F' &&
+    grep -qxF 'unheaded_container_running{name=\"unheaded-vector\",project=\"monitoring\",service=\"vector\"} 0' '$F' && ! grep -qF 'Up 3 hours' '$F'"
 check "6 units: failed, restarts, active; not-found skipped" bash -c "grep -qxF 'unheaded_unit_failed{unit=\"unheaded-wiki-server.service\"} 1' '$F' &&
     grep -qxF 'unheaded_unit_restarts{unit=\"unheaded-wiki-server.service\"} 15' '$F' && grep -qxF 'unheaded_unit_active{unit=\"unheaded-kev-poller.service\"} 1' '$F' &&
     ! grep -qF nginx '$F'"

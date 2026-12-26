@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"unheaded/pkg/audit"
-	"unheaded/pkg/audit/storage"
 	"unheaded/pkg/claudebridge"
 	"unheaded/pkg/sandbox"
 	"unheaded/pkg/zhenagent"
@@ -30,7 +29,7 @@ import (
 // reject removes the worktree but keeps the branch (the training-data
 // flywheel needs the rejected diff). It runs as Stevie with his own Well
 // logins (WELL_ZHEN_DSN for the runs in unheaded_zhen, WELL_APP_ZHEN_DSN for
-// the cards in unheaded_app, ADR-149; WELL_OPS_DSN for the audit row);
+// the cards in unheaded_app, ADR-149; WELL_AUDIT_DSN for the audit row);
 // nothing here is reachable by a model.
 
 // openReviewStore opens zhen_agent_runs. A variable so tests can stub it.
@@ -62,22 +61,16 @@ var openReviewStore = func(ctx context.Context) (zhenagent.Store, func(), error)
 
 // reviewAuditor records the human decision. A variable so tests can stub it.
 var openReviewAudit = func(ctx context.Context) (func(ev *audit.AuditEvent) error, func(), error) {
-	dsn := strings.TrimSpace(os.Getenv(envWellOpsDSN))
-	if dsn == "" {
-		return nil, func() {}, fmt.Errorf("%s is not set (unheaded_ops as ops_writer): a decision is not recorded without its audit row", envWellOpsDSN)
+	if strings.TrimSpace(os.Getenv(envWellAuditDSN)) == "" {
+		return nil, func() {}, fmt.Errorf("%s is not set (unheaded_ops as audit_writer_claude): a decision is not recorded without its audit row", envWellAuditDSN)
 	}
-	db, err := openWellDB(ctx, dsn)
+	events, closeEvents, err := openTrail(ctx)
 	if err != nil {
-		return nil, func() {}, fmt.Errorf("connect to the Well (ops): %s", redactDSN(err.Error()))
-	}
-	events, err := storage.NewDatabaseStorage(db, "")
-	if err != nil {
-		_ = db.Close()
-		return nil, func() {}, err
+		return nil, func() {}, fmt.Errorf("the Well's audit trail: %s", redactDSN(err.Error()))
 	}
 	w, err := claudebridge.NewWellAuditor(claudebridge.WellAuditorConfig{Source: "zhen-claude", Backend: claudebridge.BackendClaude, Events: events})
 	if err != nil {
-		_ = db.Close()
+		closeEvents()
 		return nil, func() {}, err
 	}
 	record := func(ev *audit.AuditEvent) error {
@@ -92,7 +85,7 @@ var openReviewAudit = func(ctx context.Context) (func(ev *audit.AuditEvent) erro
 		}
 		return nil
 	}
-	return record, func() { _ = db.Close() }, nil
+	return record, closeEvents, nil
 }
 
 // reviewGit runs git for the review subcommand. A variable for tests.
@@ -219,7 +212,9 @@ func runReviewCmd(args []string, stdout, stderr io.Writer) int {
 	if err := record(reviewEvent(run, verb, by)); err != nil {
 		_, _ = fmt.Fprintln(stderr, "zhen-claude review: WARNING: decision recorded in zhen_agent_runs but not in audit_events:", err)
 	}
-	if err := store.MoveCard(ctx, run.CardID, cardTo, progress, nil); err != nil {
+	where := "is " + cardTo
+	if err := store.ReviewCard(ctx, run.CardID, cardTo, progress); err != nil {
+		where = "stays where it is"
 		_, _ = fmt.Fprintln(stderr, "zhen-claude review: card move:", err)
 	}
 	// The worktree has done its job either way; the branch stays (merged,
@@ -230,10 +225,10 @@ func runReviewCmd(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if verb == "reject" {
-		_, _ = fmt.Fprintf(stdout, "rejected %s; card %s back to todo; branch %s kept for the training-data flywheel\n", id, run.CardID, run.Branch)
+		_, _ = fmt.Fprintf(stdout, "rejected %s; card %s %s; branch %s kept for the training-data flywheel\n", id, run.CardID, where, run.Branch)
 		return 0
 	}
-	_, _ = fmt.Fprintf(stdout, "accepted %s; card %s done; worktree removed\n", id, run.CardID)
+	_, _ = fmt.Fprintf(stdout, "accepted %s; card %s %s; worktree removed\n", id, run.CardID, where)
 	return 0
 }
 

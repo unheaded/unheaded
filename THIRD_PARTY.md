@@ -1,7 +1,7 @@
 # Third-Party Dependencies and GPL Boundary
 
 **Project:** Unheaded Kingdom
-**Last updated:** 2026-12-22 (tables matched to `sbom/`, licenses as read by `scripts/generate-sbom.sh`)
+**Last updated:** 2026-12-26 (tables matched to `sbom/`, licenses as read by `scripts/generate-sbom.sh`)
 **Main license:** GPL-3.0-or-later (see `/LICENSE`)
 **Canonical third-party inventory location:** This file
 
@@ -104,9 +104,10 @@ Direct modules, from `go.mod`. Every indirect module, with its license as read, 
 | github.com/gorilla/websocket | v1.5.4-0.20240701034025-d67f41855da4 | BSD-2-Clause | WebSocket protocol support |
 | github.com/lib/pq | v1.12.3 | MIT | The Well (PostgreSQL) client |
 | github.com/rs/zerolog | v1.35.1 | MIT | Structured JSON logging |
-| golang.org/x/crypto | v0.58.1-0.20261009181718-2f1f834330b2 | BSD-3-Clause | Cryptographic utilities (mTLS, hashing) |
-| golang.org/x/sys | v0.49.0 | BSD-3-Clause | System-level operations (uname, signals) |
-| golang.org/x/text | v0.43.0 | BSD-3-Clause | Text processing and Unicode support |
+| golang.org/x/crypto | v0.60.0 | BSD-3-Clause | Cryptographic utilities (mTLS, hashing) |
+| golang.org/x/net | v0.64.0 | BSD-3-Clause | DNS message format (the names on the flows page, `cmd/dashboard-backend/internal/names`); HTML parsing in a test |
+| golang.org/x/sys | v0.50.0 | BSD-3-Clause | System-level operations (uname, signals) |
+| golang.org/x/text | v0.44.0 | BSD-3-Clause | Text processing and Unicode support |
 | golang.org/x/time | v0.16.0 | BSD-3-Clause | Rate limiting utilities |
 | google.golang.org/grpc | v1.84.0 | Apache-2.0 | gRPC framework for RPC communication |
 | google.golang.org/protobuf | v1.36.12 | BSD-3-Clause | Protocol Buffers (protobuf serialization) |

@@ -185,6 +185,14 @@ func LoadServiceAuthConfig(serviceName string) ServiceAuthConfig {
 	return cfg
 }
 
+// ServiceTokensOnly is c for a listener that takes the service tokens of
+// callers and no other credential: no API key, no user token, no anonymous
+// network. It keeps c's name, canary file and audit log.
+func (c ServiceAuthConfig) ServiceTokensOnly(trustDir string, callers []string) ServiceAuthConfig {
+	return ServiceAuthConfig{Enabled: true, ServiceName: c.ServiceName, TrustDir: trustDir, AllowCallers: callers,
+		CanaryFile: c.CanaryFile, AuditLog: c.AuditLog}
+}
+
 // SetupMiddleware creates an auth middleware from the config, or returns nil
 // if auth is disabled. Nil means "no auth middleware needed."
 //

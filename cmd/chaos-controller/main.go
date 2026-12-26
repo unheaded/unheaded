@@ -296,6 +296,26 @@ type api struct {
 	gameday     *yaldabaoth.GameDayScheduler
 	authEnabled bool
 	crit        *critalert.Tracker // /health's critical_alerts; nil-safe
+	journal     *httputil.ReadyAsk // /ready's question to the revert journal
+}
+
+// handleReady says whether an experiment could be started and taken back
+// now. /health says the process answers. Neither stops the controller:
+// revert-all at its stop, and the journal's replay at its start, are what
+// take faults back whatever this says.
+func (a *api) handleReady(w http.ResponseWriter, _ *http.Request) {
+	why := ""
+	switch {
+	case !a.authEnabled:
+		why = "AUTH_ENABLED is off: every experiment is refused"
+	case a.journal.Err() != nil:
+		why = "no experiment can be started or taken back (the log says why)"
+	}
+	if why != "" {
+		httputil.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{"ready": false, "reason": why})
+		return
+	}
+	httputil.WriteJSON(w, http.StatusOK, map[string]any{"ready": true})
 }
 
 const maxBody = 64 << 10
@@ -344,9 +364,7 @@ func (a *api) routes(reg *metrics.Registry) *http.ServeMux {
 	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
 		httputil.WriteJSON(w, http.StatusOK, map[string]any{"status": "ok", "service": serviceName, "stats": a.s.Stats(), "critical_alerts": a.crit.Health()})
 	})
-	mux.HandleFunc("/ready", func(w http.ResponseWriter, _ *http.Request) {
-		httputil.WriteJSON(w, http.StatusOK, map[string]any{"ready": true})
-	})
+	mux.HandleFunc("/ready", httputil.ProbeMethods(a.handleReady))
 	mux.HandleFunc("/metrics", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 		_ = metrics.GatherAll(w, reg, metrics.DefaultRegistry)
@@ -466,8 +484,12 @@ func (a *api) handleGameDay(w http.ResponseWriter, r *http.Request) {
 	httputil.WriteJSON(w, http.StatusAccepted, map[string]string{"status": "scheduled", "scenario": sc.Name})
 }
 
-func newAPI(s *yaldabaoth.Service, pub yaldabaoth.Publisher, authEnabled bool) *api {
-	return &api{s: s, gameday: yaldabaoth.NewGameDayScheduler(nil, s, pub), authEnabled: authEnabled}
+func newAPI(s *yaldabaoth.Service, pub yaldabaoth.Publisher, authEnabled bool) (*api, error) {
+	ask, err := httputil.NewReadyAsk(serviceName, "revert journal", s.Ready)
+	if err != nil {
+		return nil, err
+	}
+	return &api{s: s, gameday: yaldabaoth.NewGameDayScheduler(nil, s, pub), authEnabled: authEnabled, journal: ask}, nil
 }
 
 // handler guards the routes with auth.NewServiceHandler: with auth on, a
@@ -588,7 +610,10 @@ func main() {
 	if !authCfg.Enabled {
 		log.Warn().Msg("AUTH_ENABLED is not true: every chaos write answers 403")
 	}
-	a := newAPI(s, nil, authCfg.Enabled)
+	a, err := newAPI(s, nil, authCfg.Enabled)
+	if err != nil {
+		log.Fatal().Err(err).Msg("chaos-controller cannot start")
+	}
 	a.crit = c.crit
 	h, err := handler(a, authCfg)
 	if err != nil {

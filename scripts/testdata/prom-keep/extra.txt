@@ -1,0 +1,6 @@
+# A fixture for scripts/test-prom-keep-list.sh: another reader's list.
+#
+# reader: somewhere/else.yml
+extra_only_seconds   # a word after the name is a comment
+
+up

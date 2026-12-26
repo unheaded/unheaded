@@ -11,11 +11,11 @@ package main
 // one JSON line per boot in boots.jsonl); the mailer reads that file when
 // the digest is due and gives each boot it has not reported one plain line:
 //
-//	west booted 2026-11-21 01:44Z; stack down; previous shutdown: not clean
+//	west booted Nov 20 19:44 CST; stack down; previous shutdown: not clean
 //
 // For the newest boot the middle part is the stack's state now, from
 // host_state.prom (unheaded-host-state.timer writes it every 30 s whether
-// the stack runs or not): "stack down", "stack up since <UTC>" or "stack
+// the stack runs or not): "stack down", "stack up since <time>" or "stack
 // partly up (R of N containers running)". When that file is missing, older
 // than boot.state_max_age or from before the boot, and for every earlier
 // boot, it is what the boot recorded: "stack down at boot".
@@ -43,6 +43,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -63,7 +64,8 @@ const (
 	// defaultBootStateMaxAge is boot.state_max_age when the policy has none:
 	// HostStateStale's own bar.
 	defaultBootStateMaxAge = 5 * time.Minute
-	bootTimeLayout         = "2006-01-02 15:04Z"
+	// A mail has one clock: the policy's zone, named (review 2026-12-26, B9).
+	bootTimeLayout = "Jan 2 15:04 MST"
 )
 
 var (
@@ -115,7 +117,74 @@ func (e BootEvent) valid() bool {
 func bootFilesFromEnv(s *Settings, getenv func(string) string) {
 	s.BootEventsFile = getenv("BOOT_EVENTS_FILE")
 	s.HostStateFile = getenv("HOST_STATE_FILE")
+	if s.AlertStackProject = strings.TrimSpace(getenv("ALERT_STACK_PROJECT")); s.AlertStackProject == "" {
+		s.AlertStackProject = defaultAlertStackProject
+	}
 }
+
+// defaultAlertStackProject is the compose project of Prometheus and
+// Alertmanager.
+const defaultAlertStackProject = "monitoring"
+
+// notStartedSinceBoot reports whether the alert pipeline is silent only
+// because the host was shut down in order and nobody has started the stack
+// since: the newest boot on record came after the last receipt, and the boot
+// before it ended "planned" or "clean". The host's mailer is up at boot and
+// the stack is not, so without this every morning after a planned night would
+// be a mail at once. A boot after a power loss, one that nothing is known of,
+// and a host that writes no boots down are the loss of the alert path.
+//
+// It excuses the time until the stack is started and no more: once
+// host_state.prom has shown it started for pipeline.silent_after, an alert
+// path that is still silent is a broken one. Called with m.mu held.
+func (m *Mailer) notStartedSinceBoot(now time.Time) bool {
+	if m.cfg.BootEventsFile == "" || m.st.PipelineLast.IsZero() {
+		return false
+	}
+	events, _, err := readBootEvents(m.cfg.BootEventsFile)
+	if err != nil || len(events) == 0 {
+		return false
+	}
+	last := events[len(events)-1]
+	if last.BootedAt <= m.st.PipelineLast.Unix() || (last.Previous != "planned" && last.Previous != "clean") {
+		return false
+	}
+	if m.st.StackSeen.Unix() < last.BootedAt {
+		m.st.StackSeen = time.Time{} // of an earlier boot
+	}
+	if m.st.StackSeen.IsZero() {
+		if since, started := m.stackStarted(last, now); started {
+			m.st.StackSeen = since
+		}
+	}
+	return m.st.StackSeen.IsZero() || now.Sub(m.st.StackSeen) <= m.cfg.PipelineSilentAfter
+}
+
+// stackStarted reports whether somebody has started the stack since a boot,
+// and since when: any container of the alert stack's own project runs (but
+// for this mailer), or more than half of the main stack does. A container or
+// two that start by themselves at boot are no started stack.
+func (m *Mailer) stackStarted(boot BootEvent, now time.Time) (since time.Time, started bool) {
+	for _, s := range []struct {
+		projects, skip []string
+		share          int // the stack is started when running * share > total
+	}{
+		{[]string{m.cfg.AlertStackProject}, []string{"alert-mailer"}, maxContainers},
+		{boot.StackProjects, boot.StackOneshot, 2},
+	} {
+		is := readStackNow(m.cfg.HostStateFile, s.projects, s.skip, boot.BootedAt, now, m.cfg.BootStateMaxAge)
+		if is.known && is.running > 0 && is.running*s.share > is.total {
+			// The oldest of them: one that starts over and over does not make
+			// the stack a new one each time.
+			return time.Unix(max(is.first, boot.BootedAt), 0), true
+		}
+	}
+	return time.Time{}, false
+}
+
+// maxContainers is more than a project has: one container that runs is
+// enough of the alert stack.
+const maxContainers = 1 << 20
 
 // readBounded reads path, refusing a file over limit bytes. The file is
 // opened inside its directory (os.Root): a symlink planted in the mounted
@@ -178,6 +247,7 @@ type stackNow struct {
 	known          bool // the file is current and from this boot
 	running, total int
 	since          int64 // newest start among the running containers
+	first          int64 // oldest start among them
 }
 
 // readStackNow reads host_state.prom for the containers of the given
@@ -229,8 +299,10 @@ func readStackNow(path string, projects, skip []string, bootedAt int64, now time
 		s.total++
 		if up {
 			s.running++
-			if t := started[name]; t > s.since {
-				s.since = t
+			t := started[name]
+			s.since = max(s.since, t)
+			if s.first == 0 || t < s.first {
+				s.first = t
 			}
 		}
 	}
@@ -239,13 +311,13 @@ func readStackNow(path string, projects, skip []string, bootedAt int64, now time
 
 // bootLine is the digest's line for one boot. latest marks the newest boot
 // on record, the only one now can describe.
-func bootLine(e BootEvent, latest bool, now stackNow) string {
+func bootLine(e BootEvent, latest bool, now stackNow, loc *time.Location) string {
 	var stack string
 	switch {
 	case latest && now.known && now.running == 0:
 		stack = "stack down"
 	case latest && now.known && now.running == now.total && now.since > 0:
-		stack = "stack up since " + time.Unix(now.since, 0).UTC().Format(bootTimeLayout)
+		stack = "stack up since " + time.Unix(now.since, 0).In(loc).Format(bootTimeLayout)
 	case latest && now.known && now.running == now.total:
 		stack = "stack up"
 	case latest && now.known:
@@ -273,7 +345,7 @@ func bootLine(e BootEvent, latest bool, now stackNow) string {
 		previous = "not clean"
 	}
 	return fmt.Sprintf("%s booted %s; %s; previous shutdown: %s",
-		e.Host, time.Unix(e.BootedAt, 0).UTC().Format(bootTimeLayout), stack, previous)
+		e.Host, time.Unix(e.BootedAt, 0).In(loc).Format(bootTimeLayout), stack, previous)
 }
 
 // pendingBoots is the boots the digest has not reported yet.
@@ -328,7 +400,7 @@ func (m *Mailer) pendingBoots() pendingBoots {
 			now = readStackNow(m.cfg.HostStateFile, e.StackProjects, e.StackOneshot, e.BootedAt, m.now(), maxAge)
 		}
 		p.ids = append(p.ids, e.BootID)
-		p.lines = append(p.lines, bootLine(e, latest, now))
+		p.lines = append(p.lines, bootLine(e, latest, now, m.cfg.Loc))
 		p.host = e.Host
 	}
 	return p

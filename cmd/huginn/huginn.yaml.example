@@ -36,3 +36,10 @@ sinks:
 # textfile_dir: optional — <name>.prom files written by root jobs (The Well's
 # backup, drill and offsite units), forwarded with this host's label.
 # textfile_dir: /var/lib/unheaded/textfile
+
+# textfile_warden_uid: the account whose files in textfile_dir may carry the
+# warden's series (unheaded_expectation_*, unheaded_warden_*, ADR-116). Any
+# writer of the directory could put such a line into a file of its own; from a
+# file of another account they are dropped and counted. Default: 16766
+# (unheaded-warden, pkg/uids).
+# textfile_warden_uid: 16766

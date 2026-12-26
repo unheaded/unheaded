@@ -75,17 +75,17 @@ type recordingStore struct {
 	saved map[string]Task
 }
 
-func (r *recordingStore) SaveTask(t *Task) error {
+func (r *recordingStore) CreateTask(t *Task) (*Task, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.saved == nil {
 		r.saved = map[string]Task{}
 	}
 	r.saved[t.ID] = *t
-	return nil
+	return t, nil
 }
 
-func (r *recordingStore) DeleteTask(id string) error {
+func (r *recordingStore) DeleteTask(id string, _ time.Time) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.saved, id)

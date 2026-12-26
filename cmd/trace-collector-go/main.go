@@ -91,6 +91,7 @@ var (
 	enablePacketMarker = flag.Bool("enable-packet-marker", true, "Enable packet_marker XDP program")
 	enableFlowTracker  = flag.Bool("enable-flow-tracker", true, "Enable flow_tracker TC program")
 	enableLatencyProbe = flag.Bool("enable-latency-probe", true, "Enable latency_probe tracepoint program")
+	readyEventWindow   = flag.Duration("ready-event-window", 5*time.Minute, "How long no packet event may come before /ready answers 503 (unified mode, with packet_marker on); 0 for an interface that is quiet by nature")
 	latencySweepEvery  = flag.Duration("latency-sweep-interval", 2*time.Second, "How often to read latency_probe's LATENCY_MAP (unified mode; at least 500ms)")
 	ebpfObjDir         = flag.String("ebpf-obj-dir", "", "Directory containing compiled BPF ELF objects (default: ebpf/target/bpfel-unknown-none/release)")
 	unifiedMode        = flag.Bool("unified", false, "Run in unified mode (load all BPF programs)")
@@ -652,7 +653,7 @@ func runUnifiedMode(ctx context.Context, healthSrv *transport.HealthServer, tran
 
 	// Track program status
 	programs := []ProgramStatus{
-		{Name: "packet_marker", Enabled: *enablePacketMarker},
+		{Name: progPacketMarker, Enabled: *enablePacketMarker},
 		{Name: "flow_tracker", Enabled: *enableFlowTracker},
 		{Name: "latency_probe", Enabled: *enableLatencyProbe},
 	}
@@ -721,15 +722,11 @@ func runUnifiedMode(ctx context.Context, healthSrv *transport.HealthServer, tran
 	}
 
 	// Attach all loaded programs to the target interface
-	if err := loader.AttachXDP(*iface); err != nil {
+	if err := state.attach(loader, *iface, programs); err != nil {
 		log.Error().Err(err).Str("iface", *iface).Msg("failed to attach BPF programs")
 	} else {
 		log.Info().Str("iface", *iface).Msg("BPF programs attached")
 	}
-
-	state.mu.Lock()
-	state.Programs = programs
-	state.mu.Unlock()
 
 	// Ringbuf or nothing: packet traces come only from PACKET_EVENTS. The
 	// old poll fallback decoded packet_marker's STATS counters as traces and
@@ -759,19 +756,15 @@ func runUnifiedMode(ctx context.Context, healthSrv *transport.HealthServer, tran
 		go traceReader.Run(ctx, packetEvents)
 
 		// Feed trace events into correlator and publisher
-		go func() {
-			for entry := range traceReader.Events() {
-				if self.drop(entry.SrcIPAddr(), entry.SrcPort, entry.DstIPAddr(), entry.DstPort) {
-					continue
-				}
-				state.RecordTrace(entry)
-				correlator.Add(entry)
-				if err := publisher.PublishPacketEvent(entry); err != nil {
-					log.Error().Err(err).Msg("failed to publish packet event")
-					healthSrv.SetGRPCStatus(false)
-				}
+		go feedPackets(traceReader.Events(), state, func(entry *TraceEntry) bool {
+			return self.drop(entry.SrcIPAddr(), entry.SrcPort, entry.DstIPAddr(), entry.DstPort)
+		}, func(entry *TraceEntry) {
+			correlator.Add(entry)
+			if err := publisher.PublishPacketEvent(entry); err != nil {
+				log.Error().Err(err).Msg("failed to publish packet event")
+				healthSrv.SetGRPCStatus(false)
 			}
-		}()
+		})
 	}
 
 	// Start FlowReader (flow_tracker TC maps)
@@ -862,6 +855,9 @@ func runUnifiedMode(ctx context.Context, healthSrv *transport.HealthServer, tran
 	mux.Handle("/metrics", prom.Handler())
 	mux.Handle("/api/v1/traces", &TracesHandler{State: state})
 	mux.Handle("/api/v1/stats", &StatsHandler{State: state})
+	if err := watchReady(ctx, mux); err != nil {
+		return err
+	}
 
 	httpServer := &http.Server{
 		Handler:        apiHandler(mux, authCfg),
@@ -887,6 +883,20 @@ func runUnifiedMode(ctx context.Context, healthSrv *transport.HealthServer, tran
 	// The BPF programs are closed by the deferred loader.Close.
 	log.Info().Msg("unified trace-collector-go stopped")
 	return nil
+}
+
+// feedPackets notes, records and hands on every packet event but the
+// collector's own. An event it drops was still seen: on a quiet interface its
+// own packets are what shows that the programs work.
+func feedPackets(events <-chan *TraceEntry, state *CollectorState, own func(*TraceEntry) bool, next func(*TraceEntry)) {
+	for entry := range events {
+		state.SawPacket()
+		if own(entry) {
+			continue
+		}
+		state.RecordTrace(entry)
+		next(entry)
+	}
 }
 
 // apiHandler puts the collector's routes behind pkg/auth: /health, /ready and
@@ -1014,6 +1024,9 @@ func runAnamnesisMode(ctx context.Context, healthSrv *transport.HealthServer, tr
 		reader:     reader,
 	})
 	healthSrv.RegisterHTTP(mux)
+	if err := watchReady(ctx, mux); err != nil {
+		log.Fatal().Err(err).Msg("readiness gauge: refusing to start")
+	}
 
 	httpServer := &http.Server{
 		Handler:        apiHandler(mux, authCfg),

@@ -4,11 +4,14 @@
 package sword
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/rs/zerolog"
 )
 
 type fakeHold struct {
@@ -59,4 +62,22 @@ func TestDeployRefusedWhileCritical(t *testing.T) {
 
 	h.set(false, "")
 	fx.wait(t, fx.deploy(t, "v3", "recreate").ID)
+}
+
+// Past an outsider's hour the deploy starts, and the log says what fired.
+func TestDeployGoesOnAndSaysSo(t *testing.T) {
+	h := &fakeHold{}
+	var buf bytes.Buffer
+	log := zerolog.New(zerolog.SyncWriter(&buf))
+	fx := newFixture(t, func(c *Config) { c.Hold, c.Log = h, &log })
+	h.set(false, "going on although a critical alert firing: HoneypotTouched")
+	id := fx.deploy(t, "v1", "recreate").ID
+	fx.wait(t, id)
+	if v := fx.s.heldC.Value(); v != 0 {
+		t.Errorf("sword_deploys_held_total = %v, want 0", v)
+	}
+	fx.s.Close()
+	if !strings.Contains(buf.String(), "deploying although a critical alert fires") || !strings.Contains(buf.String(), "HoneypotTouched") {
+		t.Errorf("the log does not name what fired: %s", buf.String())
+	}
 }

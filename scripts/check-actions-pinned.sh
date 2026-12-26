@@ -7,13 +7,15 @@
 # that repository, and the next run executes the new code with this repo's
 # token: the tag-hijack class, closed outright by pinning. The comment after
 # the SHA records the tag it was taken from (`@<sha> # v5`). Local actions
-# (`uses: ./...`) and docker:// images are out of scope here.
+# (`uses: ./...`) and docker:// images are out of scope here. deploy/ci holds
+# workflows that are copied into another repository and run there.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 shopt -s nullglob
 files=(.github/workflows/*.yml .github/workflows/*.yaml)
 ((${#files[@]} > 0)) || { echo "check-actions-pinned: no workflows found; refusing to pass vacuously" >&2; exit 2; }
+files+=(deploy/ci/*/*.yml deploy/ci/*/*.yaml)
 
 bad=$(grep -nE '^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*' "${files[@]}" |
 	grep -vE 'uses:[[:space:]]*(\./|docker://)' |

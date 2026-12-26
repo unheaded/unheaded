@@ -49,6 +49,10 @@ func main() {
 		if errors.As(err, &ue) {
 			os.Exit(cmdline.ExitUsage)
 		}
+		var ee *cmd.ExitError
+		if errors.As(err, &ee) {
+			os.Exit(ee.Code)
+		}
 		os.Exit(1)
 	}
 }

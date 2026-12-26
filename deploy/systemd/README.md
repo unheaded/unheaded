@@ -28,6 +28,7 @@ manually with `sudo docker compose up grafana -d` when you want dashboards.
 | `unheaded-zhen-app.service` | none (Unix socket `/run/unheaded-zhen-ui/app.sock`) | The Zhen web UI's app (`cmd/zhen-app`) as `unheaded-zhen-app` (uid 16764); reached only through the front above. Shipped disabled; see [zhen-ui-front](#zhen-ui-front) |
 | `unheaded-llama.service` | 8081 (loopback) | llama-server for Zhen as `unheaded-llama` (uid 16792, groups `render` and `video`): the GPU and one loopback port, nothing else. Shipped disabled |
 | `unheaded-wiki-server.service` | 20002 (loopback; a drop-in adds addresses) | The wiki over TLS, behind the dashboard's login (pkg/bff) when `/etc/unheaded/wiki-server.env` names `AUTH_ISSUER_URL`; vor search when vor runs on the host; see [wiki-server](#wiki-server) |
+| `unheaded-alert-mailer.service` (+ a drop-in a host) | 19130, 19131, 19133 (each on the addresses its settings name; loopback by default) | The alert mailer outside the stack (ADR-116), as `unheaded-alert-mailer` (uid 16710): send-only, no capability, enabled at boot; never beside the compose mailer. Settings in `/etc/unheaded/alert-mailer.env` (`alert-mailer.env.example`); see `wiki/Alerting.md`, "Where the mailer runs" |
 | `unheaded-auth.service`         | 19020         | Built-in OIDC issuer (ADR-103, `wiki/Service-Auth.md`); needs its key, a users file and TLS (`UNHEADED_TLS_*` in `/etc/unheaded/auth.env`), see the unit's header |
 | `unheaded-hop.service` (+ drop-in `lab-netns.conf`) | none | hop-ebpf with its checks in observe mode (ADR-125): `ebpf-loader --only hop-ebpf` on `HOP_IFACE` (`/etc/unheaded/hop.env`), then `unheaded-cli hop rules apply` and `hop mode observe`; account `unheaded-hop` (uid 16797) with CAP_BPF, CAP_NET_ADMIN, CAP_PERFMON; pins in its own `/sys/fs/bpf/unheaded/hop-ebpf` (`deploy/tmpfiles.d/unheaded-hop.conf`), removed on stop. The drop-in puts it in the lab namespace `lab125`. `wiki/eBPF-Programs.md`, "The hop unit" |
 | `unheaded-lab-netns@.service` | none | Oneshot (root): the lab namespace `lab<N>` with the veth pair `steel<N>-n`, `steel<N>-h` inside and no link to the root namespace (`scripts/lab-netns.sh`). 125 is hop-ebpf's, 127 compliance-ebpf's |
@@ -393,7 +394,7 @@ when it already starts with `unheaded-`:
 | `unheaded-crypto-facts` | `unheaded-crypto-facts.service` + `.timer` (runs as root, no account) |
 | `unheaded-crypto-inventory` | `unheaded-crypto-reconcile.service` + `.timer`, with the inventory of that build in `/opt/unheaded/share/cbom.cdx.json` |
 | `unheaded-syslog-relay` | `unheaded-syslog-relay.service` + `.socket` (binds 514, socket activation), with `/etc/unheaded/log-sources.yaml` as a conffile |
-| `unheaded-<svc>` (wotan, akira, timeguru, auth, sword, chaos-controller, anomaly, kev-poller, zhen-ui-front) | `unheaded-<svc>.service` |
+| `unheaded-<svc>` (wotan, akira, timeguru, auth, sword, chaos-controller, anomaly, kev-poller, zhen-ui-front, warden, alert-mailer) | `unheaded-<svc>.service` |
 | `unheaded-keygen` | none: the key tool every key-holding package depends on |
 | `unheaded-configs` | none: runbooks + `run-runbook.py` under `/opt/unheaded` (Akira's cert-expiry check) |
 

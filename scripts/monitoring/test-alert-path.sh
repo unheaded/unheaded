@@ -76,12 +76,16 @@ grep -q "alertname=\"$NONE_ALERT\"" "$T/am/alertmanager.yml" &&
 # This test is of the page path (rule, Alertmanager, webhook, relay), so the
 # copy runs with delivery: immediate whatever the repository's policy says;
 # delivery: digest (one mail a day) is cmd/alert-mailer's unit tests.
+# The digest goes every day (daily_line: always), so its hour is moved out of
+# the way: after noon it would be a mail more than each check counts.
 sed -e 's/^  mode: dry-run$/  mode: send/' -e 's/^  max_per_day: [0-9]*$/  max_per_day: 2/' \
 	-e 's/^  max_per_hour: [0-9]*$/  max_per_hour: 2/' -e 's/^  delivery: [a-z]*$/  delivery: immediate/' \
+	-e 's/^  digest_at: "[0-9:]*"$/  digest_at: "23:59"/' \
 	"$REPO_ROOT/observability/alerting/policy.yaml" >"$T/mailer/policy.yaml"
 { grep -q '^  mode: send$' "$T/mailer/policy.yaml" && grep -q '^  max_per_day: 2$' "$T/mailer/policy.yaml" &&
-	grep -q '^  max_per_hour: 2$' "$T/mailer/policy.yaml" && grep -q '^  delivery: immediate$' "$T/mailer/policy.yaml"; } ||
-	fail "policy anchors missing (want mode, max_per_day, max_per_hour and delivery lines in the mailer block)"
+	grep -q '^  max_per_hour: 2$' "$T/mailer/policy.yaml" && grep -q '^  delivery: immediate$' "$T/mailer/policy.yaml" &&
+	grep -q '^  digest_at: "23:59"$' "$T/mailer/policy.yaml"; } ||
+	fail "policy anchors missing (want mode, max_per_day, max_per_hour, delivery and digest_at lines in the mailer block)"
 chmod -R a+rX "$T"
 
 docker network create "$NET" >/dev/null
@@ -209,9 +213,10 @@ today="$(TZ=America/Chicago date +%F)"
 sed -e 's/^  mode: dry-run$/  mode: send/' -e 's/^  max_per_day: [0-9]*$/  max_per_day: 2/' -e 's/^  max_per_hour: [0-9]*$/  max_per_hour: 2/' \
 	-e 's/^    max_per_day: [0-9]*$/    max_per_day: 3/' -e 's/^    max_per_hour: [0-9]*$/    max_per_hour: 3/' \
 	-e "s/^    dates: \[\]\$/    dates: [\"$today\"]/" -e 's/^  delivery: [a-z]*$/  delivery: immediate/' \
+	-e 's/^  digest_at: "[0-9:]*"$/  digest_at: "23:59"/' \
 	"$REPO_ROOT/observability/alerting/policy.yaml" >"$T/mailer/policy-runday.yaml"
 { grep -q '^  mode: send$' "$T/mailer/policy-runday.yaml" && grep -q '^  max_per_day: 2$' "$T/mailer/policy-runday.yaml" &&
-	grep -q '^  delivery: immediate$' "$T/mailer/policy-runday.yaml" &&
+	grep -q '^  delivery: immediate$' "$T/mailer/policy-runday.yaml" && grep -q '^  digest_at: "23:59"$' "$T/mailer/policy-runday.yaml" &&
 	grep -q '^    max_per_day: 3$' "$T/mailer/policy-runday.yaml" && grep -q "^    dates: \[\"$today\"\]\$" "$T/mailer/policy-runday.yaml"; } ||
 	fail "run_days anchors missing in policy.yaml (want mode send, run_days max_per_day and dates: [])"
 chmod a+r "$T/mailer/policy-runday.yaml"

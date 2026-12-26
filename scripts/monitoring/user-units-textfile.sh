@@ -20,7 +20,17 @@
 #
 # Writes (host is added by huginn):
 #   unheaded_user_unit_failed{uid,unit}                  1 failed, 0 not
+#   unheaded_user_unit_active{uid,unit}                  1 active, 0 anything else
+#   unheaded_user_timer_last_trigger_timestamp_seconds{uid,unit}
+#                                                        when a timer last fired
 #   unheaded_user_units_last_run_timestamp_seconds{uid}
+#
+# The last two of a unit are what the warden reads of a user timer (ADR-116):
+# it runs as its own account and cannot ask another account's manager. A
+# timer that has not fired since its manager started has no trigger line (the
+# manager forgets the last run of a timer without Persistent=true at every
+# start): no line is "not known", never 0. Whether a unit is enabled is not
+# written.
 #
 # A unit that systemd keeps restarting (Restart=always) never reaches "failed"
 # unless its start limit trips: a loop is not seen here.
@@ -37,20 +47,34 @@ uid="$(id -u)"
 
 set -f # the patterns are systemctl's, not the shell's
 # shellcheck disable=SC2086 # one pattern a word
-show="$(systemctl --user show --property=Id,LoadState,ActiveState $units)" ||
+show="$(systemctl --user show --timestamp=unix --property=Id,LoadState,ActiveState,LastTriggerUSec $units)" ||
 	{ echo "user-units: the user manager does not answer" >&2; exit 1; }
 set +f
-lines="$(awk -v uid="$uid" '
+# series <failed|active|trigger>: one family's lines. A time is written only
+# when systemctl printed Unix seconds (@1798170120) for a timer: "n/a", a date
+# in words from a systemd that does not know --timestamp, or nothing is no line.
+series() {
+	awk -v uid="$uid" -v want="$1" '
 	function flush() {
-		if (id != "" && load != "not-found" && id ~ /^[A-Za-z0-9@:._-]+$/)
-			printf "unheaded_user_unit_failed{uid=\"%s\",unit=\"%s\"} %d\n", uid, id, (active == "failed")
-		id = load = active = ""
+		if (id != "" && load != "not-found" && id ~ /^[A-Za-z0-9@:._-]+$/) {
+			if (want == "failed")
+				printf "unheaded_user_unit_failed{uid=\"%s\",unit=\"%s\"} %d\n", uid, id, (active == "failed")
+			if (want == "active")
+				printf "unheaded_user_unit_active{uid=\"%s\",unit=\"%s\"} %d\n", uid, id, (active == "active")
+			if (want == "trigger" && id ~ /\.timer$/ && trig ~ /^@[0-9]+$/ && length(trig) <= 13 && trig != "@0")
+				printf "unheaded_user_timer_last_trigger_timestamp_seconds{uid=\"%s\",unit=\"%s\"} %s\n", uid, id, substr(trig, 2)
+		}
+		id = load = active = trig = ""
 	}
 	/^$/ { flush(); next }
 	{ k = $0; sub(/=.*/, "", k); v = substr($0, length(k) + 2) }
-	k == "Id" { id = v } k == "LoadState" { load = v } k == "ActiveState" { active = v }
+	k == "Id" { id = v } k == "LoadState" { load = v } k == "ActiveState" { active = v } k == "LastTriggerUSec" { trig = v }
 	END { flush() }
-' <<<"$show")"
+	' <<<"$show"
+}
+failed="$(series failed)"
+active="$(series active)"
+trigger="$(series trigger)"
 
 out="$dir/user_units_$uid.prom"
 tmp="$(mktemp "$dir/.user_units.XXXXXX")"
@@ -58,7 +82,13 @@ trap 'rm -f "$tmp"' EXIT
 {
 	echo "# HELP unheaded_user_unit_failed 1 if the account's own systemd unit is in the failed state (user-units-textfile.sh)"
 	echo "# TYPE unheaded_user_unit_failed gauge"
-	[[ -z "$lines" ]] || printf '%s\n' "$lines"
+	[[ -z "$failed" ]] || printf '%s\n' "$failed"
+	echo "# HELP unheaded_user_unit_active 1 if the account's own systemd unit is active (user-units-textfile.sh)"
+	echo "# TYPE unheaded_user_unit_active gauge"
+	[[ -z "$active" ]] || printf '%s\n' "$active"
+	echo "# HELP unheaded_user_timer_last_trigger_timestamp_seconds When the account's own systemd timer last fired; no line when its manager does not know"
+	echo "# TYPE unheaded_user_timer_last_trigger_timestamp_seconds gauge"
+	[[ -z "$trigger" ]] || printf '%s\n' "$trigger"
 	echo "# HELP unheaded_user_units_last_run_timestamp_seconds When user-units-textfile.sh last ran"
 	echo "# TYPE unheaded_user_units_last_run_timestamp_seconds gauge"
 	echo "unheaded_user_units_last_run_timestamp_seconds{uid=\"$uid\"} $(date +%s)"

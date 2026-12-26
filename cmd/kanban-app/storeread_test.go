@@ -17,6 +17,7 @@ func (*downStore) GetAllTasks() ([]Task, error) { return nil, errDiskFull }
 func (*downStore) GetTask(string) (*Task, error) {
 	return nil, errDiskFull
 }
+func (*downStore) CreateTask(*Task) (*Task, error) { return nil, errDiskFull }
 
 // missingStore answers every lookup "not found".
 type missingStore struct{ stubStore }

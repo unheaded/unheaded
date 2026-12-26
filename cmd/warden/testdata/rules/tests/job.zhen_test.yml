@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# promtool test rules job.zhen_test.yml (from this directory)
+#
+# ExpectedJobLate for a module's job, made from ../job.registry.yaml into the
+# module's own rule file (job.zhen.yml here, modules/zhen/prometheus/rules/
+# in the tree), which is loaded only while the module's switch is on.
+# Case (i): two weekly jobs of zhen-agentd had not succeeded since 2026-11-12
+# while the scheduler's heartbeat went on.
+rule_files:
+  - ../job.zhen.yml
+evaluation_interval: 1m
+tests:
+  # The weekly report last succeeded at t=0. Twice its period is 14 days:
+  # quiet at 13d; a minute after 14d still quiet; firing at 15d. Another job of the same
+  # scheduler succeeds every hour and must not hide it.
+  - interval: 1h
+    input_series:
+      - series: 'zhen_scheduler_job_last_success_timestamp_seconds{job="zhen-agentd",host="west",schedule="weekly-report"}'
+        values: '0x400'
+      - series: 'zhen_scheduler_job_last_success_timestamp_seconds{job="zhen-agentd",host="west",schedule="other"}'
+        values: '0+3600x400'
+    alert_rule_test:
+      - eval_time: 13d
+        alertname: ExpectedJobLate
+        exp_alerts: []
+      - eval_time: 14d1m
+        alertname: ExpectedJobLate
+        exp_alerts: []
+      - eval_time: 15d
+        alertname: ExpectedJobLate
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/job/weekly-report, kind: job, host: west, finding: late}
+            exp_annotations:
+              summary: "the last success of job weekly-report is older than 14d: the weekly report was not written: the scheduler ticks and its job fails"
+              description: "west/job/weekly-report: the newest value of zhen_scheduler_job_last_success_timestamp_seconds{schedule=\"weekly-report\"} is 15d 0h 0m 0s old; it may be 14d"
+              runbook_url: "wiki/Expectations.md#job"
+
+  # It has never succeeded: there is no series to be old. The twin says so.
+  - interval: 1h
+    input_series:
+      - series: 'zhen_scheduler_job_last_success_timestamp_seconds{job="zhen-agentd",host="west",schedule="other"}'
+        values: '0x400'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: ExpectedJobLate
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: ExpectedJobLate
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/job/weekly-report, kind: job, host: west, finding: absent, schedule: weekly-report}
+            exp_annotations:
+              summary: "the last success of job weekly-report has not been there for 14d: the weekly report was not written: the scheduler ticks and its job fails"
+              description: "west/job/weekly-report: no sample of zhen_scheduler_job_last_success_timestamp_seconds{schedule=\"weekly-report\"} for 14d: its age is not known"
+              runbook_url: "wiki/Expectations.md#job"
+
+  # It succeeds every day: quiet. So it is after a restart of its program,
+  # which forgets the time until the next success: the last known one is
+  # still inside the window.
+  - interval: 1h
+    input_series:
+      - series: 'zhen_scheduler_job_last_success_timestamp_seconds{job="zhen-agentd",host="west",schedule="weekly-report"}'
+        values: '0+3600x100 _x20 432000+3600x200'
+    alert_rule_test:
+      - eval_time: 4d
+        alertname: ExpectedJobLate
+        exp_alerts: []
+      - eval_time: 4d20h
+        alertname: ExpectedJobLate
+        exp_alerts: []
+      - eval_time: 10d
+        alertname: ExpectedJobLate
+        exp_alerts: []

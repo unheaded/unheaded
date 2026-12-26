@@ -387,9 +387,17 @@ func serve(cat *verdict.Catalog) error {
 		if err := database.CheckVerifiedTLS(dcfg, false); err != nil {
 			return fmt.Errorf("the Well: %w", err)
 		}
-		cctx, cancel := context.WithTimeout(ctx, wellstore.OpenTimeout)
-		db, err = database.Connect(cctx, dcfg)
-		cancel()
+		err = database.AtStart(ctx, func(why error, waited time.Duration) {
+			log.Warn().Err(why).Dur("waited", waited).Msg("the Well is not there yet: waiting for it, not serving")
+		}, func(ctx context.Context) (err error) {
+			cctx, cancel := context.WithTimeout(ctx, wellstore.OpenTimeout)
+			defer cancel()
+			db, err = database.Connect(cctx, dcfg)
+			return err
+		})
+		if ctx.Err() != nil {
+			return nil // stopped while it waited
+		}
 		if err != nil {
 			return fmt.Errorf("the Well: %w", err)
 		}

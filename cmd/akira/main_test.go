@@ -4,12 +4,14 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"unheaded/pkg/health"
 )
@@ -223,7 +225,32 @@ func TestDefaultTargets_NameNoModuleOrAbsentService(t *testing.T) {
 
 type fakeSweeper uint64
 
-func (f fakeSweeper) Sweeps() uint64 { return uint64(f) }
+func (f fakeSweeper) Sweeps() uint64       { return uint64(f) }
+func (f fakeSweeper) LastSweep() time.Time { return time.Now() }
+
+// agedSweeper made its last sweep that long ago.
+type agedSweeper time.Duration
+
+func (agedSweeper) Sweeps() uint64         { return 100 }
+func (a agedSweeper) LastSweep() time.Time { return time.Now().Add(-time.Duration(a)) }
+
+// Ready does not latch: a sweep that hangs leaves verdicts whose votes the
+// ballot has dropped, and /ready said yes for ever after the first one.
+func TestReadyHandlerDoesNotLatch(t *testing.T) {
+	t.Parallel()
+	for age, want := range map[time.Duration]int{
+		health.HealthCheckInterval:           http.StatusOK,
+		health.ReportFreshness - time.Second: http.StatusOK,
+		health.ReportFreshness + time.Second: http.StatusServiceUnavailable,
+		time.Hour:                            http.StatusServiceUnavailable,
+	} {
+		rec := httptest.NewRecorder()
+		readyHandler(agedSweeper(age)).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ready", nil))
+		if rec.Code != want || !json.Valid(rec.Body.Bytes()) {
+			t.Errorf("last sweep %s ago: %d %s, want %d", age, rec.Code, rec.Body.String(), want)
+		}
+	}
+}
 
 // Ready means one full sweep has completed. Before that /api/v1/status is
 // empty, and a constant 200 would publish a readiness nothing measured.

@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The daily signed report, once a day, in UTC as the report's day is. A host
+# that was off sends it at the next boot (Persistent=). The job that waits for
+# it runs at 12:47 UTC (deploy/ci/daily-report/expect-report.yml): that must be
+# after this, and after 02:00 UTC, or yesterday's report still passes.
+
+[Unit]
+Description=Unheaded daily signed report, once a day
+
+[Timer]
+OnCalendar=*-*-* 07:20:00 UTC
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

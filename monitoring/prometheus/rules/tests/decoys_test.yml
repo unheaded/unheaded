@@ -25,7 +25,7 @@ tests:
               summary: "Decoy bastion on east: someone logged in with its bait (root-login)"
               description: "A persona let in the credentials it is baited with; what they type next is logged. journalctl -u unheaded-honeypot@bastion on east."
               runbook_url: "wiki/Tripwire.md"
-      - eval_time: 10m
+      - eval_time: 1500s
         alertname: DecoyBaitTaken
         exp_alerts: []
   # R4: a read counted between the persona's start and the first scrape.
@@ -46,7 +46,7 @@ tests:
               summary: "Decoy web on east: a planted file was read (env)"
               description: "Someone is going through a decoy's files. If the bait is env, they hold the canary key: watch for CanaryKeyUsed. journalctl -u unheaded-honeypot@web on east."
               runbook_url: "wiki/Tripwire.md"
-      - eval_time: 10m
+      - eval_time: 1500s
         alertname: DecoyBaitRead
         exp_alerts: []
   # The canary's series only exists once used: its first sample is already 1.
@@ -73,7 +73,7 @@ tests:
               summary: "The canary key was presented to timeguru on west"
               description: "Nobody is ever given that key: whoever presented it took it from a decoy. It was refused like any unknown key. Where from: the auth.canary_used audit line of timeguru (wiki/Service-Auth.md)."
               runbook_url: "wiki/Service-Auth.md"
-      - eval_time: 12m
+      - eval_time: 1620s
         alertname: CanaryKeyUsed
         exp_alerts: []
 
@@ -181,7 +181,8 @@ tests:
       - eval_time: 1095s
         alertname: CanaryKeyUsed
         exp_alerts: []
-  # Something moved in that gap: it fires for 2 minutes once scrapes are back.
+  # Something moved in that gap: it fires for 2 minutes once scrapes are back,
+  # and keep_firing_for holds it for 15 more.
   - interval: 15s
     input_series:
       - series: 'up{job="prometheus",instance="localhost:9090"}'
@@ -278,13 +279,13 @@ tests:
               summary: "The canary key was presented to kanban-app on west"
               description: "Nobody is ever given that key: whoever presented it took it from a decoy. It was refused like any unknown key. Where from: the auth.canary_used audit line of kanban-app (wiki/Service-Auth.md)."
               runbook_url: "wiki/Service-Auth.md"
-      - eval_time: 975s
+      - eval_time: 1875s
         alertname: DecoyBaitTaken
         exp_alerts: []
-      - eval_time: 975s
+      - eval_time: 1875s
         alertname: DecoyBaitRead
         exp_alerts: []
-      - eval_time: 975s
+      - eval_time: 1875s
         alertname: CanaryKeyUsed
         exp_alerts: []
   # Restarted in the gap, and counted up to the same number again: it fires.
@@ -384,13 +385,13 @@ tests:
               summary: "The canary key was presented to kanban-app on west"
               description: "Nobody is ever given that key: whoever presented it took it from a decoy. It was refused like any unknown key. Where from: the auth.canary_used audit line of kanban-app (wiki/Service-Auth.md)."
               runbook_url: "wiki/Service-Auth.md"
-      - eval_time: 975s
+      - eval_time: 1875s
         alertname: DecoyBaitTaken
         exp_alerts: []
-      - eval_time: 975s
+      - eval_time: 1875s
         alertname: DecoyBaitRead
         exp_alerts: []
-      - eval_time: 975s
+      - eval_time: 1875s
         alertname: CanaryKeyUsed
         exp_alerts: []
   # Restarted in the gap, and nothing since.
@@ -570,13 +571,13 @@ tests:
               summary: "The canary key was presented to kanban-app on west"
               description: "Nobody is ever given that key: whoever presented it took it from a decoy. It was refused like any unknown key. Where from: the auth.canary_used audit line of kanban-app (wiki/Service-Auth.md)."
               runbook_url: "wiki/Service-Auth.md"
-      - eval_time: 975s
+      - eval_time: 1875s
         alertname: DecoyBaitTaken
         exp_alerts: []
-      - eval_time: 975s
+      - eval_time: 1875s
         alertname: DecoyBaitRead
         exp_alerts: []
-      - eval_time: 975s
+      - eval_time: 1875s
         alertname: CanaryKeyUsed
         exp_alerts: []
   # The same gap, and a start time of 0, which is none: no proof, so it pages.
@@ -676,13 +677,13 @@ tests:
               summary: "The canary key was presented to kanban-app on west"
               description: "Nobody is ever given that key: whoever presented it took it from a decoy. It was refused like any unknown key. Where from: the auth.canary_used audit line of kanban-app (wiki/Service-Auth.md)."
               runbook_url: "wiki/Service-Auth.md"
-      - eval_time: 975s
+      - eval_time: 1875s
         alertname: DecoyBaitTaken
         exp_alerts: []
-      - eval_time: 975s
+      - eval_time: 1875s
         alertname: DecoyBaitRead
         exp_alerts: []
-      - eval_time: 975s
+      - eval_time: 1875s
         alertname: CanaryKeyUsed
         exp_alerts: []
   # One scrape fails (2026-12-15 20:41:27Z); two minutes on, nothing fires.
@@ -813,22 +814,22 @@ tests:
               summary: "The canary key was presented to kanban-app on west"
               description: "Nobody is ever given that key: whoever presented it took it from a decoy. It was refused like any unknown key. Where from: the auth.canary_used audit line of kanban-app (wiki/Service-Auth.md)."
               runbook_url: "wiki/Service-Auth.md"
-      - eval_time: 450s
+      - eval_time: 1350s
         alertname: DecoyBaitTaken
         exp_alerts: []
-      - eval_time: 450s
+      - eval_time: 1350s
         alertname: DecoyBaitRead
         exp_alerts: []
-      - eval_time: 450s
+      - eval_time: 1350s
         alertname: CanaryKeyUsed
         exp_alerts: []
-      - eval_time: 600s
+      - eval_time: 1500s
         alertname: DecoyBaitTaken
         exp_alerts: []
-      - eval_time: 600s
+      - eval_time: 1500s
         alertname: DecoyBaitRead
         exp_alerts: []
-      - eval_time: 600s
+      - eval_time: 1500s
         alertname: CanaryKeyUsed
         exp_alerts: []
   # First ever, in a gap of 10 minutes and more: it fires once scrapes are back.
@@ -928,13 +929,13 @@ tests:
               summary: "The canary key was presented to kanban-app on west"
               description: "Nobody is ever given that key: whoever presented it took it from a decoy. It was refused like any unknown key. Where from: the auth.canary_used audit line of kanban-app (wiki/Service-Auth.md)."
               runbook_url: "wiki/Service-Auth.md"
-      - eval_time: 1095s
+      - eval_time: 1995s
         alertname: DecoyBaitTaken
         exp_alerts: []
-      - eval_time: 1095s
+      - eval_time: 1995s
         alertname: DecoyBaitRead
         exp_alerts: []
-      - eval_time: 1095s
+      - eval_time: 1995s
         alertname: CanaryKeyUsed
         exp_alerts: []
   # First ever, in a gap of half an hour.
@@ -1010,13 +1011,13 @@ tests:
               summary: "The canary key was presented to kanban-app on west"
               description: "Nobody is ever given that key: whoever presented it took it from a decoy. It was refused like any unknown key. Where from: the auth.canary_used audit line of kanban-app (wiki/Service-Auth.md)."
               runbook_url: "wiki/Service-Auth.md"
-      - eval_time: 2250s
+      - eval_time: 3150s
         alertname: DecoyBaitTaken
         exp_alerts: []
-      - eval_time: 2250s
+      - eval_time: 3150s
         alertname: DecoyBaitRead
         exp_alerts: []
-      - eval_time: 2250s
+      - eval_time: 3150s
         alertname: CanaryKeyUsed
         exp_alerts: []
   # Two hours without Prometheus (west was off), east unchanged.
@@ -1171,13 +1172,13 @@ tests:
               summary: "The canary key was presented to kanban-app on west"
               description: "Nobody is ever given that key: whoever presented it took it from a decoy. It was refused like any unknown key. Where from: the auth.canary_used audit line of kanban-app (wiki/Service-Auth.md)."
               runbook_url: "wiki/Service-Auth.md"
-      - eval_time: 7650s
+      - eval_time: 8550s
         alertname: DecoyBaitTaken
         exp_alerts: []
-      - eval_time: 7650s
+      - eval_time: 8550s
         alertname: DecoyBaitRead
         exp_alerts: []
-      - eval_time: 7650s
+      - eval_time: 8550s
         alertname: CanaryKeyUsed
         exp_alerts: []
   # A gap of 4 minutes, shorter than Prometheus looks back, and a touch in it.
@@ -1277,13 +1278,13 @@ tests:
               summary: "The canary key was presented to kanban-app on west"
               description: "Nobody is ever given that key: whoever presented it took it from a decoy. It was refused like any unknown key. Where from: the auth.canary_used audit line of kanban-app (wiki/Service-Auth.md)."
               runbook_url: "wiki/Service-Auth.md"
-      - eval_time: 675s
+      - eval_time: 1575s
         alertname: DecoyBaitTaken
         exp_alerts: []
-      - eval_time: 675s
+      - eval_time: 1575s
         alertname: DecoyBaitRead
         exp_alerts: []
-      - eval_time: 675s
+      - eval_time: 1575s
         alertname: CanaryKeyUsed
         exp_alerts: []
   # The counter alone went, its process and its scrapes did not: no gap
@@ -1360,13 +1361,13 @@ tests:
               summary: "The canary key was presented to kanban-app on west"
               description: "Nobody is ever given that key: whoever presented it took it from a decoy. It was refused like any unknown key. Where from: the auth.canary_used audit line of kanban-app (wiki/Service-Auth.md)."
               runbook_url: "wiki/Service-Auth.md"
-      - eval_time: 1050s
+      - eval_time: 1950s
         alertname: DecoyBaitTaken
         exp_alerts: []
-      - eval_time: 1050s
+      - eval_time: 1950s
         alertname: DecoyBaitRead
         exp_alerts: []
-      - eval_time: 1050s
+      - eval_time: 1950s
         alertname: CanaryKeyUsed
         exp_alerts: []
   # A Prometheus without its history: every count is new to it, and old.
@@ -1461,7 +1462,7 @@ tests:
               summary: "The canary key was presented to kanban-app on west"
               description: "Nobody is ever given that key: whoever presented it took it from a decoy. It was refused like any unknown key. Where from: the auth.canary_used audit line of kanban-app (wiki/Service-Auth.md)."
               runbook_url: "wiki/Service-Auth.md"
-      - eval_time: 900s
+      - eval_time: 1800s
         alertname: CanaryKeyUsed
         exp_alerts: []
       - eval_time: 2985s
@@ -1496,7 +1497,7 @@ tests:
               summary: "The canary key was presented to kanban-app on west"
               description: "Nobody is ever given that key: whoever presented it took it from a decoy. It was refused like any unknown key. Where from: the auth.canary_used audit line of kanban-app (wiki/Service-Auth.md)."
               runbook_url: "wiki/Service-Auth.md"
-      - eval_time: 900s
+      - eval_time: 1800s
         alertname: CanaryKeyUsed
         exp_alerts: []
       - eval_time: 2985s
@@ -1531,10 +1532,10 @@ tests:
               summary: "The canary key was presented to kanban-app on west"
               description: "Nobody is ever given that key: whoever presented it took it from a decoy. It was refused like any unknown key. Where from: the auth.canary_used audit line of kanban-app (wiki/Service-Auth.md)."
               runbook_url: "wiki/Service-Auth.md"
-      - eval_time: 1200s
+      - eval_time: 2100s
         alertname: CanaryKeyUsed
         exp_alerts: []
-      - eval_time: 1500s
+      - eval_time: 2400s
         alertname: CanaryKeyUsed
         exp_alerts: []
       - eval_time: 2430s
@@ -1548,3 +1549,78 @@ tests:
               summary: "The canary key was presented to kanban-app on west"
               description: "Nobody is ever given that key: whoever presented it took it from a decoy. It was refused like any unknown key. Where from: the auth.canary_used audit line of kanban-app (wiki/Service-Auth.md)."
               runbook_url: "wiki/Service-Auth.md"
+
+  # keep_firing_for, as in tripwire_test.yml: one event, one alert for the
+  # time; another decoy or service, its own; the same one after it, a new one
+  # with a new start (ALERTS_FOR_STATE is when an alert began).
+  - interval: 15s
+    input_series:
+      - series: 'up{job="prometheus",instance="localhost:9090"}'
+        values: '1x200'
+      - series: 'unheaded_honeypot_bait_taken_total{job="honeypot",host="east",decoy="bastion",bait="root"}'
+        values: '0x19 1x79 2x100'
+      - series: 'unheaded_honeypot_bait_taken_total{job="honeypot",host="east",decoy="router",bait="admin"}'
+        values: '0x35 1x160'
+      - series: 'unheaded_honeypot_bait_read_total{job="honeypot",host="east",decoy="web",bait="env"}'
+        values: '0x19 1x79 2x100'
+      - series: 'unheaded_honeypot_bait_read_total{job="honeypot",host="east",decoy="bastion",bait="history"}'
+        values: '0x35 1x160'
+      - series: 'unheaded_auth_canary_used_total{job="kanban-app",instance="k",host="west",service="kanban-app"}'
+        values: '0x19 1x79 2x100'
+      - series: 'unheaded_auth_canary_used_total{job="wotan",instance="w",host="west",service="wotan"}'
+        values: '0x35 1x160'
+    promql_expr_test:
+      - expr: max by (decoy) (ALERTS_FOR_STATE{alertname="DecoyBaitTaken",decoy="bastion"})
+        eval_time: 21m
+        exp_samples:
+          - labels: '{decoy="bastion"}'
+            value: 300
+      - expr: max by (decoy) (ALERTS_FOR_STATE{alertname="DecoyBaitTaken",decoy="router"})
+        eval_time: 10m
+        exp_samples:
+          - labels: '{decoy="router"}'
+            value: 540
+      - expr: max by (decoy) (ALERTS_FOR_STATE{alertname="DecoyBaitTaken",decoy="bastion"})
+        eval_time: 24m
+        exp_samples: []
+      - expr: max by (decoy) (ALERTS_FOR_STATE{alertname="DecoyBaitTaken",decoy="bastion"})
+        eval_time: 26m
+        exp_samples:
+          - labels: '{decoy="bastion"}'
+            value: 1500
+      - expr: max by (decoy) (ALERTS_FOR_STATE{alertname="DecoyBaitRead",decoy="web"})
+        eval_time: 21m
+        exp_samples:
+          - labels: '{decoy="web"}'
+            value: 300
+      - expr: max by (decoy) (ALERTS_FOR_STATE{alertname="DecoyBaitRead",decoy="bastion"})
+        eval_time: 10m
+        exp_samples:
+          - labels: '{decoy="bastion"}'
+            value: 540
+      - expr: max by (decoy) (ALERTS_FOR_STATE{alertname="DecoyBaitRead",decoy="web"})
+        eval_time: 24m
+        exp_samples: []
+      - expr: max by (decoy) (ALERTS_FOR_STATE{alertname="DecoyBaitRead",decoy="web"})
+        eval_time: 26m
+        exp_samples:
+          - labels: '{decoy="web"}'
+            value: 1500
+      - expr: max by (service) (ALERTS_FOR_STATE{alertname="CanaryKeyUsed",service="kanban-app"})
+        eval_time: 21m
+        exp_samples:
+          - labels: '{service="kanban-app"}'
+            value: 300
+      - expr: max by (service) (ALERTS_FOR_STATE{alertname="CanaryKeyUsed",service="wotan"})
+        eval_time: 10m
+        exp_samples:
+          - labels: '{service="wotan"}'
+            value: 540
+      - expr: max by (service) (ALERTS_FOR_STATE{alertname="CanaryKeyUsed",service="kanban-app"})
+        eval_time: 24m
+        exp_samples: []
+      - expr: max by (service) (ALERTS_FOR_STATE{alertname="CanaryKeyUsed",service="kanban-app"})
+        eval_time: 26m
+        exp_samples:
+          - labels: '{service="kanban-app"}'
+            value: 1500

@@ -6,7 +6,9 @@ package pgstore
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	_ "modernc.org/sqlite"
@@ -60,6 +62,27 @@ func TestNullableString(t *testing.T) {
 		if got != c.want {
 			t.Errorf("nullableString(%q) = %v; want %v", c.in, got, c.want)
 		}
+	}
+}
+
+func TestFit(t *testing.T) {
+	plain := champion.Action{SessionID: "s", ActionType: "file.read", Intent: `Read C:\\x`, Parameters: `{"a":1}`, TriggeredBy: "12345678901234567890"}
+	if got := fit(&plain); got != plain {
+		t.Errorf("%+v, want it as it was", got)
+	}
+	got := fit(&champion.Action{SessionID: "a\x00", TriggeredBy: "zhen-agent/qwen2.5-coder", Intent: "b\xff", Parameters: `{"a":1}`})
+	want := champion.Action{SessionID: `a\x00`, TriggeredBy: "zhen-agent/qwen2.5-…", Intent: `b\xff`,
+		Parameters: `{"parameters":{"a":1},"unstorable":{"triggered_by":"zhen-agent/qwen2.5-coder"}}`}
+	if got != want {
+		t.Errorf("%+v\nwant %+v", got, want)
+	}
+	for _, bad := range []string{"{", `{"a":"\u0000"}`, "{\"a\":\"\xff\"}"} {
+		if got := fit(&champion.Action{Parameters: bad}); !json.Valid([]byte(got.Parameters)) || strings.Contains(strings.ReplaceAll(got.Parameters, `\\`, ""), `\u0000`) || !strings.Contains(got.Parameters, `"unstorable":{"parameters":`) {
+			t.Errorf("%q: %q", bad, got.Parameters)
+		}
+	}
+	if got := fit(&champion.Action{Parameters: `{"a":"\\u0000"}`}); got.Parameters != `{"a":"\\u0000"}` {
+		t.Errorf("a backslash and a text: %q", got.Parameters)
 	}
 }
 

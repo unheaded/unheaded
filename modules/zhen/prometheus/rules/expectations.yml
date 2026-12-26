@@ -1,0 +1,127 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# generated from config/monitoring/expectations.yaml; do not edit.
+# Regenerate: go run ./cmd/warden rules, then scripts/gen-prom-keep-list.py.
+# One alert a row that a rule can judge, with a twin for the series that is
+# not there (ADR-116). Every one is urgency "none"; which ones reach the
+# digest is observability/alerting/policy.yaml's promote list. What each
+# means: wiki/Expectations.md, "The alerts".
+groups:
+  - name: expectations-scrape
+    interval: 1m
+    rules:
+      - alert: ExpectedScrapeDown
+        expr: |
+          max_over_time(up{job="zhen-agentd"}[5m]) == 0
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/scrape/zhen-agentd"
+          kind: "scrape"
+          host: "west"
+          finding: "down"
+        annotations:
+          summary: "job zhen-agentd on west has answered no scrape for 5m: whether Zhen's schedule still ticks, and whether an approval was refused, is not known"
+          description: "west/scrape/zhen-agentd: every sample of up{job=\"zhen-agentd\"} in 5m is 0, and the stack has run for longer than that"
+          runbook_url: "wiki/Expectations.md#scrape"
+      - alert: ExpectedScrapeDown
+        expr: |
+          absent_over_time(up{job="zhen-agentd"}[5m])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/scrape/zhen-agentd"
+          kind: "scrape"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "job zhen-agentd on west is not among the targets: whether Zhen's schedule still ticks, and whether an approval was refused, is not known"
+          description: "west/scrape/zhen-agentd: no sample of up{job=\"zhen-agentd\"} for 5m: the target is gone from the scrape configuration, or was never there"
+          runbook_url: "wiki/Expectations.md#scrape"
+
+  - name: expectations-series
+    interval: 1m
+    rules:
+      - alert: ExpectedSeriesAbsent
+        expr: |
+          absent_over_time(unheaded_module_enabled{module="zhen"}[15m])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/series/module-zhen"
+          kind: "series"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "west/series/module-zhen has not been there for 15m: whether Zhen is switched on is not known, and what hangs on that switch is judged wrongly"
+          description: "west/series/module-zhen: no sample of unheaded_module_enabled{module=\"zhen\"} for 15m"
+          runbook_url: "wiki/Expectations.md#series"
+      - alert: ExpectedSeriesStale
+        expr: |
+          time() - max(max_over_time(unheaded_zhen_backup_last_success_timestamp_seconds[26h])) > 93600
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 86400)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/series/zhen-backup"
+          kind: "series"
+          host: "west"
+          finding: "stale"
+        annotations:
+          summary: "west/series/zhen-backup is older than 26h: the newest good copy of Zhen's database is more than a day old"
+          description: "west/series/zhen-backup: the newest value of unheaded_zhen_backup_last_success_timestamp_seconds is {{ $value | humanizeDuration }} old; it may be 26h"
+          runbook_url: "wiki/Expectations.md#series"
+      - alert: ExpectedSeriesStale
+        expr: |
+          absent_over_time(unheaded_zhen_backup_last_success_timestamp_seconds[26h])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 86400)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/series/zhen-backup"
+          kind: "series"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "west/series/zhen-backup has not been there for 26h: the newest good copy of Zhen's database is more than a day old"
+          description: "west/series/zhen-backup: no sample of unheaded_zhen_backup_last_success_timestamp_seconds for 26h: its age is not known"
+          runbook_url: "wiki/Expectations.md#series"
+      - alert: ExpectedSeriesStale
+        expr: |
+          time() - max(max_over_time(zhen_scheduler_heartbeat_timestamp_seconds[15m])) > 900
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/series/zhen-scheduler"
+          kind: "series"
+          host: "west"
+          finding: "stale"
+        annotations:
+          summary: "west/series/zhen-scheduler is older than 15m: Zhen's clock has stopped: no scheduled runbook will run"
+          description: "west/series/zhen-scheduler: the newest value of zhen_scheduler_heartbeat_timestamp_seconds is {{ $value | humanizeDuration }} old; it may be 15m"
+          runbook_url: "wiki/Expectations.md#series"
+      - alert: ExpectedSeriesStale
+        expr: |
+          absent_over_time(zhen_scheduler_heartbeat_timestamp_seconds[15m])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/series/zhen-scheduler"
+          kind: "series"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "west/series/zhen-scheduler has not been there for 15m: Zhen's clock has stopped: no scheduled runbook will run"
+          description: "west/series/zhen-scheduler: no sample of zhen_scheduler_heartbeat_timestamp_seconds for 15m: its age is not known"
+          runbook_url: "wiki/Expectations.md#series"

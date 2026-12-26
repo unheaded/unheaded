@@ -22,10 +22,14 @@ groups:
   - name: zhen
     interval: 1m
     rules:
-      # reason="absent": no heartbeat series at all for 15 minutes.
+      # reason="absent": no heartbeat series at all for 15 minutes, which is
+      # known once the stack has run for 15 minutes: the daemon starts after
+      # the Well, and the window held only what came since Prometheus started
+      # (three starts of west in 2026-12).
       - alert: ZhenSchedulerStalled
         expr: |
           absent_over_time(zhen_scheduler_heartbeat_timestamp_seconds{job="zhen-agentd"}[15m])
+            unless on () (time() - process_start_time_seconds{job="prometheus"} < 900)
         for: 1m
         labels:
           severity: warning
@@ -82,3 +86,50 @@ groups:
           description: "Someone wrote an approved row the approver did not sign, or a signature broke. Nothing ran. Which row and why: the exec_refused audit event (audit_events, or journalctl -u zhen-agentd)."
           runbook_url: "wiki/Zhen-Agents.md"
 
+      # An audit record that did not reach its sink (pkg/claudebridge): the
+      # queue was full (reason="dropped"), or the Well refused it or did not
+      # answer (reason="refused"). The action was taken and the trail lacks it.
+      # Wotan is the live view and keeps nothing, so only the Well's refusals
+      # count. A counter's series appears with its first loss, hence the second
+      # half (as ZhenApprovalRefused). Only zhen-agentd is scraped: a
+      # zhen-claude run or the overnight worker says it in its own log.
+      - alert: ZhenAuditRecordsLost
+        expr: |
+          sum by (host, job, sink) (increase(zhen_audit_dropped_total[15m])) > 0
+            or sum by (host, job, sink) (zhen_audit_dropped_total unless zhen_audit_dropped_total offset 15m) > 0
+        labels:
+          severity: warning
+          urgency: none
+          reason: dropped
+        annotations:
+          summary: "Zhen's audit trail lost records"
+          description: "zhen-agentd acted and the record was dropped: the {{ $labels.sink }} sink's queue was full. The Well is slow or down; journalctl -u zhen-agentd"
+          runbook_url: "wiki/Zhen-Audit.md"
+
+      - alert: ZhenAuditRecordsLost
+        expr: |
+          sum by (host, job, sink) (increase(zhen_audit_errors_total{sink="well"}[15m])) > 0
+            or sum by (host, job, sink) (zhen_audit_errors_total{sink="well"} unless zhen_audit_errors_total{sink="well"} offset 15m) > 0
+        labels:
+          severity: warning
+          urgency: none
+          reason: refused
+        annotations:
+          summary: "Zhen's audit trail lost records"
+          description: "zhen-agentd acted and the Well refused the record or did not answer. journalctl -u zhen-agentd says audit_sink_error and why"
+          runbook_url: "wiki/Zhen-Audit.md"
+
+      # The trail that was asked for (-audit-well) was not there when the daemon
+      # started, which runs without one until its next start, or it refused the
+      # last record. A daemon started without the flag has no such series.
+      - alert: ZhenAuditTrailMissing
+        expr: |
+          max by (host, job, sink) (zhen_audit_trail_up) == 0
+        for: 10m
+        labels:
+          severity: warning
+          urgency: none
+        annotations:
+          summary: "zhen-agentd runs without its audit trail"
+          description: "-audit-well is on and audit_events takes no record: the Well was down at the start, migration 078 or audit_writer's password is missing, or the last record was refused. Mend that and restart zhen-agentd; its journal says which"
+          runbook_url: "wiki/Zhen-Audit.md"

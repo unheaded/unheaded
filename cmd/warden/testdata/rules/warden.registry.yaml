@@ -1,0 +1,104 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# A registry for cmd/warden's rule tests: a host whose warden is live (D9); east's is planned. The rule file made from it is
+# beside it and is tested by promtool (tests/, scripts/check-prometheus-rules.sh).
+schema: unheaded.monitoring.expectations/v1
+defaults:
+  heartbeat_max_silence: 10m
+  timer_factor: 2
+  daily_max_silence: 26h
+  ready_max_silence: 5m
+  gap_max_age: 30d
+  review_after: 90d
+  host_up_limit: 14d
+  boot_grace: 30m
+  ceilings: {scrape: 1d, series: 1d, unit: 1d, container: 1d, artifact: 30d, ready: 1d, page: 1d, log-source: 14d, volume: 1d, job: 14d, heartbeat: 1d, delivery: 3d, stated: 7d}
+  volume: {below: 0.10, of: median, over: 7d, min_days: 4}
+hosts:
+  west: {warden: live}
+  east: {warden: planned}
+  pihole: {warden: none, watched_by: west}
+include:
+  log_sources: sources.yaml
+expectations:
+  - signal: west/unit/app
+    host: west
+    kind: unit
+    absence: "the application is down and nobody can log in"
+    owner: stevie
+    runbook: wiki/Expectations.md#unit
+    match: app.service
+    boot: enabled
+  - signal: west/unit/byhand
+    host: west
+    kind: unit
+    absence: "the thing started by hand is not started"
+    owner: stevie
+    runbook: wiki/Expectations.md#unit
+    match: byhand.service
+    boot: manual
+  - signal: west/container/dns
+    host: west
+    kind: container
+    absence: "the Pi-hole is gone: no name is served on the LAN"
+    owner: stevie
+    runbook: wiki/Expectations.md#container
+    match: pihole
+    boot: enabled
+    runtime: lxd
+    outside: made by hand with lxc launch
+  - signal: west/page/web
+    host: west
+    kind: page
+    absence: "the front stands and nothing is behind it"
+    owner: stevie
+    runbook: wiki/Expectations.md#page
+    match: cmd/web
+    url: https://127.0.0.1:20000/
+  - signal: west/ready/asked
+    host: west
+    kind: ready
+    absence: "the controller says it cannot do its work"
+    owner: stevie
+    runbook: wiki/Expectations.md#ready
+    match: cmd/chaos-controller
+    url: http://127.0.0.1:19012/ready
+  - signal: east/unit/app
+    host: east
+    kind: unit
+    absence: "east's application is down"
+    owner: stevie
+    runbook: wiki/Expectations.md#unit
+    match: app.service
+    boot: enabled
+  - signal: west/file/textfile-night
+    host: west
+    kind: file
+    absence: "the night's work did not run on the nights west was up"
+    owner: stevie
+    runbook: wiki/Expectations.md#file
+    match: /var/lib/unheaded/textfile/night.prom
+    cadence: 1d
+    max_silence: 3d
+    clock: host-up
+    produced_by: night.service
+  - signal: west/unit/planned
+    host: west
+    kind: unit
+    absence: "the thing that is planned is not there"
+    owner: stevie
+    runbook: wiki/Expectations.md#unit
+    match: planned.service
+    boot: enabled
+    status: "planned: installed by a later phase"
+    since: "2026-12-25"
+  - signal: west/unit/waived
+    host: west
+    kind: unit
+    absence: "the demo is not running"
+    owner: stevie
+    runbook: wiki/Expectations.md#unit
+    match: waived.service
+    status: "waived: a demo, never started"
+    since: "2026-12-25"

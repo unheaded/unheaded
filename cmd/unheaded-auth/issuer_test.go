@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 	"unheaded/pkg/auth"
 )
 
@@ -26,6 +28,7 @@ import (
 var testParams = argonParams{Memory: 64, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32}
 
 func TestMain(m *testing.M) {
+	log.Logger = zerolog.New(&testLog).With().Timestamp().Logger()
 	minArgonMemoryKiB = 8
 	hostEUID = func() int { return 1000 } // hostowner_test.go plays root
 	// An issuer made with no StateDir must not write to the host's: its

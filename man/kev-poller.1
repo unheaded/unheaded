@@ -1,4 +1,4 @@
-.TH KEV\-POLLER 1 "2026-11-26" "unheaded d9c9661a" "Unheaded Kingdom"
+.TH KEV\-POLLER 1 "2026-12-26" "unheaded 74c3e0f07" "Unheaded Kingdom"
 .SH NAME
 kev\-poller \- Keep the CISA Known Exploited Vulnerabilities catalog current on this host (ADR\-055).
 .SH SYNOPSIS
@@ -29,6 +29,9 @@ pull once, print a summary, exit (non\-zero on failure)
 .TP
 .B \-\-port \fIN\fR
 HTTP port on loopback for /health, /ready, /metrics, /api/v1/kev (default 19120)
+.TP
+.B \-\-retry\-max \fISTRING\fR
+longest wait after a failed pull, 1m..the interval (default 15m)
 .TP
 .B \-\-stack \fISTRING\fR
 stack file (config/kev\-poller/stack.yaml): tag entries the Kingdom runs

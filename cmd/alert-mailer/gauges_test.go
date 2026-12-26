@@ -88,7 +88,7 @@ func TestMetricsAnswersWhileTheRelayHangs(t *testing.T) {
 	m, s, _ := newStuck(t)
 	reg := metrics.NewRegistry()
 	registerMailerGauges(reg, m)
-	srv := httptest.NewServer(handler(m, reg, nil, nil))
+	srv := httptest.NewServer(handler(m, reg, nil, nil, nil))
 	defer srv.Close()
 
 	done := make(chan error, 1)

@@ -5,7 +5,7 @@
   "name": "unheaded-go-dependencies",
   "documentNamespace": "https://github.com/unheaded/unheaded/sbom/go",
   "creationInfo": {
-    "created": "2026-12-14T00:00:00Z",
+    "created": "2026-12-26T00:00:00Z",
     "creators": [
       "Tool: go-list-m-json",
       "Organization: Unheaded"
@@ -13,8 +13,8 @@
   },
   "summary": {
     "totalDependencies": 169,
-    "directDependencies": 15,
-    "indirectDependencies": 154,
+    "directDependencies": 16,
+    "indirectDependencies": 153,
     "licenseSummary": {
       "BSD-3-Clause": 39,
       "Apache-2.0": 38,
@@ -1216,7 +1216,7 @@
     },
     {
       "module": "golang.org/x/crypto",
-      "version": "v0.58.1-0.20261009181718-2f1f834330b2",
+      "version": "v0.60.0",
       "indirect": false,
       "compiled": true,
       "license": "BSD-3-Clause",
@@ -1248,8 +1248,8 @@
     },
     {
       "module": "golang.org/x/net",
-      "version": "v0.62.0",
-      "indirect": true,
+      "version": "v0.64.0",
+      "indirect": false,
       "compiled": true,
       "license": "BSD-3-Clause",
       "foundIn": [
@@ -1269,7 +1269,7 @@
     },
     {
       "module": "golang.org/x/sync",
-      "version": "v0.24.0",
+      "version": "v0.25.0",
       "indirect": true,
       "compiled": true,
       "license": "BSD-3-Clause",
@@ -1280,7 +1280,7 @@
     },
     {
       "module": "golang.org/x/sys",
-      "version": "v0.49.0",
+      "version": "v0.50.0",
       "indirect": false,
       "compiled": true,
       "license": "BSD-3-Clause",
@@ -1291,7 +1291,7 @@
     },
     {
       "module": "golang.org/x/term",
-      "version": "v0.47.0",
+      "version": "v0.48.0",
       "indirect": true,
       "compiled": false,
       "license": "BSD-3-Clause",
@@ -1301,7 +1301,7 @@
     },
     {
       "module": "golang.org/x/text",
-      "version": "v0.43.0",
+      "version": "v0.44.0",
       "indirect": false,
       "compiled": true,
       "license": "BSD-3-Clause",

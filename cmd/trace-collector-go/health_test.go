@@ -5,9 +5,11 @@ package main
 
 import (
 	"encoding/json"
+	"flag"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -135,29 +137,108 @@ func TestReadyHandler_NotReady(t *testing.T) {
 	}
 }
 
-func TestReadyHandler_Ready(t *testing.T) {
+// allLoaded is a collector whose three programs are in the kernel.
+func allLoaded() *CollectorState {
 	state := NewCollectorState()
-	// Simulate processing an event
-	te := makeTraceEntry(
-		net.ParseIP("10.0.0.1"),
-		net.ParseIP("10.0.0.2"),
-		8080, 443, 6, uint64(time.Now().UnixNano()),
-	)
-	state.RecordTrace(te)
-
-	handler := &ReadyHandler{State: state}
-	req := httptest.NewRequest(http.MethodGet, "/ready", nil)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("status = %d, want 200", w.Code)
+	state.EventWindow = 5 * time.Minute
+	state.Programs = []ProgramStatus{
+		{Name: "packet_marker", Enabled: true, Loaded: true},
+		{Name: "flow_tracker", Enabled: true, Loaded: true},
+		{Name: "latency_probe", Enabled: true, Loaded: true},
 	}
+	return state
+}
 
-	var body map[string]interface{}
-	json.Unmarshal(w.Body.Bytes(), &body)
-	if body["status"] != "ready" {
-		t.Errorf("status = %v, want \"ready\"", body["status"])
+// Ready is "packets are seen now": not the first event of last week, and not
+// a program that was never attached.
+func TestReadyHandler_SaysWhetherPacketsAreSeen(t *testing.T) {
+	ago := func(d time.Duration) func(*CollectorState) {
+		return func(s *CollectorState) { s.SawPacket(); s.started = s.started.Add(-d) }
+	}
+	for name, c := range map[string]struct {
+		set    func(*CollectorState)
+		code   int
+		reason string
+	}{
+		"no event yet":                {func(*CollectorState) {}, 503, "no packet event yet"},
+		"an event now":                {func(s *CollectorState) { s.SawPacket() }, 200, ""},
+		"an event four minutes ago":   {ago(4 * time.Minute), 200, ""},
+		"an event six minutes ago":    {ago(6 * time.Minute), 503, "for more than 5m"},
+		"six minutes, then one again": {func(s *CollectorState) { ago(6 * time.Minute)(s); s.SawPacket() }, 200, ""},
+		"a quiet interface, window 0": {func(s *CollectorState) { s.EventWindow = 0 }, 200, ""},
+		"starting":                    {func(s *CollectorState) { s.Programs = nil; s.SawPacket() }, 503, "starting"},
+		"one is not loaded":           {func(s *CollectorState) { s.Programs[1].Loaded = false; s.SawPacket() }, 503, "flow_tracker is not loaded"},
+		"one is switched off":         {func(s *CollectorState) { s.Programs[1] = ProgramStatus{Name: "flow_tracker"}; s.SawPacket() }, 200, ""},
+		"not attached":                {func(s *CollectorState) { s.AttachFailed = true; s.SawPacket() }, 503, "not attached"},
+		"packet_marker switched off":  {func(s *CollectorState) { s.Programs[0] = ProgramStatus{Name: "packet_marker"} }, 200, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			state := allLoaded()
+			c.set(state)
+			w := httptest.NewRecorder()
+			(&ReadyHandler{State: state}).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/ready", nil))
+			if w.Code != c.code || !strings.Contains(w.Body.String(), c.reason) {
+				t.Errorf("/ready = %d %s, want %d with %q", w.Code, w.Body.String(), c.code, c.reason)
+			}
+			h := httptest.NewRecorder()
+			(&HealthHandler{State: state}).ServeHTTP(h, httptest.NewRequest(http.MethodGet, "/health", nil))
+			if loaded := name != "one is not loaded"; (h.Code == http.StatusOK) != loaded {
+				t.Errorf("/health = %d: it says whether the programs are loaded and nothing else", h.Code)
+			}
+		})
+	}
+}
+
+// The window is the flag's, and a failed attach is what the state records.
+func TestCollectorStateReadyIsWired(t *testing.T) {
+	if got := NewCollectorState().EventWindow; got != 5*time.Minute {
+		t.Errorf("the default window is %s, want 5m", got)
+	}
+	if err := flag.Set("ready-event-window", "7m"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = flag.Set("ready-event-window", "5m") }()
+	if got := NewCollectorState().EventWindow; got != 7*time.Minute {
+		t.Errorf("--ready-event-window 7m gives %s", got)
+	}
+	loader := NewMockBPFLoader() // nothing loaded: it refuses to attach
+	programs := []ProgramStatus{{Name: progPacketMarker, Enabled: true, Loaded: true}}
+	state := NewCollectorState()
+	if err := state.attach(loader, "lo", programs); err == nil || !strings.Contains(state.notReady(), "not attached") {
+		t.Errorf("a refused attach: %v, not ready for %q", err, state.notReady())
+	}
+	if err := loader.Load("/x/packet-marker"); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.attach(loader, "lo", programs); err != nil || state.notReady() != "no packet event yet" {
+		t.Errorf("attached: %v, not ready for %q", err, state.notReady())
+	}
+}
+
+// Every event counts as seen, the collector's own too; only the others are
+// recorded and go on.
+func TestFeedPackets(t *testing.T) {
+	entry := func(port uint16) *TraceEntry {
+		return makeTraceEntry(net.ParseIP("10.0.0.1"), net.ParseIP("10.0.0.2"), port, 443, 6, 1)
+	}
+	run := func(ports ...uint16) (*CollectorState, int) {
+		ch := make(chan *TraceEntry, len(ports))
+		for _, p := range ports {
+			ch <- entry(p)
+		}
+		close(ch)
+		state, passed := allLoaded(), 0
+		feedPackets(ch, state, func(e *TraceEntry) bool { return e.SrcPort == 1 }, func(*TraceEntry) { passed++ })
+		return state, passed
+	}
+	if state, passed := run(1); state.notReady() != "" || state.EventsProcessed != 0 || passed != 0 {
+		t.Errorf("its own packet: %q, %d recorded, %d passed on; want ready, 0, 0", state.notReady(), state.EventsProcessed, passed)
+	}
+	if state, passed := run(1, 2, 3); state.EventsProcessed != 2 || passed != 2 {
+		t.Errorf("one of its own and two others: %d recorded, %d passed on, want 2 and 2", state.EventsProcessed, passed)
+	}
+	if state, _ := run(); state.notReady() == "" {
+		t.Error("ready with no event")
 	}
 }
 

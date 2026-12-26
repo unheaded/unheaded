@@ -37,6 +37,7 @@ import (
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/ports"
 	"unheaded/pkg/repolink"
+	"unheaded/pkg/sloguard"
 	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3 (ADR-159)
 )
 
@@ -89,6 +90,23 @@ type Policy struct {
 		// KA-05). The mailer reads its copy from WEBHOOK_TOKEN_FILE. Empty:
 		// the webhooks carry no token.
 		WebhookTokenFile string `yaml:"webhook_token_file,omitempty"`
+		// StandbyDelay (S-MONITOR-MONITORS D15, cmd/alert-mailer/standby.go):
+		// with two mailers, how long after digest_at the standby's digest
+		// waits; the primary gives the day up after half of it. The mailer
+		// alone reads it.
+		StandbyDelay string `yaml:"standby_delay,omitempty"`
+		// ImmediatePastCap (review 2026-12-25, M1): how many mails of the
+		// immediate list may go past a spent cap in one day, counted apart
+		// from all other mail. Absent: 4. The mailer alone reads it.
+		ImmediatePastCap *whole `yaml:"immediate_past_cap,omitempty"`
+		// DailyLine (ADR-116 R8, cmd/alert-mailer/line.go): when-open puts the
+		// line about the expected signals into a digest that goes anyway,
+		// always sends the digest every day. Absent: when-open. The mailer alone
+		// reads it.
+		DailyLine string `yaml:"daily_line,omitempty"`
+		// KnownGapsOn: the weekday whose digest names the logs known not to
+		// arrive cause by cause; the others say their number. Absent: monday.
+		KnownGapsOn string `yaml:"known_gaps_on,omitempty"`
 	} `yaml:"mailer"`
 	Page struct {
 		GroupWait      string `yaml:"group_wait"`
@@ -108,6 +126,19 @@ type Policy struct {
 	Boot struct {
 		StateMaxAge string `yaml:"state_max_age,omitempty"`
 	} `yaml:"boot,omitempty"`
+	// Beat is how a mailer judges a host by its warden's beats (ADR-116 R3,
+	// cmd/alert-mailer/beat.go): SilentAfter is how long with no beat makes a
+	// host silent, PlannedMax how long a host that said goodbye at a shutdown
+	// is away and not silent, Immediate whether the loss of the alert path is
+	// mailed at once: by a standby when the primary's host is silent or its
+	// mailer does not answer, by the mailer that takes the alerts when its
+	// Alertmanager is silent. The mailer alone reads it; the generated files
+	// do not change with it.
+	Beat struct {
+		SilentAfter string `yaml:"silent_after,omitempty"`
+		PlannedMax  string `yaml:"planned_max,omitempty"`
+		Immediate   bool   `yaml:"immediate,omitempty"`
+	} `yaml:"beat,omitempty"`
 	// PlannedStop.ProbeMax: the alert-route compliance probe passes a link
 	// that is down under a planned-stop mark ending within this long
 	// (Stevie, 2026-11-22). compliance-evidence alone reads it
@@ -115,6 +146,12 @@ type Policy struct {
 	PlannedStop struct {
 		ProbeMax string `yaml:"probe_max,omitempty"`
 	} `yaml:"planned_stop,omitempty"`
+	// StartGrace: every SLO's minute counts as good while Prometheus has
+	// judged for less than about this long (startTerm). Empty: a start of
+	// the stack counts as an outage of everything in it.
+	StartGrace string `yaml:"start_grace,omitempty"`
+	// Canary is the delivery canary (canary.go): its rule is generated.
+	Canary  Canary      `yaml:"canary,omitempty"`
 	Promote []Promotion `yaml:"promote"`
 	Window  string      `yaml:"window"`
 	SLOs    []SLO       `yaml:"slos"`
@@ -176,12 +213,13 @@ var tiers = []tier{
 var windows = []string{"5m", "30m", "1h", "2h", "6h", "1d", "3d"}
 
 var (
-	nameRE      = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
-	durationRE  = regexp.MustCompile(`^[0-9]+[smhdw]$`)
-	clockRE     = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
-	runbookRE   = regexp.MustCompile(`^runbooks/[a-z]+/[a-z0-9][a-z0-9-]*\.yaml$`)
-	probeMaxRE  = regexp.MustCompile(`^[0-9]+[mh]$`)                  // collect.PlannedStopMax reads it with the same rule
-	promLabelRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`) // a Prometheus label name (the mailer uses alertNameRE, the same rule)
+	nameRE       = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
+	durationRE   = regexp.MustCompile(`^[0-9]+[smhdw]$`)
+	clockRE      = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
+	runbookRE    = regexp.MustCompile(`^runbooks/[a-z]+/[a-z0-9][a-z0-9-]*\.yaml$`)
+	startGraceRE = regexp.MustCompile(`^[0-9]+m$`)
+	probeMaxRE   = regexp.MustCompile(`^[0-9]+[mh]$`)                  // collect.PlannedStopMax reads it with the same rule
+	promLabelRE  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`) // a Prometheus label name (the mailer uses alertNameRE, the same rule)
 )
 
 func loadPolicy(path string) (*Policy, error) {
@@ -322,9 +360,56 @@ func (p *Policy) validate() []error {
 			bad("boot.state_max_age %q: want a duration of at least 1m (host_state.prom is written every 30 s)", v)
 		}
 	}
+	// The same rules as loadSettings in cmd/alert-mailer. A window of
+	// nothing is refused: a host silent after 0s is silent between any two
+	// beats, and a standby that waits 0s writes while the primary does.
+	if v := p.Beat.SilentAfter; v != "" {
+		if d, err := parsePromDuration(v); err != nil || d < 2*time.Minute || d > 24*time.Hour {
+			bad("beat.silent_after %q: want a duration from 2m to 24h (two beats of two minutes can be missed)", v)
+		}
+	}
+	if v := p.Beat.PlannedMax; v != "" {
+		if d, err := parsePromDuration(v); err != nil || d < time.Hour || d > 7*24*time.Hour {
+			bad("beat.planned_max %q: want a duration from 1h to 7d (past it a host that was shut down in order and did not come back is mailed as silent)", v)
+		}
+	}
+	silent, planned := 10*time.Minute, 24*time.Hour // the mailer's defaults
+	if d, err := parsePromDuration(p.Beat.SilentAfter); err == nil {
+		silent = d
+	}
+	if d, err := parsePromDuration(p.Beat.PlannedMax); err == nil {
+		planned = d
+	}
+	if planned < silent {
+		bad("beat.planned_max %s is under beat.silent_after %s: a host that was shut down would read as in order between the two", planned, silent)
+	}
+	if v := p.Mailer.StandbyDelay; v != "" {
+		if d, err := parsePromDuration(v); err != nil || d < 10*time.Minute || d > 6*time.Hour {
+			bad("mailer.standby_delay %q: want a duration from 10m to 6h (half of it is the primary's time, and must cover a beat and the hosts' clock difference)", v)
+		}
+	}
+	if v := p.Mailer.ImmediatePastCap; v != nil && (*v < 0 || *v > 10) {
+		bad("mailer.immediate_past_cap %d: want 0 to 10 (it is a way past the cap for an intrusion mail, and stays small)", *v)
+	}
+	switch p.Mailer.DailyLine {
+	case "", "when-open", "always":
+	default:
+		bad("mailer.daily_line %q: want when-open or always", p.Mailer.DailyLine)
+	}
+	switch p.Mailer.KnownGapsOn {
+	case "", "daily", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday":
+	default:
+		bad("mailer.known_gaps_on %q: want a weekday in lower case, or daily", p.Mailer.KnownGapsOn)
+	}
+	p.validateCanary(time.Now(), bad)
 	if v := p.PlannedStop.ProbeMax; v != "" {
 		if d, err := time.ParseDuration(v); !probeMaxRE.MatchString(v) || err != nil || d < time.Minute || d > 24*time.Hour {
 			bad("planned_stop.probe_max %q: want <n>m or <n>h, 1m to 24h (past a day a stack stopped for days reads as planned)", v)
+		}
+	}
+	if v := p.StartGrace; v != "" {
+		if d, err := time.ParseDuration(v); !startGraceRE.MatchString(v) || err != nil || d < 5*time.Minute || d > time.Hour {
+			bad("start_grace %q: want <n>m, 5m to 60m (past an hour an outage since the start goes unsaid)", v)
 		}
 	}
 	if len(p.SLOs) == 0 {
@@ -363,6 +448,16 @@ func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // --- Prometheus rules --------------------------------------------------------
 
+// whole is a whole number: yaml.v3 puts 2.5 into an int as 2.
+type whole int
+
+func (w *whole) UnmarshalYAML(n *yaml.Node) error {
+	if n.Tag != "!!int" {
+		return fmt.Errorf("line %d: %q is not a whole number", n.Line, n.Value)
+	}
+	return n.Decode((*int)(w))
+}
+
 type ruleFile struct {
 	Groups []ruleGroup `yaml:"groups"`
 }
@@ -382,8 +477,31 @@ type rule struct {
 	Annotations map[string]string `yaml:"annotations,omitempty"`
 }
 
+// startRecord counts the minutes this rule group has run. It is the group's
+// first rule, so every rule after it reads this minute's too.
+const startRecord = sloguard.Evaluated
+
+// startTerm is what start_grace adds to every slo:good: 1 while the group has
+// run for fewer than all but two of the last start_grace minutes. Not
+// Prometheus' own start time: at the first evaluation nothing has been
+// scraped, that time included, and that one minute, with every target
+// missing, was the whole of a five-minute window: it paged on three starts of
+// west in 30 days with nothing wrong. Two minutes less than the window: one
+// late evaluation in a running Prometheus must not open the grace again.
+func startTerm(grace string) string {
+	d, err := time.ParseDuration(grace)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf(" + (count_over_time(%s[%s]) < bool %d)", startRecord, grace, sloguard.StartEvaluations(d))
+}
+
 func renderRules(p *Policy) ([]byte, error) {
 	var sli, budgetG, alerts ruleGroup
+	start := startTerm(p.StartGrace)
+	if start != "" {
+		sli.Rules = append(sli.Rules, rule{Record: startRecord, Expr: "vector(1)"})
+	}
 	for _, s := range p.SLOs {
 		ids := map[string]string{"slo": s.Name, "service": s.Service}
 		// A missing result counts as bad: a target that disappears must not look healthy.
@@ -392,8 +510,8 @@ func renderRules(p *Policy) ([]byte, error) {
 			// counts as good (ADR-147 decision 4, scripts/monitoring/
 			// planned-stop.sh); clamp_max keeps a good minute at 1.
 			rule{Record: "slo:good", Expr: fmt.Sprintf(
-				`clamp_max(((%s) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|%s"}) > bool time()) or on() vector(0)), 1)`,
-				oneLine(s.Good), s.Name), Labels: ids},
+				`clamp_max(((%s) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|%s"}) > bool time()) or on() vector(0))%s, 1)`,
+				oneLine(s.Good), s.Name, start), Labels: ids},
 			rule{Record: "slo:objective", Expr: fmt.Sprintf("vector(%s)", num(s.Objective/100)), Labels: ids},
 		)
 		budgetG.Rules = append(budgetG.Rules, rule{
@@ -445,6 +563,9 @@ func renderRules(p *Policy) ([]byte, error) {
 	buf.WriteString("# GENERATED by go run ./cmd/alert-policy from " + policyPath + ". Do not edit.\n")
 	buf.WriteString("# The only rules that notify anyone (ADR-100): error-budget burn per SLO.\n")
 	buf.WriteString("# A planned stop (scripts/monitoring/planned-stop.sh) counts as good.\n")
+	if start != "" {
+		buf.WriteString("# So do the first minutes after Prometheus starts (start_grace).\n")
+	}
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
 	if err := enc.Encode(ruleFile{Groups: []ruleGroup{all}}); err != nil {
@@ -564,7 +685,9 @@ func renderAlertmanager(p *Policy) ([]byte, error) {
 	routes = append(routes, page, ticket)
 	receivers := []amReceiver{
 		{Name: "none"},
-		{Name: "page", WebhookConfigs: []amWebhook{{URL: base + "page", SendResolved: true, MaxAlerts: 50}}},
+		// No cut (max_alerts: 0): what Alertmanager cuts from a hand-over it
+		// counts as told, and an intrusion among it would be in no mail.
+		{Name: "page", WebhookConfigs: []amWebhook{{URL: base + "page", SendResolved: true, MaxAlerts: 0}}},
 		{Name: "ticket", WebhookConfigs: []amWebhook{{URL: base + "ticket", SendResolved: true, MaxAlerts: 50}}},
 	}
 	if p.Pipeline.SilentAfter != "" {
@@ -613,14 +736,14 @@ func renderAlertmanager(p *Policy) ([]byte, error) {
 
 // --- hand-written rules ------------------------------------------------------
 
-// checkHandRules: every alert outside slo.yml carries urgency "none", and
-// every promotion names one of them.
+// checkHandRules: every alert outside the files this program makes carries
+// urgency "none", and every promotion names one of them.
 func checkHandRules(root string, p *Policy) []error {
 	var errs []error
 	files := handRuleFiles(root)
 	alerts := map[string]bool{}
 	for _, f := range files {
-		if filepath.Base(f) == filepath.Base(sloRules) {
+		if b := filepath.Base(f); b == filepath.Base(sloRules) || b == filepath.Base(canaryRules) && filepath.Dir(f) == filepath.Join(root, rulesDir) {
 			continue
 		}
 		data, err := os.ReadFile(f) // #nosec G304 -- repo file
@@ -690,8 +813,23 @@ func run(root string, check bool) []error {
 	if err != nil {
 		return []error{err}
 	}
-	for path, want := range map[string][]byte{sloRules: rules, amConfig: am} {
+	canary, canaryCases, err := renderCanary(p)
+	if err != nil {
+		return []error{err}
+	}
+	for path, want := range map[string][]byte{sloRules: rules, amConfig: am, canaryRules: canary, canaryTest: canaryCases} {
 		full := filepath.Join(root, path)
+		if want == nil { // no canary: no rule of one either
+			_, err := os.Stat(full)
+			switch {
+			case err != nil:
+			case check:
+				errs = append(errs, fmt.Errorf("%s is there and %s has no canary: run go run ./cmd/alert-policy", path, policyPath))
+			default:
+				errs = append(errs, os.Remove(full))
+			}
+			continue
+		}
 		if check {
 			got, err := os.ReadFile(full) // #nosec G304 -- repo file
 			if err != nil || !bytes.Equal(got, want) {
@@ -699,11 +837,15 @@ func run(root string, check bool) []error {
 			}
 			continue
 		}
+		if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
+			errs = append(errs, err)
+			continue
+		}
 		if err := os.WriteFile(full, want, 0o644); err != nil { // #nosec G306 -- config read by containers
 			errs = append(errs, err)
 		}
 	}
-	return errs
+	return slices.DeleteFunc(errs, func(err error) bool { return err == nil })
 }
 
 func main() {

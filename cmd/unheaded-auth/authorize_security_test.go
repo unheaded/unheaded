@@ -4,7 +4,6 @@
 package main
 
 import (
-	"bytes"
 	"net/http"
 	"net/url"
 	"os"
@@ -12,9 +11,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/rs/zerolog"
-	"github.com/rs/zerolog/log"
 )
 
 // S-FEDERATE Steps 27, 28 and 31: the page's headers, the lockout on the
@@ -129,10 +125,7 @@ func TestAuthorizeCountsFailures(t *testing.T) {
 // Step 31: no code, verifier, password, ticket, CSRF token or access token
 // reaches the log, on success or on refusal.
 func TestNoSecretsLogged(t *testing.T) {
-	var buf bytes.Buffer
-	prev := log.Logger
-	log.Logger = zerolog.New(&buf)
-	t.Cleanup(func() { log.Logger = prev })
+	buf := captureLog(t)
 
 	r := newCodeRig(t, nil)
 	c := codeBrowser(t)

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"unheaded/pkg/database"
 )
@@ -20,6 +21,12 @@ import (
 type fakeWell struct {
 	ledger    []string
 	ledgerErr error
+
+	// The newest updated_at of kanban_tasks (freshness_test.go; under
+	// newestMu). The zero time is an empty table: MAX() gives NULL.
+	newest    time.Time
+	newestErr error
+	asked     int
 }
 
 var (
@@ -74,6 +81,18 @@ func (s fakeWellStmt) Query([]driver.Value) (driver.Rows, error) {
 		return &fakeWellRows{cols: []string{"filename"}, vals: append([]string(nil), s.w.ledger...)}, nil
 	case strings.Contains(s.q, "FROM kanban_tasks LIMIT 0"):
 		return &fakeWellRows{cols: []string{"id"}}, nil
+	case strings.Contains(s.q, "MAX(updated_at) FROM kanban_tasks"):
+		newestMu.Lock()
+		defer newestMu.Unlock()
+		s.w.asked++
+		if s.w.newestErr != nil {
+			return nil, s.w.newestErr
+		}
+		row := &fakeOneRow{col: "max"}
+		if !s.w.newest.IsZero() {
+			row.v = s.w.newest
+		}
+		return row, nil
 	}
 	return nil, errors.New("unexpected query: " + s.q)
 }
@@ -91,6 +110,23 @@ func (r *fakeWellRows) Next(dest []driver.Value) error {
 	}
 	dest[0] = r.vals[0]
 	r.vals = r.vals[1:]
+	return nil
+}
+
+// fakeOneRow is one row of one column, NULL when v is nil.
+type fakeOneRow struct {
+	col  string
+	v    driver.Value
+	done bool
+}
+
+func (r *fakeOneRow) Columns() []string { return []string{r.col} }
+func (r *fakeOneRow) Close() error      { return nil }
+func (r *fakeOneRow) Next(dest []driver.Value) error {
+	if r.done {
+		return io.EOF
+	}
+	dest[0], r.done = r.v, true
 	return nil
 }
 

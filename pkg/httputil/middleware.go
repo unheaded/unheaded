@@ -21,6 +21,9 @@ import (
 type ServiceMetrics struct {
 	RequestsTotal   *prom.CounterVec
 	RequestDuration *prom.HistogramVec
+
+	// ready is the service's readiness gauge (ready.go). Instrument feeds it.
+	ready *Readiness
 }
 
 var (
@@ -33,11 +36,20 @@ var (
 // a second call for the same service returns the first one's metrics rather
 // than panicking on a duplicate: servers built more than once in a process
 // (tests, restarts) share one set of series.
+//
+// It also registers the service's readiness gauge. When READY_CHECK_INTERVAL
+// or READY_CHECK_TIMEOUT cannot be used the service is not started: one line
+// on stderr and status 1 (refuseStart in ready.go), before it listens.
 func NewServiceMetrics(serviceName string) *ServiceMetrics {
 	serviceMetricsMu.Lock()
 	defer serviceMetricsMu.Unlock()
 	if m, ok := serviceMetrics[serviceName]; ok {
 		return m
+	}
+	ready, err := NewReadiness(serviceName, nil)
+	if err != nil {
+		refuseStart(serviceName, err) // does not return, but in a test
+		ready = nil
 	}
 	m := &ServiceMetrics{
 		RequestsTotal: auto.NewCounterVec(
@@ -58,6 +70,7 @@ func NewServiceMetrics(serviceName string) *ServiceMetrics {
 			[]string{"method", "path"},
 		),
 	}
+	m.ready = ready
 	serviceMetrics[serviceName] = m
 	return m
 }
@@ -72,8 +85,13 @@ func NewServiceMetrics(serviceName string) *ServiceMetrics {
 // Every label is bounded: path by the mux's pattern set (RouteLabel), method
 // by folding non-standard verbs to "OTHER" (BoundedMethod), status by being a
 // numeric code.
+//
+// From the first request served until the server is shut down, the service's
+// readiness gauge asks mux's own GET /ready on a ticker (ready.go). That
+// request does not pass here, so it is in neither series.
 func (m *ServiceMetrics) Instrument(mux *http.ServeMux, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		m.ready.watch(mux, r)
 		start := time.Now()
 		path := RouteLabel(mux, r)
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}

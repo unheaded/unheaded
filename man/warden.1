@@ -1,0 +1,44 @@
+.TH WARDEN 1 "2026-12-25" "unheaded e7ef0b6a8" "Unheaded Kingdom"
+.SH NAME
+warden \- Watch this host for the signals the registry expects (ADR\-116).
+.SH SYNOPSIS
+.B warden
+COMMAND [OPTION]...
+.SH DESCRIPTION
+Watch this host for the signals the registry expects (ADR\-116).
+.SH COMMANDS
+.TP
+.B run
+look at every row of this host each interval and say what is missing
+.TP
+.B check
+read the registry and count its rows by host and kind
+.TP
+.B rules
+write the Prometheus rules of the registry, or check them
+.TP
+.B report
+write today's signed report for the job outside the house
+.TP
+.B own\-report
+say whether a file is a report this key signed, of whatever day
+.TP
+.B verify\-report
+hold a daily report against its key and the clock
+.SH OPTIONS
+.TP
+.B \-h, \-\-help
+display this help and exit
+.TP
+.B \-V, \-\-version
+output version information and exit
+.SH EXIT STATUS
+Exit codes: 0 done, 1 the registry or a report does not hold or a rule file is stale, 2 usage.
+.SH EXAMPLES
+.EX
+warden check
+warden check \-\-host east
+warden rules \-\-check
+.EE
+.SH SEE ALSO
+.BR unheaded (1)

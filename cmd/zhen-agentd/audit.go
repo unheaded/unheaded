@@ -5,12 +5,15 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 	"sync"
 	"time"
 
+	"unheaded/pkg/audit"
 	"unheaded/pkg/audit/storage"
 	"unheaded/pkg/champion"
 	"unheaded/pkg/claudebridge"
@@ -42,12 +45,17 @@ func runIDFrom(ctx context.Context) string {
 type agentdAudit struct {
 	auditor claudebridge.Auditor // nil: audit off
 	well    *claudebridge.WellAuditor
-	wotan   *claudebridge.WotanAuditor
+	// wantWell is -audit-well: a trail that was asked for.
+	wantWell bool
+	wotan    *claudebridge.WotanAuditor
 	// client is the one Wotan client (-audit-wotan), also used for the
 	// critical-alert hold (pkg/critalert); nil without -audit-wotan.
 	client  *wotanClient.Client
 	closers []func()
 }
+
+// wellMissing reports a trail that was asked for and is not there.
+func (a *agentdAudit) wellMissing() bool { return a.wantWell && a.well == nil }
 
 func (a *agentdAudit) close() {
 	if a == nil {
@@ -66,21 +74,36 @@ func (a *agentdAudit) close() {
 	}
 }
 
-// buildAgentdAudit wires the sinks the flags ask for. The DSN and Wotan
+// Environment of -audit-well. The DSNs hold a password, so they are never
+// flags.
+const (
+	envWellAuditDSN = "WELL_AUDIT_DSN" // unheaded_ops as audit_writer: audit_events, and nothing else
+	envWellOpsDSN   = "WELL_OPS_DSN"   // unheaded_ops as ops_writer: llm_requests, and not audit_events (078)
+)
+
+// auditDSNs are the logins for the audit trail and for the request rows. The
+// request rows need ops_writer; without its DSN there are none. Neither stands
+// in for the other.
+func auditDSNs() (events, requests string) {
+	return strings.TrimSpace(os.Getenv(envWellAuditDSN)), strings.TrimSpace(os.Getenv(envWellOpsDSN))
+}
+
+// buildAgentdAudit wires the sinks the flags ask for. The DSNs and Wotan
 // address come from the environment only; a flag without its variable is
 // a startup error. A Well that cannot be reached is a loud warning: the
 // zhen_actions trail (action-store) still records every gate decision.
 func buildAgentdAudit(ctx context.Context, wantWell, wantWotan bool) (*agentdAudit, error) {
-	a := &agentdAudit{}
+	a := &agentdAudit{wantWell: wantWell}
 	var chain claudebridge.MultiAuditor
 	if wantWell {
-		dsn := strings.TrimSpace(os.Getenv("WELL_OPS_DSN"))
-		if dsn == "" {
-			return nil, fmt.Errorf("-audit-well needs WELL_OPS_DSN (unheaded_ops as ops_writer)")
+		events, requests := auditDSNs()
+		if events == "" {
+			return nil, fmt.Errorf("-audit-well needs %s (unheaded_ops as audit_writer); %s is for the llm_requests rows alone since migration 078", envWellAuditDSN, envWellOpsDSN)
 		}
-		w, err := agentdWellAuditor(ctx, dsn, a)
+		w, err := agentdWellAuditor(ctx, events, requests, a)
+		claudebridge.AuditTrailUp(err == nil)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "zhen-agentd: WARNING — -audit-well: the Well is unreachable (%v); llm_requests and audit_events are not recorded\n", err)
+			fmt.Fprintf(os.Stderr, "zhen-agentd: WARNING — -audit-well: no audit trail (%v); llm_requests and audit_events are not recorded\n", err)
 		} else {
 			a.well = w
 			chain = append(chain, w)
@@ -113,41 +136,75 @@ func buildAgentdAudit(ctx context.Context, wantWell, wantWotan bool) (*agentdAud
 	return a, nil
 }
 
-func agentdWellAuditor(ctx context.Context, dsn string, a *agentdAudit) (*claudebridge.WellAuditor, error) {
-	db, err := database.OpenDSN(dsn)
-	if err != nil {
-		return nil, err
-	}
-	db.SetMaxOpenConns(2)
-	a.closers = append(a.closers, func() { _ = db.Close() })
+func agentdWellAuditor(ctx context.Context, eventsDSN, requestsDSN string, a *agentdAudit) (*claudebridge.WellAuditor, error) {
 	pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if err := db.PingContext(pctx); err != nil {
+	open := func(dsn string) (*sql.DB, error) {
+		db, err := database.OpenDSN(dsn)
+		if err != nil {
+			return nil, err
+		}
+		db.SetMaxOpenConns(2)
+		a.closers = append(a.closers, func() { _ = db.Close() })
+		return db, db.PingContext(pctx)
+	}
+	db, err := open(eventsDSN)
+	if err != nil {
 		return nil, err
 	}
 	events, err := storage.NewDatabaseStorage(db, "")
 	if err != nil {
 		return nil, err
 	}
-	energy := claudebridge.LLMRequestsHasEnergy(pctx, db)
+	if err := events.MayAppend(pctx, "zhen-agentd", envWellAuditDSN); err != nil {
+		return nil, err
+	}
+	var requests claudebridge.RequestSink
+	switch requestsDSN {
+	case "":
+		fmt.Fprintf(os.Stderr, "zhen-agentd: %s is not set: gate decisions are recorded, llm_requests rows are not\n", envWellOpsDSN)
+	default:
+		if db, err := open(requestsDSN); err != nil {
+			// The trail does not wait for the telemetry.
+			fmt.Fprintf(os.Stderr, "zhen-agentd: WARNING — %s: the Well is unreachable (%v); llm_requests rows are not recorded\n", envWellOpsDSN, err)
+		} else {
+			requests = requestSink(pctx, db)
+		}
+	}
+	log := slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("service", "zhen-agentd")
+	return agentdWellSink(requests, events, log)
+}
+
+func requestSink(ctx context.Context, db *sql.DB) claudebridge.RequestSink {
+	energy := claudebridge.LLMRequestsHasEnergy(ctx, db)
 	if !energy {
 		fmt.Fprintln(os.Stderr, "zhen-agentd: llm_requests has no energy columns until migration 044 is applied; estimates are dropped")
 	}
+	return claudebridge.SQLRequestSink{DB: db, Energy: energy}
+}
+
+// agentdWellSink says every record the Well refused in the journal: the metric
+// (ZhenAuditRecordsLost) only counts them.
+func agentdWellSink(requests claudebridge.RequestSink, events audit.Storage, log *slog.Logger) (*claudebridge.WellAuditor, error) {
 	return claudebridge.NewWellAuditor(claudebridge.WellAuditorConfig{
-		Source: "zhen-agentd", Backend: claudebridge.BackendLocal,
-		Requests: claudebridge.SQLRequestSink{DB: db, Energy: energy}, Events: events,
+		Source: "zhen-agentd", Backend: claudebridge.BackendLocal, Requests: requests, Events: events, Log: log,
 	})
 }
 
 // auditActionStore turns each Champion gate decision (a tool_call_attempt
 // action and its completion) into one audit event, then passes the call
 // on to the real store.
+//
+// The two records do not depend on each other: a decision the action log did
+// not take (it refuses a caller's name of more than 20 characters, say, which
+// the caller chooses) is an audit event all the same.
 type auditActionStore struct {
 	inner   champion.ActionStore
 	auditor claudebridge.Auditor
 
 	mu      sync.Mutex
 	pending map[int64]champion.Action
+	unknown int64 // the last id given to a decision the action log did not take, below 0
 }
 
 func newAuditActionStore(inner champion.ActionStore, a claudebridge.Auditor) champion.ActionStore {
@@ -159,20 +216,36 @@ func newAuditActionStore(inner champion.ActionStore, a claudebridge.Auditor) cha
 
 const maxPendingGateActions = 4096
 
+// LogAction keeps a gate decision until it is complete. Where the action log
+// refuses it, the error goes on to the Champion (it counts it, and refuses a
+// mutation) with an id of this store's own, below 0, so that the decision comes
+// back to UpdateAction.
 func (s *auditActionStore) LogAction(ctx context.Context, action *champion.Action) (int64, error) {
 	id, err := s.inner.LogAction(ctx, action)
-	if err == nil && id > 0 && action != nil && action.ActionType == "tool_call_attempt" {
-		s.mu.Lock()
-		if len(s.pending) < maxPendingGateActions {
-			s.pending[id] = *action
-		}
-		s.mu.Unlock()
+	if action == nil || action.ActionType != "tool_call_attempt" {
+		return id, err
+	}
+	s.mu.Lock()
+	if err != nil || id <= 0 {
+		s.unknown--
+		id = s.unknown
+	}
+	full := len(s.pending) >= maxPendingGateActions
+	if !full {
+		s.pending[id] = *action
+	}
+	s.mu.Unlock()
+	if full {
+		s.auditor.ToolCall(ctx, gateRecord(*action, "", "", "too many gate decisions are open at once: this one's outcome is not held", 0))
 	}
 	return id, err
 }
 
 func (s *auditActionStore) UpdateAction(ctx context.Context, id int64, status, result, errMsg string, elapsedMs int) error {
-	err := s.inner.UpdateAction(ctx, id, status, result, errMsg, elapsedMs)
+	var err error
+	if id > 0 {
+		err = s.inner.UpdateAction(ctx, id, status, result, errMsg, elapsedMs)
+	}
 	s.mu.Lock()
 	act, ok := s.pending[id]
 	delete(s.pending, id)

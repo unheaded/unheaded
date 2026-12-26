@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The daily check of the Well's audit chain (wiki/Zhen-Audit.md; ADR-166, note
+# of 2026-12-25): `unheaded-cli audit verify` as the login role audit_verifier
+# (migration 078: SELECT on audit_events and nothing else), through
+# scripts/monitoring/platform-schedule.sh, which leaves
+# unheaded_schedule_*{schedule="audit-chain"} in the textfile directory;
+# AuditChainBroken and AuditChainNotChecked
+# (monitoring/prometheus/rules/schedules.yml) read it.
+#
+# It finds an accident or a clumsy change. Whoever is root here can write the
+# table, the anchor and the program: only a copy that has left the host settles
+# that.
+#
+# Account unheaded-audit-chain, uid 16767 (pkg/uids). Install on west, after
+# migration 078 (users first: deploy/sysusers.d/unheaded.conf):
+#   sudo install -m 0755 -o root -g root bin/release/unheaded-cli /usr/local/bin/
+#   sudo install -D -m 0755 scripts/monitoring/platform-schedule.sh /usr/local/lib/unheaded/monitoring/platform-schedule.sh
+#   sudo install -D -m 0755 scripts/monitoring/audit-chain-check.sh /usr/local/lib/unheaded/monitoring/audit-chain-check.sh
+#   sudo install -D -m 0644 configs/audit-chain-accepted /etc/unheaded/well/audit-chain-accepted
+#   sudo install -m 0400 -o root -g root /dev/null /etc/unheaded/well/audit-verifier.password
+#     and write AUDIT_VERIFIER_PASSWORD into it; the role gets the same value:
+#     AUDIT_VERIFIER_PASSWORD=... scripts/well/set-role-passwords.sh
+#   sudo setfacl -m u:unheaded-audit-chain:rwx /var/lib/unheaded/textfile
+#   sudo cp deploy/systemd/unheaded-audit-chain.{service,timer} /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now unheaded-audit-chain.timer
+
+[Unit]
+Description=The Well: daily check of the audit chain
+Documentation=https://github.com/unheaded/unheaded/blob/develop/wiki/Zhen-Audit.md
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=WELL_HOST=127.0.0.1
+Environment=WELL_PORT=5432
+# To verify the server, set WELL_SSLMODE=verify-full and
+# WELL_SSLROOTCERT=/etc/unheaded/well-tls/ca.crt in audit-chain.env.
+Environment=WELL_SSLMODE=require
+Environment=WELL_USER=audit_verifier
+Environment=PLATFORM_SCHEDULE_RUNNER=/usr/local/lib/unheaded/monitoring/audit-chain-check.sh
+EnvironmentFile=-/etc/unheaded/well/audit-chain.env
+LoadCredential=well-password:/etc/unheaded/well/audit-verifier.password
+ExecStart=/usr/local/lib/unheaded/monitoring/platform-schedule.sh audit-chain /etc/unheaded/well/audit-chain-accepted /var/lib/unheaded/textfile
+TimeoutStartSec=15min
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=256M
+MemoryHigh=224M
+TasksMax=64
+Environment=GOMEMLIMIT=224MiB
+
+User=unheaded-audit-chain
+Group=unheaded-audit-chain
+UMask=0022
+# The anchor: what the last whole check saw.
+StateDirectory=unheaded-audit-chain
+StateDirectoryMode=0700
+ReadWritePaths=/var/lib/unheaded/textfile
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @reboot @module @swap
+SystemCallErrorNumber=EPERM

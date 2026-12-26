@@ -19,8 +19,10 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"unheaded/pkg/audit"
+	"unheaded/pkg/audit/chain"
 	"unheaded/pkg/metrics/auto"
 	"unheaded/pkg/metrics/prom"
 	wotanClient "unheaded/pkg/wotan-client"
@@ -78,6 +80,22 @@ var (
 		Help: "Audit records a sink failed to write.",
 	}, []string{"sink"})
 )
+
+// auditTrailUp is set by a program that was asked for the Well's trail, and by
+// each event since: a trail that is not there loses every record and counts none.
+var auditTrailUp = auto.NewGaugeVec(prom.GaugeOpts{
+	Name: "zhen_audit_trail_up",
+	Help: "1 while the audit trail that was asked for takes records, 0 when it was not there at the start or refused the last one.",
+}, []string{"sink"})
+
+// AuditTrailUp says whether the Well's audit trail is there.
+func AuditTrailUp(up bool) {
+	v := 0.0
+	if up {
+		v = 1
+	}
+	auditTrailUp.WithLabelValues("well").Set(v)
+}
 
 // MultiAuditor fans every record out to each auditor concurrently. A slow
 // auditor delays the call's return but not the others' delivery; a
@@ -193,8 +211,8 @@ func (s SQLRequestSink) InsertLLMRequest(ctx context.Context, r LLMRequestRow) e
 
 // asyncQueue runs jobs one at a time on its own goroutine. Enqueue never
 // blocks: a full queue drops the job and counts it. One worker also
-// serialises audit_events writes, so the hash chain has one writer per
-// process.
+// serialises audit_events writes of this process; other processes write too,
+// and the storage puts all of them in one chain (audit.ChainStorage).
 type asyncQueue struct {
 	name    string
 	log     *slog.Logger
@@ -346,14 +364,20 @@ func (w *WellAuditor) Event(ev *audit.AuditEvent) {
 	w.q.enqueue(func(ctx context.Context) error { return w.store(ctx, ev) })
 }
 
-// store chains ev onto the last stored event and writes it. It runs on
-// the queue's single worker, so GetLastHash and Store cannot interleave
-// with another write from this process.
+// store writes ev onto the end of the chain. The Well's storage finds that end
+// itself, under a lock every writer takes. For one that does not (memory, a
+// file) the event is chained here: this process is its only writer, and store
+// runs on the queue's single worker.
 func (w *WellAuditor) store(ctx context.Context, ev *audit.AuditEvent) error {
 	if ev.ID == "" {
 		ev.ID = newEventID()
 	}
 	ev.Timestamp = w.nextTimestamp()
+	if _, ok := w.cfg.Events.(audit.ChainStorage); ok {
+		err := w.cfg.Events.Store(ctx, ev)
+		AuditTrailUp(err == nil)
+		return err
+	}
 	prev, err := w.cfg.Events.GetLastHash(ctx)
 	if err != nil {
 		return fmt.Errorf("audit chain: %w", err)
@@ -379,7 +403,7 @@ func (w *WellAuditor) nextTimestamp() time.Time {
 // requestRow maps a RequestRecord to a row; record fields win over the
 // process defaults.
 func requestRow(source, backend string, r RequestRecord, now time.Time) LLMRequestRow {
-	if r.Backend != "" {
+	if r.Backend == BackendClaude || r.Backend == BackendLocal {
 		backend = r.Backend
 	}
 	model := r.Model
@@ -401,32 +425,42 @@ func requestRow(source, backend string, r RequestRecord, now time.Time) LLMReque
 		OccurredAt:      now.Add(-r.Duration).UTC().Truncate(time.Microsecond),
 		SourceService:   source,
 		Backend:         backend,
-		ModelRequested:  truncateUTF8Plain(model, 128),
-		ModelServed:     truncateUTF8Plain(r.ServedBy, 128),
-		ConversationID:  truncateUTF8Plain(conv, 128),
-		Iteration:       max(r.Iteration, 0),
-		TaskFamily:      truncateUTF8Plain(r.TaskFamily, 64),
+		ModelRequested:  storableText(model, 128),
+		ModelServed:     storableText(r.ServedBy, 128),
+		ConversationID:  storableText(conv, 128),
+		Iteration:       int4(r.Iteration),
+		TaskFamily:      storableText(r.TaskFamily, 64),
 		RouteReason:     route,
-		StopReason:      truncateUTF8Plain(r.StopReason, 64),
+		StopReason:      storableText(r.StopReason, 64),
 		InputTokens:     max(r.InputTokens, 0),
 		OutputTokens:    max(r.OutputTokens, 0),
 		CacheRead:       max(r.CacheRead, 0),
 		CacheWrite:      max(r.CacheWrite, 0),
 		CostNanoUSD:     max(int64(r.Cost), 0),
 		ReservedNanoUSD: max(int64(r.Reserved), 0),
-		DurationMS:      max(r.Duration.Milliseconds(), 0),
-		Redactions:      max(r.Redactions, 0),
+		DurationMS:      int64(int4(r.Duration.Milliseconds())),
+		Redactions:      int4(r.Redactions),
 		Sent:            r.Sent,
-		Error:           truncateUTF8Plain(r.Err, maxAuditReasonBytes),
+		Error:           storableText(r.Err, maxAuditReasonBytes),
 	}
 }
+
+// storableText is s as the Well's text takes it (chain.Escape), in at most n
+// bytes.
+func storableText(s string, n int) string { return truncateUTF8Plain(chain.Escape(s), n) }
+
+// int4 is n within the Well's INTEGER, and not negative.
+func int4[T int | int64](n T) int { return int(min(max(n, 0), math.MaxInt32)) }
+
+// energyMethods are 044's energy_method values.
+var energyMethods = map[string]bool{"gpu_sampled": true, "gpu_cpu_sampled": true, "published_figure": true}
 
 // energyFields keeps a usable local estimate. Claude has no figure this
 // project relies on (ADR-120), and a figure and its method come together,
 // as llm_requests_energy_shape requires.
 func energyFields(backend string, r RequestRecord) (*float64, string) {
 	j := r.EnergyJoules
-	if backend != BackendLocal || j == nil || r.EnergyMethod == "" || math.IsNaN(*j) || math.IsInf(*j, 0) || *j < 0 {
+	if backend != BackendLocal || j == nil || !energyMethods[r.EnergyMethod] || math.IsNaN(*j) || math.IsInf(*j, 0) || *j < 0 {
 		return nil, ""
 	}
 	return j, r.EnergyMethod
@@ -442,7 +476,7 @@ func actorID(backend, model string) string {
 	if backend == BackendLocal {
 		prefix = "zhen-local/"
 	}
-	return truncateUTF8Plain(prefix+model, 160)
+	return prefix + model
 }
 
 // toolResourceID is the tool name if it is a plain identifier, else
@@ -459,6 +493,7 @@ func toolEvent(source, backend string, r ToolRecord) *audit.AuditEvent {
 	if r.Backend != "" {
 		backend = r.Backend
 	}
+	cut := cuts{}
 	outcome, severity := audit.OutcomeFailure, audit.SeverityWarning
 	switch {
 	case r.Decision == "allowed":
@@ -471,25 +506,62 @@ func toolEvent(source, backend string, r ToolRecord) *audit.AuditEvent {
 		Severity: severity,
 		Action:   "tool_call",
 		Outcome:  outcome,
-		Actor:    &audit.Actor{ID: actorID(backend, r.Model), Type: "model"},
-		Resource: &audit.Resource{ID: toolResourceID(r.Name), Type: "tool"},
-		Source:   &audit.Source{Service: source, RequestID: truncateUTF8Plain(r.Conversation, 128)},
-		Details: map[string]any{
-			"provider":     truncateUTF8Plain(r.Provider, 64),
-			"decision":     truncateUTF8Plain(r.Decision, 32),
-			"reason":       truncateUTF8Plain(r.Reason, maxAuditReasonBytes),
-			"input_sha256": truncateUTF8Plain(r.InputSHA256, 64),
+		Actor:    &audit.Actor{ID: cut.text("model", actorID(backend, r.Model), maxActorBytes), Type: "model"},
+		Resource: &audit.Resource{ID: cut.tool(r.Name), Type: "tool"},
+		Source:   &audit.Source{Service: source, RequestID: cut.text("request_id", r.Conversation, 128)},
+		Details: cut.note(map[string]any{
+			"provider":     cut.text("provider", r.Provider, 64),
+			"decision":     cut.text("decision", r.Decision, 32),
+			"reason":       cut.text("reason", r.Reason, maxAuditReasonBytes),
+			"input_sha256": cut.text("input_sha256", r.InputSHA256, 64),
 			"input_bytes":  r.InputBytes,
 			"output_bytes": r.OutputBytes,
 			"truncated":    r.Truncated,
 			"pending":      r.Pending,
 			"is_error":     r.IsError,
 			"redactions":   r.Redactions,
-			"tier":         truncateUTF8Plain(r.Tier, 4),
-			"privacy_mode": truncateUTF8Plain(r.PrivacyMode, 16),
-			"tool_use_id":  truncateUTF8Plain(r.ToolUseID, 64),
-		},
+			"tier":         cut.text("tier", r.Tier, 4),
+			"privacy_mode": cut.text("privacy_mode", r.PrivacyMode, 16),
+			"tool_use_id":  cut.text("tool_use_id", r.ToolUseID, 64),
+		}),
 	}
+}
+
+// maxActorBytes caps who acted.
+const maxActorBytes = 160
+
+// cuts are the texts of one record that it does not hold whole, each with its
+// size and SHA-256: a reader sees that something was cut, and can tell what it
+// was from the thing itself.
+type cuts map[string]any
+
+func (c cuts) of(name, s string) {
+	c[name] = map[string]any{"bytes": len(s), "sha256": sha256Hex([]byte(s))}
+}
+
+// text is s in at most n bytes.
+func (c cuts) text(name, s string, n int) string {
+	if len(s) > n {
+		c.of(name, s)
+	}
+	return truncateUTF8Plain(s, n)
+}
+
+// tool is the tool's name as a resource id.
+func (c cuts) tool(name string) string {
+	id := toolResourceID(name)
+	if id != name {
+		c.of("tool", name)
+	}
+	return id
+}
+
+// note puts them in the record's details.
+func (c cuts) note(details map[string]any) map[string]any {
+	if len(c) > 0 {
+		details["cut"] = map[string]any(c)
+	}
+	return details
 }
 
 // NewRecordID is a random 128-bit hex id for audit records and local
@@ -520,11 +592,14 @@ func truncateUTF8Plain(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	cut := n
-	for cut > 0 && cut < len(s) && (s[cut]&0xC0) == 0x80 {
-		cut--
+	// A rune has three bytes after its first at most: where there are more,
+	// this is no UTF-8 and there is no boundary to look for.
+	for back := range utf8.UTFMax {
+		if back <= n && utf8.RuneStart(s[n-back]) {
+			return s[:n-back]
+		}
 	}
-	return s[:cut]
+	return s[:n]
 }
 
 // TopicPublisher is the part of a Wotan client the auditor uses.
@@ -609,7 +684,12 @@ func (w *WotanAuditor) PublishJSON(topic string, v any) { w.publish(topic, v) }
 
 func (w *WotanAuditor) publish(topic string, v any) {
 	payload, err := json.Marshal(v)
-	if err != nil || len(payload) > MaxWotanPayloadBytes {
+	if err == nil && len(payload) > MaxWotanPayloadBytes {
+		// What a record says must not keep the record off the bus.
+		payload, err = json.Marshal(map[string]any{"ts": time.Now().UTC().Format(time.RFC3339Nano), "source": w.cfg.Name,
+			"unstorable": "too large", "bytes": len(payload), "sha256": sha256Hex(payload)})
+	}
+	if err != nil {
 		w.q.drop()
 		return
 	}
@@ -664,18 +744,19 @@ func confirmEvent(source, backend string, r ConfirmRecord) *audit.AuditEvent {
 	if r.Source != "" {
 		source = r.Source
 	}
+	cut := cuts{}
 	action := r.Action
 	if !confirmActions[action] {
 		action = "confirm_issue"
 	}
-	actor := &audit.Actor{ID: actorID(backend, r.Model), Type: "model"}
+	actor := &audit.Actor{ID: cut.text("model", actorID(backend, r.Model), maxActorBytes), Type: "model"}
 	outcome, severity := audit.OutcomePending, audit.SeverityInfo
 	switch action {
 	case "confirm_approve":
-		actor = &audit.Actor{ID: truncateUTF8Plain(r.DecidedBy, 160), Type: "human"}
+		actor = &audit.Actor{ID: cut.text("decided_by", r.DecidedBy, maxActorBytes), Type: "human"}
 		outcome = audit.OutcomeSuccess
 	case "confirm_deny":
-		actor = &audit.Actor{ID: truncateUTF8Plain(r.DecidedBy, 160), Type: "human"}
+		actor = &audit.Actor{ID: cut.text("decided_by", r.DecidedBy, maxActorBytes), Type: "human"}
 		outcome, severity = audit.OutcomeFailure, audit.SeverityWarning
 	case "confirm_expire":
 		actor = &audit.Actor{ID: "system", Type: "system"}
@@ -699,13 +780,13 @@ func confirmEvent(source, backend string, r ConfirmRecord) *audit.AuditEvent {
 		outcome, severity = audit.OutcomeFailure, audit.SeverityWarning
 	// The API revert names the person the front vouched for and the key.
 	case "api_revert_refused":
-		actor = &audit.Actor{ID: truncateUTF8Plain(r.DecidedBy, 160), Type: "human"}
+		actor = &audit.Actor{ID: cut.text("decided_by", r.DecidedBy, maxActorBytes), Type: "human"}
 		outcome, severity = audit.OutcomeFailure, audit.SeverityWarning
 	case "api_revert_executed":
-		actor = &audit.Actor{ID: truncateUTF8Plain(r.DecidedBy, 160), Type: "human"}
+		actor = &audit.Actor{ID: cut.text("decided_by", r.DecidedBy, maxActorBytes), Type: "human"}
 		outcome = audit.OutcomeSuccess
 	case "api_revert_failed":
-		actor = &audit.Actor{ID: truncateUTF8Plain(r.DecidedBy, 160), Type: "human"}
+		actor = &audit.Actor{ID: cut.text("decided_by", r.DecidedBy, maxActorBytes), Type: "human"}
 		outcome, severity = audit.OutcomeFailure, audit.SeverityWarning
 	}
 	if actor.ID == "" {
@@ -714,27 +795,27 @@ func confirmEvent(source, backend string, r ConfirmRecord) *audit.AuditEvent {
 	return &audit.AuditEvent{
 		Type: audit.EventTypeAuthorization, Severity: severity, Action: action, Outcome: outcome,
 		Actor:    actor,
-		Resource: &audit.Resource{ID: toolResourceID(r.Tool), Type: "tool"},
-		Source:   &audit.Source{Service: source, RequestID: truncateUTF8Plain(r.Conversation, 128)},
-		Details:  confirmDetails(r),
+		Resource: &audit.Resource{ID: cut.tool(r.Tool), Type: "tool"},
+		Source:   &audit.Source{Service: source, RequestID: cut.text("request_id", r.Conversation, 128)},
+		Details:  cut.note(confirmDetails(r, cut)),
 	}
 }
 
 // confirmDetails: the row, and for the executor's steps why, who approved,
 // when and with which key. Never the call.
-func confirmDetails(r ConfirmRecord) map[string]any {
+func confirmDetails(r ConfirmRecord, cut cuts) map[string]any {
 	d := map[string]any{
-		"queue_id":    truncateUTF8Plain(r.QueueID, 16),
-		"call_sha256": truncateUTF8Plain(r.CallSHA256, 64),
+		"queue_id":    cut.text("queue_id", r.QueueID, 64),
+		"call_sha256": cut.text("call_sha256", r.CallSHA256, 64),
 	}
 	if !strings.HasPrefix(r.Action, "exec_") && !strings.HasPrefix(r.Action, "api_revert_") {
 		return d
 	}
-	d["approved_by"] = truncateUTF8Plain(r.DecidedBy, 160)
+	d["approved_by"] = cut.text("decided_by", r.DecidedBy, maxActorBytes)
 	if !r.SignedAt.IsZero() {
 		d["signed_at"] = r.SignedAt.UTC().Format(time.RFC3339)
 	}
-	for k, v := range map[string]string{"reason": truncateUTF8Plain(r.Reason, 200), "device_key": truncateUTF8Plain(r.DeviceKey, 80), "device_mode": truncateUTF8Plain(r.DeviceMode, 16)} {
+	for k, v := range map[string]string{"reason": cut.text("reason", r.Reason, 200), "device_key": cut.text("device_key", r.DeviceKey, 80), "device_mode": cut.text("device_mode", r.DeviceMode, 16)} {
 		if v != "" {
 			d[k] = v
 		}

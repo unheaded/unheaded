@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# promtool test rules job_test.yml (from this directory)
+#
+# ExpectedJobLate, made from ../job.registry.yaml: a job of a scheduler inside
+# a program, due every day, late after twice that. The row for every job of
+# the running scheduler (match "*") is the warden's: no rule is made for it.
+# The module's job is in job.zhen_test.yml.
+rule_files:
+  - ../job.yml
+evaluation_interval: 1m
+tests:
+  # The sweep last succeeded at t=0 and fails ever since, or does not run.
+  # Quiet at 1d; a minute after 2d still quiet; firing at 3d. Another job of the
+  # same scheduler succeeds every hour: it is not this row's and must not
+  # hide it.
+  - interval: 1h
+    input_series:
+      - series: 'sweeper_job_last_success_timestamp_seconds{job="sweeper",schedule="sweep"}'
+        values: '0x400'
+      - series: 'sweeper_job_last_success_timestamp_seconds{job="sweeper",schedule="other"}'
+        values: '0+3600x400'
+    alert_rule_test:
+      - eval_time: 1d
+        alertname: ExpectedJobLate
+        exp_alerts: []
+      - eval_time: 2d1m
+        alertname: ExpectedJobLate
+        exp_alerts: []
+      - eval_time: 3d
+        alertname: ExpectedJobLate
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/job/sweep, kind: job, host: west, finding: late}
+            exp_annotations:
+              summary: "the last success of job sweep is older than 2d: the daily sweep did not succeed"
+              description: "west/job/sweep: the newest value of sweeper_job_last_success_timestamp_seconds{schedule=\"sweep\"} is 3d 0h 0m 0s old; it may be 2d"
+              runbook_url: "wiki/Expectations.md#job"
+
+  # It has never succeeded: there is no series to be old. The twin says so.
+  - interval: 1h
+    input_series:
+      - series: 'sweeper_job_last_success_timestamp_seconds{job="sweeper",schedule="other"}'
+        values: '0x400'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: ExpectedJobLate
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: ExpectedJobLate
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/job/sweep, kind: job, host: west, finding: absent, schedule: sweep}
+            exp_annotations:
+              summary: "the last success of job sweep has not been there for 2d: the daily sweep did not succeed"
+              description: "west/job/sweep: no sample of sweeper_job_last_success_timestamp_seconds{schedule=\"sweep\"} for 2d: its age is not known"
+              runbook_url: "wiki/Expectations.md#job"
+
+  # It succeeds every day: quiet. So it is after a restart of its program,
+  # which forgets the time until the next success: the last known one is
+  # still inside the window.
+  - interval: 1h
+    input_series:
+      - series: 'sweeper_job_last_success_timestamp_seconds{job="sweeper",schedule="sweep"}'
+        values: '0+3600x100 _x20 432000+3600x200'
+    alert_rule_test:
+      - eval_time: 4d
+        alertname: ExpectedJobLate
+        exp_alerts: []
+      - eval_time: 4d20h
+        alertname: ExpectedJobLate
+        exp_alerts: []
+      - eval_time: 10d
+        alertname: ExpectedJobLate
+        exp_alerts: []

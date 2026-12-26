@@ -4,16 +4,12 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/rs/zerolog"
-	"github.com/rs/zerolog/log"
 
 	"unheaded/pkg/identity"
 	"unheaded/pkg/oidcrp/fakeidp"
@@ -40,10 +36,7 @@ func newPublicRig(t *testing.T, top, policy string) (*fedRig, *fakeRevoker) {
 }
 
 func TestPublicSignIn(t *testing.T) {
-	var buf bytes.Buffer
-	prev := log.Logger
-	log.Logger = zerolog.New(&buf)
-	t.Cleanup(func() { log.Logger = prev })
+	buf := captureLog(t)
 	r, _ := newPublicRig(t, publicTop, publicPolicy)
 	r.iss.watchPublic(context.Background(), false)
 	if publicSigninGauge.Value() != 1 || !strings.Contains(buf.String(), "public sign-in is on") {

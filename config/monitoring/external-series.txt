@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# The series a generated rule reads (monitoring/prometheus/rules/expectations.yml
+# and each module's) whose name stands nowhere in this tree: made by another
+# project's program, or under a name a script builds from parts. One a line,
+# with who makes it. `go run ./cmd/warden rules` refuses a rule on a series
+# that is neither named in the tree nor here, and a line here that no rule
+# reads any more. A series that the tree is going to make is not for this
+# list: hold the row's rule back (rule_held) until its producer is there.
+node_boot_time_seconds                                # the node exporter
+node_pressure_memory_stalled_seconds_total            # the node exporter
+process_start_time_seconds                            # Prometheus, about itself: when the monitoring stack started
+prometheus_notifications_errors_total                 # Prometheus, about itself
+prometheus_rule_evaluation_failures_total             # Prometheus, about itself
+unheaded_log_lines_total                              # Vector: config/vector/vector.yaml, namespace unheaded, name log_lines_total
+unheaded_well_backup_last_success_timestamp_seconds   # scripts/db-backup.sh: ${metric}_last_success_timestamp_seconds
+unheaded_well_backup_size_bytes                       # scripts/db-backup.sh: ${metric}_size_bytes
+unheaded_zhen_backup_last_success_timestamp_seconds   # scripts/db-backup.sh, for the database unheaded_zhen
+vector_uptime_seconds                                 # Vector, about itself
+alertmanager_notifications_failed_total

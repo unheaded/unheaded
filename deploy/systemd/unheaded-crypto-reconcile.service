@@ -15,6 +15,9 @@
 [Unit]
 Description=Live TLS links against the crypto inventory, once a day (ADR-160)
 Documentation=https://github.com/unheaded/unheaded/blob/develop/wiki/Crypto-Policy.md
+# Not before the container is healthy (unheaded-wait-container@.service).
+Wants=unheaded-wait-container@unheaded-victoria.service
+After=unheaded-wait-container@unheaded-victoria.service
 
 [Service]
 Type=oneshot

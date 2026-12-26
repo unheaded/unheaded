@@ -212,6 +212,8 @@ const RunbookView = (function() {
             text.textContent = 'Not handed to Zhen: the worker leaves it alone.';
         }
         button.textContent = live ? 'Take back from Zhen' : 'Hand to Zhen';
+        // An answer that comes after another card was opened is not about that card.
+        const shown = shownTask;
         button.onclick = async () => {
             button.disabled = true;
             const resp = await fetch('api/v1/tasks/' + encodeURIComponent(detail.id) + '/zhen-opt-in', live ? { method: 'DELETE' } : {
@@ -219,6 +221,7 @@ const RunbookView = (function() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ card_sha256: detail.card_sha256 }),
             });
+            if (shownTask !== shown) return;
             button.disabled = false;
             if (resp.status === 409) {
                 text.textContent = 'This card changed after it was opened: open it again to read it first.';
@@ -230,7 +233,8 @@ const RunbookView = (function() {
                 return;
             }
             const again = await fetch('api/v1/tasks/' + encodeURIComponent(detail.id));
-            if (again.ok) renderZhenOptIn(await again.json());
+            const now = again.ok ? await again.json() : null;
+            if (now && shownTask === shown) renderZhenOptIn(now);
         };
     }
 
