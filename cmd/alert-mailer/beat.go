@@ -375,8 +375,16 @@ type hostBeat struct {
 	Role        string             `json:"role,omitempty"`         // what the sender's mailer last said it is
 	Word        bool               `json:"word,omitempty"`         // the last beat carries its mailer's word: an answer (it names a role), or that there was none
 	DigestDay   string             `json:"digest_day,omitempty"`   // the latest day the sender's mailer has dealt with; never goes back
+	Open        int                `json:"open,omitempty"`         // alerts the sender's mailer holds open
 	Leaving     bool               `json:"leaving,omitempty"`      // the last beat was a goodbye: the host was being shut down
+	GoodbyeAt   time.Time          `json:"goodbye_at"`             // when the first goodbye in a row of this boot came
 	Newest      *expectations.Beat `json:"newest,omitempty"`       // the last beat whole, for the daily line
+}
+
+// relayDown reports whether a path state says that the sender's relay does
+// not take its mail, or does not answer for it.
+func relayDown(state string) bool {
+	return state == expectations.PathNoRelay || state == expectations.PathRelaySilent
 }
 
 // beatWindows is what a host's beats are judged by.
@@ -390,7 +398,7 @@ func (s Settings) beatWindows() beatWindows { return beatWindows{s.BeatSilentAft
 // pathDown reports whether a path state says the sender's road to a mail is
 // broken. Unknown is not asked yet, and says nothing.
 func pathDown(state string) bool {
-	return state == expectations.PathNoReceipt || state == expectations.PathNoAnswer || state == expectations.PathNoRelay
+	return state == expectations.PathNoReceipt || state == expectations.PathNoAnswer || relayDown(state)
 }
 
 // state judges one host at now. started is when this mailer started: it
@@ -405,8 +413,16 @@ func pathDown(state string) bool {
 // since; a host that died said nothing. Mail that goes at once and waits on a
 // host that is being shut down is still said.
 func (h *hostBeat) state(now, started time.Time, win beatWindows, other bool) string {
-	if other && h.Leaving && now.Sub(h.LastSeen) <= win.plannedMax {
-		if h.Path == expectations.PathNoRelay && h.Owed > 0 {
+	//
+	// Both bounds count from the first goodbye: one a day does not keep a host
+	// away for ever, and one that beats on with its goodbye for longer than a
+	// silence takes is not going anywhere and is judged like any other.
+	first := h.GoodbyeAt
+	if first.IsZero() {
+		first = h.LastSeen
+	}
+	if other && h.Leaving && now.Sub(first) <= win.plannedMax && h.LastSeen.Sub(first) <= win.silentAfter {
+		if relayDown(h.Path) && h.Owed > 0 {
 			return beatPathDown
 		}
 		return beatAway
@@ -443,6 +459,7 @@ type beatView struct {
 	LastReceipt  int64
 	RefusedSince int64 // the sender's mailer's own word: since when its relay refuses
 	Owed         int   // and how many mails that go at once wait there
+	Open         int   // and how many alerts its mailer holds open
 	Role         string
 	Leaving      bool // the last beat was a goodbye
 	Word         bool // the last beat carries the word of the host's mailer, or says the mailer gave none
@@ -579,7 +596,7 @@ func newBeats(cfg *beatConfig, win beatWindows, stateDir string, now func() time
 
 func pathKnown(s string) bool {
 	switch s {
-	case "", expectations.PathOK, expectations.PathNoReceipt, expectations.PathNoRelay, expectations.PathNoAnswer, expectations.PathUnknown:
+	case "", expectations.PathOK, expectations.PathNoReceipt, expectations.PathNoRelay, expectations.PathRelaySilent, expectations.PathNoAnswer, expectations.PathUnknown:
 		return true
 	}
 	return false
@@ -630,7 +647,7 @@ func (b *Beats) view(host string, now time.Time) beatView {
 	// The mailer's own pipeline check speaks for its own host's alert path;
 	// its warden only repeats what the mailer told it.
 	return beatView{Host: host, State: h.state(now, b.started, b.win, host != b.cfg.self), LastSeen: h.LastSeen, SilentSince: since, Leaving: h.Leaving,
-		PathSince: h.PathSince, Path: h.Path, LastReceipt: h.LastReceipt, RefusedSince: h.Refused, Owed: h.Owed, Role: h.Role, Word: h.Word, DigestDay: h.DigestDay}
+		PathSince: h.PathSince, Path: h.Path, LastReceipt: h.LastReceipt, RefusedSince: h.Refused, Owed: h.Owed, Open: h.Open, Role: h.Role, Word: h.Word, DigestDay: h.DigestDay}
 }
 
 // of is one host as judged at now.
@@ -719,6 +736,7 @@ func (b *Beats) take(host string, body io.Reader) (status int, reason string) {
 			}
 		}
 		h.BootID = beat.BootID
+		h.Leaving = false
 	}
 	h.Seq = beat.Sequence
 	// The mailer's own clock, never a time the sender wrote.
@@ -728,7 +746,13 @@ func (b *Beats) take(host string, body io.Reader) (status int, reason string) {
 	} else if !down {
 		h.PathSince = time.Time{}
 	}
-	h.Path, h.LastReceipt, h.Refused, h.Owed = beat.Path.State, beat.Path.LastReceipt, beat.Path.Since, beat.Path.Owed
+	h.Path, h.LastReceipt, h.Refused, h.Owed, h.Open = beat.Path.State, beat.Path.LastReceipt, beat.Path.Since, beat.Path.Owed, beat.Path.Open
+	switch {
+	case !beat.Leaving:
+		h.GoodbyeAt = time.Time{}
+	case !h.Leaving:
+		h.GoodbyeAt = now
+	}
 	h.Leaving = beat.Leaving
 	// A warden that has not asked its mailer yet says "unknown" and names
 	// no role: such a beat shows the host alive and says nothing of its mailer.

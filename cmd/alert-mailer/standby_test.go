@@ -69,6 +69,8 @@ type world struct {
 	link       bool
 	events     map[time.Time][]func()
 	intrusions []*intrusion
+	over       []*intrusion // ended since the last notification
+	eastByWest bool
 }
 
 // intrusion is one alert of the immediate list on a host, handed to that
@@ -83,10 +85,12 @@ type intrusion struct {
 
 const intrusionAlert = "HoneypotTouched"
 
-// intrude fires an intrusion alert on a side's host at when.
+// intrude fires an intrusion alert on a side's host at when, for two minutes,
+// as the rules make it: each asks over [2m] and has no keep_firing_for.
 func (w *world) intrude(s *side, when time.Time, key string) *intrusion {
-	in := &intrusion{name: key, on: s, fired: when}
+	in := &intrusion{name: key, on: s, fired: when, until: when.Add(2 * time.Minute)}
 	w.intrusions = append(w.intrusions, in)
+	w.on(in.until, func() { w.over = append(w.over, in) })
 	return in
 }
 
@@ -102,21 +106,30 @@ func (w *world) notify(s *side) {
 			continue
 		}
 		news = news || w.now.Equal(in.fired)
-		firing = append(firing, Alert{Status: "firing", Fingerprint: in.name, Labels: map[string]string{"alertname": intrusionAlert, "host": s.host, "decoy": in.name, "urgency": "page"},
-			Annotations: map[string]string{"summary": "decoy " + in.name + " touched"}, StartsAt: in.fired})
+		firing = append(firing, in.alert("firing"))
 	}
-	if due := news || w.now.Minute()%5 == 0; s.m == nil || len(firing) == 0 || !due {
+	if s.m == nil {
 		return
 	}
+	var left []*intrusion
+	for _, in := range w.over {
+		if in.on == s {
+			firing = append(firing, in.alert("resolved"))
+			news = true
+		} else {
+			left = append(left, in)
+		}
+	}
+	if due := news || w.now.Minute()%5 == 0; len(firing) == 0 || !due {
+		return
+	}
+	w.over = left
 	_ = s.m.Page(Webhook{Version: "4", Alerts: firing})
 }
 
-// resolve tells a side's mailer that an intrusion is over.
-func (w *world) resolve(s *side, key string) {
-	if s.m != nil {
-		_ = s.m.Page(Webhook{Version: "4", Alerts: []Alert{{Status: "resolved", Fingerprint: key,
-			Labels: map[string]string{"alertname": intrusionAlert, "host": s.host, "decoy": key, "urgency": "page"}}}})
-	}
+func (in *intrusion) alert(status string) Alert {
+	return Alert{Status: status, Fingerprint: in.name, Labels: map[string]string{"alertname": intrusionAlert, "host": in.on.host, "decoy": in.name, "urgency": "page"},
+		Annotations: map[string]string{"summary": "decoy " + in.name + " touched"}, StartsAt: in.fired}
 }
 
 // stack hands a side's mailer Alertmanager's receipt every minute from one
@@ -177,12 +190,13 @@ func (w *world) start(s *side) {
 	if s.silentAfter == 0 {
 		s.silentAfter = 10 * time.Minute
 	}
-	cfg := Settings{Mode: "send", Delivery: "digest", MaxPerDay: 6, MaxPerHour: 6, Reminder: 12 * time.Hour, DigestH: 9, Loc: chicago,
+	cfg := Settings{Mode: "send", Delivery: "digest", MaxPerDay: 6, MaxPerHour: 3, Reminder: 12 * time.Hour, DigestH: 9, Loc: chicago,
 		BeatSilentAfter: s.silentAfter, BeatPlannedMax: 24 * time.Hour, StandbyDelay: 30 * time.Minute, BeatImmediate: s.immediate, ImmediateKeyWindow: time.Hour,
 		Immediate: map[string]bool{intrusionAlert: true}, ImmediateKeyLabels: []string{"host", "decoy", "service"},
 		ImmediatePastCap: defaultImmediatePastCap, PipelineSilentAfter: s.pipeline}
 	if s.pipeline > 0 {
-		cfg.BootEventsFile = filepath.Join(s.dir, "boots.jsonl")
+		cfg.BootEventsFile, cfg.HostStateFile = filepath.Join(s.dir, "boots.jsonl"), filepath.Join(s.dir, "host_state.prom")
+		cfg.BootStateMaxAge, cfg.AlertStackProject = defaultBootStateMaxAge, defaultAlertStackProject
 	}
 	m, err := NewMailer(cfg, s.mail, s.dir, clk)
 	if err != nil {
@@ -210,6 +224,11 @@ func (w *world) start(s *side) {
 }
 
 func (w *world) stop(s *side) { s.m, s.beats = nil, nil }
+
+// relayThroughWest makes east's relay what it is until east has an uplink of
+// its own (ADR-150): reached only while west's host is up. Applied each
+// minute, before the mailers tick.
+func (w *world) relayThroughWest() { w.eastByWest = true }
 
 // shutdown is a host powered off or rebooted in order: its warden says
 // goodbye, out of its turn, and then the whole host is gone.
@@ -339,6 +358,9 @@ func (w *world) run(end time.Time, order []int) {
 	for ; !w.now.After(end); w.now = w.now.Add(time.Minute) {
 		for _, f := range w.events[w.now] {
 			f()
+		}
+		if w.eastByWest {
+			refuse(w.east, !w.west.wardenUp)
 		}
 		w.notify(w.west)
 		w.notify(w.east)

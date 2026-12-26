@@ -60,8 +60,7 @@ mailer:
   # address, so "source" is the decoy, the host and the service the canary was
   # shown to. Absent: by alert name only, so a second decoy touched while the
   # first one's page fires was not mailed. One that fires again inside the
-  # window is kept: mailed when the window ends if it still fires, and named in
-  # the digest if it has ended by then.
+  # window is owed: mailed when the window ends, over by then or not.
   immediate_key_labels: [host, decoy, service]
   immediate_key_window: 1h
   # Hard cap across everything, per calendar day in timezone. The last
@@ -91,9 +90,10 @@ mailer:
   standby_delay: 30m
   # An alert of the immediate list does not wait behind a cap that other mail
   # spent: this many of its mails a day may go past max_per_hour and
-  # max_per_day, counted apart, and each says so. Past it the page is owed:
-  # kept, tried every minute, named in the digest. 0 to 10; absent: 4. The
-  # mailer alone reads it; no regeneration.
+  # max_per_day, each at once, counted apart, each saying so. Past it one mail
+  # every immediate_key_window, the first at once, names every place touched
+  # since the last: a touch behind a flood is told inside the hour. 0 to 10;
+  # absent: 4. The mailer alone reads it; no regeneration.
   immediate_past_cap: 4
 
 # Alertmanager timing for urgency=page. Alertmanager passes every change in
@@ -123,8 +123,9 @@ pipeline:
 #   planned_max   a host that was shut down or rebooted in order said goodbye in
 #                 its warden's last beat. It is then "away", which is no mail
 #                 and opens no finding, until this long has passed; not back
-#                 by then it is silent. 1h to 7d; absent: 24h. A host that
-#                 died said nothing and is silent after silent_after.
+#                 by then it is silent. 1h to 7d, not under silent_after;
+#                 absent: 24h. A host that died said nothing and is silent
+#                 after silent_after.
 #   immediate     true: the loss of the alert path is mailed at once, once an
 #                 outage, because while it lasts no intrusion mail can leave.
 #                 By a standby, at most once per mailer.immediate_key_window,
@@ -132,7 +133,8 @@ pipeline:
 #                 answer. By the mailer that takes the alerts when it has had
 #                 no heartbeat from Alertmanager for pipeline.silent_after,
 #                 but not when the host was shut down in order and nobody has
-#                 started the stack since: that is the digest's.
+#                 started the stack since: that is the digest's, until the
+#                 stack has been started for pipeline.silent_after.
 #                 "Back" is a line in the digest. false or absent: the next
 #                 digest says it. Under the caps either way.
 # 2026-12-25: immediate is true on the plan's recommendation (S-MONITOR-MONITORS

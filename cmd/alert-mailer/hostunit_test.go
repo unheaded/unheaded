@@ -6,9 +6,15 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"os"
@@ -80,7 +86,26 @@ func newGreeter(t *testing.T) *greeter {
 }
 
 // freeAddr is a loopback address nothing listens on now.
-func freeAddr(t *testing.T) string { return refusing(t) }
+func freeAddr(t *testing.T) string {
+	t.Helper()
+	given.Lock()
+	defer given.Unlock()
+	for range 50 {
+		if a := refusing(t); !given.addrs[a] {
+			given.addrs[a] = true
+			return a
+		}
+	}
+	t.Fatal("no free address that was not given out before")
+	return ""
+}
+
+// given is the addresses freeAddr has given out: the kernel may offer a port
+// again as soon as it is closed.
+var given = struct {
+	sync.Mutex
+	addrs map[string]bool
+}{addrs: map[string]bool{}}
 
 const unitPolicy = `mailer:
   mode: send
@@ -205,7 +230,7 @@ func TestEveryAddrIsBound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := app.start(ctx); err != nil {
+	if err := app.start(ctx, h.get); err != nil {
 		t.Fatal(err)
 	}
 	defer app.ls.shutdown(time.Second)
@@ -877,7 +902,8 @@ func TestEverySettingIsInTheWiki(t *testing.T) {
 		"BEAT_TLS_CERT": "", "BEAT_TLS_KEY_FILE": "", "BEAT_CLOCK_SKEW": "5m", "BEAT_MIN_INTERVAL": "10s", "BEAT_INTERVAL": "2m", "BEAT_MAX_CONNS": "16",
 		"ALERT_MAILER_PROBE_INTERVAL": "1m", "ALERT_MAILER_RELAY_PROBE_INTERVAL": "10m", "ALERT_MAILER_RELAY_PROBE_TIMEOUT": "5s",
 		"ALERT_MAILER_BIND_RETRY": "15s", "SMTP_TIMEOUT": "30s", "beat.silent_after": "10m", "beat.immediate": "false", "mailer.standby_delay": "30m",
-		"AUTH_ALLOW_CALLERS": "", "AUTH_TRUST_DIR": "/etc/unheaded/trust.d",
+		"AUTH_ALLOW_CALLERS": "", "AUTH_TRUST_DIR": "/etc/unheaded/trust.d", "ALERT_STACK_PROJECT": "monitoring", "BEAT_MAX_CONNS_PER_SOURCE": "4",
+		"beat.planned_max": "24h", "mailer.immediate_past_cap": "4",
 	} {
 		found := false
 		for _, l := range strings.Split(wiki, "\n") {
@@ -920,6 +946,33 @@ func TestSMTPTimeoutIsASetting(t *testing.T) {
 		t.Errorf("Send waited %s on a relay that says nothing", d)
 	}
 	_ = io.Discard
+}
+
+// notYet makes h's beats' certificate one that is valid from tomorrow.
+func notYet(t *testing.T, h *hostEnv) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(24 * time.Hour), NotAfter: time.Now().Add(48 * time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, c, c, key.Public(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(h.env["BEAT_TLS_CERT"], pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(h.env["BEAT_TLS_KEY_FILE"]); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(h.env["BEAT_TLS_KEY_FILE"], pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: raw}), 0o400); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // expired replaces the beats' certificate of h by one of the same CA kind

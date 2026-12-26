@@ -90,6 +90,10 @@ func smtpFromEnv(getenv func(string) string) (*smtpSender, error) {
 	return s, nil
 }
 
+// longestSend is how long one send may take: the connection has the timeout,
+// and the conversation has it again.
+func longestSend(timeout time.Duration) time.Duration { return 2 * timeout }
+
 // errUnconfirmed is a mail the relay was given whole and never answered: it
 // may be delivered. Sent again as a refused one is, a relay that takes longer
 // than SMTP_TIMEOUT to answer would deliver one mail a minute.

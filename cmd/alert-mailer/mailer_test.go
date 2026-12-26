@@ -203,8 +203,8 @@ func TestStateSurvivesRestart(t *testing.T) {
 	if len(f.sent) != 2 {
 		t.Fatalf("restart reset the cap: %d sent", len(f.sent))
 	}
-	// The ticket, and the page the cap held: owed, and kept until it goes.
-	if n := m2.Status(false).OpenTickets; n != 2 {
+	// The ticket; and the page the cap held is owed, and kept until it goes.
+	if n := m2.Status(false).OpenTickets; n != 1 {
 		t.Fatalf("restart lost tickets: %d open", n)
 	}
 	if g := m2.Gauges(); g.OwedAtOnce != 1 {

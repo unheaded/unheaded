@@ -342,6 +342,9 @@ func (c *runConfig) listenerCount() int {
 // on stderr.
 func (c *runConfig) report(getenv func(string) string, stdout, stderr io.Writer) int {
 	var bad []string
+	for _, k := range c.settings.Unread {
+		bad = append(bad, fmt.Sprintf("%s: %s is no key of the policy: misspelt, or of a newer version", c.policyPath, k))
+	}
 	relay := "not configured"
 	if c.sender != nil {
 		relay = "configured"

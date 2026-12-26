@@ -97,7 +97,19 @@ func TestAnOwedPageIsNamedInTheDigest(t *testing.T) {
 		t.Fatalf("mails when the relay came back: %q", got)
 	}
 
-	// Never mailed, and over: the next digest says so.
+	// Never mailed, and over: an intrusion goes all the same, when it can
+	// (the second review's H2); any other page is a line in the next digest.
+	m3, f3, c3, _ := newTest(t, "send", 6)
+	f3.err = errors.New("relay refuses")
+	_ = page(m3, alert("firing", "wotan", "fast"))
+	_ = page(m3, alert("resolved", "wotan", "fast"))
+	f3.err = nil
+	c3.t = time.Date(2026, 10, 20, 9, 0, 0, 0, chicago)
+	_ = m3.Tick()
+	if len(f3.sent) != 1 || !strings.HasPrefix(f3.sent[0].Subject, "[digest]") || !strings.Contains(f3.sent[0].Body, "wotan: fired Oct 20 02:00 and has ended; the page for it was never mailed (the relay refused it)") {
+		t.Fatalf("a page that could never go is not named in the digest: %+v", f3.sent)
+	}
+
 	m2, f2, c2 := newDigestTest(t, 6, "DecoyBaitTaken")
 	_ = m2.PipelineSeen()
 	f2.err = errors.New("relay refuses")
@@ -108,9 +120,8 @@ func TestAnOwedPageIsNamedInTheDigest(t *testing.T) {
 	c2.t = time.Date(2026, 10, 20, 9, 0, 0, 0, chicago)
 	_ = m2.PipelineSeen()
 	_ = m2.Tick()
-	if len(f2.sent) != 1 || !strings.HasPrefix(f2.sent[0].Subject, "[digest]") || !strings.Contains(f2.sent[0].Body, "DecoyBaitTaken") ||
-		!strings.Contains(f2.sent[0].Body, "was never mailed") {
-		t.Fatalf("a page that could never go is not named in the digest: %+v", f2.sent)
+	if got := subjects(f2); len(got) != 1 || !strings.HasPrefix(got[0], "[page] DecoyBaitTaken: fired") || !strings.HasSuffix(got[0], "has ended") {
+		t.Fatalf("an intrusion whose alert ended before its page could go: %q", got)
 	}
 	if a := m2.beatAnswer(); a.Path.State == expectations.PathNoRelay {
 		t.Errorf("nothing is owed any more and the mailer still says %+v", a.Path)
@@ -167,29 +178,34 @@ func TestAnIntrusionPageHasAnAllowanceOfItsOwn(t *testing.T) {
 	if m.Status(false).HeldToday != held+1 {
 		t.Error("the ordinary mail was not counted as held")
 	}
-	// The fifth intrusion of the day: the allowance is spent too. Owed, said
-	// once however often Alertmanager and the ticks come back to it.
+	// The fifth: the allowance is spent too, and one mail an hour is left,
+	// the first of them at once. The sixth is owed, counted as held once
+	// however often Alertmanager and the ticks come back to it.
+	_ = page(m, decoyAlert("hourly"))
+	if len(f.sent) != 5 || !strings.Contains(f.sent[4].Body, "one mail every 1h0m0s names everything since the last") {
+		t.Fatalf("the hourly mail: %q", subjects(f))
+	}
 	for range 12 {
 		_ = page(m, decoyAlert("fifth"))
 		c.t = c.t.Add(time.Minute)
 		_ = m.PipelineSeen()
 		_ = m.Tick()
 	}
-	if len(f.sent) != 4 {
-		t.Fatalf("a fifth intrusion page went past the allowance: %q", subjects(f))
+	if len(f.sent) != 5 {
+		t.Fatalf("a sixth intrusion page went inside the hour: %q", subjects(f))
 	}
 	if got := m.Status(false).HeldToday; got != held+2 {
 		t.Errorf("held today = %d, want %d: the owed page is counted once, not at every try", got, held+2)
 	}
 	if g := m.Gauges(); g.OwedAtOnce != 1 {
-		t.Errorf("owed pages = %d, want the fifth", g.OwedAtOnce)
+		t.Errorf("owed pages = %d, want the sixth", g.OwedAtOnce)
 	}
-	// Midnight: the cap is fresh and the owed page goes, by itself.
-	c.t = time.Date(2026, 12, 26, 0, 1, 0, 0, chicago)
+	// The hour is over: it goes, by itself.
+	c.t = c.t.Add(49 * time.Minute)
 	_ = m.PipelineSeen()
 	_ = m.Tick()
-	if len(f.sent) != 5 || !strings.Contains(f.sent[4].Subject, "fifth") {
-		t.Fatalf("the owed page did not go when the cap was fresh: %q", subjects(f))
+	if len(f.sent) != 6 || !strings.Contains(f.sent[5].Subject, "fifth") {
+		t.Fatalf("the owed page did not go when the hour was over: %q", subjects(f))
 	}
 	// The allowance is a setting; nothing makes it one.
 	for _, tc := range []struct{ line, wantErr string }{
@@ -205,8 +221,9 @@ func TestAnIntrusionPageHasAnAllowanceOfItsOwn(t *testing.T) {
 	m0, f0, _ := policyMailer(t, "  immediate_past_cap: 0", "")
 	m0.st.Day, m0.st.Sent = m0.today(), 6
 	_ = page(m0, decoyAlert("web"))
-	if len(f0.sent) != 0 {
-		t.Error("with an allowance of 0 an intrusion page went past the cap")
+	_ = page(m0, decoyAlert("web"), decoyAlert("db"))
+	if len(f0.sent) != 1 {
+		t.Errorf("with an allowance of 0 the hourly mail alone is left: %q", subjects(f0))
 	}
 }
 

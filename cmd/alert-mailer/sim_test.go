@@ -13,6 +13,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -25,13 +26,14 @@ import (
 type simRow struct {
 	westDigests, westPages int
 	eastDigests, eastPages int
+	clears                 int           // all-clears among the mails, of either mailer; not counted as pages
 	perDay                 int           // the most digests on one day, both mailers together
 	owed                   time.Duration // the longest time from an intrusion firing to a mail that tells of it; -1: no intrusion
 	never                  bool          // an intrusion no mail told of by the end
 }
 
 func (r simRow) counts() string {
-	return fmt.Sprintf("west %d digest(s) %d page(s), east %d digest(s) %d page(s), %d a day at most", r.westDigests, r.westPages, r.eastDigests, r.eastPages, r.perDay)
+	return fmt.Sprintf("west %d digest(s) %d page(s), east %d digest(s) %d page(s), %d all-clear(s), %d a day at most", r.westDigests, r.westPages, r.eastDigests, r.eastPages, r.clears, r.perDay)
 }
 
 type simScenario struct {
@@ -43,6 +45,10 @@ type simScenario struct {
 	// bySetting: more than one digest a day is what the settings ask for,
 	// and the mail says so.
 	bySetting bool
+	// maybeEastPage: in some orders of a minute east's mail goes in the very
+	// minute west is back, in the others west's beat comes first and the
+	// outage is over; the digest-less standby keeps the line.
+	maybeEastPage bool
 }
 
 // both sets the policy's beat.immediate on both hosts, as the repository's
@@ -130,18 +136,69 @@ func simScenarios() []simScenario {
 			w.intrude(w.west, at(10, 0), "bastion")
 			w.intrude(w.west, at(15, 0), "router")
 		}, want: simRow{eastPages: 2, owed: 5 * time.Minute}},
-		{name: "west's relay takes every mail and never answers; a decoy on west is touched at 10:01", end: at(18, 0), setup: func(w *world) {
+		{name: "west's relay takes every mail, loses it and never answers, for six days; a decoy on west is touched at 10:01", end: at(144, 0), setup: func(w *world) {
+			both(w)
+			w.west.mail.err = errUnconfirmed
+			w.on(at(8, 30), func() { ticket(w.west, "overlay") })
+			w.intrude(w.west, at(10, 1), "bastion")
+		}, want: simRow{eastDigests: 3, eastPages: 1, perDay: 1, owed: 5 * time.Minute}},
+		{name: "west's relay delivers every mail and never answers, for six days: no day has two digests", end: at(144, 0), setup: func(w *world) {
 			both(w)
 			w.west.mail.mute = true
 			w.on(at(8, 30), func() { ticket(w.west, "overlay") })
-			w.intrude(w.west, at(10, 1), "bastion")
-		}, want: simRow{westDigests: 1, westPages: 2, perDay: 1, owed: time.Minute}},
-		{name: "a decoy on west is touched at 10:00, over at 10:10, touched again at 10:20 and not over", end: at(18, 0), setup: func(w *world) {
+		}, want: simRow{westDigests: 4, eastDigests: 2, eastPages: 1, perDay: 1, owed: noIntrusion}},
+		{name: "a decoy on west is touched at 10:00 and again at 10:20", end: at(18, 0), setup: func(w *world) {
 			both(w)
-			w.intrude(w.west, at(10, 0), "bastion").until = at(10, 10)
-			w.on(at(10, 10), func() { w.resolve(w.west, "bastion") })
+			w.intrude(w.west, at(10, 0), "bastion")
 			w.intrude(w.west, at(10, 20), "bastion")
-		}, want: simRow{westPages: 3, owed: 45 * time.Minute}},
+		}, want: simRow{westPages: 2, clears: 1, owed: 45 * time.Minute}},
+		{name: "west alone: its relay refuses from 10:04 to 10:14, a decoy is touched at 10:05", end: at(18, 0), alone: true, setup: func(w *world) {
+			both(w)
+			w.on(at(10, 4), func() { refuse(w.west, true) })
+			w.on(at(10, 14), func() { refuse(w.west, false) })
+			w.intrude(w.west, at(10, 5), "bastion")
+		}, want: simRow{westPages: 1, owed: 10 * time.Minute}},
+		{name: "both relays refuse until noon; a decoy on west is touched at 10:00", end: at(18, 0), setup: func(w *world) {
+			both(w)
+			refuse(w.west, true)
+			refuse(w.east, true)
+			w.on(at(12, 0), func() { refuse(w.west, false); refuse(w.east, false) })
+			w.intrude(w.west, at(10, 0), "bastion")
+		}, want: simRow{westPages: 1, eastPages: 1, owed: 2*time.Hour + 2*time.Minute}},
+		{name: "a decoy is touched at 22:58, west is shut down at 22:59 before the all-clear; touched again at 09:35", end: at(42, 0), setup: func(w *world) {
+			both(w)
+			w.intrude(w.west, at(22, 58), "bastion")
+			w.on(at(22, 59), w.shutdown(w.west))
+			w.on(at(32, 0), w.boot(w.west))
+			w.on(at(32, 0), func() { w.over = nil })
+			w.intrude(w.west, at(33, 35), "bastion")
+		}, want: simRow{westPages: 2, clears: 1, owed: time.Minute}},
+		{name: "a planned night; west's stack is started at 08:30 and its alert path does not come up", end: at(42, 0), setup: func(w *world) {
+			both(w)
+			w.west.pipeline = 20 * time.Minute
+			w.stack(w.west, at(8, 0), at(23, 10))
+			w.on(at(23, 10), w.shutdown(w.west))
+			w.on(at(32, 0), w.boot(w.west))
+			for min := range 9*60 + 30 {
+				w.on(at(32, 30+min), func() {
+					writeHostState(w.t, filepath.Join(w.west.dir, "host_state.prom"), w.now, at(32, 30), true, 10)
+				})
+			}
+		}, want: simRow{westDigests: 1, westPages: 1, perDay: 1, owed: noIntrusion}},
+		{name: "east reaches its relay only through west; west's whole host dead from 03:00 for two days", end: at(82, 0), setup: func(w *world) {
+			both(w)
+			w.relayThroughWest()
+			w.on(at(8, 30), func() { ticket(w.west, "overlay") })
+			w.on(at(27, 0), hostDown(w, w.west))
+			w.on(at(75, 0), w.boot(w.west))
+		}, want: simRow{westDigests: 2, perDay: 1, owed: noIntrusion}, maybeEastPage: true},
+		{name: "the same, and west was shut down in order", end: at(82, 0), setup: func(w *world) {
+			both(w)
+			w.relayThroughWest()
+			w.on(at(8, 30), func() { ticket(w.west, "overlay") })
+			w.on(at(27, 0), w.shutdown(w.west))
+			w.on(at(75, 0), w.boot(w.west))
+		}, want: simRow{westDigests: 2, perDay: 1, owed: noIntrusion}, maybeEastPage: true},
 		{name: "west's relay refuses everything; a decoy on west is touched at 10:00", end: at(47, 0), setup: func(w *world) {
 			both(w)
 			refuse(w.west, true)
@@ -236,13 +293,13 @@ func simScenarios() []simScenario {
 			w.on(at(9, 50), func() { w.west.m.st.Day, w.west.m.st.Sent = w.west.m.today(), 6 })
 			w.intrude(w.west, at(10, 0), "bastion")
 		}, want: simRow{westPages: 1, owed: time.Minute}},
-		{name: "twelve decoys touched on west, one every five minutes from 10:00", end: at(34, 0), setup: func(w *world) {
+		{name: "twelve decoys touched on west, one every four minutes from 11:00, and a true one at 13:30", end: at(34, 0), setup: func(w *world) {
 			both(w)
 			for i := range 12 {
-				w.intrude(w.west, at(10, 5*i), fmt.Sprintf("decoy%02d", i))
+				w.intrude(w.west, at(11, 4*i), fmt.Sprintf("decoy%02d", i))
 			}
-			// The next day's digest says that one mail was held back.
-		}, want: simRow{westDigests: 1, westPages: 11, perDay: 1, owed: 14*time.Hour + 5*time.Minute}},
+			w.intrude(w.west, at(13, 30), "true-one")
+		}, want: simRow{westDigests: 1, westPages: 9, clears: 1, perDay: 1, owed: time.Hour + time.Minute}},
 		{name: "west's relay refuses and the cable is cut from 09:50; a decoy is touched at 10:00; the relay takes mail at 13:00", end: at(18, 0), setup: func(w *world) {
 			both(w)
 			w.on(at(9, 50), func() { refuse(w.west, true); w.link = false })
@@ -254,7 +311,10 @@ func simScenarios() []simScenario {
 			w.on(at(9, 50), func() { w.stop(w.west) })
 			w.on(at(12, 0), func() { w.start(w.west) })
 			w.intrude(w.west, at(10, 0), "bastion")
-		}, want: simRow{westPages: 1, eastPages: 1, owed: 2*time.Hour + 2*time.Minute}},
+			w.on(at(10, 3), func() { w.over = nil }) // Alertmanager says nothing of an alert it could never hand over
+			// East says at once that west's alert path is down; the touch itself
+			// is nowhere but in Prometheus and the decoy's journal.
+		}, want: simRow{eastPages: 1, owed: noIntrusion, never: true}},
 	}
 }
 
@@ -288,6 +348,8 @@ func simulate(t *testing.T, sc simScenario, first string, order []int) (simRow, 
 		for i, m := range s.mail.sent {
 			digest := m.Urgency == "ticket"
 			switch {
+			case strings.HasPrefix(m.Subject, "[resolved]"):
+				row.clears++
 			case s == w.west && digest:
 				row.westDigests++
 			case s == w.west:
@@ -352,6 +414,9 @@ func TestTheSimulationOverAllStates(t *testing.T) {
 						t.Parallel()
 						got, w := simulate(t, sc, first, order)
 						bound := sc.want.owed
+						if sc.maybeEastPage && got.eastPages == 1 {
+							got.eastPages = 0
+						}
 						if got.counts() != sc.want.counts() || got.never != sc.want.never || (bound == noIntrusion) != (got.owed == noIntrusion) || got.owed > bound {
 							t.Fatalf("got  %s, intrusion owed %s (never told: %t)\nwant %s, owed at most %s\nwest: %q\neast: %q",
 								got.counts(), got.owed, got.never, sc.want.counts(), bound, subjects(w.west.mail), subjects(w.east.mail))
@@ -372,7 +437,7 @@ func TestTheSimulationOverAllStates(t *testing.T) {
 		return
 	}
 	var b strings.Builder
-	b.WriteString("| Scenario | Worlds | West: digests, pages | East: digests, pages | Mails | Most digests on one day | Longest an intrusion page was owed |\n|---|---|---|---|---|---|---|\n")
+	b.WriteString("| Scenario | Worlds | West: digests, pages | East: digests, pages | All-clears | Mails | Most digests on one day | Longest an intrusion page was owed |\n|---|---|---|---|---|---|---|---|\n")
 	total := 0
 	for _, sc := range all {
 		r := sc.want
@@ -380,12 +445,15 @@ func TestTheSimulationOverAllStates(t *testing.T) {
 		if r.owed != noIntrusion {
 			owed = longest[sc.name].String()
 		}
+		if r.never {
+			owed = "the touch never, the lost path at once"
+		}
 		day := fmt.Sprint(r.perDay)
 		if sc.bySetting {
 			day += " (the settings ask for it; the mail says so)"
 		}
-		fmt.Fprintf(&b, "| %s | %d | %d, %d | %d, %d | %d | %s | %s |\n", sc.name, worlds[sc.name], r.westDigests, r.westPages, r.eastDigests, r.eastPages,
-			r.westDigests+r.westPages+r.eastDigests+r.eastPages, day, owed)
+		fmt.Fprintf(&b, "| %s | %d | %d, %d | %d, %d | %d | %d | %s | %s |\n", sc.name, worlds[sc.name], r.westDigests, r.westPages, r.eastDigests, r.eastPages, r.clears,
+			r.westDigests+r.westPages+r.eastDigests+r.eastPages+r.clears, day, owed)
 		total += worlds[sc.name]
 	}
 	fmt.Fprintf(&b, "\n%d scenarios, %d worlds.\n", len(all), total)

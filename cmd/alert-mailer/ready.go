@@ -28,6 +28,8 @@ package main
 //	password   mode send with a login: the password file is there, not
 //	           readable by others and not empty
 //	send       mode send: the last mail handed to the relay was taken
+//	answer     mode send: the relay has not taken two mails in a row and
+//	           answered neither
 //
 // A check that has never run counts as failed: "not known" is not "ready".
 
@@ -54,6 +56,7 @@ const (
 	readyRelay     = "relay"
 	readyPassword  = "password"
 	readySend      = "send"
+	readyAnswer    = "answer"
 )
 
 // readyChecks holds each check's last verdict. A nil *readyChecks takes
@@ -122,7 +125,7 @@ func readyNames(cfg *runConfig) (names, pass []string) {
 		names, pass = append(names, readyBeats, readyCert), append(pass, readyBeats, readyCert)
 	}
 	if cfg.settings.Mode == "send" {
-		names, pass = append(names, readyRelay, readySend), append(pass, readySend)
+		names, pass = append(names, readyRelay, readySend, readyAnswer), append(pass, readySend, readyAnswer)
 		if cfg.sender != nil && cfg.sender.user != "" {
 			names = append(names, readyPassword)
 		}

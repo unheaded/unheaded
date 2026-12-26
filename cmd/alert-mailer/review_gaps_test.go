@@ -107,11 +107,11 @@ func TestAnUnansweredMailIsNotSentForEver(t *testing.T) {
 		_ = page(m, promoted("firing", "DecoyBaitTaken"))
 		_ = m.Tick()
 	}
-	if len(f.sent) != unconfirmedMax {
-		t.Fatalf("%d copies of a page the relay did not answer, want %d", len(f.sent), unconfirmedMax)
+	if len(f.sent) != unansweredMax {
+		t.Fatalf("%d copies in half an hour of a page the relay did not answer, want %d", len(f.sent), unansweredMax)
 	}
-	if got := m.Status(false).SentToday; got != unconfirmedMax {
-		t.Errorf("%d counted against the cap, want %d", got, unconfirmedMax)
+	if got := m.Status(false).SentToday; got != unansweredMax {
+		t.Errorf("%d counted against the cap, want %d", got, unansweredMax)
 	}
 	if a := m.beatAnswer(); a.Path.State == expectations.PathOK {
 		t.Error("no mail was ever accepted and the mailer says ok")
@@ -131,15 +131,25 @@ func TestAnUnansweredMailIsNotSentForEver(t *testing.T) {
 		_ = m.Tick()
 		c.t = c.t.Add(time.Minute)
 	}
-	if n := len(f.sent) - unconfirmedMax; n != 1 {
-		t.Fatalf("%d digests to a relay that does not answer, want 1", n)
+	digests, pages := 0, 0
+	for _, s := range subjects(f) {
+		if strings.HasPrefix(s, "[digest]") {
+			digests++
+		} else {
+			pages++
+		}
 	}
+	// The page is still owed: an hour later, and then ever rarer.
+	if digests != 1 || pages != unansweredMax+1 {
+		t.Fatalf("%d digests and %d copies of the page to a relay that does not answer, want 1 and %d", digests, pages, unansweredMax+1)
+	}
+	sent := len(f.sent)
 	f.mute = false
 	c.t = time.Date(2026, 10, 21, 9, 0, 0, 0, chicago)
 	_ = m.PipelineSeen()
 	_ = m.Tick()
 	last := f.sent[len(f.sent)-1]
-	if len(f.sent) != unconfirmedMax+2 || !strings.Contains(last.Body, "SLO overlay") || !strings.Contains(last.Body, "gone") {
+	if len(f.sent) != sent+2 || !strings.Contains(last.Body, "SLO overlay") || !strings.Contains(last.Body, "gone") {
 		t.Fatalf("the next day's digest does not repeat what the relay may not have taken: %q\n%s", subjects(f), last.Body)
 	}
 }
@@ -161,8 +171,13 @@ func TestACrashAfterTheRelaysYesIsBoundedByTheCaps(t *testing.T) {
 		}()
 		c.t = c.t.Add(20 * time.Second)
 	}
-	if want := m.cfg.MaxPerHour + m.cfg.ImmediatePastCap; len(f.sent) != want {
-		t.Fatalf("twenty starts that each died after the relay's yes: %d mails, want the hour's cap and the allowance, %d", len(f.sent), want)
+	// Each start finds the page owed and the try written down: two, and then
+	// one an hour, inside the caps.
+	if len(f.sent) != unansweredMax {
+		t.Fatalf("twenty starts in seven minutes that each died after the relay's yes: %d mails, want %d", len(f.sent), unansweredMax)
+	}
+	if again, err := NewMailer(m.cfg, f, dir, c.now); err != nil || again.st.Sent != unansweredMax || len(again.st.OwedPages) != 1 {
+		t.Errorf("next start: %d counted, %d owed, %v", again.st.Sent, len(again.st.OwedPages), err)
 	}
 	// A refused mail is not counted: it is taken back.
 	m2, f2, _ := policyMailer(t, "", "")
@@ -480,12 +495,10 @@ func TestAMailThatNeverCouldGoIsNamedInTheDigest(t *testing.T) {
 		t.Errorf("the wait is written down %d times, want once", unchanged)
 	}
 	touch("resolved")
-	c.t = time.Date(2026, 12, 26, 9, 0, 0, 0, chicago)
-	_ = m.PipelineSeen()
-	_ = m.Tick()
-	d := f.sent[len(f.sent)-1]
-	if len(f.sent) != 3 || !strings.HasPrefix(d.Subject, "[digest]") || !strings.Contains(d.Body, "decoy=web") || !strings.Contains(d.Body, "was never mailed (the last page for it was under 1h0m0s old)") {
-		t.Fatalf("the digest does not name the second touch: %q\n%s", subjects(f), d.Body)
+	// The window is over: the second touch is mailed though its alert ended.
+	step(41 * time.Minute)
+	if got := subjects(f); len(got) != 3 || !strings.HasPrefix(got[2], "[page] ") || !strings.Contains(f.sent[2].Body, "Not mailed before: the last one for it was under 1h0m0s old") {
+		t.Fatalf("after the window: %q", got)
 	}
 }
 
@@ -584,7 +597,7 @@ func TestAStartedMailerLooksAtAlertmanager(t *testing.T) {
 			t.Fatal(err)
 		}
 		a.lookEvery = 10 * time.Millisecond
-		if err := a.start(ctx); err != nil {
+		if err := a.start(ctx, h.get); err != nil {
 			t.Fatal(err)
 		}
 		for end := time.Now().Add(2 * time.Second); time.Now().Before(end) && asked.Load() == 0 && role == expectations.RolePrimary; {

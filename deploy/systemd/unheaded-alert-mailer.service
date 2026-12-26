@@ -65,7 +65,10 @@ RestartSec=30s
 # 2: a setting, a policy or a credential file that does not hold. No restart
 # mends it: one report in the journal, and failed.
 RestartPreventExitStatus=2
-TimeoutStopSec=15s
+# Longer than the longest send (twice SMTP_TIMEOUT, 30s each): a stop starts
+# no further mail and waits for the one in flight. With a longer SMTP_TIMEOUT
+# set this over twice it, in a drop-in.
+TimeoutStopSec=90s
 
 User=unheaded-alert-mailer
 Group=unheaded-alert-mailer

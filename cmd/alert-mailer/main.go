@@ -62,6 +62,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -101,7 +102,7 @@ func loadSettings(path string) (Settings, error) {
 			KeyLabels  []string    `yaml:"immediate_key_labels"`
 			KeyWindow  string      `yaml:"immediate_key_window"`
 			Standby    string      `yaml:"standby_delay"`
-			PastCap    *int        `yaml:"immediate_past_cap"`
+			PastCap    *whole      `yaml:"immediate_past_cap"`
 		} `yaml:"mailer"`
 		Page struct {
 			RepeatInterval string `yaml:"repeat_interval"`
@@ -122,7 +123,7 @@ func loadSettings(path string) (Settings, error) {
 		return Settings{}, fmt.Errorf("%s: %w", path, err)
 	}
 	p := doc.Mailer
-	s := Settings{Mode: p.Mode, MaxPerDay: p.MaxPerDay, MaxPerHour: p.MaxPerHour}
+	s := Settings{AlertStackProject: defaultAlertStackProject, Mode: p.Mode, MaxPerDay: p.MaxPerDay, MaxPerHour: p.MaxPerHour, Unread: unreadKeys(data)}
 	if s.Mode != "dry-run" && s.Mode != "send" {
 		return s, fmt.Errorf("mailer.mode %q: want dry-run or send", s.Mode)
 	}
@@ -213,6 +214,9 @@ func loadSettings(path string) (Settings, error) {
 			return s, fmt.Errorf("beat.planned_max %q: want a duration from 1h to 7d", v)
 		}
 	}
+	if s.BeatPlannedMax < s.BeatSilentAfter {
+		return s, fmt.Errorf("beat.planned_max %s is under beat.silent_after %s: a host that was shut down would read as in order between the two", s.BeatPlannedMax, s.BeatSilentAfter)
+	}
 	if v := p.Standby; v != "" {
 		if s.StandbyDelay, err = parseDuration(v); err != nil || s.StandbyDelay < minStandbyDelay || s.StandbyDelay > 6*time.Hour {
 			return s, fmt.Errorf("mailer.standby_delay %q: want a duration from %s to 6h", v, minStandbyDelay)
@@ -226,7 +230,7 @@ func loadSettings(path string) (Settings, error) {
 		if *v < 0 || *v > maxImmediatePastCap {
 			return s, fmt.Errorf("mailer.immediate_past_cap %d: want 0 to %d", *v, maxImmediatePastCap)
 		}
-		s.ImmediatePastCap = *v
+		s.ImmediatePastCap = int(*v)
 	}
 	return s, nil
 }
@@ -248,6 +252,51 @@ const (
 	defaultStandbyDelay    = 30 * time.Minute
 	minStandbyDelay        = 10 * time.Minute
 )
+
+// whole is a whole number: yaml.v3 puts 2.5 into an int as 2.
+type whole int
+
+func (w *whole) UnmarshalYAML(n *yaml.Node) error {
+	if n.Tag != "!!int" {
+		return fmt.Errorf("line %d: %q is not a whole number", n.Line, n.Value)
+	}
+	return n.Decode((*int)(w))
+}
+
+// policyKeys is every key of the policy's blocks the mailer reads from, those
+// only cmd/alert-policy reads included.
+var policyKeys = map[string][]string{
+	"mailer": {"mode", "max_per_day", "max_per_hour", "digest_at", "timezone", "run_days", "delivery", "immediate", "immediate_group_wait", "immediate_group_interval",
+		"immediate_key_labels", "immediate_key_window", "webhook_token_file", "standby_delay", "immediate_past_cap"},
+	"page":     {"group_wait", "group_interval", "repeat_interval"},
+	"pipeline": {"silent_after"},
+	"boot":     {"state_max_age"},
+	"beat":     {"silent_after", "planned_max", "immediate"},
+}
+
+// unreadKeys is every key under one of those blocks that is none of them. It
+// is said and does not stop the mailer: an older mailer under a newer policy
+// must still send. --check-config refuses it.
+func unreadKeys(policy []byte) []string {
+	var doc map[string]yaml.Node
+	if yaml.Unmarshal(policy, &doc) != nil {
+		return nil
+	}
+	var out []string
+	for block, known := range policyKeys {
+		var keys map[string]yaml.Node
+		if n, ok := doc[block]; !ok || n.Decode(&keys) != nil {
+			continue
+		}
+		for k := range keys {
+			if !contains(known, k) {
+				out = append(out, block+"."+k)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
 
 // runDaysDoc is mailer.run_days in the policy.
 type runDaysDoc struct {
@@ -288,9 +337,11 @@ func loadRunDays(s *Settings, rd *runDaysDoc) error {
 
 // parseDuration accepts Go durations and Prometheus-style days ("2d").
 func parseDuration(v string) (time.Duration, error) {
-	if n, ok := strings.CutSuffix(v, "d"); ok {
-		d, err := strconv.Atoi(n)
-		return time.Duration(d) * 24 * time.Hour, err
+	for unit, days := range map[string]time.Duration{"d": 1, "w": 7} {
+		if n, ok := strings.CutSuffix(v, unit); ok {
+			d, err := strconv.Atoi(n)
+			return time.Duration(d) * days * 24 * time.Hour, err
+		}
 	}
 	return time.ParseDuration(v)
 }
@@ -321,13 +372,21 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		log.Error().Err(err).Msg("not started")
 		return exitConfig
 	}
-	if err := a.start(ctx); err != nil {
+	if err := a.start(ctx, getenv); err != nil {
 		log.Error().Err(err).Msg("listen failed")
 		return 1
 	}
 	log.Info().Strs("addr", cfg.addrs).Str("mode", cfg.settings.Mode).Int("max_per_day", cfg.settings.MaxPerDay).
 		Bool("relay_configured", cfg.sender != nil).Bool("boot_line", cfg.settings.BootEventsFile != "").
 		Str("role", cfg.role.role).Bool("beats", cfg.beat != nil).Bool("heartbeat", cfg.hb != nil).Msg("alert-mailer started")
+
+	for _, k := range cfg.settings.Unread {
+		log.Error().Str("key", k).Str("policy", cfg.policyPath).Msg("the policy has a key this mailer does not read: misspelt, or of a newer version")
+	}
+	// A stop starts no further mail, waits for the one in flight and writes
+	// the state; what is owed goes at the next start.
+	context.AfterFunc(ctx, a.m.stop)
+	defer a.m.settle()
 
 	t := time.NewTicker(tickInterval)
 	defer t.Stop()
@@ -349,17 +408,14 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 
 // app is the mailer with its listeners, built and not yet bound.
 type app struct {
-	cfg    *runConfig
-	m      *Mailer
-	reg    *metrics.Registry
-	ready  *readyChecks
-	ls     *listeners
-	probe  *prober
-	failed chan struct{} // a listener stopped serving
-	// am is asked every lookEvery what fires, to close what ended unseen
-	// (Reconcile); nil on a standby, which takes no alert.
-	am        *alertmanagerSource
-	lookEvery time.Duration
+	cfg       *runConfig
+	m         *Mailer
+	reg       *metrics.Registry
+	ready     *readyChecks
+	ls        *listeners
+	probe     *prober
+	failed    chan struct{} // a listener stopped serving
+	lookEvery time.Duration // how often Alertmanager is asked what fires (startReconcile)
 }
 
 // newApp builds everything a configuration asks for and binds nothing. The
@@ -373,11 +429,6 @@ func newApp(ctx context.Context, cfg *runConfig, getenv func(string) string, now
 	names, pass := readyNames(cfg)
 	a := &app{cfg: cfg, m: m, reg: metrics.NewRegistry(), ready: newReadyChecks(names, pass...), failed: make(chan struct{}, 1), lookEvery: reconcileEvery}
 	m.ready, m.role = a.ready, cfg.role
-	if !m.refusesAlerts() {
-		if a.am, err = alertmanagerFromEnv(getenv); err != nil {
-			log.Error().Err(err).Msg("open tickets are not held against Alertmanager")
-		}
-	}
 
 	msgs := metrics.NewCounterVec("unheaded_alert_mailer_messages_total",
 		"Mails by urgency and outcome: sent, dry-run, capped (held back by max_per_day), capped-hour (by max_per_hour), failed (relay refused; tried again), unconfirmed (the relay had the whole mail and did not answer), unknown (tries at a digest that left no outcome); alert/standby-refused is a webhook a standby did not take",
@@ -469,17 +520,13 @@ func newApp(ctx context.Context, cfg *runConfig, getenv func(string) string, now
 }
 
 // start binds every listener and starts the checks /ready reads.
-func (a *app) start(ctx context.Context) error {
+func (a *app) start(ctx context.Context, getenv func(string) string) error {
 	if err := a.ls.start(ctx); err != nil {
 		return err
 	}
 	go a.probe.run(ctx, a.cfg.probeEvery, a.cfg.relayProbeEvery)
-	if a.am != nil {
-		look := time.NewTicker(a.lookEvery)
-		go func() {
-			defer look.Stop()
-			reconcileLoop(ctx, look.C, a.am, a.m)
-		}()
+	if !a.m.refusesAlerts() { // a standby takes no alert and has none to close
+		startReconcile(ctx, getenv, a.lookEvery, a.m)
 	}
 	return nil
 }
@@ -534,14 +581,16 @@ func registerMailerGauges(reg *metrics.Registry, m *Mailer) {
 			return 0
 		}))
 	reg.MustRegister(metrics.NewFuncGauge("unheaded_alert_mailer_relay_refused_since_timestamp_seconds",
-		"Unix time since which the relay has refused mail that is still owed (0: the last mail was taken, or nothing is owed)", nil,
+		"Unix time since which the relay has refused mail that is still owed, or not answered for it (0: the last mail was taken, or nothing is owed)", nil,
 		func() float64 {
 			if t := m.Gauges().RefusedSince; !t.IsZero() {
 				return float64(t.UnixNano()) / 1e9
 			}
 			return 0
 		}))
-	reg.MustRegister(metrics.NewFuncGauge("unheaded_alert_mailer_owed_pages", "Pages that go at once and have not gone: the relay refused them or the caps held them", nil,
+	reg.MustRegister(metrics.NewFuncGauge("unheaded_alert_mailer_relay_unanswered_mails", "Mails in a row the relay was given whole and did not answer; from two on it counts as broken", nil,
+		func() float64 { return float64(m.Gauges().Unanswered) }))
+	reg.MustRegister(metrics.NewFuncGauge("unheaded_alert_mailer_owed_pages", "Mails that go at once and have not gone: the relay refused them or did not answer, or the caps or a key's window held them", nil,
 		func() float64 { return float64(m.Gauges().OwedAtOnce) }))
 }
 

@@ -386,7 +386,7 @@ var mailerReceivers = map[string]bool{"page": true, "ticket": true}
 // held returns the fingerprint of every alert Alertmanager has, silenced and
 // inhibited ones too: those are there, only not told.
 func (s *alertmanagerSource) held(ctx context.Context) (map[string]bool, error) {
-	in, err := s.read(ctx, url.Values{"active": {"true"}, "silenced": {"true"}, "inhibited": {"true"}, "unprocessed": {"true"}})
+	in, err := s.read(ctx, "active=true&inhibited=true&silenced=true&unprocessed=true")
 	if err != nil {
 		return nil, err
 	}
@@ -397,9 +397,9 @@ func (s *alertmanagerSource) held(ctx context.Context) (map[string]bool, error) 
 	return out, nil
 }
 
-// read asks for the alerts that match q.
-func (s *alertmanagerSource) read(ctx context.Context, q url.Values) ([]amAlert, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(s.base, "/")+"/api/v2/alerts?"+q.Encode(), nil)
+// read asks for the alerts that match a query, which is one of this file's own.
+func (s *alertmanagerSource) read(ctx context.Context, query string) ([]amAlert, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(s.base, "/")+"/api/v2/alerts?"+query, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -419,13 +419,7 @@ func (s *alertmanagerSource) read(ctx context.Context, q url.Values) ([]amAlert,
 }
 
 func (s *alertmanagerSource) fetch(ctx context.Context) ([]critMsg, error) {
-	q := url.Values{}
-	q.Set("active", "true")
-	q.Set("silenced", "false")
-	q.Set("inhibited", "false")
-	q.Set("unprocessed", "false")
-	q.Add("filter", `severity="critical"`)
-	in, err := s.read(ctx, q)
+	in, err := s.read(ctx, "active=true&inhibited=false&silenced=false&unprocessed=false&filter="+url.QueryEscape(`severity="critical"`))
 	if err != nil {
 		return nil, err
 	}
@@ -520,6 +514,21 @@ func critFromEnv(getenv func(string) string, reg *metrics.Registry) (*critPublis
 	p := newCritPublisher(&wotanCritSink{c: c, signer: signer}, reg)
 	p.am = am
 	return p, nil
+}
+
+// startReconcile holds what is open against Alertmanager's alerts every
+// interval until ctx ends (Reconcile), on a goroutine of its own.
+func startReconcile(ctx context.Context, getenv func(string) string, every time.Duration, m *Mailer) {
+	go func() {
+		am, err := alertmanagerFromEnv(getenv)
+		if err != nil {
+			log.Error().Err(err).Msg("open tickets are not held against Alertmanager")
+			return
+		}
+		t := time.NewTicker(every)
+		defer t.Stop()
+		reconcileLoop(ctx, t.C, am, m)
+	}()
 }
 
 // reconcileLoop holds the open tickets against what Alertmanager has, at every
