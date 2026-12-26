@@ -137,8 +137,9 @@ type enrolBeginRequest struct {
 	Code     string `json:"code,omitempty"`
 }
 
-// checkEnrolCode spends the user's one-time code if it matches.
-func (s *issuer) checkEnrolCode(user, code string, now time.Time) bool {
+// checkEnrolCode spends u's one-time code if it matches and u's factors are
+// those it was made under.
+func (s *issuer) checkEnrolCode(u user, code string, now time.Time) bool {
 	path := filepath.Join(s.cfg.StateDir, enrolCodesFile)
 	unlock, err := lockUsersFile(path)
 	if err != nil {
@@ -146,26 +147,22 @@ func (s *issuer) checkEnrolCode(user, code string, now time.Time) bool {
 		return false
 	}
 	defer unlock()
-	raw, err := readPrivateFile(path, 1<<20)
+	codes, err := readEnrolCodes(path)
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
 			log.Error().Err(err).Str("file", path).Msg("host codes cannot be read: no key that needs one can be enrolled")
 		}
 		return false
 	}
-	codes := map[string]enrolCode{}
-	if err := json.Unmarshal(raw, &codes); err != nil {
-		return false
-	}
-	c, ok := codes[user]
+	c, ok := codes[u.name]
 	if !ok {
 		return false
 	}
 	sum := sha256.Sum256([]byte(normaliseCode(code)))
 	want, err := hex.DecodeString(c.SHA256)
-	good := err == nil && subtle.ConstantTimeCompare(sum[:], want) == 1 && !now.After(c.Expires)
+	good := err == nil && subtle.ConstantTimeCompare(sum[:], want) == 1 && !now.After(c.Expires) && c.Mark == u.factorMark()
 	if good {
-		delete(codes, user) // one use
+		delete(codes, u.name) // one use
 		out, err := json.Marshal(codes)
 		if err != nil || writeFileAtomic(path, ".enrol-codes-*.json", out) != nil {
 			return false
@@ -223,6 +220,10 @@ func (s *issuer) enrolBegin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if !fed && s.loginIsOld(u.name, claims.AuthTime) {
+		refuse("signed in before the last change of password or keys")
+		return
+	}
 	now := s.now()
 	switch {
 	case len(u.keys) >= maxKeysPerUser:
@@ -232,7 +233,7 @@ func (s *issuer) enrolBegin(w http.ResponseWriter, r *http.Request) {
 		// Below the floor no key step can be passed, so no token holds
 		// hwk: each key up to AUTH_MFA_MIN_KEYS needs a host code, as the
 		// first does (S-KEY-GATE Step 128 [DECIDE]).
-		if req.Code == "" || !s.checkEnrolCode(u.name, req.Code, now) {
+		if req.Code == "" || !s.checkEnrolCode(u, req.Code, now) {
 			refuse("a key below the floor without a good host code")
 			return
 		}

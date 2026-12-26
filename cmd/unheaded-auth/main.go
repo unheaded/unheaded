@@ -89,7 +89,7 @@ func runServer(args []string, stderr io.Writer) int {
 	authSpec := cmdline.Spec{
 		Name:     "unheaded-auth",
 		Purpose:  "Serve the Kingdom's login, JWKS and OIDC discovery endpoints; `unheaded-auth user` manages the users file.",
-		Commands: []cmdline.Command{{Name: "user add|passwd|list|del|key|mfa", Purpose: "manage users and their security keys (see unheaded-auth user --help)"}},
+		Commands: []cmdline.Command{{Name: "user add|passwd|list|del|key|mfa|fix-owner", Purpose: "manage users and their security keys (see unheaded-auth user --help)"}},
 	}
 	if code, exit := cmdline.ParseSet(fs, authSpec, args, os.Stdout, stderr); exit {
 		return code

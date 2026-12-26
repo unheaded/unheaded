@@ -152,6 +152,9 @@ type issuer struct {
 	resets  *resetLedger // the mfa_reset_at counted per user (usersync.go)
 	seen    *seenLedger  // the password and keys last seen per user (usersseen.go)
 
+	changedMu sync.RWMutex
+	changedAt map[string]time.Time // when each local user's factors last changed (usersseen.go)
+
 	reloadMu     sync.Mutex // one load of the users file at a time
 	usersStamp   fileStamp  // the users file as last loaded
 	usersRefused bool       // the last load was refused: the next look reads the file again
@@ -369,6 +372,12 @@ func (s *issuer) reloadLocked(stamp fileStamp) (err error) {
 	if err != nil {
 		return err
 	}
+	// The file as read was written no later than this: it may have been
+	// replaced between the look and the read.
+	written := stamp.written(s.now())
+	if after := stampOf(s.cfg.UsersFile).written(s.now()); after.After(written) {
+		written = after
+	}
 	// The dummy costs what a real user costs: the params of any loaded
 	// user, else the defaults.
 	p := defaultParams
@@ -385,7 +394,7 @@ func (s *issuer) reloadLocked(stamp fileStamp) (err error) {
 		return err
 	}
 	s.noticeResets(users)
-	s.noticeChanges(users)
+	s.noticeChanges(users, written)
 	s.mu.Lock()
 	s.users, s.dummy = users, dummy
 	s.mu.Unlock()

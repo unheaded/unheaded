@@ -69,7 +69,7 @@ func TestHostActsEndWhatWasBegun(t *testing.T) {
 			_, held := r.first(t, "boss")
 			chal, chalS := newChallenge(t)
 			svc := f.Bearer("zhen-agentd", serviceName)
-			if c, out := r.postAuth(t, "/mfa/assert/begin", svc, map[string]any{"user": "boss", "challenge": chalS}); c != 200 {
+			if c, out := r.postAuth(t, "/mfa/assert/begin", svc, map[string]any{"user": "boss", "challenge": chalS, "auth_time": r.clock.Now().Unix()}); c != 200 {
 				t.Fatalf("assert begin: %d %v", c, out)
 			}
 
@@ -143,7 +143,11 @@ func TestFederatedEnrolmentFollowsTheRule(t *testing.T) {
 	}
 	hostCode := func() string {
 		var out, errb bytes.Buffer
-		if c := writeEnrolCode(r.state, "fake:boss", &out, &errb); c != 0 {
+		cur, err := r.mem.ByName(context.Background(), "fake:boss")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c := writeEnrolCode(r.state, "fake:boss", fedAsUser(cur).factorMark(), &out, &errb); c != 0 {
 			t.Fatal(errb.String())
 		}
 		for _, l := range strings.Split(out.String(), "\n") {

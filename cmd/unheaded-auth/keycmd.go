@@ -17,7 +17,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"unheaded/pkg/webauthn"
@@ -41,10 +40,14 @@ const (
 	enrolCodeBytes = 25
 )
 
-// enrolCode is what is kept of a code: its SHA-256 and when it lapses.
+// enrolCode is what is kept of a code: its SHA-256, when it lapses, and the
+// user's factorMark when it was made. A code dies with those factors: a
+// password changed, a key added or removed, a reset or a new user of the
+// name. One without a mark, of an older command, is refused.
 type enrolCode struct {
 	SHA256  string    `json:"sha256"`
 	Expires time.Time `json:"expires"`
+	Mark    string    `json:"mark"`
 }
 
 // readConfirmWord reads one line from the controlling terminal, never stdin;
@@ -62,36 +65,6 @@ var readConfirmWord = func() (string, error) {
 
 func decodeB64(s string) ([]byte, error) { return base64.RawURLEncoding.Strict().DecodeString(s) }
 
-// lockUsersFile takes an exclusive lock on a file beside the users file, so
-// two writers (two host commands, or a command and the issuer's enrolment)
-// never interleave a read and a write.
-func lockUsersFile(path string) (func(), error) {
-	dir, err := os.OpenRoot(filepath.Dir(path))
-	if err != nil {
-		return nil, err
-	}
-	f, err := dir.OpenFile(filepath.Base(path)+".lock", os.O_RDWR|os.O_CREATE, 0o600)
-	_ = dir.Close()
-	if errors.Is(err, os.ErrPermission) {
-		return nil, fmt.Errorf("%w (made by another account, root most likely; run: sudo chown --reference=%s %s.lock)", err, filepath.Dir(path), path)
-	}
-	if err != nil {
-		return nil, err
-	}
-	if err := giveToIssuer(f, path); err != nil {
-		_ = f.Close()
-		return nil, err
-	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
-		_ = f.Close()
-		return nil, err
-	}
-	return func() {
-		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-		_ = f.Close()
-	}, nil
-}
-
 // normaliseCode is how a typed code is compared: upper case, no dashes or
 // spaces.
 func normaliseCode(s string) string {
@@ -104,6 +77,22 @@ func normaliseCode(s string) string {
 		}
 		return r
 	}, s)
+}
+
+// readEnrolCodes reads the codes' file.
+func readEnrolCodes(path string) (map[string]enrolCode, error) {
+	raw, err := readPrivateFile(path, 1<<20)
+	if err != nil {
+		return nil, err
+	}
+	codes := map[string]enrolCode{}
+	if err := json.Unmarshal(raw, &codes); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if codes == nil {
+		codes = map[string]enrolCode{}
+	}
+	return codes, nil
 }
 
 func algName(alg int) string {
@@ -200,16 +189,18 @@ func keyEnrolCode(usersPath, stateDir, name string, stdout, stderr io.Writer) in
 		fmt.Fprintf(stderr, "unheaded-auth: %v\n", err)
 		return 1
 	}
-	if _, ok := users[name]; !ok {
+	u, ok := users[name]
+	if !ok {
 		fmt.Fprintf(stderr, "unheaded-auth: no user %q\n", name)
 		return 2
 	}
-	return writeEnrolCode(stateDir, name, stdout, stderr)
+	return writeEnrolCode(stateDir, name, u.factorMark(), stdout, stderr)
 }
 
 // writeEnrolCode makes a one-time enrolment code for name (a local or a
-// federated user) in the state directory and shows it once.
-func writeEnrolCode(stateDir, name string, stdout, stderr io.Writer) int {
+// federated user) in the state directory and shows it once. mark is the
+// user's factorMark.
+func writeEnrolCode(stateDir, name, mark string, stdout, stderr io.Writer) int {
 	path := filepath.Join(stateDir, enrolCodesFile)
 	if err := checkHostWrite(path); err != nil {
 		fmt.Fprintf(stderr, "unheaded-auth: %v\n", err)
@@ -228,13 +219,10 @@ func writeEnrolCode(stateDir, name string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	defer unlock()
-	codes := map[string]enrolCode{}
-	if b, err := readPrivateFile(path, 1<<20); err == nil {
-		if err := json.Unmarshal(b, &codes); err != nil {
-			fmt.Fprintf(stderr, "unheaded-auth: %s: %v\n", path, err)
-			return 1
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	codes, err := readEnrolCodes(path)
+	if errors.Is(err, os.ErrNotExist) {
+		codes = map[string]enrolCode{}
+	} else if err != nil {
 		fmt.Fprintf(stderr, "unheaded-auth: %v\n", err)
 		return 1
 	}
@@ -244,7 +232,7 @@ func writeEnrolCode(stateDir, name string, stdout, stderr io.Writer) int {
 			delete(codes, u)
 		}
 	}
-	codes[name] = enrolCode{SHA256: hex.EncodeToString(sum[:]), Expires: now.Add(enrolCodeTTL)}
+	codes[name] = enrolCode{SHA256: hex.EncodeToString(sum[:]), Expires: now.Add(enrolCodeTTL), Mark: mark}
 	out, err := json.Marshal(codes)
 	if err != nil {
 		fmt.Fprintf(stderr, "unheaded-auth: %v\n", err)

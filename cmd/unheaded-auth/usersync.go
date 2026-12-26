@@ -77,6 +77,16 @@ func stampOf(path string) fileStamp {
 	return st
 }
 
+// written is when the file system says this version was put in place: the
+// inode's change time, which nobody can set back. now is the answer for a
+// file that could not be examined.
+func (st fileStamp) written(now time.Time) time.Time {
+	if st.ctime == 0 {
+		return now
+	}
+	return time.Unix(0, st.ctime)
+}
+
 // syncUsers loads the users file again if it is not the file last looked
 // at. It never fails the caller: a refused file keeps the users already
 // loaded (the SIGHUP rule).

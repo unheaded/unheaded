@@ -18,7 +18,7 @@ import (
 var readPassword = readPasswordTTY
 
 // userUsage lists the user subcommands.
-const userUsage = "usage: unheaded-auth user add|passwd|list|del ... | user key list|del|enrol-code ... | user mfa reset <name> [--yes]"
+const userUsage = "usage: unheaded-auth user add|passwd|list|del ... | user key list|del|enrol-code ... | user mfa reset <name> [--yes] | user fix-owner [--state-dir dir]"
 
 // runUser implements `unheaded-auth user add|passwd|list|del`, the security
 // key commands `user key list|del|enrol-code` and the breakglass `user mfa
@@ -36,6 +36,9 @@ func runUser(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var yes *bool
 	if sub == "key" || sub == "mfa" {
 		stateDir = fs.String("state-dir", defaultStateDir, "the issuer's state directory (AUTH_STATE_DIR): key counters and enrolment codes")
+	}
+	if sub == "fix-owner" {
+		stateDir = fs.String("state-dir", "", "also the enrolment codes in this state directory (AUTH_STATE_DIR); without --users-file, only those")
 	}
 	if sub == "mfa" {
 		yes = fs.Bool("yes", false, "do not ask for the word reset on the terminal")
@@ -106,6 +109,17 @@ func runUser(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return 2
 		}
 		return userPasswd(*usersFile, pos[0], *pwStdin, stdin, stdout, stderr)
+	case "fix-owner":
+		if len(pos) != 0 {
+			fmt.Fprintln(stderr, "usage: unheaded-auth user fix-owner [--users-file file] [--state-dir dir]")
+			return 2
+		}
+		named := false
+		fs.Visit(func(f *flag.Flag) { named = named || f.Name == "users-file" })
+		if *stateDir != "" && !named {
+			*usersFile = ""
+		}
+		return fixOwner(*usersFile, *stateDir, stdout, stderr)
 	case "list":
 		if len(pos) != 0 {
 			fmt.Fprintln(stderr, "usage: unheaded-auth user list")
@@ -119,7 +133,7 @@ func runUser(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		return userDel(*usersFile, pos[0], stdout, stderr)
 	default:
-		fmt.Fprintf(stderr, "unheaded-auth user: unknown subcommand %q (add, passwd, list, del, key, mfa)\n", sub)
+		fmt.Fprintf(stderr, "unheaded-auth user: unknown subcommand %q (add, passwd, list, del, key, mfa, fix-owner)\n", sub)
 		return 2
 	}
 }

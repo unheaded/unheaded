@@ -102,6 +102,10 @@ func (s *issuer) verifierCaller(r *http.Request) (string, int) {
 type assertBeginRequest struct {
 	User      string `json:"user"`
 	Challenge string `json:"challenge"`
+	// AuthTime is when the person logged in, Unix seconds, as their
+	// session's token said. A login that is not after the last change of
+	// their factors begins no check; nor does one the caller cannot date.
+	AuthTime int64 `json:"auth_time"`
 }
 
 type assertVerifyRequest struct {
@@ -115,7 +119,7 @@ func decodeChallenge(s string) ([]byte, bool) {
 	return b, err == nil && len(b) == assertChalSize
 }
 
-// assertBegin is POST /mfa/assert/begin {user, challenge}.
+// assertBegin is POST /mfa/assert/begin {user, challenge, auth_time}.
 func (s *issuer) assertBegin(w http.ResponseWriter, r *http.Request) {
 	caller, status := s.verifierCaller(r)
 	if status != 0 {
@@ -138,6 +142,11 @@ func (s *issuer) assertBegin(w http.ResponseWriter, r *http.Request) {
 	s.mu.RUnlock()
 	if !known || len(u.keys) == 0 {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no_keys"})
+		return
+	}
+	if s.loginIsOld(u.name, req.AuthTime) {
+		log.Warn().Str("user", u.name).Str("caller", caller).Msg("security key check for a service refused: signed in before the last change of password or keys")
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "login_too_old"})
 		return
 	}
 	now := s.now()

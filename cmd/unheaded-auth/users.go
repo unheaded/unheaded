@@ -374,7 +374,10 @@ func usersOf(uf usersFile) (map[string]user, error) {
 // readPrivateFile reads a regular file that group and others cannot
 // access (0600 or 0400), capped at limit bytes.
 func readPrivateFile(path string, limit int64) ([]byte, error) {
-	f, err := os.Open(path) // #nosec G304,G703 -- operator-configured path
+	f, done, err := openAsRoot(path)
+	if !done {
+		f, err = os.Open(path) // #nosec G304,G703 -- operator-configured path
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -432,15 +435,25 @@ func readUsersFile(path string) (usersFile, error) {
 // writeUsersFile replaces path atomically (temp file in the same
 // directory, 0600, fsync, rename), readable by the issuer when root writes.
 func writeUsersFile(path string, uf usersFile) error {
-	raw, err := json.MarshalIndent(uf, "", "  ")
+	raw, err := encodeUsersFile(uf)
 	if err != nil {
 		return err
 	}
+	return writeFileAtomic(path, ".users-*.json", raw)
+}
+
+// encodeUsersFile is uf as the file holds it, checked to be one the issuer
+// takes.
+func encodeUsersFile(uf usersFile) ([]byte, error) {
+	raw, err := json.MarshalIndent(uf, "", "  ")
+	if err != nil {
+		return nil, err
+	}
 	raw = append(raw, '\n')
 	if _, err := parseUsers(raw); err != nil {
-		return err
+		return nil, err
 	}
-	return writeFileAtomic(path, ".users-*.json", raw)
+	return raw, nil
 }
 
 // writeFileAtomic replaces path with raw: a temporary file of pattern in the
@@ -448,6 +461,14 @@ func writeUsersFile(path string, uf usersFile) error {
 // file or the new one and never a part. What root writes is given to the
 // account the file is for (hostowner.go).
 func writeFileAtomic(path, pattern string, raw []byte) error {
+	return writeFileFor(path, pattern, raw, issuerOwner)
+}
+
+func writeFileFor(path, pattern string, raw []byte, rule ownerRule) error {
+	uid, gid, give, err := rule.target(path)
+	if err != nil {
+		return err
+	}
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, pattern)
 	if err != nil {
@@ -459,9 +480,11 @@ func writeFileAtomic(path, pattern string, raw []byte) error {
 		_ = tmp.Close()
 		return err
 	}
-	if err := giveToIssuer(tmp, path); err != nil {
-		_ = tmp.Close()
-		return err
+	if give { // by its descriptor, while it is empty
+		if err := chownFile(tmp, uid, gid); err != nil {
+			_ = tmp.Close()
+			return err
+		}
 	}
 	if _, err := tmp.Write(raw); err != nil {
 		_ = tmp.Close()

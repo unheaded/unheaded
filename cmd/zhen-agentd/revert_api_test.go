@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"unheaded/pkg/auth"
+	"unheaded/pkg/auth/authtest"
 	"unheaded/pkg/champion"
 )
 
@@ -42,16 +43,17 @@ func (s *execSnaps) SnapshotsOfAction(_ context.Context, actionID int64) ([]cham
 type fakeKeys struct {
 	mu       sync.Mutex
 	begun    map[string][]byte // user -> last challenge
+	authTime int64             // the last Begin's
 	verifies int
 }
 
-func (k *fakeKeys) Begin(_ context.Context, user string, chal []byte) (json.RawMessage, error) {
+func (k *fakeKeys) Begin(_ context.Context, user string, authTime int64, chal []byte) (json.RawMessage, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.begun == nil {
 		k.begun = map[string][]byte{}
 	}
-	k.begun[user] = chal
+	k.begun[user], k.authTime = chal, authTime
 	return json.RawMessage(`{"challenge":"` + base64.RawURLEncoding.EncodeToString(chal) + `"}`), nil
 }
 
@@ -104,7 +106,7 @@ func newRevertRig(t *testing.T) *revertRig {
 
 func admin() *auth.Identity {
 	return &auth.Identity{Subject: "dashboard-backend", Roles: []string{auth.RoleService},
-		Extra: map[string]string{"auth_method": "eddsa", "act": "stevie", "act_roles": "admin", "act_amr": "pwd,hwk"}}
+		Extra: map[string]string{"auth_method": "eddsa", "act": "stevie", "act_roles": "admin", "act_amr": "pwd,hwk", "act_auth_time": "1800000000"}}
 }
 
 func (rr *revertRig) do(id *auth.Identity, method, path, body string) (int, map[string]any) {
@@ -266,5 +268,34 @@ func TestRevertChallengeBindsTheSpec(t *testing.T) {
 	}
 	if c, _ := revertChallenge(base, bytes.Repeat([]byte{2}, 32)); bytes.Equal(c, want) {
 		t.Error("the nonce does not change the challenge")
+	}
+}
+
+// The issuer is told when the person logged in, as the front signed it, and
+// nothing when the front did not say: the issuer then refuses.
+func TestRevertTellsTheIssuerWhenThePersonLoggedIn(t *testing.T) {
+	rr := newRevertRig(t)
+	for said, want := range map[string]int64{"1800000000": 1_800_000_000, "": 0, "soon": 0} {
+		id := admin()
+		id.Extra["act_auth_time"] = said
+		if code, out := rr.challenge(id, rr.act); code != http.StatusOK {
+			t.Fatalf("%q: %d %v", said, code, out)
+		}
+		if rr.keys.authTime != want {
+			t.Errorf("%q: the issuer is told %d, want %d", said, rr.keys.authTime, want)
+		}
+	}
+	var got map[string]any
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		_, _ = w.Write([]byte(`{"public_key":{}}`))
+	}))
+	defer ts.Close()
+	f := authtest.New(t, "zhen-agentd")
+	if _, err := (issuerKeys{url: ts.URL, client: ts.Client(), minter: f.Minter("zhen-agentd")}).Begin(context.Background(), "stevie", 1_800_000_000, make([]byte, 32)); err != nil {
+		t.Fatal(err)
+	}
+	if got["auth_time"] != float64(1_800_000_000) || got["user"] != "stevie" {
+		t.Errorf("the issuer got %v", got)
 	}
 }

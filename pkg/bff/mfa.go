@@ -13,12 +13,14 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/rs/zerolog/log"
 
+	"unheaded/pkg/auth"
 	"unheaded/pkg/bff/sessions"
 )
 
@@ -103,28 +105,44 @@ func (t *pendingTable) take(id string, kind pendingKind, client string, now time
 	return p, p.kind == kind && p.client == client && !now.After(p.expires)
 }
 
-// factorTable holds each server-side session's factors (amr): the Well's
-// session row has no column for them and this plan adds none. A restart
-// forgets them, and the session then reads as password-only, which is the
-// side that fails closed.
-type factorTable struct {
-	mu sync.Mutex
-	m  map[string][]string
+// sessionFactors is how and when a session's user logged in: the issuer's
+// amr, and its auth_time as the identity carries it.
+type sessionFactors struct {
+	amr      []string
+	authTime string
 }
 
-func (f *factorTable) set(key string, amr []string) {
+// authTimeOf is the login time of a session's identity, 0 when unknown.
+func authTimeOf(id *auth.Identity) int64 {
+	at, err := strconv.ParseInt(id.Extra["auth_time"], 10, 64)
+	if err != nil {
+		return 0
+	}
+	return at
+}
+
+// factorTable holds each server-side session's factors: the Well's session
+// row has no column for them and this plan adds none. A restart forgets
+// them, and the session then reads as password-only with no login time,
+// which is the side that fails closed.
+type factorTable struct {
+	mu sync.Mutex
+	m  map[string]sessionFactors
+}
+
+func (f *factorTable) set(key string, v sessionFactors) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.m == nil {
-		f.m = map[string][]string{}
+		f.m = map[string]sessionFactors{}
 	}
 	if len(f.m) >= maxLimiterKeys {
-		f.m = map[string][]string{} // bounded: drop all rather than grow
+		f.m = map[string]sessionFactors{} // bounded: drop all rather than grow
 	}
-	f.m[key] = amr
+	f.m[key] = v
 }
 
-func (f *factorTable) get(key string) []string {
+func (f *factorTable) get(key string) sessionFactors {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.m[key]
@@ -458,4 +476,4 @@ func (b *BFF) relayRefusal(w http.ResponseWriter, client, user string, status in
 }
 
 // sessionAMR is a server-side session's factors.
-func (b *BFF) sessionAMR(s sessions.Session) []string { return b.factors.get(s.KeyHash) }
+func (b *BFF) sessionAMR(s sessions.Session) []string { return b.factors.get(s.KeyHash).amr }

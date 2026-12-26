@@ -19,19 +19,21 @@ const issuerUID = 735
 // the name it was opened under, a temporary file under its directory.
 func playRoot(t *testing.T, owners map[string]int) map[string]int {
 	t.Helper()
-	oe, oo, oc := hostEUID, ownerOf, chownFile
-	t.Cleanup(func() { hostEUID, ownerOf, chownFile = oe, oo, oc })
+	oe, oo, oc, of := hostEUID, ownerOf, chownFile, fileOwner
+	t.Cleanup(func() { hostEUID, ownerOf, chownFile, fileOwner = oe, oo, oc, of })
 	given := map[string]int{}
 	hostEUID = func() int { return 0 }
 	ownerOf = func(p string) (int, int, error) {
-		if _, err := os.Stat(p); err != nil {
+		if _, err := os.Lstat(p); err != nil {
 			return 0, 0, err
 		}
+		p = strings.TrimSuffix(p, "/.")
 		if uid := owners[p]; uid != 0 {
 			return uid, uid + 1, nil
 		}
 		return 0, 0, nil
 	}
+	fileOwner = func(*os.File) (int, int, error) { return 0, 0, nil } // a lock found is root's
 	chownFile = func(f *os.File, uid, gid int) error {
 		if gid != uid+1 {
 			t.Errorf("%s given to %d:%d", f.Name(), uid, gid)
@@ -39,6 +41,10 @@ func playRoot(t *testing.T, owners map[string]int) map[string]int {
 		name := filepath.Base(f.Name())
 		if strings.HasPrefix(name, ".") {
 			name = name[:strings.LastIndex(name, "-")]
+			name = strings.TrimSuffix(name, ".json")
+			if strings.HasSuffix(name, ".lock") {
+				name = name[1:]
+			}
 		}
 		given[name] = uid
 		return nil
@@ -113,7 +119,7 @@ func TestRootRefusesRootsDirectory(t *testing.T) {
 		if args[1] == "enrol-code" {
 			dir = state
 		}
-		if code != 1 || out != "" || !strings.Contains(errs, "nothing was changed") || !strings.Contains(errs, "chown unheaded-auth:unheaded-auth "+dir) {
+		if code != 1 || out != "" || !strings.Contains(errs, "nothing was changed") || !strings.Contains(errs, "chown -h unheaded-auth:unheaded-auth "+dir) {
 			t.Errorf("%v: exit %d out %q err %q", args, code, out, errs)
 		}
 	}
@@ -122,21 +128,21 @@ func TestRootRefusesRootsDirectory(t *testing.T) {
 	}
 }
 
-// The issuer may have put a link where root looks for the lock: root gives
-// away no file with a second name.
-func TestRootGivesAwayNoLinkedFile(t *testing.T) {
+// A lock that is the issuer's already stays the file it is.
+func TestRootKeepsAGoodLock(t *testing.T) {
 	cheapDefaults(t)
 	users, _, _, _ := keyRig(t)
-	other := filepath.Join(t.TempDir(), "roots-file")
-	if err := os.WriteFile(other, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Link(other, users+".lock"); err != nil {
-		t.Skip(err)
-	}
+	mustWrite(t, users+".lock", nil)
+	before, err := os.Lstat(users + ".lock")
+	mustDo(t, err)
 	given := playRoot(t, map[string]int{filepath.Dir(users): issuerUID})
-	if code, _, _ := runCmd(t, newPassword+"\n", "user", "passwd", "stevie", "--password-stdin", "--users-file", users); code != 1 || len(given) != 0 {
-		t.Fatalf("exit %d, given %v", code, given)
+	fileOwner = func(*os.File) (int, int, error) { return issuerUID, issuerUID + 1, nil }
+	if code, _, errs := runCmd(t, newPassword+"\n", "user", "passwd", "stevie", "--password-stdin", "--users-file", users); code != 0 {
+		t.Fatal(errs)
+	}
+	after, err := os.Lstat(users + ".lock")
+	if err != nil || !os.SameFile(before, after) || given["users.json.lock"] != 0 {
+		t.Errorf("the lock was replaced: %v, given %v", err, given)
 	}
 }
 
@@ -158,13 +164,13 @@ func TestLockOfAnotherAccountSaysWhatToRun(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if c, _, errs := runCmd(t, newPassword+"\n", "user", "passwd", "boss", "--password-stdin", "--users-file", r.f.usersFile); c != 1 || !strings.Contains(errs, "sudo chown --reference=") {
+	if c, _, errs := runCmd(t, newPassword+"\n", "user", "passwd", "boss", "--password-stdin", "--users-file", r.f.usersFile); c != 1 || !strings.Contains(errs, "sudo unheaded-auth user fix-owner --users-file "+r.f.usersFile) {
 		t.Errorf("exit %d %q", c, errs)
 	}
 	if c, _ := r.post(t, "/mfa/enrol/begin", r.tokenOf(t, "nokey"), map[string]any{"password": mfaPassword, "code": code}); c != 401 {
 		t.Errorf("begin: %d", c)
 	}
-	if !strings.Contains(logs.String(), "host codes cannot be read") || !strings.Contains(logs.String(), "sudo chown --reference=") {
+	if !strings.Contains(logs.String(), "host codes cannot be read") || !strings.Contains(logs.String(), "sudo unheaded-auth user fix-owner --state-dir "+r.state) {
 		t.Errorf("the issuer's log does not say why:\n%s", logs)
 	}
 }
