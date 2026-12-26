@@ -302,8 +302,11 @@ install_nix() {
     # to a file first: a page that breaks off half way must not run as root.
     local installer
     installer="$(mktemp)"
-    curl -fsSL --proto '=https' https://nixos.org/nix/install -o "$installer"
-    sh "$installer" --daemon
+    if ! curl -fsSL --proto '=https' https://nixos.org/nix/install -o "$installer" || ! sh "$installer" --daemon; then
+        rm -f "$installer"
+        log_error "Nix was not installed"
+        exit 1
+    fi
     rm -f "$installer"
 
     # Source nix

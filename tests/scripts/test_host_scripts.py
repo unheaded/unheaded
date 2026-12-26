@@ -83,10 +83,11 @@ def test_a_second_setup_adds_nothing(rig):
 
 
 def test_an_installer_that_breaks_off_is_not_run(rig):
-    ran = rig.tmp / "ran"
+    ran, tmp = rig.tmp / "ran", rig.tmp / "tmp"
+    tmp.mkdir()
     rig.stub("curl", f'out=/dev/stdout; while [ $# -gt 1 ]; do [ "$1" = -o ] && out=$2; shift; done; echo "touch {ran}" >"$out"; exit 18')
-    p = rig.run("setup-host.sh", tail='command() { [[ $2 != nix ]] && builtin command "$@"; }; install_nix')
-    assert p.returncode != 0 and not ran.exists()
+    p = rig.run("setup-host.sh", tail='command() { [[ $2 != nix ]] && builtin command "$@"; }; install_nix', TMPDIR=str(tmp))
+    assert p.returncode != 0 and not ran.exists() and not list(tmp.iterdir())
 
 
 def test_the_installed_kingdom_scripts_have_what_they_need(rig):
