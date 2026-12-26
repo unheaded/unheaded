@@ -7,9 +7,11 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,8 +19,9 @@ import (
 	"testing"
 	"time"
 
-	"unheaded/pkg/auth"
 	"unheaded/pkg/database"
+	utls "unheaded/pkg/tls"
+	"unheaded/pkg/tls/pqtest"
 	wotanClient "unheaded/pkg/wotan-client"
 	"unheaded/pkg/wotan-client/mock"
 )
@@ -657,52 +660,73 @@ func TestWellPollInterval(t *testing.T) {
 	}
 }
 
-// main starts the loop: a change in the store reaches an open stream through
-// the whole handler, and the stream outlives the server's WriteTimeout, which
-// cut every page's stream at 30 s.
+// A change in the store reaches an open stream on the server main serves, over
+// both protocols it speaks, and a stream that was quiet for longer than the
+// server's WriteTimeout is still there. That timeout cut every page's stream
+// at 30 s; over HTTP/2, which a browser gets, an expired write deadline ends
+// the stream without anybody writing.
 func TestStream_ShowsOthersChangesPastWriteTimeout(t *testing.T) {
-	t.Setenv(envWellPoll, "5ms")
-	w := newMemWell(card("a"))
-	g := newWellGate()
-	g.attach(w)
-	s := newServerOnGate(Config{WriteTimeout: 300 * time.Millisecond}, g)
-	defer s.cancel()
-	if err := s.watchWell(); err != nil {
-		t.Fatal(err)
-	}
-	h, err := s.buildHandler(auth.ServiceAuthConfig{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := httptest.NewUnstartedServer(h)
-	srv.Config.WriteTimeout = s.config.WriteTimeout
-	srv.Start()
-	defer srv.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/api/v1/stream", nil)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	sc := bufio.NewScanner(resp.Body)
-	until := func(want string) {
-		t.Helper()
-		for sc.Scan() {
-			if strings.Contains(sc.Text(), want) {
-				return
+	cert := pqtest.SelfSigned(t)
+	certFile, keyFile := pqtest.WritePEM(t, t.TempDir(), cert)
+	for _, proto := range []string{"HTTP/1.1", "HTTP/2.0"} {
+		t.Run(proto, func(t *testing.T) {
+			t.Setenv(envWellPoll, "5ms")
+			t.Setenv("AUTH_ENABLED", "")
+			t.Setenv("UNHEADED_TLS_ENABLED", "true")
+			t.Setenv("UNHEADED_TLS_CERT", certFile)
+			t.Setenv("UNHEADED_TLS_KEY_FILE", keyFile)
+			t.Setenv("UNHEADED_TLS_MTLS_ENABLED", "false") // a browser has no certificate
+			w := newMemWell(card("a"))
+			g := newWellGate()
+			g.attach(w)
+			s := newServerOnGate(Config{WriteTimeout: 300 * time.Millisecond}, g)
+			defer s.cancel()
+			if err := s.watchWell(); err != nil {
+				t.Fatal(err)
 			}
-		}
-		t.Fatalf("the stream ended before %q: %v", want, sc.Err())
-	}
-	until(eventBoardState) // the state follows the first cards
-	for i := range 5 {
-		time.Sleep(s.config.WriteTimeout / 2)
-		c := w.row("a")
-		c.Title = fmt.Sprintf("change %d", i)
-		w.write(c)
-		until(c.Title)
+			if tlsOn, err := s.buildHTTPServer(); err != nil || !tlsOn {
+				t.Fatalf("server: tls %v, %v", tlsOn, err)
+			}
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			go func() { _ = utls.Serve(s.httpServer, ln) }()
+			defer func() { _ = s.httpServer.Close() }()
+
+			tr := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pqtest.Pool(cert), MinVersion: tls.VersionTLS13},
+				ForceAttemptHTTP2: proto == "HTTP/2.0"}
+			defer tr.CloseIdleConnections()
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+ln.Addr().String()+"/api/v1/stream", nil)
+			resp, err := (&http.Client{Transport: tr}).Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			if resp.Proto != proto {
+				t.Fatalf("the server answered %s", resp.Proto)
+			}
+			sc := bufio.NewScanner(resp.Body)
+			until := func(want string) {
+				t.Helper()
+				for sc.Scan() {
+					if strings.Contains(sc.Text(), want) {
+						return
+					}
+				}
+				t.Fatalf("the stream ended before %q: %v", want, sc.Err())
+			}
+			until(eventBoardState) // the state follows the first cards
+			for i, quiet := range []time.Duration{0, 3 * s.config.WriteTimeout, 3 * s.config.WriteTimeout} {
+				time.Sleep(quiet)
+				c := w.row("a")
+				c.Title = fmt.Sprintf("change %d", i)
+				w.write(c)
+				until(c.Title)
+			}
+		})
 	}
 }
 

@@ -343,23 +343,7 @@ func (s *Server) buildHandler(authCfg auth.ServiceAuthConfig) (http.Handler, err
 // Start starts the HTTP server. A configuration auth cannot use is an
 // error here, so the service exits instead of serving writes open.
 func (s *Server) Start() error {
-	handler, err := s.buildHandler(auth.LoadServiceAuthConfig("kanban-app"))
-	if err != nil {
-		return fmt.Errorf("auth: %w (see ADR-103)", err)
-	}
-
-	s.httpServer = &http.Server{
-		ReadHeaderTimeout: 10 * time.Second,
-		Addr:              ":" + s.config.Port,
-		Handler:           handler,
-		ReadTimeout:       s.config.ReadTimeout,
-		WriteTimeout:      s.config.WriteTimeout,
-		IdleTimeout:       5 * s.config.ReadTimeout,
-		MaxHeaderBytes:    1 << 20, // 1 MB
-	}
-	// TLS from UNHEADED_TLS_* (S-IRON-GATE Phase 8): misconfigured TLS is an
-	// error, never a plaintext listener.
-	tlsOn, err := utls.ConfigureServer(s.httpServer)
+	tlsOn, err := s.buildHTTPServer()
 	if err != nil {
 		return err
 	}
@@ -373,6 +357,28 @@ func (s *Server) Start() error {
 		Msg("Starting kanban-app server")
 
 	return utls.ListenAndServe(s.httpServer)
+}
+
+// buildHTTPServer sets s.httpServer from the configuration and the
+// environment, TLS included, and says whether TLS is on.
+func (s *Server) buildHTTPServer() (tlsOn bool, err error) {
+	handler, err := s.buildHandler(auth.LoadServiceAuthConfig("kanban-app"))
+	if err != nil {
+		return false, fmt.Errorf("auth: %w (see ADR-103)", err)
+	}
+
+	s.httpServer = &http.Server{
+		ReadHeaderTimeout: 10 * time.Second,
+		Addr:              ":" + s.config.Port,
+		Handler:           handler,
+		ReadTimeout:       s.config.ReadTimeout,
+		WriteTimeout:      s.config.WriteTimeout,
+		IdleTimeout:       5 * s.config.ReadTimeout,
+		MaxHeaderBytes:    1 << 20, // 1 MB
+	}
+	// TLS from UNHEADED_TLS_* (S-IRON-GATE Phase 8): misconfigured TLS is an
+	// error, never a plaintext listener.
+	return utls.ConfigureServer(s.httpServer)
 }
 
 // Shutdown gracefully shuts down the server
@@ -896,13 +902,17 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 
 	// The server's WriteTimeout is for one answer, and it cut every stream at
 	// 30 s: a change in the seconds until the page came back was never shown.
-	// Here it bounds each write instead.
+	// Here it bounds each write instead, and none stands while the stream is
+	// quiet: over HTTP/2 a deadline that passes ends the stream by itself.
+	// A writer without deadlines (tests) has none to move.
 	rc := http.NewResponseController(w)
-	flush := func() {
+	send := func(text string) {
 		if s.config.WriteTimeout > 0 {
-			_ = rc.SetWriteDeadline(time.Now().Add(s.config.WriteTimeout)) // a writer without deadlines (tests) has none to move
+			_ = rc.SetWriteDeadline(time.Now().Add(s.config.WriteTimeout))
 		}
+		_, _ = io.WriteString(w, text) // a client that is gone ends the request's context
 		flusher.Flush()
+		_ = rc.SetWriteDeadline(time.Time{})
 	}
 
 	// Send initial tasks — prefer kanban cards (GetAllTasks) over timeline milestones
@@ -949,11 +959,11 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 		initialData = b
 	}
 
-	fmt.Fprintf(w, "event: tasks\ndata: %s\n\n", initialData)
+	first := fmt.Sprintf("event: tasks\ndata: %s\n\n", initialData)
 	if state, err := streamEvent(eventBoardState, s.boardState()); err == nil {
-		fmt.Fprintf(w, "data: %s\n\n", state)
+		first += fmt.Sprintf("data: %s\n\n", state)
 	}
-	flush()
+	send(first)
 
 	// Keep-alive ticker
 	ticker := time.NewTicker(30 * time.Second)
@@ -968,16 +978,15 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return
 			}
-			fmt.Fprintf(w, "data: %s\n\n", msg)
+			event := fmt.Sprintf("data: %s\n\n", msg)
 			if s.missedEvent(clientCh) {
 				if reload, err := streamEvent(eventBoardReload, nil); err == nil {
-					fmt.Fprintf(w, "data: %s\n\n", reload)
+					event += fmt.Sprintf("data: %s\n\n", reload)
 				}
 			}
-			flush()
+			send(event)
 		case <-ticker.C:
-			fmt.Fprintf(w, ": ping\n\n")
-			flush()
+			send(": ping\n\n")
 		}
 	}
 }
