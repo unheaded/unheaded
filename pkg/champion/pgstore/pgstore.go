@@ -29,8 +29,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"strings"
 	"time"
+	"unicode/utf8"
 
+	"unheaded/pkg/audit/chain"
 	"unheaded/pkg/champion"
 )
 
@@ -72,12 +76,71 @@ func (s *Store) CheckSchema(ctx context.Context) error {
 	return rows.Close()
 }
 
+// The widths of zhen_actions' columns (db/migrations/052), in characters, and
+// how many bytes a text without one may have.
+const (
+	maxSession     = 64
+	maxActionType  = 50
+	maxTriggeredBy = 20
+	maxText        = 64 << 10
+)
+
+// short is s as a column of n characters takes it: escaped (chain.Escape), and
+// ending in an ellipsis where it does not fit.
+func short(s string, n int) string {
+	r := []rune(chain.Escape(s))
+	if len(r) <= n {
+		return string(r)
+	}
+	return string(r[:n-1]) + "…"
+}
+
+// fit is the action as the table takes it, whatever a caller or a model says of
+// itself: an action the log refused was in no record at all, and a caller's name
+// of more than 20 characters was enough. What a column does not hold whole is in
+// the parameters, under "unstorable" by the column's name.
+func fit(a *champion.Action) champion.Action {
+	notes := map[string]string{}
+	column := func(name, s string, n int) string {
+		c := short(s, n)
+		if whole := chain.Escape(s); c != whole {
+			notes[name] = chain.Text(s, 1024)
+		}
+		return c
+	}
+	row := champion.Action{
+		SessionID:   column("session_id", a.SessionID, maxSession),
+		ActionType:  column("action_type", a.ActionType, maxActionType),
+		TriggeredBy: column("triggered_by", a.TriggeredBy, maxTriggeredBy),
+		Intent:      chain.Text(a.Intent, maxText),
+		Parameters:  a.Parameters,
+	}
+	// jsonb refuses a \u0000, which only a backslash that is itself escaped may
+	// come before.
+	text := strings.ReplaceAll(a.Parameters, `\\`, "")
+	if a.Parameters != "" && (!json.Valid([]byte(a.Parameters)) || !utf8.ValidString(a.Parameters) || strings.Contains(text, `\u0000`)) {
+		notes["parameters"] = chain.Text(a.Parameters, maxText)
+		row.Parameters = ""
+	}
+	if len(notes) > 0 {
+		m := map[string]any{"unstorable": notes}
+		if row.Parameters != "" {
+			m["parameters"] = json.RawMessage(row.Parameters)
+		}
+		if b, err := json.Marshal(m); err == nil {
+			row.Parameters = string(b)
+		}
+	}
+	return row
+}
+
 // LogAction records a new action with status=planned. The returned id
 // must be passed to UpdateAction to mark completion.
 func (s *Store) LogAction(ctx context.Context, action *champion.Action) (int64, error) {
 	if action.PlannedAt.IsZero() {
 		action.PlannedAt = time.Now().UTC()
 	}
+	row := fit(action)
 	var id int64
 	err := s.db.QueryRowContext(ctx,
 		`INSERT INTO zhen_actions
@@ -85,9 +148,9 @@ func (s *Store) LogAction(ctx context.Context, action *champion.Action) (int64, 
 		    triggered_by, planned_at)
 		 VALUES ($1, $2, $3, $4, COALESCE($5::jsonb, '{}'), COALESCE($6, 'user'), $7)
 		 RETURNING id`,
-		action.SessionID, action.ActionType, action.Status,
-		nullableString(action.Intent), nullableString(action.Parameters),
-		nullableString(action.TriggeredBy), action.PlannedAt,
+		row.SessionID, row.ActionType, action.Status,
+		row.Intent, nullableString(row.Parameters),
+		nullableString(row.TriggeredBy), action.PlannedAt,
 	).Scan(&id)
 	if err != nil {
 		return 0, fmt.Errorf("insert action: %w", err)
@@ -108,7 +171,7 @@ func (s *Store) UpdateAction(ctx context.Context, id int64, status, result, errM
 		        elapsed_ms     = $4,
 		        completed_at   = NOW()
 		  WHERE id = $5`,
-		status, nullableString(result), nullableString(errMsg), elapsedMs, id,
+		status, nullableString(chain.Text(result, maxText)), nullableString(chain.Text(errMsg, maxText)), min(max(elapsedMs, 0), math.MaxInt32), id,
 	)
 	if err != nil {
 		return fmt.Errorf("update action %d: %w", id, err)
@@ -130,7 +193,7 @@ func (s *Store) GetActions(ctx context.Context, sessionID string, limit int) ([]
 		  WHERE session_id = $1
 		  ORDER BY id DESC
 		  LIMIT $2`,
-		sessionID, limit,
+		short(sessionID, maxSession), limit,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("query actions: %w", err)

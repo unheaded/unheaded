@@ -19,6 +19,8 @@
 #      test prints what an event costs;
 #      A fuzz target stores what it makes of an event as audit_writer
 #      (WELL_TEST_FUZZ, default 4000x): each is one row, none is refused;
+#      zhen_actions (pkg/champion/pgstore) takes any action too: the gate's
+#      decisions go there first;
 #   4. the command, as audit_verifier over TCP: exit 0 whole, 1 broken with the
 #      row named, 2 when it cannot look; the runner of the daily timer keeps
 #      the anchor, and platform-schedule.sh leaves the verdict;
@@ -140,6 +142,13 @@ export WELL_TEST_CHAIN_WRITER="host=127.0.0.1 port=$PORT user=ops_writer passwor
 export WELL_TEST_CHAIN_ADDER="host=127.0.0.1 port=$PORT user=audit_writer password=$APW dbname=unheaded_ops sslmode=disable"
 export WELL_TEST_CHAIN_READER="host=127.0.0.1 port=$PORT user=audit_verifier password=$VPW dbname=unheaded_ops sslmode=disable"
 export WELL_TEST_CHAIN_OWNER="host=127.0.0.1 port=$PORT user=unheaded password=$PW dbname=unheaded_ops sslmode=disable"
+su "ALTER ROLE app_zhen PASSWORD '$APW'" >/dev/null
+if (cd "$R" && WELL_TEST_ZHEN_DSN="host=127.0.0.1 port=$PORT user=app_zhen password=$APW dbname=unheaded_zhen sslmode=disable" \
+	go test -count=1 -tags wellint -run '^TestWellActions' ./pkg/champion/pgstore/ -v >"$TMP/go.out" 2>&1) && grep -q -- '--- PASS: TestWellActions' "$TMP/go.out"; then
+	pass "no content keeps an action out of zhen_actions either"
+else
+	fail "an action kept itself out of zhen_actions"; grep -E '_test.go|^FAIL|panic' "$TMP/go.out" | head -12 | cut -c1-240 | sed 's/^/    /'
+fi
 if (cd "$R" && go test -count=1 -race -p 1 -tags wellint -run '^TestChain' ./pkg/audit/storage/ -v >"$TMP/go.out" 2>&1) &&
 	grep -q -- '--- PASS: TestChain_ManyWritersOneChain' "$TMP/go.out" && grep -q -- '--- PASS: TestChain_EachKind' "$TMP/go.out"; then
 	pass "go test -tags wellint ./pkg/audit/storage"
