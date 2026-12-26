@@ -189,8 +189,8 @@ by "a reading from 1999" expectation_findings_seen_now w "$INS VALUES ('west', '
 by "a reading seen in 2099" expectation_findings_seen_now w "$INS VALUES ('west', 'west/unit/future', 'unit', 'lasting', '$FIRST', '2099-01-01 06:10:00+00', 300, '$ABS')"
 by "a reading seen eleven minutes ahead of the server" expectation_findings_seen_now w "$INS VALUES ('west', 'west/unit/future', 'unit', 'lasting', '$FIRST', now() + interval '11 minutes', 300, '$ABS')"
 ok "a finding first seen a year ago, seen now, is history that can be true" w "$INS VALUES ('west', 'west/unit/longago', 'unit', 'lasting', now() - interval '365 days', $(ago '1 minute'), 300, '$ABS')"
-by "first seen at -infinity" 'violates check constraint' w "$INS VALUES ('west', 'west/unit/inf', 'unit', 'lasting', '-infinity', $(ago '1 minute'), 300, '$ABS')"
-by "seen at infinity" 'violates check constraint' w "$INS VALUES ('west', 'west/unit/inf', 'unit', 'lasting', '$FIRST', 'infinity', 300, '$ABS')"
+by "first seen at -infinity" expectation_findings_first_seen_check w "$INS VALUES ('west', 'west/unit/inf', 'unit', 'lasting', '-infinity', $(ago '1 minute'), 300, '$ABS')"
+by "seen at infinity" expectation_findings_seen_at_check w "$INS VALUES ('west', 'west/unit/inf', 'unit', 'lasting', '$FIRST', 'infinity', 300, '$ABS')"
 # With the privilege it is still the server's: the owner's own insert gets now().
 ok "the owner inserts with a recorded_at of its own choosing" sq "SET ROLE well_ops_owner; INSERT INTO expectation_findings ($COLS, recorded_at) VALUES ('west', 'west/unit/owner', 'unit', 'lasting', '$FIRST', $(ago '1 minute'), 300, '$ABS', '2020-01-01 00:00:00+00')"
 is "and the row carries the server's time all the same" t "SELECT recorded_at > now() - interval '10 minutes' FROM expectation_findings WHERE signal = 'west/unit/owner'"
@@ -199,7 +199,8 @@ is "and the row carries the server's time all the same" t "SELECT recorded_at > 
 by "cleared with no lasting row before it" 'needs the lasting row' w "$(row cleared "$(ago '1 hour')" west/unit/orphan)"
 by "withdrawn with no lasting row before it" 'needs the lasting row' w "$(row withdrawn "$(ago '1 hour')" west/unit/orphan)"
 by "cleared for another first-seen time than the finding's" 'needs the lasting row' w "$INS VALUES ('west', 'west/unit/longago', 'unit', 'cleared', now() - interval '364 days', $(ago '30 seconds'), 300, '$ABS')"
-by "cleared for another host than the finding's" 'needs the lasting row' w "$INS VALUES ('east', 'west/unit/longago', 'unit', 'cleared', now() - interval '365 days', $(ago '30 seconds'), 300, '$ABS')"
+# west/unit/owner is open with the very first-seen time FIRST: only the host is another.
+by "cleared for another host than the finding's" 'needs the lasting row' w "$INS VALUES ('east', 'west/unit/owner', 'unit', 'cleared', '$FIRST', now(), 300, '$ABS')"
 ok "a third finding" w "$(row lasting "$(ago '90 minutes')" west/unit/third)"
 by "cleared dated before its lasting row was seen" 'needs the lasting row' w "$(row cleared "$(ago '100 minutes')" west/unit/third)"
 by "cleared dated at the very time its lasting row was seen" 'needs the lasting row' w "$(row cleared "(SELECT seen_at FROM expectation_findings_open WHERE signal = 'west/unit/third')" west/unit/third)"
@@ -266,6 +267,11 @@ bad "a window below zero" "${G/ 300,/ -1,}"
 bad "lasting, and seen inside its window" "${G/interval \'2 hours\', now() - interval \'1 hour\'/interval \'64 minutes\', now() - interval \'1 hour\'}"
 bad "seen before it was first seen" "${G/interval \'2 hours\'/interval \'30 minutes\'}"
 bad "no first-seen time" "${G/now() - interval \'2 hours\'/NULL}"
+# The order of the two times by its own rule: for a lasting row the window says
+# it too, and for a closing one the trigger, so the trigger is switched off
+# here, in a transaction that ends.
+by "a closing row seen before it was first seen, with the trigger out of the way" expectation_findings_order \
+	sq "BEGIN; ALTER TABLE expectation_findings DISABLE TRIGGER trg_expectation_findings_hold; $INS VALUES ('west', 'west/unit/order', 'unit', 'cleared', now(), now() - interval '1 hour', 300, '$ABS'); ROLLBACK"
 is "none of them is in the table" 0 "SELECT count(*) FROM expectation_findings WHERE signal NOT IN ('west/unit/app', 'west/unit/other', 'west/unit/good', 'west/unit/third', 'west/unit/longago', 'west/unit/owner') OR host <> 'west' OR event = 'reopened'"
 # Said in the header, and so here: one login writes for every host.
 ok "a row for another host by the same login is taken (one login for all hosts)" w "$INS VALUES ('east', 'east/unit/app', 'unit', 'lasting', now() - interval '2 hours', now() - interval '1 hour', 300, '$ABS')"
