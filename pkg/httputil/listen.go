@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -25,6 +27,29 @@ func ListenAddrs(list string) []string {
 		}
 	}
 	return out
+}
+
+// ListenSetting is the listen list of the environment variable name, or every
+// interface on port when it is unset. An entry that is not host:port, or a
+// value that names no address, is an error: a service told where to listen
+// never listens elsewhere instead.
+func ListenSetting(name, port string) ([]string, error) {
+	v := os.Getenv(name)
+	if v == "" {
+		return []string{":" + port}, nil
+	}
+	addrs := ListenAddrs(v)
+	if len(addrs) == 0 {
+		return nil, fmt.Errorf("%s %q: no address", name, v)
+	}
+	for _, a := range addrs {
+		if _, p, err := net.SplitHostPort(a); err != nil {
+			return nil, fmt.Errorf("%s: %q: want host:port", name, a)
+		} else if n, err := strconv.ParseUint(p, 10, 16); err != nil || n == 0 {
+			return nil, fmt.Errorf("%s: %q: want a port from 1 to 65535", name, a)
+		}
+	}
+	return addrs, nil
 }
 
 // ListenAll opens a TCP listener on every address, or none: on an error the

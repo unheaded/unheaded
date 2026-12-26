@@ -25,6 +25,23 @@ func TestListenAddrs(t *testing.T) {
 	}
 }
 
+func TestListenSetting(t *testing.T) {
+	const name = "HTTPUTIL_TEST_LISTEN"
+	if got, err := ListenSetting(name, "20001"); err != nil || !reflect.DeepEqual(got, []string{":20001"}) {
+		t.Errorf("unset: %q, %v; want every interface on the port", got, err)
+	}
+	t.Setenv(name, "127.0.0.1:1, [::1]:2")
+	if got, err := ListenSetting(name, "20001"); err != nil || !reflect.DeepEqual(got, []string{"127.0.0.1:1", "[::1]:2"}) {
+		t.Errorf("two addresses: %q, %v", got, err)
+	}
+	for _, bad := range []string{" , ", "127.0.0.1", "20001", "::1", "127.0.0.1:", "127.0.0.1:0", "127.0.0.1:65536", "127.0.0.1:http", "127.0.0.1:1,x"} {
+		t.Setenv(name, bad)
+		if got, err := ListenSetting(name, "20001"); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%q: %q, %v; want an error that names the setting", bad, got, err)
+		}
+	}
+}
+
 func TestListenAll_OpensEveryAddress(t *testing.T) {
 	lns, err := ListenAll([]string{"127.0.0.1:0", "127.0.0.1:0"})
 	if err != nil {
