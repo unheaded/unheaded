@@ -472,6 +472,21 @@ func TestStore_WithoutItsState(t *testing.T) {
 	if err := s.load(); err != nil || s.kept.Head != end || len(*said) != 1 || (*said)[0].Kind != KindReceiver {
 		t.Errorf("%v at %+v, %v", err, s.kept.Head, *said)
 	}
+	// It goes on where the files end, also when the last one is closed already.
+	if err := data.Seal("west/full/" + s.kept.File); err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []disk.FS{memdisk.New(), s.state} {
+		s, _ = testStore(t, data, state)
+		more, next := lines(t, end, 3)
+		if h, no, err := s.append(more); err != nil || no != "" || h != next {
+			t.Fatalf("%+v %q %v", h, no, err)
+		}
+		end = next
+		if r, err := Verify(data, "west/full", nil); err != nil || len(r.Breaks) != 0 || r.Head != end {
+			t.Errorf("%+v %v", r, err)
+		}
+	}
 }
 
 func TestStore_LivesADay(t *testing.T) {

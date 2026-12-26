@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"path"
 	"strconv"
 	"strings"
@@ -212,15 +213,24 @@ func (s *store) scan(name string, last bool) error {
 		}
 		return nil
 	}
-	if s.cur, err = s.data.Append(full); err != nil {
-		return err
-	}
+	s.kept.File = name // also where what was known before is gone
 	s.size = good
 	s.today += good
-	if len(rest) == 0 {
+	if len(rest) > 0 {
+		if err := s.setAside(name, rest); err != nil {
+			return err
+		}
+	}
+	s.cur, err = s.data.Append(full)
+	if errors.Is(err, fs.ErrPermission) {
+		// Closed already: the disk kept that and lost what came after it. The next
+		// line begins the next file.
+		if len(rest) > 0 {
+			s.alarm(Alarm{Kind: KindReceiver, Stream: s.stream, Text: fmt.Sprintf("the closed file %s is not as it was written, after byte %d", name, good)})
+		}
 		return nil
 	}
-	if err := s.setAside(name, rest); err != nil {
+	if err != nil || len(rest) == 0 {
 		return err
 	}
 	return errors.Join(s.cur.Truncate(good), s.cur.Sync())

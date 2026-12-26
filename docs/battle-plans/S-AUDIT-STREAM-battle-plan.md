@@ -5,7 +5,7 @@ Copyright (c) 2026 Stevie Bellis.
 # S-AUDIT-STREAM BATTLE PLAN: 8 Phases, 47 Steps
 
 **Date**: 2026-12-26
-**Status**: in work. Stevie lifted the plan freeze for ADR-167 alone on 2026-12-26: plan, build and test. Nothing is installed by an agent; Phase 7 is his, by hand.
+**Status**: Phases 0 to 6 built 2026-12-26 on `feat/audit-stream`; a fresh review (Appendix A) and Phase 7 are open. Stevie lifted the plan freeze for ADR-167 alone on 2026-12-26: plan, build and test. Nothing is installed by an agent; Phase 7 is his, by hand.
 **Sprint**: S-AUDIT-STREAM. ADR-167: what shows who did what leaves the Kingdom live, to two places its agents cannot touch.
 **Prerequisite**: `fix/audit-chain` (migration 078, `pkg/audit/chain`) reviewed and merged; west's `auditd` rules loaded (`deploy/audit/`, since 2026-12-26).
 **Target**:
@@ -105,58 +105,58 @@ For Stevie before it is built: `wiki/Zhen-Audit.md` promises no prompt text in t
 
 ## PHASE 1: THE LINE (Steps 6-11), `pkg/auditstream`
 
-- [ ] **Step 6** [TEST]: a line written and read is the same bytes; any changed byte is found; a second spelling of the same line is refused; the hash by `sha384sum`.
-- [ ] **Step 7** [W]: the line, the checker (gap, break, rewritten, new life), the goodbye's signature.
-- [ ] **Step 8** [TEST][W]: keys and pins: a wrong certificate on either side, TLS 1.2, a classical group, AES-128, a certificate checked in 1970.
-- [ ] **Step 9** [W]: a fuzz target over the parser.
-- [ ] **Step 10** [V]: only the standard library and `pkg/tls/aes256` below it.
-- [ ] **Step 11** [C]: **PHASE 1 EXIT GATE**: green with `-race`; mutants red.
+- [x] **Step 6** [TEST]: a line written and read is the same bytes; any changed byte is found; a second spelling of the same line is refused; the hash by `sha384sum`.
+- [x] **Step 7** [W]: the line, the checker (gap, break, rewritten, new life), the goodbye's signature.
+- [x] **Step 8** [TEST][W]: keys and pins: a wrong certificate on either side, TLS 1.2, a classical group, AES-128, a certificate checked in 1970.
+- [x] **Step 9** [W]: a fuzz target over the parser.
+- [x] **Step 10** [V]: only the standard library and `pkg/tls/aes256` below it.
+- [x] **Step 11** [C]: **PHASE 1 EXIT GATE**: green with `-race`; mutants red.
 
 ## PHASE 2: THE SPOOL (Steps 12-17)
 
-- [ ] **Step 12** [TEST]: a file system in memory that loses power: unsynced bytes gone, half there or garbage; unsynced names gone or there; a disk that fills.
-- [ ] **Step 13** [TEST]: power lost after every single step of append, roll, trim and new life: what was reported safe is there, the chain is whole, the next append follows.
-- [ ] **Step 14** [W]: segments, `fsync` before a line may be sent, bounds, the reserve, the kept lines, a new life with the unacknowledged lines carried over.
-- [ ] **Step 15** [TEST][W]: `zhen` made from `full`: filter, own numbers, resume after a loss, a full `zhen` drops and says so without holding `full` up.
-- [ ] **Step 16** [V]: a damaged segment in the middle becomes a new life, never a silent gap.
-- [ ] **Step 17** [C]: **PHASE 2 EXIT GATE**.
+- [x] **Step 12** [TEST]: a file system in memory that loses power: unsynced bytes gone, half there or garbage; unsynced names gone or there; a disk that fills.
+- [x] **Step 13** [TEST]: power lost after every single step of append, roll, trim and new life: what was reported safe is there, the chain is whole, the next append follows.
+- [x] **Step 14** [W]: segments, `fsync` before a line may be sent, bounds, the reserve, the kept lines, a new life with the unacknowledged lines carried over.
+- [x] **Step 15** [TEST][W]: `zhen` made from `full`: filter, own numbers, resume after a loss, a full `zhen` drops and says so without holding `full` up.
+- [x] **Step 16** [V]: a damaged segment in the middle becomes a new life, never a silent gap.
+- [x] **Step 17** [C]: **PHASE 2 EXIT GATE**.
 
 ## PHASE 3: THE TAPS (Steps 18-24)
 
-- [ ] **Step 18** [TEST][W]: blanking: patterns, `argv`, structured data.
-- [ ] **Step 19** [TEST][W]: `exec`: auditd's records to one event a command; rotation while it runs and while it does not; a place that is gone.
-- [ ] **Step 20** [TEST][W]: `journal`: `journalctl` from a cursor; logins, `sudo`, account changes, the services' login decisions; a cursor that is gone.
-- [ ] **Step 21** [TEST][W]: `audit_events`: by `chain_seq` as `audit_verifier`; a Well that was restored; a row with a secret.
-- [ ] **Step 22** [W]: `asked` is not built (above); Claude Code's tool actions need a hook that writes to the journal under `claude-code`, which the tap takes already.
-- [ ] **Step 23** [V]: volume and rate measured over west's own `audit.log`, read only.
-- [ ] **Step 24** [C]: **PHASE 3 EXIT GATE**.
+- [x] **Step 18** [TEST][W]: blanking: patterns, `argv`, structured data.
+- [x] **Step 19** [TEST][W]: `exec`: auditd's records to one event a command; rotation while it runs and while it does not; a place that is gone.
+- [x] **Step 20** [TEST][W]: `journal`: `journalctl` from a cursor; logins, `sudo`, account changes, the services' login decisions; a cursor that is gone.
+- [x] **Step 21** [TEST][W]: `audit_events`: by `chain_seq` as `audit_verifier`; a Well that was restored; a row with a secret.
+- [x] **Step 22** [W]: `asked` is designed and not built (above); Claude Code's tool actions need a hook that writes to the journal under `claude-code`, which the tap takes already.
+- [x] **Step 23** [V]: volume and rate measured over west's own `audit.log`, read only.
+- [x] **Step 24** [C]: **PHASE 3 EXIT GATE**.
 
 ## PHASE 4: THE RECEIVER (Steps 25-32), `cmd/audit-receiver`
 
-- [ ] **Step 25** [TEST][W]: files by day, closed ones 0400, never opened again; `ack` after `fsync`; the torn tail; its own state against its files (`cut`).
-- [ ] **Step 26** [TEST][W]: limits: connections, handshake time, line, day, disk.
-- [ ] **Step 27** [TEST][W]: the chain as it arrives, and the rows of `audit_events` inside it.
-- [ ] **Step 28** [TEST][W]: silence, by state: live, program stopped, host off.
-- [ ] **Step 29** [TEST][W]: alarms: written first, mailed with retries, one a kind and stream per `again_after`, a cap a day, never a line's content.
-- [ ] **Step 30** [W]: local commands: `keygen`, `verify`, `heads`, `test-mail`. None opens a port.
-- [ ] **Step 31** [V]: `CGO_ENABLED=0`, its dependency list held by a test.
-- [ ] **Step 32** [C]: **PHASE 4 EXIT GATE**.
+- [x] **Step 25** [TEST][W]: files by day, closed ones 0400, never opened again; `ack` after `fsync`; the torn tail; its own state against its files (`cut`).
+- [x] **Step 26** [TEST][W]: limits: connections, handshake time, line, day, disk.
+- [x] **Step 27** [TEST][W]: the chain as it arrives, and the rows of `audit_events` inside it.
+- [x] **Step 28** [TEST][W]: silence, by state: live, program stopped, host off.
+- [x] **Step 29** [TEST][W]: alarms: written first, mailed with retries, one a kind and stream per `again_after`, a cap a day, never a line's content.
+- [x] **Step 30** [W]: local commands: `keygen`, `verify`, `heads`, `test-mail`. None opens a port.
+- [x] **Step 31** [V]: `CGO_ENABLED=0`, its dependency list held by a test.
+- [x] **Step 32** [C]: **PHASE 4 EXIT GATE**.
 
 ## PHASE 5: BOTH TOGETHER (Steps 33-37)
 
-- [ ] **Step 33** [TEST]: over loopback: a cut in the middle, a replay, a forged line, a second sender, a full disk on each side, a night off, a receiver restored from an old copy, a sender restored from an old copy.
-- [ ] **Step 34** [TEST]: the two real binaries: keys made, run, killed with SIGKILL, run again, goodbye, `verify` and `heads`.
-- [ ] **Step 35** [V]: rate over loopback, size of a line.
-- [ ] **Step 36** [V]: mutants over all of it; every survivor explained or given a test.
-- [ ] **Step 37** [C]: **PHASE 5 EXIT GATE**.
+- [x] **Step 33** [TEST]: over loopback: a cut in the middle, a replay, a forged line, a second sender, a full disk on each side, a night off, a receiver restored from an old copy, a sender restored from an old copy.
+- [x] **Step 34** [TEST]: the two real binaries: keys made, run, killed with SIGKILL, run again, goodbye, `verify` and `heads`.
+- [x] **Step 35** [V]: rate over loopback, size of a line.
+- [x] **Step 36** [V]: mutants over all of it; every survivor explained or given a test.
+- [x] **Step 37** [C]: **PHASE 5 EXIT GATE**.
 
 ## PHASE 6: THE PLACE IN THE TREE (Steps 38-42)
 
-- [ ] **Step 38** [W]: `deploy/systemd/unheaded-audit-sender.service`, its account, its example; `deploy/audit-receiver/` for the box: unit, sealing timer, example, `README.md` with the steps.
-- [ ] **Step 39** [W]: `wiki/Audit-Stream.md`; the lists the gates hold (binaries, man pages, log sources, crypto inventory, live paths, uids).
-- [ ] **Step 40** [V]: gosec, golangci-lint, govulncheck, the light gates.
-- [ ] **Step 41** [W]: rules that read the sender's series wait for Phase 7: no rule may read a series nobody makes.
-- [ ] **Step 42** [C]: **PHASE 6 EXIT GATE**: the report; a fresh reviewer (Appendix A).
+- [x] **Step 38** [W]: `deploy/systemd/unheaded-audit-sender.service`, its account, its example; `deploy/audit-receiver/` for the box: unit, sealing timer, example, `README.md` with the steps.
+- [x] **Step 39** [W]: `wiki/Audit-Stream.md`; the lists the gates hold (binaries, man pages, log sources, crypto inventory, live paths, uids).
+- [x] **Step 40** [V]: gosec, golangci-lint, govulncheck, the light gates.
+- [x] **Step 41** [W]: rules that read the sender's series wait for Phase 7: no rule may read a series nobody makes.
+- [x] **Step 42** [C]: **PHASE 6 EXIT GATE**: the report; a fresh reviewer (Appendix A).
 
 ## PHASE 7: STEVIE, BY HAND (Steps 43-47)
 

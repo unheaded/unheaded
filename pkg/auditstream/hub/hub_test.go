@@ -595,8 +595,12 @@ func TestStream_ReceiverFromAnOldCopy(t *testing.T) {
 		w.box.down()
 		data, state := w.box.data.Copy(), w.box.state.Copy()
 		w.box.up()
-		w.exec.more(100)
-		w.arrived(110, 0)
+		w.exec.more(50)
+		w.arrived(60, 0)
+		w.asked.more(1) // orion is told of a line in the middle
+		w.arrived(60, 1)
+		w.exec.more(50)
+		w.arrived(110, 1)
 		w.box.down()
 		w.box.data = data
 		if young {
@@ -606,14 +610,14 @@ func TestStream_ReceiverFromAnOldCopy(t *testing.T) {
 		w.box.up()
 		w.exec.more(1)
 		eventually(t, "the next line", func() bool {
-			got := numbers(w.box.lines(full))
+			got := numbers(only(w.box.lines(full), "exec"))
 			return len(got) > 0 && got[len(got)-1] == 111
 		})
 		w.asked.more(1)
-		w.arrived(0, 1)
+		w.arrived(0, 2)
 		w.down()
 		if young {
-			w.whole(111, 1)
+			w.whole(111, 2)
 			if k := w.box.kinds(); len(k) != 0 {
 				t.Errorf("mails: %v", k)
 			}
