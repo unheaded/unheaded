@@ -136,7 +136,8 @@ type VolumeRule struct {
 }
 
 // Defaults are the windows of a row that names none (Stevie, 2026-11-03,
-// answer 4). Every one must be set in the file: none is assumed here.
+// answer 4). Every one must be set in the file, none is assumed here, but for
+// PlannedStopMax, which came later: a registry without it still loads.
 type Defaults struct {
 	HeartbeatMaxSilence Window `yaml:"heartbeat_max_silence"`
 	TimerFactor         int    `yaml:"timer_factor"`
@@ -153,11 +154,24 @@ type Defaults struct {
 	// left out by a registry no rule is made from; `warden rules` refuses to
 	// guess it.
 	BootGrace Window `yaml:"boot_grace"`
+	// PlannedStopMax is the longest planned-stop mark. planned-stop.sh reads
+	// the same key and writes none that is longer; a generated rule honours
+	// none. Read it with LongestPlannedStop.
+	PlannedStopMax Window `yaml:"planned_stop_max"`
 	// Ceilings bound max_silence by kind, for a row that has no cadence to be
 	// held against: a unit that may be down for a year is never missing.
 	// The entry "stated" is for a cadence that the tree does not show.
 	Ceilings map[string]Window `yaml:"ceilings"`
 	Volume   VolumeRule        `yaml:"volume"`
+}
+
+// LongestPlannedStop is PlannedStopMax, or 30 days for a registry without it
+// (scripts/monitoring/planned-stop.sh assumes the same).
+func (d Defaults) LongestPlannedStop() time.Duration {
+	if d.PlannedStopMax == "" {
+		return defaultPlannedStop
+	}
+	return d.PlannedStopMax.Duration()
 }
 
 // The states of a host's warden.
@@ -182,7 +196,12 @@ const (
 	maxReview  = 180 * 24 * time.Hour
 	maxHostUp  = 60 * 24 * time.Hour
 	maxGrace   = 6 * time.Hour
+	// A forgotten mark for "all" mutes a host until it ends.
+	// planned-stop.sh has the same bound.
+	maxPlannedStop = 90 * 24 * time.Hour
 )
+
+const defaultPlannedStop = 30 * 24 * time.Hour
 
 // Day is a date, YYYY-MM-DD.
 type Day string
@@ -553,6 +572,12 @@ func (f *File) validateHead() []error {
 			errs = append(errs, fmt.Errorf("defaults.boot_grace: %w", err))
 		}
 		atMost("boot_grace", d.BootGrace, maxGrace)
+	}
+	if d.PlannedStopMax != "" {
+		if _, err := ParseWindow(string(d.PlannedStopMax)); err != nil {
+			errs = append(errs, fmt.Errorf("defaults.planned_stop_max: %w", err))
+		}
+		atMost("planned_stop_max", d.PlannedStopMax, maxPlannedStop)
 	}
 	for _, k := range ceilingKinds {
 		if _, err := ParseWindow(string(d.Ceilings[k])); err != nil {
