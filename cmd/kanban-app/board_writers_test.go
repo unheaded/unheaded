@@ -117,7 +117,9 @@ func (m *memWell) CreateTask(t *Task) (*Task, error) {
 	if _, ok := m.rows[t.ID]; ok {
 		return nil, ErrStoreExists
 	}
-	saved := m.writeLocked(*t)
+	own := *t
+	own.GUID = "made-by-the-well"
+	saved := m.writeLocked(own)
 	return &saved, nil
 }
 
@@ -590,7 +592,9 @@ func TestInboundOldCopy_ChangesNothing(t *testing.T) {
 		b, _ := json.Marshal(c)
 		return &wotanClient.Message{Topic: topic, Payload: string(b)}
 	}
-	w := newMemWell(card("a"), card("b"), card("c"))
+	c := card("c")
+	c.GUID = "made-by-the-well"
+	w := newMemWell(card("a"), card("b"), c)
 	var told []string
 	tm, err := NewTaskManager(mock.NewMockClient(mock.WithAutoApprove()), func(kind string, _ interface{}) { told = append(told, kind) }, w)
 	if err != nil {
@@ -619,9 +623,6 @@ func TestInboundOldCopy_ChangesNothing(t *testing.T) {
 	w.mu.Unlock()
 	for _, topic := range []string{TopicTasksCreated, TopicTasksUpdated, TopicTasksDeleted} {
 		for id, old := range echo {
-			if id == "c" && topic == TopicTasksCreated {
-				continue // a create of a card that never was is a new card
-			}
 			if err := tm.handleMessage(msg(topic, old)); err != nil {
 				t.Errorf("%s of an old %s: %v", topic, id, err)
 			}
@@ -629,6 +630,11 @@ func TestInboundOldCopy_ChangesNothing(t *testing.T) {
 	}
 	if w.row("a") != theirs || w.row("b") != gone || w.row("c").ID != "" {
 		t.Errorf("an old copy wrote: a %+v, b %+v, c %+v", w.row("a"), w.row("b"), w.row("c"))
+	}
+
+	// A card the Well never had has no GUID: it is new.
+	if err := tm.handleMessage(msg(TopicTasksCreated, card("new"))); err != nil || w.row("new").GUID == "" || tm.get("new") == nil {
+		t.Errorf("a new card by bus: %v, row %+v", err, w.row("new"))
 	}
 
 	// A change made on the card as it is is applied, by its fields.

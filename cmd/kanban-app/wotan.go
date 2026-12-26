@@ -509,6 +509,11 @@ func (tm *TaskManager) writeInbound(in inbound) (*Task, error) {
 	case "task.deleted":
 		return &in.task, w.DeleteTask(in.task.ID, in.task.UpdatedAt)
 	case "task.created":
+		if in.task.GUID != "" {
+			// The Well makes the GUID, so this card was in it once: if it is
+			// gone now, somebody removed it.
+			return nil, ErrStoreExists
+		}
 		return w.CreateTask(&in.task)
 	}
 	now := tm.get(in.task.ID)
