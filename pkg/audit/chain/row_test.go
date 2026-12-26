@@ -48,7 +48,7 @@ func TestComputeV2_CoversEveryField(t *testing.T) {
 	rt := reflect.TypeFor[Row]()
 	for i := range rt.NumField() {
 		name := rt.Field(i).Name
-		if name == "ChainHash" {
+		if name == "ChainHash" || name == "Unreadable" {
 			continue
 		}
 		for _, null := range []bool{false, true} {
@@ -123,7 +123,6 @@ func TestCanonicalJSON(t *testing.T) {
 		{`{"n":-0}`, `{"n":0}`, `{"n":0.00}`, `{"n":0e5}`},
 		{`{"s":"\u003ca\u003e"}`, `{"s":"<a>"}`},
 		{"{\"s\":\"\\ufffd\"}", "{\"s\":\"\xef\xbf\xbd\"}"},
-		{`{"a":1,"a":2}`, `{"a":2}`},
 		{`{}`, ` { } `},
 		{`[1,"2",null,true,false,{"x":[]}]`, `[1, "2", null, true, false, {"x": []}]`},
 	}
@@ -145,7 +144,7 @@ func TestCanonicalJSON(t *testing.T) {
 	seen := map[string]string{}
 	for _, s := range []string{`{}`, `[]`, `null`, `""`, `"null"`, `0`, `"0"`, `1`, `-1`, `10`, `0.1`, `true`, `false`, `"true"`,
 		`["a","b"]`, `["ab"]`, `["b","a"]`, `[["a"],"b"]`, `[["a","b"]]`, `{"a":"b"}`, `{"b":"a"}`, `{"a":{"b":1}}`, `{"a":1,"b":1}`,
-		`9007199254740992`, `9007199254740993`, `{"a":[1,2]}`, `{"a":[12]}`} {
+		`"\ud83d\ude00"`, `"\\ud800"`, `9007199254740992`, `9007199254740993`, `{"a":[1,2]}`, `{"a":[12]}`} {
 		got, err := canonicalJSON(s)
 		if err != nil {
 			t.Fatalf("%s: %v", s, err)
@@ -155,7 +154,7 @@ func TestCanonicalJSON(t *testing.T) {
 		}
 		seen[string(got)] = s
 	}
-	for _, bad := range []string{``, `{`, `{} {}`, `{"a":1e99999999999}`, `nope`} {
+	for _, bad := range []string{``, `{`, `{} {}`, `{"a":1e99999999999}`, `nope`, `{"a":1,"a":2}`, `{"x":{"a":1,"b":2,"a":1}}`, `"\ud800"`, `"\udc00"`, `"\ud800\u0041"`, "\"\xff\"", strings.Repeat("[", 2000) + strings.Repeat("]", 2000)} {
 		if _, err := canonicalJSON(bad); err == nil {
 			t.Errorf("%q was taken as JSON", bad)
 		}
@@ -205,5 +204,19 @@ func TestValidV1(t *testing.T) {
 	r.Hash = (&audit.AuditEvent{ID: "x", Type: "system"}).ComputeHash()
 	if r.ValidV1() {
 		t.Error("a row whose time is no time (infinity) is valid")
+	}
+}
+
+// The form of the input is what every stored row was hashed over: it never
+// changes for version 2. Each field is its name and value with their lengths.
+func TestComputeV2_Golden(t *testing.T) {
+	const want = "4d7273586f38627def8a703d85ee674bd6466235073c807e460fea1b1ec31364b61b1a5f48df631b031cd8b46f25c9af"
+	if got := mustHash(t, sampleRow()); got != want {
+		t.Errorf("%s, want %s", got, want)
+	}
+	r := sampleRow()
+	r.Unreadable = "why"
+	if _, err := r.ComputeV2(); err == nil {
+		t.Error("a row that could not be read was hashed")
 	}
 }

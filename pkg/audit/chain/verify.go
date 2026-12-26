@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/sha512"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"hash"
 	"slices"
@@ -34,6 +33,9 @@ const (
 	// Version: a row under a hash version this program does not know, or one
 	// that went back to version 1 after version 2 began.
 	Version Kind = "version"
+	// Unreadable: a row whose contents the check cannot read, so nothing is
+	// known of them. A program of ours writes none.
+	Unreadable Kind = "unreadable"
 	// Cut: an anchor saw more rows than there are now.
 	Cut Kind = "cut"
 	// Rewritten: an anchor saw another hash at a row, so the chain from there
@@ -65,8 +67,12 @@ type Report struct {
 	Head         string `json:"head,omitempty" yaml:"head,omitempty"` // the newest row's hash
 	LegacyDigest string `json:"legacy_digest" yaml:"legacy_digest"`   // SHA-384 over every column of every version 1 row
 	Anchored     bool   `json:"anchored" yaml:"anchored"`             // an anchor was compared
-	// Findings, in the order of the chain. At most Options.MaxFindings; More
-	// says the check stopped there.
+	// Breaks is how many there are, Open how many of them nobody has accepted.
+	// The check always reads to the end.
+	Breaks int64 `json:"breaks" yaml:"breaks"`
+	Open   int64 `json:"open" yaml:"open"`
+	// Findings names them in the order of the chain: the first MaxFindings of
+	// the open ones and as many of the accepted. More says there are others.
 	Findings []Finding `json:"findings" yaml:"findings"`
 	More     bool      `json:"more,omitempty" yaml:"more,omitempty"`
 }
@@ -81,8 +87,8 @@ func (r *Report) Broken() *Finding {
 	return nil
 }
 
-// Whole reports whether every row was read and no break is left unaccepted.
-func (r *Report) Whole() bool { return r.Broken() == nil && !r.More }
+// Whole reports whether no break is left unaccepted. Every row was read.
+func (r *Report) Whole() bool { return r.Open == 0 }
 
 // Anchor is the anchor to keep of a whole chain.
 func (r *Report) Anchor(at time.Time) Anchor {
@@ -120,15 +126,11 @@ type Options struct {
 	// or a place of 0, is the beginning.
 	After       *Anchor
 	Accepted    map[string]string // marks of breaks a person has accepted, with the reason
-	MaxFindings int               // stop after this many; 0 is DefaultMaxFindings
+	MaxFindings int               // how many breaks to name; 0 is DefaultMaxFindings
 }
 
-// DefaultMaxFindings bounds a report. A chain with more breaks than this is
-// broken; the rest adds nothing.
+// DefaultMaxFindings bounds the breaks a report names. The rest are counted.
 const DefaultMaxFindings = 100
-
-// errEnough stops the check at MaxFindings.
-var errEnough = errors.New("enough findings")
 
 // Verify reads the whole chain once and says where it breaks. The error is
 // for a chain it could not read; a broken one is a Report.
@@ -140,14 +142,10 @@ func Verify(ctx context.Context, src Source, opt Options) (*Report, error) {
 	}
 	v := &verifier{src: src, opt: opt, rep: &Report{Findings: []Finding{}}, legacy: sha512.New384()}
 	v.rep.Anchored = opt.Anchor != nil
-	err := v.run(ctx)
-	if errors.Is(err, errEnough) {
-		v.rep.More = true
-		err = nil
-	}
-	if err != nil {
+	if err := v.run(ctx); err != nil {
 		return nil, err
 	}
+	v.rep.More = v.rep.Breaks > int64(len(v.rep.Findings))
 	return v.rep, nil
 }
 
@@ -161,6 +159,8 @@ type verifier struct {
 	// it: one, or two where its hash was changed and its contents were not.
 	prev   *Row
 	before []string
+
+	named [2]int // breaks named: open, accepted
 }
 
 func (v *verifier) run(ctx context.Context) error {
@@ -181,31 +181,51 @@ func (v *verifier) run(ctx context.Context) error {
 	return v.compareAnchor()
 }
 
-// add records a break. evidence is what makes this break this one.
+// naming is how a break is called: its kind, the row it is said of and why. To
+// find that out may take lookups over the whole table.
+type naming func() (kind Kind, at *Row, how string, err error)
+
+// add records a break whose kind is known.
 func (v *verifier) add(kind Kind, r *Row, how string, evidence ...string) error {
-	f := Finding{Kind: kind, How: how}
-	parts := append([]string{string(kind)}, evidence...)
+	return v.found(string(kind), r, evidence, func() (Kind, *Row, string, error) { return kind, r, how, nil })
+}
+
+// found records a break. Its mark is made of what is wrong, everything the row
+// holds and the evidence, and not of its name: a break past the ones to be named
+// is counted, open or accepted, and costs no lookup.
+func (v *verifier) found(wrong string, r *Row, evidence []string, call naming) error {
+	parts := append([]string{wrong}, evidence...)
 	if r != nil {
-		f.ID, f.At = r.ID, instant(r.OccurredAt)
-		if r.Seq != nil {
-			f.Seq = *r.Seq
-		}
-		contents, err := r.ComputeV2()
-		if err != nil {
-			contents = err.Error()
-		}
-		parts = append(parts, r.ID, strconv.FormatInt(f.Seq, 10), contents, text(r.ChainHash))
+		parts = append(parts, r.identity(), text(r.ChainHash))
 	}
 	h := sha512.New384()
 	for _, p := range parts {
 		writeText(h, p)
 	}
-	f.Mark = hex.EncodeToString(h.Sum(nil))[:32]
-	_, f.Accepted = v.opt.Accepted[f.Mark]
-	v.rep.Findings = append(v.rep.Findings, f)
-	if len(v.rep.Findings) >= v.opt.MaxFindings {
-		return errEnough
+	mark := hex.EncodeToString(h.Sum(nil))[:32]
+	_, accepted := v.opt.Accepted[mark]
+	class := 1
+	v.rep.Breaks++
+	if !accepted {
+		class = 0
+		v.rep.Open++
 	}
+	if v.named[class] >= v.opt.MaxFindings {
+		return nil
+	}
+	v.named[class]++
+	kind, at, how, err := call()
+	if err != nil {
+		return err
+	}
+	f := Finding{Kind: kind, How: how, Mark: mark, Accepted: accepted}
+	if at != nil {
+		f.ID, f.At = at.ID, instant(at.OccurredAt)
+		if at.Seq != nil {
+			f.Seq = *at.Seq
+		}
+	}
+	v.rep.Findings = append(v.rep.Findings, f)
 	return nil
 }
 
@@ -243,6 +263,9 @@ func (v *verifier) legacyRows(ctx context.Context, first *Row) error {
 			return ctx.Err()
 		}
 		v.rep.LegacyRows++
+		// Every one of them, the late ones too: the digest is what an anchor
+		// has of them, who acted with it.
+		writeText(v.legacy, cur.identity())
 		switch {
 		case cur.Version != nil && *cur.Version != Version1, cur.ChainHash != nil:
 			if err := v.add(Version, cur, fmt.Sprintf("it says hash version %s and has no place in the chain", number(cur.Version))); err != nil {
@@ -255,11 +278,6 @@ func (v *verifier) legacyRows(ctx context.Context, first *Row) error {
 			}
 			continue
 		}
-		contents, err := cur.ComputeV2()
-		if err != nil {
-			return err
-		}
-		writeText(v.legacy, contents)
 		if err := v.legacyRow(ctx, cur); err != nil {
 			return err
 		}
@@ -269,7 +287,11 @@ func (v *verifier) legacyRows(ctx context.Context, first *Row) error {
 }
 
 func (v *verifier) legacyRow(ctx context.Context, cur *Row) error {
-	if !cur.ValidV1() {
+	if _, err := cur.ComputeV2(); err != nil {
+		if err := v.add(Unreadable, cur, err.Error()); err != nil {
+			return err
+		}
+	} else if !cur.ValidV1() {
 		if err := v.add(Changed, cur, "its contents do not give its hash"); err != nil {
 			return err
 		}
@@ -408,10 +430,7 @@ func (v *verifier) place(ctx context.Context, rows []*Row) error {
 			return err
 		}
 	}
-	good, err := v.pick(rows, gap)
-	if err != nil {
-		return err
-	}
+	good := v.pick(rows, gap)
 	for i, r := range rows {
 		if i == good && len(rows) > 1 {
 			continue
@@ -424,11 +443,9 @@ func (v *verifier) place(ctx context.Context, rows []*Row) error {
 	v.rep.LastSeq, v.rep.Head = seq, text(r.ChainHash)
 	v.prev, v.before = r, nil
 	for _, r := range rows {
-		contents, err := r.ComputeV2()
-		if err != nil {
-			return err
+		if contents, err := r.ComputeV2(); err == nil {
+			v.before = append(v.before, contents)
 		}
-		v.before = append(v.before, contents)
 		if r.ChainHash != nil {
 			v.before = append(v.before, *r.ChainHash)
 		}
@@ -438,72 +455,69 @@ func (v *verifier) place(ctx context.Context, rows []*Row) error {
 
 // pick is the row that belongs at a place where several stand: the one that
 // holds and follows, or the first.
-func (v *verifier) pick(rows []*Row, gap bool) (int, error) {
+func (v *verifier) pick(rows []*Row, gap bool) int {
 	for i, r := range rows {
-		ok, err := holds(r)
-		if err != nil {
-			return 0, err
-		}
-		if ok && (gap || v.follows(r)) {
-			return i, nil
+		if holds(r) && (gap || v.follows(r)) {
+			return i
 		}
 	}
-	return 0, nil
+	return 0
 }
 
 // holds reports whether a version 2 row's contents give its hash.
-func holds(r *Row) (bool, error) {
+func holds(r *Row) bool {
 	if r.Version == nil || *r.Version != Version2 {
-		return false, nil
+		return false
 	}
 	want, err := r.ComputeV2()
-	return err == nil && text(r.ChainHash) == want, err
+	return err == nil && text(r.ChainHash) == want
 }
 
 func (v *verifier) chainedRow(ctx context.Context, r, good *Row, gap bool) error {
 	if r.Version == nil || *r.Version != Version2 {
 		return v.add(Version, r, fmt.Sprintf("it says hash version %s, which has no place in this chain", number(r.Version)))
 	}
-	ok, err := holds(r)
-	if err != nil {
-		return err
+	if _, err := r.ComputeV2(); err != nil {
+		return v.add(Unreadable, r, err.Error())
 	}
+	ok := holds(r)
 	switch {
 	case !ok && r != good:
 		return v.add(Inserted, r, fmt.Sprintf("%s stands at its place too, and its contents do not give its hash", name(good)))
 	case !ok:
-		return v.broken(ctx, r)
+		return v.found("contents", r, nil, func() (Kind, *Row, string, error) { return v.broken(ctx, r) })
 	case r != good && v.follows(r):
-		return v.add(Fork, r, fmt.Sprintf("it and %s follow the same row", name(good)))
+		return v.add(Fork, r, fmt.Sprintf("it and %s follow the same row", name(good)), text(good.ChainHash))
 	case r != good:
 		return v.add(Inserted, r, fmt.Sprintf("%s stands at its place too, and it does not follow the row before", name(good)))
 	case gap || v.follows(r):
 		return nil
 	}
-	// The row is as it was written, and the one before it is not the one it
-	// was written after.
+	return v.found("link", r, v.before, func() (Kind, *Row, string, error) { return v.unlinked(ctx, r) })
+}
+
+// unlinked says how a row that is as it was written comes to stand after another
+// than the one it was written after.
+func (v *verifier) unlinked(ctx context.Context, r *Row) (Kind, *Row, string, error) {
 	if v.prev != nil && v.prev.Seq != nil {
 		named, err := v.src.ByHash(ctx, r.PreviousHash)
 		if err != nil {
-			return err
+			return "", nil, "", err
 		}
 		if named == nil {
-			return v.add(Changed, v.prev, fmt.Sprintf("it was written again with a hash of its own: %s names another", name(r)), r.PreviousHash)
+			return Changed, v.prev, fmt.Sprintf("it was written again with a hash of its own: %s names another", name(r)), nil
 		}
 	}
 	kind, how, err := v.misplaced(ctx, r)
-	if err != nil {
-		return err
-	}
-	return v.add(kind, r, how)
+	return kind, r, how, err
 }
 
 // broken says how a row whose contents do not give its hash was changed: it
 // may have been moved as it was.
-func (v *verifier) broken(ctx context.Context, r *Row) error {
+func (v *verifier) broken(ctx context.Context, r *Row) (Kind, *Row, string, error) {
 	named, err := v.src.ByHash(ctx, r.PreviousHash)
 	if err != nil {
-		return err
+		return "", nil, "", err
 	}
 	if named != nil && named.Seq != nil {
 		// The row it follows may have been moved too, so its place is tried
@@ -511,14 +525,12 @@ func (v *verifier) broken(ctx context.Context, r *Row) error {
 		for _, seq := range []int64{*named.Seq + 1, *named.Seq, *r.Seq + 1, *r.Seq - 1} {
 			moved := *r
 			moved.Seq = &seq
-			if ok, err := holds(&moved); err != nil {
-				return err
-			} else if ok {
-				return v.add(Order, r, fmt.Sprintf("it was written as row %d", seq))
+			if holds(&moved) {
+				return Order, r, fmt.Sprintf("it was written as row %d", seq), nil
 			}
 		}
 	}
-	return v.add(Changed, r, "its contents do not give its hash")
+	return Changed, r, "its contents do not give its hash", nil
 }
 
 // anchorAt compares the rows at the anchor's place with what it saw there. Its
@@ -538,7 +550,8 @@ func (v *verifier) compareAnchor() error {
 		return nil
 	}
 	if a.Seq > v.rep.LastSeq {
-		if err := v.add(Cut, nil, fmt.Sprintf("the anchor of %s saw %d rows, up to row %d; the chain ends at row %d", a.when(), a.Rows, a.Seq, v.rep.LastSeq), a.Hash); err != nil {
+		if err := v.add(Cut, nil, fmt.Sprintf("the anchor of %s saw %d rows, up to row %d; the chain ends at row %d", a.when(), a.Rows, a.Seq, v.rep.LastSeq),
+			a.Hash, strconv.FormatInt(v.rep.LastSeq, 10), v.rep.Head); err != nil {
 			return err
 		}
 	}
@@ -546,7 +559,7 @@ func (v *verifier) compareAnchor() error {
 	// from the first one on they are closed.
 	if a.LegacyRows > v.rep.LegacyRows || a.Seq > 0 && a.LegacyDigest != v.rep.LegacyDigest {
 		return v.add(LegacyChanged, nil, fmt.Sprintf("the anchor of %s saw %d version 1 rows; now there are %d, or a field of one is another: the anchor covers who acted, their own hash does not", a.when(), a.LegacyRows, v.rep.LegacyRows),
-			a.LegacyDigest, v.rep.LegacyDigest)
+			a.LegacyDigest, v.rep.LegacyDigest, strconv.FormatInt(v.rep.LegacyRows, 10))
 	}
 	return nil
 }

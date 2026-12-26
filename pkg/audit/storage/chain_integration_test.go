@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"os"
 	"os/exec"
@@ -85,6 +86,15 @@ func event(id string) *audit.AuditEvent {
 		Resource: &audit.Resource{ID: "read_file", Type: "tool"},
 		Source:   &audit.Source{IP: "192.0.2.7", Service: "zhen-claude", RequestID: "conv"},
 		Details:  map[string]any{"decision": "allowed", "n": 1}}
+}
+
+func ptr[T any](v T) *T { return &v }
+
+// ofAgentd is an event audit_writer may record.
+func ofAgentd(id string) *audit.AuditEvent {
+	e := event(id)
+	e.Source.Service = "zhen-agentd"
+	return e
 }
 
 // oldProgram writes n rows the way a program from before 078 does.
@@ -281,9 +291,12 @@ func TestChain_AuditWriter(t *testing.T) {
 	oldProgram(t, owner, "old", 2, "")
 	ds := storageOf(t, "WELL_TEST_CHAIN_ADDER")
 	for i := range 3 {
-		if err := ds.Store(ctx, event("w-"+strconv.Itoa(i))); err != nil {
+		if err := ds.Store(ctx, ofAgentd("w-"+strconv.Itoa(i))); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := ds.Store(ctx, event("another's")); code(err) != "P0001" {
+		t.Errorf("it recorded for another service: %v", err)
 	}
 	reader := storageOf(t, "WELL_TEST_CHAIN_READER")
 	if rep := verify(t, reader, chain.Options{}); !rep.Whole() || rep.Rows != 3 || rep.LegacyRows != 2 {
@@ -323,7 +336,7 @@ func TestChain_AuditWriter(t *testing.T) {
 		if err := tx.QueryRowContext(ctx, `SELECT head_now, head_seq, head_hash FROM audit_chain_head()`).Scan(&now, &end, &prev); err != nil {
 			t.Fatal(err)
 		}
-		r := chain.RowOf(event("forged"), 0)
+		r := chain.RowOf(ofAgentd("forged"), 0)
 		prev, now = change(prev, now)
 		if err := r.Place(end+seq, prev, now); err != nil {
 			t.Fatal(err)
@@ -352,6 +365,128 @@ func TestChain_AuditWriter(t *testing.T) {
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, `SELECT audit_chain_head()`); code(err) != "P0001" {
 		t.Errorf("a snapshot from before the lock: %v", err)
+	}
+}
+
+// No login can add a row that ends the check, or that leaves no next place.
+func TestChain_NoRowEndsIt(t *testing.T) {
+	ctx := context.Background()
+	owner := open(t, "WELL_TEST_CHAIN_OWNER")
+	wipe(t, owner)
+	ops := storageOf(t, "WELL_TEST_CHAIN_WRITER")
+	if err := ops.Store(ctx, event("first")); err != nil {
+		t.Fatal(err)
+	}
+	deep := strings.Repeat("[", 5000) + strings.Repeat("]", 5000)
+	wide := `{"a": [` + strings.TrimSuffix(strings.Repeat("1e40,", 200_000), ",") + `]}`
+	forge := func(change func(*chain.Row)) error {
+		tx, err := ops.db.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback() }()
+		var now, end int64
+		var prev string
+		if err := tx.QueryRowContext(ctx, `SELECT head_now, head_seq, head_hash FROM audit_chain_head()`).Scan(&now, &end, &prev); err != nil {
+			t.Fatal(err)
+		}
+		r := chain.RowOf(event("forged"), 0)
+		if err := r.Place(end+1, prev, now); err != nil {
+			t.Fatal(err)
+		}
+		change(r)
+		if err := appendRow(ctx, tx, r); err != nil && !errors.Is(err, ErrNotReproducible) {
+			return err
+		}
+		return tx.Commit()
+	}
+	for name, change := range map[string]func(*chain.Row){
+		"a time before":  func(r *chain.Row) { *r.OccurredAt = -156_839_000_000_000_000 },
+		"a time after":   func(r *chain.Row) { *r.OccurredAt = 253_402_300_800_000_000 },
+		"deep":           func(r *chain.Row) { r.Details = deep },
+		"a large number": func(r *chain.Row) { r.Details = `{"a": [1, 1e131000]}` },
+		"a small number": func(r *chain.Row) { r.Details = `{"a": -1e-16000}` },
+		"long as text":   func(r *chain.Row) { r.Details = wide },
+		"long texts":     func(r *chain.Row) { r.ActorName = ptr(strings.Repeat("x", 70_000)) },
+		"version 3":      func(r *chain.Row) { *r.Version = 3 },
+	} {
+		if err := forge(change); code(err) != "P0001" {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// The INSERT ops_writer keeps takes no place, no version and no time of taking.
+	for column, value := range map[string]string{"hash_version": "2", "chain_seq": "9223372036854775807", "chain_hash": "repeat('a', 96)", "recorded_at": "now()"} {
+		_, err := ops.db.ExecContext(ctx, `INSERT INTO audit_events (id, occurred_at, event_type, severity, action, outcome, hash, `+column+`) VALUES ('x', now(), 'system', 'info', 'x', 'success', repeat('0', 64), `+value+`)`)
+		if code(err) != "42501" {
+			t.Errorf("ops_writer set %s: %v", column, err)
+		}
+	}
+	// What it can still insert is named, and the check goes on behind it.
+	old := func(id, at, details string) {
+		do(t, ops.db, `INSERT INTO audit_events (id, occurred_at, event_type, severity, action, outcome, hash, details) VALUES ($1, $2::timestamptz, 'system', 'info', 'x', 'success', repeat('0', 64), $3::jsonb)`, id, at, details)
+	}
+	old("o-time", "294276-01-01", "{}")
+	old("o-deep", "2026-01-01", deep)
+	old("o-numbers", "2026-01-02", `{"a": [`+strings.TrimSuffix(strings.Repeat("1e131000,", 9000), ",")+`]}`)
+	old("o-long", "2026-01-03", wide)
+	for i := range 3 {
+		if err := ops.Store(ctx, event("after-"+strconv.Itoa(i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reader := storageOf(t, "WELL_TEST_CHAIN_READER")
+	if rep := verify(t, reader, chain.Options{}); rep.Breaks != 4 || rep.LegacyRows != 4 || rep.Rows != 4 {
+		t.Errorf("late rows: %+v", rep)
+	}
+	// The same among the rows from before version 2, and in the chain by the
+	// owner's hand: a break each, with its number, and the last one still found.
+	do(t, owner, `UPDATE audit_events SET recorded_at = '2026-01-01' WHERE chain_seq IS NULL`)
+	do(t, owner, `UPDATE audit_events SET details = $1::jsonb WHERE id = 'first'`, deep)
+	do(t, owner, `UPDATE audit_events SET occurred_at = '-infinity' WHERE id = 'after-0'`)
+	do(t, owner, `UPDATE audit_events SET actor_id = 'someone else' WHERE id = 'after-2'`)
+	rep := verify(t, reader, chain.Options{})
+	kinds := map[string]chain.Kind{}
+	marks := map[string]string{}
+	for _, f := range rep.Findings {
+		kinds[f.ID] = f.Kind
+		marks[f.Mark] = "seen"
+	}
+	want := map[string]chain.Kind{"o-time": chain.Unreadable, "o-deep": chain.Unreadable, "o-numbers": chain.Unreadable, "o-long": chain.Unreadable,
+		"first": chain.Unreadable, "after-0": chain.Unreadable, "after-2": chain.Changed}
+	if !maps.Equal(kinds, want) || rep.Rows != 4 {
+		t.Errorf("%v\nwant %v", kinds, want)
+	}
+	if rep := verify(t, reader, chain.Options{Accepted: marks}); !rep.Whole() {
+		t.Errorf("accepted: %+v", rep.Broken())
+	}
+	do(t, owner, `UPDATE audit_events SET actor_id = 'someone else' WHERE id = 'o-deep'`)
+	if f := verify(t, reader, chain.Options{Accepted: marks}).Broken(); f == nil || f.ID != "o-deep" {
+		t.Errorf("an unreadable row changed again: %+v", f)
+	}
+}
+
+// A program that stops between the two calls lets the others go on.
+func TestChain_StoppedWriterLetsGo(t *testing.T) {
+	ctx := context.Background()
+	owner := open(t, "WELL_TEST_CHAIN_OWNER")
+	wipe(t, owner)
+	stopped := storageOf(t, "WELL_TEST_CHAIN_ADDER")
+	tx, err := stopped.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `SELECT audit_chain_head()`); err != nil {
+		t.Fatal(err)
+	}
+	// Whoever reads does not wait for it at all.
+	began := time.Now()
+	verify(t, storageOf(t, "WELL_TEST_CHAIN_READER"), chain.Options{})
+	if took := time.Since(began); took > 2*time.Second {
+		t.Errorf("a check waited %v for a writer", took)
+	}
+	if err := storageOf(t, "WELL_TEST_CHAIN_WRITER").Store(ctx, event("next")); err != nil {
+		t.Errorf("the next writer: %v", err)
 	}
 }
 
@@ -431,14 +566,14 @@ func FuzzChain_EveryEventIsOneRow(f *testing.F) {
 		}
 		e := &audit.AuditEvent{ID: id, Timestamp: time.Unix(at, int64(shape)), Type: audit.EventType(typ), Severity: audit.Severity(key), Action: action,
 			Outcome: audit.Outcome(value), Actor: &audit.Actor{ID: actor, Type: key, Name: value}, Resource: &audit.Resource{ID: value, Type: typ},
-			Source: &audit.Source{IP: key, Service: actor, RequestID: value}, Signature: value, Details: map[string]any{key: v, "decision": actor}}
+			Source: &audit.Source{IP: key, Service: "zhen-agentd", RequestID: value}, Signature: value, Details: map[string]any{key: v, "decision": actor}}
 		if err := ds.Store(context.Background(), e); err != nil {
 			t.Fatalf("content kept its own event out: %v", err)
 		}
 		if got, err := reader.Get(context.Background(), e.ID); err != nil || !got.VerifyHash() || got.ChainHash != e.ChainHash {
 			t.Errorf("read back: %v", err)
 		}
-		rows, err := read.Query(`SELECT `+rowColumns+` FROM audit_events WHERE chain_seq = $1 OR id = $2`, e.ChainSeq, e.ID)
+		rows, err := read.Query(rowsOfTable+` WHERE e.chain_seq = $1 OR e.id = $2`, e.ChainSeq, e.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -539,7 +674,7 @@ func TestChain_EachKind(t *testing.T) {
 	reader := storageOf(t, "WELL_TEST_CHAIN_READER")
 	// again hashes a row as it now stands, as someone would who knows how.
 	again := func(id string) {
-		r, err := scanRow(owner.QueryRow(`SELECT `+rowColumns+` FROM audit_events WHERE id = $1`, id))
+		r, err := scanRow(owner.QueryRow(rowsOfTable+` WHERE e.id = $1`, id))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -683,7 +818,7 @@ func TestChain_EventsAlone(t *testing.T) {
 	if err := writers(storageOf(t, "WELL_TEST_CHAIN_WRITER"), 4, 5, "w"); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := owner.Query(`SELECT ` + rowColumns + ` FROM audit_events ORDER BY chain_seq NULLS FIRST, occurred_at, id`)
+	rows, err := owner.Query(rowsOfTable + ` ORDER BY e.chain_seq NULLS FIRST, e.occurred_at, e.id`)
 	if err != nil {
 		t.Fatal(err)
 	}

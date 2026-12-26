@@ -45,10 +45,10 @@ ExecStart=/usr/local/lib/unheaded/monitoring/platform-schedule.sh audit-chain /e
 TimeoutStartSec=15min
 Nice=10
 IOSchedulingClass=idle
-MemoryMax=128M
-MemoryHigh=112M
+MemoryMax=256M
+MemoryHigh=224M
 TasksMax=64
-Environment=GOMEMLIMIT=112MiB
+Environment=GOMEMLIMIT=224MiB
 
 User=unheaded-audit-chain
 Group=unheaded-audit-chain

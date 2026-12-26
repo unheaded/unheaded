@@ -128,14 +128,16 @@ row() { # id version seq hash
 	echo "INSERT INTO audit_events (id, occurred_at, event_type, severity, action, outcome, hash, hash_version, chain_seq, chain_hash) VALUES ('$1', now(), 'system', 'info', 'x', 'success', repeat('0', 64), $2, $3, $4)"
 }
 H96="repeat('a', 96)"
-refused "a place without a hash" audit_events_chain_shape writer "$(row a 2 1 NULL)"
-refused "a hash without a place" audit_events_chain_shape writer "$(row a 2 NULL "$H96")"
-refused "a place without a version" audit_events_chain_shape writer "$(row a NULL 1 "$H96")"
-refused "version 1 with a place" audit_events_chain_shape writer "$(row a 1 1 "$H96")"
-refused "place 0" audit_events_chain_shape writer "$(row a 2 0 "$H96")"
-refused "a hash of 64 digits" audit_events_chain_shape writer "$(row a 2 1 "repeat('a', 64)")"
-refused "two rows at one place" audit_events_chain_seq_key writer "$(row a 2 1 "$H96"); $(row b 2 1 "$H96")"
+refused "a place without a hash" audit_events_chain_shape su "$(row a 2 1 NULL)"
+refused "a hash without a place" audit_events_chain_shape su "$(row a 2 NULL "$H96")"
+refused "a place without a version" audit_events_chain_shape su "$(row a NULL 1 "$H96")"
+refused "version 1 with a place" audit_events_chain_shape su "$(row a 1 1 "$H96")"
+refused "place 0" audit_events_chain_shape su "$(row a 2 0 "$H96")"
+refused "a hash of 64 digits" audit_events_chain_shape su "$(row a 2 1 "repeat('a', 64)")"
+refused "two rows at one place" audit_events_chain_seq_key su "$(row a 2 1 "$H96"); $(row b 2 1 "$H96")"
 is "none of them is there" 0 "SELECT count(*) FROM audit_events"
+
+refused "ops_writer giving a place" "permission denied" writer "$(row a 2 9223372036854775807 "$H96")"
 
 # 3. The storage.
 export WELL_TEST_CHAIN_WRITER="host=127.0.0.1 port=$PORT user=ops_writer password=$WPW dbname=unheaded_ops sslmode=disable"
@@ -212,6 +214,8 @@ exits "the same row changed again" 1 '^BROKEN: changed at row 7 ' "${CLI[@]}" --
 # 5. The rollback of 078's header.
 rollback="$(sed -n '/^-- Rollback, with/,/^-- and the columns stay/{/^--   /{s/^-- *//;p}}' "$SRC/$FILE")"
 ok "the rollback" su "$rollback"
+ok "and the file again" su "$(cat "$SRC/$FILE")"
+ok "the rollback again" su "$rollback"
 is "leaves no role and no function" "0|0" "SELECT (SELECT count(*) FROM pg_roles WHERE rolname IN ('audit_writer', 'audit_verifier')), (SELECT count(*) FROM pg_proc WHERE proname LIKE 'audit_chain%')"
 ok "an old program writes after it" writer "INSERT INTO audit_events (id, occurred_at, event_type, severity, action, outcome, hash) VALUES ('old-program', now(), 'system', 'info', 'x', 'success', repeat('0', 64))"
 exits "the check has no login any more" 2 'not checked' "${CLI[@]}"

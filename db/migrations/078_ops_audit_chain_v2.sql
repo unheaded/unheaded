@@ -40,7 +40,8 @@
 --                    ops_reader could read the table too, with every other one
 --                    of unheaded_ops. Connection limit 2: one check, and one by
 --                    hand beside it.
--- ops_writer keeps 022's INSERT, for a program from before this file, and may
+-- ops_writer keeps INSERT on 022's columns, for a program from before this file,
+-- and not on the new ones: only the functions give a place. It may
 -- call the functions: zhen-claude and the overnight worker write as it.
 --
 -- Runs as the superuser (MANIFEST flag): only a superuser makes a role. No
@@ -69,6 +70,8 @@
 --     timestamptz, smallint, bigint, text);
 --   DROP FUNCTION audit_chain_head();
 --   DROP INDEX audit_events_chain_seq_key;
+--   ALTER TABLE audit_events DROP CONSTRAINT audit_events_chain_shape;
+--   GRANT INSERT ON audit_events TO ops_writer;
 --   REVOKE ALL ON audit_events FROM audit_verifier;
 --   REVOKE CONNECT ON DATABASE unheaded_ops FROM audit_verifier, audit_writer;
 --   DROP ROLE audit_verifier; DROP ROLE audit_writer;
@@ -100,6 +103,10 @@ BEGIN
     IF current_setting('transaction_isolation') <> 'read committed' THEN
         RAISE EXCEPTION 'the audit chain is written in a read committed transaction, not %', current_setting('transaction_isolation');
     END IF;
+    -- A program that stops between the two calls lets go of the lock after three
+    -- seconds, before its neighbours give up (5s). It holds until the
+    -- transaction ends; a login that means harm can lift it (wiki/Zhen-Audit.md).
+    PERFORM set_config('idle_in_transaction_session_timeout', '3s', true);
     LOCK TABLE public.audit_events IN SHARE ROW EXCLUSIVE MODE;
     SELECT e.chain_seq, e.chain_hash INTO head_seq, head_hash
         FROM public.audit_events e WHERE e.chain_seq IS NOT NULL ORDER BY e.chain_seq DESC LIMIT 1;
@@ -133,6 +140,30 @@ BEGIN
     IF p_recorded_at IS NULL OR p_recorded_at < transaction_timestamp() - interval '1 minute' OR p_recorded_at > clock_timestamp() + interval '1 minute' THEN
         RAISE EXCEPTION 'recorded_at is the server''s to say';
     END IF;
+    -- What the check of the chain reads (pkg/audit/chain), and no more: a row it
+    -- could not read would stay for ever. pkg/audit/chain.RowOf stays within all
+    -- of this whatever an event holds. The numbers come before the length, since
+    -- a short one with a large exponent is written out in full.
+    IF p_hash_version IS DISTINCT FROM 2::smallint THEN
+        RAISE EXCEPTION 'hash version % is not one this function takes', p_hash_version;
+    END IF;
+    IF p_occurred_at IS NULL OR p_occurred_at < '0001-01-01 00:00:00+00' OR p_occurred_at >= '10000-01-01 00:00:00+00' THEN
+        RAISE EXCEPTION 'occurred_at is outside the years 1 to 9999';
+    END IF;
+    IF octet_length(concat(p_id, p_action, p_actor_id, p_actor_type, p_actor_name, p_resource_id, p_resource_type, p_source_ip, p_source_service, p_request_id, p_signature)) > 65536 THEN
+        RAISE EXCEPTION 'the texts of the row are over 64 KiB';
+    END IF;
+    IF p_details IS NULL OR jsonb_path_exists(p_details, '$.**{41 to last}')
+        OR jsonb_path_exists(p_details, '$.** ? (@.type() == "number" && (@ >= 1e41 || @ <= -1e41 || (@ < 1e-41 && @ > -1e-41 && @ != 0)))') THEN
+        RAISE EXCEPTION 'details nested deeper than 40, or with a number past 1e41';
+    END IF;
+    IF octet_length(p_details::text) > 4194304 THEN
+        RAISE EXCEPTION 'details are over 4 MiB as text';
+    END IF;
+    -- This login is one program's: it cannot speak for another service.
+    IF session_user = 'audit_writer' AND p_source_service IS DISTINCT FROM 'zhen-agentd' THEN
+        RAISE EXCEPTION 'audit_writer records for zhen-agentd alone';
+    END IF;
     IF EXISTS (SELECT 1 FROM public.audit_events e WHERE e.id = p_id) THEN
         RETURN;
     END IF;
@@ -164,6 +195,13 @@ END $$;
 -- Roles of these names that were there before are brought down to plain logins.
 ALTER ROLE audit_verifier LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; -- well:ignore provisioning-in-ledger attributes only, of a role this file makes; no password, no grant
 ALTER ROLE audit_writer LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; -- well:ignore provisioning-in-ledger attributes only, of a role this file makes; no password, no grant
+
+-- 022 gave ops_writer INSERT on the whole table, the three new columns with it:
+-- one row at the largest place would leave no next one. It keeps the columns a
+-- program from before this file names; recorded_at is the server's to say.
+REVOKE INSERT ON audit_events FROM ops_writer;
+GRANT INSERT (id, occurred_at, event_type, severity, action, outcome, actor_id, actor_type, actor_name, resource_id, resource_type,
+    source_ip, source_service, request_id, details, previous_hash, hash, signature) ON audit_events TO ops_writer;
 
 GRANT CONNECT ON DATABASE unheaded_ops TO audit_verifier, audit_writer;
 GRANT SELECT ON audit_events TO audit_verifier;
