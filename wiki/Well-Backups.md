@@ -84,18 +84,28 @@ On a host whose `install` is uutils coreutils (west: 0.2.2), `install -d -o 1670
 
 | Store | What | Set root (NVMe) | Set | Kept |
 |---|---|---|---|---|
-| ClickHouse | database `unheaded_logs` (audit logs, 455 days) | `/srv/backups/unheaded-clickhouse` (0700, uid 16707) | `ch-<UTC>/` written by ClickHouse's own `BACKUP DATABASE ... TO File()` | newest 14 |
-| VictoriaMetrics | the whole storage (SLO window, host series) | `/srv/backups/unheaded-victoria` (0700, root) | `vm-<UTC>/`, a snapshot copied with links followed | newest 14 |
+| ClickHouse | database `unheaded_logs` (audit logs, 455 days) | `/srv/backups/unheaded-clickhouse.sets` (0700, root) | `ch-<UTC>/` written by ClickHouse's own `BACKUP DATABASE ... TO File()` into its directory `/srv/backups/unheaded-clickhouse` (0700, uid 16707, mounted in its container) and copied from there | newest 14 |
+| VictoriaMetrics | the whole storage (SLO window, host series) | `/srv/backups/unheaded-victoria` (0700, root) | `vm-<UTC>/`, a snapshot, copied | newest 14 |
 
 Offsite: SS5 A (with plan 6, east as second home: its chroot account gets two more directories); until then the sets are local only.
 
-**What a set holds.** Beside each set: `<name>.SHA256SUMS` (every file of the set), `<name>.meta.env` (ClickHouse: `NAME`, `DB`, `TABLE`, `FROM`, `CUTOFF`, `ROWS`, `IMAGE`, `BYTES`; VictoriaMetrics: `NAME`, `CUTOFF`, `SERIES`, `SNAPSHOT`, `IMAGE`, `BYTES`) and `LATEST` (0644, the newest set's name). ClickHouse's `ROWS` is `count()` `FINAL` of the logs between `CUTOFF` - 89 days and `CUTOFF` (5 minutes before the backup): inside every TTL, so merges and TTL passes in a restored copy cannot change it. VictoriaMetrics' `SERIES` is `count({__name__!=""})` at `CUTOFF` (two minutes before the snapshot).
+**What a set holds.** Beside each set: `<name>.SHA256SUMS` (every file of the set), `<name>.meta.env` (ClickHouse: `NAME`, `DB`, `TABLE`, `FROM`, `CUTOFF`, `ROWS`, `IMAGE`, `BYTES`; VictoriaMetrics: `NAME`, `CUTOFF`, `SERIES`, `SNAPSHOT`, `IMAGE`, `BYTES`) and `LATEST` (the newest set's name). ClickHouse's `ROWS` is `count()` `FINAL` of the logs between `CUTOFF` - 89 days and `CUTOFF` (5 minutes before the backup): inside every TTL, so merges and TTL passes in a restored copy cannot change it. VictoriaMetrics' `SERIES` is `count({__name__!=""})` at `CUTOFF` (two minutes before the snapshot).
 
 **Schedule.** `unheaded-clickhouse-backup.timer` 04:15, `unheaded-victoria-backup.timer` 04:45 (after the Well's 03:30), `unheaded-store-drill.timer` Sundays 05:40 (after the Well's drill at 05:00). All `Persistent=`.
 
 **The scripts.** `scripts/backup/clickhouse-backup.sh` and `scripts/backup/victoria-backup.sh` make one set each; `scripts/backup/clickhouse-drill.sh [set]` and `scripts/backup/victoria-drill.sh [set]` prove one (default: the set `LATEST` names); `scripts/backup/lib-disks.sh` holds what they share (the other-disk refusal, the strict `meta.env` parser, the textfile writer).
 
-**The drill.** `scripts/backup/store-drill.sh` runs both drills every time and fails if either does. Each checks the set against its checksums ("set damaged"), reads the meta through a strict parser, restores into a throwaway container of the image that made it (ClickHouse: no network, read-only, 2 GiB, scratch `/srv/backups/.drill-clickhouse`; VictoriaMetrics: 1 GiB on `127.0.0.1:26428`, scratch `/srv/backups/.drill-victoria`, no scrape config) and compares the count. A trap removes the container and the scratch.
+**Root and a container's directory.** The scripts run as root, and a store's container can put any name in its own directories: a link to a host file, a pipe, a file swapped between two looks. So (since 2026-12-26):
+
+- Sets, checksums, `meta.env`, `LATEST` and temporary files are in directories that are root's alone and in no container's reach; each script refuses to run when a running container can write there.
+- What a container made is read only by `scripts/backup/store-set.py`: every step by descriptor, no link followed, regular files and directories only, at most `STORE_SET_MAX_BYTES` (default 20 GiB) and `STORE_SET_MAX_FILES` (default 200000). The links VictoriaMetrics puts in a snapshot are checked to be exactly its own, and the directory each stands for is opened by name.
+- No text of a container's reaches the log: counts, sizes and reasons only. A failed drill shows the container's state, not its log.
+- A drill starts only an image of `CH_IMAGE_REPO` (default `clickhouse/clickhouse-server`) or `VM_IMAGE_REPO` (default `victoriametrics/victoria-metrics`).
+- `scripts/check-root-in-container-dirs.sh` (CI) fails a root unit's script that is given a path in such a directory in any other way.
+
+**The layout before 2026-12-26** had ClickHouse's sets, their side files and `LATEST` in `/srv/backups/unheaded-clickhouse`. Each run of `clickhouse-backup.sh` copies the sets there that are not in the new directory yet: a set is taken when its side files are root's own and all its files match its checksums. The old copies stay until they are older than the oldest set kept, so for that time they take their space twice and the old scripts can be put back. A set that is not taken over is named in the log with the reason. `LATEST` there is no longer read or written.
+
+**The drill.** `scripts/backup/store-drill.sh` runs both drills every time and fails if either does. Each checks the set against its checksums ("set damaged"), reads the meta through a strict parser, restores into a throwaway container of the image that made it (ClickHouse: no network, read-only, 2 GiB, the one set mounted read-only, scratch `/srv/backups/.drill-clickhouse`; VictoriaMetrics: 1 GiB on `127.0.0.1:26428`, scratch `/srv/backups/.drill-victoria`, no scrape config) and compares the count. A trap removes the container and the scratch.
 
 **Commands.**
 
@@ -104,7 +114,7 @@ sudo systemctl start unheaded-clickhouse-backup.service    # a set now
 sudo systemctl start unheaded-victoria-backup.service
 sudo systemctl start unheaded-store-drill.service          # both drills
 journalctl -u unheaded-clickhouse-backup -u unheaded-victoria-backup -u unheaded-store-drill -n 40
-sudo cat /srv/backups/unheaded-clickhouse/LATEST /srv/backups/unheaded-victoria/LATEST
+sudo cat /srv/backups/unheaded-clickhouse.sets/LATEST /srv/backups/unheaded-victoria/LATEST
 ```
 
 The VictoriaMetrics admin key (volume `unheaded-dev_victoria-auth`) reaches `curl` on stdin, never argv; never print it. A killed run can leave a snapshot behind: S-SEE-AND-SURVIVE Appendix A 5 lists and deletes it.

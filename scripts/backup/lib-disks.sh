@@ -8,7 +8,9 @@
 #
 # disks_of_dev and disks_of_path are scripts/db-backup.sh:64-83, moved here
 # verbatim (db-backup.sh keeps its own copy: the Well's installed script is
-# standalone). Disks come from sysfs: through device-mapper/LVM slaves down
+# standalone). Also what the four scripts share: store-set.py (the one that
+# touches what a container can write), the check that a set directory is in
+# no container's reach, the meta.env parser and the textfile writer. Disks come from sysfs: through device-mapper/LVM slaves down
 # to the whole disk of a partition.
 
 disks_of_dev() {
@@ -42,22 +44,49 @@ refuse_shared_disk() {
 	echo "[$tag] data on $data_disks, sets on $set_disks"
 }
 
+# store_set <args>: store-set.py beside this file. -I: no module from the
+# working directory or the environment.
+STORE_SET_PY="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/store-set.py"
+store_set() { python3 -I "$STORE_SET_PY" "$@"; }
+
+# refuse_mounted <dir> <tag>: exit 1 when a running container can write in
+# <dir>, or above it. What root keeps there is only root's while that holds.
+refuse_mounted() {
+	local dir="$1" tag="$2" ids id src
+	ids="$("${DOCKER[@]}" ps -q --no-trunc)" || { echo "[$tag] cannot list the containers" >&2; exit 1; }
+	for id in $ids; do
+		while IFS= read -r src; do
+			[[ -n "$src" ]] || continue
+			src="${src%/}"
+			if [[ "$dir/" == "$src/"* || "$src/" == "$dir/"* ]]; then
+				echo "[$tag] refusing: container ${id:0:12} can write in $dir" >&2
+				exit 1
+			fi
+		done < <("${DOCKER[@]}" inspect "$id" --format '{{range .Mounts}}{{if .RW}}{{println .Source}}{{end}}{{end}}' 2>/dev/null || true)
+	done
+}
+
+# image_of <image> <repository>: the image a set names must be one of the
+# store's own, so a set cannot choose what a drill starts.
+image_of() { [[ "$1" =~ ^[A-Za-z0-9._/:@-]+$ && ( "$1" == "$2" || "$1" == "$2":* || "$1" == "$2"@* ) ]]; }
+
 # write_prom <dir> <file> <lines...>: a .prom file for huginn, atomically,
-# 0644, only # HELP / # TYPE comments.
+# 0644, only # HELP / # TYPE comments. Other accounts write in that
+# directory too, so the file is made under a name nobody can guess.
 write_prom() {
-	local dir="$1" file="$2" m
+	local dir="$1" file="$2"
 	shift 2
-	m="$dir/.$file.tmp"
-	printf '%s\n' "$@" >"$m" && chmod 0644 "$m" && mv -f "$m" "$dir/$file"
+	printf '%s\n' "$@" | store_set put "$dir" "$file" 0644
 }
 
 # read_meta <file>: KEY=VALUE lines into META_<KEY> variables, accepting only
 # ^[A-Z]+=[A-Za-z0-9_:./@-]*$ (no quotes, no spaces, nothing a shell would
-# run). Any other line: exit 1.
+# run). Any other line: exit 1, and the line is not shown.
 read_meta() {
-	local line k v
+	local line k v n=0
 	while IFS= read -r line || [[ -n "$line" ]]; do
-		[[ "$line" =~ ^([A-Z]+)=([A-Za-z0-9_:./@-]*)$ ]] || { echo "[meta] refusing line in $1: $line" >&2; exit 1; }
+		n=$((n + 1))
+		[[ "$line" =~ ^([A-Z]+)=([A-Za-z0-9_:./@-]*)$ ]] || { echo "[meta] refusing: line $n is not KEY=VALUE" >&2; exit 1; }
 		k="${BASH_REMATCH[1]}" v="${BASH_REMATCH[2]}"
 		printf -v "META_$k" '%s' "$v"
 	done <"$1"

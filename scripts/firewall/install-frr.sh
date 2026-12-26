@@ -2,12 +2,38 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # install-frr.sh — Build and install FRR from ~/tmp/frr-master/
 # For: bare metal or NixOS non-declarative install
+#
+#   install-frr.sh                  build, install, configure
+#   install-frr.sh --configs-only   put the repo's configs in place, nothing else
 
 set -euo pipefail
 
 FRR_SRC="${FRR_SRC:-${HOME}/tmp/frr-master}"
 INSTALL_PREFIX="${INSTALL_PREFIX:-/usr}"
 JOBS="${JOBS:-$(nproc)}"
+
+ETC="${FRR_ETC:-/etc/frr}"
+CONFIGS="$(cd "$(dirname "$0")/../../routing/frr" && pwd)"
+
+# The directory belongs to the account frr, so a name in it may be a link
+# frr made, and root would write through it. Root takes the directory first:
+# from then on nobody else can make or swap a name there. Each file is put
+# in place of whatever has its name, and the directory goes back last.
+deploy_configs() {
+    local f
+    mkdir -p "$ETC"
+    chown -h root:root "$ETC"
+    chmod 0750 "$ETC"
+    for f in frr.conf daemons vtysh.conf; do
+        cp --remove-destination "$CONFIGS/$f" "$ETC/$f"
+        chmod 640 "$ETC/$f"
+    done
+    chown -hR frr:frrvty "$ETC"
+}
+if [[ "${1:-}" == --configs-only ]]; then
+    deploy_configs
+    exit 0
+fi
 
 echo "Building FRR from: $FRR_SRC"
 echo "Jobs: $JOBS"
@@ -59,12 +85,6 @@ cp /usr/lib/frr/frr.service /etc/systemd/system/ 2>/dev/null || true
 systemctl daemon-reload
 systemctl enable frr
 
-# Deploy configs from repo
-mkdir -p /etc/frr
-cp "$(dirname "$0")/../../routing/frr/frr.conf" /etc/frr/frr.conf
-cp "$(dirname "$0")/../../routing/frr/daemons" /etc/frr/daemons
-cp "$(dirname "$0")/../../routing/frr/vtysh.conf" /etc/frr/vtysh.conf
-chown -R frr:frrvty /etc/frr
-chmod 640 /etc/frr/*.conf
+deploy_configs
 
 echo "✓ FRR installed. Start with: systemctl start frr"
