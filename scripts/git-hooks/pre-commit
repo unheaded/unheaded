@@ -25,6 +25,12 @@
 
 set -euo pipefail
 
+# A git that fails must not read as "nothing staged" below.
+if ! git diff --cached --name-only --diff-filter=ACMR >/dev/null; then
+    echo "pre-commit: git cannot say what is staged" >&2
+    exit 1
+fi
+
 # ---------- GitHub workflow YAML ----------
 # A workflow that does not parse never runs, so CI cannot report it: on
 # 2026-10-23 security.yml and static-analysis.yml failed to load (0 jobs)
@@ -38,8 +44,7 @@ if [ "${#STAGED_WF[@]}" -gt 0 ]; then
         echo "pre-commit: python3 + PyYAML not available — skipping the workflow YAML check" >&2
     else
         for f in "${STAGED_WF[@]}"; do
-            [ -f "$f" ] || continue
-            if ! ERR="$(python3 -c 'import sys, yaml; yaml.safe_load(open(sys.argv[1]))' "$f" 2>&1)"; then
+            if ! ERR="$(git show ":$f" | python3 -c 'import sys, yaml; yaml.safe_load(sys.stdin.buffer)' 2>&1)"; then
                 echo "pre-commit: $f is not valid YAML; GitHub would not run it:" >&2
                 echo "$ERR" | tail -3 | sed 's/^/  /' >&2
                 exit 1
@@ -63,29 +68,27 @@ if [ "${#STAGED_GO[@]}" -eq 0 ] && [ "${#STAGED_RS[@]}" -eq 0 ]; then
     exit 0
 fi
 
-# Filter out staged files that no longer exist on disk (e.g. partial stage races).
-EXISTING_GO=()
-for f in "${STAGED_GO[@]}"; do
-    [ -f "$f" ] && EXISTING_GO+=("$f")
-done
-
-EXISTING_RS=()
-for f in "${STAGED_RS[@]}"; do
-    [ -f "$f" ] && EXISTING_RS+=("$f")
-done
+# What is checked is the staged content (git show ":$f"), which is what the
+# commit holds; the file on disk may be ahead of it. Only go vet needs the tree.
 
 # ---------- Go path ----------
-if [ "${#EXISTING_GO[@]}" -gt 0 ]; then
+if [ "${#STAGED_GO[@]}" -gt 0 ]; then
     # 1. gofmt drift check on staged Go files.
     if ! command -v gofmt >/dev/null 2>&1; then
         echo "pre-commit: gofmt not on PATH; install Go toolchain or commit --no-verify" >&2
         exit 1
     fi
 
-    DRIFT="$(gofmt -l "${EXISTING_GO[@]}" 2>&1 || true)"
+    DRIFT=""
+    for f in "${STAGED_GO[@]}"; do
+        if ! OUT="$(git show ":$f" | gofmt -l 2>&1)" || [ -n "$OUT" ]; then
+            DRIFT="${DRIFT}${f}"$'\n'
+            [ "$OUT" = "<standard input>" ] || DRIFT="${DRIFT}${OUT}"$'\n'
+        fi
+    done
     if [ -n "$DRIFT" ]; then
         echo "pre-commit: gofmt drift detected in staged files:" >&2
-        echo "$DRIFT" | sed 's/^/  /' >&2
+        echo -n "$DRIFT" | sed 's/^/  /' >&2
         echo "pre-commit: run \`gofmt -w <file>\` (or \`make fmt\`) and re-stage." >&2
         exit 1
     fi
@@ -101,7 +104,8 @@ if [ "${#EXISTING_GO[@]}" -gt 0 ]; then
     # A file under a nested module (its own go.mod, e.g. tools/gosec) is
     # vetted inside that module, not as a package of the root one.
     declare -A MOD_SET=()
-    for f in "${EXISTING_GO[@]}"; do
+    for f in "${STAGED_GO[@]}"; do
+        [ -f "$f" ] || continue
         d="$(dirname "$f")"
         m="$d"
         while [ "$m" != "." ] && [ ! -f "$m/go.mod" ]; do m="$(dirname "$m")"; done
@@ -136,8 +140,9 @@ fi
 # Defends the 100.00% (1190/1190 Go) baseline achieved 2026-05-07. Any new file
 # that ships without an SPDX-License-Identifier in its first 5 lines fails.
 SPDX_MISSING=""
-for f in "${EXISTING_GO[@]}" "${EXISTING_RS[@]}"; do
-    if ! head -n 5 "$f" 2>/dev/null | grep -q "SPDX-License-Identifier"; then
+for f in "${STAGED_GO[@]}" "${STAGED_RS[@]}"; do
+    # sed reads to the end: git must not die of a closed pipe.
+    if ! grep -q "SPDX-License-Identifier" <<<"$(git show ":$f" | sed -n 1,5p)"; then
         SPDX_MISSING="${SPDX_MISSING}${f}"$'\n'
     fi
 done
@@ -149,17 +154,17 @@ if [ -n "$SPDX_MISSING" ]; then
 fi
 
 # ---------- Rust path ----------
-if [ "${#EXISTING_RS[@]}" -gt 0 ]; then
+if [ "${#STAGED_RS[@]}" -gt 0 ]; then
     # rustfmt soft-required: not every contributor has a Rust toolchain. If
     # rustfmt is missing, warn (so the gap is visible) but do not block.
     if ! command -v rustfmt >/dev/null 2>&1; then
         echo "pre-commit: rustfmt not on PATH — skipping Rust fmt check (install via rustup component add rustfmt)" >&2
     else
-        # rustfmt --check exits non-zero if any file would change.
-        # Run per-file so the error message lists offending paths.
+        # rustfmt --check says nothing about its standard input (exit 0 always):
+        # compare what it writes. Per file, so the message lists the paths.
         RS_DRIFT=""
-        for f in "${EXISTING_RS[@]}"; do
-            if ! rustfmt --check --edition 2021 "$f" >/dev/null 2>&1; then
+        for f in "${STAGED_RS[@]}"; do
+            if ! git show ":$f" | rustfmt --edition 2021 2>/dev/null | cmp -s - <(git show ":$f"); then
                 RS_DRIFT="${RS_DRIFT}${f}"$'\n'
             fi
         done

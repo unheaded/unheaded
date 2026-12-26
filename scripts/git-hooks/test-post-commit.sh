@@ -9,7 +9,7 @@
 #   T3: stub missing                → the commit still exits 0.
 #   T4: git merge --no-ff on develop → the stub runs (post-merge).
 #   T5: commit on develop, VOR_EXPORT_DEST an earlier export → develop is
-#       exported (the stamp changes within 5 s).
+#       exported (the stamp changes).
 #   T6: commit on another branch    → nothing is exported.
 #   T7: VOR_EXPORT_DEST not an export → the commit exits 0, nothing written.
 #
@@ -47,10 +47,11 @@ commit() { # commit FILE: one new commit touching FILE
 	g commit -q -m "$1"
 }
 
-# Up to 3 seconds for the backgrounded stub to leave a line with --repo.
+# called [TENTHS]: the backgrounded stub leaves a line with --repo in that time.
+# The hook runs it at nice 19, so on a busy host it may start late.
 called() {
 	local i
-	for ((i = 0; i < 30; i++)); do
+	for ((i = 0; i < ${1:-300}; i++)); do
 		if grep -q -- '--repo' "$MARK" 2>/dev/null; then
 			return 0
 		fi
@@ -92,7 +93,7 @@ g checkout -q -b x
 : >"$MARK"
 commit b
 rc=0
-if called; then rc=1; fi
+if called 30; then rc=1; fi
 result T2 "$rc"
 g checkout -q develop
 
@@ -111,10 +112,10 @@ rc=0
 called || rc=1
 result T4 "$rc"
 
-# Up to 5 seconds for the backgrounded export to stamp HASH.
-stamped() { # stamped HASH
+# The backgrounded export stamps HASH in that time.
+stamped() { # stamped HASH [TENTHS]
 	local i
-	for ((i = 0; i < 50; i++)); do
+	for ((i = 0; i < ${2:-300}; i++)); do
 		if [[ "$(cat "$VOR_STAMP" 2>/dev/null)" == "$1" ]]; then
 			return 0
 		fi
@@ -151,7 +152,7 @@ before="$(cat "$VOR_STAMP")"
 g checkout -q x
 commit e
 rc=0
-if stamped "$(g rev-parse HEAD)"; then rc=1; fi
+if stamped "$(g rev-parse HEAD)" 50; then rc=1; fi
 [[ "$(cat "$VOR_STAMP")" == "$before" ]] || rc=1
 [[ ! -e "$VOR_EXPORT_DEST/e" ]] || rc=1
 result T6 "$rc"

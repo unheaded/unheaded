@@ -13,42 +13,42 @@
 #   T7: unparseable workflow YAML → exit non-zero, names the file (skipped if
 #       python3 + PyYAML are missing).
 #
-# Self-contained: stages temp files inside the repo, runs the hook, then
-# unstages and removes them in a trap. Aborts with PASS/FAIL line.
+#   T8: what is staged is judged, not the file on disk: a fault that is only
+#       staged blocks, a fault that is only on disk does not.
+#   T9: git that cannot answer  → exit non-zero, not "nothing staged".
+#
+# In a throwaway repository: the caller's index and tree are not touched, and
+# two runs do not meet. TMPDIR chooses where it goes.
 #
 # Run: bash scripts/git-hooks/test-pre-commit.sh
 
 set -euo pipefail
 
-REPO_ROOT="$(git rev-parse --show-toplevel)"
-cd "$REPO_ROOT"
+HOOK="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/pre-commit"
 
-HOOK="scripts/git-hooks/pre-commit"
+# Run from a real hook or a linked worktree, these would point every git call
+# below at the caller's repository.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+
+REPO_ROOT="$(mktemp -d)"
+trap 'rm -rf -- "$REPO_ROOT"' EXIT
+git init -q -b develop "$REPO_ROOT"
+cd "$REPO_ROOT"
+printf 'module example.invalid/scratch\n\ngo 1.21\n' >go.mod
+git add -- go.mod
+git -c commit.gpgsign=false -c user.name=t -c user.email=t@example.invalid commit -q -m start
+
 SCRATCH_DIR="scripts/git-hooks/.scratch-test"
 DRIFT_FILE="$SCRATCH_DIR/drift_test.go"
 CLEAN_FILE="$SCRATCH_DIR/clean_test.go"
 RS_DRIFT_FILE="$SCRATCH_DIR/drift_test.rs"
 RS_CLEAN_FILE="$SCRATCH_DIR/clean_test.rs"
 SPDX_MISSING_FILE="$SCRATCH_DIR/no_spdx_test.go"
-# Must sit in .github/workflows/ for the hook's pathspec; removed by cleanup.
+# Must sit in .github/workflows/ for the hook's pathspec.
 WF_BROKEN_FILE=".github/workflows/zz-hook-selftest-broken.yml"
 
-cleanup() {
-    local rc=$?
-    # Unstage anything we staged, then remove scratch dir.
-    if [ -d "$SCRATCH_DIR" ]; then
-        git reset -q -- "$SCRATCH_DIR" 2>/dev/null || true
-        rm -rf "$SCRATCH_DIR"
-    fi
-    if [ -f "$WF_BROKEN_FILE" ]; then
-        git reset -q -- "$WF_BROKEN_FILE" 2>/dev/null || true
-        rm -f "$WF_BROKEN_FILE"
-    fi
-    return "$rc"
-}
-trap cleanup EXIT
-
-mkdir -p "$SCRATCH_DIR"
+mkdir -p "$SCRATCH_DIR" .github/workflows
 
 # Drift file: missing space after package keyword and bad indentation/braces.
 # gofmt will rewrite it, so `gofmt -l` reports it.
@@ -241,4 +241,49 @@ YAML
 else
     echo "SKIP: T7 (python3 + PyYAML not available)"
 fi
+
+# ---------- T8: the staged content is judged ----------
+hook() { set +e; out="$(bash "$HOOK" 2>&1)"; rc=$?; set -e; }
+# partly <name> <staged from> <on disk from> <want blocked|passes> <words>
+partly() {
+    local f="$SCRATCH_DIR/$1"
+    cp "$2" "$f"; git add -- "$f"; cp "$3" "$f"
+    hook
+    git reset -q -- "$f"; rm -f "$f"
+    if [ "$4" = blocked ]; then
+        [ "$rc" -ne 0 ] || fail "T8 $1: the fault is staged and the hook exited 0"
+        grep -q "$5" <<<"$out" || fail "T8 $1: expected '$5' in output, got: $out"
+    elif [ "$rc" -ne 0 ]; then
+        fail "T8 $1: the staged content is clean and the hook exited $rc. Output: $out"
+    fi
+}
+# go vet reads the tree, so the package on disk is kept a good one here.
+cp "$CLEAN_FILE" "$REPO_ROOT/clean.txt"; cp "$DRIFT_FILE" "$REPO_ROOT/drift.txt"; cp "$SPDX_MISSING_FILE" "$REPO_ROOT/nospdx.txt"
+rm -f "$DRIFT_FILE" "$CLEAN_FILE" "$SPDX_MISSING_FILE"
+partly gofmt_staged.go "$REPO_ROOT/drift.txt" "$REPO_ROOT/clean.txt" blocked 'gofmt_staged.go'
+partly gofmt_on_disk.go "$REPO_ROOT/clean.txt" "$REPO_ROOT/drift.txt" passes ''
+partly spdx_staged.go "$REPO_ROOT/nospdx.txt" "$REPO_ROOT/clean.txt" blocked 'SPDX'
+if command -v rustfmt >/dev/null 2>&1; then
+    partly fmt_staged.rs "$RS_DRIFT_FILE" "$RS_CLEAN_FILE" blocked 'fmt_staged.rs'
+fi
+# Staged, then gone from disk: the commit still holds it.
+cp "$REPO_ROOT/drift.txt" "$SCRATCH_DIR/gone.go"; git add -- "$SCRATCH_DIR/gone.go"; rm "$SCRATCH_DIR/gone.go"
+hook
+git reset -q -- "$SCRATCH_DIR/gone.go"
+[ "$rc" -ne 0 ] || fail "T8 gone from disk: the hook exited 0"
+if python3 -c 'import yaml' 2>/dev/null; then
+    printf 'a: b: c\n' >"$WF_BROKEN_FILE"; git add -- "$WF_BROKEN_FILE"; printf 'a: b\n' >"$WF_BROKEN_FILE"
+    hook
+    git reset -q -- "$WF_BROKEN_FILE"; rm -f "$WF_BROKEN_FILE"
+    [ "$rc" -ne 0 ] || fail "T8 workflow: broken YAML is staged and the hook exited 0"
+fi
+echo "PASS: T8 staged-content=judged"
+
+# ---------- T9: a git that fails is not an empty stage ----------
+set +e
+out_t9="$(GIT_INDEX_FILE=/dev/null/index bash "$HOOK" 2>&1)"
+rc_t9=$?
+set -e
+[ "$rc_t9" -ne 0 ] || fail "T9 git fails: hook exited 0. Output: $out_t9"
+echo "PASS: T9 git-fails=blocked"
 exit 0
