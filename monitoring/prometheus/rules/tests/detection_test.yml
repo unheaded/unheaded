@@ -340,3 +340,17 @@ tests:
       - eval_time: 33m
         alertname: AlertMailVolumeHigh
         exp_alerts: *mail_volume
+  # A mail the relay took and did not answer for may have arrived: it counts.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",outcome="sent"}'
+        values: '0x9 1x9 2x50'
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",outcome="unconfirmed"}'
+        values: '0x29 1x40'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: AlertMailVolumeHigh
+        exp_alerts: []
+      - eval_time: 33m
+        alertname: AlertMailVolumeHigh
+        exp_alerts: *mail_volume

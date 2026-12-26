@@ -75,7 +75,7 @@ tests:
           - exp_labels: {severity: warning, urgency: none, signal: west/series/alert-mail-volume, kind: series, host: west, finding: over}
             exp_annotations:
               summary: "west/series/alert-mail-volume has held for 1m: more mail left than the digest and its caps explain: an alert is looping, or somebody else uses the sender"
-              description: "west/series/alert-mail-volume: the row's own expression is true: sum(increase(unheaded_alert_mailer_messages_total{outcome=~\"sent|capped-hour\"}[1h])) >= 3"
+              description: "west/series/alert-mail-volume: the row's own expression is true: sum(increase(unheaded_alert_mailer_messages_total{outcome=~\"sent|unconfirmed|capped-hour\"}[1h])) >= 3"
               runbook_url: "wiki/Expectations.md#series"
 
   # west/series/mail-refused: the relay refuses a mail at 11m, once: the
@@ -93,8 +93,26 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, urgency: none, signal: west/series/mail-refused, kind: series, host: west, finding: over}
             exp_annotations:
-              summary: "west/series/mail-refused has held for 1m: the relay refused a mail: what it said has not reached you"
-              description: "west/series/mail-refused: the row's own expression is true: sum(increase(unheaded_alert_mailer_messages_total{outcome=\"failed\"}[1h])) > 0"
+              summary: "west/series/mail-refused has held for 1m: the relay refused a mail or did not answer for it: what it said has not reached you"
+              description: "west/series/mail-refused: the row's own expression is true: sum(increase(unheaded_alert_mailer_messages_total{outcome=~\"failed|unconfirmed\"}[1h])) > 0"
+              runbook_url: "wiki/Expectations.md#series"
+
+  # The same row: the relay takes a mail whole at 11m and does not answer.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",urgency="ticket",outcome="unconfirmed"}'
+        values: '_x11 1x40'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ExpectedSeriesOver
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: ExpectedSeriesOver
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/series/mail-refused, kind: series, host: west, finding: over}
+            exp_annotations:
+              summary: "west/series/mail-refused has held for 1m: the relay refused a mail or did not answer for it: what it said has not reached you"
+              description: "west/series/mail-refused: the row's own expression is true: sum(increase(unheaded_alert_mailer_messages_total{outcome=~\"failed|unconfirmed\"}[1h])) > 0"
               runbook_url: "wiki/Expectations.md#series"
 
   # west/series/rule-failures: one rule group fails to evaluate from 10m on.

@@ -2517,7 +2517,7 @@ expectations:
     kind: series
     match: "unheaded_alert_mailer_messages_total{outcome=\"sent\"}"
     form: over
-    over: "sum(increase(unheaded_alert_mailer_messages_total{outcome=~\"sent|capped-hour\"}[1h])) >= 3"
+    over: "sum(increase(unheaded_alert_mailer_messages_total{outcome=~\"sent|unconfirmed|capped-hour\"}[1h])) >= 3"
     max_silence: "1m"
     produced_by: unheaded-alert-mailer
     absence: "more mail left than the digest and its caps explain: an alert is looping, or somebody else uses the sender"
@@ -2528,12 +2528,12 @@ expectations:
   - signal: west/series/mail-refused
     host: west
     kind: series
-    match: "unheaded_alert_mailer_messages_total{outcome=\"failed\"}"
+    match: "unheaded_alert_mailer_messages_total{outcome=~\"failed|unconfirmed\"}"
     form: over
-    over: "sum(increase(unheaded_alert_mailer_messages_total{outcome=\"failed\"}[1h])) > 0"
+    over: "sum(increase(unheaded_alert_mailer_messages_total{outcome=~\"failed|unconfirmed\"}[1h])) > 0"
     max_silence: "1m"
     produced_by: unheaded-alert-mailer
-    absence: "the relay refused a mail: what it said has not reached you"
+    absence: "the relay refused a mail or did not answer for it: what it said has not reached you"
     owner: stevie
     runbook: wiki/Expectations.md#series
     decided: ADR-116 R7
