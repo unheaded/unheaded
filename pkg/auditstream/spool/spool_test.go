@@ -386,6 +386,37 @@ func TestSpool_CursorFollows(t *testing.T) {
 	}
 }
 
+// The file a cursor has read to its end is taken away before it goes on.
+func TestSpool_CursorOverATrim(t *testing.T) {
+	s := open(t, memdisk.New(), small())
+	appendN(t, s, 1, 3)
+	c := s.Oldest()
+	if _, err := c.Next(1 << 20); err != nil {
+		t.Fatal(err)
+	}
+	for i := 4; i <= 20; i++ {
+		if err := s.Ack(c.Head().N); err != nil {
+			t.Fatal(err)
+		}
+		appendN(t, s, i, i)
+		for {
+			got, err := c.Next(1)
+			if err != nil {
+				t.Fatalf("after %d: %v", c.Head().N, err)
+			}
+			if len(got) == 0 {
+				break
+			}
+		}
+		if c.Head() != s.State().Head {
+			t.Fatalf("stands at %d", c.Head().N)
+		}
+	}
+	if s.State().Oldest < 10 {
+		t.Error("nothing was taken away")
+	}
+}
+
 func TestSpool_Renew(t *testing.T) {
 	fs := memdisk.New()
 	s := open(t, fs, small())

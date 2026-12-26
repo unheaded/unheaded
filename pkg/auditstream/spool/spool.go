@@ -61,6 +61,10 @@ var (
 	ErrDiffers = errors.New("the receiver has another line in the place of ours")
 	// ErrGone: the line after that one is not here any more.
 	ErrGone = errors.New("the lines the receiver lacks are gone")
+	// ErrRecord is an Append of something no line can hold.
+	ErrRecord = errors.New("no line can hold the record")
+	// ErrMoved: the stream does not end where the caller thought.
+	ErrMoved = errors.New("the stream has gone on")
 	// ErrDamaged: a line on this disk is not as it was written.
 	ErrDamaged = errors.New("the spool is damaged")
 )
@@ -220,7 +224,7 @@ func (s *Spool) loadLast(f *file) error {
 	}
 	defer func() { _ = in.Close() }()
 	s.w.places = map[string]string{}
-	if b, err := s.readAll(path.Join(s.w.dir, placesName(f.first))); err == nil {
+	if b, err := disk.ReadFile(s.fs, path.Join(s.w.dir, placesName(f.first))); err == nil {
 		// Places that cannot be read are no places: the taps then begin anew,
 		// which sends events again and loses none.
 		_ = json.Unmarshal(b, &s.w.places)
@@ -256,19 +260,6 @@ func (s *Spool) loadLast(f *file) error {
 	}
 	f.size = good
 	return out.Sync()
-}
-
-func (s *Spool) readAll(name string) ([]byte, error) {
-	f, err := s.fs.Open(name)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	size, err := f.Size()
-	if err != nil {
-		return nil, err
-	}
-	return io.ReadAll(io.NewSectionReader(f, 0, size))
 }
 
 // note keeps how far the taps are after r.
@@ -324,7 +315,7 @@ func (w *writer) lines(recs []auditstream.Record) ([]byte, auditstream.Head, err
 	for _, r := range recs {
 		b, next, err := head.Next(w.opt.Stream, w.opt.Now(), r)
 		if err != nil {
-			return nil, head, fmt.Errorf("a record of %s: %w", r.Source, err)
+			return nil, head, fmt.Errorf("%w: %v", ErrRecord, err)
 		}
 		out = append(append(out, b...), '\n')
 		head = next
@@ -340,6 +331,20 @@ func (s *Spool) Append(urgent bool, recs ...auditstream.Record) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.append(urgent, recs)
+}
+
+// AppendAfter is an urgent Append of one record, only if h is the end.
+func (s *Spool) AppendAfter(h auditstream.Head, r auditstream.Record) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.w.head != h {
+		return ErrMoved
+	}
+	return s.append(true, []auditstream.Record{r})
+}
+
+func (s *Spool) append(urgent bool, recs []auditstream.Record) error {
 	if s.broken {
 		if err := s.mend(); err != nil {
 			return err
@@ -537,7 +542,9 @@ func (s *Spool) begin(num int64, own auditstream.Own, places map[string]string) 
 	if err != nil {
 		return err
 	}
-	own.Again = again
+	if own.Again = again; lost > 0 {
+		own.Again++ // the line that says so
+	}
 	err = put(own.Record(s.opt.Now()))
 	if err == nil && lost > 0 {
 		err = put(auditstream.Own{Kind: auditstream.KindLost, Source: auditstream.SourceStream, Count: lost, Why: "damaged on the sender's disk"}.Record(s.opt.Now()))
@@ -756,6 +763,12 @@ func (c *Cursor) next(most, size int) ([]Read, error) {
 			return nil, nil
 		}
 		i := slices.IndexFunc(c.s.files, func(f file) bool { return f.first == c.file })
+		if i < 0 {
+			// A file that was read to its end may be gone.
+			if i = slices.IndexFunc(c.s.files, func(f file) bool { return f.first == c.after.N+1 }); i >= 0 {
+				c.file, c.off = c.s.files[i].first, 0
+			}
+		}
 		if i < 0 {
 			c.s.mu.Unlock()
 			return nil, ErrGone

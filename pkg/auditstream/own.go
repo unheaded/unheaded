@@ -141,3 +141,20 @@ func ParseOf(s string) (Head, error) {
 	}
 	return Head{Life: p[0], N: n, Hash: p[2]}, nil
 }
+
+// SourceAuditEvents is the source of the Well's audit_events: the data is a
+// chain.Row, or a Withheld.
+const SourceAuditEvents = "audit_events"
+
+// Withheld stands for a row of audit_events that must not leave as it is: its
+// place in the Well's chain, without its contents.
+type Withheld struct {
+	Withheld string `json:"withheld"` // why
+	Seq      int64  `json:"chain_seq"`
+	Previous string `json:"previous_hash"`
+	Hash     string `json:"chain_hash"`
+}
+
+// PartFull is the part of a sender's name for the stream that has everything;
+// the lines of its other streams are made from it.
+const PartFull = "full"

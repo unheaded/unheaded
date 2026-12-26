@@ -112,7 +112,14 @@ func (d osFS) Rename(from, to string) error {
 
 func (d osFS) Remove(name string) error    { return d.root.Remove(filepath.FromSlash(name)) }
 func (d osFS) RemoveAll(name string) error { return d.root.RemoveAll(filepath.FromSlash(name)) }
-func (d osFS) Seal(name string) error      { return d.root.Chmod(filepath.FromSlash(name), 0o400) }
+
+func (d osFS) Seal(name string) error {
+	// One that is sealed already may be immutable (chattr +i) by now.
+	if st, err := d.root.Stat(filepath.FromSlash(name)); err != nil || st.Mode().Perm() == 0o400 {
+		return err
+	}
+	return d.root.Chmod(filepath.FromSlash(name), 0o400)
+}
 
 func (d osFS) SyncDir(dir string) error {
 	f, err := d.root.Open(filepath.FromSlash(dir))
