@@ -113,7 +113,12 @@ type Rows interface {
 
 // Options of a check.
 type Options struct {
-	Anchor      *Anchor           // what the last whole check saw; nil for none
+	Anchor *Anchor // what the last whole check saw; nil for none
+	// After is the end of what was checked before and is not given again: the
+	// first row has to stand after its place and follow its hash. It is how a
+	// reader checks a stream as it comes, or one day's file after another. Nil,
+	// or a place of 0, is the beginning.
+	After       *Anchor
 	Accepted    map[string]string // marks of breaks a person has accepted, with the reason
 	MaxFindings int               // stop after this many; 0 is DefaultMaxFindings
 }
@@ -162,6 +167,10 @@ func (v *verifier) run(ctx context.Context) error {
 	first, err := v.src.First(ctx)
 	if err != nil {
 		return err
+	}
+	if a := v.opt.After; a != nil && a.Seq > 0 {
+		v.rep.LastSeq, v.rep.Head = a.Seq, a.Hash
+		v.prev, v.before = &Row{Seq: &a.Seq, ChainHash: &a.Hash}, []string{a.Hash}
 	}
 	if err := v.legacyRows(ctx, first); err != nil {
 		return err
@@ -240,7 +249,7 @@ func (v *verifier) legacyRows(ctx context.Context, first *Row) error {
 				return err
 			}
 			continue
-		case first != nil && (cur.RecordedAt == nil || first.RecordedAt == nil || *cur.RecordedAt > *first.RecordedAt):
+		case v.rep.LastSeq > 0, first != nil && (cur.RecordedAt == nil || first.RecordedAt == nil || *cur.RecordedAt > *first.RecordedAt):
 			if err := v.add(Version, cur, "written under version 1 after version 2 began: by a program from before it, or by someone who wants the actor left out of the hash"); err != nil {
 				return err
 			}
@@ -376,10 +385,17 @@ const maxAtOnePlace = 16
 func (v *verifier) place(ctx context.Context, rows []*Row) error {
 	v.rep.Rows += int64(len(rows))
 	seq := *rows[0].Seq
-	want := int64(1)
-	if v.rep.LastSeq != 0 || v.rep.FirstSeq != 0 {
-		want = v.rep.LastSeq + 1
-	} else {
+	want := v.rep.LastSeq + 1
+	if seq < want {
+		// Only events can come so: the database gives its rows by place.
+		for _, r := range rows {
+			if err := v.add(Order, r, fmt.Sprintf("it comes after row %d: given a second time, or out of its order", v.rep.LastSeq)); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if v.rep.FirstSeq == 0 {
 		v.rep.FirstSeq = seq
 	}
 	gap := seq > want

@@ -314,6 +314,44 @@ func TestVerify_Anchor(t *testing.T) {
 	}
 }
 
+// A stream checked as it comes: each part after the end of the one before.
+func TestVerify_After(t *testing.T) {
+	tb := build(t, 3, 9)
+	now := time.Now()
+	first := check(t, tb[:7], Options{}) // the old rows and places 1 to 4
+	end := first.Anchor(now)
+	rest := check(t, tb[7:], Options{After: &end})
+	if !rest.Whole() || rest.Rows != 5 || rest.FirstSeq != 5 || rest.LastSeq != 9 || rest.Head != *tb[11].ChainHash {
+		t.Fatalf("%+v; %+v", rest, rest.Broken())
+	}
+	if nothing := check(t, nil, Options{After: &end}); !nothing.Whole() || nothing.LastSeq != 4 || nothing.Head != end.Hash {
+		t.Errorf("no row since: %+v", nothing)
+	}
+	if rep := check(t, tb, Options{After: &Anchor{}}); !rep.Whole() || rep.LegacyRows != 3 {
+		t.Errorf("after nothing: %+v", rep)
+	}
+	if f := check(t, tb[1:], Options{After: &Anchor{}}).Broken(); f == nil || f.How != check(t, tb[1:], Options{}).Broken().How {
+		t.Errorf("after nothing, the first row gone: %+v", f)
+	}
+	other := end
+	other.Hash = strings.Repeat("0", 96)
+	for name, c := range map[string]struct {
+		rows  table
+		after Anchor
+		kind  Kind
+		id    string
+	}{
+		"one lost between":      {tb[8:], end, Missing, "new-6"},
+		"one given again":       {tb[6:], end, Order, "new-4"},
+		"another chain":         {tb[7:], other, Changed, ""},
+		"an old row in between": {append(slices.Clone(tb[7:]), legacyRow("late", start, "")), end, Version, "late"},
+	} {
+		if f := check(t, c.rows, Options{After: &c.after}).Broken(); f == nil || f.Kind != c.kind || f.ID != c.id {
+			t.Errorf("%s: %+v, want %s at %q", name, f, c.kind, c.id)
+		}
+	}
+}
+
 // A break a person has accepted is still named and no longer breaks the
 // chain; another break of the same row does.
 func TestVerify_Accepted(t *testing.T) {
@@ -477,14 +515,15 @@ func TestEvents(t *testing.T) {
 		"one not sent":       {func(tb table) table { return slices.Delete(tb, 5, 6) }, Missing, "new-4"},
 		"one sent twice":     {func(tb table) table { return slices.Insert(tb, 6, tb[5]) }, Fork, "new-3"},
 		"an old one lost":    {func(tb table) table { return slices.Delete(tb, 1, 2) }, Missing, "old-3"},
+		"one sent again":     {func(tb table) table { return slices.Insert(tb, 7, tb[5]) }, Order, "new-3"},
 		"one named twice":    {func(tb table) table { return slices.Insert(tb, 6, chainedRow(t, "z", 3, *tb[4].ChainHash)) }, Fork, "z"},
 	} {
 		rep, err := Verify(context.Background(), lines(c.spoil(build(t, 3, 6))), Options{})
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if f := rep.Broken(); f == nil || f.Kind != c.kind || f.ID != c.id {
-			t.Errorf("%s: %+v, want %s at %s", name, f, c.kind, c.id)
+		if f := rep.Broken(); f == nil || f.Kind != c.kind || f.ID != c.id || len(rep.Findings) != 1 {
+			t.Errorf("%s: %+v, want %s at %s and no more", name, rep.Findings, c.kind, c.id)
 		}
 	}
 	whole[0].ID = "a"
