@@ -60,6 +60,14 @@ func (r *mfaRig) touchToken(t *testing.T) string {
 	return tok
 }
 
+// laterTouch is touchToken a moment later: a login made before a key was
+// added begins no further enrolment.
+func (r *mfaRig) laterTouch(t *testing.T) string {
+	t.Helper()
+	r.clock.Add(2 * time.Second)
+	return r.touchToken(t)
+}
+
 // hostCode runs `user key enrol-code` for user and returns the code.
 func (r *mfaRig) hostCode(t *testing.T, user string) string {
 	t.Helper()
@@ -151,25 +159,25 @@ func TestEnrolLaterKey(t *testing.T) {
 		t.Fatalf("later key: %d %v", c, out)
 	}
 	// The touch grows stale.
+	touch = r.laterTouch(t)
 	r.clock.Add(freshTouch + time.Second)
 	if c, _ := r.enrol(t, touch, map[string]any{"password": mfaPassword}, wt.New(wt.EdDSA, mfaRPID, mfaOrigin), "k4"); c == 200 {
 		t.Fatal("a stale touch")
 	}
 	// A name used twice; a credential already enrolled (anyone's).
-	touch = r.touchToken(t)
-	if c, _ := r.enrol(t, touch, map[string]any{"password": mfaPassword}, wt.New(wt.EdDSA, mfaRPID, mfaOrigin), "k3"); c == 200 {
+	if c, _ := r.enrol(t, r.laterTouch(t), map[string]any{"password": mfaPassword}, wt.New(wt.EdDSA, mfaRPID, mfaOrigin), "k3"); c == 200 {
 		t.Fatal("a key name twice")
 	}
-	if c, _ := r.enrol(t, touch, map[string]any{"password": mfaPassword}, k3, "k3-again"); c == 200 {
+	if c, _ := r.enrol(t, r.laterTouch(t), map[string]any{"password": mfaPassword}, k3, "k3-again"); c == 200 {
 		t.Fatal("a credential enrolled twice")
 	}
 	// A ninth key.
 	for i := 0; i < 5; i++ {
-		if c, out := r.enrol(t, touch, map[string]any{"password": mfaPassword}, wt.New(wt.EdDSA, mfaRPID, mfaOrigin), "x"+string(rune('a'+i))); c != 200 {
+		if c, out := r.enrol(t, r.laterTouch(t), map[string]any{"password": mfaPassword}, wt.New(wt.EdDSA, mfaRPID, mfaOrigin), "x"+string(rune('a'+i))); c != 200 {
 			t.Fatalf("key %d: %d %v", 4+i, c, out)
 		}
 	}
-	if c, _ := r.enrol(t, touch, map[string]any{"password": mfaPassword}, wt.New(wt.EdDSA, mfaRPID, mfaOrigin), "ninth"); c == 200 {
+	if c, _ := r.enrol(t, r.laterTouch(t), map[string]any{"password": mfaPassword}, wt.New(wt.EdDSA, mfaRPID, mfaOrigin), "ninth"); c == 200 {
 		t.Fatal("a ninth key")
 	}
 }
@@ -192,6 +200,7 @@ func TestEnrolFinishOnce(t *testing.T) {
 		t.Fatal("a begin finished twice")
 	}
 	// Another user's token cannot finish boss's enrolment.
+	touch = r.laterTouch(t)
 	_, out = r.post(t, "/mfa/enrol/begin", touch, map[string]any{"password": mfaPassword})
 	chal, _ = base64.RawURLEncoding.DecodeString(out["public_key"].(map[string]any)["challenge"].(string))
 	cd, att = wt.New(wt.ES256, mfaRPID, mfaOrigin).Register(chal)
@@ -264,6 +273,7 @@ func TestEnrolUpToTheFloor(t *testing.T) {
 		t.Fatal(err)
 	}
 	// One key of two: still the enrol-only token, and no key step.
+	r.clock.Add(2 * time.Second)
 	tok = r.tokenOf(t, "nokey")
 	kb := wt.New(wt.EdDSA, mfaRPID, mfaOrigin)
 	if code, _ := r.enrol(t, tok, map[string]any{"password": mfaPassword}, kb, "b"); code != 401 {

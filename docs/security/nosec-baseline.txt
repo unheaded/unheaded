@@ -90,7 +90,7 @@ cmd/unheaded-auth/federation.go 1
 cmd/unheaded-auth/issuer.go 1
 cmd/unheaded-auth/issuer_test.go 3
 cmd/unheaded-auth/tty_linux.go 1
-cmd/unheaded-auth/users.go 7
+cmd/unheaded-auth/users.go 6
 cmd/unheaded-auth/usersync.go 1
 cmd/unheaded-baseline/main.go 2
 cmd/unheaded-baseline/wotan.go 1

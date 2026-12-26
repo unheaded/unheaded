@@ -39,6 +39,7 @@ const (
 type assertOpen struct {
 	user    string
 	caller  string
+	mark    string // the user's factorMark when it was begun
 	expires time.Time
 }
 
@@ -70,15 +71,15 @@ func (o *openAsserts) open(chal []byte, a assertOpen, now time.Time) error {
 }
 
 // take spends an open challenge: once, for the same caller and user.
-func (o *openAsserts) take(chal []byte, user, caller string, now time.Time) bool {
+func (o *openAsserts) take(chal []byte, user, caller string, now time.Time) (assertOpen, bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	a, ok := o.m[string(chal)]
 	if !ok {
-		return false
+		return assertOpen{}, false
 	}
 	delete(o.m, string(chal))
-	return a.user == user && a.caller == caller && !now.After(a.expires)
+	return a, a.user == user && a.caller == caller && !now.After(a.expires)
 }
 
 // verifierCaller returns the calling service named in AUTH_MFA_VERIFIERS, or
@@ -101,6 +102,10 @@ func (s *issuer) verifierCaller(r *http.Request) (string, int) {
 type assertBeginRequest struct {
 	User      string `json:"user"`
 	Challenge string `json:"challenge"`
+	// AuthTime is when the person logged in, Unix seconds, as their
+	// session's token said. A login that is not after the last change of
+	// their factors begins no check; nor does one the caller cannot date.
+	AuthTime int64 `json:"auth_time"`
 }
 
 type assertVerifyRequest struct {
@@ -114,7 +119,7 @@ func decodeChallenge(s string) ([]byte, bool) {
 	return b, err == nil && len(b) == assertChalSize
 }
 
-// assertBegin is POST /mfa/assert/begin {user, challenge}.
+// assertBegin is POST /mfa/assert/begin {user, challenge, auth_time}.
 func (s *issuer) assertBegin(w http.ResponseWriter, r *http.Request) {
 	caller, status := s.verifierCaller(r)
 	if status != 0 {
@@ -139,8 +144,13 @@ func (s *issuer) assertBegin(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no_keys"})
 		return
 	}
+	if s.loginIsOld(u.name, req.AuthTime) {
+		log.Warn().Str("user", u.name).Str("caller", caller).Msg("security key check for a service refused: signed in before the last change of password or keys")
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "login_too_old"})
+		return
+	}
 	now := s.now()
-	if err := s.asserts.open(chal, assertOpen{user: u.name, caller: caller, expires: now.Add(assertTTL)}, now); err != nil {
+	if err := s.asserts.open(chal, assertOpen{user: u.name, caller: caller, mark: u.factorMark(), expires: now.Add(assertTTL)}, now); err != nil {
 		status := http.StatusConflict
 		if errors.Is(err, errAssertsFull) {
 			status = http.StatusServiceUnavailable
@@ -176,7 +186,8 @@ func (s *issuer) assertVerify(w http.ResponseWriter, r *http.Request) {
 		log.Warn().Str("user", req.User).Str("caller", caller).Str("reason", reason).Msg("security key check for a service refused")
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "mfa_failed"})
 	}
-	if !s.asserts.take(chal, req.User, caller, now) {
+	open, ok := s.asserts.take(chal, req.User, caller, now)
+	if !ok {
 		failed("expired", "no open check for this challenge, user and caller")
 		return
 	}
@@ -198,6 +209,10 @@ func (s *issuer) assertVerify(w http.ResponseWriter, r *http.Request) {
 	sig, err4 := b64(a.Signature)
 	if !known || errors.Join(err1, err2, err3, err4) != nil {
 		failed("failed", "unknown user or malformed assertion")
+		return
+	}
+	if u.factorMark() != open.mark {
+		failed("failed", "the password or a key was changed after the check was begun")
 		return
 	}
 	var key *userKey

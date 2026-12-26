@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
@@ -17,7 +18,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"golang.org/x/crypto/argon2"
@@ -141,6 +141,20 @@ func (ph parsedHash) verify(password string) bool {
 	return subtle.ConstantTimeCompare(got, ph.key) == 1
 }
 
+// rowMark names this password's row in the users file: a new hash has a new
+// salt, so any change of password, to the same one too, is another mark. It
+// is a digest and gives neither the salt nor the hash. "" is a federated
+// user, who has no password here.
+func (ph parsedHash) rowMark() string {
+	if len(ph.key) == 0 {
+		return ""
+	}
+	h := sha256.New()
+	_, _ = h.Write(ph.salt)
+	_, _ = h.Write(ph.key)
+	return base64.RawURLEncoding.EncodeToString(h.Sum(nil))
+}
+
 // userRecord is one user in the users file.
 type userRecord struct {
 	Username string      `json:"username"`
@@ -239,6 +253,25 @@ type user struct {
 	resetAt time.Time // mfa_reset_at, zero when never reset
 }
 
+// factorMark names the user's factors as they stand: the password's row,
+// the set of keys and the last reset. A key step, a key check for a service
+// and an enrolment carry the mark they were begun with and are refused when
+// it is no longer the user's: any change of a person's factors ends what
+// was begun before it.
+func (u user) factorMark() string {
+	ids := make([]string, 0, len(u.keys))
+	for _, k := range u.keys {
+		ids = append(ids, base64.RawURLEncoding.EncodeToString(k.cred.ID))
+	}
+	sort.Strings(ids)
+	reset := ""
+	if !u.resetAt.IsZero() {
+		reset = u.resetAt.UTC().Format(time.RFC3339Nano)
+	}
+	sum := sha256.Sum256([]byte(u.hash.rowMark() + "\n" + reset + "\n" + strings.Join(ids, "\n")))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
 func validUsername(s string) bool {
 	if s == "" || len(s) > maxUsernameLen {
 		return false
@@ -291,6 +324,11 @@ func parseUsers(raw []byte) (map[string]user, error) {
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return nil, errors.New("users file: data after the JSON object")
 	}
+	return usersOf(uf)
+}
+
+// usersOf validates the records of a users file and returns its users.
+func usersOf(uf usersFile) (map[string]user, error) {
 	if len(uf.Users) > maxUsers {
 		return nil, fmt.Errorf("users file: more than %d users", maxUsers)
 	}
@@ -336,7 +374,10 @@ func parseUsers(raw []byte) (map[string]user, error) {
 // readPrivateFile reads a regular file that group and others cannot
 // access (0600 or 0400), capped at limit bytes.
 func readPrivateFile(path string, limit int64) ([]byte, error) {
-	f, err := os.Open(path) // #nosec G304,G703 -- operator-configured path
+	f, done, err := openAsRoot(path)
+	if !done {
+		f, err = os.Open(path) // #nosec G304,G703 -- operator-configured path
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -371,7 +412,7 @@ func loadUsers(path string) (map[string]user, error) {
 	return parseUsers(raw)
 }
 
-// readUsersFile returns the raw records for editing (user add/del/list).
+// readUsersFile returns the raw records for editing (user add/passwd/del/list).
 // A missing file is an empty list.
 func readUsersFile(path string) (usersFile, error) {
 	raw, err := readPrivateFile(path, maxUsersFileBytes)
@@ -392,25 +433,42 @@ func readUsersFile(path string) (usersFile, error) {
 }
 
 // writeUsersFile replaces path atomically (temp file in the same
-// directory, 0600, fsync, rename). An existing file's owner is kept, so
-// root editing the issuer's file leaves it readable by the issuer.
+// directory, 0600, fsync, rename), readable by the issuer when root writes.
 func writeUsersFile(path string, uf usersFile) error {
-	raw, err := json.MarshalIndent(uf, "", "  ")
+	raw, err := encodeUsersFile(uf)
 	if err != nil {
-		return err
-	}
-	raw = append(raw, '\n')
-	if _, err := parseUsers(raw); err != nil {
 		return err
 	}
 	return writeFileAtomic(path, ".users-*.json", raw)
 }
 
+// encodeUsersFile is uf as the file holds it, checked to be one the issuer
+// takes.
+func encodeUsersFile(uf usersFile) ([]byte, error) {
+	raw, err := json.MarshalIndent(uf, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	raw = append(raw, '\n')
+	if _, err := parseUsers(raw); err != nil {
+		return nil, err
+	}
+	return raw, nil
+}
+
 // writeFileAtomic replaces path with raw: a temporary file of pattern in the
 // same directory, 0600, fsynced, renamed over it, so a reader sees the old
-// file or the new one and never a part. An existing file's owner is kept,
-// so root editing the issuer's file leaves it readable by the issuer.
+// file or the new one and never a part. What root writes is given to the
+// account the file is for (hostowner.go).
 func writeFileAtomic(path, pattern string, raw []byte) error {
+	return writeFileFor(path, pattern, raw, issuerOwner)
+}
+
+func writeFileFor(path, pattern string, raw []byte, rule ownerRule) error {
+	uid, gid, give, err := rule.target(path)
+	if err != nil {
+		return err
+	}
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, pattern)
 	if err != nil {
@@ -422,12 +480,10 @@ func writeFileAtomic(path, pattern string, raw []byte) error {
 		_ = tmp.Close()
 		return err
 	}
-	if st, err := os.Stat(path); err == nil { // #nosec G703 -- an operator-configured file
-		if sys, ok := st.Sys().(*syscall.Stat_t); ok && os.Geteuid() == 0 {
-			if err := tmp.Chown(int(sys.Uid), int(sys.Gid)); err != nil {
-				_ = tmp.Close()
-				return err
-			}
+	if give { // by its descriptor, while it is empty
+		if err := chownFile(tmp, uid, gid); err != nil {
+			_ = tmp.Close()
+			return err
 		}
 	}
 	if _, err := tmp.Write(raw); err != nil {

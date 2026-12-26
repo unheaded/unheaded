@@ -61,7 +61,7 @@ func TestAssertForAService(t *testing.T) {
 	agentd := f.Bearer("zhen-agentd", serviceName)
 	chal, c64 := newChallenge(t)
 
-	code, out := r.postAuth(t, "/mfa/assert/begin", agentd, map[string]string{"user": "boss", "challenge": c64})
+	code, out := r.postAuth(t, "/mfa/assert/begin", agentd, map[string]any{"user": "boss", "challenge": c64, "auth_time": r.clock.Now().Unix()})
 	if code != 200 {
 		t.Fatalf("begin: %d %v", code, out)
 	}
@@ -70,7 +70,7 @@ func TestAssertForAService(t *testing.T) {
 		t.Fatalf("options %v", pk)
 	}
 	// The same challenge twice: refused (one open check per challenge).
-	if code, _ := r.postAuth(t, "/mfa/assert/begin", agentd, map[string]string{"user": "boss", "challenge": c64}); code != 409 {
+	if code, _ := r.postAuth(t, "/mfa/assert/begin", agentd, map[string]any{"user": "boss", "challenge": c64, "auth_time": r.clock.Now().Unix()}); code != 409 {
 		t.Fatalf("begin twice: %d", code)
 	}
 	code, out = r.postAuth(t, "/mfa/assert/verify", agentd, map[string]any{"user": "boss", "challenge": c64, "assertion": assertionOf(r.k1, chal)})
@@ -87,7 +87,7 @@ func TestAssertRefuses(t *testing.T) {
 	r, f := newAssertRig(t, "zhen-agentd")
 	agentd := f.Bearer("zhen-agentd", serviceName)
 	_, c64 := newChallenge(t)
-	begin := map[string]string{"user": "boss", "challenge": c64}
+	begin := map[string]any{"user": "boss", "challenge": c64, "auth_time": r.clock.Now().Unix()}
 
 	for name, authz := range map[string]string{
 		"no token":                     "",
@@ -103,11 +103,11 @@ func TestAssertRefuses(t *testing.T) {
 		t.Errorf("a caller not in AUTH_MFA_VERIFIERS: %d, want 403", code)
 	}
 	for _, bad := range []string{"", "AAAA", base64.RawURLEncoding.EncodeToString(make([]byte, 33)), "not base64!"} {
-		if code, _ := r.postAuth(t, "/mfa/assert/begin", agentd, map[string]string{"user": "boss", "challenge": bad}); code != 400 {
+		if code, _ := r.postAuth(t, "/mfa/assert/begin", agentd, map[string]any{"user": "boss", "challenge": bad, "auth_time": r.clock.Now().Unix()}); code != 400 {
 			t.Errorf("challenge %q: %d, want 400", bad, code)
 		}
 	}
-	if code, _ := r.postAuth(t, "/mfa/assert/begin", agentd, map[string]string{"user": "nokey", "challenge": c64}); code != 404 {
+	if code, _ := r.postAuth(t, "/mfa/assert/begin", agentd, map[string]any{"user": "nokey", "challenge": c64, "auth_time": r.clock.Now().Unix()}); code != 404 {
 		t.Errorf("a user without keys: %d, want 404", code)
 	}
 
@@ -132,7 +132,7 @@ func TestAssertRefuses(t *testing.T) {
 		} else if name == "another user than begun" {
 			tc.a = assertionOf(r.k1, chal2)
 		}
-		if code, _ := r.postAuth(t, "/mfa/assert/begin", agentd, map[string]string{"user": "boss", "challenge": c}); code != 200 {
+		if code, _ := r.postAuth(t, "/mfa/assert/begin", agentd, map[string]any{"user": "boss", "challenge": c, "auth_time": r.clock.Now().Unix()}); code != 200 {
 			t.Fatalf("%s: begin %d", name, code)
 		}
 		if code, _ := r.postAuth(t, "/mfa/assert/verify", agentd, map[string]any{"user": tc.user, "challenge": c, "assertion": tc.a}); code != 401 {
@@ -153,7 +153,7 @@ func TestAssertCounterRegressed(t *testing.T) {
 	agentd := f.Bearer("zhen-agentd", serviceName)
 	check := func() int {
 		chal, c := newChallenge(t)
-		r.postAuth(t, "/mfa/assert/begin", agentd, map[string]string{"user": "boss", "challenge": c})
+		r.postAuth(t, "/mfa/assert/begin", agentd, map[string]any{"user": "boss", "challenge": c, "auth_time": r.clock.Now().Unix()})
 		code, _ := r.postAuth(t, "/mfa/assert/verify", agentd, map[string]any{"user": "boss", "challenge": c, "assertion": assertionOf(r.k1, chal)})
 		return code
 	}

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -274,6 +275,9 @@ func (v *EdDSAVerifier) Authenticate(_ context.Context, r *http.Request) (*Ident
 		}
 		if len(claims.Act.Amr) > 0 && validActorList(claims.Act.Amr) {
 			extra["act_amr"] = strings.Join(claims.Act.Amr, ",")
+		}
+		if claims.Act.AuthTime > 0 {
+			extra["act_auth_time"] = strconv.FormatInt(claims.Act.AuthTime, 10)
 		}
 	}
 	return &Identity{

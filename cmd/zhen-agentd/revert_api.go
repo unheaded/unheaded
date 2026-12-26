@@ -65,7 +65,7 @@ const (
 
 // keyChecker is the issuer's two calls (cmd/unheaded-auth mfa_assert.go).
 type keyChecker interface {
-	Begin(ctx context.Context, user string, challenge []byte) (json.RawMessage, error)
+	Begin(ctx context.Context, user string, authTime int64, challenge []byte) (json.RawMessage, error)
 	Verify(ctx context.Context, user string, challenge []byte, assertion json.RawMessage) (credential string, err error)
 }
 
@@ -99,6 +99,7 @@ type revertAPI struct {
 // person is who asks: the front, and the person it vouches for.
 type person struct {
 	front, user string
+	authTime    int64 // when they logged in, 0 when the front did not say
 }
 
 // errStatus carries the status to answer.
@@ -127,6 +128,9 @@ func (a *revertAPI) whoAsks(r *http.Request) (person, error) {
 		return p, refusal(http.StatusForbidden, "the person is not an admin")
 	case !slices.Contains(strings.Split(id.Extra["act_amr"], ","), "hwk"):
 		return p, refusal(http.StatusForbidden, "the person's session holds no security key (hwk)")
+	}
+	if at, err := strconv.ParseInt(id.Extra["act_auth_time"], 10, 64); err == nil {
+		p.authTime = at
 	}
 	return p, nil
 }
@@ -264,7 +268,7 @@ func (a *revertAPI) handleChallenge(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, id, p, chal, err)
 		return
 	}
-	pk, err := a.keys.Begin(r.Context(), p.user, chal)
+	pk, err := a.keys.Begin(r.Context(), p.user, p.authTime, chal)
 	if err != nil {
 		a.takeNonce(key, id, p)
 		a.fail(w, r, id, p, chal, refusal(http.StatusBadGateway, "issuer: "+err.Error()))
@@ -413,11 +417,11 @@ func (k issuerKeys) post(ctx context.Context, path string, body any, out any) er
 	return json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(out)
 }
 
-func (k issuerKeys) Begin(ctx context.Context, user string, chal []byte) (json.RawMessage, error) {
+func (k issuerKeys) Begin(ctx context.Context, user string, authTime int64, chal []byte) (json.RawMessage, error) {
 	var out struct {
 		PublicKey json.RawMessage `json:"public_key"`
 	}
-	err := k.post(ctx, "/mfa/assert/begin", map[string]string{"user": user, "challenge": base64.RawURLEncoding.EncodeToString(chal)}, &out)
+	err := k.post(ctx, "/mfa/assert/begin", map[string]any{"user": user, "auth_time": authTime, "challenge": base64.RawURLEncoding.EncodeToString(chal)}, &out)
 	return out.PublicKey, err
 }
 

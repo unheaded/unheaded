@@ -4,7 +4,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 -->
 # ADR-139: One administration page for users, roles, password resets and mail
 
-**Status:** Proposed (parked, far future). Nothing is built and nothing is planned.
+**Status:** Proposed (parked, far future). Nothing is built and nothing is planned, but for one host command taken out on 2026-12-26 (Stevie): `unheaded-auth user passwd`, a password change that keeps the security keys (`wiki/Service-Auth.md`).
 **Date:** 2026-11-11
 **Related:** ADR-114 (user authentication for every web page; its 2026-11-03 decisions), ADR-103 (service auth, `unheaded-auth`), ADR-112 (plan freeze), ADR-116 (monitor the monitors), `observability/alerting/policy.yaml` (the alert mailer).
 

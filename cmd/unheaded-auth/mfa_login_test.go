@@ -66,6 +66,7 @@ func newMFARig(t *testing.T, mod func(*issuerConfig)) *mfaRig {
 			mod(c)
 		}
 	})
+	setChangedBack(t, iss)
 	return &mfaRig{ts: ts, iss: iss, clock: clock, k1: k1, k2: k2, f: f, state: state}
 }
 
@@ -340,5 +341,28 @@ func TestLoginNamesEnrolledKeysOnlyAfterThePassword(t *testing.T) {
 		if resp.StatusCode != http.StatusUnauthorized || len(out) != 1 || out["error"] != "invalid_credentials" {
 			t.Fatalf("%s: %d %v", body, resp.StatusCode, out)
 		}
+	}
+}
+
+// setChangedBack makes a rig's users ones whose factors last changed a
+// minute ago. A rig writes its users file in the second its tests log in,
+// and a login in the second of a change is not after it.
+func setChangedBack(t *testing.T, iss *issuer) {
+	t.Helper()
+	iss.reloadMu.Lock()
+	defer iss.reloadMu.Unlock()
+	iss.changedMu.Lock()
+	defer iss.changedMu.Unlock()
+	for name, u := range iss.seen.m {
+		u.Changed = u.Changed.Add(-time.Minute)
+		iss.seen.m[name] = u
+		iss.changedAt[name] = u.Changed
+	}
+	raw, err := json.Marshal(iss.seen.m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(iss.seen.path, raw, 0o600); err != nil {
+		t.Fatal(err)
 	}
 }

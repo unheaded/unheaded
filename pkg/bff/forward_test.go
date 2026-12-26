@@ -43,12 +43,17 @@ func sessionIdentity(sub string, amr string, roles ...string) *auth.Identity {
 	return &auth.Identity{Subject: sub, Roles: roles, Extra: extra}
 }
 
+func withAuthTime(id *auth.Identity, at string) *auth.Identity {
+	id.Extra["auth_time"] = at
+	return id
+}
+
 // The app behind a login front learns who is logged in from four headers,
 // and gets a token of the front's that says so to the service the app calls.
 func TestForwardIdentity(t *testing.T) {
 	m, v := forwardFixture(t)
 	out := httptest.NewRequest(http.MethodPost, "http://app.invalid/api/v1/query", nil)
-	if err := bff.ForwardIdentity(out, sessionIdentity("dev", "pwd,hwk", "admin", "operator"), m, "zhen-agentd"); err != nil {
+	if err := bff.ForwardIdentity(out, withAuthTime(sessionIdentity("dev", "pwd,hwk", "admin", "operator"), "1800000000"), m, "zhen-agentd"); err != nil {
 		t.Fatal(err)
 	}
 	for h, want := range map[string]string{
@@ -72,7 +77,7 @@ func TestForwardIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the forwarded token is refused at its target: %v", err)
 	}
-	if id.Subject != frontName || id.Extra["act"] != "dev" || id.Extra["act_roles"] != "admin,operator" || id.Extra["act_amr"] != "pwd,hwk" {
+	if id.Subject != frontName || id.Extra["act"] != "dev" || id.Extra["act_roles"] != "admin,operator" || id.Extra["act_amr"] != "pwd,hwk" || id.Extra["act_auth_time"] != "1800000000" {
 		t.Fatalf("forwarded token: %+v", id)
 	}
 }

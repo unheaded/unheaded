@@ -23,7 +23,7 @@ services:
       - sh
       - -ec
       - |
-        own() { [ "$$(stat -c %u:%g "$$2")" = "$$1" ] || chown -R "$$1" "$$2"; }
+        own() { [ "$$(stat -c %u:%g "$$2")" = "$$1" ] || chown -hR "$$1" "$$2"; }
         own 16787:16787 /volumes/qdrant-storage
         own 16787:16787 /volumes/qdrant-snapshots
         own 16789:16789 /volumes/webui-data

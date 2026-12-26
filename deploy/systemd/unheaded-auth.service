@@ -4,12 +4,11 @@
 #   sudo unheaded-keygen -owner unheaded-auth unheaded-auth
 #   sudo install -d -m 0750 -o unheaded-auth -g unheaded-auth /etc/unheaded/auth
 #   sudo unheaded-auth user add <name> --roles operator
-#   sudo chown unheaded-auth:unheaded-auth /etc/unheaded/auth/users.json
 #   TLS material in /etc/unheaded/tls/unheaded-auth/ (deploy/systemd/README.md#tls)
 #   sudo cp deploy/systemd/unheaded-auth.service /etc/systemd/system/
 #   sudo systemctl daemon-reload
 #   sudo systemctl start unheaded-auth    # manual only — NOT enabled on boot
-# Reload users after `user add|del`: sudo systemctl kill -s HUP unheaded-auth
+# Reload users after `user add|passwd|del`: sudo systemctl kill -s HUP unheaded-auth
 
 [Unit]
 Description=Unheaded auth — built-in OIDC issuer (ADR-103)

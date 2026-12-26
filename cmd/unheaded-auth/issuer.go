@@ -150,6 +150,10 @@ type issuer struct {
 
 	resetMu sync.Mutex
 	resets  *resetLedger // the mfa_reset_at counted per user (usersync.go)
+	seen    *seenLedger  // the password and keys last seen per user (usersseen.go)
+
+	changedMu sync.RWMutex
+	changedAt map[string]time.Time // when each local user's factors last changed (usersseen.go)
 
 	reloadMu     sync.Mutex // one load of the users file at a time
 	usersStamp   fileStamp  // the users file as last loaded
@@ -265,6 +269,10 @@ func newIssuer(cfg issuerConfig) (*issuer, error) {
 	if err != nil {
 		return nil, err
 	}
+	seen, err := loadSeenLedger(filepath.Join(cfg.StateDir, usersSeenFile))
+	if err != nil {
+		return nil, err
+	}
 	s := &issuer{
 		cfg:       cfg,
 		priv:      priv,
@@ -276,6 +284,7 @@ func newIssuer(cfg issuerConfig) (*issuer, error) {
 		enrols:    newEnrolments(),
 		mfa:       st,
 		resets:    resets,
+		seen:      seen,
 		asserts:   newOpenAsserts(),
 	}
 	if len(cfg.MFAVerifiers) > 0 {
@@ -363,6 +372,12 @@ func (s *issuer) reloadLocked(stamp fileStamp) (err error) {
 	if err != nil {
 		return err
 	}
+	// The file as read was written no later than this: it may have been
+	// replaced between the look and the read.
+	written := stamp.written(s.now())
+	if after := stampOf(s.cfg.UsersFile).written(s.now()); after.After(written) {
+		written = after
+	}
 	// The dummy costs what a real user costs: the params of any loaded
 	// user, else the defaults.
 	p := defaultParams
@@ -379,6 +394,7 @@ func (s *issuer) reloadLocked(stamp fileStamp) (err error) {
 		return err
 	}
 	s.noticeResets(users)
+	s.noticeChanges(users, written)
 	s.mu.Lock()
 	s.users, s.dummy = users, dummy
 	s.mu.Unlock()
@@ -598,7 +614,7 @@ func (s *issuer) login(w http.ResponseWriter, r *http.Request) {
 			// key step succeeds: a password alone must not reset the count
 			// of failed key steps (S-KEY-GATE Step 77).
 			s.lock.abandon(req.Username, src)
-			t, chal, err := s.tickets.issue(u.name, aud, now)
+			t, chal, err := s.tickets.issue(u.name, u.factorMark(), aud, now)
 			if err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "server_error"})
 				return
@@ -636,7 +652,7 @@ func (s *issuer) login(w http.ResponseWriter, r *http.Request) {
 	if utf8.RuneCountInString(req.Password) < minPasswordLen {
 		loginsBelowFloor.Inc()
 		log.Warn().Str("user", u.name).Int("floor", minPasswordLen).
-			Msg("password below the floor: replace it with user del and user add")
+			Msg("password below the floor: replace it with user passwd")
 		answer["password_below_floor"] = true
 	}
 	writeJSON(w, http.StatusOK, answer)
