@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -137,6 +138,30 @@ func TestPrograms(t *testing.T) {
 	}
 	if len(sums) != 3 {
 		t.Errorf("%d hashes of 3 tables", len(sums))
+	}
+}
+
+// A pipe is not waited for: nobody may ever write to it.
+func TestPrograms_APipe(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "pipe")
+	if err := syscall.Mkfifo(name, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan string, 1)
+	go func() {
+		h, err := (&config{StateDir: t.TempDir(), ProgramsFile: name}).prepare(func(string) {})
+		if err != nil {
+			t.Error(err)
+		}
+		done <- h.TableError
+	}()
+	select {
+	case got := <-done:
+		if !strings.Contains(got, "no regular file") {
+			t.Errorf("a pipe: %q", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("it waits for a writer")
 	}
 }
 

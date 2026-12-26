@@ -54,8 +54,8 @@ func Replace(fs FS, name string, data []byte) error {
 // out of its directory.
 func ReadPath(name string, most int64) ([]byte, error) { return readPath(name, most, false) }
 
-// ReadOwned is ReadPath of a file that nobody but root and this account can
-// write.
+// ReadOwned is ReadPath of a regular file that nobody but root and this account
+// can write. It does not wait for one that is a pipe.
 func ReadOwned(name string, most int64) ([]byte, error) { return readPath(name, most, true) }
 
 // others reports whether somebody beside root and this account may write a file
@@ -70,7 +70,11 @@ func readPath(name string, most int64, owned bool) ([]byte, error) {
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
-	f, err := root.Open(filepath.Base(name))
+	how := os.O_RDONLY
+	if owned {
+		how |= syscall.O_NONBLOCK
+	}
+	f, err := root.OpenFile(filepath.Base(name), how, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -79,6 +83,9 @@ func readPath(name string, most int64, owned bool) ([]byte, error) {
 		st, err := f.Stat()
 		if err != nil {
 			return nil, err
+		}
+		if !st.Mode().IsRegular() {
+			return nil, fmt.Errorf("%s is no regular file", name)
 		}
 		if sys, ok := st.Sys().(*syscall.Stat_t); !ok || others(st.Mode(), int64(sys.Uid), int64(os.Geteuid())) {
 			return nil, fmt.Errorf("%s: others may write it", name)
