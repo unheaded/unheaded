@@ -620,12 +620,12 @@ func TestWatchReady(t *testing.T) {
 // would vanish after two rounds and come back when it broke.)
 func TestReady_SteadyVerdictIsRenewed(t *testing.T) {
 	svc := "t_ready_steady"
-	m := fastReady(t, svc, "10ms", "10ms")
+	m := fastReady(t, svc, "10ms", "200ms")
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ready", func(http.ResponseWriter, *http.Request) {})
 	get(m.Instrument(mux, mux), "/x")
 	eventually(t, "ready 1", func() bool { return readyValue(t, svc) == "1" })
-	for range 15 { // 150ms: more than seven times two rounds of 10ms + 10ms
+	for range 100 { // over a second: more than twice two rounds of 10ms + 200ms
 		time.Sleep(10 * time.Millisecond)
 		if v := readyValue(t, svc); v != "1" {
 			t.Fatalf("ready = %q for a service that answers 200 all along", v)

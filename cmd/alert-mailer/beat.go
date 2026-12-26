@@ -1017,11 +1017,11 @@ func (l *limitListener) Accept() (net.Conn, error) {
 		}
 		l.mu.Unlock()
 		if over {
-			_ = c.Close()
-			<-l.slots
 			if l.turnedAway != nil {
 				l.turnedAway()
 			}
+			_ = c.Close()
+			<-l.slots
 			continue
 		}
 		return &limitConn{Conn: c, release: func() {
