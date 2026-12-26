@@ -168,7 +168,7 @@ func runAuditEvent(ev runEvent) *audit.AuditEvent {
 	}
 	resType, resID := "agent_run", ev.Run
 	if ev.Kind == "card_move" {
-		resType, resID = "kanban_card", truncateID(ev.Card)
+		resType, resID = "kanban_card", ev.Card
 	}
 	return &audit.AuditEvent{
 		Type: audit.EventTypeSystem, Severity: severity, Action: ev.Kind, Outcome: outcome,
@@ -176,7 +176,7 @@ func runAuditEvent(ev runEvent) *audit.AuditEvent {
 		Resource: &audit.Resource{ID: resID, Type: resType},
 		Source:   &audit.Source{Service: "zhen-agentd", RequestID: ev.Run},
 		Details: map[string]any{
-			"run": ev.Run, "card": truncateID(ev.Card), "branch": ev.Branch, "mode": ev.Mode, "family": ev.Family,
+			"run": ev.Run, "card": ev.Card, "branch": ev.Branch, "mode": ev.Mode, "family": ev.Family,
 			"from": ev.From, "to": ev.To, "route": ev.Route, "route_reason": ev.RouteReason, "check": ev.Check,
 			"stop": ev.Stop, "cost_nano_usd": ev.CostNanoUSD, "infra": ev.Infra,
 		},

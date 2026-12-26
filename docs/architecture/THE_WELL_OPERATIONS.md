@@ -44,7 +44,7 @@ sudo docker exec -it unheaded-postgres psql -U unheaded -d unheaded_app
 | `app_kanban` | unheaded_app | CRUD on kanban_tasks; SELECT on others | kanban-app service |
 | `app_timeguru` | unheaded_app | CRUD on timeline_milestones (migration 050: one row per milestone of `references/timeline.md`); SELECT on others | timeguru service |
 | `app_zhen` | unheaded_app | CRUD on zhen_* tables; SELECT on others | Zhen AI champion |
-| `ops_writer` | unheaded_ops | CRUD on all ops tables | dashboard-backend, health checkers |
+| `ops_writer` | unheaded_ops | CRUD on the ops tables, but not `audit_events` (078: SELECT only) | dashboard-backend, health checkers |
 | `ops_reader` | unheaded_ops | SELECT only | dashboard read-only views |
 | `expectation_recorder` | unheaded_ops | INSERT on eight columns of expectation_findings, SELECT on expectation_findings_open; 2 connections (077) | compliance-evidence, the record of expected signals that stayed missing |
 | `config_admin` | unheaded_config | CRUD on all config tables | unheaded-daemon, admin tools |
@@ -52,6 +52,9 @@ sudo docker exec -it unheaded-postgres psql -U unheaded -d unheaded_app
 | `huginn_reader` | all three | `pg_monitor`, 3 connections | Huginn's Postgres metrics |
 | `well_backup` | all | `pg_read_all_data`, 3 connections | db-backup.sh, restore drill |
 | `retention_runner` | unheaded_app, unheaded_ops | DELETE on zhen_conversations, kanban_tasks, retention_archive; `zhen_captures_purge()`; `zhen_confirm_blank()` (057); age columns of append-only tables; INSERT retention_runs; 4 connections (042/043) | well-retention (weekly timer) |
+| `audit_writer` | unheaded_ops | EXECUTE on the two functions that add to audit_events; 4 connections (078) | zhen-agentd with `ZHEN_AUDIT_WELL=true` |
+| `audit_writer_claude` | unheaded_ops | the same; 6 connections (078) | zhen-claude with `-audit-well`, `review` |
+| `audit_verifier` | unheaded_ops | SELECT on audit_events only; 2 connections (078) | `unheaded-cli audit verify` (daily timer) |
 | `well_{app,ops,config}_owner` | its database | owns it; NOLOGIN | migrations `SET ROLE` to it |
 | `unheaded` | all | superuser; TLS from the host only | well-migrate, operators |
 
@@ -70,7 +73,7 @@ sudo docker exec -it unheaded-postgres psql -U unheaded -d unheaded_app
 **unheaded_ops:**
 - `service_health_current` -- latest health state per service+host (upsert target)
 - `service_health_transitions` -- append-only state change log
-- `audit_events` -- tamper-evident audit trail with hash chain (pkg/audit, 022)
+- `audit_events` -- tamper-evident audit trail with hash chain (pkg/audit, 022; version 2 of the hash and one place per row, 078)
 - `compliance_evidence`, `compliance_findings`, `compliance_findings_history`, `compliance_apply_journal` -- compliance-evidence results (ADR-097/098)
 
 **unheaded_config:**
@@ -168,12 +171,15 @@ renew with `--renew`).
 | db-backup.sh / restore drill | well_backup | 3 (role limit 3) |
 | well-migrate | superuser | 2 |
 | well-retention (weekly; one per database) | retention_runner | 2 (role limit 4) |
-| compliance-evidence (`expectation_recorder`, role limit 2, among its logins), zhen python, psql | various | ~4 |
+| compliance-evidence (`expectation_recorder`, role limit 2, among its logins), zhen python, psql, `unheaded-cli audit verify` (daily, one for some seconds) | various | ~4 |
 | tyrin (`WELL_MAX_OPEN_CONNS=2`, migrations 065, 066, 075); `tyrin check` run on the host reads with one more for a moment | tyrin_svc | 2 (role limit 3) |
 | **Total** | | **42 of 47** |
 
 A new pooled client means a new row here first; PgBouncer only when the
 sum no longer fits.
+
+zhen-agentd with `ZHEN_AUDIT_WELL=true` (on nowhere yet) opens 2 more as audit_writer
+(role limit 4), and 2 as ops_writer if it also has `WELL_OPS_DSN`.
 
 **Not in the total, and with them the sum is over.** A login front
 that runs with `AUTH_SESSION_STORE=well` (ADR-114 N5; nothing shipped sets

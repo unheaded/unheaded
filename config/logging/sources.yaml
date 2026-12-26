@@ -1756,6 +1756,15 @@ sources:
     owner: architect
     status: shipped
     note: "Was excluded as installed nowhere; it runs on west and was seen shipping 7 days to 2026-12-25 (daily timer)"
+  - id: unit/unheaded-audit-chain
+    host: west
+    kind: journal-unit
+    match: unheaded-audit-chain.service
+    retention: audit
+    max_silence: n/a
+    canary: "none: excluded"
+    owner: moatghost
+    status: "excluded:unit file only; not installed on any host (AuditChainNotChecked watches its output once it is)"
   - id: west/unheaded-boot-event
     host: west
     kind: journal-unit

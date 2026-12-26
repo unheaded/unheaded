@@ -132,6 +132,7 @@ What is written now uses AES-256 and SHA-384; what was written before is still r
 |---|---|---|
 | A value sealed by `pkg/secrets/encryption` | `unhd-enc`, version 2: AES-256-GCM under a key of its own (HKDF-SHA-384 over the master key and a random salt stored beside it) | version 1: XChaCha20-Poly1305 |
 | An envelope (data key under a key-encryption key) | `"version": 2`, `kek_salt`; the key-encryption key's name is authenticated | `"version": 1` |
+| A row of the audit trail ([[Zhen-Audit]]) | `hash_version` 2: SHA-384 over every column | version 1: SHA-256 over some of them |
 | An API key's record | `sha384:` and the hex SHA-384 | the hex SHA-256, until the key expires (366 days at most) |
 
 A version the code does not know is refused, never guessed at.

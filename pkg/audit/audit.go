@@ -80,6 +80,11 @@ type AuditEvent struct {
 	Hash string `json:"hash"`
 	// Signature is an optional cryptographic signature.
 	Signature string `json:"signature,omitempty"`
+	// HashVersion, ChainSeq and ChainHash are the event's place in the Well's
+	// chain (pkg/audit/chain), set by the storage that puts it there.
+	HashVersion int    `json:"hash_version,omitempty"`
+	ChainSeq    int64  `json:"chain_seq,omitempty"`
+	ChainHash   string `json:"chain_hash,omitempty"`
 }
 
 // Actor represents the entity that performed an action.
@@ -120,16 +125,24 @@ type Source struct {
 	RequestID string `json:"request_id,omitempty"`
 }
 
-// ComputeHash calculates the cryptographic hash of the event.
+// ComputeHash is the version 1 hash of the event. It leaves out the severity,
+// who acted, on what and from where: rows written before version 2 are only
+// proven for what it covers. Version 2 is unheaded/pkg/audit/chain, beside it.
 func (e *AuditEvent) ComputeHash() string {
+	return HashV1(e.ID, e.Timestamp, e.Type, e.Action, e.Outcome, e.PreviousHash, e.serializeDetails())
+}
+
+// HashV1 is ComputeHash over its parts; details is the JSON text, "" for none.
+// Rows carry it, so what it computes never changes.
+func HashV1(id string, at time.Time, typ EventType, action string, outcome Outcome, previousHash, details string) string {
 	data := fmt.Sprintf("%s|%s|%s|%s|%s|%s|%s",
-		e.ID,
-		e.Timestamp.UTC().Format(time.RFC3339Nano),
-		e.Type,
-		e.Action,
-		e.Outcome,
-		e.PreviousHash,
-		e.serializeDetails(),
+		id,
+		at.UTC().Format(time.RFC3339Nano),
+		typ,
+		action,
+		outcome,
+		previousHash,
+		details,
 	)
 	hash := sha256.Sum256([]byte(data))
 	return hex.EncodeToString(hash[:])
@@ -204,22 +217,6 @@ type AuditFilter struct {
 	IncludeRaw bool        `json:"include_raw,omitempty"`
 }
 
-// AuditLogger is the main interface for audit logging operations.
-type AuditLogger interface {
-	// Log records a single audit event.
-	Log(ctx context.Context, event *AuditEvent) error
-	// LogBatch records multiple audit events.
-	LogBatch(ctx context.Context, events []*AuditEvent) error
-	// Query retrieves audit events matching the query.
-	Query(ctx context.Context, query *AuditQuery) ([]*AuditEvent, error)
-	// Export exports audit events in the specified format.
-	Export(ctx context.Context, format string, filter *AuditFilter) (io.Reader, error)
-	// VerifyIntegrity checks the hash chain integrity.
-	VerifyIntegrity(ctx context.Context, startID, endID string) (bool, error)
-	// Close releases resources.
-	Close() error
-}
-
 // Storage is the interface for audit event persistence.
 type Storage interface {
 	// Store persists an audit event.
@@ -236,6 +233,15 @@ type Storage interface {
 	Count(ctx context.Context, query *AuditQuery) (int64, error)
 	// Close releases resources.
 	Close() error
+}
+
+// ChainStorage is a Storage that puts each event at the end of one hash chain
+// itself, whoever else writes: Store sets PreviousHash and every hash, and what
+// the caller put there is not used. For any other Storage the caller chains.
+type ChainStorage interface {
+	Storage
+	// Chains marks the type.
+	Chains()
 }
 
 // Exporter handles exporting audit events to various formats.

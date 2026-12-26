@@ -396,6 +396,22 @@ promote:
     urgency: page
     reason: >-
       An approved row whose signatures do not hold is what a forged approval looks like; nothing ran, but someone wrote it (review 2026-12-02 M1).
+  - alert: ZhenAuditRecordsLost
+    urgency: ticket
+    reason: >-
+      Zhen acted and the audit trail lacks the record (ADR-019: no action without one). No SLO sees it. The digest.
+  - alert: ZhenAuditTrailMissing
+    urgency: ticket
+    reason: >-
+      The daemon acts and no record is taken, and nothing counts what is lost (security review 2026-12-26, M2). The digest.
+  - alert: AuditChainBroken
+    urgency: ticket
+    reason: >-
+      A row of the audit trail was changed, removed or moved (ADR-166). Done already, and likelier an accident than an intruder: the digest, not a page.
+  - alert: AuditChainNotChecked
+    urgency: ticket
+    reason: >-
+      A chain nobody checks proves nothing, and no SLO sees a check that does not run. The digest.
   - alert: ZhenBackupStale
     urgency: ticket
     reason: >-

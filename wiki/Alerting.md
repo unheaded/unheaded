@@ -560,12 +560,16 @@ Before ADR-147 no alert read a resource, a stopped container or the monitoring p
 |---|---|---|---|
 | HealthSweepNotSucceeding | `schedules.yml` | the platform's health sweep has not succeeded for over a day (30m) | ticket |
 | IOCAuditNotSucceeding | `schedules.yml` | the IOC audit has not succeeded for over 3 days (30m, and the stack has run for 2 h) | ticket |
+| AuditChainBroken | `schedules.yml` | the daily check of the Well's audit chain found it broken (5m) | ticket |
+| AuditChainNotChecked | `schedules.yml` | that check has given no verdict for over 3 days (30m) | ticket |
 | OSVFeedStale | `threat-feeds.yml` | osv-poller has not succeeded for over 3 days (30m) | none |
 | ModuleListenerPublic | `modules.yml` | a module listens where the public side can reach it (1m) | page |
 | ModuleListenerGuardNotRunning | `modules.yml` | the listener guard has not run for over 30 minutes (10m) | ticket |
 | ZhenBackupStale | `modules/zhen/prometheus/rules/zhen.yml` | Zhen's database has had no set for over a day (30m) | ticket |
+| ZhenAuditTrailMissing | `modules/zhen/prometheus/rules/zhen.yml` | zhen-agentd was started with `-audit-well` and has no trail, or its last record was refused (10m) | ticket |
+| ZhenAuditRecordsLost | `modules/zhen/prometheus/rules/zhen.yml` | zhen-agentd dropped audit records on a full queue, or the Well refused them | ticket |
 
-The two schedule rules read the platform's series (`unheaded_schedule_*`), not Zhen's. Zhen's own rules (`ZhenSchedulerStalled`, `ZhenBackupStale`) are loaded only while the switch is on.
+The schedule rules read the platform's series (`unheaded_schedule_*`), not Zhen's. Zhen's own rules (`ZhenSchedulerStalled`, `ZhenBackupStale`, `ZhenAuditRecordsLost`, `ZhenAuditTrailMissing`) are loaded only while the switch is on.
 
 ## Postmortems
 

@@ -1,0 +1,4 @@
+# Breaks of the audit chain that a person has looked into and accepted
+# (wiki/Zhen-Audit.md). One a line: the mark `unheaded audit verify` prints, a
+# space, and why. A mark names one break of one row: the same row changed again
+# has another mark and is not accepted by this.

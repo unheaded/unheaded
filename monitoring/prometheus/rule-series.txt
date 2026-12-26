@@ -110,6 +110,7 @@ unheaded_module_enabled
 unheaded_module_listener_guard_last_run_timestamp_seconds
 unheaded_module_listener_public_total
 unheaded_planned_stop_until_timestamp_seconds
+unheaded_schedule_last_exit_code
 unheaded_schedule_last_success_timestamp_seconds
 unheaded_service_ready_checked_timestamp_seconds
 unheaded_sig_operations_total
@@ -142,6 +143,9 @@ up
 vm_daily_series_limit_rows_dropped_total
 vm_hourly_series_limit_rows_dropped_total
 zhen_agentd_confirm_executed_total
+zhen_audit_dropped_total
+zhen_audit_errors_total
+zhen_audit_trail_up
 zhen_scheduler_heartbeat_timestamp_seconds
 node_boot_time_seconds  # only in job node_exporter
 syslog_relay_dropped_total  # only in job syslog-relay

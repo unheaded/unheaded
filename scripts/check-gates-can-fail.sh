@@ -1596,6 +1596,16 @@ provoke_well_retention() {
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_well_audit_chain() {
+    # Contract (078, pkg/audit/chain): the version 2 hash covers who acted. It
+    # did not in version 1, and nothing noticed. Leave the actor out again.
+    local f="pkg/audit/chain/row.go"
+    backup "${f}"
+    sed -i '/^\tfield("actor_id", r.ActorID)$/d' "${REPO_ROOT}/${f}"
+    ! grep -q '"actor_id", r.ActorID' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_well_health_partitions() {
     # Contract (063): a month leaves the online table only when the newest
     # well-retention run names it. Stop asking.
@@ -1901,6 +1911,7 @@ test-logstore-measure|provoke_logstore_measure|fast|logstore-measure.sh's floor 
 check-zhen-mcp|provoke_zhen_mcp|fast|cmd/zhen-mcp enabling file_write without ZHEN_MCP_ALLOW_WRITE=1 (builds the server; needs go and jq)
 well/test-batch-apply|provoke_well_batch_apply|slow|batch-apply.sh's --from refusal (older file still pending) made unreachable (needs docker)
 well/test-retention|provoke_well_retention|slow|retention_runner granted DELETE on audit_events in 043 (needs docker)
+well/test-audit-chain|provoke_well_audit_chain|slow|the actor left out of the version 2 hash of audit_events (needs docker)
 well/test-health-partitions|provoke_well_health_partitions|slow|063's archive function no longer asking whether the newest retention run names the month (needs docker)
 well/test-health-bridge|provoke_well_health_bridge|slow|ops_writer's INSERT on service_health_transitions removed from 061 (needs docker)
 well/test-log-events|provoke_well_log_events|slow|log_writer granted SELECT on log_events in 048 (needs docker)

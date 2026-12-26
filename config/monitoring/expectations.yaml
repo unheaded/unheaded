@@ -3438,3 +3438,30 @@ expectations:
     status: "planned: the file is made by the mailer as a host unit, and the warden may read it, from Step 206 of S-MONITOR-MONITORS on"
     since: "2026-12-26"
     decided: ADR-116 R4
+
+  # The daily check of the Well's audit chain (fix/audit-chain). Installed
+  # nowhere yet, so both are planned; take the status out when the timer is on.
+  - signal: west/timer/unheaded-audit-chain
+    host: west
+    kind: timer
+    match: unheaded-audit-chain.timer
+    cadence: "1d"
+    absence: nobody checks that the audit trail is the one that was written
+    owner: stevie
+    runbook: wiki/Expectations.md#timer
+    status: "planned: installed with migration 078 (deploy/systemd/unheaded-audit-chain.service)"
+    since: "2026-12-26"
+  - signal: west/series/audit-chain
+    host: west
+    kind: series
+    match: "unheaded_schedule_last_success_timestamp_seconds{schedule=\"audit-chain\"}"
+    cadence: "1d"
+    form: timestamp
+    max_silence: "3d"
+    produced_by: unheaded-audit-chain.service
+    absence: "no whole verdict on the audit trail for three days: it is broken, or the check could not look"
+    owner: stevie
+    runbook: wiki/Expectations.md#series
+    status: "planned: installed with migration 078 (deploy/systemd/unheaded-audit-chain.service)"
+    since: "2026-12-26"
+    note: AuditChainNotChecked

@@ -112,3 +112,64 @@ tests:
               summary: "The health sweep has not succeeded for over a day"
               description: "Every run since then failed or none ran: a service on this host does not answer /health, or the timer stopped. Read journalctl -u unheaded-health-sweep"
               runbook_url: "runbooks/observe/service-health-sweep.yaml"
+
+  # The audit chain: whole every day, then a run at 48h finds a break (exit
+  # 1) and the last success stays where it was. AuditChainBroken says so after
+  # five minutes, on past the third day, and AuditChainNotChecked does not add
+  # a second line. A whole verdict at 100h clears it.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_schedule_last_success_timestamp_seconds{job="huginn",host="west",schedule="audit-chain"}'
+        values: '0x1439 86400x4559 360000x120'
+      - series: 'unheaded_schedule_last_exit_code{job="huginn",host="west",schedule="audit-chain"}'
+        values: '0x2879 1x3119 0x120'
+      - series: 'unheaded_schedule_last_exit_code{job="huginn",host="west",schedule="ioc-audit"}'
+        values: '1x6120'
+    alert_rule_test:
+      - eval_time: 47h
+        alertname: AuditChainBroken
+        exp_alerts: []
+      - eval_time: 48h3m
+        alertname: AuditChainBroken
+        exp_alerts: []
+      - eval_time: 48h10m
+        alertname: AuditChainBroken
+        exp_alerts: &broken
+          - exp_labels: {severity: critical, urgency: none, host: west, schedule: audit-chain}
+            exp_annotations:
+              summary: "The Well's audit chain is broken"
+              description: "A row of audit_events was changed, removed, put in or moved, or an old program still writes. journalctl -u unheaded-audit-chain names the first row and how"
+              runbook_url: "wiki/Zhen-Audit.md"
+      - eval_time: 99h
+        alertname: AuditChainBroken
+        exp_alerts: *broken
+      - eval_time: 99h
+        alertname: AuditChainNotChecked
+        exp_alerts: []
+      - eval_time: 100h30m
+        alertname: AuditChainBroken
+        exp_alerts: []
+
+  # The check that cannot look (exit 2) or does not run: quiet for three days
+  # and the 30m hold, then said; never as a broken chain.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_schedule_last_success_timestamp_seconds{job="huginn",host="west",schedule="audit-chain"}'
+        values: '0x4500'
+      - series: 'unheaded_schedule_last_exit_code{job="huginn",host="west",schedule="audit-chain"}'
+        values: '0x1440 2x3060'
+    alert_rule_test:
+      - eval_time: 72h20m
+        alertname: AuditChainNotChecked
+        exp_alerts: []
+      - eval_time: 73h
+        alertname: AuditChainNotChecked
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, host: west, schedule: audit-chain}
+            exp_annotations:
+              summary: "The Well's audit chain has not been checked for over 3 days"
+              description: "The daily check could not look (the Well down, the role without a password, the anchor or the accepted breaks unreadable), or the timer stopped. Read journalctl -u unheaded-audit-chain"
+              runbook_url: "wiki/Zhen-Audit.md"
+      - eval_time: 73h
+        alertname: AuditChainBroken
+        exp_alerts: []

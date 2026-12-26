@@ -19,7 +19,9 @@
 #   ANTHROPIC_API_KEY=...        (the Claude leg; leave out for local only)
 #   WELL_ZHEN_DSN=...            (runs, unheaded_zhen as app_zhen; ADR-149)
 #   WELL_APP_ZHEN_DSN=...        (cards, unheaded_app as app_zhen)
-#   WELL_OPS_DSN=...             (llm_requests and audit_events, ops_writer)
+#   WELL_AUDIT_DSN=...           (audit_events, as audit_writer; without it the
+#                                run refuses to start: migration 078)
+#   WELL_OPS_DSN=...             (llm_requests, as ops_writer)
 #   LLAMA_URL=http://127.0.0.1:8081
 #   WOTAN_ADDR=127.0.0.1:18000   (-audit-wotan: audit records on Wotan, and the
 #                                critical-alert hold on alerts.critical)

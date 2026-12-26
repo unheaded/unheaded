@@ -219,9 +219,15 @@ const (
 	// unheaded-warden, on west and on east. No capability, no group: it reads
 	// what any account may read, plus the textfile directory by ACL. The next
 	// free number after ComplianceSeal, checked in this file, sysusers and
-	// west's passwd on 2026-12-25 (east was not read). Next free after it:
-	// 16767.
+	// west's passwd on 2026-12-25 (east was not read).
 	Warden = 16766
+	// AuditChain checks the hash chain of the Well's audit_events once a day:
+	// host unit deploy/systemd/unheaded-audit-chain.service only, account
+	// unheaded-audit-chain. It writes its anchor and its textfile. 16766 is
+	// the warden's and 16719 the daily report's, on the branches of
+	// S-MONITOR-MONITORS (every branch and west's passwd read on 2026-12-26;
+	// east was not). Next free after it: 16768.
+	AuditChain = 16767
 )
 
 // Infrastructure tier (16780-16799). Workloads that hold host-level access —
@@ -352,6 +358,7 @@ var Registry = map[string]int{
 	"zhen-app":         ZhenApp,
 	"compliance-seal":  ComplianceSeal,
 	"warden":           Warden,
+	"audit-chain":      AuditChain,
 
 	"void-collector":    VoidCollector,
 	"vllm":              VLLM,

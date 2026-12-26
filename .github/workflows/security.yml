@@ -681,6 +681,11 @@ jobs:
       - name: Retention job, its role and its records
         run: ./scripts/well/test-retention.sh
 
+      # Version 2 of the audit chain (078): the storage, the check of it and
+      # its login, with the owner tampering while the triggers are off.
+      - name: Audit chain, its check and audit_verifier
+        run: ./scripts/well/test-audit-chain.sh
+
       # ERDA 5.4: service_health_transitions by month (061), a past month
       # moved to the archive (063), the job's check of both, and the health
       # bridge writing to the partitioned table.

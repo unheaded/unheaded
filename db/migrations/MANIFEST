@@ -140,6 +140,11 @@ unheaded_app     076_app_bff_front_roles.sql superuser
 # append-only, the audit class's 455 days (compliance/retention/classes.yaml).
 postgres         077_ops_expectation_findings.sql
 unheaded_ops     077_ops_expectation_findings.sql
+# Version 2 of the audit chain (who acted is in the hash, one place per row,
+# no fork), audit_writer and audit_writer_claude, the logins that can
+# only add to it, and audit_verifier, the one that checks it: one file makes the roles and grants
+# them, hence the superuser.
+unheaded_ops     078_ops_audit_chain_v2.sql superuser
 
 # The pre-split single-database schema, superseded by 003/004/005: applying
 # it would put a fourth copy of kanban_tasks, timeline_milestones and

@@ -21,7 +21,7 @@ comma\-separated list of project roots requests may target; defaults to just \-p
 legacy: return pending\-confirmation tokens in /api/v1/agent/ask traces. Only for a listener no model can reach; by default /ask queues (\-confirm\-queue) or denies such writes and returns no token
 .TP
 .B \-\-audit\-well
-record one llm_requests row per llama\-server call and one audit_events row per Champion gate decision in the Well (DSN from env WELL_OPS_DSN)
+record one llm_requests row per llama\-server call and one audit_events row per Champion gate decision in the Well (DSNs from env WELL_AUDIT_DSN for the audit_events rows, WELL_OPS_DSN for the llm_requests rows)
 .TP
 .B \-\-audit\-wotan
 also publish those records on Wotan (zhen.llm.requests, zhen.audit.toolcalls; HTTP host:port from env WOTAN_ADDR)

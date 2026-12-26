@@ -4,7 +4,6 @@
 package storage
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"strings"
@@ -41,8 +40,17 @@ func TestNewDatabaseStorage_DefaultTableName(t *testing.T) {
 	if _, err := db.Exec(`CREATE TABLE audit_events (id TEXT, occurred_at TEXT, event_type TEXT, severity TEXT,
 		action TEXT, outcome TEXT, actor_id TEXT, actor_type TEXT, actor_name TEXT, resource_id TEXT,
 		resource_type TEXT, source_ip TEXT, source_service TEXT, request_id TEXT, details TEXT,
-		previous_hash TEXT, hash TEXT, signature TEXT)`); err != nil {
+		previous_hash TEXT, hash TEXT, signature TEXT, recorded_at TEXT)`); err != nil {
 		t.Fatal(err)
+	}
+	// 022 without 078: refused too, or every event would fail one by one.
+	if _, err := NewDatabaseStorage(db, ""); !errors.Is(err, ErrSchema) {
+		t.Fatalf("table without the chain's columns: %v", err)
+	}
+	for _, column := range []string{"hash_version INTEGER", "chain_seq INTEGER", "chain_hash TEXT"} {
+		if _, err := db.Exec("ALTER TABLE audit_events ADD COLUMN " + column); err != nil {
+			t.Fatal(err)
+		}
 	}
 	ds, err := NewDatabaseStorage(db, "")
 	if err != nil {
@@ -54,11 +62,55 @@ func TestNewDatabaseStorage_DefaultTableName(t *testing.T) {
 	_ = ds
 }
 
-func TestStoreRefusesSubMicrosecondTimestamps(t *testing.T) {
-	ds := &DatabaseStorage{}
-	ev := &audit.AuditEvent{ID: "x", Timestamp: time.Date(2026, 10, 15, 1, 2, 3, 123456789, time.UTC)}
-	if err := ds.Store(context.Background(), ev); !errors.Is(err, ErrTimestampPrecision) {
-		t.Fatalf("got %v", err)
+func TestMaxDetails(t *testing.T) {
+	for v, want := range map[string]int{"": 65536, "4096": 4096, "131072": 1 << 17} {
+		t.Setenv(EnvMaxDetails, v)
+		if n, err := maxDetails(); err != nil || n != want {
+			t.Errorf("%q: %d, %v", v, n, err)
+		}
+	}
+	for _, v := range []string{"0", "4095", "131073", "64k", "-1"} {
+		t.Setenv(EnvMaxDetails, v)
+		if n, err := maxDetails(); err == nil {
+			t.Errorf("%q was taken as %d", v, n)
+		}
+	}
+}
+
+// Each writer has one login, and a mix-up is said with the variable to mend.
+func TestCheckWriter(t *testing.T) {
+	for _, c := range []struct {
+		login   string
+		may     bool
+		service string
+		want    string // in the error; "" for none
+	}{
+		{"audit_writer", true, "zhen-agentd", ""},
+		{"audit_writer_claude", true, "zhen-claude", ""},
+		{"well_owner", true, "zhen-claude", ""}, // no login of the two: the function binds it to nothing
+		{"audit_writer", true, "zhen-claude", "V holds the Well login audit_writer, which records for zhen-agentd and not for zhen-claude: it takes audit_writer_claude ("},
+		{"audit_writer_claude", true, "zhen-agentd", "V holds the Well login audit_writer_claude, which records for zhen-claude and not for zhen-agentd: it takes audit_writer ("},
+		{"ops_writer", false, "zhen-agentd", "V holds the Well login ops_writer, which may not write the audit trail: it takes audit_writer ("},
+	} {
+		err := checkWriter(c.login, c.may, c.service, "V")
+		if (err == nil) != (c.want == "") || err != nil && !strings.HasPrefix(err.Error(), c.want) {
+			t.Errorf("%s for %s: %v", c.login, c.service, err)
+		}
+	}
+}
+
+func TestLockTimeout(t *testing.T) {
+	for v, want := range map[string]time.Duration{"": DefaultLockTimeout, "250ms": 250 * time.Millisecond, "30s": 30 * time.Second} {
+		t.Setenv(EnvLockTimeout, v)
+		if d, err := lockTimeout(); err != nil || d != want {
+			t.Errorf("%q: %v, %v", v, d, err)
+		}
+	}
+	for _, v := range []string{"0", "off", "31s", "-1s", "5"} {
+		t.Setenv(EnvLockTimeout, v)
+		if d, err := lockTimeout(); err == nil {
+			t.Errorf("%q was taken as %v", v, d)
+		}
 	}
 }
 
