@@ -101,6 +101,7 @@ const (
 	seriesRunDone    = "unheaded_ci_run_finished_timestamp_seconds"      // scripts/monitoring/ci-status-textfile.sh: workflow
 	seriesMissing    = "unheaded_expectation_missing"                    // the warden's textfile: signal, kind
 	seriesWardenSigs = "unheaded_warden_signals"                         // the warden's textfile: state
+	seriesPlanned    = "unheaded_planned_stop_until_timestamp_seconds"   // scripts/monitoring/planned-stop.sh: scope, and huginn's host
 	// federateJob is the job through which the jobs only VictoriaMetrics
 	// scrapes reach Prometheus (scripts/gen-prom-keep-list.py, FEDERATE_JOB).
 	federateJob = "victoria-federate"
@@ -257,6 +258,14 @@ func window(d time.Duration) string {
 }
 
 func seconds(d time.Duration) string { return strconv.FormatInt(int64(d/time.Second), 10) }
+
+// offset writes how far back a selector looks from now; nothing for no way back.
+func offset(d time.Duration) string {
+	if d <= 0 {
+		return ""
+	}
+	return " offset " + window(d)
+}
 
 func num(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
 
@@ -499,7 +508,15 @@ func (b *builder) ready(r expectations.Row) {
 	g, up := sel(seriesReady, gauge...), sel(seriesUp, target...)
 	b.isThere(r, g, valuesOne)
 	b.isThere(r, up, valuesOne)
-	b.add(r, alertReady, "not-ready", b.since(fmt.Sprintf("max_over_time(%s[%s]) == 0", g, r.MaxSilence), w), settled(interval),
+	// A program that was away for longer than the window has one sample after
+	// its start, a 0 until its first round is through. So the gauge must have
+	// been there when the window began. And under a mark for everything on the
+	// host (planned-stop.sh all) what still runs says 0 because what it needs
+	// was stopped on purpose.
+	b.add(r, alertReady, "not-ready", b.since(lines(
+		fmt.Sprintf("max_over_time(%s[%s]) == 0", g, r.MaxSilence),
+		fmt.Sprintf("and present_over_time(%s[%s]%s)", g, window(interval), offset(w-interval)),
+		fmt.Sprintf("unless on () (max(%s) > time())", sel(seriesPlanned, eq("host", r.Host), eq("scope", "all")))), w), settled(interval),
 		fmt.Sprintf("%s on %s has said for %s that it is not ready", r.Service, r.Host, r.MaxSilence),
 		fmt.Sprintf("every sample of %s in %s is 0: its own /ready does not answer 200", g, r.MaxSilence))
 	// A target that is down is the scrape's finding: one alert a cause.

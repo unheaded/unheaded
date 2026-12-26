@@ -12,6 +12,8 @@ groups:
       - alert: ServiceNotReady
         expr: |
           max_over_time(unheaded_service_ready{job="dashboard-backend",service="dashboard-backend",instance="[fd00::2]:20000"}[5m]) == 0
+          and present_over_time(unheaded_service_ready{job="dashboard-backend",service="dashboard-backend",instance="[fd00::2]:20000"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="east",scope="all"}) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -45,6 +47,8 @@ groups:
       - alert: ServiceNotReady
         expr: |
           max_over_time(unheaded_service_ready{job="kanban-app",service="kanban"}[5m]) == 0
+          and present_over_time(unheaded_service_ready{job="kanban-app",service="kanban"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -78,6 +82,8 @@ groups:
       - alert: ServiceNotReady
         expr: |
           max_over_time(unheaded_service_ready{job="dashboard-backend",service="dashboard-backend",instance="[fd00::1]:20000"}[5m]) == 0
+          and present_over_time(unheaded_service_ready{job="dashboard-backend",service="dashboard-backend",instance="[fd00::1]:20000"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
