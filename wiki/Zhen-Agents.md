@@ -62,7 +62,7 @@ zhen-claude review reject <run> -reason "..."            # card back to todo
 
 ```bash
 export WELL_APP_ZHEN_DSN=...   # unheaded_app as app_zhen (your shell, never the repo)
-export WELL_AUDIT_DSN=...      # unheaded_ops as audit_writer, for -audit-well
+export WELL_AUDIT_DSN=...      # unheaded_ops as audit_writer, for -audit-well (zhen-claude has its own login)
 export WELL_OPS_DSN=...        # unheaded_ops as ops_writer, for llm_requests rows
 zhen-agentd -worker -once -project-root ~/tmp/unheaded -claude fake -audit-well   # one card, then exit
 zhen-agentd -worker -claude live -effort low -daily-cap-usd 2 -audit-well          # poll every 60 s beside the HTTP API (needs AUTH_ENABLED=true + AUTH_API_KEYS, or -no-auth on loopback)

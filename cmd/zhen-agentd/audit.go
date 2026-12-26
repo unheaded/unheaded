@@ -103,7 +103,7 @@ func buildAgentdAudit(ctx context.Context, wantWell, wantWotan bool) (*agentdAud
 		w, err := agentdWellAuditor(ctx, events, requests, a)
 		claudebridge.AuditTrailUp(err == nil)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "zhen-agentd: WARNING — -audit-well: the Well is unreachable (%v); llm_requests and audit_events are not recorded\n", err)
+			fmt.Fprintf(os.Stderr, "zhen-agentd: WARNING — -audit-well: no audit trail (%v); llm_requests and audit_events are not recorded\n", err)
 		} else {
 			a.well = w
 			chain = append(chain, w)

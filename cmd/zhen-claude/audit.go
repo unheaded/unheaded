@@ -104,7 +104,7 @@ func setupAudit(ctx context.Context, o *options, log *slog.Logger, source string
 		if err != nil {
 			a.readOnly = true
 			// err never holds the DSN: lib/pq's errors name host and cause only.
-			log.Warn("read_only", "reason", "the Well is unreachable, so there is no audit trail; mutating tools are not offered (ADR-019)",
+			log.Warn("read_only", "reason", "the Well gives no audit trail; mutating tools are not offered (ADR-019)",
 				"error", redactDSN(err.Error()))
 		} else {
 			a.well = w
