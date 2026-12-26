@@ -45,6 +45,16 @@ tests:
         values: "0+60x70"
       - series: "unheaded_ci_run_checked_timestamp_seconds"
         values: "0+60x70"
+      - series: "unheaded_ci_run_finished_timestamp_seconds{workflow=\"codeql.yml\"}"
+        values: "0+60x70"
+      - series: "unheaded_ci_run_finished_timestamp_seconds{workflow=\"lich.yml\"}"
+        values: "0+60x70"
+      - series: "unheaded_ci_run_finished_timestamp_seconds{workflow=\"sbom-audit.yml\"}"
+        values: "0+60x70"
+      - series: "unheaded_ci_run_finished_timestamp_seconds{workflow=\"scorecard.yml\"}"
+        values: "0+60x70"
+      - series: "unheaded_ci_run_finished_timestamp_seconds{workflow=\"security.yml\"}"
+        values: "0+60x70"
       - series: "unheaded_compliance_evidence_newest_timestamp_seconds"
         values: "0+60x70"
       - series: "unheaded_compliance_findings_open"
@@ -63,6 +73,8 @@ tests:
         values: "0+60x70"
       - series: "unheaded_http_requests_total{job=\"wotan\"}"
         values: "0+10x70"
+      - series: "unheaded_kanban_board_last_change_timestamp_seconds"
+        values: "0+60x70"
       - series: "unheaded_kev_last_success_timestamp_seconds{instance=\"[fd00:dead:beef::1]:19120\"}"
         values: "0+60x70"
       - series: "unheaded_kev_last_success_timestamp_seconds{instance=\"[fd00:dead:beef::2]:19120\"}"
@@ -99,6 +111,10 @@ tests:
         values: "0+10x70"
       - series: "unheaded_log_lines_total{host=\"west\",unit=\"unheaded-akira\",level=\"info\"}"
         values: "0+10x70"
+      - series: "unheaded_log_lines_total{host=\"west\",unit=\"unheaded-alert-mailer.service\",level=\"info\"}"
+        values: "0+10x70"
+      - series: "unheaded_log_lines_total{host=\"west\",unit=\"unheaded-audit-chain.service\",level=\"info\"}"
+        values: "0+10x70"
       - series: "unheaded_log_lines_total{host=\"west\",unit=\"unheaded-auth\",level=\"info\"}"
         values: "0+10x70"
       - series: "unheaded_log_lines_total{host=\"west\",unit=\"unheaded-baseline.service\",level=\"info\"}"
@@ -133,6 +149,8 @@ tests:
         values: "0+10x70"
       - series: "unheaded_log_lines_total{host=\"west\",unit=\"unheaded-victoria-backup.service\",level=\"info\"}"
         values: "0+10x70"
+      - series: "unheaded_log_lines_total{host=\"west\",unit=\"unheaded-warden.service\",level=\"info\"}"
+        values: "0+10x70"
       - series: "unheaded_log_lines_total{host=\"west\",unit=\"unheaded-well-backup.service\",level=\"info\"}"
         values: "0+10x70"
       - series: "unheaded_log_lines_total{host=\"west\",unit=\"unheaded-well-drill.service\",level=\"info\"}"
@@ -153,12 +171,36 @@ tests:
         values: "0+10x70"
       - series: "unheaded_module_listener_guard_last_run_timestamp_seconds"
         values: "0+60x70"
+      - series: "unheaded_schedule_last_success_timestamp_seconds{schedule=\"audit-chain\"}"
+        values: "0+60x70"
       - series: "unheaded_schedule_last_success_timestamp_seconds{schedule=\"ioc-audit\"}"
         values: "0+60x70"
       - series: "unheaded_schedule_last_success_timestamp_seconds{schedule=\"osv-poller\"}"
         values: "0+60x70"
       - series: "unheaded_schedule_last_success_timestamp_seconds{schedule=\"service-health-sweep\"}"
         values: "0+60x70"
+      - series: "unheaded_service_ready{job=\"akira\",service=\"akira\"}"
+        values: "1x70"
+      - series: "unheaded_service_ready{job=\"alert-mailer\",service=\"alert-mailer\"}"
+        values: "1x70"
+      - series: "unheaded_service_ready{job=\"dashboard-backend\",service=\"dashboard-backend\",instance=\"[fd00:dead:beef::1]:20000\"}"
+        values: "1x70"
+      - series: "unheaded_service_ready{job=\"kanban-app\",service=\"kanban\"}"
+        values: "1x70"
+      - series: "unheaded_service_ready{job=\"kev-poller\",service=\"kev-poller\",instance=\"[fd00:dead:beef::1]:19120\"}"
+        values: "1x70"
+      - series: "unheaded_service_ready{job=\"syslog-relay\",service=\"syslog-relay\"}"
+        values: "1x70"
+      - series: "unheaded_service_ready{job=\"trace-collector\",service=\"trace-collector\"}"
+        values: "1x70"
+      - series: "unheaded_service_ready{job=\"tyrin\",service=\"tyrin\"}"
+        values: "1x70"
+      - series: "unheaded_service_ready{job=\"unheaded-auth\",service=\"unheaded-auth\"}"
+        values: "1x70"
+      - series: "unheaded_service_ready{job=\"wiki-server\",service=\"wiki-server\"}"
+        values: "1x70"
+      - series: "unheaded_service_ready{job=\"wotan\",service=\"wotan\"}"
+        values: "1x70"
       - series: "unheaded_store_backup_bytes{store=\"clickhouse\"}"
         values: "1x70"
       - series: "unheaded_store_backup_bytes{store=\"victoria\"}"
@@ -245,6 +287,9 @@ tests:
         alertname: ExpectedLogSourceSilent
         exp_alerts: []
       - eval_time: 1h
+        alertname: ExpectedRunMissing
+        exp_alerts: []
+      - eval_time: 1h
         alertname: ExpectedScrapeDown
         exp_alerts: []
       - eval_time: 1h
@@ -258,6 +303,9 @@ tests:
         exp_alerts: []
       - eval_time: 1h
         alertname: ExpectedVolumeDrop
+        exp_alerts: []
+      - eval_time: 1h
+        alertname: ServiceNotReady
         exp_alerts: []
 
   # No row's series is there; the hosts ship and the federation works. The
@@ -581,6 +629,30 @@ tests:
               host: "west"
               kind: "log-source"
               severity: "warning"
+              signal: "west/log-source/unheaded-alert-mailer"
+              unit: "unheaded-alert-mailer.service"
+              urgency: "none"
+            exp_annotations:
+              summary: "no line from unheaded-alert-mailer on west in 28d at all: no line from unheaded-alert-mailer on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+              description: "west/log-source/unheaded-alert-mailer: no sample of unheaded_log_lines_total{host=\"west\",unit=\"unheaded-alert-mailer.service\"} for 28d: zero lines is not quiet"
+              runbook_url: "wiki/Expectations.md#log-source"
+          - exp_labels:
+              finding: "absent"
+              host: "west"
+              kind: "log-source"
+              severity: "warning"
+              signal: "west/log-source/unheaded-audit-chain"
+              unit: "unheaded-audit-chain.service"
+              urgency: "none"
+            exp_annotations:
+              summary: "no line from unheaded-audit-chain on west in 14d at all: no line from unheaded-audit-chain on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+              description: "west/log-source/unheaded-audit-chain: no sample of unheaded_log_lines_total{host=\"west\",unit=\"unheaded-audit-chain.service\"} for 14d: zero lines is not quiet"
+              runbook_url: "wiki/Expectations.md#log-source"
+          - exp_labels:
+              finding: "absent"
+              host: "west"
+              kind: "log-source"
+              severity: "warning"
               signal: "west/log-source/unheaded-baseline"
               unit: "unheaded-baseline.service"
               urgency: "none"
@@ -725,6 +797,18 @@ tests:
               host: "west"
               kind: "log-source"
               severity: "warning"
+              signal: "west/log-source/unheaded-warden"
+              unit: "unheaded-warden.service"
+              urgency: "none"
+            exp_annotations:
+              summary: "no line from unheaded-warden on west in 28d at all: no line from unheaded-warden on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+              description: "west/log-source/unheaded-warden: no sample of unheaded_log_lines_total{host=\"west\",unit=\"unheaded-warden.service\"} for 28d: zero lines is not quiet"
+              runbook_url: "wiki/Expectations.md#log-source"
+          - exp_labels:
+              finding: "absent"
+              host: "west"
+              kind: "log-source"
+              severity: "warning"
               signal: "west/log-source/unheaded-well-backup"
               unit: "unheaded-well-backup.service"
               urgency: "none"
@@ -792,6 +876,69 @@ tests:
               summary: "no line from zhen-agentd on west in 28d at all: no line from zhen-agentd on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
               description: "west/log-source/zhen-agentd: no sample of unheaded_log_lines_total{host=\"west\",unit=\"zhen-agentd.service\"} for 28d: zero lines is not quiet"
               runbook_url: "wiki/Expectations.md#log-source"
+      - eval_time: 1h
+        alertname: ExpectedRunMissing
+        exp_alerts:
+          - exp_labels:
+              finding: "absent"
+              host: "west"
+              kind: "workflow"
+              severity: "warning"
+              signal: "west/workflow/codeql"
+              urgency: "none"
+              workflow: "codeql.yml"
+            exp_annotations:
+              summary: "the last finished scheduled run of codeql.yml has not been there for 14d: new code has not been searched for known kinds of holes this week"
+              description: "west/workflow/codeql: no sample of unheaded_ci_run_finished_timestamp_seconds{workflow=\"codeql.yml\"} for 14d: its age is not known"
+              runbook_url: "wiki/Expectations.md#workflow"
+          - exp_labels:
+              finding: "absent"
+              host: "west"
+              kind: "workflow"
+              severity: "warning"
+              signal: "west/workflow/lich"
+              urgency: "none"
+              workflow: "lich.yml"
+            exp_annotations:
+              summary: "the last finished scheduled run of lich.yml has not been there for 2d: the parsers were not fed hostile input last night"
+              description: "west/workflow/lich: no sample of unheaded_ci_run_finished_timestamp_seconds{workflow=\"lich.yml\"} for 2d: its age is not known"
+              runbook_url: "wiki/Expectations.md#workflow"
+          - exp_labels:
+              finding: "absent"
+              host: "west"
+              kind: "workflow"
+              severity: "warning"
+              signal: "west/workflow/sbom-audit"
+              urgency: "none"
+              workflow: "sbom-audit.yml"
+            exp_annotations:
+              summary: "the last finished scheduled run of sbom-audit.yml has not been there for 14d: nobody has compared the list of parts with the advisories this week"
+              description: "west/workflow/sbom-audit: no sample of unheaded_ci_run_finished_timestamp_seconds{workflow=\"sbom-audit.yml\"} for 14d: its age is not known"
+              runbook_url: "wiki/Expectations.md#workflow"
+          - exp_labels:
+              finding: "absent"
+              host: "west"
+              kind: "workflow"
+              severity: "warning"
+              signal: "west/workflow/scorecard"
+              urgency: "none"
+              workflow: "scorecard.yml"
+            exp_annotations:
+              summary: "the last finished scheduled run of scorecard.yml has not been there for 14d: the score of the repository's own safety settings is old"
+              description: "west/workflow/scorecard: no sample of unheaded_ci_run_finished_timestamp_seconds{workflow=\"scorecard.yml\"} for 14d: its age is not known"
+              runbook_url: "wiki/Expectations.md#workflow"
+          - exp_labels:
+              finding: "absent"
+              host: "west"
+              kind: "workflow"
+              severity: "warning"
+              signal: "west/workflow/security"
+              urgency: "none"
+              workflow: "security.yml"
+            exp_annotations:
+              summary: "the last finished scheduled run of security.yml has not been there for 2d: the daily scan for secrets and vulnerable parts did not run"
+              description: "west/workflow/security: no sample of unheaded_ci_run_finished_timestamp_seconds{workflow=\"security.yml\"} for 2d: its age is not known"
+              runbook_url: "wiki/Expectations.md#workflow"
       - eval_time: 1h
         alertname: ExpectedScrapeDown
         exp_alerts:
@@ -1182,6 +1329,18 @@ tests:
               finding: "absent"
               host: "west"
               kind: "series"
+              schedule: "audit-chain"
+              severity: "warning"
+              signal: "west/series/audit-chain"
+              urgency: "none"
+            exp_annotations:
+              summary: "west/series/audit-chain has not been there for 3d: no whole verdict on the audit trail for three days: it is broken, or the check could not look"
+              description: "west/series/audit-chain: no sample of unheaded_schedule_last_success_timestamp_seconds{schedule=\"audit-chain\"} for 3d: its age is not known"
+              runbook_url: "wiki/Expectations.md#series"
+          - exp_labels:
+              finding: "absent"
+              host: "west"
+              kind: "series"
               severity: "warning"
               signal: "west/series/baseline"
               urgency: "none"
@@ -1313,6 +1472,17 @@ tests:
             exp_annotations:
               summary: "west/series/ioc-audit has not been there for 3d: no clean look for an intruder on west for three days: it found something, or it could not see"
               description: "west/series/ioc-audit: no sample of unheaded_schedule_last_success_timestamp_seconds{schedule=\"ioc-audit\"} for 3d: its age is not known"
+              runbook_url: "wiki/Expectations.md#series"
+          - exp_labels:
+              finding: "absent"
+              host: "west"
+              kind: "series"
+              severity: "warning"
+              signal: "west/series/kanban-newest-change"
+              urgency: "none"
+            exp_annotations:
+              summary: "west/series/kanban-newest-change has not been there for 7d: nobody and nothing has touched the board for a week: whatever feeds it has stopped"
+              description: "west/series/kanban-newest-change: no sample of unheaded_kanban_board_last_change_timestamp_seconds for 7d: its age is not known"
               runbook_url: "wiki/Expectations.md#series"
           - exp_labels:
               finding: "absent"
@@ -1585,3 +1755,6 @@ tests:
               summary: "west/volume/wotan-requests has not been there for 1h: the services have all but stopped talking to the bus"
               description: "west/volume/wotan-requests: no sample of unheaded_http_requests_total{job=\"wotan\"} for 1h: gone is not low"
               runbook_url: "wiki/Expectations.md#volume"
+      - eval_time: 1h
+        alertname: ServiceNotReady
+        exp_alerts: []

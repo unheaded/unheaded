@@ -15,10 +15,10 @@ containers running, which is the mistake ADR-093 rule 4 names.
 | classification | meaning | count |
 |---|---|---|
 | CONTAINER | built into the container image | 11 |
-| SUPERVISED | referenced by a systemd unit, Nix module or K8s manifest | 31 |
+| SUPERVISED | referenced by a systemd unit, Nix module or K8s manifest | 33 |
 | TOOL | invoked by a script, runbook or Makefile, not supervised | 23 |
 | ORPHAN | referenced by nothing outside its own directory | 19 |
-| **total** | every Go `main` package (`go list`) plus Rust/C roots under `cmd/`, `services/*/cmd/` | **84** |
+| **total** | every Go `main` package (`go list`) plus Rust/C roots under `cmd/`, `services/*/cmd/` | **86** |
 
 ORPHAN is not an accusation — kept experiments are the point of a solo
 learning project, and ADR-090 owns the deletion question. The count exists so
@@ -37,6 +37,8 @@ that keeping them stays a decision.
 | `cmd/alert-mailer` | SUPERVISED |
 | `cmd/alert-policy` | TOOL |
 | `cmd/anomaly` | SUPERVISED |
+| `cmd/audit-receiver` | SUPERVISED |
+| `cmd/audit-sender` | SUPERVISED |
 | `cmd/cask-verify` | TOOL |
 | `cmd/cert-gen` | SUPERVISED |
 | `cmd/chaos-controller` | SUPERVISED |

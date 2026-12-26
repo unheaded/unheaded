@@ -906,6 +906,83 @@ provoke_well_expectation_findings() {
     grep -q 'TRIGGER trg_expectation_findings_no_truncate' "${REPO_ROOT}/${f}" || { echo "the provocation took the TRUNCATE trigger too in ${f}" >&2; return 1; }
 }
 
+# shellcheck disable=SC2016,SC2317  # the scripts' own words; invoked indirectly via REGISTRY dispatch
+provoke_test_scripts_run() {
+    # Contract: every test-*.sh is run by a workflow or listed. Leave the git
+    # hooks' target in a comment only: five scripts nothing else runs.
+    local f=".github/workflows/static-analysis.yml"
+    backup "${f}"
+    sed -i 's|^        run: make test-hooks$|        run: "true" # make test-hooks|' "${REPO_ROOT}/${f}"
+    grep -q 'run: "true" # make test-hooks' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2016,SC2317  # the scripts' own words; invoked indirectly via REGISTRY dispatch
+provoke_test_scripts_list() {
+    # Contract: the by-hand list names only scripts that exist and that no
+    # workflow runs. List one that CI runs.
+    local f="docs/policy/test-scripts-by-hand.tsv"
+    backup "${f}"
+    printf 'scripts/test-fetch-tool.sh\tby hand, because the meta-gate says so\n' >>"${REPO_ROOT}/${f}"
+}
+
+# shellcheck disable=SC2016,SC2317  # the scripts' own words; invoked indirectly via REGISTRY dispatch
+provoke_test_test_scripts_run() {
+    # Contract: a run whose failure is thrown away is no run. Count it.
+    local f="scripts/check-test-scripts-run.sh"
+    backup "${f}"
+    sed -i 's/^        if not lost:$/        if True:/' "${REPO_ROOT}/${f}"
+    grep -qx '        if True:' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2016,SC2317  # the scripts' own words; invoked indirectly via REGISTRY dispatch
+provoke_test_compose_pids() {
+    # Contract: a pids_limit of 0 or -1 is no limit. Hold only the ceiling.
+    local f="scripts/check-compose-pids.sh"
+    backup "${f}"
+    sed -i 's/elif limit < 1 or limit > PER_SERVICE_MAX:/elif limit > PER_SERVICE_MAX:/' "${REPO_ROOT}/${f}"
+    grep -q 'elif limit > PER_SERVICE_MAX:' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2016,SC2317  # the scripts' own words; invoked indirectly via REGISTRY dispatch
+provoke_test_host_settings() {
+    # Contract: a unit that counts exit 1, a crash, as success is refused.
+    # Look for exit 2 only.
+    local f="scripts/check-host-settings.sh"
+    backup "${f}"
+    sed -i '/SuccessExitStatus\[\[:space:\]\]/s/)?\[12\](/)?[2](/' "${REPO_ROOT}/${f}"
+    grep -q 'SuccessExitStatus.*)?\[2\](' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2016,SC2317  # the scripts' own words; invoked indirectly via REGISTRY dispatch
+provoke_gpl_classifier() {
+    # Contract: GPL-2.0-only does not combine with this project. Call it GPL.
+    local f="scripts/verify-gpl-boundary.sh"
+    backup "${f}"
+    sed -i 's/echo "GPL2_ONLY" ;;/echo "GPL" ;;/' "${REPO_ROOT}/${f}"
+    ! grep -q 'echo "GPL2_ONLY"' "${REPO_ROOT}/${f}" || { echo "provocation anchor still present in ${f}" >&2; return 1; }
+    grep -q '\*GPL-2.0\*) *echo "GPL" ;;' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2016,SC2317  # the scripts' own words; invoked indirectly via REGISTRY dispatch
+provoke_lab_netns() {
+    # Contract: an interface that is not the lab's pair is a way out of it, and
+    # status says so. Stop looking.
+    local f="scripts/lab-netns.sh"
+    backup "${f}"
+    sed -i 's/^    if \[\[ -n \$extra \]\]; then$/    if false; then/' "${REPO_ROOT}/${f}"
+    grep -qx '    if false; then' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2016,SC2317  # the scripts' own words; invoked indirectly via REGISTRY dispatch
+provoke_well_tyrin_audit() {
+    # Contract (ADR-113 R8, 075): Tyrin's login reads its audit trail and
+    # writes none of it. Grant it INSERT.
+    local f="db/migrations/075_config_tyrin_verdict_audit.sql"
+    backup "${f}"
+    sed -i 's/^GRANT SELECT ON tyrin.verdict_audit TO tyrin_svc;$/GRANT SELECT, INSERT ON tyrin.verdict_audit TO tyrin_svc;/' "${REPO_ROOT}/${f}"
+    grep -q '^GRANT SELECT, INSERT ON tyrin.verdict_audit' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_well_identity() {
     # Contract (S-FEDERATE Step 77): a public or OAuth-only user holds
@@ -1606,6 +1683,16 @@ provoke_well_audit_chain() {
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_well_audit_stream() {
+    # Contract (ADR-167): the tap reads audit_events by its place in the chain.
+    # Ask for the rows after the one it wants.
+    local f="pkg/auditstream/tap/events.go"
+    backup "${f}"
+    sed -i 's/WHERE chain_seq >= \$1 ORDER/WHERE chain_seq > $1 ORDER/' "${REPO_ROOT}/${f}"
+    grep -q 'chain_seq > \$1 ORDER' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_well_health_partitions() {
     # Contract (063): a month leaves the online table only when the newest
     # well-retention run names it. Stop asking.
@@ -1854,6 +1941,13 @@ test-check-http-auth|provoke_test_http_auth|fast|check-http-auth.sh no longer lo
 test-upc-regression-build|provoke_upc_regression_build|fast|the ascend build verdict back to a pipe into grep, which pipefail skips on a failed build
 check-ci-verdicts|provoke_ci_verdicts|fast|Security Gate's body recording a failed need and carrying on
 test-check-ci-verdicts|provoke_test_ci_verdicts|fast|one rule of check-ci-verdicts.sh switched off, so its cases see the gate pass
+check-test-scripts-run|provoke_test_scripts_run|fast|make test-hooks left only in a comment, so five test scripts run nowhere
+check-test-scripts-run|provoke_test_scripts_list|fast|a script CI runs listed as run by hand
+test-check-test-scripts-run|provoke_test_test_scripts_run|fast|the test-scripts gate counting a call followed by || true
+test-check-compose-pids|provoke_test_compose_pids|fast|the pid gate taking a pids_limit of 0 or -1, which is no limit
+test-check-host-settings|provoke_test_host_settings|fast|the host-settings gate letting its unit count exit 1, a crash, as success
+test-gpl-boundary-classifier|provoke_gpl_classifier|fast|GPL-2.0-only classified as plain GPL
+test-lab-netns|provoke_lab_netns|fast|lab-netns.sh status not looking for a third interface (needs user namespaces, or sudo)
 check-dependency-baseline|provoke_dependency_baseline|fast|an unrecorded package added to raft/requirements.txt
 check-unit-binaries|provoke_unit_binaries|fast|unheaded-akira.service pointed at a binary nothing builds
 check-image-tags|provoke_image_tags|fast|traefik:v3.7.19 floated back to traefik:latest in docker-compose.yml
@@ -1892,6 +1986,7 @@ well/test-zhen-confirm|provoke_well_zhen_confirm|slow|the one-way transition tri
 well/test-zhen-agent-runs|provoke_well_zhen_agent_runs|slow|the one-active-run index removed from 052, so a claim race has several winners (needs docker)
 well/test-zhen-captures|provoke_well_zhen_captures|slow|the one-label-per-source UNIQUE on zhen_capture_labels turned into CHECK (true) in 052 (needs docker)
 well/test-api-keys|provoke_well_api_keys|slow|the 366-day expiry cap on api_keys turned into CHECK (true) in 036 (needs docker)
+well/test-tyrin-audit|provoke_well_tyrin_audit|slow|tyrin_svc granted INSERT on its own audit trail in 075 (needs docker)
 well/test-identity|provoke_well_identity|slow|the role-row trigger dropped from 069, so a public user can be made admin (needs docker)
 well/test-bff-sessions|provoke_well_bff_sessions|slow|the check option dropped from bff_sessions_own in 056, so one front can write a session in another's name (needs docker)
 well/test-bff-front-roles|provoke_well_bff_front_roles|slow|the sessions table granted to bff_tyrin in 076, so one front can read every front's sessions (needs docker)
@@ -1922,6 +2017,7 @@ check-zhen-mcp|provoke_zhen_mcp|fast|cmd/zhen-mcp enabling file_write without ZH
 well/test-batch-apply|provoke_well_batch_apply|slow|batch-apply.sh's --from refusal (older file still pending) made unreachable (needs docker)
 well/test-retention|provoke_well_retention|slow|retention_runner granted DELETE on audit_events in 043 (needs docker)
 well/test-audit-chain|provoke_well_audit_chain|slow|the actor left out of the version 2 hash of audit_events (needs docker)
+well/test-audit-stream|provoke_well_audit_stream|slow|the tap of audit_events reading from behind the row it wants (needs docker)
 well/test-health-partitions|provoke_well_health_partitions|slow|063's archive function no longer asking whether the newest retention run names the month (needs docker)
 well/test-health-bridge|provoke_well_health_bridge|slow|ops_writer's INSERT on service_health_transitions removed from 061 (needs docker)
 well/test-log-events|provoke_well_log_events|slow|log_writer granted SELECT on log_events in 048 (needs docker)
@@ -2179,6 +2275,15 @@ while IFS= read -r entry <&3; do
 
     if [ "${speed}" = "slow" ] && [ "${MODE}" = "--quick" ]; then
         printf '  %-26s %s\n' "${name}" "SKIPPED (--quick)"
+        SKIPPED=$((SKIPPED + 1))
+        continue
+    fi
+
+    # GitHub's runner has an OpenSSL before 3.5, without ML-KEM; the test needs
+    # one that has it. It is proven where it runs, in ci-local.sh.
+    if [ "${name}" = "well/test-pq-groups" ] && [ "${CI:-}" = "true" ] &&
+        ! openssl list -kem-algorithms 2>/dev/null | grep -qi mlkem768; then
+        printf '  %-26s %s\n' "${name}" "SKIPPED (this runner's OpenSSL has no ML-KEM)"
         SKIPPED=$((SKIPPED + 1))
         continue
     fi

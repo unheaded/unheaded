@@ -17,13 +17,14 @@ From `pkg/ports/ports.go`:
 | Health | 19100 | akira |
 | Health | 19101 | heimdall-daemon `/metrics` (`-metrics-addr`, default `127.0.0.1`; empty disables) |
 | Threat feeds | 19120 | kev-poller (ADR-055); 19110 is the loadbalancer's xdpsync (loopback only) |
-| Alerting | 19130 | alert-mailer (ADR-100), `127.0.0.1` in `monitoring/docker-compose.yml` |
+| Alerting | 19130 | alert-mailer (ADR-100): `127.0.0.1`, and as a host unit also the containers' gateway address (`unheaded-alert-mailer.service.d/west.conf`) |
 | Alerting | 19131 | alert-mailer `/heartbeat/{host}` only (dead-man switch); loopback until `HEARTBEAT_LISTEN` |
 | Alerting | 19132 | warden `/health` and `/ready` only, `127.0.0.1` and nothing else ([[Warden|Service-Warden]]) |
 | Alerting | 19133 | alert-mailer `POST /v1/beat/{host}` only: the wardens' beats, TLS 1.3 (strict profile) and the sender's service token; off until `BEAT_HOSTS`, loopback until `ALERT_MAILER_BEAT_ADDR` names another address ([[Alerting]] "Beats") |
 | Log store | 19140 | logstore-writer: Vector's `well_logs` sink into the Well (S-E1-LIVE Evening 16); compose networks only, no published port |
-| Packages | 18888 | signed apt repo (reprepro) behind the `nginx` sysuser, `deploy/nginx/unheaded-apt.conf`: 127.0.0.1 and 192.168.13.2 only (S-IRON-GATE Phase 14; installs in E3) |
-| Applications | 20000-20099 | dashboard-backend 20000, kanban-app 20001, wiki-server 20002 |
+| Tripwire | 19150 | honeypot `/metrics`, on the overlay address only (ADR-153, [[Tripwire]]) |
+| Packages | 18888 | signed apt repo (reprepro) behind the `nginx` sysuser, on the addresses that file's `listen` lines name: loopback, the link to east and west's LAN address (S-IRON-GATE Phase 14) |
+| Applications | 20000-20099 | dashboard-backend 20000, kanban-app 20001, wiki-server 20002, tyrin 20003 ([[Service-Tyrin]]) |
 | AI | 20100-20106 | vLLM DeepSeek 20100, vLLM Qwen 20101, Qdrant 20102, Zhen web UI 20103 (TLS 1.3 hybrid-only, `zhen-ui-front`, ADR-138; `127.0.0.1` in the shipped unit, the app behind it is a Unix socket), BGE-M3 20104, Sophia-Eye 20105, AI web UI 20106 |
 | Zhen | 20110-20112 | vor 20110, zhen-agentd 20111, zhen-ui-front `/metrics` `/health` `/ready` `/app/metrics` `/app/ready` 20112 (`127.0.0.1`, plain HTTP) (20107 and 20108 are sophia-eye) |
 | Gateway | 21000-21443 | gateway HTTP 21000, HTTPS 21443 (in compose, Traefik's dashboard is on `127.0.0.1:21000`) |
@@ -40,12 +41,13 @@ Outside the Doom Range (infrastructure on standard ports):
 | Grafana | 3001 | `127.0.0.1`, plus `UNHEADED_LAN_BIND`. The only Grafana (ADR-117); the monitoring stack's on 3000 is retired |
 | ClickHouse | 8123 / 9000 | `127.0.0.1` |
 | Vector metrics | 9598 | `172.17.0.1` (override `VECTOR_METRICS_BIND`) |
-| syslog-relay (ADR-124) | 514 udp and tcp | `10.10.20.1`, bound by `unheaded-syslog-relay.socket`; LAN after D7; no wildcard; not installed |
+| syslog-relay (ADR-124) | 514 udp and tcp | `10.10.20.1`, bound by `unheaded-syslog-relay.socket`; LAN after D7; no wildcard |
 | syslog-relay metrics | 9599 | `127.0.0.1` and `[fd00:dead:beef::1]` |
+| audit-receiver (ADR-167) | 19160 | on the receiving machines only, never on west or east; TLS with pinned keys, append only; not installed |
 | CoreDNS | 5353 | `127.0.0.1` (override `COREDNS_PORT`) |
 | Traefik edge | 80 / 443 | all IPv4 on purpose, narrowed by `TRAEFIK_BIND` (override `TRAEFIK_HTTP_PORT`, `TRAEFIK_HTTPS_PORT`) |
 | Traefik gRPC entrypoint | 50051 | `127.0.0.1`, no router uses it (override `TRAEFIK_GRPC_PORT`) |
-| Prometheus (monitoring stack) | 9090 | `127.0.0.1` (`monitoring/docker-compose.yml`) |
+| Prometheus, Alertmanager (monitoring stack) | 9090, 9093 | `127.0.0.1` (`monitoring/docker-compose.yml`) |
 
 ### Compose publishes
 
@@ -54,7 +56,7 @@ does not cover them. Every compose publish therefore names an internal address,
 and `scripts/check-compose-publish-bind.sh` fails one that does not. The
 exceptions are in `docs/security/compose-publish-allowlist.txt`.
 
-All first-party ports in `docker-compose.yml` publish on `127.0.0.1`. The twelve
+All first-party ports in `docker-compose.yml` publish on `127.0.0.1`. Those
 that VictoriaMetrics scrapes also publish on docker0's gateway, `172.17.0.1`,
 because `config/victoria/scrape.yml` reaches them at `host.docker.internal`
 (`UNHEADED_GATEWAY_BIND` if a host's docker0 differs;
@@ -68,7 +70,7 @@ docker will not start a container whose published address is missing.
 | Variable | West's value | Publishes | Who needs it |
 |----------|--------------|-----------|--------------|
 | `UNHEADED_P2P_BIND` | `192.168.13.2` | 8428 | east's huginn |
-| `UNHEADED_OVERLAY_BIND` | `[fd00:dead:beef::1]` | 8428, 18000, 19006, 20000 | Prometheus remote-write and scrape |
+| `UNHEADED_OVERLAY_BIND` | `[fd00:dead:beef::1]` | 8428, 18000, 18001, 19006, 20000 | Prometheus remote-write and scrape; the compose mailer's publishes on Wotan (18001) |
 | `UNHEADED_LAN_BIND` | `192.168.69.184`, only if wanted | 3001, 20000, 20001 | browsers on the LAN using the pages' nav links |
 
 The victoria Ansible role sets the first two for its own `up`.

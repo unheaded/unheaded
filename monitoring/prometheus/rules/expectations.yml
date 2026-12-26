@@ -993,6 +993,38 @@ groups:
           runbook_url: "wiki/Expectations.md#series"
       - alert: ExpectedSeriesStale
         expr: |
+          time() - max(max_over_time(unheaded_schedule_last_success_timestamp_seconds{schedule="audit-chain"}[3d])) > 259200
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 86400)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/series/audit-chain"
+          kind: "series"
+          host: "west"
+          finding: "stale"
+        annotations:
+          summary: "west/series/audit-chain is older than 3d: no whole verdict on the audit trail for three days: it is broken, or the check could not look"
+          description: "west/series/audit-chain: the newest value of unheaded_schedule_last_success_timestamp_seconds{schedule=\"audit-chain\"} is {{ $value | humanizeDuration }} old; it may be 3d"
+          runbook_url: "wiki/Expectations.md#series"
+      - alert: ExpectedSeriesStale
+        expr: |
+          absent_over_time(unheaded_schedule_last_success_timestamp_seconds{schedule="audit-chain"}[3d])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 86400)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/series/audit-chain"
+          kind: "series"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "west/series/audit-chain has not been there for 3d: no whole verdict on the audit trail for three days: it is broken, or the check could not look"
+          description: "west/series/audit-chain: no sample of unheaded_schedule_last_success_timestamp_seconds{schedule=\"audit-chain\"} for 3d: its age is not known"
+          runbook_url: "wiki/Expectations.md#series"
+      - alert: ExpectedSeriesStale
+        expr: |
           time() - max(max_over_time(unheaded_baseline_last_run_timestamp_seconds{host="west"}[15m])) > 900
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
         for: 2m
@@ -1406,6 +1438,38 @@ groups:
         annotations:
           summary: "west/series/ioc-audit has not been there for 3d: no clean look for an intruder on west for three days: it found something, or it could not see"
           description: "west/series/ioc-audit: no sample of unheaded_schedule_last_success_timestamp_seconds{schedule=\"ioc-audit\"} for 3d: its age is not known"
+          runbook_url: "wiki/Expectations.md#series"
+      - alert: ExpectedSeriesStale
+        expr: |
+          time() - max(max_over_time(unheaded_kanban_board_last_change_timestamp_seconds[7d])) > 604800
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 172800)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/series/kanban-newest-change"
+          kind: "series"
+          host: "west"
+          finding: "stale"
+        annotations:
+          summary: "west/series/kanban-newest-change is older than 7d: nobody and nothing has touched the board for a week: whatever feeds it has stopped"
+          description: "west/series/kanban-newest-change: the newest value of unheaded_kanban_board_last_change_timestamp_seconds is {{ $value | humanizeDuration }} old; it may be 7d"
+          runbook_url: "wiki/Expectations.md#series"
+      - alert: ExpectedSeriesStale
+        expr: |
+          absent_over_time(unheaded_kanban_board_last_change_timestamp_seconds[7d])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 172800)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/series/kanban-newest-change"
+          kind: "series"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "west/series/kanban-newest-change has not been there for 7d: nobody and nothing has touched the board for a week: whatever feeds it has stopped"
+          description: "west/series/kanban-newest-change: no sample of unheaded_kanban_board_last_change_timestamp_seconds for 7d: its age is not known"
           runbook_url: "wiki/Expectations.md#series"
       - alert: ExpectedSeriesStale
         expr: |
@@ -2093,6 +2157,395 @@ groups:
           summary: "the textfile user_units_1000.prom on west has not been there for 30m: the state of the operator's units is old, and every user timer row with it"
           description: "west/file/textfile-user-units: no sample of huginn_textfile_mtime_seconds{file=\"user_units_1000.prom\",host=\"west\"} for 30m: its age is not known"
           runbook_url: "wiki/Expectations.md#file"
+
+  - name: expectations-ready
+    interval: 1m
+    rules:
+      - alert: ServiceNotReady
+        expr: |
+          max_over_time(unheaded_service_ready{job="akira",service="akira"}[5m]) == 0
+          and present_over_time(unheaded_service_ready{job="akira",service="akira"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/akira"
+          kind: "ready"
+          host: "west"
+          finding: "not-ready"
+        annotations:
+          summary: "akira on west has said for 5m that it is not ready: Akira runs and has checked nobody yet, so no health verdict can be trusted"
+          description: "west/ready/akira: every sample of unheaded_service_ready{job=\"akira\",service=\"akira\"} in 5m is 0: its own /ready does not answer 200"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          min_over_time(up{job="akira"}[5m]) == 1
+          unless on (job, instance) present_over_time(unheaded_service_ready{job="akira",service="akira"}[5m])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/akira"
+          kind: "ready"
+          host: "west"
+          finding: "no-gauge"
+        annotations:
+          summary: "akira on west is up and reports no readiness: Akira runs and has checked nobody yet, so no health verdict can be trusted"
+          description: "west/ready/akira: up{job=\"akira\"} was 1 for 5m and no sample of unheaded_service_ready{job=\"akira\",service=\"akira\"} came: nothing says whether it can do its work"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          max_over_time(unheaded_service_ready{job="alert-mailer",service="alert-mailer"}[5m]) == 0
+          and present_over_time(unheaded_service_ready{job="alert-mailer",service="alert-mailer"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/alert-mailer"
+          kind: "ready"
+          host: "west"
+          finding: "not-ready"
+        annotations:
+          summary: "alert-mailer on west has said for 5m that it is not ready: the mailer answers and could not send or remember a mail"
+          description: "west/ready/alert-mailer: every sample of unheaded_service_ready{job=\"alert-mailer\",service=\"alert-mailer\"} in 5m is 0: its own /ready does not answer 200"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          min_over_time(up{job="alert-mailer"}[5m]) == 1
+          unless on (job, instance) present_over_time(unheaded_service_ready{job="alert-mailer",service="alert-mailer"}[5m])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/alert-mailer"
+          kind: "ready"
+          host: "west"
+          finding: "no-gauge"
+        annotations:
+          summary: "alert-mailer on west is up and reports no readiness: the mailer answers and could not send or remember a mail"
+          description: "west/ready/alert-mailer: up{job=\"alert-mailer\"} was 1 for 5m and no sample of unheaded_service_ready{job=\"alert-mailer\",service=\"alert-mailer\"} came: nothing says whether it can do its work"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          max_over_time(unheaded_service_ready{job="dashboard-backend",service="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}[5m]) == 0
+          and present_over_time(unheaded_service_ready{job="dashboard-backend",service="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/dashboard-backend"
+          kind: "ready"
+          host: "west"
+          finding: "not-ready"
+        annotations:
+          summary: "dashboard-backend on west has said for 5m that it is not ready: the dashboard opens and shows nothing true: it cannot reach the Well, VictoriaMetrics or Wotan"
+          description: "west/ready/dashboard-backend: every sample of unheaded_service_ready{job=\"dashboard-backend\",service=\"dashboard-backend\",instance=\"[fd00:dead:beef::1]:20000\"} in 5m is 0: its own /ready does not answer 200"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          min_over_time(up{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}[5m]) == 1
+          unless on (job, instance) present_over_time(unheaded_service_ready{job="dashboard-backend",service="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}[5m])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/dashboard-backend"
+          kind: "ready"
+          host: "west"
+          finding: "no-gauge"
+        annotations:
+          summary: "dashboard-backend on west is up and reports no readiness: the dashboard opens and shows nothing true: it cannot reach the Well, VictoriaMetrics or Wotan"
+          description: "west/ready/dashboard-backend: up{job=\"dashboard-backend\",instance=\"[fd00:dead:beef::1]:20000\"} was 1 for 5m and no sample of unheaded_service_ready{job=\"dashboard-backend\",service=\"dashboard-backend\",instance=\"[fd00:dead:beef::1]:20000\"} came: nothing says whether it can do its work"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          max_over_time(unheaded_service_ready{job="kanban-app",service="kanban"}[5m]) == 0
+          and present_over_time(unheaded_service_ready{job="kanban-app",service="kanban"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/kanban-app"
+          kind: "ready"
+          host: "west"
+          finding: "not-ready"
+        annotations:
+          summary: "kanban on west has said for 5m that it is not ready: the board opens and cannot read or save a card"
+          description: "west/ready/kanban-app: every sample of unheaded_service_ready{job=\"kanban-app\",service=\"kanban\"} in 5m is 0: its own /ready does not answer 200"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          min_over_time(up{job="kanban-app"}[5m]) == 1
+          unless on (job, instance) present_over_time(unheaded_service_ready{job="kanban-app",service="kanban"}[5m])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/kanban-app"
+          kind: "ready"
+          host: "west"
+          finding: "no-gauge"
+        annotations:
+          summary: "kanban on west is up and reports no readiness: the board opens and cannot read or save a card"
+          description: "west/ready/kanban-app: up{job=\"kanban-app\"} was 1 for 5m and no sample of unheaded_service_ready{job=\"kanban-app\",service=\"kanban\"} came: nothing says whether it can do its work"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          max_over_time(unheaded_service_ready{job="kev-poller",service="kev-poller",instance="[fd00:dead:beef::1]:19120"}[5m]) == 0
+          and present_over_time(unheaded_service_ready{job="kev-poller",service="kev-poller",instance="[fd00:dead:beef::1]:19120"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/kev-poller"
+          kind: "ready"
+          host: "west"
+          finding: "not-ready"
+        annotations:
+          summary: "kev-poller on west has said for 5m that it is not ready: the poller runs and holds no list"
+          description: "west/ready/kev-poller: every sample of unheaded_service_ready{job=\"kev-poller\",service=\"kev-poller\",instance=\"[fd00:dead:beef::1]:19120\"} in 5m is 0: its own /ready does not answer 200"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          min_over_time(up{job="kev-poller",instance="[fd00:dead:beef::1]:19120"}[5m]) == 1
+          unless on (job, instance) present_over_time(unheaded_service_ready{job="kev-poller",service="kev-poller",instance="[fd00:dead:beef::1]:19120"}[5m])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/kev-poller"
+          kind: "ready"
+          host: "west"
+          finding: "no-gauge"
+        annotations:
+          summary: "kev-poller on west is up and reports no readiness: the poller runs and holds no list"
+          description: "west/ready/kev-poller: up{job=\"kev-poller\",instance=\"[fd00:dead:beef::1]:19120\"} was 1 for 5m and no sample of unheaded_service_ready{job=\"kev-poller\",service=\"kev-poller\",instance=\"[fd00:dead:beef::1]:19120\"} came: nothing says whether it can do its work"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          max_over_time(unheaded_service_ready{job="syslog-relay",service="syslog-relay"}[5m]) == 0
+          and present_over_time(unheaded_service_ready{job="syslog-relay",service="syslog-relay"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/syslog-relay"
+          kind: "ready"
+          host: "west"
+          finding: "not-ready"
+        annotations:
+          summary: "syslog-relay on west has said for 5m that it is not ready: the relay runs and takes no line"
+          description: "west/ready/syslog-relay: every sample of unheaded_service_ready{job=\"syslog-relay\",service=\"syslog-relay\"} in 5m is 0: its own /ready does not answer 200"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          min_over_time(up{job="syslog-relay"}[5m]) == 1
+          unless on (job, instance) present_over_time(unheaded_service_ready{job="syslog-relay",service="syslog-relay"}[5m])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/syslog-relay"
+          kind: "ready"
+          host: "west"
+          finding: "no-gauge"
+        annotations:
+          summary: "syslog-relay on west is up and reports no readiness: the relay runs and takes no line"
+          description: "west/ready/syslog-relay: up{job=\"syslog-relay\"} was 1 for 5m and no sample of unheaded_service_ready{job=\"syslog-relay\",service=\"syslog-relay\"} came: nothing says whether it can do its work"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          max_over_time(unheaded_service_ready{job="trace-collector",service="trace-collector"}[5m]) == 0
+          and present_over_time(unheaded_service_ready{job="trace-collector",service="trace-collector"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/trace-collector"
+          kind: "ready"
+          host: "west"
+          finding: "not-ready"
+        annotations:
+          summary: "trace-collector on west has said for 5m that it is not ready: the collector runs and its programs are not in the kernel: no flow is seen"
+          description: "west/ready/trace-collector: every sample of unheaded_service_ready{job=\"trace-collector\",service=\"trace-collector\"} in 5m is 0: its own /ready does not answer 200"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          min_over_time(up{job="trace-collector"}[5m]) == 1
+          unless on (job, instance) present_over_time(unheaded_service_ready{job="trace-collector",service="trace-collector"}[5m])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/trace-collector"
+          kind: "ready"
+          host: "west"
+          finding: "no-gauge"
+        annotations:
+          summary: "trace-collector on west is up and reports no readiness: the collector runs and its programs are not in the kernel: no flow is seen"
+          description: "west/ready/trace-collector: up{job=\"trace-collector\"} was 1 for 5m and no sample of unheaded_service_ready{job=\"trace-collector\",service=\"trace-collector\"} came: nothing says whether it can do its work"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          max_over_time(unheaded_service_ready{job="tyrin",service="tyrin"}[5m]) == 0
+          and present_over_time(unheaded_service_ready{job="tyrin",service="tyrin"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/tyrin"
+          kind: "ready"
+          host: "west"
+          finding: "not-ready"
+        annotations:
+          summary: "tyrin on west has said for 5m that it is not ready: the verdicts page opens and cannot read or record a verdict"
+          description: "west/ready/tyrin: every sample of unheaded_service_ready{job=\"tyrin\",service=\"tyrin\"} in 5m is 0: its own /ready does not answer 200"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          min_over_time(up{job="tyrin"}[5m]) == 1
+          unless on (job, instance) present_over_time(unheaded_service_ready{job="tyrin",service="tyrin"}[5m])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/tyrin"
+          kind: "ready"
+          host: "west"
+          finding: "no-gauge"
+        annotations:
+          summary: "tyrin on west is up and reports no readiness: the verdicts page opens and cannot read or record a verdict"
+          description: "west/ready/tyrin: up{job=\"tyrin\"} was 1 for 5m and no sample of unheaded_service_ready{job=\"tyrin\",service=\"tyrin\"} came: nothing says whether it can do its work"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          max_over_time(unheaded_service_ready{job="unheaded-auth",service="unheaded-auth"}[5m]) == 0
+          and present_over_time(unheaded_service_ready{job="unheaded-auth",service="unheaded-auth"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/unheaded-auth"
+          kind: "ready"
+          host: "west"
+          finding: "not-ready"
+        annotations:
+          summary: "unheaded-auth on west has said for 5m that it is not ready: the sign-in service answers and can sign nobody in"
+          description: "west/ready/unheaded-auth: every sample of unheaded_service_ready{job=\"unheaded-auth\",service=\"unheaded-auth\"} in 5m is 0: its own /ready does not answer 200"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          min_over_time(up{job="unheaded-auth"}[5m]) == 1
+          unless on (job, instance) present_over_time(unheaded_service_ready{job="unheaded-auth",service="unheaded-auth"}[5m])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/unheaded-auth"
+          kind: "ready"
+          host: "west"
+          finding: "no-gauge"
+        annotations:
+          summary: "unheaded-auth on west is up and reports no readiness: the sign-in service answers and can sign nobody in"
+          description: "west/ready/unheaded-auth: up{job=\"unheaded-auth\"} was 1 for 5m and no sample of unheaded_service_ready{job=\"unheaded-auth\",service=\"unheaded-auth\"} came: nothing says whether it can do its work"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          max_over_time(unheaded_service_ready{job="wiki-server",service="wiki-server"}[5m]) == 0
+          and present_over_time(unheaded_service_ready{job="wiki-server",service="wiki-server"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/wiki-server"
+          kind: "ready"
+          host: "west"
+          finding: "not-ready"
+        annotations:
+          summary: "wiki-server on west has said for 5m that it is not ready: the wiki answers and has no pages to give"
+          description: "west/ready/wiki-server: every sample of unheaded_service_ready{job=\"wiki-server\",service=\"wiki-server\"} in 5m is 0: its own /ready does not answer 200"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          min_over_time(up{job="wiki-server"}[5m]) == 1
+          unless on (job, instance) present_over_time(unheaded_service_ready{job="wiki-server",service="wiki-server"}[5m])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/wiki-server"
+          kind: "ready"
+          host: "west"
+          finding: "no-gauge"
+        annotations:
+          summary: "wiki-server on west is up and reports no readiness: the wiki answers and has no pages to give"
+          description: "west/ready/wiki-server: up{job=\"wiki-server\"} was 1 for 5m and no sample of unheaded_service_ready{job=\"wiki-server\",service=\"wiki-server\"} came: nothing says whether it can do its work"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          max_over_time(unheaded_service_ready{job="wotan",service="wotan"}[5m]) == 0
+          and present_over_time(unheaded_service_ready{job="wotan",service="wotan"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/wotan"
+          kind: "ready"
+          host: "west"
+          finding: "not-ready"
+        annotations:
+          summary: "wotan on west has said for 5m that it is not ready: the bus answers and takes no message"
+          description: "west/ready/wotan: every sample of unheaded_service_ready{job=\"wotan\",service=\"wotan\"} in 5m is 0: its own /ready does not answer 200"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          min_over_time(up{job="wotan"}[5m]) == 1
+          unless on (job, instance) present_over_time(unheaded_service_ready{job="wotan",service="wotan"}[5m])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/wotan"
+          kind: "ready"
+          host: "west"
+          finding: "no-gauge"
+        annotations:
+          summary: "wotan on west is up and reports no readiness: the bus answers and takes no message"
+          description: "west/ready/wotan: up{job=\"wotan\"} was 1 for 5m and no sample of unheaded_service_ready{job=\"wotan\",service=\"wotan\"} came: nothing says whether it can do its work"
+          runbook_url: "wiki/Expectations.md#ready"
 
   - name: expectations-log-source
     interval: 5m
@@ -3700,6 +4153,148 @@ groups:
           (
             (
               (
+                max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[14d:10m])) >= 2016
+                unless on () (
+                  sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-alert-mailer.service"}[14d])) > 0
+                  or max_over_time((
+                    count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-alert-mailer.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-alert-mailer.service"}[10m] offset 10m))
+                    and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                  )[14d:10m]) > 0
+                )
+              )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-alert-mailer.service"}[28d])) > 0)
+            )
+            or
+            (
+              count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-alert-mailer.service"}[10m] offset 28d)) > 0
+              unless on () (
+                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-alert-mailer.service"}[28d])) > 0
+                or max_over_time((
+                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-alert-mailer.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-alert-mailer.service"}[10m] offset 10m))
+                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                )[28d:10m]) > 0
+              )
+            )
+          )
+          and on () (sum(increase(unheaded_log_lines_total{host="west"}[30m])) > 0)
+        for: 10m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/log-source/unheaded-alert-mailer"
+          kind: "log-source"
+          host: "west"
+          finding: "silent"
+        annotations:
+          summary: "no line from unheaded-alert-mailer on west for 14d of hours up, or for 28d: no line from unheaded-alert-mailer on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+          description: "west/log-source/unheaded-alert-mailer: unheaded_log_lines_total{host=\"west\",unit=\"unheaded-alert-mailer.service\"} neither moved nor got a new series while west was up for 14d, or in 28d by the wall clock"
+          runbook_url: "wiki/Expectations.md#log-source"
+      - alert: ExpectedLogSourceSilent
+        expr: |
+          (
+            absent_over_time(unheaded_log_lines_total{host="west",unit="unheaded-alert-mailer.service"}[28d])
+          )
+          and on () (sum(increase(unheaded_log_lines_total{host="west"}[30m])) > 0)
+        for: 10m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/log-source/unheaded-alert-mailer"
+          kind: "log-source"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "no line from unheaded-alert-mailer on west in 28d at all: no line from unheaded-alert-mailer on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+          description: "west/log-source/unheaded-alert-mailer: no sample of unheaded_log_lines_total{host=\"west\",unit=\"unheaded-alert-mailer.service\"} for 28d: zero lines is not quiet"
+          runbook_url: "wiki/Expectations.md#log-source"
+      - alert: ExpectedLogSourceSilent
+        expr: |
+          (
+            (
+              (
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[3d:10m])) >= 432
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[3d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[3d:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[6d:10m])) >= 432
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[6d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[6d:10m]) > 0
+                  )
+                )
+                or
+                (
+                  max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[12d:10m])) >= 432
+                  unless on () (
+                    sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[12d])) > 0
+                    or max_over_time((
+                      count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[10m] offset 10m))
+                      and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                    )[12d:10m]) > 0
+                  )
+                )
+              )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[14d])) > 0)
+            )
+            or
+            (
+              count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[10m] offset 14d)) > 0
+              unless on () (
+                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[14d])) > 0
+                or max_over_time((
+                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[10m] offset 10m))
+                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                )[14d:10m]) > 0
+              )
+            )
+          )
+          and on () (sum(increase(unheaded_log_lines_total{host="west"}[30m])) > 0)
+        for: 10m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/log-source/unheaded-audit-chain"
+          kind: "log-source"
+          host: "west"
+          finding: "silent"
+        annotations:
+          summary: "no line from unheaded-audit-chain on west for 3d of hours up, or for 14d: no line from unheaded-audit-chain on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+          description: "west/log-source/unheaded-audit-chain: unheaded_log_lines_total{host=\"west\",unit=\"unheaded-audit-chain.service\"} neither moved nor got a new series while west was up for 3d, or in 14d by the wall clock"
+          runbook_url: "wiki/Expectations.md#log-source"
+      - alert: ExpectedLogSourceSilent
+        expr: |
+          (
+            absent_over_time(unheaded_log_lines_total{host="west",unit="unheaded-audit-chain.service"}[14d])
+          )
+          and on () (sum(increase(unheaded_log_lines_total{host="west"}[30m])) > 0)
+        for: 10m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/log-source/unheaded-audit-chain"
+          kind: "log-source"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "no line from unheaded-audit-chain on west in 14d at all: no line from unheaded-audit-chain on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+          description: "west/log-source/unheaded-audit-chain: no sample of unheaded_log_lines_total{host=\"west\",unit=\"unheaded-audit-chain.service\"} for 14d: zero lines is not quiet"
+          runbook_url: "wiki/Expectations.md#log-source"
+      - alert: ExpectedLogSourceSilent
+        expr: |
+          (
+            (
+              (
                 (
                   max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[26h:10m])) >= 156
                   unless on () (
@@ -4624,6 +5219,65 @@ groups:
           (
             (
               (
+                max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[14d:10m])) >= 2016
+                unless on () (
+                  sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-warden.service"}[14d])) > 0
+                  or max_over_time((
+                    count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-warden.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-warden.service"}[10m] offset 10m))
+                    and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                  )[14d:10m]) > 0
+                )
+              )
+              and on () (count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-warden.service"}[28d])) > 0)
+            )
+            or
+            (
+              count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-warden.service"}[10m] offset 28d)) > 0
+              unless on () (
+                sum(changes(unheaded_log_lines_total{host="west",unit="unheaded-warden.service"}[28d])) > 0
+                or max_over_time((
+                  count(present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-warden.service"}[10m]) unless present_over_time(unheaded_log_lines_total{host="west",unit="unheaded-warden.service"}[10m] offset 10m))
+                  and on () (present_over_time(up{job="vector"}[10m] offset 10m) or vector_uptime_seconds{job="vector"} < 1200)
+                )[28d:10m]) > 0
+              )
+            )
+          )
+          and on () (sum(increase(unheaded_log_lines_total{host="west"}[30m])) > 0)
+        for: 10m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/log-source/unheaded-warden"
+          kind: "log-source"
+          host: "west"
+          finding: "silent"
+        annotations:
+          summary: "no line from unheaded-warden on west for 14d of hours up, or for 28d: no line from unheaded-warden on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+          description: "west/log-source/unheaded-warden: unheaded_log_lines_total{host=\"west\",unit=\"unheaded-warden.service\"} neither moved nor got a new series while west was up for 14d, or in 28d by the wall clock"
+          runbook_url: "wiki/Expectations.md#log-source"
+      - alert: ExpectedLogSourceSilent
+        expr: |
+          (
+            absent_over_time(unheaded_log_lines_total{host="west",unit="unheaded-warden.service"}[28d])
+          )
+          and on () (sum(increase(unheaded_log_lines_total{host="west"}[30m])) > 0)
+        for: 10m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/log-source/unheaded-warden"
+          kind: "log-source"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "no line from unheaded-warden on west in 28d at all: no line from unheaded-warden on west reaches the log store: what it did meanwhile can be read on its own host only, if at all"
+          description: "west/log-source/unheaded-warden: no sample of unheaded_log_lines_total{host=\"west\",unit=\"unheaded-warden.service\"} for 28d: zero lines is not quiet"
+          runbook_url: "wiki/Expectations.md#log-source"
+      - alert: ExpectedLogSourceSilent
+        expr: |
+          (
+            (
+              (
                 (
                   max(count_over_time(node_boot_time_seconds{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}[26h:10m])) >= 156
                   unless on () (
@@ -5411,6 +6065,170 @@ groups:
           summary: "west/volume/wotan-requests has not been there for 1h: the services have all but stopped talking to the bus"
           description: "west/volume/wotan-requests: no sample of unheaded_http_requests_total{job=\"wotan\"} for 1h: gone is not low"
           runbook_url: "wiki/Expectations.md#volume"
+
+  - name: expectations-workflow
+    interval: 1m
+    rules:
+      - alert: ExpectedRunMissing
+        expr: |
+          time() - max(max_over_time(unheaded_ci_run_finished_timestamp_seconds{workflow="codeql.yml"}[14d])) > 1209600
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 604800)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/workflow/codeql"
+          kind: "workflow"
+          host: "west"
+          finding: "late"
+        annotations:
+          summary: "the last finished scheduled run of codeql.yml is older than 14d: new code has not been searched for known kinds of holes this week"
+          description: "west/workflow/codeql: the newest value of unheaded_ci_run_finished_timestamp_seconds{workflow=\"codeql.yml\"} is {{ $value | humanizeDuration }} old; it may be 14d"
+          runbook_url: "wiki/Expectations.md#workflow"
+      - alert: ExpectedRunMissing
+        expr: |
+          absent_over_time(unheaded_ci_run_finished_timestamp_seconds{workflow="codeql.yml"}[14d])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 604800)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/workflow/codeql"
+          kind: "workflow"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "the last finished scheduled run of codeql.yml has not been there for 14d: new code has not been searched for known kinds of holes this week"
+          description: "west/workflow/codeql: no sample of unheaded_ci_run_finished_timestamp_seconds{workflow=\"codeql.yml\"} for 14d: its age is not known"
+          runbook_url: "wiki/Expectations.md#workflow"
+      - alert: ExpectedRunMissing
+        expr: |
+          time() - max(max_over_time(unheaded_ci_run_finished_timestamp_seconds{workflow="lich.yml"}[2d])) > 172800
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 86400)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/workflow/lich"
+          kind: "workflow"
+          host: "west"
+          finding: "late"
+        annotations:
+          summary: "the last finished scheduled run of lich.yml is older than 2d: the parsers were not fed hostile input last night"
+          description: "west/workflow/lich: the newest value of unheaded_ci_run_finished_timestamp_seconds{workflow=\"lich.yml\"} is {{ $value | humanizeDuration }} old; it may be 2d"
+          runbook_url: "wiki/Expectations.md#workflow"
+      - alert: ExpectedRunMissing
+        expr: |
+          absent_over_time(unheaded_ci_run_finished_timestamp_seconds{workflow="lich.yml"}[2d])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 86400)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/workflow/lich"
+          kind: "workflow"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "the last finished scheduled run of lich.yml has not been there for 2d: the parsers were not fed hostile input last night"
+          description: "west/workflow/lich: no sample of unheaded_ci_run_finished_timestamp_seconds{workflow=\"lich.yml\"} for 2d: its age is not known"
+          runbook_url: "wiki/Expectations.md#workflow"
+      - alert: ExpectedRunMissing
+        expr: |
+          time() - max(max_over_time(unheaded_ci_run_finished_timestamp_seconds{workflow="sbom-audit.yml"}[14d])) > 1209600
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 604800)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/workflow/sbom-audit"
+          kind: "workflow"
+          host: "west"
+          finding: "late"
+        annotations:
+          summary: "the last finished scheduled run of sbom-audit.yml is older than 14d: nobody has compared the list of parts with the advisories this week"
+          description: "west/workflow/sbom-audit: the newest value of unheaded_ci_run_finished_timestamp_seconds{workflow=\"sbom-audit.yml\"} is {{ $value | humanizeDuration }} old; it may be 14d"
+          runbook_url: "wiki/Expectations.md#workflow"
+      - alert: ExpectedRunMissing
+        expr: |
+          absent_over_time(unheaded_ci_run_finished_timestamp_seconds{workflow="sbom-audit.yml"}[14d])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 604800)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/workflow/sbom-audit"
+          kind: "workflow"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "the last finished scheduled run of sbom-audit.yml has not been there for 14d: nobody has compared the list of parts with the advisories this week"
+          description: "west/workflow/sbom-audit: no sample of unheaded_ci_run_finished_timestamp_seconds{workflow=\"sbom-audit.yml\"} for 14d: its age is not known"
+          runbook_url: "wiki/Expectations.md#workflow"
+      - alert: ExpectedRunMissing
+        expr: |
+          time() - max(max_over_time(unheaded_ci_run_finished_timestamp_seconds{workflow="scorecard.yml"}[14d])) > 1209600
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 604800)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/workflow/scorecard"
+          kind: "workflow"
+          host: "west"
+          finding: "late"
+        annotations:
+          summary: "the last finished scheduled run of scorecard.yml is older than 14d: the score of the repository's own safety settings is old"
+          description: "west/workflow/scorecard: the newest value of unheaded_ci_run_finished_timestamp_seconds{workflow=\"scorecard.yml\"} is {{ $value | humanizeDuration }} old; it may be 14d"
+          runbook_url: "wiki/Expectations.md#workflow"
+      - alert: ExpectedRunMissing
+        expr: |
+          absent_over_time(unheaded_ci_run_finished_timestamp_seconds{workflow="scorecard.yml"}[14d])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 604800)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/workflow/scorecard"
+          kind: "workflow"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "the last finished scheduled run of scorecard.yml has not been there for 14d: the score of the repository's own safety settings is old"
+          description: "west/workflow/scorecard: no sample of unheaded_ci_run_finished_timestamp_seconds{workflow=\"scorecard.yml\"} for 14d: its age is not known"
+          runbook_url: "wiki/Expectations.md#workflow"
+      - alert: ExpectedRunMissing
+        expr: |
+          time() - max(max_over_time(unheaded_ci_run_finished_timestamp_seconds{workflow="security.yml"}[2d])) > 172800
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 86400)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/workflow/security"
+          kind: "workflow"
+          host: "west"
+          finding: "late"
+        annotations:
+          summary: "the last finished scheduled run of security.yml is older than 2d: the daily scan for secrets and vulnerable parts did not run"
+          description: "west/workflow/security: the newest value of unheaded_ci_run_finished_timestamp_seconds{workflow=\"security.yml\"} is {{ $value | humanizeDuration }} old; it may be 2d"
+          runbook_url: "wiki/Expectations.md#workflow"
+      - alert: ExpectedRunMissing
+        expr: |
+          absent_over_time(unheaded_ci_run_finished_timestamp_seconds{workflow="security.yml"}[2d])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 86400)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/workflow/security"
+          kind: "workflow"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "the last finished scheduled run of security.yml has not been there for 2d: the daily scan for secrets and vulnerable parts did not run"
+          description: "west/workflow/security: no sample of unheaded_ci_run_finished_timestamp_seconds{workflow=\"security.yml\"} for 2d: its age is not known"
+          runbook_url: "wiki/Expectations.md#workflow"
 
   - name: expectations-delivery
     interval: 1m

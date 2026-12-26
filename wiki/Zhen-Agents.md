@@ -106,7 +106,7 @@ The executor runs it through `RevertAction` (`pkg/champion/write.go`), reading t
 - a write that created the file is reverted by removing it (a regular file only; its directory stays);
 - a snapshot from before 2026-12-10 with an empty `before` is refused, because an empty file and an absent one cannot be told apart; restore that one by hand.
 
-There is no HTTP route for a revert: the API path behind a security key is ADR-157's (plan S-KEY-GATE).
+The other way is the API behind a security key (ADR-157, `cmd/zhen-agentd/revert_api.go`), off until `ZHEN_REVERT_FRONTS` names a front: [[Security-Keys]], "Reverting an executor write".
 
 **The approver key signs approvals and nothing else.** Make it for this alone (`unheaded-keygen -algo mldsa87`), never reuse a runbook-manifest, evidence, drift or Wotan key: the purpose string (`zhen-approval-v2`) keeps these signatures apart from others made with the same key, but a key that signs other things in other tools is a key more people and programs can reach.
 

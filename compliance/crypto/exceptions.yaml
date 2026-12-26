@@ -83,6 +83,7 @@
   checked: 2026-12-15
   match:
     - '^cmd/alert-mailer/smtp\.go tls-config$'
+    - '^pkg/auditstream/receive/mail\.go tls-config$' # the audit receiver's own login; it counts no handshake
     - '^cmd/unheaded-daemon/lxd_rest\.go tls-config$'
     - '^pkg/oidcrp/fetch\.go tls-config$'
     - '^pkg/threatfeed/feedhttp/feedhttp\.go tls-config$'

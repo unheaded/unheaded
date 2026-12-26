@@ -384,8 +384,31 @@ func New(w io.Writer) *Logger {
 	return &Logger{config: config}
 }
 
-// NewWithConfig creates a new Logger with the given configuration.
+// NewWithConfig creates a new Logger with the given configuration. A field
+// name, a time format or a caller depth left empty is DefaultConfig's: with
+// empty names every field of a line had the key "", and the console format
+// printed the message in place of the level, the caller and the time.
 func NewWithConfig(config Config) *Logger {
+	def := DefaultConfig()
+	for _, f := range []struct {
+		to   *string
+		from string
+	}{
+		{&config.TimeFormat, def.TimeFormat},
+		{&config.TimestampField, def.TimestampField},
+		{&config.LevelField, def.LevelField},
+		{&config.MessageField, def.MessageField},
+		{&config.CallerField, def.CallerField},
+		{&config.ErrorField, def.ErrorField},
+		{&config.StackTraceField, def.StackTraceField},
+	} {
+		if *f.to == "" {
+			*f.to = f.from
+		}
+	}
+	if config.CallerSkip == 0 {
+		config.CallerSkip = def.CallerSkip
+	}
 	return &Logger{config: config}
 }
 

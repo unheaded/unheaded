@@ -50,7 +50,7 @@ sed "s/172\.28\.1\./$SUBNET_PREFIX./g" "$R/db/pg_hba.conf" >"$TMP/conf/pg_hba.co
 	-v "$TMP/conf/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro" \
 	-v "$TMP/tls:/etc/postgresql/tls:ro" \
 	"$IMAGE" postgres -c config_file=/etc/postgresql/postgresql.conf >/dev/null
-for _ in $(seq 1 90); do
+for _ in $(seq 1 "${WELL_TEST_READY_SECS:-300}"); do
 	# Ready once the entrypoint's temporary server is gone and the real one listens on TCP.
 	if "${DOCKER[@]}" exec "$N" pg_isready -h "$("${DOCKER[@]}" inspect -f "{{(index .NetworkSettings.Networks \"$NET\").IPAddress}}" "$N")" -U unheaded -d postgres -q 2>/dev/null; then break; fi
 	sleep 1

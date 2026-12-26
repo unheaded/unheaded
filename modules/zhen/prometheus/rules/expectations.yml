@@ -125,3 +125,42 @@ groups:
           summary: "west/series/zhen-scheduler has not been there for 15m: Zhen's clock has stopped: no scheduled runbook will run"
           description: "west/series/zhen-scheduler: no sample of zhen_scheduler_heartbeat_timestamp_seconds for 15m: its age is not known"
           runbook_url: "wiki/Expectations.md#series"
+
+  - name: expectations-ready
+    interval: 1m
+    rules:
+      - alert: ServiceNotReady
+        expr: |
+          max_over_time(unheaded_service_ready{job="zhen-agentd",service="zhen-agentd"}[5m]) == 0
+          and present_over_time(unheaded_service_ready{job="zhen-agentd",service="zhen-agentd"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}) > time())
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/zhen-agentd"
+          kind: "ready"
+          host: "west"
+          finding: "not-ready"
+        annotations:
+          summary: "zhen-agentd on west has said for 5m that it is not ready: Zhen's daemon runs and cannot reach vor, so it can find nothing to answer from"
+          description: "west/ready/zhen-agentd: every sample of unheaded_service_ready{job=\"zhen-agentd\",service=\"zhen-agentd\"} in 5m is 0: its own /ready does not answer 200"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          min_over_time(up{job="zhen-agentd"}[5m]) == 1
+          unless on (job, instance) present_over_time(unheaded_service_ready{job="zhen-agentd",service="zhen-agentd"}[5m])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/zhen-agentd"
+          kind: "ready"
+          host: "west"
+          finding: "no-gauge"
+        annotations:
+          summary: "zhen-agentd on west is up and reports no readiness: Zhen's daemon runs and cannot reach vor, so it can find nothing to answer from"
+          description: "west/ready/zhen-agentd: up{job=\"zhen-agentd\"} was 1 for 5m and no sample of unheaded_service_ready{job=\"zhen-agentd\",service=\"zhen-agentd\"} came: nothing says whether it can do its work"
+          runbook_url: "wiki/Expectations.md#ready"

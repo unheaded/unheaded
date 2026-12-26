@@ -314,7 +314,7 @@ func loadConfig() Config {
 		WotanAddr:     getEnv("WOTAN_ADDR", defaultWotanAddr),
 		WotanGRPCAddr: getEnv("WOTAN_GRPC_ADDR", "localhost:18001"),
 		TimelinePath:  getEnv("TIMELINE_PATH", defaultTimelinePath),
-		SyncDir:       os.Getenv("SYNC_DIR"), // empty = disabled
+		SyncDir:       os.Getenv("SYNC_DIR"), // empty: the directory of TimelinePath
 	}
 
 	// Defensive: validate all paths

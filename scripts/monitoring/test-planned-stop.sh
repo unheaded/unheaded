@@ -87,5 +87,14 @@ check "10 kingdom-shutdown marks for PLANNED_FOR, no fixed 30d" bash -c "grep -q
 check "10 kingdom-shutdown --planned refuses a bad duration" bash -c "! bash '$SHUTDOWN' --planned 99x --help >/dev/null 2>&1 && ! bash '$SHUTDOWN' --planned 31d --help >/dev/null 2>&1"
 check "10 kingdom-shutdown --help names --planned" bash -c "bash '$SHUTDOWN' --help | grep -q -- '--planned'"
 
+# 11. A dry run changes nothing on the host: neither script calls a helper of
+# this directory but through run(), which only prints it. Without it a
+# rehearsal silenced the live Alertmanager for six hours (2026-12-26). Read
+# from the scripts, never run.
+STARTUP="$(dirname "$SHUTDOWN")/kingdom-startup.sh"
+for f in "$STARTUP" "$SHUTDOWN"; do
+    check "11 $(basename "$f") calls its monitoring helpers through run" bash -c "[[ \$(grep -cE '^[^#]*/monitoring/(maintenance|planned-stop)\.sh\" ' '$f') -eq 2 ]] && ! grep -E '^[^#]*/monitoring/(maintenance|planned-stop)\.sh\" ' '$f' | grep -qv '^run '"
+done
+
 echo "planned-stop: $pass passed, $fail failed"
 [[ "$fail" -eq 0 ]]

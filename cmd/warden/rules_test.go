@@ -785,6 +785,26 @@ func TestReadiness(t *testing.T) {
 	}
 }
 
+// "Not ready for 5m" needs a gauge that was there when the 5m began: the look
+// back is the window less one evaluation, whatever the row's window is, and a
+// window of one evaluation is its own look back.
+func TestNotReadyLooksBackItsWholeWindow(t *testing.T) {
+	for window, want := range map[expectations.Window]string{"5m": "[1m] offset 4m)", "2h": "[1m] offset 119m)", "1m": "[1m])"} {
+		f := loadFixture(t, "ready")
+		for i := range f.Rows {
+			f.Rows[i].MaxSilence = window
+		}
+		out, errs := buildRules(f, fixtureTree(), defaultOptions())
+		if len(errs) > 0 {
+			t.Fatal(errs)
+		}
+		e := findRule(t, all(out), "west/ready/dashboard-backend", "not-ready").Expr
+		if g := `present_over_time(unheaded_service_ready{job="dashboard-backend",service="dashboard-backend",instance="[fd00::1]:20000"}`; !strings.Contains(e, "\nand "+g+want+"\n") {
+			t.Errorf("a window of %s:\n%s\nwants and %s%s", window, e, g, want)
+		}
+	}
+}
+
 func rulesIn(t *testing.T, root string, args ...string) (int, string, string) {
 	t.Helper()
 	return call(append([]string{"rules", "--root", root}, args...)...)

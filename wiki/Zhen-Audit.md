@@ -25,7 +25,7 @@ A flag without its variable stops at startup (exit 2 for `zhen-claude`).
 
 **Well down = read-only.** If `zhen-claude -audit-well` cannot reach the Well (or its 022/030 tables), the run continues read-only: `write_file`, `patch_file` and the Kanban writes are not offered, and a `read_only` log line says why (ADR-019: no actions without an audit trail). `zhen-agentd` warns loudly and keeps its `zhen_actions` trail.
 
-**The packaged `zhen-agentd` unit** (`deploy/systemd/zhen-agentd.service`) has `-audit-well` as a switch in its env file, off: without a login the daemon exits at its start. Until it is on, the packaged daemon's gate decisions are in `zhen_actions` only, which its own login can change. The operator sets, once migration 078 is applied:
+**The packaged `zhen-agentd` unit** (`deploy/systemd/zhen-agentd.service`) has `-audit-well` as a switch in its env file, off: without a login the daemon exits at its start. Until it is on, the packaged daemon's gate decisions are in `zhen_actions` only, which its own login can change. On west it is on since 2026-12-26. The operator sets, once migration 078 is applied:
 
 1. `AUDIT_WRITER_PASSWORD` in the Well's secrets, then `scripts/well/set-role-passwords.sh`.
 2. In `/etc/zhen-agentd.env`: `ZHEN_AUDIT_WELL=true` and `WELL_AUDIT_DSN`, `unheaded_ops` as `audit_writer`. That login can add a row at the end of the audit trail and do nothing else in `unheaded_ops`; it cannot read one.
@@ -60,7 +60,7 @@ A row says its version in `hash_version`; NULL is version 1. Old rows are never 
 - That the chain was not written again. Whoever can write as the table's owner can change a row and hash every row after it anew.
 - Anything against root on this host. Root can rewrite the table, the anchor below and the program that checks them, together. `docker exec` into the Well needs no password.
 
-For the second and third there is an **anchor**: what the last whole check saw (the newest row's place and hash, the counts, one hash over all version 1 rows), in a file only the checking account writes, and in the journal. What was written after the last anchor can be written again unseen until the next one, a day at most. It finds an accident, a restore of an old backup, or someone who holds a login to the Well and nothing else. It is not a second record. **Only a copy of the events that has left the host settles the rest**; there is none yet. A row carries all that such a copy needs to be judged on its own (its place, the row before, its hash), and `unheaded-cli audit verify --events FILE` runs the same check over such rows, one JSON object a line (`chain.Row`), with no database. A program that checks them as they come gives `chain.Verify` the end of what it has checked (`Options.After`), so a day's file can be judged after the one before it.
+For the second and third there is an **anchor**: what the last whole check saw (the newest row's place and hash, the counts, one hash over all version 1 rows), in a file only the checking account writes, and in the journal. What was written after the last anchor can be written again unseen until the next one, a day at most. It finds an accident, a restore of an old backup, or someone who holds a login to the Well and nothing else. It is not a second record. **Only a copy of the events that has left the host settles the rest**: [[Audit Stream|Audit-Stream]], built and not installed yet. A row carries all that such a copy needs to be judged on its own (its place, the row before, its hash), and `unheaded-cli audit verify --events FILE` runs the same check over such rows, one JSON object a line (`chain.Row`), with no database. A program that checks them as they come gives `chain.Verify` the end of what it has checked (`Options.After`), so a day's file can be judged after the one before it.
 
 ### Checking it
 
@@ -71,7 +71,7 @@ unheaded-cli audit verify --events rows.jsonl         # a copy, no database
 
 Exit 0 whole, 1 broken, 2 it could not look. `-o json` gives the report. It reads one snapshot to its end, ten rows at a time, names the first hundred breaks of each kind that nobody has accepted and counts all of them, by kind, as `audit_verifier` (migration 078), which may read this table and nothing else.
 
-`unheaded-audit-chain.timer` runs it daily at 03:05 as `unheaded-audit-chain` (uid 16767; not installed on any host yet, the unit's header says how) through `platform-schedule.sh`: `unheaded_schedule_last_exit_code{schedule="audit-chain"}` is the verdict.
+`unheaded-audit-chain.timer` runs it daily at 03:05 as `unheaded-audit-chain` (uid 16767; on west since 2026-12-26; the unit's header says how to install it) through `platform-schedule.sh`: `unheaded_schedule_last_exit_code{schedule="audit-chain"}` is the verdict.
 
 | Break | Meaning |
 |---|---|

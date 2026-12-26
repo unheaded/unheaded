@@ -117,14 +117,15 @@ if [ "${#EXISTING_GO[@]}" -gt 0 ]; then
         PKGS+=("$p")
     done
 
-    VET_OUT=""
+    # The exit code decides, not the output: go also says what it downloads.
+    VET_OUT="" VET_FAILED=0
     if [ ${#PKGS[@]} -gt 0 ]; then
-        VET_OUT="$(go vet "${PKGS[@]}" 2>&1 || true)"
+        VET_OUT="$(go vet "${PKGS[@]}" 2>&1)" || VET_FAILED=1
     fi
     for m in "${!MOD_SET[@]}"; do
-        VET_OUT="${VET_OUT}$(go -C "$m" vet ./... 2>&1 || true)"
+        VET_OUT="${VET_OUT}$(go -C "$m" vet ./... 2>&1)" || VET_FAILED=1
     done
-    if [ -n "$VET_OUT" ]; then
+    if [ "$VET_FAILED" -ne 0 ]; then
         echo "pre-commit: go vet failed for staged packages:" >&2
         echo "$VET_OUT" | sed 's/^/  /' >&2
         exit 1

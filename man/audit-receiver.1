@@ -1,0 +1,47 @@
+.TH AUDIT\-RECEIVER 1 "2026-12-26" "unheaded 1367ca6c7" "Unheaded Kingdom"
+.SH NAME
+audit\-receiver \- Keep the audit stream of another host, and mail when it stops or breaks (ADR\-167).
+.SH SYNOPSIS
+.B audit\-receiver
+COMMAND [OPTION]...
+.SH DESCRIPTION
+Keep the audit stream of another host, and mail when it stops or breaks (ADR\-167).
+.SH COMMANDS
+.TP
+.B run
+take the stream (\-\-config)
+.TP
+.B keygen
+make this end's key and certificate (\-\-dir, \-\-name)
+.TP
+.B fingerprint
+print a certificate's SHA\-384, to compare by eye (\-\-cert)
+.TP
+.B test\-mail
+send one mail with the settings of run (\-\-config)
+.TP
+.B looked
+say that somebody has looked into the gaps and breaks that are mailed every day (\-\-config)
+.TP
+.B verify
+read every line again and say what is wrong (\-\-data, \-\-heads); exit 1 for a break
+.TP
+.B heads
+print what this receiver was told of the other one's stream, for verify \-\-heads there (\-\-data); exit 1 if its own is not whole
+.SH OPTIONS
+.TP
+.B \-h, \-\-help
+display this help and exit
+.TP
+.B \-V, \-\-version
+output version information and exit
+.SH NOTES
+Only run opens a port, and only to append. Exit codes: 0 ok, 1 a break was found, 2 usage or error.
+.SH EXAMPLES
+.EX
+audit\-receiver run \-\-config /etc/audit\-receiver/receiver.json
+audit\-receiver heads \-\-data /var/lib/audit\-receiver/data > heads.jsonl
+audit\-receiver verify \-\-data /var/lib/audit\-receiver/data \-\-heads heads.jsonl
+.EE
+.SH SEE ALSO
+.BR unheaded (1)

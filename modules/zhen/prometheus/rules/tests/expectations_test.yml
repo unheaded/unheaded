@@ -13,6 +13,8 @@ tests:
     input_series:
       - series: "unheaded_module_enabled{module=\"zhen\"}"
         values: "1x70"
+      - series: "unheaded_service_ready{job=\"zhen-agentd\",service=\"zhen-agentd\"}"
+        values: "1x70"
       - series: "unheaded_zhen_backup_last_success_timestamp_seconds"
         values: "0+60x70"
       - series: "up{job=\"zhen-agentd\"}"
@@ -28,6 +30,9 @@ tests:
         exp_alerts: []
       - eval_time: 1h
         alertname: ExpectedSeriesStale
+        exp_alerts: []
+      - eval_time: 1h
+        alertname: ServiceNotReady
         exp_alerts: []
 
   # No row's series is there; the hosts ship and the federation works. The
@@ -90,3 +95,6 @@ tests:
               summary: "west/series/zhen-scheduler has not been there for 15m: Zhen's clock has stopped: no scheduled runbook will run"
               description: "west/series/zhen-scheduler: no sample of zhen_scheduler_heartbeat_timestamp_seconds for 15m: its age is not known"
               runbook_url: "wiki/Expectations.md#series"
+      - eval_time: 1h
+        alertname: ServiceNotReady
+        exp_alerts: []

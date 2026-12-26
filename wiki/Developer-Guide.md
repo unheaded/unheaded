@@ -17,8 +17,11 @@ make test             # everything           make test-go / test-rust / test-e2e
 make lint fmt         # linters, formatters  make ci-local      # the CI pipeline, locally
 make ci-security      # gosec + govulncheck + GPL boundary
 make dev              # compose dev stack    make deploy        # build, test, compose up, health check
+make test-e2e-live    # Wotan, the issuer, timeguru and the board, built and run together (docker)
 make ebpf-monad-cpu-ascend   # UPC CPU with the ASCEND-LINUX opcodes (needed for the xv6 kernel)
 ```
+
+`make test-e2e-live` (`tests/e2e/live`, build tag `live_e2e`) starts the four programs on free loopback ports beside a PostgreSQL container of its own, and stops and restarts each of them. It takes about a minute, and ends itself after 8. It refuses any address, file or container that is not its own, so it is safe beside a running deployment. Two variables change where it works: `LIVE_E2E_DIR`, the directory its files go under (default: the system's temporary directory; about 200 MB), and `LIVE_E2E_POSTGRES_IMAGE` (default: the Well's image). A test killed with SIGKILL leaves its directory `live-e2e-*` and a container that stops by itself within 10 minutes; `docker container prune --filter label=live-e2e` removes the container.
 
 Toolchain pins follow `go.mod` and latest releases everywhere (Docker and CI in sync).
 
@@ -83,6 +86,7 @@ Gates not described on another page (security-tool gates: [[Security]]; eBPF gat
 | `check-python-syntax.sh` | a tracked `.py` file does not parse |
 | `check-ruff.sh` | ruff finds something outside the exclusions it lists by rule ID (ADR-073) |
 | `check-sbom-trend.sh` | the Go, Rust or Python component count, counted live from lock data, is above `docs/policy/sbom-count-baseline.txt` |
+| `check-test-scripts-run.sh` | a `test-*.sh` is run by no workflow (calls followed through scripts, Makefile targets and the meta-gate's registry) and has no `by hand, because ...` row in `docs/policy/test-scripts-by-hand.tsv`, or a row there is stale |
 | `check-tmp-log-baseline.sh` | a log path under `/tmp` is added (ADR-092; `docs/policy/tmp-log-baseline.txt`, shrink-only) |
 | `check-trivy-misconfig.sh` | trivy's IaC findings per (rule, file) differ from `docs/policy/trivy-misconfig-baseline.tsv` |
 | `check-unit-flags.sh` | a unit's `ExecStart=` passes a flag its binary does not declare, or a binary with a relative default path has no `WorkingDirectory=` its `StateDirectory=` owns |

@@ -1,0 +1,107 @@
+# @ stands for the secret. One command line a line, words split at a TAB-free "|". Written before programs.json was read.
+mysql|-uroot|-p@|shop
+mysql|--defaults-extra-file=/root/my.cnf|--password=@
+mysqldump|-h|db1|-u|root|-p@|shop
+psql|postgresql://bob:@@db1/shop
+psql|-d|host=db1 user=bob password=@
+pg_dump|--dbname=postgres://bob:@@db1/shop
+mongosh|mongodb://bob:@@db1/admin
+mongosh|-u|bob|-p|@
+redis-cli|-h|db1|-a|@|ping
+redis-cli|-u|redis://:@@db1:6379
+curl|-su|bob:@|https://example.org
+curl|--user|bob:@|https://example.org
+curl|-H|X-Api-Token: @|https://example.org
+curl|-d|user=bob&pin=@|https://example.org/login
+curl|--data-raw|{"login":"bob","pass":"@"}|https://example.org/login
+curl|https://example.org/hook/@
+curl|https://example.org/x?sig=@
+curl|-F|code=@|https://example.org
+wget|--http-password|@|https://example.org/a
+wget|--header=Cookie: sid=@|https://example.org/a
+git|clone|https://@@github.com/a/b
+git|remote|add|origin|https://bob:@@github.com/a/b
+git|-c|http.extraheader=AUTHORIZATION: basic @|fetch
+git|commit|-m|the new door word is @
+ssh|bob@db1|echo @ > /etc/door
+ssh|db1|mysql -p@ shop
+sshpass|-p@|ssh|db1
+sudo|-u|postgres|psql|-c|ALTER USER bob PASSWORD '@'
+psql|-c|CREATE ROLE bob LOGIN PASSWORD '@'
+bash|-c|echo @ | sudo -S reboot
+bash|-c|echo bob:@ | chpasswd
+sh|-c|printf %s @ > /etc/door
+echo|@
+printf|%s|@
+tee|/etc/door/@
+useradd|-m|-p|@|bob
+usermod|--password|@|bob
+htpasswd|-bB|/etc/ht|bob|@
+openssl|passwd|-6|@
+openssl|enc|-aes-256-cbc|-k|@|-in|a
+openssl|rsa|-passin|pass:@|-in|a
+gpg|--batch|--passphrase|@|-c|a
+zip|-P|@|a.zip|b
+7z|a|-p@|a.7z|b
+unrar|x|-p@|a.rar
+docker|login|-u|bob|-p|@|reg.example.org
+docker|run|-e|DOOR=@|nginx
+docker|run|--env|MYSQL_ROOT_PASSWORD=@|mysql
+docker|exec|web|setdoor|@
+kubectl|create|secret|generic|door|--from-literal=door=@
+kubectl|config|set-credentials|bob|--token=@
+helm|install|web|./chart|--set|door.word=@
+terraform|apply|-var|door=@
+ansible-playbook|site.yml|-e|door=@
+aws|configure|set|aws_secret_access_key|@
+gcloud|auth|activate|@
+az|login|-u|bob|-p|@
+vault|kv|put|secret/door|word=@
+vault|login|@
+nmcli|dev|wifi|connect|home|password|@
+wpa_passphrase|home|@
+wg|set|wg0|preshared-key|@
+ip|xfrm|state|add|src|10.0.0.1|dst|10.0.0.2|proto|esp|spi|0x1|enc|aes|@
+cryptsetup|open|/dev/sda1|@
+mount|-t|cifs|//nas/x|/mnt|-o|username=bob,password=@
+smbclient|//nas/x|@|-U|bob
+ldapsearch|-x|-D|cn=bob|-w|@
+snmpwalk|-v2c|-c|@|10.0.0.1
+snmpget|-v3|-A|@|-X|other|10.0.0.1
+ipmitool|-H|10.0.0.9|-U|bob|-P|@|power|status
+mosquitto_pub|-u|bob|-P|@|-t|a|-m|b
+rsync|rsync://bob:@@nas/x|/mnt
+restic|-r|rest:https://bob:@@nas/|backup
+python3|-c|import door; door.open('@')
+python3|/opt/door.py|@
+python3|/opt/door.py|--word|@
+node|-e|open("@")
+perl|-e|print "@"
+awk|-v|w=@|BEGIN{print w}
+sed|-i|s/old/@/|/etc/door
+grep|-r|@|/etc
+find|/home|-name|@
+env|DOOR=@|/opt/door
+systemd-run|--setenv=DOOR=@|/opt/door
+systemctl|set-environment|DOOR=@
+systemctl|start|@
+logger|-t|door|@
+touch|/tmp/@
+mkdir|-p|/srv/@
+cat|/etc/@
+cp|a|/tmp/@
+kill|@
+xargs|-I{}|door|@
+tmux|send-keys|-t|0|@|Enter
+su|-c|door @|bob
+expect|-c|send "@\r"
+gh|secret|set|DOOR|--body|@
+npm|login|--otp|@
+hostnamectl|hostname|@
+crontab|-u|@|-l
+@|--help
+/opt/@/run
+/opt/door|@
+/opt/door|--@
+/opt/door|-@
+/opt/door|word=@

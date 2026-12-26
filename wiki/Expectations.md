@@ -4,7 +4,7 @@ Every signal the Kingdom expects to see has a row in `config/monitoring/expectat
 
 `pkg/expectations` reads the file, `scripts/check-expectations.sh` is the gate, and `go run ./cmd/warden check` counts the rows. Log sources stay in `config/logging/sources.yaml` ([[Log Aggregation|Log-Aggregation]]) and come in by inclusion: one list, not two.
 
-**State (2026-12-25).** The registry and its gate exist; so do the series that rows needed and nobody made (readiness as a gauge, the board's freshness, user timers, scheduled CI runs, Alertmanager's counters: [[Alerting]], "Series made for it"), the Prometheus rules made from the registry ([The rules](#the-rules); every generated alert is `urgency: none`), the warden that reads units, files and pages on a host ([[Warden|Service-Warden]]), which is installed on no host yet, the gate that judges generated documents ([artifact](#artifact)), and the record of what stayed missing ([The record](#the-record); its table is on no Well yet). The daily line is a later phase of S-MONITOR-MONITORS. Until an evaluator is built, and for a warden until its host is `live`, the rows it will judge count as *unwatched*, never as *covered*.
+**State (2026-12-26).** The registry and its gate exist; so do the series that rows needed and nobody made (readiness as a gauge, the board's freshness, user timers, scheduled CI runs, Alertmanager's counters: [[Alerting]], "Series made for it"), the Prometheus rules made from the registry ([The rules](#the-rules); every generated alert is `urgency: none`), the warden that reads units, files and pages on a host ([[Warden|Service-Warden]]), which runs on west since 2026-12-26 and on no other host, the gate that judges generated documents ([artifact](#artifact)), and the record of what stayed missing ([The record](#the-record); its table, migration 077, is on west's Well since 2026-12-26) and the digest's daily line ([[Alerting]], "The daily line"). Until an evaluator is built, and for a warden until its host is `live`, the rows it will judge count as *unwatched*, never as *covered*.
 
 ## A row
 
@@ -144,7 +144,7 @@ Both satisfy the gate, need a reason of at least 8 characters and `since:`, are 
 
 ### Hold a rule back
 
-`rule_held: "<why>"` with `rule_held_since: <YYYY-MM-DD>` is for an expected row whose rule would fire from its first minute because what it reads is not on the host yet: a gauge that comes with the program's next image, a series whose producer is not installed. No rule is made for the row. It stays expected, the host's warden still answers for it, it counts as unwatched while nothing else judges it, and `warden check` counts it. Refused on a row that is not expected, where no rule could judge the row, without a reason, without its day and with a day to come. Once the day is older than `defaults.review_after`, `warden check` names the row with its day and its reason, as it names a planned or waived row of that age: nothing fails on the age, so the list under "to be looked at again" is where it is seen. Take both fields out when the series is there.
+`rule_held: "<why>"` with `rule_held_since: <YYYY-MM-DD>` is for an expected row whose rule would fire from its first minute because what it reads is not on the host yet: a gauge that comes with the program's next image, a series whose producer is not installed. Or for one whose rule would fire on a normal boot, which no rule may. No rule is made for the row. It stays expected, the host's warden still answers for it, it counts as unwatched while nothing else judges it, and `warden check` counts it. Refused on a row that is not expected, where no rule could judge the row, without a reason, without its day and with a day to come. Once the day is older than `defaults.review_after`, `warden check` names the row with its day and its reason, as it names a planned or waived row of that age: nothing fails on the age, so the list under "to be looked at again" is where it is seen. Take both fields out when the series is there: in the raw store (`curl -s 127.0.0.1:8428/api/v1/query --data-urlencode 'query=<series>'`), because Prometheus drops a series until a rule reads it, and look first at what a restart, a boot and a planned stop do to the rule.
 
 ## The gate
 
@@ -193,7 +193,7 @@ Overrides, for the meta-gate: `EXPECTATIONS_FILE`, `EXPECTATIONS_UNITS_DIR`, `EX
 
 ## Kinds
 
-Each section is where an alert about that kind leads. "Will be judged by" names what a later phase builds.
+Each section is where an alert about that kind leads. "Judged by the warden" holds on a host that runs one; the row counts as watched, and a rule speaks for it, once `hosts:` in the registry calls that warden `live`.
 
 ### scrape
 
@@ -213,7 +213,7 @@ Each section is where an alert about that kind leads. "Will be judged by" names 
 
 ### unit
 
-`match` is a unit file's name, an instance for a template. Missing: it is not active, or not enabled and will not come back after a boot. Will be judged by the warden.
+`match` is a unit file's name, an instance for a template. Missing: it is not active, or not enabled and will not come back after a boot. Judged by the warden.
 
 1. `systemctl status <unit>`
 2. `journalctl -u <unit> -b -n 50`
@@ -221,7 +221,7 @@ Each section is where an alert about that kind leads. "Will be judged by" names 
 
 ### container
 
-`match` is the container's name. West does not start the stack at boot (ADR-150, answer 15). Will be judged by the warden, from `host_state.prom`; it never opens the Docker socket. An `lxd` one runs while `/sys/fs/cgroup/lxc.payload.<match>` is there; its steps are `lxc list` and `lxc info --show-log <match>`.
+`match` is the container's name. West does not start the stack at boot (ADR-150, answer 15). Judged by the warden, from `host_state.prom`; it never opens the Docker socket. An `lxd` one runs while `/sys/fs/cgroup/lxc.payload.<match>` is there; its steps are `lxc list` and `lxc info --show-log <match>`.
 
 1. `docker ps -a --filter name=<container>`
 2. `docker logs --tail 50 <container>`
@@ -229,7 +229,7 @@ Each section is where an alert about that kind leads. "Will be judged by" names 
 
 ### timer
 
-`match` is a timer. Missing: it is not active or enabled, its service failed, or it last fired longer ago than `max_silence`. What it leaves behind has rows of its own (`series`, `file`). Will be judged by the warden.
+`match` is a timer. Missing: it is not active or enabled, its service failed, or it last fired longer ago than `max_silence`. What it leaves behind has rows of its own (`series`, `file`). Judged by the warden.
 
 A `scope: user` timer belongs to another account's manager, which the warden cannot ask. It reads that account's textfile instead (`user_units_<uid>.prom`, written every 5 minutes by `unheaded-user-units.timer`): `unheaded_user_unit_active{unit}`, `unheaded_user_unit_failed{unit}` and `unheaded_user_timer_last_trigger_timestamp_seconds{unit}`. A timer that has not fired since its manager started has no trigger line; whether a user unit is enabled is not written. Only loaded units have lines at all: a user unit that was never started after a boot has no `active` line, and the reader must take "no active line" as not active, never as unknown-so-fine.
 
@@ -280,7 +280,7 @@ A bare run checks; `--report` prints the same and exits 0. `scripts/test-check-a
 
 ### ready
 
-`match` is a program's directory. Missing: the program runs and says it cannot do its work, or says nothing. With `depends_on` it waits while that unit is not started; a unit that failed was started, and the row is missing. Judged by `ServiceNotReady` on the readiness gauge of `job` and `service`: every sample in the window is 0 (`not-ready`), or the target is up and no gauge came (`no-gauge`: "reports no readiness"). A target that is down is `ExpectedScrapeDown`'s. Until a program runs an image with the gauge its row says `rule_held`. The warden will ask `url`.
+`match` is a program's directory. Missing: the program runs and says it cannot do its work, or says nothing. With `depends_on` it waits while that unit is not started; a unit that failed was started, and the row is missing. Judged by `ServiceNotReady` on the readiness gauge of `job` and `service`: every sample in the window is 0 and the first of them is as old as the window (`not-ready`), or the target is up and no gauge came (`no-gauge`: "reports no readiness"). A target that is down is `ExpectedScrapeDown`'s. A program that starts again after a longer stop says 0 until its first round is through, and has the whole window for it. `not-ready` is not said under a planned-stop mark for `all` on the row's host (`scripts/monitoring/planned-stop.sh`); a mark for one container or one SLO excuses nobody who needs it: a dependency that is stopped for longer than the window and two minutes is said by everyone who asks for it. Until a program runs an image with the gauge its row says `rule_held`. The warden will ask `url`.
 
 The gauge is `unheaded_service_ready{service}`, with `unheaded_service_ready_checked_timestamp_seconds{service}` beside it: what the program's own `GET /ready` answers, asked in process every `READY_CHECK_INTERVAL` (15s), on the scrape that already exists. 1 is a 200; 0 is any other answer, none within `READY_CHECK_TIMEOUT` (5s), or a panic. No series means nothing is known, and that is a finding too: the program has no `/ready`, runs a build from before the gauge, has answered nothing yet, or its check has stopped. Every service behind the shared middleware has it with no code of its own ([[Developer Guide|Developer-Guide]], "Every service"). Six programs are outside the middleware and start the check themselves: akira, trace-collector, syslog-relay, zhen-agentd, the honeypot and huginn. What a gauge says, program by program:
 
@@ -297,7 +297,9 @@ The gauge is `unheaded_service_ready{service}`, with `unheaded_service_ready_che
 | honeypot (no `/ready`) | every decoy that is switched on listens, and every persona that is on wrote its counters within a minute |
 | huginn (no `/ready`) | VictoriaMetrics took a push within three push periods, where it pushes, and the textfile directory can be read |
 
-A gauge can only be as true as the `/ready` behind it. One is still a constant 200 (alert-mailer): its gauge is 1 or absent, and its row says so.
+A gauge can only be as true as the `/ready` behind it.
+
+West's programs are judged by the rule since 2026-12-26. Held back still: timeguru and logstore-writer (images from before the gauge), both rows of east, and huginn on west. Huginn comes up at boot by itself and VictoriaMetrics waits for a person, so its gauge is 0 until then: the rule would fire on a normal boot.
 
 Who acts on a 503: Akira and the dashboard's status page for the dashboard and the Zhen front, the warden for the rows with a `url`, and the gauge's rule. No container's health check, no `restart:` and no proxy reads `/ready` here: those ask `/health`, which stays "the process answers", so a program that is not ready is named and never restarted for it. On Kubernetes the generated manifests use `/ready` for readiness and `/health` for liveness ([[IaC Backends|IaC-Backends]]).
 
@@ -311,7 +313,7 @@ The checked-at time is read too. `west/series/readiness-checked` (`form: over`) 
 
 ### page
 
-`match` is the program that holds the page; `url` goes through the front a person uses. Missing: 502, 503, 504 or no answer: the front stands and nothing is behind it. 200, a redirect to the login or 401 is a page. Will be judged by the warden.
+`match` is the program that holds the page; `url` goes through the front a person uses. Missing: 502, 503, 504 or no answer: the front stands and nothing is behind it. 200, a redirect to the login or 401 is a page. Judged by the warden.
 
 A page is owed whenever its front should serve, and the fronts run from boot on. One whose program is started by hand says so with `behind`. It has three states, and none of them is silence:
 
@@ -358,7 +360,7 @@ Every other one is a row of `config/logging/sources.yaml`; its signal is `<host>
 
 ### workflow
 
-`match` is a file in `.github/workflows` with a schedule. Missing: no run has finished for twice its period. Counted, not named, until CI is fixed (ADR-147 decision 4). Judged by `ExpectedRunMissing` on `unheaded_ci_run_finished_timestamp_seconds{workflow="<match>"}`: when that file's newest scheduled run finished, failed or not, as `unheaded-ci-status.timer` last read it from GitHub. A workflow with no finished scheduled run among the last 100 has no series. The five rows say `rule_held` until that series is on west.
+`match` is a file in `.github/workflows` with a schedule. Missing: no run has finished for twice its period. Counted, not named, until CI is fixed (ADR-147 decision 4). Judged by `ExpectedRunMissing` on `unheaded_ci_run_finished_timestamp_seconds{workflow="<match>"}`: when that file's newest scheduled run finished, failed or not, as `unheaded-ci-status.timer` last read it from GitHub. A workflow with no finished scheduled run among the last 100 has no series. A workflow that ran and failed is not missing: whether it succeeded is `unheaded_ci_run_success`'s business. After a start of the stack each row is quiet for one period, a week for a weekly one: on a host that is seldom up that long it is seldom judged.
 
 1. The repository's Actions page: GitHub switches off a schedule after 60 days without a commit.
 2. The last run's log.

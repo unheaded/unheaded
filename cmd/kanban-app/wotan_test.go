@@ -849,3 +849,37 @@ func TestTaskManager_NoStoreIsEmptyAndReadOnly(t *testing.T) {
 		t.Error("a board without a store is writable")
 	}
 }
+
+// slowBus is a bus whose Publish takes until release is closed.
+type slowBus struct {
+	*mock.MockClient
+	release chan struct{}
+	ended   chan error
+}
+
+func (b *slowBus) Publish(ctx context.Context, topic string, payload []byte) error {
+	<-b.release
+	b.ended <- ctx.Err()
+	return b.MockClient.Publish(ctx, topic, payload)
+}
+
+// The publish runs behind the answer, and the request's context ends with
+// the answer: a publish under it was cancelled half-way, sent again up to
+// 15 s later, and logged as failed.
+func TestTaskManager_ThePublishOutlivesTheRequest(t *testing.T) {
+	bus := &slowBus{MockClient: mock.NewMockClient(mock.WithAutoApprove()), release: make(chan struct{}), ended: make(chan error, 1)}
+	tm, err := NewTaskManager(bus, func(string, interface{}) {}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, answered := context.WithCancel(context.Background())
+	if err := tm.CreateTask(ctx, &Task{ID: "late", Title: "Late", Status: "todo"}); err != nil {
+		t.Fatal(err)
+	}
+	answered()
+	close(bus.release)
+	if err := <-bus.ended; err != nil {
+		t.Errorf("the publish ran under a context that is over: %v", err)
+	}
+	tm.inflight.Wait()
+}

@@ -28,11 +28,11 @@ trap cleanup EXIT
 NET=(--network none)
 if ((GO)); then NET=(-p 127.0.0.1::5432); fi
 "${DOCKER[@]}" run -d --rm --name "$N" "${NET[@]}" \
-	-e POSTGRES_USER=unheaded -e POSTGRES_PASSWORD="throwaway-$RANDOM" -e POSTGRES_DB=postgres "$IMAGE" >/dev/null
+	-e POSTGRES_USER=unheaded -e POSTGRES_PASSWORD="throwaway-$RANDOM" -e POSTGRES_DB=postgres "$IMAGE" -c fsync=off >/dev/null
 # Wait on TCP, not the socket: during init the entrypoint runs a temporary
 # server on the socket only, before POSTGRES_DB exists.
 ready=0
-for _ in $(seq 1 60); do
+for _ in $(seq 1 "${WELL_TEST_READY_SECS:-300}"); do
 	if "${DOCKER[@]}" exec "$N" pg_isready -h 127.0.0.1 -U unheaded -q 2>/dev/null; then ready=1; break; fi
 	sleep 1
 done

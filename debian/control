@@ -192,3 +192,9 @@ Architecture: amd64
 Depends: libc6
 Description: Unheaded alert mailer (the only sender of alert mail; judges a silent host)
  Binary alert-mailer, unit unheaded-alert-mailer.service.
+
+Package: unheaded-audit-sender
+Architecture: amd64
+Depends: libc6, unheaded-keygen (= ${binary:Version})
+Description: Unheaded audit sender: who did what, out of the house
+ Binary audit-sender, unit unheaded-audit-sender.service.

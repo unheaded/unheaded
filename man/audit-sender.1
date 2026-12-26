@@ -1,0 +1,38 @@
+.TH AUDIT\-SENDER 1 "2026-12-26" "unheaded v0.0.0-20261226141828-95ebb7f7da49+dirty" "Unheaded Kingdom"
+.SH NAME
+audit\-sender \- Send what shows who did what on this host out of the house, live (ADR\-167).
+.SH SYNOPSIS
+.B audit\-sender
+COMMAND [OPTION]...
+.SH DESCRIPTION
+Send what shows who did what on this host out of the house, live (ADR\-167).
+.SH COMMANDS
+.TP
+.B run
+read the sources and send (\-\-config)
+.TP
+.B keygen
+make this end's key and certificate (\-\-dir, \-\-name)
+.TP
+.B show
+read command lines and print them as they would be sent (\-\-programs FILE to try; one a line on stdin)
+.TP
+.B fingerprint
+print a certificate's SHA\-384, to compare by eye (\-\-cert)
+.SH OPTIONS
+.TP
+.B \-h, \-\-help
+display this help and exit
+.TP
+.B \-V, \-\-version
+output version information and exit
+.SH NOTES
+The Well: WELL_HOST, WELL_PORT, WELL_DB (unheaded_ops), WELL_USER (audit_verifier), WELL_SSLMODE,
+WELL_SSLROOTCERT, and the password in the file WELL_PASSWORD_FILE.
+Exit codes: 0 stopped, 2 usage or error.
+.SH EXAMPLES
+.EX
+audit\-sender run \-\-config /etc/unheaded/audit\-stream/sender.json
+.EE
+.SH SEE ALSO
+.BR unheaded (1)

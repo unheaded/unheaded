@@ -1,0 +1,34 @@
+{
+  "name": "box",
+  "listen": "0.0.0.0:19160",
+  "data_dir": "/var/lib/audit-receiver/data",
+  "state_dir": "/var/lib/audit-receiver/state",
+  "key_file": "/etc/audit-receiver/stream.key",
+  "cert_file": "/etc/audit-receiver/stream.crt",
+  "senders": [
+    {
+      "name": "west",
+      "cert_file": "/etc/audit-receiver/west.crt",
+      "streams": [
+        "west/full"
+      ]
+    }
+  ],
+  "mail": {
+    "relay": "smtp.example.org:587",
+    "user": "box@example.org",
+    "password_file": "/etc/audit-receiver/mail.password",
+    "from": "box@example.org",
+    "to": [
+      "you@example.org"
+    ]
+  },
+  "limits": {
+    "silent": "5m",
+    "restart": "10m",
+    "max_away": "24h",
+    "warn_used_percent": 80,
+    "min_free_bytes": 1073741824,
+    "all_well": "Mon 09:00"
+  }
+}

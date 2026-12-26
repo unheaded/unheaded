@@ -110,6 +110,22 @@ if [ -n "$out_t1" ]; then
     fail "T1 empty stage: expected silent, got: $out_t1"
 fi
 
+# ---------- T1b: go vet's exit code decides, not its output ----------
+# A stand-in go says what the real one says while it fetches a module.
+mkdir -p "$SCRATCH_DIR/bin"
+for want in 0 1; do
+    printf '#!/bin/sh\n[ "$1" = vet ] || exec %s "$@"\necho "go: downloading example.org/x v1.0.0" >&2\nexit %s\n' "$(command -v go)" "$want" >"$SCRATCH_DIR/bin/go"
+    chmod +x "$SCRATCH_DIR/bin/go"
+    git add -- "$CLEAN_FILE"
+    set +e
+    out_t1b="$(PATH="$REPO_ROOT/$SCRATCH_DIR/bin:$PATH" bash "$HOOK" 2>&1)"
+    rc_t1b=$?
+    set -e
+    git reset -q -- "$CLEAN_FILE"
+    [ "$rc_t1b" -eq "$want" ] || fail "T1b go vet exit $want with a line of output: the hook exits $rc_t1b. Output: $out_t1b"
+done
+rm -rf "${SCRATCH_DIR:?}/bin"
+
 # ---------- T2: drift staged → hook exits non-zero, names file ----------
 git add -- "$DRIFT_FILE"
 set +e

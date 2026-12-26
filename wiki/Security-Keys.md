@@ -1,11 +1,11 @@
 # Security keys
 
-An administrator logs in with a password and then a security key (ADR-157). The built-in issuer (`cmd/unheaded-auth`, [Service-Auth](Service-Auth)) checks the key with its own WebAuthn verifier (`pkg/webauthn`, standard library only); the fronts (dashboard, kanban, the wiki, Tyrin, anything on `pkg/bff`) only relay. Built on develop, installed nowhere: switching it on is ADR-157's last step.
+An administrator logs in with a password and then a security key (ADR-157). The built-in issuer (`cmd/unheaded-auth`, [Service-Auth](Service-Auth)) checks the key with its own WebAuthn verifier (`pkg/webauthn`, standard library only); the fronts (dashboard, kanban, the wiki, Tyrin, anything on `pkg/bff`) only relay. West's issuer and fronts run builds that have it, with the defaults below. Whether a person has a key enrolled is in the users file: `user key list` (below).
 
 | | |
 |---|---|
 | Who needs a key | Users holding a role in `AUTH_MFA_ROLES` (default `admin`). Everyone else logs in as before. |
-| Keys per login | `AUTH_MFA_MIN_KEYS` (default 1, at most 4): one assertion from that many different enrolled keys. |
+| Keys per login | `AUTH_MFA_MIN_KEYS` (default 1, at most the number of keys one user may hold, `maxKeysPerUser` in `cmd/unheaded-auth/users.go`): one assertion from that many different enrolled keys. |
 | Algorithms | ES256 (P-256) and EdDSA (Ed25519). No attestation is asked for or kept. |
 | Relying party | `AUTH_WEBAUTHN_RP_ID` (default `demo.unheaded.org`); changing it means enrolling every key again. |
 | Origins | `AUTH_WEBAUTHN_ORIGINS`, exact `https://` origins, each under the RP ID (default `https://<rp id>`). |
@@ -75,7 +75,7 @@ Rules in `monitoring/prometheus/rules/detection.yml`, group `security-keys`; Vic
 
 ## Reverting an executor write
 
-The API revert (`POST /api/v1/executor/actions/{id}/revert`) needs an admin whose session holds `hwk` and a touch for that one revert (S-KEY-GATE Phase 8). Until it is on develop, reverting is the host command `zhen-claude confirm revert <action-id>` ([Zhen-Agents](Zhen-Agents)).
+The API revert (`POST /api/v1/executor/actions/{id}/revert`) needs an admin whose session holds `hwk` and a touch for that one revert (S-KEY-GATE Phase 8; `cmd/zhen-agentd/revert_api.go`, relayed by the dashboard). It answers 403 to everyone until the daemon's `ZHEN_REVERT_FRONTS` names a front. The host command `zhen-claude confirm revert <action-id>` ([Zhen-Agents](Zhen-Agents)) works without it.
 
 ## What is not built
 

@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# Makes the files the receiver has closed (mode 0400) immutable, so that the
+# receiver's own account, and whoever gets hold of it, can neither change nor
+# delete them. Root undoes it with `chattr -i`.
+
+[Unit]
+Description=Audit receiver: make closed files immutable
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/find /var/lib/audit-receiver/data -type f -name *.jsonl -perm 0400 -exec /usr/bin/chattr +i {} +
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/audit-receiver/data
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+CapabilityBoundingSet=CAP_LINUX_IMMUTABLE CAP_DAC_READ_SEARCH CAP_FOWNER
