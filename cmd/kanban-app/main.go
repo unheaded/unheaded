@@ -604,7 +604,8 @@ func (s *Server) handleGetTasks(w http.ResponseWriter, r *http.Request) {
 
 	// Next: SQLite/Postgres store (L1 persistence). A read error used to be
 	// skipped like an empty store, and the board answered 200 with no tasks.
-	if count == 0 && s.store != nil {
+	// Not when the board has been read from it: then no cards is the answer.
+	if count == 0 && s.store != nil && !s.boardCopy().isLoaded() {
 		storeTasks, err := s.store.GetAllTasks()
 		if err != nil {
 			log.Error().Err(err).Msg("task store read failed")

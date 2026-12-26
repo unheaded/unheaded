@@ -562,6 +562,19 @@ func TestWellDown_ReadableAndReadOnly(t *testing.T) {
 	})
 }
 
+// An empty board with the Well away is an empty read-only board.
+func TestWellDown_AnEmptyBoardIsNoError(t *testing.T) {
+	boards(t, nil, func(t *testing.T, s *Server, w *memWell, _ *told) {
+		w.setDown(errors.New("connection refused"))
+		s.sync.step(s.ctx)
+		code, m := call(s, "GET", "/api/v1/tasks", "")
+		board, _ := m["board"].(map[string]any)
+		if tasks, ok := m["tasks"].([]any); code != 200 || !ok || len(tasks) != 0 || board["read_only"] != true {
+			t.Errorf("GET: %d %v, want 200, no cards and read-only", code, m)
+		}
+	})
+}
+
 // A first load that fails is not for good: the board can be written once a
 // step has read the cards.
 func TestFailedFirstLoad_RecoversWithoutARestart(t *testing.T) {
