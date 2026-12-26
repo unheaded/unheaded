@@ -1,4 +1,4 @@
-.TH AUDIT\-RECEIVER 1 "2026-12-26" "unheaded 878afa996" "Unheaded Kingdom"
+.TH AUDIT\-RECEIVER 1 "2026-12-26" "unheaded 1367ca6c7" "Unheaded Kingdom"
 .SH NAME
 audit\-receiver \- Keep the audit stream of another host, and mail when it stops or breaks (ADR\-167).
 .SH SYNOPSIS
@@ -20,11 +20,14 @@ print a certificate's SHA\-384, to compare by eye (\-\-cert)
 .B test\-mail
 send one mail with the settings of run (\-\-config)
 .TP
+.B looked
+say that somebody has looked into the gaps and breaks that are mailed every day (\-\-config)
+.TP
 .B verify
 read every line again and say what is wrong (\-\-data, \-\-heads); exit 1 for a break
 .TP
 .B heads
-print what this receiver was told of the other one's stream, for verify \-\-heads there (\-\-data)
+print what this receiver was told of the other one's stream, for verify \-\-heads there (\-\-data); exit 1 if its own is not whole
 .SH OPTIONS
 .TP
 .B \-h, \-\-help
