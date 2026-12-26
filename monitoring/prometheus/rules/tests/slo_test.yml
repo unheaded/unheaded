@@ -292,43 +292,44 @@ tests:
 
   # ADR-147 decision 4: a planned stop counts as good. Wotan down from 0m:
   # bad with no mark, good under a mark for all, bad again once a mark set
-  # to end at 300 s (5m) has run out.
+  # to end at 1500 s (25m) has run out. (Read past 15m: before that a start of
+  # Prometheus, which 0m is, counts as good.)
   - interval: 1m
     input_series:
       - series: 'up{job="wotan",instance="west"}'
-        values: '0x30'
+        values: '0x40'
     promql_expr_test:
       - expr: slo:good{slo="wotan"}
-        eval_time: 10m
+        eval_time: 30m
         exp_samples:
           - labels: 'slo:good{slo="wotan",service="wotan"}'
             value: 0
   - interval: 1m
     input_series:
       - series: 'up{job="wotan",instance="west"}'
-        values: '0x30'
+        values: '0x40'
       - series: 'unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"}'
-        values: '1e10x30'
+        values: '1e10x40'
     promql_expr_test:
       - expr: slo:good{slo="wotan"}
-        eval_time: 10m
+        eval_time: 30m
         exp_samples:
           - labels: 'slo:good{slo="wotan",service="wotan"}'
             value: 1
   - interval: 1m
     input_series:
       - series: 'up{job="wotan",instance="west"}'
-        values: '0x30'
+        values: '0x40'
       - series: 'unheaded_planned_stop_until_timestamp_seconds{host="west",scope="wotan"}'
-        values: '300x30'
+        values: '1500x40'
     promql_expr_test:
       - expr: slo:good{slo="wotan"}
-        eval_time: 4m
+        eval_time: 24m
         exp_samples:
           - labels: 'slo:good{slo="wotan",service="wotan"}'
             value: 1
       - expr: slo:good{slo="wotan"}
-        eval_time: 10m
+        eval_time: 30m
         exp_samples:
           - labels: 'slo:good{slo="wotan",service="wotan"}'
             value: 0
@@ -339,12 +340,12 @@ tests:
   - interval: 1m
     input_series:
       - series: 'unheaded_http_request_duration_seconds_bucket{job="wotan",le="0.005"}'
-        values: '0x20'
+        values: '0x40'
       - series: 'unheaded_http_request_duration_seconds_count{job="wotan"}'
-        values: '0x20'
+        values: '0x40'
     promql_expr_test:
       - expr: slo:good{slo="wotan-latency"}
-        eval_time: 10m
+        eval_time: 30m
         exp_samples:
           - labels: 'slo:good{slo="wotan-latency",service="wotan"}'
             value: 1
@@ -353,12 +354,12 @@ tests:
   - interval: 1m
     input_series:
       - series: 'unheaded_http_request_duration_seconds_bucket{job="wotan",le="0.005"}'
-        values: '0+10x20'
+        values: '0+10x40'
       - series: 'unheaded_http_request_duration_seconds_count{job="wotan"}'
-        values: '0+10x20'
+        values: '0+10x40'
     promql_expr_test:
       - expr: slo:good{slo="wotan-latency"}
-        eval_time: 10m
+        eval_time: 30m
         exp_samples:
           - labels: 'slo:good{slo="wotan-latency",service="wotan"}'
             value: 1
@@ -367,12 +368,12 @@ tests:
   - interval: 1m
     input_series:
       - series: 'unheaded_http_request_duration_seconds_bucket{job="wotan",le="0.005"}'
-        values: '0+5x20'
+        values: '0+5x40'
       - series: 'unheaded_http_request_duration_seconds_count{job="wotan"}'
-        values: '0+10x20'
+        values: '0+10x40'
     promql_expr_test:
       - expr: slo:good{slo="wotan-latency"}
-        eval_time: 10m
+        eval_time: 30m
         exp_samples:
           - labels: 'slo:good{slo="wotan-latency",service="wotan"}'
             value: 0.5
@@ -381,10 +382,10 @@ tests:
   - interval: 1m
     input_series:
       - series: 'unheaded_http_requests_total{job="wotan",status="200"}'
-        values: '0x20'
+        values: '0x40'
     promql_expr_test:
       - expr: slo:good{slo="wotan-errors"}
-        eval_time: 10m
+        eval_time: 30m
         exp_samples:
           - labels: 'slo:good{slo="wotan-errors",service="wotan"}'
             value: 1
@@ -393,10 +394,10 @@ tests:
   - interval: 1m
     input_series:
       - series: 'unheaded_http_requests_total{job="wotan",status="200"}'
-        values: '0+10x20'
+        values: '0+10x40'
     promql_expr_test:
       - expr: slo:good{slo="wotan-errors"}
-        eval_time: 10m
+        eval_time: 30m
         exp_samples:
           - labels: 'slo:good{slo="wotan-errors",service="wotan"}'
             value: 1
@@ -405,12 +406,12 @@ tests:
   - interval: 1m
     input_series:
       - series: 'unheaded_http_requests_total{job="wotan",status="200"}'
-        values: '0+5x20'
+        values: '0+5x40'
       - series: 'unheaded_http_requests_total{job="wotan",status="503"}'
-        values: '0+5x20'
+        values: '0+5x40'
     promql_expr_test:
       - expr: slo:good{slo="wotan-errors"}
-        eval_time: 10m
+        eval_time: 30m
         exp_samples:
           - labels: 'slo:good{slo="wotan-errors",service="wotan"}'
             value: 0.5
@@ -419,12 +420,12 @@ tests:
   - interval: 1m
     input_series:
       - series: 'unheaded_http_request_duration_seconds_bucket{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000",le="0.005"}'
-        values: '0x20'
+        values: '0x40'
       - series: 'unheaded_http_request_duration_seconds_count{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}'
-        values: '0x20'
+        values: '0x40'
     promql_expr_test:
       - expr: slo:good{slo="dashboard-latency"}
-        eval_time: 10m
+        eval_time: 30m
         exp_samples:
           - labels: 'slo:good{slo="dashboard-latency",service="dashboard-backend"}'
             value: 1
@@ -433,12 +434,12 @@ tests:
   - interval: 1m
     input_series:
       - series: 'unheaded_http_request_duration_seconds_bucket{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000",le="0.005"}'
-        values: '0+10x20'
+        values: '0+10x40'
       - series: 'unheaded_http_request_duration_seconds_count{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}'
-        values: '0+10x20'
+        values: '0+10x40'
     promql_expr_test:
       - expr: slo:good{slo="dashboard-latency"}
-        eval_time: 10m
+        eval_time: 30m
         exp_samples:
           - labels: 'slo:good{slo="dashboard-latency",service="dashboard-backend"}'
             value: 1
@@ -447,12 +448,12 @@ tests:
   - interval: 1m
     input_series:
       - series: 'unheaded_http_request_duration_seconds_bucket{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000",le="0.005"}'
-        values: '0+5x20'
+        values: '0+5x40'
       - series: 'unheaded_http_request_duration_seconds_count{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}'
-        values: '0+10x20'
+        values: '0+10x40'
     promql_expr_test:
       - expr: slo:good{slo="dashboard-latency"}
-        eval_time: 10m
+        eval_time: 30m
         exp_samples:
           - labels: 'slo:good{slo="dashboard-latency",service="dashboard-backend"}'
             value: 0.5
@@ -461,10 +462,10 @@ tests:
   - interval: 1m
     input_series:
       - series: 'unheaded_http_requests_total{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000",status="200"}'
-        values: '0x20'
+        values: '0x40'
     promql_expr_test:
       - expr: slo:good{slo="dashboard-errors"}
-        eval_time: 10m
+        eval_time: 30m
         exp_samples:
           - labels: 'slo:good{slo="dashboard-errors",service="dashboard-backend"}'
             value: 1
@@ -473,10 +474,10 @@ tests:
   - interval: 1m
     input_series:
       - series: 'unheaded_http_requests_total{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000",status="200"}'
-        values: '0+10x20'
+        values: '0+10x40'
     promql_expr_test:
       - expr: slo:good{slo="dashboard-errors"}
-        eval_time: 10m
+        eval_time: 30m
         exp_samples:
           - labels: 'slo:good{slo="dashboard-errors",service="dashboard-backend"}'
             value: 1
@@ -485,12 +486,101 @@ tests:
   - interval: 1m
     input_series:
       - series: 'unheaded_http_requests_total{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000",status="200"}'
-        values: '0+5x20'
+        values: '0+5x40'
       - series: 'unheaded_http_requests_total{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000",status="503"}'
-        values: '0+5x20'
+        values: '0+5x40'
     promql_expr_test:
       - expr: slo:good{slo="dashboard-errors"}
-        eval_time: 10m
+        eval_time: 30m
         exp_samples:
           - labels: 'slo:good{slo="dashboard-errors",service="dashboard-backend"}'
             value: 0.5
+
+  # A start of the stack (west, 2026-12-11 and -23): Prometheus judges before
+  # its first scrape, everything is up from the third minute, and nothing
+  # fires. The first minute is good, not missing.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="wotan",instance="west"}'
+        values: '_x3 1x120'
+      - series: 'up{job="dashboard-backend",instance="west"}'
+        values: '_x3 1x120'
+      - series: 'unheaded_http_request_duration_seconds_bucket{job="wotan",le="0.005"}'
+        values: '_x3 0+10x120'
+      - series: 'unheaded_http_request_duration_seconds_count{job="wotan"}'
+        values: '_x3 0+10x120'
+      - series: 'unheaded_http_requests_total{job="wotan",status="200"}'
+        values: '_x3 0+10x120'
+      - series: 'unheaded_http_request_duration_seconds_bucket{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000",le="0.005"}'
+        values: '_x3 0+10x120'
+      - series: 'unheaded_http_request_duration_seconds_count{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}'
+        values: '_x3 0+10x120'
+      - series: 'unheaded_http_requests_total{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000",status="200"}'
+        values: '_x3 0+10x120'
+      - series: 'huginn_pg_up{db="unheaded_app"}'
+        values: '_x3 1x120'
+      - series: 'unheaded_well_backup_last_success_timestamp_seconds'
+        values: '_x3 0+60x120'
+      - series: 'unheaded_well_offsite_last_success_timestamp_seconds'
+        values: '_x3 0+60x120'
+      - series: 'unheaded_well_drill_last_success_timestamp_seconds'
+        values: '_x3 0+60x120'
+      - series: 'unheaded_store_backup_last_success_timestamp_seconds{store="clickhouse"}'
+        values: '_x3 0+60x120'
+      - series: 'unheaded_store_backup_last_success_timestamp_seconds{store="victoria"}'
+        values: '_x3 0+60x120'
+      - series: 'unheaded_store_drill_last_success_timestamp_seconds{store="clickhouse"}'
+        values: '_x3 0+60x120'
+      - series: 'unheaded_store_drill_last_success_timestamp_seconds{store="victoria"}'
+        values: '_x3 0+60x120'
+      - series: 'up{job="node_exporter",instance="[fd00:dead:beef::2]:9100"}'
+        values: '_x3 1x120'
+      - series: 'vector_component_sent_events_total{job="vector",component_id="clickhouse"}'
+        values: '_x3 0+10x120'
+      - series: 'unheaded_kev_last_success_timestamp_seconds'
+        values: '_x3 0+60x120'
+    promql_expr_test:
+      - expr: slo:good{slo="wotan"}
+        eval_time: 0m
+        exp_samples:
+          - labels: 'slo:good{slo="wotan",service="wotan"}'
+            value: 1
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: ErrorBudgetBurn
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: ErrorBudgetBurn
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: ErrorBudgetBurn
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: ErrorBudgetBurn
+        exp_alerts: []
+
+  # Half the stack never comes (2026-12-22): not said while it may still be
+  # starting, bad from then on.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="wotan",instance="west"}'
+        values: '0x60'
+    promql_expr_test:
+      - expr: slo:good{slo="wotan"}
+        eval_time: 11m
+        exp_samples:
+          - labels: 'slo:good{slo="wotan",service="wotan"}'
+            value: 1
+      - expr: slo:good{slo="wotan"}
+        eval_time: 14m
+        exp_samples:
+          - labels: 'slo:good{slo="wotan",service="wotan"}'
+            value: 0
+      - expr: count(ALERTS{alertname="ErrorBudgetBurn",alertstate="firing",slo="wotan",tier="fast",urgency="page"})
+        eval_time: 13m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ErrorBudgetBurn",alertstate="firing",slo="wotan",tier="fast",urgency="page"})
+        eval_time: 16m
+        exp_samples:
+          - labels: '{}'
+            value: 1
