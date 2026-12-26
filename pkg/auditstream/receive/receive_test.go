@@ -516,17 +516,20 @@ func TestVerify_FindsEachBreak(t *testing.T) {
 	life := auditstream.NewLife()
 	ls, _ := lines(t, auditstream.Head{Life: life}, 6)
 	other, _ := lines(t, auditstream.Head{Life: life}, 6)
+	next, _ := lines(t, auditstream.Head{Life: auditstream.NewLife()}, 2)
 	for name, c := range map[string]struct {
 		lines [][]byte
 		want  string
 	}{
-		"whole":      {ls, ""},
-		"one gone":   {slices.Concat(ls[:2], ls[3:]), "lines 3 to 3 of life"},
-		"swapped":    {[][]byte{ls[0], ls[2], ls[1], ls[3], ls[4], ls[5]}, "are missing"},
-		"changed":    {slices.Concat(ls[:2], [][]byte{bytes.Replace(ls[2], []byte(`"i":2`), []byte(`"i":3`), 1)}, ls[3:]), "line 3: no line"},
-		"from anew":  {slices.Concat(ls[:2], other[2:]), "does not follow"},
-		"twice":      {slices.Concat(ls[:2], ls[1:]), "stands after line 2"},
-		"first gone": {ls[1:], "lines 1 to 1"},
+		"whole":               {ls, ""},
+		"one gone":            {slices.Concat(ls[:2], ls[3:]), "lines 3 to 3 of life"},
+		"swapped":             {[][]byte{ls[0], ls[2], ls[1], ls[3], ls[4], ls[5]}, "are missing"},
+		"changed":             {slices.Concat(ls[:2], [][]byte{bytes.Replace(ls[2], []byte(`"i":2`), []byte(`"i":3`), 1)}, ls[3:]), "line 3: no line"},
+		"from anew":           {slices.Concat(ls[:2], other[2:]), "does not follow"},
+		"twice":               {slices.Concat(ls[:2], ls[1:]), "stands after line 2"},
+		"first gone":          {ls[1:], "lines 1 to 1"},
+		"two lives":           {slices.Concat(ls, next), ""},
+		"the old one goes on": {slices.Concat(ls[:3], next, ls[3:]), "stands after another life"},
 	} {
 		d := memdisk.New()
 		if err := d.MkdirAll("west/full"); err != nil {

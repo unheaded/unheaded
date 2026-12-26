@@ -42,7 +42,7 @@ const blanked = "[REDACTED:argument]"
 var (
 	// flagRE is an option that names a secret, and the word after it, inside a
 	// text: `sh -c "x --token abc"`.
-	flagRE = regexp.MustCompile(`(?i)(\s--?[a-z0-9_-]*(?:password|passwd|passphrase|secret|token|api-?key|credential|private-?key)["']?\s+["']?)([^\s"'\[-][^\s"']*)`)
+	flagRE = regexp.MustCompile(`(?i)((?:^|[\s"'(=;|&])--?[a-z0-9_-]*(?:password|passwd|passphrase|secret|token|api-?key|credential|private-?key)["']?\s+["']?)([^\s"'\[-][^\s"']*)`)
 	// headerRE is an HTTP header that carries one.
 	headerRE = regexp.MustCompile(`(?i)\b((?:proxy-)?authorization:\s*[a-z]+\s+|cookie:\s*|x-api-key:\s*)[^\s"'\[][^"']*`)
 	// shortRE is an assignment whose value is too short for zhencapture's rule.
@@ -54,7 +54,7 @@ var (
 // no known shape stays.
 func Text(s string) string {
 	// A NUL inside a secret would hide it.
-	s = strings.ToValidUTF8(strings.ReplaceAll(s, "\x00", " "), "\uFFFD")
+	s = strings.ToValidUTF8(strings.ReplaceAll(s, "\x00", ""), "\uFFFD")
 	s = flagRE.ReplaceAllString(s, "${1}"+blanked)
 	s = headerRE.ReplaceAllString(s, "${1}"+blanked)
 	s = shortRE.ReplaceAllString(s, "${1}="+blanked)

@@ -692,8 +692,6 @@ func (s *Spool) After(h auditstream.Head) (*Cursor, error) {
 		return nil, ErrAhead
 	case h.N < c.after.N:
 		return nil, ErrGone
-	case h.N == st.Head.N && h.Hash != st.Head.Hash:
-		return nil, ErrDiffers
 	}
 	if h.N == c.after.N {
 		// The oldest line names the one before it.

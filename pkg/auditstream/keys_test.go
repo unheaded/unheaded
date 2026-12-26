@@ -7,6 +7,8 @@ import (
 	"crypto/tls"
 	"io"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -155,6 +157,34 @@ func TestKey_Refused(t *testing.T) {
 	b, _ := ParseCert(c2)
 	if _, err := ParseKey(k2, c2); err != nil || !a.Equal(a) || a.Equal(b) || a.Fingerprint() == b.Fingerprint() || len(a.Fingerprint()) != 96 {
 		t.Errorf("certificates: %v", err)
+	}
+}
+
+func TestWriteKey(t *testing.T) {
+	dir := t.TempDir()
+	c, err := WriteKey(dir, "west")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, cert := filepath.Join(dir, KeyFile), filepath.Join(dir, CertFile)
+	k, err := ReadKey(key, cert)
+	if err != nil || !k.Cert().Equal(c) {
+		t.Fatalf("read back: %v", err)
+	}
+	if st, err := os.Stat(key); err != nil || st.Mode().Perm() != 0o400 {
+		t.Errorf("the key's mode is %v, %v", st.Mode(), err)
+	}
+	// Even where the modes would let it.
+	for _, f := range []string{key, cert} {
+		if err := os.Chmod(f, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := WriteKey(dir, "west"); err == nil {
+		t.Error("a key was written over")
+	}
+	if again, err := ReadCert(cert); err != nil || !again.Equal(c) {
+		t.Errorf("the certificate is another: %v", err)
 	}
 }
 

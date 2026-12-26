@@ -506,6 +506,87 @@ func TestSpool_TornMiddleOfTheEnd(t *testing.T) {
 	}
 }
 
+// A line that is whole and has the right number, and follows another one.
+func TestSpool_AForeignLine(t *testing.T) {
+	for _, last := range []bool{true, false} {
+		fs := memdisk.New()
+		s := open(t, fs, small())
+		appendN(t, s, 1, 20)
+		lines := func(f string) []string { return strings.SplitAfter(string(fs.Read(f)), "\n") }
+		var files []string
+		for _, f := range fs.Files() {
+			if strings.HasSuffix(f, ".jsonl") {
+				files = append(files, f)
+			}
+		}
+		at := files[2]
+		if last {
+			at = files[len(files)-1]
+			if len(lines(at)) < 3 {
+				t.Fatal("the last file has one line")
+			}
+		}
+		ls := lines(at)
+		l, err := auditstream.Parse([]byte(strings.TrimSuffix(ls[1], "\n")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		other, _, err := auditstream.Head{Life: l.Life, N: l.N - 1, Hash: strings.Repeat("a", 96)}.Next("west/full", s.opt.Now(), l.Record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ls[1] = string(other) + "\n"
+		fs.Write(at, []byte(strings.Join(ls, "")))
+		s = open(t, fs, small())
+		if last {
+			if s.State().Head.N != l.N-1 {
+				t.Errorf("taken as the end: %+v, the line is %d", s.State().Head, l.N)
+			}
+			continue
+		}
+		c := s.Oldest()
+		for err == nil {
+			_, err = c.Next(1)
+		}
+		if !errors.Is(err, ErrDamaged) || c.Head().N != l.N-1 {
+			t.Errorf("read to %d: %v", c.Head().N, err)
+		}
+	}
+}
+
+// ordered writes down the order of what makes a hole possible.
+type ordered struct {
+	*memdisk.Disk
+	did []string
+}
+
+func (o *ordered) Remove(name string) error {
+	if strings.HasSuffix(name, ".jsonl") {
+		o.did = append(o.did, "remove")
+	}
+	return o.Disk.Remove(name)
+}
+
+func (o *ordered) SyncDir(dir string) error {
+	o.did = append(o.did, "sync")
+	return o.Disk.SyncDir(dir)
+}
+
+// A disk may keep a later removal and lose an earlier one, unless each is
+// synced before the next.
+func TestSpool_TrimLeavesNoHole(t *testing.T) {
+	o := &ordered{Disk: memdisk.New()}
+	s := open(t, o, small())
+	appendN(t, s, 1, 20)
+	o.did = nil
+	if err := s.Ack(20); err != nil {
+		t.Fatal(err)
+	}
+	if len(o.did) < 6 || strings.Contains(strings.Join(o.did, " "), "remove remove") || o.did[len(o.did)-1] != "sync" {
+		t.Errorf("%v", o.did)
+	}
+}
+
 func TestSpool_Clean(t *testing.T) {
 	fs := memdisk.New()
 	s := open(t, fs, small())

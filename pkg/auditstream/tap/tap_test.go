@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -28,7 +29,7 @@ func TestText(t *testing.T) {
 	long := strings.Repeat("a1B2", 10)
 	for _, c := range []string{
 		"password=" + s, "PGPASSWORD=" + s + " psql", "x --password " + s, "x --db-password '" + s + "'", "sh -c \"x --token " + s + "\"",
-		"PASSWORD=ab" + s[6:], "a\x00password=" + s, "https://me:" + s + "@example.org/", "Authorization: Basic " + s, "Cookie: a=" + s,
+		"PASSWORD=ab" + s[6:], "pass\x00word=" + s, "https://me:" + s + "@example.org/", "Authorization: Basic " + s, "Cookie: a=" + s,
 		"x-api-key: " + s, "Bearer " + long, "ghp_" + long, "pass\xffword: x --secret " + s, "TOKEN=\"" + s + " " + s + "\"",
 	} {
 		got := Text(c)
@@ -46,7 +47,7 @@ func TestText(t *testing.T) {
 func TestArgs(t *testing.T) {
 	const s = "hunter" + "2"
 	for _, c := range [][]string{
-		{"x", "--password", s}, {"x", "--password=" + s}, {"x", "-token", s}, {"env", "DB_PASSWORD=" + s, "x"}, {"env", "PASSWORD=x9", "y"},
+		{"x", "--password", s}, {"x", "--password=" + s}, {"x", "-token", s}, {"env", "DB_PASSWORD=" + s, "x"}, {"env", "PASSWORD=x9", "y"}, {"env", "APP_DSN=x9", "y"}, {"run", "--session-cookie=x9"},
 		{"sshpass", "-p", s, "ssh", "h"}, {"sshpass", "-p" + s, "ssh"}, {"/usr/bin/curl", "-u", "me:" + s, "https://h"}, {"curl", "-ume:" + s},
 		{"curl", "-H", "Authorization: Token " + s}, {"mysql", "-p" + s}, {"redis-cli", "-a", s}, {"sudo", "-u", "x", "curl", "--user", "a:" + s},
 		{"sudo", "mysql", "-uroot", "-p" + s}, {"docker", "login", "-u", "me", "-p", s}, {"bash", "-c", "export API_KEY=" + s + "; run"},
@@ -377,6 +378,70 @@ func TestExec_FilesThatAreGone(t *testing.T) {
 		t.Errorf("not said: %v", names(t, s))
 	}
 	_ = stop()
+}
+
+// The place names an event of several records: the rest of it is not another.
+func TestExec_RestartInsideAnEvent(t *testing.T) {
+	a, e := newExec(t)
+	id := a.id()
+	a.raw("type=LOGIN msg=audit(" + id + "): pid=1 uid=0 auid=1000 ses=9 res=1\ntype=SYSCALL msg=audit(" + id + "): success=yes auid=1000\ntype=PROCTITLE msg=audit(" + id + "): proctitle=\"x\"\n")
+	s := &sink{}
+	stop := running(t, e, s)
+	eventually(t, "the login", func() bool { return len(s.all()) == 1 })
+	_ = stop()
+	running(t, e, s)
+	a.run("next")
+	eventually(t, "the next", func() bool { return slices.Contains(names(t, s), "next") })
+	if n := len(s.all()); n != 2 {
+		t.Errorf("%d events of 2", n)
+	}
+}
+
+// What was written between the last read and a rotation is read before the next
+// file.
+func TestExec_WrittenBeforeARotation(t *testing.T) {
+	a, e := newExec(t)
+	root, err := os.OpenRoot(a.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	fw := &follow{root: root}
+	defer fw.close()
+	if err := fw.open("audit.log"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fw.line(); !errors.Is(err, io.EOF) {
+		t.Fatal(err)
+	}
+	a.run("late")
+	a.rotate(5)
+	if moved, gone, err := e.rotated(fw); !moved || gone || err != nil {
+		t.Fatal(moved, gone, err)
+	}
+	if l, err := fw.line(); err != nil || !strings.Contains(l, "SYSCALL") {
+		t.Errorf("%q %v", l, err)
+	}
+}
+
+func TestRowRecord_Withheld(t *testing.T) {
+	for what, details := range map[string]map[string]any{
+		"a key that names one": {"pin_secret": 12},
+		"a text":               {"reason": "--token hunter" + "2"},
+		"too long":             {"a": strings.Repeat("\"", 4000), "b": strings.Repeat("\"", 4000), "z": strings.Repeat("\"", 4000)},
+	} {
+		r := chain.RowOf(&audit.AuditEvent{ID: "e", Timestamp: time.Now(), Type: audit.EventTypeAuthorization, Severity: audit.SeverityInfo, Action: "x", Outcome: audit.OutcomeSuccess, Details: details}, 1<<20)
+		if err := r.Place(1, "", 1); err != nil {
+			t.Fatal(err)
+		}
+		if what == "too long" {
+			r.Details = `{"a":"` + strings.Repeat("x", auditstream.MaxLine) + `"}`
+		}
+		rec, err := rowRecord(r)
+		if err != nil || !strings.HasPrefix(string(rec.Data), `{"withheld":`) {
+			t.Errorf("%s: %.60s %v", what, rec.Data, err)
+		}
+	}
 }
 
 func TestExec_ALineWrittenInTwo(t *testing.T) {
