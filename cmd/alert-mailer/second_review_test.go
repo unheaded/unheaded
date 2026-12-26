@@ -747,6 +747,9 @@ func TestAnOwedPageThatLeftTheListIsNotOwedForEver(t *testing.T) { // L6
 	if n := x.m.Status(false).OpenTickets; n != 1 {
 		t.Errorf("%d open, want it kept for the digest", n)
 	}
+	if len(x.f.sent) != 0 {
+		t.Errorf("an alert that is no longer on the list was mailed at once: %q", subjects(x.f))
+	}
 }
 
 func TestARefusedMailIsOneEntryAnOutage(t *testing.T) { // L10
@@ -827,6 +830,22 @@ func TestASecondIntrusionAfterTheFirstWentIsSaid(t *testing.T) { // N31, N32
 		if in.told.IsZero() || in.told.Sub(in.fired) > 5*time.Minute {
 			t.Errorf("%s touched %s, told %s", in.name, in.fired.Format("15:04"), in.told.Format("15:04"))
 		}
+	}
+}
+
+func TestAMailThatIsNoLongerOwedDoesNotHideTheNext(t *testing.T) { // N32
+	w := newWorld(t)
+	both(w)
+	w.west.pipeline = 20 * time.Minute
+	w.start(w.west)
+	w.start(w.east)
+	w.stack(w.west, at(8, 0), at(10, 0))
+	w.on(at(10, 0), func() { refuse(w.west, true) }) // for good: the pipeline's mail waits there, and east says so
+	w.stack(w.west, at(11, 0), at(14, 0))            // back: nothing waits, and the relay still refuses
+	in := w.intrude(w.west, at(12, 0), "bastion")
+	w.run(at(13, 0), orders()[0])
+	if in.told.IsZero() || in.told.Sub(in.fired) > 5*time.Minute || len(w.east.mails("page")) != 2 {
+		t.Errorf("the touch after a mail that was owed and is not any more: told %s, %q", in.told.Format("15:04"), subjects(w.east.mail))
 	}
 }
 
