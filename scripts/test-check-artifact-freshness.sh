@@ -233,9 +233,9 @@ TABLE='# Index
 | [001](ADR-001-a.md) | one | Accepted |
 | [002](ADR-002-b.md) | two | **Proposed**; see [001](ADR-001-a.md) |
 
-| Kind | Count |
-|------|-------|
-| **Total** | 2 |
+| Kind | Count | Note |
+|------|-------|------|
+| **Total** | 2 | counted here |
 '
 MIRROR='# Index, in the wiki
 
@@ -246,9 +246,9 @@ Mirror of the other.
 | [001](../docs/adr/ADR-001-a.md) | [one](ADR-001-A) | Accepted |
 | [002](../docs/adr/ADR-002-b.md) |  [two, in short](ADR-002-B)  | Proposed (parked) |
 
-| Kind | Count |
-|------|-------|
-| **Total** | 2 |
+| Kind | Count | Note |
+|------|-------|------|
+| **Total** | 2 | taken over |
 '
 COPY="$(row copy 'match: wiki/Index.md' 'mirrors: docs/INDEX.md' 'max_silence: 1d')"
 new mirror
