@@ -314,8 +314,7 @@ def test_retention_that_cannot_list_is_a_failure(rig, script):
 
 
 def test_an_old_layout_that_cannot_be_listed_does_not_stop_the_backup(rig):
-    """ClickHouse writes there: names it makes must not cost the day's copy.
-    But it is said, and pruning that directory then fails the run."""
+    """ClickHouse writes there: names it makes must not cost the day's copy."""
     for i in range(12):
         (rig.drop / f"stray-{i}").mkdir()
     p = rig.run("clickhouse-backup.sh", STORE_SET_MAX_FILES="10", CH_BACKUP_KEEP="5")

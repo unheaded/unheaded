@@ -69,8 +69,9 @@ def test_sshd_is_not_restarted_on_a_bad_config(image, name):
     assert "restart ssh" not in image.logged()
 
 
-def test_idle_sessions_end(image):
-    """ClientAliveCountMax 0 turns the check off since OpenSSH 8.2."""
+def test_a_dead_client_is_dropped(image):
+    """ClientAliveCountMax 0 turns the check off since OpenSSH 8.2. (An idle
+    client that answers stays, whatever the number.)"""
     assert image.run("05-cis-hardening.sh").returncode == 0
     conf = (image.root / "etc/ssh/sshd_config.d/cis-yggdrasil.conf").read_text(encoding="utf-8")
     assert int(re.search(r"^ClientAliveCountMax (\d+)$", conf, re.MULTILINE)[1]) > 0
