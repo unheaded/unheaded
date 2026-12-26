@@ -81,8 +81,62 @@ func TestShow(t *testing.T) {
 			t.Errorf("%v: %d %s%s", c.args, code, out.String(), errs.String())
 		}
 	}
-	if err := (&config{StateDir: t.TempDir(), ProgramsFile: "/nonexistent"}).prepare(); err == nil {
-		t.Error("a file that is not there, and no error")
+	var out, errs bytes.Buffer
+	if code := run([]string{"show", "--programs", "/nonexistent"}, &out, &errs); code != 2 {
+		t.Errorf("show with a file that is not there: %d", code)
+	}
+}
+
+// A file of programs that cannot be used is no reason to be down, and never one
+// to show more: the table that is built in stands alone, and it is said.
+func TestPrograms(t *testing.T) {
+	defer func() { _ = tap.UseTable([]byte(`{}`)) }()
+	good := `{"programs": {"mytool": {"words": ["start"]}}}`
+	line := []string{"mytool", "start"}
+	dir := t.TempDir()
+	put := func(name, text string, mode os.FileMode) string {
+		name = filepath.Join(dir, name)
+		if err := os.WriteFile(name, []byte(text), mode); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(name, mode); err != nil {
+			t.Fatal(err)
+		}
+		return name
+	}
+	sums := map[string]bool{}
+	builtin := ""
+	for _, c := range []struct {
+		name, file string
+		used       bool
+	}{
+		{"none", "", false}, {"good", put("good", good, 0o644), true}, {"missing", dir + "/none", false}, {"no JSON", put("bad", "x", 0o644), false},
+		{"half", put("half", good[:30], 0o644), false}, {"written by all", put("all", good, 0o666), false}, {"written by a group", put("group", good, 0o664), false},
+		{"a directory", dir, false}, {"another table", put("other", good+" ", 0o600), true},
+	} {
+		_ = tap.UseTable([]byte(good)) // of a run before
+		var said []string
+		h, err := (&config{StateDir: t.TempDir(), ProgramsFile: c.file}).prepare(func(s string) { said = append(said, s) })
+		if err != nil {
+			t.Errorf("%s: it does not start: %v", c.name, err)
+		}
+		if used := slices.Equal(tap.Args(line), line); used != c.used {
+			t.Errorf("%s: used is %v", c.name, used)
+		}
+		bad := c.file != "" && !c.used
+		if (h.TableError != "") != bad || (len(said) == 1) != bad {
+			t.Errorf("%s: %+v, said %q", c.name, h, said)
+		}
+		if builtin == "" {
+			builtin = h.Table
+		}
+		if len(h.Table) != 96 || c.used == (h.Table == builtin) {
+			t.Errorf("%s: the table's hash is %q", c.name, h.Table)
+		}
+		sums[h.Table] = true
+	}
+	if len(sums) != 3 {
+		t.Errorf("%d hashes of 3 tables", len(sums))
 	}
 }
 

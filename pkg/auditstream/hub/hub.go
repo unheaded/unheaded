@@ -57,6 +57,8 @@ type Hub struct {
 	Log    func(string)
 	Now    func() time.Time
 
+	Table, TableError string // for the start lines
+
 	Booted     time.Time
 	HostEnding func() bool   // whether the host is going down
 	Beat       time.Duration // DefaultBeat when 0
@@ -413,7 +415,7 @@ func (h *Hub) Run(ctx context.Context) error {
 	h.mu.Unlock()
 	start := func(r Road) error {
 		clean := r.Spool.State().Clean
-		err := r.Spool.Append(true, auditstream.Own{Kind: auditstream.KindStart, Clean: &clean, Booted: h.Booted.UTC().Format(time.RFC3339)}.Record(h.Now()))
+		err := r.Spool.Append(true, auditstream.Own{Kind: auditstream.KindStart, Clean: &clean, Booted: h.Booted.UTC().Format(time.RFC3339), Table: h.Table, TableError: h.TableError}.Record(h.Now()))
 		if errors.Is(err, spool.ErrFull) {
 			h.Log("no room for the line that says the program began")
 			return nil

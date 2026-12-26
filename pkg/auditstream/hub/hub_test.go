@@ -213,6 +213,7 @@ type west struct {
 	exec, asked *source
 	hostEnding  bool
 	booted      time.Time
+	tableError  string
 	opt         spool.Options
 	partMax     int64
 	dial        func(ctx context.Context, network, addr string) (net.Conn, error)
@@ -247,7 +248,7 @@ func (w *west) up() {
 		return hub.Road{Spool: s, Send: &send.Sender{Spool: s, Stream: stream, Addr: b.addr, Key: w.key, Receiver: b.key.Cert(), Log: func(s string) { w.logf(s) }, Wait: 5 * time.Millisecond, MaxWait: 20 * time.Millisecond, Dial: w.dial}}
 	}
 	part := road(w.partDisk, zhen, w.orion, w.partMax)
-	w.hub = &hub.Hub{Sender: "west", Taps: []tap.Tap{w.exec, w.asked}, Slow: map[string]bool{"exec": true},
+	w.hub = &hub.Hub{Sender: "west", Table: "the table", TableError: w.tableError, Taps: []tap.Tap{w.exec, w.asked}, Slow: map[string]bool{"exec": true},
 		Full: road(w.fullDisk, full, w.box, w.opt.Max), Part: &part, Filter: hub.Filter{Sources: []string{"audit"}},
 		Key: w.key, Log: func(s string) { w.logf(s) }, Booted: w.booted, HostEnding: func() bool { return w.hostEnding },
 		Beat: 10 * time.Millisecond, Farewell: 2 * time.Second, Pause: 2 * time.Millisecond}
@@ -388,6 +389,9 @@ func TestStream_ADay(t *testing.T) {
 	for _, l := range w.box.lines(full) {
 		if o := l.Own(); o != nil && o.Kind == auditstream.KindStart && o.Clean != nil {
 			starts++
+			if o.Table != "the table" || o.TableError != "" {
+				t.Errorf("start %d says of its table: %q %q", starts, o.Table, o.TableError)
+			}
 			if *o.Clean != (starts > 1) {
 				t.Errorf("start %d says clean is %v", starts, *o.Clean)
 			}
@@ -1368,5 +1372,22 @@ var _ disk.FS = (*memdisk.Disk)(nil)
 func (w *west) logf(s string) {
 	if testing.Verbose() {
 		w.t.Log(s)
+	}
+}
+
+// A sender whose table of programs could not be used runs, and both receivers
+// mail it.
+func TestStream_WithoutItsTable(t *testing.T) {
+	w := newWest(t)
+	w.tableError = "why"
+	w.both()
+	w.exec.more(5)
+	w.asked.more(5)
+	w.arrived(10, 5)
+	w.down()
+	for name, r := range map[string]*box{"box": w.box, "orion": w.orion} {
+		if k := r.kinds(); len(k) != 1 || !strings.HasSuffix(k[0], ": programs") {
+			t.Errorf("%s: mails %q", name, k)
+		}
 	}
 }

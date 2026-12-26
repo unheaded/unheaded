@@ -81,7 +81,8 @@ type config struct {
 	} `json:"journal"`
 	AuditEvents bool `json:"audit_events"`
 	// ProgramsFile adds to what of a command line is shown (the form and what is
-	// built in: pkg/auditstream/tap/programs.json). It is read at the start.
+	// built in: pkg/auditstream/tap/programs.json). It is read at the start; one
+	// that cannot be used is told of and left out.
 	ProgramsFile string `json:"programs_file"`
 
 	Textfile string               `json:"textfile"` // metrics for node_exporter; none when empty
@@ -205,11 +206,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return code
 		}
 		if *programs != "" {
-			b, err := disk.ReadPath(*programs, 4<<20)
-			if err == nil {
-				err = tap.UseTable(b)
-			}
-			if err != nil {
+			if err := useTable(*programs); err != nil {
 				return fail(err)
 			}
 		}
@@ -291,19 +288,35 @@ func (c *config) road(part string, r *receiver, key *auditstream.Key, placeOf st
 	return road, nil
 }
 
-// prepare gives the taps their key and what of a command line they may show.
-func (c *config) prepare() error {
+// table is what of a command line may be shown, for the start line.
+type table struct{ Table, TableError string }
+
+// prepare gives the taps their key and what of a command line they may show. A
+// file of programs that cannot be used is no reason to be down: the table that is
+// built in stands alone, which shows less, and both receivers are told.
+func (c *config) prepare(log func(string)) (table, error) {
 	if err := c.hashKey(); err != nil {
+		return table{}, err
+	}
+	tap.UseBuiltin()
+	var t table
+	if c.ProgramsFile != "" {
+		if err := useTable(c.ProgramsFile); err != nil {
+			t.TableError = tap.Text(err.Error())
+			log("WARNING: programs_file is not used, the table that is built in stands alone: " + t.TableError)
+		}
+	}
+	t.Table = tap.TableSum()
+	return t, nil
+}
+
+func useTable(name string) error {
+	b, err := disk.ReadOwned(name, 4<<20)
+	if err != nil {
 		return err
 	}
-	if c.ProgramsFile != "" {
-		b, err := disk.ReadPath(c.ProgramsFile, 4<<20)
-		if err == nil {
-			err = tap.UseTable(b)
-		}
-		if err != nil {
-			return fmt.Errorf("%s: %w", c.ProgramsFile, err)
-		}
+	if err := tap.UseTable(b); err != nil {
+		return fmt.Errorf("%s: %w", name, err)
 	}
 	return nil
 }
@@ -341,14 +354,15 @@ func (c *config) run(ctx context.Context, log func(string)) error {
 	if err != nil {
 		return err
 	}
-	if err := c.prepare(); err != nil {
+	shows, err := c.prepare(log)
+	if err != nil {
 		return err
 	}
 	full, err := c.road(auditstream.PartFull, &c.Full, key, "", log)
 	if err != nil {
 		return err
 	}
-	h := &hub.Hub{Sender: c.Sender, Full: full, Filter: c.ZhenFilter, Key: key, Log: log, Slow: map[string]bool{tap.SourceExec: true},
+	h := &hub.Hub{Sender: c.Sender, Table: shows.Table, TableError: shows.TableError, Full: full, Filter: c.ZhenFilter, Key: key, Log: log, Slow: map[string]bool{tap.SourceExec: true},
 		Booted: booted(), HostEnding: hostEnding, Beat: time.Duration(c.Beat), Farewell: time.Duration(c.Farewell)}
 	if c.Zhen != nil {
 		zhen, err := c.road(hub.PartName, c.Zhen, key, auditstream.PartFull, log)

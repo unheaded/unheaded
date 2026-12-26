@@ -142,7 +142,13 @@ func (s *store) writeState(what string, v any) error {
 
 // load finds the end of the stream in its files. A last line that was cut off
 // was never acknowledged; it is set aside, not thrown away.
-func (s *store) load() error {
+func (s *store) load() (err error) {
+	defer func() {
+		if err != nil && s.cur != nil { // the next hello loads again
+			_ = s.cur.Close()
+			s.cur = nil
+		}
+	}()
 	if err := s.data.MkdirAll(s.dir()); err != nil {
 		return err
 	}
@@ -333,6 +339,9 @@ func (s *store) take(l *auditstream.Line, say func(Alarm)) {
 		case say != nil:
 			say(Alarm{Kind: KindBadLine, Stream: s.stream, Head: l.Head(), Text: "a goodbye the sender's key did not sign"})
 		}
+	}
+	if own != nil && own.Kind == auditstream.KindStart && own.TableError != "" && say != nil {
+		say(Alarm{Kind: KindTable, Stream: s.stream, Head: l.Head(), Text: "the sender could not use its programs_file: the table that is built in stands alone, which shows less. Its start line says why"})
 	}
 	if own != nil && own.Kind == auditstream.KindWaiting && say != nil {
 		say(Alarm{Kind: KindWaiting, Stream: s.stream, Head: l.Head(), Text: "the sender's spool is full, and a source there has begun to wait: what it throws away before there is room is lost"})

@@ -40,6 +40,10 @@ type Own struct {
 	Again  int64  `json:"again,omitempty"`  // lines of the old life numbered again after this one
 	Clean  *bool  `json:"clean,omitempty"`  // whether a goodbye went before
 	Booted string `json:"booted,omitempty"` // when the host started
+	// Table is the SHA-384 of what says which words of a command line are shown;
+	// TableError is why the author's file is not part of it.
+	Table      string `json:"table,omitempty"`
+	TableError string `json:"table_error,omitempty"`
 
 	// beat
 	Backlog int64             `json:"backlog,omitempty"` // lines not acknowledged

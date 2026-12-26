@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -182,8 +183,23 @@ func TestBothPrograms(t *testing.T) {
 	}
 	do(2, receiver, "verify", "--data", dir+"/orion/data", "--heads", dir+"/heads.jsonl") // they name nothing that is there
 	do(2, receiver, "heads", "--data", dir+"/box/data")
-	files, _ := filepath.Glob(dir + "/box/data/west/full/*.jsonl")
+	// A line taken out: each that is left is whole, the chain is not.
+	files, _ := filepath.Glob(dir + "/orion/data/west/zhen/*.jsonl")
 	b, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	ls := bytes.SplitAfter(b, []byte("\n"))
+	if err := os.WriteFile(files[0], bytes.Join(slices.Delete(ls, 3, 4), nil), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var heard, errs bytes.Buffer
+	if code := run([]string{"heads", "--data", dir + "/orion/data"}, &heard, &errs); code != 1 || !strings.Contains(errs.String(), " 0 lines are none") {
+		t.Errorf("a chain with a line out of it: %d %s", code, errs.String())
+	}
+
+	files, _ = filepath.Glob(dir + "/box/data/west/full/*.jsonl")
+	b, err = os.ReadFile(files[0])
 	if err != nil {
 		t.Fatal(err)
 	}

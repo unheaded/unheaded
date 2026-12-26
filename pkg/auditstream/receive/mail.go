@@ -12,6 +12,7 @@ import (
 	"mime"
 	"net"
 	"net/smtp"
+	"net/textproto"
 	"regexp"
 	"strings"
 	"time"
@@ -59,6 +60,20 @@ func (m *Mail) check() error {
 		errs = append(errs, errors.New("mail: a login over a plain connection gives the password away"))
 	}
 	return errors.Join(errs...)
+}
+
+// RefusedMail is what the relay said of the text of one mail. Another may pass.
+type RefusedMail struct{ Err error }
+
+func (r *RefusedMail) Error() string { return "the relay refuses this mail: " + r.Err.Error() }
+func (r *RefusedMail) Unwrap() error { return r.Err }
+
+// refused tells an answer of the relay from a connection that broke.
+func refused(err error) error {
+	if e := (*textproto.Error)(nil); errors.As(err, &e) {
+		return &RefusedMail{err}
+	}
+	return err
 }
 
 // Send submits one mail.
@@ -115,13 +130,13 @@ func (m *Mail) Send(msg Message) error {
 	}
 	w, err := c.Data()
 	if err != nil {
-		return err
+		return refused(err)
 	}
 	if _, err := w.Write(m.format(msg, time.Now())); err != nil {
 		return err
 	}
 	if err := w.Close(); err != nil {
-		return err
+		return refused(err)
 	}
 	// The relay has taken it. What it says to QUIT is not about the mail.
 	_ = c.Quit()

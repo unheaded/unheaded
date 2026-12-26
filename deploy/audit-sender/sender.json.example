@@ -27,6 +27,5 @@
     "max_message_bytes": 4096
   },
   "audit_events": true,
-  "programs_file": "/etc/unheaded/audit-stream/programs.json",
   "textfile": "/var/lib/unheaded/textfile/audit-stream.prom"
 }

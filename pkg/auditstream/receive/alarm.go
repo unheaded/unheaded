@@ -5,6 +5,7 @@ package receive
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"path"
@@ -36,6 +37,7 @@ const (
 	KindReceiver  = "receiver"
 	KindTest      = "test"
 	KindWaiting   = "waiting"
+	KindTable     = "programs"
 )
 
 // Alarm is something a person has to hear of. Its text is this program's own
@@ -94,6 +96,8 @@ type alarms struct {
 	q      mailState
 	recent map[string]*recently
 	fresh  chan struct{}
+	// refused is when the relay did not take a mail. It waits, and holds up no other.
+	refused map[Message]time.Time
 }
 
 type mailState struct {
@@ -142,11 +146,13 @@ const (
 	lookedFile = "looked.json"
 	maxQueue   = 100
 	quietFor   = time.Minute
+	refusedFor = time.Hour
 )
 
 func newAlarms(a *alarms) *alarms {
 	a.fresh = make(chan struct{}, 1)
 	a.recent = map[string]*recently{}
+	a.refused = map[Message]time.Time{}
 	if b, err := disk.ReadFile(a.state, mailFile); err == nil {
 		_ = json.Unmarshal(b, &a.q)
 	}
@@ -429,12 +435,26 @@ func (a *alarms) well(status string) bool {
 		}
 		text += "\n"
 	}
+	waits := map[Message]bool{}
+	for _, u := range a.q.Urgent {
+		waits[u.Message] = true
+	}
+	for _, m := range a.q.Queue {
+		waits[m] = true
+	}
+	maps.DeleteFunc(a.refused, func(m Message, _ time.Time) bool { return !waits[m] })
+	if n := len(a.refused); n > 0 {
+		if len(a.q.Lasting) == 0 {
+			what = "the weekly word: mails are refused"
+		}
+		text += fmt.Sprintf("%d mails wait because the relay refuses them; this receiver's log says what it answers.\n\n", n)
+	}
 	a.urgent("well", Message{Subject: a.subject("", what), Body: text + status})
 	return true
 }
 
 // deliver makes the mails whose time has come and sends what waits, what is
-// urgent first. It stops at the first that does not go.
+// urgent first. It stops when there is no way to the relay.
 func (a *alarms) deliver() error {
 	status := ""
 	if a.status != nil {
@@ -492,29 +512,57 @@ func (a *alarms) deliver() error {
 	}
 	for {
 		a.mu.Lock()
-		var m Message
-		key := ""
-		switch {
-		case len(a.q.Urgent) > 0:
-			m, key = a.q.Urgent[0].Message, a.q.Urgent[0].Key
-		case len(a.q.Queue) > 0:
-			m = a.q.Queue[0]
-		default:
-			a.mu.Unlock()
+		m, ok := a.next()
+		a.mu.Unlock()
+		if !ok {
 			return nil
 		}
-		a.mu.Unlock()
-		if err := a.send(m); err != nil {
+		err := a.send(m)
+		if r := (*RefusedMail)(nil); errors.As(err, &r) {
+			a.mu.Lock()
+			a.refused[m] = a.now()
+			a.mu.Unlock()
+			a.log(fmt.Sprintf("%v; again in %s: %s", err, refusedFor, m.Subject))
+			continue
+		}
+		if err != nil {
 			return err
 		}
 		a.mu.Lock()
-		if key == "" {
-			a.q.Queue = a.q.Queue[1:]
-		} else if a.q.Urgent[0].Message == m { // else a newer one took its place meanwhile
-			a.q.Urgent = a.q.Urgent[1:]
-		}
+		a.sent(m)
 		a.save()
 		a.mu.Unlock()
 		a.log("mailed: " + m.Subject)
+	}
+}
+
+// next is the mail to send now: what is urgent first, and none that the relay
+// refused a short while ago.
+func (a *alarms) next() (Message, bool) {
+	now := a.now()
+	free := func(m Message) bool {
+		at, was := a.refused[m]
+		return !was || now.Sub(at).Abs() >= refusedFor
+	}
+	for _, u := range a.q.Urgent {
+		if free(u.Message) {
+			return u.Message, true
+		}
+	}
+	for _, m := range a.q.Queue {
+		if free(m) {
+			return m, true
+		}
+	}
+	return Message{}, false
+}
+
+// sent takes m out of what waits. A newer one may have taken its place.
+func (a *alarms) sent(m Message) {
+	delete(a.refused, m)
+	if i := slices.IndexFunc(a.q.Urgent, func(u urgent) bool { return u.Message == m }); i >= 0 {
+		a.q.Urgent = slices.Delete(a.q.Urgent, i, i+1)
+	} else if i := slices.Index(a.q.Queue, m); i >= 0 {
+		a.q.Queue = slices.Delete(a.q.Queue, i, i+1)
 	}
 }
