@@ -74,9 +74,16 @@ groups:
 
       # DP-710, config/monitoring/expectations.yaml: the mailer's own volume.
       # Three mails in an hour is the hourly cap (policy.yaml max_per_hour);
-      # a capped-hour outcome counts too, so a held mail is seen.
+      # a capped-hour outcome counts too, so a held mail is seen. The mailer
+      # makes a series at the first mail of each urgency and outcome, which
+      # increase() does not count: the form is the generated rules' own
+      # (cmd/warden/rules.go, firstCount).
       - alert: AlertMailVolumeHigh
-        expr: sum(increase(unheaded_alert_mailer_messages_total{outcome=~"sent|capped-hour"}[1h])) >= 3
+        expr: |
+          sum(
+            (last_over_time(unheaded_alert_mailer_messages_total{outcome=~"sent|capped-hour"}[1h]) - last_over_time(unheaded_alert_mailer_messages_total{outcome=~"sent|capped-hour"}[1h] offset 1h) >= 0)
+              or last_over_time(unheaded_alert_mailer_messages_total{outcome=~"sent|capped-hour"}[1h])
+          ) >= 3
         labels:
           urgency: none
         annotations:
