@@ -130,9 +130,10 @@ fi
 # A start of the host. Vector reads what the journal wrote since it last ran
 # in seconds (143,000 lines on west, 2026-12-14); logstore-writer takes 6,000
 # rows a minute and answers 429 past that. West lost up to 127,000 rows of a
-# start that way (a memory buffer of 5,000 rows, three retries). Here 30,000
+# start that way (a memory buffer of 5,000 rows, three retries). Here 15,000
 # rows come at once and the writer, a few lines of perl in the same image,
-# takes ten batches a second and answers 429 to the rest. Every row must
+# takes 20 batches in 15 seconds and answers 429 until they are over: longer
+# than three retries last, as the real one's minute is. Every row must
 # arrive, inside the memory compose gives Vector. Only the address differs
 # from vector.yaml's block: plain HTTP on loopback.
 start="$iso/start"
@@ -140,7 +141,7 @@ mkdir -p "$start/data"
 cat >"$start/writer.pl" <<'PERL'
 use strict; use warnings; use IO::Socket::INET;
 my $s = IO::Socket::INET->new(LocalAddr => "127.0.0.1", LocalPort => 19140, Listen => 16, ReuseAddr => 1) or die "listen: $!";
-my ($rows, $refused, $second, $taken) = (0, 0, 0, 0);
+my ($rows, $refused, $window, $taken) = (0, 0, 0, 0);
 while (my $c = $s->accept) {
     while (defined(my $line = <$c>)) {
         my ($len, $chunked) = (0, 0);
@@ -149,9 +150,9 @@ while (my $c = $s->accept) {
         }
         my $body = "";
         read($c, $body, $len) if $len;
-        if (time != $second) { ($second, $taken) = (time, 0) }
+        if (int(time / 15) != $window) { ($window, $taken) = (int(time / 15), 0) }
         my $code = "200 OK";
-        if (++$taken > 10) { $code = "429 Too Many Requests"; $refused++ }
+        if (++$taken > 20) { $code = "429 Too Many Requests"; $refused++ }
         else { $rows += () = $body =~ /\n|\z(?<=[^\n])/g }
         print $c "HTTP/1.1 $code\r\nContent-Length: 0\r\n\r\n"; $c->flush;
         open my $o, ">", "/out/count.new" or die; print $o "$rows $refused\n"; close $o; rename "/out/count.new", "/out/count";
@@ -165,7 +166,7 @@ sink = {k: v for k, v in sink.items() if k != "tls"}
 sink.update(inputs=["rows"], uri="http://127.0.0.1:19140/ingest")
 yaml.safe_dump({
     "data_dir": "/out/data",
-    "sources": {"rows": {"type": "demo_logs", "format": "json", "interval": 0, "count": 30000}},
+    "sources": {"rows": {"type": "demo_logs", "format": "json", "interval": 0, "count": 15000}},
     "sinks": {"well_logs": sink},
 }, open(sys.argv[2], "w"))
 STARTPY
@@ -179,13 +180,13 @@ then
 	refused=0
 	for _ in $(seq 1 90); do
 		[[ -f "$start/count" ]] && read -r got refused <"$start/count"
-		[[ "$got" -ge 30000 ]] && break
+		[[ "$got" -ge 15000 ]] && break
 		sleep 1
 	done
-	if [[ "$got" -eq 30000 && "$refused" -gt 0 ]]; then
-		echo "[PASS] well_logs at a start: all 30000 rows of the backlog reached a writer that answered 429 $refused times"
+	if [[ "$got" -eq 15000 && "$refused" -gt 0 ]]; then
+		echo "[PASS] well_logs at a start: all 15000 rows of the backlog reached a writer that answered 429 $refused times"
 	else
-		echo "[FAIL] well_logs at a start: $got of 30000 rows reached a writer that answered 429 $refused times in 90s" >&2
+		echo "[FAIL] well_logs at a start: $got of 15000 rows reached a writer that answered 429 $refused times in 90s" >&2
 		docker logs "$START_NAME" 2>&1 | grep -v INFO | tail -5 >&2
 		rc=1
 	fi

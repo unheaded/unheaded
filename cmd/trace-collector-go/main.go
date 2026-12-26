@@ -611,7 +611,6 @@ func runUnifiedMode(ctx context.Context, healthSrv *transport.HealthServer, tran
 
 	// Create shared state
 	state := NewCollectorState()
-	state.EventWindow = *readyEventWindow
 
 	// Create the unified publisher with gRPC-first transport
 	pubConfig := DefaultTracePublisherConfig()
@@ -723,16 +722,11 @@ func runUnifiedMode(ctx context.Context, healthSrv *transport.HealthServer, tran
 	}
 
 	// Attach all loaded programs to the target interface
-	attachErr := loader.AttachXDP(*iface)
-	if err := attachErr; err != nil {
+	if err := state.attach(loader, *iface, programs); err != nil {
 		log.Error().Err(err).Str("iface", *iface).Msg("failed to attach BPF programs")
 	} else {
 		log.Info().Str("iface", *iface).Msg("BPF programs attached")
 	}
-
-	state.mu.Lock()
-	state.Programs, state.AttachFailed = programs, attachErr != nil
-	state.mu.Unlock()
 
 	// Ringbuf or nothing: packet traces come only from PACKET_EVENTS. The
 	// old poll fallback decoded packet_marker's STATS counters as traces and

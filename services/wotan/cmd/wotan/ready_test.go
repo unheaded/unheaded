@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -15,11 +16,16 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
+	"unheaded/pkg/auth"
 	"unheaded/services/wotan/internal/api"
 	"unheaded/services/wotan/internal/metrics"
 	"unheaded/services/wotan/internal/store"
@@ -161,13 +167,24 @@ func TestMainProcess(t *testing.T) {
 		t.Skip("run by TestReadyOfARunningWotan")
 	}
 	os.Args = append([]string{"wotan"}, strings.Fields(args)...)
+	if os.Getenv("WOTAN_TEST_NO_WRITES") != "" {
+		// The disk takes nothing: every write to a file is refused.
+		if err := syscall.Setrlimit(syscall.RLIMIT_FSIZE, &syscall.Rlimit{}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	main()
 }
 
 // main wires it: a started Wotan becomes ready once both listeners are open,
 // and one whose allowlist is empty answers and never does.
 func TestReadyOfARunningWotan(t *testing.T) {
-	start := func(topics string) (url string) {
+	storeType := "memory"
+	type running struct {
+		url, grpc string
+		stop      func()
+	}
+	start := func(topics string, more ...string) running {
 		t.Helper()
 		port := func() int {
 			ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -180,18 +197,19 @@ func TestReadyOfARunningWotan(t *testing.T) {
 		h, g := port(), port()
 		cmd := exec.Command(os.Args[0], "-test.run=^TestMainProcess$")
 		cmd.Env = append(os.Environ(), "AUTH_ENABLED=false", "WOTAN_TOPIC_CONFIG="+topicFile(t, topics),
-			fmt.Sprintf("WOTAN_TEST_MAIN_ARGS=-bind 127.0.0.1 -http-port %d -grpc-port %d", h, g))
+			fmt.Sprintf("WOTAN_TEST_MAIN_ARGS=-bind 127.0.0.1 -http-port %d -grpc-port %d -store-type %s -store-data-dir %s", h, g, storeType, t.TempDir()))
+		cmd.Env = append(cmd.Env, more...)
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-		return fmt.Sprintf("http://127.0.0.1:%d/ready", h)
+		return running{fmt.Sprintf("http://127.0.0.1:%d", h), fmt.Sprintf("127.0.0.1:%d", g), func() { _ = cmd.Process.Signal(syscall.SIGTERM) }}
 	}
-	answer := func(url, want string) {
+	answer := func(w running, want string) {
 		t.Helper()
 		last := "no answer"
 		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-			resp, err := http.Get(url)
+			resp, err := http.Get(w.url + "/ready")
 			if err != nil {
 				continue
 			}
@@ -205,4 +223,62 @@ func TestReadyOfARunningWotan(t *testing.T) {
 	}
 	answer(start("topics:\n  auto_approve: [timeguru]\n"), `200 {"status":"ready"}`)
 	answer(start("topics:\n  auto_approve: []\n"), "auto_approve is empty")
+
+	// With auth on a self-reported name admits nobody, so a list of those is
+	// an empty list.
+	keys := t.TempDir()
+	if _, err := auth.GenerateKeyPair(keys, "timeguru"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(keys, "timeguru.key")); err != nil { // a trust directory holds public keys alone
+		t.Fatal(err)
+	}
+	answer(start("topics:\n  legacy_display_names: [timeguru]\n", "AUTH_ENABLED=true", "AUTH_ALLOW_CALLERS=timeguru", "AUTH_TRUST_DIR="+keys), "auto_approve is empty")
+
+	// A stop waits for the open streams, and says so meanwhile.
+	w := start("topics:\n  auto_approve: [timeguru]\n")
+	answer(w, `200 {"status":"ready"}`)
+	conn, err := grpc.NewClient(w.grpc, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	stream, err := healthpb.NewHealthClient(conn).Watch(t.Context(), &healthpb.HealthCheckRequest{Service: "wotan"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stream.Recv(); err != nil {
+		t.Fatal(err)
+	}
+	w.stop()
+	answer(w, "stopping")
+
+	// The message log refuses its first write: the publish is taken, the
+	// message is not kept, and the bus is not ready.
+	storeType = "wal"
+	w = start("topics:\n  auto_approve: [timeguru]\n", "WOTAN_TEST_NO_WRITES=1")
+	answer(w, `200 {"status":"ready"}`)
+	post := func(what, body string) []byte {
+		t.Helper()
+		resp, err := http.Post(w.url+"/api/v1/topics/a.b/"+what, "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		b, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode/100 != 2 {
+			t.Fatalf("%s: %d %s", what, resp.StatusCode, b)
+		}
+		return b
+	}
+	var sub struct {
+		Subscriber struct {
+			ID string `json:"subscriber_id"`
+		} `json:"subscriber"`
+	}
+	if err := json.Unmarshal(post("subscribe", `{"display_name":"timeguru"}`), &sub); err != nil {
+		t.Fatal(err)
+	}
+	post("publish", `{"subscriber_id":"`+sub.Subscriber.ID+`","payload":"keep me"}`)
+	answer(w, "the message store refused the last write")
 }

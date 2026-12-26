@@ -98,11 +98,22 @@ const maxRecentTraces = 256
 // progPacketMarker is the program whose ring buffer carries packet events.
 const progPacketMarker = "packet_marker"
 
+// attach attaches every loaded program to iface and records what is in
+// place, for /health and /ready.
+func (cs *CollectorState) attach(loader BPFLoader, iface string, programs []ProgramStatus) error {
+	err := loader.AttachXDP(iface)
+	cs.mu.Lock()
+	cs.Programs, cs.AttachFailed = programs, err != nil
+	cs.mu.Unlock()
+	return err
+}
+
 // NewCollectorState creates a new state holder.
 func NewCollectorState() *CollectorState {
 	return &CollectorState{
 		recentTraces: make([]*recentTraceEntry, maxRecentTraces),
 		started:      time.Now(),
+		EventWindow:  *readyEventWindow,
 	}
 }
 

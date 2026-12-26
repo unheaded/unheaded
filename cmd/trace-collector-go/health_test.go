@@ -5,6 +5,7 @@ package main
 
 import (
 	"encoding/json"
+	"flag"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -185,6 +186,32 @@ func TestReadyHandler_SaysWhetherPacketsAreSeen(t *testing.T) {
 				t.Errorf("/health = %d: it says whether the programs are loaded and nothing else", h.Code)
 			}
 		})
+	}
+}
+
+// The window is the flag's, and a failed attach is what the state records.
+func TestCollectorStateReadyIsWired(t *testing.T) {
+	if got := NewCollectorState().EventWindow; got != 5*time.Minute {
+		t.Errorf("the default window is %s, want 5m", got)
+	}
+	if err := flag.Set("ready-event-window", "7m"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = flag.Set("ready-event-window", "5m") }()
+	if got := NewCollectorState().EventWindow; got != 7*time.Minute {
+		t.Errorf("--ready-event-window 7m gives %s", got)
+	}
+	loader := NewMockBPFLoader() // nothing loaded: it refuses to attach
+	programs := []ProgramStatus{{Name: progPacketMarker, Enabled: true, Loaded: true}}
+	state := NewCollectorState()
+	if err := state.attach(loader, "lo", programs); err == nil || !strings.Contains(state.notReady(), "not attached") {
+		t.Errorf("a refused attach: %v, not ready for %q", err, state.notReady())
+	}
+	if err := loader.Load("/x/packet-marker"); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.attach(loader, "lo", programs); err != nil || state.notReady() != "no packet event yet" {
+		t.Errorf("attached: %v, not ready for %q", err, state.notReady())
 	}
 }
 
