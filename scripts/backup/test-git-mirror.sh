@@ -3,7 +3,7 @@
 # Copyright (c) 2026 Stevie Bellis.
 #
 # Exercises scripts/backup/git-mirror.sh against throwaway repositories:
-# init, push, check (green and red), a rewritten branch keeps its old tip on
+# init, push, check (green and red, and red when the refs cannot be read), a rewritten branch keeps its old tip on
 # the mirror, a deleted branch stays on the mirror, an uninitialised
 # destination is refused, GIT_MIRROR_DEST unset fails loudly, and a mirror
 # over GIT_MIRROR_MAX_MB fails the push.
@@ -40,6 +40,16 @@ git -C "$T/src" commit --quiet --allow-empty -m two
 "$MIRROR" check >/dev/null 2>&1 && fail "check green with an unmirrored commit"
 pass "check catches an unmirrored commit"
 
+"$MIRROR" push >/dev/null
+mkdir "$T/bin"
+git_real="$(command -v git)"
+printf '#!/bin/sh\ncase "$*" in *for-each-ref*) exit "$REFS_RC" ;; esac\nexec "%s" "$@"\n' "$git_real" >"$T/bin/git"
+chmod +x "$T/bin/git"
+for rc in 0 128; do
+	REFS_RC=$rc PATH="$T/bin:$PATH" "$MIRROR" check >/dev/null 2>&1 && fail "check green when for-each-ref gave nothing (exit $rc)"
+done
+pass "check red when west's refs cannot be read"
+
 old="$(git -C "$T/src" rev-parse develop)"
 "$MIRROR" push >/dev/null
 git -C "$T/src" commit --quiet --amend --allow-empty -m two-resigned
@@ -67,4 +77,4 @@ rm -f "$GIT_MIRROR_DEST/ballast"
 GIT_MIRROR_MAX_MB=0 "$MIRROR" push >/dev/null 2>&1 && fail "GIT_MIRROR_MAX_MB=0 accepted"
 pass "mirror over GIT_MIRROR_MAX_MB fails the push"
 
-echo "[PASS] git-mirror: 8 checks"
+echo "[PASS] git-mirror: 9 checks"

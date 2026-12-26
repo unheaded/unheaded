@@ -96,7 +96,8 @@ ch() {
 # The old layout: what is there and not here. Only names with side files of
 # root's own beside them are looked at: any other is ClickHouse's doing.
 taken=0
-for name in $(store_set names --own "$DROP" ch); do
+OLD="$(store_set names --own "$DROP" ch)" || { echo "[$TAG] the old layout is not read (reason above); the backup goes on" >&2; OLD=""; }
+for name in $OLD; do
 	if got="$(store_set --gid "$CH_UID" adopt "$DROP" "$name" "$SETS")"; then
 		[[ "$got" == there ]] || { taken=$((taken + 1)); echo "[$TAG] taken over from the old layout: $name (files, bytes: ${got#adopted })"; }
 	else
@@ -124,7 +125,8 @@ printf '%s\n' "$NAME" | store_set put "$SETS" LATEST 0600
 store_set drop "$DROP" "$NAME" || echo "[$TAG] ClickHouse's copy of $NAME is still in $DROP" >&2
 
 # Retention: the newest KEEP here; there, whatever is older than those.
-mapfile -t HAVE < <(store_set names "$SETS" ch)
+NAMES="$(store_set names "$SETS" ch)" || { echo "[$TAG] the set $NAME is kept, but retention cannot list $SETS" >&2; exit 1; }
+mapfile -t HAVE <<<"$NAMES"
 for old in "${HAVE[@]:KEEP}"; do
 	store_set drop "$SETS" "$old"
 	echo "[$TAG] retention removed $old"

@@ -21,7 +21,7 @@ The sets are kept on a different physical disk from the data, so one dead disk c
 
 ## What a set holds
 
-`globals.sql` (roles, **no password hashes**), one `pg_dump -Fc` per database, `cluster.env` (superuser name, server version), `rowcounts.tsv` (exact counts in each dump's snapshot), `SHA256SUMS`. A set appears only when every step passed.
+`globals.sql` (roles, **no password hashes**), one `pg_dump -Fc` per database, `cluster.env` (superuser name, server version), `rowcounts.tsv` (exact counts in each dump's snapshot), `SHA256SUMS`. A set appears only when every step passed. One backup runs at a time per root (a lock on the directory); what a killed run left (`.partial-well-*`, a whole dump) is removed by the next one.
 
 **Training captures are in it.** Once migration 033 is applied, `unheaded_app.zhen_captures` holds the prompts and answers of both brains (Kingdom data, T0/T1, redacted and re-scanned at ingest; only `app_zhen` and the owner can read them) and `zhen_capture_labels` their outcomes. Both are in the nightly `unheaded_app` dump and so in the east offsite copy, for 14 sets. A capture removed by `zhen_captures_purge()` (retention: 180 days unless an export references it; quarantined captures at once) is still in the sets taken before the purge until they rotate out, two weeks later. To get one out of the backups sooner, the set has to be deleted. See [[Zhen Training Data|Zhen-Training-Data]].
 
@@ -101,6 +101,7 @@ Offsite: SS5 A (with plan 6, east as second home: its chroot account gets two mo
 
 - Sets, checksums, `meta.env`, `LATEST` and temporary files are in directories that are root's alone and in no container's reach; each script refuses to run when a running container can write there.
 - What a container made is read only by `scripts/backup/store-set.py`: every step by descriptor, no link followed, regular files and directories only, at most `STORE_SET_MAX_BYTES` (default 20 GiB) and `STORE_SET_MAX_FILES` (default 200000). The links VictoriaMetrics puts in a snapshot are checked to be exactly its own, and the directory each stands for is opened by name.
+- One run at a time writes in a set directory (a lock on it), and it first removes the partial set a killed run left. A run whose retention cannot list the sets fails.
 - No text of a container's reaches the log: counts, sizes and reasons only. A failed drill shows the container's state, not its log.
 - A drill starts only an image of `CH_IMAGE_REPO` (default `clickhouse/clickhouse-server`) or `VM_IMAGE_REPO` (default `victoriametrics/victoria-metrics`).
 - `scripts/check-root-in-container-dirs.sh` (CI) fails a root unit's script that is given a path in such a directory in any other way.

@@ -299,3 +299,57 @@ def test_frr_configs_replace_what_was_planted(tmp_path):
         assert stat.S_IMODE((etc / n).stat().st_mode) == 0o640
     # Root takes the directory before it writes, and gives it back last.
     assert (tmp_path / "chowns").read_text(encoding="utf-8").splitlines() == [f"-h root:root {etc}", f"-hR frr:frrvty {etc}"]
+
+
+@pytest.mark.parametrize("script", ["clickhouse-backup.sh", "victoria-backup.sh"])
+def test_retention_that_cannot_list_is_a_failure(rig, script):
+    """Sets nobody removes fill the disk, and the run said "sets retained: 0"."""
+    rig.snapshot()
+    own = rig.sets if script.startswith("click") else rig.vm
+    for i in range(12):
+        (own / f"stray-{i}").mkdir()
+    p = rig.run(script, STORE_SET_MAX_FILES="10")
+    assert p.returncode == 1 and "retention cannot list" in p.stderr, p.stdout + p.stderr
+    assert (own / "LATEST").exists() and not list(rig.prom.iterdir())
+
+
+def test_an_old_layout_that_cannot_be_listed_does_not_stop_the_backup(rig):
+    """ClickHouse writes there: names it makes must not cost the day's copy.
+    But it is said, and pruning that directory then fails the run."""
+    for i in range(12):
+        (rig.drop / f"stray-{i}").mkdir()
+    p = rig.run("clickhouse-backup.sh", STORE_SET_MAX_FILES="10", CH_BACKUP_KEEP="5")
+    assert p.returncode == 0 and "the old layout is not read" in p.stderr, p.stderr
+    assert (rig.sets / "LATEST").exists()
+
+
+def test_a_container_that_cannot_be_inspected_is_not_harmless(rig):
+    stub = rig.tmp / "bin/docker"
+    text = stub.read_text(encoding="utf-8")
+    stub.write_text(text.replace("*RW*)", "*RW*) [[ -z ${GONE:-} ]] || { : >$GONE; exit 1; };"), encoding="utf-8")
+    gone = rig.tmp / "gone"
+    p = rig.run("clickhouse-backup.sh", GONE=str(gone))
+    assert p.returncode == 1 and "cannot see what container" in p.stderr, p.stderr
+    # One that ended meanwhile is in no second list.
+    gone.unlink()
+    stub.write_text(stub.read_text(encoding="utf-8").replace("ps) echo", 'ps) [[ -n ${GONE:-} && -e $GONE ]] || echo'), encoding="utf-8")
+    p = rig.run("clickhouse-backup.sh", GONE=str(gone))
+    assert p.returncode == 0, p.stderr
+
+
+def test_a_mount_by_another_name_is_seen(rig):
+    (rig.tmp / "alias").symlink_to(rig.sets)
+    p = rig.run("clickhouse-backup.sh", RWMOUNT=str(rig.tmp / "alias"))
+    assert p.returncode == 1 and "can write in" in p.stderr
+
+
+@pytest.mark.parametrize("bad", ["a", "b", "comm"])
+def test_half_a_list_of_disks_is_no_list(tmp_path, bad):
+    """A volume group on two disks, of which one cannot be read: the other
+    must not stand for both. Nor may a comparison that failed mean "apart"."""
+    lines = {"a": 'disks_of_dev() { if [[ $1 == a ]]; then echo sda; return 1; else echo sdb; fi; }',
+             "b": 'disks_of_dev() { if [[ $1 == b ]]; then echo sdb; return 1; else echo sda; fi; }',
+             "comm": 'disks_of_dev() { [[ $1 == a ]] && echo sda || echo sdb; }; comm() { return 1; }'}
+    code = f'set -euo pipefail; . "{SCRIPTS}/lib-disks.sh"; findmnt() {{ echo "${{@: -1}}"; }}; {lines[bad]}; refuse_shared_disk a b t; echo went on'
+    p = subprocess.run(["bash", "-c", code], capture_output=True, text=True, check=False)
+    assert p.returncode == 1 and "went on" not in p.stdout, p.stdout + p.stderr

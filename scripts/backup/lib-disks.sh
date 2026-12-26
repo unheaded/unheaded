@@ -32,14 +32,16 @@ disks_of_path() {
 
 # refuse_shared_disk <data-path> <set-root> <tag>: exit 1 unless the two
 # paths are on different physical disks (as db-backup.sh:84-94 does for
-# WELL_BACKUP_OTHER_DISK=1).
+# WELL_BACKUP_OTHER_DISK=1). A list of disks that broke off half way (one leg
+# of a volume group) counts as no list.
 refuse_shared_disk() {
 	local data="$1" root="$2" tag="$3" data_disks set_disks shared
-	data_disks="$(disks_of_path "$data" | paste -sd' ')" || true
-	set_disks="$(disks_of_path "$root" | paste -sd' ')" || true
+	data_disks="$(disks_of_path "$data" | paste -sd' ')" || data_disks=""
+	set_disks="$(disks_of_path "$root" | paste -sd' ')" || set_disks=""
 	[[ -n "$data_disks" ]] || { echo "[$tag] cannot tell which disk holds $data" >&2; exit 1; }
 	[[ -n "$set_disks" ]] || { echo "[$tag] cannot tell which disk holds $root" >&2; exit 1; }
-	shared="$(comm -12 <(tr ' ' '\n' <<<"$data_disks") <(tr ' ' '\n' <<<"$set_disks") | paste -sd' ')" || true
+	shared="$(comm -12 <(tr ' ' '\n' <<<"$data_disks") <(tr ' ' '\n' <<<"$set_disks") | paste -sd' ')" ||
+		{ echo "[$tag] cannot compare the disks of $data and $root" >&2; exit 1; }
 	[[ -z "$shared" ]] || { echo "[$tag] refusing: $root and the data ($data) share disk(s): $shared" >&2; exit 1; }
 	echo "[$tag] data on $data_disks, sets on $set_disks"
 }
@@ -52,17 +54,25 @@ store_set() { python3 -I "$STORE_SET_PY" "$@"; }
 # refuse_mounted <dir> <tag>: exit 1 when a running container can write in
 # <dir>, or above it. What root keeps there is only root's while that holds.
 refuse_mounted() {
-	local dir="$1" tag="$2" ids id src
+	local dir="$1" tag="$2" ids id src srcs now
 	ids="$("${DOCKER[@]}" ps -q --no-trunc)" || { echo "[$tag] cannot list the containers" >&2; exit 1; }
 	for id in $ids; do
+		srcs="$("${DOCKER[@]}" inspect "$id" --format '{{range .Mounts}}{{if .RW}}{{println .Source}}{{end}}{{end}}' 2>/dev/null)" || {
+			# One that has ended since the list was made mounts nothing.
+			now="$("${DOCKER[@]}" ps -q --no-trunc)" || { echo "[$tag] cannot list the containers" >&2; exit 1; }
+			grep -qxF -- "$id" <<<"$now" || continue
+			echo "[$tag] refusing: cannot see what container ${id:0:12} can write" >&2
+			exit 1
+		}
 		while IFS= read -r src; do
 			[[ -n "$src" ]] || continue
+			src="$(readlink -m -- "$src")" # $dir is resolved too
 			src="${src%/}"
 			if [[ "$dir/" == "$src/"* || "$src/" == "$dir/"* ]]; then
 				echo "[$tag] refusing: container ${id:0:12} can write in $dir" >&2
 				exit 1
 			fi
-		done < <("${DOCKER[@]}" inspect "$id" --format '{{range .Mounts}}{{if .RW}}{{println .Source}}{{end}}{{end}}' 2>/dev/null || true)
+		done <<<"$srcs"
 	done
 }
 

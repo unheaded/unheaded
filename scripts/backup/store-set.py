@@ -29,6 +29,7 @@ Exit 0: done. 1: refused, with one line on stderr. 2: usage.
 """
 
 import argparse
+import fcntl
 import hashlib
 import os
 import re
@@ -45,6 +46,7 @@ SUM_LINE = re.compile(r"([0-9a-f]{64})  \./([!-\[\]-~]+)\Z", re.ASCII)
 FILE_NAME = re.compile(r"[!-\[\]-~]{1,255}\Z", re.ASCII)
 SNAPSHOT = re.compile(r"[A-Za-z0-9_-]{1,64}\Z", re.ASCII)
 SIDE = (".SHA256SUMS", ".meta.env")
+PARTIAL = ".partial-"
 MAX_DEPTH = 32
 MAX_META = 4096
 MAX_SUMS = 64 << 20
@@ -264,11 +266,22 @@ def remove(name, dir_fd):
 
 def into(dest, name, fill):
     """Runs fill(fd of a new directory) and gives the result the name: a set
-    is whole or not there. Leftovers of a killed run are removed first."""
-    partial = f".partial-{name}"
+    is whole or not there. One run at a time in dest, so any other partial
+    set there is a killed run's: it is removed first, whatever its name."""
+    partial = PARTIAL + name
     if exists(name, dest):
         raise Refused("a set of that name is there already")
-    remove(partial, dest)
+    try:
+        fcntl.flock(dest, fcntl.LOCK_EX | fcntl.LOCK_NB)  # until this process ends
+    except BlockingIOError:
+        raise Refused("another run writes in the set directory") from None
+    with os.scandir(dest) as it:
+        dead = [e.name[len(PARTIAL):] for e in it if e.name.startswith(PARTIAL) and SET_NAME.match(e.name[len(PARTIAL):])]
+    for n in dead:
+        remove(PARTIAL + n, dest)
+        if not exists(n, dest):
+            for s in SIDE:
+                remove(n + s, dest)
     os.mkdir(partial, 0o700, dir_fd=dest)
     try:
         fd = os.open(partial, DIR_FLAGS, dir_fd=dest)
