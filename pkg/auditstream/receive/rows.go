@@ -34,6 +34,11 @@ func (r *rows) take(l *auditstream.Line, again bool, say func(string)) {
 	}
 	var w auditstream.Withheld
 	if json.Unmarshal(l.Data, &w) == nil && w.Withheld != "" {
+		// One spelling: a key twice, or one of a row beside it, is read by one
+		// reader so and by the next otherwise.
+		if b, err := auditstream.Marshal(w); err != nil || !bytes.Equal(b, l.Data) {
+			say(fmt.Sprintf("a line that stands for row %d of audit_events: %s", w.Seq, chain.Unreadable))
+		}
 		if r.Seq > 0 && !again && (w.Seq != r.Seq+1 || w.Previous != r.Hash) {
 			say(fmt.Sprintf("row %d of audit_events does not follow row %d", w.Seq, r.Seq))
 		}
@@ -47,27 +52,27 @@ func (r *rows) take(l *auditstream.Line, again bool, say func(string)) {
 		say("a line that says it is a row of audit_events and is none")
 		return
 	}
-	var after *chain.Anchor
-	switch {
-	case again && *row.Seq <= r.Seq, r.Seq == 0 && *row.Seq == 1:
-		after = nil // only its own hash can be judged
-	case r.Seq == 0:
+	// What was checked before it. A row that was numbered again is older than
+	// that, and the first one follows rows from before the chain had places,
+	// which are not sent: of those only what they hold can be judged.
+	after := &chain.Anchor{Seq: r.Seq, Hash: r.Hash}
+	alone := again && *row.Seq <= r.Seq || r.Seq == 0
+	if alone {
 		after = &chain.Anchor{Seq: *row.Seq - 1, Hash: row.PreviousHash}
-	default:
-		after = &chain.Anchor{Seq: r.Seq, Hash: r.Hash}
 	}
-	if after == nil {
-		if h, err := row.ComputeV2(); err != nil || h != *row.ChainHash {
-			say(fmt.Sprintf("row %d of audit_events: changed", *row.Seq))
-		}
+	// Verify reads the line itself, strictly: a key twice, a key no row has or
+	// half a surrogate is a break, however json.Unmarshal took it above.
+	rep, err := chain.Verify(context.Background(), chain.Events{Open: func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(l.Data)), nil }}, chain.Options{After: after})
+	if err != nil {
+		say(fmt.Sprintf("row %d of audit_events cannot be judged", *row.Seq))
 	} else {
-		rep, err := chain.Verify(context.Background(), chain.Events{Open: func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(l.Data)), nil }}, chain.Options{After: after})
-		switch {
-		case err != nil:
-			say(fmt.Sprintf("row %d of audit_events cannot be judged", *row.Seq))
-		case !rep.Whole():
+		for _, f := range rep.Findings {
+			if alone && *row.Seq == 1 && f.Kind != chain.Changed && f.Kind != chain.Unreadable && f.Kind != chain.Version {
+				continue // it follows the last row without a place
+			}
 			// The kind and the place, not the finding's own words: they quote the row.
-			say(fmt.Sprintf("row %d of audit_events, after row %d: %s", *row.Seq, after.Seq, rep.Findings[0].Kind))
+			say(fmt.Sprintf("row %d of audit_events, after row %d: %s", *row.Seq, after.Seq, f.Kind))
+			break
 		}
 	}
 	if *row.Seq > r.Seq || !again {

@@ -146,6 +146,33 @@ func TestRows(t *testing.T) {
 			*w = well{}
 			take(rowLine(t, w.row(t, nil)), false)
 		}, []string{"its rows come anew"}},
+		"a key twice": {func(t *testing.T, w *well, take func(*auditstream.Line, bool)) {
+			for i := range 3 {
+				l := rowLine(t, w.row(t, nil))
+				if i != 1 {
+					l.Data = append([]byte(`{"action":"somebody reads this",`), l.Data[1:]...)
+				}
+				take(l, false)
+			}
+		}, []string{"unreadable", "unreadable"}},
+		"a key no row has": {func(t *testing.T, w *well, take func(*auditstream.Line, bool)) {
+			l := rowLine(t, w.row(t, nil))
+			l.Data = append([]byte(`{"x":1,`), l.Data[1:]...)
+			take(l, false)
+		}, []string{"unreadable"}},
+		"numbered again, and changed": {func(t *testing.T, w *well, take func(*auditstream.Line, bool)) {
+			a := w.row(t, nil)
+			take(rowLine(t, a), false)
+			take(rowLine(t, w.row(t, nil)), false)
+			a.Action = "x"
+			take(rowLine(t, a), true)
+		}, []string{"changed"}},
+		"withheld, with a key twice": {func(t *testing.T, w *well, take func(*auditstream.Line, bool)) {
+			r := w.row(t, nil)
+			l := rowLine(t, auditstream.Withheld{Withheld: "x", Seq: *r.Seq, Previous: r.PreviousHash, Hash: *r.ChainHash})
+			l.Data = append([]byte(`{"chain_seq":9,`), l.Data[1:]...)
+			take(l, false)
+		}, []string{"unreadable"}},
 		"no row": {func(t *testing.T, _ *well, take func(*auditstream.Line, bool)) {
 			take(rowLine(t, map[string]int{"a": 1}), false)
 		}, []string{"is none"}},
@@ -163,6 +190,103 @@ func TestRows(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// What lasts is said again once a day until it ends or somebody has looked, and
+// however often it comes it is one mail.
+func TestAlarms_WhatLasts(t *testing.T) {
+	var got []string
+	a, c := newTestAlarms(func(m Message) error {
+		got = append(got, strings.TrimPrefix(m.Subject, "audit stream, box: "))
+		return nil
+	})
+	a.aDay = 1
+	step := func(d time.Duration, kinds ...string) []string {
+		t.Helper()
+		got = nil
+		c.t = c.t.Add(d)
+		for _, k := range kinds {
+			a.Raise(Alarm{Kind: k, Stream: "west/full", Text: "x"})
+		}
+		if err := a.deliver(); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	want := func(what string, got []string, want ...string) {
+		t.Helper()
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", what, got, want)
+		}
+	}
+	want("at once", step(0, KindGap, KindFork, KindSilent), "west/full: gap", "west/full: fork", "west/full: silent")
+	want("the same again", step(time.Hour, KindGap, KindFork, KindSilent))
+	want("another break", step(time.Hour, KindRewritten), "west/full: rewritten")
+	want("the next day", func() []string { g := step(25 * time.Hour); slices.Sort(g); return g }(), "west/full: broken", "west/full: gap", "west/full: still silent")
+	// It survives a restart.
+	a = newAlarms(&alarms{data: a.data, state: a.state, name: a.name, again: a.again, remind: a.remind, aDay: a.aDay, send: a.send, now: a.now, log: a.log})
+	if !a.Lasts(classGap, "west/full") || !a.End("west/full") || a.End("west/full") {
+		t.Error("what lasted is forgotten")
+	}
+	c.t = c.t.Add(time.Minute)
+	if err := Looked(a.state, c.t); err != nil {
+		t.Fatal(err)
+	}
+	want("somebody has looked", step(48*time.Hour))
+	want("a new one", step(0, KindGap), "west/full: gap")
+	// What came after the look stays.
+	early := c.t.Add(-time.Minute)
+	if err := Looked(a.state, early); err != nil {
+		t.Fatal(err)
+	}
+	want("looked before it", step(25*time.Hour), "west/full: gap")
+
+	// While the relay is away nothing piles up.
+	a.send = func(Message) error { return errors.New("no relay") }
+	for range 30 {
+		c.t = c.t.Add(25 * time.Hour)
+		_ = a.deliver()
+	}
+	if n := len(a.q.Urgent); n != 1 {
+		t.Errorf("%d mails wait", n)
+	}
+}
+
+func TestAlarms_Weekly(t *testing.T) {
+	var got []Message
+	a, c := newTestAlarms(func(m Message) error { got = append(got, m); return nil })
+	a.allWell, a.aDay = "Mon 09:00", 0
+	a.status = func() string { return "west/full line 7" }
+	c.t = time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC) // a Saturday
+	at := map[string]int{}
+	for range 24 * 60 {
+		n := len(got)
+		_ = a.deliver()
+		if len(got) > n {
+			at[c.t.Format("Mon 15")]++
+		}
+		c.t = c.t.Add(time.Hour)
+	}
+	if len(at) != 1 || at["Mon 09"] != 9 || got[0].Subject != "audit stream, box: all is well" || !strings.Contains(got[0].Body, "west/full line 7") {
+		t.Errorf("in 60 days: %v, %+v", at, got[:min(1, len(got))])
+	}
+	a.Raise(Alarm{Kind: KindGap, Stream: "west/full", Text: "x"})
+	got = nil
+	c.t = c.t.Add(7 * 24 * time.Hour)
+	_ = a.deliver()
+	if last := got[len(got)-1]; strings.Contains(last.Subject, "all is well") || !strings.Contains(last.Subject, "1 things are not well") || !strings.Contains(last.Body, "gap west/full") {
+		t.Errorf("with a gap: %+v", last)
+	}
+	// A clock that was ahead does not end it.
+	a.q.Well = c.t.AddDate(50, 0, 0)
+	got = nil
+	for range 8 {
+		_ = a.deliver()
+		c.t = c.t.Add(24 * time.Hour)
+	}
+	if !slices.ContainsFunc(got, func(m Message) bool { return strings.Contains(m.Subject, "weekly word") }) {
+		t.Errorf("no word after a clock that was ahead: %d mails", len(got))
 	}
 }
 
@@ -184,7 +308,10 @@ func TestAlarms(t *testing.T) {
 		}
 		return fail
 	})
-	gap := func(s string) { a.Raise(Alarm{Kind: KindGap, Stream: s, Text: "lines 2 to 3 are missing"}) }
+	gap := func(s string) {
+		a.recent = map[string]*recently{} // a minute later
+		a.Raise(Alarm{Kind: KindDisk, Stream: s, Text: "the disk is full"})
+	}
 	gap("west/full")
 	gap("west/full")
 	gap("west/full")
@@ -199,7 +326,7 @@ func TestAlarms(t *testing.T) {
 	if err := a.deliver(); err != nil || len(got) != 2 {
 		t.Fatalf("%d mails, %v", len(got), err)
 	}
-	if got[0].Subject != "audit stream, box: west/full: gap" || !strings.Contains(got[0].Body, "lines 2 to 3 are missing") {
+	if got[0].Subject != "audit stream, box: west/full: disk" || !strings.Contains(got[0].Body, "the disk is full") {
 		t.Errorf("%+v", got[0])
 	}
 	c.t = c.t.Add(61 * time.Minute)
@@ -212,15 +339,15 @@ func TestAlarms(t *testing.T) {
 		gap(fmt.Sprint("west/s", i))
 	}
 	_ = a.deliver()
-	if len(got) != 5 || !strings.Contains(got[4].Body, "the last mail") {
+	if len(got) != 5 || !strings.Contains(got[4].Body, "the last mail of its kind") {
 		t.Fatalf("%d mails in a day", len(got))
 	}
 	c.t = c.t.Add(25 * time.Hour)
-	gap("west/late")
 	_ = a.deliver()
-	if len(got) != 6 || !strings.Contains(got[5].Body, "3 alarms before this one") {
+	if len(got) != 6 || !strings.Contains(got[5].Body, "3 alarms were not mailed") {
 		t.Fatalf("the next day: %+v", got[5:])
 	}
+	gap("west/late")
 	n := 0
 	for _, f := range a.data.(*memdisk.Disk).Files() {
 		n += bytes.Count(a.data.(*memdisk.Disk).Read(f), []byte("\n"))
@@ -381,6 +508,7 @@ func TestConfig(t *testing.T) {
 		"idle over silent":       {`"max_away":"36h"`, `"idle":"6m"`},
 		"no silence":             {`"max_away":"36h"`, `"silent":"0s"`},
 		"no time":                {`"36h"`, `"36"`},
+		"no weekday":             {`"max_away":"36h"`, `"all_well":"Montag 9"`},
 		"two of them":            {`"36h"}}`, `"36h"}} {}`},
 	} {
 		if !strings.Contains(goodConfig, r[0]) {
@@ -403,7 +531,7 @@ func testStore(t *testing.T, data, state disk.FS) (*store, *[]Alarm) {
 		t.Fatal(err)
 	}
 	var said []Alarm
-	return &store{data: data, state: state, stream: "west/full", cert: c, maxFile: 1000, now: time.Now, alarm: func(a Alarm) { said = append(said, a) }}, &said
+	return &store{data: data, state: state, stream: "west/full", cert: c, maxFile: 1000, now: time.Now, steady: time.Now, alarm: func(a Alarm) { said = append(said, a) }}, &said
 }
 
 func lines(t *testing.T, h auditstream.Head, n int) (out [][]byte, end auditstream.Head) {
@@ -590,10 +718,10 @@ func TestStore_RowsNumberedAgain(t *testing.T) {
 func TestReadTold(t *testing.T) {
 	good := auditstream.Named{Stream: "west/full", Head: auditstream.Head{Life: auditstream.NewLife(), N: 3, Hash: strings.Repeat("a", 96)}}
 	b, _ := json.Marshal(good)
-	if got, err := ReadTold(bytes.NewReader(append(b, b...))); err != nil || len(got) != 2 || got[0] != good {
+	if got, err := ReadTold(strings.NewReader(string(b) + string(b) + `{"end":true,"lines":2}`)); err != nil || len(got) != 2 || got[0] != good {
 		t.Errorf("%v %v", got, err)
 	}
-	for _, bad := range []string{`{}`, `x`, `{"stream":"west/full"}`} {
+	for _, bad := range []string{`{}`, `x`, `{"stream":"west/full"}`, string(b), string(b) + `{"end":true,"lines":2}`, `{"end":true,"lines":0}` + string(b)} {
 		if _, err := ReadTold(strings.NewReader(bad)); err == nil {
 			t.Errorf("%s is taken", bad)
 		}
@@ -635,5 +763,11 @@ func TestVerify_FindsEachBreak(t *testing.T) {
 		if got := strings.Join(r.Breaks, "\n"); (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
+	}
+}
+
+func back(a *alarms) {
+	if a.End("west/full") {
+		a.Raise(Alarm{Kind: KindBack, Stream: "west/full", Text: "b"})
 	}
 }

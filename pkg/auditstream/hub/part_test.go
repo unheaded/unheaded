@@ -47,7 +47,7 @@ func testHub(t *testing.T) *Hub {
 	}
 	return &Hub{Sender: "west", Full: Road{Spool: open("west/full", "")}, Part: &Road{Spool: open("west/zhen", "full")}, Filter: Filter{Sources: []string{"a"}},
 		Log: func(string) {}, Now: time.Now, Pause: time.Millisecond,
-		places: map[string]string{}, waiting: map[string]time.Time{}, failing: map[string]string{}, read: map[string]int64{}, lost: map[string]int64{}}
+		places: map[string]string{}, waiting: map[string]time.Time{}, told: map[string]time.Time{}, failing: map[string]string{}, read: map[string]int64{}, lost: map[string]int64{}}
 }
 
 func places(t *testing.T, s *spool.Spool) (out []string) {

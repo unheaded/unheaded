@@ -72,6 +72,7 @@ type Hub struct {
 	mu      sync.Mutex
 	places  map[string]string
 	waiting map[string]time.Time
+	told    map[string]time.Time // when it was last said that a tap waits
 	failing map[string]string
 	read    map[string]int64 // records put in the spool, by tap
 	lost    map[string]int64
@@ -297,12 +298,7 @@ func (h *Hub) put(name string) tap.Put {
 				}
 			}
 			if err != nil {
-				h.mu.Lock()
-				if h.waiting[name].IsZero() {
-					h.waiting[name] = h.Now()
-					h.Log(name + " waits: " + err.Error())
-				}
-				h.mu.Unlock()
+				h.waits(name, err)
 				h.sleep(ctx, or(h.Pause, DefaultPause))
 				if ctx.Err() != nil {
 					return ctx.Err()
@@ -327,6 +323,41 @@ func (h *Hub) put(name string) tap.Put {
 		delete(h.failing, name)
 		h.mu.Unlock()
 		return ctx.Err()
+	}
+}
+
+// tellAgain is how long a tap that waits, goes on and waits again is not told of
+// a second time.
+const tellAgain = 10 * time.Minute
+
+// waits says that a tap has begun to wait, at once and on both roads: the
+// second may be open while the first is not.
+func (h *Hub) waits(name string, why error) {
+	h.mu.Lock()
+	begins := h.waiting[name].IsZero()
+	if begins {
+		h.waiting[name] = h.Now()
+	}
+	tell := begins && (h.told[name].IsZero() || h.Now().Sub(h.told[name]).Abs() >= tellAgain)
+	if tell {
+		h.told[name] = h.Now()
+	}
+	h.mu.Unlock()
+	if !tell {
+		return
+	}
+	h.Log(name + " waits: " + why.Error())
+	rec := auditstream.Own{Kind: auditstream.KindWaiting, Source: name, Why: "no room"}.Record(h.Now())
+	if err := h.Full.Spool.Append(true, rec); err != nil {
+		h.Log("full cannot be told: " + err.Error())
+	}
+	if h.Part == nil {
+		return
+	}
+	h.derive.Lock()
+	defer h.derive.Unlock()
+	if err := h.Part.Spool.Append(true, rec); err != nil {
+		h.Log("the second stream cannot be told: " + err.Error())
 	}
 }
 
@@ -376,6 +407,7 @@ func (h *Hub) Run(ctx context.Context) error {
 		h.Now = time.Now
 	}
 	h.mu.Lock()
+	h.told = map[string]time.Time{}
 	h.waiting, h.failing, h.read, h.lost = map[string]time.Time{}, map[string]string{}, map[string]int64{}, map[string]int64{}
 	h.places = h.Full.Spool.Places()
 	h.mu.Unlock()

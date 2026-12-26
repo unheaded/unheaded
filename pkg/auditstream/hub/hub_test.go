@@ -61,9 +61,10 @@ type box struct {
 	addr        string
 	stop        func()
 
-	mu    sync.Mutex
-	mails []receive.Message
-	now   func() time.Time
+	mu     sync.Mutex
+	mails  []receive.Message
+	now    func() time.Time
+	steady func() time.Time
 }
 
 func newBox(t *testing.T, sender *auditstream.Cert, streams ...string) *box {
@@ -83,7 +84,7 @@ func newBox(t *testing.T, sender *auditstream.Cert, streams ...string) *box {
 
 func (b *box) up() {
 	b.t.Helper()
-	s, err := receive.New(receive.Options{Name: "box", Data: b.data, State: b.state, Key: b.key, Limits: b.limits, Tick: 20 * time.Millisecond, Now: b.now,
+	s, err := receive.New(receive.Options{Name: "box", Data: b.data, State: b.state, Key: b.key, Limits: b.limits, Tick: 20 * time.Millisecond, Now: b.now, Steady: b.steady,
 		Senders: []receive.Sender{{Name: "west", Cert: b.sender, Streams: b.streams}},
 		Send: func(m receive.Message) error {
 			b.mu.Lock()
@@ -317,9 +318,11 @@ func (w *west) told() []auditstream.Named {
 	w.t.Helper()
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
-	if err := receive.Told(w.orion.data, zhen, func(n auditstream.Named) error { return enc.Encode(n) }); err != nil {
-		w.t.Fatal(err)
+	n := 0
+	if damaged, err := receive.Told(w.orion.data, zhen, func(h auditstream.Named) error { n++; return enc.Encode(h) }); err != nil || damaged != 0 {
+		w.t.Fatal(damaged, err)
 	}
+	_ = enc.Encode(receive.End{End: true, Lines: n})
 	told, err := receive.ReadTold(&b)
 	if err != nil {
 		w.t.Fatal(err)
@@ -772,6 +775,8 @@ func TestStream_FullSpool(t *testing.T) {
 	w.up()
 	w.exec.more(300)
 	eventually(t, "commands that wait", func() bool { return w.hub.Full.Spool.State().Bytes > 38000 })
+	// It is told as it begins, on the road that is open.
+	eventually(t, "the mail", func() bool { return w.orion.mailed("west/zhen: waiting") })
 	w.asked.more(10)
 	w.arrived(0, 10)
 	if st := w.hub.Full.Spool.State(); st.Bytes > 60000 {
@@ -781,6 +786,15 @@ func TestStream_FullSpool(t *testing.T) {
 	w.arrived(300, 10)
 	w.down()
 	w.whole(300, 10)
+	told := 0
+	for _, l := range w.box.lines(full) {
+		if o := l.Own(); o != nil && o.Kind == auditstream.KindWaiting && o.Source == "exec" {
+			told++
+		}
+	}
+	if told != 1 {
+		t.Errorf("the box was told %d times", told)
+	}
 }
 
 // Orion is away for so long that its spool is full. The box misses nothing, and
@@ -1316,7 +1330,7 @@ func TestReceiver_TooMuchInADay(t *testing.T) {
 	w := newWest(t)
 	w.box.limits.MaxDay = 5000
 	var ahead atomic.Int64
-	w.box.now = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
+	w.box.steady = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
 	w.exec.pad = strings.Repeat("x", 500)
 	w.both()
 	w.exec.more(100)

@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -73,5 +74,17 @@ func TestWell_EveryRowOnceAndWhole(t *testing.T) {
 		if h, err := row.ComputeV2(); err != nil || h != *row.ChainHash || *row.Seq != int64(i+1) {
 			t.Fatalf("line %d is row %d and does not give its hash: %v", i+1, *row.Seq, err)
 		}
+	}
+
+	// Details no line can hold stay in the server.
+	was := maxDetails
+	defer func() { maxDetails = was }()
+	maxDetails = 10
+	got, err := WellRows(reader)(context.Background(), 1, 3)
+	if err != nil || len(got) != 3 || got[0].Details != "" {
+		t.Fatalf("%d rows, %v", len(got), err)
+	}
+	if r, err := rowRecord(got[0]); err != nil || !strings.HasPrefix(string(r.Data), `{"withheld":"it is too long","chain_seq":1,`) {
+		t.Errorf("%s %v", r.Data, err)
 	}
 }

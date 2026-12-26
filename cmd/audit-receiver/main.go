@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"unheaded/pkg/auditstream"
 	"unheaded/pkg/auditstream/disk"
@@ -43,8 +44,9 @@ var spec = cmdline.Spec{
 		{Name: "keygen", Purpose: "make this end's key and certificate (--dir, --name)"},
 		{Name: "fingerprint", Purpose: "print a certificate's SHA-384, to compare by eye (--cert)"},
 		{Name: "test-mail", Purpose: "send one mail with the settings of run (--config)"},
+		{Name: "looked", Purpose: "say that somebody has looked into the gaps and breaks that are mailed every day (--config)"},
 		{Name: "verify", Purpose: "read every line again and say what is wrong (--data, --heads); exit 1 for a break"},
-		{Name: "heads", Purpose: "print what this receiver was told of the other one's stream, for verify --heads there (--data)"},
+		{Name: "heads", Purpose: "print what this receiver was told of the other one's stream, for verify --heads there (--data); exit 1 if its own is not whole"},
 	},
 	Examples: []string{
 		"audit-receiver run --config " + defaultConfig,
@@ -131,6 +133,24 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintln(stdout, "the relay took it")
 		return 0
+	case "looked":
+		config := fs.String("config", defaultConfig, "`FILE` with the settings")
+		if code, done := parse(); done {
+			return code
+		}
+		c, err := receive.ReadConfig(*config)
+		if err != nil {
+			return fail(err)
+		}
+		state, err := disk.Dir(c.StateDir)
+		if err != nil {
+			return fail(err)
+		}
+		if err := receive.Looked(state, time.Now()); err != nil {
+			return fail(err)
+		}
+		fmt.Fprintln(stdout, "the receiver reads it within a minute; what comes after this is mailed again")
+		return 0
 	case "verify":
 		data := fs.String("data", "", "`DIR` with the streams (data_dir)")
 		heads := fs.String("heads", "", "`FILE` the heads command wrote on the other receiver")
@@ -150,8 +170,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if code, done := parse(); done {
 			return code
 		}
-		if err := heads(*data, stdout); err != nil {
+		whole, err := heads(*data, stdout, stderr)
+		if err != nil {
 			return fail(err)
+		}
+		if !whole {
+			return 1
 		}
 		return 0
 	}
@@ -245,20 +269,31 @@ func verify(dir, headsFile string, stdout io.Writer) (whole bool, err error) {
 	return whole, nil
 }
 
-func heads(dir string, stdout io.Writer) error {
+func heads(dir string, stdout, stderr io.Writer) (whole bool, err error) {
 	data, names, err := streams(dir)
 	if err != nil {
-		return err
+		return false, err
 	}
 	enc := json.NewEncoder(stdout)
 	n := 0
+	whole = true
 	for _, name := range names {
-		if err := receive.Told(data, name, func(h auditstream.Named) error { n++; return enc.Encode(h) }); err != nil {
-			return err
+		damaged, err := receive.Told(data, name, func(h auditstream.Named) error { n++; return enc.Encode(h) })
+		if err != nil {
+			return false, err
+		}
+		// What this receiver was told is worth as much as its own chain.
+		r, err := receive.Verify(data, name, nil)
+		if err != nil {
+			return false, err
+		}
+		if damaged > 0 || len(r.Breaks) > 0 {
+			whole = false
+			fmt.Fprintf(stderr, "audit-receiver: %s is not whole here: %d lines are none, %d breaks (audit-receiver verify)\n", name, damaged, len(r.Breaks))
 		}
 	}
 	if n == 0 {
-		return errors.New("no stream here names another one")
+		return false, errors.New("no stream here names another one")
 	}
-	return nil
+	return whole, enc.Encode(receive.End{End: true, Lines: n})
 }

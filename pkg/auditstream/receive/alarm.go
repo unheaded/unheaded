@@ -6,6 +6,7 @@ package receive
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -34,6 +35,7 @@ const (
 	KindStayedUp  = "stayed up"
 	KindReceiver  = "receiver"
 	KindTest      = "test"
+	KindWaiting   = "waiting"
 )
 
 // Alarm is something a person has to hear of. Its text is this program's own
@@ -44,6 +46,7 @@ type Alarm struct {
 	Stream string           `json:"stream,omitempty"`
 	Text   string           `json:"text"`
 	Head   auditstream.Head `json:"head,omitzero"`
+	More   int              `json:"more,omitempty"` // of this kind and stream since the last one written down
 }
 
 // Message is a mail.
@@ -52,28 +55,56 @@ type Message struct {
 	Body    string `json:"body"`
 }
 
-// alarms writes each alarm down, then mails it: the first of a kind and stream
-// at once, the next ones in one mail when again has passed, and no more than
-// aDay mails a day. What waits to be mailed survives a restart.
+// Classes of alarm that have a road of their own: what is one of them lasts
+// until something ends it, is mailed at once whatever was mailed before it, and
+// again once a day while it lasts. The rest shares the day's cap.
+const (
+	classSilent = "silent" // ended by the next line
+	classGap    = "gap"    // ended by a person: audit-receiver looked
+	classBroken = "broken" // the same
+)
+
+func classOf(kind string) string {
+	switch kind {
+	case KindSilent:
+		return classSilent
+	case KindGap:
+		return classGap
+	case KindFork, KindRewritten, KindBegins, KindBadLine, KindRows, KindSecond, KindCut, KindStayedUp, KindReceiver:
+		return classBroken
+	}
+	return ""
+}
+
+// alarms writes each alarm down and mails it. What waits to be mailed, and what
+// lasts, survives a restart.
 type alarms struct {
 	data, state disk.FS
-	name        string // this receiver, for the subject
-	again       time.Duration
+	name        string        // this receiver, for the subject
+	again       time.Duration // of a kind and stream under the cap: one mail in this time
+	remind      time.Duration // what lasts is said again after this
 	aDay        int
+	allWell     string              // when the weekly mail goes
+	status      func() string       // what is in it
 	send        func(Message) error // nil: no mail is set up
 	now         func() time.Time
 	log         func(string)
 
-	mu    sync.Mutex
-	q     mailState
-	fresh chan struct{}
+	mu     sync.Mutex
+	q      mailState
+	recent map[string]*recently
+	fresh  chan struct{}
 }
 
 type mailState struct {
-	Queue []Message          `json:"queue"`
-	Keys  map[string]*mailed `json:"keys"`
-	Sent  []time.Time        `json:"sent"` // the mails of the last day
-	Held  int                `json:"held"` // alarms the day's cap kept back
+	Queue   []Message           `json:"queue"`
+	Keys    map[string]*mailed  `json:"keys"`
+	Sent    []time.Time         `json:"sent"` // the mails under the cap, the last day's
+	Held    int                 `json:"held"` // alarms the cap kept back
+	Urgent  []urgent            `json:"urgent"`
+	Lasting map[string]*lasting `json:"lasting"` // by class and stream
+	Looked  time.Time           `json:"looked"`
+	Well    time.Time           `json:"well"` // the last weekly mail
 }
 
 type mailed struct {
@@ -82,19 +113,54 @@ type mailed struct {
 	Last  Alarm     `json:"last"`
 }
 
+// urgent is a mail past the cap. A newer one of the same key takes the place of
+// one that has not gone yet, so they cannot pile up while the relay is away.
+type urgent struct {
+	Key string `json:"key"`
+	Message
+}
+
+type lasting struct {
+	Class  string             `json:"class"`
+	Stream string             `json:"stream"`
+	Since  time.Time          `json:"since"`
+	Mailed time.Time          `json:"mailed"`
+	Kinds  map[string]*mailed `json:"kinds"` // Count is all of them, At the first
+}
+
+// recently bounds what one kind and stream writes to the disk: the first in a
+// minute, and how many more there were.
+type recently struct {
+	at   time.Time
+	more int
+	last Alarm
+}
+
 const (
-	alarmsDir = "alarms"
-	mailFile  = "mail.json"
-	maxQueue  = 100
+	alarmsDir  = "alarms"
+	mailFile   = "mail.json"
+	lookedFile = "looked.json"
+	maxQueue   = 100
+	quietFor   = time.Minute
 )
 
 func newAlarms(a *alarms) *alarms {
 	a.fresh = make(chan struct{}, 1)
+	a.recent = map[string]*recently{}
 	if b, err := disk.ReadFile(a.state, mailFile); err == nil {
 		_ = json.Unmarshal(b, &a.q)
 	}
 	if a.q.Keys == nil {
 		a.q.Keys = map[string]*mailed{}
+	}
+	if a.q.Lasting == nil {
+		a.q.Lasting = map[string]*lasting{}
+	}
+	if a.remind == 0 {
+		a.remind = 24 * time.Hour
+	}
+	if a.allWell == "" {
+		a.allWell = "never"
 	}
 	return a
 }
@@ -119,22 +185,57 @@ func (a *alarms) note(v any, sync bool) error {
 	return f.Sync()
 }
 
+func (a *alarms) down(al Alarm) {
+	a.log(fmt.Sprintf("ALARM %s %s: %s", al.Kind, al.Stream, al.Text))
+	if err := a.note(al, true); err != nil {
+		a.log("the alarm could not be written down: " + err.Error())
+	}
+}
+
 // Raise is the one way an alarm is made.
 func (a *alarms) Raise(al Alarm) {
 	al.At = a.now().UTC()
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.log(fmt.Sprintf("ALARM %s %s: %s", al.Kind, al.Stream, al.Text))
-	if err := a.note(al, true); err != nil {
-		a.log("the alarm could not be written down: " + err.Error())
-	}
 	key := al.Kind + " " + al.Stream
-	if m := a.q.Keys[key]; m != nil && al.At.Sub(m.At).Abs() < a.again && al.Kind != KindBack && al.Kind != KindTest {
+	class := classOf(al.Kind)
+	l := a.q.Lasting[class+" "+al.Stream]
+	first := class != "" && (l == nil || l.Kinds[al.Kind] == nil) || al.Kind == KindBack || al.Kind == KindTest
+	r := a.recent[key]
+	quiet := !first && r != nil && time.Since(r.at) < quietFor
+	if quiet {
+		r.more++
+		r.last = al
+	} else {
+		if r != nil {
+			al.More = r.more
+		}
+		a.recent[key] = &recently{at: time.Now()}
+		a.down(al)
+	}
+	switch m := a.q.Keys[key]; {
+	case class != "" && first:
+		if l == nil {
+			l = &lasting{Class: class, Stream: al.Stream, Since: al.At, Kinds: map[string]*mailed{}}
+			a.q.Lasting[class+" "+al.Stream] = l
+		}
+		l.Kinds[al.Kind] = &mailed{At: al.At, Count: 1, Last: al}
+		l.Mailed = al.At
+		msg := a.message(al, 0)
+		msg.Body += "\n" + a.lasts(class)
+		a.urgent(key, msg)
+	case class != "":
+		l.Kinds[al.Kind].Count++
+		l.Kinds[al.Kind].Last = al
+	case m != nil && al.At.Sub(m.At).Abs() < a.again && !first:
 		m.Count++
 		m.Last = al
-	} else {
+	default:
 		a.q.Keys[key] = &mailed{At: al.At}
-		a.queue(al, 0)
+		a.queue(a.message(al, 0))
+	}
+	if quiet {
+		return // its count is in memory until deliver
 	}
 	a.save()
 	select {
@@ -143,30 +244,73 @@ func (a *alarms) Raise(al Alarm) {
 	}
 }
 
-func (a *alarms) queue(al Alarm, more int) {
+func (a *alarms) lasts(class string) string {
+	if class == classSilent {
+		return fmt.Sprintf("This is said again every %s until lines come.\n", a.remind)
+	}
+	return fmt.Sprintf("This is said again every %s until somebody has looked:\n    runuser -u audit-receiver -- audit-receiver looked\n", a.remind)
+}
+
+// Lasts reports whether a state of that class lasts.
+func (a *alarms) Lasts(class, stream string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.q.Lasting[class+" "+stream] != nil
+}
+
+// End says that a stream is silent no more. It reports whether it was.
+func (a *alarms) End(stream string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.q.Lasting[classSilent+" "+stream] == nil {
+		return false
+	}
+	delete(a.q.Lasting, classSilent+" "+stream)
+	delete(a.recent, KindSilent+" "+stream)
+	return true
+}
+
+func (a *alarms) urgent(key string, m Message) {
+	for i := range a.q.Urgent {
+		if a.q.Urgent[i].Key == key {
+			a.q.Urgent[i].Message = m
+			return
+		}
+	}
+	a.q.Urgent = append(a.q.Urgent, urgent{key, m})
+}
+
+// free reports whether the day's cap has room.
+func (a *alarms) free() bool {
 	now := a.now()
 	a.q.Sent = slices.DeleteFunc(a.q.Sent, func(t time.Time) bool { return now.Sub(t).Abs() >= 24*time.Hour })
-	if len(a.q.Sent) >= a.aDay || len(a.q.Queue) >= maxQueue {
+	return len(a.q.Sent) < a.aDay && len(a.q.Queue) < maxQueue
+}
+
+func (a *alarms) queue(m Message) {
+	if !a.free() {
 		a.q.Held++
 		return
 	}
-	a.q.Sent = append(a.q.Sent, now)
-	m := a.message(al, more)
+	a.q.Sent = append(a.q.Sent, a.now())
 	if a.q.Held > 0 {
 		m.Body += fmt.Sprintf("\n%d alarms before this one were not mailed: there were too many. They are in the files.\n", a.q.Held)
 		a.q.Held = 0
 	}
 	if len(a.q.Sent) == a.aDay {
-		m.Body += "\nThis is the last mail of these 24 hours. What comes now is only in the files.\n"
+		m.Body += "\nThis is the last mail of its kind for up to 24 hours. A silence, a gap and a break are mailed all the same.\n"
 	}
 	a.q.Queue = append(a.q.Queue, m)
 }
 
-func (a *alarms) message(al Alarm, more int) Message {
-	what := al.Kind
-	if al.Stream != "" {
-		what = al.Stream + ": " + what
+func (a *alarms) subject(stream, what string) string {
+	if stream != "" {
+		what = stream + ": " + what
 	}
+	return "audit stream, " + a.name + ": " + what
+}
+
+func (a *alarms) message(al Alarm, more int) Message {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\n\n", al.Text)
 	fmt.Fprintf(&b, "receiver  %s\nstream    %s\nkind      %s\nat        %s (this receiver's clock)\n", a.name, al.Stream, al.Kind, al.At.Format(time.RFC3339))
@@ -176,8 +320,23 @@ func (a *alarms) message(al Alarm, more int) Message {
 	if more > 0 {
 		fmt.Fprintf(&b, "\nand %d more of this kind since the last mail; this is the newest.\n", more-1)
 	}
-	b.WriteString("\nThe files are on the receiver: alarms/ has every alarm, `audit-receiver verify` judges the lines.\n")
-	return Message{Subject: "audit stream, " + a.name + ": " + what, Body: b.String()}
+	b.WriteString("\nThe files are on the receiver: alarms/ has the alarms, `audit-receiver verify` judges the lines.\n")
+	return Message{Subject: a.subject(al.Stream, al.Kind), Body: b.String()}
+}
+
+func (a *alarms) reminder(l *lasting) Message {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Since %s, and it lasts:\n\n", l.Since.Format(time.RFC3339))
+	for _, kind := range slices.Sorted(maps.Keys(l.Kinds)) {
+		k := l.Kinds[kind]
+		fmt.Fprintf(&b, "%s, %d times, the newest at %s:\n    %s\n", kind, k.Count, k.Last.At.Format(time.RFC3339), k.Last.Text)
+	}
+	b.WriteString("\n" + a.lasts(l.Class))
+	what := l.Class
+	if l.Class == classSilent {
+		what = "still silent"
+	}
+	return Message{Subject: a.subject(l.Stream, what), Body: b.String()}
 }
 
 func (a *alarms) save() {
@@ -190,22 +349,139 @@ func (a *alarms) save() {
 	}
 }
 
-// deliver sends what waits, the oldest first, and stops at the first that does
-// not go. It also makes the mail for alarms that came again.
+// Looked says that a person has looked into what lasts and is no silence. The
+// running receiver reads it within a minute.
+func Looked(state disk.FS, now time.Time) error {
+	b, err := json.Marshal(now.UTC())
+	if err != nil {
+		return err
+	}
+	return disk.Replace(state, lookedFile, b)
+}
+
+func (a *alarms) looked() (changed bool) {
+	b, err := disk.ReadFile(a.state, lookedFile)
+	var at time.Time
+	if err != nil || json.Unmarshal(b, &at) != nil || at.Equal(a.q.Looked) {
+		return false
+	}
+	a.q.Looked = at
+	for key, l := range a.q.Lasting {
+		if l.Class == classSilent {
+			continue
+		}
+		for kind, k := range l.Kinds {
+			if !k.Last.At.After(at) {
+				delete(l.Kinds, kind)
+				delete(a.recent, kind+" "+l.Stream)
+			}
+		}
+		if len(l.Kinds) == 0 {
+			delete(a.q.Lasting, key)
+		}
+	}
+	return true
+}
+
+var weekdays = map[string]time.Weekday{"Sun": 0, "Mon": 1, "Tue": 2, "Wed": 3, "Thu": 4, "Fri": 5, "Sat": 6}
+
+// weekly reads "Mon 09:00"; ok is false for "never".
+func weekly(s string) (slot func(now time.Time) time.Time, ok bool, err error) {
+	if s == "never" {
+		return nil, false, nil
+	}
+	d, hm, _ := strings.Cut(s, " ")
+	day, known := weekdays[d]
+	t, terr := time.Parse("15:04", hm)
+	if !known || terr != nil {
+		return nil, false, fmt.Errorf("all_well %q: want a day and a time like \"Mon 09:00\", or \"never\"", s)
+	}
+	return func(now time.Time) time.Time { // the newest such moment that is not after now
+		at := time.Date(now.Year(), now.Month(), now.Day(), t.Hour(), t.Minute(), 0, 0, now.Location())
+		at = at.AddDate(0, 0, -int((now.Weekday()-day+7)%7))
+		if at.After(now) {
+			at = at.AddDate(0, 0, -7)
+		}
+		return at
+	}, true, nil
+}
+
+// well makes the weekly mail when it is time: the one whose absence says that
+// this receiver, or its road to the relay, is gone.
+func (a *alarms) well(status string) bool {
+	slot, ok, err := weekly(a.allWell)
+	if err != nil || !ok {
+		return false
+	}
+	now := a.now()
+	if a.q.Well.IsZero() || a.q.Well.After(now) {
+		a.q.Well = now
+		return true
+	}
+	if !slot(now).After(a.q.Well) {
+		return false
+	}
+	a.q.Well = now
+	what, text := "all is well", "The weekly word of this receiver. When it does not come, look at the receiver and at its way to the mail relay.\n\n"
+	if n := len(a.q.Lasting); n > 0 {
+		what = fmt.Sprintf("the weekly word: %d things are not well", n)
+		for _, key := range slices.Sorted(maps.Keys(a.q.Lasting)) {
+			text += "not well: " + key + "\n"
+		}
+		text += "\n"
+	}
+	a.urgent("well", Message{Subject: a.subject("", what), Body: text + status})
+	return true
+}
+
+// deliver makes the mails whose time has come and sends what waits, what is
+// urgent first. It stops at the first that does not go.
 func (a *alarms) deliver() error {
+	status := ""
+	if a.status != nil {
+		status = a.status() // before the lock: it asks the streams, which raise alarms
+	}
 	a.mu.Lock()
 	now := a.now()
-	changed := false
+	changed := a.looked()
+	for key, r := range a.recent {
+		if time.Since(r.at) < quietFor {
+			continue
+		}
+		if r.more > 0 {
+			al := r.last
+			al.More = r.more - 1
+			a.down(al)
+			changed = true
+		}
+		delete(a.recent, key)
+	}
+	for _, l := range a.q.Lasting {
+		if now.Sub(l.Mailed).Abs() >= a.remind {
+			l.Mailed = now
+			a.urgent("still "+l.Class+" "+l.Stream, a.reminder(l))
+			changed = true
+		}
+	}
 	for key, m := range a.q.Keys {
 		if now.Sub(m.At).Abs() < a.again {
 			continue
 		}
 		if m.Count > 0 {
-			a.queue(m.Last, m.Count)
+			a.queue(a.message(m.Last, m.Count))
 			a.q.Keys[key] = &mailed{At: now}
 		} else {
 			delete(a.q.Keys, key)
 		}
+		changed = true
+	}
+	if a.q.Held > 0 && a.free() {
+		n := a.q.Held
+		a.q.Held = 0
+		a.queue(Message{Subject: a.subject("", "held back"), Body: fmt.Sprintf("%d alarms were not mailed: there were too many in a day. They are in alarms/ on the receiver.\n", n)})
+		changed = true
+	}
+	if a.well(status) {
 		changed = true
 	}
 	if changed {
@@ -217,17 +493,27 @@ func (a *alarms) deliver() error {
 	}
 	for {
 		a.mu.Lock()
-		if len(a.q.Queue) == 0 {
+		var m Message
+		key := ""
+		switch {
+		case len(a.q.Urgent) > 0:
+			m, key = a.q.Urgent[0].Message, a.q.Urgent[0].Key
+		case len(a.q.Queue) > 0:
+			m = a.q.Queue[0]
+		default:
 			a.mu.Unlock()
 			return nil
 		}
-		m := a.q.Queue[0]
 		a.mu.Unlock()
 		if err := a.send(m); err != nil {
 			return err
 		}
 		a.mu.Lock()
-		a.q.Queue = a.q.Queue[1:]
+		if key == "" {
+			a.q.Queue = a.q.Queue[1:]
+		} else if a.q.Urgent[0].Message == m { // else a newer one took its place meanwhile
+			a.q.Urgent = a.q.Urgent[1:]
+		}
 		a.save()
 		a.mu.Unlock()
 		a.log("mailed: " + m.Subject)

@@ -25,6 +25,8 @@ type Report struct {
 	Breaks  []string         `json:"breaks"`            // at most maxBreaks
 	More    bool             `json:"more,omitempty"`    // there are more
 	Matched int              `json:"matched,omitempty"` // lines another receiver was told of that are the same here
+	Told    int              `json:"told,omitempty"`    // of so many
+	Torn    []string         `json:"torn,omitempty"`    // ends of files that were set aside; a power loss leaves a small one
 }
 
 const maxBreaks = 100
@@ -123,6 +125,7 @@ func Verify(data disk.FS, stream string, told []auditstream.Named) (*Report, err
 		}
 		want[p] = t.Hash
 	}
+	rep.Told = len(want)
 	ended := map[string]bool{}
 	var r rows
 	var again int64
@@ -168,19 +171,45 @@ func Verify(data disk.FS, stream string, told []auditstream.Named) (*Report, err
 		return nil, err
 	}
 	rep.Files = n
+	if err := torn(data, stream, rep); err != nil {
+		return nil, err
+	}
 	for p := range want {
 		rep.add("line %d of life %s, which the other receiver was told of, is not here", p.n, p.life)
 	}
 	return rep, nil
 }
 
+// torn names what was set aside, and calls it a break where it is more than a
+// batch that was never acknowledged.
+func torn(data disk.FS, stream string, rep *Report) error {
+	names, err := data.List(stream)
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		if !strings.HasSuffix(name, ".torn") {
+			continue
+		}
+		b, err := disk.ReadFile(data, path.Join(stream, name))
+		if err != nil {
+			return err
+		}
+		rep.Torn = append(rep.Torn, name)
+		if len(b) > tail {
+			rep.add("%s holds %d bytes: more than a power loss leaves", name, len(b))
+		}
+	}
+	return nil
+}
+
 // Told is every line of a sender's full stream that the lines of another of its
 // streams name: what this receiver can hold the other one's copy against.
-func Told(data disk.FS, stream string, each func(auditstream.Named) error) error {
+func Told(data disk.FS, stream string, each func(auditstream.Named) error) (damaged int64, err error) {
 	sender, _, _ := strings.Cut(stream, "/")
 	full := sender + "/" + auditstream.PartFull
 	if stream == full {
-		return nil
+		return 0, nil
 	}
 	var last auditstream.Named
 	var failed error
@@ -190,15 +219,22 @@ func Told(data disk.FS, stream string, each func(auditstream.Named) error) error
 			last = n
 		}
 	}
-	_, err := walk(data, stream, func(l *auditstream.Line) {
+	_, err = walk(data, stream, func(l *auditstream.Line) {
 		if o := l.Own(); o != nil && o.Other != nil {
 			say(*o.Other)
 		}
 		if h, err := auditstream.ParseOf(l.Place); err == nil {
 			say(auditstream.Named{Stream: full, Head: h})
 		}
-	}, func(string, int64) {})
-	return errors.Join(err, failed)
+	}, func(string, int64) { damaged++ })
+	return damaged, errors.Join(err, failed)
+}
+
+// End is the last line of what the heads command writes: without it, or with
+// another count, a part of the file is missing.
+type End struct {
+	End   bool `json:"end"`
+	Lines int  `json:"lines"`
 }
 
 // ReadTold reads what the heads command wrote: one JSON object a line.
@@ -206,17 +242,26 @@ func ReadTold(r io.Reader) ([]auditstream.Named, error) {
 	dec := json.NewDecoder(r)
 	var out []auditstream.Named
 	for {
-		var n auditstream.Named
+		var n struct {
+			auditstream.Named
+			End
+		}
 		err := dec.Decode(&n)
 		if errors.Is(err, io.EOF) {
-			return out, nil
+			return nil, errors.New("the file has no end: a part of it is missing")
 		}
 		if err != nil {
 			return nil, err
 		}
+		if n.End.End {
+			if n.Lines != len(out) || dec.More() {
+				return nil, fmt.Errorf("the file says it has %d lines and has %d", n.Lines, len(out))
+			}
+			return out, nil
+		}
 		if !auditstream.ValidStream(n.Stream) || !auditstream.ValidLife(n.Life) || n.N < 1 {
 			return nil, errors.New("not what the heads command writes")
 		}
-		out = append(out, n)
+		out = append(out, n.Named)
 	}
 }

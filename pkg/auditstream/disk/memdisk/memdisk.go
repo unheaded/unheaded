@@ -26,6 +26,9 @@ type node struct {
 	names, durable map[string]*node // of a directory
 	data, synced   []byte           // of a file
 	sealed         bool
+	// lost is where bytes begin that a failed sync let go: the file shows them,
+	// the disk has none, and no later sync writes them. 0 is none, else one more.
+	lost int
 }
 
 func newDir() *node { return &node{names: map[string]*node{}, durable: map[string]*node{}} }
@@ -36,6 +39,7 @@ type Disk struct {
 	root  *node
 	steps int
 	limit int    // no step after this many; -1 for no limit
+	fail  int    // syncs of files that fail from now on
 	size  uint64 // bytes it can hold; 0 for no limit
 }
 
@@ -44,6 +48,9 @@ func New() *Disk { return &Disk{root: newDir(), limit: -1} }
 
 // PowerAfter lets n more changes happen, then none.
 func (d *Disk) PowerAfter(n int) { d.mu.Lock(); d.limit = d.steps + n; d.mu.Unlock() }
+
+// FailSync makes the next n syncs of a file fail.
+func (d *Disk) FailSync(n int) { d.mu.Lock(); d.fail = n; d.mu.Unlock() }
 
 // Steps is how many changes there were.
 func (d *Disk) Steps() int { d.mu.Lock(); defer d.mu.Unlock(); return d.steps }
@@ -91,11 +98,8 @@ func (d *Disk) Copy() *Disk { return d.After(Loss{Names: true, Data: KeptAll}) }
 
 func (n *node) after(l Loss) *node {
 	if n.names == nil {
-		same := 0
-		for same < len(n.data) && same < len(n.synced) && n.data[same] == n.synced[same] {
-			same++
-		}
-		data := slices.Clone(n.data)
+		same := same(n.data, n.synced)
+		data := n.onDisk()
 		switch l.Data {
 		case KeptNone:
 			data = slices.Clone(n.synced)
@@ -116,6 +120,44 @@ func (n *node) after(l Loss) *node {
 	}
 	c.durable = maps.Clone(c.names)
 	return c
+}
+
+func same(a, b []byte) (n int) {
+	for n < len(a) && n < len(b) && a[n] == b[n] {
+		n++
+	}
+	return n
+}
+
+// onDisk is what a sync would leave of the file.
+func (n *node) onDisk() []byte {
+	b := slices.Clone(n.data)
+	if n.lost > 0 {
+		clear(b[min(n.lost-1, len(b)):])
+	}
+	return b
+}
+
+// Rewrite implements disk.FS.
+func (d *Disk) Rewrite(name string, _ int64) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	n := d.find(name)
+	if n == nil {
+		return fs.ErrNotExist
+	}
+	if n.sealed {
+		return fs.ErrPermission
+	}
+	if err := d.step(); err != nil {
+		return err
+	}
+	if d.fail > 0 {
+		d.fail--
+		return syscall.EIO
+	}
+	n.lost, n.synced = 0, slices.Clone(n.data)
+	return nil
 }
 
 func (d *Disk) step() error {
@@ -386,7 +428,14 @@ func (f *file) Sync() error {
 	if err := f.d.step(); err != nil {
 		return err
 	}
-	f.n.synced = slices.Clone(f.n.data)
+	if f.d.fail > 0 {
+		f.d.fail--
+		if f.n.lost == 0 {
+			f.n.lost = same(f.n.data, f.n.synced) + 1
+		}
+		return syscall.EIO
+	}
+	f.n.synced = f.n.onDisk()
 	return nil
 }
 
@@ -400,6 +449,9 @@ func (f *file) Truncate(size int64) error {
 		return err
 	}
 	f.n.data = slices.Clone(f.n.data[:size])
+	if f.n.lost > int(size) {
+		f.n.lost = 0
+	}
 	return nil
 }
 

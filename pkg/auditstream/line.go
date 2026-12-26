@@ -37,6 +37,9 @@ const (
 	// NoHash is what the first line of a life names as the line before it.
 	NoHash = "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
 
+	// maxNumber leaves room to count on, and is what every reader of JSON holds.
+	maxNumber = 1 << 53
+
 	timeFormat = "2006-01-02T15:04:05.000000Z"
 	hashMark   = `,"h":"`
 )
@@ -181,8 +184,8 @@ func Parse(b []byte) (*Line, error) {
 		return nil, errors.New("no name of a stream")
 	case !ValidLife(l.Life):
 		return nil, errors.New("no name of a life")
-	case l.N < 1:
-		return nil, errors.New("numbers begin at 1")
+	case l.N < 1 || l.N > maxNumber:
+		return nil, errors.New("numbers go from 1 to 2^53")
 	case !sourceRE.MatchString(l.Source):
 		return nil, errors.New("no name of a source")
 	case !hashRE.MatchString(l.Prev), !hashRE.MatchString(l.Hash):

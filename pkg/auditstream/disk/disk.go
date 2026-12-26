@@ -7,6 +7,7 @@
 package disk
 
 import (
+	"errors"
 	"io"
 	"os"
 	"path"
@@ -28,6 +29,10 @@ type FS interface {
 	RemoveAll(name string) error
 	// SyncDir makes the names in dir survive a power loss.
 	SyncDir(dir string) error
+	// Rewrite writes what a file holds from an offset on over itself, and syncs
+	// it. After a sync that failed, the kernel may call bytes written that are
+	// not, and a second sync says nothing.
+	Rewrite(name string, from int64) error
 	// Seal takes away the right to write.
 	Seal(name string) error
 	// Space is what is free for this account, and the whole.
@@ -104,6 +109,18 @@ func (d osFS) MkdirAll(dir string) error {
 		}
 	}
 	return nil
+}
+
+func (d osFS) Rewrite(name string, from int64) error {
+	f, err := d.root.OpenFile(filepath.FromSlash(name), os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	b, err := io.ReadAll(io.NewSectionReader(f, from, 1<<62))
+	if err == nil {
+		_, err = f.WriteAt(b, from)
+	}
+	return errors.Join(err, f.Sync(), f.Close())
 }
 
 func (d osFS) Rename(from, to string) error {

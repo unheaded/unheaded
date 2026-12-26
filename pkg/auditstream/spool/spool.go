@@ -188,6 +188,11 @@ func (s *Spool) load(dir string) error {
 			return err
 		}
 		if f.size > 0 {
+			// What another process wrote and did not sync may be read here and be
+			// on no disk; it is sent only once it is.
+			if err := s.fs.Rewrite(path.Join(dir, fileName(f.first)), 0); err != nil {
+				return err
+			}
 			s.files = files
 			s.w.cur, err = s.fs.Append(path.Join(dir, fileName(f.first)))
 			return err

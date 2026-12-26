@@ -19,6 +19,7 @@ const (
 	KindLost    = "lost"
 	KindDropped = "dropped"
 	KindGoodbye = "goodbye"
+	KindWaiting = "waiting" // a tap has begun to wait: the spool is full
 )
 
 // Reasons of a goodbye.

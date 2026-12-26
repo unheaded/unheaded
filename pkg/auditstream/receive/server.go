@@ -11,6 +11,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"slices"
 	"strings"
@@ -38,18 +39,21 @@ type Options struct {
 	Send        func(Message) error // nil: no mail
 	Log         func(string)
 	Now         func() time.Time // the wall clock: names of files, times of alarms
+	Steady      func() time.Time // a clock that only runs forward, for the limits of a day; time.Now when nil
 	Tick        time.Duration    // how often silence is looked for; a few seconds when 0
 }
 
 // Limits are the settings of a Server that have a default.
 type Limits struct {
-	Silent    Duration `json:"silent"`      // a live stream that says nothing for this long is an alarm
-	Restart   Duration `json:"restart"`     // the same after a goodbye of the program alone
-	MaxAway   Duration `json:"max_away"`    // and after one of the host
-	Idle      Duration `json:"idle"`        // a connection that says nothing for this long is over
-	Handshake Duration `json:"handshake"`   // until a connection has shown who it is and what it brings
-	Skew      Duration `json:"skew"`        // how far the sender's clock may be from ours
-	Again     Duration `json:"again_after"` // one mail of a kind and stream in this time
+	Silent    Duration `json:"silent"`       // a live stream that says nothing for this long is an alarm
+	Restart   Duration `json:"restart"`      // the same after a goodbye of the program alone
+	MaxAway   Duration `json:"max_away"`     // and after one of the host
+	Idle      Duration `json:"idle"`         // a connection that says nothing for this long is over
+	Handshake Duration `json:"handshake"`    // until a connection has shown who it is and what it brings
+	Skew      Duration `json:"skew"`         // how far the sender's clock may be from ours
+	Again     Duration `json:"again_after"`  // one mail of a kind and stream in this time
+	Remind    Duration `json:"remind_after"` // what lasts (silent, gap, broken) is said again after this
+	AllWell   string   `json:"all_well"`     // when the weekly mail goes: "Mon 09:00", this machine's time; "never"
 	MailsADay int      `json:"mails_a_day"`
 	MaxConns  int      `json:"max_connections"` // at once, before they have shown who they are
 	MaxFile   int64    `json:"max_file_bytes"`
@@ -62,20 +66,21 @@ type Limits struct {
 func DefaultLimits() Limits {
 	return Limits{
 		Silent: Duration(5 * time.Minute), Restart: Duration(10 * time.Minute), MaxAway: Duration(24 * time.Hour),
-		Idle: Duration(150 * time.Second), Handshake: Duration(10 * time.Second), Skew: Duration(5 * time.Minute), Again: Duration(6 * time.Hour),
+		Idle: Duration(150 * time.Second), Handshake: Duration(10 * time.Second), Skew: Duration(5 * time.Minute), Again: Duration(6 * time.Hour), Remind: Duration(24 * time.Hour), AllWell: "Mon 09:00",
 		MailsADay: 20, MaxConns: 32, MaxFile: 1 << 30, MaxDay: 8 << 30, MinFree: 1 << 30, WarnUsed: 80,
 	}
 }
 
 func (l Limits) check() error {
-	if l.Silent <= 0 || l.Restart <= 0 || l.MaxAway <= 0 || l.Idle <= 0 || l.Handshake <= 0 || l.Skew <= 0 || l.Again <= 0 ||
+	if l.Silent <= 0 || l.Restart <= 0 || l.MaxAway <= 0 || l.Idle <= 0 || l.Handshake <= 0 || l.Skew <= 0 || l.Again <= 0 || l.Remind <= 0 ||
 		l.MailsADay < 1 || l.MaxConns < 1 || l.MaxFile < 1 || l.MaxDay < 1 || l.WarnUsed < 1 || l.WarnUsed > 100 {
 		return errors.New("limits: every one of them has to be more than nothing")
 	}
 	if l.Idle >= l.Silent {
 		return errors.New("limits: idle has to be shorter than silent, or a dead connection keeps the next one out until the alarm")
 	}
-	return nil
+	_, _, err := weekly(l.AllWell)
+	return err
 }
 
 const (
@@ -112,7 +117,6 @@ type stream struct {
 	conn      net.Conn  // the one that may append
 	turned    time.Time // when another one was turned away while conn was there
 	last      time.Time // when a line came, or the start; its monotonic part is what counts
-	silent    bool      // the alarm was raised
 	marked    auditstream.Head
 	markedAt  time.Time
 	clockSaid bool
@@ -126,11 +130,14 @@ func New(opt Options) (*Server, error) {
 	if opt.Now == nil {
 		opt.Now = time.Now
 	}
+	if opt.Steady == nil {
+		opt.Steady = time.Now
+	}
 	if opt.Log == nil {
 		opt.Log = func(string) {}
 	}
 	s := &Server{opt: opt, streams: map[string]*stream{}, slots: make(chan struct{}, opt.Limits.MaxConns), from: map[string]int{}}
-	s.alarms = newAlarms(&alarms{data: opt.Data, state: opt.State, name: opt.Name, again: time.Duration(opt.Limits.Again), aDay: opt.Limits.MailsADay, send: opt.Send, now: opt.Now, log: opt.Log})
+	s.alarms = newAlarms(&alarms{data: opt.Data, state: opt.State, name: opt.Name, again: time.Duration(opt.Limits.Again), aDay: opt.Limits.MailsADay, remind: time.Duration(opt.Limits.Remind), allWell: opt.Limits.AllWell, status: s.status, send: opt.Send, now: opt.Now, log: opt.Log})
 	for i, snd := range opt.Senders {
 		for _, c := range s.certs {
 			if c.Equal(snd.Cert) {
@@ -145,7 +152,7 @@ func New(opt Options) (*Server, error) {
 			if s.streams[name] != nil {
 				return nil, fmt.Errorf("the stream %s has two senders", name)
 			}
-			st := &store{data: opt.Data, state: opt.State, stream: name, cert: snd.Cert, maxFile: opt.Limits.MaxFile, now: opt.Now, alarm: s.alarms.Raise}
+			st := &store{data: opt.Data, state: opt.State, stream: name, cert: snd.Cert, maxFile: opt.Limits.MaxFile, now: opt.Now, steady: opt.Steady, alarm: s.alarms.Raise}
 			if err := st.load(); err != nil {
 				return nil, fmt.Errorf("%s: %w", name, err)
 			}
@@ -353,8 +360,8 @@ func (s *Server) append(st *stream, batch [][]byte) (auditstream.Head, auditstre
 		s.alarms.Raise(Alarm{Kind: KindDisk, Stream: name, Head: st.st.kept.Head, Text: fmt.Sprintf("the disk is full (%d MiB free): no line is taken until there is room. The sender keeps them", free>>20)})
 		return auditstream.Head{}, auditstream.NoFull
 	}
-	if st.st.today > s.opt.Limits.MaxDay && strings.HasPrefix(st.st.kept.File, st.st.day()+".") {
-		s.alarms.Raise(Alarm{Kind: KindFlood, Stream: name, Head: st.st.kept.Head, Text: fmt.Sprintf("more than %d MiB in a day: no line is taken until tomorrow. The sender keeps them", s.opt.Limits.MaxDay>>20)})
+	if st.st.over(s.opt.Limits.MaxDay) {
+		s.alarms.Raise(Alarm{Kind: KindFlood, Stream: name, Head: st.st.kept.Head, Text: fmt.Sprintf("more than %d MiB in a day: no line is taken until the 24 hours are over. The sender keeps them", s.opt.Limits.MaxDay>>20)})
 		return auditstream.Head{}, auditstream.NoLimit
 	}
 	was := st.st.kept.Head
@@ -364,10 +371,10 @@ func (s *Server) append(st *stream, batch [][]byte) (auditstream.Head, auditstre
 		return auditstream.Head{}, auditstream.NoFull
 	}
 	if head != was {
-		if st.silent {
+		if s.alarms.End(name) {
 			s.alarms.Raise(Alarm{Kind: KindBack, Stream: name, Head: head, Text: fmt.Sprintf("lines come again, after %s", time.Since(st.last).Round(time.Second))})
 		}
-		st.last, st.silent = time.Now(), false
+		st.last = time.Now()
 		s.clock(st, batch[len(batch)-1])
 	}
 	return head, no
@@ -390,6 +397,22 @@ func (s *Server) clock(st *stream, raw []byte) {
 		s.alarms.Raise(Alarm{Kind: KindClock, Stream: l.Stream, Head: l.Head(), Text: fmt.Sprintf("the sender's clock and this one are %s apart", off.Round(time.Second))})
 	}
 	st.clockSaid = wrong
+}
+
+// status is the newest line of each stream, for the weekly mail.
+func (s *Server) status() string {
+	var b strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(s.streams)) {
+		st := s.streams[name]
+		st.mu.Lock()
+		h, ago := st.st.kept.Head, time.Since(st.last)
+		st.mu.Unlock()
+		fmt.Fprintf(&b, "%s  line %d of life %s, %s ago\n    %s\n", name, h.N, h.Life, ago.Round(time.Second), h.Hash)
+	}
+	if free, total, err := s.opt.Data.Space(); err == nil {
+		fmt.Fprintf(&b, "disk  %d GiB free of %d\n", free>>30, total>>30)
+	}
+	return b.String()
 }
 
 // cause is an error without the path it names.
@@ -436,8 +459,7 @@ func (s *Server) look() {
 		case away:
 			limit, text = s.opt.Limits.MaxAway, "nothing has come for %s since the host went down with a goodbye"
 		}
-		if quiet := time.Since(st.last); quiet > time.Duration(limit) && !st.silent {
-			st.silent = true
+		if quiet := time.Since(st.last); quiet > time.Duration(limit) && !s.alarms.Lasts(classSilent, name) {
 			s.alarms.Raise(Alarm{Kind: KindSilent, Stream: name, Head: st.st.kept.Head, Text: fmt.Sprintf(text, quiet.Round(time.Second))})
 		}
 		if head := st.st.kept.Head; head != st.marked && time.Since(st.markedAt) >= markEvery {

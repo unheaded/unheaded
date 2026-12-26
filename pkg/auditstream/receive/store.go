@@ -18,6 +18,7 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -40,9 +41,21 @@ type store struct {
 	size int64
 	kept snapshot
 
-	ring  [ringSize]string // hashes of the newest numbers, by number
-	today int64            // bytes taken in the file's day
-	begun []time.Time      // when lives began, the last day's
+	ring [ringSize]string // hashes of the newest numbers, by number
+	// steady is a clock that only runs forward: the limits of a day hold by it,
+	// whatever the time is said to be.
+	steady  func() time.Time
+	taken   int64 // bytes since takenAt
+	takenAt time.Time
+	begun   []time.Time // when the stream changed its life, the last day's
+
+	// doubt is a file whose bytes from size on may be on no disk: a write or a
+	// sync failed. They are cut off before anything is read from it.
+	doubt struct {
+		file string
+		size int64
+	}
+	ahead bool // it was said that the clock had been ahead
 }
 
 const (
@@ -60,6 +73,7 @@ type snapshot struct {
 	File  string                      `json:"file"` // the file it stands before
 	Head  auditstream.Head            `json:"head"`
 	Lives map[string]auditstream.Head `json:"lives"` // the end of each life
+	Order []string                    `json:"order"` // and which came first: the oldest are forgotten
 	Again int64                       `json:"again"` // lines of this life up to here were in the last one too
 	Rows  rows                        `json:"rows"`
 	Mode  mode                        `json:"mode"` // what the last line said of the time after it
@@ -72,6 +86,7 @@ func (s *snapshot) clone() snapshot {
 	for k, v := range s.Lives {
 		c.Lives[k] = v
 	}
+	c.Order = slices.Clone(s.Order)
 	return c
 }
 
@@ -135,7 +150,10 @@ func (s *store) load() error {
 	if err != nil {
 		return err
 	}
-	s.kept, s.cur, s.size, s.today = snapshot{}, nil, 0, 0
+	if err := s.settle(); err != nil {
+		return err
+	}
+	s.kept, s.cur, s.size = snapshot{}, nil, 0
 	s.ring = [ringSize]string{}
 	if !s.readState("begin", &s.kept) && len(names) > 0 {
 		s.alarm(Alarm{Kind: KindReceiver, Stream: s.stream, Text: "what this receiver knew before its newest file is gone; every file is read again"})
@@ -168,6 +186,25 @@ func (s *store) load() error {
 	return nil
 }
 
+// settle cuts off what a failed write or sync left behind.
+func (s *store) settle() error {
+	if s.doubt.file == "" {
+		return nil
+	}
+	f, err := s.data.Append(path.Join(s.dir(), s.doubt.file))
+	if err != nil {
+		return err
+	}
+	if err := errors.Join(f.Truncate(s.doubt.size), f.Sync(), f.Close()); err != nil {
+		return err
+	}
+	s.doubt.file = ""
+	return nil
+}
+
+// tail is more than one batch can leave on a disk without a sync.
+const tail = 2*batchBytes + auditstream.MaxLine
+
 func (s *store) scan(name string, last bool) error {
 	full := path.Join(s.dir(), name)
 	f, err := s.data.Open(full)
@@ -181,6 +218,7 @@ func (s *store) scan(name string, last bool) error {
 	}
 	r := auditstream.NewReader(io.NewSectionReader(f, 0, size))
 	var good int64
+	odd := 0
 	for {
 		b, err := auditstream.ReadLine(r)
 		if err != nil {
@@ -191,7 +229,8 @@ func (s *store) scan(name string, last bool) error {
 			break
 		}
 		if v := s.judge(l); v == auditstream.Old || v == auditstream.Same || v == auditstream.Fork {
-			break
+			// append would have refused it; it is whole, so it stays where it is.
+			odd++
 		}
 		s.take(l, nil)
 		good += int64(len(b)) + 1
@@ -204,10 +243,10 @@ func (s *store) scan(name string, last bool) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
+	if odd > 0 {
+		s.alarm(Alarm{Kind: KindReceiver, Stream: s.stream, Text: fmt.Sprintf("%d lines of the file %s do not follow what stands before them", odd, name)})
+	}
 	if !last {
-		if day, _, _ := parseName(name); strings.HasPrefix(s.kept.File, day+".") {
-			s.today += size
-		}
 		if len(rest) > 0 {
 			s.alarm(Alarm{Kind: KindReceiver, Stream: s.stream, Text: fmt.Sprintf("the closed file %s is not as it was written, after byte %d", name, good)})
 		}
@@ -215,10 +254,12 @@ func (s *store) scan(name string, last bool) error {
 	}
 	s.kept.File = name // also where what was known before is gone
 	s.size = good
-	s.today += good
 	if len(rest) > 0 {
 		if err := s.setAside(name, rest); err != nil {
 			return err
+		}
+		if len(rest) > tail {
+			s.alarm(Alarm{Kind: KindReceiver, Stream: s.stream, Text: fmt.Sprintf("%d bytes at the end of %s are no lines: more than a power loss leaves", len(rest), name)})
 		}
 	}
 	s.cur, err = s.data.Append(full)
@@ -230,10 +271,14 @@ func (s *store) scan(name string, last bool) error {
 		}
 		return nil
 	}
-	if err != nil || len(rest) == 0 {
+	if err == nil && len(rest) > 0 {
+		err = errors.Join(s.cur.Truncate(good), s.cur.Sync())
+	}
+	if err != nil {
 		return err
 	}
-	return errors.Join(s.cur.Truncate(good), s.cur.Sync())
+	// What is read here may be in memory only. It is said to be on the disk next.
+	return s.data.Rewrite(full, max(0, good-tail))
 }
 
 // setAside keeps the end of a file that is no line, beside the files.
@@ -273,7 +318,11 @@ func (s *store) take(l *auditstream.Line, say func(Alarm)) {
 		ended, err2 := time.Parse(time.RFC3339, k.Ended)
 		if err1 == nil && err2 == nil && booted.Before(ended.Add(-time.Minute)) {
 			say(Alarm{Kind: KindStayedUp, Stream: s.stream, Head: l.Head(), Text: "its goodbye said the host was going down, and the host has been up since before that"})
+		} else if err1 != nil && l.N != 1 {
+			say(Alarm{Kind: KindStayedUp, Stream: s.stream, Head: l.Head(), Text: "after the goodbye of its host it began without saying when the host did"})
 		}
+	} else if k.Mode == away && say != nil {
+		say(Alarm{Kind: KindStayedUp, Stream: s.stream, Head: l.Head(), Text: "its goodbye said the host was going down, and it went on without a beginning"})
 	}
 	k.Mode, k.Ended = live, ""
 	if own != nil && own.Kind == auditstream.KindGoodbye {
@@ -285,21 +334,23 @@ func (s *store) take(l *auditstream.Line, say func(Alarm)) {
 			say(Alarm{Kind: KindBadLine, Stream: s.stream, Head: l.Head(), Text: "a goodbye the sender's key did not sign"})
 		}
 	}
+	if own != nil && own.Kind == auditstream.KindWaiting && say != nil {
+		say(Alarm{Kind: KindWaiting, Stream: s.stream, Head: l.Head(), Text: "the sender's spool is full, and a source there has begun to wait: what it throws away before there is room is lost"})
+	}
 	k.Rows.take(l, l.N <= k.Again, func(text string) {
 		if say != nil {
 			say(Alarm{Kind: KindRows, Stream: s.stream, Head: l.Head(), Text: text})
 		}
 	})
 	k.Head = l.Head()
+	if _, known := k.Lives[l.Life]; !known {
+		k.Order = append(k.Order, l.Life)
+	}
 	k.Lives[l.Life] = k.Head
 	s.ring[l.N%ringSize] = l.Hash
-	if len(k.Lives) > maxLives {
-		for life := range k.Lives {
-			if life != l.Life {
-				delete(k.Lives, life)
-				break
-			}
-		}
+	if len(k.Order) > maxLives {
+		delete(k.Lives, k.Order[0])
+		k.Order = k.Order[1:]
 	}
 }
 
@@ -308,6 +359,10 @@ func (s *store) take(l *auditstream.Line, say func(Alarm)) {
 func (s *store) day() string {
 	day := s.now().UTC().Format(time.DateOnly)
 	if d, _, ok := parseName(s.kept.File); ok && d > day {
+		if !s.ahead {
+			s.ahead = true
+			s.alarm(Alarm{Kind: KindClock, Stream: s.stream, Text: "this receiver's clock was at " + d + " once and is behind that now: until then its files keep that day's name"})
+		}
 		return d
 	}
 	return day
@@ -318,8 +373,6 @@ func (s *store) roll(day string) error {
 	n := 1
 	if d, was, ok := parseName(s.kept.File); ok && d == day {
 		n = was + 1
-	} else {
-		s.today = 0
 	}
 	next := s.kept.clone()
 	next.File = fileName(day, n)
@@ -366,7 +419,13 @@ func (s *store) append(raw [][]byte) (auditstream.Head, auditstream.Refusal, err
 			break
 		}
 		h := s.kept.Head
-		switch s.judge(l) {
+		verdict := s.judge(l)
+		if l.Life != h.Life && h.N > 0 && (verdict == auditstream.Gap || verdict == auditstream.Begins) && !s.mayBegin() {
+			say(Alarm{Kind: KindBegins, Stream: s.stream, Head: h, Text: fmt.Sprintf("more than %d new lives in a day", livesADay)})
+			refused = auditstream.NoLimit
+			break
+		}
+		switch verdict {
 		case auditstream.Same:
 			continue
 		case auditstream.Old:
@@ -385,11 +444,6 @@ func (s *store) append(raw [][]byte) (auditstream.Head, auditstream.Refusal, err
 			}
 			say(Alarm{Kind: KindGap, Stream: s.stream, Head: l.Head(), Text: fmt.Sprintf("lines %d to %d are missing", from, l.N-1)})
 		case auditstream.Begins:
-			if h.N > 0 && !s.mayBegin() {
-				say(Alarm{Kind: KindBegins, Stream: s.stream, Head: h, Text: fmt.Sprintf("more than %d new lives in a day", livesADay)})
-				refused = auditstream.NoLimit
-				break
-			}
 			if h.N > 0 {
 				say(Alarm{Kind: KindBegins, Stream: s.stream, Head: h, Text: beginsText(l.Own(), h)})
 			}
@@ -403,6 +457,7 @@ func (s *store) append(raw [][]byte) (auditstream.Head, auditstream.Refusal, err
 	}
 	if err := s.write(out.Bytes(), before); err != nil {
 		s.close()
+		s.kept = before // nothing of them counts, not even for what look saves
 		return auditstream.Head{}, "", err
 	}
 	for _, a := range alarms {
@@ -423,7 +478,7 @@ func beginsText(o *auditstream.Own, h auditstream.Head) string {
 }
 
 func (s *store) mayBegin() bool {
-	now := s.now()
+	now := s.steady()
 	for len(s.begun) > 0 && now.Sub(s.begun[0]) > 24*time.Hour {
 		s.begun = s.begun[1:]
 	}
@@ -450,16 +505,32 @@ func (s *store) write(b []byte, before snapshot) error {
 		}
 	}
 	if _, err := s.cur.Write(b); err != nil {
-		// Best effort: load does it again.
-		_ = s.cur.Truncate(s.size)
+		s.fail()
 		return err
 	}
 	if err := s.cur.Sync(); err != nil {
+		s.fail()
 		return err
 	}
 	s.size += int64(len(b))
-	s.today += int64(len(b))
+	s.taken += int64(len(b))
 	return nil
+}
+
+// fail remembers up to where the open file is good, and cuts the rest off at
+// once if the disk lets it; load does it before it reads anything otherwise.
+func (s *store) fail() {
+	s.doubt.file, s.doubt.size = s.kept.File, s.size
+	_ = s.settle()
+}
+
+// over reports whether the stream has brought more than most bytes in a day of
+// the steady clock.
+func (s *store) over(most int64) bool {
+	if now := s.steady(); s.takenAt.IsZero() || now.Sub(s.takenAt) >= 24*time.Hour {
+		s.taken, s.takenAt = 0, now
+	}
+	return s.taken > most
 }
 
 func (s *store) close() {

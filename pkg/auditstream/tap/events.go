@@ -34,7 +34,10 @@ type AuditEvents struct {
 // DefaultEventsPoll is how often the table is asked.
 const DefaultEventsPoll = 2 * time.Second
 
-const eventsBatch = 200
+const eventsBatch = 10 // a row may hold 4 MiB (migration 078)
+
+// maxDetails is what of a row's JSON a line can hold; a variable for the test.
+var maxDetails = 400 << 10
 
 // Name implements Tap.
 func (t *AuditEvents) Name() string { return auditstream.SourceAuditEvents }
@@ -136,6 +139,9 @@ func rowRecord(r *chain.Row) (auditstream.Record, error) {
 			why = "it holds a secret"
 		}
 	}
+	if r.Unreadable != "" {
+		why = r.Unreadable
+	}
 	if len(data) > maxRow {
 		why = "it is too long"
 	}
@@ -166,12 +172,13 @@ func WellRows(db *sql.DB) func(ctx context.Context, from int64, most int) ([]*ch
 			actor_id, actor_type, actor_name,
 			resource_id, resource_type,
 			source_ip, source_service, request_id,
-			details::text, previous_hash, hash, signature,
+			CASE WHEN octet_length(details::text) <= $3 THEN details::text ELSE '' END, previous_hash, hash, signature,
 			CASE WHEN isfinite(recorded_at) THEN (extract(epoch FROM recorded_at) * 1000000)::bigint END,
-			hash_version, chain_seq, chain_hash
+			hash_version, chain_seq, chain_hash,
+			CASE WHEN octet_length(details::text) <= $3 THEN '' ELSE 'it is too long' END
 		FROM audit_events WHERE chain_seq >= $1 ORDER BY chain_seq LIMIT $2`
 	return func(ctx context.Context, from int64, most int) ([]*chain.Row, error) {
-		rows, err := db.QueryContext(ctx, query, from, most)
+		rows, err := db.QueryContext(ctx, query, from, most, maxDetails)
 		if err != nil {
 			return nil, err
 		}
@@ -183,7 +190,7 @@ func WellRows(db *sql.DB) func(ctx context.Context, from int64, most int) ([]*ch
 				&r.ActorID, &r.ActorType, &r.ActorName, &r.ResourceID, &r.ResourceType,
 				&r.SourceIP, &r.SourceService, &r.RequestID,
 				&r.Details, &r.PreviousHash, &r.Hash, &r.Signature,
-				&r.RecordedAt, &r.Version, &r.Seq, &r.ChainHash); err != nil {
+				&r.RecordedAt, &r.Version, &r.Seq, &r.ChainHash, &r.Unreadable); err != nil {
 				return nil, err
 			}
 			out = append(out, &r)
