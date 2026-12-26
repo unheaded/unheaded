@@ -162,8 +162,8 @@ const (
 	// `try-restart` of unheaded-vor.service
 	// (deploy/polkit/61-unheaded-vor-refresh.rules). With it this tier is
 	// full: 16720-16759 are all assigned. Next free, in uids.go, sysusers
-	// and the hosts' passwd on 2026-11-15: 16764 (Gnostic tier), and
-	// 16718-16719 in the telemetry tier (16714-16717: ADR-149).
+	// and the hosts' passwd on 2026-11-15: 16764 (Gnostic tier). The telemetry
+	// tier is full too since 2026-12-25 (16719, DailyReport).
 	VorRefresh = 16758
 	// AllInOneDev is the Dockerfile's default stage: every service under one
 	// supervisord in one container (development only), so one account.

@@ -25,7 +25,9 @@ Type=oneshot
 # repository, once there is one (wiki/Service-Warden.md, "The daily report").
 EnvironmentFile=-/etc/unheaded/ci-status.env
 ExecStart=/usr/local/lib/unheaded/monitoring/ci-status-textfile.sh /var/lib/unheaded/textfile
-TimeoutStartSec=60s
+# Eight questions at most, two about this repository and two about each of three
+# others, of 20 seconds each.
+TimeoutStartSec=200s
 
 User=unheaded-ci-status
 Group=unheaded-ci-status

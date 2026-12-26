@@ -3250,7 +3250,10 @@ expectations:
   # === lane report (S-MONITOR-MONITORS Phase 8): the daily signed report ======
   # The timer that signs and pushes it, the time the remote last took one, and the
   # job outside that waits for it, whose own runs west reads: each leg watches the
-  # other. All planned until Step 247, the sitting that makes the repository.
+  # other. That job has three rows, because it can be quiet, red, or switched off, and
+  # each wants something else done. Whether there is to be a report at all is not decided
+  # (Stevie, 2026-12-25: likes it, not now, to be talked over before the ADR is final), so
+  # all five are planned: nothing evaluates them, and nothing is missing.
   - signal: west/timer/unheaded-daily-report
     host: west
     kind: timer
@@ -3259,7 +3262,7 @@ expectations:
     absence: "west sends no daily report; the job outside the house goes red, and with west dark that is the only word anybody gets"
     owner: stevie
     runbook: wiki/Expectations.md#when-both-hosts-are-dark
-    status: "planned: installed at the sitting of S-MONITOR-MONITORS Step 247, once the report's repository and its two keys exist"
+    status: "planned: Stevie has not decided whether west sends a report; if so, installed at the sitting of S-MONITOR-MONITORS Step 247"
     since: "2026-12-25"
     decided: ADR-116, answer 1
   - signal: west/series/daily-report
@@ -3273,7 +3276,7 @@ expectations:
     absence: "the repository has taken no daily report from west for over a day, or never: a timer that runs with nowhere to send looks well and is not"
     owner: stevie
     runbook: wiki/Expectations.md#when-both-hosts-are-dark
-    status: "planned: no report is sent before the sitting of S-MONITOR-MONITORS Step 247"
+    status: "planned: Stevie has not decided whether west sends a report; none is sent before the sitting of S-MONITOR-MONITORS Step 247"
     since: "2026-12-25"
     decided: ADR-116, answer 1
     note: "there is no series until a push was taken; unheaded_daily_report_configured says whether there is a remote at all"
@@ -3285,10 +3288,40 @@ expectations:
     over: "time() - max(unheaded_ci_extra_run_finished_timestamp_seconds{workflow=\"expect-report.yml\"}) > 172800 or absent(unheaded_ci_extra_run_finished_timestamp_seconds{workflow=\"expect-report.yml\"})"
     max_silence: "1h"
     produced_by: unheaded-ci-status.service
-    absence: "the job outside the house that waits for the daily report has not run for two days: if west goes dark now, nobody is told"
+    absence: "the job outside the house that waits for the daily report has not run for two days, red or green: if west goes dark now, nobody is told"
     owner: stevie
     runbook: wiki/Expectations.md#when-both-hosts-are-dark
-    status: "planned: the job is copied into the report's repository, and that repository named in CI_STATUS_EXTRA_REPOS, at the sitting of S-MONITOR-MONITORS Step 247"
+    status: "planned: Stevie has not decided whether west sends a report; if so, the job is copied into the report's repository, and that named in CI_STATUS_EXTRA_REPOS, at the sitting of S-MONITOR-MONITORS Step 247"
     since: "2026-12-25"
     decided: ADR-116, answer 1
-    note: "form over, because the job runs once a day by its own schedule and the timer that asks runs every 10m; 172800 is twice its period. GitHub switches a schedule off after 60 days in which nothing happened in the repository, and starts it late when busy; no kind workflow, because the file is not in this repository's .github/workflows"
+    note: "form over, because the job runs once a day by its own schedule and the timer that asks runs every 10m; 172800 is twice its period. GitHub starts a schedule late when it is busy; no kind workflow, because the file is not in this repository's .github/workflows"
+  - signal: west/series/daily-report-job-red
+    host: west
+    kind: series
+    match: "unheaded_ci_extra_run_success{workflow=\"expect-report.yml\"}"
+    form: over
+    over: "min(unheaded_ci_extra_run_success{workflow=\"expect-report.yml\"}) == 0"
+    max_silence: "1h"
+    produced_by: unheaded-ci-status.service
+    absence: "the job outside the house ran and is red: it has no report that holds, or it is broken itself, and then it could not tell a dark house from a bright one"
+    owner: stevie
+    runbook: wiki/Expectations.md#when-both-hosts-are-dark
+    status: "planned: Stevie has not decided whether west sends a report; if so, the job is copied into the report's repository, and that named in CI_STATUS_EXTRA_REPOS, at the sitting of S-MONITOR-MONITORS Step 247"
+    since: "2026-12-25"
+    decided: ADR-116, answer 1
+    note: "GitHub mails the same to whoever last changed the schedule; this is for the day that mail is not seen. The report may have been pushed after the job looked: the row clears with the next green run"
+  - signal: west/series/daily-report-job-off
+    host: west
+    kind: series
+    match: "unheaded_ci_extra_workflow_active{workflow=\"expect-report.yml\"}"
+    form: over
+    over: "min(unheaded_ci_extra_workflow_active{workflow=\"expect-report.yml\"}) == 0"
+    max_silence: "1h"
+    produced_by: unheaded-ci-status.service
+    absence: "GitHub no longer runs the job outside the house: it is switched off, and stays so until somebody switches it on"
+    owner: stevie
+    runbook: wiki/Expectations.md#when-both-hosts-are-dark
+    status: "planned: Stevie has not decided whether west sends a report; if so, the job is copied into the report's repository, and that named in CI_STATUS_EXTRA_REPOS, at the sitting of S-MONITOR-MONITORS Step 247"
+    since: "2026-12-25"
+    decided: ADR-116, answer 1
+    note: "said within the hour, where the job not running shows after two days. GitHub does it by itself after 60 days in which nothing happened in the repository"

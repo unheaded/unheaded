@@ -46,8 +46,11 @@
 #
 #   unheaded_ci_extra_run_finished_timestamp_seconds{repo,workflow}
 #   unheaded_ci_extra_run_success{repo,workflow}   1 if that scheduled run succeeded
+#   unheaded_ci_extra_workflow_active{repo,workflow}   1 while GitHub runs the
+#              workflow at all, 0 once it is switched off (after 60 days in
+#              which nothing happened in the repository, or by a hand)
 #
-# One question a repository, held to the same bounds. When one does not answer,
+# Two questions a repository, held to the same bounds. When one does not answer,
 # that whole file stays as it was and the exit code is 1; ci_status.prom is
 # written before any of them is asked.
 #
@@ -63,7 +66,8 @@
 #                     1 to 1000 (default 64)
 #   CI_STATUS_MAX_BYTES       the largest answer taken, 1000 to 64000000
 #                     (default 4000000; 30 runs are about 400 kB)
-#   CI_STATUS_EXTRA_REPOS     other public repositories, owner/repo, at most 5,
+#   CI_STATUS_EXTRA_REPOS     other public repositories, owner/repo, at most 3 (the
+#                     API answers 60 questions an hour without a token),
 #                     separated by spaces (default none)
 #   CI_STATUS_NOW     the clock in Unix seconds, for the test
 set -euo pipefail
@@ -102,7 +106,7 @@ taken() {
 [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "ci-status: CI_STATUS_REPO $repo is not owner/repo" >&2; exit 2; }
 [[ "$branch" =~ ^[A-Za-z0-9_./-]+$ ]] || { echo "ci-status: CI_STATUS_BRANCH $branch is not a branch name" >&2; exit 2; }
 read -ra extra <<<"${CI_STATUS_EXTRA_REPOS:-}"
-((${#extra[@]} <= 5)) || { echo "ci-status: CI_STATUS_EXTRA_REPOS names more than 5 repositories" >&2; exit 2; }
+((${#extra[@]} <= 3)) || { echo "ci-status: CI_STATUS_EXTRA_REPOS names more than 3 repositories" >&2; exit 2; }
 for r in "${extra[@]}"; do
     [[ "$r" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || { echo "ci-status: CI_STATUS_EXTRA_REPOS: $r is not owner/repo" >&2; exit 2; }
 done
@@ -174,6 +178,7 @@ if ((${#extra[@]} == 0)); then
 fi
 left="leaving ${dir}/ci_status_extra.prom as it was"
 runs="" # one line a workflow: repo, file, when it finished, 1 or 0
+states="" # one line a workflow: repo, file, 1 or 0
 for r in "${extra[@]}"; do
     xbody="$(curl -fsS -m 20 --max-filesize "$max_bytes" -H 'Accept: application/vnd.github+json' \
         "${api}/repos/${r}/actions/runs?event=schedule&status=completed&per_page=${scheduled}")" || {
@@ -193,8 +198,23 @@ for r in "${extra[@]}"; do
       | "\($repo) \(.file) \(.at) \(.ok)"
     ')" || { echo "ci-status: unexpected API answer for ${r}; ${left}" >&2; exit 1; }
     [[ -z "$more" ]] || runs+="$more"$'\n'
+    # Every word but "active" is a workflow that does not run: one GitHub
+    # thinks of later must not read as well.
+    xbody="$(curl -fsS -m 20 --max-filesize "$max_bytes" -H 'Accept: application/vnd.github+json' \
+        "${api}/repos/${r}/actions/workflows?per_page=100")" || {
+        echo "ci-status: GitHub API unreachable for the workflows of ${r}; ${left}" >&2
+        exit 1
+    }
+    ((${#xbody} <= max_bytes)) || { echo "ci-status: the workflows of ${r} are over CI_STATUS_MAX_BYTES; ${left}" >&2; exit 1; }
+    more="$(printf '%s' "$xbody" | jq -r --arg repo "$r" '
+      if (.workflows | type) != "array" then error("no workflows") else . end
+      | .workflows[]
+      | select(.state != "deleted" and ((.path // "") | test("^\\.github/workflows/[A-Za-z0-9._-]{1,100}\\.ya?ml$")))
+      | "\($repo) \(.path | sub("^\\.github/workflows/"; "")) \(if .state == "active" then 1 else 0 end)"
+    ')" || { echo "ci-status: unexpected API answer for the workflows of ${r}; ${left}" >&2; exit 1; }
+    [[ -z "$more" ]] || states+="$more"$'\n'
 done
-if (($(grep -c . <<<"$runs") > max_workflows)); then
+if (($(grep -c . <<<"$runs") > max_workflows || $(grep -c . <<<"$states") > max_workflows)); then
     echo "ci-status: the other repositories name more workflows than CI_STATUS_MAX_WORKFLOWS ${max_workflows}; ${left}" >&2
     exit 1
 fi
@@ -207,6 +227,9 @@ trap 'rm -f "$tmp"' EXIT
     echo "# HELP unheaded_ci_extra_run_success 1 if that run succeeded"
     echo "# TYPE unheaded_ci_extra_run_success gauge"
     while read -r r file _ ok; do [[ -z "$r" ]] || echo "unheaded_ci_extra_run_success{repo=\"$r\",workflow=\"$file\"} $ok"; done <<<"$runs"
+    echo "# HELP unheaded_ci_extra_workflow_active 1 while GitHub runs that workflow, 0 once it is switched off"
+    echo "# TYPE unheaded_ci_extra_workflow_active gauge"
+    while read -r r file ok; do [[ -z "$r" ]] || echo "unheaded_ci_extra_workflow_active{repo=\"$r\",workflow=\"$file\"} $ok"; done <<<"$states"
 } > "$tmp"
 chmod 0644 "$tmp"
 mv -f "$tmp" "${dir}/ci_status_extra.prom"
