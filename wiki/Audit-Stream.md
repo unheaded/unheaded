@@ -79,7 +79,9 @@ Try it before it leaves the house: `echo 'mytool start bob' | audit-sender show 
 
 Every other text (what sshd or logind say of themselves, auditd's other records) is shown, but for the value behind a name that has `pass`, `token`, `secret`, `key` and the like in it, a login in an URL, tokens known by their first letters, a long word of capitals, small letters and digits, e-mail addresses, and all that auditd recorded of a terminal's keys.
 
-**What still gets through** is a plain word in a place that is shown: a file or directory named by it, the value of an option the table calls harmless (`psql -U WORD`), a program's name. Measured on 2026-12-26 with 292 command lines in six lists, and with a secret put in the place of a random word of 20,000 real commands of west: a made-up looking secret 0 of 292 and 5 of 20,000; a plain word 6 of 292 and 1,336 of 20,000, half of those as the name of a program or a setting.
+**What still gets through:** a password that is a plain word (`swordfish`) leaves the house readable in about 7 of 100 places of a command line, because it stands where a file name, an option's harmless value or a program's name is shown; so never type a password on a command line: let the program ask for it, or give it a file (`--password-file`, `PGPASSFILE`) or a credential of systemd, and if one was typed, change it.
+
+Measured on 2026-12-26 with a secret put in the place of a random word of 20,000 real commands of west: the plain word 1,336 times, half of them as the name of a program or a setting; one with capitals, small letters and digits 5 times, after the rule had been mended by the same measure. In 247 lines written by hand, the plain word once and the other never.
 
 What it costs, on nine of auditd's files of that day: 47 of 100 commands stay readable whole, 48 in part, 5 show the program's name and options only.
 
