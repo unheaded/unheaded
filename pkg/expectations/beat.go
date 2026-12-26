@@ -25,11 +25,12 @@ const (
 
 // The states of the sender's alert path, as its warden sees it.
 const (
-	PathOK        = "ok"         // the mailer answered and has a recent pipeline receipt
-	PathNoReceipt = "no-receipt" // the mailer answered; Alertmanager has gone silent
-	PathNoRelay   = "no-relay"   // the mailer answered; its relay refused its last mail and mail is owed
-	PathNoAnswer  = "no-answer"  // the mailer did not answer its own host's warden
-	PathUnknown   = "unknown"    // not asked yet
+	PathOK          = "ok"           // the mailer answered and has a recent pipeline receipt
+	PathNoReceipt   = "no-receipt"   // the mailer answered; Alertmanager has gone silent
+	PathNoRelay     = "no-relay"     // the mailer answered; its relay refused its last mail and mail is owed
+	PathRelaySilent = "relay-silent" // the mailer answered; its relay takes mail whole and does not answer, twice in a row or more: what it was given may not have arrived
+	PathNoAnswer    = "no-answer"    // the mailer did not answer its own host's warden
+	PathUnknown     = "unknown"      // not asked yet
 )
 
 // What a mailer is to the day's digest. Two mailers must not both be the
@@ -103,12 +104,16 @@ type AlertPath struct {
 	// Role is what the sender's mailer last said it is, RolePrimary or
 	// RoleStandby; empty while it has never answered.
 	Role string `json:"role,omitempty"`
-	// Since and Owed go with PathNoRelay and with no other state: since when
-	// the relay has refused (Unix seconds, the mailer's clock), and how many
+	// Since and Owed go with PathNoRelay and PathRelaySilent and with no other
+	// state: since when the relay has refused or not answered (Unix seconds,
+	// the mailer's clock), and how many
 	// mails that go at once (an intrusion page) wait for it. "ok" is about
 	// mail that went out, not about a mailer that runs.
 	Since int64 `json:"since,omitempty"`
 	Owed  int   `json:"owed,omitempty"`
+	// Open is how many alerts the sender's mailer holds open, whatever the
+	// state: a digest of the other mailer has them not, and says how many.
+	Open int `json:"open,omitempty"`
 }
 
 // BeatAnswer is what a mailer answers its own host's warden for a beat it
@@ -191,21 +196,21 @@ func (p AlertPath) validate() error {
 			errs = append(errs, errors.New("alert_path ok without a receipt"))
 		}
 	case PathNoReceipt, PathNoAnswer, PathUnknown:
-	case PathNoRelay:
+	case PathNoRelay, PathRelaySilent:
 		if p.Since <= 0 {
-			errs = append(errs, errors.New("alert_path no-relay without a since time"))
+			errs = append(errs, errors.New("alert_path no-relay or relay-silent without a since time"))
 		}
 	default:
 		errs = append(errs, errors.New("alert_path state is not known"))
 	}
-	if p.State != PathNoRelay && (p.Since != 0 || p.Owed != 0) {
-		errs = append(errs, errors.New("alert_path since and owed go with no-relay only"))
+	if p.State != PathNoRelay && p.State != PathRelaySilent && (p.Since != 0 || p.Owed != 0) {
+		errs = append(errs, errors.New("alert_path since and owed go with no-relay and relay-silent only"))
 	}
 	if p.Since < 0 || p.Since > maxUnix {
 		errs = append(errs, errors.New("alert_path since is not a time"))
 	}
-	if p.Owed < 0 || p.Owed > maxSignals {
-		errs = append(errs, errors.New("alert_path owed is not a count"))
+	if min(p.Owed, p.Open) < 0 || max(p.Owed, p.Open) > maxSignals {
+		errs = append(errs, errors.New("alert_path owed or open is not a count"))
 	}
 	if p.LastReceipt < 0 || p.LastReceipt > maxUnix {
 		errs = append(errs, errors.New("last_receipt is not a time"))

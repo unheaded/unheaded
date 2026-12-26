@@ -85,6 +85,9 @@ func TestBeatRefused(t *testing.T) {
 		"no relay and no since":     func(b *Beat) { b.Path = AlertPath{State: PathNoRelay, Owed: 1} },
 		"since with a relay":        func(b *Beat) { b.Path.Since = 1798160000 },
 		"owed with a relay":         func(b *Beat) { b.Path.Owed = 2 },
+		"relay silent, no since":    func(b *Beat) { b.Path = AlertPath{State: PathRelaySilent, Owed: 1} },
+		"open below nothing":        func(b *Beat) { b.Path.Open = -1 },
+		"open past all count":       func(b *Beat) { b.Path.Open = maxSignals + 1 },
 		"owed past all count":       func(b *Beat) { b.Path = AlertPath{State: PathNoRelay, Since: 1798160000, Owed: maxSignals + 1} },
 		"owed below nothing":        func(b *Beat) { b.Path = AlertPath{State: PathNoRelay, Since: 1798160000, Owed: -1} },
 		"refused past the calendar": func(b *Beat) { b.Path = AlertPath{State: PathNoRelay, Since: maxUnix + 1} },
@@ -141,7 +144,8 @@ func TestLargestBeatFits(t *testing.T) {
 		b.Findings = append(b.Findings, BeatFinding{fmt.Sprintf("%s/%s/%s%02d", host, KindLogSource, strings.Repeat("f", 62), i), maxUnix})
 		b.Manual = append(b.Manual, fmt.Sprintf("%s/%s/%s%02d", host, KindLogSource, strings.Repeat("m", 62), i))
 	}
-	b.Path = AlertPath{State: PathNoRelay, LastReceipt: maxUnix, Role: RolePrimary, Since: maxUnix, Owed: maxSignals}
+	b.Path = AlertPath{State: PathNoRelay, LastReceipt: maxUnix, Role: RolePrimary, Since: maxUnix, Owed: maxSignals, Open: maxSignals}
+	b.Path.State = PathRelaySilent // the longest of the states
 	b.Leaving = true
 	if _, err := b.Encode(); err != nil {
 		t.Fatal(err)
@@ -174,6 +178,13 @@ func TestBeatAnswer(t *testing.T) {
 	}
 	if got, err := DecodeBeatAnswer(bytes.NewReader(raw2)); err != nil || got != refused {
 		t.Fatalf("%+v, %v", got, err)
+	}
+	// The longest answer fits its bound.
+	longest := BeatAnswer{Path: AlertPath{State: PathRelaySilent, LastReceipt: maxUnix, Role: RolePrimary, Since: maxUnix, Owed: maxSignals, Open: maxSignals}, DigestDay: "2026-12-24"}
+	if raw, err := longest.Encode(); err != nil || len(raw) > MaxBeatAnswerBytes {
+		t.Errorf("the longest answer: %d bytes, %v", len(raw), err)
+	} else if got, err := DecodeBeatAnswer(bytes.NewReader(raw)); err != nil || got != longest {
+		t.Errorf("%+v, %v", got, err)
 	}
 	for name, change := range map[string]func(*BeatAnswer){
 		"no role":            func(a *BeatAnswer) { a.Path.Role = "" },
