@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -38,6 +39,8 @@ type mfaState struct {
 	max     int
 	entries map[string]mfaEntry // base64url credential id
 	missing bool                // the file was not there at load
+
+	saveFailed atomic.Bool // the last accepted touch could not be written down, so it was refused
 }
 
 // loadMFAState reads the state file; a missing one is empty, a corrupt one
@@ -82,7 +85,9 @@ func (s *mfaState) advance(id []byte, count uint32, at time.Time) error {
 		return fmt.Errorf("mfa state: more than %d keys", s.max)
 	}
 	s.entries[k] = mfaEntry{SignCount: count, LastUsed: at.UTC()}
-	if err := s.save(); err != nil {
+	err := s.save()
+	s.saveFailed.Store(err != nil)
+	if err != nil {
 		if seen {
 			s.entries[k] = old
 		} else {
