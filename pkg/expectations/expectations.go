@@ -1232,12 +1232,17 @@ const logSourceRunbook = "wiki/Expectations.md#log-source"
 // includeLogSources turns sources.yaml into rows: a shipped source is owed; a
 // gap or a blocked one is known not to arrive and is counted, and named once
 // it is older than defaults.gap_max_age; an excluded one is a decision that
-// nothing should arrive, so it is no row.
+// nothing should arrive, so it is no row. The log of a unit that a unit or
+// timer row gives to a module is the module's: with its switch off the unit is
+// quiet by choice.
 func (f *File) includeLogSources(sources []logsources.Source) []error {
 	var errs []error
-	seen := map[string]bool{}
+	seen, module := map[string]bool{}, map[string]string{}
 	for _, r := range f.Rows {
 		seen[r.Signal] = true
+		if r.Module != "" && (r.Kind == KindUnit || r.Kind == KindTimer) {
+			module[r.Host+"/"+strings.Replace(r.Match, ".timer", ".service", 1)] = r.Module
+		}
 	}
 	for _, s := range sources {
 		if strings.HasPrefix(s.Status, "excluded:") {
@@ -1248,6 +1253,7 @@ func (f *File) includeLogSources(sources []logsources.Source) []error {
 		r := Row{
 			Signal: host + "/" + KindLogSource + "/" + name, Host: host, Kind: KindLogSource, Match: s.Match,
 			Owner: s.Owner, Runbook: logSourceRunbook, Urgency: "none", Note: s.Note, LogKind: s.Kind, LogID: s.ID, Cause: s.Cause, Clock: ClockHostUp,
+			Module:  module[host+"/"+s.Match],
 			Absence: fmt.Sprintf("no line from %s on %s reaches the log store: what it did meanwhile can be read on its own host only, if at all", name, host),
 		}
 		switch {

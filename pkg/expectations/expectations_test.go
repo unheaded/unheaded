@@ -422,6 +422,25 @@ func TestIncludedRows(t *testing.T) {
 	}
 }
 
+// TestLogOfAModulesUnit: with the module's switch off its units are quiet by
+// choice, so the rule on their log goes with the module's own rules.
+func TestLogOfAModulesUnit(t *testing.T) {
+	unit := strings.Replace(unitRow, "    boot: enabled\n", "    boot: enabled\n    module: zhen\n", 1)
+	timer := strings.NewReplacer("west/unit/app", "west/timer/quiet", "kind: unit", "kind: timer", "app.service", "quiet.timer",
+		"boot: enabled", "module: zhen\n    cadence: 24h").Replace(unitRow)
+	f := mustLoad(t, goodHead+unit+timer)
+	for signal, want := range map[string]string{
+		"west/log-source/app": "zhen", "west/log-source/quiet": "zhen", "pihole/log-source/dns": "",
+	} {
+		if r, ok := f.Row(signal); !ok || r.Module != want {
+			t.Errorf("%s: module %q (row %v), want %q", signal, r.Module, ok, want)
+		}
+	}
+	if r, _ := mustLoad(t, goodHead+unitRow).Row("west/log-source/app"); r.Module != "" {
+		t.Errorf("a platform unit's log went to module %q", r.Module)
+	}
+}
+
 func TestHostsAndWatchers(t *testing.T) {
 	f := mustLoad(t, goodHead+unitRow+strings.NewReplacer("west", "east").Replace(unitRow))
 	for _, r := range f.ForHost("west") {

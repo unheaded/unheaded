@@ -96,6 +96,8 @@ These are the windows accepted on 2026-11-03. All must be set but `boot_grace` a
 
 `on_hosts:` lists every `<kind>/<name>` that has rows on more than one host, and every instance of a template unit, with its hosts. The gate holds the list and the rows together both ways: a row that goes is named, and so is a second host that is not listed. A log source is not listed; `sources.yaml` is its own list.
 
+A log source has no `module:` of its own: the log of a unit whose unit or timer row names a module is that module's, and its rule is in the module's file, loaded only while the switch is on.
+
 ## Which hours count
 
 West is off on many nights and east may be off for days. `clock` says what the window counts:
