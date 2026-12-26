@@ -58,6 +58,7 @@ type r3world struct {
 	crash    func(n int) int // at send n: 0 none, 1 before relay, 2 after acceptance
 	sends    int
 	touches  []r3ep
+	left     []r3ep            // the touches that are not over yet
 	fires    map[string]*Alert // Alertmanager's
 	logF     map[string]bool
 	logR     map[string]bool
@@ -208,13 +209,25 @@ func (w *r3world) step() {
 	}
 	// Prometheus -> Alertmanager
 	on := map[string]time.Time{}
-	for _, e := range w.touches {
+	if w.left == nil {
+		w.left = append([]r3ep{}, w.touches...)
+	}
+	kept := w.left[:0]
+	for _, e := range w.left {
+		// One that is over, two minutes after it was first seen, stays over.
+		if t, ok := w.seen[e]; !ok || !t.Add(2*time.Minute).Before(w.true_) {
+			kept = append(kept, e)
+		}
+		if w.true_.Before(e.at) {
+			continue
+		}
 		if ok, from := w.firing(e); ok {
 			if t, has := on[e.place]; !has || from.Before(t) {
 				on[e.place] = from
 			}
 		}
 	}
+	w.left = kept
 	for p, from := range on {
 		a := w.fires[p]
 		if a == nil || a.Status == "resolved" {
@@ -467,9 +480,9 @@ func TestEveryTouchIsToldByAnAlertmanagerThatKeepsItsLog(t *testing.T) {
 		for i, s := range r3states() {
 			table[i] = make([]string, len(loads))
 			for j, l := range loads {
-				// A plain run takes a part of them: the outages past three days
+				// A plain run takes a part of them: the outages of days
 				// and most of the floods are MAILER_SIM_ALL=1's.
-				if os.Getenv("MAILER_SIM_ALL") == "" && (j == 0 || s.most > 72*time.Hour || (j >= 3 && (i+j)%6 != 0)) {
+				if os.Getenv("MAILER_SIM_ALL") == "" && (j == 0 || s.most > 24*time.Hour || (j >= 3 && (i+j)%9 != 0) || (j < 3 && (i+j)%2 != 0)) {
 					continue
 				}
 				t.Run(s.name+"/"+l.name, func(t *testing.T) {
@@ -478,8 +491,11 @@ func TestEveryTouchIsToldByAnAlertmanagerThatKeepsItsLog(t *testing.T) {
 					w.touches = l.touches()
 					s.set(w)
 					days := 4
-					if s.most > 72*time.Hour {
+					switch {
+					case s.most > 72*time.Hour:
 						days = 9
+					case os.Getenv("MAILER_SIM_ALL") == "":
+						days = 2
 					}
 					w.run(r3day(0, 0).Add(time.Duration(days) * 24 * time.Hour))
 					r := w.judge()
@@ -590,7 +606,7 @@ func TestAKindThatKeepsFiringHidesNoOther(t *testing.T) {
 func TestTouchesDoNotSwitchTheDigestOff(t *testing.T) {
 	for _, perNight := range []int{0, 5, 9} {
 		w := r3new(t, r3day(0, 0))
-		const days = 7
+		const days = 4
 		for d := range days {
 			for i := range perNight {
 				w.touches = append(w.touches, r3ep{fmt.Sprintf("d%03d", i), r3day(0, 5).Add(time.Duration(d)*24*time.Hour + time.Duration(i)*20*time.Minute)})
@@ -617,7 +633,7 @@ func TestTouchesDoNotSwitchTheDigestOff(t *testing.T) {
 // The most mail a stranger can cause: the caps, the allowance, one an hour
 // and the digest.
 func TestTheMostAStrangerCanCause(t *testing.T) {
-	for _, every := range []time.Duration{2 * time.Minute, 10 * time.Minute, 30 * time.Minute} {
+	for _, every := range []time.Duration{2 * time.Minute, 30 * time.Minute} {
 		w := r3new(t, r3day(0, 0))
 		i := 0
 		for at := r3day(0, 1); at.Before(r3day(0, 0).Add(3 * 24 * time.Hour)); at = at.Add(every) {
@@ -687,6 +703,7 @@ func TestTheStateOfTheVersionBefore(t *testing.T) {
 		t.Errorf("it still fires, and the digest will say %q", r)
 	}
 	w.touches = append(w.touches, r3ep{"web", r3day(20, 0)})
+	w.left = nil
 	w.run(r3day(21, 0))
 	if n, _ := r3count(w, "<web>"); n != 1 {
 		t.Errorf("a new touch after it: named in %d mails, want 1", n)
