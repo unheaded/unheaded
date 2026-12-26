@@ -13,12 +13,21 @@
 # the last one taken. Red is the only word it has: GitHub mails the person who
 # last changed the schedule below.
 #
-# In the report's repository, before the first run:
+# scripts/monitoring/test-expect-report.sh holds this file to what it must be;
+# change the two together.
+#
+# In the report's repository, before the first run (step by step:
+# wiki/Service-Warden.md, "Setting it up"):
 #   - UNHEADED_COMMIT below: a commit of unheaded/unheaded whose cmd/warden has
 #     verify-report. Until it is set, every run is red.
-#   - a ruleset on the default branch that lets no deploy key past it. The push
-#     key can write to every branch that nothing protects, and whoever held it
-#     could otherwise change this file and the public key with the report.
+#   - a ruleset with "Restrict updates", "Restrict creations" and "Restrict
+#     deletions" on every branch but `report`, with only the owner to bypass it.
+#     "Require a pull request" is not enough: a workflow's token may merge one.
+#     The push key writes to every branch that no ruleset covers, and whoever
+#     held it could change this file and the public key together with the report.
+#   - Actions limited to this file's two events. The push key can also bring a
+#     workflow of its own onto the branch `report`, which GitHub would run on
+#     the push, with whatever token that file asks for.
 #   - GitHub switches a schedule off after 60 days in which nothing happened in
 #     a public repository, and starts it late when it is busy. The host reads
 #     when this job last ran (CI_STATUS_EXTRA_REPOS): each watches the other.
