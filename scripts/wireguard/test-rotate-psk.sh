@@ -76,6 +76,11 @@ for a in "$@"; do
 		exit 0
 	fi
 done
+# STUB_TERM_ON=<action>: the caller gets SIGTERM while that side script runs, once.
+if [ -n "${STUB_TERM_ON:-}" ] && [[ "${!#}" == *" -- $STUB_TERM_ON "* ]] && [ ! -e "$STUB_ROOT/failed-term" ]; then
+	: >"$STUB_ROOT/failed-term"
+	kill -TERM "$PPID"
+fi
 STUB_SIDE=east exec bash -c "${!#}"
 EOF
 cat >"$T/bin/sudo" <<'EOF'
@@ -223,6 +228,12 @@ setup
 rotate STUB_FAIL_SET=west -- --apply
 if [ "$RC" -ne 0 ] && runtime_is "$OLD" && untouched; then pass "a failure after east switched rolls east back"
 else fail "mid-apply failure: rc=$RC; $(tail -n 1 <<<"$OUT")"; fi
+
+# SIGTERM in the middle of the rollback: it still ends with both hosts on the old PSK.
+setup
+rotate STUB_HANDSHAKE=never STUB_TERM_ON=restore -- --apply --timeout 2
+if [ "$RC" -ne 0 ] && [ -e "$T/failed-term" ] && runtime_is "$OLD" && untouched; then pass "a signal during the rollback does not leave west on the new PSK"
+else fail "signal during rollback: rc=$RC; $(tail -n 1 <<<"$OUT")"; fi
 
 # --- psk-gate.sh: east's forced command for the rotation key (DP-05) --------
 # Its sudo is a stub that records the call and swallows stdin: nothing here

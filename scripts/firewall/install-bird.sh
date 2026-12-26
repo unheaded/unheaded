@@ -6,6 +6,7 @@ set -euo pipefail
 
 BIRD_SRC="${BIRD_SRC:-${HOME}/tmp/bird-master}"
 JOBS="${JOBS:-$(nproc)}"
+BIRD_CONF="$(cd "$(dirname "$0")/../../routing/bird" && pwd)/bird.conf" # before the cd below
 
 echo "Building BIRD from: $BIRD_SRC"
 
@@ -31,7 +32,7 @@ make install
 
 # Deploy config
 mkdir -p /etc/bird
-cp "$(dirname "$0")/../../routing/bird/bird.conf" /etc/bird/bird.conf
+cp "$BIRD_CONF" /etc/bird/bird.conf
 chown bird:bird /etc/bird/bird.conf
 
 # Create systemd service

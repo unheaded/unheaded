@@ -7,80 +7,19 @@
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/lib.sh"
+refuse_live_stack
 
 tc_header "PHASE 1: WIREGUARD + BGP TUNNEL SETUP"
 
 # ── 1.1-1.3 WireGuard setup ────────────────────────────────────────────
 tc_log "1.1-1.3 Setting up WireGuard tunnel..."
 
-# Use existing setup script which handles key generation, config, and deployment
-# Note: setup-wireguard.sh uses P2P IP directly for EAST SSH which may fail
-# if host key verification differs from 'east' alias. Fall back to manual if needed.
-if bash "${PROJECT_ROOT}/scripts/wireguard/setup-wireguard.sh" 2>/dev/null; then
+if bash "${PROJECT_ROOT}/scripts/wireguard/setup-wireguard.sh"; then
     tc_ok "WireGuard deployed via setup-wireguard.sh"
 else
-    tc_warn "setup-wireguard.sh failed — deploying manually"
-
-    # Generate keys on WEST
-    KEY_DIR="/tmp/wireguard-keys"
-    CONF_DIR="/tmp/wireguard-confs"
-    mkdir -p "$KEY_DIR" "$CONF_DIR"
-
-    wg genkey | tee "${KEY_DIR}/west_private" | wg pubkey > "${KEY_DIR}/west_public"
-    wg genkey | tee "${KEY_DIR}/east_private" | wg pubkey > "${KEY_DIR}/east_public"
-    wg genpsk > "${KEY_DIR}/preshared"
-    chmod 600 "${KEY_DIR}"/*
-
-    west_priv=$(cat "${KEY_DIR}/west_private")
-    east_priv=$(cat "${KEY_DIR}/east_private")
-    west_pub=$(cat "${KEY_DIR}/west_public")
-    east_pub=$(cat "${KEY_DIR}/east_public")
-    psk=$(cat "${KEY_DIR}/preshared")
-
-    # Generate WEST config
-    cat > "${CONF_DIR}/wg0-west.conf" <<WGEOF
-[Interface]
-PrivateKey = ${west_priv}
-Address = fd00:dead:beef::1/64
-ListenPort = 51820
-PostUp = ip -6 route add fd00:dead:beef::/48 dev %i; sysctl -w net.ipv6.conf.all.forwarding=1; sysctl -w net.ipv6.conf.%i.forwarding=1
-PostDown = ip -6 route del fd00:dead:beef::/48 dev %i; sysctl -w net.ipv6.conf.all.forwarding=0; sysctl -w net.ipv6.conf.%i.forwarding=0
-
-[Peer]
-PublicKey = ${east_pub}
-PresharedKey = ${psk}
-AllowedIPs = fd00:dead:beef::2/128, fd00:dead:beef:0:2::/80
-Endpoint = ${EAST_P2P}:51820
-PersistentKeepalive = 25
-WGEOF
-
-    # Generate EAST config
-    cat > "${CONF_DIR}/wg0-east.conf" <<WGEOF
-[Interface]
-PrivateKey = ${east_priv}
-Address = fd00:dead:beef::2/64
-ListenPort = 51820
-PostUp = ip -6 route add fd00:dead:beef::/48 dev %i; sysctl -w net.ipv6.conf.all.forwarding=1; sysctl -w net.ipv6.conf.%i.forwarding=1
-PostDown = ip -6 route del fd00:dead:beef::/48 dev %i; sysctl -w net.ipv6.conf.all.forwarding=0; sysctl -w net.ipv6.conf.%i.forwarding=0
-
-[Peer]
-PublicKey = ${west_pub}
-PresharedKey = ${psk}
-AllowedIPs = fd00:dead:beef::1/128, fd00:dead:beef:0:1::/80
-Endpoint = ${WEST_P2P}:51820
-PersistentKeepalive = 25
-WGEOF
-
-    # Deploy WEST
-    sudo cp "${CONF_DIR}/wg0-west.conf" /etc/wireguard/wg0.conf
-    sudo chmod 600 /etc/wireguard/wg0.conf
-    sudo wg-quick up wg0
-    tc_ok "WEST wg0 up"
-
-    # Deploy EAST (pipe config via stdin to avoid scp permission issues)
-    sudo cat "${CONF_DIR}/wg0-east.conf" | east_ssh \
-        'cat > /tmp/wg0.conf && sudo mkdir -p /etc/wireguard && sudo mv /tmp/wg0.conf /etc/wireguard/wg0.conf && sudo chmod 600 /etc/wireguard/wg0.conf && sudo wg-quick up wg0'
-    tc_ok "EAST wg0 up"
+    tc_fail "setup-wireguard.sh failed"
+    tc_record "TUNNEL" "FAIL"
+    exit 1
 fi
 
 # ── 1.4 Verify tunnel ──────────────────────────────────────────────────

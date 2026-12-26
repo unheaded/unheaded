@@ -320,8 +320,10 @@ print_header "7. SERVICE FLEET"
 print_check "Docker compose services UP"
 # State column, not the last one (compose v2 ends with PORTS). And not a
 # pipeline ending in grep: under pipefail, grep -v selecting nothing (all up)
-# exits 1 and failed the check exactly when it should pass.
-if [[ -z "$(docker compose ps -a --format '{{.State}}' | grep -vE '^(running|exited)$')" ]]; then
+# exits 1 and failed the check exactly when it should pass. No answer, or no
+# container at all (one empty line to grep), is not "all up".
+if states=$(docker compose ps -a --format '{{.State}}' 2>/dev/null) && \
+   ! grep -qvE '^(running|exited)$' <<<"$states"; then
   pass
   json_add_result "docker_services_up" "PASS"
 else
@@ -341,7 +343,8 @@ else
 fi
 
 print_check "No FATAL errors in service logs"
-if ! docker compose logs | grep -i 'FATAL\|panic: ' >/dev/null 2>&1; then
+# grep -c reads to the end; under pipefail a failed `docker compose logs` fails the check.
+if docker compose logs 2>/dev/null | { ! grep -ci 'FATAL\|panic: ' >/dev/null; }; then
   pass
   json_add_result "no_fatal_errors" "PASS"
 else
@@ -360,8 +363,8 @@ if [[ "$output_json" == "--json" ]]; then
 else
   print_header "VALIDATION SUMMARY"
 
-  echo "Checks Passed: ${GREEN}${checks_passed}${NC}"
-  echo "Checks Failed: ${RED}${checks_failed}${NC}"
+  echo -e "Checks Passed: ${GREEN}${checks_passed}${NC}"
+  echo -e "Checks Failed: ${RED}${checks_failed}${NC}"
   echo "Total Checks: $((checks_passed + checks_failed))"
 
   if [[ $checks_failed -eq 0 ]]; then

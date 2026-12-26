@@ -57,60 +57,33 @@ test_interfaces() {
 ###############################################################################
 # Test 2: Bidirectional ping over IPv6
 ###############################################################################
+# check_ping LABEL OUTPUT: judge one ping run by the loss it reports.
+check_ping() {
+    local label="$1" output="$2" loss rtt_line
+    # The number, not the text: "100% packet loss" contains "0% packet loss".
+    loss=$(grep -oP '[\d.]+(?=% packet loss)' <<<"$output" | head -n 1 || true)
+    if [ -z "$loss" ]; then
+        fail "${label}: ping6 failed entirely"
+    elif [ "$loss" = 0 ]; then
+        pass "${label}: 0% packet loss"
+    elif [ "${loss%%.*}" -lt 10 ]; then
+        warn "${label}: ${loss}% packet loss (acceptable)"
+    else
+        fail "${label}: ${loss}% packet loss"
+    fi
+    rtt_line=$(grep 'rtt\|round-trip' <<<"$output" || true)
+    [ -z "$rtt_line" ] || log "  Latency: ${rtt_line}"
+}
+
 test_ping_west_to_east() {
     header "WEST -> EAST IPv6 Ping (${PING_COUNT} packets)"
-
-    local output
-    output=$(ping6 -c "$PING_COUNT" -W 3 "$EAST_WG" 2>&1) || true
-
-    if echo "$output" | grep -q "0% packet loss"; then
-        pass "WEST -> EAST: 0% packet loss"
-    elif echo "$output" | grep -q "packet loss"; then
-        local loss
-        loss=$(echo "$output" | grep -oP '\d+(?=% packet loss)')
-        if [ "$loss" -lt 10 ]; then
-            warn "WEST -> EAST: ${loss}% packet loss (acceptable)"
-        else
-            fail "WEST -> EAST: ${loss}% packet loss"
-        fi
-    else
-        fail "WEST -> EAST: ping6 failed entirely"
-    fi
-
-    # Extract latency
-    local rtt_line
-    rtt_line=$(echo "$output" | grep "rtt\|round-trip" || true)
-    if [ -n "$rtt_line" ]; then
-        log "  Latency: ${rtt_line}"
-    fi
+    check_ping "WEST -> EAST" "$(ping6 -c "$PING_COUNT" -W 3 "$EAST_WG" 2>&1 || true)"
 }
 
 test_ping_east_to_west() {
     header "EAST -> WEST IPv6 Ping (${PING_COUNT} packets)"
-
-    local output
-    output=$(ssh -o ConnectTimeout=5 -o BatchMode=yes "${EAST_SSH}" \
-        "ping6 -c ${PING_COUNT} -W 3 ${WEST_WG}" 2>&1) || true
-
-    if echo "$output" | grep -q "0% packet loss"; then
-        pass "EAST -> WEST: 0% packet loss"
-    elif echo "$output" | grep -q "packet loss"; then
-        local loss
-        loss=$(echo "$output" | grep -oP '\d+(?=% packet loss)')
-        if [ "$loss" -lt 10 ]; then
-            warn "EAST -> WEST: ${loss}% packet loss (acceptable)"
-        else
-            fail "EAST -> WEST: ${loss}% packet loss"
-        fi
-    else
-        fail "EAST -> WEST: ping6 failed entirely"
-    fi
-
-    local rtt_line
-    rtt_line=$(echo "$output" | grep "rtt\|round-trip" || true)
-    if [ -n "$rtt_line" ]; then
-        log "  Latency: ${rtt_line}"
-    fi
+    check_ping "EAST -> WEST" "$(ssh -o ConnectTimeout=5 -o BatchMode=yes "${EAST_SSH}" \
+        "ping6 -c ${PING_COUNT} -W 3 ${WEST_WG}" 2>&1 || true)"
 }
 
 ###############################################################################
@@ -162,42 +135,31 @@ test_hbh_capture() {
         return 0
     fi
 
-    local capture_file="/tmp/wg-hbh-capture-$$.pcap"
-
+    # Text on stdout, not a root-written capture file under a guessable name.
+    local capture tcpdump_pid pkt_count hbh_count
+    capture="$(mktemp)"
     log "Starting tcpdump on ${WG_IFACE} for ${TCPDUMP_DURATION}s..."
-    sudo timeout "${TCPDUMP_DURATION}" tcpdump -i "$WG_IFACE" -c 20 -w "$capture_file" \
-        "ip6" 2>/dev/null &
-    local tcpdump_pid=$!
+    # shellcheck disable=SC2024  # the file is ours; only tcpdump needs root
+    sudo timeout "${TCPDUMP_DURATION}" tcpdump -l -n -v -i "$WG_IFACE" -c 20 ip6 >"$capture" 2>/dev/null &
+    tcpdump_pid=$!
 
     # Generate some traffic to capture
     sleep 1
     ping6 -c 3 -W 2 "$EAST_WG" >/dev/null 2>&1 || true
-    sleep 1
-
     wait "$tcpdump_pid" 2>/dev/null || true
 
-    if [ -f "$capture_file" ] && [ -s "$capture_file" ]; then
-        local pkt_count
-        pkt_count=$(sudo tcpdump -r "$capture_file" 2>/dev/null | wc -l)
-        if [ "$pkt_count" -gt 0 ]; then
-            pass "Captured ${pkt_count} IPv6 packets on ${WG_IFACE}"
-        else
-            warn "Capture file exists but contains no readable packets"
-        fi
-
-        # Check for HbH headers specifically
-        local hbh_count
-        hbh_count=$(sudo tcpdump -r "$capture_file" -v 2>/dev/null | grep -ci "hop-by-hop\|HBH\|next-header: 0" || echo "0")
-        if [ "$hbh_count" -gt 0 ]; then
-            pass "Found ${hbh_count} packets with Hop-by-Hop extension headers"
-        else
-            log "  No HbH extension headers detected (expected if Monad HbH not yet injecting)"
-            log "  HbH passthrough will be validated when Monad IPv6 injection is enabled"
-        fi
-
-        sudo rm -f "$capture_file"
+    pkt_count=$(grep -c ' IP6 ' "$capture" || true)
+    hbh_count=$(grep -c 'HBH' "$capture" || true)
+    rm -f "$capture"
+    if [ "$pkt_count" -gt 0 ]; then
+        pass "Captured ${pkt_count} IPv6 packets on ${WG_IFACE}"
     else
         warn "No packets captured (tunnel may be quiet)"
+    fi
+    if [ "$hbh_count" -gt 0 ]; then
+        pass "Found ${hbh_count} packets with Hop-by-Hop extension headers"
+    else
+        log "  No HbH extension headers detected (expected if Monad HbH not yet injecting)"
     fi
 }
 
@@ -281,7 +243,7 @@ main() {
     log "Unheaded S77 — WireGuard Verification"
     log "=========================================="
 
-    test_interfaces
+    test_interfaces || print_summary # exits 1: the rest needs wg0
     test_ping_west_to_east
     test_ping_east_to_west
     test_wg_show

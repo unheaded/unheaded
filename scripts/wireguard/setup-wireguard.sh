@@ -2,7 +2,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # setup-wireguard.sh — Deploy WireGuard IPv6 overlay between WEST and EAST
 # Phase 2: S77 Age 2 Acceleration — WireGuard IPv6 Overlay
+#
+#   scripts/wireguard/setup-wireguard.sh              # deploy where the overlay is missing on a host
+#   scripts/wireguard/setup-wireguard.sh --redeploy   # also when wg0 is up on both hosts but silent
+#
+# Run on west. New keys and a new PSK replace the ones both hosts have, so it
+# changes nothing until east has answered over SSH, and does nothing when the
+# overlay works. The previous wg0.conf stays beside the new one as
+# wg0.conf.previous. Keys exist outside /etc/wireguard only in a private
+# directory that is removed on exit.
+# EAST_SSH: ssh target for east (default govan@east; the alias picks the key).
 set -euo pipefail
+umask 077
 
 ###############################################################################
 # Configuration
@@ -13,10 +24,8 @@ WG_PORT=51820
 WG_IFACE="wg0"
 WEST_WG_ADDR="fd00:dead:beef::1/64"
 EAST_WG_ADDR="fd00:dead:beef::2/64"
-KEY_DIR="/tmp/wireguard-keys"
-CONF_DIR="/tmp/wireguard-confs"
-REMOTE_USER="govan"
-AGE_AVAILABLE=false
+EAST_SSH="${EAST_SSH:-govan@east}"
+REDEPLOY=false
 
 ###############################################################################
 # Helpers
@@ -26,40 +35,34 @@ die()  { log "FATAL: $*"; exit 1; }
 ok()   { log "OK: $*"; }
 warn() { log "WARN: $*"; }
 
+on_east() { ssh -o ConnectTimeout=5 -o BatchMode=yes "$EAST_SSH" "$1"; }
+
 check_deps() {
     for cmd in wg ssh ping6; do
         command -v "$cmd" >/dev/null 2>&1 || die "Missing dependency: $cmd"
     done
-    if command -v age >/dev/null 2>&1; then
-        AGE_AVAILABLE=true
-        log "age encryption available — keys will be encrypted at rest"
-    else
-        warn "age not found — keys stored in plaintext (install age for encryption)"
-    fi
+    on_east "sudo -n true" || die "no SSH login with sudo on ${EAST_SSH}; nothing changed"
 }
 
 ###############################################################################
 # Idempotency check
 ###############################################################################
-is_configured() {
-    local host="$1"
-    if [ "$host" = "local" ]; then
-        ip link show "$WG_IFACE" >/dev/null 2>&1 && return 0
-    else
-        ssh -o ConnectTimeout=5 "${REMOTE_USER}@${host}" \
-            "ip link show ${WG_IFACE}" >/dev/null 2>&1 && return 0
-    fi
-    return 1
+east_has_wg() {
+    local rc=0
+    on_east "ip link show ${WG_IFACE}" >/dev/null 2>&1 || rc=$?
+    # 255 is ssh's own failure: it says nothing about the interface.
+    [ "$rc" -ne 255 ] || die "lost SSH to ${EAST_SSH}; nothing changed"
+    [ "$rc" -eq 0 ]
 }
 
 check_already_running() {
     local west_up=false east_up=false
 
-    if is_configured "local"; then
+    if ip link show "$WG_IFACE" >/dev/null 2>&1; then
         west_up=true
         log "WEST wg0 already exists"
     fi
-    if is_configured "$EAST_P2P"; then
+    if east_has_wg; then
         east_up=true
         log "EAST wg0 already exists"
     fi
@@ -70,10 +73,9 @@ check_already_running() {
         if ping6 -c 1 -W 2 "fd00:dead:beef::2" >/dev/null 2>&1; then
             ok "IPv6 overlay fully operational — nothing to do"
             exit 0
-        else
-            warn "Interfaces exist but connectivity failed — will redeploy"
-            teardown_existing
         fi
+        $REDEPLOY || die "wg0 is up on both hosts but east does not answer; check the link first, --redeploy replaces the keys on both"
+        teardown_existing
     elif $west_up || $east_up; then
         warn "Partial deployment detected — tearing down and redeploying"
         teardown_existing
@@ -83,8 +85,7 @@ check_already_running() {
 teardown_existing() {
     log "Tearing down existing WireGuard configuration..."
     sudo wg-quick down "$WG_IFACE" 2>/dev/null || true
-    ssh -o ConnectTimeout=5 "${REMOTE_USER}@${EAST_P2P}" \
-        "sudo wg-quick down ${WG_IFACE}" 2>/dev/null || true
+    on_east "sudo wg-quick down ${WG_IFACE}" 2>/dev/null || true
 }
 
 ###############################################################################
@@ -92,31 +93,12 @@ teardown_existing() {
 ###############################################################################
 generate_keys() {
     log "Generating WireGuard keypairs..."
-    mkdir -p "$KEY_DIR"
-    chmod 700 "$KEY_DIR"
-
-    # WEST keys
-    wg genkey | tee "${KEY_DIR}/west_private" | wg pubkey > "${KEY_DIR}/west_public"
-    chmod 600 "${KEY_DIR}/west_private"
-
-    # EAST keys
-    wg genkey | tee "${KEY_DIR}/east_private" | wg pubkey > "${KEY_DIR}/east_public"
-    chmod 600 "${KEY_DIR}/east_private"
-
-    # Preshared key for additional security
-    wg genpsk > "${KEY_DIR}/preshared"
-    chmod 600 "${KEY_DIR}/preshared"
-
-    ok "Keys generated in ${KEY_DIR}"
-
-    # Encrypt with age if available
-    if $AGE_AVAILABLE; then
-        log "Encrypting private keys with age..."
-        for f in west_private east_private preshared; do
-            age -p -o "${KEY_DIR}/${f}.age" "${KEY_DIR}/${f}" 2>/dev/null || \
-                warn "age encryption skipped for ${f} (no passphrase provided)"
-        done
-    fi
+    wg genkey > "${WORK}/west_private"
+    wg pubkey < "${WORK}/west_private" > "${WORK}/west_public"
+    wg genkey > "${WORK}/east_private"
+    wg pubkey < "${WORK}/east_private" > "${WORK}/east_public"
+    wg genpsk > "${WORK}/preshared"
+    ok "Keys generated"
 }
 
 ###############################################################################
@@ -124,17 +106,16 @@ generate_keys() {
 ###############################################################################
 generate_configs() {
     log "Generating WireGuard configurations..."
-    mkdir -p "$CONF_DIR"
 
     local west_priv east_priv west_pub east_pub psk
-    west_priv=$(cat "${KEY_DIR}/west_private")
-    east_priv=$(cat "${KEY_DIR}/east_private")
-    west_pub=$(cat "${KEY_DIR}/west_public")
-    east_pub=$(cat "${KEY_DIR}/east_public")
-    psk=$(cat "${KEY_DIR}/preshared")
+    west_priv=$(cat "${WORK}/west_private")
+    east_priv=$(cat "${WORK}/east_private")
+    west_pub=$(cat "${WORK}/west_public")
+    east_pub=$(cat "${WORK}/east_public")
+    psk=$(cat "${WORK}/preshared")
 
     # WEST config (local host — 192.168.13.2)
-    cat > "${CONF_DIR}/wg0-west.conf" <<EOF
+    cat > "${WORK}/wg0-west.conf" <<EOF
 # WireGuard config for WEST (${WEST_P2P})
 # Unheaded S77 — IPv6 overlay fd00:dead:beef::/48
 [Interface]
@@ -142,7 +123,7 @@ PrivateKey = ${west_priv}
 Address = ${WEST_WG_ADDR}
 ListenPort = ${WG_PORT}
 PostUp = ip -6 route add fd00:dead:beef::/48 dev %i; sysctl -w net.ipv6.conf.all.forwarding=1; sysctl -w net.ipv6.conf.%i.forwarding=1
-PostDown = ip -6 route del fd00:dead:beef::/48 dev %i; sysctl -w net.ipv6.conf.all.forwarding=0; sysctl -w net.ipv6.conf.%i.forwarding=0
+PostDown = ip -6 route del fd00:dead:beef::/48 dev %i; sysctl -w net.ipv6.conf.%i.forwarding=0
 
 [Peer]
 # EAST
@@ -154,7 +135,7 @@ PersistentKeepalive = 25
 EOF
 
     # EAST config (remote host — 192.168.13.1)
-    cat > "${CONF_DIR}/wg0-east.conf" <<EOF
+    cat > "${WORK}/wg0-east.conf" <<EOF
 # WireGuard config for EAST (${EAST_P2P})
 # Unheaded S77 — IPv6 overlay fd00:dead:beef::/48
 [Interface]
@@ -162,7 +143,7 @@ PrivateKey = ${east_priv}
 Address = ${EAST_WG_ADDR}
 ListenPort = ${WG_PORT}
 PostUp = ip -6 route add fd00:dead:beef::/48 dev %i; sysctl -w net.ipv6.conf.all.forwarding=1; sysctl -w net.ipv6.conf.%i.forwarding=1
-PostDown = ip -6 route del fd00:dead:beef::/48 dev %i; sysctl -w net.ipv6.conf.all.forwarding=0; sysctl -w net.ipv6.conf.%i.forwarding=0
+PostDown = ip -6 route del fd00:dead:beef::/48 dev %i; sysctl -w net.ipv6.conf.%i.forwarding=0
 
 [Peer]
 # WEST
@@ -173,8 +154,7 @@ Endpoint = ${WEST_P2P}:${WG_PORT}
 PersistentKeepalive = 25
 EOF
 
-    chmod 600 "${CONF_DIR}"/wg0-*.conf
-    ok "Configs written to ${CONF_DIR}"
+    ok "Configs written"
 }
 
 ###############################################################################
@@ -182,25 +162,22 @@ EOF
 ###############################################################################
 deploy_west() {
     log "Deploying WireGuard on WEST (local)..."
-    sudo cp "${CONF_DIR}/wg0-west.conf" "/etc/wireguard/${WG_IFACE}.conf"
-    sudo chmod 600 "/etc/wireguard/${WG_IFACE}.conf"
-    sudo systemctl enable "wg-quick@${WG_IFACE}" 2>/dev/null || true
+    if sudo test -e "/etc/wireguard/${WG_IFACE}.conf"; then
+        sudo cp -p "/etc/wireguard/${WG_IFACE}.conf" "/etc/wireguard/${WG_IFACE}.conf.previous"
+    fi
+    sudo install -D -m 600 "${WORK}/wg0-west.conf" "/etc/wireguard/${WG_IFACE}.conf"
+    sudo systemctl enable "wg-quick@${WG_IFACE}" || warn "WEST wg-quick@${WG_IFACE} not enabled: wg0 will not return after a reboot"
     sudo wg-quick up "$WG_IFACE"
     ok "WEST wg0 is up"
 }
 
 deploy_east() {
-    log "Deploying WireGuard on EAST (${EAST_P2P})..."
-
-    # Ensure /etc/wireguard exists on EAST
-    ssh "${REMOTE_USER}@${EAST_P2P}" "sudo mkdir -p /etc/wireguard"
-
-    # Copy config
-    scp -q "${CONF_DIR}/wg0-east.conf" "${REMOTE_USER}@${EAST_P2P}:/tmp/wg0.conf"
-    ssh "${REMOTE_USER}@${EAST_P2P}" "sudo mv /tmp/wg0.conf /etc/wireguard/${WG_IFACE}.conf && sudo chmod 600 /etc/wireguard/${WG_IFACE}.conf"
-
-    # Enable and start
-    ssh "${REMOTE_USER}@${EAST_P2P}" "sudo systemctl enable wg-quick@${WG_IFACE} 2>/dev/null || true; sudo wg-quick up ${WG_IFACE}"
+    log "Deploying WireGuard on EAST (${EAST_SSH})..."
+    local conf="/etc/wireguard/${WG_IFACE}.conf"
+    # The config crosses on stdin, so east never holds it outside /etc/wireguard.
+    on_east "sudo sh -c 'umask 077; mkdir -p /etc/wireguard; if [ -e ${conf} ]; then cp -p ${conf} ${conf}.previous; fi; cat >${conf}.new && mv ${conf}.new ${conf}'" < "${WORK}/wg0-east.conf"
+    on_east "sudo systemctl enable wg-quick@${WG_IFACE}" || warn "EAST wg-quick@${WG_IFACE} not enabled: wg0 will not return after a reboot"
+    on_east "sudo wg-quick up ${WG_IFACE}"
     ok "EAST wg0 is up"
 }
 
@@ -218,7 +195,7 @@ verify_connectivity() {
     fi
 
     # EAST → WEST
-    if ssh "${REMOTE_USER}@${EAST_P2P}" "ping6 -c 3 -W 3 fd00:dead:beef::1" >/dev/null 2>&1; then
+    if on_east "ping6 -c 3 -W 3 fd00:dead:beef::1" >/dev/null 2>&1; then
         ok "EAST → WEST ping6 successful"
     else
         die "EAST → WEST ping6 FAILED"
@@ -230,31 +207,21 @@ verify_connectivity() {
     echo
 
     log "=== EAST wg show ==="
-    ssh "${REMOTE_USER}@${EAST_P2P}" "sudo wg show ${WG_IFACE}"
+    on_east "sudo wg show ${WG_IFACE}"
     echo
 
     ok "WireGuard IPv6 overlay is fully operational"
 }
 
 ###############################################################################
-# Cleanup
-###############################################################################
-cleanup_keys() {
-    log "Cleaning up plaintext keys..."
-    if $AGE_AVAILABLE; then
-        # Keep encrypted versions, remove plaintext
-        rm -f "${KEY_DIR}/west_private" "${KEY_DIR}/east_private" "${KEY_DIR}/preshared"
-        ok "Plaintext keys removed (age-encrypted copies retained)"
-    else
-        warn "No age encryption — plaintext keys retained in ${KEY_DIR}"
-        warn "Secure these files or install age and re-run"
-    fi
-}
-
-###############################################################################
 # Main
 ###############################################################################
 main() {
+    case "${1:-}" in
+    "") ;;
+    --redeploy) REDEPLOY=true ;;
+    *) die "usage: $0 [--redeploy]" ;;
+    esac
     log "=========================================="
     log "Unheaded S77 — WireGuard IPv6 Overlay Setup"
     log "WEST: ${WEST_P2P} → ${WEST_WG_ADDR}"
@@ -263,12 +230,13 @@ main() {
 
     check_deps
     check_already_running
+    WORK="$(mktemp -d)"
+    trap 'rm -rf -- "$WORK"' EXIT
     generate_keys
     generate_configs
     deploy_west
     deploy_east
     verify_connectivity
-    cleanup_keys
 
     log "=========================================="
     log "Deployment complete."

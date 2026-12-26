@@ -9,9 +9,16 @@ set -euo pipefail
 OPNSENSE_HOST="${OPNSENSE_HOST:-10.20.0.1}"
 OPNSENSE_PORT="${OPNSENSE_PORT:-443}"
 OPNSENSE_USER="${OPNSENSE_USER:-root}"
-OPNSENSE_PASS="${OPNSENSE_PASS:-opnsense}"  # change after first boot
+: "${OPNSENSE_PASS:?set OPNSENSE_PASS — credentials are not stored in this repo}"
 API_BASE="https://${OPNSENSE_HOST}:${OPNSENSE_PORT}/api"
-CURL="curl -sk -u ${OPNSENSE_USER}:${OPNSENSE_PASS}"
+
+# The login as a curl config, read through a pipe (--config <(fw_auth)): an
+# argument is readable by every process on the host, and may be recorded.
+fw_auth() {
+    local cred="${OPNSENSE_USER}:${OPNSENSE_PASS}"
+    cred="${cred//\\/\\\\}"
+    printf 'user = "%s"\n' "${cred//\"/\\\"}"
+}
 
 echo "========================================"
 echo "Unheaded OPNsense 26.1.2 Setup"
@@ -19,13 +26,15 @@ echo "Host: ${OPNSENSE_HOST}"
 echo "========================================"
 
 # --- Helper functions ---
-api_get()  { $CURL "${API_BASE}/$1"; }
-api_post() { $CURL -X POST -H 'Content-Type: application/json' -d "$2" "${API_BASE}/$1"; }
+# -f: a call the firewall refuses stops the script instead of passing for done.
+opn() { curl -sSfk --config <(fw_auth) "$@"; }
+api_get()  { opn "${API_BASE}/$1"; }
+api_post() { opn -X POST -H 'Content-Type: application/json' -d "$2" "${API_BASE}/$1"; }
 
 wait_for_opnsense() {
     echo "[wait] Waiting for OPNsense API to respond..."
     local retries=30
-    while ! $CURL "${API_BASE}/core/firmware/info" >/dev/null 2>&1; do
+    while ! opn "${API_BASE}/core/firmware/info" >/dev/null 2>&1; do
         retries=$((retries - 1))
         [[ $retries -eq 0 ]] && echo "ERROR: OPNsense API timeout" && exit 1
         echo "[wait] Not ready yet ($retries retries left)..."
@@ -106,19 +115,8 @@ api_post "core/system/setOptimizations" '{
 # --- Step 6: Default firewall rules ---
 echo "[4/8] Setting default firewall rules..."
 
-# Allow established/related
-api_post "firewall/filter/addRule" '{
-  "rule": {
-    "enabled": "1",
-    "action": "pass",
-    "interface": "wan",
-    "direction": "in",
-    "ipprotocol": "inet46",
-    "statetype": "keep state",
-    "description": "Allow established/related",
-    "quick": "1"
-  }
-}'
+# No rule for established traffic: pf passes the replies of a state by itself,
+# and a WAN "pass in" without a port or an address lets everything in.
 
 # Allow LAN → WAN
 api_post "firewall/filter/addRule" '{

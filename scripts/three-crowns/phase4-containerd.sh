@@ -12,6 +12,7 @@
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/lib.sh"
+refuse_live_stack
 
 tc_header "PHASE 4: CONTAINERD RUNTIME — DUAL HOST"
 

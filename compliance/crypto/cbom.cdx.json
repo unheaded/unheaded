@@ -6391,7 +6391,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "scripts/three-crowns/phase1-tunnel.sh:51:wireguard",
+      "bom-ref": "scripts/wireguard/setup-wireguard.sh:131:wireguard",
       "name": "WireGuard peer",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -6430,7 +6430,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "scripts/three-crowns/phase1-tunnel.sh:51"
+          "value": "scripts/wireguard/setup-wireguard.sh:131"
         },
         {
           "name": "unheaded:watch",
@@ -6440,7 +6440,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "scripts/wireguard/setup-wireguard.sh:150:wireguard",
+      "bom-ref": "scripts/wireguard/test-rotate-psk.sh:116:wireguard",
       "name": "WireGuard peer",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -6479,56 +6479,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "scripts/wireguard/setup-wireguard.sh:150"
-        },
-        {
-          "name": "unheaded:watch",
-          "value": "WireGuard, or a vetted successor, with a post-quantum handshake"
-        }
-      ]
-    },
-    {
-      "type": "cryptographic-asset",
-      "bom-ref": "scripts/wireguard/test-rotate-psk.sh:111:wireguard",
-      "name": "WireGuard peer",
-      "cryptoProperties": {
-        "assetType": "protocol",
-        "protocolProperties": {
-          "type": "other"
-        }
-      },
-      "properties": [
-        {
-          "name": "unheaded:bump-to",
-          "value": "a tunnel with an ML-KEM-1024 hybrid handshake"
-        },
-        {
-          "name": "unheaded:cnsa2",
-          "value": "no"
-        },
-        {
-          "name": "unheaded:detail",
-          "value": "a pre-shared key is mixed into the Noise handshake: post-quantum only while the PSK stays secret, and it is static until rotated"
-        },
-        {
-          "name": "unheaded:link-state",
-          "value": "enabled"
-        },
-        {
-          "name": "unheaded:owner",
-          "value": "first-party"
-        },
-        {
-          "name": "unheaded:pq-status",
-          "value": "pq-psk-static"
-        },
-        {
-          "name": "unheaded:scanner",
-          "value": "config"
-        },
-        {
-          "name": "unheaded:source",
-          "value": "scripts/wireguard/test-rotate-psk.sh:111"
+          "value": "scripts/wireguard/test-rotate-psk.sh:116"
         },
         {
           "name": "unheaded:watch",

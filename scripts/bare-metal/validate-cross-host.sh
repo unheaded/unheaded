@@ -82,9 +82,11 @@ print_header() {
 }
 
 print_header "CROSS-HOST FABRIC VALIDATION"
-echo "Host-A: $host_a_ip"
-echo "Host-B: $host_b_ip"
-echo ""
+if [[ -z "$output_json" ]]; then
+  echo "Host-A: $host_a_ip"
+  echo "Host-B: $host_b_ip"
+  echo ""
+fi
 
 # ============ WIREGUARD TUNNEL CHECKS ============
 print_header "1. WIREGUARD TUNNEL"
@@ -256,7 +258,7 @@ fi
 print_header "6. LATENCY & PERFORMANCE MEASUREMENTS"
 
 print_check "WireGuard tunnel latency < 10ms (ping RTT)"
-rtt=$(ssh root@"$host_a_ip" "ping -c 1 -W 2 fd00:dead:beef::2 2>/dev/null | grep 'time=' | grep -oP 'time=\K[0-9.]+' || echo '999'")
+rtt=$(ssh root@"$host_a_ip" "ping -c 1 -W 2 fd00:dead:beef::2 2>/dev/null | grep 'time=' | grep -oP 'time=\K[0-9.]+'" || echo 999)
 if [[ -n "$rtt" ]] && [[ $(echo "$rtt < 10" | bc -l) -eq 1 ]]; then
   pass
   json_add_result "wg_latency" "PASS" "${rtt}ms"
@@ -266,7 +268,7 @@ else
 fi
 
 print_check "BGP update timers within range (< 1 hour)"
-bgp_uptime=$(ssh root@"$host_a_ip" "vtysh -c 'show bgp neighbor fd00:dead:beef::2' 2>/dev/null | grep 'Up/Down' | awk '{print \$NF}'" || echo "0:00:00")
+bgp_uptime=$(ssh root@"$host_a_ip" "vtysh -c 'show bgp neighbor fd00:dead:beef::2' 2>/dev/null | grep 'Up/Down' | awk '{print \$NF}'" || true) # no answer is no uptime
 if [[ -n "$bgp_uptime" ]]; then
   pass
   json_add_result "bgp_uptime" "PASS" "$bgp_uptime"
@@ -286,8 +288,8 @@ if [[ "$output_json" == "--json" ]]; then
 else
   print_header "CROSS-HOST VALIDATION SUMMARY"
 
-  echo "Checks Passed: ${GREEN}${checks_passed}${NC}"
-  echo "Checks Failed: ${RED}${checks_failed}${NC}"
+  echo -e "Checks Passed: ${GREEN}${checks_passed}${NC}"
+  echo -e "Checks Failed: ${RED}${checks_failed}${NC}"
   echo "Total Checks: $((checks_passed + checks_failed))"
 
   if [[ $checks_failed -eq 0 ]]; then

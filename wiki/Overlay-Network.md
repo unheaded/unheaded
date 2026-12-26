@@ -49,9 +49,9 @@ From the S77 build-out of the overlay and the firewall lab; none runs on a timer
 
 | Script | What |
 |---|---|
-| `scripts/wireguard/setup-wireguard.sh` | Deploys the WireGuard IPv6 overlay between west and east (keys, configs, both ends) |
+| `scripts/wireguard/setup-wireguard.sh` | Deploys the WireGuard IPv6 overlay between west and east (keys, configs, both ends). Run on west; `EAST_SSH` names the login on east (default `govan@east`). It changes nothing until east has answered, leaves a working overlay alone, and replaces the keys of one that is up but silent only with `--redeploy` |
 | `scripts/wireguard/verify-wireguard.sh` | Checks the overlay's health and performance from west (SSH to `east` by alias) |
 | `scripts/routing/select-routing.sh bgp-evpn\|ospf\|isis\|mpls` | Points `/etc/frr/frr.conf` at one of the `routing/` configs, validates it and prints the restart command |
 | `scripts/firewall/install-bird.sh`, `install-frr.sh` | Build and install BIRD or FRR from a source checkout (`BIRD_SRC`, default `~/tmp/bird-master`; FRR likewise) |
-| `scripts/firewall/setup-opnsense.sh`, `setup-ipfire.sh` | Post-boot configuration of an OPNsense or IPFire firewall VM: interfaces, rules, Monad Hop-by-Hop pass-through, the routing daemon |
+| `scripts/firewall/setup-opnsense.sh`, `setup-ipfire.sh` | Post-boot configuration of an OPNsense or IPFire firewall VM: interfaces, rules, Monad Hop-by-Hop pass-through, the routing daemon. `setup-opnsense.sh` needs `OPNSENSE_PASS` |
 | `scripts/firewall/firewall-health-check.sh` | Checks both firewalls and the routing stack; API credentials come from the environment |

@@ -18,6 +18,14 @@ set -euo pipefail
 : "${OPNSENSE_API_SECRET:?set OPNSENSE_API_SECRET — firewall API credentials are no longer embedded in this script}"
 
 
+# The login as a curl config, read through a pipe (--config <(fw_auth)): an
+# argument is readable by every process on the host, and may be recorded.
+fw_auth() {
+    local cred="${OPNSENSE_API_KEY}:${OPNSENSE_API_SECRET}"
+    cred="${cred//\\/\\\\}"
+    printf 'user = "%s"\n' "${cred//\"/\\\"}"
+}
+
 # version_ge <have> <want> — true if $1 >= $2, compared as VERSIONS.
 #
 # The checks below previously used bash's [[ "$a" > "$b" ]], which is a
@@ -196,7 +204,7 @@ else
 fi
 
 print_check "OPNsense firewall rules include HbH (Monad passthrough)"
-if curl -sk -u "${OPNSENSE_API_KEY}:${OPNSENSE_API_SECRET}" https://192.168.1.1:443/api/firewall/filter/searchRule 2>/dev/null | \
+if curl -sfk --config <(fw_auth) https://192.168.1.1:443/api/firewall/filter/searchRule 2>/dev/null | \
    python3 -c "import sys, json; rules = json.load(sys.stdin).get('rows', []); hbh = [r for r in rules if 'HbH' in r.get('description','')]; sys.exit(0 if hbh else 1)"; then
   pass
   json_add_result "opnsense_hbh_rules" "PASS"
@@ -350,8 +358,10 @@ print_header "7. SERVICE FLEET"
 print_check "Docker compose services UP (not 'starting')"
 # State column, not the last one (compose v2 ends with PORTS). And not a
 # pipeline ending in grep: under pipefail, grep -v selecting nothing (all up)
-# exits 1 and failed the check exactly when it should pass.
-if [[ -z "$(docker compose ps -a --format '{{.State}}' | grep -vE '^(running|exited)$')" ]]; then
+# exits 1 and failed the check exactly when it should pass. No answer, or no
+# container at all (one empty line to grep), is not "all up".
+if states=$(docker compose ps -a --format '{{.State}}' 2>/dev/null) && \
+   ! grep -qvE '^(running|exited)$' <<<"$states"; then
   pass
   json_add_result "docker_services_up" "PASS"
 else
@@ -382,7 +392,8 @@ else
 fi
 
 print_check "No FATAL errors in service logs"
-if ! docker compose logs | grep -i 'FATAL\|panic: ' >/dev/null 2>&1; then
+# grep -c reads to the end; under pipefail a failed `docker compose logs` fails the check.
+if docker compose logs 2>/dev/null | { ! grep -ci 'FATAL\|panic: ' >/dev/null; }; then
   pass
   json_add_result "no_fatal_errors" "PASS"
 else
@@ -439,8 +450,8 @@ if [[ "$output_json" == "--json" ]]; then
 else
   print_header "VALIDATION SUMMARY"
 
-  echo "Checks Passed: ${GREEN}${checks_passed}${NC}"
-  echo "Checks Failed: ${RED}${checks_failed}${NC}"
+  echo -e "Checks Passed: ${GREEN}${checks_passed}${NC}"
+  echo -e "Checks Failed: ${RED}${checks_failed}${NC}"
   echo "Total Checks: $((checks_passed + checks_failed))"
 
   if [[ $checks_failed -eq 0 ]]; then
