@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"os"
 	"path"
 	"path/filepath"
@@ -226,11 +227,47 @@ func timerPeriod(calendars, actives []string) time.Duration {
 	}
 }
 
+// composeService is one service of a compose file: its container, and the
+// ports it is reached at, on the host and inside.
+type composeService struct {
+	name, container string
+	ports           []string
+}
+
+// answers reports whether a scrape target can be this service: by its name on
+// their common network, or by a port it publishes.
+func (s composeService) answers(target string) bool {
+	host, port, err := net.SplitHostPort(target)
+	return err == nil && (host == s.name || slices.Contains(s.ports, port))
+}
+
+// portsOf reads the ports of a service, in compose's short form
+// ([address:][host:]container[/protocol]) or its long one.
+func portsOf(nodes []yaml.Node) []string {
+	var out []string
+	for _, n := range nodes {
+		var long struct {
+			Target    string `yaml:"target"`
+			Published string `yaml:"published"`
+		}
+		if n.Kind == yaml.MappingNode {
+			if n.Decode(&long) == nil {
+				out = append(out, long.Target, long.Published)
+			}
+			continue
+		}
+		short, _, _ := strings.Cut(n.Value, "/")
+		parts := strings.Split(short, ":")
+		out = append(out, parts[max(0, len(parts)-2):]...)
+	}
+	return out
+}
+
 // readCompose returns the container of every service. A service that names no
 // container, image or build and that an earlier file has is that one, changed
 // by an overlay.
-func readCompose(files []string) ([]string, error) {
-	var out []string
+func readCompose(files []string) ([]composeService, error) {
+	var out []composeService
 	seen := map[string]bool{}
 	for _, file := range files {
 		raw, err := readBounded(file)
@@ -240,9 +277,10 @@ func readCompose(files []string) ([]string, error) {
 		var doc struct {
 			Name     string `yaml:"name"`
 			Services map[string]struct {
-				ContainerName string    `yaml:"container_name"`
-				Image         string    `yaml:"image"`
-				Build         yaml.Node `yaml:"build"`
+				ContainerName string      `yaml:"container_name"`
+				Image         string      `yaml:"image"`
+				Build         yaml.Node   `yaml:"build"`
+				Ports         []yaml.Node `yaml:"ports"`
 			} `yaml:"services"`
 		}
 		if err := yaml.Unmarshal(raw, &doc); err != nil {
@@ -265,7 +303,7 @@ func readCompose(files []string) ([]string, error) {
 				}
 				c = project + "-" + name + "-1"
 			}
-			out = append(out, c)
+			out = append(out, composeService{name: name, container: c, ports: portsOf(svc.Ports)})
 		}
 	}
 	return out, nil
@@ -558,9 +596,13 @@ func Coverage(t Tree, f *File) []error {
 	if err != nil {
 		miss("units: %w", err)
 	}
-	containers, err := readCompose(t.Compose)
+	services, err := readCompose(t.Compose)
 	if err != nil {
 		miss("compose: %w", err)
+	}
+	var containers []string
+	for _, s := range services {
+		containers = append(containers, s.container)
 	}
 	scrape, err := readScrape(t.Scrape)
 	if err != nil {
@@ -774,6 +816,18 @@ func Coverage(t Tree, f *File) []error {
 				stale("stale: scrape job %s has no target %q", r.Match, r.Instance)
 			} else if r.Instance == "" && len(j.targets) > 1 {
 				stale("scrape job %s has %d targets: name one with instance:", r.Match, len(j.targets))
+			} else if r.ProducedBy != "" {
+				// A mark for that container quiets this target: the wrong one
+				// would hide a program nobody stopped.
+				targets := j.targets
+				if r.Instance != "" {
+					targets = []string{r.Instance}
+				}
+				for _, target := range targets {
+					if !slices.ContainsFunc(services, func(s composeService) bool { return s.container == r.ProducedBy && s.answers(target) }) {
+						stale("produced_by %s: that container does not answer at %s", r.ProducedBy, target)
+					}
+				}
 			}
 		case KindWorkflow:
 			p, ok := workflows[r.Match]

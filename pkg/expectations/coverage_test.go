@@ -309,6 +309,53 @@ func TestStaleRowIsNamed(t *testing.T) {
 	}
 }
 
+// A target's container is one that can answer there: by a published port, on
+// the host or inside, or by its service's name on their network. A mark for
+// the wrong one would hide a program nobody stopped.
+func TestATargetsContainerAnswersThere(t *testing.T) {
+	const web = "match: web\nproduced_by: u-web"
+	for name, c := range map[string]struct {
+		compose, target string
+		want            bool
+	}{
+		"no port, another name":   {"", "w:1", false},
+		"by its name":             {"", "web:1", true},
+		"published":               {", ports: ['127.0.0.1:1:1']", "w:1", true},
+		"published elsewhere":     {", ports: ['127.0.0.1:11:12']", "w:1", false},
+		"the host's port":         {", ports: ['1:8080']", "w:1", true},
+		"an address is no port":   {", ports: ['1:8080:8081']", "w:1", false},
+		"a default in the way":    {", ports: ['${BIND:-127.0.0.1}:7:1/tcp']", "w:1", true},
+		"the long form":           {", ports: [{target: 1, published: 7}]", "w:1", true},
+		"the long form, not this": {", ports: [{target: 2, published: 7}]", "w:1", false},
+		"another one answers":     {", ports: ['2:2']}\n  api: {container_name: u-api, ports: ['1:1']", "w:1", false},
+		"an IPv6 target":          {", ports: ['1:1']", "[fd00::1]:1", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := coverageOf(t, smallRepo(t, func(f map[string]string) {
+				f["docker-compose.yml"] = "services:\n  web: {container_name: u-web" + c.compose + "}\n"
+				f["config/victoria/scrape.yml"] = strings.Replace(f["config/victoria/scrape.yml"], "w:1", c.target, 1)
+				f[reg] = strings.Replace(f[reg], row("scrape", "web", "match: web"), row("scrape", "web", web), 1)
+			}))
+			if c.want && err != nil {
+				t.Errorf("refused: %v", err)
+			}
+			if !c.want && (err == nil || !strings.Contains(said(err), "does not answer at "+c.target)) {
+				t.Errorf("want it refused, got: %v", err)
+			}
+		})
+	}
+	// Of a job with several targets, only the row's own is asked.
+	err := coverageOf(t, smallRepo(t, func(f map[string]string) {
+		f["docker-compose.yml"] = "services:\n  web: {container_name: u-web, ports: ['1:1']}\n"
+		f["monitoring/prometheus/prometheus.yml"] = strings.Replace(f["monitoring/prometheus/prometheus.yml"], "b:1", "b:2", 1)
+		f[reg] = strings.Replace(f[reg], "'b:1'", "'b:2'", 1)
+		f[reg] = strings.Replace(f[reg], "instance: 'a:1'", "instance: 'a:1'\n    produced_by: u-web", 1)
+	}))
+	if err != nil {
+		t.Errorf("another target of the job is held against it: %v", err)
+	}
+}
+
 // An enumerator that finds nothing is a finding, never a pass.
 func TestNothingToReadIsNotAPass(t *testing.T) {
 	root := smallRepo(t, nil)

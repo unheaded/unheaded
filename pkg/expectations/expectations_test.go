@@ -244,6 +244,20 @@ func TestRefused(t *testing.T) {
 		"page excused":            {with(manualRow, row("page", "b", page+"\ndepends_on: west/unit/byhand")), "depends_on means nothing for a page row"},
 		"depends on another host": {with(strings.ReplaceAll(manualRow, "west", "east"), row("ready", "b", ready+"\ndepends_on: east/unit/byhand")), "same host"},
 		"depends on a waived one": {with(row("unit", "byhand", "match: byhand.service\nboot: manual\nstatus: \"waived: nobody starts it\"\nsince: \"2026-12-25\""), row("ready", "b", ready+"\ndepends_on: west/unit/byhand")), "same host"},
+		"waits for nothing":       {with(row("ready", "b", gauged+"\nwaits_for: west/scrape/none")), "not an expected scrape row of the same host"},
+		"waits for a unit":        {with(row("ready", "b", gauged+"\nwaits_for: west/unit/app")), "not an expected scrape row of the same host"},
+		"waits on another host":   {with(strings.ReplaceAll(store, "west", "east"), row("ready", "b", gauged+"\nwaits_for: east/scrape/store")), "not an expected scrape row of the same host"},
+		"waits for a waived one":  {with(row("scrape", "store", "match: store\nstatus: \"waived: nobody runs it\"\nsince: \"2026-12-25\""), row("ready", "b", gauged+"\nwaits_for: west/scrape/store")), "not an expected scrape row of the same host"},
+		"waits for a held one":    {with(row("scrape", "store", "match: store\nrule_held: its series is not on the host yet\nrule_held_since: \"2026-12-25\""), row("ready", "b", gauged+"\nwaits_for: west/scrape/store")), "rule held back"},
+		"waits for a module's":    {with(row("scrape", "store", "match: store\nmodule: zhen"), row("ready", "b", gauged+"\nwaits_for: west/scrape/store")), "belongs to module zhen"},
+		"waits for itself":        {with(row("scrape", "store", "match: store\nwaits_for: west/scrape/store")), "own target"},
+		"waits for its own job":   {with(row("scrape", "own", "match: app"), row("ready", "b", gauged+"\nwaits_for: west/scrape/own")), "own target"},
+		"waits for one that does": {with(store, row("scrape", "two", "match: two\nwaits_for: west/scrape/store"), row("ready", "b", gauged+"\nwaits_for: west/scrape/two")), "name that one"},
+		"waits, no gauge":         {with(store, row("ready", "b", ready+"\nwaits_for: west/scrape/store")), "needs service and job"},
+		"waits, a page":           {with(store, row("page", "b", page+"\nwaits_for: west/scrape/store")), "waits_for means nothing for a page row"},
+		"scrape of no container":  {with(row("scrape", "b", "match: b\nproduced_by: b.service")), "not an expected container row of the same host"},
+		"scrape, another host's":  {with(strings.ReplaceAll(row("container", "c", "match: c\nboot: enabled"), "west", "east"), row("scrape", "b", "match: b\nproduced_by: c")), "not an expected container row of the same host"},
+		"scrape of a waived one":  {with(row("container", "c", "match: c\nstatus: \"waived: not run any more\"\nsince: \"2026-12-25\""), row("scrape", "b", "match: b\nproduced_by: c")), "not an expected container row of the same host"},
 		"unit of 400 days":        {with(row("unit", "b", "match: b.service\nboot: enabled\nmax_silence: 400d")), "ceiling"},
 		"scrape of 2 days":        {with(row("scrape", "b", "match: b\nmax_silence: 2d")), "ceiling"},
 		"series of 400 days":      {with(row("series", "b", "match: b\nform: present\nproduced_by: x\nmax_silence: 400d")), "ceiling"},
@@ -677,5 +691,33 @@ func TestRuleHeld(t *testing.T) {
 	now := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
 	if got := f.ToReview(now); len(got) != 1 || got[0].Signal != "west/series/held" {
 		t.Errorf("ToReview = %+v, want the row held since September", got)
+	}
+}
+
+const gauged = "match: cmd/app\njob: app\nservice: app"
+
+var store = row("scrape", "store", "match: store")
+
+// A readiness row and a target name the scrape row of what they wait for, and
+// a target the container that answers. A module's row may wait for one of the
+// platform or of its own module.
+func TestWaitsForAndProducedBy(t *testing.T) {
+	f, err := loadText(t, goodHead+unitRow+store+
+		row("container", "c", "match: u-c\nboot: enabled")+
+		row("scrape", "page", "match: page\nproduced_by: u-c\nwaits_for: west/scrape/store")+
+		row("scrape", "z", "match: z\nmodule: zhen")+
+		row("ready", "b", gauged+"\nwaits_for: west/scrape/store")+
+		row("ready", "m", "match: cmd/m\njob: m\nservice: m\nmodule: zhen\nwaits_for: west/scrape/z")+
+		row("ready", "n", "match: cmd/n\njob: n\nservice: n\nmodule: zhen\nwaits_for: west/scrape/store"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		host, name string
+		want       bool
+	}{{"west", "u-c", true}, {"east", "u-c", false}, {"west", "c", false}, {"west", "", false}} {
+		if _, ok := f.Container(c.host, c.name); ok != c.want {
+			t.Errorf("container %q on %s: %v, want %v", c.name, c.host, ok, c.want)
+		}
 	}
 }
