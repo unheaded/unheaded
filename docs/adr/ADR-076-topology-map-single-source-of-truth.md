@@ -1,6 +1,6 @@
 # ADR-076: Single Source of Truth for the Live Topology Map
 
-**Status:** PROPOSED (planning) — **re-scoped 2026-10-27** (see the amendment at the end)
+**Status:** Accepted 2026-12-26, as re-scoped: the endpoint `GET /api/v1/topology`. The drawing and the joined names are not built. (Accepted 2026-12-26: Stevie, asked whether records that are built and in use may be marked so after a check, said yes; the check is `triage-2026-12-26.md` of the operator's state directory.) Before: PROPOSED (planning) — **re-scoped 2026-10-27** (see the amendment at the end)
 **Date:** 2026-06-02
 **Deciders:** Architect (4 minds), Muck
 **Tags:** observability, dashboard, wotan, victoriametrics, topology, read-plane, eBPF

@@ -4,7 +4,7 @@ Copyright (c) 2024-2026 Stevie Bellis.
 -->
 # ADR-113: Third-party verdicts as a Kingdom service ("_____", name TBD)
 
-**Status:** Proposed (pitch, parked under ADR-112). Brainstorm before acceptance; nothing is built. Addenda 2026-10-30: accuracy check, SBOM documentation, daily project + environment checks. Update 2026-11-15: a second draft merged and checked against the repository; wanted in alpha, low priority. 2026-12-11: merged into develop (`1b3ac20e`) and live on west since 2026-12-07 (`unheaded-tyrin`, with the daily enrichment timer). 2026-12-22: the gate's sources, the signed export, the audit table and the VEX output are built on `rc3-tyrin` (status note at the end), not live. Acceptance is Stevie's.
+**Status:** Accepted 2026-12-26, as built (Tyrin). The watchlist stays parked, the CI gate stays warn-only. (Accepted 2026-12-26: Stevie, asked whether records that are built and in use may be marked so after a check, said yes; the check is `triage-2026-12-26.md` of the operator's state directory.) Before: Proposed (pitch, parked under ADR-112). Brainstorm before acceptance; nothing is built. Addenda 2026-10-30: accuracy check, SBOM documentation, daily project + environment checks. Update 2026-11-15: a second draft merged and checked against the repository; wanted in alpha, low priority. 2026-12-11: merged into develop (`1b3ac20e`) and live on west since 2026-12-07 (`unheaded-tyrin`, with the daily enrichment timer). 2026-12-22: the gate's sources, the signed export, the audit table and the VEX output are built on `rc3-tyrin` (status note at the end), not live. Acceptance is Stevie's.
 **Date:** 2026-10-30
 **Grounded on:** `churn/2026-10-30` at `efa90e18`
 **Related:**

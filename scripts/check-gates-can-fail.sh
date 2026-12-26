@@ -1193,11 +1193,15 @@ provoke_netip() {
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_sbom_trend() {
     # Contract (native first, S-LOW-FRUIT Phase 8): the third-party count
-    # never rises. Lower go_components by one, so today's modules read as one
-    # added.
+    # never rises. Set go_components to one less than today's modules, so they
+    # read as one added. One less than the BASELINE was the same thing only
+    # while the baseline was exact: with one module gone and the line not
+    # lowered, the provoked line met the count and the gate stayed green.
     local f="docs/policy/sbom-count-baseline.txt"
     backup "${f}"
-    awk -F= '$1 == "go_components" {print $1 "=" $2 - 1; next} {print}' "${BACKUP_DIR}/$(echo "${f}" | tr '/' '_')" >"${REPO_ROOT}/${f}"
+    local now
+    now="$(cd "${REPO_ROOT}" && go list -m all | tail -n +2 | wc -l)" && ((now > 1)) || { echo "provocation could not count the modules" >&2; return 1; }
+    awk -F= -v now="${now}" '$1 == "go_components" {print $1 "=" now - 1; next} {print}' "${BACKUP_DIR}/$(echo "${f}" | tr '/' '_')" >"${REPO_ROOT}/${f}"
     cmp -s "${REPO_ROOT}/${f}" "${BACKUP_DIR}/$(echo "${f}" | tr '/' '_')" && { echo "provocation changed nothing in ${f}" >&2; return 1; }
     return 0
 }
@@ -1690,7 +1694,7 @@ check-go-env|provoke_go_env|fast|export GOSUMDB removed from the Makefile
 check-mod-integrity|provoke_mod_integrity|fast|one go.sum hash changed in the working tree (runs go mod verify)
 check-cargo-locked|provoke_cargo_locked|fast|--locked dropped from the Makefile's CARGO_BUILD_FLAGS
 check-netip|provoke_netip|fast|the net.IP baseline lowered by one, so today's count reads as a new use
-check-sbom-trend|provoke_sbom_trend|fast|go_components baseline lowered by one, so today's modules read as one added (needs go)
+check-sbom-trend|provoke_sbom_trend|fast|go_components baseline set one below today's modules, so they read as one added (needs go)
 gen-man|provoke_gen_man|fast|the hidden --man flag removed from cmdline.ParseSet, so no binary answers it (builds all 60; needs go)
 check-unit-ceilings|provoke_unit_ceilings|fast|GOMEMLIMIT removed from unheaded-wotan.service
 check-unit-start-limits|provoke_unit_start_limits|fast|StartLimitIntervalSec removed from unheaded-kev-poller.service

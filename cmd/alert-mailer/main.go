@@ -334,6 +334,14 @@ func main() {
 		defer snap.Stop()
 		go crit.run(ctx, snap.C)
 	}
+	// Tickets of alerts that ended while the stack was off (Reconcile).
+	if am, err := alertmanagerFromEnv(os.Getenv); err != nil {
+		log.Error().Err(err).Msg("open tickets are not held against Alertmanager")
+	} else {
+		look := time.NewTicker(reconcileEvery)
+		defer look.Stop()
+		go reconcileLoop(ctx, look.C, am, m)
+	}
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
 	for {
