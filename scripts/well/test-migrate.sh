@@ -47,8 +47,8 @@ start() { # name migrations-dir [POSTGRES_DB]
 	"${DOCKER[@]}" run -d --rm --name "$1" -p 127.0.0.1::5432 \
 		-e POSTGRES_USER=unheaded -e POSTGRES_PASSWORD="$PW" -e POSTGRES_DB="${3:-postgres}" \
 		-v "$2:/migrations:ro" -v "$2/../init.sh:/docker-entrypoint-initdb.d/00-init.sh:ro" \
-		"$IMAGE" >/dev/null
-	for _ in $(seq 1 90); do
+		"$IMAGE" -c fsync=off >/dev/null
+	for _ in $(seq 1 "${WELL_TEST_READY_SECS:-300}"); do
 		if "${DOCKER[@]}" exec "$1" pg_isready -h 127.0.0.1 -U unheaded -q 2>/dev/null; then return 0; fi
 		sleep 1
 	done

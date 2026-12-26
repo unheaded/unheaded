@@ -91,7 +91,7 @@ start() { # name image confdir [extra docker args...]
 }
 ip_of() { "${DOCKER[@]}" inspect -f "{{(index .NetworkSettings.Networks \"$NET\").IPAddress}}" "$1"; }
 wait_ready() {
-	for _ in $(seq 1 120); do
+	for _ in $(seq 1 "${WELL_TEST_READY_SECS:-300}"); do
 		# Ready once the entrypoint's temporary server is gone and the real one listens on TCP.
 		"${DOCKER[@]}" exec "$1" pg_isready -h "$(ip_of "$1")" -U unheaded -d postgres -q 2>/dev/null && return 0
 		"${DOCKER[@]}" inspect -f '{{.State.Running}}' "$1" 2>/dev/null | grep -q true || break

@@ -75,7 +75,7 @@ cp "$R/db/init.sh" "$TMP/db/init.sh"
 	-e POSTGRES_USER=unheaded -e POSTGRES_PASSWORD="$PW" -e POSTGRES_DB=postgres \
 	-e EXPECTATION_RECORDER_PASSWORD="$REC_PW" \
 	-v "$TMP/db/migrations:/migrations:ro" -v "$TMP/db/init.sh:/docker-entrypoint-initdb.d/00-init.sh:ro" \
-	"$IMAGE" >/dev/null
+	"$IMAGE" -c fsync=off >/dev/null
 ready=0
 for _ in $(seq 1 "${WELL_TEST_READY_SECS:-300}"); do
 	# pg_isready answers during init too; the ledger row for 077 is the last

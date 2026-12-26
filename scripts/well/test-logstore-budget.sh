@@ -44,9 +44,9 @@ trap cleanup EXIT
 
 timeout 120 "${DOCKER[@]}" run -d --rm --name "$N" --network none \
 	-e POSTGRES_USER=unheaded -e POSTGRES_PASSWORD="$PW" -e POSTGRES_DB=postgres \
-	"$IMAGE" >/dev/null
+	"$IMAGE" -c fsync=off >/dev/null
 ready=0
-for _ in $(seq 1 120); do
+for _ in $(seq 1 "${WELL_TEST_READY_SECS:-300}"); do
 	# The entrypoint restarts the server once after its init; ask twice.
 	if timeout 10 "${DOCKER[@]}" exec "$N" pg_isready -h 127.0.0.1 -U unheaded -q 2>/dev/null && sleep 1 &&
 		timeout 10 "${DOCKER[@]}" exec "$N" pg_isready -h 127.0.0.1 -U unheaded -q 2>/dev/null; then

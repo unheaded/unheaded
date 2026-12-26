@@ -62,9 +62,9 @@ chmod -R a+rX "$TMP"
 	-e POSTGRES_USER=unheaded -e POSTGRES_PASSWORD="$PW" -e POSTGRES_DB=postgres \
 	-v "$TMP/db/migrations:/migrations:ro" -v "$TMP/db/init.sh:/docker-entrypoint-initdb.d/00-init.sh:ro" \
 	-v "$TMP/tls:/tls:ro" -v "$TMP/db/tls.sh:/docker-entrypoint-initdb.d/99-tls.sh:ro" \
-	"$IMAGE" >/dev/null
+	"$IMAGE" -c fsync=off >/dev/null
 ready=0
-for _ in $(seq 1 120); do
+for _ in $(seq 1 "${WELL_TEST_READY_SECS:-300}"); do
 	if "${DOCKER[@]}" exec "$N" pg_isready -h 127.0.0.1 -U unheaded -q 2>/dev/null; then ready=1; break; fi
 	sleep 1
 done

@@ -53,9 +53,9 @@ cp "$R/db/init.sh" "$TMP/db/init.sh"
 "${DOCKER[@]}" run -d --rm --name "$N" -p 127.0.0.1::5432 \
 	-e POSTGRES_USER=unheaded -e POSTGRES_PASSWORD="$PW" -e POSTGRES_DB=postgres \
 	-v "$TMP/db/migrations:/migrations:ro" -v "$TMP/db/init.sh:/docker-entrypoint-initdb.d/00-init.sh:ro" \
-	"$IMAGE" >/dev/null
+	"$IMAGE" -c fsync=off >/dev/null
 ready=0
-for _ in $(seq 1 120); do
+for _ in $(seq 1 "${WELL_TEST_READY_SECS:-300}"); do
 	# pg_isready answers during init too; the ledger row for 039 is the
 	# last thing the bootstrap writes to unheaded_ops.
 	if "${DOCKER[@]}" exec "$N" psql -X -q -At -h 127.0.0.1 -U unheaded -d unheaded_ops \
