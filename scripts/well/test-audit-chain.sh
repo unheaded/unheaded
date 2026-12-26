@@ -100,7 +100,7 @@ FILE=078_ops_audit_chain_v2.sql
 # 1. The ledger and the logins.
 is "bootstrap recorded 078 in unheaded_ops" 1 "SELECT count(*) FROM well_schema_migrations WHERE filename = '$FILE'"
 is "audit_events still belongs to well_ops_owner" well_ops_owner "SELECT tableowner FROM pg_tables WHERE tablename = 'audit_events'"
-is "audit_verifier is a plain login, 2 connections" "t|f|f|f|f|f|2" \
+is "audit_verifier is a plain login, 3 connections" "t|f|f|f|f|f|3" \
 	"SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls, rolconnlimit FROM pg_roles WHERE rolname = 'audit_verifier'"
 is "it holds SELECT on audit_events and nothing else here" "audit_events:SELECT" \
 	"SELECT string_agg(table_name || ':' || privilege_type, ',' ORDER BY table_name, privilege_type) FROM information_schema.role_table_grants WHERE grantee = 'audit_verifier'"
