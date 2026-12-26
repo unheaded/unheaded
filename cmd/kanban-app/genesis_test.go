@@ -53,7 +53,7 @@ func TestSeedFromFile_EmptyStoreOnly(t *testing.T) {
 		t.Fatalf("seeded card: %+v %v", got, err)
 	}
 	// A store with tasks is never re-seeded or merged.
-	if err := store.DeleteTask("ms-phase0"); err != nil {
+	if err := store.DeleteTask("ms-phase0", asStored(t, store, "ms-phase0")); err != nil {
 		t.Fatal(err)
 	}
 	n, err = store.SeedFromFile(genesisFixture)

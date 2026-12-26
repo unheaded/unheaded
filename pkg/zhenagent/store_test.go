@@ -99,9 +99,17 @@ func conformance(t *testing.T, s Store, addCard func(Card), prefix string) {
 		Summary: RouteSummary{Route: "local_only", Check: "pass", LocalAttempts: 1}}); err != nil {
 		t.Fatal(err)
 	}
+	okCard := Card{ID: id("ok"), Owner: Owner}
 	entry := &CommitEntry{Hash: sha, Message: "zhen: ok", Date: "2026-10-23T00:00:00Z", Branch: run.Branch, Run: run.ID}
-	if err := s.MoveCard(ctx, id("ok"), "review", 100, entry); err != nil {
+	if err := s.MoveCard(ctx, okCard, "review", 100, entry); err != nil {
 		t.Fatal(err)
+	}
+	// The card has left the worker's hands: a second move writes nothing.
+	if err := s.MoveCard(ctx, okCard, "todo", 0, entry); !errors.Is(err, ErrCardChanged) {
+		t.Errorf("move of a card in review: %v, want ErrCardChanged", err)
+	}
+	if err := s.MoveCard(ctx, Card{ID: id("none"), Owner: Owner}, "todo", 0, nil); !errors.Is(err, ErrCardChanged) {
+		t.Errorf("move of no card: %v, want ErrCardChanged", err)
 	}
 	if err := s.Renew(ctx, run.ID, time.Now().Add(3*time.Hour)); err == nil {
 		t.Error("renewing a finished run allowed")

@@ -179,7 +179,7 @@ func TestSplit_Lifecycle(t *testing.T) {
 	if err := s.Finish(ctx, r.ID, Outcome{Status: StatusSucceeded, HeadCommit: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.MoveCard(ctx, "split-life", "review", 100, &CommitEntry{Branch: r.Branch}); err != nil {
+	if err := s.MoveCard(ctx, Card{ID: "split-life", Owner: Owner}, "review", 100, &CommitEntry{Branch: r.Branch}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.Get(ctx, r.ID)

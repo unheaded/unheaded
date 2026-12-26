@@ -117,19 +117,25 @@ Updates an existing task.
   "id": "existing-task",
   "title": "Updated Title",
   "status": "in-progress",
-  "progress": 50
+  "progress": 50,
+  "updated_at": "2026-12-26T01:02:03.123456Z"
 }
 ```
+
+Writes the fields named; `updated_at` is the card as last read.
 
 **Response:** `200 OK`
 
 **Errors:**
 - `400` - Invalid JSON or validation failed
 - `404` - Task not found
+- `409` - The card has changed since; `task` is the card now (wiki: Service-Kanban-App, "Several writers")
+- `428` - No `updated_at`
+- `503` - Read-only: the Well does not answer
 - `500` - Internal server error
 
-#### `DELETE /api/v1/timeline/tasks?id=<task-id>`
-Deletes a task.
+#### `DELETE /api/v1/timeline/tasks?id=<task-id>&updated_at=<as last read>`
+Deletes a task that is still as last read; else `409`, `428` or `503` as PUT.
 
 **Response:** `200 OK`
 ```json

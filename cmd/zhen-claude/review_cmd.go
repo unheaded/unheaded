@@ -212,7 +212,9 @@ func runReviewCmd(args []string, stdout, stderr io.Writer) int {
 	if err := record(reviewEvent(run, verb, by)); err != nil {
 		_, _ = fmt.Fprintln(stderr, "zhen-claude review: WARNING: decision recorded in zhen_agent_runs but not in audit_events:", err)
 	}
-	if err := store.MoveCard(ctx, run.CardID, cardTo, progress, nil); err != nil {
+	where := "is " + cardTo
+	if err := store.ReviewCard(ctx, run.CardID, cardTo, progress); err != nil {
+		where = "stays where it is"
 		_, _ = fmt.Fprintln(stderr, "zhen-claude review: card move:", err)
 	}
 	// The worktree has done its job either way; the branch stays (merged,
@@ -223,10 +225,10 @@ func runReviewCmd(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if verb == "reject" {
-		_, _ = fmt.Fprintf(stdout, "rejected %s; card %s back to todo; branch %s kept for the training-data flywheel\n", id, run.CardID, run.Branch)
+		_, _ = fmt.Fprintf(stdout, "rejected %s; card %s %s; branch %s kept for the training-data flywheel\n", id, run.CardID, where, run.Branch)
 		return 0
 	}
-	_, _ = fmt.Fprintf(stdout, "accepted %s; card %s done; worktree removed\n", id, run.CardID)
+	_, _ = fmt.Fprintf(stdout, "accepted %s; card %s %s; worktree removed\n", id, run.CardID, where)
 	return 0
 }
 

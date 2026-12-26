@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"unheaded/pkg/database"
 	wotanClient "unheaded/pkg/wotan-client"
 	// Using package-level log from main.go (Kingdom's native logger)
 )
@@ -59,8 +60,9 @@ const wellQueueMax = 256
 
 // inbound is one tasks.* message waiting for the Well.
 type inbound struct {
-	event string // task.created, task.updated, task.deleted
-	task  Task
+	event  string // task.created, task.updated, task.deleted
+	task   Task
+	change database.CardChange // the fields the message names
 }
 
 // WellQueued is the number of inbound cards waiting for the Well (/health
@@ -77,9 +79,9 @@ func (tm *TaskManager) WellQueued() int {
 // TaskManager handles task operations with Wotan integration
 type TaskManager struct {
 	client WotanClient
-	store  TaskStore // SQLite or Postgres persistence — the memory
-	tasks  map[string]*Task
-	mu     sync.RWMutex
+	store  TaskStore // the Well; nil: the copy alone (tests)
+
+	boardCopy // the cards as this process last read them (boardcopy.go)
 
 	// Subscription state
 	subscribed         bool
@@ -129,7 +131,7 @@ func NewTaskManager(client WotanClient, broadcast func(string, interface{}), sto
 	tm := &TaskManager{
 		client:          client,
 		store:           store,
-		tasks:           make(map[string]*Task),
+		boardCopy:       boardCopy{tasks: make(map[string]*Task)},
 		broadcast:       broadcast,
 		timelineManager: NewTimelineManager(broadcast),
 		streamCtx:       streamCtx,
@@ -140,26 +142,21 @@ func NewTaskManager(client WotanClient, broadcast func(string, interface{}), sto
 	return tm, nil
 }
 
-// Initialize loads initial tasks and subscribes to Wotan
-// loadFromStore loads the tasks the Well holds once it answers.
-func (tm *TaskManager) loadFromStore() {
+// loadFromStore makes the copy what the store holds.
+func (tm *TaskManager) loadFromStore() error {
+	gen := tm.generation()
 	tasks, err := tm.store.GetAllTasks()
 	if err != nil {
-		log.Error().Err(err).Msg("the Well answered but its tasks did not load")
-		return
+		tm.loadFailed(true)
+		return err
 	}
-	tm.mu.Lock()
-	for i := range tasks {
-		t := tasks[i]
-		if _, have := tm.tasks[t.ID]; !have {
-			tm.tasks[t.ID] = &t
-		}
+	if _, _, ok := tm.replace(tasks, gen); ok {
+		log.Info().Int("count", len(tasks)).Msg("loaded tasks from the Well")
 	}
-	n := len(tm.tasks)
-	tm.mu.Unlock()
-	log.Info().Int("count", n).Msg("loaded tasks from the Well")
+	return nil
 }
 
+// Initialize loads initial tasks and subscribes to Wotan
 func (tm *TaskManager) Initialize(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -172,25 +169,16 @@ func (tm *TaskManager) Initialize(ctx context.Context) error {
 	if g, ok := tm.store.(*wellGate); ok && !g.ready() {
 		log.Warn().Msg("the Well is not answering: tasks load when it does")
 		g.OnReady(func() {
-			tm.loadFromStore()
+			if err := tm.loadFromStore(); err != nil {
+				log.Error().Err(err).Msg("the Well answered but its tasks did not load")
+			}
 			tm.drainWellQueue()
 		})
 	} else if tm.store != nil {
-		// Load from the Well: persisted state survives restarts
-		storeTasks, err := tm.store.GetAllTasks()
-		if err != nil {
-			// Read-only: the board is not what the store holds, so an
-			// edit must not be written over a stored row.
+		// Read-only until a read succeeds (wellSync tries again): the
+		// board is not what the store holds.
+		if err := tm.loadFromStore(); err != nil {
 			log.Error().Err(err).Msg("store load failed: empty read-only board")
-			tm.store = nil
-		} else {
-			for i := range storeTasks {
-				task := &storeTasks[i]
-				tm.tasks[task.ID] = task
-			}
-			log.Info().
-				Int("count", len(tm.tasks)).
-				Msg("loaded tasks from the Well")
 		}
 	}
 
@@ -419,6 +407,11 @@ func (tm *TaskManager) handleMessage(msg *wotanClient.Message) error {
 		return fmt.Errorf("%w: %v", ErrInvalidTask, err)
 	}
 
+	var fields cardFields
+	if err := json.Unmarshal([]byte(msg.Payload), &fields); err != nil {
+		return fmt.Errorf("unmarshal task: %w", err)
+	}
+
 	// Determine event type from topic
 	var eventType string
 	switch msg.Topic {
@@ -431,11 +424,11 @@ func (tm *TaskManager) handleMessage(msg *wotanClient.Message) error {
 	default:
 		// Infer from task existence
 		eventType = "task.created"
-		if tm.taskExists(task.ID) {
+		if tm.get(task.ID) != nil {
 			eventType = "task.updated"
 		}
 	}
-	queued, err := tm.applyInbound(inbound{event: eventType, task: task})
+	queued, err := tm.applyInbound(inbound{event: eventType, task: task, change: fields.change()})
 	if err != nil {
 		return err
 	}
@@ -458,52 +451,88 @@ func (tm *TaskManager) handleMessage(msg *wotanClient.Message) error {
 	return nil
 }
 
-// applyInbound saves an inbound card to the store first, then puts it on
-// the board and broadcasts it. While the Well is down the card is queued
-// (queued true), up to wellQueueMax; past that, or on any other store
-// error, it is refused and the board does not change. Without a store
-// (tests, a board whose load failed) the board changes in memory only.
-func (tm *TaskManager) applyInbound(in inbound) (queued bool, err error) {
-	task := in.task
+// writer is where a write goes: the store, or the copy alone without one.
+func (tm *TaskManager) writer() cardWriter {
 	if tm.store != nil {
-		var serr error
-		if in.event == "task.deleted" {
-			serr = tm.store.DeleteTask(task.ID)
-		} else {
-			serr = tm.store.SaveTask(&task)
-		}
-		if errors.Is(serr, errWellUnavailable) {
-			tm.qmu.Lock()
-			if len(tm.wellQ) >= wellQueueMax {
-				tm.qmu.Unlock()
-				return false, fmt.Errorf("inbound %s %s refused, %d already wait: %w", in.event, task.ID, wellQueueMax, errWellUnavailable)
-			}
-			tm.wellQ = append(tm.wellQ, in)
-			tm.qmu.Unlock()
-			// The Well may have arrived between the save and the queue.
-			if g, ok := tm.store.(*wellGate); ok && g.ready() {
-				tm.drainWellQueue()
-			}
-			return true, nil
-		}
-		if serr != nil {
-			return false, fmt.Errorf("persist inbound %s %s: %w", in.event, task.ID, serr)
-		}
+		return tm.store
 	}
+	return &tm.boardCopy
+}
+
+// applyInbound applies a tasks.* message under the rule of every writer: its
+// updated_at is the card as its sender saw it. This process hears its own
+// saves back, late and after others have written: such an old copy changes
+// nothing, creates no card that is gone and revives none that was deleted.
+//
+// What the store takes goes on the board and to the pages. While the Well is
+// down the message is queued (queued true), up to wellQueueMax; past that, or
+// on any other store error, it is refused and the board does not change.
+func (tm *TaskManager) applyInbound(in inbound) (queued bool, err error) {
+	saved, err := tm.writeInbound(in)
+	var moved *cardConflict
+	switch {
+	case errors.Is(err, errWellUnavailable):
+		tm.qmu.Lock()
+		if len(tm.wellQ) >= wellQueueMax {
+			tm.qmu.Unlock()
+			return false, fmt.Errorf("inbound %s %s refused, %d already wait: %w", in.event, in.task.ID, wellQueueMax, errWellUnavailable)
+		}
+		tm.wellQ = append(tm.wellQ, in)
+		tm.qmu.Unlock()
+		// The Well may have arrived between the write and the queue.
+		if g, ok := tm.store.(*wellGate); ok && g.ready() {
+			tm.drainWellQueue()
+		}
+		return true, nil
+	case errors.As(err, &moved), errors.Is(err, ErrStoreExists), errors.Is(err, ErrStoreNotFound):
+		log.Debug().Str("event", in.event).Str("task_id", in.task.ID).Str("reason", err.Error()).Msg("inbound card is an old copy: not applied")
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("persist inbound %s %s: %w", in.event, in.task.ID, err)
+	}
+	switch {
+	case saved == nil: // the board has it already
+	case in.event == "task.deleted":
+		tm.drop(saved.ID)
+		tm.broadcast(in.event, saved)
+	default:
+		tm.put(saved)
+		tm.broadcast(in.event, saved)
+	}
+	return false, nil
+}
+
+// writeInbound writes what the message changes: nil when that is nothing.
+func (tm *TaskManager) writeInbound(in inbound) (*Task, error) {
+	w := tm.writer()
 	switch in.event {
 	case "task.deleted":
-		tm.deleteTask(task.ID)
-	case "task.updated":
-		if tm.taskExists(task.ID) {
-			tm.updateTask(&task)
-		} else {
-			tm.addTask(&task)
+		return &in.task, w.DeleteTask(in.task.ID, in.task.UpdatedAt)
+	case "task.created":
+		if in.task.GUID != "" {
+			// The Well makes the GUID, so this card was in it once: if it is
+			// gone now, somebody removed it.
+			return nil, ErrStoreExists
 		}
-	default:
-		tm.addTask(&task)
+		return w.CreateTask(&in.task)
 	}
-	tm.broadcast(in.event, &task)
-	return false, nil
+	now := tm.get(in.task.ID)
+	if tm.store != nil {
+		var err error
+		if now, err = tm.store.GetTask(in.task.ID); err != nil {
+			return nil, err
+		}
+	}
+	if now == nil {
+		return nil, ErrStoreNotFound
+	}
+	change := in.change
+	if now.UpdatedAt.Equal(in.task.UpdatedAt) {
+		if change = without(change, now); change.Empty() {
+			return nil, nil
+		}
+	}
+	return w.ChangeTask(in.task.ID, in.task.UpdatedAt, change)
 }
 
 // drainWellQueue applies the queued inbound cards in order, once the Well
@@ -540,7 +569,7 @@ func (tm *TaskManager) CreateTask(ctx context.Context, task *Task) error {
 	}
 
 	// Check if task already exists
-	if tm.taskExists(task.ID) {
+	if tm.get(task.ID) != nil {
 		return ErrTaskAlreadyExists
 	}
 
@@ -552,136 +581,96 @@ func (tm *TaskManager) CreateTask(ctx context.Context, task *Task) error {
 	// Persist first. A store failure used to be logged and the create
 	// answered 201 anyway: the card showed until the next restart, then was
 	// gone.
-	if tm.store != nil {
-		if err := tm.store.SaveTask(task); err != nil {
-			log.Error().Err(err).Str("task_id", task.ID).Msg("failed to persist task to SQLite L1")
-			return fmt.Errorf("%w: %v", ErrPersistFailed, err)
-		}
+	saved, err := tm.writer().CreateTask(task)
+	if errors.Is(err, ErrStoreExists) {
+		return ErrTaskAlreadyExists
 	}
-
-	// Add to local map
-	tm.addTask(task)
-
-	// Publish to Wotan L2 (best-effort async — don't fail the create if bus is down)
-	// Snapshot task to avoid data race with caller mutating the pointer after return
-	taskSnap := *task
-	tm.inflight.Add(1)
-	go func() {
-		defer tm.inflight.Done()
-		if err := tm.publishTask(ctx, TopicTasksCreated, &taskSnap); err != nil {
-			log.Warn().
-				Err(err).
-				Str("task_id", taskSnap.ID).
-				Str("topic", TopicTasksCreated).
-				Msg("failed to publish task creation to wotan (local create persisted)")
-		}
-	}()
-
+	if err != nil {
+		log.Error().Err(err).Str("task_id", task.ID).Msg("failed to persist task")
+		return fmt.Errorf("%w: %w", ErrPersistFailed, err)
+	}
+	*task = *saved
+	tm.put(saved)
+	tm.announce(ctx, "task.created", TopicTasksCreated, saved)
 	return nil
 }
 
-// UpdateTask updates an existing task and publishes to Wotan
-func (tm *TaskManager) UpdateTask(ctx context.Context, task *Task) error {
+// announce tells the open pages and, best effort and in the background,
+// Wotan: a bus that is down does not fail a save.
+func (tm *TaskManager) announce(ctx context.Context, event, topic string, task *Task) {
+	tm.broadcast(event, task)
+	snap := *task // the caller may change its own after this returns
+	tm.inflight.Add(1)
+	go func() {
+		defer tm.inflight.Done()
+		if err := tm.publishTask(ctx, topic, &snap); err != nil {
+			log.Warn().
+				Err(err).
+				Str("task_id", snap.ID).
+				Str("topic", topic).
+				Msg("failed to publish to wotan (saved)")
+		}
+	}()
+}
+
+// writeError turns a store's refusal into the manager's error. A
+// *cardConflict passes as it is.
+func writeError(taskID string, err error) error {
+	var moved *cardConflict
+	switch {
+	case errors.As(err, &moved):
+		return moved
+	case errors.Is(err, ErrStoreNotFound):
+		return ErrTaskNotFound
+	}
+	log.Error().Err(err).Str("task_id", taskID).Msg("the store refused a write")
+	return fmt.Errorf("%w: %w", ErrPersistFailed, err)
+}
+
+// ChangeCard writes the fields c names if the card is still as the writer
+// saw it (seen: its updated_at), tells the pages and Wotan, and returns the
+// card as stored.
+func (tm *TaskManager) ChangeCard(ctx context.Context, taskID string, seen time.Time, c database.CardChange) (*Task, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if task == nil {
-		return ErrInvalidTask
+	if taskID == "" {
+		return nil, ErrEmptyTaskID
 	}
-	if task.ID == "" {
-		return ErrEmptyTaskID
+	saved, err := tm.writer().ChangeTask(taskID, seen, c)
+	if err != nil {
+		return nil, tm.refused(taskID, err)
 	}
-
-	if err := tm.validateTask(task); err != nil {
-		return fmt.Errorf("%w: %v", ErrInvalidTask, err)
-	}
-
-	// Check if task exists
-	existing := tm.getTask(task.ID)
-	if existing == nil {
-		return ErrTaskNotFound
-	}
-
-	// An update does not change when the task was created. A PUT body
-	// without created_at used to zero it on the board (the store kept its
-	// own, so the two disagreed until restart); one with created_at
-	// rewrote history.
-	task.CreatedAt = existing.CreatedAt
-	task.UpdatedAt = time.Now()
-
-	// Persist first, as in CreateTask.
-	if tm.store != nil {
-		if err := tm.store.SaveTask(task); err != nil {
-			log.Error().Err(err).Str("task_id", task.ID).Msg("failed to persist task update to SQLite L1")
-			return fmt.Errorf("%w: %v", ErrPersistFailed, err)
-		}
-	}
-
-	// Update local map
-	tm.updateTask(task)
-
-	// Publish to Wotan L2 (best-effort async — don't fail the update if bus is down)
-	// Snapshot task to avoid data race with caller mutating the pointer after return
-	taskSnap := *task
-	tm.inflight.Add(1)
-	go func() {
-		defer tm.inflight.Done()
-		if err := tm.publishTask(ctx, TopicTasksUpdated, &taskSnap); err != nil {
-			log.Warn().
-				Err(err).
-				Str("task_id", taskSnap.ID).
-				Str("topic", TopicTasksUpdated).
-				Msg("failed to publish task update to wotan (local update persisted)")
-		}
-	}()
-
-	return nil
+	tm.put(saved)
+	tm.announce(ctx, "task.updated", TopicTasksUpdated, saved)
+	return saved, nil
 }
 
-// DeleteTask deletes a task and publishes to Wotan
-func (tm *TaskManager) DeleteTask(ctx context.Context, taskID string) error {
+// DeleteCard deletes a card that is still as the writer saw it.
+func (tm *TaskManager) DeleteCard(ctx context.Context, taskID string, seen time.Time) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if taskID == "" {
 		return ErrEmptyTaskID
 	}
-
-	// Check if task exists
-	task := tm.getTask(taskID)
+	task := tm.get(taskID)
 	if task == nil {
-		return ErrTaskNotFound
+		task = &Task{ID: taskID}
 	}
-
-	// Delete from the store first, as in CreateTask: a failed delete used to
-	// answer 200 and the card came back on restart. Absent from the store
-	// already is deleted.
-	if tm.store != nil {
-		if err := tm.store.DeleteTask(taskID); err != nil && !errors.Is(err, ErrStoreNotFound) {
-			log.Error().Err(err).Str("task_id", taskID).Msg("failed to delete task from SQLite L1")
-			return fmt.Errorf("%w: %v", ErrPersistFailed, err)
-		}
+	if err := tm.writer().DeleteTask(taskID, seen); err != nil {
+		return tm.refused(taskID, err)
 	}
-
-	// Delete from local map
-	tm.deleteTask(taskID)
-
-	// Publish to Wotan L2 (best-effort async — don't fail the delete if bus is down)
-	// Snapshot task to avoid data race with caller mutating the pointer after return
-	taskSnap := *task
-	tm.inflight.Add(1)
-	go func() {
-		defer tm.inflight.Done()
-		if err := tm.publishTask(ctx, TopicTasksDeleted, &taskSnap); err != nil {
-			log.Warn().
-				Err(err).
-				Str("task_id", taskSnap.ID).
-				Str("topic", TopicTasksDeleted).
-				Msg("failed to publish task deletion to wotan (local delete persisted)")
-		}
-	}()
-
+	tm.drop(taskID)
+	tm.announce(ctx, "task.deleted", TopicTasksDeleted, task)
 	return nil
+}
+
+// refused is writeError, and the board shows what the refusal found.
+func (tm *TaskManager) refused(taskID string, err error) error {
+	err = writeError(taskID, err)
+	tm.showFound(err, tm.broadcast)
+	return err
 }
 
 // GetTask retrieves a task by ID
@@ -690,30 +679,15 @@ func (tm *TaskManager) GetTask(taskID string) (*Task, error) {
 		return nil, ErrEmptyTaskID
 	}
 
-	task := tm.getTask(taskID)
+	task := tm.get(taskID)
 	if task == nil {
 		return nil, ErrTaskNotFound
 	}
-
-	// A copy: handleUpdateTaskByID merges a patch into what this returns,
-	// and that used to edit the board's own card, unlocked, before the store
-	// had accepted anything.
-	taskCopy := *task
-	return &taskCopy, nil
+	return task, nil
 }
 
 // GetAllTasks retrieves all tasks
-func (tm *TaskManager) GetAllTasks() []*Task {
-	tm.mu.RLock()
-	defer tm.mu.RUnlock()
-
-	tasks := make([]*Task, 0, len(tm.tasks))
-	for _, task := range tm.tasks {
-		tasks = append(tasks, task)
-	}
-
-	return tasks
-}
+func (tm *TaskManager) GetAllTasks() []*Task { return tm.all() }
 
 // IsSubscribed returns subscription status
 func (tm *TaskManager) IsSubscribed() bool {
@@ -779,61 +753,6 @@ func (tm *TaskManager) publishTask(ctx context.Context, topic string, task *Task
 	return nil
 }
 
-func (tm *TaskManager) addTask(task *Task) {
-	if task == nil || task.ID == "" {
-		return
-	}
-
-	tm.mu.Lock()
-	defer tm.mu.Unlock()
-	// Store a copy to prevent external modifications affecting stored data
-	taskCopy := *task
-	tm.tasks[task.ID] = &taskCopy
-}
-
-func (tm *TaskManager) updateTask(task *Task) {
-	if task == nil || task.ID == "" {
-		return
-	}
-
-	tm.mu.Lock()
-	defer tm.mu.Unlock()
-	// Store a copy to prevent external modifications affecting stored data
-	taskCopy := *task
-	tm.tasks[task.ID] = &taskCopy
-}
-
-func (tm *TaskManager) deleteTask(taskID string) {
-	if taskID == "" {
-		return
-	}
-
-	tm.mu.Lock()
-	defer tm.mu.Unlock()
-	delete(tm.tasks, taskID)
-}
-
-func (tm *TaskManager) getTask(taskID string) *Task {
-	if taskID == "" {
-		return nil
-	}
-
-	tm.mu.RLock()
-	defer tm.mu.RUnlock()
-	return tm.tasks[taskID]
-}
-
-func (tm *TaskManager) taskExists(taskID string) bool {
-	if taskID == "" {
-		return false
-	}
-
-	tm.mu.RLock()
-	defer tm.mu.RUnlock()
-	_, exists := tm.tasks[taskID]
-	return exists
-}
-
 // validateTask validates task fields
 func (tm *TaskManager) validateTask(task *Task) error {
 	if task == nil {
@@ -849,21 +768,22 @@ func (tm *TaskManager) validateTask(task *Task) error {
 		return errors.New("task.Status cannot be empty")
 	}
 
-	// Validate status enum
+	return validateFields(&task.Status, &task.Progress)
+}
+
+// validateFields checks a status and a progress; nil is a field not given.
+func validateFields(status *string, progress *int) error {
 	validStatuses := map[string]bool{
 		"todo":        true,
 		"in-progress": true,
 		"review":      true,
 		"done":        true,
 	}
-	if !validStatuses[task.Status] {
-		return fmt.Errorf("invalid status: %s (must be todo, in-progress, or done)", task.Status)
+	if status != nil && !validStatuses[*status] {
+		return fmt.Errorf("invalid status: %s (must be todo, in-progress, review or done)", *status)
 	}
-
-	// Validate progress range
-	if task.Progress < 0 || task.Progress > 100 {
-		return fmt.Errorf("invalid progress: %d (must be 0-100)", task.Progress)
+	if progress != nil && (*progress < 0 || *progress > 100) {
+		return fmt.Errorf("invalid progress: %d (must be 0-100)", *progress)
 	}
-
 	return nil
 }

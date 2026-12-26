@@ -246,7 +246,7 @@ func TestZhenOptIn_NoWotanMessageSetsIt(t *testing.T) {
 	dirWithZhen(t) // the Zhen module is on (ADR-149)
 	st := &optInStore{rows: map[string]ZhenOptIn{}}
 	st.tasks = []Task{{ID: "card-1", Title: "t", Status: "todo", Owner: zhenagent.Owner}}
-	tm := &TaskManager{store: st, tasks: map[string]*Task{}, broadcast: func(string, interface{}) {}}
+	tm := &TaskManager{store: st, broadcast: func(string, interface{}) {}}
 	payload := `{"id":"card-1","title":"t","status":"todo","owner":"zhen","zhen_opt_in":{"by":"stevie","current":true},"opt_in_sha256":"x"}`
 	if err := tm.handleMessage(&wotanClient.Message{Topic: TopicTasksUpdated, Payload: payload}); err != nil {
 		t.Fatal(err)

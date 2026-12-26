@@ -8,19 +8,35 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
+	"unheaded/pkg/database"
 	"unheaded/pkg/wotan-client/mock"
 )
 
 // stubStore is a TaskStore holding a fixed set of tasks.
 type stubStore struct{ tasks []Task }
 
-func (s *stubStore) GetAllTasks() ([]Task, error)  { return s.tasks, nil }
-func (s *stubStore) GetTask(string) (*Task, error) { return nil, nil }
-func (s *stubStore) SaveTask(*Task) error          { return nil }
-func (s *stubStore) DeleteTask(string) error       { return nil }
-func (s *stubStore) TaskCount() (int, error)       { return len(s.tasks), nil }
-func (s *stubStore) Close() error                  { return nil }
+func (s *stubStore) GetAllTasks() ([]Task, error) { return s.tasks, nil }
+func (s *stubStore) GetTask(id string) (*Task, error) {
+	for _, t := range s.tasks {
+		if t.ID == id {
+			return &t, nil
+		}
+	}
+	return nil, ErrStoreNotFound
+}
+func (s *stubStore) CreateTask(t *Task) (*Task, error) { own := *t; return &own, nil }
+func (s *stubStore) ChangeTask(id string, _ time.Time, c database.CardChange) (*Task, error) {
+	t, err := s.GetTask(id)
+	if err == nil {
+		applyChange(t, c)
+	}
+	return t, err
+}
+func (s *stubStore) DeleteTask(string, time.Time) error { return nil }
+func (s *stubStore) TaskCount() (int, error)            { return len(s.tasks), nil }
+func (s *stubStore) Close() error                       { return nil }
 
 // emptyTaskManager builds a real TaskManager holding no tasks — the state the
 // service is in from startup until Wotan's first delivery, and again whenever

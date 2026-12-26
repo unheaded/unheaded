@@ -270,7 +270,7 @@ func TestHandleDeleteTask_HappyPath(t *testing.T) {
 	tm.inflight.Wait() // Drain async publish
 
 	// Delete via HTTP
-	req := httptest.NewRequest(http.MethodDelete, "/api/v1/timeline/tasks?id=http-delete-1", nil)
+	req := httptest.NewRequest(http.MethodDelete, "/api/v1/timeline/tasks?id=http-delete-1&"+seenQuery(task.UpdatedAt), nil)
 	w := httptest.NewRecorder()
 
 	server.handleDeleteTask(w, req)
@@ -503,6 +503,7 @@ func TestFullHTTPFlow_CreateUpdateDelete(t *testing.T) {
 	tm.inflight.Wait() // Drain async publish before next op
 
 	// 2. Update task
+	task.UpdatedAt = tm.get("flow-test").UpdatedAt
 	task.Title = "Updated in Flow"
 	task.Progress = 50
 	payload, _ = json.Marshal(task)
@@ -528,7 +529,7 @@ func TestFullHTTPFlow_CreateUpdateDelete(t *testing.T) {
 	}
 
 	// 4. Delete task
-	req = httptest.NewRequest(http.MethodDelete, "/api/v1/timeline/tasks?id=flow-test", nil)
+	req = httptest.NewRequest(http.MethodDelete, "/api/v1/timeline/tasks?id=flow-test&"+seenQuery(retrieved.UpdatedAt), nil)
 	w = httptest.NewRecorder()
 
 	server.handleDeleteTask(w, req)

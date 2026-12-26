@@ -28,8 +28,13 @@ func TestStreamTaskEventsHaveBoardListeners(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload, _ := json.Marshal(createTestTask("ui-events"))
+	card := createTestTask("ui-events")
 	for _, topic := range []string{TopicTasksCreated, TopicTasksUpdated, TopicTasksDeleted} {
+		if now := tm.get(card.ID); now != nil {
+			card.UpdatedAt = now.UpdatedAt
+		}
+		card.Title = topic
+		payload, _ := json.Marshal(card)
 		if err := tm.handleMessage(&wotanClient.Message{MessageID: topic, Topic: topic, Payload: string(payload)}); err != nil {
 			t.Fatalf("%s: %v", topic, err)
 		}

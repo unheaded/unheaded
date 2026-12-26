@@ -65,7 +65,7 @@ func reviewFixture(t *testing.T) (repo, wt string, m *zhenagent.MemStore, run zh
 	if err := m.Finish(ctx, run.ID, zhenagent.Outcome{Status: zhenagent.StatusSucceeded, HeadCommit: head}); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.MoveCard(ctx, "card-1", "review", 90, nil); err != nil {
+	if err := m.MoveCard(ctx, zhenagent.Card{ID: "card-1", Owner: "zhen"}, "review", 90, nil); err != nil {
 		t.Fatal(err)
 	}
 	run.HeadCommit = head
@@ -161,6 +161,23 @@ func TestReview_RejectRemovesWorktreeKeepsBranch(t *testing.T) {
 	}
 	if code, _, _ := review(t, "-repo", repo, "reject", r.ID, "-reason", "again"); code == 0 {
 		t.Error("double reject allowed")
+	}
+}
+
+// A card somebody moved or deleted while the run waited for review stays as
+// they left it; the decision on the run is recorded, and the output says so.
+func TestReview_LeavesACardSomebodyMoved(t *testing.T) {
+	repo, _, m, r, _ := reviewFixture(t)
+	m.Cards["card-1"].Status = "blocked"
+	code, out, errs := review(t, "-repo", repo, "reject", r.ID, "-reason", "no")
+	if code != 0 || !strings.Contains(out, "stays where it is") || !strings.Contains(errs, "card move") {
+		t.Fatalf("exit %d: %s %s", code, out, errs)
+	}
+	if c, _ := m.CardState("card-1"); c.Status != "blocked" {
+		t.Errorf("card = %s", c.Status)
+	}
+	if g, _ := m.Get(context.Background(), r.ID); g.Status != zhenagent.StatusRejected {
+		t.Errorf("run = %+v", g)
 	}
 }
 

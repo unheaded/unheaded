@@ -596,6 +596,7 @@ const Cards = (function() {
                     detail: {
                         taskId: task.id,
                         updates: { title: newTitle },
+                        seen: task.updated_at,
                         cardElement: card
                     }
                 }));

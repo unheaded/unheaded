@@ -1689,6 +1689,16 @@ provoke_well_zhen_app() {
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_well_board_writers() {
+    # Contract: a card is written only as its writer saw it. Drop the version
+    # from the update's condition, so an edit on an old card goes through.
+    local f="pkg/database/kanban_store.go"
+    backup "${f}"
+    sed -i '/^\t\t\tprogress    = COALESCE/,/RETURNING/s/ AND updated_at = \$2 / AND $2::timestamptz IS NOT NULL /' "${REPO_ROOT}/${f}"
+    grep -q 'AND \$2::timestamptz IS NOT NULL' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_well_zhen_database() {
     # Contract (S-ZHEN-SWITCH Step 196, ADR-149): 053 drops Zhen's tables
     # from unheaded_app only after their rows were copied. Turn the
@@ -1920,6 +1930,7 @@ well/test-slo-definitions|provoke_well_slo_definitions|slow|the objective-in-(0,
 well/test-deploy-journal|provoke_well_deploy_journal|slow|chaos_journal's UPDATE/DELETE trigger removed from 039 (needs docker)
 well/test-zhen-conversations|provoke_well_zhen_conversations|slow|the web-or-cli CHECK on zhen_conversations.client turned into CHECK (true) in 052 (needs docker)
 well/test-zhen-app|provoke_well_zhen_app|slow|cmd/zhen-app no longer redacting a turn's text before the insert (needs docker, go and openssl)
+well/test-board-writers|provoke_well_board_writers|slow|an edit of a card written whatever its updated_at is now (needs docker, go, curl and python3)
 well/test-zhen-database|provoke_well_zhen_database|slow|053's refusal to drop zhen tables whose rows were not copied turned into IF false (needs docker)
 check-ebpf-insns|provoke_ebpf_insns|slow|shield-ebpf's verified-instruction baseline cut by 20 %, so today's counts read as 25 % growth (needs sudo on the baseline's kernel; in CI on any other, the recorded numbers)
 check-spdx|provoke_spdx|fast|a tracked .rs file with no SPDX header

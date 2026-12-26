@@ -473,7 +473,11 @@ func (w *worker) work(ctx context.Context, c zhenagent.Card, spec zhenagent.Spec
 			entry = &zhenagent.CommitEntry{Hash: head, Message: commitSubject(c), Date: w.cfg.Now().UTC().Format(time.RFC3339),
 				Branch: run.Branch, Run: run.ID, ReviewNote: res.ReviewNote}
 		}
-		if err := w.cfg.Store.MoveCard(bg, c.ID, cardTo, progress, entry); err != nil {
+		if err := w.cfg.Store.MoveCard(bg, c, cardTo, progress, entry); errors.Is(err, zhenagent.ErrCardChanged) {
+			// Somebody moved, took or deleted the card meanwhile: it is
+			// theirs. The run and the review note keep the outcome.
+			log.Warn("worker_card_left", "to", cardTo, "reason", err.Error())
+		} else if err != nil {
 			log.Error("worker_card_move", "error", err.Error())
 		} else {
 			w.event(bg, runEvent{Kind: "card_move", Run: run.ID, Card: c.ID, Branch: run.Branch, Family: spec.Family, From: "in-progress", To: cardTo})

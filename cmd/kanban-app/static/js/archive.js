@@ -10,6 +10,9 @@
     'use strict';
 
     var currentArchiveTab = 'deleted';
+    var loads = 0; // only the last list asked for is drawn
+    var refreshTimer = null;
+    var needsLogin = false; // the list was refused: only the person asks again
 
     document.addEventListener('DOMContentLoaded', function() {
         // Archive toggle button
@@ -23,8 +26,12 @@
             });
         }
 
-        // Auto-refresh archive list every 3s while visible
-        setInterval(refreshArchiveIfVisible, 3000);
+        // The list is read again when the board's stream says a card changed
+        // (app.js), not on a timer: each read asks the Well.
+        window.addEventListener('board:changed', function() {
+            clearTimeout(refreshTimer);
+            refreshTimer = setTimeout(refreshArchiveIfVisible, 500);
+        });
 
         // Tab buttons
         const tabs = {
@@ -53,13 +60,14 @@
 
     function refreshArchiveIfVisible() {
         var archView = document.getElementById('archiveView');
-        if (archView && archView.classList.contains('visible')) {
+        if (archView && archView.classList.contains('visible') && !needsLogin) {
             loadArchive(currentArchiveTab);
         }
     }
 
     async function loadArchive(type) {
         currentArchiveTab = type;
+        var load = ++loads;
         var list = document.getElementById('archiveList');
         if (!list) return;
         list.innerHTML = '';
@@ -75,7 +83,12 @@
             else url = 'api/v1/tasks/completed';
 
             var resp = await fetch(url);
+            if (load !== loads) return; // a later list is on its way or shown
+            needsLogin = resp.status === 401 || resp.status === 403;
+            if (needsLogin) throw new Error('Log in to see ' + type + ' cards.');
+            if (!resp.ok) throw new Error('Error: the list could not be read (' + resp.status + ')');
             var data = await resp.json();
+            if (load !== loads) return;
             var tasks = data.tasks || [];
 
             list.innerHTML = '';
@@ -133,7 +146,7 @@
                     var restoreBtn = document.createElement('button');
                     restoreBtn.className = 'archive-restore-btn';
                     restoreBtn.textContent = 'Restore';
-                    restoreBtn.addEventListener('click', function() { restoreTask(t.id); });
+                    restoreBtn.addEventListener('click', function() { restoreTask(t.id, t.updated_at); });
                     actions.appendChild(restoreBtn);
                 }
 
@@ -142,19 +155,24 @@
                 list.appendChild(item);
             });
         } catch (e) {
+            if (load !== loads) return;
             list.innerHTML = '';
             var err = document.createElement('div');
             err.className = 'archive-error';
-            err.textContent = 'Error: ' + e.message;
+            err.textContent = e.message;
             list.appendChild(err);
         }
     }
 
-    async function restoreTask(id) {
+    async function restoreTask(id, seen) {
         try {
-            await fetch('api/v1/tasks/' + id + '/restore', { method: 'POST' });
+            var resp = await fetch('api/v1/tasks/' + encodeURIComponent(id) + '/restore?updated_at=' + encodeURIComponent(seen), { method: 'POST' });
+            if (!resp.ok) {
+                var body = await resp.json().catch(function() { return {}; });
+                throw new Error(body.error || 'refused (' + resp.status + ')');
+            }
             if (window.Board) Board.showToast('success', 'Task restored', id);
-            loadArchive('deleted');
+            loadArchive(currentArchiveTab);
         } catch (e) {
             if (window.Board) Board.showToast('error', 'Restore failed', e.message);
         }

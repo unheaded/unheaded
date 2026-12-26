@@ -64,15 +64,7 @@ func wellStore(db *sql.DB, connErr error) (TaskStore, error) {
 }
 
 func (p *PgStore) GetAllTasks() ([]Task, error) {
-	pgTasks, err := p.inner.GetAllTasks(context.Background())
-	if err != nil {
-		return nil, err
-	}
-	out := make([]Task, len(pgTasks))
-	for i, t := range pgTasks {
-		out[i] = fromPgTask(t)
-	}
-	return out, nil
+	return fromPgTasks(p.inner.GetAllTasks(context.Background()))
 }
 
 func (p *PgStore) GetTask(id string) (*Task, error) {
@@ -87,27 +79,80 @@ func (p *PgStore) GetTask(id string) (*Task, error) {
 	return &t, nil
 }
 
-func (p *PgStore) SaveTask(task *Task) error {
-	if task == nil {
-		return ErrStoreNilTask
+// fromPg translates pkg/database's answer to a write.
+func fromPg(pt *database.KanbanTask, err error) (*Task, error) {
+	var moved *database.CardConflict
+	switch {
+	case err == nil:
+		t := fromPgTask(*pt)
+		return &t, nil
+	case errors.Is(err, sql.ErrNoRows):
+		return nil, ErrStoreNotFound
+	case errors.Is(err, database.ErrCardExists):
+		return nil, ErrStoreExists
+	case errors.As(err, &moved):
+		return nil, &cardConflict{Now: fromPgTask(moved.Now)}
 	}
-	if task.ID == "" {
-		return ErrStoreEmptyTaskID
-	}
-	pt := toPgTask(*task)
-	return p.inner.SaveTask(context.Background(), &pt)
+	return nil, err
 }
 
-func (p *PgStore) DeleteTask(id string) error {
+func (p *PgStore) CreateTask(task *Task) (*Task, error) {
+	if task == nil {
+		return nil, ErrStoreNilTask
+	}
+	if task.ID == "" {
+		return nil, ErrStoreEmptyTaskID
+	}
+	pt := toPgTask(*task)
+	return fromPg(p.inner.CreateTask(context.Background(), &pt))
+}
+
+func (p *PgStore) ChangeTask(id string, seen time.Time, c database.CardChange) (*Task, error) {
+	if id == "" {
+		return nil, ErrStoreEmptyTaskID
+	}
+	return fromPg(p.inner.ChangeTask(context.Background(), id, seen, c))
+}
+
+func (p *PgStore) DeleteTask(id string, seen time.Time) error {
 	if id == "" {
 		return ErrStoreEmptyTaskID
 	}
-	err := p.inner.DeleteTask(context.Background(), id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrStoreNotFound
+	if err := p.inner.DeleteTask(context.Background(), id, seen); err != nil {
+		_, err = fromPg(nil, err)
+		return err
 	}
-	return err
+	return nil
 }
+
+// RestoreTask implements archiveStore.
+func (p *PgStore) RestoreTask(id string, seen time.Time) (*Task, error) {
+	return fromPg(p.inner.RestoreTask(context.Background(), id, seen))
+}
+
+func fromPgTasks(pts []database.KanbanTask, err error) ([]Task, error) {
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Task, len(pts))
+	for i, t := range pts {
+		out[i] = fromPgTask(t)
+	}
+	return out, nil
+}
+
+// GetDeletedTasks implements archiveStore.
+func (p *PgStore) GetDeletedTasks() ([]Task, error) {
+	return fromPgTasks(p.inner.GetDeletedTasks(context.Background()))
+}
+
+// GetArchivedTasks implements archiveStore.
+func (p *PgStore) GetArchivedTasks() ([]Task, error) {
+	return fromPgTasks(p.inner.GetArchivedTasks(context.Background()))
+}
+
+// Digest implements digester.
+func (p *PgStore) Digest(ctx context.Context) (string, error) { return p.inner.Digest(ctx) }
 
 func (p *PgStore) TaskCount() (int, error) {
 	return p.inner.TaskCount(context.Background())

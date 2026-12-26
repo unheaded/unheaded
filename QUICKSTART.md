@@ -278,15 +278,16 @@ curl -s -X POST 'http://localhost:20001/api/v1/tasks' \
   -d '{
     "id": "smoke-test-1",
     "title": "E2E Smoke Test Task",
-    "status": "backlog",
+    "status": "todo",
     "type": "task"
   }'
 echo
 
-# Move task to in-progress
+# Move task to in-progress: say which card you saw (updated_at)
+seen() { curl -s 'http://localhost:20001/api/v1/tasks/smoke-test-1' | python3 -c 'import json, sys; print(json.load(sys.stdin)["updated_at"])'; }
 curl -s -X PUT 'http://localhost:20001/api/v1/tasks/smoke-test-1' \
   -H 'Content-Type: application/json' \
-  -d '{"status": "in_progress"}'
+  -d "{\"status\": \"in-progress\", \"updated_at\": \"$(seen)\"}"
 echo
 
 # Verify task exists
@@ -294,7 +295,7 @@ curl -s 'http://localhost:20001/api/v1/tasks/smoke-test-1'
 echo
 
 # Delete test task
-curl -s -X DELETE 'http://localhost:20001/api/v1/tasks/smoke-test-1'
+curl -s -G -X DELETE 'http://localhost:20001/api/v1/tasks/smoke-test-1' --data-urlencode "updated_at=$(seen)"
 echo
 ```
 

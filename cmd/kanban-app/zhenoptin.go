@@ -102,7 +102,7 @@ func (s *Server) handleZhenOptIn(w http.ResponseWriter, r *http.Request, cardID 
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "only an operator's own login opts a card in"})
 		return
 	}
-	src, ok := s.store.(zhenOptInSource)
+	src, ok := storeAs[zhenOptInSource](s.store)
 	if !ok {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "this board has no Well, so no opt-in"})
 		return
@@ -157,7 +157,7 @@ func (s *Server) zhenOptInFor(ctx context.Context, t *Task) *ZhenOptIn {
 	if !modules.Enabled("zhen") {
 		return nil // the module is off: the modal shows no Zhen section (ADR-149)
 	}
-	src, ok := s.store.(zhenOptInSource)
+	src, ok := storeAs[zhenOptInSource](s.store)
 	if !ok {
 		return nil
 	}

@@ -87,13 +87,19 @@ type Task struct {
 
 // Server holds the HTTP server and dependencies
 type Server struct {
-	config          Config
-	httpServer      *http.Server
-	store           TaskStore // the Well (through well), or a test's store
-	well            *wellGate // the Well's gate; nil for a server given its own store
-	tasks           []Task    // DEPRECATED: Use store or taskManager instead
+	config     Config
+	httpServer *http.Server
+	store      TaskStore // the Well (through well), or a test's store
+	well       *wellGate // the Well's gate; nil for a server given its own store
+	copy       boardCopy // the standalone board's cards (boardcopy.go); the TaskManager has its own
+	sync       *wellSync // renews the copy (wellsync.go); nil until watchWell
+	// archiveNeedsLogin: auth is on, so deleted and archived cards are read
+	// with a login only (archiveBehindLogin).
+	archiveNeedsLogin bool
+
+	tasks           []Task // DEPRECATED: Use store or taskManager instead
 	tasksMu         sync.RWMutex
-	sseClients      map[chan []byte]bool
+	sseClients      map[chan []byte]bool // false: it missed an event and must read the board again
 	sseMu           sync.RWMutex
 	taskManager     *TaskManager            // Wotan-integrated task management
 	timelineManager *TimelineManager        // Standalone Timeguru HTTP polling fallback
@@ -319,7 +325,7 @@ func (s *Server) buildHandler(authCfg auth.ServiceAuthConfig) (http.Handler, err
 
 	// Auth (AUTH_ENABLED=true, ADR-103): reads open, writes need an operator
 	// session (board login) or a token.
-	handler, err = auth.NewServiceHandler(handler, authCfg, authRoutes)
+	handler, err = s.archiveBehindLogin(handler, authCfg, authRoutes)
 	if err != nil {
 		return nil, err
 	}
@@ -341,23 +347,7 @@ func (s *Server) buildHandler(authCfg auth.ServiceAuthConfig) (http.Handler, err
 // Start starts the HTTP server. A configuration auth cannot use is an
 // error here, so the service exits instead of serving writes open.
 func (s *Server) Start() error {
-	handler, err := s.buildHandler(auth.LoadServiceAuthConfig("kanban-app"))
-	if err != nil {
-		return fmt.Errorf("auth: %w (see ADR-103)", err)
-	}
-
-	s.httpServer = &http.Server{
-		ReadHeaderTimeout: 10 * time.Second,
-		Addr:              ":" + s.config.Port,
-		Handler:           handler,
-		ReadTimeout:       s.config.ReadTimeout,
-		WriteTimeout:      s.config.WriteTimeout,
-		IdleTimeout:       5 * s.config.ReadTimeout,
-		MaxHeaderBytes:    1 << 20, // 1 MB
-	}
-	// TLS from UNHEADED_TLS_* (S-IRON-GATE Phase 8): misconfigured TLS is an
-	// error, never a plaintext listener.
-	tlsOn, err := utls.ConfigureServer(s.httpServer)
+	tlsOn, err := s.buildHTTPServer()
 	if err != nil {
 		return err
 	}
@@ -371,6 +361,28 @@ func (s *Server) Start() error {
 		Msg("Starting kanban-app server")
 
 	return utls.ListenAndServe(s.httpServer)
+}
+
+// buildHTTPServer sets s.httpServer from the configuration and the
+// environment, TLS included, and says whether TLS is on.
+func (s *Server) buildHTTPServer() (tlsOn bool, err error) {
+	handler, err := s.buildHandler(auth.LoadServiceAuthConfig("kanban-app"))
+	if err != nil {
+		return false, fmt.Errorf("auth: %w (see ADR-103)", err)
+	}
+
+	s.httpServer = &http.Server{
+		ReadHeaderTimeout: 10 * time.Second,
+		Addr:              ":" + s.config.Port,
+		Handler:           handler,
+		ReadTimeout:       s.config.ReadTimeout,
+		WriteTimeout:      s.config.WriteTimeout,
+		IdleTimeout:       5 * s.config.ReadTimeout,
+		MaxHeaderBytes:    1 << 20, // 1 MB
+	}
+	// TLS from UNHEADED_TLS_* (S-IRON-GATE Phase 8): misconfigured TLS is an
+	// error, never a plaintext listener.
+	return utls.ConfigureServer(s.httpServer)
 }
 
 // Shutdown gracefully shuts down the server
@@ -498,33 +510,30 @@ func logRequest(a httputil.AccessRecord) {
 		Msg("request")
 }
 
-// writable: a write lands in a database (The Well or SQLite), directly or
-// through the TaskManager. Without one the board is read-only: writes used
-// to go to memory, answer 201/200, and vanish on restart.
-//
-// With a TaskManager every write goes through it, so its store decides: main
-// hands the server the same store, and TaskManager drops its copy when the
-// store fails at startup (seed or load), so the server's copy said writable
-// for writes that only reached memory.
+// writable: there is a database (The Well) to write to, and the board has
+// been read from it. Without one the board is read-only: writes used to go
+// to memory, answer 201/200, and vanish on restart.
 func (s *Server) writable() bool {
+	store := s.store
 	if s.taskManager != nil {
-		return s.taskManager.store != nil
+		store = s.taskManager.store
 	}
-	return s.store != nil
+	return store != nil && !s.boardCopy().hasFailed()
 }
 
-// refuseIfReadOnly answers 503 to a write when there is no database.
+// refuseIfReadOnly answers 503 to a write when there is no database or the
+// Well does not answer.
 func (s *Server) refuseIfReadOnly(w http.ResponseWriter, r *http.Request) bool {
 	switch r.Method {
 	case http.MethodPost, http.MethodPut, http.MethodDelete:
 	default:
 		return false // reads, and methods the routers answer 405
 	}
-	if s.writable() {
-		return false
+	st := s.boardState()
+	if st.ReadOnly {
+		writeReadOnly(w, st.Reason)
 	}
-	httputil.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "read-only: no database, so writes are refused"})
-	return true
+	return st.ReadOnly
 }
 
 // storeReadFailed answers a failed store lookup: 404 when the task is not
@@ -579,6 +588,14 @@ func (s *Server) handleGetTasks(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// The standalone board's copy of the Well, before the timeline: the page
+	// reads the timeline's cards from their own route.
+	if s.taskManager == nil {
+		if cards := s.copy.all(); len(cards) > 0 {
+			tasks, count = cards, len(cards)
+		}
+	}
+
 	// Next: timeline tasks from direct Timeguru HTTP polling
 	if count == 0 {
 		if tm := s.getTimelineManager(); tm != nil {
@@ -591,7 +608,8 @@ func (s *Server) handleGetTasks(w http.ResponseWriter, r *http.Request) {
 
 	// Next: SQLite/Postgres store (L1 persistence). A read error used to be
 	// skipped like an empty store, and the board answered 200 with no tasks.
-	if count == 0 && s.store != nil {
+	// Not when the board has been read from it: then no cards is the answer.
+	if count == 0 && s.store != nil && !s.boardCopy().isLoaded() {
 		storeTasks, err := s.store.GetAllTasks()
 		if err != nil {
 			log.Error().Err(err).Msg("task store read failed")
@@ -624,6 +642,7 @@ func (s *Server) handleGetTasks(w http.ResponseWriter, r *http.Request) {
 	httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"tasks": tasks,
 		"count": count,
+		"board": s.boardState(),
 	})
 }
 
@@ -644,142 +663,16 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 
 	// TaskManager, else the store, else memory (insertTask, runbooks.go).
 	if code, err := s.insertTask(r.Context(), &task); err != nil {
+		if code == http.StatusServiceUnavailable {
+			writeReadOnly(w, err.Error())
+			return
+		}
 		http.Error(w, err.Error(), code)
 		return
 	}
 
 	httputil.WriteJSON(w, http.StatusCreated, map[string]interface{}{
 		"task": task,
-	})
-}
-
-// handleUpdateTask updates an existing task (PUT)
-func (s *Server) handleUpdateTask(w http.ResponseWriter, r *http.Request) {
-	// Parse request body
-	var task Task
-	if err := json.NewDecoder(r.Body).Decode(&task); err != nil {
-		http.Error(w, fmt.Sprintf("Invalid JSON: %v", err), http.StatusBadRequest)
-		return
-	}
-
-	// Validate input
-	if err := validateTaskInput(&task); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-
-	if s.taskManager != nil {
-		// Update task via TaskManager
-		ctx := r.Context()
-		if err := s.taskManager.UpdateTask(ctx, &task); err != nil {
-			log.Error().Err(err).Str("task_id", task.ID).Msg("failed to update task")
-
-			switch {
-			case errors.Is(err, ErrTaskNotFound):
-				http.Error(w, err.Error(), http.StatusNotFound)
-			case errors.Is(err, ErrInvalidTask):
-				http.Error(w, err.Error(), http.StatusBadRequest)
-			default:
-				http.Error(w, "Internal server error", http.StatusInternalServerError)
-			}
-			return
-		}
-	} else if s.store != nil {
-		// Standalone + SQLite persistence
-		existing, err := s.store.GetTask(task.ID)
-		if err != nil {
-			storeReadFailed(w, task.ID, err)
-			return
-		}
-		task.CreatedAt = existing.CreatedAt
-		task.UpdatedAt = time.Now()
-		if err := s.store.SaveTask(&task); err != nil {
-			log.Error().Err(err).Str("task_id", task.ID).Msg("failed to update task in store")
-			http.Error(w, "Internal server error", http.StatusInternalServerError)
-			return
-		}
-	} else {
-		// Fallback: in-memory only
-		s.tasksMu.Lock()
-		found := false
-		for i, t := range s.tasks {
-			if t.ID == task.ID {
-				task.CreatedAt = t.CreatedAt
-				task.UpdatedAt = time.Now()
-				s.tasks[i] = task
-				found = true
-				break
-			}
-		}
-		s.tasksMu.Unlock()
-		if !found {
-			http.Error(w, "task not found", http.StatusNotFound)
-			return
-		}
-	}
-
-	httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{
-		"task": task,
-	})
-}
-
-// handleDeleteTask deletes a task (DELETE)
-func (s *Server) handleDeleteTask(w http.ResponseWriter, r *http.Request) {
-	// Parse task ID from query parameter
-	taskID := r.URL.Query().Get("id")
-	if taskID == "" {
-		http.Error(w, "Missing 'id' query parameter", http.StatusBadRequest)
-		return
-	}
-
-	if s.taskManager != nil {
-		// Delete task via TaskManager
-		ctx := r.Context()
-		if err := s.taskManager.DeleteTask(ctx, taskID); err != nil {
-			log.Error().Err(err).Str("task_id", taskID).Msg("failed to delete task")
-
-			switch err {
-			case ErrTaskNotFound:
-				http.Error(w, err.Error(), http.StatusNotFound)
-			case ErrEmptyTaskID:
-				http.Error(w, err.Error(), http.StatusBadRequest)
-			default:
-				http.Error(w, "Internal server error", http.StatusInternalServerError)
-			}
-			return
-		}
-	} else if s.store != nil {
-		// Standalone + SQLite persistence
-		if err := s.store.DeleteTask(taskID); err != nil {
-			if errors.Is(err, ErrStoreNotFound) {
-				http.Error(w, "task not found", http.StatusNotFound)
-			} else {
-				log.Error().Err(err).Str("task_id", taskID).Msg("failed to delete task from store")
-				http.Error(w, "Internal server error", http.StatusInternalServerError)
-			}
-			return
-		}
-	} else {
-		// Fallback: in-memory only
-		s.tasksMu.Lock()
-		found := false
-		for i, t := range s.tasks {
-			if t.ID == taskID {
-				s.tasks = append(s.tasks[:i], s.tasks[i+1:]...)
-				found = true
-				break
-			}
-		}
-		s.tasksMu.Unlock()
-		if !found {
-			http.Error(w, "task not found", http.StatusNotFound)
-			return
-		}
-	}
-
-	httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{
-		"deleted": true,
-		"task_id": taskID,
 	})
 }
 
@@ -862,6 +755,15 @@ func (s *Server) handleGetTaskByID(w http.ResponseWriter, r *http.Request, taskI
 	// Standalone + SQLite
 	if s.store != nil {
 		task, err := s.store.GetTask(taskID)
+		if err != nil && !errors.Is(err, ErrStoreNotFound) {
+			// The Well does not answer: the card as last read stays readable.
+			if last := s.copy.get(taskID); last != nil {
+				task, err = last, nil
+			}
+		}
+		if err == nil && task != nil && (task.DeletedAt != nil || task.ArchivedAt != nil) {
+			err = ErrStoreNotFound // off the board: only the Archive shows it
+		}
 		if err != nil {
 			storeReadFailed(w, taskID, err)
 			return
@@ -887,177 +789,6 @@ func (s *Server) handleGetTaskByID(w http.ResponseWriter, r *http.Request, taskI
 	s.writeTaskDetail(w, r, found)
 }
 
-// handleUpdateTaskByID updates a single task
-func (s *Server) handleUpdateTaskByID(w http.ResponseWriter, r *http.Request, taskID string) {
-	// Decode partial update — only fields present in JSON will be non-zero
-	var updates map[string]interface{}
-	if err := json.NewDecoder(r.Body).Decode(&updates); err != nil {
-		http.Error(w, fmt.Sprintf("Invalid JSON: %v", err), http.StatusBadRequest)
-		return
-	}
-
-	// Get existing task to merge updates into
-	var task *Task
-	if s.taskManager != nil {
-		t, err := s.taskManager.GetTask(taskID)
-		if err != nil {
-			http.Error(w, "Task not found", http.StatusNotFound)
-			return
-		}
-		task = t
-	} else if s.store != nil {
-		t, err := s.store.GetTask(taskID)
-		if err != nil {
-			storeReadFailed(w, taskID, err)
-			return
-		}
-		task = t
-	} else {
-		s.tasksMu.RLock()
-		for i := range s.tasks {
-			if s.tasks[i].ID == taskID {
-				t := s.tasks[i]
-				task = &t
-				break
-			}
-		}
-		s.tasksMu.RUnlock()
-		if task == nil {
-			http.Error(w, "Task not found", http.StatusNotFound)
-			return
-		}
-	}
-
-	// Merge updates into existing task (only overwrite fields that are present)
-	if v, ok := updates["title"].(string); ok && v != "" {
-		task.Title = v
-	}
-	if v, ok := updates["description"].(string); ok {
-		task.Description = v
-	}
-	if v, ok := updates["status"].(string); ok && v != "" {
-		task.Status = v
-	}
-	if v, ok := updates["type"].(string); ok && v != "" {
-		task.Type = v
-	}
-	if v, ok := updates["owner"].(string); ok {
-		task.Owner = v
-	}
-	if v, ok := updates["progress"].(float64); ok {
-		task.Progress = int(v)
-	}
-	task.UpdatedAt = time.Now()
-
-	// Save merged task
-	if s.taskManager != nil {
-		if err := s.taskManager.UpdateTask(r.Context(), task); err != nil {
-			if errors.Is(err, ErrInvalidTask) {
-				http.Error(w, err.Error(), http.StatusBadRequest)
-			} else {
-				http.Error(w, "Internal server error", http.StatusInternalServerError)
-			}
-			return
-		}
-	} else if s.store != nil {
-		if err := s.store.SaveTask(task); err != nil {
-			log.Error().Err(err).Str("task_id", taskID).Msg("failed to update task in store")
-			http.Error(w, "Internal server error", http.StatusInternalServerError)
-			return
-		}
-	} else {
-		s.tasksMu.Lock()
-		for i, t := range s.tasks {
-			if t.ID == taskID {
-				s.tasks[i] = *task
-				break
-			}
-		}
-		s.tasksMu.Unlock()
-	}
-
-	httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{"task": task})
-}
-
-// handleDeleteTaskByID deletes a single task
-func (s *Server) handleDeleteTaskByID(w http.ResponseWriter, r *http.Request, taskID string) {
-	if s.taskManager != nil {
-		if err := s.taskManager.DeleteTask(r.Context(), taskID); err != nil {
-			if err == ErrTaskNotFound {
-				http.Error(w, "Task not found", http.StatusNotFound)
-			} else {
-				http.Error(w, "Internal server error", http.StatusInternalServerError)
-			}
-			return
-		}
-	} else if s.store != nil {
-		// Standalone + SQLite persistence
-		if err := s.store.DeleteTask(taskID); err != nil {
-			if errors.Is(err, ErrStoreNotFound) {
-				http.Error(w, "Task not found", http.StatusNotFound)
-			} else {
-				log.Error().Err(err).Str("task_id", taskID).Msg("failed to delete task from store")
-				http.Error(w, "Internal server error", http.StatusInternalServerError)
-			}
-			return
-		}
-	} else {
-		// Fallback: in-memory only
-		s.tasksMu.Lock()
-		found := false
-		for i, t := range s.tasks {
-			if t.ID == taskID {
-				s.tasks = append(s.tasks[:i], s.tasks[i+1:]...)
-				found = true
-				break
-			}
-		}
-		s.tasksMu.Unlock()
-		if !found {
-			http.Error(w, "Task not found", http.StatusNotFound)
-			return
-		}
-	}
-
-	httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{"deleted": true, "task_id": taskID})
-}
-
-// handleDeletedTasks returns soft-deleted tasks.
-func (s *Server) handleDeletedTasks(w http.ResponseWriter, r *http.Request) {
-	if pgStore, ok := s.store.(*PgStore); ok {
-		tasks, err := pgStore.inner.GetDeletedTasks(context.Background())
-		if err != nil {
-			http.Error(w, "Internal server error", http.StatusInternalServerError)
-			return
-		}
-		out := make([]Task, len(tasks))
-		for i, t := range tasks {
-			out[i] = fromPgTask(t)
-		}
-		httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{"tasks": out, "count": len(out)})
-		return
-	}
-	httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{"tasks": []Task{}, "count": 0})
-}
-
-// handleArchivedTasks returns archived tasks.
-func (s *Server) handleArchivedTasks(w http.ResponseWriter, r *http.Request) {
-	if pgStore, ok := s.store.(*PgStore); ok {
-		tasks, err := pgStore.inner.GetArchivedTasks(context.Background())
-		if err != nil {
-			http.Error(w, "Internal server error", http.StatusInternalServerError)
-			return
-		}
-		out := make([]Task, len(tasks))
-		for i, t := range tasks {
-			out[i] = fromPgTask(t)
-		}
-		httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{"tasks": out, "count": len(out)})
-		return
-	}
-	httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{"tasks": []Task{}, "count": 0})
-}
-
 // handleCompletedTasks returns done tasks (still on board but accessible here too).
 //
 // Done is a status every store has, so this reads whichever holds the board.
@@ -1066,6 +797,10 @@ func (s *Server) handleArchivedTasks(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleCompletedTasks(w http.ResponseWriter, r *http.Request) {
 	var all []Task
 	switch {
+	case s.boardCopy().isLoaded():
+		for _, t := range s.boardCopy().all() {
+			all = append(all, *t)
+		}
 	case s.store != nil:
 		tasks, err := s.store.GetAllTasks()
 		if err != nil {
@@ -1090,23 +825,6 @@ func (s *Server) handleCompletedTasks(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{"tasks": out, "count": len(out)})
-}
-
-// handleRestoreTask un-deletes or un-archives a task.
-func (s *Server) handleRestoreTask(w http.ResponseWriter, r *http.Request, taskID string) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	if pgStore, ok := s.store.(*PgStore); ok {
-		if err := pgStore.inner.RestoreTask(context.Background(), taskID); err != nil {
-			http.Error(w, "Internal server error", http.StatusInternalServerError)
-			return
-		}
-		httputil.WriteJSON(w, http.StatusOK, map[string]interface{}{"restored": true, "task_id": taskID})
-		return
-	}
-	http.Error(w, "Restore not available without PostgreSQL", http.StatusNotImplemented)
 }
 
 // handleWebSocket handles WebSocket connections for real-time updates
@@ -1190,6 +908,21 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 		s.sseMu.Unlock()
 	}()
 
+	// The server's WriteTimeout is for one answer, and it cut every stream at
+	// 30 s: a change in the seconds until the page came back was never shown.
+	// Here it bounds each write instead, and none stands while the stream is
+	// quiet: over HTTP/2 a deadline that passes ends the stream by itself.
+	// A writer without deadlines (tests) has none to move.
+	rc := http.NewResponseController(w)
+	send := func(text string) {
+		if s.config.WriteTimeout > 0 {
+			_ = rc.SetWriteDeadline(time.Now().Add(s.config.WriteTimeout))
+		}
+		_, _ = io.WriteString(w, text) // a client that is gone ends the request's context
+		flusher.Flush()
+		_ = rc.SetWriteDeadline(time.Time{})
+	}
+
 	// Send initial tasks — prefer kanban cards (GetAllTasks) over timeline milestones
 	var initialData []byte
 	if s.taskManager != nil {
@@ -1202,6 +935,12 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 				initialData = b
 				log.Info().Int("count", len(allTasks)).Msg("SSE sending kanban tasks (Wotan)")
 			}
+		}
+	} else if cards := s.copy.all(); len(cards) > 0 {
+		if b, err := json.Marshal(cards); err != nil {
+			log.Error().Err(err).Msg("SSE: kanban tasks did not marshal")
+		} else {
+			initialData = b
 		}
 	} else if tm := s.getTimelineManager(); tm != nil {
 		// Standalone mode: send timeline milestones as tasks
@@ -1228,8 +967,11 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 		initialData = b
 	}
 
-	fmt.Fprintf(w, "event: tasks\ndata: %s\n\n", initialData)
-	flusher.Flush()
+	first := fmt.Sprintf("event: tasks\ndata: %s\n\n", initialData)
+	if state, err := streamEvent(eventBoardState, s.boardState()); err == nil {
+		first += fmt.Sprintf("data: %s\n\n", state)
+	}
+	send(first)
 
 	// Keep-alive ticker
 	ticker := time.NewTicker(30 * time.Second)
@@ -1244,11 +986,15 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return
 			}
-			fmt.Fprintf(w, "data: %s\n\n", msg)
-			flusher.Flush()
+			event := fmt.Sprintf("data: %s\n\n", msg)
+			if s.missedEvent(clientCh) {
+				if reload, err := streamEvent(eventBoardReload, nil); err == nil {
+					event += fmt.Sprintf("data: %s\n\n", reload)
+				}
+			}
+			send(event)
 		case <-ticker.C:
-			fmt.Fprintf(w, ": ping\n\n")
-			flusher.Flush()
+			send(": ping\n\n")
 		}
 	}
 }
@@ -1390,27 +1136,44 @@ func (s *Server) handleTimelineCards(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func streamEvent(eventType string, data interface{}) ([]byte, error) {
+	return json.Marshal(map[string]interface{}{"type": eventType, "data": data})
+}
+
 // broadcastUpdate sends an update to all SSE clients
 func (s *Server) broadcastUpdate(eventType string, data interface{}) {
-	msg, err := json.Marshal(map[string]interface{}{
-		"type": eventType,
-		"data": data,
-	})
+	if t, ok := data.(*Task); ok && eventType == "task.deleted" {
+		// The stream is public and a deleted card is not: name it only.
+		data = map[string]interface{}{"id": t.ID, "updated_at": t.UpdatedAt}
+	}
+	msg, err := streamEvent(eventType, data)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to marshal broadcast message")
 		return
 	}
 
-	s.sseMu.RLock()
-	defer s.sseMu.RUnlock()
+	s.sseMu.Lock()
+	defer s.sseMu.Unlock()
 
 	for ch := range s.sseClients {
 		select {
 		case ch <- msg:
 		default:
-			// Channel full, skip
+			s.sseClients[ch] = false // full: its page reads the board again
 		}
 	}
+}
+
+// missedEvent reports, once, that a client whose queue has room again lost
+// an event while it was full.
+func (s *Server) missedEvent(ch chan []byte) bool {
+	s.sseMu.Lock()
+	defer s.sseMu.Unlock()
+	if upToDate, open := s.sseClients[ch]; !open || upToDate || len(ch) > 0 {
+		return false
+	}
+	s.sseClients[ch] = true
+	return true
 }
 
 func main() {
@@ -1424,6 +1187,10 @@ func main() {
 	// the handler is built late here, after the Well and Wotan (Start).
 	httputil.RequireReadySettings("kanban")
 	if _, err := freshnessInterval(); err != nil {
+		fmt.Fprintf(os.Stderr, "kanban-app: %v; refusing to start\n", err)
+		os.Exit(1)
+	}
+	if _, err := wellPollInterval(); err != nil {
 		fmt.Fprintf(os.Stderr, "kanban-app: %v; refusing to start\n", err)
 		os.Exit(1)
 	}
@@ -1591,6 +1358,11 @@ func main() {
 
 	// When the board last changed, asked of the Well (freshness.go).
 	if err := server.watchBoardFreshness(); err != nil {
+		log.Fatal().Err(err).Msg("refusing to start")
+	}
+
+	// What other writers change in the Well (wellsync.go).
+	if err := server.watchWell(); err != nil {
 		log.Fatal().Err(err).Msg("refusing to start")
 	}
 
