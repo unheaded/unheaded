@@ -108,6 +108,10 @@ EnvironmentFile=/etc/unheaded/alert-mailer.env
 # (unheaded-warden.service.d/west-beats.conf). Nobody else enters.
 StateDirectory=unheaded/alert-mailer
 StateDirectoryMode=0750
+# Writable under ProtectSystem=strict: set AUTH_AUDIT_LOG=/var/log/unheaded/alert-mailer/auth-audit.log
+# in the env file to keep every decision at the beats' door.
+LogsDirectory=unheaded/alert-mailer
+LogsDirectoryMode=0750
 
 # Memory ceiling (S-LOW-FRUIT Phase 3): the compose mailer has run under 64M
 # since 2026-10; the bounds of what it reads (1 MiB a webhook, 16 KiB a beat,

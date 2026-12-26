@@ -768,7 +768,8 @@ func TestTheCanaryIsKnownAtTheBeatsDoor(t *testing.T) {
 	b, _, _, _ := beatHandlerForTest(t)
 	key := "uhk_" + strings.Repeat("c4n4ry", 8)[:43] // a key is 43 characters after its prefix
 	b.cfg.canary = filepath.Join(t.TempDir(), "canary")
-	b.cfg.auditLog = filepath.Join(t.TempDir(), "audit.log")
+	auditLog := filepath.Join(t.TempDir(), "audit.log")
+	t.Setenv("AUTH_AUDIT_LOG", auditLog)
 	if err := os.WriteFile(b.cfg.canary, []byte(fmt.Sprintf("%x\n", sha256.Sum256([]byte(key)))), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -785,8 +786,8 @@ func TestTheCanaryIsKnownAtTheBeatsDoor(t *testing.T) {
 	req.RemoteAddr = "192.0.2.7:4000"
 	rec := &nullWriter{h: http.Header{}}
 	h.ServeHTTP(rec, req)
-	audit, _ := os.ReadFile(b.cfg.auditLog)
-	if rec.status/100 == 2 || !strings.Contains(strings.ToLower(logged.String()+string(audit)), "canary") {
+	audit, _ := os.ReadFile(auditLog)
+	if rec.status/100 == 2 || !strings.Contains(strings.ToLower(string(audit)), "canary") {
 		t.Errorf("status %d; the canary key shown at the beats' door left no word: %s%s", rec.status, logged.String(), audit)
 	}
 }
