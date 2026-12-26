@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"unheaded/pkg/claudebridge/privacy"
 	"unheaded/pkg/zhentools"
@@ -17,6 +18,9 @@ import (
 
 func testFilter(t *testing.T, cfg privacy.RedactorConfig, cls privacy.Classifier) *privacy.Filter {
 	t.Helper()
+	if cfg.Timeout == 0 {
+		cfg.Timeout = time.Minute // no test here is about a slow scanner
+	}
 	r, err := privacy.NewRedactor(cfg)
 	if err != nil {
 		t.Skip("secret scanner unavailable:", err)

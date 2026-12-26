@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -436,9 +437,9 @@ func TestBlank_Nested(t *testing.T) {
 	for name, one := range map[string][2]string{"eval": {"eval $(", ")"}, "ssh": {"ssh h $(", ")"}, "watch": {"watch \"$(", ")\""}, "quotes": {"bash -c \"$(", ")\""}, "pairs": {"a=", ""}, "json": {`{"a":`, "}"}} {
 		for _, n := range []int{18, 5000} {
 			s := strings.Repeat(one[0], n) + cu + " a:" + secret + " h" + strings.Repeat(one[1], n)
-			began := time.Now()
+			began := cpuTime(t)
 			got := Script(s)
-			if d := time.Since(began); d > 5*time.Second {
+			if d := cpuTime(t) - began; d > 5*time.Second {
 				t.Errorf("%s, %d deep: %s", name, n, d)
 			}
 			if strings.Contains(got, secret) && one[1] != "" && name != "json" {
@@ -448,15 +449,26 @@ func TestBlank_Nested(t *testing.T) {
 	}
 }
 
+// cpuTime is what this process has computed so far. A limit on it holds on a
+// machine that is busy with something else.
+func cpuTime(t *testing.T) time.Duration {
+	t.Helper()
+	var u syscall.Rusage
+	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &u); err != nil {
+		t.Fatal(err)
+	}
+	return time.Duration(u.Utime.Nano() + u.Stime.Nano())
+}
+
 // Whoever runs commands chooses what is read here: no text takes long.
 func TestBlank_Time(t *testing.T) {
 	for _, u := range []string{"a=", "a:b@", "-x ", "\"", "'", "(", "`", "$((", "${a", "\\", "http://", "a://b", "key: ", "x-key", "Aa1", "<<a\n", "{\"", "COMMAND=", "--token ", ")", "[", "-c bash "} {
 		for _, n := range []int{maxRead - 100, 4*maxRead - 100, 1 << 20} {
 			s := strings.Repeat(u, n/len(u))
 			for name, f := range map[string]func(string) string{"Text": Text, "Script": Script, "Message": Message, "Line": Line} {
-				began := time.Now()
+				began := cpuTime(t)
 				_ = f(s)
-				if d := time.Since(began); d > 5*time.Second {
+				if d := cpuTime(t) - began; d > 5*time.Second {
 					t.Errorf("%s of %d bytes of %q: %s", name, n, u, d)
 				}
 			}

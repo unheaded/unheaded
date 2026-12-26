@@ -133,8 +133,12 @@ func TestPlaces_Shapes(t *testing.T) {
 
 // What openssl rand -base64 prints hardly ever looks like a path.
 func TestPlaces_Random(t *testing.T) {
-	const n = 20000
+	n, share := 20000, 1
+	if raceDetector { // ten times slower, and nothing here runs beside anything
+		n, share = 4000, 5
+	}
 	for size, most := range map[int]int{6: 120, 12: 20, 24: 20, 30: 20} {
+		most = most/share + 5*(share-1)/2 // a small sample scatters more
 		place, bare := 0, 0
 		for range n {
 			b := make([]byte, size)
@@ -149,7 +153,7 @@ func TestPlaces_Random(t *testing.T) {
 				}
 			}
 		}
-		t.Logf("%d bytes: %.2f %% of a word nothing says anything of", size, 100*float64(bare)/n)
+		t.Logf("%d bytes: %.2f %% of a word nothing says anything of", size, 100*float64(bare)/float64(n))
 		if place > 0 || bare > most {
 			t.Errorf("%d bytes: %d and %d of %d", size, place, bare, n)
 		}
