@@ -274,6 +274,17 @@ type Row struct {
 	Generator string   `yaml:"generator"` // artifact: the script that writes it
 	Inputs    []string `yaml:"inputs"`    // artifact: what it is made from
 	Mirrors   string   `yaml:"mirrors"`   // artifact: the document it is a copy of
+	// Compare is the command of the repository that judges the document by
+	// what it and its inputs hold, and writes nothing: a script under
+	// scripts/ and its flags, which the gate runs, so a changed one is read
+	// as code (scripts/check-artifact-freshness.sh).
+	Compare string `yaml:"compare"`
+	// AgeOnly says why a document with inputs has no compare: it is kept by
+	// hand, or what makes it cannot be told apart from everything else. Such
+	// a row is judged by its age alone (it may not be older than its window
+	// while its inputs have changed since), which is the weak kind: its
+	// window is to be one that a normal month does not break.
+	AgeOnly string `yaml:"age_only"`
 
 	// Set for a row taken in from the log sources.
 	LogKind string `yaml:"-"` // journal-unit, syslog-device, ...
@@ -448,6 +459,9 @@ var (
 	programRe   = regexp.MustCompile(`^(cmd|services)/[a-z0-9][a-z0-9-]*$`)
 	nameRe      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.@-]*$`)
 	accountRe   = regexp.MustCompile(`^([a-z_][a-z0-9_-]{0,31}|[0-9]{1,10})$`)
+	// artifactCompareRe: what an artifact's compare may be. No "..", nothing a shell
+	// would read: the gate runs the words as they stand.
+	artifactCompareRe = regexp.MustCompile(`^scripts/[A-Za-z0-9][A-Za-z0-9_-]*(/[A-Za-z0-9][A-Za-z0-9_-]*)*(\.[a-z]{1,4})?( --[a-z][a-z0-9-]*){0,4}$`)
 )
 
 // ValidSignal reports whether s has the form <host>/<kind>/<name>, short
@@ -499,6 +513,8 @@ var forKinds = []struct {
 	{"generator", func(r Row) bool { return r.Generator != "" }, []string{KindArtifact}},
 	{"inputs", func(r Row) bool { return len(r.Inputs) > 0 }, []string{KindArtifact}},
 	{"mirrors", func(r Row) bool { return r.Mirrors != "" }, []string{KindArtifact}},
+	{"compare", func(r Row) bool { return r.Compare != "" }, []string{KindArtifact}},
+	{"age_only", func(r Row) bool { return r.AgeOnly != "" }, []string{KindArtifact}},
 }
 
 func (f *File) validateHead() []error {
@@ -671,6 +687,7 @@ func (f *File) validateRow(r Row) []error {
 		{"series", r.Series, 300}, {"refused", r.Refused, 300}, {"url", r.URL, 300}, {"tls_name", r.TLSName, 200},
 		{"depends_on", r.DependsOn, 200}, {"behind", r.Behind, 200}, {"service", r.Service, 200}, {"job", r.Job, 200},
 		{"instance", r.Instance, 200}, {"generator", r.Generator, 300}, {"mirrors", r.Mirrors, 300},
+		{"compare", r.Compare, 300}, {"age_only", r.AgeOnly, 300},
 	}
 	for _, in := range r.Inputs {
 		texts = append(texts, struct {
@@ -929,6 +946,32 @@ func (r Row) validateByKind() []error {
 		}
 		if r.Match == "" {
 			bad("match is empty")
+		}
+		// The gate runs it: a script of the repository and flags, never a
+		// line for a shell.
+		if r.Compare != "" && !artifactCompareRe.MatchString(r.Compare) {
+			bad("compare %q is not a script under scripts/ with its flags (scripts/<name> [--flag]...)", r.Compare)
+		}
+		// A document's inputs are judged by what they hold (compare), never
+		// by the dates of their commits; a document nothing can make anew
+		// says so, and is judged by its own age.
+		switch {
+		case r.AgeOnly == "":
+			if r.Owed() && len(r.Inputs) > 0 && r.Compare == "" {
+				bad("an artifact with inputs: needs compare: or age_only: (why nothing can make it anew): the date of an input's commit says nothing of what it holds")
+			}
+		case len(strings.TrimSpace(r.AgeOnly)) < 12:
+			bad("age_only must say why the document has no compare (12 characters at least)")
+		case r.Mirrors != "":
+			bad("age_only and mirrors: a mirror is judged by what it holds, not by its age")
+		case r.Compare != "":
+			bad("age_only and compare: a document that can be compared is not judged by its age")
+		}
+		// A mirror is held to the table rows of its original; a document
+		// with no such rows needs a command that knows its form.
+		if r.Owed() && r.Mirrors != "" && r.Compare == "" &&
+			(path.Ext(r.Match) != ".md" || path.Ext(r.Mirrors) != ".md") {
+			bad("a mirror that is not Markdown needs compare: only table rows are held by themselves")
 		}
 		if r.Owed() && len(r.Inputs) == 0 && r.Mirrors == "" {
 			bad("an artifact needs inputs: or mirrors:, or its age says nothing")

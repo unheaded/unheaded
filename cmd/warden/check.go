@@ -23,6 +23,7 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	registry := fs.String("registry", os.Getenv("WARDEN_REGISTRY"), "the registry (env WARDEN_REGISTRY; default config/monitoring/expectations.yaml under --root)")
 	sources := fs.String("log-sources", os.Getenv("WARDEN_LOG_SOURCES"), "the log sources, in place of the registry's include (env WARDEN_LOG_SOURCES)")
 	host := fs.String("host", "", "count this host's rows only")
+	artifacts := fs.Bool("artifacts", false, "print the artifact rows a line each for scripts/check-artifact-freshness.sh, and count nothing")
 	s := cmdline.Spec{Name: "warden check", Purpose: "Read the registry of expected signals and count its rows by host and kind."}
 	if code, exit := cmdline.ParseSet(fs, s, args, stdout, stderr); exit {
 		return code
@@ -33,10 +34,19 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	f, err := expectations.Load(*registry, expectations.Options{Root: *root, LogSources: *sources})
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "warden:", err)
+		if *artifacts {
+			return exitNoRegistry // the gate tells "could not be read" from "does not hold"
+		}
 		return 1
 	}
 	if _, ok := f.Hosts[*host]; !ok && *host != "" {
 		return cmdline.ReportUsageError(stderr, s, "host %q is not in the registry", *host)
+	}
+	if *artifacts {
+		if *host != "" {
+			return cmdline.ReportUsageError(stderr, s, "--artifacts takes no --host: the documents are the repository's")
+		}
+		return printArtifacts(stdout, stderr, f, *root)
 	}
 	printCounts(stdout, f, *host, time.Now())
 	return 0

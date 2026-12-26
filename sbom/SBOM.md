@@ -1,6 +1,6 @@
 # Unheaded Software Bill of Materials (SBOM)
 
-**Generated:** 2026-12-22
+**Generated:** 2026-12-26
 **Format:** summary of SPDX-2.3 compatible files
 **Main License:** GPL-3.0-or-later
 
@@ -11,7 +11,7 @@ outside these lists are in `THIRD_PARTY.md`.
 
 | Ecosystem | Total | Direct | Licenses not read | Detail file |
 |-----------|-------|--------|-------------------|-------------|
-| Go | 169 | 15 | 33 | `sbom/go-dependencies.json` |
+| Go | 169 | 16 | 33 | `sbom/go-dependencies.json` |
 | Rust | 317 external, 40 workspace | | 0 | `sbom/rust-dependencies.json` |
 | Python | 62 | | 2 | `sbom/python-dependencies.json`, from the manifests below; no venv is read (PYTHON_VENV unset) |
 | JavaScript | 4 | | 4 | `sbom/javascript-dependencies.json`, CDN-loaded files; nothing is installed |
@@ -54,9 +54,10 @@ means the files name each of these; they may be alternatives.
 | github.com/gorilla/websocket | v1.5.4-0.20240701034025-d67f41855da4 | BSD-2-Clause |
 | github.com/lib/pq | v1.12.3 | MIT |
 | github.com/rs/zerolog | v1.35.1 | MIT |
-| golang.org/x/crypto | v0.58.1-0.20261009181718-2f1f834330b2 | BSD-3-Clause |
-| golang.org/x/sys | v0.49.0 | BSD-3-Clause |
-| golang.org/x/text | v0.43.0 | BSD-3-Clause |
+| golang.org/x/crypto | v0.60.0 | BSD-3-Clause |
+| golang.org/x/net | v0.64.0 | BSD-3-Clause |
+| golang.org/x/sys | v0.50.0 | BSD-3-Clause |
+| golang.org/x/text | v0.44.0 | BSD-3-Clause |
 | golang.org/x/time | v0.16.0 | BSD-3-Clause |
 | google.golang.org/grpc | v1.84.0 | Apache-2.0 |
 | google.golang.org/protobuf | v1.36.12 | BSD-3-Clause |
@@ -174,7 +175,7 @@ file may only quote such a license, or cover one bundled binary.
 | Go | gotest.tools/v3 | v3.5.0 | no source in the module cache; compiled into no package here |
 | Go | modernc.org/memory | v1.12.1 | LICENSE-LOGO not recognised |
 | Python | pyyaml | 6.0.5 | not installed in a venv read |
-| Python | ruff | 0.17.7 | not installed in a venv read |
+| Python | ruff | 0.17.8 | not installed in a venv read |
 | JavaScript | fonts.googleapis.com |  | loaded from a CDN, no copy on this host |
 | JavaScript | xlsx | 0.20.3 | loaded from a CDN, no copy on this host |
 | JavaScript | xterm | 5.3.0 | loaded from a CDN, no copy on this host |

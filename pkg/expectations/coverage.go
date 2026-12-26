@@ -381,6 +381,11 @@ func readWorkflows(dir string) (map[string]time.Duration, error) {
 	return scheduled, nil
 }
 
+// Generators returns every script of a scripts directory that writes a
+// document by its name, gen-* and generate-* (D13), as scripts/<path>: the
+// registry's gate and the freshness gate count the same ones.
+func Generators(dir string) ([]string, error) { return readGenerators(dir) }
+
 // readGenerators returns every gen-* and generate-* under scripts/ (D13),
 // leaving out what an interpreter cached there.
 func readGenerators(dir string) ([]string, error) {
@@ -805,6 +810,9 @@ func Coverage(t Tree, f *File) []error {
 		case KindArtifact:
 			if r.Generator != "" && !slices.Contains(generators, r.Generator) && !exists(r.Generator) {
 				stale("stale: no generator %s", r.Generator)
+			}
+			if script, _, _ := strings.Cut(r.Compare, " "); script != "" && !exists(script) {
+				stale("stale: no %s to compare it with", script)
 			}
 			if r.State() != StateWaived { // a waived one may be a file git does not keep
 				for _, p := range append([]string{r.Match, r.Mirrors}, r.Inputs...) {

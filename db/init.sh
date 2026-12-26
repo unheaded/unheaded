@@ -94,6 +94,9 @@ set_password huginn_reader  HUGINN_READER_PASSWORD
 set_password well_backup    WELL_BACKUP_PASSWORD
 set_password retention_runner RETENTION_RUNNER_PASSWORD
 set_password log_writer     LOG_WRITER_PASSWORD
+# The record of expected signals that stayed missing (077). The compose file
+# does not pass it: set it with scripts/well/set-role-passwords.sh.
+set_password expectation_recorder EXPECTATION_RECORDER_PASSWORD
 # One role per login front, for sessions in the Well (055, 056). The compose
 # file does not pass these: set them with scripts/well/set-role-passwords.sh.
 set_password bff_dashboard_backend BFF_DASHBOARD_BACKEND_PASSWORD

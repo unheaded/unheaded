@@ -89,3 +89,10 @@ classes:
   - name: zhen-agent-runs
     table: zhen_agent_runs
     action: partition-check
+
+  # ADR-116 R9: expected signals that stayed missing (077). The audit
+  # class's 455 days (ADR-092). Append-only: measured, never deleted here.
+  - name: expectation-findings
+    table: expectation_findings
+    action: partition-check
+    online_days: 455

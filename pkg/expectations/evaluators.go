@@ -37,7 +37,7 @@ var evaluators = map[string][]Evaluator{
 	KindContainer: {{InWarden, "TestProvoke_Container", 4, true}},
 	KindTimer:     {{InWarden, "TestProvoke_Timer", 4, true}},
 	KindFile:      {{InStack, "ExpectedSeriesStale", 2, true}, {InWarden, "TestProvoke_File", 4, true}},
-	KindArtifact:  {{InCI, "scripts/check-artifact-freshness.sh", 7, false}},
+	KindArtifact:  {{InCI, "scripts/check-artifact-freshness.sh", 7, true}},
 	KindReady:     {{InStack, "ServiceNotReady", 2, false}, {InWarden, "TestProvoke_Ready", 4, true}},
 	KindPage:      {{InWarden, "TestProvoke_Page", 4, true}},
 	KindLogSource: {{InStack, "ExpectedLogSourceSilent", 2, true}, {InWarden, "TestProvoke_LogSource", 4, true}},

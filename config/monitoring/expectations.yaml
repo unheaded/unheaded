@@ -2880,37 +2880,42 @@ expectations:
     note: "1.1 GB"
 
   # === generated and mirrored documents =======================================
-  # Judged in CI (Phase 7): inputs changed, and the document did not follow inside the
-  # window. The host is west by convention; the documents live in the repository.
+  # Judged in CI by scripts/check-artifact-freshness.sh, by what they hold: a row with
+  # compare: by that command, which writes nothing (a changed compare: line is code: the
+  # gate runs it); a mirror by its table rows; a row that says age_only: by its own age.
+  # The host is west by convention; the documents live in the repository.
   - signal: west/artifact/sbom
     host: west
     kind: artifact
     match: sbom/SBOM.md
     max_silence: "7d"
     generator: scripts/generate-sbom.sh
-    inputs: [go.mod, crates]
+    inputs: [go.mod, go.sum]
+    compare: scripts/generate-sbom.sh --check-inputs
     absence: the list of what we ship is not what we ship, so an advisory can miss us
     owner: stevie
     runbook: wiki/Expectations.md#artifact
     decided: ADR-116 R6
-    note: "ADR-116 R6 asks for daily (ADR-113); it stays at 7d because nothing regenerates it by itself: a person runs the generator"
+    note: "held to sbom/INPUTS.sha256, the generator's digest of every tracked go.mod, go.sum, Cargo.lock and requirements file; inputs names two of them. A dependency that changes needs scripts/generate-sbom.sh run in the same change"
   - signal: west/artifact/timeline
     host: west
     kind: artifact
     match: references/timeline.md
-    max_silence: "7d"
+    max_silence: "30d"
     inputs: [cmd, pkg, docs/battle-plans]
+    age_only: "kept by hand from everything that happens: no command makes it anew, and a digest of all it tells of would change with every commit"
     absence: the timeline tells an older story than the repository
     owner: stevie
     runbook: wiki/Expectations.md#artifact
     decided: ADR-052 rule 1
-    note: check-timeline-freshness.sh is its own gate and stays; the window is its MAX_AGE_DAYS
+    note: "check-timeline-freshness.sh is ADR-052's own gate and holds it to 7 days, with its override; this row is the backstop of a month, by age alone"
   - signal: west/artifact/timeline-json
     host: west
     kind: artifact
     match: references/timeline.json
     max_silence: "1d"
     mirrors: references/timeline.md
+    compare: scripts/timeline-mirrors.py --check
     absence: timeguru and the board show an older timeline than the one people read
     owner: stevie
     runbook: wiki/Expectations.md#artifact
@@ -2920,6 +2925,7 @@ expectations:
     match: references/timeline.yaml
     max_silence: "1d"
     mirrors: references/timeline.md
+    compare: scripts/timeline-mirrors.py --check
     absence: the tools read an older timeline than the one people read
     owner: stevie
     runbook: wiki/Expectations.md#artifact
@@ -2939,6 +2945,7 @@ expectations:
     match: compliance/crypto/cbom.cdx.json
     max_silence: "7d"
     inputs: [pkg/tls, pkg/crypto, compliance/crypto/hosts]
+    compare: scripts/check-crypto-inventory.sh
     absence: the crypto inventory does not list what the code uses
     owner: stevie
     runbook: wiki/Expectations.md#artifact
@@ -2950,16 +2957,19 @@ expectations:
     match: compliance/findings/register.yaml
     max_silence: "30d"
     inputs: [compliance/catalog/controls.yaml]
+    compare: scripts/compliance/check-findings-register.sh
     absence: the register of findings has not followed the controls it is made from
     owner: stevie
     runbook: wiki/Expectations.md#artifact
     decided: ADR-116 R6
+    note: "triage kept by hand: a new control owes it no line. Its compare loads it against the catalog, so an entry whose source a control no longer declares fails"
   - signal: west/artifact/live-paths
     host: west
     kind: artifact
     match: docs/LIVE-PATHS.md
     max_silence: "7d"
     inputs: [cmd, deploy/systemd]
+    compare: scripts/live-path-inventory.sh
     absence: the list of what runs names programs that are gone, or misses new ones
     owner: stevie
     runbook: wiki/Expectations.md#artifact
@@ -2971,6 +2981,7 @@ expectations:
     max_silence: "7d"
     generator: scripts/gen-man.sh
     inputs: [cmd]
+    compare: scripts/gen-man.sh
     absence: the manual pages describe options the programs do not have
     owner: stevie
     runbook: wiki/Expectations.md#artifact
@@ -2982,6 +2993,7 @@ expectations:
     max_silence: "1d"
     generator: scripts/gen-prom-keep-list.py
     inputs: [monitoring/prometheus/rules]
+    compare: scripts/gen-prom-keep-list.py --check
     absence: a new alert rule reads a series Prometheus throws away, and can never fire
     owner: stevie
     runbook: wiki/Expectations.md#artifact

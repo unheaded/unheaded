@@ -451,6 +451,67 @@ provoke_test_monitors_can_fail() {
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_artifact_freshness() {
+    # Contract (ADR-116 R6): a mirror holds the rows of its original. Take
+    # ADR-116's own row out of the wiki's copy of the index.
+    local f="wiki/ADR-Index.md"
+    backup "${f}"
+    sed -i '/^| \[116\](/d' "${REPO_ROOT}/${f}"
+    ! grep -q '^| \[116\](' "${REPO_ROOT}/${f}" || { echo "provocation anchor still in ${f}" >&2; return 1; }
+    grep -q '^| \[116\](' "${REPO_ROOT}/docs/adr/ADR-INDEX.md" || { echo "provocation anchor missing in docs/adr/ADR-INDEX.md" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_artifact_freshness_compare() {
+    # Contract: a document with a compare is what its generator writes now,
+    # whatever its date. Take a series out of the keep list.
+    local f="monitoring/prometheus/rule-series.txt"
+    backup "${f}"
+    sed -i '0,/^up$/{/^up$/d}' "${REPO_ROOT}/${f}"
+    ! grep -q '^up$' "${REPO_ROOT}/${f}" || { echo "provocation anchor still in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_artifact_freshness_digest() {
+    # Contract: the inventory is made from the dependency manifests as they
+    # stand, by what they hold. Add a package to one and leave
+    # sbom/INPUTS.sha256 as it was.
+    local f=".github/ci-python/requirements.txt"
+    backup "${f}"
+    printf 'meta-gate-probe==1.0\n' >>"${REPO_ROOT}/${f}"
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_artifact_freshness_register() {
+    # Contract: the findings register is triage for the catalog's evidence
+    # sources. Name one in it that no control declares.
+    local f="compliance/findings/register.yaml"
+    backup "${f}"
+    sed -i '0,/^  - source: "host-probe:[^"]*"$/s//  - source: "host-probe:west:meta-gate-probe"/' "${REPO_ROOT}/${f}"
+    grep -q 'meta-gate-probe' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_artifact_freshness_no_row() {
+    # Contract: a script that writes a document by its name has an artifact
+    # row. Drop in a generator nothing lists.
+    local f="scripts/gen-zzz-probe.sh"
+    backup "${f}"
+    printf '#!/bin/sh\n' > "${REPO_ROOT}/${f}"
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_test_artifact_freshness() {
+    # Contract: the gate's own test fails a gate that no longer calls a
+    # document too old while its input has changed.
+    local f="scripts/check-artifact-freshness.sh"
+    backup "${f}"
+    # shellcheck disable=SC2016  # the gate's own line, as it is written there
+    sed -i 's/^\t\t\tif \[ "\$first_ts" -gt 0 \] && \[ \$((head_ts - art_ts)) -gt "\$window" \]; then$/\t\t\tif false; then/' "${REPO_ROOT}/${f}"
+    grep -q '^			if false; then$' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
 provoke_haproxy_cfg() {
     # Contract (S-CLEAN-SLATE M-035): both haproxy configs pass `haproxy -c`.
     # Restore the original bug: the internal config logging X-Trace-Id with
@@ -831,6 +892,18 @@ provoke_well_bff_front_roles() {
     backup "${f}"
     grep -q '^GRANT SELECT, INSERT, UPDATE .* ON bff_sessions_own$' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
     printf '\nGRANT SELECT ON bff_sessions TO bff_tyrin;\n' >>"${REPO_ROOT}/${f}"
+}
+
+# shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
+provoke_well_expectation_findings() {
+    # Contract (ADR-116 R9, migration 077): nobody changes or removes a
+    # record of a signal that stayed missing. Drop the UPDATE/DELETE trigger,
+    # so the owner can.
+    local f="db/migrations/077_ops_expectation_findings.sql"
+    backup "${f}"
+    sed -i '/^        CREATE TRIGGER trg_expectation_findings_append_only$/,/EXECUTE FUNCTION well_append_only();$/d' "${REPO_ROOT}/${f}"
+    ! grep -q 'TRIGGER trg_expectation_findings_append_only' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+    grep -q 'TRIGGER trg_expectation_findings_no_truncate' "${REPO_ROOT}/${f}" || { echo "the provocation took the TRUNCATE trigger too in ${f}" >&2; return 1; }
 }
 
 # shellcheck disable=SC2317  # invoked indirectly via REGISTRY dispatch
@@ -1642,6 +1715,12 @@ check-expectations|provoke_expectations|fast|a systemd timer with no row in conf
 check-monitors-can-fail|provoke_monitors_can_fail|fast|an alert rule with no test that fires it
 check-monitors-can-fail|provoke_monitors_empty_case|fast|an alert whose only test expects nothing (exp_alerts: [])
 check-monitors-can-fail|provoke_monitors_list_grows|fast|a new evaluator excused by a new line in docs/policy/monitors-unprovoked.txt
+check-artifact-freshness|provoke_artifact_freshness|fast|a row of docs/adr/ADR-INDEX.md taken out of its mirror, wiki/ADR-Index.md
+check-artifact-freshness|provoke_artifact_freshness_compare|fast|a series taken out of the keep list, which its generator would write (a compared row)
+check-artifact-freshness|provoke_artifact_freshness_digest|fast|a dependency manifest changed and sbom/INPUTS.sha256 left as it was (a row judged by a digest of its inputs)
+check-artifact-freshness|provoke_artifact_freshness_register|fast|an entry of compliance/findings/register.yaml for a source no control declares
+check-artifact-freshness|provoke_artifact_freshness_no_row|fast|a scripts/gen-* script with no artifact row in the registry
+test-check-artifact-freshness|provoke_test_artifact_freshness|fast|the freshness gate no longer calling a document too old while its input has changed
 test-check-monitors-can-fail|provoke_test_monitors_can_fail|fast|the monitors gate taking an empty exp_alerts for a firing case
 check-haproxy-cfg|provoke_haproxy_cfg|slow|req.hdr(X-Trace-Id) restored in the internal haproxy config's log-format (needs docker)
 check-compose-hardening|provoke_compose_hardening|fast|dashboard-backend with read_only removed
@@ -1707,6 +1786,7 @@ well/test-api-keys|provoke_well_api_keys|slow|the 366-day expiry cap on api_keys
 well/test-identity|provoke_well_identity|slow|the role-row trigger dropped from 069, so a public user can be made admin (needs docker)
 well/test-bff-sessions|provoke_well_bff_sessions|slow|the check option dropped from bff_sessions_own in 056, so one front can write a session in another's name (needs docker)
 well/test-bff-front-roles|provoke_well_bff_front_roles|slow|the sessions table granted to bff_tyrin in 076, so one front can read every front's sessions (needs docker)
+well/test-expectation-findings|provoke_well_expectation_findings|slow|the UPDATE/DELETE trigger removed from 077, so the owner can rewrite the record of a missing signal (needs docker)
 check-ebpf-loads|provoke_ebpf_loads|slow|canary-ebpf with its bounds-check black_box removed, a real verifier rejection (needs sudo)
 test-go-root|provoke_go_root|slow|pkg/ebpf OpenPinnedMap no longer refuses a per-CPU map, which only a root test reaches (needs sudo)
 test-honeypot-personas|provoke_honeypot_personas|slow|the decoy machines' egress table rendered with policy accept, so a persona can start a flow out (needs sudo)

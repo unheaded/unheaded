@@ -12,6 +12,11 @@
 #   cp deploy/systemd/user/unheaded-compliance-evidence.{service,timer} ~/.config/systemd/user/
 #   systemctl --user daemon-reload && systemctl --user enable --now unheaded-compliance-evidence.timer
 #   sudo loginctl enable-linger "$USER"     # keep running while logged out
+#
+# Optional settings, in ~/.config/unheaded/compliance-evidence.env (yours,
+# 0600: it may hold a password), KEY=value a line: the record of expected
+# signals that stayed missing needs EXPECTATION_RECORDER_PASSWORD, and WELL_*
+# where the Well is not on 127.0.0.1:5432 (wiki/Expectations.md, "The record").
 
 [Unit]
 Description=Unheaded: collect compliance evidence (ADR-097)
@@ -20,6 +25,7 @@ Description=Unheaded: collect compliance evidence (ADR-097)
 Type=oneshot
 WorkingDirectory=%h/tmp/unheaded
 Environment=PATH=/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-%h/.config/unheaded/compliance-evidence.env
 ExecStart=/usr/local/go/bin/go run ./cmd/compliance-evidence
 Nice=10
 IOSchedulingClass=idle

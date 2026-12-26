@@ -8,6 +8,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -66,9 +67,56 @@ func TestRepoClassesFile(t *testing.T) {
 		t.Fatal("no classes")
 	}
 	for _, c := range f.Classes {
-		if (c.Table == "compliance_findings_history" || c.Table == "audit_events") && c.Action != actionPartitionCheck {
+		if (c.Table == "compliance_findings_history" || c.Table == "audit_events" || c.Table == "expectation_findings") && c.Action != actionPartitionCheck {
 			t.Errorf("%s: %s must never be a deleting class", c.Name, c.Table)
 		}
+	}
+}
+
+// The record of expected signals that stayed missing (ADR-116 R9, migration
+// 077) has its class: the audit class's 455 days, measured and never
+// deleted, read by the one column the job is granted.
+func TestExpectationFindingsClass(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "compliance", "retention", "classes.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := parseClasses(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := 0
+	for _, c := range f.Classes {
+		if c.Table != "expectation_findings" {
+			continue
+		}
+		found++
+		if c.Name != "expectation-findings" || c.Action != actionPartitionCheck || c.OnlineDays != 455 || c.Hold {
+			t.Errorf("class %+v: want expectation-findings, partition-check, 455 days, no hold", c)
+		}
+	}
+	if found != 1 {
+		t.Fatalf("%d classes name expectation_findings, want 1", found)
+	}
+	tg, ok := targets["expectation_findings"]
+	if !ok {
+		t.Fatal("no target for expectation_findings: the class would be refused")
+	}
+	if tg.db != dbOps || !slices.Equal(tg.actions, []string{actionPartitionCheck}) {
+		t.Errorf("target %+v: unheaded_ops and partition-check alone", tg)
+	}
+	if tg.oldest != "SELECT min(seen_at) FROM expectation_findings" {
+		t.Errorf("oldest %q: 077 grants the job seen_at and nothing else", tg.oldest)
+	}
+	if tg.purge != "" || tg.archive != "" || tg.purgeFn != "" || tg.blankFn != "" || tg.count != "" {
+		t.Error("a statement that deletes or blanks an audit record")
+	}
+	mig, err := os.ReadFile(filepath.Join("..", "..", "db", "migrations", "077_ops_expectation_findings.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(mig), "GRANT SELECT (seen_at) ON expectation_findings TO retention_runner;") {
+		t.Error("077 does not grant the job the column its check reads")
 	}
 }
 

@@ -87,7 +87,7 @@ A cycle that is cut short by a stop judges nothing and writes nothing. A finding
 | `unheaded_warden_state_found` | 1 when a state file was found at the start and taken; 0 after a first start, a deleted file or a refused one |
 | `unheaded_warden_textfile_rows_left_out` | rows with no line because the file would pass `--max-out-bytes`; the missing ones are written first, the counts are always whole |
 
-`status.json` (0640; the directory is 0750, so the group may read it): host, boot id, the counts, and every row with its state, the reduced reason and, for a finding, since when.
+`status.json` (0640; the directory is 0750, so the group may read it): host, boot id, the counts, and every row with its state, the reduced reason, for a finding since when, and for a row that is `off` the module whose switch took it away. The compliance collector's probe `expectations-present` reads it as a member of that group, without the reasons, when a control of the catalog names it; from that come the control's evidence and the Well's record of what stayed missing ([[Expectations]], "The record"). The warden writes neither and has no login to the Well.
 
 `/health` is 200 while a cycle has begun within three intervals and a cycle's longest time. `/ready` is 503 until one whole cycle has ended and been written down, and again when the last one could not be written or is that old.
 

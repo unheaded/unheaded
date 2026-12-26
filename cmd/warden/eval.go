@@ -57,6 +57,10 @@ type outcome struct {
 	State  string `json:"state"`
 	Reason string `json:"reason,omitempty"`
 	Since  int64  `json:"since,omitempty"` // missing: when the warden first saw it, Unix seconds
+	// Module, on a row that is off: the module whose switch took it away. It
+	// is the registry's own name for it, so a reader that leaves the reason
+	// alone (the collector's probe) still knows why the row was not looked at.
+	Module string `json:"module,omitempty"`
 }
 
 // snapshot is one finished cycle.
@@ -151,7 +155,7 @@ func (w *warden) cycle(ctx context.Context) snapshot {
 		case it.disposition != "":
 			o.State, o.Reason = it.disposition, it.why
 		case it.row.Module != "" && !wd.modules[it.row.Module]:
-			o.State, o.Reason = stateOff, "the switch of module "+it.row.Module+" is off"
+			o.State, o.Reason, o.Module = stateOff, "the switch of module "+it.row.Module+" is off", it.row.Module
 			if rec != nil && rec.Since != 0 {
 				w.log.Info().Str("signal", o.Signal).Str("kind", o.Kind).Int64("since", rec.Since).Msg("finding cleared: its module was switched off")
 				rec.Since, rec.Good = 0, 0
