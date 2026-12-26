@@ -2275,8 +2275,7 @@ findings:
       16 new CUDA 13 names, none in the dependency baseline, while west runs ROCm. torch's PYSEC-2026-139, with no fix
       in any release, stays in FND-049. 2026-12-26: no requirements file, lock or SBOM names torch any more (51de7b952,
       c6e1ff243). vulnmatch over raft's files (19 components) against this one record, fetched from OSV's bucket,
-      reports nothing, and with torch==2.10.0 put back it reports it. Not closed: the verify line names west's own
-      copy, which only root and the poller's group read; run it there and close this with its output
+      reports nothing, and with torch==2.10.0 put back it reports it.
     lockout: none
     step: 7
     accepted: {reason: "ask 44, Stevie 2026-12-08: accepted until the Zhen app is installed again", compensating: "raft/runtime is installed nowhere; no process imports torch on west or east", accepted_on: 2026-12-08, until: 2027-03-07}
@@ -2285,3 +2284,9 @@ findings:
       CPU-only torch, whichever Stevie rules then; review this acceptance by its until date
     decision: >-
       Stevie, 2026-12-08 (ask 44): accept as a finding until the Zhen app is installed again
+    resolved:
+      on: 2026-12-26
+      evidence: >-
+        `vulnmatch --root raft --osv-dir /var/lib/unheaded/threat-feeds/osv/PyPI/current` as root on west, set
+        records-20261226T062013Z, which holds GHSA-rrmf-rvhw-rf47: 19 components, 27465 records, 0 findings. No
+        requirements file, lock or SBOM names torch since 51de7b952
