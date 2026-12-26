@@ -1,0 +1,133 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# promtool test rules expectations-ready_test.yml (from this directory)
+#
+# ServiceNotReady in ../expectations.yml, on the tree's own rows. What the
+# rule does is tested on fixtures (cmd/warden/testdata/rules/tests); here: it
+# fires, and a deploy, a boot and a planned stop of west do not fire it.
+rule_files:
+  - ../expectations.yml
+evaluation_interval: 1m
+tests:
+  # The Well stops answering at 10m: the board and Tyrin say so.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="kanban-app",instance="host.docker.internal:20001"}'
+        values: '1x60'
+      - series: 'unheaded_service_ready{job="kanban-app",instance="host.docker.internal:20001",service="kanban"}'
+        values: '1x9 0x50'
+      - series: 'up{job="tyrin",instance="host.docker.internal:20003"}'
+        values: '1x60'
+      - series: 'unheaded_service_ready{job="tyrin",instance="host.docker.internal:20003",service="tyrin"}'
+        values: '1x9 0x50'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 18m
+        alertname: ServiceNotReady
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/ready/kanban-app, kind: ready, host: west, finding: not-ready, job: kanban-app, instance: "host.docker.internal:20001", service: kanban}
+            exp_annotations:
+              summary: "kanban on west has said for 5m that it is not ready: the board opens and cannot read or save a card"
+              description: "west/ready/kanban-app: every sample of unheaded_service_ready{job=\"kanban-app\",service=\"kanban\"} in 5m is 0: its own /ready does not answer 200"
+              runbook_url: "wiki/Expectations.md#ready"
+          - exp_labels: {severity: warning, urgency: none, signal: west/ready/tyrin, kind: ready, host: west, finding: not-ready, job: tyrin, instance: "host.docker.internal:20003", service: tyrin}
+            exp_annotations:
+              summary: "tyrin on west has said for 5m that it is not ready: the verdicts page opens and cannot read or record a verdict"
+              description: "west/ready/tyrin: every sample of unheaded_service_ready{job=\"tyrin\",service=\"tyrin\"} in 5m is 0: its own /ready does not answer 200"
+              runbook_url: "wiki/Expectations.md#ready"
+
+  # The board runs an image from before the gauge: up, and nothing is known.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="kanban-app",instance="host.docker.internal:20001"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ServiceNotReady
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/ready/kanban-app, kind: ready, host: west, finding: no-gauge, job: kanban-app, instance: "host.docker.internal:20001"}
+            exp_annotations:
+              summary: "kanban on west is up and reports no readiness: the board opens and cannot read or save a card"
+              description: "west/ready/kanban-app: up{job=\"kanban-app\"} was 1 for 5m and no sample of unheaded_service_ready{job=\"kanban-app\",service=\"kanban\"} came: nothing says whether it can do its work"
+              runbook_url: "wiki/Expectations.md#ready"
+
+  # A deploy: down for two minutes, 0 for the first two after the start.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="kanban-app",instance="host.docker.internal:20001"}'
+        values: '1x9 0x1 1x40'
+      - series: 'unheaded_service_ready{job="kanban-app",instance="host.docker.internal:20001",service="kanban"}'
+        values: '1x9 stale _ 0x1 1x38'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: ServiceNotReady
+        exp_alerts: []
+
+  # A boot: the stack's Prometheus is up from 0m, the board from 80m (west,
+  # 2026-12-22), long after the grace. It waits three minutes for the Well.
+  - interval: 1m
+    input_series:
+      - series: 'process_start_time_seconds{job="prometheus",instance="localhost:9090"}'
+        values: '0x120'
+      - series: 'up{job="kanban-app",instance="host.docker.internal:20001"}'
+        values: '_x80 1x40'
+      - series: 'unheaded_service_ready{job="kanban-app",instance="host.docker.internal:20001",service="kanban"}'
+        values: '_x80 0x2 1x37'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 81m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 82m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 83m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 86m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: ServiceNotReady
+        exp_alerts: []
+
+  # The Well is stopped on purpose from 10m on, under a mark for everything
+  # to 40m. Tyrin is a unit of the host and runs on without it. The mark ends
+  # and the Well is still away: said.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="tyrin",instance="host.docker.internal:20003"}'
+        values: '1x60'
+      - series: 'unheaded_service_ready{job="tyrin",instance="host.docker.internal:20003",service="tyrin"}'
+        values: '1x9 0x50'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{job="huginn",host="west",instance="[fd00:dead:beef::1]:9110",exported_host="west",scope="all"}'
+        values: '_x9 2400x50'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 41m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 43m
+        alertname: ServiceNotReady
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/ready/tyrin, kind: ready, host: west, finding: not-ready, job: tyrin, instance: "host.docker.internal:20003", service: tyrin}
+            exp_annotations:
+              summary: "tyrin on west has said for 5m that it is not ready: the verdicts page opens and cannot read or record a verdict"
+              description: "west/ready/tyrin: every sample of unheaded_service_ready{job=\"tyrin\",service=\"tyrin\"} in 5m is 0: its own /ready does not answer 200"
+              runbook_url: "wiki/Expectations.md#ready"

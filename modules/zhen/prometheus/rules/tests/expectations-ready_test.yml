@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# promtool test rules expectations-ready_test.yml (from this directory)
+#
+# ServiceNotReady in ../expectations.yml, for zhen-agentd. Its gauge is vor
+# alone (cmd/zhen-agentd/ready_gauge.go): its /ready is 503 while the model is
+# off on purpose, and the gauge is 1 then.
+rule_files:
+  - ../expectations.yml
+evaluation_interval: 1m
+tests:
+  # vor stops answering at 10m.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="zhen-agentd",instance="[fd00:dead:beef::1]:20111"}'
+        values: '1x60'
+      - series: 'unheaded_service_ready{job="zhen-agentd",instance="[fd00:dead:beef::1]:20111",service="zhen-agentd"}'
+        values: '1x9 0x50'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 18m
+        alertname: ServiceNotReady
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/ready/zhen-agentd, kind: ready, host: west, finding: not-ready, job: zhen-agentd, instance: "[fd00:dead:beef::1]:20111", service: zhen-agentd}
+            exp_annotations:
+              summary: "zhen-agentd on west has said for 5m that it is not ready: Zhen's daemon runs and cannot reach vor, so it can find nothing to answer from"
+              description: "west/ready/zhen-agentd: every sample of unheaded_service_ready{job=\"zhen-agentd\",service=\"zhen-agentd\"} in 5m is 0: its own /ready does not answer 200"
+              runbook_url: "wiki/Expectations.md#ready"
+
+  # The model is off all day: vor answers, the gauge is 1. Quiet.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="zhen-agentd",instance="[fd00:dead:beef::1]:20111"}'
+        values: '1x600'
+      - series: 'unheaded_service_ready{job="zhen-agentd",instance="[fd00:dead:beef::1]:20111",service="zhen-agentd"}'
+        values: '1x600'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 600m
+        alertname: ServiceNotReady
+        exp_alerts: []
+
+  # A boot: the daemon waits for the Well and is up 80 minutes after
+  # Prometheus (2026-12-22), and vor answers three minutes later. Quiet.
+  - interval: 1m
+    input_series:
+      - series: 'process_start_time_seconds{job="prometheus",instance="localhost:9090"}'
+        values: '0x120'
+      - series: 'up{job="zhen-agentd",instance="[fd00:dead:beef::1]:20111"}'
+        values: '0x79 1x40'
+      - series: 'unheaded_service_ready{job="zhen-agentd",instance="[fd00:dead:beef::1]:20111",service="zhen-agentd"}'
+        values: '_x80 0x2 1x37'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 82m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 83m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 86m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: ServiceNotReady
+        exp_alerts: []
+
+  # A daemon from before the gauge: up, and nothing is known.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="zhen-agentd",instance="[fd00:dead:beef::1]:20111"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ServiceNotReady
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/ready/zhen-agentd, kind: ready, host: west, finding: no-gauge, job: zhen-agentd, instance: "[fd00:dead:beef::1]:20111"}
+            exp_annotations:
+              summary: "zhen-agentd on west is up and reports no readiness: Zhen's daemon runs and cannot reach vor, so it can find nothing to answer from"
+              description: "west/ready/zhen-agentd: up{job=\"zhen-agentd\"} was 1 for 5m and no sample of unheaded_service_ready{job=\"zhen-agentd\",service=\"zhen-agentd\"} came: nothing says whether it can do its work"
+              runbook_url: "wiki/Expectations.md#ready"

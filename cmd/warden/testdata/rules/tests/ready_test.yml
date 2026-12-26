@@ -210,3 +210,98 @@ tests:
       - eval_time: 30m
         alertname: ServiceNotReady
         exp_alerts: []
+
+  # West's dashboard is stopped for ten minutes and starts again at 20m. It
+  # says 0 until its first round is through, four minutes here: one 0 is not
+  # "for 5m", though it is every sample there is. Quiet throughout.
+  - interval: 1m
+    input_series:
+      - *up_e
+      - *up_b
+      - *ready_e
+      - *ready_b
+      - series: 'up{job="dashboard-backend",instance="[fd00::1]:20000",service="dashboard-backend"}'
+        values: '1x9 0x9 1x40'
+      - series: 'unheaded_service_ready{job="dashboard-backend",instance="[fd00::1]:20000",service="dashboard-backend"}'
+        values: '1x9 stale _x9 0x3 1x36'
+    alert_rule_test:
+      - eval_time: 22m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 23m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 24m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 27m
+        alertname: ServiceNotReady
+        exp_alerts: []
+
+  # The same start, and it never gets ready: said once it is true, 27m.
+  - interval: 1m
+    input_series:
+      - *up_e
+      - *up_b
+      - *ready_e
+      - *ready_b
+      - series: 'up{job="dashboard-backend",instance="[fd00::1]:20000",service="dashboard-backend"}'
+        values: '1x9 0x9 1x40'
+      - series: 'unheaded_service_ready{job="dashboard-backend",instance="[fd00::1]:20000",service="dashboard-backend"}'
+        values: '1x9 stale _x9 0x40'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 27m
+        alertname: ServiceNotReady
+        exp_alerts: &west_not_ready
+          - exp_labels: {severity: warning, urgency: none, signal: west/ready/dashboard-backend, kind: ready, host: west, finding: not-ready, job: dashboard-backend, instance: "[fd00::1]:20000", service: dashboard-backend}
+            exp_annotations:
+              summary: "dashboard-backend on west has said for 5m that it is not ready: the dashboard answers and cannot do its work: pages are empty or old"
+              description: "west/ready/dashboard-backend: every sample of unheaded_service_ready{job=\"dashboard-backend\",service=\"dashboard-backend\",instance=\"[fd00::1]:20000\"} in 5m is 0: its own /ready does not answer 200"
+              runbook_url: "wiki/Expectations.md#ready"
+
+  # A planned stop of everything on west (planned-stop.sh all, to 30m): what
+  # still runs there says 0 because what it needs is stopped. Quiet under the
+  # mark, said two evaluations after its end. East's own 0 is not excused by
+  # west's mark, nor is west's by a mark for one container.
+  - interval: 1m
+    input_series:
+      - *up_w
+      - *up_e
+      - *up_b
+      - *ready_b
+      - series: 'unheaded_service_ready{job="dashboard-backend",instance="[fd00::1]:20000",service="dashboard-backend"}'
+        values: '0x60'
+      - series: 'unheaded_service_ready{job="dashboard-backend",instance="[fd00::2]:20000",service="dashboard-backend"}'
+        values: '0x60'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{job="huginn",host="west",scope="all"}'
+        values: '1800x60'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ServiceNotReady
+        exp_alerts: *east_not_ready
+      - eval_time: 31m
+        alertname: ServiceNotReady
+        exp_alerts: *east_not_ready
+  - interval: 1m
+    input_series:
+      - *up_w
+      - *up_e
+      - *up_b
+      - *ready_e
+      - *ready_b
+      - series: 'unheaded_service_ready{job="dashboard-backend",instance="[fd00::1]:20000",service="dashboard-backend"}'
+        values: '0x60'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{job="huginn",host="west",scope="all"}'
+        values: '1800x60'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{job="huginn",host="west",scope="wotan"}'
+        values: '7200x60'
+    alert_rule_test:
+      - eval_time: 31m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 33m
+        alertname: ServiceNotReady
+        exp_alerts: *west_not_ready
