@@ -365,6 +365,7 @@ func main() {
 	}
 
 	grpcOpts = append(grpcOpts, grpcAuthOpts...)
+	grpcOpts = append(grpcOpts, endStreamsWith(runCtx))
 
 	var grpcServer *grpc.Server
 	if config.EnableTLS {
@@ -433,7 +434,9 @@ func main() {
 	defer cancel()
 
 	log.Info().Msg("draining_grpc_connections")
-	grpcServer.GracefulStop()
+	if !stopGRPC(ctx, grpcServer) {
+		log.Warn().Dur("shutdown_timeout", config.ShutdownTimeout).Msg("grpc_calls_ended_at_the_shutdown_deadline")
+	}
 
 	log.Info().Msg("shutting_down_http_server")
 	if err := httpServer.Shutdown(ctx); err != nil {
