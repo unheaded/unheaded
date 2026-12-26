@@ -1533,6 +1533,10 @@ tests:
         values: '0x35 1x160'
       - series: 'unheaded_honeypot_connections_total{job="honeypot",host="east",decoy="smb"}'
         values: '0x19 1x39 2x140'
+      - series: 'unheaded_honeypot_auth_attempts_total{job="honeypot",host="east",decoy="web",method="password"}'
+        values: '0x19 1x79 2x100'
+      - series: 'unheaded_honeypot_auth_attempts_total{job="honeypot",host="east",decoy="ssh",method="password"}'
+        values: '0x35 1x160'
     promql_expr_test:
       # One touch, one alert, for the time.
       - expr: max by (decoy) (ALERTS_FOR_STATE{alertname="HoneypotTouched",decoy="web"})
@@ -1578,6 +1582,25 @@ tests:
       - expr: max by (decoy) (ALERTS_FOR_STATE{alertname="HoneypotTouched",decoy="smb"})
         eval_time: 33m
         exp_samples: []
+      # The same for a login that was tried.
+      - expr: max by (decoy) (ALERTS_FOR_STATE{alertname="HoneypotCredentialTried",decoy="web"})
+        eval_time: 21m
+        exp_samples:
+          - labels: '{decoy="web"}'
+            value: 300
+      - expr: max by (decoy) (ALERTS_FOR_STATE{alertname="HoneypotCredentialTried",decoy="ssh"})
+        eval_time: 10m
+        exp_samples:
+          - labels: '{decoy="ssh"}'
+            value: 540
+      - expr: max by (decoy) (ALERTS_FOR_STATE{alertname="HoneypotCredentialTried",decoy="web"})
+        eval_time: 24m
+        exp_samples: []
+      - expr: max by (decoy) (ALERTS_FOR_STATE{alertname="HoneypotCredentialTried",decoy="web"})
+        eval_time: 26m
+        exp_samples:
+          - labels: '{decoy="web"}'
+            value: 1500
 
   # A start of west (2026-12-23): nothing was scraped for 13 hours, and east
   # counted 952 packets meanwhile. One alert at the first reading, for 17
