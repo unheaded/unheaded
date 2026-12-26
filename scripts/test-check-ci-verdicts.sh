@@ -160,11 +160,11 @@ ci_verdict_expect_bite "a target rustup cannot install" rust-target ".github/wor
 echo "--- the meta-gate's shards ---"
 SA=".github/workflows/static-analysis.yml"
 ci_verdict_expect_bite "a shard dropped from the matrix" meta-gate "${SA}" \
-	's/shard: \[1, 2, 3\]/shard: [1, 2]/'
+	's/shard: \[1, 2, 3, 4, 5, 6, 7, 8\]/shard: [1, 2, 3, 4, 5, 6, 7]/'
 ci_verdict_expect_bite "a denominator past the matrix" meta-gate "${SA}" \
-	's#--shard \$\{\{ matrix\.shard \}\}/3#--shard ${{ matrix.shard }}/4#'
+	's#--shard \$\{\{ matrix\.shard \}\}/8#--shard ${{ matrix.shard }}/9#'
 ci_verdict_expect_bite "a run that is not a share" meta-gate "${SA}" \
-	's# --shard \$\{\{ matrix\.shard \}\}/3##'
+	's# --shard \$\{\{ matrix\.shard \}\}/8##'
 ci_verdict_expect_bite "one shard cancelling the rest" meta-gate "${SA}" \
 	'/^  meta-gate:$/,$s/fail-fast: false/fail-fast: true/'
 ci_verdict_expect_bite "a push that skips the slow gates" meta-gate "${SA}" \

@@ -96,7 +96,7 @@ func defaults() Config {
 
 // Load reads and checks a configuration file.
 func Load(path string) (Config, error) {
-	f, err := os.Open(path) // #nosec G304 -- the operator names the file
+	f, err := os.Open(path) // #nosec G304 G703 -- the operator names the file
 	if err != nil {
 		return Config{}, err
 	}

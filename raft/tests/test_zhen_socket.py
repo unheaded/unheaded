@@ -371,7 +371,7 @@ def test_a_setgid_directory_tells_the_server_who_the_front_is(rundir):
     # group is this account's own, which is all a test can give it.
     sub = rundir / 'ui'
     sub.mkdir(mode=0o750)
-    os.chmod(sub, 0o2750)
+    os.chmod(sub, 0o2750)  # nosec B103 - the setgid directory this test is about; nothing for others
     server = zhen_socket.make(_flag_app(), str(sub / 'app.sock'))
     try:
         assert server.app.front_gid == os.lstat(sub).st_gid

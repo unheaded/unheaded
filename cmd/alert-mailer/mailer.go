@@ -144,6 +144,8 @@ type Mailer struct {
 	send      Sender
 	now       func() time.Time
 	statePath string
+	unsaved   bool           // the last write of the state failed: the next tick writes again
+	absent    map[string]int // open tickets Alertmanager did not have at the last looks, by how many in a row
 	st        state
 	count     func(urgency, outcome string)
 	started   time.Time // the pipeline's grace runs from here after a start
@@ -233,6 +235,12 @@ func (m *Mailer) caps() (day, hour int) {
 func held(o string) bool { return o == "capped" || o == "capped-hour" }
 
 func (m *Mailer) save() error {
+	err := m.write()
+	m.unsaved = err != nil
+	return err
+}
+
+func (m *Mailer) write() error {
 	data, err := json.MarshalIndent(m.st, "", "  ")
 	if err != nil {
 		return err
@@ -314,7 +322,13 @@ func (m *Mailer) deliverCapped(msg Message, pastCap bool) (string, error) {
 		m.st.PipelineOverCap++
 	}
 	m.record(msg, outcome)
-	return outcome, m.save()
+	// The mail is out. A state that cannot be written is no failed mail: told
+	// it is, the caller sends the same mail again until the cap is spent, and
+	// the cap then holds back the next real one.
+	if err := m.save(); err != nil {
+		log.Error().Err(err).Str("subject", msg.Subject).Msg("mail handed over, state not written: a restart before it is may repeat it")
+	}
+	return outcome, nil
 }
 
 // Page mails an Alertmanager page notification only when it says something
@@ -446,6 +460,60 @@ func (m *Mailer) keep(alerts []Alert, urgent bool) {
 	}
 }
 
+// reconcileEvery is how often Alertmanager is asked what it holds, and
+// endedAfterLooks how many answers in a row must lack a ticket before it is
+// taken as ended: an hour. An Alertmanager that has just started holds nothing
+// until Prometheus hands it what fires, which is a minute or two. Looks, not
+// hours: a host that was off for a night has not looked.
+const (
+	reconcileEvery  = 5 * time.Minute
+	endedAfterLooks = 12
+)
+
+// Reconcile closes the tickets of alerts that ended unseen. Alertmanager says
+// "resolved" once, to whoever is there; an alert that ends while the stack is
+// off is never said to have ended, and its ticket stayed in every digest. held
+// is every alert Alertmanager has now, by fingerprint. While the alert path is
+// silent its answer proves nothing, and the count starts again.
+func (m *Mailer) Reconcile(held map[string]bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	defer m.publish()
+	if m.cfg.PipelineSilentAfter > 0 && m.now().Sub(m.st.PipelineLast) > m.cfg.PipelineSilentAfter {
+		m.absent = nil
+		return nil
+	}
+	absent := map[string]int{}
+	var ended []Alert
+	for key, a := range m.st.Tickets {
+		if a.Fingerprint == "" || held[a.Fingerprint] {
+			continue
+		}
+		if absent[key] = m.absent[key] + 1; absent[key] < endedAfterLooks {
+			continue
+		}
+		delete(absent, key)
+		delete(m.st.Tickets, key)
+		delete(m.st.Urgent, key)
+		ended = append(ended, a)
+	}
+	m.absent = absent
+	if len(ended) == 0 {
+		return nil
+	}
+	sort.Slice(ended, func(i, j int) bool { return ended[i].StartsAt.Before(ended[j].StartsAt) })
+	since := func(a Alert) string { return a.StartsAt.In(m.cfg.Loc).Format("Jan 2 15:04") }
+	if len(ended) > 5 {
+		m.st.Resolved = append(m.st.Resolved, fmt.Sprintf("%d tickets ended unseen, while the alert path was off; the oldest was open since %s", len(ended), since(ended[0])))
+	} else {
+		for _, a := range ended {
+			m.st.Resolved = append(m.st.Resolved, fmt.Sprintf("%s%s, open since %s, ended unseen while the alert path was off", name(a), tierNote(a), since(a)))
+		}
+	}
+	log.Info().Int("ended", len(ended)).Int("open", len(m.st.Tickets)).Msg("tickets closed: Alertmanager no longer has their alerts")
+	return m.save()
+}
+
 // PipelineSeen records a pipeline receipt: Alertmanager handed over its
 // AlertPipelineHeartbeat, so Prometheus evaluates, Alertmanager routes and
 // the route reaches here. After a silent mail it mails, once, that receipts
@@ -533,6 +601,11 @@ func (m *Mailer) Tick() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	defer m.publish()
+	if m.unsaved {
+		if err := m.save(); err != nil {
+			log.Error().Err(err).Msg("state not written")
+		}
+	}
 	if err := m.pipelineCheck(); err != nil {
 		return err
 	}

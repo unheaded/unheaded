@@ -256,13 +256,40 @@ func (ps *persona) writeMetrics(path string) {
 	if err := ps.m.reg.Gather(&b); err != nil {
 		return
 	}
-	tmp := path + ".tmp." + strconv.Itoa(os.Getpid())
-	if err := os.WriteFile(tmp, b.Bytes(), 0o644); err != nil { // #nosec G306 -- counters, read by the honeypot's own account
-		ps.log.Error().Err(err).Msg("metrics file")
-		return
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+	if err := replaceFile(path, b.Bytes()); err != nil {
 		ps.log.Error().Err(err).Msg("metrics file")
 	}
+}
+
+// replaceFile writes data under a temporary name beside path and renames it
+// over path (0644: counters, for the honeypot's own account to read). Both
+// names are reached through an os.Root on path's directory, and the temporary
+// one is made with O_EXCL once whatever held it is gone, so a link planted
+// under either name is replaced, never written through. The root is opened
+// for one write and closed with it, as the file was opened by its path every
+// time: a run directory replaced under a running persona gets the next write.
+func replaceFile(path string, data []byte) error {
+	dir, name := filepath.Split(path)
+	if dir == "" {
+		dir = "."
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	tmp := name + ".tmp." + strconv.Itoa(os.Getpid())
+	_ = root.Remove(tmp)
+	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	_, werr := f.Write(data)
+	if err := errors.Join(werr, f.Close()); err != nil {
+		return errors.Join(err, root.Remove(tmp))
+	}
+	if err := root.Rename(tmp, name); err != nil {
+		return errors.Join(err, root.Remove(tmp))
+	}
+	return nil
 }

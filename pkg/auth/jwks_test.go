@@ -162,7 +162,11 @@ func TestJWKSVerifier_UnknownKidRefetchesOnce(t *testing.T) {
 	}
 
 	// A kid the issuer never publishes: refused, and an immediate repeat
-	// does not hammer the issuer.
+	// does not hammer the issuer. The limit is the issuer's for the whole
+	// process now, not a verifier's (TestJWKS_OneSourceAnIssuer), and the
+	// rotated-in key above has just used it: so this part starts from a
+	// process that has read nothing from the issuer yet.
+	forgetShared()
 	v2 := newJWKS(t, fi)
 	if _, err := v2.Authenticate(context.Background(), bearerReq(fi.token(t, kid, "cuirass"))); err != nil {
 		t.Fatal(err)

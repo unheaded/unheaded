@@ -70,7 +70,10 @@ func plantedFixture(t *testing.T) (string, []planted) {
 
 func newTestRedactor(t *testing.T) *Redactor {
 	t.Helper()
-	r, err := NewRedactor(RedactorConfig{})
+	// Not the default two seconds: these tests are of what is redacted, and a
+	// scanner that a busy machine starts late is refused (fails closed), which
+	// TestRedact_ScannerTimeoutFailsClosed holds.
+	r, err := NewRedactor(RedactorConfig{Timeout: 30 * time.Second})
 	if err != nil {
 		t.Skip("secret scanner unavailable:", err)
 	}

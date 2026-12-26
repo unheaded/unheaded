@@ -262,6 +262,28 @@ func NewServiceAuthenticator(cfg ServiceAuthConfig) (Authenticator, error) {
 	return auditedAuthenticator{newCanaryGuard(a, canaries, cfg.ServiceName, audit), audit}, nil
 }
 
+// oidcClients is the process's HTTP client for its OIDC issuer: one
+// transport, so one set of connections and of roots, for every road. It is
+// keyed by what the transport is made from (whether internal TLS is on, and
+// the deployment CA's file), so two roads of one process get the same
+// client, which is what lets them share the issuer's keys (jwksSources).
+var oidcClients = newShared[*http.Client]("OIDC issuer's HTTP client")
+
+// oidcHTTPClient is the client NewServiceChain and NewServiceAuthenticator
+// read the issuer with: the system roots plus the deployment CA when
+// UNHEADED_TLS_ENABLED=true (S-IRON-GATE Phase 8).
+func oidcHTTPClient() (*http.Client, error) {
+	tlsCfg := pqtls.LoadServiceTLSConfig()
+	c, _, err := oidcClients.get(fmt.Sprintf("tls=%t ca=%s profile=%s", tlsCfg.Enabled, tlsCfg.CAFile, tlsCfg.Profile), "", "", func() (*http.Client, error) {
+		tr, err := pqtls.TransportTrustingDeploymentCA()
+		if err != nil {
+			return nil, err
+		}
+		return &http.Client{Transport: tr, Timeout: jwksFetchTimeout}, nil
+	})
+	return c, err
+}
+
 // configuredAuthenticator is NewServiceAuthenticator with no audit trail.
 func configuredAuthenticator(cfg ServiceAuthConfig) (Authenticator, error) {
 	var authenticators []Authenticator
@@ -338,11 +360,11 @@ func eddsaAuthenticators(cfg ServiceAuthConfig) ([]Authenticator, error) {
 		}
 		// The issuer may be unheaded-auth signed by the deployment CA
 		// (UNHEADED_TLS_ENABLED, S-IRON-GATE Phase 8) or a public provider.
-		tr, err := pqtls.TransportTrustingDeploymentCA()
+		client, err := oidcHTTPClient()
 		if err != nil {
 			return nil, fmt.Errorf("auth: OIDC issuer TLS: %w", err)
 		}
-		v, err := NewJWKSVerifier(cfg.OIDCIssuerURL, cfg.ServiceName, &http.Client{Transport: tr, Timeout: jwksFetchTimeout}, 0)
+		v, err := NewJWKSVerifier(cfg.OIDCIssuerURL, cfg.ServiceName, client, 0)
 		if err != nil {
 			return nil, err
 		}

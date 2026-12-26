@@ -521,7 +521,7 @@ ok "with no earlier freeze either, the file says why it is empty" grep -q '^# No
 # is read rather than that one was missed.
 mkdir -p "$F/unset-out"
 printf 'old-pkg==1.0\n' >"$F/unset-out/python-pip-freeze.txt"
-PATH="$F/quietgo:$PATH" PYTHON_VENV= SBOM_DIR="$F/unset-out" CARGO_HOME="$C" "$REPO_ROOT/scripts/generate-sbom.sh" >/dev/null 2>&1
+PATH="$F/quietgo:$PATH" PYTHON_VENV='' SBOM_DIR="$F/unset-out" CARGO_HOME="$C" "$REPO_ROOT/scripts/generate-sbom.sh" >/dev/null 2>&1
 ok "with PYTHON_VENV unset the freeze is the note" grep -q '^# No Python virtualenv is read' "$F/unset-out/python-pip-freeze.txt"
 ok "and the old freeze's packages are gone" sh -c '! grep -q old-pkg "$1"' sh "$F/unset-out/SBOM.md"
 ok "and the report does not claim a venv was missed" sh -c '! grep -q "The Zhen venv was not read" "$1"' sh "$F/unset-out/SBOM.md"
