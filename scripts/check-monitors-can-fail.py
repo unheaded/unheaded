@@ -148,7 +148,7 @@ def main():
         checked += check_dir(d, f"module {d.parts[-3]}")
 
     # 2: what the generator can make, on the fixtures.
-    generated = sorted(set(re.findall(r'^\talert[A-Za-z]* *= *"([A-Za-z]+)"$', (ROOT / GENERATOR).read_text(), re.M)))
+    generated = sorted(set(re.findall(r'^\talert[A-Za-z]* *= *"([A-Za-z]+)"$', (ROOT / GENERATOR).read_text(), re.MULTILINE)))
     if not generated:
         print(f"[FAIL] no alert name found in {GENERATOR}; this check reads its const block", file=sys.stderr)
         return 2
@@ -190,9 +190,9 @@ def main():
         if where == "InStack":
             can = name in all_fired
         elif where == "InWarden":
-            can = re.search(rf"^func {re.escape(name)}\(", warden_tests, re.M) is not None
+            can = re.search(rf"^func {re.escape(name)}\(", warden_tests, re.MULTILINE) is not None
         elif where == "InCI":
-            can = (ROOT / name).is_file() and re.search(rf"^{re.escape(pathlib.Path(name).stem)}\|", meta_gate, re.M) is not None
+            can = (ROOT / name).is_file() and re.search(rf"^{re.escape(pathlib.Path(name).stem)}\|", meta_gate, re.MULTILINE) is not None
         elif where == "InMailer":
             can = f'"{name}"' in mailer_tests
         else:
