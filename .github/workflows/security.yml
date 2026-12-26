@@ -716,6 +716,9 @@ jobs:
       - name: The Zhen web app's side of the Well
         run: ./scripts/well/test-zhen-app.sh
 
+      - name: The board's writers, racing
+        run: ./scripts/well/test-board-writers.sh
+
       - name: Zhen's own database (051-053)
         run: ./scripts/well/test-zhen-database.sh
 
