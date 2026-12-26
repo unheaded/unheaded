@@ -46,6 +46,44 @@ tests:
               description: "No zhen_scheduler_heartbeat_timestamp_seconds from zhen-agentd for 15 minutes: scheduled runbooks are not running (zhen-agentd down, not scraped, or started without -scheduler)"
               runbook_url: "runbooks/observe/zhen-scheduler-stalled.yaml"
 
+  # A start of west (2026-12-11, -23): the stack comes up at 100m, the daemon
+  # waits for the Well and ticks from 106m. "None for 15 minutes" is not known
+  # before the stack has run for 15 minutes: quiet throughout.
+  - interval: 1m
+    input_series:
+      - series: 'process_start_time_seconds{job="prometheus",instance="localhost:9090"}'
+        values: '_x100 6000x60'
+      - series: 'zhen_scheduler_heartbeat_timestamp_seconds{job="zhen-agentd",instance="[fd00:dead:beef::1]:20111"}'
+        values: '_x106 6360+60x54'
+    alert_rule_test:
+      - eval_time: 104m
+        alertname: ZhenSchedulerStalled
+        exp_alerts: []
+      - eval_time: 118m
+        alertname: ZhenSchedulerStalled
+        exp_alerts: []
+      - eval_time: 150m
+        alertname: ZhenSchedulerStalled
+        exp_alerts: []
+  # The same start and a daemon that never comes: said once the stack has run
+  # for 15 minutes and the 1m hold has passed.
+  - interval: 1m
+    input_series:
+      - series: 'process_start_time_seconds{job="prometheus",instance="localhost:9090"}'
+        values: '_x100 6000x60'
+    alert_rule_test:
+      - eval_time: 114m
+        alertname: ZhenSchedulerStalled
+        exp_alerts: []
+      - eval_time: 117m
+        alertname: ZhenSchedulerStalled
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, reason: absent, job: zhen-agentd}
+            exp_annotations:
+              summary: "Zhen's scheduler has not ticked for over 15 minutes"
+              description: "No zhen_scheduler_heartbeat_timestamp_seconds from zhen-agentd for 15 minutes: scheduled runbooks are not running (zhen-agentd down, not scraped, or started without -scheduler)"
+              runbook_url: "runbooks/observe/zhen-scheduler-stalled.yaml"
+
   # The daemon stops at 10m: the series ends. Within the 15m window it is
   # neither absent nor (once the 5m lookback drops it) stale-valued; after
   # 15m without a sample it is absent and fires. A restart clears it.
