@@ -3,6 +3,7 @@
 """scripts/backup/store-set.py: root's one way into a directory a container
 writes. Nothing planted there is followed, printed or waited for."""
 
+import fcntl
 import hashlib
 import os
 import pathlib
@@ -281,3 +282,29 @@ def test_key(dirs):
     (src / "admin.key").unlink()
     (src / "admin.key").symlink_to(secret)
     assert quiet(tool("key", src, "admin.key")).returncode == 1
+
+
+def test_what_a_killed_run_left_goes(dirs):
+    """Of its own name, which would be refused for ever, and of any other."""
+    src, dest, _ = dirs
+    for n in (NAME, "ch-20261225T041500Z", "vm-20261224T041500Z"):
+        (dest / f".partial-{n}/data").mkdir(parents=True)
+        (dest / f".partial-{n}/data/part.bin").write_bytes(b"half")
+    (dest / ".partial-notes").mkdir()  # no set's: not this program's to remove
+    p = tool("copy", src, NAME, dest, NAME)
+    assert p.returncode == 0, p.stderr
+    assert left(dest) == [".partial-notes", NAME, f"{NAME}.SHA256SUMS"]
+
+
+def test_two_runs_do_not_meet(dirs):
+    """A run in progress keeps its partial set: the other one is refused."""
+    src, dest, _ = dirs
+    (dest / f".partial-{NAME}").mkdir()
+    fd = os.open(dest, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        p = tool("copy", src, NAME, dest, NAME)
+        assert p.returncode == 1 and b"another run" in p.stderr
+        assert left(dest) == [f".partial-{NAME}"]
+    finally:
+        os.close(fd)

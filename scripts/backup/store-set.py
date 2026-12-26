@@ -29,6 +29,7 @@ Exit 0: done. 1: refused, with one line on stderr. 2: usage.
 """
 
 import argparse
+import fcntl
 import hashlib
 import os
 import re
@@ -44,6 +45,7 @@ SUM_LINE = re.compile(r"([0-9a-f]{64})  \./([!-\[\]-~]+)\Z", re.ASCII)
 # backslash, which sha256sum escapes.
 FILE_NAME = re.compile(r"[!-\[\]-~]{1,255}\Z", re.ASCII)
 SNAPSHOT = re.compile(r"[A-Za-z0-9_-]{1,64}\Z", re.ASCII)
+PARTIAL = ".partial-"
 SIDE = (".SHA256SUMS", ".meta.env")
 MAX_DEPTH = 32
 MAX_META = 4096
@@ -264,11 +266,18 @@ def remove(name, dir_fd):
 
 def into(dest, name, fill):
     """Runs fill(fd of a new directory) and gives the result the name: a set
-    is whole or not there. Leftovers of a killed run are removed first."""
-    partial = f".partial-{name}"
+    is whole or not there. One run at a time holds dest, so whatever partial
+    set is there was left by a killed one: they all go first, of any name."""
+    try:
+        fcntl.flock(dest, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise Refused("another run is copying into the set directory") from None
+    partial = f"{PARTIAL}{name}"
     if exists(name, dest):
         raise Refused("a set of that name is there already")
-    remove(partial, dest)
+    for n in os.listdir(dest):
+        if n.startswith(PARTIAL) and SET_NAME.match(n[len(PARTIAL):]):
+            remove(n, dest)
     os.mkdir(partial, 0o700, dir_fd=dest)
     try:
         fd = os.open(partial, DIR_FLAGS, dir_fd=dest)
