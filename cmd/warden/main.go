@@ -6,7 +6,8 @@
 //
 //	warden check [--host H]     read the registry and count what it holds
 //	warden rules [--check]      write the Prometheus rules the registry gives
-//	warden report               write the day's signed report (public: two counts and a day)
+//	warden report               write the day's signed report (public: a day and a signature)
+//	warden own-report FILE      say whether this key signed such a report, of whatever day
 //	warden verify-report FILE   hold such a report against its key and the clock
 //
 // Each subcommand is one file and one line of the table below.
@@ -34,6 +35,7 @@ var subcommands = []subcommand{
 	{"check", "read the registry and count its rows by host and kind", runCheck},
 	{"rules", "write the Prometheus rules of the registry, or check them", runRules},
 	{"report", "write today's signed report for the job outside the house", runReport},
+	{"own-report", "say whether a file is a report this key signed, of whatever day", runOwnReport},
 	{"verify-report", "hold a daily report against its key and the clock", runVerifyReport},
 }
 

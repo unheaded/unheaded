@@ -26,6 +26,7 @@ type reportHost struct {
 	status, key, pub, out string
 	now                   time.Time
 	slept                 time.Duration
+	args                  []string // what every report of this host is given besides its files
 	onSleep               func()
 }
 
@@ -35,6 +36,7 @@ func newReportHost(t *testing.T) *reportHost {
 	h := &reportHost{
 		t: t, dir: d, now: time.Date(2026, 12, 25, 7, 20, 0, 0, time.UTC),
 		status: filepath.Join(d, "status.json"), out: filepath.Join(d, "report.txt"),
+		args: []string{"--counts"},
 	}
 	h.key, h.pub = h.newKey("report", mlsig.MLDSA87)
 	h.writeStatus(h.now.Add(-time.Minute), map[string]int{"present": 4, "missing": 1, "unknown": 2, "manual": 1, "planned": 3})
@@ -108,7 +110,8 @@ func (h *reportHost) clock() reportClock {
 func (h *reportHost) report(more ...string) (code int, stdout, stderr string) {
 	h.t.Helper()
 	var o, e strings.Builder
-	code = makeReport(append([]string{"--status", h.status, "--key", h.key, "--out", h.out}, more...), &o, &e, h.clock())
+	args := append([]string{"--status", h.status, "--key", h.key, "--out", h.out}, h.args...)
+	code = makeReport(append(args, more...), &o, &e, h.clock())
 	return code, o.String(), e.String()
 }
 
@@ -153,25 +156,54 @@ func (h *reportHost) signed(text, ctx string) []byte {
 	return []byte(text + "\n" + base64.StdEncoding.EncodeToString(sig) + "\n")
 }
 
-// D12: what leaves the house is a version, a day, two counts, the number of
-// hosts and a signature. This is the test that fails when anything else can.
-var wholeReport = regexp.MustCompile(`\A\{"v":1,"day":"20[0-9]{2}-[01][0-9]-[0-3][0-9]","checked":[0-9]{1,6},"missing":[0-9]{1,6},"hosts":[01]\}\n([A-Za-z0-9+/]+={0,2})\n\z`)
+// D12: what leaves the house is a
+// version, a day and a signature; two counts and what waits only where they
+// were asked for. These are the tests that fail when anything else can.
+var (
+	bareReport    = regexp.MustCompile(`\A\{"v":1,"day":"20[0-9]{2}-[01][0-9]-[0-3][0-9]"\}\n([A-Za-z0-9+/]+={0,2})\n\z`)
+	countedReport = regexp.MustCompile(`\A\{"v":1,"day":"20[0-9]{2}-[01][0-9]-[0-3][0-9]","checked":[0-9]{1,6},"waiting":[0-9]{1,6},"missing":[0-9]{1,6}\}\n([A-Za-z0-9+/]+={0,2})\n\z`)
+)
+
+// By default nothing is said of the host but that it was there: the status
+// file is not opened, whatever is in it, and nobody waits for it.
+func TestReportSaysADayByDefault(t *testing.T) {
+	h := newReportHost(t)
+	h.args = nil
+	for _, do := range []func(){
+		func() {},
+		func() { h.writeStatus(h.now.Add(-9*time.Hour), map[string]int{"missing": 7}) },
+		func() { _ = os.Remove(h.status) },
+	} {
+		do()
+		_ = os.Remove(h.out)
+		code, o, e := h.report("--wait", "5m")
+		if code != 0 || o != "report of 2026-12-25 signed: no counts\n" || e != "" || h.slept != 0 {
+			t.Fatalf("exit %d after %s, %q %q", code, h.slept, o, e)
+		}
+		if raw := h.read(h.out); !bareReport.Match(raw) {
+			t.Fatalf("the file is not a version, a day and a signature:\n%s", raw)
+		}
+		if code, o, e := h.verify("--pub", h.pub, h.out); code != 0 || o != "report of 2026-12-25 holds: no counts\n" {
+			t.Fatalf("the verifier: exit %d, %q %q", code, o, e)
+		}
+	}
+}
 
 func TestReportHoldsNoOtherString(t *testing.T) {
 	h := newReportHost(t)
-	h.mustReport(`{"v":1,"day":"2026-12-25","checked":8,"missing":3,"hosts":1}`)
+	h.mustReport(`{"v":1,"day":"2026-12-25","checked":8,"waiting":1,"missing":3}`)
 	raw := h.read(h.out)
-	m := wholeReport.FindSubmatch(raw)
+	m := countedReport.FindSubmatch(raw)
 	if m == nil {
-		t.Fatalf("the file is not a version, a day, two counts, a number of hosts and a signature:\n%s", raw)
+		t.Fatalf("the file is not a version, a day, the counts and a signature:\n%s", raw)
 	}
 	if sig, err := base64.StdEncoding.DecodeString(string(m[1])); err != nil || len(sig) != mlsig.MLDSA87.SignatureSize() {
 		t.Errorf("the second line is %d bytes (%v), not one ML-DSA-87 signature", len(sig), err)
 	}
 	// And at the source: a report has no field a word could travel in.
 	for f := range reflect.TypeFor[report]().Fields() {
-		if f.Type.Kind() != reflect.Int && f.Type != reflect.TypeFor[time.Time]() {
-			t.Errorf("report.%s is a %s: only a number and the day may be in a report", f.Name, f.Type)
+		if f.Type.Kind() != reflect.Int && f.Type.Kind() != reflect.Bool && f.Type != reflect.TypeFor[time.Time]() {
+			t.Errorf("report.%s is a %s: only a number, a yes or no, and the day may be in a report", f.Name, f.Type)
 		}
 	}
 	// Whatever is in the status file: no word of it is in the report.
@@ -190,7 +222,7 @@ func TestReportDayIsUTC(t *testing.T) {
 	h := newReportHost(t)
 	h.now = time.Date(2026, 12, 25, 23, 30, 0, 0, time.FixedZone("CST", -6*3600)) // 05:30 the next day
 	h.writeStatus(h.now, map[string]int{"present": 2})
-	h.mustReport(`{"v":1,"day":"2026-12-26","checked":2,"missing":0,"hosts":1}`)
+	h.mustReport(`{"v":1,"day":"2026-12-26","checked":2,"waiting":0,"missing":0}`)
 }
 
 // A row that could not be read is counted with the missing: "0 missing" must
@@ -198,12 +230,24 @@ func TestReportDayIsUTC(t *testing.T) {
 func TestReportUnknownIsNotPresent(t *testing.T) {
 	h := newReportHost(t)
 	h.writeStatus(h.now, map[string]int{"present": 1, "unknown": 5})
-	h.mustReport(`{"v":1,"day":"2026-12-25","checked":6,"missing":5,"hosts":1}`)
+	h.mustReport(`{"v":1,"day":"2026-12-25","checked":6,"waiting":0,"missing":5}`)
 }
 
-const nothingKnown = `{"v":1,"day":"2026-12-25","checked":0,"missing":0,"hosts":0}`
+// What waits for a manual start is not running, and somebody knows: it is said
+// apart, not as seen present (review F3).
+func TestReportWaitingIsNotPresent(t *testing.T) {
+	h := newReportHost(t)
+	h.writeStatus(h.now, map[string]int{"present": 1, "manual": 117})
+	h.mustReport(`{"v":1,"day":"2026-12-25","checked":118,"waiting":117,"missing":0}`)
+	want := "118 signals checked: 1 seen present, 117 waiting for a manual start, 0 missing or unreadable\n"
+	if code, o, e := h.verify("--pub", h.pub, h.out); code != 0 || !strings.HasSuffix(o, want) {
+		t.Errorf("exit %d, %q %q", code, o, e)
+	}
+}
 
-// Nothing known is said as no host, never as "nothing missing", and the
+const nothingKnown = `{"v":1,"day":"2026-12-25","checked":0,"waiting":0,"missing":0}`
+
+// Nothing known is said as nothing checked, never as "nothing missing", and the
 // report still goes out: it proves that the host is alive.
 func TestReportStatusThatSaysNothing(t *testing.T) {
 	good := func(h *reportHost) snapshot { return statusDoc(h.now, map[string]int{"present": 3}) }
@@ -255,7 +299,7 @@ func TestReportStatusMayHaveMoreFields(t *testing.T) {
 	h := newReportHost(t)
 	raw := strings.Replace(string(h.read(h.status)), `"kind":`, `"module":"zhen","left_out":"why","kind":`, 1)
 	h.put(h.status, []byte(strings.Replace(raw, "{", `{"schema":2,"new":{"a":[1]},`, 1)))
-	h.mustReport(`{"v":1,"day":"2026-12-25","checked":8,"missing":3,"hosts":1}`)
+	h.mustReport(`{"v":1,"day":"2026-12-25","checked":8,"waiting":1,"missing":3}`)
 }
 
 // Right after a boot the last status is from before it: the report waits for
@@ -271,8 +315,22 @@ func TestReportWaitsForACycle(t *testing.T) {
 	if code, _, e := h.report("--wait", "5m"); code != 0 {
 		t.Fatal(code, e)
 	}
-	if got := string(h.read(h.out)); !strings.Contains(got, `"checked":5,"missing":0,"hosts":1}`) {
+	if got := string(h.read(h.out)); !strings.Contains(got, `"checked":5,"waiting":0,"missing":0}`) {
 		t.Errorf("it did not wait for the cycle: %.90s", got)
+	}
+
+	// The day is the one the wait ended in: a report of the day before would be
+	// a day old when it is signed.
+	h = newReportHost(t)
+	h.now = time.Date(2026, 12, 25, 23, 59, 30, 0, time.UTC)
+	h.writeStatus(h.now.Add(-9*time.Hour), map[string]int{"present": 1})
+	h.onSleep = func() {
+		if h.slept >= 40*time.Second {
+			h.writeStatus(h.now, map[string]int{"present": 5})
+		}
+	}
+	if code, _, e := h.report("--wait", "5m"); code != 0 || !strings.Contains(string(h.read(h.out)), `"day":"2026-12-26"`) {
+		t.Errorf("a wait over midnight: exit %d, %s, %.60s", code, e, h.read(h.out))
 	}
 
 	h = newReportHost(t)
@@ -286,7 +344,7 @@ func TestReportWaitsForACycle(t *testing.T) {
 // day never has two that differ.
 func TestReportOneADay(t *testing.T) {
 	h := newReportHost(t)
-	h.mustReport(`{"v":1,"day":"2026-12-25","checked":8,"missing":3,"hosts":1}`)
+	h.mustReport(`{"v":1,"day":"2026-12-25","checked":8,"waiting":1,"missing":3}`)
 	first := h.read(h.out)
 	h.now = h.now.Add(10 * time.Hour)
 	h.writeStatus(h.now, map[string]int{"present": 9})
@@ -298,19 +356,25 @@ func TestReportOneADay(t *testing.T) {
 	}
 	h.now = h.now.Add(24 * time.Hour)
 	h.writeStatus(h.now, map[string]int{"present": 9})
-	h.mustReport(`{"v":1,"day":"2026-12-26","checked":9,"missing":0,"hosts":1}`)
+	h.mustReport(`{"v":1,"day":"2026-12-26","checked":9,"waiting":0,"missing":0}`)
 
-	// The clock went back: a report of a day to come is out already, and
-	// whoever holds the push key could use it on that day. Said, not signed over.
+	// A report of a day to come: this clock is behind now, or it was ahead when
+	// that was signed, and then whoever holds the push key could use it on that
+	// day. The clock first: a new key for a clock that is behind mends nothing
+	// (review F7). Said, not signed over.
 	h.now = h.now.Add(-24 * time.Hour)
-	if code, _, e := h.report(); code != 1 || !strings.Contains(e, "2026-12-26") {
+	code, _, e := h.report()
+	behind, ahead := strings.Index(e, "is behind now"), strings.Index(e, "was ahead when")
+	if code != 1 || !strings.Contains(e, "2026-12-26") || behind < 0 || ahead < behind {
 		t.Errorf("exit %d, %q", code, e)
 	}
 
 	// Something that is no report of this key does not stand in the way.
-	h.put(h.out, []byte("half a rep"))
 	h.writeStatus(h.now, map[string]int{"present": 7})
-	h.mustReport(`{"v":1,"day":"2026-12-25","checked":7,"missing":0,"hosts":1}`)
+	for _, old := range [][]byte{[]byte("half a rep"), make([]byte, maxReportFile+1)} {
+		h.put(h.out, old)
+		h.mustReport(`{"v":1,"day":"2026-12-25","checked":7,"waiting":0,"missing":0}`)
+	}
 }
 
 func TestReportKey(t *testing.T) {
@@ -345,9 +409,9 @@ func TestReportKey(t *testing.T) {
 
 func TestVerifyTakesATrueReport(t *testing.T) {
 	h := newReportHost(t)
-	h.mustReport(`{"v":1,"day":"2026-12-25","checked":8,"missing":3,"hosts":1}`)
+	h.mustReport(`{"v":1,"day":"2026-12-25","checked":8,"waiting":1,"missing":3}`)
 	code, o, e := h.verify("--pub", h.pub, h.out)
-	if code != 0 || o != "report of 2026-12-25 holds: 8 signals checked, 3 not seen present, 1 host\n" || e != "" {
+	if code != 0 || o != "report of 2026-12-25 holds: 8 signals checked: 4 seen present, 1 waiting for a manual start, 3 missing or unreadable\n" || e != "" {
 		t.Errorf("exit %d, %q %q", code, o, e)
 	}
 }
@@ -356,7 +420,7 @@ func TestVerifyTakesATrueReport(t *testing.T) {
 // end, yesterday's report would pass all of today.
 func TestVerifyAge(t *testing.T) {
 	h := newReportHost(t)
-	h.mustReport(`{"v":1,"day":"2026-12-25","checked":8,"missing":3,"hosts":1}`)
+	h.mustReport(`{"v":1,"day":"2026-12-25","checked":8,"waiting":1,"missing":3}`)
 	day := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
 	for _, c := range []struct {
 		at  time.Duration
@@ -387,7 +451,7 @@ func TestVerifyAge(t *testing.T) {
 // Every change of the file is refused, and a day is part of what is signed.
 func TestVerifyRefusesWhatWasNotSigned(t *testing.T) {
 	h := newReportHost(t)
-	h.mustReport(`{"v":1,"day":"2026-12-25","checked":8,"missing":3,"hosts":1}`)
+	h.mustReport(`{"v":1,"day":"2026-12-25","checked":8,"waiting":1,"missing":3}`)
 	raw := string(h.read(h.out))
 	line, sig, _ := strings.Cut(raw, "\n")
 	bad := filepath.Join(h.dir, "bad")
@@ -437,26 +501,27 @@ func TestVerifyParsesStrictly(t *testing.T) {
 	h := newReportHost(t)
 	bad := filepath.Join(h.dir, "bad")
 	for name, c := range map[string]struct{ text, why string }{
-		"an extra field":       {`{"v":1,"day":"2026-12-25","checked":8,"missing":3,"hosts":1,"host":"west"}`, "not a report"},
-		"a field gone":         {`{"v":1,"day":"2026-12-25","checked":8,"hosts":1}`, "not a report"},
-		"a field twice":        {`{"v":1,"day":"2026-12-25","checked":8,"missing":3,"missing":0,"hosts":1}`, "not a report"},
-		"another order":        {`{"day":"2026-12-25","v":1,"checked":8,"missing":3,"hosts":1}`, "not a report"},
-		"version 2":            {`{"v":2,"day":"2026-12-25","checked":8,"missing":3,"hosts":1}`, "version 2"},
+		"an extra field":       {`{"v":1,"day":"2026-12-25","host":"west"}`, "not a report"},
+		"a field after counts": {`{"v":1,"day":"2026-12-25","checked":8,"waiting":1,"missing":3,"hosts":1}`, "not a report"},
+		"a count alone":        {`{"v":1,"day":"2026-12-25","checked":8}`, "not a report"},
+		"no waiting":           {`{"v":1,"day":"2026-12-25","checked":8,"missing":3}`, "not a report"},
+		"a field twice":        {`{"v":1,"day":"2026-12-25","day":"2026-12-25"}`, "not a report"},
+		"another order":        {`{"day":"2026-12-25","v":1}`, "not a report"},
+		"version 2":            {`{"v":2,"day":"2026-12-25"}`, "version 2"},
 		"version 2, new shape": {`{"v":2,"x":1}`, "version 2"},
-		"version 0":            {`{"v":0,"day":"2026-12-25","checked":8,"missing":3,"hosts":1}`, "version 0"},
-		"no such day":          {`{"v":1,"day":"2026-02-30","checked":8,"missing":3,"hosts":1}`, "no day"},
-		"a zero in front":      {`{"v":1,"day":"2026-12-25","checked":08,"missing":3,"hosts":1}`, "not a report"},
-		"below zero":           {`{"v":1,"day":"2026-12-25","checked":8,"missing":-3,"hosts":1}`, "not a report"},
-		"more than checked":    {`{"v":1,"day":"2026-12-25","checked":8,"missing":9,"hosts":1}`, "add up"},
-		"counts of no host":    {`{"v":1,"day":"2026-12-25","checked":8,"missing":0,"hosts":0}`, "add up"},
-		"a host of nothing":    {`{"v":1,"day":"2026-12-25","checked":0,"missing":0,"hosts":1}`, "add up"},
+		"version 0":            {`{"v":0,"day":"2026-12-25"}`, "version 0"},
+		"no such day":          {`{"v":1,"day":"2026-02-30"}`, "no day"},
+		"a zero in front":      {`{"v":1,"day":"2026-12-25","checked":08,"waiting":1,"missing":3}`, "as the warden writes it"},
+		"below zero":           {`{"v":1,"day":"2026-12-25","checked":8,"waiting":1,"missing":-3}`, "not a report"},
+		"more than checked":    {`{"v":1,"day":"2026-12-25","checked":8,"waiting":0,"missing":9}`, "add up"},
+		"together more":        {`{"v":1,"day":"2026-12-25","checked":8,"waiting":5,"missing":4}`, "add up"},
 		"a list":               {`[]`, "not a report"},
 	} {
 		h.put(bad, h.signed(c.text, reportContext))
 		t.Run(name, func(t *testing.T) { h.t = t; h.refused(c.why, "--pub", h.pub, bad) })
 	}
 	h.t = t
-	good := `{"v":1,"day":"2026-12-25","checked":8,"missing":3,"hosts":1}`
+	good := `{"v":1,"day":"2026-12-25","checked":8,"waiting":1,"missing":3}`
 	h.put(bad, h.signed(good, reportContext))
 	if code, _, e := h.verify("--pub", h.pub, bad); code != 0 {
 		t.Errorf("the helper's own signature: exit %d, %s", code, e)
@@ -469,7 +534,7 @@ func TestVerifyParsesStrictly(t *testing.T) {
 // No key is never "nothing to check".
 func TestVerifyKey(t *testing.T) {
 	h := newReportHost(t)
-	h.mustReport(`{"v":1,"day":"2026-12-25","checked":8,"missing":3,"hosts":1}`)
+	h.mustReport(`{"v":1,"day":"2026-12-25","checked":8,"waiting":1,"missing":3}`)
 	_, other := h.newKey("other", mlsig.MLDSA87)
 	h.refused("does not verify", "--pub", other, h.out)
 	h.refused("public key", "--pub", filepath.Join(h.dir, "none.pub"), h.out)
@@ -480,7 +545,7 @@ func TestVerifyKey(t *testing.T) {
 	// ML-DSA-65 verifies elsewhere until the policy's day; this key is new.
 	k, pub := h.newKey("old", mlsig.MLDSA65)
 	h.key = k
-	h.put(h.out, h.signed(`{"v":1,"day":"2026-12-25","checked":8,"missing":3,"hosts":1}`, reportContext))
+	h.put(h.out, h.signed(`{"v":1,"day":"2026-12-25","checked":8,"waiting":1,"missing":3}`, reportContext))
 	h.refused("ML-DSA-87", "--pub", pub, h.out)
 
 	for name, args := range map[string][]string{
@@ -499,7 +564,7 @@ func TestVerifyKey(t *testing.T) {
 
 func TestVerifyFileIsAFile(t *testing.T) {
 	h := newReportHost(t)
-	h.mustReport(`{"v":1,"day":"2026-12-25","checked":8,"missing":3,"hosts":1}`)
+	h.mustReport(`{"v":1,"day":"2026-12-25","checked":8,"waiting":1,"missing":3}`)
 	link := filepath.Join(h.dir, "link")
 	if err := os.Symlink("report.txt", link); err != nil {
 		t.Fatal(err)
@@ -514,21 +579,50 @@ func TestVerifyFileIsAFile(t *testing.T) {
 func TestVerifySeen(t *testing.T) {
 	h := newReportHost(t)
 	seen, bad := filepath.Join(h.dir, "seen"), filepath.Join(h.dir, "bad")
-	h.mustReport(`{"v":1,"day":"2026-12-25","checked":8,"missing":3,"hosts":1}`)
+	h.mustReport(`{"v":1,"day":"2026-12-25","checked":8,"waiting":1,"missing":3}`)
 	h.put(seen, h.read(h.out))
 	if code, _, e := h.verify("--pub", h.pub, "--seen", seen, h.out); code != 0 {
 		t.Errorf("the same report again: exit %d, %s", code, e)
 	}
-	h.put(bad, h.signed(`{"v":1,"day":"2026-12-25","checked":8,"missing":0,"hosts":1}`, reportContext))
+	h.put(bad, h.signed(`{"v":1,"day":"2026-12-25","checked":8,"waiting":0,"missing":0}`, reportContext))
 	h.refused("second report for 2026-12-25", "--pub", h.pub, "--seen", seen, bad)
 
 	h.now = h.now.Add(17 * time.Hour) // 00:20 the next day: yesterday's still has its age
-	h.put(seen, h.signed(`{"v":1,"day":"2026-12-26","checked":8,"missing":0,"hosts":1}`, reportContext))
+	h.put(seen, h.signed(`{"v":1,"day":"2026-12-26","checked":8,"waiting":0,"missing":0}`, reportContext))
 	h.refused("older than the one of 2026-12-26", "--pub", h.pub, "--seen", seen, h.out)
 
 	h.put(seen, []byte("nothing"))
 	h.refused("seen", "--pub", h.pub, "--seen", seen, h.out)
 	h.refused("seen", "--pub", h.pub, "--seen", filepath.Join(h.dir, "none"), h.out)
+}
+
+// own-report says whether a file is one this key signed, of whatever day: what
+// the script asks before it replaces a branch it does not remember making.
+func TestOwnReport(t *testing.T) {
+	h := newReportHost(t)
+	other, _ := h.newKey("other", mlsig.MLDSA87)
+	h.mustReport(`{"v":1,"day":"2026-12-25","checked":8,"waiting":1,"missing":3}`)
+	h.now = h.now.Add(400 * 24 * time.Hour)
+	ask := func(key, file string) (int, string) {
+		var o, e strings.Builder
+		return ownReport([]string{"--key", key, file}, &o, &e, h.clock()), o.String() + e.String()
+	}
+	if code, o := ask(h.key, h.out); code != 0 || !strings.Contains(o, "2026-12-25") {
+		t.Errorf("its own, 400 days old: exit %d, %s", code, o)
+	}
+	if code, o := ask(other, h.out); code != 1 || !strings.Contains(o, "does not verify") {
+		t.Errorf("another key's: exit %d, %s", code, o)
+	}
+	foreign := filepath.Join(h.dir, "foreign")
+	h.put(foreign, []byte("# a project\n"))
+	for _, c := range []struct{ key, file string }{{h.key, foreign}, {h.key, filepath.Join(h.dir, "none")}, {filepath.Join(h.dir, "none"), h.out}} {
+		if code, o := ask(c.key, c.file); code != 1 || o == "" {
+			t.Errorf("%s: exit %d, %q", c.file, code, o)
+		}
+	}
+	if code, _ := ask("", h.out); code != 2 {
+		t.Errorf("no key: exit %d, want 2", code)
+	}
 }
 
 // The two commands are in the table, with the real clock.
@@ -539,7 +633,7 @@ func TestReportCommands(t *testing.T) {
 	if code := run([]string{"report", "--status", h.status, "--key", h.key, "--out", h.out}, &o, &e); code != 0 {
 		t.Fatal(code, e.String())
 	}
-	if code := run([]string{"verify-report", "--pub", h.pub, h.out}, &o, &e); code != 0 || !strings.Contains(o.String(), "2 signals checked, 0 not seen present, 1 host") {
+	if code := run([]string{"verify-report", "--pub", h.pub, h.out}, &o, &e); code != 0 || !strings.Contains(o.String(), "holds: no counts") {
 		t.Fatal(code, o.String(), e.String())
 	}
 }
@@ -548,7 +642,7 @@ func TestReportCommands(t *testing.T) {
 func TestReportSettingsAreInTheWiki(t *testing.T) {
 	page := string(newReportHost(t).read("../../wiki/Service-Warden.md"))
 	for _, l := range []string{
-		"| `--status` | `" + defaultStatus + "` |", "| `--max-status-age` | `3m` |", "| `--wait` | `0s` |", "| `--clock-skew` | `5m` |",
+		"| `--status` | `" + defaultStatus + "` |", "| `--max-status-age` | `3m` |", "| `--wait` | `0s` |", "| `--counts` | off |", "| `--clock-skew` | `5m` |",
 		"| `--max-age` | `26h` |", "| `--max-ahead` | `5m` |", "| `--seen` | none |", "| `--pub` | none |",
 	} {
 		if !strings.Contains(page, l) {
@@ -567,15 +661,16 @@ func FuzzVerifyReport(f *testing.F) {
 	if err != nil {
 		f.Fatal(err)
 	}
-	r := report{V: reportVersion, Day: time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC), Checked: 8, Missing: 3, Hosts: 1}
+	r := report{V: reportVersion, Day: time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC), Counted: true, Checked: 8, Waiting: 1, Missing: 3}
 	raw, err := sealReport(r, k)
 	if err != nil {
 		f.Fatal(err)
 	}
 	f.Add(raw)
 	f.Add(raw[:len(raw)-1])
+	f.Add([]byte(`{"v":1,"day":"2026-12-25"}` + "\nAAAA\n"))
 	f.Add([]byte(r.line() + "\nAAAA\n"))
-	f.Add([]byte(`{"v":1,"day":"2026-12-25","checked":08,"missing":3,"hosts":1}`))
+	f.Add([]byte(`{"v":1,"day":"2026-12-25","checked":08,"waiting":0,"missing":3}`))
 	f.Add([]byte("\n\n"))
 	pub := k.Public()
 	f.Fuzz(func(t *testing.T, b []byte) {

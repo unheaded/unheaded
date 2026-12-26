@@ -25,12 +25,17 @@ import (
 
 // The daily report (ADR-116, wiki/Service-Warden.md "The daily report"): one
 // small signed file a day that a job outside the house waits for. It is
-// public, so it holds a version, a UTC day, two counts, the number of hosts
-// and a signature, and has no field anything else could travel in. A file is
-// two lines:
+// public, so it holds a version, a UTC day and a signature, and has no field
+// anything else could travel in. The job needs no more. A file is two lines:
 //
-//	{"v":1,"day":"2026-12-25","checked":119,"missing":1,"hosts":1}
+//	{"v":1,"day":"2026-12-25"}
 //	<the ML-DSA-87 signature of the first line's bytes, in base64>
+//
+// With --counts, which its owner has to ask for, the first line also says how
+// many signals were checked, and of those how many wait for a manual start and
+// how many are missing or unreadable:
+//
+//	{"v":1,"day":"2026-12-25","checked":119,"waiting":7,"missing":1}
 const (
 	reportVersion = 1
 	// reportContext keeps this signature apart from every other the project
@@ -51,37 +56,43 @@ const (
 	dayLayout  = "2006-01-02"
 )
 
+// counts is what a report may say of a cycle. Checked is every signal that was
+// looked at, 0 when nothing is known; Waiting those of them that a person has
+// to start and has not; Missing those missing or not readable. Only the rest
+// was seen present.
+type counts struct{ Checked, Waiting, Missing int }
+
 // report is what the file says. Numbers and a day, by design: a test fails
 // when it gets a field that could hold a word (D12).
 type report struct {
-	V   int
-	Day time.Time // the start of a UTC day
-	// Checked is how many signals were looked at; Missing how many of them
-	// were not seen present: missing, or not readable.
-	Checked, Missing int
-	// Hosts is how many hosts the counts speak for: 0 when nothing is known.
-	Hosts int
+	V                         int
+	Day                       time.Time // the start of a UTC day
+	Counted                   bool      // whether it has the counts at all
+	Checked, Waiting, Missing int
 }
 
 // line is the report as it is signed: one spelling and no other.
 func (r report) line() string {
-	return fmt.Sprintf(`{"v":%d,"day":"%s","checked":%d,"missing":%d,"hosts":%d}`, r.V, r.Day.Format(dayLayout), r.Checked, r.Missing, r.Hosts)
+	s := fmt.Sprintf(`{"v":%d,"day":"%s"`, r.V, r.Day.Format(dayLayout))
+	if r.Counted {
+		s += fmt.Sprintf(`,"checked":%d,"waiting":%d,"missing":%d`, r.Checked, r.Waiting, r.Missing)
+	}
+	return s + "}"
 }
 
 func (r report) String() string {
-	hosts := "1 host"
-	if r.Hosts != 1 {
-		hosts = strconv.Itoa(r.Hosts) + " hosts"
+	switch {
+	case !r.Counted:
+		return "no counts"
+	case r.Checked == 0:
+		return "0 signals checked: nothing is known"
 	}
-	s := fmt.Sprintf("%d signals checked, %d not seen present, %s", r.Checked, r.Missing, hosts)
-	if r.Hosts == 0 {
-		s += ": nothing is known"
-	}
-	return s
+	return fmt.Sprintf("%d signals checked: %d seen present, %d waiting for a manual start, %d missing or unreadable",
+		r.Checked, r.Checked-r.Waiting-r.Missing, r.Waiting, r.Missing)
 }
 
 var (
-	reportShape    = regexp.MustCompile(`\A\{"v":([0-9]{1,3}),"day":"([0-9]{4}-[0-9]{2}-[0-9]{2})","checked":([0-9]{1,6}),"missing":([0-9]{1,6}),"hosts":([0-9]{1,3})\}\z`)
+	reportShape    = regexp.MustCompile(`\A\{"v":([0-9]{1,3}),"day":"([0-9]{4}-[0-9]{2}-[0-9]{2})"(?:,"checked":([0-9]{1,6}),"waiting":([0-9]{1,6}),"missing":([0-9]{1,6}))?\}\z`)
 	reportVersions = regexp.MustCompile(`\A\{"v":([0-9]{1,9})[,}]`)
 )
 
@@ -99,8 +110,11 @@ func parseReport(line string) (report, error) {
 	if err != nil {
 		return report{}, fmt.Errorf("%s is no day", m[2])
 	}
-	r := report{Day: day}
-	for i, dst := range map[int]*int{1: &r.V, 3: &r.Checked, 4: &r.Missing, 5: &r.Hosts} {
+	r := report{Day: day, Counted: m[3] != ""}
+	for i, dst := range map[int]*int{1: &r.V, 3: &r.Checked, 4: &r.Waiting, 5: &r.Missing} {
+		if m[i] == "" {
+			continue
+		}
 		if *dst, err = strconv.Atoi(m[i]); err != nil {
 			return report{}, errors.New("what was signed is not a report")
 		}
@@ -108,9 +122,7 @@ func parseReport(line string) (report, error) {
 	if r.line() != line {
 		return report{}, errors.New("what was signed is not a report as the warden writes it")
 	}
-	// A host with nothing checked, or counts of no host, is a report no
-	// warden makes.
-	if r.Missing > r.Checked || (r.Hosts == 0) != (r.Checked == 0) {
+	if r.Waiting+r.Missing > r.Checked {
 		return report{}, errors.New("its counts do not add up")
 	}
 	return r, nil
@@ -161,13 +173,18 @@ func runReport(args []string, stdout, stderr io.Writer) int {
 	return makeReport(args, stdout, stderr, realClock)
 }
 
+func runOwnReport(args []string, stdout, stderr io.Writer) int {
+	return ownReport(args, stdout, stderr, realClock)
+}
+
 func runVerifyReport(args []string, stdout, stderr io.Writer) int {
 	return verifyReport(args, stdout, stderr, realClock)
 }
 
 func makeReport(args []string, stdout, stderr io.Writer, clock reportClock) int {
 	flags := flag.NewFlagSet("warden report", flag.ContinueOnError)
-	status := flags.String("status", defaultStatus, "the warden's status file")
+	withCounts := flags.Bool("counts", false, "say in public how many signals were checked, how many wait for a manual start and how many are missing or unreadable (wiki/Service-Warden.md: what that tells a stranger)")
+	status := flags.String("status", defaultStatus, "the warden's status file; read with --counts only, like the next three")
 	keyFile := flags.String("key", "", "the report's own signing key, ML-DSA-87 (unheaded-keygen -algo mldsa87)")
 	out := flags.String("out", "", "where the signed report goes. One that is there already for today is left as it is")
 	maxAge := flags.Duration("max-status-age", defaultStatusAge, "a status file older than this says nothing about today")
@@ -175,9 +192,9 @@ func makeReport(args []string, stdout, stderr io.Writer, clock reportClock) int 
 	skew := flags.Duration("clock-skew", defaultReportSkew, "how far ahead of this host's clock the status file's time may be")
 	s := cmdline.Spec{
 		Name:     "warden report",
-		Purpose:  "Write today's signed report: a UTC day, how many signals were checked, how many of them were not seen present, the number of hosts. Nothing else, because it is public.",
+		Purpose:  "Write today's signed report: a version, a UTC day and a signature, and with --counts three numbers. Nothing else, because it is public.",
 		Examples: []string{"warden report --key /run/credentials/unheaded-daily-report.service/report-key --out /var/lib/unheaded/daily-report/report.txt"},
-		Details:  "A status file that is missing, old or not whole gives a report of 0 hosts and exit code 0: it still proves that this host is alive.\nExit codes: 0 done, 1 no report could be signed or written, 2 usage.",
+		Details:  "With --counts, a status file that is missing, old or not whole gives 0 signals checked and exit code 0: the report still proves that this host is alive.\nExit codes: 0 done, 1 no report could be signed or written, 2 usage.",
 	}
 	if code, exit := cmdline.ParseSet(flags, s, args, stdout, stderr); exit {
 		return code
@@ -213,16 +230,20 @@ func makeReport(args []string, stdout, stderr io.Writer, clock reportClock) int 
 		return 0
 	}
 
-	checked, missing, err := readStatus(*status, clock.now(), *maxAge, *skew)
-	for end := clock.now().Add(*wait); err != nil && clock.now().Before(end); {
-		clock.sleep(statusPoll)
-		checked, missing, err = readStatus(*status, clock.now(), *maxAge, *skew)
+	r := report{V: reportVersion, Counted: *withCounts}
+	if r.Counted {
+		c, err := readStatus(*status, clock.now(), *maxAge, *skew)
+		for end := clock.now().Add(*wait); err != nil && clock.now().Before(end); {
+			clock.sleep(statusPoll)
+			c, err = readStatus(*status, clock.now(), *maxAge, *skew)
+		}
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "warden: the report says 0 signals checked, nothing is known: %s: %v\n", *status, err)
+			c = counts{}
+		}
+		r.Checked, r.Waiting, r.Missing = c.Checked, c.Waiting, c.Missing
 	}
-	r := report{V: reportVersion, Day: utcDay(clock.now()), Checked: checked, Missing: missing, Hosts: 1}
-	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "warden: the report says 0 hosts, nothing is known: %s: %v\n", *status, err)
-		r.Checked, r.Missing, r.Hosts = 0, 0, 0
-	}
+	r.Day = utcDay(clock.now()) // after the wait, which may cross midnight
 	// What cannot be read back is not sent: a count past the format's bounds
 	// would be refused by every verifier.
 	if _, err := parseReport(r.line()); err != nil {
@@ -245,9 +266,10 @@ func utcDay(t time.Time) time.Time { return t.UTC().Truncate(24 * time.Hour) }
 
 // signedBefore looks at what an earlier run left. Today's report stays the
 // day's only one: two that differ would let whoever carries them choose. A
-// report of a day to come means that this host's clock was ahead; it may be
-// public already and would hold on that day, so a person has to look. What
-// is no report of this key is written over.
+// report of a day to come has two readings: the clock is behind now, or it was
+// ahead when that was signed, and then it may be public already and would hold
+// on that day. A person has to look, at the clock first. What is no report of
+// this key is written over.
 func signedBefore(path string, pub *mlsig.PublicKey, now time.Time) (*report, error) {
 	raw, _, err := readCapped(filepath.Dir(path), filepath.Base(path), maxReportFile)
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errTooLarge) || errors.Is(err, errNotRegular) {
@@ -262,7 +284,7 @@ func signedBefore(path string, pub *mlsig.PublicKey, now time.Time) (*report, er
 	}
 	switch today := utcDay(now); {
 	case r.Day.After(today):
-		return nil, fmt.Errorf("%s holds a report of %s, a day to come: this host's clock was ahead. Whoever has that report can show it on that day: make a new report key, then delete the file", path, r.Day.Format(dayLayout))
+		return nil, fmt.Errorf("%s holds a report of %s, and this clock says %s. Either the clock is behind now: check it first, and nothing else needs doing. Or it was ahead when that was signed: whoever has that report can show it on its day, so make a new report key, then delete the file", path, r.Day.Format(dayLayout), today.Format(dayLayout))
 	case r.Day.Equal(today):
 		return &r, nil
 	}
@@ -273,10 +295,10 @@ func signedBefore(path string, pub *mlsig.PublicKey, now time.Time) (*report, er
 // fields it does not know, and is strict about the ones it uses: when the
 // cycle ended, the counts, and each row's state, which must agree. An error
 // says that nothing is known, never that nothing is missing.
-func readStatus(path string, now time.Time, maxAge, skew time.Duration) (checked, missing int, err error) {
+func readStatus(path string, now time.Time, maxAge, skew time.Duration) (c counts, err error) {
 	raw, _, err := readCapped(filepath.Dir(path), filepath.Base(path), maxStatus)
 	if err != nil {
-		return 0, 0, fmt.Errorf("it cannot be read: %w", err)
+		return counts{}, fmt.Errorf("it cannot be read: %w", err)
 	}
 	var s struct {
 		Ended  int64          `json:"ended"`
@@ -286,36 +308,72 @@ func readStatus(path string, now time.Time, maxAge, skew time.Duration) (checked
 		} `json:"rows"`
 	}
 	if err := json.Unmarshal(raw, &s); err != nil {
-		return 0, 0, errors.New("it is not whole, or not the warden's")
+		return counts{}, errors.New("it is not whole, or not the warden's")
 	}
 	ended := time.Unix(s.Ended, 0)
 	switch {
 	case s.Ended <= 0:
-		return 0, 0, errors.New("it does not say when its cycle ended")
+		return counts{}, errors.New("it does not say when its cycle ended")
 	case ended.After(now.Add(skew)):
-		return 0, 0, errors.New("it is from a time to come")
+		return counts{}, errors.New("it is from a time to come")
 	case now.Sub(ended) > maxAge:
-		return 0, 0, fmt.Errorf("it is %s old, more than %s", now.Sub(ended).Truncate(time.Second), maxAge)
+		return counts{}, fmt.Errorf("it is %s old, more than %s", now.Sub(ended).Truncate(time.Second), maxAge)
 	}
 	found := map[string]int{}
 	for _, r := range s.Rows {
 		if !slices.Contains(states, r.State) {
-			return 0, 0, errors.New("a row has a state that is none of the warden's")
+			return counts{}, errors.New("a row has a state that is none of the warden's")
 		}
 		found[r.State]++
 	}
 	for _, st := range states {
 		if s.Counts[st] != found[st] {
-			return 0, 0, errors.New("its counts and its rows do not agree")
+			return counts{}, errors.New("its counts and its rows do not agree")
 		}
 		if judged(st) {
-			checked += found[st]
+			c.Checked += found[st]
 		}
 	}
-	if checked == 0 {
-		return 0, 0, errors.New("its cycle checked nothing")
+	if c.Checked == 0 {
+		return counts{}, errors.New("its cycle checked nothing")
 	}
-	return checked, found[stateMissing] + found[stateUnknown], nil
+	c.Waiting, c.Missing = found[stateManual], found[stateMissing]+found[stateUnknown]
+	return c, nil
+}
+
+// ownReport says whether a file is a report that this key signed, whatever its
+// day: what daily-report.sh asks about a branch it does not remember writing,
+// before it puts another commit in its place. It judges no day, so it is no
+// verifier for anybody else.
+func ownReport(args []string, stdout, stderr io.Writer, clock reportClock) int {
+	flags := flag.NewFlagSet("warden own-report", flag.ContinueOnError)
+	keyFile := flags.String("key", "", "the report's signing key")
+	s := cmdline.Spec{
+		Name:     "warden own-report",
+		Purpose:  "Say whether a file is a daily report that this key signed, of whatever day.",
+		Operands: "FILE", MinArgs: 1, MaxArgs: 1,
+		Examples: []string{"warden own-report --key /run/credentials/unheaded-daily-report.service/report-key report.txt"},
+		Details:  "Exit codes: 0 it is, 1 it is not (the reason is said), 2 usage. verify-report is what judges the day.",
+	}
+	if code, exit := cmdline.ParseSet(flags, s, args, stdout, stderr); exit {
+		return code
+	}
+	if *keyFile == "" {
+		return cmdline.ReportUsageError(stderr, s, "--key is needed")
+	}
+	key, err := mlsig.LoadPrivateKeyFile(*keyFile)
+	if err == nil {
+		var raw []byte
+		if raw, _, err = readCapped(filepath.Dir(flags.Arg(0)), filepath.Base(flags.Arg(0)), maxReportFile); err == nil {
+			var r report
+			if r, err = openReport(raw, key.Public(), clock.now()); err == nil {
+				_, _ = fmt.Fprintf(stdout, "a report of this key, of %s\n", r.Day.Format(dayLayout))
+				return 0
+			}
+		}
+	}
+	_, _ = fmt.Fprintln(stderr, "warden: not a report of this key:", err)
+	return 1
 }
 
 func verifyReport(args []string, stdout, stderr io.Writer, clock reportClock) int {
