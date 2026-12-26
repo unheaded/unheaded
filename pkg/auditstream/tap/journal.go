@@ -126,7 +126,7 @@ func (t *Journal) record(e entry) (auditstream.Record, bool, error) {
 	} else if t.onlyDecisions(e) {
 		return auditstream.Record{}, false, nil
 	} else {
-		l.Msg = cut(Text(msg), most)
+		l.Msg = cut(Message(msg), most)
 	}
 	data, err := auditstream.Marshal(l)
 	us, _ := strconv.ParseInt(e.str("__REALTIME_TIMESTAMP"), 10, 64)
@@ -146,6 +146,32 @@ func (t *Journal) onlyDecisions(e entry) bool {
 		}
 	}
 	return false
+}
+
+var (
+	commandRE = regexp.MustCompile(`(?s)^(.*?\bCOMMAND=)(.*)$`)
+	cronRE    = regexp.MustCompile(`(?s)^(\([^)]*\) CMD(?:END)? \()(.*)\)$`)
+	restRE    = regexp.MustCompile(`(?s)^(.*?\(command continued\)\s*)(.*)$`)
+)
+
+// Message is a program's own words, blanked. The command line in what sudo and
+// cron write is read as one, like those of auditd.
+func Message(msg string) string {
+	if m := restRE.FindStringSubmatch(msg); m != nil {
+		// sudo cuts a long line in pieces; this one begins anywhere.
+		return Text(m[1]) + unreadText("command", m[2])
+	}
+	if m := commandRE.FindStringSubmatch(msg); m != nil {
+		end := ""
+		if strings.Contains(m[1], "[COMMAND=") {
+			m[2], end = strings.TrimSuffix(m[2], "]"), "]" // pkexec
+		}
+		return Text(m[1]) + Line(m[2]) + end
+	}
+	if m := cronRE.FindStringSubmatch(msg); m != nil {
+		return Text(m[1]) + Script(m[2]) + ")"
+	}
+	return Text(msg)
 }
 
 // decision is a line of pkg/auth's audit trail, blanked, if msg is one.

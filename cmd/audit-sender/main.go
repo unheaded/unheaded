@@ -13,10 +13,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -76,6 +78,9 @@ type config struct {
 		Max   int      `json:"max_message_bytes"`
 	} `json:"journal"`
 	AuditEvents bool `json:"audit_events"`
+	// KnownPrograms take no secret but behind an option or a name that says so:
+	// their words are kept (pkg/auditstream/tap/blank.go has its own list).
+	KnownPrograms []string `json:"known_programs"`
 
 	Textfile string               `json:"textfile"` // metrics for node_exporter; none when empty
 	Beat     auditstream.Duration `json:"beat"`
@@ -258,11 +263,43 @@ func (c *config) road(part string, r *receiver, key *auditstream.Key, placeOf st
 	return road, nil
 }
 
+const (
+	hashKeyFile = "blank.key"
+	hashKeySize = 48
+)
+
+// hashKey gives the taps the key of the hashes that stand for what they do not
+// understand. It is made once and never leaves this host.
+func (c *config) hashKey() error {
+	state, err := disk.Dir(c.StateDir)
+	if err != nil {
+		return err
+	}
+	k, err := disk.ReadFile(state, hashKeyFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		k = make([]byte, hashKeySize)
+		_, _ = rand.Read(k)
+		err = disk.Replace(state, hashKeyFile, k)
+	}
+	if err != nil {
+		return err
+	}
+	if len(k) != hashKeySize {
+		return fmt.Errorf("%s in the state directory is not the key it was", hashKeyFile)
+	}
+	tap.UseKey(k)
+	return nil
+}
+
 func (c *config) run(ctx context.Context, log func(string)) error {
 	key, err := auditstream.ReadKey(c.KeyFile, c.CertFile)
 	if err != nil {
 		return err
 	}
+	if err := c.hashKey(); err != nil {
+		return err
+	}
+	tap.UseKnown(c.KnownPrograms)
 	full, err := c.road(auditstream.PartFull, &c.Full, key, "", log)
 	if err != nil {
 		return err

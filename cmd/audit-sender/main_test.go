@@ -7,9 +7,12 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"unheaded/pkg/auditstream/tap"
 )
 
 const good = `{"sender":"west","state_dir":"/s","key_file":"k","cert_file":"c","full":{"address":"192.0.2.1:19160","cert_file":"b"},"zhen":{},"exec":{"dir":"/var/log/audit","file":"audit.log"}}`
@@ -51,6 +54,29 @@ func TestConfig(t *testing.T) {
 func TestExample(t *testing.T) {
 	if _, err := readConfig("../../deploy/audit-sender/sender.json.example"); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestHashKey(t *testing.T) {
+	c := &config{StateDir: t.TempDir()}
+	line := []string{"/opt/tool", "a b"}
+	if err := c.hashKey(); err != nil {
+		t.Fatal(err)
+	}
+	was := tap.Args(line)
+	tap.UseKey([]byte("another"))
+	if err := c.hashKey(); err != nil || !slices.Equal(tap.Args(line), was) {
+		t.Errorf("not the same after a restart: %v", err)
+	}
+	name := filepath.Join(c.StateDir, hashKeyFile)
+	if st, err := os.Stat(name); err != nil || st.Mode().Perm() != 0o600 {
+		t.Errorf("%v %v", st.Mode(), err)
+	}
+	if err := os.WriteFile(name, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if c.hashKey() == nil {
+		t.Error("an empty key is taken")
 	}
 }
 

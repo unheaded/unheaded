@@ -351,14 +351,18 @@ func readable(r auditRecord) string {
 		}
 		val := f.val
 		if hexKeys[f.key] {
-			val = strings.Join(Args(strings.Fields(f.text())), " ")
+			if val = Text(f.text()); f.key == "cmd" {
+				val = Line(f.text())
+			}
 		} else if f.key == "msg" {
 			// The program's own words, with fields of their own inside.
 			val = "(" + readable(auditRecord{body: f.val}) + ")"
+		} else {
+			val = Text(val)
 		}
 		b.WriteString(f.key + "=" + val)
 	}
-	return Text(b.String())
+	return b.String()
 }
 
 // logFile is one of auditd's files.
