@@ -54,6 +54,27 @@ func TestSetCommLargeSets(t *testing.T) {
 	}
 }
 
+// TestSetCommFailsWhenASideIsNotWritten: with a sort that fails (a full /tmp),
+// a side would be empty, and a ratchet that compares with it would pass.
+func TestSetCommFailsWhenASideIsNotWritten(t *testing.T) {
+	for _, failing := range []string{"1", "2"} {
+		dir := t.TempDir()
+		stub := "#!/bin/sh\necho x >>\"$COUNT\"\n[ \"$(wc -l <\"$COUNT\")\" -eq " + failing + " ] && exit 2\nexec cat\n"
+		if err := os.WriteFile(dir+"/sort", []byte(stub), 0o700); err != nil { // #nosec G306 -- a stub to run
+			t.Fatal(err)
+		}
+		cmd := exec.Command("bash", "-c", `source ./sets.sh; set_comm -12 a a`)
+		cmd.Env = []string{"PATH=" + dir + ":" + os.Getenv("PATH"), "COUNT=" + dir + "/count", "TMPDIR=" + dir}
+		out, err := cmd.CombinedOutput()
+		if err == nil {
+			t.Fatalf("sort %s fails and set_comm exits 0: %s", failing, out)
+		}
+		if left, _ := os.ReadDir(dir); len(left) != 2 {
+			t.Fatalf("sort %s fails: temporary files left: %v", failing, left)
+		}
+	}
+}
+
 func TestSetCommEmptySides(t *testing.T) {
 	if got := setComm(t, "-23", []string{"a", "b"}, nil); len(got) != 2 {
 		t.Fatalf("A minus empty = %v", got)

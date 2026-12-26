@@ -18,6 +18,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -83,8 +84,12 @@ def is_private(addr):
 
 
 def modules_of(src):
-    for manifest in sorted(Path(src).glob("*/module.yaml")):
-        yield manifest.parent.name, yaml.safe_load(manifest.read_text(encoding="utf-8")) or {}
+    """(name, manifest) of every module. None at all is an error: the gate
+    would pass, and the guard would report no listener, having looked at nothing."""
+    found = [(p.parent.name, yaml.safe_load(p.read_text(encoding="utf-8")) or {}) for p in sorted(Path(src).glob("*/module.yaml"))]
+    if not found:
+        raise RuntimeError(f"no */module.yaml in {src}")
+    return found
 
 
 def unit_values(text):
@@ -113,7 +118,12 @@ def unit_values(text):
 def check_units(root):
     root = Path(root)
     fails, units, addrs = [], 0, 0
-    for name, m in modules_of(root / "modules"):
+    try:
+        mods = modules_of(root / "modules")
+    except RuntimeError as e:
+        print(f"[FAIL] module binds: {e}")
+        return 1
+    for name, m in mods:
         allow = []
         for prefixes in (m.get("bind_allow") or {}).values():
             allow += parse_allow(prefixes)
@@ -152,12 +162,13 @@ def guard(src, textfile, host):
     lines = []
     total = {}
     try:
+        mods = modules_of(src)
         ss = read_listeners()
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as e:
         print(f"module-listener-guard: {e}; textfile left as it was", file=sys.stderr)
         return 1
     listening = [ln.split()[3] for ln in ss.splitlines() if len(ln.split()) >= 4]
-    for name, m in modules_of(src):
+    for name, m in mods:
         ports = {str(p) for p in m.get("ports") or []}
         allow = parse_allow((m.get("bind_allow") or {}).get(host, []))
         total[name] = 0
@@ -173,7 +184,6 @@ def guard(src, textfile, host):
             total[name] += 1
             lines.append(f'unheaded_module_listener_public{{module="{name}",port="{port}",addr="{h}"}} 1')
     out = Path(textfile) / "module_listeners.prom"
-    tmp = Path(textfile) / ".module_listeners.prom.tmp"
     body = ["# HELP unheaded_module_listener_public A module listener on a public or unlisted address (ADR-149).",
             "# TYPE unheaded_module_listener_public gauge", *lines,
             "# HELP unheaded_module_listener_public_total Module listeners on a public or unlisted address.",
@@ -182,9 +192,16 @@ def guard(src, textfile, host):
     body += ["# HELP unheaded_module_listener_guard_last_run_timestamp_seconds When the module listener guard last ran.",
              "# TYPE unheaded_module_listener_guard_last_run_timestamp_seconds gauge",
              f"unheaded_module_listener_guard_last_run_timestamp_seconds {int(time.time())}"]
-    tmp.write_text("\n".join(body) + "\n", encoding="utf-8")
-    os.chmod(tmp, 0o644)
-    os.replace(tmp, out)
+    # Other accounts write in that directory too: a name nobody can plant.
+    fd, tmp = tempfile.mkstemp(prefix=".module_listeners.", suffix=".tmp", dir=textfile)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write("\n".join(body) + "\n")
+            os.fchmod(fd, 0o644)
+        os.replace(tmp, out)
+    except BaseException:
+        os.unlink(tmp)
+        raise
     return 0
 
 

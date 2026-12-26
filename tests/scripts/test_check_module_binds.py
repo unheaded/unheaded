@@ -79,3 +79,10 @@ def test_the_repository_passes():
 def test_usage():
     r = subprocess.run(["bash", str(GATE), "--root"], capture_output=True, text=True, timeout=30, check=False)
     assert r.returncode == 2
+
+
+def test_no_module_at_all_fails(tmp_path):
+    root = repo(tmp_path, "ExecStart=/bin/x --listen 127.0.0.1:1")
+    (root / "modules/x/module.yaml").unlink()
+    r = gate(root)
+    assert r.returncode == 1 and "[FAIL]" in r.stdout, r.stdout + r.stderr
