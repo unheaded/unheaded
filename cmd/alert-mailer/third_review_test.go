@@ -316,3 +316,21 @@ func TestANewTouchIsTriedAtOnce(t *testing.T) {
 	x.touch(onDay(25, 13, 10), "web")
 	x.wantTold("web", onDay(25, 13, 10), time.Minute)
 }
+
+// An intrusion that is not in a hand-over has not ended: another group's end
+// is no all-clear for it, by mail or in the digest.
+func TestAHandOverOfAnotherGroupEndsNothing(t *testing.T) {
+	x := newStory(t)
+	_ = x.fires("web")
+	_ = x.fires("db")
+	n := len(x.f.sent)
+	if err := x.m.Page(Webhook{Alerts: []Alert{x.alert("resolved", "db", x.live["db"])}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(x.f.sent) != n {
+		t.Errorf("mailed: %q", x.f.sent[n].Subject)
+	}
+	if got := x.m.knownFiring(); len(got) != 1 || !strings.Contains(got[0], "web") {
+		t.Errorf("known to fire: %q, want web alone", got)
+	}
+}
