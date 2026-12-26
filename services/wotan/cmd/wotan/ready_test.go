@@ -178,7 +178,7 @@ func TestReadyOfARunningWotan(t *testing.T) {
 			return ln.Addr().(*net.TCPAddr).Port
 		}
 		h, g := port(), port()
-		cmd := exec.Command(os.Args[0], "-test.run=^TestMainProcess$") // #nosec G204 -- this test binary
+		cmd := exec.Command(os.Args[0], "-test.run=^TestMainProcess$")
 		cmd.Env = append(os.Environ(), "AUTH_ENABLED=false", "WOTAN_TOPIC_CONFIG="+topicFile(t, topics),
 			fmt.Sprintf("WOTAN_TEST_MAIN_ARGS=-bind 127.0.0.1 -http-port %d -grpc-port %d", h, g))
 		if err := cmd.Start(); err != nil {
@@ -191,7 +191,7 @@ func TestReadyOfARunningWotan(t *testing.T) {
 		t.Helper()
 		last := "no answer"
 		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-			resp, err := http.Get(url) // #nosec G107 -- loopback
+			resp, err := http.Get(url)
 			if err != nil {
 				continue
 			}

@@ -2011,3 +2011,14 @@ sources:
     owner: architect
     status: "excluded:unit file only; not installed on any host"
     note: "Whether west sends a daily report is Stevie's to decide (2026-12-25: not now). If it does (S-MONITOR-MONITORS Step 247): gap when it is installed, max_silence 26h, shipped once its lines are seen in the log store"
+  # A wait that a timer's job pulls in (S-MONITOR-MONITORS fix list).
+  - id: west/unheaded-wait-container
+    host: west
+    kind: journal-unit
+    match: unheaded-wait-container@.service
+    retention: operational
+    max_silence: n/a
+    canary: "none: excluded"
+    owner: architect
+    status: "excluded:unit file only; not installed on any host"
+    note: "Once installed it says two lines when a store is not up yet and nothing when it is, so it has no window: the job behind it has its own row"

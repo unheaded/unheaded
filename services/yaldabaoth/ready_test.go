@@ -50,11 +50,11 @@ func TestServiceReady(t *testing.T) {
 		t.Fatal(err)
 	}
 	want("the directory is there", s, "")
-	if err := os.Chmod(dir, 0o500); err != nil { // #nosec G302 -- the case is a directory without write
+	if err := os.Chmod(dir, 0o500); err != nil {
 		t.Fatal(err)
 	}
 	want("the directory takes no write", s, "takes no write")
-	if err := os.Chmod(dir, 0o700); err != nil { // #nosec G302 -- its own mode again
+	if err := os.Chmod(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, journalFileName), []byte("{"), 0o600); err != nil {
