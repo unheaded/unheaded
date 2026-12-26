@@ -518,7 +518,7 @@ func TestStream_NightOff(t *testing.T) {
 	for _, b := range []*box{w.box, w.orion} {
 		b.limits.Silent = receive.Duration(150 * time.Millisecond)
 		b.limits.Idle = receive.Duration(100 * time.Millisecond)
-		b.limits.Restart = receive.Duration(1200 * time.Millisecond)
+		b.limits.Restart = receive.Duration(4 * time.Second)
 		b.limits.MaxAway = receive.Duration(1500 * time.Millisecond)
 	}
 	w.both()
