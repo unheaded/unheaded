@@ -5,7 +5,9 @@ package tap
 
 import (
 	"bytes"
+	"crypto/sha512"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,7 +21,7 @@ import (
 
 // A word of a command line is shown if it is
 //
-//	a path; a file with a known ending; a number; an address; a unit of systemd
+//	a path; a file with a known ending; a short number; an address; a unit of systemd
 //	the bare name of an option
 //	a word the table has for the program: a subcommand, an option's fixed value
 //	the value of an option that the table calls harmless
@@ -27,6 +29,10 @@ import (
 // and hidden otherwise: its length and a keyed hash stand for it. Of NAME=value
 // the name is shown. The table is data (programs.json); a file of the same form
 // adds to it.
+//
+// Where a password belongs nothing is shown, whatever it looks like and whatever
+// the table says: the value of an option whose name says secret (secretName), the
+// word behind such a word, and all that follows "login" or "passwd".
 
 //go:embed programs.json
 var defaultTable []byte
@@ -35,9 +41,11 @@ var defaultTable []byte
 type Table struct {
 	Env        []string            `json:"env"`        // variables whose value is shown if it is of a harmless shape
 	Extensions []string            `json:"extensions"` // of files that are shown without a directory
+	Roots      []string            `json:"roots"`      // the first part of a path from /; one with another is judged like one without /
 	Programs   map[string]*Program `json:"programs"`   // "*" is for every program, "*.test" for Go's test binaries
 
-	env, extensions map[string]bool
+	env, extensions, roots map[string]bool
+	sum                    string
 }
 
 // Program is what is known of one.
@@ -47,6 +55,12 @@ type Program struct {
 	Switches []string `json:"switches,omitempty"` // options that take no value
 	Values   []string `json:"values,omitempty"`   // options whose value is shown if it is of a harmless shape
 	Shown    []string `json:"shown,omitempty"`    // options whose value is shown, but for what Text finds in it
+
+	Secret  []string `json:"secret,omitempty"`  // options and words with a secret behind them: never shown
+	Text    bool     `json:"text,omitempty"`    // what it says: no word is shown but a variable
+	Files   bool     `json:"files,omitempty"`   // its words are files and patterns: a "token" among them has no secret behind it
+	Numbers bool     `json:"numbers,omitempty"` // its words may be long numbers: a process, a line
+	Hosts   bool     `json:"hosts,omitempty"`   // its words may be names of hosts
 
 	Runs     *int   `json:"runs,omitempty"`     // it runs the command behind its options and that many words
 	Carries  bool   `json:"carries,omitempty"`  // it runs a command that begins somewhere among its words
@@ -59,7 +73,7 @@ type Program struct {
 	SetFlag  string `json:"setflag,omitempty"`  // the option before name=value
 	Settings string `json:"settings,omitempty"` // how the names begin whose value is shown there
 
-	words, switches, values, shown map[string]bool
+	words, switches, values, shown, secret map[string]bool
 }
 
 func set(l []string) map[string]bool {
@@ -72,13 +86,7 @@ func set(l []string) map[string]bool {
 
 var current atomic.Pointer[Table]
 
-func init() {
-	t, err := readTable(defaultTable)
-	if err != nil {
-		panic(err) // a test reads it too
-	}
-	current.Store(t)
-}
+func init() { UseBuiltin() }
 
 func readTable(b []byte) (*Table, error) {
 	t := &Table{}
@@ -94,7 +102,7 @@ func readTable(b []byte) (*Table, error) {
 }
 
 func (t *Table) index() *Table {
-	t.env, t.extensions = set(t.Env), set(t.Extensions)
+	t.env, t.extensions, t.roots = set(t.Env), set(t.Extensions), set(t.Roots)
 	if t.Programs == nil {
 		t.Programs = map[string]*Program{}
 	}
@@ -103,13 +111,13 @@ func (t *Table) index() *Table {
 			p = &Program{}
 			t.Programs[n] = p
 		}
-		p.words, p.switches, p.values, p.shown = set(p.Words), set(p.Switches), set(p.Values), set(p.Shown)
+		p.words, p.switches, p.values, p.shown, p.secret = set(p.Words), set(p.Switches), set(p.Values), set(p.Shown), set(p.Secret)
 	}
 	return t
 }
 
 // UseTable adds the table in b, a file of the author's, to the one that is built
-// in. It can show more and never less.
+// in. It can show more; less only by "secret".
 func UseTable(b []byte) error {
 	more, err := readTable(b)
 	if err != nil {
@@ -121,6 +129,7 @@ func UseTable(b []byte) error {
 	}
 	t.Env = append(t.Env, more.Env...)
 	t.Extensions = append(t.Extensions, more.Extensions...)
+	t.Roots = append(t.Roots, more.Roots...)
 	for n, m := range more.Programs {
 		p := t.Programs[n]
 		if p == nil {
@@ -133,6 +142,10 @@ func UseTable(b []byte) error {
 		p.Values = append(p.Values, m.Values...)
 		p.Shown = append(p.Shown, m.Shown...)
 		p.Settings += " " + m.Settings
+		p.Secret = append(p.Secret, m.Secret...)
+		p.Files = p.Files || m.Files
+		p.Numbers = p.Numbers || m.Numbers
+		p.Hosts = p.Hosts || m.Hosts
 		if p.Runs == nil {
 			p.Runs = m.Runs
 		}
@@ -143,11 +156,41 @@ func UseTable(b []byte) error {
 			p.Names = m.Names
 		}
 	}
+	t.sum = tableSum(b)
 	current.Store(t.index())
 	return nil
 }
 
+// UseBuiltin takes the author's table away.
+func UseBuiltin() { current.Store(builtin()) }
+
+// TableSum is the SHA-384 of the tables in force: the one that is built in, and
+// the author's behind it.
+func TableSum() string { return current.Load().sum }
+
+func tableSum(more []byte) string {
+	h := sha512.New384()
+	_, _ = h.Write(defaultTable)
+	_, _ = h.Write(more)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func builtin() *Table {
+	t, err := readTable(defaultTable)
+	if err != nil {
+		panic(err) // a test reads it too
+	}
+	t.sum = tableSum(nil)
+	return t
+}
+
 var nobody = (&Table{Programs: map[string]*Program{"": {}}}).index().Programs[""]
+
+// secretProgram is one the table does not have, whose name says secret.
+var secretProgram = (&Table{Programs: map[string]*Program{"": {Text: true}}}).index().Programs[""]
+
+// restSecret are the words behind which everything may be the password.
+var restSecret = set([]string{"login", "passwd"})
 
 // program is what the table has of a program; nothing for one it does not have.
 func (t *Table) program(name string) (*Program, bool) {
@@ -161,23 +204,25 @@ func (t *Table) program(name string) (*Program, bool) {
 }
 
 var (
-	pathRE   = regexp.MustCompile(`^(?:~|\.{1,2}|[A-Za-z0-9_@.+-]+)?(?:/[A-Za-z0-9_@.+,-]*)+$`)
-	volumeRE = regexp.MustCompile(`^(/[^:]*):(/[^:]*)(?::(?:ro|rw|z|Z))?$`) // docker's -v
-	fileRE   = regexp.MustCompile(`^[A-Za-z0-9_.@+-]+\.([A-Za-z0-9]+)$`)
-	rangeRE  = regexp.MustCompile(`^(?:[0-9]*[-,:][0-9,:-]*|[0-9]+(?:,[0-9]+)?[pdq]|\+(?:%[A-Za-z:]|[-:_T.])+)$`) // cut -c 1-20, sed -n 5,9p, date +%s
-	hexRE    = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
-	atRE     = regexp.MustCompile(`@v[0-9][A-Za-z0-9.+-]*`) // module@v1.2.3 is no address of a person
-	numberRE = regexp.MustCompile(`^[+-]?[0-9]+(?:[.:][0-9]+)*(?:ns|us|ms|s|m|h|d|[kKMGT]i?[bB]?|%)?$`)
-	unitRE   = regexp.MustCompile(`^[A-Za-z0-9@_.:-]+\.(?:service|timer|socket|target|slice|scope|mount|path|device)$`)
-	hostRE   = regexp.MustCompile(`^(?:localhost|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})(?::[0-9]{1,5})?$`)
-	webRE    = regexp.MustCompile(`^([a-z][a-z0-9+.-]{1,9}://)([^/@?#\s]+)(/.*)?$`)
-	longRE   = regexp.MustCompile(`^--[a-z][a-z0-9-]*$`)
-	shortRE  = regexp.MustCompile(`^-[A-Za-z]$`)
-	nameRE2  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,40}$`)
-	progRE   = regexp.MustCompile(`^(?:[A-Za-z0-9_./~+:@-]+|\(.*\)|\[\[?)$`)
-	loginRE  = regexp.MustCompile(`^(?:[a-z_][a-z0-9_-]*@)?[a-z0-9][a-z0-9.-]*$`)
-	pieceRE  = regexp.MustCompile(`[A-Za-z0-9]+`)
-	assignRE = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?)(\+?=)`)
+	pathRE     = regexp.MustCompile(`^(?:~|\.{1,2}|[A-Za-z0-9_@.+-]+)?(?:/[A-Za-z0-9_@.+,-]*)+$`)
+	volumeRE   = regexp.MustCompile(`^(/[^:]*):(/[^:]*)(?::(?:ro|rw|z|Z))?$`) // docker's -v
+	fileRE     = regexp.MustCompile(`^[A-Za-z0-9_.@+-]+\.([A-Za-z0-9]+)$`)
+	rangeRE    = regexp.MustCompile(`^(?:[0-9]*[-,:][0-9,:-]*|[0-9]+(?:,[0-9]+)?[pdq]|\+(?:%[A-Za-z:]|[-:_T.])+)$`) // cut -c 1-20, sed -n 5,9p, date +%s
+	hexRE      = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
+	atRE       = regexp.MustCompile(`@v[0-9][A-Za-z0-9.+-]*`) // module@v1.2.3 is no address of a person
+	datedRE    = regexp.MustCompile(`^(?:[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}:[0-9]{2}:[0-9]{2}|[0-9]{1,4},[0-9]{1,4}[pdq]?)$`)
+	numberRE   = regexp.MustCompile(`^[+-]?[0-9]+(?:[.:][0-9]+)*(?:ns|us|ms|s|m|h|d|[kKMGT]i?[bB]?|%)?$`)
+	unitRE     = regexp.MustCompile(`^[A-Za-z0-9@_.:-]+\.(?:service|timer|socket|target|slice|scope|mount|path|device)$`)
+	hostRE     = regexp.MustCompile(`^(?:localhost|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})(?::[0-9]{1,5})?$`)
+	webRE      = regexp.MustCompile(`^([a-z][a-z0-9+.-]{1,9}://)([^/@?#\s]+)(/.*)?$`)
+	longRE     = regexp.MustCompile(`^--[a-z][a-z0-9-]*$`)
+	shortRE    = regexp.MustCompile(`^-[A-Za-z]$`)
+	nameRE2    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,40}$`)
+	progRE     = regexp.MustCompile(`^(?:[A-Za-z0-9_./~+:@-]+|\(.*\)|\[\[?)$`)
+	loneWordRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`)
+	loginRE    = regexp.MustCompile(`^(?:[a-z_][a-z0-9_-]*@)?[a-z0-9][a-z0-9.-]*$`)
+	pieceRE    = regexp.MustCompile(`[A-Za-z0-9]+`)
+	assignRE   = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?)(\+?=)`)
 	// A variable shows nothing: ${X:-word} does.
 	refRE2 = regexp.MustCompile(`\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[#!]?[A-Za-z_][A-Za-z0-9_]*(?:\[[@*0-9]+\])?\}|[0-9@*#?$!-])`)
 )
@@ -190,6 +235,44 @@ func madeUp(s string) bool {
 	})
 }
 
+// whole judges a path that begins nowhere, as one word: k3/Lw9+x is what a
+// machine makes for a password as well.
+func (t *Table) whole(v string) bool {
+	if strings.HasPrefix(v, "s/") || strings.HasPrefix(v, "y/") { // a program for sed
+		return false
+	}
+	if strings.HasPrefix(v, "~") || strings.HasPrefix(v, "./") || strings.HasPrefix(v, "../") {
+		return true
+	}
+	if first, _, _ := strings.Cut(strings.TrimPrefix(v, "/"), "/"); v[0] == '/' && (v == "/" || t.roots[first]) {
+		return true
+	}
+	if strings.Contains(v, "+") {
+		return false
+	}
+	if m := fileRE.FindStringSubmatch(path.Base(v)); m != nil && t.extensions[m[1]] {
+		return true
+	}
+	return !upperRE.MatchString(v) || !lowerRE.MatchString(v) && !digitRE.MatchString(v)
+}
+
+// place is what the table says of where a word stands.
+type place struct{ numbers, hosts bool }
+
+var trusted = place{numbers: true, hosts: true}
+
+// short reports whether a number is too short to be a password, or a date, a time
+// or the lines from one to another.
+func short(v string) bool {
+	n := 0
+	for i := range len(v) {
+		if v[i] >= '0' && v[i] <= '9' {
+			n++
+		}
+	}
+	return n < 5 || datedRE.MatchString(v)
+}
+
 // clean reports whether Text would leave v as it is.
 func clean(v string) bool { v = atRE.ReplaceAllString(v, ""); return Text(v) == v }
 
@@ -197,17 +280,21 @@ func clean(v string) bool { v = atRE.ReplaceAllString(v, ""); return Text(v) == 
 func nameOf(s string) bool { return nameRE2.MatchString(s) && clean(s) && !madeUp(s) }
 
 // shape gives a word back if it is of a harmless kind by itself.
-func (t *Table) shape(a string) (string, bool) {
+func (t *Table) shape(a string, at place) (string, bool) {
 	v := refRE2.ReplaceAllString(a, "x") // "$HOME/x.go" is a path
 	switch {
 	case a == "" || a == "-" || a == "--" || refRE2.FindString(a) == a:
 		return a, true
 	case len(v) > 4096 || !clean(v) || madeUp(v):
 		return "", false
-	case pathRE.MatchString(v), rangeRE.MatchString(v), numberRE.MatchString(v), unitRE.MatchString(v), hostRE.MatchString(v):
+	case pathRE.MatchString(v):
+		return a, a[0] == '$' || t.whole(v)
+	case unitRE.MatchString(v):
+		return a, true
+	case hostRE.MatchString(v) && (at.hosts || strings.HasPrefix(v, "localhost")):
 		return a, true
 	}
-	if m := volumeRE.FindStringSubmatch(v); m != nil && pathRE.MatchString(m[1]) && pathRE.MatchString(m[2]) {
+	if m := volumeRE.FindStringSubmatch(v); m != nil && pathRE.MatchString(m[1]) && pathRE.MatchString(m[2]) && t.whole(m[1]) {
 		return a, true
 	}
 	if m := fileRE.FindStringSubmatch(v); m != nil && t.extensions[m[1]] {
@@ -226,9 +313,12 @@ func (t *Table) shape(a string) (string, bool) {
 	if _, err := netip.ParseAddrPort(v); err == nil {
 		return a, true
 	}
+	if rangeRE.MatchString(v) || numberRE.MatchString(v) {
+		return a, at.numbers || short(v)
+	}
 	if m := webRE.FindStringSubmatch(a); m != nil {
 		// The way behind the host may be a secret itself: a webhook.
-		if _, ok := t.shape(m[2]); !ok {
+		if _, ok := t.shape(m[2], trusted); !ok {
 			return "", false
 		}
 		if m[3] == "" || m[3] == "/" {
@@ -268,11 +358,11 @@ func Line(s string) string {
 }
 
 // value is what stands behind the = of a pair or an option.
-func (b *budget) value(v string, shown bool) string {
-	if s, ok := b.t.shape(v); ok {
+func (b *budget) value(v string, shown bool, at place) string {
+	if s, ok := b.t.shape(v, at); ok {
 		return s
 	}
-	if shown && len(v) <= 200 && !strings.ContainsAny(v, "= \n") && Text(v) == v && !madeUp(v) {
+	if shown && len(v) <= 200 && !strings.ContainsAny(v, "= \n") && !strings.Contains(v, "://") && Text(v) == v && !madeUp(v) {
 		return v
 	}
 	return hidden(v)
@@ -285,8 +375,8 @@ func (b *budget) assigned(a string) string {
 		return hidden(a)
 	}
 	val := a[len(m[0]):]
-	if refRE2.FindString(val) == val || b.t.env[m[1]] && !strings.Contains(val, "=") {
-		if s := b.value(val, true); s == val {
+	if refRE2.FindString(val) == val || b.t.env[m[1]] && !secretName(m[1]) && !strings.Contains(val, "=") {
+		if s := b.value(val, true, trusted); s == val {
 			return a
 		}
 	}
@@ -314,7 +404,10 @@ func (b *budget) commandLine(args []string, joined bool) []string {
 	} else {
 		out = append(out, name)
 	}
-	p, _ := b.t.program(path.Base(name))
+	p, known := b.t.program(path.Base(name))
+	if !known && secretName(path.Base(name)) { // setpassword bob 1234
+		p = secretProgram
+	}
 	return append(out, b.words(p, args[i+1:], joined)...)
 }
 
@@ -339,8 +432,15 @@ func (b *budget) words(p *Program, args []string, joined bool) []string {
 		script
 		setting
 	)
+	behind := false // the next word is a secret by the one before it
+	rest := false   // and so are all that follow
 	kind := func(name string) (k int, takes bool) {
+		if (secretName(name) || p.secret[name]) && !p.switches[name] && !every.switches[name] {
+			return hide, true
+		}
 		switch {
+		case rest && (p.shown[name] || p.values[name] || every.values[name]):
+			return hide, true
 		case p.Script != "" && slices.Contains(strings.Fields(p.Script), name):
 			return script, true
 		case p.SetFlag != "" && p.SetFlag == name:
@@ -361,15 +461,15 @@ func (b *budget) words(p *Program, args []string, joined bool) []string {
 	val := func(k int, v string) string {
 		switch k {
 		case shaped:
-			return b.value(v, false)
+			return b.value(v, false, trusted)
 		case shown:
-			return b.value(v, true)
+			return b.value(v, true, trusted)
 		case script:
 			return b.script(v)
 		case setting:
 			n, x, ok := strings.Cut(v, "=")
-			if ok && nameOf(n) && slices.ContainsFunc(strings.Fields(p.Settings), func(s string) bool { return strings.HasPrefix(n, s) }) {
-				return n + "=" + b.value(x, true)
+			if ok && nameOf(n) && !secretName(n) && slices.ContainsFunc(strings.Fields(p.Settings), func(s string) bool { return strings.HasPrefix(n, s) }) {
+				return n + "=" + b.value(x, true, trusted)
 			}
 			if ok && nameOf(n) {
 				return n + "=" + hidden(x)
@@ -390,10 +490,26 @@ func (b *budget) words(p *Program, args []string, joined bool) []string {
 			}
 			v := val(next, a)
 			out = append(out, v)
+			// An option nobody told us about may take no value: then this was the
+			// next option, and its value comes now.
+			behind = next == hide && flag
 			lost, next = v != a, none
 			continue
 		}
 		next = none
+		if behind && !flag || rest && !flag || p.Text && !flag {
+			if refRE2.FindString(a) != a {
+				a = hidden(a)
+				lost = true
+			}
+			out = append(out, a)
+			behind = false
+			continue
+		}
+		if !flag && !p.Files && p.Names == "" && p.Runs == nil {
+			rest = restSecret[a]
+			behind = p.secret[a] || loneWordRE.MatchString(a) && secretName(a)
+		}
 		if p.words[a] {
 			out = append(out, a)
 			lost = false
@@ -412,9 +528,12 @@ func (b *budget) words(p *Program, args []string, joined bool) []string {
 				lost = true
 			}
 			next = k
+			if k == none && ok && !p.Files && (secretName(a) || p.secret[a]) && !strings.Contains(a, "=") {
+				behind = true // a switch, somebody says: --password WORD
+			}
 			if p.Shell && ok && !strings.HasPrefix(a, "--") && strings.Contains(a, "c") && !strings.HasPrefix(a, "+") {
 				for i+2 < len(args) && args[i+1] == "-o" { // -c -o pipefail SCRIPT
-					out = append(out, args[i+1], b.value(args[i+2], true))
+					out = append(out, args[i+1], b.value(args[i+2], true, trusted))
 					i += 2
 				}
 				if i+1 == len(args) {
@@ -461,7 +580,7 @@ func (b *budget) words(p *Program, args []string, joined bool) []string {
 				out = append(out, hidden(a)) // a password may end so
 				lost = true
 			case p.Pairs && p.words[n]:
-				out = append(out, n+"="+b.value(v, false))
+				out = append(out, n+"="+b.value(v, false, trusted))
 			case assignRE.MatchString(a) && b.t.env[n]:
 				out = append(out, b.assigned(a))
 			default:
@@ -474,11 +593,11 @@ func (b *budget) words(p *Program, args []string, joined bool) []string {
 			out = append(out, a)
 			continue
 		}
-		if p.Hex && hexRE.MatchString(a) {
+		if p.Hex && hexRE.MatchString(a) && strings.ContainsAny(a, "abcdef") {
 			out = append(out, a)
 			continue
 		}
-		if s, ok := b.t.shape(a); ok {
+		if s, ok := b.t.shape(a, place{p.Numbers, p.Hosts}); ok {
 			out = append(out, s)
 			lost = s != a
 			continue

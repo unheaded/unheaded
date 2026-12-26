@@ -233,7 +233,7 @@ func (l *lexer) redirect(lead *strings.Builder, depth int) error {
 	case "<<<":
 		lead.WriteString(hidden(w.val) + w.inner)
 	default:
-		if t := l.b.value(w.val, false); t != w.val {
+		if t := l.b.value(w.val, false, place{}); t != w.val {
 			lead.WriteString(t + w.inner)
 		} else {
 			lead.WriteString(w.raw)
