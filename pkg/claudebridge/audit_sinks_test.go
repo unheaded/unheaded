@@ -10,7 +10,9 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"net/http/httptest"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +21,7 @@ import (
 
 	"unheaded/pkg/audit"
 	"unheaded/pkg/audit/storage"
+	"unheaded/pkg/metrics/prom"
 	"unheaded/pkg/wotan-client/mock"
 )
 
@@ -598,5 +601,47 @@ func TestWotanAuditor_TooLargeIsSaid(t *testing.T) {
 	}
 	if n, _ := m["bytes"].(float64); m["unstorable"] != "too large" || n <= MaxWotanPayloadBytes || len(m["sha256"].(string)) != 64 || m["source"] == "" || m["ts"] == nil {
 		t.Errorf("%s", got[0].payload)
+	}
+}
+
+type refusingChain struct {
+	*storage.MemoryStorage
+	err error
+}
+
+func (refusingChain) Chains()                                           {}
+func (r *refusingChain) Store(context.Context, *audit.AuditEvent) error { return r.err }
+
+// What ZhenAuditRecordsLost and ZhenAuditTrailMissing read.
+func TestWellAuditor_RefusalsAreMetrics(t *testing.T) {
+	es := &refusingChain{MemoryStorage: storage.NewMemoryStorage(), err: errors.New("no")}
+	series := func() string {
+		w := httptest.NewRecorder()
+		prom.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/metrics", nil))
+		return w.Body.String()
+	}
+	count := func() (n float64) {
+		for line := range strings.Lines(series()) {
+			if v, ok := strings.CutPrefix(line, `zhen_audit_errors_total{sink="well"} `); ok {
+				n, _ = strconv.ParseFloat(strings.TrimSpace(v), 64)
+			}
+		}
+		return n
+	}
+	before := count()
+	for _, c := range []struct {
+		err error
+		up  string
+	}{{errors.New("no"), "0"}, {nil, "1"}} {
+		es.err = c.err
+		w := newTestWellAuditor(t, &fakeRequestSink{}, es)
+		w.ToolCall(context.Background(), ToolRecord{Name: "read_file", Model: "m"})
+		_ = w.Close(context.Background())
+		if !strings.Contains(series(), `zhen_audit_trail_up{sink="well"} `+c.up+"\n") {
+			t.Errorf("store gave %v: the trail is not %s", c.err, c.up)
+		}
+	}
+	if got := count() - before; got != 1 {
+		t.Errorf("%v refusals counted, want 1", got)
 	}
 }

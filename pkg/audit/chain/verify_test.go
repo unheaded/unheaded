@@ -375,18 +375,104 @@ func TestVerify_Accepted(t *testing.T) {
 	}
 }
 
-func TestVerify_StopsAtMaxFindings(t *testing.T) {
-	tb := build(t, 0, 50)
-	for i := range tb {
+// The check reads to the end however many breaks there are, names the first of
+// those nobody accepted and counts them all.
+func TestVerify_CountsOn(t *testing.T) {
+	tb := build(t, 0, 160)
+	for i := range 150 {
 		tb[i].Action = "x"
+	}
+	rep := check(t, tb, Options{})
+	if len(rep.Findings) != 100 || !rep.More || rep.Breaks != 150 || rep.Open != 150 || rep.Rows != 160 || rep.LastSeq != 160 || rep.Whole() {
+		t.Errorf("%d named, more %v, %d breaks, %d open, %d rows", len(rep.Findings), rep.More, rep.Breaks, rep.Open, rep.Rows)
 	}
 	all := map[string]string{}
 	for _, f := range check(t, tb, Options{MaxFindings: 1000}).Findings {
 		all[f.Mark] = "all of them"
 	}
-	rep := check(t, tb, Options{MaxFindings: 10, Accepted: all})
-	if len(rep.Findings) != 10 || !rep.More || rep.Whole() {
-		t.Errorf("%d findings, more %v, whole %v: a check that stopped has not seen the rest", len(rep.Findings), rep.More, rep.Whole())
+	rep = check(t, tb, Options{Accepted: all})
+	if !rep.Whole() || rep.Breaks != 150 || rep.Open != 0 || !rep.More || rep.Broken() != nil {
+		t.Errorf("150 accepted: %d breaks, %d open, first %+v", rep.Breaks, rep.Open, rep.Broken())
+	}
+	tb[155].Action = "x"
+	rep = check(t, tb, Options{Accepted: all})
+	if f := rep.Broken(); rep.Whole() || rep.Open != 1 || f == nil || f.ID != "new-156" {
+		t.Errorf("a new one behind 150 accepted: %d open, %+v", rep.Open, f)
+	}
+}
+
+// A row the check cannot read is a break with its number, and the check goes
+// on behind it.
+func TestVerify_Unreadable(t *testing.T) {
+	deep := strings.Repeat("[", 20_000) + strings.Repeat("]", 20_000)
+	for name, spoil := range map[string]func(*Row){
+		"too deep":          func(r *Row) { r.Details = deep },
+		"not JSON":          func(r *Row) { r.Details = "{" },
+		"said by the store": func(r *Row) { r.Unreadable = "a time that is none" },
+	} {
+		tb := build(t, 3, 6)
+		spoil(&tb[5])
+		tb[7].Action = "x"
+		rep := check(t, tb, Options{})
+		if len(rep.Findings) != 2 || rep.Findings[0].Kind != Unreadable || rep.Findings[0].Seq != 3 || rep.Findings[1].ID != "new-5" || rep.Rows != 6 {
+			t.Fatalf("%s: %+v", name, rep.Findings)
+		}
+		accepted := map[string]string{rep.Findings[0].Mark: "x"}
+		if f := check(t, tb, Options{Accepted: accepted}).Broken(); f == nil || f.ID != "new-5" {
+			t.Errorf("%s: accepted: %+v", name, f)
+		}
+		tb[5].ActorID = ptr("eve")
+		if f := check(t, tb, Options{Accepted: accepted}).Broken(); f == nil || f.Kind != Unreadable {
+			t.Errorf("%s: changed after it was accepted: %+v", name, f)
+		}
+		old := build(t, 3, 2)
+		spoil(&old[1])
+		rep = check(t, old, Options{})
+		if f := rep.Broken(); f == nil || f.Kind != Unreadable || f.ID != "old-2" || len(rep.Findings) != 1 || rep.Rows != 2 {
+			t.Errorf("%s: a version 1 row: %+v", name, rep.Findings)
+		}
+	}
+}
+
+// A mark is of what was seen, the depth of a cut too.
+func TestVerify_AcceptedCutIsThatCut(t *testing.T) {
+	tb := build(t, 3, 20)
+	anchor := check(t, tb, Options{}).Anchor(time.Now())
+	accept := func(tb table) map[string]string {
+		out := map[string]string{}
+		for _, f := range check(t, tb, Options{Anchor: &anchor}).Findings {
+			out[f.Mark] = "drill"
+		}
+		return out
+	}
+	two := accept(tb[:21])
+	if len(two) != 1 || !check(t, tb[:21], Options{Anchor: &anchor, Accepted: two}).Whole() {
+		t.Fatalf("%v", two)
+	}
+	if check(t, tb[:6], Options{Anchor: &anchor, Accepted: two}).Whole() {
+		t.Error("seventeen rows cut pass on the mark of two")
+	}
+	// Rows an old program wrote late are in what the anchor holds too.
+	late := slices.Clone(tb)
+	for i := range 3 {
+		late = append(late, legacyRow("late-"+string(rune('a'+i)), start+900_000+int64(i), ""))
+	}
+	marks := accept(late)
+	rep := check(t, late, Options{Accepted: marks})
+	anchor = rep.Anchor(time.Now())
+	for k := range accept(late[:len(late)-1]) {
+		marks[k] = "one lost"
+	}
+	if !check(t, late[:len(late)-1], Options{Anchor: &anchor, Accepted: marks}).Whole() {
+		t.Error("the loss that was accepted is not")
+	}
+	if check(t, tb, Options{Anchor: &anchor, Accepted: marks}).Whole() {
+		t.Error("the loss of three passes on the mark of one")
+	}
+	swapped := slices.Clone(late)
+	swapped[len(swapped)-1].ActorID = ptr("eve")
+	if f := check(t, swapped, Options{Anchor: &anchor}).Findings; f[len(f)-1].Kind != LegacyChanged {
+		t.Errorf("who acted in a late row: %+v", f[len(f)-1])
 	}
 }
 
@@ -479,7 +565,7 @@ func TestAnchorFile(t *testing.T) {
 	}
 	for name, bad := range map[string]string{
 		"empty": "", "cut short": string(data[:len(data)-20]), "not JSON": "x\n", "two": string(data) + string(data),
-		"another field": `{"at":"2026-12-25T06:00:00Z","who":"x"}`, "no hash": `{"at":"2026-12-25T06:00:00Z","seq":4,"rows":4}`,
+		"a field too many": strings.Replace(string(data), "{", `{"who":"x",`, 1), "another field": `{"at":"2026-12-25T06:00:00Z","who":"x"}`, "no hash": `{"at":"2026-12-25T06:00:00Z","seq":4,"rows":4}`,
 	} {
 		if _, err := ReadAnchor(strings.NewReader(bad)); err == nil {
 			t.Errorf("%s: read as an anchor", name)
@@ -532,7 +618,23 @@ func TestEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	more := strings.TrimSuffix(string(line), "}") + `,"who":"b"}`
-	for name, text := range map[string]string{"not JSON": "x\n", "half a line": `{"id":"a","occ`, "a field it does not know": more} {
+	for name, spoiled := range map[string]string{
+		"a field it does not know": more,
+		"a key twice":              strings.Replace(string(line), `"id":"a"`, `"id":"evil","id":"a"`, 1),
+		"a key in capitals":        strings.Replace(string(line), `{"id":"a"`, `{"ID":"evil","id":"a"`, 1),
+		"half a surrogate pair":    strings.Replace(string(line), `"id":"a"`, `"id":"\ud800"`, 1),
+		"no UTF-8":                 strings.Replace(string(line), `"id":"a"`, "\"id\":\"\xff\"", 1),
+	} {
+		src := Events{Open: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(spoiled)), nil }}
+		rep, err := Verify(context.Background(), src, Options{})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if f := rep.Broken(); f == nil || f.Kind != Unreadable {
+			t.Errorf("%s: %+v", name, f)
+		}
+	}
+	for name, text := range map[string]string{"not JSON": "x\n", "half a line": `{"id":"a","occ`} {
 		src := Events{Open: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(text)), nil }}
 		if rep, err := Verify(context.Background(), src, Options{}); err == nil {
 			t.Errorf("%s: %+v", name, rep)

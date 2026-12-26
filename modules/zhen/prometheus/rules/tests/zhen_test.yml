@@ -163,3 +163,24 @@ tests:
       - eval_time: 30m
         alertname: ZhenAuditRecordsLost
         exp_alerts: []
+
+  # Started without its trail: said after ten minutes, over when it takes one.
+  - interval: 1m
+    input_series:
+      - series: 'zhen_audit_trail_up{job="zhen-agentd",host="west",sink="well"}'
+        values: '0x20 1x20'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ZhenAuditTrailMissing
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: ZhenAuditTrailMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, job: zhen-agentd, host: west, sink: well}
+            exp_annotations:
+              summary: "zhen-agentd runs without its audit trail"
+              description: "-audit-well is on and audit_events takes no record: the Well was down at the start, migration 078 or audit_writer's password is missing, or the last record was refused. Mend that and restart zhen-agentd; its journal says which"
+              runbook_url: "wiki/Zhen-Audit.md"
+      - eval_time: 25m
+        alertname: ZhenAuditTrailMissing
+        exp_alerts: []

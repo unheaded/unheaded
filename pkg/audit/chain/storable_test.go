@@ -157,7 +157,7 @@ func TestRowOf_Details(t *testing.T) {
 		"a map like it":   {map[string]any{"unstorable": "number", "value": "NaN"}, `{"\\x75nstorable":"number","value":"NaN"}`, ""},
 		"minus zero":      {[]any{math.Copysign(0, -1), json.Number("-0.0e-0")}, `[0,0]`, ""},
 		"huge number":     {json.Number("1e999999"), `{"unstorable":"number","value":"1e999999"}`, ""},
-		"past numeric":    {[]any{json.Number("1e308"), json.Number("1e309"), json.Number("1E-400"), json.Number("1E-401"), json.Number("1e99999999999999999999")}, `[1e308,{"unstorable":"number","value":"1e309"},1E-400,{"unstorable":"number","value":"1E-401"},{"unstorable":"number","value":"1e99999999999999999999"}]`, ""},
+		"past numeric":    {[]any{json.Number("1e39"), json.Number("1e40"), json.Number("1E-400"), 1e300, json.Number("1E-401"), json.Number("1e99999999999999999999")}, `[1e39,{"unstorable":"number","value":"1e40"},{"unstorable":"number","value":"1E-400"},{"unstorable":"number","value":"1e+300"},{"unstorable":"number","value":"1E-401"},{"unstorable":"number","value":"1e99999999999999999999"}]`, ""},
 		"no number":       {json.Number("0x1"), `{"unstorable":"number","value":"0x1"}`, ""},
 		"exact number":    {json.Number("9007199254740993"), `9007199254740993`, ""},
 		"raw JSON":        {json.RawMessage(`{"a":1,"a":2}`), `{"unstorable":"raw JSON","value":"{\"a\":1,\"a\":2}"}`, ""},

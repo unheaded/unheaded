@@ -258,6 +258,10 @@ func main() {
 			execSnaps = pgstore.New(edb).RequireWriter(ExecRole)
 		}
 	}
+	if xf.on && aud.wellMissing() {
+		// Wotan keeps nothing, so it does not stand in for the trail.
+		fatal("confirm-execute: -audit-well was asked for and the Well's audit trail is not there: no approved call runs without it")
+	}
 	var revAPI *revertAPI
 	if x, err := buildExecutor(xf, execQueue, rootAbs, pool.store, execSnaps, *actionStore, aud.auditor, xlog); err != nil {
 		fatal("confirm-execute: %v", err)

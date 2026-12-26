@@ -55,12 +55,12 @@ A row says its version in `hash_version`; NULL is version 1. Old rows are never 
 
 **What it does not.**
 
-- That a record is true, or that nothing was left out. The writer says what happened; a program that never writes leaves no gap. A record the queue dropped is the alert above, not a gap.
+- That a record is true, or that nothing was left out. **Whoever holds `audit_writer` can write an event in anybody's name**, a person's approval too, with any `occurred_at`; it can only say that it comes from `zhen-agentd`. `recorded_at` is the Well's own clock. `ops_writer` can say any service. The writer says what happened; a program that never writes leaves no gap. A record the queue dropped is the alert above, not a gap.
 - That the tail is there. Rows cut off the end leave a whole, shorter chain.
 - That the chain was not written again. Whoever can write as the table's owner can change a row and hash every row after it anew.
 - Anything against root on this host. Root can rewrite the table, the anchor below and the program that checks them, together. `docker exec` into the Well needs no password.
 
-For the second and third there is an **anchor**: what the last whole check saw (the newest row's place and hash, the counts, one hash over all version 1 rows), in a file only the checking account writes, and in the journal. It finds an accident, a restore of an old backup, or someone who holds a login to the Well and nothing else. It is not a second record. **Only a copy of the events that has left the host settles the rest**: [[Audit Stream|Audit-Stream]], built and not installed yet. A row carries all that such a copy needs to be judged on its own (its place, the row before, its hash), and `unheaded-cli audit verify --events FILE` runs the same check over such rows, one JSON object a line (`chain.Row`), with no database. A program that checks them as they come gives `chain.Verify` the end of what it has checked (`Options.After`), so a day's file can be judged after the one before it.
+For the second and third there is an **anchor**: what the last whole check saw (the newest row's place and hash, the counts, one hash over all version 1 rows), in a file only the checking account writes, and in the journal. What was written after the last anchor can be written again unseen until the next one, a day at most. It finds an accident, a restore of an old backup, or someone who holds a login to the Well and nothing else. It is not a second record. **Only a copy of the events that has left the host settles the rest**: [[Audit Stream|Audit-Stream]], built and not installed yet. A row carries all that such a copy needs to be judged on its own (its place, the row before, its hash), and `unheaded-cli audit verify --events FILE` runs the same check over such rows, one JSON object a line (`chain.Row`), with no database. A program that checks them as they come gives `chain.Verify` the end of what it has checked (`Options.After`), so a day's file can be judged after the one before it.
 
 ### Checking it
 
@@ -69,7 +69,7 @@ WELL_PASSWORD_FILE=... unheaded-cli audit verify      # as audit_verifier; WELL_
 unheaded-cli audit verify --events rows.jsonl         # a copy, no database
 ```
 
-Exit 0 whole, 1 broken, 2 it could not look. `-o json` gives the report. It reads one snapshot, 500 rows at a time, as `audit_verifier` (migration 078), which may read this table and nothing else.
+Exit 0 whole, 1 broken, 2 it could not look. `-o json` gives the report. It reads one snapshot to its end, ten rows at a time, names the first hundred breaks nobody has accepted and counts all of them, as `audit_verifier` (migration 078), which may read this table and nothing else.
 
 `unheaded-audit-chain.timer` runs it daily at 03:05 as `unheaded-audit-chain` (uid 16767; not installed on any host yet, the unit's header says how) through `platform-schedule.sh`: `unheaded_schedule_last_exit_code{schedule="audit-chain"}` is the verdict.
 
@@ -81,6 +81,7 @@ Exit 0 whole, 1 broken, 2 it could not look. `-o json` gives the report. It read
 | `fork` | two rows follow the same one: two old programs at once, or a row put in with a hash made for the place |
 | `order` | a row stands elsewhere than it was written |
 | `version` | a hash version this program does not know, or version 1 after version 2 began: an old program still runs, or someone wants the actor left out |
+| `unreadable` | a row whose contents cannot be read: a time outside the years 1 to 9999, details nested deeper than 40 or over 4 MiB as text, a number past 1e41; in a file of events also a key given twice or half a character. No program of ours writes one and the function takes none; `ops_writer`'s plain INSERT and the owner's hand can |
 | `cut` | the anchor saw more rows |
 | `rewritten` | the anchor saw another hash at that row |
 | `legacy-changed` | the version 1 rows are not those the anchor saw, who acted included |
@@ -93,7 +94,7 @@ The daily check exited 1. In the digest, not a page: what it shows is done alrea
 2. `version` with a recent row: find the old program (`zhen-claude`, `zhen-agentd`, the overnight worker's binary) and replace it.
 3. `cut`, or `missing` at the start: was the Well restored from a backup, or a partition dropped? After a restore, move the anchor aside (`/var/lib/unheaded-audit-chain/anchor`); the next whole check begins a new one.
 4. Anything else: compare the row with the newest backup from before it changed ([[Well Backups|Well-Backups]]), and treat it as an intrusion until it is explained. Do not repair the row: a repair is one more change.
-5. Explained: add its mark and the reason to `/etc/unheaded/well/audit-chain-accepted`. The mark is this break of this row; the same row changed again has another. Accepted breaks stay in every report.
+5. Explained: add its mark and the reason to `/etc/unheaded/well/audit-chain-accepted`. The mark is this break of this row, as it is: the same row changed again has another, and so has a cut that goes deeper or that new rows were written after. So take the mark of a `cut` from the newest run. Accepted breaks stay in every report and do not count against its hundred.
 
 ### AuditChainNotChecked
 
@@ -101,7 +102,7 @@ Three days without a whole verdict, and not because the chain is broken: the Wel
 
 ### Writing to it
 
-Any program that writes `audit_events` goes through `pkg/audit/storage`, and that through two functions of the table's owner: `audit_chain_head()` locks the table against other writers until the commit and gives the end of the chain, `audit_chain_append()` takes a row there and nowhere else, with the Well's own time. A writer waits at most `WELL_AUDIT_LOCK_TIMEOUT` (5s; 1ms to 30s) and the event then counts as refused. Readers are never held up and cannot hold the lock. `ops_writer` still has its plain INSERT, for a program from before 078.
+Any program that writes `audit_events` goes through `pkg/audit/storage`, and that through two functions of the table's owner: `audit_chain_head()` locks the table against other writers until the commit and gives the end of the chain, `audit_chain_append()` takes a row there and nowhere else, with the Well's own time. A writer waits at most `WELL_AUDIT_LOCK_TIMEOUT` (5s; 1ms to 30s) and the event then counts as refused. Readers are never held up and cannot hold the lock. A program that stops between the two calls loses the lock after 3 seconds. That bound is the login's own to lift: somebody who has stolen `audit_writer` or `ops_writer` can hold the lock and stop every writer for as long as the connection lives; each event is then refused after 5 seconds and counted, `log_lock_waits` names the holder, and `pg_terminate_backend` ends it. `ops_writer` still has a plain INSERT on the columns of 022, for a program from before 078; it can give no place, no version and no `recorded_at`.
 
 ### No content keeps a record out
 
@@ -112,14 +113,14 @@ A model chooses part of what a record says, and PostgreSQL refuses a text with a
 | a NUL, a byte that is no UTF-8 | `\x00`, `\xff`: `\x` and two lower-case hex digits, one byte each |
 | a text that already reads so (`\x00` as four characters) | its backslash as `\x5c`: `\x5cx00`. Every `\xNN` therefore reads back as one byte, and any other backslash is itself |
 | a text over 1,024 bytes (the signature: 16,384) | its beginning, then `\x5c(cut: N bytes, sha384 ...)` |
-| in `details`: NaN, infinity, a number past the database's | `{"unstorable": "number", "value": "NaN"}` |
+| in `details`: NaN, infinity, a number of over 64 characters or outside 1e-40 to 1e40 | `{"unstorable": "number", "value": "NaN"}` |
 | in `details`: a string over 8,192 bytes; a value nested deeper than 32, of more than 5,000 parts, or too large for the row | `{"unstorable": "too long"}` or `"too large"`, with `bytes` and `sha384`; the largest go first, so a short value beside it stays |
 | in `details`: raw JSON, a value that has no JSON | `{"unstorable": "raw JSON", "value": ...}`, `{"unstorable": "value of type ...", "error": ...}` |
 | a key of its own named `unstorable` | `\x75nstorable` |
 | a type, severity or outcome that is not listed, an empty action, a time outside the years 1 to 9999 | `system`, `warning`, `failure`, `unknown`, the time the Well took it; what was given is in `details.unstorable` by the column's name |
 | an id that is there already | the id and `\x5c(again, row N)` |
 
-`WELL_AUDIT_MAX_DETAILS` (65536 bytes; 4096 to 1048576) is the size of `details`. Before that, the sinks cut a reason, an id or a name to a fixed length; `details.cut` then has the size and SHA-256 of the whole, by field, and of a tool name that is no plain identifier (`resource_id` is `invalid`). The columns of `llm_requests` and `zhen_actions` get the same escape, shortened to their width; `zhen_actions.parameters.unstorable` keeps what did not fit.
+`WELL_AUDIT_MAX_DETAILS` (65536 bytes; 4096 to 262144) is the size of `details`. Before that, the sinks cut a reason, an id or a name to a fixed length; `details.cut` then has the size and SHA-256 of the whole, by field, and of a tool name that is no plain identifier (`resource_id` is `invalid`). The columns of `llm_requests` and `zhen_actions` get the same escape, shortened to their width; `zhen_actions.parameters.unstorable` keeps what did not fit.
 
 A gate decision that `zhen_actions` refuses is an audit event all the same. Until 2026-12-26 it was in neither: a caller's name of more than 20 characters was enough.
 
@@ -131,8 +132,8 @@ The cause is then not the content: the Well is down, slow, or without a role. Th
 |---|---|
 | Any change through the Champion whose own row in `zhen_actions` cannot be written (`ErrAuditUnavailable`): files, cards, runbooks, reverts, memories, the schedule, a model switch. In `zhen-agentd` with `-action-store=pg` | A gate decision's row, and reads: they are counted (`champion_audit_write_failures_total`) |
 | `zhen-claude -audit-well` that finds no Well at its start: read-only for the whole run | The Well lost during a `zhen-claude` run: the change is made, the record is lost and counted. Its Champion has no action log |
-| A write that needs a person, when the queue cannot be written | `zhen-agentd -audit-well` that finds no Well at its start: a warning, and no audit trail until its next start |
-| An approved call: the executor claims it in the Well first, and does not start without `-action-store=pg` and an auditor | **Every `audit_events` row.** It is queued and written after the action, so its loss stops nothing: a full queue, a refused row, or up to 1,024 records when the program is killed |
+| A write that needs a person, when the queue cannot be written | `zhen-agentd -audit-well` that finds no Well at its start: no audit trail until its next start. `zhen_audit_trail_up` is 0, and the ticket `ZhenAuditTrailMissing` says so |
+| An approved call: the executor claims it in the Well first, and does not start without `-action-store=pg` and an auditor; with `-audit-well`, not without the Well's trail either | **Every `audit_events` row.** It is queued and written after the action, so its loss stops nothing: a full queue, a refused row, or up to 1,024 records when the program is killed |
 
 Retention only measures the table (class `audit-events`); no row is deleted. Dropping old partitions one day would show as `missing` at the start until its mark is accepted.
 

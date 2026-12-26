@@ -79,7 +79,9 @@ func newAuditVerifyCommand() *Command {
 		Name:  "verify",
 		Short: "Read the whole chain and name the first row where it breaks",
 		Long: `Read every row of the audit chain once and say whether it is whole, or where it
-breaks first and how: changed, missing, inserted, fork, order, version.
+breaks first and how: changed, missing, inserted, fork, order, version,
+unreadable. It reads to the end, names the first hundred breaks nobody has
+accepted and counts them all.
 
 It cannot see a tail that was cut off, or the chain written again from some row
 on, unless --anchor gives it what an earlier check saw (cut, rewritten,
@@ -242,22 +244,15 @@ func auditVerify(ctx context.Context, out *output.Writer, o verifyOptions) error
 
 func describeChain(r *chain.Report, anchor *chain.Anchor) string {
 	var b strings.Builder
-	accepted := 0
-	for _, f := range r.Findings {
-		if f.Accepted {
-			accepted++
-		}
-	}
-	if first := r.Broken(); first != nil {
+	first := r.Broken()
+	if first != nil {
 		fmt.Fprintf(&b, "BROKEN: %s\n", describeBreak(first))
-	} else if r.More {
-		fmt.Fprintf(&b, "BROKEN: more than %d breaks, all accepted; the rest was not read\n", len(r.Findings))
 	} else {
 		fmt.Fprintln(&b, "whole")
 	}
 	for i := range r.Findings {
 		f := &r.Findings[i]
-		if f == r.Broken() {
+		if f == first {
 			continue
 		}
 		word := "also"
@@ -266,15 +261,13 @@ func describeChain(r *chain.Report, anchor *chain.Anchor) string {
 		}
 		fmt.Fprintf(&b, "  %s: %s\n", word, describeBreak(f))
 	}
-	if r.More {
-		fmt.Fprintln(&b, "  the check stopped there")
-	}
-	fmt.Fprintf(&b, "rows: %d (%d to %d); version 1 rows before them: %d; accepted breaks: %d\n", r.Rows, r.FirstSeq, r.LastSeq, r.LegacyRows, accepted)
+	fmt.Fprintf(&b, "breaks: %d, accepted: %d; named here: %d\n", r.Breaks, r.Breaks-r.Open, len(r.Findings))
+	fmt.Fprintf(&b, "rows: %d (%d to %d); version 1 rows: %d\n", r.Rows, r.FirstSeq, r.LastSeq, r.LegacyRows)
 	if r.LegacyRows > 0 {
 		fmt.Fprintln(&b, "version 1 rows prove no actor, resource, source or severity")
 	}
 	if anchor != nil {
-		fmt.Fprintf(&b, "anchor: %s, row %d\n", anchor.At.UTC().Format(time.RFC3339), anchor.Seq)
+		fmt.Fprintf(&b, "anchor: %s, row %d; rows after it written again would not show\n", anchor.At.UTC().Format(time.RFC3339), anchor.Seq)
 	} else {
 		fmt.Fprintln(&b, "anchor: none; a tail cut off or a chain written again would not show")
 	}

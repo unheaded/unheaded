@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
+	"strings"
 )
 
 // Events is a Source over the events alone, one Row's JSON after another in
@@ -31,19 +33,17 @@ func (e Events) rows(keep func(*Row) bool) (*eventRows, error) {
 	if err != nil {
 		return nil, err
 	}
-	dec := json.NewDecoder(f)
-	dec.DisallowUnknownFields()
-	return &eventRows{f: f, dec: dec, keep: keep}, nil
+	return &eventRows{f: f, dec: json.NewDecoder(f), keep: keep}, nil
 }
 
 // Next implements Rows. The file is closed at its end or the first error.
 func (r *eventRows) Next(ctx context.Context) (*Row, error) {
 	for {
 		err := ctx.Err()
-		row := new(Row)
+		var line json.RawMessage
 		if err == nil {
 			r.n++
-			err = r.dec.Decode(row)
+			err = r.dec.Decode(&line)
 		}
 		if errors.Is(err, io.EOF) {
 			return nil, r.f.Close()
@@ -51,10 +51,45 @@ func (r *eventRows) Next(ctx context.Context) (*Row, error) {
 		if err != nil {
 			return nil, errors.Join(fmt.Errorf("event %d: %w", r.n, err), r.f.Close())
 		}
-		if r.keep(row) {
+		if row := eventRow(line, r.n); r.keep(row) {
 			return row, nil
 		}
 	}
+}
+
+// columns are the keys of a row's JSON.
+var columns = func() map[string]bool {
+	m := map[string]bool{}
+	for i, t := 0, reflect.TypeFor[Row](); i < t.NumField(); i++ {
+		name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+		m[name] = true
+	}
+	return m
+}()
+
+// eventRow is the row of one JSON value. One that is no row, or that two readers
+// may read differently, is a row that says so: a line somebody spoiled must not
+// end the check of all the others.
+func eventRow(line []byte, n int) *Row {
+	row := new(Row)
+	err := json.Unmarshal(line, row)
+	if strict := strictJSON(string(line)); strict != nil {
+		err = strict
+	}
+	var keys map[string]json.RawMessage
+	if err == nil {
+		err = json.Unmarshal(line, &keys)
+	}
+	for k := range keys {
+		// encoding/json takes a key in capitals for the same one.
+		if !columns[k] && err == nil {
+			err = errors.New("a key that no row has")
+		}
+	}
+	if err != nil {
+		row.Unreadable = fmt.Sprintf("event %d of the file: %v; sha384 %s", n, err, sha(string(line)))
+	}
+	return row
 }
 
 func (r *eventRows) first(ctx context.Context) (*Row, error) {

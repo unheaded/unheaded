@@ -7,6 +7,7 @@ import (
 	"context"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"unheaded/pkg/champion"
@@ -180,7 +181,10 @@ type metricsActionStore struct {
 
 	// types maps action.ID → ActionType so UpdateAction can label
 	// without rereading the row. Capped to bound memory growth in
-	// long-running daemons; eldest-first eviction is good enough.
+	// long-running daemons; eldest-first eviction is good enough. One store
+	// serves every Champion, so mu guards it: two writes at once end the
+	// process, and the audit records still queued with it.
+	mu          sync.Mutex
 	types       map[int64]string
 	maxRecorded int
 }
@@ -196,6 +200,8 @@ func newMetricsActionStore(inner champion.ActionStore) *metricsActionStore {
 func (m *metricsActionStore) LogAction(ctx context.Context, action *champion.Action) (int64, error) {
 	id, err := m.inner.LogAction(ctx, action)
 	if err == nil && id > 0 {
+		m.mu.Lock()
+		defer m.mu.Unlock()
 		// Bound memory: evict roughly half when the cache fills up.
 		if len(m.types) >= m.maxRecorded {
 			i := 0
@@ -214,13 +220,14 @@ func (m *metricsActionStore) LogAction(ctx context.Context, action *champion.Act
 
 func (m *metricsActionStore) UpdateAction(ctx context.Context, id int64, status, result, errMsg string, elapsedMs int) error {
 	err := m.inner.UpdateAction(ctx, id, status, result, errMsg, elapsedMs)
-	if at, ok := m.types[id]; ok {
-		championActionsTotal.WithLabelValues(at, status).Inc()
-		// Don't grow the map indefinitely.
-		delete(m.types, id)
-	} else {
-		championActionsTotal.WithLabelValues("unknown", status).Inc()
+	m.mu.Lock()
+	at, ok := m.types[id]
+	delete(m.types, id) // Don't grow the map indefinitely.
+	m.mu.Unlock()
+	if !ok {
+		at = "unknown"
 	}
+	championActionsTotal.WithLabelValues(at, status).Inc()
 	return err
 }
 

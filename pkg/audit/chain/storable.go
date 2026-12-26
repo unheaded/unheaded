@@ -305,19 +305,22 @@ func stringValue(s string) any {
 	return note("too long", "bytes", len(s), "sha384", sha(s), "start", begin(s, 256))
 }
 
-// numberRE is JSON's number. The database's numeric holds one of 64 characters
-// and an exponent of 400; one a float64 does not hold would keep the whole row
-// from whoever reads it into a map (DatabaseStorage.Get).
-var numberRE = regexp.MustCompile(`^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?([0-9]+))?$`)
+var numberRE = regexp.MustCompile(`^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$`)
 
+// numberValue is a number of at most 64 characters between 1e-40 and 1e40, or
+// its text. The database writes a number out in full, so a short one with a
+// large exponent would be a long row (078 refuses it past 1e41), and one no
+// float64 holds would keep the row from whoever reads it into a map.
 func numberValue(n json.Number) any {
-	if m := numberRE.FindStringSubmatch(n.String()); len(n) <= 64 && m != nil {
-		_, err := n.Float64()
-		if exp, _ := strconv.Atoi(m[1]); exp <= 400 && err == nil { // past an int, exp is the largest one
-			if zero, err := canonicalNumber(n.String()); err == nil && zero == "0" {
+	if len(n) <= 64 && numberRE.MatchString(n.String()) {
+		if c, err := canonicalNumber(n.String()); err == nil {
+			digits, e, _ := strings.Cut(strings.TrimPrefix(c, "-"), "e")
+			if c == "0" {
 				return 0 // the database has no -0, and version 1 tells it from 0
 			}
-			return n
+			if exp, _ := strconv.Atoi(e); exp+len(digits) > -40 && exp+len(digits) <= 40 {
+				return n
+			}
 		}
 	}
 	return note("number", "value", stringValue(n.String()))
@@ -354,10 +357,12 @@ func (b *budget) storable(v any, depth int) (any, bool) {
 	case reflect.Float32, reflect.Float64:
 		if f := rv.Float(); math.IsNaN(f) || math.IsInf(f, 0) {
 			return note("number", "value", strconv.FormatFloat(f, 'g', -1, 64)), true
-		} else if f == 0 {
-			return 0, true
 		}
-		return v, true
+		text, err := marshal(v)
+		if err != nil {
+			return note("number", "error", begin(err.Error(), 256)), true
+		}
+		return numberValue(json.Number(text)), true
 	case reflect.Pointer:
 		if rv.IsNil() {
 			return nil, true

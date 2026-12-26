@@ -27,7 +27,7 @@ const EnvLockTimeout = "WELL_AUDIT_LOCK_TIMEOUT"
 const DefaultLockTimeout = 5 * time.Second
 
 // EnvMaxDetails is how many bytes of JSON one event's details may be, 4096 to
-// 1048576; what is over it is kept as its size and hash (chain.RowOf).
+// 262144; what is over it is kept as its size and hash (chain.RowOf).
 const EnvMaxDetails = "WELL_AUDIT_MAX_DETAILS"
 
 func maxDetails() (int, error) {
@@ -36,8 +36,8 @@ func maxDetails() (int, error) {
 		return chain.DefaultMaxDetails, nil
 	}
 	n, err := strconv.Atoi(v)
-	if err != nil || n < 4096 || n > 1<<20 {
-		return 0, fmt.Errorf("%s=%q: want a number of bytes, 4096 to 1048576", EnvMaxDetails, v)
+	if err != nil || n < 4096 || n > 1<<18 {
+		return 0, fmt.Errorf("%s=%q: want a number of bytes, 4096 to 262144", EnvMaxDetails, v)
 	}
 	return n, nil
 }
@@ -126,7 +126,7 @@ func (ds *DatabaseStorage) StoreBatch(ctx context.Context, events []*audit.Audit
 // hash. An id that is there already does not keep the event out: it gets one
 // that says so.
 func appendRow(ctx context.Context, tx *sql.Tx, r *chain.Row) error {
-	const query = `SELECT ` + rowColumns + ` FROM audit_chain_append($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::jsonb, $16, $17, $18, $19, $20::smallint, $21, $22)`
+	const query = rowHead + `audit_chain_append($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::jsonb, $16, $17, $18, $19, $20::smallint, $21, $22)` + rowTail
 	insert := func() (*chain.Row, error) {
 		return scanRow(tx.QueryRowContext(ctx, query,
 			r.ID, time.UnixMicro(*r.OccurredAt).UTC(), r.Type, r.Severity, r.Action, r.Outcome,
@@ -164,16 +164,40 @@ func (ds *DatabaseStorage) headHash(ctx context.Context) (string, error) {
 	return hash, err
 }
 
-// rowColumns reads a chain.Row: the times as whole microseconds, so neither the
-// session's time zone nor the driver has a part in the hash.
-const rowColumns = `id, CASE WHEN isfinite(occurred_at) THEN (extract(epoch FROM occurred_at) * 1000000)::bigint END,
-			event_type, severity, action, outcome,
-			actor_id, actor_type, actor_name,
-			resource_id, resource_type,
-			source_ip, source_service, request_id,
-			details::text, previous_hash, hash, signature,
-			CASE WHEN isfinite(recorded_at) THEN (extract(epoch FROM recorded_at) * 1000000)::bigint END,
-			hash_version, chain_seq, chain_hash`
+// rowHead and rowTail read a chain.Row from what stands between them (e). The
+// times are whole microseconds, so neither the session's time zone nor the
+// driver has a part in the hash.
+//
+// A row that would end the check is not read: a time that does not fit, JSON
+// nested so deep or so large that the server or this program could not hold it
+// (078's function takes none, but ops_writer inserts without it, and the
+// owner's hand has no limit). It comes with what is left of it short, why, and
+// a hash over the whole row, so that a mark on it is a mark on that row.
+const (
+	rowHead = `SELECT left(e.id, 1024),
+			CASE WHEN u.why IS NULL THEN (extract(epoch FROM e.occurred_at) * 1000000)::bigint END,
+			e.event_type, e.severity, CASE WHEN u.why IS NULL THEN e.action ELSE '' END, e.outcome,
+			CASE WHEN u.why IS NULL THEN e.actor_id END, CASE WHEN u.why IS NULL THEN e.actor_type END, CASE WHEN u.why IS NULL THEN e.actor_name END,
+			CASE WHEN u.why IS NULL THEN e.resource_id END, CASE WHEN u.why IS NULL THEN e.resource_type END,
+			CASE WHEN u.why IS NULL THEN e.source_ip END, CASE WHEN u.why IS NULL THEN e.source_service END, CASE WHEN u.why IS NULL THEN e.request_id END,
+			CASE WHEN u.why IS NULL THEN e.details::text ELSE '' END, left(e.previous_hash, 1024), e.hash, CASE WHEN u.why IS NULL THEN e.signature ELSE '' END,
+			CASE WHEN ` + goodRecorded + ` THEN (extract(epoch FROM e.recorded_at) * 1000000)::bigint END,
+			e.hash_version, e.chain_seq, e.chain_hash,
+			coalesce(u.why || '; hash ' || hash_record_extended(e, 0), '')
+		FROM `
+	rowTail = ` e CROSS JOIN LATERAL (SELECT CASE
+			WHEN NOT (` + goodOccurred + `) THEN 'occurred_at is outside the years 1 to 9999'
+			WHEN NOT (` + goodRecorded + `) THEN 'recorded_at is outside the years 1 to 9999'
+			WHEN octet_length(e.id) + octet_length(e.action) + octet_length(e.previous_hash) + octet_length(e.signature) + octet_length(concat(e.actor_id, e.actor_type,
+				e.actor_name, e.resource_id, e.resource_type, e.source_ip, e.source_service, e.request_id)) > 262144 THEN 'its texts are over 256 KiB'
+			WHEN jsonb_path_exists(e.details, '$.**{41 to last}') THEN 'details are nested deeper than 40'
+			WHEN jsonb_path_exists(e.details, '$.** ? (@.type() == "number" && (@ >= 1e41 || @ <= -1e41 || (@ < 1e-41 && @ > -1e-41 && @ != 0)))') THEN 'details hold a number past 1e41'
+			WHEN octet_length(e.details::text) > 4194304 THEN 'details are over 4 MiB as text'
+			END AS why OFFSET 0) u`
+	goodOccurred = `e.occurred_at >= '0001-01-01 00:00:00+00' AND e.occurred_at < '10000-01-01 00:00:00+00'`
+	goodRecorded = `e.recorded_at >= '0001-01-01 00:00:00+00' AND e.recorded_at < '10000-01-01 00:00:00+00'`
+	rowsOfTable  = rowHead + Table + rowTail
+)
 
 func scanRow(row scanner) (*chain.Row, error) {
 	var r chain.Row
@@ -182,7 +206,7 @@ func scanRow(row scanner) (*chain.Row, error) {
 		&r.ResourceID, &r.ResourceType,
 		&r.SourceIP, &r.SourceService, &r.RequestID,
 		&r.Details, &r.PreviousHash, &r.Hash, &r.Signature,
-		&r.RecordedAt, &r.Version, &r.Seq, &r.ChainHash)
+		&r.RecordedAt, &r.Version, &r.Seq, &r.ChainHash, &r.Unreadable)
 	if err != nil {
 		return nil, err
 	}
@@ -206,24 +230,24 @@ func (ds *DatabaseStorage) VerifyIntegrity(ctx context.Context, opt chain.Option
 type source struct{ tx *sql.Tx }
 
 func (s source) Legacy(ctx context.Context) (chain.Rows, error) {
-	const declare = `DECLARE audit_legacy NO SCROLL CURSOR FOR SELECT ` + rowColumns + ` FROM ` + Table + ` WHERE chain_seq IS NULL ORDER BY occurred_at, id`
+	const declare = `DECLARE audit_legacy NO SCROLL CURSOR FOR ` + rowsOfTable + ` WHERE e.chain_seq IS NULL ORDER BY e.occurred_at, e.id`
 	_, err := s.tx.ExecContext(ctx, declare)
-	return &pages{tx: s.tx, fetch: `FETCH FORWARD 500 FROM audit_legacy`}, err
+	return &pages{tx: s.tx, fetch: `FETCH FORWARD 10 FROM audit_legacy`}, err
 }
 
 func (s source) Chained(ctx context.Context) (chain.Rows, error) {
-	const declare = `DECLARE audit_chained NO SCROLL CURSOR FOR SELECT ` + rowColumns + ` FROM ` + Table + ` WHERE chain_seq IS NOT NULL ORDER BY chain_seq, id`
+	const declare = `DECLARE audit_chained NO SCROLL CURSOR FOR ` + rowsOfTable + ` WHERE e.chain_seq IS NOT NULL ORDER BY e.chain_seq, e.id`
 	_, err := s.tx.ExecContext(ctx, declare)
-	return &pages{tx: s.tx, fetch: `FETCH FORWARD 500 FROM audit_chained`}, err
+	return &pages{tx: s.tx, fetch: `FETCH FORWARD 10 FROM audit_chained`}, err
 }
 
 func (s source) First(ctx context.Context) (*chain.Row, error) {
-	const query = `SELECT ` + rowColumns + ` FROM ` + Table + ` WHERE chain_seq IS NOT NULL ORDER BY chain_seq, id LIMIT 1`
+	const query = rowsOfTable + ` WHERE e.chain_seq IS NOT NULL ORDER BY e.chain_seq, e.id LIMIT 1`
 	return oneRow(s.tx.QueryRowContext(ctx, query))
 }
 
 func (s source) ByHash(ctx context.Context, hash string) (*chain.Row, error) {
-	const query = `SELECT ` + rowColumns + ` FROM ` + Table + ` WHERE hash = $1::text OR chain_hash = $1::text LIMIT 1`
+	const query = rowsOfTable + ` WHERE e.hash = $1::text OR e.chain_hash = $1::text LIMIT 1`
 	return oneRow(s.tx.QueryRowContext(ctx, query, hash))
 }
 
@@ -242,7 +266,8 @@ func oneRow(row *sql.Row) (*chain.Row, error) {
 	return r, err
 }
 
-// pages reads a cursor.
+// pages reads a cursor, ten rows at a time: a row is 5 MiB at most, and the
+// daily check has 256 MiB.
 type pages struct {
 	tx    *sql.Tx
 	fetch string

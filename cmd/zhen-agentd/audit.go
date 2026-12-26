@@ -45,12 +45,17 @@ func runIDFrom(ctx context.Context) string {
 type agentdAudit struct {
 	auditor claudebridge.Auditor // nil: audit off
 	well    *claudebridge.WellAuditor
-	wotan   *claudebridge.WotanAuditor
+	// wantWell is -audit-well: a trail that was asked for.
+	wantWell bool
+	wotan    *claudebridge.WotanAuditor
 	// client is the one Wotan client (-audit-wotan), also used for the
 	// critical-alert hold (pkg/critalert); nil without -audit-wotan.
 	client  *wotanClient.Client
 	closers []func()
 }
+
+// wellMissing reports a trail that was asked for and is not there.
+func (a *agentdAudit) wellMissing() bool { return a.wantWell && a.well == nil }
 
 func (a *agentdAudit) close() {
 	if a == nil {
@@ -91,7 +96,7 @@ func auditDSNs() (events, requests string) {
 // a startup error. A Well that cannot be reached is a loud warning: the
 // zhen_actions trail (action-store) still records every gate decision.
 func buildAgentdAudit(ctx context.Context, wantWell, wantWotan bool) (*agentdAudit, error) {
-	a := &agentdAudit{}
+	a := &agentdAudit{wantWell: wantWell}
 	var chain claudebridge.MultiAuditor
 	if wantWell {
 		events, requests := auditDSNs()
@@ -99,6 +104,7 @@ func buildAgentdAudit(ctx context.Context, wantWell, wantWotan bool) (*agentdAud
 			return nil, fmt.Errorf("-audit-well needs %s (unheaded_ops as audit_writer), or %s (as ops_writer) for request rows too", envWellAuditDSN, envWellOpsDSN)
 		}
 		w, err := agentdWellAuditor(ctx, events, requests, a)
+		claudebridge.AuditTrailUp(err == nil)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "zhen-agentd: WARNING — -audit-well: the Well is unreachable (%v); llm_requests and audit_events are not recorded\n", err)
 		} else {

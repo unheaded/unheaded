@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"unheaded/pkg/audit"
 )
@@ -65,6 +66,24 @@ type Row struct {
 	Version       *int64  `json:"hash_version"`
 	Seq           *int64  `json:"chain_seq"`
 	ChainHash     *string `json:"chain_hash"` // version 2, SHA-384
+
+	// Unreadable says why whoever gives the row could not give all of it, with a
+	// hash of what it is (pkg/audit/storage), or why it is not one row (Events).
+	// The check names such a row and goes on.
+	Unreadable string `json:"unreadable,omitempty"`
+}
+
+// identity is one string for all the row holds: its hash, or that of its fields
+// where it cannot be hashed as a row.
+func (r *Row) identity() string {
+	if contents, err := r.ComputeV2(); err == nil {
+		return contents
+	}
+	b, err := json.Marshal(r)
+	if err != nil {
+		return "unreadable: " + err.Error() // not reached: texts and numbers
+	}
+	return "unreadable: " + sha(string(b))
 }
 
 // ComputeV2 is the version 2 hash: SHA-384 (ADR-159) over every column but the
@@ -72,9 +91,12 @@ type Row struct {
 // its name, whether it is there, and its value, the name and the value with
 // their lengths before them, so no two rows give one input.
 func (r *Row) ComputeV2() (string, error) {
+	if r.Unreadable != "" {
+		return "", errors.New(r.Unreadable)
+	}
 	details, err := canonicalJSON(r.Details)
 	if err != nil {
-		return "", fmt.Errorf("event %q: details: %w", r.ID, err)
+		return "", fmt.Errorf("details: %w", err)
 	}
 	h := sha512.New384()
 	field := func(name string, value *string) {
@@ -176,22 +198,116 @@ func goJSON(text string, exact bool) (string, error) {
 
 // canonicalJSON is one byte string for every way to write the same JSON
 // value: keys sorted, numbers as their digits and exponent, every string and
-// container with its length before it.
+// container with its length before it. A text that readers take for different
+// values (strictJSON) has none.
 func canonicalJSON(text string) ([]byte, error) {
+	if err := strictJSON(text); err != nil {
+		return nil, err
+	}
 	dec := json.NewDecoder(strings.NewReader(text))
 	dec.UseNumber()
 	var v any
 	if err := dec.Decode(&v); err != nil {
 		return nil, err
 	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, errors.New("more than one JSON value")
-	}
 	var b bytes.Buffer
 	if err := writeJSON(&b, v); err != nil {
 		return nil, err
 	}
 	return b.Bytes(), nil
+}
+
+// maxNesting is past what a program of ours writes (maxDepth) and what the Well
+// gives (pkg/audit/storage).
+const maxNesting = 1000
+
+// strictJSON refuses a text that is not one JSON value with one meaning: a key
+// twice in an object, of which one reader takes the first and another the last;
+// half a surrogate pair or a byte that is no UTF-8, which a decoder changes; and
+// one nested too deep to be read safely.
+func strictJSON(text string) error {
+	if !utf8.ValidString(text) {
+		return errors.New("a byte that is no UTF-8")
+	}
+	depth := 0
+	inText := false
+	for i := 0; i < len(text); i++ {
+		switch c := text[i]; {
+		case inText && c == '\\':
+			n, err := escapeLen(text[i:])
+			if err != nil {
+				return err
+			}
+			i += n - 1
+		case c == '"':
+			inText = !inText
+		case !inText && (c == '[' || c == '{'):
+			if depth++; depth > maxNesting {
+				return fmt.Errorf("nested deeper than %d", maxNesting)
+			}
+		case !inText && (c == ']' || c == '}'):
+			depth--
+		}
+	}
+	if !json.Valid([]byte(text)) {
+		return errors.New("not one JSON value")
+	}
+	return oneOfEachKey(json.NewDecoder(strings.NewReader(text)))
+}
+
+// escapeLen is the length of the escape s begins with, both halves of a
+// surrogate pair as one.
+func escapeLen(s string) (int, error) {
+	unit := func(s string) (uint64, bool) {
+		if len(s) < 6 || s[0] != '\\' || s[1] != 'u' {
+			return 0, false
+		}
+		n, err := strconv.ParseUint(s[2:6], 16, 16)
+		return n, err == nil
+	}
+	first, ok := unit(s)
+	switch {
+	case !ok:
+		return 2, nil // json.Valid judges it
+	case first < 0xd800 || first > 0xdfff:
+		return 6, nil
+	}
+	if second, ok := unit(s[6:]); ok && first < 0xdc00 && second >= 0xdc00 && second <= 0xdfff {
+		return 12, nil
+	}
+	return 0, errors.New("half a surrogate pair")
+}
+
+// oneOfEachKey reads one valid value.
+func oneOfEachKey(dec *json.Decoder) error {
+	dec.UseNumber()
+	token, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	open, ok := token.(json.Delim)
+	if !ok {
+		return nil
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		if open == '{' {
+			key, err := dec.Token()
+			if err != nil {
+				return err
+			}
+			k, _ := key.(string)
+			if seen[k] {
+				return fmt.Errorf("the key %.64q twice in one object", k)
+			}
+			seen[k] = true
+		}
+		if err := oneOfEachKey(dec); err != nil {
+			return err
+		}
+	}
+	_, err = dec.Token()
+	return err
 }
 
 func writeJSON(b *bytes.Buffer, v any) error {
