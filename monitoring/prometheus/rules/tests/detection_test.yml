@@ -371,3 +371,16 @@ tests:
       - eval_time: 30m
         alertname: AlertMailVolumeHigh
         exp_alerts: []
+  # Two mails, a restart of the mailer, and three more in the last hour: the
+  # new count has passed the old one, and what is taken off must not hide it.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",urgency="page",outcome="sent"}'
+        values: '2x89 _x2 0x3 1x5 2x5 3x60'
+    alert_rule_test:
+      - eval_time: 104m
+        alertname: AlertMailVolumeHigh
+        exp_alerts: []
+      - eval_time: 130m
+        alertname: AlertMailVolumeHigh
+        exp_alerts: *mail_volume

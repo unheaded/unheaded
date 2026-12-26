@@ -398,6 +398,10 @@ promote:
     urgency: ticket
     reason: >-
       East has read 68 C against a 70 C mark; no SLO sees heat.
+  - alert: HostRebootLoop
+    urgency: ticket
+    reason: >-
+      A host that reboots every few minutes never leaves start_grace, so no SLO burns for it. The digest.
   - alert: UnitFailed
     urgency: page
     reason: >-

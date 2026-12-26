@@ -77,10 +77,13 @@ groups:
       # a capped-hour outcome counts too, so a held mail is seen. The mailer
       # makes a series at the first mail of each urgency and outcome, which
       # increase() does not count: the form is the generated rules' own
-      # (cmd/warden/rules.go, firstCount).
+      # (cmd/warden/rules.go, firstCount). That form takes the count of an hour
+      # before off, also when the mailer restarted since and its new count has
+      # passed the old one: increase() knows a restart, so either may say it.
       - alert: AlertMailVolumeHigh
         expr: |
-          sum(
+          sum(increase(unheaded_alert_mailer_messages_total{outcome=~"sent|capped-hour"}[1h])) >= 3
+          or sum(
             (last_over_time(unheaded_alert_mailer_messages_total{outcome=~"sent|capped-hour"}[1h]) - last_over_time(unheaded_alert_mailer_messages_total{outcome=~"sent|capped-hour"}[1h] offset 1h) >= 0)
               or last_over_time(unheaded_alert_mailer_messages_total{outcome=~"sent|capped-hour"}[1h])
           ) >= 3
