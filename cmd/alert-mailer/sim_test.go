@@ -452,7 +452,11 @@ func TestTheSimulationOverAllStates(t *testing.T) {
 		if sc.bySetting {
 			day += " (the settings ask for it; the mail says so)"
 		}
-		fmt.Fprintf(&b, "| %s | %d | %d, %d | %d, %d | %d | %d | %s | %s |\n", sc.name, worlds[sc.name], r.westDigests, r.westPages, r.eastDigests, r.eastPages, r.clears,
+		name := sc.name
+		if sc.maybeEastPage {
+			name += " (in some orders one page of east's more, in the minute west is back)"
+		}
+		fmt.Fprintf(&b, "| %s | %d | %d, %d | %d, %d | %d | %d | %s | %s |\n", name, worlds[sc.name], r.westDigests, r.westPages, r.eastDigests, r.eastPages, r.clears,
 			r.westDigests+r.westPages+r.eastDigests+r.eastPages+r.clears, day, owed)
 		total += worlds[sc.name]
 	}
