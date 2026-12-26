@@ -181,8 +181,11 @@ func main() {
 		log.Fatal().Err(err).Str("type", config.StoreType).Str("data_dir", config.StoreDataDir).
 			Msg("persistent store failed to open; refusing to start")
 	}
+	ready := &busReady{admin: config.AdminEnabled}
 	if msgStore != nil {
 		log.Info().Str("type", config.StoreType).Str("data_dir", config.StoreDataDir).Msg("persistent store initialized")
+		ready.store = &watchedStore{MessageStore: msgStore}
+		msgStore = ready.store
 	}
 
 	// Cluster mode: fail-fast if the operator passed cluster flags. The
@@ -239,6 +242,7 @@ func main() {
 	// Create API server
 	apiServer := api.NewServer(roomManager, memberManager, messageWotan, config.PendingApprovalTimeout)
 	apiServer.TopicConfig = topicCfg
+	ready.topics = topicCfg
 	apiServer.Store = msgStore // Wire persistent store (nil = memory-only)
 	if err := configureAdmin(apiServer, config.AdminEnabled); err != nil {
 		log.Fatal().Err(err).Msg("admin endpoints")
@@ -254,7 +258,7 @@ func main() {
 	log.Info().Msg("initialized_rate_limiter")
 
 	// Setup HTTP server with REST API and middleware chain
-	httpMux := setupHTTPRoutes(apiServer, config.AdminEnabled, m)
+	httpMux := setupHTTPRoutes(apiServer, ready, m)
 	httpHandler := setupMiddleware(httpMux, rateLimiter, config.CORSOrigins)
 
 	// Service auth (AUTH_ENABLED=true, ADR-103 §6): every HTTP request and
@@ -267,6 +271,7 @@ func main() {
 		log.Fatal().Err(err).Msg("auth configuration unusable (ADR-103)")
 	}
 	apiServer.RequireIdentity = authCfg.Enabled
+	ready.identity = authCfg.Enabled
 	srvHandler = httputil.SecurityHeaders(httputil.NewServiceMetrics("wotan").Instrument(httpMux, srvHandler))
 
 	httpServer := &http.Server{
@@ -394,6 +399,7 @@ func main() {
 			Bool("tls", config.EnableTLS).
 			Msg("starting_grpc_server (ChatStream + TopicStream)")
 
+		ready.grpc.Store(true)
 		if err := grpcServer.Serve(lis); err != nil {
 			log.Fatal().Err(err).Msg("grpc_server_error")
 		}
@@ -414,6 +420,7 @@ func main() {
 	<-stop
 
 	log.Info().Msg("shutdown_signal_received")
+	ready.draining.Store(true)
 
 	// Cancel the background-task context first so ticker goroutines
 	// observe Done() and exit cleanly. Without this they ride past the
@@ -580,18 +587,13 @@ func wotanAuth(h http.Handler, cfg auth.ServiceAuthConfig) (http.Handler, []grpc
 }
 
 // setupHTTPRoutes configures HTTP endpoints
-func setupHTTPRoutes(s *api.Server, adminEnabled bool, m *metrics.Metrics) *http.ServeMux {
+func setupHTTPRoutes(s *api.Server, ready *busReady, m *metrics.Metrics) *http.ServeMux {
 	mux := http.NewServeMux()
 
 	// Observability endpoints (no rate limiting)
 	mux.Handle("/metrics", prom.Handler())
 	mux.HandleFunc("/health", httputil.ProbeMethods(s.Health))
-	mux.HandleFunc("/ready", httputil.ProbeMethods(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		if _, err := w.Write([]byte(`{"status":"ready"}`)); err != nil {
-			log.Error().Err(err).Msg("failed to write ready response")
-		}
-	}))
+	mux.HandleFunc("/ready", httputil.ProbeMethods(ready.handler))
 
 	// Topic pub/sub endpoints (Fae Chamber message bus)
 	mux.HandleFunc("/api/v1/topics/", s.TopicRouter)
@@ -604,7 +606,7 @@ func setupHTTPRoutes(s *api.Server, adminEnabled bool, m *metrics.Metrics) *http
 	mux.HandleFunc("/api/v1/messages", s.GetMessages)
 
 	// Admin endpoints
-	if adminEnabled {
+	if ready.admin {
 		mux.HandleFunc("/api/v1/admin/pending", s.GetPendingMembers)
 		mux.HandleFunc("/api/v1/admin/approve", s.ApproveMember)
 		mux.HandleFunc("/api/v1/admin/approve-all", s.ApproveAllMembers)
