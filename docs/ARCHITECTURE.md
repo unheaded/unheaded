@@ -383,7 +383,7 @@ own each item (index: `docs/adr/ADR-INDEX.md`; open work: `docs/sweeps/OUTSTANDI
 | Item | Where it lives now |
 |---|---|
 | Wotan multi-node clustering | ADR-064 (active/active, Raft membership; not started) |
-| Service auth, RBAC, key distribution | ADR-103 (Ed25519 service JWTs; not built), ADR-099 (control profiles) |
+| Service auth, RBAC, key distribution | ADR-103 (Ed25519 service JWTs, `pkg/auth`, `cmd/unheaded-auth`), ADR-099 (control profiles) |
 | Internal TLS | ADR-034 (mTLS), ADR-105 (hybrid ML-KEM); FND-017 |
 | Compliance (NIST 800-53, CIS, FedRAMP, ISO 27001, SOC 2) | ADR-097 (crosswalk), ADR-098 (findings register), ADR-099 (remediation as code) |
 | Alerting | ADR-100 (SLO-only alerting, built) |

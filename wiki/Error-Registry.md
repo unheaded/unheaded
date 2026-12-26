@@ -11,7 +11,7 @@ The protocol's 8-bit error codes: what each means, its blast radius, and what a 
 | `0x02` | Domain | VERSION_NOT_SUPPORTED | Drop silently (no response) |
 | `0x03` | Flow | FLOW_LABEL_INVALID | Drop, optional error response |
 | `0x04` | Flow | ARITHMETIC_OVERFLOW | Reject the operation; never crash |
-| `0x05` | Flow | WOTAN_HELPER_BOUNDS_CHECK_FAILED | Helper returns error, memory untouched |
+| `0x05` | Flow | WOTAN_BOUNDS_CHECK_FAILED | Helper returns error, memory untouched |
 | `0x06` | Domain | MULTIPLE_HBH_HEADERS | Drop immediately, no response |
 | `0x07` | Domain | UNKNOWN_CRITICAL_TLV | Drop (critical bit C=1), optional error response |
 | `0x08` | Domain | WAL_SEQNO_DISCONTINUITY | Alert, replay from last good seqno |
@@ -40,8 +40,8 @@ Implementations send grease values occasionally (fixed and pattern-based) so rec
 ## Notes
 
 - `0x01` covers two checks: the Monad's CRC-16/CCITT-FALSE over octets 0x00–0x11, and the Wotan WAL entry's CRC-32 / HMAC-SHA256.
-- Names and meanings follow draft-06 Section 11.10 (e.g. `0x05` is `WOTAN_BOUNDS_CHECK_FAILED`; `0x09` is first of all "no space for the Monad in the packet").
-- The registry is a spec artifact; the codes are not yet one shared constant set in `pkg/` or `ebpf/`.
+- Names and meanings follow draft-06 Section 11.10 (e.g. `0x09` is first of all "no space for the Monad in the packet").
+- In Go the codes, names and levels are `pkg/protocol/errors`; `ebpf/monad-common` has its own copy.
 
 ---
 
