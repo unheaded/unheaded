@@ -74,12 +74,16 @@ func (ds *DatabaseStorage) Store(ctx context.Context, event *audit.AuditEvent) e
 // StoreBatch puts events at the end of the chain in one transaction, in their
 // order: all of them or none.
 func (ds *DatabaseStorage) StoreBatch(ctx context.Context, events []*audit.AuditEvent) error {
-	rows := make([]*chain.Row, 0, len(events))
+	type entry struct {
+		event *audit.AuditEvent
+		row   *chain.Row
+	}
+	batch := make([]entry, 0, len(events))
 	for _, event := range events {
 		if event == nil {
 			return errors.New("audit storage: no event")
 		}
-		rows = append(rows, chain.RowOf(event, ds.maxDetails))
+		batch = append(batch, entry{event, chain.RowOf(event, ds.maxDetails)})
 	}
 	// Read committed: the read after the lock has to see what the writer before
 	// this one committed, whatever the role's default is.
@@ -96,7 +100,8 @@ func (ds *DatabaseStorage) StoreBatch(ctx context.Context, events []*audit.Audit
 	if err := tx.QueryRowContext(ctx, `SELECT head_now, head_seq, head_hash FROM audit_chain_head()`).Scan(&now, &seq, &last); err != nil {
 		return fmt.Errorf("audit chain: its end, and the lock on it: %w", err)
 	}
-	for _, r := range rows {
+	for _, e := range batch {
+		r := e.row
 		seq++
 		if err := r.Place(seq, last, now); err != nil {
 			return err
@@ -109,8 +114,8 @@ func (ds *DatabaseStorage) StoreBatch(ctx context.Context, events []*audit.Audit
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	for i, r := range rows {
-		event := events[i]
+	for _, e := range batch {
+		event, r := e.event, e.row
 		event.ID, event.PreviousHash, event.Hash = r.ID, r.PreviousHash, r.Hash
 		event.HashVersion, event.ChainSeq, event.ChainHash = chain.Version2, *r.Seq, *r.ChainHash
 	}

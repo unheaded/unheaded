@@ -300,7 +300,7 @@ func addSeeds(f *testing.F) {
 	f.Add("ev-1", "system", "act", "alice", "k", "v", 1.5, int64(1_766_000_000), byte(0))
 	f.Add("", "", "", "", "", "", math.NaN(), int64(0), byte(1))
 	f.Add("a\x00", "auth\xff.login", "\x00", `\x00`, "unstorable", "\xed\xa0\x80", math.Inf(1), int64(math.MaxInt64), byte(2))
-	f.Add("ev-1", "system", "act", "bob", "k\x00", "-0.0e-0", -0.0, int64(math.MinInt64), byte(4))
+	f.Add("ev-1", "system", "act", "bob", "k\x00", "-0.0e-0", math.Copysign(0, -1), int64(math.MinInt64), byte(4))
 	f.Add("x", "system", "act", "bob", "k", `{"a":"\u0000","a":"\ud800"}`, 5e-324, int64(1), byte(5))
 	f.Add("x", "system", "act", "bob", "k", `1e999999999999999999999`, math.MaxFloat64, int64(1), byte(4))
 	f.Add("x", "system", "act", "bob", "k", "deep", 1.0, int64(255), byte(6))
