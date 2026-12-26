@@ -52,7 +52,7 @@ By kind:
 | `runtime` | container | `docker` (the default) or `lxd`, which needs `outside` |
 | `form` | series, volume | series: `present`, `timestamp` or `over`. volume: `counter` or `gauge` |
 | `over` | series | With `form: over`, the PromQL that is true when there is too much of it. `max_silence` is then how long it must hold, as `for:` in a rule, and has to be given. It must read the series of `match`, with the same `host` or `instance` label, compare it with something, close its brackets and hold no comment: such a row has no absence to be missed by, so one that is about nothing would be quiet for ever |
-| `produced_by` | series, volume, file | The unit or container that makes it |
+| `produced_by` | series, volume, file, scrape | The unit or container that makes it. scrape: the container that answers, an expected `container` row of the same host, reached by a port it publishes or by its service's name (the gate compares them); a program of the host itself has none. It ties a planned-stop mark for that container to the row: [Planned stops](#planned-stops) |
 | `min_volume` | file, volume | file: the least size in bytes. volume: the least median worth judging |
 | `account` | file | The account that writes the file: a name of the host's own accounts, or a number. A file anybody else owns is missing; a directory many accounts may write to makes that worth saying. An account the host does not have is refused when its warden starts. Left out, the owner is not asked |
 | `volume` | volume | The row's own baseline, in place of `defaults.volume` |
@@ -61,7 +61,8 @@ By kind:
 | `url`, `tls_name` | scrape, ready, page, job `*` | What the host's warden asks: scheme, IP address, port and path. A `ready` one ends in `/ready`: `/health` answers 200 while a program cannot do its work. `tls_name` is the name the certificate must carry when it is not the address |
 | `expect_status` | page | Statuses that also mean present, 200 to 499 |
 | `depends_on` | ready | The signal of an expected `boot: manual` unit row on the same host. The signal must be a `unit` row with a unit file in the tree. While that unit is not started the row waits: the beat counts it and names it. Nothing else excuses an absence |
-| `behind` | page | The same for a page. While that unit is not started the page is named as waiting for a manual start. See [page](#page) |
+| `waits_for` | ready, scrape | The signal of an expected `scrape` row of the same host, without which this one cannot be judged: what the program needs (huginn: VictoriaMetrics), or what answers at the same address (the federation: VictoriaMetrics). While that target is down or gone its own row says so and this row's `not-ready` or `down` is quiet; once it is back this row has its whole window again. Refused: the row's own target, a row whose rule is held back or whose module may be off, and one that waits for something itself, because then nobody would speak. A `ready` row needs `service` and `job` for it. Only the rule reads it, never the warden |
+| `behind` | page | The same as `depends_on` for a page. While that unit is not started the page is named as waiting for a manual start. See [page](#page) |
 | `hand_why` | ready, page | Why the row hangs on a unit that starts another program than its own. Required then, refused otherwise |
 | `service`, `job` | ready | The label and the scrape job of its readiness gauge; they go together |
 | `instance` | scrape, ready | One target of a job that has several |
@@ -197,7 +198,7 @@ Each section is where an alert about that kind leads. "Judged by the warden" hol
 
 ### scrape
 
-`match` is a scrape job. Missing: Prometheus gets no figures from the program, so every alert that reads them is blind. Judged by `ExpectedScrapeDown`: every sample of the job's `up` in the window is 0 (`finding: down`), or there is none (`absent`), in both cases once the stack has run for the window. A job that only VictoriaMetrics scrapes reaches Prometheus by federation; its absence is said only while the federation works. With `url`, the warden will judge it too: a `/metrics` that never answers is a finding of its own.
+`match` is a scrape job. Missing: Prometheus gets no figures from the program, so every alert that reads them is blind. Judged by `ExpectedScrapeDown`: every sample of the job's `up` in the window is 0 (`finding: down`), or there is none (`absent`), in both cases once the stack has run for the window. `down` needs a series that was there when the window began: a job that comes back with the federation and answers its first scrape with nothing has the whole window. Both are quiet under a planned stop of the host, and `down` under one of the target's container ([Planned stops](#planned-stops)). A job that only VictoriaMetrics scrapes reaches Prometheus by federation; its absence is said only while the federation works. With `url`, the warden will judge it too: a `/metrics` that never answers is a finding of its own.
 
 1. `curl -s 127.0.0.1:9090/api/v1/targets | jq -r '.data.activeTargets[] | select(.health != "up") | .labels.job + " " + .lastError'`
 2. Is the program up: its `unit` or `container` row, then `systemctl status` or `docker ps`.
@@ -280,7 +281,7 @@ A bare run checks; `--report` prints the same and exits 0. `scripts/test-check-a
 
 ### ready
 
-`match` is a program's directory. Missing: the program runs and says it cannot do its work, or says nothing. With `depends_on` it waits while that unit is not started; a unit that failed was started, and the row is missing. Judged by `ServiceNotReady` on the readiness gauge of `job` and `service`: every sample in the window is 0 and the first of them is as old as the window (`not-ready`), or the target is up and no gauge came (`no-gauge`: "reports no readiness"). A target that is down is `ExpectedScrapeDown`'s. A program that starts again after a longer stop says 0 until its first round is through, and has the whole window for it. `not-ready` is not said under a planned-stop mark for `all` on the row's host (`scripts/monitoring/planned-stop.sh`); a mark for one container or one SLO excuses nobody who needs it: a dependency that is stopped for longer than the window and two minutes is said by everyone who asks for it. Until a program runs an image with the gauge its row says `rule_held`. The warden will ask `url`.
+`match` is a program's directory. Missing: the program runs and says it cannot do its work, or says nothing. With `depends_on` it waits while that unit is not started; a unit that failed was started, and the row is missing. Judged by `ServiceNotReady` on the readiness gauge of `job` and `service`: every sample in the window is 0 and the first of them is as old as the window (`not-ready`), or the target is up and no gauge came (`no-gauge`: "reports no readiness"). A target that is down is `ExpectedScrapeDown`'s. A program that starts again after a longer stop says 0 until its first round is through, and has the whole window for it. `not-ready` is not said under a planned-stop mark for `all` on the row's host (`scripts/monitoring/planned-stop.sh`); a mark for one container or one SLO excuses nobody who needs it: a dependency that is stopped for longer than the window and two minutes is said by everyone who asks for it, but for a row that names it in `waits_for`. Until a program runs an image with the gauge its row says `rule_held`. The warden will ask `url`.
 
 The gauge is `unheaded_service_ready{service}`, with `unheaded_service_ready_checked_timestamp_seconds{service}` beside it: what the program's own `GET /ready` answers, asked in process every `READY_CHECK_INTERVAL` (15s), on the scrape that already exists. 1 is a 200; 0 is any other answer, none within `READY_CHECK_TIMEOUT` (5s), or a panic. No series means nothing is known, and that is a finding too: the program has no `/ready`, runs a build from before the gauge, has answered nothing yet, or its check has stopped. Every service behind the shared middleware has it with no code of its own ([[Developer Guide|Developer-Guide]], "Every service"). Six programs are outside the middleware and start the check themselves: akira, trace-collector, syslog-relay, zhen-agentd, the honeypot and huginn. What a gauge says, program by program:
 
@@ -299,7 +300,7 @@ The gauge is `unheaded_service_ready{service}`, with `unheaded_service_ready_che
 
 A gauge can only be as true as the `/ready` behind it.
 
-West's programs are judged by the rule since 2026-12-26. Held back still: timeguru and logstore-writer (images from before the gauge), both rows of east, and huginn on west. Huginn comes up at boot by itself and VictoriaMetrics waits for a person, so its gauge is 0 until then: the rule would fire on a normal boot.
+West's programs are judged by the rule since 2026-12-26. Held back still: timeguru and logstore-writer (images from before the gauge) and both rows of east. Huginn comes up at boot by itself and VictoriaMetrics waits for a person, so its gauge is 0 until then: its row has `waits_for: west/scrape/victoria`, whose `ExpectedScrapeDown` says that VictoriaMetrics is away (so does `VictoriaMetricsDown`, written by hand: [[Alerting]]). The price: a textfile directory huginn cannot read is not said while VictoriaMetrics is away, or as long as it never answers for five minutes on end.
 
 Who acts on a 503: Akira and the dashboard's status page for the dashboard and the Zhen front, the warden for the rows with a `url`, and the gauge's rule. No container's health check, no `restart:` and no proxy reads `/ready` here: those ask `/health`, which stays "the process answers", so a program that is not ready is named and never restarted for it. On Kubernetes the generated manifests use `/ready` for readiness and `/health` for liveness ([[IaC Backends|IaC-Backends]]).
 
@@ -332,7 +333,7 @@ Cleanly inactive is `ActiveState=inactive` with `Result=success` (`NotStarted`).
 
 ### log-source
 
-`match: "*"`, written in the registry, stands for all sources of a host together: missing when no line of that host has arrived for `max_silence`, a day at most, by the wall clock. For the Pi-hole and west that is 30 minutes. Judged by `ExpectedLogSourceSilent` on `sum(increase(unheaded_log_lines_total{host="<host>"}[<max_silence>]))` that is 0 or not there at all, quiet for `defaults.boot_grace` after the monitoring stack starts.
+`match: "*"`, written in the registry, stands for all sources of a host together: missing when no line of that host has arrived for `max_silence`, a day at most, by the wall clock. For the Pi-hole and west that is 30 minutes. Judged by `ExpectedLogSourceSilent` on `sum(increase(unheaded_log_lines_total{host="<host>"}[<max_silence>]))` that is 0 or not there at all, quiet for `defaults.boot_grace` after the monitoring stack starts and under a planned stop of Vector's container or of its host. "0" needs a count that was there when the window began: the first line after a longer silence makes the series, and it is not "no line for 30m".
 
 Every other one is a row of `config/logging/sources.yaml`; its signal is `<host>/log-source/<name>`. A `shipped` one is missing when no line has arrived for its own `max_silence`, counted in the hours its host was up (`clock: host-up`; several windows are shorter than the longest quiet by the wall clock, because west was off), or when none ever did. One whose kind has no counter and no gauge (`file`, today) cannot be `shipped`: nothing would judge it. `gap` and `blocked:` rows are known not to arrive: they need `since:`, the day that was first known, are counted, and are named once older than `gap_max_age`. Excluded rows are not expected. A device is named by the last part of its address, under `lan`. Judged by `ExpectedLogSourceSilent` as far as a rule can know ([What a rule can say of hours up](#what-a-rule-can-say-of-hours-up)): a journal unit or a container by Vector's count of its lines, where a new series counts as a line; a relay source by the relay's last-seen gauge. Never seen at all inside the hard end is `finding: absent`. While the host's whole log is silent, only the host's own row speaks. The relay's sources will be judged by the warden too.
 
@@ -342,7 +343,7 @@ Every other one is a row of `config/logging/sources.yaml`; its signal is `<host>
 
 ### volume
 
-`match` is a counter or gauge whose size matters. Missing: it is still there and has fallen below a tenth of its usual size for that hour. DNS volume is one total: no figure per client. Judged by `ExpectedVolumeDrop`: the rise of a counter over `max_silence` (a gauge: its value) is under `below` times the median of the same hour on each day of `over`, with `min_days` of them and a median of `min_volume` at least. A window that began before the series was there is not judged (an hour that began with a boot is short, not low), and a drop that lasts becomes the usual. Gone for `max_silence` is `finding: absent`.
+`match` is a counter or gauge whose size matters. Missing: it is still there and has fallen below a tenth of its usual size for that hour. DNS volume is one total: no figure per client. Judged by `ExpectedVolumeDrop`: the rise of a counter over `max_silence` (a gauge: its value) is under `below` times the median of the same hour on each day of `over`, with `min_days` of them and a median of `min_volume` at least. A window that began before the series was there is not judged (an hour that began with a boot is short, not low), and a drop that lasts becomes the usual. Gone for `max_silence` is `finding: absent`. Both are quiet under a planned stop of the container in `produced_by`.
 
 1. Draw it over 8 days in Grafana.
 2. What feeds it: `produced_by`, and the sources before that.
@@ -416,6 +417,24 @@ Every alert carries `signal`, `kind`, `host` and `finding` from the registry, `u
 | `--log-job`, `WARDEN_RULES_LOG_JOB` | `vector` | the scrape job of the program that counts log lines |
 
 `monitoring/prometheus/keep-extra.txt` holds what the keep list cannot find by itself: `up`, which for a job that only VictoriaMetrics scrapes is a scraped series of the federation job. A module's series that a platform's job carries (huginn's textfiles) is kept by the script: only a series that the module's rules pin to the module's own scrape job stays off the list.
+
+### Planned stops
+
+A mark of `scripts/monitoring/planned-stop.sh` keeps these quiet until it ends; what is still away then is said within two evaluations.
+
+| Alert | Mark for `all` on the host | Mark for one container |
+|---|---|---|
+| `ExpectedScrapeDown` | quiet | `down` of the targets whose `produced_by` it is |
+| `ServiceNotReady` | `not-ready` quiet; `no-gauge` said | said |
+| `ExpectedLogSourceSilent`, match `*` | quiet | quiet for the container of the log job (Vector) |
+| `ExpectedVolumeDrop`, `ExpectedSeriesAbsent` of a `present` row | quiet where `produced_by` is an expected container | quiet for that container |
+| every other | said | said |
+
+"The host" is the row's own for a target and a readiness gauge, and for the rest the one that watches it: the Pi-hole's lines are counted on west. What a unit makes does not stop with the stack, so no mark excuses it. A mark for an SLO's name excuses no row.
+
+What bounds a mark: the script writes at most 30 days, and `kingdom-shutdown.sh` 2 hours unless it is told otherwise. A mark that ends later than 30 days from now was not written by the script (a file edited by hand, a wrong clock) and excuses nothing. Inside the 30 days nothing shortens a forgotten one but `--end` or the next `kingdom-startup.sh`: `planned-stop.sh --list`. The mark reaches Prometheus through the host's huginn: while huginn is away, as in a stop of a whole other host, there is no mark and what is down is said.
+
+On a boot without a mark, targets nobody has started yet are said once the stack has run for their window, and so are the host's silent log and the counts of stopped containers after theirs: all of it is true.
 
 ### What a rule can say of hours up
 

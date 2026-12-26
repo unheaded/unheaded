@@ -16,6 +16,7 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
 
+	"unheaded/pkg/grpcstop"
 	chatpb "unheaded/services/wotan/proto"
 )
 
@@ -77,13 +78,13 @@ func TestStopEndsTheSubscribersStreams(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
 	stopped := make(chan bool, 1)
-	go func() { stopped <- stopGRPC(ctx, s) }()
+	go func() { stopped <- grpcstop.Within(ctx, s) }()
 	select {
 	case clean := <-stopped:
 		if clean {
-			t.Error("stopGRPC says every call ended by itself, and one was open")
+			t.Error("grpcstop.Within says every call ended by itself, and one was open")
 		}
 	case <-time.After(20 * time.Second):
-		t.Fatal("stopGRPC waits past its deadline")
+		t.Fatal("grpcstop.Within waits past its deadline")
 	}
 }

@@ -16,7 +16,8 @@
 # default /var/lib/unheaded/textfile); huginn forwards it. Every SLO's
 # slo:good counts a minute under a mark for its name or "all" as good
 # (cmd/alert-policy), and ContainerStopped stays quiet for a container
-# under a mark for its name or "all" (rules/containers.yml). A silence
+# under a mark for its name or "all" (rules/containers.yml), as do the alerts
+# made from the registry (wiki/Expectations.md, "Planned stops"). A silence
 # (maintenance.sh) only stops mail; a mark stops the budget burning.
 # maintenance.sh --planned and kingdom-shutdown.sh / kingdom-startup.sh call
 # this.

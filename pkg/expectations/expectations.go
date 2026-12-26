@@ -256,7 +256,7 @@ type Row struct {
 	Runtime    string      `yaml:"runtime"`     // container: docker (default) | lxd
 	Form       string      `yaml:"form"`        // series: present | timestamp | over; volume: counter | gauge
 	Over       string      `yaml:"over"`        // series, form over: the PromQL that is true when there is too much
-	ProducedBy string      `yaml:"produced_by"` // series, volume, file: the unit or container that makes it
+	ProducedBy string      `yaml:"produced_by"` // series, volume, file: the unit or container that makes it; scrape: the container that answers
 	MinVolume  float64     `yaml:"min_volume"`  // file: bytes; volume: the least median worth judging
 	Account    string      `yaml:"account"`     // file: the account that must own it, a name of the host's or a number
 	Volume     *VolumeRule `yaml:"volume"`      // volume: this row's own baseline
@@ -267,11 +267,15 @@ type Row struct {
 	TLSName      string `yaml:"tls_name"`      // ... and the name its certificate must carry, when not the address
 	ExpectStatus []int  `yaml:"expect_status"` // page: statuses that mean present, besides the kind's own
 	DependsOn    string `yaml:"depends_on"`    // ready: a unit started by hand; the row waits while it is not
-	Behind       string `yaml:"behind"`        // page: a row started by hand; while it is not, the page is named as waiting for it
-	HandWhy      string `yaml:"hand_why"`      // ... and why it hangs on a unit that starts another program
-	Service      string `yaml:"service"`       // ready: the service label of its readiness gauge
-	Job          string `yaml:"job"`           // ready: the scrape job that carries the gauge
-	Instance     string `yaml:"instance"`      // scrape, ready: one target of a job that has several
+	// WaitsFor is the scrape row of what the program cannot work without
+	// (ready), or of what answers at the same address (scrape): while that
+	// target is down or gone its own row says so, and this row's rule does not.
+	WaitsFor string `yaml:"waits_for"`
+	Behind   string `yaml:"behind"`   // page: a row started by hand; while it is not, the page is named as waiting for it
+	HandWhy  string `yaml:"hand_why"` // ... and why it hangs on a unit that starts another program
+	Service  string `yaml:"service"`  // ready: the service label of its readiness gauge
+	Job      string `yaml:"job"`      // ready: the scrape job that carries the gauge
+	Instance string `yaml:"instance"` // scrape, ready: one target of a job that has several
 
 	Generator string   `yaml:"generator"` // artifact: the script that writes it
 	Inputs    []string `yaml:"inputs"`    // artifact: what it is made from
@@ -499,7 +503,7 @@ var forKinds = []struct {
 	{"outside", func(r Row) bool { return r.Outside != "" }, []string{KindUnit, KindTimer, KindContainer}},
 	{"form", func(r Row) bool { return r.Form != "" }, []string{KindSeries, KindVolume}},
 	{"over", func(r Row) bool { return r.Over != "" }, []string{KindSeries}},
-	{"produced_by", func(r Row) bool { return r.ProducedBy != "" }, []string{KindSeries, KindVolume, KindFile}},
+	{"produced_by", func(r Row) bool { return r.ProducedBy != "" }, []string{KindSeries, KindVolume, KindFile, KindScrape}},
 	{"min_volume", func(r Row) bool { return r.MinVolume != 0 }, []string{KindFile, KindVolume}},
 	{"account", func(r Row) bool { return r.Account != "" }, []string{KindFile}},
 	{"volume", func(r Row) bool { return r.Volume != nil }, []string{KindVolume}},
@@ -509,6 +513,7 @@ var forKinds = []struct {
 	{"tls_name", func(r Row) bool { return r.TLSName != "" }, []string{KindScrape, KindReady, KindPage}},
 	{"expect_status", func(r Row) bool { return len(r.ExpectStatus) > 0 }, []string{KindPage}},
 	{"depends_on", func(r Row) bool { return r.DependsOn != "" }, []string{KindReady}},
+	{"waits_for", func(r Row) bool { return r.WaitsFor != "" }, []string{KindReady, KindScrape}},
 	{"behind", func(r Row) bool { return r.Behind != "" }, []string{KindPage}},
 	{"service", func(r Row) bool { return r.Service != "" }, []string{KindReady}},
 	{"job", func(r Row) bool { return r.Job != "" }, []string{KindReady}},
@@ -632,6 +637,14 @@ func (f *File) Validate(root string) []error {
 				errs = append(errs, fmt.Errorf("%s: %s %q is not an expected unit row of the same host with boot: manual; nothing else explains an absence", where, l.field, l.signal))
 			}
 		}
+		if err := f.checkWaitsFor(r); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", where, err))
+		}
+		if r.Kind == KindScrape && r.ProducedBy != "" {
+			if _, ok := f.Container(r.Host, r.ProducedBy); !ok {
+				errs = append(errs, fmt.Errorf("%s: produced_by %q is not an expected container row of the same host; a planned stop names a container, and nothing else ties one to a target", where, r.ProducedBy))
+			}
+		}
 		if r.Kind == KindSeries || r.Kind == KindVolume {
 			key := strings.Join([]string{r.Kind, r.Form, r.Match}, " ")
 			if other, ok := first[key]; ok {
@@ -652,6 +665,42 @@ func (f *File) Validate(root string) []error {
 		}
 	}
 	return errs
+}
+
+// checkWaitsFor holds waits_for to a row that speaks for itself: an expected
+// scrape row of the same host whose rule is made and loaded wherever this
+// row's is, and that waits for nothing in its turn. Else both would be quiet.
+func (f *File) checkWaitsFor(r Row) error {
+	if r.WaitsFor == "" {
+		return nil
+	}
+	d, ok := f.Row(r.WaitsFor)
+	switch {
+	case !ok || d.Kind != KindScrape || d.Host != r.Host || !d.Owed():
+		return fmt.Errorf("waits_for %q is not an expected scrape row of the same host; nothing else says that it is away", r.WaitsFor)
+	case d.Signal == r.Signal || (r.Kind == KindReady && d.Match == r.Job):
+		return fmt.Errorf("waits_for %q is the row's own target", r.WaitsFor)
+	case d.RuleHeld != "":
+		return fmt.Errorf("waits_for %q has its rule held back (rule_held): nobody would say that it is away", r.WaitsFor)
+	case d.Module != "" && d.Module != r.Module:
+		return fmt.Errorf("waits_for %q belongs to module %s: with its switch off nobody would say that it is away", r.WaitsFor, d.Module)
+	case d.WaitsFor != "":
+		return fmt.Errorf("waits_for %q waits for %q itself: name that one", r.WaitsFor, d.WaitsFor)
+	case r.Kind == KindReady && r.Service == "":
+		return errors.New("waits_for is read by the rule on the readiness gauge: it needs service and job")
+	}
+	return nil
+}
+
+// Container returns the expected container row of a host by the container's
+// name: the name a planned stop is marked with (scripts/monitoring/planned-stop.sh).
+func (f *File) Container(host, name string) (Row, bool) {
+	for _, r := range f.Rows {
+		if r.Kind == KindContainer && r.Host == host && r.Match == name && r.Owed() {
+			return r, true
+		}
+	}
+	return Row{}, false
 }
 
 // The values of boot.
@@ -688,7 +737,7 @@ func (f *File) validateRow(r Row) []error {
 		{"over", r.Over, 600}, {"decided", r.Decided, 200}, {"cadence_from", r.CadenceFrom, 200}, {"hand_why", r.HandWhy, 200},
 		{"rule_held", r.RuleHeld, 300}, {"runbook", r.Runbook, 200}, {"outside", r.Outside, 300}, {"produced_by", r.ProducedBy, 200},
 		{"series", r.Series, 300}, {"refused", r.Refused, 300}, {"url", r.URL, 300}, {"tls_name", r.TLSName, 200},
-		{"depends_on", r.DependsOn, 200}, {"behind", r.Behind, 200}, {"service", r.Service, 200}, {"job", r.Job, 200},
+		{"depends_on", r.DependsOn, 200}, {"waits_for", r.WaitsFor, 200}, {"behind", r.Behind, 200}, {"service", r.Service, 200}, {"job", r.Job, 200},
 		{"instance", r.Instance, 200}, {"generator", r.Generator, 300}, {"mirrors", r.Mirrors, 300},
 		{"compare", r.Compare, 300}, {"age_only", r.AgeOnly, 300},
 	}

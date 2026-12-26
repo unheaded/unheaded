@@ -1,0 +1,143 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# promtool test rules expectations-boot_test.yml (from this directory)
+#
+# VictoriaMetrics away for the first 80 minutes of a boot (west, 2026-12-22),
+# on the tree's own rows, with every other target up. Its absence is said by
+# one of them, west/scrape/victoria: not by the federation, which asks the
+# same address, not by the six jobs that reach Prometheus through it, and not
+# by huginn, who says 0 until it takes a push. What a boot and a planned stop
+# do to each kind of row: cmd/warden/testdata/rules/tests/boot_test.yml.
+rule_files:
+  - ../expectations.yml
+evaluation_interval: 1m
+tests:
+  # Huginn is ready two minutes after VictoriaMetrics is back.
+  - interval: 1m
+    input_series:
+      - &up0 {series: 'up{job="prometheus",instance="t:1"}', values: '1x110'}
+      - &up1 {series: 'up{job="node_exporter",instance="[fd00:dead:beef::1]:9100"}', values: '1x110'}
+      - &up2 {series: 'up{job="node_exporter",instance="[fd00:dead:beef::2]:9100"}', values: '1x110'}
+      - &up3 {series: 'up{job="huginn",instance="[fd00:dead:beef::1]:9110"}', values: '1x110'}
+      - &up4 {series: 'up{job="huginn",instance="[fd00:dead:beef::2]:9110"}', values: '1x110'}
+      - &up5 {series: 'up{job="honeypot",instance="t:1"}', values: '1x110'}
+      - &up6 {series: 'up{job="victoria",instance="t:1"}', values: '0x79 1x30'}
+      - &up7 {series: 'up{job="victoria-federate",instance="t:1"}', values: '0x79 1x30'}
+      - &up8 {series: 'up{job="trace-collector",instance="t:1"}', values: '1x110'}
+      - &up9 {series: 'up{job="kev-poller",instance="[fd00:dead:beef::1]:19120"}', values: '1x110'}
+      - &up10 {series: 'up{job="kev-poller",instance="[fd00:dead:beef::2]:19120"}', values: '1x110'}
+      - &up11 {series: 'up{job="vector",instance="t:1"}', values: '1x110'}
+      - &up12 {series: 'up{job="tyrin",instance="t:1"}', values: '1x110'}
+      - &up13 {series: 'up{job="syslog-relay",instance="t:1"}', values: '1x110'}
+      - &up14 {series: 'up{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000"}', values: '1x110'}
+      - &up15 {series: 'up{job="dashboard-backend",instance="[fd00:dead:beef::2]:20000"}', values: '1x110'}
+      - &up16 {series: 'up{job="wotan",instance="t:1"}', values: '1x110'}
+      - &up17 {series: 'up{job="alert-mailer",instance="t:1"}', values: '1x110'}
+      - &up18 {series: 'up{job="timeguru",instance="t:1"}', values: '_x80 1x30'}
+      - &up19 {series: 'up{job="kanban-app",instance="t:1"}', values: '_x80 1x30'}
+      - &up20 {series: 'up{job="wiki-server",instance="t:1"}', values: '_x80 1x30'}
+      - &up21 {series: 'up{job="akira",instance="t:1"}', values: '_x80 1x30'}
+      - &up22 {series: 'up{job="unheaded-auth",instance="t:1"}', values: '_x80 1x30'}
+      - &up23 {series: 'up{job="logstore-writer",instance="t:1"}', values: '_x80 1x30'}
+      - &up24 {series: 'up{job="alertmanager",instance="t:1"}', values: '1x110'}
+      - &up25 {series: 'unheaded_service_ready{job="dashboard-backend",instance="[fd00:dead:beef::1]:20000",service="dashboard-backend"}', values: '1x110'}
+      - &up26 {series: 'unheaded_service_ready{job="kanban-app",instance="t:1",service="kanban"}', values: '1x110'}
+      - &up27 {series: 'unheaded_service_ready{job="wotan",instance="t:1",service="wotan"}', values: '1x110'}
+      - &up28 {series: 'unheaded_service_ready{job="akira",instance="t:1",service="akira"}', values: '1x110'}
+      - &up29 {series: 'unheaded_service_ready{job="unheaded-auth",instance="t:1",service="unheaded-auth"}', values: '1x110'}
+      - &up30 {series: 'unheaded_service_ready{job="alert-mailer",instance="t:1",service="alert-mailer"}', values: '1x110'}
+      - &up31 {series: 'unheaded_service_ready{job="kev-poller",instance="[fd00:dead:beef::1]:19120",service="kev-poller"}', values: '1x110'}
+      - &up32 {series: 'unheaded_service_ready{job="wiki-server",instance="t:1",service="wiki-server"}', values: '1x110'}
+      - &up33 {series: 'unheaded_service_ready{job="tyrin",instance="t:1",service="tyrin"}', values: '1x110'}
+      - &up34 {series: 'unheaded_service_ready{job="syslog-relay",instance="t:1",service="syslog-relay"}', values: '1x110'}
+      - &up35 {series: 'unheaded_service_ready{job="trace-collector",instance="t:1",service="trace-collector"}', values: '1x110'}
+      - &up36 {series: 'unheaded_service_ready{job="timeguru",instance="t:1",service="timeguru"}', values: '_x80 1x30'}
+      - &up37 {series: 'unheaded_service_ready{job="logstore-writer",instance="t:1",service="logstore-writer"}', values: '_x80 1x30'}
+      - &start {series: 'process_start_time_seconds{job="prometheus",instance="localhost:9090"}', values: '0x110'}
+      - series: 'unheaded_service_ready{job="huginn",instance="[fd00:dead:beef::1]:9110",service="huginn"}'
+        values: '0x82 1x27'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: ExpectedScrapeDown
+        exp_alerts:
+          - exp_labels: {"job": "victoria", "instance": "t:1", "severity": "warning", "urgency": "none", "signal": "west/scrape/victoria", "kind": "scrape", "host": "west", "finding": "down"}
+            exp_annotations:
+              summary: "job victoria on west has answered no scrape for 5m: the health of VictoriaMetrics itself is not known"
+              description: "west/scrape/victoria: every sample of up{job=\"victoria\"} in 5m is 0, and the stack has run for longer than that"
+              runbook_url: "wiki/Expectations.md#scrape"
+      - eval_time: 60m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 86m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 100m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 100m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+
+  # VictoriaMetrics is back and huginn stays at 0: that is said.
+  - interval: 1m
+    input_series:
+      - *up0
+      - *up1
+      - *up2
+      - *up3
+      - *up4
+      - *up5
+      - *up6
+      - *up7
+      - *up8
+      - *up9
+      - *up10
+      - *up11
+      - *up12
+      - *up13
+      - *up14
+      - *up15
+      - *up16
+      - *up17
+      - *up18
+      - *up19
+      - *up20
+      - *up21
+      - *up22
+      - *up23
+      - *up24
+      - *up25
+      - *up26
+      - *up27
+      - *up28
+      - *up29
+      - *up30
+      - *up31
+      - *up32
+      - *up33
+      - *up34
+      - *up35
+      - *up36
+      - *up37
+      - *start
+      - series: 'unheaded_service_ready{job="huginn",instance="[fd00:dead:beef::1]:9110",service="huginn"}'
+        values: '0x110'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 85m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 88m
+        alertname: ServiceNotReady
+        exp_alerts:
+          - exp_labels: {"job": "huginn", "instance": "[fd00:dead:beef::1]:9110", "service": "huginn", "severity": "warning", "urgency": "none", "signal": "west/ready/huginn", "kind": "ready", "host": "west", "finding": "not-ready"}
+            exp_annotations:
+              summary: "huginn on west has said for 5m that it is not ready: Huginn runs and delivers nothing: VictoriaMetrics takes no push, or the textfile directory cannot be read"
+              description: "west/ready/huginn: every sample of unheaded_service_ready{job=\"huginn\",service=\"huginn\",instance=\"[fd00:dead:beef::1]:9110\"} in 5m is 0: its own /ready does not answer 200"
+              runbook_url: "wiki/Expectations.md#ready"
+      - eval_time: 88m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []

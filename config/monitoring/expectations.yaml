@@ -1367,6 +1367,7 @@ expectations:
     host: west
     kind: scrape
     match: prometheus
+    produced_by: unheaded-prometheus
     url: "http://127.0.0.1:9090/metrics"
     absence: Prometheus does not count its own failures, so a rule that cannot be evaluated is not noticed
     owner: stevie
@@ -1417,6 +1418,7 @@ expectations:
     host: west
     kind: scrape
     match: victoria
+    produced_by: unheaded-victoria
     url: "http://127.0.0.1:8428/metrics"
     absence: the health of VictoriaMetrics itself is not known
     owner: stevie
@@ -1425,6 +1427,8 @@ expectations:
     host: west
     kind: scrape
     match: victoria-federate
+    produced_by: unheaded-victoria
+    waits_for: west/scrape/victoria
     absence: the rules cannot see Akira, the board, the wiki, the sign-in service, timeguru and the log writer
     owner: stevie
     runbook: wiki/Expectations.md#scrape
@@ -1467,6 +1471,7 @@ expectations:
     host: west
     kind: scrape
     match: vector
+    produced_by: unheaded-vector
     absence: whether log lines are shipped or dropped is not known, and every alert that counts lines is blind
     owner: stevie
     runbook: wiki/Expectations.md#scrape
@@ -1490,6 +1495,7 @@ expectations:
     host: west
     kind: scrape
     match: dashboard-backend
+    produced_by: unheaded-dashboard
     url: "https://127.0.0.1:20000/metrics"
     instance: "[fd00:dead:beef::1]:20000"
     absence: the dashboard SLO reads as down, and refused logins there are not counted
@@ -1507,6 +1513,7 @@ expectations:
     host: west
     kind: scrape
     match: wotan
+    produced_by: unheaded-wotan
     url: "https://127.0.0.1:18000/metrics"
     absence: the message bus SLO reads as down, and refused topics are not counted
     owner: stevie
@@ -1524,6 +1531,7 @@ expectations:
     host: west
     kind: scrape
     match: timeguru
+    produced_by: unheaded-timeguru
     url: "https://127.0.0.1:19000/metrics"
     absence: the figures of the timeline service stop
     owner: stevie
@@ -1532,6 +1540,7 @@ expectations:
     host: west
     kind: scrape
     match: kanban-app
+    produced_by: unheaded-kanban
     url: "https://127.0.0.1:20001/metrics"
     absence: the figures of the board stop, refused logins among them
     owner: stevie
@@ -1548,6 +1557,7 @@ expectations:
     host: west
     kind: scrape
     match: akira
+    produced_by: unheaded-akira
     url: "https://127.0.0.1:19100/metrics"
     absence: the health votes are not counted anywhere but in Akira
     owner: stevie
@@ -1556,6 +1566,7 @@ expectations:
     host: west
     kind: scrape
     match: unheaded-auth
+    produced_by: unheaded-auth
     url: "https://127.0.0.1:19020/metrics"
     absence: failed logins, reset keys and replayed codes raise no alert
     owner: stevie
@@ -1564,6 +1575,7 @@ expectations:
     host: west
     kind: scrape
     match: logstore-writer
+    produced_by: unheaded-logstore-writer
     absence: records refused by the log store are not counted
     owner: stevie
     runbook: wiki/Expectations.md#scrape
@@ -1579,8 +1591,10 @@ expectations:
 
   # === readiness ==============================================================
   # What every service says of itself (GET /ready, and the gauge of S-MONITOR-MONITORS
-  # Phase 3 on the scrape named by job:). depends_on names a unit started by hand: while
-  # that one is not started, the row waits: it is counted and named, not missing.
+  # Phase 3 on the scrape named by job:). waits_for names the target the program cannot work
+  # without: while that is away its own row speaks, and not this one. depends_on names a unit
+  # started by hand: while that one is not started, the row waits: it is counted and named,
+  # not missing.
   - signal: west/ready/dashboard-backend
     host: west
     kind: ready
@@ -1647,8 +1661,6 @@ expectations:
     absence: the timeline service answers and has no timeline to give
     owner: stevie
     runbook: wiki/Expectations.md#ready
-    rule_held: "its readiness gauge (unheaded_service_ready) is not on the host until the program runs an image built after Phase 3 of S-MONITOR-MONITORS (D19); take this out when the gauge is scraped"
-    rule_held_since: "2026-12-25"
   - signal: west/ready/akira
     host: west
     kind: ready
@@ -1692,8 +1704,6 @@ expectations:
     owner: stevie
     runbook: wiki/Expectations.md#ready
     note: no port on the host, so only the gauge speaks for it
-    rule_held: "its readiness gauge (unheaded_service_ready) is not on the host until the program runs an image built after Phase 3 of S-MONITOR-MONITORS (D19); take this out when the gauge is scraped"
-    rule_held_since: "2026-12-25"
   - signal: west/ready/kev-poller
     host: west
     kind: ready
@@ -3095,6 +3105,7 @@ expectations:
     host: west
     kind: scrape
     match: alertmanager
+    produced_by: unheaded-alertmanager
     url: "http://127.0.0.1:9093/metrics"
     absence: whether Alertmanager could hand an alert to the mailer is not known
     owner: stevie
@@ -3133,13 +3144,12 @@ expectations:
     match: cmd/huginn
     service: huginn
     job: huginn
+    waits_for: west/scrape/victoria
     instance: "[fd00:dead:beef::1]:9110"
     absence: "Huginn runs and delivers nothing: VictoriaMetrics takes no push, or the textfile directory cannot be read"
     owner: stevie
     runbook: wiki/Expectations.md#ready
     note: "it has no /ready; the gauge is its own account of its pushes and its textfile directory (cmd/huginn/ready.go)"
-    rule_held: "at a boot Prometheus and huginn come up by themselves and VictoriaMetrics waits for a person: huginn says 0 until then (80 minutes on 2026-12-22), so the rule would fire on a normal boot; take this out when the rule can tell that VictoriaMetrics is not started"
-    rule_held_since: "2026-12-26"
   - signal: east/ready/huginn
     host: east
     kind: ready

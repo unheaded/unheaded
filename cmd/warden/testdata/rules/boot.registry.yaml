@@ -1,0 +1,146 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# A registry for cmd/warden's rule tests: what a boot and a planned stop do to rows of several kinds. The rule file made from it is
+# beside it and is tested by promtool (tests/, scripts/check-prometheus-rules.sh).
+schema: unheaded.monitoring.expectations/v1
+defaults:
+  heartbeat_max_silence: 10m
+  timer_factor: 2
+  daily_max_silence: 26h
+  ready_max_silence: 5m
+  gap_max_age: 30d
+  review_after: 90d
+  host_up_limit: 14d
+  boot_grace: 30m
+  ceilings: {scrape: 1d, series: 1d, unit: 1d, container: 1d, artifact: 30d, ready: 1d, page: 1d, log-source: 14d, volume: 1d, job: 14d, heartbeat: 1d, delivery: 3d, stated: 7d}
+  volume: {below: 0.10, of: median, over: 7d, min_days: 4}
+hosts:
+  west: {warden: planned}
+  east: {warden: planned}
+  pihole: {warden: none, watched_by: west}
+include:
+  log_sources: sources.yaml
+expectations:
+  - signal: west/container/victoria
+    host: west
+    kind: container
+    absence: "the container of victoria does not run"
+    owner: stevie
+    runbook: wiki/Expectations.md#container
+    match: unheaded-victoria
+    boot: enabled
+  - signal: west/container/vector
+    host: west
+    kind: container
+    absence: "the container of vector does not run"
+    owner: stevie
+    runbook: wiki/Expectations.md#container
+    match: unheaded-vector
+    boot: enabled
+  - signal: west/container/kanban
+    host: west
+    kind: container
+    absence: "the container of kanban does not run"
+    owner: stevie
+    runbook: wiki/Expectations.md#container
+    match: unheaded-kanban
+    boot: enabled
+  - signal: west/container/dashboard
+    host: west
+    kind: container
+    absence: "the container of dashboard does not run"
+    owner: stevie
+    runbook: wiki/Expectations.md#container
+    match: unheaded-dashboard
+    boot: enabled
+  - signal: west/scrape/victoria
+    host: west
+    kind: scrape
+    absence: "the store of every figure is away"
+    owner: stevie
+    runbook: wiki/Expectations.md#scrape
+    match: victoria
+    produced_by: unheaded-victoria
+  - signal: west/scrape/federate
+    host: west
+    kind: scrape
+    absence: "no rule sees what only the store scrapes"
+    owner: stevie
+    runbook: wiki/Expectations.md#scrape
+    match: victoria-federate
+    produced_by: unheaded-victoria
+    waits_for: west/scrape/victoria
+  - signal: west/scrape/board
+    host: west
+    kind: scrape
+    absence: "the board's own figures stop"
+    owner: stevie
+    runbook: wiki/Expectations.md#scrape
+    match: kanban-app
+    produced_by: unheaded-kanban
+  - signal: west/scrape/vector
+    host: west
+    kind: scrape
+    absence: "what the log shipper drops is not counted"
+    owner: stevie
+    runbook: wiki/Expectations.md#scrape
+    match: vector
+    produced_by: unheaded-vector
+  - signal: west/ready/huginn
+    host: west
+    kind: ready
+    absence: "huginn runs and delivers nothing"
+    owner: stevie
+    runbook: wiki/Expectations.md#ready
+    match: cmd/huginn
+    job: huginn
+    service: huginn
+    waits_for: west/scrape/victoria
+  - signal: west/log-source/any
+    host: west
+    kind: log-source
+    absence: "no line of west reaches the log store"
+    owner: stevie
+    runbook: wiki/Expectations.md#log-source
+    match: "*"
+    max_silence: 30m
+  - signal: pihole/log-source/any
+    host: pihole
+    kind: log-source
+    absence: "no line of the Pi-hole reaches west"
+    owner: stevie
+    runbook: wiki/Expectations.md#log-source
+    match: "*"
+    max_silence: 30m
+  - signal: west/volume/log-lines
+    host: west
+    kind: volume
+    absence: "west logs a tenth of what it does at this hour"
+    owner: stevie
+    runbook: wiki/Expectations.md#volume
+    match: 'unheaded_log_lines_total{host="west"}'
+    form: counter
+    max_silence: 1h
+    min_volume: 190
+    produced_by: unheaded-vector
+  - signal: west/series/findings
+    host: west
+    kind: series
+    absence: "the count of open findings is not known"
+    owner: stevie
+    runbook: wiki/Expectations.md#series
+    match: findings_open
+    form: present
+    max_silence: 1h
+    produced_by: unheaded-dashboard
+  - signal: west/series/boot
+    host: west
+    kind: series
+    absence: "nobody is told that west booted"
+    owner: stevie
+    runbook: wiki/Expectations.md#series
+    match: host_boot_seconds
+    form: present
+    max_silence: 15m
+    produced_by: unheaded-boot-event.service

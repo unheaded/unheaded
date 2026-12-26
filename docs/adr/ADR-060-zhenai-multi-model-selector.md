@@ -192,6 +192,8 @@ What stands in `pkg/champion/modelswap.go`, `cmd/zhen-agentd/toolexec.go` and `c
 
 So LICH-013's concurrent-swap expectation ("the other 99 to get 429") would fail as written, on the code and not on the refusal. The threat table keeps what was decided; the two status codes and the rate are still open.
 
+Later the same day `toolErrorCode` in `cmd/zhen-agentd/toolexec.go` got both codes: 400 for an unknown key, 429 while another swap runs. Still open: the rate of one per five minutes and the `swap-in-progress` header.
+
 ---
 
 ## References

@@ -1,0 +1,879 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# promtool test rules boot_test.yml (from this directory)
+#
+# A boot on which the main stack comes 80 minutes after Prometheus, and
+# planned stops, over rows of several kinds at once. Made from
+# ../boot.registry.yaml: the containers' targets name their container
+# (produced_by), huginn's readiness and the federation wait for the store
+# (waits_for). Whatever is quieted here is said in a case beside it.
+rule_files:
+  - ../boot.yml
+evaluation_interval: 1m
+tests:
+  # The boot: Prometheus and huginn from 0m, the containers from 80m. Huginn
+  # says 0 until the store takes a push. While the store is away that is said
+  # once, by its own scrape row: not by the federation at the same address, not
+  # by huginn. What else is said then is true: the log shipper does not answer,
+  # no line arrives, no finding is counted. After 80m nothing is: the board's
+  # target has three 0 in a row after its first sample, and the Pi-hole's first
+  # line has none after it for six minutes.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="victoria",instance="[fd00::1]:8428"}'
+        values: '0x79 1x120'
+      - series: 'up{job="victoria-federate",instance="[fd00::1]:8428"}'
+        values: '0x79 1x120'
+      - series: 'up{job="kanban-app",instance="b:20001"}'
+        values: '_x80 0x2 1x117'
+      - series: 'up{job="vector",instance="v:9598"}'
+        values: '0x79 1x120'
+      - series: 'up{job="huginn",instance="[fd00::1]:9110"}'
+        values: '1x200'
+      - series: 'unheaded_service_ready{job="huginn",service="huginn",instance="[fd00::1]:9110"}'
+        values: '0x82 1x117'
+      - series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}'
+        values: '_x81 50+10x117'
+      - series: 'unheaded_log_lines_total{job="vector",host="pihole",unit="pihole/dns",level="info"}'
+        values: '_x82 1x5 2+1x110'
+      - series: 'findings_open{job="dashboard-backend"}'
+        values: '_x81 1x117'
+      - series: 'host_boot_seconds{job="huginn"}'
+        values: '1x200'
+      - series: 'process_start_time_seconds{job="prometheus",instance="localhost:9090"}'
+        values: '0x200'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ExpectedScrapeDown
+        exp_alerts:
+          - &west_scrape_victoria_down
+            exp_labels: {"severity": "warning", "urgency": "none", "signal": "west/scrape/victoria", "kind": "scrape", "host": "west", "finding": "down", "job": "victoria", "instance": "[fd00::1]:8428"}
+            exp_annotations:
+              summary: "job victoria on west has answered no scrape for 5m: the store of every figure is away"
+              description: "west/scrape/victoria: every sample of up{job=\"victoria\"} in 5m is 0, and the stack has run for longer than that"
+              runbook_url: "wiki/Expectations.md#scrape"
+          - &west_scrape_vector_down
+            exp_labels: {"severity": "warning", "urgency": "none", "signal": "west/scrape/vector", "kind": "scrape", "host": "west", "finding": "down", "job": "vector", "instance": "v:9598"}
+            exp_annotations:
+              summary: "job vector on west has answered no scrape for 5m: what the log shipper drops is not counted"
+              description: "west/scrape/vector: every sample of up{job=\"vector\"} in 5m is 0, and the stack has run for longer than that"
+              runbook_url: "wiki/Expectations.md#scrape"
+      - eval_time: 20m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 78m
+        alertname: ExpectedScrapeDown
+        exp_alerts:
+          - *west_scrape_victoria_down
+          - *west_scrape_vector_down
+      - eval_time: 78m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 78m
+        alertname: ExpectedLogSourceSilent
+        exp_alerts:
+          - &west_log_source_any_absent
+            exp_labels: {"severity": "warning", "urgency": "none", "signal": "west/log-source/any", "kind": "log-source", "host": "west", "finding": "absent"}
+            exp_annotations:
+              summary: "no log series of west at all for 30m: no line of west reaches the log store"
+              description: "west/log-source/any: no sample of unheaded_log_lines_total{host=\"west\"} for 30m, and the stack has run for longer than 30m"
+              runbook_url: "wiki/Expectations.md#log-source"
+          - &pihole_log_source_any_absent
+            exp_labels: {"severity": "warning", "urgency": "none", "signal": "pihole/log-source/any", "kind": "log-source", "host": "pihole", "finding": "absent"}
+            exp_annotations:
+              summary: "no log series of pihole at all for 30m: no line of the Pi-hole reaches west"
+              description: "pihole/log-source/any: no sample of unheaded_log_lines_total{host=\"pihole\"} for 30m, and the stack has run for longer than 30m"
+              runbook_url: "wiki/Expectations.md#log-source"
+      - eval_time: 78m
+        alertname: ExpectedVolumeDrop
+        exp_alerts:
+          - &west_volume_log_lines_absent
+            exp_labels: {"severity": "warning", "urgency": "none", "signal": "west/volume/log-lines", "kind": "volume", "host": "west", "finding": "absent"}
+            exp_annotations:
+              summary: "west/volume/log-lines has not been there for 1h: west logs a tenth of what it does at this hour"
+              description: "west/volume/log-lines: no sample of unheaded_log_lines_total{host=\"west\"} for 1h: gone is not low"
+              runbook_url: "wiki/Expectations.md#volume"
+      - eval_time: 78m
+        alertname: ExpectedSeriesAbsent
+        exp_alerts:
+          - &west_series_findings_absent
+            exp_labels: {"severity": "warning", "urgency": "none", "signal": "west/series/findings", "kind": "series", "host": "west", "finding": "absent"}
+            exp_annotations:
+              summary: "west/series/findings has not been there for 1h: the count of open findings is not known"
+              description: "west/series/findings: no sample of findings_open for 1h"
+              runbook_url: "wiki/Expectations.md#series"
+      - eval_time: 82m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+      - eval_time: 82m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 82m
+        alertname: ExpectedLogSourceSilent
+        exp_alerts: []
+      - eval_time: 86m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+      - eval_time: 86m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 86m
+        alertname: ExpectedLogSourceSilent
+        exp_alerts: []
+      - eval_time: 86m
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+      - eval_time: 86m
+        alertname: ExpectedSeriesAbsent
+        exp_alerts: []
+      - eval_time: 100m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+      - eval_time: 100m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 100m
+        alertname: ExpectedLogSourceSilent
+        exp_alerts: []
+      - eval_time: 100m
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+      - eval_time: 100m
+        alertname: ExpectedSeriesAbsent
+        exp_alerts: []
+      - eval_time: 130m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+      - eval_time: 130m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 130m
+        alertname: ExpectedLogSourceSilent
+        exp_alerts: []
+      - eval_time: 130m
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+      - eval_time: 130m
+        alertname: ExpectedSeriesAbsent
+        exp_alerts: []
+
+  # The store is back at 80m and huginn stays at 0: it has the whole window
+  # again, and then it is said. Quiet at 85m, said at 88m.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="victoria",instance="[fd00::1]:8428"}'
+        values: '0x79 1x120'
+      - series: 'up{job="victoria-federate",instance="[fd00::1]:8428"}'
+        values: '0x79 1x120'
+      - series: 'up{job="kanban-app",instance="b:20001"}'
+        values: '_x80 0x2 1x117'
+      - series: 'up{job="vector",instance="v:9598"}'
+        values: '0x79 1x120'
+      - series: 'up{job="huginn",instance="[fd00::1]:9110"}'
+        values: '1x200'
+      - series: 'unheaded_service_ready{job="huginn",service="huginn",instance="[fd00::1]:9110"}'
+        values: '0x200'
+      - series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}'
+        values: '_x81 50+10x117'
+      - series: 'unheaded_log_lines_total{job="vector",host="pihole",unit="pihole/dns",level="info"}'
+        values: '_x82 1x5 2+1x110'
+      - series: 'findings_open{job="dashboard-backend"}'
+        values: '_x81 1x117'
+      - series: 'host_boot_seconds{job="huginn"}'
+        values: '1x200'
+      - series: 'process_start_time_seconds{job="prometheus",instance="localhost:9090"}'
+        values: '0x200'
+    alert_rule_test:
+      - eval_time: 85m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 88m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+      - eval_time: 88m
+        alertname: ServiceNotReady
+        exp_alerts:
+          - &west_ready_huginn_not_ready
+            exp_labels: {"severity": "warning", "urgency": "none", "signal": "west/ready/huginn", "kind": "ready", "host": "west", "finding": "not-ready", "job": "huginn", "service": "huginn", "instance": "[fd00::1]:9110"}
+            exp_annotations:
+              summary: "huginn on west has said for 5m that it is not ready: huginn runs and delivers nothing"
+              description: "west/ready/huginn: every sample of unheaded_service_ready{job=\"huginn\",service=\"huginn\"} in 5m is 0: its own /ready does not answer 200"
+              runbook_url: "wiki/Expectations.md#ready"
+
+  # The store's target is not there at all until 20m (no 0, no sample): said
+  # as absent, and huginn waits the same. Quiet at 26m, said at 28m.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="victoria",instance="[fd00::1]:8428"}'
+        values: '_x20 1x180'
+      - series: 'up{job="victoria-federate",instance="[fd00::1]:8428"}'
+        values: '1x200'
+      - series: 'up{job="kanban-app",instance="b:20001"}'
+        values: '1x200'
+      - series: 'up{job="vector",instance="v:9598"}'
+        values: '1x200'
+      - series: 'up{job="huginn",instance="[fd00::1]:9110"}'
+        values: '1x200'
+      - series: 'unheaded_service_ready{job="huginn",service="huginn",instance="[fd00::1]:9110"}'
+        values: '0x200'
+      - series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}'
+        values: '0+10x200'
+      - series: 'unheaded_log_lines_total{job="vector",host="pihole",unit="pihole/dns",level="info"}'
+        values: '0+10x200'
+      - series: 'findings_open{job="dashboard-backend"}'
+        values: '1x200'
+      - series: 'host_boot_seconds{job="huginn"}'
+        values: '1x200'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ExpectedScrapeDown
+        exp_alerts:
+          - &west_scrape_victoria_absent
+            exp_labels: {"severity": "warning", "urgency": "none", "signal": "west/scrape/victoria", "kind": "scrape", "host": "west", "finding": "absent", "job": "victoria"}
+            exp_annotations:
+              summary: "job victoria on west is not among the targets: the store of every figure is away"
+              description: "west/scrape/victoria: no sample of up{job=\"victoria\"} for 5m: the target is gone from the scrape configuration, or was never there"
+              runbook_url: "wiki/Expectations.md#scrape"
+      - eval_time: 15m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 26m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+      - eval_time: 26m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 28m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+      - eval_time: 28m
+        alertname: ServiceNotReady
+        exp_alerts:
+          - *west_ready_huginn_not_ready
+
+  # The store answers and huginn's own directory cannot be read: nothing to
+  # wait for.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="victoria",instance="[fd00::1]:8428"}'
+        values: '1x200'
+      - series: 'up{job="victoria-federate",instance="[fd00::1]:8428"}'
+        values: '1x200'
+      - series: 'up{job="kanban-app",instance="b:20001"}'
+        values: '1x200'
+      - series: 'up{job="vector",instance="v:9598"}'
+        values: '1x200'
+      - series: 'up{job="huginn",instance="[fd00::1]:9110"}'
+        values: '1x200'
+      - series: 'unheaded_service_ready{job="huginn",service="huginn",instance="[fd00::1]:9110"}'
+        values: '1x10 0x180'
+      - series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}'
+        values: '0+10x200'
+      - series: 'unheaded_log_lines_total{job="vector",host="pihole",unit="pihole/dns",level="info"}'
+        values: '0+10x200'
+      - series: 'findings_open{job="dashboard-backend"}'
+        values: '1x200'
+      - series: 'host_boot_seconds{job="huginn"}'
+        values: '1x200'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 19m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+      - eval_time: 19m
+        alertname: ServiceNotReady
+        exp_alerts:
+          - *west_ready_huginn_not_ready
+
+  # The store answers and its federation page does not: the federation's own
+  # finding, said at its usual time.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="victoria",instance="[fd00::1]:8428"}'
+        values: '1x200'
+      - series: 'up{job="victoria-federate",instance="[fd00::1]:8428"}'
+        values: '1x10 0x180'
+      - series: 'up{job="kanban-app",instance="b:20001"}'
+        values: '1x200'
+      - series: 'up{job="vector",instance="v:9598"}'
+        values: '1x200'
+      - series: 'up{job="huginn",instance="[fd00::1]:9110"}'
+        values: '1x200'
+      - series: 'unheaded_service_ready{job="huginn",service="huginn",instance="[fd00::1]:9110"}'
+        values: '1x200'
+      - series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}'
+        values: '0+10x200'
+      - series: 'unheaded_log_lines_total{job="vector",host="pihole",unit="pihole/dns",level="info"}'
+        values: '0+10x200'
+      - series: 'findings_open{job="dashboard-backend"}'
+        values: '1x200'
+      - series: 'host_boot_seconds{job="huginn"}'
+        values: '1x200'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+      - eval_time: 19m
+        alertname: ExpectedScrapeDown
+        exp_alerts:
+          - &west_scrape_federate_down
+            exp_labels: {"severity": "warning", "urgency": "none", "signal": "west/scrape/federate", "kind": "scrape", "host": "west", "finding": "down", "job": "victoria-federate", "instance": "[fd00::1]:8428"}
+            exp_annotations:
+              summary: "job victoria-federate on west has answered no scrape for 5m: no rule sees what only the store scrapes"
+              description: "west/scrape/federate: every sample of up{job=\"victoria-federate\"} in 5m is 0, and the stack has run for longer than that"
+              runbook_url: "wiki/Expectations.md#scrape"
+
+  # The board's target comes back with the store at 20m and never answers:
+  # said once that has lasted for the window.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="victoria",instance="[fd00::1]:8428"}'
+        values: '1x200'
+      - series: 'up{job="victoria-federate",instance="[fd00::1]:8428"}'
+        values: '1x200'
+      - series: 'up{job="kanban-app",instance="b:20001"}'
+        values: '_x20 0x180'
+      - series: 'up{job="vector",instance="v:9598"}'
+        values: '1x200'
+      - series: 'up{job="huginn",instance="[fd00::1]:9110"}'
+        values: '1x200'
+      - series: 'unheaded_service_ready{job="huginn",service="huginn",instance="[fd00::1]:9110"}'
+        values: '1x200'
+      - series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}'
+        values: '0+10x200'
+      - series: 'unheaded_log_lines_total{job="vector",host="pihole",unit="pihole/dns",level="info"}'
+        values: '0+10x200'
+      - series: 'findings_open{job="dashboard-backend"}'
+        values: '1x200'
+      - series: 'host_boot_seconds{job="huginn"}'
+        values: '1x200'
+    alert_rule_test:
+      - eval_time: 24m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+      - eval_time: 28m
+        alertname: ExpectedScrapeDown
+        exp_alerts:
+          - &west_scrape_board_down
+            exp_labels: {"severity": "warning", "urgency": "none", "signal": "west/scrape/board", "kind": "scrape", "host": "west", "finding": "down", "job": "kanban-app", "instance": "b:20001"}
+            exp_annotations:
+              summary: "job kanban-app on west has answered no scrape for 5m: the board's own figures stop"
+              description: "west/scrape/board: every sample of up{job=\"kanban-app\"} in 5m is 0, and the stack has run for longer than that"
+              runbook_url: "wiki/Expectations.md#scrape"
+
+  # One line of the Pi-hole at 20m after a longer silence, and none after it.
+  # "None for 30m" is not said until it is true.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="victoria",instance="[fd00::1]:8428"}'
+        values: '1x200'
+      - series: 'up{job="victoria-federate",instance="[fd00::1]:8428"}'
+        values: '1x200'
+      - series: 'up{job="kanban-app",instance="b:20001"}'
+        values: '1x200'
+      - series: 'up{job="vector",instance="v:9598"}'
+        values: '1x200'
+      - series: 'up{job="huginn",instance="[fd00::1]:9110"}'
+        values: '1x200'
+      - series: 'unheaded_service_ready{job="huginn",service="huginn",instance="[fd00::1]:9110"}'
+        values: '1x200'
+      - series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}'
+        values: '0+10x200'
+      - series: 'unheaded_log_lines_total{job="vector",host="pihole",unit="pihole/dns",level="info"}'
+        values: '_x20 7x180'
+      - series: 'findings_open{job="dashboard-backend"}'
+        values: '1x200'
+      - series: 'host_boot_seconds{job="huginn"}'
+        values: '1x200'
+    alert_rule_test:
+      - eval_time: 24m
+        alertname: ExpectedLogSourceSilent
+        exp_alerts: []
+      - eval_time: 50m
+        alertname: ExpectedLogSourceSilent
+        exp_alerts: []
+      - eval_time: 64m
+        alertname: ExpectedLogSourceSilent
+        exp_alerts:
+          - &pihole_log_source_any_silent
+            exp_labels: {"severity": "warning", "urgency": "none", "signal": "pihole/log-source/any", "kind": "log-source", "host": "pihole", "finding": "silent"}
+            exp_annotations:
+              summary: "no log line of pihole for 30m: no line of the Pi-hole reaches west"
+              description: "pihole/log-source/any: unheaded_log_lines_total{host=\"pihole\"} did not move in 30m, and the stack has run for longer than 30m"
+              runbook_url: "wiki/Expectations.md#log-source"
+
+  # A planned stop of everything from 10m on, the mark to 2h. Nothing is said
+  # under it. The mark ends, the stack is still away: all of it within two
+  # evaluations, and nothing twice.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="victoria",instance="[fd00::1]:8428"}'
+        values: '1x10 0x240'
+      - series: 'up{job="victoria-federate",instance="[fd00::1]:8428"}'
+        values: '1x10 0x240'
+      - series: 'up{job="kanban-app",instance="b:20001"}'
+        values: '1x10 _x240'
+      - series: 'up{job="vector",instance="v:9598"}'
+        values: '1x10 0x240'
+      - series: 'up{job="huginn",instance="[fd00::1]:9110"}'
+        values: '1x250'
+      - series: 'unheaded_service_ready{job="huginn",service="huginn",instance="[fd00::1]:9110"}'
+        values: '1x10 0x240'
+      - series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}'
+        values: '0+10x10 _x240'
+      - series: 'unheaded_log_lines_total{job="vector",host="pihole",unit="pihole/dns",level="info"}'
+        values: '0+10x10 _x240'
+      - series: 'findings_open{job="dashboard-backend"}'
+        values: '1x10 _x240'
+      - series: 'host_boot_seconds{job="huginn"}'
+        values: '1x250'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{job="huginn",host="west",scope="all"}'
+        values: '7200x250'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: ExpectedLogSourceSilent
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: ExpectedSeriesAbsent
+        exp_alerts: []
+      - eval_time: 119m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+      - eval_time: 119m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 119m
+        alertname: ExpectedLogSourceSilent
+        exp_alerts: []
+      - eval_time: 119m
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+      - eval_time: 119m
+        alertname: ExpectedSeriesAbsent
+        exp_alerts: []
+      - eval_time: 121m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+      - eval_time: 121m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 121m
+        alertname: ExpectedLogSourceSilent
+        exp_alerts: []
+      - eval_time: 121m
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+      - eval_time: 121m
+        alertname: ExpectedSeriesAbsent
+        exp_alerts: []
+      - eval_time: 123m
+        alertname: ExpectedScrapeDown
+        exp_alerts:
+          - *west_scrape_victoria_down
+          - *west_scrape_vector_down
+      - eval_time: 123m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 123m
+        alertname: ExpectedLogSourceSilent
+        exp_alerts:
+          - *west_log_source_any_absent
+          - *pihole_log_source_any_absent
+      - eval_time: 123m
+        alertname: ExpectedVolumeDrop
+        exp_alerts:
+          - *west_volume_log_lines_absent
+      - eval_time: 123m
+        alertname: ExpectedSeriesAbsent
+        exp_alerts:
+          - *west_series_findings_absent
+
+  # The mark is ended by hand at 90m (planned-stop.sh --end): its series goes,
+  # and what is still away is said.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="victoria",instance="[fd00::1]:8428"}'
+        values: '1x10 0x240'
+      - series: 'up{job="victoria-federate",instance="[fd00::1]:8428"}'
+        values: '1x10 0x240'
+      - series: 'up{job="kanban-app",instance="b:20001"}'
+        values: '1x10 _x240'
+      - series: 'up{job="vector",instance="v:9598"}'
+        values: '1x10 0x240'
+      - series: 'up{job="huginn",instance="[fd00::1]:9110"}'
+        values: '1x250'
+      - series: 'unheaded_service_ready{job="huginn",service="huginn",instance="[fd00::1]:9110"}'
+        values: '1x10 0x240'
+      - series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}'
+        values: '0+10x10 _x240'
+      - series: 'unheaded_log_lines_total{job="vector",host="pihole",unit="pihole/dns",level="info"}'
+        values: '0+10x10 _x240'
+      - series: 'findings_open{job="dashboard-backend"}'
+        values: '1x10 _x240'
+      - series: 'host_boot_seconds{job="huginn"}'
+        values: '1x250'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{job="huginn",host="west",scope="all"}'
+        values: '7200x89 stale'
+    alert_rule_test:
+      - eval_time: 89m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+      - eval_time: 89m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 89m
+        alertname: ExpectedLogSourceSilent
+        exp_alerts: []
+      - eval_time: 89m
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+      - eval_time: 89m
+        alertname: ExpectedSeriesAbsent
+        exp_alerts: []
+      - eval_time: 93m
+        alertname: ExpectedScrapeDown
+        exp_alerts:
+          - *west_scrape_victoria_down
+          - *west_scrape_vector_down
+      - eval_time: 93m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 93m
+        alertname: ExpectedLogSourceSilent
+        exp_alerts:
+          - *west_log_source_any_absent
+          - *pihole_log_source_any_absent
+      - eval_time: 93m
+        alertname: ExpectedVolumeDrop
+        exp_alerts:
+          - *west_volume_log_lines_absent
+      - eval_time: 93m
+        alertname: ExpectedSeriesAbsent
+        exp_alerts:
+          - *west_series_findings_absent
+
+  # The same stop with no mark of west: a mark for everything on east, one for
+  # an SLO, one past every length the script writes. None of them excuses it.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="victoria",instance="[fd00::1]:8428"}'
+        values: '1x10 0x240'
+      - series: 'up{job="victoria-federate",instance="[fd00::1]:8428"}'
+        values: '1x10 0x240'
+      - series: 'up{job="kanban-app",instance="b:20001"}'
+        values: '1x10 _x240'
+      - series: 'up{job="vector",instance="v:9598"}'
+        values: '1x10 0x240'
+      - series: 'up{job="huginn",instance="[fd00::1]:9110"}'
+        values: '1x250'
+      - series: 'unheaded_service_ready{job="huginn",service="huginn",instance="[fd00::1]:9110"}'
+        values: '1x10 0x240'
+      - series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}'
+        values: '0+10x10 _x240'
+      - series: 'unheaded_log_lines_total{job="vector",host="pihole",unit="pihole/dns",level="info"}'
+        values: '0+10x10 _x240'
+      - series: 'findings_open{job="dashboard-backend"}'
+        values: '1x10 _x240'
+      - series: 'host_boot_seconds{job="huginn"}'
+        values: '1x250'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{job="huginn",host="east",scope="all"}'
+        values: '99999x250'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{job="huginn",host="west",scope="dashboard"}'
+        values: '99999x250'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{job="huginn",host="west",scope="all"}'
+        values: '99999999999x250'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: ExpectedScrapeDown
+        exp_alerts:
+          - *west_scrape_victoria_down
+          - *west_scrape_vector_down
+      - eval_time: 90m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: ExpectedLogSourceSilent
+        exp_alerts:
+          - *west_log_source_any_absent
+          - *pihole_log_source_any_absent
+      - eval_time: 90m
+        alertname: ExpectedVolumeDrop
+        exp_alerts:
+          - *west_volume_log_lines_absent
+      - eval_time: 90m
+        alertname: ExpectedSeriesAbsent
+        exp_alerts:
+          - *west_series_findings_absent
+
+  # What a unit of the host makes does not stop with the stack: under a mark
+  # for everything its absence is said.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="victoria",instance="[fd00::1]:8428"}'
+        values: '1x200'
+      - series: 'up{job="victoria-federate",instance="[fd00::1]:8428"}'
+        values: '1x200'
+      - series: 'up{job="kanban-app",instance="b:20001"}'
+        values: '1x200'
+      - series: 'up{job="vector",instance="v:9598"}'
+        values: '1x200'
+      - series: 'up{job="huginn",instance="[fd00::1]:9110"}'
+        values: '1x200'
+      - series: 'unheaded_service_ready{job="huginn",service="huginn",instance="[fd00::1]:9110"}'
+        values: '1x200'
+      - series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}'
+        values: '0+10x200'
+      - series: 'unheaded_log_lines_total{job="vector",host="pihole",unit="pihole/dns",level="info"}'
+        values: '0+10x200'
+      - series: 'findings_open{job="dashboard-backend"}'
+        values: '1x200'
+      - series: 'host_boot_seconds{job="huginn"}'
+        values: '1x10 _x180'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{job="huginn",host="west",scope="all"}'
+        values: '72000x200'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: ExpectedLogSourceSilent
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: ExpectedSeriesAbsent
+        exp_alerts:
+          - &west_series_boot_absent
+            exp_labels: {"severity": "warning", "urgency": "none", "signal": "west/series/boot", "kind": "series", "host": "west", "finding": "absent"}
+            exp_annotations:
+              summary: "west/series/boot has not been there for 15m: nobody is told that west booted"
+              description: "west/series/boot: no sample of host_boot_seconds for 15m"
+              runbook_url: "wiki/Expectations.md#series"
+
+  # Under a mark for everything to 60m a target leaves the scrape file and the
+  # counts of lines stand still: quiet, and said after it.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="victoria",instance="[fd00::1]:8428"}'
+        values: '1x10 _x180'
+      - series: 'up{job="victoria-federate",instance="[fd00::1]:8428"}'
+        values: '1x200'
+      - series: 'up{job="kanban-app",instance="b:20001"}'
+        values: '1x200'
+      - series: 'up{job="vector",instance="v:9598"}'
+        values: '1x200'
+      - series: 'up{job="huginn",instance="[fd00::1]:9110"}'
+        values: '1x200'
+      - series: 'unheaded_service_ready{job="huginn",service="huginn",instance="[fd00::1]:9110"}'
+        values: '1x200'
+      - series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}'
+        values: '0+10x10 100x180'
+      - series: 'unheaded_log_lines_total{job="vector",host="pihole",unit="pihole/dns",level="info"}'
+        values: '0+10x10 100x180'
+      - series: 'findings_open{job="dashboard-backend"}'
+        values: '1x200'
+      - series: 'host_boot_seconds{job="huginn"}'
+        values: '1x200'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{job="huginn",host="west",scope="all"}'
+        values: '3600x200'
+    alert_rule_test:
+      - eval_time: 55m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+      - eval_time: 55m
+        alertname: ExpectedLogSourceSilent
+        exp_alerts: []
+      - eval_time: 63m
+        alertname: ExpectedScrapeDown
+        exp_alerts:
+          - *west_scrape_victoria_absent
+      - eval_time: 63m
+        alertname: ExpectedLogSourceSilent
+        exp_alerts:
+          - &west_log_source_any_silent
+            exp_labels: {"severity": "warning", "urgency": "none", "signal": "west/log-source/any", "kind": "log-source", "host": "west", "finding": "silent"}
+            exp_annotations:
+              summary: "no log line of west for 30m: no line of west reaches the log store"
+              description: "west/log-source/any: unheaded_log_lines_total{host=\"west\"} did not move in 30m, and the stack has run for longer than 30m"
+              runbook_url: "wiki/Expectations.md#log-source"
+          - *pihole_log_source_any_silent
+
+  # A mark for the log shipper's container to 2h. Its target, the logs it counts
+  # and their volume are quiet; the board and the dashboard, which stopped too,
+  # are said. After the mark all are.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="victoria",instance="[fd00::1]:8428"}'
+        values: '1x200'
+      - series: 'up{job="victoria-federate",instance="[fd00::1]:8428"}'
+        values: '1x200'
+      - series: 'up{job="kanban-app",instance="b:20001"}'
+        values: '1x10 0x180'
+      - series: 'up{job="vector",instance="v:9598"}'
+        values: '1x10 0x180'
+      - series: 'up{job="huginn",instance="[fd00::1]:9110"}'
+        values: '1x200'
+      - series: 'unheaded_service_ready{job="huginn",service="huginn",instance="[fd00::1]:9110"}'
+        values: '1x200'
+      - series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}'
+        values: '0+10x10 _x180'
+      - series: 'unheaded_log_lines_total{job="vector",host="pihole",unit="pihole/dns",level="info"}'
+        values: '0+10x10 _x180'
+      - series: 'findings_open{job="dashboard-backend"}'
+        values: '1x10 _x180'
+      - series: 'host_boot_seconds{job="huginn"}'
+        values: '1x200'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{job="huginn",host="west",scope="unheaded-vector"}'
+        values: '7200x200'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: ExpectedScrapeDown
+        exp_alerts:
+          - *west_scrape_board_down
+      - eval_time: 90m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: ExpectedLogSourceSilent
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: ExpectedSeriesAbsent
+        exp_alerts:
+          - *west_series_findings_absent
+      - eval_time: 123m
+        alertname: ExpectedScrapeDown
+        exp_alerts:
+          - *west_scrape_board_down
+          - *west_scrape_vector_down
+      - eval_time: 123m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 123m
+        alertname: ExpectedLogSourceSilent
+        exp_alerts:
+          - *west_log_source_any_absent
+          - *pihole_log_source_any_absent
+      - eval_time: 123m
+        alertname: ExpectedVolumeDrop
+        exp_alerts:
+          - *west_volume_log_lines_absent
+      - eval_time: 123m
+        alertname: ExpectedSeriesAbsent
+        exp_alerts:
+          - *west_series_findings_absent
+
+  # A mark for the store's container quiets both targets at its address, and
+  # huginn, who waits for it.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="victoria",instance="[fd00::1]:8428"}'
+        values: '1x10 0x180'
+      - series: 'up{job="victoria-federate",instance="[fd00::1]:8428"}'
+        values: '1x10 0x180'
+      - series: 'up{job="kanban-app",instance="b:20001"}'
+        values: '1x200'
+      - series: 'up{job="vector",instance="v:9598"}'
+        values: '1x200'
+      - series: 'up{job="huginn",instance="[fd00::1]:9110"}'
+        values: '1x200'
+      - series: 'unheaded_service_ready{job="huginn",service="huginn",instance="[fd00::1]:9110"}'
+        values: '1x10 0x180'
+      - series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}'
+        values: '0+10x200'
+      - series: 'unheaded_log_lines_total{job="vector",host="pihole",unit="pihole/dns",level="info"}'
+        values: '0+10x200'
+      - series: 'findings_open{job="dashboard-backend"}'
+        values: '1x200'
+      - series: 'host_boot_seconds{job="huginn"}'
+        values: '1x200'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{job="huginn",host="west",scope="unheaded-victoria"}'
+        values: '3600x200'
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: ExpectedScrapeDown
+        exp_alerts: []
+      - eval_time: 59m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 59m
+        alertname: ExpectedLogSourceSilent
+        exp_alerts: []
+      - eval_time: 59m
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+      - eval_time: 59m
+        alertname: ExpectedSeriesAbsent
+        exp_alerts: []
+      - eval_time: 63m
+        alertname: ExpectedScrapeDown
+        exp_alerts:
+          - *west_scrape_victoria_down
+      - eval_time: 63m
+        alertname: ServiceNotReady
+        exp_alerts: []
+      - eval_time: 63m
+        alertname: ExpectedLogSourceSilent
+        exp_alerts: []
+      - eval_time: 63m
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+      - eval_time: 63m
+        alertname: ExpectedSeriesAbsent
+        exp_alerts: []
+
+  # Eight days of 600 lines an hour, then 30 an hour under a mark that ends at
+  # 8d3h (702000): a low count is no finding of a planned stop. Said after it.
+  - interval: 5m
+    input_series:
+      - series: 'up{job="victoria",instance="[fd00::1]:8428"}'
+        values: '1x2800'
+      - series: 'up{job="victoria-federate",instance="[fd00::1]:8428"}'
+        values: '1x2800'
+      - series: 'up{job="kanban-app",instance="b:20001"}'
+        values: '1x2800'
+      - series: 'up{job="vector",instance="v:9598"}'
+        values: '1x2800'
+      - series: 'up{job="huginn",instance="[fd00::1]:9110"}'
+        values: '1x2800'
+      - series: 'unheaded_service_ready{job="huginn",service="huginn",instance="[fd00::1]:9110"}'
+        values: '1x2800'
+      - series: 'findings_open{job="dashboard-backend"}'
+        values: '1x2800'
+      - series: 'host_boot_seconds{job="huginn"}'
+        values: '1x2800'
+      - series: 'unheaded_log_lines_total{job="vector",host="pihole",unit="pihole/dns",level="info"}'
+        values: '0+50x2800'
+      - series: 'unheaded_log_lines_total{job="vector",host="west",unit="systemd",level="info"}'
+        values: '0+50x2304 115202.5+2.5x400'
+      - series: 'unheaded_planned_stop_until_timestamp_seconds{job="huginn",host="west",scope="all"}'
+        values: '702000x2800'
+    alert_rule_test:
+      - eval_time: 8d2h
+        alertname: ExpectedVolumeDrop
+        exp_alerts: []
+      - eval_time: 8d3h5m
+        alertname: ExpectedVolumeDrop
+        exp_alerts:
+          - &west_volume_log_lines_drop
+            exp_labels: {"severity": "warning", "urgency": "none", "signal": "west/volume/log-lines", "kind": "volume", "host": "west", "finding": "drop"}
+            exp_annotations:
+              summary: "west/volume/log-lines is under 0.1 of what it usually is at this hour: west logs a tenth of what it does at this hour"
+              description: "west/volume/log-lines: the rise of unheaded_log_lines_total{host=\"west\"} in 1h is 30: under 0.1 of its median at this hour on the last 7 days (4 needed, a median of 190 at least)"
+              runbook_url: "wiki/Expectations.md#volume"

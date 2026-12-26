@@ -265,11 +265,23 @@ func (s *server) dispatchAndRespond(w http.ResponseWriter, r *http.Request, cham
 	// Underlying tool failure (e.g., runbook subprocess returned non-zero,
 	// or write_file hit a permissions error post-gate). Surface as 500
 	// with the reason; the action audit row records the failure.
-	writeJSON(w, http.StatusInternalServerError, toolExecResponse{
+	writeJSON(w, toolErrorCode(dispatchErr), toolExecResponse{
 		Status:    "error",
 		Reason:    dispatchErr.Error(),
 		SessionID: session,
 	})
+}
+
+// toolErrorCode is the status of a tool call that failed. A model switch
+// refused before it began has its own (ADR-060 T11, T13).
+func toolErrorCode(err error) int {
+	switch {
+	case errors.Is(err, champion.ErrUnknownModel):
+		return http.StatusBadRequest
+	case errors.Is(err, champion.ErrSwapInProgress):
+		return http.StatusTooManyRequests
+	}
+	return http.StatusInternalServerError
 }
 
 // queueAgentCall queues an agent loop's refused-pending call in the Well

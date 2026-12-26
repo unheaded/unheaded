@@ -12,6 +12,8 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           max_over_time(up{job="node_exporter",instance="[fd00::1]:9100"}[5m]) == 0
+          and present_over_time(up{job="node_exporter",instance="[fd00::1]:9100"}[1m] offset 4m)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -28,6 +30,7 @@ groups:
       - alert: ExpectedScrapeDown
         expr: |
           absent_over_time(up{job="node_exporter",instance="[fd00::1]:9100"}[5m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
         for: 2m
         labels:
@@ -247,6 +250,8 @@ groups:
       - alert: ExpectedLogSourceSilent
         expr: |
           sum(increase(unheaded_log_lines_total{host="pihole"}[30m])) == 0
+          and on () (count(present_over_time(unheaded_log_lines_total{host="pihole"}[10m] offset 30m)) > 0)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
         for: 2m
         labels:
@@ -263,6 +268,7 @@ groups:
       - alert: ExpectedLogSourceSilent
         expr: |
           absent_over_time(unheaded_log_lines_total{host="pihole"}[30m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
         for: 2m
         labels:
@@ -279,6 +285,8 @@ groups:
       - alert: ExpectedLogSourceSilent
         expr: |
           sum(increase(unheaded_log_lines_total{host="west"}[30m])) == 0
+          and on () (count(present_over_time(unheaded_log_lines_total{host="west"}[10m] offset 30m)) > 0)
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
         for: 2m
         labels:
@@ -295,6 +303,7 @@ groups:
       - alert: ExpectedLogSourceSilent
         expr: |
           absent_over_time(unheaded_log_lines_total{host="west"}[30m])
+          unless on () (max(unheaded_planned_stop_until_timestamp_seconds{host="west",scope="all"} <= time() + 2592000) > time())
           unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
         for: 2m
         labels:
