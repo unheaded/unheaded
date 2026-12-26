@@ -34,8 +34,11 @@ check "evidence-pack/schema/manifest-v1.yaml exists" test -f "$(dirname "$0")/..
 
 # Patch budget per OS-FORK-DISCIPLINE.md §8
 if [ -f "$PATCHES_DIR/series" ]; then
-    PATCH_COUNT=$(grep -cv '^#' "$PATCHES_DIR/series" 2>/dev/null || echo 0)
-    if [ "$PATCH_COUNT" -le 50 ]; then
+    PATCH_COUNT=$(awk 'NF && !/^#/ { n++ } END { print n + 0 }' "$PATCHES_DIR/series")
+    if [ "$PATCH_COUNT" -eq 0 ]; then
+        echo "FAIL: overlay/patches/series names no patch"
+        FAILURES=$((FAILURES + 1))
+    elif [ "$PATCH_COUNT" -le 50 ]; then
         echo "OK: patch count $PATCH_COUNT ≤ 50"
     else
         echo "FAIL: patch count $PATCH_COUNT exceeds budget 50"
@@ -43,7 +46,21 @@ if [ -f "$PATCHES_DIR/series" ]; then
     fi
 fi
 
-# Every patch has SPDX header
+# quilt applies what series names: a name with no file stops the build, and a
+# file no series names is hardening that is never applied.
+for D in "$PATCHES_DIR" "$UPC_DIR"; do
+    [ -f "$D/series" ] || continue
+    NAMED=$(awk 'NF && !/^#/ { print $1 }' "$D/series" | sort)
+    THERE=$(find "$D" -maxdepth 1 -name '*.patch' -printf '%f\n' | sort)
+    if [ "$NAMED" = "$THERE" ]; then
+        echo "OK: overlay/$(basename "$D")/series names every patch"
+    else
+        echo "FAIL: overlay/$(basename "$D")/series and the patches beside it differ"
+        FAILURES=$((FAILURES + 1))
+    fi
+done
+
+# Every patch has a header
 for P in "$PATCHES_DIR"/*.patch "$UPC_DIR"/*.patch; do
     [ -f "$P" ] || continue
     if grep -q "From\|Subject" "$P" 2>/dev/null; then

@@ -16,9 +16,14 @@ install -d -m 0700 -o yggdrasil -g yggdrasil /home/yggdrasil/.ssh
 # overridable via env var.
 curl -fsSL --retry 3 --max-time 30 "$YGGDRASIL_AUTHORIZED_KEYS_URL" \
     -o /home/yggdrasil/.ssh/authorized_keys || {
-        echo "WARN: authorized_keys fetch failed; falling back to empty (SSH will be unusable until populated)"
-        : > /home/yggdrasil/.ssh/authorized_keys
+        echo "FAIL: cannot fetch $YGGDRASIL_AUTHORIZED_KEYS_URL: nobody could log in to this image"
+        exit 1
     }
+# What came must be keys: this script turns password logins off below.
+ssh-keygen -l -f /home/yggdrasil/.ssh/authorized_keys >/dev/null || {
+    echo "FAIL: $YGGDRASIL_AUTHORIZED_KEYS_URL holds no SSH public key"
+    exit 1
+}
 chmod 0600 /home/yggdrasil/.ssh/authorized_keys
 chown yggdrasil:yggdrasil /home/yggdrasil/.ssh/authorized_keys
 
@@ -40,6 +45,7 @@ echo 'yggdrasil ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/yggdrasil
 chmod 0440 /etc/sudoers.d/yggdrasil
 
 echo "=== Restarting sshd ==="
+sshd -t
 systemctl restart ssh
 
 echo "=== Step 01 complete ==="

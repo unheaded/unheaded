@@ -116,7 +116,7 @@ jobs:
           TOTAL=0
           for P in nix/yggdrasil/overlay/patches/*.patch nix/yggdrasil/overlay/upc/*.patch; do
             [ -f "$P" ] || continue
-            LOC=$(diffstat -p1 -t "$P" 2>/dev/null | tail -n+2 | awk -F, '{sum += $2 + $3} END {print sum+0}' || echo 0)
+            LOC=$(diffstat -p1 -t "$P" 2>/dev/null | tail -n+2 | awk -F, '{sum += $1 + $2 + $3} END {print sum+0}')
             TOTAL=$((TOTAL + LOC))
           done
           echo "Total LOC delta: $TOTAL (budget 5000)"
