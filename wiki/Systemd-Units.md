@@ -61,7 +61,7 @@ Every unit that restarts itself can also give up (ADR-147 SS3, S-SEE-AND-SURVIVE
 | `unheaded-timeguru.service` | Timeline service |
 | `unheaded-daemon.service` | Control plane |
 | `unheaded-nft.service` | Loads the last confirmed `inet unheaded` ruleset |
-| `unheaded-trace-collector.service` | eBPF trace collector (XDP, TC, kprobes) publishing to Wotan. `unheaded_service_ready{service="trace-collector"}` on its `/metrics` is what its `/ready` answers: at least one event processed |
+| `unheaded-trace-collector.service` | eBPF trace collector (XDP, TC, kprobes) publishing to Wotan. `unheaded_service_ready{service="trace-collector"}` on its `/metrics` is what its `/ready` answers: every enabled program loaded and attached, and a packet event within `--ready-event-window` (default `5m`; `0` for an interface that is quiet by nature) |
 | `unheaded-vor.service` | vor retrieval corpus server for Zhen, `127.0.0.1:20110`, as `unheaded-vor` (`StateDirectory=unheaded/vor`; sources under `/var/lib/unheaded/vor/.config/vor/sources`) |
 | `unheaded-anomaly.service` | Anomaly detection service (`cmd/anomaly`, ADR-108), loopback `:19018`, as `unheaded-anomaly` (uid 16734, `pkg/uids`) with no capabilities. Consumes `anomaly.scores` from Wotan; its cartridge bridge reads only the `CART_EVENTS` pin, bind-mounted in, after `upc-cartridgectl -events-group unheaded-anomaly up` (restart the unit after `up`). Not installed anywhere |
 | `unheaded-auth.service` | Built-in OIDC issuer ([[Service-Auth]], ADR-103), `:19020`, as `unheaded-auth` (uid 16735, `pkg/uids`) with no capabilities; key `/etc/unheaded/keys/unheaded-auth.key`, users `/etc/unheaded/auth/users.json`, TLS from `/etc/unheaded/auth.env`. Not installed anywhere |

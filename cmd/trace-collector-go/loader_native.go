@@ -164,7 +164,10 @@ func (n *NativeBPFLoader) AttachXDP(iface string) error {
 		return fmt.Errorf("loader closed")
 	}
 
-	// Attach all loaded programs
+	// Attach all loaded programs. One that fails does not keep the others
+	// from attaching, and it is said: the collector would call itself ready
+	// with a program that sees nothing.
+	var failed []error
 	for name, prog := range n.programs {
 		if prog.attached {
 			continue
@@ -175,6 +178,7 @@ func (n *NativeBPFLoader) AttachXDP(iface string) error {
 		case ebpf.TypeXDP, ebpf.TypeTC:
 			if err := n.loader.SetAttachTarget(n.ctx, prog.specName, iface); err != nil {
 				log.Error().Err(err).Str("name", name).Msg("failed to set attach target")
+				failed = append(failed, fmt.Errorf("%s: attach target %s: %w", name, iface, err))
 				continue
 			}
 		}
@@ -184,7 +188,7 @@ func (n *NativeBPFLoader) AttachXDP(iface string) error {
 				Str("name", name).
 				Str("type", string(prog.progType)).
 				Msg("failed to attach BPF program")
-			// Continue attaching other programs
+			failed = append(failed, fmt.Errorf("%s: %w", name, err))
 			continue
 		}
 
@@ -196,7 +200,7 @@ func (n *NativeBPFLoader) AttachXDP(iface string) error {
 			Msg("BPF program attached")
 	}
 
-	return nil
+	return errors.Join(failed...)
 }
 
 // GetStatsMap returns a reader for the flow_tracker FLOW_STATS map.
