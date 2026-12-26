@@ -15,6 +15,8 @@ package expectations
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -1245,6 +1247,25 @@ func (f *File) WatchedFrom(host string) []Row {
 		}
 	}
 	return out
+}
+
+// WardenRows returns the rows a host's warden looks at: owed, answered for
+// from that host, and of a kind a warden can judge.
+func (f *File) WardenRows(host string) []Row {
+	return slices.DeleteFunc(f.WatchedFrom(host), func(r Row) bool { return !r.Owed() || !f.ForWarden(r) })
+}
+
+// WardenHash names those rows and what each looks for, in any order: a warden
+// says it in its beat, and a mailer whose own copy of the registry gives
+// another one knows that the two do not speak of the same signals.
+func (f *File) WardenHash(host string) string {
+	var lines []string
+	for _, r := range f.WardenRows(host) {
+		lines = append(lines, fmt.Sprintf("%q %q %q %q %q %q", r.Signal, r.Match, r.URL, r.MaxSilence, r.Boot, r.Module))
+	}
+	sort.Strings(lines)
+	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
+	return hex.EncodeToString(sum[:8])
 }
 
 func (f *File) watcher(host string) string {

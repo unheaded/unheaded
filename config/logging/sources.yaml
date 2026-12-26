@@ -146,7 +146,7 @@ sources:
     owner: architect
     status: "blocked:FND-001"
     since: "2026-11-03"
-    cause: held by finding FND-001 until they are seen shipping
+    cause: the shipper is there and no line of theirs was seen yet
   - id: west/fail2ban
     host: west
     kind: journal-unit
@@ -465,7 +465,7 @@ sources:
     owner: developer
     status: "blocked:FND-001"
     since: "2026-11-03"
-    cause: held by finding FND-001 until they are seen shipping
+    cause: the shipper is there and no line of theirs was seen yet
   - id: west/compose-dashboard-backend
     host: west
     kind: journal-container
@@ -1509,7 +1509,7 @@ sources:
     owner: architect
     status: "blocked:FND-001"
     since: "2026-11-03"
-    cause: held by finding FND-001 until they are seen shipping
+    cause: the shipper is there and no line of theirs was seen yet
     note: "boot-time nft load; one line per boot"
   - id: west/unheaded-host-settings
     host: west
@@ -1544,7 +1544,7 @@ sources:
     owner: architect
     status: "blocked:FND-001"
     since: "2026-11-03"
-    cause: held by finding FND-001 until they are seen shipping
+    cause: the shipper is there and no line of theirs was seen yet
     note: "template; UPC boots on demand"
   - id: west/unheaded-well-backup
     host: west
@@ -1586,7 +1586,7 @@ sources:
     owner: architect
     status: "blocked:FND-001"
     since: "2026-11-03"
-    cause: held by finding FND-001 until they are seen shipping
+    cause: the shipper is there and no line of theirs was seen yet
     note: "timer disabled 2026-11-03; unit present"
   - id: west/unheaded-nft
     host: west
@@ -1999,7 +1999,7 @@ sources:
     owner: developer
     status: "blocked:FND-001"
     since: "2026-11-03"
-    cause: held by finding FND-001 until they are seen shipping
+    cause: the shipper is there and no line of theirs was seen yet
   - id: west/unheaded-hop
     host: west
     kind: journal-unit

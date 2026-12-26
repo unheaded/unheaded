@@ -21,7 +21,8 @@ package main
 //     road is broken although the pipeline's heartbeat arrives, and the next
 //     digest says so in its first lines. A stack that did not run in the
 //     window (west is off on many nights and mornings) fired none, and that is
-//     no fault: it is said only once the last canary is over a day old.
+//     no fault: it is said only once the last canary, or the first digest
+//     that had none, is over a day old.
 
 import (
 	"crypto/rand"
@@ -85,7 +86,7 @@ func (m *Mailer) takeCanary(alerts []Alert) []Alert {
 		// Its end is no arrival: Alertmanager may hand that over hours later. The
 		// same start again is the same canary, handed over once more.
 		if a.Status != "resolved" && !a.StartsAt.Equal(m.st.CanaryFired) {
-			m.st.CanaryFired, m.st.CanarySeen = a.StartsAt, m.now()
+			m.st.CanaryFired, m.st.CanarySeen = a.StartsAt, m.now().Round(0) // wall time: it must age while the host sleeps
 		}
 	}
 	return rest
@@ -134,6 +135,8 @@ func (m *Mailer) canaryNote(now time.Time) (broken, old string) {
 	switch {
 	case m.st.CanaryMissed.After(m.st.CanarySeen):
 		return fmt.Sprintf("Delivery canary %s, though the alert stack ran in its window: the ticket route is broken, and tickets may not reach this mailer.\n  Look: wiki/Alerting.md#the-delivery-canary-and-its-receipt\n\n", at(m.st.CanarySeen)), ""
+	case m.st.CanarySeen.IsZero() && !m.st.CanaryFrom.IsZero() && now.Sub(m.st.CanaryFrom) > canaryOld:
+		return "", "Delivery canary never seen: the alert stack has not run in its window since " + m.st.CanaryFrom.In(m.cfg.Loc).Format("Jan 2 15:04 MST") + ".\n"
 	case !m.st.CanarySeen.IsZero() && now.Sub(m.st.CanarySeen) > canaryOld:
 		return "", fmt.Sprintf("Delivery canary %s: the alert stack did not run in its window since.\n", at(m.st.CanarySeen))
 	}

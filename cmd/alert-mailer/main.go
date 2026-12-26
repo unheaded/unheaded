@@ -105,6 +105,7 @@ func loadSettings(path string) (Settings, error) {
 			Standby    string      `yaml:"standby_delay"`
 			PastCap    *whole      `yaml:"immediate_past_cap"`
 			DailyLine  string      `yaml:"daily_line"`
+			GapsOn     string      `yaml:"known_gaps_on"`
 		} `yaml:"mailer"`
 		Page struct {
 			RepeatInterval string `yaml:"repeat_interval"`
@@ -124,6 +125,9 @@ func loadSettings(path string) (Settings, error) {
 			Alert     string `yaml:"alert"`
 			WindowUTC string `yaml:"window_utc"`
 		} `yaml:"canary"`
+		Promote []struct {
+			Alert string `yaml:"alert"`
+		} `yaml:"promote"`
 	}
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return Settings{}, fmt.Errorf("%s: %w", path, err)
@@ -248,6 +252,16 @@ func loadSettings(path string) (Settings, error) {
 	default:
 		return s, fmt.Errorf("mailer.daily_line %q: want %s or %s", p.DailyLine, lineWhenOpen, lineAlways)
 	}
+	if s.GapsOn = p.GapsOn; s.GapsOn == "" {
+		s.GapsOn = defaultGapsOn
+	}
+	if !validGapsOn(s.GapsOn) {
+		return s, fmt.Errorf("mailer.known_gaps_on %q: want a weekday in lower case, or %s", p.GapsOn, lineDaily)
+	}
+	s.Promoted = map[string]bool{}
+	for _, pr := range doc.Promote {
+		s.Promoted[pr.Alert] = true
+	}
 	if c := doc.Canary; c.Alert != "" || c.WindowUTC != "" {
 		if !alertNameRE.MatchString(c.Alert) || s.Immediate[c.Alert] {
 			return s, fmt.Errorf("canary.alert %q: want an alert name that is not on mailer.immediate", c.Alert)
@@ -292,7 +306,7 @@ func (w *whole) UnmarshalYAML(n *yaml.Node) error {
 // only cmd/alert-policy reads included.
 var policyKeys = map[string][]string{
 	"mailer": {"mode", "max_per_day", "max_per_hour", "digest_at", "timezone", "run_days", "delivery", "immediate", "immediate_group_wait", "immediate_group_interval",
-		"immediate_key_labels", "immediate_key_window", "webhook_token_file", "standby_delay", "immediate_past_cap", "daily_line"},
+		"immediate_key_labels", "immediate_key_window", "webhook_token_file", "standby_delay", "immediate_past_cap", "daily_line", "known_gaps_on"},
 	"page":     {"group_wait", "group_interval", "repeat_interval"},
 	"pipeline": {"silent_after"},
 	"boot":     {"state_max_age"},

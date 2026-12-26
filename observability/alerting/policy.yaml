@@ -109,6 +109,11 @@ mailer:
   # 2026-12-26: always, on the plan's recommendation (S-MONITOR-MONITORS Q2),
   # and Stevie's to flip. The mailer alone reads it; no regeneration.
   daily_line: always
+  # The logs known not to arrive (gap and blocked in config/logging/sources.yaml)
+  # are named cause by cause in this weekday's digest (or the next one, when
+  # none went that day); the others say their number in one line. A weekday in
+  # lower case, or daily; absent: monday. The mailer alone reads it.
+  known_gaps_on: monday
 
 # Alertmanager timing for urgency=page. Alertmanager passes every change in
 # the set of firing pages to the mailer within group_interval; the mailer
@@ -176,7 +181,7 @@ canary:
 # choice 15). The stack does not start at boot, so nothing can alert then:
 # unheaded-boot-event.service writes each boot down on the host, and the
 # mailer gives each boot it has not reported one plain line in the next
-# digest ("west booted 2026-11-21 01:44Z; stack down; previous shutdown: not
+# digest ("west booted Nov 20 19:44 CST; stack down; previous shutdown: not
 # clean"). Never a mail of its own. state_max_age is how old host_state.prom
 # (unheaded-host-state.timer, every 30 s) may be and still give that line the
 # stack's state now; past it the line says what the boot recorded. The mailer

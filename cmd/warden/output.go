@@ -140,7 +140,7 @@ type beatSender interface {
 // first. No reason and no text travels. The sequence, the alert path, the
 // digest day and the goodbye are the sender's to give (pkg/wardenbeat).
 func (s snapshot) beat() expectations.Beat {
-	b := expectations.Beat{Host: s.Host, BootID: s.BootID}
+	b := expectations.Beat{Host: s.Host, BootID: s.BootID, Rows: s.registry}
 	var missing []expectations.BeatFinding
 	var pages, others []string
 	for _, o := range s.Rows {

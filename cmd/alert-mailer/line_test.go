@@ -75,6 +75,8 @@ type lineRig struct {
 	c    *clock
 	dir  string
 	seq  uint64
+	// hashes is what the wardens say of their copy of the registry, by host.
+	hashes map[string]string
 }
 
 func newLineRig(t *testing.T, daily string, hosts ...string) *lineRig {
@@ -87,6 +89,7 @@ func newLineRig(t *testing.T, daily string, hosts ...string) *lineRig {
 
 func (r *lineRig) registry(rows string) {
 	r.t.Helper()
+	r.hashes = nil
 	for name, text := range map[string]string{"expectations.yaml": lineHead + rows, "sources.yaml": lineSources} {
 		if err := os.WriteFile(filepath.Join(r.dir, name), []byte(text), 0o600); err != nil {
 			r.t.Fatal(err)
@@ -122,6 +125,12 @@ func (r *lineRig) beat(host string, edit func(*expectations.Beat)) {
 	r.seq++
 	b := beatOf(host, beatBootA, r.seq)
 	b.Checked = map[string]int{"west": 5, "east": 1}[host]
+	if r.hashes[host] == "" {
+		if reg, err := r.m.registry.load(); err == nil {
+			r.hashes = map[string]string{"west": reg.WardenHash("west"), "east": reg.WardenHash("east")}
+		}
+	}
+	b.Rows = r.hashes[host]
 	if edit != nil {
 		edit(&b)
 	}
@@ -166,7 +175,7 @@ func TestAllPresent(t *testing.T) {
 	r.beat("east", nil)
 	r.want("all well", r.line(), ", all present", []string{
 		"Checked 5 expected signals on west and 1 on east. All present.\n",
-		"Not in that count: 1 judged by alert rules alone, 1 planned, 1 waived.\n",
+		"Not in that count: 1 whose alert rule notes them and mails nobody yet; 1 planned; 1 waived.\n",
 		"Logs known not to arrive:\n- 2 since Nov 3: files that nothing reads yet\n- 1 since Nov 4: east has no log shipper yet\n- 1 since Nov 5: no cause is written down\n",
 	}, []string{"missing", "manual"})
 }
@@ -236,6 +245,7 @@ func TestAllPresentIsNeverSaidOfWhatIsNotKnown(t *testing.T) {
 	}
 	// A module that is off is no row that was forgotten.
 	r = newLineRig(t, lineAlways, "west")
+	r.registry(strings.ReplaceAll(lineRows(), "match: db.service,", "match: db.service, module: zhen,"))
 	r.beat("west", func(b *expectations.Beat) { b.Checked, b.Off = 4, 1 })
 	r.want("a module off", r.line(), ", all present", []string{"Checked 4 expected signals on west. All present."}, nil)
 }
@@ -306,7 +316,7 @@ func TestWhatWaitsForAHand(t *testing.T) {
 	waits := func(b *expectations.Beat) {
 		b.Waiting, b.Manual = 2, []string{"west/page/chat-ui", "west/unit/chat"}
 	}
-	const units = "Waiting for a manual start since west booted Dec 26 07:59: chat.\n"
+	const units = "Waiting for a manual start since west booted Dec 26 07:59 CST: chat.\n"
 	const page = "The page chat-ui on west cannot be opened until somebody starts chat.\n"
 	day := func(want ...string) {
 		t.Helper()

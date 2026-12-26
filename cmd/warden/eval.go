@@ -83,6 +83,9 @@ type snapshot struct {
 	// judged and nothing may be written down: what a cancelled request did
 	// not answer says nothing about the host.
 	aborted bool
+	// registry names the rows this cycle went through (File.WardenHash), for
+	// the beat.
+	registry string
 }
 
 // world is what one cycle read of the host, before any row is judged.
@@ -142,7 +145,8 @@ type warden struct {
 func (w *warden) cycle(ctx context.Context) snapshot {
 	started := w.now()
 	wd := w.read(ctx, started.Unix())
-	snap := snapshot{Host: w.cfg.host, BootID: wd.boot, Started: wd.now, Counts: map[string]int{}, StateRefused: w.stateRefused, StateFound: w.stateFound}
+	snap := snapshot{Host: w.cfg.host, BootID: wd.boot, Started: wd.now, Counts: map[string]int{}, StateRefused: w.stateRefused, StateFound: w.stateFound,
+		registry: w.file.WardenHash(w.cfg.host)}
 	if errors.Is(ctx.Err(), context.Canceled) {
 		snap.aborted = true
 		return snap

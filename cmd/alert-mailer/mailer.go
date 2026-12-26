@@ -134,6 +134,13 @@ type Settings struct {
 	// UTC day (canary.go).
 	Canary                  string
 	CanaryFrom, CanaryUntil time.Duration
+	// GapsOn (mailer.known_gaps_on, line.go) is the weekday, in lower case,
+	// whose digest names the logs known not to arrive cause by cause; lineDaily
+	// for every one; absent is monday.
+	GapsOn string
+	// Promoted is every alert under the policy's promote: with an urgency that
+	// reaches this mailer: a rule of any other name mails nobody.
+	Promoted map[string]bool
 }
 
 // digestOnly reports whether the digest is the only mail.
@@ -220,6 +227,11 @@ type state struct {
 	CanarySeen    time.Time `json:"canary_seen"`
 	PipelineSince time.Time `json:"pipeline_since"`
 	CanaryMissed  time.Time `json:"canary_missed"`
+	// CanaryFrom is the first digest since the canary was set: one that never
+	// comes is counted from it.
+	CanaryFrom time.Time `json:"canary_from"`
+	// GapsNamed is the day a digest last named the known log gaps in full.
+	GapsNamed string `json:"gaps_named,omitempty"`
 	// HandBoots is, by host, the boot whose manual starts a digest has named.
 	HandBoots map[string]string `json:"hand_boots,omitempty"`
 }
@@ -1152,6 +1164,9 @@ func (m *Mailer) digest() error {
 			m.st.DigestUnanswered = ""
 			m.bootsReported(boots)
 			m.lineDelivered(line)
+			if m.cfg.Canary != "" && m.st.CanaryFrom.IsZero() {
+				m.st.CanaryFrom = m.now().Round(0)
+			}
 			m.st.LastDigest = m.today()
 			if len(owed) > 0 {
 				m.toldOwed(m.now()) // named in full: told

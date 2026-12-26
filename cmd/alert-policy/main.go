@@ -103,6 +103,9 @@ type Policy struct {
 		// always sends the digest every day. Absent: when-open. The mailer alone
 		// reads it.
 		DailyLine string `yaml:"daily_line,omitempty"`
+		// KnownGapsOn: the weekday whose digest names the logs known not to
+		// arrive cause by cause; the others say their number. Absent: monday.
+		KnownGapsOn string `yaml:"known_gaps_on,omitempty"`
 	} `yaml:"mailer"`
 	Page struct {
 		GroupWait      string `yaml:"group_wait"`
@@ -386,6 +389,11 @@ func (p *Policy) validate() []error {
 	case "", "when-open", "always":
 	default:
 		bad("mailer.daily_line %q: want when-open or always", p.Mailer.DailyLine)
+	}
+	switch p.Mailer.KnownGapsOn {
+	case "", "daily", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday":
+	default:
+		bad("mailer.known_gaps_on %q: want a weekday in lower case, or daily", p.Mailer.KnownGapsOn)
 	}
 	p.validateCanary(time.Now(), bad)
 	if v := p.PlannedStop.ProbeMax; v != "" {

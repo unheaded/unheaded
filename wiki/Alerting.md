@@ -40,7 +40,7 @@ The table above is `delivery: immediate`. Since 2026-11-17 the policy says `deli
 | The alert path goes silent (`pipeline.silent_after`) | With `beat.immediate: true` (the repository's policy since 2026-12-25, the plan's Q1, Stevie's to flip): mailed at once, once an outage, because until it is back no intrusion mail can leave; the next digest opens with it as well while it lasts. A stack nobody has started since a planned boot (`boots.jsonl`: the newest boot is after the last receipt, and the one before it ended `planned` or `clean`) is not that: the digest says it. That excuses the time until the stack is started: once `host_state.prom` has shown it started for `pipeline.silent_after` (a container of `ALERT_STACK_PROJECT`, or more than half of the main stack) a path that is still silent is mailed at once. A boot after a power loss with the stack down is. Without the key: not mailed, the next digest opens with it and goes out for it even with nothing else open. Its return is one resolved line either way. |
 | An alert of `mailer.immediate` fires | Mailed at once, [and owed until it has gone](#a-mail-at-once-that-cannot-go). |
 | A ticket | As before. |
-| The host boots (`unheaded-boot-event.service`) | Not mailed, under either delivery. The next digest carries one plain line for the boot, after the silent alert path's line if there is one, and goes out for it even with nothing else open: `west booted 2026-11-21 01:44Z; stack down; previous shutdown: not clean`. One boot is reported once. See [A boot of the host](#a-boot-of-the-host). |
+| The host boots (`unheaded-boot-event.service`) | Not mailed, under either delivery. The next digest carries one plain line for the boot, after the silent alert path's line if there is one, and goes out for it even with nothing else open: `west booted Nov 20 19:44 CST; stack down; previous shutdown: not clean`. One boot is reported once. See [A boot of the host](#a-boot-of-the-host). |
 | A day with nothing open, resolved or held back, and no boot to report | With `daily_line: always`: one short mail, [the daily line](#the-daily-line). With `when-open`: none. |
 
 To tune it, edit the `mailer:` block and restart the mailer (no regeneration: the generated files do not read these keys):
@@ -68,10 +68,12 @@ Checked 118 expected signals on west and 41 on east. 2 missing; 7 wait for a man
 ...
 ```
 
-- **"All present"** is said only of what is known now. It is withheld ("None of them is missing", and why) while a watched host was not heard for three beat intervals or was shut down, while a row could not be read or waits for a hand, while a warden looked at another number of rows than the registry here gives it, and while this mailer cannot read its registry.
+- **"All present"** is said only of what is known now. It is withheld ("None of them is missing", and why) while a watched host was not heard for three beat intervals or was shut down, while a row could not be read or waits for a hand, while a warden went through other rows than the registry here gives it (another number of them, more left out for a module that is off than have a module, or another copy: the beat carries a hash of its rows; restart the warden after its registry is installed), and while this mailer cannot read its registry.
 - **The missing ones** by name, the newest first, twenty at most and then a number. The id and the sentence are the registry's own (`absence:`), never the beat's: an id the registry here does not hold is counted and not printed.
 - **What waits for a hand**: a page nobody can open is named every day it lasts, with what to start; units and containers once a boot.
-- **What no warden looks at** is counted apart: rows that alert rules alone judge, rows that nothing judges yet, planned and waived ones; and the logs known not to arrive, one sentence for each cause (`cause:` in `config/logging/sources.yaml`).
+- **What nobody looked at** is counted apart, with what is known of it: rows left out because their module is switched off; rows whose alert rule notes them and mails nobody yet (every generated rule starts at `urgency: none`), and rows whose alert is in the mail when it fires (promoted in the policy); rows judged in CI, by nothing yet, planned, waived. While no heartbeat of the alert stack comes, the line says that nothing is known of the rows only a rule judges.
+- **The logs known not to arrive** are named once a week, one sentence for each cause (`cause:` in `config/logging/sources.yaml`), in the digest of `mailer.known_gaps_on` or the next one after it that goes; the other days say their number in one line.
+- **One clock**: every time in a mail is in `mailer.timezone`.
 - **`mailer.daily_line`**: `always` sends the digest every day, with nothing open too: the day it does not come is itself the sign. `when-open`, the default, adds the line to a digest that goes anyway. The repository's policy says `always` (the plan's Q2, on its recommendation 2026-12-26; Stevie's to flip).
 - A mailer that starts after `digest_at` (the host was off at noon) waits up to three beat intervals for the wardens before it sends.
 
@@ -85,10 +87,10 @@ Three things can be proven, and they are named apart:
 
 **The canary** (`canary:` in the policy) is one generated alert, `DeliveryCanary`, that fires every day from 16:00 to 17:00 UTC at urgency `ticket`. The mailer writes down that it came and lists it nowhere: no ticket, no count in a subject, no mail, no place under a cap. A rule knows no clock but UTC, so `--check` holds the window to `digest_at` for every day of the year: it ends before the digest is due and begins at most 6 h before. The rule fires only while a mailer that knows the canary is scraped (`unheaded_alert_mailer_last_delivery_timestamp_seconds`).
 
-When the stack ran through the window (the pipeline's heartbeat came for 15 minutes of it) and no canary did, the next digest opens with "Delivery canary not seen since ...: the ticket route is broken", and goes for it. A stack that did not run in the window fired none and is no fault; past 26 h without one the digest says that in a line at its end. What to look at, in this order:
+When the stack ran through the window (the pipeline's heartbeat came for 15 minutes of it) and no canary did, the next digest opens with "Delivery canary not seen since ...: the ticket route is broken", and goes for it. A stack that did not run in the window fired none and is no fault; past 26 h without one (or after the first digest, when none ever came) the digest says that in a line at its end. What to look at, in this order:
 
 1. `curl -s 'http://127.0.0.1:9090/api/v1/query?query=ALERTS{alertname="DeliveryCanary"}'` between 16:00 and 17:00 UTC. Not firing: is the mailer scraped (`up{job="alert-mailer"}`), and is `delivery-canary.yml` loaded (Prometheus, Status, Rules)?
-2. `http://127.0.0.1:9093`: there, and silenced or inhibited? `maintenance.sh` silences it with everything else.
+2. `http://127.0.0.1:9093`: there, and silenced or inhibited? `maintenance.sh` leaves it out of its silences; one made by hand on `urgency="ticket"` does not.
 3. Alertmanager's log for the `ticket` receiver: a token (401) or an address the mailer is not on.
 
 **The receipt.** When the relay accepts the day's digest the mailer appends one line to `receipts.jsonl` in its state directory (0640, the newest 90): the day, when, the canary's times if one came since the last, the mail's Message-ID without its domain. A digest that was refused, or that the relay took and never answered for, has none; neither has a page, nor a `dry-run`. `unheaded_alert_mailer_last_delivery_timestamp_seconds` is the newest one's time. Its age is a row of the registry ([[Expectations]], "delivery"), and its day is how the warden knows that a mailer that stopped had sent.
@@ -324,11 +326,11 @@ West's stack does not start at boot (Stevie, decision pack 2026-11-18 row 22, AD
 1. **`unheaded-boot-event.service`** (host unit, [[Systemd-Units]]) runs `scripts/monitoring/boot-event.sh record` once, late in boot. It appends one JSON line to `/var/lib/unheaded/boot-event/boots.jsonl` (boot id, boot time, host name, how the boot before ended, the stack's state then; the newest 32 are kept) and writes `host_boot.prom` in huginn's textfile directory: `unheaded_host_boot_timestamp_seconds`, `unheaded_host_boot_previous_shutdown{state}` (1 on `planned`, `clean`, `unclean` or `unknown`) and `unheaded_host_boot_stack_up`. No rule reads those series, so Prometheus does not keep them; VictoriaMetrics does.
 2. **alert-mailer** reads `boots.jsonl` when the digest is due (`BOOT_EVENTS_FILE`, a read-only mount) and gives each boot it has not reported one plain line, after the silent alert path's line if there is one and before the alerts. The subject gains `, west booted` (or `, west booted 3 times`).
 
-The line, with the host name from the record (`BOOT_EVENT_HOST`, default the host's short name) and times in UTC:
+The line, with the host name from the record (`BOOT_EVENT_HOST`, default the host's short name) and times in `mailer.timezone`:
 
 ```
 <host> booted <YYYY-MM-DD HH:MM>Z; <stack>; previous shutdown: <planned|clean|not clean|unknown>
-west booted 2026-11-21 01:44Z; stack down; previous shutdown: not clean
+west booted Nov 20 19:44 CST; stack down; previous shutdown: not clean
 ```
 
 | `<stack>` | When |
@@ -443,6 +445,7 @@ A flag wins over its variable. The relay's and Wotan's settings are above; the p
 | `beat.immediate` (policy) | `false` | the loss of the alert path is mailed at once, once an outage: by a standby when the primary's host is silent or its mailer does not answer, by the mailer that takes the alerts when it has had no heartbeat from Alertmanager for `pipeline.silent_after`. The repository's policy says `true` (the plan's Q1, taken on its recommendation 2026-12-25; Stevie's to flip) |
 | `mailer.immediate_past_cap` (policy) | `4` | mails of the `immediate` list that may go past a spent cap in one day, each at once, counted apart; past them one a window; 0 to 10 |
 | `mailer.daily_line` (policy) | `when-open` | `always`: the digest goes every day, with [the daily line](#the-daily-line); `when-open`: the line goes into a digest that goes anyway |
+| `mailer.known_gaps_on` (policy) | `monday` | the weekday whose digest names the logs known not to arrive cause by cause, or `daily` |
 | `canary.alert`, `canary.window_utc` (policy) | `none` | the [delivery canary](#the-delivery-canary-and-its-receipt)'s alert name and its window, `HH:MM-HH:MM` inside one UTC day, 30 minutes at least |
 | `mailer.standby_delay` (policy) | `30m` | the standby's digest waits this long after `digest_at`, the primary gives the day up after half of it; 10m to 6h, and half of it at least `BEAT_INTERVAL` + `BEAT_CLOCK_SKEW`. With `ALERT_MAILER_PEER` set, `digest_at` + this + `beat.silent_after` must end before midnight |
 

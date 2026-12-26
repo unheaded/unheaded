@@ -41,6 +41,9 @@ func newSampleRig(t *testing.T, hosts ...string) *sampleRig {
 	}
 	cfg.BootEventsFile, cfg.HostStateFile = filepath.Join(r.dir, "boots.jsonl"), filepath.Join(r.dir, "host_state.prom")
 	r.m.cfg, r.m.registry = cfg, files
+	if len(hosts) > 1 {
+		r.m.st.GapsNamed = "2026-12-28" // yesterday, a Monday
+	}
 	return r
 }
 
@@ -131,7 +134,7 @@ func TestWholeDigests(t *testing.T) {
 	r = newSampleRig(t, "east", "west")
 	writeBootID(t, r.m.cfg.BootEventsFile, beatBootA, time.Date(2026, 12, 29, 8, 1, 0, 0, chicago))
 	out.WriteString(sample("3. West off all night (shut down in order at 23:10, switched on at 08:01)", r.noon(nil, true, map[string]func(*expectations.Beat){"west": hand(r)}), 34,
-		"west booted 2026-12-29 14:01Z", "previous shutdown: planned", "Waiting for a manual start since west booted Dec 29 08:01: ", "None of them is missing; "))
+		"west booted Dec 29 08:01 CST", "previous shutdown: planned", "Waiting for a manual start since west booted Dec 29 08:01 CST: ", "None of them is missing; "))
 
 	r = newSampleRig(t, "east", "west")
 	out.WriteString(sample("4. East not heard since 08:12", r.noon(map[string]time.Time{"east": time.Date(2026, 12, 29, 8, 13, 0, 0, chicago)}, true, nil), 34,

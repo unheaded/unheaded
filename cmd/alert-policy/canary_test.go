@@ -4,7 +4,11 @@
 package main
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -92,6 +96,7 @@ func TestValidateCanaryAndDailyLine(t *testing.T) {
 		return setCanary(t, "canary:\n  alert: "+alert+"\n  window_utc: \""+window+"\"\n")
 	}
 	line := regexp.MustCompile(`(?m)^  daily_line: .*$`)
+	gaps := regexp.MustCompile(`(?m)^  known_gaps_on: .*$`)
 	for _, c := range []struct {
 		name  string
 		edit  func(string) string
@@ -107,6 +112,8 @@ func TestValidateCanaryAndDailyLine(t *testing.T) {
 		{"an alert that mails at once", block("HoneypotTouched", "16:00-17:00"), "canary.alert HoneypotTouched is on mailer.immediate"},
 		{"a promoted ticket", block("CertExpired", "16:00-17:00"), "canary.alert CertExpired is under promote"},
 		{"daily_line when-open", func(s string) string { return line.ReplaceAllString(s, "  daily_line: when-open") }, ""},
+		{"known_gaps_on daily", func(s string) string { return gaps.ReplaceAllString(s, "  known_gaps_on: daily") }, ""},
+		{"known_gaps_on Mondays", func(s string) string { return gaps.ReplaceAllString(s, "  known_gaps_on: Mondays") }, `mailer.known_gaps_on "Mondays"`},
 		{"daily_line sometimes", func(s string) string { return line.ReplaceAllString(s, "  daily_line: sometimes") }, `mailer.daily_line "sometimes"`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -129,5 +136,38 @@ func TestValidateCanaryAndDailyLine(t *testing.T) {
 	}
 	for y := 2026; y < 2036; y++ {
 		p.validateCanary(time.Date(y, 6, 1, 0, 0, 0, 0, time.UTC), func(f string, a ...any) { t.Errorf("%d: "+f, append([]any{y}, a...)...) })
+	}
+}
+
+// maintenance.sh silences tickets for the work and six hours after it. The
+// canary is not among them: silenced, it would read as a broken ticket route.
+func TestMaintenanceSilencesNoCanary(t *testing.T) {
+	p, err := loadPolicy("../../" + policyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type matcher struct {
+		Name, Value      string
+		IsRegex, IsEqual bool
+	}
+	var got [][]matcher
+	am := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Matchers []matcher }
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || r.URL.Path != "/api/v2/silences" {
+			t.Errorf("%s %v", r.URL.Path, err)
+		}
+		got = append(got, body.Matchers)
+		_, _ = w.Write([]byte(`{"silenceID":"x"}`))
+	}))
+	defer am.Close()
+	cmd := exec.Command("bash", "../../scripts/monitoring/maintenance.sh", "30m", "a test")
+	cmd.Env = append(os.Environ(), "AM_URL="+am.URL)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	canary := matcher{"alertname", p.Canary.Alert, false, false}
+	if len(got) != 2 || len(got[0]) != 1 || got[0][0] != (matcher{"urgency", "page", false, true}) ||
+		len(got[1]) != 2 || got[1][0] != (matcher{"urgency", "ticket", false, true}) || got[1][1] != canary {
+		t.Errorf("silences: %+v", got)
 	}
 }

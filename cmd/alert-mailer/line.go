@@ -11,8 +11,8 @@ package main
 // "All present" is said only of what is known now. It is withheld while any
 // host this mailer watches has not been heard for three beat intervals or was
 // shut down, while a row could not be read or waits for a hand, and while a
-// warden looked at another number of rows than the registry here gives it. The
-// rows no warden looks at are counted apart, with who judges them.
+// warden went through other rows than the registry here gives it. The rows
+// nobody looked at are counted apart, with what is known of them.
 //
 // A beat is another process's word, so nothing of it is printed: a missing
 // signal's id finds a row in the registry here, and that row's own id and
@@ -37,6 +37,41 @@ const (
 	lineWhenOpen = "when-open" // the line goes into a digest that goes anyway
 	lineAlways   = "always"    // the digest goes every day, with the line
 )
+
+// mailer.known_gaps_on: a weekday in lower case, or lineDaily.
+const (
+	lineDaily     = "daily"
+	defaultGapsOn = "monday"
+)
+
+// validGapsOn reports whether v is one of them. The same rule is in
+// cmd/alert-policy's validate.
+func validGapsOn(v string) bool {
+	_, ok := weekday(v)
+	return ok || v == lineDaily
+}
+
+func weekday(v string) (time.Weekday, bool) {
+	for d := time.Sunday; d <= time.Saturday; d++ {
+		if strings.ToLower(d.String()) == v {
+			return d, true
+		}
+	}
+	return 0, false
+}
+
+// nameGaps reports whether today's digest names the known gaps in full: it is
+// that weekday, or the last one passed with no digest that did (the host was
+// off), or none ever has.
+func (m *Mailer) nameGaps(now time.Time) bool {
+	day, ok := weekday(cmp.Or(m.cfg.GapsOn, defaultGapsOn))
+	if !ok || m.st.GapsNamed == "" {
+		return true
+	}
+	local := now.In(m.cfg.Loc)
+	last := local.AddDate(0, 0, -int((local.Weekday()-day+7)%7))
+	return m.st.GapsNamed < last.Format(time.DateOnly) || m.st.GapsNamed == local.Format(time.DateOnly)
+}
 
 const (
 	// lineFresh is how many beat intervals a host's newest beat may be old and
@@ -66,6 +101,7 @@ type dailyLine struct {
 	// boots is, by host, the boot whose manual starts the text names: named
 	// once a boot, so it is kept when the mail was accepted.
 	boots map[string]string
+	gaps  bool // the text names the known log gaps in full
 }
 
 // lineHost is one watched host as the line sees it.
@@ -75,7 +111,9 @@ type lineHost struct {
 	view beatView
 	beat expectations.Beat
 	ok   bool                        // the beat may be told as what is there now
-	rows map[string]expectations.Row // the owed rows its warden looks at, by signal; nil without a registry
+	rows map[string]expectations.Row // the rows its warden looks at, by signal; nil without a registry
+	hash string                      // their name here (File.WardenHash)
+	mods int                         // how many of them belong to a module
 }
 
 // lineHosts is every watched host, this mailer's own first. Called with m.mu held.
@@ -88,10 +126,10 @@ func (m *Mailer) lineHosts(now time.Time, reg *expectations.File) []lineHost {
 		h.ok = h.ok && !v.Leaving && v.State != beatSilent && now.Sub(seen) <= lineFresh*m.beats.cfg.interval
 		if reg != nil {
 			h.rows = map[string]expectations.Row{}
-			for _, r := range reg.WatchedFrom(v.Host) {
-				if r.Owed() && reg.ForWarden(r) {
-					h.rows[r.Signal] = r
-				}
+			h.hash = reg.WardenHash(v.Host)
+			for _, r := range reg.WardenRows(v.Host) {
+				h.rows[r.Signal] = r
+				h.mods += b2i(r.Module != "")
 			}
 		}
 		out = append(out, h)
@@ -133,7 +171,7 @@ func (m *Mailer) dailyLine(now time.Time) dailyLine {
 	var checked, notKnown, short []string // sentences and parts, by host
 	var missing []missingRow
 	var pages []string
-	var total struct{ checked, missing, unknown, waiting, unnamed int }
+	var total struct{ missing, unknown, waiting, unnamed, off int }
 	out := dailyLine{boots: map[string]string{}}
 	var hands []string
 	for _, h := range hosts {
@@ -151,12 +189,12 @@ func (m *Mailer) dailyLine(now time.Time) dailyLine {
 		}
 		b := h.beat
 		checked = append(checked, fmt.Sprintf("%d%s on %s", b.Checked, map[bool]string{true: " expected signals"}[len(checked) == 0], h.name))
-		total.checked += b.Checked
 		total.missing += b.Missing
 		total.unknown += b.Unknown
 		total.waiting += b.Waiting
-		if want := len(h.rows); reg != nil && b.Checked+b.Off != want {
-			short = append(short, fmt.Sprintf("%s's warden looked at %d signals, and the registry here gives it %d: the difference is not known.", h.name, b.Checked+b.Off, want))
+		total.off += b.Off
+		if reg != nil {
+			short = append(short, h.differs()...)
 		}
 		for _, f := range b.Findings {
 			if r, ok := h.rows[f.Signal]; ok {
@@ -166,6 +204,7 @@ func (m *Mailer) dailyLine(now time.Time) dailyLine {
 			}
 		}
 		var units []string
+		hang := 0
 		for _, s := range b.Manual {
 			r, ok := h.rows[s]
 			switch {
@@ -174,11 +213,17 @@ func (m *Mailer) dailyLine(now time.Time) dailyLine {
 				pages = append(pages, fmt.Sprintf("The page %s on %s cannot be opened until somebody starts %s.", signalName(s), h.name, signalName(r.Hand())))
 			case r.Kind == expectations.KindUnit || r.Kind == expectations.KindContainer:
 				units = append(units, signalName(s))
+			default:
+				hang++
 			}
 		}
 		if len(units) > 0 && m.st.HandBoots[h.name] != b.BootID {
 			out.boots[h.name] = b.BootID
-			hands = append(hands, fmt.Sprintf("Waiting for a manual start since %s booted%s: %s.", h.name, m.bootedText(h.name, b.BootID), strings.Join(units, ", ")))
+			more := ""
+			if hang > 0 {
+				more = fmt.Sprintf(", and %d that %s on them", hang, map[bool]string{true: "hangs", false: "hang"}[hang == 1])
+			}
+			hands = append(hands, fmt.Sprintf("Waiting for a manual start since %s booted%s: %s%s.", h.name, m.bootedText(h.name, b.BootID), strings.Join(units, ", "), more))
 		}
 	}
 	allKnown := len(checked) > 0 && len(notKnown)+len(short) == 0 && reg != nil && total.unknown+total.waiting == 0
@@ -227,12 +272,28 @@ func (m *Mailer) dailyLine(now time.Time) dailyLine {
 		b.WriteString(s + "\n")
 	}
 	if reg != nil {
-		writeApart(&b, reg, hosts, now)
+		out.gaps = m.nameGaps(now)
+		m.writeApart(&b, reg, hosts, total.off, out.gaps, now)
 	} else {
 		b.WriteString("This mailer cannot read its copy of the registry (ALERT_MAILER_REGISTRY): what is missing is counted and not named.\n")
 	}
 	out.text = b.String()
 	return out
+}
+
+// differs is what does not fit between a host's beat and the registry here:
+// another number of rows, more left out for a module than have one, or other
+// rows. Any of them, and it is not known that all is there.
+func (h lineHost) differs() []string {
+	switch b := h.beat; {
+	case b.Checked+b.Off != len(h.rows):
+		return []string{fmt.Sprintf("%s's warden looked at %d signals, and the registry here gives it %d: the difference is not known.", h.name, b.Checked+b.Off, len(h.rows))}
+	case b.Off > h.mods:
+		return []string{fmt.Sprintf("%s's warden left out %d signals because their module is switched off, and the registry here has %d with one: the difference is not known.", h.name, b.Off, h.mods)}
+	case b.Rows != h.hash:
+		return []string{fmt.Sprintf("%s's warden works from another copy of the registry than this mailer: some of its signals are not known. Restart it, or install the registry there.", h.name)}
+	}
+	return nil
 }
 
 // notKnownText is why nothing is said of a host.
@@ -269,17 +330,42 @@ func (m *Mailer) writeMissing(b *strings.Builder, rows []missingRow, total, unna
 	b.WriteString("\n")
 }
 
-// writeApart is what "checked" does not hold: the rows no warden looks at and
-// who judges them, what is planned or waived, and the logs that are known not
-// to arrive, one sentence for each cause.
-func writeApart(b *strings.Builder, reg *expectations.File, hosts []lineHost, now time.Time) {
+// rulesSay is what the alert rules' judgement of n rows is worth in this mail.
+// A rule whose alert is promoted is in the digest when it fires; any other
+// one mails nobody; and while no heartbeat of the alert stack comes, or on a
+// mailer that takes no alert, nothing is known of either.
+func (m *Mailer) rulesSay(noted, mailed int, now time.Time) []string {
+	all := noted + mailed
+	switch {
+	case all == 0:
+		return nil
+	case m.refusesAlerts():
+		return []string{fmt.Sprintf("%d that only an alert rule judges, and this mailer takes no alert: nothing is known of them here", all)}
+	case m.cfg.PipelineSilentAfter > 0 && now.Sub(m.st.PipelineLast.Round(0)) > m.cfg.PipelineSilentAfter:
+		return []string{fmt.Sprintf("%d that only an alert rule judges: the alert stack is silent, so nothing is known of them", all)}
+	}
+	var out []string
+	if noted > 0 {
+		out = append(out, fmt.Sprintf("%d whose alert rule notes them and mails nobody yet", noted))
+	}
+	if mailed > 0 {
+		out = append(out, fmt.Sprintf("%d whose alert is in this mail when it fires", mailed))
+	}
+	return out
+}
+
+// writeApart is what "checked" does not hold: the rows left out because their
+// module is off, the rows no warden looks at and what is known of them, what
+// is planned or waived, and the logs that are known not to arrive: in full,
+// one sentence for each cause, or in one line.
+func (m *Mailer) writeApart(b *strings.Builder, reg *expectations.File, hosts []lineHost, off int, full bool, now time.Time) {
 	looked := map[string]bool{}
 	for _, h := range hosts {
 		for s := range h.rows {
 			looked[s] = true
 		}
 	}
-	var rules, nobody, planned, waived int
+	var noted, mailed, inCI, nobody, planned, waived, gaps int
 	type cause struct {
 		words string
 		n     int
@@ -299,34 +385,62 @@ func writeApart(b *strings.Builder, reg *expectations.File, hosts []lineHost, no
 				i = len(causes)
 				causes = append(causes, &cause{words: words, since: r.Since})
 			}
+			gaps++
 			causes[i].n++
 			causes[i].since = min(causes[i].since, r.Since)
 		default:
 			switch {
 			case looked[r.Signal]:
-			case len(reg.Evaluators(r)) > 0: // a live warden this mailer does not hear speaks by its rule
-				rules++
 			default:
-				nobody++
+				var names []string
+				ci := false
+				for _, e := range reg.Evaluators(r) {
+					switch e.Where {
+					case expectations.InStack:
+						names = append(names, e.Name)
+					case expectations.InWarden: // a live one this mailer does not hear speaks by this rule
+						names = append(names, "ExpectationMissing")
+					case expectations.InCI:
+						ci = true
+					}
+				}
+				switch {
+				case slices.ContainsFunc(names, func(n string) bool { return m.cfg.Promoted[n] }):
+					mailed++
+				case len(names) > 0:
+					noted++
+				case ci:
+					inCI++
+				default:
+					nobody++
+				}
 			}
 		}
 	}
 	var parts []string
+	if off > 0 {
+		parts = append(parts, fmt.Sprintf("%d not looked at because their module is switched off", off))
+	}
+	parts = append(parts, m.rulesSay(noted, mailed, now)...)
 	for _, p := range []struct {
 		n    int
 		text string
-	}{{rules, "judged by alert rules alone"}, {nobody, "judged by nothing yet"}, {planned, "planned"}, {waived, "waived"}} {
+	}{{inCI, "judged in CI"}, {nobody, "judged by nothing yet"}, {planned, "planned"}, {waived, "waived"}} {
 		if p.n > 0 {
 			parts = append(parts, fmt.Sprintf("%d %s", p.n, p.text))
 		}
 	}
 	if len(parts) > 0 {
-		fmt.Fprintf(b, "Not in that count: %s.\n", strings.Join(parts, ", "))
+		fmt.Fprintf(b, "Not in that count: %s.\n", strings.Join(parts, "; "))
 	}
 	if n := len(reg.ToReview(now)); n > 0 {
 		fmt.Fprintf(b, "%d of those were last decided over %s ago; `warden check` names them.\n", n, reg.Defaults.ReviewAfter)
 	}
-	if len(causes) > 0 {
+	if gaps > 0 && !full {
+		day, _ := weekday(cmp.Or(m.cfg.GapsOn, defaultGapsOn))
+		fmt.Fprintf(b, "Logs known not to arrive: %d, for %d causes (named on %ss).\n", gaps, len(causes), day)
+	}
+	if gaps > 0 && full {
 		slices.SortStableFunc(causes, func(x, y *cause) int { return cmp.Or(cmp.Compare(y.n, x.n), cmp.Compare(x.words, y.words)) })
 		b.WriteString("Logs known not to arrive:\n")
 		for _, c := range causes {
@@ -359,7 +473,7 @@ func (m *Mailer) bootedText(host, id string) string {
 	}
 	for _, e := range events {
 		if e.BootID == id {
-			return " " + time.Unix(e.BootedAt, 0).In(m.cfg.Loc).Format("Jan 2 15:04")
+			return " " + time.Unix(e.BootedAt, 0).In(m.cfg.Loc).Format(bootTimeLayout)
 		}
 	}
 	return ""
@@ -373,6 +487,9 @@ func (m *Mailer) lineDelivered(l dailyLine) {
 			m.st.HandBoots = map[string]string{}
 		}
 		m.st.HandBoots[host] = id
+	}
+	if l.gaps {
+		m.st.GapsNamed = m.today()
 	}
 }
 

@@ -682,7 +682,9 @@ func (b *Beats) tooSoon(host string, now time.Time) bool {
 // that may speak for it, and records it when it holds. It returns the status
 // to answer with and, when refused, the reason.
 func (b *Beats) take(host string, body io.Reader) (status int, reason string) {
-	now := b.now()
+	// Without Go's monotonic reading: that clock stands still while a host
+	// sleeps, and a beat from before the sleep would be young after it.
+	now := b.now().Round(0)
 	// Read outside the lock: a sender that sends slowly holds up nobody.
 	raw, err := io.ReadAll(io.LimitReader(body, expectations.MaxBeatBytes+1))
 	if err != nil {

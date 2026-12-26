@@ -147,6 +147,9 @@ func TestABeatIsTheLastCycle(t *testing.T) {
 	h.units["u00.service"] = running
 	h.finish()
 	b.beat(t.Context(), false)
+	if g := f.beats("east")[1]; g.Rows != h.w.file.WardenHash("west") || len(h.w.file.WardenRows("west")) != g.Checked+g.Off {
+		t.Errorf("the beat does not name its %d rows: %+v", len(h.w.file.WardenRows("west")), g)
+	}
 	if g := f.beats("east")[1]; g.Off != 1 {
 		t.Errorf("a row whose module is off is not counted: %+v", g)
 	}
@@ -527,5 +530,63 @@ func TestTheSystemsStateIsReadBesideItsExitCode(t *testing.T) {
 	raw, _ := json.Marshal(runningArgv)
 	if string(raw) != `["is-system-running"]` {
 		t.Errorf("the argv is %s", raw)
+	}
+}
+
+// The goodbye waits for the round in flight: two at once would share the
+// sequence and what is known of the own mailer.
+func TestTheGoodbyeWaitsForTheRoundInFlight(t *testing.T) {
+	h, b, f, system := beating(t, unitRow("app", "enabled"))
+	*system = "stopping"
+	var mu sync.Mutex
+	flying, most := 0, 0
+	b.sender.Post = func(ctx context.Context, to wardenbeat.Target, body []byte) wardenbeat.Reply {
+		mu.Lock()
+		flying++
+		most = max(most, flying)
+		mu.Unlock()
+		defer func() { mu.Lock(); flying--; mu.Unlock() }()
+		if len(f.beats("west")) == 0 {
+			f.post(ctx, to, body)
+			<-ctx.Done()                       // cut by the stop ...
+			time.Sleep(300 * time.Millisecond) // ... and slow to come back
+			return wardenbeat.Reply{Outcome: wardenbeat.Canceled}
+		}
+		return f.post(ctx, to, body)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	code := make(chan int, 1)
+	go func() { code <- h.w.run(ctx, io.Discard) }()
+	waitFor(t, func() bool { return len(f.beats("west")) == 1 })
+	cancel()
+	<-code
+	mu.Lock()
+	defer mu.Unlock()
+	if most != 1 || len(f.beats("east")) != 1 {
+		t.Errorf("%d posts at once, east has %d beats", most, len(f.beats("east")))
+	}
+}
+
+// B4 of the review: the mailer's group is for its receipts. What else it opens
+// is out of the warden's sight.
+func TestTheMailersGroupOpensTheReceiptsAlone(t *testing.T) {
+	for _, host := range []string{"west", "east"} {
+		raw, err := os.ReadFile("../../deploy/systemd/unheaded-warden.service.d/" + host + "-beats.conf")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !regexp.MustCompile(`(?m)^SupplementaryGroups=unheaded-alert-mailer$`).Match(raw) {
+			t.Fatalf("%s: no group", host)
+		}
+		hidden := ""
+		for _, m := range regexp.MustCompile(`(?m)^InaccessiblePaths=(.*)$`).FindAllSubmatch(raw, -1) {
+			hidden += " " + string(m[1]) + " "
+		}
+		// Every file the mailer's units and its README give the group.
+		for _, p := range []string{"/etc/unheaded/tls/alert-mailer", "/etc/unheaded/alert-mailer.env", "/etc/unheaded/alert-mailer"} {
+			if !strings.Contains(hidden, " -"+p+" ") {
+				t.Errorf("%s-beats.conf leaves %s readable by the warden", host, p)
+			}
+		}
 	}
 }

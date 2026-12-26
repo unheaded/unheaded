@@ -256,3 +256,15 @@ func TestAFailedPeerIsNotReported(t *testing.T) {
 		t.Errorf("a silent peer changed the beat: %+v", w[len(w)-1])
 	}
 }
+
+// A digest that goes while the mailer is asked, by a mailer that then stops:
+// the receipts are looked at again after the ask, so the other host is told in
+// this round and not in the next.
+func TestAReceiptWrittenDuringTheAsk(t *testing.T) {
+	r := newRig(t)
+	r.own = []Reply{{Outcome: Silent}}
+	r.s.Wait = func(context.Context) { r.receipt = "2026-12-26" }
+	if b := r.round(false); b.DigestDay != "2026-12-26" {
+		t.Errorf("east was told day %q", b.DigestDay)
+	}
+}

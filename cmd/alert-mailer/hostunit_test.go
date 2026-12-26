@@ -905,7 +905,7 @@ func TestEverySettingIsInTheWiki(t *testing.T) {
 		"ALERT_MAILER_PROBE_INTERVAL": "1m", "ALERT_MAILER_RELAY_PROBE_INTERVAL": "10m", "ALERT_MAILER_RELAY_PROBE_TIMEOUT": "5s",
 		"ALERT_MAILER_BIND_RETRY": "15s", "SMTP_TIMEOUT": "30s", "beat.silent_after": "10m", "beat.immediate": "false", "mailer.standby_delay": "30m",
 		"AUTH_ALLOW_CALLERS": "", "AUTH_TRUST_DIR": "/etc/unheaded/trust.d", "ALERT_STACK_PROJECT": "monitoring", "BEAT_MAX_CONNS_PER_SOURCE": "4",
-		"beat.planned_max": "24h", "mailer.immediate_past_cap": "4", "mailer.daily_line": "when-open", "canary.alert": "none", "canary.window_utc": "none",
+		"beat.planned_max": "24h", "mailer.immediate_past_cap": "4", "mailer.daily_line": "when-open", "mailer.known_gaps_on": "monday", "canary.alert": "none", "canary.window_utc": "none",
 		"ALERT_MAILER_REGISTRY": "unset", "ALERT_MAILER_LOG_SOURCES": "unset",
 	} {
 		found := false

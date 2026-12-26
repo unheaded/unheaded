@@ -155,6 +155,10 @@ Every `--beat-interval` the warden posts one beat to each mailer of `--beat-to` 
 
 Install: `unheaded-keygen` makes `/etc/unheaded/keys/warden-<host>.key` (0400, the warden's account); the public half goes into the trust directory of each mailer; then `<host>-beats.conf` beside `<host>.conf`. Check: `journalctl -u unheaded-warden | grep beat` names a mailer that does not take it and why, and `curl -s 127.0.0.1:19130/v1/line` (with the webhook token) shows what the mailer makes of it.
 
+The drop-ins put the warden into the mailer's group for `receipts.jsonl` and hide what else that group opens (`InaccessiblePaths=`: the beats' listener's key, the relay's settings).
+
+After the registry or `sources.yaml` is installed again, restart the warden: it reads them at its start, the mailer at each digest, and until then the daily line says that the warden works from another copy.
+
 ## The daily report
 
 Once a day a host signs one small file and pushes it to a public repository of its own; a scheduled job there fails when it is missing or wrong (ADR-116, the second leg of the answer of 2026-11-03; where it stands among the others: [[Expectations]], "When both hosts are dark").

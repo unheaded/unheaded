@@ -66,6 +66,7 @@ func TestBeatRefused(t *testing.T) {
 		"nothing checked":         func(b *Beat) { b.Checked, b.Missing, b.Unknown, b.Waiting, b.Findings, b.Manual = 0, 0, 0, 0, nil, nil },
 		"more waiting than named": func(b *Beat) { b.Waiting = 2 },
 		"a count of switched-off rows below nought": func(b *Beat) { b.Off = -1 },
+		"a name of rows that is no hash":            func(b *Beat) { b.Rows = "west/unit/x" },
 		"waiting past the rest":                     func(b *Beat) { b.Checked = 3 },
 		"counts that wrap":                          func(b *Beat) { b.Unknown = 1<<63 - 1 },
 		"a kind nobody knows":                       func(b *Beat) { b.Findings[0].Signal = "west/rumour/x" },
