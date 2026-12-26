@@ -381,13 +381,20 @@ def cmd_names(a):
 
 
 def cmd_prune(a):
-    src, gone = open_root(a.src), 0
+    """One set that will not go (a container can nest directories deeper than
+    this program may open) does not keep the others."""
+    src, gone, stay = open_root(a.src), 0, 0
     for n in sets_in(src, a.prefix, a.max_files):
         if n < set_name(a.before):
-            for x in (n, *(n + s for s in SIDE)):
-                remove(x, src)
-            gone += 1
+            try:
+                for x in (n, *(n + s for s in SIDE)):
+                    remove(x, src)
+                gone += 1
+            except (Refused, OSError, RecursionError):
+                stay += 1
     print(gone)
+    if stay:
+        raise Refused(f"{stay} old sets could not be removed")
 
 
 def cmd_drop(a):

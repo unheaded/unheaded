@@ -130,7 +130,9 @@ for old in "${HAVE[@]:KEEP}"; do
 	echo "[$TAG] retention removed $old"
 done
 if ((${#HAVE[@]} >= KEEP)); then
-	gone="$(store_set prune "$DROP" ch "${HAVE[KEEP - 1]}")"
+	# The new set is complete: what stays there is a warning, not a failure.
+	gone="$(store_set prune "$DROP" ch "${HAVE[KEEP - 1]}")" || echo "[$TAG] old sets are left in ClickHouse's directory (reason above)" >&2
+	[[ "$gone" =~ ^[0-9]+$ ]] || gone=0
 	((gone == 0)) || echo "[$TAG] retention removed $gone from ClickHouse's directory"
 fi
 

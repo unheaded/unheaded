@@ -10,6 +10,7 @@ scripts/backup/test-store-backups.sh runs the same scripts on real stores."""
 import os
 import pathlib
 import re
+import resource
 import stat
 import subprocess
 import time
@@ -198,6 +199,35 @@ def test_the_old_layout_is_taken_over(rig):
     kept = [n for n in names(rig.sets) if re.fullmatch(r"ch-\w+", n)]
     assert len(kept) == 3 and kept[0] == old[4]
     assert [n for n in names(rig.drop) if re.fullmatch(r"ch-\w+", n)] == [old[4]]
+
+
+def nest(top, depth):
+    """depth directories, one in the other: more than a process may open."""
+    top.mkdir()
+    fd = os.open(top, os.O_RDONLY)
+    for _ in range(depth):
+        os.mkdir("d", dir_fd=fd)
+        nxt = os.open("d", os.O_RDONLY, dir_fd=fd)
+        os.close(fd)
+        fd = nxt
+    os.close(fd)
+
+
+def test_an_old_set_that_will_not_go_is_a_warning(rig):
+    """A container planted it; the backup is complete without its removal."""
+    old_layout(rig, "ch-20200101T000000Z")
+    nest(rig.drop / "ch-20200102T000000Z", 600)
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (256, hard))  # the script inherits it; a unit's is 1024
+    try:
+        p = rig.run("clickhouse-backup.sh", CH_BACKUP_KEEP="1")
+        assert p.returncode == 0, p.stderr
+        assert "1 old sets could not be removed" in p.stderr and "backup complete" in p.stdout
+        assert (rig.prom / "store_backup_clickhouse.prom").exists()
+        assert names(rig.drop) == ["ch-20200102T000000Z"]  # the other one went
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+        subprocess.run(["rm", "-rf", str(rig.drop / "ch-20200102T000000Z")], check=True)
 
 
 @pytest.mark.parametrize("script", ["clickhouse-backup.sh", "clickhouse-drill.sh", "victoria-backup.sh", "victoria-drill.sh"])
