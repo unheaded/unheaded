@@ -6,8 +6,8 @@ The self-hosting proof of concept. Displays Unheaded development progress using 
 |---|---|
 | Container | `unheaded-kanban` (live on west), port 20001 |
 | Cards | The Well, `unheaded_app.kanban_tasks` as role `app_kanban` over TLS. The binary carries no cards (see below) and has no local copy (ADR-147) |
-| Live updates | Wotan streams; editing `references/timeline.md` updates the board with no restart (working in compose since 2026-09-21) |
-| Writes | need the database: without it, the board is read-only |
+| Live updates | The page hangs on one stream (`/api/v1/stream`). What others write in the Well shows within seconds (see "Several writers"); editing `references/timeline.md` updates the board with no restart (working in compose since 2026-09-21) |
+| Writes | need the database: while it does not answer the cards stay readable and the board says it is read-only |
 | Login | Reading is public. Writing needs an operator login on the board (`/auth/login` against [unheaded-auth](Service-Auth), HttpOnly session cookie, `AUTH_ISSUER_URL`) or a service token from zhen-agentd (`AUTH_ALLOW_CALLERS`) |
 
 ## API
@@ -15,7 +15,7 @@ The self-hosting proof of concept. Displays Unheaded development progress using 
 | Route | What |
 |-------|------|
 | `GET/POST/PUT/DELETE /api/v1/tasks` | List / create / update / delete cards (`/api/v1/timeline/tasks` is a legacy alias) |
-| `GET/PUT/DELETE /api/v1/tasks/{id}` | One card; `POST …/{id}/restore` brings back a deleted card |
+| `GET/PUT/DELETE /api/v1/tasks/{id}` | One card. PUT and DELETE say which card they saw (`updated_at`, see "Several writers"); `POST …/{id}/restore?updated_at=` brings back a deleted card |
 | `GET /api/v1/tasks/{deleted,archived,completed}` | Filtered views |
 | `GET /api/v1/timeline`, `/api/v1/timeline/cards` | Timeline from Timeguru, as cards |
 | `GET /api/v1/runbooks` | The committed runbooks (`runbooks/MANIFEST.sha256`): front matter, `manifest_ok`, latest step progress |
@@ -23,7 +23,7 @@ The self-hosting proof of concept. Displays Unheaded development progress using 
 | `GET /api/v1/stream` (SSE), `/ws` | Live updates to every open board |
 | `/health`, `/ready`, `/metrics`, `/api/v1/health` | Probes, Prometheus. `/ready` is 503 while the Well does not answer (no card can be saved) and says the bus's state in `transport`; `/health` stays 200 |
 
-Card changes publish to `tasks.*` on Wotan ([[Fae Chamber Contracts|Fae-Chamber-Contracts]]).
+Card changes publish to `tasks.*` on Wotan ([[Fae Chamber Contracts|Fae-Chamber-Contracts]]). A `tasks.*` message the board receives is applied under the same rule as every write: one whose `updated_at` is not the card's changes nothing, so the board's own message coming back late cannot undo a later change or bring back a deleted card.
 
 `GET /api/v1/tasks/{id}` also carries `agent_run` (the card's newest `zhen_agent_runs` row) and, for a runbook card, `runbook` and `runbook_progress`.
 
@@ -52,6 +52,28 @@ A fresh Well gets the 65 Genesis cards (milestones, armor, services, tech debt, 
 
 kanban-app itself carries no cards (until 2026-10-23 it seeded an empty store from a hardcoded list and invented the dates at startup). Without the Well it waits, read-only: the task routes answer 503 `{"error":"the Well is unavailable"}`, `/health` says `"well":"waiting"`, and it retries every 1 s, doubling to 30 s; the cards load when the Well answers. A card that arrives on Wotan meanwhile is not shown: it waits in a queue of at most 256 (`/health` `well_queued`) and goes on the board once the Well has saved it; past 256 it is refused. One Well gate per process: when Wotan is late at start the standalone fallback keeps it. A Well that answers without kanban's migrations stops it, as before. The SQLite fallback of 2026-10-28 is gone (ADR-147 Phase 16): it split the board into a second copy whenever the Well was slow at start. `KANBAN_GENESIS_FILE` now seeds only the tests' SQLite fixture.
 
+## Several writers
+
+The Well is the board. kanban-app, zhen-agentd's worker, the Champion, `kanban-git-link.sh` and SQL all write `kanban_tasks`; kanban-app holds only a copy, for reading.
+
+**The rule.** A change writes the fields it names, and only if the card is still as its writer saw it: on the board, with the `updated_at` they read (a trigger renews it on every update, whoever writes). Otherwise nothing is written. No write upserts: a create for an id that exists, deleted cards included, is refused, and `restore` is the only way back.
+
+| Answer | When |
+|---|---|
+| 409 | the card is no longer the one seen. `reason` is `changed`, `deleted` or `archived`; `task` is the card as it is now |
+| 428 | a PUT, DELETE or restore without `updated_at` (body field for PUT, query parameter for the others; send the text as GET gave it) |
+| 503 `read_only` | the Well does not answer |
+
+**The page.** It sends only the fields the person changed. On a 409 the form stays open with what was typed, the other fields and a notice show the card as it is, and the next save is made on that; a card deleted meanwhile can be saved as a new one. A move or a delete of a changed card is not made and the board shows the card. An open detail view says its card changed and does not swap the text by itself: what is handed to Zhen there is the text that was read.
+
+**The other writers.** The worker moves a card only while it is `in-progress`, still `zhen`'s and on the board, and leaves a progress somebody set; else it logs `worker_card_left` and the run keeps the outcome. `kanban_update` is made on the version zhen-agentd last showed or wrote (or `updates.updated_at`); refused, it says what the card is now, and a second try counts as made on that.
+
+**Seeing others' changes.** Every `KANBAN_WELL_POLL_INTERVAL` (default `2s`; a value that is not a duration above zero stops the start) kanban-app asks the Well for one digest over all rows, and reads the cards only when it differs. That is 30 questions a minute with ten open pages, and with none: pages never cause one. Up to five changes are sent as `task.*` events, more as one `board.reload`. A page whose stream broke, or whose queue overflowed, reads the board again. The Archive list is read when a card changes, not on a timer.
+
+**The Well away.** Cards stay readable from the copy; `GET /api/v1/tasks` carries `board` (`read_only`, `reason`, `as_of`), the stream sends `board.state`, the page shows a banner, and every write is 503. It ends by itself when the Well answers. A board started without the Well has no copy and answers 503 until it does (above).
+
+Tests: `scripts/well/test-board-writers.sh` races two boards, SQL, the worker and the Champion on a throwaway PostgreSQL.
+
 ## When the board last changed
 
 `unheaded_kanban_board_last_change_timestamp_seconds` on `/metrics` is the newest `updated_at` in `kanban_tasks`, deleted and archived cards included, as Unix seconds. The board asks the Well for it every `KANBAN_FRESHNESS_INTERVAL` (default `5m`; a value that is not a duration above zero stops the start); it is not what the board holds in memory, so a card another writer moved counts and a card the Well never took does not. There is no series while the Well does not answer, for a board with no card, and when the last answer is older than three intervals: the last value would go on saying "changed lately". The registry row `west/series/kanban-newest-change` owes a change every 7 days ([[Expectations]]): in late 2026 nothing fed the board for six weeks and no check failed.
@@ -71,7 +93,7 @@ This repository's Traefik has no route to the board: its `web` entry is plain HT
 
 ## Hardening
 
-Per-IP token bucket (120 req/min, burst 30), 1 MB request limit, strict field validation, restrictive CORS, CSP and frame headers, `X-Request-ID` on every request. Code: `main.go` (handlers), `runbooks.go` (runbooks, progress, agent runs), `middleware.go`, `pgstore.go` (The Well), `well_wait.go` (waiting for it), `store.go` (the store interface), `timeline.go`, `wotan.go`; front end in `static/` (embedded in the binary; `kanban/` at the repo root is an older scaffold).
+Per-IP token bucket (120 req/min, burst 30), 1 MB request limit, strict field validation, restrictive CORS, CSP and frame headers, `X-Request-ID` on every request. Code: `main.go` (handlers), `runbooks.go` (runbooks, progress, agent runs), `middleware.go`, `pgstore.go` (The Well), `well_wait.go` (waiting for it), `cardwrite.go` (a change over HTTP), `boardcopy.go` and `wellsync.go` (the copy and its renewal), `store.go` (the store interface), `timeline.go`, `wotan.go`; front end in `static/` (embedded in the binary; `kanban/` at the repo root is an older scaffold).
 
 Decisions: ADR-020 (bug fixes), ADR-025 (mobile), ADR-038 (git audit trail, dormant), ADR-041 (timeline sync), ADR-044 (task detail / status query), ADR-106 §6 (agent runs).
 

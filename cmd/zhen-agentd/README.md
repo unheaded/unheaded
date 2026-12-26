@@ -208,7 +208,7 @@ Redeems a single-use pending-confirmation token from a prior `/api/v1/tool/exec`
 | `-project-root <path>` | cwd | default Champion sandbox root used when a request omits `project_root` |
 | `-allowed-roots <list>` | (just `-project-root`) | comma-separated list of additional roots requests may target |
 | `-action-store <kind>` | `stderr` | audit-log backend: `stderr` (dev) or `pg` (production; requires `WELL_DSN` env) |
-| `-kanban-store <kind>` | `memory` | kanban-task backend for `kanban_create` / `kanban_update`: `memory` (no persistence — these calls fail at dispatch with "no kanban store configured") or `pg` (persists to The Well's `kanban_tasks` table; requires `WELL_DSN`) |
+| `-kanban-store <kind>` | `memory` | kanban-task backend for `kanban_create` / `kanban_update`: `memory` (no persistence — these calls fail at dispatch with "no kanban store configured") or `pg` (persists to The Well's `kanban_tasks` table; requires `WELL_DSN`). With `pg` a create never overwrites a card and an update writes only the fields it names, on the card as this daemon last showed or wrote it (or as `updates.updated_at` says); a card changed or deleted since is refused with what it is now |
 | `-rate-limit <rps>` | 5 | per-IP requests/sec; 0 disables |
 | `-no-auth` | off | serve without authentication: only with a loopback `-host` and `AUTH_ENABLED` unset (dev). Without it the daemon exits 2 unless auth is configured (see Auth) |
 | `-rate-burst <n>` | 10 | per-IP burst capacity (only used when `-rate-limit > 0`) |
