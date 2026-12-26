@@ -355,23 +355,23 @@ var setters = map[string]bool{"export": true, "declare": true, "local": true, "r
 
 // simple writes one simple command, each word as it stood unless it changed.
 // unseen: what it prints goes into a file or another command.
-func (t *budget) simple(cmd []word, unseen bool) string {
-	var b strings.Builder
+func (b *budget) simple(cmd []word, unseen bool) string {
+	var out strings.Builder
 	k := 0
 	for k < len(cmd) && reserved[cmd[k].val] {
-		b.WriteString(cmd[k].lead + cmd[k].raw)
+		out.WriteString(cmd[k].lead + cmd[k].raw)
 		k++
 	}
 	if k < len(cmd) && cmd[k].val == "function" { // and its name
 		for n := 0; n < 2 && k < len(cmd); n++ {
-			b.WriteString(cmd[k].lead + cmd[k].raw)
+			out.WriteString(cmd[k].lead + cmd[k].raw)
 			k++
 		}
-		return b.String() + t.simple(cmd[k:], unseen)
+		return out.String() + b.simple(cmd[k:], unseen)
 	}
 	cmd = cmd[k:]
 	if len(cmd) == 0 {
-		return b.String()
+		return out.String()
 	}
 	vals := make([]string, len(cmd))
 	for i, w := range cmd {
@@ -386,22 +386,22 @@ func (t *budget) simple(cmd []word, unseen bool) string {
 			}
 		}
 	} else {
-		got = t.commandLine(vals, false, unseen)
+		got = b.commandLine(vals, false, unseen)
 	}
 	for i, w := range cmd {
 		if i >= len(got) {
 			// Fewer came back; what stands between the words may be a redirection.
 			if strings.ContainsAny(w.lead, "<>") {
-				b.WriteString(w.lead)
+				out.WriteString(w.lead)
 			}
 			continue
 		}
-		b.WriteString(w.lead)
+		out.WriteString(w.lead)
 		if got[i] == w.val {
-			b.WriteString(w.raw)
+			out.WriteString(w.raw)
 		} else {
-			b.WriteString(got[i])
+			out.WriteString(got[i])
 		}
 	}
-	return b.String()
+	return out.String()
 }

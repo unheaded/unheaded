@@ -368,6 +368,10 @@ func Args(args []string) []string { return newBudget(args...).commandLine(args, 
 // Line is Args of a command line that is one text, its words with a space
 // between them and no quotes: what sudo and cron write.
 func Line(s string) string {
+	if len(s) > 4*maxRead {
+		prog, rest, _ := strings.Cut(strings.TrimLeft(s, " "), " ")
+		return Text(prog) + " " + unreadText("command line", rest)
+	}
 	return strings.Join(newBudget(s).commandLine(headers(spaced(s)), true, false), " ")
 }
 
@@ -400,12 +404,11 @@ func headers(w []string) []string {
 			out = append(out, w[i])
 			continue
 		}
-		h := w[i]
+		from := i
 		for i+1 < len(w) && !strings.HasPrefix(w[i+1], "-") && !strings.Contains(w[i+1], "://") {
 			i++
-			h += " " + w[i]
 		}
-		out = append(out, h)
+		out = append(out, strings.Join(w[from:i+1], " "))
 	}
 	return out
 }
