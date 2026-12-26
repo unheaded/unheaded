@@ -20,7 +20,7 @@ For the person who owns the machines. No agent runs any of this, and no agent ge
 
 West must not make the program that watches west.
 
-1. Go, from <https://go.dev/dl/>: the version in the line `toolchain` of this repository's `go.mod`, for linux-amd64. Compare its SHA-256 with the one on that page.
+1. Go, from <https://go.dev/dl/>: go1.27.5, the version in the line `toolchain` of this repository's `go.mod`, for linux-amd64. Compare its SHA-256 with the one on that page.
 2. The source, at one commit you have looked at:
    ```
    $ git clone https://github.com/unheaded/unheaded && cd unheaded
@@ -28,14 +28,14 @@ West must not make the program that watches west.
    $ git verify-commit HEAD              # signed by you; import your public key first
    $ git log -5 --stat -- pkg/auditstream cmd/audit-receiver pkg/audit deploy/audit-receiver
    ```
-3. Build. It needs no other module and no network:
+3. Build, into the directory beside the source: a file in the tree would make the next build another one. It needs no other module, and with that version of Go no network:
    ```
-   $ CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off GOFLAGS= go build -trimpath -ldflags="-s -w" ./cmd/audit-receiver
-   $ sha384sum audit-receiver
+   $ CGO_ENABLED=0 GOTOOLCHAIN=go1.27.5 GOFLAGS= go build -trimpath -ldflags="-s -w" -o ../audit-receiver ./cmd/audit-receiver
+   $ sha384sum ../audit-receiver
    ```
    Write COMMIT and the sum on the paper.
-4. On west, the same commit with a clean tree and the same line for `go build`, into another directory. Both sums have to be the same. If they are not, stop: one of the two machines has another source or another compiler.
-5. Copy to a USB stick, from the clean machine: `audit-receiver` and the directory `deploy/audit-receiver`. This stick is called the program stick; it never goes into west.
+4. On west, a fresh clone at the same commit, and the same two lines. West's own Go is older and fetches that version, unless it has it. Both sums have to be the same. If they are not, stop: one of the two machines has another source or another compiler.
+5. Copy to a USB stick, from the clean machine: `../audit-receiver` and the directory `deploy/audit-receiver`. This stick is called the program stick; it never goes into west.
 
 ## 2. The box
 
@@ -89,7 +89,7 @@ With the program stick:
 # chown audit-receiver: /etc/audit-receiver/stream.key
 ```
 
-`keygen` prints the fingerprint of the box's certificate: on the paper. `stream.key` never leaves the box. Copy `/etc/audit-receiver/stream.crt` to a second stick as `box.crt`. The second stick is called the certificate stick: it goes between the machines and holds nothing but certificates.
+`keygen` prints the fingerprint of the box's certificate: on the paper. `stream.key` never leaves the box. Copy `/etc/audit-receiver/stream.crt` to a second stick as `box.crt`. The second stick is called the certificate stick: it goes between the machines and holds certificates and, in step 9, a file of hashes: nothing secret and no program.
 
 ## 4. The sender on west
 
@@ -103,7 +103,7 @@ $ audit-sender fingerprint --cert /etc/unheaded/audit-stream/box.crt         # t
 $ sudo install -m 0644 deploy/audit-sender/sender.json.example /etc/unheaded/audit-stream/sender.json
 ```
 
-In `sender.json`: the box's address under `full`; `"zhen": null` until step 7 is done; `"audit_events": false` until migration 078 is applied. Then the account, the Well's password and the unit, as the head of `deploy/systemd/unheaded-audit-sender.service` says, **without starting it**. Copy `/etc/unheaded/audit-stream/stream.crt` to the certificate stick as `west.crt`.
+In `sender.json`: the box's address under `full`; `"zhen": null` until step 7 is done; `"audit_events": false` until migration 078 is applied. A table of your own of what may be shown of a command line is for later (`programs_file`, `wiki/Audit-Stream.md`). Then the account, the Well's password and the unit, as the head of `deploy/systemd/unheaded-audit-sender.service` says, **without starting it**. Copy `/etc/unheaded/audit-stream/stream.crt` to the certificate stick as `west.crt`.
 
 ## 5. The receiver's settings, and its start
 
@@ -164,7 +164,13 @@ First close west's way in, then let the stream come. Everything here is done fro
        ForceCommand /usr/sbin/nologin
    ```
    `# sshd -t && systemctl reload ssh`, with your own session left open. `restrict` or `permitlisten` on the key alone is not enough: with them west may still connect to whatever orion reaches (`-L`, `-D`, `-W`), or run commands.
-3. Take every other key of west out of every account on orion (`# grep -r west /home/*/.ssh/authorized_keys /root/.ssh/authorized_keys`, and look at each key you do not know), and turn password logins off for all: `PasswordAuthentication no`.
+3. Take every other key of west out of every account on orion (`# grep west /home/*/.ssh/authorized_keys* /root/.ssh/authorized_keys*`: sshd reads `authorized_keys2` too. Look at each key you do not know), and turn password logins off for all, in a file of its own that is read before the block above:
+   ```
+   # printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' > /etc/ssh/sshd_config.d/05-no-passwords.conf
+   # sshd -t && systemctl reload ssh
+   # sshd -T -C user=YOUR-ACCOUNT,host=x,addr=192.0.2.1 | grep -i -e passwordauth -e kbdinter      # no, twice
+   ```
+   At the end of `10-tunnel.conf` it would hold for `tunnel` alone.
 4. On west, the tunnel as `ssh -N -R PORT:127.0.0.1:22 tunnel@orion`. Written `-R 127.0.0.1:PORT:...` it does not match `localhost` and is refused.
 5. Check from west. Each has to fail:
 

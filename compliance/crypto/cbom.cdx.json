@@ -2427,7 +2427,7 @@
     },
     {
       "type": "cryptographic-asset",
-      "bom-ref": "pkg/auditstream/receive/mail.go:92:tls-config",
+      "bom-ref": "pkg/auditstream/receive/mail.go:107:tls-config",
       "name": "TLS config",
       "cryptoProperties": {
         "assetType": "protocol",
@@ -2467,7 +2467,7 @@
         },
         {
           "name": "unheaded:source",
-          "value": "pkg/auditstream/receive/mail.go:92"
+          "value": "pkg/auditstream/receive/mail.go:107"
         },
         {
           "name": "unheaded:watch",

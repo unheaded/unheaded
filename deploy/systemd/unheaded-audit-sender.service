@@ -11,7 +11,7 @@
 # auditd's log by the groups systemd-journal and adm, and one table of the Well.
 #   sudo install -m 0644 deploy/sysusers.d/unheaded.conf /etc/sysusers.d/ && sudo systemd-sysusers
 #   sudo install -m 0755 bin/release/audit-sender /usr/local/bin/
-#   the key, the certificates and sender.json: README.md, step 3
+#   the key, the certificates and sender.json: README.md, step 4
 #   sudo install -m 0400 -o root -g root /dev/null /etc/unheaded/audit-stream/well.password
 #     and write audit_verifier's password into it (AUDIT_VERIFIER_PASSWORD);
 #     "audit_events": false in sender.json until migration 078 is applied
