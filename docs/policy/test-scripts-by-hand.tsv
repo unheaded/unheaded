@@ -1,0 +1,6 @@
+# Test scripts no workflow runs, and why. scripts/check-test-scripts-run.sh reads
+# this file: a row whose script is gone, or is run by CI after all, fails it.
+# One a line: script <TAB> by hand, because <reason>.
+scripts/test-tripwire-nft.sh	by hand, because it needs root for two network namespaces and nft in the host's own kernel, and accounts CI's runner may lack; run it with sudo after a change to deploy/honeypot, deploy/watch or either program
+scripts/test-zhen-switch.sh	by hand, because it reads the running host (units, ports, Prometheus, the Well) and says whether Zhen is on or off there; no tree has an answer to compare
+scripts/well/test-converge-live-app.sh	by hand, because it needs a backup set of the live Well, or that Well itself, and neither leaves the host

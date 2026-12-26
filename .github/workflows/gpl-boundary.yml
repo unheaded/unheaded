@@ -17,6 +17,11 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
+      # The classifier that reads each license, before the tools are built: an
+      # edit that lets AGPL through fails here whatever the tree depends on.
+      - name: License classifier
+        run: scripts/test-gpl-boundary-classifier.sh
+
       - name: Set up Go
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
