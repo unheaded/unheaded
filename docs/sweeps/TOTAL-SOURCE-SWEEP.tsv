@@ -1769,16 +1769,16 @@ nix/tests/container-tests.nix	PENDING
 nix/tests/container_test.go	PENDING			
 nix/yggdrasil/anchor.nix	PENDING			
 nix/yggdrasil/bin/yggdrasil-doctor-upc	PENDING			
-nix/yggdrasil/provisioners/01-ssh-and-sudo.sh	PENDING			
-nix/yggdrasil/provisioners/02-apply-overlay.sh	PENDING			
-nix/yggdrasil/provisioners/03-install-upc.sh	PENDING			
-nix/yggdrasil/provisioners/05-cis-hardening.sh	PENDING			
-nix/yggdrasil/provisioners/07-lynis-gate.sh	PENDING			
-nix/yggdrasil/provisioners/08-reproducibility-clean.sh	PENDING			
+nix/yggdrasil/provisioners/01-ssh-and-sudo.sh	SWEPT	TRIMMED	7bbe00eb	mended: no key or a page that is no key fails the build; sshd -t before the restart
+nix/yggdrasil/provisioners/02-apply-overlay.sh	SWEPT	TRIMMED	7bbe00eb	mended: a missing or empty series fails the build; added lines count against the budget
+nix/yggdrasil/provisioners/03-install-upc.sh	SWEPT	FLAGGED		fails in the end, but the overlay/upc patches it calls applied are applied by nobody, and its key goes to trusted.gpg.d, which every source trusts
+nix/yggdrasil/provisioners/05-cis-hardening.sh	SWEPT	FLAGGED	7bbe00eb	idle check and sshd -t mended; nothing includes common-password-cis, so the password policy never applies; its AllowUsers and overlay patch 0002's AllowGroups (a group nobody makes) shut every login out
+nix/yggdrasil/provisioners/07-lynis-gate.sh	SWEPT	FLAGGED	7bbe00eb	mended: writes its result, says why it fails, ignores an older audit; its CIS score still counts files that exist
+nix/yggdrasil/provisioners/08-reproducibility-clean.sh	SWEPT	CLEAN		
 nix/yggdrasil/repo/publish.sh	PENDING			
-nix/yggdrasil/scripts/yggdrasil-build-evidence-pack.sh	PENDING			
-nix/yggdrasil/scripts/yggdrasil-verify-anchor.sh	PENDING			
-nix/yggdrasil/scripts/yggdrasil-verify-overlay.sh	PENDING			
+nix/yggdrasil/scripts/yggdrasil-build-evidence-pack.sh	SWEPT	TRIMMED	7bbe00eb	mended: reads the real anchor, from any directory; placeholders are not signed
+nix/yggdrasil/scripts/yggdrasil-verify-anchor.sh	SWEPT	TRIMMED	7bbe00eb	mended: a missing codename is said
+nix/yggdrasil/scripts/yggdrasil-verify-overlay.sh	SWEPT	TRIMMED	7bbe00eb	mended: series and the patches beside it must agree
 nix/yggdrasil/tests/smoke-boot.sh	PENDING			
 nix/yggdrasil/tests/test-manifest-differential.sh	PENDING			
 nixos/flake.nix	PENDING			
@@ -3481,19 +3481,19 @@ raft/zhen_socket.py	PENDING
 routing/bird/bird-check.sh	PENDING			
 routing/frr/setup-vtep.sh	PENDING			
 routing/mpls/setup-mpls-kernel.sh	PENDING			
-scripts/apt-repo.sh	PENDING			
+scripts/apt-repo.sh	SWEPT	CLEAN		
 scripts/ascend-linux-smoke.sh	PENDING			
 scripts/auto-distill.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
-scripts/backup/clickhouse-backup.sh	PENDING			
-scripts/backup/clickhouse-drill.sh	PENDING			
-scripts/backup/git-mirror.sh	PENDING			
-scripts/backup/lib-disks.sh	PENDING			
-scripts/backup/store-drill.sh	PENDING			
-scripts/backup/store-set.py	PENDING			
-scripts/backup/test-git-mirror.sh	PENDING			
-scripts/backup/test-store-backups.sh	PENDING			
-scripts/backup/victoria-backup.sh	PENDING			
-scripts/backup/victoria-drill.sh	PENDING			
+scripts/backup/clickhouse-backup.sh	SWEPT	TRIMMED	41d8fb44	mended: retention or an old layout that cannot be listed is said; retention's failure is red; installed copy to renew
+scripts/backup/clickhouse-drill.sh	SWEPT	CLEAN		
+scripts/backup/git-mirror.sh	SWEPT	TRIMMED	41d8fb44	mended: check fails when the refs cannot be listed
+scripts/backup/lib-disks.sh	SWEPT	TRIMMED	41d8fb44	mended: a container that cannot be inspected, half a disk list and a failed comparison refuse; mount sources are resolved; installed copy to renew
+scripts/backup/store-drill.sh	SWEPT	CLEAN		
+scripts/backup/store-set.py	SWEPT	TRIMMED	41d8fb44	mended: one run at a time per directory, and a killed run's partial set is removed; installed copy to renew
+scripts/backup/test-git-mirror.sh	SWEPT	TRIMMED	41d8fb44	new case for a ref list that cannot be read
+scripts/backup/test-store-backups.sh	SWEPT	CLEAN		
+scripts/backup/victoria-backup.sh	SWEPT	TRIMMED	41d8fb44	mended: retention that cannot list the sets is red; installed copy to renew
+scripts/backup/victoria-drill.sh	SWEPT	CLEAN		
 scripts/bare-metal/preflight-host-a.sh	SWEPT	FLAGGED	e204c21c	proposed for removal with the directory: the two hosts it checks were never built; its BPF mount check cannot pass without root
 scripts/bare-metal/preflight-host-b.sh	SWEPT	FLAGGED	e204c21c	proposed for removal with the directory: the two hosts it checks were never built; its BPF mount check cannot pass without root
 scripts/bare-metal/validate-cross-host.sh	SWEPT	FLAGGED	e204c21c	proposed for removal with the directory: the two hosts it checks were never built; --json is JSON again; pkg/ports/retired_ports_test.go names it
@@ -3600,12 +3600,12 @@ scripts/compliance/sign-attestation.sh	PENDING
 scripts/coverage-trend.sh	PENDING			
 scripts/cross-compile.sh	PENDING			
 scripts/cuirass-lxd-trust.sh	PENDING			
-scripts/db-backup.sh	PENDING			
+scripts/db-backup.sh	SWEPT	TRIMMED	41d8fb44	mended: version, LATEST, metric and retention failures are red; lock per root; a killed run's dump is removed; installed copy to renew
 scripts/demo-kanban.sh	PENDING			
 scripts/demo-reset.sh	PENDING			
 scripts/demo-start.sh	PENDING			
 scripts/dep-diff.sh	PENDING			
-scripts/deploy-alpha.sh	PENDING			
+scripts/deploy-alpha.sh	SWEPT	FLAGGED	9269a927	proposed for removal: only make deploy-lxd calls it, Sword is the deploy path; keeps a container and its data unless --recreate
 scripts/doom-build-check.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/doom-capture-reference.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/doom-cpu-dump.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
@@ -3659,47 +3659,48 @@ scripts/host/nft-apply-confirm.sh	PENDING
 scripts/host/remediate.sh	SWEPT	DELETED	fb8e1f7c	removed outside the sweep
 scripts/host/remediate_test.go	SWEPT	DELETED	96b81ad1	removed outside the sweep
 scripts/init-project.sh	SWEPT	DELETED	8641ecb7	removed outside the sweep
-scripts/install-chaos-east.sh	PENDING			
-scripts/install-chaos-west.sh	PENDING			
-scripts/install-nerdctl.sh	PENDING			
-scripts/install-prerequisites.sh	PENDING			
+scripts/install-chaos-east.sh	SWEPT	TRIMMED	9269a927	mended: a polkit rule that cannot be rendered leaves the old one
+scripts/install-chaos-west.sh	SWEPT	TRIMMED	9269a927	trimmed: --help printed a line of code
+scripts/install-nerdctl.sh	SWEPT	FLAGGED	9269a927	proposed for removal with three-crowns, its only user; the archives' sha256 is required
+scripts/install-prerequisites.sh	SWEPT	CLEAN		
 scripts/k8s-lab-down.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/k8s-lab-up.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/kanban-git-link.sh	PENDING			
 scripts/kanban/genesis-timestamps.py	PENDING			
 scripts/kanban/render-genesis-sql.py	PENDING			
 scripts/kingdom-health.sh	PENDING			
-scripts/kingdom-shutdown.sh	PENDING			
-scripts/kingdom-startup.sh	PENDING			
-scripts/lab-netns.sh	PENDING			
+scripts/kingdom-shutdown.sh	SWEPT	TRIMMED	dec5b370	mended: LXD containers are stopped, not deleted; only Unheaded's own programs are killed; what does not stop is red; installed copy is of 2026-03
+scripts/kingdom-startup.sh	SWEPT	TRIMMED	dec5b370	mended: a stack that does not start, or no compose file, is red; TLS health; east's unit names; installed copy is of 2026-03
+scripts/lab-netns.sh	SWEPT	CLEAN		
 scripts/lab-two-node.sh	PENDING			
-scripts/lib/deb-maintscripts.sh	PENDING			
-scripts/lib/deb-packages.sh	PENDING			
-scripts/lib/evidence_docs_test.go	PENDING			
-scripts/lib/fetch-tool.sh	PENDING			
-scripts/lib/gpu-lease.sh	PENDING			
+scripts/lib/deb-maintscripts.sh	SWEPT	CLEAN		
+scripts/lib/deb-packages.sh	SWEPT	CLEAN		
+scripts/lib/evidence_docs_test.go	SWEPT	CLEAN		
+scripts/lib/fetch-tool.sh	SWEPT	CLEAN		
+scripts/lib/gpu-lease.sh	SWEPT	CLEAN		
 scripts/lib/gpulease_forge_systemd_test.go	SWEPT	DELETED	ba3bdbab	removed outside the sweep
-scripts/lib/gpulease_scripts_test.go	PENDING			
-scripts/lib/gpulease_test.go	PENDING			
-scripts/lib/image_scan_doc_test.go	PENDING			
-scripts/lib/llama-cache-ram.sh	PENDING			
-scripts/lib/logpath.sh	PENDING			
-scripts/lib/logpath_test.go	PENDING			
-scripts/lib/model-pins.sh	PENDING			
-scripts/lib/module_binds.py	PENDING			
-scripts/lib/moveout_residue_test.go	PENDING			
-scripts/lib/sbom_licenses.py	PENDING			
-scripts/lib/sets.sh	PENDING			
-scripts/lib/sets_test.go	PENDING			
-scripts/lib/spdx.sh	PENDING			
-scripts/lib/switchmodel_fit_test.go	PENDING			
-scripts/lib/switchmodel_json_test.go	PENDING			
-scripts/lib/switchmodel_pin_test.go	PENDING			
-scripts/lib/tool-pins.sh	PENDING			
+scripts/lib/gpulease_scripts_test.go	SWEPT	CLEAN		
+scripts/lib/gpulease_test.go	SWEPT	CLEAN		
+scripts/lib/image_scan_doc_test.go	SWEPT	CLEAN		
+scripts/lib/llama-cache-ram.sh	SWEPT	CLEAN		
+scripts/lib/logpath.sh	SWEPT	CLEAN		
+scripts/lib/logpath_test.go	SWEPT	CLEAN		
+scripts/lib/model-pins.sh	SWEPT	CLEAN		
+scripts/lib/module_binds.py	SWEPT	TRIMMED	b886b0a6	mended: no module.yaml is an error for gate and guard; the textfile is made under a name nobody can plant; installed copy to renew
+scripts/lib/moveout_residue_test.go	SWEPT	CLEAN		
+scripts/lib/sbom_licenses.py	SWEPT	CLEAN		
+scripts/lib/sets.sh	SWEPT	TRIMMED	b886b0a6	mended: a sort or a write that fails no longer gives a ratchet an empty side
+scripts/lib/sets_test.go	SWEPT	TRIMMED	b886b0a6	new case for a failing sort
+scripts/lib/spdx.sh	SWEPT	TRIMMED	b886b0a6	mended: a git that fails is no longer an empty tree
+scripts/lib/spdx_test.go	PENDING			
+scripts/lib/switchmodel_fit_test.go	SWEPT	CLEAN		
+scripts/lib/switchmodel_json_test.go	SWEPT	CLEAN		
+scripts/lib/switchmodel_pin_test.go	SWEPT	CLEAN		
+scripts/lib/tool-pins.sh	SWEPT	CLEAN		
 scripts/lich-cargo-fuzz.sh	PENDING			
 scripts/live-path-inventory.sh	PENDING			
-scripts/llama-night.sh	PENDING			
-scripts/load-ebpf.sh	PENDING			
+scripts/llama-night.sh	SWEPT	CLEAN		
+scripts/load-ebpf.sh	SWEPT	FLAGGED	9269a927	proposed for removal: bpftool with libbpf 1.x refuses every object it loads (ADR-065); no second bpffs mount
 scripts/load_rom.py	PENDING			
 scripts/load_rom_fast.py	PENDING			
 scripts/logstore-measure.sh	PENDING			
@@ -3726,7 +3727,7 @@ scripts/monitoring/test-user-units-textfile.sh	PENDING
 scripts/monitoring/test-wait-container.sh	PENDING			
 scripts/monitoring/user-units-textfile.sh	PENDING			
 scripts/monitoring/wait-container.sh	PENDING			
-scripts/node-guard.sh	PENDING			
+scripts/node-guard.sh	SWEPT	TRIMMED	9269a927	mended: a renewal never shows the loop an empty deadline; disarm fails when the guard still runs
 scripts/pihole-add-list.sh	PENDING			
 scripts/pihole-history.sh	PENDING			
 scripts/pihole-history/check.sql	PENDING			
@@ -3746,14 +3747,14 @@ scripts/reset_cpu.py	PENDING
 scripts/resign-unpushed.py	PENDING			
 scripts/ringbuf-drain.py	PENDING			
 scripts/rollback.sh	SWEPT	DELETED	ba3bdbab	removed outside the sweep
-scripts/rolling-previous.sh	PENDING			
+scripts/rolling-previous.sh	SWEPT	CLEAN		
 scripts/routing/select-routing.sh	PENDING			
 scripts/run-coding-gate-via-webui.sh	PENDING			
 scripts/run-coding-gate.sh	PENDING			
 scripts/run-runbook.py	PENDING			
 scripts/runbook-manifest.sh	PENDING			
 scripts/session-to-runbook.py	PENDING			
-scripts/setup-host.sh	PENDING			
+scripts/setup-host.sh	SWEPT	TRIMMED	9269a927	mended: repeatable, no second LXD init or bpffs, the Nix installer is run only when whole, installed kingdom scripts find the checkout; overlaps install-prerequisites.sh
 scripts/shield-monitor.sh	PENDING			
 scripts/spdx-backfill.sh	PENDING			
 scripts/steel-echo-image.sh	PENDING			
@@ -3819,9 +3820,9 @@ scripts/two-brains/test_author_runbook.py	SWEPT	CLEAN
 scripts/two-brains/test_export_roundtrip.py	SWEPT	DELETED	ba3bdbab	removed outside the sweep
 scripts/two-brains/test_thresholds.py	SWEPT	CLEAN		
 scripts/two-brains/thresholds.py	SWEPT	CLEAN		
-scripts/unload-ebpf.sh	PENDING			
+scripts/unload-ebpf.sh	SWEPT	FLAGGED	9269a927	proposed for removal with load-ebpf.sh; detaches only what is pinned there
 scripts/upc-mbc-patch-opcode.py	PENDING			
-scripts/upc-netns.sh	PENDING			
+scripts/upc-netns.sh	SWEPT	CLEAN		
 scripts/upc-regression.sh	PENDING			
 scripts/upc-tty-split.py	PENDING			
 scripts/vault-to-runway.py	PENDING			
@@ -4315,6 +4316,7 @@ tests/scripts/test_check_module_binds.py	PENDING
 tests/scripts/test_check_root_in_container_dirs.py	PENDING			
 tests/scripts/test_check_scrape_publish.py	PENDING			
 tests/scripts/test_compose_host_values.py	PENDING			
+tests/scripts/test_db_backup.py	PENDING			
 tests/scripts/test_deb_objects.py	PENDING			
 tests/scripts/test_doc_links.py	PENDING			
 tests/scripts/test_east_flake_urls.py	PENDING			
@@ -4322,11 +4324,13 @@ tests/scripts/test_ebpf_host_ci.py	PENDING
 tests/scripts/test_gen_dev_keys.py	PENDING			
 tests/scripts/test_go_root_ci.py	PENDING			
 tests/scripts/test_host_lab_scripts.py	PENDING			
+tests/scripts/test_host_scripts.py	PENDING			
 tests/scripts/test_image_digests.py	PENDING			
 tests/scripts/test_import_frameworks_hipaa.py	PENDING			
 tests/scripts/test_import_frameworks_xlsx.py	PENDING			
 tests/scripts/test_install_prerequisites.py	PENDING			
 tests/scripts/test_install_prerequisites.sh	PENDING			
+tests/scripts/test_kingdom_scripts.py	PENDING			
 tests/scripts/test_loader_ci.py	PENDING			
 tests/scripts/test_logstore_reckon.py	PENDING			
 tests/scripts/test_module_fragments.py	PENDING			
@@ -4355,6 +4359,7 @@ tests/scripts/test_write_front_session_env.py	PENDING
 tests/scripts/test_write_front_session_env.sh	PENDING			
 tests/scripts/test_write_zhen_app_env.py	PENDING			
 tests/scripts/test_write_zhen_app_env.sh	PENDING			
+tests/scripts/test_yggdrasil_scripts.py	PENDING			
 tests/scripts/test_zhen_copy_rows.py	PENDING			
 tests/scripts/test_zhen_dev.py	PENDING			
 tests/scripts/test_zhen_dev.sh	PENDING			
