@@ -337,9 +337,13 @@ func (w *worker) runOnce(ctx context.Context) (cardResult, error) {
 		return cardResult{Outcome: outcomeDeferred, Defer: deferGPU, Reason: "gpu lease held exclusively (model swap or training)"}, nil
 	}
 	if w.cfg.Hold != nil {
-		if held, why := w.cfg.Hold(); held {
+		held, why := w.cfg.Hold()
+		if held {
 			w.cfg.Log.Info("worker_deferred", "reason", why)
 			return cardResult{Outcome: outcomeDeferred, Defer: deferCritAlert, Reason: why}, nil
+		}
+		if why != "" { // not held, and a critical alert fires all the same
+			w.cfg.Log.Warn("worker_goes_on", "critical_alerts", why)
 		}
 	}
 	c, spec, branch, skipped, err := w.pick(ctx)

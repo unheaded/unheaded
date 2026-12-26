@@ -111,6 +111,8 @@ type Tracker struct {
 	last   time.Time // the last accepted message (or the start)
 	heard  bool      // a message has been accepted since the start
 	shown  State     // the state last logged and exported
+
+	outside *outsiders // the bound of HoldChange (outsider.go); nil: none
 }
 
 // Attach subscribes the process's client c to Topic as name (the display
@@ -277,6 +279,7 @@ func (t *Tracker) alert(in message) {
 
 // update exports the state and logs a change to Unknown. t.mu is held.
 func (t *Tracker) update() State {
+	t.seeOutsiders()
 	s := t.stateLocked()
 	if s != t.shown {
 		if s == Unknown {
@@ -368,7 +371,8 @@ func (t *Tracker) Hold() (bool, string) {
 // (zhen-agentd's worker): alerts.critical replays nothing, so a fresh
 // tracker has not heard whether anything fires. Until the first message it
 // holds; once SilentAfter passes with nothing heard the state is unknown,
-// and unknown allows, as for Hold. A nil Tracker never holds.
+// and unknown allows, as for Hold. Then it is HoldChange. A nil Tracker never
+// holds.
 func (t *Tracker) HoldUntilHeard() (bool, string) {
 	if t == nil {
 		return false, ""
@@ -379,5 +383,5 @@ func (t *Tracker) HoldUntilHeard() (bool, string) {
 	if waiting {
 		return true, "no alerts.critical message yet (the snapshot comes every 5 min; unknown, and allowed, after " + SilentAfter.String() + ")"
 	}
-	return t.Hold()
+	return t.HoldChange()
 }
