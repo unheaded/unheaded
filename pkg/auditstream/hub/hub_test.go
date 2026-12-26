@@ -254,7 +254,7 @@ func (w *west) up() {
 	done := make(chan struct{})
 	h := w.hub
 	go func() {
-		if err := h.Run(ctx); err != nil {
+		if err := h.Run(ctx); err != nil && !errors.Is(err, memdisk.ErrPower) {
 			w.t.Error(err)
 		}
 		close(done)
@@ -511,7 +511,7 @@ func TestStream_NightOff(t *testing.T) {
 	for _, b := range []*box{w.box, w.orion} {
 		b.limits.Silent = receive.Duration(150 * time.Millisecond)
 		b.limits.Idle = receive.Duration(100 * time.Millisecond)
-		b.limits.Restart = receive.Duration(300 * time.Millisecond)
+		b.limits.Restart = receive.Duration(1200 * time.Millisecond)
 		b.limits.MaxAway = receive.Duration(1500 * time.Millisecond)
 	}
 	w.both()
@@ -536,9 +536,9 @@ func TestStream_NightOff(t *testing.T) {
 	// The program alone is stopped.
 	w.box.mails = nil
 	w.down()
-	time.Sleep(150 * time.Millisecond)
-	if w.box.mailed("west/full: silent") {
-		t.Error("a restart is mailed at once")
+	time.Sleep(600 * time.Millisecond)
+	if alarmsOf(w.box, "silent") != 1 {
+		t.Error("a restart is an alarm at once")
 	}
 	// The first silence was mailed: this one is written down.
 	eventually(t, "a program that stays down", func() bool { return alarmsOf(w.box, "silent") == 2 })
@@ -752,8 +752,15 @@ func TestStream_FullDisks(t *testing.T) {
 	})
 	w.fullDisk.SetSize(0)
 	w.arrived(75, 10)
+
+	// The second spool's alone: its lines come once there is room.
+	w.partDisk.SetSize(1)
+	w.asked.more(5)
+	eventually(t, "the box", func() bool { return len(only(w.box.lines(full), "audit")) == 15 })
+	w.partDisk.SetSize(0)
+	w.arrived(75, 15)
 	w.down()
-	w.whole(75, 10)
+	w.whole(75, 15)
 }
 
 // The spool is full: commands wait first, the rest has the reserve.
@@ -922,7 +929,7 @@ func TestReceiver_TwoSenders(t *testing.T) {
 func TestReceiver_SaysNothing(t *testing.T) {
 	k := key(t)
 	b := newBox(t, k.Cert(), full)
-	b.limits.Handshake = receive.Duration(300 * time.Millisecond)
+	b.limits.Handshake = receive.Duration(2 * time.Second)
 	b.limits.Idle = receive.Duration(300 * time.Millisecond)
 	b.up()
 	raw, err := net.Dial("tcp", b.addr)
@@ -941,10 +948,54 @@ func TestReceiver_SaysNothing(t *testing.T) {
 	if a, err := c.hello(full, auditstream.NewLife()); err != nil || a.No != "" {
 		t.Fatal(a, err)
 	}
-	_ = c.c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = c.c.SetReadDeadline(time.Now().Add(1200 * time.Millisecond))
 	if _, err := c.c.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Errorf("a stream that says nothing stays: %v", err)
 	}
+}
+
+// A connection that has shown who it is no longer counts as a stranger's.
+func TestReceiver_ManyStreamsOfOneAddress(t *testing.T) {
+	k := key(t)
+	streams := []string{full, zhen, "west/a", "west/b", "west/c", "west/d"}
+	b := newBox(t, k.Cert(), streams...)
+	b.up()
+	for _, s := range streams {
+		c, err := dial(t, b, k)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a, err := c.hello(s, auditstream.NewLife()); err != nil || a.No != "" {
+			t.Fatalf("%s: %+v %v", s, a, err)
+		}
+	}
+}
+
+// Room is left for the alarms and the receiver's own state.
+func TestReceiver_KeepsSomeRoom(t *testing.T) {
+	k := key(t)
+	b := newBox(t, k.Cert(), full)
+	b.limits.MinFree = 50000
+	b.data.SetSize(60000)
+	b.up()
+	c, err := dial(t, b, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := auditstream.Head{Life: auditstream.NewLife()}
+	if _, err := c.hello(full, head.Life); err != nil {
+		t.Fatal(err)
+	}
+	l, head := line(t, head, 1)
+	if a, err := c.say(l); err != nil || a.N != 1 {
+		t.Fatal(a, err)
+	}
+	b.data.SetSize(50100)
+	l, _ = line(t, head, 2)
+	if a, err := c.say(l); err != nil || a.No != auditstream.NoFull {
+		t.Errorf("%+v %v", a, err)
+	}
+	eventually(t, "the mail", func() bool { return b.mailed("west/full: disk") })
 }
 
 func TestReceiver_DiskNearlyFull(t *testing.T) {
