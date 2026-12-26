@@ -51,7 +51,9 @@ run 0 1 "" "healthy at the first look, nothing said" healthy
 same "no line for a container that is there" "$(PATH="$T/bin:$PATH" "$SCRIPT" unheaded-postgres 2>&1)" ""
 run 0 3 "is healthy after" "no daemon, then starting, then healthy" - starting healthy
 run 0 2 "is running" "a container with no health check: running is enough" created running
-run 1 "" "is unhealthy after" "unhealthy to the end is a failure" unhealthy
+run 0 1 "is unhealthy" "unhealthy is up and says why: the job runs at once and fails aloud" unhealthy
+run 0 2 "is unhealthy" "starting is waited for, whatever it ends in" starting unhealthy
+run 1 "" "is starting after" "one that is starting to the end is a failure" starting
 run 1 "" "is absent after" "a container that never comes is a failure" -
 run 1 "" "is exited after" "a stopped one is not up" exited
 
@@ -88,6 +90,12 @@ unheaded-ioc-audit unheaded-victoria
 unheaded-crypto-reconcile unheaded-victoria
 unheaded-health-sweep unheaded-dashboard
 WHO
+
+# The two services that wait inside: without the line the wait is off, and they
+# fail every ten seconds until somebody starts the stack.
+for unit in unheaded-tyrin zhen-agentd; do
+    same "$unit waits for the Well at its start" "$(grep -cx 'Environment=WELL_START_WAIT=[1-9][0-9]*h' "$UNITS/$unit.service" || true)" 1
+done
 
 echo "wait-container: $pass passed, $fail failed"
 [[ "$fail" -eq 0 ]]

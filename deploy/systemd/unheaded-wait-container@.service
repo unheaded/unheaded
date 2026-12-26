@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Wait until a container is up and healthy (scripts/monitoring/wait-container.sh).
+# Wait until a container has started (scripts/monitoring/wait-container.sh). One
+# that is unhealthy has: the job runs, fails and is named, as it was before.
 # The instance is the container's name. The services of the timers that need a
 # store are ordered after it (Wants= and After=, never Requires=): west does
 # not start the stack at boot (ADR-150, answer 15), so a timer that catches up

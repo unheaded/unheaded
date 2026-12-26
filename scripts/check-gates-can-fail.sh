@@ -1537,8 +1537,8 @@ provoke_monitoring_wait_container() {
     # any answer of docker end the wait.
     local f="scripts/monitoring/wait-container.sh"
     backup "${f}"
-    sed -i 's/healthy | running)/healthy | running | starting | unhealthy)/' "${REPO_ROOT}/${f}"
-    grep -q -e 'starting | unhealthy)' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
+    sed -i 's/healthy | running)/healthy | running | starting)/' "${REPO_ROOT}/${f}"
+    grep -q -e 'running | starting)' "${REPO_ROOT}/${f}" || { echo "provocation anchor missing in ${f}" >&2; return 1; }
 }
 
 # shellcheck disable=SC2016,SC2317  # the script's own words; invoked indirectly via REGISTRY dispatch
