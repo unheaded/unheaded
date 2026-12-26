@@ -108,7 +108,12 @@ func TestLogsCarryNoSecret(t *testing.T) {
 	for _, db := range []*fakeWell{closed, open} {
 		socket := rundir(t) + "/app.sock"
 		serveAsTheFrontSeesIt(t, socket, mustLoad(t, w.env(db.env(wellPass))), log)
+		// Connections are kept, as the front keeps them: on one that ends with
+		// the answer the server does not read the rest of a body it refused,
+		// and the client's write may fail.
 		c := client(socket)
+		c.Transport.(*http.Transport).DisableKeepAlives = false
+		t.Cleanup(c.CloseIdleConnections)
 		for _, refuse := range refusals {
 			w.mu.Lock()
 			w.refuse = refuse

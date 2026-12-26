@@ -619,6 +619,29 @@ jobs:
           echo "All required security scans passed"
 
   # ============================================================================
+  # Wotan, the issuer, timeguru and the board, built and run together beside a
+  # throwaway Postgres (tests/e2e/live). The test ends itself after 8 minutes.
+  # ============================================================================
+  live-e2e:
+    name: Programs together (throwaway Postgres)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Set up Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Fetch the Well's image
+        run: docker pull --quiet postgres:16.15-alpine
+
+      - name: Build, run, stop and restart the programs
+        run: make test-e2e-live
+
+  # ============================================================================
   # The Well: schema, migrations, backups, on throwaway servers (ADR-101)
   # ============================================================================
   # Each script starts its own postgres:16.15-alpine container, never a real

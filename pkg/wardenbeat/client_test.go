@@ -127,7 +127,15 @@ func TestWhatAFailureMeans(t *testing.T) {
 		}()
 		return ln.Addr().String()
 	}
-	gone := listener(func(net.Conn) {})
+	// Held to the end of the test: a connection nobody refers to is closed by
+	// the garbage collector, and a closed one is Refused.
+	held := make(chan net.Conn, 16)
+	gone := listener(func(c net.Conn) { held <- c })
+	t.Cleanup(func() {
+		for len(held) > 0 {
+			_ = (<-held).Close()
+		}
+	})
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

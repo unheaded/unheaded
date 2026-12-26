@@ -219,6 +219,7 @@ if command -v docker &>/dev/null && docker info &>/dev/null; then
     run_step "identity (throwaway Well)" scripts/well/test-identity.sh
     run_step "pq-groups (throwaway Well)" scripts/well/test-pq-groups.sh
     run_step "tyrin-audit (throwaway Well)" scripts/well/test-tyrin-audit.sh
+    run_step "programs together (throwaway Well)" make --no-print-directory test-e2e-live
 else
     skip_step "retention job (throwaway Well)" "docker not available"
     skip_step "audit chain (throwaway Well)" "docker not available"
@@ -237,6 +238,7 @@ else
     skip_step "identity (throwaway Well)" "docker not available"
     skip_step "pq-groups (throwaway Well)" "docker not available"
     skip_step "tyrin-audit (throwaway Well)" "docker not available"
+    skip_step "programs together (throwaway Well)" "docker not available"
 fi
 
 # 11b-2. Log store table (S-E1-LIVE Step 279): migration 048 on a throwaway
