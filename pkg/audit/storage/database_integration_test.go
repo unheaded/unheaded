@@ -13,9 +13,10 @@ import (
 	_ "github.com/lib/pq"
 
 	"unheaded/pkg/audit"
+	"unheaded/pkg/audit/chain"
 )
 
-// Integration: a throwaway unheaded_ops with db/migrations/022 applied, as
+// Integration: a throwaway unheaded_ops with db/migrations/022 and 078 applied, as
 // ops_writer (scripts/well/test-compliance-schema.sh --go). Never The Well.
 func TestIntegrationDatabaseStorage(t *testing.T) {
 	dsn := os.Getenv("WELL_TEST_AUDIT_DSN")
@@ -33,17 +34,15 @@ func TestIntegrationDatabaseStorage(t *testing.T) {
 	}
 	defer func() { _ = ds.Close() }()
 
-	// A chain of events built the way producers build them.
-	prev := ""
+	// The storage chains them: a hash or a predecessor of the caller's own is
+	// not used.
 	mk := func(id string, typ audit.EventType, actor string, details map[string]interface{}) *audit.AuditEvent {
 		ev := audit.NewEventBuilder().WithID(id).WithType(typ).WithAction("login").
 			WithOutcome(audit.OutcomeSuccess).WithSeverity(audit.SeverityWarning).
 			WithActor(&audit.Actor{ID: actor, Type: "user", Name: "A"}).Build()
 		ev.Details = details
 		ev.Source = &audit.Source{IP: "192.0.2.7", Service: "kanban", RequestID: "r-" + id}
-		ev.PreviousHash = prev
-		ev.Hash = ev.ComputeHash()
-		prev = ev.Hash
+		ev.PreviousHash, ev.Hash = "the caller's", "the caller's"
 		time.Sleep(time.Millisecond)
 		return ev
 	}
@@ -62,15 +61,18 @@ func TestIntegrationDatabaseStorage(t *testing.T) {
 		if err != nil {
 			t.Fatalf("get %s: %v", want.ID, err)
 		}
-		if !got.VerifyHash() || got.Hash != want.Hash || got.PreviousHash != want.PreviousHash {
+		if !got.VerifyHash() || got.Hash != want.Hash || got.PreviousHash != want.PreviousHash || got.ChainHash != want.ChainHash || got.ChainSeq != want.ChainSeq {
 			t.Errorf("%s: hash does not verify after the round trip (timestamp %v vs %v)", want.ID, got.Timestamp, want.Timestamp)
 		}
 		if got.Type != want.Type || got.Severity != want.Severity || got.Actor.ID != want.Actor.ID || got.Source.RequestID != want.Source.RequestID {
 			t.Errorf("%s: fields changed: %+v", want.ID, got)
 		}
 	}
+	if e1.PreviousHash != "" || e2.PreviousHash != e1.ChainHash || e3.PreviousHash != e2.ChainHash || e3.ChainSeq != 3 || e3.HashVersion != 2 {
+		t.Errorf("not one chain: %+v, %+v, %+v", e1, e2, e3)
+	}
 	last, err := ds.GetLastHash(ctx)
-	if err != nil || last != e3.Hash {
+	if err != nil || last != e3.ChainHash {
 		t.Errorf("last hash %q (%v), want e3's", last, err)
 	}
 	got, err := ds.Query(ctx, &audit.AuditQuery{ActorIDs: []string{"alice"}, OrderBy: "timestamp", Descending: true, Limit: 1})
@@ -84,6 +86,9 @@ func TestIntegrationDatabaseStorage(t *testing.T) {
 	// The table is append-only for the writer.
 	if _, err := db.ExecContext(ctx, `UPDATE audit_events SET action = 'x'`); err == nil {
 		t.Error("ops_writer updated an audit event")
+	}
+	if rep, err := ds.VerifyIntegrity(ctx, chain.Options{}); err != nil || !rep.Whole() || rep.Rows != 3 {
+		t.Errorf("the chain: %+v, %v", rep, err)
 	}
 	// The taxonomy is enforced: 004's old types are refused.
 	bad := mk("ev-4", "auth.login", "carol", nil)

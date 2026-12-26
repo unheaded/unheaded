@@ -193,8 +193,8 @@ func (s SQLRequestSink) InsertLLMRequest(ctx context.Context, r LLMRequestRow) e
 
 // asyncQueue runs jobs one at a time on its own goroutine. Enqueue never
 // blocks: a full queue drops the job and counts it. One worker also
-// serialises audit_events writes, so the hash chain has one writer per
-// process.
+// serialises audit_events writes of this process; other processes write too,
+// and the storage puts all of them in one chain (audit.ChainStorage).
 type asyncQueue struct {
 	name    string
 	log     *slog.Logger
@@ -346,14 +346,18 @@ func (w *WellAuditor) Event(ev *audit.AuditEvent) {
 	w.q.enqueue(func(ctx context.Context) error { return w.store(ctx, ev) })
 }
 
-// store chains ev onto the last stored event and writes it. It runs on
-// the queue's single worker, so GetLastHash and Store cannot interleave
-// with another write from this process.
+// store writes ev onto the end of the chain. The Well's storage finds that end
+// itself, under a lock every writer takes. For one that does not (memory, a
+// file) the event is chained here: this process is its only writer, and store
+// runs on the queue's single worker.
 func (w *WellAuditor) store(ctx context.Context, ev *audit.AuditEvent) error {
 	if ev.ID == "" {
 		ev.ID = newEventID()
 	}
 	ev.Timestamp = w.nextTimestamp()
+	if _, ok := w.cfg.Events.(audit.ChainStorage); ok {
+		return w.cfg.Events.Store(ctx, ev)
+	}
 	prev, err := w.cfg.Events.GetLastHash(ctx)
 	if err != nil {
 		return fmt.Errorf("audit chain: %w", err)

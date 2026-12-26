@@ -41,8 +41,17 @@ func TestNewDatabaseStorage_DefaultTableName(t *testing.T) {
 	if _, err := db.Exec(`CREATE TABLE audit_events (id TEXT, occurred_at TEXT, event_type TEXT, severity TEXT,
 		action TEXT, outcome TEXT, actor_id TEXT, actor_type TEXT, actor_name TEXT, resource_id TEXT,
 		resource_type TEXT, source_ip TEXT, source_service TEXT, request_id TEXT, details TEXT,
-		previous_hash TEXT, hash TEXT, signature TEXT)`); err != nil {
+		previous_hash TEXT, hash TEXT, signature TEXT, recorded_at TEXT)`); err != nil {
 		t.Fatal(err)
+	}
+	// 022 without 078: refused too, or every event would fail one by one.
+	if _, err := NewDatabaseStorage(db, ""); !errors.Is(err, ErrSchema) {
+		t.Fatalf("table without the chain's columns: %v", err)
+	}
+	for _, column := range []string{"hash_version INTEGER", "chain_seq INTEGER", "chain_hash TEXT"} {
+		if _, err := db.Exec("ALTER TABLE audit_events ADD COLUMN " + column); err != nil {
+			t.Fatal(err)
+		}
 	}
 	ds, err := NewDatabaseStorage(db, "")
 	if err != nil {
@@ -59,6 +68,21 @@ func TestStoreRefusesSubMicrosecondTimestamps(t *testing.T) {
 	ev := &audit.AuditEvent{ID: "x", Timestamp: time.Date(2026, 10, 15, 1, 2, 3, 123456789, time.UTC)}
 	if err := ds.Store(context.Background(), ev); !errors.Is(err, ErrTimestampPrecision) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestLockTimeout(t *testing.T) {
+	for v, want := range map[string]time.Duration{"": DefaultLockTimeout, "250ms": 250 * time.Millisecond, "30s": 30 * time.Second} {
+		t.Setenv(EnvLockTimeout, v)
+		if d, err := lockTimeout(); err != nil || d != want {
+			t.Errorf("%q: %v, %v", v, d, err)
+		}
+	}
+	for _, v := range []string{"0", "off", "31s", "-1s", "5"} {
+		t.Setenv(EnvLockTimeout, v)
+		if d, err := lockTimeout(); err == nil {
+			t.Errorf("%q was taken as %v", v, d)
+		}
 	}
 }
 

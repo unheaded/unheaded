@@ -21,7 +21,7 @@ import (
 const Table = "audit_events"
 
 // ErrSchema reports that the table lacks the shape this storage uses.
-var ErrSchema = errors.New("audit table schema missing or incomplete: run well-migrate (db/migrations/022)")
+var ErrSchema = errors.New("audit table schema missing or incomplete: run well-migrate (db/migrations/022, 078)")
 
 // ErrTimestampPrecision rejects an event whose timestamp has a finer
 // precision than PostgreSQL keeps (microseconds): it would be stored
@@ -30,10 +30,12 @@ var ErrSchema = errors.New("audit table schema missing or incomplete: run well-m
 var ErrTimestampPrecision = errors.New("audit event timestamp has sub-microsecond precision")
 
 // DatabaseStorage stores audit events in The Well's unheaded_ops.audit_events
-// (db/migrations/022). The table is append-only there: this storage only
-// inserts and reads. It never creates or alters the table.
+// (db/migrations/022, 078). The table is append-only there: this storage only
+// inserts and reads. It never creates or alters the table. Every event goes to
+// the end of one hash chain, whoever else writes (chain.go).
 type DatabaseStorage struct {
-	db *sql.DB
+	db          *sql.DB
+	lockTimeout time.Duration
 }
 
 // DatabaseConfig holds configuration for database storage.
@@ -48,7 +50,8 @@ const columns = `id, occurred_at, event_type, severity, action, outcome,
 			actor_id, actor_type, actor_name,
 			resource_id, resource_type,
 			source_ip, source_service, request_id,
-			details, previous_hash, hash, signature`
+			details, previous_hash, hash, signature,
+			recorded_at, hash_version, chain_seq, chain_hash`
 
 // NewDatabaseStorage returns storage over The Well's audit table, after
 // checking it has every column used (a SELECT that reads no rows).
@@ -61,7 +64,11 @@ func NewDatabaseStorage(db *sql.DB, tableName string) (*DatabaseStorage, error) 
 	if tableName != "" && tableName != Table {
 		return nil, fmt.Errorf("audit storage: table %q is not %s (db/migrations/022)", tableName, Table)
 	}
-	ds := &DatabaseStorage{db: db}
+	limit, err := lockTimeout()
+	if err != nil {
+		return nil, err
+	}
+	ds := &DatabaseStorage{db: db, lockTimeout: limit}
 	if err := ds.checkSchema(context.Background()); err != nil {
 		return nil, err
 	}
@@ -75,72 +82,6 @@ func (ds *DatabaseStorage) checkSchema(ctx context.Context) error {
 	}
 	return rows.Close()
 }
-
-type execer interface {
-	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
-}
-
-// Store persists an audit event.
-func (ds *DatabaseStorage) Store(ctx context.Context, event *audit.AuditEvent) error {
-	return ds.insert(ctx, ds.db, event)
-}
-
-// StoreBatch persists multiple events in one transaction.
-func (ds *DatabaseStorage) StoreBatch(ctx context.Context, events []*audit.AuditEvent) error {
-	tx, err := ds.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("failed to begin transaction: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	for _, event := range events {
-		if err := ds.insert(ctx, tx, event); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
-}
-
-func (ds *DatabaseStorage) insert(ctx context.Context, x execer, event *audit.AuditEvent) error {
-	if !event.Timestamp.Equal(event.Timestamp.Truncate(time.Microsecond)) {
-		return fmt.Errorf("%w: %s", ErrTimestampPrecision, event.ID)
-	}
-	details := []byte("{}")
-	if event.Details != nil {
-		var err error
-		if details, err = json.Marshal(event.Details); err != nil {
-			return fmt.Errorf("failed to marshal details: %w", err)
-		}
-	}
-	var actorID, actorType, actorName sql.NullString
-	if event.Actor != nil {
-		actorID = nullString(event.Actor.ID)
-		actorType = nullString(event.Actor.Type)
-		actorName = nullString(event.Actor.Name)
-	}
-	var resourceID, resourceType sql.NullString
-	if event.Resource != nil {
-		resourceID = nullString(event.Resource.ID)
-		resourceType = nullString(event.Resource.Type)
-	}
-	var sourceIP, sourceService, requestID sql.NullString
-	if event.Source != nil {
-		sourceIP = nullString(event.Source.IP)
-		sourceService = nullString(event.Source.Service)
-		requestID = nullString(event.Source.RequestID)
-	}
-	const query = "INSERT INTO " + Table + " (" + columns + `)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::jsonb, $16, $17, $18)`
-	_, err := x.ExecContext(ctx, query,
-		event.ID, event.Timestamp, string(event.Type), string(event.Severity), event.Action, string(event.Outcome),
-		actorID, actorType, actorName,
-		resourceID, resourceType,
-		sourceIP, sourceService, requestID,
-		string(details), event.PreviousHash, event.Hash, event.Signature,
-	)
-	return err
-}
-
-func nullString(s string) sql.NullString { return sql.NullString{String: s, Valid: s != ""} }
 
 // Get retrieves a single event by ID.
 func (ds *DatabaseStorage) Get(ctx context.Context, id string) (*audit.AuditEvent, error) {
@@ -167,15 +108,11 @@ func (ds *DatabaseStorage) Query(ctx context.Context, query *audit.AuditQuery) (
 	return events, rows.Err()
 }
 
-// GetLastHash returns the hash of the most recent event.
+// GetLastHash returns the hash the next event will follow. By the time it is
+// used another writer may have added one; Store reads it again under the lock.
 func (ds *DatabaseStorage) GetLastHash(ctx context.Context) (string, error) {
-	const query = "SELECT hash FROM " + Table + " ORDER BY occurred_at DESC, id DESC LIMIT 1"
-	var hash string
-	err := ds.db.QueryRowContext(ctx, query).Scan(&hash)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return hash, err
+	h, err := readHead(ctx, ds.db)
+	return h.hash, err
 }
 
 // Count returns the number of events matching the query.
@@ -198,7 +135,8 @@ const selectColumns = `id, occurred_at, event_type, severity, action, outcome,
 			actor_id, actor_type, actor_name,
 			resource_id, resource_type,
 			source_ip, source_service, request_id,
-			details::text, previous_hash, hash, signature`
+			details::text, previous_hash, hash, signature,
+			coalesce(hash_version, 1), coalesce(chain_seq, 0), coalesce(chain_hash, '')`
 
 // orderColumns maps the query API's field names to columns. Only these can
 // reach ORDER BY: the field comes from callers and is never interpolated.
@@ -292,6 +230,7 @@ func scanEvent(row scanner) (*audit.AuditEvent, error) {
 		&resourceID, &resourceType,
 		&sourceIP, &sourceService, &requestID,
 		&details, &event.PreviousHash, &event.Hash, &event.Signature,
+		&event.HashVersion, &event.ChainSeq, &event.ChainHash,
 	)
 	if err != nil {
 		return nil, err
