@@ -102,14 +102,25 @@ func TestSweeps_CountsCompletedSweeps(t *testing.T) {
 	if got := a.Sweeps(); got != 0 {
 		t.Fatalf("Sweeps before any sweep = %d, want 0", got)
 	}
+	if at := a.LastSweep(); !at.IsZero() {
+		t.Fatalf("LastSweep before any sweep = %s, want none", at)
+	}
+	before := time.Now()
 	a.CheckAll()
+	if at := a.LastSweep(); at.Before(before) || time.Since(at) > time.Minute {
+		t.Fatalf("LastSweep = %s, want the end of the sweep", at)
+	}
 	if seenDuring != 0 {
 		t.Fatalf("Sweeps during the first sweep = %d, want 0", seenDuring)
 	}
 	if got := a.Sweeps(); got != 1 {
 		t.Fatalf("Sweeps after one sweep = %d, want 1", got)
 	}
+	first := a.LastSweep()
 	a.CheckAll()
+	if !a.LastSweep().After(first) {
+		t.Fatal("LastSweep did not move with the second sweep")
+	}
 	if got := a.Sweeps(); got != 2 {
 		t.Fatalf("Sweeps after two sweeps = %d, want 2", got)
 	}
