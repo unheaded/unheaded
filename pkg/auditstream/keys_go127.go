@@ -44,7 +44,7 @@ var groups = []tls.CurveID{tls.SecP384r1MLKEM1024, tls.MLKEM1024}
 // config is the link's TLS: 1.3, ML-KEM-1024, AES-256, the own certificate, and
 // a check that the peer shows one of peers and nothing else.
 func (k *Key) config(peers []*Cert) *tls.Config {
-	return &tls.Config{
+	return &tls.Config{ // tls-unobserved: stricter than ApplyStrict (own keys, no CA), and the receiver serves no metrics
 		MinVersion:             tls.VersionTLS13,
 		CurvePreferences:       []tls.CurveID{tls.SecP384r1MLKEM1024, tls.MLKEM1024},
 		Certificates:           []tls.Certificate{{Certificate: [][]byte{k.cert.x.Raw}, PrivateKey: k.signer, Leaf: k.cert.x}},

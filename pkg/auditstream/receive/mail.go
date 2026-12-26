@@ -114,7 +114,7 @@ func (m *Mail) Send(msg Message) error {
 		// The relay is somebody else's: 1.2 at least, Go's groups, hybrids first.
 		cfg := m.tls.Clone()
 		if cfg == nil {
-			cfg = &tls.Config{MinVersion: tls.VersionTLS12}
+			cfg = &tls.Config{MinVersion: tls.VersionTLS12} // tls-unobserved: the receiver serves no metrics
 		}
 		cfg.ServerName = host
 		if err := c.StartTLS(cfg); err != nil {
