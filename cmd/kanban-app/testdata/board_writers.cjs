@@ -544,17 +544,19 @@ tests['a late answer to "Hand to Zhen" says nothing about the card open now'] = 
 };
 
 tests['a late list does not fill another tab of the Archive'] = async () => {
-    for (const status of [200, 401]) {
+    for (const status of [200, 401, 'slow body']) {
         const p = await page();
         await p.start();
         let late;
-        p.server.other = u => u.pathname.endsWith('/deleted') ? new Promise(f => { late = f; }) : p.server.json(200, { tasks: [] });
+        const slow = new Promise(f => { late = f; });
+        const answer = status === 'slow body' ? { ok: true, status: 200, json: async () => (await slow).json() } : slow;
+        p.server.other = u => u.pathname.endsWith('/deleted') ? answer : p.server.json(200, { tasks: [] });
         const first = p.el('archTabDeleted').fire('click');
         await p.tick();
         await p.el('archTabArchived').fire('click');
         await p.tick();
         const made = p.made.length;
-        late(p.server.json(status, { tasks: [{ id: 'gone', title: 'gone' }] }));
+        late(p.server.json(status === 401 ? 401 : 200, { tasks: [{ id: 'gone', title: 'gone' }] }));
         await first;
         await p.tick();
         assert.equal(p.made.length, made, `${status}: nothing is drawn`);
