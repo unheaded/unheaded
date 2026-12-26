@@ -10,10 +10,12 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"unheaded/pkg/audit"
 	"unheaded/pkg/audit/storage"
@@ -526,5 +528,75 @@ func TestSQLRequestSink_StatementFollowsTheSchema(t *testing.T) {
 	q, args = SQLRequestSink{}.statement(row)
 	if q != insertLLMRequestSQL030 || len(args) != 20 || strings.Contains(q, "energy") || strings.Contains(q, "$21") {
 		t.Fatalf("without 044: %d args: %s", len(args), q)
+	}
+}
+
+// What a call says of itself is cut to size where it is recorded, and the
+// record says so: a name, a reason or an id that is not kept whole has its size
+// and hash there.
+func TestToolEvent_SaysWhatWasCut(t *testing.T) {
+	name, reason := "rm -rf\x00 "+strings.Repeat("n", 100), strings.Repeat("r", 600)
+	bad := strings.Repeat("\x80", 700) // no rune begins anywhere
+	ev := toolEvent("zhen-claude", BackendClaude, ToolRecord{Name: name, Reason: reason, Conversation: bad, ToolUseID: "short", Model: "m"})
+	if ev.Resource.ID != "invalid" || ev.Details["reason"] != reason[:512] || ev.Source.RequestID != bad[:128] {
+		t.Errorf("%q %q %q", ev.Resource.ID, ev.Details["reason"], ev.Source.RequestID)
+	}
+	want := map[string]any{
+		"tool":       map[string]any{"bytes": len(name), "sha256": SHA256Hex([]byte(name))},
+		"reason":     map[string]any{"bytes": 600, "sha256": SHA256Hex([]byte(reason))},
+		"request_id": map[string]any{"bytes": 700, "sha256": SHA256Hex([]byte(bad))},
+	}
+	if got := ev.Details["cut"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("cut: %v\nwant %v", got, want)
+	}
+	if ev := toolEvent("zhen-claude", BackendClaude, ToolRecord{Name: "read_file", Reason: "no", Conversation: "c", Model: "m"}); ev.Details["cut"] != nil {
+		t.Errorf("nothing was cut: %v", ev.Details["cut"])
+	}
+	ev = confirmEvent("zhen-claude", BackendClaude, ConfirmRecord{Action: "exec_refused", Tool: name, Reason: strings.Repeat("r", 300), DecidedBy: strings.Repeat("d", 200)})
+	cut, _ := ev.Details["cut"].(map[string]any)
+	if len(cut) != 3 || cut["tool"] == nil || cut["reason"] == nil || cut["decided_by"] == nil {
+		t.Errorf("confirm: %v", cut)
+	}
+}
+
+// Every request row is one llm_requests takes, whatever a model or an error
+// said.
+func TestRequestRow_Storable(t *testing.T) {
+	odd := "a\x00b\xff" + strings.Repeat("\x00é", 400)
+	joules := 1.0
+	r := requestRow("zhen-agentd", BackendLocal, RequestRecord{Model: odd, ServedBy: odd, Conversation: odd, StopReason: odd, TaskFamily: odd, Err: odd,
+		Backend: "other", Iteration: math.MaxInt, Redactions: math.MaxInt, Duration: math.MaxInt64, EnergyJoules: &joules, EnergyMethod: "guessed"}, time.Now())
+	for name, c := range map[string]struct {
+		s string
+		n int
+	}{"model": {r.ModelRequested, 128}, "served": {r.ModelServed, 128}, "conversation": {r.ConversationID, 128}, "stop": {r.StopReason, 64}, "family": {r.TaskFamily, 64}, "error": {r.Error, 512}} {
+		if !utf8.ValidString(c.s) || strings.Contains(c.s, "\x00") || len(c.s) > c.n || !strings.HasPrefix(c.s, `a\x00b\xff`) {
+			t.Errorf("%s: %q", name, c.s)
+		}
+	}
+	if r.Backend != BackendLocal || r.Iteration != math.MaxInt32 || r.Redactions != math.MaxInt32 || r.DurationMS != math.MaxInt32 || r.EnergyMethod != "" || r.EnergyJoulesEst != nil {
+		t.Errorf("%+v", r)
+	}
+}
+
+// A record too large for the bus is not dropped: what goes out says how large
+// it was.
+func TestWotanAuditor_TooLargeIsSaid(t *testing.T) {
+	pub := &fakePublisher{}
+	w := newTestWotanAuditor(t, pub)
+	w.ToolCall(context.Background(), ToolRecord{Conversation: "c", Model: "m", Name: "read_file", Reason: strings.Repeat("\x00", 512), Provider: strings.Repeat("\x00", 64), ToolUseID: strings.Repeat("\x01", 64), InputSHA256: strings.Repeat("\x01", 64)})
+	if err := w.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got := pub.all()
+	if len(got) != 1 || w.Dropped() != 0 {
+		t.Fatalf("%d published, %d dropped", len(got), w.Dropped())
+	}
+	var m map[string]any
+	if err := json.Unmarshal(got[0].payload, &m); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := m["bytes"].(float64); m["unstorable"] != "too large" || n <= MaxWotanPayloadBytes || len(m["sha256"].(string)) != 64 || m["source"] == "" || m["ts"] == nil {
+		t.Errorf("%s", got[0].payload)
 	}
 }
