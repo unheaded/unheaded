@@ -66,7 +66,9 @@ Blanked before a line is numbered, by one set of rules for every source (`pkg/au
 
 The hash has a key that stays on west (`blank.key` in the sender's state directory), so that whoever has a receiver cannot try a dictionary on it. `known_programs` in `sender.json` names programs whose words should be kept.
 
-**It misses some.** A word that nothing gives away stays: `grep WORD`, `echo WORD`, `git commit -m "... WORD"`, a file's name. Of 85 command lines with a secret written after the rules, in two lists, 24 got through at first; six still do, all of that kind. Take it that one in ten will. Between 81 and 93 of 100 commands of west's own log stay readable whole.
+**It misses some.** A word that nothing gives away stays: `grep WORD`, `echo WORD`, `git commit -m "... WORD"`, a file's name. Two lists of command lines with a secret were written after the rules and tried once: 13 of 45 and 11 of 40 got through; six still do after the rules were extended, all of that kind. Of command lines nobody has thought of, expect one in four to get through. A secret that passed through a command line of west is a secret that may be on the receiver.
+
+What it costs: in six of auditd's files of 2026-12-26, 57 to 90 of 100 commands stayed readable whole. The rest is mostly code given to `python3 -c` and here-documents.
 
 A row of `audit_events` with a secret in it goes as its place and hashes (`withheld`), and so does one that is too long.
 

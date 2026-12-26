@@ -101,13 +101,14 @@ var (
 	// farRE is a login before a host with no scheme: bob:word@host.
 	farRE = regexp.MustCompile(`(^|[\s"'=])([a-z_][a-z0-9_-]*):([^\s@/:"']+)@`)
 	// shapeRE are tokens known by how they begin, beside zhencapture's.
-	shapeRE = regexp.MustCompile(`\b(?:glpat-|gldt-|hf_|npm_|pypi-|dop_v1_|shpat_|AIza|ya29\.|hvs\.|SG\.|rk_live_|sk_live_|dckr_pat_|tskey-|xapp-)[A-Za-z0-9_.-]{8,}`)
-	mixRE   = regexp.MustCompile(`(SHA256:)?[A-Za-z0-9+_-]{24,}`)
-	upperRE = regexp.MustCompile(`[A-Z]`)
-	lowerRE = regexp.MustCompile(`[a-z]`)
-	digitRE = regexp.MustCompile(`[0-9]`)
-	loneRE  = regexp.MustCompile(`^[a-z_][a-z0-9_-]*$`)
-	refRE   = regexp.MustCompile(`^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\}|[0-9@*#?])$`)
+	shapeRE  = regexp.MustCompile(`\b(?:glpat-|gldt-|hf_|npm_|pypi-|dop_v1_|shpat_|AIza|ya29\.|hvs\.|SG\.|rk_live_|sk_live_|dckr_pat_|tskey-|xapp-)[A-Za-z0-9_.-]{8,}`)
+	mixRE    = regexp.MustCompile(`(SHA256:)?[A-Za-z0-9+_-]{24,}`)
+	goTestRE = regexp.MustCompile(`^Test[A-Z][A-Za-z_]*[0-9]{6,}$`) // where a Go test keeps its files
+	upperRE  = regexp.MustCompile(`[A-Z]`)
+	lowerRE  = regexp.MustCompile(`[a-z]`)
+	digitRE  = regexp.MustCompile(`[0-9]`)
+	loneRE   = regexp.MustCompile(`^[a-z_][a-z0-9_-]*$`)
+	refRE    = regexp.MustCompile(`^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\}|[0-9@*#?])$`)
 )
 
 // maxRead is the longest text that is read: some rules take time by its square.
@@ -117,7 +118,7 @@ const maxRead = 16 << 10
 // variable, a tag of ours, nothing at all.
 func harmless(v string) bool {
 	v = strings.Trim(v, `"'\`)
-	return v == "" || refRE.MatchString(v) || strings.HasPrefix(v, "[REDACTED") || strings.HasPrefix(v, "$(")
+	return v == "" || v == "true" || v == "false" || refRE.MatchString(v) || strings.HasPrefix(v, "[REDACTED") || strings.HasPrefix(v, "$(")
 }
 
 // submatches replaces every match of re by what f makes of its groups.
@@ -163,7 +164,7 @@ func Text(s string) string {
 	s = options(s)
 	s = shapeRE.ReplaceAllString(s, blanked)
 	s = mixRE.ReplaceAllStringFunc(s, func(w string) string {
-		if strings.HasPrefix(w, "SHA256:") { // the fingerprint of the key somebody came in with
+		if goTestRE.MatchString(w) || strings.HasPrefix(w, "SHA256:") { // the fingerprint of the key somebody came in with
 			return w
 		}
 		if upperRE.MatchString(w) && lowerRE.MatchString(w) && digitRE.MatchString(w) {
@@ -384,7 +385,7 @@ func newBudget(parts ...string) *budget {
 	for _, p := range parts {
 		n += len(p)
 	}
-	return &budget{1<<16 + 30*n}
+	return &budget{1<<13 + 8*n}
 }
 
 // spaced splits at blanks and leaves the ends of lines in the words: a script

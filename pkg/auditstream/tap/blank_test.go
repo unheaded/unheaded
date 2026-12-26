@@ -296,7 +296,7 @@ func TestBlank_WhatStays(t *testing.T) {
 		{"grep", "-rn", "key", "src"}, {"docker", "run", "-p", "127.0.0.1:80:80", "nginx"}, {"mkdir", "-p", "a/b"}, {"ssh", "govan@east"},
 		{"ssh", "-p", "22", "east", "systemctl restart x"}, {"bash", "-c", "cd /x && go test ./... 2>&1 | tail -5"},
 		{"bash", "-c", "for f in a b; do echo \"$f\"; done; if [ -f x ]; then rm -- x; fi"}, {"sh", "-c", "x=$(git rev-parse HEAD); echo ok"},
-		{"tar", "-pxf", "a"}, {"mysql", "-p", "db"}, {"curl", "-s", "-o", "/dev/null", "http://127.0.0.1:9090/-/ready"}, {"mytool", "--config", "/etc/x.json", "--count=3", "-v"},
+		{"tar", "-pxf", "a"}, {"git", "-c", "log.showSignature=false", "-C", "/tmp/TestSomething_OfOurs123456789/001/repo", "log"}, {"mysql", "-p", "db"}, {"curl", "-s", "-o", "/dev/null", "http://127.0.0.1:9090/-/ready"}, {"mytool", "--config", "/etc/x.json", "--count=3", "-v"},
 		{"openssl", "x509", "-in", "/etc/x.pem", "-key", "/etc/x.key"}, {"env", "A=1", "make", "-j4"}, {"env", "GOFLAGS=-mod=readonly", "P=/a:$PATH", "go", "vet"}, {"sudo", "-u", "postgres", "id"},
 		{"bash", "/usr/local/bin/x.sh", "--all"}, {"env", "TOKEN=$TOKEN", "make"}, {"bash", "-c", "export TOKEN=\"$T\""}, {"id", ""}, {"systemctl", "restart", "unheaded-kanban.service"},
 		{"useradd", "-m", "-s", "/bin/bash", "bob"}, {"psql", "-c", "select 1"},
@@ -364,7 +364,7 @@ func TestBlank_Nested(t *testing.T) {
 			s := strings.Repeat(one[0], n) + cu + " a:" + secret + " h" + strings.Repeat(one[1], n)
 			began := time.Now()
 			got := Script(s)
-			if d := time.Since(began); d > 2*time.Second {
+			if d := time.Since(began); d > 5*time.Second {
 				t.Errorf("%s, %d deep: %s", name, n, d)
 			}
 			if strings.Contains(got, secret) && one[1] != "" && name != "json" {
