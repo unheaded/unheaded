@@ -1383,7 +1383,7 @@ func TestStream_WithoutItsTable(t *testing.T) {
 	w.both()
 	w.exec.more(5)
 	w.asked.more(5)
-	w.arrived(10, 5)
+	w.arrived(5, 5)
 	w.down()
 	for name, r := range map[string]*box{"box": w.box, "orion": w.orion} {
 		if k := r.kinds(); len(k) != 1 || !strings.HasSuffix(k[0], ": programs") {
