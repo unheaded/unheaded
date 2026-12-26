@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
@@ -139,6 +140,20 @@ func parseHash(s string) (parsedHash, error) {
 func (ph parsedHash) verify(password string) bool {
 	got := argon2.IDKey([]byte(password), ph.salt, ph.p.Time, ph.p.Memory, ph.p.Threads, uint32(len(ph.key))) // #nosec G115 -- key length bounded by parseHash
 	return subtle.ConstantTimeCompare(got, ph.key) == 1
+}
+
+// rowMark names this password's row in the users file: a new hash has a new
+// salt, so any change of password, to the same one too, is another mark. It
+// is a digest and gives neither the salt nor the hash. "" is a federated
+// user, who has no password here.
+func (ph parsedHash) rowMark() string {
+	if len(ph.key) == 0 {
+		return ""
+	}
+	h := sha256.New()
+	_, _ = h.Write(ph.salt)
+	_, _ = h.Write(ph.key)
+	return base64.RawURLEncoding.EncodeToString(h.Sum(nil))
 }
 
 // userRecord is one user in the users file.
@@ -371,7 +386,7 @@ func loadUsers(path string) (map[string]user, error) {
 	return parseUsers(raw)
 }
 
-// readUsersFile returns the raw records for editing (user add/del/list).
+// readUsersFile returns the raw records for editing (user add/passwd/del/list).
 // A missing file is an empty list.
 func readUsersFile(path string) (usersFile, error) {
 	raw, err := readPrivateFile(path, maxUsersFileBytes)

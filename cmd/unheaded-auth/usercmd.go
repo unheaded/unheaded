@@ -19,10 +19,10 @@ import (
 var readPassword = readPasswordTTY
 
 // userUsage lists the user subcommands.
-const userUsage = "usage: unheaded-auth user add|list|del ... | user key list|del|enrol-code ... | user mfa reset <name> [--yes]"
+const userUsage = "usage: unheaded-auth user add|passwd|list|del ... | user key list|del|enrol-code ... | user mfa reset <name> [--yes]"
 
-// runUser implements `unheaded-auth user add|list|del`, the security key
-// commands `user key list|del|enrol-code` and the breakglass `user mfa
+// runUser implements `unheaded-auth user add|passwd|list|del`, the security
+// key commands `user key list|del|enrol-code` and the breakglass `user mfa
 // reset` (ADR-157 section 2).
 func runUser(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
@@ -45,6 +45,8 @@ func runUser(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var pwStdin *bool
 	if sub == "add" {
 		roles = fs.String("roles", "", "comma-separated roles: admin, operator, viewer, observer, guest (required)")
+	}
+	if sub == "add" || sub == "passwd" {
 		pwStdin = fs.Bool("password-stdin", false, "read the password from the first line of stdin instead of the terminal")
 	}
 	pos, err := parseInterspersed(fs, rest)
@@ -56,7 +58,7 @@ func runUser(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	// Every command that writes the users file holds its lock from the read
-	// to the write.
+	// to the write (passwd takes it itself, after the password is typed).
 	writes := (sub == "add" || sub == "del") && len(pos) == 1 ||
 		sub == "key" && len(pos) == 3 && pos[0] == "del" ||
 		sub == "mfa" && len(pos) == 2 && pos[0] == "reset"
@@ -93,6 +95,12 @@ func runUser(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return 2
 		}
 		return userAdd(*usersFile, pos[0], *roles, *pwStdin, stdin, stdout, stderr)
+	case "passwd":
+		if len(pos) != 1 {
+			fmt.Fprintln(stderr, "usage: unheaded-auth user passwd <name> [--password-stdin]")
+			return 2
+		}
+		return userPasswd(*usersFile, pos[0], *pwStdin, stdin, stdout, stderr)
 	case "list":
 		if len(pos) != 0 {
 			fmt.Fprintln(stderr, "usage: unheaded-auth user list")
@@ -106,7 +114,7 @@ func runUser(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		return userDel(*usersFile, pos[0], stdout, stderr)
 	default:
-		fmt.Fprintf(stderr, "unheaded-auth user: unknown subcommand %q (add, list, del, key, mfa)\n", sub)
+		fmt.Fprintf(stderr, "unheaded-auth user: unknown subcommand %q (add, passwd, list, del, key, mfa)\n", sub)
 		return 2
 	}
 }
@@ -127,10 +135,10 @@ func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
 	}
 }
 
-// minPasswordLen is the shortest password user add takes: this login has one
-// factor, so length is what the password has to offer, and NIST SP 800-63B-4
-// asks 15 of a single factor. An account set under a lower floor keeps working:
-// login tells it so (issuer.go), and `user del` then `user add` replaces it.
+// minPasswordLen is the shortest password user add and user passwd take: this
+// login has one factor, so length is what the password has to offer, and NIST
+// SP 800-63B-4 asks 15 of a single factor. An account set under a lower floor
+// keeps working: login tells it so (issuer.go), and `user passwd` replaces it.
 const minPasswordLen = 15
 
 func userAdd(path, name, roleList string, pwStdin bool, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -150,49 +158,13 @@ func userAdd(path, name, roleList string, pwStdin bool, stdin io.Reader, stdout,
 	}
 	for _, u := range uf.Users {
 		if u.Username == name {
-			fmt.Fprintf(stderr, "unheaded-auth: user %q exists (user del first to replace it)\n", name)
+			fmt.Fprintf(stderr, "unheaded-auth: user %q exists (user passwd changes the password; user del first to replace the user, keys included)\n", name)
 			return 2
 		}
 	}
-	var pw string
-	if pwStdin {
-		line, err := bufio.NewReader(io.LimitReader(stdin, maxPasswordLen+2)).ReadString('\n')
-		if err != nil && !errors.Is(err, io.EOF) {
-			fmt.Fprintf(stderr, "unheaded-auth: read password: %v\n", err)
-			return 1
-		}
-		pw = strings.TrimRight(line, "\r\n")
-	} else {
-		if pw, err = readPassword(stderr, "Password for "+name+": "); err != nil {
-			fmt.Fprintf(stderr, "unheaded-auth: %v (use --password-stdin in scripts)\n", err)
-			return 1
-		}
-		again, err := readPassword(stderr, "Again: ")
-		if err != nil {
-			fmt.Fprintf(stderr, "unheaded-auth: %v\n", err)
-			return 1
-		}
-		if again != pw {
-			fmt.Fprintln(stderr, "unheaded-auth: passwords differ")
-			return 2
-		}
-	}
-	if pw == "" {
-		fmt.Fprintln(stderr, "unheaded-auth: empty password refused")
-		return 2
-	}
-	if utf8.RuneCountInString(pw) < minPasswordLen {
-		fmt.Fprintf(stderr, "unheaded-auth: password shorter than %d characters\n", minPasswordLen)
-		return 2
-	}
-	if len(pw) > maxPasswordLen {
-		fmt.Fprintf(stderr, "unheaded-auth: password longer than %d bytes\n", maxPasswordLen)
-		return 2
-	}
-	h, err := hashPassword(pw, defaultParams)
-	if err != nil {
-		fmt.Fprintf(stderr, "unheaded-auth: %v\n", err)
-		return 1
+	h, code := newPasswordHash(name, pwStdin, stdin, stderr)
+	if code != 0 {
+		return code
 	}
 	uf.Users = append(uf.Users, userRecord{Username: name, Hash: h, Roles: roles})
 	if err := writeUsersFile(path, uf); err != nil {
@@ -204,6 +176,127 @@ func userAdd(path, name, roleList string, pwStdin bool, stdin io.Reader, stdout,
 		fmt.Fprintf(stdout, "  the issuer reads this file as its own account: chown unheaded-auth:unheaded-auth %s if root created it\n", path)
 	}
 	return 0
+}
+
+// newPasswordHash reads a new password for name (twice from the terminal, or
+// one line of stdin), holds it to the floor and the ceiling, and hashes it.
+// A code other than 0 is the exit status; the reason is on stderr.
+func newPasswordHash(name string, pwStdin bool, stdin io.Reader, stderr io.Writer) (string, int) {
+	var pw string
+	var err error
+	if pwStdin {
+		line, err := bufio.NewReader(io.LimitReader(stdin, maxPasswordLen+2)).ReadString('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			fmt.Fprintf(stderr, "unheaded-auth: read password: %v\n", err)
+			return "", 1
+		}
+		pw = strings.TrimRight(line, "\r\n")
+	} else {
+		if pw, err = readPassword(stderr, "Password for "+name+": "); err != nil {
+			fmt.Fprintf(stderr, "unheaded-auth: %v (use --password-stdin in scripts)\n", err)
+			return "", 1
+		}
+		again, err := readPassword(stderr, "Again: ")
+		if err != nil {
+			fmt.Fprintf(stderr, "unheaded-auth: %v\n", err)
+			return "", 1
+		}
+		if again != pw {
+			fmt.Fprintln(stderr, "unheaded-auth: passwords differ")
+			return "", 2
+		}
+	}
+	if pw == "" {
+		fmt.Fprintln(stderr, "unheaded-auth: empty password refused")
+		return "", 2
+	}
+	if utf8.RuneCountInString(pw) < minPasswordLen {
+		fmt.Fprintf(stderr, "unheaded-auth: password shorter than %d characters\n", minPasswordLen)
+		return "", 2
+	}
+	if len(pw) > maxPasswordLen {
+		fmt.Fprintf(stderr, "unheaded-auth: password longer than %d bytes\n", maxPasswordLen)
+		return "", 2
+	}
+	h, err := hashPassword(pw, defaultParams)
+	if err != nil {
+		fmt.Fprintf(stderr, "unheaded-auth: %v\n", err)
+		return "", 1
+	}
+	return h, 0
+}
+
+// userPasswd replaces name's password hash and nothing else: roles, security
+// keys and mfa_reset_at stay. Before it, a password was changed with user del
+// and user add, which dropped the keys because the row was made anew. The
+// password is read before the file is locked, so a prompt left open holds up
+// no enrolment, and the file is read again under the lock. What was begun at
+// the issuer under the old password ends with it (rowMark).
+func userPasswd(path, name string, pwStdin bool, stdin io.Reader, stdout, stderr io.Writer) int {
+	uf, err := readUsersFile(path)
+	if err != nil {
+		fmt.Fprintf(stderr, "unheaded-auth: %v\n", err)
+		return 1
+	}
+	if findUser(&uf, name) == nil {
+		fmt.Fprintf(stderr, "unheaded-auth: no user %q in %s\n", name, path)
+		return 2
+	}
+	h, code := newPasswordHash(name, pwStdin, stdin, stderr)
+	if code != 0 {
+		return code
+	}
+	unlock, err := lockUsersFile(path)
+	if err != nil {
+		fmt.Fprintf(stderr, "unheaded-auth: lock %s: %v\n", path, err)
+		return 1
+	}
+	defer unlock()
+	if uf, err = readUsersFile(path); err != nil {
+		fmt.Fprintf(stderr, "unheaded-auth: %v\n", err)
+		return 1
+	}
+	r := findUser(&uf, name)
+	if r == nil {
+		fmt.Fprintf(stderr, "unheaded-auth: no user %q in %s\n", name, path)
+		return 2
+	}
+	r.Hash = h
+	if err := writeUsersFile(path, uf); err != nil {
+		fmt.Fprintf(stderr, "unheaded-auth: write %s: %v\n", path, err)
+		return 1
+	}
+	fmt.Fprintf(stdout, "changed the password of %s in %s; a running issuer reads the file again before its next login\n", name, path)
+	fmt.Fprintf(stdout, "  %s\n", keysRemain(r.WebAuthn))
+	if len(r.WebAuthn) > 0 {
+		fmt.Fprintf(stdout, "  after a theft, remove one: unheaded-auth user key del %s <key-name>; or all: unheaded-auth user mfa reset %s\n", name, name)
+	}
+	fmt.Fprintf(stdout, "  %s\n", sessionsRemain(name))
+	return 0
+}
+
+// keysRemain says how many keys a user still has, and their names.
+func keysRemain(keys []keyRecord) string {
+	switch len(keys) {
+	case 0:
+		return "0 security keys remain"
+	case 1:
+		return "1 security key remains and still works: " + recordNames(keys)
+	}
+	return fmt.Sprintf("%d security keys remain and still work: %s", len(keys), recordNames(keys))
+}
+
+func recordNames(keys []keyRecord) string {
+	names := make([]string, 0, len(keys))
+	for _, k := range keys {
+		names = append(names, k.Name)
+	}
+	return strings.Join(names, ", ")
+}
+
+// sessionsRemain says what a change to the users file does not end.
+func sessionsRemain(name string) string {
+	return "not ended by this: tokens already issued (they expire within 15 minutes) and server-side browser sessions; end those with: unheaded session revoke-all --subject " + name
 }
 
 func userList(path string, stdout, stderr io.Writer) int {
@@ -226,9 +319,10 @@ func userDel(path, name string, stdout, stderr io.Writer) int {
 	}
 	kept := uf.Users[:0]
 	found := false
+	var keys []keyRecord
 	for _, u := range uf.Users {
 		if u.Username == name {
-			found = true
+			found, keys = true, u.WebAuthn
 			continue
 		}
 		kept = append(kept, u)
@@ -242,6 +336,14 @@ func userDel(path, name string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "unheaded-auth: write %s: %v\n", path, err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "removed %s from %s; a running issuer reads the file again before its next login. Tokens already issued stay valid until they expire (15 min).\n", name, path)
+	fmt.Fprintf(stdout, "removed %s from %s; a running issuer reads the file again before its next login\n", name, path)
+	switch len(keys) {
+	case 0:
+	case 1:
+		fmt.Fprintf(stdout, "  1 security key went with it: %s\n", recordNames(keys))
+	default:
+		fmt.Fprintf(stdout, "  %d security keys went with it: %s\n", len(keys), recordNames(keys))
+	}
+	fmt.Fprintf(stdout, "  %s\n", sessionsRemain(name))
 	return 0
 }

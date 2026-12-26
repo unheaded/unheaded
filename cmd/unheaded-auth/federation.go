@@ -397,7 +397,7 @@ func (s *issuer) fedLoggedIn(w http.ResponseWriter, r *http.Request, req, csrf s
 	roles, extra := fu.roles, map[string]string{"assurance": u.Assurance}
 	if s.needsKey(fu) {
 		if len(fu.keys) >= s.cfg.MFAMinKeys {
-			t, chal, err := s.tickets.issueBoundFirst(u.Name, ar.client, hashKey(req), "fed", u.Assurance, now)
+			t, chal, err := s.tickets.issueBoundFirst(u.Name, fu.hash.rowMark(), ar.client, hashKey(req), "fed", u.Assurance, now)
 			if err != nil {
 				s.errorPage(w, http.StatusInternalServerError, "Sign-in failed. Try again later.")
 				return

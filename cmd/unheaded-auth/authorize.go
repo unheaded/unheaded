@@ -370,7 +370,7 @@ func (s *issuer) authorizeLogin(w http.ResponseWriter, r *http.Request) {
 	if s.needsKey(u) {
 		if len(u.keys) >= s.cfg.MFAMinKeys {
 			s.lock.abandon(username, src)
-			t, chal, err := s.tickets.issueBound(u.name, ar.client, hashKey(id), now)
+			t, chal, err := s.tickets.issueBound(u.name, u.hash.rowMark(), ar.client, hashKey(id), now)
 			if err != nil {
 				s.errorPage(w, http.StatusInternalServerError, "The sign-in service could not continue.")
 				return

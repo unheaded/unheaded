@@ -9,7 +9,7 @@
 #   sudo cp deploy/systemd/unheaded-auth.service /etc/systemd/system/
 #   sudo systemctl daemon-reload
 #   sudo systemctl start unheaded-auth    # manual only — NOT enabled on boot
-# Reload users after `user add|del`: sudo systemctl kill -s HUP unheaded-auth
+# Reload users after `user add|passwd|del`: sudo systemctl kill -s HUP unheaded-auth
 
 [Unit]
 Description=Unheaded auth — built-in OIDC issuer (ADR-103)

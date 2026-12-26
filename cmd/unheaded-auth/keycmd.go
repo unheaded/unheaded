@@ -183,7 +183,7 @@ func keyDel(usersPath, name, keyName string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "unheaded-auth: write %s: %v\n", usersPath, err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "removed key %s of %s; a running issuer reads the file again before its next login\n", keyName, name)
+	fmt.Fprintf(stdout, "removed key %s of %s; a running issuer reads the file again before its next login, and records the removal (event auth.key_removed)\n  %s\n  %s\n", keyName, name, keysRemain(kept), sessionsRemain(name))
 	return 0
 }
 
@@ -269,13 +269,17 @@ func mfaReset(usersPath, name string, yes bool, stdout, stderr io.Writer) int {
 			return 1
 		}
 	}
-	n := len(r.WebAuthn)
+	gone := r.WebAuthn
 	r.WebAuthn = nil
 	r.MFAResetAt = time.Now().UTC().Format(time.RFC3339)
 	if err := writeUsersFile(usersPath, uf); err != nil {
 		fmt.Fprintf(stderr, "unheaded-auth: write %s: %v\n", usersPath, err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "removed %d keys of %s; a running issuer reads the file again before its next login, and counts the reset (alert AuthMFAReset). %s now logs in with the password and can only enrol a key.\n", n, name, name)
+	named := ""
+	if len(gone) > 0 {
+		named = " (" + recordNames(gone) + ")"
+	}
+	fmt.Fprintf(stdout, "removed %d keys of %s%s; a running issuer reads the file again before its next login, and counts the reset (alert AuthMFAReset). %s now logs in with the password and can only enrol a key.\n  %s\n", len(gone), name, named, name, sessionsRemain(name))
 	return 0
 }

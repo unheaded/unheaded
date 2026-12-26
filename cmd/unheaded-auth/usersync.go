@@ -18,7 +18,7 @@ import (
 	"unheaded/pkg/metrics/prom"
 )
 
-// The users file is the operator's: `user add|del`, `user key del` and
+// The users file is the operator's: `user add|passwd|del`, `user key del` and
 // `user mfa reset` replace it on the host while the issuer runs. The issuer
 // looks at the file before every read of its users (a password step, a key
 // step, an enrolment, a key check for a service) and loads it again when it

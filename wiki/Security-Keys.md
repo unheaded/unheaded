@@ -9,7 +9,7 @@ An administrator logs in with a password and then a security key (ADR-157). The 
 | Algorithms | ES256 (P-256) and EdDSA (Ed25519). No attestation is asked for or kept. |
 | Relying party | `AUTH_WEBAUTHN_RP_ID` (default `demo.unheaded.org`); changing it means enrolling every key again. |
 | Origins | `AUTH_WEBAUTHN_ORIGINS`, exact `https://` origins, each under the RP ID (default `https://<rp id>`). |
-| State | `AUTH_STATE_DIR` (default `/var/lib/unheaded/auth`, 0700, the issuer's): `mfa-state.json` (each key's signature counter and last use) and `enrol-codes.json` (hashes only). Compose: volume `auth-state`. |
+| State | `AUTH_STATE_DIR` (default `/var/lib/unheaded/auth`, 0700, the issuer's): `mfa-state.json` (each key's signature counter and last use), `enrol-codes.json` (hashes only), `mfa-resets.json` and `users-seen.json` (what the issuer has already told in its log). Compose: volume `auth-state`. |
 | Keys themselves | In the users file, beside the password hash: credential id, public key, algorithm, whether the key verified its user, name, date. |
 
 To switch the second step off: `AUTH_MFA_ROLES=none` and recreate the issuer. Empty or unset is the default (`admin`), never off.
@@ -51,11 +51,13 @@ sudo unheaded-auth user key list <user> --users-file /etc/unheaded/auth/users.js
 sudo unheaded-auth user key del <user> <key-name> --users-file /etc/unheaded/auth/users.json
 ```
 
+`key del` says which key it removed and which remain, and the running issuer writes the audit event `auth.key_removed`. A new password (`user passwd`, [Service-Auth](Service-Auth#changing-a-password)) removes no key; its output says how many remain.
+
 A removed key stops working at the next login: the running issuer reads the users file again when it changes, and no signal or restart is needed as long as the file loads. A file the issuer refuses (unreadable to it, open to group or others, malformed) keeps the users already loaded, the removed key among them, until it loads: `unheaded_auth_users_file_refused` is 1 and the log has one `auth.users_file_refused` line; the issuer reads a refused file again every ten seconds and at every login, so a repair (a `chown`, for example) needs no signal either ([Service-Auth](Service-Auth), Users). A token already issued with that key lasts until it expires (15 minutes).
 
 ## Breakglass
 
-A lost key, or every key: `sudo unheaded-auth user mfa reset <user>` removes all of the user's keys (it asks for the word `reset`, or `--yes`). The next login gives the enrol-only token, and the user enrols again with a host code. The running issuer sees the reset within 10 s, or at its next start if it was down or was restarted: it writes the audit event `auth.mfa_reset`, counts it (`unheaded_auth_mfa_resets_total`), and alert **AuthMFAReset** fires. What it has counted is kept in `AUTH_STATE_DIR/mfa-resets.json`. The first start with no such file (the first start of a version that keeps it, or a lost state directory) takes the resets already in the users file as its baseline and counts none of them.
+A lost key, or every key: `sudo unheaded-auth user mfa reset <user>` removes all of the user's keys and names them (it asks for the word `reset`, or `--yes`). The next login gives the enrol-only token, and the user enrols again with a host code. The running issuer sees the reset within 10 s, or at its next start if it was down or was restarted: it writes the audit event `auth.mfa_reset`, counts it (`unheaded_auth_mfa_resets_total`), and alert **AuthMFAReset** fires. What it has counted is kept in `AUTH_STATE_DIR/mfa-resets.json`. The first start with no such file (the first start of a version that keeps it, or a lost state directory) takes the resets already in the users file as its baseline and counts none of them.
 
 ## Alerts
 
@@ -65,7 +67,7 @@ Rules in `monitoring/prometheus/rules/detection.yml`, group `security-keys`; Vic
 |---|---|---|
 | AuthMFAReset | A user's keys were all removed on the host. | If nobody meant to, treat it as an incident (`runbooks/security/incident-response.yaml`). |
 | AuthKeyCounterRegressed | A key's signature counter did not go up: a cloned key, or a replayed assertion. The login was refused. | Remove that credential (`user key del`), enrol the key again or a new one, and read the issuer's log lines for the user and source around the alert. |
-| AuthMFAFailures | More than 10 failed key steps in 10 minutes. | Someone holds a password without the key: the issuer's log names the users; change the password. |
+| AuthMFAFailures | More than 10 failed key steps in 10 minutes. | Someone holds a password without the key: the issuer's log names the users; change the password (`user passwd`, which keeps the keys). |
 | AuthUsersFileRefused | The issuer has refused its users file for 5 minutes and runs on the last one that loaded: a key removed in the refused file still logs in. A ticket in the daily digest. | Read `auth.users_file_refused` in the issuer's log and repair the file ([Service-Auth](Service-Auth#alert-authusersfilerefused)). |
 | AuthMFAStateReset | The issuer started with keys enrolled and no `mfa-state.json`. Every counter starts again from 0, so a cloned key would pass once. | Restore the file from backup if it was lost; otherwise note it and let the next logins set the counters. |
 
