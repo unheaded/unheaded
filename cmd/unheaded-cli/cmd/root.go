@@ -100,6 +100,7 @@ func NewRootCommand() *Command {
   - API keys: create, list, revoke uhk_ keys for automation (ADR-103)
   - Sessions: list and revoke browser login sessions kept in the Well (ADR-114)
   - Hop rules: write hop-ebpf's validators, keys and retry state (ADR-125)
+  - Audit: check the hash chain of the Well's audit trail
 
 Secrets and network commands, and container start/stop/exec and service
 deploy/restart/scale, fail: no Unheaded service provides them yet.
@@ -124,6 +125,7 @@ Use "unheaded <command> --help" for more information about a command.`,
 	root.AddCommand(NewSessionCommand())
 	root.AddCommand(NewTokenCommand())
 	root.AddCommand(NewHopCommand())
+	root.AddCommand(NewAuditCommand())
 
 	return root
 }
@@ -138,7 +140,8 @@ func (c *Command) AddCommand(sub *Command) {
 }
 
 // UsageError is a command-line mistake (bad option, unknown command); main
-// exits with cmdline.ExitUsage for it, and 1 for any other error.
+// exits with cmdline.ExitUsage for it, with its own code for an ExitError, and
+// 1 for any other error.
 type UsageError struct{ msg string }
 
 func (e *UsageError) Error() string { return e.msg }
