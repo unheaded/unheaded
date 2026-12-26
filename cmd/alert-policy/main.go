@@ -37,6 +37,7 @@ import (
 	"unheaded/pkg/cmdline"
 	"unheaded/pkg/ports"
 	"unheaded/pkg/repolink"
+	"unheaded/pkg/sloguard"
 	_ "unheaded/pkg/tls/aes256" // AES-256 first on TLS 1.3 (ADR-159)
 )
 
@@ -394,7 +395,7 @@ type rule struct {
 
 // startRecord counts the minutes this rule group has run. It is the group's
 // first rule, so every rule after it reads this minute's too.
-const startRecord = "slo:evaluated"
+const startRecord = sloguard.Evaluated
 
 // startTerm is what start_grace adds to every slo:good: 1 while the group has
 // run for fewer than all but two of the last start_grace minutes. Not
@@ -408,7 +409,7 @@ func startTerm(grace string) string {
 	if err != nil {
 		return ""
 	}
-	return fmt.Sprintf(" + (count_over_time(%s[%s]) < bool %d)", startRecord, grace, int(d.Minutes())-2)
+	return fmt.Sprintf(" + (count_over_time(%s[%s]) < bool %d)", startRecord, grace, sloguard.StartEvaluations(d))
 }
 
 func renderRules(p *Policy) ([]byte, error) {
