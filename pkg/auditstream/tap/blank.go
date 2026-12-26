@@ -71,7 +71,7 @@ var secretAfter = map[string][]string{
 	"ldapsearch": {"-w"}, "ldapmodify": {"-w"}, "ldapadd": {"-w"},
 	"smbclient": {"-U"}, "htpasswd": {"-b"},
 	"openssl": {"-pass", "-passin", "-passout", "-k", "-K"},
-	"docker":  {"-p"}, "podman": {"-p"},
+	"login":   {"-p"}, // docker login, podman login
 }
 
 // secretJoined are options with the secret right behind them, by program.
@@ -85,15 +85,14 @@ var secretJoined = map[string][]string{
 // in each word.
 func Args(args []string) []string {
 	out := make([]string, len(args))
-	prog := ""
+	// Every word that is the name of a program below counts as one: it may stand
+	// behind sudo, env or xargs and their options.
+	var after, joined []string
 	next := false
 	for i, a := range args {
-		if i == 0 || prog == "" || prog == "sudo" || prog == "env" {
-			// The program itself, also behind sudo, env and their options.
-			if !strings.HasPrefix(a, "-") && !assign.MatchString(a) {
-				prog = path.Base(a)
-			}
-		}
+		prog := path.Base(a)
+		after = append(after, secretAfter[prog]...)
+		joined = append(joined, secretJoined[prog]...)
 		if next {
 			out[i], next = blanked, false
 			continue
@@ -102,19 +101,14 @@ func Args(args []string) []string {
 			out[i] = a[:strings.IndexByte(a, '=')+1] + blanked
 			continue
 		}
-		if slices.Contains(secretAfter[prog], a) {
-			// docker run -p is a port; docker login -p is not.
-			next = prog != "docker" && prog != "podman" || slices.Contains(args, "login")
+		if slices.Contains(after, a) {
+			next = true
 		} else if strings.HasPrefix(a, "-") && !strings.ContainsAny(a, "= \n") && zhencapture.NamesSecret(strings.TrimLeft(a, "-")) {
 			next = true
 		}
-		joined := false
-		for _, o := range secretJoined[prog] {
-			if strings.HasPrefix(a, o) && !strings.HasPrefix(a, "--") && len(a) > len(o) {
-				out[i], joined = o+blanked, true
-			}
-		}
-		if !joined {
+		if k := slices.IndexFunc(joined, func(o string) bool { return strings.HasPrefix(a, o) && len(a) > len(o) }); k >= 0 {
+			out[i] = joined[k] + blanked
+		} else {
 			// The space lets a word that is a whole command line of its own begin
 			// with an option.
 			out[i] = Text(" " + a)[1:]

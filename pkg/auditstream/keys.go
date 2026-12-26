@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"os"
 	"slices"
 	"time"
 
@@ -189,4 +190,69 @@ func Peer(cs tls.ConnectionState, certs []*Cert) int {
 		return -1
 	}
 	return slices.IndexFunc(certs, func(c *Cert) bool { return bytes.Equal(c.x.Raw, cs.PeerCertificates[0].Raw) })
+}
+
+// KeyFile and CertFile are what WriteKey makes.
+const (
+	KeyFile  = "stream.key"
+	CertFile = "stream.crt"
+)
+
+// WriteKey makes an end's key in dir, readable by this account alone, and its
+// certificate, which goes to the other end. It overwrites nothing.
+func WriteKey(dir, name string) (*Cert, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	key, cert, err := NewKey(name)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range []struct {
+		name string
+		mode os.FileMode
+		data []byte
+	}{{KeyFile, 0o400, key}, {CertFile, 0o444, cert}} {
+		out, err := root.OpenFile(f.name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, f.mode)
+		if err != nil {
+			return nil, err
+		}
+		_, err = out.Write(f.data)
+		if err := errors.Join(err, out.Sync(), out.Close()); err != nil {
+			return nil, err
+		}
+	}
+	return ParseCert(cert)
+}
+
+// ReadKey reads an end's own key and certificate.
+func ReadKey(keyFile, certFile string) (*Key, error) {
+	key, err := os.ReadFile(keyFile)
+	if err != nil {
+		return nil, err
+	}
+	cert, err := os.ReadFile(certFile)
+	if err != nil {
+		return nil, err
+	}
+	k, err := ParseKey(key, cert)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", keyFile, err)
+	}
+	return k, nil
+}
+
+// ReadCert reads the certificate of the other end.
+func ReadCert(file string) (*Cert, error) {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	c, err := ParseCert(b)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	return c, nil
 }

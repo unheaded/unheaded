@@ -369,8 +369,28 @@ type logFile struct {
 	first eventID
 }
 
-// logs is auditd's files, the oldest first.
+// logs is auditd's files, the oldest first; none in the middle of a rotation.
 func (e *Exec) logs(root *os.Root) ([]logFile, error) {
+	for range 20 {
+		out, err := e.list(root)
+		if err != nil {
+			return nil, err
+		}
+		// A list read while the files got new names may leave one out, which would
+		// then look lost.
+		still := func(l logFile) bool {
+			st, err := root.Stat(l.name)
+			return err == nil && os.SameFile(st, l.st)
+		}
+		if n := len(out); n > 0 && out[n-1].age == 0 && !slices.ContainsFunc(out, func(l logFile) bool { return !still(l) }) {
+			return out, nil
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return nil, nil
+}
+
+func (e *Exec) list(root *os.Root) ([]logFile, error) {
 	d, err := root.Open(".")
 	if err != nil {
 		return nil, err

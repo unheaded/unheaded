@@ -64,6 +64,11 @@ type Hub struct {
 	Farewell   time.Duration // how long a goodbye may take; DefaultFarewell when 0
 	Pause      time.Duration // before a tap that failed or waits is tried again; DefaultPause when 0
 
+	// placing is held while a tap's records are written and its place moves on,
+	// and while a beat says the places: one that said an older place after the
+	// records would have them read again.
+	placing sync.Mutex
+
 	mu      sync.Mutex
 	places  map[string]string
 	waiting map[string]time.Time
@@ -282,10 +287,10 @@ func (h *Hub) put(name string) tap.Put {
 		for len(recs) > 0 {
 			// In parts, so that a batch can be larger than what is free.
 			part := recs[:min(len(recs), 100)]
-			err := h.Full.Spool.Append(!h.Slow[name], part...)
+			err := h.write(name, part)
 			if errors.Is(err, spool.ErrRecord) {
 				part = part[:1]
-				if err = h.Full.Spool.Append(!h.Slow[name], part...); errors.Is(err, spool.ErrRecord) {
+				if err = h.write(name, part); errors.Is(err, spool.ErrRecord) {
 					h.Log(name + ": " + err.Error())
 					part[0] = auditstream.Own{Kind: auditstream.KindLost, Source: name, Count: 1, Why: "an event no line can hold"}.Record(h.Now())
 					continue
@@ -325,6 +330,21 @@ func (h *Hub) put(name string) tap.Put {
 	}
 }
 
+// write puts recs in the spool and moves the tap's place with them.
+func (h *Hub) write(name string, recs []auditstream.Record) error {
+	h.placing.Lock()
+	defer h.placing.Unlock()
+	if err := h.Full.Spool.Append(!h.Slow[name], recs...); err != nil {
+		return err
+	}
+	if place := recs[len(recs)-1].Place; place != "" {
+		h.mu.Lock()
+		h.places[name] = place
+		h.mu.Unlock()
+	}
+	return nil
+}
+
 func (h *Hub) tapping(ctx context.Context, t tap.Tap) {
 	name := t.Name()
 	pause := or(h.Pause, DefaultPause)
@@ -355,8 +375,10 @@ func (h *Hub) Run(ctx context.Context) error {
 	if h.Now == nil {
 		h.Now = time.Now
 	}
+	h.mu.Lock()
 	h.waiting, h.failing, h.read, h.lost = map[string]time.Time{}, map[string]string{}, map[string]int64{}, map[string]int64{}
 	h.places = h.Full.Spool.Places()
+	h.mu.Unlock()
 	start := func(r Road) error {
 		clean := r.Spool.State().Clean
 		err := r.Spool.Append(true, auditstream.Own{Kind: auditstream.KindStart, Clean: &clean, Booted: h.Booted.UTC().Format(time.RFC3339)}.Record(h.Now()))
@@ -429,6 +451,7 @@ func (h *Hub) beating(ctx context.Context) {
 
 func (h *Hub) beat() {
 	full := h.Full.Spool.State()
+	h.placing.Lock()
 	h.mu.Lock()
 	o := auditstream.Own{Kind: auditstream.KindBeat, Backlog: full.Backlog, Places: maps.Clone(h.places), Failing: maps.Clone(h.failing), Lost: maps.Clone(h.lost)}
 	for name := range h.waiting {
@@ -439,7 +462,9 @@ func (h *Hub) beat() {
 	if h.Part != nil {
 		o.Other = &auditstream.Named{Stream: h.Sender + "/" + h.partName(), Head: h.Part.Spool.State().Head}
 	}
-	if err := h.Full.Spool.Append(true, o.Record(h.Now())); err != nil {
+	err := h.Full.Spool.Append(true, o.Record(h.Now()))
+	h.placing.Unlock()
+	if err != nil {
 		h.Log("no beat in full: " + err.Error())
 	}
 	if h.Part == nil {

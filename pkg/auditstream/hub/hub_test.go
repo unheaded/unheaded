@@ -235,12 +235,12 @@ func (w *west) up() {
 		if err != nil {
 			w.t.Fatal(err)
 		}
-		return hub.Road{Spool: s, Send: &send.Sender{Spool: s, Stream: stream, Addr: b.addr, Key: w.key, Receiver: b.key.Cert(), Log: func(s string) { w.t.Log(s) }, Wait: 5 * time.Millisecond, MaxWait: 20 * time.Millisecond, Dial: w.dial}}
+		return hub.Road{Spool: s, Send: &send.Sender{Spool: s, Stream: stream, Addr: b.addr, Key: w.key, Receiver: b.key.Cert(), Log: func(s string) { w.logf(s) }, Wait: 5 * time.Millisecond, MaxWait: 20 * time.Millisecond, Dial: w.dial}}
 	}
 	part := road(w.partDisk, zhen, w.orion, w.partMax)
 	w.hub = &hub.Hub{Sender: "west", Taps: []tap.Tap{w.exec, w.asked}, Slow: map[string]bool{"exec": true},
 		Full: road(w.fullDisk, full, w.box, w.opt.Max), Part: &part, Filter: hub.Filter{Sources: []string{"audit"}},
-		Key: w.key, Log: func(s string) { w.t.Log(s) }, Booted: w.booted, HostEnding: func() bool { return w.hostEnding },
+		Key: w.key, Log: func(s string) { w.logf(s) }, Booted: w.booted, HostEnding: func() bool { return w.hostEnding },
 		Beat: 10 * time.Millisecond, Farewell: 2 * time.Second, Pause: 2 * time.Millisecond}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -1170,3 +1170,10 @@ func TestReceiver_ClockOfTheSender(t *testing.T) {
 }
 
 var _ disk.FS = (*memdisk.Disk)(nil)
+
+// logf keeps the program's own words for a run with -v: there are thousands.
+func (w *west) logf(s string) {
+	if testing.Verbose() {
+		w.t.Log(s)
+	}
+}
