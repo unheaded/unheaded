@@ -97,7 +97,7 @@ type Policy struct {
 		// ImmediatePastCap (review 2026-12-25, M1): how many mails of the
 		// immediate list may go past a spent cap in one day, counted apart
 		// from all other mail. Absent: 4. The mailer alone reads it.
-		ImmediatePastCap *int `yaml:"immediate_past_cap,omitempty"`
+		ImmediatePastCap *whole `yaml:"immediate_past_cap,omitempty"`
 	} `yaml:"mailer"`
 	Page struct {
 		GroupWait      string `yaml:"group_wait"`
@@ -357,6 +357,16 @@ func (p *Policy) validate() []error {
 			bad("beat.planned_max %q: want a duration from 1h to 7d (past it a host that was shut down in order and did not come back is mailed as silent)", v)
 		}
 	}
+	silent, planned := 10*time.Minute, 24*time.Hour // the mailer's defaults
+	if d, err := parsePromDuration(p.Beat.SilentAfter); err == nil {
+		silent = d
+	}
+	if d, err := parsePromDuration(p.Beat.PlannedMax); err == nil {
+		planned = d
+	}
+	if planned < silent {
+		bad("beat.planned_max %s is under beat.silent_after %s: a host that was shut down would read as in order between the two", planned, silent)
+	}
 	if v := p.Mailer.StandbyDelay; v != "" {
 		if d, err := parsePromDuration(v); err != nil || d < 10*time.Minute || d > 6*time.Hour {
 			bad("mailer.standby_delay %q: want a duration from 10m to 6h (half of it is the primary's time, and must cover a beat and the hosts' clock difference)", v)
@@ -405,6 +415,16 @@ func num(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // --- Prometheus rules --------------------------------------------------------
+
+// whole is a whole number: yaml.v3 puts 2.5 into an int as 2.
+type whole int
+
+func (w *whole) UnmarshalYAML(n *yaml.Node) error {
+	if n.Tag != "!!int" {
+		return fmt.Errorf("line %d: %q is not a whole number", n.Line, n.Value)
+	}
+	return n.Decode((*int)(w))
+}
 
 type ruleFile struct {
 	Groups []ruleGroup `yaml:"groups"`

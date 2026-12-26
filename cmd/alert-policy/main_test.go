@@ -431,7 +431,7 @@ func TestValidateBeat(t *testing.T) {
 	if p := load(); p.Beat.SilentAfter == "" || p.Beat.PlannedMax == "" || p.Mailer.StandbyDelay == "" || p.Mailer.ImmediatePastCap == nil {
 		t.Fatal("the repository's policy has no beat.silent_after, beat.planned_max, mailer.standby_delay or mailer.immediate_past_cap")
 	}
-	for n, ok := range map[int]bool{0: true, 4: true, 10: true, -1: false, 11: false} {
+	for n, ok := range map[whole]bool{0: true, 4: true, 10: true, -1: false, 11: false} {
 		p := load()
 		p.Mailer.ImmediatePastCap = &n
 		var hit bool
@@ -466,6 +466,22 @@ func TestValidateBeat(t *testing.T) {
 			}
 		}
 	}
+	// A host that said goodbye must not read as in order for longer than it is
+	// held away: planned_max is not under silent_after, defaults counted in.
+	for _, tc := range []struct {
+		silent, planned string
+		ok              bool
+	}{{"12h", "1h", false}, {"1d", "", true}, {"12h", "12h", true}, {"", "1h", true}} {
+		p := load()
+		p.Beat.SilentAfter, p.Beat.PlannedMax = tc.silent, tc.planned
+		var hit bool
+		for _, e := range p.validate() {
+			hit = hit || strings.Contains(e.Error(), "is under beat.silent_after")
+		}
+		if hit == tc.ok {
+			t.Errorf("silent_after %q, planned_max %q: refused=%v, want %v", tc.silent, tc.planned, hit, !tc.ok)
+		}
+	}
 	// A key under beat: that is none is refused when the file is read.
 	raw, err := os.ReadFile(filepath.Join("..", "..", policyPath))
 	if err != nil {
@@ -477,6 +493,13 @@ func TestValidateBeat(t *testing.T) {
 	}
 	if _, err := loadPolicy(bad); err == nil {
 		t.Error("a key under beat: that nobody reads was taken")
+	}
+	half := strings.Replace(string(raw), "immediate_past_cap: 4", "immediate_past_cap: 2.5", 1)
+	if err := os.WriteFile(bad, []byte(half), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadPolicy(bad); half == string(raw) || err == nil {
+		t.Error("immediate_past_cap: 2.5 was taken")
 	}
 }
 
