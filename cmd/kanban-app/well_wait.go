@@ -91,6 +91,17 @@ func (g *wellGate) store() TaskStore {
 	return g.st
 }
 
+// storeAs is st as a T when the store has that ability, looking behind the
+// Well's gate. The server holds the gate, so asserting on its store finds only
+// what the gate itself has. False while the Well is not connected.
+func storeAs[T any](st TaskStore) (T, bool) {
+	if g, ok := st.(*wellGate); ok {
+		st = g.store()
+	}
+	t, ok := st.(T)
+	return t, ok
+}
+
 // ready reports whether the Well is connected.
 func (g *wellGate) ready() bool { return g.store() != nil }
 

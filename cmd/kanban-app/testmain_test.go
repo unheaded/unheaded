@@ -18,6 +18,9 @@ import (
 // Well. Production has only the Well (well_wait.go); before ADR-147 Phase
 // 16 these tests reached the same SQLite store through the fallback that
 // production no longer has.
+// productionStore is connectTaskStore as the program has it.
+var productionStore func(context.Context) (TaskStore, error)
+
 func TestMain(m *testing.M) {
 	root, err := os.MkdirTemp("", "kanban-app-test-")
 	if err != nil {
@@ -25,6 +28,7 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	var n atomic.Int64
+	productionStore = connectTaskStore
 	connectTaskStore = func(context.Context) (TaskStore, error) {
 		return openSQLiteStore(filepath.Join(root, fmt.Sprintf("store-%d", n.Add(1)), "kanban.db"))
 	}

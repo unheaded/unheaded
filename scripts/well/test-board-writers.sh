@@ -17,6 +17,8 @@
 #      cost no more questions than one;
 #   5. the Champion's update of a card somebody changed is refused and says
 #      what the card is now;
+#      Beside the race: what the board does only on the Well (hand a card to
+#      Zhen, show its run) works on the board as main wires it;
 #   6. the kanban-app program: a card written by SQL shows without a restart,
 #      an edit on the old card is 409; with the server frozen the cards stay
 #      readable and a write is 503 read-only; when it is back, writes work.
@@ -82,11 +84,11 @@ export WELL_TEST_KANBAN_DSN="postgres://app_kanban:$KPW@127.0.0.1:$PORT/unheaded
 export WELL_TEST_APP_DSN="postgres://app_zhen:$ZPW@127.0.0.1:$PORT/unheaded_app?sslmode=disable"
 export WELL_TEST_ZHEN_DSN="postgres://app_zhen:$ZPW@127.0.0.1:$PORT/unheaded_zhen?sslmode=disable"
 status=0
-(cd "$R" && go test -count=1 -p 1 -race -tags wellint -run '^(TestBoardWriters_|TestWellMoveCard_)' -v \
+(cd "$R" && go test -count=1 -p 1 -race -tags wellint -run '^(TestBoardWriters_|TestBoardProduction_|TestWellMoveCard_)' -v \
 	./cmd/kanban-app/ ./pkg/zhenagent/ ./cmd/zhen-agentd/) >"$TMP/go.out" 2>&1 || status=$?
 for name in TestBoardWriters_TwoBoardsAndSQLRace TestBoardWriters_ADeleteWins TestBoardWriters_TheWorkerAndThePage \
 	TestBoardWriters_TheDigestSeesEveryChange TestBoardWriters_TenPagesOneQuestion TestWellMoveCard_LeavesOthersChanges \
-	TestBoardWriters_TheChampion; do
+	TestBoardWriters_TheChampion TestBoardProduction_HandToZhen; do
 	if grep -q "^--- PASS: $name " "$TMP/go.out"; then pass "$name"; else fail "$name"; fi
 done
 if ((status == 0)) && ! grep -q '^--- SKIP' "$TMP/go.out"; then
