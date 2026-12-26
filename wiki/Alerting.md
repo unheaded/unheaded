@@ -11,11 +11,11 @@ Only an SLO burning its error budget notifies anyone (ADR-100). Everything else 
 - **canary**: `alert` and `window_utc`, the [delivery canary](#the-delivery-canary-and-its-receipt).
 - **boot**: `state_max_age` (5m), for the digest's line about a boot of the host ([A boot of the host](#a-boot-of-the-host)).
 - **beat**: `silent_after` (10m) and `immediate`, and under **mailer** `standby_delay` (30m): how a mailer judges a host by its warden's beats, and how two mailers share one digest a day ([Beats](#beats), [The standby](#the-standby)). Read by the mailer alone, and only where its environment names hosts.
-- **page** timing, and **promote**: cause alerts that should notify anyway. Keep it short; each entry needs a reason. Today: `HeartbeatMissing` (page), `TraceCollectorDown` and `SSHLoginNewSource` (ticket).
+- **page** timing, and **promote**: cause alerts that should notify anyway. Each entry needs a reason; the list is in the policy file.
 
-After an edit: `go run ./cmd/alert-policy` regenerates `monitoring/prometheus/rules/slo.yml`, `monitoring/prometheus/rules/delivery-canary.yml` with its test, and `monitoring/alertmanager/alertmanager.yml`. CI fails if they are stale, or if a hand-written rule is not `urgency: none`. Then restart Prometheus and Alertmanager: `cd monitoring && sudo docker compose up -d --force-recreate prometheus alertmanager alert-mailer`.
+After an edit: `go run ./cmd/alert-policy` regenerates `monitoring/prometheus/rules/slo.yml`, `monitoring/prometheus/rules/delivery-canary.yml` with its test, and `monitoring/alertmanager/alertmanager.yml`. CI fails if they are stale, or if a hand-written rule is not `urgency: none`. Then restart Prometheus and Alertmanager: `cd monitoring && sudo docker compose up -d --force-recreate prometheus alertmanager`, and the mailer: `docker compose up -d --force-recreate alert-mailer` where it is a container; where it is a host unit, install the policy as `/etc/unheaded/alerting/policy.yaml` and restart `unheaded-alert-mailer`.
 
-**Prometheus keeps what its rules read (ADR-147 decisions 9, 10).** Every scrape job in `monitoring/prometheus/prometheus.yml` but `prometheus` and `alert-mailer` carries a `metric_relabel_configs` keep generated from the rules (`monitoring/prometheus/rule-series.txt`, 42 series on 2026-11-15); 30 days of those, nothing else. After adding a rule that reads a new series: `python3 scripts/gen-prom-keep-list.py`. `scripts/check-prometheus-rules.sh` runs `--check` first and fails until you do; a reader of Prometheus' own API that needs a series no rule reads lists it in `monitoring/prometheus/keep-extra.txt`. A series every rule names with a `job` matcher (`job="wotan"`, `job=~"a|b"`) is kept only in those jobs, which then carry their own keep instead of the shared one (2026-11-22: the latency and error SLIs read only Wotan's and the dashboard's request histograms; the list file marks these `# only in job ...`). The `job` label must be the scrape job's name: a job that rewrites it would lose the series. `up` and `scrape_*` are made by Prometheus and always kept.
+**Prometheus keeps what its rules read (ADR-147 decisions 9, 10).** Every scrape job in `monitoring/prometheus/prometheus.yml` but `prometheus` and `alert-mailer` carries a `metric_relabel_configs` keep generated from the rules (`monitoring/prometheus/rule-series.txt`); 30 days of those, nothing else. After adding a rule that reads a new series: `python3 scripts/gen-prom-keep-list.py`. `scripts/check-prometheus-rules.sh` runs `--check` first and fails until you do; a reader of Prometheus' own API that needs a series no rule reads lists it in `monitoring/prometheus/keep-extra.txt`. A series every rule names with a `job` matcher (`job="wotan"`, `job=~"a|b"`) is kept only in those jobs, which then carry their own keep instead of the shared one (2026-11-22: the latency and error SLIs read only Wotan's and the dashboard's request histograms; the list file marks these `# only in job ...`). The `job` label must be the scrape job's name: a job that rewrites it would lose the series. `up` and `scrape_*` are made by Prometheus and always kept.
 
 ## Urgency
 
@@ -25,7 +25,7 @@ Every alert carries `urgency`:
 |---|---|
 | `page` | Mailed within about 2 minutes. One mail per incident, plus one when everything is clear, plus a reminder after 12 h if it is still burning. |
 | `ticket` | Collected, then one digest mail at `mailer.digest_at` (12:00 America/Chicago since 2026-12-26, Stevie: an hour at which west is on; 09:00 before), every day with `mailer.daily_line: always` (the repository's policy since 2026-12-26); with `when-open` only if something is open, resolved since the last digest, or was held back by a cap, or the host booted and the digest has not said so yet. |
-| `none` | Nobody. All 44 hand-written rules in `monitoring/prometheus/rules/` (disk, logs, log-volume spam/silence, compliance, Well backups, KEV, trace collector, AlertPipelineHeartbeat, security detections in `detection.yml`: SSH login from a new source, SSH auth-failure bursts, outbound volume, …), except the three the policy promotes: `HeartbeatMissing` (page), `TraceCollectorDown` and `SSHLoginNewSource` (ticket). DGA, beaconing and DNS tunnelling have no rule: there is no DNS query log source yet (threat register DET-01). |
+| `none` | Nobody. Every hand-written and every expectation rule in `monitoring/prometheus/rules/` (disk, logs, log-volume spam/silence, compliance, Well backups, KEV, trace collector, AlertPipelineHeartbeat, security detections in `detection.yml`: SSH login from a new source, SSH auth-failure bursts, outbound volume, …), except those the policy's `promote:` list names, each with its urgency there. DGA, beaconing and DNS tunnelling have no rule: there is no DNS query log source yet (threat register DET-01). |
 
 `severity` (warning/critical) still describes how bad a cause is. It no longer decides who hears about it.
 
@@ -178,7 +178,7 @@ left, FAIL when spent, NOT_ASSESSED when the series is missing.
 
 ## The mailer
 
-`alert-mailer` (compose service in `monitoring/`, uid 16710, `127.0.0.1:19130`) is the only thing that sends alert mail. Alertmanager hands it pages and tickets by webhook and holds no credentials. The same binary runs as a host unit, outside the stack: [Where the mailer runs](#where-the-mailer-runs).
+`alert-mailer` (uid 16710, `127.0.0.1:19130`) is the only thing that sends alert mail. Alertmanager hands it pages and tickets by webhook and holds no credentials. It runs as a compose service in `monitoring/` or, on west since 2026-12-26, as a host unit outside the stack: [Where the mailer runs](#where-the-mailer-runs).
 
 ```bash
 curl -s 127.0.0.1:19130/v1/status    # mode, sent today / cap, held back, open tickets
@@ -186,7 +186,7 @@ curl -s 127.0.0.1:19130/v1/outbox    # last 50 mails: sent, dry-run, capped, fai
 curl -s 127.0.0.1:19130/v1/line | jq -r .text   # the daily line as it would be sent now
 ```
 
-Its state (cap count, open tickets, outbox) lives in the `alert_mailer_data` volume and survives restarts.
+Its state (cap count, open tickets, outbox) lives in the `alert_mailer_data` volume, or for the host unit in `/var/lib/unheaded/alert-mailer`, and survives restarts.
 
 **Mode (2026-11-15):** `dry-run` on west since 2026-11-10 (Stevie: while the kingdom ran as a test cut); `send` again in `policy.yaml` on Stevie's ADR-147 decision 2, live once S-SEE-AND-SURVIVE Phase 15 restarts the mailer with a test mail. On a date listed in `mailer.run_days.dates` the caps are 24 a day and 6 an hour (a load run's stop marks late in the day still mail); add the date before the run, delete it after. **Since 2026-11-22 06:04Z the mailer is in `send`** (S-SEE-AND-SURVIVE Step 320; the first digest went out 15:00:07Z; the run day of 2026-11-22 was taken out at Step 371).
 
@@ -205,7 +205,7 @@ Use the Google Workspace account (bellis.tech): it allows 2,000 sends a day agai
    sudo chown 16710:16710 /etc/unheaded/alert-mailer/smtp-password && sudo chmod 0400 /etc/unheaded/alert-mailer/smtp-password
    ```
 
-3. Add to `monitoring/.env` (none of these is a secret):
+3. Add to `monitoring/.env`, or for the host unit to `/etc/unheaded/alert-mailer.env` without the last line (none of these is a secret):
 
    ```
    SMTP_SMARTHOST=smtp.gmail.com:587
@@ -215,7 +215,7 @@ Use the Google Workspace account (bellis.tech): it allows 2,000 sends a day agai
    ALERT_MAILER_SECRETS_DIR=/etc/unheaded/alert-mailer
    ```
 
-4. In the policy, set `mailer.mode: send`, then commit and `docker compose up -d alert-mailer`.
+4. In the policy, set `mailer.mode: send`, then commit and `docker compose up -d alert-mailer`; for the host unit install the policy and `systemctl restart unheaded-alert-mailer`.
 
 STARTTLS is required, and a login over plaintext is refused. A relay error is not counted against the cap: Alertmanager retries.
 
@@ -223,7 +223,7 @@ STARTTLS is required, and a login over plaintext is refused. A relay error is no
 
 After the mail decision, mailed or not, the mailer publishes every critical notification (firing and resolved) and a snapshot of what fires every 5 minutes on the Wotan topic `alerts.critical`, signed with ML-DSA or not at all; every service on the bus holds changes while one fires (`pkg/critalert`, ADR-147 Phase 8). An alert that an outsider can fire at will (`CRITICAL_ALERT_OUTSIDER_ALERTS`: the six of the decoys, the canary and the traffic watch) holds Sword's deployments and Zhen's worker for `CRITICAL_ALERT_OUTSIDER_HOLD` (`1h`, `0s` to `168h`) from the first, however many follow; then they go on and say so in their log, until an hour has passed with none. Chaos experiments stay held while one fires. The message is metadata only: fingerprint, alert name, severity, status, host, start time. It is off until a host enrols, and a failure there never touches the mail. The enrolment steps, the signals that it works and what each failure looks like are in [[Wotan Topic Signing|Wotan-Topic-Signing]].
 
-The mailer's settings for it, in `monitoring/.env` (the monitoring stack is started with `-f monitoring/docker-compose.yml`, so no override file is read):
+The mailer's settings for it, in `monitoring/.env` (the monitoring stack is started with `-f monitoring/docker-compose.yml`, so no override file is read). The host unit has them under the binary's own names, `WOTAN_ADDR` and `WOTAN_GRPC_ADDR` in `/etc/unheaded/alert-mailer.env` and the two key files in its drop-in ([[Wotan Topic Signing|Wotan-Topic-Signing]]):
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -315,7 +315,7 @@ Two alerts watch the watchers (ADR-100 section 4):
   that follows it ([Beats](#beats)); this one stays until east's old sender
   is retired.
 
-Off until configured. To turn it on (the E-D host window):
+Off until configured. To turn it on with the compose mailer (the host unit has these settings in `unheaded-alert-mailer.service.d/west.conf`):
 
 1. Generate a token once and give both hosts the same bytes:
    west `ALERT_MAILER_SECRETS_DIR/heartbeat-token` (0400, uid 16710), east
@@ -377,7 +377,7 @@ Unset, both mounts are an empty directory of the repository and the digest carri
 
 ## Where the mailer runs
 
-One binary, two ways (ADR-116, answer 2 of 2026-11-03). In the stack it is the compose service above. As a host unit, `deploy/systemd/unheaded-alert-mailer.service`, it is up when the stack is not, so it can say that the stack is not: enabled at boot, account `unheaded-alert-mailer` (uid 16710, the compose service's own, so the state it left in the volume is its own on the host), no capability, state in `/var/lib/unheaded/alert-mailer`. One or the other runs on a host, never both: each would count the day's cap from its own state. **On no host yet (2026-12-25): west's mailer is the compose service until S-MONITOR-MONITORS Step 203 moves it.**
+One binary, two ways (ADR-116, answer 2 of 2026-11-03). In the stack it is the compose service above. As a host unit, `deploy/systemd/unheaded-alert-mailer.service`, it is up when the stack is not, so it can say that the stack is not: enabled at boot, account `unheaded-alert-mailer` (uid 16710, the compose service's own, so the state it left in the volume is its own on the host), no capability, state in `/var/lib/unheaded/alert-mailer`. One or the other runs on a host, never both: each would count the day's cap from its own state. West's is the host unit since 2026-12-26 (`west.conf` and `west-beats.conf`; it takes the beats of west's warden). East has none yet.
 
 What moves and what does not: the unit takes the same policy, the same relay settings and the same webhook token. Neither generated file changes. `monitoring/compose.mailer-host.yml` is an overlay that puts the compose mailer behind a profile nobody names and makes the name `alert-mailer` the containers' gateway address in Alertmanager and Prometheus:
 
@@ -596,7 +596,7 @@ Rules are generated from it (`go run ./cmd/warden rules`), one alert a row that 
 | `ExpectedRunMissing` | a scheduled workflow that did not run | none (soak), then ticket |
 | `ExpectationMissing`, `ExpectationsNotEvaluated` | what a live warden finds missing; a live warden that looks at too little or reports nothing | none (soak), then ticket |
 
-Each carries `signal`, `kind`, `host` and `finding`. Every one is `urgency: none`; a promotion is a `promote:` entry in the policy, by alert name, after the soak week (ADR-116, D8). About 40 rows repeat a hand-written alert of this page: a scrape job its `...Down`, a time of last success its `...Late` or `...Stale`, six rows of form `over` their own (`AlertMailVolumeHigh`, `HostMemoryPressure`, `VectorBufferFilling` and others). Eighteen of those hand-written alerts are tickets today and one is a page; the generated rule of a pair reaches no receiver, so each event is still said once. No pair is cut before the promotion ruling: after a promotion by name both halves would stand in the one digest. `scripts/check-monitors-can-fail.sh` fails an alert, hand-written or generated, that no test fires. [[Expectations]], "The rules".
+Each carries `signal`, `kind`, `host` and `finding`. Every one is `urgency: none`; a promotion is a `promote:` entry in the policy, by alert name, after the soak week (ADR-116, D8). Some rows repeat a hand-written alert of this page: a scrape job its `...Down`, a time of last success its `...Late` or `...Stale`, six rows of form `over` their own (`AlertMailVolumeHigh`, `HostMemoryPressure`, `VectorBufferFilling` and others). Where the policy promotes the hand-written half, the generated one reaches no receiver, so each event is still said once. No pair is cut before the promotion ruling: after a promotion by name both halves would stand in the one digest. `scripts/check-monitors-can-fail.sh` fails an alert, hand-written or generated, that no test fires. [[Expectations]], "The rules".
 
 ### Series made for it (S-MONITOR-MONITORS Phase 3)
 
@@ -612,7 +612,7 @@ Each is absent while its producer does not know: no line is "not known", never 0
 | `unheaded_daily_report_configured`, `unheaded_daily_report_last_push_timestamp_seconds`, `unheaded_daily_report_checked` | `unheaded-daily-report.timer` | whether the daily report has somewhere to go, when the repository last took one (no line before the first), and, only with `DAILY_REPORT_COUNTS=on`, how many signals it says were checked ([[Warden|Service-Warden]], "The daily report") |
 | `alertmanager_notifications_failed_total` and `up{job="alertmanager"}` | Alertmanager, scraped by Prometheus as job `alertmanager` since Phase 3 | whether Alertmanager could hand an alert to the mailer. Only Prometheus can reach it, so `remote_write` forwards what the keep list lets through |
 
-No rule reads these until the generated rules of Phase 2 are loaded; Prometheus keeps a series only once a rule reads it (`scripts/gen-prom-keep-list.py`), VictoriaMetrics keeps them all.
+Prometheus keeps a series only once a rule reads it (`scripts/gen-prom-keep-list.py`), VictoriaMetrics keeps them all.
 
 ## Every alert has a runbook
 

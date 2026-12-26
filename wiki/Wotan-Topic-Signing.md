@@ -68,7 +68,7 @@ topic `alerts.critical` itself.
 
 Enrolling the `alerts.critical.` key (ADR-147 Phase 8) is configuration on the
 host: two key files for alert-mailer, their public halves on Wotan's side, one
-line of `monitoring/.env`. The steps are in
+line of settings. The steps are in
 [Enrolling alert-mailer on `alerts.critical`](#enrolling-alert-mailer-on-alertscritical)
 below.
 
@@ -122,9 +122,17 @@ base64 public key to enrol.
 
 Off until a host does this (ADR-147 Phase 8). Nothing in the repository
 changes: two key files, the two public halves on Wotan's side, one line of
-`monitoring/.env`.
+settings.
 
-alert-mailer runs in the monitoring stack (`monitoring/docker-compose.yml`), a
+The steps below are for the compose mailer. Where the mailer is the host unit
+(west since 2026-12-26; [[Alerting]], "Where the mailer runs") the key files
+are the same two under `/etc/unheaded/alert-mailer`, named by the drop-in
+(`AUTH_KEY_FILE`, `ALERTS_SIGNING_KEY_FILE`), the CA is
+`/etc/unheaded/tls/ca.pem`, the line of step 4 is `WOTAN_ADDR=` in
+`/etc/unheaded/alert-mailer.env`, and step 5 is
+`systemctl restart unheaded-alert-mailer`.
+
+The compose mailer runs in the monitoring stack (`monitoring/docker-compose.yml`), a
 different compose project from Wotan's, so it reaches Wotan at the host address
 Wotan's ports are published on for that network (`UNHEADED_OVERLAY_BIND` in the
 main stack; `[fd00:dead:beef::1]` on west): 18000 for the join over HTTPS,

@@ -4,7 +4,7 @@ Every signal the Kingdom expects to see has a row in `config/monitoring/expectat
 
 `pkg/expectations` reads the file, `scripts/check-expectations.sh` is the gate, and `go run ./cmd/warden check` counts the rows. Log sources stay in `config/logging/sources.yaml` ([[Log Aggregation|Log-Aggregation]]) and come in by inclusion: one list, not two.
 
-**State (2026-12-25).** The registry and its gate exist; so do the series that rows needed and nobody made (readiness as a gauge, the board's freshness, user timers, scheduled CI runs, Alertmanager's counters: [[Alerting]], "Series made for it"), the Prometheus rules made from the registry ([The rules](#the-rules); every generated alert is `urgency: none`), the warden that reads units, files and pages on a host ([[Warden|Service-Warden]]), which is installed on no host yet, the gate that judges generated documents ([artifact](#artifact)), and the record of what stayed missing ([The record](#the-record); its table is on no Well yet). The daily line is a later phase of S-MONITOR-MONITORS. Until an evaluator is built, and for a warden until its host is `live`, the rows it will judge count as *unwatched*, never as *covered*.
+**State (2026-12-26).** The registry and its gate exist; so do the series that rows needed and nobody made (readiness as a gauge, the board's freshness, user timers, scheduled CI runs, Alertmanager's counters: [[Alerting]], "Series made for it"), the Prometheus rules made from the registry ([The rules](#the-rules); every generated alert is `urgency: none`), the warden that reads units, files and pages on a host ([[Warden|Service-Warden]]), which runs on west since 2026-12-26 and on no other host, the gate that judges generated documents ([artifact](#artifact)), and the record of what stayed missing ([The record](#the-record); its table, migration 077, is on west's Well since 2026-12-26) and the digest's daily line ([[Alerting]], "The daily line"). Until an evaluator is built, and for a warden until its host is `live`, the rows it will judge count as *unwatched*, never as *covered*.
 
 ## A row
 
@@ -193,7 +193,7 @@ Overrides, for the meta-gate: `EXPECTATIONS_FILE`, `EXPECTATIONS_UNITS_DIR`, `EX
 
 ## Kinds
 
-Each section is where an alert about that kind leads. "Will be judged by" names what a later phase builds.
+Each section is where an alert about that kind leads. "Judged by the warden" holds on a host that runs one; the row counts as watched, and a rule speaks for it, once `hosts:` in the registry calls that warden `live`.
 
 ### scrape
 
@@ -213,7 +213,7 @@ Each section is where an alert about that kind leads. "Will be judged by" names 
 
 ### unit
 
-`match` is a unit file's name, an instance for a template. Missing: it is not active, or not enabled and will not come back after a boot. Will be judged by the warden.
+`match` is a unit file's name, an instance for a template. Missing: it is not active, or not enabled and will not come back after a boot. Judged by the warden.
 
 1. `systemctl status <unit>`
 2. `journalctl -u <unit> -b -n 50`
@@ -221,7 +221,7 @@ Each section is where an alert about that kind leads. "Will be judged by" names 
 
 ### container
 
-`match` is the container's name. West does not start the stack at boot (ADR-150, answer 15). Will be judged by the warden, from `host_state.prom`; it never opens the Docker socket. An `lxd` one runs while `/sys/fs/cgroup/lxc.payload.<match>` is there; its steps are `lxc list` and `lxc info --show-log <match>`.
+`match` is the container's name. West does not start the stack at boot (ADR-150, answer 15). Judged by the warden, from `host_state.prom`; it never opens the Docker socket. An `lxd` one runs while `/sys/fs/cgroup/lxc.payload.<match>` is there; its steps are `lxc list` and `lxc info --show-log <match>`.
 
 1. `docker ps -a --filter name=<container>`
 2. `docker logs --tail 50 <container>`
@@ -229,7 +229,7 @@ Each section is where an alert about that kind leads. "Will be judged by" names 
 
 ### timer
 
-`match` is a timer. Missing: it is not active or enabled, its service failed, or it last fired longer ago than `max_silence`. What it leaves behind has rows of its own (`series`, `file`). Will be judged by the warden.
+`match` is a timer. Missing: it is not active or enabled, its service failed, or it last fired longer ago than `max_silence`. What it leaves behind has rows of its own (`series`, `file`). Judged by the warden.
 
 A `scope: user` timer belongs to another account's manager, which the warden cannot ask. It reads that account's textfile instead (`user_units_<uid>.prom`, written every 5 minutes by `unheaded-user-units.timer`): `unheaded_user_unit_active{unit}`, `unheaded_user_unit_failed{unit}` and `unheaded_user_timer_last_trigger_timestamp_seconds{unit}`. A timer that has not fired since its manager started has no trigger line; whether a user unit is enabled is not written. Only loaded units have lines at all: a user unit that was never started after a boot has no `active` line, and the reader must take "no active line" as not active, never as unknown-so-fine.
 
@@ -313,7 +313,7 @@ The checked-at time is read too. `west/series/readiness-checked` (`form: over`) 
 
 ### page
 
-`match` is the program that holds the page; `url` goes through the front a person uses. Missing: 502, 503, 504 or no answer: the front stands and nothing is behind it. 200, a redirect to the login or 401 is a page. Will be judged by the warden.
+`match` is the program that holds the page; `url` goes through the front a person uses. Missing: 502, 503, 504 or no answer: the front stands and nothing is behind it. 200, a redirect to the login or 401 is a page. Judged by the warden.
 
 A page is owed whenever its front should serve, and the fronts run from boot on. One whose program is started by hand says so with `behind`. It has three states, and none of them is silence:
 

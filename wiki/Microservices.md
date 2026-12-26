@@ -21,6 +21,10 @@ Every binary under `cmd/`, grouped by role. Ports are in [[Port Registry|Port-Re
 | `zhen-agentd` | Zhen agent daemon (ReAct loop + Champion gate) | [[Zhen-AI]] |
 | `huginn` | Huginn, the host metrics agent (ADR-084) | [[Service-Huginn]] |
 | `alert-mailer` | The only alert mail sender: pages at once, tickets as a daily digest, daily cap, dry-run mode (`:19130`) | [[Alerting]] |
+| `tyrin` | Register of third-party verdicts and advisories (`:20003`); also the `check`, `export` and `vex` commands | [[Service-Tyrin]] |
+| `honeypot` | Decoy ports and decoy machines | [[Tripwire]] |
+| `unheaded-watch` | Samples the traffic watch's nftables counters | [[Tripwire]] |
+| `audit-sender`, `audit-receiver` | The audit stream out of the house (ADR-167): the sender on the audited host, the receiver on a machine outside the Kingdom; installed nowhere | [[Audit-Stream]] |
 | `wiki-server` | Renders this wiki (`:20002`): a host unit, `unheaded-wiki-server.service`, over TLS and behind the dashboard's login when an issuer is configured (2026-11-11). A link from a page into the rest of the repository goes to GitHub, and a link written `Page.md` opens the page (the files keep that form for GitHub's own view). With `--vor-url`, vor answers a search box (`/search`: wiki pages, vor sheets, and `docs/` files linked on GitHub; a search term must start a word, so `ccna` does not find `KRB5CCNAME`), `/sheets` (vor's sheets by category) and `/sheet/<category>/<name>` (a sheet's name is unique only within its category; `/sheet/<name>` still answers for a name only one sheet has); links between sheets open the sheet; without `--vor-url` none of them exist. `TestEveryWikiLinkResolves` fails on a wiki link that leads nowhere. The menu to the other apps comes from `/auth/nav.js` (`pkg/bff`), the same script every page loads | — |
 | `unheaded-auth` | The built-in OIDC-shaped issuer: login, JWKS and discovery (`:19020`); `unheaded-auth user` manages the users file (ADR-103) | [[Service-Auth]] |
 | `anomaly` | Runs the Anomaly Detection service (`services/anomaly`, loopback `:19018`) and bridges MBC cartridge scores into it (ADR-108) | [[UPC-Cartridges]] |
@@ -65,7 +69,7 @@ See [[eBPF Programs|eBPF-Programs]] and [[Observability Backends|Observability-B
 | `cask-verify` | Verifies (and safely extracts) a signed Sealed Cask against trusted build keys | 010 |
 | `crypto-inventory` | Builds and checks the cryptographic bill of materials, `compliance/crypto/cbom.cdx.json` | 105 |
 | `vulnmatch` | Matches the components a tree pins against OSV records and the CISA KEV catalog | — |
-| `warden` | Watches a host for the signals the registry expects: `warden run` looks at every row each minute and says what is missing ([[Warden|Service-Warden]]); `warden check` counts the rows ([[Expectations]]). Host unit `unheaded-warden.service`, installed on no host yet | 116 |
+| `warden` | Watches a host for the signals the registry expects: `warden run` looks at every row each minute and says what is missing ([[Warden|Service-Warden]]); `warden check` counts the rows ([[Expectations]]). Host unit `unheaded-warden.service`, on west since 2026-12-26 | 116 |
 | `depaudit` | Reports the latest-release age of every Go module dependency from `go list -m -json all` on stdin; `scripts/check-dep-staleness.sh` runs it | — |
 | `healthprobe` | Container healthcheck: probes a service's `/health` by port or URL, exit 0 when healthy | — |
 | `lich-mcp` | Serves the Lich red-team tools over MCP stdio behind the Champion gate, confined to local sandboxes | 062 |
