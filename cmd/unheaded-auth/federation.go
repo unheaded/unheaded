@@ -397,7 +397,7 @@ func (s *issuer) fedLoggedIn(w http.ResponseWriter, r *http.Request, req, csrf s
 	roles, extra := fu.roles, map[string]string{"assurance": u.Assurance}
 	if s.needsKey(fu) {
 		if len(fu.keys) >= s.cfg.MFAMinKeys {
-			t, chal, err := s.tickets.issueBoundFirst(u.Name, fu.hash.rowMark(), ar.client, hashKey(req), "fed", u.Assurance, now)
+			t, chal, err := s.tickets.issueBoundFirst(u.Name, fu.factorMark(), ar.client, hashKey(req), "fed", u.Assurance, now)
 			if err != nil {
 				s.errorPage(w, http.StatusInternalServerError, "Sign-in failed. Try again later.")
 				return
@@ -459,7 +459,7 @@ func fedAsUser(u identity.User) user {
 }
 
 // addFedKey enrols a key for a federated user, in the Well.
-func (s *issuer) addFedKey(name string, rec keyRecord) error {
+func (s *issuer) addFedKey(name, mark string, rec keyRecord) error {
 	if s.fed == nil {
 		return errors.New("no identity store")
 	}
@@ -476,6 +476,9 @@ func (s *issuer) addFedKey(name string, rec keyRecord) error {
 	}
 	if u.FromCache {
 		return identity.ErrWellDown
+	}
+	if fedAsUser(u).factorMark() != mark {
+		return errFactorsChanged
 	}
 	return s.fed.store.AddKey(ctx, u.ID, identity.Key{CredID: id, COSEKey: cose, Alg: rec.Alg, UVRequired: rec.UVRequired, Name: rec.Name})
 }

@@ -605,7 +605,7 @@ func (s *issuer) login(w http.ResponseWriter, r *http.Request) {
 			// key step succeeds: a password alone must not reset the count
 			// of failed key steps (S-KEY-GATE Step 77).
 			s.lock.abandon(req.Username, src)
-			t, chal, err := s.tickets.issue(u.name, u.hash.rowMark(), aud, now)
+			t, chal, err := s.tickets.issue(u.name, u.factorMark(), aud, now)
 			if err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "server_error"})
 				return

@@ -9,7 +9,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 	"unicode/utf8"
 )
@@ -62,6 +61,12 @@ func runUser(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	writes := (sub == "add" || sub == "del") && len(pos) == 1 ||
 		sub == "key" && len(pos) == 3 && pos[0] == "del" ||
 		sub == "mfa" && len(pos) == 2 && pos[0] == "reset"
+	if writes || sub == "passwd" && len(pos) == 1 {
+		if err := checkHostWrite(*usersFile); err != nil {
+			fmt.Fprintf(stderr, "unheaded-auth: %v\n", err)
+			return 1
+		}
+	}
 	if writes {
 		unlock, err := lockUsersFile(*usersFile)
 		if err != nil {
@@ -172,9 +177,6 @@ func userAdd(path, name, roleList string, pwStdin bool, stdin io.Reader, stdout,
 		return 1
 	}
 	fmt.Fprintf(stdout, "added %s (%s) to %s; a running issuer reads the file again before its next login\n", name, strings.Join(roles, ","), path)
-	if os.Geteuid() == 0 {
-		fmt.Fprintf(stdout, "  the issuer reads this file as its own account: chown unheaded-auth:unheaded-auth %s if root created it\n", path)
-	}
 	return 0
 }
 

@@ -81,9 +81,9 @@ func (s *issuer) pubKey() ed25519.PublicKey {
 // ticket is the first step's outcome, kept until the second.
 type ticket struct {
 	user string
-	// pw is the rowMark of the password the first step checked: a ticket
-	// ends when that password is changed.
-	pw        string
+	// mark is the user's factorMark at the first step: a ticket ends when
+	// the password or a key is changed.
+	mark      string
 	aud       string
 	challenge []byte
 	expires   time.Time
@@ -109,20 +109,20 @@ func ticketKey(t string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// issue makes a ticket for user, whose password row is pw, and aud; the oldest goes when the table is
+// issue makes a ticket for user, whose factorMark is mark, and aud; the oldest goes when the table is
 // full.
-func (ts *tickets) issue(user, pw, aud string, now time.Time) (string, []byte, error) {
-	return ts.issueBound(user, pw, aud, "", now)
+func (ts *tickets) issue(user, mark, aud string, now time.Time) (string, []byte, error) {
+	return ts.issueBound(user, mark, aud, "", now)
 }
 
 // issueBound is issue for a ticket that belongs to one authorization
 // request of the provider's page.
-func (ts *tickets) issueBound(user, pw, aud, bind string, now time.Time) (string, []byte, error) {
-	return ts.issueBoundFirst(user, pw, aud, bind, "", "", now)
+func (ts *tickets) issueBound(user, mark, aud, bind string, now time.Time) (string, []byte, error) {
+	return ts.issueBoundFirst(user, mark, aud, bind, "", "", now)
 }
 
 // issueBoundFirst is issueBound with the first factor named.
-func (ts *tickets) issueBoundFirst(user, pw, aud, bind, first, assurance string, now time.Time) (string, []byte, error) {
+func (ts *tickets) issueBoundFirst(user, mark, aud, bind, first, assurance string, now time.Time) (string, []byte, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return "", nil, err
@@ -149,7 +149,7 @@ func (ts *tickets) issueBoundFirst(user, pw, aud, bind, first, assurance string,
 		}
 		delete(ts.m, oldest)
 	}
-	ts.m[ticketKey(t)] = &ticket{user: user, pw: pw, aud: aud, challenge: chal, expires: now.Add(ticketTTL), bind: bind, first: first, assurance: assurance}
+	ts.m[ticketKey(t)] = &ticket{user: user, mark: mark, aud: aud, challenge: chal, expires: now.Add(ticketTTL), bind: bind, first: first, assurance: assurance}
 	return t, chal, nil
 }
 
@@ -346,8 +346,8 @@ func (s *issuer) keyStep(tk ticket, as []assertionJSON, src string, now time.Tim
 	if !known || !s.needsKey(u) {
 		return user{}, nil, keyFailed, 0
 	}
-	if u.hash.rowMark() != tk.pw {
-		log.Warn().Str("user", u.name).Str("source", src).Msg("key step refused: the password was changed after the password step")
+	if u.factorMark() != tk.mark {
+		log.Warn().Str("user", u.name).Str("source", src).Msg("key step refused: the password or a key was changed after the first step")
 		return user{}, nil, keyFailed, 0
 	}
 	type good struct {

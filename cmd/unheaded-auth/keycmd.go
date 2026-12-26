@@ -72,7 +72,14 @@ func lockUsersFile(path string) (func(), error) {
 	}
 	f, err := dir.OpenFile(filepath.Base(path)+".lock", os.O_RDWR|os.O_CREATE, 0o600)
 	_ = dir.Close()
+	if errors.Is(err, os.ErrPermission) {
+		return nil, fmt.Errorf("%w (made by another account, root most likely; run: sudo chown --reference=%s %s.lock)", err, filepath.Dir(path), path)
+	}
 	if err != nil {
+		return nil, err
+	}
+	if err := giveToIssuer(f, path); err != nil {
+		_ = f.Close()
 		return nil, err
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
@@ -203,6 +210,11 @@ func keyEnrolCode(usersPath, stateDir, name string, stdout, stderr io.Writer) in
 // writeEnrolCode makes a one-time enrolment code for name (a local or a
 // federated user) in the state directory and shows it once.
 func writeEnrolCode(stateDir, name string, stdout, stderr io.Writer) int {
+	path := filepath.Join(stateDir, enrolCodesFile)
+	if err := checkHostWrite(path); err != nil {
+		fmt.Fprintf(stderr, "unheaded-auth: %v\n", err)
+		return 1
+	}
 	raw := make([]byte, enrolCodeBytes)
 	if _, err := rand.Read(raw); err != nil {
 		fmt.Fprintf(stderr, "unheaded-auth: %v\n", err)
@@ -210,7 +222,6 @@ func writeEnrolCode(stateDir, name string, stdout, stderr io.Writer) int {
 	}
 	code := base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(raw)
 	sum := sha256.Sum256([]byte(code))
-	path := filepath.Join(stateDir, enrolCodesFile)
 	unlock, err := lockUsersFile(path) // the issuer spends codes under the same lock
 	if err != nil {
 		fmt.Fprintf(stderr, "unheaded-auth: lock %s: %v\n", path, err)

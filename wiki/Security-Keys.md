@@ -57,7 +57,7 @@ A removed key stops working at the next login: the running issuer reads the user
 
 ## Breakglass
 
-A lost key, or every key: `sudo unheaded-auth user mfa reset <user>` removes all of the user's keys and names them (it asks for the word `reset`, or `--yes`). The next login gives the enrol-only token, and the user enrols again with a host code. The running issuer sees the reset within 10 s, or at its next start if it was down or was restarted: it writes the audit event `auth.mfa_reset`, counts it (`unheaded_auth_mfa_resets_total`), and alert **AuthMFAReset** fires. What it has counted is kept in `AUTH_STATE_DIR/mfa-resets.json`. The first start with no such file (the first start of a version that keeps it, or a lost state directory) takes the resets already in the users file as its baseline and counts none of them.
+A lost key, or every key: `sudo unheaded-auth user mfa reset <user>` removes all of the user's keys and names them (it asks for the word `reset`, or `--yes`). A login or an enrolment begun before `key del` or `mfa reset` is refused after it. The next login gives the enrol-only token, and the user enrols again with a host code. The running issuer sees the reset within 10 s, or at its next start if it was down or was restarted: it writes the audit event `auth.mfa_reset`, counts it (`unheaded_auth_mfa_resets_total`), and alert **AuthMFAReset** fires. What it has counted is kept in `AUTH_STATE_DIR/mfa-resets.json`. The first start with no such file (the first start of a version that keeps it, or a lost state directory) takes the resets already in the users file as its baseline and counts none of them.
 
 ## Alerts
 

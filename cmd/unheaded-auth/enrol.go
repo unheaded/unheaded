@@ -14,6 +14,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -65,7 +66,7 @@ var (
 // enrolOpen is one begun enrolment.
 type enrolOpen struct {
 	user      string
-	pw        string // rowMark of the password it was begun with
+	mark      string // the user's factorMark when it was begun
 	challenge []byte
 	expires   time.Time
 }
@@ -77,7 +78,7 @@ type enrolments struct {
 
 func newEnrolments() *enrolments { return &enrolments{m: map[string]enrolOpen{}} }
 
-func (e *enrolments) open(user, pw string, now time.Time) (string, []byte, error) {
+func (e *enrolments) open(user, mark string, now time.Time) (string, []byte, error) {
 	t, chal, err := randomPair()
 	if err != nil {
 		return "", nil, err
@@ -92,7 +93,7 @@ func (e *enrolments) open(user, pw string, now time.Time) (string, []byte, error
 	if len(e.m) >= maxEnrolOpen {
 		return "", nil, errors.New("too many enrolments open")
 	}
-	e.m[ticketKey(t)] = enrolOpen{user: user, pw: pw, challenge: chal, expires: now.Add(enrolTTL)}
+	e.m[ticketKey(t)] = enrolOpen{user: user, mark: mark, challenge: chal, expires: now.Add(enrolTTL)}
 	return t, chal, nil
 }
 
@@ -141,11 +142,15 @@ func (s *issuer) checkEnrolCode(user, code string, now time.Time) bool {
 	path := filepath.Join(s.cfg.StateDir, enrolCodesFile)
 	unlock, err := lockUsersFile(path)
 	if err != nil {
+		log.Error().Err(err).Str("file", path).Msg("host codes cannot be read: no key that needs one can be enrolled")
 		return false
 	}
 	defer unlock()
 	raw, err := readPrivateFile(path, 1<<20)
 	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			log.Error().Err(err).Str("file", path).Msg("host codes cannot be read: no key that needs one can be enrolled")
+		}
 		return false
 	}
 	codes := map[string]enrolCode{}
@@ -239,7 +244,7 @@ func (s *issuer) enrolBegin(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.lock.success(claims.Sub, src)
-	t, chal, err := s.enrols.open(u.name, u.hash.rowMark(), now)
+	t, chal, err := s.enrols.open(u.name, u.factorMark(), now)
 	if err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "busy"})
 		return
@@ -314,7 +319,7 @@ func (s *issuer) enrolFinish(w http.ResponseWriter, r *http.Request) {
 		COSEKey: base64.RawURLEncoding.EncodeToString(cred.COSEKey),
 		Alg:     cred.Alg, UVRequired: cred.UVRequired, Name: req.Name, Added: now.UTC().Format(time.RFC3339),
 	}
-	if err := s.addKey(claims.Sub, open.pw, rec); err != nil {
+	if err := s.addKey(claims.Sub, open.mark, rec); err != nil {
 		refuse(err.Error())
 		return
 	}
@@ -323,13 +328,15 @@ func (s *issuer) enrolFinish(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"enrolled": req.Name})
 }
 
+var errFactorsChanged = errors.New("the password or a key was changed after the enrolment was begun")
+
 // addKey appends a key to the user in the users file, under the file's
-// lock, and reloads. pw is the rowMark of the password the enrolment was
-// begun with: a password changed since ends the enrolment. parseUsers refuses a ninth key, a name used twice and
+// lock, and reloads. mark is the user's factorMark when the
+// enrolment was begun: a password or a key changed since ends it. parseUsers refuses a ninth key, a name used twice and
 // a credential id another user holds.
-func (s *issuer) addKey(user, pw string, rec keyRecord) error {
+func (s *issuer) addKey(user, mark string, rec keyRecord) error {
 	if isFederatedName(user) {
-		return s.addFedKey(user, rec)
+		return s.addFedKey(user, mark, rec)
 	}
 	unlock, err := lockUsersFile(s.cfg.UsersFile)
 	if err != nil {
@@ -344,12 +351,12 @@ func (s *issuer) addKey(user, pw string, rec keyRecord) error {
 	if r == nil {
 		return fmt.Errorf("no user %q", user)
 	}
-	ph, err := parseHash(r.Hash)
+	users, err := usersOf(uf)
 	if err != nil {
 		return err
 	}
-	if ph.rowMark() != pw {
-		return errors.New("the password was changed after the enrolment was begun")
+	if users[user].factorMark() != mark {
+		return errFactorsChanged
 	}
 	r.WebAuthn = append(r.WebAuthn, rec)
 	if err := writeUsersFile(s.cfg.UsersFile, uf); err != nil {

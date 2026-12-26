@@ -75,7 +75,7 @@ func (s *mfaState) advance(id []byte, count uint32, at time.Time) error {
 	defer s.mu.Unlock()
 	k := base64.RawURLEncoding.EncodeToString(id)
 	old, seen := s.entries[k]
-	if seen && count <= old.SignCount && !(count == 0 && old.SignCount == 0) {
+	if seen && count <= old.SignCount && (count != 0 || old.SignCount != 0) {
 		return fmt.Errorf("%w: %d after %d", errCounterRegressed, count, old.SignCount)
 	}
 	if !seen && len(s.entries) >= s.max {

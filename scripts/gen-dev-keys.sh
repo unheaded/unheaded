@@ -161,6 +161,9 @@ fi
 if [[ -n "$dev_act" ]]; then
 	mkdir -p "$(dirname "$USERS_FILE")"
 	chmod 0700 "$(dirname "$USERS_FILE")"
+	# First the directory: run as root, unheaded-auth gives what it writes to
+	# its owner, and refuses a directory that is root's.
+	[[ $IS_ROOT -eq 0 ]] || chown "$AUTH_UID:$AUTH_UID" "$(dirname "$USERS_FILE")"
 	pw="$(head -c 96 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 20)"
 	[[ ${#pw} -eq 20 ]] || { echo "gen-dev-keys: could not draw a password" >&2; exit 1; }
 	if [[ $dev_act == passwd ]]; then
@@ -176,6 +179,8 @@ if [[ $IS_ROOT -eq 1 ]]; then
 	# the users file beside itself and renames it in (ADR-157).
 	chown "$AUTH_UID:$AUTH_UID" "$USERS_FILE" "$(dirname "$USERS_FILE")"
 	chmod 0700 "$(dirname "$USERS_FILE")"
+	# A lock an older unheaded-auth left as root's stops browser enrolment.
+	[[ ! -f "$USERS_FILE.lock" ]] || chown "$AUTH_UID:$AUTH_UID" "$USERS_FILE.lock"
 fi
 echo "users: $USERS_FILE ($("$AUTHBIN" user list -users-file "$USERS_FILE" 2>/dev/null | wc -l) user(s); restart or HUP the auth service after a reset)"
 

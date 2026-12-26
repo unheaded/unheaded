@@ -122,7 +122,7 @@ func FuzzLoginMFA(f *testing.F) {
 	if err != nil {
 		f.Fatal(err)
 	}
-	ticket, _, err := iss.tickets.issue("dev", iss.users["dev"].hash.rowMark(), "unheaded", time.Now())
+	ticket, _, err := iss.tickets.issue("dev", iss.users["dev"].factorMark(), "unheaded", time.Now())
 	if err != nil {
 		f.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func FuzzEnrolFinish(f *testing.F) {
 	if err != nil {
 		f.Fatal(err)
 	}
-	ticket, _, err := iss.enrols.open("dev", iss.users["dev"].hash.rowMark(), now)
+	ticket, _, err := iss.enrols.open("dev", iss.users["dev"].factorMark(), now)
 	if err != nil {
 		f.Fatal(err)
 	}

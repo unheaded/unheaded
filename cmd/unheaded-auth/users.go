@@ -18,7 +18,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"golang.org/x/crypto/argon2"
@@ -254,6 +253,25 @@ type user struct {
 	resetAt time.Time // mfa_reset_at, zero when never reset
 }
 
+// factorMark names the user's factors as they stand: the password's row,
+// the set of keys and the last reset. A key step, a key check for a service
+// and an enrolment carry the mark they were begun with and are refused when
+// it is no longer the user's: any change of a person's factors ends what
+// was begun before it.
+func (u user) factorMark() string {
+	ids := make([]string, 0, len(u.keys))
+	for _, k := range u.keys {
+		ids = append(ids, base64.RawURLEncoding.EncodeToString(k.cred.ID))
+	}
+	sort.Strings(ids)
+	reset := ""
+	if !u.resetAt.IsZero() {
+		reset = u.resetAt.UTC().Format(time.RFC3339Nano)
+	}
+	sum := sha256.Sum256([]byte(u.hash.rowMark() + "\n" + reset + "\n" + strings.Join(ids, "\n")))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
 func validUsername(s string) bool {
 	if s == "" || len(s) > maxUsernameLen {
 		return false
@@ -306,6 +324,11 @@ func parseUsers(raw []byte) (map[string]user, error) {
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return nil, errors.New("users file: data after the JSON object")
 	}
+	return usersOf(uf)
+}
+
+// usersOf validates the records of a users file and returns its users.
+func usersOf(uf usersFile) (map[string]user, error) {
 	if len(uf.Users) > maxUsers {
 		return nil, fmt.Errorf("users file: more than %d users", maxUsers)
 	}
@@ -407,8 +430,7 @@ func readUsersFile(path string) (usersFile, error) {
 }
 
 // writeUsersFile replaces path atomically (temp file in the same
-// directory, 0600, fsync, rename). An existing file's owner is kept, so
-// root editing the issuer's file leaves it readable by the issuer.
+// directory, 0600, fsync, rename), readable by the issuer when root writes.
 func writeUsersFile(path string, uf usersFile) error {
 	raw, err := json.MarshalIndent(uf, "", "  ")
 	if err != nil {
@@ -423,8 +445,8 @@ func writeUsersFile(path string, uf usersFile) error {
 
 // writeFileAtomic replaces path with raw: a temporary file of pattern in the
 // same directory, 0600, fsynced, renamed over it, so a reader sees the old
-// file or the new one and never a part. An existing file's owner is kept,
-// so root editing the issuer's file leaves it readable by the issuer.
+// file or the new one and never a part. What root writes is given to the
+// account the file is for (hostowner.go).
 func writeFileAtomic(path, pattern string, raw []byte) error {
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, pattern)
@@ -437,13 +459,9 @@ func writeFileAtomic(path, pattern string, raw []byte) error {
 		_ = tmp.Close()
 		return err
 	}
-	if st, err := os.Stat(path); err == nil { // #nosec G703 -- an operator-configured file
-		if sys, ok := st.Sys().(*syscall.Stat_t); ok && os.Geteuid() == 0 {
-			if err := tmp.Chown(int(sys.Uid), int(sys.Gid)); err != nil {
-				_ = tmp.Close()
-				return err
-			}
-		}
+	if err := giveToIssuer(tmp, path); err != nil {
+		_ = tmp.Close()
+		return err
 	}
 	if _, err := tmp.Write(raw); err != nil {
 		_ = tmp.Close()

@@ -27,6 +27,7 @@ var testParams = argonParams{Memory: 64, Time: 1, Threads: 1, SaltLen: 16, KeyLe
 
 func TestMain(m *testing.M) {
 	minArgonMemoryKiB = 8
+	hostEUID = func() int { return 1000 } // hostowner_test.go plays root
 	// An issuer made with no StateDir must not write to the host's: its
 	// default is a directory that does not exist, as on a host without one.
 	dir, err := os.MkdirTemp("", "unheaded-auth-state-")
