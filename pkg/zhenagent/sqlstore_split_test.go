@@ -37,7 +37,7 @@ func TestSQLStore_RunsOnlyRefusesTheBoard(t *testing.T) {
 	if err := s.Claim(ctx, Run{ID: NewRunID(), CardID: "c"}); !errors.Is(err, ErrNoBoard) {
 		t.Errorf("Claim: %v", err)
 	}
-	if err := s.MoveCard(ctx, "c", "review", KeepProgress, nil); !errors.Is(err, ErrNoBoard) {
+	if err := s.MoveCard(ctx, Card{ID: "c"}, "review", KeepProgress, nil); !errors.Is(err, ErrNoBoard) {
 		t.Errorf("MoveCard: %v", err)
 	}
 }
