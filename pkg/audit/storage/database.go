@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lib/pq"
+
 	"unheaded/pkg/audit"
 )
 
@@ -23,12 +25,6 @@ const Table = "audit_events"
 // ErrSchema reports that the table lacks the shape this storage uses.
 var ErrSchema = errors.New("audit table schema missing or incomplete: run well-migrate (db/migrations/022, 078)")
 
-// ErrTimestampPrecision rejects an event whose timestamp has a finer
-// precision than PostgreSQL keeps (microseconds): it would be stored
-// rounded, and its hash, computed over the nanosecond timestamp, would no
-// longer verify when read back.
-var ErrTimestampPrecision = errors.New("audit event timestamp has sub-microsecond precision")
-
 // DatabaseStorage stores audit events in The Well's unheaded_ops.audit_events
 // (db/migrations/022, 078). The table is append-only there: this storage only
 // inserts and reads. It never creates or alters the table. Every event goes to
@@ -36,6 +32,7 @@ var ErrTimestampPrecision = errors.New("audit event timestamp has sub-microsecon
 type DatabaseStorage struct {
 	db          *sql.DB
 	lockTimeout time.Duration
+	maxDetails  int
 }
 
 // DatabaseConfig holds configuration for database storage.
@@ -68,7 +65,11 @@ func NewDatabaseStorage(db *sql.DB, tableName string) (*DatabaseStorage, error) 
 	if err != nil {
 		return nil, err
 	}
-	ds := &DatabaseStorage{db: db, lockTimeout: limit}
+	details, err := maxDetails()
+	if err != nil {
+		return nil, err
+	}
+	ds := &DatabaseStorage{db: db, lockTimeout: limit, maxDetails: details}
 	if err := ds.checkSchema(context.Background()); err != nil {
 		return nil, err
 	}
@@ -77,6 +78,20 @@ func NewDatabaseStorage(db *sql.DB, tableName string) (*DatabaseStorage, error) 
 
 func (ds *DatabaseStorage) checkSchema(ctx context.Context) error {
 	rows, err := ds.db.QueryContext(ctx, "SELECT "+columns+" FROM "+Table+" LIMIT 0")
+	if pqErr := (*pq.Error)(nil); errors.As(err, &pqErr) && pqErr.Code == "42501" {
+		// The server finds the columns before it asks who may read them. This
+		// is a login that may only add (audit_writer): the function it adds
+		// through has to be there and its to call.
+		var may bool
+		err = ds.db.QueryRowContext(ctx, `SELECT has_function_privilege('audit_chain_head()', 'EXECUTE')`).Scan(&may)
+		if err == nil && !may {
+			err = errors.New("this login may neither read the table nor add to it")
+		}
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrSchema, err)
+		}
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrSchema, err)
 	}
@@ -111,8 +126,7 @@ func (ds *DatabaseStorage) Query(ctx context.Context, query *audit.AuditQuery) (
 // GetLastHash returns the hash the next event will follow. By the time it is
 // used another writer may have added one; Store reads it again under the lock.
 func (ds *DatabaseStorage) GetLastHash(ctx context.Context) (string, error) {
-	h, err := readHead(ctx, ds.db)
-	return h.hash, err
+	return ds.headHash(ctx)
 }
 
 // Count returns the number of events matching the query.

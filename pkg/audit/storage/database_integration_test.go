@@ -6,6 +6,7 @@ package storage
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -90,9 +91,13 @@ func TestIntegrationDatabaseStorage(t *testing.T) {
 	if rep, err := ds.VerifyIntegrity(ctx, chain.Options{}); err != nil || !rep.Whole() || rep.Rows != 3 {
 		t.Errorf("the chain: %+v, %v", rep, err)
 	}
-	// The taxonomy is enforced: 004's old types are refused.
+	// The taxonomy is enforced, and keeps no event out: 004's old type is a
+	// note beside one the table takes.
 	bad := mk("ev-4", "auth.login", "carol", nil)
-	if err := ds.Store(ctx, bad); err == nil {
-		t.Error("an old-taxonomy event type was stored")
+	if err := ds.Store(ctx, bad); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ds.Get(ctx, "ev-4"); err != nil || got.Type != audit.EventTypeSystem || fmt.Sprint(got.Details) != "map[unstorable:map[event_type:auth.login]]" || !got.VerifyHash() {
+		t.Errorf("an old-taxonomy event: %+v, %v", got, err)
 	}
 }

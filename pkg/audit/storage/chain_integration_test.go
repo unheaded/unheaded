@@ -10,6 +10,7 @@ package storage
 // table's rules off and write rows again.
 //
 //	WELL_TEST_CHAIN_WRITER    unheaded_ops as ops_writer
+//	WELL_TEST_CHAIN_ADDER     unheaded_ops as audit_writer
 //	WELL_TEST_CHAIN_READER    unheaded_ops as audit_verifier
 //	WELL_TEST_CHAIN_OWNER     unheaded_ops as the superuser
 
@@ -31,7 +32,7 @@ import (
 	"testing"
 	"time"
 
-	_ "github.com/lib/pq"
+	"github.com/lib/pq"
 
 	"unheaded/pkg/audit"
 	"unheaded/pkg/audit/chain"
@@ -128,6 +129,15 @@ func writers(ds *DatabaseStorage, goroutines, each int, prefix string) error {
 	return errors.Join(errs...)
 }
 
+// code is the SQLSTATE of an error of the server's.
+func code(err error) string {
+	var e *pq.Error
+	if errors.As(err, &e) {
+		return string(e.Code)
+	}
+	return ""
+}
+
 // TestChainWriterProcess is the second process of TestChain_ManyWritersOneChain:
 // it does nothing unless that test starts it.
 func TestChainWriterProcess(t *testing.T) {
@@ -198,11 +208,13 @@ func TestChain_LockTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.Exec(`SELECT pg_advisory_xact_lock($1)`, chainLock); err != nil {
+	if _, err := tx.Exec(`LOCK TABLE audit_events IN SHARE ROW EXCLUSIVE MODE`); err != nil {
 		t.Fatal(err)
 	}
+	// A check goes on beside a writer that holds it.
+	verify(t, storageOf(t, "WELL_TEST_CHAIN_READER"), chain.Options{})
 	began := time.Now()
-	if err := ds.Store(context.Background(), event("late")); err == nil || !strings.Contains(err.Error(), "waiting for the other writers") {
+	if err := ds.Store(context.Background(), event("late")); code(err) != "55P03" {
 		t.Errorf("stored past a held lock: %v", err)
 	}
 	if took := time.Since(began); took < 250*time.Millisecond || took > 5*time.Second {
@@ -214,10 +226,10 @@ func TestChain_LockTimeout(t *testing.T) {
 		t.Errorf("after the lock: %v, place %d", err, e.ChainSeq)
 	}
 	// All of a batch or none, and no place is used up by what failed.
-	bad := event("bad")
-	bad.Type = "auth.login"
-	if err := ds.StoreBatch(context.Background(), []*audit.AuditEvent{event("third"), bad}); err == nil {
-		t.Error("a batch with an event the table refuses was stored")
+	do(t, owner, `ALTER TABLE audit_events ADD CONSTRAINT chain_test_no CHECK (id <> 'bad')`)
+	defer do(t, owner, `ALTER TABLE audit_events DROP CONSTRAINT chain_test_no`)
+	if err := ds.StoreBatch(context.Background(), []*audit.AuditEvent{event("third"), event("bad")}); code(err) != "23514" {
+		t.Errorf("a batch with an event the table refuses: %v", err)
 	}
 	if e = event("third"); ds.Store(context.Background(), e) != nil || e.ChainSeq != 3 {
 		t.Errorf("place %d after a batch that failed, want 3", e.ChainSeq)
@@ -257,6 +269,179 @@ func TestChain_RoundTrip(t *testing.T) {
 	if rep := verify(t, rds, chain.Options{}); !rep.Whole() || rep.Rows != 7 {
 		t.Errorf("%+v; first break %+v", rep, rep.Broken())
 	}
+}
+
+// audit_writer can add to the end of the chain, and that is all.
+func TestChain_AuditWriter(t *testing.T) {
+	ctx := context.Background()
+	owner := open(t, "WELL_TEST_CHAIN_OWNER")
+	wipe(t, owner)
+	oldProgram(t, owner, "old", 2, "")
+	ds := storageOf(t, "WELL_TEST_CHAIN_ADDER")
+	for i := range 3 {
+		if err := ds.Store(ctx, event("w-"+strconv.Itoa(i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reader := storageOf(t, "WELL_TEST_CHAIN_READER")
+	if rep := verify(t, reader, chain.Options{}); !rep.Whole() || rep.Rows != 3 || rep.LegacyRows != 2 {
+		t.Fatalf("%+v; first break %+v", rep, rep.Broken())
+	}
+	if _, err := ds.Get(ctx, "w-1"); code(err) != "42501" {
+		t.Errorf("it read a row: %v", err)
+	}
+	for _, q := range []string{
+		`INSERT INTO audit_events (id, occurred_at, event_type, severity, action, outcome, hash) VALUES ('x', now(), 'system', 'info', 'x', 'success', repeat('0', 64))`,
+		`UPDATE audit_events SET action = 'x'`, `DELETE FROM audit_events`, `TRUNCATE audit_events`, `SELECT 1 FROM llm_requests`, `SELECT 1 FROM service_health_current`,
+	} {
+		if _, err := ds.db.ExecContext(ctx, q); code(err) != "42501" {
+			t.Errorf("%s: %v", q, err)
+		}
+	}
+	// No one who only reads can hold the writers up.
+	if held, err := reader.db.BeginTx(ctx, nil); err != nil {
+		t.Fatal(err)
+	} else if _, err := held.ExecContext(ctx, `LOCK TABLE audit_events IN SHARE ROW EXCLUSIVE MODE`); code(err) != "42501" {
+		t.Errorf("a reader took the lock: %v", err)
+	} else {
+		_ = held.Rollback()
+	}
+	if _, err := reader.db.ExecContext(ctx, `SELECT audit_chain_head()`); code(err) != "42501" {
+		t.Errorf("a reader called the writers' function: %v", err)
+	}
+	// What the function takes: the next place, the hash before it, the time now.
+	tries := func(seq int64, change func(prev string, now int64) (string, int64)) error {
+		tx, err := ds.db.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback() }()
+		var now, end int64
+		var prev string
+		if err := tx.QueryRowContext(ctx, `SELECT head_now, head_seq, head_hash FROM audit_chain_head()`).Scan(&now, &end, &prev); err != nil {
+			t.Fatal(err)
+		}
+		r := chain.RowOf(event("forged"), 0)
+		prev, now = change(prev, now)
+		if err := r.Place(end+seq, prev, now); err != nil {
+			t.Fatal(err)
+		}
+		return appendRow(ctx, tx, r)
+	}
+	same := func(prev string, now int64) (string, int64) { return prev, now }
+	if err := tries(1, same); err != nil {
+		t.Errorf("the next row: %v", err)
+	}
+	for name, err := range map[string]error{
+		"a place left out":  tries(2, same),
+		"a place given":     tries(0, same),
+		"another before it": tries(1, func(_ string, now int64) (string, int64) { return strings.Repeat("0", 96), now }),
+		"an hour ago":       tries(1, func(prev string, now int64) (string, int64) { return prev, now - 3_600_000_000 }),
+		"an hour from now":  tries(1, func(prev string, now int64) (string, int64) { return prev, now + 3_600_000_000 }),
+	} {
+		if code(err) != "P0001" {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	tx, err := ds.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `SELECT audit_chain_head()`); code(err) != "P0001" {
+		t.Errorf("a snapshot from before the lock: %v", err)
+	}
+}
+
+// An id that is taken keeps no event out.
+func TestChain_IDTwice(t *testing.T) {
+	ctx := context.Background()
+	owner := open(t, "WELL_TEST_CHAIN_OWNER")
+	wipe(t, owner)
+	ds := storageOf(t, "WELL_TEST_CHAIN_WRITER")
+	for want, id := range []string{"same", `same\x5c(again, row 2)`, `same\x5c(again, row 3)`} {
+		e := event("same")
+		if err := ds.Store(ctx, e); err != nil || e.ID != id || e.ChainSeq != int64(want+1) {
+			t.Errorf("%q at %d, %v; want %q", e.ID, e.ChainSeq, err, id)
+		}
+	}
+	if rep := verify(t, ds, chain.Options{}); !rep.Whole() || rep.Rows != 3 {
+		t.Errorf("%+v", rep.Broken())
+	}
+}
+
+// FuzzChain_EveryEventIsOneRow: whatever an event holds, it ends as one row at
+// the end of the chain, and the row gives its hash.
+func FuzzChain_EveryEventIsOneRow(f *testing.F) {
+	f.Add("ev-1", "system", "act", "alice", "k", "v", 1.5, int64(1_766_000_000), byte(0))
+	f.Add("", "", "", "", "", "", math.NaN(), int64(0), byte(1))
+	f.Add("a\x00", "auth\xff.login", "\x00", `\x00`, "unstorable", "\xed\xa0\x80", math.Inf(1), int64(math.MaxInt64), byte(2))
+	f.Add("ev-1", "system", "act", "bob", "k\x00", "-0.0e-0", -0.0, int64(math.MinInt64), byte(4))
+	f.Add("x", "system", "act", "bob", "k", `{"a":"\u0000","a":"\ud800"}`, 5e-324, int64(1), byte(5))
+	f.Add("x", "system", "act", "bob", "k", `1e999999999999999999999`, math.MaxFloat64, int64(1), byte(4))
+	f.Add("x", "system", "act", "bob", "k", "deep", 1.0, int64(255), byte(6))
+	f.Add(strings.Repeat("i", 5000), "system", "act", strings.Repeat("\xff", 5000), "k", "long\x00\\x00", 1.0, int64(65535), byte(7))
+	dsn := os.Getenv("WELL_TEST_CHAIN_ADDER")
+	db, err := sql.Open("postgres", dsn+" synchronous_commit=off")
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Cleanup(func() { _ = db.Close() })
+	ds, err := NewDatabaseStorage(db, "")
+	if err != nil {
+		f.Fatal(err)
+	}
+	read, err := sql.Open("postgres", os.Getenv("WELL_TEST_CHAIN_READER"))
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Cleanup(func() { _ = read.Close() })
+	f.Fuzz(func(t *testing.T, id, typ, action, actor, key, value string, number float64, at int64, shape byte) {
+		var v any = value
+		switch shape % 8 {
+		case 1:
+			v = number
+		case 2:
+			v = map[string]any{value: number, "unstorable": key}
+		case 3:
+			v = []any{value, []string{key}, nil}
+		case 4:
+			v = json.Number(value)
+		case 5:
+			v = json.RawMessage(value)
+		case 6:
+			for range int(at&0xff) + 1 {
+				v = map[string]any{key: v}
+			}
+		case 7:
+			v = strings.Repeat(value, min(int(at&0xffff), 1<<20/(len(value)+1)))
+		}
+		e := &audit.AuditEvent{ID: id, Timestamp: time.Unix(at, int64(shape)), Type: audit.EventType(typ), Severity: audit.Severity(key), Action: action,
+			Outcome: audit.Outcome(value), Actor: &audit.Actor{ID: actor, Type: key, Name: value}, Resource: &audit.Resource{ID: value, Type: typ},
+			Source: &audit.Source{IP: key, Service: actor, RequestID: value}, Signature: value, Details: map[string]any{key: v, "decision": actor}}
+		if err := ds.Store(context.Background(), e); err != nil {
+			t.Fatalf("content kept its own event out: %v", err)
+		}
+		rows, err := read.Query(`SELECT `+rowColumns+` FROM audit_events WHERE chain_seq = $1 OR id = $2`, e.ChainSeq, e.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = rows.Close() }()
+		n := 0
+		for rows.Next() {
+			r, err := scanRow(rows)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if h, err := r.ComputeV2(); err != nil || h != *r.ChainHash || h != e.ChainHash || !r.ValidV1() {
+				t.Errorf("row %d does not give its hash (%v)", *r.Seq, err)
+			}
+			n++
+		}
+		if err := rows.Err(); err != nil || n != 1 {
+			t.Errorf("%d rows of one event, %v", n, err)
+		}
+	})
 }
 
 // Every column of the table, changed by its owner, breaks the chain: the list

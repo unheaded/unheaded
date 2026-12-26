@@ -6,22 +6,16 @@ package storage
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
 	"unheaded/pkg/audit"
 	"unheaded/pkg/audit/chain"
 )
-
-// chainLock is the advisory lock a writer holds from reading the newest row to
-// the commit of its own. Every program that writes audit_events takes this
-// number; two that do not would follow one row (a fork). The unique index on
-// chain_seq (db/migrations/078) refuses the second of them.
-const chainLock int64 = 0x756e_6865_6164_6564 // "unheaded"
 
 // EnvLockTimeout is how long a writer waits for the others: a duration from
 // 1ms to 30s. It stays under pkg/database's limit for a silent server
@@ -31,6 +25,22 @@ const EnvLockTimeout = "WELL_AUDIT_LOCK_TIMEOUT"
 
 // DefaultLockTimeout holds when EnvLockTimeout is not set.
 const DefaultLockTimeout = 5 * time.Second
+
+// EnvMaxDetails is how many bytes of JSON one event's details may be, 4096 to
+// 1048576; what is over it is kept as its size and hash (chain.RowOf).
+const EnvMaxDetails = "WELL_AUDIT_MAX_DETAILS"
+
+func maxDetails() (int, error) {
+	v := strings.TrimSpace(os.Getenv(EnvMaxDetails))
+	if v == "" {
+		return chain.DefaultMaxDetails, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 4096 || n > 1<<20 {
+		return 0, fmt.Errorf("%s=%q: want a number of bytes, 4096 to 1048576", EnvMaxDetails, v)
+	}
+	return n, nil
+}
 
 func lockTimeout() (time.Duration, error) {
 	v := strings.TrimSpace(os.Getenv(EnvLockTimeout))
@@ -45,7 +55,8 @@ func lockTimeout() (time.Duration, error) {
 }
 
 // ErrNotReproducible refuses an event whose stored row does not give the hash
-// taken before it was stored: it could never be checked.
+// taken before it was stored: it could never be checked. No content does that
+// (chain.RowOf); a table that changes what it is given does.
 var ErrNotReproducible = errors.New("audit event does not give its hash when read back")
 
 var _ audit.ChainStorage = (*DatabaseStorage)(nil)
@@ -53,8 +64,9 @@ var _ audit.ChainStorage = (*DatabaseStorage)(nil)
 // Chains implements audit.ChainStorage.
 func (ds *DatabaseStorage) Chains() {}
 
-// Store puts an event at the end of the chain and sets the event's hashes,
-// place and predecessor.
+// Store puts an event at the end of the chain and sets the event's id, hashes,
+// place and predecessor to what is stored. What the event says never refuses it
+// (chain.RowOf): an error is the Well's, not the content's.
 func (ds *DatabaseStorage) Store(ctx context.Context, event *audit.AuditEvent) error {
 	return ds.StoreBatch(ctx, []*audit.AuditEvent{event})
 }
@@ -62,16 +74,15 @@ func (ds *DatabaseStorage) Store(ctx context.Context, event *audit.AuditEvent) e
 // StoreBatch puts events at the end of the chain in one transaction, in their
 // order: all of them or none.
 func (ds *DatabaseStorage) StoreBatch(ctx context.Context, events []*audit.AuditEvent) error {
-	batch := make([]entry, 0, len(events))
+	rows := make([]*chain.Row, 0, len(events))
 	for _, event := range events {
-		row, err := rowOf(event)
-		if err != nil {
-			return err
+		if event == nil {
+			return errors.New("audit storage: no event")
 		}
-		batch = append(batch, entry{row, event})
+		rows = append(rows, chain.RowOf(event, ds.maxDetails))
 	}
-	// Read committed: the statement after the lock has to see what the writer
-	// before this one committed, whatever the role's default is.
+	// Read committed: the read after the lock has to see what the writer before
+	// this one committed, whatever the role's default is.
 	tx, err := ds.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
@@ -80,131 +91,72 @@ func (ds *DatabaseStorage) StoreBatch(ctx context.Context, events []*audit.Audit
 	if _, err := tx.ExecContext(ctx, `SELECT set_config('lock_timeout', $1, true)`, fmt.Sprintf("%dms", ds.lockTimeout.Milliseconds())); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, chainLock); err != nil {
-		return fmt.Errorf("audit chain: waiting for the other writers: %w", err)
+	var now, seq int64
+	var last string
+	if err := tx.QueryRowContext(ctx, `SELECT head_now, head_seq, head_hash FROM audit_chain_head()`).Scan(&now, &seq, &last); err != nil {
+		return fmt.Errorf("audit chain: its end, and the lock on it: %w", err)
 	}
-	last, err := readHead(ctx, tx)
-	if err != nil {
-		return fmt.Errorf("audit chain: %w", err)
-	}
-	for _, e := range batch {
-		if err := appendRow(ctx, tx, e.row, e.event, &last); err != nil {
+	for _, r := range rows {
+		seq++
+		if err := r.Place(seq, last, now); err != nil {
 			return err
 		}
+		if err := appendRow(ctx, tx, r); err != nil {
+			return err
+		}
+		last = *r.ChainHash
 	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	for _, e := range batch {
-		e.event.PreviousHash, e.event.Hash = e.row.PreviousHash, e.row.Hash
-		e.event.HashVersion, e.event.ChainSeq, e.event.ChainHash = chain.Version2, *e.row.Seq, *e.row.ChainHash
+	for i, r := range rows {
+		event := events[i]
+		event.ID, event.PreviousHash, event.Hash = r.ID, r.PreviousHash, r.Hash
+		event.HashVersion, event.ChainSeq, event.ChainHash = chain.Version2, *r.Seq, *r.ChainHash
 	}
 	return nil
 }
 
-// entry is an event and the row it becomes.
-type entry struct {
-	row   *chain.Row
-	event *audit.AuditEvent
-}
-
-func ptr[T any](v T) *T { return &v }
-
-// optional is NULL for "".
-func optional(s string) *string {
-	if s == "" {
-		return nil
+// appendRow inserts r at the end of the chain and holds the stored row to its
+// hash. An id that is there already does not keep the event out: it gets one
+// that says so.
+func appendRow(ctx context.Context, tx *sql.Tx, r *chain.Row) error {
+	const query = `SELECT ` + rowColumns + ` FROM audit_chain_append($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::jsonb, $16, $17, $18, $19, $20::smallint, $21, $22)`
+	insert := func() (*chain.Row, error) {
+		return scanRow(tx.QueryRowContext(ctx, query,
+			r.ID, time.UnixMicro(*r.OccurredAt).UTC(), r.Type, r.Severity, r.Action, r.Outcome,
+			r.ActorID, r.ActorType, r.ActorName,
+			r.ResourceID, r.ResourceType,
+			r.SourceIP, r.SourceService, r.RequestID,
+			r.Details, r.PreviousHash, r.Hash, r.Signature,
+			time.UnixMicro(*r.RecordedAt).UTC(), r.Version, r.Seq, r.ChainHash,
+		))
 	}
-	return &s
-}
-
-// rowOf is the event as a row, with no place yet.
-func rowOf(event *audit.AuditEvent) (*chain.Row, error) {
-	if !event.Timestamp.Equal(event.Timestamp.Truncate(time.Microsecond)) {
-		return nil, fmt.Errorf("%w: %s", ErrTimestampPrecision, event.ID)
-	}
-	r := &chain.Row{
-		ID: event.ID, OccurredAt: ptr(event.Timestamp.UnixMicro()), Type: string(event.Type), Severity: string(event.Severity),
-		Action: event.Action, Outcome: string(event.Outcome), Details: "{}", Signature: event.Signature,
-	}
-	if event.Details != nil {
-		details, err := json.Marshal(event.Details)
-		if err != nil {
-			return nil, fmt.Errorf("failed to marshal details: %w", err)
+	stored, err := insert()
+	if errors.Is(err, sql.ErrNoRows) {
+		if err := r.Again(); err != nil {
+			return err
 		}
-		r.Details = string(details)
+		stored, err = insert()
 	}
-	if a := event.Actor; a != nil {
-		r.ActorID, r.ActorType, r.ActorName = optional(a.ID), optional(a.Type), optional(a.Name)
+	if err != nil {
+		return err
 	}
-	if o := event.Resource; o != nil {
-		r.ResourceID, r.ResourceType = optional(o.ID), optional(o.Type)
+	if again, err := stored.ComputeV2(); err != nil || again != *r.ChainHash {
+		return errors.Join(fmt.Errorf("%w: %s", ErrNotReproducible, r.ID), err)
 	}
-	if s := event.Source; s != nil {
-		r.SourceIP, r.SourceService, r.RequestID = optional(s.IP), optional(s.Service), optional(s.RequestID)
-	}
-	return r, nil
+	return nil
 }
 
-// head is the end of the chain: the newest row's hash and place, and the
-// server's clock.
-type head struct {
-	hash string
-	seq  int64
-	now  int64
-}
-
-type queryRower interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-}
-
-// readHead reads the end of the chain. Before the first version 2 row it is
-// the last version 1 row, by the order its writers followed.
-func readHead(ctx context.Context, q queryRower) (head, error) {
-	const query = `SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint, coalesce(n.chain_seq, 0),
-			coalesce(CASE WHEN n.chain_seq IS NULL THEN o.hash ELSE n.chain_hash END, '')
+// headHash is the hash the next row will follow.
+func (ds *DatabaseStorage) headHash(ctx context.Context) (string, error) {
+	const query = `SELECT coalesce(CASE WHEN n.chain_seq IS NULL THEN o.hash ELSE n.chain_hash END, '')
 		FROM (SELECT 1) one
 		LEFT JOIN (SELECT chain_seq, chain_hash FROM ` + Table + ` WHERE chain_seq IS NOT NULL ORDER BY chain_seq DESC LIMIT 1) n ON true
 		LEFT JOIN (SELECT hash FROM ` + Table + ` WHERE chain_seq IS NULL ORDER BY occurred_at DESC, id DESC LIMIT 1) o ON true`
-	var h head
-	err := q.QueryRowContext(ctx, query).Scan(&h.now, &h.seq, &h.hash)
-	return h, err
-}
-
-// appendRow gives r its place after last, hashes and inserts it, and holds the
-// stored row to the hash.
-func appendRow(ctx context.Context, tx *sql.Tx, r *chain.Row, event *audit.AuditEvent, last *head) error {
-	last.seq++
-	r.Version, r.Seq = ptr(int64(chain.Version2)), ptr(last.seq)
-	r.RecordedAt, r.PreviousHash = ptr(last.now), last.hash
-	v1 := *event
-	v1.PreviousHash = last.hash
-	r.Hash = v1.ComputeHash()
-	hash, err := r.ComputeV2()
-	if err != nil {
-		return err
-	}
-	r.ChainHash = &hash
-
-	const query = "INSERT INTO " + Table + " (" + columns + `)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::jsonb, $16, $17, $18, $19, $20, $21, $22)
-		RETURNING ` + rowColumns
-	stored, err := scanRow(tx.QueryRowContext(ctx, query,
-		r.ID, event.Timestamp, r.Type, r.Severity, r.Action, r.Outcome,
-		r.ActorID, r.ActorType, r.ActorName,
-		r.ResourceID, r.ResourceType,
-		r.SourceIP, r.SourceService, r.RequestID,
-		r.Details, r.PreviousHash, r.Hash, r.Signature,
-		time.UnixMicro(last.now).UTC(), r.Version, r.Seq, r.ChainHash,
-	))
-	if err != nil {
-		return err
-	}
-	if again, err := stored.ComputeV2(); err != nil || again != hash {
-		return errors.Join(fmt.Errorf("%w: %s", ErrNotReproducible, r.ID), err)
-	}
-	last.hash = hash
-	return nil
+	var hash string
+	err := ds.db.QueryRowContext(ctx, query).Scan(&hash)
+	return hash, err
 }
 
 // rowColumns reads a chain.Row: the times as whole microseconds, so neither the

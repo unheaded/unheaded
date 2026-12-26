@@ -4,7 +4,6 @@
 package storage
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"strings"
@@ -63,11 +62,18 @@ func TestNewDatabaseStorage_DefaultTableName(t *testing.T) {
 	_ = ds
 }
 
-func TestStoreRefusesSubMicrosecondTimestamps(t *testing.T) {
-	ds := &DatabaseStorage{}
-	ev := &audit.AuditEvent{ID: "x", Timestamp: time.Date(2026, 10, 15, 1, 2, 3, 123456789, time.UTC)}
-	if err := ds.Store(context.Background(), ev); !errors.Is(err, ErrTimestampPrecision) {
-		t.Fatalf("got %v", err)
+func TestMaxDetails(t *testing.T) {
+	for v, want := range map[string]int{"": 65536, "4096": 4096, "1048576": 1 << 20} {
+		t.Setenv(EnvMaxDetails, v)
+		if n, err := maxDetails(); err != nil || n != want {
+			t.Errorf("%q: %d, %v", v, n, err)
+		}
+	}
+	for _, v := range []string{"0", "4095", "1048577", "64k", "-1"} {
+		t.Setenv(EnvMaxDetails, v)
+		if n, err := maxDetails(); err == nil {
+			t.Errorf("%q was taken as %d", v, n)
+		}
 	}
 }
 
