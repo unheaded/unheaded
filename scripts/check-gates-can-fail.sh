@@ -2279,6 +2279,15 @@ while IFS= read -r entry <&3; do
         continue
     fi
 
+    # GitHub's runner has an OpenSSL before 3.5, without ML-KEM; the test needs
+    # one that has it. It is proven where it runs, in ci-local.sh.
+    if [ "${name}" = "well/test-pq-groups" ] && [ "${CI:-}" = "true" ] &&
+        ! openssl list -kem-algorithms 2>/dev/null | grep -qi mlkem768; then
+        printf '  %-26s %s\n' "${name}" "SKIPPED (this runner's OpenSSL has no ML-KEM)"
+        SKIPPED=$((SKIPPED + 1))
+        continue
+    fi
+
     CHECKED=$((CHECKED + 1))
     printf '  %-26s ' "${name}"
 

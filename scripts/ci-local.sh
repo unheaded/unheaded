@@ -222,6 +222,7 @@ if command -v docker &>/dev/null && docker info &>/dev/null; then
 else
     skip_step "retention job (throwaway Well)" "docker not available"
     skip_step "audit chain (throwaway Well)" "docker not available"
+    skip_step "audit stream (throwaway Well)" "docker not available"
     skip_step "health transitions by month (throwaway Well)" "docker not available"
     skip_step "health bridge (throwaway Well)" "docker not available"
     skip_step "llm-requests (throwaway Well)" "docker not available"
@@ -233,6 +234,7 @@ else
     skip_step "zhen-app (throwaway Well)" "docker not available"
     skip_step "board-writers (throwaway Well)" "docker not available"
     skip_step "zhen-database (throwaway Well)" "docker not available"
+    skip_step "identity (throwaway Well)" "docker not available"
     skip_step "pq-groups (throwaway Well)" "docker not available"
     skip_step "tyrin-audit (throwaway Well)" "docker not available"
 fi
