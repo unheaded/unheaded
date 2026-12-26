@@ -35,6 +35,7 @@ import (
 
 	"unheaded/pkg/auth"
 	"unheaded/pkg/cmdline"
+	"unheaded/pkg/grpcstop"
 	"unheaded/pkg/httputil"
 	"unheaded/pkg/ports"
 	pb "unheaded/proto/unheaded/v1"
@@ -185,8 +186,10 @@ func main() {
 	shutdownCtx, shutdownCancel := context.WithTimeout(ctx, drainTimeout)
 	defer shutdownCancel()
 
-	// Stop gRPC server (graceful by default)
-	grpcServer.GracefulStop()
+	// A stream lasts as long as its client wants it: the drain is bounded.
+	if !grpcstop.Within(shutdownCtx, grpcServer) {
+		log.Printf("gRPC calls were ended after %s", drainTimeout)
+	}
 
 	// Shutdown REST server
 	if err := restServer.Shutdown(shutdownCtx); err != nil {

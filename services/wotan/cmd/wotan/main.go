@@ -30,6 +30,7 @@ import (
 
 	"unheaded/pkg/auth"
 	"unheaded/pkg/cmdline"
+	"unheaded/pkg/grpcstop"
 	"unheaded/pkg/httputil"
 	"unheaded/pkg/metrics/prom"
 	pqtls "unheaded/pkg/tls"
@@ -434,7 +435,7 @@ func main() {
 	defer cancel()
 
 	log.Info().Msg("draining_grpc_connections")
-	if !stopGRPC(ctx, grpcServer) {
+	if !grpcstop.Within(ctx, grpcServer) {
 		log.Warn().Dur("shutdown_timeout", config.ShutdownTimeout).Msg("grpc_calls_ended_at_the_shutdown_deadline")
 	}
 
