@@ -37,7 +37,7 @@ func TestWikiLockoutLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := lockoutFileOwner
-	lockoutFileOwner = uint32(os.Getuid()) // #nosec G115 -- a uid
+	lockoutFileOwner = uint32(os.Getuid())
 	defer func() { lockoutFileOwner = old }()
 	got, err := loadLockoutLimits(path)
 	if err != nil {

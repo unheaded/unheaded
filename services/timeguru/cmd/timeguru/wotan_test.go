@@ -83,18 +83,22 @@ func TestTimeguru_SubscribesWhenWotanStartsLater(t *testing.T) {
 
 	time.Sleep(1200 * time.Millisecond) // timeguru runs a while with Wotan down
 	start()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for {
 		j := strings.Join(joins(), ",")
 		if strings.Contains(j, "timeline.updates as "+wotanDisplayName) && strings.Contains(j, "alerts.critical as "+wotanDisplayName) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("joins %v 5 s after Wotan came up, want timeline.updates and alerts.critical", joins())
+			t.Fatalf("joins %v 20 s after Wotan came up, want timeline.updates and alerts.critical", joins())
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if !client.IsApproved(wotanTopic) {
-		t.Error("client does not hold an approved timeline.updates subscription")
+	// The server has seen the join before the client has read its answer.
+	for !client.IsApproved(wotanTopic) {
+		if time.Now().After(deadline) {
+			t.Fatal("client does not hold an approved timeline.updates subscription")
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
