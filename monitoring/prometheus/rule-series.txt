@@ -149,6 +149,7 @@ unheaded_http_request_duration_seconds_count  # only in job dashboard-backend, w
 unheaded_http_requests_total  # only in job dashboard-backend, wotan
 vector_buffer_byte_size  # only in job vector
 vector_buffer_discarded_events_total  # only in job vector
+vector_component_discarded_events_total  # only in job vector
 vector_component_errors_total  # only in job vector
 vector_component_sent_events_total  # only in job vector
 vector_uptime_seconds  # only in job vector
