@@ -16,3 +16,6 @@
 -b 16384
 -a always,exit -F arch=b64 -S execve,execveat -F euid=0 -k cmd-root
 -a always,exit -F arch=b64 -S execve,execveat -F auid=1000 -F euid!=0 -k cmd-operator
+# A 32-bit program starts others by another call, which b64 does not see.
+-a always,exit -F arch=b32 -S execve,execveat -F euid=0 -k cmd-root
+-a always,exit -F arch=b32 -S execve,execveat -F auid=1000 -F euid!=0 -k cmd-operator
