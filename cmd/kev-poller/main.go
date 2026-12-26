@@ -377,7 +377,7 @@ func (d *daemon) run(ctx context.Context) {
 		wall, up := d.clock() // before the pull: a step during it counts
 		wait := d.cfg.interval
 		if err := d.poll(ctx); err != nil {
-			wait = min(backoff, d.cfg.retryMax)
+			wait = backoff // never over retryMax: it is at least minBackoff
 			backoff = min(backoff*2, d.cfg.retryMax)
 		} else {
 			backoff = minBackoff

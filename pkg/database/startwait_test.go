@@ -21,9 +21,9 @@ import (
 var errAway = fmt.Errorf("database ping: %w", &net.OpError{Op: "dial", Err: errors.New("x")})
 
 // atStart runs AtStart in a test's own time against a Well that is back
-// after down, and returns the error, how long it took, the tries and what
-// was said.
-func atStart(t *testing.T, limit string, down time.Duration, failure error) (err error, took time.Duration, tries, said int) {
+// after down, and returns how long it took, the tries, how often it was said
+// and the error.
+func atStart(t *testing.T, limit string, down time.Duration, failure error) (took time.Duration, tries, said int, err error) {
 	t.Helper()
 	t.Setenv(EnvStartWait, limit)
 	synctest.Test(t, func(t *testing.T) {
@@ -37,24 +37,24 @@ func atStart(t *testing.T, limit string, down time.Duration, failure error) (err
 		})
 		took = time.Since(start)
 	})
-	return err, took, tries, said
+	return took, tries, said, err
 }
 
 func TestAtStart(t *testing.T) {
 	refused := fmt.Errorf("database ping: %w", io.EOF) // the port's proxy, no database behind it yet
-	if err, took, tries, said := atStart(t, "24h", 6*time.Hour, refused); err != nil || took < 6*time.Hour || took > 6*time.Hour+startWaitStep || said < 35 || said > 37 {
+	if took, tries, said, err := atStart(t, "24h", 6*time.Hour, refused); err != nil || took < 6*time.Hour || took > 6*time.Hour+startWaitStep || said < 35 || said > 37 {
 		t.Errorf("a stack started six hours after the boot: %v after %s, %d tries, said %d times", err, took, tries, said)
 	}
-	if err, took, tries, _ := atStart(t, "", time.Hour, refused); !errors.Is(err, io.EOF) || tries != 1 || took != 0 {
+	if took, tries, _, err := atStart(t, "", time.Hour, refused); !errors.Is(err, io.EOF) || tries != 1 || took != 0 {
 		t.Errorf("no setting: %v after %s and %d tries, want the failure at once", err, took, tries)
 	}
-	if err, took, _, _ := atStart(t, "1m", time.Hour, refused); !errors.Is(err, io.EOF) || took > time.Minute {
+	if took, _, _, err := atStart(t, "1m", time.Hour, refused); !errors.Is(err, io.EOF) || took > time.Minute {
 		t.Errorf("past the limit: %v after %s, want the failure within a minute", err, took)
 	}
-	if err, _, tries, said := atStart(t, "24h", time.Hour, &pq.Error{Code: "28P01"}); err == nil || tries != 1 || said != 0 {
+	if _, tries, said, err := atStart(t, "24h", time.Hour, &pq.Error{Code: "28P01"}); err == nil || tries != 1 || said != 0 {
 		t.Errorf("a refused password: %v after %d tries, want it at once", err, tries)
 	}
-	if err, _, tries, _ := atStart(t, "soon", 0, nil); err == nil || !strings.Contains(err.Error(), EnvStartWait) || tries != 0 {
+	if _, tries, _, err := atStart(t, "soon", 0, nil); err == nil || !strings.Contains(err.Error(), EnvStartWait) || tries != 0 {
 		t.Errorf("an unusable setting: %v after %d tries, want a refusal that names it", err, tries)
 	}
 }
