@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# promtool test rules delivery_test.yml (from this directory)
+#
+# DeliveryReceiptMissing, made from ../delivery.registry.yaml: the mailer's
+# gauge says when the relay last accepted a day's digest. 26 hours old is
+# missing, once the stack has run for six hours: after a day with west off the
+# last receipt is over a day old until that day's digest goes.
+rule_files:
+  - ../delivery.yml
+evaluation_interval: 5m
+tests:
+  # The digest goes every day at 18h (64800s) and the relay takes it: quiet
+  # just before the next one is due and after it.
+  - interval: 5m
+    input_series:
+      - series: 'unheaded_alert_mailer_last_delivery_timestamp_seconds{job="alert-mailer"}'
+        values: '0x215 64800x287 151200x100'
+    alert_rule_test:
+      - eval_time: 41h50m
+        alertname: DeliveryReceiptMissing
+        exp_alerts: []
+      - eval_time: 43h
+        alertname: DeliveryReceiptMissing
+        exp_alerts: []
+
+  # The next day's never goes: quiet for 26 hours after the last, then said.
+  - interval: 5m
+    input_series:
+      - series: 'unheaded_alert_mailer_last_delivery_timestamp_seconds{job="alert-mailer"}'
+        values: '0x215 64800x400'
+    alert_rule_test:
+      - eval_time: 43h55m
+        alertname: DeliveryReceiptMissing
+        exp_alerts: []
+      - eval_time: 44h20m
+        alertname: DeliveryReceiptMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/delivery/digest, kind: delivery, host: west, finding: stale}
+            exp_annotations:
+              summary: "the last daily digest the relay accepted is older than 26h: no mail has been accepted by the relay for over a day"
+              description: "west/delivery/digest: the newest value of unheaded_alert_mailer_last_delivery_timestamp_seconds is 1d 2h 20m 0s old; it may be 26h"
+              runbook_url: "wiki/Expectations.md#delivery"
+
+  # A day off: the stack starts at t=0 and the last receipt is two days old.
+  # Quiet at 5h, which is time enough for the day's digest; said at 6h30m when
+  # that one did not go either.
+  - interval: 5m
+    input_series:
+      - series: 'process_start_time_seconds{job="prometheus",instance="localhost:9090"}'
+        values: '0x100'
+      - series: 'unheaded_alert_mailer_last_delivery_timestamp_seconds{job="alert-mailer"}'
+        values: '-172800x100'
+    alert_rule_test:
+      - eval_time: 5h
+        alertname: DeliveryReceiptMissing
+        exp_alerts: []
+      - eval_time: 6h30m
+        alertname: DeliveryReceiptMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/delivery/digest, kind: delivery, host: west, finding: stale}
+            exp_annotations:
+              summary: "the last daily digest the relay accepted is older than 26h: no mail has been accepted by the relay for over a day"
+              description: "west/delivery/digest: the newest value of unheaded_alert_mailer_last_delivery_timestamp_seconds is 2d 6h 30m 0s old; it may be 26h"
+              runbook_url: "wiki/Expectations.md#delivery"
+
+  # No such series: the mailer is gone, or is one that keeps no receipts.
+  - interval: 5m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 27h
+        alertname: DeliveryReceiptMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/delivery/digest, kind: delivery, host: west, finding: absent}
+            exp_annotations:
+              summary: "the last daily digest the relay accepted has not been there for 26h: no mail has been accepted by the relay for over a day"
+              description: "west/delivery/digest: no sample of unheaded_alert_mailer_last_delivery_timestamp_seconds for 26h: its age is not known"
+              runbook_url: "wiki/Expectations.md#delivery"

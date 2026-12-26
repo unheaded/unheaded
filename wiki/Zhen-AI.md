@@ -159,6 +159,8 @@ curl -s http://127.0.0.1:20112/app/ready     # {"status":"ready","degraded":["mo
 curl -s http://127.0.0.1:20112/app/metrics
 ```
 
+zhen-agentd's own `/ready` is one answer for vor and for the model, so it is 503 whenever the model is not running, which is most of the day. Its readiness gauge, `unheaded_service_ready{service="zhen-agentd"}` on its `/metrics`, is vor alone ([[Expectations]], "ready"); the model has its own row, the unit `unheaded-llama`.
+
 `/app/ready` is 200 while the app serves and names what is away in `degraded`: `well`, `zhen-agentd`, `vor`, `model`. It is 503 when `ZHEN_PROJECT_ROOT` holds no `runbooks/`. 502 is the front's: the app did not answer within 2 s. `/health` says whether the app is up and the Well connected, and is the one of the three a browser can reach. The metrics are `unheaded_http_requests_total` and `unheaded_http_request_duration_seconds` with `service="zhen-app"`, and:
 
 | Metric | What |

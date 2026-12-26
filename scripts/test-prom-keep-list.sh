@@ -12,7 +12,7 @@ gen=scripts/gen-prom-keep-list.py
 data=scripts/testdata/prom-keep
 fail=0
 
-got="$(python3 "$gen" --rules "$data/rules" --runbooks "$data/none" --print 2>&1)"
+got="$(python3 "$gen" --rules "$data/rules" --runbooks "$data/none" --extra "$data/none" --modules "$data/none" --print 2>&1)"
 want="$(printf '%s\n' bar_seconds_count baz foo_total)"
 if [[ "$got" != "$want" ]]; then
     echo "FAIL: names from the fixture:" >&2
@@ -22,7 +22,7 @@ fi
 
 # REV-6: a runbook that queries Prometheus' API (127.0.0.1:9090) is a
 # reader: its series are kept. VictoriaMetrics' (8428) are not.
-got="$(python3 "$gen" --rules "$data/rules" --runbooks "$data/runbooks" --print 2>&1)"
+got="$(python3 "$gen" --rules "$data/rules" --runbooks "$data/runbooks" --extra "$data/none" --modules "$data/none" --print 2>&1)"
 want="$(printf '%s\n' bar_seconds_count baz foo_total other_gauge runbook_only_total)"
 if [[ "$got" != "$want" ]]; then
     echo "FAIL: names from the rules and the runbooks:" >&2
@@ -30,7 +30,52 @@ if [[ "$got" != "$want" ]]; then
     fail=1
 fi
 
-out="$(python3 "$gen" --rules "$data/byname" --print 2>&1)"
+# keep-extra.txt: a reader the script cannot find by itself. Its names are
+# kept, comments and blank lines are not names, and a name Prometheus makes
+# for every target (up) is kept when a reader asks for it: for a federated
+# job it is a scraped series (ADR-116, ExpectedScrapeDown).
+got="$(python3 "$gen" --rules "$data/rules" --runbooks "$data/none" --extra "$data/extra.txt" --modules "$data/none" --print 2>&1)"
+want="$(printf '%s\n' bar_seconds_count baz extra_only_seconds foo_total up)"
+if [[ "$got" != "$want" ]]; then
+    echo "FAIL: names from the rules and keep-extra.txt:" >&2
+    diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") >&2
+    fail=1
+fi
+
+# A module's rules (ADR-149). A series its own scrape job carries has no keep
+# to pass and stays off the list. One that the module's rules do not pin to
+# the module's own job may come through a platform's job, which has the keep
+# (huginn's textfile collector carries the Zhen backup's time): it is kept, or
+# no rule on it can ever fire (ZhenBackupStale could not, until 2026-12-25).
+got="$(python3 "$gen" --rules "$data/rules" --runbooks "$data/none" --extra "$data/none" --modules "$data/modules" --print 2>&1)"
+want="$(printf '%s\n' bar_seconds_count baz foo_total mod_other_job_total mod_through_platform_seconds)"
+if [[ "$got" != "$want" ]]; then
+    echo "FAIL: names from the rules and a module's rules:" >&2
+    diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") >&2
+    fail=1
+fi
+
+# A runbook that asks Prometheus for a series the module's own job carries
+# does not put it on the platform's list either: that job has no keep, so the
+# series is there whenever the module is on, and a name in every platform
+# job's keep would stand for nothing. Without the module it is a runbook's
+# series like any other.
+got="$(python3 "$gen" --rules "$data/rules" --runbooks "$data/runbooks-module" --extra "$data/none" --modules "$data/modules" --print 2>&1)"
+want="$(printf '%s\n' bar_seconds_count baz foo_total mod_other_job_total mod_through_platform_seconds)"
+if [[ "$got" != "$want" ]]; then
+    echo "FAIL: a module's own series that a runbook reads:" >&2
+    diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") >&2
+    fail=1
+fi
+got="$(python3 "$gen" --rules "$data/rules" --runbooks "$data/runbooks-module" --extra "$data/none" --modules "$data/none" --print 2>&1)"
+want="$(printf '%s\n' bar_seconds_count baz foo_total mod_own_seconds)"
+if [[ "$got" != "$want" ]]; then
+    echo "FAIL: the same runbook with no module:" >&2
+    diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") >&2
+    fail=1
+fi
+
+out="$(python3 "$gen" --rules "$data/byname" --extra "$data/none" --modules "$data/none" --print 2>&1)"
 rc=$?
 if [[ $rc -ne 1 || "$out" != *"b.yml"* ]]; then
     echo "FAIL: a __name__ regex must exit 1 naming the file (rc=$rc): $out" >&2

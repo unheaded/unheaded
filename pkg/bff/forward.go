@@ -24,7 +24,7 @@ import (
 //     absent when the front has none on record.
 //   - HeaderForwardedAct: a service token of the front's for the one
 //     service the app calls, with the person as its signed "act" claim
-//     (roles and amr with it). The app presents it as its bearer; the
+//     (roles, amr and login time with it). The app presents it as its bearer; the
 //     service that receives it decides whether this front may speak for a
 //     person (zhen-agentd: ZHEN_UI_FRONTS).
 //
@@ -65,7 +65,7 @@ func ForwardIdentity(out *http.Request, id *auth.Identity, m *auth.ServiceTokenM
 		return errors.New("bff: forward: no service key to vouch for the person with")
 	}
 	amr := splitAMR(id.Extra["amr"])
-	tok, err := m.Mint(target, auth.WithActor(id.Subject), auth.WithActorFactors(id.Roles, amr), auth.Fresh())
+	tok, err := m.Mint(target, auth.WithActor(id.Subject), auth.WithActorFactors(id.Roles, amr), auth.WithActorAuthTime(authTimeOf(id)), auth.Fresh())
 	if err != nil {
 		return err
 	}

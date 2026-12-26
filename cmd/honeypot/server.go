@@ -10,12 +10,16 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/rs/zerolog"
+
+	"unheaded/pkg/httputil"
 )
 
 // server is the running honeypot.
@@ -26,6 +30,8 @@ type server struct {
 	log       zerolog.Logger
 	listeners []listener
 	up        []Decoy
+	// personaDir is where each persona writes its counters (personaRunDir).
+	personaDir string
 
 	mu       sync.Mutex
 	open     int
@@ -46,7 +52,7 @@ func newServer(c Config, log io.Writer) (*server, error) {
 	}
 	m := newMeter(c.active())
 	m.relayPersonas(c, personaRunDir)
-	return &server{c: c, k: k, m: m, bySource: map[netip.Addr]int{}, conns: map[net.Conn]struct{}{},
+	return &server{c: c, k: k, m: m, personaDir: personaRunDir, bySource: map[netip.Addr]int{}, conns: map[net.Conn]struct{}{},
 		log: zerolog.New(log).With().Timestamp().Str("service", "honeypot").Logger()}, nil
 }
 
@@ -108,6 +114,49 @@ func (s *server) listen(ctx context.Context) error {
 		return errors.New("no decoy could listen")
 	}
 	return nil
+}
+
+// personaStale is how old a persona's metrics file may be before the persona
+// counts as not writing: four of its periods.
+const personaStale = 4 * personaMetricsEvery
+
+// ready reports whether the honeypot does what its configuration says: every
+// decoy that is switched on listens, and every persona that is on has written
+// its counters lately. A decoy whose port was held at start is left out with
+// a log line; a persona that is gone is re-exported as zeros. Both look like
+// a quiet day, and this is what says they are not. Called after listen.
+func (s *server) ready(now time.Time) bool {
+	if len(s.up) != len(s.c.active()) {
+		return false
+	}
+	var dir *os.Root // opened for the first persona that is on; nothing below can leave it
+	for _, p := range s.c.Personas {
+		if !p.on() {
+			continue
+		}
+		if dir == nil {
+			var err error
+			if dir, err = os.OpenRoot(s.personaDir); err != nil {
+				return false
+			}
+			defer func() { _ = dir.Close() }()
+		}
+		// Lstat: the file is a persona's word, and a link is not followed.
+		st, err := dir.Lstat(filepath.Join(p.Name, "metrics.prom"))
+		if err != nil || !st.Mode().IsRegular() || now.Sub(st.ModTime()) > personaStale {
+			return false
+		}
+	}
+	return true
+}
+
+// watchReady starts the honeypot's readiness gauge on its own registry
+// (ADR-116): the honeypot serves no /ready and is outside the shared
+// middleware, so it gives the check its own answer.
+func (s *server) watchReady(ctx context.Context) error {
+	return httputil.WatchReady(ctx, "honeypot", s.m.reg, func(context.Context) (bool, bool) {
+		return s.ready(time.Now()), true
+	})
 }
 
 func (s *server) close() {

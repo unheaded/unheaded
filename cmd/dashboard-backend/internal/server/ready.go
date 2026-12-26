@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -138,13 +139,19 @@ func (s *Server) ready(now time.Time) (failed []string, checks map[string]string
 		}()
 	}
 	wg.Wait()
+	was := r.failed
 	r.failed, r.checks, r.at = nil, map[string]string{}, time.Now()
 	for i, c := range list {
 		r.checks[c.name] = "ok"
 		if errs[i] != nil {
 			r.checks[c.name] = "down"
 			r.failed = append(r.failed, c.name)
-			s.log.Warn().Err(errs[i]).Str("dependency", c.name).Msg("not ready")
+			// Once, when it goes down. The readiness gauge asks every 15s
+			// (pkg/httputil), and a line a check for a dependency that stays
+			// down is thousands a day that say nothing new.
+			if !slices.Contains(was, c.name) {
+				s.log.Warn().Err(errs[i]).Str("dependency", c.name).Msg("not ready")
+			}
 		}
 	}
 	for _, name := range s.readyAbsent() {

@@ -118,7 +118,7 @@ za() { "${DOCKER[@]}" exec -i -e PGPASSWORD="$ZPW" "$N" psql -X -q -At -v ON_ERR
 ka() { "${DOCKER[@]}" exec -i -e PGPASSWORD="$KPW" "$N" psql -X -q -At -v ON_ERROR_STOP=1 -h 127.0.0.1 -U app_kanban -d unheaded_app -c "$1"; }
 # The passwords exist only inside this throwaway container.
 sq "ALTER ROLE app_zhen PASSWORD '$ZPW'; ALTER ROLE app_kanban PASSWORD '$KPW';" >/dev/null
-"${DOCKER[@]}" exec -i "$N" psql -X -q -At -v ON_ERROR_STOP=1 -U unheaded -d unheaded_ops -c "ALTER ROLE ops_writer PASSWORD '$OPW';" >/dev/null
+"${DOCKER[@]}" exec -i "$N" psql -X -q -At -v ON_ERROR_STOP=1 -U unheaded -d unheaded_ops -c "ALTER ROLE ops_writer PASSWORD '$OPW'; ALTER ROLE audit_writer_claude PASSWORD '$OPW'; ALTER ROLE audit_writer PASSWORD '$OPW';" >/dev/null
 
 fails=0
 pass() { echo "[PASS] $*"; }
@@ -339,6 +339,8 @@ if ((KEEP)); then
 export WELL_APP_ZHEN_DSN='postgres://app_zhen:$ZPW@127.0.0.1:$PORT/unheaded_app?sslmode=disable'
 export WELL_ZHEN_DSN='postgres://app_zhen:$ZPW@127.0.0.1:$PORT/unheaded_zhen?sslmode=disable'
 export WELL_OPS_DSN='postgres://ops_writer:$OPW@127.0.0.1:$PORT/unheaded_ops?sslmode=disable'
+# zhen-claude's; the worker's is audit_writer, with the same password.
+export WELL_AUDIT_DSN='postgres://audit_writer_claude:$OPW@127.0.0.1:$PORT/unheaded_ops?sslmode=disable'
 export WELL_HOST=127.0.0.1 WELL_PORT=$PORT WELL_USER=app_kanban WELL_PASSWORD='$KPW' WELL_DB=unheaded_app WELL_SSLMODE=disable
 export QA_WELL_CONTAINER=$N
 EOF

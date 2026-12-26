@@ -39,6 +39,9 @@ Type=simple
 ExecStart=/usr/local/bin/tyrin serve
 Environment=TYRIN_LISTEN=127.0.0.1:20003
 Environment=TYRIN_STORE=well
+# A host may start the Well long after its boot (west, ADR-150 answer 15).
+# Tyrin waits for it instead of failing every ten seconds until then.
+Environment=WELL_START_WAIT=24h
 Environment=WELL_MAX_OPEN_CONNS=2
 Environment=AUTH_ENABLED=true
 Environment=AUTH_KEY_FILE=/etc/unheaded/keys/tyrin.key

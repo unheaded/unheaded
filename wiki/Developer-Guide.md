@@ -26,6 +26,20 @@ Toolchain pins follow `go.mod` and latest releases everywhere (Docker and CI in 
 
 - `GET /health`, `GET /ready`, `GET /metrics`, `/api/v1/*`; register with discovery on start; shut down cleanly on context cancel.
 - Prometheus metrics with the `unheaded_` prefix (`unheaded_http_requests_total`, `unheaded_http_request_duration_seconds`, …); structured JSON logs with zerolog, `trace_id` on every line.
+- Readiness is also a gauge (ADR-116). `httputil.NewServiceMetrics(name).Instrument(mux, h)` asks the mux's own `GET /ready` in process and exports `unheaded_service_ready{service}` (1 on a 200, 0 on anything else, on no answer within the timeout and on a panic) and `unheaded_service_ready_checked_timestamp_seconds{service}`. A scrape reads the last verdict and never waits. Both series are absent while nothing is known: no `/ready` route on the mux, no check yet, a verdict older than two rounds. The check starts with the first request the service answers, and its request is in no counter and no access log. So `/ready` must only read, answer inside the timeout, and need no token, and the mux handed to `Instrument` must hold the real `/ready` handler: a mux kept only for path labels, with `/ready` under some other handler, makes the gauge say what that handler answers (cmd/zhen-app had one). A program that does not call `Instrument` starts the same check with `httputil.WatchReady(ctx, name, registry, probe)`; `httputil.MuxReady(mux)` is the probe for one that has a `/ready` route. [[Expectations]], "ready", lists what each program's gauge says.
+
+| Setting | Default | |
+|---|---|---|
+| `READY_CHECK_INTERVAL` | `15s` | how often a program asks its own `/ready`, from `1s` to `2m`; the first check comes one interval after the first request served |
+| `READY_CHECK_TIMEOUT` | `5s` | how long one answer may take before the program counts as not ready, from `1s` to `1m` |
+| `READY_ASK_TIMEOUT` | `1s` | how long a `/ready` waits for the one thing it asks outside the program, from `100ms` to `10s`; keep it under `READY_CHECK_TIMEOUT` |
+| `READY_ASK_KEEP` | `5s` | how long that answer is kept for every caller, up to `1m`; `0s` keeps none |
+
+Either of the first two set to something that is no duration, or outside its bounds, stops the program before it listens: one line on stderr with the service, the variable and its value (`wotan: READY_CHECK_INTERVAL="6h": want a duration from 1s to 2m, such as 15s; refusing to start`) and status 1. It is never replaced by the default. The bounds keep a healthy verdict under three minutes old, inside the five that `ready_max_silence` allows. A program that opens a store or a bus before it builds its handler calls `httputil.RequireReadySettings(name)` first (kanban-app does).
+
+**What a `/ready` asks.** Whether the program can do its own work now, and nothing that it can work without: a 503 for a dependency's sake takes away what still serves. A yes must not latch. What is already known inside the program is read from a value, with no lock the work holds. What has to be asked outside it (the Well, a journal on disk) goes through `httputil.NewReadyAsk(service, what, ask)`: it ends in time whatever is asked, one question serves every caller of the next few seconds, and a hang holds one goroutine. The error's text goes to the log and never into the answer, which is open to anyone. An unusable `READY_ASK_*` stops the program. `/health` stays "the process answers": it is what a container is judged by.
+
+The check of a service behind `Instrument` ends when the server that answered is shut down (`http.Server.Shutdown`): its goroutine returns and both series go. A server that is closed without `Shutdown`, and a handler called with no server (a test's recorder), end it with the process. The checked-at time is the verdict's, not the scrape's, so a reader outside the program can see a gauge that is no longer checked: the registry row `west/series/readiness-checked` owes it to be under five minutes old.
 - Talk to other services through Wotan (gRPC first, HTTP fallback, `pkg/transport`); subscribe to `alerts.critical` ([[Fae Chamber Contracts|Fae-Chamber-Contracts]]).
 - Ports come from `pkg/ports` ([[Port Registry|Port-Registry]]).
 
@@ -59,6 +73,7 @@ Gates not described on another page (security-tool gates: [[Security]]; eBPF gat
 | `check-image-drift.sh` | a host check: a running compose container's image differs from its pin, or a container has no service in the files any more (ADR-117) |
 | `check-json-responses.sh` | a handler encodes JSON straight to its ResponseWriter instead of `httputil.WriteJSON` |
 | `check-log-sources.sh` | a unit, compose service or host has no entry in `config/logging/sources.yaml`, or the file does not validate (the tests in `pkg/logsources`) |
+| `check-expectations.sh` | a unit, timer, container, scrape job, scheduled workflow, page, listener, backup or generated document has no row in `config/monitoring/expectations.yaml`, a row names nothing in the tree, or the file does not validate ([[Expectations]]) |
 | `check-manifest-yaml.sh` | a tracked YAML manifest does not parse |
 | `check-mod-integrity.sh` | `go mod verify` fails, or a build rewrote `go.mod`, `go.sum` or a `Cargo.lock` |
 | `check-module-binds.sh` | a module's unit listens where the public side of a host can reach it (ADR-149; rule in `scripts/lib/module_binds.py`, shared with the live guard) |

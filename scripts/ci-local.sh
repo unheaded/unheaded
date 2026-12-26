@@ -208,6 +208,7 @@ if command -v docker &>/dev/null && docker info &>/dev/null; then
     run_step "zhen-confirm (throwaway Well)" scripts/well/test-zhen-confirm.sh
     run_step "zhen-conversations (throwaway Well)" scripts/well/test-zhen-conversations.sh
     run_step "zhen-app (throwaway Well)" scripts/well/test-zhen-app.sh
+    run_step "board-writers (throwaway Well)" scripts/well/test-board-writers.sh
     run_step "zhen-database (throwaway Well)" scripts/well/test-zhen-database.sh
     run_step "identity (throwaway Well)" scripts/well/test-identity.sh
     run_step "pq-groups (throwaway Well)" scripts/well/test-pq-groups.sh
@@ -223,6 +224,7 @@ else
     skip_step "zhen-confirm (throwaway Well)" "docker not available"
     skip_step "zhen-conversations (throwaway Well)" "docker not available"
     skip_step "zhen-app (throwaway Well)" "docker not available"
+    skip_step "board-writers (throwaway Well)" "docker not available"
     skip_step "zhen-database (throwaway Well)" "docker not available"
     skip_step "pq-groups (throwaway Well)" "docker not available"
 fi
@@ -280,6 +282,13 @@ fi
 # 13. The log store reading (S-LOG-WEEK-2, ADR-147 decision 5) against stub
 #     sudo, docker and curl: no container, no store.
 run_step "log store reading (stubs)" scripts/test-logstore-measure.sh
+
+# 14. The monitoring scripts against fakes of docker, systemctl, curl and ssh
+#     (ADR-116): no root, no container, no host. test-alert-path.sh is not
+#     among them: it starts containers, and security.yml runs it.
+for t in boot-event host-state-textfile planned-stop user-units-textfile ci-status-textfile daily-report expect-report; do
+    run_step "monitoring script ${t} (fakes)" "scripts/monitoring/test-${t}.sh"
+done
 
 # Summary
 echo ""

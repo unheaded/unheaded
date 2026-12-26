@@ -37,7 +37,7 @@ func TestWebhookToken(t *testing.T) {
 	}
 	c := &clock{t0}
 	m, _ := pipelineTest(t, t.TempDir(), 6, c)
-	h := handler(m, metrics.NewRegistry(), nil, sum)
+	h := handler(m, metrics.NewRegistry(), nil, sum, nil)
 	body := `{"version":"4","status":"firing","alerts":[{"status":"firing","labels":{"alertname":"AlertPipelineHeartbeat"}}]}`
 	do := func(method, path, authz string) int {
 		var r *http.Request

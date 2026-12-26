@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# Evaluators of the registry of expected signals (pkg/expectations/evaluators.go)
+# that nothing can provoke yet, because a later phase of S-MONITOR-MONITORS
+# builds them. scripts/check-monitors-can-fail.sh reads this file. It may only
+# shrink: a name here whose test exists fails the gate, and so does a name the
+# table no longer holds. The phase that builds an evaluator takes its line out
+# in the same commit. Nothing is added here without a ruling.
+#
+# name                                  built by
+unheaded_beat_state                     # Phase 5, the mailer's judgement of a beat

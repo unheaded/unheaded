@@ -18,7 +18,7 @@ import (
 	"unheaded/pkg/metrics/prom"
 )
 
-// The users file is the operator's: `user add|del`, `user key del` and
+// The users file is the operator's: `user add|passwd|del`, `user key del` and
 // `user mfa reset` replace it on the host while the issuer runs. The issuer
 // looks at the file before every read of its users (a password step, a key
 // step, an enrolment, a key check for a service) and loads it again when it
@@ -75,6 +75,16 @@ func stampOf(path string) fileStamp {
 		st.uid, st.gid = sys.Uid, sys.Gid
 	}
 	return st
+}
+
+// written is when the file system says this version was put in place: the
+// inode's change time, which nobody can set back. now is the answer for a
+// file that could not be examined.
+func (st fileStamp) written(now time.Time) time.Time {
+	if st.ctime == 0 {
+		return now
+	}
+	return time.Unix(0, st.ctime)
 }
 
 // syncUsers loads the users file again if it is not the file last looked

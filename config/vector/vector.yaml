@@ -466,11 +466,22 @@ sinks:
   # cmd/logstore-writer, which inserts them into The Well
   # (unheaded_ops.log_events, 14 days). That copy is derived; ClickHouse
   # above stays the record. So this sink, and this sink only, drops when it
-  # cannot keep up: a memory buffer of 5,000 rows, drop_newest, bounded
-  # retries, no acknowledgements. A stopped, refusing or silent writer costs
-  # rows in the Well copy and nothing else: the other sink still gets every
-  # row (scripts/test-vector-config.sh runs this block against a writer that
-  # never answers). West only: vector-east.yaml has no such sink. Off
+  # cannot keep up: drop_newest, bounded retries, no acknowledgements. A
+  # stopped, refusing or silent writer costs rows in the Well copy and nothing
+  # else: the other sink still gets every row (scripts/test-vector-config.sh
+  # runs this block against a writer that never answers).
+  #
+  # The buffer is on disk and holds a start of the host. Vector then reads in
+  # seconds what the journal wrote since it last ran, up to 143,000 lines on
+  # west, and the writer takes 6,000 rows a minute and answers 429 past that.
+  # With 5,000 rows in memory and three retries west lost rows at ten of
+  # eleven starts, 127,000 at the worst (2026-12-14). A row is about 1.3 KB,
+  # so 512 MiB is some 300,000 of them; the backlog is stored within half an
+  # hour of the start. A batch is tried for about an hour before it is given
+  # up: a stopped writer comes back within that, and one bad batch does not
+  # hold the sink for ever. The writer counts a row that arrives twice as a
+  # duplicate. The same script runs this block against a writer that answers
+  # 429. West only: vector-east.yaml has no such sink. Off
   # switch: delete this block and well_rows, `docker compose up -d vector`.
   well_logs:
     type: http
@@ -496,13 +507,13 @@ sinks:
       max_bytes: 4194304
       timeout_secs: 5
     buffer:
-      type: memory
-      max_events: 5000
+      type: disk
+      max_size: 536870912
       when_full: drop_newest
     request:
       concurrency: 1
       timeout_secs: 10
-      retry_attempts: 3
+      retry_attempts: 360
       retry_max_duration_secs: 10
 
   # Scraped by monitoring/prometheus as job vector. compose publishes it on

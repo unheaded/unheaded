@@ -77,7 +77,7 @@ type config struct {
 	// wc is the process's one Wotan client (main builds it; ADR-147 Phase 7).
 	wc *wotanClient.Client
 	// crit holds deploys while a critical alert fires (ADR-147 Phase 8).
-	crit *critalert.Tracker
+	hold sword.ChangeHold
 }
 
 func envOr(getenv func(string) string, k, def string) string {
@@ -169,11 +169,26 @@ func build(c config, log *zerolog.Logger) (*sword.Service, error) {
 	if c.wotanHTTP != "" && c.wc != nil {
 		cfg.Publisher = sword.NewWotanPublisher(c.wc)
 	}
-	if c.crit != nil {
-		cfg.Hold = c.crit
+	if c.hold != nil {
+		cfg.Hold = c.hold
 	}
 	return sword.New(cfg)
 }
+
+// deployHold attaches to alerts.critical: no deploy starts while a critical
+// alert fires, for one an outsider can fire a bounded time only
+// (pkg/critalert, outsider.go).
+func deployHold(ctx context.Context, bus critalert.Subscriber, getenv func(string) string) (sword.ChangeHold, error) {
+	t := critalert.Attach(ctx, bus, serviceName)
+	if err := t.BoundOutsiders(getenv); err != nil {
+		return nil, err
+	}
+	return changeHold{t}, nil
+}
+
+type changeHold struct{ t *critalert.Tracker }
+
+func (h changeHold) Hold() (bool, string) { return h.t.HoldChange() }
 
 // openWellHistory connects as the ops writer and checks migration 039.
 var openWellHistory = func(c config) (sword.History, error) {
@@ -243,7 +258,9 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	c.crit = critalert.Attach(ctx, c.wc, serviceName) // no deploy starts while one fires
+	if c.hold, err = deployHold(ctx, c.wc, os.Getenv); err != nil {
+		log.Fatal().Err(err).Msg("sword cannot start")
+	}
 	s, err := build(c, &log)
 	if err != nil {
 		log.Fatal().Err(err).Msg("sword cannot start")

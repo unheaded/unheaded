@@ -389,7 +389,8 @@ func main() {
 
 	// HTTP API for status queries. A bad auth configuration refuses to
 	// start rather than serve open (S-IRON-GATE Phase 6 recipe).
-	api, err := apiHandler(akira, *nodeID, auth.LoadServiceAuthConfig("akira"))
+	mux := apiMux(akira, *nodeID)
+	api, err := behindAuth(mux, auth.LoadServiceAuthConfig("akira"))
 	if err != nil {
 		log.Fatal().Err(err).Msg("auth configuration unusable (ADR-103)")
 	}
@@ -417,18 +418,17 @@ func main() {
 	// Daemon mode — run until signal
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	if err := watchReady(ctx, mux); err != nil {
+		log.Fatal().Err(err).Msg("readiness gauge: refusing to start")
+	}
 
 	akira.Run(ctx)
 	log.Info().Msg("Akira stopped")
 }
 
-// readyHandler serves /ready. Akira is ready once one full sweep has
-// completed: before that /api/v1/status is empty, and the first sweep waits
-// a whole HealthCheckInterval. A constant 200 would publish a readiness
-// nothing measured.
 // akiraAPI is what the HTTP API reads from the daemon (*health.Akira).
 type akiraAPI interface {
-	Sweeps() uint64
+	sweeper
 	GetStates() map[string]health.Verdict
 }
 
@@ -440,6 +440,22 @@ type akiraAPI interface {
 // runbooks and game days curl it. Akira has no write route; any write is
 // refused before a handler sees it.
 func apiHandler(a akiraAPI, node string, cfg auth.ServiceAuthConfig) (http.Handler, error) {
+	return behindAuth(apiMux(a, node), cfg)
+}
+
+func behindAuth(mux *http.ServeMux, cfg auth.ServiceAuthConfig) (http.Handler, error) {
+	return auth.NewServiceHandler(mux, cfg, auth.ServiceRoutes{OpenReads: []string{"/api/v1/status"}})
+}
+
+// watchReady starts Akira's readiness gauge: what mux's own /ready answers,
+// on the default registry that /metrics serves. Akira is outside the shared
+// middleware, which starts it for the services inside it (ADR-116).
+func watchReady(ctx context.Context, mux *http.ServeMux) error {
+	return httputil.WatchReady(ctx, "akira", nil, httputil.MuxReady(mux))
+}
+
+// apiMux holds the API's routes.
+func apiMux(a akiraAPI, node string) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", httputil.ProbeMethods(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -455,16 +471,36 @@ func apiHandler(a akiraAPI, node string, cfg auth.ServiceAuthConfig) (http.Handl
 		states := a.GetStates()
 		httputil.WriteJSON(w, http.StatusOK, states)
 	})
-	return auth.NewServiceHandler(mux, cfg, auth.ServiceRoutes{OpenReads: []string{"/api/v1/status"}})
+	return mux
 }
 
-func readyHandler(a interface{ Sweeps() uint64 }) http.Handler {
+// sweeper is what /ready reads.
+type sweeper interface {
+	Sweeps() uint64
+	LastSweep() time.Time
+}
+
+// readyHandler serves /ready. Akira is ready while its verdicts count: from
+// the first full sweep (the first waits a whole HealthCheckInterval, and
+// until then /api/v1/status is empty) for as long as the last one ended
+// within health.ReportFreshness, three intervals. After that the ballot
+// itself has dropped the votes, so a sweep that hangs is a no and not the
+// yes of an hour ago. What the sweep found is no part of it: a service that
+// is down is Akira at work. Nothing is asked and no lock is taken.
+func readyHandler(a sweeper) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		n := a.Sweeps()
-		if n == 0 {
+		why := ""
+		switch {
+		case n == 0:
+			why = "no completed sweep"
+		case time.Since(a.LastSweep()) > health.ReportFreshness:
+			why = "the last sweep is too old for its votes to count"
+		}
+		if why != "" {
 			w.WriteHeader(http.StatusServiceUnavailable)
-			fmt.Fprint(w, `{"status":"not_ready","reason":"no completed sweep"}`)
+			fmt.Fprintf(w, `{"status":"not_ready","reason":%q}`, why)
 			return
 		}
 		fmt.Fprintf(w, `{"status":"ready","sweeps":%d}`, n)

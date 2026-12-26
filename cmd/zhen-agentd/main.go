@@ -21,6 +21,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -83,7 +84,7 @@ func main() {
 		rateRPS          = flag.Float64("rate-limit", defaultRateLimitRPS, "per-IP requests/sec (0 disables)")
 		rateBurst        = flag.Int("rate-burst", defaultRateBurst, "per-IP rate-limit burst capacity (only used when -rate-limit > 0)")
 		noAuth           = flag.Bool("no-auth", false, "serve without authentication; only with a loopback -host and AUTH_ENABLED unset (dev). Without it, zhen-agentd exits 2 unless AUTH_ENABLED=true and AUTH_API_KEYS, AUTH_API_KEY_FILE or a trust dir (AUTH_TRUST_DIR) is set")
-		auditWell        = flag.Bool("audit-well", false, "record one llm_requests row per llama-server call and one audit_events row per Champion gate decision in the Well (DSN from env WELL_AUDIT_DSN for the audit_events rows, WELL_OPS_DSN for the llm_requests rows or both)")
+		auditWell        = flag.Bool("audit-well", false, "record one llm_requests row per llama-server call and one audit_events row per Champion gate decision in the Well (DSNs from env WELL_AUDIT_DSN for the audit_events rows, WELL_OPS_DSN for the llm_requests rows)")
 		confirmQ         = flag.Bool("confirm-queue", false, "queue agent-loop writes the gate refuses pending confirmation in the Well (unheaded_zhen.zhen_pending_confirmations, DSN from env WELL_ZHEN_DSN) instead of denying them; Stevie decides with `zhen-claude confirm`")
 		auditWotan       = flag.Bool("audit-wotan", false, "also publish those records on Wotan (zhen.llm.requests, zhen.audit.toolcalls; HTTP host:port from env WOTAN_ADDR)")
 		memoryStore      = flag.String("memory-store", "none", "memory backend for /api/v1/memory/recall and /remember (zhen-cli /recall, /remember): none (503) | pg (unheaded_zhen.zhen_memories, DSN from env WELL_ZHEN_DSN)")
@@ -258,12 +259,8 @@ func main() {
 			execSnaps = pgstore.New(edb).RequireWriter(ExecRole)
 		}
 	}
-	if xf.on && aud.wellMissing() {
-		// Wotan keeps nothing, so it does not stand in for the trail.
-		fatal("confirm-execute: -audit-well was asked for and the Well's audit trail is not there: no approved call runs without it")
-	}
 	var revAPI *revertAPI
-	if x, err := buildExecutor(xf, execQueue, rootAbs, pool.store, execSnaps, *actionStore, aud.auditor, xlog); err != nil {
+	if x, err := buildExecutor(xf, execQueue, rootAbs, pool.store, execSnaps, *actionStore, aud, xlog); err != nil {
 		fatal("confirm-execute: %v", err)
 	} else if x != nil {
 		xlog.Warn("executor: on", "root", rootAbs, "approver_key", xf.key, "max_age", xf.maxAge.String())
@@ -358,6 +355,9 @@ func main() {
 
 	schedCtx, stopSched := context.WithCancel(context.Background())
 	defer stopSched()
+	if err := watchReady(schedCtx, srv.ready); err != nil {
+		fatal("readiness gauge: %v", err)
+	}
 	schedDone := make(chan struct{})
 	if *schedOn {
 		schedLog := slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("service", "zhen-agentd", "component", "scheduler")
@@ -557,7 +557,15 @@ func buildActionStore(kind string) (champion.ActionStore, error) {
 		return &stderrActionStore{}, nil
 	case "pg", "postgres", "postgresql":
 		// zhen_actions lives in unheaded_zhen (ADR-149): the shared Zhen pool.
-		db, err := pools.zhen(context.Background(), "-action-store=pg")
+		// The first use of the Well at a start: the pool that answers here
+		// is the one everything after it shares.
+		var db *sql.DB
+		err := database.AtStart(context.Background(), func(why error, waited time.Duration) {
+			fmt.Fprintf(os.Stderr, "zhen-agentd: the Well is not there yet, waiting for it (%s so far): %v\n", waited.Round(time.Second), why)
+		}, func(ctx context.Context) (err error) {
+			db, err = pools.zhen(ctx, "-action-store=pg")
+			return err
+		})
 		if err != nil {
 			return nil, err
 		}

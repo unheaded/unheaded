@@ -17,7 +17,8 @@
 #
 # The well_logs sink (the measured week's second copy, in The Well) is run
 # against a writer that never answers: every row must still reach the other
-# sink.
+# sink. And against one that answers as the real one does at a start of the
+# host, 429 past its cap: every row of the backlog must reach it.
 #
 # Needs docker; without it this FAILS (exit 2), it never passes by skipping.
 set -uo pipefail
@@ -63,13 +64,16 @@ PY
 # this image with the network off, against the worst writer: one that takes
 # the connection and never answers (a TCP listener inside the same Vector,
 # under the writer's name), so every request runs to its timeout. A file
-# sink stands in for ClickHouse on the same input. 20,000 rows, four times
-# the sink's buffer, must all reach the file sink meanwhile. With
-# `when_full: block` there instead, the file sink stalls behind the full
-# buffer and this fails (tried 2026-11-10). East must not carry the sink.
+# sink stands in for ClickHouse on the same input. The buffer is one of 5,000
+# rows in memory with the block's own when_full: 20,000 rows fill it, where
+# they are nothing to the 512 MiB on disk. All of them must reach the file sink
+# meanwhile. With `when_full: block` in vector.yaml the file sink stalls behind
+# the full buffer and this fails (tried 2026-11-10 and 2026-12-26). East must
+# not carry the sink.
 iso="$(mktemp -d)"
 ISO_NAME="vector-isolation-$$"
-trap 'docker rm -f "$ISO_NAME" >/dev/null 2>&1; rm -rf "$iso"' EXIT
+START_NAME="vector-start-$$"
+trap 'docker rm -f "$ISO_NAME" "$START_NAME" >/dev/null 2>&1; rm -rf "$iso"' EXIT
 if python3 - "$REPO_ROOT/config/vector/vector.yaml" "$REPO_ROOT/config/vector/vector-east.yaml" "$iso/vector.yaml" <<'ISOPY'
 import sys, yaml
 west = yaml.safe_load(open(sys.argv[1]))
@@ -82,7 +86,7 @@ if "well_logs" in east.get("sinks", {}):
 rows = west.get("transforms", {}).get("well_rows", {})
 if sink.get("inputs") != ["well_rows"] or rows.get("inputs") != west["sinks"]["clickhouse"].get("inputs"):
     sys.exit("[FAIL] well_logs must read well_rows, and well_rows what clickhouse reads: the Well copy is the redacted rows, less the relayed ones")
-sink = dict(sink, inputs=["rows"])
+sink = dict(sink, inputs=["rows"], buffer={"type": "memory", "max_events": 5000, "when_full": sink["buffer"].get("when_full", "block")})
 yaml.safe_dump({
     "data_dir": "/out/data",
     "sources": {
@@ -122,6 +126,74 @@ then
 else
 	rc=1
 fi
+
+# A start of the host. Vector reads what the journal wrote since it last ran
+# in seconds (143,000 lines on west, 2026-12-14); logstore-writer takes 6,000
+# rows a minute and answers 429 past that. West lost up to 127,000 rows of a
+# start that way (a memory buffer of 5,000 rows, three retries). Here 15,000
+# rows come at once and the writer, a few lines of perl in the same image,
+# takes 20 batches in 15 seconds and answers 429 until they are over: longer
+# than three retries last, as the real one's minute is. Every row must
+# arrive, inside the memory compose gives Vector. Only the address differs
+# from vector.yaml's block: plain HTTP on loopback.
+start="$iso/start"
+mkdir -p "$start/data"
+cat >"$start/writer.pl" <<'PERL'
+use strict; use warnings; use IO::Socket::INET;
+my $s = IO::Socket::INET->new(LocalAddr => "127.0.0.1", LocalPort => 19140, Listen => 16, ReuseAddr => 1) or die "listen: $!";
+my ($rows, $refused, $window, $taken) = (0, 0, 0, 0);
+while (my $c = $s->accept) {
+    while (defined(my $line = <$c>)) {
+        my ($len, $chunked) = (0, 0);
+        while (defined($line = <$c>) && $line !~ /^\r?$/) {
+            $len = $1 if $line =~ /^content-length:\s*(\d+)/i;
+        }
+        my $body = "";
+        read($c, $body, $len) if $len;
+        if (int(time / 15) != $window) { ($window, $taken) = (int(time / 15), 0) }
+        my $code = "200 OK";
+        if (++$taken > 20) { $code = "429 Too Many Requests"; $refused++ }
+        else { $rows += () = $body =~ /\n|\z(?<=[^\n])/g }
+        print $c "HTTP/1.1 $code\r\nContent-Length: 0\r\n\r\n"; $c->flush;
+        open my $o, ">", "/out/count.new" or die; print $o "$rows $refused\n"; close $o; rename "/out/count.new", "/out/count";
+    }
+}
+PERL
+if python3 - "$REPO_ROOT/config/vector/vector.yaml" "$start/vector.yaml" <<'STARTPY'
+import sys, yaml
+sink = yaml.safe_load(open(sys.argv[1]))["sinks"]["well_logs"]
+sink = {k: v for k, v in sink.items() if k != "tls"}
+sink.update(inputs=["rows"], uri="http://127.0.0.1:19140/ingest")
+yaml.safe_dump({
+    "data_dir": "/out/data",
+    "sources": {"rows": {"type": "demo_logs", "format": "json", "interval": 0, "count": 15000}},
+    "sinks": {"well_logs": sink},
+}, open(sys.argv[2], "w"))
+STARTPY
+then
+	docker run -d --name "$START_NAME" --network none --memory 256m \
+		--user "$(id -u):$(id -g)" \
+		-e LOGSTORE_INGEST_TOKEN=placeholder \
+		-v "$start:/out" --entrypoint sh \
+		"$IMAGE" -c 'perl /out/writer.pl & sleep 1; exec vector --config /out/vector.yaml' >/dev/null || rc=1
+	got=0
+	refused=0
+	for _ in $(seq 1 90); do
+		[[ -f "$start/count" ]] && read -r got refused <"$start/count"
+		[[ "$got" -ge 15000 ]] && break
+		sleep 1
+	done
+	if [[ "$got" -eq 15000 && "$refused" -gt 0 ]]; then
+		echo "[PASS] well_logs at a start: all 15000 rows of the backlog reached a writer that answered 429 $refused times"
+	else
+		echo "[FAIL] well_logs at a start: $got of 15000 rows reached a writer that answered 429 $refused times in 90s" >&2
+		docker logs "$START_NAME" 2>&1 | grep -v INFO | tail -5 >&2
+		rc=1
+	fi
+else
+	rc=1
+fi
+
 if [[ $rc -eq 0 ]]; then
 	echo "[PASS] vector.yaml and vector-east.yaml validate, transforms match, and ${#tests[@]} test file(s) pass in ${IMAGE}"
 else

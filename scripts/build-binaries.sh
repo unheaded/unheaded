@@ -57,6 +57,8 @@ unheaded-cli        ./cmd/unheaded-cli
 compliance-evidence ./cmd/compliance-evidence
 audit-sender        ./cmd/audit-sender
 audit-receiver      ./cmd/audit-receiver
+warden              ./cmd/warden
+alert-mailer        ./cmd/alert-mailer
 "
 # Run by a unit but not built here: an upstream release binary.
 THIRD_PARTY="node_exporter vor"

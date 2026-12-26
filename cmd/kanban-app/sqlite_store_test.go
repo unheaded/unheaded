@@ -19,6 +19,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite" // Pure Go SQLite driver — no CGO
+
+	"unheaded/pkg/database"
 )
 
 // The SQLite store's own errors (the Well's are in store.go).
@@ -351,32 +353,61 @@ func (s *Store) SaveTask(task *Task) error {
 	return nil
 }
 
+// CreateTask, ChangeTask and DeleteTask are the Well's rule (cardWriter) on
+// this fixture. Its times have whole seconds.
+func (s *Store) CreateTask(task *Task) (*Task, error) {
+	if task == nil {
+		return nil, ErrStoreNilTask
+	}
+	if _, err := s.GetTask(task.ID); err == nil {
+		return nil, ErrStoreExists
+	} else if !errors.Is(err, ErrStoreNotFound) {
+		return nil, err
+	}
+	if err := s.SaveTask(task); err != nil {
+		return nil, err
+	}
+	return s.GetTask(task.ID)
+}
+
+func (s *Store) asSeen(id string, seen time.Time) (*Task, error) {
+	now, err := s.GetTask(id)
+	if err != nil {
+		return nil, err
+	}
+	if !now.UpdatedAt.Equal(seen) {
+		return nil, &cardConflict{Now: *now}
+	}
+	return now, nil
+}
+
+func (s *Store) ChangeTask(id string, seen time.Time, c database.CardChange) (*Task, error) {
+	now, err := s.asSeen(id, seen)
+	if err != nil {
+		return nil, err
+	}
+	applyChange(now, c)
+	if err := s.SaveTask(now); err != nil {
+		return nil, err
+	}
+	return s.GetTask(id)
+}
+
 // DeleteTask removes a task by ID.
-func (s *Store) DeleteTask(id string) error {
+func (s *Store) DeleteTask(id string, seen time.Time) error {
 	if id == "" {
 		return ErrStoreEmptyTaskID
 	}
-
+	if _, err := s.asSeen(id, seen); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.checkOpen(); err != nil {
 		return err
 	}
-
-	result, err := s.db.Exec("DELETE FROM tasks WHERE id = ?", id)
-	if err != nil {
-		return fmt.Errorf("delete task %s: %w", id, err)
-	}
-
-	rows, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("check delete result: %w", err)
-	}
-	if rows == 0 {
-		return ErrStoreNotFound
-	}
-
-	return nil
+	_, err := s.db.Exec("DELETE FROM tasks WHERE id = ?", id)
+	return err
 }
 
 // TaskCount returns the number of tasks in the store.

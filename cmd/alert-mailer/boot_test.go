@@ -125,7 +125,7 @@ func TestBootUnreportedIsADigestLine(t *testing.T) {
 	if d.Subject != "[digest] 0 open, west booted" {
 		t.Fatalf("subject %q", d.Subject)
 	}
-	const line = "west booted 2026-11-21 01:44Z; stack down; previous shutdown: not clean\n"
+	const line = "west booted Nov 20 19:44 CST; stack down; previous shutdown: not clean\n"
 	if !strings.HasPrefix(d.Body, line) {
 		t.Fatalf("the digest must open with %q:\n%s", line, d.Body)
 	}
@@ -173,8 +173,8 @@ func TestBootTwoSinceLastDigest(t *testing.T) {
 	if d.Subject != "[digest] 0 open, west booted 2 times" {
 		t.Fatalf("subject %q", d.Subject)
 	}
-	want := "west booted 2026-11-20 22:44Z; stack down at boot; previous shutdown: not clean\n" +
-		"west booted 2026-11-21 01:44Z; stack up since 2026-11-21 14:02Z; previous shutdown: clean\n\n"
+	want := "west booted Nov 20 16:44 CST; stack down at boot; previous shutdown: not clean\n" +
+		"west booted Nov 20 19:44 CST; stack up since Nov 21 08:02 CST; previous shutdown: clean\n\n"
 	if !strings.HasPrefix(d.Body, want) {
 		t.Fatalf("want the digest to open with\n%s\ngot\n%s", want, d.Body)
 	}
@@ -224,7 +224,7 @@ func TestBootDryRunRecordsAndSendsNothing(t *testing.T) {
 		}
 	}
 	if len(digests) != 1 || digests[0].Outcome != "dry-run" || digests[0].Subject != "[digest] 0 open, west booted" ||
-		!strings.Contains(digests[0].Body, "west booted 2026-11-21 01:44Z; ") {
+		!strings.Contains(digests[0].Body, "west booted Nov 20 19:44 CST; ") {
 		t.Fatalf("outbox digests: %+v", digests)
 	}
 	bt.at(t, digestAt.Add(24*time.Hour))
@@ -252,7 +252,7 @@ func TestBootLineStackState(t *testing.T) {
 		want  string
 	}{
 		{"down now", "down", hostState(fresh, 0, bootAt), "stack down"},
-		{"up now, down at boot", "down", hostState(fresh, 2, up), "stack up since 2026-11-21 14:02Z"},
+		{"up now, down at boot", "down", hostState(fresh, 2, up), "stack up since Nov 21 08:02 CST"},
 		{"partly up", "down", hostState(fresh, 1, up), "stack partly up (1 of 2 containers running)"},
 		{"no host state", "down", "", "stack down at boot (no current host state)"},
 		{"host state stale", "up", hostState(digestAt.Add(-6*time.Minute), 0, bootAt), "stack up at boot (no current host state)"},
@@ -262,7 +262,7 @@ func TestBootLineStackState(t *testing.T) {
 		// A service the record lists as never counting (BOOT_EVENT_ONESHOT:
 		// a one-shot, or one that runs only on demand) is stopped: still up.
 		{"an on-demand service is stopped", "down", hostState(fresh, 2, up) +
-			"unheaded_container_running{name=\"unheaded-sword\",project=\"unheaded-dev\",service=\"sword\"} 0\n", "stack up since 2026-11-21 14:02Z"},
+			"unheaded_container_running{name=\"unheaded-sword\",project=\"unheaded-dev\",service=\"sword\"} 0\n", "stack up since Nov 21 08:02 CST"},
 		{"an unlisted service is stopped", "down", hostState(fresh, 2, up) +
 			"unheaded_container_running{name=\"unheaded-kanban\",project=\"unheaded-dev\",service=\"kanban\"} 0\n", "stack partly up (2 of 3 containers running)"},
 	}
@@ -275,7 +275,7 @@ func TestBootLineStackState(t *testing.T) {
 		// A stale host_state.prom on a day the pipeline is fine: the test
 		// for "stale" moves the last run, not the clock.
 		bt.at(t, digestAt)
-		want := "west booted 2026-11-21 01:44Z; " + tc.want + "; previous shutdown: planned\n"
+		want := "west booted Nov 20 19:44 CST; " + tc.want + "; previous shutdown: planned\n"
 		if len(bt.f.sent) != 1 || !strings.HasPrefix(bt.f.sent[0].Body, want) {
 			t.Errorf("%s: want %q, got %+v", tc.name, want, bt.f.sent)
 		}
@@ -283,7 +283,7 @@ func TestBootLineStackState(t *testing.T) {
 }
 
 // A digest a cap held back did not report the boot: the next one carries it.
-func TestBootHeldDigestKeepsTheBoot(t *testing.T) {
+func TestASpentCapHoldsNeitherDigestNorBoot(t *testing.T) {
 	bt := newBootTest(t, "send")
 	bt.cfg.MaxPerDay, bt.cfg.Delivery = 1, "immediate"
 	bt.restart(t)
@@ -293,14 +293,13 @@ func TestBootHeldDigestKeepsTheBoot(t *testing.T) {
 	if err := page(bt.m, alert("firing", "wotan", "fast")); err != nil { // the day's one mail
 		t.Fatal(err)
 	}
+	// The cap is spent and the digest goes all the same (review 2026-12-26):
+	// held, anybody who can cause mail could switch the digest off every day.
 	bt.at(t, digestAt)
-	if len(bt.f.sent) != 1 || strings.Contains(bt.f.sent[0].Body, "booted") {
-		t.Fatalf("want the page only: %+v", bt.f.sent)
+	if len(bt.f.sent) != 2 || !strings.Contains(bt.f.sent[1].Body, "west booted Nov 20 19:44 CST; ") || !strings.Contains(bt.f.sent[1].Body, "the day's one digest is not held behind other mail") {
+		t.Fatalf("a spent cap held the digest or its boot: %+v", bt.f.sent[len(bt.f.sent)-1])
 	}
 	bt.at(t, digestAt.Add(24*time.Hour))
-	if len(bt.f.sent) != 2 || !strings.Contains(bt.f.sent[1].Body, "west booted 2026-11-21 01:44Z; ") {
-		t.Fatalf("the held digest lost the boot: %+v", bt.f.sent[len(bt.f.sent)-1])
-	}
 	bt.at(t, digestAt.Add(48*time.Hour))
 	for _, s := range bt.f.sent[2:] {
 		if strings.Contains(s.Body, "booted") {
@@ -372,7 +371,7 @@ func TestBootRecordsAreChecked(t *testing.T) {
 	bt = newBootTest(t, "send")
 	bt.write(t, bt.events, strings.Replace(bootRecord(bootA, bootAt, "exploded", "sideways"), `"host":"west"`, `"host":"east"`, 1))
 	bt.at(t, digestAt)
-	want := "east booted 2026-11-21 01:44Z; stack state unknown at boot (no current host state); previous shutdown: unknown\n"
+	want := "east booted Nov 20 19:44 CST; stack state unknown at boot (no current host state); previous shutdown: unknown\n"
 	if len(bt.f.sent) != 1 || !strings.HasPrefix(bt.f.sent[0].Body, want) {
 		t.Fatalf("want %q, got %+v", want, bt.f.sent)
 	}

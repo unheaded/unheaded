@@ -91,6 +91,17 @@ func (g *wellGate) store() TaskStore {
 	return g.st
 }
 
+// storeAs is st as a T when the store has that ability, looking behind the
+// Well's gate. The server holds the gate, so asserting on its store finds only
+// what the gate itself has. False while the Well is not connected.
+func storeAs[T any](st TaskStore) (T, bool) {
+	if g, ok := st.(*wellGate); ok {
+		st = g.store()
+	}
+	t, ok := st.(T)
+	return t, ok
+}
+
 // ready reports whether the Well is connected.
 func (g *wellGate) ready() bool { return g.store() != nil }
 
@@ -140,18 +151,75 @@ func (g *wellGate) GetTask(id string) (*Task, error) {
 	return nil, errWellUnavailable
 }
 
-func (g *wellGate) SaveTask(task *Task) error {
+func (g *wellGate) CreateTask(task *Task) (*Task, error) {
 	if st := g.store(); st != nil {
-		return st.SaveTask(task)
+		return st.CreateTask(task)
+	}
+	return nil, errWellUnavailable
+}
+
+func (g *wellGate) ChangeTask(id string, seen time.Time, c database.CardChange) (*Task, error) {
+	if st := g.store(); st != nil {
+		return st.ChangeTask(id, seen, c)
+	}
+	return nil, errWellUnavailable
+}
+
+func (g *wellGate) DeleteTask(id string, seen time.Time) error {
+	if st := g.store(); st != nil {
+		return st.DeleteTask(id, seen)
 	}
 	return errWellUnavailable
 }
 
-func (g *wellGate) DeleteTask(id string) error {
-	if st := g.store(); st != nil {
-		return st.DeleteTask(id)
+// Digest implements digester.
+func (g *wellGate) Digest(ctx context.Context) (string, error) {
+	st := g.store()
+	if st == nil {
+		return "", errWellUnavailable
 	}
-	return errWellUnavailable
+	if d, ok := st.(digester); ok {
+		return d.Digest(ctx)
+	}
+	return "", errNoDigest
+}
+
+func (g *wellGate) archive() (archiveStore, error) {
+	st := g.store()
+	if st == nil {
+		return nil, errWellUnavailable
+	}
+	if a, ok := st.(archiveStore); ok {
+		return a, nil
+	}
+	return nil, errNoArchive
+}
+
+// GetDeletedTasks implements archiveStore.
+func (g *wellGate) GetDeletedTasks() ([]Task, error) {
+	a, err := g.archive()
+	if err != nil {
+		return nil, err
+	}
+	return a.GetDeletedTasks()
+}
+
+// GetArchivedTasks implements archiveStore.
+func (g *wellGate) GetArchivedTasks() ([]Task, error) {
+	a, err := g.archive()
+	if err != nil {
+		return nil, err
+	}
+	return a.GetArchivedTasks()
+}
+
+// RestoreTask implements archiveStore.
+func (g *wellGate) RestoreTask(id string, seen time.Time) (*Task, error) {
+	a, err := g.archive()
+	if err != nil {
+		return nil, err
+	}
+	return a.RestoreTask(id, seen)
 }
 
 func (g *wellGate) TaskCount() (int, error) {
@@ -159,6 +227,34 @@ func (g *wellGate) TaskCount() (int, error) {
 		return st.TaskCount()
 	}
 	return 0, errWellUnavailable
+}
+
+// NewestChange asks the Well when the board last changed.
+func (g *wellGate) NewestChange(ctx context.Context) (time.Time, bool, error) {
+	if st := g.store(); st != nil {
+		return newestChange(ctx, st)
+	}
+	return time.Time{}, false, errWellUnavailable
+}
+
+// pinger is a store that can say whether it answers.
+type pinger interface {
+	Ping(ctx context.Context) error
+}
+
+var _ pinger = (*PgStore)(nil) // the board's real store must say it
+
+// Ping asks the Well whether it answers. A store that cannot be asked (a
+// test's) is as good as its being there.
+func (g *wellGate) Ping(ctx context.Context) error {
+	st := g.store()
+	if st == nil {
+		return errWellUnavailable
+	}
+	if p, ok := st.(pinger); ok {
+		return p.Ping(ctx)
+	}
+	return nil
 }
 
 func (g *wellGate) Close() error {

@@ -17,7 +17,12 @@
 #   7. VictoriaMetrics source: 50 series two minutes old; backup, then the
 #      drill passes; a flipped byte is refused
 #   8. CH_BACKUP_OTHER_DISK=1 with the sets on the data's disk: "refusing"
-#   9. no ch-drill-* or vm-drill-* container is left
+#   9. a set of the old layout (side files and LATEST in ClickHouse's own
+#      directory) is taken over by the next run and its drill passes
+#  10. a link and a pipe that ClickHouse's directory holds in the place of
+#      LATEST and the side files are not looked at: the drill passes, and what
+#      the link points to is in no log
+#  11. no ch-drill-* or vm-drill-* container is left
 #
 # Needs docker, jq, curl, python3. The temporary directory is made under
 # STORE_TEST_TMP (default /var/tmp), which must be on a real disk for case 8
@@ -40,10 +45,12 @@ T="$(mktemp -d -p "${STORE_TEST_TMP:-/var/tmp}" store-backups-test.XXXXXX)"
 CH="store-test-ch-$$" VM="store-test-vm-$$"
 cleanup() {
 	"${DOCKER[@]}" rm -f "$CH" "$VM" >/dev/null 2>&1 || true
+	chmod -R u+w "$T" # a set is read-only
 	rm -rf -- "$T"
 }
 trap cleanup EXIT
-mkdir -p "$T/chdata" "$T/chsets" "$T/vmdata" "$T/vmauth" "$T/vmsets" "$T/prom"
+mkdir -m 0700 "$T/chsets" "$T/vmsets"
+mkdir -p "$T/chdata" "$T/chdrop" "$T/vmdata" "$T/vmauth" "$T/prom"
 fails=0
 pass() { echo "[PASS] $*"; }
 fail() { echo "[FAIL] $*"; fails=$((fails + 1)); }
@@ -54,10 +61,11 @@ damage() {
 	local b
 	b="$(od -An -tu1 -N1 "$1" | tr -d ' ')"
 	[[ "$b" =~ ^[0-9]+$ ]] || { echo "damage: cannot read $1" >&2; return 1; }
+	chmod u+w "$1"
 	printf "\\$(printf '%03o' $((b ^ 255)))" | dd of="$1" bs=1 seek=0 count=1 conv=notrunc status=none
 }
 
-export CH_CONTAINER="$CH" CH_BACKUP_DIR="$T/chsets" CH_UID="$U" CH_BACKUPS_XML="$R/config/clickhouse/backups.xml" \
+export CH_CONTAINER="$CH" CH_BACKUP_DIR="$T/chdrop" CH_SETS_DIR="$T/chsets" CH_UID="$U" CH_BACKUPS_XML="$R/config/clickhouse/backups.xml" \
 	CH_DRILL_SCRATCH="$T/chscratch" CH_BACKUP_OTHER_DISK=0 STORE_METRICS_DIR="$T/prom"
 export VM_CONTAINER="$VM" VM_BACKUP_DIR="$T/vmsets" VM_UID="$U" VM_DRILL_SCRATCH="$T/vmscratch" VM_BACKUP_OTHER_DISK=0
 
@@ -65,7 +73,7 @@ export VM_CONTAINER="$VM" VM_BACKUP_DIR="$T/vmsets" VM_UID="$U" VM_DRILL_SCRATCH
 "${DOCKER[@]}" run -d --name "$CH" --network none --user "$U:$U" --read-only \
 	--tmpfs /tmp:size=64m --tmpfs "/var/log/clickhouse-server:uid=$U,gid=$U,size=16m" \
 	--tmpfs "/etc/clickhouse-server/users.d:uid=$U,gid=$U,size=1m" \
-	-v "$T/chdata:/var/lib/clickhouse" -v "$T/chsets:/backups" \
+	-v "$T/chdata:/var/lib/clickhouse" -v "$T/chdrop:/backups" \
 	-v "$R/config/clickhouse/backups.xml:/etc/clickhouse-server/config.d/backups.xml:ro" "$CH_IMAGE" >/dev/null
 chq() { "${DOCKER[@]}" exec -i "$CH" clickhouse-client --multiquery "$@"; }
 up=0
@@ -145,9 +153,39 @@ fi
 out="$(CH_BACKUP_OTHER_DISK=1 "$B/clickhouse-backup.sh" 2>&1)" && fail "8 a set on the data's disk was written" ||
 	{ grep -q 'refusing' <<<"$out" && pass "8 refusing: same disk" || fail "8 wrong refusal: $out"; }
 
-# 9. Nothing left behind.
-left="$("${DOCKER[@]}" ps -a -q --filter name=ch-drill- --filter name=vm-drill-)"
-[[ -z "$left" ]] && pass "9 no drill container left" || fail "9 drill containers left: $left"
+# 9. The old layout: one set moved to where the scripts before 2026-12-26
+# kept it, with the sets' own directory without it.
+name="$(cat "$T/chsets/LATEST")"
+if [[ -n "$name" ]]; then
+	sleep 1
+	chmod -R u+w "$T/chsets/$name"
+	mv "$T/chsets/$name" "$T/chsets/$name.SHA256SUMS" "$T/chsets/$name.meta.env" "$T/chsets/LATEST" "$T/chdrop/"
+	if "$B/clickhouse-backup.sh" >"$T/ch9.log" 2>&1 && grep -q "taken over from the old layout: $name" "$T/ch9.log" &&
+		"$B/clickhouse-drill.sh" "$name" >"$T/chd9.log" 2>&1; then
+		pass "9 a set of the old layout is taken over and restored"
+	else
+		fail "9 old layout: $(tail -3 "$T/ch9.log" "$T/chd9.log" 2>/dev/null)"
+	fi
+	# 10. What ClickHouse's directory holds is not followed.
+	echo "store-test-secret" >"$T/secret"
+	new="$(cat "$T/chsets/LATEST")"
+	ln -sf "$T/secret" "$T/chdrop/LATEST"
+	ln -s "$T/secret" "$T/chdrop/$new.meta.env"
+	mkfifo "$T/chdrop/$new.SHA256SUMS"
+	sleep 1
+	if "$B/clickhouse-drill.sh" >"$T/ch10.log" 2>&1 && "$B/clickhouse-backup.sh" >>"$T/ch10.log" 2>&1 && "$B/clickhouse-drill.sh" >>"$T/ch10.log" 2>&1 &&
+		! grep -q "store-test-secret" "$T/ch10.log" && [[ "$(<"$T/secret")" == store-test-secret ]]; then
+		pass "10 planted links and a pipe are not looked at"
+	else
+		fail "10 planted links: $(tail -3 "$T/ch10.log")"
+	fi
+else
+	fail "9 and 10: no set to begin with"
+fi
 
-echo "test-store-backups: 9 cases, $fails failure(s)"
+# 11. Nothing left behind.
+left="$("${DOCKER[@]}" ps -a -q --filter name=ch-drill- --filter name=vm-drill-)"
+[[ -z "$left" ]] && pass "11 no drill container left" || fail "11 drill containers left: $left"
+
+echo "test-store-backups: 11 cases, $fails failure(s)"
 ((fails == 0))

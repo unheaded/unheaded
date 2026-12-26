@@ -582,5 +582,91 @@ ok "--report-only does not stamp the version" sh -c '! grep -q "VERSION" "$1"' s
 ok "the full run stamps it" grep -qx "$(sed -nE '1s/^unheaded \(([^)]+)\) .*/\1/p' "$REPO_ROOT/debian/changelog")" "$F/bare-out/VERSION"
 ok "the release refuses to start without it" grep -q 'scripts/check-sbom-version.sh "$GITHUB_REF_NAME"' "$REPO_ROOT/.github/workflows/release.yml"
 
+# What the inventory was made from (ADR-116 R6): a full run writes a digest of
+# the dependency manifests, and --check-inputs holds the tree to it by what
+# the manifests hold, whatever the dates of their commits.
+ok "the full run writes the digest of its manifests" grep -q -E '^[0-9a-f]{64}  go\.mod$' "$F/bare-out/INPUTS.sha256"
+ok "--report-only does not write it" sh -c '! grep -q "INPUTS" "$1"' sh <(sed -n '/--report-only" \]/,/^fi$/p' "$REPO_ROOT/scripts/generate-sbom.sh")
+ok "the committed sbom/ was made from the manifests as they stand" "$REPO_ROOT/scripts/generate-sbom.sh" --check-inputs
+D="$T/digest"
+mkdir -p "$D"
+cp "$REPO_ROOT/sbom/INPUTS.sha256" "$D/"
+ok "--check-inputs reads the digest beside the inventory it is asked about" env SBOM_DIR="$D" "$REPO_ROOT/scripts/generate-sbom.sh" --check-inputs
+ok "... and writes nothing there" [ "$(find "$D" -type f | wc -l)" -eq 1 ]
+printf '%064d\n' 0 >"$D/INPUTS.sha256"
+not_ok "a digest of other manifests fails" env SBOM_DIR="$D" "$REPO_ROOT/scripts/generate-sbom.sh" --check-inputs
+rm "$D/INPUTS.sha256"
+not_ok "no digest at all fails" env SBOM_DIR="$D" "$REPO_ROOT/scripts/generate-sbom.sh" --check-inputs
+: >"$D/INPUTS.sha256"
+not_ok "an empty digest fails" env SBOM_DIR="$D" "$REPO_ROOT/scripts/generate-sbom.sh" --check-inputs
+
+# The same on a tree of its own, made by a full run there: every kind of
+# manifest is seen by what it names, and what the inventory does not read
+# (a comment, the toolchain line, a wheel's hash, testdata/) is not.
+I="$T/inputs-tree"
+mkdir -p "$I/scripts/lib" "$I/debian" "$I/tools/sub" "$I/crates/a" "$I/raft" "$I/pkg/testdata"
+cp "$REPO_ROOT/scripts/generate-sbom.sh" "$I/scripts/"
+cp "$REPO_ROOT/scripts/lib/sbom_licenses.py" "$I/scripts/lib/"
+cp "$REPO_ROOT/debian/changelog" "$I/debian/"
+printf 'module e.invalid/a\n\ngo 1.26.0\n\n// why this one\ntoolchain go1.27.4\n\nrequire e.invalid/dep v1.0.0\n' >"$I/go.mod"
+printf 'e.invalid/dep v1.0.0 h1:x\n' >"$I/go.sum"
+printf 'module e.invalid/sub\n' >"$I/tools/sub/go.mod"
+printf '[[package]]\nname = "own"\nversion = "0.1.0"\n' >"$I/crates/a/Cargo.lock"
+printf '# made by uv\npkg-a==1.0 \\\n    --hash=sha256:00\n    # via b\npkg-b==1.0\n' >"$I/raft/requirements.txt"
+printf 'module e.invalid/fixture\n' >"$I/pkg/testdata/go.mod"
+in_i() { git -C "$I" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
+in_i init -q
+in_i add -A
+in_i commit -q -m all
+PATH="$F/quietgo:$PATH" PYTHON_VENV='' CARGO_HOME="$C" "$I/scripts/generate-sbom.sh" >"$T/inputs.log" 2>&1
+ok "a full run on a tree of its own" [ $? -eq 0 ]
+check_i() { "$I/scripts/generate-sbom.sh" --check-inputs; }
+ok "the inventory it wrote holds" check_i
+same() { # same DESC FILE SED: the edit is none of what the inventory reads
+	sed -i "$3" "$I/$2"
+	ok "the edit of $2 is one ($1)" sh -c '! git -C "$1" diff --quiet -- "$2"' sh "$I" "$2"
+	ok "$1 changes nothing the inventory holds" check_i
+	in_i checkout -q -- "$2"
+}
+other() { # other DESC FILE SED: the edit is
+	sed -i "$3" "$I/$2"
+	not_ok "$1 is seen" check_i
+	ok "... and $2 is named" sh -c '"$1" --check-inputs 2>&1 | grep -qx "  $2"' sh "$I/scripts/generate-sbom.sh" "$2"
+	in_i checkout -q -- "$2"
+}
+same "a comment in go.mod" go.mod 's|^// why.*|// why another|'
+same "the toolchain line" go.mod 's|^toolchain .*|toolchain go1.27.5|'
+same "a wheel's hash" raft/requirements.txt 's|sha256:00|sha256:01|'
+same "a comment in the requirements" raft/requirements.txt 's|# made by uv|# made by uv 2|'
+same "a go.mod under testdata/" pkg/testdata/go.mod 's|fixture|fixture2|'
+other "another version in go.mod" go.mod 's|dep v1.0.0|dep v1.0.1|'
+other "a module that becomes indirect" go.mod 's|dep v1.0.0|& // indirect|'
+other "a line of go.sum" go.sum 's|v1.0.0|v1.0.1|'
+other "another module's go.mod" tools/sub/go.mod '$a require e.invalid/x v1.0.0'
+other "a Cargo.lock in a directory" crates/a/Cargo.lock 's|0.1.0|0.2.0|'
+other "another version in the requirements" raft/requirements.txt 's|pkg-a==1.0|pkg-a==1.1|'
+other "a package added to the requirements" raft/requirements.txt '$a pkg-c==1.0'
+rm "$I/crates/a/Cargo.lock"
+not_ok "a manifest that is gone is seen" check_i
+in_i checkout -q -- crates/a/Cargo.lock
+in_i mv raft/requirements.txt raft/other-requirements.txt
+not_ok "a manifest under another name is seen" check_i
+in_i reset -q --hard
+mkdir -p "$I/new"
+printf 'pkg-z==1.0\n' >"$I/new/requirements.txt"
+in_i add new/requirements.txt
+not_ok "a manifest that is new is seen" check_i
+in_i reset -q --hard
+# By a branch merged after the inventory was made, dated before it.
+in_i checkout -q -b side
+sed -i 's|0.1.0|0.3.0|' "$I/crates/a/Cargo.lock"
+GIT_AUTHOR_DATE='2020-01-01T00:00:00Z' GIT_COMMITTER_DATE='2020-01-01T00:00:00Z' in_i commit -q -am 'an old commit'
+in_i checkout -q -
+ok "before the merge the inventory holds" check_i
+in_i merge -q --no-ff -m merge side
+not_ok "a manifest that comes in by a merge is seen, whatever the date of its commit" check_i
+rm -rf "$I/.git"
+not_ok "no git, no pass" check_i
+
 [ "$fail" -eq 0 ] || exit 1
 echo "[PASS] sbom/SBOM.md is generated and current"

@@ -65,6 +65,7 @@ type Card struct {
 	Status      string
 	Type        string
 	Owner       string
+	Progress    int
 	Deleted     bool
 	Archived    bool
 	// OptInSHA256 is the text an operator handed over, by its CardSHA256;

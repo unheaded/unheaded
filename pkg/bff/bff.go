@@ -915,7 +915,7 @@ func AuthorizeOutgoing(out, in *http.Request, m *auth.ServiceTokenMinter, target
 	user := ""
 	if id := auth.IdentityFromContext(in.Context()); id != nil && id.Extra["auth_method"] == "session" {
 		user = id.Subject
-		opts = append(opts, auth.WithActor(user), auth.WithActorFactors(id.Roles, splitAMR(id.Extra["amr"])))
+		opts = append(opts, auth.WithActor(user), auth.WithActorFactors(id.Roles, splitAMR(id.Extra["amr"])), auth.WithActorAuthTime(authTimeOf(id)))
 	}
 	h, err := m.AuthorizationHeader(target, opts...)
 	if err != nil {

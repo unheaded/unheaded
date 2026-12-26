@@ -1,0 +1,3 @@
+# scripts/check-root-in-container-dirs.sh: commands a root unit's script gives a
+# path in a directory a container can write, and why that is safe. One a line:
+# script <TAB> the command as the gate prints it <TAB> reason. The list only shrinks.

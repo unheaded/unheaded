@@ -80,6 +80,8 @@ func allPorts(t *testing.T) map[string]int {
 		"AlertMailer":          AlertMailer,
 		"AlertMailerHeartbeat": AlertMailerHeartbeat,
 		"AuditReceiver":        AuditReceiver,
+		"Warden":               Warden,
+		"AlertMailerBeat":      AlertMailerBeat,
 		"LogstoreWriter":       LogstoreWriter,
 		"HeimdallMetrics":      HeimdallMetrics,
 	}

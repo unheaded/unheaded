@@ -262,7 +262,7 @@ func renderedRules(t *testing.T, edit func(*Policy)) []rule {
 // ADR-147 decision 4: a minute under a planned-stop mark for the SLO, or
 // for all, counts as good.
 func TestGoodHonoursPlannedStop(t *testing.T) {
-	want := `clamp_max(((avg(up{job="wotan"})) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|wotan"}) > bool time()) or on() vector(0)), 1)`
+	want := `clamp_max(((avg(up{job="wotan"})) or on() vector(0)) + ((max(unheaded_planned_stop_until_timestamp_seconds{scope=~"all|wotan"}) > bool time()) or on() vector(0)) + (count_over_time(slo:evaluated[15m]) < bool 13), 1)`
 	for _, r := range renderedRules(t, func(*Policy) {}) {
 		if r.Record == "slo:good" && r.Labels["slo"] == "wotan" {
 			if r.Expr != want {
@@ -272,6 +272,50 @@ func TestGoodHonoursPlannedStop(t *testing.T) {
 		}
 	}
 	t.Fatal("no slo:good for wotan")
+}
+
+// A start of the stack counts as good for start_grace. The rule that counts
+// the evaluations is the group's first, or the first minute is judged without
+// it; with no start_grace there is neither the rule nor the term.
+func TestStartGrace(t *testing.T) {
+	rules := renderedRules(t, func(*Policy) {})
+	if rules[0].Record != startRecord || rules[0].Expr != "vector(1)" {
+		t.Errorf("the group's first rule is %+v, want %s", rules[0], startRecord)
+	}
+	n := 0
+	for _, r := range rules {
+		if r.Record != "slo:good" {
+			continue
+		}
+		if n++; strings.Count(r.Expr, "count_over_time("+startRecord+"[15m]) < bool 13") != 1 {
+			t.Errorf("slo:good of %s has no grace: %s", r.Labels["slo"], r.Expr)
+		}
+	}
+	if n == 0 {
+		t.Error("no slo:good")
+	}
+	for _, r := range renderedRules(t, func(p *Policy) { p.StartGrace = "" }) {
+		if r.Record == startRecord || strings.Contains(r.Expr, startRecord) {
+			t.Errorf("no start_grace and %+v", r)
+		}
+	}
+	for v, ok := range map[string]bool{"": true, "5m": true, "60m": true, "4m": false, "61m": false, "1h": false, "15": false, "soon": false} {
+		p, err := loadPolicy(filepath.Join("..", "..", policyPath))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.StartGrace == "" {
+			t.Fatal("the repository's policy has no start_grace")
+		}
+		p.StartGrace = v
+		hit := false
+		for _, e := range p.validate() {
+			hit = hit || strings.Contains(e.Error(), "start_grace")
+		}
+		if hit == ok {
+			t.Errorf("start_grace %q: refused=%v, want %v", v, hit, !ok)
+		}
+	}
 }
 
 func countFor(rules []rule, slo string) (records map[string]int, burns int) {
@@ -413,6 +457,93 @@ func TestValidateBoot(t *testing.T) {
 		if hit == ok {
 			t.Errorf("state_max_age %q: refused=%v, want %v", v, hit, !ok)
 		}
+	}
+}
+
+// beat.silent_after and mailer.standby_delay (S-MONITOR-MONITORS Step 123):
+// absent is the mailer's default; a window of nothing, or one outside its
+// bounds, is refused. The mailer alone reads them; the repository's policy
+// carries them, with beat.immediate.
+func TestValidateBeat(t *testing.T) {
+	load := func() *Policy {
+		p, err := loadPolicy(filepath.Join("..", "..", policyPath))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	if p := load(); p.Beat.SilentAfter == "" || p.Beat.PlannedMax == "" || p.Mailer.StandbyDelay == "" || p.Mailer.ImmediatePastCap == nil {
+		t.Fatal("the repository's policy has no beat.silent_after, beat.planned_max, mailer.standby_delay or mailer.immediate_past_cap")
+	}
+	for n, ok := range map[whole]bool{0: true, 4: true, 10: true, -1: false, 11: false} {
+		p := load()
+		p.Mailer.ImmediatePastCap = &n
+		var hit bool
+		for _, e := range p.validate() {
+			hit = hit || strings.Contains(e.Error(), "mailer.immediate_past_cap")
+		}
+		if hit == ok {
+			t.Errorf("mailer.immediate_past_cap %d: refused=%v, want %v", n, hit, !ok)
+		}
+	}
+	for key, cases := range map[string]map[string]bool{
+		"beat.silent_after":    {"": true, "10m": true, "2m": true, "1d": true, "0s": false, "0": false, "90s": false, "2d": false, "soon": false},
+		"beat.planned_max":     {"": true, "24h": true, "1h": true, "7d": true, "0s": false, "59m": false, "8d": false, "soon": false},
+		"mailer.standby_delay": {"": true, "30m": true, "10m": true, "6h": true, "0s": false, "5m": false, "7h": false, "soon": false},
+	} {
+		for v, ok := range cases {
+			p := load()
+			switch key {
+			case "beat.silent_after":
+				p.Beat.SilentAfter = v
+			case "beat.planned_max":
+				p.Beat.PlannedMax = v
+			default:
+				p.Mailer.StandbyDelay = v
+			}
+			var hit bool
+			for _, e := range p.validate() {
+				hit = hit || strings.Contains(e.Error(), key)
+			}
+			if hit == ok {
+				t.Errorf("%s %q: refused=%v, want %v", key, v, hit, !ok)
+			}
+		}
+	}
+	// A host that said goodbye must not read as in order for longer than it is
+	// held away: planned_max is not under silent_after, defaults counted in.
+	for _, tc := range []struct {
+		silent, planned string
+		ok              bool
+	}{{"12h", "1h", false}, {"1d", "", true}, {"12h", "12h", true}, {"", "1h", true}} {
+		p := load()
+		p.Beat.SilentAfter, p.Beat.PlannedMax = tc.silent, tc.planned
+		var hit bool
+		for _, e := range p.validate() {
+			hit = hit || strings.Contains(e.Error(), "is under beat.silent_after")
+		}
+		if hit == tc.ok {
+			t.Errorf("silent_after %q, planned_max %q: refused=%v, want %v", tc.silent, tc.planned, hit, !tc.ok)
+		}
+	}
+	// A key under beat: that is none is refused when the file is read.
+	raw, err := os.ReadFile(filepath.Join("..", "..", policyPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := filepath.Join(t.TempDir(), "policy.yaml")
+	if err := os.WriteFile(bad, []byte(strings.Replace(string(raw), "\nbeat:\n", "\nbeat:\n  silent_afterr: 10m\n", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadPolicy(bad); err == nil {
+		t.Error("a key under beat: that nobody reads was taken")
+	}
+	half := strings.Replace(string(raw), "immediate_past_cap: 4", "immediate_past_cap: 2.5", 1)
+	if err := os.WriteFile(bad, []byte(half), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadPolicy(bad); half == string(raw) || err == nil {
+		t.Error("immediate_past_cap: 2.5 was taken")
 	}
 }
 
@@ -633,6 +764,10 @@ func TestRunbookURLRefusals(t *testing.T) {
 		{"repo path ok", alert("Fine", "runbooks/observe/ok.yaml"), ""},
 		{"blob URL ok", alert("FineURL", "https://github.com/unheaded/unheaded/blob/develop/runbooks/observe/ok.yaml"), ""},
 		{"wiki URL ok", alert("FineWiki", "https://github.com/unheaded/unheaded/wiki/Alerting"), ""},
+		{"repo path with a section", alert("Sect", "wiki/Alerting.md#the-part"), ""},
+		{"a section the page does not have", alert("NoSect", "wiki/Alerting.md#gone"), "NoSect: wiki/Alerting.md#gone: wiki/Alerting.md has no section #gone"},
+		{"a section of a missing page", alert("NoPage", "wiki/Nope.md#the-part"), "NoPage: wiki/Nope.md#the-part: wiki/Nope.md does not exist"},
+		{"a section of a file that has none", alert("NoMd", "runbooks/observe/ok.yaml#step"), "NoMd: runbooks/observe/ok.yaml#step: only a Markdown page has sections"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -642,7 +777,7 @@ func TestRunbookURLRefusals(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			for f, body := range map[string]string{"runbooks/observe/ok.yaml": "x", "wiki/Alerting.md": "x", rulesDir + "/x.yml": c.rule} {
+			for f, body := range map[string]string{"runbooks/observe/ok.yaml": "x", "wiki/Alerting.md": "# Alerting\n\n## The part\n\ntext\n", rulesDir + "/x.yml": c.rule} {
 				if err := os.WriteFile(filepath.Join(root, f), []byte(body), 0o644); err != nil {
 					t.Fatal(err)
 				}

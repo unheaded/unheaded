@@ -148,7 +148,10 @@ const API = (function() {
          */
         async getAll(filters = {}) {
             const data = await request('GET', '/tasks', { params: filters });
-            // Backend returns { tasks: [...], count: N }
+            // Backend returns { tasks: [...], count: N, board: {read_only...} }
+            if (data?.board) {
+                window.dispatchEvent(new CustomEvent('board:state', { detail: data.board }));
+            }
             const tasks = data?.tasks || data || [];
             console.log('[API] Loaded', tasks.length, 'tasks');
             return tasks;
@@ -206,10 +209,14 @@ const API = (function() {
         /**
          * Update an existing task
          * @param {string} id - Task ID
-         * @param {Object} updates - Fields to update
+         * @param {Object} updates - Only the fields to change
+         * @param {string} seen - updated_at of the card as this page showed
+         *   it, the text as the server sent it. The server saves nothing if
+         *   the card has changed since: APIError 409, data.task the card now,
+         *   data.reason changed, deleted or archived.
          * @returns {Promise<Object>}
          */
-        async update(id, updates) {
+        async update(id, updates, seen) {
             if (!id) throw new APIError('Task ID is required', 400);
 
             // Map frontend status to backend status
@@ -220,7 +227,7 @@ const API = (function() {
                 'done': 'done'
             };
 
-            const payload = { id };
+            const payload = { id, updated_at: seen };
 
             // Only include fields that are being updated
             if (updates.title !== undefined) payload.title = updates.title.trim();
@@ -233,39 +240,52 @@ const API = (function() {
             if (updates.assignee !== undefined) payload.owner = updates.assignee.trim();
             if (updates.progress !== undefined) payload.progress = parseInt(updates.progress, 10);
 
-            const result = await request('PUT', `/tasks/${id}`, { body: payload });
-            return result?.task || result;
+            try {
+                const result = await request('PUT', `/tasks/${encodeURIComponent(id)}`, { body: payload });
+                return result?.task || result;
+            } catch (error) {
+                // The answer to a save can get lost after the save: the second
+                // try then finds the card changed, by us.
+                const now = error.status === 409 && error.data?.reason === 'changed' ? error.data.task : null;
+                const asked = Object.keys(payload).filter(k => k !== 'id' && k !== 'updated_at');
+                if (now && asked.every(k => (now[k] ?? (k === 'progress' ? 0 : '')) === payload[k])) {
+                    return now;
+                }
+                throw error;
+            }
         },
 
         /**
          * Delete a task
          * @param {string} id - Task ID
+         * @param {string} seen - as update's
          * @returns {Promise<void>}
          */
-        async delete(id) {
+        async delete(id, seen) {
             if (!id) throw new APIError('Task ID is required', 400);
-            await request('DELETE', `/tasks/${id}`);
+            await request('DELETE', `/tasks/${encodeURIComponent(id)}`, { params: { updated_at: seen } });
         },
 
         /**
          * Move a task to a different status/column
          * @param {string} id - Task ID
          * @param {string} newStatus - New status
+         * @param {string} seen - as update's
          * @returns {Promise<Object>}
          */
-        async move(id, newStatus) {
-            return this.update(id, { status: newStatus });
+        async move(id, newStatus, seen) {
+            return this.update(id, { status: newStatus }, seen);
         },
 
         /**
          * Batch update tasks
-         * @param {Array} updates - Array of {id, updates} objects
+         * @param {Array} updates - Array of {id, updates, seen} objects
          * @returns {Promise<Array>}
          */
         async batchUpdate(updates) {
             const results = await Promise.allSettled(
-                updates.map(({ id, updates: taskUpdates }) =>
-                    this.update(id, taskUpdates)
+                updates.map(({ id, updates: taskUpdates, seen }) =>
+                    this.update(id, taskUpdates, seen)
                 )
             );
 

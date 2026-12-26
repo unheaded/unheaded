@@ -11,6 +11,7 @@
 # After editing: go run ./cmd/alert-policy   (regenerates the files below)
 #   monitoring/prometheus/rules/slo.yml        SLIs, burn-rate alerts
 #   monitoring/alertmanager/alertmanager.yml   routing by urgency
+#   monitoring/prometheus/rules/delivery-canary.yml   the delivery canary
 # CI fails if they are out of date (go run ./cmd/alert-policy --check).
 #
 # Urgency (the label every alert carries):
@@ -57,19 +58,24 @@ mailer:
   # An immediate page is told apart by these labels as well as its name, and
   # one key is mailed at most once per window (ADR-154 D8 "one page per source
   # and hour"; Kingdom audit KA-10, Stevie 2026-12-07). Labels never carry an
-  # address, so "source" is the decoy, the host and the service the canary was
-  # shown to. Absent: by alert name only, so a second decoy touched while the
-  # first one's page fires was not mailed.
-  immediate_key_labels: [host, decoy, service]
+  # address, so "source" is the decoy, the host, the service the canary was
+  # shown to, the class of traffic, the bait, the way a login was tried. A label
+  # that tells two kinds apart and is not listed here costs the second one up to
+  # a window; it is never lost (each alert is news by itself). One that fires
+  # again inside the window is owed: mailed when the window ends, over by then
+  # or not. That it is over is a line in the digest (Stevie, 2026-12-26).
+  immediate_key_labels: [host, decoy, service, class, bait, method]
   immediate_key_window: 1h
   # Hard cap across everything, per calendar day in timezone. The last
-  # allowed mail says so; past it nothing is sent until midnight, and the
-  # next digest counts what was held back.
+  # allowed mail says so; past it nothing is sent until midnight but the
+  # intrusions of immediate_past_cap and the day's digest, which counts what
+  # was held back.
   max_per_day: 6
   # DP-710: outbound mail is closely watched. Past this in one hour, mail is
   # held and counted, like the daily cap.
   max_per_hour: 3
-  digest_at: "09:00"
+  # 2026-12-26 (Stevie): noon, an hour at which west is on. It was 09:00.
+  digest_at: "12:00"
   timezone: America/Chicago
   # Run days (ADR-147 decision 2): the caps above are raised on these dates
   # (YYYY-MM-DD in timezone) so a stop mark that fires late in a load run is
@@ -78,6 +84,36 @@ mailer:
     max_per_day: 24
     max_per_hour: 6
     dates: []
+  # Two mailers, one digest a day (ADR-116, S-MONITOR-MONITORS D15;
+  # wiki/Alerting.md "The standby"). Where ALERT_MAILER_PEER names another
+  # mailer, the primary may send the day's digest from digest_at until half
+  # of this has passed and then gives the day up; the standby may send it
+  # only after the whole of it, and only on the word of the primary's host
+  # that the primary did not. Half of it must cover a beat interval and the
+  # clock difference allowed between the hosts. 10m to 6h; absent: 30m. The
+  # mailer alone reads it; no regeneration.
+  standby_delay: 30m
+  # An alert of the immediate list does not wait behind a cap that other mail
+  # spent: this many of its mails a day may go past max_per_hour and
+  # max_per_day, each at once, counted apart, each saying so. Past it one mail
+  # every immediate_key_window, the first at once, names every place touched
+  # since the last: a touch behind a flood is told inside the hour. 0 to 10;
+  # absent: 4. The mailer alone reads it; no regeneration.
+  immediate_past_cap: 4
+  # The daily line (ADR-116 R8; wiki/Alerting.md "The daily line"): what the
+  # wardens looked at and what is missing.
+  #   always     the digest goes out every day, also with nothing open: one
+  #              short mail. The day it does not come is itself the sign.
+  #   when-open  the line goes into a digest that goes anyway; a quiet day
+  #              sends nothing. The default.
+  # 2026-12-26: always, on the plan's recommendation (S-MONITOR-MONITORS Q2),
+  # and Stevie's to flip. The mailer alone reads it; no regeneration.
+  daily_line: always
+  # The logs known not to arrive (gap and blocked in config/logging/sources.yaml)
+  # are named cause by cause in this weekday's digest (or the next one, when
+  # none went that day); the others say their number in one line. A weekday in
+  # lower case, or daily; absent: monday. The mailer alone reads it.
+  known_gaps_on: monday
 
 # Alertmanager timing for urgency=page. Alertmanager passes every change in
 # the set of firing pages to the mailer within group_interval; the mailer
@@ -91,15 +127,61 @@ page:
 # The alert path's own receipt (ADR-116 R4, ADR-147 stage 1): Alertmanager
 # hands AlertPipelineHeartbeat to the mailer every 5 minutes. When none has
 # arrived for silent_after, the mailer mails once that Prometheus,
-# Alertmanager or the route is down, and once more when receipts return.
+# Alertmanager or the route is down, and once more when receipts return. With
+# delivery: digest the first is mailed at once only with beat.immediate below
+# (else it leads the digest), and the second is a line in the digest.
 pipeline:
   silent_after: 20m
+
+# Beats (ADR-116 R3; wiki/Alerting.md "Beats"). Each host's warden posts a
+# beat to the mailers every two minutes; a mailer that takes beats
+# (BEAT_HOSTS in its environment) judges a host by itself:
+#   silent_after  no beat from a host for this long is "<host> silent", once,
+#                 and "back" once. 2m to 24h, and at least two beat intervals;
+#                 absent: 10m (ADR-116's answer 4 of 2026-11-03).
+#   planned_max   a host that was shut down or rebooted in order said goodbye in
+#                 its warden's last beat. It is then "away", which is no mail
+#                 and opens no finding, until this long has passed; not back
+#                 by then it is silent. 1h to 7d, not under silent_after;
+#                 absent: 24h. A host that died said nothing and is silent
+#                 after silent_after.
+#   immediate     true: the loss of the alert path is mailed at once, once an
+#                 outage, because while it lasts no intrusion mail can leave.
+#                 By a standby, at most once per mailer.immediate_key_window,
+#                 when the primary's host is silent or its mailer does not
+#                 answer. By the mailer that takes the alerts when it has had
+#                 no heartbeat from Alertmanager for pipeline.silent_after,
+#                 but not when the host was shut down in order and nobody has
+#                 started the stack since: that is the digest's, until the
+#                 stack has been started for pipeline.silent_after.
+#                 "Back" is a line in the digest. false or absent: the next
+#                 digest says it. Under the caps either way.
+# 2026-12-25: immediate is true on the plan's recommendation (S-MONITOR-MONITORS
+# Q1), taken unattended and Stevie's to flip. For the mailer's own Alertmanager
+# it holds as soon as the mailer runs this version; for a host's beats once a
+# standby runs (east, Phase 12). An intrusion page the primary's relay refuses
+# is said at once by the standby whatever this key says.
+# The mailer alone reads this block; no regeneration.
+beat:
+  silent_after: 10m
+  planned_max: 24h
+  immediate: true
+
+# The delivery canary (ADR-116 R4; wiki/Alerting.md "The delivery canary and
+# its receipt"): one alert that fires every day in this window (UTC, because a
+# rule knows no other clock) and travels the ticket route to the mailer, which
+# lists it nowhere. The window must end before mailer.digest_at in summer and in
+# winter, and begin at most 6h before it: noon in Chicago is 17:00Z and 18:00Z.
+# After editing: go run ./cmd/alert-policy (it makes delivery-canary.yml).
+canary:
+  alert: DeliveryCanary
+  window_utc: "16:00-17:00"
 
 # A boot of the host in the digest (decision pack 2026-11-18 row 22, ADR-150
 # choice 15). The stack does not start at boot, so nothing can alert then:
 # unheaded-boot-event.service writes each boot down on the host, and the
 # mailer gives each boot it has not reported one plain line in the next
-# digest ("west booted 2026-11-21 01:44Z; stack down; previous shutdown: not
+# digest ("west booted Nov 20 19:44 CST; stack down; previous shutdown: not
 # clean"). Never a mail of its own. state_max_age is how old host_state.prom
 # (unheaded-host-state.timer, every 30 s) may be and still give that line the
 # stack's state now; past it the line says what the boot recorded. The mailer
@@ -117,6 +199,15 @@ boot:
 # mark counts. compliance-evidence alone reads this block; no regeneration.
 planned_stop:
   probe_max: 2h
+
+# A start of the stack is no outage: every SLO counts as good for about this
+# long after Prometheus starts to judge (or starts again after a gap longer
+# than two minutes). The first evaluation comes before the first scrape, when
+# every target is missing; that one bad minute filled the short window and
+# paged for Wotan, the dashboard and the Well on three starts of west in 30
+# days. What is still down after it burns the budget from then on. <n>m, 5m to
+# 60m; absent: no grace. Regenerate after a change.
+start_grace: 15m
 
 # Snooze (Stevie, 2026-11-22): any entry under promote: or slos: may carry
 #     snooze_until: "12-01-2026"       # MM-DD-YYYY, quoted
@@ -405,6 +496,10 @@ promote:
     urgency: ticket
     reason: >-
       East has read 68 C against a 70 C mark; no SLO sees heat.
+  - alert: HostRebootLoop
+    urgency: ticket
+    reason: >-
+      A host that reboots every few minutes never leaves start_grace, so no SLO burns for it. The digest.
   - alert: UnitFailed
     urgency: page
     reason: >-

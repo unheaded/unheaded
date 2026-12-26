@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# generated from config/monitoring/expectations.yaml; do not edit.
+# Regenerate: go run ./cmd/warden rules, then scripts/gen-prom-keep-list.py.
+# One alert a row that a rule can judge, with a twin for the series that is
+# not there (ADR-116). Every one is urgency "none"; which ones reach the
+# digest is observability/alerting/policy.yaml's promote list. What each
+# means: wiki/Expectations.md, "The alerts".
+groups:
+  - name: expectations-job
+    interval: 1m
+    rules:
+      - alert: ExpectedJobLate
+        expr: |
+          time() - max(max_over_time(zhen_scheduler_job_last_success_timestamp_seconds{schedule="weekly-report"}[14d])) > 1209600
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 604800)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/job/weekly-report"
+          kind: "job"
+          host: "west"
+          finding: "late"
+        annotations:
+          summary: "the last success of job weekly-report is older than 14d: the weekly report was not written: the scheduler ticks and its job fails"
+          description: "west/job/weekly-report: the newest value of zhen_scheduler_job_last_success_timestamp_seconds{schedule=\"weekly-report\"} is {{ $value | humanizeDuration }} old; it may be 14d"
+          runbook_url: "wiki/Expectations.md#job"
+      - alert: ExpectedJobLate
+        expr: |
+          absent_over_time(zhen_scheduler_job_last_success_timestamp_seconds{schedule="weekly-report"}[14d])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 604800)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/job/weekly-report"
+          kind: "job"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "the last success of job weekly-report has not been there for 14d: the weekly report was not written: the scheduler ticks and its job fails"
+          description: "west/job/weekly-report: no sample of zhen_scheduler_job_last_success_timestamp_seconds{schedule=\"weekly-report\"} for 14d: its age is not known"
+          runbook_url: "wiki/Expectations.md#job"

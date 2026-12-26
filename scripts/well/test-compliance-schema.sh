@@ -144,7 +144,9 @@ if ((GO)); then
 	(cd "$R" && WELL_TEST_OPS_DSN="host=127.0.0.1 port=$PORT user=ops_writer password=$OPS_PW dbname=unheaded_ops sslmode=disable" \
 		WELL_TEST_CONFIG_DSN="host=127.0.0.1 port=$PORT user=config_admin password=$CFG_PW dbname=unheaded_config sslmode=disable" \
 		go test ./pkg/compliance/well/... -run Integration -count=1 -v | grep -vE '^(=== RUN)')
-	(cd "$R" && WELL_TEST_AUDIT_DSN="host=127.0.0.1 port=$PORT user=ops_writer password=$OPS_PW dbname=unheaded_ops sslmode=disable" \
+	psql_as unheaded postgres <<<"ALTER ROLE audit_writer_claude PASSWORD '$OPS_PW'; ALTER ROLE audit_verifier PASSWORD '$OPS_PW';" >/dev/null
+	(cd "$R" && WELL_TEST_AUDIT_DSN="host=127.0.0.1 port=$PORT user=audit_writer_claude password=$OPS_PW dbname=unheaded_ops sslmode=disable" \
+		WELL_TEST_AUDIT_READ_DSN="host=127.0.0.1 port=$PORT user=audit_verifier password=$OPS_PW dbname=unheaded_ops sslmode=disable" \
 		go test ./pkg/audit/storage/ -run Integration -count=1 -v | grep -vE '^(=== RUN)')
 	(cd "$R" && WELL_TEST_OPS_DSN="host=127.0.0.1 port=$PORT user=ops_writer password=$OPS_PW dbname=unheaded_ops sslmode=disable" \
 		go test ./pkg/database/ -run Integration -count=1 -v | grep -vE '^(=== RUN)')

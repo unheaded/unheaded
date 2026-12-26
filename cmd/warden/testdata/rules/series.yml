@@ -1,0 +1,153 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# generated from config/monitoring/expectations.yaml; do not edit.
+# Regenerate: go run ./cmd/warden rules, then scripts/gen-prom-keep-list.py.
+# One alert a row that a rule can judge, with a twin for the series that is
+# not there (ADR-116). Every one is urgency "none"; which ones reach the
+# digest is observability/alerting/policy.yaml's promote list. What each
+# means: wiki/Expectations.md, "The alerts".
+groups:
+  - name: expectations-series
+    interval: 1m
+    rules:
+      - alert: ExpectedSeriesStale
+        expr: |
+          time() - max(max_over_time(unheaded_kanban_board_last_change_timestamp_seconds[14d])) > 1209600
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 604800)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/series/board-change"
+          kind: "series"
+          host: "west"
+          finding: "stale"
+        annotations:
+          summary: "west/series/board-change is older than 14d: nobody feeds the board: what it shows is weeks old and looks current"
+          description: "west/series/board-change: the newest value of unheaded_kanban_board_last_change_timestamp_seconds is {{ $value | humanizeDuration }} old; it may be 14d"
+          runbook_url: "wiki/Expectations.md#series"
+      - alert: ExpectedSeriesStale
+        expr: |
+          absent_over_time(unheaded_kanban_board_last_change_timestamp_seconds[14d])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 604800)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/series/board-change"
+          kind: "series"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "west/series/board-change has not been there for 14d: nobody feeds the board: what it shows is weeks old and looks current"
+          description: "west/series/board-change: no sample of unheaded_kanban_board_last_change_timestamp_seconds for 14d: its age is not known"
+          runbook_url: "wiki/Expectations.md#series"
+      - alert: ExpectedSeriesAbsent
+        expr: |
+          absent_over_time(unheaded_host_boot_timestamp_seconds[15m])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/series/boot"
+          kind: "series"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "west/series/boot has not been there for 15m: nobody is told that west booted, and the digest's boot line is empty"
+          description: "west/series/boot: no sample of unheaded_host_boot_timestamp_seconds for 15m"
+          runbook_url: "wiki/Expectations.md#series"
+      - alert: ExpectedSeriesStale
+        expr: |
+          time() - max(max_over_time(feed_last_success_timestamp_seconds[6h])) > 21600
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 14400)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/series/feed"
+          kind: "series"
+          host: "west"
+          finding: "stale"
+        annotations:
+          summary: "west/series/feed is older than 6h: the list of exploited vulnerabilities is old: a new one is not matched against the hosts"
+          description: "west/series/feed: the newest value of feed_last_success_timestamp_seconds is {{ $value | humanizeDuration }} old; it may be 6h"
+          runbook_url: "wiki/Expectations.md#series"
+      - alert: ExpectedSeriesStale
+        expr: |
+          absent_over_time(feed_last_success_timestamp_seconds[6h])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 14400)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/series/feed"
+          kind: "series"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "west/series/feed has not been there for 6h: the list of exploited vulnerabilities is old: a new one is not matched against the hosts"
+          description: "west/series/feed: no sample of feed_last_success_timestamp_seconds for 6h: its age is not known"
+          runbook_url: "wiki/Expectations.md#series"
+      - alert: ExpectedSeriesStale
+        expr: |
+          time() - max(max_over_time(unheaded_host_state_last_run_timestamp_seconds[5m])) > 300
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/series/host-state"
+          kind: "series"
+          host: "west"
+          finding: "stale"
+        annotations:
+          summary: "west/series/host-state is older than 5m: which containers run is not known: the boot line and the container alerts read an old answer"
+          description: "west/series/host-state: the newest value of unheaded_host_state_last_run_timestamp_seconds is {{ $value | humanizeDuration }} old; it may be 5m"
+          runbook_url: "wiki/Expectations.md#series"
+      - alert: ExpectedSeriesStale
+        expr: |
+          absent_over_time(unheaded_host_state_last_run_timestamp_seconds[5m])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 1800)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/series/host-state"
+          kind: "series"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "west/series/host-state has not been there for 5m: which containers run is not known: the boot line and the container alerts read an old answer"
+          description: "west/series/host-state: no sample of unheaded_host_state_last_run_timestamp_seconds for 5m: its age is not known"
+          runbook_url: "wiki/Expectations.md#series"
+      - alert: ExpectedSeriesOver
+        expr: |
+          sum(((last_over_time(unheaded_alert_mailer_messages_total{outcome="failed"}[1h]) - last_over_time(unheaded_alert_mailer_messages_total{outcome="failed"}[1h] offset 1h) >= 0) or last_over_time(unheaded_alert_mailer_messages_total{outcome="failed"}[1h]))) > 0
+        for: 1m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/series/mail-refused"
+          kind: "series"
+          host: "west"
+          finding: "over"
+        annotations:
+          summary: "west/series/mail-refused has held for 1m: the relay refuses the mailer's mail: alerts are made and reach nobody"
+          description: "west/series/mail-refused: the row's own expression is true: sum(increase(unheaded_alert_mailer_messages_total{outcome=\"failed\"}[1h])) > 0"
+          runbook_url: "wiki/Expectations.md#series"
+      - alert: ExpectedSeriesOver
+        expr: |
+          sum(((last_over_time(unheaded_alert_mailer_messages_total{outcome=~"sent|capped-hour"}[1h]) - last_over_time(unheaded_alert_mailer_messages_total{outcome=~"sent|capped-hour"}[1h] offset 1h) >= 0) or last_over_time(unheaded_alert_mailer_messages_total{outcome=~"sent|capped-hour"}[1h]))) >= 3
+        for: 1m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/series/mail-volume"
+          kind: "series"
+          host: "west"
+          finding: "over"
+        annotations:
+          summary: "west/series/mail-volume has held for 1m: more mail left than the digest and its caps explain: an alert is looping"
+          description: "west/series/mail-volume: the row's own expression is true: sum(increase(unheaded_alert_mailer_messages_total{outcome=~\"sent|capped-hour\"}[1h])) >= 3"
+          runbook_url: "wiki/Expectations.md#series"

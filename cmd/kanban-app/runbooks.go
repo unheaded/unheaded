@@ -485,7 +485,7 @@ func (s *Server) agentRunFor(ctx context.Context, cardID string) *AgentRun {
 	if !modules.Enabled("zhen") {
 		return nil // the module is off: no query, no warning (ADR-149)
 	}
-	src, ok := s.store.(agentRunSource)
+	src, ok := storeAs[agentRunSource](s.store)
 	if !ok {
 		db := s.zhenRuns(ctx)
 		if db == nil {
@@ -672,6 +672,14 @@ func (s *Server) writeTaskDetail(w http.ResponseWriter, r *http.Request, t *Task
 // errInternal is the body for a 500 from insertTask; the cause is logged, not sent.
 var errInternal = errors.New("internal server error")
 
+// notSaved is the answer to a create the store did not take.
+func (s *Server) notSaved(ctx context.Context, err error) (int, error) {
+	if s.wellGone(ctx, err) {
+		return http.StatusServiceUnavailable, errors.New(readOnlyReason)
+	}
+	return http.StatusInternalServerError, errInternal
+}
+
 func (s *Server) insertTask(ctx context.Context, task *Task) (int, error) {
 	if s.taskManager != nil {
 		if err := s.taskManager.CreateTask(ctx, task); err != nil {
@@ -683,27 +691,24 @@ func (s *Server) insertTask(ctx context.Context, task *Task) (int, error) {
 			case errors.Is(err, ErrInvalidTask):
 				return http.StatusBadRequest, err
 			}
-			return http.StatusInternalServerError, errInternal
+			return s.notSaved(ctx, err)
 		}
 		return 0, nil
 	}
 	if s.store != nil {
 		now := time.Now()
 		task.CreatedAt, task.UpdatedAt = now, now
-		// SaveTask upserts: a lookup error taken for "absent" let a create
-		// overwrite an existing task.
-		existing, err := s.store.GetTask(task.ID)
-		if err != nil && !errors.Is(err, ErrStoreNotFound) {
-			log.Error().Err(err).Str("task_id", task.ID).Msg("task store read failed")
-			return http.StatusInternalServerError, errInternal
-		}
-		if existing != nil {
+		saved, err := s.store.CreateTask(task)
+		if errors.Is(err, ErrStoreExists) {
 			return http.StatusConflict, errors.New("task already exists")
 		}
-		if err := s.store.SaveTask(task); err != nil {
+		if err != nil {
 			log.Error().Err(err).Str("task_id", task.ID).Msg("failed to save task to store")
-			return http.StatusInternalServerError, errInternal
+			return s.notSaved(ctx, err)
 		}
+		*task = *saved
+		s.copy.put(saved)
+		s.broadcastUpdate("task.created", saved)
 		return 0, nil
 	}
 	// In-memory only: reached by tests; refuseIfReadOnly stops it otherwise.

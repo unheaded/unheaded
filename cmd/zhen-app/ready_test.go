@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net"
@@ -22,6 +23,7 @@ import (
 	"unheaded/cmd/zhen-app/internal/listen"
 	"unheaded/cmd/zhen-app/internal/web"
 	"unheaded/cmd/zhen-app/internal/well"
+	"unheaded/pkg/httputil"
 )
 
 // probed is the app with its two probe paths, as run builds it.
@@ -244,5 +246,45 @@ func TestTheProgramHasItsProbes(t *testing.T) {
 		if err != nil || resp.StatusCode != http.StatusOK || !strings.Contains(string(b), want) {
 			t.Errorf("%s: %d %.200s %v", target, resp.StatusCode, b, err)
 		}
+	}
+}
+
+// TestReadinessGaugeAsksTheProbe: the gauge every service exports
+// (unheaded_service_ready, pkg/httputil) is what the label mux's own
+// GET /ready answers, asked in process. Here that mux serves no client, and
+// its /ready stood under the app, which has no such page: the gauge would
+// have said "not ready" for as long as the app ran.
+func TestReadinessGaugeAsksTheProbe(t *testing.T) {
+	root := t.TempDir()
+	settings := answersAll(t)
+	settings["ZHEN_PROJECT_ROOT"] = root
+	cfg := mustLoad(t, settings)
+	db, err := well.Open(well.Config(cfg.Well), zerolog.Nop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	daemon, err := newDaemon(cfg, zerolog.Nop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, err := newRoutes(cfg, db, daemon, front.Person, zerolog.Nop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	probes, err := probeHandlers(cfg, db, daemon)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := httputil.MuxReady(routeLabels(probes, app))
+
+	if ready, known := ask(context.Background()); ready || !known {
+		t.Errorf("no runbooks directory: ready=%v known=%v, want not ready and known", ready, known)
+	}
+	if err := os.Mkdir(filepath.Join(root, "runbooks"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if ready, known := ask(context.Background()); !ready || !known {
+		t.Errorf("with the runbooks directory: ready=%v known=%v, want ready: the gauge does not ask the probe", ready, known)
 	}
 }

@@ -96,7 +96,7 @@ func TestKeyDelTakesEffectForAService(t *testing.T) {
 	r, f := newAssertRig(t, "zhen-agentd")
 	agentd := f.Bearer("zhen-agentd", serviceName)
 	chal, c64 := newChallenge(t)
-	if code, out := r.postAuth(t, "/mfa/assert/begin", agentd, map[string]string{"user": "boss", "challenge": c64}); code != 200 {
+	if code, out := r.postAuth(t, "/mfa/assert/begin", agentd, map[string]any{"user": "boss", "challenge": c64, "auth_time": r.clock.Now().Unix()}); code != 200 {
 		t.Fatalf("begin: %d %v", code, out)
 	}
 	if c, _, errs := runKey(t, "key", "del", "boss", "k1", "--users-file", r.f.usersFile); c != 0 {
@@ -110,7 +110,7 @@ func TestKeyDelTakesEffectForAService(t *testing.T) {
 		t.Fatal(errs)
 	}
 	_, c64 = newChallenge(t)
-	if code, _ := r.postAuth(t, "/mfa/assert/begin", agentd, map[string]string{"user": "boss", "challenge": c64}); code != 404 {
+	if code, _ := r.postAuth(t, "/mfa/assert/begin", agentd, map[string]any{"user": "boss", "challenge": c64, "auth_time": r.clock.Now().Unix()}); code != 404 {
 		t.Fatalf("begin after the reset: %d, want 404 (no keys)", code)
 	}
 }

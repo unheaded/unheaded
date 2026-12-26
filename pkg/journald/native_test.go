@@ -320,3 +320,33 @@ func TestCloseIsSafeWithoutASend(t *testing.T) {
 		t.Errorf("Close: %v", err)
 	}
 }
+
+// Reachable asks whether somebody is bound to the socket and writes nothing.
+func TestReachableSendsNothing(t *testing.T) {
+	j := newFakeJournal(t)
+	w := New(j.path)
+	defer w.Close()
+	if err := w.Reachable(); err != nil {
+		t.Fatalf("a journal that listens is not reachable: %v", err)
+	}
+	if err := j.conn.SetReadDeadline(time.Now().Add(50 * time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := j.conn.Read(make([]byte, 64)); err == nil {
+		t.Errorf("Reachable wrote %d bytes into the journal", n)
+	}
+
+	if err := j.conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(j.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	if err := w.Reachable(); err == nil {
+		t.Error("a journal that is gone is reachable")
+	}
+	j.listen(t)
+	if err := w.Reachable(); err != nil {
+		t.Errorf("a journal that came back is not reachable: %v", err)
+	}
+}

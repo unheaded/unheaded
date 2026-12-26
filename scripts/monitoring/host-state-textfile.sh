@@ -24,7 +24,13 @@
 #                        failed backup were seen by nothing before)
 #
 # Writes (host is added by huginn):
-#   unheaded_container_running{name,project,service}   1 running, 0 not
+#   unheaded_container_running{name,project,service}   1 while Docker calls its state "running", 0 otherwise.
+#                                                      A container that restarts in a loop is not running:
+#                                                      Docker's boolean .State.Running is true for it too
+#   unheaded_container_state{name,state}               1; the state Docker itself names (.State.Status):
+#                                                      created running paused restarting removing exited
+#                                                      dead, or "other" for a word that is none of these
+#   unheaded_container_restart_count{name}             Docker's RestartCount: restarts by its restart policy
 #   unheaded_container_exit_code{name}                 last exit code
 #   unheaded_container_oom_killed{name}                1 if Docker says OOMKilled
 #   unheaded_container_healthy{name}                   1 healthy (only with a healthcheck)
@@ -64,7 +70,15 @@ if ids="$(docker ps -aq --filter label=com.docker.compose.project 2>/dev/null)";
               | (.Config.Labels["com.docker.compose.service"] // "") as $svc
               | select(($p | index($proj)) != null and ($o | index($svc)) == null)
               | (.Name | ltrimstr("/") | esc) as $n
-              | "unheaded_container_running{name=\"\($n)\",project=\"\($proj | esc)\",service=\"\($svc | esc)\"} \(if .State.Running then 1 else 0 end)",
+              # The state Docker names. One that names none (an old Docker) is
+              # read from the boolean; a word that is none of its seven never
+              # reaches a label. (No apostrophe in here: this is a quoted program.)
+              | (.State.Status // (if .State.Running then "running" else "exited" end)) as $said
+              | (["created", "running", "paused", "restarting", "removing", "exited", "dead"] | index($said)) as $known
+              | (if $known == null then "other" else $said end) as $st
+              | "unheaded_container_running{name=\"\($n)\",project=\"\($proj | esc)\",service=\"\($svc | esc)\"} \(if $st == "running" then 1 else 0 end)",
+                "unheaded_container_state{name=\"\($n)\",state=\"\($st)\"} 1",
+                "unheaded_container_restart_count{name=\"\($n)\"} \((.RestartCount // 0) | if type == "number" and . >= 0 then floor else 0 end)",
                 "unheaded_container_exit_code{name=\"\($n)\"} \(.State.ExitCode // 0)",
                 "unheaded_container_oom_killed{name=\"\($n)\"} \(if .State.OOMKilled then 1 else 0 end)",
                 (if .State.Health then "unheaded_container_healthy{name=\"\($n)\"} \(if .State.Health.Status == "healthy" then 1 else 0 end)" else empty end),

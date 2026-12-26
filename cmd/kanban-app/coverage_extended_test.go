@@ -489,7 +489,7 @@ func TestHandleTaskByID_Get_WithStore(t *testing.T) {
 
 	// Save a task
 	task := &Task{ID: "byid-1", Title: "ByID Task", Status: "todo", Type: "task"}
-	server.store.SaveTask(task)
+	saveCard(t, server.store, task)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/tasks/byid-1", nil)
 	w := httptest.NewRecorder()
@@ -567,10 +567,10 @@ func TestHandleTaskByID_Put_WithStore(t *testing.T) {
 
 	// Create task first
 	task := &Task{ID: "byid-put-1", Title: "Original", Status: "todo", Type: "task", CreatedAt: time.Now(), UpdatedAt: time.Now()}
-	server.store.SaveTask(task)
+	saveCard(t, server.store, task)
 
 	// Update via PUT
-	update := Task{Title: "Updated Title", Status: "in-progress"}
+	update := Task{Title: "Updated Title", Status: "in-progress", UpdatedAt: asStored(t, server.store, "byid-put-1")}
 	payload, _ := json.Marshal(update)
 
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/tasks/byid-put-1", bytes.NewReader(payload))
@@ -631,9 +631,9 @@ func TestHandleTaskByID_Delete_WithStore(t *testing.T) {
 
 	// Create task first
 	task := &Task{ID: "byid-del-1", Title: "Delete Me", Status: "todo", Type: "task"}
-	server.store.SaveTask(task)
+	saveCard(t, server.store, task)
 
-	req := httptest.NewRequest(http.MethodDelete, "/api/v1/tasks/byid-del-1", nil)
+	req := httptest.NewRequest(http.MethodDelete, "/api/v1/tasks/byid-del-1?"+seenQuery(asStored(t, server.store, "byid-del-1")), nil)
 	w := httptest.NewRecorder()
 	server.handleTaskByID(w, req)
 
@@ -1203,7 +1203,7 @@ func TestHandleCreateTask_StoreMode_DuplicateID_Returns409(t *testing.T) {
 	})
 
 	task := &Task{ID: "dup-store-1", Title: "First", Status: "todo", Type: "task"}
-	server.store.SaveTask(task)
+	saveCard(t, server.store, task)
 
 	payload, _ := json.Marshal(Task{ID: "dup-store-1", Title: "Duplicate", Status: "todo"})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/tasks", bytes.NewReader(payload))
@@ -1224,9 +1224,9 @@ func TestHandleUpdateTask_StoreMode_HappyPath(t *testing.T) {
 	})
 
 	task := &Task{ID: "upd-store-1", Title: "Original", Status: "todo", Type: "task", CreatedAt: time.Now(), UpdatedAt: time.Now()}
-	server.store.SaveTask(task)
+	saveCard(t, server.store, task)
 
-	update := Task{ID: "upd-store-1", Title: "Updated", Status: "done"}
+	update := Task{ID: "upd-store-1", Title: "Updated", Status: "done", UpdatedAt: asStored(t, server.store, "upd-store-1")}
 	payload, _ := json.Marshal(update)
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/tasks", bytes.NewReader(payload))
 	w := httptest.NewRecorder()
@@ -1265,9 +1265,9 @@ func TestHandleDeleteTask_StoreMode_HappyPath(t *testing.T) {
 	})
 
 	task := &Task{ID: "del-store-1", Title: "Delete Me", Status: "todo", Type: "task"}
-	server.store.SaveTask(task)
+	saveCard(t, server.store, task)
 
-	req := httptest.NewRequest(http.MethodDelete, "/api/v1/tasks?id=del-store-1", nil)
+	req := httptest.NewRequest(http.MethodDelete, "/api/v1/tasks?id=del-store-1&"+seenQuery(asStored(t, server.store, "del-store-1")), nil)
 	w := httptest.NewRecorder()
 	server.handleDeleteTask(w, req)
 
@@ -1338,90 +1338,6 @@ func TestHandleCreateTask_InMemory_Duplicate(t *testing.T) {
 
 	if w.Code != http.StatusConflict {
 		t.Errorf("expected 409, got %d", w.Code)
-	}
-}
-
-func TestHandleUpdateTask_InMemory(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	server := &Server{
-		config:     Config{},
-		sseClients: make(map[chan []byte]bool),
-		tasks:      []Task{{ID: "inmem-upd", Title: "Original", Status: "todo", CreatedAt: time.Now()}},
-		ctx:        ctx,
-		cancel:     cancel,
-	}
-
-	task := Task{ID: "inmem-upd", Title: "Updated", Status: "done"}
-	payload, _ := json.Marshal(task)
-	req := httptest.NewRequest(http.MethodPut, "/api/v1/tasks", bytes.NewReader(payload))
-	w := httptest.NewRecorder()
-	server.handleUpdateTask(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("expected 200, got %d", w.Code)
-	}
-}
-
-func TestHandleUpdateTask_InMemory_NotFound(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	server := &Server{
-		config:     Config{},
-		sseClients: make(map[chan []byte]bool),
-		tasks:      []Task{},
-		ctx:        ctx,
-		cancel:     cancel,
-	}
-
-	task := Task{ID: "ghost", Title: "Ghost", Status: "todo"}
-	payload, _ := json.Marshal(task)
-	req := httptest.NewRequest(http.MethodPut, "/api/v1/tasks", bytes.NewReader(payload))
-	w := httptest.NewRecorder()
-	server.handleUpdateTask(w, req)
-
-	if w.Code != http.StatusNotFound {
-		t.Errorf("expected 404, got %d", w.Code)
-	}
-}
-
-func TestHandleDeleteTask_InMemory(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	server := &Server{
-		config:     Config{},
-		sseClients: make(map[chan []byte]bool),
-		tasks:      []Task{{ID: "inmem-del", Title: "Delete Me", Status: "todo"}},
-		ctx:        ctx,
-		cancel:     cancel,
-	}
-
-	req := httptest.NewRequest(http.MethodDelete, "/api/v1/tasks?id=inmem-del", nil)
-	w := httptest.NewRecorder()
-	server.handleDeleteTask(w, req)
-
-	if w.Code != http.StatusOK {
-		t.Errorf("expected 200, got %d", w.Code)
-	}
-}
-
-func TestHandleDeleteTask_InMemory_NotFound(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	server := &Server{
-		config:     Config{},
-		sseClients: make(map[chan []byte]bool),
-		tasks:      []Task{},
-		ctx:        ctx,
-		cancel:     cancel,
-	}
-
-	req := httptest.NewRequest(http.MethodDelete, "/api/v1/tasks?id=ghost", nil)
-	w := httptest.NewRecorder()
-	server.handleDeleteTask(w, req)
-
-	if w.Code != http.StatusNotFound {
-		t.Errorf("expected 404, got %d", w.Code)
 	}
 }
 
@@ -1701,7 +1617,7 @@ func TestStore_OperationsOnClosedStore(t *testing.T) {
 	if err := store.SaveTask(&Task{ID: "t", Title: "t"}); err != ErrStoreClosed {
 		t.Errorf("SaveTask: expected ErrStoreClosed, got %v", err)
 	}
-	if err := store.DeleteTask("t"); err != ErrStoreClosed {
+	if err := store.DeleteTask("t", time.Time{}); err != ErrStoreClosed {
 		t.Errorf("DeleteTask: expected ErrStoreClosed, got %v", err)
 	}
 	if _, err := store.TaskCount(); err != ErrStoreClosed {
@@ -2285,16 +2201,10 @@ func TestAddTask_EmptyID(t *testing.T) {
 	}
 }
 
-func TestUpdateTask_NilTask(t *testing.T) {
+func TestDropTask_EmptyID_Helper(t *testing.T) {
 	tm, _ := createTestTaskManager(t)
 	// Should not panic
-	tm.updateTask(nil)
-}
-
-func TestDeleteTask_EmptyID_Helper(t *testing.T) {
-	tm, _ := createTestTaskManager(t)
-	// Should not panic
-	tm.deleteTask("")
+	tm.drop("")
 }
 
 func TestGetTask_EmptyID_Helper(t *testing.T) {
@@ -2628,6 +2538,7 @@ func TestHandleReady_WithHealthServer_Up(t *testing.T) {
 	}
 }
 
+// The bus down is no reason: the board still reads and saves its cards.
 func TestHandleReady_WithHealthServer_Down(t *testing.T) {
 	server := NewServer(Config{Port: "0"})
 	t.Cleanup(func() {
@@ -2644,14 +2555,14 @@ func TestHandleReady_WithHealthServer_Down(t *testing.T) {
 	w := httptest.NewRecorder()
 	server.handleReady(w, req)
 
-	if w.Code != http.StatusServiceUnavailable {
-		t.Errorf("expected 503, got %d", w.Code)
+	if w.Code != http.StatusOK {
+		t.Errorf("expected 200, got %d", w.Code)
 	}
 
 	var resp map[string]interface{}
 	json.NewDecoder(w.Body).Decode(&resp)
-	if resp["ready"] != false {
-		t.Error("expected ready=false")
+	if resp["transport"] != string(transport.StatusDown) {
+		t.Errorf("transport = %v, want the bus's state said", resp["transport"])
 	}
 }
 
@@ -2765,7 +2676,7 @@ func TestHandleUpdateTaskByID_WithTaskManager(t *testing.T) {
 		cancel:      serverCancel,
 	}
 
-	update := Task{Title: "Updated By ID", Status: "done"}
+	update := Task{Title: "Updated By ID", Status: "done", UpdatedAt: asStored(t, tm.store, "tm-byid-upd")}
 	payload, _ := json.Marshal(update)
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/tasks/tm-byid-upd", bytes.NewReader(payload))
 	w := httptest.NewRecorder()
@@ -2826,7 +2737,7 @@ func TestHandleDeleteTaskByID_WithTaskManager(t *testing.T) {
 		cancel:      serverCancel,
 	}
 
-	req := httptest.NewRequest(http.MethodDelete, "/api/v1/tasks/tm-byid-del", nil)
+	req := httptest.NewRequest(http.MethodDelete, "/api/v1/tasks/tm-byid-del?"+seenQuery(asStored(t, tm.store, "tm-byid-del")), nil)
 	w := httptest.NewRecorder()
 	server.handleTaskByID(w, req)
 

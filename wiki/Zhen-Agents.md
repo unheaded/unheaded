@@ -56,13 +56,14 @@ zhen-claude review accept <run> [-reason "..."]          # refused until the hea
 zhen-claude review reject <run> -reason "..."            # card back to todo
 ```
 
-`review` needs `WELL_APP_ZHEN_DSN` (the runs and cards) and `WELL_OPS_DSN` (one `audit_events` row per decision, `actor_type` `human`). Decisions are one-way. Accept and reject remove the worktree and keep the branch: rejected diffs are training data for the flywheel. Worktrees of abandoned, failed and cancelled runs are removed by the worker after 7 days; their branches stay.
+`review` needs `WELL_APP_ZHEN_DSN` (the runs and cards) and `WELL_AUDIT_DSN` as `audit_writer_claude` (one `audit_events` row per decision, `actor_type` `human`). Decisions are one-way. Accept and reject remove the worktree and keep the branch: rejected diffs are training data for the flywheel. Worktrees of abandoned, failed and cancelled runs are removed by the worker after 7 days; their branches stay.
 
 ## Running it
 
 ```bash
 export WELL_APP_ZHEN_DSN=...   # unheaded_app as app_zhen (your shell, never the repo)
-export WELL_OPS_DSN=...        # unheaded_ops as ops_writer, for -audit-well
+export WELL_AUDIT_DSN=...      # unheaded_ops as audit_writer, for -audit-well (zhen-claude has its own login)
+export WELL_OPS_DSN=...        # unheaded_ops as ops_writer, for llm_requests rows
 zhen-agentd -worker -once -project-root ~/tmp/unheaded -claude fake -audit-well   # one card, then exit
 zhen-agentd -worker -claude live -effort low -daily-cap-usd 2 -audit-well          # poll every 60 s beside the HTTP API (needs AUTH_ENABLED=true + AUTH_API_KEYS, or -no-auth on loopback)
 ```
@@ -125,7 +126,7 @@ There is no HTTP route for a revert: the API path behind a security key is ADR-1
 Nothing is worked until an operator presses **Hand to Zhen** on a card. The worker's bus key is the operator's own copy of the `zhen-agentd` identity (`AUTH_KEY_FILE` in the env file).
 
 ```bash
-# enable (the env file is yours, 0600, outside the repo: ANTHROPIC_API_KEY, WELL_APP_ZHEN_DSN, WELL_OPS_DSN, LLAMA_URL)
+# enable (the env file is yours, 0600, outside the repo: ANTHROPIC_API_KEY, WELL_APP_ZHEN_DSN, WELL_AUDIT_DSN, WELL_OPS_DSN, LLAMA_URL)
 make build-zhen-agentd
 systemctl --user link ~/tmp/unheaded/deploy/systemd/user/zhen-agentd-overnight.{service,timer}
 systemctl --user daemon-reload && systemctl --user enable --now zhen-agentd-overnight.timer

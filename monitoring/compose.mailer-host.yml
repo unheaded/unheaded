@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# The alert mailer as a host unit (ADR-116, answer 2 of 2026-11-03;
+# deploy/systemd/unheaded-alert-mailer.service; wiki/Alerting.md "Where the
+# mailer runs"). An overlay on monitoring/docker-compose.yml for a host whose
+# mailer runs outside the stack:
+#
+#   monitoring/.env:  COMPOSE_FILE=docker-compose.yml:compose.mailer-host.yml
+#   cd monitoring && docker compose up -d --no-build
+#
+# It does two things and changes no generated file. The compose mailer is
+# put behind a profile nobody names, so the stack no longer starts it. And
+# the name alert-mailer, which alertmanager.yml and prometheus.yml keep
+# using, becomes the containers' gateway address in Alertmanager and in
+# Prometheus: the host unit listens there (ALERT_MAILER_ADDR in its drop-in),
+# behind the same webhook token.
+#
+# Never both mailers at once: each would count the day's cap from its own
+# state. Stop the compose mailer and copy its state first; the order is in
+# the wiki. To go back: take the overlay out of COMPOSE_FILE, stop the unit,
+# `docker compose up -d --no-build`.
+#
+# A host with an input filter must let the stack's networks reach the
+# gateway address on the mailer's port, or Alertmanager cannot hand over an
+# alert. What says so: the row west/series/alertmanager-failed, and the mailer
+# itself, which has no heartbeat from Alertmanager for pipeline.silent_after
+# and mails that at once (beat.immediate).
+
+services:
+  alert-mailer:
+    profiles: ["mailer-in-the-stack"]
+
+  alertmanager:
+    extra_hosts:
+      - "alert-mailer:host-gateway"
+    # The base file waits for the compose mailer to be healthy; here there is
+    # none to wait for. (required: false and no YAML tag: the gates read
+    # every compose file with a plain parser.)
+    depends_on:
+      alert-mailer:
+        condition: service_healthy
+        required: false
+
+  prometheus:
+    extra_hosts:
+      - "alert-mailer:host-gateway"

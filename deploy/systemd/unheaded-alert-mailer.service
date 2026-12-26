@@ -1,0 +1,163 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The alert mailer as a host unit (ADR-100; ADR-116 answer 2 of 2026-11-03;
+# wiki/Alerting.md "Where the mailer runs"). The only thing that sends alert
+# mail, outside the compose stack: it is up when the stack is not, so it can
+# say that the stack is not. It takes Alertmanager's webhooks, the old
+# heartbeat of the other host, and the wardens' beats, and judges a silent
+# host by itself.
+#
+# Send-only (DP-710): it listens on its three ports and no other (below), has
+# no capability, and no listener of it speaks SMTP.
+#
+#   19130  Alertmanager's webhooks, /v1/status, /health, /ready, /metrics. Plain
+#          HTTP behind the webhook token, on loopback and, where containers
+#          must reach it, on the containers' gateway address.
+#   19131  POST /heartbeat/{host}, the shared-token route of ADR-100, only
+#          while HEARTBEAT_HOSTS names a host.
+#   19133  POST /v1/beat/{host}, TLS 1.3 with the deployment CA and the
+#          sender's service token, only while BEAT_HOSTS names a host.
+#
+# Install (the binary is built static: CGO_ENABLED=0, scripts/build-binaries.sh):
+#   sudo systemd-sysusers --inline '<the unheaded-alert-mailer line of deploy/sysusers.d/unheaded.conf>'
+#   sudo install -d -m 0700 -o unheaded-alert-mailer -g unheaded-alert-mailer /etc/unheaded/alert-mailer
+#     into it, each 0400 and owned by the account: smtp-password, webhook-token,
+#     and what the host's drop-in loads (heartbeat-token, alert-mailer.key,
+#     alerts-critical.key); the beats' certificate and key are under
+#     /etc/unheaded/tls/alert-mailer, as deploy/systemd/README.md#tls keeps them
+#   sudo install -m 0640 -g unheaded-alert-mailer <the host's settings> /etc/unheaded/alert-mailer.env
+#     (deploy/systemd/alert-mailer.env.example)
+#   sudo install -D -m 0644 observability/alerting/policy.yaml /etc/unheaded/alerting/policy.yaml
+#   sudo install -m 0755 alert-mailer /usr/local/bin/alert-mailer
+#   sudo install -m 0644 deploy/systemd/unheaded-alert-mailer.service /etc/systemd/system/
+#   sudo install -D -m 0644 deploy/systemd/unheaded-alert-mailer.service.d/west.conf \
+#       /etc/systemd/system/unheaded-alert-mailer.service.d/west.conf
+#   sudo systemctl daemon-reload && sudo systemctl enable --now unheaded-alert-mailer
+# The settings as the unit would run them, before the unit exists (binds
+# nothing, sends nothing, prints no secret; exit 0 or 2):
+#   sudo systemd-run --wait --collect --pipe -p User=unheaded-alert-mailer \
+#     -p EnvironmentFile=/etc/unheaded/alert-mailer.env <this unit's Environment=,
+#     LoadCredential= and restrictions as -p> /usr/local/bin/alert-mailer --check-config
+#
+# On a host whose stack runs the compose mailer, the stack is told to stand
+# aside with monitoring/compose.mailer-host.yml; never both at once: two
+# mailers with one state would each count the day's cap from nought.
+
+[Unit]
+Description=Unheaded alert mailer (the only sender of alert mail; judges a silent host)
+Documentation=https://github.com/unheaded/unheaded/blob/develop/wiki/Alerting.md
+# The relay is out on the network; the digest is due by the clock.
+After=network-online.target time-sync.target
+Wants=network-online.target
+# No After= on Wotan, the stack or the warden: it must come up without them
+# (the boot of 2026-10-28; its /metrics hung behind Wotan on 2026-12-23).
+# A mailer that cannot start is said by the other host (no answer to its
+# warden) and by the rule on its scrape: it must not spin. It may fail for
+# the 15 minutes a boot can take (30 starts, 30 s apart: ADR-147 SS3), then
+# systemd holds it as failed.
+StartLimitIntervalSec=30min
+StartLimitBurst=30
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/alert-mailer
+Restart=on-failure
+RestartSec=30s
+# 2: a setting, a policy or a credential file that does not hold. No restart
+# mends it: one report in the journal, and failed.
+RestartPreventExitStatus=2
+# Longer than the longest send (twice SMTP_TIMEOUT, 30s each): a stop starts
+# no further mail and waits for the one in flight. With a longer SMTP_TIMEOUT
+# set this over twice it, in a drop-in.
+TimeoutStopSec=90s
+
+User=unheaded-alert-mailer
+Group=unheaded-alert-mailer
+UMask=0077
+Slice=unheaded-host.slice
+
+Environment=ALERT_MAILER_POLICY=/etc/unheaded/alerting/policy.yaml
+Environment=ALERT_MAILER_STATE_DIR=/var/lib/unheaded/alert-mailer
+Environment=ALERT_MAILER_ADDR=127.0.0.1:19130
+Environment=ALERT_MAILER_HEARTBEAT_ADDR=127.0.0.1:19131
+Environment=ALERT_MAILER_BEAT_ADDR=127.0.0.1:19133
+# The two secrets every host has, handed over by systemd for the run and
+# readable by this account alone (%d is the credentials directory).
+LoadCredential=smtp-password:/etc/unheaded/alert-mailer/smtp-password
+LoadCredential=webhook-token:/etc/unheaded/alert-mailer/webhook-token
+Environment=SMTP_PASSWORD_FILE=%d/smtp-password
+Environment=WEBHOOK_TOKEN_FILE=%d/webhook-token
+# Whose service tokens a beat may carry (ADR-103): the public halves of the
+# wardens' keys. BEAT_HOSTS and AUTH_ALLOW_CALLERS are the host's (drop-in).
+Environment=AUTH_TRUST_DIR=/etc/unheaded/trust.d
+# The host's own record of its boots and of what runs, for the digest's boot
+# line (wiki/Alerting.md "A boot of the host").
+Environment=BOOT_EVENTS_FILE=/var/lib/unheaded/boot-event/boots.jsonl
+Environment=HOST_STATE_FILE=/var/lib/unheaded/textfile/host_state.prom
+# The registry of expected signals, the warden's installed copy, for the daily
+# line's names and sentences (wiki/Alerting.md "The daily line").
+Environment=ALERT_MAILER_REGISTRY=/etc/unheaded/expectations.yaml
+Environment=ALERT_MAILER_LOG_SOURCES=/etc/unheaded/logging/sources.yaml
+# The relay, the people, the addresses and the role are the host's:
+# SMTP_SMARTHOST, SMTP_USERNAME, ALERT_MAIL_FROM, ALERT_MAIL_TO and whatever
+# of the above it changes. Without the file the unit does not start: a mailer
+# with no relay settings is no mailer.
+EnvironmentFile=/etc/unheaded/alert-mailer.env
+
+# state.json (caps, open tickets, outbox, boots reported) and beats.json,
+# both 0600; receipts.jsonl, 0640, which the warden reads through the group
+# (unheaded-warden.service.d/west-beats.conf). Nobody else enters.
+StateDirectory=unheaded/alert-mailer
+StateDirectoryMode=0750
+
+# Memory ceiling (S-LOW-FRUIT Phase 3): the compose mailer has run under 64M
+# since 2026-10; the bounds of what it reads (1 MiB a webhook, 16 KiB a beat,
+# 16 beat connections at once) fit under GOMEMLIMIT.
+MemoryHigh=80M
+MemoryMax=96M
+MemorySwapMax=0
+Environment=GOMEMLIMIT=72MiB
+TasksMax=64
+LimitNOFILE=1024
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+# No AF_UNIX: it speaks HTTP, SMTP and DNS, and to no local socket.
+RestrictAddressFamilies=AF_INET AF_INET6
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @reboot @module @swap
+SystemCallErrorNumber=EPERM
+# DP-710: send-only. It may bind its three ports and nothing else; 25, 465
+# and 587 are not among them, so it cannot become a listening relay whatever
+# its settings say. The addresses are chosen by ALERT_MAILER_*ADDR, which the
+# program holds to loopback and private addresses.
+SocketBindDeny=any
+SocketBindAllow=tcp:19130
+SocketBindAllow=tcp:19131
+SocketBindAllow=tcp:19133
+# The sockets it must never open: it reads host_state.prom, never Docker.
+InaccessiblePaths=-/run/docker.sock -/run/containerd -/var/snap/lxd/common/lxd/unix.socket
+# The only program it may run is itself.
+NoExecPaths=/
+ExecPaths=/usr/local/bin/alert-mailer
+
+[Install]
+WantedBy=multi-user.target

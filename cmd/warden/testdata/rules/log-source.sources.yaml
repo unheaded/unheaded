@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# Log sources for log-source.registry.yaml.
+schema: unheaded.logging.sources/v1
+sources:
+  - {id: west/app, host: west, kind: journal-unit, match: app.service, retention: operational, max_silence: 6h, canary: logger, owner: architect, status: shipped}
+  - {id: west/compose-web, host: west, kind: journal-container, match: u-web, retention: operational, max_silence: 7d, canary: http-get, owner: developer, status: shipped}
+  - {id: pihole/journal, host: pihole, kind: syslog-device, match: 192.0.2.9, retention: operational, max_silence: 24h, canary: "none: unit lifecycle", owner: sentinel, status: shipped}
+  - {id: pihole/dns, host: pihole, kind: syslog-device, match: 192.0.2.9 dns, retention: operational, max_silence: 1h, canary: dns-query, owner: sentinel, status: gap, since: "2026-11-03"}
+  - {id: west/quiet, host: west, kind: journal-unit, match: quiet.service, retention: operational, max_silence: n/a, canary: logger, owner: architect, status: shipped, since: "2026-12-01"}
+  - {id: west/audit-log, host: west, kind: file, match: /var/log/audit/audit.log, retention: audit, max_silence: 24h, canary: "none: a file", owner: moatghost, status: gap, since: "2026-11-03"}

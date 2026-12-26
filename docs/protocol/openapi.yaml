@@ -841,7 +841,7 @@ paths:
           description: Task already exists
     put:
       summary: Update a task
-      description: Updates an existing kanban task.
+      description: Writes the fields named, if the card still has the updated_at in the body (required).
       tags:
         - kanban-app
       requestBody:
@@ -864,6 +864,14 @@ paths:
           description: Validation error
         "404":
           description: Task not found
+        "409":
+          description: >-
+            The card is no longer the one seen; nothing written. `reason` is
+            changed, deleted or archived, `task` the card as it is now.
+        "428":
+          description: No updated_at, so nothing says which card was seen
+        "503":
+          description: "Read-only: the Well does not answer"
     delete:
       summary: Delete a task
       description: Deletes a kanban task by ID (passed as query parameter).
@@ -876,6 +884,13 @@ paths:
           description: Task ID to delete
           schema:
             type: string
+        - name: updated_at
+          in: query
+          required: true
+          description: The card's updated_at as last read; the card is written only if it still has it
+          schema:
+            type: string
+            format: date-time
       responses:
         "200":
           description: Task deleted
@@ -892,6 +907,14 @@ paths:
           description: Missing task ID
         "404":
           description: Task not found
+        "409":
+          description: >-
+            The card is no longer the one seen; nothing written. `reason` is
+            changed, deleted or archived, `task` the card as it is now.
+        "428":
+          description: No updated_at, so nothing says which card was seen
+        "503":
+          description: "Read-only: the Well does not answer"
 
   /api/v1/tasks/{id}:
     get:
@@ -941,6 +964,14 @@ paths:
                     $ref: "#/components/schemas/KanbanTask"
         "404":
           description: Task not found
+        "409":
+          description: >-
+            The card is no longer the one seen; nothing written. `reason` is
+            changed, deleted or archived, `task` the card as it is now.
+        "428":
+          description: No updated_at, so nothing says which card was seen
+        "503":
+          description: "Read-only: the Well does not answer"
     delete:
       summary: Delete task by ID
       tags:
@@ -951,6 +982,13 @@ paths:
           required: true
           schema:
             type: string
+        - name: updated_at
+          in: query
+          required: true
+          description: The card's updated_at as last read; the card is written only if it still has it
+          schema:
+            type: string
+            format: date-time
       responses:
         "200":
           description: Task deleted
@@ -965,6 +1003,14 @@ paths:
                     type: string
         "404":
           description: Task not found
+        "409":
+          description: >-
+            The card is no longer the one seen; nothing written. `reason` is
+            changed, deleted or archived, `task` the card as it is now.
+        "428":
+          description: No updated_at, so nothing says which card was seen
+        "503":
+          description: "Read-only: the Well does not answer"
 
   /api/v1/timeline:
     get:

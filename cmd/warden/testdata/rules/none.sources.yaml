@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# Log sources for the fixtures that are about another kind: one that is excluded, so no row comes of it.
+schema: unheaded.logging.sources/v1
+sources:
+  - {id: west/no, host: west, kind: journal-unit, match: no.service, retention: operational, max_silence: n/a, canary: logger, owner: architect, status: "excluded:nothing to read there"}

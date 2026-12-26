@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Fixture for scripts/test-prom-keep-list.sh: a runbook that asks Prometheus
+# for a series a module's own scrape job carries.
+steps:
+  - name: read
+    run: curl -s 127.0.0.1:9090/api/v1/query --data-urlencode 'query=mod_own_seconds'

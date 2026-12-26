@@ -30,30 +30,32 @@
 -- (SHARE ROW EXCLUSIVE), not an advisory one that anybody may take. The unique
 -- index refuses a second row at a place from anyone who inserts otherwise.
 --
--- Two logins, of one table each:
---   audit_writer     EXECUTE on the two functions, and nothing else in
---                    unheaded_ops: zhen-agentd's audit (WELL_AUDIT_DSN).
---                    It cannot read a row, not even its own once written.
---                    Connection limit 4: a pool of 2, twice at a restart.
---   audit_verifier   SELECT on audit_events: `unheaded-cli audit verify` and
---                    its daily timer (deploy/systemd/unheaded-audit-chain.timer).
---                    ops_reader could read the table too, with every other one
---                    of unheaded_ops. Connection limit 2: one check, and one by
---                    hand beside it.
--- ops_writer keeps INSERT on 022's columns, for a program from before this file,
--- and not on the new ones: only the functions give a place. It may
--- call the functions: zhen-claude and the overnight worker write as it.
+-- Three logins, of one table each:
+--   audit_writer         EXECUTE on the two functions and nothing else in
+--                        unheaded_ops: zhen-agentd, the daemon and the overnight
+--                        worker. It cannot read a row, not even its own.
+--                        Connection limit 4: a pool of 2, twice at a restart.
+--   audit_writer_claude  the same for zhen-claude (its runs and its review).
+--                        Connection limit 6: three runs beside each other.
+--   audit_verifier       SELECT on audit_events: `unheaded-cli audit verify` and
+--                        its daily timer (deploy/systemd/
+--                        unheaded-audit-chain.timer). Connection limit 2.
+-- Each writer can record for its own service alone (source_service), and both
+-- programs read their login from WELL_AUDIT_DSN. ops_writer, the login of a
+-- dozen programs, loses 022's INSERT and may not call the functions: no login
+-- can add a row to the trail but these two, through them.
 --
 -- Runs as the superuser (MANIFEST flag): only a superuser makes a role. No
 -- password here: db/init.sh and scripts/well/set-role-passwords.sh set them from
--- AUDIT_WRITER_PASSWORD and AUDIT_VERIFIER_PASSWORD; without one the role cannot
+-- AUDIT_WRITER_PASSWORD, AUDIT_WRITER_CLAUDE_PASSWORD and
+-- AUDIT_VERIFIER_PASSWORD; without one the role cannot
 -- log in.
 --
--- Order on a deployment: stop what writes audit_events (zhen-agentd with
--- -audit-well, zhen-claude), apply this, then start the new programs. A
--- program from before this file still inserts, under version 1; once a version
--- 2 row is there the check names such a row. A new program without this file
--- refuses the table.
+-- Order on a deployment: stop what writes audit_events (zhen-agentd, the
+-- overnight worker, zhen-claude), apply this, set the passwords, give each
+-- program its WELL_AUDIT_DSN and start the new programs. A program from before
+-- this file is refused at every record and says so in its log; a new program
+-- without this file refuses the table at its start.
 --
 -- Access paths: the newest row (the index, backwards, one row), and the check
 -- in the order of the chain (the same index, forwards). Growth: about 130
@@ -71,10 +73,11 @@
 --   DROP FUNCTION audit_chain_head();
 --   DROP INDEX audit_events_chain_seq_key;
 --   ALTER TABLE audit_events DROP CONSTRAINT audit_events_chain_shape;
+--   ALTER TABLE audit_events DROP CONSTRAINT audit_events_details_size;
 --   GRANT INSERT ON audit_events TO ops_writer;
 --   REVOKE ALL ON audit_events FROM audit_verifier;
---   REVOKE CONNECT ON DATABASE unheaded_ops FROM audit_verifier, audit_writer;
---   DROP ROLE audit_verifier; DROP ROLE audit_writer;
+--   REVOKE CONNECT ON DATABASE unheaded_ops FROM audit_verifier, audit_writer, audit_writer_claude;
+--   DROP ROLE audit_verifier; DROP ROLE audit_writer; DROP ROLE audit_writer_claude;
 -- and the columns stay: once a version 2 row is there, dropping them takes the
 -- proof of that row away.
 -- Proof: scripts/well/test-audit-chain.sh (throwaway server).
@@ -91,6 +94,13 @@ ALTER TABLE audit_events ADD CONSTRAINT audit_events_chain_shape
                AND chain_seq IS NOT NULL AND chain_seq >= 1
                AND chain_hash IS NOT NULL AND chain_hash ~ '^[0-9a-f]{96}$')) NOT VALID;
 ALTER TABLE audit_events VALIDATE CONSTRAINT audit_events_chain_shape;
+
+-- The floor under every way in, the owner's INSERT too: details that the server
+-- cannot write out as text could be stored and never read again, and a check
+-- that meets them could not go on. NOT VALID: the rows from before are left as
+-- they are, and the check names one it cannot read.
+ALTER TABLE audit_events ADD CONSTRAINT audit_events_details_size
+    CHECK (octet_length(details::text) <= 1048576) NOT VALID;
 
 CREATE UNIQUE INDEX audit_events_chain_seq_key ON audit_events (chain_seq) WHERE chain_seq IS NOT NULL; -- well:ignore index-not-concurrent built over no row: chain_seq was added above and is NULL in every one
 
@@ -157,12 +167,13 @@ BEGIN
         OR jsonb_path_exists(p_details, '$.** ? (@.type() == "number" && (@ >= 1e41 || @ <= -1e41 || (@ < 1e-41 && @ > -1e-41 && @ != 0)))') THEN
         RAISE EXCEPTION 'details nested deeper than 40, or with a number past 1e41';
     END IF;
-    IF octet_length(p_details::text) > 4194304 THEN
-        RAISE EXCEPTION 'details are over 4 MiB as text';
+    IF octet_length(p_details::text) > 1048576 THEN
+        RAISE EXCEPTION 'details are over 1 MiB as text';
     END IF;
-    -- This login is one program's: it cannot speak for another service.
-    IF session_user = 'audit_writer' AND p_source_service IS DISTINCT FROM 'zhen-agentd' THEN
-        RAISE EXCEPTION 'audit_writer records for zhen-agentd alone';
+    -- Each login is one program's: it cannot speak for another service.
+    IF (session_user = 'audit_writer' AND p_source_service IS DISTINCT FROM 'zhen-agentd')
+        OR (session_user = 'audit_writer_claude' AND p_source_service IS DISTINCT FROM 'zhen-claude') THEN
+        RAISE EXCEPTION '% does not record for this service', session_user;
     END IF;
     IF EXISTS (SELECT 1 FROM public.audit_events e WHERE e.id = p_id) THEN
         RETURN;
@@ -185,6 +196,9 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'audit_writer') THEN
         CREATE ROLE audit_writer LOGIN CONNECTION LIMIT 4; -- well:ignore provisioning-in-ledger login roles are made by the ledger (055, 064, 076); the password is set on the host
     END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'audit_writer_claude') THEN
+        CREATE ROLE audit_writer_claude LOGIN CONNECTION LIMIT 6; -- well:ignore provisioning-in-ledger login roles are made by the ledger (055, 064, 076); the password is set on the host
+    END IF;
     -- The functions act with their owner's rights: the table's owner, not the
     -- superuser this file runs as.
     SELECT tableowner INTO r FROM pg_tables WHERE schemaname = 'public' AND tablename = 'audit_events';
@@ -195,18 +209,17 @@ END $$;
 -- Roles of these names that were there before are brought down to plain logins.
 ALTER ROLE audit_verifier LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; -- well:ignore provisioning-in-ledger attributes only, of a role this file makes; no password, no grant
 ALTER ROLE audit_writer LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; -- well:ignore provisioning-in-ledger attributes only, of a role this file makes; no password, no grant
+ALTER ROLE audit_writer_claude LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS; -- well:ignore provisioning-in-ledger attributes only, of a role this file makes; no password, no grant
 
--- 022 gave ops_writer INSERT on the whole table, the three new columns with it:
--- one row at the largest place would leave no next one. It keeps the columns a
--- program from before this file names; recorded_at is the server's to say.
+-- 022 gave ops_writer INSERT, and with it dashboard-backend, Sword, the chaos
+-- controller and whoever else logs in so. Nobody inserts now: a program from
+-- before this file is refused ("permission denied for table audit_events").
 REVOKE INSERT ON audit_events FROM ops_writer;
-GRANT INSERT (id, occurred_at, event_type, severity, action, outcome, actor_id, actor_type, actor_name, resource_id, resource_type,
-    source_ip, source_service, request_id, details, previous_hash, hash, signature) ON audit_events TO ops_writer;
 
-GRANT CONNECT ON DATABASE unheaded_ops TO audit_verifier, audit_writer;
+GRANT CONNECT ON DATABASE unheaded_ops TO audit_verifier, audit_writer, audit_writer_claude;
 GRANT SELECT ON audit_events TO audit_verifier;
 
 REVOKE ALL ON FUNCTION audit_chain_head() FROM PUBLIC;
 REVOKE ALL ON FUNCTION audit_chain_append(text, timestamptz, text, text, text, text, text, text, text, text, text, text, text, text, jsonb, text, text, text, timestamptz, smallint, bigint, text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION audit_chain_head() TO audit_writer, ops_writer;
-GRANT EXECUTE ON FUNCTION audit_chain_append(text, timestamptz, text, text, text, text, text, text, text, text, text, text, text, text, jsonb, text, text, text, timestamptz, smallint, bigint, text) TO audit_writer, ops_writer;
+GRANT EXECUTE ON FUNCTION audit_chain_head() TO audit_writer, audit_writer_claude;
+GRANT EXECUTE ON FUNCTION audit_chain_append(text, timestamptz, text, text, text, text, text, text, text, text, text, text, text, text, jsonb, text, text, text, timestamptz, smallint, bigint, text) TO audit_writer, audit_writer_claude;

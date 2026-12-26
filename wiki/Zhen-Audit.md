@@ -7,7 +7,7 @@ Both brains (Claude through `zhen-claude`, the local model through `zhen-agentd`
 | What | Where | Writer |
 |---|---|---|
 | One row per model request (either brain) | `unheaded_ops.llm_requests` (migration 030, append-only) | `ops_writer` |
-| One event per tool-gate decision | `unheaded_ops.audit_events` (migrations 022, 078; pkg/audit taxonomy, hash-chained: "The chain" below) | `ops_writer`; `zhen-agentd` as `audit_writer` (078) |
+| One event per tool-gate decision | `unheaded_ops.audit_events` (migrations 022, 078; pkg/audit taxonomy, hash-chained: "The chain" below) | `zhen-agentd` as `audit_writer`, `zhen-claude` as `audit_writer_claude` (078); no other login |
 | Live view of both | Wotan topics `zhen.llm.requests`, `zhen.audit.toolcalls` (JSON, at most 4 KiB) | `zhen-claude`, `zhen-agentd`, `zhen-eval` (allowlisted in `configs/wotan.yaml`) |
 | Champion's own action log | `unheaded_app.zhen_actions` (ADR-019), unchanged | `app_zhen` |
 
@@ -17,9 +17,9 @@ The Well is the record; Wotan is the live view (its store is memory only).
 
 | Binary | Flag | Environment (never a flag value) |
 |---|---|---|
-| `zhen-claude` | `-audit-well` | `WELL_OPS_DSN` (unheaded_ops as `ops_writer`) |
+| `zhen-claude` | `-audit-well`, `review` | `WELL_AUDIT_DSN` (unheaded_ops as `audit_writer_claude`) for the audit trail; `-audit-well` also `WELL_OPS_DSN` (as `ops_writer`) for `llm_requests` |
 | `zhen-claude` | `-audit-wotan` | `WOTAN_ADDR` (Wotan HTTP `host:port`, e.g. `127.0.0.1:18000`) |
-| `zhen-agentd` | `-audit-well`, `-audit-wotan` | same, or `WELL_AUDIT_DSN` (as `audit_writer`) for the audit trail |
+| `zhen-agentd` | `-audit-well`, `-audit-wotan` | `WELL_AUDIT_DSN` (as `audit_writer`); `WELL_OPS_DSN` only for `llm_requests` rows; `WOTAN_ADDR` |
 
 A flag without its variable stops at startup (exit 2 for `zhen-claude`).
 
@@ -29,7 +29,7 @@ A flag without its variable stops at startup (exit 2 for `zhen-claude`).
 
 1. `AUDIT_WRITER_PASSWORD` in the Well's secrets, then `scripts/well/set-role-passwords.sh`.
 2. In `/etc/zhen-agentd.env`: `ZHEN_AUDIT_WELL=true` and `WELL_AUDIT_DSN`, `unheaded_ops` as `audit_writer`. That login can add a row at the end of the audit trail and do nothing else in `unheaded_ops`; it cannot read one.
-3. Only for `llm_requests` rows as well: `WELL_OPS_DSN` as `ops_writer`, which may write every table there. Left out, there are none. Alone, without `WELL_AUDIT_DSN`, it serves both, as in the overnight unit.
+3. Only for `llm_requests` rows as well: `WELL_OPS_DSN` as `ops_writer`, which may write every table there. Left out, there are none. It does not stand in for `WELL_AUDIT_DSN`. The overnight unit needs both in its own env file.
 
 Writes are queued (1024 records per sink) and never block a model call. A full queue drops and counts (`zhen_audit_dropped_total{sink}`); a refused write is counted (`zhen_audit_errors_total{sink}`) and logged. Either is the alert `ZhenAuditRecordsLost` (the digest; label `reason`: `dropped`, or `refused` by the Well). It sees `zhen-agentd` only: nothing scrapes a `zhen-claude` run or the overnight worker, whose own log says it.
 
@@ -55,7 +55,7 @@ A row says its version in `hash_version`; NULL is version 1. Old rows are never 
 
 **What it does not.**
 
-- That a record is true, or that nothing was left out. **Whoever holds `audit_writer` can write an event in anybody's name**, a person's approval too, with any `occurred_at`; it can only say that it comes from `zhen-agentd`. `recorded_at` is the Well's own clock. `ops_writer` can say any service. The writer says what happened; a program that never writes leaves no gap. A record the queue dropped is the alert above, not a gap.
+- That a record is true, or that nothing was left out. **Whoever holds `audit_writer` or `audit_writer_claude` can write an event in anybody's name**, a person's approval too, with any `occurred_at`; it can only say that it comes from that login's own program (`zhen-agentd`, `zhen-claude`). `recorded_at` is the Well's own clock. The writer says what happened; a program that never writes leaves no gap. A record the queue dropped is the alert above, not a gap.
 - That the tail is there. Rows cut off the end leave a whole, shorter chain.
 - That the chain was not written again. Whoever can write as the table's owner can change a row and hash every row after it anew.
 - Anything against root on this host. Root can rewrite the table, the anchor below and the program that checks them, together. `docker exec` into the Well needs no password.
@@ -69,7 +69,7 @@ WELL_PASSWORD_FILE=... unheaded-cli audit verify      # as audit_verifier; WELL_
 unheaded-cli audit verify --events rows.jsonl         # a copy, no database
 ```
 
-Exit 0 whole, 1 broken, 2 it could not look. `-o json` gives the report. It reads one snapshot to its end, ten rows at a time, names the first hundred breaks nobody has accepted and counts all of them, as `audit_verifier` (migration 078), which may read this table and nothing else.
+Exit 0 whole, 1 broken, 2 it could not look. `-o json` gives the report. It reads one snapshot to its end, ten rows at a time, names the first hundred breaks of each kind that nobody has accepted and counts all of them, by kind, as `audit_verifier` (migration 078), which may read this table and nothing else.
 
 `unheaded-audit-chain.timer` runs it daily at 03:05 as `unheaded-audit-chain` (uid 16767; not installed on any host yet, the unit's header says how) through `platform-schedule.sh`: `unheaded_schedule_last_exit_code{schedule="audit-chain"}` is the verdict.
 
@@ -80,8 +80,8 @@ Exit 0 whole, 1 broken, 2 it could not look. `-o json` gives the report. It read
 | `inserted` | a row that follows no row, or stands where another one does |
 | `fork` | two rows follow the same one: two old programs at once, or a row put in with a hash made for the place |
 | `order` | a row stands elsewhere than it was written |
-| `version` | a hash version this program does not know, or version 1 after version 2 began: an old program still runs, or someone wants the actor left out |
-| `unreadable` | a row whose contents cannot be read: a time outside the years 1 to 9999, details nested deeper than 40 or over 4 MiB as text, a number past 1e41; in a file of events also a key given twice or half a character. No program of ours writes one and the function takes none; `ops_writer`'s plain INSERT and the owner's hand can |
+| `version` | a hash version this program does not know, or version 1 after version 2 began: no login can write that since 078, only the owner |
+| `unreadable` | a row whose contents cannot be read: a time outside the years 1 to 9999, details nested deeper than 40 or over 1 MiB as text, a number past 1e41; in a file of events also a key given twice or half a character. No program of ours writes one and 078 takes none; a row from before it, or the owner's hand, can be one |
 | `cut` | the anchor saw more rows |
 | `rewritten` | the anchor saw another hash at that row |
 | `legacy-changed` | the version 1 rows are not those the anchor saw, who acted included |
@@ -91,10 +91,10 @@ Exit 0 whole, 1 broken, 2 it could not look. `-o json` gives the report. It read
 The daily check exited 1. In the digest, not a page: what it shows is done already.
 
 1. `journalctl -u unheaded-audit-chain -n 40`: the first row, how, and its mark. Run the check by hand; a second run that says the same rules out a passing cause.
-2. `version` with a recent row: find the old program (`zhen-claude`, `zhen-agentd`, the overnight worker's binary) and replace it.
+2. `version` with a recent row: only the table's owner or a superuser can have written it.
 3. `cut`, or `missing` at the start: was the Well restored from a backup, or a partition dropped? After a restore, move the anchor aside (`/var/lib/unheaded-audit-chain/anchor`); the next whole check begins a new one.
 4. Anything else: compare the row with the newest backup from before it changed ([[Well Backups|Well-Backups]]), and treat it as an intrusion until it is explained. Do not repair the row: a repair is one more change.
-5. Explained: add its mark and the reason to `/etc/unheaded/well/audit-chain-accepted`. The mark is this break of this row, as it is: the same row changed again has another, and so has a cut that goes deeper or that new rows were written after. So take the mark of a `cut` from the newest run. Accepted breaks stay in every report and do not count against its hundred.
+5. Explained: add its mark and the reason to `/etc/unheaded/well/audit-chain-accepted`. The mark is this break of this row, as it is: the same row changed again has another, and so has a cut that goes deeper or that new rows were written after. It holds the hash of the row before too, so nothing before an accepted break can be written again behind it. So take the mark of a `cut` from the newest run. Accepted breaks stay in every report and do not count against its hundred.
 
 ### AuditChainNotChecked
 
@@ -102,7 +102,9 @@ Three days without a whole verdict, and not because the chain is broken: the Wel
 
 ### Writing to it
 
-Any program that writes `audit_events` goes through `pkg/audit/storage`, and that through two functions of the table's owner: `audit_chain_head()` locks the table against other writers until the commit and gives the end of the chain, `audit_chain_append()` takes a row there and nowhere else, with the Well's own time. A writer waits at most `WELL_AUDIT_LOCK_TIMEOUT` (5s; 1ms to 30s) and the event then counts as refused. Readers are never held up and cannot hold the lock. A program that stops between the two calls loses the lock after 3 seconds. That bound is the login's own to lift: somebody who has stolen `audit_writer` or `ops_writer` can hold the lock and stop every writer for as long as the connection lives; each event is then refused after 5 seconds and counted, `log_lock_waits` names the holder, and `pg_terminate_backend` ends it. `ops_writer` still has a plain INSERT on the columns of 022, for a program from before 078; it can give no place, no version and no `recorded_at`.
+Any program that writes `audit_events` goes through `pkg/audit/storage`, and that through two functions of the table's owner: `audit_chain_head()` locks the table against other writers until the commit and gives the end of the chain, `audit_chain_append()` takes a row there and nowhere else, with the Well's own time. A writer waits at most `WELL_AUDIT_LOCK_TIMEOUT` (5s; 1ms to 30s) and the event then counts as refused. Readers are never held up and cannot hold the lock. A program that stops between the two calls loses the lock after 3 seconds. That bound is the login's own to lift: somebody who has stolen one of the two logins can hold the lock and stop every writer for as long as the connection lives; each event is then refused after 5 seconds and counted, `log_lock_waits` names the holder, and `pg_terminate_backend` ends it. A program held up so long tries once more, so its record is not lost.
+
+**No other login can write there.** `ops_writer`, which a dozen programs use, lost its INSERT with 078. A program from before it is refused at every record: `permission denied for table audit_events` (42501). An old `zhen-claude` logs `audit_sink_error` and goes on, its `review` says that the audit row was not written; an old `zhen-agentd` counts it (`zhen_audit_errors_total{sink="well"}`). A new program with the wrong login, the other program's too, says so at its start and names the variable: `zhen-claude` then runs read-only, `zhen-agentd` without a trail (`zhen_audit_trail_up` 0).
 
 ### No content keeps a record out
 
@@ -113,14 +115,14 @@ A model chooses part of what a record says, and PostgreSQL refuses a text with a
 | a NUL, a byte that is no UTF-8 | `\x00`, `\xff`: `\x` and two lower-case hex digits, one byte each |
 | a text that already reads so (`\x00` as four characters) | its backslash as `\x5c`: `\x5cx00`. Every `\xNN` therefore reads back as one byte, and any other backslash is itself |
 | a text over 1,024 bytes (the signature: 16,384) | its beginning, then `\x5c(cut: N bytes, sha384 ...)` |
-| in `details`: NaN, infinity, a number of over 64 characters or outside 1e-40 to 1e40 | `{"unstorable": "number", "value": "NaN"}` |
+| in `details`: NaN, infinity, a number of over 64 characters or outside 1e-20 to 1e20 | `{"unstorable": "number", "value": "NaN"}` |
 | in `details`: a string over 8,192 bytes; a value nested deeper than 32, of more than 5,000 parts, or too large for the row | `{"unstorable": "too long"}` or `"too large"`, with `bytes` and `sha384`; the largest go first, so a short value beside it stays |
 | in `details`: raw JSON, a value that has no JSON | `{"unstorable": "raw JSON", "value": ...}`, `{"unstorable": "value of type ...", "error": ...}` |
 | a key of its own named `unstorable` | `\x75nstorable` |
 | a type, severity or outcome that is not listed, an empty action, a time outside the years 1 to 9999 | `system`, `warning`, `failure`, `unknown`, the time the Well took it; what was given is in `details.unstorable` by the column's name |
 | an id that is there already | the id and `\x5c(again, row N)` |
 
-`WELL_AUDIT_MAX_DETAILS` (65536 bytes; 4096 to 262144) is the size of `details`. Before that, the sinks cut a reason, an id or a name to a fixed length; `details.cut` then has the size and SHA-256 of the whole, by field, and of a tool name that is no plain identifier (`resource_id` is `invalid`). The columns of `llm_requests` and `zhen_actions` get the same escape, shortened to their width; `zhen_actions.parameters.unstorable` keeps what did not fit.
+`WELL_AUDIT_MAX_DETAILS` (65536 bytes; 4096 to 131072) is the size of `details`. Before that, the sinks cut a reason, an id or a name to a fixed length; `details.cut` then has the size and SHA-256 of the whole, by field, and of a tool name that is no plain identifier (`resource_id` is `invalid`). The columns of `llm_requests` and `zhen_actions` get the same escape, shortened to their width; `zhen_actions.parameters.unstorable` keeps what did not fit.
 
 A gate decision that `zhen_actions` refuses is an audit event all the same. Until 2026-12-26 it was in neither: a caller's name of more than 20 characters was enough.
 
@@ -133,7 +135,7 @@ The cause is then not the content: the Well is down, slow, or without a role. Th
 | Any change through the Champion whose own row in `zhen_actions` cannot be written (`ErrAuditUnavailable`): files, cards, runbooks, reverts, memories, the schedule, a model switch. In `zhen-agentd` with `-action-store=pg` | A gate decision's row, and reads: they are counted (`champion_audit_write_failures_total`) |
 | `zhen-claude -audit-well` that finds no Well at its start: read-only for the whole run | The Well lost during a `zhen-claude` run: the change is made, the record is lost and counted. Its Champion has no action log |
 | A write that needs a person, when the queue cannot be written | `zhen-agentd -audit-well` that finds no Well at its start: no audit trail until its next start. `zhen_audit_trail_up` is 0, and the ticket `ZhenAuditTrailMissing` says so |
-| An approved call: the executor claims it in the Well first, and does not start without `-action-store=pg` and an auditor; with `-audit-well`, not without the Well's trail either | **Every `audit_events` row.** It is queued and written after the action, so its loss stops nothing: a full queue, a refused row, or up to 1,024 records when the program is killed |
+| An approved call: the executor claims it in the Well first, and does not start without `-action-store=pg` and an auditor; with `-audit-well`, not without the Well's trail either. The whole daemon then does not start (systemd tries for a quarter of an hour, then a person has to) | **Every `audit_events` row.** It is queued and written after the action, so its loss stops nothing: a full queue, a refused row, or up to 1,024 records when the program is killed |
 
 Retention only measures the table (class `audit-events`); no row is deleted. Dropping old partitions one day would show as `missing` at the start until its mark is accepted.
 

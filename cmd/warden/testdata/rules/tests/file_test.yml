@@ -1,0 +1,111 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# promtool test rules file_test.yml (from this directory)
+#
+# ExpectedSeriesStale for a textfile, made from ../file.registry.yaml: huginn
+# says when the file was last written. The backup marker in the same registry
+# is no textfile: no rule is made for it, the warden reads it. The night's
+# textfile counts only the hours west was up: no rule reads its time by the
+# wall clock (it would fire at every boot after a night off), and its series
+# below, a week old, fires nothing.
+rule_files:
+  - ../file.yml
+evaluation_interval: 1m
+tests:
+  # The timer that writes host_state.prom stops at 10m; huginn still reads
+  # the file. Five minutes of age and two evaluations: quiet at 14m and 16m,
+  # firing at 25m. East's file of the same name is written every minute and
+  # is another host's: a fresh one there must not hide west's old one.
+  - interval: 1m
+    input_series:
+      - series: 'huginn_textfile_mtime_seconds{job="huginn",host="west",exported_host="west",file="host_state.prom"}'
+        values: '0+60x10 600x60'
+      - series: 'huginn_textfile_mtime_seconds{job="huginn",host="east",exported_host="east",file="host_state.prom"}'
+        values: '0+60x70'
+      - series: 'huginn_textfile_mtime_seconds{job="huginn",host="west",exported_host="west",file="other.prom"}'
+        values: '0x70'
+      - series: 'huginn_textfile_mtime_seconds{job="huginn",host="west",exported_host="west",file="night.prom"}'
+        values: '-604800x70'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: ExpectedSeriesStale
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: ExpectedSeriesStale
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: ExpectedSeriesStale
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/file/textfile-host-state, kind: file, host: west, finding: stale}
+            exp_annotations:
+              summary: "the textfile host_state.prom on west is older than 5m: the list of running containers is old: alerts on it read yesterday"
+              description: "west/file/textfile-host-state: the newest value of huginn_textfile_mtime_seconds{file=\"host_state.prom\",host=\"west\"} is 15m 0s old; it may be 5m"
+              runbook_url: "wiki/Expectations.md#file"
+
+  # R3, a normal boot. The stack starts at t=0 after a night off: the file
+  # was written last eight hours ago and the timer writes it again at 20m.
+  # Half an hour of grace from the stack's start: nothing is said at any
+  # time. (A rule without it fires from 3m until the file is written.)
+  - interval: 1m
+    input_series:
+      - &started {series: 'process_start_time_seconds{job="prometheus",instance="localhost:9090"}', values: '0x70'}
+      - series: 'huginn_textfile_mtime_seconds{job="huginn",host="west",exported_host="west",file="host_state.prom"}'
+        values: '-28800x19 1200+60x50'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ExpectedSeriesStale
+        exp_alerts: []
+      - eval_time: 19m
+        alertname: ExpectedSeriesStale
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: ExpectedSeriesStale
+        exp_alerts: []
+
+  # The same boot, and the timer never runs: said when the grace is over.
+  # Quiet at 29m, firing at 34m.
+  - interval: 1m
+    input_series:
+      - *started
+      - series: 'huginn_textfile_mtime_seconds{job="huginn",host="west",exported_host="west",file="host_state.prom"}'
+        values: '-28800x70'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: ExpectedSeriesStale
+        exp_alerts: []
+      - eval_time: 34m
+        alertname: ExpectedSeriesStale
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/file/textfile-host-state, kind: file, host: west, finding: stale}
+            exp_annotations:
+              summary: "the textfile host_state.prom on west is older than 5m: the list of running containers is old: alerts on it read yesterday"
+              description: "west/file/textfile-host-state: the newest value of huginn_textfile_mtime_seconds{file=\"host_state.prom\",host=\"west\"} is 8h 34m 0s old; it may be 5m"
+              runbook_url: "wiki/Expectations.md#file"
+
+  # The file is deleted at 10m: huginn has nothing to say of it. The twin
+  # carries the labels its selector names.
+  - interval: 1m
+    input_series:
+      - series: 'huginn_textfile_mtime_seconds{job="huginn",host="west",exported_host="west",file="host_state.prom"}'
+        values: '0+60x10 _x60'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: ExpectedSeriesStale
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: ExpectedSeriesStale
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, signal: west/file/textfile-host-state, kind: file, host: west, finding: absent, file: host_state.prom}
+            exp_annotations:
+              summary: "the textfile host_state.prom on west has not been there for 5m: the list of running containers is old: alerts on it read yesterday"
+              description: "west/file/textfile-host-state: no sample of huginn_textfile_mtime_seconds{file=\"host_state.prom\",host=\"west\"} for 5m: its age is not known"
+              runbook_url: "wiki/Expectations.md#file"
+
+  # Written every minute: quiet.
+  - interval: 1m
+    input_series:
+      - series: 'huginn_textfile_mtime_seconds{job="huginn",host="west",exported_host="west",file="host_state.prom"}'
+        values: '0+60x70'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: ExpectedSeriesStale
+        exp_alerts: []

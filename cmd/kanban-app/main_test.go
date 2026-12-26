@@ -524,7 +524,7 @@ func TestE2E_TaskLifecycle(t *testing.T) {
 	}
 
 	// ---- Step 4: Delete the task via DELETE /api/v1/tasks/{id} ----
-	delReq, err := http.NewRequest(http.MethodDelete, ts.URL+"/api/v1/tasks/e2e-test-001", nil)
+	delReq, err := http.NewRequest(http.MethodDelete, ts.URL+"/api/v1/tasks/e2e-test-001?"+seenQuery(asStored(t, server.store, "e2e-test-001")), nil)
 	if err != nil {
 		t.Fatalf("failed to create DELETE request: %v", err)
 	}

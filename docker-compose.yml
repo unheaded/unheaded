@@ -297,7 +297,7 @@ services:
       - sh
       - -ec
       - |
-        own() { [ "$$(stat -c %u:%g "$$2")" = "$$1" ] || chown -R "$$1" "$$2"; }
+        own() { [ "$$(stat -c %u:%g "$$2")" = "$$1" ] || chown -hR "$$1" "$$2"; }
         own 16703:16703 /volumes/victoria
         own 16707:16707 /volumes/clickhouse
         own 16706:16706 /volumes/vector
@@ -457,6 +457,7 @@ services:
       LOG_WRITER_PASSWORD: ${LOG_WRITER_PASSWORD:-}
       AUDIT_VERIFIER_PASSWORD: ${AUDIT_VERIFIER_PASSWORD:-}
       AUDIT_WRITER_PASSWORD: ${AUDIT_WRITER_PASSWORD:-}
+      AUDIT_WRITER_CLAUDE_PASSWORD: ${AUDIT_WRITER_CLAUDE_PASSWORD:-}
     ports:
       - "127.0.0.1:5432:5432"   # loopback only — host clients use localhost, containers use docker DNS; keeps The Well off the LAN
     volumes:
@@ -534,7 +535,8 @@ services:
       - ./config/clickhouse/logger.xml:/etc/clickhouse-server/config.d/logger.xml:ro
       - ./config/clickhouse/system-logs.xml:/etc/clickhouse-server/config.d/system-logs.xml:ro
       - ./config/clickhouse/backups.xml:/etc/clickhouse-server/config.d/backups.xml:ro
-      # ADR-147 decision 6: backup sets, owned 16707, on a disk the data is not on.
+      # ADR-147 decision 6: where BACKUP writes, owned 16707; root copies each
+      # set out to a directory no container has (scripts/backup/clickhouse-backup.sh).
       - ${CLICKHOUSE_BACKUP_DIR:-/srv/backups/unheaded-clickhouse}:/backups
     networks:
       - observe

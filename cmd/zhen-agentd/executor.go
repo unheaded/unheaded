@@ -89,7 +89,7 @@ type executor struct {
 
 // buildExecutor returns nil when the executor is off, and an error rather
 // than a weaker executor when anything it stands on is missing.
-func buildExecutor(f executorFlags, queue claudebridge.ConfirmQueue, root string, actions champion.ActionStore, snaps champion.SnapshotStore, actionKind string, auditor claudebridge.Auditor, log *slog.Logger) (*executor, error) {
+func buildExecutor(f executorFlags, queue claudebridge.ConfirmQueue, root string, actions champion.ActionStore, snaps champion.SnapshotStore, actionKind string, aud *agentdAudit, log *slog.Logger) (*executor, error) {
 	if !f.on {
 		return nil, nil
 	}
@@ -99,8 +99,12 @@ func buildExecutor(f executorFlags, queue claudebridge.ConfirmQueue, root string
 	if actionKind != "pg" {
 		return nil, fmt.Errorf("-confirm-execute needs -action-store=pg, not %q: its writes must be on the Well's record", actionKind)
 	}
-	ca, ok := auditor.(claudebridge.ConfirmAuditor)
-	if auditor == nil || !ok {
+	if aud.wellMissing() {
+		// Wotan keeps nothing, so it does not stand in for the trail.
+		return nil, errors.New("-audit-well was asked for and the Well's audit trail is not there: no approved call runs without it")
+	}
+	ca, ok := aud.auditor.(claudebridge.ConfirmAuditor)
+	if aud.auditor == nil || !ok {
 		return nil, errors.New("-confirm-execute needs -audit-well or -audit-wotan: every run and refusal is audited")
 	}
 	// Every write it makes can be reverted (review 2026-12-02, M3).

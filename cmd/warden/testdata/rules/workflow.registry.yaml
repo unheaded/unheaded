@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Stevie Bellis.
+#
+# A registry for cmd/warden's rule tests: the workflow kind. The rule file made from it is
+# beside it and is tested by promtool (tests/, scripts/check-prometheus-rules.sh).
+schema: unheaded.monitoring.expectations/v1
+defaults:
+  heartbeat_max_silence: 10m
+  timer_factor: 2
+  daily_max_silence: 26h
+  ready_max_silence: 5m
+  gap_max_age: 30d
+  review_after: 90d
+  host_up_limit: 14d
+  boot_grace: 30m
+  ceilings: {scrape: 1d, series: 1d, unit: 1d, container: 1d, artifact: 30d, ready: 1d, page: 1d, log-source: 14d, volume: 1d, job: 14d, heartbeat: 1d, delivery: 3d, stated: 7d}
+  volume: {below: 0.10, of: median, over: 7d, min_days: 4}
+hosts:
+  west: {warden: planned}
+  east: {warden: planned}
+  pihole: {warden: none, watched_by: west}
+include:
+  log_sources: sources.yaml
+expectations:
+  - signal: west/workflow/nightly
+    host: west
+    kind: workflow
+    absence: "the nightly checks did not run: what they would have found is not known"
+    owner: stevie
+    runbook: wiki/Expectations.md#workflow
+    match: nightly.yml
+    cadence: 1d
+  - signal: west/workflow/weekly
+    host: west
+    kind: workflow
+    absence: "the weekly scan did not run"
+    owner: stevie
+    runbook: wiki/Expectations.md#workflow
+    match: weekly.yml
+    cadence: 7d
+    rule_held: the run times are not on the host yet
+    rule_held_since: "2026-12-25"

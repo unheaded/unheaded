@@ -304,3 +304,97 @@ tests:
       - eval_time: 70m
         alertname: AuthUsersFileRefused
         exp_alerts: []
+
+  # AlertMailVolumeHigh (DP-710; ADR-116, Step 59: it had no test). Two mails
+  # in the hour are the digest and one page: quiet at 25m. The third leaves
+  # at 30m: the hourly cap is reached, firing at 33m. A mail held by the cap
+  # (capped-hour) counts as one that would have left.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",outcome="sent"}'
+        values: '0x9 1x9 2x9 3x40'
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",outcome="failed"}'
+        values: '0+1x70'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: AlertMailVolumeHigh
+        exp_alerts: []
+      - eval_time: 33m
+        alertname: AlertMailVolumeHigh
+        exp_alerts: &mail_volume
+          - exp_labels: {urgency: none}
+            exp_annotations:
+              summary: "alert-mailer reached its hourly cap"
+              description: "DP-710: outbound mail is watched. Read /v1/outbox and the alert-mail log lines."
+              runbook_url: "runbooks/security/outbound-volume-deviation.yaml"
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",outcome="sent"}'
+        values: '0x9 1x9 2x50'
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",outcome="capped-hour"}'
+        values: '0x29 1x40'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: AlertMailVolumeHigh
+        exp_alerts: []
+      - eval_time: 33m
+        alertname: AlertMailVolumeHigh
+        exp_alerts: *mail_volume
+  # A mail the relay took and did not answer for may have arrived: it counts.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",outcome="sent"}'
+        values: '0x9 1x9 2x50'
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",outcome="unconfirmed"}'
+        values: '0x29 1x40'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: AlertMailVolumeHigh
+        exp_alerts: []
+      - eval_time: 33m
+        alertname: AlertMailVolumeHigh
+        exp_alerts: *mail_volume
+  # The mailer makes a series of its counter at the first mail of each urgency
+  # and outcome. 2026-12-22: a ticket and two pages inside five minutes of the
+  # start, the hourly cap; no series was there before. Fires at the third, and
+  # is over an hour later.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",urgency="ticket",outcome="sent"}'
+        values: '_x3 1x100'
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",urgency="page",outcome="sent"}'
+        values: '_x4 1x1 2x97'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: AlertMailVolumeHigh
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: AlertMailVolumeHigh
+        exp_alerts: *mail_volume
+      - eval_time: 90m
+        alertname: AlertMailVolumeHigh
+        exp_alerts: []
+  # Two first mails are two mails, not the cap.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",urgency="ticket",outcome="sent"}'
+        values: '_x3 1x60'
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",urgency="page",outcome="sent"}'
+        values: '_x4 1x60'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: AlertMailVolumeHigh
+        exp_alerts: []
+  # Two mails, a restart of the mailer, and three more in the last hour: the
+  # new count has passed the old one, and what is taken off must not hide it.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_alert_mailer_messages_total{job="alert-mailer",urgency="page",outcome="sent"}'
+        values: '2x89 _x2 0x3 1x5 2x5 3x60'
+    alert_rule_test:
+      - eval_time: 104m
+        alertname: AlertMailVolumeHigh
+        exp_alerts: []
+      - eval_time: 130m
+        alertname: AlertMailVolumeHigh
+        exp_alerts: *mail_volume

@@ -78,17 +78,14 @@ func (a *agentdAudit) close() {
 // flags.
 const (
 	envWellAuditDSN = "WELL_AUDIT_DSN" // unheaded_ops as audit_writer: audit_events, and nothing else
-	envWellOpsDSN   = "WELL_OPS_DSN"   // unheaded_ops as ops_writer: llm_requests, and audit_events without the one above
+	envWellOpsDSN   = "WELL_OPS_DSN"   // unheaded_ops as ops_writer: llm_requests, and not audit_events (078)
 )
 
 // auditDSNs are the logins for the audit trail and for the request rows. The
-// request rows need ops_writer; without its DSN there are none.
+// request rows need ops_writer; without its DSN there are none. Neither stands
+// in for the other.
 func auditDSNs() (events, requests string) {
-	requests = strings.TrimSpace(os.Getenv(envWellOpsDSN))
-	if events = strings.TrimSpace(os.Getenv(envWellAuditDSN)); events == "" {
-		events = requests
-	}
-	return events, requests
+	return strings.TrimSpace(os.Getenv(envWellAuditDSN)), strings.TrimSpace(os.Getenv(envWellOpsDSN))
 }
 
 // buildAgentdAudit wires the sinks the flags ask for. The DSNs and Wotan
@@ -101,12 +98,12 @@ func buildAgentdAudit(ctx context.Context, wantWell, wantWotan bool) (*agentdAud
 	if wantWell {
 		events, requests := auditDSNs()
 		if events == "" {
-			return nil, fmt.Errorf("-audit-well needs %s (unheaded_ops as audit_writer), or %s (as ops_writer) for request rows too", envWellAuditDSN, envWellOpsDSN)
+			return nil, fmt.Errorf("-audit-well needs %s (unheaded_ops as audit_writer); %s is for the llm_requests rows alone since migration 078", envWellAuditDSN, envWellOpsDSN)
 		}
 		w, err := agentdWellAuditor(ctx, events, requests, a)
 		claudebridge.AuditTrailUp(err == nil)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "zhen-agentd: WARNING — -audit-well: the Well is unreachable (%v); llm_requests and audit_events are not recorded\n", err)
+			fmt.Fprintf(os.Stderr, "zhen-agentd: WARNING — -audit-well: no audit trail (%v); llm_requests and audit_events are not recorded\n", err)
 		} else {
 			a.well = w
 			chain = append(chain, w)
@@ -159,12 +156,13 @@ func agentdWellAuditor(ctx context.Context, eventsDSN, requestsDSN string, a *ag
 	if err != nil {
 		return nil, err
 	}
+	if err := events.MayAppend(pctx, "zhen-agentd", envWellAuditDSN); err != nil {
+		return nil, err
+	}
 	var requests claudebridge.RequestSink
 	switch requestsDSN {
 	case "":
 		fmt.Fprintf(os.Stderr, "zhen-agentd: %s is not set: gate decisions are recorded, llm_requests rows are not\n", envWellOpsDSN)
-	case eventsDSN:
-		requests = requestSink(pctx, db)
 	default:
 		if db, err := open(requestsDSN); err != nil {
 			// The trail does not wait for the telemetry.

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"unheaded/pkg/database"
+	"unheaded/pkg/logger"
 )
 
 func readyServer(t *testing.T, checks ...readyCheck) *Server {
@@ -279,5 +280,38 @@ func TestHealthStaysUpWhenADependencyIsDown(t *testing.T) {
 	s.handleHealth(w, httptest.NewRequest(http.MethodGet, "/health", nil))
 	if w.Code != http.StatusOK {
 		t.Fatalf("/health = %d", w.Code)
+	}
+}
+
+// A dependency that stays down is logged when it goes down, not at every
+// check: since the readiness gauge (pkg/httputil) asks /ready every 15s, a
+// line a check was 5,760 lines a day for one dependency (review S12).
+func TestReadyLogsADependencyWhenItGoesDown(t *testing.T) {
+	var down atomic.Bool
+	down.Store(true)
+	s := readyServer(t, good("wotan"), readyCheck{"well", func(context.Context) error {
+		if down.Load() {
+			return errors.New("refused")
+		}
+		return nil
+	}})
+	var logged strings.Builder
+	s.log = logger.New(&logged)
+	lines := func() int { return strings.Count(logged.String(), "not ready") }
+	now := time.Now()
+	for i := range 5 { // five checks, each past the cache
+		if failed, _ := s.ready(now.Add(time.Duration(i) * time.Minute)); !slices.Contains(failed, "well") {
+			t.Fatalf("check %d: well is not failing", i)
+		}
+	}
+	if lines() != 1 {
+		t.Fatalf("%d lines for a dependency that was down at five checks in a row, want 1:\n%s", lines(), logged.String())
+	}
+	down.Store(false)
+	s.ready(now.Add(10 * time.Minute))
+	down.Store(true)
+	s.ready(now.Add(11 * time.Minute))
+	if lines() != 2 {
+		t.Errorf("%d lines after it came back and went down again, want 2:\n%s", lines(), logged.String())
 	}
 }

@@ -747,6 +747,15 @@ type Probe struct {
 	// JudgeEnv, when set, judges in HostProbes.Collect instead of Judge,
 	// with the collector's ProbeEnv. Judge stays the judgement with none.
 	JudgeEnv func(out string, env ProbeEnv) (pass bool, detail string)
+	// Assess, when set, judges in HostProbes.Collect in place of both: it
+	// is told the host, and may give no verdict at all, which gives no
+	// record (a probe whose file is missing or stale knows nothing, and
+	// that is neither a pass nor a fail). Judge stays the judgement for a
+	// caller with no host and no settings.
+	Assess func(host, out string, env ProbeEnv) Assessment
+	// CommandFor, when set, gives the command in place of Command for a
+	// collector that has settings; Command stays what runs with none.
+	CommandFor func(env ProbeEnv) string
 	// Baseline marks a probe of host configuration, which the host agent
 	// also evaluates (ADR-098). Operational probes (backup recency, which
 	// depends on the operator's $HOME) stay central-only.
@@ -1001,6 +1010,14 @@ type HostProbes struct {
 	// Env is the operator's settings for probes with a JudgeEnv. Zero: the
 	// strictest judgement (no planned-stop mark counts).
 	Env ProbeEnv
+
+	// NoVerdict is filled by Collect: one line for each probe with an
+	// Assess that gave no verdict, "<host>: <probe>: <why>". No record is
+	// made of those, so this is the only place the reason is said.
+	NoVerdict []string
+	// Readings is filled by Collect: what a probe with an Assess read when
+	// it gave a verdict, by "<host>:<probe>".
+	Readings map[string]any
 }
 
 // probePath puts the sbin directories first: probes call modprobe, sshd,
@@ -1095,7 +1112,11 @@ func (p *HostProbes) Collect(ctx context.Context, sources []crosswalk.Source) ([
 			if !seen[c.probe] {
 				seen[c.probe] = true
 				// stdin is the script itself (RunScript): no probe may read it.
-				fmt.Fprintf(&b, "echo @@%s %s; { %s; } </dev/null 2>/dev/null\n", tag, c.probe, Probes[c.probe].Command)
+				command := Probes[c.probe].Command
+				if f := Probes[c.probe].CommandFor; f != nil {
+					command = f(p.Env)
+				}
+				fmt.Fprintf(&b, "echo @@%s %s; { %s; } </dev/null 2>/dev/null\n", tag, c.probe, command)
 			}
 		}
 		b.WriteString("exit 0\n")
@@ -1110,6 +1131,21 @@ func (p *HostProbes) Collect(ctx context.Context, sources []crosswalk.Source) ([
 				continue // no section, or two: no verdict
 			}
 			pr := Probes[c.probe]
+			if pr.Assess != nil {
+				a := pr.Assess(host, sec, p.Env)
+				if a.Verdict != crosswalk.VerdictPass && a.Verdict != crosswalk.VerdictFail {
+					p.NoVerdict = append(p.NoVerdict, host+": "+c.probe+": "+a.Detail)
+					continue // nothing known: no record
+				}
+				if a.Reading != nil {
+					if p.Readings == nil {
+						p.Readings = map[string]any{}
+					}
+					p.Readings[host+":"+c.probe] = a.Reading
+				}
+				recs = append(recs, crosswalk.Record{Source: c.src, Verdict: a.Verdict, ObservedAt: now(), Detail: host + ": " + a.Detail})
+				continue
+			}
 			pass, detail := false, ""
 			if pr.JudgeEnv != nil {
 				pass, detail = pr.JudgeEnv(sec, p.Env)

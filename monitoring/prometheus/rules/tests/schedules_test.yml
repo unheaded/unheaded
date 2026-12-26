@@ -50,6 +50,47 @@ tests:
         alertname: IOCAuditNotSucceeding
         exp_alerts: []
 
+  # A start after a weekend off (2026-12-07 and -22): the last success is over
+  # three days old when the stack comes up at 4500m. The audit is blind until
+  # the journal has been shipped over a full hour, is tried every 20 minutes and
+  # succeeds 70 minutes in: quiet throughout.
+  - interval: 1m
+    input_series:
+      - series: 'process_start_time_seconds{job="prometheus",instance="localhost:9090"}'
+        values: '_x4500 270000x300'
+      - series: 'unheaded_schedule_last_success_timestamp_seconds{job="huginn",host="west",schedule="ioc-audit"}'
+        values: '0x10 _x4489 0x69 274200x200'
+    alert_rule_test:
+      - eval_time: 4535m
+        alertname: IOCAuditNotSucceeding
+        exp_alerts: []
+      - eval_time: 4568m
+        alertname: IOCAuditNotSucceeding
+        exp_alerts: []
+      - eval_time: 4700m
+        alertname: IOCAuditNotSucceeding
+        exp_alerts: []
+  # The same start and an audit that goes on failing: said two hours and the
+  # 30m hold after the start.
+  - interval: 1m
+    input_series:
+      - series: 'process_start_time_seconds{job="prometheus",instance="localhost:9090"}'
+        values: '_x4500 270000x300'
+      - series: 'unheaded_schedule_last_success_timestamp_seconds{job="huginn",host="west",schedule="ioc-audit"}'
+        values: '0x10 _x4489 0x300'
+    alert_rule_test:
+      - eval_time: 4645m
+        alertname: IOCAuditNotSucceeding
+        exp_alerts: []
+      - eval_time: 4655m
+        alertname: IOCAuditNotSucceeding
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, host: west, schedule: ioc-audit}
+            exp_annotations:
+              summary: "The daily indicator-of-compromise audit has not succeeded for over 3 days"
+              description: "Every ioc-audit run since then failed or none ran: it kept finding an indicator, or it could not see (VictoriaMetrics or journal shipping down). Read `journalctl -u unheaded-ioc-audit`, or run the runbook by hand"
+              runbook_url: "runbooks/security/ioc-audit.yaml"
+
   # The health sweep last succeeded at t=0 and every run since failed (or
   # none ran). Quiet up to a day, quiet through the 30m hold, firing after.
   - interval: 1m

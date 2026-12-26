@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# generated from config/monitoring/expectations.yaml; do not edit.
+# Regenerate: go run ./cmd/warden rules, then scripts/gen-prom-keep-list.py.
+# One alert a row that a rule can judge, with a twin for the series that is
+# not there (ADR-116). Every one is urgency "none"; which ones reach the
+# digest is observability/alerting/policy.yaml's promote list. What each
+# means: wiki/Expectations.md, "The alerts".
+groups:
+  - name: expectations-delivery
+    interval: 1m
+    rules:
+      - alert: DeliveryReceiptMissing
+        expr: |
+          time() - max(max_over_time(unheaded_alert_mailer_last_delivery_timestamp_seconds[26h])) > 93600
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 21600)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/delivery/digest"
+          kind: "delivery"
+          host: "west"
+          finding: "stale"
+        annotations:
+          summary: "the last daily digest the relay accepted is older than 26h: no mail has been accepted by the relay for over a day"
+          description: "west/delivery/digest: the newest value of unheaded_alert_mailer_last_delivery_timestamp_seconds is {{ $value | humanizeDuration }} old; it may be 26h"
+          runbook_url: "wiki/Expectations.md#delivery"
+      - alert: DeliveryReceiptMissing
+        expr: |
+          absent_over_time(unheaded_alert_mailer_last_delivery_timestamp_seconds[26h])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 21600)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/delivery/digest"
+          kind: "delivery"
+          host: "west"
+          finding: "absent"
+        annotations:
+          summary: "the last daily digest the relay accepted has not been there for 26h: no mail has been accepted by the relay for over a day"
+          description: "west/delivery/digest: no sample of unheaded_alert_mailer_last_delivery_timestamp_seconds for 26h: its age is not known"
+          runbook_url: "wiki/Expectations.md#delivery"

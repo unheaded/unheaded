@@ -21,6 +21,10 @@ type ProbeEnv struct {
 	// (observability/alerting/policy.yaml planned_stop.probe_max). Zero: no
 	// mark counts.
 	PlannedStopMax time.Duration
+	// Expected is the registry of expected signals for expectations-present
+	// (expectations.go). Nil: nobody's registry, and that probe never
+	// passes.
+	Expected *ExpectedSignals
 }
 
 // The bounds of planned_stop.probe_max. Past a day the probe's point, a stack

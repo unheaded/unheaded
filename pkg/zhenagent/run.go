@@ -97,6 +97,7 @@ var (
 	ErrClaimConflict = errors.New("card already claimed or no longer eligible")
 	ErrNotInState    = errors.New("run is not in the expected state")
 	ErrNoRun         = errors.New("no such run")
+	ErrCardChanged   = errors.New("card was changed by somebody since: not moved")
 )
 
 // RouteSummary is what the router did, kept on the run (no text).
@@ -168,9 +169,17 @@ type Store interface {
 	Renew(ctx context.Context, id string, until time.Time) error
 	// Finish ends an active run.
 	Finish(ctx context.Context, id string, o Outcome) error
-	// MoveCard sets a card's status and progress (KeepProgress: leave it)
-	// and appends entry (nil: none) to its commits.
-	MoveCard(ctx context.Context, cardID, status string, progress int, entry *CommitEntry) error
+	// MoveCard ends the worker's hold on was, the card it claimed: it sets
+	// the status and progress (KeepProgress: leave it) and appends entry
+	// (nil: none) to its commits. A card that is no longer in-progress,
+	// owned by was.Owner and on the board belongs to whoever changed it:
+	// ErrCardChanged, nothing written. A progress somebody set meanwhile
+	// stays.
+	MoveCard(ctx context.Context, was Card, status string, progress int, entry *CommitEntry) error
+	// ReviewCard moves a card a person has decided on out of review. One
+	// that is not in review, or not on the board, was moved by somebody
+	// since: ErrCardChanged, nothing written.
+	ReviewCard(ctx context.Context, id, status string, progress int) error
 	// ExpireLeases turns active runs whose lease ran out into abandoned
 	// and returns them.
 	ExpireLeases(ctx context.Context, now time.Time) ([]Run, error)
@@ -194,9 +203,8 @@ type MemStore struct {
 // MemCard is a card in a MemStore.
 type MemCard struct {
 	Card
-	Progress int
-	Commits  []CommitEntry
-	Created  time.Time
+	Commits []CommitEntry
+	Created time.Time
 }
 
 // NewMemStore returns an empty MemStore.
@@ -357,19 +365,34 @@ func (m *MemStore) Finish(_ context.Context, id string, o Outcome) error {
 }
 
 // MoveCard implements Store.
-func (m *MemStore) MoveCard(_ context.Context, cardID, status string, progress int, entry *CommitEntry) error {
+func (m *MemStore) MoveCard(_ context.Context, was Card, status string, progress int, entry *CommitEntry) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	c, ok := m.Cards[cardID]
-	if !ok {
-		return fmt.Errorf("zhenagent: no card %q", cardID)
+	c, ok := m.Cards[was.ID]
+	if !ok || c.Status != "in-progress" || c.Owner != was.Owner || c.Deleted || c.Archived {
+		return ErrCardChanged
 	}
 	c.Status = status
-	if progress != KeepProgress {
+	if progress != KeepProgress && c.Progress == was.Progress {
 		c.Progress = progress
 	}
 	if entry != nil {
 		c.Commits = append(c.Commits, *entry)
+	}
+	return nil
+}
+
+// ReviewCard implements Store.
+func (m *MemStore) ReviewCard(_ context.Context, id, status string, progress int) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c, ok := m.Cards[id]
+	if !ok || c.Status != "review" || c.Deleted || c.Archived {
+		return ErrCardChanged
+	}
+	c.Status = status
+	if progress != KeepProgress {
+		c.Progress = progress
 	}
 	return nil
 }

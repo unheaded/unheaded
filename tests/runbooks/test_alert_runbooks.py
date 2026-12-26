@@ -110,7 +110,7 @@ CI_SCRIPT = harness.REPO / "scripts/monitoring/ci-status-textfile.sh"
 
 
 def _run(name, conclusion, created, status="completed"):
-    return {"name": name, "status": status, "conclusion": conclusion, "created_at": created}
+    return {"name": name, "path": ".github/workflows/x.yml", "status": status, "conclusion": conclusion, "created_at": created}
 
 
 CI_RUNS = {"workflow_runs": [

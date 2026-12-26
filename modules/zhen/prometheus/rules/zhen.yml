@@ -22,10 +22,14 @@ groups:
   - name: zhen
     interval: 1m
     rules:
-      # reason="absent": no heartbeat series at all for 15 minutes.
+      # reason="absent": no heartbeat series at all for 15 minutes, which is
+      # known once the stack has run for 15 minutes: the daemon starts after
+      # the Well, and the window held only what came since Prometheus started
+      # (three starts of west in 2026-12).
       - alert: ZhenSchedulerStalled
         expr: |
           absent_over_time(zhen_scheduler_heartbeat_timestamp_seconds{job="zhen-agentd"}[15m])
+            unless on () (time() - process_start_time_seconds{job="prometheus"} < 900)
         for: 1m
         labels:
           severity: warning

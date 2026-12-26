@@ -86,7 +86,8 @@ type Akira struct {
 	execMu   sync.Mutex
 	execLast map[string]execRun // last run per exec target, reused within its Interval
 
-	sweeps atomic.Uint64 // completed CheckAll passes; see Sweeps
+	sweeps atomic.Uint64             // completed CheckAll passes; see Sweeps
+	swept  atomic.Pointer[time.Time] // when the last one ended; see LastSweep
 
 	// discovered lists admitted announcements (discovery.Watch, ADR-147
 	// Phase 9); nil: the config only. discoveredNames is the last sweep's
@@ -303,6 +304,8 @@ func (w *Akira) CheckAll() []HealthReport {
 
 		w.ballot.Record(report)
 	}
+	now := time.Now()
+	w.swept.Store(&now)
 	w.sweeps.Add(1)
 	return reports
 }
@@ -312,6 +315,15 @@ func (w *Akira) CheckAll() []HealthReport {
 // least one report.
 func (w *Akira) Sweeps() uint64 {
 	return w.sweeps.Load()
+}
+
+// LastSweep is when the last CheckAll pass ended, zero before the first one.
+// Its verdicts count for ReportFreshness.
+func (w *Akira) LastSweep() time.Time {
+	if t := w.swept.Load(); t != nil {
+		return *t
+	}
+	return time.Time{}
 }
 
 // EvaluateConsensus tallies the ballot. It reports each service whose

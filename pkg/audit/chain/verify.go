@@ -67,12 +67,17 @@ type Report struct {
 	Head         string `json:"head,omitempty" yaml:"head,omitempty"` // the newest row's hash
 	LegacyDigest string `json:"legacy_digest" yaml:"legacy_digest"`   // SHA-384 over every column of every version 1 row
 	Anchored     bool   `json:"anchored" yaml:"anchored"`             // an anchor was compared
+	// Kinds is how many there are of each kind. One past those that are named is
+	// counted as what is wrong with it, without looking up how it came about:
+	// changed, where its contents or the row before it are not what they were.
+	Kinds map[Kind]int64 `json:"kinds,omitempty" yaml:"kinds,omitempty"`
 	// Breaks is how many there are, Open how many of them nobody has accepted.
 	// The check always reads to the end.
 	Breaks int64 `json:"breaks" yaml:"breaks"`
 	Open   int64 `json:"open" yaml:"open"`
 	// Findings names them in the order of the chain: the first MaxFindings of
-	// the open ones and as many of the accepted. More says there are others.
+	// the open ones of each kind, so that many of one kind hide none of another,
+	// and as many of the accepted. More says there are others.
 	Findings []Finding `json:"findings" yaml:"findings"`
 	More     bool      `json:"more,omitempty" yaml:"more,omitempty"`
 }
@@ -126,7 +131,7 @@ type Options struct {
 	// or a place of 0, is the beginning.
 	After       *Anchor
 	Accepted    map[string]string // marks of breaks a person has accepted, with the reason
-	MaxFindings int               // how many breaks to name; 0 is DefaultMaxFindings
+	MaxFindings int               // how many breaks of a kind to name; 0 is DefaultMaxFindings
 }
 
 // DefaultMaxFindings bounds the breaks a report names. The rest are counted.
@@ -140,7 +145,7 @@ func Verify(ctx context.Context, src Source, opt Options) (*Report, error) {
 	if opt.MaxFindings <= 0 {
 		opt.MaxFindings = DefaultMaxFindings
 	}
-	v := &verifier{src: src, opt: opt, rep: &Report{Findings: []Finding{}}, legacy: sha512.New384()}
+	v := &verifier{src: src, opt: opt, rep: &Report{Findings: []Finding{}, Kinds: map[Kind]int64{}}, named: map[class]int{}, legacy: sha512.New384()}
 	v.rep.Anchored = opt.Anchor != nil
 	if err := v.run(ctx); err != nil {
 		return nil, err
@@ -159,8 +164,17 @@ type verifier struct {
 	// it: one, or two where its hash was changed and its contents were not.
 	prev   *Row
 	before []string
+	// follow is the hash the row before is stored with, "" for none.
+	follow string
 
-	named [2]int // breaks named: open, accepted
+	named map[class]int // breaks named
+}
+
+// class is what breaks are named by, each up to MaxFindings.
+type class struct {
+	kind     Kind // before a lookup
+	link     bool
+	accepted bool
 }
 
 func (v *verifier) run(ctx context.Context) error {
@@ -171,6 +185,7 @@ func (v *verifier) run(ctx context.Context) error {
 	if a := v.opt.After; a != nil && a.Seq > 0 {
 		v.rep.LastSeq, v.rep.Head = a.Seq, a.Hash
 		v.prev, v.before = &Row{Seq: &a.Seq, ChainHash: &a.Hash}, []string{a.Hash}
+		v.follow = a.Hash
 	}
 	if err := v.legacyRows(ctx, first); err != nil {
 		return err
@@ -187,38 +202,42 @@ type naming func() (kind Kind, at *Row, how string, err error)
 
 // add records a break whose kind is known.
 func (v *verifier) add(kind Kind, r *Row, how string, evidence ...string) error {
-	return v.found(string(kind), r, evidence, func() (Kind, *Row, string, error) { return kind, r, how, nil })
+	return v.found(class{kind: kind}, r, evidence, func() (Kind, *Row, string, error) { return kind, r, how, nil })
 }
 
 // found records a break. Its mark is made of what is wrong, everything the row
 // holds and the evidence, and not of its name: a break past the ones to be named
 // is counted, open or accepted, and costs no lookup.
-func (v *verifier) found(wrong string, r *Row, evidence []string, call naming) error {
-	parts := append([]string{wrong}, evidence...)
+//
+// The row before is in the mark too: its hash stands for all of them, so
+// nothing before an accepted break can be written again behind it.
+func (v *verifier) found(c class, r *Row, evidence []string, call naming) error {
+	parts := append([]string{string(c.kind)}, evidence...)
 	if r != nil {
 		parts = append(parts, r.identity(), text(r.ChainHash))
 	}
+	parts = append(parts, v.follow)
 	h := sha512.New384()
 	for _, p := range parts {
 		writeText(h, p)
 	}
 	mark := hex.EncodeToString(h.Sum(nil))[:32]
-	_, accepted := v.opt.Accepted[mark]
-	class := 1
+	_, c.accepted = v.opt.Accepted[mark]
 	v.rep.Breaks++
-	if !accepted {
-		class = 0
+	if !c.accepted {
 		v.rep.Open++
 	}
-	if v.named[class] >= v.opt.MaxFindings {
+	if v.named[c] >= v.opt.MaxFindings {
+		v.rep.Kinds[c.kind]++
 		return nil
 	}
-	v.named[class]++
+	v.named[c]++
 	kind, at, how, err := call()
 	if err != nil {
 		return err
 	}
-	f := Finding{Kind: kind, How: how, Mark: mark, Accepted: accepted}
+	f := Finding{Kind: kind, How: how, Mark: mark, Accepted: c.accepted}
+	v.rep.Kinds[kind]++
 	if at != nil {
 		f.ID, f.At = at.ID, instant(at.OccurredAt)
 		if at.Seq != nil {
@@ -307,7 +326,7 @@ func (v *verifier) legacyRow(ctx context.Context, cur *Row) error {
 			return nil // the next row follows the one before this
 		}
 	}
-	v.prev, v.before = cur, []string{cur.Hash}
+	v.prev, v.before, v.follow = cur, []string{cur.Hash}, cur.Hash
 	return nil
 }
 
@@ -441,7 +460,7 @@ func (v *verifier) place(ctx context.Context, rows []*Row) error {
 	}
 	r := rows[good]
 	v.rep.LastSeq, v.rep.Head = seq, text(r.ChainHash)
-	v.prev, v.before = r, nil
+	v.prev, v.before, v.follow = r, nil, text(r.ChainHash)
 	for _, r := range rows {
 		if contents, err := r.ComputeV2(); err == nil {
 			v.before = append(v.before, contents)
@@ -485,7 +504,7 @@ func (v *verifier) chainedRow(ctx context.Context, r, good *Row, gap bool) error
 	case !ok && r != good:
 		return v.add(Inserted, r, fmt.Sprintf("%s stands at its place too, and its contents do not give its hash", name(good)))
 	case !ok:
-		return v.found("contents", r, nil, func() (Kind, *Row, string, error) { return v.broken(ctx, r) })
+		return v.found(class{kind: Changed}, r, nil, func() (Kind, *Row, string, error) { return v.broken(ctx, r) })
 	case r != good && v.follows(r):
 		return v.add(Fork, r, fmt.Sprintf("it and %s follow the same row", name(good)), text(good.ChainHash))
 	case r != good:
@@ -493,7 +512,7 @@ func (v *verifier) chainedRow(ctx context.Context, r, good *Row, gap bool) error
 	case gap || v.follows(r):
 		return nil
 	}
-	return v.found("link", r, v.before, func() (Kind, *Row, string, error) { return v.unlinked(ctx, r) })
+	return v.found(class{kind: Changed, link: true}, r, nil, func() (Kind, *Row, string, error) { return v.unlinked(ctx, r) })
 }
 
 // unlinked says how a row that is as it was written comes to stand after another

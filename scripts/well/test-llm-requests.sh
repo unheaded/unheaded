@@ -82,7 +82,7 @@ sq() { "${DOCKER[@]}" exec -i "$N" psql -X -q -At -v ON_ERROR_STOP=1 -U unheaded
 # login ROLE PASSWORD SQL: a real login over TCP, not SET ROLE.
 login() { "${DOCKER[@]}" exec -i -e PGPASSWORD="$2" "$N" psql -X -q -At -v ON_ERROR_STOP=1 -h 127.0.0.1 -U "$1" -d unheaded_ops -c "$3"; }
 # Passwords exist only inside this throwaway container.
-sq "ALTER ROLE ops_writer PASSWORD '$OPS_PW'; ALTER ROLE ops_reader PASSWORD '$RD_PW'; ALTER ROLE app_zhen PASSWORD '$ZH_PW';" >/dev/null
+sq "ALTER ROLE ops_writer PASSWORD '$OPS_PW'; ALTER ROLE ops_reader PASSWORD '$RD_PW'; ALTER ROLE audit_writer_claude PASSWORD '$OPS_PW'; ALTER ROLE audit_verifier PASSWORD '$RD_PW'; ALTER ROLE app_zhen PASSWORD '$ZH_PW';" >/dev/null
 
 fails=0
 pass() { echo "[PASS] $*"; }
@@ -199,12 +199,14 @@ fi
 # 6. Go integration test against this server.
 if ((GO)); then
 	export WELL_TEST_DSN="postgres://ops_writer:$OPS_PW@127.0.0.1:$PORT/unheaded_ops?sslmode=disable"
+	export WELL_TEST_AUDIT_DSN="postgres://audit_writer_claude:$OPS_PW@127.0.0.1:$PORT/unheaded_ops?sslmode=disable"
+	export WELL_TEST_AUDIT_READ_DSN="postgres://audit_verifier:$RD_PW@127.0.0.1:$PORT/unheaded_ops?sslmode=disable"
 	if (cd "$R" && go test -count=1 -tags wellint ./pkg/claudebridge/ -run Well -v >"$TMP/go.out" 2>&1); then
 		pass "go test -tags wellint ./pkg/claudebridge -run Well"
 	else
 		fail "go integration test"; tail -25 "$TMP/go.out" | sed 's/^/    /'
 	fi
-	unset WELL_TEST_DSN
+	unset WELL_TEST_DSN WELL_TEST_AUDIT_DSN WELL_TEST_AUDIT_READ_DSN
 	# 6b. AppendTurns as app_zhen on unheaded_zhen (ADR-149). Both tests must have run:
 	# without the DSN they skip, and a skip is not a pass.
 	export WELL_TEST_ZHEN_DSN="postgres://app_zhen:$ZH_PW@127.0.0.1:$PORT/unheaded_zhen?sslmode=disable"

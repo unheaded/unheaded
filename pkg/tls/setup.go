@@ -206,7 +206,7 @@ func ConfigureServer(srv *http.Server) (bool, error) {
 // (ConfigureServer), else as plain HTTP. The TLS listener is this
 // package's (NewListener): srv.TLSConfig must hold its certificate.
 func ListenAndServe(srv *http.Server) error {
-	if srv.TLSConfig == nil {
+	if servingConfig(srv) == nil {
 		return srv.ListenAndServe()
 	}
 	addr := srv.Addr
@@ -221,12 +221,15 @@ func ListenAndServe(srv *http.Server) error {
 	return Serve(srv, ln)
 }
 
-// Serve is ListenAndServe on a listener the caller opened.
+// Serve is ListenAndServe on a listener the caller opened. One server may
+// serve several: whether it is TLS is decided at the first and holds for all,
+// so every listener of a server goes through here, none through srv.Serve.
 func Serve(srv *http.Server, ln net.Listener) error {
-	if srv.TLSConfig == nil {
+	cfg := servingConfig(srv)
+	if cfg == nil {
 		return srv.Serve(ln)
 	}
-	return srv.Serve(httpListener(srv, ln))
+	return srv.Serve(NewListener(ln, cfg))
 }
 
 var plaintextWarned sync.Map

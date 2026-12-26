@@ -131,6 +131,8 @@ var hostOnly = map[string]string{
 	// The daily crypto inventory comparison (ADR-160):
 	// deploy/systemd/unheaded-crypto-reconcile.service.
 	"crypto-reconcile": "unheaded-crypto-reconcile",
+	// The daily signed report (ADR-116): deploy/systemd/unheaded-daily-report.service.
+	"daily-report": "unheaded-daily-report",
 	// The daily check of the Well's audit chain:
 	// deploy/systemd/unheaded-audit-chain.service.
 	"audit-chain":  "unheaded-audit-chain",
@@ -184,6 +186,15 @@ var hostOnly = map[string]string{
 	// deploy/systemd/unheaded-wire-compliance{,-xdp}.service (ADR-127, Stevie
 	// 2026-12-22).
 	"wire-compliance": "unheaded-wire-compliance",
+	// The watcher of expected signals: deploy/systemd/unheaded-warden.service
+	// (ADR-116, S-MONITOR-MONITORS Phase 4).
+	"warden": "unheaded-warden",
+	// The alert mailer as a host unit: deploy/systemd/unheaded-alert-mailer.service
+	// (ADR-116 answer 2, S-MONITOR-MONITORS Phase 5). It also runs as compose
+	// service alert-mailer with the same uid, so the state it leaves in the
+	// volume is its own on the host; listing it here keeps the sysusers pin
+	// checked.
+	"alert-mailer": "unheaded-alert-mailer",
 }
 
 // composeOnly lists services that exist only in compose files (or as the

@@ -245,44 +245,42 @@ func httpProtocols(srv *http.Server) (h1, h2 bool) {
 	return true, true
 }
 
-// httpListener is the TLS listener for srv on ln. net/http adds the ALPN
-// names to a private copy of the config when it makes the listener itself;
-// this package makes the listener, so it adds them to srv.TLSConfig (which
-// also tells net/http to set HTTP/2 up) before NewListener copies it.
-func httpListener(srv *http.Server, ln net.Listener) net.Listener {
-	// One server may serve several listeners at once: the names are added
-	// once, under a lock, and never written again.
-	nextProtosMu.Lock()
-	// Read once per server, before its first Serve: net/http writes
-	// srv.TLSNextProto when it starts serving, so a second listener must
-	// not read it again.
-	var h1, h2 bool
-	if v, ok := httpProtoCache.Load(srv); ok {
-		p := v.([2]bool)
-		h1, h2 = p[0], p[1]
-	} else {
-		h1, h2 = httpProtocols(srv)
-		httpProtoCache.Store(srv, [2]bool{h1, h2})
+// servingConfig is what srv is served with, decided at its first listener and
+// the same for every one after: nil for plain HTTP, else the config its TLS
+// listeners copy. srv.TLSConfig itself says so only until srv first serves:
+// net/http then gives a plain server a config of its own (HTTP/2's), so a
+// second listener that looked again was wrapped in TLS with no certificate.
+// The copy is ours, whatever net/http does with the server's own.
+//
+// net/http adds the ALPN names to a private copy of the config when it makes
+// the listener itself; this package makes the listener, so it adds them to
+// srv.TLSConfig (which also tells net/http to set HTTP/2 up).
+func servingConfig(srv *http.Server) *tls.Config {
+	servingMu.Lock()
+	defer servingMu.Unlock()
+	if cfg, ok := serving[srv]; ok {
+		return cfg
 	}
-	np := srv.TLSConfig.NextProtos
-	changed := false
-	if h2 && !slices.Contains(np, "h2") {
-		np, changed = append([]string{"h2"}, np...), true
-	}
-	if h1 && !slices.Contains(np, "http/1.1") {
-		np, changed = append(slices.Clone(np), "http/1.1"), true
-	}
-	if changed {
+	var cfg *tls.Config
+	if srv.TLSConfig != nil {
+		h1, h2 := httpProtocols(srv)
+		np := slices.Clone(srv.TLSConfig.NextProtos)
+		if h2 && !slices.Contains(np, "h2") {
+			np = append([]string{"h2"}, np...)
+		}
+		if h1 && !slices.Contains(np, "http/1.1") {
+			np = append(np, "http/1.1")
+		}
 		srv.TLSConfig.NextProtos = np
+		cfg = srv.TLSConfig.Clone()
 	}
-	l := NewListener(ln, srv.TLSConfig)
-	nextProtosMu.Unlock()
-	return l
+	serving[srv] = cfg
+	return cfg
 }
 
 var (
-	nextProtosMu sync.Mutex
-	// httpProtoCache holds what each server speaks (*http.Server to
-	// [2]bool{HTTP/1.1, HTTP/2}); a process has a handful of servers.
-	httpProtoCache sync.Map
+	servingMu sync.Mutex
+	// serving holds what each server is served with; a process has a handful
+	// of servers.
+	serving = map[*http.Server]*tls.Config{}
 )

@@ -63,7 +63,9 @@ const (
 	Alertmanager = 16709
 	// AlertMailer is monitoring/docker-compose.yml's alert-mailer (ADR-100):
 	// the only thing that sends alert mail, so the only holder of the SMTP
-	// login.
+	// login. The same number is the host unit's account,
+	// unheaded-alert-mailer (deploy/systemd/unheaded-alert-mailer.service,
+	// ADR-116): one or the other runs on a host, never both.
 	AlertMailer = 16710
 	// Heartbeat is east's dead-man's-switch sender (ADR-100), a host timer
 	// only: deploy/systemd/unheaded-heartbeat.service, account
@@ -95,6 +97,14 @@ const (
 	// deploy/systemd/unheaded-crypto-reconcile.service, account
 	// unheaded-crypto-reconcile. It writes only its textfile.
 	CryptoReconcile = 16718
+	// DailyReport signs the daily report and pushes it to its public
+	// repository (ADR-116, S-MONITOR-MONITORS Phase 8), a host timer only:
+	// deploy/systemd/unheaded-daily-report.service, account
+	// unheaded-daily-report. Beside the push key it holds the report's
+	// signing key; it writes its textfile and its own state directory. This
+	// was the tier's last free number, checked in this file, sysusers and
+	// west's passwd on 2026-12-25 (east was not read).
+	DailyReport = 16719
 )
 
 // Kingdom services tier (16720-16759). These are Unheaded's own Go binaries
@@ -154,8 +164,8 @@ const (
 	// `try-restart` of unheaded-vor.service
 	// (deploy/polkit/61-unheaded-vor-refresh.rules). With it this tier is
 	// full: 16720-16759 are all assigned. Next free, in uids.go, sysusers
-	// and the hosts' passwd on 2026-11-15: 16764 (Gnostic tier), and
-	// 16718-16719 in the telemetry tier (16714-16717: ADR-149).
+	// and the hosts' passwd on 2026-11-15: 16764 (Gnostic tier). The telemetry
+	// tier is full too since 2026-12-25 (16719, DailyReport).
 	VorRefresh = 16758
 	// AllInOneDev is the Dockerfile's default stage: every service under one
 	// supervisord in one container (development only), so one account.
@@ -202,8 +212,15 @@ const (
 	// No unit, no login; account unheaded-compliance-seal. Not the evidence
 	// build key's account (BuildKey): two keys, two custodies. The next free
 	// number after ZhenApp, checked in this file, sysusers and west's and
-	// east's passwd on 2026-11-15. Next free after it: 16766.
+	// east's passwd on 2026-11-15.
 	ComplianceSeal = 16765
+	// Warden is cmd/warden, the host's watcher of expected signals (ADR-116):
+	// host unit deploy/systemd/unheaded-warden.service only, account
+	// unheaded-warden, on west and on east. No capability, no group: it reads
+	// what any account may read, plus the textfile directory by ACL. The next
+	// free number after ComplianceSeal, checked in this file, sysusers and
+	// west's passwd on 2026-12-25 (east was not read).
+	Warden = 16766
 	// AuditChain checks the hash chain of the Well's audit_events once a day:
 	// host unit deploy/systemd/unheaded-audit-chain.service only, account
 	// unheaded-audit-chain. It writes its anchor and its textfile. 16766 is
@@ -346,6 +363,7 @@ var Registry = map[string]int{
 	"chaos-controller": Yaldabaoth,
 	"zhen-app":         ZhenApp,
 	"compliance-seal":  ComplianceSeal,
+	"warden":           Warden,
 	"audit-chain":      AuditChain,
 	"audit-sender":     AuditSender,
 
@@ -372,6 +390,7 @@ var Registry = map[string]int{
 	"modules":           Modules,
 	"module-guard":      ModuleGuard,
 	"crypto-reconcile":  CryptoReconcile,
+	"daily-report":      DailyReport,
 	"postgres":          Postgres,
 }
 

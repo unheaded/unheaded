@@ -1,0 +1,110 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# generated from config/monitoring/expectations.yaml; do not edit.
+# Regenerate: go run ./cmd/warden rules, then scripts/gen-prom-keep-list.py.
+# One alert a row that a rule can judge, with a twin for the series that is
+# not there (ADR-116). Every one is urgency "none"; which ones reach the
+# digest is observability/alerting/policy.yaml's promote list. What each
+# means: wiki/Expectations.md, "The alerts".
+groups:
+  - name: expectations-ready
+    interval: 1m
+    rules:
+      - alert: ServiceNotReady
+        expr: |
+          max_over_time(unheaded_service_ready{job="dashboard-backend",service="dashboard-backend",instance="[fd00::2]:20000"}[5m]) == 0
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "east/ready/dashboard-backend"
+          kind: "ready"
+          host: "east"
+          finding: "not-ready"
+        annotations:
+          summary: "dashboard-backend on east has said for 5m that it is not ready: east's dashboard answers and cannot do its work: pages are empty or old"
+          description: "east/ready/dashboard-backend: every sample of unheaded_service_ready{job=\"dashboard-backend\",service=\"dashboard-backend\",instance=\"[fd00::2]:20000\"} in 5m is 0: its own /ready does not answer 200"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          min_over_time(up{job="dashboard-backend",instance="[fd00::2]:20000"}[5m]) == 1
+          unless on (job, instance) present_over_time(unheaded_service_ready{job="dashboard-backend",service="dashboard-backend",instance="[fd00::2]:20000"}[5m])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "east/ready/dashboard-backend"
+          kind: "ready"
+          host: "east"
+          finding: "no-gauge"
+        annotations:
+          summary: "dashboard-backend on east is up and reports no readiness: east's dashboard answers and cannot do its work: pages are empty or old"
+          description: "east/ready/dashboard-backend: up{job=\"dashboard-backend\",instance=\"[fd00::2]:20000\"} was 1 for 5m and no sample of unheaded_service_ready{job=\"dashboard-backend\",service=\"dashboard-backend\",instance=\"[fd00::2]:20000\"} came: nothing says whether it can do its work"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          max_over_time(unheaded_service_ready{job="kanban-app",service="kanban"}[5m]) == 0
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/board"
+          kind: "ready"
+          host: "west"
+          finding: "not-ready"
+        annotations:
+          summary: "kanban on west has said for 5m that it is not ready: the board answers and cannot read its cards"
+          description: "west/ready/board: every sample of unheaded_service_ready{job=\"kanban-app\",service=\"kanban\"} in 5m is 0: its own /ready does not answer 200"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          min_over_time(up{job="kanban-app"}[5m]) == 1
+          unless on (job, instance) present_over_time(unheaded_service_ready{job="kanban-app",service="kanban"}[5m])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/board"
+          kind: "ready"
+          host: "west"
+          finding: "no-gauge"
+        annotations:
+          summary: "kanban on west is up and reports no readiness: the board answers and cannot read its cards"
+          description: "west/ready/board: up{job=\"kanban-app\"} was 1 for 5m and no sample of unheaded_service_ready{job=\"kanban-app\",service=\"kanban\"} came: nothing says whether it can do its work"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          max_over_time(unheaded_service_ready{job="dashboard-backend",service="dashboard-backend",instance="[fd00::1]:20000"}[5m]) == 0
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/dashboard-backend"
+          kind: "ready"
+          host: "west"
+          finding: "not-ready"
+        annotations:
+          summary: "dashboard-backend on west has said for 5m that it is not ready: the dashboard answers and cannot do its work: pages are empty or old"
+          description: "west/ready/dashboard-backend: every sample of unheaded_service_ready{job=\"dashboard-backend\",service=\"dashboard-backend\",instance=\"[fd00::1]:20000\"} in 5m is 0: its own /ready does not answer 200"
+          runbook_url: "wiki/Expectations.md#ready"
+      - alert: ServiceNotReady
+        expr: |
+          min_over_time(up{job="dashboard-backend",instance="[fd00::1]:20000"}[5m]) == 1
+          unless on (job, instance) present_over_time(unheaded_service_ready{job="dashboard-backend",service="dashboard-backend",instance="[fd00::1]:20000"}[5m])
+          unless on () (time() - process_start_time_seconds{job="prometheus"} < 300)
+        for: 2m
+        labels:
+          severity: warning
+          urgency: "none"
+          signal: "west/ready/dashboard-backend"
+          kind: "ready"
+          host: "west"
+          finding: "no-gauge"
+        annotations:
+          summary: "dashboard-backend on west is up and reports no readiness: the dashboard answers and cannot do its work: pages are empty or old"
+          description: "west/ready/dashboard-backend: up{job=\"dashboard-backend\",instance=\"[fd00::1]:20000\"} was 1 for 5m and no sample of unheaded_service_ready{job=\"dashboard-backend\",service=\"dashboard-backend\",instance=\"[fd00::1]:20000\"} came: nothing says whether it can do its work"
+          runbook_url: "wiki/Expectations.md#ready"

@@ -10,6 +10,12 @@
 // comments and `name{labels} value`. Anything else is dropped and counted,
 // so a stray file cannot inject arbitrary text into the push.
 //
+// One family of series is not anybody's to write: what the warden says of a
+// host (unheaded_expectation_*, unheaded_warden_*; ADR-116). Every writer of
+// the directory can create a file there, so a line "nothing is missing" could
+// come from any of them. Those lines are forwarded only from a file the
+// warden's own account owns, and dropped and counted from every other.
+//
 // Emitted metrics (all labelled host=):
 //   <whatever the files hold>
 //   huginn_textfile_mtime_seconds{file}   when the file was last written
@@ -27,6 +33,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"syscall"
 )
 
 const (
@@ -48,9 +55,27 @@ type TextFile struct {
 	Rejected int
 }
 
+// wardenSeries are the prefixes of the series only the warden may write.
+var wardenSeries = []string{"unheaded_expectation_", "unheaded_warden_"}
+
+// wardens reports whether a line, a sample or its HELP or TYPE comment, is of
+// the warden's series.
+func wardens(line string) bool {
+	for _, c := range []string{"# HELP ", "# TYPE "} {
+		line = strings.TrimPrefix(line, c)
+	}
+	for _, p := range wardenSeries {
+		if strings.HasPrefix(line, p) {
+			return true
+		}
+	}
+	return false
+}
+
 // collectTextfiles reads every regular *.prom file in dir (not recursive).
-// ok is false when the directory cannot be read.
-func collectTextfiles(dir, host string) (files []TextFile, ok bool) {
+// ok is false when the directory cannot be read. wardenUID is the account
+// whose files may carry the warden's series.
+func collectTextfiles(dir, host string, wardenUID uint32) (files []TextFile, ok bool) {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, false
@@ -71,13 +96,20 @@ func collectTextfiles(dir, host string) (files []TextFile, ok bool) {
 			continue
 		}
 		tf := TextFile{Name: e.Name(), MTime: info.ModTime().Unix()}
+		// Asked of the open file itself, not of its name: a name can be
+		// given to another file between the two.
+		theWardens := false
+		if open, err := f.Stat(); err == nil {
+			st, isStat := open.Sys().(*syscall.Stat_t)
+			theWardens = isStat && st.Uid == wardenUID
+		}
 		sc := bufio.NewScanner(io.LimitReader(f, textfileMaxBytes))
 		for sc.Scan() {
 			line := strings.TrimSpace(sc.Text())
 			if line == "" {
 				continue
 			}
-			if out, good := textfileLine(line, host); good {
+			if out, good := textfileLine(line, host); good && (theWardens || !wardens(line)) {
 				tf.Lines = append(tf.Lines, out)
 			} else {
 				tf.Rejected++

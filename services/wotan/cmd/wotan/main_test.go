@@ -241,7 +241,7 @@ func newTestAPIServer(t *testing.T) *api.Server {
 func TestSetupHTTPRoutes_HealthAndReady(t *testing.T) {
 	apiServer := newTestAPIServer(t)
 	m := metrics.Initialize("wotan_test_health_ready")
-	mux := setupHTTPRoutes(apiServer, true, m)
+	mux := setupHTTPRoutes(apiServer, servingBus(true), m)
 
 	for _, path := range []string{"/health", "/ready"} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
@@ -256,7 +256,7 @@ func TestSetupHTTPRoutes_HealthAndReady(t *testing.T) {
 func TestSetupHTTPRoutes_AdminEnabledRegistersAdminPaths(t *testing.T) {
 	apiServer := newTestAPIServer(t)
 	m := metrics.Initialize("wotan_test_admin_on")
-	mux := setupHTTPRoutes(apiServer, true, m)
+	mux := setupHTTPRoutes(apiServer, servingBus(true), m)
 
 	// /api/v1/admin/pending should reach the API server (we don't care
 	// about the response body — just that the route is registered, so
@@ -272,7 +272,7 @@ func TestSetupHTTPRoutes_AdminEnabledRegistersAdminPaths(t *testing.T) {
 func TestSetupHTTPRoutes_AdminDisabledHidesAdminPaths(t *testing.T) {
 	apiServer := newTestAPIServer(t)
 	m := metrics.Initialize("wotan_test_admin_off")
-	mux := setupHTTPRoutes(apiServer, false, m)
+	mux := setupHTTPRoutes(apiServer, servingBus(false), m)
 
 	for _, path := range []string{
 		"/api/v1/admin/pending",
@@ -292,7 +292,7 @@ func TestSetupHTTPRoutes_AdminDisabledHidesAdminPaths(t *testing.T) {
 func TestSetupHTTPRoutes_TopicAndRoomEndpointsExist(t *testing.T) {
 	apiServer := newTestAPIServer(t)
 	m := metrics.Initialize("wotan_test_topic_room")
-	mux := setupHTTPRoutes(apiServer, true, m)
+	mux := setupHTTPRoutes(apiServer, servingBus(true), m)
 
 	// We use mux.Handler() to distinguish "route registered" from
 	// "handler returned 404 for an unknown resource". The mux returns

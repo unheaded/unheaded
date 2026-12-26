@@ -156,7 +156,7 @@ func parseFlags(args []string, stdout, stderr io.Writer) (*options, error) {
 	fs.DurationVar(&o.localTimeout, "local-timeout", claudebridge.DefaultLocalTimeout, "time limit for the local model's answer")
 	fs.StringVar(&o.captureDir, "capture", os.Getenv("ZHEN_CAPTURE_DIR"), "append each turn, redacted, to <dir>/zhen-capture-YYYY-MM-DD.jsonl; must be outside any repository (env ZHEN_CAPTURE_DIR)")
 	fs.BoolVar(&o.localOnly, "local-only", false, "keep this prompt on this host: ask the local model only, never Claude (implies -route auto without escalation; config local_only)")
-	fs.BoolVar(&o.auditWell, "audit-well", false, "also record every request in the Well's llm_requests and every tool decision in audit_events (DSN from env WELL_OPS_DSN); Well unreachable = read-only run")
+	fs.BoolVar(&o.auditWell, "audit-well", false, "also record every request in the Well's llm_requests and every tool decision in audit_events (DSNs from env WELL_OPS_DSN and WELL_AUDIT_DSN); Well unreachable = read-only run")
 	fs.BoolVar(&o.auditWotan, "audit-wotan", false, "also publish the audit records on Wotan (zhen.llm.requests, zhen.audit.toolcalls; HTTP host:port from env WOTAN_ADDR)")
 	fs.StringVar(&o.confirm, "confirm", "deny", "what happens to a write the gate refuses pending confirmation: deny (refuse, the default), tty (ask the human on /dev/tty with a code the model never sees), queue (queue it in the Well for `zhen-claude confirm approve <id>`; DSN from env WELL_ZHEN_DSN, unheaded_zhen)")
 	fs.StringVar(&o.privacyMode, "privacy", "standard", "privacy tier for tool results bound for Claude: standard (redact; summarise large ops output locally) or strict (withhold every Kingdom-ops result; overnight mode)")

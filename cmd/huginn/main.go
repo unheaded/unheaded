@@ -14,7 +14,6 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"flag"
 	"fmt"
@@ -459,33 +458,27 @@ func main() {
 			body += promTextDB(label, dbc.collect())
 		}
 		if cfg.TextfileDir != "" {
-			files, ok := collectTextfiles(cfg.TextfileDir, label)
+			files, ok := collectTextfiles(cfg.TextfileDir, label, cfg.TextfileWardenUID)
 			body += promTextTextfiles(label, files, ok)
 		}
 		return body
 	}
 
-	mux := newMux(func(h string) any { return collect(h) }, label, allMetrics)
+	dl, err := newDelivery(cfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "huginn: %v\n", err)
+		os.Exit(1)
+	}
+	scrapePage, err := withReadiness(context.Background(), dl, allMetrics)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "huginn: %v\n", err)
+		os.Exit(1)
+	}
+	mux := newMux(func(h string) any { return collect(h) }, label, scrapePage)
 
-	go func() {
-		if !cfg.Sinks.VictoriaMetrics.Enabled || cfg.Sinks.VictoriaMetrics.URL == "" {
-			return
-		}
-		pushURL := strings.TrimRight(cfg.Sinks.VictoriaMetrics.URL, "/") + "/api/v1/import/prometheus"
-		client := &http.Client{Timeout: 5 * time.Second}
-		for {
-			body := allMetrics()
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			req, _ := http.NewRequestWithContext(ctx, "POST", pushURL, bytes.NewReader([]byte(body)))
-			if resp, err := client.Do(req); err == nil {
-				resp.Body.Close() // #nosec G104 -- draining and closing a response body; a close error cannot change the outcome
-			} else {
-				fmt.Fprintf(os.Stderr, "huginn: vm push failed: %v\n", err)
-			}
-			cancel()
-			time.Sleep(cfg.Sinks.VictoriaMetrics.PushInterval.Duration)
-		}
-	}()
+	go dl.pushLoop(context.Background(), &http.Client{Timeout: 5 * time.Second}, allMetrics, func(err error) {
+		fmt.Fprintf(os.Stderr, "huginn: vm push failed: %v\n", err)
+	})
 
 	fmt.Fprintf(os.Stderr, "huginn: host=%s listen=%s vm=%s push_interval=%s disk_interval=%s\n",
 		label, cfg.Listen,

@@ -201,7 +201,7 @@ func runFed(args []string, stdout, stderr io.Writer) int {
 		if !ok {
 			return 2
 		}
-		return writeEnrolCode(*stateDir, u.Name, stdout, stderr)
+		return writeEnrolCode(*stateDir, u.Name, fedAsUser(u).factorMark(), stdout, stderr)
 	}
 	return 0
 }

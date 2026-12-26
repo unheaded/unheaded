@@ -134,9 +134,15 @@ unheaded_config  075_config_tyrin_verdict_audit.sql superuser
 # Zhen web UI's front, with 056's grant on the view and nothing else. One file
 # makes the roles and grants them, hence the superuser.
 unheaded_app     076_app_bff_front_roles.sql superuser
+# ADR-116 R9: the record of expected signals that stayed missing, appended by
+# the compliance collector from what a host's warden wrote, as a login of its
+# own (expectation_recorder: the role in postgres, the table in unheaded_ops);
+# append-only, the audit class's 455 days (compliance/retention/classes.yaml).
+postgres         077_ops_expectation_findings.sql
+unheaded_ops     077_ops_expectation_findings.sql
 # Version 2 of the audit chain (who acted is in the hash, one place per row,
-# no fork), audit_writer, the login that can only add to it, and
-# audit_verifier, the one that checks it: one file makes the roles and grants
+# no fork), audit_writer and audit_writer_claude, the logins that can
+# only add to it, and audit_verifier, the one that checks it: one file makes the roles and grants
 # them, hence the superuser.
 unheaded_ops     078_ops_audit_chain_v2.sql superuser
 

@@ -235,6 +235,19 @@ func TestMint_WithActorFactors(t *testing.T) {
 	if got := id(pwdOnly); got.Extra["act_amr"] != "pwd" {
 		t.Fatalf("pwd-only amr %q", got.Extra["act_amr"])
 	}
+	dated, err := m.Mint("zhen-agentd", WithActor("boss"), WithActorFactors([]string{"admin"}, []string{"pwd", "hwk"}), WithActorAuthTime(1_800_000_000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dated == full {
+		t.Fatal("a later login shares the cached token of an undated one")
+	}
+	if got := id(dated); got.Extra["act_auth_time"] != "1800000000" {
+		t.Fatalf("act_auth_time %q", got.Extra["act_auth_time"])
+	}
+	if got := id(full); got.Extra["act_auth_time"] != "" {
+		t.Fatalf("an undated actor reads as %q", got.Extra["act_auth_time"])
+	}
 	bare, err := m.Mint("zhen-agentd", WithActor("boss"))
 	if err != nil {
 		t.Fatal(err)

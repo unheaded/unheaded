@@ -203,3 +203,64 @@ tests:
       - eval_time: 194h
         alertname: AIDEChangeDetected
         exp_alerts: []
+
+  # HostDiskFull (ADR-116, Step 59: it had a quiet case and none that fires).
+  # /var has 2 % left from 10m on. Five minutes of hold: quiet at 12m, firing
+  # at 20m; the root disk at 50 % is not it.
+  - interval: 1m
+    input_series:
+      - series: 'host_disk_total_bytes{host="west",mount="/var",device="/dev/sdb"}'
+        values: '100x60'
+      - series: 'host_disk_avail_bytes{host="west",mount="/var",device="/dev/sdb"}'
+        values: '20x9 2x50'
+      - series: 'host_disk_total_bytes{host="west",mount="/",device="/dev/sda1"}'
+        values: '100x60'
+      - series: 'host_disk_avail_bytes{host="west",mount="/",device="/dev/sda1"}'
+        values: '50x60'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: HostDiskFull
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: HostDiskFull
+        exp_alerts:
+          - exp_labels: {severity: critical, urgency: none, host: west, mount: "/var", device: "/dev/sdb"}
+            exp_annotations:
+              summary: "/var on west under 3% free"
+              description: "/var (/dev/sdb) has 2% left; writes will start failing"
+              runbook_url: "runbooks/infra/storage-health.yaml"
+
+  # A host that reboots every ten minutes: every start of Prometheus is inside
+  # start_grace, so no SLO burns. The fourth boot in the hour says it, from the
+  # boot time boot-event.sh writes once a boot; it clears an hour after.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_host_boot_timestamp_seconds{job="huginn",host="west",exported_host="west",instance="w"}'
+        values: '100x9 _x4 900x5 _x4 1500x5 _x4 2100x5 _x4 2700x120'
+    alert_rule_test:
+      - eval_time: 28m
+        alertname: HostRebootLoop
+        exp_alerts: []
+      - eval_time: 36m
+        alertname: HostRebootLoop
+        exp_alerts:
+          - exp_labels: {severity: warning, urgency: none, job: huginn, host: west, exported_host: west, instance: w}
+            exp_annotations:
+              summary: "west has booted 3 times or more in an hour"
+              description: "Each start of the stack counts as good for its first minutes (start_grace), so a host that keeps restarting burns no SLO. How each boot ended: /var/lib/unheaded/boot-event/boots.jsonl on west, then journalctl -b -1 -n 100."
+              runbook_url: "wiki/Alerting.md#a-boot-of-the-host"
+      - eval_time: 115m
+        alertname: HostRebootLoop
+        exp_alerts: []
+  # An evening of two reboots, and the start after a night off: a person at work.
+  - interval: 1m
+    input_series:
+      - series: 'unheaded_host_boot_timestamp_seconds{job="huginn",host="west",exported_host="west",instance="w"}'
+        values: '100x9 _x4 900x5 _x4 1500x60 _x800 60000x30'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: HostRebootLoop
+        exp_alerts: []
+      - eval_time: 900m
+        alertname: HostRebootLoop
+        exp_alerts: []

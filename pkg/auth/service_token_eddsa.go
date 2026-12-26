@@ -7,6 +7,7 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -149,6 +150,7 @@ type mintOptions struct {
 	actor      string
 	actorRoles []string
 	actorAMR   []string
+	actorAuth  int64
 	fresh      bool
 }
 
@@ -176,6 +178,12 @@ func WithActorFactors(roles, amr []string) MintOption {
 		o.actorRoles = append([]string(nil), roles...)
 		o.actorAMR = append([]string(nil), amr...)
 	}
+}
+
+// WithActorAuthTime adds when the user logged in (Unix seconds) to the act
+// claim, as Identity.Extra["act_auth_time"]. 0 is unknown: nothing is said.
+func WithActorAuthTime(at int64) MintOption {
+	return func(o *mintOptions) { o.actorAuth = max(at, 0) }
 }
 
 // Fresh mints a new token with its whole lifetime ahead of it, instead of
@@ -232,8 +240,8 @@ func (m *ServiceTokenMinter) Mint(target string, opts ...MintOption) (string, er
 		if !validActorList(o.actorRoles) || !validActorList(o.actorAMR) {
 			return "", fmt.Errorf("auth: Mint: actor roles and amr: at most %d names, printable, no spaces or commas", maxActorList)
 		}
-		key = target + "\x00" + o.actor + "\x00" + strings.Join(o.actorRoles, ",") + "\x00" + strings.Join(o.actorAMR, ",")
-		act = &Actor{Sub: o.actor, Roles: o.actorRoles, Amr: o.actorAMR}
+		key = target + "\x00" + o.actor + "\x00" + strings.Join(o.actorRoles, ",") + "\x00" + strings.Join(o.actorAMR, ",") + "\x00" + strconv.FormatInt(o.actorAuth, 10)
+		act = &Actor{Sub: o.actor, Roles: o.actorRoles, Amr: o.actorAMR, AuthTime: o.actorAuth}
 	}
 	now := m.clock()
 	m.mu.Lock()

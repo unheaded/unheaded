@@ -901,3 +901,24 @@ select {
         grid-template-columns: 1fr;
     }
 }
+
+/* The board is read-only: the Well does not answer (#boardState) */
+.board-state {
+    padding: var(--spacing-sm) var(--spacing-md);
+    border-bottom: 1px solid var(--status-warning);
+    color: var(--status-warning);
+    text-align: center;
+}
+
+/* The card changed under an open form or view */
+.form-notice {
+    margin: var(--spacing-md) 0;
+    padding: var(--spacing-sm) var(--spacing-md);
+    border-left: 3px solid var(--status-warning);
+    background: var(--kingdom-bg-tertiary);
+    color: var(--text-primary);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    max-height: 30vh;
+    overflow-y: auto;
+}

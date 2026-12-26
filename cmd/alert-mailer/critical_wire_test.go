@@ -272,14 +272,24 @@ func TestEnrolmentFailsClosed(t *testing.T) {
 }
 
 // monitoring/docker-compose.yml sets UNHEADED_TLS_ENABLED for the Wotan
-// client. alert-mailer's own listeners (the webhooks on 19130, the
-// heartbeat on 19131) stay plain HTTP: Alertmanager, the compose
-// healthcheck and the heartbeat senders speak http to them. They are plain
-// because main() starts them with net/http alone; this fails the day the
-// binary takes its listeners' TLS from the same variable (pkg/tls), which
-// must come with certificates in the compose entry and https in those
-// three callers.
+// client. alert-mailer's webhooks (19130) and old heartbeat (19131) stay
+// plain HTTP: Alertmanager, the compose healthcheck and the heartbeat's
+// sender speak http to them. They are plain because their servers carry no
+// TLS config and nothing here reads the process's TLS variables; this fails
+// the day the binary takes those listeners' TLS from UNHEADED_TLS_*
+// (pkg/tls), which must come with certificates in the compose entry and
+// https in those three callers.
+//
+// The beats' listener (beat.go, S-MONITOR-MONITORS Phase 5) is TLS by its
+// own two variables, BEAT_TLS_CERT and BEAT_TLS_KEY_FILE, and is the one
+// place a server here has a TLS config.
 func TestListenersDoNotReadTheTLSVariable(t *testing.T) {
+	// What each file may use of pkg/tls: none of these reads the environment.
+	allowed := map[string][]string{
+		"smtp.go":   {"pqtls.ApplyOutbound("},
+		"beat.go":   {"pqtls.NewServerTLSConfig(", "pqtls.ServerConfig{", "pqtls.ApplyStrict("},
+		"listen.go": {"pqtls.Serve("},
+	}
 	entries, err := os.ReadDir(".")
 	if err != nil {
 		t.Fatal(err)
@@ -294,31 +304,48 @@ func TestListenersDoNotReadTheTLSVariable(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		src, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
 		files++
+		if name != "beat.go" && strings.Contains(string(src), "TLSConfig:") {
+			t.Errorf("%s gives a server a TLS config: only the beats' listener has one; see this test's comment", name)
+		}
+		for _, tlsStart := range []string{"ListenAndServeTLS", "ServeTLS(", "UNHEADED_TLS_CERT", "UNHEADED_TLS_KEY_FILE"} {
+			if strings.Contains(string(src), tlsStart) {
+				t.Errorf("%s mentions %s: a listener of alert-mailer takes TLS from the process's variables; see this test's comment", name, tlsStart)
+			}
+		}
 		for _, imp := range file.Imports {
-			if path, _ := strconv.Unquote(imp.Path.Value); path == "unheaded/pkg/tls" {
-				// The SMTP client alone, and only the outbound profile, which
-				// reads no TLS variable.
-				if b, err := os.ReadFile(name); name == "smtp.go" && err == nil && strings.Count(string(b), "pqtls.") == strings.Count(string(b), "pqtls.ApplyOutbound(") {
-					continue
-				}
-				t.Errorf("%s imports unheaded/pkg/tls: UNHEADED_TLS_ENABLED is set in the compose entry for the Wotan client only", name)
+			if path, _ := strconv.Unquote(imp.Path.Value); path != "unheaded/pkg/tls" {
+				continue
+			}
+			uses := strings.Count(string(src), "pqtls.")
+			for _, a := range allowed[name] {
+				uses -= strings.Count(string(src), a)
+			}
+			if uses != 0 {
+				t.Errorf("%s uses unheaded/pkg/tls beyond %q: UNHEADED_TLS_ENABLED is set in the compose entry for the Wotan client only", name, allowed[name])
 			}
 		}
 	}
 	if files == 0 {
 		t.Fatal("parsed no source file: this test checks nothing")
 	}
-	src, err := os.ReadFile("main.go")
+	// The two plain servers are built in main.go, the TLS one in beat.go.
+	main, err := os.ReadFile("main.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := strings.Count(string(src), ".ListenAndServe()"); n != 2 {
-		t.Errorf("main.go starts %d listeners with ListenAndServe(), want 2 (webhooks, heartbeat)", n)
+	if n := strings.Count(string(main), "&http.Server{"); n != 2 {
+		t.Errorf("main.go builds %d servers, want 2 (webhooks, heartbeat)", n)
 	}
-	for _, tlsStart := range []string{"ListenAndServeTLS", "ServeTLS", "TLSConfig"} {
-		if strings.Contains(string(src), tlsStart) {
-			t.Errorf("main.go mentions %s: a listener of alert-mailer is TLS; see this test's comment", tlsStart)
-		}
+	beat, err := os.ReadFile("beat.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(beat), "TLSConfig:"); n != 1 || !strings.Contains(string(beat), "pqtls.ApplyStrict(tlsCfg)") {
+		t.Errorf("beat.go: %d servers with a TLS config, want the one with the strict profile", n)
 	}
 }

@@ -8,10 +8,10 @@
 # root-owned copies, never the repo's.
 # Install (S-SEE-AND-SURVIVE Phase 13; the three store-backup units together):
 #   sudo install -d -m 0755 /usr/local/lib/unheaded/backup
-#   sudo install -m 0755 scripts/backup/{lib-disks,clickhouse-backup,clickhouse-drill,victoria-backup,victoria-drill,store-drill}.sh /usr/local/lib/unheaded/backup/
+#   sudo install -m 0755 scripts/backup/{lib-disks,clickhouse-backup,clickhouse-drill,victoria-backup,victoria-drill,store-drill}.sh scripts/backup/store-set.py /usr/local/lib/unheaded/backup/
 #   sudo install -m 0644 config/clickhouse/backups.xml /usr/local/lib/unheaded/backup/clickhouse-backups.xml
 #   sudo install -d -m 0700 -o 16707 -g 16707 /srv/backups/unheaded-clickhouse
-#   sudo install -d -m 0700 /srv/backups/unheaded-victoria
+#   sudo install -d -m 0700 /srv/backups/unheaded-clickhouse.sets /srv/backups/unheaded-victoria
 #   sudo cp deploy/systemd/unheaded-{clickhouse-backup,victoria-backup,store-drill}.{service,timer} /etc/systemd/system/
 #   sudo systemctl daemon-reload
 #   sudo systemctl enable --now unheaded-clickhouse-backup.timer unheaded-victoria-backup.timer unheaded-store-drill.timer
@@ -20,6 +20,9 @@
 Description=VictoriaMetrics: nightly backup set (ADR-147)
 After=docker.service unheaded-clickhouse-backup.service
 Requires=docker.service
+# Not before the container is healthy (unheaded-wait-container@.service).
+Wants=unheaded-wait-container@unheaded-victoria.service
+After=unheaded-wait-container@unheaded-victoria.service
 
 [Service]
 Type=oneshot

@@ -155,6 +155,8 @@ Full record: [[Timeline]] (`references/timeline.md`).
 - [[IaC Backends|IaC-Backends]] — Ansible, Terraform, Puppet, Kubernetes, Chef, Salt
 - [[Observability Backends|Observability-Backends]] — VictoriaMetrics + Grafana + ClickHouse/Vector live; ELK, Jaeger, Nagios adapters
 - [[Alerting]] — only SLO error-budget burn notifies; urgency page/ticket/none; capped mailer, dry-run first
+- [[Expectations]] — every signal the Kingdom expects, how long it may be missing, and what its absence means
+- [[Warden|Service-Warden]] — the host's watcher: what it reads, its states, every setting
 - [[Overlay Network|Overlay-Network]] — WireGuard + BGP + BFD between west and east
 - [[eBPF Programs|eBPF-Programs]] — Rust/Aya + cilium/ebpf, L2–L7
 - [[Fae Chamber Contracts|Fae-Chamber-Contracts]]
