@@ -95,11 +95,6 @@ const (
 	// deploy/systemd/unheaded-crypto-reconcile.service, account
 	// unheaded-crypto-reconcile. It writes only its textfile.
 	CryptoReconcile = 16718
-	// AuditChain checks the hash chain of the Well's audit_events once a day,
-	// a host timer only: deploy/systemd/unheaded-audit-chain.service, account
-	// unheaded-audit-chain. It writes its anchor and its textfile. With it
-	// this tier is full: 16700-16719.
-	AuditChain = 16719
 )
 
 // Kingdom services tier (16720-16759). These are Unheaded's own Go binaries
@@ -160,8 +155,7 @@ const (
 	// (deploy/polkit/61-unheaded-vor-refresh.rules). With it this tier is
 	// full: 16720-16759 are all assigned. Next free, in uids.go, sysusers
 	// and the hosts' passwd on 2026-11-15: 16764 (Gnostic tier), and
-	// 16718-16719 in the telemetry tier (16714-16717: ADR-149; both taken
-	// since: CryptoReconcile, AuditChain).
+	// 16718-16719 in the telemetry tier (16714-16717: ADR-149).
 	VorRefresh = 16758
 	// AllInOneDev is the Dockerfile's default stage: every service under one
 	// supervisord in one container (development only), so one account.
@@ -210,6 +204,13 @@ const (
 	// number after ZhenApp, checked in this file, sysusers and west's and
 	// east's passwd on 2026-11-15. Next free after it: 16766.
 	ComplianceSeal = 16765
+	// AuditChain checks the hash chain of the Well's audit_events once a day:
+	// host unit deploy/systemd/unheaded-audit-chain.service only, account
+	// unheaded-audit-chain. It writes its anchor and its textfile. 16766 is
+	// the warden's and 16719 the daily report's, on the branches of
+	// S-MONITOR-MONITORS (every branch and west's passwd read on 2026-12-26;
+	// east was not). Next free after it: 16768.
+	AuditChain = 16767
 )
 
 // Infrastructure tier (16780-16799). Workloads that hold host-level access —
@@ -339,6 +340,7 @@ var Registry = map[string]int{
 	"chaos-controller": Yaldabaoth,
 	"zhen-app":         ZhenApp,
 	"compliance-seal":  ComplianceSeal,
+	"audit-chain":      AuditChain,
 
 	"void-collector":    VoidCollector,
 	"vllm":              VLLM,
@@ -363,7 +365,6 @@ var Registry = map[string]int{
 	"modules":           Modules,
 	"module-guard":      ModuleGuard,
 	"crypto-reconcile":  CryptoReconcile,
-	"audit-chain":       AuditChain,
 	"postgres":          Postgres,
 }
 

@@ -67,7 +67,7 @@ unheaded-cli audit verify --events rows.jsonl         # a copy, no database
 
 Exit 0 whole, 1 broken, 2 it could not look. `-o json` gives the report. It reads one snapshot, 500 rows at a time, as `audit_verifier` (migration 078), which may read this table and nothing else.
 
-`unheaded-audit-chain.timer` runs it daily at 03:05 as `unheaded-audit-chain` (uid 16719; not installed on any host yet, the unit's header says how) through `platform-schedule.sh`: `unheaded_schedule_last_exit_code{schedule="audit-chain"}` is the verdict.
+`unheaded-audit-chain.timer` runs it daily at 03:05 as `unheaded-audit-chain` (uid 16767; not installed on any host yet, the unit's header says how) through `platform-schedule.sh`: `unheaded_schedule_last_exit_code{schedule="audit-chain"}` is the verdict.
 
 | Break | Meaning |
 |---|---|

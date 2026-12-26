@@ -11,7 +11,7 @@
 # table, the anchor and the program: only a copy that has left the host settles
 # that.
 #
-# Account unheaded-audit-chain, uid 16719 (pkg/uids). Install on west, after
+# Account unheaded-audit-chain, uid 16767 (pkg/uids). Install on west, after
 # migration 078 (users first: deploy/sysusers.d/unheaded.conf):
 #   sudo install -m 0755 -o root -g root bin/release/unheaded-cli /usr/local/bin/
 #   sudo install -D -m 0755 scripts/monitoring/platform-schedule.sh /usr/local/lib/unheaded/monitoring/platform-schedule.sh
